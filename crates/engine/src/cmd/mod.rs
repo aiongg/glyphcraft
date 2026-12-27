@@ -82,15 +82,16 @@ mod files_store;
 use glyphcraft_engine_automation::cmd::help;
 pub use glyphcraft_engine_drawing::cmd::filter;
 pub use glyphcraft_engine_drawing::cmd::fit_curve;
+use glyphcraft_engine_drawing::cmd::freehand;
 use glyphcraft_engine_features::cmd::glyph_alternate;
 pub use glyphcraft_engine_glyphs::cmd::font_view;
 use glyphcraft_engine_glyphs::cmd::font_view_rows;
 use glyphcraft_engine_glyphs::cmd::glyph;
+use glyphcraft_engine_glyphs::cmd::glyph_find;
 use glyphcraft_engine_glyphs::cmd::glyph_info;
 use glyphcraft_engine_glyphs::cmd::glyph_menu;
 use glyphcraft_engine_glyphs::cmd::glyph_order;
 use glyphcraft_engine_glyphs::cmd::glyph_properties;
-use glyphcraft_engine_glyphs::cmd::glyph_find;
 use glyphcraft_engine_glyphs::cmd::glyph_search;
 use glyphcraft_engine_glyphs::cmd::glyph_set;
 pub use glyphcraft_engine_glyphs::cmd::glyph_sources;
@@ -128,6 +129,7 @@ pub use glyphcraft_engine_masters::cmd::instance_names;
 use glyphcraft_engine_masters::cmd::instance_preview;
 use glyphcraft_engine_masters::cmd::instances;
 use glyphcraft_engine_masters::cmd::interpolation;
+use glyphcraft_engine_spacing::cmd::contextual_kerning;
 use glyphcraft_engine_spacing::cmd::kerning;
 use glyphcraft_engine_spacing::cmd::kerning_batch_plan;
 use glyphcraft_engine_spacing::cmd::kerning_context;
@@ -140,7 +142,9 @@ mod licences;
 pub use glyphcraft_engine_features::cmd::ligature;
 mod loss_report;
 pub use glyphcraft_engine_audit::cmd::match_masters;
+use glyphcraft_engine_features::cmd::language_forms;
 use glyphcraft_engine_features::cmd::mark_places;
+use glyphcraft_engine_features::cmd::name_endings;
 use glyphcraft_engine_layers::cmd::measure;
 use glyphcraft_engine_layers::cmd::measure_line;
 pub use glyphcraft_engine_masters::cmd::master_values;
@@ -383,6 +387,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     ligature::specs,
     glyph_unicode_swap::specs,
     path::specs,
+    freehand::specs,
     spacing::specs,
     vertical_metrics::specs,
     metrics_keys::specs,
@@ -392,6 +397,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     selection_edits::specs,
     transform_metrics::specs,
     kerning::specs,
+    contextual_kerning::specs,
     kerning_context::specs,
     kerning_groups::specs,
     kerning_maintain::specs,
@@ -496,6 +502,8 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     features_rules::specs,
     features_rules_edit::specs,
     features_dots::specs,
+    name_endings::specs,
+    language_forms::specs,
     capital_marks::specs,
     axes::specs,
     shape_order_view::specs,

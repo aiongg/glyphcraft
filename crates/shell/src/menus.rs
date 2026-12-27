@@ -193,7 +193,11 @@ fn nodes(app: &App, cx: &Cx<'_>, rows: &[list::Node], mac: bool) -> Vec<Node> {
 
 fn item(app: &App, cx: &Cx<'_>, row: &list::MenuRow) -> Node {
     // `Rerun: *last filter*` names what stands there once there is something.
-    let label = row.label.split(": *").next().unwrap_or(row.label);
+    let label = match row.id {
+        rows::UNDO if rows::of_text(app, row.id) => "Undo Typing",
+        rows::REDO if rows::of_text(app, row.id) => "Redo Typing",
+        _ => row.label.split(": *").next().unwrap_or(row.label),
+    };
     let state = state(app, cx, row);
     let named = app.registry.rows.iter().filter(|def| def.row == row.id).find_map(|def| (def.names)(cx));
     let label = named.map_or_else(|| label.to_owned(), |name| format!("{label}: {name}"));

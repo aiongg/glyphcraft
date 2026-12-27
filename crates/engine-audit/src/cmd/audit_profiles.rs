@@ -109,7 +109,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Ignore Problem",
             [],
             None,
-            "{result?: result id (from the last audit.run), check?: id, glyph?: name, master?: id, location?: {key: text | number | [text | number]}, reason?: string} adds an entry to the open document's ignore list, as one undo step: from a result (its check, glyph, master and table-level location) or from `check` with an optional glyph, master and location. An entry without a glyph covers the check in the whole font; one without a master covers every master. Matching results are hidden and do not count toward the exit status. Ignoring the same problem again replaces its reason and date → {entry: {check, glyph?, master?, location?, reason?, date?}, added: bool, entries: count}",
+            "{result?: result id (from the last audit.run), check?: id, glyph?: name, master?: id, location?: {key: text | number | [text | number]}, results?: [result id], problems?: [{check: id, glyph?: name, master?: id, location?: object}], reason?: string} adds an entry to the open document's ignore list, or one for each of `results` or `problems`, as one undo step: from a result (its check, glyph, master and table-level location) or from `check` with an optional glyph, master and location. The reason goes to every entry. When one of several cannot be ignored, none is. An entry without a glyph covers the check in the whole font; one without a master covers every master. Matching results are hidden and do not count toward the exit status. Ignoring the same problem again replaces its reason and date → {entry: {check, glyph?, master?, location?, reason?, date?}, added: bool, entries: count}; with results or problems {problems: [entry], new: count, entries: count}",
             has_doc,
             ignore_issue
         ),
@@ -118,7 +118,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Stop Ignoring Problem",
             [],
             None,
-            "{check: id, glyph?: name, fontWide?: bool, master?: id, location?: object} removes from the open document's ignore list the entries of `check` that name this glyph, master and location; a key left out matches any entry. `fontWide: true` removes only entries that name no glyph. Refused when no entry matches → {removed: count, entries: count}",
+            "{check?: id, glyph?: name, fontWide?: bool, master?: id, location?: object, results?: [result id], problems?: [{check: id, glyph?: name, master?: id, location?: object}]} removes entries from the open document's ignore list, as one undo step. With `check`: its entries that name this glyph, master and location; a key left out matches any entry, and `fontWide: true` removes only entries that name no glyph. With `results`: every entry that hides one of these results of the last audit.run. With `problems`: exactly these entries, as audit.listIgnored gives them; a key left out stands for an entry without it. Refused when no entry matches → {removed: count, entries: count}",
             has_doc,
             unignore_issue
         ),
@@ -755,112 +755,199 @@ fn kept_results(s: &mut Session) -> Option<Value> {
     s.execute("audit.results", &json!({"includeIgnored": true})).ok()
 }
 
+/// The entry for one result of the kept run.
+fn entry_of_result(p: &Params, id: &str, r: &Value) -> Result<IgnoreEntry> {
+    let (check, glyph, master, location) = result_target(r).ok_or_else(|| p.bad(format!("result `{id}` names no check")))?;
+    let entry = IgnoreEntry { check, glyph, master, location, ..IgnoreEntry::default() };
+    IgnoreEntry::from_plist(&entry.to_plist()).map_err(|e| p.bad(e))
+}
+
+/// The entries for these results of the kept run.
+fn entries_of_results(s: &mut Session, p: &Params, ids: &[&str]) -> Result<Vec<IgnoreEntry>> {
+    let report = s.execute("audit.results", &json!({"includeIgnored": true}))?;
+    let list = report.get("results").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let by_id: HashMap<&str, &Value> = list.iter().filter_map(|r| Some((r.get("id")?.as_str()?, r))).collect();
+    ids.iter()
+        .map(|id| {
+            let r = by_id.get(id).ok_or_else(|| p.bad(format!("the last audit has no result `{id}`")))?;
+            entry_of_result(p, id, r)
+        })
+        .collect()
+}
+
+/// The entry `asked` describes with its check, glyph, master and location.
+fn entry_of_problem(p: &Params, asked: &Params) -> Result<IgnoreEntry> {
+    let text = |key: &str| asked.opt_str(key).map(|v| v.map(str::to_string));
+    let check = text("check")?.ok_or_else(|| p.bad("each problem needs a `check`"))?;
+    let location = match param_plist(asked, "location")? {
+        Some(loc) => location_from_plist(&loc).map_err(|e| p.bad(e))?,
+        None => Location::new(),
+    };
+    let entry = IgnoreEntry { check, glyph: text("glyph")?, master: text("master")?, location, ..IgnoreEntry::default() };
+    IgnoreEntry::from_plist(&entry.to_plist()).map_err(|e| p.bad(e))
+}
+
+/// The entries of the `problems` list, which has at least one and at most as many as the ignore
+/// list may hold.
+fn entries_of_problems(p: &Params, list: &[Value]) -> Result<Vec<IgnoreEntry>> {
+    counted(p, "problems", list.len())?;
+    list.iter().map(|v| entry_of_problem(p, &Params::new(p.command(), v)?)).collect()
+}
+
+fn counted(p: &Params, key: &str, n: usize) -> Result<()> {
+    if n == 0 {
+        return Err(p.bad(format!("`{key}` is empty")));
+    }
+    if n > prof::MAX_IGNORED {
+        return Err(p.bad(format!("`{key}` names {n} problems; one call takes at most {}", prof::MAX_IGNORED)));
+    }
+    Ok(())
+}
+
+/// Checks that an entry to be added names a check, glyph and master there are.
+fn known_target(s: &Session, p: &Params, entry: &IgnoreEntry) -> Result<()> {
+    if audit::find(&entry.check).is_none() {
+        return Err(p.bad(format!("there is no check `{}`", entry.check)));
+    }
+    let font = s.font()?;
+    if let Some(g) = entry.glyph.as_deref().filter(|g| font.glyph(g).is_none()) {
+        return Err(p.bad(format!("there is no glyph `{g}`")));
+    }
+    if let Some(m) = entry.master.as_deref().filter(|m| font.master(m).is_err()) {
+        return Err(p.bad(format!("there is no master `{m}`")));
+    }
+    Ok(())
+}
+
+/// Refuses a call that names its problems in more than one way.
+fn one_way(p: &Params, ways: &[&str], single: &[&str]) -> Result<()> {
+    let given = |key: &&&str| p.get(key).is_some();
+    if let Some(way) = ways.iter().find(given)
+        && let Some(other) = ways.iter().chain(single).filter(|k| *k != way).find(given)
+    {
+        return Err(p.bad(format!("give `{way}` or `{other}`, not both")));
+    }
+    Ok(())
+}
+
+/// Where the entries of each check and glyph stand in an ignore list.
+fn places(list: &[IgnoreEntry]) -> HashMap<(String, Option<String>), Vec<usize>> {
+    let mut at: HashMap<(String, Option<String>), Vec<usize>> = HashMap::new();
+    for (i, e) in list.iter().enumerate() {
+        at.entry((e.check.clone(), e.glyph.clone())).or_default().push(i);
+    }
+    at
+}
+
 fn ignore_issue(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("audit.ignoreIssue", v)?;
-    let mut d = Dict::new();
-    match p.opt_str("result")? {
-        Some(result) => {
-            if let Some(key) = ["check", "glyph", "master", "location"].into_iter().find(|k| p.get(k).is_some()) {
-                return Err(p.bad(format!("give `result` or `check` with `{key}`, not both")));
+    one_way(&p, &["result", "results", "problems"], &["check", "glyph", "master", "location"])?;
+    let several = p.get("results").is_some() || p.get("problems").is_some();
+    let mut asked = if let Some(id) = p.opt_str("result")? {
+        entries_of_results(s, &p, &[id])?
+    } else if let Some(ids) = p.opt_strings("results")? {
+        counted(&p, "results", ids.len())?;
+        entries_of_results(s, &p, &ids)?
+    } else {
+        let list = match p.opt_array("problems")? {
+            Some(list) => entries_of_problems(&p, list)?,
+            None => {
+                p.str("check").map_err(|_| p.bad("give `result`, `results`, `problems`, or `check` with an optional glyph, master and location"))?;
+                vec![entry_of_problem(&p, &p)?]
             }
-            let report = s.execute("audit.results", &json!({"includeIgnored": true}))?;
-            let r = report
-                .get("results")
-                .and_then(Value::as_array)
-                .and_then(|list| list.iter().find(|r| r.get("id").and_then(Value::as_str) == Some(result)))
-                .ok_or_else(|| p.bad(format!("the last audit has no result `{result}`")))?;
-            let (check, glyph, master, location) = result_target(r).ok_or_else(|| p.bad(format!("result `{result}` names no check")))?;
-            d.insert("check", PValue::String(Str::new(check)));
-            for (key, value) in [("glyph", glyph), ("master", master)] {
-                if let Some(value) = value {
-                    d.insert(key, PValue::String(Str::new(value)));
-                }
-            }
-            if !location.is_empty() {
-                d.insert("location", prof::location_to_plist(&location));
-            }
-        }
-        None => {
-            let check = p.str("check").map_err(|_| p.bad("give `result`, or `check` with an optional glyph, master and location"))?;
-            if audit::find(check).is_none() {
-                return Err(p.bad(format!("there is no check `{check}`")));
-            }
-            let font = s.font()?;
-            d.insert("check", PValue::String(Str::new(check)));
-            if let Some(g) = p.opt_str("glyph")? {
-                if font.glyph(g).is_none() {
-                    return Err(p.bad(format!("there is no glyph `{g}`")));
-                }
-                d.insert("glyph", PValue::String(Str::new(g)));
-            }
-            if let Some(m) = p.opt_str("master")? {
-                if font.master(m).is_err() {
-                    return Err(p.bad(format!("there is no master `{m}`")));
-                }
-                d.insert("master", PValue::String(Str::new(m)));
-            }
-            if let Some(loc) = param_plist(&p, "location")? {
-                location_from_plist(&loc).map_err(|e| p.bad(e))?;
-                d.insert("location", loc);
-            }
-        }
-    }
-    if let Some(reason) = p.opt_str("reason")? {
-        d.insert("reason", PValue::String(Str::new(reason)));
-    }
-    if let Some(date) = s.now().and_then(clock::last_change_text) {
-        d.insert("date", PValue::String(Str::new(date)));
-    }
-    let entry = IgnoreEntry::from_plist(&PValue::Dict(d)).map_err(|e| p.bad(e))?;
+        };
+        list.iter().try_for_each(|e| known_target(s, &p, e))?;
+        list
+    };
+    let reason = p.opt_str("reason")?.map(str::to_string);
+    let date = s.now().and_then(clock::last_change_text);
     let (mut doc, doc_problems) = doc_settings(s);
     refuse_unread(&p, DOC_STORE, &doc_problems)?;
-    let added = match doc.ignored.iter_mut().find(|e| e.same_target(&entry)) {
-        Some(slot) => {
+    let mut at = places(&doc.ignored);
+    let mut added = 0usize;
+    for entry in &mut asked {
+        (entry.reason, entry.date) = (reason.clone(), date.clone());
+        *entry = IgnoreEntry::from_plist(&entry.to_plist()).map_err(|e| p.bad(e))?;
+        let same = at.entry((entry.check.clone(), entry.glyph.clone())).or_default();
+        let slot = same.iter().copied().find(|&i| doc.ignored.get(i).is_some_and(|e| e.same_target(entry)));
+        if let Some(slot) = slot.and_then(|i| doc.ignored.get_mut(i)) {
             *slot = entry.clone();
-            false
+            continue;
         }
-        None => {
-            if doc.ignored.len() >= prof::MAX_IGNORED {
-                return Err(p.bad(format!("the ignore list holds {} entries already", prof::MAX_IGNORED)));
-            }
-            doc.ignored.push(entry.clone());
-            true
+        if doc.ignored.len() >= prof::MAX_IGNORED {
+            return Err(p.bad(format!("the ignore list holds at most {} entries", prof::MAX_IGNORED)));
         }
-    };
-    write_settings(s, "Ignore Problem", &doc)?;
-    Ok(json!({"entry": entry_json(&entry), "added": added, "entries": doc.ignored.len()}))
+        same.push(doc.ignored.len());
+        doc.ignored.push(entry.clone());
+        added += 1;
+    }
+    write_settings(s, if several { "Ignore Problems" } else { "Ignore Problem" }, &doc)?;
+    if several {
+        let problems: Vec<Value> = asked.iter().map(entry_json).collect();
+        return Ok(json!({"problems": problems, "new": added, "entries": doc.ignored.len()}));
+    }
+    Ok(json!({"entry": asked.first().map(entry_json), "added": added > 0, "entries": doc.ignored.len()}))
 }
 
 fn unignore_issue(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("audit.unignoreIssue", v)?;
-    let check = p.str("check")?;
-    let glyph = p.opt_str("glyph")?;
-    let master = p.opt_str("master")?;
-    let location = match param_plist(&p, "location")? {
-        Some(loc) => Some(location_from_plist(&loc).map_err(|e| p.bad(e))?),
-        None => None,
-    };
-    let font_wide = match p.get("fontWide") {
-        None => false,
-        Some(Value::Bool(on)) => *on,
-        Some(_) => return Err(p.bad("`fontWide` must be true or false")),
-    };
+    one_way(&p, &["results", "problems"], &["check", "glyph", "fontWide", "master", "location"])?;
     let (mut doc, doc_problems) = doc_settings(s);
     refuse_unread(&p, DOC_STORE, &doc_problems)?;
     let before = doc.ignored.len();
-    doc.ignored.retain(|e| {
-        let hit = e.check == check
-            && glyph.is_none_or(|g| e.glyph.as_deref() == Some(g))
-            && (!font_wide || e.glyph.is_none())
-            && master.is_none_or(|m| e.master.as_deref() == Some(m))
-            && location.as_ref().is_none_or(|l| e.location == *l);
-        !hit
-    });
+    if let Some(ids) = p.opt_strings("results")? {
+        counted(&p, "results", ids.len())?;
+        let results = DocumentSettings { ignored: entries_of_results(s, &p, &ids)?, ..DocumentSettings::default() };
+        let by_check = places(&results.ignored);
+        let mut checks: HashMap<&str, Vec<usize>> = HashMap::new();
+        for ((check, _), at) in &by_check {
+            checks.entry(check).or_default().extend(at);
+        }
+        doc.ignored.retain(|e| {
+            let near = match &e.glyph {
+                Some(_) => by_check.get(&(e.check.clone(), e.glyph.clone())),
+                None => checks.get(e.check.as_str()),
+            };
+            let hit = near
+                .into_iter()
+                .flatten()
+                .filter_map(|&i| results.ignored.get(i))
+                .any(|r| e.covers(&r.check, r.glyph.as_deref(), r.master.as_deref(), &r.location));
+            !hit
+        });
+    } else if let Some(list) = p.opt_array("problems")? {
+        let asked = entries_of_problems(&p, list)?;
+        let at = places(&asked);
+        doc.ignored.retain(|e| {
+            let near = at.get(&(e.check.clone(), e.glyph.clone()));
+            !near.into_iter().flatten().filter_map(|&i| asked.get(i)).any(|a| a.same_target(e))
+        });
+    } else {
+        let check = p.str("check").map_err(|_| p.bad("give `check`, `results` or `problems`"))?;
+        let glyph = p.opt_str("glyph")?;
+        let master = p.opt_str("master")?;
+        let location = match param_plist(&p, "location")? {
+            Some(loc) => Some(location_from_plist(&loc).map_err(|e| p.bad(e))?),
+            None => None,
+        };
+        let font_wide = p.bool_or("fontWide", false)?;
+        doc.ignored.retain(|e| {
+            let hit = e.check == check
+                && glyph.is_none_or(|g| e.glyph.as_deref() == Some(g))
+                && (!font_wide || e.glyph.is_none())
+                && master.is_none_or(|m| e.master.as_deref() == Some(m))
+                && location.as_ref().is_none_or(|l| e.location == *l);
+            !hit
+        });
+    }
     let removed = before.saturating_sub(doc.ignored.len());
     if removed == 0 {
-        return Err(p.bad(format!("no ignored problem of `{check}` matches")));
+        return Err(p.bad(match p.opt_str("check")? {
+            Some(check) => format!("no ignored problem of `{check}` matches"),
+            None => "none of these problems is ignored".to_string(),
+        }));
     }
-    write_settings(s, "Stop Ignoring Problem", &doc)?;
+    write_settings(s, if removed > 1 { "Stop Ignoring Problems" } else { "Stop Ignoring Problem" }, &doc)?;
     Ok(json!({"removed": removed, "entries": doc.ignored.len()}))
 }
 

@@ -51,6 +51,7 @@ pub const TAKES: &[&str] = &[
     "path.cutWithLineInAllMasters",
     "path.deleteAndBreak",
     "path.deleteAndBreakInAllMasters",
+    "path.drawFreehand",
     "path.erase",
     "path.harmonizeHandles",
     "path.harmonizeNodes",

@@ -17,6 +17,7 @@ pub mod features_rules_edit;
 pub mod features_targets;
 pub mod glyph_alternate;
 pub mod kern_from_code;
+pub mod language_forms;
 pub mod language_list;
 pub mod ligature;
 pub mod mark_decision;
@@ -24,6 +25,7 @@ pub mod mark_giving;
 pub mod mark_onto;
 pub mod mark_places;
 pub mod mark_replace;
+pub mod name_endings;
 pub mod snippets;
 
 pub use glyphcraft_engine_base::cmd::*;

@@ -17,9 +17,9 @@ pub struct Kerning {
     pub rtl: KernTable,
     #[serde(default, skip_serializing_if = "KernTable::is_empty")]
     pub vertical: KernTable,
-    /// Contextual kerning (`.glyphs` version 4 `kerningContext`), in file order. No document
-    /// describes the syntax of a context, so the model keeps each one as stored and does not
-    /// interpret it.
+    /// Contextual kerning (`.glyphs` version 4 `kerningContext`), in file order. The app reads and
+    /// writes the form [`KernPattern`] parses; a context in any other form is kept as stored and
+    /// not applied.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub context: Vec<KernContext>,
 }
@@ -37,6 +37,107 @@ pub struct KernContext {
     pub context: String,
     /// Master id → value.
     pub values: Vec<(String, f64)>,
+}
+
+impl KernContext {
+    pub fn value(&self, master: &str) -> Option<f64> {
+        self.values.iter().find(|(m, _)| m == master).map(|(_, v)| *v)
+    }
+}
+
+/// Most glyphs before the pair, and most after it, in a [`KernPattern`].
+pub const MAX_CONTEXT_LETTERS: usize = 64;
+
+/// A kerning context as the app writes it: glyph names separated by spaces, with `|` around the
+/// pair. `A V | T` is the pair A V where T follows, `x | A V | T` the same where x also stands
+/// before it, and `x | A V |` the pair after x. A side of the pair can be a kerning group as
+/// left-to-right pairs store it (`@MMK_L_A @MMK_R_V`). The letters read left to right.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct KernPattern<'a> {
+    /// The glyphs before the pair, in reading order.
+    pub before: Vec<&'a str>,
+    pub first: &'a str,
+    pub second: &'a str,
+    /// The glyphs after the pair, in reading order.
+    pub after: Vec<&'a str>,
+}
+
+impl<'a> KernPattern<'a> {
+    /// `None` for a context in another form, one without a glyph beside the pair, and one with
+    /// more than [`MAX_CONTEXT_LETTERS`] on a side.
+    pub fn parse(context: &'a str) -> Option<Self> {
+        let mut parts = context.split('|');
+        let (one, two, three) = (parts.next()?, parts.next()?, parts.next());
+        if parts.next().is_some() {
+            return None;
+        }
+        let (before, pair, after) = match three {
+            Some(after) => (one, two, after),
+            None => ("", one, two),
+        };
+        let mut sides = pair.split_whitespace();
+        let (first, second) = (sides.next()?, sides.next()?);
+        let is_side = |side: &str, groups: [&str; 2]| {
+            let is_glyph = !side.starts_with('@') && side_group(side).is_none();
+            is_glyph || groups.iter().any(|g| side.strip_prefix(g).is_some_and(|name| !name.is_empty()))
+        };
+        if sides.next().is_some() || !is_side(first, ["@MMK_L_", "public.kern1."]) || !is_side(second, ["@MMK_R_", "public.kern2."]) {
+            return None;
+        }
+        let letters = |text: &'a str| -> Option<Vec<&'a str>> {
+            let names: Vec<&str> = text.split_whitespace().take(MAX_CONTEXT_LETTERS + 1).collect();
+            (names.len() <= MAX_CONTEXT_LETTERS && !names.iter().any(|n| n.starts_with('@'))).then_some(names)
+        };
+        let (before, after) = (letters(before)?, letters(after)?);
+        // A bar without letters behind it is only there for the letters before the pair.
+        if before.is_empty() && (after.is_empty() || three.is_some()) {
+            return None;
+        }
+        Some(Self { before, first, second, after })
+    }
+
+    /// The context with other glyph names, `new` giving those that change. `None` when one of them cannot stand in a
+    /// context (it holds a space or a `|`, or starts like a group).
+    pub fn renamed<'n>(&self, new: &dyn Fn(&str) -> Option<&'n str>) -> Option<String>
+    where
+        'a: 'n,
+    {
+        let name = |old: &&'a str| -> &'n str { if side_group(old).is_some() { *old } else { new(old).unwrap_or(*old) } };
+        let list = |names: &[&'a str]| names.iter().map(name).collect::<Vec<&'n str>>();
+        let out = KernPattern { before: list(&self.before), first: name(&self.first), second: name(&self.second), after: list(&self.after) };
+        let text = out.to_string();
+        (KernPattern::parse(&text).as_ref() == Some(&out)).then_some(text)
+    }
+
+    /// The glyphs the context names besides the pair.
+    pub fn letters(&self) -> usize {
+        self.before.len().saturating_add(self.after.len())
+    }
+
+    /// Whether `other`'s letters stand wherever this context's do, so that a longer context of a pair applies in place
+    /// of a shorter one. The pair is not compared.
+    pub fn holds_letters_of(&self, other: &KernPattern<'_>) -> bool {
+        self.before.ends_with(&other.before) && self.after.starts_with(&other.after)
+    }
+
+    /// Every glyph name of the context, those of the pair without its groups.
+    pub fn glyphs(&self) -> impl Iterator<Item = &'a str> + '_ {
+        let sides = [self.first, self.second].into_iter().filter(|s| side_group(s).is_none());
+        self.before.iter().copied().chain(sides).chain(self.after.iter().copied())
+    }
+}
+
+impl std::fmt::Display for KernPattern<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if !self.before.is_empty() {
+            write!(f, "{} | ", self.before.join(" "))?;
+        }
+        write!(f, "{} {} |", self.first, self.second)?;
+        if !self.after.is_empty() {
+            write!(f, " {}", self.after.join(" "))?;
+        }
+        Ok(())
+    }
 }
 
 /// One direction's pairs, per master, in source order. A table holds at most one entry per

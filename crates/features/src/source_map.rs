@@ -136,6 +136,20 @@ impl OffsetMap {
         Some(start..end)
     }
 
+    /// [`OffsetMap::try_source_range`]; where no segment covers the start of `output`, the empty range at the end of the
+    /// text copied before it, else at the start of the first text copied.
+    pub fn nearest_range(&self, output: Range<usize>) -> Range<usize> {
+        if let Some(range) = self.try_source_range(output.clone()) {
+            return range;
+        }
+        let before = self.segments.partition_point(|(out, _)| out.end <= output.start);
+        let at = match before.checked_sub(1).and_then(|i| self.segments.get(i)) {
+            Some((_, input)) => input.end,
+            None => self.segments.first().map_or(0, |(_, input)| input.start),
+        };
+        at..at
+    }
+
     /// The input offset a range starting at `output` starts at.
     fn map_start(&self, output: usize) -> Option<usize> {
         if self.is_identity() {
@@ -242,9 +256,11 @@ impl SourceMap {
         Some(EntryRange { entry: *entry, range: map.try_source_range(span)? })
     }
 
-    /// [`SourceMap::locate`] for a diagnostic.
+    /// [`SourceMap::locate`] for a diagnostic. One in the text the assembler wrote before or after an entry's code stands
+    /// at that end of the code: a last line without its `;` is found only at the `}` behind it.
     pub fn map(&self, diagnostic: Diagnostic) -> EntryDiagnostic {
-        let place = self.locate(&diagnostic.file, diagnostic.span.clone());
+        let file = self.files.iter().find(|(path, _, _)| *path == diagnostic.file);
+        let place = file.map(|(_, entry, map)| EntryRange { entry: *entry, range: map.nearest_range(diagnostic.span.clone()) });
         EntryDiagnostic { place, diagnostic }
     }
 

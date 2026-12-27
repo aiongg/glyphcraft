@@ -209,6 +209,9 @@ positions of the hand (`path.setNodes`). For any other path there is Simplify. W
 the pens alike the thickness is that of the selected path when it has a stroke (`path.setStroke`).
 Both numbers also hold for the next line.
 
+Headless: `path.drawFreehand` with the positions of the hand. It fits them as the Pencil does, closes a line that ends
+within 6 screen points of its start, and goes on from the end of an open path named in `continue`.
+
 ### Primitives (`rectangle`, `ellipse`, `F`)
 
 One toolbar button with two modes. `Shift+F`, click-and-hold on the button, or the context-menu
@@ -271,7 +274,8 @@ follow the handbook.
   node's: the closing segment's handle mirrors the pointer, the start node's existing outgoing
   handle follows it.
 - **Pencil.** The stroke is fitted with cubic curves within one screen point (a quadratic spline
-  through the samples, simplified with kurbo), so the path stays node-heavy. A stroke that ends on
+  through the samples, simplified with kurbo). Turns of 60° or more, read 8 screen points before and
+  after, stay corners, and curves get nodes at their extremes by the rules of Add Extremes. A stroke that ends on
   its start, within the hit tolerance, gives a closed path. One stroke is one undo step.
 - **Primitives.** The press and the pointer snap like dragged points (`Ctrl` suspends it). A click
   asks for `dialog.primitiveMeasurements` with the click's position.
@@ -990,7 +994,9 @@ Rules (our design where the handbook is silent):
   sample file; what `center` counts from is not documented. GlyphCraft keeps both as the file has
   them. Where a guide lies in a layer comes from its stored x and the layer's width
   (`glyphcraft_model::guide_follow`): a right-referenced one at the width plus x, a global one
-  referenced to both at half the width plus x (our choice), the others at x.
+  referenced to both at half the width plus x (our choice), the others at x. A local guide referenced to both
+  keeps its fraction of the width when the width changes (our choice); in a font from a `.glyphs` file of
+  version 3 or later its x is left as the file has it.
   Commands take and return that place, the one in the layer they name, and a change of reference
   leaves the guide where that layer shows it. `guides.sidebearingReference` lists our choices.
 - A global guide's `filter` is kept as predicate text. Showing a global guide only on the glyphs

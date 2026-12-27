@@ -26,6 +26,7 @@ use glyphcraft_cff::BoundsPen;
 use glyphcraft_components::align::{aligned_components_cached, derives_width_cached};
 use glyphcraft_geom::{PathSeg, Point};
 use glyphcraft_glyphdata::is_blank;
+use glyphcraft_model::Review;
 use glyphcraft_model::{Font, Glyph, GlyphProps, Layer, Shape};
 
 use regex::{Regex, RegexBuilder};
@@ -262,6 +263,12 @@ pub enum Attr {
     HasBackgroundImage,
     /// The glyph is not in the environment's incompatible set (`Env::with_incompatible`).
     MasterCompatible,
+    /// The glyph is marked To Review.
+    ToReview,
+    /// The glyph is marked Reviewed.
+    Reviewed,
+    /// The glyph has a note.
+    HasNote,
     /// When the glyph was last changed, compared as a date.
     LastChange,
     /// The glyph is a corner component: its name begins with `_corner.`.
@@ -363,16 +370,22 @@ pub enum LayerAttr {
     CountOfPaths,
     CountOfComponents,
     CountOfAnchors,
+    /// Placed pictures, on the layer and in its background.
+    CountOfImages,
     Width,
     /// The bounds of the outline with components resolved; none for an empty layer.
     MinX,
     MaxX,
     MinY,
     MaxY,
+    /// From the lowest to the highest point of the outline; none for an empty layer.
+    Height,
     /// The left side bearing: the left bound.
     Lsb,
     /// The right side bearing: the width less the right bound.
     Rsb,
+    /// How far the vertical origin is moved from the ascender; 0 where it stands there.
+    VertOrigin,
     AnchorX(String),
     AnchorY(String),
 }
@@ -399,6 +412,9 @@ const PATHS: &[(&str, Attr)] = &[
     ("subCategory", Attr::SubCategory),
     ("script", Attr::Script),
     ("note", Attr::Note),
+    ("toReview", Attr::ToReview),
+    ("reviewed", Attr::Reviewed),
+    ("hasNote", Attr::HasNote),
     ("case", Attr::Case),
     ("direction", Attr::Direction),
     ("tags", Attr::Tags),
@@ -476,6 +492,9 @@ const PATHS: &[(&str, Attr)] = &[
     ("layer.maxX", Attr::Layer(LayerAttr::MaxX)),
     ("layer.minY", Attr::Layer(LayerAttr::MinY)),
     ("layer.maxY", Attr::Layer(LayerAttr::MaxY)),
+    ("layer.height", Attr::Layer(LayerAttr::Height)),
+    ("layer.vertOrigin", Attr::Layer(LayerAttr::VertOrigin)),
+    ("layer.countOfImages", Attr::Layer(LayerAttr::CountOfImages)),
     ("layer.LSB", Attr::Layer(LayerAttr::Lsb)),
     ("layer.RSB", Attr::Layer(LayerAttr::Rsb)),
 ];
@@ -551,6 +570,9 @@ impl Attr {
             | Attr::MetricsKeysInvalid
             | Attr::HasBackgroundImage
             | Attr::MasterCompatible
+            | Attr::ToReview
+            | Attr::Reviewed
+            | Attr::HasNote
             | Attr::IsCornerGlyph
             | Attr::IsBlank
             | Attr::HasKerningGroups
@@ -938,6 +960,12 @@ impl Test {
         };
         let paths = |l: &Layer| l.shapes.iter().filter(|x| matches!(x, Shape::Path(_))).count();
         let components = |l: &Layer| l.shapes.iter().filter(|x| matches!(x, Shape::Component(_))).count();
+        let placed = |l: &Layer| {
+            let background = l.info.background.as_ref();
+            let shapes = l.shapes.iter().chain(background.iter().flat_map(|b| &b.shapes));
+            let own = usize::from(l.info.image.is_some()) + usize::from(background.is_some_and(|b| b.image.is_some()));
+            shapes.filter(|x| matches!(x, Shape::Image(_))).count() + own
+        };
         let owned = |t: Option<String>| Val::Text(t.map(Cow::Owned));
         match &self.attr {
             Attr::Name => text(Some(g.name.as_str())),
@@ -981,6 +1009,9 @@ impl Test {
                 Val::Bool(g.layers.iter().any(|l| l.info.image.is_some() || l.info.background.as_ref().is_some_and(|b| b.image.is_some())))
             }
             Attr::MasterCompatible => Val::Bool(!env.is_incompatible(&g.name)),
+            Attr::ToReview => Val::Bool(g.info.review() == Some(Review::ToReview)),
+            Attr::Reviewed => Val::Bool(g.info.review() == Some(Review::Reviewed)),
+            Attr::HasNote => Val::Bool(!g.info.note.is_empty()),
             Attr::LastChange => Val::Date(g.info.last_change.as_deref().and_then(date_key)),
             Attr::IsCornerGlyph => Val::Bool(g.name.starts_with("_corner.")),
             // The glyph data counts .notdef among the separators, but it is drawn.
@@ -1025,11 +1056,14 @@ impl Test {
                     L::CountOfPaths => count(layer.map_or(0, paths)),
                     L::CountOfComponents => count(layer.map_or(0, components)),
                     L::CountOfAnchors => count(anchor_count),
+                    L::CountOfImages => count(layer.map_or(0, placed)),
+                    L::VertOrigin => Val::Num(layer.map(|l| l.info.vert_origin.unwrap_or_default())),
                     L::Width => Val::Num(layer.map(|l| l.width)),
                     L::MinX | L::Lsb => bound(0),
                     L::MinY => bound(1),
                     L::MaxX => bound(2),
                     L::MaxY => bound(3),
+                    L::Height => Val::Num(s.bounds(env).map(|[_, min_y, _, max_y]| max_y - min_y)),
                     L::Rsb => Val::Num(layer.zip(s.bounds(env)).map(|(l, [_, _, max_x, _])| l.width - max_x)),
                     L::AnchorX(n) => Val::Num(anchor(n).map(|(x, _)| x)),
                     L::AnchorY(n) => Val::Num(anchor(n).map(|(_, y)| y)),

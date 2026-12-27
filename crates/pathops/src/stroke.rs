@@ -202,6 +202,9 @@ pub struct StrokeStyle {
     pub cap_axis: CapAxis,
     /// A closed path is also filled.
     pub fill: bool,
+    /// What the whole stroke is stretched or slanted by: the path is stroked before it, so its own
+    /// drawing does not change, only the pen does. Its determinant is above 0.
+    pub pen: Option<Affine>,
 }
 
 impl StrokeStyle {
@@ -216,7 +219,15 @@ impl StrokeStyle {
             cap_end: Cap::Butt,
             cap_axis: CapAxis::Auto,
             fill: false,
+            pen: None,
         }
+    }
+
+    /// The transforms into the space where a stroke with a [`StrokeStyle::pen`] is drawn without it
+    /// and back, and the style there.
+    pub(crate) fn without_pen(&self) -> Option<(Affine, Affine, StrokeStyle)> {
+        let pen = self.pen?;
+        Some((pen.inverse(), pen, StrokeStyle { pen: None, ..*self }))
     }
 
     /// Whether the numbers are ones a stroke can be built from: sizes above 0 and at most
@@ -235,6 +246,15 @@ impl StrokeStyle {
         }
         if self.position.abs() > 1.0 {
             return Err(PathOpError::Invalid(format!("the stroke position must be from −100 % to 100 %, got {} %", self.position * 100.0)));
+        }
+        if let Some(pen) = self.pen {
+            let [a, b, c, d, e, f] = pen.as_coeffs();
+            let area = pen.determinant();
+            // The sum of the squares over the area is the longer axis over the shorter one, and the reverse.
+            let ratio = (a * a + b * b + c * c + d * d) / area;
+            if !(area > 0.0 && ratio <= MAX_PEN_RATIO && pen.inverse().is_finite() && e == 0.0 && f == 0.0) {
+                return Err(PathOpError::Invalid("the pen of the stroke is too flat".into()));
+            }
         }
         Ok(())
     }
@@ -257,6 +277,9 @@ pub fn position_to_stored(position: f64, glyphs_version: u32) -> f64 {
 /// subpath without length gives nothing.
 pub fn stroke_outline(path: &BezPath, style: &StrokeStyle) -> Result<Vec<BezPath>, PathOpError> {
     style.check()?;
+    if let Some((into, back, plain)) = style.without_pen() {
+        return Ok(stroke_outline(&(into * path), &plain)?.into_iter().map(|p| back * p).collect());
+    }
     let subpaths = subpaths(path)?;
     let pen = Pen::new(style);
     let mut budget = 0usize;

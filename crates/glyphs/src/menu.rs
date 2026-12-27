@@ -8,13 +8,16 @@ use glyphcraft_kit::controls::ask_paste;
 use glyphcraft_kit::engine::model::ColorLabel;
 use glyphcraft_kit::list::{self, Node};
 use glyphcraft_kit::menu::{menu_check, menu_color, menu_line, menu_row, submenu};
-use glyphcraft_kit::{Cx, Ui, Value, json};
+use glyphcraft_kit::state::Question;
+use glyphcraft_kit::{Cx, Ui, Value, json, plain};
 use glyphcraft_widgets::acting::{targets, users};
 use glyphcraft_widgets::glyph_cell::{COLORS, label_color};
+use glyphcraft_widgets::shape_menu::{Right, draw};
+use glyphcraft_widgets::{copied_glyphs, forms};
 
 use crate::rows::delete;
 use crate::shown::List;
-use crate::{Glyphs, open};
+use crate::{Glyphs, open, review};
 
 /// The rows of the menu, read once: each reading keeps the ids it makes.
 fn rows() -> &'static [Node] {
@@ -62,30 +65,34 @@ pub(crate) fn cut(cx: &Cx<'_>, ctx: &Context, glyphs: Vec<String>) {
     delete(cx, glyphs);
 }
 
-/// Pastes the text of the clipboard into the font: copied glyphs are added.
+/// Pastes the text of the clipboard into the font: copied glyphs are added. Where the font has some of their names, the
+/// dialog asks first, once for all.
 pub(crate) fn paste(text: String, cx: &Cx<'_>) {
     let Some(master) = cx.master() else { return };
     let params = json!({ "text": text, "front": "fontView", "glyphs": targets(cx), "master": master });
-    cx.work(move |session, _, stand| {
-        let plan = match session.query("edit.pasteTarget", &params) {
-            Ok(plan) => plan,
-            Err(e) => return Some(e.to_string()),
-        };
-        if let Some(refused) = plan.get("refused").and_then(Value::as_str) {
-            return Some(refused.to_owned());
-        }
-        let command = plan.get("command").and_then(Value::as_str)?;
-        let answer = match session.execute(command, plan.get("params").unwrap_or(&Value::Null)) {
-            Ok(answer) => answer,
-            Err(e) => return Some(e.to_string()),
-        };
-        // What came in is selected.
-        let added: Vec<&str> = answer.get("glyphs").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
-        if !added.is_empty() {
-            stand.picked = added.into_iter().map(str::to_owned).collect();
-        }
-        None
-    });
+    cx.work_then(
+        move |session, _, stand| {
+            let plan = session.query("edit.pasteTarget", &params).map_err(|e| plain(&e))?;
+            if let Some(refused) = plan.get("refused").and_then(Value::as_str) {
+                return Err(refused.to_owned());
+            }
+            let Some(command) = plan.get("command").and_then(Value::as_str) else { return Ok(false) };
+            let params = plan.get("params").unwrap_or(&Value::Null);
+            let there = if command == copied_glyphs::COMMAND { copied_glyphs::there(session, &text) } else { Vec::new() };
+            if !there.is_empty() {
+                stand.question = Some(Question { command: copied_glyphs::COMMAND, params: params.clone(), names: there });
+                return Ok(true);
+            }
+            let answer = session.execute(command, params).map_err(|e| plain(&e))?;
+            copied_glyphs::select(stand, &answer);
+            Ok(false)
+        },
+        |cx, asks| match asks {
+            Ok(true) => cx.open("23.2.2"),
+            Ok(false) => {}
+            Err(problem) => cx.say(problem),
+        },
+    );
 }
 
 impl Glyphs {
@@ -147,6 +154,27 @@ impl Glyphs {
                         }
                     }
                 }),
+                "reviewed" => {
+                    if menu_row(ui, row.label, any) {
+                        review::reviewed(cx, glyphs.to_vec(), list);
+                    }
+                }
+                "to-review" => {
+                    if menu_row(ui, row.label, any) {
+                        review::to_review(cx, glyphs.to_vec());
+                    }
+                }
+                "autohint" => {
+                    if menu_row(ui, row.label, any) {
+                        cx.run("hint.ps.autohintGlyph", json!({ "glyphs": glyphs, "layer": cx.layer() }));
+                    }
+                }
+                "remove-hints" => {
+                    let layers = if ui.input(|input| input.modifiers.alt) { json!("all") } else { json!([cx.layer()]) };
+                    if menu_row(ui, row.label, any) {
+                        cx.run("hint.ps.clearGlyphHints", json!({ "glyphs": glyphs, "layers": layers }));
+                    }
+                }
                 "export" => {
                     let on = together(cx, glyphs, |glyph| glyph.export);
                     if menu_check(ui, row.label, on) {
@@ -160,13 +188,29 @@ impl Glyphs {
                 }
                 "tags" => submenu(ui, row.label, |ui| tag_rows(ui, cx, glyphs)),
                 "color-label" => submenu(ui, row.label, |ui| color_rows(ui, cx, glyphs)),
-                // The engine has no command for these rows.
+                "add-form" => submenu(ui, row.label, |ui| {
+                    let Some(font) = cx.font().filter(|_| any) else { return };
+                    if let Some(form) = draw(ui, cx, &Right::default(), &forms::rows(font, glyphs, &row.rows)) {
+                        add_form(cx, glyphs.to_vec(), form);
+                    }
+                }),
                 _ => {
                     menu_row(ui, row.label, false);
                 }
             }
         }
     }
+}
+
+/// Makes the form of the glyphs and selects the new ones.
+fn add_form(cx: &Cx<'_>, glyphs: Vec<String>, form: &'static str) {
+    cx.work(move |session, _, stand| match forms::add(session, &glyphs, form) {
+        Ok((new, said)) => {
+            stand.picked = new.into_iter().collect();
+            Some(said)
+        }
+        Err(words) => Some(words),
+    });
 }
 
 /// Whether all of `glyphs` have a thing, none has it, or some do (`None`).

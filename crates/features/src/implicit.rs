@@ -181,7 +181,7 @@ fn anchor_slots(lookups: &mut [GeneratedLookup]) -> Vec<(GlyphId16, AnchorKind, 
                     out.extend(exit.as_mut().map(|a| (*g, AnchorKind::CursiveExit(class.clone()), a)));
                 }
             }
-            GeneratedRules::Pair { .. } => {}
+            GeneratedRules::Pair { .. } | GeneratedRules::Context { .. } => {}
         }
     }
     out
@@ -251,7 +251,7 @@ fn rules_among(rules: &GeneratedRules, ids: &[GlyphId16]) -> Option<GeneratedRul
         ids.iter().filter_map(|id| list.binary_search_by_key(id, &gid).ok().and_then(|at| list.get(at)).cloned()).collect()
     }
     Some(match rules {
-        GeneratedRules::Pair { .. } => return None,
+        GeneratedRules::Pair { .. } | GeneratedRules::Context { .. } => return None,
         GeneratedRules::MarkToBase { marks, bases } => {
             GeneratedRules::MarkToBase { marks: pick(marks, ids, |m| m.0), bases: pick(bases, ids, |b| b.0) }
         }

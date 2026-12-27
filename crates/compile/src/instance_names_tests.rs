@@ -141,6 +141,21 @@ fn style_linking_gives_ids_1_and_2_and_the_style_bits_as_fontmake_does() {
 }
 
 #[test]
+fn a_bold_linked_to_regular_is_in_the_family_of_regular_whatever_it_is_called() {
+    let mut f = font();
+    let mut names = |name: &str, italic: bool, link: Option<&str>| {
+        let target = add(&mut f, Instance { is_bold: !italic, is_italic: italic, link_style: link.map(Into::into), ..instance(name) });
+        let out = build(&f, &target);
+        (out.name(1).unwrap(), out.name(2).unwrap(), out.name(17))
+    };
+    let of = |family: &str, style: &str, name: &str| (family.to_string(), style.to_string(), Some(name.to_string()));
+    assert_eq!(names("SemiBold", false, Some("Regular")), of("Slice Sans", "Bold", "SemiBold"));
+    assert_eq!(names("SemiBold", false, None), of("Slice Sans", "Bold", "SemiBold"), "its name says no other base");
+    assert_eq!(names("Condensed Bold", false, None), of("Slice Sans Condensed", "Bold", "Condensed Bold"));
+    assert_eq!(names("Light Italic", true, None), of("Slice Sans Light", "Italic", "Light Italic"));
+}
+
+#[test]
 fn an_instance_s_family_and_style_names_replace_the_font_s_in_every_language() {
     let mut f = font();
     let mut display = instance("Hairline");
@@ -156,7 +171,8 @@ fn an_instance_s_family_and_style_names_replace_the_font_s_in_every_language() {
     assert_eq!(out.name(16).as_deref(), Some("Slice Display"));
     assert_eq!(out.name(17).as_deref(), Some("Thin"));
     assert_eq!(out.name(6).as_deref(), Some("SliceDisplay-Thin"));
-    assert_eq!(out.name_in(1, 0x407).as_deref(), Some("Schnitt Anzeige"));
+    assert_eq!(out.name_in(1, 0x407).as_deref(), Some("Schnitt Anzeige Dünn"), "or all styles would be one in a German menu");
+    assert_eq!(out.name_in(16, 0x407).as_deref(), Some("Schnitt Anzeige"));
     assert_eq!(out.name_in(17, 0x407).as_deref(), Some("Dünn"));
 
     // Only a default-language family groups the fonts: a Spanish one alone leaves ID 1 alone.

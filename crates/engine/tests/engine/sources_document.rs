@@ -170,7 +170,7 @@ fn a_locked_glyph_the_file_renames_is_not_redrawn_or_unlocked() {
     assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before));
 
     run(&mut other, "spacing.setWidth", json!({ "glyphs": ["A.file"], "value": 910 }));
-    run(&mut other, "font.axes.add", json!({ "name": "Weight", "tag": "wght" }));
+    run(&mut other, "font.axes.add", json!({ "name": "Weight", "tag": "wght", "value": 0 }));
     run(&mut other, "font.master.add", json!({ "name": "Bold" }));
     run(&mut other, "font.master.setAxisLocation", json!({ "masters": [0], "location": [400] }));
     run(&mut other, "font.master.setAxisLocation", json!({ "masters": [1], "location": [700] }));

@@ -345,10 +345,7 @@ fn new_from_glyph_sets(s: &mut Session, v: &Value) -> Result<Value> {
         s.settings_mut().set_reserved(Reserved::ChooserPicks, &picks)?;
     }
     let languages = languages.iter().map(|l| format!("{}/{}", l.script, l.id)).collect();
-    // A text alone, such as the letters New starts with, leaves the last choice as it is.
-    if !picks.is_empty() || !languages.is_empty() {
-        s.settings_mut().set_reserved(Reserved::NewFont, &Choice { scripts: picks, languages })?;
-    }
+    s.settings_mut().set_reserved(Reserved::NewFont, &Choice { scripts: picks, languages })?;
     let title = s.doc()?.title.clone();
     let ids: Vec<&str> = chosen.iter().map(|g| g.id.as_str()).collect();
     Ok(json!({ "title": title, "glyphs": count, "sets": ids, "skipped": skipped }))

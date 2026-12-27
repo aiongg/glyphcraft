@@ -26,7 +26,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "New",
             ["File"],
             Some("Cmd+N"),
-            "{familyName?: string, glyphs?: \"letters\" | \"none\" (default letters)} a new untitled font with one Regular master and the starting glyph set (.notdef, space, A–Z, a–z); with glyphs none only .notdef and space, for an icon set → {title, glyphs}",
+            "{familyName?: string, glyphs?: \"basic\" | \"letters\" | \"none\" (default basic)} a new untitled font with one Regular master and the starting glyph set: .notdef, space, A–Z, a–z, 0–9 and the punctuation and signs of a keyboard with curly quotes and dashes; with glyphs letters without figures and punctuation; with none only .notdef and space, for an icon set → {title, glyphs}",
             always,
             new
         ),
@@ -95,7 +95,8 @@ fn new(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let mut font = Font::new(family);
     match p.opt_str("glyphs")? {
-        None | Some("letters") => {}
+        None | Some("basic") => basic_signs(s, &mut font)?,
+        Some("letters") => {}
         Some("none") => {
             let letters: Vec<String> =
                 font.glyphs.iter().map(|glyph| glyph.name.clone()).filter(|name| name != ".notdef" && name != "space").collect();
@@ -103,13 +104,32 @@ fn new(s: &mut Session, p: &Value) -> Result<Value> {
                 font.remove_glyph(&name)?;
             }
         }
-        Some(_) => return Err(p.bad("`glyphs` is letters or none")),
+        Some(_) => return Err(p.bad("`glyphs` is basic, letters or none")),
     }
     both_spaces(&mut font)?;
     glyphcraft_engine_masters::cmd::font_fields::created_now(s, &mut font);
     s.add_document(font, None)?;
     let doc = s.doc()?;
     Ok(json!({ "title": doc.title, "glyphs": doc.font.glyphs.len() }))
+}
+
+/// The figures, punctuation and signs a new font starts with.
+const BASIC_SIGNS: &str = "0123456789!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~‘’“”–—…•";
+
+/// Adds an empty glyph for each of [`BASIC_SIGNS`] to a font that is just being made.
+fn basic_signs(s: &Session, font: &mut Font) -> Result<()> {
+    let data = s.glyph_data_without_document()?;
+    let mut glyphs = Vec::new();
+    for c in BASIC_SIGNS.chars() {
+        let code = u32::from(c);
+        let Some(record) = data.by_code_point(code) else { continue };
+        let mut glyph = glyphcraft_model::Glyph::new(record.name.as_str());
+        glyph.unicodes.push(code);
+        glyph.layers = glyphcraft_engine_base::cmd::widths::new_glyph_layers(font, Some(&data), &glyph.name, &glyph.unicodes);
+        glyphs.push(glyph);
+    }
+    glyphcraft_model::insert_by_sort_key(font, &data, glyphs)?;
+    Ok(())
 }
 
 /// The setting: the size in bytes over which a new native file is written compressed; 0 is off.
@@ -903,7 +923,7 @@ fn drawn_outlines(font: &Font) -> Result<(Option<Font>, glyphcraft_model::smart_
     let from = fitted.as_ref().unwrap_or(font);
     let (drawn, smart, pinned) = draw_components(from);
     let drawn = keep(from, drawn)?;
-    Ok((drawn.or(fitted), SmartStuff { attachments, smart, pinned }, removed))
+    Ok((drawn.or(fitted), SmartStuff { attachments, smart, pinned, ..SmartStuff::default() }, removed))
 }
 
 /// `drawn`, made from `font` by fitting attachments or drawing components, with the references to

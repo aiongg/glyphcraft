@@ -6,7 +6,7 @@
 use glyphcraft_engine::Session;
 use glyphcraft_engine::components::auto_layer::set_layer_recipe;
 use glyphcraft_engine::model::glyphdata::GlyphData;
-use glyphcraft_engine::model::{Alignment, Anchor, Component, Font, Layer, Shape, Transform};
+use glyphcraft_engine::model::{Alignment, Anchor, Component, Font, Layer, Path, Shape, Transform};
 use glyphcraft_model::PerAxis;
 use glyphcraft_testkit::{rect, temp_dir};
 use serde_json::{Value, json};
@@ -66,6 +66,10 @@ fn session() -> (Session, [String; 2]) {
                     layer.anchors.push(Anchor::new(anchor, at[i].0, at[i].1));
                 }
             }
+        }
+        // A form without a drawing is not used.
+        for layer in &mut f.glyph_mut("acutecomb.case")?.layers {
+            layer.shapes.push(Shape::Path(Path::rect(-20.0, 540.0, 20.0, 560.0)));
         }
         set_parts(f, "Eacute", &["E", "acutecomb"]);
         set_parts(f, "cacute", &["c"]);

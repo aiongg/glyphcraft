@@ -2,19 +2,21 @@
 //! cells that are edited in place. 21.2.20 is the menu of its headings.
 
 use std::borrow::Cow;
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use egui::{Align2, FontId, Id, Rect, ScrollArea, Sense, UiBuilder, pos2, vec2};
-use glyphcraft_kit::controls::{pick, words_in};
+use egui::{Align2, FontId, Rect, ScrollArea, Sense, UiBuilder, pos2, vec2};
+use glyphcraft_kit::controls::{Typed, field_in_place, pick, words_in};
 use glyphcraft_kit::menu::{context_menu, menu_check};
 use glyphcraft_kit::{Cx, Look, Ui, Value, gap, icons, json, size};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::acting::targets;
+use glyphcraft_widgets::glyph_cell::review_ring;
 
-use crate::Glyphs;
 use crate::shown::{List, query};
+use crate::{Glyphs, review};
 
 const ROW: f32 = 32.0;
 
@@ -87,11 +89,17 @@ pub(crate) struct Table {
     sort: Option<(&'static str, bool)>,
     /// The columns that differ from how they start: shown, or left out.
     switched: Vec<&'static str>,
+    /// The columns in the order they were dragged into; empty until then.
+    placed: Vec<&'static str>,
+    /// The heading that is being dragged.
+    dragged: Option<&'static str>,
     order: Asked,
     from: Option<Rc<Value>>,
     sorted: Arc<List>,
     rows: Asked,
     edit: Option<Edit>,
+    /// The cell Tab goes on to, once the engine has said which.
+    next: Rc<RefCell<Option<(String, String)>>>,
     /// How far the table is scrolled sideways.
     side: f32,
 }
@@ -102,7 +110,23 @@ impl Table {
     }
 
     fn shown(&self) -> impl Iterator<Item = &'static Column> {
-        COLUMNS.iter().filter(|column| self.shows(column))
+        self.columns().into_iter().filter(|column| self.shows(column))
+    }
+
+    /// Every column, in the order they stand in.
+    fn columns(&self) -> Vec<&'static Column> {
+        let mut columns: Vec<&Column> = COLUMNS.iter().collect();
+        let place = |column: &&Column| self.placed.iter().position(|id| *id == column.id);
+        columns.sort_by_key(place);
+        columns
+    }
+
+    /// Puts the dragged column before `target`, or at the end.
+    fn place(&mut self, dragged: &'static str, target: Option<&'static str>) {
+        let mut ids: Vec<&'static str> = self.columns().iter().map(|column| column.id).filter(|id| *id != dragged).collect();
+        let at = target.and_then(|target| ids.iter().position(|id| *id == target)).unwrap_or(ids.len());
+        ids.insert(at, dragged);
+        self.placed = ids;
     }
 
     /// The glyphs of `list` in the order of the column that sorts.
@@ -140,6 +164,30 @@ impl Table {
         answer.get("rows").and_then(Value::as_array).into_iter().flatten().filter_map(line).collect()
     }
 
+    /// Goes on to the next cell with a text in the row, or to the one before. A glyph that was renamed is found by what was
+    /// typed.
+    fn go_on(&self, cx: &Cx<'_>, name: &str, column: &'static str, typed: String, forward: bool) {
+        let columns: Vec<&str> = self.shown().map(|column| column.id).collect();
+        let (name, next) = (name.to_owned(), Rc::clone(&self.next));
+        cx.work(move |session, _, _| {
+            let there = session.font().is_ok_and(|font| font.glyph(&name).is_some());
+            let glyph = if there { name } else { typed };
+            let params = json!({ "column": column, "glyph": glyph, "direction": if forward { "tab" } else { "backtab" }, "columns": columns });
+            let answer = session.query("fontView.nextCell", &params).unwrap_or_default();
+            let word = |key: &str| answer.get(key).and_then(Value::as_str).map(str::to_owned);
+            *next.borrow_mut() = word("glyph").zip(word("column"));
+            None
+        });
+    }
+
+    /// Opens the cell Tab goes on to.
+    fn follow_tab(&mut self) {
+        let Some((glyph, column)) = self.next.take() else { return };
+        if let Some(column) = COLUMNS.iter().find(|own| own.id == column) {
+            self.edit = Some(Edit { glyph, column: column.id, editor: Asked::default(), text: None });
+        }
+    }
+
     fn sort_by(&mut self, column: &'static str) {
         self.sort = match self.sort {
             // The position is the order of the font.
@@ -156,14 +204,26 @@ impl Table {
         let mut left = rect.left() - self.side;
         let mut switch = None;
         let mut sort = None;
+        // Where the dragged heading would stand: the edge, and the column that follows.
+        let mut target = (f32::INFINITY, None, 0.0);
+        let pointer = ui.input(|input| input.pointer.interact_pos());
+        let mut let_go = false;
         let clip = ui.clip_rect().intersect(rect);
         let mut inner = ui.new_child(UiBuilder::new().max_rect(rect).id_salt("headings"));
         inner.set_clip_rect(clip);
-        for column in self.shown() {
+        for column in self.shown().collect::<Vec<_>>() {
             let own = Rect::from_min_size(pos2(left, rect.top()), vec2(column.width, rect.height()));
             left += column.width;
-            let response = inner.interact(own.intersect(rect), inner.scope_id().with(column.id), Sense::click());
-            if response.hovered() {
+            let response = inner.interact(own.intersect(rect), inner.scope_id().with(column.id), Sense::click_and_drag());
+            if response.drag_started_by(egui::PointerButton::Primary) {
+                self.dragged = Some(column.id);
+            }
+            let_go |= response.drag_stopped();
+            let far = pointer.map_or(f32::INFINITY, |at| (at.x - own.left()).abs());
+            if far < target.0 {
+                target = (far, Some(column.id), own.left());
+            }
+            if response.hovered() || self.dragged == Some(column.id) {
                 inner.painter().rect_filled(own, 0.0, look.hover);
             }
             let sorted = self.sort.filter(|(by, _)| *by == column.id);
@@ -180,12 +240,24 @@ impl Table {
                 sort = Some(column.id);
             }
             context_menu(&mut inner, &response, "Heading of a table", |ui| {
-                for column in COLUMNS {
+                for column in self.columns() {
                     if menu_check(ui, column.label, Some(self.shows(column))) {
                         switch = Some(column.id);
                     }
                 }
             });
+        }
+        if pointer.is_some_and(|at| (at.x - left).abs() < target.0) {
+            target = (0.0, None, left);
+        }
+        if let Some(dragged) = self.dragged {
+            inner.painter().vline(target.2, rect.y_range(), egui::Stroke::new(2.0, look.hold));
+            if let_go || !inner.input(|input| input.pointer.primary_down()) {
+                self.dragged = None;
+                if let_go && target.1 != Some(dragged) {
+                    self.place(dragged, target.1);
+                }
+            }
         }
         if let Some(column) = sort {
             self.sort_by(column);
@@ -205,6 +277,7 @@ impl Glyphs {
     pub(crate) fn table(&mut self, ui: &mut Ui, page: Rect, cx: &Cx<'_>, list: &List) {
         let Some(doc) = cx.doc() else { return };
         let Some(master) = cx.master() else { return };
+        self.table.follow_tab();
         let (head, body) = page.split_top_bottom_at_y(page.top() + size::CONTROL);
         let width: f32 = self.table.shown().map(|column| column.width).sum();
         self.page_rows = ((body.height() / ROW).floor() as usize).max(1);
@@ -224,9 +297,11 @@ impl Glyphs {
             let names: Vec<&str> =
                 list.names.iter().skip(seen.start).take(seen.len()).map(String::as_str).filter(|name| doc.font.glyph(name).is_some()).collect();
             let lines = self.table.lines(ui, cx, &names, master);
+            let marks = self.marks(ui, cx, &names, master);
             for name in list.names.iter().skip(seen.start).take(seen.len()) {
                 let (line, _) = ui.allocate_exact_size(vec2(width.max(ui.available_width()), ROW), Sense::hover());
-                self.line(ui, line, cx, list, name, lines.get(name.as_str()), master);
+                let to_review = marks.get(name.as_str()).is_some_and(review::is_to_review);
+                self.line(ui, line, cx, list, name, lines.get(name.as_str()), to_review, master);
             }
         });
         self.offset = output.state.clamped_offset().y;
@@ -235,7 +310,7 @@ impl Glyphs {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn line(&mut self, ui: &mut Ui, rect: Rect, cx: &Cx<'_>, list: &List, name: &str, line: Option<&Line>, master: &str) {
+    fn line(&mut self, ui: &mut Ui, rect: Rect, cx: &Cx<'_>, list: &List, name: &str, line: Option<&Line>, to_review: bool, master: &str) {
         let Some(doc) = cx.doc() else { return };
         let Some(glyph) = doc.font.glyph(name) else { return };
         let look = Look::of(ui);
@@ -261,6 +336,9 @@ impl Glyphs {
             if column.id == "char" {
                 picture = own;
                 cx.letters.paint_in(ui.painter(), doc, name, master, own.shrink(1.0), look.ink);
+                if to_review {
+                    review_ring(ui.painter(), own.right_bottom() + vec2(-6.0, -6.0), &look);
+                }
                 continue;
             }
             if self.table.edit.as_ref().is_some_and(|edit| edit.glyph == name && edit.column == column.id) {
@@ -316,21 +394,15 @@ impl Glyphs {
         let set = |text: &str| cx.run("fontView.setCell", json!({ "glyphs": glyphs, "column": column, "text": text, "master": master }));
         match answer.get("kind").and_then(Value::as_str) {
             Some("text") => {
-                let fresh = edit.text.is_none();
                 let text = edit.text.get_or_insert_with(|| current.to_owned());
-                let field = egui::TextEdit::singleline(text).id(Id::unique("glyphs.cell")).font(FontId::proportional(size::WORDS));
-                let look = Look::of(ui);
-                let field = ui.put(rect, field.background_color(look.pane).text_color(look.text));
-                if fresh {
-                    field.request_focus();
-                    return;
+                let Some(ended) = field_in_place(ui, rect, "Cell", text) else { return };
+                if ended != Typed::Left && text != current {
+                    set(text);
                 }
-                let (enter, escape) = ui.input(|input| (input.key_pressed(egui::Key::Enter), input.key_pressed(egui::Key::Escape)));
-                if field.lost_focus() || enter || escape {
-                    if !escape && text != current {
-                        set(text);
-                    }
-                    self.table.edit = None;
+                let typed = std::mem::take(text);
+                self.table.edit = None;
+                if matches!(ended, Typed::Next | Typed::Previous) {
+                    self.table.go_on(cx, name, column, typed, ended == Typed::Next);
                 }
             }
             Some("choice") => {

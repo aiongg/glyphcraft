@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use glyphcraft_model::plist::Value;
 use glyphcraft_model::{Font, Glyph, Layer, Master, metric};
-use glyphcraft_spacing::kerning::{Direction, KernError, KernIndex, Table};
+use glyphcraft_spacing::kerning::{Contextual, Direction, KernError, KernIndex, Table};
 use glyphcraft_spacing::metrics_source;
 
 use crate::bidi::{self, Embedding};
@@ -148,6 +148,8 @@ pub struct Placed {
     /// The kerning applied between the previous item and this one; with [`Placed::cursive`], the
     /// shift that cursive attachment applied instead.
     pub kern: f64,
+    /// The kerning is that of a context ([`glyphcraft_model::KernPattern`]), which counts here in place of the pair's.
+    pub contextual: bool,
     pub line: usize,
     /// Shaping made this item several glyphs: the ones after [`Placed::glyph`], each with its
     /// origin.
@@ -155,6 +157,8 @@ pub struct Placed {
     /// The glyph is attached to the one before it by cursive attachment, which replaces the
     /// kerning between them.
     pub cursive: bool,
+    /// The part of [`Placed::advance`] that the active features added to the width; zero in a line shaped whole ([`crate::shape_line`]).
+    pub spacing: f64,
 }
 
 /// One line (column) of a layout.
@@ -354,6 +358,7 @@ struct ExtraGlyph {
     advance: f64,
     width: f64,
     top: f64,
+    moved: (f64, f64),
 }
 
 /// What one item contributes before line breaking.
@@ -368,6 +373,9 @@ struct Metrics {
     master_last: usize,
     /// The glyphs after the first, when shaping made the item several glyphs.
     extra: Vec<ExtraGlyph>,
+    /// What features added to the advances, and moved the first glyph by.
+    spacing: f64,
+    moved: (f64, f64),
     /// Shaping merged the item's glyph into an earlier item's.
     merged: bool,
     /// The first glyph's `entry` anchor and the last glyph's `exit` anchor, for cursive
@@ -429,6 +437,18 @@ pub fn kerning_master<'f>(
     }
 }
 
+/// The kerning context that applies between the neighbouring items `first` and `second` of left-to-right `text` (logical
+/// order) in `master`, as [`layout()`] applies it to text without substitutions.
+pub fn contextual_kerning<'i>(index: &'i KernIndex, master: &str, text: &Text, first: usize, second: usize) -> Option<Contextual<'i>> {
+    let glyph = |item: Option<usize>| text.item_glyph(item?).and_then(|name| index.glyph_id(name));
+    index.table(Direction::Ltr, master).ok()?.contextual(
+        glyph(Some(first))?,
+        glyph(Some(second))?,
+        &|n| glyph(first.checked_sub(n.saturating_add(1))),
+        &|n| glyph(second.checked_add(n.saturating_add(1))),
+    )
+}
+
 /// Lays `text` out in `master`. Widths and vertical metrics come from an item's own layer
 /// ([`Text::layer_of`]), else the layer `options.layers` picks for a glyph, else from the master whose metrics `master` shows (linked
 /// metrics); placeholders show the text's current glyph.
@@ -488,6 +508,8 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
             master: home,
             master_last: home,
             extra: Vec::new(),
+            spacing: 0.0,
+            moved: (0.0, 0.0),
             merged: false,
             entry,
             exit,
@@ -505,6 +527,8 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
         master: home,
         master_last: home,
         extra: Vec::new(),
+        spacing: 0.0,
+        moved: (0.0, 0.0),
         merged: false,
         entry: None,
         exit: None,
@@ -545,7 +569,10 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
         shaping_error.clone_from(&shaped.1);
         for (at, (m, glyphs)) in items.iter_mut().zip(&shaped.0).enumerate() {
             let Some(glyphs) = glyphs else { continue };
-            let mut found = glyphs.iter().filter_map(|name| font.glyph(name).map(|g| metrics_of(name.clone(), g, at)));
+            let mut found = glyphs.iter().filter_map(|shaped| {
+                let m = metrics_of(shaped.name.clone(), font.glyph(&shaped.name)?, at);
+                Some(Metrics { advance: m.advance + shaped.spacing, spacing: shaped.spacing, moved: shaped.moved, ..m })
+            });
             let Some(mut first) = found.next() else {
                 *m = Metrics { merged: true, ..blank(false, 0.0, false) };
                 continue;
@@ -553,11 +580,12 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
             first.is_space = m.is_space;
             for more in found {
                 first.advance += more.advance;
+                first.spacing += more.spacing;
                 first.kern_last = more.kern_id;
                 first.master_last = more.master_last;
                 first.exit = more.exit;
                 if let Some(name) = more.glyph {
-                    first.extra.push(ExtraGlyph { name, advance: more.advance, width: more.width, top: more.top });
+                    first.extra.push(ExtraGlyph { name, advance: more.advance, width: more.width, top: more.top, moved: more.moved });
                 }
             }
             *m = first;
@@ -621,21 +649,36 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
         let between = items.get(p + 1..i).map_or(0.0, |merged| merged.iter().map(|m| m.advance).sum::<f64>());
         Some((cursive::shift(exit, entry, items.get(i)?.advance) - between, exit.1 - entry.1))
     };
-    // Kerning between item `i` and the one before it, when both are glyphs (and, with bidi, at
-    // the same level: two such items stand side by side in the same run). Cursive attachment
-    // replaces it.
-    let kern = |i: usize, levels: Option<&[u8]>| {
-        if let Some((shift, _)) = attachment(i, levels) {
-            return shift;
+    // The glyphs a kerning context is looked for in: every glyph of the text in order, `None` where a line ends or a
+    // glyph is missing, and the places of each item's first and last glyph. A wrapped line reaches on into the next one.
+    let mut letters: Vec<Option<usize>> = Vec::new();
+    let mut place: Vec<(usize, usize)> = Vec::new();
+    if index.is_some_and(KernIndex::has_contexts) {
+        for m in &items {
+            let first = letters.len();
+            if !m.merged {
+                letters.push(m.kern_id);
+                letters.extend(m.extra.iter().map(|e| index.and_then(|i| i.glyph_id(&e.name))));
+            }
+            place.push((first, letters.len().saturating_sub(1)));
         }
-        let Some(p) = (if options.shaping.is_some() { before.get(i).copied().flatten() } else { i.checked_sub(1) }) else { return 0.0 };
+    }
+    // Kerning between item `i` and the one before it, when both are glyphs (and, with bidi, at
+    // the same level: two such items stand side by side in the same run), and whether a context
+    // gave it. Cursive attachment replaces it.
+    let kern = |i: usize, levels: Option<&[u8]>| -> (f64, bool) {
+        const NONE: (f64, bool) = (0.0, false);
+        if let Some((shift, _)) = attachment(i, levels) {
+            return (shift, false);
+        }
+        let Some(p) = (if options.shaping.is_some() { before.get(i).copied().flatten() } else { i.checked_sub(1) }) else { return NONE };
         // The shaped widths hold the compiled kerning already.
         if measured.get(i).copied().unwrap_or(false) && measured.get(p).copied().unwrap_or(false) {
-            return 0.0;
+            return NONE;
         }
-        let (Some(first), Some(second)) = (items.get(p), items.get(i)) else { return 0.0 };
+        let (Some(first), Some(second)) = (items.get(p), items.get(i)) else { return NONE };
         let shown = if first.master_last == second.master { second.master } else { home };
-        let Some([table, other]) = tables.get(&shown).copied() else { return 0.0 };
+        let Some([table, other]) = tables.get(&shown).copied() else { return NONE };
         let table = match levels {
             None => table,
             Some(levels) => {
@@ -650,11 +693,23 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
             }
         };
         match (table, first.kern_last, second.kern_id) {
-            (Some(t), Some(a), Some(b)) => t.lookup(a, b).map_or(0.0, |applied| finite_or_zero(applied.value)),
-            _ => 0.0,
+            (Some(t), Some(a), Some(b)) => {
+                let from = |at: Option<usize>| at.and_then(|at| letters.get(at).copied().flatten());
+                let context = match (place.get(p), place.get(i)) {
+                    (Some((_, left)), Some((right, _))) => {
+                        t.contextual(a, b, &|n| from(left.checked_sub(n.saturating_add(1))), &|n| from(right.checked_add(n.saturating_add(1))))
+                    }
+                    _ => None,
+                };
+                match context {
+                    Some(c) => (finite_or_zero(c.value), true),
+                    None => (t.lookup(a, b).map_or(0.0, |applied| finite_or_zero(applied.value)), false),
+                }
+            }
+            _ => NONE,
         }
     };
-    let kerns: Vec<f64> = (0..items.len()).map(|i| kern(i, levels.as_deref())).collect();
+    let kerns: Vec<(f64, bool)> = (0..items.len()).map(|i| kern(i, levels.as_deref())).collect();
 
     // Lines: greedy. A line breaks after the last space of a line that overflows, else before the
     // glyph that overflows; with break opportunities, at the last opportunity, else before the
@@ -666,7 +721,7 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
     // Whether item `i` belongs to the cluster of the item before it.
     let continues = |i: usize| i.checked_sub(1).and_then(|p| breaks?.get(p)) == Some(&Break::Never) || joined.get(i).copied().unwrap_or(false);
     let mut offsets = vec![0.0; n];
-    let mut used = vec![0.0; n];
+    let mut used = vec![(0.0, false); n];
     let mut line_of = vec![0usize; n];
     let mut lines: Vec<(Range<usize>, f64)> = Vec::new();
     let (mut i, mut start, mut pen, mut last_space) = (0usize, 0usize, 0.0f64, None::<usize>);
@@ -684,7 +739,8 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
             i += 1;
             continue;
         }
-        let k = if i == start { 0.0 } else { kerns.get(i).copied().unwrap_or(0.0) };
+        let kern = if i == start { (0.0, false) } else { kerns.get(i).copied().unwrap_or((0.0, false)) };
+        let k = kern.0;
         let end = pen + k + m.advance;
         if wrap && end > width_limit && i > start && !m.is_space {
             let b = match breaks {
@@ -701,7 +757,7 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
         }
         if let (Some(o), Some(u), Some(l)) = (offsets.get_mut(i), used.get_mut(i), line_of.get_mut(i)) {
             *o = pen + k;
-            *u = k;
+            *u = kern;
             *l = lines.len();
         }
         pen = end;
@@ -744,8 +800,8 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
             let mut prev: Option<usize> = None;
             for &i in &order {
                 let gap = match prev {
-                    Some(a) if a + 1 == i => used.get(i).copied().unwrap_or(0.0),
-                    Some(a) if i + 1 == a => used.get(a).copied().unwrap_or(0.0),
+                    Some(a) if a + 1 == i => used.get(i).map_or(0.0, |u| u.0),
+                    Some(a) if i + 1 == a => used.get(a).map_or(0.0, |u| u.0),
                     _ => 0.0,
                 };
                 along += gap;
@@ -791,7 +847,7 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
         .zip(offsets.iter().zip(used.iter()).zip(line_of.iter()))
         .zip(rises.iter().zip(attached.iter()))
         .enumerate()
-        .map(|(i, ((m, ((offset, kern), line)), (rise, cursive)))| {
+        .map(|(i, ((m, ((offset, (kern, contextual)), line)), (rise, cursive)))| {
             let (x, y) = match direction {
                 Direction::Ltr => (*offset, base(*line) + rise),
                 Direction::Rtl => (-offset - m.advance, base(*line) + rise),
@@ -817,10 +873,23 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
                         Direction::Vertical => (base(*line) - e.width / 2.0, -offset - along - e.top),
                     };
                     along += e.advance;
-                    (e.name.clone(), at.0, at.1)
+                    (e.name.clone(), at.0 + e.moved.0, at.1 + e.moved.1)
                 })
                 .collect();
-            Placed { glyph: m.glyph.clone(), x, y, advance: m.advance, offset: *offset, kern: *kern, line: *line, extra, cursive: *cursive }
+            let (x, y) = (x + m.moved.0, y + m.moved.1);
+            Placed {
+                glyph: m.glyph.clone(),
+                x,
+                y,
+                advance: m.advance,
+                offset: *offset,
+                kern: *kern,
+                contextual: *contextual,
+                line: *line,
+                extra,
+                cursive: *cursive,
+                spacing: m.spacing,
+            }
         })
         .collect();
     let lines = lines.into_iter().enumerate().map(|(l, (items, length))| Line { items, baseline: base(l), length }).collect();

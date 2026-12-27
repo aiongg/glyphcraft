@@ -133,7 +133,8 @@ impl Lever {
             return self.last;
         }
         let ratio = cx.settings.lever_ratio;
-        let on = mods.cmd && ratio.is_finite() && ratio > 1.0;
+        // Where Control reports both, it suspends snapping: the drag follows the pointer.
+        let on = mods.cmd && !mods.ctrl && ratio.is_finite() && ratio > 1.0;
         if self.on.is_some_and(|was| was != on) {
             // The movement since the last event counts at the new rate.
             self.pointer = self.last_pointer;

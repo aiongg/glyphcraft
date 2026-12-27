@@ -84,7 +84,8 @@ ref = "ours"
 details = [
   "Set these yourself first: n, o, v, H, O and V. The others follow their spacing.",
   "Capitals and figures follow H, O and V; all others n, o and v.",
-  "Without a selection: all letters and figures.",
+  "Without a selection: all letters and figures, but not fraction bars, joined letters and others that reach over their neighbors on purpose.",
+  "Tabular figures keep their width; only their sides move.",
   "One master or all.",
   "Linked sides and letters built from components stay as they are.",
   "Simpler method: the same percentage on both sides.",
@@ -247,6 +248,7 @@ ref = "ours"
 details = [
   "Pairs: selected rows, selected letters, or your own text.",
   "The aim is the distance between n and n, for capitals between H and H.",
+  "It moves two letters apart only where they would touch.",
   "Values are rounded to 5. You can leave out small ones.",
   "Existing pairs stay.",
   "You see a list first and can untick rows.",

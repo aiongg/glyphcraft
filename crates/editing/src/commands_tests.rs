@@ -156,7 +156,7 @@ fn focus_hides_the_other_path_until_the_glyph_changes() {
 #[test]
 fn a_stored_selection_is_recalled_on_the_second_master() {
     let mut s = Session::with_document();
-    run(&mut s, "font.axes.add", json!({"name": "Weight", "tag": "wght"}));
+    run(&mut s, "font.axes.add", json!({"name": "Weight", "tag": "wght", "value": 0}));
     run(&mut s, "font.master.add", json!({}));
     let ids: Vec<String> = s.font().unwrap().masters.iter().map(|m| m.id.clone()).collect();
     for (layer, x) in [(&ids[0], 0), (&ids[1], 40)] {

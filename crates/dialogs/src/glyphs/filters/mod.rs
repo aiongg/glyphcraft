@@ -148,6 +148,7 @@ impl Named {
             let path: Vec<&str> = on_computer.then_some(COMPUTER).into_iter().chain(path).collect();
             stand.overview.entries = vec![path.join("/")];
             stand.overview.tags.clear();
+            stand.overview.to_review = false;
             asked::settings_changed();
             None
         });

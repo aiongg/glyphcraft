@@ -333,7 +333,7 @@ fn lettered(doc: &DocState, line: &Line, laid: &Layout, own: &Laid, (at, start, 
         let x = start + placed.x * scale;
         // A letter the font has and that isn't drawn went into the ligature before it.
         let part = placed.glyph.is_none() && !letters.is_empty() && doc.font.glyph(typed).is_some();
-        let advance = placed.advance * scale;
+        let advance = (placed.advance - placed.spacing) * scale;
         let more: Vec<(String, f64)> = placed.extra.iter().map(|(name, x, _)| (name.to_string(), start + x * scale)).collect();
         let left = more.iter().map(|(_, x)| *x).fold(x, f64::min);
         let edges = if laid.run_direction(item) == Direction::Rtl { [left + advance, left] } else { [left, left + advance] };

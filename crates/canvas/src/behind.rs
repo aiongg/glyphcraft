@@ -68,7 +68,10 @@ pub(crate) fn paint(painter: &Painter, open: &Open<'_>, selection: &Selection) {
             // The numbers of the heights only where there is room for them.
             if roomy {
                 let words = format!("{}", metric.y.round());
-                painter.text(pos2(*sides.start() + gap::XS, y - 1.0), Align2::LEFT_BOTTOM, words, FontId::proportional(size::SMALL), look.quiet);
+                // That of the highest one stands below its line: above it is the place of the bar that says what doesn't match.
+                let highest = heights.iter().all(|other| other.y <= metric.y);
+                let (at, side) = if highest { (y + 1.0, Align2::LEFT_TOP) } else { (y - 1.0, Align2::LEFT_BOTTOM) };
+                painter.text(pos2(*sides.start() + gap::XS, at), side, words, FontId::proportional(size::SMALL), look.quiet);
             }
         }
     }

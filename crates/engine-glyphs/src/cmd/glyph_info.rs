@@ -19,8 +19,8 @@ use glyphcraft_model::glyphdata::{
     block_of, validate,
 };
 use glyphcraft_model::{
-    ColorLabel, Font, GlyphInfo, MAX_GLYPH_TAGS, MAX_NAME_LEN, Prop, RenameReport, glyph_order, glyph_props, keeps_alternates, place_by_sort_key,
-    rename_glyphs,
+    ColorLabel, Font, GlyphInfo, MAX_GLYPH_TAGS, MAX_NAME_LEN, Prop, RenameReport, Review, glyph_order, glyph_props, keeps_alternates,
+    place_by_sort_key, rename_glyphs,
 };
 use serde_json::{Value, json};
 
@@ -53,7 +53,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Rename Glyph",
             [],
             None,
-            "{glyph: name, newName: string, updateInfo?: bool (default true), updateFeatureCode?: bool (default false), dryRun?: bool (default false)} renames a glyph and every reference the font holds by name: components (corner, cap, segment and brush components too), metrics keys, kerning pairs, groups, the glyphOrder parameter, power guide links, math variants, the CID map, the glyph lists of a UFO's filters, and the rules and glyph lists of the designspace the font was read from. With updateInfo, a production, alternative or code-point name becomes the glyph data's nice name unless the font uses custom naming or the glyph has that name already, and when the base name (before the first dot) changes, the Unicode values become the glyph data's for the new name; another name of the same letter, and a name the glyph data does not know, keep them. The glyph then moves to the place the default sort order gives it. With updateFeatureCode the glyph names in the hand-written prefixes, classes and features follow as well, disabled entries included: rules, class members, ranges (written out when their new ends no longer stand for the same glyphs) and ${glyph:…} tokens. Comments, quoted text, predicate tokens and automatic entries (Update writes those) stay, and so do included files in any case; stillUsed lists the entries and included files that still name the glyph. Without it no feature code changes. Refused when the name is taken, breaks the naming rules, or an entry to rewrite is or would be over 4 MB. With dryRun the font stays as it is, and the reply is the one the real rename gives, so a dialog can list the uses the rename would update and those it leaves (`updated`, `stillUsed`) first → {glyph: the new name, typed: `newName` as given, unicodes: [hex], updated: [{name, place}], stillUsed: [{name, place}]}",
+            "{glyph: name, newName: string, updateInfo?: bool (default true), updateFeatureCode?: bool (default true), dryRun?: bool (default false)} renames a glyph and every reference the font holds by name: components (corner, cap, segment and brush components too), metrics keys, kerning pairs, groups, the glyphOrder parameter, power guide links, math variants, the CID map, the glyph lists of a UFO's filters, and the rules and glyph lists of the designspace the font was read from. With updateInfo, a production, alternative or code-point name becomes the glyph data's nice name unless the font uses custom naming or the glyph has that name already, and when the base name (before the first dot) changes, the Unicode values become the glyph data's for the new name; another name of the same letter, and a name the glyph data does not know, keep them. The glyph then moves to the place the default sort order gives it. With updateFeatureCode the glyph names in the hand-written prefixes, classes and features follow as well, disabled entries included: rules, class members, ranges (written out when their new ends no longer stand for the same glyphs) and ${glyph:…} tokens. Comments, quoted text, predicate tokens and automatic entries (Update writes those) stay, and so do included files in any case; stillUsed lists the entries and included files that still name the glyph. Without it no feature code changes. Refused when the name is taken, breaks the naming rules, or an entry to rewrite is or would be over 4 MB. With dryRun the font stays as it is, and the reply is the one the real rename gives, so a dialog can list the uses the rename would update and those it leaves (`updated`, `stillUsed`) first → {glyph: the new name, typed: `newName` as given, unicodes: [hex], updated: [{name, place}], stillUsed: [{name, place}]}",
             has_doc,
             rename
         ),
@@ -188,11 +188,21 @@ pub fn specs() -> Vec<CommandSpec> {
         )
         .targets(GLYPHS),
         cmd!(
+            "glyph.setReview",
+            "Set Review Mark",
+            [],
+            None,
+            "{glyphs: [names], review: \"toReview\" | \"reviewed\" | null} marks the glyphs To Review or Reviewed, or takes the mark away; the font keeps it, and no export has it → {glyphs: [names]}",
+            has_doc,
+            set_review
+        )
+        .targets(GLYPHS),
+        cmd!(
             "glyph.updateGlyphInfo",
             "Update Glyph Info",
             ["Glyph"],
             None,
-            "{glyphs: [names], updateFeatureCode?: bool (default false: the glyph names in hand-written feature code follow, as in glyph.rename)} re-derives the glyphs' properties from the glyph data: a production, alternative or code-point name becomes the nice name (not when the font uses custom naming), the Unicode values become the glyph data's for the name (a name it does not know keeps them), and stored category, subcategory, script, production name, case and direction are dropped. Sort name, tags, color labels, note and the export flag stay. A nice name that is already taken leaves that glyph's name and Unicode values as they were and is listed in `kept` → {glyphs: [final names], renamed: [{from, to}], kept: [{glyph, name, reason}], updated: [{name, place}], stillUsed: [{name, place}]}",
+            "{glyphs: [names], updateFeatureCode?: bool (default true: the glyph names in hand-written feature code follow, as in glyph.rename)} re-derives the glyphs' properties from the glyph data: a production, alternative or code-point name becomes the nice name (not when the font uses custom naming), the Unicode values become the glyph data's for the name (a name it does not know keeps them), and stored category, subcategory, script, production name, case and direction are dropped. Sort name, tags, color labels, note and the export flag stay. A nice name that is already taken leaves that glyph's name and Unicode values as they were and is listed in `kept` → {glyphs: [final names], renamed: [{from, to}], kept: [{glyph, name, reason}], updated: [{name, place}], stillUsed: [{name, place}]}",
             has_doc,
             update_glyph_info
         )
@@ -222,7 +232,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Find and Replace…",
             ["Edit", "Find"],
             Some("Cmd+Shift+F"),
-            "{glyphs: [names], find: string, replace: string, matchCase?: bool (default true), regex?: bool, updateFeatureCode?: bool (default false)} renames the glyphs by replacing every occurrence of `find` in their names with `replace`; an empty `find` appends `replace` to every name. With `matchCase` false, `find` matches regardless of case. Names without `find` stay. Each rename follows glyph.rename (references follow, with updateFeatureCode those in hand-written feature code too; Unicode values follow a changed base name) without converting to nice names. With `regex`, `find` is a regular expression and `replace` may name its groups as \\1 to \\9 (\\0: the whole match). If any result is taken, given twice or breaks the naming rules, nothing is renamed and the problems are listed → {renamed: [{from, to}], updated: [{name, place}], stillUsed: [{name, place}]}",
+            "{glyphs: [names], find: string, replace: string, matchCase?: bool (default true), regex?: bool, updateFeatureCode?: bool (default true)} renames the glyphs by replacing every occurrence of `find` in their names with `replace`; an empty `find` appends `replace` to every name. With `matchCase` false, `find` matches regardless of case. Names without `find` stay. Each rename follows glyph.rename (references follow, with updateFeatureCode those in hand-written feature code too; Unicode values follow a changed base name) without converting to nice names. With `regex`, `find` is a regular expression and `replace` may name its groups as \\1 to \\9 (\\0: the whole match). If any result is taken, given twice or breaks the naming rules, nothing is renamed and the problems are listed → {renamed: [{from, to}], updated: [{name, place}], stillUsed: [{name, place}]}",
             has_doc,
             find_and_replace
         )
@@ -417,7 +427,7 @@ fn rename(s: &mut Session, v: &Value) -> Result<Value> {
     let old = p.str("glyph")?;
     let typed = p.str("newName")?.trim();
     let update = p.bool_or("updateInfo", true)?;
-    let scope = rename_code::scope(&p)?;
+    let scope = rename_code::glyph_scope(&p, true)?;
     let dry_run = p.bool_or("dryRun", false)?;
     let command = p.command();
     let data = s.glyph_data()?;
@@ -471,7 +481,7 @@ fn find_and_replace(s: &mut Session, v: &Value) -> Result<Value> {
         }
     }
     let fold = !p.bool_or("matchCase", true)?;
-    let scope = rename_code::scope(&p)?;
+    let scope = rename_code::glyph_scope(&p, true)?;
     let command = p.command();
     let pattern = match (p.bool_or("regex", false)?, find.is_empty()) {
         (_, true) => None,
@@ -530,7 +540,7 @@ fn find_and_replace(s: &mut Session, v: &Value) -> Result<Value> {
 
 fn update_glyph_info(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("glyph.updateGlyphInfo", v)?;
-    let scope = rename_code::scope(&p)?;
+    let scope = rename_code::glyph_scope(&p, true)?;
     let command = p.command();
     let data = s.glyph_data()?;
     let font = s.font()?;
@@ -878,6 +888,22 @@ fn set_note(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(json!({ "glyphs": names }))
 }
 
+fn set_review(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("glyph.setReview", v)?;
+    let names = targets(&p, s.font()?)?;
+    let review = match p.get("review") {
+        Some(Value::Null) => None,
+        Some(v) => Some(v.as_str().and_then(Review::parse).ok_or_else(|| p.bad("`review` is \"toReview\", \"reviewed\" or null"))?),
+        None => return Err(p.bad("`review` is required")),
+    };
+    edit_info(s, "Set Review Mark", &names, |i| {
+        if i.review() != review {
+            i.set_review(review);
+        }
+    })?;
+    Ok(json!({ "glyphs": names }))
+}
+
 // ── Queries ──
 
 fn prop_json(prop: &Prop) -> Value {
@@ -911,6 +937,7 @@ fn get_info(s: &mut Session, v: &Value) -> Result<Value> {
             "export": g.export,
             "locked": i.locked,
             "color": color_json(i.color),
+            "review": i.review().map(Review::as_str),
             "tags": i.tags,
             "note": i.note,
             "lastChange": i.last_change,

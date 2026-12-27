@@ -17,6 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use glyphcraft_audit::{Finding, Leaders};
 use glyphcraft_components::propagate::base_layer;
 use glyphcraft_geom::{Affine, Piece, Point, Segment, Vec2, round_point};
+use glyphcraft_model::stroke_scale::has_strokes;
 use glyphcraft_model::{Alignment, Component, Font, Glyph, Layer, MAX_COMPONENT_DEPTH, Node, NodeKind, Path, Shape, Transform};
 use glyphcraft_pathops::{OpenCorner, find_open_corners};
 use serde_json::{Value, json};
@@ -45,7 +46,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Flatten Components",
             [],
             None,
-            "{glyph: name, layer?: id, components?: [indices] (default every nested component of the layer)} replaces each nested component (one whose base glyph is made only of components) by components of the innermost glyphs, transforms combined, so the outline does not change. The new components take the nested one's place in the shape list, in its base glyph's order, follow nesting up to 32 levels, and keep their place as drawn (automatic alignment off). A named component whose base glyph has paths, or no components, is left as it is and listed in `skipped`. A named component that is locked is an error; without `components` a locked nested component stays as it is and is listed in `skipped`. Indices in `skipped` are those before the command → {replaced: count, skipped: [index], selection}",
+            "{glyph: name, layer?: id, components?: [indices] (default every nested component of the layer)} replaces each nested component (one whose base glyph is made only of components) by components of the innermost glyphs, transforms combined, so the outline does not change. The new components take the nested one's place in the shape list, in its base glyph's order, follow nesting up to 32 levels, and keep their place as drawn (automatic alignment off). A named component whose base glyph has paths, or no components, is left as it is and listed in `skipped`; so is one whose strokes no Scale Strokes value would draw as thick as they are. A named component that is locked is an error; without `components` a locked nested component stays as it is and is listed in `skipped`. Indices in `skipped` are those before the command → {replaced: count, skipped: [index], selection}",
             has_doc,
             flatten_components
         )
@@ -242,8 +243,17 @@ fn only_components(layer: &Layer) -> bool {
 }
 
 /// The components of the innermost glyphs that `c` (placed by `outer`) draws, for `layer`.
-/// `None` when nesting goes deeper than [`MAX_COMPONENT_DEPTH`] or past `budget` components.
-fn innermost(font: &Font, layer: &Layer, c: &Component, outer: Affine, depth: usize, budget: &mut usize, out: &mut Vec<Component>) -> Option<()> {
+/// `None` when nesting goes deeper than [`MAX_COMPONENT_DEPTH`] or past `budget` components. One left with a pen of its own
+/// ([`Component::has_own_pen`]) has strokes that no share of its scale draws as thick as they are.
+fn innermost(
+    font: &Font,
+    layer: &Layer,
+    c: &Component,
+    (outer, pen): (Affine, Affine),
+    depth: usize,
+    budget: &mut usize,
+    out: &mut Vec<Component>,
+) -> Option<()> {
     if depth > MAX_COMPONENT_DEPTH {
         return None;
     }
@@ -259,9 +269,13 @@ fn innermost(font: &Font, layer: &Layer, c: &Component, outer: Affine, depth: us
         let mut placed = inner.clone();
         placed.reverse_within(c);
         if deeper {
-            innermost(font, layer, &placed, m, depth + 1, budget, out)?;
+            innermost(font, layer, &placed, (m, pen * inner.stroke_pen()), depth + 1, budget, out)?;
         } else {
+            placed.take_out_of(outer, pen);
             placed.transform = transform_of(m);
+            if !has_strokes(font, &placed.glyph) {
+                placed.drop_own_pen();
+            }
             placed.info.alignment = Alignment::Disabled;
             // The lock held it in its own glyph, not in the one it is brought into.
             placed.info.locked = false;
@@ -334,9 +348,14 @@ fn flatten_components(s: &mut Session, v: &Value) -> Result<Value> {
                     continue;
                 }
                 let mut parts = Vec::new();
-                innermost(font, layer, c, c.affine(), 1, &mut budget, &mut parts).ok_or_else(|| {
+                innermost(font, layer, c, (c.affine(), c.stroke_pen()), 1, &mut budget, &mut parts).ok_or_else(|| {
                     p.bad(format!("shape {i}: the components nest deeper than {MAX_COMPONENT_DEPTH} levels or exceed {MAX_LAYER_SHAPES}"))
                 })?;
+                if parts.iter().any(Component::has_own_pen) {
+                    skipped.push(i);
+                    shapes.push(shape.clone());
+                    continue;
+                }
                 for part in parts {
                     added.push(shapes.len());
                     shapes.push(Shape::Component(part));

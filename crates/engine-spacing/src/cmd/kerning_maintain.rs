@@ -1,12 +1,15 @@
 //! Kerning maintenance from the Kerning window's actions menu: Clean Up, Compress, and renaming a
 //! kerning group. The logic is `glyphcraft_spacing::kerning::maintain`.
 
+use glyphcraft_model::Font;
 use glyphcraft_spacing::kerning::{
-    self, CompressReport, Direction, GroupSide, KeptWhy, MaintainError, NamedPair, Obsolete, Pair, Position, RenameScope, Side,
+    self, CompressReport, Direction, GroupSide, KeptWhy, MaintainError, NamedPair, Obsolete, Pair, Position, RenameScope, Side, Tidy, Why,
+    group_exists,
 };
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
-use super::shared::{direction, master};
+use super::kerning_group_edits::{Values, join};
+use super::shared::{MAX_KERN_VALUE, direction, master};
 use super::*;
 use crate::EngineError;
 use crate::params::Params;
@@ -18,7 +21,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Clean Up",
             [],
             None,
-            "{master?: id (default: the first master), direction?: \"ltr\" | \"rtl\" | \"vertical\" (default ltr)} delete the obsolete pairs of one master and direction: pairs that name a glyph the font no longer has, or a group no glyph belongs to on the side facing the pair. A master that shows another master's kerning is refused → {master, direction, removed: [{left, right, value, reason: \"missingGlyph\" | \"emptyGroup\", name}]}",
+            "{master?: id (default: the first master), direction?: \"ltr\" | \"rtl\" | \"vertical\" (default ltr), everywhere?: bool (default false: one master and one direction; true: every master with kerning of its own, in every direction), missing?: bool (default true: pairs that name a glyph the font no longer has, or a group no glyph belongs to on the side facing the pair), covered?: bool (default false; true: pairs of a glyph without which the same value applies, because a pair of its group has it; pairs of glyphs that share a value first become one pair of their groups where that changes nothing between any two glyphs, and other values stay as exceptions), upTo?: units (pairs whose value is at most this in size, where nothing larger applies in their place), apply?: bool (default true; false changes nothing and gives the same answer)} delete the pairs that are of no use. A master that shows another master's kerning is refused → {master, direction (without everywhere), removed: [{master, direction, left, right, value, reason: \"missingGlyph\" | \"emptyGroup\" | \"covered\" | \"small\", name? (what is missing), by?: {left, right} (the pair that applies in its place)}], made: [{master, direction, left, right, value}] (pairs of groups in place of pairs of their glyphs), unread: number of pairs that stay because too many glyphs would have to be compared}",
             has_doc,
             clean_up
         ),
@@ -36,7 +39,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Rename Kerning Group",
             [],
             None,
-            "{side: \"left\" | \"right\" (the column of the pair list), from: group name, to: group name, scope: \"pair\" | \"font\", pair?: {left, right} (required for scope pair; sides as `A` or `@group`), master?: id (scope pair; default: the first master), direction?: \"ltr\" | \"rtl\" | \"vertical\" (default ltr)} rename a kerning group of the glyph side that faces the pair in that column. Scope font renames the group on every glyph and in every pair of every master and direction; the new name may not be a group of that side already. Scope pair points only that pair's side at the new name; the glyphs keep their group. Groups of the other side never change → {side, from, to, scope, glyphs: [names], pairs: [{direction, master, left, right}]}",
+            "{side: \"left\" | \"right\" (the column of the pair list), from: group name, to: group name, scope: \"pair\" | \"font\", pair?: {left, right} (required for scope pair; sides as `A` or `@group`), master?: id (scope pair; default: the first master), direction?: \"ltr\" | \"rtl\" | \"vertical\" (default ltr), merge?: bool (default false; scope font)} rename a kerning group of the glyph side that faces the pair in that column. Scope font renames the group on every glyph and in every pair of every master and direction; feature code written by hand that names the group as `@MMK_L_A` or `@MMK_R_A` follows. A new name that a group of that side has already is refused, or with `merge` makes one group of the two, as kerning.joinGroups does: the values of the group that has the name count, and the other glyphs keep theirs as exceptions. Scope pair points only that pair's side at the new name; the glyphs keep their group. Groups of the other side never change → {side, from, to, scope, glyphs: [names], pairs: [{direction, master, left, right}] (none after a merge), merged?: true, differences?, exceptions? (as kerning.joinGroups gives them), updated?: [{name: \"@MMK_L_A\", place}] (feature code that follows), stillUsed?: [{name, place}] (instance parameters that still have the old name)}",
             has_doc,
             rename_group
         ),
@@ -67,24 +70,53 @@ fn named_json(pair: &NamedPair) -> Value {
 fn clean_up(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("kerning.cleanUp", v)?;
     let direction = direction(&p)?;
-    let master = master(&p, s.font()?)?;
-    let removed = s.edit("Clean Up Kerning", |font| kerning::clean_up(font, direction, &master).map_err(|e| maintain_error(&p, e)))?;
-    let removed: Vec<Value> = removed
-        .iter()
-        .map(|r| {
-            let (reason, name) = match &r.reason {
-                Obsolete::MissingGlyph(n) => ("missingGlyph", n),
-                Obsolete::EmptyGroup(n) => ("emptyGroup", n),
-            };
-            let mut out = pair_json(&r.pair);
-            if let Some(o) = out.as_object_mut() {
-                o.insert("reason".into(), json!(reason));
-                o.insert("name".into(), json!(name));
+    let font = s.font()?;
+    let master = master(&p, font)?;
+    let everywhere = p.bool_or("everywhere", false)?;
+    let up_to = match p.opt_f64("upTo")? {
+        Some(value) if !(0.0..=MAX_KERN_VALUE).contains(&value) => {
+            return Err(p.bad(format!("`upTo` must be from 0 to {MAX_KERN_VALUE}")));
+        }
+        value => value,
+    };
+    let wanted = Tidy { missing: p.bool_or("missing", true)?, covered: p.bool_or("covered", false)?, up_to };
+    let (masters, directions) = if everywhere {
+        let own = font.masters.iter().filter(|one| kerning::check_editable(font, &one.id).is_ok());
+        (own.map(|one| one.id.clone()).collect(), Direction::ALL.to_vec())
+    } else {
+        (vec![master.clone()], vec![direction])
+    };
+    let clean = |font: &mut Font| kerning::tidy(font, &masters, &directions, &wanted).map_err(|e| maintain_error(&p, e));
+    let done = if p.bool_or("apply", true)? { s.edit("Clean Up Kerning", clean)? } else { clean(&mut s.font()?.clone())? };
+    let (mut removed, mut made, mut unread) = (Vec::new(), Vec::new(), 0usize);
+    for table in &done {
+        let told = |pair: &Pair, more: Value| {
+            let mut out = pair_json(pair);
+            if let (Some(out), Value::Object(more)) = (out.as_object_mut(), more) {
+                out.insert("master".into(), json!(table.master));
+                out.insert("direction".into(), json!(table.direction.name()));
+                out.extend(more);
             }
             out
-        })
-        .collect();
-    Ok(json!({"master": master, "direction": direction.name(), "removed": removed}))
+        };
+        removed.extend(table.gone.iter().map(|(pair, why)| {
+            let why = match why {
+                Why::Obsolete(Obsolete::MissingGlyph(name)) => json!({"reason": "missingGlyph", "name": name}),
+                Why::Obsolete(Obsolete::EmptyGroup(name)) => json!({"reason": "emptyGroup", "name": name}),
+                Why::Covered(first, second) => json!({"reason": "covered", "by": sides(first, second)}),
+                Why::Small => json!({"reason": "small"}),
+            };
+            told(pair, why)
+        }));
+        made.extend(table.made.iter().map(|pair| told(pair, json!({}))));
+        unread = unread.saturating_add(table.unread);
+    }
+    let mut out = json!({"removed": removed, "made": made, "unread": unread});
+    if let Some(out) = out.as_object_mut().filter(|_| !everywhere) {
+        out.insert("master".into(), json!(master));
+        out.insert("direction".into(), json!(direction.name()));
+    }
+    Ok(out)
 }
 
 fn compress_json(master: &str, direction: Direction, r: &CompressReport) -> Value {
@@ -182,24 +214,46 @@ fn rename_group(s: &mut Session, v: &Value) -> Result<Value> {
         }
         other => return Err(p.bad(format!("`scope` must be \"pair\" or \"font\", got \"{other}\""))),
     };
-    let report = s.edit("Rename Kerning Group", |font| {
+    let merge = p.bool_or("merge", false)?;
+    if merge && scope_name != "font" {
+        return Err(p.bad("`merge` is for scope \"font\""));
+    }
+    let (from, to) = (from.strip_prefix('@').unwrap_or(from), to.strip_prefix('@').unwrap_or(to));
+    let side = kerning::facing(direction, position);
+    let mut out = Map::new();
+    out.insert("side".into(), json!(if position == Position::First { "left" } else { "right" }));
+    out.insert("from".into(), json!(from));
+    out.insert("to".into(), json!(to));
+    out.insert("scope".into(), json!(scope_name));
+    if merge && from != to && group_exists(s.font()?, side, from) && group_exists(s.font()?, side, to) {
+        let joined = s.edit("Rename Kerning Group", |font| join(&p, font, side, to, from, &Values::of_the_one_that_stays()))?;
+        out.insert("pairs".into(), json!([]));
+        out.insert("merged".into(), json!(true));
+        for key in ["glyphs", "differences", "exceptions", "updated", "stillUsed"] {
+            if let Some(value) = joined.get(key) {
+                out.insert(key.into(), value.clone());
+            }
+        }
+        return Ok(Value::Object(out));
+    }
+    let (report, uses) = s.edit("Rename Kerning Group", |font| {
+        let before = font.clone();
         if matches!(scope, RenameScope::Font) {
-            let (from, to) = (from.strip_prefix('@').unwrap_or(from), to.strip_prefix('@').unwrap_or(to));
-            match kerning::facing(direction, position) {
+            match side {
                 GroupSide::Right => glyphcraft_io_ufo::ufo::rename_kept_group(font, true, from, to),
                 GroupSide::Left => glyphcraft_io_ufo::ufo::rename_kept_group(font, false, from, to),
                 GroupSide::Top | GroupSide::Bottom => {}
             }
         }
-        kerning::rename_group(font, direction, position, from, to, &scope).map_err(|e| maintain_error(&p, e))
+        let report = kerning::rename_group(font, direction, position, from, to, &scope).map_err(|e| maintain_error(&p, e))?;
+        let uses = match scope {
+            RenameScope::Font => rename_code::kerning_groups(p.command(), font, &before, side, Some((from, to)))?,
+            RenameScope::Pair { .. } => Default::default(),
+        };
+        Ok((report, uses))
     })?;
-    let pairs: Vec<Value> = report.pairs.iter().map(named_json).collect();
-    Ok(json!({
-        "side": if position == Position::First { "left" } else { "right" },
-        "from": from.strip_prefix('@').unwrap_or(from),
-        "to": to.strip_prefix('@').unwrap_or(to),
-        "scope": scope_name,
-        "glyphs": report.glyphs,
-        "pairs": pairs,
-    }))
+    out.insert("glyphs".into(), json!(report.glyphs));
+    out.insert("pairs".into(), report.pairs.iter().map(named_json).collect());
+    rename_code::tell(&mut out, &uses);
+    Ok(Value::Object(out))
 }

@@ -17,19 +17,16 @@ pub use glyphcraft_engine_base::cmd::metrics_keys::*;
 
 use std::collections::HashSet;
 
-use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::guide_follow::{BothGuides, follow_width};
-use glyphcraft_model::{Font, Glyph, Layer, Master};
-use glyphcraft_spacing::{Field, Finding, Problem, Slot, WIDTH_RANGE, effective_key, glyph_metric, parse_field};
+use glyphcraft_model::{Font, Glyph, Layer, Master, glyph_props};
+use glyphcraft_spacing::{Field, Finding, Problem, Slot, effective_key, glyph_metric, parse_field};
 use serde_json::{Value, json};
 
-use super::hold_parts::hold_parts;
 use super::*;
 use crate::EngineError;
 use crate::params::{Params, TargetKind};
 use crate::prelude::*;
 
-/// Most master ids `spacing.listOutOfSyncMetrics` takes.
+/// Most master ids a query takes.
 const MAX_MASTER_IDS: usize = 1_000;
 
 pub fn specs() -> Vec<CommandSpec> {
@@ -94,6 +91,15 @@ pub fn specs() -> Vec<CommandSpec> {
             list_out_of_sync
         ),
         cmd!(
+            query "spacing.listUnspaced",
+            "List Glyphs That Were Never Spaced",
+            [],
+            None,
+            "{glyphs?: [names] (default: every glyph), masters?: [ids] (default: every master)} the glyphs with a drawing whose sidebearings were never set: the layer is still as wide as a new glyph (Default Layer Width, else 600 of 1000 units per em), has no metrics key, and nobody typed a side or moved the drawing as a whole. Each master counts for itself. Accents, glyphs whose metrics automatic alignment sets, masters that take their metrics from another master, Han, Hangul, Kana and Bopomofo glyphs, and fonts with the parameter isFixedPitch are left out → {glyphs: [names, in some master], masters: [{master, glyphs: [names]}]}",
+            has_doc,
+            list_unspaced
+        ),
+        cmd!(
             query "fields.parseNumber",
             "Parse Number Field Text",
             [],
@@ -132,133 +138,6 @@ fn linked_message(font: &Font, master: &str, source: &Master) -> String {
 /// The layers the out-of-sync scan covers: master layers and layers with attributes.
 fn scanned(layer: &Layer) -> bool {
     layer.is_master_layer() || !layer.info.attrs.is_empty()
-}
-
-// ── Applying a value ────────────────────────────────────────────────────────────────────────────
-
-/// What setting one metric does to a layer.
-enum Change {
-    /// Move everything sideways by `dx` and add it to the width.
-    Left(f64),
-    Width(f64),
-    /// The vertical origin and the vertical width.
-    Vertical {
-        origin: Option<f64>,
-        width: f64,
-    },
-    /// The vertical origin alone: the vertical box moves and keeps its height.
-    Origin(f64),
-    /// The sidebearing `field` by `delta`, the outline moving inside a width that stays.
-    InWidth {
-        field: Field,
-        delta: f64,
-    },
-}
-
-/// How to bring `field` of `layer` from `actual` to `value`.
-fn plan(font: &Font, glyph: &Glyph, layer: &Layer, field: Field, value: f64, actual: f64) -> std::result::Result<Change, String> {
-    let delta = value - actual;
-    if glyphcraft_spacing::centres_in_width(font, glyph, layer, field) {
-        return Ok(Change::InWidth { field, delta });
-    }
-    let width = |w: f64| {
-        if WIDTH_RANGE.contains(&w) { Ok(w) } else { Err(format!("the width would be {w}, outside 0 to 65535")) }
-    };
-    match field {
-        Field::Left => {
-            width(layer.width + delta)?;
-            Ok(Change::Left(delta))
-        }
-        Field::Right => Ok(Change::Width(width(layer.width + delta)?)),
-        Field::Width => Ok(Change::Width(width(value)?)),
-        Field::Top | Field::Bottom => {
-            let m = |f: Field| glyph_metric(font, glyph, layer, f).ok().flatten();
-            let bounds = glyphcraft_spacing::measure::glyph_bounds(font, glyph, layer).ok().flatten();
-            let (Some(top), Some(bottom), Some(b)) = (m(Field::Top), m(Field::Bottom), bounds) else {
-                return Err("the layer is empty, so it has no sidebearing".into());
-            };
-            let current = top + bottom + (b.y1 - b.y0);
-            let vertical = current + delta;
-            if !WIDTH_RANGE.contains(&vertical) {
-                return Err(format!("the vertical width would be {vertical}, outside 0 to 65535"));
-            }
-            let origin = match field {
-                Field::Top => Some(layer.info.vert_origin.unwrap_or(0.0) - delta),
-                _ => layer.info.vert_origin,
-            };
-            Ok(Change::Vertical { origin, width: vertical })
-        }
-        Field::VertWidth => {
-            if !WIDTH_RANGE.contains(&value) {
-                return Err(format!("the vertical width would be {value}, outside 0 to 65535"));
-            }
-            Ok(Change::Vertical { origin: layer.info.vert_origin, width: value })
-        }
-        Field::VertOrigin => Ok(Change::Origin(value)),
-    }
-}
-
-fn apply(layer: &mut Layer, change: &Change, both: BothGuides) -> std::result::Result<(), String> {
-    match *change {
-        Change::Left(dx) => {
-            super::shared::shift_with_right_edge(layer, dx, both)?;
-            layer.width += dx;
-        }
-        Change::Width(w) => {
-            let before = layer.width;
-            layer.width = w;
-            follow_width(layer, before, both);
-        }
-        Change::Vertical { origin, width } => {
-            if layer.info.vert_origin != origin {
-                layer.info.vert_origin = origin;
-            }
-            layer.info.vert_width = Some(width);
-        }
-        Change::Origin(origin) => layer.info.vert_origin = Some(origin),
-        Change::InWidth { field, delta } => super::spacing::move_in_width(layer, field, delta, both)?,
-    }
-    Ok(())
-}
-
-/// Sets one metric to its key's value; with `keep`, glyphs that hold a shape of this one keep their drawing
-/// ([`hold_parts`]). `Ok(None)`: no key applies, or the metric is in sync. An error leaves `font` as it was.
-fn update_slot(font: &mut Font, data: &GlyphData, slot: &Slot, keep: bool) -> std::result::Result<Option<(f64, f64)>, String> {
-    let value = match glyphcraft_spacing::evaluate_with(font, data, Some(&KeyInterp::default()), &slot.glyph, &slot.layer, slot.field) {
-        Ok(Some(v)) => v,
-        Ok(None) => return Ok(None),
-        Err(e) => return Err(e.to_string()),
-    };
-    let glyph = font.glyph(&slot.glyph).ok_or_else(|| format!("there is no glyph `{}`", slot.glyph))?;
-    let layer = glyph.layers.iter().find(|l| l.id == slot.layer).ok_or_else(|| format!("glyph `{}` has no layer `{}`", slot.glyph, slot.layer))?;
-    let actual = match glyph_metric(font, glyph, layer, slot.field) {
-        Ok(Some(a)) => a,
-        Ok(None) => return Err("the layer is empty, so it has no sidebearing".into()),
-        Err(e) => return Err(e.to_string()),
-    };
-    if glyphcraft_spacing::round_half_up(actual) == value {
-        return Ok(None);
-    }
-    let change = plan(font, glyph, layer, slot.field, value, actual)?;
-    let moved = match change {
-        Change::Left(dx) => dx,
-        Change::InWidth { field: Field::Left, delta } => delta,
-        Change::InWidth { field: Field::Right, delta } => -delta,
-        _ => 0.0,
-    };
-    let both = BothGuides::of(font);
-    let before = (keep && moved != 0.0).then(|| font.clone());
-    let mut g = font.glyph_mut(&slot.glyph).map_err(|e| e.to_string())?;
-    let layer = g.layers.iter_mut().find(|l| l.id == slot.layer).ok_or_else(|| format!("glyph `{}` has no layer `{}`", slot.glyph, slot.layer))?;
-    apply(layer, &change, both)?;
-    drop(g);
-    if let Some(before) = before
-        && let Err(e) = hold_parts(font, data, &slot.glyph, &slot.layer, moved)
-    {
-        *font = before;
-        return Err(e);
-    }
-    Ok(Some((actual, value)))
 }
 
 // ── Update Metrics Key ──────────────────────────────────────────────────────────────────────────
@@ -362,36 +241,24 @@ fn run_update(s: &mut Session, p: &Params, label: &str, which: Layers) -> Result
         }
     }
     let data = s.glyph_data()?;
-    let batches = glyphcraft_spacing::update_batches_with(font, &data, &slots, Some(&KeyInterp::default()));
     let (updated, changed, failed) = s.edit(label, |font| {
         let mut updated = Vec::new();
         let mut changed: Vec<String> = Vec::new();
         let mut seen = HashSet::new();
         let mut failed = Vec::new();
-        let mut aligned = font.clone();
-        for (n, batch) in batches.iter().enumerate() {
-            // The keys of a later batch read composites that follow what the batches before it changed.
-            if n > 0 {
-                *font = glyphcraft_components::expressions::follow_changes(&aligned, font.clone(), &data).map_err(|e| {
-                    EngineError::Disabled(label.to_string(), format!("the composites that follow this change cannot be aligned: {e}"))
-                })?;
-                aligned = font.clone();
-            }
-            for slot in batch {
-                match update_slot(font, &data, slot, keep) {
-                    Ok(None) => {}
-                    Ok(Some((from, to))) => {
-                        updated.push(json!({"glyph": slot.glyph, "layer": slot.layer, "field": slot.field.name(), "from": from, "to": to}));
-                        if seen.insert(slot.glyph.clone()) {
-                            changed.push(slot.glyph.clone());
-                        }
-                    }
-                    Err(reason) => {
-                        failed.push(json!({"glyph": slot.glyph, "layer": slot.layer, "field": slot.field.name(), "reason": reason}));
-                    }
+        update_slots(font, &data, &slots, keep, |slot, result| match result {
+            Ok(None) => {}
+            Ok(Some((from, to))) => {
+                updated.push(json!({"glyph": slot.glyph, "layer": slot.layer, "field": slot.field.name(), "from": from, "to": to}));
+                if seen.insert(slot.glyph.clone()) {
+                    changed.push(slot.glyph.clone());
                 }
             }
-        }
+            Err(reason) => {
+                failed.push(json!({"glyph": slot.glyph, "layer": slot.layer, "field": slot.field.name(), "reason": reason}));
+            }
+        })
+        .map_err(|e| EngineError::Disabled(label.to_string(), format!("the composites that follow this change cannot be aligned: {e}")))?;
         Ok((updated, changed, failed))
     })?;
     skipped.extend(failed);
@@ -478,25 +345,47 @@ fn finding_json(font: &Font, f: &Finding) -> Value {
     v
 }
 
-fn list_out_of_sync(s: &mut Session, v: &Value) -> Result<Value> {
-    let p = Params::new("spacing.listOutOfSyncMetrics", v)?;
-    let font = s.doc()?.font.clone();
-    let glyphs = p.opt_glyphs("glyphs", &font)?;
+/// `masters` of `p`: ids, repeats dropped; `None` without it.
+fn chosen_masters(p: &Params, font: &Font) -> Result<Option<HashSet<String>>> {
     if let Some(Value::Array(a)) = p.get("masters")
         && a.len() > MAX_MASTER_IDS
     {
         return Err(p.bad(format!("`masters` holds {} ids; at most {MAX_MASTER_IDS} are allowed", a.len())));
     }
-    let masters: Option<HashSet<String>> = match p.opt_strings("masters")? {
-        Some(ids) => {
-            let mut set = HashSet::new();
-            for id in ids {
-                set.insert(font.master(id).map_err(|_| p.bad(format!("`masters`: there is no master `{id}`")))?.id.clone());
-            }
-            Some(set)
-        }
-        None => None,
-    };
+    let Some(ids) = p.opt_strings("masters")? else { return Ok(None) };
+    let mut set = HashSet::new();
+    for id in ids {
+        set.insert(font.master(id).map_err(|_| p.bad(format!("`masters`: there is no master `{id}`")))?.id.clone());
+    }
+    Ok(Some(set))
+}
+
+fn list_unspaced(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("spacing.listUnspaced", v)?;
+    let font = s.doc()?.font.clone();
+    let wanted: Option<HashSet<String>> = p.opt_glyphs("glyphs", &font)?.map(|names| names.into_iter().collect());
+    let masters = chosen_masters(&p, &font)?;
+    let data = s.glyph_data()?;
+    let accent = |g: &Glyph| glyph_props(g, &data, false).category.as_deref() == Some("Mark");
+    let glyphs: Vec<&Glyph> =
+        font.glyphs.iter().map(AsRef::as_ref).filter(|g| wanted.as_ref().is_none_or(|w| w.contains(&g.name)) && !accent(g)).collect();
+    let mut some: HashSet<&str> = HashSet::new();
+    let mut rows = Vec::new();
+    for master in font.masters.iter().filter(|m| masters.as_ref().is_none_or(|w| w.contains(&m.id))) {
+        crate::work::check()?;
+        let names: Vec<&str> = glyphs.iter().filter(|g| crate::spaced::is_unspaced(&font, &data, g, master)).map(|g| g.name.as_str()).collect();
+        some.extend(&names);
+        rows.push(json!({"master": master.id, "glyphs": names}));
+    }
+    let names: Vec<&str> = glyphs.iter().map(|g| g.name.as_str()).filter(|name| some.contains(name)).collect();
+    Ok(json!({"glyphs": names, "masters": rows}))
+}
+
+fn list_out_of_sync(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("spacing.listOutOfSyncMetrics", v)?;
+    let font = s.doc()?.font.clone();
+    let glyphs = p.opt_glyphs("glyphs", &font)?;
+    let masters = chosen_masters(&p, &font)?;
     let cache = s.metrics_sync()?;
     let wanted: Option<HashSet<&str>> = glyphs.as_ref().map(|g| g.iter().map(String::as_str).collect());
     let findings: Vec<Value> = cache
