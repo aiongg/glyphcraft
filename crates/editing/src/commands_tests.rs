@@ -40,10 +40,6 @@ fn count(reply: &Value, key: &str) -> usize {
     reply["selection"][key].as_array().map_or(0, Vec::len)
 }
 
-fn selection_events(s: &mut Session, since: u64) -> usize {
-    s.events(since).events.into_iter().filter(|e| e["kind"] == "selection").count()
-}
-
 /// `H` with a rectangle (shape 0), a component (shape 1) and one anchor, edited.
 fn session() -> (Session, ToolSession) {
     let mut s = Session::with_document();

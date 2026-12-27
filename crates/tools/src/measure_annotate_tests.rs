@@ -244,16 +244,6 @@ fn handle_drags_update_width_angle_and_diameter() {
     }
 }
 
-fn runs_of(out: &Output) -> Vec<(&str, Value)> {
-    out.actions
-        .iter()
-        .filter_map(|a| match a {
-            Action::Run { invocation } => Some((invocation.id.as_str(), invocation.params.clone())),
-            _ => None,
-        })
-        .collect()
-}
-
 #[test]
 fn modifiers_hold_the_measurement_and_select_tools_until_released() {
     let mut shell = Shell::new(layer());

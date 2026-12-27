@@ -7,11 +7,7 @@ use std::sync::Arc;
 
 use glyphcraft_engine::Session;
 use serde_json::{Value, json};
-
-const COINCIDENT: &str = "check.outlines.coincidentPoints";
 const SLANTED: &str = "check.outlines.almostOrthogonalLine";
-/// A square whose nodes 1 and 2 lie on one another at (100, 0).
-const DOUBLED: &[(f64, f64)] = &[(0.0, 0.0), (100.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)];
 /// A box whose bottom edge is 0.23° off horizontal.
 const TILTED: &[(f64, f64)] = &[(0.0, 0.0), (500.0, 2.0), (500.0, 700.0), (0.0, 700.0)];
 
@@ -22,16 +18,6 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
 fn add(s: &mut Session, glyph: &str, points: &[(f64, f64)]) {
     let nodes: Vec<Value> = points.iter().map(|&(x, y)| json!({"x": x, "y": y})).collect();
     run(s, "path.addPath", json!({"glyph": glyph, "nodes": nodes, "closed": true}));
-}
-
-/// The ids of the report's results that `keep` accepts, in report order.
-fn ids_where(report: &Value, keep: impl Fn(&Value) -> bool) -> Vec<Value> {
-    report["results"].as_array().unwrap().iter().filter(|r| keep(r)).map(|r| r["id"].clone()).collect()
-}
-
-/// Every listed id, in list order.
-fn listed(listing: &Value) -> Vec<Value> {
-    listing["groups"].as_array().unwrap().iter().flat_map(|g| g["items"].as_array().unwrap().clone()).collect()
 }
 
 /// 13.1.2: the letter that is open is checked by naming its layer, also in a font with several masters.

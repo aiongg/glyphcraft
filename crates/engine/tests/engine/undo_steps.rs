@@ -6,61 +6,13 @@ use std::sync::Arc;
 
 use glyphcraft_engine::Session;
 use glyphcraft_engine::font_changes::ChangeKind;
-use glyphcraft_engine::model::plist::Value as PValue;
-use glyphcraft_engine::model::{Alignment, Axis, Component, Font, Glyph, GlyphTable, Image, Instance, Layer, Master, Param, Path, PerAxis, Shape};
+use glyphcraft_engine::model::{Alignment, Axis, Component, Font, Glyph, GlyphTable, Image, Instance, Layer, Master, Path, PerAxis, Shape};
 use glyphcraft_engine::undo_steps::StepChange;
 use glyphcraft_testkit::rect;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
     s.execute(id, &p).unwrap_or_else(|e| panic!("{id} {p}: {e}"))
-}
-
-/// A starting font with a drawn `A`, a tagged and annotated `b`, an overridden category on `c`, a
-/// production-style name and a list filter that names a glyph the font lacks.
-fn fixture() -> Session {
-    let mut s = Session::new();
-    run(&mut s, "file.new", json!({"familyName": "Undo Sans"}));
-    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(50.0, 0.0, 300.0, 600.0)}));
-    run(&mut s, "glyph.addTag", json!({"glyphs": ["b"], "tag": "round"}));
-    run(&mut s, "glyph.setNote", json!({"glyphs": ["b"], "note": "check"}));
-    run(&mut s, "glyph.setCategory", json!({"glyphs": ["c"], "category": "Symbol"}));
-    run(&mut s, "fontView.addListFilter", json!({"name": "Undo extras", "glyphs": ["a", "zz"]}));
-    s
-}
-
-/// Setup commands, then the command whose undo step is checked, with its parameters.
-type Staged = (Vec<(&'static str, Value)>, &'static str, Value);
-
-/// A font for the spacing and kerning commands: `T`, `Tcaron`, `o`, `oacute`, `n`, `A` and `V`
-/// drawn on master `m01`, `oacute` keyed to `=o` and out of sync, groups `T` and `o` on both sides, the pairs
-/// `@T @o -50` and `A V -30`, and a second master `m02` whose metrics follow the first.
-fn spacing_fixture() -> Session {
-    let mut s = Session::with_document();
-    run(&mut s, "glyph.addGlyphs", json!({"text": "Tcaron oacute"}));
-    for (glyph, x) in [("T", 20.0), ("Tcaron", 20.0), ("o", 40.0), ("oacute", 40.0), ("n", 50.0), ("A", 10.0), ("V", 10.0)] {
-        run(&mut s, "path.addPath", json!({"glyph": glyph, "nodes": rect(x, 0.0, 400.0, 500.0)}));
-    }
-    run(&mut s, "spacing.setWidth", json!({"glyphs": ["T", "Tcaron", "o", "oacute", "n", "A", "V"], "value": 480}));
-    run(&mut s, "spacing.setLeftSidebearing", json!({"glyphs": ["oacute"], "value": "=o"}));
-    // `oacute` out of sync with its key.
-    run(&mut s, "spacing.setLeftSidebearing", json!({"glyphs": ["o"], "value": 45}));
-    for id in ["kerning.setLeftGroup", "kerning.setRightGroup"] {
-        run(&mut s, id, json!({"glyphs": ["T", "Tcaron"], "group": "T"}));
-        run(&mut s, id, json!({"glyphs": ["o", "oacute"], "group": "o"}));
-    }
-    run(&mut s, "kerning.setPair", json!({"left": "@T", "right": "@o", "value": -50}));
-    run(&mut s, "kerning.setPair", json!({"left": "A", "right": "V", "value": -30}));
-    s.edit("fixture", |f: &mut Font| {
-        let mut m = f.masters[0].clone();
-        m.id = "m02".into();
-        m.name = "Linked".into();
-        m.params.0.push(Param::new("Link Metrics With First Master", PValue::Bool(true)));
-        Arc::make_mut(&mut f.masters).push(m);
-        Ok(())
-    })
-    .unwrap();
-    s
 }
 
 /// A new font with three paths added to `A`, `B` and `C`: three undo steps labelled "Add Path".

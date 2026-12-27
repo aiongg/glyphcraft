@@ -4,59 +4,10 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 use std::sync::Arc;
 
-use glyphcraft_engine::Session;
 use glyphcraft_engine::model::Font;
-use glyphcraft_engine::model::plist::Value as Plist;
 use glyphcraft_io_ufo::{Files, designspace as ds, ufo};
-use glyphcraft_testkit::temp_dir;
-use serde_json::{Value, json};
-
-/// Writes a designspace of two sources, `source.thin` and `source.bold`, whose UFOs state no style name.
-fn designspace() -> PathBuf {
-    let dir = temp_dir("unnamed-masters");
-    let plist = |body: &str| format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\">\n{body}\n</plist>\n");
-    let glif = |name: &str| {
-        let points: String = [(50, 0), (450, 0), (450, 700), (50, 700)].map(|(x, y)| format!("<point x=\"{x}\" y=\"{y}\" type=\"line\"/>")).concat();
-        format!(
-            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<glyph name=\"{name}\" format=\"2\"><advance width=\"500\"/>\
-<outline><contour>{points}</contour></outline></glyph>\n"
-        )
-    };
-    let mut sources = String::new();
-    for (name, at) in [("thin", 300), ("bold", 700)] {
-        let ufo = dir.join(format!("{name}.ufo"));
-        std::fs::create_dir_all(ufo.join("glyphs")).unwrap();
-        for (file, text) in [
-            ("metainfo.plist", plist("<dict><key>creator</key><string>test</string><key>formatVersion</key><integer>3</integer></dict>")),
-            ("fontinfo.plist", plist("<dict><key>familyName</key><string>Unnamed</string><key>unitsPerEm</key><integer>1000</integer></dict>")),
-            ("layercontents.plist", plist("<array><array><string>public.default</string><string>glyphs</string></array></array>")),
-            ("glyphs/contents.plist", plist("<dict><key>A</key><string>A_.glif</string><key>B</key><string>B_.glif</string></dict>")),
-            ("glyphs/A_.glif", glif("A")),
-            ("glyphs/B_.glif", glif("B")),
-        ] {
-            std::fs::write(ufo.join(file), text).unwrap();
-        }
-        sources.push_str(&format!(
-            "<source filename=\"{name}.ufo\" name=\"source.{name}\"><location><dimension name=\"Weight\" xvalue=\"{at}\"/></location></source>"
-        ));
-    }
-    let path = dir.join("Unnamed.designspace");
-    let axes = "<axes><axis tag=\"wght\" name=\"Weight\" minimum=\"300\" maximum=\"700\" default=\"300\"/></axes>";
-    let text = format!("<?xml version='1.0' encoding='UTF-8'?>\n<designspace format=\"5.0\">{axes}<sources>{sources}</sources></designspace>\n");
-    std::fs::write(&path, text).unwrap();
-    path
-}
-
-/// That `message` calls the master `id` and leaves no gap where a name belongs.
-fn names(message: &str, id: &str) {
-    assert!(message.contains(id), "{message}");
-    for gap in ["``", "()", "aster  ", "asters  "] {
-        assert!(!message.contains(gap), "`{gap}` in: {message}");
-    }
-}
 
 const FAMILY: &str = "FAMILYNAME";
 const STYLE: &str = "STYLENAME";

@@ -275,15 +275,6 @@ mod tests {
         host
     }
 
-    fn add_macro(dir: &Path, name: &str) {
-        let text = r#"{"format": "glyphcraft.macro", "version": 1, "steps": []}"#;
-        std::fs::write(dir.join("Macros").join(name), text).unwrap();
-    }
-
-    fn macros(session: &Session) -> usize {
-        session.extensions().macros.len()
-    }
-
     #[test]
     fn a_file_changed_twice_is_reported_once_per_state() {
         let dir = folder("disk");

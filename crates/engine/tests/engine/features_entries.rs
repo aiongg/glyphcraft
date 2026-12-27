@@ -5,22 +5,11 @@
 
 use std::sync::Arc;
 
-use glyphcraft_engine::{EngineError, Session};
+use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
     s.execute(id, &p).unwrap_or_else(|e| panic!("{id} {p}: {e}"))
-}
-
-/// Runs a command that must be refused with a message holding `needle`, and checks that the font
-/// is the very same pointer afterwards.
-fn refused(s: &mut Session, id: &str, p: Value, needle: &str) {
-    let before = Arc::clone(&s.doc().unwrap().font);
-    match s.execute(id, &p) {
-        Err(EngineError::BadParams { message, .. }) => assert!(message.contains(needle), "{id} {p}: {message}"),
-        other => panic!("{id} {p}: expected a refusal naming `{needle}`, got {other:?}"),
-    }
-    assert!(Arc::ptr_eq(&before, &s.doc().unwrap().font), "{id} {p}: a refused command changed the font");
 }
 
 fn get(s: &mut Session, kind: &str, name: &str) -> Value {

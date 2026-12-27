@@ -4,30 +4,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::{Alignment, Anchor, Component, Glyph, Layer, Node, NodeKind, Path, Shape};
-use serde_json::{Value, json};
-
-fn display(s: &mut Session, glyph: &str) -> Value {
-    s.execute("layer.display", &json!({"glyph": glyph})).unwrap_or_else(|e| panic!("layer.display {glyph}: {e}"))
-}
-
-fn state_of(r: &Value, shape: usize) -> (Value, Value) {
-    let c = r["components"].as_array().unwrap().iter().find(|c| c["shape"] == shape).unwrap();
-    (c["state"].clone(), c["placeholder"].clone())
-}
-
-fn rect_glyph(name: &str, w: f64) -> Glyph {
-    let mut g = Glyph::new(name);
-    let mut l = Layer::new("m01", 600.0);
-    l.id = "m01".into();
-    l.shapes.push(Shape::Path(Path::rect(0.0, 0.0, w, 100.0)));
-    g.layers.push(l);
-    g
-}
-
-fn line(x: f64, y: f64) -> Node {
-    Node::new(x, y, NodeKind::Line)
-}
+use serde_json::json;
 
 /// With the font parameter `unfilledLoops`, Fill Preview leaves out a loop of any size.
 #[test]

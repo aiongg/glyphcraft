@@ -17,17 +17,6 @@ fn av() -> Session {
     s
 }
 
-/// The x of item `i` and its advance, as editView.layout places it.
-fn place(s: &mut Session, i: usize) -> (f64, f64) {
-    let l = run(s, "editView.layout", json!({}));
-    let item = &l["items"][i];
-    (item["x"].as_f64().unwrap(), item["advance"].as_f64().unwrap())
-}
-
-fn click(s: &mut Session, events: Value) -> Value {
-    run(s, "editView.pointer", json!({"events": events}))
-}
-
 #[test]
 fn a_kerning_shortcut_kerns_the_pair_at_the_cursor() {
     let mut s = av();

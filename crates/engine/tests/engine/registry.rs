@@ -24,12 +24,6 @@ fn registry_tables_hold_every_command_once() {
     assert_eq!(glyphcraft_engine::command_specs().len(), ids.len());
 }
 
-#[allow(clippy::unwrap_used, clippy::indexing_slicing)]
-fn search(s: &mut glyphcraft_engine::Session, params: serde_json::Value) -> Vec<serde_json::Value> {
-    let out = s.execute("commands.search", &params).unwrap();
-    out["results"].as_array().unwrap().clone()
-}
-
 #[test]
 fn commands_search_refuses_a_huge_text() {
     let mut s = glyphcraft_engine::Session::new();

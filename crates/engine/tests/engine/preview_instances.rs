@@ -7,7 +7,6 @@
 use glyphcraft_model::PerAxis;
 use std::sync::Arc;
 
-use base64::Engine as _;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::interp_cache::view_master_id;
 use glyphcraft_engine::model::{Axis, Font, Glyph, GlyphTable, Instance, Layer, Master, Path, Shape};
@@ -55,13 +54,6 @@ fn session() -> Session {
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
     s.execute(id, &p).unwrap_or_else(|e| panic!("{id} {p}: {e}"))
-}
-
-fn run_err(s: &mut Session, id: &str, p: Value) -> String {
-    let before = s.doc().unwrap().font.clone();
-    let e = s.execute(id, &p).err().unwrap_or_else(|| panic!("{id} {p} succeeded")).to_string();
-    assert!(Arc::ptr_eq(&before, &s.doc().unwrap().font), "{id} {p} failed but changed the font");
-    e
 }
 
 #[test]

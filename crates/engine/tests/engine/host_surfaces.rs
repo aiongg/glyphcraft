@@ -30,15 +30,6 @@ fn macro_of(title: &str, steps: Value) -> Value {
     json!({"format": "glyphcraft.macro", "version": 1, "title": title, "description": "", "steps": steps})
 }
 
-fn row<'a>(list: &'a Value, command: &str, params: &Value) -> &'a Value {
-    list["shortcuts"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|r| r["command"] == command && r["params"] == *params)
-        .unwrap_or_else(|| panic!("no row {command} {params}"))
-}
-
 #[test]
 fn the_console_gets_module_lines_and_macro_steps_only_while_the_setting_is_on() {
     let mut s = Session::with_document();

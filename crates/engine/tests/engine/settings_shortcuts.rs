@@ -20,18 +20,6 @@ fn scratch(tag: &str) -> PathBuf {
     dir
 }
 
-/// The row of one command in the shortcut list.
-fn row(s: &mut Session, command: &str) -> Value {
-    let list = run(s, "settings.listShortcuts", json!({}));
-    list["shortcuts"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|r| r["command"] == command && r["fixed"] != true)
-        .cloned()
-        .unwrap_or_else(|| panic!("no row {command}"))
-}
-
 /// The user's own shortcuts as the list reports them: command → shortcut, sorted.
 fn customized(s: &mut Session) -> Vec<(String, Value)> {
     let list = run(s, "settings.listShortcuts", json!({"scope": "customized"}));

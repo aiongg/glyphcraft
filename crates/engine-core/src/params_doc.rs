@@ -534,10 +534,6 @@ mod tests {
         doc.params.iter().find(|k| k.name == name).unwrap_or_else(|| panic!("no key {name}"))
     }
 
-    const PAIRS_PREVIEW: &str = r##"{master?: id (default: the first master), glyph?: name (only the pairs naming this glyph or a group it has on the side facing the pair), order?: "first"|"second"|"value"|"stored" (default first: by the first drawn glyph in glyph order, then the second; second: the other way round; value: size of the value, largest first; stored: the order kerning.listPairs lists; ties keep stored order), range?: {start?: number (default 0), count?: number (default 1000)}, select?: {left, right}, jump?: one character, since?: [{left, right, value}] (the values the preview opened with)} the stored left-to-right pairs of the master as the Kerning Pairs Preview lists them. At most 200000 pairs → {master, source, order, total, start, count, unitsPerEm, selected: row|null, jumpTo: row|null, rows: [{left, right, value, index, first, second, changed?, was?}], widths: {glyph: advance width}}"##;
-
-    const GROUPS_EDITOR: &str = r##"{side?: "left"|"right" (default: the side that has `group`, else left), group?: name, master?: id (default: the first master), pair?: {left: name|"@group", right: name|"@group"}} what the Kerning Groups Editor shows. More than 2500 combinations are counted, not listed → {side, master, group, isNew, groups: [{name, count}], members, stacked: [{name, offset, width}], ascender, descender, combinations?: {left, right, count, listed, rows: [{first, second, value, pair: {left, right}|null, step: string|null}]}}"##;
-
     const FILE_OPEN: &str = r##"{path: string, face?: number, faces?: [number], keepGlyphNames?: bool, layer?: string} open a font as a new document, recognising it by content: a .glyphcraft file, a UFO folder (versions 2 and 3), or a compiled font. warnings lists what reading the file left out → {title, path, format, version?, glyphs, masters, viewOnly, face?, aligned, renamed, warnings}"##;
 
     #[test]

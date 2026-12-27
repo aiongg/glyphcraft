@@ -19,10 +19,6 @@ fn session() -> Session {
     s
 }
 
-fn ids(v: &Value) -> Vec<&str> {
-    v.as_array().unwrap().iter().map(|r| r.as_str().or_else(|| r["id"].as_str()).unwrap()).collect()
-}
-
 #[test]
 fn brace_and_bracket_rows_carry_their_labels_and_masters_their_icons() {
     let mut s = session();

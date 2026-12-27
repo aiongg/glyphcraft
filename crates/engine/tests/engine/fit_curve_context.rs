@@ -6,8 +6,8 @@
 
 use std::sync::Arc;
 
+use glyphcraft_engine::Session;
 use glyphcraft_engine::model::{Font, LayerSide, Node, NodeKind, Path, Shape};
-use glyphcraft_engine::{Session, find_command};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -279,14 +279,4 @@ fn add_selection_to_background_for_glyphs_skips_locked_and_refuses_a_locked_glyp
     // Target lists go with one glyph.
     refused(&mut s, "path.addSelectionToBackground", json!({"glyphs": ["T"], "shapes": [0]}), "shapes");
     refused(&mut s, "path.addSelectionToBackground", json!({"glyph": "T", "guides": [{"scope": "local", "index": 0}]}), "guides");
-}
-
-fn items(s: &mut Session, extra: Value) -> Value {
-    let mut p = json!({"glyph": "T"});
-    p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
-    s.query("contextMenu.items", &p).unwrap()
-}
-
-fn item<'a>(out: &'a Value, command: &str) -> Option<&'a Value> {
-    out["sections"].as_array().unwrap().iter().flat_map(|s| s["items"].as_array().unwrap()).find(|i| i["command"] == command)
 }
