@@ -61,6 +61,19 @@ pub(crate) fn bands(painter: &Painter, open: &Open<'_>, marks: &HintMarks, chose
     }
 }
 
+/// A warning of the engine without its numbers of nodes: both ends of the hint are seen.
+fn plain(words: &str) -> &str {
+    if words.contains("which the layer does not have") {
+        "One end follows a node that is gone."
+    } else if words.contains("which is not an extreme") {
+        "One end follows a node that isn\u{2019}t the outermost point of its curve. Hints work best at such points."
+    } else if words.contains("no node lies exactly") {
+        "No node lies at one edge of this hint, so it does nothing there."
+    } else {
+        words
+    }
+}
+
 /// The labels: "80, 90" for a stem, "80" with an arrow for an edge. A red rim: the engine has a warning, which stands under
 /// the pointer.
 pub(crate) fn labels(ui: &egui::Ui, open: &Open<'_>, marks: &HintMarks, chosen: &std::collections::BTreeSet<usize>) {
@@ -88,7 +101,7 @@ pub(crate) fn labels(ui: &egui::Ui, open: &Open<'_>, marks: &HintMarks, chosen: 
         };
         painter.text(rect.center(), Align2::CENTER_CENTER, words, FontId::proportional(size::SMALL), ink);
         if !hint.warnings.is_empty() && ui.rect_contains_pointer(rect) && !ui.input(|input| input.pointer.any_down()) {
-            let words = hint.warnings.join("\n");
+            let words = hint.warnings.iter().map(|words| plain(words)).collect::<Vec<_>>().join("\n");
             egui::Tooltip::always_open(ui.ctx().clone(), ui.layer_id(), ui.scope_id().with(("hint", hint.index)), rect).show(|ui| ui.label(words));
         }
         // The two ends: a filled one follows a node.
