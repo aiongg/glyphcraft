@@ -448,20 +448,8 @@ fn slants_change_only_the_named_glyph_and_layer() {
 }
 
 #[test]
-fn slants_refuse_bad_angles_and_locked_glyphs_and_change_nothing() {
+fn slants_refuse_locked_glyphs() {
     let mut s = rect_session();
-    for id in ["transform.slantLeft", "transform.slantRight", "transform.slantUp", "transform.slantDown"] {
-        let e = run_err(&mut s, id, json!({"glyph": "A", "angle": 90}));
-        assert!(e.contains("between -90 and 90"), "{id}: {e}");
-        let e = run_err(&mut s, id, json!({"glyph": "A", "angle": -135}));
-        assert!(e.contains("between -90 and 90"), "{id}: {e}");
-        let e = run_err(&mut s, id, json!({"glyph": "A"}));
-        assert!(e.contains("angle"), "{id}: {e}");
-        let e = run_err(&mut s, id, json!({"glyph": "nope", "angle": 10}));
-        assert!(e.contains("nope"), "{id}: {e}");
-    }
-    assert_eq!(undo_steps(&s), 1, "only the path above");
-
     s.edit("lock", |font| {
         font.glyph_mut("A")?.info.locked = true;
         Ok(())

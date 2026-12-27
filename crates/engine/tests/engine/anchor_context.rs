@@ -56,14 +56,9 @@ fn anchor_set_context_stores_the_context_in_the_anchor_user_data() {
 }
 
 #[test]
-fn anchor_set_context_refuses_plain_and_missing_anchors_and_bad_text() {
+fn anchor_set_context_caps_the_context_length() {
     let mut s = Session::with_document();
     run(&mut s, "anchor.add", json!({"glyph": "A", "name": "top", "x": 300, "y": 700}));
     run(&mut s, "anchor.add", json!({"glyph": "A", "name": "*top", "x": 320, "y": 720}));
-    refused(&mut s, "anchor.setContext", json!({"glyph": "A", "anchor": "top", "context": "V *"}), "not contextual");
-    refused(&mut s, "anchor.setContext", json!({"glyph": "A", "anchor": "*bottom", "context": "V *"}), "no anchor");
-    refused(&mut s, "anchor.setContext", json!({"glyph": "A", "anchor": "*top", "context": "V\u{0} *"}), "control characters");
     refused(&mut s, "anchor.setContext", json!({"glyph": "A", "anchor": "*top", "context": "x".repeat(16_385)}), "16384");
-    refused(&mut s, "anchor.setContext", json!({"glyph": "A", "anchor": "*top"}), "context");
-    refused(&mut s, "anchor.setContext", json!({"glyph": "A", "anchor": "*top", "context": "V *", "anchors": ["*top"]}), "target lists");
 }

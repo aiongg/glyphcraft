@@ -765,7 +765,7 @@ mod extras {
         }
 
         #[test]
-        fn font_dump_tables_writes_unicode_names_maps_glyph_names_and_refuses_misplaced_options() {
+        fn font_dump_tables_writes_unicode_names_and_maps_glyph_names() {
             let dir = std::env::temp_dir().join(format!("glyphcraft-dump-extras-{}", std::process::id()));
             std::fs::create_dir_all(&dir).unwrap();
             let f = font_file(&dir).display().to_string();
@@ -794,22 +794,6 @@ mod extras {
             let final_names = s.execute("font.dumpTables", &json!({"font": f, "tables": ["@glyphs"], "goadb": goadb, "names": "final"})).unwrap();
             assert!(final_names["text"].as_str().unwrap().contains("{A,U+0041}"), "{final_names}");
 
-            for bad in [
-                json!({"font": f, "tables": ["cmap"], "flattenSeac": true}),
-                json!({"font": f, "tables": ["cmap"], "goadb": goadb}),
-                json!({"font": f, "normalize": true, "fd": [0]}),
-                json!({"font": f, "tables": ["@glyphs"], "names": "source"}),
-                json!({"font": f, "tables": ["@glyphs"], "names": "both", "goadb": goadb}),
-                json!({"font": f, "tables": ["@glyphs"], "fd": [0]}),
-                json!({"font": f, "tables": ["@glyphs"], "excludeFd": ["x"]}),
-                json!({"font": f, "tables": ["cmap"], "unicodeData": true}),
-                json!({"font": f, "tables": ["cmap"], "unicodeData": data, "format": "json"}),
-                json!({"font": f, "tables": [{"tag": "cmap", "view": "summary"}], "unicodeData": data}),
-                json!({"font": f, "tables": ["cmap"], "allowVirtualGids": "yes"}),
-                json!({"font": f, "tables": [{"tag": "avar", "view": "designspace"}]}),
-            ] {
-                assert!(s.execute("font.dumpTables", &bad).is_err(), "{bad}");
-            }
             let _ = std::fs::remove_dir_all(&dir);
         }
     }

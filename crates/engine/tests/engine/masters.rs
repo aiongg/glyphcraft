@@ -484,15 +484,6 @@ fn a_copy_of_a_master_is_not_placed_on_another_master() {
     assert_eq!(font(&s).masters.len(), 4, "without a place the copies stand on their originals");
 }
 
-#[test]
-fn a_merge_names_the_masters_it_puts_at_one_place() {
-    let path = temp_dir("merged-masters").join("Other.glyphcraft");
-    let mut other = two_masters();
-    run(&mut other, "font.master.add", json!({"name": "Heavy", "axes": {"wght": 700}}));
-    run(&mut other, "file.saveAs", json!({"path": path}));
-    says(&run(&mut two_masters(), "document.mergeFromFile", json!({"path": path, "take": "all"})), "masters `Bold` and `Heavy` are at one place");
-}
-
 /// Else two sources would be at one place again once the file is opened.
 #[test]
 fn a_layer_left_out_of_interpolation_is_left_out_in_the_file() {

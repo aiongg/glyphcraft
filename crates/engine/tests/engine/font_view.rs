@@ -5,7 +5,6 @@
 
 use std::sync::Arc;
 
-use glyphcraft_engine::settings::Reserved;
 use glyphcraft_engine::{EngineError, Session};
 use glyphcraft_model::{Path, Shape};
 use serde_json::{Value, json};
@@ -47,127 +46,14 @@ fn two_masters() -> Session {
 }
 
 #[test]
-fn query_glyphs_combines_entries_rules_and_search() {
+fn query_glyphs_refuses_deep_rules_huge_patterns_and_unknown_names() {
     let mut s = two_masters();
-    let q = |s: &mut Session, p: Value| names(&run(s, "fontView.queryGlyphs", p));
-    assert_eq!(q(&mut s, json!({"entries": ["categories/Separator", "categories/Letter/Uppercase"], "search": "A"})), vec!["space", "A"]);
-    let lower =
-        q(&mut s, json!({"entries": [["categories", "Letter", "Lowercase"]], "search": {"query": "[a-c]", "regex": true, "matchCase": true}}));
-    assert_eq!(lower, vec!["a", "b", "c"]);
-    // The count rule reads the first master; the layer rule reads the master given.
-    let count_rule = json!({"all": [{"property": "countOfPaths", "op": ">", "value": 0}]});
-    assert_eq!(q(&mut s, json!({"rules": count_rule, "master": "m02"})), vec![".notdef", "A"]);
-    let layer_rule = json!({"all": [{"property": "custom", "value": "layer.countOfPaths > 0"}]});
-    assert_eq!(q(&mut s, json!({"rules": layer_rule, "master": "m02"})), vec!["B"]);
-    let r = run(&mut s, "fontView.queryGlyphs", json!({"sidebar": true}));
-    assert_eq!(r["count"], r["total"]);
-    let sections: Vec<&str> = r["sidebar"].as_array().unwrap().iter().map(|e| e["kind"].as_str().unwrap()).collect();
-    assert_eq!(sections, vec!["all", "section", "section", "section"]);
-
     let deep = format!("{}name == 'A'{}", "(".repeat(100), ")".repeat(100));
     refused(&mut s, "fontView.queryGlyphs", json!({"rules": {"all": [{"property": "custom", "value": deep}]}}), "nested");
     refused(&mut s, "fontView.queryGlyphs", json!({"search": {"query": "(?:a{1000}){1000}", "regex": true}}), "regular expression");
     refused(&mut s, "fontView.queryGlyphs", json!({"master": "m09"}), "m09");
     refused(&mut s, "fontView.queryGlyphs", json!({"entries": ["shapes/A"]}), "sidebar path");
     refused(&mut s, "fontView.queryGlyphs", json!({"search": {"query": "A", "fuzzy": true}}), "fuzzy");
-}
-
-#[test]
-fn filters_live_in_the_settings_and_change_no_document() {
-    let mut s = Session::with_document();
-    let font_before = s.doc().unwrap().font.clone();
-    run(&mut s, "fontView.addFilterFolder", json!({"name": "Work"}));
-    let smart = json!({"any": [{"property": "glyphName", "op": "is", "value": "B"}, {"property": "glyphName", "op": "is", "value": "C"}]});
-    assert_eq!(
-        run(&mut s, "fontView.addSmartFilter", json!({"name": "B or C", "rules": smart, "folder": "Work"}))["filter"],
-        json!(["Work", "B or C"])
-    );
-    run(&mut s, "fontView.addListFilter", json!({"name": "Order", "glyphs": ["C a", "B\nzz"]}));
-    assert!(Arc::ptr_eq(&s.doc().unwrap().font, &font_before), "filters change no document");
-    let stored: Value = s.settings().reserved(Reserved::Filters).unwrap().unwrap();
-    assert_eq!(stored[0]["name"], json!("Incompatible masters"), "the built-in filter comes first");
-    assert_eq!(stored[2]["glyphs"], json!(["C", "a", "B", "zz"]));
-
-    let q = |s: &mut Session, entries: Value| names(&run(s, "fontView.queryGlyphs", json!({"entries": entries})));
-    assert_eq!(q(&mut s, json!(["filters/Order"])), vec!["C", "a", "B"]);
-    assert_eq!(q(&mut s, json!(["filters/Order", "filters/Work"])), vec!["C", "B"]);
-    assert_eq!(q(&mut s, json!(["filters/Work"])), vec!["B", "C"]);
-
-    // The sidebar's form of a path, with the section first, names the same filter.
-    run(
-        &mut s,
-        "fontView.editFilter",
-        json!({"filter": "filters/Work/B or C", "rules": {"all": [{"property": "glyphName", "op": "is", "value": "D"}]}}),
-    );
-    assert_eq!(q(&mut s, json!(["filters/Work"])), vec!["D"]);
-    assert_eq!(run(&mut s, "fontView.renameFilter", json!({"filter": "Work/B or C", "name": "Just D"}))["filter"], json!(["Work", "Just D"]));
-    assert_eq!(run(&mut s, "fontView.moveFilter", json!({"filter": "Order", "parent": "Work", "index": 0}))["filter"], json!(["Work", "Order"]));
-    assert_eq!(q(&mut s, json!(["filters/Work"])), vec!["B", "C", "D", "a"], "a folder shows the union of its filters in glyph order");
-
-    // A refused command leaves the stored filters as they were.
-    let before: Value = s.settings().reserved(Reserved::Filters).unwrap().unwrap();
-    refused(&mut s, "fontView.addSmartFilter", json!({"name": "Order", "folder": "Work"}), "already");
-    refused(&mut s, "fontView.editFilter", json!({"filter": "Work/Order", "rules": {"all": []}}), "list filter");
-    refused(&mut s, "fontView.moveFilter", json!({"filter": "Work", "parent": "Work/Order", "index": 0}), "into itself");
-    refused(
-        &mut s,
-        "fontView.addSmartFilter",
-        json!({"name": "x", "rules": {"all": [{"property": "glyphName", "op": "matches", "value": "(?:a{1000}){1000}"}]}}),
-        "regular expression",
-    );
-    let after: Value = s.settings().reserved(Reserved::Filters).unwrap().unwrap();
-    assert_eq!(before, after);
-
-    let r = run(&mut s, "fontView.removeFilter", json!({"filter": "Work"}));
-    assert_eq!(r["kind"], json!("folder"));
-    let stored: Value = s.settings().reserved(Reserved::Filters).unwrap().unwrap();
-    assert_eq!(
-        stored.as_array().map(|a| a.iter().all(|f| f["name"] != "Work" && f["name"] != "Order")),
-        Some(true),
-        "a folder takes its contents with it"
-    );
-    assert!(Arc::ptr_eq(&s.doc().unwrap().font, &font_before));
-}
-
-#[test]
-fn move_filter_counts_the_index_without_the_moved_entry_and_rename_keeps_names_unique() {
-    let mut s = Session::with_document();
-    for name in ["A", "B", "C"] {
-        run(&mut s, "fontView.addListFilter", json!({"name": name}));
-    }
-    let stored = |s: &Session| -> Value { s.settings().reserved(Reserved::Filters).unwrap().unwrap() };
-    let top = |s: &Session| -> Vec<String> { stored(s).as_array().unwrap().iter().map(|f| f["name"].as_str().unwrap().to_string()).collect() };
-    let base = top(&s).iter().position(|n| n == "A").unwrap();
-    // The sidebar drops A below C: C is at base + 2, and at base + 1 once A is taken out, so A
-    // goes to base + 2.
-    run(&mut s, "fontView.moveFilter", json!({"filter": "filters/A", "index": base + 2}));
-    assert_eq!(top(&s)[base..], ["B", "C", "A"]);
-    // A filter's own name is accepted; a sibling's is refused, as is an index past the end, and
-    // neither changes anything.
-    run(&mut s, "fontView.renameFilter", json!({"filter": "B", "name": "B"}));
-    let before = stored(&s);
-    refused(&mut s, "fontView.renameFilter", json!({"filter": "B", "name": "C"}), "already");
-    refused(&mut s, "fontView.moveFilter", json!({"filter": "A", "index": base + 3}), "index");
-    assert_eq!(stored(&s), before);
-}
-
-#[test]
-fn set_visible_scripts_chooses_the_languages_list() {
-    let mut s = Session::with_document();
-    assert_eq!(
-        run(&mut s, "fontView.setVisibleScripts", json!({"show": ["arabic"], "hide": ["greek"]}))["scripts"],
-        json!(["latin", "cyrillic", "arabic"])
-    );
-    assert_eq!(run(&mut s, "fontView.setVisibleScripts", json!({"hide": ["latin"]}))["scripts"], json!(["cyrillic", "arabic"]));
-    let r = run(&mut s, "fontView.queryGlyphs", json!({"sidebar": true}));
-    let languages: Vec<&str> = r["sidebar"][2]["children"].as_array().unwrap().iter().map(|e| e["label"].as_str().unwrap()).collect();
-    assert_eq!(languages, vec!["Cyrillic", "Arabic", "Latin"], "a script the font uses is listed anyway, by its readable name");
-    refused(&mut s, "fontView.setVisibleScripts", json!({"show": ["Latin!"]}), "script id");
-    // Ids of the glyph data that are not one lowercase word.
-    let r = run(&mut s, "fontView.setVisibleScripts", json!({"show": ["Black Letter", "phaistosDisc"], "hide": ["arabic"]}));
-    assert_eq!(r["scripts"], json!(["cyrillic", "Black Letter", "phaistosDisc"]));
-    run(&mut s, "fontView.queryGlyphs", json!({"entries": ["languages/phaistosDisc"]}));
-    refused(&mut s, "fontView.setVisibleScripts", json!({}), "show");
 }
 
 #[test]

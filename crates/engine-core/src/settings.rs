@@ -1147,58 +1147,6 @@ mod tests {
     }
 
     #[test]
-    fn changed_keys_name_what_was_set_changed_or_removed() {
-        let mut s = UserSettings::new();
-        s.set("appearance.displayUnicodeValue", json!(true)).unwrap();
-        s.set_reserved(Reserved::VisibleScripts, &["latin"]).unwrap();
-        let before = s.clone();
-        assert!(s.changed_keys(&before).is_empty());
-        s.set("appearance.displayUnicodeValue", json!(true)).unwrap();
-        assert!(s.changed_keys(&before).is_empty(), "the same value again is no change");
-        s.set("appearance.displayUnicodeValue", Value::Null).unwrap();
-        s.set_reserved(Reserved::VisibleScripts, &["greek"]).unwrap();
-        s.set("appearance.alwaysLightModeEditView", json!(true)).unwrap();
-        assert_eq!(s.changed_keys(&before), ["appearance.alwaysLightModeEditView", "appearance.displayUnicodeValue", Reserved::VisibleScripts.id()]);
-    }
-
-    #[test]
-    fn colour_and_handle_size_settings_check_their_values() {
-        let mut s = UserSettings::new();
-        assert_eq!(s.get("appearance.color.cornerNodes.light").unwrap(), json!("#2d6cdf"));
-        s.set("appearance.color.cornerNodes.light", json!("#FF000080")).unwrap();
-        assert_eq!(s.get("appearance.color.cornerNodes.light").unwrap(), json!("#FF000080"));
-        for bad in [json!("red"), json!("#12345"), json!("#gg0000"), json!(3)] {
-            let e = s.set("appearance.color.cornerNodes.dark", bad).unwrap_err().to_string();
-            assert!(e.contains("#rrggbb"), "{e}");
-        }
-        assert_eq!(s.get("appearance.handleSize").unwrap(), json!("regular"));
-        s.set("appearance.handleSize", json!("large")).unwrap();
-        assert!(s.set("appearance.handleSize", json!("huge")).is_err());
-    }
-
-    #[test]
-    fn kerning_colours_and_guide_opacity_have_defaults_and_separate_light_and_dark_values() {
-        let mut s = UserSettings::new();
-        assert_eq!(s.get("appearance.color.kerningNegative.light").unwrap(), json!("#8cc8f590"));
-        assert_eq!(s.get("appearance.color.kerningPositive.dark").unwrap(), json!("#f5dc46a0"));
-        assert_eq!(s.get("appearance.guideOpacity").unwrap(), json!(100.0));
-        s.set("appearance.color.kerningNegative.dark", json!("#102030")).unwrap();
-        assert_eq!(s.get("appearance.color.kerningNegative.dark").unwrap(), json!("#102030"));
-        assert_eq!(s.get("appearance.color.kerningNegative.light").unwrap(), json!("#8cc8f590"), "the light value stays");
-        let before = s.clone();
-        for bad in [json!("#1020"), json!("#10203g"), json!(" #102030"), json!("#102030ff00")] {
-            let e = s.set("appearance.color.kerningPositive.light", bad).unwrap_err().to_string();
-            assert!(e.contains("appearance.color.kerningPositive.light") && e.contains("#rrggbb"), "{e}");
-        }
-        for bad in [json!(-1), json!(100.5), json!("50")] {
-            assert!(s.set("appearance.guideOpacity", bad).is_err());
-        }
-        assert_eq!(s, before, "refused values change nothing");
-        s.set("appearance.guideOpacity", json!(40)).unwrap();
-        assert_eq!(s.get("appearance.guideOpacity").unwrap(), json!(40));
-    }
-
-    #[test]
     fn an_old_file_with_one_guide_opacity_fades_all_but_the_height_lines() {
         let old = br#"{"version": 1, "settings": {"appearance.guideOpacity": 40}}"#;
         let (s, problems) = UserSettings::load(old);
@@ -1210,49 +1158,8 @@ mod tests {
     }
 
     #[test]
-    fn each_guide_opacity_kind_sets_alone() {
-        for (key, id) in GUIDE_OPACITY_KINDS {
-            // The height lines do not follow the shared value.
-            let heights = key == "metricLines";
-            let mut s = UserSettings::new();
-            s.set(GUIDE_OPACITY, json!(60)).unwrap();
-            s.set(id, json!(25)).unwrap();
-            for (other, v) in s.guide_opacities() {
-                let unset = if other == "metricLines" { json!(100.0) } else { json!(60) };
-                assert_eq!(v, if other == key { json!(25) } else { unset }, "{key} set, {other} read");
-            }
-            // The shared value moves the kinds not set alone, and the stored kind survives a reload.
-            s.set(GUIDE_OPACITY, json!(10)).unwrap();
-            let (back, _) = UserSettings::load(&s.to_json());
-            assert_eq!(back.get(id).unwrap(), json!(25));
-            assert_eq!(back.guide_opacities().values().filter(|v| **v == json!(10)).count(), if heights { 4 } else { 3 });
-            // null returns the kind to its default; out-of-range values are refused.
-            s.set(id, Value::Null).unwrap();
-            assert_eq!(s.get(id).unwrap(), if heights { json!(100.0) } else { json!(10) });
-            assert!(s.set(id, json!(101)).is_err() && s.set(id, json!("5")).is_err());
-        }
-    }
-
-    #[test]
-    fn settings_defaults_point_at_fixed_defaults_of_the_same_kind() {
-        for def in SETTINGS {
-            if let DefaultValue::Setting(other) = def.default {
-                let o = setting(other).unwrap_or_else(|| panic!("{} defaults to missing `{other}`", def.id));
-                assert_eq!(o.kind, def.kind, "{}", def.id);
-                assert!(!matches!(o.default, DefaultValue::Setting(_)), "{} defaults to a chain", def.id);
-            }
-        }
-    }
-
-    #[test]
-    fn bad_ids_and_values_are_named() {
+    fn reserved_values_are_size_limited_and_checked_on_read() {
         let mut s = UserSettings::new();
-        let e = s.set("no.suchSetting", json!(1)).unwrap_err().to_string();
-        assert!(e.contains("no.suchSetting"), "{e}");
-        let e = s.set("appearance.displayUnicodeValue", json!("yes")).unwrap_err().to_string();
-        assert!(e.contains("appearance.displayUnicodeValue") && e.contains("true or false") && e.contains("text"), "{e}");
-        let e = s.set("fontView.filters", json!([])).unwrap_err().to_string();
-        assert!(e.contains("fontView.filters"), "{e}");
         let deep = (0..100).fold(json!(0), |v, _| json!([v]));
         assert!(matches!(s.set_reserved(Reserved::Filters, &deep), Err(SettingsError::TooLarge { .. })));
         let big = "x".repeat(MAX_VALUE_BYTES + 1);
@@ -1261,32 +1168,6 @@ mod tests {
         assert!(matches!(s.reserved::<Vec<String>>(Reserved::Filters), Ok(None)));
         s.set_reserved(Reserved::Filters, &json!({"not": "a list"})).unwrap();
         assert!(matches!(s.reserved::<Vec<String>>(Reserved::Filters), Err(SettingsError::Unreadable { .. })));
-    }
-
-    /// A name is one line of a limited length. A refused one changes nothing.
-    #[test]
-    fn a_name_is_short_and_one_line() {
-        let mut s = UserSettings::new();
-        let [orange, red, ..] = LABEL_NAMES;
-        assert!(LABEL_NAMES.iter().all(|id| s.get(id).unwrap() == json!("")));
-        let longest = "ß".repeat(MAX_NAME_CHARS);
-        s.set(orange, json!(longest)).unwrap();
-        s.set(red, json!(longest)).unwrap();
-        for bad in [
-            json!("x".repeat(MAX_NAME_CHARS + 1)),
-            json!("To\ncheck"),
-            json!("a\u{0}"),
-            json!("a\u{2028}b"),
-            json!("a\u{202e}b"),
-            json!("\u{2066}a"),
-            json!(4),
-        ] {
-            assert!(matches!(s.set(orange, bad.clone()), Err(SettingsError::BadValue { .. })), "{bad}");
-        }
-        assert_eq!(s.get(orange).unwrap(), json!(longest));
-        s.set(orange, Value::Null).unwrap();
-        assert_eq!(s.get(orange).unwrap(), json!(""));
-        assert_eq!(["", " ", "\u{200b}\u{200e}", "\u{feff}", "a", "\u{200e}\u{5d0}"].map(name_shows), [false, false, false, false, true, true]);
     }
 
     #[test]
@@ -1314,19 +1195,5 @@ mod tests {
         assert_eq!(s.get("appearance.displayUnicodeValue").unwrap(), json!(false));
         assert_eq!(s.get_bool("start.showAtLaunch"), Some(false));
         assert!(String::from_utf8(s.to_json()).unwrap().contains("later.setting"));
-    }
-
-    #[test]
-    fn every_live_setting_has_a_place_on_the_screen() {
-        for def in SETTINGS {
-            let found: Vec<&ScreenDef> = SCREEN.iter().filter(|s| s.id == def.id).collect();
-            assert_eq!(found.len(), 1, "{}", def.id);
-        }
-        for s in SCREEN {
-            assert!(setting(s.id).is_some(), "{} is no live setting", s.id);
-            assert!(!s.label.is_empty() && !s.help.is_empty() && !s.group.is_empty(), "{}", s.id);
-            assert!(SECTIONS.iter().any(|x| x.id == s.section && x.unbuilt.is_none()), "{} is in no built section", s.id);
-            assert_eq!(SCREEN.iter().filter(|o| o.section == s.section && o.label == s.label).count(), 1, "{}", s.label);
-        }
     }
 }

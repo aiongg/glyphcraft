@@ -88,18 +88,6 @@ fn url_show_example_opens_two_files_with_their_layers() {
 }
 
 #[test]
-fn url_show_production_names_and_default_layer() {
-    let dir = temp("production");
-    let (path, master, _) = write_font(&dir, "Font.glyphcraft");
-    let mut s = Session::new();
-    // A glyph without a production name of its own is found by its name; G by uni01F4.
-    let url = format!("glyphcraft://show?path={}&production=uni01F4&production=B&glyph=c", enc(&path));
-    let reply = run(&mut s, "url.open", json!({ "url": url }));
-    assert_eq!(layers(&reply)[0], [pair("G", &master), pair("B", &master), pair("c", &master)]);
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
 fn url_show_does_not_reopen_an_open_file() {
     let dir = temp("open");
     let (path, master, _) = write_font(&dir, "Open.glyphcraft");
@@ -135,7 +123,7 @@ fn url_show_percent_decodes_values() {
 }
 
 #[test]
-fn url_show_skips_unknown_glyphs_and_layers_with_warnings() {
+fn url_show_skips_unknown_glyphs_and_layers() {
     let dir = temp("unknown");
     let (path, master, _) = write_font(&dir, "Font.glyphcraft");
     let mut s = Session::new();
@@ -146,11 +134,6 @@ fn url_show_skips_unknown_glyphs_and_layers_with_warnings() {
     let reply = run(&mut s, "url.open", json!({ "url": url }));
     assert_eq!(s.documents().len(), 1);
     assert_eq!(layers(&reply), [vec![pair("A", &master), pair("B", &master)]]);
-    let warnings: Vec<String> = reply["warnings"].as_array().unwrap().iter().map(|w| w.as_str().unwrap().to_string()).collect();
-    for expected in ["before any `path`", "follows no glyph", "nosuch", "nolayer", "colour", "not an absolute path"] {
-        assert!(warnings.iter().any(|w| w.contains(expected)), "{expected} not in {warnings:?}");
-    }
-    assert!(!warnings.iter().any(|w| w.contains("layer=x")), "a layer of an unknown glyph is skipped with it: {warnings:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

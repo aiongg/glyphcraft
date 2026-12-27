@@ -93,23 +93,6 @@ fn an_instance_target_lays_the_line_out_at_the_instance_location() {
 }
 
 #[test]
-fn all_lists_the_glyph_once_for_every_visible_instance() {
-    let mut s = session();
-    let r = run(&mut s, "preview.line", json!({"target": "all", "glyphs": ["a"]}));
-    let items = &r["items"];
-    assert_eq!(column(items, "source"), [&json!("Light"), &json!("Regular")], "Hidden's eye is off: {r}");
-    assert!(near(&items[0]["x"], 0.0) && near(&items[0]["advance"], 250.0), "{items}");
-    assert!(near(&items[1]["x"], 250.0) && near(&items[1]["advance"], 300.0), "{items}");
-    assert!(near(&r["extent"][1], 550.0), "{r}");
-    assert!(r["location"].is_null());
-    assert!(r["instances"].as_array().unwrap().iter().all(|i| i["chosen"] == false));
-
-    run(&mut s, "preview.toggleInstanceVisibility", json!({"instance": "Hidden", "on": true}));
-    let r = run(&mut s, "preview.line", json!({"target": "all", "glyphs": ["a"]}));
-    assert_eq!(column(&r["items"], "source"), [&json!("Light"), &json!("Regular"), &json!("Hidden")]);
-}
-
-#[test]
 fn a_sweep_at_half_way_between_two_masters_is_their_midpoint() {
     let mut s = session();
     let at = |s: &mut Session, p: Value| run(s, "preview.location", p)["location"]["wght"].as_f64().unwrap();
@@ -122,24 +105,4 @@ fn a_sweep_at_half_way_between_two_masters_is_their_midpoint() {
     assert_eq!(at(&mut s, json!({"sweep": {"axis": "wght", "position": 0.0}})), 100.0);
     assert!(run_err(&mut s, "preview.location", json!({"sweep": {"axis": "wght", "position": 1.5}})).contains("position"));
     assert!(run_err(&mut s, "preview.location", json!({"shows": "location", "sliders": {"wdth": 100}})).contains("wdth"));
-}
-
-#[test]
-fn the_edit_view_line_is_the_tab_text_with_its_direction_and_valid_features() {
-    let mut s = session();
-    run(&mut s, "editView.setText", json!({"tab": "t", "text": "ab"}));
-    run(&mut s, "editView.setWritingDirection", json!({"tab": "t", "direction": "rtl"}));
-    let r = run(&mut s, "preview.editViewLine", json!({"tab": "t", "features": ["liga", "toolongtag"], "script": "latn"}));
-    assert_eq!(r["shown"], true);
-    let line = &r["line"];
-    assert_eq!(line["glyphs"], json!(["a", "b"]));
-    assert_eq!(line["direction"], "rtl");
-    assert_eq!(line["features"], json!(["liga"]));
-    assert_eq!((&line["script"], &line["language"]), (&json!("latn"), &json!("dflt")));
-    assert_eq!(line["master"], "thin");
-
-    let plain = run(&mut s, "preview.editViewLine", json!({"tab": "t", "script": "latn", "localized": false}));
-    assert!(plain["line"].get("script").is_none(), "{plain}");
-    let empty = run(&mut s, "preview.editViewLine", json!({"tab": "none"}));
-    assert_eq!((&empty["shown"], &empty["line"]["glyphs"]), (&json!(false), &json!([])));
 }

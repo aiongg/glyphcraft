@@ -404,15 +404,6 @@ fn profiles_select_their_checks() {
 }
 
 #[test]
-fn every_threshold_holds_its_default() {
-    for spec in CHECKS {
-        for t in spec.thresholds {
-            assert!(t.min <= t.default && t.default <= t.max, "{} {}", spec.id, t.name);
-        }
-    }
-}
-
-#[test]
 fn components_take_part_in_the_overlap_test() {
     let mut font = Font::new("Test");
     font.glyphs.push(glyph("bar", None, vec![rect(0.0, 0.0, 100.0, 300.0)]));

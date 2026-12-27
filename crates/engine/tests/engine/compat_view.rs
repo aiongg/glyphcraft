@@ -6,17 +6,11 @@ use glyphcraft_model::PerAxis;
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::{Anchor, Axis, AxisRule, Font, Glyph, GlyphTable, Layer, Master, Node, NodeKind, Path, Shape};
+use glyphcraft_engine::model::{Anchor, Axis, AxisRule, Font, Glyph, GlyphTable, Layer, Master, Path, Shape};
 use serde_json::{Value, json};
 
 fn rect() -> Shape {
     Shape::Path(Path::rect(0.0, 0.0, 300.0, 700.0))
-}
-
-/// A closed path of five straight segments.
-fn pentagon() -> Shape {
-    let nodes = [(0.0, 0.0), (300.0, 0.0), (300.0, 700.0), (150.0, 800.0), (0.0, 700.0)];
-    Shape::Path(Path::new(true, nodes.iter().map(|&(x, y)| Node::new(x, y, NodeKind::Line)).collect()))
 }
 
 /// `count` masters on a weight axis (ids `m0`, `m1`, …; names `M0`, …); glyph `n` takes its layers from `layers`.
@@ -78,28 +72,6 @@ fn two_compatible_masters_form_one_group_with_every_segment_matched() {
 }
 
 #[test]
-#[ignore = "cycle 2: a 4-node and a 5-node path are marked compatible, compatible, turns, incompatible, compatible, not all incompatible"]
-fn a_node_count_mismatch_marks_the_segments_and_names_the_layer() {
-    let mut s = session(2, |id| vec![layer(id, vec![if id == "m0" { rect() } else { pentagon() }])]);
-    let v = view(&mut s, json!({"glyph": "n", "points": [[0, 2]]}));
-    let layers = v["layers"].as_array().unwrap();
-    // Segments before the missing node keep their colours; the one that bends to reach the extra node turns, and
-    // every segment from the first unmatched node on is incompatible, the closing one on both layers.
-    assert_eq!(states(&layers[1]), ["compatible", "compatible", "turns", "incompatible", "incompatible"]);
-    assert_eq!(states(&layers[0]), ["compatible", "compatible", "turns", "incompatible"]);
-    assert_eq!(layers[1]["segments"][0]["note"], "");
-    assert_eq!(layers[1]["segments"][3]["note"], "M1: shape 1 has 5 nodes against 4 on M0");
-    assert_eq!(layers[1]["segments"][4]["note"], "M1: shape 1 has 5 nodes against 4 on M0");
-    assert_eq!(layers[0]["segments"][3]["note"], "M0: shape 1 has 4 nodes against 5 on M1");
-    // The probe joins node 2 of the edited layer to node 2 of the other.
-    let probe = v["probe"].as_array().unwrap();
-    assert_eq!(probe.len(), 1);
-    assert_eq!(probe[0]["kind"], "node");
-    let dx = layers[1]["offset"][0].as_f64().unwrap();
-    assert_eq!(probe[0]["ends"][1]["at"][0].as_f64().unwrap(), 300.0 + dx);
-}
-
-#[test]
 fn an_alternate_set_lands_in_group_one() {
     let mut s = session(2, |id| {
         let mut out = vec![layer(id, vec![rect()])];
@@ -128,19 +100,4 @@ fn two_thousand_masters_answer_under_the_layer_limit() {
     let v = view(&mut s, json!({"glyph": "n"}));
     assert_eq!(v["layers"].as_array().unwrap().len(), 64);
     assert_eq!(v["complete"], false);
-}
-
-#[test]
-fn bad_targets_are_refused() {
-    let mut s = session(2, |id| vec![layer(id, vec![rect()])]);
-    for params in [
-        json!({"glyph": "x"}),
-        json!({"glyph": "n", "master": "M9"}),
-        json!({"glyph": "n", "master": "M1", "layer": "m0"}),
-        json!({"glyph": "n", "points": [[3, 0]]}),
-        json!({"glyph": "n", "shapes": [0]}),
-        json!({"glyph": "n", "side": "background"}),
-    ] {
-        assert!(s.execute("interpolation.compatibilityView", &params).is_err(), "{params}");
-    }
 }

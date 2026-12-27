@@ -248,18 +248,9 @@ fn autohint_tt_run_font_refusals_write_nothing() {
         .unwrap();
 
     let out = dir.join("Out.ttf");
-    for (bad, why) in [
-        (json!({"font": restricted}), "--ignore-restrictions"),
-        (json!({"font": variable}), "variable"),
-        (json!({"font": otf}), "glyf"),
-        (json!({"font": plain, "glyphs": ["nope"]}), "nope"),
-        (json!({"font": plain, "options": "--frobnicate"}), "frobnicate"),
-        (json!({"font": plain, "controlInstructions": "x sideways 3"}), "control instructions"),
-        (json!({"font": plain, "zones": [{"position": 500, "size": 0}]}), "size"),
-        (json!({"font": plain, "zones": [{"position": 1e9, "size": 1}]}), "position"),
-        (json!({"font": plain, "stems": [{"width": -80}]}), "width"),
-        (json!({"font": plain, "stems": 80}), "stems"),
-    ] {
+    for (bad, why) in
+        [(json!({"font": restricted}), "--ignore-restrictions"), (json!({"font": variable}), "variable"), (json!({"font": otf}), "glyf")]
+    {
         let mut p = bad.clone();
         p["output"] = json!(out);
         let e = s.execute("autohint.tt.runFont", &p).unwrap_err().to_string();

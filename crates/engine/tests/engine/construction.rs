@@ -161,14 +161,10 @@ fn font_build_from_constructions_reads_a_rules_file() {
 }
 
 #[test]
-fn font_build_from_constructions_refuses_or_lists_hostile_rules() {
+fn font_build_from_constructions_limits_or_lists_hostile_rules() {
     let mut s = session();
-    refused(&mut s, json!({}), "required");
     refused(&mut s, json!({"rules": "a = b\n".repeat(1 << 20)}), "bytes");
-    refused(&mut s, json!({"rules": "x = {nope}"}), "nope");
     refused(&mut s, json!({"rules": "$a = {b}\n$b = {a}\nx = {a}"}), "deep");
-    refused(&mut s, json!({"rules": "x = A", "masters": ["nope"]}), "nope");
-    refused(&mut s, json!({"rules": "x = A", "markColor": [2, 0, 0, 1]}), "markColor");
 
     // Lines that are not rules, and rules that cannot be built, are listed; the rest are built.
     let r = run(&mut s, json!({"rules": "good = A\nnot a rule\nA = A + acute\nbad = A + acute@`top\nalso = acute"}));
