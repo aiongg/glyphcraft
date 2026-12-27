@@ -12,7 +12,7 @@ use glyphcraft_kit::controls::{Typed, field_in_place, pick, words_in};
 use glyphcraft_kit::menu::{context_menu, menu_check};
 use glyphcraft_kit::{Cx, Look, Ui, Value, gap, icons, json, size};
 use glyphcraft_widgets::Asked;
-use glyphcraft_widgets::acting::targets;
+use glyphcraft_widgets::acting;
 use glyphcraft_widgets::glyph_cell::review_ring;
 
 use crate::shown::{List, capital, query};
@@ -368,7 +368,7 @@ impl Glyphs {
             let plain = ui.input(|input| !input.modifiers.command && !input.modifiers.shift);
             let cell = under.filter(|id| !matches!(*id, "id" | "char" | "lastChanged"));
             match cell.filter(|_| chosen && plain && !glyph.info.locked) {
-                Some("export") => cx.run("glyph.setExport", json!({ "glyphs": self.edited(cx, name), "export": !glyph.export })),
+                Some("export") => cx.run("glyph.setExport", json!({ "glyphs": *self.edited(cx, name), "export": !glyph.export })),
                 Some(column) => self.table.edit = Some(Edit { glyph: name.to_owned(), column, editor: Asked::default(), text: None }),
                 None => {
                     self.table.edit = None;
@@ -383,8 +383,8 @@ impl Glyphs {
     }
 
     /// The glyphs an edit in the row of `name` changes: all selected ones when it is one of them.
-    fn edited(&self, cx: &Cx<'_>, name: &str) -> Vec<String> {
-        if cx.stand.picked.contains(name) { targets(cx) } else { vec![name.to_owned()] }
+    fn edited(&self, cx: &Cx<'_>, name: &str) -> Rc<Vec<String>> {
+        if cx.stand.picked.contains(name) { acting::chosen(cx) } else { Rc::new(vec![name.to_owned()]) }
     }
 
     /// The field or the choices in the place of a cell. Return or a choice takes it, Esc leaves the cell as it was.
@@ -392,10 +392,12 @@ impl Glyphs {
         let glyphs = self.edited(cx, name);
         let Some(edit) = &mut self.table.edit else { return };
         let column = edit.column;
-        let params = json!({ "column": column, "glyphs": glyphs, "master": master });
-        let Some(answer) = edit.editor.get(ui, cx, "fontView.cellEditor", &params) else { return };
+        let several = if glyphs.len() > 1 { cx.stand.picked.version() } else { 0 };
+        let about = format!("{column} {master} {name} {several}");
+        let params = || json!({ "column": column, "glyphs": *glyphs, "master": master });
+        let Some(answer) = edit.editor.get_about(ui, cx, "fontView.cellEditor", about, params) else { return };
         let current = answer.get("current").and_then(Value::as_str).unwrap_or("");
-        let set = |text: &str| cx.run("fontView.setCell", json!({ "glyphs": glyphs, "column": column, "text": text, "master": master }));
+        let set = |text: &str| cx.run("fontView.setCell", json!({ "glyphs": *glyphs, "column": column, "text": text, "master": master }));
         match answer.get("kind").and_then(Value::as_str) {
             Some("text") => {
                 let text = edit.text.get_or_insert_with(|| current.to_owned());

@@ -7,13 +7,14 @@ use std::rc::Rc;
 use egui::{Align2, Rect, ScrollArea, Sense, pos2, vec2};
 use glyphcraft_kit::controls::{icon_button, keys_free, list_row, search, words, words_in};
 use glyphcraft_kit::engine::cmd::font_view::{FONT_FILTERS, filter_named};
+use glyphcraft_kit::engine::model::Review;
 use glyphcraft_kit::menu::{context_menu, menu_button, menu_check, menu_row};
 use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, icons, json, size};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::asked::{Answer, COMPARED};
 
 use crate::filing::Filing;
-use crate::{other_filters, review};
+use crate::other_filters;
 
 const FIND: &str = "edit.find-glyph";
 const INDENT: f32 = 12.0;
@@ -46,11 +47,12 @@ fn item(value: &Value) -> Option<Item> {
     })
 }
 
-/// The tags of the font and how many glyphs have each.
+/// The tags of the font and how many glyphs have each, and how many glyphs are to review.
 #[derive(Default)]
 struct Tags {
     of: Option<(u64, u64)>,
     counts: BTreeMap<String, usize>,
+    to_review: usize,
 }
 
 impl Tags {
@@ -62,8 +64,14 @@ impl Tags {
         self.of = Some((doc.id, doc.revision));
         self.counts.clear();
         for tag in doc.font.glyphs.iter().flat_map(|glyph| glyph.info.tags.iter()) {
-            *self.counts.entry(tag.clone()).or_default() += 1;
+            match self.counts.get_mut(tag) {
+                Some(count) => *count += 1,
+                None => {
+                    self.counts.insert(tag.clone(), 1);
+                }
+            }
         }
+        self.to_review = doc.font.glyphs.iter().filter(|glyph| glyph.info.review() == Some(Review::ToReview)).count();
     }
 }
 
@@ -78,8 +86,6 @@ pub struct Sidebar {
     filing: Filing,
     /// The filter clicked last, which ⌫ deletes until something else is clicked.
     in_hand: Option<String>,
-    /// How many glyphs are to review.
-    to_review: Asked,
     /// The font and its state for which the selected filters were looked for.
     seen: Option<(u64, u64)>,
 }
@@ -92,7 +98,7 @@ impl Part for Sidebar {
         let params = json!({ "sidebar": true, "knownCompatibility": true, "work": COMPARED, "master": master });
         let answer = self.asked.get(ui, cx, "fontView.queryGlyphs", &params);
         if answer.as_ref().is_some_and(Answer::compares_on) {
-            self.asked.ask_on(ui);
+            self.asked.ask_when_compared(ui, cx);
         }
         if let Some(answer) = answer
             && self.from.as_ref().is_none_or(|from| !Rc::ptr_eq(from, &answer.value))
@@ -209,11 +215,8 @@ impl Sidebar {
 
     /// The filter To Review with how many glyphs are left. With ⌘ it narrows what is shown, as a tag does.
     fn review_row(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
-        let params = json!({ "rules": { "all": [review::rule()] }, "knownCompatibility": true });
-        let Some(answer) = self.to_review.get(ui, cx, "fontView.queryGlyphs", &params) else { return };
-        let count = answer.get("count").and_then(Value::as_u64).unwrap_or(0);
         let (rect, response) = list_row(ui, "to-review", cx.stand.overview.to_review, size::CONTROL);
-        name_and_count(ui, rect, rect.left() + 14.0, "To Review", &count.to_string());
+        name_and_count(ui, rect, rect.left() + 14.0, "To Review", &self.tags.to_review.to_string());
         if response.clicked() {
             let add = ui.input(|input| input.modifiers.command);
             cx.desk(move |_, stand| {
