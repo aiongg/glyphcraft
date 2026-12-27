@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
 use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Dimension, Shape};
 use glyphcraft_engine::settings::Reserved;
 use serde_json::{Value, json};
 
