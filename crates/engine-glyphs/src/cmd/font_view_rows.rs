@@ -15,8 +15,8 @@ use std::sync::Arc;
 use glyphcraft_fontinfo::target;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{
-    ColorLabel, Font, Glyph, GlyphProps, MAX_GLYPHS, Prop, PropSource, PropsCache, Shape, glyph_order, glyph_order_sections, glyph_props,
-    keeps_alternates,
+    ColorLabel, Font, Glyph, GlyphProps, MAX_GLYPHS, Prop, PropSource, PropsCache, Shape, glyph_order, glyph_order_names, glyph_order_sections,
+    glyph_props, keeps_alternates,
 };
 use glyphcraft_spacing::Field;
 use serde_json::{Map, Value, json};
@@ -393,21 +393,26 @@ pub(super) struct Lister<'a> {
     font: &'a Font,
     master: &'a str,
     props: &'a Props,
-    /// Position in glyph order, by name.
-    position: HashMap<&'a str, usize>,
+    /// Position in glyph order, by name, where the font names an order; else it is the one the glyphs are stored in.
+    position: Option<HashMap<&'a str, usize>>,
     statuses: Vec<StatusDef>,
 }
 
 impl<'a> Lister<'a> {
     pub(super) fn new(font: &'a Font, master: &'a str, props: &'a Props) -> Lister<'a> {
-        let position = display_order(font).into_iter().enumerate().map(|(i, n)| (n, i)).collect();
+        let ordered = !glyph_order_names(font).is_empty();
+        let position = ordered.then(|| display_order(font).into_iter().enumerate().map(|(i, n)| (n, i)).collect());
         Lister { font, master, props, position, statuses: status::definitions(font) }
     }
 
     /// The cells of glyph `name`.
     pub(super) fn cell(&self, name: &str) -> Option<Cell<'_>> {
         let glyph = self.font.glyph(name)?;
-        let id = self.position.get(name).copied().unwrap_or(usize::MAX);
+        let id = match &self.position {
+            Some(position) => position.get(name).copied(),
+            None => self.font.glyphs.position(name),
+        };
+        let id = id.unwrap_or(usize::MAX);
         let status = status::status_of(&self.statuses, glyph);
         Some(Cell { font: self.font, glyph, id, master: self.master, props: self.props.get(glyph), status })
     }
