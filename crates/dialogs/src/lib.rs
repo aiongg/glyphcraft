@@ -22,7 +22,7 @@ pub const PARTS: &[PartDef] = &[
     PartDef::new("23.1.5", || Box::new(shapes::assign::Assign::default())),
     PartDef::new("23.2.1", || Box::new(glyphs::add::Add::default())),
     PartDef::new("23.2.2", || Box::new(glyphs::already::Already)),
-    PartDef::new("23.2.3", || Box::new(glyphs::languages::Languages::default())),
+    PartDef::new("23.2.3", || Box::new(glyphs::glyph_sets::GlyphSets::default())),
     PartDef::new("23.2.4", || Box::new(glyphs::missing::Missing::default())),
     PartDef::new("23.2.5", || Box::new(glyphs::rename::Rename::default())),
     PartDef::new("23.2.6", || Box::new(glyphs::delete::Delete::default())),
