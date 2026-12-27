@@ -254,8 +254,8 @@
 "14.1.8" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Larger: the reference app's own metrics file can't be read or written, its layout isn't published. Window: import tried with one file of metrics; a text file, only the selected letters and the export not tried" }
 "14.2.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "The check before the export doesn't name two styles that get one file name. Window: no button that shows the files" }
 "14.2.2" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "One Autohint switch is not offered for the variable font" }
-"14.2.3" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Export Without It and Update not tried; useless settings not named" }
-"14.2.4" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Not tried; no question when the family is installed from elsewhere" }
+"14.2.3" = { engine = "mostly", window = "partial", old_window = "partial", missing = "A setting with a misspelled name is not named" }
+"14.2.4" = { engine = "complete", window = "partial", old_window = "partial", missing = "Window: no question when the family is installed from elsewhere" }
 "14.2.5" = { engine = "complete", window = "partial", old_window = "partial", missing = "Window: not tried" }
 "14.2.6" = { engine = "complete", window = "partial", old_window = "mostly" }
 "14.2.7" = { engine = "mostly", window = "none", old_window = "mostly", missing = "An error in added code names its setting: not tried yet" }

@@ -356,7 +356,7 @@ fn draws(font: &Font, glyph: &Glyph, master: &str) -> bool {
     let Some(layer) = glyph.layer(master) else { return true };
     layer.shapes.iter().any(|shape| match shape {
         // One that shows an empty glyph draws nothing.
-        Shape::Component(c) => font.glyph(&c.base).is_some_and(|base| base.layer(master).is_none_or(|l| !l.shapes.is_empty())),
+        Shape::Component(c) => font.glyph(&c.glyph).is_some_and(|base| base.layer(master).is_none_or(|l| !l.shapes.is_empty())),
         _ => true,
     })
 }
