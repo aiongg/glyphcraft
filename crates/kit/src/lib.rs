@@ -27,7 +27,7 @@ pub mod part;
 pub mod skeleton;
 pub mod theme;
 
-pub use cx::{Ask, Cx};
+pub use cx::{Ask, Cx, plain};
 pub use egui::Ui;
 pub use glyphcraft_engine as engine;
 pub use glyphcraft_state as state;

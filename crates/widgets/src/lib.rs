@@ -8,6 +8,7 @@
 //! | [`glyph_cell`] | the cell of one glyph: its drawing, its name and its signs |
 //! | [`finder`] | the search behind a **+**: names at the left, what the chosen one does at the right |
 //! | [`grip`] | rows of a form that are dragged to another place |
+//! | [`keyed`] | the field for a side or a width: a number, or a link such as `=n` |
 //! | [`side_list`] | a list with a small letter in each row, **+** and **−** at its foot, rows to drag |
 //! | [`asked`] | what an engine query answers, asked again when the font has changed |
 #![forbid(unsafe_code)]
@@ -18,7 +19,9 @@ pub mod finder;
 pub mod form;
 pub mod glyph_cell;
 pub mod grip;
+pub mod keyed;
 pub mod side_list;
 
 pub use asked::{Answer, Asked};
 pub use glyph_cell::{GlyphCell, Signs};
+pub use keyed::{Entered, Keyed};
