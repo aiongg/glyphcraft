@@ -209,6 +209,7 @@ pub struct Heading<'a> {
     name: &'a str,
     count: Option<usize>,
     buttons: &'a [HeadingButton<'a>],
+    controls: Option<&'a mut dyn FnMut(&mut Ui)>,
 }
 
 /// A button at the end of a heading: its icon, what it does, and whether it can be pressed.
@@ -221,7 +222,7 @@ impl<'a> Heading<'a> {
     const BOLD: f32 = 1.06;
 
     pub fn new(name: &'a str) -> Heading<'a> {
-        Heading { name, count: None, buttons: &[] }
+        Heading { name, count: None, buttons: &[], controls: None }
     }
 
     /// Stands beside the title, in gray; nothing for 0.
@@ -233,13 +234,19 @@ impl<'a> Heading<'a> {
         Heading { buttons, ..self }
     }
 
+    /// Draws what stands at the end of the heading where plain buttons don't do, such as a button with a menu.
+    pub fn controls(self, controls: &'a mut dyn FnMut(&mut Ui)) -> Self {
+        Heading { controls: Some(controls), ..self }
+    }
+
     /// Shows the section with what `add` puts into it; gives the place of the button that was pressed.
     pub fn show(self, ui: &mut Ui, mut add: impl FnMut(&mut Ui)) -> Option<usize> {
         let mut pressed = None;
         let mut section = Section::new(self.name.to_owned()).id_salt(self.name.to_owned());
-        if self.count.is_some() || !self.buttons.is_empty() {
+        if self.count.is_some() || !self.buttons.is_empty() || self.controls.is_some() {
             let (left, painter) = (ui.max_rect().left(), ui.painter().clone());
             let (name, count, buttons) = (self.name, self.count, self.buttons);
+            let mut controls = self.controls;
             let pressed = &mut pressed;
             section = section.controls(move |ui, _| {
                 let mut middle = ui.max_rect().center().y;
@@ -247,6 +254,10 @@ impl<'a> Heading<'a> {
                     if icon_button(ui, icon, tip, *enabled) {
                         *pressed = Some(at);
                     }
+                    middle = ui.min_rect().center().y;
+                }
+                if let Some(controls) = &mut controls {
+                    controls(ui);
                     middle = ui.min_rect().center().y;
                 }
                 let Some(count) = count else { return };

@@ -6,11 +6,11 @@ mod masters;
 mod shapes;
 
 use egui::ScrollArea;
-use glyphcraft_kit::controls::{fresh, icon_button, section};
+use glyphcraft_kit::controls::{Heading, fresh, icon_button};
 use glyphcraft_kit::engine::cmd::layers_rows::{LayerRow, panel_rows};
 use glyphcraft_kit::engine::model::{Font, Glyph, Layer};
 use glyphcraft_kit::menu::{menu_button, menu_line, menu_row};
-use glyphcraft_kit::{Cx, Part, Ui, gap, icons, json, size};
+use glyphcraft_kit::{Cx, Part, Ui, icons, json, size};
 
 use editor::Editor;
 
@@ -52,6 +52,8 @@ enum Act {
     },
     Colour,
     AddAxis,
+    /// The row that was picked is to go.
+    DeletePicked,
 }
 
 /// The glyph in hand, with what the rows need of it.
@@ -89,16 +91,26 @@ impl Part for Layers {
             *self = Layers { glyph: name.to_owned(), ..Layers::default() };
         }
         let mut acts = Vec::new();
-        let foot = size::CONTROL + gap::S;
-        ScrollArea::vertical().auto_shrink(false).max_height((ui.available_height() - foot).max(0.0)).show(ui, |ui| {
-            section(ui, "Masters", |ui| masters::show(ui, cx, here.as_ref(), self, &mut acts));
+        ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            // The heading has buttons of its own, which collect what was asked beside the rows.
+            let mut above = Vec::new();
+            let picked = self.picked.is_some();
+            let mut buttons = |ui: &mut Ui| heading_buttons(ui, here.as_ref(), picked, &mut above);
+            let masters = cx.font().map_or(0, |font| font.masters.len());
+            let _ =
+                Heading::new("Masters").count(masters).controls(&mut buttons).show(ui, |ui| masters::show(ui, cx, here.as_ref(), self, &mut acts));
+            for act in above {
+                match (act, &self.picked) {
+                    (Act::DeletePicked, Some(target)) => acts.push(Act::Delete(target.clone())),
+                    (act, _) => acts.push(act),
+                }
+            }
             if let Some(here) = &here
-                && here.layer(here.master).is_some()
+                && let Some(layer) = here.layer(here.master)
             {
-                section(ui, "Shapes in the letter", |ui| shapes::show(ui, cx, here, &mut self.dragged));
+                let _ = Heading::new("Shapes in the letter").count(layer.shapes.len()).show(ui, |ui| shapes::show(ui, cx, here, &mut self.dragged));
             }
         });
-        ui.horizontal(|ui| self.foot(ui, here.as_ref(), &mut acts));
         for act in acts {
             self.carry_out(act, cx, here.as_ref());
         }
@@ -106,35 +118,6 @@ impl Part for Layers {
 }
 
 impl Layers {
-    fn foot(&self, ui: &mut Ui, here: Option<&Here<'_>>, acts: &mut Vec<Act>) {
-        let drawn = here.is_some_and(|here| here.layer(here.master).is_some());
-        if icon_button(ui, "version-add", "Keep Version", drawn) {
-            acts.push(Act::Keep { every: ui.input(|input| input.modifiers.alt) });
-        }
-        menu_button(ui, "plus", "Add", drawn, |ui| {
-            let Some(here) = here else { return };
-            let axes = !here.font.axes.is_empty();
-            if menu_row(ui, "Color", true) {
-                acts.push(Act::Colour);
-            }
-            menu_line(ui);
-            if menu_row(ui, "Between Masters", axes) {
-                acts.push(Act::Edit(Editor::between(here, None)));
-            }
-            if menu_row(ui, "Switch Shape", axes) {
-                acts.push(Act::Edit(Editor::switch(here, None)));
-            }
-            if menu_row(ui, "Add Axis", here.part()) {
-                acts.push(Act::AddAxis);
-            }
-        });
-        if icon_button(ui, "minus", "Delete", self.picked.is_some())
-            && let Some(target) = self.picked.clone()
-        {
-            acts.push(Act::Delete(target));
-        }
-    }
-
     fn carry_out(&mut self, act: Act, cx: &Cx<'_>, here: Option<&Here<'_>>) {
         if let Act::Master(id) = act {
             self.picked = None;
@@ -144,7 +127,7 @@ impl Layers {
         let Some(here) = here else { return };
         let glyph = here.glyph.name.clone();
         match act {
-            Act::Master(_) => {}
+            Act::Master(_) | Act::DeletePicked => {}
             Act::Pick(target) => self.picked = Some(target),
             Act::Eye(layer, on) => cx.run("layers.toggleVisibility", json!({"glyphs": [glyph], "layer": layer, "visible": on})),
             Act::CopyHere(from) => cx.run("edit.copyLayerToLayer", json!({"glyphs": [glyph], "from": from, "to": here.master})),
@@ -182,6 +165,34 @@ impl Layers {
             Act::Colour => cx.run("layer.convertToColorPalette", json!({"glyph": glyph, "layer": here.master, "add": true})),
             Act::AddAxis => cx.run("smartGlyph.addProperty", json!({"glyph": glyph})),
         }
+    }
+}
+
+/// The buttons of the heading of the masters: keep a version, add a drawing, delete the picked row.
+fn heading_buttons(ui: &mut Ui, here: Option<&Here<'_>>, picked: bool, acts: &mut Vec<Act>) {
+    let drawn = here.is_some_and(|here| here.layer(here.master).is_some());
+    if icon_button(ui, "version-add", "Keep Version", drawn) {
+        acts.push(Act::Keep { every: ui.input(|input| input.modifiers.alt) });
+    }
+    menu_button(ui, "plus", "Add", drawn, |ui| {
+        let Some(here) = here else { return };
+        let axes = !here.font.axes.is_empty();
+        if menu_row(ui, "Color", true) {
+            acts.push(Act::Colour);
+        }
+        menu_line(ui);
+        if menu_row(ui, "Between Masters", axes) {
+            acts.push(Act::Edit(Editor::between(here, None)));
+        }
+        if menu_row(ui, "Switch Shape", axes) {
+            acts.push(Act::Edit(Editor::switch(here, None)));
+        }
+        if menu_row(ui, "Add Axis", here.part()) {
+            acts.push(Act::AddAxis);
+        }
+    });
+    if icon_button(ui, "trash", "Delete", picked) {
+        acts.push(Act::DeletePicked);
     }
 }
 
