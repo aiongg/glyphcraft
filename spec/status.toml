@@ -193,7 +193,7 @@
 "10.1.11" = { engine = "complete", window = "mostly", old_window = "complete" }
 "10.2.1" = { engine = "complete", window = "mostly", old_window = "mostly" }
 "10.2.2" = { engine = "complete", window = "partial", old_window = "mostly" }
-"10.2.3" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Removing a set saved on the computer can't be undone. Window: no copying from another font; filters can't be dragged into folders; Similar Glyphs makes none" }
+"10.2.3" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Removing a set saved on the computer can't be undone. Window: no copying from another font; filters can't be dragged into folders; Similar Glyphs keeps its filter on the computer, not in the font" }
 "10.2.4" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "No review marks; no rules for pictures, top, bottom, height and vertical origin; no comparison with a list" }
 "10.2.5" = { engine = "mostly", window = "mostly", old_window = "mostly" }
 "10.2.6" = { engine = "mostly", window = "none", old_window = "mostly", missing = "New alternates go to the end, not after their letter" }

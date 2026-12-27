@@ -13,7 +13,7 @@ use glyphcraft_kit::{Cx, Look, Part, Room, Ui, gap, json, size};
 use glyphcraft_widgets::{fields, form};
 
 use super::super::picture;
-use super::{Named, character, glyphs};
+use super::{Named, character, glyphs, sentence};
 
 /// The most letters of the text, and the lines of it that are seen.
 const MOST: usize = 200_000;
@@ -55,7 +55,7 @@ impl Read {
     fn new(session: &Session, text: &str) -> Result<Read, EngineError> {
         let names = match list_names([text]) {
             Ok(names) => names,
-            Err(e) => return Ok(Read { problem: Some(e.to_string()), ..Read::default() }),
+            Err(e) => return Ok(Read { problem: Some(sentence(&e)), ..Read::default() }),
         };
         let data = session.glyph_data()?;
         let font = session.font()?;
