@@ -4,7 +4,7 @@ use egui::{Align2, FontId, Rect, pos2, vec2};
 use glyphcraft_kit::controls::{list_row, rename_field, words, words_in};
 use glyphcraft_kit::engine::cmd::layers_rows::{ColorEntry, LayerRow};
 use glyphcraft_kit::menu::{context_menu, menu_row};
-use glyphcraft_kit::{Cx, Look, Ui, gap, size};
+use glyphcraft_kit::{Cx, Look, Ui, gap, icons, size};
 
 use super::editor::Editor;
 use super::{Act, Here, Layers, Target, row_icon};
@@ -21,7 +21,13 @@ pub(super) fn show(ui: &mut Ui, cx: &Cx<'_>, here: Option<&Here<'_>>, panel: &mu
         let (rect, response) = list_row(ui, &master.id, chosen, size::CONTROL);
         let look = Look::of(ui);
         if let Some(layer) = own {
-            eye(ui, rect, &master.id, layer.info.visible, acts);
+            if cx.master() == Some(&master.id) {
+                // The master in hand is the letter itself.
+                let at = pos2(rect.left() + size::ICON / 2.0, rect.center().y);
+                icons::paint(ui.painter(), at, "eye", size::ICON, look.text);
+            } else {
+                eye(ui, rect, &master.id, layer.info.visible, acts);
+            }
         }
         let colour = if cx.master() == Some(&master.id) { look.text } else { look.quiet };
         words(ui, rect.with_min_x(rect.left() + size::ICON + gap::S), &master.name, colour);
