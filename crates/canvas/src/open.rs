@@ -14,7 +14,7 @@ use kurbo::Affine;
 
 use crate::hand::Hand;
 use crate::plan::{Letter, Row};
-use crate::{Page, behind, marks, nodes, parts};
+use crate::{Page, behind, marks, nodes, notes, parts};
 
 /// The width of the outline, of a small letter and of a large one.
 const OUTLINE: (f32, f32) = (1.0, 1.3);
@@ -91,6 +91,7 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, hand: &Hand) {
     if cx.tool() == Tool::Select {
         painter.extend(selection_box(&open, tab));
     }
+    notes::paint(ui, &open, &tab.selection, hand.writing.as_ref());
     marks::paint(ui, page, &hand.overlays, &at);
 }
 
