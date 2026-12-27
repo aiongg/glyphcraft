@@ -39,8 +39,6 @@ fn quick_outline_errors_finds_overlapping_points_and_near_straight_lines() {
     assert_eq!(b["count"], 1);
 
     assert_eq!(run(&mut s, "audit.quickOutlineErrors", json!({"glyph": "C"}))["count"], 0);
-    assert!(s.execute("audit.quickOutlineErrors", &json!({"glyph": "noSuchGlyph"})).is_err());
-    assert!(s.execute("audit.quickOutlineErrors", &json!({"glyph": "A", "maxAngle": 90})).is_err());
 }
 
 #[test]

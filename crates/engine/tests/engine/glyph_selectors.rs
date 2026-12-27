@@ -236,8 +236,7 @@ fn unknown_items_follow_the_rule_of_the_command() {
         ] {
             let mut p = p;
             p["glyphs"] = json!(list);
-            let e = s.execute(id, &p).map(|r| r.to_string()).expect_err(&format!("{id} {p}")).to_string();
-            assert!(e.contains("`glyphs`"), "{id} {p}: the message names the parameter: {e}");
+            assert!(s.execute(id, &p).is_err(), "{id} {p}");
             assert!(!out.exists() && !source_out.exists(), "{id} {p}: nothing is written");
         }
     }

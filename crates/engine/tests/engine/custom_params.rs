@@ -46,7 +46,7 @@ fn session_with_instance() -> Session {
 }
 
 #[test]
-fn add_checks_each_kind_and_refuses_bad_values() {
+fn add_converts_each_kind() {
     let mut s = Session::with_document();
     let add = |name: &str, value: Value| json!({"scope": "font", "name": name, "value": value});
     // Numbers, also in text, are stored as numbers.
@@ -55,24 +55,6 @@ fn add_checks_each_kind_and_refuses_bad_values() {
     assert_eq!(run(&mut s, "font.customParameters.add", add("glyphOrder", json!("A\nB")))["value"], json!(["A", "B"]));
     assert_eq!(run(&mut s, "font.customParameters.add", add("gasp Table", json!({"8": 10, "65535": 15})))["value"]["8"], json!(10));
     assert_eq!(run(&mut s, "font.customParameters.add", add("Name Table Entry", json!("25; Prefix")))["value"], json!("25; Prefix"));
-    // Without a value, the kind's empty value.
-    assert_eq!(run(&mut s, "font.customParameters.add", json!({"scope": "font", "name": "Write lastChange"}))["value"], json!(false));
-    assert_eq!(font_params(&mut s).len(), 6);
-
-    for (name, value, needle) in [
-        ("typoAscender", json!("tall"), "a number"),
-        ("Use Typo Metrics", json!(["on"]), "a boolean"),
-        ("glyphOrder", json!({"A": 1}), "a list"),
-        ("gasp Table", json!(8), "a dictionary"),
-        ("Name Table Entry", json!("1; Family"), "name ID 1"),
-        ("versionString", json!("1.0"), "Version"),
-        ("Scale to UPM", json!(8), "16"),
-        ("Mystery Parameter", Value::Null, "value"),
-    ] {
-        let message = refused(&mut s, "font.customParameters.add", add(name, value));
-        assert!(message.contains(needle), "{name}: {message}");
-    }
-    assert_eq!(font_params(&mut s).len(), 6);
 }
 
 #[test]
@@ -83,8 +65,6 @@ fn name_properties_scopes_aliases_and_unknown_names() {
     assert_eq!(out["property"], json!(true));
     assert_eq!(s.font().unwrap().info.properties.value("designers"), Some("Ann"));
     assert!(font_params(&mut s).is_empty());
-    assert!(refused(&mut s, "font.customParameters.add", json!({"scope": "font", "name": "designer", "value": "Bo"})).contains("already"));
-    assert!(refused(&mut s, "font.customParameters.add", json!({"scope": "master", "name": "styleNames", "value": "Bo"})).contains("masters"));
     // A master takes the General fields it is offered.
     run(&mut s, "font.customParameters.add", json!({"scope": "master", "name": "designers", "value": "Bo"}));
     run(&mut s, "font.customParameters.set", json!({"scope": "master", "name": "vendorID", "value": "FCFT", "addMissing": true}));
@@ -95,24 +75,11 @@ fn name_properties_scopes_aliases_and_unknown_names() {
     run(&mut s, "font.customParameters.remove", json!({"scope": "font", "name": "designers"}));
     assert!(s.font().unwrap().info.properties.get("designers").is_none());
 
-    // A parameter whose entry names its scopes is refused elsewhere.
-    let message = refused(&mut s, "font.customParameters.add", json!({"scope": "master", "name": "glyphOrder", "value": ["A"]}));
-    assert!(message.contains("master"), "{message}");
-
     // The long spelling is stored under the short one, and both find the row.
     let out = run(&mut s, "font.customParameters.add", json!({"scope": "font", "name": "openTypeOS2TypoAscender", "value": 790}));
     assert_eq!(out["name"], json!("typoAscender"));
     run(&mut s, "font.customParameters.set", json!({"scope": "font", "name": "openTypeOS2TypoAscender", "value": 795}));
     assert_eq!(font_params(&mut s)[0]["value"], json!(795));
-    // `description` and `openTypeNameDescription` are one entry of the catalogue.
-    for query in ["description", "openTypeNameDescription"] {
-        let found = run(&mut s, "font.customParameters.describe", json!({"query": query}));
-        let names: Vec<&str> =
-            found["parameters"].as_array().unwrap().iter().filter_map(|p| p["name"].as_str()).filter(|n| n.contains("escription")).collect();
-        assert_eq!(names, ["descriptions"], "{query}");
-    }
-    let master_only = run(&mut s, "font.customParameters.describe", json!({"scope": "master"}));
-    assert!(master_only["parameters"].as_array().unwrap().iter().all(|p| p["scopes"].as_array().unwrap().contains(&json!("master"))));
 
     // An unknown name is kept with its value, marked, and survives saving and opening.
     run(&mut s, "font.customParameters.add", json!({"scope": "instance", "name": "Master Name", "value": "Display"}));

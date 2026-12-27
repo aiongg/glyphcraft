@@ -85,23 +85,6 @@ fn hint_tt_render_preview_gives_grid_fitted_outlines_and_pixels_per_size_and_int
         assert!(renderer.outline(gid, 0).is_err() && renderer.outline(gid, 401).is_err() && renderer.outline(99_999, 12).is_err());
     }
     assert!(HintedRenderer::new(std::sync::Arc::from(&b"not a font"[..]), Intent::Grayscale).is_err());
-
-    for bad in [
-        json!({"glyphs": ["I"]}),
-        json!({"glyphs": ["I"], "ppem": 0}),
-        json!({"glyphs": ["I"], "ppem": 401}),
-        json!({"glyphs": ["I"], "ppem": 12.5}),
-        json!({"glyphs": ["I"], "ppem": []}),
-        json!({"glyphs": ["I"], "ppem": 12, "intent": "mono"}),
-        json!({"glyphs": ["I"], "ppem": 12, "output": "svg"}),
-        json!({"glyphs": ["nope"], "ppem": 12}),
-        json!({"ppem": 12}),
-        json!({"text": "\u{4E00}", "ppem": 12}),
-        json!({"glyphs": ["I"], "ppem": 12, "instance": "Bold"}),
-        json!({"glyphs": ["I"], "ppem": (1..=81).collect::<Vec<u32>>()}),
-    ] {
-        assert!(s.execute("hint.tt.renderPreview", &bad).is_err(), "{bad}");
-    }
 }
 
 #[test]

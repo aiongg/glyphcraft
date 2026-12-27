@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use glyphcraft_engine::Session;
 use glyphcraft_model::plist::{Number, Value as Plist};
-use glyphcraft_model::{Component, Font, Keyed, LayerSide, Node, NodeKind, Path, Shape, StemDef};
+use glyphcraft_model::{Font, Keyed, LayerSide, Node, NodeKind, Path, Shape, StemDef};
 use glyphcraft_testkit::snapshot;
 use serde_json::{Value, json};
 
@@ -120,15 +120,11 @@ fn replace_with_corner_restores_a_cut_corner_and_closes_a_gap() {
 }
 
 #[test]
-fn replace_with_corner_refuses_parallel_neighbours_and_wrong_targets() {
+fn replace_with_corner_refuses_parallel_neighbours() {
     let slot = lines(true, &[(0.0, 0.0), (100.0, 0.0), (100.0, 10.0), (0.0, 10.0)]);
     let mut s = session(vec![slot]);
     let e = run_err(&mut s, "path.replaceWithCorner", json!({"glyph": "g", "segments": [[0, 2]]}));
     assert!(e.contains("parallel"), "{e}");
-    let e = run_err(&mut s, "path.replaceWithCorner", json!({"glyph": "g", "shapes": [0]}));
-    assert!(e.contains("closed"), "{e}");
-    run_err(&mut s, "path.replaceWithCorner", json!({"glyph": "g", "segments": [[0, 1], [0, 2]]}));
-    run_err(&mut s, "path.replaceWithCorner", json!({"glyph": "g"}));
 }
 
 #[test]

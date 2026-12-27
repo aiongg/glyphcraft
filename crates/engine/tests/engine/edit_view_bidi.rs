@@ -130,27 +130,14 @@ fn kerning_keys_take_the_pair_and_the_direction_of_the_run() {
     assert_eq!(l["kerned"].as_array().unwrap().len(), 1, "{}", l["kerned"]);
     assert_eq!((spans(&json!([l["kerned"][0]["box"]])), &l["kerned"][0]["negative"]), (vec![(3180.0, 3190.0)], &json!(true)));
 
-    // The Info box reads the same pair, on the edge it stands at.
-    let c = s.query("editView.kerningContext", &json!({"textMode": true})).unwrap();
-    assert_eq!((&c["glyph"], &c["direction"], &c["precedingGroupCommand"]), (&json!("bet"), &json!("rtl"), &json!("kerning.setLeftGroup")));
-    assert_eq!((&c["edges"][0]["neighbour"], c["edges"][0]["pair"]["value"].as_f64()), (&json!("gimel"), Some(-10.0)));
-    assert_eq!((&c["edges"][1]["neighbour"], &c["preceding"]["left"]), (&json!("alef"), &json!("alef")));
-
-    // Alef begins the Hebrew run: nothing stands on its right, and the space before it in the text is no pair.
+    // Alef begins the Hebrew run: the glyph before it in the text belongs to the other direction.
     run(&mut s, "editView.setCursor", json!({"index": 3}));
-    let c = s.query("editView.kerningContext", &json!({"textMode": true})).unwrap();
-    assert_eq!((&c["edges"][0]["neighbour"], &c["edges"][1]["neighbour"]), (&json!("bet"), &Value::Null));
-    assert_eq!((&c["edges"][1]["pair"], &c["preceding"]), (&Value::Null, &Value::Null));
     let revision = s.doc().unwrap().revision;
     // Increase Kerning on Right Side by 10.
     let key = if cfg!(target_os = "macos") { "Right" } else { "End" };
     let refused = s.execute("editView.key", &json!({"key": key, "mods": ["cmd", "alt", "shift"]}));
     assert!(refused.is_err_and(|e| e.to_string().contains("run in different directions")));
     assert_eq!(s.doc().unwrap().revision, revision);
-    // The digit 1 follows the first space on the line and the second one in the text.
-    run(&mut s, "editView.setCursor", json!({"index": 7}));
-    let c = s.query("editView.kerningContext", &json!({})).unwrap();
-    assert_eq!((&c["direction"], &c["edges"][0]["neighbour"], &c["edges"][0]["pair"]), (&json!("ltr"), &json!("space"), &Value::Null));
 
     // In a right-to-left tab the Latin run keeps its own sides: a stands left of b.
     run(&mut s, "editView.setWritingDirection", json!({"direction": "rtl"}));

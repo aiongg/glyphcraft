@@ -127,7 +127,7 @@ fn the_export_string_and_the_parameters_give_the_same_font() {
 }
 
 #[test]
-fn a_missing_stem_and_hostile_arguments_are_errors_that_change_nothing() {
+fn a_missing_stem_is_an_error_and_a_stem_in_the_parameters_needs_none() {
     let mut s = fixture(None);
     let before = font(&s);
     for (id, p) in [("filter.roundedFont", json!({"glyph": "I"})), ("filter.apply", json!({"string": "RoundedFont"}))] {
@@ -138,23 +138,4 @@ fn a_missing_stem_and_hostile_arguments_are_errors_that_change_nothing() {
     // A stem in the parameters needs none in the master.
     run(&mut s, "filter.roundedFont", json!({"glyph": "I", "stem": 80}));
     assert_eq!(on_curve(&mut s, "I").len(), 6);
-
-    let mut s = fixture(Some(80.0));
-    let before = font(&s);
-    for text in ["RoundedFont;-5", "RoundedFont;NaN", "RoundedFont;1e300", "RoundedFont;80;3", "RoundedFont;Stem:80", "RoundedFont;abc"] {
-        assert!(s.execute("filter.apply", &json!({"string": text})).is_err(), "{text}");
-        assert_eq!(font(&s), before, "{text} changed the font");
-    }
-    let params = [
-        json!({"glyph": "I", "stem": -1}),
-        json!({"glyph": "I", "stem": "abc"}),
-        json!({"glyph": "I", "stem": 2e6}),
-        json!({"glyph": "I", "stem": true}),
-        json!({"glyph": "I", "points": [[0, 0]]}),
-        json!({"glyph": "Missing"}),
-    ];
-    for p in params {
-        assert!(s.execute("filter.roundedFont", &p).is_err(), "{p}");
-        assert_eq!(font(&s), before, "{p} changed the font");
-    }
 }

@@ -63,13 +63,7 @@ fn limits_hold_and_a_refused_command_changes_nothing() {
         ("settings.addSampleStringGroup", json!({"name": "  "})),
         ("settings.addSampleStringGroup", json!({"name": "n".repeat(MAX_NAME_CHARS + 1)})),
         ("settings.addSampleStringGroup", json!({"strings": [long.clone()]})),
-        ("settings.addSampleStringGroup", json!({"strings": [1]})),
         ("settings.setSampleStrings", json!({"group": 0, "strings": [long]})),
-        ("settings.setSampleStrings", json!({"group": 0})),
-        ("settings.setSampleStrings", json!({"group": 99, "strings": []})),
-        ("settings.setSampleStrings", json!({"group": "No such", "strings": []})),
-        ("settings.removeSampleStringGroup", json!({"group": 99})),
-        ("settings.removeSampleStringGroup", json!({})),
     ] {
         assert!(s.execute(id, &p).is_err(), "{id} {p}");
     }

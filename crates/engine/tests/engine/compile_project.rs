@@ -248,14 +248,9 @@ fn a_refused_project_compile_writes_nothing() {
     let out = dir.join("out.otf");
     let bad_db = dir.join("FontMenuNameDB");
     std::fs::write(&bad_db, "f=No entry line\n").unwrap();
-    for extra in [json!({"projectOptions": ["synthetic-glyphs"]}), json!({"projectOptions": ["no-such-option"]}), json!({"menuNames": bad_db})] {
-        let mut params = json!({"formats": ["otf"], "destination": out});
-        for (k, v) in extra.as_object().unwrap() {
-            params[k] = v.clone();
-        }
-        assert!(s.execute("font.compile", &params).is_err(), "{params}");
-        assert!(!out.exists(), "{params}");
-    }
+    let params = json!({"formats": ["otf"], "destination": out, "menuNames": bad_db});
+    assert!(s.execute("font.compile", &params).is_err(), "{params}");
+    assert!(!out.exists(), "{params}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

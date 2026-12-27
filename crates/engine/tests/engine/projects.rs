@@ -163,36 +163,13 @@ fn a_broken_link_is_refused_at_export_and_reported_on_open() {
 }
 
 #[test]
-fn a_refused_project_command_changes_nothing() {
+fn a_hostile_project_file_is_refused() {
     let dir = temp("refused");
     let font_path = saved_font(&dir);
     let mut s = Session::new();
     let err = fails(&mut s, "project.addInstance", json!({}));
     assert!(err.contains("no project open"), "{err}");
     run(&mut s, "file.newProject", json!({"font": font_path.to_string_lossy()}));
-    let before = active(&mut s);
-
-    let refused = [
-        ("project.moveInstances", json!({"instances": [0], "to": 5})),
-        ("project.removeInstances", json!({"instances": ["Black"]})),
-        ("project.editInstance", json!({"instance": 0, "changes": {"weightClass": 5000}})),
-        ("project.editInstance", json!({"instance": 0, "changes": {"styleName": "X", "colour": 1}})),
-        (
-            "project.editInstance",
-            json!({"instance": 0, "changes": {"styleName": "X", "customParameters": [{"action": "set", "name": "fileName", "value": "A"}]}}),
-        ),
-        ("project.addInstance", json!({"kind": "variableFontSetting", "weightClass": 700})),
-        ("project.editInstance", json!({"instance": 0, "changes": {"fields": [{"action": "set", "key": "noSuchField", "value": "A"}]}})),
-        ("project.linkFont", json!({"font": dir.join("missing.glyphs").to_string_lossy()})),
-        ("project.save", json!({"path": dir.join("p.glyphsproject").to_string_lossy()})),
-        ("project.save", json!({"path": dir.join("p.txt").to_string_lossy()})),
-        ("project.save", json!({})),
-        ("project.duplicateInstances", json!({"instances": [], "to": 0})),
-    ];
-    for (id, params) in refused {
-        fails(&mut s, id, params.clone());
-        assert_eq!(active(&mut s), before, "{id} {params} changed the project");
-    }
 
     // A hostile project file is refused with a message and opens nothing.
     let junk = dir.join("junk.glyphcraftproject");

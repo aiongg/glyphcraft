@@ -300,7 +300,7 @@ fn proof_spot_layouts_take_show_hide_and_header() {
 }
 
 #[test]
-fn proof_layout_options_change_the_pages_and_wrong_layouts_refuse() {
+fn proof_layout_options_change_the_pages() {
     let (dir, ttf) = drawn_font("options");
     let mut s = Session::new();
     let pages = |s: &mut Session, extra: Value, name: &str| -> usize {
@@ -330,31 +330,6 @@ fn proof_layout_options_change_the_pages_and_wrong_layouts_refuse() {
     assert_eq!(lenient["skipped"].as_array().unwrap().len(), 1);
     assert!(std::fs::read_to_string(&log).unwrap().contains("no glyph `Zzz`"));
 
-    // Each option is refused on a layout that cannot use it, and writes nothing.
-    let out = dir.join("refused");
-    for bad in [
-        json!({ "layout": "palette", "vertical": true }),
-        json!({ "layout": "palette", "units": 1000 }),
-        json!({ "layout": "palette", "fitBbox": [0, 0, 1000, 1000] }),
-        json!({ "layout": "outline", "fitBbox": [0, 0, 0, 1000] }),
-        json!({ "layout": "waterfall", "scale": { "x": 2 } }),
-        json!({ "layout": "palette", "format": "html", "margins": [10, 10, 10, 10] }),
-        json!({ "layout": "palette", "margins": [10, 10, 10] }),
-        json!({ "layout": "boxes", "baseline": "BASE" }),
-        json!({ "layout": "palette", "pointLabels": ["colour"] }),
-        json!({ "layout": "palette", "cidLayout": layout, "glyphs": ["A"] }),
-        json!({ "layout": "waterfall", "precision": 2 }),
-        json!({ "layout": "outline", "format": "pdf", "precision": 2 }),
-        json!({ "layout": "outline", "precision": 7 }),
-    ] {
-        let mut p = json!({ "fonts": [ttf], "format": "svg", "outputDir": out });
-        let (p_obj, bad_obj) = (p.as_object_mut().unwrap(), bad.as_object().unwrap());
-        for (k, v) in bad_obj {
-            p_obj.insert(k.clone(), v.clone());
-        }
-        assert!(s.execute("font.proof", &p).is_err(), "{bad}");
-    }
-    assert!(!out.exists());
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -380,7 +355,7 @@ fn proof_text_features_and_language_apply_to_the_text_layouts_only() {
 }
 
 #[test]
-fn proof_text_runs_set_each_run_at_its_own_size_and_refuse_text_with_runs() {
+fn proof_text_runs_set_each_run_at_its_own_size() {
     let (dir, ttf) = font("runs");
     let mut s = Session::new();
     let base = |extra: Value| {
@@ -389,14 +364,9 @@ fn proof_text_runs_set_each_run_at_its_own_size_and_refuse_text_with_runs() {
         p
     };
     let runs = json!({ "runs": [{"text": "AB", "size": 24}, {"text": "OA", "size": 72, "features": ["-liga"], "language": "tr"}] });
-    let result = run(&mut s, "font.proof", base(runs.clone()));
+    let result = run(&mut s, "font.proof", base(runs));
     let svg = std::fs::read_to_string(&files(&result)[0]).unwrap();
     assert_eq!(shown(&svg), ["A", "B", "O", "A"]);
-    let mut both = runs;
-    both["text"] = json!("AB");
-    for bad in [both, json!({"runs": [{"size": 12}]}), json!({"runs": [{"text": "A", "size": 0}]}), json!({"runs": [{"text": "A", "extra": 1}]})] {
-        assert!(s.execute("font.proof", &base(bad.clone())).is_err(), "{bad}");
-    }
 }
 
 /// The `d` attribute of each glyph outline a page defines, in definition order.

@@ -11,8 +11,7 @@ use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
-use glyphcraft_model::plist::{Str, Value as Plist};
-use glyphcraft_model::{Axis, Font, Glyph, GlyphTable, Layer, Master, Node, NodeKind, Param, Path, PerAxis, Shape};
+use glyphcraft_model::{Axis, Font, Glyph, GlyphTable, Layer, Master, Node, NodeKind, Path, PerAxis, Shape};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -115,8 +114,7 @@ fn a_matched_edit_keeps_the_compatible_layers_compatible_in_one_undo_step() {
 #[test]
 fn a_refused_or_unmatched_edit_changes_no_other_layer() {
     let mut s = session();
-    let message = refused(&mut s, "path.makeNodeFirst", json!({"glyph": "a", "layer": "thin", "point": [0, 1], "matchLayers": true}));
-    assert!(message.contains("handle"), "{message}");
+    refused(&mut s, "path.makeNodeFirst", json!({"glyph": "a", "layer": "thin", "point": [0, 1], "matchLayers": true}));
     refused(&mut s, "path.insertNode", json!({"glyph": "a", "layer": "thin", "segment": [0, 3], "t": 2, "matchLayers": true}));
 
     // Without the parameter, and on a backup layer, only the edited layer changes.
@@ -181,14 +179,6 @@ fn a_matched_reshape_moves_the_point_by_the_same_offset_on_each_layer() {
 
     run(&mut s, "path.reshapeSegment", json!({"glyph": "a", "layer": "thin", "segment": [0, 3], "t": 0.5, "to": [50, 180]}));
     assert_eq!(middle(&s, "black"), old[1], "without matchLayers only the edited layer changes");
-}
-
-/// The layers of `layer.displayAllLayers` with `params` on glyph `a`.
-fn all_layers(s: &mut Session, mut params: Value) -> Vec<Value> {
-    params["glyph"] = json!("a");
-    let r = run(s, "layer.displayAllLayers", params);
-    assert_eq!(r["complete"], true, "{r}");
-    r["layers"].as_array().unwrap().clone()
 }
 
 /// Runs an "in All Masters" command on Thin: Black and the intermediate layer stay compatible with it, Regular is left

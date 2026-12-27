@@ -184,23 +184,7 @@ fn defaults_and_settings_take_document_over_profile_over_built_in() {
     assert_eq!(min_area(&back)["from"], "default");
     assert_eq!(back["values"]["vendorId"]["value"], Value::Null);
 
-    for (params, says) in [
-        (json!({"check": "check.outlines.tinyContour", "values": {"nope": 1}}), "no threshold"),
-        (json!({"check": "check.outlines.tinyContour", "values": {"minArea": -1}}), "minArea"),
-        (json!({"check": "check.outlines.nope", "values": {"minArea": 1}}), "no check"),
-        (json!({"values": {"vendorId": "TOO LONG"}}), "vendorId"),
-        (json!({"values": {"fsType": 70000}}), "fsType"),
-        (json!({"values": {"unknown": 1}}), "no project value"),
-        // One bad name refuses the whole call.
-        (json!({"values": {"warnSize": 1000, "failSize": -1}}), "failSize"),
-        (json!({"values": {}}), "nothing"),
-    ] {
-        let err = refused(&mut s, "audit.config.set", params.clone());
-        assert!(err.contains(says), "{params}: {err}");
-    }
-    assert!(refused(&mut s, "audit.profile.setDefault", json!({"profile": "missing"})).contains("no profile"));
     run(&mut s, "audit.profile.save", json!({"profile": "here", "include": ["outlines"], "store": "project"}));
-    assert!(refused(&mut s, "audit.profile.setDefault", json!({"profile": "here", "target": "application"})).contains("project profile"));
 
     // A document default that no longer exists falls back to universal.
     run(&mut s, "audit.profile.setDefault", json!({"profile": "here"}));

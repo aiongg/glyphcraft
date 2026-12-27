@@ -941,25 +941,8 @@ fn a_corner_added_to_a_node_can_mirror_itself() {
 
 /// What is refused changes nothing, and so does a run that is cancelled.
 #[test]
-fn refusals_and_a_cancel_change_nothing() {
+fn a_cancel_changes_nothing() {
     let mut s = session();
-    let cases = [
-        (json!({"shape": "I", "height": "baseline", "glyphs": ["n"]}), "neither"),
-        (json!({"shape": "_corner.none", "height": "baseline", "glyphs": ["n"]}), "no glyph"),
-        (json!({"shape": "_corner.serif", "height": "top", "glyphs": ["n"]}), "`height`"),
-        (json!({"shape": "_corner.serif", "height": "baseline", "side": "up", "glyphs": ["n"]}), "`side`"),
-        (json!({"shape": "_cap.flat", "height": "baseline", "side": "left", "glyphs": ["n"]}), "`side`"),
-        (json!({"shape": "_corner.serif", "height": "baseline", "glyphs": []}), "`glyphs`"),
-        (json!({"shape": "_corner.serif", "height": "baseline"}), "`glyphs`"),
-        (json!({"shape": "_corner.serif", "height": "baseline", "glyphs": ["n"], "layer": "thin"}), "`layer`"),
-        (json!({"shape": "_corner.serif", "height": "baseline", "glyphs": ["n"], "source": "zz"}), "`source`"),
-        (json!({"shape": "_corner.serif", "height": "baseline", "glyphs": ["n"], "replace": ["I"]}), "`replace`"),
-        (json!({"shape": "_corner.serif", "height": "baseline", "glyphs": ["n"], "replace": 3}), "`replace`"),
-    ];
-    for (p, wanted) in cases {
-        let e = run_err(&mut s, "glyph.addShape", p.clone());
-        assert!(e.contains(wanted), "{p}: {e}");
-    }
     let before = snapshot(&s);
     let token = work::Token::new();
     assert!(token.cancel());

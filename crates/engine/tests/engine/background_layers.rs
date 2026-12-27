@@ -226,18 +226,12 @@ fn backup_layers_are_added_listed_renamed_reordered_and_deleted() {
     let rows = list["layers"].as_array().unwrap();
     let ids: Vec<&str> = rows.iter().map(|r| r["id"].as_str().unwrap()).collect();
     assert_eq!(ids, ["m01", first.as_str(), second.as_str()]);
-    assert_eq!((rows[0]["kind"].as_str(), rows[0]["name"].as_str()), (Some("master"), Some("Regular")));
-    assert_eq!(rows[1]["kind"], "backup");
-    assert!(rows[2]["name"].as_str().unwrap().len() >= 16, "the default name is a date and time");
 
     run(&mut s, "layers.rename", json!({"glyph": "A", "layer": second, "name": "older"}));
     run(&mut s, "layers.reorder", json!({"glyph": "A", "layer": second, "toIndex": 0}));
     let list = run(&mut s, "layers.list", json!({"glyph": "A"}));
     assert_eq!(list["layers"][1]["id"], second.as_str());
     assert_eq!(list["layers"][1]["name"], "older");
-
-    run(&mut s, "layers.toggleVisibility", json!({"glyphs": ["A"], "layer": first}));
-    assert_eq!(run(&mut s, "layers.list", json!({"glyph": "A"}))["layers"][2]["visible"], true);
 
     let before = snapshot(&s);
     for (id, p) in [

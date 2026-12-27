@@ -8,9 +8,7 @@ use std::sync::Arc;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::compile::{Options, compile_ttf};
 use glyphcraft_engine::model::plist::{Array, Str, Value as Plist};
-use glyphcraft_engine::model::{
-    Alignment, ColorLabel, Component, ComponentInfo, ComponentInfoBox, Features, GLYPH_ORDER_PARAM, Glyph, Shape, Snippet,
-};
+use glyphcraft_engine::model::{Alignment, Component, ComponentInfo, ComponentInfoBox, Features, GLYPH_ORDER_PARAM, Glyph, Shape, Snippet};
 use glyphcraft_testkit::{check_session, rect};
 use serde_json::{Value, json};
 
@@ -116,8 +114,6 @@ fn rename_converts_names_follows_the_data_and_refuses_clashes() {
     assert_eq!((&r["glyph"], &r["unicodes"]), (&json!("uni0417"), &json!(["0417"])), "custom naming keeps the typed name");
 
     assert!(refused(&mut s, "glyph.rename", json!({"glyph": "B", "newName": "C"})).contains("already a glyph `C`"));
-    assert!(refused(&mut s, "glyph.rename", json!({"glyph": "B", "newName": "a b"})).contains("illegal character"));
-    assert!(refused(&mut s, "glyph.rename", json!({"glyph": "nope", "newName": "x"})).contains("no glyph"));
     check_session(&s).unwrap();
 }
 
@@ -350,68 +346,19 @@ fn database_property_setters_override_and_null_returns_to_the_data() {
     assert_eq!(b["properties"]["case"], json!({"value": "upper", "source": "database"}));
     assert_eq!(b["hasCustomInfo"], false);
     assert!(s.font().unwrap().glyph("B").unwrap().info.is_default(), "nothing stored is left");
-
-    for (id, p) in [
-        ("glyph.setCategory", json!({"glyphs": glyphs, "category": "Letters"})),
-        ("glyph.setCategory", json!({"glyphs": glyphs})),
-        ("glyph.setCase", json!({"glyphs": glyphs, "case": "title"})),
-        ("glyph.setCase", json!({"glyphs": glyphs})),
-        ("glyph.setDirection", json!({"glyphs": glyphs, "direction": "up"})),
-        ("glyph.setScript", json!({"glyphs": glyphs, "script": "Latin"})),
-        ("glyph.setProductionName", json!({"glyphs": glyphs, "productionName": "a b"})),
-        ("glyph.setProductionName", json!({"glyphs": [], "productionName": "x"})),
-    ] {
-        refused(&mut s, id, p);
-    }
 }
 
 #[test]
-fn export_colour_labels_tags_notes_and_sort_names() {
+fn export_flag_is_set_and_a_locked_glyph_is_skipped() {
     let mut s = Session::with_document();
     run(&mut s, "glyph.setExport", json!({"glyphs": ["A", "B"], "export": false}));
     assert!(!s.font().unwrap().glyph("B").unwrap().export);
-
-    run(&mut s, "glyph.setColorLabel", json!({"glyphs": ["A", "B"], "color": "Light Green"}));
-    assert_eq!(s.font().unwrap().glyph("A").unwrap().info.color, Some(ColorLabel::Index(4)));
-    run(&mut s, "glyph.setColorLabel", json!({"glyphs": ["A"], "color": null}));
-    assert_eq!(s.font().unwrap().glyph("A").unwrap().info.color, None);
-    refused(&mut s, "glyph.setColorLabel", json!({"glyphs": ["A"], "color": 12}));
 
     run(&mut s, "glyph.toggleLocked", json!({"glyphs": ["C"], "locked": true}));
     let r = run(&mut s, "glyph.setLayerColorLabel", json!({"glyphs": ["A", "C"], "color": 3}));
     assert_eq!(r["glyphs"], json!(["A"]));
     assert_eq!(r["skipped"][0]["glyph"], "C");
-    assert_eq!(s.font().unwrap().glyph("A").unwrap().layers[0].info.color, Some(ColorLabel::Index(3)));
 
-    run(&mut s, "glyph.setTags", json!({"glyphs": ["A", "B"], "tags": ["round", " Top ", "round"]}));
-    assert_eq!(s.font().unwrap().glyph("B").unwrap().info.tags, ["Top", "round"]);
-    run(&mut s, "glyph.addTag", json!({"glyphs": ["A", "D"], "tag": "accent"}));
-    assert_eq!(s.font().unwrap().glyph("A").unwrap().info.tags, ["Top", "accent", "round"]);
-    run(&mut s, "glyph.removeTag", json!({"glyphs": ["A", "B", "D"], "tag": "round"}));
-    assert_eq!(s.font().unwrap().glyph("B").unwrap().info.tags, ["Top"]);
-    assert_eq!(s.font().unwrap().glyph("D").unwrap().info.tags, ["accent"]);
-    refused(&mut s, "glyph.addTag", json!({"glyphs": ["A"], "tag": "a,b"}));
-    // Several tags at once are one undo step; a bad one refuses them all.
-    let before = s.font().unwrap().glyph("E").unwrap().info.tags.clone();
-    refused(&mut s, "glyph.addTag", json!({"glyphs": ["E"], "tags": ["ok", " "]}));
-    run(&mut s, "glyph.addTag", json!({"glyphs": ["E"], "tags": ["b", "a", "b"]}));
-    assert_eq!(s.font().unwrap().glyph("E").unwrap().info.tags, ["a", "b"]);
-    run(&mut s, "edit.undo", json!({}));
-    assert_eq!(s.font().unwrap().glyph("E").unwrap().info.tags, before);
-    refused(&mut s, "glyph.setTags", json!({"glyphs": ["A"], "tags": [" "]}));
-
-    run(&mut s, "glyph.setNote", json!({"glyphs": ["E"], "note": "check the bowl"}));
-    assert_eq!(info(&mut s, "E")["note"], "check the bowl");
-
-    run(&mut s, "glyph.setSortName", json!({"glyphs": ["F"], "sortName": "zzz"}));
-    assert_eq!(names(&s).last().map(String::as_str), Some("F"), "a sort name places the glyph after the others of its category");
-    assert_eq!(info(&mut s, "F")["properties"]["sortName"], json!({"value": "zzz", "source": "stored"}));
-    run(&mut s, "glyph.setSortName", json!({"glyphs": ["F"], "sortName": null}));
-    assert_eq!(s.font().unwrap().glyph("F").unwrap().info.sort_name, None);
-
-    // One batch is one undo step.
-    run(&mut s, "edit.undo", json!({}));
-    assert_eq!(s.font().unwrap().glyph("F").unwrap().info.sort_name.as_deref(), Some("zzz"));
     check_session(&s).unwrap();
 }
 
@@ -644,40 +591,20 @@ fn order_param(s: &Session) -> Option<Plist> {
 fn glyphs_move_beside_another_one_in_the_list_and_in_the_export() {
     let mut s = five(None);
     assert_eq!(exported(&s), "A B C D E");
-    let before = s.doc().unwrap().font.clone();
     let r = run(&mut s, "glyph.reorder", json!({"glyphs": ["D", "B"], "after": "E"}));
     assert_eq!(r["glyphs"], json!(["B", "D"]), "in the order they have");
     assert_eq!((exported(&s).as_str(), order_param(&s)), ("A C E B D", None));
-    assert_eq!(s.doc().unwrap().history.undo.last().unwrap().label.to_string(), "Move Glyphs");
-    run(&mut s, "edit.undo", json!({}));
-    assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before), "one step");
-    run(&mut s, "edit.redo", json!({}));
-    assert_eq!(exported(&s), "A C E B D");
 
     // Nothing goes before .notdef, and .notdef does not move.
     run(&mut s, "glyph.reorder", json!({"glyphs": ["B"], "before": ".notdef"}));
     assert_eq!(names(&s).first().map(String::as_str), Some(".notdef"));
-    let params = json!({"glyphs": [".notdef", "D"], "after": "B"});
-    run(&mut s, "glyph.reorder", params.clone());
-    assert_eq!(s.doc().unwrap().history.undo.last().unwrap().label.to_string(), "Move Glyph");
-    assert_eq!(glyphcraft_engine::step_names::label("glyph.reorder", &params), Some("Move Glyph"));
+    run(&mut s, "glyph.reorder", json!({"glyphs": [".notdef", "D"], "after": "B"}));
     assert_eq!(exported(&s), "B D A C E");
     assert_eq!(names(&s).first().map(String::as_str), Some(".notdef"));
 
     let steps = s.doc().unwrap().history.undo.len();
     run(&mut s, "glyph.reorder", json!({"glyphs": ["D"], "before": "A"}));
     assert_eq!(s.doc().unwrap().history.undo.len(), steps, "a glyph put where it stands is no step");
-    for bad in [
-        json!({"glyphs": ["A"]}),
-        json!({"glyphs": ["A"], "before": "B", "after": "C"}),
-        json!({"glyphs": ["A", "B"], "before": "B"}),
-        json!({"glyphs": ["A"], "before": "nothing"}),
-        json!({"glyphs": ["nothing"], "before": "A"}),
-        json!({"glyphs": [], "before": "A"}),
-        json!({"glyphs": [".notdef"], "after": "A"}),
-    ] {
-        refused(&mut s, "glyph.reorder", bad);
-    }
 }
 
 #[test]

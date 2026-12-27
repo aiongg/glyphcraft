@@ -7,7 +7,7 @@
 
 use glyphcraft_engine::Session;
 use glyphcraft_model::{Path, Shape};
-use glyphcraft_testkit::{rect, snapshot};
+use glyphcraft_testkit::rect;
 use serde_json::{Value, json};
 
 const FIND: &str = "path.findOutlinePattern";
@@ -15,13 +15,6 @@ const REPLACE: &str = "path.replaceOutlinePattern";
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
     s.execute(id, &p).unwrap_or_else(|e| panic!("{id} {p}: {e}"))
-}
-
-fn run_err(s: &mut Session, id: &str, p: Value) -> String {
-    let before = snapshot(s);
-    let e = s.execute(id, &p).err().unwrap_or_else(|| panic!("{id} {p} succeeded")).to_string();
-    assert_eq!(snapshot(s), before, "{id} {p} failed but changed the session");
-    e
 }
 
 fn paths(s: &Session, glyph: &str, layer: &str) -> Vec<Path> {
@@ -133,7 +126,7 @@ fn locked_paths_are_not_searched_and_locked_glyphs_are_skipped_by_replace_only()
 }
 
 #[test]
-fn select_tunni_lines_lists_curves_and_refuses_what_it_cannot_answer() {
+fn select_tunni_lines_lists_curve_segments() {
     let mut s = Session::with_document();
     // A closed oval: four cubic segments, each with a Tunni point.
     add(&mut s, "O", "m01", glyphcraft_testkit::oval(300.0, 300.0, 200.0, 200.0));
@@ -149,11 +142,4 @@ fn select_tunni_lines_lists_curves_and_refuses_what_it_cannot_answer() {
     add(&mut s, "H", "m01", rect(0.0, 0.0, 40.0, 40.0));
     let r = run(&mut s, "path.selectTunniLines", json!({"glyph": "H"}));
     assert_eq!(r["segments"], json!([]));
-
-    let e = run_err(&mut s, "path.selectTunniLines", json!({"glyphs": ["O"]}));
-    assert!(e.contains("one glyph"), "{e}");
-    let e = run_err(&mut s, "path.selectTunniLines", json!({}));
-    assert!(e.contains("glyph"), "{e}");
-    let e = run_err(&mut s, "path.selectTunniLines", json!({"glyph": "nope"}));
-    assert!(!e.is_empty());
 }

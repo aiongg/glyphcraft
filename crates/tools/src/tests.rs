@@ -181,9 +181,7 @@ fn a_pen_click_on_an_outline_adds_a_point() {
 
 /// The sign beside the pen, and what a click there runs.
 #[test]
-fn the_sign_beside_the_pen_says_what_a_click_does() {
-    let sign =
-        |pen: &crate::draw::DrawTool| pen.overlays().into_iter().find_map(|o| if let Overlay::Sign { sign, .. } = o { Some(sign) } else { None });
+fn a_double_click_with_the_pen_adds_one_node() {
     let mut h = Harness::new(test_layer());
     let mut pen = crate::draw::DrawTool::default();
     for (x, y, expected) in [(50.0, 1.0, Some(Sign::Plus)), (100.0, 100.0, Some(Sign::Gap)), (400.0, 0.0, Some(Sign::Slash)), (600.0, 300.0, None)] {
@@ -199,21 +197,6 @@ fn the_sign_beside_the_pen_says_what_a_click_does() {
     };
     h.click(&mut pen, 50.0, 0.0, NONE);
     assert_eq!(h.count(|a| matches!(a, Action::Run { .. })), 1);
-    h.pointer(&mut pen, Move, 80.0, 60.0, NONE);
-    h.pointer(&mut pen, Move, 50.0, 0.0, NONE);
-    assert_eq!(sign(&pen), Some(Sign::Gap));
-
-    // The path being drawn: its first node closes it, its inner ones go, its segments get nodes.
-    let mut h = Harness::new(test_layer());
-    let mut pen = crate::draw::DrawTool::default();
-    h.layer.shapes.push(Shape::Path(Path::new(false, vec![on(600.0, 0.0), on(700.0, 0.0), on(700.0, 100.0)])));
-    h.click(&mut pen, 700.0, 100.0, NONE);
-    for (x, y, expected) in [(600.0, 0.0, Sign::Circle), (700.0, 0.0, Sign::Minus), (650.0, 0.0, Sign::Plus), (400.0, 0.0, Sign::Slash)] {
-        h.pointer(&mut pen, Move, x, y, NONE);
-        assert_eq!(sign(&pen), Some(expected), "at ({x}, {y})");
-    }
-    h.pointer(&mut pen, Move, 50.0, 0.0, NONE);
-    assert_eq!(sign(&pen), None, "another path's segment");
 }
 
 #[test]

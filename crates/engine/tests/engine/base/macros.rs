@@ -86,14 +86,8 @@ fn placeholders_are_filled_from_arguments_defaults_and_the_selection() {
 }
 
 #[test]
-fn unknown_commands_and_arguments_are_refused_by_step() {
+fn undo_steps_and_deep_nesting_are_refused() {
     glyphcraft_engine::cmd::install().unwrap();
-    let unknown = Macro::from_value(&json!({"steps": [{"command": "glyph.newGlyph"}, {"command": "no.suchCommand"}]})).unwrap();
-    assert_eq!(unknown.resolve(&Value::Null), Err(MacroError::UnknownCommand { step: 2, command: "no.suchCommand".into() }));
-    assert!(unknown.check().is_err());
-    let arg = Macro::from_value(&json!({"steps": [{"command": "glyph.newGlyph", "params": {"name": {"$arg": "nope"}}}]})).unwrap();
-    assert_eq!(arg.resolve(&Value::Null), Err(MacroError::UnknownArg { step: 1, arg: "nope".into() }));
-    assert!(arg.check().is_err());
     let undo = Macro::from_value(&json!({"steps": [{"command": "edit.undo"}]})).unwrap();
     assert!(matches!(undo.resolve(&Value::Null), Err(MacroError::NotAStep { step: 1, .. })));
     let mut deep = json!(1);

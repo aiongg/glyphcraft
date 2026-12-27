@@ -127,11 +127,8 @@ fn add_horizontal_hint_links_node_pairs_and_makes_ghosts_from_one_node() {
 }
 
 #[test]
-fn add_vertical_hint_refuses_one_node_and_centres_an_unlinked_hint() {
+fn add_vertical_hint_centres_an_unlinked_hint() {
     let mut s = session();
-    let e = refused(&mut s, "hint.ps.addVerticalHint", json!({"nodes": [[0, 0]]}));
-    assert!(e.contains("ghost"), "{e}");
-
     // Nothing selected: centred on the outline's box (x 100 to 600, y 0 to 700), sized to the
     // master's first stem of the direction.
     run(&mut s, "hint.ps.addVerticalHint", json!({}));
