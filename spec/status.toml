@@ -266,12 +266,12 @@
 
 "15.1" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Off at the start; unclear warnings about TrueType instructions" }
 "15.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "A message when the stems of one direction are left out: not tried yet" }
-"15.3" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "No warning that hints in other masters aren't exported. Window: bands, labels, a click selects one and the bar shows its place and width; writing them, Make Ghost Hint and adding one from the menu are built, not tried" }
+"15.3" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: bands, labels, a click selects one and the bar shows its place and width; writing them, Make Ghost Hint and adding one from the menu are built, not tried" }
 "15.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Removing all hints at once: not tried yet" }
 "15.5" = { engine = "mostly", window = "none", old_window = "partial" }
 "15.6" = { engine = "mostly", window = "none", old_window = "mostly" }
 
-"16.1.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Single colors have no names. Window: in the Color panel; a master can't be given palettes of its own, the preview has no switch for them, removing a color in use was not tried" }
+"16.1.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Names of single colors are built, not tried. Window: in the Color panel; a master can't be given palettes of its own, the preview has no switch for them, removing a color in use was not tried" }
 "16.1.2" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Not tried: the message about shadows. Window: no gradient handles on the page" }
 "16.1.3" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "An empty normal drawing under a colored letter is reported: not tried yet. Window: a click on the master in Layers goes back to the normal drawing; export without color was not tried" }
 "16.1.4" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Doesn't name apps without color" }
