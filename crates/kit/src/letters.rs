@@ -1,7 +1,7 @@
 //! Drawing letters: the filled shape of a glyph in a master, as large as asked. A shape is filled once for each size and
 //! kept until the font changes.
 
-use std::cell::RefCell;
+use std::cell::{RefCell, RefMut};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -21,28 +21,35 @@ const MAX_KEPT_SIDE: f64 = 400.0;
 
 type Key = (String, String, u32, u32);
 
-/// The filled letters of one font.
+/// The filled letters of each open font.
 #[derive(Default)]
 pub struct Letters {
-    kept: RefCell<Kept>,
+    /// By the font's id.
+    kept: RefCell<HashMap<u64, Kept>>,
 }
 
 #[derive(Default)]
 struct Kept {
-    /// The font the shapes belong to: its id and revision.
-    of: (u64, u64),
+    /// The revision of the font the shapes belong to.
+    revision: u64,
     paths: HashMap<(String, String), Option<Arc<BezPath>>>,
     meshes: HashMap<Key, Option<Arc<Mesh>>>,
 }
 
 impl Letters {
-    fn fresh(&self, doc: &DocState) -> std::cell::RefMut<'_, Kept> {
-        let mut kept = self.kept.borrow_mut();
-        let now = (doc.id, doc.revision);
-        if kept.of != now {
-            *kept = Kept { of: now, ..Kept::default() };
-        }
-        kept
+    fn fresh(&self, doc: &DocState) -> RefMut<'_, Kept> {
+        RefMut::map(self.kept.borrow_mut(), |fonts| {
+            let kept = fonts.entry(doc.id).or_default();
+            if kept.revision != doc.revision {
+                *kept = Kept { revision: doc.revision, ..Kept::default() };
+            }
+            kept
+        })
+    }
+
+    /// Drops what is kept of a font that was closed.
+    pub fn forget(&self, font: u64) {
+        self.kept.borrow_mut().remove(&font);
     }
 
     /// The outline of a glyph with its components, in font units. `None` for a glyph the master lacks.
