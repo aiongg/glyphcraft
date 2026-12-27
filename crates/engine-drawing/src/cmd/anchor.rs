@@ -26,6 +26,7 @@ use glyphcraft_model::{Anchor, Font, Layer, LayerSide, MAX_COORDINATE, Shape, sh
 use serde_json::{Value, json};
 
 use super::common::{Outcome, grid, in_range, master_metrics};
+use super::transform::AlignAxis;
 use super::transform::{Selection, apply};
 use super::*;
 use crate::params::{Params, TargetKind, Targets};
@@ -456,15 +457,15 @@ fn default_anchors(s: &mut Session, p: &Params, label: &str, reset: bool, all_ma
 
 // ── Align Selection: the anchor and component cases ─────────────────────────────────────────────
 
-/// Path › Align Selection when the selection is one anchor with one or two points (the anchor
-/// goes above the point, or between the two, along the italic angle) or one component with one
+/// Path › Align Selection when the selection is one anchor with one or two points that it stands more above or below than
+/// beside (the anchor goes above the point, or between the two, along the italic angle) or one component with one
 /// node (the component's origin point goes onto the node). `None` for any other selection.
-pub(super) fn align_special(font: &mut Font, data: &GlyphData, p: &Params, t: &Targets) -> Result<Option<Value>> {
+pub(super) fn align_special(font: &mut Font, data: &GlyphData, p: &Params, t: &Targets, axis: AlignAxis) -> Result<Option<Value>> {
     if !(t.segments.is_empty() && t.guides.is_empty() && t.annotations.is_empty()) {
         return Ok(None);
     }
     match (t.anchors.as_slice(), t.shapes.as_slice(), t.points.len()) {
-        ([anchor], [], 1 | 2) => align_anchor(font, data, p, t, anchor).map(Some),
+        ([anchor], [], 1 | 2) => align_anchor(font, data, p, t, anchor, axis),
         ([], [shape], 1) => {
             let is_component = matches!(t.resolve(font)?.parts.shapes.get(*shape), Some(Shape::Component(_)));
             if is_component { align_component(font, data, p, t, *shape).map(Some) } else { Ok(None) }
@@ -474,8 +475,11 @@ pub(super) fn align_special(font: &mut Font, data: &GlyphData, p: &Params, t: &T
 }
 
 /// The anchor moves horizontally onto the line through the point (or the two points' midpoint)
-/// at the master's italic angle; the points stay.
-fn align_anchor(font: &mut Font, data: &GlyphData, p: &Params, t: &Targets, name: &str) -> Result<Value> {
+/// at the master's italic angle; the points stay. `None` where they are to get level instead: asked for, or nearer to it.
+fn align_anchor(font: &mut Font, data: &GlyphData, p: &Params, t: &Targets, name: &str, axis: AlignAxis) -> Result<Option<Value>> {
+    if matches!(axis, AlignAxis::Y) {
+        return Ok(None);
+    }
     let step = grid(font);
     let r = t.resolve(font)?;
     let (_, a) = r.parts.anchor(name).ok_or_else(|| p.bad(format!("`anchors`: the layer has no anchor `{name}`")))?;
@@ -491,6 +495,9 @@ fn align_anchor(font: &mut Font, data: &GlyphData, p: &Params, t: &Targets, name
     if !in_range(x) {
         return Err(p.bad(format!("the anchor would go to x = {x}, beyond ±{MAX_COORDINATE}")));
     }
+    if matches!(axis, AlignAxis::Auto) && (a.y - mid.y).abs() < (x - a.x).abs() {
+        return Ok(None);
+    }
     let moved = usize::from(x != a.x);
     if moved > 0 {
         t.edit_layer(font, |l| {
@@ -500,7 +507,7 @@ fn align_anchor(font: &mut Font, data: &GlyphData, p: &Params, t: &Targets, name
             Ok(())
         })?;
     }
-    Ok(json!({"glyph": t.glyph, "moved": moved, "anchor": name, "x": x}))
+    Ok(Some(json!({"glyph": t.glyph, "moved": moved, "anchor": name, "x": x, "axis": "x"})))
 }
 
 /// The component at `shape` moves so its origin point lands on the selected node; the node stays.
