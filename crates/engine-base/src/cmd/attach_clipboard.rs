@@ -3,15 +3,15 @@
 //!
 //! `edit.copy` with `caps`, `segmentComponents` or `brushes` (hint indices, one kind per call)
 //! writes the attachments as clipboard text without the segments they sat on: the glyph, and for
-//! a cap its scale, alignment and Fit. `edit.paste` of that text puts them onto segments: those
+//! a cap its scale, alignment, Fit and place along the stem, for a brush how often it repeats. `edit.paste` of that text puts them onto segments: those
 //! whose two end nodes are both in `points`, and those in `segments` (each by the node that ends
 //! it). A cap goes onto straight segments only. One copied attachment goes onto every target
 //! segment; several go onto as many segments, in path order. A selection that holds no fitting
 //! segment is refused, and so is `edit.cut`: attachments are copied, then removed with Delete.
 
 use glyphcraft_geom::Vec2;
-use glyphcraft_model::attach::{self, Attachment, CapHint, MAX_CAP_SCALE, SegmentHint};
-use glyphcraft_model::{Font, Hint, Layer, LayerSide, MAX_LAYER_HINTS, MAX_NAME_LEN, Shape};
+use glyphcraft_model::attach::{self, Attachment, CapHint, MAX_BRUSH_COPIES, MAX_CAP_SCALE, SegmentHint};
+use glyphcraft_model::{Font, Hint, Layer, LayerSide, MAX_COORDINATE, MAX_LAYER_HINTS, MAX_NAME_LEN, Shape};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -94,6 +94,12 @@ struct ClipItem {
     /// A cap's Fit.
     #[serde(default)]
     fit: bool,
+    /// A cap's place along the stem, in font units.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    place: Option<f64>,
+    /// How many copies a brush repeats; left out when it is stretched.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    copies: Option<usize>,
 }
 
 #[derive(Deserialize)]
@@ -161,10 +167,17 @@ pub fn copy(s: &Session, p: &Params) -> Result<Option<Value>> {
             ))
         })?;
         let item = match kind.read(hint) {
-            Some(Attachment::Cap(c)) => {
-                ClipItem { name: c.name, scale: Some([c.scale.x, c.scale.y]), alignment: Some(mode_name(c.alignment).to_string()), fit: c.fit }
+            Some(Attachment::Cap(c)) => ClipItem {
+                name: c.name,
+                scale: Some([c.scale.x, c.scale.y]),
+                alignment: Some(mode_name(c.alignment).to_string()),
+                fit: c.fit,
+                place: Some(c.place).filter(|v| *v != 0.0),
+                copies: None,
+            },
+            Some(Attachment::Segment(h) | Attachment::Brush(h)) => {
+                ClipItem { name: h.name, scale: None, alignment: None, fit: false, place: None, copies: h.copies }
             }
-            Some(Attachment::Segment(h) | Attachment::Brush(h)) => ClipItem { name: h.name, scale: None, alignment: None, fit: false },
             None => return Err(p.bad(format!("`{key}`: hint {i} is not one of the {}", kind.noun()))),
         };
         items.push(item);
@@ -199,6 +212,8 @@ struct Copied {
     scale: Vec2,
     alignment: glyphcraft_model::corner::CornerAlignment,
     fit: bool,
+    place: f64,
+    copies: Option<usize>,
 }
 
 /// The kind and the attachments of clipboard text, checked: pasted text is untrusted.
@@ -226,7 +241,14 @@ fn decode(p: &Params, text: &str) -> Result<(Kind, Vec<Copied>)> {
             }
         }
         let alignment = parse_mode(p, item.alignment.as_deref().unwrap_or("left"), true)?;
-        out.push(Copied { name: item.name, scale: Vec2::new(x, y), alignment, fit: item.fit });
+        if item.copies.is_some_and(|n| !(1..=MAX_BRUSH_COPIES).contains(&n)) {
+            return Err(p.bad(format!("a copied brush must repeat 1 to {MAX_BRUSH_COPIES} times")));
+        }
+        let place = item.place.unwrap_or(0.0);
+        if !place.is_finite() || place.abs() > MAX_COORDINATE {
+            return Err(p.bad(format!("a copied place along the stem must lie within ±{MAX_COORDINATE} units, got {place}")));
+        }
+        out.push(Copied { name: item.name, scale: Vec2::new(x, y), alignment, fit: item.fit, place, copies: item.copies });
     }
     Ok((kind, out))
 }
@@ -320,9 +342,12 @@ pub fn paste(s: &mut Session, p: &Params) -> Result<Option<Value>> {
             for (k, &(shape, node)) in targets.iter().enumerate() {
                 let Some(c) = copied.get(k).or(copied.first()) else { continue };
                 let hint = match kind {
-                    Kind::Cap => CapHint { name: c.name.clone(), shape, node, scale: c.scale, alignment: c.alignment, fit: c.fit }.to_hint(),
+                    Kind::Cap => {
+                        CapHint { scale: c.scale, alignment: c.alignment, fit: c.fit, place: c.place, ..CapHint::new(c.name.clone(), shape, node) }
+                            .to_hint()
+                    }
                     Kind::Segment => Attachment::Segment(SegmentHint::new(c.name.clone(), shape, node)).to_hint(),
-                    Kind::Brush => Attachment::Brush(SegmentHint::new(c.name.clone(), shape, node)).to_hint(),
+                    Kind::Brush => Attachment::Brush(SegmentHint { copies: c.copies, ..SegmentHint::new(c.name.clone(), shape, node) }).to_hint(),
                 };
                 let existing = l.info.hints.iter().position(|h| kind.read(h).is_some_and(|a| a.origin() == (shape, node)));
                 if let Some(i) = existing
