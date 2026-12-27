@@ -5,7 +5,7 @@
 use glyphcraft_geom::{Point, Vec2};
 
 use crate::contour::{Bez, Seg, angle_between, proper_cross, sign_changing_roots};
-use crate::{Hit, LayerInput, Nth, Params, Sink, Threshold, num};
+use crate::{Hit, LayerInput, Nth, Params, Sink, Threshold, long_in, num, runs_on};
 
 /// Parameters this close to a segment's ends count as the ends.
 const T_EPSILON: f64 = 1e-3;
@@ -198,8 +198,16 @@ pub(crate) fn almost_orthogonal_handle(input: &LayerInput<'_>, p: &Params<'_>, s
 /// segment is a line in disguise, which Tidy up fixes; a single one is reported only.
 pub(crate) fn zero_length_handle(input: &LayerInput<'_>, _: &Params<'_>, sink: &mut Sink) {
     for c in input.finite() {
+        let mut others = None;
         for seg in &c.segs {
             let hs = handles(seg);
+            // Without length here for the sake of another master, as the points of `coincident_points`.
+            if !hs.is_empty()
+                && seg.points().iter().all(|p| *p == seg.p0)
+                && (runs_on(c, seg) || long_in(others.get_or_insert_with(|| input.same_path(c)), c, seg))
+            {
+                continue;
+            }
             let retracted: Vec<(usize, Point)> = hs.iter().filter(|(_, h, n)| h == n).map(|(i, h, _)| (*i, *h)).collect();
             match retracted.as_slice() {
                 [] => {}
@@ -223,7 +231,8 @@ pub(crate) fn zero_length_handle(input: &LayerInput<'_>, _: &Params<'_>, sink: &
     }
 }
 
-/// A smooth node whose incoming and outgoing directions differ by more than `maxAngle`.
+/// A smooth node whose incoming and outgoing directions differ by more than `maxAngle`, and by more than rounding to the grid
+/// explains: the nearer handle or node is at least one grid step off the line of the other side.
 pub(crate) fn kinked_smooth_node(input: &LayerInput<'_>, p: &Params<'_>, sink: &mut Sink) {
     let max = p.get(&KINK_MAX_ANGLE);
     for c in input.finite() {
@@ -234,7 +243,9 @@ pub(crate) fn kinked_smooth_node(input: &LayerInput<'_>, p: &Params<'_>, sink: &
             let Some((a, b)) = c.joint(node) else { continue };
             let (Some(arrive), Some(leave)) = (a.end_dir(), b.start_dir()) else { continue };
             let angle = angle_between(arrive, leave).to_degrees();
-            if angle > max {
+            let off = arrive.cross(leave).abs() / arrive.hypot().max(leave.hypot());
+            let rounded = angle < 90.0 && input.ctx.grid_step.is_some_and(|step| off < step);
+            if angle > max && !rounded {
                 sink.push(
                     Hit::new("kinked", format!("Smooth node {node} of path {} has a kink of {}°.", Nth(c.shape), num(angle), node = Nth(node)))
                         .points(vec![[c.shape, node]])

@@ -270,7 +270,8 @@ details = [
   "Selected corners are rounded, inner ones too.",
   "*Visual corrections*: sharp corners get a smaller radius than blunt ones, so all look alike.",
   "A radius too big for a short side is made smaller.",
-  "*Compatible outlines* keeps the masters matching.",
+  "*Compatible outlines* keeps the masters matching: all of them get the same nodes, also where two corners meet.",
+  "*Compatible outlines* is on at the start when the font has several masters (ours), so that the letter stays usable in a variable font.",
 ]
 
 [[group.f]]

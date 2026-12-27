@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use egui::RichText;
 use glyphcraft_kit::controls::{button, check, icon_toggle, pick};
+use glyphcraft_kit::engine::cmd::filter::corners_alike;
 use glyphcraft_kit::engine::cmd::match_masters::compatible;
 use glyphcraft_kit::engine::model::{Font, Glyph, Layer, Shape};
 use glyphcraft_kit::engine::{EngineError, Session};
@@ -20,7 +21,7 @@ use glyphcraft_widgets::form;
 
 use super::at_export::{self, Handed};
 use super::{letters, listed};
-use kinds::{Field, Kind, Takes, Values, What};
+use kinds::{COMPATIBLE, Field, Kind, Takes, Values, What};
 
 const FIELD: f32 = 100.0;
 const LIST: f32 = 160.0;
@@ -104,6 +105,8 @@ struct Outcome {
     changes: Option<bool>,
     /// The letters that were left as they were, by the reason.
     left: Vec<(String, Vec<String>)>,
+    /// The letters that changed only in other masters, by the reason.
+    some: Vec<(String, Vec<String>)>,
     /// The letters whose masters matched before.
     apart: Vec<String>,
 }
@@ -136,8 +139,8 @@ impl FilterWindow {
         let mut values = kind.from_master(font, cx.master().unwrap_or_default());
         USED.with_borrow(|used| {
             for (key, value) in used.get(&kind).into_iter().flatten() {
-                // The angle of an italic goes before the one used last.
-                if *key != "slant" || !values.contains_key(key) {
+                // The angle of an italic goes before the one used last, and so does what the masters need.
+                if !["slant", COMPATIBLE].contains(key) || !values.contains_key(key) {
                     values.insert(key, value.clone());
                 }
             }
@@ -168,7 +171,8 @@ impl FilterWindow {
         for (at, step) in self.steps.iter().enumerate() {
             let (command, mut params) = step.kind.command(&step.values);
             // The places of nodes and paths count only before the first step.
-            let part = about.part(font, step.kind.takes()).filter(|_| at == 0);
+            let alike = step.kind == Kind::RoundCorners && step.kind.flag(&step.values, COMPATIBLE);
+            let part = about.part(font, step.kind.takes(), alike).filter(|_| at == 0);
             limited |= part.is_some();
             match (part, about.letters.first()) {
                 (Some((key, places)), Some(letter)) => {
@@ -278,10 +282,12 @@ impl FilterWindow {
 }
 
 impl About {
-    /// The part of the open letter that is selected, as the engine's commands name it. `None` for the whole letter.
-    fn part(&self, font: &Font, takes: Takes) -> Option<(&'static str, Value)> {
+    /// The part of the open letter that is selected, as the engine's commands name it. `None` for the whole letter. `alike`: of the
+    /// nodes only those that are a corner here or in a master that matches.
+    fn part(&self, font: &Font, takes: Takes, alike: bool) -> Option<(&'static str, Value)> {
         let [letter] = &*self.letters else { return None };
-        let layer = font.glyph(letter)?.layer(&self.layer)?;
+        let glyph = font.glyph(letter)?;
+        let layer = glyph.layer(&self.layer)?;
         let of = |path: usize| match layer.shapes.get(path) {
             Some(Shape::Path(path)) => path.nodes.len(),
             _ => 0,
@@ -291,7 +297,16 @@ impl About {
             Takes::Nodes => {
                 let mut nodes = self.selection.points.clone();
                 nodes.extend(self.selection.shapes.iter().flat_map(|path| (0..of(*path)).map(|node| (*path, node))));
-                (!nodes.is_empty()).then(|| ("points", json!(nodes)))
+                if nodes.is_empty() {
+                    return None;
+                }
+                if alike {
+                    let others = glyph.layers.iter().filter(|other| other.id != layer.id && other.is_source_layer());
+                    let layers: Vec<&Layer> = [layer].into_iter().chain(others).collect();
+                    let corners = corners_alike(&layers, true).into_iter().next().unwrap_or_default();
+                    nodes.retain(|node| corners.contains(node));
+                }
+                Some(("points", json!(nodes)))
             }
             Takes::Paths => {
                 let mut paths = self.selection.shapes.clone();
@@ -340,14 +355,24 @@ impl Outcome {
         }
         let pairs = letters.iter().filter_map(|name| Some((name, before.glyph(name)?, now.glyph(name)?)));
         let changed: Vec<_> = pairs.filter(|(_, before, now)| !std::ptr::eq(*before, *now) && before != now).collect();
+        // A letter can stay as it is in some masters only.
+        let mut some: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for (why, names) in &mut left {
+            let (partly, whole) = std::mem::take(names).into_iter().partition(|name| changed.iter().any(|(changed, ..)| *changed == name));
+            *names = whole;
+            some.insert(why.clone(), partly);
+        }
+        let some = some.into_iter().filter(|(_, names): &(_, Vec<String>)| !names.is_empty()).collect();
+        left.retain(|_, names| !names.is_empty());
         let apart = changed.iter().filter(|(_, before, now)| parted(before, now, layer)).map(|(name, ..)| (*name).clone()).collect();
-        Outcome { refused: None, changes: Some(!changed.is_empty()), left: left.into_iter().collect(), apart }
+        Outcome { refused: None, changes: Some(!changed.is_empty()), left: left.into_iter().collect(), some, apart }
     }
 
     /// What there is to say. `more`: ⌥ could still change the other masters too.
     fn sentences(&self, more: bool) -> Vec<String> {
         let mut said: Vec<String> = self.refused.iter().cloned().collect();
         said.extend(self.left.iter().map(|(why, names)| format!("Not changed: {} ({why}).", listed(names))));
+        said.extend(self.some.iter().map(|(why, names)| format!("Not changed in every master: {} ({why}).", listed(names))));
         if said.is_empty() && self.changes == Some(false) {
             said.push("Nothing changes with these values.".to_owned());
         }
@@ -441,21 +466,14 @@ impl Part for FilterWindow {
                 {
                     self.measured = Some(on);
                 }
-                if [Kind::RoundedFont, Kind::Slanter].contains(&step.kind) && self.shown.borrow().outcome.refused.is_some() {
-                    ui.add_space(gap::S);
-                    stems |= button(ui, "Stem Widths…");
-                }
             });
-        }
-        if stems {
-            cx.close("23.1.1");
-            cx.open("22.1");
-            return;
         }
         ui.add_space(gap::S);
         let said = self.shown.borrow().outcome.sentences(!self.all).join(" ");
         let bad = self.shown.borrow().outcome.refused.is_some();
-        let room = egui::vec2(ui.available_width(), SAID);
+        // A dialog keeps the height it opens with.
+        let by_stems = self.steps.iter().any(|step| [Kind::RoundedFont, Kind::Slanter].contains(&step.kind));
+        let room = egui::vec2(ui.available_width(), if by_stems { SAID + size::CONTROL + gap::S } else { SAID });
         ui.allocate_ui(room, |ui| {
             ui.set_min_size(room);
             let more = about.letters.len().saturating_sub(FOLLOWING);
@@ -465,7 +483,16 @@ impl Part for FilterWindow {
                 String::new()
             };
             ui.label(RichText::new(format!("{more}{said}")).size(size::SMALL).color(if bad { look.bad } else { look.warn }));
+            if by_stems && bad {
+                ui.add_space(gap::S);
+                stems = button(ui, "Stem Widths…");
+            }
         });
+        if stems {
+            cx.close("23.1.1");
+            cx.open("22.1");
+            return;
+        }
         self.follow(cx);
     }
 
