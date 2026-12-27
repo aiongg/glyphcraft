@@ -162,7 +162,6 @@ Each command module has a table (`specs()`) in the crate of its area, and `COMMA
 table of groups and submenus in `crates/engine/src/menu_layout.rs`. The tables are installed
 once per process (when a `glyphcraft_engine::Session` is made); `cmd::registry` builds the
 registry from them, refuses an id registered twice, and answers lookups.
-`crates/engine/tests/engine/command_ids.txt` pins the full id order.
 
 A command that touches files declares it: `files` lists every parameter that holds a path (read
 or write, and its form), and `writes_files` marks a command that writes to disk, a query
@@ -182,7 +181,7 @@ What `Session::execute` guarantees for every command, checked for the whole regi
    after the checks pass; around that, `execute` snapshots the session (pointers and labels)
    before a top-level command that is not a query, and restores it on any error.
 3. **A successful command leaves every font valid** (`Font::check`).
-4. **Changes are undo steps.** Fonts change only inside `Session::edit(label, |font| …)`, which
+4. **Changes are undo steps** (`crates/engine/tests/engine/undo_sweep.rs`). Fonts change only inside `Session::edit(label, |font| …)`, which
    pushes the previous root to the history. A document is modified when its font is not the one
    on disk, so undoing back to the saved state makes it unmodified again.
 5. **Queries are not journaled**; changes are, with their parameters, so a session can be replayed
