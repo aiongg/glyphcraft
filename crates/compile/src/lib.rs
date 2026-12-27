@@ -66,6 +66,7 @@ pub mod layout_tables;
 pub mod left_out;
 pub mod live;
 mod live_gpos;
+pub mod lost_kerning;
 mod lost_rules;
 pub mod makeotf;
 mod marks;
