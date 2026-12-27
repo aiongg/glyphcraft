@@ -95,7 +95,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Export Features…",
             ["File", "Export"],
             None,
-            "{format?: \"fea\" (default) | \"fea-kern\", master?: id (default: the default master), path?: file, destination?: folder, fileName?: name without extension (with destination; default Family-Master, or Family-Master-kern for fea-kern), includes?: \"inline\" (default) | \"keep\" (fea only)} writes a feature file. fea: the font's enabled prefixes, classes and features assembled for the master as export compiles them (classes, then prefixes, then features; tokens expanded, the syntax extensions lowered), without running Update first. The text of included files stands in the place of the include statements, with the changes made to it here (`includes` lists the files); refused when one can't be read. `keep` leaves the statements as they are: `dependsOn` lists the files the written one needs. fea-kern: the master's kerning pairs (those of the master it follows, when linked) as a kern feature and, for vertical pairs, a vkrn feature: the groups the pairs use as classes (@MMK_L_ and @MMK_R_ for right and left groups, @MMK_T_ and @MMK_B_ for bottom and top groups), then a lookup per direction with glyph pairs first, then glyph–group and group–glyph pairs as enum rules, and group pairs last; right-to-left pairs also move the glyph, vertical pairs change the y advance. Values are rounded half up; pairs naming missing glyphs, empty groups or names feature code cannot spell are left out and counted in warnings. With path, or destination, the file is written atomically; with neither, the text is returned → {master, format, bytes, entries?, includes?, dependsOn?, pairs?, classes?, warnings, path?, text?}",
+            "{format?: \"fea\" (default) | \"fea-kern\", master?: id (default: the default master), path?: file, destination?: folder, fileName?: name without extension (with destination; default Family-Master, or Family-Master-kern for fea-kern), includes?: \"inline\" (default) | \"keep\" (fea only), kerning?: bool = false (fea only: with the master's kerning as in fea-kern, unless the font has a kern or vkrn feature of its own)} writes a feature file. fea: the font's enabled prefixes, classes and features assembled for the master as export compiles them (classes, then prefixes, then features; tokens expanded, the syntax extensions lowered), without running Update first. The text of included files stands in the place of the include statements, with the changes made to it here (`includes` lists the files); refused when one can't be read. `keep` leaves the statements as they are: `dependsOn` lists the files the written one needs. fea-kern: the master's kerning pairs (those of the master it follows, when linked) as a kern feature and, for vertical pairs, a vkrn feature: the groups the pairs use as classes (@MMK_L_ and @MMK_R_ for right and left groups, @MMK_T_ and @MMK_B_ for bottom and top groups), then a lookup per direction with glyph pairs first, then glyph–group and group–glyph pairs as enum rules, and group pairs last; right-to-left pairs also move the glyph, vertical pairs change the y advance. Values are rounded half up; pairs naming missing glyphs, empty groups or names feature code cannot spell are left out and counted in warnings. With path, or destination, the file is written atomically; with neither, the text is returned → {master, format, bytes, entries?, includes?, dependsOn?, pairs?, classes?, warnings, path?, text?}",
             has_doc,
             export_features
         ).own_text(const { &["text"] }).files(const { &[FileParam::write("path"), FileParam::write("destination")] }).writes_files(),
@@ -1542,6 +1542,19 @@ fn export_features(s: &mut Session, v: &Value) -> Result<Value> {
                     1 => format!("the file includes {}, which has to go along with it", clip(first)),
                     n => format!("the file includes {n} files that have to go along with it, {} first", clip(first)),
                 });
+            }
+            if p.bool_or("kerning", false)? {
+                let own = font.features.features.iter().any(|e| !e.disabled && matches!(e.name.as_str(), "kern" | "vkrn"));
+                let (kern, _, _, left_out) = kern_feature_text(font, &master);
+                let mut classes = kern.lines().filter(|line| line.starts_with('@')).filter_map(|line| line.split_once(" = "));
+                if own {
+                    warnings.push("the font has a kern feature of its own, so the pairs of its kerning were not added".into());
+                } else if let Some((class, _)) = classes.find(|(class, _)| text.contains(&format!("{class} = "))) {
+                    warnings.push(format!("the pairs of the kerning were not added: the code has a class {class} of its own"));
+                } else {
+                    text = [text.trim_end(), kern.as_str()].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join("\n\n");
+                    warnings.extend(left_out);
+                }
             }
             if let Some(o) = out.as_object_mut() {
                 o.insert("entries".into(), json!(entries));
