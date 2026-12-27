@@ -5,7 +5,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use egui::{Event, PointerButton, Pos2, Response, Ui, ViewportCommand};
+use egui::{Event, PointerButton, Pos2, Response, Ui};
 use glyphcraft_editing::ToolSession;
 use glyphcraft_editing::target::EditTarget;
 use glyphcraft_geom::Point;
@@ -136,9 +136,9 @@ pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>, held: &Held, d
         match row {
             "edit.paste-after" => {
                 held.borrow_mut().after = true;
-                ui.ctx().send_viewport_cmd(ViewportCommand::RequestPaste);
+                glyphcraft_kit::controls::ask_paste(ui.ctx());
             }
-            "edit.paste" => ui.ctx().send_viewport_cmd(ViewportCommand::RequestPaste),
+            "edit.paste" => glyphcraft_kit::controls::ask_paste(ui.ctx()),
             // The tools know what the key takes out: a node, the last one drawn, a note.
             "edit.delete" => did.push(Did::Key(Key::Backspace, Modifiers::NONE)),
             row => did.push(Did::Row(row)),

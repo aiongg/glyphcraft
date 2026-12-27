@@ -28,7 +28,7 @@ impl Part for Curves {
         let percents = answer.as_deref().map(percents).unwrap_or_default();
         let on = !percents.is_empty();
         let mean = answer.as_deref().and_then(|answer| answer["percent"].as_f64()).filter(|_| on);
-        ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+        ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
             ui.add_space(gap::S);
             ui.spacing_mut().item_spacing = vec2(gap::XS, gap::S);
             for slide in slider(ui, "Tension", mean.unwrap_or(55.0).round(), 1.0..=100.0, on) {

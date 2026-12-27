@@ -7,10 +7,8 @@ use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, RowDef, RowState, Ui, Value
 use glyphcraft_widgets::files_in::{self, NO_GLYPH, bring_in};
 use glyphcraft_widgets::form;
 
-pub const ROWS: [RowDef; 2] = [
-    RowDef::new("file.import.outlines", import).when(|cx| if cx.font().is_some() { RowState::ON } else { RowState::OFF }),
-    RowDef::new("glyph.add-image", add_image).when(|cx| if cx.font().is_some() { RowState::ON } else { RowState::OFF }),
-];
+pub const IMPORT: RowDef = RowDef::new("file.import.outlines", import).when(|cx| if cx.font().is_some() { RowState::ON } else { RowState::OFF });
+pub const ADD_IMAGE: RowDef = RowDef::new("glyph.add-image", add_image).when(|cx| if cx.font().is_some() { RowState::ON } else { RowState::OFF });
 
 fn import(cx: &Cx<'_>) {
     let pick =
