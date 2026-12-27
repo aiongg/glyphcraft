@@ -24,9 +24,10 @@ struct Version {
 }
 
 enum Found {
-    Looking(Receiver<Result<Option<Version>, String>>),
+    Looking(Receiver<Found>),
     New(Version),
     Newest,
+    NoReleases,
     Failed(String),
 }
 
@@ -37,17 +38,20 @@ impl Default for NewVersion {
         let (answer, answers) = channel();
         std::thread::spawn(move || {
             // The dialog was closed when nobody takes the answer.
-            let _ = answer.send(look());
+            let _ = answer.send(look().unwrap_or_else(Found::Failed));
         });
         NewVersion(Found::Looking(answers))
     }
 }
 
-fn look() -> Result<Option<Version>, String> {
+fn look() -> Result<Found, String> {
     let answer = glyphcraft_net::fetch(LIST, MAX_ANSWER, "en").inspect_err(|e| log::warn!("looking for a new version: {e}"));
     let answer = answer.map_err(|_| "The list of versions could not be read. Try again when the computer is online.".to_owned())?;
     let list: Value = serde_json::from_slice(&answer).map_err(|e| format!("The list of versions could not be read: {e}"))?;
-    Ok(newest(&list, env!("CARGO_PKG_VERSION")))
+    if list.as_array().is_some_and(Vec::is_empty) {
+        return Ok(Found::NoReleases);
+    }
+    Ok(newest(&list, env!("CARGO_PKG_VERSION")).map_or(Found::Newest, Found::New))
 }
 
 /// The newest version of `list` that is newer than `own`.
@@ -83,9 +87,7 @@ impl Part for NewVersion {
     fn show(&mut self, ui: &mut Ui, _: &Cx<'_>) {
         if let Found::Looking(answers) = &self.0 {
             match answers.try_recv() {
-                Ok(Ok(Some(version))) => self.0 = Found::New(version),
-                Ok(Ok(None)) => self.0 = Found::Newest,
-                Ok(Err(words)) => self.0 = Found::Failed(words),
+                Ok(found) => self.0 = found,
                 Err(_) => ui.ctx().request_repaint_after(AGAIN),
             }
         }
@@ -94,6 +96,7 @@ impl Part for NewVersion {
         match &self.0 {
             Found::Looking(_) => say("Looking for a new version…"),
             Found::Newest => say(&format!("You have the newest version, {}.", env!("CARGO_PKG_VERSION"))),
+            Found::NoReleases => say(&format!("There are no releases yet. You have version {}.", env!("CARGO_PKG_VERSION"))),
             Found::Failed(words) => say(words),
             Found::New(version) => {
                 say(&format!("Version {} is there. You have {}.", version.name, env!("CARGO_PKG_VERSION")));
@@ -110,7 +113,7 @@ impl Part for NewVersion {
 
     fn label(&self, button: &str, _: &Cx<'_>) -> Option<String> {
         match (button, &self.0) {
-            ("Not Now", Found::Newest | Found::Failed(_)) => Some("Close".to_owned()),
+            ("Not Now", Found::Newest | Found::NoReleases | Found::Failed(_)) => Some("Close".to_owned()),
             // The app doesn't replace itself: its page has the file for each system.
             ("Install", Found::New(_)) => Some("Open Download Page".to_owned()),
             ("Install", _) => Some(String::new()),

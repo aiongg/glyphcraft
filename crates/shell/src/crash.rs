@@ -1,19 +1,18 @@
-//! 23.7.2 Report Crash: after Recover Work at the next start. The report goes nowhere by itself: Send Report opens the page
-//! of the project where a person writes about a fault, with the text shown here in it, and they send it there.
+//! 23.7.2 Report Crash: after Recover Work at the next start. The report is shown and can be copied; the app sends nothing.
 
 use craft::ui::sections::{DialogRole, FooterButton};
-use egui::{Label, OpenUrl, RichText, ScrollArea, Ui};
+use egui::{Label, RichText, ScrollArea, Ui};
 use glyphcraft_kit::engine::crash::Report;
 use glyphcraft_kit::{Look, gap, size};
 
 use crate::app::App;
 use crate::asking::{Given, dialog, paragraph};
 
-/// The most of a report that is sent, in characters: a page's address can hold no more.
+/// The most of a report that is shown and copied, in characters.
 const MOST: usize = 3000;
 const HIGH: f32 = 220.0;
 
-/// The report as it is shown and sent. The name of the person's own folder is left out of it.
+/// The report as it is shown and copied. The name of the person's own folder is left out of it.
 fn words(report: &Report) -> String {
     let mut text = format!("Version {}, {}\n{}\n", report.version, report.os, report.message);
     if !report.context.is_empty() {
@@ -29,26 +28,13 @@ fn words(report: &Report) -> String {
     text.chars().take(MOST).collect()
 }
 
-/// `text` for the address of a page.
-fn escaped(text: &str) -> String {
-    let mut out = String::new();
-    for byte in text.bytes() {
-        if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) {
-            out.push(char::from(byte));
-        } else {
-            out.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    out
-}
-
 pub fn show(ui: &mut Ui, app: &mut App) {
     let Some(report) = app.session.crash_pending().into_iter().next() else {
         app.services.crashed = false;
         return;
     };
     let text = words(&report);
-    let buttons = vec![FooterButton::new("No", DialogRole::Other), FooterButton::new("Send Report", DialogRole::Other)];
+    let buttons = vec![FooterButton::new("No", DialogRole::Other), FooterButton::new("Copy Report", DialogRole::Other)];
     let given = dialog(ui, "Report Crash", buttons, |ui| {
         paragraph(ui, "The app crashed the last time. This is the report:");
         ui.add_space(gap::S);
@@ -56,21 +42,15 @@ pub fn show(ui: &mut Ui, app: &mut App) {
             ui.add(Label::new(RichText::new(&text).monospace().size(size::SMALL).color(Look::of(ui).quiet)).wrap());
         });
         ui.add_space(gap::S);
-        paragraph(
-            ui,
-            "Send Report opens a page in your browser with this text. You can change it there, and nothing is sent until you submit it. The page is public.",
-        );
+        paragraph(ui, "The report stays on this computer. You can copy it. No deletes it.");
     });
     let discard = match given {
         Given::Nothing => return,
         Given::Closed => false,
         Given::Button(0) => true,
         Given::Button(_) => {
-            let title = format!("Crash: {}", report.message.lines().next().unwrap_or_default().chars().take(80).collect::<String>());
-            let page =
-                format!("{}/issues/new?title={}&body={}", env!("CARGO_PKG_REPOSITORY"), escaped(&title), escaped(&format!("```\n{text}\n```")));
-            app.ctx.open_url(OpenUrl::new_tab(page));
-            true
+            app.ctx.copy_text(text);
+            return;
         }
     };
     // One answer for all: the newest report says the most.

@@ -227,7 +227,7 @@
 "12.2.4" = { engine = "partial", window = "none", old_window = "partial", missing = "No colors for fill and grid" }
 "12.2.5" = { engine = "partial", window = "none", old_window = "partial", missing = "No handbook in the app" }
 "12.2.6" = { engine = "none", window = "partial", old_window = "none", missing = "Only by the row, not by itself; no test versions; opens the download page. Not tried with a newer version, as there is none yet" }
-"12.2.7" = { engine = "partial", window = "partial", old_window = "none", missing = "No field for name and email. Window: the text and No work; Send Report, which opens the page of the project, not tried" }
+"12.2.7" = { engine = "partial", window = "partial", old_window = "none", missing = "The report is shown and can be copied; nothing is sent, and there is no field for name and email" }
 "12.2.8" = { engine = "complete", window = "none", old_window = "mostly" }
 "12.2.9" = { engine = "n/a", window = "none", old_window = "none" }
 "12.2.10" = { engine = "none", window = "none" }
@@ -430,7 +430,7 @@
 "23.6.1" = { window = "none" }
 "23.6.2" = { window = "none" }
 "23.7.1" = { window = "mostly", missing = "All copies get one answer" }
-"23.7.2" = { window = "mostly", missing = "Send Report not tried" }
+"23.7.2" = { window = "partial", missing = "Copy Report instead of Send Report: where a report goes is not decided. Copying not tried" }
 "23.7.3" = { window = "partial", missing = "Tried only without a newer version" }
 "23.7.4" = { window = "mostly", missing = "Tried only on Linux with X11" }
 "23.7.5" = { window = "mostly", missing = "Tried only on Linux with X11" }
