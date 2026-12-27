@@ -55,6 +55,9 @@ pub struct Options {
     pub settings: Option<OsString>,
     /// The log says after each drag how long its frames took.
     pub times: bool,
+    /// With `control`: no font stands in the root window, also where the app must have one (X11). The windows then belong
+    /// to each other as on a Mac, whose app has no root window.
+    pub bare_root: bool,
 }
 
 /// Opens the window and runs until it closes.
@@ -73,6 +76,7 @@ pub fn run(options: Options, registry: Registry) -> Result<(), String> {
     if rootless {
         spec = spec.windowless_root();
     }
+    let rootless = rootless || options.bare_root && options.control.is_some();
     let folder = folder::find(options.settings.clone());
     let (kept, workspaces, view) = Kept::open(folder.as_deref());
     spec = spec.placement(kept.places());

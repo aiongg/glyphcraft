@@ -13,7 +13,8 @@ const HELP: &str = "glyphcraft [options] [font]
   --dark, --light    whatever the system says
   --size <w>x<h>     the size a window has the first time, in points
   --settings <dir>   keep settings, recent fonts and copies of unsaved work in this folder; empty keeps none
-  --times            write into the log after each drag how long its frames took";
+  --times            write into the log after each drag how long its frames took
+  --bare-root        with --control: no font stands in the first window of the app, as on a Mac";
 
 fn main() -> ExitCode {
     let options = match options(std::env::args_os().skip(1)) {
@@ -56,6 +57,7 @@ fn options(mut args: impl Iterator<Item = std::ffi::OsString>) -> Result<Option<
                 options.size = Some(sides.ok_or_else(|| format!("--size: `{text}` is not like 1440x900"))?);
             }
             Some("--times") => options.times = true,
+            Some("--bare-root") => options.bare_root = true,
             Some("--settings") => options.settings = Some(args.next().ok_or("--settings needs a folder")?),
             Some(unknown) if unknown.starts_with("--") => return Err(format!("unknown option `{unknown}`")),
             _ => options.file = Some(arg.into()),
