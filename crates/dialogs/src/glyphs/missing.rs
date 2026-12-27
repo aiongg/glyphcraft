@@ -9,6 +9,7 @@ use glyphcraft_kit::controls::{fresh, words, words_in};
 use glyphcraft_kit::cx::plain;
 use glyphcraft_kit::engine::model::glyphdata::sets::is_mark;
 use glyphcraft_kit::engine::{EngineError, Session};
+use glyphcraft_kit::message::{self, Tone};
 use glyphcraft_kit::{Cx, Look, Part, Room, Ui, Value, gap, json, size};
 use glyphcraft_widgets::form;
 
@@ -50,6 +51,11 @@ struct Glyph {
     code: Option<u32>,
     /// The character as it is shown, an accent on its circle. Empty for one that shows nothing.
     sign: String,
+}
+
+/// The language, script, block or character set that is selected in the sidebar.
+fn language<'a>(cx: &Cx<'a>) -> Option<&'a String> {
+    cx.stand.overview.entries.first().filter(|entry| entry.starts_with("languages/"))
 }
 
 /// The name of the entry `wanted` among `entries` and what lies under them.
@@ -140,7 +146,7 @@ impl Found {
 impl Missing {
     /// Has the list worked out again when the font or the entry is another.
     fn look(&mut self, ui: &Ui, cx: &Cx<'_>) {
-        let Some((doc, entry)) = cx.doc().zip(cx.stand.overview.entries.first()) else { return };
+        let Some((doc, entry)) = cx.doc().zip(language(cx)) else { return };
         let of = (doc.id, doc.revision, entry.clone());
         if self.asked.as_ref() == Some(&of) {
             return;
@@ -162,6 +168,14 @@ impl Part for Missing {
     }
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
+        if language(cx).is_none() {
+            let words = "Select a language in the sidebar of the Glyphs view.";
+            if message::strip(ui, Tone::Plain, words, Some("Add Languages…")) && fresh(ui) {
+                cx.close("23.2.4");
+                cx.open("23.2.3");
+            }
+            return;
+        }
         self.look(ui, cx);
         let look = Look::of(ui);
         let mut found = self.found.borrow_mut();
@@ -208,8 +222,8 @@ impl Part for Missing {
         }
     }
 
-    fn ready(&self, button: &str, _: &Cx<'_>) -> bool {
-        button != "Generate" || !self.found.borrow().chosen.is_empty()
+    fn ready(&self, button: &str, cx: &Cx<'_>) -> bool {
+        button != "Generate" || language(cx).is_some() && !self.found.borrow().chosen.is_empty()
     }
 
     fn press(&mut self, button: &str, cx: &Cx<'_>) -> bool {

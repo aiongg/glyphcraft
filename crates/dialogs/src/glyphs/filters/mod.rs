@@ -4,20 +4,21 @@
 //! stays there when it is changed.
 
 pub mod list;
-mod rules;
 pub mod smart;
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use egui::{Rect, Sense, vec2};
-use glyphcraft_glyphquery::{Filter, QueryError, check_filter_name, filter_at};
+use glyphcraft_glyphquery::{Filter, Property, Rule, RuleValue, check_filter_name, filter_at};
+use glyphcraft_kit::controls::words;
 use glyphcraft_kit::cx::plain;
 use glyphcraft_kit::engine::cmd::font_view::{FONT_FILTERS, font_filters, stored_filters};
 use glyphcraft_kit::engine::{DocState, Session};
-use glyphcraft_kit::{Cx, Ui, Value, json};
+use glyphcraft_kit::{Cx, Look, Ui, Value, gap, json, size};
 use glyphcraft_widgets::fields::{self, Cursor};
-use glyphcraft_widgets::{asked, form};
+use glyphcraft_widgets::rules::{Line, Problem, Rules, What, sentence};
+use glyphcraft_widgets::{Asked, asked, form};
 
 use super::picture;
 
@@ -179,11 +180,60 @@ fn strip(ui: &mut Ui, cx: &Cx<'_>, glyphs: &[String]) {
     }
 }
 
-/// Why the engine refuses a name, a text or a rule.
-fn sentence(error: &QueryError) -> String {
-    let words = error.to_string();
-    let mut letters = words.chars();
-    letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
+/// The height of [`Found`] with the distance to what stands above it.
+pub const FOUND: f32 = gap::S + size::CONTROL + gap::XS + LETTER + gap::S;
+
+/// The number of glyphs that rules find, and the letters of the first of them.
+#[derive(Default)]
+pub struct Found(Asked);
+
+impl Found {
+    pub fn show(&self, ui: &mut Ui, cx: &Cx<'_>, rules: &Rules) {
+        let look = Look::of(ui);
+        let mut said = String::new();
+        let mut first = Vec::new();
+        let mut wrong = None;
+        match rules.problem() {
+            Problem::Wrong(problem) => wrong = Some(problem.clone()),
+            Problem::Waiting => {}
+            Problem::None => {
+                // Whether masters are compatible is found out for every glyph only when a rule asks for it.
+                let asks = |line: &Line| match &line.what {
+                    What::Rule(Rule { property: Property::Custom, value: RuleValue::Text(text), .. }) => text.contains("Compatible"),
+                    What::Rule(rule) => rule.property == Property::MasterCompatible,
+                    What::Group(_) => false,
+                };
+                let lines = &rules.lines().lines;
+                let known = !lines.iter().any(asks);
+                let mut params = json!({ "master": cx.master(), "knownCompatibility": known });
+                if let Some(params) = params.as_object_mut().filter(|_| !lines.is_empty()) {
+                    params.insert("rules".into(), rules.tree().to_json());
+                }
+                if let Some(answer) = self.0.get(ui, cx, "fontView.queryGlyphs", &params) {
+                    let number = |key: &str| answer.get(key).and_then(Value::as_u64).unwrap_or(0);
+                    said = format!("{} of {}", number("count"), number("total"));
+                    let names = answer.get("glyphs").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
+                    // No window is wider than so many letters.
+                    first = names.take(200).map(str::to_owned).collect();
+                } else {
+                    wrong = self.0.refused();
+                }
+            }
+        }
+        ui.add_space(gap::S);
+        form::row(ui, "Number of glyphs", |ui| {
+            let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
+            match wrong {
+                Some(problem) => {
+                    words(ui, rect, &problem, look.warn);
+                    response.on_hover_text(problem);
+                }
+                None => words(ui, rect, &said, look.text),
+            }
+        });
+        ui.add_space(gap::XS);
+        strip(ui, cx, &first);
+    }
 }
 
 /// `count` glyphs, in words.
