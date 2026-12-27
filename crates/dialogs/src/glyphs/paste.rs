@@ -1,23 +1,29 @@
 //! 23.2.11 Paste Special: what to take from the copied glyphs, and onto which glyphs.
 //!
-//! The text of the clipboard comes with the question of the window, and with ⌘V in the dialog. The list is what the command itself answers on a copy of the font.
+//! The dialog asks for the text of the clipboard when it opens, and takes another one with ⌘V. The list is what the command itself
+//! answers on a copy of the font.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use egui::{Align, Align2, Event, FontId, Label, Layout, RichText, Sense, vec2};
-use glyphcraft_kit::controls::{check, fresh, words_in};
+use egui::{Align, Align2, Event, FontId, Label, Layout, RichText, Sense, ViewportId, vec2};
+use glyphcraft_kit::controls::{ask_paste, check, fresh, words_in};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::letters::Letters;
 use glyphcraft_kit::part::Room;
 use glyphcraft_kit::{Cx, Front, Look, Part, Ui, Value, gap, json, plain, size};
-use glyphcraft_widgets::acting::{PASTE_SPECIAL as COMMAND, targets};
+use glyphcraft_widgets::acting::targets;
 use glyphcraft_widgets::choose::radios;
 use glyphcraft_widgets::form;
 
 use super::{character, names, picture};
 
+const COMMAND: &str = "edit.pasteSpecial";
+/// The clipboard has answered after so many frames, or it is empty.
+const FRAMES: u32 = 10;
+/// Where dialogs are no windows of their own, they stay in the font's window after so many frames.
+const MEASURED: u32 = 3;
 /// The height of one glyph of the list.
 const ROW: f32 = 30.0;
 
@@ -76,8 +82,9 @@ pub struct Paste {
     wish: Wish,
     /// The copied glyphs, as the clipboard has them.
     copied: Option<Rc<str>>,
-    /// Whether a text was there at all.
-    read: bool,
+    /// The clipboard was asked, and the frames since the dialog opened.
+    asked: bool,
+    waited: u32,
     of: Option<Key>,
     preview: Rc<RefCell<Preview>>,
 }
@@ -87,7 +94,7 @@ impl Default for Paste {
         let mut parts = [false; PARTS.len()];
         parts[0] = true;
         let wish = Wish { selected: false, parts, components: false };
-        Paste { wish, copied: None, read: false, of: None, preview: Rc::default() }
+        Paste { wish, copied: None, asked: false, waited: 0, of: None, preview: Rc::default() }
     }
 }
 
@@ -160,14 +167,18 @@ impl Paste {
         if !fresh(ui) {
             return;
         }
-        let mut text =
-            ui.input(|input| input.events.iter().rev().find_map(|event| if let Event::Paste(text) = event { Some(text.clone()) } else { None }));
-        if let Some(question) = cx.stand.question.as_ref().filter(|question| question.command == COMMAND) {
-            text = text.or_else(|| question.params.get("json").and_then(Value::as_str).map(str::to_owned));
-            cx.desk(|_, stand| stand.question = None);
+        // The first frame of a dialog is drawn in the font's window, to measure it. The text would go there.
+        if !self.asked && (ui.ctx().viewport_id() != ViewportId::ROOT || self.waited >= MEASURED) {
+            self.asked = true;
+            ask_paste(ui.ctx());
         }
+        if self.waited <= FRAMES {
+            self.waited = self.waited.saturating_add(1);
+            ui.ctx().request_repaint();
+        }
+        let text =
+            ui.input(|input| input.events.iter().rev().find_map(|event| if let Event::Paste(text) = event { Some(text.clone()) } else { None }));
         let Some(text) = text.filter(|text| self.copied.as_deref() != Some(text)) else { return };
-        self.read = true;
         let names = copied_names(&text);
         let targets = targets(cx);
         // Copied glyphs that are not among the selected ones are meant for these.
@@ -280,17 +291,7 @@ impl Part for Paste {
         });
         ui.add_space(gap::S);
         if self.copied.is_none() {
-            if cx.tab().is_some() && !self.read {
-                form::note(
-                    ui,
-                    if cfg!(target_os = "macos") {
-                        "Press ⌘V to bring the copied glyphs here."
-                    } else {
-                        "Press Ctrl+V to bring the copied glyphs here."
-                    },
-                    look.quiet,
-                );
-            } else {
+            if self.waited > FRAMES {
                 form::warn(ui, "No glyphs are copied. Copy some in the Glyphs view first.");
             }
             return;
