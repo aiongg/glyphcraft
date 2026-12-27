@@ -73,6 +73,7 @@ pub mod instance_masters;
 pub mod instances;
 pub mod joined_forms;
 pub mod keep_marks;
+pub mod keep_widths;
 pub mod kern_carry;
 pub mod kerning_group_edits;
 pub mod layer_display;

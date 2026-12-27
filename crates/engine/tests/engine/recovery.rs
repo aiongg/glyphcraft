@@ -928,7 +928,8 @@ fn copy_tree(from: &Path, to: &Path) {
 }
 
 /// A process can be killed at any step of a save that writes many files. The next start then offers the whole font, and
-/// saving it to the same place works, also where the save was the first one there or brought a new UFO.
+/// saving it to the same place works, also where the save was the first one there, brought a new UFO or went over another
+/// font. What was half-written is no part of the font that is there.
 #[test]
 fn a_save_of_a_folder_that_is_killed_anywhere_leaves_the_whole_font_to_recover() {
     use std::cell::RefCell;
@@ -938,18 +939,22 @@ fn a_save_of_a_folder_that_is_killed_anywhere_leaves_the_whole_font_to_recover()
         let (world, kills) = (base.join("world"), base.join("kills"));
         std::fs::create_dir_all(world.join("fonts")).unwrap();
         let path = world.join("fonts").join(name);
-        for first_save in [true, false] {
+        // The first save, one of a font that is there, and a font with a file of its own saved over another.
+        for case in ["first", "again", "over another"] {
             let _ = std::fs::remove_dir_all(world.join("copies"));
             let _ = std::fs::remove_dir_all(&kills);
             let mut s = Session::with_document();
             s.recovery_start(Some(Box::new(Copies::at(&world.join("copies")).unwrap())));
             s.execute("glyph.newGlyph", &json!({"name": "gone"})).unwrap();
-            if first_save {
-                std::fs::remove_dir_all(world.join("fonts")).unwrap();
-                std::fs::create_dir_all(world.join("fonts")).unwrap();
-            } else {
-                s.execute("file.saveAs", &json!({"path": path, "force": true})).unwrap();
+            std::fs::remove_dir_all(world.join("fonts")).unwrap();
+            std::fs::create_dir_all(world.join("fonts")).unwrap();
+            if case != "first" {
+                s.execute("file.saveAs", &json!({"path": path})).unwrap();
                 s.recovery_tick(0.0, false);
+                if case == "over another" {
+                    let own = world.join("fonts").join(format!("Own{name}"));
+                    s.execute("file.saveAs", &json!({"path": own})).unwrap();
+                }
                 s.execute("glyph.removeGlyph", &json!({"glyphs": ["gone"]})).unwrap();
                 if name.ends_with("designspace") {
                     s.execute("font.master.add", &json!({"name": "Bold"})).unwrap();
@@ -965,7 +970,11 @@ fn a_save_of_a_folder_that_is_killed_anywhere_leaves_the_whole_font_to_recover()
                 *count.borrow_mut() += 1;
             })));
             let whole = Arc::clone(&s.active().unwrap().font);
-            let saved = s.execute(if first_save { "file.saveAs" } else { "file.save" }, &json!({"path": path}));
+            let saved = if case == "again" {
+                s.execute("file.save", &json!({"path": path}))
+            } else {
+                s.execute("file.saveAs", &json!({"path": path, "force": true}))
+            };
             glyphcraft_engine::folder_save::watch(None);
             saved.unwrap();
             drop(s);
@@ -976,17 +985,19 @@ fn a_save_of_a_folder_that_is_killed_anywhere_leaves_the_whole_font_to_recover()
                 copy_tree(&kills.join(step.to_string()), &world);
                 let mut next = Session::new();
                 next.recovery_start(Some(Box::new(Copies::at(&world.join("copies")).unwrap())));
-                assert_eq!(pending(&mut next).len(), 1, "{name}, step {step}");
+                assert_eq!(pending(&mut next).len(), 1, "{name}, {case}, step {step}");
                 next.execute("app.recoverDocuments", &json!({"answer": "recover"})).unwrap();
+                assert_eq!(next.active().unwrap().path.as_ref(), Some(&path), "{name}, {case}, step {step}");
                 let names = |s: &Session| s.active().unwrap().font.glyphs.iter().map(|g| g.name.to_string()).collect::<BTreeSet<_>>();
                 let glyphs = whole.glyphs.iter().map(|g| g.name.to_string()).collect::<BTreeSet<_>>();
                 assert_eq!(names(&next), glyphs, "{name}, step {step}");
-                let command = if first_save { "file.saveAs" } else { "file.save" };
-                let again = next.execute(command, &json!({"path": path, "force": true}));
-                assert!(again.is_ok(), "{name}, step {step}: {again:?}");
+                let again = next.execute("file.save", &json!({"path": path, "force": true}));
+                assert!(again.is_ok(), "{name}, {case}, step {step}: {again:?}");
                 let mut read = Session::new();
                 read.execute("file.open", &json!({"path": path})).unwrap();
-                assert_eq!(names(&read), glyphs, "{name}, step {step}");
+                assert_eq!(names(&read), glyphs, "{name}, {case}, step {step}");
+                let files = &read.active().unwrap().font.files.0;
+                assert!(!files.keys().any(|file| file.ends_with(".craft_tmp")), "{name}, {case}, step {step}");
                 assert_eq!(read.active().unwrap().font.masters.len(), whole.masters.len(), "{name}, step {step}");
             }
         }

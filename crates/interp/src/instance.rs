@@ -747,7 +747,7 @@ fn build_instance(
     for (names, what) in [
         (
             differ,
-            "the masters disagree on having a stroke, or on its join, cap, fill or mask (a master without a stroke counts as width 0; the rest is the heaviest master's)",
+            "the masters disagree on having a stroke, on its join, cap, fill or mask, or on the number of width points on a segment (a master without a stroke counts as width 0; the rest is the heaviest master's)",
         ),
         (expressions, "a stroke value is an expression, so the heaviest master's is kept"),
         (vanished, "a stroke's width comes out as 0, so its path has no stroke"),
