@@ -28,7 +28,7 @@ impl<'a> Target<'a> {
         let master = cx.master()?;
         let Some(tab) = cx.tab() else {
             // An Undo can take away glyphs that are still selected.
-            let picked = &cx.stand.picked;
+            let picked: &BTreeSet<String> = &cx.stand.picked;
             let there = |name: &&String| font.glyph(name).is_some();
             let glyphs = match picked.iter().all(|name| there(&name)) {
                 true => Cow::Borrowed(picked),
