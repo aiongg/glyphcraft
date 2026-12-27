@@ -1,14 +1,18 @@
 //! Windows and dialogs. A window is a window of the system that can stay open beside the work; a dialog asks something and
 //! has its buttons at the foot.
 
-use craft::ui::contract::{BodyCx, ShowContainer as _};
+use craft::behavior::edit_history::Step;
+use craft::ui::contract::{Bind, BodyCx, ShowContainer as _};
 use craft::ui::dialog::Dialog;
+use craft::ui::layout_components::Stack;
+use craft::ui::runtime::commands::{CommandScope, Commands as _};
+use craft::ui::runtime::windows::WindowHost;
 use craft::ui::sections::{DialogRole, FooterButton};
 use craft::ui::shell::{ViewportWindow, ViewportWindowKind};
-use egui::{Id, ScrollArea, Sense, Ui, vec2};
+use egui::{Id, Key, Modifiers, ScrollArea, Sense, Ui, vec2};
 use glyphcraft_kit::controls::list_row;
 use glyphcraft_kit::list::{self, Entry, Kind, MenuRow, Surface};
-use glyphcraft_kit::{Look, controls, gap, size, skeleton as skeletons};
+use glyphcraft_kit::{Cx, Look, controls, gap, size, skeleton as skeletons};
 
 use crate::app::{App, Split};
 
@@ -110,6 +114,34 @@ pub fn show(ui: &mut Ui, _: &mut BodyCx<'_>, app: &mut App) {
     }
 }
 
+/// Whether the window being drawn was pressed or typed in.
+pub fn pressed(ui: &Ui) -> bool {
+    ui.input(|input| input.pointer.any_pressed() || input.events.iter().any(|event| matches!(event, egui::Event::Key { .. })))
+}
+
+/// Undo and Redo of the font, where craft gives a window the keys: after a text field that has a step of its own.
+fn undo(body: &mut BodyCx<'_>, cx: &Cx<'_>) {
+    let steps = |list: fn(&glyphcraft_kit::engine::DocState) -> bool| cx.doc().is_some_and(list);
+    let (back, forth) = (steps(|doc| !doc.history.undo.is_empty()), steps(|doc| !doc.history.redo.is_empty()));
+    while let Some(step) = body.take_step(back, forth) {
+        cx.row(if step == Step::Undo { "edit.undo" } else { "edit.redo" });
+    }
+}
+
+/// The same where no text field has the cursor: craft gives Undo only to a control that has the keys and knows this window.
+fn undo_unfocused(ui: &Ui, cx: &Cx<'_>) {
+    if !controls::fresh(ui) || WindowHost::of(ui.ctx()).typing() {
+        return;
+    }
+    let taken = |modifiers| ui.input_mut(|input| input.consume_key(modifiers, Key::Z));
+    // The one with more keys first: the other would take it too.
+    if taken(Modifiers::COMMAND | Modifiers::SHIFT) {
+        cx.row("edit.redo");
+    } else if taken(Modifiers::COMMAND) {
+        cx.row("edit.undo");
+    }
+}
+
 /// `true` when it was closed.
 fn window(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
     let Split { window, registry, cx } = part;
@@ -117,9 +149,17 @@ fn window(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
         ui,
         |ui, _| {
             window.viewports.insert(surface.id, ui.ctx().viewport_id());
-            egui::Frame::new().fill(Look::of(ui).pane).inner_margin(gap::M).show(ui, |ui| {
-                ui.set_min_size(ui.available_size());
-                window.parts.show(ui, surface.id, registry, &cx);
+            if pressed(ui) {
+                window.part_in_front = Some(surface.id);
+            }
+            // The scope makes the window one that can take Undo.
+            let _ = Stack::new().fill().command_scope(CommandScope::APP).show(ui, |ui, body| {
+                undo(body, &cx);
+                undo_unfocused(ui, &cx);
+                egui::Frame::new().fill(Look::of(ui).pane).inner_margin(gap::M).show(ui, |ui| {
+                    ui.set_min_size(ui.available_size());
+                    window.parts.show(ui, surface.id, registry, &cx);
+                });
             });
         },
     );
@@ -136,10 +176,16 @@ fn dialog(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
         _ => DialogRole::Other,
     };
     let footer: Vec<FooterButton> = buttons.iter().map(|(label, strong)| FooterButton::new(*label, role(label, *strong))).collect();
-    let shown = Dialog::new(surface.name).viewport().resizable(true).default_body_size(DIALOG).buttons(footer).show(ui, |ui, _| {
-        window.viewports.insert(surface.id, ui.ctx().viewport_id());
-        window.parts.show(ui, surface.id, registry, &cx);
-    });
+    // Without a state of its own the dialog would remember that it was closed, and not open a second time.
+    let mut open = true;
+    let shown = Dialog::new(surface.name).opened(Bind::bound(&mut open)).viewport().resizable(true).default_body_size(DIALOG).buttons(footer).show(
+        ui,
+        |ui, body| {
+            window.viewports.insert(surface.id, ui.ctx().viewport_id());
+            undo(body, &cx);
+            window.parts.show(ui, surface.id, registry, &cx);
+        },
+    );
     if let Some((label, _)) = shown.picked.and_then(|at| buttons.get(at)) {
         return window.parts.of(surface.id, registry).is_none_or(|part| part.press(label, &cx));
     }

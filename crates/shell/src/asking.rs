@@ -1,0 +1,197 @@
+//! What a person is asked before a file is opened or saved: which font of a collection (23.5.4), what another format would
+//! lose (23.5.6), a file that changed outside. The engine knows the questions (`file.questions`); each answer brings the
+//! parameters to go on with, until none is left. Then the command runs.
+
+use craft::ui::contract::{Bind, ShowContainer as _};
+use craft::ui::dialog::Dialog;
+use craft::ui::sections::{DialogRole, FooterButton};
+use egui::{RichText, ScrollArea, Ui};
+use glyphcraft_kit::engine::io::SaveFormat;
+use glyphcraft_kit::{Look, Value, controls, gap, json, size};
+
+use crate::app::App;
+use crate::files::Whose;
+
+const WIDTH: f32 = 420.0;
+const TALLEST: f32 = 320.0;
+const OURS: &str = "Save in Our Format";
+const SHAPES: &str = "Draw as Shapes";
+
+/// A file command that waits for an answer.
+pub struct Asking {
+    whose: Whose,
+    command: &'static str,
+    question: Value,
+    /// The fonts ticked in a collection.
+    ticked: Vec<usize>,
+    /// The smart parts are saved as shapes.
+    shapes: bool,
+}
+
+fn text<'a>(value: &'a Value, key: &str) -> &'a str {
+    value.get(key).and_then(Value::as_str).unwrap_or_default()
+}
+
+fn list<'a>(value: &'a Value, key: &str) -> &'a [Value] {
+    value.get(key).and_then(Value::as_array).map_or(&[], Vec::as_slice)
+}
+
+impl Asking {
+    fn kind(&self) -> &str {
+        text(&self.question, "kind")
+    }
+
+    /// The parameters the answer `id` brings; `None` for one that stops.
+    fn answer(&self, id: &str) -> Option<Value> {
+        let answer = list(&self.question, "answers").iter().find(|answer| text(answer, "id") == id)?;
+        answer.get("params").filter(|params| !params.is_null()).cloned()
+    }
+
+    fn title(&self) -> &'static str {
+        match self.kind() {
+            "collection" => "Which Font to Open",
+            "losses" => "What Would Be Lost",
+            "changedOnDisk" => "File Changed Outside",
+            "newerVersion" => "File of a Newer Version",
+            _ => "Feature Files",
+        }
+    }
+
+    /// The buttons: what each says, its place, and the answer it gives.
+    fn buttons(&self) -> Vec<(String, DialogRole, String)> {
+        let own = |label: &str, role, id: &str| (label.to_owned(), role, id.to_owned());
+        match self.kind() {
+            "collection" => vec![own("Cancel", DialogRole::Cancel, "cancel"), own("Open", DialogRole::Accept, "open")],
+            "losses" => vec![
+                own("Save Anyway", DialogRole::Other, "proceed"),
+                own("Cancel", DialogRole::Cancel, "cancel"),
+                own(OURS, DialogRole::Accept, "ours"),
+            ],
+            _ => {
+                let role = |id: &str, at: usize| match id {
+                    "cancel" => DialogRole::Cancel,
+                    _ if at == 0 => DialogRole::Accept,
+                    _ => DialogRole::Other,
+                };
+                let answers = list(&self.question, "answers").iter().enumerate();
+                answers.map(|(at, answer)| own(text(answer, "label"), role(text(answer, "id"), at), text(answer, "id"))).collect()
+            }
+        }
+    }
+
+    fn show(&mut self, ui: &mut Ui) {
+        let name = text(&self.question, "title").to_owned();
+        match self.kind() {
+            "collection" => {
+                let names: Vec<String> = list(&self.question, "answers").iter().map(|answer| text(answer, "label").to_owned()).collect();
+                let count = list(&self.question, "members").len();
+                for (at, name) in names.iter().take(count).enumerate() {
+                    // Two fonts of a collection can have the same name.
+                    if let Some(on) = ui.push_id(at, |ui| controls::check(ui, name, self.ticked.contains(&at))).inner {
+                        self.ticked.retain(|ticked| *ticked != at);
+                        if on {
+                            self.ticked.push(at);
+                        }
+                    }
+                }
+            }
+            "losses" => {
+                paragraph(ui, &format!("This format can’t keep everything in “{name}”:"));
+                for loss in list(&self.question, "losses") {
+                    paragraph(ui, &format!("•  {}", text(loss, "what")));
+                }
+                if self.question.get("smartComponents").and_then(Value::as_u64).unwrap_or(0) > 0
+                    && let Some(on) = controls::check(ui, SHAPES, self.shapes)
+                {
+                    self.shapes = on;
+                }
+            }
+            "changedOnDisk" => {
+                paragraph(ui, &format!("Another app changed the file of “{name}” since it was opened. Saving replaces those changes."))
+            }
+            "newerVersion" => {
+                paragraph(ui, &format!("“{name}” comes from a newer version of GlyphCraft. This version can’t save these parts of it:"));
+                for key in list(&self.question, "keys").iter().filter_map(Value::as_str) {
+                    paragraph(ui, &format!("•  {key}"));
+                }
+            }
+            _ => {
+                paragraph(ui, &format!("Feature files that “{name}” includes are not written yet:"));
+                for file in list(&self.question, "includes") {
+                    paragraph(ui, &format!("•  {}", text(file, "path")));
+                }
+            }
+        }
+    }
+}
+
+fn paragraph(ui: &mut Ui, words: &str) {
+    ui.label(RichText::new(words).size(size::WORDS).color(Look::of(ui).text));
+    ui.add_space(gap::XS);
+}
+
+impl App {
+    /// Opens or saves, after the questions the engine has about it.
+    pub(crate) fn file_command(&mut self, whose: Whose, command: &'static str, params: Value) {
+        let opens = command == "file.open";
+        if !opens && !whose.font.is_some_and(|font| self.in_front(font)) {
+            return self.after_save(whose.window, Err("The font can’t be saved now.".to_owned()));
+        }
+        let asked = self.session.query("file.questions", &json!({ "command": command, "params": params }));
+        // What the engine can't ask about, the command itself refuses with a reason.
+        let question = asked.ok().and_then(|reply| list(&reply, "questions").first().cloned());
+        if let Some(question) = question {
+            self.asking.push(Asking { whose, command, question, ticked: vec![0], shapes: false });
+        } else if opens {
+            self.open_with(command, &params);
+        } else {
+            let done = self.execute_on(whose.font, command, &params).map(|_| ());
+            self.after_save(whose.window, done);
+        }
+    }
+
+    fn answered(&mut self, asking: &Asking, button: &str) {
+        let (whose, command) = (asking.whose, asking.command);
+        match button {
+            "open" => {
+                let chosen = list(&asking.question, "answers").iter().enumerate().filter(|(at, _)| asking.ticked.contains(at));
+                let chosen: Vec<Value> = chosen.filter_map(|(_, answer)| answer.get("params").filter(|params| !params.is_null()).cloned()).collect();
+                for params in chosen {
+                    self.file_command(whose, command, params);
+                }
+            }
+            "ours" => self.ask_save(whose, Some(SaveFormat::Native)),
+            button => {
+                let shapes = asking.shapes.then(|| asking.answer("outlines")).flatten().filter(|_| button == "proceed");
+                match shapes.or_else(|| asking.answer(button)) {
+                    Some(params) => self.file_command(whose, command, params),
+                    None => self.save_given_up(),
+                }
+            }
+        }
+    }
+}
+
+/// Shows the first question, in the window that asked; in the one in hand when that is gone.
+pub fn show(ui: &mut Ui, app: &mut App) {
+    let Some(window) = app.asking.first().map(|asking| asking.whose.window) else { return };
+    if window != app.window.id && app.windows.order.contains(&window) {
+        return;
+    }
+    let mut asking = app.asking.remove(0);
+    let buttons = asking.buttons();
+    let footer: Vec<FooterButton> = buttons.iter().map(|(label, role, _)| FooterButton::new(label.clone(), *role)).collect();
+    // Without a state of its own the dialog would remember that it was closed, and the next question would not show.
+    let mut open = true;
+    let shown = Dialog::new(asking.title()).opened(Bind::bound(&mut open)).buttons(footer).show(ui, |ui, _| {
+        ui.set_width(WIDTH);
+        ScrollArea::vertical().max_height(TALLEST).auto_shrink([false, true]).show(ui, |ui| asking.show(ui));
+    });
+    if let Some((_, _, id)) = shown.picked.and_then(|at| buttons.get(at)) {
+        app.answered(&asking, id);
+    } else if shown.closed.is_some() {
+        app.save_given_up();
+    } else {
+        app.asking.insert(0, asking);
+    }
+}

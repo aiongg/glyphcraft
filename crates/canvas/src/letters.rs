@@ -43,7 +43,13 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
         let name = doc.font.master(&row.master).map_or("", |master| master.name.as_str());
         let at = page.screen(0.0, row.top);
         let words = format!("{name}  {}", line.size.round());
-        painter.text(pos2(page.room.left() + EDGE + gap::S, at.y), Align2::LEFT_TOP, words, FontId::proportional(size::SMALL), page.look.quiet);
+        painter.text(
+            pos2(page.room.left() + EDGE + gap::S, at.y - gap::XS),
+            Align2::LEFT_BOTTOM,
+            words,
+            FontId::proportional(size::SMALL),
+            page.look.quiet,
+        );
     }
     if typing {
         cursor(ui, page);

@@ -140,6 +140,12 @@ impl DockPanels<PanelId> for Panels<'_, '_> {
         self.parts.show(ui, panel.0, self.registry, self.cx);
     }
 
+    /// The page is drawn once, beside the panels: craft can run the panels several times in one pass, and what is typed or
+    /// clicked in the page would count each time.
+    fn group_view_apart(&self, panels: &[PanelId], _: usize) -> bool {
+        panels.contains(&PAGE)
+    }
+
     fn group_view(&mut self, panels: &[PanelId], _: usize, ui: &mut Ui, at: GroupAt, _: &mut BodyCx<'_>) -> Option<f32> {
         let GroupAt::Show(rect) = at else { return None };
         if !panels.contains(&PAGE) {
