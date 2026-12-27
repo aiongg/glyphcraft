@@ -183,9 +183,10 @@ impl Part for Add {
         }
         ui.label(egui::RichText::new(count).size(size::SMALL).color(look.quiet));
         let drawn = preview.copy.as_ref().and_then(|copy| copy.active()).zip(cx.master());
-        form::listing(ui).show_rows(ui, ROW, preview.rows.len(), |ui, shown| {
+        let (list, height) = form::listing(ui, ROW, preview.rows.len());
+        list.show_rows(ui, height, preview.rows.len(), |ui, shown| {
             for row in preview.rows.get(shown).unwrap_or_default() {
-                let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
+                let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
                 let (place, rest) = rect.split_left_right_at_x(rect.left() + ROW);
                 if let Some((doc, master)) = drawn {
                     picture(ui, place, &preview.letters, doc, &row.name, master, row.character);
