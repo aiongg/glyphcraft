@@ -2,21 +2,22 @@
 
 use glyphcraft_kit::engine::model::{Font, Shape};
 use glyphcraft_kit::state::Question;
-use glyphcraft_kit::{Cx, RowDef, RowState, json};
-use glyphcraft_widgets::acting::{other_users, targets};
-use glyphcraft_widgets::composite;
+use glyphcraft_kit::{Cx, RowDef, RowState, json, plain};
+use glyphcraft_widgets::acting::{self, other_users, targets};
+use glyphcraft_widgets::{composite, copied_glyphs};
 
 use crate::review;
 
 /// Removes the glyphs. Where a glyph that stays is built of one of them, the dialog asks what becomes of those parts.
 /// Metrics keys that point at a removed glyph are cleared; the numbers stay.
+/// Own feature code that names it stays, and the app says where.
 pub(crate) fn delete(cx: &Cx<'_>, names: Vec<String>) {
     let Some(font) = cx.font() else { return };
     if names.is_empty() {
         return;
     }
     if other_users(font, &names).is_empty() {
-        cx.run("glyph.removeGlyph", json!({ "glyphs": names, "metricsKeys": "dissolve" }));
+        acting::remove(cx, json!({ "glyphs": names, "metricsKeys": "dissolve" }));
     } else {
         cx.open("23.2.6");
     }
@@ -44,6 +45,21 @@ fn create_composite(cx: &Cx<'_>) {
         cx.desk(move |_, stand| stand.question = Some(Question { command: composite::COMMAND, params, names }));
         cx.open("23.2.10");
     }
+}
+
+/// Runs a command that makes glyphs of those selected, and selects them in their place. In a tab the letters stay as they are.
+pub(crate) fn make(cx: &Cx<'_>, command: &'static str, glyphs: Vec<String>) {
+    if glyphs.is_empty() {
+        return;
+    }
+    cx.work(move |session, _, stand| {
+        let answer = match session.execute(command, &json!({ "glyphs": glyphs })) {
+            Ok(answer) => answer,
+            Err(e) => return Some(plain(&e)),
+        };
+        copied_glyphs::select(stand, &answer);
+        None
+    });
 }
 
 /// Adds one blank glyph and selects it.
@@ -118,7 +134,7 @@ pub const ROWS: &[RowDef] = &[
     RowDef::new("edit.deselect-all", |cx| cx.desk(|_, stand| stand.picked.clear())).when(picked_in_glyphs),
     RowDef::new("edit.find-glyph", |cx| wish(cx, "edit.find-glyph")).when(in_glyphs),
     RowDef::new("glyph.new-glyph", new_glyph).when(has_font),
-    RowDef::new("glyph.duplicate", |cx| run_on(cx, "glyph.duplicateGlyph")).when(has_targets),
+    RowDef::new("glyph.duplicate", |cx| make(cx, "glyph.duplicateGlyph", targets(cx))).when(has_targets),
     RowDef::new("glyph.delete-glyph", |cx| delete(cx, targets(cx))).when(picked_in_glyphs),
     RowDef::new("glyph.update-glyph-info", |cx| run_on(cx, "glyph.updateGlyphInfo")).when(has_targets),
     RowDef::new(review::REVIEWED, reviewed).when(has_targets),
