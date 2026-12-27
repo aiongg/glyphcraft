@@ -41,9 +41,9 @@ mod tests {
 
     use std::sync::Arc;
 
+    use glyphcraft_model::UserData;
     use glyphcraft_model::fc_keys::RECORD;
     use glyphcraft_model::plist::{Str, Value as Plist};
-    use glyphcraft_model::UserData;
 
     use super::*;
 
