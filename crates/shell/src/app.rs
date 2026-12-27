@@ -150,6 +150,7 @@ impl App {
         let (services, problem) = Services::open(&mut session, folder.as_deref(), ctx);
         session.always_keep_versions();
         session.set_all_window_commands(keys::all());
+        registry.begin.iter().for_each(|begin| begin(&session));
         let mut app = App {
             session,
             window: first,
@@ -190,6 +191,14 @@ impl App {
         menus::refresh(&mut app);
         app.native = native::install(&app.window.menu, ctx);
         app
+    }
+
+    /// An app with nothing in it and nothing drawn, which keeps nothing.
+    #[cfg(test)]
+    pub(crate) fn for_test() -> App {
+        let (kept, workspaces, view) = Kept::open(None);
+        let windows = Windows::new(false, egui::vec2(1440.0, 900.0));
+        App::open(&egui::Context::default(), Options::default(), Registry::default(), windows, Before { folder: None, kept, workspaces, view })
     }
 
     /// The tabs of the font of the window in hand.

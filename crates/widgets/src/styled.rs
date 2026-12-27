@@ -12,12 +12,15 @@ use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::letters::{BezPath, fill};
 use glyphcraft_kit::{Cx, Value, json};
 
-use crate::{Asked, color_paint};
+use crate::Asked;
+use crate::color_letters::{ColorLetters, Way};
 
 /// The most instances shown side by side.
 const MOST: usize = 64;
 /// How far a blurred letter spreads, as a share of the em.
 const BLUR: f32 = 0.022;
+/// How much one of the thirteen copies of a blurred letter covers.
+const FAINT: f32 = 0.13;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Shows {
@@ -76,6 +79,10 @@ pub struct Styled {
     pub blurred: bool,
     line: Asked,
     styles: Vec<Style>,
+    /// The palette of the color letters.
+    palette: usize,
+    palettes: Asked,
+    colors: ColorLetters,
 }
 
 /// The instances a preview offers, by their place in the font.
@@ -106,6 +113,21 @@ impl Styled {
         let names: Vec<String> = choices.iter().map(|(_, name)| name.clone()).collect();
         if let Some((shows, _)) = pick(ui, "Preview Shows", now.unwrap_or(0), &names, width).and_then(|at| choices.get(at)) {
             self.shows = *shows;
+        }
+    }
+
+    /// Which palette the color letters take their colors from, in a font with several. Letters between the masters are in one
+    /// color.
+    pub fn choose_palette(&mut self, ui: &mut Ui, cx: &Cx<'_>, width: f32) {
+        let Some(master) = cx.master().filter(|_| self.of_master()) else { return };
+        let Some(answer) = self.palettes.get(ui, cx, "colorPalette.list", &json!({ "master": master })) else { return };
+        let named = |(at, info): (usize, &Value)| info["name"].as_str().map_or_else(|| format!("Palette {}", at + 1), str::to_owned);
+        let names: Vec<String> = answer["info"].as_array().into_iter().flatten().enumerate().map(named).collect();
+        self.palette = self.palette.min(names.len().saturating_sub(1));
+        if names.len() > 1
+            && let Some(palette) = pick(ui, "Palette", self.palette, &names, width)
+        {
+            self.palette = palette;
         }
     }
 
@@ -221,12 +243,22 @@ impl Styled {
     #[allow(clippy::too_many_arguments)]
     pub fn paint(&self, painter: &Painter, cx: &Cx<'_>, doc: &DocState, master: &str, item: &Item, at: Pos2, scale: f32, ink: Color32) {
         let em = f32::from(doc.font.units_per_em.max(1)) * scale;
+        // A blurred letter is made of faint copies around its place, so that its edges run out.
+        let mut copies = vec![(at, 1.0)];
+        if self.blurred {
+            let around = |step: usize| {
+                let angle = TAU * step as f32 / 12.0;
+                let far = em * BLUR * if step.is_multiple_of(2) { 1.0 } else { 0.5 };
+                (at + vec2(angle.cos(), angle.sin()) * far, FAINT)
+            };
+            copies = std::iter::once((at, FAINT)).chain((0..12).map(around)).collect();
+        }
         let own = self.of_master();
+        let way = Way { palette: self.palette, text: ink, upside_down: self.turned };
+        if own && self.colors.paint(painter, doc, (&item.glyph, master), scale, &way, &copies) {
+            return;
+        }
         if own && !self.turned && !self.blurred {
-            let layer = doc.font.glyph(&item.glyph).and_then(|glyph| Some((glyph, glyph.layer(master)?)));
-            if layer.is_some_and(|(glyph, layer)| color_paint::paint(painter, cx, glyph, layer, at, scale, ink)) {
-                return;
-            }
             cx.letters.paint(painter, doc, &item.glyph, master, at, scale, ink);
             return;
         }
@@ -240,17 +272,8 @@ impl Styled {
         } else {
             path
         };
-        if !self.blurred {
-            fill(painter, path, at, scale, ink);
-            return;
-        }
-        // Faint copies around the place of the letter, so that its edges run out.
-        let (spread, faint) = (em * BLUR, ink.gamma_multiply(0.13));
-        fill(painter, path, at, scale, faint);
-        for step in 0..12 {
-            let angle = TAU * step as f32 / 12.0;
-            let far = if step % 2 == 0 { spread } else { spread / 2.0 };
-            fill(painter, path, at + vec2(angle.cos(), angle.sin()) * far, scale, faint);
+        for (at, share) in copies {
+            fill(painter, path, at, scale, if self.blurred { ink.gamma_multiply(share) } else { ink });
         }
     }
 }

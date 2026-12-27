@@ -20,6 +20,8 @@ use serde_json::{Map, Value, json};
 use super::clipboard::{Drawing, Looks, MAX_IMPORT_NODES, SAME_HEIGHT, import_files, read_bytes, read_drawing};
 use super::common::{LOCKED, grid, in_range, master_metrics};
 use super::glyph_set::fresh_glyph;
+use super::import_colors::Colors;
+use super::layers::new_layer_id;
 use super::stroke::to_paths;
 use super::widths::BUILT_IN_LAYER_WIDTH;
 use super::*;
@@ -33,8 +35,8 @@ const SMALL: f64 = 16.0;
 const FINE: f64 = 4_000.0;
 /// The room beside a drawing at the start, in thousandths of the em.
 const SIDEBEARING: f64 = 50.0;
-/// The first code icons get: the private use area begins just before.
-const FIRST_CODE: u32 = 0xE001;
+/// The first code icons get, where the private use area begins.
+const FIRST_CODE: u32 = 0xE000;
 /// The private use area of the first plane, and where the next one begins.
 const PRIVATE_USE: std::ops::RangeInclusive<u32> = 0xE000..=0xF8FF;
 const MORE_PRIVATE_USE: u32 = 0xF_0000;
@@ -260,6 +262,8 @@ pub struct Outline {
     unit: f64,
     artboard: Option<Rect>,
     svg: bool,
+    /// The colors of an SVG drawing that needs more than the one of the text, in the units of the paths.
+    colors: Option<Colors>,
     /// What the reader left out.
     notes: Option<String>,
 }
@@ -277,11 +281,27 @@ impl Outline {
         };
         let reach = glyphcraft_geom::bounds(paths.iter().flat_map(|path| path.nodes.iter().map(glyphcraft_model::Node::point)));
         let (Some(area), Some(reach)) = (area, reach) else { return Err("the file has no outlines".into()) };
-        Ok(Outline { paths, lines, area, reach: reach.union(area), unit, artboard, svg, notes })
+        Ok(Outline { paths, lines, area, reach: reach.union(area), unit, artboard, svg, colors: None, notes })
     }
 
     fn nodes(&self) -> usize {
-        self.paths.iter().map(|path| path.nodes.len()).sum()
+        self.paths.iter().map(|path| path.nodes.len()).sum::<usize>().saturating_add(self.colors.as_ref().map_or(0, Colors::elements))
+    }
+
+    fn note(&mut self, note: &str) {
+        self.notes = Some(match self.notes.take() {
+            Some(notes) => format!("{notes}; {note}"),
+            None => note.to_string(),
+        });
+    }
+
+    /// The notes on this drawing where it becomes what `settings` say.
+    fn notes_for(&self, settings: &Settings) -> Option<String> {
+        let plain = (self.colors.is_some() && settings.kind != Kind::Icons).then_some(COLORS_LEFT_OUT);
+        match (&self.notes, plain) {
+            (Some(notes), Some(plain)) => Some(format!("{notes}; {plain}")),
+            (notes, plain) => notes.clone().or(plain.map(str::to_string)),
+        }
     }
 
     /// The curves, for a picture of the drawing.
@@ -363,14 +383,28 @@ impl Outline {
     fn on_each(&self, settings: &Settings, places: &[(String, Metrics)], step: f64) -> std::result::Result<Vec<LayerDrawing>, String> {
         let place = |(id, metrics): &(String, Metrics)| {
             let fit = self.fit(settings, metrics, step)?;
-            Ok((id.clone(), self.placed(fit, step), fit.advance))
+            let colors = match self.colors.as_ref().filter(|_| settings.kind == Kind::Icons) {
+                Some(colors) => colors.placed(fit.scale, fit.dx, fit.dy, step.max(PRECISION))?,
+                None => Vec::new(),
+            };
+            Ok(LayerDrawing { layer: id.clone(), paths: self.placed(fit, step), advance: fit.advance, colors })
         };
         places.iter().map(place).collect()
     }
 }
 
-/// The id of a layer, its paths and its advance width, `None` for the one it has.
-type LayerDrawing = (String, Vec<Path>, Option<f64>);
+/// What goes on one layer.
+struct LayerDrawing {
+    layer: String,
+    paths: Vec<Path>,
+    /// The advance width; `None` for the one the layer has.
+    advance: Option<f64>,
+    /// The shapes of the color layer above it; empty for a drawing in one color.
+    colors: Vec<Shape>,
+}
+
+/// The note on a colored drawing that is no icon.
+const COLORS_LEFT_OUT: &str = "its colors were left out";
 
 /// Reads the drawing in `file`.
 fn read_outline(file: &str) -> std::result::Result<Outline, String> {
@@ -398,7 +432,23 @@ fn read_outline(file: &str) -> std::result::Result<Outline, String> {
         let cut = drawn(&drawing.paths)?;
         drawing.paths = to_paths(&cut, &Path::new(true, Vec::new()), PRECISION, false).map_err(|e| e.to_string())?;
     }
-    Outline::new(drawing, unit, artboard)
+    let svg = drawing.svg;
+    let mut outline = Outline::new(drawing, unit, artboard)?;
+    if svg {
+        // Without a stated page the colors can't be laid over the outlines.
+        let nowhere = Rect::new(0.0, 0.0, 100.0, 100.0);
+        if let Some((colors, note)) = Colors::read(&bytes, artboard.unwrap_or(nowhere)) {
+            if artboard.is_some() {
+                outline.colors = Some(colors);
+            } else {
+                outline.note(COLORS_LEFT_OUT);
+            }
+            if let Some(note) = note.filter(|_| artboard.is_some()) {
+                outline.note(&note);
+            }
+        }
+    }
+    Ok(outline)
 }
 
 /// The outline of `paths` with their lines as thick as they are, and with what is painted white taken away.
@@ -474,7 +524,7 @@ impl Drawings {
         let (metrics, step) = (font.masters.iter().map(|m| master_metrics(font, m)).collect::<Vec<_>>(), grid(font));
         let mut codes = codes_of(font);
         let mut next = settings.unicode_from;
-        let mut names = Names { font, given: HashSet::new(), last: HashMap::new() };
+        let mut names = Names { font, icons: settings.kind == Kind::Icons, given: HashSet::new(), last: HashMap::new() };
         let items = self.files.iter().enumerate().map(|(at, one)| {
             let name = settings.names.get(&at).map_or_else(|| name_of(&one.file, font, data), |name| name.trim().to_string());
             let mut item = Item::new(&one.file, name);
@@ -609,6 +659,8 @@ impl Plan {
 /// The names that are given in an import.
 struct Names<'a> {
     font: &'a Font,
+    /// Whether the files are icons.
+    icons: bool,
     given: HashSet<String>,
     /// The last number given behind each name.
     last: HashMap<String, usize>,
@@ -651,9 +703,11 @@ impl Names<'_> {
         let glyph = if item.taken {
             let (free, base, n) = self.free(&item.name);
             item.add_as = free;
-            // Nothing is lost where nothing is drawn.
+            // Nothing is lost where nothing is drawn, and the new drawing of an icon is meant for the old one.
             let empty = there.is_some_and(|glyph| glyph.layers.iter().all(|layer| layer.shapes.is_empty()));
-            let usual = if item.can_replace && empty { Existing::Replace } else { Existing::Add };
+            let icon =
+                self.icons && there.is_some_and(|glyph| glyph.unicodes.iter().any(|code| PRIVATE_USE.contains(code) || *code >= MORE_PRIVATE_USE));
+            let usual = if item.can_replace && (empty || icon) { Existing::Replace } else { Existing::Add };
             item.existing = chosen.unwrap_or(usual);
             if item.existing == Existing::Replace && !item.can_replace {
                 if locked && !given {
@@ -866,7 +920,7 @@ fn import_plan(s: &mut Session, p: &Value) -> Result<Value> {
                 }
                 put("bounds", json!([at.min_x(), at.min_y(), at.max_x(), at.max_y()].map(|v| round_to_grid(v, step))));
             }
-            if let Some(notes) = &outline.notes {
+            if let Some(notes) = outline.notes_for(&settings) {
                 put("notes", json!(notes));
             }
         }
@@ -925,7 +979,14 @@ pub(super) fn import(s: &mut Session, p: &Params) -> Result<Value> {
         };
         match outline.on_each(&settings, &masters, step) {
             Ok(layers) => {
-                jobs.push(Job { file: item.file, glyph, replaces: item.replaces, unicode: item.unicode, layers, notes: outline.notes.clone() });
+                jobs.push(Job {
+                    file: item.file,
+                    glyph,
+                    replaces: item.replaces,
+                    unicode: item.unicode,
+                    layers,
+                    notes: outline.notes_for(&settings),
+                });
             }
             Err(why) => failed.push((item.file, why)),
         }
@@ -947,7 +1008,7 @@ pub(super) fn import(s: &mut Session, p: &Params) -> Result<Value> {
             let mut new = Vec::new();
             for job in jobs {
                 let codes: Vec<u32> = job.unicode.into_iter().collect();
-                let mut entry = json!({"file": job.file, "glyph": job.glyph, "paths": job.layers.first().map_or(0, |(_, paths, _)| paths.len())});
+                let mut entry = json!({"file": job.file, "glyph": job.glyph, "paths": job.layers.first().map_or(0, |one| one.paths.len())});
                 if let Some(entry) = entry.as_object_mut() {
                     entry.extend(job.unicode.map(|code| ("unicode".to_string(), json!(hex(code)))));
                     entry.extend(job.notes.map(|notes| ("notes".to_string(), json!(notes))));
@@ -1000,7 +1061,7 @@ fn import_part(s: &mut Session, p: &Params, settings: &Settings, part: Part, one
     let first = s.edit("Import Outlines", |font| {
         let mut glyph = font.glyph_mut(&part.glyph)?;
         let mut first = 0;
-        for (id, paths, advance) in drawings {
+        for LayerDrawing { layer: id, paths, advance, .. } in drawings {
             if !glyph.layers.iter().any(|layer| layer.id == id) {
                 glyph.layers.push(Layer::new(id.as_str(), BUILT_IN_LAYER_WIDTH));
             }
@@ -1021,7 +1082,7 @@ fn import_part(s: &mut Session, p: &Params, settings: &Settings, part: Part, one
     selection.side = part.side;
     selection.shapes = (first..first.saturating_add(count)).collect();
     let mut entry = json!({"file": one.file, "glyph": part.glyph, "paths": count, "layers": layers});
-    if let (Some(notes), Some(entry)) = (&outline.notes, entry.as_object_mut()) {
+    if let (Some(notes), Some(entry)) = (outline.notes_for(settings), entry.as_object_mut()) {
         entry.insert("notes".into(), json!(notes));
     }
     Ok(json!({"imported": [entry], "added": [], "unmatched": [], "failed": [], "skipped": [], "selection": selection.to_json()}))
@@ -1034,7 +1095,7 @@ fn draw(glyph: &mut Glyph, layers: Vec<LayerDrawing>) {
     if !glyph.info.parts.is_empty() {
         glyph.info.parts.clear();
     }
-    for (master, paths, advance) in layers {
+    for LayerDrawing { layer: master, paths, advance, colors } in layers {
         if glyph.layer(&master).is_none() {
             glyph.layers.push(Layer::new(master.as_str(), BUILT_IN_LAYER_WIDTH));
         }
@@ -1045,6 +1106,17 @@ fn draw(glyph: &mut Glyph, layers: Vec<LayerDrawing>) {
         layer.shapes = paths.into_iter().map(Shape::Path).collect();
         if !layer.info.hints.is_empty() {
             layer.info.hints.clear();
+        }
+        let width = layer.width;
+        if !colors.is_empty()
+            && let Some(id) = new_layer_id(&format!("{master}/color"), |id| glyph.layers.iter().any(|layer| layer.id == id))
+        {
+            let mut color = Layer::new(master.as_str(), width);
+            color.id = id;
+            color.info.attrs.full_color = true;
+            color.shapes = colors;
+            let at = glyph.layers.iter().rposition(|layer| layer.master == master).map_or(glyph.layers.len(), |at| at + 1);
+            glyph.layers.insert(at, color);
         }
     }
 }

@@ -5,12 +5,12 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use egui::{Color32, ColorImage, Painter, Pos2, Rect, TextureHandle, TextureOptions, pos2};
+use glyphcraft_geom::Affine;
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::color::MemoryAssets;
 use glyphcraft_kit::engine::color_drawing::raster::rasterise;
 use glyphcraft_kit::engine::color_drawing::{ColorFiles, Content, Mode, Sources, cell_mode, content, has_color};
 use glyphcraft_kit::engine::model::{Font, Glyph};
-use kurbo::Affine;
 
 /// The most pixels of the longer side of a picture.
 const MOST_SIDE: f64 = 2048.0;

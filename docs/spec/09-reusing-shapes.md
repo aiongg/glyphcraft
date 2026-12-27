@@ -151,6 +151,14 @@ the real switch; the name only sets its default.
 - Info box fields (panel `infoBox.component`, 03b): base glyph name, X, Y, horizontal scale %,
   vertical scale %, slant to the right, counter-clockwise rotation, arrow button; plus an anchor
   menu and a Smart badge under the conditions in `components.infoBoxExtraControls`.
+- Scale Strokes (ours; `scaleStrokes` of `component.setTransform`, 0 to 100 %, reported by
+  `component.describe`): how much of a component's scale the strokes in its base glyph take. At 0, the
+  start, they keep their thickness under any scale or slant; at 100 their outline is scaled with the
+  component; between, the pen interpolates. Turning and mirroring change no thickness. The canvas, static
+  and variable exports, Decompose and Flatten agree. An export writes a component whose strokes are not
+  simply scaled as paths. Decomposed, a stroke stays a stroke where a width and a height can say how thick
+  it is, else it becomes its outline. The value is kept in the component's user data
+  (`com.glyphcraft.scaleStrokes`), so every source format saves it.
 - Move by mouse or arrow keys (`component.move`): 1 unit, Shift 10, Cmd 100
   (`components.arrowKeyIncrements`).
 - Auto-aligned components do not move, except the blue single-number case, which moves vertically
