@@ -265,20 +265,24 @@ pub fn selection(t: &Targets, parts: LayerParts) -> Selection {
     sel
 }
 
-/// What a transformation of `t` moves in `parts`. A locked component, anchor or guide that `t`
-/// names refuses it (`components.lockedCannotMove`, `guide.lock`); in a whole layer the locked
-/// components and anchors stay where they are.
+/// What a transformation of `t` moves in `parts`. A locked path, component, anchor or guide that `t`
+/// names refuses it (`path.lockPath`, `components.lockedCannotMove`, `guide.lock`); in a whole layer
+/// the locked paths, components and anchors stay where they are.
 pub fn movable(t: &Targets, parts: LayerParts, master: &Master) -> Result<Selection> {
     let mut sel = selection(t, parts);
     let component = |i: &usize| matches!(parts.shapes.get(*i), Some(Shape::Component(c)) if c.info.locked);
+    let path = |i: &usize| parts.path(*i).is_some_and(|path| path.info.locked);
     let anchor = |i: &usize| parts.anchors.get(*i).is_some_and(|a| a.info.locked);
     if sel.whole_layer {
-        sel.shapes.retain(|i| !component(i));
+        sel.shapes.retain(|i| !component(i) && !path(i));
         sel.anchors.retain(|i| !anchor(i));
         return Ok(sel);
     }
     if let Some(i) = sel.shapes.iter().find(|i| component(i)) {
         return Err(t.bad(format!("component {i} is locked: unlock it to move it")));
+    }
+    if let Some(i) = sel.shapes.iter().chain(sel.points.iter().map(|(i, _)| i)).find(|i| path(i)) {
+        return Err(t.bad(format!("path {i} is locked: unlock it to change it")));
     }
     if let Some(a) = sel.anchors.iter().filter(|i| anchor(i)).find_map(|i| parts.anchors.get(*i)) {
         return Err(t.bad(format!("anchor `{}` is locked: unlock it to change it", a.name)));
