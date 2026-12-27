@@ -97,9 +97,24 @@ pub fn plain(error: &glyphcraft_engine::EngineError) -> String {
 
 /// A sentence of the engine as the window shows it: with a capital at the start and names in quotation marks.
 pub fn sentence(words: &str) -> String {
-    let words = quoted(words);
+    let words = quoted(&without_places(words));
     let mut letters = words.chars();
     letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
+}
+
+/// `words` without the numbers of nodes: `the stem at node [3, 0]` says nothing to the person who sees the letter.
+fn without_places(words: &str) -> String {
+    const AT: &str = " at node [";
+    let mut out = words.to_owned();
+    while let Some((before, rest)) = out.split_once(AT) {
+        let Some((_, after)) = rest.split_once(']') else { break };
+        out = format!("{before}{after}");
+    }
+    // What stands before the reason, as `[3, 0]: why`.
+    match out.strip_prefix('[').and_then(|rest| rest.split_once("]: ")) {
+        Some((place, why)) if place.chars().all(|c| c.is_ascii_digit() || matches!(c, ',' | ' ')) => why.to_owned(),
+        _ => out,
+    }
 }
 
 /// The engine sets names between backticks; the window shows them in quotation marks.

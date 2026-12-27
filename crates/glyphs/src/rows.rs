@@ -108,11 +108,12 @@ fn run_on(cx: &Cx<'_>, command: &'static str) {
         return;
     }
     let mut params = json!({ "glyphs": glyphs });
-    if let (Some(master), Some(font), Some(map)) = (cx.master(), cx.font(), params.as_object_mut())
+    // The drawing one sees: in a letter that can be a version or a special layer.
+    let layer = if cx.selected_letters().is_empty() { cx.layer().or(cx.master()) } else { cx.master() };
+    if let (Some(layer), Some(map)) = (layer, params.as_object_mut())
         && matches!(command, "glyph.decomposeGlyph" | "glyph.setAnchors" | "glyph.resetAnchors")
-        && let Ok(master) = font.master(master)
     {
-        map.insert("layer".into(), json!(master.id));
+        map.insert("layer".into(), json!(layer));
     }
     cx.run(command, params);
 }

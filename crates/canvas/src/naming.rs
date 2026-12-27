@@ -88,7 +88,7 @@ pub(crate) fn show(ui: &mut Ui, page: &Page<'_>, held: &Held) -> bool {
     let mut taken_name = None;
     let area = egui::Area::new(egui::Id::unique("canvas.anchor-name")).order(egui::Order::Foreground).fixed_pos(sheet.min).constrain(false);
     let shown = area.show(ui.ctx(), |ui| {
-        let ground = ui.allocate_rect(sheet, Sense::click());
+        let ground = ui.allocate_rect(sheet, Sense::click_and_drag());
         ui.painter().rect(sheet, 6.0, look.pane, look.rule(), egui::StrokeKind::Inside);
         let place = Rect::from_min_size(sheet.min + vec2(gap::S, gap::S), vec2(WIDTH - 2.0 * gap::S, size::CONTROL));
         let field = egui::TextEdit::singleline(&mut naming.text)
@@ -114,7 +114,7 @@ pub(crate) fn show(ui: &mut Ui, page: &Page<'_>, held: &Held) -> bool {
         }
         for (index, (name, does)) in rows.iter().enumerate() {
             let rect = Rect::from_min_size(pos2(sheet.left() + gap::S / 2.0, y), vec2(WIDTH - gap::S, ROW));
-            let response = ui.interact(rect, ui.scope_id().with(("name", *name)), Sense::click());
+            let response = ui.interact(rect, ui.scope_id().with(("name", *name)), Sense::click_and_drag());
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, *name));
             if naming.row == Some(index) || response.hovered() {
                 ui.painter().rect_filled(rect, 4.0, look.soft);

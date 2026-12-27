@@ -73,15 +73,17 @@ pub(super) fn show(ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>, dragged: &mut Opti
     if dropped {
         *dragged = None;
         if moves && let Some(was) = was {
-            reorder(cx, here, layer.shapes.len(), from, was, to);
+            // With ⌥ in every master that matches this one.
+            let every = ui.input(|input| input.modifiers.alt);
+            reorder(cx, here, layer.shapes.len(), (from, was, to), every);
         }
     } else if !ui.input(|input| input.pointer.any_down()) {
         *dragged = None;
     }
 }
 
-/// Puts the shape `from`, shown in row `was`, before the row `to`.
-fn reorder(cx: &Cx<'_>, here: &Here<'_>, count: usize, from: usize, was: usize, to: usize) {
+/// Puts the shape `from`, shown in row `was`, before the row `to`: in this master, with `every` in all that match it.
+fn reorder(cx: &Cx<'_>, here: &Here<'_>, count: usize, (from, was, to): (usize, usize, usize), every: bool) {
     let mut front_first: Vec<usize> = (0..count).rev().collect();
     if was >= front_first.len() {
         return;
@@ -90,7 +92,7 @@ fn reorder(cx: &Cx<'_>, here: &Here<'_>, count: usize, from: usize, was: usize, 
     let to = if to > was { to.saturating_sub(1) } else { to };
     front_first.insert(to.min(front_first.len()), from);
     let order: Vec<usize> = front_first.into_iter().rev().collect();
-    cx.run("glyph.setShapeOrder", json!({"glyph": here.glyph.name, "layer": here.open, "order": order}));
+    cx.run("glyph.setShapeOrder", json!({"glyph": here.glyph.name, "layer": here.open, "order": order, "matchLayers": every}));
     // The selection names shapes by their places, which have changed.
     cx.change_tab(move |tab| {
         let moved = |old: usize| order.iter().position(|&at| at == old).unwrap_or(old);
