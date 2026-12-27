@@ -7,11 +7,14 @@ use std::path::{Path, PathBuf};
 
 use glyphcraft_engine::model::Font;
 use glyphcraft_engine::{DocState, Session};
-use glyphcraft_state::{Desk, Stand, Tab, Tool};
+use glyphcraft_state::{Caret, Desk, Place, Stand, Tab, Tool};
 use serde_json::Value;
 
 use crate::letters::Letters;
 use crate::part::Live;
+
+/// Why the pair at the cursor can't be kerned.
+pub const TWO_MASTERS: &str = "These letters are in two masters. Kerning belongs to one master.";
 
 /// Something the shell does after the window is drawn.
 pub enum Ask {
@@ -161,10 +164,34 @@ impl<'a> Cx<'a> {
     pub fn master(&self) -> Option<&'a str> {
         let font = self.font()?;
         let chosen = match self.tab() {
-            Some(tab) => tab.lines().get(tab.line_now()).and_then(|line| line.master.as_deref()),
+            Some(tab) => {
+                let typed = tab.text_selection().filter(|_| self.tool() == Tool::Text).map(|(from, _)| Place { line: from.line, letter: from.at });
+                match typed.or(tab.open_place()) {
+                    Some(place) => return self.master_at(place),
+                    None => tab.lines().get(tab.line_now()).and_then(|line| line.master.as_deref()),
+                }
+            }
             None => self.stand.master.as_deref(),
         };
         chosen.filter(|id| font.master(id).is_ok()).or_else(|| font.masters.first().map(|master| master.id.as_str()))
+    }
+
+    /// The id of the master a letter of the tab is shown in: its own, else that of its line, else the font's first.
+    pub fn master_at(&self, place: Place) -> Option<&'a str> {
+        let (font, line) = (self.font()?, self.tab()?.lines().get(place.line)?);
+        let known = |id: &&str| font.master(id).is_ok();
+        let own = line.own.get(&place.letter).map(String::as_str).filter(known);
+        own.or(line.master.as_deref().filter(known)).or_else(|| font.masters.first().map(|master| master.id.as_str()))
+    }
+
+    /// The id of the master that the two letters at a cursor share; where there is only one letter, that one's. `None` between
+    /// two masters: kerning belongs to one.
+    pub fn master_beside(&self, caret: Caret) -> Option<&'a str> {
+        let at = |letter| self.tab()?.letter(Place { line: caret.line, letter }).and_then(|_| self.master_at(Place { line: caret.line, letter }));
+        match (caret.at.checked_sub(1).and_then(at), at(caret.at)) {
+            (Some(before), Some(after)) => (before == after).then_some(before),
+            (one, other) => one.or(other).or_else(|| self.master()),
+        }
     }
 
     /// The id of the layer of the open letter that is worked on: the one chosen with [`Tab::open_drawing`] while

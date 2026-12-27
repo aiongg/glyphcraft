@@ -6,7 +6,7 @@ use glyphcraft_kit::engine::model::attach::used_glyph;
 use glyphcraft_kit::engine::model::{Font, Glyph, Shape};
 use glyphcraft_kit::{Cx, Value, plain};
 
-/// The most sentences about removed glyphs that are shown.
+/// The most warnings that are shown.
 const SAID: usize = 3;
 
 /// The glyphs a row or menu acts on: the selected ones, in the Glyphs view or in the text, else the open letter of the tab.
@@ -19,19 +19,28 @@ pub fn targets(cx: &Cx<'_>) -> Vec<String> {
     }
 }
 
+/// A warning of the engine as a sentence: a capital in front, and no marks around the names.
+pub fn sentence(words: &str) -> String {
+    let words = words.replace('`', "");
+    let mut letters = words.chars();
+    letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
+}
+
+/// The warnings in the answer of a command, the first few, for the foot of the window.
+pub fn warned(answer: &Value) -> Option<String> {
+    let said: Vec<&str> = answer.get("warnings").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
+    let mut lines: Vec<String> = said.iter().take(SAID).map(|one| sentence(one)).collect();
+    if said.len() > SAID {
+        lines.push(format!("… and {} more", said.len() - SAID));
+    }
+    (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
 /// Removes glyphs with the parameters of `glyph.removeGlyph`. Where a person's own feature code still names one of them, the app
 /// says so.
 pub fn remove(cx: &Cx<'_>, params: Value) {
     cx.work(move |session, _, _| match session.execute("glyph.removeGlyph", &params) {
-        Ok(answer) => {
-            let said: Vec<&str> = answer.get("warnings").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
-            let more = said.len().saturating_sub(SAID);
-            let mut words = said.into_iter().take(SAID).map(|one| one.replace('`', "")).collect::<Vec<_>>().join("\n");
-            if more > 0 {
-                words.push_str(&format!("\n… and {more} more"));
-            }
-            (!words.is_empty()).then_some(words)
-        }
+        Ok(answer) => warned(&answer),
         Err(e) => Some(plain(&e)),
     });
 }

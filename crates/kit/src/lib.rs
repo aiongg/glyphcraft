@@ -31,7 +31,7 @@ pub mod skeleton;
 pub mod theme;
 pub mod times;
 
-pub use cx::{Ask, Cx, FilePick, plain, sentence};
+pub use cx::{Ask, Cx, FilePick, TWO_MASTERS, plain, sentence};
 
 /// A line that is dragged by its blue edge onto another tab: the tab it is in, and its place there.
 #[derive(Clone, Copy, Debug, PartialEq)]

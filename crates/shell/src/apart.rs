@@ -3,9 +3,10 @@
 //! finds them in its input as `Event::Cut`, `Copy` and `Paste` while `controls::keys_free`.
 
 use craft::ui::runtime::commands::{FireSource, Fired};
+use craft::ui::runtime::focus::focused_rec;
 use craft::ui::runtime::keys::unclaimed_events;
 use craft::ui::runtime::windows::WindowHost;
-use egui::{Event, Ui, ViewportCommand, ViewportId};
+use egui::{Context, Event, Ui, ViewportCommand, ViewportId};
 use glyphcraft_kit::controls::paste_asked;
 
 use crate::app::App;
@@ -24,6 +25,21 @@ pub fn hand_over(ui: &Ui, clips: &mut Clips) {
     let events: Vec<Event> = clips.extract_if(.., |(at, _)| *at == here).map(|(_, event)| event).collect();
     if !events.is_empty() {
         ui.input_mut(|input| input.events.extend(events));
+    }
+}
+
+/// Whether someone types in a field that is egui's and not craft's, such as the name of a tab. A field of craft keeps its keys,
+/// and gives Undo to the font once it has no step of its own; craft gives the keys of any other field to the menus as well.
+pub fn plain_field(ctx: &Context) -> bool {
+    focused_rec(ctx).is_some_and(|at| at.stop.host && at.stop.text)
+}
+
+/// Notes whether a plain field has the keys of this window, after its content is drawn.
+pub fn note_field(ui: &Ui, fields: &mut Vec<ViewportId>) {
+    let here = ui.ctx().viewport_id();
+    fields.retain(|at| *at != here);
+    if plain_field(ui.ctx()) {
+        fields.push(here);
     }
 }
 

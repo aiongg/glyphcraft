@@ -197,7 +197,11 @@ fn read(p: &Params, font: &Font) -> Result<Read> {
 /// Writes `list` back to the addressed layer as one undo step and returns the command's result.
 fn write(s: &mut Session, p: &Params, label: &str, r: &Read, list: &[PsHint], mut out: Value) -> Result<Value> {
     s.edit(label, |font| r.target.edit_layer(font, |l| set_ps_hints(l, list).map_err(|e| p.bad(e.to_string()))))?;
+    let unread = hints_from_elsewhere(s.font()?, r)?;
     if let Some(m) = out.as_object_mut() {
+        if let (Some(unread), Some(Value::Array(warnings))) = (unread, m.get_mut("warnings")) {
+            warnings.push(json!(unread));
+        }
         let mut selection = r.target.to_json();
         // The hints it worked on are the ones selected.
         if let (Some(selection), Some(hints)) = (selection.as_object_mut(), m.get("hints")) {
@@ -206,6 +210,26 @@ fn write(s: &mut Session, p: &Params, label: &str, r: &Read, list: &[PsHint], mu
         m.insert("selection".into(), selection);
     }
     Ok(out)
+}
+
+/// What to say where the export takes the glyph's hints from another master than the one that was hinted.
+fn hints_from_elsewhere(font: &Font, r: &Read) -> Result<Option<String>> {
+    let res = r.target.resolve(font)?;
+    if !res.layer.is_master_layer() || !has_ps_hints(res.layer) {
+        return Ok(None);
+    }
+    // The query says so where the settings cannot be read.
+    let Ok(settings) = HintSettings::for_master(font, &res.layer.master) else { return Ok(None) };
+    let from = ps_hint_layer(font, res.glyph, &settings, res.layer).filter(|from| from.id != res.layer.id);
+    let name = |id: &str| font.master(id).map_or_else(|_| id.to_string(), |m| font.master_label(m).to_string());
+    Ok(from.map(|from| {
+        format!(
+            "every master of `{}` is exported with the hints of {}, so these in {} do nothing",
+            res.glyph.name,
+            name(&from.master),
+            name(&res.layer.master)
+        )
+    }))
 }
 
 /// A `[path, node]` value as a node reference, unchecked.
