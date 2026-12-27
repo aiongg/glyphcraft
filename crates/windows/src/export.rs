@@ -33,6 +33,8 @@ const PROBLEMS_HIGH: f32 = 112.0;
 struct Outcome {
     done: bool,
     refused: Option<String>,
+    /// The folder chosen in the file window.
+    folder: Option<String>,
 }
 
 pub struct Export {
@@ -577,6 +579,9 @@ impl Part for Export {
             *self = Export { of: Some(doc.id), page: self.page, ..Export::default() };
         }
         self.fill(ui, cx);
+        if let Some(folder) = self.outcome.borrow_mut().folder.take() {
+            self.folder = folder;
+        }
         if std::mem::take(&mut self.outcome.borrow_mut().done) {
             cx.close("22.2.1");
         }
@@ -636,15 +641,22 @@ impl Part for Export {
                         if let Some(folder) = text(ui, "Folder", &self.folder, true, width) {
                             self.folder = folder;
                         }
+                        if button(ui, "Choose…") {
+                            let outcome = Rc::clone(&self.outcome);
+                            cx.pick_folder("Export Folder", move |_, path| {
+                                outcome.borrow_mut().folder = Some(path.display().to_string());
+                                None
+                            });
+                        }
                     });
                 });
                 if let Some(words) = self.outcome.borrow().refused.clone() {
                     ui.add(egui::Label::new(egui::RichText::new(words).color(Look::of(ui).bad)).wrap());
                 }
                 if !self.without.is_empty() {
-                    let names: Vec<&str> = self.without.iter().map(String::as_str).collect();
+                    let names = self.without.iter().cloned().collect::<Vec<_>>().join(", ");
                     ui.horizontal(|ui| {
-                        quiet(ui, &format!("Left out: {}", names.join(", ")));
+                        quiet(ui, &format!("Left out: {names}"));
                         if button(ui, "Put Back") {
                             self.without.clear();
                         }
