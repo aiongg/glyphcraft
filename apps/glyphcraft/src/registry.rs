@@ -22,6 +22,7 @@ pub fn registry() -> Registry {
     registry.parts.extend(glyphcraft_windows::PARTS);
     registry.bars.extend(glyphcraft_bars::BARS);
     registry.rows.extend(glyphcraft_canvas::ROWS);
+    registry.rows.extend(glyphcraft_windows::ROWS);
     registry.rows.extend(glyphcraft_canvas::edit::ROWS);
     registry.rows.extend(glyphcraft_glyphs::ROWS);
     for row in registry.rows.iter().map(|def| def.row).chain(registry.on_at_start.iter().copied()) {

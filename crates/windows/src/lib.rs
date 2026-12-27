@@ -3,8 +3,11 @@
 
 mod export;
 mod opened;
+mod rows;
 
 use glyphcraft_kit::PartDef;
+
+pub use rows::ROWS;
 
 /// The windows by their numbers. One that is missing here shows the names of its rows.
 pub const PARTS: &[PartDef] = &[PartDef::new("22.2.1", || Box::<export::Export>::default())];
