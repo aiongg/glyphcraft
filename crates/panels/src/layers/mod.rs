@@ -176,7 +176,7 @@ impl Layers {
             let glyphs = chosen(cx);
             match act {
                 Act::CopyHere(_) => cx.run("edit.copyLayerToLayer", json!({"glyphs": *glyphs, "from": from, "to": to, "whole": true})),
-                Act::Calculate { width, .. } => cx.run("layers.reInterpolate", json!({"glyphs": *glyphs, "layer": from, "metricsOnly": width})),
+                Act::Calculate { width, .. } => calculate(cx, json!({"glyphs": *glyphs, "layer": from}), width, false),
                 _ => {}
             }
             return;
@@ -197,11 +197,7 @@ impl Layers {
             Act::Eye(layer, on) => cx.run("layers.toggleVisibility", json!({"glyphs": [glyph], "layer": layer, "visible": on})),
             Act::CopyHere(from) => cx.run("edit.copyLayerToLayer", json!({"glyphs": [glyph], "from": from, "to": here.master, "whole": true})),
             Act::Calculate { layer, width, version } => {
-                let mut params = json!({"glyph": glyph, "layer": layer, "metricsOnly": width});
-                if let Some(params) = params.as_object_mut().filter(|_| version) {
-                    params.insert("location".to_owned(), json!({}));
-                }
-                cx.run("layers.reInterpolate", params);
+                calculate(cx, json!({"glyph": glyph, "layer": layer}), width, version);
             }
             Act::Color(layer, on) => {
                 cx.run(if on { "layer.convertToColor" } else { "layers.clearColor" }, json!({"glyph": glyph, "layer": layer}));
@@ -292,6 +288,19 @@ fn heading_buttons(ui: &mut Ui, here: Option<&Here<'_>>, picked: bool, acts: &mu
     if icon_button(ui, "trash", "Delete", picked) {
         acts.push(Act::DeletePicked);
     }
+}
+
+/// Calculates the drawing `of` a layer from the others, or only its width. A version has no place of its own and takes its master's.
+fn calculate(cx: &Cx<'_>, mut of: Value, width: bool, version: bool) {
+    if let Some(params) = of.as_object_mut() {
+        if width {
+            params.insert("metricsOnly".to_owned(), json!(true));
+        }
+        if version {
+            params.insert("location".to_owned(), json!({}));
+        }
+    }
+    cx.run("layers.reInterpolate", of);
 }
 
 /// Shows the open letter in `master` and opens the drawing `layer` of the letter.
