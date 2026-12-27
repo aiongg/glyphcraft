@@ -14,6 +14,7 @@
 //! | `app.mac-menus` | the menu bar a Mac would show, as text |
 //! | `app.menu-rows` | every row of the menu bar: `none` when nobody has built it, `gray` with its reason, or `on` |
 //! | `app.drawing` | the open letter: width, nodes, components, anchors, guides and what is selected, for scripts that try the tools |
+//! | `app.times` | how long each part of the window took since the last call: `[name, times it ran, ms in the middle run, ms in the longest]` |
 //! | `app.state` | the tab, the tool, what is open and what the app says |
 
 use std::collections::HashSet;
@@ -183,6 +184,14 @@ fn own(app: &mut App, method: &str, params: &Value) -> Result<Value, String> {
             app.root.mode = if dark { ModeChoice::Dark } else { ModeChoice::Light };
         }
         "app.drawing" => return app.read(|cx| drawing(cx)).ok_or_else(|| "no letter is open".to_owned()),
+        "app.times" => {
+            let ms = |took: std::time::Duration| (took.as_secs_f64() * 1e5).round() / 100.0;
+            let row = |(name, runs): (&str, Vec<std::time::Duration>)| {
+                let at = |place: usize| runs.get(place).copied().map_or(0.0, ms);
+                json!([name, runs.len(), at(runs.len() / 2), at(runs.len().saturating_sub(1))])
+            };
+            return Ok(glyphcraft_kit::times::take().into_iter().map(row).collect());
+        }
         "app.state" => {
             let tab = match app.window.stand.front {
                 Front::Glyphs => Value::Null,

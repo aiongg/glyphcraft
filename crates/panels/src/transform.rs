@@ -300,7 +300,7 @@ fn move_by(cx: &Cx<'_>, target: Option<&Target<'_>>, dx: f64, dy: f64) {
             let Some(target) = target else { return };
             let mut params = with(target.params(cx), json!({"dx": dx, "dy": dy}));
             if !chosen {
-                let all = match &layer.background {
+                let all = match &layer.info.background {
                     Some(back) if cx.in_background() => everything(&back.shapes, &back.anchors),
                     None if cx.in_background() => return,
                     _ => everything(&layer.shapes, &layer.anchors),
