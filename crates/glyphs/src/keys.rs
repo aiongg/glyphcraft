@@ -28,6 +28,7 @@ impl Glyphs {
                 Event::Text(text) => self.word(&text, now, cx, list),
                 Event::Copy => menu::copy(cx, ui.ctx(), &targets(cx)),
                 Event::Cut => menu::cut(cx, ui.ctx(), targets(cx)),
+                Event::Paste(text) if self.special.take().is_some() => menu::paste_special(Some(text), cx),
                 Event::Paste(text) => menu::paste(text, cx),
                 _ => {}
             }

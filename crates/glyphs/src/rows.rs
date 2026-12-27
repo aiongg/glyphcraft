@@ -1,7 +1,10 @@
 //! The rows of the menu bar that act on the Glyphs view and its selected glyphs.
 
+use glyphcraft_kit::engine::model::{Font, Shape};
+use glyphcraft_kit::state::Question;
 use glyphcraft_kit::{Cx, RowDef, RowState, json};
 use glyphcraft_widgets::acting::{other_users, targets};
+use glyphcraft_widgets::composite;
 
 /// Removes the glyphs. Where a glyph that stays is built of one of them, the dialog asks what becomes of those parts.
 /// Metrics keys that point at a removed glyph are cleared; the numbers stay.
@@ -14,6 +17,30 @@ pub(crate) fn delete(cx: &Cx<'_>, names: Vec<String>) {
         cx.run("glyph.removeGlyph", json!({ "glyphs": names, "metricsKeys": "dissolve" }));
     } else {
         cx.open("23.2.6");
+    }
+}
+
+/// Whether a person drew in `layer` of the glyph: it holds more than components, and it can be changed.
+fn is_drawn(font: &Font, name: &str, layer: &str) -> bool {
+    let Some(glyph) = font.glyph(name).filter(|glyph| !glyph.info.locked) else { return false };
+    let layer = glyph.layers.iter().find(|own| own.id == layer);
+    layer.is_some_and(|layer| layer.shapes.iter().any(|shape| !matches!(shape, Shape::Component(_))))
+}
+
+/// Builds the glyphs of their parts in the master in view. Where that replaces a drawing, the dialog asks first, once for all.
+fn create_composite(cx: &Cx<'_>) {
+    let (Some(font), Some(layer)) = (cx.font(), cx.layer()) else { return };
+    let glyphs = targets(cx);
+    if glyphs.is_empty() {
+        return;
+    }
+    let names: Vec<String> = glyphs.iter().filter(|name| is_drawn(font, name, layer)).cloned().collect();
+    let params = json!({ "glyphs": glyphs, "layer": layer });
+    if names.is_empty() {
+        composite::build(cx, params);
+    } else {
+        cx.desk(move |_, stand| stand.question = Some(Question { command: composite::COMMAND, params, names }));
+        cx.open("23.2.10");
     }
 }
 
@@ -57,6 +84,15 @@ fn wish(cx: &Cx<'_>, row: &'static str) {
     cx.desk(move |_, stand| stand.overview.wish = Some(row));
 }
 
+/// The Glyphs view gets the text of the clipboard for the dialog. A tab has no part that does; there it is pasted into the dialog.
+fn paste_special(cx: &Cx<'_>) {
+    if cx.tab().is_none() {
+        wish(cx, "edit.paste-special");
+    } else {
+        cx.open("23.2.11");
+    }
+}
+
 fn run_on(cx: &Cx<'_>, command: &'static str) {
     let glyphs = targets(cx);
     if glyphs.is_empty() {
@@ -76,6 +112,7 @@ pub const ROWS: &[RowDef] = &[
     RowDef::new("edit.cut", |cx| wish(cx, "edit.cut")).when(picked_in_glyphs),
     RowDef::new("edit.copy", |cx| wish(cx, "edit.copy")).when(picked_in_glyphs),
     RowDef::new("edit.paste", |cx| wish(cx, "edit.paste")).when(in_glyphs),
+    RowDef::new("edit.paste-special", paste_special).when(has_font),
     RowDef::new("edit.select-all", |cx| wish(cx, "edit.select-all")).when(in_glyphs),
     RowDef::new("edit.deselect-all", |cx| cx.desk(|_, stand| stand.picked.clear())).when(picked_in_glyphs),
     RowDef::new("edit.find-glyph", |cx| wish(cx, "edit.find-glyph")).when(in_glyphs),
@@ -83,6 +120,7 @@ pub const ROWS: &[RowDef] = &[
     RowDef::new("glyph.duplicate", |cx| run_on(cx, "glyph.duplicateGlyph")).when(has_targets),
     RowDef::new("glyph.delete-glyph", |cx| delete(cx, targets(cx))).when(picked_in_glyphs),
     RowDef::new("glyph.update-glyph-info", |cx| run_on(cx, "glyph.updateGlyphInfo")).when(has_targets),
+    RowDef::new("glyph.create-composite", create_composite).when(has_targets),
     RowDef::new("glyph.decompose", |cx| run_on(cx, "glyph.decomposeGlyph")).when(has_targets),
     RowDef::new("glyph.set-anchors", |cx| run_on(cx, "glyph.setAnchors")).when(has_targets),
     RowDef::new("glyph.reset-anchors", |cx| run_on(cx, "glyph.resetAnchors")).when(has_targets),

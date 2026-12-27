@@ -7,10 +7,11 @@ use glyphcraft_kit::{Cx, RowDef, RowState, Tool, Value, json, plain};
 use glyphcraft_tools::selection::select_all;
 use glyphcraft_tools::{Scene, Selection};
 
-pub const ROWS: [RowDef; 6] = [
+pub const ROWS: [RowDef; 7] = [
     RowDef::new("edit.cut", |cx| wish(cx, "edit.cut")).when(selected),
     RowDef::new("edit.copy", |cx| wish(cx, "edit.copy")).when(in_letter),
     RowDef::new("edit.paste", |cx| wish(cx, "edit.paste")).when(in_letter),
+    RowDef::new("edit.paste-after", |cx| wish(cx, "edit.paste-after")).when(in_letter),
     RowDef::new("edit.delete", |cx| wish(cx, "edit.delete")).when(in_letter),
     RowDef::new("edit.select-all", |cx| wish(cx, "edit.select-all")).when(in_letter),
     RowDef::new("edit.deselect-all", |cx| wish(cx, "edit.deselect-all")).when(selected),
@@ -60,8 +61,13 @@ impl Letter<'_> {
         Ok(answer.get("json").and_then(Value::as_str).map(str::to_owned))
     }
 
-    /// Adds what the text of the clipboard holds. What came in is selected.
-    pub fn paste(&self, session: &mut Session, now: &Selection, text: &str) -> Result<Option<Selection>, String> {
+    /// Adds what the text of the clipboard holds. What came in is selected. `after`: a copied glyph comes to the right of the
+    /// letter, which gets wider.
+    pub fn paste(&self, session: &mut Session, now: &Selection, text: &str, after: bool) -> Result<Option<Selection>, String> {
+        if after {
+            let params = json!({ "glyph": self.glyph, "layer": self.layer, "text": text });
+            return session.execute("edit.pasteAfter", &params).map(|_| None).map_err(|e| plain(&e));
+        }
         let Some(targets) = self.scene(session).map(|scene| now.targets(&scene)) else { return Ok(None) };
         let mut question = json!({ "text": text, "front": "canvas", "editedGlyph": self.glyph, "master": self.master, "points": targets.get("points"), "targets": targets });
         if let Some(map) = question.as_object_mut() {
