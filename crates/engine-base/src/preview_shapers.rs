@@ -64,6 +64,11 @@ pub fn shaper(s: &mut Session, place: &PreviewPlace) -> Result<std::result::Resu
     kept_or_built(s, place, false)
 }
 
+/// The shaper of the active document's full preview font (`GSUB` and `GPOS`) at `place`, as Text Preview shapes.
+pub fn full_shaper(s: &mut Session, place: &PreviewPlace) -> Result<std::result::Result<Arc<PreviewShaper>, String>> {
+    kept_or_built(s, place, true)
+}
+
 pub fn kept_or_built(s: &mut Session, place: &PreviewPlace, full: bool) -> Result<std::result::Result<Arc<PreviewShaper>, String>> {
     let doc = s.doc()?;
     let key: Key = (doc.id, doc.revision, s.includes_seen(doc).key, place.clone(), full);

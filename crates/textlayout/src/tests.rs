@@ -437,9 +437,9 @@ fn a_prefix_reads_the_first_items_only() {
     assert!(parse_prefix(&map, &format!("A{bad}"), 2).is_err());
 }
 
-/// In right-to-left text, cursive attachment puts each glyph's `entry` anchor on the `exit`
-/// anchor of the glyph before it, replacing the kerning between them, and the rises add up
-/// along the chain; left-to-right text and layouts without the option are not attached.
+/// Cursive attachment puts each glyph's `entry` anchor on the `exit` anchor of the glyph before it, with the kerning of the
+/// two on top, and the rises add up along the chain. Glyphs of a left-to-right script leave the first one on the baseline
+/// whichever way the text runs, as their lookup in the exported font does.
 #[test]
 fn cursive_attachment_joins_entry_to_exit_in_right_to_left_text() {
     let mut f = font();
@@ -456,8 +456,9 @@ fn cursive_attachment_joins_entry_to_exit_in_right_to_left_text() {
     let options = Options { direction: Direction::Rtl, cursive: true, ..Options::default() };
     let l = layout(&f, "m01", &t, &options).unwrap();
     let (a, b, c) = (&l.placed[0], &l.placed[1], &l.placed[2]);
-    // Each entry anchor lands on the exit anchor before it.
-    assert_eq!((a.x + 50.0, a.y + 100.0), (b.x + 550.0, b.y + 300.0));
+    // Each entry anchor lands on the exit anchor before it; the kerning closes the first pair by 40.
+    assert_eq!((a.x + 50.0 + 40.0, a.y + 100.0), (b.x + 550.0, b.y + 300.0));
+    assert_eq!(b.kern, -40.0);
     assert_eq!((b.x + 20.0, b.y + 120.0), (c.x + 580.0, c.y + 100.0));
     assert!(b.cursive && c.cursive && !a.cursive);
     assert_eq!(b.y, -200.0, "the rise follows the anchors");
@@ -465,8 +466,51 @@ fn cursive_attachment_joins_entry_to_exit_in_right_to_left_text() {
 
     let plain = layout(&f, "m01", &t, &Options { direction: Direction::Rtl, ..Options::default() }).unwrap();
     assert_eq!(plain.placed[1].kern, -40.0, "without the option the pair is kerned");
-    let ltr = layout(&f, "m01", &t, &Options { cursive: true, ..Options::default() }).unwrap();
-    assert!(ltr.placed.iter().all(|p| !p.cursive && p.y == 0.0), "left-to-right text is not attached");
+}
+
+/// What HarfBuzz makes of the exported font, glyph by glyph: letters left to right with kerning at a join, an accent between
+/// two letters, a pair of anchors with a suffix, one that states its direction, and right-to-left letters, whose last one
+/// stands on the baseline.
+#[test]
+fn the_line_joins_letters_where_the_exported_font_does() {
+    let mut f = Font::new("Test");
+    let glyphs: [(&str, Option<u32>, &[(&str, f64, f64)]); 9] = [
+        ("a", None, &[("exit", 520.0, 100.0)]),
+        ("b", None, &[("entry", 30.0, 0.0), ("exit", 560.0, 220.0)]),
+        ("c", None, &[("entry", -20.0, 50.0), ("exit", 610.0, -40.0)]),
+        ("e", None, &[("entry.1", 10.0, 300.0), ("exit.1", 500.0, 310.0)]),
+        ("f", None, &[("entry.1", 40.0, 10.0), ("exit", 555.0, 77.0)]),
+        ("g", None, &[("entry.RTL", 500.0, 10.0), ("exit.RTL", 20.0, 60.0)]),
+        ("beh-ar", Some(0x628), &[("entry", 540.0, 10.0), ("exit", 10.0, 120.0)]),
+        ("reh-ar", Some(0x631), &[("entry", 580.0, -30.0), ("exit", 25.0, -90.0)]),
+        ("acutecomb", Some(0x301), &[]),
+    ];
+    for (name, code, anchors) in glyphs {
+        if let Some(code) = code {
+            f.add_glyph(name, vec![code], if name == "acutecomb" { 0.0 } else { 600.0 }).unwrap();
+        }
+        for (anchor, x, y) in anchors {
+            f.glyph_mut(name).unwrap().layers[0].anchors.push(glyphcraft_model::Anchor::new(*anchor, *x, *y));
+        }
+    }
+    kern(&mut f, Direction::Ltr, "a", "b", -40.0);
+    kern(&mut f, Direction::Ltr, "b", "c", 25.0);
+    kern(&mut f, Direction::Rtl, "beh-ar", "reh-ar", -35.0);
+    let at = |text: &[&str], direction: Direction| -> Vec<(f64, f64)> {
+        let mut t = Text::new();
+        t.insert(0, text.iter().map(|g| Item::glyph(g)).collect()).unwrap();
+        let options = Options { direction, cursive: true, ..Options::default() };
+        layout(&f, "m01", &t, &options).unwrap().placed.iter().map(|p| (p.x, p.y)).collect()
+    };
+    let ltr = Direction::Ltr;
+    assert_eq!(at(&["a", "b", "c", "a"], ltr), [(0.0, 0.0), (450.0, 100.0), (1055.0, 270.0), (1655.0, 0.0)]);
+    let accented = at(&["a", "acutecomb", "b"], ltr);
+    assert_eq!((accented[0], accented[2]), ((0.0, 0.0), (450.0, 100.0)));
+    assert_eq!(at(&["e", "f", "a"], ltr)[1..], [(460.0, 300.0), (1060.0, 0.0)], "`a` has no entry");
+    assert_eq!(at(&["g", "g"], ltr), [(0.0, -50.0), (-480.0, 0.0)]);
+    let rtl = at(&["beh-ar", "reh-ar", "beh-ar"], Direction::Rtl);
+    let from = rtl[2];
+    assert_eq!(rtl.iter().map(|p| (p.0 - from.0, p.1)).collect::<Vec<_>>(), [(1050.0, -50.0), (515.0, 100.0), (0.0, 0.0)]);
 }
 
 #[test]
@@ -780,7 +824,8 @@ fn cursive_attachment_follows_the_run_in_mixed_lines() {
         let (alef, bet) = (&l.placed[3], &l.placed[4]);
         assert!(bet.cursive, "{direction:?}");
         assert_eq!((alef.x + 20.0, alef.y + 100.0), (bet.x + 400.0, bet.y + 50.0), "exit meets entry, {direction:?}");
-        assert!(!l.placed[1].cursive && l.placed[1].x == l.placed[0].x + 600.0, "a b stand by their advances, {direction:?}");
+        assert_eq!((alef.y, bet.y), (-50.0, 0.0), "the last letter stands on the baseline, {direction:?}");
+        assert_eq!((l.placed[1].x, l.placed[1].y), (l.placed[0].x + 585.0, 30.0), "a b join left to right, {direction:?}");
     }
 }
 
