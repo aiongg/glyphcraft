@@ -133,7 +133,7 @@ fn cell_marks(s: &mut Session, v: &Value) -> Result<Value> {
             badges.push("missingInMaster");
         }
         // A glyph no edit touched is the very one the saved font has.
-        if saved.glyph(name).is_none_or(|was| !std::ptr::eq(was, glyph) && was != glyph) {
+        if saved.glyph(name).is_none_or(|was| !Arc::ptr_eq(was, glyph) && was != glyph) {
             badges.push("unsaved");
         }
         cells.push(json!({

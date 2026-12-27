@@ -58,7 +58,7 @@ pub(crate) fn warning(font: &Font, exported: &HashSet<&str>, renamed: &BTreeMap<
         }
         let groups = |position: Position| {
             let mut out = Groups::default();
-            for glyph in &font.glyphs {
+            for glyph in font.glyphs.iter() {
                 if let Some(group) = facing(direction, position).of(&glyph.kern_groups) {
                     out.all.insert(group);
                     if is_exported(&glyph.name) {
