@@ -592,6 +592,36 @@ impl<'a> LayerInput<'a> {
     pub(crate) fn finite(&self) -> impl Iterator<Item = &contour::Contour<'a>> {
         self.contours.iter().filter(|c| c.finite)
     }
+
+    /// The path of `c` in the other sources of the glyph, where it has the same nodes.
+    pub(crate) fn same_path(&self, c: &contour::Contour<'_>) -> Vec<&'a glyphcraft_model::Path> {
+        let others = self.glyph.layers.iter().filter(|layer| layer.id != self.layer.id && layer.is_source_layer());
+        let path = |layer: &'a Layer| match layer.shapes.get(c.shape) {
+            Some(glyphcraft_model::Shape::Path(path)) => Some(path),
+            _ => None,
+        };
+        others.filter_map(path).filter(|path| path.same_structure(c.path)).collect()
+    }
+}
+
+/// The most an outline turns, in radians, where it runs straight on through nodes on one spot: about 10°, which rounding short
+/// handles to the grid can add up to.
+const STRAIGHT_ON: f64 = 0.18;
+
+/// Whether `seg`, which has no length, lies between two smooth nodes where the outline runs straight on.
+pub(crate) fn runs_on(c: &contour::Contour<'_>, seg: &contour::Seg) -> bool {
+    let smooth = |node: usize| c.path.nodes.get(node).is_some_and(|node| node.smooth);
+    let (Some((before, _)), Some((_, after))) = (c.joint(seg.start), c.joint(seg.end)) else { return false };
+    let (Some(arrive), Some(leave)) = (before.end_dir(), after.start_dir()) else { return false };
+    smooth(seg.start) && smooth(seg.end) && contour::angle_between(arrive, leave) < STRAIGHT_ON
+}
+
+/// Whether the segment `seg` of `c` has a length in one of the paths `others`, which have the same nodes.
+pub(crate) fn long_in(others: &[&glyphcraft_model::Path], c: &contour::Contour<'_>, seg: &contour::Seg) -> bool {
+    others.iter().any(|other| {
+        let at = |node: usize| Some(other.nodes.get(c.path.counterpart(node, other)?)?.point());
+        at(seg.start).is_some_and(|from| seg.ctrl.iter().map(|(node, _)| *node).chain([seg.end]).filter_map(at).any(|to| to != from))
+    })
 }
 
 thread_local! {
