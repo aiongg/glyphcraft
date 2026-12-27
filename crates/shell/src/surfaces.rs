@@ -148,7 +148,7 @@ fn undo_unfocused(ui: &Ui, cx: &Cx<'_>) {
 
 /// `true` when it was closed.
 fn window(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
-    let Split { window, registry, cx } = part;
+    let Split { window, registry, cx, .. } = part;
     let shown = ViewportWindow::new(surface.name).kind(ViewportWindowKind::App).overlay(|overlay| overlay.size(WINDOW).min_size(WINDOW_LEAST)).show(
         ui,
         |ui, _| {
@@ -173,7 +173,7 @@ fn window(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
 }
 
 fn dialog(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
-    let Split { window, registry, cx } = part;
+    let Split { window, registry, cx, .. } = part;
     let buttons = surface.entries.first().map(|entry| list::buttons(entry)).unwrap_or_default();
     let role = |label: &str, strong: bool| match label {
         "Cancel" => DialogRole::Cancel,
