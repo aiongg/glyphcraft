@@ -210,8 +210,9 @@ accent that sat too high: the difference in position, size, slant, angle and axi
 `component.sameChangeGlyphs` lists the glyphs that have the component in the same place.
 
 - The font keeps no time at which a glyph was opened. *Before* goes back through Undo: to where the
-  component came into the glyph, or to the last step that changed it in another glyph as well.
-  `undoSteps` says it exactly.
+  component came into the glyph, or to the last step that changed it in another glyph as well. A
+  glyph that has had a part of the change through an earlier Same Change gets only what was done
+  since. `undoSteps` says it exactly.
 - Without `glyphs`, the glyphs marked Reviewed stay as they are; the changed ones are marked To Review.
 - What can't be changed is named in `skipped`. A command that fails changes nothing, and one undo step
   takes all back.

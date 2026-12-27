@@ -3,7 +3,8 @@
 //!
 //! The change is the difference between the component now and before: position, size, slant, angle and axis values. The
 //! font keeps no time at which a glyph was opened, so *before* goes back through Undo: to where the component came, or to
-//! the last step that changed it in another glyph as well, such as an earlier Same Change. `undoSteps` says it exactly.
+//! the last step that changed it in another glyph as well. A glyph that has had a part of the change through an earlier Same
+//! Change gets only what was done since. `undoSteps` says it exactly.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -26,7 +27,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "List Glyphs for Same Change",
             [],
             None,
-            "{glyph: name, component?: index (default the layer's only component), master?: id | name | index (default the first master), undoSteps?: integer (what was done to the component in that many last undo steps; default: since it came into the glyph, or since it was last changed in another glyph as well)} the other glyphs that have the component of the glyph in the same place, for component.sameChange → {component: base glyph, changed: bool, glyphs: [{glyph, component: index, reviewed: bool, problem: string | null (why it can't be changed)}]}",
+            "{glyph: name, component?: index (default the layer's only component), master?: id | name | index (default the first master), undoSteps?: integer (what was done to the component in that many last undo steps; default: since it came into the glyph, or since it was last changed in another glyph as well; a glyph that has had a part of the change through an earlier component.sameChange gets only what was done since)} the other glyphs that have the component of the glyph in the same place, for component.sameChange → {component: base glyph, changed: bool, glyphs: [{glyph, component: index, reviewed: bool, problem: string | null (why it can't be changed)}]}",
             has_doc,
             list
         ),
@@ -47,7 +48,12 @@ pub fn specs() -> Vec<CommandSpec> {
 /// middle are not.
 const NEAR: f64 = 0.2;
 
+const LABEL: &str = "Same Change in Other Glyphs";
+/// Why a glyph is left out that has had all of the change.
+const HAS_IT: &str = "has this change already";
+
 /// The component that was changed, and the font before.
+#[derive(Clone)]
 struct Source {
     glyph: String,
     master: String,
@@ -57,6 +63,32 @@ struct Source {
     at: usize,
     was_at: usize,
     before: Arc<Font>,
+    /// `before` was asked for, and holds for every glyph.
+    exact: bool,
+}
+
+impl Source {
+    /// The change as `glyph` lacks it in `master`: since the last Same Change that reached it there.
+    fn since(&self, doc: &DocState, glyph: &str, master: &str) -> Source {
+        let now = doc.font.glyph(&self.glyph).and_then(|own| component_at(own.layer(&self.master)?, self.at));
+        let mut after = &doc.font;
+        for step in doc.history.undo.iter().rev().take_while(|_| !self.exact) {
+            if Arc::ptr_eq(after, &self.before) {
+                break;
+            }
+            if &*step.label == LABEL
+                && parts_in(&step.font, glyph, master, &self.base)
+                    .zip(parts_in(after, glyph, master, &self.base))
+                    .is_some_and(|(then, now)| differ(&then, &now))
+            {
+                let was = now.and_then(|component| earlier(after, &self.glyph, &self.master, component));
+                // After the step and not before it: it can have changed the component of this glyph in other masters too.
+                return was.map_or_else(|| self.clone(), |(was_at, _)| Source { was_at, before: Arc::clone(after), ..self.clone() });
+            }
+            after = &step.font;
+        }
+        self.clone()
+    }
 }
 
 /// Another glyph with the component in the same place.
@@ -64,6 +96,8 @@ struct Other {
     glyph: String,
     at: usize,
     reviewed: bool,
+    /// The change as this glyph lacks it.
+    since: Source,
 }
 
 /// The component the parameters name.
@@ -91,7 +125,7 @@ fn source(s: &Session, p: &Params) -> Result<Source> {
         }
         None => since_it_came(doc, name, &master, at, component),
     };
-    Ok(Source { glyph: name.to_owned(), master, base: component.glyph.clone(), at, was_at, before })
+    Ok(Source { glyph: name.to_owned(), master, base: component.glyph.clone(), at, was_at, before, exact: steps.is_some() })
 }
 
 fn master_id(p: &Params, font: &Font, given: &Value) -> Result<String> {
@@ -138,31 +172,47 @@ fn stands_alike(one: &Component, other: &Component) -> bool {
     one.transform == other.transform && one.info.smart_values == other.info.smart_values && one.location() == other.location()
 }
 
+/// The components of a layer that show `base`.
+fn of_base<'l>(layer: &'l Layer, base: &str) -> Vec<&'l Component> {
+    let components = layer.shapes.iter().filter_map(|shape| if let Shape::Component(component) = shape { Some(component) } else { None });
+    components.filter(|component| component.glyph == base).collect()
+}
+
+fn parts_in<'f>(font: &'f Font, glyph: &str, master: &str, base: &str) -> Option<Vec<&'f Component>> {
+    Some(of_base(font.glyph(glyph)?.layer(master)?, base))
+}
+
+/// Whether one of the same components stands another way.
+fn differ(then: &[&Component], now: &[&Component]) -> bool {
+    now.len() == then.len() && now.iter().zip(then).any(|(now, then)| !stands_alike(now, then))
+}
+
 /// Whether `base` stands another way after a step in a glyph that is not `own`.
 fn changed_elsewhere(before: &Font, after: &Font, own: &str, base: &str) -> bool {
-    let of_base = |layer: &Layer| -> Vec<Component> {
-        let components = layer.shapes.iter().filter_map(|shape| if let Shape::Component(component) = shape { Some(component) } else { None });
-        components.filter(|component| component.glyph == base).cloned().collect()
-    };
     after.glyphs.iter().filter(|glyph| glyph.name != own).any(|now| {
         let Some(then) = before.glyph(&now.name).filter(|then| !Arc::ptr_eq(then, now)) else { return false };
         now.layers.iter().any(|layer| {
             let Some(old) = then.layers.iter().find(|old| old.id == layer.id) else { return false };
-            let (now, then) = (of_base(layer), of_base(old));
-            now.len() == then.len() && now.iter().zip(&then).any(|(now, then)| !stands_alike(now, then))
+            differ(&of_base(old, base), &of_base(layer, base))
         })
     })
 }
 
 /// The other glyphs that have the component where that of `source` was before.
-fn others(font: &Font, source: &Source) -> Result<Vec<Other>> {
+fn others(doc: &DocState, source: &Source) -> Result<Vec<Other>> {
+    let font = &doc.font;
     let Some(place) = place_of_source(source) else { return Ok(Vec::new()) };
     let Some(base) = font.glyph(&source.base).and_then(|base| font.outline_of(base, &source.master).ok()) else { return Ok(Vec::new()) };
     let mut found = Vec::new();
     for glyph in font.glyphs.iter().filter(|glyph| glyph.name != source.glyph) {
         crate::work::check()?;
-        if let Some(at) = in_same_place(font, glyph, source, &base, place) {
-            found.push(Other { glyph: glyph.name.to_string(), at, reviewed: glyph.info.review() == Some(Review::Reviewed) });
+        if glyph.layer(&source.master).is_none_or(|layer| of_base(layer, &source.base).is_empty()) {
+            continue;
+        }
+        let since = source.since(doc, &glyph.name, &source.master);
+        let place = if Arc::ptr_eq(&since.before, &source.before) { Some(place) } else { place_of_source(&since) };
+        if let Some(at) = place.and_then(|place| in_same_place(font, glyph, source, &base, place)) {
+            found.push(Other { glyph: glyph.name.to_string(), at, reviewed: glyph.info.review() == Some(Review::Reviewed), since });
         }
     }
     Ok(found)
@@ -209,11 +259,15 @@ fn list(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("component.sameChangeGlyphs", v)?;
     let source = source(s, &p)?;
     let data = s.glyph_data()?;
-    let font = s.font()?;
+    let doc = s.doc()?;
+    let font = &doc.font;
     let change = Change::in_master(&source, font, &data, &source.master);
     let mut glyphs = Vec::new();
-    for other in others(font, &source)? {
-        let problem = change.as_ref().and_then(|change| change.commands_for(font, &data, &other.glyph, &source.master, other.at).err());
+    for other in others(doc, &source)? {
+        let problem = match Change::in_master(&other.since, font, &data, &source.master) {
+            Some(change) => change.commands_for(font, &data, &other.glyph, &source.master, other.at).err(),
+            None => change.is_some().then(|| HAS_IT.to_owned()),
+        };
         glyphs.push(json!({ "glyph": other.glyph, "component": other.at, "reviewed": other.reviewed, "problem": problem }));
     }
     Ok(json!({ "component": source.base, "changed": change.is_some(), "glyphs": glyphs }))
@@ -226,10 +280,11 @@ fn same_change(s: &mut Session, v: &Value) -> Result<Value> {
     let data = s.glyph_data()?;
     let font = Arc::clone(&s.doc()?.font);
     let wanted = p.opt_glyphs("glyphs", &font)?;
-    let Some(change) = Change::in_master(&source, &font, &data, &source.master) else {
+    if Change::in_master(&source, &font, &data, &source.master).is_none() {
         return Err(p.bad(format!("`{}` was not changed in `{}`", source.base, source.glyph)));
-    };
-    let found = others(&font, &source)?;
+    }
+    let doc = s.doc()?;
+    let found = others(doc, &source)?;
     let mut skipped = Vec::new();
     let mut skip = |glyph: &str, master: &str, problem: String| skipped.push(json!({ "glyph": glyph, "master": master, "problem": problem }));
     let chosen: Vec<&Other> = match &wanted {
@@ -241,15 +296,28 @@ fn same_change(s: &mut Session, v: &Value) -> Result<Value> {
         }
         None => found.iter().filter(|other| !other.reviewed).collect(),
     };
-    let mut jobs: Vec<(String, String, usize, Change)> =
-        chosen.iter().map(|other| (other.glyph.clone(), source.master.clone(), other.at, change.clone())).collect();
+    let mut jobs: Vec<(String, String, usize, Change)> = Vec::new();
+    for other in &chosen {
+        match Change::in_master(&other.since, &font, &data, &source.master) {
+            Some(change) => jobs.push((other.glyph.clone(), source.master.clone(), other.at, change)),
+            None => skip(&other.glyph, &source.master, HAS_IT.to_owned()),
+        }
+    }
     if all_masters && !chosen.is_empty() {
         for master in font.masters.iter().filter(|master| master.id != source.master) {
-            let own = Change::in_master(&source, &font, &data, &master.id);
-            let first = own.is_none().then_some((source.glyph.as_str(), source.at));
-            for (glyph, at) in chosen.iter().map(|other| (other.glyph.as_str(), other.at)).chain(first) {
+            let first = (source.glyph.as_str(), source.at);
+            for (glyph, at) in chosen.iter().map(|other| (other.glyph.as_str(), other.at)).chain([first]) {
+                let since = source.since(doc, glyph, &master.id);
+                let own = Change::in_master(&since, &font, &data, &master.id);
+                if own.is_some() && glyph == source.glyph {
+                    continue;
+                }
+                let Some(change) = own.or_else(|| Change::in_master(&since, &font, &data, &source.master)) else {
+                    skip(glyph, &master.id, HAS_IT.to_owned());
+                    continue;
+                };
                 match font.glyph(glyph).and_then(|glyph| alike(glyph.layer(&master.id)?, &source.base, at)) {
-                    Some(at) => jobs.push((glyph.to_owned(), master.id.clone(), at, own.as_ref().unwrap_or(&change).clone())),
+                    Some(at) => jobs.push((glyph.to_owned(), master.id.clone(), at, change)),
                     None => skip(glyph, &master.id, format!("has no {} there", source.base)),
                 }
             }
@@ -269,7 +337,7 @@ fn same_change(s: &mut Session, v: &Value) -> Result<Value> {
         }
     }
     if !changed.is_empty() {
-        s.one_step("Same Change in Other Glyphs", |s| {
+        s.one_step(LABEL, |s| {
             for (glyph, own) in &commands {
                 for (command, params) in own {
                     s.execute(command, params).map_err(|e| p.bad(format!("`{glyph}`: {e}")))?;

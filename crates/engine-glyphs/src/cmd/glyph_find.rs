@@ -4,12 +4,12 @@
 //! of them names a glyph, that is `typed`. Then the glyphs of the font and those of the glyph data are searched, by their
 //! names and by what they are in plain words (`small a`, `ligature fi`, `alternate g`). When only the last word names
 //! nothing, the search is for that word, and `before` has the glyphs named before it. One word also finds the ideographs
-//! that are read so (`yong`, `nagai`, `영`), after the glyphs it describes and before those it is only a part of the name of.
+//! that are read so (`yong`, `nagai`, `영`), after the glyphs it describes and before those it is only a part of a word of.
 
 use std::collections::{HashMap, HashSet};
 
 use glyphcraft_model::Font;
-use glyphcraft_model::glyphdata::{GlyphData, MAX_QUERY_BYTES, items, parse_code_point_name, readings};
+use glyphcraft_model::glyphdata::{Category, GlyphData, MAX_QUERY_BYTES, items, parse_code_point_name, readings};
 use serde_json::{Value, json};
 
 use super::*;
@@ -140,6 +140,9 @@ fn what(data: &GlyphData, name: &str, codes: &[u32]) -> String {
     if base.contains('_') && !base.starts_with('_') {
         return "Ligature".to_owned();
     }
+    if info.script.is_some_and(|script| script.value == "han") && info.category.as_ref().is_some_and(|category| category.value == Category::Letter) {
+        return "Ideograph".to_owned();
+    }
     info.category.map(|category| first_large(&category.value.as_str().to_lowercase())).unwrap_or_default()
 }
 
@@ -216,17 +219,24 @@ impl Search {
                 return Some((1, form + if name.starts_with(&self.whole) { 0 } else { 2 }));
             }
         }
-        if let Some(left) = self.words(&small, description, when) {
+        let words = self.words(&small, description, when);
+        // `hang` is the beginning of thousands of `hangul`: where a word is also a reading, it has to stand in the description
+        // as it is to come before the ideographs.
+        let whole = || self.read.is_empty() || description.split_whitespace().any(|word| word.to_lowercase() == self.whole_small);
+        if let Some(left) = words.filter(|_| whole()) {
             return Some((if left == 0 && self.terms.len() > 1 { 0 } else { 2 }, left));
         }
         if let Some(place) = codes.iter().find_map(|code| self.read.get(code)) {
             return Some((READ, *place));
         }
+        if let Some(left) = words {
+            return Some((4, left));
+        }
         if self.terms.iter().all(|term| small.contains(&term.word)) {
-            return Some((4, 0));
+            return Some((5, 0));
         }
         let by_code = |term: &Term| term.code.as_ref().is_some_and(|digits| codes.iter().any(|code| hex(*code).starts_with(digits.as_str())));
-        self.terms.iter().all(by_code).then_some((4, 1))
+        self.terms.iter().all(by_code).then_some((5, 1))
     }
 
     /// Whether every term is said of the glyph, and how much else is.
