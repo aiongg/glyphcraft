@@ -16,7 +16,7 @@ use glyphcraft_state::Stand;
 use crate::app::App;
 use crate::dock::{self, PanelId};
 use crate::tabs::Tabs;
-use crate::{bar, menus, rows, surfaces, title, tools};
+use crate::{asking, bar, closing, menus, rows, surfaces, title, tools};
 
 /// The state of one window of a font.
 pub struct Window {
@@ -169,6 +169,8 @@ pub fn show(ui: &mut Ui, app: &mut App) {
         .body(|ui: &mut Ui, cx: &mut BodyCx<'_>, app: &mut App| {
             dock::show(ui, app);
             surfaces::show(ui, cx, app);
+            asking::show(ui, app);
+            closing::show(ui, app);
         })
         .show(ui, app);
 }

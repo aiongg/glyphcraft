@@ -11,13 +11,13 @@ use std::path::PathBuf;
 
 use crate::app::App;
 use crate::dock::PanelId;
+use crate::rows::QUIT;
 use crate::{rows, surfaces};
 
 const NOT_BUILT: &str = "Not built yet";
 /// The menu named after the app, which only a Mac has.
 const APP_MENU: &str = "GlyphCraft";
 const SETTINGS: &str = "glyphcraft.settings";
-const QUIT: &str = "glyphcraft.quit-glyphcraft";
 const ABOUT: &str = "glyphcraft.about-glyphcraft";
 const UPDATES: &str = "glyphcraft.check-for-updates";
 

@@ -6,7 +6,8 @@ use std::sync::Arc;
 use glyphcraft_kit::{Desk, Front, RowState, json};
 
 use crate::app::App;
-use crate::dock;
+use crate::closing::Then;
+use crate::{closing, dock};
 
 /// A row the shell carries out.
 pub struct ShellRow {
@@ -17,6 +18,8 @@ pub struct ShellRow {
 
 /// The control bar stands below the page.
 pub const BAR_BELOW: &str = "window.control-bar.below-the-page";
+/// The row that quits.
+pub const QUIT: &str = "glyphcraft.quit-glyphcraft";
 /// The menu row under which a debug build lists every part, to open those no menu opens.
 pub const OPEN_PART: &str = "parts.";
 
@@ -58,19 +61,17 @@ fn bar(app: &mut App, below: bool) {
 }
 
 static ROWS: &[ShellRow] = &[
-    ShellRow { row: "file.new", state: on, run: |app| app.show_font("file.new", &json!({})) },
+    ShellRow { row: "file.new", state: on, run: |app| app.leave(Then::Font("file.new", json!({}))) },
     ShellRow { row: "file.open", state: on, run: App::ask_open },
     ShellRow { row: "file.save", state: |app| when(app.session.active().is_some()), run: App::save },
-    ShellRow { row: "file.save-as", state: |app| when(app.session.active().is_some()), run: App::ask_save },
+    ShellRow { row: "file.save-as", state: |app| when(app.session.active().is_some()), run: |app| app.ask_save(None) },
+    ShellRow { row: "file.close-tab", state: on, run: close_tab },
+    ShellRow { row: "file.close-window", state: on, run: |app| closing::quit(&app.ctx) },
+    ShellRow { row: QUIT, state: on, run: |app| closing::quit(&app.ctx) },
     ShellRow {
-        row: "file.close-tab",
-        state: |app| when(app.window.stand.front != Front::Glyphs),
-        run: |app| {
-            front(app, |desk, now| match now {
-                Front::Tab(id) => desk.close(id),
-                Front::Glyphs => now,
-            });
-        },
+        row: "file.revert",
+        state: |app| when(app.session.active().is_some_and(|doc| doc.modified() && doc.path.is_some())),
+        run: |app| app.leave(Then::Revert),
     },
     ShellRow {
         row: "edit.undo",
@@ -125,6 +126,14 @@ static ROWS: &[ShellRow] = &[
 
 pub fn find(id: &str) -> Option<&'static ShellRow> {
     ROWS.iter().find(|row| row.row == id)
+}
+
+/// Closes the tab, or with the tab Glyphs in front the window.
+fn close_tab(app: &mut App) {
+    match app.window.stand.front {
+        Front::Tab(id) => app.window.stand.front = app.desk().close(id),
+        Front::Glyphs => closing::quit(&app.ctx),
+    }
 }
 
 /// A new tab is empty and starts with the text cursor.
