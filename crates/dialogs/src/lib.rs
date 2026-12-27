@@ -1,9 +1,10 @@
-//! The dialogs about shapes, glyphs, spacing and kerning (23.1 to 23.3), and about files (23.5). A folder for each group.
+//! The dialogs about shapes, glyphs, spacing and kerning (23.1 to 23.3), about files (23.5), and about the app (23.7). A folder for each group.
 //!
 //! A dialog takes what it is about from the window: the selection of the Glyphs view, or the question in
 //! `Stand::question`. It is made new each time it opens.
 #![forbid(unsafe_code)]
 
+mod app;
 mod files;
 mod glyphs;
 mod shapes;
@@ -37,9 +38,12 @@ pub const PARTS: &[PartDef] = &[
     PartDef::new("23.5.8", || Box::new(files::versions::Versions::default())),
     PartDef::new("23.5.10", || Box::new(files::drawings::NoGlyph)),
     PartDef::new("23.5.11", || Box::new(files::metrics::Metrics::default())),
+    PartDef::new("23.7.3", || Box::new(app::version::NewVersion::default())),
+    PartDef::new("23.7.8", || Box::new(app::about::About::default())),
 ];
 
 /// The menu rows that belong to the dialogs.
 pub fn rows() -> impl Iterator<Item = RowDef> {
-    files::ROWS.into_iter().chain(shapes::filter::ROWS).chain(shapes::reorder::ROWS).chain(shapes::assign::ROWS).chain(spacing::ROWS)
+    let shapes = shapes::filter::ROWS.into_iter().chain(shapes::reorder::ROWS).chain(shapes::assign::ROWS);
+    files::ROWS.into_iter().chain(app::ROWS).chain(shapes).chain(spacing::ROWS)
 }

@@ -3,11 +3,12 @@
 //! line; the other rows are those of `glyphcraft_widgets::shape_menu`, which *Layers* shows too.
 
 use egui::{Context, PointerButton, Response, Ui};
-use glyphcraft_editing::marks::ps_marks;
-use glyphcraft_editing::target::EditTarget;
+use glyphcraft_editing::marks::{ImageSizes, ps_marks, scene_image};
+use glyphcraft_editing::target::{self, EditTarget, SceneOptions};
 use glyphcraft_geom::Point;
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::attach::used_glyph;
+use glyphcraft_kit::engine::model::glyphdata::GlyphData;
 use glyphcraft_kit::engine::model::{Font, LayerSide, Shape};
 use glyphcraft_kit::list::{self, Node};
 use glyphcraft_kit::menu::context_menu;
@@ -19,11 +20,14 @@ use glyphcraft_tools::{Item, Scene, Selection};
 use glyphcraft_widgets::shape_menu::{self, Act, Line, Right, all_users, draw, line, rows_of, tidy, whole};
 
 use crate::hand::{Held, NEAR, note_at};
+use crate::images::MARK;
 use crate::naming::Naming;
-use crate::{GUIDES, HINTS, NOTES, Page};
+use crate::{GUIDES, HINTS, IMAGE, NOTES, Page};
 
 /// How near to the place between two letters a click means the pair, in points.
 const PAIR: f64 = 6.0;
+/// The menu of the picture behind the letter.
+const PICTURE: &str = "21.2.8";
 /// What was right-clicked, with the letter in the line for the menus of the text.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Clicked {
@@ -131,6 +135,9 @@ fn letter_clicked(page: &Page<'_>, held: &Held, (x, y): (f64, f64), at: egui::Po
             focus: None,
         };
         tab.selection = hand.take_selection(session, target, view, selection);
+        if right.number == PICTURE {
+            hand.take_picture(session, &right.glyph, at);
+        }
         hand.right = Some(Clicked { right, place: None });
         None
     });
@@ -156,10 +163,7 @@ fn under_pointer(
     let hint = ps_marks(session, &edited, stand.on.contains(HINTS), HintLayout::default()).hit(view, at, NEAR);
     let data = session.glyph_data().ok();
     let font = session.font().map_err(|e| plain(&e))?;
-    let Some(mut scene) = Scene::from_font_side(font, data.as_deref(), &right.glyph, Some(&right.layer), right.side) else {
-        return Ok(false);
-    };
-    scene.guides_shown = stand.on.contains(GUIDES);
+    let Some(mut scene) = seen(font, data.as_deref(), &edited, stand.on.contains(GUIDES)) else { return Ok(false) };
     scene.focus.clone_from(&focus);
     let hit = hit_test_with_corners(&scene, view, at, NEAR);
     // A note is taken like with the Select tool: what lies on the outline comes first.
@@ -172,6 +176,8 @@ fn under_pointer(
         right.number = "21.2.9";
         return Ok(true);
     }
+    // `true` when it is locked.
+    let picture = if hint.is_none() && hit.is_none() { picture_at(session, &edited, stand, view, at) } else { None };
     if let Some(hint) = &hint {
         if !selection.contains(&Item::Hint(hint.index)) {
             *selection = Selection::from_items([Item::Hint(hint.index)]);
@@ -204,7 +210,7 @@ fn under_pointer(
             right.at = Some([hit.at.x, hit.at.y]);
         }
     } else {
-        right.number = "21.2.10";
+        right.number = if picture.is_some() { PICTURE } else { "21.2.10" };
         *selection = Selection::new();
     }
     let object = match (&hint, &hit) {
@@ -216,7 +222,7 @@ fn under_pointer(
             }
             Some(object)
         }
-        (None, None) => None,
+        (None, None) => picture.map(|_| json!({ "kind": "image" })),
     };
     drop(scene);
     if let Some(Hit::Node { shape, node }) =
@@ -228,7 +234,24 @@ fn under_pointer(
         right.kink = kinks.unwrap_or_default().iter().any(here).then_some([*shape, *node]);
     }
     right.ask(session, selection, object, focus.as_deref())?;
-    Ok(hit.is_some() || hint.is_some())
+    // A locked picture lies behind the letters beside it, too.
+    Ok(hit.is_some() || hint.is_some() || picture == Some(false))
+}
+
+/// The drawing as it is seen: without the guides whose scope leaves the letter out.
+pub(crate) fn seen<'f>(font: &'f Font, data: Option<&GlyphData>, edited: &EditTarget, guides: bool) -> Option<Scene<'f>> {
+    target::scene(font, data, edited, SceneOptions { guides, ..SceneOptions::default() })
+}
+
+/// Whether the picture behind the letter is locked, when it or the mark for its missing file lies at `at`.
+fn picture_at(session: &Session, edited: &EditTarget, stand: &Stand, view: &glyphcraft_tools::View, at: Point) -> Option<bool> {
+    let image = scene_image(session, edited, stand.on.contains(IMAGE), &mut ImageSizes::default()).filter(|image| image.shown)?;
+    let on_mark = || {
+        let (corner, at) = (view.to_screen(image.geom.affine * Point::ZERO), view.to_screen(at));
+        let side = f64::from(MARK);
+        (0.0..=side).contains(&(at.x - corner.x)) && (0.0..=side).contains(&(corner.y - at.y))
+    };
+    (image.geom.covers(at) || (image.geom.size.is_none() && on_mark())).then_some(image.geom.locked)
 }
 
 /// The rows of a letter in the line, and of the place between two.

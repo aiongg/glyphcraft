@@ -19,7 +19,7 @@ use glyphcraft_tools::hit::{Hit, hit_test};
 use glyphcraft_tools::{Key, KeyEvent, Modifiers, Overlay, PointerEvent, PointerKind, Scene, Selection, View, side_view};
 
 use crate::edit::Letter;
-use crate::menu::Clicked;
+use crate::menu::{Clicked, seen};
 use crate::naming::Naming;
 use crate::notes::{Writing, enter};
 use crate::{BACKGROUND, GUIDES, HINTS, IMAGE, NOTES, Page};
@@ -211,6 +211,14 @@ impl Hand {
         self.tools.set_selection(session, selection).selection
     }
 
+    /// Selects the picture at `at`, as a click with the Select tool does.
+    pub fn take_picture(&mut self, session: &mut Session, glyph: &str, at: Point) {
+        self.give(session, "select", &mut None);
+        let click = [PointerKind::Down, PointerKind::Up].map(|kind| PointerEvent { kind, pos: at, mods: Modifiers::NONE });
+        let selected = self.tools.pointer(session, &click).is_ok_and(|report| report.image_selected);
+        self.image = selected.then(|| glyph.to_owned());
+    }
+
     /// Carries out a row of the context menu: commands of the engine, and those about the selection and the focus.
     fn steps(&mut self, session: &mut Session, steps: &[Value]) -> Option<String> {
         let mut said = None;
@@ -297,7 +305,9 @@ impl Hand {
                 let on_note = match &did {
                     Did::Pointer(event) if event.kind == PointerKind::Down => {
                         pointed.is_some() && {
-                            let scene = session.font().ok().and_then(|font| Scene::from_font_side(font, None, &glyph, Some(&layer), side));
+                            let data = session.glyph_data().ok();
+                            let guides = stand.on.contains(GUIDES);
+                            let scene = session.font().ok().and_then(|font| seen(font, data.as_deref(), self.tools.edit_target(), guides));
                             scene.is_some_and(|scene| hit_test(&scene, &view, event.pos, NEAR).is_none())
                         }
                     }

@@ -10,7 +10,7 @@ use egui::ScrollArea;
 use glyphcraft_kit::controls::{Heading, fresh, icon_button};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::cmd::layers_rows::{ColorEntry, LayerRow, panel_rows};
-use glyphcraft_kit::engine::model::{Font, Glyph, Layer};
+use glyphcraft_kit::engine::model::{Font, Glyph, Image, Layer};
 use glyphcraft_kit::menu::{menu_button, menu_line, menu_row};
 use glyphcraft_kit::state::{Drawing, Front};
 use glyphcraft_kit::{Cx, Part, Ui, Value, icons, json, size};
@@ -38,6 +38,8 @@ enum Target {
     Layer(String),
     /// An axis of a glyph that is used as a component, by its name.
     Axis(String),
+    /// The picture placed in the open drawing.
+    Picture,
 }
 
 /// What a person did, carried out after the rows are drawn.
@@ -87,6 +89,11 @@ impl<'a> Here<'a> {
         self.glyph.layers.iter().find(|layer| layer.id == id)
     }
 
+    /// The picture placed in the open drawing.
+    fn picture(&self) -> Option<&'a Image> {
+        self.layer(self.open)?.info.image.as_ref()
+    }
+
     /// Whether the glyph can be used as a component with axes of its own.
     fn part(&self) -> bool {
         self.glyph.name.starts_with('_') || !self.glyph.info.parts.is_empty()
@@ -106,10 +113,14 @@ impl Part for Layers {
             let mut above = Vec::new();
             // What the trash button deletes: the drawing that is open, else the row that was clicked.
             let target = match here.as_ref().filter(|here| here.open != here.master) {
-                Some(here) => Some(Target::Layer(here.open.to_owned())),
-                None => self.picked.clone(),
+                Some(here) if self.picked != Some(Target::Picture) => Some(Target::Layer(here.open.to_owned())),
+                _ => self.picked.clone(),
             };
-            let picked = target.is_some();
+            // A locked picture stays.
+            let picked = match &target {
+                Some(Target::Picture) => here.as_ref().and_then(Here::picture).is_some_and(|image| !image.locked),
+                target => target.is_some(),
+            };
             let mut buttons = |ui: &mut Ui| heading_buttons(ui, here.as_ref(), picked, &mut above);
             let masters = cx.font().map_or(0, |font| font.masters.len());
             let _ =
@@ -125,7 +136,7 @@ impl Part for Layers {
             {
                 let _ = Heading::new("Shapes in the letter")
                     .count(layer.shapes.len() + usize::from(layer.info.image.is_some()))
-                    .show(ui, |ui| shapes::show(ui, cx, here, &mut self.dragged, &self.menu));
+                    .show(ui, |ui| shapes::show(ui, cx, here, &mut self.dragged, &self.menu, &mut self.picked));
             }
         });
         for act in acts {
@@ -166,6 +177,10 @@ impl Layers {
             Act::Delete(Target::Layer(layer)) => {
                 self.picked = None;
                 cx.run("layers.delete", json!({"glyphs": [glyph], "layers": [layer]}));
+            }
+            Act::Delete(Target::Picture) => {
+                self.picked = None;
+                cx.run("edit.delete", json!({"glyph": glyph, "layer": here.open, "image": true}));
             }
             Act::Delete(Target::Axis(axis)) => {
                 self.picked = None;
