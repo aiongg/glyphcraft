@@ -295,8 +295,8 @@ impl Shown<'_> {
             }
             Angle => self.turn(ui, "angle", "Angle", "rotation", "transform.rotateCounterclockwise"),
             Slant => self.turn(ui, "skew", "Slant", "slant", "transform.slantRight"),
-            FlipH => self.press(ui, ("flip-horizontal", "Flip Horizontally", "transform.mirrorHorizontal"), json!({ "origin": self.origin })),
-            FlipV => self.press(ui, ("flip-vertical", "Flip Vertically", "transform.mirrorVertical"), json!({ "origin": self.origin })),
+            FlipH => self.press(ui, ("flip-horizontal", "Flip Horizontally", "transform.mirrorHorizontal"), self.flip()),
+            FlipV => self.press(ui, ("flip-vertical", "Flip Vertically", "transform.mirrorVertical"), self.flip()),
             Across => self.align(ui, ACROSS),
             Upright => self.align(ui, UPRIGHT),
             Subtract => self.combine(ui, "pf-subtract", "Subtract", "transform.booleanSubtract"),
@@ -373,6 +373,11 @@ impl Shown<'_> {
         if let Some(angle) = self.number(ui, Num::maybe(name, boxed.then_some(0.0)).icon(icon), "°", boxed).filter(|angle| *angle != 0.0) {
             self.change(command, json!({ "angle": angle, "origin": self.origin }));
         }
+    }
+
+    /// An aligned component that is flipped stays on its anchor.
+    fn flip(&self) -> Value {
+        json!({ "origin": self.origin, "keepAlignment": matches!(self.kind, Kind::Components(_)) })
     }
 
     fn press(&self, ui: &mut Ui, (icon, tip, command): Press, more: Value) {

@@ -369,6 +369,7 @@ impl LiveBase {
                 language_systems: &[],
                 gsub: None,
                 variable: None,
+                alternates: None,
             };
             let Ok(Some(pairs)) = glyphcraft_features::kern_lookups_among(&request, &ids, scripts) else { return Ok(None) };
             rules.extend(pairs);

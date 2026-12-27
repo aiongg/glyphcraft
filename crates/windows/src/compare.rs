@@ -135,7 +135,7 @@ impl Part for CompareFonts {
                 let part = |from: f32, width: f32| {
                     egui::Rect::from_min_size(pos2(rect.left() + from, rect.top()), vec2((width - gap::S).max(0.0), rect.height()))
                 };
-                words(ui, part(0.0, names), label_of(row.get("label").and_then(Value::as_str).unwrap_or_default()), look.text);
+                words(ui, part(0.0, names), &label_of(row.get("label").and_then(Value::as_str).unwrap_or_default()), look.text);
                 // What differs in a glyph says more than its two summaries.
                 let differences = row.get("differences").map(said_of);
                 if let Some(differences) = differences.filter(|words| !words.is_empty()) {
@@ -261,9 +261,9 @@ impl Part for CompareFamily {
     }
 }
 
-/// The name of a Font Info field as Font Info has it; other names stand as they are.
-fn label_of(label: &str) -> &str {
-    match label {
+/// The name of a Font Info field as Font Info has it; a key of a font table is written out as words.
+fn label_of(label: &str) -> String {
+    let name = match label {
         "copyrights" => "Copyright",
         "designers" => "Designer",
         "designerURL" => "Designer URL",
@@ -274,7 +274,28 @@ fn label_of(label: &str) -> &str {
         "trademarks" => "Trademark",
         "vendorID" => "Vendor ID",
         other => other,
+    };
+    match name.strip_prefix("openType") {
+        Some(rest) => spaced(rest),
+        None => name.to_owned(),
     }
+}
+
+/// `HheaCaretOffset` as `Hhea Caret Offset`: a space before a capital that starts a word.
+fn spaced(key: &str) -> String {
+    let mut out = String::new();
+    let mut letters = key.chars().peekable();
+    let mut before: Option<char> = None;
+    while let Some(letter) = letters.next() {
+        let starts =
+            letter.is_uppercase() && before.is_some_and(|before| !before.is_uppercase() || letters.peek().is_some_and(|next| next.is_lowercase()));
+        if starts {
+            out.push(' ');
+        }
+        out.push(letter);
+        before = Some(letter);
+    }
+    out
 }
 
 /// A value of a reply as it is read: a list with commas, nothing as a dash.

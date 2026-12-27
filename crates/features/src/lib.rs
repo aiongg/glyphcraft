@@ -219,7 +219,13 @@ pub struct KernRequest<'a> {
     /// The variable font's masters, `master` (the origin) first: every master's pairs are
     /// written, each value as the origin's plus deltas. `None` for a static font.
     pub variable: Option<&'a var_layout::VarLayout>,
+    /// The glyphs made of alternate layers, which can stand in the place of their parent in the text of a variable
+    /// font. The pairs of `font` name them; its kerning contexts name the parent alone.
+    pub alternates: Option<&'a Alternates>,
 }
+
+/// A glyph with alternate layers → the glyphs made of them.
+pub type Alternates = HashMap<String, Vec<String>>;
 
 /// The generated kerning.
 #[derive(Debug)]
@@ -396,7 +402,7 @@ pub(crate) fn kerned_script_tags(req: &KernRequest) -> Result<BTreeSet<Tag>, Fea
     for master in req.font.masters.iter() {
         let request = KernRequest { master: &master.id, ..*req };
         let (across, down) = sorted_pairs(&request, &mut budget, &mut quiet)?;
-        contextual.extend(kern_context::contexts(&request, &across, &mut budget, &mut quiet)?.pairs);
+        contextual.extend(kern_context::contexts(&request, &across, &mut quiet)?.pairs);
         pairs.extend(across);
         vertical.extend(down);
     }
@@ -415,7 +421,7 @@ fn kern_rules(req: &KernRequest) -> Result<(kern::Kerns, Vec<glyphcraft_fea::Con
     let mut budget = Budget::new(req.limits.work);
     let mut warnings = Vec::new();
     let (pairs, vertical) = sorted_pairs(req, &mut budget, &mut warnings)?;
-    let contexts = kern_context::contexts(req, &pairs, &mut budget, &mut warnings)?;
+    let contexts = kern_context::contexts(req, &pairs, &mut warnings)?;
     let kerns = write_rules(req, &pairs, &vertical, &contexts.pairs, &mut budget, &mut warnings)?;
     let rules = if kerns.context_keys.is_empty() { Vec::new() } else { contexts.rules };
     Ok((kerns, rules, warnings))

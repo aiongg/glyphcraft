@@ -86,7 +86,10 @@ fn compile(s: &mut Session, dir: &Path, format: &str, containers: &[&str]) -> Ve
 
 /// Runs the command and gives its reply with the page, after checks that hold for every page: no script, no handler and no
 /// element but its own.
-fn page(s: &mut Session, params: Value) -> (Value, String) {
+fn page(s: &mut Session, mut params: Value) -> (Value, String) {
+    if let Some(params) = params.as_object_mut() {
+        params.entry("embed").or_insert(json!(false));
+    }
     let out = run(s, PAGE, params);
     let html = std::fs::read_to_string(out["path"].as_str().unwrap()).unwrap();
     assert_eq!(out["bytes"], html.len());

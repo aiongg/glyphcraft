@@ -2,14 +2,14 @@
 
 use glyphcraft_kit::controls::check;
 use glyphcraft_kit::{Cx, Front, Look, Part, Room, RowDef, RowState, Ui, Value, gap, json, plain, size};
-use glyphcraft_widgets::acting::targets;
+use glyphcraft_widgets::acting::{self, targets};
 use glyphcraft_widgets::{NameField, Named};
 
 const ID: &str = "23.2.15";
 const COMMAND: &str = "glyph.addComponent";
 
 pub const ROWS: [RowDef; 1] = [RowDef::new("glyph.add-component", |cx| cx.open(ID))
-    .when(|cx| if targets(cx).is_empty() || cx.in_background() { RowState::OFF } else { RowState::ON })
+    .when(|cx| if !acting::any(cx) || cx.in_background() { RowState::OFF } else { RowState::ON })
     .needs("Open a letter or select glyphs first")];
 
 pub struct Component {

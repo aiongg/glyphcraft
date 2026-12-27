@@ -47,6 +47,7 @@ pub const PARTS: &[PartDef] = &[
     PartDef::new("23.3.8", || Box::new(spacing::there::There::default())),
     PartDef::new("23.3.9", || Box::new(spacing::other_form::OtherForm::default())),
     PartDef::new("23.5.1", || Box::new(files::languages::Languages::default())),
+    PartDef::new("23.5.5", || Box::new(files::lost::Lost::default())),
     PartDef::new("23.5.8", || Box::new(files::versions::Versions::default())),
     PartDef::new("23.5.10", || Box::new(files::drawings::NoGlyph)),
     PartDef::new("23.5.11", || Box::new(files::metrics::Metrics::default())),
