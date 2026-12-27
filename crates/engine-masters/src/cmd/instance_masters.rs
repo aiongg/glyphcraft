@@ -26,8 +26,9 @@ use glyphcraft_interp::{Designspace, GlyphSources, MAX_GENERATED_INSTANCES};
 use glyphcraft_io_ufo::ufo::FilesFrom;
 use glyphcraft_model::axes::{
     SAME_VALUE, default_source, design_for_user, instance_class_value, mapping, mapping_parameter, master_stated_value, uses_axis_locations,
+    width_class_value,
 };
-use glyphcraft_model::{Family, Font, Instance, Kerning, Layer, MAX_NAME_LEN, Master, PerAxis, Shape, SourceFormat};
+use glyphcraft_model::{Family, Font, Instance, Kerning, Layer, MAX_NAME_LEN, Master, PerAxis, Shape, SourceFormat, StyleClass};
 use serde_json::json;
 
 use super::*;
@@ -52,7 +53,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Instance for Each Master",
             [],
             None,
-            "{masters?: [id|name|index]} add one active static instance per master (default: every master, in master order), named after the master and at the master's axis coordinates, each placed in the list as font.instance.add places one; an instance is added even when one already sits there → {instances: [{index, name, master}], warnings: [string]}",
+            "{masters?: [id|name|index]} add one active static instance per master (default: every master, in master order), named after the master, at the master's axis coordinates and with the weight and width class of that place, each placed in the list as font.instance.add places one; an instance is added even when one already sits there → {instances: [{index, name, master}], warnings: [string]}",
             has_doc,
             add_for_each_master
         ),
@@ -193,7 +194,8 @@ fn add_for_each_master(s: &mut Session, v: &Value) -> Result<Value> {
             warnings.push(format!("another instance is already called `{name}`"));
         }
         made.push((name.clone(), m.id.clone()));
-        added.push(Instance { name, location: font.axes.at(location), ..Instance::default() });
+        let (weight_class, width_class) = classes_at(font, &location);
+        added.push(Instance { name, location: font.axes.at(location), weight_class, width_class, ..Instance::default() });
     }
     let places = s.edit("Add Instance for Each Master", |font| {
         let mut places: Vec<usize> = Vec::with_capacity(added.len());
@@ -207,6 +209,20 @@ fn add_for_each_master(s: &mut Session, v: &Value) -> Result<Value> {
     })?;
     let made: Vec<Value> = made.iter().zip(places).map(|((name, id), at)| json!({"index": at, "name": name, "master": id})).collect();
     Ok(json!({"instances": made, "warnings": warnings}))
+}
+
+/// The weight and width class nearest to a place on the axes, by its external coordinates; none for an axis the font lacks.
+fn classes_at(font: &Font, location: &[f64]) -> (Option<StyleClass>, Option<StyleClass>) {
+    let external = |tag: &str| {
+        let at = font.axes.iter().position(|axis| axis.tag == tag)?;
+        Some(mapping(font, at).to_user(*location.get(at)?)).filter(|value| value.is_finite())
+    };
+    let weight = external("wght").map(|value| value.round().clamp(1.0, 1000.0));
+    let width = external("wdth").and_then(|value| {
+        let away = |class: &f64| width_class_value(*class).map_or(f64::INFINITY, |percent| (percent - value).abs());
+        (1..=9u8).map(f64::from).min_by(|a, b| away(a).total_cmp(&away(b)))
+    });
+    (weight.map(StyleClass::Number), width.map(StyleClass::Number))
 }
 
 // ── Instance as Master ──────────────────────────────────────────────────────────────────────────

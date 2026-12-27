@@ -8,14 +8,14 @@ use glyphcraft_kit::controls::{button, check, icon_button, words};
 use glyphcraft_kit::menu::{menu_button, menu_line, menu_row};
 use glyphcraft_kit::{Cx, Look, Value, gap, json, size};
 use glyphcraft_widgets::fields::{Line, Num};
-use glyphcraft_widgets::form::{row, section_plus, warn};
+use glyphcraft_widgets::form::{row, section_plus};
 use glyphcraft_widgets::grip::Grips;
 use glyphcraft_widgets::side_list::order;
 use glyphcraft_widgets::{Answer, Asked};
 
 use crate::entries::{FAMILY_NAMES, NAMES};
 use crate::masters::list_plus;
-use crate::sheet::{Hand, Row, Sheet, aside};
+use crate::sheet::{Hand, Row, Sheet, aside, tell};
 
 /// Entries that are settings of the font: they are there while they are on.
 const SWITCHES: &[(&str, &str, &str)] = &[
@@ -119,7 +119,7 @@ impl Font {
                 cx.open("23.4.4");
             }
         });
-        field("unitsPerEm").into_iter().flat_map(Row::sentences).for_each(|sentence| warn(ui, sentence));
+        tell(ui, field("unitsPerEm").into_iter().flat_map(Row::sentences));
         row(ui, "Grid", |ui| {
             let grid = settings.and_then(|all| all.get("gridSpacing")).and_then(Value::as_f64);
             if let Some(grid) = Num::new("Grid", grid.unwrap_or(1.0)).enabled(grid.is_some()).show(ui, 80.0) {

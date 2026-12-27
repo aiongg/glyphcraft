@@ -71,7 +71,7 @@ fn head(ui: &mut Ui, cx: &Cx<'_>) {
     let inner = rect.shrink2(vec2(gap::S, gap::XS));
     let look = Look::of(ui);
     let glyph = cx.letter().and_then(|name| doc.font.glyph(name));
-    let Some((glyph, master)) = glyph.zip(cx.master()) else {
+    let Some((glyph, layer)) = glyph.zip(cx.layer()) else {
         // An Undo can take away glyphs that are still selected.
         let there = cx.stand.picked.iter().filter(|name| doc.font.glyph(name).is_some());
         let many = if cx.tab().is_none() { there.count() } else { 0 };
@@ -81,7 +81,7 @@ fn head(ui: &mut Ui, cx: &Cx<'_>) {
         return;
     };
     let square = picture::frame(ui, inner);
-    cx.letters.paint_in(ui.painter(), doc, &glyph.name, master, square, look.ink);
+    cx.letters.paint_in(ui.painter(), doc, &glyph.name, layer, square, look.ink);
     let text = Rect::from_min_max(pos2(square.right() + gap::S, inner.top()), inner.max);
     words(ui, text, &glyph.name, look.text);
 }
@@ -92,9 +92,9 @@ fn applies<'a>(cx: &Cx<'a>) -> About<'a> {
     if cx.tool() == Tool::Text {
         return About::Line;
     }
-    let open = tab.open_letter().zip(cx.master()).and_then(|(name, master)| {
+    let open = tab.open_letter().zip(cx.layer()).and_then(|(name, id)| {
         let glyph = cx.font()?.glyph(name)?;
-        let layer: &Layer = glyph.layers.iter().find(|layer| layer.id == master)?;
+        let layer: &Layer = glyph.layers.iter().find(|layer| layer.id == id)?;
         Some((glyph.name.as_str(), layer))
     });
     let Some((glyph, layer)) = open else { return About::Glyph };
