@@ -1029,6 +1029,26 @@ fn an_export_has_the_glyphs_that_were_chosen_for_it() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Without a space, apps show a box or another font's space between words. It is as wide as the letters where they all have
+/// one width, and the document stays without it.
+#[test]
+fn a_font_without_a_space_is_exported_with_one() {
+    let mut s = drawn();
+    run(&mut s, "glyph.removeGlyph", json!({"glyphs": ["space"]}));
+    for (width, outlines) in [(600.0, "truetype"), (250.0, "cff")] {
+        if width == 250.0 {
+            run(&mut s, "spacing.setWidth", json!({"glyphs": ["A"], "value": 660}));
+        }
+        let made = run(&mut s, "file.exportStatic", json!({"outlines": outlines, "timestamp": 0}));
+        let bytes = base64::engine::general_purpose::STANDARD.decode(made["fonts"][0]["files"][0]["dataBase64"].as_str().unwrap()).unwrap();
+        let font = skrifa::FontRef::new(&bytes).unwrap();
+        let space = font.charmap().map(' ').expect("a space");
+        let metrics = font.glyph_metrics(skrifa::instance::Size::unscaled(), skrifa::instance::LocationRef::default());
+        assert_eq!(metrics.advance_width(space), Some(width), "{outlines}");
+    }
+    assert!(s.font().unwrap().glyph("space").is_none());
+}
+
 /// Whoever protects a file wants to keep it, and the export says nothing about files it replaces.
 #[test]
 fn an_export_leaves_a_write_protected_file_and_all_others_as_they_are() {

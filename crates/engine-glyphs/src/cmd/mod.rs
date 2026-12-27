@@ -33,6 +33,7 @@ pub mod glyph_set;
 pub mod glyph_sources;
 pub mod glyph_sources_query;
 pub mod glyph_unicode_swap;
+mod import_colors;
 pub mod import_drawings;
 pub mod make_component;
 mod missing_anchors;
