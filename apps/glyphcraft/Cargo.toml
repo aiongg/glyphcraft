@@ -16,6 +16,7 @@ glyphcraft-shell.workspace = true
 glyphcraft-bars.workspace = true
 glyphcraft-canvas.workspace = true
 glyphcraft-glyphs.workspace = true
+glyphcraft-dialogs.workspace = true
 glyphcraft-panels.workspace = true
 glyphcraft-font-info.workspace = true
 

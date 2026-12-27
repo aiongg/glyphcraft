@@ -3274,6 +3274,7 @@ dependencies = [
  "eframe",
  "glyphcraft-bars",
  "glyphcraft-canvas",
+ "glyphcraft-dialogs",
  "glyphcraft-font-info",
  "glyphcraft-glyphs",
  "glyphcraft-kit",
@@ -3313,6 +3314,8 @@ dependencies = [
  "egui",
  "glyphcraft-kit",
  "glyphcraft-spacing",
+ "glyphcraft-tools",
+ "glyphcraft-widgets",
 ]
 
 [[package]]
@@ -3443,6 +3446,15 @@ dependencies = [
  "skrifa 0.48.0",
  "thiserror 2.0.21",
  "write-fonts 0.54.0",
+]
+
+[[package]]
+name = "glyphcraft-dialogs"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "egui",
+ "glyphcraft-kit",
+ "glyphcraft-widgets",
 ]
 
 [[package]]
@@ -3943,7 +3955,11 @@ version = "0.1.0-alpha.1"
 dependencies = [
  "craft",
  "egui",
+ "glyphcraft-compile",
+ "glyphcraft-craft-ext",
+ "glyphcraft-interp",
  "glyphcraft-kit",
+ "glyphcraft-pathops",
  "glyphcraft-widgets",
  "serde_json",
 ]
@@ -4009,6 +4025,7 @@ version = "0.1.0-alpha.1"
 dependencies = [
  "egui",
  "glyphcraft-kit",
+ "glyphcraft-widgets",
 ]
 
 [[package]]
@@ -4220,6 +4237,7 @@ version = "0.1.0-alpha.1"
 dependencies = [
  "egui",
  "glyphcraft-kit",
+ "glyphcraft-widgets",
 ]
 
 [[package]]
@@ -4322,6 +4340,7 @@ name = "glyphcraft-state"
 version = "0.1.0-alpha.1"
 dependencies = [
  "glyphcraft-tools",
+ "serde_json",
 ]
 
 [[package]]
@@ -4422,6 +4441,8 @@ version = "0.1.0-alpha.1"
 dependencies = [
  "craft",
  "egui",
+ "glyphcraft-craft-ext",
+ "glyphcraft-engine-core",
  "glyphcraft-kit",
 ]
 

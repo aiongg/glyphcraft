@@ -34,9 +34,26 @@ pub enum Ask {
 type DeskAsk = Box<dyn FnOnce(&mut Desk, &mut Stand)>;
 type WorkAsk = Box<dyn FnOnce(&mut Session, &mut Desk, &mut Stand) -> Option<String>>;
 
+/// Why the engine refused something, in words for the person at the window: without the names of the command and of its
+/// parameter.
+pub fn plain(error: &glyphcraft_engine::EngineError) -> String {
+    let words = match error {
+        glyphcraft_engine::EngineError::BadParams { message, .. } => message.clone(),
+        other => other.to_string(),
+    };
+    let own = words
+        .strip_prefix('`')
+        .and_then(|rest| rest.split_once("`: "))
+        .filter(|(name, _)| !name.contains(' ') || name.contains("` in glyph `"))
+        .map_or(&*words, |(_, own)| own);
+    let mut letters = own.chars();
+    letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
+}
+
 /// What a part reads and asks for.
 pub struct Cx<'a> {
-    pub session: &'a Session,
+    /// The font of this window; `None` on the start screen.
+    doc: Option<&'a DocState>,
     pub desk: &'a Desk,
     /// What this window shows: its tab, tool and switches.
     pub stand: &'a Stand,
@@ -45,12 +62,12 @@ pub struct Cx<'a> {
 }
 
 impl<'a> Cx<'a> {
-    pub fn new(session: &'a Session, desk: &'a Desk, stand: &'a Stand, letters: &'a Letters, asks: &'a RefCell<Vec<Ask>>) -> Cx<'a> {
-        Cx { session, desk, stand, letters, asks }
+    pub fn new(doc: Option<&'a DocState>, desk: &'a Desk, stand: &'a Stand, letters: &'a Letters, asks: &'a RefCell<Vec<Ask>>) -> Cx<'a> {
+        Cx { doc, desk, stand, letters, asks }
     }
 
     pub fn doc(&self) -> Option<&'a DocState> {
-        self.session.active()
+        self.doc
     }
 
     pub fn font(&self) -> Option<&'a Font> {

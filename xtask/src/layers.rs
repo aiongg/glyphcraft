@@ -87,6 +87,7 @@ pub const TABLE: &[(&str, Class)] = &[
     ("glyphs", Class::Layer(6)),
     ("panels", Class::Layer(6)),
     ("widgets", Class::Layer(6)),
+    ("dialogs", Class::Layer(6)),
     ("font_info", Class::Layer(6)),
     ("mcp", Class::Layer(6)),
     ("host", Class::Layer(6)),
