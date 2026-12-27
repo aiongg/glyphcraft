@@ -3328,6 +3328,7 @@ dependencies = [
  "glyphcraft-components",
  "glyphcraft-editing",
  "glyphcraft-geom",
+ "glyphcraft-io-pdf",
  "glyphcraft-kit",
  "glyphcraft-spacing",
  "glyphcraft-textlayout",

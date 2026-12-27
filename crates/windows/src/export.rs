@@ -239,16 +239,21 @@ impl Export {
             folder: self.folder.trim().to_owned(),
             family: cx.font().map(|font| font.family_name.clone()).unwrap_or_default(),
         };
-        cx.work(move |session, _, _| match export(session, runs, &after) {
-            Ok(words) => {
-                outcome.borrow_mut().done = !after.install;
-                Some(words)
-            }
-            Err(words) => {
-                outcome.borrow_mut().refused = Some(words);
-                None
-            }
-        });
+        cx.work_then(
+            move |session, _, _| {
+                let result = export(session, runs, &after);
+                (result, after)
+            },
+            move |cx, (result, after)| match result {
+                Ok(words) if after.install => cx.say(words),
+                Ok(words) => {
+                    outcome.borrow_mut().done = true;
+                    let folder = after.folder;
+                    cx.say_with(words, "Show in Folder", move |cx| cx.show_in_folder(&folder));
+                }
+                Err(words) => outcome.borrow_mut().refused = Some(words),
+            },
+        );
     }
 
     fn static_page(&mut self, ui: &mut Ui, cx: &Cx<'_>, names: &[String]) {
