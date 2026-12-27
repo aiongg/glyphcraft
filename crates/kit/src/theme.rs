@@ -119,7 +119,7 @@ pub fn page(ui: &mut Ui, rect: Rect, light: bool, show: impl FnOnce(&mut Ui)) {
 pub fn as_window(ui: &mut Ui, rect: Rect, show: impl FnOnce(&mut Ui)) {
     let here = StyleCx::with_scoped(ui, &ThemeScope::new(), |style| style.mode());
     let own = ui.data(|data| data.get_temp(mode_of_window())).unwrap_or(here);
-    in_mode(ui, rect, own, show);
+    crate::look::off_page(ui, |ui| in_mode(ui, rect, own, show));
 }
 
 /// Scroll bars that stand back behind the content: thin and pale beside the pointer, darker and wider under it, none

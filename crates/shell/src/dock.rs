@@ -177,7 +177,7 @@ impl DockPanels<PanelId> for Panels<'_, '_> {
         if pulled_out {
             apart::hand_over(ui, self.clips);
         }
-        self.content(panel, ui);
+        timed("panels", || self.content(panel, ui));
         if pulled_out {
             apart::keep(ui, self.clips);
         }
