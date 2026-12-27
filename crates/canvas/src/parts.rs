@@ -48,7 +48,7 @@ pub(crate) fn outlines(painter: &Painter, open: &Open<'_>, selection: &Selection
     } else {
         // Each part has the color of how it is placed.
         if open.layer.shapes.iter().any(|shape| matches!(shape, Part::Path(path) if !path.info.attrs.is_empty())) {
-            let mut paths = open.layer.clone();
+            let mut paths = open.layer.clone().into_owned();
             paths.shapes.retain(|shape| matches!(shape, Part::Path(_)));
             painter.extend(open.lines(&canvas_outline(&open.doc.font, &paths), ink));
             middle_lines(painter, open);
