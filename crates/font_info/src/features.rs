@@ -15,13 +15,13 @@ use glyphcraft_kit::menu::{context_menu, menu_button, menu_line, menu_row};
 use glyphcraft_kit::{Cx, Look, Part, Room, Value, gap, icons, json, size};
 use glyphcraft_widgets::fields::{Cursor, Line};
 use glyphcraft_widgets::finder::{Choice, Finder};
-use glyphcraft_widgets::form::row;
 use glyphcraft_widgets::{Asked, Beside, ChangedGlyphs, changed_sign};
 
 use crate::code::{Code, Fault, Shown};
 use crate::find::Find;
-use crate::languages;
+use crate::forms::Forms;
 use crate::masters::{list_plus, plus_menu};
+use crate::names::Names;
 use crate::sheet::{Hand, side_by_side};
 use crate::take_in::{TakeIn, export};
 
@@ -34,8 +34,6 @@ const NOTE_LINES: usize = 4;
 const CLASSES: &[&str] = &["All", "AllLetters", "Uppercase", "Lowercase"];
 /// What stands for the name of an entry that has none, such as the code of a font that had it in one piece.
 const NAMELESS: &str = "No Name";
-/// The language of a name that has no other one.
-const MAIN: &str = "dflt";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
@@ -159,7 +157,10 @@ pub struct Features {
     adding: Finder,
     /// The features the app could write for this font.
     writable: Beside<Vec<String>>,
-    language: Finder,
+    names: Names,
+    forms: Forms,
+    /// The table of the languages stands in the place of the code.
+    table: bool,
     snippets: Asked,
 }
 
@@ -179,7 +180,9 @@ impl Features {
             note_cursor: None,
             adding: Finder::default(),
             writable: Beside::default(),
-            language: Finder::default(),
+            names: Names::default(),
+            forms: Forms::default(),
+            table: false,
             snippets: Asked::default(),
         }
     }
@@ -197,6 +200,7 @@ impl Features {
             self.naming = next.name.then(|| (key.clone(), key.name.clone()));
             self.chosen = Some(key);
             self.also.clear();
+            self.table = false;
         }
         if let Some((bytes, cursor)) = next.go {
             self.code.go_to(bytes, cursor);
@@ -213,6 +217,8 @@ impl Features {
         side_by_side(ui, |ui, left| {
             if left {
                 self.list(ui, cx, hand, all, checked);
+            } else if self.table {
+                self.forms.show(ui, cx, hand);
             } else {
                 self.page(ui, cx, hand, all, checked);
             }
@@ -231,12 +237,12 @@ impl Features {
     }
 
     fn is_chosen(&self, key: &Key) -> bool {
-        self.chosen.as_ref() == Some(key) || self.also.contains(key)
+        !self.table && (self.chosen.as_ref() == Some(key) || self.also.contains(key))
     }
 
     /// Copy and Paste for the list, while no field has the keys.
     fn keys(&mut self, ui: &Ui, cx: &Cx<'_>, hand: &Hand) {
-        if !fresh(ui) || !keys_free(ui) {
+        if self.table || !fresh(ui) || !keys_free(ui) {
             return;
         }
         for event in ui.input(|input| input.events.clone()) {
@@ -296,7 +302,7 @@ impl Features {
     }
 
     fn list(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, all: &Entries, checked: &Checked) {
-        let height = (ui.available_height() - size::CONTROL - gap::S).max(ROW);
+        let height = (ui.available_height() - ROW - size::CONTROL - 2.0 * gap::S).max(ROW);
         let room = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), height));
         let mut under = room.top();
         ScrollArea::vertical().id_salt("entries").auto_shrink(false).max_height(height).min_scrolled_height(height).show(ui, |ui| {
@@ -338,8 +344,16 @@ impl Features {
         let any = Key::all(all).next().is_some();
         context_menu(ui, &ground, "Features", |ui| self.file_rows(ui, cx, hand, any));
         ui.add_space(gap::XS);
+        let (rect, response) = list_row(ui, "languages", self.table, ROW);
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, self.table, "Languages"));
+        words(ui, rect, "Languages", Look::of(ui).text);
+        if response.clicked() && !self.table {
+            self.code.save(cx, hand);
+            self.table = true;
+        }
+        ui.add_space(gap::XS);
         ui.horizontal(|ui| {
-            if icon_button(ui, "minus", "Delete", self.chosen.is_some()) {
+            if icon_button(ui, "minus", "Delete", self.chosen.is_some() && !self.table) {
                 self.run(cx, hand, "font.features.remove", json!({"entries": self.targets()}));
             }
             if button(ui, "Update") {
@@ -502,8 +516,10 @@ impl Features {
         let Some(entry) = key.entry(all) else { return };
         ui.push_id(&key, |ui| {
             self.head(ui, cx, hand, &key, entry);
-            if key.kind == Kind::Feature && is_set(&key.name) {
-                self.set_names(ui, cx, hand, &key, entry);
+            if key.kind == Kind::Feature
+                && let Some((command, params)) = self.names.show(ui, &key, entry)
+            {
+                self.run(cx, hand, command, params);
             }
             if self.code.wants_find() {
                 self.find.open();
@@ -570,48 +586,6 @@ impl Features {
                 }
             }
         });
-        ui.add_space(gap::XS);
-    }
-
-    /// The names of a stylistic set, one for each language.
-    fn set_names(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, key: &Key, entry: &Snippet) {
-        let own = |more: &[(&str, Value)]| crate::sheet::with(&json!({"tag": key.name, "index": key.index}), more);
-        let main = entry.labels.iter().find(|label| label.language == MAIN).map(|label| label.value.as_str());
-        let mut add = false;
-        row(ui, "Name", |ui| {
-            let width = ui.available_width() - size::CONTROL - gap::S;
-            if let Some(name) = Line::new("Name", Some(main.unwrap_or_default())).show(ui, width) {
-                if !name.trim().is_empty() {
-                    self.run(cx, hand, "font.features.setLabel", own(&[("language", json!(MAIN)), ("name", json!(name))]));
-                } else if main.is_some() {
-                    self.run(cx, hand, "font.features.removeLabel", own(&[("language", json!(MAIN))]));
-                }
-            }
-            add = icon_button(ui, "plus", "Add a language", true);
-        });
-        for label in entry.labels.iter().filter(|label| label.language != MAIN) {
-            let language = languages::name(&label.language);
-            row(ui, language, |ui| {
-                let width = ui.available_width() - size::CONTROL - gap::S;
-                let name = Line::new(language, Some(&label.value)).show(ui, width).filter(|name| !name.trim().is_empty());
-                if let Some(name) = name {
-                    self.run(cx, hand, "font.features.setLabel", own(&[("language", json!(label.language)), ("name", json!(name))]));
-                }
-                if icon_button(ui, "minus", "Remove this name", true) {
-                    self.run(cx, hand, "font.features.removeLabel", own(&[("language", json!(label.language))]));
-                }
-            });
-        }
-        if add {
-            self.language.open(ui);
-        }
-        if self.language.is_open() {
-            let taken: Vec<&str> = entry.labels.iter().map(|label| label.language.as_str()).collect();
-            if let Some(tag) = self.language.show(ui, "Add a language", &languages::choices(&taken)) {
-                let name = main.filter(|name| !name.is_empty()).unwrap_or(&key.name);
-                self.run(cx, hand, "font.features.setLabel", own(&[("language", json!(tag)), ("name", json!(name))]));
-            }
-        }
         ui.add_space(gap::XS);
     }
 
@@ -729,10 +703,6 @@ impl Features {
             self.then_choose(cx, hand, "font.features.addFeature", json!({"tag": tag, "automatic": automatic}), false);
         }
     }
-}
-
-fn is_set(tag: &str) -> bool {
-    tag.strip_prefix("ss").and_then(|number| number.parse::<u8>().ok()).is_some_and(|number| (1..=20).contains(&number))
 }
 
 fn read_fault(found: &Value) -> Option<Fault> {

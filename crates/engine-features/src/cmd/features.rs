@@ -725,7 +725,7 @@ fn pairs_json(list: &[(EntryKind, String)]) -> Value {
 
 fn update(s: &mut Session, raw: &Value) -> Result<Value> {
     let p = Params::new("font.features.update", raw)?;
-    let cx = auto_context(s, &p)?;
+    let cx = auto_context(s, &p)?.with_included(crate::include_files::active_texts(s)?);
     let make = if p.bool_or("add", true)? { auto::update } else { auto::refresh };
     let report = make(&s.font()?.features, &cx).map_err(|e| feature_error(&p, e))?;
     if entry_count(&report.features) > MAX_ENTRIES {
