@@ -21,7 +21,7 @@ pub struct Hint {
     more: bool,
 }
 
-/// The serif, stroke end, segment or brush that is selected alone: its number, its kind and the name of its glyph.
+/// The corner component, cap component, segment or brush that is selected alone: its number, its kind and the name of its glyph.
 pub(crate) fn attached<'a>(cx: &Cx<'a>) -> Option<(usize, &'static str, &'a str)> {
     let index = only(cx)?;
     let layer = cx.layer()?;

@@ -198,7 +198,7 @@ impl Kind {
             Kind::Extrude => ("filter.extrude", "Extrude"),
             Kind::Hatch => ("filter.hatch", "Hatch"),
             Kind::Roughen => ("filter.roughen", "Roughen"),
-            Kind::Trace => ("filter.trace", "Trace"),
+            Kind::Trace => ("filter.trace", "Trace Image"),
             Kind::TidyUp => ("path.tidy-up", "Tidy Up Paths"),
             Kind::RemoveOverlap => ("path.remove-overlap", "Remove Overlap"),
             Kind::AddExtremes => ("path.add-extremes", "Add Extremes"),

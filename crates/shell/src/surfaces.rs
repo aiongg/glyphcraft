@@ -38,6 +38,7 @@ const OPENED: &[(&str, &str)] = &[
     ("glyph.create-component-from-selection", "23.2.8"),
     ("help.glyphcraft-help", "22.2.10"),
     ("glyph.add-glyphs", "23.2.1"),
+    ("path.transformations", "20.1.9"),
 ];
 /// The menu of the filters: its rows with … open the filter window.
 const FILTERS: (&str, &str) = ("filter.", "23.1.1");

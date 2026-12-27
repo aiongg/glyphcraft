@@ -49,6 +49,11 @@ impl Finder {
         self.open.is_some()
     }
 
+    /// What is typed into it.
+    pub fn query(&self) -> &str {
+        &self.query
+    }
+
     pub fn close(&mut self) {
         self.open = None;
     }

@@ -26,6 +26,7 @@ use crate::masters::{list_plus, plus_menu};
 use crate::names::Names;
 use crate::regional;
 use crate::sheet::{Hand, side_by_side};
+use crate::sift::Sift;
 use crate::take_in::{TakeIn, export};
 
 const ROW: f32 = 26.0;
@@ -164,6 +165,7 @@ pub struct Features {
     changed: ChangedGlyphs,
     code: Code,
     find: Find,
+    sift: Sift,
     note: bool,
     /// The field of the note gets the cursor.
     note_cursor: Option<Cursor>,
@@ -189,6 +191,7 @@ impl Features {
             changed: ChangedGlyphs::default(),
             code: Code::default(),
             find: Find::default(),
+            sift: Sift::default(),
             note: false,
             note_cursor: None,
             adding: Finder::default(),
@@ -332,6 +335,10 @@ impl Features {
     }
 
     fn list(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, all: &Entries, checked: &Checked) {
+        if let Some(font) = cx.font() {
+            self.sift.show(ui, &font.features);
+            ui.add_space(gap::XS);
+        }
         let height = (ui.available_height() - ROW - size::CONTROL - 2.0 * gap::S).max(ROW);
         let room = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), height));
         let mut under = room.top();
@@ -404,6 +411,9 @@ impl Features {
         let mut places: Vec<Rect> = Vec::with_capacity(entries.len());
         let mut dragged = None;
         for (index, entry) in entries.iter().enumerate() {
+            if !self.sift.has(kind, index) {
+                continue;
+            }
             let key = Key { kind, index, name: entry.name.clone() };
             let chosen = self.is_chosen(&key);
             let (rect, response) = list_row(ui, (kind.id(), index), chosen, ROW);
@@ -506,6 +516,10 @@ impl Features {
                 menu_line(ui);
                 self.file_rows(ui, cx, hand, true);
             });
+        }
+        // Between rows that aren't all of them, nobody can say a place.
+        if self.sift.is_on() {
+            return;
         }
         let Some(((from, dropped), pointer)) = dragged.zip(ui.input(|input| input.pointer.latest_pos())) else { return };
         let to = places.iter().filter(|place| place.center().y < pointer.y).count();
@@ -728,6 +742,12 @@ impl Features {
             .collect();
         // Those the font has glyphs for come first.
         choices.sort_by_key(|choice| !can(&choice.key));
+        let own = self.adding.query().trim();
+        let is_tag = own.len() == 4 && own.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+        if is_tag && registry::lookup(own).is_none() && !all.features.iter().any(|entry| entry.name == own) {
+            let what = "A feature of your own. You write its code.".to_owned();
+            choices.push(Choice { key: own.to_owned(), name: own.to_owned(), also: String::new(), what });
+        }
         if let Some(tag) = self.adding.show(ui, "Add Feature", &choices) {
             let automatic = can(&tag);
             self.then_choose(cx, hand, "font.features.addFeature", json!({"tag": tag, "automatic": automatic}), false);
