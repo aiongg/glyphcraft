@@ -41,8 +41,8 @@ fn work(items: &[Item], to_pixels: Affine, width: u32, height: u32) -> (u64, u64
 }
 
 /// The outer outlines of `items` joined as one path, each turned to one winding so that layers wound in opposite
-/// directions add up under the nonzero rule.
-fn silhouette(items: &[Item]) -> BezPath {
+/// directions add up under the nonzero rule. It is the ground that a drawing lets through where it is transparent.
+pub fn silhouette(items: &[Item]) -> BezPath {
     let mut all = BezPath::new();
     let mut add = |p: &BezPath| {
         let p = if p.area() < 0.0 { p.reverse_subpaths() } else { p.clone() };
