@@ -2,6 +2,7 @@
 //! yellow ones match but turn much. Lines join the start nodes, numbered in the order of the shapes, and the anchors.
 
 use egui::{Align2, FontId, Pos2, Shape, Stroke, Ui, vec2};
+use glyphcraft_kit::engine::model::LayerSide;
 use glyphcraft_kit::letters::BezPath;
 use glyphcraft_kit::{Value, gap, json, size};
 use glyphcraft_widgets::Asked;
@@ -15,7 +16,9 @@ const MOST: usize = 4_000;
 
 /// Whether the masters stand in the place of the neighbours of the open letter.
 pub(crate) fn is_on(page: &Page<'_>) -> bool {
-    page.cx.is_on(COMPATIBILITY) && page.cx.font().is_some_and(|font| font.masters.len() > 1) && Open::of(page).is_some()
+    page.cx.is_on(COMPATIBILITY)
+        && page.cx.font().is_some_and(|font| font.masters.len() > 1)
+        && Open::of(page).is_some_and(|open| open.side == LayerSide::Foreground)
 }
 
 fn list<'a>(value: &'a Value, key: &str) -> &'a [Value] {

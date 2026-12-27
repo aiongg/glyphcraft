@@ -48,7 +48,8 @@ pub mod plan;
 mod typing;
 
 use egui::Rect;
-use glyphcraft_kit::{Cx, Look, Part, RowDef, RowState, Tool, Ui, View, size};
+use glyphcraft_kit::engine::model::LayerSide;
+use glyphcraft_kit::{Cx, Look, Part, RowDef, RowState, Tool, Ui, Value, View, size};
 
 use plan::Plan;
 
@@ -126,6 +127,27 @@ pub(crate) struct Page<'a> {
     pub look: Look,
 }
 
+/// Whether the keyboard belongs to this widget. `Response::has_focus` is also false while another window is in front.
+pub(crate) fn has_keys(response: &egui::Response) -> bool {
+    response.ctx.memory(|memory| memory.has_focus(response.id))
+}
+
+impl Page<'_> {
+    /// The layer of the open letter that is worked on, `row` being its line, and its side.
+    pub fn drawing(&self, row: &plan::Row) -> (String, LayerSide) {
+        let side = if self.cx.in_background() { LayerSide::Background } else { LayerSide::Foreground };
+        (self.cx.layer().unwrap_or(&row.master).to_owned(), side)
+    }
+}
+
+/// `params` of a command or query about one side of a layer.
+pub(crate) fn sided(mut params: Value, side: LayerSide) -> Value {
+    if let Some(map) = params.as_object_mut().filter(|_| side == LayerSide::Background) {
+        map.insert("side".to_owned(), side.as_str().into());
+    }
+    params
+}
+
 /// Opens the dialog for the size of a shape after a click with Rectangle or Ellipse.
 fn size_of_shape(cx: &Cx<'_>, hand: &hand::Held) {
     let Some(mut asked) = hand.borrow_mut().asks.take() else { return };
@@ -159,6 +181,10 @@ impl Part for Canvas {
         let page = Page { cx, plan: &plan, camera, room, look: Look::of(ui) };
         let response = ui.interact(room, ui.scope_id().with("canvas"), egui::Sense::click_and_drag());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, "Canvas"));
+        if has_keys(&response) {
+            // A menu that closes gives the keyboard back to what it was opened on; the tools take keys only while nothing has it.
+            response.surrender_focus();
+        }
         let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(room).id_salt("lines"));
         inner.set_clip_rect(room.intersect(ui.clip_rect()));
         let bare = input::space(ui, cx.tool());

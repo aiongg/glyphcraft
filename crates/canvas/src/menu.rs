@@ -21,7 +21,7 @@ use glyphcraft_widgets::color_rows::color_rows;
 
 use crate::hand::{Held, NEAR, note_at};
 use crate::naming::Naming;
-use crate::{GUIDES, NOTES, Page};
+use crate::{GUIDES, NOTES, Page, sided};
 
 /// How near to the place between two letters a click means the pair, in points.
 const PAIR: f64 = 6.0;
@@ -43,6 +43,9 @@ pub(crate) struct Right {
     number: &'static str,
     glyph: String,
     layer: String,
+    side: LayerSide,
+    /// The master of the line.
+    master: String,
     /// The place in units of the letter.
     at: Point,
     /// The letter in the line, for the menus of the text.
@@ -165,7 +168,14 @@ fn text_clicked(page: &Page<'_>, held: &Held, x: f64, y: f64) {
 /// The menu of a letter that isn't open.
 fn other(page: &Page<'_>, place: Place) -> Option<Right> {
     let (row, letter) = page.plan.letter(place)?;
-    Some(Right { number: "21.2.11", glyph: letter.glyph.clone(), layer: row.master.clone(), place: Some(place), ..Right::default() })
+    Some(Right {
+        number: "21.2.11",
+        glyph: letter.glyph.clone(),
+        layer: row.master.clone(),
+        master: row.master.clone(),
+        place: Some(place),
+        ..Right::default()
+    })
 }
 
 fn letter_clicked(page: &Page<'_>, held: &Held, (x, y): (f64, f64), at: egui::Pos2) {
@@ -180,7 +190,7 @@ fn letter_clicked(page: &Page<'_>, held: &Held, (x, y): (f64, f64), at: egui::Po
     let origin = page.screen(letter.x, letter.baseline);
     let view = glyphcraft_tools::View::new(row.scale * page.camera.scale, Point::new(f64::from(origin.x), f64::from(origin.y)));
     let at = view.to_font(Point::new(f64::from(at.x), f64::from(at.y)));
-    let (glyph, layer) = (letter.glyph.clone(), row.master.clone());
+    let (glyph, master, (layer, side)) = (letter.glyph.clone(), row.master.clone(), page.drawing(row));
     let elsewhere = elsewhere.and_then(|place| other(page, place));
     let held = std::rc::Rc::clone(held);
     cx.work(move |session, desk, stand| {
@@ -190,7 +200,7 @@ fn letter_clicked(page: &Page<'_>, held: &Held, (x, y): (f64, f64), at: egui::Po
         }
         let Front::Tab(id) = stand.front else { return None };
         let tab = desk.tab_mut(id)?;
-        let mut right = Right { glyph, layer, at, ..Right::default() };
+        let mut right = Right { glyph, layer, side, master, at, ..Right::default() };
         let mut selection = tab.selection.clone();
         match under_pointer(session, stand, &mut right, &mut selection, &view, hand.focus.clone()) {
             Ok(true) => {}
@@ -205,8 +215,9 @@ fn letter_clicked(page: &Page<'_>, held: &Held, (x, y): (f64, f64), at: egui::Po
         let target = EditTarget {
             glyph: Some(right.glyph.clone()),
             layer: Some(right.layer.clone()),
-            master: Some(right.layer.clone()),
-            ..EditTarget::default()
+            master: Some(right.master.clone()),
+            side: right.side,
+            focus: None,
         };
         tab.selection = hand.take_selection(session, target, view, selection);
         hand.right = Some(right);
@@ -225,7 +236,7 @@ fn under_pointer(
 ) -> Result<bool, String> {
     let data = session.glyph_data().ok();
     let font = session.font().map_err(|e| plain(&e))?;
-    let Some(mut scene) = Scene::from_font_side(font, data.as_deref(), &right.glyph, Some(&right.layer), LayerSide::Foreground) else {
+    let Some(mut scene) = Scene::from_font_side(font, data.as_deref(), &right.glyph, Some(&right.layer), right.side) else {
         return Ok(false);
     };
     scene.guides_shown = stand.on.contains(GUIDES);
@@ -270,10 +281,11 @@ fn under_pointer(
         right.number = "21.2.10";
         *selection = Selection::new();
     }
-    let mut question = json!({
+    let question = json!({
         "glyph": right.glyph, "layer": right.layer, "selection": json!(selection),
         "at": [right.at.x, right.at.y], "tool": "select",
     });
+    let mut question = sided(question, right.side);
     if let Some(map) = question.as_object_mut() {
         if let Some(hit) = &hit {
             let mut object = json!(hit.hit);
@@ -287,7 +299,9 @@ fn under_pointer(
         }
     }
     drop(scene);
-    if let Some(Hit::Node { shape, node }) = hit.as_ref().map(|hit| &hit.hit) {
+    if let Some(Hit::Node { shape, node }) =
+        hit.as_ref().map(|hit| &hit.hit).filter(|_| right.layer == right.master && right.side == LayerSide::Foreground)
+    {
         let kinks = session.query("interpolation.kinks", &json!({ "glyphs": [right.glyph] })).unwrap_or_default();
         let kinks = kinks.get("glyphs").and_then(|glyphs| glyphs.get(0)).and_then(|glyph| glyph.get("kinks")).and_then(Value::as_array).cloned();
         let here = |kink: &Value| kink.get("shape") == Some(&json!(shape)) && kink.get("node") == Some(&json!(node));
@@ -366,6 +380,13 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool, co
             let label = if slug == "add-guide" { "Add Global Guide".to_owned() } else { format!("{} in All Masters", row.label) };
             return line(label, steps(item));
         }
+        // The engine takes one node for all of its path.
+        let two = |right: &Right| {
+            right.items.get("selection").and_then(|selection| selection.get("points")?.as_array()).is_some_and(|points| points.len() > 1)
+        };
+        if slug == "reconnect-nodes" && !two(right) {
+            return None;
+        }
         return offered(right, row.label, commands);
     }
     let targets = |text: Option<&str>| {
@@ -374,6 +395,9 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool, co
             map.retain(|key, _| matches!(key.as_str(), "points" | "shapes"));
             map.insert("glyph".to_owned(), json!(glyph));
             map.insert("layer".to_owned(), json!(right.layer));
+            if right.side == LayerSide::Background {
+                map.insert("side".to_owned(), json!(right.side.as_str()));
+            }
             if let Some(text) = text {
                 map.insert("text".to_owned(), json!(text));
             }
@@ -622,8 +646,8 @@ fn carry_out(ctx: &Context, page: &Page<'_>, held: &Held, right: &Right, act: &A
             });
         }
         Act::Run(command, params) => cx.run(command, params.clone()),
-        Act::AddAnchor => held.borrow_mut().naming = Some(Naming::add(&right.glyph, &right.layer, right.at)),
-        Act::Open(names) => open(cx, names.clone(), right.layer.clone()),
+        Act::AddAnchor => held.borrow_mut().naming = Some(Naming::add(&right.glyph, (&right.layer, right.side), right.at)),
+        Act::Open(names) => open(cx, names.clone(), right.master.clone()),
         Act::Dialog(id) => cx.open(id),
         Act::Take(question) => {
             let (held, question) = (std::rc::Rc::clone(held), question.clone());

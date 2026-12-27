@@ -6,10 +6,10 @@ use std::rc::Rc;
 
 use glyphcraft_kit::controls::{choice, icon_button, pick};
 use glyphcraft_kit::engine::model::guide_follow::{Holder, placed_x};
-use glyphcraft_kit::engine::model::{Guide, Layer, Shape};
+use glyphcraft_kit::engine::model::{Guide, Layer, LayerSide, Shape};
 use glyphcraft_kit::engine::view_state::TransformSettings;
 use glyphcraft_kit::{Cx, NoteKind, Part, Tool, Ui, Value, json, plain};
-use glyphcraft_tools::{Selection as Chosen, annotate};
+use glyphcraft_tools::{Selection as Chosen, annotate, side_view};
 use glyphcraft_widgets::fields::{Line, Num};
 use glyphcraft_widgets::nine::{NINE, nine_points};
 use glyphcraft_widgets::{Answer, Asked};
@@ -98,7 +98,7 @@ pub struct Selection {
 fn target(cx: &Cx<'_>) -> Option<Value> {
     let tab = cx.tab().filter(|_| cx.tool() != Tool::Text)?;
     let glyph = cx.letter()?;
-    let mut target = json!({ "glyph": glyph, "layer": cx.master()? });
+    let mut target = json!({ "glyph": glyph, "layer": cx.layer()? });
     let lists = json!(tab.selection);
     let map = target.as_object_mut()?;
     for list in LISTS {
@@ -106,7 +106,11 @@ fn target(cx: &Cx<'_>) -> Option<Value> {
             map.insert(list.to_owned(), items.clone());
         }
     }
-    (map.len() > 2).then_some(target)
+    let any = map.len() > 2;
+    if cx.in_background() {
+        map.insert("side".to_owned(), json!("background"));
+    }
+    any.then_some(target)
 }
 const LISTS: [&str; 5] = ["points", "shapes", "anchors", "guides", "annotations"];
 
@@ -170,9 +174,13 @@ impl Part for Selection {
         let asked = answer.as_ref().map_or(&Value::Null, |answer| &*answer.asked);
         let glyph = asked.get("glyph").and_then(Value::as_str).and_then(|name| cx.font()?.glyph(name));
         let layer = glyph.zip(asked.get("layer").and_then(Value::as_str)).and_then(|(glyph, id)| glyph.layers.iter().find(|layer| layer.id == id));
+        let behind = asked.get("side").is_some();
+        let layer = layer.map(|layer| side_view(layer, if behind { LayerSide::Background } else { LayerSide::Foreground }));
+        let layer = layer.as_deref();
         let kind = Kind::of(asked, layer);
         let component = match &kind {
-            Kind::Components(shapes) => {
+            // The commands about one component know the front only.
+            Kind::Components(shapes) if !behind => {
                 let question = json!({ "glyph": asked.get("glyph"), "layer": asked.get("layer"), "shapes": shapes });
                 self.component.get(ui, cx, "component.describe", &question).filter(|answer| *answer.asked == question)
             }
@@ -482,7 +490,14 @@ impl Shown<'_> {
 
     /// Changes only what `more` names.
     fn own(&self, command: &'static str, more: Value) {
-        run(self.cx, command, json!({ "glyph": self.asked.get("glyph"), "layer": self.asked.get("layer") }), more);
+        let mut of = json!({ "glyph": self.asked.get("glyph"), "layer": self.asked.get("layer") });
+        if let (Some(side), Some(of)) = (self.asked.get("side"), of.as_object_mut()) {
+            if command.starts_with("component.") {
+                return;
+            }
+            of.insert("side".to_owned(), side.clone());
+        }
+        run(self.cx, command, of, more);
     }
 }
 
