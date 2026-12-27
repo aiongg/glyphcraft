@@ -15,9 +15,10 @@ use craft::ui::shell::embed::CloseDecision;
 use craft_ext::ui::shell::app::WindowApp;
 use egui::Ui;
 use glyphcraft_kit::engine::Session;
+use glyphcraft_kit::engine::font_changes::ChangeKind;
 use glyphcraft_kit::letters::Letters;
 use glyphcraft_kit::part::Live;
-use glyphcraft_kit::{Ask, Cx, Registry, json, list};
+use glyphcraft_kit::{Ask, Cx, Registry, json, list, theme};
 use glyphcraft_state::{Desk, Stand, Tool};
 
 use crate::asking::Asking;
@@ -86,18 +87,22 @@ pub struct App {
     pub(crate) closing: Option<Closing>,
     /// Every question is answered: the app may end.
     pub(crate) gone: bool,
+    /// How often a font was changed.
+    changes: u64,
 }
 
 impl App {
     fn open(ctx: &egui::Context, options: Options, registry: Registry, mut windows: Windows) -> App {
-        let mut root = RootEnv::default();
+        let mut root = theme::dress(RootEnv::default());
         if let Some(dark) = options.dark {
             root.mode = if dark { ModeChoice::Dark } else { ModeChoice::Light };
         }
         let first = Window::new(windows.number(), None, &registry);
         windows.order.push(first.id);
+        let mut session = Session::new();
+        session.report_font_changes();
         let mut app = App {
-            session: Session::new(),
+            session,
             window: first,
             beside: Vec::new(),
             windows,
@@ -113,6 +118,7 @@ impl App {
             asking: Vec::new(),
             closing: None,
             gone: false,
+            changes: 0,
         };
         app.control = options.control.and_then(|(port, token)| Control::listen(port, token, ctx));
         if let Some(file) = options.file {
@@ -149,48 +155,83 @@ impl App {
         result
     }
 
+    /// What the engine made of the fonts since the last call: tabs and selections follow renamed glyphs.
+    fn follow_changes(&mut self) {
+        for change in self.session.take_font_changes() {
+            if matches!(change.kind, ChangeKind::Preview | ChangeKind::Cancel) {
+                continue;
+            }
+            self.changes = self.changes.wrapping_add(1);
+            if change.renames.is_empty() {
+                continue;
+            }
+            let names: HashMap<&str, &str> = change.renames.iter().map(|renamed| (renamed.from.as_str(), renamed.to.as_str())).collect();
+            let now = |name: &str| names.get(name).copied();
+            if let Some(desk) = self.desks.get_mut(&change.document) {
+                desk.follow(now);
+            }
+            for window in std::iter::once(&mut self.window).chain(&mut self.beside).filter(|window| window.font == Some(change.document)) {
+                window.stand.follow(now);
+            }
+        }
+    }
+
+    /// Does one thing. What the window said before goes once the thing changes a font or has something to say itself.
+    pub(crate) fn act(&mut self, act: impl FnOnce(&mut App)) {
+        let (said, changes) = (std::mem::take(&mut self.window.say), self.changes);
+        act(self);
+        self.follow_changes();
+        if self.window.say.is_empty() && self.changes == changes {
+            self.window.say = said;
+        }
+    }
+
     /// Carries out what the parts of the window in hand asked for, in order.
     fn carry_out(&mut self, asks: Vec<Ask>) {
         for ask in asks {
-            // While a drag runs in the window of another font, a command would change that font.
-            if matches!(ask, Ask::Live(_) | Ask::Work(_)) && !self.work_here() {
-                log::debug!("dropped a change: another font is being changed");
-                continue;
+            self.act(|app| app.carry_out_one(ask));
+        }
+    }
+
+    fn carry_out_one(&mut self, ask: Ask) {
+        // While a drag runs in the window of another font, a command would change that font.
+        if matches!(ask, Ask::Live(_) | Ask::Work(_)) && !self.work_here() {
+            log::debug!("dropped a change: another font is being changed");
+            return;
+        }
+        match ask {
+            Ask::Run(command, params) => {
+                if let Err(e) = self.execute(command, &params) {
+                    self.window.say = e;
+                }
             }
-            match ask {
-                Ask::Run(command, params) => {
-                    if let Err(e) = self.execute(command, &params) {
-                        self.window.say = e;
-                    }
+            Ask::Live(live) => {
+                let done = match live {
+                    Live::Begin(label) => self.session.begin(&label),
+                    Live::Preview(command, params) => self.session.preview(&command, &params).map(|_| ()),
+                    Live::Commit => self.session.commit().map(|_| ()),
+                    Live::Cancel => self.session.cancel(),
+                };
+                if let Err(e) = done {
+                    self.window.say = e.to_string();
                 }
-                Ask::Live(live) => {
-                    let done = match live {
-                        Live::Begin(label) => self.session.begin(&label),
-                        Live::Preview(command, params) => self.session.preview(&command, &params).map(|_| ()),
-                        Live::Commit => self.session.commit().map(|_| ()),
-                        Live::Cancel => self.session.cancel(),
-                    };
-                    if let Err(e) = done {
-                        self.window.say = e.to_string();
-                    }
-                }
-                Ask::Row(row) => self.run_row(&row),
-                Ask::Desk(change) => {
-                    let mut stand = std::mem::take(&mut self.window.stand);
-                    change(self.desk(), &mut stand);
-                    self.window.stand = stand;
-                }
-                Ask::Work(work) => {
-                    let desk = self.desks.entry(self.window.font.unwrap_or(0)).or_default();
-                    if let Some(words) = work(&mut self.session, desk, &mut self.window.stand) {
-                        self.window.say = words;
-                    }
-                    self.note_opened(self.window.font);
-                }
-                Ask::Open(id) => self.window.open(id),
-                Ask::Close(id) => self.window.close(id),
-                Ask::Say(words) => self.window.say = words,
             }
+            Ask::Row(row) => self.run_row(&row),
+            Ask::Desk(change) => {
+                let mut stand = std::mem::take(&mut self.window.stand);
+                change(self.desk(), &mut stand);
+                self.window.stand = stand;
+            }
+            Ask::Work(work) => {
+                let desk = self.desks.entry(self.window.font.unwrap_or(0)).or_default();
+                if let Some(words) = work(&mut self.session, desk, &mut self.window.stand) {
+                    self.window.say = words;
+                }
+                self.note_opened(self.window.font);
+            }
+            Ask::Open(id) => self.window.open(id),
+            Ask::Close(id) => self.window.close(id),
+            Ask::Say(words) => self.window.say = words,
         }
     }
 
@@ -219,7 +260,7 @@ impl App {
 
     fn take_fired(&mut self, fired: Vec<Fired>) {
         for fired in fired {
-            self.run_row(&fired.command.id);
+            self.act(|app| app.run_row(&fired.command.id));
         }
     }
 }

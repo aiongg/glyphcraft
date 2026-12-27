@@ -9,16 +9,16 @@ title = "Bars and tools"
 [[group.f]]
 id = "19.1.1"
 name = "Title bar"
-what = "Which font, which master, which workspace."
+what = "Which font, and which workspace."
 how = "Always there, at the top of the window."
 when = "v1"
 ref = "Glyphs"
-serves = ["8.1", "9.2.1", "12.1.2"]
+serves = ["8.1", "12.1.2"]
 rows = [
   { label = "Window buttons", system = true, note = "close, minimize, full screen; at the left on a Mac, at the right on Windows and Linux" },
-  { label = "Font name", serves = ["8.1"], note = "click for Font Info; a dot beside it means unsaved changes" },
-  { label = "i", key = "⌘I", serves = ["8.1"], note = "opens Font Info" },
-  { label = "Master buttons", key = "⌘1 to ⌘9", serves = ["9.2.1"], note = "a small n for each master; from six masters on, one menu" },
+  { label = "Menus", system = true, note = "at the left on Windows and Linux; a Mac has them at the top of the screen" },
+  { label = "Font name", note = "in the middle; a dot before it means unsaved changes; the first to go in a narrow window" },
+  { label = "i", key = "⌘I", serves = ["8.1"], note = "at the right; opens Font Info" },
   { label = "Workspace menu", serves = ["12.1.2"], note = "at the right; the same rows as *Window › Workspace*" },
 ]
 
@@ -68,32 +68,24 @@ rows = [
 [[group.f]]
 id = "19.1.4"
 name = "Tools"
-what = "Eleven buttons in six groups. Drawing tools work in the open letter."
+what = "Eleven buttons in one column. Drawing tools work in the open letter."
 how = "At the left edge. In the Glyphs tab they are gray, so that nothing moves. Hold a button for the variant behind it."
 when = "v1"
 ref = "Glyphs"
 serves = ["1.3.1", "1.1.1", "1.1.6"]
-details = [
-  "A line stands between the groups.",
-]
 rows = [
   { label = "Select", key = "V", at = "letter", serves = ["1.3.1", "1.3.2", "1.2.5", "2.2.1"] },
   { label = "Lasso", level = 1, key = "V", at = "letter", serves = ["1.3.1"], note = "V again switches between the two" },
-  { line = true },
   { label = "Pen", key = "P", at = "letter", serves = ["1.1.1", "1.1.4", "1.2.3", "1.2.4"] },
   { label = "Pencil", key = "B", at = "letter", serves = ["1.1.3"] },
   { label = "Rectangle", key = "F", at = "letter", serves = ["1.1.2"] },
   { label = "Ellipse", level = 1, key = "⇧F", at = "letter", serves = ["1.1.2"], note = "⇧F switches between the two" },
-  { line = true },
   { label = "Knife", key = "E", at = "letter", serves = ["2.1.4"] },
   { label = "Rotate", key = "R", at = "letter", serves = ["2.2.1"], note = "click the center, then drag" },
   { label = "Scale", level = 1, key = "S", at = "letter", serves = ["2.2.1"], note = "click the center, then drag" },
-  { line = true },
   { label = "Text", key = "T", at = "letter", serves = ["11.1"], note = "the only tool that shows the line in Properties" },
-  { line = true },
   { label = "Measure", key = "L", at = "letter", serves = ["3.3.1"], note = "in any letter, also across several" },
   { label = "Note", serves = ["4.3.1"], note = "text, arrow, circle, plus or minus; no key" },
-  { line = true },
   { label = "Hand", key = "H", at = "letter", serves = ["12.1.5"] },
   { label = "Zoom", key = "Z", at = "letter", serves = ["12.1.5"] },
   { heading = "Later, without a button at the start", serves = ["12.1.8"], note = "added with Customize Tools", when = "later" },
