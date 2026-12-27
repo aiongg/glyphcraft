@@ -34,7 +34,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
         return;
     };
     let text = words(&report);
-    let buttons = vec![FooterButton::new("No", DialogRole::Other), FooterButton::new("Copy Report", DialogRole::Other)];
+    let buttons = vec![FooterButton::new("Delete Report", DialogRole::Other), FooterButton::new("Copy Report", DialogRole::Other)];
     let given = dialog(ui, "Report Crash", buttons, |ui| {
         paragraph(ui, "The app crashed the last time. This is the report:");
         ui.add_space(gap::S);
@@ -42,7 +42,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
             ui.add(Label::new(RichText::new(&text).monospace().size(size::SMALL).color(Look::of(ui).quiet)).wrap());
         });
         ui.add_space(gap::S);
-        paragraph(ui, "The report stays on this computer. You can copy it. No deletes it.");
+        paragraph(ui, "The app sends nothing. The report stays on this computer until you delete it.");
     });
     let discard = match given {
         Given::Nothing => return,
