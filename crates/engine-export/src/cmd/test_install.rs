@@ -21,7 +21,7 @@ use crate::params::Params;
 pub const AUTOMATION_SETTING: &str = "export.testInstallFromAutomation";
 /// The list of the files Test Install wrote, in the font folder.
 pub const RECORD: &str = ".glyphcraft-test-fonts.json";
-const PREFIX: &str = "GlyphCraftTest-";
+pub(super) const PREFIX: &str = "GlyphCraftTest-";
 /// Largest record read, in bytes.
 const MAX_RECORD_BYTES: u64 = 1 << 20;
 /// Most files the record lists.
