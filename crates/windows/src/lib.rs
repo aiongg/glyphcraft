@@ -7,6 +7,7 @@ mod opened;
 mod proof;
 mod rows;
 mod settings;
+mod tables;
 
 use glyphcraft_kit::PartDef;
 
@@ -18,4 +19,5 @@ pub const PARTS: &[PartDef] = &[
     PartDef::new("22.2.2", || Box::<settings::Settings>::default()),
     PartDef::new("22.2.3", || Box::<checks::Checks>::default()),
     PartDef::new("22.2.6", || Box::<proof::Proof>::default()),
+    PartDef::new("22.2.7", || Box::<tables::Tables>::default()),
 ];
