@@ -80,7 +80,7 @@ fn the_way_back_ends_at_the_same_place_and_size() {
     let mut desk = Desk::default();
     let id = desk.add(letters("abc")).unwrap();
     let tab = desk.tab_mut(id).unwrap();
-    let (far, near) = (Camera { x: 1.0, y: 2.0, scale: 0.5 }, Camera { x: 7.0, y: 8.0, scale: 3.0 });
+    let (far, near) = (Camera { x: 1.0, y: 2.0, scale: 0.5, room: [900.0, 700.0] }, Camera { x: 7.0, y: 8.0, scale: 3.0, room: [900.0, 700.0] });
     tab.camera = Some(far);
     tab.go(View::Line);
     tab.camera = Some(near);
