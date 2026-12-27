@@ -31,6 +31,7 @@ pub mod part;
 pub mod skeleton;
 pub mod theme;
 pub mod times;
+pub mod whose;
 
 pub use cx::{Ask, Cx, FilePick, TWO_MASTERS, plain, sentence};
 
@@ -44,4 +45,5 @@ pub use glyphcraft_state as state;
 pub use look::{Look, gap, size};
 pub use part::{BarDef, Part, PartDef, Registry, Room, RowDef, RowState};
 pub use serde_json::{Value, json};
+pub use whose::Whose;
 pub use state::{Caret, Desk, Direction, Front, NoteKind, Overview, Place, Stand, TabId, Tool, View};
