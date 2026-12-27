@@ -3,7 +3,7 @@
 
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::message;
-use glyphcraft_kit::{Cx, Part, Tool, Ui, Value, json, plain};
+use glyphcraft_kit::{Cx, Part, Tool, Ui, Value, json};
 use glyphcraft_widgets::choose::{Row, choose};
 use glyphcraft_widgets::fields::{Line, SEVERAL, SEVERAL_SHORT};
 use glyphcraft_widgets::{Answer, Asked, Entered, Keyed};
@@ -157,8 +157,9 @@ impl Shown {
         }
         let width = ui.available_width();
         if let Some(new) = line.show(ui, width).filter(|new| new.trim() != group) {
-            set(cx, command, json!({ "glyphs": self.names, "group": new.trim() }));
+            cx.enter(format!("{name} of {}", self.of), command, json!({ "glyphs": self.names, "group": new.trim() }));
         }
+        message::refused_at(ui, cx, &format!("{name} of {}", self.of), ui.min_rect());
     }
 
     fn unicode(&self, ui: &mut Ui, cx: &Cx<'_>) {
@@ -195,16 +196,4 @@ fn master(ui: &mut Ui, cx: &Cx<'_>) {
         let id = master.id.clone();
         cx.desk(move |desk, stand| desk.show_master(stand, &id));
     }
-}
-
-/// Changes something of the letters, and says how many letters the engine left as they are.
-pub fn set(cx: &Cx<'_>, command: &'static str, params: Value) {
-    cx.work(move |session, _, _| match session.execute(command, &params) {
-        Ok(reply) => match reply.get("skipped").and_then(Value::as_array).map_or(0, Vec::len) {
-            0 => None,
-            1 => Some("1 letter was left out: it is locked, or its components set its spacing".to_owned()),
-            many => Some(format!("{many} letters were left out: they are locked, or their components set their spacing")),
-        },
-        Err(e) => Some(plain(&e)),
-    });
 }

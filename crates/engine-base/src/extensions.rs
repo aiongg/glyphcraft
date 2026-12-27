@@ -279,6 +279,8 @@ pub(crate) struct Ran<'a> {
     pub(crate) elsewhere: bool,
     /// The session has a window, whose tabs have ids of their own ([`crate::text_session::WINDOW_TAB`]).
     pub(crate) window: bool,
+    /// It ran as part of a batch, which makes its undo step when it ends.
+    pub(crate) in_batch: bool,
 }
 
 impl ExtensionState {
@@ -303,7 +305,25 @@ impl ExtensionState {
     /// named another is not recorded; what to tell the person about it is returned. One on the text of a tab in the window is
     /// not recorded either, and only counted: there is one for every key.
     pub(crate) fn after_command(&mut self, run: Ran<'_>, result: &crate::Result<Value>) -> Option<String> {
-        let Ran { command, params, docs, marked, journal, elsewhere, window } = run;
+        let (docs, in_batch) = (run.docs, run.in_batch);
+        let recorded = self.recording.as_ref().map_or(0, |r| r.steps.len());
+        let left_out = self.note_command(run, result);
+        if let Some(recording) = &mut self.recording {
+            recording.follow(docs, recorded, in_batch);
+        }
+        left_out
+    }
+
+    /// The end of a batch that is no command: what a host did as one step.
+    pub(crate) fn after_batch(&mut self, docs: &[crate::DocState]) {
+        if let Some(recording) = &mut self.recording {
+            let from = recording.batch_ended();
+            recording.follow(docs, from, false);
+        }
+    }
+
+    fn note_command(&mut self, run: Ran<'_>, result: &crate::Result<Value>) -> Option<String> {
+        let Ran { command, params, docs, marked, journal, elsewhere, window, in_batch: _ } = run;
         let lasting = |params: &Value| crate::doc_ref::lasting(docs, "script.run", params).into_owned();
         let own = if window { without_window_tabs(params) } else { std::borrow::Cow::Borrowed(params) };
         let logged = for_log(command, own.as_ref());
