@@ -18,10 +18,12 @@ const BESIDE: f32 = 13.0;
 const MARK: f32 = 5.0;
 const OPEN_PATH: &str = "check.outlines.openPath";
 const BAR: f32 = 3.0;
-/// What *Check Font* finds and nobody wants marked while drawing: what is usual in a font with several masters (crossing
-/// shapes, a node on a straight line, a flat curve, decimals) and what is a matter of taste.
+/// Marked only where the shapes don't cross in every master: there it is meant.
+const CROSSING: &str = "check.outlines.overlap";
+/// What *Check Font* finds and nobody wants marked while drawing: what is usual in a font with several masters (a node on a
+/// straight line, a flat curve, decimals) and what is a matter of taste. Crossing shapes are asked for on their own.
 const USUAL: [&str; 12] = [
-    "check.outlines.overlap",
+    CROSSING,
     "check.outlines.flatCurve",
     "check.outlines.almostStraightCurve",
     "check.outlines.collinearLines",
@@ -41,6 +43,7 @@ const ROOMY: f64 = 260.0;
 #[derive(Default)]
 pub(crate) struct Faults {
     mistakes: Asked,
+    crossings: Asked,
     masters: Asked,
     /// The glyph whose masters don't match, and why.
     unlike: Option<(String, String)>,
@@ -95,8 +98,9 @@ impl Faults {
         if answer.asked.get("glyphs") != question.get("glyphs") || answer.asked.get("layers") != question.get("layers") {
             return;
         }
+        let crossings = self.crossings(ui, open);
         let mut taken: Vec<Pos2> = Vec::new();
-        for (index, found) in answer.get("results").and_then(Value::as_array).into_iter().flatten().take(MOST).enumerate() {
+        for (index, found) in answer.get("results").and_then(Value::as_array).into_iter().flatten().chain(&crossings).take(MOST).enumerate() {
             let Some(place) = found.get("location").filter(|place| place.get("layer").and_then(Value::as_str) == Some(open.layer.id.as_str())) else {
                 continue;
             };
@@ -129,6 +133,28 @@ impl Faults {
             }
             response.on_hover_text(message);
         }
+    }
+
+    /// Shapes of the open drawing that cross here but not in every master; in a font with one master, all that cross.
+    fn crossings(&mut self, ui: &Ui, open: &Open<'_>) -> Vec<Value> {
+        let own = open.layer.id.as_str();
+        let masters = &open.doc.font.masters;
+        let others: Vec<&str> =
+            if masters.len() > 1 { masters.iter().map(|master| master.id.as_str()).filter(|id| *id != own).collect() } else { Vec::new() };
+        let layers: Vec<&str> = std::iter::once(own).chain(others.iter().copied()).collect();
+        let question = json!({ "profile": "outlines", "glyphs": [open.glyph.name], "layers": layers, "checks": [CROSSING] });
+        let Some(answer) = self.crossings.get(ui, open.page.cx, "audit.run", &question) else { return Vec::new() };
+        if answer.asked.get("glyphs") != question.get("glyphs") || answer.asked.get("layers") != question.get("layers") {
+            return Vec::new();
+        }
+        let place = |found: &Value, key: &str| found.get("location").and_then(|place| place.get(key)).cloned();
+        let on = |found: &Value, layer: &str| place(found, "layer").as_ref().and_then(Value::as_str) == Some(layer);
+        let results: Vec<&Value> = answer.get("results").and_then(Value::as_array).into_iter().flatten().take(MOST * layers.len()).collect();
+        let meant = |found: &Value| {
+            let shapes = place(found, "shapes");
+            !others.is_empty() && others.iter().all(|layer| results.iter().any(|other| on(other, layer) && place(other, "shapes") == shapes))
+        };
+        results.iter().filter(|found| on(found, own) && !meant(found)).map(|found| (*found).clone()).collect()
     }
 
     fn compare(&mut self, ui: &Ui, open: &Open<'_>) {
