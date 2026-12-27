@@ -304,9 +304,9 @@ impl Proof {
             }
         };
         self.page = self.page.min(made.pages.saturating_sub(1));
-        let room = vec2(ui.available_width(), ui.available_height() - size::CONTROL - gap::S);
+        let room = vec2(ui.available_width(), form::listing_room(ui, size::CONTROL + gap::S));
         let of = (told.count, self.page);
-        if self.drawn.as_ref().is_none_or(|(count, page, _)| (*count, *page) != of) {
+        if room.y >= 1.0 && self.drawn.as_ref().is_none_or(|(count, page, _)| (*count, *page) != of) {
             // Twice the room's height, so that the page is sharp on a dense screen.
             let density = f64::from(room.y) * 2.0 / 842.0;
             let picture = picture(&made.pdf, self.page, density).map(|image| ui.ctx().load_texture("proof", image, TextureOptions::LINEAR));
