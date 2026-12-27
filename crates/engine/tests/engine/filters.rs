@@ -218,3 +218,16 @@ fn repeat_last_filter_runs_a_stem_filter_and_is_kept_in_the_settings() {
     let v = run(&mut after_restart, "filter.repeatLastFilter", json!({"glyph": "A"}));
     assert_eq!(v["repeated"]["params"], json!({"glyph": "A", "sidebearings": {"add": 7}}));
 }
+
+/// A filter that is only shown changes no settings, or the engine refuses to show it.
+#[test]
+fn a_filter_can_be_previewed_and_is_the_last_one_after_the_commit() {
+    let mut s = fixture();
+    let round = |radius: u32| json!({"glyph": "A", "radius": radius});
+    s.begin("Round Corners").unwrap();
+    s.preview("filter.roundCorners", &round(5)).unwrap();
+    s.preview("command.batch", &json!({"steps": [{"command": "filter.roundCorners", "params": round(10)}]})).unwrap();
+    assert!(s.commit().unwrap());
+    assert_eq!(on_curve(&mut s, "A")[0], (100.0, 10.0));
+    assert_eq!(run(&mut s, "filter.list", json!({}))["last"]["command"], "filter.roundCorners");
+}

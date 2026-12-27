@@ -37,6 +37,19 @@ fn rows() -> &'static [Node] {
     })
 }
 
+/// The rows inside Add Form: those of the menu of a letter in a line.
+fn form_rows() -> &'static [Node] {
+    static ROWS: OnceLock<Vec<Node>> = OnceLock::new();
+    ROWS.get_or_init(|| {
+        let line = list::context_menu("21.2.11").map(|menu| menu.rows).unwrap_or_default();
+        let form = line.into_iter().find_map(|node| match node {
+            Node::Row(row) if row.id.ends_with(".add-form") => Some(row.rows),
+            _ => None,
+        });
+        form.unwrap_or_default()
+    })
+}
+
 /// The formats of Copy Glyph Names, by the row.
 fn format_of(row: &str) -> Option<&'static str> {
     Some(match row.rsplit('.').next()? {
@@ -205,7 +218,7 @@ impl Glyphs {
                 "color-label" => submenu(ui, row.label, |ui| color_rows(ui, cx, facts)),
                 "add-form" => submenu(ui, row.label, |ui| {
                     let Some(font) = cx.font().filter(|_| any) else { return };
-                    if let Some(form) = draw(ui, cx, &Right::default(), &forms::rows(font, glyphs, &row.rows)) {
+                    if let Some(form) = draw(ui, cx, &Right::default(), &forms::rows(font, glyphs, form_rows())) {
                         add_form(cx, glyphs.to_vec(), form);
                     }
                 }),

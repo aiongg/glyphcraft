@@ -1152,12 +1152,16 @@ fn remove_overlap_in(
     corners: bool,
     version: u32,
     keep_order: bool,
+    cut: &ComponentPaths,
 ) -> Op<Option<Picked>> {
+    let master = layer.master.clone();
     let shapes = layer.parts_mut(side).shapes;
     let chosen = chosen_paths(t, shapes)?;
-    let masks = mask_modes(shapes, version)?;
+    let origins = decompose_masked(shapes, &master, version, cut)?;
+    // A shape selected keeps being selected where the components before it became several paths.
+    let chosen = chosen.map(|c| origins.iter().enumerate().filter(|(_, (from, _))| c.contains(from)).map(|(i, _)| i).collect::<BTreeSet<_>>());
     let input = Input::new(shapes, Reads::Outline, |i| chosen.as_ref().is_none_or(|c| c.contains(&i)));
-    let masks: Vec<Option<MaskMode>> = input.slots.iter().map(|&i| masks.get(i).copied().flatten()).collect();
+    let masks: Vec<Mask> = input.slots.iter().map(|&i| origins.get(i).and_then(|&(from, mode)| mode.map(|m| (m, from)))).collect();
     let grid = options.grid;
     let job = move |c: Vec<po::Contour>| -> std::result::Result<(Done, ()), PathOpError> {
         let mut contours = c;
@@ -1183,41 +1187,90 @@ fn remove_overlap_in(
     Ok(picked)
 }
 
-/// What each of `shapes` does as a mask. A mask over a component, or a component as a mask, has no paths to cut.
-fn mask_modes(shapes: &[Shape], version: u32) -> Op<Vec<Option<MaskMode>>> {
-    let mut component = false;
-    let mut out = Vec::with_capacity(shapes.len());
-    for shape in shapes {
-        let mode = match shape {
-            Shape::Path(p) => mask_mode(&p.info.attrs, version),
-            Shape::Component(c) => mask_mode(&c.info.attrs, version),
-            Shape::Image(_) | Shape::Raw(_) => None,
-        };
-        let is_component = matches!(shape, Shape::Component(_));
-        if mode.is_some() && (component || is_component) {
-            return Err("a mask cuts a component here: decompose the components first".into());
-        }
-        component |= is_component;
-        out.push(mode);
+/// The paths each component in the layers of `glyphs` with a mask draws, by (the component as JSON, master).
+type ComponentPaths = HashMap<(String, String), std::result::Result<Vec<Path>, String>>;
+
+/// What a contour does as a mask, and the shape it is of: the contours of one component cut together.
+type Mask = Option<(MaskMode, usize)>;
+
+fn shape_mask(shape: &Shape, version: u32) -> Option<MaskMode> {
+    match shape {
+        Shape::Path(p) => mask_mode(&p.info.attrs, version),
+        Shape::Component(c) => mask_mode(&c.info.attrs, version),
+        Shape::Image(_) | Shape::Raw(_) => None,
     }
-    Ok(out)
+}
+
+fn masked_component_paths(font: &Font, glyphs: &[String], version: u32) -> ComponentPaths {
+    let mut out = ComponentPaths::new();
+    for name in glyphs {
+        let Some(g) = font.glyph(name) else { continue };
+        for layer in &g.layers {
+            let background = layer.info.background.as_ref().map_or(&[][..], |b| b.shapes.as_slice());
+            for shapes in [layer.shapes.as_slice(), background] {
+                let Some(last) = shapes.iter().rposition(|s| shape_mask(s, version).is_some()) else { continue };
+                for shape in shapes.iter().take(last + 1) {
+                    let Shape::Component(c) = shape else { continue };
+                    let Ok(json) = serde_json::to_string(c) else { continue };
+                    out.entry((json, layer.master.clone())).or_insert_with(|| glyphcraft_model::pinned::component_paths(font, c, &layer.master));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Turns the components that a mask of `shapes` cuts, or that are masks, into their paths. For each shape afterwards:
+/// the index it had before, and what it does as a mask.
+fn decompose_masked(shapes: &mut Vec<Shape>, master: &str, version: u32, cut: &ComponentPaths) -> Op<Vec<(usize, Option<MaskMode>)>> {
+    let last = shapes.iter().rposition(|s| shape_mask(s, version).is_some());
+    let mut out = Vec::with_capacity(shapes.len());
+    let mut origins = Vec::with_capacity(shapes.len());
+    for (from, shape) in std::mem::take(shapes).into_iter().enumerate() {
+        let mode = shape_mask(&shape, version);
+        match shape {
+            Shape::Component(c) if last.is_some_and(|last| from <= last) => {
+                let json = serde_json::to_string(&c).map_err(|e| e.to_string())?;
+                let paths = cut.get(&(json, master.to_string())).ok_or_else(|| format!("the component `{}` could not be read", c.glyph))?;
+                let paths = paths.as_ref().map_err(Clone::clone)?;
+                if paths.iter().any(|p| mask_mode(&p.info.attrs, version).is_some()) {
+                    return Err(format!("the component `{}` has a mask of its own: decompose it first", c.glyph));
+                }
+                for path in paths {
+                    out.push(Shape::Path(path.clone()));
+                    origins.push((from, mode));
+                }
+            }
+            other => {
+                out.push(other);
+                origins.push((from, mode));
+            }
+        }
+    }
+    *shapes = out;
+    Ok(origins)
 }
 
 /// The contours left when each mask has cut those listed before it.
-fn apply_masks(contours: Vec<po::Contour>, masks: &[Option<MaskMode>], grid: f64) -> std::result::Result<Vec<po::Contour>, PathOpError> {
+fn apply_masks(contours: Vec<po::Contour>, masks: &[Mask], grid: f64) -> std::result::Result<Vec<po::Contour>, PathOpError> {
     let mut below = Vec::new();
-    for (contour, mask) in contours.into_iter().zip(masks) {
-        let op = match mask {
-            None => {
-                below.push(contour);
-                continue;
-            }
-            // A mask that is not closed cuts nothing.
-            Some(MaskMode::Subtract) if !fills(&contour) => continue,
-            Some(MaskMode::Subtract) => BoolOp::Difference,
-            Some(MaskMode::Intersect) => BoolOp::Intersection,
+    let mut listed = contours.into_iter().zip(masks).peekable();
+    while let Some((contour, mask)) = listed.next() {
+        let Some((mode, shape)) = *mask else {
+            below.push(contour);
+            continue;
         };
-        below = po::boolean(&below, std::slice::from_ref(&contour), op, grid)?;
+        let mut cutting = vec![contour];
+        while let Some((next, _)) = listed.next_if(|(_, m)| m.is_some_and(|(_, of)| of == shape)) {
+            cutting.push(next);
+        }
+        let op = match mode {
+            // A mask that is not closed cuts nothing.
+            MaskMode::Subtract if !cutting.iter().any(fills) => continue,
+            MaskMode::Subtract => BoolOp::Difference,
+            MaskMode::Intersect => BoolOp::Intersection,
+        };
+        below = po::boolean(&below, &cutting, op, grid)?;
     }
     Ok(below)
 }
@@ -1227,7 +1280,8 @@ fn remove_overlap(s: &mut Session, v: &Value) -> Result<Value> {
     let (options, order) = overlap_options(&p, s.font()?)?;
     let corners = erases_corners(s.font()?);
     let version = format_version(s.font()?);
-    run_layers(s, &p, "Remove Overlap", &["shapes"], |layer, side, t| remove_overlap_in(layer, side, t, options, corners, version, order))
+    let cut = masked_component_paths(s.font()?, &named_glyphs(&p, s.font()?), version);
+    run_layers(s, &p, "Remove Overlap", &["shapes"], |layer, side, t| remove_overlap_in(layer, side, t, options, corners, version, order, &cut))
 }
 
 fn remove_overlap_for_all_masters(s: &mut Session, v: &Value) -> Result<Value> {
@@ -1235,8 +1289,9 @@ fn remove_overlap_for_all_masters(s: &mut Session, v: &Value) -> Result<Value> {
     let (options, order) = overlap_options(&p, s.font()?)?;
     let corners = erases_corners(s.font()?);
     let version = format_version(s.font()?);
+    let cut = masked_component_paths(s.font()?, &named_glyphs(&p, s.font()?), version);
     run_all_masters(s, &p, "Remove Overlap for All Masters", master_layer, |layer, side, t| {
-        remove_overlap_in(layer, side, t, options, corners, version, order)
+        remove_overlap_in(layer, side, t, options, corners, version, order, &cut)
     })
 }
 
@@ -2355,6 +2410,25 @@ mod tests {
         reply.unwrap();
         let [Shape::Path(cut)] = shapes.as_slice() else { panic!("{} shapes", shapes.len()) };
         assert_eq!(cut.info.attrs.mask, None);
+        assert!(cut.nodes.iter().all(|n| n.x <= 300.0), "{:?}", cut.nodes);
+    }
+
+    #[test]
+    fn remove_overlap_cuts_a_component_below_a_mask() {
+        let mut s = Session::with_document();
+        s.edit("draw", |font| {
+            font.add_glyph("box", Vec::new(), 500.0)?;
+            font.glyph_mut("box")?.layers[0].shapes = vec![Shape::Path(Path::rect(0.0, 0.0, 400.0, 400.0))];
+            let mut mask = Path::rect(300.0, -50.0, 500.0, 500.0);
+            mask.info.attrs.mask = Some(1);
+            let component = Shape::Component(glyphcraft_model::Component::new("box", 0.0, 0.0));
+            font.glyph_mut("a")?.layers[0].shapes = vec![component, Shape::Path(mask)];
+            Ok(())
+        })
+        .unwrap();
+        remove_overlap(&mut s, &json!({"glyph": "a"})).unwrap();
+        let shapes = &s.font().unwrap().glyph("a").unwrap().layers[0].shapes;
+        let [Shape::Path(cut)] = shapes.as_slice() else { panic!("{} shapes", shapes.len()) };
         assert!(cut.nodes.iter().all(|n| n.x <= 300.0), "{:?}", cut.nodes);
     }
 

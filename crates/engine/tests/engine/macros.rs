@@ -184,6 +184,28 @@ fn a_recorded_macro_replays_to_the_same_font() {
 }
 
 #[test]
+fn a_recording_leaves_out_what_is_undone() {
+    let mut s = Session::with_document();
+    let add = |s: &mut Session, name: &str| run(s, "glyph.newGlyph", json!({"name": name}));
+    add(&mut s, "x.before");
+    run(&mut s, "script.recordMacro", json!({"action": "start"}));
+    add(&mut s, "x.one");
+    add(&mut s, "x.two");
+    run(&mut s, "edit.undo", json!({"steps": 2}));
+    run(&mut s, "edit.redo", json!({}));
+    s.one_step("Both", |s| {
+        s.execute("glyph.newGlyph", &json!({"name": "x.three"}))?;
+        s.execute("glyph.newGlyph", &json!({"name": "x.four"}))
+    })
+    .unwrap();
+    run(&mut s, "edit.undo", json!({}));
+    add(&mut s, "x.five");
+    let out = run(&mut s, "script.recordMacro", json!({"action": "stop"}));
+    let names: Vec<_> = out["macro"]["steps"].as_array().unwrap().iter().map(|step| step["params"]["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["x.one", "x.five"], "{out}");
+}
+
+#[test]
 fn rerun_last_runs_the_same_macro_on_a_new_selection() {
     let mut s = Session::with_document();
     assert!(s.execute("script.rerunLast", &json!({})).is_err(), "nothing has run yet");

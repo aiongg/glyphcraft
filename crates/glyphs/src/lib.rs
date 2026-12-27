@@ -8,6 +8,8 @@ mod grid;
 mod keys;
 mod menu;
 mod other_filters;
+mod own_filters;
+mod parts;
 mod review;
 mod rows;
 mod shown;
@@ -19,7 +21,7 @@ use std::rc::Rc;
 use egui::Rect;
 use glyphcraft_kit::controls::{Typed, ask_paste, field_in_place, words_in};
 use glyphcraft_kit::state::Picked;
-use glyphcraft_kit::{Cx, Front, Look, Overview, Part, Ui, View, size};
+use glyphcraft_kit::{Cx, Front, Look, Part, Ui, View, size};
 use glyphcraft_widgets::{Asked, Marks, acting};
 
 pub use rows::ROWS;
@@ -93,8 +95,8 @@ impl Part for Glyphs {
             let nothing = match &self.lister.problem {
                 Some(problem) => Some(problem.to_string()),
                 None => {
-                    let Overview { search, entries, tags, to_review, .. } = &cx.stand.overview;
-                    let narrowed = *to_review || !(search.is_empty() && entries.is_empty() && tags.is_empty());
+                    let overview = &cx.stand.overview;
+                    let narrowed = !(overview.search.is_empty() && overview.shows_all());
                     narrowed.then(|| "No glyphs".to_owned())
                 }
             };

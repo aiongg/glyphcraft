@@ -27,7 +27,7 @@ fn text<'a>(filter: &'a Value, key: &str) -> &'a str {
 /// The submenu. The fonts are asked for each time it opens.
 pub fn show(ui: &mut Ui, cx: &Cx<'_>, asked: &Asked) {
     submenu(ui, LABEL, |ui| {
-        let id = Id::new("filters of the other fonts");
+        let id = Id::unique("filters of the other fonts");
         let pass = ui.ctx().cumulative_pass_nr();
         let mut shown: Shown = ui.data(|data| data.get_temp(id)).unwrap_or_default();
         if shown.pass.saturating_add(2) < pass {
@@ -51,9 +51,13 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, asked: &Asked) {
         for (at, (title, filters)) in fonts.iter().enumerate() {
             ui.push_id(at, |ui| {
                 submenu(ui, title, |ui| {
+                    if filters.len() > 1 && menu_row(ui, "All Filters", true) {
+                        copy(cx, filters.clone());
+                        asked.forget();
+                    }
                     for filter in filters {
                         if menu_row(ui, text(filter, "name"), true) {
-                            copy(cx, filter.clone());
+                            copy(cx, vec![filter.clone()]);
                             asked.forget();
                         }
                     }
@@ -63,18 +67,22 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, asked: &Asked) {
     });
 }
 
-/// Adds the filter, or the folder with everything in it, to this font as one step of Undo. When its name is taken, it gets a
-/// number.
-fn copy(cx: &Cx<'_>, filter: Value) {
+/// Adds the filters, a folder with everything in it, to this font as one step of Undo. One whose name is taken gets a number.
+fn copy(cx: &Cx<'_>, filters: Vec<Value>) {
     cx.work(move |session, _, _| {
-        let taken: Vec<String> = session.font().map(|font| font_filters(font).iter().map(|own| own.name().to_owned()).collect()).unwrap_or_default();
-        let name = text(&filter, "name");
-        let numbered = (2_u32..).map(|number| format!("{name} {number}"));
-        let free = std::iter::once(name.to_owned()).chain(numbered).find(|name| !taken.contains(name))?;
+        let mut taken: Vec<String> =
+            session.font().map(|font| font_filters(font).iter().map(|own| own.name().to_owned()).collect()).unwrap_or_default();
         let mut steps = Vec::new();
-        add(&filter, &free, &[FONT_FILTERS.to_owned()], &mut steps);
+        for filter in &filters {
+            let name = text(filter, "name");
+            let numbered = (2_u32..).map(|number| format!("{name} {number}"));
+            let free = std::iter::once(name.to_owned()).chain(numbered).find(|name| !taken.contains(name))?;
+            add(filter, &free, &[FONT_FILTERS.to_owned()], &mut steps);
+            taken.push(free);
+        }
         match session.execute("command.batch", &json!({ "label": LABEL, "steps": steps })) {
-            Ok(_) => Some(format!("“{free}” is in this font")),
+            Ok(_) if filters.len() == 1 => taken.last().map(|name| format!("“{name}” is in this font")),
+            Ok(_) => Some(format!("{} filters are in this font", filters.len())),
             Err(e) => Some(plain(&e)),
         }
     });
