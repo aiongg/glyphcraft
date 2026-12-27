@@ -1313,6 +1313,9 @@ impl Session {
                     }
                 }
             }
+            if self.depth == 0 {
+                self.extensions.after_batch(&self.docs);
+            }
         }
         out
     }
@@ -1799,7 +1802,8 @@ impl Session {
         if record {
             let window = self.host_steps.is_some();
             let (journal, elsewhere) = (spec.journal, self.elsewhere);
-            let run = extensions::Ran { command: id, params: &named, docs: &self.docs, marked, journal, elsewhere, window };
+            let run =
+                extensions::Ran { command: id, params: &named, docs: &self.docs, marked, journal, elsewhere, window, in_batch: self.batch.is_some() };
             if let Some(left_out) = self.extensions.after_command(run, &result) {
                 self.events.error(&left_out);
             }
@@ -2199,7 +2203,7 @@ impl Session {
             let named = doc_ref::lasting(&self.docs, command, params);
             let marked = marked.map(|m| doc_ref::lasting(&self.docs, command, &m).into_owned());
             let (elsewhere, window) = (it.elsewhere, self.host_steps.is_some());
-            let run = extensions::Ran { command, params: &named, docs: &self.docs, marked, journal: true, elsewhere, window };
+            let run = extensions::Ran { command, params: &named, docs: &self.docs, marked, journal: true, elsewhere, window, in_batch: false };
             if let Some(left_out) = self.extensions.after_command(run, &Ok(Value::Null)) {
                 self.events.error(&left_out);
             }
