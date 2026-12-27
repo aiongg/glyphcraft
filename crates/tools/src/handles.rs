@@ -7,6 +7,7 @@
 //! | Gesture | Result |
 //! |---|---|
 //! | Select tool press on a gradient knob (nearest within the hit tolerance, at least the knob's radius) | drags it: `attributes.setGradientPosition` on that path, one interaction |
+//! | Select tool press on a width point or an edge of its stroke | selects the point and nothing else; a drag changes it ([`crate::width_drag`]) |
 //! | Select tool press on the image where no node, segment, anchor, component or guide lies | selects the image and nothing else; a drag moves it (`image.setTransform`) |
 //! | Select tool press on a knob of the selected image, Show Bounding Box on | scales it about the opposite knob; with `Ctrl+Alt`, crops it (`image.setCrop`) |
 //! | Rotate or Scale tool drag with the image selected and nothing else | turns or scales the image |
@@ -32,6 +33,7 @@ use crate::selection::Selection;
 use crate::tool::Context;
 use crate::tt_instructor::TtDirection;
 use crate::view::View;
+use crate::width_drag::{self, Place, WidthDrag};
 
 /// The undo label of a gradient knob drag.
 pub const GRADIENT_LABEL: &str = "Set Gradient Position";
@@ -189,6 +191,7 @@ pub fn image_targets(cx: &Context<'_>) -> Map<String, Value> {
 #[derive(Clone, Debug, PartialEq)]
 enum Grab {
     Image(ImageDrag),
+    Width(WidthDrag),
     Knob { knob: GradientKnob, glyph: String, layer: String },
 }
 
@@ -226,6 +229,8 @@ struct BadgePress {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Handles {
     image_selected: bool,
+    /// The selected width point of a stroke.
+    width: Option<Place>,
     pressed: Option<Pressed>,
     compat: Option<EndPress>,
     badge: Option<BadgePress>,
@@ -246,6 +251,11 @@ impl Handles {
         self.image_selected
     }
 
+    /// The selected width point (nothing else is selected then).
+    pub fn width_point(&self) -> Option<Place> {
+        self.width
+    }
+
     /// The selected instructions of the edited layer (the Instructor's selection), in the order they were picked.
     pub fn instructions(&self) -> Vec<usize> {
         self.instructions.iter().map(|one| one.index).collect()
@@ -260,6 +270,7 @@ impl Handles {
     /// edited.
     pub fn reset(&mut self) {
         self.image_selected = false;
+        self.width = None;
         self.pressed = None;
         self.compat = None;
         self.badge = None;
@@ -296,6 +307,9 @@ impl Handles {
         if self.image_selected && !(cx.selection.is_empty() && selectable(cx)) {
             self.image_selected = false;
         }
+        if self.width.is_some_and(|place| !cx.selection.is_empty() || !width_drag::marks(&cx.scene.layer).iter().any(|mark| mark.place == place)) {
+            self.width = None;
+        }
     }
 
     /// A pointer event with tool `tool` current. `None` when no handle takes it; the toolbox gets it then. A press
@@ -317,7 +331,7 @@ impl Handles {
                 let others = busy && !self.pressed.as_ref().is_some_and(|p| p.began);
                 let mut out = self.cancel();
                 out.handled = false;
-                let taken = if others { None } else { self.press_knob(cx, tool, ev).or_else(|| self.press_image(cx, tool, ev)) };
+                let taken = if others { None } else { self.press_handle(cx, tool, ev) };
                 let taken = taken.or_else(|| self.press_badge(cx, tool, ev, busy));
                 if let Some(taken) = taken {
                     out.extend(taken);
@@ -342,11 +356,20 @@ impl Handles {
         if let Some(out) = self.delete_instructions(cx, tool, ev, tool_busy) {
             return Some(out);
         }
+        let m = ev.mods;
+        if ev.pressed
+            && self.pressed.is_none()
+            && !tool_busy
+            && matches!(ev.key, Key::Delete | Key::Backspace)
+            && !(m.ctrl || m.shift || m.cmd)
+            && let Some(place) = self.width.take()
+        {
+            return Some(Output::with(Action::Run { invocation: width_drag::removal(place, image_targets(cx), m.alt) }));
+        }
         if !ev.pressed || self.pressed.is_some() || tool_busy || !self.image_selected || !selectable(cx) {
             return None;
         }
         let mut params = image_targets(cx);
-        let m = ev.mods;
         let id = match ev.key {
             Key::Left | Key::Right | Key::Up | Key::Down => {
                 let [plain, big, huge] = cx.settings.increments;
@@ -375,6 +398,22 @@ impl Handles {
         };
         params.insert("image".into(), json!(true));
         Some(Output::with(Action::Run { invocation: Invocation::new(id, Value::Object(params)) }))
+    }
+
+    fn press_handle(&mut self, cx: &Context<'_>, tool: &str, ev: &PointerEvent) -> Option<Output> {
+        self.width = None;
+        self.press_knob(cx, tool, ev).or_else(|| self.press_width(cx, tool, ev)).or_else(|| self.press_image(cx, tool, ev))
+    }
+
+    fn press_width(&mut self, cx: &Context<'_>, tool: &str, ev: &PointerEvent) -> Option<Output> {
+        if tool != "select" {
+            return None;
+        }
+        let drag = WidthDrag::at(&cx.scene.layer, &cx.view, ev.pos, cx.settings.hit_tolerance, || image_targets(cx))?;
+        self.width = Some(drag.place());
+        self.image_selected = false;
+        self.pressed = Some(Pressed { grab: Grab::Width(drag), from: cx.view.to_screen(ev.pos), began: false });
+        Some(Output::with(Action::Select { selection: Selection::new() }))
     }
 
     fn press_knob(&mut self, cx: &Context<'_>, tool: &str, ev: &PointerEvent) -> Option<Output> {
@@ -452,6 +491,7 @@ impl Handles {
             }
             let label = match &p.grab {
                 Grab::Image(d) => d.label(),
+                Grab::Width(_) => width_drag::LABEL,
                 Grab::Knob { .. } => GRADIENT_LABEL,
             };
             out.push(Action::Begin { label: label.into() });
@@ -459,6 +499,7 @@ impl Handles {
         }
         let step = match &p.grab {
             Grab::Image(d) => d.invocation(ev.pos, ev.mods),
+            Grab::Width(d) => d.invocation(ev.pos, ev.mods),
             Grab::Knob { knob, glyph, layer } => Some(Invocation::new(GRADIENT_COMMAND, gradient_params(glyph, layer, knob, ev.pos))),
         };
         if let Some(invocation) = step {

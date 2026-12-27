@@ -314,6 +314,8 @@ pub struct Stand {
     pub pairs: KernPairs,
     /// The picture behind the open letter is selected.
     pub picture: bool,
+    /// The selected width point of a stroke in the open letter: the shape, the node that ends its segment, its number there.
+    pub width_point: Option<(usize, usize, usize)>,
 }
 
 /// Kerning pairs of a font, each side as the commands spell it: a glyph's name or `@group`.
