@@ -4,7 +4,7 @@
 use glyphcraft_kit::controls::{caption, text};
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::{Cx, Part, Ui, Value, json, plain};
-use glyphcraft_widgets::fields::{Line, MULTIPLE, MULTIPLE_SHORT};
+use glyphcraft_widgets::fields::{Line, SEVERAL, SEVERAL_SHORT};
 use glyphcraft_widgets::{Asked, Entered, Keyed};
 
 const NAME: f32 = 110.0;
@@ -58,7 +58,7 @@ impl Part for Letter {
         let width = if ui.available_width() < ROOMY { FIELD.0 } else { FIELD.1 };
 
         if several {
-            let _ = Line::new("Name", Some("")).gray(MULTIPLE).enabled(false).show(ui, NAME);
+            let _ = Line::new("Name", Some("")).gray(SEVERAL).enabled(false).show(ui, NAME);
         } else if let Some(new) = text(ui, "Name", one, any && !locked, NAME) {
             set(cx, "glyph.rename", json!({ "glyph": one, "newName": new.trim() }));
         }
@@ -76,7 +76,7 @@ impl Part for Letter {
             let mixed = shown.get("mixedGroups").and_then(Value::as_array).is_some_and(|sides| sides.iter().any(|name| name == side));
             let mut line = Line::new(tip, Some(group)).enabled(any).of(&of).tip(tip);
             if mixed {
-                line = line.gray(MULTIPLE_SHORT);
+                line = line.gray(SEVERAL_SHORT);
             }
             if let Some(new) = line.show(ui, width).filter(|new| new.trim() != group) {
                 set(cx, command, json!({ "glyphs": names, "group": new.trim() }));

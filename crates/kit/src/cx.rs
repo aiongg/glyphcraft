@@ -52,7 +52,8 @@ pub fn plain(error: &glyphcraft_engine::EngineError) -> String {
 
 /// What a part reads and asks for.
 pub struct Cx<'a> {
-    pub session: &'a Session,
+    /// The font of this window; `None` on the start screen.
+    doc: Option<&'a DocState>,
     pub desk: &'a Desk,
     /// What this window shows: its tab, tool and switches.
     pub stand: &'a Stand,
@@ -61,12 +62,12 @@ pub struct Cx<'a> {
 }
 
 impl<'a> Cx<'a> {
-    pub fn new(session: &'a Session, desk: &'a Desk, stand: &'a Stand, letters: &'a Letters, asks: &'a RefCell<Vec<Ask>>) -> Cx<'a> {
-        Cx { session, desk, stand, letters, asks }
+    pub fn new(doc: Option<&'a DocState>, desk: &'a Desk, stand: &'a Stand, letters: &'a Letters, asks: &'a RefCell<Vec<Ask>>) -> Cx<'a> {
+        Cx { doc, desk, stand, letters, asks }
     }
 
     pub fn doc(&self) -> Option<&'a DocState> {
-        self.session.active()
+        self.doc
     }
 
     pub fn font(&self) -> Option<&'a Font> {

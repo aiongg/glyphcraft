@@ -18,6 +18,8 @@ struct Key {
 #[derive(Default)]
 struct Slot {
     asked: Option<Key>,
+    /// The same is to be asked once more.
+    again: bool,
     answered: Option<(Key, Answer)>,
     refused: Option<String>,
 }
@@ -48,7 +50,8 @@ impl Asked {
         let doc = cx.doc()?;
         let key = Key { font: doc.id, revision: doc.revision, command, params: params.to_string() };
         let mut slot = self.0.borrow_mut();
-        if slot.asked.as_ref() != Some(&key) {
+        if slot.again || slot.asked.as_ref() != Some(&key) {
+            slot.again = false;
             slot.asked = Some(key.clone());
             let (cell, params) = (Rc::clone(&self.0), params.clone());
             cx.work(move |session, _, _| {
@@ -69,6 +72,12 @@ impl Asked {
             ui.ctx().request_repaint();
         }
         slot.answered.as_ref().filter(|(key, _)| key.font == doc.id && key.command == command).map(|(_, answer)| answer.clone())
+    }
+
+    /// Asks again the next time, for an answer that depends on more than the font: on settings, or on work the engine
+    /// does a piece at a time. The last answer is given until the new one is there.
+    pub fn forget(&self) {
+        self.0.borrow_mut().again = true;
     }
 
     /// Why the engine gave no answer.

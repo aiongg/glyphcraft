@@ -1,21 +1,34 @@
 //! Fields. Each gives what was entered once it is entered, and shows what it is given: it never changes anything itself.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use craft::behavior::Mixed;
-use craft::ui::contract::{Bind, Props as _, Show as _, Sizing};
+use craft::ui::contract::{Bind, Entry, Props as _, Show as _, Sizing};
+use craft::ui::pickers::ComboBox;
 use craft::ui::runtime::focus::{self, FocusTarget};
 use craft::ui::text::{NumberField, TextField};
 use egui::{Align, Layout, Ui, vec2};
 use glyphcraft_kit::size;
 
 /// What stands in a field whose masters or exports have different values.
-pub const SEVERAL: &str = "Several Values";
-/// What stands in a field whose letters have different values.
-pub const MULTIPLE: &str = "Multiple Values";
+pub const SEVERAL: &str = "Multiple Values";
 /// The same in a field too short for it.
-pub const MULTIPLE_SHORT: &str = "Multiple";
+pub const SEVERAL_SHORT: &str = "Multiple";
 
 /// The height of one more line in a field of several.
 const LINE: f32 = 17.0;
+
+/// A wish for the cursor. It is granted once a field has it; until then the field asks again in each frame, because a window
+/// that has just opened doesn't have the keys yet.
+#[derive(Clone, Default)]
+pub struct Cursor(Rc<Cell<bool>>);
+
+impl Cursor {
+    pub fn granted(&self) -> bool {
+        self.0.get()
+    }
+}
 
 /// Room of `width` for a field that fills it.
 pub(crate) fn room<R>(ui: &mut Ui, width: f32, height: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
@@ -35,7 +48,7 @@ pub struct Line<'a> {
     most: usize,
     enabled: bool,
     mono: bool,
-    focus: bool,
+    cursor: Option<Cursor>,
     of: Option<&'a str>,
     tip: Option<&'a str>,
 }
@@ -43,7 +56,7 @@ pub struct Line<'a> {
 impl<'a> Line<'a> {
     /// `None` as `value` says that the things it stands for have different ones.
     pub fn new(name: &'a str, value: Option<&'a str>) -> Line<'a> {
-        Line { name, value, gray: None, lines: 1, most: 4096, enabled: true, mono: false, focus: false, of: None, tip: None }
+        Line { name, value, gray: None, lines: 1, most: 4096, enabled: true, mono: false, cursor: None, of: None, tip: None }
     }
 
     /// What counts while the field is empty, shown in gray.
@@ -70,8 +83,8 @@ impl<'a> Line<'a> {
     }
 
     /// Puts the cursor into it, once.
-    pub fn focus(self, focus: bool) -> Self {
-        Line { focus, ..self }
+    pub fn cursor(self, cursor: Option<Cursor>) -> Self {
+        Line { cursor, ..self }
     }
 
     /// What the field is about: words typed for one thing are given before another is shown.
@@ -112,8 +125,14 @@ impl<'a> Line<'a> {
             field = field.tooltip(tip.to_owned());
         }
         let out = room(ui, width, height, |ui| field.show(ui));
-        if self.focus {
-            let _ = focus::request(ui.ctx(), FocusTarget::Id(out.response.id));
+        if let Some(cursor) = self.cursor.filter(|cursor| !cursor.granted()) {
+            // A click elsewhere is a wish of the person, which comes first.
+            if out.response.has_focus() || ui.input(|input| input.pointer.any_pressed()) {
+                cursor.0.set(true);
+            } else {
+                let _ = focus::request(ui.ctx(), FocusTarget::Id(out.response.id));
+                ui.ctx().request_repaint();
+            }
         }
         out.events.committed().cloned()
     }
@@ -124,23 +143,35 @@ pub struct Num<'a> {
     name: &'a str,
     value: Mixed<Option<f64>>,
     enabled: bool,
+    auto: bool,
+    follows: bool,
+    digits: usize,
     decimals: Option<usize>,
     of: Option<&'a str>,
 }
 
 impl<'a> Num<'a> {
     pub fn new(name: &'a str, value: f64) -> Num<'a> {
-        Num { name, value: Mixed::Same(Some(value)), enabled: true, decimals: None, of: None }
+        Num::with(name, Mixed::Same(Some(value)))
     }
 
     /// `None` says that the things it stands for have different ones.
     pub fn shared(name: &'a str, value: Option<f64>) -> Num<'a> {
-        Num { name, value: value.map_or(Mixed::Mixed, |value| Mixed::Same(Some(value))), enabled: true, decimals: None, of: None }
+        Num::with(name, value.map_or(Mixed::Mixed, |value| Mixed::Same(Some(value))))
+    }
+
+    /// An empty field that says *Auto*: the app works the number out.
+    pub fn auto(name: &'a str) -> Num<'a> {
+        Num { auto: true, ..Num::with(name, Mixed::Same(None)) }
+    }
+
+    fn with(name: &'a str, value: Mixed<Option<f64>>) -> Num<'a> {
+        Num { name, value, enabled: true, auto: false, follows: false, digits: 0, decimals: None, of: None }
     }
 
     /// `None` leaves the field empty.
     pub fn maybe(name: &'a str, value: Option<f64>) -> Num<'a> {
-        Num { value: Mixed::Same(value), ..Num::new(name, 0.0) }
+        Num::with(name, Mixed::Same(value))
     }
 
     /// The most decimals it shows; it keeps the number whole.
@@ -153,14 +184,32 @@ impl<'a> Num<'a> {
         Num { of: Some(of), ..self }
     }
 
+    /// The number comes from elsewhere, and stands in parentheses until one is entered here.
+    pub fn follows(self, follows: bool) -> Self {
+        Num { follows, ..self }
+    }
+
+    /// Fills a whole number with zeros at the left up to so many digits.
+    pub fn digits(self, digits: usize) -> Self {
+        Num { digits, ..self }
+    }
+
     pub fn enabled(self, enabled: bool) -> Self {
         Num { enabled, ..self }
     }
 
     /// What was entered; an emptied field gives nothing and shows its number again.
     pub fn show(self, ui: &mut Ui, width: f32) -> Option<f64> {
+        self.entered(ui, width).flatten()
+    }
+
+    /// What was entered; `Some(None)` when the field was emptied.
+    pub fn entered(self, ui: &mut Ui, width: f32) -> Option<Option<f64>> {
+        let digits = self.digits;
         let mut field = NumberField::new(self.name.to_owned(), Bind::given(self.value))
             .enabled(self.enabled)
+            .automatic(self.auto)
+            .derived(self.follows)
             .sizing(Sizing::FillWidth)
             .id_salt(self.name.to_owned());
         if let Some(decimals) = self.decimals {
@@ -169,6 +218,39 @@ impl<'a> Num<'a> {
         if let Some(of) = self.of {
             field = field.edit_target(of);
         }
-        room(ui, width, size::CONTROL, |ui| field.show(ui)).edit.events.committed().copied().flatten()
+        if digits > 0 {
+            field = field.format(move |value| format!("{value:0digits$}"));
+        }
+        room(ui, width, size::CONTROL, |ui| field.show(ui)).edit.events.committed().copied()
+    }
+}
+
+/// A field for words with a menu of the usual ones.
+pub struct Combo<'a> {
+    name: &'a str,
+    value: Option<&'a str>,
+    gray: &'a str,
+    usual: &'a [String],
+}
+
+impl<'a> Combo<'a> {
+    /// `None` as `value` says that the things it stands for have different ones.
+    pub fn new(name: &'a str, value: Option<&'a str>, usual: &'a [String]) -> Combo<'a> {
+        Combo { name, value, gray: "", usual }
+    }
+
+    /// What counts while the field is empty, shown in gray.
+    pub fn gray(self, gray: &'a str) -> Self {
+        Combo { gray, ..self }
+    }
+
+    pub fn show(self, ui: &mut Ui, width: f32) -> Option<String> {
+        let entries: Vec<Entry<String>> = self.usual.iter().map(|words| Entry::new(words.clone(), words.clone())).collect();
+        let gray = if self.value.is_none() { SEVERAL } else { self.gray };
+        let field = ComboBox::new(self.name.to_owned(), Bind::given(self.value.unwrap_or_default().to_owned()), &entries)
+            .placeholder(gray.to_owned())
+            .sizing(Sizing::FillWidth)
+            .id_salt(self.name.to_owned());
+        room(ui, width, size::CONTROL, |ui| field.show(ui)).edit.events.committed().cloned()
     }
 }

@@ -7,7 +7,7 @@ use egui::Ui;
 use glyphcraft_engine_core::field_text::{KeyedValue, commit_key_or_number, format_number, parse_number};
 use glyphcraft_kit::{Value, size};
 
-use crate::fields::{MULTIPLE, MULTIPLE_SHORT, room};
+use crate::fields::{SEVERAL, SEVERAL_SHORT, room};
 
 /// The most letters of a link.
 const MOST: usize = 256;
@@ -69,7 +69,7 @@ impl Keyed {
         let (link, shown) = self.shown();
         let tip = match &self.message {
             Some(message) => format!("{name}: {message}"),
-            None if self.mixed => format!("{name}: {MULTIPLE}"),
+            None if self.mixed => format!("{name}: {SEVERAL}"),
             None => name.to_owned(),
         };
         let mut field = TextField::new(name.to_owned(), Bind::given(shown.clone()))
@@ -83,7 +83,7 @@ impl Keyed {
             .tooltip(tip)
             .id_salt(name.to_owned());
         if self.mixed {
-            field = field.placeholder(MULTIPLE_SHORT.to_owned());
+            field = field.placeholder(SEVERAL_SHORT.to_owned());
         }
         let edit = room(ui, width, size::CONTROL, |ui| field.show(ui));
         if let Some(text) = edit.events.committed()

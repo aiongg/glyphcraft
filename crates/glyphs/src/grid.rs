@@ -1,122 +1,201 @@
-//! The cells: the drawing and the name of each glyph. Only the cells that are seen are drawn.
+//! The cells of the Glyphs view. Only the rows that are seen are drawn and asked about.
 
-use egui::{Align2, FontId, Rect, ScrollArea, Sense, UiBuilder, pos2, vec2};
-use glyphcraft_kit::controls::words_in;
+use std::collections::{BTreeSet, HashMap};
+
+use egui::{Rect, ScrollArea, Sense, UiBuilder, pos2, vec2};
 use glyphcraft_kit::engine::DocState;
-use glyphcraft_kit::engine::model::Glyph;
-use glyphcraft_kit::{Cx, Front, Look, Ui, View, gap, size};
+use glyphcraft_kit::menu::context_menu;
+use glyphcraft_kit::{Cx, Ui, Value, gap, json};
+use glyphcraft_widgets::{GlyphCell, Signs};
 
-use crate::Glyphs;
+use crate::shown::List;
+use crate::{Glyphs, Show};
 
-const NAME: f32 = 18.0;
+/// From this side on a cell has its name.
+const NAMED: f32 = 56.0;
+/// How many lines the second view adds under the name.
+const MORE: usize = 2;
+/// What a sign for something wrong says.
+const OUT_OF_SYNC: &str = "A sidebearing link is out of date";
 
 impl Glyphs {
-    pub(crate) fn grid(&mut self, ui: &mut Ui, page: Rect, cx: &Cx<'_>) {
+    pub(crate) fn grid(&mut self, ui: &mut Ui, page: Rect, cx: &Cx<'_>, list: &List) {
         let Some(doc) = cx.doc() else { return };
         let Some(master) = cx.master() else { return };
-        let names = if self.details { NAME * 2.0 } else { NAME };
         let page = page.shrink2(vec2(gap::S, 0.0));
+        let details = self.show == Show::Details;
+        let named = details || self.side >= NAMED;
+        let more = if details { MORE } else { 0 };
         let columns = ((page.width() - gap::S) / self.side).floor().max(1.0) as usize;
         // The cells share what is left of the row, so that the grid ends at the edge.
-        let cell = vec2((page.width() - gap::S) / columns as f32, self.side + names);
-        let rows = doc.font.glyphs.len().div_ceil(columns);
+        let cell = vec2((page.width() - gap::S) / columns as f32, self.side + GlyphCell::signs_height(named) + GlyphCell::words_height(named, more));
+        let rows = list.len().div_ceil(columns);
+        self.columns = columns;
+        self.page_rows = ((page.height() / cell.y).floor() as usize).max(1);
+
+        let mut area = ScrollArea::vertical().auto_shrink(false);
+        if let Some(place) = self.reveal.take().and_then(|name| list.place(&name)) {
+            let top = (place / columns) as f32 * cell.y;
+            if top < self.offset {
+                area = area.vertical_scroll_offset(top);
+            } else if top + cell.y > self.offset + page.height() {
+                area = area.vertical_scroll_offset((top + cell.y - page.height()).max(0.0));
+            }
+        }
+
         let mut inner = ui.new_child(UiBuilder::new().max_rect(page).id_salt("grid"));
         inner.spacing_mut().item_spacing = egui::Vec2::ZERO;
-        ScrollArea::vertical().auto_shrink(false).show_rows(&mut inner, cell.y, rows, |ui, seen| {
+        let mut origin = None;
+        let output = area.show_rows(&mut inner, cell.y, rows, |ui, seen| {
+            let first = seen.start.saturating_mul(columns);
+            let names: Vec<&str> = list
+                .names
+                .iter()
+                .skip(first)
+                .take(seen.len().saturating_mul(columns))
+                .map(String::as_str)
+                .filter(|name| doc.font.glyph(name).is_some())
+                .collect();
+            let marks = self.marks(ui, cx, &names, master);
+            let lines = if details { self.details(ui, cx, &names, master) } else { HashMap::new() };
             for row in seen {
                 let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), cell.y), Sense::hover());
+                // Where the first row would start: a drag over the cells is measured from it.
+                origin.get_or_insert(pos2(line.left(), line.top() - row as f32 * cell.y));
                 for column in 0..columns {
-                    let Some(at) = row.checked_mul(columns).and_then(|first| first.checked_add(column)) else { break };
-                    let Some(glyph) = doc.font.glyphs.iter().nth(at) else { break };
+                    let Some(name) = row.checked_mul(columns).and_then(|first| list.names.get(first.checked_add(column)?)) else { break };
                     let own = Rect::from_min_size(pos2(line.left() + column as f32 * cell.x, line.top()), cell);
-                    self.cell(ui, own, names, glyph, doc, master, cx);
+                    let mark = marks.get(name.as_str());
+                    let more_lines = lines.get(name.as_str()).map_or(&[] as &[String], Vec::as_slice);
+                    self.cell(ui, own, cx, doc, master, list, name, mark, named, more_lines, more);
                 }
             }
         });
+        self.offset = output.state.clamped_offset().y;
+        if let Some(origin) = origin {
+            self.drag(ui, cx, list, origin, cell, columns, page);
+        }
+    }
+
+    /// The marks of the glyphs seen, by name.
+    fn marks(&mut self, ui: &Ui, cx: &Cx<'_>, names: &[&str], master: &str) -> HashMap<String, Value> {
+        let params = json!({ "glyphs": names, "master": master });
+        let Some(answer) = self.marks.get(ui, cx, "glyphs.cellMarks", &params) else { return HashMap::new() };
+        // Comparing the masters is done a piece at a time.
+        if answer.get("pending").and_then(Value::as_array).is_some_and(|pending| !pending.is_empty()) {
+            self.marks.forget();
+        }
+        let cells = answer.get("cells").and_then(Value::as_array);
+        cells.into_iter().flatten().filter_map(|mark| Some((mark.get("glyph")?.as_str()?.to_owned(), mark.clone()))).collect()
+    }
+
+    /// Unicode, script and category under each name, in the second view.
+    fn details(&mut self, ui: &Ui, cx: &Cx<'_>, names: &[&str], master: &str) -> HashMap<String, Vec<String>> {
+        if names.is_empty() {
+            return HashMap::new();
+        }
+        let params = json!({ "glyphs": names, "columns": ["unicode", "script", "category"], "master": master });
+        let Some(answer) = self.facts.get(ui, cx, "fontView.listRows", &params) else { return HashMap::new() };
+        let rows = answer.get("rows").and_then(Value::as_array);
+        let row = |row: &Value| {
+            let cells: Vec<&str> = row.get("cells")?.as_array()?.iter().map(|cell| cell.as_str().unwrap_or("")).collect();
+            let [unicode, script, category] = cells.as_slice() else { return None };
+            let kind = [*script, *category].iter().filter(|word| !word.is_empty()).copied().collect::<Vec<_>>().join(" · ");
+            Some((row.get("glyph")?.as_str()?.to_owned(), vec![(*unicode).to_owned(), kind]))
+        };
+        rows.into_iter().flatten().filter_map(row).collect()
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn cell(&mut self, ui: &mut Ui, rect: Rect, names: f32, glyph: &Glyph, doc: &DocState, master: &str, cx: &Cx<'_>) {
-        let look = Look::of(ui);
-        let chosen = cx.stand.picked.contains(&glyph.name);
-        let response = ui.interact(rect, ui.scope_id().with(&glyph.name), Sense::click());
-        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, chosen, &glyph.name));
-        let inner = rect.shrink(2.0);
-        if chosen {
-            ui.painter().rect_filled(inner, size::RADIUS, look.soft);
-        } else if response.hovered() {
-            ui.painter().rect_filled(inner, size::RADIUS, look.hover);
+    fn cell(
+        &mut self,
+        ui: &mut Ui,
+        rect: Rect,
+        cx: &Cx<'_>,
+        doc: &DocState,
+        master: &str,
+        list: &List,
+        name: &str,
+        mark: Option<&Value>,
+        named: bool,
+        lines: &[String],
+        more: usize,
+    ) {
+        let Some(glyph) = doc.font.glyph(name) else { return };
+        let mut signs = Signs::of(doc, glyph, master);
+        if let Some(mark) = mark {
+            signs.mismatch = mark.get("compat").and_then(Value::as_str) == Some("differs");
+            let badges = mark.get("badges").and_then(Value::as_array);
+            signs.wrong = badges.into_iter().flatten().any(|badge| badge.as_str() == Some("outOfSyncMetrics")).then_some(OUT_OF_SYNC);
         }
-        let (drawing, below) = inner.split_top_bottom_at_y(inner.bottom() - names);
-        let empty = cx.letters.outline(doc, &glyph.name, master).is_none_or(|path| path.elements().is_empty());
-        let character = glyph.unicodes.first().and_then(|code| char::from_u32(*code)).filter(|c| !c.is_control() && !c.is_whitespace());
-        if let Some(character) = character.filter(|_| empty) {
-            let font = FontId::proportional(drawing.height() * 0.6);
-            ui.painter().text(drawing.center(), Align2::CENTER_CENTER, character, font, look.line);
-        } else {
-            cx.letters.paint_in(ui.painter(), doc, &glyph.name, master, drawing.shrink(3.0), look.ink);
+        let chosen = cx.stand.picked.contains(name);
+        let renaming = self.renaming.as_ref().is_some_and(|(of, _)| of == name);
+        let cell = GlyphCell {
+            glyph,
+            chosen,
+            current: chosen && cx.stand.picked.len() > 1 && self.cursor.as_deref() == Some(name),
+            named,
+            more: if lines.len() == more { lines } else { &[] },
+            nameless: renaming,
+            signs,
+        };
+        let mut response = cell.show(ui, rect, cx, master);
+        if let Some(reason) = mark.and_then(|mark| mark.get("reason")).and_then(Value::as_str) {
+            response = response.on_hover_text(reason);
         }
-        let small = FontId::proportional(size::SMALL);
-        let (name, more) = below.split_top_bottom_at_y(below.top() + NAME.min(below.height()));
-        words_in(ui, name.shrink2(vec2(3.0, 0.0)), &glyph.name, small.clone(), if chosen { look.text } else { look.quiet }, Align2::CENTER_CENTER);
-        if self.details
-            && let Some(code) = glyph.unicodes.first()
-        {
-            words_in(ui, more, &format!("{code:04X}"), small, look.quiet, Align2::CENTER_CENTER);
+        let name_at = GlyphCell::name_rect(rect, more);
+        if renaming {
+            self.rename_field(ui, name_at, cx);
         }
         if response.double_clicked() {
-            open(glyph.name.clone(), cx);
+            self.renaming = None;
+            self.open(name, cx, list);
         } else if response.clicked() {
-            self.choose(ui, glyph.name.clone(), doc, cx);
+            let on_name = named && response.interact_pointer_pos().is_some_and(|at| name_at.contains(at));
+            let alone = chosen && cx.stand.picked.len() == 1;
+            let plain = ui.input(|input| !input.modifiers.command && !input.modifiers.shift);
+            if on_name && alone && plain && !glyph.info.locked {
+                self.renaming = Some((name.to_owned(), name.to_owned()));
+            } else {
+                self.choose(ui, name, cx, list);
+            }
         }
+        if response.secondary_clicked() && !chosen {
+            self.pick_one(name, cx);
+        }
+        if response.drag_started_by(egui::PointerButton::Primary) {
+            let base = if ui.input(|input| input.modifiers.command) { cx.stand.picked.clone() } else { BTreeSet::new() };
+            self.dragged = Some(base);
+            self.anchor = Some(name.to_owned());
+        }
+        context_menu(ui, &response, "Glyph cell", |ui| self.cell_menu(ui, cx, list));
     }
 
-    /// A click selects one glyph; with ⌘ it adds or takes away, with ⇧ it selects up to it.
-    fn choose(&mut self, ui: &Ui, name: String, doc: &DocState, cx: &Cx<'_>) {
-        let keys = ui.input(|input| input.modifiers);
-        let place = |name: &str| doc.font.glyphs.iter().position(|glyph| glyph.name == name);
-        if keys.shift
-            && let Some((from, to)) = self.last.as_deref().and_then(place).zip(place(&name))
-        {
-            let many = from.abs_diff(to).saturating_add(1);
-            let names: Vec<String> = doc.font.glyphs.iter().skip(from.min(to)).take(many).map(|glyph| glyph.name.clone()).collect();
-            cx.desk(move |_, stand| stand.picked.extend(names));
+    /// A drag over the cells selects from the cell it began on to the one under the pointer.
+    #[allow(clippy::too_many_arguments)]
+    fn drag(&mut self, ui: &Ui, cx: &Cx<'_>, list: &List, origin: egui::Pos2, cell: egui::Vec2, columns: usize, page: Rect) {
+        if self.dragged.is_none() {
             return;
         }
-        self.last = Some(name.clone());
-        cx.desk(move |_, stand| {
-            if !keys.command {
-                stand.picked.clear();
-                stand.picked.insert(name);
-            } else if !stand.picked.remove(&name) {
-                stand.picked.insert(name);
-            }
-        });
+        let (down, at) = ui.input(|input| (input.pointer.primary_down(), input.pointer.interact_pos()));
+        let (true, Some(at)) = (down, at) else {
+            self.dragged = None;
+            return;
+        };
+        let column = (((at.x - origin.x) / cell.x).floor().max(0.0) as usize).min(columns.saturating_sub(1));
+        let row = ((at.y - origin.y) / cell.y).floor().max(0.0) as usize;
+        let place = row.saturating_mul(columns).saturating_add(column).min(list.len().saturating_sub(1));
+        let Some(under) = list.names.get(place) else { return };
+        let Some(from) = self.anchor.as_deref().and_then(|name| list.place(name)) else { return };
+        let mut picked = self.dragged.clone().unwrap_or_default();
+        picked.extend(list.between(from, place).cloned());
+        self.cursor = Some(under.clone());
+        if picked != cx.stand.picked {
+            cx.desk(move |_, stand| stand.picked = picked);
+        }
+        if !page.y_range().contains(at.y) {
+            self.reveal = Some(under.clone());
+            ui.ctx().request_repaint();
+        }
     }
-}
-
-/// Opens the glyph, or all that are selected when it is one of them. One letter stands large, several in one line.
-fn open(name: String, cx: &Cx<'_>) {
-    let picked = &cx.stand.picked;
-    let names: Vec<String> = match cx.font() {
-        Some(font) if picked.len() > 1 && picked.contains(&name) => {
-            font.glyphs.iter().map(|glyph| &glyph.name).filter(|name| picked.contains(*name)).cloned().collect()
-        }
-        _ => vec![name],
-    };
-    let master = cx.master().map(str::to_owned);
-    cx.desk(move |desk, stand| {
-        let before = desk.tabs().len();
-        let Some(id) = desk.open(&names) else { return };
-        stand.front = Front::Tab(id);
-        if desk.tabs().len() == before {
-            return;
-        }
-        if let Some(tab) = desk.tab_mut(id) {
-            if let Some(line) = tab.line_mut(0) {
-                line.master = master;
-            }
-            tab.go(if names.len() == 1 { View::Letter } else { View::Line });
-        }
-    });
 }
