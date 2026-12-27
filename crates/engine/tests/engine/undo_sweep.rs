@@ -139,7 +139,34 @@ fn check(call: &Call, dir: &str) -> Result<bool, String> {
     if !differs(&after, &fonts(&s)).is_empty() {
         return Err("Redo does not give the changed font again".into());
     }
+    for doc in &changed {
+        glyph_by_glyph(&mut s, *doc, &before, &after)?;
+    }
     Ok(!changed.is_empty())
+}
+
+/// A step that changed only glyphs, taken back and done again one glyph at a time.
+fn glyph_by_glyph(s: &mut Session, doc: u64, before: &[(u64, Value)], after: &[(u64, Value)]) -> Result<(), String> {
+    let at = s.position_of(doc).unwrap();
+    s.set_active(at).unwrap();
+    let Some(step) = s.documents()[at].history.undo.last() else { return Ok(()) };
+    if step.whole || !step.includes.is_empty() || step.filters.is_some() || step.direct.is_empty() {
+        return Ok(());
+    }
+    let glyphs = step.direct.to_vec();
+    for glyph in &glyphs {
+        s.execute("edit.undo", &json!({"glyph": glyph})).map_err(|e| format!("Undo in `{glyph}`: {e}"))?;
+    }
+    if differs(before, &fonts(s)).contains(&doc) {
+        return Err("Undo glyph by glyph does not give back the same font".into());
+    }
+    for glyph in glyphs.iter().rev() {
+        s.execute("edit.redo", &json!({"glyph": glyph})).map_err(|e| format!("Redo in `{glyph}`: {e}"))?;
+    }
+    if differs(after, &fonts(s)).contains(&doc) {
+        return Err("Redo glyph by glyph does not give the changed font again".into());
+    }
+    Ok(())
 }
 
 const CHUNKS: usize = 4;

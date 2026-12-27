@@ -344,7 +344,9 @@ pub fn can_undo(s: &Session) -> std::result::Result<(), String> {
     s.active().filter(|d| !d.history.undo.is_empty()).map(|_| ()).ok_or_else(|| "nothing to undo".into())
 }
 pub fn can_redo(s: &Session) -> std::result::Result<(), String> {
-    s.active().filter(|d| !d.history.redo.is_empty()).map(|_| ()).ok_or_else(|| "nothing to redo".into())
+    // An entry that took a step back can be done again while the redo list is empty.
+    let redoable = |d: &&crate::DocState| !d.history.redo.is_empty() || d.history.undo.iter().any(|e| e.takes_back.as_ref().is_some_and(|t| !t.redo));
+    s.active().filter(redoable).map(|_| ()).ok_or_else(|| "nothing to redo".into())
 }
 
 /// `cmd!(id, label, [menu…], shortcut, params, enabled, run)`; `cmd!(query …)` for commands that
