@@ -10,12 +10,12 @@ use std::rc::Rc;
 use craft::ui::choice::Switch;
 use craft::ui::contract::{Bind, Props as _, Show as _};
 use egui::{Align, Layout, Rect, Sense, Ui, UiBuilder, pos2, vec2};
-use glyphcraft_kit::controls::{check, icon_button, pick, words};
+use glyphcraft_kit::controls::{check, fresh, icon_button, keys_free, pick, words};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::{Cx, Look, Value, gap, json, size};
 use glyphcraft_widgets::fields::{Cursor, Line, Num, SEVERAL};
 use glyphcraft_widgets::finder::{Choice, Finder};
-use glyphcraft_widgets::form::{note, row, tall_row, warn};
+use glyphcraft_widgets::form::{LABEL, note, row, tall_row, warn};
 use glyphcraft_widgets::{Answer, Asked};
 
 use crate::{entries, languages};
@@ -73,6 +73,12 @@ impl Hand {
     /// Says why something that was entered can't be used.
     pub fn say(&self, words: &str) {
         *self.0.borrow_mut() = Said { words: words.to_owned(), done: false };
+    }
+
+    /// Says what came of work that was done elsewhere, or why it was not done.
+    pub fn tell(&self, came: Result<String, String>) {
+        let done = came.is_ok();
+        *self.0.borrow_mut() = Said { words: came.unwrap_or_else(|words| words), done };
     }
 
     pub fn said(&self) -> Said {
@@ -199,6 +205,23 @@ pub struct Sheet {
     adding: Option<Adding>,
     /// The row that was just added gets the cursor.
     focus: Option<(String, Cursor)>,
+    /// The rows chosen for Copy, and what they are of.
+    marked: Vec<Mark>,
+    of: Option<Rc<Value>>,
+}
+
+/// A row as Copy names it.
+#[derive(Clone, PartialEq)]
+struct Mark {
+    kind: &'static str,
+    key: String,
+    index: u64,
+}
+
+impl Mark {
+    fn of(row: Row<'_>) -> Mark {
+        Mark { kind: if row.is_field() { "field" } else { "param" }, key: row.key().to_owned(), index: row.occurrence() }
+    }
 }
 
 impl Sheet {
@@ -212,6 +235,8 @@ impl Sheet {
             finder: Finder::default(),
             adding: None,
             focus,
+            marked: Vec::new(),
+            of: None,
         }
     }
 
@@ -222,6 +247,77 @@ impl Sheet {
             params.insert("targets".to_owned(), targets);
         }
         self.rows.get(ui, cx, "font.info.rows", &params)
+    }
+
+    /// Draws a row that a click on its name chooses, with the command key beside others. `name` is where the name stands.
+    fn markable(&mut self, ui: &mut Ui, row: Row<'_>, name: std::ops::Range<f32>, add: impl FnOnce(&mut Self, &mut Ui)) {
+        let mark = Mark::of(row);
+        let ground = ui.painter().add(egui::Shape::Noop);
+        let from = ui.cursor().min;
+        let width = ui.available_width();
+        add(self, ui);
+        if self.marked.contains(&mark) {
+            let whole = Rect::from_min_max(from, pos2(from.x + width, ui.min_rect().bottom())).expand2(vec2(gap::XS, 0.0));
+            ui.painter().set(ground, egui::Shape::rect_filled(whole, size::RADIUS, Look::of(ui).soft));
+        }
+        let place = Rect::from_min_size(from + vec2(name.start, 0.0), vec2(name.end - name.start, size::CONTROL));
+        let response = ui.interact(place, ui.scope_id().with(("mark", mark.kind, &mark.key, mark.index)), Sense::click());
+        let chosen = self.marked.contains(&mark);
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, chosen, format!("Select {}", row.label())));
+        if response.clicked() && fresh(ui) {
+            if !ui.input(|input| input.modifiers.command) {
+                self.marked = vec![mark];
+            } else if chosen {
+                self.marked.retain(|other| *other != mark);
+            } else {
+                self.marked.push(mark);
+            }
+            // The keys are for the row now, not for a field.
+            ui.memory_mut(|memory| {
+                if let Some(field) = memory.focused() {
+                    memory.surrender_focus(field);
+                }
+            });
+        }
+    }
+
+    /// 8.7: Copy for the chosen rows, Paste for what `about` names, while no field has the keys.
+    fn keys(&mut self, ui: &Ui, cx: &Cx<'_>, hand: &Hand, about: &Rc<Value>) {
+        if self.of.as_ref() != Some(about) {
+            self.of = Some(Rc::clone(about));
+            self.marked.clear();
+        }
+        if !keys_free(ui) {
+            return;
+        }
+        for event in ui.input(|input| input.events.clone()) {
+            match event {
+                egui::Event::Copy if !self.marked.is_empty() => {
+                    let rows: Vec<Value> = self.marked.iter().map(|mark| json!({"kind": mark.kind, "key": mark.key, "index": mark.index})).collect();
+                    let (params, ctx) = (with(about, &[("rows", json!(rows))]), ui.ctx().clone());
+                    hand.work(cx, move |session| {
+                        let answer = session.query("font.info.copyRows", &params).map_err(|e| glyphcraft_kit::plain(&e))?;
+                        if let Some(text) = answer.get("json").and_then(Value::as_str) {
+                            ctx.copy_text(text.to_owned());
+                        }
+                        Ok(())
+                    });
+                }
+                egui::Event::Paste(text) => {
+                    let params = with(about, &[("text", json!(text))]);
+                    hand.work_and_tell(cx, move |session| {
+                        let answer = session.execute("font.info.pasteRows", &params).map_err(|e| glyphcraft_kit::plain(&e))?;
+                        let left_out = answer.get("skipped").and_then(Value::as_array).into_iter().flatten();
+                        let mut lines: Vec<String> =
+                            left_out.map(Row).map(|row| format!("Not pasted: {}. {}", row.key(), row.text("reason"))).collect();
+                        lines.dedup();
+                        lines.extend(Some(warnings(&answer)).filter(|words| !words.is_empty()));
+                        Ok(lines.join("\n"))
+                    });
+                }
+                _ => {}
+            }
+        }
     }
 
     /// The field of `key` takes the cursor when it is shown.
@@ -250,6 +346,11 @@ impl Sheet {
     /// A field of one of the properties a name has. `named` is where its other languages are kept, when that is another
     /// property.
     pub fn field(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, label: &str, field: Row<'_>, named: Option<&str>) {
+        let name = LABEL.min(ui.available_width() * 0.4);
+        self.markable(ui, field, 0.0..name, |sheet, ui| sheet.text_field(ui, cx, hand, answer, label, field, named));
+    }
+
+    fn text_field(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, label: &str, field: Row<'_>, named: Option<&str>) {
         let speaks = field.editor_kind() == "languages";
         let more = if speaks { Some(field) } else { named.and_then(|key| Row::find(answer, "general", key)) };
         let owner = if speaks { Some(field.key()) } else { named };
@@ -320,6 +421,13 @@ impl Sheet {
 
     /// A rare entry: a switch, its name, a field for its kind of value, and −.
     pub fn entry(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, entry: Row<'_>) {
+        // The switch at the start of the row stays free.
+        let from = size::CONTROL + 2.0 * gap::S;
+        let to = from + ENTRY.min(ui.available_width() * 0.35);
+        self.markable(ui, entry, from..to, |sheet, ui| sheet.entry_row(ui, cx, hand, answer, entry));
+    }
+
+    fn entry_row(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, entry: Row<'_>) {
         let on = entry.is("enabled");
         let cursor = self.cursor(entry.key());
         let mut edits: Vec<Value> = Vec::new();
@@ -364,7 +472,8 @@ impl Sheet {
 
     /// Shows the open search and adds what was taken. `switches` are entries that are settings of the font, by the key of
     /// the setting; the one taken is given back.
-    pub fn finder(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, about: &Value, switches: &[(&str, &str, &str)]) -> Option<String> {
+    pub fn finder(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, about: &Rc<Value>, switches: &[(&str, &str, &str)]) -> Option<String> {
+        self.keys(ui, cx, hand, about);
         match self.adding.take()? {
             Adding::Entry => {
                 let offered = self.offered.get(ui, cx, "font.info.listFields", &json!({"scope": self.scope}));

@@ -138,13 +138,13 @@
 "7.1.6" = { engine = "partial", window = "none", old_window = "partial", missing = "No Alternates in Turn; rules must be written by hand" }
 "7.1.7" = { engine = "complete", window = "none", old_window = "mostly" }
 "7.1.8" = { engine = "partial", window = "none", old_window = "partial", missing = "No list of missing forms for each language" }
-"7.2.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Indian half forms land in Half Widths. Window: the triangle does not say which glyphs changed" }
+"7.2.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Indian half forms land in Half Widths. Window: no triangle at Features yet; after reopening a font the triangle shows only when Update would change the code" }
 "7.2.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "The text preview by command ignores the language" }
 "7.2.3" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Static fonts get the wrong value from (wght:) rules. Window: ⌥-click on a name does nothing" }
 "7.2.4" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "No warning for an empty class; export error names no line. Window: an unfinished last line has no line; export was not tried" }
 "7.2.5" = { engine = "mostly", window = "mostly", old_window = "mostly" }
 "7.2.6" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Ready-made lists lack letters, accents, Arabic and Devanagari. Window: rules were not tried" }
-"7.2.7" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Lists with the same name are renamed; unreadable lines arrive as code without a message" }
+"7.2.7" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Lists with the same name are renamed; unreadable lines arrive as code without a message; no command takes the pairs of a kern feature into the kerning. Window: export has no kerning" }
 "7.2.8" = { engine = "complete", window = "none", old_window = "complete" }
 "7.2.9" = { engine = "none", window = "none", old_window = "none", missing = "Nothing lists which features and rules changed a letter" }
 "7.2.10" = { engine = "complete", window = "none", old_window = "complete" }
@@ -160,7 +160,7 @@
 "8.4" = { engine = "complete", window = "none", old_window = "complete" }
 "8.5" = { engine = "complete", window = "partial", old_window = "mostly" }
 "8.6" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Doesn't switch on Use Typo Metrics" }
-"8.7" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No way found to copy exports" }
+"8.7" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "No way found to copy exports. Window: ⌘C and ⌘V do not reach Font Info, only Copy in the menu of the features; metric values, masters and exports cannot be copied" }
 "8.8" = { engine = "complete", window = "mostly", old_window = "mostly" }
 
 "9.1.1" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Every master starts at 0 on the new axis" }
@@ -356,7 +356,7 @@
 "21.2.16" = { window = "partial", missing = "The menu of a shape has only Hide and Lock; some rows were not tried" }
 "21.2.17" = { window = "mostly", missing = "Rename from the menu and ⌥ for all masters are built, not tried" }
 "21.2.18" = { window = "none" }
-"21.2.19" = { window = "none" }
+"21.2.19" = { window = "complete" }
 "21.2.20" = { window = "complete" }
 
 "22.1.1" = { window = "partial", missing = "Entries with a dialog of their own show only their value; dragging axes, dates, Grid and Scale… were not tried" }
@@ -411,9 +411,9 @@
 "23.4.3" = { window = "partial", missing = "Never tried in the app" }
 "23.4.4" = { window = "partial", missing = "Never tried in the app" }
 "23.4.5" = { window = "mostly", missing = "Pressing Sync can hold the window for seconds" }
-"23.4.6" = { window = "none" }
+"23.4.6" = { window = "mostly", missing = "⌘V does not reach Font Info" }
 "23.4.7" = { window = "mostly", missing = "The dialog is much taller than its text" }
-"23.4.8" = { window = "none" }
+"23.4.8" = { window = "none", missing = "No engine command takes the pairs of a kern feature" }
 "23.5.1" = { window = "none" }
 "23.5.2" = { window = "none" }
 "23.5.3" = { window = "partial", missing = "Only Open and Save As; never tried with the real file windows" }
