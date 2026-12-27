@@ -154,9 +154,9 @@
 "7.2.14" = { engine = "complete", window = "none", old_window = "mostly" }
 "7.2.15" = { engine = "complete", window = "none", old_window = "complete" }
 
-"8.1" = { engine = "mostly", window = "complete", old_window = "mostly" }
+"8.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "8.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: Color Palettes, TTFStems, TTFZones and Master Color show only their raw value" }
-"8.3" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Waits for the engine: all styles share one localized name" }
+"8.3" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: to try again, the engine now gives each style its own localized name" }
 "8.4" = { engine = "complete", window = "complete", old_window = "complete" }
 "8.5" = { engine = "complete", window = "partial", old_window = "mostly" }
 "8.6" = { engine = "mostly", window = "complete", old_window = "mostly", missing = "The command doesn't switch on Use Typo Metrics; the window does" }
