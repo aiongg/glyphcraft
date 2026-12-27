@@ -51,16 +51,11 @@ impl Font {
         let settings = self.settings.get(ui, cx, "font.settings.get", &json!({}));
         let mut add = section_plus(ui, "General", "Add an entry", |ui| self.general(ui, cx, hand, &answer, settings.as_deref()));
         axes(ui, cx, hand);
-        let rare: Vec<Row<'_>> = Row::all(&answer, "general").into_iter().filter(|row| is_rare(row.key())).collect();
         let entries = Row::all(&answer, "params");
         let on = |key: &str| settings.as_ref().and_then(|all| all.get(key)?.as_bool()).unwrap_or(false);
-        let switches: Vec<&(&str, &str, &str)> = SWITCHES.iter().filter(|(key, ..)| on(key)).collect();
-        if !rare.is_empty() || !entries.is_empty() || !switches.is_empty() {
-            add |= section_plus(ui, "More Fields", "Add an entry", |ui| {
-                for (key, name, what) in &switches {
-                    switch(ui, cx, hand, key, name, what);
-                }
-                for entry in rare.iter().chain(&entries) {
+        if !entries.is_empty() {
+            add |= section_plus(ui, "Custom Parameters", "Add an entry", |ui| {
+                for entry in &entries {
                     self.sheet.entry(ui, cx, hand, &answer, *entry);
                 }
             });
@@ -90,10 +85,8 @@ impl Font {
             }
             let (place, _) = ui.allocate_exact_size(vec2(4.0, size::CONTROL), Sense::hover());
             words(ui, place, ".", Look::of(ui).text);
-            let minor = format!("{:03}", number("versionMinor"));
-            if let Some(text) = Line::new("Version, after the point", Some(&minor)).most(3).show(ui, 52.0) {
-                // Words go to the engine, which says why it can't take them.
-                set("versionMinor", text.trim().parse::<u32>().map_or_else(|_| json!(text), |minor| json!(minor)));
+            if let Some(minor) = Num::new("Version, after the point", number("versionMinor")).digits(3).show(ui, 52.0) {
+                set("versionMinor", json!(minor.round() as i64));
             }
             for (icon, tip, delta) in [("chevron-up", "Raise by one", 1), ("chevron-down", "Lower by one", -1)] {
                 if icon_button(ui, icon, tip, delta > 0 || number("versionMinor") > 0.0) {
@@ -136,10 +129,18 @@ impl Font {
                 words(ui, place, "No rounding", Look::of(ui).quiet);
             }
         });
+        for name in Row::all(answer, "general").into_iter().filter(|row| is_rare(row.key())) {
+            self.sheet.field(ui, cx, hand, answer, name.label(), name, None);
+        }
+        for (key, name, what) in SWITCHES {
+            if settings.and_then(|all| all.get(key)?.as_bool()).unwrap_or(false) {
+                switch(ui, cx, hand, key, name, what);
+            }
+        }
     }
 }
 
-/// Whether a field stands under *More Fields*: it is none of those with a row of their own.
+/// Whether a field stands after the usual rows: it is none of those with a place of their own.
 fn is_rare(key: &str) -> bool {
     const OWN: &[&str] = &["familyName", FAMILY_NAMES, "unitsPerEm", "versionMajor", "versionMinor", "date"];
     !OWN.contains(&key) && !NAMES.contains(&key)
@@ -148,9 +149,7 @@ fn is_rare(key: &str) -> bool {
 /// A setting that is on.
 fn switch(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, key: &str, name: &str, what: &str) {
     ui.push_id(key, |ui| {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = gap::S;
-            ui.allocate_exact_size(vec2(size::CONTROL + gap::S, size::CONTROL), Sense::hover());
+        row(ui, "", |ui| {
             let width = (ui.available_width() - size::CONTROL - gap::S).max(1.0);
             let (place, response) = ui.allocate_exact_size(vec2(width, size::CONTROL), Sense::hover());
             words(ui, place, name, Look::of(ui).text);
