@@ -372,6 +372,29 @@ Paste Kerning answer their two ways with a third button.
 - Tokens may be used in kerning code to compute values from master number values or glyph
   sidebearings (`kerning.kernCodeTokens`).
 
+### 3.10 Contextual kerning
+
+A pair can have a value that counts only beside certain letters (feature 6.2.10; the stored form is in
+`30-source-formats.md`). What the reference does beyond that is not documented; these rules are ours.
+
+- The value stands in the place of the pair's ordinary kerning. It is not added to it.
+- Where several contexts fit, the one that names the most letters counts, then the one whose pair the
+  lookup order of § 3.7 tries first, then the one stored first.
+- Contexts apply to left-to-right text. A line break or a missing glyph ends the text around a pair; a
+  line that wraps does not.
+- `kerning.setContext` sets, deletes and changes the reach of a context, `kerning.contexts` lists them. At
+  most 2,000 contexts of a font are applied.
+- `editView.getText` with `layout` and `editView.layout` say where a value is contextual;
+  `editView.kerningContext` gives the context beside the ordinary value.
+- Renaming a glyph or a kerning group renames it in the contexts. Clean Up deletes those that name a glyph
+  or a group the font lacks. Changes of a group's members leave them alone.
+- Export: after the pair lookups comes one chaining lookup with the rules of all contexts, longest first. A
+  rule adds the context's value less the ordinary value of the same glyphs, so exceptions are covered. In a
+  master without the context, the longest context of the same pair that its letters contain counts, else the
+  ordinary value; an instance is interpolated from the same values. Contexts that name a combining mark
+  are left out with a warning, as the kerning skips marks, and so are those past 2,000 rules.
+- The live preview is built again for each edit while a font has contextual kerning.
+
 ## Not covered by the source chapter
 
 No statement on: automatic spacing, limits on kerning values or pair counts, how the implicit

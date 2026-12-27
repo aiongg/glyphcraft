@@ -10,7 +10,8 @@
 //!
 //! The lookups of `vkrn`, which fea-rs does not merge, are placed with the `kern` group: they are
 //! also claimed for a script of our own ([`CLAIM_SCRIPT`]), which [`drop_claim`] takes out of the
-//! finished table. [`crate::kerned_scripts`] claims the generated kerning likewise.
+//! finished table. [`crate::kerned_scripts`] claims the generated kerning likewise, and [`crate::contexts`] the lookups
+//! that stand in for contextual rules.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -90,6 +91,10 @@ pub(crate) fn check(generated: &GeneratedLookups, glyph_count: usize, rules_limi
     let filter_sets: HashSet<&Vec<GlyphId16>> = generated.lookups.iter().filter_map(|l| l.filter_set.as_ref()).collect();
     if filter_sets.len() > MAX_FILTER_SETS {
         return refuse(format!("the generated lookups use more than {MAX_FILTER_SETS} mark filtering sets"));
+    }
+    let stand_ins = generated.lookups.iter().map(|l| if let GeneratedRules::Context { rules } = &l.rules { rules.len() } else { 0 });
+    if generated.lookups.len().saturating_add(stand_ins.fold(0, usize::saturating_add)) > crate::MAX_GENERATED_LOOKUPS {
+        return refuse(format!("at most {} generated lookups are allowed", crate::MAX_GENERATED_LOOKUPS));
     }
     let glyph_ok = |g: &GlyphId16| usize::from(g.to_u16()) < glyph_count;
     for (i, lookup) in generated.lookups.iter().enumerate() {
@@ -451,6 +456,7 @@ fn lookup_glyphs(lookup: &GeneratedLookup) -> Box<dyn Iterator<Item = GlyphId16>
         }
         GeneratedRules::MarkToLigature { marks, ligatures } => Box::new(marks.iter().map(|(g, _)| *g).chain(ligatures.iter().map(|(g, _)| *g))),
         GeneratedRules::Cursive { glyphs } => Box::new(glyphs.iter().map(|(g, _, _)| *g)),
+        GeneratedRules::Context { rules } => Box::new(rules.iter().flat_map(|r| r.before.iter().chain(&r.after).flatten().chain(&r.glyphs).copied())),
     }
 }
 
@@ -502,6 +508,7 @@ fn lookup_metrics(lookup: &GeneratedLookup) -> Box<dyn Iterator<Item = &Metric> 
             Box::new(marks.iter().flat_map(|(_, a)| anchor(a)).chain(ligatures.iter().flat_map(|(_, c)| c.iter().flatten().flat_map(anchor))))
         }
         GeneratedRules::Cursive { glyphs } => Box::new(glyphs.iter().flat_map(|(_, e, x)| e.iter().chain(x).flat_map(anchor))),
+        GeneratedRules::Context { rules } => Box::new(rules.iter().filter_map(|r| r.value.as_ref()).flat_map(value)),
     }
 }
 
@@ -518,10 +525,11 @@ impl FeatureProvider for Provider<'_> {
     fn add_features(&self, builder: &mut FeatureBuilder) {
         let generated = self.generated;
         // One lookup for each entry and those joined to it, under the index of each.
+        let mut contexts: Vec<LookupId> = Vec::new();
         let ids: Vec<Option<LookupId>> = generated
             .lookups
             .chunk_by(|_, next| next.joined)
-            .flat_map(|run| std::iter::repeat_n(add_lookup(builder, run, &generated.axes), run.len()))
+            .flat_map(|run| std::iter::repeat_n(add_lookup(builder, run, &generated.axes, &mut contexts), run.len()))
             .collect();
         for (key, indices) in &generated.features {
             let lookups: Vec<LookupId> = indices.iter().filter_map(|&i| ids.get(i).copied().flatten()).collect::<BTreeSet<_>>().into_iter().collect();
@@ -542,6 +550,7 @@ impl FeatureProvider for Provider<'_> {
                 builder.add_feature(FeaKey::new(tag, Tag::new(b"dflt"), script), lookups);
             }
         };
+        claim(crate::contexts::CLAIM_SCRIPT, contexts);
         claim(CLAIM_SCRIPT, lookups_of(&|tag| tag == VKRN));
         if self.claim_kerning {
             claim(crate::kerned_scripts::CLAIM_SCRIPT, lookups_of(&|tag| merge_group(tag) == Some("kern")));
@@ -677,9 +686,9 @@ pub(crate) fn for_lang_systems(script: &mut Script, mut f: impl FnMut(&mut LangS
     }
 }
 
-/// Adds one lookup; `None` when it has no rules, which fea-rs cannot build.
-/// Adds the lookup of an entry and those joined to it ([`GeneratedLookup::joined`]).
-fn add_lookup(builder: &mut FeatureBuilder, run: &[GeneratedLookup], axes: &[Tag]) -> Option<LookupId> {
+/// Adds the lookup of an entry and those joined to it ([`GeneratedLookup::joined`]); `None` when it has no rules, which
+/// fea-rs cannot build. The lookups that stand in for contextual rules are added to `contexts` too.
+fn add_lookup(builder: &mut FeatureBuilder, run: &[GeneratedLookup], axes: &[Tag], contexts: &mut Vec<LookupId>) -> Option<LookupId> {
     let lookup = run.first()?;
     let value = |v: &Value| value(v, axes);
     let anchor = |a: &Anchor| anchor(a, axes);
@@ -772,6 +781,11 @@ fn add_lookup(builder: &mut FeatureBuilder, run: &[GeneratedLookup], axes: &[Tag
                 sub.insert(*g, entry.as_ref().map(anchor), exit.as_ref().map(anchor));
             }
             (!sub.is_empty()).then(|| builder.add_lookup(PendingLookup::new(vec![sub], flags, filter)))
+        }
+        GeneratedRules::Context { rules } => {
+            let ids = crate::contexts::add(builder, rules, flags, filter.as_ref(), &value);
+            contexts.extend(ids.iter().copied());
+            ids.last().copied()
         }
     }
 }
