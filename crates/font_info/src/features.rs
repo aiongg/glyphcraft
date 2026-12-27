@@ -10,7 +10,8 @@ use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::features::EntryKind;
 use glyphcraft_kit::engine::features::auto::is_generated;
 use glyphcraft_kit::engine::features::registry;
-use glyphcraft_kit::engine::model::{Features as Entries, Snippet};
+use glyphcraft_kit::engine::language_name;
+use glyphcraft_kit::engine::model::{Features as Entries, Font, Snippet};
 use glyphcraft_kit::menu::{context_menu, menu_button, menu_line, menu_row};
 use glyphcraft_kit::{Cx, Look, Part, Room, Value, gap, icons, json, size};
 use glyphcraft_widgets::fields::{Cursor, Line};
@@ -22,6 +23,7 @@ use crate::find::Find;
 use crate::forms::Forms;
 use crate::masters::{list_plus, plus_menu};
 use crate::names::Names;
+use crate::regional;
 use crate::sheet::{Hand, side_by_side};
 use crate::take_in::{TakeIn, export};
 
@@ -281,7 +283,11 @@ impl Features {
         }
         if menu_row(ui, "Export…", any) {
             self.code.save(cx, hand);
-            export(cx, hand);
+            export(cx, hand, false);
+        }
+        if menu_row(ui, "Export with Kerning…", cx.font().is_some_and(|font| !font.kerning.is_empty())) {
+            self.code.save(cx, hand);
+            export(cx, hand, true);
         }
     }
 
@@ -727,12 +733,22 @@ fn look_through(session: &mut Session) -> Result<Checked, String> {
     // Only errors of a compiled font come with repairs.
     session.execute("font.features.compile", &json!({})).map_err(|e| glyphcraft_kit::plain(&e))?;
     let answer = session.query("font.features.listErrors", &json!({})).map_err(|e| glyphcraft_kit::plain(&e))?;
-    let faults = answer.get("diagnostics").and_then(Value::as_array).into_iter().flatten().filter_map(read_fault).collect();
+    let mut faults: Vec<Fault> = answer.get("diagnostics").and_then(Value::as_array).into_iter().flatten().filter_map(read_fault).collect();
+    faults.extend(session.font().map(unknown_languages).unwrap_or_default());
     let writes = Key::all(&before).any(|key| key.entry(&before).is_some_and(|entry| entry.automatic));
     let stale = writes
         && session.execute("font.features.update", &json!({})).is_ok()
         && session.font().is_ok_and(|font| codes(&font.features) != codes(&before));
     Ok(Checked { faults, stale })
+}
+
+/// A warning for each language code in the names of the glyphs that is no code of a language.
+fn unknown_languages(font: &Font) -> Vec<Fault> {
+    let mut seen = std::collections::BTreeSet::new();
+    let forms = regional::forms(font).filter(|(.., tag)| language_name(tag).is_none());
+    let first = forms.filter(|(.., tag)| seen.insert(*tag));
+    let words = first.map(|(_, name, tag)| format!("{name}: no language has the code {tag}"));
+    words.map(|words| Fault { entry: None, error: false, words, range: 0..0, line: 0, fix: None }).collect()
 }
 
 fn codes(all: &Entries) -> Vec<(&str, &str)> {
