@@ -22,7 +22,7 @@ pub(super) type Lists = [KindList];
 pub type KindList = (Attached, Vec<usize>);
 
 /// The hint of `there` at the place the hint `i` has in `here`: of several there, the same one in hint order.
-fn counterpart(here: &[Option<Place>], there: &[Option<Place>], i: usize) -> Option<usize> {
+pub(super) fn counterpart(here: &[Option<Place>], there: &[Option<Place>], i: usize) -> Option<usize> {
     let place = here.get(i).copied().flatten()?;
     let nth = here.iter().take(i).filter(|p| **p == Some(place)).count();
     there.iter().enumerate().filter(|(_, p)| **p == Some(place)).nth(nth).map(|(at, _)| at)

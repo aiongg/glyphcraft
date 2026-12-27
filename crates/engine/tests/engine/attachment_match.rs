@@ -148,6 +148,41 @@ fn segment_components_and_brushes_go_to_matching_layers_in_one_step() {
     assert!(e.contains("is not a segment component"), "{e}");
 }
 
+/// Uncounted, every master gets the number of the first one, whichever is edited: the glyph interpolates.
+#[test]
+fn a_brush_repeats_as_often_on_every_master() {
+    let mut s = session();
+    let add = json!({"glyph": "h", "segments": [[0, 1], [0, 2]], "brush": "_brush.bar", "matchLayers": true});
+    run(&mut s, "brush.add", add);
+    let copies = |s: &Session, layer: &str| -> Vec<Option<usize>> {
+        let read = |h: &Hint| if let Ok(Some(Attachment::Brush(b))) = attachment(h) { b.copies } else { panic!("{h:?}") };
+        hints(s, layer).iter().map(read).collect()
+    };
+    let repeat = |more: Value| {
+        let mut p = json!({"glyph": "h", "layer": "black", "brushes": [0, 1], "repeat": true, "matchLayers": true});
+        p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        p
+    };
+    // The level segment is 80 units long on Thin and 200 on Black, the upright one 500 on both; the brush is 100.
+    let r = run(&mut s, "brush.setRepeat", repeat(json!({})));
+    assert_eq!((&r["copies"], &r["matched"][0]["layer"]), (&json!([1, 5]), &json!("thin")), "{r}");
+    for layer in ["thin", "black"] {
+        assert_eq!(copies(&s, layer), [Some(1), Some(5)], "{layer}");
+    }
+    let about = run(&mut s, "corner.describe", json!({"glyph": "h", "hints": [1]}));
+    assert_eq!((&about["brush"]["repeat"], &about["brush"]["copies"]), (&json!(true), &json!(5)), "{about}");
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!((copies(&s, "thin"), copies(&s, "black")), (vec![None, None], vec![None, None]));
+
+    run(&mut s, "brush.setRepeat", repeat(json!({"copies": 7})));
+    assert_eq!(copies(&s, "thin"), [Some(7), Some(7)]);
+    for wrong in [json!({"copies": 0}), json!({"copies": 1001}), json!({"copies": 2, "repeat": false})] {
+        run_err(&mut s, "brush.setRepeat", repeat(wrong));
+    }
+    run(&mut s, "brush.setRepeat", repeat(json!({"repeat": false})));
+    assert_eq!(copies(&s, "thin"), [None, None]);
+}
+
 #[test]
 fn cap_settings_find_the_cap_on_the_same_nodes() {
     let mut s = session();

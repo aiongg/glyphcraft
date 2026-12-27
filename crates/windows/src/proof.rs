@@ -13,6 +13,7 @@ use glyphcraft_model::Font;
 use glyphcraft_textlayout::layout::{LENGTH_RANGE, Options, layout};
 use glyphcraft_textlayout::preview::base_is_rtl;
 use glyphcraft_textlayout::{Direction, Item, MAX_PREVIEW_ITEMS, Text};
+use glyphcraft_widgets::print::Print;
 use glyphcraft_widgets::{Asked, form};
 
 use crate::all_glyphs;
@@ -99,6 +100,8 @@ pub struct Proof {
     /// What the pages were asked for, and the revision of the font then.
     asked: Option<(Value, u64)>,
     told: Rc<RefCell<Told>>,
+    /// The print dialog while it is open.
+    print: Option<Print>,
     /// The page that is drawn: of which pages, which page, its picture.
     drawn: Option<(u64, usize, Result<TextureHandle, String>)>,
 }
@@ -131,6 +134,11 @@ impl Part for Proof {
             ui.add_space(gap::L);
             ui.allocate_ui_with_layout(vec2(ui.available_width(), height), Layout::top_down(Align::Min), |ui| self.pages(ui));
         });
+        if let Some(print) = &mut self.print
+            && !print.show(ui, cx)
+        {
+            self.print = None;
+        }
     }
 }
 
@@ -320,6 +328,14 @@ impl Proof {
                 && let Ok(request) = request
             {
                 save(cx, Rc::clone(&self.told), request);
+            }
+        });
+        form::row(ui, "", |ui| {
+            if button_if(ui, "Print…", ready)
+                && let Some(Ok(made)) = &self.told.borrow().made
+            {
+                let family = cx.font().map(|font| font.family_name.clone()).unwrap_or_default();
+                self.print = Some(Print::new(format!("{family} Proof"), made.pdf.clone()));
             }
         });
         let words = self.told.borrow().words.clone();

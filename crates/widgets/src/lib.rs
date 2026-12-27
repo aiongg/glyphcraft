@@ -30,6 +30,7 @@
 //! | [`changed_glyphs`] | the triangle for glyphs that changed since the features were updated |
 //! | [`changed_component`] | whether the selected component was changed, and how it was before |
 //! | [`kern_pairs`] | the sides of a kerning pair, the pairs selected in the panel, renamed groups and pasted pairs |
+//! | [`forms`] | the submenu Add Form and the glyphs it makes |
 //! | [`copied_glyphs`] | the glyphs on the clipboard, and pasting those whose names the font has |
 //! | [`beside`] | longer work on a copy of the font, on a thread of its own |
 #![forbid(unsafe_code)]
@@ -51,6 +52,7 @@ pub mod fields;
 pub mod files_in;
 pub mod finder;
 pub mod form;
+pub mod forms;
 pub mod glyph_cell;
 pub mod grip;
 pub mod kern_pairs;
