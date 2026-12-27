@@ -74,7 +74,8 @@ The full run is part of the gate ([`development.md`](development.md) › The gat
 | Determinism | `crates/compile` | the same font and options give the same bytes; the timestamp is an input |
 | Hostile values | `crates/compile`, `crates/format` | extreme coordinates, surrogates, truncated and corrupted files are errors or warnings, never panics |
 | Engine behaviour | `crates/engine/tests/engine/engine.rs` | undo restores exactly; snapshots share untouched glyphs; a failed command changes nothing; the vertical slice (new → draw → save → open → export → read back) |
-| **Command sweep** | `crates/engine/tests/engine/command_sweep.rs` | every engine command × three fixture states × 45 to 200 junk parameter objects each (about 5,600 calls): no panic, no change on error, invariants hold on success. A new command is swept without further work |
+| **Command sweep** | `crates/engine/tests/engine/command_sweep.rs` | every engine command, from four starting states, with junk parameters: no panic, no change on error, invariants hold on success. A new command is swept without further work |
+| **Undo** | `crates/engine/tests/engine/undo_sweep.rs` | a call that succeeds for every command: one undo step, Undo gives back exactly the same font, Redo the changed one |
 | Headless UI | `crates/ui/src/testing.rs`, `crates/ui/src/control/tests.rs`, each panel's Fixture test | frames draw without a window; every menu item is a command; the control protocol drives the app and answers malformed requests |
 | Protocol | `crates/mcp` | MCP negotiation, tools, JSON-RPC errors for malformed input, bad bytes on the wire |
 | Oracle comparison | `crates/oracle` | the normalised comparison on fonts built in code (identical builds, keyed differences, start points, reversed contours, glyph set and order, cmap, the allow-list, broken input; the location set of a variable comparison and its checks at each location); the tool runner with stand-in tools (output, failure, time limit, the options passed on, gftools mode, kept builds reused as `--rebuild` and `--cache` say, `--expect-hash`); the off-by-one budget; the HTML report. Opt-in (`--features oracle`): fontc and fontmake builds of a fixture compare as expected |
@@ -117,7 +118,15 @@ command with hostile parameters from four starting states: `Empty`, `NewFont`, `
 four chunks by a hash of the command id, giving 16 tests named `command_sweep::<state>_chunk_<n>`:
 `empty_chunk_0` … `empty_chunk_3`, `new_font_chunk_*`, `drawn_chunk_*` and `hinted_chunk_*`. Every
 command lands in exactly one chunk per state, and a new command is swept without further work. Run
-the whole sweep with `cargo nextest run -p glyphcraft-engine 'command_sweep::'`.
+the whole sweep with `cargo nextest run -p glyphcraft-engine 'command_sweep::'`. An ordinary run uses the 20 values of
+`glyphcraft_testkit::junk_values`; with `GLYPHCRAFT_FULL_SWEEP=1` it also uses those of `more_junk_values`. Before a
+version, run everything once with them and with the long tests of limits, which are `#[ignore]`:
+`GLYPHCRAFT_FULL_SWEEP=1 cargo nextest run --run-ignored all`.
+
+**The Undo test** (`crates/engine/tests/engine/undo_sweep.rs`) reads its calls from `undo_calls.jsonl` beside it, one a
+line, so a change to a call needs no build. A new command needs a line there with parameters that succeed and change the
+font, or an entry in `WITHOUT_A_CALL` with the reason; the test names the commands that have neither. Commands need no
+Undo test of their own.
 
 None of these is needed to build or to run the ordinary tests. Oracle tests are opt-in
 (`cargo test -p glyphcraft-oracle --features oracle`), skip with a message when a tool is missing,
