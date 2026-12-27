@@ -17,7 +17,7 @@ pub mod same_change;
 use glyphcraft_kit::engine::model::glyphdata::{NameProblem, validate};
 use glyphcraft_kit::engine::model::{Font, MAX_NAME_LEN};
 use glyphcraft_kit::engine::{EngineError, Session};
-use glyphcraft_kit::{Cx, Value, json};
+use glyphcraft_kit::{Caret, Cx, Front, Place, Value, json};
 use glyphcraft_widgets::acting::path;
 pub use glyphcraft_widgets::name_field::picture;
 
@@ -29,9 +29,12 @@ fn add_glyphs(cx: &Cx<'_>, command: &'static str, mut params: Value, on_existing
     bring_in(cx, command, params);
 }
 
-/// Runs a command that adds glyphs and selects what came in.
+/// How many new glyphs go into the line of a tab at most. More are a whole set, which only gets selected.
+const INTO_LINE: usize = 500;
+
+/// Runs a command that adds glyphs and selects what came in. In a tab the new ones also go into the line, at the cursor.
 fn bring_in(cx: &Cx<'_>, command: &'static str, params: Value) {
-    cx.work(move |session, _, stand| {
+    cx.work(move |session, desk, stand| {
         let answer = match session.execute(command, &params) {
             Ok(answer) => answer,
             Err(e) => return Some(e.to_string()),
@@ -39,6 +42,18 @@ fn bring_in(cx: &Cx<'_>, command: &'static str, params: Value) {
         let came: glyphcraft_kit::state::Picked = ["added", "replaced"].iter().flat_map(|key| names(&answer, key)).collect();
         if !came.is_empty() {
             stand.picked = came;
+        }
+        let added = names(&answer, "added");
+        if added.len() <= INTO_LINE
+            && let Front::Tab(id) = stand.front
+            && let Some(tab) = desk.tab_mut(id)
+        {
+            for name in added {
+                let at = tab.caret();
+                // Undo takes the glyph out of the font and out of the line.
+                tab.insert_added(Place { line: at.line, letter: at.at }, name);
+                tab.set_caret(Caret { at: at.at.saturating_add(1), ..at });
+            }
         }
         None
     });

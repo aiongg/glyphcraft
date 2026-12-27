@@ -14,13 +14,15 @@ use crate::review;
 #[derive(Default)]
 pub(crate) struct List {
     pub names: Vec<String>,
+    /// The groups of glyphs under headings: the title and the place of the first one.
+    pub groups: Vec<(String, usize)>,
     /// The place of each name in `names`, once one is looked for: most lists of a search are gone before that.
     at: OnceLock<HashMap<String, usize>>,
 }
 
 impl List {
     pub fn new(names: Vec<String>) -> List {
-        List { names, at: OnceLock::new() }
+        List { names, groups: Vec::new(), at: OnceLock::new() }
     }
 
     pub fn place(&self, name: &str) -> Option<usize> {
@@ -89,7 +91,11 @@ impl Lister {
                 return self.list.clone();
             }
         };
-        match self.asked.get(ui, cx, "fontView.queryGlyphs", &query(&cx.stand.overview, master)) {
+        let mut asked = query(&cx.stand.overview, master);
+        if let Some(asked) = asked.as_object_mut() {
+            asked.insert("headings".into(), json!(true));
+        }
+        match self.asked.get(ui, cx, "fontView.queryGlyphs", &asked) {
             Some(answer) => {
                 self.problem = None;
                 if answer.compares_on() {
@@ -97,9 +103,10 @@ impl Lister {
                 }
                 if self.from.as_ref().is_none_or(|(from, own)| !Rc::ptr_eq(from, &answer.value) || *own != left) {
                     let listed = answer.get("glyphs").and_then(Value::as_array);
-                    let names = left.of(listed.into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect());
-                    if names != self.list.names {
-                        self.list = Arc::new(List::new(names));
+                    let all = listed.into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
+                    let (names, groups) = if left.orders() { (left.of(all), Vec::new()) } else { cut(all, headings(&answer), &left) };
+                    if names != self.list.names || groups != self.list.groups {
+                        self.list = Arc::new(List { groups, ..List::new(names) });
                     }
                     self.from = Some((answer.value, left));
                 }
@@ -112,4 +119,34 @@ impl Lister {
         }
         self.list.clone()
     }
+}
+
+/// The headings of an answer: each title with the place of its first glyph.
+fn headings(answer: &Value) -> Vec<(String, usize)> {
+    let sections = answer.get("sections").and_then(Value::as_array).into_iter().flatten();
+    let one = |section: &Value| Some((section.get("title")?.as_str()?.to_owned(), usize::try_from(section.get("at")?.as_u64()?).ok()?));
+    sections.filter_map(one).collect()
+}
+
+/// What the window's own filters leave of `all`, group by group, with where each group begins then.
+fn cut(mut all: Vec<String>, headings: Vec<(String, usize)>, left: &Left) -> (Vec<String>, Vec<(String, usize)>) {
+    if headings.is_empty() {
+        return (left.of(all), Vec::new());
+    }
+    // Taken off the end, the last group first.
+    let mut parts: Vec<(String, Vec<String>)> = Vec::with_capacity(headings.len() + 1);
+    for (title, at) in headings.into_iter().rev() {
+        parts.push((title, all.split_off(at.min(all.len()))));
+    }
+    // What stands before the first heading.
+    parts.push((String::new(), all));
+    let (mut names, mut groups) = (Vec::new(), Vec::new());
+    for (title, part) in parts.into_iter().rev() {
+        let kept = left.of(part);
+        if !kept.is_empty() {
+            groups.push((title, names.len()));
+            names.extend(kept);
+        }
+    }
+    (names, groups)
 }
