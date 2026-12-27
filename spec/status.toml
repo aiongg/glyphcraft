@@ -72,7 +72,7 @@
 "3.2.4" = { engine = "complete", window = "partial", old_window = "complete" }
 "3.2.5" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Only one square, set as a percentage of the glyph width" }
 "3.3.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: numbers along the line, also across letters; Show Measurement Line built, not tried; no width between two selected nodes" }
-"3.3.2" = { engine = "complete", window = "none", old_window = "mostly" }
+"3.3.2" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: numbers of stems and counters show; typing a new thickness is built, not tried" }
 "3.3.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Can't be filled from the drawings" }
 "3.3.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "A typed guide position leaves the letter as it was" }
 
@@ -188,7 +188,7 @@
 "10.1.6" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Your own feature code changes only when asked; odd endings are not named" }
 "10.1.7" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Your own feature code changes only when asked, and the window doesn't ask" }
 "10.1.8" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Doesn't say where your own feature code still names the glyph" }
-"10.1.9" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Entering a free code was not tried" }
+"10.1.9" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Entering a free code was not tried" }
 "10.1.10" = { engine = "complete", window = "mostly", old_window = "mostly" }
 "10.1.11" = { engine = "complete", window = "mostly", old_window = "complete" }
 "10.2.1" = { engine = "complete", window = "mostly", old_window = "mostly" }
@@ -199,8 +199,8 @@
 "10.2.6" = { engine = "mostly", window = "none", old_window = "mostly", missing = "New alternates go to the end, not after their letter" }
 "10.2.7" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Edited glyphs are not counted as changed" }
 "10.2.8" = { engine = "none", window = "none", old_window = "none", missing = "No marks To Review and Reviewed; only color labels set by hand" }
-"10.3.1" = { engine = "partial", window = "none", old_window = "partial", missing = "Base glyphs of components stay behind; no Keep Existing; missing masters not named" }
-"10.3.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Removed kerning is not listed; one command ignores the glyph list" }
+"10.3.1" = { engine = "mostly", window = "none", old_window = "partial", missing = "No Keep Existing" }
+"10.3.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Removed kerning is not listed" }
 "10.3.3" = { engine = "mostly", window = "none", old_window = "partial" }
 
 "11.1" = { engine = "partial", window = "partial", old_window = "mostly", missing = "Window: no selected text, no cut or copy; size of a line can’t be set" }
@@ -249,7 +249,7 @@
 "14.1.3" = { engine = "mostly", window = "mostly", old_window = "mostly" }
 "14.1.4" = { engine = "mostly", window = "partial", old_window = "partial", missing = "No versions are kept until you switch it on; the window has only Revert" }
 "14.1.5" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Very large font: no copy was written, and saving ran out of memory" }
-"14.1.6" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "A moved or deleted file is made again at the old place without asking" }
+"14.1.6" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: Save says that the file is gone instead of asking where to" }
 "14.1.7" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Importing several files replaces shapes unless you say otherwise" }
 "14.1.8" = { engine = "mostly", window = "none", old_window = "mostly" }
 "14.2.1" = { engine = "mostly", window = "none", old_window = "mostly", missing = "A missing space glyph is not added; Autohint is off at the start" }
@@ -266,13 +266,13 @@
 
 "15.1" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Off at the start; unclear warnings about TrueType instructions" }
 "15.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No warning at more than 12 stems" }
-"15.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No warning that hints in other masters aren't exported" }
+"15.3" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "No warning that hints in other masters aren't exported. Window: bands, labels, a click selects one and the bar shows its place and width; writing them, Make Ghost Hint and adding one from the menu are built, not tried" }
 "15.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "PostScript and TrueType hints are removed separately" }
 "15.5" = { engine = "mostly", window = "none", old_window = "partial" }
 "15.6" = { engine = "mostly", window = "none", old_window = "mostly" }
 
 "16.1.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Single colors have no names. Window: in the Color panel; a master can't be given palettes of its own, the preview has no switch for them, removing a color in use was not tried" }
-"16.1.2" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Components lose their colors in the font. Window: Layers adds a color drawing and opens it; the page still draws and edits the master's drawing, and there is no fill, gradient or stroke yet" }
+"16.1.2" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Components lose their colors in the font. Window: Layers adds a color drawing and opens it; the page draws and edits it; there is no fill, gradient or stroke yet" }
 "16.1.3" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "An empty normal drawing under a colored letter is not reported. Window: a click on the master in Layers goes back to the normal drawing; export without color was not tried" }
 "16.1.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Doesn't name apps without color" }
 "16.1.5" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No warning for other proportions; a missing picture is reported only at export" }
@@ -288,10 +288,10 @@
 "17.1.4" = { engine = "none", window = "none", old_window = "none", missing = "Python scripts do not run" }
 "17.1.5" = { engine = "partial", window = "none", old_window = "partial", missing = "No extensions come with the app and there is no public list" }
 "17.2.1" = { engine = "mostly", window = "none", old_window = "mostly", missing = "After switching off, agents are told the app is not running" }
-"17.2.2" = { engine = "mostly", window = "n/a", old_window = "n/a", missing = "Saving to a .ttf name writes our own format without a warning" }
+"17.2.2" = { engine = "complete", window = "n/a", old_window = "n/a" }
 "17.2.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Repairs need run with command ids, no command of their own" }
 
-"18.1" = { window = "partial", missing = "Group members, measurement line and accents of an anchor built, not tried; no picture, stem numbers, hints, gradient handles or stroke middle line" }
+"18.1" = { window = "partial", missing = "Group members, measurement line and accents of an anchor built, not tried; no picture, gradient handles or stroke middle line" }
 "18.2" = { window = "mostly", missing = "Sidebar: Components and the app's own filters; review ring; dialogs it opens" }
 
 "19.1.1" = { window = "mostly", missing = "Never tried on Windows" }
@@ -305,13 +305,13 @@
 "19.1.9" = { window = "none" }
 "19.2.1" = { window = "mostly", missing = "No letters chosen in a line" }
 "19.2.2" = { window = "mostly", missing = "After Undo of Subtract the selection is that of the result" }
-"19.2.3" = { window = "partial", missing = "Hints, serifs; context kerning; the numbers under the letter; components and anchors not tried; the fields of a guide and a note are there, changing them not tried" }
+"19.2.3" = { window = "partial", missing = "Serifs; context kerning; the numbers under the letter; components and anchors not tried; the fields of a guide and a note are there, changing them not tried" }
 "19.3.1" = { window = "partial", missing = "Built, not tried: Home and End, and the tension keys, which only a Mac has" }
 "19.3.2" = { window = "partial", missing = "Moving the drawing and jumping by word are built for the Mac, not tried" }
 "19.3.3" = { window = "partial", missing = "Tried: Select with nodes, handles, curves, frame, selection box, anchors and guides, each one step of Undo. Not tried: the keys held while dragging, the Pen" }
 "19.3.4" = { window = "partial", missing = "Wheel with Alt and the frame of the Zoom tool are built, not tried; no files dragged in, lines are not moved" }
 
-"20.1.1" = { window = "partial", missing = "The palettes work; the part for the selected shape only says to select one, until color layers can be opened" }
+"20.1.1" = { window = "partial", missing = "The palettes work. Fill, gradient, stroke color and opacity of the shapes selected in a color drawing are built, not tried" }
 "20.1.2" = { window = "mostly", missing = "Unequal handles can't be set one by one; no mark for the step a curve is on" }
 "20.1.3" = { window = "partial", missing = "Search, the menu of which glyphs and writing with the Text tool are built, not tried" }
 "20.1.4" = { window = "mostly", missing = "Steps of an agent aren't marked; in a letter all steps are listed, those of other letters pale, since there is one Undo for the whole font; taking a step back again was not tried" }
@@ -344,7 +344,7 @@
 "21.2.4" = { window = "partial", missing = "Built, not tried" }
 "21.2.5" = { window = "partial", missing = "Built, not tried" }
 "21.2.6" = { window = "partial", missing = "The menu opens on a guide; picking its rows not tried; Guide Scope waits for its dialog" }
-"21.2.7" = { window = "none" }
+"21.2.7" = { window = "partial", missing = "Built, not tried" }
 "21.2.8" = { window = "none" }
 "21.2.9" = { window = "partial", missing = "The menu opens on a note; picking its rows not tried" }
 "21.2.10" = { window = "mostly", missing = "Add Guide and Add Anchor work; the other rows not tried" }
@@ -392,7 +392,7 @@
 "23.2.6" = { window = "complete" }
 "23.2.7" = { window = "none" }
 "23.2.8" = { window = "none" }
-"23.2.9" = { window = "mostly", missing = "A new anchor gets its name at its place; renaming by a double click not tried" }
+"23.2.9" = { window = "mostly", missing = "Down arrow and Return take a suggestion; Tab doesn't yet; a click on one and renaming by a double click not tried" }
 "23.2.10" = { window = "none" }
 "23.2.11" = { window = "none" }
 "23.2.12" = { window = "complete" }

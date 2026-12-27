@@ -58,7 +58,7 @@ fn question(cx: &Cx<'_>) -> Option<Value> {
     let font = cx.font()?;
     let names = letters(cx, font);
     let first = names.first()?;
-    Some(json!({ "glyph": first, "layer": cx.master()?, "glyphs": names }))
+    Some(json!({ "glyph": first, "layer": cx.layer()?, "glyphs": names }))
 }
 
 impl Part for Letter {

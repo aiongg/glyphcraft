@@ -47,7 +47,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Unicode Values",
             [],
             None,
-            "{glyphs: [names], unicodes: [hex | number]} replace the code points of each glyph (hex text such as \"0041\" or \"U+0041\", or a number); an empty list unencodes it → {glyphs: [names]}",
+            "{glyphs: [names], unicodes: [hex | number]} replace the code points of each glyph (hex text such as \"0041\" or \"U+0041\", or a number); an empty list unencodes it. A code point that another glyph has is refused, with that glyph's name → {glyphs: [names]}",
             has_doc,
             set_unicodes
         ),
@@ -63,6 +63,18 @@ pub fn specs() -> Vec<CommandSpec> {
         .targets(&[TargetKind::Glyphs])
         .context(&["canvas"]),
     ]
+}
+
+/// The first of `codes` that a glyph outside `names` has, with that glyph's name.
+fn code_taken<'a>(font: &'a Font, codes: &[u32], names: &[String]) -> Option<(u32, &'a str)> {
+    let codes: HashSet<u32> = codes.iter().copied().collect();
+    if codes.is_empty() {
+        return None;
+    }
+    font.glyphs.iter().find_map(|g| {
+        let code = g.unicodes.iter().copied().find(|c| codes.contains(c))?;
+        (!names.contains(&g.name)).then_some((code, g.name.as_str()))
+    })
 }
 
 fn new_glyph(s: &mut Session, p: &Value) -> Result<Value> {
@@ -89,8 +101,18 @@ fn new_glyph(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let data = s.glyph_data()?;
     let codes = match codes {
-        Some(codes) => codes,
-        None => glyphcraft_model::data_props(&name, &[], &data, false).data_unicode.into_iter().collect(),
+        Some(codes) => {
+            if let Some((code, owner)) = code_taken(s.font()?, &codes, &[]) {
+                return Err(p.bad(format!("U+{code:04X} belongs to `{owner}` already")));
+            }
+            codes
+        }
+        // The code that comes from the name stays with a glyph that has it.
+        None => {
+            let font = s.font()?;
+            let own = glyphcraft_model::data_props(&name, &[], &data, false).data_unicode;
+            own.filter(|code| code_taken(font, &[*code], &[]).is_none()).into_iter().collect()
+        }
     };
     let index = s.edit("New Glyph", |font| {
         let mut probe = glyphcraft_model::Glyph::new(name.as_str());
@@ -641,6 +663,18 @@ fn set_unicodes(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(p.bad("`glyphs` is empty"));
     }
     let codes = super::common::code_points(&p, "unicodes")?.ok_or_else(|| p.bad("`unicodes` is required"))?;
+    let font = s.font()?;
+    // A font that was opened with one code on two glyphs can still be put in order step by step:
+    // a code that every named glyph has already is not given anew.
+    let had = |code: &u32| names.iter().all(|n| font.glyph(n).is_some_and(|g| g.unicodes.contains(code)));
+    let new: Vec<u32> = codes.iter().copied().filter(|c| !had(c)).collect();
+    if let Some((code, owner)) = code_taken(font, &new, &names) {
+        return Err(p.bad(format!("U+{code:04X} belongs to `{owner}` already; take it from there first")));
+    }
+    let several = names.iter().any(|n| Some(n) != names.first());
+    if let Some(code) = new.first().filter(|_| several) {
+        return Err(p.bad(format!("U+{code:04X} can belong to one glyph only, and `glyphs` names several")));
+    }
     s.edit("Set Unicode Values", |font| {
         for name in &names {
             font.glyph_mut(name)?.unicodes = codes.clone();
