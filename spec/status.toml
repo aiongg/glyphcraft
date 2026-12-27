@@ -117,10 +117,10 @@
 "6.1.4" = { engine = "complete", window = "none", old_window = "complete" }
 "6.1.5" = { engine = "complete", window = "none", old_window = "complete" }
 "6.1.6" = { engine = "partial", window = "none", old_window = "partial", missing = "Doesn't know which letters were never spaced" }
-"6.2.1" = { engine = "complete", window = "none", old_window = "mostly" }
-"6.2.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Renaming a group breaks your own feature code; no offer to merge" }
+"6.2.1" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: no keys, no bar in the gap, no context kerning" }
+"6.2.2" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Renaming a group breaks your own feature code; no offer to merge; Window: group members not shown" }
 "6.2.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Latin and Cyrillic share groups; useless for Arabic" }
-"6.2.4" = { engine = "complete", window = "none", old_window = "complete" }
+"6.2.4" = { engine = "complete", window = "mostly", old_window = "complete" }
 "6.2.5" = { engine = "complete", window = "none", old_window = "mostly" }
 "6.2.6" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Pairs of single letters are not measured" }
 "6.2.7" = { engine = "complete", window = "none", old_window = "mostly" }
@@ -170,7 +170,7 @@
 "9.1.5" = { engine = "partial", window = "none", old_window = "partial", missing = "One mismatched letter stops the whole run; only the first is named" }
 "9.1.6" = { engine = "mostly", window = "mostly", old_window = "mostly" }
 "9.1.7" = { engine = "complete", window = "none", old_window = "complete" }
-"9.2.1" = { engine = "complete", window = "none", old_window = "mostly" }
+"9.2.1" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: no keys" }
 "9.2.2" = { engine = "complete", window = "none", old_window = "mostly" }
 "9.2.3" = { engine = "complete", window = "none", old_window = "mostly" }
 "9.2.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No one-step repair of everything" }
@@ -303,9 +303,9 @@
 "19.1.7" = { window = "complete" }
 "19.1.8" = { window = "none" }
 "19.1.9" = { window = "none" }
-"19.2.1" = { window = "mostly", missing = "After a rename the lines keep the old name; no letters chosen in a line" }
-"19.2.2" = { window = "mostly", missing = "The angle of a guide or component; after Undo of Subtract the selection is that of the result" }
-"19.2.3" = { window = "none" }
+"19.2.1" = { window = "mostly", missing = "No letters chosen in a line" }
+"19.2.2" = { window = "mostly", missing = "After Undo of Subtract the selection is that of the result" }
+"19.2.3" = { window = "partial", missing = "Guides, hints, notes, serifs and the Note tool; context kerning; the numbers under the letter; components and anchors not tried" }
 "19.3.1" = { window = "none" }
 "19.3.2" = { window = "none" }
 "19.3.3" = { window = "none" }
