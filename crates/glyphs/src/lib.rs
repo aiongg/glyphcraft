@@ -237,7 +237,7 @@ impl Glyphs {
                 stand.picked.insert(name.clone());
             }
             desk.renamed(&old, &name);
-            None
+            acting::left_behind(&answer)
         });
     }
 }

@@ -1028,11 +1028,14 @@ const STUB_GSUB: [u8; 16] = [0, 1, 0, 0, 0, 10, 0, 12, 0, 14, 0, 0, 0, 0, 0, 0];
 
 /// Fills what the glyphs do not store from the glyph database ([`Resolved::apply_glyph_data`])
 /// and gives non-spacing marks no advance (`compile.nonSpacingMarkWidth`), as fontc and glyphsLib
-/// write them for the reference's format; a UFO states its advances as they are, and
-/// DisableAllAutomaticBehaviour keeps them. A built-in
+/// write them for the reference's format. DisableAllAutomaticBehaviour keeps the advances. A UFO's
+/// advances are the ones its files state ([`glyphcraft_model::mark_widths`]). A built-in
 /// database that cannot be read leaves the stored values alone, with a warning.
 pub fn fill_glyph_data(resolved: &mut Resolved, options: &Options, warnings: &mut Vec<String>) {
     if glyphcraft_model::is_ufo_family(resolved.format) {
+        for g in resolved.glyphs.iter_mut().filter(|g| g.no_advance) {
+            g.width = 0.0;
+        }
         return;
     }
     match &options.glyph_data.0 {

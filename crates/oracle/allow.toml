@@ -129,26 +129,6 @@ key = "post glyphName *"
 sources = ["glyphs3/CornerComponents.glyphs"]
 reason = "Decided difference: the source sets Use Custom Naming (`disablesNiceNames`), which keeps the source names in the font as the handbook says (`Don't use Production Names`); the reference compilers ignore that setting and write the glyphs' production names."
 
-[[allow]]
-table = "hmtx"
-key = "hmtx * advance"
-ours = "*"
-theirs = "0"
-sources = ["designspace_from_glyphs/IntermediateLayer", "designspace_from_glyphs/WghtVar_Anchors"]
-reason = "Decided difference: a UFO that glyphsLib wrote stores a non-spacing mark's width as 0 in the GLIF and its drawn width in the `com.schriftgestaltung.Glyphs.originalWidth` lib key. The model reads the drawn width, so the UFO converts back to the reference's format unchanged; the reference compilers read the GLIF's 0, and the compiler takes a UFO's widths as the model holds them."
-
-[[allow]]
-table = "hhea"
-key = "hhea.minRightSideBearing"
-sources = ["designspace_from_glyphs/IntermediateLayer", "designspace_from_glyphs/WghtVar_Anchors"]
-reason = "Follows from the mark widths of a UFO glyphsLib wrote (see hmtx)."
-
-[[allow]]
-table = "OS/2"
-key = "OS/2.xAvgCharWidth"
-sources = ["designspace_from_glyphs/IntermediateLayer", "designspace_from_glyphs/WghtVar_Anchors"]
-reason = "Follows from the mark widths of a UFO glyphsLib wrote (see hmtx)."
-
 # --- Corner components and smart components (M6) -----------------------------------------------
 
 [[allow]]
@@ -1182,18 +1162,6 @@ table = "MVAR"
 key = "* delta at *"
 sources = ["/WghtVarOS2.designspace"]
 reason = "Decided difference: the Bold master states no ascender, descender or line gap, and GlyphCraft's master keeps the default source's values (a master states only what differs); both references take their own default for the missing metric, so `hasc`, `hcla`, `hcld`, `hdsc` and `hlgp` vary."
-
-[[allow]]
-table = "advances"
-key = "* advance at *"
-sources = ["designspace_from_glyphs/IntermediateLayer", "designspace_from_glyphs/WghtVar_Anchors"]
-reason = "Decided difference: a UFO that glyphsLib wrote stores a non-spacing mark's width as 0 in the GLIF and its drawn width in the `com.schriftgestaltung.Glyphs.originalWidth` lib key; GlyphCraft reads the drawn width (see the `hmtx` entry of the static comparison), the references the 0."
-
-[[allow]]
-table = "phantom"
-key = "* phantom advance at *"
-sources = ["designspace_from_glyphs/IntermediateLayer", "designspace_from_glyphs/WghtVar_Anchors"]
-reason = "Follows from the advances (see above): the phantom points carry the advance."
 
 # Oswald's origin (see the fvar entry): the default master differs, so the other masters' values are
 # the default plus a rounded delta and a quadratic's implied point lands a unit away.

@@ -136,6 +136,7 @@ impl<'a> ExportedNames<'a> {
                 category: None,
                 sub_category: None,
                 width: 0.0,
+                no_advance: false,
                 vert_width: None,
                 vert_origin: None,
                 contours: Vec::new(),

@@ -103,6 +103,10 @@ pub const SOURCE_INACTIVE: &str = "com.glyphcraft.sourceInactive";
 /// (`spacing.listUnspaced`). Any other width says so by itself.
 pub const SPACED: &str = "com.glyphcraft.spaced";
 
+/// A form of an accent, such as `acutecomb.case`, that letters took when it was first drawn: the integer 1. Drawn again it
+/// changes no letter (`glyphcraft_components`' forms).
+pub const FORM_TAKEN: &str = "com.glyphcraft.formTaken";
+
 /// Every key with the object it is stored on.
 pub const ALL: &[(&str, Owner)] = &[
     (ANCHOR_EXPRESSIONS, Owner::Anchor),
@@ -129,6 +133,7 @@ pub const ALL: &[(&str, Owner)] = &[
     (COMPONENT_LOCATION, Owner::Component),
     (SOURCE_INACTIVE, Owner::Layer),
     (SPACED, Owner::Layer),
+    (FORM_TAKEN, Owner::Glyph),
 ];
 
 /// Whether `key` is one of GlyphCraft's own keys.

@@ -19,10 +19,21 @@ use crate::rows::delete;
 use crate::shown::List;
 use crate::{Glyphs, open, review};
 
-/// The rows of the menu, read once: each reading keeps the ids it makes.
+/// The rows of the menu, read once: each reading keeps the ids it makes. The list names the submenu *Add Form* only in the menu
+/// of a letter in the line.
 fn rows() -> &'static [Node] {
     static ROWS: OnceLock<Vec<Node>> = OnceLock::new();
-    ROWS.get_or_init(|| list::context_menu("21.2.14").map(|menu| menu.rows).unwrap_or_default())
+    ROWS.get_or_init(|| {
+        let read = |id| list::context_menu(id).map(|menu| menu.rows).unwrap_or_default();
+        let form = |node: &Node| matches!(node, Node::Row(row) if row.id.ends_with(".add-form"));
+        let mut rows = read("21.2.14");
+        if let Some(Node::Row(own)) = rows.iter_mut().find(|node| form(node))
+            && let Some(Node::Row(line)) = read("21.2.11").into_iter().find(form)
+        {
+            own.rows = line.rows;
+        }
+        rows
+    })
 }
 
 /// The rows inside Add Form: those of the menu of a letter in a line.

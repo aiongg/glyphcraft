@@ -425,6 +425,17 @@ impl Key {
         if self.is_bare() { self.body_text() } else { format!("={}", self.body_text()) }
     }
 
+    /// The numbers of the key that are lengths in font units: a constant, an offset and the height it measures at. A factor and a
+    /// divisor are none.
+    pub fn lengths_mut(&mut self) -> impl Iterator<Item = &mut f64> {
+        let of_body = match &mut self.body {
+            Body::Constant(v) | Body::Signed(v) => Some(v),
+            Body::Name { op: Some(o), .. } if matches!(o.op, Op::Add | Op::Sub) => Some(&mut o.operand),
+            Body::Name { .. } | Body::SelfMirror => None,
+        };
+        of_body.into_iter().chain(self.at.as_mut())
+    }
+
     /// The glyph the key reads, if it names one.
     pub fn glyph(&self) -> Option<&str> {
         match &self.body {
