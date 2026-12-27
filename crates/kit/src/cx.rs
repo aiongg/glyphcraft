@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
 use glyphcraft_engine::model::Font;
-use glyphcraft_engine::{DocState, Session};
+use glyphcraft_engine::{DocState, HistoryEntry, Session};
 use glyphcraft_state::{Caret, Desk, Place, Stand, Tab, Tool};
 use serde_json::Value;
 
@@ -158,6 +158,20 @@ impl<'a> Cx<'a> {
         let Some((tab, font)) = self.tab().filter(|_| self.tool() == Tool::Text).zip(self.font()) else { return Default::default() };
         let names = tab.selected_letters().into_iter().flatten().filter_map(|place| tab.letter(place));
         names.filter(|name| font.glyph(name).is_some()).map(str::to_owned).collect()
+    }
+
+    /// The letter whose own steps Undo takes back and History lists. `None` in the Glyphs view, in a tab without a letter, and
+    /// while several letters are selected in the text: there it is every step of the font.
+    pub fn letter_with_steps(&self) -> Option<&'a str> {
+        self.tab()?.open_letter().filter(|_| self.selected_letters().len() < 2)
+    }
+
+    /// The step of the whole font that Redo does again in the letter with steps of its own, when that has none taken back: one
+    /// that changed the font, or this letter alone.
+    pub fn font_redo(&self) -> Option<&'a HistoryEntry> {
+        let letter = self.letter_with_steps()?;
+        let last = self.doc()?.history.redo.last()?;
+        (last.whole || matches!(&*last.direct, [only] if only == letter)).then_some(last)
     }
 
     /// The id of the master in hand: that of the line one works in, or that of the Glyphs view; else the font's first.

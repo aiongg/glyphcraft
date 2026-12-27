@@ -21,6 +21,7 @@ use crate::commanded::Offers;
 use crate::dock::{self, PanelId};
 use crate::faults::Held;
 use crate::tabs::Tabs;
+use crate::undo::Steps;
 use crate::workspaces::{self, Workspaces};
 use crate::{asking, bar, closing, menus, rows, saving, services, start, surfaces, title, tools};
 
@@ -78,6 +79,8 @@ pub struct Window {
     pub tabs: Tabs,
     pub menu: Tracked<MenuBar>,
     pub offers: Offers,
+    /// What Undo and Redo come to.
+    pub steps: Steps,
     /// What the foot of the window says.
     pub say: String,
     /// The button beside it.
@@ -199,6 +202,7 @@ impl Window {
             tabs: Tabs::default(),
             menu: Tracked::new(MenuBar::new(Vec::new())),
             offers: Offers::default(),
+            steps: Steps::default(),
             say: String::new(),
             help: None,
             clips: Clips::new(),
