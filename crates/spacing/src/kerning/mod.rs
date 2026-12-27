@@ -118,6 +118,7 @@
 //! group_edits::between_new(tables: &mut [NewGroups], others: &HashMap<&str, &str>, group: &str, members: &[&str]) -> Result<Vec<usize>, TooMany>
 //! ```
 
+pub mod context_edits;
 pub mod contexts;
 pub mod group_edits;
 pub mod groups;

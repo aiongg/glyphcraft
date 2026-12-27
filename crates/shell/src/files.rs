@@ -16,6 +16,11 @@ const FONTS: &[&str] = &["glyphcraft", "glyphs", "glyphspackage", "ufo", "ufoz",
 /// The endings of finished fonts, which Export writes and Save doesn't.
 const FINISHED: &[&str] = &["otf", "ttf", "ttc", "otc", "woff", "woff2"];
 
+/// Whether the file is a finished font, by its ending.
+pub(crate) fn is_finished(path: impl AsRef<Path>) -> bool {
+    path.as_ref().extension().is_some_and(|ending| FINISHED.iter().any(|one| ending.eq_ignore_ascii_case(one)))
+}
+
 /// Whom a file command is for: the font that is saved, none when one is opened, and the window that asked.
 #[derive(Clone, Copy, Debug)]
 pub struct Whose {
@@ -177,7 +182,7 @@ impl App {
                     self.file_command(whose, "file.open", json!({ "path": path }));
                 }
             }
-            Picked::Saved { path, .. } if path.extension().is_some_and(|ending| FINISHED.iter().any(|one| ending.eq_ignore_ascii_case(one))) => {
+            Picked::Saved { path, .. } if is_finished(&path) => {
                 self.save_given_up();
                 self.say(whose.window, "Finished fonts are made with File › Export…, not with Save.".to_owned());
             }

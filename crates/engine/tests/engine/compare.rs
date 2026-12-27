@@ -338,3 +338,29 @@ fn masks_keep_what_they_do_between_documents_of_other_format_versions() {
         assert_eq!(mask(&font_of(&s, 1), added["masters"][0]["id"].as_str().unwrap()), want, "version {from} to {to}: an added master");
     }
 }
+
+#[test]
+fn several_rows_are_taken_over_at_once_and_what_cannot_be_is_named() {
+    let mut s = Session::with_document();
+    let own = s.font().unwrap().clone();
+    let run = |s: &mut Session, id: &str, p: Value| s.execute(id, &p).unwrap_or_else(|e| panic!("{id} {p}: {e}"));
+    run(&mut s, "font.info.set", json!({"values": {"familyName": "Giver"}}));
+    run(&mut s, "kerning.setLeftGroup", json!({"glyphs": ["A"], "group": "round"}));
+    run(&mut s, "font.features.addFeature", json!({"tag": "ss01", "code": "sub A by B;"}));
+    s.add_document(own, None).unwrap();
+    let sides = json!({"left": {"document": 0}, "right": {"document": 1}});
+    let with = |extra: Value| {
+        let mut p = sides.clone();
+        p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        p
+    };
+    let rows = run(&mut s, "compareFonts.diff", sides.clone())["rows"].as_array().unwrap().clone();
+    let has = |category: &str, key: &str| rows.iter().any(|r| r["category"] == category && r["key"] == key);
+    assert!(has("kerningGroup", "A") && has("feature", "feature:ss01"), "{rows:?}");
+    let mut wanted = rows.clone();
+    wanted.push(json!({"category": "feature", "key": "feature:zero"}));
+    let out = run(&mut s, "compareFonts.useLeft", with(json!({"rows": wanted})));
+    assert_eq!((&out["written"], out["skipped"].as_array().unwrap().len()), (&json!(rows.len()), 1), "{out}");
+    assert_eq!(run(&mut s, "compareFonts.diff", sides.clone())["rows"], json!([]));
+    assert_eq!(s.documents()[1].history.undo.len(), 1, "one step");
+}

@@ -110,18 +110,18 @@ impl Editor {
         match self {
             Editor::Name { layer, name } => {
                 if here.layer(&layer).is_some_and(|old| old.info.name.as_deref() != Some(name.as_str())) {
-                    cx.run("layers.rename", json!({"glyph": glyph, "layer": layer, "name": name}));
+                    cx.enter(field_of(here), "layers.rename", json!({"glyph": glyph, "layer": layer, "name": name}));
                 }
             }
             Editor::Between { layer: Some(layer), at } => {
-                cx.run("layers.setIntermediate", json!({"glyph": glyph, "layer": layer, "coordinates": places(here.font, &at)}));
+                cx.enter(field_of(here), "layers.setIntermediate", json!({"glyph": glyph, "layer": layer, "coordinates": places(here.font, &at)}));
             }
             Editor::Between { layer: None, at } => {
                 let params = json!({"glyph": glyph, "location": places(here.font, &at), "master": here.master});
                 add_and_open(cx, here.master, move |session| session.execute("layers.addIntermediate", &params));
             }
             Editor::Switch { layer: Some(layer), ranges } => {
-                cx.run("layers.setAlternate", json!({"glyph": glyph, "layer": layer, "ranges": bounds(here.font, &ranges)}));
+                cx.enter(field_of(here), "layers.setAlternate", json!({"glyph": glyph, "layer": layer, "ranges": bounds(here.font, &ranges)}));
             }
             Editor::Switch { layer: None, ranges } => {
                 let (ranges, master) = (bounds(here.font, &ranges), here.master.to_owned());
@@ -166,10 +166,15 @@ impl Editor {
                 });
             }
             Editor::Axis { axis: Some(axis), name, min, max } => {
-                cx.run("smartGlyph.setProperty", json!({"glyph": glyph, "property": axis, "name": name, "min": min, "max": max}));
+                cx.enter(field_of(here), "smartGlyph.setProperty", json!({"glyph": glyph, "property": axis, "name": name, "min": min, "max": max}));
             }
         }
     }
+}
+
+/// The name under which the fields of the open letter's drawings are entered.
+pub(super) fn field_of(here: &Here<'_>) -> String {
+    format!("drawings of {}", here.glyph.name)
 }
 
 /// The numbers by axis tag; an axis without one is left out.

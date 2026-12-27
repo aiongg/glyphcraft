@@ -9,8 +9,8 @@
 //! name, repeated until nothing is added. The compiled font's layout closure has no counterpart:
 //! glyphs that only feature rules reach are removed, with those rules.
 //!
-//! The removed glyphs leave every master and layer and the bitmap strikes; kerning pairs that
-//! name one of them, or a kerning group no kept glyph is in, go; the other named groups lose
+//! The removed glyphs leave every master and layer and the bitmap strikes; kerning pairs and contexts
+//! that name one of them, or a kerning group no kept glyph is in, go; the other named groups lose
 //! them and go when emptied; class entries and feature code are pruned as
 //! [`super::subset_source_fea`] describes. Options that only shape the tables of a compiled font have no effect;
 //! those that choose glyphs by index range or Font DICT, or set a container, are refused.
@@ -24,7 +24,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
-use glyphcraft_model::{Font, Shape, SourceFormat, side_group};
+use glyphcraft_model::{Font, KernPattern, Shape, SourceFormat, side_group};
 use glyphcraft_tables::subset::{RandomShare, SubsetOptions};
 use serde_json::{Map, Value, json};
 
@@ -94,12 +94,12 @@ pub(super) fn run(p: &Params<'_>, input: &Path, request: &OutputRequest, sel: &S
 
     let retained: Vec<&str> = font.glyphs.iter().map(|g| g.name.as_str()).collect();
     let mut warnings = report.warnings;
-    if !removed.is_empty() && !font.kerning.context.is_empty() {
+    let unread = font.kerning.context.iter().filter(|c| KernPattern::parse(&c.context).is_none()).count();
+    if !removed.is_empty() && unread > 0 {
         warnings.push(format!(
-            "{} {entries} not read",
-            font.kerning.context.len(),
+            "{unread} {entries} not read",
             entries = glyphcraft_model::noun(
-                font.kerning.context.len(),
+                unread,
                 "contextual kerning entry is kept as it is; its contexts are",
                 "contextual kerning entries are kept as they are; their contexts are"
             )
@@ -112,6 +112,7 @@ pub(super) fn run(p: &Params<'_>, input: &Path, request: &OutputRequest, sel: &S
         "retained": retained,
         "removed": removed.len(),
         "kerningPairsRemoved": report.pairs_removed,
+        "kerningContextsRemoved": report.contexts_removed,
         "groupsRemoved": report.groups_removed,
         "classesRemoved": report.classes_removed,
         "featureRulesRemoved": report.rules_removed,
@@ -267,6 +268,7 @@ fn close_over_components(font: &Font, by_name: &HashMap<&str, usize>, kept: &mut
 #[derive(Default)]
 struct Report {
     pairs_removed: usize,
+    contexts_removed: usize,
     groups_removed: Vec<String>,
     classes_removed: Vec<String>,
     rules_removed: usize,
@@ -310,6 +312,10 @@ fn prune(font: &mut Font, all: &HashSet<String>, removed: &HashSet<String>) -> R
         }
         table.0.retain(|m| !m.firsts.is_empty());
     }
+    // A context with a glyph or a group that is gone never applies.
+    let contexts = kerning.context.len();
+    kerning.context.retain(|c| KernPattern::parse(&c.context).is_none_or(|p| p.glyphs().all(&alive) && alive(p.first) && alive(p.second)));
+    report.contexts_removed = contexts.saturating_sub(kerning.context.len());
     if kerning != *font.kerning {
         font.kerning = Arc::new(kerning);
     }

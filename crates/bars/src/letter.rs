@@ -155,8 +155,9 @@ impl Shown {
         }
         let width = ui.available_width();
         if let Some(new) = line.show(ui, width).filter(|new| new.trim() != group) {
-            set(cx, command, json!({ "glyphs": self.names, "group": new.trim() }));
+            cx.enter(format!("{name} of {}", self.of), command, json!({ "glyphs": self.names, "group": new.trim() }));
         }
+        message::refused_at(ui, cx, &format!("{name} of {}", self.of), ui.min_rect());
     }
 
     fn unicode(&self, ui: &mut Ui, cx: &Cx<'_>) {

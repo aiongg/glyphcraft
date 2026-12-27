@@ -25,7 +25,8 @@ struct Key {
     revision: u64,
     settings: u64,
     command: &'static str,
-    params: String,
+    /// The parameters, or a text that stands for them.
+    about: String,
 }
 
 #[derive(Default)]
@@ -37,6 +38,8 @@ struct Slot {
     /// When it was asked again last, by [`Asked::ask_on`].
     since: f64,
     refused: Option<String>,
+    /// What [`compared::go_on`] said when it was asked again last.
+    compared: u64,
 }
 
 /// What a query answered, and what it was asked: an answer can be one frame older than the question.
@@ -64,6 +67,82 @@ impl Answer {
 /// `work` of `fontView.queryGlyphs`: how many nodes one answer compares to find masters that don't match.
 pub const COMPARED: u64 = 100_000;
 
+/// Comparing the masters of a whole font for the glyphs that don't match.
+mod compared {
+    use std::cell::RefCell;
+    use std::collections::BTreeMap;
+    use std::time::{Duration, Instant};
+
+    use glyphcraft_kit::engine::prelude::SessionInterpExt as _;
+    use glyphcraft_kit::times::timed;
+    use glyphcraft_kit::{Cx, Ui};
+
+    /// How many nodes one piece compares.
+    const PIECE: usize = 20_000;
+    /// How long a frame compares.
+    const TIME: Duration = Duration::from_millis(6);
+    /// After how many seconds the parts ask again while it goes on.
+    const PAUSE: f64 = 3.0;
+
+    /// How far a font is.
+    #[derive(Default)]
+    struct State {
+        /// The state of the font that is compared.
+        revision: u64,
+        ended: bool,
+        /// The frame that was given a piece last: several parts ask in one.
+        frame: u64,
+        /// Goes up when the parts are to ask again, and when it did.
+        round: u64,
+        since: f64,
+    }
+
+    thread_local! {
+        /// By the font.
+        static STATES: RefCell<BTreeMap<u64, State>> = const { RefCell::new(BTreeMap::new()) };
+    }
+
+    /// Compares on, and gives a number that changes when more is known.
+    pub fn go_on(ui: &Ui, cx: &Cx<'_>) -> u64 {
+        let Some((font, revision)) = cx.doc().map(|doc| (doc.id, doc.revision)) else { return 0 };
+        let (frame, now) = (ui.ctx().cumulative_frame_nr(), ui.input(|input| input.time));
+        STATES.with_borrow_mut(|states| {
+            let state = states.entry(font).or_insert_with(|| State { revision, since: now, ..State::default() });
+            if state.revision != revision {
+                *state = State { revision, round: state.round, since: now, ..State::default() };
+            }
+            if state.ended || state.frame == frame {
+                return state.round;
+            }
+            state.frame = frame;
+            if now - state.since > PAUSE {
+                state.since = now;
+                state.round = state.round.wrapping_add(1);
+            }
+            cx.work(move |session, _, _| {
+                let begun = Instant::now();
+                let more = timed("comparing masters", || {
+                    loop {
+                        let more = session.check_some_compat(&[], true, PIECE);
+                        if !more || begun.elapsed() > TIME {
+                            break more;
+                        }
+                    }
+                });
+                STATES.with_borrow_mut(|states| {
+                    if let Some(state) = states.get_mut(&font).filter(|state| !more && state.revision == revision) {
+                        state.ended = true;
+                        state.round = state.round.wrapping_add(1);
+                    }
+                });
+                None
+            });
+            ui.ctx().request_repaint();
+            state.round
+        })
+    }
+}
+
 /// One query of a part, with its last answer.
 #[derive(Default)]
 pub struct Asked(Rc<RefCell<Slot>>);
@@ -72,13 +151,19 @@ impl Asked {
     /// The answer of `command` for this font. While the font or `params` are newer than it, the last answer of the same font
     /// is given and the new one asked for: go by [`Answer::asked`], not by `params`. `None` until the first is there.
     pub fn get(&self, ui: &Ui, cx: &Cx<'_>, command: &'static str, params: &Value) -> Option<Answer> {
+        self.get_about(ui, cx, command, params.to_string(), || params.clone())
+    }
+
+    /// Like [`Asked::get`], for long parameters that are not to be made in every frame, such as the names of all the glyphs
+    /// selected: `about` stands for them, and is another text whenever they are others.
+    pub fn get_about(&self, ui: &Ui, cx: &Cx<'_>, command: &'static str, about: String, params: impl FnOnce() -> Value) -> Option<Answer> {
         let doc = cx.doc()?;
-        let key = Key { font: doc.id, revision: doc.revision, settings: SETTINGS.get(), command, params: params.to_string() };
+        let key = Key { font: doc.id, revision: doc.revision, settings: SETTINGS.get(), command, about };
         let mut slot = self.0.borrow_mut();
         if slot.again || slot.asked.as_ref() != Some(&key) {
             slot.again = false;
             slot.asked = Some(key.clone());
-            let (cell, params) = (Rc::clone(&self.0), params.clone());
+            let (cell, params) = (Rc::clone(&self.0), params());
             cx.work(move |session, _, _| {
                 let answer = timed(command, || session.query(command, &params));
                 let mut slot = cell.borrow_mut();
@@ -116,6 +201,17 @@ impl Asked {
             slot.again = true;
         }
         ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(PAUSE));
+    }
+
+    /// Asks again once the engine has compared the masters of the whole font, and every few seconds until then, for as long
+    /// as it is called. The comparing goes on beside it, a piece in each frame.
+    pub fn ask_when_compared(&self, ui: &Ui, cx: &Cx<'_>) {
+        let now = compared::go_on(ui, cx);
+        let mut slot = self.0.borrow_mut();
+        if slot.compared != now {
+            slot.compared = now;
+            slot.again = true;
+        }
     }
 
     /// Why the engine gave no answer.

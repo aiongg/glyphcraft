@@ -710,7 +710,13 @@ fn variable_font(font: &Font, setting: Option<usize>, options: &Options, var: &V
     let font: &Font = aligned.as_ref().unwrap_or(font);
     let alternates = featvar::AlternateRules::of(font, &designspace, &mut notes)?;
     let with_brackets = featvar::with_bracket_glyphs(font, &designspace)?;
-    let font: &Font = with_brackets.as_ref().unwrap_or(font);
+    let font: &Font = match &with_brackets {
+        Some((font, made)) => {
+            options.alternates.clone_from(made);
+            font
+        }
+        None => font,
+    };
 
     // A component keeps the colours of a glyph that does not export.
     let colored = glyphcraft_color::inline::inline_left_out(font, &|name| font.glyph(name).is_some_and(|g| g.export), &mut notes);
