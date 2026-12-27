@@ -15,7 +15,6 @@ use glyphcraft_kit::{Desk, Front, Stand, Tool};
 use glyphcraft_tools::{Key, KeyEvent, Modifiers, Overlay, PointerEvent, PointerKind, View};
 
 use crate::Page;
-use crate::nodes::little_room;
 
 #[derive(Default)]
 pub(crate) struct Hand {
@@ -75,7 +74,7 @@ pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>, held: &Held, d
     let target =
         EditTarget { glyph: Some(letter.glyph.clone()), layer: Some(row.master.clone()), master: Some(row.master.clone()), ..EditTarget::default() };
     let size = (f64::from(page.room.width()), f64::from(page.room.height()));
-    let small = little_room(page.em(row));
+    let small = page.little_room(row, letter);
     let held = Rc::clone(held);
     ui.ctx().request_repaint();
     cx.work(move |session, desk, stand| held.borrow_mut().work(session, desk, stand, tool, target, (view, size, small), did));
