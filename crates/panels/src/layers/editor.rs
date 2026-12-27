@@ -118,7 +118,7 @@ impl Editor {
             }
             Editor::Between { layer: None, at } => {
                 let params = json!({"glyph": glyph, "location": places(here.font, &at), "master": here.master});
-                add_and_open(cx, here.master, move |session| session.execute("layers.addIntermediate", &params));
+                add_and_open(cx, here, move |session| session.execute("layers.addIntermediate", &params));
             }
             Editor::Switch { layer: Some(layer), ranges } => {
                 cx.enter(field_of(here), "layers.setAlternate", json!({"glyph": glyph, "layer": layer, "ranges": bounds(here.font, &ranges)}));
@@ -126,7 +126,7 @@ impl Editor {
             Editor::Switch { layer: None, ranges } => {
                 let (ranges, master) = (bounds(here.font, &ranges), here.master.to_owned());
                 // A new drawing and its range are one step.
-                add_and_open(cx, here.master, move |session| {
+                add_and_open(cx, here, move |session| {
                     session.one_step("Switch Shape", |session| {
                         let added = session.execute("layers.addBackupLayer", &json!({"glyphs": [&glyph], "master": master}))?;
                         let layer = added.get("layer").cloned().unwrap_or(Value::Null);
@@ -140,7 +140,7 @@ impl Editor {
                 let masters: Vec<String> = drawn.map(|master| master.id.clone()).collect();
                 let current = here.master.to_owned();
                 // Each master gets the drawing of the other end, which starts as a copy of its own: one step with the axis.
-                add_and_open(cx, here.master, move |session| {
+                add_and_open(cx, here, move |session| {
                     session.one_step("Add Axis", |session| {
                         let name = name.trim();
                         let mut params = json!({"glyph": glyph, "min": min, "max": max});

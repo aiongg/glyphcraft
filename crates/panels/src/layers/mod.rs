@@ -12,7 +12,7 @@ use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::cmd::layers_rows::{ColorEntry, LayerRow, panel_rows};
 use glyphcraft_kit::engine::model::{Font, Glyph, Image, Layer};
 use glyphcraft_kit::menu::{menu_button, menu_line, menu_row};
-use glyphcraft_kit::state::{Drawing, Front};
+use glyphcraft_kit::state::{Drawing, Front, Refused};
 use glyphcraft_kit::{Cx, Part, Ui, Value, gap, icons, json, message, size};
 use glyphcraft_widgets::acting::chosen;
 use glyphcraft_widgets::shape_menu::ShapeMenu;
@@ -238,7 +238,7 @@ impl Layers {
             }
             Act::Colour => {
                 let params = json!({"glyph": glyph, "layer": here.master, "add": true});
-                add_and_open(cx, here.master, move |session| session.execute("layer.convertToColor", &params));
+                add_and_open(cx, here, move |session| session.execute("layer.convertToColor", &params));
             }
         }
     }
@@ -287,13 +287,17 @@ fn open_drawing(cx: &Cx<'_>, master: String, layer: String) {
 }
 
 /// Runs `add`, which is one step of Undo and names the new `layer` in its answer, and opens that drawing of `master`.
-fn add_and_open(cx: &Cx<'_>, master: &str, add: impl FnOnce(&mut Session) -> glyphcraft_kit::engine::Result<Value> + 'static) {
-    let master = master.to_owned();
+fn add_and_open(cx: &Cx<'_>, here: &Here<'_>, add: impl FnOnce(&mut Session) -> glyphcraft_kit::engine::Result<Value> + 'static) {
+    let (master, field) = (here.master.to_owned(), editor::field_of(here));
     cx.work(move |session, desk, stand| {
         let added = match add(session) {
             Ok(added) => added,
-            Err(error) => return Some(glyphcraft_kit::plain(&error)),
+            Err(error) => {
+                stand.refused = Some(Refused { field, words: glyphcraft_kit::plain(&error) });
+                return None;
+            }
         };
+        stand.refused = None;
         if let Some(layer) = added.get("layer").and_then(Value::as_str) {
             desk.show_letter_master(stand, &master);
             if let Front::Tab(id) = stand.front
