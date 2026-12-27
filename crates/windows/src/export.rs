@@ -11,6 +11,7 @@ use egui::{Align, Layout, ScrollArea, Sense, Ui, vec2};
 use glyphcraft_kit::controls::{Heading, button, button_if, check, number, pick, section, segments, text};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::{Cx, Look, Part, Value, gap, icons, json, plain, size};
+use glyphcraft_widgets::code_place::show_code;
 use glyphcraft_widgets::page_tabs::page_tabs;
 use glyphcraft_widgets::{Asked, Beside, ChangedGlyphs, changed_sign, form};
 
@@ -270,6 +271,8 @@ impl Export {
     }
 
     fn static_page(&mut self, ui: &mut Ui, cx: &Cx<'_>, names: &[String]) {
+        // Counted here: the list of instances holds the set while the options are drawn.
+        let several = names.iter().filter(|name| !self.left_out.contains(*name)).count() > 1;
         columns(
             ui,
             |ui| {
@@ -303,7 +306,7 @@ impl Export {
                     switch(ui, "Autohint", &mut self.autohint);
                     switch(ui, "Web Page", &mut self.web_page);
                     switch(ui, "List of Names and Codes", &mut self.name_list);
-                    if names.len().saturating_sub(self.left_out.len()) > 1 && !self.formats[2] && !self.formats[3] {
+                    if several && !self.formats[2] && !self.formats[3] {
                         switch(ui, "Font Collection", &mut self.collection);
                     }
                 });
@@ -454,7 +457,7 @@ impl Export {
             if let Some(glyph) = glyph {
                 self.opened.glyph(cx, glyph);
             } else if code {
-                cx.open("22.1");
+                show_code(ui, cx, error);
             }
         }
     }
