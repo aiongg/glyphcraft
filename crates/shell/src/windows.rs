@@ -181,6 +181,7 @@ impl App {
         let mut window = Window::new(id, self.window.font, &self.registry, &self.workspaces);
         window.stand = self.window.stand.clone();
         window.workspace = std::sync::Arc::clone(&self.window.workspace);
+        window.folded.clone_from(&self.window.folded);
         window.workspace_id.clone_from(&self.window.workspace_id);
         window.noted.clone_from(&self.window.noted);
         window.cameras = self.window.font.and_then(|font| self.desks.get(&font)).map(cameras).unwrap_or_default();
@@ -308,6 +309,10 @@ impl App {
             window.part_in_front = window.viewports.iter().find(|(part, at)| **at == keys && window.open.contains(part)).map(|(part, _)| *part);
         }
         self.turn_to(front);
+        // The command of a key arrives with the next frame of the root. A key pressed in another window doesn't ask for one.
+        if keys != ViewportId::ROOT && ui.ctx().input_for(keys, |input| !input.raw.events.is_empty()) {
+            ui.ctx().request_repaint_of(ViewportId::ROOT);
+        }
     }
 
     fn show_in_root(&mut self, ui: &mut Ui) -> bool {
