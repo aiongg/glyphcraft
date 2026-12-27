@@ -32,6 +32,7 @@ mod values;
 
 use egui::{Align2, FontId, ScrollArea, Sense, vec2};
 use glyphcraft_kit::{Cx, Look, Part, PartDef, Ui, gap, list, size};
+use glyphcraft_widgets::code_place::take_code_place;
 
 use sheet::Hand;
 
@@ -51,6 +52,7 @@ pub const PARTS: &[PartDef] = &[
 
 /// The pages by their numbers.
 const PAGES: &[&str] = &["22.1.1", "22.1.2", "22.1.3", "22.1.4", "22.1.5"];
+const FEATURES: usize = 3;
 
 struct FontInfo {
     /// The font the pages remember something of.
@@ -83,7 +85,7 @@ impl FontInfo {
             0 => scrolled(ui, |ui| self.font.show(ui, cx, &self.hand)),
             1 => self.masters.show(ui, cx, &self.hand),
             2 => self.exports.show(ui, cx, &self.hand),
-            3 => self.features.show(ui, cx, &self.hand),
+            FEATURES => self.features.show(ui, cx, &self.hand),
             _ => self.notes.show(ui, cx, &self.hand),
         }
     }
@@ -97,6 +99,11 @@ impl Part for FontInfo {
         let Some(doc) = cx.doc() else { return };
         if self.of != Some(doc.id) {
             *self = FontInfo { of: Some(doc.id), page: self.page, ..FontInfo::new() };
+        }
+        if let Some(place) = take_code_place(ui, doc.id) {
+            self.features.save(cx, &self.hand);
+            self.features.go_to(&doc.font.features, &place);
+            self.page = FEATURES;
         }
         let chosen = tabs(ui, self.page);
         ui.add_space(gap::S);
