@@ -63,7 +63,7 @@ pub fn paint(painter: &Painter, centre: Pos2, name: &str, side: f32, colour: Col
 
 /// The square of `side` points around `centre`, moved by less than a pixel so that it covers whole pixels: craft fits a
 /// drawing into the whole pixels of its square, and one that starts between two pixels loses a row and a column.
-fn on_pixels(centre: Pos2, side: f32, pixels: f32) -> Rect {
+pub(crate) fn on_pixels(centre: Pos2, side: f32, pixels: f32) -> Rect {
     let side = (side * pixels).round().max(1.0) / pixels;
     let corner = centre - Vec2::splat(side / 2.0);
     Rect::from_min_size(pos2((corner.x * pixels).round() / pixels, (corner.y * pixels).round() / pixels), Vec2::splat(side))
