@@ -1,0 +1,16 @@
+[package]
+name = "glyphcraft-dialogs"
+description = "The dialogs about glyphs, spacing and kerning, a folder for each group (L6)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+glyphcraft-kit.workspace = true
+glyphcraft-widgets.workspace = true
+egui.workspace = true
