@@ -304,3 +304,19 @@ fn a_smart_part_without_drawings_for_its_properties_names_the_masters() {
     let said: Vec<(Value, Value)> = causes(&mut s).iter().map(|c| (c["cause"].clone(), c["layer"].clone())).collect();
     assert_eq!(said, [(json!("smart"), json!("m1")), (json!("smart"), json!("m2"))]);
 }
+
+#[test]
+fn an_outline_and_a_counter_that_changed_places_are_said_to_stand_in_another_order() {
+    let ring = || {
+        let mut counter = Path::rect(20.0, 20.0, 60.0, 120.0);
+        counter.reverse();
+        vec![Shape::Path(Path::rect(0.0, 0.0, 100.0, 160.0)), Shape::Path(counter)]
+    };
+    let mut swapped = ring();
+    swapped.reverse();
+    let mut s = session(vec![ring(), ring(), swapped]);
+    let found = causes(&mut s);
+    assert_eq!(found[0]["cause"], "order", "{found:?}");
+    repair(&mut s, &found[0]["repair"]);
+    assert_eq!(causes(&mut s), Vec::<Value>::new());
+}
