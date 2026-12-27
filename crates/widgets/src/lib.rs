@@ -61,6 +61,6 @@ pub mod styled;
 pub use asked::{Answer, Asked};
 pub use beside::Beside;
 pub use changed_glyphs::{ChangedGlyphs, changed_sign};
-pub use glyph_cell::{GlyphCell, Signs};
+pub use glyph_cell::{GlyphCell, Marks, Signs};
 pub use keyed::{Entered, Keyed};
 pub use name_field::{NameButton, NameField, Named};

@@ -18,7 +18,7 @@ use std::collections::BTreeSet;
 use egui::Rect;
 use glyphcraft_kit::controls::{Typed, ask_paste, field_in_place, words_in};
 use glyphcraft_kit::{Cx, Front, Look, Overview, Part, Ui, View, size};
-use glyphcraft_widgets::{Asked, acting};
+use glyphcraft_widgets::{Asked, Marks, acting};
 
 pub use rows::ROWS;
 
@@ -48,7 +48,7 @@ struct Glyphs {
     show: Show,
     lister: shown::Lister,
     /// The signs of the cells seen, and the facts under their names.
-    marks: Asked,
+    marks: Marks,
     facts: Asked,
     /// Where a selection with Shift or a drag begins, and the glyph the keys act on.
     anchor: Option<String>,
