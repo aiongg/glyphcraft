@@ -12,7 +12,9 @@ use craft::ui::dialog::Dialog;
 use craft::ui::sections::{DialogRole, FooterButton};
 use egui::{Align, Align2, Event, FontId, Key, Layout, ScrollArea, Sense, Ui, pos2, vec2};
 use glyphcraft_kit::controls::{button, button_if, check, icon_button, list_row, search, segments, words, words_in};
-use glyphcraft_kit::{Cx, FilePick, Look, Part, Value, gap, json, plain, size};
+use glyphcraft_kit::engine::Session;
+use glyphcraft_kit::menu::{menu_row, menu_words};
+use glyphcraft_kit::{Cx, FilePick, Look, Part, Value, gap, json, key_sets, plain, size};
 use glyphcraft_widgets::color_pick::{hex, paint_swatch, parse};
 use glyphcraft_widgets::{Asked, asked, form};
 
@@ -50,6 +52,34 @@ struct Taken {
 struct Told {
     words: String,
     taken: Option<Taken>,
+    /// The set that waits for a yes, because it replaces keys of the person's own.
+    starting: Option<KeySet>,
+}
+
+/// The keys a person can start from (12.2.1).
+#[derive(Clone, Copy)]
+enum KeySet {
+    Default,
+    DesignCraft,
+}
+
+impl KeySet {
+    fn name(self) -> &'static str {
+        match self {
+            KeySet::Default => "Default",
+            KeySet::DesignCraft => "DesignCraft",
+        }
+    }
+
+    /// Puts the set in place of all keys; what went wrong, in words.
+    fn put(self, session: &mut Session) -> String {
+        let reply = match self {
+            KeySet::Default => session.execute("settings.resetShortcut", &json!({})),
+            KeySet::DesignCraft => session.execute("settings.importShortcuts", &json!({ "shortcuts": key_sets::designcraft(), "keepParams": true })),
+        };
+        asked::settings_changed();
+        reply.err().map(|e| plain(&e)).unwrap_or_default()
+    }
 }
 
 #[derive(Default)]
@@ -102,6 +132,7 @@ impl Part for Settings {
             });
         });
         self.ask_to_take_over(ui, cx);
+        self.ask_to_start(ui, cx);
     }
 }
 
@@ -228,9 +259,13 @@ impl Settings {
         });
         ui.add_space(gap::S);
         ui.horizontal(|ui| {
-            if button(ui, "Reset All") {
-                self.run(cx, "settings.resetShortcut", json!({}));
-            }
+            menu_words(ui, "Start From", "Start From", 110.0, |ui| {
+                for set in [KeySet::Default, KeySet::DesignCraft] {
+                    if menu_row(ui, set.name(), true) {
+                        self.start_from(cx, set);
+                    }
+                }
+            });
             if button(ui, "Save Set…") {
                 self.pick(cx, true, "Save Shortcuts", "settings.exportShortcuts");
             }
@@ -343,6 +378,49 @@ impl Settings {
             asked::settings_changed();
             None
         });
+    }
+
+    /// Replaces all keys by a set. The person is asked first when keys of their own would go.
+    fn start_from(&self, cx: &Cx<'_>, set: KeySet) {
+        let told = Rc::clone(&self.told);
+        told.borrow_mut().words.clear();
+        cx.work(move |session, _, _| {
+            let of_a_set = key_sets::designcraft();
+            let known = |row: &Value| {
+                let same = |one: &Value| text(one, "command") == text(row, "command") && text(one, "shortcut") == text(row, "shortcut");
+                of_a_set.as_array().is_some_and(|all| all.iter().any(same))
+            };
+            match session.query("settings.listShortcuts", &json!({ "scope": "customized" })) {
+                Ok(changed) if changed.get("shortcuts").and_then(Value::as_array).is_some_and(|all| !all.iter().all(known)) => {
+                    told.borrow_mut().starting = Some(set);
+                }
+                Ok(_) => told.borrow_mut().words = set.put(session),
+                Err(e) => told.borrow_mut().words = plain(&e),
+            }
+            None
+        });
+    }
+
+    fn ask_to_start(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
+        let Some(set) = self.told.borrow().starting else { return };
+        let buttons = vec![FooterButton::new("Cancel", DialogRole::Cancel), FooterButton::new("Replace", DialogRole::Accept)];
+        let mut open = true;
+        let shown = Dialog::new("Replace Your Shortcuts".to_owned()).opened(Bind::bound(&mut open)).buttons(buttons).show(ui, |ui, _| {
+            ui.set_width(320.0);
+            let said = format!("{} replaces the shortcuts you changed. Save them first with Save Set to keep them.", set.name());
+            ui.add(egui::Label::new(said).wrap());
+        });
+        if shown.picked.is_none() && shown.closed.is_none() {
+            return;
+        }
+        self.told.borrow_mut().starting = None;
+        if shown.picked == Some(1) {
+            let told = Rc::clone(&self.told);
+            cx.work(move |session, _, _| {
+                told.borrow_mut().words = set.put(session);
+                None
+            });
+        }
     }
 
     fn pick(&self, cx: &Cx<'_>, saves: bool, title: &str, command: &'static str) {
