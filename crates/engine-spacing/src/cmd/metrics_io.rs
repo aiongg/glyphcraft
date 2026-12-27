@@ -885,9 +885,7 @@ fn import_glyph_metrics(
                     c.info.alignment = Alignment::Disabled;
                 }
             }
-            if unaligned.len() < MAX_REPORTED {
-                unaligned.push(want.glyph.to_string());
-            }
+            unaligned.push(want.glyph.to_string());
         } else {
             set_keys(&mut gm, master, &keys);
         }
@@ -1006,7 +1004,7 @@ fn drop_broken_links(
     for (name, keys) in &broken {
         set_keys(&mut *font.glyph_mut(name)?, master, keys);
     }
-    Ok(broken.into_iter().map(|(name, _)| name).take(MAX_REPORTED).collect())
+    Ok(broken.into_iter().map(|(name, _)| name).collect())
 }
 
 fn skip(skipped: &mut Vec<Value>, glyph: &str, reason: String) {
