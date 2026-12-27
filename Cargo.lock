@@ -3456,6 +3456,7 @@ name = "glyphcraft-dialogs"
 version = "0.1.0-alpha.1"
 dependencies = [
  "egui",
+ "glyphcraft-geom",
  "glyphcraft-glyphquery",
  "glyphcraft-kit",
  "glyphcraft-tools",
@@ -4456,6 +4457,7 @@ dependencies = [
  "glyphcraft-craft-ext",
  "glyphcraft-engine-core",
  "glyphcraft-geom",
+ "glyphcraft-glyphquery",
  "glyphcraft-kit",
  "glyphcraft-render",
  "glyphcraft-tools",

@@ -17,15 +17,18 @@
 //! | [`composite`] | building letters of their parts |
 //! | [`language_list`] | languages and character sets to tick, with a search |
 //! | [`nine`] | the nine points of a box |
+//! | [`rules`] | rules that say which glyphs a filter, a guide or a metric line is for |
 //! | [`side_list`] | a list with a small letter in each row, **+** and **−** at its foot, rows to drag |
 //! | [`asked`] | what an engine query answers, asked again when the font has changed |
 //! | [`changed_glyphs`] | the triangle for glyphs that changed since the features were updated |
+//! | [`changed_component`] | whether the selected component was changed, and how it was before |
 //! | [`beside`] | longer work on a copy of the font, on a thread of its own |
 #![forbid(unsafe_code)]
 
 pub mod acting;
 pub mod asked;
 pub mod beside;
+pub mod changed_component;
 pub mod changed_glyphs;
 pub mod choose;
 pub mod color_paint;
@@ -40,6 +43,7 @@ pub mod grip;
 pub mod keyed;
 pub mod language_list;
 pub mod nine;
+pub mod rules;
 pub mod shape_menu;
 pub mod side_list;
 
