@@ -55,7 +55,7 @@
 "1.3.6" = { engine = "complete", window = "complete", old_window = "mostly" }
 "1.3.7" = { engine = "complete", window = "complete", old_window = "mostly" }
 "1.3.8" = { engine = "complete", window = "complete", old_window = "partial" }
-"1.3.9" = { engine = "complete", window = "mostly", old_window = "none", missing = "Each letter has its own Undo and Redo; the window grade follows its own trial" }
+"1.3.9" = { engine = "complete", window = "complete", old_window = "none" }
 "1.4.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "1.4.2" = { engine = "partial", window = "mostly", old_window = "partial", missing = "Waits for the engine: the angle of a width point, how quickly the width changes before and after it, and one point changing a whole closed path" }
 "1.4.3" = { engine = "complete", window = "complete", old_window = "complete" }
@@ -318,7 +318,7 @@
 "20.1.1" = { window = "complete" }
 "20.1.2" = { window = "complete" }
 "20.1.3" = { window = "complete" }
-"20.1.4" = { window = "complete" }
+"20.1.4" = { window = "mostly", missing = "After a step of the whole font and one of the letter are taken back, the list shows the first only once Redo has brought back the second" }
 "20.1.5" = { window = "complete" }
 "20.1.6" = { window = "complete" }
 "20.1.7" = { window = "complete" }
