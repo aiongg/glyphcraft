@@ -170,6 +170,7 @@ fn rows(copy: &mut Session, master: Option<&str>, answer: &Value, added: &[Strin
     // A glyph that could not be built from its parts is added empty.
     let unbuilt: HashMap<String, String> = list("notComposed").map(|one| (said(one, "glyph"), said(one, "reason"))).collect();
     let composed: HashSet<String> = names(answer, "composed").into_iter().collect();
+    let advice = advice(copy, added);
     let mut nameless = Vec::new();
     for (name, is_new) in added.iter().map(|name| (name, true)).chain(there.iter().map(|name| (name, false))) {
         let Some(font) = copy.active().map(|doc| &doc.font) else { break };
@@ -186,6 +187,9 @@ fn rows(copy: &mut Session, master: Option<&str>, answer: &Value, added: &[Strin
         } else if let Some(reason) = unbuilt.get(name) {
             // The row already starts with the name.
             row.note = reason.strip_prefix(&format!("`{name}` ")).unwrap_or(reason).to_owned();
+            row.wrong = true;
+        } else if let Some(message) = advice.get(name) {
+            row.note.clone_from(message);
             row.wrong = true;
         } else if composed.contains(name) {
             let layer = master.and_then(|master| glyph.layer(master));
@@ -210,6 +214,18 @@ fn rows(copy: &mut Session, master: Option<&str>, answer: &Value, added: &[Strin
     }
     rows.sort_by_key(|row| !row.wrong);
     rows
+}
+
+/// What is wrong with the endings of the new names, so that no feature reaches the glyph, by name.
+fn advice(copy: &mut Session, added: &[String]) -> HashMap<String, String> {
+    let forms: Vec<&String> = added.iter().filter(|name| name.contains('.')).collect();
+    if forms.is_empty() {
+        return HashMap::new();
+    }
+    let found = copy.query("glyph.nameAdvice", &json!({ "names": forms })).unwrap_or_default();
+    let said = |one: &Value, key: &str| one.get(key).and_then(Value::as_str).map(str::to_owned);
+    let list = found.get("names").and_then(Value::as_array).into_iter().flatten();
+    list.filter_map(|one| Some((said(one, "glyph")?, said(one, "message")?))).collect()
 }
 
 impl Part for Add {
