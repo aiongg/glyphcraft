@@ -41,7 +41,7 @@ const PARAMS: &[Param] = &[Param {
     doc: "the widest stem whose endings are rounded, in units; 0 or left out: for each ending, the master's vertical stem nearest its width",
 }];
 
-const DOC: &str = "{glyph: name | glyphs: [names], layer?: id | layers?: [ids] (default: the first master's layer), stem?: units (0 to 1000000; 0 or left out: the master's vertical stems)} turns stem endings into half circles with an overshoot. A stem ending is a straight segment between two outward corners whose neighboring segments are straight and parallel, at most the stem width (plus a tenth) across; without `stem`, the vertical stem nearest the ending's width counts. The half circle covers the area of the square end it replaces, so its tip reaches about a tenth of the stem width past the old end. Endings are taken in path order; one whose sides are too short for it stays. Without `stem` the master needs a vertical stem. Components are not changed; locked paths are, and keep their lock; new points are rounded to the grid. Export string: RoundedFont; stem (stem optional) → {glyphs: [names], skipped: [{glyph, layer?, reason}]}";
+const DOC: &str = "{glyph: name | glyphs: [names], layer?: id | layers?: [ids] (default: the first master's layer), stem?: units (0 to 1000000; 0 or left out: the master's vertical stems)} turns stem endings into half circles with an overshoot. A stem ending is a straight segment between two outward corners whose neighboring segments are straight and parallel, at most the stem width (plus a tenth) across; without `stem`, the vertical stem nearest the ending's width counts. The half circle covers the area of the square end it replaces, so its tip reaches about a tenth of the stem width past the old end. Endings are taken in path order; one whose sides are too short for it stays, or, in a font of several masters, gets a flatter cap, so the masters keep the same nodes. Without `stem` the master needs a vertical stem. Components are not changed; locked paths are, and keep their lock; new points are rounded to the grid. Export string: RoundedFont; stem (stem optional) → {glyphs: [names], skipped: [{glyph, layer?, reason}]}";
 
 impl Filter for RoundedFont {
     fn id(&self) -> &'static str {
@@ -66,7 +66,7 @@ impl Filter for RoundedFont {
 
     fn apply(&self, contours: &[Contour], args: &Args, cx: &Context) -> Result<Vec<Contour>, PathOpError> {
         let stem = args.number("stem");
-        if stem > 0.0 { rounded_font(contours, stem, cx.grid) } else { rounded_font_stems(contours, &master_stems(cx)?, cx.grid) }
+        if stem > 0.0 { round_font(contours, &[stem], cx.grid, cx.matching) } else { round_font(contours, &master_stems(cx)?, cx.grid, cx.matching) }
     }
 
     /// The stem is written only when one is given: `RoundedFont;` runs on the master's stems.
@@ -101,6 +101,12 @@ pub fn rounded_font(contours: &[Contour], stem: f64, grid: f64) -> Result<Vec<Co
 
 /// [`rounded_font`] with several stems: an ending is measured against the stem nearest its width.
 pub fn rounded_font_stems(contours: &[Contour], stems: &[f64], grid: f64) -> Result<Vec<Contour>, PathOpError> {
+    round_font(contours, stems, grid, false)
+}
+
+/// [`rounded_font_stems`]; with `matching`, as [`Context::matching`] says it, an ending whose sides are too short for a
+/// half circle gets a flatter cap rather than none.
+fn round_font(contours: &[Contour], stems: &[f64], grid: f64, matching: bool) -> Result<Vec<Contour>, PathOpError> {
     for stem in stems {
         if !stem.is_finite() {
             return Err(PathOpError::NotFinite);
@@ -119,7 +125,7 @@ pub fn rounded_font_stems(contours: &[Contour], stems: &[f64], grid: f64) -> Res
     let mut count = 0usize;
     for (i, (ring, original)) in rings.iter().zip(contours).enumerate() {
         let side = sides.get(i).copied().unwrap_or(0.0);
-        let contour = match round_endings(ring, side, stems, grid) {
+        let contour = match round_endings(ring, side, stems, grid, matching) {
             Some(r) => r.to_contour(),
             None => original.clone(),
         };
@@ -153,11 +159,33 @@ struct Ending {
     /// The same for node `b` and the outgoing side.
     take_b: f64,
     room_b: f64,
+    /// Where nodes `a` and `b` are now.
+    corners: [Point; 2],
+    /// The unit directions out through the ending and along it, from `a` to `b`.
+    out: Vec2,
+    along: Vec2,
+}
+
+/// The handle of a quarter circle, as a part of its radius.
+fn kappa() -> f64 {
+    4.0 / 3.0 * FRAC_PI_8.tan()
+}
+
+impl Ending {
+    /// The cap on the part `k` of the way back along both sides: the tip stays, and the curve to it is flatter.
+    fn shortened(self, k: f64) -> Self {
+        let [pa, pb] = self.corners;
+        let (a, b) = (pa + (self.a - pa) * k, pb + (self.b - pb) * k);
+        let depth = (self.tip - a.midpoint(b)).dot(self.out) * kappa();
+        let wide = a.distance(b) / 2.0 * kappa();
+        let handles = [a + self.out * depth, self.tip - self.along * wide, self.tip + self.along * wide, b + self.out * depth];
+        Self { a, b, handles, take_a: self.take_a * k, take_b: self.take_b * k, ..self }
+    }
 }
 
 /// The ring with its stem endings rounded, or `None` when it has none. `side`: as in
 /// [`fill_sides`].
-fn round_endings(ring: &Ring, side: f64, stems: &[f64], grid: f64) -> Option<Ring> {
+fn round_endings(ring: &Ring, side: f64, stems: &[f64], grid: f64, matching: bool) -> Option<Ring> {
     let m = ring.len();
     if !ring.closed || side == 0.0 || m < 4 {
         return None;
@@ -173,10 +201,14 @@ fn round_endings(ring: &Ring, side: f64, stems: &[f64], grid: f64) -> Option<Rin
         if used.get(a).copied().unwrap_or(true) || used.get(b).copied().unwrap_or(true) {
             continue;
         }
-        let Some(e) = ending(ring, a, b, side, stems) else { continue };
+        let Some(mut e) = ending(ring, a, b, side, stems) else { continue };
         let (Some(&ta), Some(&tb)) = (taken.get(a), taken.get(next)) else { continue };
-        if ta + e.take_a > e.room_a - MIN_SIDE || tb + e.take_b > e.room_b - MIN_SIDE {
-            continue;
+        let (free_a, free_b) = (e.room_a - MIN_SIDE - ta, e.room_b - MIN_SIDE - tb);
+        if e.take_a > free_a || e.take_b > free_b {
+            if !matching || free_a <= 0.0 || free_b <= 0.0 {
+                continue;
+            }
+            e = e.shortened((free_a / e.take_a).min(free_b / e.take_b).min(1.0));
         }
         for (j, take) in [(a, e.take_a), (next, e.take_b)] {
             if let Some(t) = taken.get_mut(j) {
@@ -272,8 +304,9 @@ fn ending(ring: &Ring, a: usize, b: usize, side: f64, stems: &[f64]) -> Option<E
     let u = chord / (2.0 * half);
     let out: Vec2 = (d - u * d.dot(u)).normalize();
     let tip = a2.midpoint(b2) + out * half;
-    let k = 4.0 / 3.0 * FRAC_PI_8.tan() * half;
-    Some(Ending { a: a2, b: b2, tip, handles: [a2 + out * k, tip - u * k, tip + u * k, b2 + out * k], take_a, room_a, take_b, room_b })
+    let k = kappa() * half;
+    let handles = [a2 + out * k, tip - u * k, tip + u * k, b2 + out * k];
+    Some(Ending { a: a2, b: b2, tip, handles, take_a, room_a, take_b, room_b, corners: [pa, pb], out, along: u })
 }
 
 #[cfg(test)]
@@ -292,6 +325,16 @@ mod tests {
 
     fn close(a: Point, b: (f64, f64)) -> bool {
         a.distance(Point::new(b.0, b.1)) < 1e-6
+    }
+
+    #[test]
+    fn masters_of_other_sizes_get_the_same_nodes() {
+        // The sides of the short bar have no room for half circles.
+        let count = |height: f64| {
+            let bar = rect(0.0, 0.0, 160.0, height);
+            round_font(std::slice::from_ref(&bar), &[160.0], 1.0, true).unwrap().iter().map(|c| c.nodes.len()).sum::<usize>()
+        };
+        assert_eq!(count(100.0), count(700.0));
     }
 
     #[test]
