@@ -62,6 +62,14 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, hand: &Hand) {
             }
         }
     }
-    painter.extend(nodes::shapes(layer, &tab.selection, hand.focus.as_deref(), page.em(row), look, &at, painter.clip_rect()));
+    painter.extend(nodes::shapes(
+        layer,
+        &tab.selection,
+        hand.focus.as_deref(),
+        (page.em(row), page.little_room(row, letter)),
+        look,
+        &at,
+        painter.clip_rect(),
+    ));
     marks::paint(ui, page, &hand.overlays, &at);
 }

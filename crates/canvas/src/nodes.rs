@@ -10,8 +10,6 @@ use glyphcraft_kit::engine::model::{Layer, Path, Shape as Part};
 use glyphcraft_tools::Selection;
 use glyphcraft_tools::apart::hidden_handles;
 
-/// From this height of the em on the screen on, in points, every handle shows.
-const ROOM: f64 = 340.0;
 /// The nodes grow with the letter, from the first size of the em to the second.
 const GROW: (f64, f64) = (120.0, 700.0);
 /// Half the side of a node, small and full-grown; a handle is a little smaller.
@@ -20,28 +18,23 @@ const HANDLE: f32 = 0.75;
 /// How much a selected node is larger.
 const CHOSEN: f32 = 1.3;
 
-/// Whether the letter is so small that only the handles of selected nodes show; `em` is the em in points on the screen.
-pub(crate) fn little_room(em: f64) -> bool {
-    em < ROOM
-}
-
 struct Marks<'a> {
     look: &'a Look,
     half: f32,
     small: bool,
 }
 
-/// The nodes and handles of `layer`, back to front. With `focus` only those of the shapes it names.
+/// The nodes and handles of `layer`, back to front. With `focus` only those of the shapes it names. `em` is the em in points
+/// on the screen, `small` says whether handles hide (`Page::little_room`).
 pub(crate) fn shapes(
     layer: &Layer,
     selection: &Selection,
     focus: Option<&[usize]>,
-    em: f64,
+    (em, small): (f64, bool),
     look: &Look,
     at: &dyn Fn(f64, f64) -> Pos2,
     clip: Rect,
 ) -> Vec<Shape> {
-    let small = little_room(em);
     let grown = ((em - GROW.0) / (GROW.1 - GROW.0)).clamp(0.0, 1.0) as f32;
     let marks = Marks { look, half: NODE.0 + (NODE.1 - NODE.0) * grown, small };
     let hidden = if small { hidden_handles(layer, selection) } else { BTreeSet::new() };
