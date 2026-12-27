@@ -23,7 +23,7 @@ details = [
   "A character the font lacks stays in the line as a pale letter, never dropped. *(ours)*",
   "Kerning and features apply, so the line matches the finished font. *(ours)*",
   "Long lines wrap at a space, and never before they are 14 em long.",
-  "The lines of the tab are listed under the arrow in the path and in the panel *Lines*. A click goes there.",
+  "The canvas always holds all lines of the tab. The panel *Lines* lists them; a click goes there.",
 ]
 # Left out: search and replace in a separate text window.
 
@@ -31,18 +31,22 @@ details = [
 id = "11.2"
 name = "Edit letter in text"
 what = "With its neighbors beside it."
-how = ["Double-click the letter", "Back to the line: Esc"]
+how = ["Click the letter with *Select*", "To see it large: double-click it"]
 when = "v1"
 ref = "Glyphs"
 details = [
-  "It opens large. The neighbors stand filled black. They move when the width or kerning changes.",
+  "One click opens a letter, anywhere in its box. The view stays where it is.",
+  "A double click also zooms to it. The other lines stay above and below.",
+  "The neighbors stand filled black. They move when the width or kerning changes.",
   "The same letter elsewhere in the line changes while you draw.",
-  "Double-click a neighbor to edit it instead.",
+  "A drag belongs to the open letter, wherever it begins.",
+  "Where two boxes overlap, the letter whose black you click opens.",
+  "A letter the font lacks: a double click adds its glyph, one click never does. *(ours)*",
   "From the Text tool: Esc or any drawing tool opens the letter before the cursor, at the size you see. *(ours)*",
-  "Esc goes back one step in the path, to the same place and size as before. The letter stays open. *(ours)*",
+  "Esc ends an open component or the background, then deselects. It never moves the view, and the letter stays open. *(ours)*",
   "Home and End put the previous or next glyph of the font in its place.",
 ]
-# Left out: A view of one letter without neighbors.
+# Left out: A view of one letter or one line without the others.
 
 [[group.f]]
 id = "11.3"
@@ -58,6 +62,7 @@ details = [
   "In a list, `\\n` starts a new line, `/name` types a glyph, `/Placeholder` the current letter.",
   "A text stays whole: letters the font lacks show pale. *(ours)*",
   "For each language of the font: your own words, in *Settings › Sample Texts*.",
+  "The window can stay open beside your work: pin it, and it doesn’t close after a choice.",
 ]
 # Left out: Kerning pair lists that are stepped through row by row.
 
@@ -72,6 +77,7 @@ details = [
   "The same name field as Find glyph.",
   "With a cursor, the glyph goes in there. With a letter open, it replaces that letter.",
   "Several chosen glyphs go in together.",
+  "The window can stay open beside your work: pin it, and it doesn’t close after a choice.",
   "Features and kerning apply to it as to typed letters.",
   "A double click in the panel *Glyphs* does the same: at the cursor, or in place of the open letter. It adds no tab.",
 ]
@@ -108,7 +114,7 @@ details = [
   "Choose the master you edit, one instance, or the current letter in all instances.",
   "A slider per axis shows styles between the masters. *(ours)*",
   "Black and white swapped, upside down, or blurred.",
-  "Drag to move along the line. Double-click a letter to make it the current one.",
+  "Drag to move along the line. Click a letter to open it.",
   "It always matches the line and the finished font, kerning at joins too. *(ours)*",
 ]
 # Left out: A separate long-text window and sizes stacked below each other; proofs cover them.
@@ -133,18 +139,20 @@ details = [
 [[group.f]]
 id = "11.8"
 name = "Vertical text"
-what = "For Chinese and Japanese."
-when = "later"
+what = "For Chinese and Japanese, with kerning of its own."
+how = "Direction at the foot › *Top to Bottom*"
+when = "v1"
 ref = "Glyphs"
 details = [
   "*Top to Bottom* at the foot, for the whole tab. Columns run from right to left; for Mongolian, from left to right.",
   "Vertical forms, such as `.vert` punctuation, appear by themselves.",
-  "The control bar shows top, bottom, height and origin.",
-  "Kern with the cursor between two letters. Vertical kerning has its own groups and values.",
+  "The control bar shows top, bottom, height and origin, with a top and a bottom group.",
+  "Kern with the cursor between two letters. Vertical kerning has its own groups, pairs and values, also a list of its own in *Kerning*.",
   "The values go into the exported font.",
 ]
 open = [
   ["Do Latin letters stand upright or lie on their side in a column?", "on their side, as in most apps; upright forms through the font’s features."],
+  ["Which keys space and kern in a column?", "the same as in a line, with ↑ and ↓ in the place of ← and →."],
 ]
 # Left out: Making vertical kerning from horizontal kerning.
 
@@ -162,7 +170,7 @@ details = [
   "A name you typed stays. Clear it, and the tab shows its first line again. *(ours)*",
   "A glyph opened from the overview gets a new tab. If a tab already holds only that glyph, the app goes there.",
   "From a line of text: right-click a letter › *Open in New Tab*.",
-  "The tabs have a row of their own, below the control bar and above the path. It is always there.",
+  "The tabs have a row of their own, below the control bar and above the canvas. It is always there.",
   "All tabs have the same width and stand at the left. When the row is full, they all get narrower together, down to a smallest width. *(ours)*",
   "After that the row scrolls, and a menu at its end lists all tabs. The app never closes or replaces a tab. *(ours)*",
   "A long name is cut with …. Point at the tab to read it whole.",
