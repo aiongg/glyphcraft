@@ -10,17 +10,20 @@ pub use glyphcraft_engine_base::cmd::glyph_set::*;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use glyphcraft_components::default_anchors::font_anchors;
+use glyphcraft_components::own_names::OwnNames;
 use glyphcraft_components::recipe::{self, Recipe};
 use glyphcraft_components::{compose, first_places};
 use glyphcraft_features::auto;
 use glyphcraft_fontinfo::ScaleError;
+use glyphcraft_geom::segment::round_to_grid;
 use glyphcraft_geom::variation::MAX_AXES;
 use glyphcraft_geom::{Rect, Shape as _};
 use glyphcraft_hinting::hints_on;
 use glyphcraft_interp::places::Places;
 use glyphcraft_io_svg::clipboard::{Fragment, FragmentHinting, check};
 use glyphcraft_model::attach::used_glyph;
-use glyphcraft_model::glyphdata::{GlyphData, items, validate};
+use glyphcraft_model::glyphdata::{GeneralCategory, GlyphData, items, validate};
 use glyphcraft_model::guide_follow::{BothGuides, follow_width};
 use glyphcraft_model::{
     Axis, Component, Font, Glyph, GlyphTable, Layer, LayerAttrs, LayerSide, MAX_COMPONENT_DEPTH, MAX_GLYPHS, MAX_NAME_LEN, MAX_OUTLINE_ELEMENTS,
@@ -30,7 +33,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::clipboard_masters::{CopiedFrom, Most};
-use super::common::{locked_entry, skip_locked};
+use super::common::{grid, locked_entry, skip_locked};
 use super::glyph_alternate::{Letter, write_feature, written};
 use super::kerning_group_edits::{Along, keep_all_own_values};
 use super::merged_layers::{set_aside, set_aside_crowded};
@@ -459,7 +462,7 @@ fn add_to_font(s: &mut Session, v: &Value) -> Result<Value> {
         let code_points: Vec<u32> = data.lookup(name, &[]).unicode.map(|u| u.value).into_iter().collect();
         glyphs.push(fresh_glyph(font, &data, name, &code_points));
     }
-    let mut out = store_new(s, "Add to Font", &data, glyphs)?;
+    let mut out = store_new(s, "Add to Font", &data, glyphs, false)?;
     if let Some(o) = out.as_object_mut() {
         o.insert("existing".into(), json!(existing));
     }
@@ -469,12 +472,17 @@ fn add_to_font(s: &mut Session, v: &Value) -> Result<Value> {
 /// Stores the new, empty `glyphs` at their places in the default sort order, as one undo step called `label`. Each that the
 /// glyph data describes as a composite is built from its components when the font has them all, and joins their kerning
 /// groups. The result says which: `added`, `composed`, `notComposed` and perhaps `warnings`.
-pub(super) fn store_new(s: &mut Session, label: &str, data: &GlyphData, glyphs: Vec<Glyph>) -> Result<Value> {
+///
+/// `anchor_marks`: a new combining mark left without a drawing gets the anchors it attaches by.
+pub(super) fn store_new(s: &mut Session, label: &str, data: &GlyphData, glyphs: Vec<Glyph>, anchor_marks: bool) -> Result<Value> {
     let added: Vec<String> = glyphs.iter().map(|g| g.name.clone()).collect();
     let mut next = Font::clone(s.font()?);
     insert_by_sort_key(&mut next, data, glyphs)?;
     let (composed, not_composed) = auto_compose(&mut next, data, &added);
     join(&mut next, data, &composed)?;
+    if anchor_marks {
+        add_mark_anchors(&mut next, data, &added, &composed)?;
+    }
     let warnings = super::bitmap_region::reference_composites(&mut next, &composed);
     s.edit(label, |f| {
         *f = next;
@@ -483,6 +491,36 @@ pub(super) fn store_new(s: &mut Session, label: &str, data: &GlyphData, glyphs: 
     let mut out = json!({"added": added, "composed": composed, "notComposed": not_composed});
     warn(&mut out, warnings);
     Ok(out)
+}
+
+/// Gives each combining mark of `added` that was not composed the default anchors on its master layers.
+fn add_mark_anchors(font: &mut Font, data: &GlyphData, added: &[String], composed: &[String]) -> Result<()> {
+    let composed: HashSet<&String> = composed.iter().collect();
+    let marks: Vec<&String> = added
+        .iter()
+        .filter(|name| !composed.contains(name))
+        .filter(|name| font.glyph(name).is_some_and(|g| g.unicodes.first().is_some_and(|c| matches!(data.general_category(*c), GeneralCategory::Mn | GeneralCategory::Me))))
+        .collect();
+    if marks.is_empty() {
+        return Ok(());
+    }
+    let own = OwnNames::of(font, data);
+    let step = grid(font);
+    for name in marks {
+        let layers: Vec<String> = font.glyph(name).map(|g| g.layers.iter().filter(|l| l.is_master_layer()).map(|l| l.id.clone()).collect()).unwrap_or_default();
+        for id in layers {
+            // A glyph the defaults cannot be placed on stays without them.
+            let Ok(mut new) = font_anchors(font, data, &own, name, &id) else { continue };
+            for anchor in &mut new {
+                (anchor.x, anchor.y) = (round_to_grid(anchor.x, step), round_to_grid(anchor.y, step));
+            }
+            let mut g = font.glyph_mut(name)?;
+            if let Some(l) = g.layers.iter_mut().find(|l| l.id == id) {
+                l.anchors.extend(new);
+            }
+        }
+    }
+    Ok(())
 }
 
 // ── Whole glyphs on the clipboard ───────────────────────────────────────────────────────────────
