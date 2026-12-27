@@ -429,3 +429,20 @@ fn a_corner_on_a_crossing_stored_the_other_way_round_is_replaced() {
     let found = corners(&s, "T");
     assert_eq!(found.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["_corner.two"]);
 }
+
+/// The sides at (100, 0) of `I` are 500 up and 300 across.
+#[test]
+fn a_corner_that_reaches_past_a_side_is_refused() {
+    let mut s = session();
+    run(&mut s, "cornerComponent.add", json!({"glyph": "I", "points": [[0, 0]], "corner": "_corner.one"}));
+    for scale in [json!({"scaleY": 1100}), json!({"scaleX": 1300})] {
+        let mut params = json!({"glyph": "I", "corners": [0]});
+        params.as_object_mut().unwrap().extend(scale.as_object().unwrap().clone());
+        let e = run_err(&mut s, "cornerComponent.setScale", params);
+        assert!(e.contains("too large"), "{e}");
+    }
+    // 275 across fits alone, but not beside the 50 that the corner at the other end takes of the same side.
+    run(&mut s, "cornerComponent.setScale", json!({"glyph": "I", "corners": [0], "scaleX": 1100}));
+    let e = run_err(&mut s, "cornerComponent.add", json!({"glyph": "I", "points": [[0, 1]], "corner": "_corner.one"}));
+    assert!(e.contains("too large"), "{e}");
+}
