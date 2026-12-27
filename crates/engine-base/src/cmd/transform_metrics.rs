@@ -31,10 +31,19 @@ impl Shift {
     }
 }
 
+/// The side that takes the difference between the old width and the new one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Difference {
+    Left,
+    Right,
+    /// Half of it each.
+    Both,
+}
+
 /// What the command sets.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Mode {
-    Width { width: Shift, both: bool },
+    Width { width: Shift, difference: Difference },
     Sides { lsb: Option<Shift>, rsb: Option<Shift> },
 }
 
@@ -48,9 +57,13 @@ pub struct Change {
 /// The change for one layer, or why it is left alone.
 pub fn plan(p: &Params, font: &Font, glyph: &Glyph, layer: &Layer, mode: Mode, step: f64) -> Result<std::result::Result<Change, String>> {
     let change = match mode {
-        Mode::Width { width, both } => {
+        Mode::Width { width, difference } => {
             let width = round_to_grid(width.after(layer.width), step);
-            let dx = if both { round_to_grid((width - layer.width) / 2.0, step) } else { 0.0 };
+            let dx = match difference {
+                Difference::Left => width - layer.width,
+                Difference::Right => 0.0,
+                Difference::Both => round_to_grid((width - layer.width) / 2.0, step),
+            };
             Change { dx, width }
         }
         Mode::Sides { lsb, rsb } => {
