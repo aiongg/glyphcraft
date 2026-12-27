@@ -126,7 +126,7 @@
 "6.2.7" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Waits for the panel Kerning: it doesn’t hand over the pairs selected in it yet" }
 "6.2.8" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: the question about pasted pairs with other values is built, not tried" }
 "6.2.9" = { engine = "complete", window = "none", old_window = "mostly" }
-"6.2.10" = { engine = "partial", window = "none", old_window = "partial", missing = "Only as feature code you write; lost when a Glyphs 4 file is exported" }
+"6.2.10" = { engine = "partial", window = "none", old_window = "partial", missing = "Built, not tried: setting, shortening and deleting a context, the text line, static and variable export. Left out of the font: a context in a form the app does not read, and one that names a combining mark. Left-to-right text only. Window: the mode" }
 "6.2.11" = { engine = "complete", window = "none", old_window = "none" }
 "6.2.12" = { engine = "none", window = "none", old_window = "none", missing = "No half-width, proportional or shared punctuation spacing made from the drawings" }
 

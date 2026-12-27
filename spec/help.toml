@@ -636,6 +636,7 @@
 "axisMappings.removePoint" = "Deletes one point from an axis mapping."
 "kerning.setPair" = "Sets the kerning value between two glyphs or groups in one master."
 "kerning.removePair" = "Deletes the kerning of one pair from one master."
+"kerning.setContext" = "Kerns two glyphs or groups only where certain letters stand beside them. Everywhere else their ordinary kerning counts."
 "kerning.addException" = "Opens a kerning lock, so that the pair can be kerned apart from its group."
 "kerning.removeException" = "Closes a kerning lock, removing the exception so that group kerning applies again."
 "kerning.increaseLeft" = "Sets the glyphs on either side of the text cursor wider apart by one unit of kerning."

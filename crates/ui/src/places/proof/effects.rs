@@ -378,7 +378,7 @@ mod tests {
 
     fn placed(glyph: Option<&str>) -> Placed {
         let glyph = glyph.map(Arc::from);
-        Placed { glyph, x: 0.0, y: 0.0, advance: 0.0, offset: 0.0, kern: 0.0, line: 0, extra: Vec::new(), cursive: false }
+        Placed { glyph, x: 0.0, y: 0.0, advance: 0.0, offset: 0.0, kern: 0.0, contextual: false, line: 0, extra: Vec::new(), cursive: false }
     }
 
     #[test]

@@ -128,6 +128,7 @@ pub use glyphcraft_engine_masters::cmd::instance_names;
 use glyphcraft_engine_masters::cmd::instance_preview;
 use glyphcraft_engine_masters::cmd::instances;
 use glyphcraft_engine_masters::cmd::interpolation;
+use glyphcraft_engine_spacing::cmd::contextual_kerning;
 use glyphcraft_engine_spacing::cmd::kerning;
 use glyphcraft_engine_spacing::cmd::kerning_batch_plan;
 use glyphcraft_engine_spacing::cmd::kerning_context;
@@ -392,6 +393,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     selection_edits::specs,
     transform_metrics::specs,
     kerning::specs,
+    contextual_kerning::specs,
     kerning_context::specs,
     kerning_groups::specs,
     kerning_maintain::specs,
