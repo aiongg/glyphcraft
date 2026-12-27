@@ -28,6 +28,7 @@ use glyphcraft_state::{Desk, Stand, Tool};
 
 use crate::asking::Asking;
 use crate::closing::{Closing, Then};
+use crate::commanded::held_rows;
 use crate::control::Control;
 use crate::files::Files;
 use crate::kept::Kept;
@@ -118,7 +119,7 @@ pub struct App {
     pub(crate) workspaces: Workspaces,
     pub(crate) kept: Kept,
     /// How often a font was changed.
-    changes: u64,
+    pub(crate) changes: u64,
     /// The app was started light or dark: the setting doesn't count.
     fixed_mode: bool,
 }
@@ -289,6 +290,7 @@ impl App {
                 self.note_opened(self.window.font);
             }
             Ask::Pick(pick, then) => self.pick_for_part(pick, then),
+            Ask::PickFiles(pick, then) => self.pick_files_for_part(pick, then),
             Ask::PickFolder(title, then) => self.pick_folder_for_part(title, then),
             Ask::Open(id) => self.window.open(id),
             Ask::Close(id) => self.close_part(id),
@@ -322,11 +324,12 @@ impl App {
                     (def.run)(cx);
                 }
             });
+        } else if self.run_commanded(id) {
         } else if let Some(def) = rows::find(id) {
             if (def.state)(self).enabled {
                 (def.run)(self);
             }
-        } else if let Some(surface) = list::rows().get(id).and_then(|row| surfaces::opened_by(row)) {
+        } else if let Some(surface) = list::rows().get(id).and_then(|row| surfaces::opened_by(row)).filter(|part| self.registry.has(part.id)) {
             self.window.open(surface.id);
         }
     }
@@ -367,6 +370,10 @@ fn keys() -> CommandInput {
         }
         defs.push(def);
     }
+    defs.extend(held_rows().map(|(id, row)| {
+        let name = list::rows().get(row).map_or(row, |row| row.label);
+        CommandDef::new(CommandRef::new(id), name, Scope::app())
+    }));
     defs.extend((0..MAX_RECENT_DOCUMENTS).map(|at| {
         CommandDef::new(CommandRef::new(format!("{}{at}", rows::OPEN_RECENT)), "Open Recent", Scope::app()).with_modal(ModalRule::InDialogs)
     }));
