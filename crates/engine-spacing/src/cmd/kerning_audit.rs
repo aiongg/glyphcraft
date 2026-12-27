@@ -2,11 +2,11 @@
 //! `kerning.matchAcrossMasters`. Plan: `docs/plans/M13.md`, package M13.21b.
 //!
 //! # Audit Kerning Exceptions
-//! A class pair is a stored pair with at least one group side. The audit expands each class pair
-//! to the glyph pairs it applies to (glyph pairs that a more specific stored pair covers are left
-//! out) and measures each one's closest approach with the class value applied: Kern to
-//! Distance's exact distance (`autokern::Kit::closest`) plus the value. A pair closer than
-//! `threshold` is reported; with `fix`, a glyph–glyph exception moves it out to the threshold.
+//! The audit expands each stored pair to the glyph pairs it applies to (glyph pairs that a more
+//! specific stored pair covers count under that one) and measures each one's closest approach with
+//! the value applied: Kern to Distance's exact distance (`autokern::Kit::closest`) plus the value.
+//! A pair closer than `threshold` is reported; with `fix`, a pair of the two glyphs moves it out to
+//! the threshold.
 //!
 //! # Match Kerning
 //! Variable kerning needs every master to store the same pairs. Groups belong to glyphs in this
@@ -31,7 +31,7 @@ use std::sync::Arc;
 use glyphcraft_model::{Font, KernWrite};
 use glyphcraft_spacing::SIDEBEARING_RANGE;
 use glyphcraft_spacing::kerning::pairs::stored_pairs;
-use glyphcraft_spacing::kerning::{Direction, KernIndex, Position, Side, Step, Table, facing};
+use glyphcraft_spacing::kerning::{Direction, KernIndex, Position, Side, Table, facing};
 use serde_json::{Map, Value, json};
 
 use super::autokern::{Kit, MAX_PAIRS, horizontal, linked, read_pairs};
@@ -56,7 +56,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Audit Kerning Exceptions",
             ["Font", "Kerning"],
             None,
-            "{pairs?: [[left, right]] (glyph names or \"@group\", logical order; a group stands for its members), glyphsLeft?: [names], glyphsRight?: [names] (every pair of the two lists; default without pairs or lists: every class pair stored in the master), masters?: [master ids] (default: every master), direction?: \"ltr\" | \"rtl\" (default ltr), threshold?: units (default 0), fix?: bool (default false)} expand class kerning (stored pairs with a group side) to the glyph pairs it applies to, and measure each one's closest approach with the class value applied: the smallest horizontal distance between the two outlines at any height both reach. Pairs closer than threshold are reported (with the default, pairs whose outlines overlap). With fix, each reported pair gets a glyph–glyph exception that moves it out to the threshold, rounded up to a whole unit, in one undo step. Glyph pairs a glyph–glyph pair already covers are not measured. Masters that take their kerning from another are skipped → {pairs: [{master, left, right, classLeft, classRight, value, distance, fix?, reason?}], measured, skipped: [{master, left?, right?, reason}]}",
+            "{pairs?: [[left, right]] (glyph names or \"@group\", logical order; a group stands for its members), glyphsLeft?: [names], glyphsRight?: [names] (every pair of the two lists; default without pairs or lists: every pair stored in the master), masters?: [master ids] (default: every master), direction?: \"ltr\" | \"rtl\" (default ltr), threshold?: units (default 0), fix?: bool (default false)} expand the stored pairs, of groups and of single glyphs, to the glyph pairs they apply to, and measure each one's closest approach with the value applied: the smallest horizontal distance between the two outlines at any height both reach. Pairs closer than threshold are reported (with the default, pairs whose outlines overlap). With fix, each reported pair gets a pair of the two glyphs, in place of one it has, that moves it out to the threshold, rounded up to a whole unit, in one undo step. Glyph pairs without kerning are not measured. Masters that take their kerning from another are skipped → {pairs: [{master, left, right, classLeft, classRight (the sides of the stored pair, \"@group\" or a glyph), value, distance, fix?, reason?}], measured, smallest: {master, left, right, distance} | null (the closest of all pairs measured), skipped: [{master, left?, right?, reason}]}",
             has_doc,
             audit_exceptions
         ),
@@ -98,8 +98,8 @@ fn pair_count(index: &KernIndex, first: &Side, second: &Side, direction: Directi
 
 // ── Audit ──────────────────────────────────────────────────────────────────────────────────────
 
-/// A glyph pair under class kerning: its glyphs in logical order, the value that applies and the
-/// class pair it comes from.
+/// A glyph pair with kerning: its glyphs in logical order, the value that applies and the stored
+/// pair it comes from.
 struct Audited<'a> {
     first: &'a str,
     second: &'a str,
@@ -136,7 +136,7 @@ fn audit_exceptions(s: &mut Session, v: &Value) -> Result<Value> {
                 stored_pairs(font, direction, id)
                     .iter()
                     .map(|lp| (lp.left(), lp.right()))
-                    .filter(|(a, b)| (a.is_group() || b.is_group()) && seen.insert((a.clone(), b.clone())))
+                    .filter(|(a, b)| seen.insert((a.clone(), b.clone())))
                     .collect()
             }
         };
@@ -152,6 +152,7 @@ fn audit_exceptions(s: &mut Session, v: &Value) -> Result<Value> {
     // Exceptions to store: master, first glyph, second glyph, value.
     let mut changes: Vec<(String, String, String, f64)> = Vec::new();
     let mut measured = 0usize;
+    let mut smallest: Option<(f64, Value)> = None;
     for (id, sides) in &plans {
         let m = font.master(id)?;
         let table = index.table(direction, id).map_err(|e| p.bad(e.to_string()))?;
@@ -163,11 +164,8 @@ fn audit_exceptions(s: &mut Session, v: &Value) -> Result<Value> {
                 for &second in &seconds {
                     let (Some(fi), Some(si)) = (index.glyph_id(first), index.glyph_id(second)) else { continue };
                     let Some(applied) = table.lookup(fi, si) else { continue };
-                    if applied.step == Step::GlyphGlyph {
-                        continue;
-                    }
                     let class = (Side::from_stored(applied.first), Side::from_stored(applied.second));
-                    // Without `pairs`, every glyph pair is met under the one class pair that
+                    // Without `pairs`, every glyph pair is met under the one stored pair that
                     // decides it; given pairs can name a glyph pair twice.
                     let keep = match &given {
                         None => &class.0 == a && &class.1 == b,
@@ -197,6 +195,9 @@ fn audit_exceptions(s: &mut Session, v: &Value) -> Result<Value> {
             };
             measured = measured.saturating_add(1);
             let distance = gap + j.value;
+            if distance.is_finite() && smallest.as_ref().is_none_or(|(least, _)| distance < *least) {
+                smallest = Some((distance, json!({"master": id, "left": j.first, "right": j.second, "distance": distance})));
+            }
             if distance.is_nan() || distance >= threshold {
                 continue;
             }
@@ -228,7 +229,7 @@ fn audit_exceptions(s: &mut Session, v: &Value) -> Result<Value> {
             Ok(())
         })?;
     }
-    Ok(json!({"pairs": found, "measured": measured, "skipped": skipped}))
+    Ok(json!({"pairs": found, "measured": measured, "smallest": smallest.map(|(_, pair)| pair), "skipped": skipped}))
 }
 
 // ── Match ──────────────────────────────────────────────────────────────────────────────────────

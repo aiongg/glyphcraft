@@ -128,10 +128,10 @@ fn kerning_audit_finds_and_fixes_a_class_pair_collision() {
     run(&mut s, "kerning.setPair", json!({"left": "@A", "right": "@V", "value": -200}));
     run(&mut s, "kerning.setPair", json!({"left": "A", "right": "Y", "value": -50}));
 
-    // −200 overlaps A V by 100. A W ends 100 apart, clear of 20. A Y has its own pair and is not
-    // measured.
+    // −200 overlaps A V by 100. A W ends 100 apart, clear of 20, and A Y by its own pair 50 apart.
     let out = run(&mut s, "kerning.auditExceptions", json!({"threshold": 20}));
-    assert_eq!(out["measured"], json!(2), "{out}");
+    assert_eq!(out["measured"], json!(3), "{out}");
+    assert_eq!(out["smallest"]["right"], json!("V"), "{out}");
     let pairs = out["pairs"].as_array().unwrap();
     assert_eq!(pairs.len(), 1, "{out}");
     let hit = &pairs[0];
@@ -145,13 +145,19 @@ fn kerning_audit_finds_and_fixes_a_class_pair_collision() {
     undoable(&mut s, "kerning.auditExceptions", json!({"threshold": 20, "fix": true}));
     assert_eq!(kern(&s, "m01", "A", "V"), Some(-80.0));
     assert_eq!(run(&mut s, "kerning.getPair", json!({"left": "A", "right": "W"}))["value"], json!(-200.0));
-    // The exception takes A V out of class kerning: nothing is left to report.
+    // The pair of A and V leaves them 20 apart: nothing is left to report.
     let out = run(&mut s, "kerning.auditExceptions", json!({"threshold": 20}));
-    assert_eq!((out["pairs"].clone(), out["measured"].clone()), (json!([]), json!(1)), "{out}");
-    // A given group side stands for its members; only A W is under class kerning.
+    assert_eq!((out["pairs"].clone(), out["measured"].clone()), (json!([]), json!(3)), "{out}");
+    // A pair of two glyphs that overlap is found and set right like one of groups.
+    run(&mut s, "kerning.setPair", json!({"left": "A", "right": "Y", "value": -130}));
+    let out = undoable(&mut s, "kerning.auditExceptions", json!({"fix": true}));
+    assert_eq!(out["pairs"][0]["right"], json!("Y"), "{out}");
+    assert!((out["pairs"][0]["distance"].as_f64().unwrap() + 30.0).abs() < 0.01, "{out}");
+    assert_eq!(kern(&s, "m01", "A", "Y"), Some(-100.0));
+    // A given group side stands for its members.
     let out = run(&mut s, "kerning.auditExceptions", json!({"pairs": [["A", "@V"]], "threshold": 200}));
-    assert_eq!(out["measured"], json!(1), "{out}");
-    assert_eq!(out["pairs"][0]["fix"], json!(-100.0), "{out}");
+    assert_eq!(out["measured"], json!(3), "{out}");
+    assert_eq!((&out["pairs"][1]["right"], &out["pairs"][1]["fix"]), (&json!("W"), &json!(-100.0)), "{out}");
 
     refused(&mut s, "kerning.auditExceptions", json!({"threshold": 1e9}));
     refused(&mut s, "kerning.auditExceptions", json!({"direction": "vertical"}));
