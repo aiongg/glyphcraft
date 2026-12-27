@@ -52,7 +52,16 @@ enum Act {
     /// Shows a drawing behind the letter, or no more.
     Eye(String, bool),
     CopyHere(String),
-    Calculate(String),
+    /// Calculates the drawing of a layer from the others, or only its width; a version takes the place of its master.
+    Calculate {
+        layer: String,
+        width: bool,
+        version: bool,
+    },
+    /// Makes a drawing a color drawing, or a version again.
+    Color(String, bool),
+    /// Takes the place between masters or the range away from a drawing.
+    Plain(String, &'static str),
     UseAsMaster(String),
     Edit(Editor),
     /// What the open field holds is wanted, or given up.
@@ -160,14 +169,15 @@ impl Layers {
             cx.desk(move |desk, stand| desk.show_letter_master(stand, &id));
             return;
         }
-        if let (Act::CopyHere(from) | Act::Calculate(from), Some(to)) = (&act, cx.master())
+        if let (Act::CopyHere(from) | Act::Calculate { layer: from, .. }, Some(to)) = (&act, cx.master())
             && masters::several_glyphs(cx, here)
             && cx.font().is_some_and(|font| font.master(from).is_ok())
         {
             let glyphs = chosen(cx);
             match act {
                 Act::CopyHere(_) => cx.run("edit.copyLayerToLayer", json!({"glyphs": *glyphs, "from": from, "to": to, "whole": true})),
-                _ => cx.run("layers.reInterpolate", json!({"glyphs": *glyphs, "layer": from})),
+                Act::Calculate { width, .. } => cx.run("layers.reInterpolate", json!({"glyphs": *glyphs, "layer": from, "metricsOnly": width})),
+                _ => {}
             }
             return;
         }
@@ -186,7 +196,17 @@ impl Layers {
             }),
             Act::Eye(layer, on) => cx.run("layers.toggleVisibility", json!({"glyphs": [glyph], "layer": layer, "visible": on})),
             Act::CopyHere(from) => cx.run("edit.copyLayerToLayer", json!({"glyphs": [glyph], "from": from, "to": here.master, "whole": true})),
-            Act::Calculate(layer) => cx.run("layers.reInterpolate", json!({"glyph": glyph, "layer": layer})),
+            Act::Calculate { layer, width, version } => {
+                let mut params = json!({"glyph": glyph, "layer": layer, "metricsOnly": width});
+                if let Some(params) = params.as_object_mut().filter(|_| version) {
+                    params.insert("location".to_owned(), json!({}));
+                }
+                cx.run("layers.reInterpolate", params);
+            }
+            Act::Color(layer, on) => {
+                cx.run(if on { "layer.convertToColor" } else { "layers.clearColor" }, json!({"glyph": glyph, "layer": layer}));
+            }
+            Act::Plain(layer, command) => cx.run(command, json!({"glyph": glyph, "layer": layer})),
             Act::UseAsMaster(layer) => cx.run("layers.useAsMaster", json!({"glyphs": [glyph], "layer": layer})),
             Act::Edit(editor) => self.editor = Some(editor),
             Act::Done(keep) => {
