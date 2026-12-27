@@ -137,7 +137,8 @@ fn fit(ring: &Ring, ends: &[usize], tolerance: f64, corners: Option<Corners>) ->
             path.move_to(piece.start());
         }
         match piece {
-            Piece::Line(_, b) => path.line_to(b),
+            // The fit passes a `line_to` through as it is, so a straight piece goes in as the curve it also is.
+            Piece::Line(a, b) => path.curve_to(a.lerp(b, 1.0 / 3.0), a.lerp(b, 2.0 / 3.0), b),
             Piece::Quad(q) => path.quad_to(q.p1, q.p2),
             Piece::Cubic(c) => {
                 let c = with_handles(c);
