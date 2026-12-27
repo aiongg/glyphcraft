@@ -86,8 +86,8 @@
 "4.3.1" = { engine = "complete", window = "none", old_window = "mostly" }
 "4.3.2" = { engine = "complete", window = "none", old_window = "mostly" }
 
-"5.1.1" = { engine = "mostly", window = "none", old_window = "mostly", missing = "A missing accent is not added; the letter stays empty and counts as added" }
-"5.1.2" = { engine = "complete", window = "none", old_window = "mostly" }
+"5.1.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "A missing accent is not added; the letter stays empty and counts as added" }
+"5.1.2" = { engine = "complete", window = "mostly", old_window = "mostly" }
 "5.1.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "New accents get no anchors until drawn and set" }
 "5.1.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No command for all masters at once" }
 "5.1.5" = { engine = "partial", window = "none", old_window = "partial", missing = "Capitals that already have the accent keep it until rebuilt" }
@@ -182,7 +182,7 @@
 
 "10.1.1" = { engine = "complete", window = "mostly", old_window = "mostly" }
 "10.1.2" = { engine = "partial", window = "partial", old_window = "partial", missing = "No search by reading; no plain words such as small a" }
-"10.1.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Missing parts are not added, so Ccaron stays empty" }
+"10.1.3" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Missing parts are not added, so Ccaron stays empty" }
 "10.1.4" = { engine = "complete", window = "mostly", old_window = "complete" }
 "10.1.5" = { engine = "mostly", window = "none", old_window = "mostly", missing = "New combining marks get no anchors; counts are wrong for empty glyphs" }
 "10.1.6" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Your own feature code changes only when asked; odd endings are not named" }
@@ -384,8 +384,8 @@
 "23.1.4" = { window = "none" }
 "23.1.5" = { window = "none" }
 "23.1.6" = { window = "none" }
-"23.2.1" = { window = "none" }
-"23.2.2" = { window = "none" }
+"23.2.1" = { window = "mostly", missing = "In the window: Return waits for a setting of the dialogs" }
+"23.2.2" = { window = "partial", missing = "Asked only when adding: pasting adds a copy without asking" }
 "23.2.3" = { window = "none" }
 "23.2.4" = { window = "none" }
 "23.2.5" = { window = "none" }
