@@ -13,7 +13,7 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>) {
     let Some((font, tab)) = cx.font().zip(cx.tab()) else { return };
     let Some(line) = tab.lines().get(tab.line_now()) else { return };
     row(ui, "Size", |ui| {
-        if let Some(new) = Num::new("Size", line.size).show(ui, ui.available_width().min(size::CONTROL * 3.0))
+        if let Some(new) = Num::new("Size", line.size).unit("pt").show(ui, ui.available_width().min(size::CONTROL * 3.0))
             && new.is_finite()
         {
             let new = new.clamp(*SIZES.start(), *SIZES.end());
