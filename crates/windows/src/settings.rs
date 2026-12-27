@@ -118,17 +118,21 @@ impl Settings {
         }
         // The buttons stay at the foot: the list takes what they leave.
         let rows = answer.as_ref().and_then(|answer| answer.get("shortcuts")?.as_array()).map(|all| shown(all, self.shown));
-        let count = rows.as_ref().map_or(0, Vec::len);
-        let (list, row) = form::listing_above(ui, size::CONTROL + gap::S + ui.spacing().item_spacing.y * 2.0, size::CONTROL, count);
-        list.id_salt("shortcuts").show_rows(ui, row, count, |ui, seen| {
-            for one in rows.iter().flatten().take(seen.end).skip(seen.start) {
-                self.row(ui, cx, one);
-            }
-        });
+        let lines = rows.as_deref().map(under_headings).unwrap_or_default();
+        let count = lines.len();
         if rows.is_some() && count == 0 {
             let none = if self.shown == 0 { "No command found." } else { "None." };
             ui.label(egui::RichText::new(none).size(size::WORDS).color(Look::of(ui).quiet));
         }
+        let (list, row) = form::listing_above(ui, size::CONTROL + gap::S + ui.spacing().item_spacing.y * 2.0, size::CONTROL, count);
+        list.id_salt("shortcuts").show_rows(ui, row, count, |ui, seen| {
+            for line in lines.iter().take(seen.end).skip(seen.start) {
+                match *line {
+                    Line::Heading(name) => heading(ui, name),
+                    Line::Command(path, one) => self.row(ui, cx, path, one),
+                }
+            }
+        });
         ui.add_space(gap::S);
         ui.horizontal(|ui| {
             if button(ui, "Reset All") {
@@ -143,7 +147,7 @@ impl Settings {
         });
     }
 
-    fn row(&mut self, ui: &mut Ui, cx: &Cx<'_>, row: &Value) {
+    fn row(&mut self, ui: &mut Ui, cx: &Cx<'_>, path: &str, row: &Value) {
         let look = Look::of(ui);
         let command = text(row, "command");
         let params = row.get("params").cloned().unwrap_or(Value::Null);
@@ -154,10 +158,11 @@ impl Settings {
         let buttons = 2.0 * size::CONTROL + gap::XS;
         let keys =
             egui::Rect::from_min_max(pos2(rect.right() - buttons - gap::S - 130.0, rect.top()), pos2(rect.right() - buttons - gap::S, rect.bottom()));
-        let name = egui::Rect::from_min_max(rect.min, pos2(keys.left() - gap::S, rect.bottom()));
-        let split = name.left() + (name.width() * 0.62).floor();
-        words(ui, name.with_max_x(split - gap::S), text(row, "label"), look.text);
-        words_in(ui, name.with_min_x(split), text(row, "section"), FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
+        let name = egui::Rect::from_min_max(pos2(rect.left() + gap::M, rect.top()), pos2(keys.left() - gap::S, rect.bottom()));
+        match path {
+            "" => words(ui, name, text(row, "label"), look.text),
+            path => words(ui, name, &format!("{path} › {}", text(row, "label")), look.text),
+        }
         let shortcut = text(row, "display");
         let press = if fixed { Sense::hover() } else { Sense::click() };
         let response = ui.interact(keys, ui.scope_id().with(("keys", &key, fixed)), press);
@@ -176,27 +181,32 @@ impl Settings {
             self.recording = (!recording).then_some(key);
             self.told.borrow_mut().words.clear();
         }
-        if fixed {
+        // The buttons show on the row under the pointer alone.
+        if fixed || !ui.rect_contains_pointer(rect) {
             return;
         }
         let place = egui::Rect::from_min_max(pos2(keys.right() + gap::S, rect.top()), rect.max);
-        ui.scope_builder(
-            egui::UiBuilder::new().max_rect(place).layout(Layout::left_to_right(Align::Center)).id_salt(("row", command, params.to_string())),
-            |ui| {
-                ui.spacing_mut().item_spacing.x = gap::XS;
-                let changed = row.get("customized").and_then(Value::as_bool).unwrap_or(false);
-                let mut of = json!({ "command": command });
-                if !params.is_null() {
-                    insert(&mut of, "params", params.clone());
-                }
-                if icon_button(ui, "close", "Remove the shortcut", !shortcut.is_empty()) {
-                    self.run(cx, "settings.removeShortcut", of.clone());
-                }
-                if icon_button(ui, "reset", "Reset to the start value", changed) {
-                    self.run(cx, "settings.resetShortcut", of);
-                }
-            },
-        );
+        // A child that takes no room in the list: the row has its room already, with buttons or without.
+        let mut buttons = ui.new_child(egui::UiBuilder::new().max_rect(place).layout(Layout::left_to_right(Align::Center)).id_salt((
+            "row",
+            command,
+            params.to_string(),
+        )));
+        {
+            let ui = &mut buttons;
+            ui.spacing_mut().item_spacing.x = gap::XS;
+            let changed = row.get("customized").and_then(Value::as_bool).unwrap_or(false);
+            let mut of = json!({ "command": command });
+            if !params.is_null() {
+                insert(&mut of, "params", params.clone());
+            }
+            if !shortcut.is_empty() && icon_button(ui, "close", "Remove the shortcut", true) {
+                self.run(cx, "settings.removeShortcut", of.clone());
+            }
+            if changed && icon_button(ui, "reset", "Reset to the start value", true) {
+                self.run(cx, "settings.resetShortcut", of);
+            }
+        }
     }
 
     /// Takes the next combination for the command that waits for one. Esc keeps the old one.
@@ -271,7 +281,7 @@ impl Settings {
         let mut open = true;
         let shown = Dialog::new("Shortcut in Use".to_owned()).opened(Bind::bound(&mut open)).buttons(buttons).show(ui, |ui, _| {
             ui.set_width(320.0);
-            ui.add(egui::Label::new(format!("{} is the shortcut of {}.", taken.shortcut, taken.others)).wrap());
+            ui.add(egui::Label::new(format!("{} is the shortcut of {}.", spoken(&taken.shortcut), taken.others)).wrap());
         });
         if shown.picked.is_none() && shown.closed.is_none() {
             return;
@@ -281,6 +291,35 @@ impl Settings {
             give(cx, Rc::clone(&self.told), taken.command, taken.params, taken.shortcut, true);
         }
     }
+}
+
+/// A line of the list of shortcuts.
+enum Line<'a> {
+    Heading(&'a str),
+    /// The submenus on the way to the command, and its row.
+    Command(&'a str, &'a Value),
+}
+
+/// The rows, each run of one menu under its name. A section names the menu, then the submenus: `File › Import`.
+fn under_headings<'a>(rows: &[&'a Value]) -> Vec<Line<'a>> {
+    let mut lines = Vec::new();
+    let mut now = "";
+    for &row in rows {
+        let section = text(row, "section");
+        let (menu, path) = section.split_once(" › ").unwrap_or((section, ""));
+        if menu != now {
+            now = menu;
+            lines.push(Line::Heading(now));
+        }
+        lines.push(Line::Command(path, row));
+    }
+    lines
+}
+
+fn heading(ui: &mut Ui, name: &str) {
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, name));
+    words_in(ui, rect, name, FontId::proportional(size::WORDS), Look::of(ui).quiet, Align2::LEFT_CENTER);
 }
 
 fn set(cx: &Cx<'_>, id: &'static str, value: Value) {
@@ -307,9 +346,9 @@ fn give(cx: &Cx<'_>, told: Rc<RefCell<Told>>, command: String, params: Value, sh
                 let all = reply.get("conflicts").and_then(Value::as_array);
                 let fixed = all.into_iter().flatten().any(|one| one.get("fixed").and_then(Value::as_bool) == Some(true));
                 if let Some(reason) = reply.get("system").and_then(Value::as_str) {
-                    told.words = format!("{shortcut} is taken by the system: {reason}");
+                    told.words = format!("{} is taken by the system: {reason}", spoken(&shortcut));
                 } else if fixed {
-                    told.words = format!("{shortcut} is a fixed key of {}.", names(&reply));
+                    told.words = format!("{} is a fixed key of {}.", spoken(&shortcut), names(&reply));
                 } else {
                     told.taken = Some(Taken { command, params, shortcut, others: names(&reply) });
                 }
@@ -323,13 +362,19 @@ fn give(cx: &Cx<'_>, told: Rc<RefCell<Told>>, command: String, params: Value, sh
 /// The commands a reply names as having the keys.
 fn names(reply: &Value) -> String {
     let all = reply.get("conflicts").and_then(Value::as_array);
-    all.into_iter().flatten().filter_map(|one| one.get("label").and_then(Value::as_str)).collect::<Vec<_>>().join(", ")
+    let labels = all.into_iter().flatten().filter_map(|one| one.get("label").and_then(Value::as_str));
+    labels.map(|label| label.trim_end_matches('…')).collect::<Vec<_>>().join(", ")
+}
+
+/// A combination as this computer's keys are called.
+fn spoken(shortcut: &str) -> String {
+    if cfg!(target_os = "macos") { shortcut.to_owned() } else { shortcut.replace("Cmd+", "Ctrl+") }
 }
 
 /// A combination as the engine reads it: `Cmd` is Ctrl outside the Mac.
 fn chord(key: Key, held: egui::Modifiers) -> String {
     let mut out = String::new();
-    for (on, name) in [(held.command, "Cmd+"), (held.ctrl && !held.command, "Ctrl+"), (held.alt, "Alt+"), (held.shift, "Shift+")] {
+    for (on, name) in [(held.command, "Cmd+"), (held.ctrl && (held.mac_cmd || !held.command), "Ctrl+"), (held.alt, "Alt+"), (held.shift, "Shift+")] {
         if on {
             out.push_str(name);
         }
