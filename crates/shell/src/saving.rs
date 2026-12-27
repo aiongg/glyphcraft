@@ -1,0 +1,156 @@
+//! Saving a large font on a thread of its own: the window goes on, and what is changed meanwhile stays unsaved. While a font
+//! gets another file, or closing waits for the save, a dialog keeps people from changing it.
+
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use egui::Ui;
+use glyphcraft_kit::engine::save_beside::SaveRun;
+use glyphcraft_kit::{Value, plain};
+
+use crate::app::App;
+use crate::asking::{dialog, paragraph};
+use crate::closing::Then;
+use crate::files::Whose;
+
+/// A font with more drawings than this, glyphs times masters, is saved beside the window. A smaller one takes no time a
+/// person notices.
+const LARGE: usize = 1000;
+/// After this long the window says that it saves.
+const SAY: Duration = Duration::from_millis(400);
+/// What it says. It stays as long as the save runs.
+pub const SAVING: &str = "Saving…";
+
+pub struct Saving {
+    whose: Whose,
+    command: &'static str,
+    params: Value,
+    landing: Arc<Mutex<Option<SaveRun>>>,
+    began: Instant,
+    /// The font can't be changed until it ends.
+    alone: bool,
+    /// Save was chosen again meanwhile.
+    again: bool,
+}
+
+/// The saves under way, one for a font at most.
+#[derive(Default)]
+pub struct Saves {
+    running: Vec<Saving>,
+    /// What waits for them: closing a window, or the app.
+    then: Option<Then>,
+}
+
+impl Saves {
+    pub fn is_empty(&self) -> bool {
+        self.running.is_empty()
+    }
+
+    /// The fonts being saved.
+    pub fn fonts(&self) -> Vec<u64> {
+        self.running.iter().filter_map(|save| save.whose.font).collect()
+    }
+
+    /// Whether a font is being saved that must not be changed.
+    pub fn keep_still(&self) -> bool {
+        self.running.iter().any(|save| save.alone) || self.then.is_some()
+    }
+
+    /// `then` is done once nothing is being saved any more.
+    pub fn wait_with(&mut self, then: Then) {
+        self.then = Some(then);
+    }
+}
+
+impl App {
+    /// Starts to save the font in front beside the window. `false` when it is to be saved at once.
+    pub(crate) fn save_beside(&mut self, whose: Whose, command: &'static str, params: &Value) -> bool {
+        let plain = command == "file.save" && params.as_object().is_none_or(|params| params.is_empty());
+        if let Some(save) = self.saves.running.iter_mut().find(|save| save.whose.font == whose.font) {
+            if plain {
+                save.again = true;
+            } else {
+                self.say(whose.window, "The font is being saved. Try again when that is done.".to_owned());
+                self.save_given_up();
+            }
+            return true;
+        }
+        let large = self.session.active().is_some_and(|doc| doc.font.glyphs.iter().map(|glyph| glyph.layers.len()).sum::<usize>() > LARGE);
+        if !large || !matches!(command, "file.save" | "file.saveAs") {
+            return false;
+        }
+        let Some(job) = self.session.begin_save(command, params) else { return false };
+        let landing = Arc::new(Mutex::new(None));
+        let (land, ctx) = (Arc::clone(&landing), self.ctx.clone());
+        let run = move || {
+            let done = job.run();
+            if let Ok(mut land) = land.lock() {
+                *land = Some(done);
+            }
+            drop(land);
+            ctx.request_repaint();
+        };
+        if let Err(e) = std::thread::Builder::new().name("glyphcraft.save".to_owned()).spawn(run) {
+            log::warn!("a save beside the window: {e}");
+            return false;
+        }
+        let alone = !plain || self.closing.is_some();
+        self.saves.running.push(Saving { whose, command, params: params.clone(), landing, began: Instant::now(), alone, again: false });
+        self.ctx.request_repaint_after(SAY);
+        true
+    }
+
+    /// Takes over the saves that have ended, when nothing is being changed at the moment.
+    pub(crate) fn end_saves(&mut self) {
+        while self.session.can_end_save() {
+            let ended = self.saves.running.iter().enumerate().find_map(|(at, save)| {
+                // Read before the result: a thread that is gone leaves nothing any more.
+                let gone = Arc::strong_count(&save.landing) == 1;
+                let run = save.landing.lock().ok().and_then(|mut landing| landing.take());
+                (run.is_some() || gone).then_some((at, run))
+            });
+            let Some((at, run)) = ended else { break };
+            let save = self.saves.running.remove(at);
+            self.end_one(save, run);
+        }
+        for (window, began) in self.saves.running.iter().map(|save| (save.whose.window, save.began)).collect::<Vec<_>>() {
+            if let Some(window) = self.window_mut(window).filter(|window| window.say.is_empty() && began.elapsed() >= SAY) {
+                SAVING.clone_into(&mut window.say);
+            }
+        }
+        if self.saves.is_empty()
+            && let Some(then) = self.saves.then.take()
+        {
+            self.leave(then);
+        }
+    }
+
+    fn end_one(&mut self, save: Saving, run: Option<SaveRun>) {
+        let Saving { whose, command, params, again, .. } = save;
+        if self.window_mut(whose.window).is_some_and(|window| window.say == SAVING) {
+            self.say(whose.window, String::new());
+        }
+        let done = match run {
+            Some(SaveRun::Asks(questions)) => return self.ask_about(whose, command, questions),
+            Some(SaveRun::Ended(ended)) => self.session.end_save(*ended).map(|_| ()).map_err(|e| plain(&e)),
+            None => Err("The font could not be saved.".to_owned()),
+        };
+        if done.is_ok() && again && whose.font.and_then(|font| self.doc_of(font)).is_some_and(|doc| doc.modified()) {
+            return self.file_command(whose, command, params);
+        }
+        if done.is_err() {
+            self.save_failed(whose.font);
+        }
+        self.after_save(whose.window, done);
+    }
+}
+
+/// Keeps people from changing a font until its save has ended.
+pub fn show(ui: &mut Ui, app: &App) {
+    let here = |save: &&Saving| save.whose.window == app.window.id;
+    if !app.saves.keep_still() || !(app.saves.running.iter().any(|save| here(&save)) || app.saves.then.is_some()) {
+        return;
+    }
+    let names: Vec<String> = app.saves.fonts().into_iter().filter_map(|font| app.doc_of(font).map(|doc| doc.shown_name())).collect();
+    dialog(ui, "Saving", Vec::new(), |ui| paragraph(ui, &format!("“{}” is being saved…", names.join("”, “"))));
+}

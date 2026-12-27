@@ -23,10 +23,12 @@
 //! | [`page_tabs`] | the names of the pages at the top of a window |
 //! | [`side_list`] | a list with a small letter in each row, **+** and **−** at its foot, rows to drag |
 //! | [`styled`] | the letters of a preview: at a master, an instance, in every instance or where sliders stand, and how they look |
+//! | [`print`] | the dialog that prints a PDF |
 //! | [`asked`] | what an engine query answers, asked again when the font has changed |
 //! | [`changed_glyphs`] | the triangle for glyphs that changed since the features were updated |
 //! | [`changed_component`] | whether the selected component was changed, and how it was before |
 //! | [`kern_pairs`] | the sides of a kerning pair, the pairs selected in the panel, renamed groups and pasted pairs |
+//! | [`copied_glyphs`] | the glyphs on the clipboard, and pasting those whose names the font has |
 //! | [`beside`] | longer work on a copy of the font, on a thread of its own |
 #![forbid(unsafe_code)]
 
@@ -41,6 +43,7 @@ pub mod color_paint;
 pub mod color_pick;
 pub mod color_rows;
 pub mod composite;
+pub mod copied_glyphs;
 pub mod fields;
 pub mod files_in;
 pub mod finder;
@@ -53,6 +56,7 @@ pub mod language_list;
 pub mod name_field;
 pub mod nine;
 pub mod page_tabs;
+pub mod print;
 pub mod rules;
 pub mod shape_menu;
 pub mod side_list;

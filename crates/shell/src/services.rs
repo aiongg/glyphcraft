@@ -81,7 +81,7 @@ impl App {
                 self.window.say = words;
             }
         }
-        self.services.watch.tick(&self.session, &self.ctx, now, focused);
+        self.services.watch.tick(&self.session, &self.ctx, now, focused, &self.saves.fonts());
         self.look_at_changed();
         let watch = (focused && self.window.font.is_some()).then(|| Duration::from_secs_f64(EVERY));
         let next = tick.next.into_iter().chain(watch).min().and_then(|wait| Instant::now().checked_add(wait));
@@ -111,7 +111,7 @@ impl App {
 
     /// Whether something else is asked at the moment.
     fn asks(&self) -> bool {
-        self.gone || self.workspaces.asks() || self.closing.is_some() || !self.asking.is_empty() || self.files.is_open()
+        self.gone || self.saves.keep_still() || self.workspaces.asks() || self.closing.is_some() || !self.asking.is_empty() || self.files.is_open()
     }
 
     /// Reads what another program changed in a file, once nothing is in the way of asking about it.

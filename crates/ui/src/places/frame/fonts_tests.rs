@@ -413,7 +413,7 @@ fn furnish(s: &mut Session) {
     run("kerning.setRightGroup", json!({"glyphs": ["H"], "group": "H"}));
     run("colorPalette.addColor", json!({"colors": ["#00AA55FF"]}));
     run("font.features.addFeature", json!({"tag": "ss01", "code": "sub n by o;\nsub h by o;"}));
-    run("glyph.addGlyphs", json!({"text": "acutecomb"}));
+    run("glyph.newGlyph", json!({"name": "acutecomb"}));
     for master in ["m01", "m02"] {
         run("path.addRectangle", json!({"glyph": "acutecomb", "layer": master, "x": 60, "y": 540, "width": 80, "height": 80}));
         run("anchor.add", json!({"glyph": "acutecomb", "layer": master, "name": "_top", "x": 100, "y": 500}));

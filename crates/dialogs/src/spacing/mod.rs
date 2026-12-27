@@ -4,10 +4,16 @@ pub mod auto_kern;
 pub mod auto_space;
 pub mod clean_up;
 pub mod merge;
+pub mod other_form;
 mod pairs;
 mod preview;
+pub mod sample_text;
 pub mod suggest;
 pub mod there;
 pub mod transform;
 
-pub use transform::ROWS;
+use glyphcraft_kit::RowDef;
+
+pub fn rows() -> impl Iterator<Item = RowDef> {
+    transform::ROWS.into_iter().chain(sample_text::ROWS)
+}

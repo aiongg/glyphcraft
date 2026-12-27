@@ -712,6 +712,10 @@ fn variable_font(font: &Font, setting: Option<usize>, options: &Options, var: &V
     let with_brackets = featvar::with_bracket_glyphs(font, &designspace)?;
     let font: &Font = with_brackets.as_ref().unwrap_or(font);
 
+    // A component keeps the colours of a glyph that does not export.
+    let colored = glyphcraft_color::inline::inline_left_out(font, &|name| font.glyph(name).is_some_and(|g| g.export), &mut notes);
+    let font: &Font = colored.as_ref().unwrap_or(font);
+
     // Colour layer glyphs become glyphs of the font here, so they vary as any glyph does.
     let switches = glyphcraft_color::export::read_switches(font, &Target::Master(origin.id.clone())).unwrap_or_default();
     let split = crate::color::variable::split_layer_glyphs(font, &designspace, &switches, &mut notes)?;

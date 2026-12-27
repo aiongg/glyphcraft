@@ -209,7 +209,7 @@ pub fn set(view: &View, setting: &Setting, cache: &WidthCache, text: &str, room:
         runs: &[],
         line_width: if room.wraps { room.width } else { ENDLESS },
         index: view.doc.kerning.as_deref(),
-        measure: shaper.map(|shaper| Measure { shaper: shaper.as_ref(), cache, features }),
+        measure: shaper.map(|shaper| Measure { shaper: shaper.as_ref(), cache, features, language: None }),
     };
     let Ok((laid, layout)) = preview::lay_out(font, &setting.master, &what) else { return Vec::new() };
     let chars: Vec<char> = text.chars().collect();

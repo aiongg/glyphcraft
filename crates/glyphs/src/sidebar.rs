@@ -11,6 +11,8 @@ use glyphcraft_kit::menu::{context_menu, menu_button, menu_check, menu_row};
 use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, icons, json, size};
 use glyphcraft_widgets::Asked;
 
+use crate::review;
+
 const FIND: &str = "edit.find-glyph";
 const INDENT: f32 = 12.0;
 
@@ -71,6 +73,8 @@ pub struct Sidebar {
     /// The entries whose fold differs from how they start: the sections open, the rest closed.
     folded: BTreeSet<String>,
     tags: Tags,
+    /// How many glyphs are to review.
+    to_review: Asked,
     /// The font and its state for which the selected filters were looked for.
     seen: Option<(u64, u64)>,
 }
@@ -168,16 +172,40 @@ impl Sidebar {
             _ => {}
         }
         if open {
+            if item.path == "filters" {
+                self.review_row(ui, cx);
+            }
             for child in &item.children {
                 self.entry(ui, cx, child, 0);
             }
         }
     }
 
+    /// The filter To Review with how many glyphs are left. With ⌘ it narrows what is shown, as a tag does.
+    fn review_row(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
+        let params = json!({ "rules": { "all": [review::rule()] }, "knownCompatibility": true });
+        let Some(answer) = self.to_review.get(ui, cx, "fontView.queryGlyphs", &params) else { return };
+        let count = answer.get("count").and_then(Value::as_u64).unwrap_or(0);
+        let (rect, response) = list_row(ui, "to-review", cx.stand.overview.to_review, size::CONTROL);
+        name_and_count(ui, rect, rect.left() + 14.0, "To Review", &count.to_string());
+        if response.clicked() {
+            let add = ui.input(|input| input.modifiers.command);
+            cx.desk(move |_, stand| {
+                let overview = &mut stand.overview;
+                overview.to_review = !(add && overview.to_review);
+                if !add {
+                    overview.entries.clear();
+                    overview.tags.clear();
+                }
+            });
+        }
+    }
+
     fn entry(&mut self, ui: &mut Ui, cx: &Cx<'_>, item: &Item, depth: usize) {
         let all = item.path == "all";
         let entries = &cx.stand.overview.entries;
-        let chosen = if all { entries.is_empty() && cx.stand.overview.tags.is_empty() } else { entries.contains(&item.path) };
+        let chosen =
+            if all { entries.is_empty() && cx.stand.overview.tags.is_empty() && !cx.stand.overview.to_review } else { entries.contains(&item.path) };
         let open = self.folded.contains(&item.path);
         let (rect, response) = list_row(ui, &item.path, chosen, size::CONTROL);
         let look = Look::of(ui);
@@ -274,9 +302,11 @@ fn choose(ui: &Ui, cx: &Cx<'_>, path: &str, all: bool) {
         if all {
             entries.clear();
             stand.overview.tags.clear();
+            stand.overview.to_review = false;
         } else if !add {
             *entries = vec![path];
             stand.overview.tags.clear();
+            stand.overview.to_review = false;
         } else if let Some(at) = entries.iter().position(|own| *own == path) {
             entries.remove(at);
         } else {

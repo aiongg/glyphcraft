@@ -19,8 +19,8 @@
 //! written differently. The automatic feature code is an export's ([`crate::automatic`]), and a base is no good once an
 //! export writes another; where only that is in doubt, `accepts` says so ([`Accepted::ButForTheCode`]). What a base cannot
 //! follow at all, so that every edit of a glyph or of the kerning takes a build: code with tokens, which read the
-//! drawings, contextual marks and optical bounds, the glyph lists of the export parameters, and the source filters that
-//! change drawings.
+//! drawings, contextual marks, contextual kerning and optical bounds, the glyph lists of the export parameters, and the
+//! source filters that change drawings.
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -398,6 +398,10 @@ impl Parts {
         if read_from_drawings || stages.source_filtered || !stages.edits.is_empty() || !inputs.generated.axes.is_empty() {
             return None;
         }
+        // The rules of contextual kerning depend on every pair of their glyphs, and have lookups of their own.
+        if inputs.generated.lookups.iter().any(|l| matches!(l.rules, GeneratedRules::Context { .. })) {
+            return None;
+        }
         // Groups of a master's own are read from its file, not from the glyphs.
         if font.masters.iter().any(|m| glyphcraft_interp::kern_groups::own_kern_groups(font, &m.id).is_some()) {
             inputs.kern_scripts = None;
@@ -475,6 +479,7 @@ fn has_rules(rules: &GeneratedRules) -> bool {
         GeneratedRules::MarkToBase { marks, bases } | GeneratedRules::MarkToMark { marks, bases } => !marks.is_empty() && !bases.is_empty(),
         GeneratedRules::MarkToLigature { marks, ligatures } => !marks.is_empty() && !ligatures.is_empty(),
         GeneratedRules::Cursive { glyphs } => !glyphs.is_empty(),
+        GeneratedRules::Context { rules } => !rules.is_empty(),
     }
 }
 

@@ -168,9 +168,9 @@ fn font_axes_add_names_tags_and_new_coordinates() {
     assert_eq!(out["axis"]["tag"], "AXSA", "a private tag of four capitals");
     assert!(warnings(&out).is_empty(), "{out}");
 
-    let out = run(&mut s, "font.axes.add", json!({"name": "Width", "hidden": true}));
+    let out = run(&mut s, "font.axes.add", json!({"name": "Width", "hidden": true, "value": 0}));
     assert_eq!(out["axis"], json!({"index": 2, "name": "Width", "tag": "wdth", "hidden": true}), "a predefined name sets its tag");
-    let out = run(&mut s, "font.axes.add", json!({"tag": "opsz"}));
+    let out = run(&mut s, "font.axes.add", json!({"tag": "opsz", "value": 0}));
     assert_eq!(out["axis"]["name"], "Optical Size", "a predefined tag names the axis");
     let out = run(&mut s, "font.axes.add", json!({"name": "Swash", "tag": "swl"}));
     assert_eq!(warnings(&out).len(), 2, "a short, lowercase private tag: {out}");

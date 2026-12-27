@@ -20,4 +20,5 @@ glyphcraft-spacing.workspace = true
 glyphcraft-kit.workspace = true
 glyphcraft-tools.workspace = true
 egui.workspace = true
-craft = { workspace = true, features = ["ui", "color-ui"] }
+log.workspace = true
+craft = { workspace = true, features = ["ui", "color-ui", "print"] }

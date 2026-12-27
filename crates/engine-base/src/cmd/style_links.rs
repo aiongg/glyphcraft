@@ -173,8 +173,7 @@ fn linked_to(read: &mut Font, i: usize, to: &str) -> Option<(Instance, bool)> {
         tries.push(with_link(&plain, ""));
     }
     if !unnamed {
-        // No Link Style says it: in a `.glyphs` source, that a style is the bold of Regular when its name has
-        // more words than Bold.
+        // No Link Style says it, as with a style that is neither bold nor italic in the family of Regular.
         let mut stated = match link {
             Some(link) if along || !states_family(&entry) => with_link(&entry, link),
             _ => entry.clone(),

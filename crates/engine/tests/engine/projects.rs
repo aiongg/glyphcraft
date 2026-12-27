@@ -182,7 +182,7 @@ fn a_hostile_project_file_is_refused() {
 /// Saves a two-master font with a drawn `A` and no instances to `dir/Axis.glyphcraft`, closes it, and returns its path.
 fn saved_variable_font(dir: &Path) -> PathBuf {
     let mut s = Session::with_document();
-    run(&mut s, "font.axes.add", json!({"name": "Weight", "tag": "wght"}));
+    run(&mut s, "font.axes.add", json!({"name": "Weight", "tag": "wght", "value": 0}));
     run(&mut s, "font.master.add", json!({"name": "Bold"}));
     run(&mut s, "font.master.setAxisLocation", json!({"masters": [0], "location": [400]}));
     run(&mut s, "font.master.setAxisLocation", json!({"masters": [1], "location": [700]}));
@@ -332,8 +332,8 @@ fn file_open_opens_a_project_file_as_a_project_and_activates_one_already_open() 
 /// Saves a font with the axes Weight and Width, one master at 400, 100, to `dir/Two.glyphcraft`.
 fn saved_two_axis_font(dir: &Path) -> PathBuf {
     let mut s = Session::with_document();
-    run(&mut s, "font.axes.add", json!({"name": "Weight", "tag": "wght"}));
-    run(&mut s, "font.axes.add", json!({"name": "Width", "tag": "wdth"}));
+    run(&mut s, "font.axes.add", json!({"name": "Weight", "tag": "wght", "value": 0}));
+    run(&mut s, "font.axes.add", json!({"name": "Width", "tag": "wdth", "value": 0}));
     run(&mut s, "font.master.setAxisLocation", json!({"masters": [0], "location": [400, 100]}));
     run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(60.0, 0.0, 560.0, 700.0)}));
     let path = dir.join("Two.glyphcraft");

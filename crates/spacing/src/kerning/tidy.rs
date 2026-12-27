@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use glyphcraft_model::Font;
 
-use super::maintain::{Entry, master_entries, obsolete, used_groups, write_back};
+use super::maintain::{Entry, master_entries, obsolete, remove_obsolete_contexts, used_groups, write_back};
 use super::{Direction, KernIndex, MaintainError, Obsolete, Pair, Position, Side, Step, Table, check_editable, facing};
 
 /// Most combinations of two glyphs looked at in one call.
@@ -286,5 +286,18 @@ pub fn tidy(font: &mut Font, masters: &[String], directions: &[Direction], wante
             write_back(font, job.done.direction, &job.done.master, &job.list);
         }
     }
-    Ok(jobs.into_iter().map(|job| job.done).collect())
+    let mut done: Vec<Tidied> = jobs.into_iter().map(|job| job.done).collect();
+    if wanted.missing && directions.contains(&Direction::Ltr) {
+        for master in masters {
+            let gone: Vec<_> = remove_obsolete_contexts(font, master).into_iter().map(|r| (r.pair, Why::Obsolete(r.reason))).collect();
+            if gone.is_empty() {
+                continue;
+            }
+            match done.iter_mut().find(|table| table.direction == Direction::Ltr && &table.master == master) {
+                Some(table) => table.gone.extend(gone),
+                None => done.push(Tidied { direction: Direction::Ltr, master: master.clone(), gone, made: Vec::new(), unread: 0 }),
+            }
+        }
+    }
+    Ok(done)
 }

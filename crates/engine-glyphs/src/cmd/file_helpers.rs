@@ -13,7 +13,7 @@ use glyphcraft_interp::places::Places;
 use glyphcraft_model::guide_follow::BothGuides;
 use glyphcraft_model::strike::MAX_ALL_STRIKES_BYTES;
 use glyphcraft_model::{
-    Anchor, BitmapStrike, Font, Glyph, GlyphTable, Layer, MAX_COORDINATE, MAX_GLYPHS, MAX_VARIATION_SEQUENCES, ModelError, Shape, StrikeGlyph,
+    Anchor, BitmapStrike, Font, Glyph, GlyphTable, Hint, Layer, MAX_COORDINATE, MAX_GLYPHS, MAX_VARIATION_SEQUENCES, ModelError, Shape, StrikeGlyph,
 };
 use serde_json::{Value, json};
 
@@ -52,7 +52,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Copy Layer to Layer…",
             ["Edit", "Copy and Paste"],
             None,
-            "{glyphs?: [names] (default: every glyph), from: layer id | fromName: layer name, to: layer id | toName: layer name, mode?: \"replace\" | \"append\" (default replace), points?: [[shape, node]], whole?: bool} copies the paths and components of layer `from` into layer `to` of each glyph, as one undo step. A name stands for each glyph's first layer of that name that is not a master layer, or for the master layer of the master called so. replace removes the paths and components `to` had (its images and other shapes stay); append adds the copies after them. With `points` and no `mode`, only the places of these points are copied, and whether each is smooth; a glyph whose layers do not have the same points in those shapes is skipped. Without `points`, the advance width comes along with a drawing that goes where nothing is drawn yet (an image does not count); where something is drawn in `to`, its width stays, and a glyph whose two widths differ is listed in `widthKept`. Where nothing is drawn in `from`, the width stays and nothing is said. Anchors, vertical metrics and the background are not copied. With `whole`, which goes neither with `points` nor with append, the layer `to` also gets the width and the anchors of `from`, and a glyph with nothing drawn in `from` is skipped. A glyph without both layers, and a locked glyph the copy would change, is skipped and listed; when no glyph has both layers the command fails → {copied: [names], skipped: [{glyph, reason}], widthKept?: [names]}",
+            "{glyphs?: [names] (default: every glyph), from: layer id | fromName: layer name, to: layer id | toName: layer name, mode?: \"replace\" | \"append\" (default replace), points?: [[shape, node]], whole?: bool} copies the paths and components of layer `from` into layer `to` of each glyph, as one undo step. A name stands for each glyph's first layer of that name that is not a master layer, or for the master layer of the master called so. replace removes the paths and components `to` had (its images and other shapes stay); append adds the copies after them. With `points` and no `mode`, only the places of these points are copied, and whether each is smooth; a glyph whose layers do not have the same points in those shapes is skipped. Without `points`, the advance width comes along with a drawing that goes where nothing is drawn yet (an image does not count); where something is drawn in `to`, its width stays, and a glyph whose two widths differ is listed in `widthKept`. Where nothing is drawn in `from`, the width stays and nothing is said. Anchors, vertical metrics and the background are not copied. With `whole`, which goes neither with `points` nor with append, the layer `to` also gets the width, the anchors and the hints (serifs included) of `from`, and a glyph with nothing drawn in `from` is skipped. A glyph without both layers, and a locked glyph the copy would change, is skipped and listed; when no glyph has both layers the command fails → {copied: [names], skipped: [{glyph, reason}], widthKept?: [names]}",
             has_doc,
             copy_layer_to_layer
         )
@@ -545,12 +545,13 @@ fn copy_layer_to_layer(s: &mut Session, p: &Value) -> Result<Value> {
 
     let data = s.glyph_data()?;
     let mut copies = Copies::new(font, font, &data);
-    // Each glyph with the id of the layer that takes the shapes, and the width and anchors that layer gets.
-    let mut plan: Vec<(String, String, Vec<Shape>, f64, Vec<Anchor>)> = Vec::new();
+    // Each glyph with the id of the layer that takes the shapes, and the width, anchors and hints that layer gets.
+    let mut plan: Vec<(String, String, Vec<Shape>, f64, Vec<Anchor>, Vec<Hint>)> = Vec::new();
     let mut width_kept: Vec<String> = Vec::new();
     let mut skipped = Vec::new();
     let mut any_locked = false;
     let mut unlike = false;
+    let mut undrawn = false;
     for name in &names {
         let Some(g) = font.glyph(name) else { continue };
         let (Some(src), Some(dst)) = (from.find(font, g), to.find(font, g)) else {
@@ -563,6 +564,7 @@ fn copy_layer_to_layer(s: &mut Session, p: &Value) -> Result<Value> {
             continue;
         }
         if whole && !is_drawn(src) {
+            undrawn = true;
             skipped.push(json!({"glyph": name, "reason": format!("nothing is drawn in layer `{}`", from.text())}));
             continue;
         }
@@ -587,7 +589,9 @@ fn copy_layer_to_layer(s: &mut Session, p: &Value) -> Result<Value> {
         // The width belongs to a drawing: it comes with one that goes where there is none.
         let width = if whole || (points.is_none() && is_drawn(src) && !is_drawn(dst)) { src.width } else { dst.width };
         let anchors = if whole { src.anchors.clone() } else { dst.anchors.clone() };
-        if g.info.locked && (shapes != dst.shapes || width != dst.width || anchors != dst.anchors) {
+        // Serifs and the other hints belong to the drawing they sit on.
+        let hints = if whole { src.info.hints.clone() } else { dst.info.hints.clone() };
+        if g.info.locked && (shapes != dst.shapes || width != dst.width || anchors != dst.anchors || hints != dst.info.hints) {
             skipped.push(locked_entry(name));
             any_locked = true;
             continue;
@@ -595,21 +599,24 @@ fn copy_layer_to_layer(s: &mut Session, p: &Value) -> Result<Value> {
         if points.is_none() && is_drawn(src) && width != src.width {
             width_kept.push(name.clone());
         }
-        plan.push((name.clone(), dst.id.clone(), shapes, width, anchors));
+        plan.push((name.clone(), dst.id.clone(), shapes, width, anchors, hints));
     }
     if plan.is_empty() && !any_locked && unlike {
         return Err(p.bad("`points`: the two layers have other points in these shapes"));
+    }
+    if plan.is_empty() && !any_locked && undrawn {
+        return Err(p.bad(format!("nothing is drawn in layer `{}`", from.text())));
     }
     if plan.is_empty() && !any_locked {
         return Err(p.bad(format!("no glyph has both layer `{}` and layer `{}`", from.text(), to.text())));
     }
     let copied: Vec<String> = plan.iter().map(|(n, ..)| n.clone()).collect();
     s.edit("Copy Layer to Layer", |font| {
-        for (name, to, shapes, width, anchors) in plan {
+        for (name, to, shapes, width, anchors, hints) in plan {
             let mut g = font.glyph_mut(&name)?;
             let layer =
                 g.layers.iter_mut().find(|l| l.id == to).ok_or_else(|| EngineError::Internal(format!("layer `{to}` of `{name}` vanished")))?;
-            (layer.shapes, layer.width, layer.anchors) = (shapes, width, anchors);
+            (layer.shapes, layer.width, layer.anchors, layer.info.hints) = (shapes, width, anchors, hints);
         }
         Ok(())
     })?;
