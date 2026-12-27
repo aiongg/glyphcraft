@@ -124,7 +124,7 @@ impl Part for Layers {
                 && let Some(layer) = here.layer(here.open)
             {
                 let _ = Heading::new("Shapes in the letter")
-                    .count(layer.shapes.len())
+                    .count(layer.shapes.len() + usize::from(layer.info.image.is_some()))
                     .show(ui, |ui| shapes::show(ui, cx, here, &mut self.dragged, &self.menu));
             }
         });
