@@ -139,6 +139,35 @@ fn add_instance_for_each_master_places_one_instance_on_every_master() {
 }
 
 #[test]
+fn an_instance_for_a_master_has_the_classes_of_its_place() {
+    let mut f = font(&thin_bold()).clone();
+    f.axes.edit().push(Axis { name: "Width".into(), tag: "wdth".into(), ..Default::default() });
+    let ends = [("Thin", [20.0, 60.0], 100.0, 3.0), ("Bold", [200.0, 90.0], 800.0, 5.0)];
+    for (master, (_, place, ..)) in Arc::make_mut(&mut f.masters).iter_mut().zip(ends) {
+        master.location = PerAxis::as_read(place.to_vec());
+    }
+    let class = |number| Some(StyleClass::Number(number));
+    let stated = ends.map(|(name, place, weight, width)| Instance {
+        name: name.into(),
+        location: PerAxis::as_read(place.to_vec()),
+        weight_class: class(weight),
+        width_class: class(width),
+        ..Instance::default()
+    });
+    *Arc::make_mut(&mut f.instances) = stated.into();
+    let mut s = Session::new();
+    s.add_document(f, None).unwrap();
+
+    run(&mut s, "font.instance.addForEachMaster", json!({}));
+    let classes: Vec<_> = font(&s).instances.iter().map(|i| (i.name.as_str(), i.weight_class.clone(), i.width_class.clone())).collect();
+    for name in ["Thin", "Bold"] {
+        let same: Vec<_> = classes.iter().filter(|(of, ..)| *of == name).collect();
+        assert_eq!(same.len(), 2);
+        assert_eq!(same[0], same[1]);
+    }
+}
+
+#[test]
 fn instance_as_master_matches_the_handbook_thin_regular_bold_example() {
     let mut s = thin_bold();
     let opts = InterpOptions::default();

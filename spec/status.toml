@@ -213,7 +213,7 @@
 "11.8" = { engine = "partial", window = "none", old_window = "none", missing = "Vertical export and column order open" }
 "11.9" = { engine = "partial", window = "partial", old_window = "none", missing = "A tab holds one text: no name, no several lines. Window: not kept in the font" }
 
-"12.1.1" = { engine = "partial", window = "partial", old_window = "mostly", missing = "Commands only show and hide panels, they don't place them. Window: arrangement is kept; pulling out works; grouping and docking by drag never tried" }
+"12.1.1" = { engine = "partial", window = "mostly", old_window = "mostly", missing = "Commands only show and hide panels, they don't place them. Window: tried only on Linux with X11" }
 "12.1.2" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Window: Numbers at Letter doesn't put the bar under the open letter" }
 "12.1.3" = { engine = "complete", window = "mostly", old_window = "complete", missing = "No other key for keyboards without a backslash" }
 "12.1.4" = { engine = "partial", window = "mostly", old_window = "partial", missing = "Tried only on Linux with X11" }
@@ -222,7 +222,7 @@
 "12.1.7" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Window: History goes back to a step and marks the saved one; no earlier versions" }
 "12.1.8" = { engine = "none", window = "none", old_window = "none", missing = "Tools can't be moved, added or removed" }
 "12.2.1" = { engine = "partial", window = "none", old_window = "partial", missing = "No DesignCraft key set" }
-"12.2.2" = { engine = "complete", window = "partial", old_window = "mostly", missing = "No setting; only as the app is started" }
+"12.2.2" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: no Settings window yet" }
 "12.2.3" = { engine = "partial", window = "none", old_window = "none", missing = "No translation comes with the app" }
 "12.2.4" = { engine = "partial", window = "none", old_window = "partial", missing = "No colors for fill and grid" }
 "12.2.5" = { engine = "partial", window = "none", old_window = "partial", missing = "No handbook in the app" }
@@ -244,7 +244,7 @@
 "13.3.2" = { engine = "partial", window = "none", old_window = "partial", missing = "Never tried on a phone" }
 "13.3.3" = { engine = "partial", window = "none", old_window = "partial", missing = "The page links to font files instead of holding the font" }
 
-"14.1.1" = { engine = "mostly", window = "none", old_window = "mostly", missing = "New fonts have no figures or punctuation" }
+"14.1.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "New fonts have no figures or punctuation" }
 "14.1.2" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Opening a finished font doesn't say what was lost" }
 "14.1.3" = { engine = "mostly", window = "mostly", old_window = "mostly" }
 "14.1.4" = { engine = "mostly", window = "partial", old_window = "partial", missing = "No versions are kept until you switch it on; the window has only Revert" }
@@ -295,7 +295,7 @@
 "18.2" = { window = "mostly", missing = "Sidebar: Components and the app's own filters; review ring; dialogs it opens" }
 
 "19.1.1" = { window = "mostly", missing = "Never tried on Windows" }
-"19.1.2" = { window = "mostly", missing = "Moving tabs by dragging never tried" }
+"19.1.2" = { window = "mostly", missing = "Tried only on Linux" }
 "19.1.3" = { window = "mostly", missing = "No component, background or older version in the path" }
 "19.1.4" = { window = "partial", missing = "The keys held while drawing not tried, except ⇧ with the Pen" }
 "19.1.5" = { window = "mostly", missing = "Several of its panels aren't built" }
@@ -372,7 +372,7 @@
 "22.2.6" = { window = "none" }
 "22.2.7" = { window = "none" }
 "22.2.8" = { window = "mostly", missing = "Tried only on Linux and once on a Mac" }
-"22.2.9" = { window = "partial", missing = "Tried only with Layers, on Linux; where it stood is not remembered" }
+"22.2.9" = { window = "mostly", missing = "Tried only with Layers, on Linux; where it stood is not remembered" }
 "22.2.10" = { window = "none" }
 "22.2.11" = { window = "none" }
 "22.2.12" = { window = "none" }
@@ -414,7 +414,7 @@
 "23.4.6" = { window = "mostly", missing = "⌘V has no effect in Font Info yet" }
 "23.4.7" = { window = "mostly", missing = "Its height was not looked at after the last repair" }
 "23.4.8" = { window = "none", missing = "No engine command takes the pairs of a kern feature" }
-"23.5.1" = { window = "none" }
+"23.5.1" = { window = "mostly", missing = "Names in scripts the app has no letters for are left out" }
 "23.5.2" = { window = "none" }
 "23.5.3" = { window = "partial", missing = "Only Open and Save As; never tried with the real file windows" }
 "23.5.4" = { window = "complete" }
@@ -449,8 +449,8 @@
 "24.6" = { window = "none" }
 "24.7" = { window = "partial", missing = "Red bar and one sentence over the letter; nothing in the preview strip" }
 "24.8" = { window = "none" }
-"24.9" = { window = "partial", missing = "No setting; the drawing area can't stay light" }
-"24.10" = { window = "partial", missing = "Only the font name gives way; panels don't become icons" }
+"24.9" = { window = "mostly", missing = "The settings count, but the Settings window isn't built; light or dark by the setting not tried" }
+"24.10" = { window = "mostly", missing = "Never tried with many masters or tabs" }
 "24.11" = { window = "mostly", missing = "No other key for keyboards without a backslash" }
 "24.12" = { window = "none" }
 "24.13" = { window = "partial", missing = "Never tried on Windows" }

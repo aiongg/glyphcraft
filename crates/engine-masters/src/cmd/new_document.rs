@@ -8,6 +8,7 @@
 
 use std::collections::HashSet;
 
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::glyphdata::sets::{self, GlyphSet, Language};
 use glyphcraft_model::{Font, Glyph, GlyphTable, MAX_GLYPHS, insert_by_sort_key};
 use serde::{Deserialize, Serialize};
@@ -38,6 +39,16 @@ pub struct Pick {
     pub glyph_sets: Option<Vec<String>>,
 }
 
+/// All that was chosen for a new font.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+struct Choice {
+    #[serde(default)]
+    scripts: Vec<Pick>,
+    /// Each as `script/id`.
+    #[serde(default)]
+    languages: Vec<String>,
+}
+
 pub fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
@@ -48,6 +59,15 @@ pub fn specs() -> Vec<CommandSpec> {
             "{scripts?: [{script, glyphSets?: [ids]}], languages?: [ids], text?: string, familyName?: string} a new untitled font with one Regular master, its .notdef, and an empty glyph for every glyph of the chosen glyph sets, for the letters, marks, figures and punctuation of the languages (settings.listLanguages names them) and for every item of text, which takes names, characters, uniXXXX and ranges as glyph.addGlyphs does; each glyph once, named and encoded through the glyph data and placed in the default sort order. Scripts are glyph data script ids (latin, cyrillic, greek, arabic); glyph set ids look like latin-core, language ids like latin/de, script and id. A script without glyphSets takes its default sets; a call without scripts, languages and text repeats the last picks, which are kept in the user settings, leaving out scripts and sets that no longer exist. An unknown script or set is refused with the valid ids → {title, glyphs, sets: [ids], skipped: [{glyph, reason}]}",
             always,
             new_from_glyph_sets
+        ),
+        cmd!(
+            query "file.newFontGlyphs",
+            "Count New Font Glyphs",
+            [],
+            None,
+            "{scripts?: [{script, glyphSets?: [ids]}], languages?: [ids], text?: string} how many glyphs file.newFromGlyphSets makes of the same choice, .notdef included; 0 for no choice → {glyphs}",
+            always,
+            new_font_glyphs
         ),
         cmd!(
             query "glyphData.glyphSets",
@@ -87,7 +107,10 @@ fn glyph_sets(s: &mut Session, v: &Value) -> Result<Value> {
             json!({ "script": script, "name": data.script_display_name(script), "sets": sets })
         })
         .collect();
-    Ok(json!({ "scripts": out, "picks": picks }))
+    // A stored choice that cannot be read counts as none.
+    let last =
+        s.settings().reserved::<Choice>(Reserved::NewFont).ok().flatten().map(|last| Choice { scripts: known_picks(builtin, last.scripts), ..last });
+    Ok(json!({ "scripts": out, "picks": picks, "last": last }))
 }
 
 /// The script the chooser starts with when nothing was picked before.
@@ -222,6 +245,28 @@ fn chosen_languages(s: &Session, p: &Params, keys: &[&str]) -> Result<Vec<Langua
     Ok(out)
 }
 
+/// The letters of all that was chosen; one that two of them need stands there twice.
+fn wanted_letters(p: &Params, data: &GlyphData, sets: &[&GlyphSet], languages: &[Language], text: Option<&str>) -> Result<Vec<Letter>> {
+    let mut wanted: Vec<Letter> = sets.iter().flat_map(|set| ready_letters::of_set(data, set)).collect();
+    wanted.extend(languages.iter().flat_map(|l| ready_letters::of_language(data, l)));
+    if let Some(text) = text {
+        wanted.extend(ready_letters::of_text(data, text).map_err(|e| p.bad(format!("`text`: {e}")))?);
+    }
+    Ok(wanted)
+}
+
+fn new_font_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("file.newFontGlyphs", v)?;
+    let builtin = sets::builtin().map_err(|e| EngineError::Internal(e.to_string()))?;
+    let picks = p.get("scripts").map(|v| parse_picks(&p, v)).transpose()?.unwrap_or_default();
+    let chosen = if picks.is_empty() { Vec::new() } else { chosen(&p, builtin, &picks)? };
+    let languages = chosen_languages(s, &p, &p.opt_strings("languages")?.unwrap_or_default())?;
+    let data = s.glyph_data_without_document()?;
+    let letters = ready_letters::once(wanted_letters(&p, &data, &chosen, &languages, p.opt_str("text")?)?);
+    let drawn = letters.iter().filter(|letter| letter.name != ".notdef").count();
+    Ok(json!({ "glyphs": if drawn == 0 { 0 } else { drawn.saturating_add(1) } }))
+}
+
 fn new_from_glyph_sets(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("file.newFromGlyphSets", v)?;
     let family = p.opt_str("familyName")?.unwrap_or("Untitled");
@@ -260,12 +305,7 @@ fn new_from_glyph_sets(s: &mut Session, v: &Value) -> Result<Value> {
             skipped.push(json!({"glyph": glyph, "reason": reason}));
         }
     };
-    let mut wanted: Vec<Letter> = chosen.iter().flat_map(|set| ready_letters::of_set(&data, set)).collect();
-    wanted.extend(languages.iter().flat_map(|l| ready_letters::of_language(&data, l)));
-    if let Some(text) = text {
-        wanted.extend(ready_letters::of_text(&data, text).map_err(|e| p.bad(format!("`text`: {e}")))?);
-    }
-    for Letter { name, code } in wanted {
+    for Letter { name, code } in wanted_letters(&p, &data, &chosen, &languages, text)? {
         if names.contains(&name) {
             continue;
         }
@@ -299,6 +339,8 @@ fn new_from_glyph_sets(s: &mut Session, v: &Value) -> Result<Value> {
     if !picks.is_empty() {
         s.settings_mut().set_reserved(Reserved::ChooserPicks, &picks)?;
     }
+    let languages = languages.iter().map(|l| format!("{}/{}", l.script, l.id)).collect();
+    s.settings_mut().set_reserved(Reserved::NewFont, &Choice { scripts: picks, languages })?;
     let title = s.doc()?.title.clone();
     let ids: Vec<&str> = chosen.iter().map(|g| g.id.as_str()).collect();
     Ok(json!({ "title": title, "glyphs": count, "sets": ids, "skipped": skipped }))
