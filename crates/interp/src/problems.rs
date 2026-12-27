@@ -295,7 +295,14 @@ fn extrapolated(font: &Font, out: &mut Vec<Problem>) {
     if font.masters.len() < 2 || crate::params::ignores_out_of_bounds(font) {
         return;
     }
-    let exported: Vec<usize> = font.instances.iter().enumerate().take(MAX_INSTANCES).filter(|(_, i)| i.exports).map(|(i, _)| i).collect();
+    let exported: Vec<usize> = font
+        .instances
+        .iter()
+        .enumerate()
+        .take(MAX_INSTANCES)
+        .filter(|(_, i)| i.exports && (i.kind.is_some() || i.makes_static_font()))
+        .map(|(i, _)| i)
+        .collect();
     for (&i, beyond) in exported.iter().zip(instances_beyond_masters(font, &exported)) {
         let Some(&first) = beyond.first() else { continue };
         let names: Vec<&str> = beyond.iter().filter_map(|&k| font.axes.get(k)).map(|a| a.name.as_str()).collect();
@@ -308,23 +315,30 @@ fn extrapolated(font: &Font, out: &mut Vec<Problem>) {
     }
 }
 
-/// The exported instances that repeat an earlier one's family, name and location.
+/// The exported instances that repeat an earlier one's family, name and location. One for the static fonts and one for
+/// the variable fonts repeat nothing: no font has both.
 fn duplicate_instances(font: &Font, out: &mut Vec<Problem>) {
     let axes = font.axes.len();
-    let mut firsts: HashMap<(&str, &str, Vec<i64>), usize> = HashMap::new();
+    let mut firsts: HashMap<(&str, &str, Vec<i64>, bool), usize> = HashMap::new();
     for (i, inst) in font.instances.iter().enumerate().take(MAX_INSTANCES) {
         if out.len() >= MAX_PROBLEMS {
             return;
         }
-        if !inst.exports || inst.kind.as_deref() == Some("variable") {
+        let made = [(false, inst.makes_static_font()), (true, inst.is_named_in_variable_fonts())];
+        if !made.iter().any(|(_, is)| *is) {
             continue;
         }
         let name = if inst.name.is_empty() { inst.properties.value("styleNames").unwrap_or("") } else { &inst.name };
         let family = inst.properties.value("familyNames").or_else(|| inst.params.get("familyName").and_then(|v| v.as_str()));
         // Millionths of a unit; a cast of a float saturates.
-        let place = (0..axes).map(|k| (inst.location.design(&font.axes, k) * 1e6).round() as i64).collect();
-        let first = *firsts.entry((family.unwrap_or(&font.family_name), name, place)).or_insert(i);
-        if first != i {
+        let place: Vec<i64> = (0..axes).map(|k| (inst.location.design(&font.axes, k) * 1e6).round() as i64).collect();
+        let family = family.unwrap_or(&font.family_name);
+        let mut repeated = None;
+        for (variable, _) in made.into_iter().filter(|(_, is)| *is) {
+            let first = *firsts.entry((family, name, place.clone(), variable)).or_insert(i);
+            repeated = repeated.or((first != i).then_some(first));
+        }
+        if let Some(first) = repeated {
             let message = format!("The instance {name} is exported twice at the same location.");
             out.push(Problem::new(DUPLICATE_INSTANCE, message).instances(vec![first, i]));
         }

@@ -531,6 +531,8 @@ fn set_places(s: &mut Session, v: &Value) -> Result<Value> {
             instance.location = font.axes.at(place);
             changed.push(i);
         }
+        // The names of the places go with the styles.
+        glyphcraft_model::particles::move_places(font, &tag, |v| Ok(moved(&moves, v).unwrap_or(v)))?;
         Ok(changed)
     })?;
     Ok(json!({ "axis": tag, "instances": changed, "mapping": mapping }))

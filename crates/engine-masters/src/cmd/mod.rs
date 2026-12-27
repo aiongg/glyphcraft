@@ -26,6 +26,7 @@ pub mod match_causes;
 pub mod math_base;
 pub mod merged_layers;
 pub mod metric_defs;
+pub mod name_particles;
 pub mod new_document;
 pub mod numbers;
 pub mod scale_upm;

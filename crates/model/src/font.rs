@@ -15,7 +15,7 @@ use crate::features::{Features, Group};
 use crate::glyph::{Component, Glyph, Layer, Path, Shape};
 use crate::glyph_info::check_glyph_info;
 use crate::ids::{AxisId, MetricId, NumberId, ShapeId, StemId, StyleId};
-use crate::info::{Params, Properties, UserData};
+use crate::info::{Params, Properties, UserData, param_flag};
 use crate::kerning::Kerning;
 use crate::layer_info::check_layer_info;
 use crate::per_axis::{Keyed, PerAxis};
@@ -474,6 +474,42 @@ pub struct Instance {
     pub style_map_stated: Option<StyleMapStated>,
     #[serde(default, skip_serializing_if = "Extra::is_empty")]
     pub extra: Extra,
+}
+
+/// The parameter that keeps a static instance out of the static fonts when it is off.
+pub const EXPORT_AS_STATIC: &str = "Export as Static Font";
+/// The parameter that keeps a static instance out of the variable fonts when it is off.
+pub const INCLUDE_IN_VARIABLE: &str = "Include in Variable Font";
+
+impl Instance {
+    /// Whether the export of all styles makes a static font of this entry: it is an active static instance, and
+    /// [`EXPORT_AS_STATIC`] is not off.
+    pub fn makes_static_font(&self) -> bool {
+        self.exports && self.kind.is_none() && self.allows(EXPORT_AS_STATIC)
+    }
+
+    /// Whether the variable fonts name this entry: it is an active static instance, and [`INCLUDE_IN_VARIABLE`] is
+    /// not off.
+    pub fn is_named_in_variable_fonts(&self) -> bool {
+        self.exports && self.kind.is_none() && self.allows(INCLUDE_IN_VARIABLE)
+    }
+
+    /// Whether the yes-or-no parameter `name` is on, as it is when absent or not readable.
+    pub fn allows(&self, name: &str) -> bool {
+        self.params.get(name).and_then(param_flag).unwrap_or(true)
+    }
+
+    /// Turns the yes-or-no parameter `name`, which is on when absent, on or off.
+    pub fn set_allowed(&mut self, name: &str, on: bool) {
+        if self.allows(name) == on {
+            return;
+        }
+        if on {
+            self.params.remove(name);
+        } else {
+            self.params.set(name, glyphcraft_plist::Value::Number(glyphcraft_plist::Number::int(0)));
+        }
+    }
 }
 
 impl PartialEq for Instance {

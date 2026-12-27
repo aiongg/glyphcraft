@@ -439,7 +439,7 @@ const INSTANCE_NAME_KEYS: [&str; 6] =
 /// `font` with the text tokens in the names of its static instances that `fvar` and `STAT` read
 /// expanded, each as the instance's own export expands them: a number or a glyph's width is the one at
 /// the instance. The names of an instance that cannot be made keep their tokens, with a warning. `fvar` and `STAT` read
-/// only instances that are exported.
+/// only instances that the variable fonts name.
 pub fn with_instance_names<'a>(font: &'a Font, warnings: &mut Vec<String>) -> Cow<'a, Font> {
     let reads = |key: &str| INSTANCE_NAME_KEYS.contains(&key);
     let holds = |i: &Instance| {
@@ -452,7 +452,7 @@ pub fn with_instance_names<'a>(font: &'a Font, warnings: &mut Vec<String>) -> Co
             || i.params.0.iter().any(|p| reads(&p.name) && p.value.as_str().is_some_and(has_tokens))
     };
     let picked: Vec<usize> =
-        font.instances.iter().enumerate().filter(|(_, i)| i.kind.is_none() && i.exports && holds(i)).map(|(index, _)| index).collect();
+        font.instances.iter().enumerate().filter(|(_, i)| i.is_named_in_variable_fonts() && holds(i)).map(|(index, _)| index).collect();
     if picked.is_empty() {
         return Cow::Borrowed(font);
     }

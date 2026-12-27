@@ -17,14 +17,14 @@ use std::path::Path;
 use std::sync::Arc;
 
 use glyphcraft_compile::automatic::AutomaticCode;
-use glyphcraft_compile::{CompileError, Options, information};
+use glyphcraft_compile::{CompileError, Flavour, Options, information};
 use glyphcraft_features::EntryDiagnostic;
 use glyphcraft_interp::InterpError;
 use glyphcraft_model::glyphdata::{GlyphData, validate};
 use glyphcraft_model::{Font, Target};
 use serde_json::{Value, json};
 
-use super::compile::{self, Dest, FontSource, Job, Report, Request, Sink};
+use super::compile::{self, Container, Dest, FontSource, Job, Report, Request, Sink};
 use super::features_check::{CheckContext, compile_entries};
 use super::features_compile::Entries;
 use super::features_targets::{CheckTarget, check_targets};
@@ -37,6 +37,8 @@ const MAX_JOBS: usize = 64;
 /// Most jobs of one document looked at to list what else stops an export that failed, which the
 /// person waits for.
 const MAX_REFUSAL_JOBS: usize = 8;
+/// Most fonts whose files the error of a refused export names.
+const MAX_PLANNED_FONTS: usize = 1_000;
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![cmd!(
@@ -98,6 +100,9 @@ pub(super) enum Build<'a> {
     Variable {
         settings: &'a [Option<usize>],
         dest: &'a Dest,
+        /// The files each font is written as, where its setting does not say otherwise.
+        flavours: &'a [Flavour],
+        containers: &'a [Container],
     },
 }
 
@@ -168,7 +173,7 @@ impl Subject<'_> {
                 }
                 Ok(Checked { skipped: report.skipped, warnings: report.warnings, files: report.planned })
             }
-            Build::Variable { settings, dest } => {
+            Build::Variable { settings, dest, .. } => {
                 let mut warnings = Vec::new();
                 let (mut skipped, mut files) = (Vec::new(), 0usize);
                 let mut folds = crate::astray::Folds::default();
@@ -214,6 +219,59 @@ impl Subject<'_> {
                     warnings.push(not_all_checked(limit, settings.len()));
                 }
                 Ok(Checked { skipped, warnings, files })
+            }
+        }
+    }
+
+    /// The files the export would write, each font as `{instance, source, files: [{name, container}], document,
+    /// documentId?, destination?}`: of the first `limit` fonts whose names can be made.
+    fn planned(&self, limit: usize) -> Vec<Value> {
+        let entry = |label: &str, source: &str, dest: &Dest, files: Vec<Value>| {
+            let mut out = json!({ "instance": label, "source": source, "files": files, "document": self.title });
+            if let Some(out) = out.as_object_mut() {
+                if let Some(id) = self.id {
+                    out.insert("documentId".into(), json!(id));
+                }
+                match dest {
+                    Dest::Memory => {}
+                    Dest::Folder(folder) => {
+                        out.insert("destination".into(), json!(compile::absolute(folder).to_string_lossy()));
+                    }
+                    Dest::File(file) => {
+                        out.insert("path".into(), json!(compile::absolute(file).to_string_lossy()));
+                    }
+                }
+            }
+            out
+        };
+        match &self.build {
+            Build::Static { jobs, req } => jobs
+                .iter()
+                .take(limit)
+                .filter_map(|job| Some(entry(&job.label, job.source, &req.dest, compile::unbuilt_files(self.font, job, req, self.title)?)))
+                .collect(),
+            Build::Variable { settings, dest, flavours, containers } => {
+                let named = |setting: Option<usize>| {
+                    let label = setting.and_then(|i| self.font.instances.get(i)).map_or("default", |i| i.name.as_str());
+                    let stem = glyphcraft_compile::var::names::variable_names(self.font, setting).ok()?.file_stem;
+                    let folder = crate::export_steps::setting_folder(self.font, setting).ok()?.filter(|_| !matches!(dest, Dest::File(_)));
+                    let containers = crate::export_steps::setting_containers(self.font, setting, containers, &mut Vec::new());
+                    let mut files = Vec::with_capacity(flavours.len().saturating_mul(containers.len()));
+                    for &flavour in *flavours {
+                        for container in &containers {
+                            let mut name = format!("{stem}.{}", container.extension(flavour));
+                            if flavours.len() > 1 {
+                                name = format!("{}/{name}", Container::Plain.extension(flavour));
+                            }
+                            if let Some(folder) = &folder {
+                                name = crate::export_steps::in_folder(folder, &name);
+                            }
+                            files.push(json!({ "name": name, "container": container.name() }));
+                        }
+                    }
+                    Some(entry(label, "variable", dest, files))
+                };
+                settings.iter().take(limit).filter_map(|&setting| named(setting)).collect()
             }
         }
     }
@@ -344,18 +402,32 @@ pub(super) fn refusal(subjects: &[Subject<'_>], cause: Option<EngineError>) -> E
         Some(e) if found.list.len() <= 1 => e.to_string(),
         _ => found.message(),
     };
-    EngineError::Problems { message, data: Box::new(Value::Object(found.json())) }
+    with_planned(EngineError::Problems { message, data: Box::new(Value::Object(found.json())) }, subjects)
+}
+
+/// `e` with the files the export of `subjects` would have written as `planned` in its data.
+fn with_planned(mut e: EngineError, subjects: &[Subject<'_>]) -> EngineError {
+    if let EngineError::Problems { data, .. } = &mut e
+        && let Some(data) = data.as_object_mut()
+    {
+        let mut planned = Vec::new();
+        for subject in subjects {
+            planned.extend(subject.planned(MAX_PLANNED_FONTS.saturating_sub(planned.len())));
+        }
+        data.insert("planned".into(), json!(planned));
+    }
+    e
 }
 
 /// The error of an export of `subjects` that wrote nothing. Where a code point on two glyphs kept fonts from being made, it
 /// lists everything that stops the export, as [`refusal`] does; else why each font was skipped.
 pub(super) fn nothing_written(subjects: &[Subject<'_>], skipped: &[Value]) -> EngineError {
     if !skipped.iter().any(compile::shares_a_code) {
-        return nothing_built(skipped);
+        return with_planned(nothing_built(skipped), subjects);
     }
     match refusal(subjects, None) {
         // The check looks at the first fonts only.
-        EngineError::Problems { message, .. } if message.is_empty() => nothing_built(skipped),
+        EngineError::Problems { message, .. } if message.is_empty() => with_planned(nothing_built(skipped), subjects),
         e => e,
     }
 }
@@ -400,8 +472,15 @@ fn export_check(s: &mut Session, v: &Value) -> Result<Value> {
             let font = chosen.as_ref().unwrap_or(&doc.font);
             let settings = compile::picked_settings(&p, font)?;
             let dest = Dest::read(&p)?;
-            let mut checked =
-                Subject { font, ..subject(s, doc, Build::Variable { settings: &settings, dest: &dest })? }.check(&mut found, MAX_JOBS)?;
+            let mut checked = Subject {
+                font,
+                ..subject(
+                    s,
+                    doc,
+                    Build::Variable { settings: &settings, dest: &dest, flavours: &[Flavour::TrueType], containers: &[Container::Plain] },
+                )?
+            }
+            .check(&mut found, MAX_JOBS)?;
             checked.warnings.extend(idle_parameters(doc, &*s.glyph_data()?, settings.iter().map(|i| information::Build::Variable(*i)))?);
             checked
         }

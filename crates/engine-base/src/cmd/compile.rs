@@ -209,7 +209,7 @@ pub fn jobs_noting(font: &Font, pick: &Pick, masters: bool, p: &Params, skipped:
                 let m = font.default_master()?;
                 jobs.push(Job { label: m.name.clone(), source: "default", target: Target::Master(m.id.clone()) });
             }
-            for (i, inst) in statics.into_iter().filter(|(_, inst)| inst.exports) {
+            for (i, inst) in statics.into_iter().filter(|(_, inst)| inst.makes_static_font()) {
                 jobs.push(Job { label: instance_label(i, &inst.name), source: "instance", target: Target::Instance(i) });
             }
         }
@@ -237,7 +237,7 @@ pub fn jobs_noting(font: &Font, pick: &Pick, masters: bool, p: &Params, skipped:
             }
         }
         Pick::Pattern(pattern) => {
-            for (i, inst) in font.instances.iter().enumerate().filter(|(_, i)| i.kind.is_none() && i.exports) {
+            for (i, inst) in font.instances.iter().enumerate().filter(|(_, i)| i.makes_static_font()) {
                 if super::compile_select::instance_matches(font, i, inst, pattern) {
                     jobs.push(Job { label: instance_label(i, &inst.name), source: "instance", target: Target::Instance(i) });
                 }

@@ -385,8 +385,7 @@ fn list_fd_dicts(s: &mut Session, p: &Value) -> Result<Value> {
     for master in &masters {
         lists.add(&p, font, master, &format!("master `{master}`"), &[("master", json!(master))])?;
     }
-    let exported: Vec<usize> =
-        font.instances.iter().enumerate().filter(|(_, i)| all && i.kind.is_none() && i.exports).map(|(index, _)| index).collect();
+    let exported: Vec<usize> = font.instances.iter().enumerate().filter(|(_, i)| all && i.makes_static_font()).map(|(index, _)| index).collect();
     let room = MAX_LISTED_NAMES / lists.names.len().max(MIN_LISTED_NAMES);
     if exported.len() > room {
         lists.warnings.push(format!("{room} of the {} instances are listed: more would list over {MAX_LISTED_NAMES} glyph names", exported.len()));

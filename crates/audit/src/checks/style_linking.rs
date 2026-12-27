@@ -47,7 +47,7 @@ fn link_text(inst: &Instance) -> String {
 }
 
 pub(crate) fn recommended_style_linking(ctx: &SourceCtx<'_>, _: &Params<'_>, sink: &mut Sink) {
-    let statics: Vec<&Instance> = ctx.audit.font.instances.iter().filter(|i| i.exports && i.kind.is_none()).take(MAX_INSTANCES).collect();
+    let statics: Vec<&Instance> = ctx.audit.font.instances.iter().filter(|i| i.makes_static_font()).take(MAX_INSTANCES).collect();
     let has = |name: &str| statics.iter().any(|i| same(&i.name, name));
     let links_to = |inst: &Instance, base: &str| inst.link_style.as_deref().is_some_and(|l| same(l, base));
     for inst in &statics {

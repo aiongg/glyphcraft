@@ -222,7 +222,7 @@ pub(super) fn origin_value(font: &Font, i: usize) -> f64 {
     exact.unwrap_or_else(|| glyphcraft_model::axes::origin(font).map_or(0.0, |m| m.location.design(&font.axes, i)))
 }
 
-/// Edits the cross-axis mappings, the ignored audit results, the interpolation curves and the
+/// Edits the cross-axis mappings, the building blocks of style names, the ignored audit results, the interpolation curves and the
 /// component locations. `origin` is the origin's coordinate on the axis ([`origin_value`]).
 /// Returns what the caller should tell the user.
 pub(super) fn edit_tagged_data(font: &mut Font, edit: TagEdit, origin: f64) -> Vec<String> {
@@ -242,6 +242,14 @@ pub(super) fn edit_tagged_data(font: &mut Font, edit: TagEdit, origin: f64) -> V
     if let TagEdit::Rename { tag, to } = edit {
         retag_location_labels(font, tag, to);
     }
+    glyphcraft_model::particles::retag(
+        font,
+        edit.tag(),
+        match edit {
+            TagEdit::Rename { to, .. } => Some(to),
+            TagEdit::Remove { .. } => None,
+        },
+    );
     edit_ignored_results(font, edit);
     edit_glyphs(font, edit);
     notes

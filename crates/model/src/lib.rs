@@ -50,6 +50,7 @@ mod order;
 pub mod paint;
 pub mod param_names;
 pub mod param_tables;
+pub mod particles;
 mod per_axis;
 pub mod pinned;
 mod props_cache;
@@ -80,9 +81,9 @@ pub use designspace_names::rename_in_designspace;
 pub use extra::{Extra, ExtraEntry, Family};
 pub use features::{Features, Group, Snippet};
 pub use font::{
-    AlignmentZone, Axis, AxisLabel, AxisRange, FileStore, Font, FontInfo, GlyphMut, GlyphTable, Guide, Instance, LangName, LocationLabel,
-    MAX_LOCATION_LABELS, Master, MetricDef, MetricValue, NameParts, NumberDef, Settings, Source, SourceFormat, StemDef, StyleClass, StyleMapStated,
-    metric, read_glyphs,
+    AlignmentZone, Axis, AxisLabel, AxisRange, EXPORT_AS_STATIC, FileStore, Font, FontInfo, GlyphMut, GlyphTable, Guide, INCLUDE_IN_VARIABLE,
+    Instance, LangName, LocationLabel, MAX_LOCATION_LABELS, Master, MetricDef, MetricValue, NameParts, NumberDef, Settings, Source, SourceFormat,
+    StemDef, StyleClass, StyleMapStated, metric, read_glyphs,
 };
 pub use glyph::{Anchor, Component, Glyph, Layer, Node, NodeKind, Path, RawShape, Shape, Transform};
 pub use glyph_info::{ColorLabel, GlyphInfo, GlyphInfoBox, MetricsKeys, PartProperty};
