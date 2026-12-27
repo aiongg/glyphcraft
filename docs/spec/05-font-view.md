@@ -609,7 +609,8 @@ Unicode value or note, and has two switches:
 - **Categories**: one entry per category, expandable to subcategories with counts.
 - **Languages**: scripts, expandable to language/subset filters. Only a default short list is shown
   plus any script the font has glyphs for; the plus button opens a checklist
-  (`fontView.setVisibleScripts`).
+  (`fontView.setVisibleScripts`). Single languages and character sets can be chosen too; a script with some of
+  these lists only them (our choice).
 - **Filters**: smart filters, list filters, folders.
 - Custom Categories and Languages entries can come from a `Groups.plist` in the app's Glyphs Info
   folder (format in another chapter).

@@ -58,6 +58,26 @@ fn paste_key() -> Id {
     Id::unique("paste asked")
 }
 
+/// The keys belong to the page unless a field, a list or a slider takes them: a button that was clicked, or that gets the
+/// keyboard back when its menu closes, gives it up. Who goes from one control to the next with Tab keeps it. Once a frame.
+pub fn free_keys(ui: &Ui) {
+    use craft::ui::runtime::overlay;
+    let ctx = ui.ctx();
+    let walks = egui::Id::unique(("glyphcraft.walks-with-tab", ctx.viewport_id()));
+    let (tab, press) = ui.input(|input| (input.key_pressed(egui::Key::Tab), input.pointer.any_pressed()));
+    if tab || press {
+        ctx.data_mut(|data| data.insert_temp(walks, tab));
+    }
+    if ctx.data(|data| data.get_temp(walks)).unwrap_or(false) || ctx.text_edit_focused() || overlay::any_open(ctx, overlay::OpenFilter::Keys) {
+        return;
+    }
+    ctx.memory_mut(|memory| {
+        if let Some(focused) = memory.focused().filter(|_| !memory.focus_lock_filter().is_some_and(|filter| filter.vertical_arrows)) {
+            memory.surrender_focus(focused);
+        }
+    });
+}
+
 /// A button. `true` when it was pressed.
 pub fn button(ui: &mut Ui, label: &str) -> bool {
     Button::new(label.to_owned()).show(ui).clicked()
