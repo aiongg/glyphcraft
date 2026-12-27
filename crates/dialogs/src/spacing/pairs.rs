@@ -1,7 +1,7 @@
 //! Kerning pairs in the lists of the dialogs.
 
 use egui::{Align, Align2, Color32, FontId, Layout, Rect, Ui, UiBuilder, pos2, vec2};
-use glyphcraft_kit::controls::{check, words_in};
+use glyphcraft_kit::controls::{check_box, words_in};
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::letters::fill;
 use glyphcraft_kit::{Cx, Look, gap, size};
@@ -56,12 +56,12 @@ pub fn sides(ui: &Ui, room: Rect, left: &str, right: &str) {
     kern_pairs::side(ui, cell.translate(vec2(half + gap::XS, 0.0)), right);
 }
 
-/// A box to tick at the left of `row`, whose `name` is only for those who can't see the row; says whether it was clicked.
+/// A box to tick at the left of `row`, which shows the `name` itself; says whether it was clicked.
 pub fn tick(ui: &mut Ui, row: Rect, id: impl std::hash::Hash + std::fmt::Debug, name: &str, on: bool) -> bool {
     let place = row.with_max_x(row.left() + TICK);
     let mut cell = ui.new_child(UiBuilder::new().max_rect(place).id_salt(id).layout(Layout::left_to_right(Align::Center)));
     cell.set_clip_rect(place.intersect(ui.clip_rect()));
-    check(&mut cell, name, on).is_some()
+    check_box(&mut cell, name, on).is_some()
 }
 
 /// The height of a row with a change; the room of a pair, of what stands between it before and after, and of the numbers.

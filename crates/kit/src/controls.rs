@@ -221,6 +221,11 @@ pub fn check(ui: &mut Ui, label: &str, on: bool) -> Option<bool> {
     Checkbox::new(Bind::given(on)).label(label.to_owned()).id_salt(label.to_owned()).show(ui).events.committed().copied()
 }
 
+/// A box to tick whose name stands beside it already: it is said under the pointer and to those who can't see it.
+pub fn check_box(ui: &mut Ui, name: &str, on: bool) -> Option<bool> {
+    Checkbox::new(Bind::given(on)).tooltip(name.to_owned()).id_salt(name.to_owned()).show(ui).events.committed().copied()
+}
+
 /// Whether Esc was pressed, for a field of egui's own that has the keys.
 pub fn field_escape(ui: &Ui) -> bool {
     !craft::ui::runtime::keys::escape_places(ui.ctx()).is_empty() || ui.input(|input| input.key_pressed(egui::Key::Escape))
