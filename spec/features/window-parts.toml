@@ -209,6 +209,7 @@ rows = [
   { label = "Right", serves = ["6.1.1", "6.1.2"] },
   { label = "Left group", serves = ["6.2.2"], note = "below the left side" },
   { label = "Right group", serves = ["6.2.2"], note = "below the right side" },
+  { label = "Button in each group field", level = 1, serves = ["6.2.2"], note = "opens the window Kerning Groups on this side, with this group in view" },
   { label = "Unicode", serves = ["10.1.9"], note = "below the width; several with a space" },
 ]
 
@@ -248,6 +249,7 @@ rows = [
   { heading = "Note tool", serves = ["4.3.1"], note = "what the next click adds: *Text*, *Arrow*, *Circle*, *Plus* or *Minus*" },
   { heading = "Every other tool", serves = ["1.3.1", "1.1.1", "1.1.2", "1.1.3", "2.1.4", "2.2.1", "3.3.1", "12.1.5"], note = "no settings, so the fields for a selection are gray: *Select*, *Lasso*, *Pen*, *Pencil*, *Rectangle*, *Ellipse*, *Knife*, *Rotate*, *Scale*, *Measure*, *Hand*, *Zoom*" },
   { heading = "One node", serves = ["1.3.2"], note = "X and Y. The rest is gray" },
+  { heading = "A handle", serves = ["1.3.2"], note = "X and Y; its distance from the node, sideways and up, and its length" },
   { heading = "Several nodes", serves = ["1.3.2", "1.3.4", "2.2.1", "2.2.2", "3.3.1"], note = "X, Y, W, H, angle, align, flip. With two nodes, W and H are their distance" },
   { heading = "One shape", serves = ["2.2.1", "2.2.2", "2.1.2"], note = "everything; combine cuts it out of what it overlaps" },
   { heading = "Several shapes", serves = ["2.2.1", "2.2.2", "2.1.2"], note = "everything, for the group" },
@@ -291,7 +293,8 @@ details = [
   "Other keys stand in the menus and at the tools.",
 ]
 rows = [
-  { label = "Move by 1, 10 or 100", key = "Arrows, ⇧Arrows, ⌘Arrows", at = "letter", serves = ["1.3.2"], note = "one key each" },
+  { label = "Move by 1, 10 or 100", key = "Arrows, ⇧Arrows, ⌘Arrows", at = "letter", serves = ["1.3.2"], note = "one key each; your own steps for ⇧ and ⌘ in Font Info" },
+  { label = "Slide between the handles", key = "⌥←, ⌥→", at = "letter", serves = ["1.3.2"], note = "a smooth node" },
   { label = "Nudge", key = "⌃⌥Arrows", at = "letter", serves = ["1.3.5"], note = "with ⇧ 10, with ⌘ 100" },
   { label = "Next node", key = "Tab", at = "letter", serves = ["1.3.1"], note = "⇧Tab: the one before" },
   { label = "Corner or smooth", key = "Return", at = "letter", serves = ["1.2.1"] },

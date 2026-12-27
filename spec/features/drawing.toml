@@ -128,16 +128,20 @@ details = [
 id = "1.1.8"
 name = "Copy shape"
 what = "Within a letter, or into another letter or master."
-how = ["⌘C › ⌘V", "Or drag with ⌥⇧"]
+how = ["⌘D", "Or ⌘C › ⌘V", "Or drag with ⌥⇧"]
 when = "v1"
 ref = "Glyphs"
 details = [
+  "⌘D duplicates what is selected in the letter. The whole glyph: *Glyph › Duplicate*.",
   "⌘V puts it at the same place, added to what is there.",
   "Only the master you see. The width stays, the sidebearings follow.",
   "⌥⇧ drag copies within the letter. A part of a path becomes an open path.",
   "Anchors and components are copied if selected.",
   "Into a font with other units per em, the size is scaled to match.",
   "*Paste After* adds a copied glyph to the right and widens the letter.",
+]
+open = [
+  ["Where does ⌘D put the copy?", "a little to the right and below, selected, so that it doesn’t cover the original."],
 ]
 
 [[group]]
@@ -356,13 +360,18 @@ when = "v1"
 ref = "Glyphs"
 details = [
   "⇧ while dragging keeps the move level or upright.",
-  "Handles move with their node. With ⌥ only what is selected moves.",
-  "⌥ on a smooth node: it slides between its handles, which stay.",
+  "Handles move with their node. Dragged with ⌥, only what is selected moves.",
+  "⌥← and ⌥→, or a drag with ⌥, slide a smooth node between its handles, which stay.",
   "⌥ drag on a handle changes only its length.",
+  "One handle selected: the control bar shows its position, its distance from the node, sideways and up, and its length.",
   "With several things selected, a typed position or size applies to the group.",
   "Two nodes selected show the distance. Type a new one to change it.",
   "Fields take sums such as `300+50`.",
   "*Path › Move Along Slant*: ↑ and ↓ follow the italic angle of the master.",
+  "Your own steps for ⇧ and ⌘: *Font Info › Font › Arrow Key Steps*, 10 and 100 at the start.",
+]
+open = [
+  ["Do your own steps also count for sidebearings, kerning and number fields?", "yes, wherever an arrow key moves by 10 or 100."],
 ]
 
 [[group.f]]
@@ -596,7 +605,7 @@ open = [
 id = "1.5.2"
 name = "Trace picture"
 what = "Turn a picture into an outline."
-how = "Right-click the picture › *Trace*"
+how = "*Filter › Trace Image…*, or right-click the picture"
 when = "v1"
 ref = "Glyphs"
 fix = "In Glyphs, a 144 dpi picture came out twice as large."

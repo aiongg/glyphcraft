@@ -81,20 +81,22 @@ details = [
   "*Add Instance for Each Master* skips places that already have one.",
   "*Add Instances…* makes a number of evenly spaced instances per axis.",
   "A new instance starts at the first master’s numbers. Glyphs puts it at 0, even outside the masters. *(ours)*",
-  "Set style name, weight class (1 to 1000), width class (1 to 9) and a number for each axis.",
+  "Set style name, weight class, width class and a number for each axis.",
+  "Weight and width class are chosen by name, such as *700: Bold* and *3: Condensed*. A weight from 1 to 1000 can also be typed.",
   "The classes tell other apps how to sort instances. They don’t change the shapes.",
   "A number outside the masters is calculated beyond them, and a message says so. *(ours)*",
   "A wrong entry, such as letters in a number field: a message, and the old value stays.",
   "The small `n` in the list shows each instance and changes at once.",
   "*Active* off: the instance stays in the list and isn’t exported.",
   "Each active instance becomes one font file, and a named style in the variable font.",
+  "*Static Fonts* and *Variable Font*: tick where the instance goes, one of them or both.",
   "*Even Stems* in *Add Instances…*: the stem of n grows by the same number of units from style to style.",
 ]
 open = [
   ["What if two instances have the same style name?", "a message at the name, and export never writes one file over another."],
   ["What does export write for a font without instances?", "one file of the first master, and the Export window says so."],
 ]
-# Left out: manual mixing factors, interpolation of single letters or y only at other weights, ignoring instances outside the masters, static font type setting, instance preview text
+# Left out: manual mixing factors, interpolation of single letters or y only at other weights, ignoring instances outside the masters, instance preview text
 
 [[group.f]]
 id = "9.1.5"
@@ -145,6 +147,22 @@ details = [
   "The variable font keeps the axis but marks it hidden, so other apps show no slider for it.",
 ]
 
+[[group.f]]
+id = "9.1.8"
+name = "Name particles"
+what = "Style names from building blocks, such as *Condensed* and *Bold*."
+how = "Font Info › *Exports › + › Add Name Particles…*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "One name for each place on each axis, such as *Bold* at 700 and *Condensed* at 75.",
+  "The app joins them to the names of the instances: *Condensed Bold*.",
+]
+open = [
+  ["Which particle is left out beside another one?", "the usual one, such as *Regular*: *Condensed*, not *Condensed Regular*."],
+  ["Do the names follow when you change a particle later?", "yes, except a style name you typed yourself."],
+]
+
 [[group]]
 number = "9.2"
 title = "Working with masters"
@@ -159,6 +177,7 @@ ref = "Glyphs"
 details = [
   "⌘1 to ⌘9 follow the order of the masters in Font Info. From six masters on, the buttons become one menu.",
   "Letter, cursor, zoom and selection stay.",
+  "⌥↑ and ⌥↓: previous and next master, also in *View*.",
   "The line you work in changes. Other lines keep theirs, so Regular and Bold can stand below each other.",
   "A click on a master in *Layers* changes only the letter you are editing. The name of its master stands small under it.",
   "Letters selected with the Text tool change alone, whichever way the master is chosen.",
@@ -209,7 +228,7 @@ details = [
 open = [
   ["Should masters that no instance or variable font mixes be compared?", "no, so fonts whose masters differ on purpose stay unmarked."],
 ]
-# Left out: index numbers on every node, a scoring tolerance for matches
+# Left out: a scoring tolerance for matches
 
 [[group.f]]
 id = "9.2.4"
@@ -227,6 +246,7 @@ details = [
   "A missing or extra node is yours to add or delete. The app never does that itself.",
   "A node added with ⌥-click on the outline goes into all masters.",
   "A node that is smooth in all masters can make a corner between them. *Checks* finds it. Right-click it › *Smooth Between Masters*.",
+  "*View › Show Node Numbers* numbers the nodes of each path from its start node.",
 ]
 # Left out: dragging the joining lines to swap shapes (Glyphs doesn’t allow it)
 
@@ -245,8 +265,10 @@ details = [
   "Several axes: one field each. An empty field takes the master’s number.",
   "A number outside the masters, or the place of another drawing, is refused.",
   "Double-click `{500}` to change the number.",
+  "Right-click the row › *Calculate Again*: the shape from the masters as they are now. *Calculate Width Again*: only the width.",
   "An accented letter follows its parts, also between the masters.",
   "In the variable font, letters that use such a component may be written as plain outlines.",
+  "Another layer, such as a kept version, becomes one: right-click its row › *Kind › Between Masters*.",
 ]
 # Left out: switching a drawing off without deleting it, a list of all drawings per letter with their share
 
@@ -267,6 +289,7 @@ details = [
   "In the variable font the switch happens by itself, as an extra glyph. You write no feature code.",
   "The feature that switches is `rvrn`; another can be set in Font Info.",
   "One drawing can have a range and a number between masters at once.",
+  "Another layer becomes one: right-click its row › *Kind › Switch Shape*.",
 ]
 open = [
   ["What if two ranges of one letter overlap?", "a message at the letter, and the narrower range counts."],

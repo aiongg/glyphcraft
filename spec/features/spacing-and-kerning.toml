@@ -155,9 +155,10 @@ details = [
   "Groups count in all masters.",
   "Name: letters, figures, `_`, `.` and `-`. Usually a typical letter, such as `o`.",
   "For many letters: select them in the Glyphs view › type the name once.",
-  "All groups: *Kerning › Groups*. Drag a letter into a group.",
+  "All groups with their glyphs: *Edit › Kerning Groups…*. Drag one or several glyphs onto a group.",
+  "The same window shows the glyphs that have no group on this side.",
   "*View › Show Group Members*: the other letters, pale over the pair.",
-  "Rename: double-click the name in the kerning list. It changes everywhere. *(ours)*",
+  "Rename: double-click the name in the window *Kerning Groups*. It changes everywhere. *(ours)*",
   "In feature code: `@MMK_L_T` for the first letter of a pair, `@MMK_R_o` for the second.",
 ]
 open = [
@@ -169,7 +170,7 @@ open = [
 id = "6.2.3"
 name = "Suggest groups"
 what = "Letters built from the same letter form a group."
-how = "*Kerning › Suggest Groups* › confirm"
+how = "*Edit › Kerning Groups… › Suggest Groups* › confirm"
 when = "v1"
 ref = "ours"
 fix = "In Glyphs, *Auto* made one group per letter in our try."

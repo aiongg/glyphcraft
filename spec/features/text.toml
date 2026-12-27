@@ -58,6 +58,7 @@ details = [
   "In a list, `\\n` starts a new line, `/name` types a glyph, `/Placeholder` the current letter.",
   "A text stays whole: letters the font lacks show pale. *(ours)*",
   "For each language of the font: your own words, in *Settings › Sample Texts*.",
+  "The window can stay open beside your work: pin it, and it doesn’t close after a choice.",
 ]
 # Left out: Kerning pair lists that are stepped through row by row.
 
@@ -72,6 +73,7 @@ details = [
   "The same name field as Find glyph.",
   "With a cursor, the glyph goes in there. With a letter open, it replaces that letter.",
   "Several chosen glyphs go in together.",
+  "The window can stay open beside your work: pin it, and it doesn’t close after a choice.",
   "Features and kerning apply to it as to typed letters.",
   "A double click in the panel *Glyphs* does the same: at the cursor, or in place of the open letter. It adds no tab.",
 ]
