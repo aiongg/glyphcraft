@@ -40,6 +40,37 @@ impl Kerning {
         self.readable_contexts().skip(MAX_KERN_CONTEXTS).map(|(c, _)| c)
     }
 
+    /// Adds the contextual kerning that `from` has in its master `master`, as that of the master `to`.
+    pub fn add_contexts(&mut self, from: &Kerning, master: &str, to: &str) {
+        if from.context.is_empty() {
+            return;
+        }
+        let mut at: HashMap<String, usize> = HashMap::new();
+        for (i, c) in self.context.iter().enumerate() {
+            at.entry(c.context.clone()).or_insert(i);
+        }
+        for c in &from.context {
+            let Some(value) = c.value(master).map(|v| (to.to_string(), v)) else { continue };
+            match at.get(&c.context).and_then(|i| self.context.get_mut(*i)) {
+                Some(known) if known.value(to).is_some() => {}
+                Some(known) => known.values.push(value),
+                None => {
+                    at.insert(c.context.clone(), self.context.len());
+                    self.context.push(KernContext { context: c.context.clone(), values: vec![value] });
+                }
+            }
+        }
+    }
+
+    /// Takes the masters that `gone` picks out of the contextual kerning, and the contexts that only they had.
+    pub fn drop_context_masters(&mut self, gone: impl Fn(&str) -> bool) {
+        self.context.retain_mut(|c| {
+            let had = c.values.len();
+            c.values.retain(|(master, _)| !gone(master));
+            had == c.values.len() || !c.values.is_empty()
+        });
+    }
+
     fn readable_contexts(&self) -> impl Iterator<Item = (&KernContext, KernPattern<'_>)> {
         self.context.iter().filter_map(|c| Some((c, KernPattern::parse(&c.context)?)))
     }

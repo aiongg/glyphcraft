@@ -173,6 +173,7 @@ pub(super) fn merge(mut members: Vec<Member>) -> Result<(Font, Vec<String>)> {
                 table.0.push(glyphcraft_model::MasterKerning { master: id.clone(), firsts: k.firsts.clone() });
             }
         }
+        kerning.add_contexts(pairs, &own.id, &id);
         if m.font.features != font.features {
             warnings.push(format!("the OpenType features of member {} are not kept: the document has those of member {base_face}", m.face));
         }
