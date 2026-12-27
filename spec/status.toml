@@ -230,7 +230,7 @@
 "12.1.3" = { engine = "n/a", window = "complete", old_window = "complete" }
 "12.1.4" = { engine = "n/a", window = "complete", old_window = "partial" }
 "12.1.5" = { engine = "n/a", window = "mostly", old_window = "mostly", missing = "Dragging a frame with the Zoom tool does nothing" }
-"12.1.6" = { engine = "n/a", window = "mostly", old_window = "partial", missing = "Fonts of one collection share their tabs" }
+"12.1.6" = { engine = "n/a", window = "mostly", old_window = "partial", missing = "Not tried: the fonts of one collection each get their own tabs back" }
 "12.1.7" = { engine = "mostly", window = "mostly", old_window = "partial", missing = "Waits for the engine: in a letter the list shows the steps of the whole font, those of other letters pale" }
 "12.1.8" = { engine = "n/a", window = "none", old_window = "none", missing = "Tools can't be moved, added or removed" }
 "12.2.1" = { engine = "partial", window = "mostly", old_window = "partial", missing = "Larger: no DesignCraft key set" }
