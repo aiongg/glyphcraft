@@ -709,6 +709,8 @@ pub struct Session {
     depth: u32,
     /// A command that builds characters runs ([`proposals`]).
     proposing: bool,
+    /// The shapes that are not to be seen (`view.setShapeHidden`). A view setting: no file and no export knows of it.
+    pub hidden_shapes: std::collections::HashSet<glyphcraft_model::ShapeId>,
     /// What became of the fonts, for the host ([`font_changes`]).
     pub font_changes: font_changes::Changes,
     /// What the edits of the running command removed or unlinked of the hints and links on nodes that went.

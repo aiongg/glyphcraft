@@ -304,6 +304,7 @@
 "view.setPreferredSuffix" = "Shows glyph variants with a chosen suffix in the spacing view."
 "view.showTunniLines" = "Shows lines and dots that help balance curve handles."
 "view.showCurveTension" = "Shows next to each handle how long it is compared with its maximum."
+"view.setShapeHidden" = "Hides shapes of a glyph from sight, or shows them again. They are saved and exported all the same."
 "view.showIndexes" = "Labels points, segments, paths, components and anchors with their numbers."
 "view.showCurveLength" = "Shows the length of every curve segment."
 "view.showCurvature" = "Shows how strongly each curve bends, and where the bend jumps at a smooth point."
