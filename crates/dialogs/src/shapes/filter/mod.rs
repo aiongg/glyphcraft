@@ -249,7 +249,7 @@ impl FilterWindow {
                     let wide = (ui.available_width() - size::CONTROL - gap::S).max(1.0);
                     let row = ui.allocate_ui(egui::vec2(wide, size::CONTROL), |ui| list_row(ui, "name", at == self.chosen, size::CONTROL)).inner;
                     words(ui, row.0.shrink2(egui::vec2(gap::S, 0.0)), step.kind.name(), look.text);
-                    row.1.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, at == self.chosen, step.kind.name()));
+                    row.1.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, at == self.chosen, step.kind.name()));
                     if row.1.clicked() {
                         self.chosen = at;
                     }
