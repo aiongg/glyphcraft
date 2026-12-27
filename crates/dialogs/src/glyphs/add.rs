@@ -161,7 +161,7 @@ fn rows(copy: &mut Session, master: Option<&str>, answer: &Value, added: &[Strin
 impl Part for Add {
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let look = Look::of(ui);
-        fields::finding(ui, "Name field", &mut self.text, "Find glyph", &self.cursor, ui.available_width());
+        fields::finding(ui, "Name field", &mut self.text, "Find Glyph", &self.cursor, ui.available_width());
         self.look(ui, cx);
         let preview = self.preview.borrow();
         if let Some(problem) = &preview.problem {

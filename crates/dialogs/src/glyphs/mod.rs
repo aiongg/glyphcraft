@@ -4,7 +4,7 @@ pub mod add;
 pub mod already;
 pub mod delete;
 pub mod filters;
-pub mod languages;
+pub mod glyph_sets;
 pub mod missing;
 pub mod part;
 pub mod paste;
@@ -48,8 +48,8 @@ fn names(answer: &Value, key: &str) -> Vec<String> {
     answer.get(key).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()
 }
 
-/// The entries of the sidebar's section Languages, as the query answers them.
-fn sidebar_languages(session: &mut Session) -> Result<Vec<Value>, EngineError> {
+/// The entries of the sidebar's section Glyph Sets, as the query answers them.
+fn sidebar_sets(session: &mut Session) -> Result<Vec<Value>, EngineError> {
     let mut answer = session.query("fontView.queryGlyphs", &json!({ "sidebar": true }))?;
     let Some(Value::Array(sections)) = answer.get_mut("sidebar").map(Value::take) else { return Ok(Vec::new()) };
     let own = sections.into_iter().find(|section| path(section) == "languages");
