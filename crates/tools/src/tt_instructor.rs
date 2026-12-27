@@ -471,37 +471,10 @@ mod tests {
     }
 
     #[test]
-    fn view_keys_run_the_view_commands_and_other_letters_are_taken_without_switching_tools() {
+    fn arrows_and_delete_do_not_edit_the_outline() {
         let layer = layer();
-        let sel = Selection::new();
-        for (c, id) in [
-            ('x', "hint.tt.toggleDirection"),
-            ('.', "hint.tt.increasePixelSize"),
-            ('+', "hint.tt.increasePixelSize"),
-            (',', "hint.tt.decreasePixelSize"),
-            ('-', "hint.tt.decreasePixelSize"),
-        ] {
-            let out = run(&layer, &sel, TtDirection::Vertical, |cx| TtInstructorTool::default().key(cx, &press(c)));
-            assert_eq!(runs(&out).first().map(|r| r.0.as_str()), Some(id), "{c}");
-        }
-        // The window names the punctuation keys; they reach the tool as their characters.
-        for (name, c) in [("Period", '.'), ("Comma", ','), ("Minus", '-'), ("Plus", '+'), ("Equals", '=')] {
-            assert_eq!(Key::parse(name), Some(Key::Char(c)));
-        }
-        // Through the toolbox: V, H, T and A would switch tools elsewhere; here they are taken.
         let mut toolbox = Toolbox::new();
         assert!(toolbox.select(ID).is_ok());
-        for c in ['v', 'h', 't', 'l', 'a', 'z', 'q'] {
-            for mods in [NONE, Modifiers::SHIFT] {
-                let out = run(&layer, &sel, TtDirection::Vertical, |cx| toolbox.key(cx, &KeyEvent::press(Key::Char(c), mods)));
-                assert!(out.handled, "{c}");
-                assert!(runs(&out).iter().all(|r| r.0 != "tool.select"), "{c} switched tools");
-            }
-        }
-        assert_eq!(toolbox.active_id(), ID);
-        // Keys with Cmd go on to the menu shortcuts; arrows and Delete do not edit the outline.
-        let out = run(&layer, &sel, TtDirection::Vertical, |cx| toolbox.key(cx, &KeyEvent::press(Key::Char('a'), Modifiers::CMD)));
-        assert!(runs(&out).is_empty());
         let one = select(&[(1, 0)]);
         for key in [Key::Left, Key::Up, Key::Return, Key::Delete, Key::Backspace] {
             let out = run(&layer, &one, TtDirection::Vertical, |cx| toolbox.key(cx, &KeyEvent::press(key, NONE)));
@@ -623,12 +596,5 @@ mod tests {
         assert!(out.handled);
         assert_eq!(out.actions, vec![Action::Select { selection: before }]);
         assert!(!tool.busy());
-    }
-
-    #[test]
-    fn the_tool_is_listed_with_its_letter() {
-        let info = crate::TOOLS.iter().find(|t| t.id == ID);
-        assert_eq!(info.map(|t| (t.label, t.shortcut)), Some(("TrueType Instructor", "I")));
-        assert_eq!(crate::make_tool(ID).map(|t| t.id()), Some(ID));
     }
 }

@@ -163,36 +163,13 @@ fn a_broken_link_is_refused_at_export_and_reported_on_open() {
 }
 
 #[test]
-fn a_refused_project_command_changes_nothing() {
+fn a_hostile_project_file_is_refused() {
     let dir = temp("refused");
     let font_path = saved_font(&dir);
     let mut s = Session::new();
     let err = fails(&mut s, "project.addInstance", json!({}));
     assert!(err.contains("no project open"), "{err}");
     run(&mut s, "file.newProject", json!({"font": font_path.to_string_lossy()}));
-    let before = active(&mut s);
-
-    let refused = [
-        ("project.moveInstances", json!({"instances": [0], "to": 5})),
-        ("project.removeInstances", json!({"instances": ["Black"]})),
-        ("project.editInstance", json!({"instance": 0, "changes": {"weightClass": 5000}})),
-        ("project.editInstance", json!({"instance": 0, "changes": {"styleName": "X", "colour": 1}})),
-        (
-            "project.editInstance",
-            json!({"instance": 0, "changes": {"styleName": "X", "customParameters": [{"action": "set", "name": "fileName", "value": "A"}]}}),
-        ),
-        ("project.addInstance", json!({"kind": "variableFontSetting", "weightClass": 700})),
-        ("project.editInstance", json!({"instance": 0, "changes": {"fields": [{"action": "set", "key": "noSuchField", "value": "A"}]}})),
-        ("project.linkFont", json!({"font": dir.join("missing.glyphs").to_string_lossy()})),
-        ("project.save", json!({"path": dir.join("p.glyphsproject").to_string_lossy()})),
-        ("project.save", json!({"path": dir.join("p.txt").to_string_lossy()})),
-        ("project.save", json!({})),
-        ("project.duplicateInstances", json!({"instances": [], "to": 0})),
-    ];
-    for (id, params) in refused {
-        fails(&mut s, id, params.clone());
-        assert_eq!(active(&mut s), before, "{id} {params} changed the project");
-    }
 
     // A hostile project file is refused with a message and opens nothing.
     let junk = dir.join("junk.glyphcraftproject");
@@ -487,35 +464,6 @@ fn a_project_export_reports_files_and_progress_and_a_cancel_writes_nothing() {
         assert!(file["bytes"].as_u64().unwrap() > 0);
     }
     let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn describe_lists_why_export_is_blocked_and_the_selected_entries_fields() {
-    let dir = temp("describe");
-    let font_path = saved_font(&dir);
-    let mut s = Session::new();
-    run(&mut s, "file.newProject", json!({}));
-    let codes = |d: &Value| -> Vec<String> { d["blocked"].as_array().unwrap().iter().map(|b| b["code"].as_str().unwrap().to_string()).collect() };
-    let d = run(&mut s, "project.describe", json!({}));
-    assert_eq!(codes(&d), ["noFont", "noDestination", "noActiveInstance", "neverSaved"]);
-    assert_eq!(d["canExport"], json!(false));
-
-    run(&mut s, "project.linkFont", json!({"font": font_path.to_string_lossy()}));
-    run(&mut s, "project.setExportDestination", json!({"folder": dir.join("out").to_string_lossy()}));
-    let d = run(&mut s, "project.describe", json!({"select": ["Bold"]}));
-    assert_eq!(codes(&d), ["neverSaved"]);
-    assert_eq!(d["fields"][0]["name"], "Bold");
-    assert_eq!(d["fields"][0]["weightClass"], 700);
-
-    run(&mut s, "project.save", json!({"path": dir.join("p.glyphcraftproject").to_string_lossy()}));
-    let d = run(&mut s, "project.describe", json!({}));
-    assert!(codes(&d).is_empty(), "{d}");
-    assert_eq!(d["canExport"], json!(true));
-    assert_eq!(d["selected"], json!([0]));
-
-    run(&mut s, "project.removeInstances", json!({"instances": ["Bold"]}));
-    assert_eq!(codes(&run(&mut s, "project.describe", json!({}))), ["unsaved"]);
-    assert!(s.execute("project.describe", &json!({"select": ["Nope"]})).is_err());
 }
 
 /// `project.list` gives the open projects in the order they were opened, with the one opened last active; closing

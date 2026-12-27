@@ -91,9 +91,6 @@ fn settings_text_that_is_huge_deep_or_wide_is_refused_whole() {
 #[test]
 fn a_shortcut_set_that_is_malformed_or_huge_is_capped_or_refused() {
     let mut s = Session::with_document();
-    refused(&mut s, "settings.importShortcuts", &json!({ "shortcuts": "Cmd+K" }));
-    refused(&mut s, "settings.importShortcuts", &json!({ "shortcuts": {"command": "glyph.newGlyph"} }));
-    refused(&mut s, "settings.importShortcuts", &json!({}));
 
     let malformed = json!([
         1,

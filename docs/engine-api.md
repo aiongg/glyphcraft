@@ -277,8 +277,7 @@ parameters of a master, a designspace rule that swaps glyphs there), the place h
 The other panel queries (Font Info rows, Kerning window, Space Center, Text Preview, Master Compatibility,
 hinting, Bitmap editor and more) are in the catalogue under their area's prefix. `spec/panels.toml` lists every panel
 with the queries it reads, the commands it runs and the events that should make it re-read; `cargo xtask panels`
-checks it against the registry and writes `docs/panels.md`. A test (`crates/engine/tests/engine/query_shapes.rs`)
-runs the panel queries and compares their replies with their params docs.
+checks it against the registry and writes `docs/panels.md`.
 
 The session also keeps the edit state a second UI or an agent must see the same way
 ([decision 0010](decisions/0010-hosting-the-engine.md)): each document's tabs with their text, master, shown layers

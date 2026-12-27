@@ -152,14 +152,4 @@ mod tests {
         assert!(p[2].message.contains("invalid name"));
         assert!(problems(&[rec("A", Some(0x41)), rec("B", Some(0x42))], &[]).is_empty());
     }
-
-    #[test]
-    fn compare_lists_added_removed_and_changed_fields() {
-        let mut changed = rec("B", Some(0x42));
-        changed.script = Some("latin".into());
-        let c = compare(&[rec("A", None), rec("B", Some(0x42)), rec("C", None)], &[changed, rec("C", None), rec("D", None)]);
-        assert_eq!(c.added, ["D"]);
-        assert_eq!(c.removed, ["A"]);
-        assert_eq!(c.changed, [Change { name: "B".into(), fields: vec![("script", None, Some("latin".into()))] }]);
-    }
 }

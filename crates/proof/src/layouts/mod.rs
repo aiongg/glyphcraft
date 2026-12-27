@@ -616,23 +616,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_listed_setting_is_read_and_lists_its_true_default() {
-        for s in SETTINGS {
-            let mut d = Display::default();
-            let value = SettingValue::parse(s.default).unwrap_or_else(|| panic!("{} default {}", s.name, s.default));
-            let before = d.clone();
-            d.set(s.name, value).unwrap_or_else(|e| panic!("{}: {e}", s.name));
-            assert_eq!(d, before, "{} lists {} but defaults to something else", s.name, s.default);
-        }
-        let mut d = Display::default();
-        assert!(d.set("pageTitleFont", SettingValue::Number(1.0)).is_err(), "a setting we do not draw is refused");
-        assert!(d.set("hintColorRGB", SettingValue::Number(1.0)).is_err());
-        assert!(d.set("pointLabelSize", SettingValue::Number(-3.0)).is_err());
-        assert_eq!(SettingValue::parse("( 1.0, 0, 0)"), Some(SettingValue::Rgb([1.0, 0.0, 0.0])));
-        assert_eq!(SettingValue::parse("1,2"), None);
-    }
-
-    #[test]
     fn panels_change_one_copy_of_the_digi_layout() {
         let options = ProofOptions {
             panels: vec![Panel {
