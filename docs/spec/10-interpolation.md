@@ -209,7 +209,8 @@ begins elsewhere, and say so.
 - Smart Filter "Incompatible masters", present by default
   (`compatibility.smartFilterIncompatibleMasters`).
 - Scope (`compatibility.checkScope`): only pairs of masters that some instance interpolates
-  between are tested. `Enforce Compatibility Check` checked tests all masters; added and
+  between are tested, and all masters of a designspace without variable font settings, since its
+  variable font has them all. `Enforce Compatibility Check` checked tests all masters; added and
   unchecked hides the indicators (colour fonts).
 - Export of interpolated instances and of variable fonts fails while incompatible glyphs remain
   (`compatibility.exportBlocked`). `strict: false` on a static export skips those instances

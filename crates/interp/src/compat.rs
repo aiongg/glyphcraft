@@ -19,7 +19,8 @@
 //!   are sorted into classes of mutually compatible layers; every layer outside the largest
 //!   class (the first one on a tie) is reported against that class's first layer.
 //! - The scope: masters with a non-zero weight at some static instance's location plus every
-//!   master of a variable font setting not disabled; Enforce Compatibility Check on widens the
+//!   master of a variable font setting not disabled, and every master of a designspace without
+//!   such a setting, whose variable font has them all; Enforce Compatibility Check on widens the
 //!   scope to every master, off hides the indicators.
 //! - Only masters in the [`MasterPairs`] scope count. Intermediate layers count whenever some
 //!   master of the scope does. An instance counts when it needs two or more masters; the scope
@@ -49,7 +50,7 @@ use std::fmt;
 use glyphcraft_geom::contour_match::{MAX_MATCHED_CONTOURS, Moments, better_order, contour, outline_moments};
 use glyphcraft_geom::variation::VariationModel;
 use glyphcraft_model::attach::{fitted_glyph, hint_origin, used_glyph};
-use glyphcraft_model::{Font, Glyph, Layer, Node, Shape};
+use glyphcraft_model::{Font, Glyph, Layer, Node, Shape, SourceFormat};
 
 use crate::designspace::{Designspace, variable_settings};
 use crate::labels::layer_title;
@@ -582,6 +583,8 @@ impl SettingMasters {
         let mut out = Self::default();
         let settings = variable_settings(font);
         if settings.is_empty() {
+            // The sources of a designspace are there for one variable font, which needs them all.
+            out.all = font.source.format == SourceFormat::Designspace;
             return out;
         }
         let document = regions::kept_document(font);
@@ -1031,6 +1034,10 @@ mod tests {
         let mut font = font_with(&[("Weight", "wght")], masters, vec![between, on_black], Vec::new());
         let ds = Designspace::new(&font).unwrap();
         assert_eq!(scope(&font, &ds), MasterPairs { masters: vec!["thin".into(), "regular".into()], indicators: true });
+
+        font.source.format = SourceFormat::Designspace;
+        assert_eq!(scope(&font, &ds).masters, ["thin", "regular", "black"], "the variable font of a designspace needs every source");
+        font.source.format = SourceFormat::default();
 
         Arc::make_mut(&mut font.info).params.set(ENFORCE_COMPATIBILITY_CHECK, Value::Bool(true));
         assert_eq!(scope(&font, &ds).masters, ["thin", "regular", "black"]);
