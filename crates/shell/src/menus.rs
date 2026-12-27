@@ -93,8 +93,13 @@ fn state(app: &App, cx: &Cx<'_>, row: &list::MenuRow) -> Option<RowState> {
     if app.window.font.is_none() && !rows::without_font(row.id) {
         return Some(RowState { enabled: false, checked: None });
     }
-    if let Some(def) = app.registry.rows.iter().find(|def| def.row == row.id) {
-        return Some((def.state)(cx));
+    // In a window beside the font's, its part says what can be copied. A gray row of a Mac's menu bar would keep the key.
+    if rows::CLIP.contains(&row.id) && app.apart().is_some() {
+        return Some(RowState::ON);
+    }
+    let mut defs = app.registry.rows.iter().filter(|def| def.row == row.id);
+    if let Some(first) = defs.next().map(|def| (def.state)(cx)) {
+        return Some(if first.enabled { first } else { defs.map(|def| (def.state)(cx)).find(|state| state.enabled).unwrap_or(first) });
     }
     if let Some(def) = rows::find(row.id) {
         return Some((def.state)(app));

@@ -222,6 +222,17 @@ impl Tool {
     }
 }
 
+/// What a click with the Note tool adds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum NoteKind {
+    #[default]
+    Text,
+    Arrow,
+    Circle,
+    Plus,
+    Minus,
+}
+
 /// What one window shows of a font: beside its tab, the tool and what is switched on.
 #[derive(Clone, Debug, Default)]
 pub struct Stand {
@@ -240,6 +251,10 @@ pub struct Stand {
     /// The rectangle or ellipse whose size is asked for (23.1.3), and the width and height typed last.
     pub shape: Option<NewShape>,
     pub shape_size: Option<[f64; 2]>,
+    /// What a click with the Note tool adds.
+    pub note: NoteKind,
+    /// A menu row that the open letter carries out when it is drawn next, as it has the tools and the clipboard: `edit.copy`.
+    pub wish: Option<&'static str>,
 }
 
 /// A shape that waits for its size.

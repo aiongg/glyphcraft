@@ -1,11 +1,12 @@
 //! The numbers of the Measure tool: along the line that was dragged, how thick each stem is and how wide each space, also
-//! across several letters. They stand beside the line and never on each other.
+//! across several letters. They stand beside the line and never on each other. A guide that shows distances has the same
+//! numbers, for the open letter.
 
 use egui::{Align2, FontId, Pos2, Rect, Ui, Vec2, vec2};
 use glyphcraft_kit::{Tool, Value, gap, json, size};
 use glyphcraft_tools::{Overlay, OverlayKind};
-use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::fields::trimmed;
+use glyphcraft_widgets::{Answer, Asked};
 
 use crate::Page;
 use crate::open::Open;
@@ -41,13 +42,47 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, asked: &Asked, overlays: &[Overlay
     let Some(answer) = asked.get(ui, page.cx, "measure.ruler", &question) else { return };
     let ends = [open.at(from.x, from.y), open.at(to.x, to.y)];
     let along = (ends[1] - ends[0]).normalized();
+    let (dx, dy) = (to.x - from.x, to.y - from.y);
+    let mut angle = dy.atan2(dx).to_degrees();
+    // The way the line was dragged doesn't matter.
+    if angle > 90.0 {
+        angle -= 180.0;
+    } else if angle <= -90.0 {
+        angle += 180.0;
+    }
+    numbers(ui, &open, &answer, along, Some((ends[1] + along * gap::L, format!("{}  {}°", trimmed(dx.hypot(dy), 1), trimmed(angle, 1)))));
+}
+
+/// The most guides whose distances show at once.
+const GUIDES_MEASURED: usize = 8;
+
+/// The distances between the outlines along each guide that shows them.
+pub(crate) fn guides(ui: &Ui, page: &Page<'_>, asked: &mut Vec<Asked>) {
+    let Some(open) = Open::of(page).filter(|_| page.cx.is_on(crate::GUIDES)) else { return };
+    let own = open.layer.info.guides.iter().enumerate().map(|(index, guide)| ("local", index, guide));
+    let all = open.master.guides.iter().enumerate().map(|(index, guide)| ("global", index, guide));
+    let measured = own.chain(all).filter(|(_, _, guide)| guide.show_measurement).take(GUIDES_MEASURED);
+    for (at, (scope, index, guide)) in measured.enumerate() {
+        if asked.len() <= at {
+            asked.push(Asked::default());
+        }
+        let question = json!({ "glyph": open.glyph.name, "layer": open.layer.id, "guide": { "scope": scope, "index": index } });
+        let Some(answer) = asked.get(at).and_then(|asked| asked.get(ui, page.cx, "measure.ruler", &question)) else { continue };
+        let (sin, cos) = (guide.angle.to_radians() as f32).sin_cos();
+        numbers(ui, &open, &answer, vec2(cos, -sin), None);
+    }
+}
+
+/// The crossings of an answer of `measure.ruler` and the distances between them, beside a line that runs `along`. `end` is
+/// what stands at its end.
+fn numbers(ui: &Ui, open: &Open<'_>, answer: &Answer, along: Vec2, end: Option<(Pos2, String)>) {
     // The numbers stand above the line, or at its right.
     let aside = if along.x.abs() > 0.3 { along.rot90() * -along.x.signum() } else { along.rot90() * -along.y.signum() };
     let aside = if aside.y > 0.0 && along.x.abs() > 0.3 { -aside } else { aside };
     let number = |of: &Value, key: &str| of.get(key).and_then(Value::as_f64);
     let list = |key: &str| answer.get(key).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
     let crossings: Vec<Pos2> = list("crossings").iter().filter_map(|at| Some(open.at(number(at, "x")?, number(at, "y")?))).collect();
-    let (painter, look) = (ui.painter(), &page.look);
+    let (painter, look) = (ui.painter(), &open.page.look);
     for at in &crossings {
         painter.circle_filled(*at, 2.5, look.hold);
     }
@@ -76,13 +111,7 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, asked: &Asked, overlays: &[Overlay
         let inside = gap.get("inside").and_then(Value::as_bool).unwrap_or(false);
         write(*from + (*to - *from) / 2.0, trimmed(distance, 1), inside, aside);
     }
-    let (dx, dy) = (to.x - from.x, to.y - from.y);
-    let mut angle = dy.atan2(dx).to_degrees();
-    // The way the line was dragged doesn't matter.
-    if angle > 90.0 {
-        angle -= 180.0;
-    } else if angle <= -90.0 {
-        angle += 180.0;
+    if let Some((at, words)) = end {
+        write(at, words, false, along);
     }
-    write(ends[1] + along * gap::L, format!("{}  {}°", trimmed(dx.hypot(dy), 1), trimmed(angle, 1)), false, along);
 }

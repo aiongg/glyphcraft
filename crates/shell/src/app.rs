@@ -8,7 +8,9 @@ use std::sync::Arc;
 
 use craft::behavior::placement::Defaults;
 use craft::theme::ModeChoice;
-use craft::ui::runtime::commands::{AppCatalog, Binding, CommandDef, CommandInput, CommandRef, Fired, ModalRule, Scope};
+use craft::ui::runtime::commands::{
+    AppCatalog, Binding, CommandDef, CommandInput, CommandRef, CommandSet as _, EditCommands, Fired, ModalRule, Scope,
+};
 use craft::ui::runtime::env::RootEnv;
 use craft::ui::runtime::frame::{FrameInput, FrameOutput};
 use craft::ui::shell::RecentView;
@@ -21,7 +23,7 @@ use glyphcraft_kit::engine::font_changes::ChangeKind;
 use glyphcraft_kit::engine::settings::MAX_RECENT_DOCUMENTS;
 use glyphcraft_kit::letters::Letters;
 use glyphcraft_kit::part::Live;
-use glyphcraft_kit::{Ask, Cx, Registry, json, list, theme};
+use glyphcraft_kit::{Ask, Cx, Registry, RowDef, json, list, theme};
 use glyphcraft_state::{Desk, Stand, Tool};
 
 use crate::asking::Asking;
@@ -289,9 +291,13 @@ impl App {
             self.choose_own_workspace(at);
         } else if let Some(at) = id.strip_prefix(rows::DELETE_OWN).and_then(|at| at.parse().ok()) {
             self.ask_delete_workspace(at);
-        } else if let Some(def) = self.registry.rows.iter().find(|def| def.row == id).copied() {
+        } else if self.registry.rows.iter().any(|def| def.row == id) {
+            // The Glyphs view and a tab may each have a row of the same name: the one that can be used now counts.
+            let defs: Vec<RowDef> = self.registry.rows.iter().filter(|def| def.row == id).copied().collect();
+            // What a row leaves for a part is carried out when that is drawn next.
+            self.ctx.request_repaint();
             self.with_cx(|cx| {
-                if (def.state)(cx).enabled {
+                if let Some(def) = defs.iter().find(|def| (def.state)(cx).enabled) {
                     (def.run)(cx);
                 }
             });
@@ -306,16 +312,21 @@ impl App {
 
     fn take_fired(&mut self, fired: Vec<Fired>) {
         for fired in fired {
-            // craft takes the words out of the input for the row Paste. They go back there, where the part with the keys
-            // reads them: the row would ask the system for them again, which presses the row again.
-            if fired.command.id == rows::PASTE
-                && let Some(words) = fired.pasted.and_then(|pasted| pasted.text)
-            {
-                self.window.pasted = Some(words);
-                self.ctx.request_repaint();
+            if self.kept_apart(&fired) {
                 continue;
             }
-            self.act(|app| app.run_row(&fired.command.id));
+            // craft takes the words out of the input for the row Paste. They go back there, where the page reads them: the
+            // row would ask the system for them again, which presses the row again.
+            if fired.command.id == rows::PASTE
+                && let Some(words) = fired.pasted.as_ref().and_then(|pasted| pasted.text.as_deref())
+                && let Some(at) = self.window.viewport
+            {
+                self.clip_to(at, rows::PASTE, Some(words));
+                continue;
+            }
+            // craft has a command of its own for this key, with another id than the row; the others share theirs.
+            let id = if fired.command.id == EditCommands::SelectAll.id() { "edit.select-all" } else { &*fired.command.id };
+            self.act(|app| app.run_row(id));
         }
     }
 }

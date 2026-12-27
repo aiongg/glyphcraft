@@ -41,6 +41,7 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, sheet: &Sheet, answer: &Answe
     plus_menu(
         ui,
         "Filters",
+        entries.len(),
         "Add a filter",
         |ui| {
             for (_, label, start) in COMMANDS {
