@@ -10,9 +10,10 @@
 //! to the shaper, which applies it where the joining calls for it: asked for over the whole run, it
 //! would give every letter one form.
 //!
-//! Only the glyphs and their clusters are read back. Advances, kerning and cursive attachment
-//! come from the live model in [`crate::layout()`], so width, kerning and anchor edits show
-//! without compiling the features again; the preview font has no `GPOS`.
+//! Of the glyphs read back, a preview font with a `GPOS` also gives what the active features add to their place and
+//! advance ([`ShapedAs`]). Advances, kerning, marks and cursive attachment come from the live model in
+//! [`crate::layout()`], so width, kerning and anchor edits show without compiling the features again; the features that
+//! would place them a second time ([`LIVE`]) stay off.
 //!
 //! A run of shapeable items ends at a line break, a missing character and a glyph the preview font
 //! does not have (added since the last compile, or not exported); those items keep their own
@@ -38,6 +39,9 @@ use glyphcraft_spacing::kerning::Direction;
 
 /// The `locl` feature tag, which Localized Forms turns on.
 pub const LOCL: Tag = Tag::new(b"locl");
+
+/// The features of `GPOS` whose work [`crate::layout()`] does from the live model.
+pub const LIVE: &[Tag] = &[Tag::new(b"kern"), Tag::new(b"mark"), Tag::new(b"mkmk"), Tag::new(b"curs"), Tag::new(b"abvm"), Tag::new(b"blwm")];
 
 /// The features a joining letter takes one of by its neighbours.
 const POSITIONAL: &[&[u8; 4]] = &[b"isol", b"init", b"medi", b"fina", b"med2", b"fin2", b"fin3"];
@@ -220,7 +224,8 @@ pub struct Shaping<'a> {
 impl Shaping<'_> {
     /// Every feature of the font: whether it is active (and `locl` with Localized Forms).
     fn on(&self) -> Vec<bool> {
-        self.shaper.features().iter().map(|tag| self.active.contains(tag) || (*tag == LOCL && self.localized.is_some())).collect()
+        let on = |tag: &Tag| !LIVE.contains(tag) && self.active.contains(tag) || (*tag == LOCL && self.localized.is_some());
+        self.shaper.features().iter().map(on).collect()
     }
 
     /// What the shaping of `text` depends on.
@@ -262,8 +267,17 @@ pub fn opentype_language(script: Tag, language: Tag) -> Option<String> {
     (out.len() > 1).then_some(out)
 }
 
+/// A glyph an item shaped to, and what the features added to its advance and moved it by, in font units. Nothing is moved
+/// in vertical text.
+#[derive(Clone, Debug)]
+pub(crate) struct ShapedAs {
+    pub name: Arc<str>,
+    pub spacing: f64,
+    pub moved: (f64, f64),
+}
+
 /// Per text item, the glyphs it shaped to (see [`shape_items`]).
-type ShapedItems = Vec<Option<Vec<Arc<str>>>>;
+type ShapedItems = Vec<Option<Vec<ShapedAs>>>;
 
 /// The glyphs each item shows after shaping: `None` keeps the item's own glyph; an empty list
 /// means the item's glyph merged into an earlier item's (the components of a ligature after the
@@ -327,7 +341,7 @@ impl Run {
         self.starts.partition_point(|(b, _)| *b <= at).saturating_sub(1)
     }
 
-    fn flush(&mut self, shaper: &PreviewShaper, request: &Request<'_>, out: &mut [Option<Vec<Arc<str>>>], error: &mut Option<String>) {
+    fn flush(&mut self, shaper: &PreviewShaper, request: &Request<'_>, out: &mut [Option<Vec<ShapedAs>>], error: &mut Option<String>) {
         if self.text.is_empty() {
             return;
         }
@@ -352,7 +366,8 @@ impl Run {
                 script: Some(script.script),
                 language: request.language,
                 features,
-                advances: None,
+                // Without widths an advance is what the features add.
+                advances: Some(&|_| Some(0)),
                 vertical: None,
                 drop_ignorable: false,
             };
@@ -374,7 +389,24 @@ impl Run {
                 let size = glyphs.iter().skip(k).take_while(|g| g.cluster == cluster).count().max(1);
                 let next = glyphs.get(k + size).map_or(end, |g| self.local(script.range.start + g.cluster as usize));
                 let from = self.local(script.range.start + cluster as usize);
-                let names: Vec<Arc<str>> = glyphs.iter().skip(k).take(size).filter_map(|g| shaper.glyph_name(g.glyph).cloned()).collect();
+                // A character the shaping font lacks, as of a glyph encoded since it was built: the glyph stands as typed.
+                if glyphs.iter().skip(k).take(size).all(|g| g.glyph == 0) {
+                    k += size;
+                    continue;
+                }
+                let names: Vec<ShapedAs> = glyphs
+                    .iter()
+                    .skip(k)
+                    .take(size)
+                    .filter_map(|g| {
+                        let [spacing, x, y] = if direction == glyphcraft_shaping::Direction::TopToBottom {
+                            [0.0; 3]
+                        } else {
+                            [g.x_advance, g.x_offset, g.y_offset].map(f64::from)
+                        };
+                        Some(ShapedAs { name: shaper.glyph_name(g.glyph)?.clone(), spacing, moved: (x, y) })
+                    })
+                    .collect();
                 assign(&self.starts, from..next.max(from), names, out);
                 k += size;
             }
@@ -386,7 +418,7 @@ impl Run {
 
 /// Gives the glyphs of one cluster to the items it covers: one each in order, the last item
 /// taking the rest, and items beyond the glyphs merged (empty).
-fn assign(starts: &[(usize, usize)], range: std::ops::Range<usize>, names: Vec<Arc<str>>, out: &mut [Option<Vec<Arc<str>>>]) {
+fn assign(starts: &[(usize, usize)], range: std::ops::Range<usize>, names: Vec<ShapedAs>, out: &mut [Option<Vec<ShapedAs>>]) {
     let count = range.len();
     if count == 0 {
         return;
@@ -394,7 +426,7 @@ fn assign(starts: &[(usize, usize)], range: std::ops::Range<usize>, names: Vec<A
     let mut names = names.into_iter();
     for (n, local) in range.enumerate() {
         let Some(&(_, item)) = starts.get(local) else { break };
-        let glyphs: Vec<Arc<str>> = if n + 1 == count { names.by_ref().collect() } else { names.next().into_iter().collect() };
+        let glyphs: Vec<ShapedAs> = if n + 1 == count { names.by_ref().collect() } else { names.next().into_iter().collect() };
         if let Some(slot) = out.get_mut(item) {
             *slot = Some(glyphs);
         }

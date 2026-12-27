@@ -167,7 +167,7 @@ impl App {
         let (id, whose) = (*id, *whose);
         let Some(picked) = self.files.service.take_answer(id) else { return };
         match self.files.asked.take() {
-            Some((_, _, For::Part(then))) => return self.act(|app| app.picked_for_part(whose, picked, then)),
+            Some((_, _, For::Part(then))) => return self.act("a chosen file", |app| app.picked_for_part(whose, picked, then)),
             Some((_, _, For::Files(then))) => return self.picked_files(whose, picked, then),
             _ => {}
         }

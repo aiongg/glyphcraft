@@ -20,6 +20,8 @@ const LARGE: usize = 1000;
 const SAY: Duration = Duration::from_millis(400);
 /// What it says. It stays as long as the save runs.
 pub const SAVING: &str = "Saving…";
+/// Why a font can't be saved again at once.
+pub const BEING_SAVED: &str = "The font is being saved. Try again when that is done.";
 
 pub struct Saving {
     whose: Whose,
@@ -53,12 +55,30 @@ impl Saves {
 
     /// Whether a font is being saved that must not be changed.
     pub fn keep_still(&self) -> bool {
-        self.running.iter().any(|save| save.alone) || self.then.is_some()
+        self.running.iter().any(|save| save.alone || self.then.is_some())
     }
 
     /// `then` is done once nothing is being saved any more.
     pub fn wait_with(&mut self, then: Then) {
         self.then = Some(then);
+    }
+
+    /// Nothing waits for the saves any more. Whether something did.
+    pub fn stay(&mut self) -> bool {
+        self.then.take().is_some()
+    }
+}
+
+/// Where a save leaves its result. When its thread ends, also by a panic, the window looks for it.
+struct Landing {
+    place: Option<Arc<Mutex<Option<SaveRun>>>>,
+    ctx: egui::Context,
+}
+
+impl Drop for Landing {
+    fn drop(&mut self) {
+        self.place = None;
+        self.ctx.request_repaint();
     }
 }
 
@@ -70,7 +90,7 @@ impl App {
             if plain {
                 save.again = true;
             } else {
-                self.say(whose.window, "The font is being saved. Try again when that is done.".to_owned());
+                self.say(whose.window, BEING_SAVED.to_owned());
                 self.save_given_up();
             }
             return true;
@@ -81,14 +101,13 @@ impl App {
         }
         let Some(job) = self.session.begin_save(command, params) else { return false };
         let landing = Arc::new(Mutex::new(None));
-        let (land, ctx) = (Arc::clone(&landing), self.ctx.clone());
+        let land = Landing { place: Some(Arc::clone(&landing)), ctx: self.ctx.clone() };
         let run = move || {
+            let land = land;
             let done = job.run();
-            if let Ok(mut land) = land.lock() {
-                *land = Some(done);
+            if let Some(mut place) = land.place.as_ref().and_then(|place| place.lock().ok()) {
+                *place = Some(done);
             }
-            drop(land);
-            ctx.request_repaint();
         };
         if let Err(e) = std::thread::Builder::new().name("glyphcraft.save".to_owned()).spawn(run) {
             log::warn!("a save beside the window: {e}");
@@ -118,7 +137,10 @@ impl App {
                 SAVING.clone_into(&mut window.say);
             }
         }
+        // A question about a save, or its file window, is answered first.
         if self.saves.is_empty()
+            && self.asking.is_empty()
+            && !self.files.is_open()
             && let Some(then) = self.saves.then.take()
         {
             self.leave(then);
@@ -145,12 +167,52 @@ impl App {
     }
 }
 
-/// Keeps people from changing a font until its save has ended.
+/// Keeps people from changing a font until its save has ended. A window where a change waits to be confirmed or taken back
+/// stays free: the save can't end before that.
 pub fn show(ui: &mut Ui, app: &App) {
-    let here = |save: &&Saving| save.whose.window == app.window.id;
-    if !app.saves.keep_still() || !(app.saves.running.iter().any(|save| here(&save)) || app.saves.then.is_some()) {
+    let waits = |save: &Saving| app.saves.then.is_some() || (save.alone && save.whose.window == app.window.id);
+    if !app.saves.running.iter().any(waits) || app.changing().is_some_and(|font| app.window.font == Some(font)) {
         return;
     }
     let names: Vec<String> = app.saves.fonts().into_iter().filter_map(|font| app.doc_of(font).map(|doc| doc.shown_name())).collect();
     dialog(ui, "Saving", Vec::new(), |ui| paragraph(ui, &format!("“{}” is being saved…", names.join("”, “"))));
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use glyphcraft_kit::json;
+
+    use super::*;
+
+    /// Quitting while a large font is saved and a filter shows its preview: the app takes the preview back and ends once the
+    /// font is saved. It hung when the save waited for the preview and the dialog of the wait covered the filter.
+    #[test]
+    fn quitting_during_a_save_with_a_preview_open_ends_the_app() {
+        let folder = std::env::temp_dir().join(format!("glyphcraft-saving-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut app = App::for_test();
+        app.session.execute("file.new", &json!({})).unwrap();
+        app.settle();
+        let font = app.session.active().unwrap().id;
+        let window = app.window_of(font).unwrap();
+        assert!(app.turn_to(window));
+        let path = folder.join("large.glyphcraft");
+        app.session.execute("file.saveAs", &json!({"path": path.to_string_lossy()})).unwrap();
+        let names: Vec<String> = (0..=LARGE).map(|at| format!("large.{at}")).collect();
+        app.session.execute("glyph.addGlyphs", &json!({"text": names.join(" "), "keepNames": true})).unwrap();
+
+        app.file_command(Whose { window, font: Some(font) }, "file.save", json!({}));
+        assert_eq!(app.saves.fonts(), [font]);
+        app.session.begin("Filter").unwrap();
+        app.leave(Then::Quit);
+        let began = Instant::now();
+        while !app.saves.is_empty() && began.elapsed() < Duration::from_secs(60) {
+            app.end_saves();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(app.saves.is_empty(), "the save never ended");
+        assert!(app.gone, "the app stayed");
+        std::fs::remove_dir_all(folder).unwrap();
+    }
 }

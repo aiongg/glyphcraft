@@ -923,7 +923,7 @@ fn drawn_outlines(font: &Font) -> Result<(Option<Font>, glyphcraft_model::smart_
     let from = fitted.as_ref().unwrap_or(font);
     let (drawn, smart, pinned) = draw_components(from);
     let drawn = keep(from, drawn)?;
-    Ok((drawn.or(fitted), SmartStuff { attachments, smart, pinned }, removed))
+    Ok((drawn.or(fitted), SmartStuff { attachments, smart, pinned, ..SmartStuff::default() }, removed))
 }
 
 /// `drawn`, made from `font` by fitting attachments or drawing components, with the references to

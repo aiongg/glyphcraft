@@ -4,6 +4,10 @@
 //! The windows of a font share its [`Desk`]; which tab a window shows is the window's own ([`Front`]).
 #![forbid(unsafe_code)]
 
+use std::collections::HashSet;
+
+use glyphcraft_tools::ShapeId;
+
 mod kept;
 mod past;
 mod tab;
@@ -46,6 +50,8 @@ pub struct Desk {
     /// Closed tabs with the place each stood at, the last one closed at the end.
     closed: Vec<(usize, Tab)>,
     next: u64,
+    /// The shapes of the letters that are hidden from sight, as the engine has them.
+    pub hidden: HashSet<ShapeId>,
 }
 
 impl Desk {

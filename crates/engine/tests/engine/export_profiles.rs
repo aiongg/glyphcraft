@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
 use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Dimension, Shape};
 use glyphcraft_engine::settings::Reserved;
 use serde_json::{Value, json};
 
@@ -273,8 +274,8 @@ fn export_artwork_writes_svg_png_and_pdf_per_glyph() {
     let advance = s.font().unwrap().glyph("A").unwrap().layers[0].width;
     for format in ["svg", "pdf", "png"] {
         let out = run(&mut s, "glyph.exportArtwork", json!({"glyphs": ["A", "space"], "format": format, "directory": dir.join(format)}));
-        assert_eq!(names(&dir.join(format)), [format!("A.{format}"), format!("space.{format}")], "{out}");
-        assert_eq!(out["files"][0]["glyph"], "A");
+        assert_eq!(names(&dir.join(format)), [format!("A.{format}")], "{out}");
+        assert_eq!((&out["files"][0]["glyph"], &out["skipped"][0]["glyph"]), (&json!("A"), &json!("space")), "{out}");
     }
     let svg = std::fs::read_to_string(dir.join("svg/A.svg")).unwrap();
     assert!(svg.starts_with("<svg") && svg.contains("<path d=\"M"), "{svg}");
@@ -351,6 +352,34 @@ fn pixel_box(img: &glyphcraft_engine::imagery::Rgba8, keep: impl Fn([u8; 4]) -> 
 
 const RED: [u8; 4] = [255, 0, 0, 255];
 const BLUE: [u8; 4] = [0, 0, 255, 255];
+
+/// An icon drawn with a stroke is a file with the shape of the stroke, and a picture of `a` alone takes the name it has beside
+/// `A`. `check` says which files would be replaced and writes none.
+#[test]
+fn artwork_draws_strokes_and_never_replaces_the_picture_of_another_letter() {
+    let dir = temp("artwork-strokes");
+    let mut s = Session::with_document();
+    run(&mut s, "path.addPath", json!({"glyph": "a", "closed": false, "nodes": [{"x": 100, "y": 0}, {"x": 100, "y": 500}]}));
+    s.edit("Stroke", |font| {
+        let mut g = font.glyph_mut("a")?;
+        if let Some(Shape::Path(path)) = g.layer_mut("m01").and_then(|l| l.shapes.first_mut()) {
+            path.info.attrs.stroke_width = Some(Dimension::Number(80.0));
+        }
+        Ok(())
+    })
+    .unwrap();
+    let mut export = json!({"glyphs": ["a"], "format": "svg", "directory": dir, "check": true});
+    let planned = run(&mut s, "glyph.exportArtwork", export.clone());
+    assert_eq!((&planned["files"][0]["name"], &planned["replaced"]), (&json!("a_2.svg"), &json!(0)), "{planned}");
+    assert!(names(&dir).is_empty());
+    export["check"] = json!(false);
+    run(&mut s, "glyph.exportArtwork", export.clone());
+    let svg = std::fs::read_to_string(dir.join("a_2.svg")).unwrap();
+    assert!(svg.contains("<path d=\"M"), "{svg}");
+    export["check"] = json!(true);
+    assert_eq!(run(&mut s, "glyph.exportArtwork", export)["replaced"], json!(1));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
 
 #[test]
 fn artwork_draws_a_shadow_below_and_offset_in_png_pdf_and_svg() {

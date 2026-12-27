@@ -370,6 +370,8 @@ pub enum LayerAttr {
     CountOfPaths,
     CountOfComponents,
     CountOfAnchors,
+    /// Placed pictures, on the layer and in its background.
+    CountOfImages,
     Width,
     /// The bounds of the outline with components resolved; none for an empty layer.
     MinX,
@@ -382,6 +384,8 @@ pub enum LayerAttr {
     Lsb,
     /// The right side bearing: the width less the right bound.
     Rsb,
+    /// How far the vertical origin is moved from the ascender; 0 where it stands there.
+    VertOrigin,
     AnchorX(String),
     AnchorY(String),
 }
@@ -489,6 +493,8 @@ const PATHS: &[(&str, Attr)] = &[
     ("layer.minY", Attr::Layer(LayerAttr::MinY)),
     ("layer.maxY", Attr::Layer(LayerAttr::MaxY)),
     ("layer.height", Attr::Layer(LayerAttr::Height)),
+    ("layer.vertOrigin", Attr::Layer(LayerAttr::VertOrigin)),
+    ("layer.countOfImages", Attr::Layer(LayerAttr::CountOfImages)),
     ("layer.LSB", Attr::Layer(LayerAttr::Lsb)),
     ("layer.RSB", Attr::Layer(LayerAttr::Rsb)),
 ];
@@ -954,6 +960,12 @@ impl Test {
         };
         let paths = |l: &Layer| l.shapes.iter().filter(|x| matches!(x, Shape::Path(_))).count();
         let components = |l: &Layer| l.shapes.iter().filter(|x| matches!(x, Shape::Component(_))).count();
+        let placed = |l: &Layer| {
+            let background = l.info.background.as_ref();
+            let shapes = l.shapes.iter().chain(background.iter().flat_map(|b| &b.shapes));
+            let own = usize::from(l.info.image.is_some()) + usize::from(background.is_some_and(|b| b.image.is_some()));
+            shapes.filter(|x| matches!(x, Shape::Image(_))).count() + own
+        };
         let owned = |t: Option<String>| Val::Text(t.map(Cow::Owned));
         match &self.attr {
             Attr::Name => text(Some(g.name.as_str())),
@@ -1044,6 +1056,8 @@ impl Test {
                     L::CountOfPaths => count(layer.map_or(0, paths)),
                     L::CountOfComponents => count(layer.map_or(0, components)),
                     L::CountOfAnchors => count(anchor_count),
+                    L::CountOfImages => count(layer.map_or(0, placed)),
+                    L::VertOrigin => Val::Num(layer.map(|l| l.info.vert_origin.unwrap_or_default())),
                     L::Width => Val::Num(layer.map(|l| l.width)),
                     L::MinX | L::Lsb => bound(0),
                     L::MinY => bound(1),

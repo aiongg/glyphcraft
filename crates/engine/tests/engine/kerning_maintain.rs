@@ -281,6 +281,51 @@ fn rename_group_for_the_whole_font_or_one_pair_keeps_sides_apart() {
     refused(&mut s, "kerning.renameGroup", json!({"side": "left", "from": "Tee", "to": "U", "scope": "pair"}));
 }
 
+/// Feature code written by hand names a group by its class (`@MMK_L_T`, `@MMK_R_n`): it follows a new name, whichever
+/// command gives it, in the same step. Comments, other names and the other side stay.
+#[test]
+fn feature_code_follows_the_name_of_a_group() {
+    use glyphcraft_engine::model::Snippet;
+    let mut s = font_with(&[("T", Some("T"), Some("T")), ("Y", None, Some("Y")), ("n", Some("n"), Some("n"))]);
+    set(&mut s, Direction::Ltr, "m01", &[("@MMK_L_T", "@MMK_R_n", -40.0), ("@MMK_L_Y", "@MMK_R_n", -60.0)]);
+    s.edit("code", |font| {
+        let entry = |name: &str, code: &str| Snippet { name: name.into(), code: code.into(), ..Snippet::default() };
+        let features = Arc::make_mut(&mut font.features);
+        features.prefixes.push(entry("Own", "@Tall = [@MMK_L_T H];"));
+        features.classes.push(entry("caps", "@MMK_L_T @MMK_R_T"));
+        features.features.push(entry("ss01", "pos @MMK_L_T @MMK_R_n -20; # @MMK_L_T\npos @MMK_L_T.alt n 5;"));
+        Ok(())
+    })
+    .unwrap();
+    let code = |s: &Session| {
+        let f = s.font().unwrap().features.clone();
+        [&f.prefixes[0], &f.classes[0], &f.features[0]].map(|e| e.code.clone())
+    };
+
+    let out = undoable(&mut s, "kerning.renameGroup", json!({"side": "left", "from": "T", "to": "Tee", "scope": "font"}));
+    let renamed = ["@Tall = [@MMK_L_Tee H];", "@MMK_L_Tee @MMK_R_T", "pos @MMK_L_Tee @MMK_R_n -20; # @MMK_L_T\npos @MMK_L_T.alt n 5;"];
+    assert_eq!(code(&s), renamed, "{out}");
+    assert_eq!(out["updated"].as_array().unwrap().len(), 3, "{out}");
+
+    // The only glyph of the group gets a group with another name.
+    undoable(&mut s, "kerning.setRightGroup", json!({"glyphs": ["T"], "group": "T.new"}));
+    assert_eq!(code(&s)[0], "@Tall = [@MMK_L_T.new H];");
+
+    // Onto a group that is there: refused, with a word on the way to merge them.
+    let e = refused(&mut s, "kerning.renameGroup", json!({"side": "left", "from": "T.new", "to": "Y", "scope": "font"}));
+    assert!(e.contains("exists") && e.contains("merge"), "{e}");
+    let merge = json!({"side": "left", "from": "T.new", "to": "Y", "scope": "font", "merge": true});
+    let out = undoable(&mut s, "kerning.renameGroup", merge);
+    assert_eq!((&out["merged"], &out["glyphs"]), (&json!(true), &json!(["T"])), "{out}");
+    assert_eq!(s.font().unwrap().glyph("T").unwrap().kern_groups.right.as_deref(), Some("Y"));
+    assert_eq!(code(&s)[1], "@MMK_L_Y @MMK_R_T");
+
+    // A group that is deleted has no other name to follow to.
+    let out = undoable(&mut s, "kerning.deleteGroup", json!({"side": "right", "group": "Y"}));
+    assert_eq!(code(&s)[1], "@MMK_L_Y @MMK_R_T");
+    assert_eq!(out["stillUsed"][0]["name"], "@MMK_L_Y", "{out}");
+}
+
 /// A file can hold a group name the commands refuse to give; renaming it is the way out.
 #[test]
 fn rename_group_takes_a_group_away_from_a_name_that_is_not_allowed() {
