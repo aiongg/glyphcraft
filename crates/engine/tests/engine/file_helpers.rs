@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::{Component, Image, Layer, Path, Shape};
+use glyphcraft_engine::model::{Anchor, Component, Image, Layer, Path, Shape};
 use glyphcraft_testkit::snapshot;
 use serde_json::{Value, json};
 
@@ -335,4 +335,25 @@ fn revert_glyph_leaves_out_the_layers_of_a_master_deleted_since_the_save() {
     assert_eq!((&r["reverted"], &r["unchanged"]), (&json!(["A"]), &json!(["B"])), "{r}");
     assert_ne!(layer(&s, "A", "m01").width, 321.0);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn copying_the_whole_drawing_brings_its_width_and_anchors() {
+    let mut s = Session::with_document();
+    add_backup(&mut s, "A", vec![Shape::Path(Path::rect(0.0, 0.0, 50.0, 100.0))]);
+    s.edit("draw", |font| {
+        let mut g = font.glyph_mut("A")?;
+        let main = g.layer_mut("m01").unwrap();
+        main.shapes = vec![Shape::Path(Path::rect(0.0, 0.0, 100.0, 100.0))];
+        main.anchors = vec![Anchor::new("top", 50.0, 100.0)];
+        let backup = g.layer_mut("bk").unwrap();
+        backup.width = 321.0;
+        backup.anchors = vec![Anchor::new("top", 25.0, 100.0)];
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "edit.copyLayerToLayer", json!({"glyphs": ["A"], "from": "bk", "to": "m01", "whole": true}));
+    let main = layer(&s, "A", "m01");
+    assert_eq!(main.width, 321.0);
+    assert_eq!(main.anchors, vec![Anchor::new("top", 25.0, 100.0)]);
 }
