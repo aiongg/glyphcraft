@@ -1512,9 +1512,13 @@ impl Font {
         if !Arc::ptr_eq(&self.bitmap_strikes, &before.bitmap_strikes) {
             crate::strike::check_strikes(&self.bitmap_strikes)?;
         }
-        // A master was added, removed or renamed: layers everywhere may be affected.
-        if !Arc::ptr_eq(&self.masters, &before.masters) && self.masters != before.masters {
-            return self.check_glyphs(self.glyphs.iter());
+        // The only thing a glyph's check reads of the masters is which ids there are, so a glyph
+        // that was not edited can become wrong only when an id is gone.
+        if !Arc::ptr_eq(&self.masters, &before.masters) {
+            let ids: HashSet<&str> = self.masters.iter().map(|m| m.id.as_str()).collect();
+            if before.masters.iter().any(|m| !ids.contains(m.id.as_str())) {
+                return self.check_glyphs(self.glyphs.iter());
+            }
         }
         if Arc::ptr_eq(&self.glyphs.order, &before.glyphs.order) {
             return Ok(());

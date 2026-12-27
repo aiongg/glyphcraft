@@ -98,3 +98,44 @@ fn classify_path_says_what_opening_a_file_does() {
     assert_eq!(classify("notes.gz")["opensAs"], "none");
     assert_eq!(classify("README")["opensAs"], "none");
 }
+
+/// The next save of a font whose file was moved or deleted asks where to, and writes nothing at the old place by itself.
+#[test]
+fn save_of_a_font_whose_file_is_gone_asks_for_a_place() {
+    let dir = temp_dir("file-picker-gone");
+    let (old, new) = (dir.join("Old.glyphcraft"), dir.join("New.glyphcraft"));
+    let mut s = Session::with_document();
+    run(&mut s, "file.saveAs", json!({"path": old}));
+    assert!(picker(&mut s, "file.save").is_null());
+    std::fs::rename(&old, &new).unwrap();
+    run(&mut s, "glyph.newGlyph", json!({"name": "A.alt"}));
+
+    let asked = query(&mut s, "file.questions", json!({"command": "file.save"}));
+    assert_eq!(asked["questions"], json!([]), "{asked}");
+    assert_eq!(picker(&mut s, "file.save")["mode"], "save");
+    let e = s.execute("file.save", &json!({})).unwrap_err().to_string();
+    assert!(e.contains("Old.glyphcraft") && !old.exists(), "{e}");
+    assert!(s.doc().unwrap().modified(), "the work is still unsaved");
+
+    run(&mut s, "file.save", json!({"force": true}));
+    assert!(old.exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn save_writes_no_source_under_the_name_of_a_finished_font() {
+    let dir = temp_dir("file-picker-ending");
+    let mut s = Session::with_document();
+    for name in ["x.ttf", "x.OTF", "x.txt"] {
+        let path = dir.join(name);
+        assert!(s.execute("file.save", &json!({"path": path})).is_err(), "{name}");
+        assert!(!path.exists(), "{name}");
+    }
+    run(&mut s, "file.save", json!({"path": dir.join("Plain")}));
+    // A document goes on in its own file, whatever that is called.
+    std::fs::rename(dir.join("Plain"), dir.join("Copy.old")).unwrap();
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({"path": dir.join("Copy.old")}));
+    run(&mut s, "file.save", json!({"path": dir.join("Copy.old")}));
+    let _ = std::fs::remove_dir_all(&dir);
+}
