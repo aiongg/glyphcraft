@@ -116,7 +116,7 @@
 "5.2.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "5.2.3" = { engine = "complete", window = "complete", old_window = "partial" }
 "5.2.4" = { engine = "complete", window = "mostly", old_window = "complete", missing = "Window: the flip buttons in the control bar take an aligned component out of its alignment; −100% in H keeps it" }
-"5.2.5" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: the message for a wide drawing with other nodes, and an anchor as a handle, not tried" }
+"5.2.5" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: no message when the wide drawing has other nodes: the slider moves and the shape stays as it is; an anchor as a handle not tried" }
 "5.2.6" = { engine = "complete", window = "complete", old_window = "partial" }
 "5.2.7" = { engine = "complete", window = "complete", old_window = "mostly" }
 "5.2.8" = { engine = "complete", window = "complete", old_window = "complete" }
@@ -125,7 +125,7 @@
 "5.3.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "5.3.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: a master in which the serif glyph has no drawing shows none, not that of the first master" }
 "5.3.3" = { engine = "complete", window = "complete", old_window = "mostly" }
-"5.3.4" = { engine = "complete", window = "mostly", old_window = "partial", missing = "Window: a brush covered the whole path when only one line was selected, and wasn’t shown in a letter that also has a stroke; repaired, not tried" }
+"5.3.4" = { engine = "complete", window = "complete", old_window = "partial" }
 "5.3.5" = { engine = "complete", window = "complete", old_window = "mostly" }
 "5.4.1" = { engine = "complete", window = "partial", old_window = "partial", missing = "Window: letters with exit and entry anchors do not join in a line of Latin text" }
 "5.5.1" = { engine = "none", window = "none", old_window = "none", missing = "Larger: there is no data about the parts of characters, so each component must be placed by hand" }
@@ -297,7 +297,7 @@
 "17.2.1" = { engine = "complete", window = "none", old_window = "mostly" }
 "17.2.2" = { engine = "complete", window = "n/a", old_window = "n/a" }
 "17.2.3" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Larger: Tables does not compare two font files" }
-"18.1" = { window = "mostly", missing = "Serifs, stroke ends and brushes weren’t shown in a letter that also has a stroke; repaired, not tried" }
+"18.1" = { window = "complete" }
 "18.2" = { window = "mostly", missing = "Larger: no search by a Chinese or Japanese reading" }
 "19.1.1" = { window = "mostly", missing = "Never tried on Windows" }
 "19.1.2" = { window = "complete" }
@@ -342,7 +342,7 @@
 "21.1.10" = { window = "complete" }
 "21.1.11" = { window = "none", missing = "Larger: the handbook and its search" }
 "21.2.1" = { window = "complete" }
-"21.2.2" = { window = "mostly", missing = "Add Brush covered the whole path when only one line of it was selected; repaired, not tried" }
+"21.2.2" = { window = "complete" }
 "21.2.3" = { window = "complete" }
 "21.2.4" = { window = "mostly", missing = "A pasted serif is not turned to fit its new corner" }
 "21.2.5" = { window = "complete" }
