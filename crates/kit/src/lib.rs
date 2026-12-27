@@ -16,6 +16,7 @@
 //! | [`skeleton`] | what a part shows until it is built |
 #![forbid(unsafe_code)]
 
+pub mod clip;
 pub mod controls;
 pub mod cx;
 mod fill;
@@ -30,6 +31,11 @@ pub mod skeleton;
 pub mod theme;
 
 pub use cx::{Ask, Cx, FilePick, plain};
+
+/// A line that is dragged by its blue edge onto another tab: the tab it is in, and its place there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DraggedLine(pub TabId, pub usize);
+
 pub use egui::Ui;
 pub use glyphcraft_engine as engine;
 pub use glyphcraft_state as state;

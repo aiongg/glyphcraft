@@ -60,6 +60,18 @@ impl Desk {
         self.tabs.iter_mut().find(|tab| tab.id == id)
     }
 
+    /// Moves a line to the end of another tab.
+    pub fn move_line(&mut self, from: TabId, line: usize, to: TabId) {
+        let room = self.tab(to).is_some_and(|tab| tab.lines().len() < MAX_LINES);
+        if from != to
+            && room
+            && let Some(line) = self.tab_mut(from).and_then(|tab| tab.take_line(line))
+            && let Some(tab) = self.tab_mut(to)
+        {
+            tab.add_line(line);
+        }
+    }
+
     /// The tab a window shows.
     pub fn front(&self, front: Front) -> Option<&Tab> {
         match front {
