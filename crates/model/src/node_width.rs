@@ -6,7 +6,8 @@
 //! data: the distances, in font units, from the node to the band's left and right edges, looking
 //! along the path direction. Between two nodes the band changes smoothly from one node's widths
 //! to the next one's. A node without its own value takes the path's: the stroke width split by
-//! the stroke position ([`path_sides`]).
+//! the stroke position ([`path_sides`]). Between the nodes a stroke can have widths too
+//! ([`crate::width_points`]).
 //!
 //! The stroke outline reads these values (`glyphcraft_compile::thickness`); `path.setNodeWidths`
 //! writes them.
@@ -14,7 +15,7 @@
 use glyphcraft_plist::{Array, Number, Value};
 
 use crate::fc_keys::NODE_WIDTH;
-use crate::{Dimension, Node, Path};
+use crate::{Dimension, Node, Path, width_points};
 
 /// Widest distance from a node to one edge of its stroke, in font units (the widest stroke).
 pub const MAX_NODE_WIDTH: f64 = 10_000.0;
@@ -59,9 +60,10 @@ pub fn set(node: &mut Node, widths: Option<[f64; 2]>) -> Result<(), String> {
     Ok(())
 }
 
-/// Whether any node of `path` has its own widths.
+/// Whether the stroke of `path` has widths of its own somewhere: at a node or at a width point.
 pub fn has_any(path: &Path) -> bool {
-    path.nodes.iter().any(|n| get(n).is_some())
+    let points = |i: usize, n: &Node| width_points::stated(n) && path.ends_segment(i) && !width_points::get(n).is_empty();
+    path.nodes.iter().enumerate().any(|(i, n)| get(n).is_some() || points(i, n))
 }
 
 /// The `[left, right]` widths of a stroke `width` units wide at `position` (−1 wholly left of the

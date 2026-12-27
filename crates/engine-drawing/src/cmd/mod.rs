@@ -41,6 +41,7 @@ pub mod transform_layers;
 pub mod view_switches;
 pub mod weight_kinks;
 pub mod weight_stems;
+pub mod width_points;
 
 pub use glyphcraft_engine_base::cmd::*;
 

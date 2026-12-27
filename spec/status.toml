@@ -57,7 +57,7 @@
 "1.3.8" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Filters for stems and weight leave out a letter with a locked shape. Lock and unlock in the rows of Layers are built, not tried" }
 "1.3.9" = { engine = "none", window = "partial", old_window = "none", missing = "One Undo for the whole font; in one letter it undoes another" }
 "1.4.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: the second width, the position beside the line and Fill not tried" }
-"1.4.2" = { engine = "partial", window = "partial", old_window = "partial", missing = "Waits for the engine: a width between two nodes, its angle and how quickly it changes. Window: widths at nodes are built, not tried" }
+"1.4.2" = { engine = "partial", window = "partial", old_window = "partial", missing = "Waits for the engine: the angle of a width point, how quickly the width changes before and after it, and one point changing a whole closed path. Points between nodes work in the engine, not tried, and are not in the window. Window: widths at nodes are built, not tried" }
 "1.4.3" = { engine = "complete", window = "partial", old_window = "complete", missing = "Ends and corners are built, not tried" }
 "1.4.4" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "The middle line is lost; no copy is kept" }
 "1.5.1" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: a picture shows behind the letter, faded when locked, a PDF too; it is moved by dragging, cropped by numbers in Properties and removed from Layers; scaling and cropping it by hand and the mark for a missing file not tried" }
@@ -326,7 +326,7 @@
 "20.1.9" = { window = "complete" }
 "20.2.1" = { window = "mostly", missing = "Similar glyphs are looked for only when Find is pressed" }
 "20.2.2" = { window = "complete" }
-"20.2.3" = { window = "mostly", missing = "Waits for the engine: no width points between the nodes of a stroke" }
+"20.2.3" = { window = "mostly", missing = "Width points between the nodes of a stroke work in the engine and are not in the window. Waits for the engine: their angle and the change before and after" }
 "20.2.4" = { window = "partial", missing = "Scale Strokes works in the engine and is not in the window; choosing an anchor and the sliders of a smart glyph were not tried" }
 "20.2.5" = { window = "partial", missing = "A brush only shows its shape; repeating it and the place of a stroke end along the stem work in the engine and are not in the window; Flip and Follow were not tried" }
 "20.2.6" = { window = "mostly", missing = "Shows only while nothing is selected, below the section of the glyph" }
@@ -342,7 +342,7 @@
 "21.1.10" = { window = "complete" }
 "21.1.11" = { window = "none", missing = "Larger: the handbook and its search" }
 "21.2.1" = { window = "mostly", missing = "Make Serif from Selection not tried, no pictures of the serifs" }
-"21.2.2" = { window = "mostly", missing = "Waits for the engine: Add Width Point" }
+"21.2.2" = { window = "mostly", missing = "Add Width Point works in the engine and is not in the window" }
 "21.2.3" = { window = "mostly", missing = "No ⌥ for all masters; Cut, Copy and Lock not tried" }
 "21.2.4" = { window = "partial", missing = "Built, not tried" }
 "21.2.5" = { window = "mostly", missing = "Cut, Copy and Paste not tried" }
