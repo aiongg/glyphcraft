@@ -1,7 +1,7 @@
 //! Behaviour tests of the display aids as data.
 
 use glyphcraft_geom::BezPath;
-use glyphcraft_model::{Anchor, Layer, Node, NodeKind, Path, Shape};
+use glyphcraft_model::{Layer, Node, NodeKind, Path, Shape};
 
 use super::*;
 

@@ -552,24 +552,3 @@ fn without_idle_lines<R>(placed: Vec<(Vec<&'static str>, Placed<R>)>) -> Vec<Pla
     }
     out
 }
-
-#[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
-mod tests {
-    use super::*;
-
-    const VIEW_MENU: &[&str] = &["View"];
-    const NODES_MENU: &[&str] = &["View", "Nodes"];
-
-    fn shown(rows: Vec<(&'static str, &'static [&'static str])>) -> Vec<String> {
-        let rows = rows.into_iter().map(|(id, path)| (id, path, id.to_string())).collect();
-        let line = |path: Vec<&str>| format!("--- {}", path.join(" › "));
-        arrange(rows, vec!["recent".to_string()], Vec::new())
-            .into_iter()
-            .map(|p| match p {
-                Placed::Row(id) => id,
-                Placed::Line(path) => line(path),
-            })
-            .collect()
-    }
-}

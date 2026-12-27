@@ -99,30 +99,3 @@ fn number(v: f64) -> String {
     // −0 reads as 0.
     format!("{}", if r == 0.0 { 0.0 } else { r })
 }
-
-#[cfg(test)]
-mod tests {
-    use std::sync::Arc;
-
-    use glyphcraft_model::{Axis, AxisRule, Font, Layer, Master, PerAxis};
-
-    use super::*;
-
-    fn font(tags: &[&str]) -> Font {
-        let mut f = Font::new("Labels");
-        f.axes = tags.iter().map(|t| Axis { name: (*t).into(), tag: (*t).into(), ..Axis::default() }).collect();
-        f.masters = Arc::new(vec![Master {
-            id: "m".into(),
-            name: "Regular".into(),
-            location: PerAxis::as_read(vec![400.0, 100.0, 12.0]),
-            ..Master::default()
-        }]);
-        f
-    }
-
-    fn layer() -> Layer {
-        let mut l = Layer::new("m", 500.0);
-        l.id = "x".into();
-        l
-    }
-}

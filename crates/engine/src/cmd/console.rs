@@ -517,8 +517,3 @@ fn doc_choices(kind: &str) -> Vec<&str> {
     }
     out
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-}

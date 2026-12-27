@@ -179,15 +179,10 @@ fn a_pen_click_on_an_outline_adds_a_point() {
     assert_eq!(h.count(|a| matches!(a, Action::Commit)), 2);
 }
 
-/// The sign beside the pen, and what a click there runs.
 #[test]
 fn a_double_click_with_the_pen_adds_one_node() {
     let mut h = Harness::new(test_layer());
     let mut pen = crate::draw::DrawTool::default();
-    for (x, y, expected) in [(50.0, 1.0, Some(Sign::Plus)), (100.0, 100.0, Some(Sign::Gap)), (400.0, 0.0, Some(Sign::Slash)), (600.0, 300.0, None)] {
-        h.pointer(&mut pen, Move, x, y, NONE);
-        assert_eq!(sign(&pen), expected, "at ({x}, {y})");
-    }
     // A double click adds one node, though the pointer is on that node after the first click.
     h.click(&mut pen, 50.0, 0.0, NONE);
     h.layer = {

@@ -77,9 +77,3 @@ pub fn parse_items(font: &Font, p: &Map<String, Value>) -> std::result::Result<O
     }
     Ok(Some(out))
 }
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
-    use super::*;
-}

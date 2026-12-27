@@ -2,10 +2,11 @@
 //!
 //! `undo_calls.jsonl` holds a call that succeeds for each command, one a line: `run`, the command and its parameters, and
 //! `after`, the commands that run first on a new font. A line with `font` and `made` names a list of such commands, which the
-//! lines with `on` start from. `$TMP` in a text is a scratch folder. A new command needs a line there, or one in
+//! lines with `on` start from. `preview` holds the commands that run after the font is noted, such as the opening of a dialog
+//! that shows its result at once. `$TMP` in a text is a scratch folder. A new command needs a line there, or one in
 //! [`WITHOUT_A_CALL`] with the reason. The file is read when the test runs, so a change to it needs no build.
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -29,16 +30,26 @@ struct Call {
     on: Option<String>,
     #[serde(default)]
     after: Vec<Step>,
+    #[serde(default)]
+    preview: Vec<Step>,
 }
 
 /// Commands without a call, and why.
-const WITHOUT_A_CALL: &[(&str, &str)] = &[];
+const WITHOUT_A_CALL: &[(&str, &str)] = &[
+    ("app.loadExtensions", "needs safe mode, which no command turns on"),
+    ("file.revertTo", "its version id holds the time of the save; `versions.rs` runs it with Undo"),
+    ("script.openScriptsFolder", "a session here has no scripts folder"),
+    ("script.reloadScripts", "a session here has no scripts folder"),
+    ("sharing.answerDevice", "needs a device in the network"),
+];
 
 /// Commands known to fail this test: engine faults, to be repaired.
 const FAULTS: &[(&str, &str)] = &[];
 
 /// Commands that change the font without an undo step on purpose, and why.
 const WITHOUT_A_STEP: &[(&str, &str)] = &[
+    ("dialog.open", "a preview; `dialog.confirm` makes the step"),
+    ("dialog.set", "a preview; `dialog.confirm` makes the step"),
     ("document.setDisplayStrings", "the texts of the window, kept in the file"),
     ("editView.storeDisplayStrings", "the texts of the window, kept in the file"),
     ("file.save", "the font takes on what the file says of its source"),
@@ -99,6 +110,9 @@ fn check(call: &Call, dir: &str) -> Result<bool, String> {
     let (id, params) = &call.run;
     let before = fonts(&s);
     let had: Vec<usize> = before.iter().map(|(doc, _)| steps(&s, *doc)).collect();
+    for (id, params) in &call.preview {
+        s.execute(id, &placed(params, dir)).map_err(|e| format!("its preview, `{id}`: {e}"))?;
+    }
     s.execute(id, &placed(params, dir)).map_err(|e| format!("the call no longer succeeds, give it another: {e}"))?;
     let after = fonts(&s);
     let changed = differs(&before, &after);
