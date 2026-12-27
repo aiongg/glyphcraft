@@ -678,13 +678,13 @@ rows = [
 [[group.f]]
 id = "21.2.15"
 name = "Sidebar of the Glyphs view"
-what = "Languages and your own filters."
+what = "Glyph sets and your own filters."
 how = "Right-click a row."
 when = "v1"
 ref = "Glyphs"
 serves = ["10.1.5", "10.2.3"]
 rows = [
-  { heading = "Language", serves = ["10.1.5"] },
+  { heading = "Glyph set", serves = ["10.1.5"] },
   { label = "Missing Glyphs…", serves = ["10.1.5"] },
   { heading = "Filter or folder", serves = ["10.2.3", "10.2.4"] },
   { label = "Edit…", serves = ["10.2.3", "10.2.4"] },
