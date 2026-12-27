@@ -161,6 +161,8 @@ fn expand_outline_replaces_a_stroke_by_its_outline() {
     assert_eq!(points, [(0.0, -10.0), (0.0, 10.0), (100.0, -10.0), (100.0, 10.0)]);
     assert!(near(p.to_bez().unwrap().area(), 2000.0), "counter-clockwise");
     assert!(matches!(&l.shapes[1], Shape::Path(q) if q.nodes.len() == 4), "the unstroked path stays");
+    let kept = l.parts(glyphcraft_engine::model::LayerSide::Background).shapes;
+    assert!(matches!(kept, [Shape::Path(q)] if !q.closed && q.info.attrs.stroke_width.is_some()), "the middle line is kept: {kept:?}");
 
     assert!(s.execute("path.expandOutline", &json!({"glyph": "A"})).is_err(), "nothing is stroked any more");
     run(&mut s, "edit.undo", json!({}));
