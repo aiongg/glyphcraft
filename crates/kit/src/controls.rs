@@ -252,6 +252,8 @@ pub fn rename_field(ui: &mut Ui, rect: Rect, name: &mut String) -> Option<bool> 
         return Some(false);
     }
     if field.lost_focus() {
+        // The Return that ends the typing is not for the open letter as well, where it would change the selected nodes.
+        ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
         return Some(true);
     }
     if !field.has_focus() {
