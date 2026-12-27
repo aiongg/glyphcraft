@@ -10,10 +10,10 @@ use glyphcraft_kit::{Cx, Look, Part, Value, gap, json, size};
 
 use crate::sheet::warnings;
 
-/// The master that is added, as the command names it, and the glyphs that are asked about.
+/// The masters that are added, as the command names them, and the glyphs that are asked about.
 #[derive(Clone, Default)]
 pub struct Offer {
-    pub source: Value,
+    pub sources: Vec<Value>,
     pub glyphs: Arc<Vec<String>>,
 }
 
@@ -62,7 +62,7 @@ impl Part for OtherGlyphs {
         let Some(about) = self.about.take() else { return true };
         let ticked = self.ticked.iter().filter(|_| button == "Add");
         let glyphs: Vec<&String> = ticked.filter_map(|at| about.glyphs.get(*at)).collect();
-        let params = json!({"sources": [about.source], "addGlyphs": glyphs});
+        let params = json!({"sources": about.sources, "addGlyphs": glyphs});
         cx.work(move |session, _, _| match session.execute("font.master.addFromOtherFont", &params) {
             Ok(answer) => Some(warnings(&answer)).filter(|words| !words.is_empty()),
             Err(e) => Some(plain(&e)),

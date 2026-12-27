@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use egui::{Align, Layout, ScrollArea, Sense, Ui, vec2};
-use glyphcraft_kit::controls::{button, icon_button, pick, words};
+use glyphcraft_kit::controls::{Heading, button, icon_button, pick, words};
 use glyphcraft_kit::engine::model::{self, Master, axes};
 use glyphcraft_kit::menu::{menu_button, menu_line, menu_row};
 use glyphcraft_kit::{Cx, Look, Value, gap, json, size};
@@ -15,8 +15,9 @@ use glyphcraft_widgets::form::{LABEL, row, section_plus, warn};
 use glyphcraft_widgets::side_list::{self, Did, Item};
 use glyphcraft_widgets::{Answer, Asked};
 
+use crate::carry::Came;
 use crate::other_glyphs::{self, Offer};
-use crate::sheet::{Hand, Row, Sheet, as_number, side_by_side, warnings};
+use crate::sheet::{Hand, Mark, Row, Sheet, as_number, side_by_side, warnings};
 
 /// The lines a letter stands on, by the name the font has for them, in the order the menu offers them.
 const LINES: &[(&str, &str)] = &[
@@ -99,6 +100,11 @@ impl Masters {
             self.chosen = added;
             self.sheet.focus("name");
         }
+        match self.sheet.arrived.take() {
+            Some(Came::Copies(new)) => self.chosen = new,
+            Some(Came::Masters(offer)) => self.add_others(ui, cx, hand, font, offer),
+            _ => {}
+        }
         if let Some(before) = &self.before {
             let new: Vec<String> = font.masters.iter().map(|master| master.id.clone()).filter(|id| !before.contains(id)).collect();
             if !new.is_empty() {
@@ -124,6 +130,16 @@ impl Masters {
         // After the page: a field that is still open belongs to the masters it was opened for.
         if let Some(chosen) = then {
             self.chosen = chosen;
+        }
+    }
+
+    /// Adds masters of another font; asks first when that font has more glyphs.
+    fn add_others(&mut self, ui: &Ui, cx: &Cx<'_>, hand: &Hand, font: &model::Font, offer: Offer) {
+        if offer.glyphs.is_empty() {
+            add_master(cx, hand, &self.next, "font.master.addFromOtherFont", json!({"sources": offer.sources}));
+        } else {
+            self.before = Some(font.masters.iter().map(|master| master.id.clone()).collect());
+            other_glyphs::ask(ui, cx, offer);
         }
     }
 
@@ -188,12 +204,7 @@ impl Masters {
             if let Some(key) = self.other.show(ui, "Add Other Font", &choices)
                 && let Some((_, offer)) = self.other_masters.iter().find(|(choice, _)| choice.key == key)
             {
-                if offer.glyphs.is_empty() {
-                    add = Some(("font.master.addFromOtherFont", json!({"sources": [offer.source]})));
-                } else {
-                    self.before = Some(font.masters.iter().map(|master| master.id.clone()).collect());
-                    other_glyphs::ask(ui, cx, offer.clone());
-                }
+                self.add_others(ui, cx, hand, font, offer.clone());
             }
         }
         if let Some((command, params)) = add {
@@ -248,7 +259,7 @@ impl Masters {
         }
         let rare: Vec<Row<'_>> = Row::all(answer, "params").into_iter().filter(|entry| !has_a_place(entry.key())).collect();
         if !rare.is_empty() {
-            add |= section_plus(ui, "Custom Parameters", "Add an entry", |ui| {
+            add |= list_plus(ui, "Custom Parameters", rare.len(), "Add an entry", |ui| {
                 rare.iter().for_each(|entry| self.sheet.entry(ui, cx, hand, answer, *entry));
             });
         }
@@ -264,6 +275,7 @@ impl Masters {
         plus_menu(
             ui,
             "Metrics",
+            lines.len(),
             "Add a line",
             |ui| {
                 for (kind, name) in LINES {
@@ -286,27 +298,30 @@ impl Masters {
                     let label = line.label();
                     ui.push_id(at, |ui| {
                         let own = line.text("kind").is_empty();
-                        cells(ui, |ui| {
-                            if own {
-                                if let Some(name) = Line::new("Name", Some(line.text("name"))).show(ui, LABEL) {
-                                    hand.run(cx, "font.metrics.set", json!({"metric": at, "name": name}));
+                        let name = if own { None } else { Some(0.0..LABEL) };
+                        self.sheet.markable_as(ui, &[Mark::line(at)], label, name, |_, ui| {
+                            cells(ui, |ui| {
+                                if own {
+                                    if let Some(name) = Line::new("Name", Some(line.text("name"))).show(ui, LABEL) {
+                                        hand.run(cx, "font.metrics.set", json!({"metric": at, "name": name}));
+                                    }
+                                } else {
+                                    let (place, _) = ui.allocate_exact_size(vec2(LABEL, size::CONTROL), Sense::hover());
+                                    words(ui, place, label, Look::of(ui).quiet);
                                 }
-                            } else {
-                                let (place, _) = ui.allocate_exact_size(vec2(LABEL, size::CONTROL), Sense::hover());
-                                words(ui, place, label, Look::of(ui).quiet);
-                            }
-                            for (key, name) in [("position", "Height"), ("zone", "Overshoot")] {
-                                let still = key == "position" && line.text("kind") == "baseline";
-                                if let Some(value) = Num::shared(name, line.number(key)).enabled(!still).show(ui, FIELD) {
-                                    hand.run(cx, "font.master.setMetric", json!({"masters": of, "metric": at, key: value}));
+                                for (key, name) in [("position", "Height"), ("zone", "Overshoot")] {
+                                    let still = key == "position" && line.text("kind") == "baseline";
+                                    if let Some(value) = Num::shared(name, line.number(key)).enabled(!still).show(ui, FIELD) {
+                                        hand.run(cx, "font.master.setMetric", json!({"masters": of, "metric": at, key: value}));
+                                    }
                                 }
-                            }
-                            if let Some(rule) = rule(ui, line.text("scope")) {
-                                hand.run(cx, "font.metrics.set", json!({"metric": at, "scope": rule}));
-                            }
-                            if icon_button(ui, "minus", "Remove this line from all masters", true) {
-                                hand.run(cx, "font.metrics.remove", json!({"metric": at}));
-                            }
+                                if let Some(rule) = rule(ui, line.text("scope")) {
+                                    hand.run(cx, "font.metrics.set", json!({"metric": at, "scope": rule}));
+                                }
+                                if icon_button(ui, "minus", "Remove this line from all masters", true) {
+                                    hand.run(cx, "font.metrics.remove", json!({"metric": at}));
+                                }
+                            })
                         });
                     });
                 }
@@ -327,20 +342,23 @@ impl Masters {
             if shown {
                 heads(ui, &["Typo", "Hhea", "Win"]);
                 for (name, keys) in SPACING {
+                    let marks: Vec<Mark> = keys.iter().filter_map(|key| entry(key)).map(|entry| Mark::of(*entry)).collect();
                     ui.push_id(name, |ui| {
-                        cells(ui, |ui| {
-                            let (place, _) = ui.allocate_exact_size(vec2(LABEL, size::CONTROL), Sense::hover());
-                            words(ui, place, name, Look::of(ui).quiet);
-                            for key in keys.iter().filter(|key| !key.is_empty()) {
-                                let now = entry(key);
-                                let field = match now {
-                                    Some(entry) => Num::shared(key, entry.value().and_then(as_number)),
-                                    None => Num::auto(key),
-                                };
-                                if let Some(number) = field.entered(ui, FIELD) {
-                                    spacing(cx, hand, of, key, now.is_some(), number);
+                        self.sheet.markable_as(ui, &marks, name, Some(0.0..LABEL), |_, ui| {
+                            cells(ui, |ui| {
+                                let (place, _) = ui.allocate_exact_size(vec2(LABEL, size::CONTROL), Sense::hover());
+                                words(ui, place, name, Look::of(ui).quiet);
+                                for key in keys.iter().filter(|key| !key.is_empty()) {
+                                    let now = entry(key);
+                                    let field = match now {
+                                        Some(entry) => Num::shared(key, entry.value().and_then(as_number)),
+                                        None => Num::auto(key),
+                                    };
+                                    if let Some(number) = field.entered(ui, FIELD) {
+                                        spacing(cx, hand, of, key, now.is_some(), number);
+                                    }
                                 }
-                            }
+                            })
                         });
                     });
                 }
@@ -366,6 +384,7 @@ impl Masters {
         plus_menu(
             ui,
             "Stems",
+            stems.len(),
             "Add a stem",
             |ui| {
                 for name in ["Vertical", "Horizontal"] {
@@ -383,21 +402,23 @@ impl Masters {
                 for stem in &stems {
                     let at = stem.number("index").unwrap_or(0.0) as usize;
                     ui.push_id(at, |ui| {
-                        cells(ui, |ui| {
-                            if let Some(name) = Line::new("Name", Some(stem.text("name"))).show(ui, LABEL) {
-                                hand.run(cx, "font.stems.set", json!({"stem": at, "name": name}));
-                            }
-                            if let Some(width) = Num::shared("Width", stem.number("value")).show(ui, FIELD) {
-                                hand.run(cx, "font.master.setStem", json!({"masters": of, "stem": at, "value": width}));
-                            }
-                            let ways = ["Vertical".to_owned(), "Horizontal".to_owned()];
-                            if let Some(way) = pick(ui, "Direction", usize::from(stem.is("horizontal")), &ways, 2.0 * FIELD + gap::S) {
-                                let way = if way == 1 { "horizontal" } else { "vertical" };
-                                hand.run(cx, "font.stems.set", json!({"stem": at, "orientation": way}));
-                            }
-                            if icon_button(ui, "minus", "Remove this stem from all masters", true) {
-                                hand.run(cx, "font.stems.remove", json!({"stem": at}));
-                            }
+                        self.sheet.markable_as(ui, &[Mark::stem(at)], stem.text("name"), None, |_, ui| {
+                            cells(ui, |ui| {
+                                if let Some(name) = Line::new("Name", Some(stem.text("name"))).show(ui, LABEL) {
+                                    hand.run(cx, "font.stems.set", json!({"stem": at, "name": name}));
+                                }
+                                if let Some(width) = Num::shared("Width", stem.number("value")).show(ui, FIELD) {
+                                    hand.run(cx, "font.master.setStem", json!({"masters": of, "stem": at, "value": width}));
+                                }
+                                let ways = ["Vertical".to_owned(), "Horizontal".to_owned()];
+                                if let Some(way) = pick(ui, "Direction", usize::from(stem.is("horizontal")), &ways, 2.0 * FIELD + gap::S) {
+                                    let way = if way == 1 { "horizontal" } else { "vertical" };
+                                    hand.run(cx, "font.stems.set", json!({"stem": at, "orientation": way}));
+                                }
+                                if icon_button(ui, "minus", "Remove this stem from all masters", true) {
+                                    hand.run(cx, "font.stems.remove", json!({"stem": at}));
+                                }
+                            })
                         });
                     });
                 }
@@ -571,7 +592,7 @@ fn other_masters(cx: &Cx<'_>, hand: &Hand, others: &Others) {
                     also: String::new(),
                     what: "It comes with its name, numbers, drawings, heights and kerning. If that font has more glyphs, you can choose which of them come along.".to_owned(),
                 };
-                found.push((choice, Offer { source: json!({"font": at, "master": master.id}), glyphs: Arc::clone(&glyphs) }));
+                found.push((choice, Offer { sources: vec![json!({"font": at, "master": master.id})], glyphs: Arc::clone(&glyphs) }));
             }
         }
         if found.is_empty() {
@@ -644,10 +665,11 @@ pub fn cells(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
 }
 
 /// A section whose **+** is a menu.
-pub fn plus_menu(ui: &mut Ui, heading: &str, tip: &str, mut rows: impl FnMut(&mut Ui), mut add: impl FnMut(&mut Ui)) {
-    use craft::ui::contract::{Props as _, ShowContainer as _};
-    let _ = craft::ui::sections::Section::new(heading.to_owned())
-        .id_salt(heading.to_owned())
-        .controls(|ui, _| menu_button(ui, "plus", tip, true, &mut rows))
-        .show(ui, |ui, _| add(ui));
+pub fn plus_menu(ui: &mut Ui, heading: &str, count: usize, tip: &str, mut rows: impl FnMut(&mut Ui), add: impl FnMut(&mut Ui)) {
+    let _ = Heading::new(heading).count(count).controls(&mut |ui| menu_button(ui, "plus", tip, true, &mut rows)).show(ui, add);
+}
+
+/// A section of `count` things with a **+**; `true` when it was pressed.
+pub fn list_plus(ui: &mut Ui, heading: &str, count: usize, tip: &str, add: impl FnMut(&mut Ui)) -> bool {
+    Heading::new(heading).count(count).buttons(&[("plus", tip, true)]).show(ui, add).is_some()
 }

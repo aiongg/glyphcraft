@@ -191,7 +191,8 @@ pub fn rename_field(ui: &mut Ui, rect: Rect, name: &mut String) -> Option<bool> 
         .id(ui.scope_id().with("rename"))
         .font(FontId::proportional(size::WORDS))
         .text_color(look.text)
-        .background_color(look.paper);
+        .background_color(look.paper)
+        .align(egui::Align2::LEFT_CENTER);
     let field = ui
         .scope(|ui| {
             ui.visuals_mut().selection.bg_fill = look.soft;
