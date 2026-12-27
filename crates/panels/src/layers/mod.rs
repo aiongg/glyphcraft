@@ -1,5 +1,6 @@
 //! 20.1.6 Layers: the masters with the drawings of the open glyph under each, and the shapes of the drawing one works in.
-//! A click on a master shows the letter in it, one on a shape selects it; a right click opens the row's menu (21.2.16).
+//! A click on a master shows the letter in it, one on a drawing under it opens that drawing to be worked on, one on a shape
+//! selects it; a right click opens the row's menu (21.2.16).
 
 mod editor;
 mod masters;
@@ -7,10 +8,12 @@ mod shapes;
 
 use egui::ScrollArea;
 use glyphcraft_kit::controls::{Heading, fresh, icon_button};
-use glyphcraft_kit::engine::cmd::layers_rows::{LayerRow, panel_rows};
+use glyphcraft_kit::engine::Session;
+use glyphcraft_kit::engine::cmd::layers_rows::{ColorEntry, LayerRow, panel_rows};
 use glyphcraft_kit::engine::model::{Font, Glyph, Layer};
 use glyphcraft_kit::menu::{menu_button, menu_line, menu_row};
-use glyphcraft_kit::{Cx, Part, Ui, icons, json, size};
+use glyphcraft_kit::state::{Drawing, Front};
+use glyphcraft_kit::{Cx, Part, Ui, Value, icons, json, size};
 
 use editor::Editor;
 
@@ -18,7 +21,7 @@ use editor::Editor;
 pub struct Layers {
     /// The glyph the rest is about; another one starts afresh.
     glyph: String,
-    /// The row under the masters that was clicked: what **−** deletes.
+    /// The row under the masters that was clicked: what **−** deletes, unless a drawing is open.
     picked: Option<Target>,
     editor: Option<Editor>,
     /// The shape that is being dragged, by its place in the drawing.
@@ -37,6 +40,8 @@ enum Target {
 /// What a person did, carried out after the rows are drawn.
 enum Act {
     Master(String),
+    /// Opens a drawing, by its layer's id and its master's.
+    Open(String, String),
     Pick(Target),
     /// Shows a drawing behind the letter, or no more.
     Eye(String, bool),
@@ -63,6 +68,8 @@ struct Here<'a> {
     rows: Vec<LayerRow>,
     /// The id of the master in hand.
     master: &'a str,
+    /// The id of the layer of the drawing one works in: the master's, or the one opened under it.
+    open: &'a str,
 }
 
 impl<'a> Here<'a> {
@@ -70,7 +77,7 @@ impl<'a> Here<'a> {
         let font = cx.font()?;
         let glyph = font.glyph(cx.letter()?)?;
         let rows = panel_rows(font, std::slice::from_ref(&glyph.name));
-        Some(Here { font, glyph, rows, master: cx.master()? })
+        Some(Here { font, glyph, rows, master: cx.master()?, open: cx.layer()? })
     }
 
     fn layer(&self, id: &str) -> Option<&'a Layer> {
@@ -94,19 +101,24 @@ impl Part for Layers {
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             // The heading has buttons of its own, which collect what was asked beside the rows.
             let mut above = Vec::new();
-            let picked = self.picked.is_some();
+            // What the trash button deletes: the drawing that is open, else the row that was clicked.
+            let target = match here.as_ref().filter(|here| here.open != here.master) {
+                Some(here) => Some(Target::Layer(here.open.to_owned())),
+                None => self.picked.clone(),
+            };
+            let picked = target.is_some();
             let mut buttons = |ui: &mut Ui| heading_buttons(ui, here.as_ref(), picked, &mut above);
             let masters = cx.font().map_or(0, |font| font.masters.len());
             let _ =
                 Heading::new("Masters").count(masters).controls(&mut buttons).show(ui, |ui| masters::show(ui, cx, here.as_ref(), self, &mut acts));
             for act in above {
-                match (act, &self.picked) {
+                match (act, &target) {
                     (Act::DeletePicked, Some(target)) => acts.push(Act::Delete(target.clone())),
                     (act, _) => acts.push(act),
                 }
             }
             if let Some(here) = &here
-                && let Some(layer) = here.layer(here.master)
+                && let Some(layer) = here.layer(here.open)
             {
                 let _ = Heading::new("Shapes in the letter").count(layer.shapes.len()).show(ui, |ui| shapes::show(ui, cx, here, &mut self.dragged));
             }
@@ -119,6 +131,11 @@ impl Part for Layers {
 
 impl Layers {
     fn carry_out(&mut self, act: Act, cx: &Cx<'_>, here: Option<&Here<'_>>) {
+        if let Act::Open(layer, master) = act {
+            self.picked = Some(Target::Layer(layer.clone()));
+            open_drawing(cx, master, layer);
+            return;
+        }
         if let Act::Master(id) = act {
             self.picked = None;
             cx.desk(move |desk, stand| desk.show_master(stand, &id));
@@ -127,7 +144,7 @@ impl Layers {
         let Some(here) = here else { return };
         let glyph = here.glyph.name.clone();
         match act {
-            Act::Master(_) | Act::DeletePicked => {}
+            Act::Master(_) | Act::Open(..) | Act::DeletePicked => {}
             Act::Pick(target) => self.picked = Some(target),
             Act::Eye(layer, on) => cx.run("layers.toggleVisibility", json!({"glyphs": [glyph], "layer": layer, "visible": on})),
             Act::CopyHere(from) => cx.run("edit.copyLayerToLayer", json!({"glyphs": [glyph], "from": from, "to": here.master})),
@@ -162,7 +179,10 @@ impl Layers {
                     done.err().map(|error| error.to_string())
                 });
             }
-            Act::Colour => cx.run("layer.convertToColorPalette", json!({"glyph": glyph, "layer": here.master, "add": true})),
+            Act::Colour => {
+                let params = json!({"glyph": glyph, "layer": here.master, "add": true});
+                add_and_open(cx, here.master, move |session| session.execute("layer.convertToColor", &params));
+            }
             Act::AddAxis => cx.run("smartGlyph.addProperty", json!({"glyph": glyph})),
         }
     }
@@ -177,7 +197,9 @@ fn heading_buttons(ui: &mut Ui, here: Option<&Here<'_>>, picked: bool, acts: &mu
     menu_button(ui, "plus", "Add", drawn, |ui| {
         let Some(here) = here else { return };
         let axes = !here.font.axes.is_empty();
-        if menu_row(ui, "Color", true) {
+        // A master has one color drawing: each shape in it has its own color.
+        let colored = here.rows.iter().any(|row| row.master == here.master && matches!(row.color, Some(ColorEntry::Full { .. })));
+        if menu_row(ui, "Color", !colored) {
             acts.push(Act::Colour);
         }
         menu_line(ui);
@@ -194,6 +216,38 @@ fn heading_buttons(ui: &mut Ui, here: Option<&Here<'_>>, picked: bool, acts: &mu
     if icon_button(ui, "trash", "Delete", picked) {
         acts.push(Act::DeletePicked);
     }
+}
+
+/// Shows `master` in the line one works in and opens the drawing `layer` of the letter.
+fn open_drawing(cx: &Cx<'_>, master: String, layer: String) {
+    cx.desk(move |desk, stand| {
+        desk.show_master(stand, &master);
+        if let Front::Tab(id) = stand.front
+            && let Some(tab) = desk.tab_mut(id)
+        {
+            tab.open_drawing(Drawing { layer: Some(layer), background: false });
+        }
+    });
+}
+
+/// Runs `add`, which is one step of Undo and names the new `layer` in its answer, and opens that drawing of `master`.
+fn add_and_open(cx: &Cx<'_>, master: &str, add: impl FnOnce(&mut Session) -> glyphcraft_kit::engine::Result<Value> + 'static) {
+    let master = master.to_owned();
+    cx.work(move |session, desk, stand| {
+        let added = match add(session) {
+            Ok(added) => added,
+            Err(error) => return Some(glyphcraft_kit::plain(&error)),
+        };
+        if let Some(layer) = added.get("layer").and_then(Value::as_str) {
+            desk.show_master(stand, &master);
+            if let Front::Tab(id) = stand.front
+                && let Some(tab) = desk.tab_mut(id)
+            {
+                tab.open_drawing(Drawing { layer: Some(layer.to_owned()), background: false });
+            }
+        }
+        None
+    });
 }
 
 /// A small button that is only an icon, at `rect` inside a row; `tip` names it.

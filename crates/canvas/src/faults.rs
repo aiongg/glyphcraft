@@ -2,6 +2,7 @@
 //! over a letter whose masters don't match, with the reason below it.
 
 use egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
+use glyphcraft_kit::engine::model::LayerSide;
 use glyphcraft_kit::{Look, Tool, Value, gap, json, size};
 use glyphcraft_tools::{Item, Selection};
 use glyphcraft_widgets::Asked;
@@ -15,7 +16,10 @@ const MOST: usize = 100;
 /// How far a mark stands from its spot, so that it never covers a node.
 const BESIDE: f32 = 13.0;
 const MARK: f32 = 5.0;
+const OPEN_PATH: &str = "check.outlines.openPath";
 const BAR: f32 = 3.0;
+/// The room of a height's number at the left edge of the box.
+const NUMBERS: f32 = 34.0;
 
 /// The mistakes of the drawing, asked again after each change but not during a drag.
 #[derive(Default)]
@@ -60,7 +64,8 @@ impl Faults {
                 bar(ui, &open, words);
             }
         }
-        if page.cx.is_on(MISTAKES) && !drags {
+        // The check reads the front only.
+        if page.cx.is_on(MISTAKES) && !drags && open.side == LayerSide::Foreground {
             self.mistakes(ui, &open);
         }
     }
@@ -78,6 +83,10 @@ impl Faults {
             let Some(place) = found.get("location").filter(|place| place.get("layer").and_then(Value::as_str) == Some(open.layer.id.as_str())) else {
                 continue;
             };
+            // A path that is being drawn is open until it is closed.
+            if cx.tool() == Tool::Pen && found.get("check").and_then(Value::as_str) == Some(OPEN_PATH) {
+                continue;
+            }
             let Some(at) = spot(open, place).filter(|at| open.page.room.contains(*at)) else { continue };
             // Up and to the right; further on when a mark is there already.
             let mut mark = at + vec2(BESIDE, -BESIDE);
@@ -125,7 +134,12 @@ fn bar(ui: &Ui, open: &Open<'_>, words: &str) {
     let painter = ui.painter();
     painter.rect_filled(Rect::from_x_y_ranges(left.min(right)..=left.max(right), top - BAR..=top), 0.0, look.bad);
     let galley = painter.layout_no_wrap(words.to_owned(), FontId::proportional(size::SMALL), look.bad);
-    let place = Align2::CENTER_TOP.anchor_size(pos2((left + right) / 2.0, top + gap::XS), galley.size());
+    let mut place = Align2::CENTER_TOP.anchor_size(pos2((left + right) / 2.0, top + gap::XS), galley.size());
+    // The numbers of the heights stand at the left edge of the box.
+    let beside = left.min(right) + NUMBERS;
+    if place.min.x < beside {
+        place = place.translate(vec2(beside - place.min.x, 0.0));
+    }
     painter.rect_filled(place.expand(2.0), 2.0, look.paper);
     painter.galley(place.min, galley, look.bad);
 }

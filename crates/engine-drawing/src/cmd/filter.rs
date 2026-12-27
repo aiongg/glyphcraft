@@ -753,6 +753,8 @@ mod tests {
     /// A filter past the last slot would get no command.
     #[test]
     fn every_registered_filter_has_a_command_slot() {
+        // Makes the command tables known.
+        let _ = glyphcraft_engine::Session::new();
         assert!(filters::registry().len() <= SLOTS.len(), "add slots to SLOTS");
         for f in filters::registry() {
             assert!(find_command(f.id()).is_some(), "{} has no command", f.id());

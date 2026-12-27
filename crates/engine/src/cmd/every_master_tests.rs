@@ -9,7 +9,7 @@ use glyphcraft_model::{Alignment, Anchor, Axis, Component, Glyph, Layer, Node, N
 use serde_json::{Value, json};
 
 use super::unlike;
-use glyphcraft_engine_base::Session;
+use crate::Session;
 
 /// A font with `count` masters m01, m02… on a weight axis, and n with a rectangle in each, wider from master to master.
 fn font(count: usize) -> Session {

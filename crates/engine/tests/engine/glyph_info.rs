@@ -821,3 +821,31 @@ fn glyphs_move_in_a_glyph_order_parameter_and_out_of_it() {
         assert_eq!(s.doc().unwrap().history.undo.len(), steps + 2);
     }
 }
+
+/// One code point leads to one glyph: a code that another glyph has is not taken, and the refusal names that glyph.
+#[test]
+fn a_code_point_of_another_glyph_is_not_taken() {
+    let mut s = Session::with_document();
+    let codes = |s: &Session, name: &str| s.font().unwrap().glyph(name).unwrap().unicodes.clone();
+    for (command, params) in [
+        ("glyph.setUnicodes", json!({"glyphs": ["B"], "unicodes": ["0042", "0041"]})),
+        ("glyph.newGlyph", json!({"name": "other", "unicodes": ["0041"]})),
+    ] {
+        let e = s.execute(command, &params).unwrap_err().to_string();
+        assert!(e.contains("U+0041") && e.contains("`A`"), "{e}");
+    }
+    assert_eq!(codes(&s, "B"), [0x42]);
+    assert!(s.execute("glyph.setUnicodes", &json!({"glyphs": ["A", "B"], "unicodes": ["E000"]})).is_err(), "one code for two glyphs");
+    // The code that a name stands for is left to the glyph that has it.
+    assert_eq!(run(&mut s, "glyph.newGlyph", json!({"name": "uni0041"}))["unicodes"], json!([]));
+
+    // A font that came with one code on two glyphs can be put in order.
+    s.edit("twice", |font| {
+        font.glyph_mut("B")?.unicodes = vec![0x41, 0x42];
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "glyph.setUnicodes", json!({"glyphs": ["B"], "unicodes": ["0041", "0042", "E000"]}));
+    run(&mut s, "glyph.setUnicodes", json!({"glyphs": ["B"], "unicodes": ["0042"]}));
+    assert_eq!((codes(&s, "A"), codes(&s, "B")), (vec![0x41], vec![0x42]));
+}

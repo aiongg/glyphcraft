@@ -5,7 +5,7 @@ use glyphcraft_kit::controls::{button, field_row, number, text};
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::{Cx, Ui, Value, gap, json};
 
-use super::{Act, Here};
+use super::{Act, Here, add_and_open};
 
 /// The width of a field for a number.
 const NUMBER: f32 = 56.0;
@@ -117,7 +117,8 @@ impl Editor {
                 cx.run("layers.setIntermediate", json!({"glyph": glyph, "layer": layer, "coordinates": places(here.font, &at)}));
             }
             Editor::Between { layer: None, at } => {
-                cx.run("layers.addIntermediate", json!({"glyph": glyph, "location": places(here.font, &at), "master": here.master}));
+                let params = json!({"glyph": glyph, "location": places(here.font, &at), "master": here.master});
+                add_and_open(cx, here.master, move |session| session.execute("layers.addIntermediate", &params));
             }
             Editor::Switch { layer: Some(layer), ranges } => {
                 cx.run("layers.setAlternate", json!({"glyph": glyph, "layer": layer, "ranges": bounds(here.font, &ranges)}));
@@ -125,13 +126,13 @@ impl Editor {
             Editor::Switch { layer: None, ranges } => {
                 let (ranges, master) = (bounds(here.font, &ranges), here.master.to_owned());
                 // A new drawing and its range are one step.
-                cx.work(move |session, _, _| {
-                    let done = session.one_step("Switch Shape", |session| {
+                add_and_open(cx, here.master, move |session| {
+                    session.one_step("Switch Shape", |session| {
                         let added = session.execute("layers.addBackupLayer", &json!({"glyphs": [&glyph], "master": master}))?;
                         let layer = added.get("layer").cloned().unwrap_or(Value::Null);
-                        session.execute("layers.setAlternate", &json!({"glyph": &glyph, "layer": layer, "ranges": ranges}))
-                    });
-                    done.err().map(|error| error.to_string())
+                        session.execute("layers.setAlternate", &json!({"glyph": &glyph, "layer": layer, "ranges": ranges}))?;
+                        Ok(added)
+                    })
                 });
             }
             Editor::Axis { axis, name, min, max } => {

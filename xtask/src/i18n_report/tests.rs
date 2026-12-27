@@ -7,11 +7,25 @@ use glyphcraft_ui::app::{APP, names, plain_text};
 
 use super::*;
 
+/// The names of the crates of the engine: the one with that name and those of its parts.
+fn engine() -> Vec<String> {
+    let names = std::fs::read_dir(crate::root().join("crates")).expect("the crates are there");
+    let mut names: Vec<String> = names.flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
+    names.retain(|name| name == "engine" || name.starts_with("engine-"));
+    names.sort();
+    names
+}
+
+fn crates(names: &[String]) -> Vec<(String, std::path::PathBuf)> {
+    names.iter().map(|name| (format!("glyphcraft-{name}"), crate::root().join("crates").join(name))).collect()
+}
+
 /// The texts of the crates the messages below come from.
 fn list() -> List {
     let root = crate::root();
-    let names = ["audit", "color", "container", "engine", "engine-core", "fontinfo", "glyphquery", "interp", "model"];
-    List::read(&root, &names.map(|name| (format!("glyphcraft-{name}"), root.join("crates").join(name))))
+    let mut names: Vec<String> = ["audit", "color", "container", "fontinfo", "glyphquery", "interp", "model"].map(String::from).to_vec();
+    names.extend(engine());
+    List::read(&root, &crates(&names))
 }
 
 fn tongue(list: &List, code: &str) -> Tongue {
@@ -168,7 +182,7 @@ fn the_list_has_the_tables_and_no_kept_text() {
 #[test]
 fn every_exception_is_a_row() {
     let root = crate::root();
-    let list = List::read(&root, &["ui", "engine"].map(|name| (format!("glyphcraft-{name}"), root.join("crates").join(name))));
+    let list = List::read(&root, &crates(&[vec!["ui".to_owned()], engine()].concat()));
     let rows: std::collections::HashSet<&str> = list.entries.iter().flat_map(|entry| entry.source.split('|')).collect();
     let gone: Vec<&str> = tongue::EXCEPTIONS.iter().map(|(template, ..)| *template).filter(|template| !rows.contains(template)).collect();
     assert!(gone.is_empty(), "{gone:?}");

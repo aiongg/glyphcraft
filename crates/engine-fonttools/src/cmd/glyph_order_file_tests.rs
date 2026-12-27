@@ -6,7 +6,7 @@ use std::sync::Arc;
 use glyphcraft_model::{Component, Font, Path, Shape};
 use serde_json::json;
 
-use crate::Session;
+use glyphcraft_engine::Session;
 
 fn dir(name: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("glyphcraft-glyph-order-{name}-{}", std::process::id()));

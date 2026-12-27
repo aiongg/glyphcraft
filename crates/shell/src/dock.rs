@@ -8,12 +8,12 @@ use craft::ui::docking::{DockConfig, DockPanels, GroupAt, HidePanels, PanelSpec,
 use craft::ui::patterns::dock::DockArea;
 use craft::ui::primitives::IconSpec;
 use egui::{Rect, Ui, pos2, vec2};
-use glyphcraft_kit::{Cx, Look, Registry, gap, icons, list, size};
+use glyphcraft_kit::{Cx, Look, Registry, gap, icons, list, size, theme};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::sync::Arc;
 
 use crate::apart::{self, Clips};
-use crate::app::App;
+use crate::app::{App, Lit};
 use crate::tabs::Tabs;
 use crate::window::{Parts, Window};
 use crate::{path, surfaces, tabs};
@@ -77,7 +77,7 @@ const TALLEST: f32 = 4000.0;
 /// The tallest a panel is when it is pulled out.
 const PULLED_OUT: f32 = 560.0;
 /// The room of the icon column.
-const COLUMN: f32 = 36.0;
+pub const COLUMN: f32 = 36.0;
 
 /// The workspaces of the app, by what they are called in the files.
 pub const ESSENTIALS: &str = "essentials";
@@ -101,15 +101,16 @@ fn spacing() -> Workspace<PanelId> {
 }
 
 fn arranged(left: &[PanelId], right: &[PanelId], without: Option<PanelId>) -> Workspace<PanelId> {
-    let group = |panel: &PanelId| Group::new(vec![*panel], 0);
+    // Every panel can become an icon, also those that stand open at the start.
+    let group = |panel: &PanelId| {
+        let mut group = Group::new(vec![*panel], 0);
+        group.flyout_height = ICONS.iter().find(|(id, ..)| id == panel).map(|(.., height)| *height);
+        group
+    };
     let left = Column::new(left.iter().map(group).collect()).with_width(size::LEFT);
     let right = Column::new(right.iter().map(group).collect()).with_width(size::RIGHT);
     let icons = ICONS.iter().take(IN_COLUMN).filter(|(panel, ..)| Some(*panel) != without);
-    let icons = icons.map(|(panel, _, height)| {
-        let mut group = group(panel);
-        group.flyout_height = Some(*height);
-        group
-    });
+    let icons = icons.map(|(panel, ..)| group(panel));
     let icons = Column::new(icons.collect()).with_width(size::RIGHT).with_iconic(true);
     // Columns are named from the edge of the window inwards.
     let end = Node::dock(DockEdge::End, vec![right, icons]);
@@ -151,6 +152,7 @@ struct Panels<'a, 'b> {
     say: &'a mut String,
     registry: &'a Registry,
     cx: &'a Cx<'b>,
+    lit: Lit,
 }
 
 impl DockPanels<PanelId> for Panels<'_, '_> {
@@ -206,14 +208,16 @@ impl Panels<'_, '_> {
             path::show(ui, row, self.cx);
             rest = below;
         }
-        ui.painter().rect_filled(rest, 0.0, Look::of(ui).paper);
-        let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(rest).id_salt(if lines { "canvas" } else { "glyphs" }));
-        inner.set_clip_rect(rest.intersect(ui.clip_rect()));
         let part = if lines { &mut self.parts.canvas } else { &mut self.parts.glyphs };
-        match part {
-            Some(part) => part.show(&mut inner, self.cx),
-            None => surfaces::skeleton(&mut inner, if lines { "18.2" } else { "18.1" }),
-        }
+        let light = if lines { self.lit.letter } else { self.lit.glyphs };
+        theme::page(ui, rest, light, |ui| {
+            ui.painter().rect_filled(rest, 0.0, Look::of(ui).paper);
+            let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(rest).id_salt(if lines { "canvas" } else { "glyphs" }));
+            match part {
+                Some(part) => part.show(&mut ui, self.cx),
+                None => surfaces::skeleton(&mut ui, if lines { "18.2" } else { "18.1" }),
+            }
+        });
         said(ui, rest, self.say);
     }
 }
@@ -238,10 +242,11 @@ fn said(ui: &mut Ui, rect: Rect, say: &mut String) {
 }
 
 pub fn show(ui: &mut Ui, app: &mut App) {
+    app.window.fit(ui.available_width());
     app.draw(|part| {
         let Window { workspace, flyout, specs, parts, tabs, say, bare, places, clips, viewport, .. } = part.window;
         places.clear();
-        let mut panels = Panels { parts, places, clips, home: *viewport, tabs, say, registry: part.registry, cx: &part.cx };
+        let mut panels = Panels { parts, places, clips, home: *viewport, tabs, say, registry: part.registry, cx: &part.cx, lit: part.lit };
         let config = DockConfig::default().native_windows(cfg!(not(target_arch = "wasm32")));
         let hide = if *bare { HidePanels::All } else { HidePanels::None };
         let out = DockArea::new("Panels", Bind::bound(workspace), specs, &mut panels, config).flyout(Bind::bound(flyout)).hide(hide).show(ui);

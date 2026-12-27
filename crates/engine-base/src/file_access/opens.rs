@@ -10,27 +10,37 @@ const STAGED: &str = "temporary files beside a target that passed check_write";
 
 /// The files, by path below `crates`, with the lines that open something. Look at a new one before you count it.
 const LISTED: &[(&str, usize, &str)] = &[
-    ("engine/src/assets.rs", 2, CHECKED),
-    ("engine/src/cmd/compile.rs", 4, STAGED),
-    ("engine/src/cmd/convert_file.rs", 8, STAGED),
-    ("engine/src/cmd/dump.rs", 4, STAGED),
-    ("engine/src/cmd/features_compile.rs", 1, CHECKED),
-    ("engine/src/cmd/file_io.rs", 7, STAGED),
-    ("engine/src/cmd/instance/source.rs", 3, STAGED),
-    ("engine/src/cmd/script.rs", 1, "the browser's write, which has no folders"),
-    ("engine/src/cmd/test_install.rs", 11, "the fonts folder of the computer; a request needs the person's setting for it"),
-    ("engine/src/extensions.rs", 4, OWN),
-    ("engine/src/external_autohint.rs", 4, "a scratch folder of its own, which no request reaches"),
-    ("engine/src/glyph_data.rs", 2, CHECKED),
-    ("engine/src/image_carry.rs", 1, "compares what a write that passed check_write replaces"),
-    ("engine/src/include_files.rs", 1, "opens a file that passed check_write for writing and closes it, to learn whether the system lets it"),
-    ("engine/src/io.rs", 6, "stamps, the start of a source that is stamped, and what stands where a save goes"),
+    ("engine-core/src/crash.rs", 7, OWN),
+    ("engine-automation/src/cmd/script.rs", 1, "the browser's write, which has no folders"),
+    ("engine-automation/src/extensions.rs", 1, OWN),
+    ("engine-base/src/assets.rs", 2, CHECKED),
+    ("engine-base/src/cmd/compile.rs", 4, STAGED),
+    ("engine-base/src/cmd/features_compile.rs", 1, CHECKED),
+    ("engine-base/src/cmd/file_io.rs", 5, STAGED),
+    ("engine-base/src/extensions.rs", 1, OWN),
+    ("engine-base/src/external_autohint.rs", 4, "a scratch folder of its own, which no request reaches"),
+    ("engine-base/src/glyph_data.rs", 2, CHECKED),
+    ("engine-base/src/image_carry.rs", 1, "compares what a write that passed check_write replaces"),
+    ("engine-base/src/io.rs", 6, "stamps, the start of a source that is stamped, and what stands where a save goes"),
+    ("engine-base/src/macros.rs", 1, OWN),
+    ("engine-base/src/versions.rs", 1, OWN),
+    ("engine-export/src/cmd/file_io.rs", 2, STAGED),
+    ("engine-export/src/cmd/instance/source.rs", 3, STAGED),
+    ("engine-export/src/cmd/test_install.rs", 10, "the fonts folder of the computer; a request needs the person's setting for it"),
+    (
+        "engine-features/src/include_files.rs",
+        1,
+        "opens a file that passed check_write for writing and closes it, to learn whether the system lets it",
+    ),
+    ("engine-fonttools/src/cmd/convert_file.rs", 8, STAGED),
+    ("engine-fonttools/src/cmd/dump.rs", 4, STAGED),
+    ("engine-spacing/src/versions.rs", 4, OWN),
+    ("engine/src/cmd/test_install.rs", 1, "the fonts folder of the computer; a request needs the person's setting for it"),
+    ("engine/src/extensions.rs", 2, OWN),
     ("engine/src/io/new_ufos.rs", 1, "the names of the designspaces beside a save's file and UFOs, so that it replaces no UFO of theirs"),
-    ("engine/src/macros.rs", 1, OWN),
     ("engine/src/recovery/copies.rs", 2, OWN),
     ("engine/src/recovery/store.rs", 16, OWN),
     ("engine/src/settings_file.rs", 4, OWN),
-    ("engine/src/versions.rs", 5, OWN),
     ("ui/src/app/tongue.rs", 1, "the catalog named on the command line (`--language-file`), which no request reaches"),
 ];
 
@@ -103,8 +113,11 @@ fn calls(line: &str, open: &str) -> bool {
 fn files_are_opened_where_the_roots_are_asked() {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
     let mut files = Vec::new();
-    for dir in ["engine/src", "ui/src"] {
-        sources(&crates.join(dir), &mut files);
+    for folder in std::fs::read_dir(crates).unwrap() {
+        let name = folder.unwrap().file_name().to_string_lossy().into_owned();
+        if name == "engine" || name.starts_with("engine-") || name == "ui" {
+            sources(&crates.join(name).join("src"), &mut files);
+        }
     }
     let mut found = Vec::new();
     for file in files {

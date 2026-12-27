@@ -215,18 +215,18 @@ fn check_project_link(_: &Path, _: &AutomationRoots) -> std::result::Result<(), 
 
 /// Checks the values of one command's file parameters.
 pub struct Checker<'a> {
-    roots: &'a AutomationRoots,
+    pub roots: &'a AutomationRoots,
     /// The titles and paths of the open documents, which a document parameter may name.
-    open: &'a [&'a str],
+    pub open: &'a [&'a str],
     /// Paths still allowed before the command is refused ([`MAX_PATHS`]).
-    left: usize,
+    pub left: usize,
     /// The access the parameter being checked declares.
-    access: Access,
+    pub access: Access,
     /// The folder a relative path of the parameter being checked starts from, when not the
     /// working directory ([`FileParam::from_document`]).
-    base: Option<&'a Path>,
+    pub base: Option<&'a Path>,
     /// The resolved paths of the files the command reads.
-    reads: Vec<std::path::PathBuf>,
+    pub reads: Vec<std::path::PathBuf>,
 }
 
 impl Checker<'_> {

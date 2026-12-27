@@ -150,6 +150,7 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
     use super::*;
+    use crate::Session;
 
     fn waiting(s: &mut Session, devices: &[&str]) {
         let trusted = trusted_devices(s.settings());

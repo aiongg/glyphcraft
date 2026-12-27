@@ -144,7 +144,7 @@ fn writers(r: crate::settings::Reserved) -> &'static [&'static str] {
         ],
         Reserved::VisibleScripts => &["fontView.setVisibleScripts"],
         Reserved::RecentDocuments => &["file.open", "file.save", "file.saveAs", "file.openRecent"],
-        Reserved::ChooserPicks => &["file.newFromGlyphSets"],
+        Reserved::ChooserPicks | Reserved::NewFont => &["file.newFromGlyphSets"],
         Reserved::SampleStrings => &[
             "settings.addSampleStringGroup",
             "settings.removeSampleStringGroup",
@@ -240,7 +240,7 @@ mod tests {
 
     use serde_json::json;
 
-    use glyphcraft_engine_base::Session;
+    use crate::Session;
 
     /// Standard returns both colour sets to their defaults and leaves the other settings alone.
     #[test]

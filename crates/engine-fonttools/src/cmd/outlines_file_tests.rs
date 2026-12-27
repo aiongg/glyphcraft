@@ -3,7 +3,7 @@
 
 use serde_json::json;
 
-use crate::Session;
+use glyphcraft_engine::Session;
 
 /// A session whose font has `A`: two overlapping squares; `B`: one square.
 fn drawn() -> Session {

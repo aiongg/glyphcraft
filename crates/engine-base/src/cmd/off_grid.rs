@@ -16,7 +16,7 @@ pub const PARAM: &str = "snapToGrid";
 
 /// The commands that move, add or reshape what a hand edits in one drawing. Clean-up commands, filters and imports
 /// are not here: they work over many glyphs, and `path.roundCoordinates` is about the grid itself.
-const TAKES: &[&str] = &[
+pub const TAKES: &[&str] = &[
     "anchor.add",
     "anchor.setPosition",
     "component.move",
@@ -149,18 +149,5 @@ pub fn describe(id: &str, keys: &mut Vec<Value>, schema: &mut Value) {
     if let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut) {
         let what = "false leaves the points where they are put instead of rounding them to the grid of the font";
         properties.insert(PARAM.into(), json!({"type": "boolean", "description": what}));
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_list_is_sorted_and_names_commands_that_exist() {
-        assert!(TAKES.is_sorted());
-        for id in TAKES {
-            assert!(crate::cmd::registry::lookup(id).is_ok(), "{id}");
-        }
     }
 }
