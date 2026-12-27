@@ -771,7 +771,7 @@ impl Menu<'_> {
                     m.insert("point".into(), json!([shape, node]));
                 }
             }
-            "path.insertNode" => {
+            "path.insertNode" | "path.addPenPoint" => {
                 let near = if matches!(hit, Some(Hit::Segment { .. })) { hit_at } else { click };
                 m.insert("near".into(), json!([near.x, near.y]));
             }

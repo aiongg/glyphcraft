@@ -288,6 +288,7 @@ use glyphcraft_engine_glyphs::cmd::glyph_artwork;
 use glyphcraft_engine_glyphs::cmd::glyph_outlines;
 pub use glyphcraft_engine_glyphs::cmd::make_component;
 use glyphcraft_engine_glyphs::cmd::overlay;
+use glyphcraft_engine_glyphs::cmd::part_list;
 pub use glyphcraft_engine_glyphs::cmd::related;
 use glyphcraft_engine_glyphs::cmd::reporter_draw;
 use glyphcraft_engine_hinting::cmd::hint_view;
@@ -314,6 +315,7 @@ pub mod test_install;
 use glyphcraft_engine_automation::cmd::url;
 use glyphcraft_engine_drawing::cmd::thickness;
 use glyphcraft_engine_drawing::cmd::view_switches;
+use glyphcraft_engine_drawing::cmd::width_points;
 use glyphcraft_engine_glyphs::cmd::view_export;
 pub use glyphcraft_engine_hinting::cmd::tt_assembly;
 use glyphcraft_engine_hinting::cmd::tt_debug;
@@ -602,6 +604,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     expressions::specs,
     construction::specs,
     related::specs,
+    part_list::specs,
     derived_glyphs::specs,
     autospace::specs,
     autokern::specs,
@@ -610,6 +613,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     stem_filters::specs,
     tension::specs,
     thickness::specs,
+    width_points::specs,
     corner_helpers::specs,
     corner_made::specs,
     geometry_helpers::specs,

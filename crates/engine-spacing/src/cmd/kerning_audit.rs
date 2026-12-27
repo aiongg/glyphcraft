@@ -6,7 +6,8 @@
 //! specific stored pair covers count under that one) and measures each one's closest approach with
 //! the value applied: Kern to Distance's exact distance (`autokern::Kit::closest`) plus the value.
 //! A pair closer than `threshold` is reported; with `fix`, a pair of the two glyphs moves it out to
-//! the threshold.
+//! the threshold. Pairs the call names, and letters that stand side by side in its `texts`, are
+//! measured without kerning as well.
 //!
 //! # Match Kerning
 //! Variable kerning needs every master to store the same pairs. Groups belong to glyphs in this
@@ -42,6 +43,8 @@ use crate::params::Params;
 
 /// Most glyph pairs one audit measures, over all its masters.
 pub const MAX_AUDIT_PAIRS: usize = MAX_PAIRS;
+/// Most characters the `texts` of one audit hold.
+const MAX_AUDIT_TEXT: usize = 100_000;
 /// Most glyph pairs one match looks at in one direction: the expansions of the stored pairs of
 /// every matched master, each counted once.
 pub const MAX_MATCH_PAIRS: usize = 4_000_000;
@@ -56,7 +59,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Audit Kerning Exceptions",
             ["Font", "Kerning"],
             None,
-            "{pairs?: [[left, right]] (glyph names or \"@group\", logical order; a group stands for its members), glyphsLeft?: [names], glyphsRight?: [names] (every pair of the two lists; default without pairs or lists: every pair stored in the master), masters?: [master ids] (default: every master), direction?: \"ltr\" | \"rtl\" (default ltr), threshold?: units (default 0), fix?: bool (default false)} expand the stored pairs, of groups and of single glyphs, to the glyph pairs they apply to, and measure each one's closest approach with the value applied: the smallest horizontal distance between the two outlines at any height both reach. Pairs closer than threshold are reported (with the default, pairs whose outlines overlap). With fix, each reported pair gets a pair of the two glyphs, in place of one it has, that moves it out to the threshold, rounded up to a whole unit, in one undo step. Glyph pairs without kerning are not measured. Masters that take their kerning from another are skipped → {pairs: [{master, left, right, classLeft, classRight (the sides of the stored pair, \"@group\" or a glyph), value, distance, fix?, reason?}], measured, smallest: {master, left, right, distance} | null (the closest of all pairs measured), skipped: [{master, left?, right?, reason}]}",
+            "{pairs?: [[left, right]] (glyph names or \"@group\", logical order; a group stands for its members), glyphsLeft?: [names], glyphsRight?: [names] (every pair of the two lists; default without pairs or lists: every pair stored in the master), texts?: [string] (at most 100000 characters: the letters that stand side by side in them are measured as well), masters?: [master ids] (default: every master), direction?: \"ltr\" | \"rtl\" (default ltr), threshold?: units (default 0), fix?: bool (default false)} expand the stored pairs, of groups and of single glyphs, to the glyph pairs they apply to, and measure each one's closest approach with the value applied: the smallest horizontal distance between the two outlines at any height both reach. Pairs closer than threshold are reported (with the default, pairs whose outlines overlap). With fix, each reported pair gets a pair of the two glyphs, in place of one it has, that moves it out to the threshold, rounded up to a whole unit, in one undo step. Glyph pairs without kerning are measured where `pairs`, the lists or `texts` name them. Masters that take their kerning from another are skipped → {pairs: [{master, left, right, classLeft, classRight (the sides of the stored pair, \"@group\" or a glyph; the two glyphs where there is no kerning), value, distance, fix?, reason?}], measured, smallest: {master, left, right, distance} | null (the closest of all pairs measured), skipped: [{master, left?, right?, reason}]}",
             has_doc,
             audit_exceptions
         ),
@@ -98,13 +101,39 @@ fn pair_count(index: &KernIndex, first: &Side, second: &Side, direction: Directi
 
 // ── Audit ──────────────────────────────────────────────────────────────────────────────────────
 
-/// A glyph pair with kerning: its glyphs in logical order, the value that applies and the stored
-/// pair it comes from.
+/// A glyph pair to measure: its glyphs in logical order, the value that applies and the stored
+/// pair it comes from, which without kerning is the two glyphs.
 struct Audited<'a> {
     first: &'a str,
     second: &'a str,
     value: f64,
     class: (Side, Side),
+}
+
+/// The pairs of letters that stand side by side in the `texts` of `p`, each once. A space or a character the font lacks parts
+/// its neighbors.
+fn text_pairs(p: &Params, font: &Font) -> Result<Vec<(Side, Side)>> {
+    let texts = p.opt_strings("texts")?.unwrap_or_default();
+    let length = texts.iter().fold(0usize, |sum, text| sum.saturating_add(text.chars().count()));
+    if length > MAX_AUDIT_TEXT {
+        return Err(p.bad(format!("`texts` hold {length} characters; at most {MAX_AUDIT_TEXT} are allowed")));
+    }
+    let encoded = font.encoded_glyphs();
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for text in texts {
+        let mut last: Option<&str> = None;
+        for c in text.chars() {
+            let glyph = encoded.get(&u32::from(c)).filter(|_| !c.is_whitespace()).map(|g| g.name.as_str());
+            if let (Some(first), Some(second)) = (last, glyph)
+                && seen.insert((first, second))
+            {
+                out.push((Side::Glyph(first.to_string()), Side::Glyph(second.to_string())));
+            }
+            last = glyph;
+        }
+    }
+    Ok(out)
 }
 
 fn audit_exceptions(s: &mut Session, v: &Value) -> Result<Value> {
@@ -118,10 +147,11 @@ fn audit_exceptions(s: &mut Session, v: &Value) -> Result<Value> {
     if given.as_ref().is_some_and(Vec::is_empty) {
         return Err(p.bad("there are no pairs to audit"));
     }
+    let in_texts = text_pairs(&p, font)?;
     let masters = master_ids(&p, font)?;
     let mut skipped = Vec::new();
-    // Per master, the pairs of sides to expand.
-    let mut plans: Vec<(&str, Vec<(Side, Side)>)> = Vec::new();
+    // Per master, the pairs of sides to expand, each with whether the call names it.
+    let mut plans: Vec<(&str, Vec<(Side, Side, bool)>)> = Vec::new();
     let mut total = 0usize;
     for id in &masters {
         let m = font.master(id)?;
@@ -129,18 +159,20 @@ fn audit_exceptions(s: &mut Session, v: &Value) -> Result<Value> {
             skipped.push(json!({"master": id, "reason": reason}));
             continue;
         }
-        let sides: Vec<(Side, Side)> = match &given {
-            Some(list) => list.clone(),
+        let mut sides: Vec<(Side, Side, bool)> = match &given {
+            Some(list) => list.iter().map(|(a, b)| (a.clone(), b.clone(), true)).collect(),
             None => {
                 let mut seen = HashSet::new();
                 stored_pairs(font, direction, id)
                     .iter()
                     .map(|lp| (lp.left(), lp.right()))
                     .filter(|(a, b)| seen.insert((a.clone(), b.clone())))
+                    .map(|(a, b)| (a, b, false))
                     .collect()
             }
         };
-        for (a, b) in &sides {
+        sides.extend(in_texts.iter().map(|(a, b)| (a.clone(), b.clone(), true)));
+        for (a, b, _) in &sides {
             total = total.saturating_add(pair_count(&index, a, b, direction));
         }
         if total > MAX_AUDIT_PAIRS {
@@ -158,21 +190,21 @@ fn audit_exceptions(s: &mut Session, v: &Value) -> Result<Value> {
         let table = index.table(direction, id).map_err(|e| p.bad(e.to_string()))?;
         let mut seen = HashSet::new();
         let mut jobs: Vec<Audited<'_>> = Vec::new();
-        for (a, b) in sides {
+        for (a, b, named) in sides {
             let seconds = expand(&index, b, direction, Position::Second);
             for first in expand(&index, a, direction, Position::First) {
                 for &second in &seconds {
                     let (Some(fi), Some(si)) = (index.glyph_id(first), index.glyph_id(second)) else { continue };
-                    let Some(applied) = table.lookup(fi, si) else { continue };
-                    let class = (Side::from_stored(applied.first), Side::from_stored(applied.second));
-                    // Without `pairs`, every glyph pair is met under the one stored pair that
-                    // decides it; given pairs can name a glyph pair twice.
-                    let keep = match &given {
-                        None => &class.0 == a && &class.1 == b,
-                        Some(_) => seen.insert((fi, si)),
+                    let (value, class) = match table.lookup(fi, si) {
+                        Some(applied) => (applied.value, (Side::from_stored(applied.first), Side::from_stored(applied.second))),
+                        None if *named => (0.0, (Side::Glyph(first.to_string()), Side::Glyph(second.to_string()))),
+                        None => continue,
                     };
-                    if keep {
-                        jobs.push(Audited { first, second, value: applied.value, class });
+                    // A stored pair counts for the glyph pairs it decides. The pairs a call names can
+                    // name one of these again, or one twice.
+                    let counts = *named || (&class.0 == a && &class.1 == b);
+                    if counts && seen.insert((fi, si)) {
+                        jobs.push(Audited { first, second, value, class });
                     }
                 }
             }
