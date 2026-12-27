@@ -35,7 +35,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Query Glyphs",
             [],
             None,
-            "{entries?: [path], rules?: ruleTree, search?: {query, fields?, matchCase?, regex?}, master?: id, sidebar?: bool, knownCompatibility?: bool, work?: number} the glyphs that sidebar entries, ad-hoc smart-filter rules and a search term show together. A path is text such as categories/Letter/Uppercase, languages/latin or filters/Folder/Name (fontFilters/Name for a filter the font keeps itself), or a list of names. Categories add up, scripts add up, filters narrow each other; sections, rules and search narrow each other. A rule tree is {all|any|none: [rule or group]} with rule {property, op, value}; the Custom rule takes predicate text. `search` may also be plain text; fields are name, unicode and note. Layer rules read `master` (default: the first master); the count rules always read the first master. sidebar: true adds every entry with its count and its present/expected badge → {glyphs: [names] in glyph order (list order while a list filter is selected), count, total, sections?: [{title, at}], sidebar?, compatibilityPending?}. `sections` are the `**Title**` lines of the `glyphOrder` parameter with the position among `glyphs` where each starts; empty sections are left out, and there is no `sections` while a list filter is selected. knownCompatibility: true answers the Master Compatible rule from the glyphs already checked (the others count as compatible, and `compatibilityPending` says how many they are) instead of checking every glyph first; with `work` it checks some more of them before, until about so many nodes were compared (at most 10,000,000)",
+            "{entries?: [path], rules?: ruleTree, search?: {query, fields?, matchCase?, regex?}, master?: id, sidebar?: bool, knownCompatibility?: bool, work?: number} the glyphs that sidebar entries, ad-hoc smart-filter rules and a search term show together. A path is text such as categories/Letter/Uppercase, languages/latin or filters/Folder/Name (fontFilters/Name for a filter the font keeps itself), or a list of names. Categories add up, scripts add up, filters narrow each other; sections, rules and search narrow each other. A rule tree is {all|any|none: [rule or group]} with rule {property, op, value}; the Custom rule takes predicate text. `search` may also be plain text, which then also finds an ideograph by its reading, such as `yong`; fields are name, unicode and note. Layer rules read `master` (default: the first master); the count rules always read the first master. sidebar: true adds every entry with its count and its present/expected badge → {glyphs: [names] in glyph order (list order while a list filter is selected), count, total, sections?: [{title, at}], sidebar?, compatibilityPending?}. `sections` are the `**Title**` lines of the `glyphOrder` parameter with the position among `glyphs` where each starts; empty sections are left out, and there is no `sections` while a list filter is selected. knownCompatibility: true answers the Master Compatible rule from the glyphs already checked (the others count as compatible, and `compatibilityPending` says how many they are) instead of checking every glyph first; with `work` it checks some more of them before, until about so many nodes were compared (at most 10,000,000)",
             has_doc,
             query_glyphs
         ),
@@ -235,9 +235,12 @@ fn opt_search(s: &mut Session, p: &Params) -> Result<Option<Matcher>> {
         Some(v) => serde_json::from_value::<Search>(v.clone()).map_err(|e| p.bad(format!("`search`: {e}")))?,
     };
     let matcher = Matcher::new(&search).map_err(|e| bad(p, "search", e))?;
-    // Several words can describe a glyph, or name several.
-    if search.regex || search.match_case || !search.fields.is_empty() || search.query.split_whitespace().nth(1).is_none() {
+    if search.regex || search.match_case || !search.fields.is_empty() {
         return Ok(Some(matcher));
+    }
+    // One word can be how an ideograph is read. Several can describe a glyph, or name several.
+    if search.query.split_whitespace().nth(1).is_none() {
+        return Ok(Some(matcher.or(super::glyph_find::read_in_font(s.font()?, &search.query))));
     }
     let data = s.glyph_data()?;
     Ok(Some(matcher.or(super::glyph_find::in_font(s.font()?, &data, &search.query))))
