@@ -18,7 +18,7 @@ use super::edit_view_layout::{apply_layers, chosen_master, line_width, tab_layer
 use super::*;
 use crate::params::Params;
 use crate::prelude::*;
-use crate::preview_shapers::{PreviewPlace, shaper};
+use crate::preview_shapers::{PreviewPlace, full_shaper};
 use crate::text_session::{Extent, SessionTextExt, Step, TabFeatures, WritingDirection, parse_items};
 
 pub fn specs() -> Vec<CommandSpec> {
@@ -301,8 +301,8 @@ fn get_text(s: &mut Session, v: &Value) -> Result<Value> {
     let mut text = session.text.clone();
     tab_layers(s, &tab, &font, &mut text);
     apply_layers(&p, &font, &mut text)?;
-    // Edit View shapes only while a feature is on; the shaper is the master's GSUB-only preview font.
-    let made = if features.any() { Some(shaper(s, &PreviewPlace::Master(master.id.clone()))?) } else { None };
+    // Edit View shapes only while a feature is on; the shaper is the master's whole preview font, so features that move letters show too.
+    let made = if features.any() { Some(full_shaper(s, &PreviewPlace::Master(master.id.clone()))?) } else { None };
     let shaping = match &made {
         Some(Ok(shaper)) => Some(Shaping { shaper: shaper.as_ref(), active: &features.active, localized: features.localized }),
         _ => None,

@@ -36,6 +36,17 @@ fn listed(id: &str) -> Vec<(u32, u32)> {
     out
 }
 
+/// Puts the characters that are in most of the sets first; those in equally many stay in their order.
+pub(crate) fn common_first(codes: &mut [u32]) {
+    let sets: Vec<Vec<(u32, u32)>> = REGIONS.iter().map(|(id, ..)| listed(id)).collect();
+    let within = |set: &Vec<(u32, u32)>, code: u32| {
+        // The ranges are in rising order.
+        let after = set.partition_point(|(first, _)| *first <= code);
+        after.checked_sub(1).and_then(|at| set.get(at)).is_some_and(|(_, last)| code <= *last)
+    };
+    codes.sort_by_cached_key(|code| std::cmp::Reverse(sets.iter().filter(|set| within(set, *code)).count()));
+}
+
 /// Adds the sets. One whose id another set has, or that has no characters, is left out.
 pub(crate) fn add(sets: &mut Sets) {
     for (region, name, own) in REGIONS {
