@@ -5,7 +5,7 @@ use glyphcraft_testkit::{oval, rect};
 use serde_json::{Value, json};
 
 use super::{FIND, REPLACE};
-use crate::Session;
+use glyphcraft_engine::Session;
 
 type Pt = (f64, f64);
 
