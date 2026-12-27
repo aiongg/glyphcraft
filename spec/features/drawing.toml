@@ -232,7 +232,7 @@ ref = "Glyphs"
 fix = "Glyphs shows no number for the selected curve."
 details = [
   "Both handles get the same value, from 1 to 100%. About 55% is a circle.",
-  "Small pictures give eight steps from 56% to 75%, also ⌃⌥1 to ⌃⌥8.",
+  "Small pictures give eight steps from 56% to 75%, on a Mac also ⌃⌥1 to ⌃⌥8.",
   "Other ends for the steps: *Font Info* › *+* › *Fit Curve Panel Settings*.",
   "The balance button makes unequal handles equal.",
   "Several curves: *Multiple Values* until you type or drag.",

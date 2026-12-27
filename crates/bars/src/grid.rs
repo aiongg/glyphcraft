@@ -3,14 +3,13 @@
 
 use craft::ui::contract::{Bind, ShowContainer as _};
 use craft::ui::popover::Popover;
-use egui::{Align, Align2, FontId, Layout, Rect, Sense, UiBuilder, pos2, vec2};
-use glyphcraft_kit::controls::{icon_control, words_in};
-use glyphcraft_kit::{Look, Ui, gap, icons, size};
+use egui::{Align, Layout, Rect, Sense, UiBuilder, pos2, vec2};
+use glyphcraft_kit::controls::icon_control;
+use glyphcraft_kit::{Look, Ui, gap, size};
 
-/// Between two columns, between the rows, and between a sign and its field.
+/// Between two columns, and between the rows.
 const GAP: f32 = gap::M;
 const BETWEEN: f32 = gap::XS;
-const NEAR: f32 = 5.0;
 /// Both rows together, and the line between two groups.
 const HEIGHT: f32 = 2.0 * size::CONTROL + BETWEEN;
 const LINE: f32 = 50.0;
@@ -24,7 +23,7 @@ pub enum Cells<F> {
     Tall(F),
 }
 
-/// A column: its width and what stands in it. A field takes the room its sign leaves.
+/// A column: its width and what stands in it.
 #[derive(Clone, Copy)]
 pub struct Column<F> {
     width: f32,
@@ -133,26 +132,4 @@ pub fn line(ui: &mut Ui) {
     let (rect, _) = ui.allocate_exact_size(vec2(1.0, LINE), Sense::hover());
     ui.painter().vline(rect.center().x, rect.y_range(), Look::of(ui).rule());
     ui.add_space(GAP);
-}
-
-/// The room of a sign before a field; `tip` names the field.
-fn before(ui: &mut Ui, width: f32, tip: &str) -> Rect {
-    let (rect, response) = ui.allocate_exact_size(vec2(width, size::CONTROL), Sense::hover());
-    response.on_hover_text(tip);
-    ui.add_space(NEAR);
-    rect
-}
-
-/// An icon before a field.
-pub fn sign(ui: &mut Ui, icon: &str, tip: &str) {
-    let rect = before(ui, size::ICON, tip);
-    icons::paint(ui.painter(), rect.center(), icon, size::ICON, Look::of(ui).icon);
-}
-
-/// A letter before a field, where no icon says it.
-pub fn letter(ui: &mut Ui, words: &str, tip: &str) {
-    let short = words.chars().count() < 2;
-    let rect = before(ui, if short { size::WORDS } else { size::ICON }, tip);
-    let font = FontId::proportional(if short { size::WORDS } else { size::SMALL });
-    words_in(ui, rect.expand2(vec2(3.0, 0.0)), words, font, Look::of(ui).text, Align2::CENTER_CENTER);
 }
