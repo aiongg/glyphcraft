@@ -1,6 +1,6 @@
 //! 23.4.2 Add Instances: evenly spaced instances between the masters, a number of them for each axis.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use egui::{Sense, Ui, vec2};
 use glyphcraft_kit::controls::{check, words};
@@ -17,6 +17,11 @@ use crate::sheet::batch;
 const MOST: usize = 200;
 
 const WEIGHT: &str = "wght";
+const WIDTH: &str = "wdth";
+/// The index of the normal width in [`WIDTHS`].
+const NORMAL_WIDTH: usize = 4;
+/// Two places closer than this are one.
+const SAME: f64 = 1e-4;
 
 #[derive(Default)]
 pub struct AddInstances {
@@ -28,6 +33,17 @@ pub struct AddInstances {
     between: Asked,
     /// The places at which that stem grows by the same number of units, from the lightest master to the boldest.
     evenly: Option<Vec<f64>>,
+}
+
+/// A step on an axis.
+struct Step {
+    place: f64,
+    /// The number people see there.
+    seen: f64,
+    /// The weight, width or slope it is called by; `None` where the number says it.
+    word: Option<&'static str>,
+    /// Whether the number is the one the word stands for.
+    exact: bool,
 }
 
 /// An instance as it will be.
@@ -51,6 +67,8 @@ impl Part for AddInstances {
                     let places = places(font, at);
                     if let (Some(first), Some(last)) = (places.first(), places.last()) {
                         let (place, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
+                        let mapping = axes::mapping(font, at);
+                        let [first, last] = [first, last].map(|end| tidy(mapping.to_user(*end)));
                         words(ui, place, &format!("from {first} to {last}"), Look::of(ui).quiet);
                     }
                 });
@@ -149,31 +167,90 @@ impl AddInstances {
 
     /// The instances that would be added, and how many places have one already.
     fn new_ones(&self, font: &Font) -> (Vec<New>, usize) {
-        let mut all: Vec<Vec<f64>> = vec![Vec::new()];
-        for axis in 0..font.axes.len() {
-            let weight = font.axes.get(axis).is_some_and(|axis| axis.tag == WEIGHT);
-            let even = self.evenly.clone().filter(|_| weight);
-            let steps = even.unwrap_or_else(|| spaced(&places(font, axis), self.count(font, axis)));
-            let longer = |place: &Vec<f64>| steps.iter().map(|step| place.iter().copied().chain([*step]).collect()).collect::<Vec<Vec<f64>>>();
-            all = all.iter().flat_map(longer).take(MOST.saturating_mul(2)).collect();
+        let steps: Vec<Vec<Step>> = (0..font.axes.len()).map(|axis| self.steps(font, axis)).collect();
+        let mut all: Vec<Vec<&Step>> = vec![Vec::new()];
+        for steps in &steps {
+            let mut longer: Vec<Vec<&Step>> = Vec::new();
+            for place in &all {
+                // One axis after the other, so that the list never grows far beyond what is added.
+                let room = MOST.saturating_mul(2).saturating_sub(longer.len());
+                longer.extend(steps.iter().take(room).map(|step| place.iter().copied().chain([step]).collect::<Vec<&Step>>()));
+            }
+            all = longer;
         }
         let place_of = |instance: &glyphcraft_kit::engine::model::Instance| {
             (0..font.axes.len()).map(|at| instance.location.design(&font.axes, at)).collect::<Vec<f64>>()
         };
         let taken: Vec<Vec<f64>> = font.instances.iter().filter(|instance| is_static(instance)).map(place_of).collect();
         let before = all.len();
-        all.retain(|place| !taken.contains(place));
+        all.retain(|new| !taken.iter().any(|place| place.iter().zip(new).all(|(there, step)| (there - step.place).abs() < SAME)));
         let there = before.saturating_sub(all.len());
-        let mut names: Vec<String> = font.instances.iter().map(|instance| instance.name.clone()).collect();
+        let mut names: HashSet<String> = font.instances.iter().map(|instance| instance.name.clone()).collect();
         let mut new = Vec::new();
-        for place in all.into_iter().take(MOST) {
-            let (name, weight, width) = called(font, &place);
-            let numbered = (2..=names.len().saturating_add(2)).map(|n| format!("{name} {n}"));
-            let name = std::iter::once(name.clone()).chain(numbered).find(|name| !names.contains(name)).unwrap_or_default();
-            names.push(name.clone());
-            new.push(New { name, place, weight, width });
+        for steps in all.into_iter().take(MOST) {
+            let name = [false, true].map(|exact| called(font, &steps, exact));
+            let [_, exact] = &name;
+            let numbered = (2..=names.len().saturating_add(2)).map(|n| format!("{exact} {n}"));
+            let name = name.iter().cloned().chain(numbered).find(|name| !names.contains(name)).unwrap_or_default();
+            names.insert(name.clone());
+            let class = |tag: &str| font.axes.iter().zip(&steps).find(|(axis, _)| axis.tag == tag).map(|(_, step)| step.seen);
+            new.push(New {
+                name,
+                place: steps.iter().map(|step| step.place).collect(),
+                weight: class(WEIGHT).map_or(400, weight_of),
+                width: class(WIDTH).map_or(NORMAL_WIDTH, width_of).saturating_add(1),
+            });
         }
         (new, there)
+    }
+
+    /// The steps on an axis: its ends are where the masters are, the others where the number people see is a round one.
+    fn steps(&self, font: &Font, axis: usize) -> Vec<Step> {
+        let ends = places(font, axis);
+        let tag = font.axes.get(axis).map_or("", |axis| axis.tag.as_str());
+        let places = self.evenly.clone().filter(|_| tag == WEIGHT).unwrap_or_else(|| spaced(&ends, self.count(font, axis)));
+        let mapping = axes::mapping(font, axis);
+        let seen: Vec<f64> = places.iter().map(|place| mapping.to_user(*place)).collect();
+        let apart = seen.iter().zip(seen.iter().skip(1)).map(|(a, b)| (a - b).abs()).fold(f64::INFINITY, f64::min);
+        let digits = [1.0, 10.0, 100.0].into_iter().find(|digits| 1.0 / digits <= apart / 4.0).unwrap_or(1000.0);
+        let long = ends.first().zip(ends.last()).is_some_and(|(first, last)| last - first >= 10.0);
+        let fine = if long { 1e3 } else { 1e5 };
+        let mut steps: Vec<Step> = Vec::new();
+        for (place, seen) in places.into_iter().zip(seen) {
+            let round = (seen * digits).round() / digits;
+            let there = (mapping.to_design(round) * fine).round() / fine;
+            // Where the scale people see stands still or jumps, a round number is somewhere else.
+            let agrees = !ends.contains(&place) && (mapping.to_user(there) - round).abs() < 0.5 / digits;
+            let step = if agrees {
+                Step { place: there, seen: round, word: None, exact: false }
+            } else {
+                Step { place, seen: tidy(seen), word: None, exact: false }
+            };
+            if steps.last().is_none_or(|last| (last.place - step.place).abs() >= SAME) {
+                steps.push(step);
+            }
+        }
+        let word = |seen: f64| -> Option<(&'static str, bool)> {
+            match tag {
+                WEIGHT => {
+                    let class = weight_of(seen);
+                    let (near, name) = WEIGHTS.iter().min_by_key(|(near, _)| near.abs_diff(class))?;
+                    Some((*name, f64::from(*near) == seen))
+                }
+                WIDTH => WIDTHS.get(width_of(seen)).map(|(name, near)| (*name, *near == seen)),
+                "ital" | "slnt" => Some(if seen == 0.0 { ("", true) } else { ("Italic", false) }),
+                _ => None,
+            }
+        };
+        let words: Vec<Option<(&str, bool)>> = steps.iter().map(|step| word(step.seen)).collect();
+        for (step, own) in steps.iter_mut().zip(&words) {
+            let Some((name, exact)) = own else { continue };
+            // Of several steps nearest to one name, only the step right at it has the name; the others go by their number.
+            let sharing = words.iter().flatten().filter(|(other, _)| other == name).count();
+            step.word = (*exact || sharing == 1).then_some(name);
+            step.exact = *exact;
+        }
+        steps
     }
 }
 
@@ -190,55 +267,52 @@ fn places(font: &Font, axis: usize) -> Vec<f64> {
     places
 }
 
-/// Whether an axis goes from one whole number to another.
-fn whole(places: impl IntoIterator<Item = f64>) -> bool {
-    places.into_iter().all(|place| (place - place.round()).abs() < 1e-6)
-}
-
-/// `count` places at the same distance from each other, from the first of `places` to the last; whole numbers when both ends are.
+/// `count` places at the same distance from each other, from the first of `places` to the last.
 fn spaced(places: &[f64], count: usize) -> Vec<f64> {
     let (Some(first), Some(last)) = (places.first().copied(), places.last().copied()) else { return vec![0.0] };
     if count < 2 || first == last {
         return vec![first];
     }
-    let step = (last - first) / (count.saturating_sub(1)) as f64;
-    let fine = if whole([first, last]) { 1.0 } else { 1000.0 };
-    let mut steps: Vec<f64> = (0..count).map(|at| ((first + step * at as f64) * fine).round() / fine).collect();
-    steps.dedup();
-    steps
+    let between = count.saturating_sub(1);
+    let step = (last - first) / between as f64;
+    (0..between).map(|at| first + step * at as f64).chain([last]).collect()
 }
 
-/// The name, weight class and width class of a place: from the numbers users see.
-fn called(font: &Font, place: &[f64]) -> (String, u16, usize) {
-    let (mut weight, mut width) = (400u16, 5usize);
+/// A number as people read it.
+fn tidy(number: f64) -> f64 {
+    (number * 1000.0).round() / 1000.0
+}
+
+fn weight_of(seen: f64) -> u16 {
+    seen.round().clamp(1.0, 1000.0) as u16
+}
+
+/// The index in [`WIDTHS`] of the class nearest to a width in percent.
+fn width_of(seen: f64) -> usize {
+    let near = WIDTHS.iter().enumerate().min_by(|(_, a), (_, b)| (a.1 - seen).abs().total_cmp(&(b.1 - seen).abs()));
+    near.map_or(NORMAL_WIDTH, |(at, _)| at)
+}
+
+/// The style name of a place. With `exact` only a step right at the number of its word has the word, the others have the number.
+fn called(font: &Font, steps: &[&Step], exact: bool) -> String {
     let (mut first, mut middle, mut last, mut rest) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    for ((at, axis), design) in font.axes.iter().enumerate().zip(place) {
-        let mapping = axes::mapping(font, at);
-        let seen = mapping.to_user(*design);
-        let masters = places(font, at);
-        let ends = masters.first().into_iter().chain(masters.last()).map(|end| mapping.to_user(*end));
-        let number = if whole(ends) { seen.round() } else { (seen * 10.0).round() / 10.0 };
+    for (axis, step) in font.axes.iter().zip(steps) {
+        let number = step.seen;
+        let word = step.word.filter(|_| !exact || step.exact);
+        let or_number = || word.map_or_else(|| format!("{} {number}", axis.name), str::to_owned);
         match axis.tag.as_str() {
-            "wght" => {
-                weight = seen.round().clamp(1.0, 1000.0) as u16;
-                let near = WEIGHTS.iter().min_by_key(|(class, _)| class.abs_diff(weight));
-                last.extend(near.filter(|(class, _)| *class != 400).map(|(_, name)| (*name).to_owned()));
-            }
-            "wdth" => {
-                let near = WIDTHS.iter().enumerate().min_by(|(_, a), (_, b)| (a.1 - seen).abs().total_cmp(&(b.1 - seen).abs()));
-                if let Some((at, (name, _))) = near.filter(|(at, _)| *at != 4) {
-                    width = at.saturating_add(1);
-                    middle.push((*name).to_owned());
-                }
-            }
+            WEIGHT if word == Some("Regular") => {}
+            WEIGHT => last.push(word.map_or_else(|| number.to_string(), str::to_owned)),
+            WIDTH if word.is_some_and(|word| WIDTHS.get(NORMAL_WIDTH).is_some_and(|(normal, _)| *normal == word)) => {}
+            WIDTH => middle.push(or_number()),
             "opsz" => first.push(format!("{number}pt")),
-            "ital" | "slnt" => rest.extend((seen != 0.0).then(|| "Italic".to_owned())),
-            _ => middle.push(format!("{} {number}", axis.name)),
+            "ital" | "slnt" if word == Some("") => {}
+            "ital" | "slnt" => rest.push(or_number()),
+            _ => middle.push(or_number()),
         }
     }
     if last.is_empty() && middle.is_empty() && rest.is_empty() {
         last.push("Regular".to_owned());
     }
-    let words: Vec<String> = [first, middle, last, rest].into_iter().flatten().collect();
-    (words.join(" "), weight, width)
+    [first, middle, last, rest].into_iter().flatten().collect::<Vec<String>>().join(" ")
 }

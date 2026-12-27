@@ -685,7 +685,7 @@ fn letters_built_from_one_letter_share_a_group_and_scripts_do_not_mix() {
 
     run(&mut s, "kerning.setLeftGroup", json!({"glyphs": ["L"], "group": "stem"}));
     let out = run(&mut s, "kerning.buildGroups", json!({"glyphs": ["L", "Lcaron"], "side": "left", "apply": true}));
-    assert_eq!(out["groups"]["left"], json!([{"name": "stem", "glyphs": ["Lcaron"], "joins": true}]), "{out}");
+    assert_eq!(out["groups"]["left"], json!([{"name": "stem", "glyphs": ["Lcaron"], "exists": true}]), "{out}");
     assert_eq!(s.font().unwrap().glyph("Lcaron").unwrap().kern_groups.left.as_deref(), Some("stem"));
 }
 

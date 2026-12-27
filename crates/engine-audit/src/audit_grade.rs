@@ -54,6 +54,8 @@ impl AuditGrade {
             }
             // The export takes these apart.
             "components.nested" | "components.transformed" => AuditGrade::Detail,
+            // Kerning that goes nowhere, and styles that do not agree.
+            "kerning.missingGlyphReference" | "family.underlineConsistency" | "hinting.blueZoneSeparation" => AuditGrade::Fault,
             // Thin strokes that may break up at small sizes on screens of long ago, in every font without instructions.
             "hinting.smartDropout" => AuditGrade::Detail,
             // The file says what its source states.

@@ -22,11 +22,16 @@ pub struct Row {
 /// Radio buttons side by side; gives the place of the one taken. For dialogs: unlike a menu and segments they leave Return to
 /// the strong button.
 pub fn radios(ui: &mut Ui, name: &str, now: usize, choices: &[&str]) -> Option<usize> {
+    radios_but(ui, name, now, choices, &[])
+}
+
+/// [`radios`] where those at the places `gray` can't be taken now.
+pub fn radios_but(ui: &mut Ui, name: &str, now: usize, choices: &[&str], gray: &[usize]) -> Option<usize> {
     let group = RadioGroup::new(name.to_owned(), Bind::given(now)).show(ui, |ui, _| {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = gap::M;
             for (at, choice) in choices.iter().enumerate() {
-                Radio::new(at).label((*choice).to_owned()).id_salt((*choice).to_owned()).show(ui);
+                Radio::new(at).label((*choice).to_owned()).id_salt((*choice).to_owned()).enabled(!gray.contains(&at)).show(ui);
             }
         });
     });

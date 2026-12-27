@@ -1,6 +1,6 @@
 //! Behaviour tests: gestures in, actions out.
 
-use glyphcraft_geom::{Affine, BezPath, Point};
+use glyphcraft_geom::{Affine, BezPath, Point, Vec2};
 use glyphcraft_model::{Alignment, Anchor, Component, Font, Glyph, Guide, Layer, Node, NodeKind, Path, Shape};
 use serde_json::{Value, json};
 
@@ -1168,29 +1168,32 @@ fn modifier_drag(h: &mut Harness, from: (f64, f64), to: (f64, f64), mods: Modifi
 }
 
 #[test]
-fn alt_on_a_handle_frees_it_and_ctrl_alt_mirrors_it() {
+fn alt_on_a_handle_changes_its_length_and_ctrl_alt_mirrors_it() {
     let mut h = Harness::new(smooth_layer());
-    let free = |inv: &Invocation| {
-        assert_eq!(inv.id, "command.batch");
-        let (corner, moved) = (&inv.params["steps"][0], &inv.params["steps"][1]);
-        assert_eq!((&corner["params"]["points"], &corner["params"]["to"]), (&json!([[0, 3]]), &json!("corner")), "its node");
-        assert_eq!((&moved["command"], &moved["params"]["points"]), (&json!("selection.move"), &json!([[0, 4]])));
-        assert!(moved["params"].get("mode").is_none() && moved["params"].get("duplicate").is_none());
+    let (node, handle) = {
+        let Shape::Path(path) = &h.layer.shapes[0] else { panic!("a path") };
+        (path.nodes[3].point(), path.nodes[4].point())
     };
-    free(&modifier_drag(&mut h, (300.0, 200.0), (337.0, 261.0), Modifiers::ALT));
+    let stretched = |inv: &Invocation| {
+        assert_eq!((inv.id.as_str(), &inv.params["points"]), ("selection.move", &json!([[0, 4]])));
+        assert!(inv.params.get("mode").is_none() && inv.params.get("duplicate").is_none());
+        let to = handle + Vec2::new(inv.params["dx"].as_f64().unwrap(), inv.params["dy"].as_f64().unwrap());
+        assert!((handle - node).cross(to - node).abs() < 1e-6 && to != handle, "on its own line: {to:?}");
+    };
+    stretched(&modifier_drag(&mut h, (300.0, 200.0), (337.0, 261.0), Modifiers::ALT));
     assert!(matches!(h.actions.iter().find(|a| matches!(a, Action::Begin { .. })), Some(Action::Begin { label }) if label == "Move"));
 
     let mirrored = modifier_drag(&mut h, (300.0, 200.0), (337.0, 261.0), Modifiers::ALT.with_ctrl());
     assert_eq!(mirrored.params["mode"], json!("mirror"));
     assert_eq!((mirrored.params["dx"].as_f64(), mirrored.params["dy"].as_f64()), (Some(37.0), Some(61.0)), "Ctrl suspends snapping");
 
-    // Alt added during a handle drag frees it; it does not nudge.
+    // Alt added during the drag does the same; it does not nudge.
     let mut t = SelectTool::default();
     h.actions.clear();
     h.pointer(&mut t, Down, 300.0, 200.0, NONE);
     h.pointer(&mut t, Drag, 320.0, 230.0, NONE);
     h.pointer(&mut t, Drag, 337.0, 261.0, Modifiers::ALT);
-    free(h.previews().last().unwrap());
+    stretched(h.previews().last().unwrap());
 }
 
 /// A handle opposite a straight segment has a lock beside it. A click on it makes the node a corner; the handle stays
@@ -1260,6 +1263,11 @@ fn alt_on_a_curve_segment_reshapes_it() {
     assert!((to.0 - 241.25).abs() < 0.5 && (to.1 - 88.75).abs() < 0.5, "to = {to:?}");
     assert!(h.previews().iter().all(|i| i.id == "path.reshapeSegment"), "no move is sent");
     assert_eq!(h.selection, points(&[(1, 0), (1, 3)]), "the press selects the segment's ends");
+
+    assert!(inv.params.get("turn").is_none(), "Alt keeps the directions");
+    h.selection = Selection::new();
+    let bent = modifier_drag(&mut h, (231.25, 68.75), (241.25, 88.75), NONE);
+    assert_eq!((bent.id.as_str(), &bent.params["turn"]), ("path.reshapeSegment", &json!(true)));
 
     // A line segment has no handles: Alt-dragging it copies it.
     h.selection = Selection::new();

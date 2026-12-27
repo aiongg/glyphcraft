@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::{Axis, Component, Glyph, Layer, Localized, Master, Path, Shape, Snippet, Transform};
+use glyphcraft_engine::model::{Axis, Component, Glyph, Layer, Localized, Master, Path, Review, Shape, Snippet, Transform};
 use glyphcraft_testkit::{Fixture, rect};
 use serde_json::{Value, json};
 
@@ -982,4 +982,38 @@ fn paste_special_leaves_out_a_glyph_whose_components_would_refer_back_to_it() {
         let r = run(&mut s, "edit.pasteSpecial", json!({"mode": "sameName", "json": json}));
         assert_eq!(strings(&r["glyphs"]), pasted, "{r}");
     }
+}
+
+#[test]
+fn built_characters_are_marked_to_review_in_the_step_that_builds_them() {
+    let mut s = Session::with_document();
+    let mark = |s: &Session, name: &str| glyph(s, name).info.review();
+    run(&mut s, "glyph.addGlyphs", json!({"text": "acutecomb eacute myGlyph"}));
+    assert_eq!(mark(&s, "eacute"), Some(Review::ToReview));
+    assert_eq!(mark(&s, "myGlyph"), None, "an empty glyph is no proposal");
+    // The same components again propose nothing new.
+    run(&mut s, "glyph.setReview", json!({"glyphs": ["eacute"], "review": "reviewed"}));
+    run(&mut s, "glyph.createComposite", json!({"glyph": "eacute"}));
+    assert_eq!(mark(&s, "eacute"), Some(Review::Reviewed));
+    // A component placed by hand is none.
+    run(&mut s, "glyph.addComponent", json!({"glyph": "myGlyph", "component": "e"}));
+    assert_eq!(mark(&s, "myGlyph"), None);
+    run(&mut s, "edit.undo", json!({}));
+    run(&mut s, "edit.undo", json!({}));
+    run(&mut s, "edit.undo", json!({}));
+    assert!(s.font().unwrap().glyph("eacute").is_none());
+}
+
+#[test]
+fn paste_can_keep_the_glyphs_the_font_has() {
+    let mut s = Session::with_document();
+    run(&mut s, "glyph.addGlyphs", json!({"text": "one.kept two.new"}));
+    let copied = run(&mut s, "edit.copy", json!({"glyphs": ["one.kept", "two.new"]}));
+    run(&mut s, "glyph.removeGlyph", json!({"glyphs": ["two.new"]}));
+    let before = names(&s);
+    let r = run(&mut s, "edit.paste", json!({"json": copied["json"], "onExisting": "keep"}));
+    assert_eq!((strings(&r["glyphs"]), strings(&r["kept"])), (vec!["two.new".to_string()], vec!["one.kept".to_string()]));
+    assert_eq!(names(&s).len(), before.len() + 1);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(names(&s), before);
 }

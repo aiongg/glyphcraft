@@ -20,7 +20,7 @@ use glyphcraft_widgets::{Answer, Asked};
 
 use crate::carry::{self, Arrived};
 use crate::values::Values;
-use crate::{entries, languages};
+use crate::{entries, languages, palettes};
 
 /// The language that counts for every language a name has no text in.
 const MAIN: &str = "dflt";
@@ -653,6 +653,8 @@ fn lines_of(entry: Row<'_>) -> usize {
 
 fn height_of(entry: Row<'_>) -> f32 {
     let rows = match entry.editor_kind() {
+        // A line for a palette's name and one for its colors, at least.
+        _ if entry.key() == palettes::ENTRY => 2,
         "multiMenu" => entry.list("choices").len(),
         "dict" => entry.value().and_then(Value::as_object).map_or(1, |entries| entries.len()),
         "localized" | "languages" => entry.languages().len(),
