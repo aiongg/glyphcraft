@@ -211,7 +211,7 @@ pub fn find(id: &str) -> Option<&'static ShellRow> {
 /// Closes the window such as Font Info or a pulled-out panel that is in front, else the tab, or with the tab Glyphs in front the window.
 fn close_tab(app: &mut App) {
     if let Some(part) = app.window.part_in_front.take() {
-        return app.window.close(part);
+        return app.close_part(part);
     }
     if app.window.close_pulled_out(WindowHost::of(&app.ctx).key_window()) {
         return;

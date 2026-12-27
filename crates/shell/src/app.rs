@@ -293,7 +293,7 @@ impl App {
             Ask::PickFiles(pick, then) => self.pick_files_for_part(pick, then),
             Ask::PickFolder(title, then) => self.pick_folder_for_part(title, then),
             Ask::Open(id) => self.window.open(id),
-            Ask::Close(id) => self.window.close(id),
+            Ask::Close(id) => self.close_part(id),
             Ask::Say(words) => self.window.say = words,
         }
     }
@@ -488,6 +488,8 @@ pub(crate) struct Split<'a> {
     pub registry: &'a Registry,
     pub cx: Cx<'a>,
     pub lit: Lit,
+    /// A change is being shown that is not in the font yet.
+    pub live: bool,
 }
 
 /// What stays light while the app is dark.
@@ -508,7 +510,8 @@ impl App {
         let light = |id: &str| self.session.settings().get_bool(id) == Some(true);
         let lit = Lit { letter: light("appearance.alwaysLightModeEditView"), glyphs: light("appearance.alwaysLightModeFontView") };
         let cx = Cx::new(doc, desk, &stand, &self.letters, &asks);
-        draw(Split { window: &mut self.window, registry: &self.registry, cx, lit });
+        let live = self.session.interaction().is_some();
+        draw(Split { window: &mut self.window, registry: &self.registry, cx, lit, live });
         self.carry_out(asks.into_inner());
     }
 }
