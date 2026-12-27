@@ -824,10 +824,11 @@ fn export_variable(s: &mut Session, p: &Value) -> Result<Value> {
         Some(data) => data.clone(),
         None => s.glyph_data()?,
     };
+    let file_flavours = [file_flavour];
     let mut subject = super::export_check::subject(
         s,
         doc,
-        super::export_check::Build::Variable { settings: &picked, dest: &dest, flavours: &[file_flavour], containers: &containers },
+        super::export_check::Build::Variable { settings: &picked, dest: &dest, flavours: &file_flavours, containers: &containers },
     )?;
     if let Some(chosen) = &chosen {
         subject.font = chosen;

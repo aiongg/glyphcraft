@@ -532,7 +532,7 @@ fn set_places(s: &mut Session, v: &Value) -> Result<Value> {
             changed.push(i);
         }
         // The names of the places go with the styles.
-        glyphcraft_model::particles::move_places(font, &tag, |v| Ok(moved(&moves, v).unwrap_or(v)))?;
+        glyphcraft_model::particles::move_places(font, &tag, |v| Ok::<_, EngineError>(moved(&moves, v).unwrap_or(v)))?;
         Ok(changed)
     })?;
     Ok(json!({ "axis": tag, "instances": changed, "mapping": mapping }))
