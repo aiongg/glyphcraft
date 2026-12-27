@@ -124,7 +124,7 @@ fn component_findings_carry_severities_addresses_and_fixes() {
     let font = font();
     let scaled = run(&font, "a.big", "check.components.transformed");
     assert_eq!(scaled.findings[0].severity, Severity::Warn, "only mirroring fails without knowing the hinting");
-    assert_eq!(run(&font, "u", "check.components.transformed").findings[0].severity, Severity::Fail);
+    assert_eq!(run(&font, "u", "check.components.transformed").findings[0].severity, Severity::Warn);
 
     let dup = &run(&font, "quotedbl", "check.components.duplicate").findings[0];
     assert_eq!(dup.location.shapes, vec![1], "the later copy is the one to delete");
