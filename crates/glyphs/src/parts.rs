@@ -55,7 +55,8 @@ pub(crate) fn names<'a>(answer: &'a Value, kind: &'a str) -> impl Iterator<Item 
 
 fn label(kind: &str) -> String {
     match kind {
-        "strokeEnds" => "Stroke Ends".to_owned(),
+        "serifs" => "Corner Components".to_owned(),
+        "strokeEnds" => "Cap Components".to_owned(),
         "characters" => "Parts of Characters".to_owned(),
         kind => capital(kind),
     }

@@ -112,7 +112,7 @@ fn without(mut layer: Layer, hidden: &HashSet<ShapeId>) -> Layer {
     layer
 }
 
-/// Puts an empty path in the place of a shape: the others keep their numbers, by which serifs and brushes name them.
+/// Puts an empty path in the place of a shape: the others keep their numbers, by which corner components and brushes name them.
 pub(crate) fn clear(shape: &mut model::Shape) {
     *shape = model::Shape::Path(model::Path::new(false, Vec::new()));
 }

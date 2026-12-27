@@ -42,7 +42,7 @@ enum About<'a> {
     Path(path::Chosen<'a>),
     Width(width::Chosen<'a>),
     Component(component::Chosen<'a>),
-    /// A serif, stroke end or brush picked in Layers.
+    /// A corner component, cap component or brush picked in Layers.
     Attached,
     Picture,
 }

@@ -387,13 +387,20 @@ fn list(s: &mut Session, v: &Value) -> Result<Value> {
             "commands" => a.allowed,
             _ => true,
         })
-        .filter(|a| search.is_empty() || a.label.to_lowercase().contains(&search) || a.id.to_lowercase().contains(&search))
+        .filter(|a| {
+            search.is_empty() || a.label.to_lowercase().contains(&search) || a.id.to_lowercase().contains(&search) || other_words(&a.label, &search)
+        })
         .map(|a| row(a, &custom, platform))
         .collect();
     Ok(json!({ "shortcuts": rows, "problems": problems }))
 }
 
 /// What `problems` says of a shortcut whose macro or module is gone.
+/// Whether a command about corner or cap components is meant by another word for them.
+fn other_words(label: &str, search: &str) -> bool {
+    label.contains("Corner Component") && "serif".contains(search) || label.contains("Cap Component") && "stroke end".contains(search)
+}
+
 fn gone_problem(a: &Action) -> String {
     let what = match &a.arg {
         Some(arg) if script_module(arg).is_some() => "script module",
