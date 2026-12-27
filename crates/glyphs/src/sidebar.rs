@@ -204,7 +204,7 @@ impl Sidebar {
                 choose(ui, cx, &item.path, all);
             }
         }
-        if matches!(item.kind.as_str(), "script" | "language" | "block" | "list" | "smart" | "folder") {
+        if matches!(item.kind.as_str(), "script" | "language" | "set" | "block" | "list" | "smart" | "folder") {
             if response.secondary_clicked() && !chosen {
                 pick_alone(cx, &item.path);
             }
@@ -291,7 +291,7 @@ fn pick_alone(cx: &Cx<'_>, path: &str) {
 /// The menu of a row. Its dialogs work on the entry that is selected, which the right click made this one.
 fn entry_menu(ui: &mut Ui, cx: &Cx<'_>, item: &Item, asked: &Asked) {
     match item.kind.as_str() {
-        "script" | "language" | "block" => {
+        "script" | "language" | "set" | "block" => {
             if menu_row(ui, "Missing Glyphs…", item.have.is_some()) {
                 pick_alone(cx, &item.path);
                 cx.open("23.2.4");
