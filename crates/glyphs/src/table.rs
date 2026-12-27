@@ -15,7 +15,7 @@ use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::acting::targets;
 use glyphcraft_widgets::glyph_cell::review_ring;
 
-use crate::shown::{List, query};
+use crate::shown::{List, capital, query};
 use crate::{Glyphs, review};
 
 const ROW: f32 = 32.0;
@@ -94,6 +94,8 @@ pub(crate) struct Table {
     /// The heading that is being dragged.
     dragged: Option<&'static str>,
     order: Asked,
+    /// The glyphs shown when the order was asked for.
+    of: Arc<List>,
     from: Option<Rc<Value>>,
     sorted: Arc<List>,
     rows: Asked,
@@ -135,6 +137,10 @@ impl Table {
             self.from = None;
             return list;
         };
+        if !Arc::ptr_eq(&self.of, &list) {
+            self.of = list.clone();
+            self.order.forget();
+        }
         let params = json!({ "query": query(&cx.stand.overview, master), "sort": { "column": column, "ascending": ascending }, "master": master });
         let Some(answer) = self.order.get(ui, cx, "fontView.visibleGlyphs", &params) else { return list };
         if self.from.as_ref().is_none_or(|from| !Rc::ptr_eq(from, &answer.value)) {
@@ -347,10 +353,8 @@ impl Glyphs {
             }
             let Some(line) = line else { continue };
             let mut text = Cow::Borrowed(line.cells.get(column.id).map_or("", String::as_str));
-            // The glyph data writes scripts in small letters; the sidebar shows them as names.
             if column.id == "script" {
-                let mut letters = text.chars();
-                text = Cow::Owned(letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default());
+                text = Cow::Owned(capital(&text));
             }
             let derived = line.derived.iter().any(|id| id == column.id);
             let align = if column.number { Align2::RIGHT_CENTER } else { Align2::LEFT_CENTER };
