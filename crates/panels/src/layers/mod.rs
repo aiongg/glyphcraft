@@ -13,7 +13,7 @@ use glyphcraft_kit::engine::cmd::layers_rows::{ColorEntry, LayerRow, panel_rows}
 use glyphcraft_kit::engine::model::{Font, Glyph, Image, Layer};
 use glyphcraft_kit::menu::{menu_button, menu_line, menu_row};
 use glyphcraft_kit::state::{Drawing, Front};
-use glyphcraft_kit::{Cx, Part, Ui, Value, icons, json, size};
+use glyphcraft_kit::{Cx, Part, Ui, Value, gap, icons, json, message, size};
 use glyphcraft_widgets::shape_menu::ShapeMenu;
 
 use editor::Editor;
@@ -125,6 +125,9 @@ impl Part for Layers {
             let masters = cx.font().map_or(0, |font| font.masters.len());
             let _ =
                 Heading::new("Masters").count(masters).controls(&mut buttons).show(ui, |ui| masters::show(ui, cx, here.as_ref(), self, &mut acts));
+            if let Some(here) = &here {
+                message::refused(ui, cx, &editor::field_of(here), gap::S);
+            }
             for act in above {
                 match (act, &target) {
                     (Act::DeletePicked, Some(target)) => acts.push(Act::Delete(target.clone())),
