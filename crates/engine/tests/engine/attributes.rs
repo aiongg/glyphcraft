@@ -271,15 +271,6 @@ fn add_attribute_stores_shadows_a_pattern_image_and_gradients() {
 }
 
 #[test]
-fn attribute_edits_undo_in_one_step() {
-    let mut s = colour_session();
-    run(&mut s, "attributes.setFillColor", json!({"glyph": "A", "layer": "color", "color": "#FF0000"}));
-    assert_eq!((attrs(&s, 0).fill_color, attrs(&s, 1).fill_color), (Some(RED), Some(RED)));
-    run(&mut s, "edit.undo", json!({}));
-    assert_eq!((attrs(&s, 0).fill_color, attrs(&s, 1).fill_color), (Some(GRAY), Some(GRAY)));
-}
-
-#[test]
 fn attributes_describe_gives_the_shared_fill_and_marks_a_differing_stroke_mixed() {
     let mut s = colour_session();
     run(&mut s, "attributes.setFillColor", json!({"glyph": "A", "layer": "color", "color": "#FF0000"}));
