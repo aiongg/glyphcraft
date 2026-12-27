@@ -147,7 +147,7 @@
 "6.2.10" = { engine = "mostly", window = "complete", old_window = "partial", missing = "Larger: only left-to-right text; a context that names a combining mark is left out of the font, with a warning" }
 "6.2.11" = { engine = "complete", window = "complete", old_window = "none" }
 "6.2.12" = { engine = "none", window = "none", old_window = "none", missing = "Waits for the engine: half-width, proportional or shared spacing of signs, made from the drawings" }
-"7.1.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: Add Glyphs says that no feature uses a name; the likely name was cut off, repaired" }
+"7.1.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "7.1.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "7.1.3" = { engine = "complete", window = "complete", old_window = "complete" }
 "7.1.4" = { engine = "complete", window = "complete", old_window = "mostly" }
@@ -439,10 +439,10 @@
 "23.7.4" = { window = "complete" }
 "23.7.5" = { window = "complete" }
 "23.7.6" = { window = "complete" }
-"23.7.7" = { window = "mostly", missing = "Window: with a name field the picker was as wide as the window, repaired" }
+"23.7.7" = { window = "complete" }
 "23.7.8" = { window = "complete" }
-"23.8.1" = { window = "mostly", missing = "Window: Move into the Letter did nothing, repaired. Larger: no sentence yet for a serif that can't fit, a master without the node, a missing form, nothing to cut" }
-"23.8.2" = { window = "mostly", missing = "Window: a refused place of a new drawing was said only at the foot, repaired; an ending that no feature uses is said in Add Glyphs, not when renaming" }
+"23.8.1" = { window = "mostly", missing = "Larger: no sentence yet for a serif that can't fit, a master without the node, a missing form, nothing to cut" }
+"23.8.2" = { window = "mostly", missing = "Window: an ending that no feature uses is said in Add Glyphs, not when renaming" }
 "23.8.3" = { window = "mostly", missing = "Window: says what a filter, Rerun, a locked letter and new names left out or did; a component inside itself, a color in use and a removed axis not seen" }
 "23.8.4" = { window = "mostly", missing = "Checks doesn’t say No Problems with the number of checks" }
 "24.1" = { window = "complete" }
