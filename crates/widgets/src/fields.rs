@@ -163,17 +163,37 @@ impl<'a> Line<'a> {
             field = field.tooltip(tip.to_owned());
         }
         let out = room(ui, width, height, |ui| field.show(ui));
-        if let Some(cursor) = self.cursor.filter(|cursor| !cursor.granted()) {
-            // A click elsewhere is a wish of the person, which comes first.
-            if out.response.has_focus() || ui.input(|input| input.pointer.any_pressed()) {
-                cursor.0.set(true);
-            } else {
-                let _ = focus::request(ui.ctx(), FocusTarget::Id(out.response.id));
-                ui.ctx().request_repaint();
-            }
+        if let Some(cursor) = &self.cursor {
+            grant(ui, cursor, &out.response);
         }
         out.events.committed().cloned()
     }
+}
+
+/// Gives the field the cursor, if the wish is still open.
+fn grant(ui: &Ui, cursor: &Cursor, response: &egui::Response) {
+    if cursor.granted() {
+        return;
+    }
+    // A click elsewhere is a wish of the person, which comes first.
+    if response.has_focus() || ui.input(|input| input.pointer.any_pressed()) {
+        cursor.0.set(true);
+    } else {
+        let _ = focus::request(ui.ctx(), FocusTarget::Id(response.id));
+        ui.ctx().request_repaint();
+    }
+}
+
+/// A field whose words are read while they are typed, such as what a dialog shows results for. `gray` stands in it while
+/// it is empty.
+pub fn typed(ui: &mut Ui, name: &str, words: &mut String, gray: &str, cursor: &Cursor, width: f32) {
+    let field = TextField::new(name.to_owned(), Bind::bound(words))
+        .sizing(Sizing::FillWidth)
+        .limit(65_535)
+        .placeholder(gray.to_owned())
+        .id_salt(name.to_owned());
+    let out = room(ui, width, size::CONTROL, |ui| field.show(ui));
+    grant(ui, cursor, &out.response);
 }
 
 /// A field for a number.
