@@ -18,6 +18,9 @@ pub const PARTS: &[PartDef] = &[
     PartDef::new("23.2.4", || Box::new(glyphs::missing::Missing::default())),
     PartDef::new("23.2.5", || Box::new(glyphs::rename::Rename::default())),
     PartDef::new("23.2.6", || Box::new(glyphs::delete::Delete::default())),
+    PartDef::new("23.2.8", || Box::new(glyphs::part::NewPart::default())),
+    PartDef::new("23.2.10", || Box::new(glyphs::replace::Replace::default())),
+    PartDef::new("23.2.11", || Box::new(glyphs::paste::Paste::default())),
     PartDef::new("23.2.12", || Box::new(glyphs::filters::list::List::default())),
     PartDef::new("23.2.13", || Box::new(glyphs::filters::smart::Smart::default())),
 ];
