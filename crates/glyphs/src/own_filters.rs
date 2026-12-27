@@ -151,6 +151,11 @@ impl PartialEq for Left {
 }
 
 impl Left {
+    /// Whether the filters put the glyphs in an order of their own, which no heading fits.
+    pub fn orders(&self) -> bool {
+        self.components.is_some()
+    }
+
     /// `names` without the glyphs the filters leave out.
     pub fn of(&self, mut names: Vec<String>) -> Vec<String> {
         if let Some(answer) = &self.unspaced {
