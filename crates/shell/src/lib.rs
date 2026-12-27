@@ -32,6 +32,7 @@ mod files;
 mod folder;
 mod kept;
 mod menus;
+mod narrow;
 mod native;
 mod path;
 mod recent;

@@ -1,9 +1,10 @@
-//! The dialogs about shapes, glyphs, spacing and kerning (23.1 to 23.3). A folder for each group.
+//! The dialogs about shapes, glyphs, spacing and kerning (23.1 to 23.3), and about files (23.5). A folder for each group.
 //!
 //! A dialog takes what it is about from the window: the selection of the Glyphs view, or the question in
 //! `Stand::question`. It is made new each time it opens.
 #![forbid(unsafe_code)]
 
+mod files;
 mod glyphs;
 mod shapes;
 
@@ -18,4 +19,5 @@ pub const PARTS: &[PartDef] = &[
     PartDef::new("23.2.4", || Box::new(glyphs::missing::Missing::default())),
     PartDef::new("23.2.5", || Box::new(glyphs::rename::Rename::default())),
     PartDef::new("23.2.6", || Box::new(glyphs::delete::Delete::default())),
+    PartDef::new("23.5.1", || Box::new(files::languages::Languages::default())),
 ];
