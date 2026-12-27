@@ -89,10 +89,10 @@ impl App {
         self.files.ask(self.whose(), PickRequest::open("document").title("Open").filter("Fonts", FONTS), For::Font);
     }
 
-    /// Saves to the font's own file; one without a file, or read from a compiled font, asks for a place.
+    /// Saves to the font's own file; one without a file, whose file is gone, or read from a compiled font, asks for a place.
     pub(crate) fn save(&mut self, whose: Whose) {
         let Some(doc) = whose.font.and_then(|font| self.doc_of(font)) else { return };
-        if doc.path.is_none() || SaveFormat::of_source(doc.file_format()).is_none() {
+        if doc.path.is_none() || doc.file_is_gone() || SaveFormat::of_source(doc.file_format()).is_none() {
             self.ask_save(whose, None);
         } else {
             self.file_command(whose, "file.save", json!({}));
