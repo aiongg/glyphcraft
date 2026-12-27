@@ -171,6 +171,7 @@ impl Subject<'_> {
             Build::Variable { settings, dest } => {
                 let mut warnings = Vec::new();
                 let (mut skipped, mut files) = (Vec::new(), 0usize);
+                let mut named = std::collections::HashSet::new();
                 let mut folds = crate::astray::Folds::default();
                 let sink = Sink::new(dest, false, self.outside)?;
                 let font = crate::export_steps::linked(self.font, self.path, &self.data, &mut warnings)?;
@@ -190,6 +191,7 @@ impl Subject<'_> {
                         continue;
                     }
                     files = files.saturating_add(1);
+                    warnings.extend(compile::same_file_name(&mut named, format!("{stem}.ttf")));
                     match glyphcraft_compile::var::incompatible_glyphs(font, setting) {
                         Ok(list) => list.iter().for_each(|(glyph, mismatches)| incompatible(found, label, glyph, mismatches)),
                         Err(e) => found.add("font", e.to_string(), label, Value::Null),
