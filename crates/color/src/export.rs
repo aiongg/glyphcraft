@@ -27,9 +27,9 @@
 use std::collections::HashSet;
 
 use glyphcraft_model::plist::Value;
-use glyphcraft_model::{Font, Glyph, ModelError, Params, Shape, Target, param_flag};
+use glyphcraft_model::{Family, Font, Glyph, ModelError, Params, Shape, Target, param_flag};
 
-use crate::layers::{ColorLayerKind, ICOLOR_SIZES, export_kind, static_color_layers};
+use crate::layers::{ColorLayerKind, ICOLOR_SIZES, export_kind, is_intermediate, static_color_layers};
 use crate::paint::{ColorRef, MasterPaints, Paint, PaintVariation, ShapeRef, drawn_shapes};
 use crate::palette::{self, FOREGROUND_INDEX, PaletteInfo};
 use crate::strike::{self, Strike};
@@ -385,6 +385,26 @@ fn draws(font: &Font, glyph: &Glyph, master: &str) -> bool {
     })
 }
 
+/// The kinds of effects that the full-colour layers of `glyph` have and no font table holds
+/// (`color.fullColor.imageOnlyEffects`).
+fn effects(glyph: &Glyph, master: &str) -> Option<&'static str> {
+    let (mut shadows, mut patterns) = (false, false);
+    let full = |l: &&glyphcraft_model::Layer| l.master == master && export_kind(l) == Some(ColorLayerKind::FullColor) && !is_intermediate(l);
+    for shape in glyph.layers.iter().filter(full).flat_map(|l| l.shapes.iter()) {
+        if let Shape::Path(path) = shape {
+            let attrs = &path.info.attrs;
+            shadows |= attrs.shadow.is_some() || attrs.shadow_in.is_some();
+            patterns |= attrs.extra.get(Family::Native, crate::PATTERN_IMAGE_KEY).is_some();
+        }
+    }
+    match (shadows, patterns) {
+        (true, true) => Some("shadows and pattern fills"),
+        (true, false) => Some("shadows"),
+        (false, true) => Some("pattern fills"),
+        (false, false) => None,
+    }
+}
+
 /// The plan of an export of the layers of `master_id` with `switches`, which is what the
 /// compiler runs on a resolved font.
 ///
@@ -430,6 +450,11 @@ pub fn plan_master(font: &Font, master_id: &str, switches: &Switches) -> ExportP
         if own.is_some() && !draws(font, glyph, master_id) {
             let lost = "it has a color drawing but no normal one: apps that show no color show nothing for it";
             plan.problems.push(warning(Some(&glyph.name), lost.to_string()));
+        }
+        if own.is_some()
+            && let Some(lost) = effects(glyph, master_id)
+        {
+            plan.problems.push(warning(Some(&glyph.name), format!("its {lost} are not in the font: no font format holds them")));
         }
         // Layered masters convert only glyphs without vector colour layers of their own.
         let layered_paint = if own.is_none() { layered_paint(glyph, &layered) } else { None };
