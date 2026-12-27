@@ -176,3 +176,13 @@ fn undo_in_a_glyph_keeps_what_the_redo_list_holds() {
     run(&mut s, "edit.redo", json!({}));
     assert_eq!((width(&s, "n"), width(&s, "o")), (310.0, 320.0));
 }
+
+#[test]
+fn redo_in_a_glyph_leaves_redo_of_all_nothing() {
+    let mut s = session();
+    set_width(&mut s, "n", 310.0);
+    run(&mut s, "edit.undo", json!({"glyph": "n"}));
+    run(&mut s, "edit.redo", json!({"glyph": "n"}));
+    assert!(s.execute("edit.redo", &json!({})).is_err());
+    assert_eq!(width(&s, "n"), 310.0);
+}

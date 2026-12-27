@@ -968,7 +968,7 @@ impl AddedColors {
         let rgba = match color {
             ColorRef::Palette { index, .. } => return Ok(index),
             ColorRef::Foreground { .. } => return Ok(FOREGROUND_INDEX),
-            ColorRef::Rgba(c) => to_rgba(c),
+            ColorRef::Rgba(c) => Rgba::from_fractions(c),
         };
         let at = match self.added.iter().position(|&a| a == rgba) {
             Some(at) => at,
@@ -983,15 +983,6 @@ impl AddedColors {
             .and_then(|i| u16::try_from(i).ok())
             .ok_or_else(|| table_error(format!("the palettes and the colors the layers add are more than {MAX_PALETTE_ROWS} colors")))
     }
-}
-
-/// Components from 0 to 1 as CPAL's bytes; a component that is not a number is 0.
-fn to_rgba(c: [f64; 4]) -> Rgba {
-    // Clamped to 0–255 and rounded, so the conversion is exact.
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let byte = |v: f64| if v.is_finite() { (v.clamp(0.0, 1.0) * 255.0).round() as u8 } else { 0 };
-    let [r, g, b, a] = c;
-    Rgba::new(byte(r), byte(g), byte(b), byte(a))
 }
 
 #[cfg(test)]

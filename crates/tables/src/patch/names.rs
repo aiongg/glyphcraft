@@ -188,13 +188,15 @@ pub fn clean_name_records(font: &SfntFont, options: &NameOptions) -> Result<Name
     let data = font.get(NAME).ok_or_else(|| missing(NAME))?;
     let (format, records, tags) = parse(data)?;
     let before = records.len();
-    let drop_mac = options.drop_mac && records.iter().any(|r| r.platform != 1);
+    // A name that only a Mac record has may be the one `fvar` or a feature points to.
+    let elsewhere: HashSet<u16> =
+        records.iter().filter(|r| r.platform != 1 && r.text.as_ref().is_none_or(|t| !clean(t).is_empty())).map(|r| r.id).collect();
     // Each record that stays, and whether its text changed.
     let mut kept: Vec<(Record, bool)> = Vec::with_capacity(records.len());
     let mut keys: HashSet<(u16, u16, u16, u16)> = HashSet::with_capacity(records.len());
     for mut r in records {
         let mut changed = false;
-        if drop_mac && r.platform == 1 {
+        if options.drop_mac && r.platform == 1 && elsewhere.contains(&r.id) {
             continue;
         }
         if let Some(text) = &r.text {
