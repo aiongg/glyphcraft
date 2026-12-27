@@ -765,9 +765,8 @@ pub fn follow_drawings(old: &Font, new: &Font, data: &GlyphData, drawn: &[Drawn]
     let forms = forms::first_drawn(old, new, data, drawn.iter().map(|(glyph, _)| glyph.as_str()));
     if !forms.is_empty() {
         let mut taken = next.clone().unwrap_or_else(|| new.clone());
-        if forms::take(&mut taken, data, &forms) {
-            next = Some(taken);
-        }
+        forms::take(&mut taken, data, &forms);
+        next = Some(taken);
     }
     next
 }

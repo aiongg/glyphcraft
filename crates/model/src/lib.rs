@@ -43,6 +43,7 @@ mod info;
 mod kerning;
 mod layer_info;
 pub mod link;
+pub mod mark_widths;
 pub mod master_lists;
 pub mod node_width;
 mod noun;
@@ -73,6 +74,7 @@ pub mod ufo_classes;
 pub mod ufo_instance;
 pub mod ufo_kept;
 mod variation;
+pub mod width_points;
 pub mod windows_language;
 
 pub use address::{LayerParts, LayerPartsMut, LayerSide};
