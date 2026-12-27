@@ -84,15 +84,6 @@ fn wish(cx: &Cx<'_>, row: &'static str) {
     cx.desk(move |_, stand| stand.overview.wish = Some(row));
 }
 
-/// The Glyphs view gets the text of the clipboard for the dialog. A tab has no part that does; there it is pasted into the dialog.
-fn paste_special(cx: &Cx<'_>) {
-    if cx.tab().is_none() {
-        wish(cx, "edit.paste-special");
-    } else {
-        cx.open("23.2.11");
-    }
-}
-
 fn run_on(cx: &Cx<'_>, command: &'static str) {
     let glyphs = targets(cx);
     if glyphs.is_empty() {
@@ -112,7 +103,7 @@ pub const ROWS: &[RowDef] = &[
     RowDef::new("edit.cut", |cx| wish(cx, "edit.cut")).when(picked_in_glyphs),
     RowDef::new("edit.copy", |cx| wish(cx, "edit.copy")).when(picked_in_glyphs),
     RowDef::new("edit.paste", |cx| wish(cx, "edit.paste")).when(in_glyphs),
-    RowDef::new("edit.paste-special", paste_special).when(has_font),
+    RowDef::new("edit.paste-special", |cx| cx.open("23.2.11")).when(has_font),
     RowDef::new("edit.select-all", |cx| wish(cx, "edit.select-all")).when(in_glyphs),
     RowDef::new("edit.deselect-all", |cx| cx.desk(|_, stand| stand.picked.clear())).when(picked_in_glyphs),
     RowDef::new("edit.find-glyph", |cx| wish(cx, "edit.find-glyph")).when(in_glyphs),
