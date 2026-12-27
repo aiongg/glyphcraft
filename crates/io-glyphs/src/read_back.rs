@@ -598,7 +598,7 @@ fn compare_font(font: &Font, mut r: Font, found: &mut Found) {
     if version >= 4 {
         settle_style_names(&mut w, &mut r);
     }
-    settle_kerning(&mut w, &mut r, version);
+    settle_kerning(&mut w, &mut r);
     {
         let (w, r) = (Arc::make_mut(&mut w.info), Arc::make_mut(&mut r.info));
         settle_info(&w.user_data, &mut r.user_data, &mut w.properties, &mut r.properties, &w.params, &mut r.params);
@@ -644,13 +644,9 @@ fn settle_style_names(w: &mut Font, r: &mut Font) {
     }
 }
 
-/// The sides of the pairs as the format spells them, and no contexts in a version without them,
-/// which `info_losses` names. Equal tables are left out: they can be large.
-fn settle_kerning(w: &mut Font, r: &mut Font, version: u32) {
+/// The sides of the pairs as the format spells them. Equal tables are left out: they can be large.
+fn settle_kerning(w: &mut Font, r: &mut Font) {
     let k = Arc::make_mut(&mut w.kerning);
-    if version < 4 {
-        k.context = Vec::new();
-    }
     for table in [&mut k.ltr, &mut k.rtl, &mut k.vertical] {
         let mut masters = std::mem::take(&mut table.0);
         for f in masters.iter_mut().flat_map(|m| m.firsts.iter_mut()) {
