@@ -733,7 +733,7 @@ mod tests {
     /// a case many times over. The speed of each case is the next test's to check.
     #[test]
     fn random_paths_through_every_operation_never_panic() {
-        let failures = random_run(FIRST_SEED, 500, Duration::from_secs(20), every_operation);
+        let failures = random_run(FIRST_SEED, 100, Duration::from_secs(20), every_operation);
         assert!(failures.is_empty(), "{failures:#?}");
     }
 

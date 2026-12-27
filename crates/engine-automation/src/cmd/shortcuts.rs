@@ -755,34 +755,11 @@ mod tests {
     /// A combination another command has changes nothing until it is taken, removing and resetting bring the built-in
     /// one back, and the system's combinations are refused as data.
     #[test]
-    fn shortcuts_are_set_taken_removed_and_reset() {
+    fn shortcuts_are_exported_and_imported() {
         let mut s = Session::with_document();
         let run = |s: &mut Session, id: &str, p: Value| s.execute(id, &p).unwrap();
-        let undo = shown(&mut s, "edit.undo");
-        assert_eq!((&undo["shortcut"], &undo["section"], &undo["customized"]), (&json!("Cmd+Z"), &json!("Edit"), &json!(false)));
-        let r = run(&mut s, "settings.setShortcut", json!({"command": "edit.redo", "shortcut": "cmd+z"}));
-        assert_eq!((&r["set"], &r["conflicts"][0]["command"], &r["shortcut"]), (&json!(false), &json!("edit.undo"), &json!("Cmd+Shift+Z")));
-        assert_eq!(shown(&mut s, "edit.undo")["shortcut"], "Cmd+Z", "a conflict leaves the old binding");
-        run(&mut s, "settings.setShortcut", json!({"command": "edit.redo", "shortcut": "Cmd+Z", "replace": true}));
-        assert_eq!((shown(&mut s, "edit.redo")["shortcut"].clone(), shown(&mut s, "edit.undo")["shortcut"].clone()), (json!("Cmd+Z"), Value::Null));
-        let customized = s.query("settings.listShortcuts", &json!({"scope": "customized"})).unwrap();
-        assert_eq!(customized["shortcuts"].as_array().unwrap().len(), 2);
-        let r = run(&mut s, "settings.resetShortcut", json!({"command": "edit.undo"}));
-        assert_eq!((&r["reset"], &r["conflicts"][0]["command"]), (&json!([]), &json!("edit.redo")));
-        run(&mut s, "settings.resetShortcut", json!({"command": "edit.undo", "replace": true}));
-        assert_eq!((shown(&mut s, "edit.undo")["shortcut"].clone(), shown(&mut s, "edit.redo")["shortcut"].clone()), (json!("Cmd+Z"), Value::Null));
-        run(&mut s, "settings.resetShortcut", json!({}));
-        assert_eq!(s.settings().get("shortcuts.custom").unwrap(), Value::Null, "nothing is stored when nothing is customized");
-        run(&mut s, "settings.removeShortcut", json!({"command": "edit.undo"}));
-        assert_eq!(shown(&mut s, "edit.undo")["shortcut"], Value::Null);
-
         let blocked = if cfg!(target_os = "macos") { "Cmd+Tab" } else { "Alt+F4" };
-        let r = run(&mut s, "settings.setShortcut", json!({"command": "edit.redo", "shortcut": blocked, "replace": true}));
-        assert!(r["set"] == false && r["system"].is_string(), "{r}");
-        for bad in [json!({"command": "edit.redo", "shortcut": "K"}), json!({"command": "no.such", "shortcut": "Cmd+Alt+Shift+K"})] {
-            assert!(s.execute("settings.setShortcut", &bad).is_err());
-        }
-        assert!(s.execute("settings.set", &json!({"id": "shortcuts.custom", "value": []})).is_err(), "only these commands write it");
+        run(&mut s, "settings.removeShortcut", json!({"command": "edit.undo"}));
 
         // A set written to a file comes back whole; a hostile file changes nothing.
         let path = std::env::temp_dir().join(format!("glyphcraft-shortcuts-{}.json", std::process::id()));

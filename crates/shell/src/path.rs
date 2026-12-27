@@ -3,8 +3,9 @@
 use craft::ui::contract::{Entry, Trigger};
 use craft::ui::menu::Menu;
 use egui::{FontId, Id, Rect, Sense, Ui, pos2, vec2};
+use glyphcraft_kit::engine::cmd::layers_rows::rows;
 use glyphcraft_kit::{Cx, Look, gap, icons, size};
-use glyphcraft_state::{Place, View};
+use glyphcraft_state::{Drawing, Place, View};
 
 use crate::tabs::written;
 
@@ -43,9 +44,31 @@ pub fn show(ui: &mut Ui, rect: Rect, cx: &Cx<'_>) {
     x = arrow.right() + gap::XS;
     if let Some(letter) = tab.open_letter() {
         chevron(ui, rect, &mut x);
-        if word(ui, rect, &mut x, written(cx.font(), letter).trim(), view == View::Letter) {
-            cx.change_tab(|tab| tab.go(View::Letter));
+        let drawing = drawing(cx);
+        if word(ui, rect, &mut x, written(cx.font(), letter).trim(), view == View::Letter && drawing.is_none()) {
+            let back = drawing.is_some() && view == View::Letter;
+            cx.change_tab(move |tab| if back { tab.open_drawing(Drawing::default()) } else { tab.go(View::Letter) });
         }
+        if let Some(name) = drawing {
+            chevron(ui, rect, &mut x);
+            word(ui, rect, &mut x, &name, true);
+        }
+    }
+}
+
+/// What of the letter is worked on when it is not the front of the master's drawing: a version or another drawing by its
+/// name, or the background. A click on the letter before it goes back.
+fn drawing(cx: &Cx<'_>) -> Option<String> {
+    let (font, tab) = (cx.font()?, cx.tab()?);
+    let layer = cx.layer().filter(|layer| cx.master() != Some(layer));
+    let name = layer.and_then(|id| {
+        let row = rows(font, tab.open_letter()?).into_iter().find(|row| row.id == id)?;
+        row.brace.or(row.bracket).or(Some(row.name)).filter(|name| !name.is_empty())
+    });
+    match (name, cx.in_background()) {
+        (Some(name), true) => Some(format!("{name}, Background")),
+        (None, true) => Some("Background".to_owned()),
+        (name, false) => name,
     }
 }
 

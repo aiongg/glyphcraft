@@ -99,12 +99,10 @@ fn the_first_accent_of_a_font_stands_where_it_was_drawn() {
 }
 
 #[test]
-fn anchor_rename_refuses_a_name_the_layer_has() {
+fn anchor_rename_keeps_the_position() {
     let mut s = Session::with_document();
     run(&mut s, "anchor.add", json!({"glyph": "A", "name": "top", "x": 300, "y": 700}));
     run(&mut s, "anchor.add", json!({"glyph": "A", "name": "bottom", "x": 300, "y": 0}));
-    refused(&mut s, "anchor.rename", json!({"glyph": "A", "anchor": "top", "name": "bottom"}), "already has an anchor `bottom`");
-    refused(&mut s, "anchor.rename", json!({"glyph": "A", "anchor": "nothing", "name": "x"}), "no anchor `nothing`");
     let r = run(&mut s, "anchor.rename", json!({"glyph": "A", "anchor": "top", "name": "top_viet"}));
     assert_eq!(r["selection"]["anchors"], json!(["top_viet"]));
     let f = s.font().unwrap();

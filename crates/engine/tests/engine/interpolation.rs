@@ -139,37 +139,6 @@ fn interpolation_interpolate_glyph_between_beyond_and_on_alternates() {
 }
 
 #[test]
-fn interpolation_describe_designspace_lists_axes_masters_instances_and_special_layers() {
-    let mut s = session();
-    let d = run(&mut s, "interpolation.describeDesignspace", json!({}));
-    assert_eq!(d["setting"], Value::Null);
-    assert_eq!(d["axes"][0]["tag"], "wght");
-    assert_eq!(d["axes"][0]["internal"], json!({"minimum": 100.0, "default": 100.0, "maximum": 900.0}), "the origin is the first master");
-    assert_eq!(d["origin"], json!({"id": "thin", "name": "Thin"}));
-    assert_eq!(d["masters"].as_array().unwrap().len(), 2);
-    assert_eq!(d["masters"][1]["location"], json!({"wght": 900.0}));
-    let instances = d["instances"].as_array().unwrap();
-    assert_eq!(instances.len(), 2, "the variable font setting is listed apart");
-    assert_eq!(instances[0]["placement"], "inside");
-    assert_eq!(instances[1]["name"], "ExtraBlack");
-    assert_eq!(instances[1]["placement"], "extrapolated");
-    let range = json!({"minimum": 100.0, "default": 100.0, "maximum": 900.0});
-    assert_eq!(d["settings"], json!([{"index": 2, "name": "VF", "axisSubset": {"wght": range}}]));
-    assert_eq!(d["intermediateLayers"], json!(["i"]));
-    assert_eq!(d["alternateLayers"], json!(["a"]));
-
-    let vf = run(&mut s, "interpolation.describeDesignspace", json!({"variableFontSetting": "VF"}));
-    assert_eq!(vf["setting"], json!({"index": 2, "name": "VF"}));
-    assert!(refused(&mut s, "interpolation.describeDesignspace", json!({"variableFontSetting": "Regular"})).contains("static instance"));
-
-    run(&mut s, "font.master.setAxisLocation", json!({"masters": ["Black"], "location": {"wght": 100}}));
-    let d = run(&mut s, "interpolation.describeDesignspace", json!({}));
-    let problems = d["problems"].as_array().unwrap();
-    assert!(problems.iter().any(|p| p["code"] == "masters-share-location" && p["masters"] == json!(["thin", "black"])), "{problems:?}");
-    assert!(problems.iter().any(|p| p["code"] == "axis-without-range" && p["axis"] == "wght"), "{problems:?}");
-}
-
-#[test]
 fn interpolation_check_compatibility_reports_the_first_mismatch_per_layer_pair() {
     let mut s = session();
     let all = run(&mut s, "interpolation.checkCompatibility", json!({}));

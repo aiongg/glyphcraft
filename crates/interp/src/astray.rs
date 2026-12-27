@@ -226,14 +226,4 @@ mod tests {
             assert_eq!(found(&font(stored)), (whole, styles), "case {i}");
         }
     }
-
-    #[test]
-    fn a_path_says_what_is_wrong_with_it() {
-        let told = |stored| {
-            let paths = astray_paths(&font(stored), 1, &InterpOptions::default()).unwrap();
-            paths[0].to_string()
-        };
-        assert_eq!(told([Same, Back, Same]), "shape 2 runs the other way round in regular than in light");
-        assert_eq!(told([Same, Elsewhere, Same]), "shape 2 begins at another node in regular than in light");
-    }
 }

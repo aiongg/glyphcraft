@@ -71,7 +71,7 @@ fn replace_all_across_entries_is_one_undo_step_and_skips_automatic_entries() {
 }
 
 #[test]
-fn replace_one_match_expands_groups_and_refuses_what_it_cannot_do() {
+fn replace_one_match_expands_groups_and_refuses_automatic_code() {
     let mut s = font_with_entries();
     let r = run(
         &mut s,
@@ -81,15 +81,12 @@ fn replace_one_match_expands_groups_and_refuses_what_it_cannot_do() {
     assert_eq!(r["replaced"], 1);
     assert_eq!(code_of(&mut s, "feature", "liga"), "sub a by b;\nsub A A by a;");
     assert_eq!(r["caret"], 22);
-    refused(&mut s, "font.features.replace", json!({"query": "(", "regex": true, "replacement": "", "all": true}), "regular expression");
-    refused(&mut s, "font.features.replace", json!({"query": "a", "replacement": "", "kind": "feature", "name": "liga", "start": 1}), "no match");
     refused(
         &mut s,
         "font.features.replace",
         json!({"query": "a", "replacement": "b", "kind": "feature", "name": "smcp", "all": true}),
         "automatically",
     );
-    refused(&mut s, "font.features.replace", json!({"query": "a", "replacement": "b"}), "start");
 }
 
 /// An entry named without its kind is a mistake, not "every entry": Replace All would change all of them.

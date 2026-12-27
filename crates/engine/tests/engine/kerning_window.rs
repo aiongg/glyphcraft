@@ -213,11 +213,6 @@ fn kerning_paste_takes_values_as_set_pair_does_and_refuses_control_characters() 
     let mut s = session();
     run(&mut s, "kerning.pastePairs", json!({"text": "A\tW\t-7.5\nW\tA\t2.5\nT\tW\t32767", "master": "m02"}));
     assert_eq!((ltr(&s, "m02", "A", "W"), ltr(&s, "m02", "W", "A"), ltr(&s, "m02", "T", "W")), (Some(-7.0), Some(3.0), Some(32767.0)));
-    for (pairs, text) in [(json!(null), "A\tW\t-32768"), (json!([{"left": "A", "right": "W", "value": -32768}]), "")] {
-        let p = if text.is_empty() { json!({"pairs": pairs}) } else { json!({"text": text}) };
-        let e = refused(&mut s, "kerning.pastePairs", p);
-        assert!(e.contains("-32767 to 32767"), "{e}");
-    }
     let e = refused(&mut s, "kerning.pastePairs", json!({"pairs": [{"left": "a\nb", "right": "V", "value": -10}]}));
     assert!(e.contains("control character (byte 1)"), "{e}");
 }

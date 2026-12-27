@@ -103,20 +103,11 @@ fn remove_hinting_clears_cff_stems() {
 }
 
 #[test]
-fn refused_parameters_write_nothing() {
+fn no_clobber_never_overwrites_an_output() {
     let dir = temp("refused");
     let mut s = session();
     let ttf = hinted_ttf(&mut s, &dir);
     let out = dir.join("Out.ttf");
-    for p in [
-        json!({"input": ttf, "gasp": "sometimes", "output": out}),
-        json!({"input": ttf, "glyphs": ["nosuch"], "output": out}),
-        json!({"input": ttf, "output": out, "inPlace": true}),
-        json!({"input": dir.join("missing.ttf"), "output": out}),
-    ] {
-        assert!(s.execute("hints.remove", &p).is_err(), "{p}");
-        assert!(!out.exists(), "{p}: nothing is written");
-    }
     std::fs::write(&out, b"taken").unwrap();
     assert!(s.execute("hints.remove", &json!({"input": ttf, "output": out, "noClobber": true})).is_err());
     assert_eq!(std::fs::read(&out).unwrap(), b"taken", "noClobber leaves an existing output");

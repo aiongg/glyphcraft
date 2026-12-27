@@ -26,7 +26,7 @@ pub(crate) fn outlines(painter: &Painter, open: &Open<'_>, selection: &Selection
         // On its own colors the outline needs an edge to be seen.
         painter.extend(open.lines(&path, Stroke::new(open.outline_width() + 2.5, look.paper)));
     }
-    let ink = Stroke::new(open.outline_width(), look.ink);
+    let ink = Stroke::new(open.outline_width(), look.drawn.outline);
     let components =
         || open.layer.shapes.iter().enumerate().filter_map(|(at, shape)| if let Part::Component(own) = shape { Some((at, own)) } else { None });
     if components().next().is_none() {

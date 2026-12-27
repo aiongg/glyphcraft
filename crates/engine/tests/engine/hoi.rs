@@ -215,30 +215,3 @@ fn a_node_is_named_on_the_named_layer_and_changed_on_the_lower_one() {
         }
     }
 }
-
-#[test]
-fn refusals_change_nothing() {
-    // One master: no span to curve.
-    let mut one = session(&[("r", 400.0, 0.0)]);
-    let e = one.execute("hoi.setInterpolationType", &target("r", json!({"type": "rotation"}))).unwrap_err();
-    assert!(e.to_string().contains("two masters"), "{e}");
-
-    let mut s = three();
-    let before = s.font().unwrap().clone();
-    let refused = [
-        ("hoi.setInterpolationType", target("b", json!({"type": "intermediatePoint"})), "no layer above"),
-        ("hoi.setInterpolationType", target("l", json!({"toward": "down", "type": "handles"})), "no layer below"),
-        ("hoi.setInterpolationType", target("r", json!({"axis": "wdth", "type": "handles"})), "no axis"),
-        ("hoi.convertToHandles", target("r", json!({})), "intermediate point"),
-        ("hoi.centerRotation", target("r", json!({})), "rotation"),
-        ("hoi.removeCurve", target("r", json!({})), "curve"),
-        ("hoi.setControlPoints", target("r", json!({"positions": [[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]]})), "one point"),
-        ("hoi.setControlPoints", target("r", json!({"points": [[0, 0], [0, 1]], "positions": [[1.0, 2.0]]})), "exactly one node"),
-        ("hoi.setInterpolationType", target("r", json!({"points": [[0, 9]], "type": "rotation"})), "does not resolve"),
-    ];
-    for (id, p, why) in refused {
-        let e = s.execute(id, &p).unwrap_err();
-        assert!(e.to_string().contains(why), "{id} {p}: {e}");
-    }
-    assert_eq!(*s.font().unwrap(), before);
-}

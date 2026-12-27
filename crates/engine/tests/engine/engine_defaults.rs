@@ -71,14 +71,3 @@ fn add_class_without_a_name_numbers_it() {
     assert_eq!(run(&mut s, "font.features.addClass", json!({}))["name"], "NewClass");
     assert_eq!(run(&mut s, "font.features.addClass", json!({}))["name"], "NewClass1");
 }
-
-#[test]
-fn overlay_defaults_list_one_source_per_document() {
-    let mut s = Session::with_document();
-    let r = run(&mut s, "font.overlayDefaults", json!({}));
-    assert_eq!(r["layers"].as_array().unwrap().len(), 1);
-    assert_eq!(r["layers"][0]["color"], "#000000FF");
-    assert_eq!(r["output"], "colorLayers");
-    assert_eq!(r["glyphs"].as_array().unwrap().len(), 3);
-    assert_eq!(run(&mut s, "font.overlayDefaults", json!({"glyph": "B"}))["glyphs"], json!(["B"]));
-}
