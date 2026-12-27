@@ -420,7 +420,7 @@ title = "Font Info"
 [[group.f]]
 id = "23.4.1"
 name = "Axis Mappings"
-what = "Pairs of numbers: yours, and what users see."
+what = "Pairs of numbers: *Internal* and *External*, the one users see."
 how = "Font Info › *Font › Axis Mappings…*"
 when = "v1"
 ref = "Glyphs"
