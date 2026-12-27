@@ -139,7 +139,7 @@ enum Kind {
     /// Nothing but components.
     Components(Value),
     Anchor(String),
-    /// One serif, stroke end, segment or brush: its number, its kind and the glyph it is made of.
+    /// One corner component, cap component, segment or brush: its number, its kind and the glyph it is made of.
     Attached(usize, &'static str, String),
     /// One guide, as the commands name it.
     Guide(Value),
@@ -148,8 +148,8 @@ enum Kind {
 /// What the bar calls a part of this kind; the command that gives it another glyph, with its parameters for the part and the glyph.
 fn attached(kind: &str) -> (&'static str, &'static str, &'static str, &'static str) {
     match kind {
-        "corner" => ("Serif", "cornerComponent.setGlyph", "corners", "corner"),
-        "cap" => ("Stroke End", "capComponent.setGlyph", "caps", "cap"),
+        "corner" => ("Corner Component", "cornerComponent.setGlyph", "corners", "corner"),
+        "cap" => ("Cap Component", "capComponent.setGlyph", "caps", "cap"),
         "segment" => ("Segment", "segmentComponent.setGlyph", "segmentComponents", "segmentGlyph"),
         _ => ("Brush", "brush.setGlyph", "brushes", "brush"),
     }
