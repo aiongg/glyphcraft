@@ -8,7 +8,7 @@ use glyphcraft_compile::var::{VariableOptions, compile_variable};
 use glyphcraft_compile::{Flavour, Options, compile};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::Target;
-use glyphcraft_model::{Axis, Layer, Master, PerAxis};
+use glyphcraft_model::{Axis, Instance, Layer, Master, PerAxis};
 use glyphcraft_shaping::{Direction, ShapeRequest, ShapingFont, Tag, shape};
 use serde_json::{Value, json};
 
@@ -104,5 +104,65 @@ fn exported_fonts_kern_a_context_instead_of_the_pair() {
         ("CDVT", 1, 5, -20),
     ] {
         assert_eq!([&light, &thin, &bold].map(|f| kern_of(f, text, at)), [in_light, in_light, in_bold], "{text}");
+    }
+}
+
+fn set_contexts(s: &mut Session, contexts: &[(&str, &str, &str, &[&str], f64)]) {
+    for (master, first, second, after, value) in contexts {
+        run(s, "kerning.setContext", json!({"first": first, "second": second, "after": after, "value": value, "master": master}));
+    }
+}
+
+fn variable(font: &glyphcraft_model::Font) -> ShapingFont {
+    let made = compile_variable(font, None, &Options::default(), &VariableOptions::default()).unwrap();
+    assert!(!made.compiled.warnings.iter().any(|w| w.contains("kerning")), "{:?}", made.compiled.warnings);
+    ShapingFont::new(Arc::from(made.compiled.bytes.as_slice()), &[]).unwrap()
+}
+
+/// A master without a context counts with what its text line shows there: another context that fits beside the same
+/// letters and holds the two glyphs, else their own ordinary kerning, and so does an instance.
+#[test]
+fn a_master_without_a_context_has_what_its_text_line_shows_there() {
+    let mut s = font();
+    set_contexts(
+        &mut s,
+        &[
+            ("m01", "O", "V", &["T"], -10.0),
+            ("m01", "@O", "@V", &["T"], 70.0),
+            ("bold", "@O", "@V", &["T"], 100.0),
+            ("m01", "@O", "@V", &["T", "C"], 6.0),
+            ("bold", "D", "@V", &["T"], 40.0),
+            ("m01", "@O", "@V", &["C"], -20.0),
+        ],
+    );
+    s.edit("instance", |font| {
+        let middle = Instance { name: "Middle".into(), location: PerAxis::as_read(vec![500.0]), exports: true, ..Instance::default() };
+        font.instances = Arc::new(vec![middle]);
+        Ok(())
+    })
+    .unwrap();
+    let font = Arc::clone(&s.doc().unwrap().font);
+    let var = variable(&font);
+    let [thin, middle, bold] = [100.0, 500.0, 900.0].map(|wght| var.at_location(&[(Tag::new(b"wght"), wght)]));
+    let made = compile(&font, &Target::Instance(0), Flavour::TrueType, &Options::default()).unwrap();
+    let instance = ShapingFont::new(Arc::from(made.bytes.as_slice()), &[]).unwrap();
+    let mut shown = |master: &str, text: &str| {
+        run(&mut s, "editView.setText", json!({"chars": text}));
+        let text = s.query("editView.getText", &json!({"layout": true, "master": master})).unwrap();
+        text["layout"]["placed"][1]["kern"].as_f64().unwrap() as i32
+    };
+    for (text, in_light, in_bold) in [
+        ("OVT", -10, 100),
+        ("OWT", 70, 100),
+        ("DVT", 70, 40),
+        ("OVTC", 6, 100),
+        ("DVTC", 6, 40),
+        ("OVC", -20, -60),
+        ("DVC", -20, -30),
+        ("DWC", -20, -60),
+    ] {
+        assert_eq!([shown("m01", text), shown("bold", text)], [in_light, in_bold], "the text line of {text}");
+        let kerned = [&thin, &middle, &bold, &instance].map(|f| kern_of(f, text, 0));
+        assert_eq!(kerned, [in_light, (in_light + in_bold) / 2, in_bold, (in_light + in_bold) / 2], "{text}");
     }
 }
