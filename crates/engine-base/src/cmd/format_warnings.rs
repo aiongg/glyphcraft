@@ -13,8 +13,12 @@
 //!
 //! No commands live here: [`crate::Session`] calls [`attach`] after every editing command.
 
+#[cfg(not(target_arch = "wasm32"))]
+use std::cell::RefCell;
 use std::collections::HashSet;
 use std::sync::Arc;
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::Weak;
 
 use glyphcraft_model::attach::{BRUSH_HINT, CAP_HINT, SEGMENT_HINT};
 use glyphcraft_model::corner::CORNER_HINT;
@@ -59,7 +63,7 @@ pub(crate) fn attach(docs: &[DocState], before: &[DocState], id: &str, value: Va
         if std::sync::Arc::ptr_eq(&old.font, &doc.font) || !is_ufo(old.file_format()) || !is_ufo(old.font.source.format) || !same_format {
             continue;
         }
-        warnings.extend(edit_warnings(&old.font, &doc.font));
+        warnings.extend(warnings_between(&old.font, &doc.font, Some(&doc.font)));
     }
     if warnings.is_empty() {
         return value;
@@ -88,9 +92,14 @@ pub(crate) fn attach(docs: &[DocState], before: &[DocState], id: &str, value: Va
 
 /// The warnings for the edit from `before` to `after`.
 pub fn edit_warnings(before: &Font, after: &Font) -> Vec<String> {
+    warnings_between(before, after, None)
+}
+
+/// [`edit_warnings`]. `shared` is `after` as a document holds it: its loss report is kept for the next edit ([`Reported`]).
+fn warnings_between(before: &Font, after: &Font, shared: Option<&Arc<Font>>) -> Vec<String> {
     let Some((old, new)) = scoped(before, after) else {
         let mut out = new_features(before, after);
-        out.extend(new_losses(before, after));
+        out.extend(losses_between(before, after, shared));
         return out;
     };
     if new.glyphs.is_empty() && old.glyphs.is_empty() && old.kerning == new.kerning {
@@ -102,7 +111,7 @@ pub fn edit_warnings(before: &Font, after: &Font) -> Vec<String> {
     // A loss line can carry a count over the whole font, so the wording comes from the whole
     // fonts, once the scoped reports show there is a difference to word.
     if loss_reports_may_differ(&old, &new) || orders_may_differ(before, after) {
-        out.extend(new_losses(before, after));
+        out.extend(losses_between(before, after, shared));
     }
     out
 }
@@ -302,14 +311,37 @@ pub fn new_features(before: &Font, after: &Font) -> Vec<String> {
         .collect()
 }
 
+/// The loss report of the font an edit left behind, which is what the next edit begins with. A report of a font with several masters
+/// takes a good part of a second.
+///
+/// A font a document shares never changes in place, and while a `Weak` to it is there, no other font can be at its address. So a
+/// font at that address is that very state: one from undo, another document or a file read again is at another.
+#[cfg(not(target_arch = "wasm32"))]
+struct Reported {
+    font: Weak<Font>,
+    format: crate::io::SaveFormat,
+    losses: Vec<Value>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+thread_local! {
+    static LAST: RefCell<Option<Reported>> = const { RefCell::new(None) };
+}
+
 /// What the save loss report of `after` names that the one of `before` did not: an entry with
 /// more `entries`, or items it did not list.
-#[cfg(not(target_arch = "wasm32"))]
 pub fn new_losses(before: &Font, after: &Font) -> Vec<String> {
+    losses_between(before, after, None)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn losses_between(before: &Font, after: &Font, shared: Option<&Arc<Font>>) -> Vec<String> {
     let Some(format) = crate::io::SaveFormat::of_source(after.source.format) else { return Vec::new() };
-    let (old, new) = (crate::io::save_losses(before, format), crate::io::save_losses(after, format));
+    let kept = LAST.with(RefCell::take).filter(|last| std::ptr::eq(last.font.as_ptr(), before) && last.format == format);
+    let old = kept.map_or_else(|| crate::io::save_losses(before, format), |last| last.losses);
+    let new = crate::io::save_losses(after, format);
     let name = format.name();
-    super::loss_report::fresh(&old, &new, false)
+    let warnings = super::loss_report::fresh(&old, &new, false)
         .into_iter()
         .map(|Fresh { entry, added, grew }| {
             let what = entry.get("what").and_then(Value::as_str).unwrap_or_default();
@@ -321,7 +353,11 @@ pub fn new_losses(before: &Font, after: &Font) -> Vec<String> {
             let tail = if more > 0 { format!(" and {more} more") } else { String::new() };
             format!("the next save as {name} leaves out {what}: {}{tail}", shown.join("; "))
         })
-        .collect()
+        .collect();
+    if let Some(font) = shared {
+        LAST.with(|last| last.replace(Some(Reported { font: Arc::downgrade(font), format, losses: new })));
+    }
+    warnings
 }
 
 /// Whether the save loss reports of `before` and `after`, which differ only in glyphs and kerning, may
@@ -339,7 +375,7 @@ fn orders_may_differ(before: &Font, after: &Font) -> bool {
 
 /// The browser has no loss report (it writes no files by path); the features are still named.
 #[cfg(target_arch = "wasm32")]
-pub fn new_losses(_: &Font, _: &Font) -> Vec<String> {
+fn losses_between(_: &Font, _: &Font, _: Option<&Arc<Font>>) -> Vec<String> {
     Vec::new()
 }
 

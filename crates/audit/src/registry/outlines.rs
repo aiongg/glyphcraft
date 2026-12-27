@@ -157,7 +157,7 @@ pub(super) const CHECKS: &[CheckSpec] = &[
     CheckSpec {
         id: "check.outlines.almostOrthogonalLine",
         label: "Slightly slanted lines",
-        description: "A line is within `maxAngle` degrees of horizontal or vertical without being exactly so. Not run on glyphs with an italic angle, their script's or their master's.",
+        description: "A line is within `maxAngle` degrees of horizontal or vertical without being exactly so. Not run on glyphs with an italic angle, their script's or their master's, and in a font with several masters only on layers the run names.",
         family: Some(PointsAndSegments),
         severity: Warn,
         profile: Outlines,
