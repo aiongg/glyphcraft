@@ -1,7 +1,7 @@
 //! Text Preview's find and replace and its direction ranges as queries (H11.tp.1).
 //!
 //! Commands: `textPreview.findMatches`, `textPreview.replaceAll`, `textPreview.shiftRuns`, `textPreview.setRun`.
-//! Rows: `spec/inventory/03b-edit-view-display.toml`. They take the preview text as a parameter and change no
+//! They take the preview text as a parameter and change no
 //! document: a front end keeps the preview text and its ranges, and asks these what a search finds, what a
 //! replacement makes, and where its direction ranges go. The logic is `glyphcraft_textlayout::preview_find`.
 //! Positions are character (Unicode scalar) indexes.

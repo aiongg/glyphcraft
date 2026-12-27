@@ -1,7 +1,6 @@
-//! Decomposing components and corners (M6.6), and the entry of Component from Selection ([`super::make_component`]). Rows:
+//! Decomposing components and corners (M6.6), and the entry of Component from Selection ([`super::make_component`]). Commands:
 //! `glyph.decomposeGlyph`, `glyph.decomposeGlyphForAllMasters`, `component.decompose`,
-//! `cornerComponent.decompose`, `glyph.componentFromSelection`
-//! (`spec/inventory/09-reusing-shapes.toml`, `05-font-view.toml`).
+//! `cornerComponent.decompose`, `glyph.componentFromSelection`.
 //!
 //! A component is replaced by what the editor draws for it: a smart component by its outline
 //! interpolated at its values ([`smart::component_shapes`]), any other by its base glyph's layer

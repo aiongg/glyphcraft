@@ -34,7 +34,7 @@ const fn update_metrics(safe: bool, description: &'static str) -> Option<FixSpec
     Some(FixSpec { id: "updateMetrics", command: Some("glyph.updateMetrics"), safe, description })
 }
 
-/// The width checks, in the order of the inventory.
+/// The width checks, in a fixed order.
 pub(super) const CHECKS: &[CheckSpec] = &[
     CheckSpec {
         id: "check.metrics.baseGlyphWidth",

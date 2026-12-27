@@ -1,8 +1,6 @@
 //! `component.replaceInGlyphs`: one part exchanged for another in every glyph that uses it, as a component or as a
 //! corner, cap, segment component or brush.
 //!
-//! Row: `spec/inventory/09-reusing-shapes.toml` (`component.replaceInGlyphs`).
-//!
 //! Only the name of the part changes, so whatever was set on one use stays: place, transform, alignment, attachment
 //! anchor, lock. A glyph is taken whole or left whole: one layer that cannot take the new part leaves every layer of
 //! the glyph as it was. So is a glyph with which another one is built that would lose the anchor one of its parts stands on

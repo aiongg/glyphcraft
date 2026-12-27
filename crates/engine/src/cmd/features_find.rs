@@ -1,6 +1,6 @@
 //! Find and replace in feature code (Font Info › Features find bar, M8.27).
 //!
-//! Commands: `font.features.find`, `font.features.replace`. Rows: `spec/inventory/06-font-info.toml`.
+//! Commands: `font.features.find`, `font.features.replace`.
 //!
 //! The query is plain text unless `regex` is set. Both forms compile to one regular expression of
 //! the `regex` crate, which finds one match in time linear in the text and never backtracks; the

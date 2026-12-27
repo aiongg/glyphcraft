@@ -1,0 +1,325 @@
+number = 6
+area = "Spacing and kerning"
+intro = "**Sidebearing:** the space left and right of a letter. **Kerning:** a correction for one pair of letters."
+
+[[group]]
+number = "6.1"
+title = "Spacing"
+
+[[group.f]]
+id = "6.1.1"
+name = "Set sidebearings"
+what = "Left, right and width."
+how = ["Put the cursor beside the letter", "Type in the control bar, or use ⌘← and ⌘→ (with ⇧: 10)"]
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Left side: the drawing moves, and the width changes with it. The right side stays.",
+  "Width: the right side takes the difference.",
+  "In a field: ↑ and ↓ change by 1, with ⇧ by 10. Sums such as `50+10` work.",
+  "⌘← and ⌘→: the right side of the letter after the cursor.",
+  "⌥⌘← and ⌥⌘→: its left side. *(ours)*",
+  "⌃⌘← and ⌃⌘→: move the drawing. The width stays.",
+  "Changes count in the master you see.",
+  "Left and right are the sides of the drawing, also in Arabic and Hebrew.",
+  "Vertical text: top and bottom instead of left and right.",
+  "All three numbers under every letter: *View › Show Spacing Numbers*.",
+]
+# Left out: Space Center (the line does the same), metrics beam (the measurement line does the same), Center in Width (=| does it)
+
+[[group.f]]
+id = "6.1.2"
+name = "Link sidebearings"
+what = "h takes its left side from n, and follows it."
+how = ["Type `=n` in the field", "Also `=n+5`, or `=|` for the letter’s own other side"]
+when = "v1"
+ref = "Glyphs"
+fix = "In Glyphs, you update links yourself, and wrong names are accepted."
+details = [
+  "`=n` or just `n`: the same side of n. In the width field: its width.",
+  "`=|n`: the other side of n.",
+  "`=n+5`: also `-`, `*` and `/`, with decimals. Rounded to whole units.",
+  "`=64`: a fixed value. It stays when the drawing changes.",
+  "`=H@150`: measured at height 150.",
+  "`=n` applies to all masters, `==n` only to this one.",
+  "The field shows link and value: `=n (80)`.",
+  "A typed number removes the link.",
+  "Unknown name: a message, and the old value stays. *(ours)*",
+  "A whole master can follow another one: *Font Info › Masters › + › Link Metrics With Master*.",
+]
+open = [
+  ["What if n links to h, and h back to n?", "a message, and the old value stays."],
+  ["What happens when n is deleted? Glyphs asks each time.", "h keeps its value, and the link is removed."],
+]
+# Left out: Update Metrics, its button and the red key (links follow by themselves), =H@Bold (another master)
+
+[[group.f]]
+id = "6.1.3"
+name = "Space many letters"
+what = "One value or link for all selected letters."
+how = "Glyphs view › select › type in the control bar"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Different values: the field says *Multiple Values* until you type.",
+  "`+10` adds 10 to each letter. *(ours)*",
+  "Links and group names work the same way.",
+  "It also works for letters selected in the line.",
+  "*Glyph › Transform Metrics*: a new width, with the difference split between both sides.",
+  "Take values from another glyph: ⌘C › select the others › *Paste Special* (⌥⌘V) › sides or width.",
+  "One Undo takes all of it back.",
+]
+open = [
+  ["What does `+10` do to a linked side?", "nothing, and a message says how many were left out."],
+]
+# Left out: dialog Copy Metrics (Paste Special does it)
+
+[[group.f]]
+id = "6.1.4"
+name = "Auto space"
+what = "A first proposal for all letters."
+how = "*Glyph › Auto Space* › settings › preview › confirm"
+when = "v1"
+ref = "ours"
+details = [
+  "Set these yourself first: n, o, v, H, O and V. The others follow their spacing.",
+  "Capitals and figures follow H, O and V; all others n, o and v.",
+  "Without a selection: all letters and figures.",
+  "One master or all.",
+  "Linked sides and letters built from components stay as they are.",
+  "Simpler method: the same percentage on both sides.",
+]
+
+[[group.f]]
+id = "6.1.5"
+name = "Tabular width"
+what = "All figures equally wide."
+how = "Select the figures › type one width"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "To keep the figures centered: *Glyph › Transform Metrics › On both sides*.",
+  "For a second set of figures, add the form *Tabular*, such as `one.tf`.",
+]
+
+[[group.f]]
+id = "6.1.6"
+name = "Find unspaced letters"
+what = "Letters whose sidebearings were never set."
+how = "Glyphs view › filter"
+when = "v1"
+ref = "ours"
+details = [
+  "Each master counts separately.",
+]
+open = [
+  ["What counts as “never set”?", "the width is still that of a new glyph, and no side was typed, moved or linked."],
+]
+
+[[group]]
+number = "6.2"
+title = "Kerning"
+
+[[group.f]]
+id = "6.2.1"
+name = "Kern pair"
+what = "Move two letters closer or apart."
+how = ["Put the cursor between them", "⌃⌥← and ⌃⌥→ (with ⇧: 10), or type in the control bar"]
+when = "v1"
+ref = "Glyphs"
+details = [
+  "The pair is the two letters beside the cursor. The control bar names both, with the value.",
+  "Less than 0: closer. More than 0: further apart.",
+  "A pale bar marks the gap: blue for closer, yellow for wider.",
+  "With groups, the value counts for both groups; without, only for these two letters.",
+  "An empty field removes the pair. 0 is kept as a pair.",
+  "Each master has its own values.",
+  "In Arabic and Hebrew, the keys also follow the screen: ← moves to the left.",
+  "Mode menu beside the value: *Kerning & Spacing*, *Kerning* (spacing keys locked), *Spacing* (kerning off), *Context Kerning*.",
+  "Exported automatically, without feature code.",
+  "On Windows and Linux: Alt← and Alt→.",
+]
+# Left out: keys for the pair after the letter (Glyphs has none, seen)
+
+[[group.f]]
+id = "6.2.2"
+name = "Kerning groups"
+what = "One value for o, ó, ö, e and c together."
+how = "Type the group name beside the pair in the control bar"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Every letter has two groups: one for its left side and one for its right.",
+  "Groups count in all masters.",
+  "Name: letters, figures, `_`, `.` and `-`. Usually a typical letter, such as `o`.",
+  "For many letters: select them in the Glyphs view › type the name once.",
+  "All groups: *Kerning › Groups*. Drag a letter into a group.",
+  "*View › Show Group Members*: the other letters, pale over the pair.",
+  "Rename: double-click the name in the kerning list. It changes everywhere. *(ours)*",
+  "In feature code: `@MMK_L_T` for the first letter of a pair, `@MMK_R_o` for the second.",
+]
+open = [
+  ["What if the new name already exists?", "ask whether to merge the two groups."],
+]
+# Left out: Change (only the pairs, so they no longer apply), stacked view, stepping through members by key
+
+[[group.f]]
+id = "6.2.3"
+name = "Suggest groups"
+what = "Letters built from the same letter form a group."
+how = "*Kerning › Suggest Groups* › confirm"
+when = "v1"
+ref = "ours"
+fix = "In Glyphs, *Auto* made one group per letter in our try."
+details = [
+  "Accented letters join the group of their base letter.",
+  "Letters with a similar side, such as b, o and p, are suggested separately.",
+  "Capitals and small letters never share a group.",
+  "Letters that already have a group keep it.",
+  "You can untick single suggestions.",
+]
+
+[[group.f]]
+id = "6.2.4"
+name = "Kerning exception"
+what = "Another value for one letter of a group."
+how = "Open the lock beside the pair › type the value"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Lock closed: the value counts for the group. Open: only for this letter.",
+  "Each side has its own lock.",
+  "Opening it keeps the value, so nothing moves.",
+  "Closing it deletes the exception at once. ⌘Z brings it back.",
+  "If several values fit: two letters, then letter and group, then group and letter, then two groups.",
+]
+open = [
+  ["What does the lock show for a letter without a group?", "no lock, because there is nothing to make an exception from."],
+]
+
+[[group.f]]
+id = "6.2.5"
+name = "Kerning list"
+what = "All pairs. Click one to see it in the line."
+how = "⌥⌘K"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "It shows the master you see. Groups have an `@` in front and another color.",
+  "Click a heading to sort, for example by value.",
+  "↓ goes to the next pair and shows it in the line.",
+  "Search: contains, exactly, begins with, ends with. Only groups, only letters, or only selected glyphs.",
+  "Double-click a value to change it. For several rows, `+10` changes each. *(ours)*",
+  "Delete: − at the foot. With ⌥ in all masters.",
+  "*Show All Glyphs*: every pair that a group row covers.",
+  "Right-to-left and vertical text have their own lists.",
+  "It is the panel *Kerning*. Pulled out, it is a window like any other panel.",
+]
+open = [
+  ["Where does a clicked pair appear?", "in place of the pair at the cursor, otherwise in a new line."],
+]
+# Left out: separate window Kerning Pairs Preview
+
+[[group.f]]
+id = "6.2.6"
+name = "Find collisions"
+what = "List the pairs that touch or overlap."
+how = "*Kerning › Collisions*"
+when = "v1"
+ref = "ours"
+fix = "In Glyphs, we saw no list for this."
+details = [
+  "You can set a smallest distance. At the start it is 0, so only touching letters are listed.",
+  "All members of a group are checked, not only the first.",
+  "*Repair*: adds an exception with just enough space.",
+]
+open = [
+  ["Which pairs are checked?", "all kerned pairs, and those in your sample texts."],
+]
+
+[[group.f]]
+id = "6.2.7"
+name = "Auto kern"
+what = "A first proposal for many pairs."
+how = "*Kerning › Auto Kern* › settings › confirm"
+when = "v1"
+ref = "ours"
+details = [
+  "Pairs: selected rows, selected letters, or your own text.",
+  "The aim is the distance between n and n, for capitals between H and H.",
+  "Values are rounded to 5. You can leave out small ones.",
+  "Existing pairs stay.",
+  "You see a list first and can untick rows.",
+  "Other method: the same smallest gap for all pairs.",
+]
+
+[[group.f]]
+id = "6.2.8"
+name = "Copy kerning"
+what = "Take the pairs of one master to another."
+how = "*Kerning* › select pairs › ⌘C › other master › ⌘V"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "If pairs already exist: *Replace*, *Keep Existing* or *Cancel*.",
+  "It also works between two fonts. Missing glyphs and groups are named. *(ours)*",
+  "Take the groups along to another font: *Paste Special › Kerning Groups*.",
+  "The copied pairs can be pasted into a text or a spreadsheet. *(ours)*",
+]
+# Left out: matching all masters to the same set of pairs
+
+[[group.f]]
+id = "6.2.9"
+name = "Clean up kerning"
+what = "Remove pairs of deleted glyphs and pairs a group already covers."
+how = "*Kerning › Clean Up*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Letter pairs become group pairs if the value is the same. Real exceptions stay.",
+  "First you see how many pairs are removed, and why. *(ours)*",
+  "One command. In Glyphs there are two, *Clean Up* and *Compress*. *(ours)*",
+  "Extra choice: remove very small values. *(ours)*",
+]
+open = [
+  ["All masters, or only the one you see?", "all."],
+  ["Should the pairs of a deleted glyph be removed with it?", "yes, and Undo brings back both."],
+]
+
+[[group.f]]
+id = "6.2.10"
+name = "Contextual kerning"
+what = "A value that counts only beside a third letter."
+how = ["Control bar › mode *Context Kerning*", "Put the cursor between the two letters › kern as usual"]
+when = "v1"
+ref = "Glyphs"
+fix = "In Glyphs, the kerning field and the bar in the gap don’t show this value."
+details = [
+  "Example: more space after f, if a space and a T follow.",
+  "The kerning list shows these values in the mode *Context Kerning*, each with its context.",
+  "At first the context reaches to the end of the line. Double-click it in the list to shorten it.",
+  "Ordinary pairs still count everywhere else.",
+  "You can also write it by hand in the `kern` feature.",
+]
+
+[[group.f]]
+id = "6.2.11"
+name = "Scale kerning"
+what = "Make all values stronger or weaker."
+when = "later"
+ref = "ours"
+details = [
+  "For all pairs or the selected ones, for example to 90%.",
+]
+
+[[group.f]]
+id = "6.2.12"
+name = "Spacing for Chinese"
+what = "Half-width punctuation and similar."
+when = "later"
+ref = "Glyphs"
+details = [
+  "Half width, proportional, or shared space where two signs meet.",
+  "Calculated from the drawings. Your own values come first.",
+  "For horizontal and vertical text.",
+]

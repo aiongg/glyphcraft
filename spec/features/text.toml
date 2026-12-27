@@ -1,0 +1,176 @@
+number = 11
+area = "Text in the line"
+intro = "Type and see your font while you draw."
+
+[[group]]
+number = "11"
+title = "Text"
+
+[[group.f]]
+id = "11.1"
+name = "Type text"
+what = "Several lines, each with its own size and master."
+how = "T › click › type"
+when = "v1"
+ref = "Glyphs"
+fix = "In Glyphs, all lines in a tab have the same size."
+details = [
+  "Return starts a new line, with the same size and master.",
+  "*Edit › New Line* starts one from anywhere.",
+  "Set size and master for the line the cursor is in.",
+  "Cursor keys, selection, cut, copy and paste work as in any text. ⌥ arrows jump by word on a Mac.",
+  "A pasted `/a.sc` becomes that glyph. Copying a glyph without Unicode gives `/name`.",
+  "A character the font lacks stays in the line as a pale letter, never dropped. *(ours)*",
+  "Kerning and features apply, so the line matches the finished font. *(ours)*",
+  "Long lines wrap.",
+  "The lines of the tab are listed under the arrow in the path and in the panel *Lines*. A click goes there.",
+]
+# Left out: search and replace in a separate text window.
+
+[[group.f]]
+id = "11.2"
+name = "Edit letter in text"
+what = "With its neighbors beside it."
+how = ["Double-click the letter", "Back to the line: Esc"]
+when = "v1"
+ref = "Glyphs"
+details = [
+  "It opens large. The neighbors stand filled black. They move when the width or kerning changes.",
+  "The same letter elsewhere in the line changes while you draw.",
+  "Double-click a neighbor to edit it instead.",
+  "From the Text tool: Esc or any drawing tool opens the letter after the cursor, at the size you see. *(ours)*",
+  "Esc goes back one step in the path, to the same place and size as before. The letter stays open. *(ours)*",
+  "Home and End put the previous or next glyph of the font in its place.",
+]
+# Left out: A view of one letter without neighbors.
+
+[[group.f]]
+id = "11.3"
+name = "Sample texts"
+what = "Ready texts, or your own list."
+how = "*Edit › Sample Text*; ↓ for the next one"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Groups at the start: Latin, punctuation and figures.",
+  "The text replaces the line with the cursor. ⌘Z brings yours back.",
+  "Your own lists: one text per line, kept in the app for all fonts.",
+  "In a list, `\\n` starts a new line, `/name` types a glyph, `/Placeholder` the current letter.",
+  "A text stays whole: letters the font lacks show pale. *(ours)*",
+  "For each language of the font: your own words, in *Settings › Sample Texts*.",
+]
+# Left out: Kerning pair lists that are stepped through row by row.
+
+[[group.f]]
+id = "11.4"
+name = "Insert glyph"
+what = "Also one without a code, such as `a.ss01`."
+how = "⌘F › choose › Return"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "The same name field as Find glyph.",
+  "With a cursor, the glyph goes in there. With a letter open, it replaces that letter.",
+  "Several chosen glyphs go in together.",
+  "Features and kerning apply to it as to typed letters.",
+  "A double click in the panel *Glyphs* does the same: at the cursor, or in place of the open letter. It adds no tab.",
+]
+open = [
+  ["What if the glyph isn’t in the font yet?", "the field offers to add it, then puts it in the line."],
+]
+# Left out: The system's character picker.
+
+[[group.f]]
+id = "11.5"
+name = "Test pattern"
+what = "For example, the current letter between n and o."
+how = "*Edit › Add Placeholder*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "⌥⇧⌘P puts in a placeholder. It shows the letter you are editing.",
+  "Edit another letter, and every placeholder changes with it.",
+  "Use as many as you like: type n and o around them, or take a sample text.",
+  "Delete it like a letter.",
+]
+
+[[group.f]]
+id = "11.6"
+name = "Preview"
+what = "The finished letters, in any size."
+how = "Eye at the foot; or hold Space"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Held Space: filled letters, without nodes and lines. With the Text tool, Space types a space.",
+  "Also *View › Show Preview*.",
+  "The strip shows one line with the current letter in the middle. Drag its top edge for the size.",
+  "Choose the master you edit, one instance, or the current letter in all instances.",
+  "A slider per axis shows styles between the masters. *(ours)*",
+  "Black and white swapped, upside down, or blurred.",
+  "Drag to move along the line. Double-click a letter to make it the current one.",
+  "It always matches the line and the finished font, kerning at joins too. *(ours)*",
+]
+# Left out: A separate long-text window and sizes stacked below each other; proofs cover them.
+
+[[group.f]]
+id = "11.7"
+name = "Right to left"
+what = "Arabic and Hebrew."
+how = "Direction at the foot; automatic by default"
+when = "v1"
+ref = "Glyphs"
+fix = "In Glyphs, marks are misplaced in the line."
+details = [
+  "*Automatic* takes the direction from the letters typed. *Left to Right* and *Right to Left* force it, for the whole tab.",
+  "Letters join and take their forms while you type.",
+  "Marks and لا stand as in the finished font. *(ours)*",
+  "Mixed Latin, figures and Hebrew or Arabic stand in the order other apps show. *(ours)*",
+  "← and → move the cursor as on the screen.",
+  "The preview strip and print follow the line.",
+]
+
+[[group.f]]
+id = "11.8"
+name = "Vertical text"
+what = "For Chinese and Japanese."
+when = "later"
+ref = "Glyphs"
+details = [
+  "*Top to Bottom* at the foot, for the whole tab. Columns run from right to left; for Mongolian, from left to right.",
+  "Vertical forms, such as `.vert` punctuation, appear by themselves.",
+  "The control bar shows top, bottom, height and origin.",
+  "Kern with the cursor between two letters. Vertical kerning has its own groups and values.",
+  "The values go into the exported font.",
+]
+open = [
+  ["Do Latin letters stand upright or lie on their side in a column?", "on their side, as in most apps; upright forms through the font’s features."],
+]
+# Left out: Making vertical kerning from horizontal kerning.
+
+[[group.f]]
+id = "11.9"
+name = "Tabs"
+what = "Keep texts apart, each tab with a name and several lines."
+how = ["New: ⌘T, or **+** after the last tab", "Switch: click the tab", "Rename: double-click the tab", "Open a glyph: double-click it in the tab *Glyphs*"]
+when = "v1"
+ref = "Glyphs"
+fix = "In Glyphs, two tabs take half the window each, an eleventh replaces the first, and tabs can’t be renamed."
+details = [
+  "The first tab is *Glyphs*, the overview. It can’t be closed or moved.",
+  "Until you name it, a tab shows its first line of text, also after you change that text. An empty one is called *New Tab*. *(ours)*",
+  "A name you typed stays. Clear it, and the tab shows its first line again. *(ours)*",
+  "A glyph opened from the overview gets a new tab. If a tab already holds only that glyph, the app goes there. *(ours)*",
+  "From a line of text: right-click a letter › *Open in New Tab*.",
+  "The tabs have a row of their own, below the control bar and above the path. It is always there.",
+  "All tabs have the same width and stand at the left. When the row is full, they all get narrower together, down to a smallest width. *(ours)*",
+  "After that the row scrolls, and a menu at its end lists all tabs. The app never closes or replaces a tab. *(ours)*",
+  "A long name is cut with …. Point at the tab to read it whole.",
+  "Drag a tab to move it. Drag a line by its blue edge onto another tab to move it there. *(ours)*",
+  "⌃Tab and ⌃⇧Tab: next and previous tab.",
+  "⌘W closes the tab without a question and goes to the one on its left. *View › Reopen Closed Tab* (⌥⇧⌘W) brings it back.",
+  "Right-click a tab: *Rename*, *Close Tab*, *Close Other Tabs*. The tab *Glyphs* always stays. *(ours)*",
+  "With the tab *Glyphs* in front, ⌘W closes the window, as in Glyphs. ⇧⌘W does so from any tab.",
+  "The direction at the foot holds for the whole tab.",
+  "Tabs, their names, order and lines are kept with the font.",
+]

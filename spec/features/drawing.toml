@@ -1,0 +1,620 @@
+number = 1
+area = "Drawing"
+intro = "**Node:** a point on the outline. **Handle:** the arm that bends the curve. **Master:** a weight you draw yourself, such as Regular or Bold."
+
+[[group]]
+number = "1.1"
+title = "Drawing"
+
+[[group.f]]
+id = "1.1.1"
+name = "Draw with pen"
+what = "Draw corners and curves."
+how = ["P (*Pen*)", "Click for a corner, drag for a curve", "Click the first node to close"]
+when = "v1"
+ref = "Glyphs"
+fix = "Glyphs shows no line to the pointer and no fill while you draw."
+details = [
+  "Click an outline: a node is added. Click a node of a closed path: the path opens there.",
+  "⇧: the new segment or handle is level or upright.",
+  "While dragging, ⌥ moves only the front handle. ⌘ changes only its length.",
+  "⌘Z takes back the last node, and you draw on.",
+  "The width stays. The sidebearings follow the drawing.",
+  "Space shows the preview. Then you draw on.",
+  "In a letter with TrueType curves, the pen draws TrueType curves.",
+]
+open = [
+  ["How do you end an open path?", "Esc, or choose another tool. A second Esc goes back one step in the path."],
+]
+
+[[group.f]]
+id = "1.1.2"
+name = "Draw rectangle or ellipse"
+what = "By dragging or with an exact size."
+how = ["Choose the tool › drag", "Exact size: click › type width and height"]
+when = "v1"
+ref = "Glyphs"
+details = [
+  "One tool button for both, key F; ⇧F switches.",
+  "While you drag, the size is shown.",
+  "⇧: a square or circle. ⌥: drawn from the middle.",
+  "A click gives the lower left corner for the typed size.",
+  "The window starts with the last size used.",
+  "The ellipse has nodes at top, bottom, left and right.",
+  "The new shape is selected.",
+]
+
+[[group.f]]
+id = "1.1.3"
+name = "Draw freehand"
+what = "A hand-drawn line becomes a clean curve."
+how = "*Pencil* › draw › let go"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Key B. Works with mouse, trackpad or pen tablet.",
+  "Few nodes, with the outermost points among them. Sharp turns stay corners. *(ours)*",
+  "End on the start to close the path.",
+  "Start on the end of an open path to continue it.",
+]
+# Left out: rows about Pencil sharing a button with Pixel, and fitting within one screen point
+
+[[group.f]]
+id = "1.1.4"
+name = "Continue or join lines"
+what = "Continue an open line, or join two ends."
+how = ["Continue: *Pen* › click the end of the line", "Join: drag one end onto the other", "Open: *Pen* › click a node"]
+when = "v1"
+ref = "Glyphs"
+details = [
+  "The ends of an open path are marked, the first with its direction.",
+  "Join with a straight line: select two ends › right-click › *Connect Nodes*.",
+  "Close: right-click › *Close Open Paths*.",
+  "Opening leaves two nodes on the same spot. Drag them apart.",
+  "An open path without a stroke is not filled and not in the font. A message at export names it. *(ours)*",
+]
+
+[[group.f]]
+id = "1.1.5"
+name = "Paste from drawing app"
+what = "Paste a shape from VectorCraft or another app."
+how = "⌘V"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Paths come in as SVG or PDF. Curves stay curves.",
+  "They are added to the drawing, selected, and rounded to whole units.",
+  "Pasted far outside the letter: a message with a button moves them into it.",
+  "Text, pictures and effects don’t come along. A message says so. *(ours)*",
+  "Into a drawing app: ⌘C, then paste there.",
+]
+open = [
+  ["How large is a pasted shape?", "One point is one unit, and nothing is scaled. Glyphs scaled our test SVG to the letter height."],
+]
+
+[[group.f]]
+id = "1.1.6"
+name = "Draw in the open letter"
+what = "One letter is always open. Every drawing tool draws in it."
+how = ["Choose a tool › draw", "In another letter: V › double-click it"]
+when = "v1"
+ref = "ours"
+fix = "In Glyphs, you have to open a letter first."
+details = [
+  "The open letter shows its box, outline and nodes. Its neighbors are black.",
+  "You can also draw while you see all lines. Every click belongs to the open letter, also outside its box.",
+  "From *Text* to a drawing tool: the letter after the cursor opens; at the end of a line, the one before.",
+  "In an empty line, the letter that was open before opens again.",
+  "In a tab without any letter, only *Text*, *Hand* and *Zoom* work. The other tools are gray, and the text cursor is ready.",
+  "Too small to draw? Zoom, or click the letter in the path.",
+  "Choosing a tool never changes the zoom or the place.",
+  "An empty letter shows a pale sample until you draw.",
+]
+
+[[group.f]]
+id = "1.1.7"
+name = "Draw with pixels"
+what = "For pixel fonts."
+when = "later"
+ref = "Glyphs"
+details = [
+  "*Pixel* tool: click fills or empties a square, drag paints.",
+  "Each pixel is a component of the glyph `pixel`. Redraw it, and all pixels change.",
+  "Without that glyph, a message with a button makes it, as a square.",
+  "The square’s size is the font’s grid. With a grid under 2, a message says where to set it.",
+]
+
+[[group.f]]
+id = "1.1.8"
+name = "Copy shape"
+what = "Within a letter, or into another letter or master."
+how = ["⌘C › ⌘V", "Or drag with ⌥⇧"]
+when = "v1"
+ref = "Glyphs"
+details = [
+  "⌘V puts it at the same place, added to what is there.",
+  "Only the master you see. The width stays, the sidebearings follow.",
+  "⌥⇧ drag copies within the letter. A part of a path becomes an open path.",
+  "Anchors and components are copied if selected.",
+  "Into a font with other units per em, the size is scaled to match.",
+  "*Paste After* adds a copied glyph to the right and widens the letter.",
+]
+
+[[group]]
+number = "1.2"
+title = "Nodes and curves"
+
+[[group.f]]
+id = "1.2.1"
+name = "Corner or smooth"
+what = "Change a node from corner to smooth, or back."
+how = ["Double-click the node", "Or select it › Return"]
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Smooth: both handles stay in one line. Corner: each moves alone.",
+  "Return lines the handles up, so the shape can change.",
+  "⌥Return: smooth without moving anything.",
+  "Smooth between a line and a curve: the handle stays in line with the line.",
+  "Double-click does nothing on a corner between two straight lines.",
+  "Works on all selected nodes at once.",
+]
+
+[[group.f]]
+id = "1.2.2"
+name = "Super-smooth"
+what = "A curve runs into a stem without a bump."
+how = "Double-click the node with ⇧"
+when = "v1"
+ref = "Glyphs"
+fix = "In Glyphs, we found it in no menu."
+details = [
+  "Also ⌥⇧Return. The same again turns it off.",
+  "Between two curves: a star. The curve runs through without a jump in roundness.",
+  "Between a line and a curve: a drop shape. The curve starts earlier on the line.",
+  "The drawn nodes stay. The old course is shown faint, and the font gets the smoothed one.",
+  "Needs a long enough line beside the node.",
+]
+open = [
+  ["Is a node super-smooth in all masters at once?", "Yes, or the variable font can’t be made."],
+]
+
+[[group.f]]
+id = "1.2.3"
+name = "Add or delete node"
+what = "The curve stays as it is, or as close as possible."
+how = ["Add: *Pen* › click the outline", "Delete: select the node › ⌫"]
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Delete on a curve: the handles beside it get longer to keep the shape.",
+  "Delete on a selected line or curve removes both its end nodes.",
+  "⇧⌫ removes without joining: the path is open there.",
+  "⌥-click adds and ⌥⌫ deletes in all masters.",
+  "Without ⌥, a message at the letter says that the masters no longer match. *(ours)*",
+]
+
+[[group.f]]
+id = "1.2.4"
+name = "Line to curve"
+what = "Give a straight line handles."
+how = "Click the line with ⌥"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Two handles appear on the line. The shape stays until you move them.",
+  "⌥⇧-click: one handle level and one upright, like a quarter circle.",
+  "Back to a line: select a handle › ⌫.",
+  "A letter with TrueType curves gets a TrueType curve.",
+]
+
+[[group.f]]
+id = "1.2.5"
+name = "Drag curve"
+what = "Bend a curve without touching its handles."
+how = "Drag the curve"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Both handles move, the nodes stay.",
+  "Smooth nodes stay smooth.",
+  "⌥ drag: the handles keep their direction and only change length.",
+  "A straight line moves only after you click it first.",
+]
+
+[[group.f]]
+id = "1.2.6"
+name = "Set tension"
+what = "How round a curve is, as a number. Also for several curves at once."
+how = "Select a curve › *Curves* › *Tension*"
+when = "v1"
+ref = "Glyphs"
+fix = "Glyphs shows no number for the selected curve."
+details = [
+  "Both handles get the same value, from 1 to 100%. About 55% is a circle.",
+  "Small pictures give eight steps from 56% to 75%, also ⌃⌥1 to ⌃⌥8.",
+  "Other ends for the steps: *Font Info* › *+* › *Fit Curve Panel Settings*.",
+  "The balance button makes unequal handles equal.",
+  "Several curves: *Multiple Values* until you type or drag.",
+  "No number for an S-shaped curve or one with parallel handles.",
+]
+open = [
+  ["What does the number show when the two handles differ?", "Both values, such as `48 / 66%`. Typing one number sets both."],
+]
+# Left out: an elliptical arc between two nodes
+
+[[group.f]]
+id = "1.2.7"
+name = "Tidy up paths"
+what = "Remove needless nodes and handles. The shape stays."
+how = "*Path › Tidy Up Paths*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Removes handles on straight lines, needless nodes on lines, and doubled nodes.",
+  "Sets each node to corner or smooth.",
+  "Selected nodes, or the whole letter. ⇧⌘T.",
+  "With ⌥: all masters.",
+  "A node may be needed in another master. A message names letters that no longer match.",
+  "*Path › Round Coordinates* puts nodes and handles back on whole units.",
+]
+# Left out: giving the same value to nodes that lie almost level
+
+[[group.f]]
+id = "1.2.8"
+name = "Simplify"
+what = "Rebuild a messy outline with few nodes, for example from a scan."
+how = "*Filter › Simplify*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Settings: how close to the old shape, and from which angle a corner stays.",
+  "Preview before you confirm.",
+  "Selected paths, or the whole letter.",
+  "Only the master you see. A message says if the masters no longer match.",
+]
+
+[[group.f]]
+id = "1.2.9"
+name = "Add extremes"
+what = "Add nodes at the outermost points of every curve."
+how = "*Path › Add Extremes*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Left, right, top and bottom of each curve. The shape stays.",
+  "Very short pieces are skipped. With ⌥: *Force Extremes* adds every one. Both work on all masters, so they keep matching.",
+  "A node very close to such a point is moved onto it.",
+  "*Pen*: ⇧-click a curve to add one node at the nearest such point.",
+]
+open = [
+]
+
+[[group.f]]
+id = "1.2.10"
+name = "Show curvature"
+what = "Make small bumps in a curve visible."
+when = "later"
+ref = "Glyphs plug-ins"
+details = [
+  "Short strokes along each curve: the longer, the tighter the curve.",
+  "A bump or an uneven join shows as a step.",
+  "Switched in the *View* menu. Nothing changes in the drawing.",
+]
+
+[[group.f]]
+id = "1.2.11"
+name = "Draw without handles"
+what = "Click points only; the app calculates the curve."
+when = "no"
+ref = "FontForge, FontLab"
+why = "A second way to draw makes the tools harder to learn."
+# Left out: all rows for click-only drawing tools
+
+[[group.f]]
+id = "1.2.12"
+name = "Convert curves"
+what = "TrueType curves become normal curves with two handles, or back."
+how = ["*Path › Convert to Cubic*", "Back: *Path › Convert to Quadratic*", "For many: select them in the Glyphs view first"]
+when = "v1"
+ref = "Glyphs"
+details = [
+  "To normal curves: the shape stays exactly.",
+  "To TrueType curves: very close, often with more nodes.",
+  "All masters change together, so they keep matching.",
+  "Not needed for export: a TrueType font gets its curves by itself.",
+]
+
+[[group]]
+number = "1.3"
+title = "Selecting and moving"
+
+[[group.f]]
+id = "1.3.1"
+name = "Select"
+what = "One thing, or several with a frame or a free shape."
+how = ["V › click, or drag a frame", "Free shape: *Lasso*", "Whole path: double-click its outline"]
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Click a node, handle or line. ⇧ adds or removes.",
+  "A click on a curve selects both its nodes and handles.",
+  "A frame takes nodes and handles, with ⌥ only nodes.",
+  "⌘A selects the paths, a second ⌘A also anchors and components.",
+  "Tab and ⇧Tab: next and previous node.",
+  "*Lasso* is behind *Select*, also on V.",
+  "A click beside the letter deselects all.",
+]
+# Left out: slanted frame with ⌃; Invert Selection and selecting in the Glyphs view
+
+[[group.f]]
+id = "1.3.2"
+name = "Move exactly"
+what = "By 1, 10 or 100 units, or to a typed position."
+how = ["Select › arrow keys: 1, with ⇧ 10, with ⌘ 100", "Or type the position in the control bar"]
+when = "v1"
+ref = "Glyphs"
+details = [
+  "⇧ while dragging keeps the move level or upright.",
+  "Handles move with their node. With ⌥ only what is selected moves.",
+  "⌥ on a smooth node: it slides between its handles, which stay.",
+  "⌥ drag on a handle changes only its length.",
+  "With several things selected, a typed position or size applies to the group.",
+  "Two nodes selected show the distance. Type a new one to change it.",
+  "Fields take sums such as `300+50`.",
+  "*Path › Move Along Slant*: ↑ and ↓ follow the italic angle of the master.",
+]
+
+[[group.f]]
+id = "1.3.3"
+name = "Snap"
+what = "Nodes line up with others while you drag."
+how = "Drag a node"
+when = "v1"
+ref = "Glyphs"
+fix = "Glyphs shows so many lines that it is hard to hit the right one."
+details = [
+  "A line shows what you snapped to. The old outline stays faint.",
+  "Also to metric lines, overshoot zones, guides, components and the background.",
+  "Hold ⌃ to move freely.",
+]
+open = [
+  ["Which lines does a dragged node snap to?", "Level and upright ones, and the extension of a neighboring line or handle. No lines between any two points, unlike Glyphs."],
+]
+
+[[group.f]]
+id = "1.3.4"
+name = "Align nodes"
+what = "Bring two nodes to the same height or side."
+how = "Select both › *Path › Align Selection*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "⇧⌘A aligns level or upright, whichever needs the smaller move.",
+  "Two nodes meet halfway.",
+  "Also for handles and anchors.",
+  "Typing `0` as width or height of the selection does the same.",
+  "With ⌥: all masters, each on its own line.",
+]
+
+[[group.f]]
+id = "1.3.5"
+name = "Nudge"
+what = "Move a node, and the curves beside it adapt."
+how = "Select › ⌃⌥ and arrow keys"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "The other handles of the curves stretch in proportion.",
+  "Arrows: 1 unit, with ⇧ 10, with ⌘ 100.",
+  "With the mouse: drag with ⌃⌥.",
+  "On a handle of a smooth node, ⌃⌥ moves the opposite handle to match.",
+]
+# Left out: moving fixed and following neighbors by their own rules, sliding a node past the end of a path
+
+[[group.f]]
+id = "1.3.6"
+name = "Change all masters"
+what = "One step for all masters instead of the one you see."
+how = ["In menus: hold ⌥", "*Pen*: click with ⌥"]
+when = "v1"
+ref = "Glyphs"
+fix = "In Glyphs, some commands can’t do this."
+details = [
+  "Delete nodes with ⌥⌫.",
+  "With ⌥ in menus: path direction, rounding, tidying, overlap, aligning, expanding strokes and backgrounds.",
+  "*Reverse Contours* too. *(ours)*",
+  "A master drawn differently is left alone, and a message names it.",
+  "Kept versions don’t change.",
+  "One Undo takes back all masters.",
+]
+open = [
+  ["Can moving nodes also count for all masters?", "No. Each master keeps its own shape."],
+]
+
+[[group.f]]
+id = "1.3.7"
+name = "Focus on shape"
+what = "Hide the nodes of all other shapes in the letter."
+how = "Right-click › *Focus on Selected Paths*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "The other shapes keep their outline. Their nodes can’t be clicked.",
+  "End: right-click › *Clear Focus on Paths*.",
+  "Filters and *Transform* still change all shapes.",
+]
+
+[[group.f]]
+id = "1.3.8"
+name = "Lock"
+what = "Protect a shape or a letter from changes."
+how = "Right-click › *Lock*"
+when = "v1"
+ref = "Glyphs"
+fix = "In Glyphs, some buttons change a locked shape anyway."
+details = [
+  "A locked shape can’t be selected, and ⌘A skips it.",
+  "Also in *Layers*, on the row of the shape.",
+  "Nothing changes it, also not *Transform* or filters. *(ours)*",
+  "Locked letter: drawing, anchors, width and sidebearings stay. A message says it is locked. *(ours)*",
+  "Locked letters show a small lock, also in the Glyphs view.",
+  "Kerning can still be changed.",
+  "Unlock in the same menu. Locks are saved in the file.",
+]
+open = [
+  ["Does a locked letter still follow its components and linked sidebearings?", "Yes. A lock only stops your own changes to this letter."],
+]
+
+[[group.f]]
+id = "1.3.9"
+name = "Undo per letter"
+what = "Undo only what you did in this letter."
+how = "⌘Z"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Each letter has its own steps. ⇧⌘Z redoes.",
+  "One change to many letters: ⌘Z in one letter takes back only its part.",
+  "On the Glyphs view, ⌘Z takes it back for all of them.",
+  "Font Info changes have their own Undo there.",
+]
+open = [
+  ["Is a moved global guide undone with ⌘Z in the letter?", "Yes, if it was your last change there."],
+]
+# Left out: global guides can’t be undone
+
+[[group.f]]
+id = "1.3.10"
+name = "Save selection"
+what = "Select the same nodes again later."
+when = "no"
+ref = "FontLab"
+why = "Selecting again is quick enough."
+# Left out: all rows for stored selections
+
+[[group]]
+number = "1.4"
+title = "Strokes"
+
+[[group.f]]
+id = "1.4.1"
+name = "Set stroke width"
+what = "Draw only the middle line and give it a thickness."
+how = "Select an open path › *Properties › Stroke*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "The middle line stays editable, shown gray.",
+  "Two widths, for upright and level parts.",
+  "The stroke lies centered on the line, on one side, or anywhere between, in %.",
+  "A closed path gives a ring. *Fill* fills the inside too.",
+  "Widths blend between masters.",
+  "The font gets the outline. A message at export names strokes that don’t match between masters.",
+  "A width of `0` or an empty field removes the stroke.",
+  "To give other paths the same stroke: right-click › *Copy Attributes*, then *Paste Attributes* on them.",
+]
+
+[[group.f]]
+id = "1.4.2"
+name = "Vary stroke width"
+what = "Thick and thin along one stroke."
+how = ["Right-click the line › *Add Width Point*", "Drag it wider, or type the width in *Properties*"]
+when = "v1"
+ref = "Glyphs"
+details = [
+  "A width point sets width, angle and sideways position at one place.",
+  "Two more numbers set how quickly it changes before and after.",
+  "On a node, the two sides can differ.",
+  "Open path: the ends keep the basic width unless they have their own.",
+  "Closed path: one width point changes the whole path, so use two or more.",
+  "Remove: select the point › ⌫. On a node, clear its values.",
+  "Width points must be in every master. A message names those missing.",
+]
+
+[[group.f]]
+id = "1.4.3"
+name = "Set ends and corners"
+what = "Flat, square or round."
+how = "*Properties › Stroke*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Start and end are set separately.",
+  "A round end can sit beyond the last node or end at it.",
+  "An end can also be cut exactly level or upright.",
+  "Corners: pointed, cut off or round. A very sharp point is cut off.",
+  "One corner style for the whole path.",
+]
+
+[[group.f]]
+id = "1.4.4"
+name = "Expand stroke"
+what = "Turn the stroke into an outline."
+how = "*Path › Expand Outline*"
+when = "v1"
+ref = "Glyphs"
+fix = "In Glyphs, the middle line is lost. Ours keeps a copy."
+details = [
+  "Also by right-clicking the path.",
+  "Selected paths, or all strokes of the letter. With ⌥: all masters.",
+  "The outline can overlap itself. *Remove Overlap* cleans it.",
+  "Not needed for export: strokes are expanded by themselves.",
+]
+
+[[group]]
+number = "1.5"
+title = "Pictures"
+
+[[group.f]]
+id = "1.5.1"
+name = "Add picture"
+what = "Draw over a photo or scan."
+how = ["Drag the picture onto the letter, or *Glyph › Add Image*", "Drag a corner to fit it › right-click › *Lock*"]
+when = "v1"
+ref = "Glyphs"
+details = [
+  "PNG, JPEG, TIFF, PDF and PSD. One picture per letter and master.",
+  "Lower left on the baseline at the left edge, sized by the file’s resolution.",
+  "Move, scale and rotate it like a shape.",
+  "Locked: faded and can’t be clicked. Right-click › *Unlock*.",
+  "Crop: right-click › *Set Crop to Layer Bounds*, or ⌃⌥ drag a corner.",
+  "The font file stores where the file is, not the picture. A missing file shows a mark.",
+  "*View › Show Image* hides pictures, except in letters with no drawing.",
+  "Pictures are not in the exported font.",
+]
+open = [
+  ["In a browser there is no file path to remember. Where does the picture go?", "The app saves a copy of it beside the drawing, inside the font project."],
+]
+
+[[group.f]]
+id = "1.5.2"
+name = "Trace picture"
+what = "Turn a picture into an outline."
+how = "Right-click the picture › *Trace*"
+when = "v1"
+ref = "Glyphs"
+fix = "In Glyphs, a 144 dpi picture came out twice as large."
+details = [
+  "Settings: how dark counts as ink, smallest speck kept, and how closely to follow. Preview first.",
+  "The outline lies exactly on the picture, also after you moved or scaled it. *(ours)*",
+  "The new paths are added. The picture stays.",
+  "For all selected letters that have a picture.",
+]
+
+[[group.f]]
+id = "1.5.3"
+name = "Add many pictures"
+what = "Each file goes to the letter it is named after."
+how = "*Glyph › Add Image* › choose all files"
+when = "v1"
+ref = "Glyphs"
+fix = "In Glyphs, nothing happens if no letters are selected."
+details = [
+  "`a.png` goes to a, `A.png` to A, in the master you see.",
+  "Nothing needs to be selected. *(ours)*",
+  "A message lists files with no matching glyph. No glyphs are made. *(ours)*",
+  "A picture already there is replaced.",
+  "A Mac folder usually can’t hold `a.png` and `A.png` together: use two folders.",
+  "Several files can also be dragged onto the page.",
+]

@@ -1,6 +1,6 @@
 # Palette
 
-Behaviour notes for `spec/inventory/04-palette.toml`.
+Behaviour notes on the Palette.
 Source: Glyphs 4 Handbook, chapter "Palette" (https://handbook.glyphsapp.com/palette/), read
 2026-10-07.
 
@@ -13,8 +13,7 @@ Dimensions, Fit Curve, Layers, Transformations. Plug-ins can add sections. With
 `view.showInfo` on, context-dependent controls appear at its bottom (documented with the
 features that own them).
 
-The buttons in the reference are icons without text, so most command labels in the inventory
-are ours.
+The buttons in the reference are icons without text, so most command labels are ours.
 
 GlyphCraft's Transformations buttons are icons too, from the framework's icon catalog and our
 own shape icons (`crates/craft-ext/src/ui/primitives/shape_icons.rs`), so they show even where

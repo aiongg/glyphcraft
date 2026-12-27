@@ -2,8 +2,7 @@
 //! normalization, the origin, virtual masters, variable font settings), the sources each glyph
 //! interpolates from, the compatibility check, interpolated layers and static instance fonts, and
 //! the ranges and overlay of alternate layers. Pure functions over a [`glyphcraft_model::Font`];
-//! no I/O. Plan: `docs/plans/M9.md` § 3 and § 4. Behaviour notes: `docs/spec/10-interpolation.md`;
-//! rows in `spec/inventory/10-interpolation.toml`.
+//! no I/O. Plan: `docs/plans/M9.md` § 3 and § 4. Behaviour notes: `docs/spec/10-interpolation.md`.
 //!
 //! | Module | Package | What it gives |
 //! |---|---|---|

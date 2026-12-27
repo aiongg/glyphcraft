@@ -7,8 +7,7 @@
 //! The rules follow FontBakery 1.1.0 (https://github.com/fonttools/fontbakery, Apache License
 //! 2.0, Copyright the FontBakery authors) and the single-face tests 12, 13, 15, 16 and 27 of
 //! comparefamily in AFDKO 5.0.1 (https://github.com/adobe-type-tools/afdko, Apache License 2.0,
-//! Copyright Adobe). Each check's row in `spec/inventory/21-qa-checks.toml` names its sources and
-//! where this port departs from them.
+//! Copyright Adobe).
 
 use std::collections::{BTreeMap, BTreeSet};
 

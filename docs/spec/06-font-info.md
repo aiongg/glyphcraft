@@ -3,7 +3,7 @@
 Source: Glyphs 4 Handbook, chapter "Font Info" (https://handbook.glyphsapp.com/font-info/), read
 2026-10-07. Source-file key names come from the GlyphsSDK file-format documentation
 (`GlyphsFileFormatv3.md`, `GlyphsFileFormatv4.md`) and are marked as such.
-Inventory: `spec/inventory/06-font-info.toml`.
+
 
 Font Info is one window per document with six tabs: Font, Masters, Exports, Features, Other
 Settings, Notes. Opened with `font.info` (File > Font Info…, Cmd+I, or the Info button at the
@@ -415,7 +415,7 @@ Output cell means the chapter does not say; those fields are repeated under Open
 
 Answers from the M7 planning pass (`docs/plans/M7.md` § 3) are written after each question.
 "Oracle" means fontmake 3.12.1 (glyphsLib 6.15.0, ufo2ft 3.9.1) and fontc 1.0.0, probed on
-synthetic sources; "guess" means a choice of ours recorded in the row's `guesses` and listed for
+synthetic sources; "guess" means a choice of ours, listed for
 the reference app in the plan's § 8.
 
 Mapping to output, not stated in this chapter:
@@ -433,8 +433,7 @@ Mapping to output, not stated in this chapter:
 - Style Linking: the exact effect on name IDs 1/2 versus 16/17, `OS/2.fsSelection`,
   `head.macStyle`, and what an empty link-name field means. **Answered (oracle):** the Bold and
   Italic flags set fsSelection and macStyle (M2); fontmake also uses the base style name for IDs
-  1 and 2, which M7.8 adds. An empty base field links to Regular (guess on
-  `font.instance.setStyleLinking`).
+  1 and 2, which M7.8 adds. An empty base field links to Regular (a guess).
 - Weight / Width Class: the OS/2 field names are implied, not written; is the width class limited
   to 1–9 when typed, and what are the labels in the two disclosure menus. **Answered:**
   `usWeightClass` and `usWidthClass` (spec); M7.8 writes an instance's values to them for static
@@ -522,7 +521,7 @@ Behaviour to observe in the reference:
   Which features force version 4 in the reference is unconfirmed.
 - Font Type: the format lists two more values (`layerFont`, `iconSet`) that this chapter does not
   mention. **Answered (M9):** Default and Variable use the same
-  interpolation model (guess on `fontInfo.fontType`); the menu keeps other stored values.
+  interpolation model (a guess); the menu keeps other stored values.
 - Notes: the chapter text places the tab "in Font View"; taken here to mean the Notes tab of Font
   Info. Confirm whether Markdown is rendered anywhere or only highlighted. **Answered
   (handbook):** highlighted only; the stored text is raw.

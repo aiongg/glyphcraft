@@ -1,0 +1,106 @@
+number = 18
+area = "Views"
+intro = "Two views: the tab *Glyphs*, and every tab with lines. Without a font there is the start screen, see 24.1."
+
+[[group]]
+number = "18"
+title = "Views"
+
+[[group.f]]
+id = "18.1"
+name = "Tab with lines"
+what = "Your lines of text. You type, draw, space and kern here."
+how = "Click its tab. Or double-click a glyph in Glyphs, or ⌘T for a new one. Back: click the tab *Glyphs*."
+when = "v1"
+ref = "Glyphs"
+serves = ["11.1", "11.2", "11.9", "12.1.5", "1.1.6"]
+open = [
+  ["Does a double click on a letter show it large, or at the size you see?", "large, and Esc goes back; try both in the app."],
+]
+rows = [
+  { heading = "In every line", note = "all lines of the tab, one line, or one letter large" },
+  { label = "Lines of text", serves = ["11.1"], note = "each with its own size and master; long lines wrap" },
+  { label = "Line you work in", serves = ["11.1", "9.2.1"], note = "blue edge, with its master and size" },
+  { label = "Text cursor", serves = ["11.1", "6.1.1"], note = "with the Text tool; no letter shows nodes then" },
+  { label = "Kerning mark", serves = ["6.2.1"], note = "pale bar in the gap: blue closer, yellow wider" },
+  { label = "Pale letter", serves = ["1.1.6", "11.1", "14.1.1"], note = "for a letter that is empty or missing" },
+  { label = "Small lock", serves = ["1.3.8"], note = "on a locked letter" },
+  { label = "Letter numbers", serves = ["6.1.1"], note = "left side, width and right side under each letter, when switched on" },
+  { label = "Group members", serves = ["6.2.2"], note = "the other letters of both groups, pale over the pair, when switched on" },
+  { label = "Measurement line", serves = ["3.3.1"], note = "the space to each side at one height, when switched on" },
+  { label = "Measured numbers", serves = ["3.3.1"], note = "with the Measure tool, in any letter: each stem, each space and the angle, until the next click" },
+  { heading = "In the open letter", serves = ["1.1.6"], note = "one letter is always open, at every zoom, and the drawing tools work in it; its neighbors stand filled beside it" },
+  { label = "Letter box", serves = ["11.2", "1.1.6"], note = "from 0 to the width, from descender to ascender" },
+  { label = "Metric lines", serves = ["3.2.1", "3.2.3"] },
+  { label = "Overshoot zones", serves = ["3.2.2"], note = "as bands" },
+  { label = "Outline and pale fill", serves = ["1.1.1"], note = "also while you draw, with a line to the pointer" },
+  { label = "Nodes and handles", serves = ["1.2.1", "1.2.2", "1.3.1"], note = "corner, smooth, super-smooth; start node with direction" },
+  { label = "Selection box", serves = ["2.2.1"], note = "from two nodes on: drag a handle to scale, just outside to rotate" },
+  { label = "Snap line", serves = ["1.3.3"], note = "shows what a dragged node lines up with" },
+  { label = "Components", serves = ["5.1.4", "5.2.4"], note = "greenish when aligned, gray when free, with handles for the axes of a component" },
+  { label = "Anchors", serves = ["5.1.3"], note = "a selected anchor shows all its accents in gray" },
+  { label = "Serifs, stroke ends, brushes, shared segments", serves = ["5.3.1", "5.3.3", "5.3.4", "5.3.5"], note = "on the drawn line, which stays visible" },
+  { label = "Stroke middle line", serves = ["1.4.1", "1.4.2"], note = "gray, with its width points" },
+  { label = "Mask", serves = ["2.1.3"], note = "the cut-away part is pale" },
+  { label = "Guides", serves = ["3.1.1", "3.1.2", "3.1.4"], note = "blue in this letter, red in all letters, a padlock when locked" },
+  { label = "Character square and grid", serves = ["3.2.5"] },
+  { label = "Background", serves = ["4.2.1"], note = "faint red outline" },
+  { label = "Other layers", serves = ["4.1.3"], note = "thin outlines, one for each open eye in Layers" },
+  { label = "Picture", serves = ["1.5.1"] },
+  { label = "Notes", serves = ["4.3.1"], note = "text, arrow, circle, plus, minus" },
+  { label = "Stem numbers", serves = ["3.3.2"], note = "when switched on; click one to type a new thickness" },
+  { label = "Mistake marks", serves = ["13.1.2"], note = "point at one for a sentence" },
+  { label = "Matching view", serves = ["9.2.4"], note = "the other master pale beside yours; lines join the numbered start nodes and the anchors" },
+  { label = "Matching colors", serves = ["9.2.4"], note = "green: segments match; red: they don’t; yellow: they match, but the angle differs much" },
+  { label = "Red bar", serves = ["9.2.3"], note = "over a letter whose masters don’t match, with one sentence below" },
+  { label = "Gradient handles", serves = ["16.1.2"], note = "on a colored shape" },
+  { label = "Hints", serves = ["15.3"], note = "gray bands with their place and width" },
+  { label = "Curvature strokes", serves = ["1.2.10"], when = "later" },
+  { label = "Path direction", serves = ["2.1.5"], note = "small arrows on the outline, when switched on" },
+  { label = "Point paths between masters", serves = ["9.2.9"], when = "later" },
+  { label = "Pixels behind the letter", serves = ["15.6", "15.5"], when = "later" },
+  { label = "Pixels to draw", serves = ["1.1.7", "14.2.11"], when = "later" },
+]
+
+[[group.f]]
+id = "18.2"
+name = "Glyphs view"
+what = "All glyphs of the font, to find, add, sort and change them."
+how = "Click the first tab, *Glyphs*. Or *View › Glyphs*, ⌥⌘1. Back: click another tab, or double-click a glyph."
+when = "v1"
+ref = "Glyphs"
+serves = ["10.1.1", "10.1.2", "10.1.3", "2.5.1"]
+rows = [
+  { heading = "Sidebar", note = "where the panel Glyphs stands in the other tabs" },
+  { label = "Search", key = "⌘F", at = "glyphs", serves = ["10.1.2", "4.3.2"], note = "name, character, Unicode, reading or note; options: *Name*, *Unicode*, *Note*, *Match Case*, *Regular Expression*" },
+  { label = "All", serves = ["10.1.1"] },
+  { label = "Categories", serves = ["10.1.1"], note = "letters, figures, punctuation, symbols, marks, with their groups" },
+  { label = "Languages", serves = ["10.1.5"], note = "each set with *have/of*; **+** opens Add Languages" },
+  { label = "Components", serves = ["5.2.6"], note = "shapes, serifs, stroke ends, brushes; parts of characters" },
+  { label = "Order", level = 1, serves = ["5.2.6"], note = "*Most Useful First* or *Name*; the first counts the glyphs that need the component, drawn or not" },
+  { label = "Filters", serves = ["10.2.3", "10.2.4", "6.1.6", "9.2.3", "10.2.8"], note = "from the app: *Unspaced*, *Incompatible* and *To Review* with the number of glyphs, *Changed*; below them your own" },
+  { label = "Filters › +", level = 1, serves = ["10.2.3", "10.2.4"] },
+  { label = "List Filter", level = 2, serves = ["10.2.3"], note = "starts with the selected glyphs" },
+  { label = "Smart Filter", level = 2, serves = ["10.2.4"] },
+  { label = "New Folder", level = 2, serves = ["10.2.3"] },
+  { label = "Tags", serves = ["10.2.2"], note = "every tag in the font" },
+  { heading = "Grid", note = "the first two buttons at the foot" },
+  { label = "Cell", serves = ["10.1.1", "10.1.6"], note = "drawing and name; in the second view also Unicode, script and category. Click the name to rename" },
+  { label = "Color Label", serves = ["10.2.1"], note = "of the glyph, or of this master only" },
+  { label = "Pale", serves = ["10.2.7", "5.1.1"], note = "empty; in a composite, only the parts not drawn yet" },
+  { label = "Red corner", serves = ["10.2.7", "9.2.3"], note = "the masters don’t match" },
+  { label = "Line across", serves = ["10.2.7", "10.1.11", "5.2.6"], note = "not exported" },
+  { label = "Padlock", serves = ["10.2.7", "1.3.8"], note = "locked" },
+  { label = "Dot", serves = ["10.2.7"], note = "changed since the last save" },
+  { label = "Note sign", serves = ["10.2.7", "4.3.2"], note = "has a note" },
+  { label = "Ring", serves = ["10.2.7", "10.2.8"], note = "to review; a reviewed glyph has no sign" },
+  { label = "Triangle", serves = ["10.2.7"], note = "something is wrong; point at it to read what" },
+  { heading = "Table", serves = ["10.2.5"], note = "the third button at the foot; every column can be shown, hidden and moved" },
+  { label = "Heading", serves = ["10.2.5"], note = "click to sort, again to reverse; drag to move the column" },
+  { label = "Cell", serves = ["10.2.5"], note = "a second click edits it; Tab goes on" },
+  { label = "Glyph columns", serves = ["10.2.5", "14.2.1"], note = "Position, Picture, Name, Unicode, Export Name, Export" },
+  { label = "Kind columns", serves = ["10.2.5"], note = "Category, Subcategory, Script, Case, Direction" },
+  { label = "Spacing columns", serves = ["10.2.5"], note = "Left, Right, Width, Left Group, Right Group" },
+  { label = "Vertical columns", serves = ["10.2.5"], note = "Top, Bottom, Height, Origin, Top Group, Bottom Group" },
+  { label = "Your columns", serves = ["10.2.5"], note = "Color, Tags, Note, Sort Name, Components, Last Changed" },
+]

@@ -1,7 +1,7 @@
 //! Overlay Fonts (M13.66): stack the matching glyphs of several open documents (the parts of a
 //! chromatic family) into one new colour font.
 //!
-//! Rows: `font.overlayFonts`, `font.overlayPreview` (`spec/inventory/90-secondary.toml`).
+//! Commands: `font.overlayFonts`, `font.overlayPreview`.
 //!
 //! `layers` lists the sources from the bottom up. Each source is one master of an open document
 //! with a colour, an opacity, an offset and a scale. Glyphs match by name; the new font has every

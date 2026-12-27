@@ -1,6 +1,6 @@
 //! Add Accent: the letters that are known to carry a mark (`glyph.markPlaces`), and giving it to them (`glyph.addMark`).
 //!
-//! Rows: `spec/inventory/09-reusing-shapes.toml` (`glyph.markPlaces`, `glyph.addMark`).
+//! Commands: `glyph.markPlaces`, `glyph.addMark`.
 //!
 //! A letter is known by its recipe ([`compose::composition_of`]): the font's glyphs, and every character Unicode builds
 //! with the mark, whether or not the font has it. The recipe also says which form of the mark the letter takes (the

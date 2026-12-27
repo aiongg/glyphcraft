@@ -2,10 +2,8 @@
 
 Field-by-field comparison of the three source formats the in-memory model must round-trip
 (`.glyphs` 2/3/4, UFO 3, designspace 5), what the available Rust crates cover, and the model shape
-we recommend. Inventory rows: `spec/inventory/30-formats.toml` (`[[format]]` ids are quoted here in
-`code`, round-trip rules as `roundtrip.*`). Commands that use these readers and writers are in
-`spec/inventory/07-import-export.toml` (`file.open`, `file.save`, `file.saveAs`, `file.exportUfo`,
-`file.importMetrics`, `file.importFeatures`, `file.importOutlines`).
+we recommend. Format ids are quoted here in `code`, round-trip rules as `roundtrip.*`. Commands that use these readers and writers are `file.open`, `file.save`, `file.saveAs`, `file.exportUfo`,
+`file.importMetrics`, `file.importFeatures` and `file.importOutlines`.
 
 Sources, dated 2026-10-07:
 
@@ -752,7 +750,7 @@ pub struct Extra(Option<Box<IndexMap<(Family, SmolStr), Value>>>);
 
 /// Custom parameters and font-info values: ordered, repeatable, can be switched off.
 pub struct Param { pub name: SmolStr, pub value: Value, pub disabled: bool, pub extra: Extra }
-pub struct Params(Vec<Param>);         // typed getters/setters are generated from the parameter inventory
+pub struct Params(Vec<Param>);         // typed getters/setters are generated from the parameter catalogue
 
 /// Glyphs `properties`: a single value or a list of localised values.
 pub struct Property { pub key: SmolStr, pub values: Vec<(LangTag, Arc<str>)>, pub extra: Extra }
@@ -1163,7 +1161,7 @@ ufo2ft for fontmake, fontc's readers), checked with the oracle harness (`docs/pl
    description; both need sample files before a reader can be specified. Do we need our own project
    file, or are projects just extra instance lists inside a `.glyphcraft` file?
 9. **FontLab VFJ.** The task assumed a documented JSON format; FontLab's help pages give no schema and
-   none was found. **Answered 2026-10-11 (`docs/plans/M13.md` § 7 question 2):** the `vfj` row is
+   none was found. **Answered 2026-10-11 (`docs/plans/M13.md` § 7 question 2):** the `vfj` format is
    dropped. FontLab exports UFO and designspace, which GlyphCraft reads.
 10. **Existing Rust writers.** Audit `glyphslib` 0.2.8 / `openstep-plist` 1.1.0 (unknown-key handling,
     byte fidelity against the reference, package writing, licence of bundled data) before deciding how
@@ -1184,5 +1182,5 @@ ufo2ft for fontmake, fontc's readers), checked with the oracle harness (`docs/pl
     `.glyphspackage` and UFO do). Should `.glyphcraft` have a directory flavour from the start?
 16. **UFO formatting defaults.** We assumed fontTools output as the canonical layout; confirm its
     indentation and attribute order on real files, since norad's default (tab) differs.
-17. **Milestones.** Variable-font export rows are placed in M9 and collection export in M12 although
+17. **Milestones.** Variable-font export work is placed in M9 and collection export in M12 although
     the general rule was "binary export in M2"; M2's title covers static fonts only. Confirm.

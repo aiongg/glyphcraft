@@ -1,5 +1,5 @@
 //! The Pixel tool (`X`, sharing its toolbar button with the Pencil): click or drag to paint
-//! pixel components on the font's grid (`[[tool]] pixel`, `spec/inventory/09-reusing-shapes.toml`).
+//! pixel components on the font's grid (tool `pixel`).
 //!
 //! The tool knows nothing of the grid: it sends the pointer positions of the gesture to
 //! `pixel.setPixels` as `stroke` with mode `paint`, and the command finds the cells they cross.

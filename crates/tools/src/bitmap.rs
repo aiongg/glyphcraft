@@ -1,5 +1,5 @@
-//! The Bitmap Glyph Editor's pixel tools (`[[tool]] bitmapPencil`, `bitmapLine`, `bitmapShift`, `bitmapRectangle`,
-//! `bitmapEllipse` in `spec/inventory/90-secondary.toml`): which pixel a point falls in, the pixels a stroke passes over, and the
+//! The Bitmap Glyph Editor's pixel tools (`bitmapPencil`, `bitmapLine`, `bitmapShift`, `bitmapRectangle`,
+//! `bitmapEllipse`): which pixel a point falls in, the pixels a stroke passes over, and the
 //! `bitmap.setPixels` parameters a stroke ends as.
 //!
 //! Positions are in strike pixels from the glyph origin, x rightwards and y upwards, as `bitmap.setPixels` counts its
@@ -55,7 +55,7 @@ impl BitmapTool {
         BitmapTool::FilledEllipse,
     ];
 
-    /// The tool's inventory id.
+    /// The tool's id.
     pub fn id(self) -> &'static str {
         match self {
             BitmapTool::Pencil => "bitmapPencil",

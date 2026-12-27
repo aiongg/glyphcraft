@@ -447,7 +447,7 @@ the ranking by speakers are the owner's decision; keep them.
 
 ## Who owns what
 
-- Your folder `places/<id>/`, with its tests, and your rows in a file of your own, `spec/inventory/19-places-<id>.toml`.
+- Your folder `places/<id>/`, with its tests.
 - **Icons** are SVG files in `assets/icons/`, on a grid of 16 units with a stroke of 1, listed in
   `crates/ui/src/icons/set.rs`, each with its row in `ASSETS.md`. A place names one by what it says (`kit::Icon`), a
   control of craft takes `icons::button("plus")` or `icons::id("lock")`. An icon shows at `size::icon()` in every place,

@@ -61,7 +61,7 @@ const ACCEPTED: &[(&str, &str, &str)] = &[
     (
         "otfautohint fontinfo",
         "no_dominant_h_v",
-        "a set without DominantH or DominantV is refused; the reference reads it and stops when it hints a glyph of the set (`spec/inventory/13-postscript-hinting.toml`)",
+        "a set without DominantH or DominantV is refused; the reference reads it and stops when it hints a glyph of the set",
     ),
 ];
 

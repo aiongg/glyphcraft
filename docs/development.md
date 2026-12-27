@@ -89,10 +89,7 @@ The first build of the desktop app compiles the windowing and GPU stack and take
 | `fmt` | `cargo fmt --all -- --check` | code is not formatted (`rustfmt.toml`: 150 columns) |
 | `clippy` | `cargo clippy --workspace --all-targets -- -D warnings` | any warning, including the no-panic lints (`unwrap`, `expect`, `panic!`, `todo!`, `unimplemented!`, `unreachable!`, indexing and slicing) |
 | `test` | `cargo nextest run --workspace`, then `cargo test --workspace --doc` | a test fails |
-| `spec` | `cargo xtask spec` | the inventory breaks a rule of `spec/README.md` |
-| `parity` | `cargo xtask parity --check` | a registered command has no inventory row; a command is engine in one place and UI in the other; `docs/parity.md` is stale |
-| `guesses` | `cargo xtask guesses --check` | a live `inferred` or `memory` command has no `guesses` entry and no `own = true`; `docs/guesses.md` is stale |
-| `observe` | `cargo xtask observe --check` | `docs/observe.md` is stale |
+| `features` | `cargo xtask features` | the feature list or `spec/status.toml` breaks a rule of `spec/README.md`: a number twice, an unknown field, a number without a status line |
 | `assets` | `cargo xtask assets` | an asset (an image anywhere in the tree, or any file under `assets/`) has no row in `ASSETS.md`; a row names a file that is gone; a compiled font is in the tree, whatever its extension |
 | `brands` | `cargo xtask brands` | user-visible text names another vendor's product |
 | `layers` | `cargo xtask layers` | a crate depends upward, a UI crate is used below L6, a crate is not registered |
@@ -108,10 +105,7 @@ tests so that it spreads over the cores (see `docs/testing.md`). `.config/nextes
 runner's settings. Because every test has its own process, a test must not rely on state another
 test left behind: no shared statics, working directory or fixed temp paths.
 
-Run a step alone with `cargo xtask <step>`. After adding or renaming a command run `cargo xtask
-parity` and commit `docs/parity.md`; after changing a row's `guesses` run `cargo xtask guesses` and
-commit `docs/guesses.md`; after changing a row's `guesses`, `observe` or `status` run `cargo xtask
-observe` and commit `docs/observe.md`.
+Run a step alone with `cargo xtask <step>`.
 
 ## Repository layout
 
@@ -122,9 +116,9 @@ ASSETS.md  NOTICE         every asset's origin and licence; third-party notices
 crates/                   libraries, by layer (docs/architecture.md)
 apps/glyphcraft            the desktop app: the window of crates/ui (docs/ui.md)
 apps/glyphcraft-cli        the command-line tool and MCP entry point
-xtask/                    the gate, the parity report, the corpus fetcher
+xtask/                    the gate, the check of the feature list, the corpus fetcher
 vendor/                   third-party crates carried with a change of ours; each has a VENDORED.md
-spec/                     the feature inventory as data
+spec/                     the feature list and the status of each feature
 docs/                     charter, architecture, decisions, the specification, guides
 docs/spec/                behaviour notes, one per source chapter or tool family
 corpus/  plan/local/  log/   git-ignored: fetched test fonts, reference screenshots, local notes
@@ -162,18 +156,16 @@ descriptions and `packaging/`. Say "the reference app" or name the feature. Mark
 are not scanned: they are where the references are named. A line that must keep a name carries a
 `brand-ok` comment with the reason.
 
-## Working with the inventory
+## Working with the feature list
 
 ```sh
-grep -n 'id = "kerning\.' spec/inventory/*.toml          # the rows of an area
-cargo xtask spec                                         # check the files
-cargo xtask parity                                       # regenerate docs/parity.md
+grep -n '^id = "6\.1' spec/features/*.toml               # the features of a sub-group
+grep '^"6\.1' spec/status.toml                           # what is built of them
+cargo xtask features                                     # check both
 ```
 
-Rows are TOML blocks separated by blank lines; edit them by hand. One file per source chapter, so
-parallel agents do not collide. When you change behaviour, change the row's `summary` and
-`status`; when you confirm a row against the running reference app, on our own fonts or in a
-public tutorial video, set `status = "observed"` and name the video in `notes`.
+One file per area, edited by hand; `spec/README.md` explains the fields. When you build or change a
+feature, change its line in `spec/status.toml` in the same change.
 
 ## Driving the app
 
@@ -194,8 +186,7 @@ Without a display (CI, a container), the app runs on a virtual one:
 
 ## Parallel agents
 
-`docs/execution-plan.md` § 5. In short: your own `CARGO_TARGET_DIR`, your own crates and inventory
-files, new commands in new modules, atomic manifest writes, clean up your target directory.
+`docs/execution-plan.md` § 5. In short: your own `CARGO_TARGET_DIR`, your own crates, new commands in new modules, atomic manifest writes, clean up your target directory.
 
 ## Not here yet
 

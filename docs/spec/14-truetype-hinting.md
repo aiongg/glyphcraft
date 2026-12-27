@@ -1,9 +1,9 @@
 # TrueType hinting
 
-Behaviour notes for `spec/inventory/14-truetype-hinting.toml`.
+Behaviour notes on TrueType hinting.
 Sources: Glyphs 4 Handbook, chapter "TrueType Hinting", and its custom-parameter appendix for the
 TTFAutohint options; defaults the handbook leaves out come from the help text of the ttfautohint
-program, run as a black box. Row ids are given in `code`.
+program, run as a black box. Ids are given in `code`.
 
 ## 1. Model
 
@@ -300,8 +300,7 @@ Rows: `hinting.tt.export.*`, `hinting.tt.variable.*`, `hinting.tt.import.glyphPr
 
 ## Open questions
 
-Answers from the M10 planning pass (`docs/plans/M10.md` § 3); "guess" means a choice of ours
-recorded in the row's `guesses`, to be checked in the reference app (§ 8 of the plan).
+Answers from the M10 planning pass (`docs/plans/M10.md` § 3); "guess" means a choice of ours to be checked in the reference app (§ 8 of the plan).
 
 1. Tool shortcut and toolbar position of the TrueType Instructor; how node selection works in it
    (rectangle, Shift, Select All).
@@ -348,8 +347,7 @@ recorded in the row's `guesses`, to be checked in the reference app (§ 8 of the
     dictionary from maximum PPM to flag bits (fontc's test source `WghtVarGasp.glyphs`: 8 → 10,
     20 → 7, 65535 → 15), so the behaviour per range is editable; fontc writes them into a version 1
     table. Without the parameter a hinted font gets the handbook's thresholds 8 and 20 with
-    DOGRAY + SYMMETRIC_SMOOTHING, GRIDFIT + SYMMETRIC_GRIDFIT and all four bits (guess on
-    `hinting.tt.gasp.flagMapping`).
+    DOGRAY + SYMMETRIC_SMOOTHING, GRIDFIT + SYMMETRIC_GRIDFIT and all four bits (a guess).
 13. How imported per-glyph instructions are stored and shown, and whether editor instructions and
     imported assembly can coexist in one font.
     **Answer (guess):** per layer, as assembly text with an outline fingerprint; they coexist in

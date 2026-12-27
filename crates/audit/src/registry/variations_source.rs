@@ -49,7 +49,7 @@ const FIX_MATCH: Option<FixSpec> = Some(FixSpec {
     description: "Put the shapes and first nodes of every master in the order of the one the glyph starts from. No node is added or moved; offered where the outlines match then.",
 });
 
-/// The source-scope variation checks, in the order of the inventory.
+/// The source-scope variation checks, in a fixed order.
 pub(super) const CHECKS: &[CheckSpec] = &[
     CheckSpec {
         id: "check.variations.glyphMissingInMaster",

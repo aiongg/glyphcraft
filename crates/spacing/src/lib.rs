@@ -1,8 +1,7 @@
 //! GlyphCraft spacing (L2): metrics keys, sidebearings, the out-of-sync scan, linked metrics and
 //! kerning.
 //! Pure functions over a [`glyphcraft_model::Font`]; no I/O. Behaviour notes:
-//! `docs/spec/08-spacing-kerning.md` § 2; rows `metricsKey.*` in
-//! `spec/inventory/08-spacing-kerning.toml`.
+//! `docs/spec/08-spacing-kerning.md` § 2.
 //!
 //! # Metrics keys ([`keys`])
 //! A key is the text a sidebearing or width field holds instead of a number. [`parse_field`]

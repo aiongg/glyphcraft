@@ -1,6 +1,5 @@
 //! PFM (Printer Font Metrics): the binary metrics file Windows used beside a Type 1 font. Read
-//! only, for its pair-kerning table, its character set and its widths. Row `pfm` in
-//! `spec/inventory/30-formats.toml`.
+//! only, for its pair-kerning table, its character set and its widths. Format id: `pfm`.
 //!
 //! Layout, from the Windows 3.1 Device Development Kit (Printer Drivers, chapter 2 "Printer Font
 //! Metrics (PFM) Files", chapter 4 for PostScript fonts). Every number is little-endian.

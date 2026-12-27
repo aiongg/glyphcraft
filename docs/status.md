@@ -2,7 +2,9 @@
 
 The short note the next session reads first. Keep it current; sessions end without warning.
 
-_Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 rounds 1 to 17 landed. Gate: fmt, clippy, spec, parity, layers, brands, assets, wasm and doctests pass; tests: 9,165 of 9,165 passed in the full run (59 skipped); the last commits, in the window and xtask, passed those crates' 866 tests. Generated docs are current._
+_The features are listed in `spec/features/*.toml`; `spec/status.toml` says what is built of each, and `cargo xtask features` checks both._
+
+_Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 rounds 1 to 17 landed. Gate: fmt, clippy, layers, brands, assets, wasm and doctests pass; tests: 9,165 of 9,165 passed in the full run (59 skipped); the last commits, in the window and xtask, passed those crates' 866 tests. Generated docs are current._
 
 ## State of the tree
 
@@ -152,11 +154,10 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
   - Open points are in `.thoughts/plan36/fix-queue.txt`. Two of them: a full-colour layer that is not a master layer comes
     back from a UFO as one layer per fill (the save says so), and a proof of a variable font between its masters draws
     coordinates in whole units.
-  - Next: the doc packages and a regrade of ROADMAP's parity table.
   - Batch 1a (30 branches: H4.io.1 … H7.open.3): one compile error, two clippy groups, a TOML row three lanes edited, and 20
     tests the lanes had not run (fixtures and expectations) fixed; H5.test.7's planAvar test ignored with a fix-queue line.
-    Registration files (`cmd/mod.rs`, the engine test mod list, `command_ids.txt`, inventory TOMLs) merge as a union
-    (`.git/info/attributes`); a row two lanes edited comes out with its key twice, which the TOML parser reports.
+    Registration files (`cmd/mod.rs`, the engine test mod list, `command_ids.txt`) merge as a union
+    (`.git/info/attributes`).
   - X.integ2 (cycle 2, through master fcaab92, 103 more packages): `glyphcraft-net` builds for the browser without its HTTPS
     client; the Draw tool passes the curve type of the path it continues to path.addPath (H4.draw.1 had turned its cubic
     pieces quadratic); a format 3 designspace without `<axes>` keeps its locations on save (H5.ds.1);
@@ -315,7 +316,7 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
   parameter (on the window's thread, under `guard::catch_panic`). Tests (pass): engine `feature_compile`
   `an_instance_compile_reports_a_broken_replace_feature_at_its_parameter`; ui `tabs_tests`
   `a_feature_parameter_is_coloured_and_shows_its_compile_problem`. Left: completion in the parameter field, the
-  instance compile on a worker, the parameter rows of the six parameters in `spec/inventory` (only
+  instance compile on a worker, the entries of the six parameters in `crates/fontinfo` (only
   `fontInfo.features.exportSpecific` and `font.features.compile` describe M8.31).
 
 - **Where M8.27 stands.** Built (integrated with X.integ167 to X.integ174). Engine: `cmd/features_find.rs` with
@@ -796,8 +797,7 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
 - **Where UI.49 and UI.50 stand.** Merged on `master` and pushed; the gate (`cargo xtask ci`) is green with 4,808
   tests (the removed window's tests went with it). The desktop app is the package and binary `glyphcraft` in
   `apps/glyphcraft`, on egui and eframe 0.37; it starts, answers `engine.execute` on the control channel, and keeps
-  running when the file named on the command line does not exist (checked headless under Xvfb). Parity reads the
-  window's shell commands; keys the window takes in one place only (Escape in the edit view, the Instructor's keys,
+  running when the file named on the command line does not exist (checked headless under Xvfb). Keys the window takes in one place only (Escape in the edit view, the Instructor's keys,
   the Kerning list's Up and Down, Cmd+1, Cmd+Alt+2) are listed in `shell::commands::SCOPED_KEYS`. 997 of 1056
   commands were live at that merge.
 - **Where the seventeenth and eighteenth batches stand.** Every branch is merged on `master` and pushed; the gate (`cargo xtask ci`) is green
@@ -849,12 +849,8 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
 - **The window.** `apps/glyphcraft` on `crates/ui`, built on the Craft suite's craft framework (pinned at
   `8f2543c6`, craft-libs main; egui 0.37 from the suite's fork). Its parts have headless tests only, and none has been tried in the
   running window. Conventions for writing it are in `docs/ui.md`. UI.49 (on `w-UI.49`, not yet built) removes
-  `crates/ui-egui`, its desktop app and the vendored egui-winit 0.36, and points `cargo xtask parity` at the
-  window's shell commands.
-- 1,087 of the 1,113 inventory commands exist (`docs/parity.md`). Per milestone: M0 to M12 are all live; M13 203 of 210,
-  M14 20 of 35, the fidelity pass 0 of 4. The inventory has 3,901 rows. Feature parity is about 38% (ROADMAP.md › Parity
-  estimate; 38.4, was 37.2), graded on the egui window and on engine and CLI behaviour; the window's parts are not
-  regraded yet. 3,610 guesses on 1,824 rows are listed in `docs/guesses.md`; `docs/observe.md` lists 1,678 rows. CLI option coverage: 709 of
+  `crates/ui-egui`, its desktop app and the vendored egui-winit 0.36.
+- CLI option coverage: 709 of
   753 reference options present, 55 more refused with a reason (`docs/cli-options.md`).
 - Packages built (done of total, counted from commit subjects; the totals include the depth packages that carry a
   new number): M6 21 of 26, M7 21 of 24, M8 27 of 36, M9 30 of 40, M10 35 of 42, M11 20 of 22, M12 77 of 87, M13 66
@@ -1515,9 +1511,7 @@ derive from the reference app's privately shared source. Propagation was then wr
 handbook and the oracles' outputs by agents that read neither file; M6.1's agent saw one line of
 glyphsLib's propagation code in a crash traceback and used only the fact that it crashes.
 
-Checks for the reference app: `cargo xtask observe` writes `docs/observe.md`, every row the
-running app could settle (1,017 rows), built milestones first, grouped by place in the app. Rows
-take optional `observe = […]` steps; `observe --check` is a gate step. `cargo xtask testfonts`
+Checks for the reference app: `cargo xtask testfonts`
 writes 45 synthetic `.glyphs` fonts for those checks into the git-ignored `plan/local/testfonts/`.
 
 Open items from M5 (the owner accepted M5 with the speed misses):
@@ -1652,14 +1646,8 @@ atomic failure; WebAssembly plug-ins and no Python; no compiled fonts in the rep
 - **`ui.screenshot` misses floating windows.** It captures the main window only. craft answers a capture of a floating
   window's viewport; compositing those into the image is not built.
 
-- **The inventory is unreviewed line by line.** It passed mechanical checks and one sample audit
-  (209 handbook rows re-read by a second reader: 1 wrong, 14 imprecise, all corrected; patterns in
-  `docs/spec/README.md`). Duplicated meaning across files is likely (open decision D2 lists known
-  pairs).
-- **6 rows are from memory** (`docs/parity.md` › By source): 3 in `00-…`, 2 in `90-…` and 1 in
-  `07-…`. Verify or drop them before implementing.
-- **The reference app has not been run.** 62 rows are `observed`: 57 compiled-output rows
-  checked against fontc, fontmake and makeotf, and 5 editor rows confirmed by public tutorial videos.
+- **The reference app has not been run.** Compiled output is checked against fontc, fontmake and makeotf, and 5 editor behaviours are
+  confirmed by public tutorial videos.
   About 450 open questions are listed at the ends of the notes.
 - **No M3 behaviour has been compared with the reference app.** Tools, panels and dialogs
   follow the handbook; 5 editor rows are confirmed by tutorial videos.

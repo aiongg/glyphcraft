@@ -8,10 +8,6 @@ Expressions, URL Scheme, Custom Feature Code Snippets and Automatic Feature Gene
 `Feature_Parser_Notes.md` (Apache-2.0). Compiler reference: fea-rs in `fontc` (MIT OR Apache-2.0),
 README, grammar and test data.
 
-Inventory: `spec/inventory/12-feature-code.toml` (editor additions, tokens, extensions, automatic
-features, text tokens, regex, URL scheme, snippets) and `spec/inventory/12b-feature-language.toml`
-(one `fea.*` row per language construct).
-
 The Features tab and its commands are specified in `docs/spec/06-font-info.md`
 (`fontInfo.features`, `font.features.*`). This document covers what the code means and how it is
 turned into compiler input.
@@ -45,7 +41,7 @@ see what the compiler receives. Source maps from expanded text back to entry off
 for step 8 because steps 3-5 change line and column positions.
 
 Edit View uses the same pipeline for the current master after `font.features.compile`
-(`features.menuNeedsCompile`, `features.previewScope` in the Edit View inventory).
+(`features.menuNeedsCompile`, `features.previewScope` in the Edit View notes).
 
 Previews and checks run step 2 as an export does: not for a UFO or designspace, and not where Update Features or
 DisableAllAutomaticBehaviour turns it off. So a glyph renamed after the last Update breaks nothing in the editor that
@@ -68,7 +64,7 @@ every path component, which the standard library does not provide.
 
 ## 2. Editor additions
 
-Beyond the rows in `06-font-info`:
+Beyond what `06-font-info` describes:
 
 | Item | Id | Behaviour |
 |---|---|---|
@@ -341,7 +337,7 @@ and never appear in the Features tab (`fontInfo.features.implicit`). Rows: `auto
   compilers do (`implicit.markerMissing`).
 - kern: kerning groups appear as `@MMK_L_<group>` (glyph on the left of the pair) and
   `@MMK_R_<group>` (glyph on the right); contextual kerning goes into an explicit kern feature
-  (rows in `08-spacing-kerning`).
+  (see `08-spacing-kerning`).
 - mark / mkmk: anchors `name` on bases and `_name` on marks; marks with both feed mkmk. Marks are
   exported with zero advance (`implicit.markZeroWidth`). ccmp is generated alongside when dotless
   forms exist (`anchors.ccmpAlongsideMark`), and unlike mark it is listed in the tab. GlyphCraft's takes
@@ -457,7 +453,7 @@ with glyphs of an Indic script the Indic generators serve also gets that script'
 `gjr2`, `ory2`, `tml2`, `tel2`, `knd2`, `mlm2`) with its `locl` languages, then the older tag's
 `dflt` line (`deva`…). Without them a shaper falls back to `DFLT` and skips its Indic engine, so
 none of the Indic features apply. The tag order is that of fontTools' `ot_tags_from_script`; the
-reference's own output for Indic fonts is unconfirmed (a guess in the row).
+reference's own output for Indic fonts is unconfirmed (a guess).
 
 A joining script needs its tag for the same reason: under `DFLT` alone a shaper gives only Arabic
 its positional forms. So a font with an `.init`, `.medi`, `.med2`, `.fina`, `.fin2` or `.fin3` form
@@ -465,7 +461,7 @@ of a letter gets the group of the letter's script, with its `locl` languages: `s
 `mong`, `mand`, `adlm`, `chrs`, `mani`, `ougr`, `phag`, `phlp`, `rohg` or `sogd`. The script is that
 of the letter's code point, else the glyph's effective script, else the one its name spells. These
 groups and the Indic ones stand in the order of the first glyph that calls for each. Arabic gets no
-line. This too is a guess in the row.
+line. This too is a guess.
 
 Hebrew needs its tag for `GPOS`: a shaper ignores the whole table for Hebrew text when it has no
 `hebr` record, so a font with Hebrew letters gets the `hebr` group, with its `locl` languages, in the
@@ -485,7 +481,7 @@ both lines. The kern writer itself says which scripts these are (`crates/feature
 it runs on the kerning of every master with the `GSUB` of the merged code, which tells the script of
 a glyph without a code point (`beh-ar.init`, `a.sc`); when that code does not compile, there are no
 such groups. A script no encoded glyph belongs to alone comes last, in tag order. Without kerning, or
-without attachment, the prefix stays as in the reference's stored output. This is a guess in the row.
+without attachment, the prefix stays as in the reference's stored output. This is a guess.
 
 Code written by hand is left as it is; `check.layout.scriptWithoutLanguageSystem` reports a font that
 loses marks or kerning by it: one with Hebrew letters that has no `hebr` record, or one whose code
@@ -572,7 +568,7 @@ glyphcraft://show/?path=/abs/One.glyphcraft&glyph=A&layer=<id>&layer=<id>&glyph=
 
 ## 13. The feature-file language in brief
 
-Full rows: `spec/inventory/12b-feature-language.toml`. Section numbers refer to the AFDKO
+Section numbers refer to the AFDKO
 specification v1.27.
 
 - **Lexical** (§2): `#` comments; free white space; `;` ends statements; glyph names (63 chars,
@@ -909,7 +905,7 @@ rules that can never match. None of these changes a table.
 
 Our own design; no reference app documents it. The code stays the only store of the rules: they are
 read from it and written into it, so features made by hand, in another app and in the window are the
-same thing. Rows: `spec/inventory/23-feature-rules.toml`; code: `crates/features/src/rules/`.
+same thing. Code: `crates/features/src/rules/`.
 
 ### Reading (`font.features.rules`)
 
@@ -1063,7 +1059,7 @@ Editor
    checkbox is cleared?
    **Decision:** the editor is read-only while Generate Feature Automatically is on, as the handbook
    has the user untick the box before editing; `font.features.setCode` refuses an automatic entry
-   (guess on that row).
+   (a guess).
 3. Which errors carry a Fix, and what do the fixes do?
    **Decision:** three fixes of ours: a glyph name that differs from an existing one only in case,
    a missing semicolon at the end of a statement, and a class used before it is defined (move the
@@ -1096,7 +1092,7 @@ Tokens
    **Answered from glyphsLib:** non-exporting glyphs are left out; glyph order.
 8. Which glyph property paths exist beyond metrics and anchors; rounding of arithmetic results;
    division by zero.
-   **Decision:** only metrics and anchors (guess on `token.glyphProperty.layerChoice`). Results are
+   **Decision:** only metrics and anchors (a guess). Results are
    rounded half away from zero to an integer, as fea-rs rounds (glyphsLib truncates); division by
    zero is a compile error at the token.
 9. May a number-value expression contain a second number value, and may it start with a literal?
@@ -1121,7 +1117,7 @@ Extensions
    does) and static targets keep it strict.
 13. Are `#else`, nesting or symbols other than VARIABLE accepted?
    **Decision for the static half built in M8:** no; another symbol or `#else` is an error at the
-   directive. The rows stay M9 (`featureCode.ifdefOtherSymbols`).
+   directive. The rest stays M9 (`featureCode.ifdefOtherSymbols`).
 14. Does `standalone` work on lookups in prefixes only as a no-op, and can a standalone lookup be
     called before its definition?
    **Decision:** a no-op in prefixes (handbook); calling a lookup before its definition is an
@@ -1134,7 +1130,7 @@ Automatic features
     languagesystem list.
    **Partly answered from the corpus** (the reference's stored output in 27 sources): case, sups,
     subs, sinf, numr, dnom, tnum, pnum, ssNN, liga, dlig, frac (fallback), ordn, aalt, locl,
-    ccmp and the Languagesystems prefix; each finding is in its row's `notes`. The other † rows
+    ccmp and the Languagesystems prefix. The other † rows
     carry a guess and a check in `docs/plans/M8.md` § 8.
 17. The complete list of automatic classes and of scripts routed to dist, abvm and blwm.
    **Partly answered:** automatic classes in the corpus are Uppercase, Lowercase, AllLetters and
@@ -1142,9 +1138,9 @@ Automatic features
 18. Precedence when a ligature qualifies for several ligature features, and how liga's default list
     interacts with `.liga`, `.dlig` suffixes.
    **Decision:** the order liga list or `.liga`, then `.dlig`, then hlig, then rlig, then dlig
-   (guess on `autoFeature.generalRule`).
+   (a guess).
 19. Whether `.quartwidth` is recognised besides the handbook's `.qartwidth`.
-   **Decision:** both are recognised (guess on `autoFeature.qwid`).
+   **Decision:** both are recognised (a guess).
 20. Behaviour of an explicit kern or mark feature without a `# Automatic Code` line.
    **Answered from the oracles** (`implicit.markerMissing`): kern gets the generated code after its
     own; the mark family gets none.

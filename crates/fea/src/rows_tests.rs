@@ -1,5 +1,5 @@
-//! One test per `fea.*` row of `spec/inventory/12b-feature-language.toml`, with code from the
-//! row's section of the feature file specification, plus the guards of `check.rs`,
+//! One test per `fea.*` construct, with code from the
+//! construct's section of the feature file specification, plus the guards of `check.rs`,
 //! `resolve.rs` and `provider.rs` and the hostile inputs of `docs/plans/M8.md` § 5. A test
 //! whose name ends in `_gap` pins a construct that is not supported: it must fail with a
 //! message, never panic.

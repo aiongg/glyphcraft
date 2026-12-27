@@ -1,7 +1,7 @@
-//! Variable-font table checks (M12.54): the binary-scope `check.variations.*` rows. Each runner
+//! Variable-font table checks (M12.54): the binary-scope `check.variations.*` checks. Each runner
 //! reads one compiled font through read-fonts (and skrifa where outlines or advances at a
-//! location are needed) and follows the FontBakery check its inventory row names. The rules are
-//! re-implemented from FontBakery's check sources (Apache-2.0, see `NOTICE`); the messages are
+//! location are needed) and follows the FontBakery check `data/reference_ids.txt` lists for it. The
+//! rules are re-implemented from FontBakery's check sources (Apache-2.0, see `NOTICE`); the messages are
 //! ours.
 //!
 //! A runner whose table is absent or unreadable records itself as skipped with the reason; the

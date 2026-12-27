@@ -4,23 +4,11 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::collections::BTreeSet;
-use std::path::Path;
 
 use glyphcraft_engine::shortcuts::{Chord, WindowCommand};
-use glyphcraft_engine::window_commands::{WINDOW_COMMANDS, find};
+use glyphcraft_engine::window_commands::WINDOW_COMMANDS;
 use glyphcraft_engine::{Session, find_command};
 use serde_json::{Value, json};
-
-/// Menu commands the inventory specifies for the window that no window has yet; a row moves out of here with its code.
-const NOT_BUILT: &[&str] = &[
-    "app.openPreferencesEditor",
-    "app.quickHelp",
-    "edit.emojiAndSymbols",
-    "edit.moreInfo",
-    "glyphDataEditor.show",
-    "sourceDiff.show",
-    "view.showOutlineErrors",
-];
 
 fn query(s: &mut Session, id: &str, params: Value) -> Value {
     s.query(id, &params).unwrap_or_else(|e| panic!("{id} {params}: {e}"))
@@ -36,43 +24,6 @@ fn all_rows(bar: &Value) -> Vec<Value> {
 
 fn row(bar: &Value, command: &str) -> Value {
     all_rows(bar).into_iter().find(|r| r["command"] == command).unwrap_or_else(|| panic!("{command} has a row"))
-}
-
-/// The `kind = "ui"` command rows of `spec/inventory/*.toml`.
-fn inventory() -> Vec<toml::Table> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/inventory");
-    let mut out = Vec::new();
-    for entry in std::fs::read_dir(dir).unwrap() {
-        let path = entry.unwrap().path();
-        if path.extension().is_none_or(|e| e != "toml") {
-            continue;
-        }
-        let file: toml::Table = std::fs::read_to_string(&path).unwrap().parse().unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        let rows = file.get("command").and_then(|c| c.as_array()).cloned().unwrap_or_default();
-        out.extend(rows.into_iter().filter_map(|r| r.as_table().cloned()).filter(|r| r.get("kind").and_then(|k| k.as_str()) == Some("ui")));
-    }
-    out
-}
-
-/// The table says of each command what its inventory row says, and holds every window command with a menu row.
-#[test]
-fn the_table_agrees_with_the_inventory() {
-    let rows = inventory();
-    let text = |row: &toml::Table, key: &str| row.get(key).and_then(|v| v.as_str()).unwrap_or_default().to_string();
-    for c in WINDOW_COMMANDS {
-        let row = rows.iter().find(|r| text(r, "id") == c.id).unwrap_or_else(|| panic!("{} has a ui row", c.id));
-        let menu: Vec<&str> = row.get("menu").and_then(|m| m.as_array()).into_iter().flatten().filter_map(|m| m.as_str()).collect();
-        assert_eq!((text(row, "label").as_str(), menu.as_slice()), (c.label, c.menu), "{}", c.id);
-        assert_eq!((text(row, "shortcut").as_str(), text(row, "when").as_str()), (c.shortcut.unwrap_or(""), c.when.unwrap_or("")), "{}", c.id);
-    }
-    // Reset Layout belongs to one toolkit's docking.
-    let missing: BTreeSet<String> = rows
-        .iter()
-        .filter(|r| r.get("menu").and_then(|m| m.as_array()).is_some_and(|m| !m.is_empty()))
-        .map(|r| text(r, "id"))
-        .filter(|id| id != "window.resetLayout" && find(id).is_none())
-        .collect();
-    assert_eq!(missing.iter().map(String::as_str).collect::<Vec<_>>(), NOT_BUILT);
 }
 
 #[test]

@@ -3,8 +3,7 @@
 //! the combinations a group pair covers (`kerning.groupsEditor`), and the Pairs & Phrases work list
 //! with stored values and an auto-kerning proposal (`kerning.reviewRows`), each in any writing
 //! direction, and the step to the next member of a group (`kerning.nextGroupMember`). Behaviour notes:
-//! `docs/spec/90-secondary-references.md` and the rows of
-//! `spec/inventory/90-secondary.toml`.
+//! `docs/spec/90-secondary-references.md`.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 

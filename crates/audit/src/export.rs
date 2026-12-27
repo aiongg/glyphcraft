@@ -8,8 +8,7 @@
 //! typographic families, which values collapse to one line when every face agrees, how each list
 //! is sorted, and the PANOSE value names. Its menu name report is the one its code prints for
 //! `-rn`, its metrics report the one for `-rm` (its help text swaps the two). Where it reads a
-//! record or a table incorrectly the reports here read it as the OpenType specification says;
-//! each such difference is listed on the rows in `spec/inventory/21-qa-checks.toml`.
+//! record or a table incorrectly the reports here read it as the OpenType specification says.
 //!
 //! Everything here reads bytes it is given and never fails on them: an unreadable table leaves
 //! its values out, and the layout walk stops at [`MAX_LAYOUT_ENTRIES`],

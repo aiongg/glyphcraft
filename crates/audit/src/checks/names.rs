@@ -1,4 +1,4 @@
-//! Name table checks (M12.50): the `check.names.*` rows of `spec/inventory/21-qa-checks.toml`.
+//! Name table checks (M12.50), `check.names.*`.
 //! Every runner reads one compiled font ([`BinaryCtx`]). The rules follow FontBakery's name
 //! checks and comparefamily's single-face tests 1 to 6, 8, 20 and 21 (both Apache-2.0); each
 //! runner names the reference rule it follows.

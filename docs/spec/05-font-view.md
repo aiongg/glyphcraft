@@ -5,10 +5,9 @@ copyright Georg Seifert; its README carries the Adobe Glyph List's BSD-3-Clause 
 (BSD-3-Clause); fontc `glyphs-reader/src/glyphdata.rs` (Apache-2.0); GlyphsSDK file-format notes.
 The M4 planning pass (2026-10-10) added the reference's written tutorials at glyphsapp.com/learn:
 "Adding glyphs to your font", "Alter the glyph order in Font view", "Custom sidebar entries in Font
-View", "Getting your glyph names right" and "Roll your own glyph data". Rows:
-`spec/inventory/05-font-view.toml`. Date: 2026-10-07, open questions answered 2026-10-10.
+View", "Getting your glyph names right" and "Roll your own glyph data". Date: 2026-10-07, open questions answered 2026-10-10.
 
-Ids in `code` are command ids unless marked as a panel or behaviour row.
+Ids in `code` are command ids unless marked as a panel or behaviour.
 
 ## 1. The view
 
@@ -70,8 +69,7 @@ Editing headless: `fontView.cellEditor` says whether a cell is a field, a pop-up
 or a check box for a set of glyphs; `fontView.setCell` runs the command the cell runs on all of
 them in one undo step; `fontView.nextCell` names the cell Tab, Shift+Tab or Return moves to.
 
-The chapter says every glyph property has a column but does not enumerate the rest (behaviour row
-`fontView.column.otherProperties`).
+The chapter says every glyph property has a column but does not enumerate the rest (behaviour `fontView.column.otherProperties`).
 
 *Last Changed* is rewritten on every edit of a glyph unless the font carries the parameter
 *Write lastChange* set to off. We must honour that flag so files under version control do not churn.
@@ -414,7 +412,7 @@ Feature code follows a rename only on request: `updateFeatureCode` on `glyph.ren
 
 ### 4.3 Naming rules
 
-Validity (`font.validateGlyphNames`; behaviour rows `glyphName.*`):
+Validity (`font.validateGlyphNames`; behaviours `glyphName.*`):
 
 - Allowed characters: `A–Z a–z 0–9 _ - .` and nothing else: no white space, no non-ASCII.
 - The first character is a letter; only non-exporting glyphs (usually `_…`) and `.notdef` are
@@ -464,7 +462,7 @@ Copying names: `glyph.copyGlyphNames` with a `format`:
 
 Nice names are for people; exported fonts carry production names that follow the Adobe Glyph List
 conventions so that text can be recovered from glyph names. For each exported glyph
-(`glyphData.productionName`; behaviour rows `export.productionName*`):
+(`glyphData.productionName`; behaviours `export.productionName*`):
 
 1. The glyph's own production-name override, if set.
 2. Else the record found by §4.2: its `production` attribute. A record without one exports under
@@ -748,7 +746,7 @@ gives it.
 ## 8. Images
 
 - Drop an image file on a cell: placed on that glyph's active layer.
-- `glyph.addImage` (Glyph → Add Image…, defined in the Edit View inventory) with one file: placed
+- `glyph.addImage` (Glyph → Add Image…, defined in the Edit View notes) with one file: placed
   on the selected glyph.
 - With several files: each file goes to the glyph whose name equals the file name without
   extension (`Thorn.png` → `Thorn`), on the current master's layer.
@@ -759,8 +757,7 @@ gives it.
 ## Open questions
 
 Answers from the M4 planning pass (2026-10-10). "Source" answers come from the handbook or a
-written tutorial and are documented, not yet observed. "Ours" answers are best guesses, recorded in
-the named row's `guesses`; an observation settles them. Questions marked ▶ are worth a tutorial
+written tutorial and are documented, not yet observed. "Ours" answers are best guesses; an observation settles them. Questions marked ▶ are worth a tutorial
 video (`docs/plans/M4.md` § 7).
 
 GlyphCraft does what every answer below says (M4, `docs/plans/M4.md` § 5 › Results). Still open:
@@ -768,9 +765,8 @@ the decomposition, anchor and mark data of question 1 (M6), the full Selection I
 question 15, question 16 (M6) and question 20 (M11).
 
 M4.20 (2026-11-25) read the reference's tutorials, release notes ("What's new in Glyphs",
-updates.glyphsapp.com), scripting documentation (docu.glyphsapp.com) and forum answers for every row
-with guesses. What they settle is in the rows' `notes` with the source; questions 21 to 25 list where
-GlyphCraft differs. Every guess left that the reference could settle has a step in `observe`.
+updates.glyphsapp.com), scripting documentation (docu.glyphsapp.com) and forum answers for every guess. Questions 21 to 25 list where
+GlyphCraft differs.
 
 1. **Database fields not in the public data.** `sortName`, `sortNameKeep`, `decompose`, `anchors`
    and `accents` exist as columns but ship with no values in GlyphsInfo. What does the reference
@@ -831,7 +827,7 @@ GlyphCraft differs. Every guess left that the reference could settle has a step 
     Glyph Properties section (handbook). Ours: all shown by default; editable where a set command
     exists (`fontView.column.otherProperties`).
 15. **Inspector and Selection Info fields.** ▶ **Answered for M4 (ours):** case and direction are
-    edited in Selection Info and List View; the badge corners are in the cell rows' `guesses`.
+    edited in Selection Info and List View; the badge corners are guesses.
     The full Selection Info layout stays open.
 16. **Components cell syntax** in List View. **Answered for M6 (ours):** names separated by a
     comma and a space; an added name appends a component, a removed name deletes the last one of
@@ -841,7 +837,7 @@ GlyphCraft differs. Every guess left that the reference could settle has a step 
 18. **Paste Special pairing.** ▶ **Answered for M4 (ours):** copy order against the targets'
     glyph order; *Content of Active Layer* writes the shown master's layer (`edit.pasteSpecial`).
 19. **`glyphOrder` gaps.** **Answered (source):** glyphs the parameter does not name follow in the
-    default order (`glyphOrder` parameter row). `.notdef` follows the same rule in Font View; export
+    default order (`glyphOrder` parameter). `.notdef` follows the same rule in Font View; export
     still moves it to glyph 0.
 20. **Batch image import.** ▶ **Answered for M11 (handbook, ours):** file names without extension
     match glyph names exactly, case included; each image goes on the current master's layer;
@@ -866,7 +862,7 @@ GlyphCraft differs. Every guess left that the reference could settle has a step 
 24. **The user's glyph data files.** **Answered (tutorial, release notes):** the user's Info folder
     and, from build 3837, a system-wide one are read. The hosts read `GlyphData*.xml` and
     `Groups*.plist` in both at launch (`Session::load_info`, `glyphData.customFile`).
-25. **Features of the release notes without a row.** *Built headless:* the rules Metrics Keys Invalid and
+25. **Further features of the release notes.** *Built headless:* the rules Metrics Keys Invalid and
     Has Background Image (`smartFilter.rule.metricsKeysInvalid`, `smartFilter.rule.hasBackgroundImage`),
     the seventh Copy Glyph Names format (`productionNames`) and `glyph.rename {dryRun}` for the
     dialog about uses of a renamed glyph, single characters in a list filter

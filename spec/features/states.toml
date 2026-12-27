@@ -1,0 +1,185 @@
+number = 24
+area = "States"
+intro = "What the window shows besides the normal case."
+
+[[group]]
+number = "24"
+title = "States"
+
+[[group.f]]
+id = "24.1"
+name = "No font open"
+what = "The start screen. The menus work; what needs a font is gray."
+when = "v1"
+ref = "Glyphs"
+serves = ["14.1.1", "14.1.2"]
+rows = [
+  { label = "New Font", serves = ["14.1.1"], note = "the same as ⌘N" },
+  { label = "Open…", serves = ["14.1.2"] },
+  { label = "Recent fonts", serves = ["14.1.2"], note = "with picture, name and time" },
+]
+
+[[group.f]]
+id = "24.2"
+name = "New, empty font"
+what = "The Glyphs view, all cells pale."
+when = "v1"
+ref = "Glyphs"
+serves = ["14.1.1"]
+rows = [
+  { label = "Font name", serves = ["14.1.1"], note = "*Untitled*" },
+  { label = "Tabs", serves = ["11.9", "10.1.1"], note = "only *Glyphs*; the first glyph you open, or ⌘T, makes the next one" },
+]
+
+[[group.f]]
+id = "24.3"
+name = "Empty letter"
+what = "A box 600 wide with the pale letter in it, until you draw."
+when = "v1"
+ref = "Glyphs"
+serves = ["1.1.6"]
+rows = [
+  { label = "Control Bar", serves = ["1.1.6"], note = "width 600, both sides empty" },
+  { label = "Layers", serves = ["4.1.4"], note = "the masters, no shapes" },
+]
+
+[[group.f]]
+id = "24.4"
+name = "Tab without a letter"
+what = "One empty line with the text cursor in it."
+when = "v1"
+ref = "ours"
+serves = ["1.1.6", "11.9"]
+details = [
+  "Only here are tools gray.",
+]
+rows = [
+  { label = "Line", serves = ["11.1"], note = "*Type, or double-click a glyph at the left*" },
+  { label = "Tools", serves = ["1.1.6"], note = "Text, Hand and Zoom work, the others are gray" },
+  { label = "Control Bar", serves = ["6.1.1"], note = "gray" },
+  { label = "Properties", serves = ["11.1"], note = "the line: size and master" },
+]
+
+[[group.f]]
+id = "24.5"
+name = "Nothing selected"
+what = "Left half of the bar: the letter. Right half: what the tool needs, otherwise gray."
+when = "v1"
+ref = "Glyphs"
+serves = ["6.1.1", "4.3.2"]
+rows = [
+  { label = "Properties", serves = ["4.3.2"], note = "the glyph: Unicode, tags, note" },
+  { label = "Transform", serves = ["2.2.1"], note = "works on the whole letter" },
+]
+
+[[group.f]]
+id = "24.6"
+name = "Several things selected"
+what = "*Multiple Values* where they differ; a new value counts for all."
+when = "v1"
+ref = "Glyphs"
+serves = ["6.1.3", "9.1.2"]
+rows = [
+  { label = "In a letter", serves = ["1.3.2"], note = "the numbers of the group" },
+  { label = "In Glyphs", serves = ["6.1.3"], note = "sides, width and groups of all" },
+  { label = "In Font Info", serves = ["9.1.2"], note = "several masters or exports" },
+]
+
+[[group.f]]
+id = "24.7"
+name = "Masters that don’t match"
+what = "Said at the letter, not only in a list."
+when = "v1"
+ref = "ours"
+serves = ["9.2.3"]
+rows = [
+  { label = "Glyphs", serves = ["9.2.3"], note = "red corner, filter *Incompatible*" },
+  { label = "Tab with lines", serves = ["9.2.3"], note = "red bar and one sentence" },
+  { label = "Preview strip", serves = ["9.2.2"], note = "the drawing of the master, marked red" },
+  { label = "Export", serves = ["14.2.3"], note = "named above the button" },
+]
+
+[[group.f]]
+id = "24.8"
+name = "Thousands of characters"
+what = "13,000 glyphs, mostly pale."
+when = "v1"
+ref = "Glyphs"
+serves = ["10.1.1", "10.1.5", "5.5.1"]
+rows = [
+  { label = "Sidebar", serves = ["10.1.5"], note = "have/of with large numbers" },
+  { label = "Components", serves = ["5.2.6"], note = "*Most Useful First*: what to draw next" },
+  { label = "Filter To Review", serves = ["10.2.8"], note = "hundreds of built characters to look through" },
+  { label = "Search", serves = ["10.1.2"], note = "by reading, such as `yong`" },
+  { label = "Progress", serves = ["13.1.1"], note = "for a check or an export, with *Cancel*" },
+]
+
+[[group.f]]
+id = "24.9"
+name = "Dark"
+what = "The app dark, the drawing area light, or both dark."
+when = "v1"
+ref = "Glyphs"
+serves = ["12.2.2"]
+rows = [
+  { label = "Drawing area", serves = ["12.2.2"], note = "light at the start" },
+  { label = "Glyphs", serves = ["12.2.2"], note = "follows the app at the start" },
+]
+
+[[group.f]]
+id = "24.10"
+name = "Narrow window"
+what = "The page keeps its place, the rest gives way in this order."
+when = "v1"
+ref = "ours"
+serves = ["12.1.1", "9.2.1"]
+rows = [
+  { label = "First", serves = ["9.2.1"], note = "the master buttons become one menu" },
+  { label = "Then", serves = ["12.1.1"], note = "Glyphs, Layers and Properties become icons" },
+  { label = "Control Bar", serves = ["12.1.1"], note = "it can be moved sideways; no field disappears" },
+  { label = "Tabs", serves = ["11.9"], note = "all get narrower; then the row scrolls, with a menu at its end" },
+]
+
+[[group.f]]
+id = "24.11"
+name = "Panels hidden"
+what = "Only the tabs, the path and the page. `⌘\\` hides the rest and brings it back."
+when = "v1"
+ref = "DesignCraft"
+serves = ["12.1.3"]
+
+[[group.f]]
+id = "24.12"
+name = "In a browser"
+what = "The same window. Floating windows and panels lie inside the page."
+when = "v1"
+ref = "DesignCraft"
+serves = ["12.2.9", "12.1.1", "12.1.4"]
+open = [
+  ["Which keys does the browser keep for itself?", "test it: ⌘N, ⌘W, ⌘T, ⇧⌘N, ⇧⌘T, ⇧⌘W, ⌃Tab, ⌃⇧Tab, ⌥⌘← and ⌥⌘→ are from memory."],
+]
+rows = [
+  { label = "Menus", serves = ["12.2.9"], note = "in the page, since there is no menu bar of the system" },
+  { label = "⌘N, ⌘W, ⌘T, ⌃Tab", serves = ["12.2.9"], note = "belong to the browser; the rows are in the menus" },
+  { label = "Install for Testing", serves = ["14.2.4"], note = "offers the files instead" },
+  { label = "AI Agents", serves = ["17.2.1"], note = "not there" },
+]
+
+[[group.f]]
+id = "24.13"
+name = "Windows and Linux"
+what = "Ctrl for ⌘, Alt for ⌥. The menus lie in the window."
+when = "v1"
+ref = "DesignCraft"
+serves = ["12.2.1"]
+open = [
+  ["With Ctrl for ⌘ and for ⌃, some keys become the same. Which ones change?", "one pass over all keys before that version."],
+  ["Which keys do *Move the drawing*, *Swap with Background*, *Create Composite* and *Show Master Compatibility* get there?", "decide in the same pass; on a Mac they use ⌃⌘."],
+  ["What about *View › Glyphs* (⌥⌘1) and the first step of tension (⌃⌥1)?", "one of the two gets another key; both would be Ctrl+Alt+1."],
+]
+rows = [
+  { label = "Window buttons", system = true, note = "at the right" },
+  { label = "Kerning", serves = ["6.2.1"], note = "Alt← and Alt→; no key to jump by word" },
+  { label = "Hide Panels", serves = ["12.1.3"], note = "Ctrl+\\" },
+  { label = "Menu GlyphCraft", serves = ["12.2.6"], note = "its rows stand in File, Edit and Help" },
+]

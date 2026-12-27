@@ -31,7 +31,7 @@ const LAYER: CheckSpec = CheckSpec {
     run: Runner::Layer(c::orphaned),
 };
 
-/// The checks, in the order of the inventory.
+/// The checks, in a fixed order.
 pub(super) const CHECKS: &[CheckSpec] = &[
     CheckSpec {
         id: "check.components.nested",

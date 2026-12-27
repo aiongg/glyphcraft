@@ -36,7 +36,7 @@
 //! [`glyphcraft_model::MAX_OUTLINE_ELEMENTS`] per glyph.
 //!
 //! What each table must hold at parity, and which reference compilers define it, is specified in
-//! `docs/spec/40-compile.md` and `spec/inventory/40-tables.toml`. The plan for the rest of the
+//! `docs/spec/40-compile.md`. The plan for the rest of the
 //! pipeline (layout, variations, CFF, hinting) is in `docs/decisions/0002-compile-pipeline.md`.
 #![forbid(unsafe_code)]
 
