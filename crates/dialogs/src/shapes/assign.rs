@@ -3,9 +3,9 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use glyphcraft_kit::controls::{check, pick};
+use glyphcraft_kit::controls::{caption, check, list_row, pick, words};
 use glyphcraft_kit::engine::DocState;
-use glyphcraft_kit::{Cx, Part, Room, RowDef, RowState, Ui, Value, json, plain};
+use glyphcraft_kit::{Cx, Look, Part, Room, RowDef, RowState, Ui, Value, gap, json, plain, size};
 use glyphcraft_widgets::form;
 
 use super::{letters, listed};
@@ -86,7 +86,8 @@ impl Assign {
 
 impl Part for Assign {
     fn room(&self) -> Room {
-        Room::Wide(form::LABEL + LIST + 50.0)
+        // The menus open inside the dialog.
+        Room::Size([form::LABEL + LIST + 50.0, 340.0])
     }
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
@@ -105,12 +106,23 @@ impl Part for Assign {
             self.source = Some(at);
             self.master = None;
         }
-        if let Some(at) = form::row(ui, "Master", |ui| pick(ui, "Master", master, &masters, LIST)) {
-            self.master = Some(at);
-        }
         if let Some(on) = form::row(ui, "", |ui| check(ui, "Decompose Components", self.as_outlines())) {
             self.outlines = Some(on);
         }
+        ui.add_space(gap::S);
+        caption(ui, "Master");
+        let (list, high) = form::listing(ui, size::CONTROL, masters.len());
+        list.show_rows(ui, high, masters.len(), |ui, seen| {
+            let look = Look::of(ui);
+            for (at, name) in masters.iter().enumerate().skip(seen.start).take(seen.len()) {
+                let (rect, response) = list_row(ui, ("master", at), at == master, high);
+                response.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, at == master, name));
+                words(ui, rect, name, look.text);
+                if response.clicked() {
+                    self.master = Some(at);
+                }
+            }
+        });
     }
 
     fn ready(&self, button: &str, cx: &Cx<'_>) -> bool {

@@ -13,7 +13,7 @@ use craft::ui::style::GlyphRole;
 use craft::ui::text::{NumberField, TextField};
 use egui::text::{CCursor, CCursorRange};
 use egui::text_edit::TextEditState;
-use egui::{Align, Align2, FontId, Layout, Rect, Response, Sense, Ui, vec2};
+use egui::{Align, Align2, Context, FontId, Id, Layout, Rect, Response, Sense, Ui, ViewportId, vec2};
 
 use crate::icons;
 use crate::look::{Look, gap, size};
@@ -39,6 +39,23 @@ pub fn keys_free(ui: &Ui) -> bool {
     let ctx = ui.ctx();
     // Font Info and a dialog are layers that take keys themselves: only what stands above the content counts.
     fresh(ui) && !ctx.egui_wants_keyboard_input() && overlay::open_popups(ctx).is_empty() && !overlay::covered_by_modal(ctx)
+}
+
+/// Asks for the text of the clipboard, as a menu row Paste does: the window gets it as `Event::Paste` in its next frame.
+/// `ViewportCommand::RequestPaste` is answered in the first window of the app only.
+pub fn ask_paste(ctx: &Context) {
+    let at = ctx.viewport_id();
+    ctx.data_mut(|data| data.get_temp_mut_or_default::<Vec<ViewportId>>(paste_key()).push(at));
+    ctx.request_repaint_of(ViewportId::ROOT);
+}
+
+/// The windows that asked for the clipboard since the last call. The shell answers them.
+pub fn paste_asked(ctx: &Context) -> Vec<ViewportId> {
+    ctx.data_mut(|data| data.remove_temp(paste_key())).unwrap_or_default()
+}
+
+fn paste_key() -> Id {
+    Id::unique("paste asked")
 }
 
 /// The keys belong to the page unless a field, a list or a slider takes them: a button that was clicked, or that gets the

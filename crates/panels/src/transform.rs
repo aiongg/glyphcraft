@@ -68,7 +68,7 @@ impl Part for Transform {
                 cx.run(command, with(with(target.params(cx), more), json!({"origin": origin})));
             }
         };
-        ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+        ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
             ui.add_space(gap::S);
             ui.spacing_mut().item_spacing = vec2(gap::XS, gap::S);
             row(ui, "Center", NINE, |ui| {

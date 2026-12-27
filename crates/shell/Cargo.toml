@@ -21,6 +21,8 @@ craft-atomic.workspace = true
 craft = { workspace = true, features = ["ui-app", "keymap", "menu", "tracked", "platform", "automation", "window", "dialogs", "quit"] }
 egui.workspace = true
 eframe.workspace = true
+# The clipboard of the system, for the windows eframe gives no paste to; the version egui uses.
+arboard = { version = "3.7", default-features = false }
 kurbo.workspace = true
 serde.workspace = true
 serde_json.workspace = true
