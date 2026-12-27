@@ -30,14 +30,14 @@
 
 "1.1.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "1.1.2" = { engine = "complete", window = "complete", old_window = "complete" }
-"1.1.3" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Window: a stroke begun on the end of an open path starts a new path" }
+"1.1.3" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: a stroke begun on the end of an open path starts a new path" }
 "1.1.4" = { engine = "complete", window = "complete", old_window = "mostly" }
 "1.1.5" = { engine = "mostly", window = "none", old_window = "mostly", missing = "A drawing app can't read what you copy" }
 "1.1.6" = { engine = "n/a", window = "partial", old_window = "mostly", missing = "Window: letters nobody drew yet are pale, not tried; no picture or notes" }
 "1.1.7" = { engine = "complete", window = "none", old_window = "complete" }
 "1.1.8" = { engine = "complete", window = "complete", old_window = "mostly" }
 "1.2.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: Return and a double click work; dragging not tried" }
-"1.2.2" = { engine = "partial", window = "none", old_window = "partial", missing = "Only between two curves; refused where a curve runs into a straight stem" }
+"1.2.2" = { engine = "partial", window = "none", old_window = "partial", missing = "Larger: between a line and a curve, where the drawn nodes stay and the font gets a smoothed course" }
 "1.2.3" = { engine = "complete", window = "complete", old_window = "complete" }
 "1.2.4" = { engine = "complete", window = "mostly", old_window = "complete", missing = "Window: TrueType curves not tried" }
 "1.2.5" = { engine = "complete", window = "complete", old_window = "mostly" }
@@ -63,8 +63,8 @@
 "1.5.1" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: a picture shows behind the letter, faded when locked, a PDF too; it is moved by dragging, cropped by numbers in Properties and removed from Layers; scaling and cropping it by hand and the mark for a missing file not tried" }
 "1.5.2" = { engine = "complete", window = "none", old_window = "mostly", missing = "Window: Trace is not there yet" }
 "1.5.3" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: several files dragged onto the page go to their letters; several chosen in the file window not tried" }
-"2.1.1" = { engine = "mostly", window = "mostly", old_window = "partial", missing = "Window: ⌥⇧⌘O did nothing; repaired, not tried" }
-"2.1.2" = { engine = "mostly", window = "mostly", old_window = "mostly" }
+"2.1.1" = { engine = "complete", window = "mostly", old_window = "partial", missing = "Window: ⌥⇧⌘O did nothing; repaired, not tried" }
+"2.1.2" = { engine = "complete", window = "mostly", old_window = "mostly" }
 "2.1.3" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Remove Overlap refuses a mask that cuts a component; a layer with a stroke is measured without its masks" }
 "2.1.4" = { engine = "complete", window = "complete", old_window = "mostly" }
 "2.1.5" = { engine = "complete", window = "mostly", old_window = "complete", missing = "Window: with ⌥ in all masters not tried" }
