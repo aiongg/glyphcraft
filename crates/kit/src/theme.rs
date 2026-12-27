@@ -6,6 +6,7 @@ use std::sync::{Arc, LazyLock};
 use craft::theme::{
     AppSizes, ColorToken, Mode, ModePins, ModeSeeds, Pins, RadiusSeed, Rgba, SeedOverrides, Seeds, ShapeSeed, Status, ThemeDef, ThemeId, builtins,
 };
+use craft::ui::buttons::{ActiveLook, TextToggleLook};
 use craft::ui::contract::{ShowContainer as _, ThemeScope};
 use craft::ui::layout_components::Stack;
 use craft::ui::runtime::env::RootEnv;
@@ -139,6 +140,8 @@ pub fn dress(mut root: RootEnv) -> RootEnv {
     root.sizes = sizes();
     // The number and its unit in the face of the words, not the number alone in the one for code.
     root.values.set(NumberLook::Inline);
+    // What is chosen among words is pale blue, as among icons.
+    root.values.set(TextToggleLook::new(ActiveLook::Accent));
     match own() {
         Some(theme) => root.library_theme(theme),
         None => {

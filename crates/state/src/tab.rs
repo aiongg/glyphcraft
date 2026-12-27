@@ -99,6 +99,53 @@ pub enum Mode {
     Context,
 }
 
+/// The OpenType features and the language the lines of a tab are set with.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Features {
+    /// Tags. One the font lacks does nothing.
+    pub on: Vec<String>,
+    /// The tags of a script and of a language in it.
+    pub language: Option<(String, String)>,
+}
+
+/// The features apps switch on by themselves. `ccmp` isn't among them: it can take a letter apart that is to be edited.
+const USUAL: [&str; 10] = ["rlig", "calt", "clig", "liga", "isol", "init", "medi", "med2", "fina", "fin2"];
+
+impl Default for Features {
+    fn default() -> Features {
+        Features { on: USUAL.map(str::to_owned).to_vec(), language: None }
+    }
+}
+
+impl Features {
+    pub fn none() -> Features {
+        Features { on: Vec::new(), language: None }
+    }
+
+    pub fn any(&self) -> bool {
+        !self.on.is_empty() || self.language.is_some()
+    }
+
+    /// Turns a feature on or off.
+    pub fn turn(&mut self, tag: &str) {
+        match self.on.iter().position(|on| on == tag) {
+            Some(at) => drop(self.on.remove(at)),
+            None => self.on.push(tag.to_owned()),
+        }
+    }
+}
+
+/// What the page shows at the open letter and beside the cursor, where the features make another glyph of a letter than the
+/// one typed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Shown {
+    /// The place, the glyph typed there and the one that is seen.
+    pub letters: Vec<(Place, String, String)>,
+    /// The letters at the cursor are read from right to left.
+    pub right_to_left: bool,
+}
+
 /// Where the page is looked at: the point of the page at the upper left of the window, and points on the screen for one
 /// point of the page.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -135,6 +182,11 @@ pub struct Tab {
     back: Vec<(View, Option<Camera>)>,
     pub direction: Direction,
     pub mode: Mode,
+    pub features: Features,
+    /// Written by the page.
+    pub shown: Shown,
+    /// Letters that came into a line together with their glyph: they go again when Undo takes the glyph away.
+    came: Vec<(Place, String)>,
     /// What is selected in the open letter.
     pub selection: Selection,
     /// The drawing chosen, and the letter it was chosen in.
@@ -156,6 +208,9 @@ impl Tab {
             back: Vec::new(),
             direction: Direction::default(),
             mode: Mode::default(),
+            features: Features::default(),
+            shown: Shown::default(),
+            came: Vec::new(),
             selection: Selection::new(),
             drawing: None,
         }
@@ -210,8 +265,52 @@ impl Tab {
         self.open
     }
 
+    /// Puts a letter in whose glyph was added with it.
+    pub fn insert_added(&mut self, place: Place, letter: String) {
+        /// Only the last steps of Undo are likely to be taken back.
+        const MOST: usize = 32;
+        if let Some(line) = self.lines.get_mut(place.line).filter(|line| line.letters.len() < MAX_LETTERS) {
+            line.insert(place.letter, letter.clone());
+            self.came.truncate(MOST - 1);
+            self.came.insert(0, (place, letter));
+        }
+    }
+
+    /// Whether a letter came with a glyph that the font no longer has; `has` says which it has.
+    pub fn undone(&self, has: impl Fn(&str) -> bool) -> bool {
+        self.came.iter().any(|(_, letter)| !has(letter))
+    }
+
+    /// Takes these letters out again, where they still stand.
+    pub fn drop_undone(&mut self, has: impl Fn(&str) -> bool) {
+        for (place, letter) in std::mem::take(&mut self.came) {
+            if has(&letter) {
+                self.came.push((place, letter));
+            } else if self.letter(place) == Some(letter.as_str()) {
+                if let Some(line) = self.lines.get_mut(place.line) {
+                    line.remove(place.letter);
+                }
+                let before = Place { letter: place.letter.saturating_sub(1), ..place };
+                if self.open == Some(place) && self.letter(before).is_some() {
+                    self.open_at(before);
+                } else if self.open.is_some_and(|open| self.letter(open).is_none()) {
+                    self.keep_open();
+                }
+                self.set_caret(self.caret);
+            }
+        }
+    }
+
+    /// The glyph that is seen at a place: the one typed there, or what the features made of it.
+    pub fn shown_letter(&self, place: Place) -> Option<&str> {
+        let typed = self.letter(place)?;
+        let other = self.shown.letters.iter().find(|(at, of, _)| *at == place && of == typed);
+        Some(other.map_or(typed, |(_, _, shown)| shown))
+    }
+
+    /// The open letter as it is seen, which is the one that is edited.
     pub fn open_letter(&self) -> Option<&str> {
-        self.letter(self.open?)
+        self.shown_letter(self.open?)
     }
 
     /// The line one works in: the open letter's, else the cursor's.
@@ -289,7 +388,7 @@ impl Tab {
 
     /// Puts a placeholder in at the cursor. It shows the letter that is edited.
     pub fn insert_placeholder(&mut self) {
-        let Some(letter) = self.open_letter().map(str::to_owned) else { return };
+        let Some(letter) = self.open.and_then(|open| self.letter(open)).map(str::to_owned) else { return };
         let Caret { line, at } = self.caret;
         self.insert([letter]);
         if let Some(row) = self.lines.get_mut(line).filter(|_| self.caret.at > at) {
@@ -345,7 +444,7 @@ impl Tab {
     /// get a line of their own below it.
     pub fn show_masters(&mut self, masters: impl Iterator<Item = String>) {
         let line = self.line_now();
-        let letter = self.open_letter().or_else(|| {
+        let letter = self.open.and_then(|open| self.letter(open)).or_else(|| {
             let row = self.lines.get(line)?;
             row.letters.get(self.caret.at).or_else(|| row.letters.last()).map(String::as_str)
         });

@@ -11,7 +11,7 @@ mod tab;
 mod tests;
 
 pub use kept::KeptDesk;
-pub use tab::{Camera, Caret, Direction, Drawing, Line, Mode, Place, Tab, View};
+pub use tab::{Camera, Caret, Direction, Drawing, Features, Line, Mode, Place, Shown, Tab, View};
 
 /// The most letters a line keeps, the most lines a tab keeps and the most tabs a font keeps.
 pub const MAX_LETTERS: usize = 20_000;
