@@ -431,6 +431,12 @@ impl GlyphData {
                 info.script = Some(syn(first.clone()));
             }
         }
+        // A character the data has no record of, such as one of a later ideograph block, by its code point name.
+        if info.script.is_none()
+            && let Some(cp) = parse_code_point_name(base)
+        {
+            info.script = self.script_for_code_point(cp).map(|s| syn(s.to_string()));
+        }
         let first_char = agl::to_unicode(self.tables, base).first().map(|c| u32::from(*c));
         info.direction = self.direction_for(stated_direction, info.script.as_ref().map(|s| (s.value.as_str(), Source::Synthesised)), first_char);
         info

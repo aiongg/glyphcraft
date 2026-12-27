@@ -15,7 +15,8 @@ use std::sync::Arc;
 
 use glyphcraft_components::describe::any_smart;
 use glyphcraft_glyphquery::{self as gq, Env, Expected, Filter, Matcher, RuleTree, Search, Selection};
-use glyphcraft_model::{Font, LayerSide, MAX_GLYPHS, data_props};
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::{Font, LayerSide, MAX_GLYPHS, PropsCache, data_props, glyph_order_sections};
 use serde_json::{Map, Value, json};
 
 use super::common::{report_locked, skip_locked};
@@ -35,7 +36,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Query Glyphs",
             [],
             None,
-            "{entries?: [path], rules?: ruleTree, search?: {query, fields?, matchCase?, regex?}, master?: id, sidebar?: bool, knownCompatibility?: bool, work?: number} the glyphs that sidebar entries, ad-hoc smart-filter rules and a search term show together. A path is text such as categories/Letter/Uppercase, languages/latin or filters/Folder/Name (fontFilters/Name for a filter the font keeps itself), or a list of names. Categories add up, scripts add up, filters narrow each other; sections, rules and search narrow each other. A rule tree is {all|any|none: [rule or group]} with rule {property, op, value}; the Custom rule takes predicate text. `search` may also be plain text, which then also finds an ideograph by its reading, such as `yong`; fields are name, unicode and note. Layer rules read `master` (default: the first master); the count rules always read the first master. sidebar: true adds every entry with its count and its present/expected badge → {glyphs: [names] in glyph order (list order while a list filter is selected), count, total, sections?: [{title, at}], sidebar?, compatibilityPending?}. `sections` are the `**Title**` lines of the `glyphOrder` parameter with the position among `glyphs` where each starts; empty sections are left out, and there is no `sections` while a list filter is selected. knownCompatibility: true answers the Master Compatible rule from the glyphs already checked (the others count as compatible, and `compatibilityPending` says how many they are) instead of checking every glyph first; with `work` it checks some more of them before, until about so many nodes were compared (at most 10,000,000)",
+            "{entries?: [path], rules?: ruleTree, search?: {query, fields?, matchCase?, regex?}, master?: id, sidebar?: bool, headings?: bool, knownCompatibility?: bool, work?: number} the glyphs that sidebar entries, ad-hoc smart-filter rules and a search term show together. A path is text such as categories/Letter/Uppercase, languages/latin or filters/Folder/Name (fontFilters/Name for a filter the font keeps itself), or a list of names. Categories add up, scripts add up, filters narrow each other; sections, rules and search narrow each other. A rule tree is {all|any|none: [rule or group]} with rule {property, op, value}; the Custom rule takes predicate text. `search` may also be plain text, which then also finds an ideograph by its reading, such as `yong`; fields are name, unicode and note. Layer rules read `master` (default: the first master); the count rules always read the first master. sidebar: true adds every entry with its count and its present/expected badge → {glyphs: [names] in glyph order (list order while a list filter is selected), count, total, sections?: [{title, at}], sidebar?, compatibilityPending?}. `sections` are the `**Title**` lines of the `glyphOrder` parameter with the position among `glyphs` where each starts; empty sections are left out, and there is no `sections` while a list filter is selected. headings: true puts the glyphs of a font without such lines into groups, each with its section: the letters of each script, numbers, punctuation, separators, symbols, the marks of each script and the rest; inside a group they keep the glyph order. knownCompatibility: true answers the Master Compatible rule from the glyphs already checked (the others count as compatible, and `compatibilityPending` says how many they are) instead of checking every glyph first; with `work` it checks some more of them before, until about so many nodes were compared (at most 10,000,000)",
             has_doc,
             query_glyphs
         ),
@@ -47,6 +48,15 @@ pub fn specs() -> Vec<CommandSpec> {
             "{name: string, rules?: ruleTree, folder?: path} add a smart filter to the Filters section (in `folder`, a path inside the section such as `Work`, or the sidebar's `filters/Work`; else at the top). Without rules it has one rule every glyph matches. Kept in the user settings, or in the font as for fontView.addListFilter → {filter: path}",
             always,
             add_smart_filter
+        ),
+        cmd!(
+            "fontView.addReadyFilters",
+            "Add Ready Filters",
+            [],
+            None,
+            "{} put the filters a new installation has (Exporting glyphs, Incompatible masters, Metrics out of sync, Paths and components, Paths only) back at the end of the Filters section, those left out whose name a filter there has already. Kept in the user settings → {added: [path]}",
+            always,
+            add_ready_filters
         ),
         cmd!(
             "fontView.addListFilter",
@@ -377,11 +387,13 @@ fn query_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
         .with_incompatible(&incompatible);
     let catalog = sources.catalog(env)?;
     let list_order = catalog.keeps_list_order(&entries);
-    let glyphs = catalog.select(&Selection { entries, rules, search }).map_err(|e| p.bad(e.to_string()))?;
+    let mut glyphs = catalog.select(&Selection { entries, rules, search }).map_err(|e| p.bad(e.to_string()))?;
     let mut out = Map::new();
     out.insert("count".into(), json!(glyphs.len()));
     if !list_order {
-        out.insert("sections".into(), rows::sections(font, &glyphs));
+        let grouped = p.bool_or("headings", false)? && glyph_order_sections(font).is_empty();
+        let sections = if grouped { group_by_kind(font, &data, &props, &mut glyphs) } else { rows::sections(font, &glyphs) };
+        out.insert("sections".into(), sections);
     }
     out.insert("glyphs".into(), Value::Array(glyphs.into_iter().map(Value::String).collect()));
     out.insert("total".into(), json!(font.glyphs.len()));
@@ -394,6 +406,55 @@ fn query_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
     }
     Ok(Value::Object(out))
 }
+
+/// Orders `glyphs`, names in glyph order, by category, letters and marks by script too, and gives the sections. Scripts
+/// come in the order of their first glyph.
+fn group_by_kind(font: &Font, data: &GlyphData, props: &PropsCache, glyphs: &mut Vec<String>) -> Value {
+    let mut scripts: Vec<String> = Vec::new();
+    let mut keyed: Vec<((usize, usize), String)> = std::mem::take(glyphs)
+        .into_iter()
+        .map(|name| {
+            let of = font.glyph(&name).and_then(|glyph| props.get(glyph));
+            let category = of.as_ref().and_then(|of| of.category.value.as_deref());
+            let kind = match category {
+                _ if name == ".notdef" => SEPARATOR,
+                Some("Space") => SEPARATOR,
+                Some(category) => KINDS.iter().position(|kind| *kind == category).unwrap_or(KINDS.len()),
+                None => KINDS.len(),
+            };
+            let script = of.as_ref().and_then(|of| of.script.value.as_deref()).filter(|_| matches!(category, Some("Letter" | "Mark")));
+            let script = script.map_or(0, |script| {
+                let at = scripts.iter().position(|known| known == script).unwrap_or_else(|| {
+                    scripts.push(script.to_string());
+                    scripts.len().saturating_sub(1)
+                });
+                at.saturating_add(1)
+            });
+            ((kind, script), name)
+        })
+        .collect();
+    keyed.sort_by_key(|(key, _)| *key);
+    let mut sections = Vec::new();
+    let mut last = None;
+    for (at, (key, _)) in keyed.iter().enumerate() {
+        if last.replace(*key) == Some(*key) {
+            continue;
+        }
+        let kind = KINDS.get(key.0).copied().unwrap_or("Other");
+        let title = match key.1.checked_sub(1).and_then(|i| scripts.get(i)) {
+            Some(script) => format!("{kind}, {}", data.script_display_name(script)),
+            None => kind.to_string(),
+        };
+        sections.push(json!({ "title": title, "at": at }));
+    }
+    glyphs.extend(keyed.into_iter().map(|(_, name)| name));
+    Value::Array(sections)
+}
+
+/// The categories in the order the headings of the glyphs come in; whatever has another category or none comes last.
+const KINDS: [&str; 6] = ["Letter", "Number", "Punctuation", "Separator", "Symbol", "Mark"];
+/// The place of separators in [`KINDS`], where `.notdef` stands too.
+const SEPARATOR: usize = 3;
 
 /// The glyphs an entry expects that the font lacks, and how many it expects in all.
 fn missing_of(s: &mut Session, p: &Params, entry: &[String]) -> Result<(Vec<Expected>, usize)> {
@@ -477,6 +538,24 @@ fn add_smart_filter(s: &mut Session, v: &Value) -> Result<Value> {
     let name = filter_name(&p)?;
     let rules = opt_rules(&p)?.unwrap_or_else(RuleTree::starter);
     add(s, &p, "folder", Filter::Smart { name, rules })
+}
+
+fn add_ready_filters(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("fontView.addReadyFilters", v)?;
+    let shelf = Shelf::Settings;
+    let mut items = shelf.read(s)?;
+    let mut added = Vec::new();
+    for filter in gq::default_filters() {
+        if items.iter().any(|item| item.name() == filter.name()) {
+            continue;
+        }
+        let path = gq::add_filter(&mut items, &[], filter).map_err(|e| p.bad(e.to_string()))?;
+        added.push(shelf.path(path));
+    }
+    if !added.is_empty() {
+        shelf.store(s, &p, &items)?;
+    }
+    Ok(json!({ "added": added }))
 }
 
 fn add_list_filter(s: &mut Session, v: &Value) -> Result<Value> {

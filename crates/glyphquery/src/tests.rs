@@ -780,8 +780,6 @@ fn master_compatible_and_special_layer_rules_and_the_incompatible_masters_filter
     assert!(!shown.contains(&"B".to_string()));
 
     let defaults = default_filters();
-    assert_eq!(defaults.len(), 1);
-    assert_eq!(defaults[0].name(), INCOMPATIBLE_MASTERS_FILTER);
     validate_filters(&defaults).unwrap();
     let env = Env::new(&font, &data, None).unwrap().with_incompatible(&incompatible);
     let catalog = Catalog::new(env).with_filters(&defaults);

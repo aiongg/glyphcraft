@@ -328,6 +328,36 @@ pub fn interpolate_drawn(
         Err(InterpError::Variation(VariationError::NoDefault)) => {}
         Err(e) => return Err(e),
     }
+    let (designspace, drawn, location) = drawn_space(font, &drawn, location)?;
+    let layer = interpolate_layer_in(font, &designspace, &drawn, &location, options)?;
+    Ok((layer, weights_in(glyph, &designspace, &drawn, location, options)?))
+}
+
+/// The weights [`interpolate_drawn`] gives, also where the drawings do not fit each other.
+pub fn drawn_weights(font: &Font, sources: &GlyphSources, location: &Location, options: &InterpOptions) -> Result<Vec<(String, f64)>, InterpError> {
+    let glyph = font.glyph(&sources.glyph).ok_or_else(|| InterpError::UnknownGlyph(sources.glyph.clone()))?;
+    let drawn = drawn_sources(glyph, sources);
+    match source_weights(font, &drawn, location, options) {
+        Err(InterpError::Variation(VariationError::NoDefault)) => {}
+        done => return done,
+    }
+    let (designspace, drawn, location) = drawn_space(font, &drawn, location)?;
+    weights_in(glyph, &designspace, &drawn, location, options)
+}
+
+fn weights_in(
+    glyph: &Glyph,
+    designspace: &Designspace,
+    sources: &GlyphSources,
+    location: Location,
+    options: &InterpOptions,
+) -> Result<Vec<(String, f64)>, InterpError> {
+    let (layers, _, weights) = glyph_inputs(designspace, glyph, sources, &At { x: location, y: None }, None, options, &mut ModelCache::new())?;
+    Ok(layers.iter().map(|l| l.id.clone()).zip(weights.x).collect())
+}
+
+/// The designspace that `drawn` span for a glyph without a drawing at the origin, with the sources and the location in it.
+fn drawn_space(font: &Font, drawn: &GlyphSources, location: &Location) -> Result<(Designspace, GlyphSources, Location), InterpError> {
     let mut location = location.clone();
     for (i, slot) in location.0.iter_mut().enumerate() {
         let mut places = drawn.main.iter().filter_map(|s| s.location.0.get(i).copied());
@@ -337,14 +367,12 @@ pub fn interpolate_drawn(
             *slot = first;
         }
     }
-    let (designspace, drawn, location) = match regions::in_sub_space(font, &drawn, &location)? {
+    let (designspace, drawn, location) = match regions::in_sub_space(font, drawn, &location)? {
         Some(part) => part,
-        None => (Designspace::new(font)?, drawn, location),
+        None => (Designspace::new(font)?, drawn.clone(), location),
     };
     let designspace = designspace.spanned_by(drawn.main.iter().map(|s| (s.master.as_str(), &s.location)));
-    let layer = interpolate_layer_in(font, &designspace, &drawn, &location, options)?;
-    let (layers, _, weights) = glyph_inputs(&designspace, glyph, &drawn, &At { x: location, y: None }, None, options, &mut ModelCache::new())?;
-    Ok((layer, layers.iter().map(|l| l.id.clone()).zip(weights.x).collect()))
+    Ok((designspace, drawn, location))
 }
 
 /// Whether `layer` holds an outline or a component; an image is only something to draw over.

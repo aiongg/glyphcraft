@@ -486,3 +486,28 @@ fn a_guide_reference_under_another_versions_key_is_not_written_again() {
         assert!(!out.contains("alignment") && !out.contains("orientation"), "{out}");
     }
 }
+
+/// A status taken from a layer does not come back from its name in a version 2 file, and no other one comes with it.
+#[test]
+fn a_lost_status_leaves_the_name() {
+    let all = |name: &str| v2_attrs(name);
+    let without = |name: &str, lose: fn(&mut LayerAttrs)| {
+        let mut now = all(name);
+        lose(&mut now);
+        let left = name_for(name, &all(name), &now);
+        let read = left.as_deref().map(v2_attrs).unwrap_or_default();
+        assert_eq!(read, now, "{name} became {left:?}");
+        left
+    };
+    let place: fn(&mut LayerAttrs) = |a| a.coordinates.clear();
+    let range: fn(&mut LayerAttrs) = |a| a.axis_rules.clear();
+    assert_eq!(without("Bold {120} [300]", place).as_deref(), Some("Bold  [300]"));
+    assert_eq!(without("Bold {120} [300]", range).as_deref(), Some("Bold {120}"));
+    for (name, lose) in [("{120, 75}", place), ("Color 1 {120}", place), ("svg {120}", place), ("Color [300]", range), ("iColor 64 ]300]", range)] {
+        assert_eq!(without(name, lose), None, "{name}");
+    }
+    without("{[300]120}", range);
+    // Of a layer that never had the status, the name is the user's.
+    let before = LayerAttrs { coordinates: all("{120}").coordinates, ..LayerAttrs::default() };
+    assert_eq!(name_for("Try [2] {120}", &before, &LayerAttrs::default()).as_deref(), Some("Try [2]"));
+}

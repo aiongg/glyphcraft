@@ -54,10 +54,22 @@ impl Filter {
 /// (`compatibility.smartFilterIncompatibleMasters`).
 pub const INCOMPATIBLE_MASTERS_FILTER: &str = "Incompatible masters";
 
-/// The Filters section before the user changes it: the built-in Incompatible masters filter.
+/// The Filters section before the user changes it: the ready filters.
 pub fn default_filters() -> Vec<Filter> {
-    let rule = Rule { property: Property::MasterCompatible, op: RuleOp::Is, value: RuleValue::Bool(false) };
-    vec![Filter::Smart { name: INCOMPATIBLE_MASTERS_FILTER.to_string(), rules: RuleTree { kind: GroupKind::All, rules: vec![RuleNode::Rule(rule)] } }]
+    let is = |property, value| Rule { property, op: RuleOp::Is, value: RuleValue::Bool(value) };
+    let some = |property| Rule { property, op: RuleOp::Gt, value: RuleValue::Number(0.0) };
+    let none = |property| Rule { property, op: RuleOp::Eq, value: RuleValue::Number(0.0) };
+    let filter = |name: &str, rules: Vec<Rule>| Filter::Smart {
+        name: name.to_string(),
+        rules: RuleTree { kind: GroupKind::All, rules: rules.into_iter().map(RuleNode::Rule).collect() },
+    };
+    vec![
+        filter("Exporting glyphs", vec![is(Property::ExportGlyph, true)]),
+        filter(INCOMPATIBLE_MASTERS_FILTER, vec![is(Property::MasterCompatible, false)]),
+        filter("Metrics out of sync", vec![is(Property::MetricsKeysOutOfSync, true)]),
+        filter("Paths and components", vec![some(Property::CountOfPaths), some(Property::CountOfComponents)]),
+        filter("Paths only", vec![some(Property::CountOfPaths), none(Property::CountOfComponents)]),
+    ]
 }
 
 /// A usable filter or folder name: trimmed, not empty, no control characters.

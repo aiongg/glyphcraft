@@ -501,3 +501,88 @@ fn glyph_set_shape_order_moves_stem_hints_by_path_index() {
     assert_eq!(ps[0].1.edges(&l).unwrap(), (200.0, 230.0));
     assert!(out.get("hintUpkeep").is_none(), "nothing is unlinked or removed: {out}");
 }
+
+/// Metrics alone: the drawing keeps its form, whether or not it fits the others, and gets the sidebearings between them.
+/// Where they all have one width, that width stays and both sides share what is left.
+#[test]
+fn re_interpolate_metrics_leaves_the_drawing() {
+    let made = |thin_width: f64, black_width: f64| {
+        let mut s = two_masters();
+        s.edit("setup", |font| {
+            let mut e = font.glyph_mut("e")?;
+            for (id, x, w, width) in [("thin", 50.0, 100.0, thin_width), ("black", 10.0, 300.0, black_width)] {
+                let layer = e.layers.iter_mut().find(|l| l.id == id).unwrap();
+                layer.shapes = vec![rect(x, w)];
+                layer.width = width;
+            }
+            let own = e.layers.iter_mut().find(|l| l.id == "b").unwrap();
+            own.shapes.push(rect(2.0, 3.0));
+            Ok(())
+        })
+        .unwrap();
+        run(&mut s, "layers.reInterpolate", json!({"glyph": "e", "layer": "b", "location": {"wght": 500}, "metricsOnly": true}));
+        let b = e_layer(&s, "b");
+        let shifted = |x: f64| vec![rect(x, 10.0), rect(x + 2.0, 3.0)];
+        (b.width, b.shapes == shifted(30.0), b.shapes == shifted(125.0))
+    };
+    assert_eq!(made(200.0, 330.0), (75.0, true, false), "30 on the left, 35 on the right");
+    assert_eq!(made(400.0, 400.0), (400.0, false, true));
+}
+
+/// A mark keeps its width of nothing and the layer its vertical metrics, and the first master is spaced from others that
+/// do not fit each other.
+#[test]
+fn re_interpolate_metrics_of_a_mark_and_of_the_first_master() {
+    let set = |black: Shape, black_width: f64, b: Vec<Shape>, b_width: f64, place: Option<f64>| {
+        let mut s = two_masters();
+        s.edit("setup", |font| {
+            let mut e = font.glyph_mut("e")?;
+            for layer in &mut e.layers {
+                match layer.id.as_str() {
+                    "thin" => (layer.shapes, layer.width) = (vec![rect(-150.0, 100.0)], 0.0),
+                    "black" => (layer.shapes, layer.width) = (vec![black.clone()], black_width),
+                    _ => {
+                        (layer.shapes, layer.width, layer.info.vert_width) = (b.clone(), b_width, Some(900.0));
+                        if let Some(place) = place {
+                            layer.info.attrs.coordinates = PerAxis::as_read(vec![Some(place)]);
+                        }
+                    }
+                }
+            }
+            Ok(())
+        })
+        .unwrap();
+        s
+    };
+    let mut s = set(rect(-350.0, 300.0), 0.0, vec![rect(-30.0, 10.0)], 0.0, None);
+    run(&mut s, "layers.reInterpolate", json!({"glyph": "e", "layer": "b", "location": {"wght": 500}, "metricsOnly": true}));
+    let b = e_layer(&s, "b");
+    assert_eq!((b.width, b.shapes, b.info.vert_width), (0.0, vec![rect(-155.0, 10.0)], Some(900.0)));
+
+    let mut s = set(rect(10.0, 300.0), 330.0, vec![rect(40.0, 10.0), rect(42.0, 3.0)], 90.0, Some(500.0));
+    run(&mut s, "layers.reInterpolate", json!({"glyph": "e", "layer": "thin", "metricsOnly": true}));
+    let thin = e_layer(&s, "thin");
+    assert_eq!((thin.width, thin.shapes), (230.0, vec![rect(70.0, 100.0)]), "70 on the left, 60 on the right");
+}
+
+/// A color layer becomes a version again with what is on it, and does not turn back into a color layer in a version 2
+/// file, which keeps the color in the name.
+#[test]
+fn a_color_layer_becomes_an_ordinary_one_again() {
+    use glyphcraft_engine::model::PaletteEntry;
+    let mut s = two_masters();
+    s.edit("setup", |font| {
+        let mut e = font.glyph_mut("e")?;
+        let layer = e.layers.iter_mut().find(|l| l.id == "b").unwrap();
+        layer.info.name = Some("Color 1".into());
+        layer.info.attrs.color_palette = Some(PaletteEntry::Index(1));
+        Ok(())
+    })
+    .unwrap();
+    let before = e_layer(&s, "b");
+    run(&mut s, "layers.clearColor", json!({"glyph": "e", "layer": "b"}));
+    let after = e_layer(&s, "b");
+    assert!(after.is_backup_layer() && after.shapes == before.shapes);
+    assert_eq!(after.info.name, None);
+    refused(&mut s, "layers.clearColor", json!({"glyph": "e", "layer": "b"}));
+}
