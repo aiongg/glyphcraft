@@ -1,6 +1,9 @@
 //! Contextual kerning for the font: each context ([`KernPattern`]) as rules that bring the pair's
 //! compiled value to the context's.
 //!
+//! In the text of a variable font a glyph can stand as one made of its alternate layers. A context that names
+//! the glyph has a place for each of them where it stands ([`KernRequest::alternates`]).
+//!
 //! The ordinary kerning is applied first. A context's rule then adds the context's value less the
 //! ordinary one of the very glyphs, exceptions included, so a context of groups becomes one rule for
 //! each set of glyphs that needs the same difference. The rules of all contexts are one lookup, in
@@ -206,10 +209,16 @@ pub(crate) fn contexts(req: &KernRequest, pairs: &[KernPair], warnings: &mut Vec
         .rev()
         .map(|(g, id)| (g.name, (GlyphId16::new(id), g.mark.is_some() && req.tags.ignore_marks)))
         .collect();
+    // The glyphs a name stands for in the font's text; none where the font does not hold it.
+    let standing = |name: &str| -> Vec<(GlyphId16, bool)> {
+        let alternates = req.alternates.and_then(|a| a.get(name)).into_iter().flatten().map(String::as_str);
+        std::iter::once(name).chain(alternates).filter_map(|n| gids.get(n).copied()).collect()
+    };
     let members = |(is_group, name): (bool, &str), side: GroupSide| -> Vec<(GlyphId16, bool)> {
         match is_group {
+            // Alternates are in the groups of their glyph.
             true => req.index.members(side, name).filter_map(|n| gids.get(n).copied()).collect(),
-            false => gids.get(name).copied().into_iter().collect(),
+            false => standing(name),
         }
     };
     let (mut firsts, mut seconds) = (Sides::default(), Sides::default());
@@ -241,11 +250,11 @@ pub(crate) fn contexts(req: &KernRequest, pairs: &[KernPair], warnings: &mut Vec
     for (at, r) in read.iter().enumerate() {
         let text = r.stored.context.as_str();
         // A glyph the font does not hold never stands beside the pair.
-        let letters = |names: &[&str]| names.iter().map(|n| gids.get(n).copied()).collect::<Option<Vec<_>>>();
+        let letters = |names: &[&str]| names.iter().map(|n| Some(standing(n)).filter(|g| !g.is_empty())).collect::<Option<Vec<_>>>();
         let (Some(before), Some(after)) = (letters(&r.pattern.before), letters(&r.pattern.after)) else { continue };
         let [first, second] = r.sides;
         let (Some(first), Some(second)) = (firsts.bases(first), seconds.bases(second)) else { continue };
-        if first.is_empty() || second.is_empty() || before.iter().chain(&after).any(|(_, mark)| *mark) {
+        if first.is_empty() || second.is_empty() || before.iter().chain(&after).flatten().any(|(_, mark)| *mark) {
             marks.push(text);
             continue;
         }
@@ -272,7 +281,7 @@ pub(crate) fn contexts(req: &KernRequest, pairs: &[KernPair], warnings: &mut Vec
         }
         let mut made: Vec<ContextRule> = Vec::new();
         let mut values: HashMap<(Option<usize>, usize), Option<Value>> = HashMap::new();
-        let place = |list: &[(GlyphId16, bool)]| list.iter().map(|(gid, _)| vec![*gid]).collect::<Vec<_>>();
+        let place = |list: &[Vec<(GlyphId16, bool)>]| list.iter().map(|glyphs| glyphs.iter().map(|(gid, _)| *gid).collect()).collect::<Vec<Vec<_>>>();
         for (row, glyphs) in rows {
             let mut by_value: BTreeMap<(Option<usize>, usize), Vec<GlyphId16>> = BTreeMap::new();
             for (value, (other, _)) in row.into_iter().zip(&second) {

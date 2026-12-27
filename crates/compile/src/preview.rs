@@ -219,6 +219,7 @@ impl Stages {
             include_texts: &options.include_texts,
             variable: None,
             feature_axes: options.feature_axes.as_ref(),
+            alternates: &options.alternates,
         };
         let placed = |found: Vec<EntryDiagnostic>| -> Vec<EntryDiagnostic> {
             let Some((_, written)) = automatic.as_ref().filter(|_| !found.is_empty()) else { return found };

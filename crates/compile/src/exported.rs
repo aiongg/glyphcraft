@@ -158,6 +158,7 @@ impl<'a> ExportedNames<'a> {
             include_texts: &options.include_texts,
             variable: None,
             feature_axes: options.feature_axes.as_ref(),
+            alternates: &options.alternates,
         };
         let layout_options = crate::layout::LayoutOptions { regenerate_automatic: false, gpos: false, implicit: false, ..Default::default() };
         match crate::layout::build(&input, &layout_options, &mut Vec::new()) {

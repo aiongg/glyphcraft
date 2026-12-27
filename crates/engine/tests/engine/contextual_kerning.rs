@@ -8,7 +8,7 @@ use glyphcraft_compile::var::{VariableOptions, compile_variable};
 use glyphcraft_compile::{Flavour, Options, compile};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::Target;
-use glyphcraft_model::{Axis, Instance, Layer, Master, PerAxis};
+use glyphcraft_model::{Axis, AxisRule, Instance, Layer, Master, PerAxis};
 use glyphcraft_shaping::{Direction, ShapeRequest, ShapingFont, Tag, shape};
 use serde_json::{Value, json};
 
@@ -164,5 +164,46 @@ fn a_master_without_a_context_has_what_its_text_line_shows_there() {
         assert_eq!([shown("m01", text), shown("bold", text)], [in_light, in_bold], "the text line of {text}");
         let kerned = [&thin, &middle, &bold, &instance].map(|f| kern_of(f, text, 0));
         assert_eq!(kerned, [in_light, (in_light + in_bold) / 2, in_bold, (in_light + in_bold) / 2], "{text}");
+    }
+}
+
+/// O, T and D have alternate layers from the weight 500 up, which are glyphs of their own in the variable font. A context
+/// that names their glyph counts for them too, on either side of the pair, beside it, and by its group.
+#[test]
+fn contexts_hold_where_a_variable_font_shows_alternate_layers() {
+    let mut s = font();
+    for (master, value) in [("m01", -10.0), ("bold", -20.0)] {
+        set_contexts(
+            &mut s,
+            &[
+                (master, "O", "V", &["T"], value),
+                (master, "T", "V", &["A"], value * 2.0),
+                (master, "@O", "@V", &["C", "T", "T"], value * 3.0),
+                (master, "A", "T", &["O"], value * 4.0),
+            ],
+        );
+    }
+    s.edit("alternates", |font| {
+        for name in ["O", "T", "D"] {
+            let mut glyph = font.glyph_mut(name)?;
+            for master in ["m01", "bold"] {
+                let mut layer = glyph.layer(master).unwrap().clone();
+                layer.id = format!("{name} {master} heavy");
+                layer.width = 1234.0;
+                layer.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(500.0), max: None }]);
+                glyph.layers.push(layer);
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+    let var = variable(&s.doc().unwrap().font);
+    let [thin, bold] = [100.0, 900.0].map(|wght| var.at_location(&[(Tag::new(b"wght"), wght)]));
+    let request = ShapeRequest { script: Some(Tag::new(b"Latn")), direction: Direction::LeftToRight, ..ShapeRequest::new("T") };
+    assert_eq!(shape(&bold, &request).unwrap()[0].x_advance, 1234, "the alternate is shown");
+    for (text, in_light, in_bold) in
+        [("OVT", -10, -20), ("OVA", -50, -60), ("TVA", -20, -40), ("OVCTT", -30, -60), ("DWCTT", -30, -60), ("ATO", -40, -80)]
+    {
+        assert_eq!([&thin, &bold].map(|f| kern_of(f, text, 0)), [in_light, in_bold], "{text}");
     }
 }

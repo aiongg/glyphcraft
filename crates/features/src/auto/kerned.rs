@@ -158,6 +158,7 @@ impl Source {
             language_systems: &first.language_systems,
             gsub: first.gsub.as_deref(),
             variable: None,
+            alternates: None,
         })
     }
 }

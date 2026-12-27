@@ -71,6 +71,7 @@ fn build_with(f: &Font, marks: &[(&str, MarkSpacing)], limits: KernLimits) -> Re
         language_systems: &[],
         gsub: None,
         variable: None,
+        alternates: None,
     })
 }
 
@@ -266,6 +267,7 @@ fn a_font_without_pairs_gets_no_table() {
         language_systems: &[],
         gsub: None,
         variable: None,
+        alternates: None,
     })
     .unwrap();
     assert!(out.gpos.is_none());
@@ -319,6 +321,7 @@ fn the_feature_writer_setting_decides_which_kern_features_are_written() {
         language_systems: &[],
         gsub: None,
         variable: None,
+        alternates: None,
     };
     assert!(kern_feature(&request(KernTags::NONE)).unwrap().gpos.is_none());
     assert!(
@@ -530,6 +533,7 @@ fn vertical_kerning_is_a_vkrn_lookup_of_y_advances() {
         language_systems: &[],
         gsub: None,
         variable: None,
+        alternates: None,
     };
     assert!(kern_feature(&off).unwrap().gpos.is_none());
 }
@@ -555,6 +559,7 @@ fn kern_writer_quantization_rounds_values_to_a_multiple_halves_up() {
         language_systems: &[],
         gsub: None,
         variable: None,
+        alternates: None,
     })
     .unwrap();
     let bytes = FontBuilder::new().add_table(&out.gpos.expect("a GPOS")).unwrap().build();
@@ -585,6 +590,7 @@ fn kern_writer_ignore_marks_off_writes_one_set_of_lookups_that_skip_nothing() {
             language_systems: &[],
             gsub: None,
             variable: None,
+            alternates: None,
         };
         let (lookups, _) = crate::kern_lookups(&request).unwrap();
         lookups.lookups.iter().map(|l| l.flags.0).collect::<Vec<_>>()
@@ -613,6 +619,7 @@ fn build_only(f: &Font, keep: &[&str], language_systems: &[(Tag, Tag)]) -> (Opti
         language_systems,
         gsub: None,
         variable: None,
+        alternates: None,
     })
     .unwrap();
     (out.gpos.map(|gpos| FontBuilder::new().add_table(&gpos).unwrap().build()), out.warnings)
@@ -766,6 +773,7 @@ fn contexts_past_the_limit_are_left_out_and_the_ordinary_kerning_stays() {
             language_systems: &[],
             gsub: None,
             variable: None,
+            alternates: None,
         };
         let (lookups, warnings) = crate::kern_lookups(&request).unwrap();
         let (rules, pairs) = context_rules(&lookups);
