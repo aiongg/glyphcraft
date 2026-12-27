@@ -453,11 +453,12 @@ pub struct UpdateReport {
 const DERIVED: [&str; 2] = ["aalt", langsys::NAME];
 
 /// The order in which Update places the features it adds. `ssXX` and `cvXX` stand for the
-/// numbered sets, in number order.
+/// numbered sets, in number order. The small capitals come before the ligatures: `f i` becomes `f.sc i.sc`, then
+/// `f_i.sc` where the font has it; the other way round `f_i` would hide its letters from them.
 const FEATURE_ORDER: &[&str] = &[
     "aalt", "ccmp", "locl", "nukt", "akhn", "rphf", "rkrf", "pref", "blwf", "half", "vatu", "cjct", "pres", "abvs", "blws", "psts", "subs", "sinf",
-    "sups", "numr", "dnom", "frac", "afrc", "ordn", "lnum", "pnum", "tnum", "onum", "zero", "case", "init", "medi", "med2", "fina", "fin2", "fin3",
-    "dlig", "liga", "hlig", "rlig", "c2sc", "smcp", "c2pc", "pcap", "hist", "titl", "swsh", "ornm", "salt", "ssXX", "cvXX", "ital", "fwid", "hwid",
+    "sups", "numr", "dnom", "frac", "afrc", "ordn", "lnum", "pnum", "tnum", "onum", "zero", "c2sc", "smcp", "c2pc", "pcap", "case", "init", "medi",
+    "med2", "fina", "fin2", "fin3", "dlig", "liga", "hlig", "rlig", "hist", "titl", "swsh", "ornm", "salt", "ssXX", "cvXX", "ital", "fwid", "hwid",
     "pwid", "qwid", "twid", "hkna", "vkna", "pkna", "hojo", "ruby", "vert", "vrt2", "cpsp",
 ];
 
@@ -682,6 +683,19 @@ pub fn update_entry(entries: &Features, entry: EntryRef, cx: &AutoContext) -> Re
     Ok(out)
 }
 
+/// The code the generators write for one entry; `None` when they write none.
+pub fn generated_code(cx: &AutoContext, kind: EntryKind, name: &str) -> Result<Option<String>, FeatureError> {
+    if DERIVED.contains(&name) {
+        return Ok(None);
+    }
+    for generator in generators().iter().filter(|g| g.kind() == kind && g.names().contains(&name)) {
+        if let Some(entry) = generator.generate(cx)?.into_iter().find(|e| e.name == name) {
+            return Ok(Some(entry.code));
+        }
+    }
+    Ok(None)
+}
+
 /// The code Update gives the Languagesystems prefix beside `entries`.
 pub fn language_systems(entries: &Features, cx: &AutoContext) -> String {
     langsys::code_for(entries, cx)
@@ -723,9 +737,9 @@ mod tests {
         let cx = AutoContext::new(glyphs, Arc::new(entries.clone())).unwrap();
         let report = update(&entries, &cx).unwrap();
         let f = &report.features;
-        assert_eq!(names(&f.features), ["aalt", "calt", "liga", "c2sc", "smcp", "case"]);
-        assert_eq!(f.features.get(4).map(|s| s.code.as_str()), Some("sub a by a.sc;\nsub b by b.sc;\n"));
-        assert_eq!(f.features.get(5).map(|s| s.code.as_str()), Some("# by hand"), "manual code is left alone");
+        assert_eq!(names(&f.features), ["aalt", "calt", "c2sc", "smcp", "case", "liga"]);
+        assert_eq!(f.features.get(3).map(|s| s.code.as_str()), Some("sub a by a.sc;\nsub b by b.sc;\n"));
+        assert_eq!(f.features.get(4).map(|s| s.code.as_str()), Some("# by hand"), "manual code is left alone");
         assert_eq!(f.features.first().map(|s| s.code.as_str()), Some("feature calt;\nfeature c2sc;\nfeature smcp;\n"));
         assert_eq!(names(&f.classes), ["Uppercase"], "optional classes are refreshed, never added");
         assert_eq!(f.classes.first().map(|s| s.code.as_str()), Some("A\n"));
