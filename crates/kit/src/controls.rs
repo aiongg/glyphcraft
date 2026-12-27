@@ -170,6 +170,7 @@ pub fn rename_field(ui: &mut Ui, rect: Rect, name: &mut String) -> Option<bool> 
     let field = ui
         .scope(|ui| {
             ui.visuals_mut().selection.bg_fill = look.soft;
+            ui.visuals_mut().selection.stroke.color = look.text;
             ui.put(rect, field)
         })
         .inner;
@@ -181,6 +182,11 @@ pub fn rename_field(ui: &mut Ui, rect: Rect, name: &mut String) -> Option<bool> 
     }
     if !field.has_focus() {
         field.request_focus();
+        // What is typed takes the place of what stands there.
+        let mut state = egui::text_edit::TextEditState::load(ui.ctx(), field.id).unwrap_or_default();
+        let (start, end) = (egui::text::CCursor::new(0), egui::text::CCursor::new(name.chars().count()));
+        state.cursor.set_char_range(Some(egui::text::CCursorRange::two(start, end)));
+        state.store(ui.ctx(), field.id);
     }
     None
 }
