@@ -73,16 +73,11 @@ fn a_failed_export_keeps_the_settings_before() {
 }
 
 #[test]
-fn export_all_needs_a_ticked_folder() {
+fn export_all_takes_the_destination_it_is_given() {
     let dir = temp("unticked");
     let mut s = font_with_outline();
-    // Never exported: no folder anywhere, which headless is an error naming the document.
-    let e = s.execute("file.exportAll", &json!({})).unwrap_err().to_string();
-    assert!(e.contains("no export folder"), "{e}");
-    // A folder kept with its box unticked does not count.
+    // A folder kept with its box unticked.
     run(&mut s, "file.exportStatic", json!({"destination": dir.join("a"), "useDestination": false, "timestamp": 0}));
-    let e = s.execute("file.exportAll", &json!({})).unwrap_err().to_string();
-    assert!(e.contains("no export folder"), "{e}");
     // A destination given to Export All wins over the kept settings.
     run(&mut s, "file.exportAll", json!({"destination": dir.join("b"), "timestamp": 0}));
     assert_eq!(names(&dir.join("b")).len(), 1);

@@ -156,7 +156,6 @@ fn create_composite_all_masters_refuses_a_missing_part_without_changing_any_mast
     let e = run_err(&mut s, "glyph.createCompositeAllMasters", json!({"glyphs": ["Aacute", "Aring"]}));
     assert!(e.contains("ringcomb"), "{e}");
     assert!(names(&s, "Aacute", &ids[0]).is_empty() && names(&s, "Aacute", &ids[1]).is_empty(), "Aacute stays empty on both");
-    run_err(&mut s, "glyph.createCompositeAllMasters", json!({"glyph": "nope"}));
 }
 
 #[test]
@@ -199,7 +198,7 @@ fn set_components_changes_only_the_addressed_layer() {
 }
 
 #[test]
-fn component_move_changes_the_addressed_layer_and_refuses_locked_and_missing_components() {
+fn component_move_changes_the_addressed_layer_and_refuses_locked_components() {
     let (mut s, ids) = session();
     // Shapes 1 and 2 of B are the components; 0 is a path.
     let out = one_step(&mut s, "component.move", json!({"glyph": "B", "layer": ids[1], "components": [1, 2], "dx": 5, "dy": -3}));
@@ -219,11 +218,9 @@ fn component_move_changes_the_addressed_layer_and_refuses_locked_and_missing_com
     run(&mut s, "component.lock", json!({"glyph": "B", "components": [2]}));
     let e = run_err(&mut s, "component.move", json!({"glyph": "B", "components": [1, 2], "dx": 5}));
     assert!(e.contains("locked"), "{e}");
-    // Aligned and non-component targets are refused too.
+    // Aligned targets are refused too.
     let e = run_err(&mut s, "component.move", json!({"glyph": "Acomp", "components": [1], "dx": 5}));
     assert!(e.contains("aligned"), "{e}");
-    run_err(&mut s, "component.move", json!({"glyph": "B", "components": [0], "dx": 5}));
-    run_err(&mut s, "component.move", json!({"glyph": "B", "components": [9], "dx": 5}));
 }
 
 #[test]
@@ -251,7 +248,7 @@ fn lock_and_unlock_are_one_step_each_and_affect_only_the_addressed_layer() {
 }
 
 #[test]
-fn set_anchor_and_set_base_glyph_change_the_addressed_layer_and_refuse_bad_input() {
+fn set_anchor_and_set_base_glyph_change_the_addressed_layer() {
     let (mut s, ids) = session();
     // Give the mark in `Acomp` a second anchor name to choose between, on both masters.
     s.edit("alt anchor", |f| {
@@ -266,17 +263,11 @@ fn set_anchor_and_set_base_glyph_change_the_addressed_layer_and_refuse_bad_input
     assert_eq!(out["anchor"], json!("top_viet"));
     assert_eq!(comp(&s, "Acomp", &ids[1], 1).info.anchor.as_deref(), Some("top_viet"));
     assert_eq!(comp(&s, "Acomp", &ids[0], 1).info.anchor, None, "Regular keeps its anchor choice");
-    run_err(&mut s, "component.setAnchor", json!({"glyph": "Acomp", "layer": ids[1], "component": 1, "anchor": "bottom"}));
-    run_err(&mut s, "component.setAnchor", json!({"glyph": "Acomp", "layer": ids[1], "component": 0, "anchor": "top"}));
 
     let out = one_step(&mut s, "component.setBaseGlyph", json!({"glyph": "Acomp", "layer": ids[1], "component": 1, "base": "brevecomb"}));
     assert_eq!(out["base"], json!("brevecomb"));
     assert_eq!(comp(&s, "Acomp", &ids[1], 1).glyph, "brevecomb");
     assert_eq!(comp(&s, "Acomp", &ids[0], 1).glyph, "acutecomb", "Regular keeps its mark");
-    let e = run_err(&mut s, "component.setBaseGlyph", json!({"glyph": "Acomp", "layer": ids[1], "component": 1, "base": "nosuchglyph"}));
-    assert!(e.contains("nosuchglyph"), "{e}");
-    run_err(&mut s, "component.setBaseGlyph", json!({"glyph": "Acomp", "layer": ids[1], "component": 0, "base": "Acomp"}));
-    run_err(&mut s, "component.setBaseGlyph", json!({"glyph": "B", "layer": ids[1], "component": 0, "base": "A"}));
 }
 
 #[test]

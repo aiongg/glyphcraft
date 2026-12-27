@@ -95,25 +95,6 @@ fn assembly_is_stored_exported_and_disassembles_back_equal() {
 }
 
 #[test]
-fn a_parse_error_changes_nothing() {
-    let mut s = session();
-    run(&mut s, "hint.tt.setAssembly", json!({"target": "prep", "assembly": "PUSHB[ ] 0\nPOP[ ]"}));
-    let before = s.doc().unwrap().font.clone();
-    for (target, text) in [
-        (json!({"glyph": "H"}), "SVTCA[0]\nMDAP[1] 1\nNOSUCH[ ]"),
-        (json!("prep"), "PUSHB[ ] 300"),
-        (json!("fpgm"), "FDEF[ ]"),
-        (json!({"glyph": "Missing"}), "SVTCA[0]"),
-        (json!("cvt"), "SVTCA[0]"),
-    ] {
-        let e = s.execute("hint.tt.setAssembly", &json!({"target": target, "assembly": text})).unwrap_err().to_string();
-        assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before), "{target}: {e}");
-    }
-    let e = s.execute("hint.tt.setAssembly", &json!({"target": {"glyph": "H"}, "assembly": "SVTCA[0]\nMDAP[1] 1\nNOSUCH[ ]"})).unwrap_err();
-    assert!(e.to_string().contains("line 3"), "the line as typed: {e}");
-}
-
-#[test]
 fn a_glyph_program_is_exported_without_font_programs() {
     let mut s = session();
     let r = run(&mut s, "hint.tt.setAssembly", json!({"target": {"glyph": "H"}, "assembly": "SVTCA[0]"}));

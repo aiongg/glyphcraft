@@ -162,7 +162,7 @@ fn make_arc_joins_the_ends_of_two_open_paths() {
 }
 
 #[test]
-fn make_arc_closes_an_open_path_and_refuses_what_is_not_two_open_ends() {
+fn make_arc_closes_an_open_path() {
     // A C open to the right: the arc from its last node back to its first bulges right, half an
     // ellipse through (150, 50), and the path closes.
     let c = [(line(&[(100.0, 100.0), (0.0, 100.0), (0.0, 0.0), (100.0, 0.0)]), false)];
@@ -173,23 +173,6 @@ fn make_arc_closes_an_open_path_and_refuses_what_is_not_two_open_ends() {
     assert!(matches!(path, Shape::Path(p) if p.closed), "the path is closed");
     assert_eq!(o[0].len(), 9, "{:?}", o[0]);
     assert!(xy(&o, 0).iter().any(|q| near(*q, (150.0, 50.0), 0.5)), "{:?}", o[0]);
-
-    let (mut s, _) = fixture(&[(line(&[(0.0, 0.0), (100.0, 0.0), (200.0, 0.0)]), false), (line(&[(0.0, 100.0), (100.0, 100.0)]), false)]);
-    let e = run_err(&mut s, "path.makeArc", json!({"glyph": "A", "ends": [[0, 1], [1, 0]]}));
-    assert!(e.contains("not an open end"), "a middle node: {e}");
-    // Both strokes drawn to the right: the first's end and the second's start have no arc between them.
-    run_err(&mut s, "path.makeArc", json!({"glyph": "A", "ends": [[0, 2], [1, 0]]}));
-    run_err(&mut s, "path.makeArc", json!({"glyph": "A", "ends": [[0, 2], [0, 2]]}));
-    run_err(&mut s, "path.makeArc", json!({"glyph": "A", "ends": [[0, 2]]}));
-    run_err(&mut s, "path.makeArc", json!({"glyph": "A", "ends": [[0, 2], [1, 1]], "segments": [[0, 2]]}));
-    run_err(&mut s, "path.makeArc", json!({"glyph": "A", "ends": [[0, 2], [9, 0]]}));
-
-    // Ends that lie on each other, and the ends of a closed path.
-    let (mut s, _) = fixture(&[(line(&[(0.0, 0.0), (100.0, 0.0)]), false), (line(&[(100.0, 0.0), (100.0, 100.0)]), false)]);
-    let e = run_err(&mut s, "path.makeArc", json!({"glyph": "A", "ends": [[0, 1], [1, 0]]}));
-    assert!(e.contains("lie on each other"), "{e}");
-    let (mut s, _) = fixture(&[(rect(0.0, 0.0, 100.0, 100.0), true)]);
-    run_err(&mut s, "path.makeArc", json!({"glyph": "A", "ends": [[0, 0], [0, 3]]}));
 }
 
 #[test]

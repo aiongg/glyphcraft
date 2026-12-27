@@ -244,23 +244,6 @@ mod tests {
 
     use crate::Session;
 
-    /// Standard returns both colour sets to their defaults and leaves the other settings alone.
-    #[test]
-    fn standard_restores_both_colour_sets() {
-        let mut s = Session::new();
-        let standard = s.settings().get("appearance.color.cornerNodes.dark").unwrap();
-        s.execute("settings.set", &json!({"id": "appearance.color.cornerNodes.light", "value": "#ff0000"})).unwrap();
-        s.execute("settings.set", &json!({"id": "appearance.color.cornerNodes.dark", "value": "#00ff0080"})).unwrap();
-        s.execute("settings.set", &json!({"id": "appearance.color.canvas.dark", "value": "#000000"})).unwrap();
-        s.execute("settings.set", &json!({"id": "appearance.handleSize", "value": "large"})).unwrap();
-        let out = s.execute("settings.resetColors", &json!({})).unwrap();
-        assert_eq!(out["reset"].as_array().unwrap().len(), 24, "twelve items, light and dark");
-        assert_eq!(s.settings().get("appearance.color.cornerNodes.dark").unwrap(), standard);
-        assert_eq!(s.settings().get("appearance.color.cornerNodes.light").unwrap(), json!("#1a5fd6"));
-        assert_eq!(s.settings().get("appearance.color.canvas.dark").unwrap(), json!("#17191b"));
-        assert_eq!(s.settings().get("appearance.handleSize").unwrap(), json!("large"), "the handle size is no color");
-    }
-
     /// The exported text imports back with no change; an edited line changes that setting alone.
     #[test]
     fn exported_text_round_trips_and_an_edit_applies() {

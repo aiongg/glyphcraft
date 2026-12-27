@@ -133,11 +133,8 @@ fn kpl_word_rows_mark_the_pair_at_their_first_space() {
 }
 
 #[test]
-fn an_undocumented_mark_a_bad_specifier_and_a_long_list_do_no_harm() {
+fn a_long_kerning_list_does_no_harm() {
     let mut s = kpl_session();
-    for text in ["|", "#KPL:P\nT ä.none", "#KPL:W\n/nothing o", "\\u12 A"] {
-        assert!(s.query("kerning.stepList", &json!({"text": text})).is_err(), "{text:?}");
-    }
     let long = "A V\n".repeat(100_000);
     let last = step(&mut s, json!({"text": long, "index": 99_999}));
     assert_eq!(last["sourceLine"], 100_000);

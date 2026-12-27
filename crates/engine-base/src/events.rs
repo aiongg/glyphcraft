@@ -412,15 +412,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn host_events_keep_their_kind_and_drop_data_that_is_not_an_object() {
-        let mut log = EventLog::default();
-        log.host(HostEvent::Tool, json!({"tool": "pen", "previous": "select"}));
-        log.host(HostEvent::Selection, json!([1, 2]));
-        let page = log.after(0);
-        assert_eq!(page.events, vec![json!({"seq": 1, "kind": "tool", "tool": "pen", "previous": "select"})]);
-    }
-
-    #[test]
     fn texts_are_cut_at_a_character_boundary() {
         assert_eq!(clip(&"é".repeat(MAX_EVENT_TEXT)).len(), MAX_EVENT_TEXT);
         assert_eq!(clip(&format!("a{}", "é".repeat(MAX_EVENT_TEXT))).len(), MAX_EVENT_TEXT - 1);

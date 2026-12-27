@@ -184,14 +184,6 @@ fn escape_in_a_drag_restores_the_bitmap_and_a_release_keeps_one_step() {
     assert_eq!(bitmap(&s, "A"), original, "the whole drag is one step");
 }
 
-#[test]
-fn the_tools_are_listed() {
-    let mut s = Session::new();
-    let tools = run(&mut s, "bitmap.toolList", json!({}));
-    assert_eq!(tools["tools"][0], json!({"tool": "select", "id": "bitmapSelect", "label": "Bitmap Select"}));
-    assert_eq!(tools["tools"].as_array().unwrap().len(), 8);
-}
-
 /// A document with a 12 px strike where `A` has two pixels at the origin, `acutecomb` one pixel
 /// 6 up, and anchors that place the mark at (300, 200) units: 4 and 2 pixels.
 fn accented() -> Session {

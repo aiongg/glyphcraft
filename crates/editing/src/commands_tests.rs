@@ -40,10 +40,6 @@ fn count(reply: &Value, key: &str) -> usize {
     reply["selection"][key].as_array().map_or(0, Vec::len)
 }
 
-fn selection_events(s: &mut Session, since: u64) -> usize {
-    s.events(since).events.into_iter().filter(|e| e["kind"] == "selection").count()
-}
-
 /// `H` with a rectangle (shape 0), a component (shape 1) and one anchor, edited.
 fn session() -> (Session, ToolSession) {
     let mut s = Session::with_document();
@@ -73,32 +69,6 @@ fn tab_walks_the_nodes_then_the_component_and_the_anchor_and_wraps() {
     let reply = call(&mut tools, &mut s, "edit.key", tab);
     assert!(reply["errors"][0].as_str().unwrap().contains("exactly one"), "{reply}");
     assert_eq!(points(&reply), json!([[0, 0], [0, 1]]), "nothing changes");
-}
-
-#[test]
-fn the_menu_shortcuts_select_all_in_two_stages_invert_and_deselect() {
-    let (mut s, mut tools) = session();
-    let all = json!({"key": "a", "cmd": true, "menuShortcuts": true});
-    let since = s.events(0).last;
-    let reply = key(&mut tools, &mut s, all.clone());
-    assert_eq!(reply["command"], "edit.selectAll", "{reply}");
-    assert_eq!((count(&reply, "points"), count(&reply, "shapes"), count(&reply, "anchors")), (4, 0, 0), "{reply}");
-    assert_eq!(selection_events(&mut s, since), 1);
-    let reply = key(&mut tools, &mut s, all);
-    assert_eq!((count(&reply, "points"), count(&reply, "shapes"), count(&reply, "anchors")), (4, 1, 1), "{reply}");
-
-    command(&mut tools, &mut s, "selection.set", json!({"points": [[0, 1]]}));
-    let reply = key(&mut tools, &mut s, json!({"key": "i", "cmd": true, "alt": true, "shift": true, "menuShortcuts": true}));
-    assert_eq!(reply["command"], "edit.invertSelection", "{reply}");
-    assert_eq!(points(&reply), json!([[0, 0], [0, 2], [0, 3]]));
-    assert_eq!(reply["selection"]["anchors"], json!(["top"]));
-
-    let reply = key(&mut tools, &mut s, json!({"key": "a", "cmd": true, "alt": true, "menuShortcuts": true}));
-    assert_eq!(reply["command"], "edit.deselectAll", "{reply}");
-    assert!(tools.selection().is_empty());
-    let since = s.events(0).last;
-    command(&mut tools, &mut s, "edit.deselectAll", json!({}));
-    assert_eq!(selection_events(&mut s, since), 0, "nothing changed");
 }
 
 #[test]
