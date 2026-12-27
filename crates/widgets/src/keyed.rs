@@ -1,0 +1,118 @@
+//! A field for a left side, a right side or a width: it holds a number, or a link to another letter such as `=n`.
+
+use craft::ui::contract::{Bind, Props as _, Show as _, Sizing};
+use craft::ui::text::TextField;
+use craft_ext::ui::text::{ArrowSteps, StepKeys as _};
+use egui::Ui;
+use glyphcraft_engine_core::field_text::{KeyedValue, commit_key_or_number, format_number, parse_number};
+use glyphcraft_kit::{Value, size};
+
+use crate::fields::{MULTIPLE, MULTIPLE_SHORT, room};
+
+/// The most letters of a link.
+const MOST: usize = 256;
+
+/// What a person entered.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Entered {
+    /// The `value` of the command that sets the field: a number or a link.
+    Set(Value),
+    /// By how much each of several letters changes.
+    By(f64),
+}
+
+/// One field of an answer of `selection.describe`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Keyed {
+    now: KeyedValue,
+    message: Option<String>,
+    /// Several letters are shown.
+    several: bool,
+    /// They differ in this field.
+    mixed: bool,
+}
+
+impl Keyed {
+    /// Reads `field` (`left`, `right`, `width`) of the `glyphBox` of an answer.
+    pub fn of(glyph_box: &Value, field: &str) -> Keyed {
+        let read = glyph_box.get("fields").and_then(|fields| fields.get(field));
+        let words = |key: &str| read.and_then(|read| read.get(key)).and_then(Value::as_str).map(str::to_owned);
+        let names = |key: &str| glyph_box.get(key).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+        Keyed {
+            now: KeyedValue {
+                value: read.and_then(|read| read.get("value")).and_then(Value::as_f64),
+                key: words("key"),
+                derived: words("state").as_deref() == Some("auto"),
+            },
+            message: words("message"),
+            several: names("glyphs").len() > 1,
+            mixed: names("mixed").iter().any(|name| name.as_str() == Some(field)),
+        }
+    }
+
+    /// The link alone, and what the field shows: `80`, `=n (80)`, `auto (80)`.
+    fn shown(&self) -> (String, String) {
+        let number = self.now.value.map(format_number).unwrap_or_default();
+        let link = match &self.now.key {
+            Some(key) => key.clone(),
+            None if self.now.derived => "auto".to_owned(),
+            None => return (number.clone(), number),
+        };
+        let whole = if number.is_empty() { link.clone() } else { format!("{link} ({number})") };
+        (link, whole)
+    }
+
+    /// The field. ↑ and ↓ change a number by 1, with ⇧ by 10. `of` names the letters it is about: what was typed for them
+    /// is given before others are shown.
+    pub fn show(&self, ui: &mut Ui, name: &str, of: &str, enabled: bool, width: f32) -> Option<Entered> {
+        let holds = self.mixed || self.now.value.is_some() || self.now.key.is_some() || self.now.derived;
+        let (link, shown) = self.shown();
+        let tip = match &self.message {
+            Some(message) => format!("{name}: {message}"),
+            None if self.mixed => format!("{name}: {MULTIPLE}"),
+            None => name.to_owned(),
+        };
+        let mut field = TextField::new(name.to_owned(), Bind::given(shown.clone()))
+            .enabled(enabled && holds)
+            .sizing(Sizing::FillWidth)
+            .select_on_focus()
+            .mono()
+            .centred()
+            .limit(MOST)
+            .edit_target(of)
+            .tooltip(tip)
+            .id_salt(name.to_owned());
+        if self.mixed {
+            field = field.placeholder(MULTIPLE_SHORT.to_owned());
+        }
+        let edit = room(ui, width, size::CONTROL, |ui| field.show(ui));
+        if let Some(text) = edit.events.committed()
+            && *text != shown
+        {
+            return self.entered(text, &link, &shown);
+        }
+        let plain = self.now.key.is_none() && !self.now.derived;
+        let by = if enabled && plain { edit.arrow_steps(ui, ArrowSteps::UNITS) } else { None }?;
+        if self.several {
+            return Some(Entered::By(by));
+        }
+        self.now.value.map(|value| Entered::Set(Value::from(value + by)))
+    }
+
+    fn entered(&self, text: &str, link: &str, shown: &str) -> Option<Entered> {
+        let mut text = text.trim();
+        // Who changes the link leaves the number behind it standing: `=n+5 (80)`.
+        if let Some(number) = shown.strip_prefix(link).filter(|number| !number.is_empty()) {
+            text = text.strip_suffix(number).unwrap_or(text).trim_end();
+            if text == link {
+                return None;
+            }
+        }
+        if self.several
+            && let Some(by) = text.strip_prefix('+').and_then(|by| parse_number(by).ok())
+        {
+            return Some(Entered::By(by));
+        }
+        commit_key_or_number(text, &self.now).map(Entered::Set)
+    }
+}
