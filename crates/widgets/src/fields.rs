@@ -4,7 +4,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use craft::behavior::Mixed;
-use craft::ui::contract::{Bind, Props as _, Show as _, Sizing};
+use craft::ui::contract::{Bind, Entry, Props as _, Show as _, Sizing};
+use craft::ui::pickers::ComboBox;
 use craft::ui::runtime::focus::{self, FocusTarget};
 use craft::ui::text::{NumberField, TextField};
 use egui::{Align, Layout, Ui, vec2};
@@ -178,5 +179,35 @@ impl<'a> Num<'a> {
             field = field.format(move |value| format!("{value:0digits$}"));
         }
         room(ui, width, size::CONTROL, |ui| field.show(ui)).edit.events.committed().copied()
+    }
+}
+
+/// A field for words with a menu of the usual ones.
+pub struct Combo<'a> {
+    name: &'a str,
+    value: Option<&'a str>,
+    gray: &'a str,
+    usual: &'a [String],
+}
+
+impl<'a> Combo<'a> {
+    /// `None` as `value` says that the things it stands for have different ones.
+    pub fn new(name: &'a str, value: Option<&'a str>, usual: &'a [String]) -> Combo<'a> {
+        Combo { name, value, gray: "", usual }
+    }
+
+    /// What counts while the field is empty, shown in gray.
+    pub fn gray(self, gray: &'a str) -> Self {
+        Combo { gray, ..self }
+    }
+
+    pub fn show(self, ui: &mut Ui, width: f32) -> Option<String> {
+        let entries: Vec<Entry<String>> = self.usual.iter().map(|words| Entry::new(words.clone(), words.clone())).collect();
+        let gray = if self.value.is_none() { SEVERAL } else { self.gray };
+        let field = ComboBox::new(self.name.to_owned(), Bind::given(self.value.unwrap_or_default().to_owned()), &entries)
+            .placeholder(gray.to_owned())
+            .sizing(Sizing::FillWidth)
+            .id_salt(self.name.to_owned());
+        room(ui, width, size::CONTROL, |ui| field.show(ui)).edit.events.committed().cloned()
     }
 }
