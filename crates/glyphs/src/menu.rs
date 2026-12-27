@@ -14,7 +14,7 @@ use glyphcraft_widgets::glyph_cell::{COLORS, label_color};
 
 use crate::rows::delete;
 use crate::shown::List;
-use crate::{Glyphs, open};
+use crate::{Glyphs, open, review};
 
 /// The rows of the menu, read once: each reading keeps the ids it makes.
 fn rows() -> &'static [Node] {
@@ -147,6 +147,16 @@ impl Glyphs {
                         }
                     }
                 }),
+                "reviewed" => {
+                    if menu_row(ui, row.label, any) {
+                        review::reviewed(cx, glyphs.to_vec(), list);
+                    }
+                }
+                "to-review" => {
+                    if menu_row(ui, row.label, any) {
+                        review::to_review(cx, glyphs.to_vec());
+                    }
+                }
                 "export" => {
                     let on = together(cx, glyphs, |glyph| glyph.export);
                     if menu_check(ui, row.label, on) {
