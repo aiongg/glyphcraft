@@ -22,3 +22,7 @@ thiserror.workspace = true
 # Saving touches the file system, which the browser build does not have.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 craft-atomic.workspace = true
+
+# Its plain `fsync`: the standard library has only the full flush of the disk there.
+[target.'cfg(target_vendor = "apple")'.dependencies]
+rustix = { version = "1.1.6", default-features = false, features = ["std", "fs"] }

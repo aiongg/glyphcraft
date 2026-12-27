@@ -34,7 +34,7 @@ use serde_json::{Value, json};
 
 use crate::cmd::file_io::resolved;
 use crate::cmd::stroke::{CAP_AXIS_KEY, MASK_MODE_KEY};
-use crate::{EngineError, Result};
+use crate::{EngineError, Result, folder_save};
 
 /// Most files read from one package.
 pub const MAX_PACKAGE_FILES: usize = 200_000;
@@ -160,7 +160,7 @@ pub struct Stamp {
     modified: Option<SystemTime>,
 }
 
-fn io_err(what: &str, path: &Path, e: std::io::Error) -> EngineError {
+pub(crate) fn io_err(what: &str, path: &Path, e: std::io::Error) -> EngineError {
     EngineError::Io(format!("cannot {what} {}: {e}", path.display()))
 }
 
@@ -333,9 +333,21 @@ pub fn is_folder(path: &Path) -> bool {
     glyphcraft_format::output::held_dir(path) || path.is_dir()
 }
 
-/// Every regular file in a folder, by path relative to it with `/`. Symlinks are not followed. A
-/// folder in the memory store is read from there.
-pub fn read_folder(root: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
+/// Every regular file in a folder that is a font, by path relative to it with `/`: after a save that was stopped, as that
+/// save leaves them ([`folder_save`]). Symlinks are not followed. A folder in the memory store is read from there.
+pub fn read_folder(root: &Path) -> Result<UfoFiles> {
+    Ok(read_folder_reporting(root)?.0)
+}
+
+/// [`read_folder`], which also tells of the save that was stopped.
+fn read_folder_reporting(root: &Path) -> Result<(UfoFiles, folder_save::Found)> {
+    let mut files = folder_as_is(root)?;
+    let found = if glyphcraft_format::output::held_dir(root) { folder_save::Found::Ended } else { folder_save::complete(root, &mut files) };
+    Ok((files, found))
+}
+
+/// The files in a folder as they are, without what [`folder_save`] keeps there.
+pub(crate) fn folder_as_is(root: &Path) -> Result<UfoFiles> {
     if glyphcraft_format::output::held_dir(root) {
         let files = glyphcraft_format::output::held_under(root);
         if files.len() > MAX_PACKAGE_FILES {
@@ -360,7 +372,7 @@ pub fn read_folder(root: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
                 stack.push(path);
                 continue;
             }
-            if !meta.is_file() {
+            if !meta.is_file() || (dir == root && entry.file_name().to_str().is_some_and(folder_save::is_own)) {
                 continue;
             }
             if found.len() >= MAX_PACKAGE_FILES {
@@ -471,12 +483,13 @@ fn read_source(
     let held = glyphcraft_format::output::held(path).is_some();
     let held_folder = !held && glyphcraft_format::output::held_dir(path);
     if held_folder || (!held && std::fs::metadata(path).map_err(|e| read_err("open", path, e))?.is_dir()) {
-        if is_file(&path.join("metainfo.plist")) {
-            return ufo_font(&read_folder(path)?);
+        if holds(path, "metainfo.plist") {
+            let (files, found) = read_folder_reporting(path)?;
+            return Ok(with_warning(ufo_font(&files)?, found.warning(path)));
         }
-        if is_file(&path.join("fontinfo.plist")) {
-            let files = read_folder(path)?;
-            return Ok(glyphcraft_io_glyphs::read_package_reporting(&files)?);
+        if holds(path, "fontinfo.plist") {
+            let (files, found) = read_folder_reporting(path)?;
+            return Ok(with_warning(glyphcraft_io_glyphs::read_package_reporting(&files)?, found.warning(path)));
         }
         if is_file(&path.join("font.props")) {
             let files = read_folder(path)?;
@@ -549,6 +562,16 @@ fn read_source(
         return open_native(&bytes, newer.take());
     }
     Ok(glyphcraft_io_glyphs::read_reporting(text)?)
+}
+
+/// Whether the folder `root` holds the file `name`, or a save that was stopped brings it.
+fn holds(root: &Path, name: &str) -> bool {
+    is_file(&root.join(name)) || folder_save::brings(root, name)
+}
+
+fn with_warning((font, mut warnings): (Font, Vec<String>), first: Option<String>) -> (Font, Vec<String>) {
+    warnings.splice(..0, first);
+    (font, warnings)
 }
 
 /// The font of a UFO's files, with the reading's warnings.
@@ -661,22 +684,25 @@ fn is_designspace(body: &str) -> bool {
 /// the read root is refused.
 fn open_designspace(path: &Path, text: &str) -> Result<(Font, Vec<String>)> {
     let dir = path.parent().unwrap_or(Path::new("."));
+    let text = &folder_save::complete_document(path, text);
     let mut ufos = BTreeMap::new();
     let mut total = text.len();
+    let mut found = folder_save::Found::Ended;
     for rel in glyphcraft_io_ufo::designspace::ufo_paths(text)? {
         let ufo_dir = dir.join(&rel);
         crate::file_access::check_read(&ufo_dir).map_err(|e| EngineError::Io(format!("{}: the source `{rel}`: {e}", path.display())))?;
-        if !is_file(&ufo_dir.join("metainfo.plist")) {
+        if !holds(&ufo_dir, "metainfo.plist") {
             return Err(EngineError::Io(format!("{}: the source `{rel}` is not a UFO folder", path.display())));
         }
-        let files = read_folder(&ufo_dir)?;
+        let (files, stopped) = read_folder_reporting(&ufo_dir)?;
+        found = found.max(stopped);
         total += files.values().map(Vec::len).sum::<usize>();
         if total > glyphcraft_format::MAX_BYTES {
             return Err(glyphcraft_format::FormatError::TooLarge(total).into());
         }
         ufos.insert(rel, files);
     }
-    designspace_font(text, &ufos)
+    Ok(with_warning(designspace_font(text, &ufos)?, found.warning(path)))
 }
 
 /// Most files [`check_references`] passes to its callback for one source.
@@ -1242,8 +1268,8 @@ fn contents_losses(font: &Font, format: SaveFormat) -> Vec<Value> {
 }
 
 /// The files already in the folder `path`; none when a dry run has not created it.
-fn folder_files(path: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
-    // Both callers write there next, and were allowed to.
+pub(crate) fn folder_files(path: &Path) -> Result<UfoFiles> {
+    // The caller writes there next, and was allowed to.
     if is_folder(path) { crate::file_access::unguarded(|| read_folder(path)) } else { Ok(BTreeMap::new()) }
 }
 
@@ -1311,6 +1337,10 @@ impl<'a> Places<'a> {
             }
         }
         Ok(())
+    }
+
+    fn has(&self, path: &Path) -> bool {
+        places(path).iter().any(|place| self.0.contains_key(place))
     }
 
     fn note(&mut self, path: &Path, files: Option<&'a UfoFiles>) {
@@ -1514,26 +1544,26 @@ impl PreparedSave {
             }
             Body::Designspace(document, ufos) => {
                 let dir = path.parent().unwrap_or(Path::new("."));
-                let (mut written, mut removed, mut bytes) = (0, 0, document.len());
+                folder_save::finish_document(path)?;
                 let mut left = LeftFiles::default();
                 let mut places = Places::default();
+                let mut plans = Vec::new();
                 for (rel, files) in &ufos {
                     let ufo = safe_join_relative(dir, rel)?;
-                    // Only once the first of two is there does every file system show that they are one.
+                    // Only once the folder of the first of two is there does every file system show that they are one.
                     places.check(&ufo, files)?;
-                    let (w, r, stays) = write_ufo(&ufo, files)?;
-                    left.0.insert(rel.clone(), stays);
+                    let mut plan = ufo_plan(&ufo, files)?;
+                    left.0.insert(rel.clone(), std::mem::take(&mut plan.left));
+                    if places.has(&ufo) {
+                        plan.done_already();
+                    }
                     places.note(&ufo, Some(files));
-                    written += w;
-                    removed += r;
-                    bytes += files.values().map(Vec::len).sum::<usize>();
+                    plans.push(plan);
                 }
-                // The document last, so a crash before it leaves the old document pointing at UFOs
-                // that are each complete.
-                if std::fs::read(path).ok().as_deref() != Some(document.as_bytes()) {
-                    glyphcraft_format::write_atomic(path, document.as_bytes())?;
-                    written += 1;
-                }
+                let document_written = folder_save::write(&mut plans, Some((path, document.as_bytes())))?;
+                let written = plans.iter().map(|plan| plan.written).sum::<usize>() + usize::from(document_written);
+                let removed = plans.iter().map(|plan| plan.removed).sum();
+                let bytes = document.len() + ufos.values().flat_map(BTreeMap::values).map(Vec::len).sum::<usize>();
                 Ok(Saved { bytes, files_written: written, files_removed: removed, losses, left })
             }
         }
@@ -1628,32 +1658,17 @@ fn write_package(path: &Path, files: &BTreeMap<String, Vec<u8>>) -> Result<(usiz
     }
     write_allowed(path)?;
     glyphcraft_format::output::check_clobber(path)?;
-    glyphcraft_format::output::create_dir_all(path).map_err(|e| io_err("create", path, e))?;
-    let mut on_disk = folder_files(path)?;
-    let mut written = 0;
-    for (rel, bytes) in files {
-        if on_disk.get(rel) == Some(bytes) {
-            continue;
-        }
-        let target = safe_join(path, rel)?;
-        if let Some(parent) = target.parent() {
-            glyphcraft_format::output::create_dir_all(parent).map_err(|e| io_err("create", parent, e))?;
-        }
-        glyphcraft_format::write_atomic(&target, bytes)?;
-        written += 1;
-    }
-    let mut removed = 0;
+    let new = !holds(path, "fontinfo.plist");
     let stale = |rel: &str| rel.starts_with("glyphs/") && rel.ends_with(".glyph");
-    for rel in on_disk.keys().filter(|r| stale(r) && !files.contains_key(*r)) {
-        let target = safe_join(path, rel)?;
-        glyphcraft_format::output::remove_file(&target).map_err(|e| io_err("remove", &target, e))?;
-        if !glyphcraft_format::output::dry_run() {
-            glyphcraft_format::written::record(path);
-        }
-        removed += 1;
-    }
-    on_disk.retain(|rel, _| !stale(rel) && !files.contains_key(rel));
-    Ok((written, removed, on_disk))
+    write_folder(folder_save::Plan::new(path, new, files, |_| false, stale)?)
+}
+
+/// Does what `plan` says: how many files it wrote and removed, and the other files that are there.
+fn write_folder(plan: folder_save::Plan<'_>) -> Result<(usize, usize, UfoFiles)> {
+    let mut plans = [plan];
+    folder_save::write(&mut plans, None)?;
+    let [plan] = plans;
+    Ok((plan.written, plan.removed, plan.left))
 }
 
 /// The folder a UFOZ written to `path` holds its UFO in: the file's name with `.ufo`, as UFO
@@ -1676,10 +1691,13 @@ pub fn check_ufo_target(path: &Path) -> Result<()> {
     if glyphcraft_format::output::held_file(path) || (std::fs::symlink_metadata(path).is_ok() && !path.is_dir()) {
         return Err(EngineError::Io(format!("cannot write a UFO to {}: it is a file", path.display())));
     }
-    if glyphcraft_format::output::held_dir(path) && !is_file(&path.join("metainfo.plist")) {
+    let ufo = holds(path, "metainfo.plist");
+    if glyphcraft_format::output::held_dir(path) && !ufo {
         return Err(EngineError::Io(format!("cannot write a UFO to {}: the folder is not empty and not a UFO", path.display())));
     }
-    if path.is_dir() && !path.join("metainfo.plist").is_file() && std::fs::read_dir(path).map_err(|e| io_err("read", path, e))?.next().is_some() {
+    // What a save left that was stopped before it counted is nobody's.
+    let others = |entry: std::io::Result<std::fs::DirEntry>| !entry.is_ok_and(|entry| entry.file_name().to_str().is_some_and(folder_save::is_own));
+    if path.is_dir() && !ufo && std::fs::read_dir(path).map_err(|e| io_err("read", path, e))?.any(others) {
         return Err(EngineError::Io(format!("cannot write a UFO to {}: the folder is not empty and not a UFO", path.display())));
     }
     write_allowed(path)?;
@@ -1738,38 +1756,15 @@ impl Created {
 /// (`contents.plist`, `layercontents.plist`, `metainfo.plist`) last; then removes glyph files,
 /// layer index files and standard files the document no longer has. Refuses to write into a
 /// folder that is neither empty nor a UFO. Returns how many files it wrote and removed, and the other files that are there.
-/// What it wrote before it failed is taken back by the run around it ([`PreparedSave::write`]).
-pub fn write_ufo(path: &Path, files: &BTreeMap<String, Vec<u8>>) -> Result<(usize, usize, UfoFiles)> {
-    check_ufo_target(path)?;
-    // In memory, where no run around it takes anything back: without its metainfo.plist the folder would be refused by
-    // the next save. A UFO that was there keeps the new files: its index files may name them already.
-    let new = !is_file(&path.join("metainfo.plist"));
-    let mut created = Created::default();
-    let written = write_ufo_files(path, files, &mut created);
-    if new && written.is_err() {
-        created.remove();
-    }
-    written
+/// What it wrote before it failed is taken back by the run around it ([`PreparedSave::write`]); a process that is killed
+/// leaves a whole UFO all the same ([`folder_save`]).
+pub fn write_ufo(path: &Path, files: &UfoFiles) -> Result<(usize, usize, UfoFiles)> {
+    write_folder(ufo_plan(path, files)?)
 }
 
-fn write_ufo_files(path: &Path, files: &BTreeMap<String, Vec<u8>>, created: &mut Created) -> Result<(usize, usize, UfoFiles)> {
-    created.folder(path)?;
-    let mut on_disk = folder_files(path)?;
+fn ufo_plan<'a>(path: &Path, files: &'a UfoFiles) -> Result<folder_save::Plan<'a>> {
+    check_ufo_target(path)?;
     let is_index = |rel: &str| rel.ends_with("/contents.plist") || rel == "layercontents.plist" || rel == "metainfo.plist";
-    let mut written = 0;
-    for index_pass in [false, true] {
-        for (rel, bytes) in files.iter().filter(|(rel, _)| is_index(rel) == index_pass) {
-            if on_disk.get(rel) == Some(bytes) {
-                continue;
-            }
-            let target = safe_join(path, rel)?;
-            if let Some(parent) = target.parent() {
-                created.folder(parent)?;
-            }
-            created.file(&target, bytes)?;
-            written += 1;
-        }
-    }
     const STANDARD: [&str; 5] = ["groups.plist", "kerning.plist", "lib.plist", "features.fea", "layercontents.plist"];
     let stale = |rel: &str| {
         let in_layer = rel.starts_with("glyphs") && rel.split('/').count() == 2;
@@ -1778,24 +1773,7 @@ fn write_ufo_files(path: &Path, files: &BTreeMap<String, Vec<u8>>, created: &mut
         let strike = rel.starts_with(ufo_strikes::DIR) && (rel.ends_with(".bdf") || rel.ends_with(".json"));
         in_layer && layer_file || strike || STANDARD.contains(&rel)
     };
-    let mut removed = 0;
-    for rel in on_disk.keys().filter(|r| stale(r) && !files.contains_key(*r)) {
-        let target = safe_join(path, rel)?;
-        glyphcraft_format::output::remove_file(&target).map_err(|e| io_err("remove", &target, e))?;
-        if !glyphcraft_format::output::dry_run() {
-            glyphcraft_format::written::record(path);
-        }
-        removed += 1;
-        // A layer folder left empty goes too.
-        if let Some(parent) = target.parent()
-            && parent != path
-            && std::fs::read_dir(parent).is_ok_and(|mut d| d.next().is_none())
-        {
-            glyphcraft_format::output::remove_dir(parent).map_err(|e| io_err("remove", parent, e))?;
-        }
-    }
-    on_disk.retain(|rel, _| !stale(rel) && !files.contains_key(rel));
-    Ok((written, removed, on_disk))
+    folder_save::Plan::new(path, !holds(path, "metainfo.plist"), files, is_index, stale)
 }
 
 /// A designspace's `filename` relative to its folder. `./` is allowed, and `..`, as designspace
@@ -1814,13 +1792,15 @@ pub fn safe_join_relative(dir: &Path, rel: &str) -> Result<PathBuf> {
     Ok(dir.join(rel))
 }
 
+/// Whether the relative path `rel` stays in its folder, whatever that is.
+pub(crate) fn stays_inside(rel: &str) -> bool {
+    !rel.is_empty() && !rel.starts_with('/') && rel.split('/').all(|part| !part.is_empty() && part != "." && part != ".." && !part.contains('\\'))
+}
+
 /// `root/rel`, refusing a relative path that would leave `root`, and one outside the automation
 /// write root.
-fn safe_join(root: &Path, rel: &str) -> Result<PathBuf> {
-    let ok = !rel.is_empty()
-        && !rel.starts_with('/')
-        && rel.split('/').all(|part| !part.is_empty() && part != "." && part != ".." && !part.contains('\\'));
-    if !ok {
+pub(crate) fn safe_join(root: &Path, rel: &str) -> Result<PathBuf> {
+    if !stays_inside(rel) {
         return Err(EngineError::Io(format!("refusing to write `{rel}` outside the package")));
     }
     let target = root.join(rel);
