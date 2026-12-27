@@ -16,6 +16,7 @@ use glyphcraft_widgets::page_tabs::page_tabs;
 use glyphcraft_widgets::{Asked, Beside, ChangedGlyphs, changed_sign, form};
 
 use crate::opened::Opened;
+use crate::report::Report;
 
 const PAGES: [&str; 4] = ["Static", "Variable", "Images", "Metrics"];
 const STATIC: usize = 0;
@@ -39,7 +40,8 @@ thread_local! {
 /// What an export came to.
 #[derive(Default)]
 struct Outcome {
-    done: bool,
+    /// What the last export wrote; shown instead of the choices.
+    report: Option<Report>,
     refused: Option<String>,
     /// The folder chosen in the file window.
     folder: Option<String>,
@@ -255,12 +257,8 @@ impl Export {
                 (result, after)
             },
             move |cx, (result, after)| match result {
-                Ok(words) if after.install => cx.say(words),
-                Ok(words) => {
-                    outcome.borrow_mut().done = true;
-                    let folder = after.folder;
-                    cx.say_with(words, "Show in Folder", move |cx| cx.show_in_folder(&folder));
-                }
+                Ok(report) if after.install => cx.say(report.words),
+                Ok(report) => outcome.borrow_mut().report = Some(report),
                 Err(words) => outcome.borrow_mut().refused = Some(words),
             },
         );
@@ -519,7 +517,8 @@ struct After {
 }
 
 /// Runs the commands and says what was written.
-fn export(session: &mut Session, runs: Vec<Run>, after: &After) -> Result<String, String> {
+fn export(session: &mut Session, runs: Vec<Run>, after: &After) -> Result<Report, String> {
+    let mut report = Report::to(after.folder.clone());
     let mut files: Vec<String> = Vec::new();
     let mut written = 0_usize;
     let mut installed = 0_usize;
@@ -550,33 +549,42 @@ fn export(session: &mut Session, runs: Vec<Run>, after: &After) -> Result<String
         let mut paths = Vec::new();
         collect_paths(&reply, 0, &mut paths);
         written += paths.len();
+        report.add(&reply, &paths);
         files.extend(paths);
     }
     if after.install {
-        return Ok(format!("{installed} test font{} installed", s(installed)));
+        report.words = format!("{installed} test font{} installed", s(installed));
+        return Ok(report);
     }
     if let Some(aside) = aside {
         let packed = pack(session, &files, after);
         let _ = std::fs::remove_dir_all(aside);
         files = packed?;
         written = files.len();
+        report.packed();
+        files.iter().for_each(|path| report.file(path));
     }
     if after.web_page && !after.collection {
         let fonts: Vec<&String> = files.iter().filter(|path| [".ttf", ".otf", ".woff", ".woff2"].iter().any(|end| path.ends_with(end))).collect();
-        session
+        let page = session
             .execute("file.exportWebPage", &json!({ "files": fonts }))
             .map_err(|e| format!("The fonts are written; the web page is not: {}", plain(&e)))?;
+        let mut paths = Vec::new();
+        collect_paths(&page, 0, &mut paths);
+        paths.iter().for_each(|path| report.file(path));
         written += 1;
     }
     if after.name_list {
         let path = PathBuf::from(&after.folder).join(format!("{}.nam", file_stem(&after.family)));
         session
-            .execute("font.exportNamelist", &json!({ "path": path }))
+            .execute("font.exportNamelist", &json!({ "path": &path }))
             .map_err(|e| format!("The fonts are written; the list of names is not: {}", plain(&e)))?;
+        report.file(&path.to_string_lossy());
         written += 1;
     }
     let left = if skipped > 0 { format!(", {skipped} left out") } else { String::new() };
-    Ok(format!("{written} file{} written to {}{left}", s(written), after.folder))
+    report.words = format!("{written} file{} written to {}{left}", s(written), after.folder);
+    Ok(report)
 }
 
 /// A folder of its own for files that are not kept.
@@ -671,7 +679,7 @@ fn columns(ui: &mut Ui, left: impl FnOnce(&mut Ui), right: impl FnOnce(&mut Ui))
     });
 }
 
-fn quiet(ui: &mut Ui, words: &str) {
+pub(crate) fn quiet(ui: &mut Ui, words: &str) {
     ui.label(egui::RichText::new(words).size(size::WORDS).color(Look::of(ui).quiet));
 }
 
@@ -696,7 +704,7 @@ fn sentence(message: &str) -> String {
 }
 
 /// A problem: the triangle, then all of its text. `true` when a row that leads somewhere was clicked.
-fn line(ui: &mut Ui, message: &str, error: bool, leads: bool) -> bool {
+pub(crate) fn line(ui: &mut Ui, message: &str, error: bool, leads: bool) -> bool {
     let look = Look::of(ui);
     let indent = size::ICON + gap::S;
     let room = (ui.available_width() - indent).max(80.0);
@@ -717,6 +725,10 @@ fn line(ui: &mut Ui, message: &str, error: bool, leads: bool) -> bool {
 }
 
 impl Part for Export {
+    fn closed(&mut self, _cx: &Cx<'_>) {
+        self.outcome.borrow_mut().report = None;
+    }
+
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let Some(doc) = cx.doc() else { return };
         if self.of != Some(doc.id) {
@@ -726,8 +738,13 @@ impl Part for Export {
         if let Some(folder) = self.outcome.borrow_mut().folder.take() {
             self.folder = folder;
         }
-        if std::mem::take(&mut self.outcome.borrow_mut().done) {
-            cx.close("22.2.1");
+        let shown = self.outcome.borrow_mut().report.as_mut().map(|report| report.show(ui, cx));
+        if let Some(done) = shown {
+            if done {
+                self.outcome.borrow_mut().report = None;
+                cx.close("22.2.1");
+            }
+            return;
         }
         let names = self.names(ui, cx);
         let chosen = page_tabs(ui, &PAGES, self.page);

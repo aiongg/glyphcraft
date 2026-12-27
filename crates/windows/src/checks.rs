@@ -15,6 +15,7 @@ use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, Value, gap, icons, json, pl
 use glyphcraft_widgets::form;
 
 use crate::opened::Opened;
+use crate::report::fold;
 
 /// The choices of Range and the profile of the engine each one is.
 const RANGES: [(&str, &str); 4] = [("Drawing", "outlines"), ("Standard", "universal"), ("Strict", "strict"), ("Legibility in Cars", "legibility")];
@@ -692,18 +693,6 @@ fn only(ui: &mut Ui, words: &str, names: &[String], deeds: Option<&mut Vec<Deed>
     if clicked && let Some(deeds) = deeds {
         deeds.push(Deed::FontInfo);
     }
-}
-
-/// The heading of the group that is closed at the start; `true` when it was clicked.
-fn fold(ui: &mut Ui, words: &str, open: bool) -> bool {
-    let look = Look::of(ui);
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::click());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, words));
-    let arrow = if open { "chevron-down" } else { "chevron-right" };
-    icons::paint(ui.painter(), egui::pos2(rect.left() + size::ICON / 2.0, rect.center().y), arrow, 12.0, look.icon);
-    let text = rect.with_min_x(rect.left() + size::ICON + gap::S);
-    glyphcraft_kit::controls::words(ui, text, words, look.quiet);
-    response.clicked()
 }
 
 /// What a run came to, with the ignore list.
