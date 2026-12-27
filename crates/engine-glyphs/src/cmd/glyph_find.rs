@@ -1,0 +1,513 @@
+//! `glyph.find`: what a field in which one names a glyph lists for the words typed into it.
+//!
+//! The words are first read as names: characters, glyph names, code points and ranges, with spaces between them. When each
+//! of them names a glyph, that is `typed`. Then the glyphs of the font and those of the glyph data are searched, by their
+//! names and by what they are in plain words (`small a`, `ligature fi`, `alternate g`). When only the last word names
+//! nothing, the search is for that word, and `before` has the glyphs named before it.
+
+use std::collections::{HashMap, HashSet};
+
+use glyphcraft_model::Font;
+use glyphcraft_model::glyphdata::{GlyphData, MAX_QUERY_BYTES, items, parse_code_point_name};
+use serde_json::{Value, json};
+
+use super::*;
+use crate::params::Params;
+
+/// The rows given when nothing is said of it, and the most.
+const ROWS: usize = 100;
+const MAX_ROWS: usize = 1000;
+/// The most glyphs one text may name, ranges included.
+const MAX_TYPED: usize = 1000;
+
+pub fn specs() -> Vec<CommandSpec> {
+    vec![cmd!(
+        query "glyph.find",
+        "Find Glyphs by Words",
+        [],
+        None,
+        "{query: string (at most 256 bytes), limit?: 1..1000 (default 100), inFont?: bool (default false: also glyphs the font doesn't have)} the glyphs a text names or describes. typed: the glyphs, when every word is a character, a glyph name, a code point (`00E9`, `U+00E9`, `uni00E9`) or a range (`A:Z`), else null. results: the glyphs whose name or description fits, such as `e acute`, `small a`, `ligature fi` or `alternate g`, the closest first. When only the last word names nothing, the results are for that word and before has the glyphs named before it → {typed: null | [glyph], before: [glyph], results: [glyph], total}, each glyph {name, unicode: hex | null, what: string, when: string (when a font uses a glyph without a code point, read from its name), inFont}",
+        has_doc,
+        find
+    )]
+}
+
+/// Where a font uses the forms with an ending, for the endings in use.
+const ENDINGS: &[(&[&str], &str)] = &[
+    (&["sc", "smcp"], "in small caps"),
+    (&["c2sc"], "in small caps, for capitals"),
+    (&["pc", "pcap", "c2pc"], "in petite caps"),
+    (&["case"], "beside capitals"),
+    (&["init"], "at the start of a word"),
+    (&["medi"], "inside a word"),
+    (&["fina"], "at the end of a word"),
+    (&["isol"], "on its own"),
+    (&["sups", "sup", "superior"], "as a superscript"),
+    (&["subs", "sinf", "inferior"], "as a subscript"),
+    (&["numr"], "above a fraction bar"),
+    (&["dnom"], "below a fraction bar"),
+    (&["ordn"], "in ordinals"),
+    (&["lf", "lnum"], "in lining figures"),
+    (&["osf", "onum"], "in old-style figures"),
+    (&["tf", "tnum"], "in tabular figures"),
+    (&["pnum"], "in proportional figures"),
+    (&["tosf"], "in tabular old-style figures"),
+    (&["zero"], "with a slashed zero"),
+    (&["swsh"], "as a swash"),
+    (&["titl"], "in titles"),
+    (&["hist"], "in historical text"),
+    (&["ornm"], "as an ornament"),
+    (&["alt", "salt"], "as an alternate"),
+    (&["calt"], "beside certain letters"),
+    (&["dlig"], "as an optional ligature"),
+    (&["vert", "vrt2"], "in vertical text"),
+    (&["half", "hwid"], "at half width"),
+    (&["fwid"], "at full width"),
+];
+
+/// When a font uses a glyph without a code point, as its name says it; empty where the name says nothing.
+fn when(data: &GlyphData, name: &str) -> String {
+    if name.starts_with('_') {
+        return "as a part of other glyphs".to_owned();
+    }
+    let (base, endings) = data.split_suffix(name);
+    let mut said: Vec<String> = Vec::new();
+    for ending in endings.into_iter().flat_map(|endings| endings.split('.')) {
+        let numbered = |start: &str| ending.strip_prefix(start).and_then(|number| number.parse::<u8>().ok());
+        if let Some((_, words)) = ENDINGS.iter().find(|(own, _)| own.contains(&ending)) {
+            said.push((*words).to_owned());
+        } else if let Some(number) = numbered("ss") {
+            said.push(format!("in stylistic set {number}"));
+        } else if let Some(number) = numbered("cv") {
+            said.push(format!("as character variant {number}"));
+        } else if ending.starts_with("locl") {
+            said.push("in certain languages".to_owned());
+        }
+    }
+    if said.is_empty()
+        && let Some(parts) = data.split_ligature(base).filter(|parts| parts.len() > 1 && parts.iter().all(|part| !part.is_empty()))
+    {
+        said.push(format!("for {}", parts.join(" + ")));
+    }
+    said.join(", ")
+}
+
+/// A character's name of the glyph data in plain words: `Small e with acute`, `Greek capital alpha`.
+fn plainly(description: &str) -> String {
+    if description.starts_with("CJK UNIFIED") {
+        return "Ideograph".to_owned();
+    }
+    let mut out = String::with_capacity(description.len());
+    let mut capital = false;
+    for (at, word) in description.split_whitespace().enumerate() {
+        let word = word.to_lowercase();
+        if word == "letter" || (at == 0 && word == "latin") {
+            continue;
+        }
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        // `e` and `ae` are letters; a longer word is the name of one.
+        if capital && word.len() <= 2 && word != "of" {
+            out.push_str(&word.to_uppercase());
+        } else {
+            out.push_str(&word);
+        }
+        capital = word == "capital";
+    }
+    first_large(&out)
+}
+
+fn first_large(words: &str) -> String {
+    let mut rest = words.chars();
+    rest.next().map(|first| first.to_uppercase().chain(rest).collect()).unwrap_or_default()
+}
+
+/// What a glyph is, for one that may have no description of its own.
+fn what(data: &GlyphData, name: &str, codes: &[u32]) -> String {
+    let info = data.lookup(name, codes);
+    if let Some(description) = info.description.filter(|words| !words.value.is_empty()) {
+        return plainly(&description.value);
+    }
+    let (base, endings) = data.split_suffix(name);
+    if endings.is_some() && !base.is_empty() && base != name {
+        // One step only: a base has no ending any more.
+        if let Some(description) = data.lookup(base, &[]).description {
+            return plainly(&description.value);
+        }
+    }
+    if base.contains('_') && !base.starts_with('_') {
+        return "Ligature".to_owned();
+    }
+    info.category.map(|category| first_large(&category.value.as_str().to_lowercase())).unwrap_or_default()
+}
+
+/// One word of the search.
+struct Term {
+    /// In small letters.
+    word: String,
+    /// The character, when it is one.
+    single: Option<char>,
+    /// As the first digits of a code point.
+    code: Option<String>,
+}
+
+impl Term {
+    fn new(typed: &str) -> Term {
+        let mut chars = typed.chars();
+        let single = chars.next().filter(|_| chars.next().is_none());
+        let digits = typed.strip_prefix("U+").or_else(|| typed.strip_prefix("u+")).unwrap_or(typed);
+        let code = (digits.len() >= 3 && digits.chars().all(|c| c.is_ascii_hexdigit())).then(|| digits.to_ascii_uppercase());
+        let word = match typed.to_lowercase().as_str() {
+            "uppercase" | "cap" => "capital".to_owned(),
+            "lowercase" => "small".to_owned(),
+            "umlaut" | "dieresis" => "diaeresis".to_owned(),
+            "hacek" | "háček" => "caron".to_owned(),
+            word => word.to_owned(),
+        };
+        Term { word, single, code }
+    }
+
+    /// Whether `word` of a description is meant: a letter only as itself, a longer word also by its beginning.
+    fn is(&self, word: &str) -> bool {
+        self.word == word || (self.word.chars().count() > 1 && word.starts_with(&self.word))
+    }
+}
+
+/// How well a glyph fits, the best first: the group, then what is left over in it.
+type Fit = (u8, u32);
+
+/// A search, prepared once for all glyphs.
+struct Search {
+    whole: String,
+    whole_small: String,
+    terms: Vec<Term>,
+    /// A capital was typed as a word of its own, as in `E acute`.
+    large: bool,
+}
+
+impl Search {
+    fn new(typed: &str) -> Search {
+        let whole = typed.trim().to_owned();
+        let terms: Vec<Term> = whole.split_whitespace().map(Term::new).collect();
+        let large = terms.iter().any(|term| term.single.is_some_and(char::is_uppercase));
+        Search { whole_small: whole.to_lowercase(), whole, terms, large }
+    }
+
+    fn fit(&self, name: &str, description: &str, when: &str, codes: &[u32]) -> Option<Fit> {
+        let small = name.to_lowercase();
+        if let [term] = self.terms.as_slice() {
+            if name == self.whole || term.single.is_some_and(|c| codes.contains(&u32::from(c))) {
+                return Some((0, 0));
+            }
+            if small == self.whole_small {
+                return Some((0, 1));
+            }
+            if let Some(rest) = small.strip_prefix(&self.whole_small) {
+                // Forms of the glyph come before others that begin with the same letters.
+                let form = u32::from(!rest.starts_with(['.', '_', '-']));
+                return Some((1, form + if name.starts_with(&self.whole) { 0 } else { 2 }));
+            }
+        }
+        if let Some(left) = self.words(&small, description, when) {
+            return Some((if left == 0 && self.terms.len() > 1 { 0 } else { 2 }, left));
+        }
+        if self.terms.iter().all(|term| small.contains(&term.word)) {
+            return Some((3, 0));
+        }
+        let by_code = |term: &Term| term.code.as_ref().is_some_and(|digits| codes.iter().any(|code| hex(*code).starts_with(digits.as_str())));
+        self.terms.iter().all(by_code).then_some((3, 1))
+    }
+
+    /// Whether every term is said of the glyph, and how much else is.
+    fn words(&self, small_name: &str, description: &str, when: &str) -> Option<u32> {
+        let description = description.to_lowercase();
+        let (mut left, mut found) = (0, vec![false; self.terms.len()]);
+        for word in description.split_whitespace() {
+            let mut hit = false;
+            for (term, found) in self.terms.iter().zip(&mut found) {
+                if term.is(word) {
+                    (hit, *found) = (true, true);
+                }
+            }
+            left += match word {
+                _ if hit => 0,
+                "latin" | "letter" | "with" | "and" | "sign" => 0,
+                "small" => u32::from(self.large),
+                "capital" => u32::from(!self.large),
+                _ => 1,
+            };
+        }
+        for (term, found) in self.terms.iter().zip(&mut found).filter(|(_, found)| !**found) {
+            let other = match term.word.as_str() {
+                // The forms a font has beside the usual one.
+                "alternate" | "alternative" | "variant" => !when.is_empty() && small_name.contains('.'),
+                "ligature" => small_name.contains('_') && !small_name.starts_with('_'),
+                // `fi` for f_i, `dieresis` for a name with it.
+                word if word.chars().count() > 1 => when.split_whitespace().any(|said| term.is(said)) || small_name.replace('_', "").contains(word),
+                _ => false,
+            };
+            if !other {
+                return None;
+            }
+            *found = true;
+            left += 1;
+        }
+        if !when.is_empty() && !self.terms.iter().any(|term| matches!(term.word.as_str(), "alternate" | "alternative" | "variant" | "ligature")) {
+            left += 1;
+        }
+        Some(left)
+    }
+}
+
+fn hex(code: u32) -> String {
+    format!("{code:04X}")
+}
+
+/// A glyph a text names.
+struct Named {
+    name: String,
+    code: Option<u32>,
+}
+
+/// The font and what is looked up in it again and again.
+struct Fonts<'f> {
+    font: &'f Font,
+    data: &'f GlyphData,
+    by_code: HashMap<u32, &'f str>,
+}
+
+impl<'f> Fonts<'f> {
+    fn new(font: &'f Font, data: &'f GlyphData) -> Fonts<'f> {
+        let mut by_code = HashMap::new();
+        for glyph in font.glyphs.iter() {
+            for code in &glyph.unicodes {
+                by_code.entry(*code).or_insert(glyph.name.as_str());
+            }
+        }
+        Fonts { font, data, by_code }
+    }
+
+    /// The font's own glyph where it has one for the character, whatever its name.
+    fn own(&self, name: String, code: Option<u32>) -> Named {
+        if self.font.glyph(&name).is_some() {
+            return Named { name, code };
+        }
+        match code.and_then(|code| self.by_code.get(&code)) {
+            Some(own) => Named { name: (*own).to_owned(), code },
+            None => Named { name, code },
+        }
+    }
+
+    /// The glyphs one word names, `in_font` only those of the font; `None` when it names none.
+    fn named(&self, word: &str, in_font: bool) -> Option<Vec<Named>> {
+        let mut named = self.read(word)?;
+        if in_font {
+            named.retain(|one| self.font.glyph(&one.name).is_some());
+        }
+        (!named.is_empty()).then_some(named)
+    }
+
+    fn read(&self, word: &str) -> Option<Vec<Named>> {
+        if let Some(glyph) = self.font.glyph(word) {
+            return Some(vec![Named { name: word.to_owned(), code: glyph.unicodes.first().copied() }]);
+        }
+        let digits = word.strip_prefix("U+").or_else(|| word.strip_prefix("u+"));
+        // `face` and `added` are words, `00e9` is not.
+        let bare = || Some(word).filter(|word| (4..=6).contains(&word.len()) && word.bytes().any(|byte| byte.is_ascii_digit()));
+        if let Some(code) =
+            digits.or_else(bare).and_then(|digits| u32::from_str_radix(digits, 16).ok()).filter(|code| char::from_u32(*code).is_some())
+        {
+            return Some(vec![self.own(self.data.nice_name(code), Some(code))]);
+        }
+        let parsed = items::parse(word).ok()?;
+        let known = match parsed.first()? {
+            items::Item::Character(_) | items::Item::CodePointName(..) | items::Item::Range(..) => true,
+            items::Item::Name(name) => self.known(name),
+            items::Item::Recipe(_) => false,
+        };
+        if !known {
+            return None;
+        }
+        let found = items::resolve(self.data, &parsed, false).ok()?;
+        if found.glyphs.is_empty() || found.glyphs.len() > MAX_TYPED {
+            return None;
+        }
+        Some(found.glyphs.into_iter().map(|wanted| self.own(wanted.name, wanted.code_points.first().copied())).collect())
+    }
+
+    /// Whether the glyph data knows a name, or its base and its parts.
+    fn known(&self, name: &str) -> bool {
+        if self.data.contains_name(name) {
+            return true;
+        }
+        let (base, _) = self.data.split_suffix(name);
+        let there = |name: &str| self.font.glyph(name).is_some() || self.data.contains_name(name);
+        !base.is_empty() && (there(base) || self.data.split_ligature(base).is_some_and(|parts| parts.iter().all(|part| there(part))))
+    }
+
+    fn row(&self, named: &Named) -> Value {
+        let glyph = self.font.glyph(&named.name);
+        let codes = glyph.map(|glyph| glyph.unicodes.clone()).unwrap_or_else(|| named.code.into_iter().collect());
+        json!({
+            "name": named.name,
+            "unicode": codes.first().map(|code| hex(*code)),
+            "what": what(self.data, &named.name, &codes),
+            "when": if codes.is_empty() { when(self.data, &named.name) } else { String::new() },
+            "inFont": glyph.is_some(),
+        })
+    }
+
+    /// The glyphs that fit, the closest first, without those in `but`; those of the font come first in each group.
+    fn search(&self, typed: &str, in_font: bool, but: &HashSet<&str>) -> Vec<Named> {
+        let search = Search::new(typed);
+        if search.terms.is_empty() {
+            return Vec::new();
+        }
+        let mut found: Vec<(u8, bool, u32, usize, Named)> = Vec::new();
+        for glyph in self.font.glyphs.iter().filter(|glyph| !but.contains(glyph.name.as_str())) {
+            // An ideograph has no words of its own, and a font can have tens of thousands.
+            let plain = parse_code_point_name(&glyph.name).is_some();
+            let said = if plain { String::new() } else { described(self.data, &glyph.name, &glyph.unicodes) };
+            let when = if plain || !glyph.unicodes.is_empty() { String::new() } else { when(self.data, &glyph.name) };
+            if let Some((group, left)) = search.fit(&glyph.name, &said, &when, &glyph.unicodes) {
+                let code = glyph.unicodes.first().copied();
+                found.push((group, false, left, glyph.name.len(), Named { name: glyph.name.to_string(), code }));
+            }
+        }
+        if !in_font {
+            self.data.each_described(|name, description, code| {
+                let there = but.contains(name) || self.font.glyph(name).is_some() || code.is_some_and(|code| self.by_code.contains_key(&code));
+                if there {
+                    return;
+                }
+                let codes: &[u32] = code.as_ref().map_or(&[], std::slice::from_ref);
+                if let Some((group, left)) = search.fit(name, description.unwrap_or_default(), "", codes) {
+                    found.push((group, true, left, name.len(), Named { name: name.to_owned(), code }));
+                }
+            });
+        }
+        // Stable: equal ones stay in the order of the font.
+        found.sort_by_key(|(group, missing, left, length, _)| (*group, *missing, *left, *length));
+        found.into_iter().map(|(.., named)| named).collect()
+    }
+}
+
+/// The description that is searched: that of the glyph, or of the one it is a form of.
+fn described(data: &GlyphData, name: &str, codes: &[u32]) -> String {
+    let own = data.lookup(name, codes).description.map(|words| words.value);
+    own.or_else(|| {
+        let (base, endings) = data.split_suffix(name);
+        endings.and_then(|_| data.lookup(base, &[]).description).map(|words| words.value)
+    })
+    .unwrap_or_default()
+}
+
+/// The names of the font's glyphs that several words describe, else of those they name.
+pub fn in_font(font: &Font, data: &GlyphData, query: &str) -> HashSet<String> {
+    if query.len() > MAX_QUERY_BYTES {
+        return HashSet::new();
+    }
+    let fonts = Fonts::new(font, data);
+    let mut found = fonts.search(query, true, &HashSet::new());
+    if found.is_empty() {
+        let read: Option<Vec<Vec<Named>>> = query.split_whitespace().map(|word| fonts.named(word, true)).collect();
+        found = read.into_iter().flatten().flatten().collect();
+    }
+    found.into_iter().map(|one| one.name).collect()
+}
+
+fn find(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("glyph.find", v)?;
+    let query = p.str("query")?;
+    if query.len() > MAX_QUERY_BYTES {
+        return Err(p.bad(format!("`query` must be at most {MAX_QUERY_BYTES} bytes")));
+    }
+    let max = i64::try_from(MAX_ROWS).unwrap_or(i64::MAX);
+    let limit = p.opt_int("limit", 1, max)?.and_then(|n| usize::try_from(n).ok()).unwrap_or(ROWS);
+    let in_font = p.bool_or("inFont", false)?;
+    let data = s.glyph_data()?;
+    let fonts = Fonts::new(s.font()?, &data);
+
+    let words: Vec<&str> = query.split_whitespace().collect();
+    let read: Vec<Option<Vec<Named>>> = words.iter().map(|word| fonts.named(word, in_font)).collect();
+    let all = !read.is_empty() && read.iter().all(Option::is_some);
+    let last = read.last().is_some_and(Option::is_none) && read.len() > 1 && read.iter().rev().skip(1).all(Option::is_some);
+    let mut seen = HashSet::new();
+    let mut named: Vec<Named> = read.into_iter().flatten().flatten().filter(|one| seen.insert(one.name.clone())).collect();
+    named.truncate(MAX_TYPED);
+
+    let but: HashSet<&str> = if all && words.len() == 1 { named.iter().map(|one| one.name.as_str()).collect() } else { HashSet::new() };
+    let mut found = fonts.search(query, in_font, &but);
+    let mut before = false;
+    if found.is_empty()
+        && last
+        && let Some(word) = words.last()
+    {
+        before = true;
+        found = fonts.search(word, in_font, &but);
+    }
+    let rows = |list: &[Named]| -> Vec<Value> { list.iter().map(|one| fonts.row(one)).collect() };
+    Ok(json!({
+        "typed": all.then(|| rows(&named)),
+        "before": if before { rows(&named) } else { Vec::new() },
+        "total": found.len(),
+        "results": rows(found.get(..limit.min(found.len())).unwrap_or_default()),
+    }))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    /// The names a query gives: what was typed, and the first of what was found.
+    fn asked(query: &str) -> (Vec<String>, Vec<String>) {
+        let mut font = Font::new("Test");
+        for (name, code) in [
+            ("A", Some(0x41)),
+            ("E", Some(0x45)),
+            ("a", Some(0x61)),
+            ("e", Some(0x65)),
+            ("g", Some(0x67)),
+            ("eacute", Some(0xE9)),
+            ("acute", Some(0xB4)),
+            ("a.sc", None),
+            ("g.ss01", None),
+            ("f_i", None),
+        ] {
+            font.add_glyph(name, code.into_iter().collect(), 500.0).unwrap();
+        }
+        let mut s = Session::new();
+        s.push_document(font, None);
+        let answer = find(&mut s, &json!({ "query": query, "limit": 5 })).unwrap();
+        let names =
+            |key: &str| -> Vec<String> { answer[key].as_array().into_iter().flatten().map(|row| row["name"].as_str().unwrap().to_owned()).collect() };
+        (names("typed"), names("results"))
+    }
+
+    #[test]
+    fn characters_names_codes_and_plain_words_find_the_glyph_that_is_meant() {
+        // What was typed, the glyphs it names, and the first that is found beside them.
+        for (query, typed, first) in [
+            ("é", &["eacute"][..], None),
+            ("eacute", &["eacute"], None),
+            ("00E9", &["eacute"], None),
+            ("U+00E9", &["eacute"], None),
+            ("e acute", &["e", "acute"], Some("eacute")),
+            ("E acute", &["E", "acute"], Some("Eacute")),
+            ("small a", &[], Some("a")),
+            ("capital a", &[], Some("A")),
+            ("ligature fi", &[], Some("f_i")),
+            ("alternate g", &[], Some("g.ss01")),
+            ("a.sc f_i eacute", &["a.sc", "f_i", "eacute"], None),
+            ("a.sc eacu", &[], Some("eacute")),
+        ] {
+            let (names, found) = asked(query);
+            assert_eq!(names, typed, "{query}");
+            if first.is_some() {
+                assert_eq!(found.first().map(String::as_str), first, "{query}: {found:?}");
+            }
+        }
+    }
+}

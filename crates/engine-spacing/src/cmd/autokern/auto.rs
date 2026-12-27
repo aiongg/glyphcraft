@@ -5,7 +5,8 @@
 //! harmonic mean from the baseline to the cap height. The value goes [`STRENGTH`] of the way from the pair's white to its
 //! target, half as far when it loosens ([`LOOSEN`]): designers take out part of a hole and leave most tight pairs alone.
 //! It stops, but for the rounding, where two glyphs come as close as [`CLOSEST`] of what n n have between them. With `touching` the white is the
-//! closest approach of the two instead, and the value goes [`TOUCHING_STRENGTH`] of the way.
+//! closest approach of the two instead, and the value goes [`TOUCHING_STRENGTH`] of the way. With `whole` it goes all of the
+//! way, also when it loosens.
 //!
 //! The target is the mean of the two glyphs' references: the white of H H for a capital or figure, of n n for the rest, of
 //! the like letters in other scripts ([`REFERENCES`]). A punctuation mark or symbol takes the reference of its neighbour,
@@ -139,6 +140,7 @@ struct Measure<'a> {
     least: f64,
     most: f64,
     touching: bool,
+    whole: bool,
     references: &'a [[Option<String>; 2]],
     whites: RefCell<HashMap<String, std::result::Result<Rc<Whites>, String>>>,
     /// Gaps with a reference glyph, by left and right glyph.
@@ -152,7 +154,7 @@ impl<'a> Measure<'a> {
         step: f64,
         depth: Option<f64>,
         depth_share: f64,
-        touching: bool,
+        (touching, whole): (bool, bool),
         references: &'a [[Option<String>; 2]],
     ) -> std::result::Result<Measure<'a>, String> {
         let em = f64::from(font.units_per_em).max(1.0);
@@ -182,6 +184,7 @@ impl<'a> Measure<'a> {
             least,
             most: depth.unwrap_or(depth_share * x_height).max(least),
             touching,
+            whole,
             references,
             whites: RefCell::default(),
             beside: RefCell::default(),
@@ -273,10 +276,14 @@ impl<'a> Measure<'a> {
     }
 
     fn value(&self, judged: &Judged, script: usize) -> f64 {
-        let strength = if self.touching { TOUCHING_STRENGTH } else { STRENGTH };
+        let (strength, loosen) = match (self.whole, self.touching) {
+            (true, _) => (1.0, 1.0),
+            (false, true) => (TOUCHING_STRENGTH, LOOSEN),
+            (false, false) => (STRENGTH, LOOSEN),
+        };
         let value = strength * (judged.target - judged.gap);
         if value > 0.0 {
-            return value * LOOSEN;
+            return value * loosen;
         }
         let limit = self.least_near(script).map_or(f64::NEG_INFINITY, |n| CLOSEST * n - judged.near);
         value.max(limit.min(0.0))
@@ -423,6 +430,7 @@ pub fn auto_kern(s: &mut Session, v: &Value) -> Result<Value> {
     let unit = opt_in(&p, "round", 1.0..=1_000.0)?;
     let only_closer = p.bool_or("onlyCloser", false)?;
     let touching = p.bool_or("touching", false)?;
+    let whole = p.bool_or("whole", false)?;
     let keep_existing = p.bool_or("keepExisting", true)?;
     let apply = p.bool_or("apply", true)?;
     let mut skip: HashMap<String, Vec<(Side, Side)>> = HashMap::new();
@@ -463,7 +471,7 @@ pub fn auto_kern(s: &mut Session, v: &Value) -> Result<Value> {
             skipped.push(json!({"master": id, "reason": reason}));
             continue;
         }
-        let measure = Measure::new(font, m, step, depth, share, touching, &references).map_err(|e| p.bad(e))?;
+        let measure = Measure::new(font, m, step, depth, share, (touching, whole), &references).map_err(|e| p.bad(e))?;
         let reference = |class: Class| measure.reference(0, class).and_then(|name| measure.gap_beside(name, name));
         let (lower, caps) = (reference(Class::Letter), reference(Class::Capital));
         targets.insert(id.clone(), json!({"lowercase": lower, "capitals": caps}));

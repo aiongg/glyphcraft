@@ -47,6 +47,8 @@ pub struct Matcher {
     unicode: bool,
     note: bool,
     match_case: bool,
+    /// Glyphs that match whatever their fields say.
+    also: HashSet<String>,
 }
 
 enum How {
@@ -113,7 +115,13 @@ impl Matcher {
             unicode: has(SearchField::Unicode),
             note: has(SearchField::Note),
             match_case: search.match_case,
+            also: HashSet::new(),
         })
+    }
+
+    /// Lets the glyphs with these names through too, such as those a description in plain words fits.
+    pub fn or(self, also: HashSet<String>) -> Matcher {
+        Matcher { also, ..self }
     }
 
     /// Whether the matcher lets every glyph through.
@@ -134,6 +142,9 @@ impl Matcher {
     }
 
     fn test(&self, glyph: &Glyph, font: Option<&Font>) -> bool {
+        if self.also.contains(glyph.name.as_str()) {
+            return true;
+        }
         let note = glyph.info.note.as_str();
         match &self.how {
             How::Everything => true,

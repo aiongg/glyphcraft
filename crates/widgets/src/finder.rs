@@ -54,13 +54,9 @@ impl Finder {
     }
 
     /// Shows it in the place it is called from, for a dialog: a popover would be cut off at the dialog's edge. The dialog's own
-    /// button must not be ready meanwhile, as Return presses it. Escape closes the search.
+    /// button must not be ready meanwhile, as Return presses it, and its `Part::escape` closes the search.
     pub fn within(&mut self, ui: &mut Ui, title: &str, choices: &[Choice]) -> Option<String> {
         self.open?;
-        if ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Escape)) {
-            self.open = None;
-            return None;
-        }
         let taken = body(ui, title, choices, WITHIN, &mut self.query, &mut self.chosen, Some(&self.cursor));
         if taken.is_some() {
             self.open = None;

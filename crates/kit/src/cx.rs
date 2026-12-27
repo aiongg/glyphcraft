@@ -79,13 +79,35 @@ pub fn plain(error: &glyphcraft_engine::EngineError) -> String {
         glyphcraft_engine::EngineError::BadParams { message, .. } => message.clone(),
         other => other.to_string(),
     };
-    let own = words
+    // A step of several is refused as "step 0 (`its.command`) failed: its.command: why".
+    let step = words.strip_prefix("step ").and_then(|rest| rest.split_once(" (`")?.1.split_once("`) failed: "));
+    let own = step.map_or(&*words, |(command, why)| why.strip_prefix(command).and_then(|why| why.strip_prefix(": ")).unwrap_or(why));
+    let own = own
         .strip_prefix('`')
         .and_then(|rest| rest.split_once("`: "))
         .filter(|(name, _)| !name.contains(' ') || name.contains("` in glyph `"))
-        .map_or(&*words, |(_, own)| own);
-    let mut letters = own.chars();
+        .map_or(own, |(_, own)| own);
+    sentence(own)
+}
+
+/// A sentence of the engine as the window shows it: with a capital at the start and names in quotation marks.
+pub fn sentence(words: &str) -> String {
+    let words = quoted(words);
+    let mut letters = words.chars();
     letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
+}
+
+/// The engine sets names between backticks; the window shows them in quotation marks.
+pub fn quoted(words: &str) -> String {
+    let mut opens = false;
+    let mark = |letter| {
+        if letter != '`' {
+            return letter;
+        }
+        opens = !opens;
+        if opens { '“' } else { '”' }
+    };
+    words.chars().map(mark).collect()
 }
 
 /// What a part reads and asks for.
@@ -286,4 +308,20 @@ impl<'a> Cx<'a> {
     pub fn say_with(&self, words: impl Into<String>, button: impl Into<String>, then: impl FnOnce(&Cx<'_>) + 'static) {
         self.ask(Ask::SayWith(words.into(), button.into(), Box::new(then)));
     }
+}
+
+fn foot_id(ui: &egui::Ui) -> egui::Id {
+    egui::Id::unique("foot of the open letter").with(ui.ctx().viewport_id())
+}
+
+/// Where the box of the large letter ends below: written by the page, read by whoever puts something under the letter.
+pub fn set_letter_foot(ui: &egui::Ui, foot: egui::Pos2) {
+    // The id asks the context too, which the closure holds locked.
+    let id = foot_id(ui);
+    ui.data_mut(|data| data.insert_temp(id, foot));
+}
+
+pub fn letter_foot(ui: &egui::Ui) -> Option<egui::Pos2> {
+    let id = foot_id(ui);
+    ui.data(|data| data.get_temp(id))
 }

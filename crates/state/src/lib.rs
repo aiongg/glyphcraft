@@ -280,6 +280,18 @@ pub struct Stand {
     pub steps: Vec<serde_json::Value>,
     /// What *Copy Attributes* took.
     pub attributes: Option<String>,
+    /// The pairs selected in the panel Kerning, for the dialogs about kerning.
+    pub pairs: KernPairs,
+}
+
+/// Kerning pairs of a font, each side as the commands spell it: a glyph's name or `@group`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct KernPairs {
+    /// The font, as [`Stand::pairs`] stays when another one is opened.
+    pub font: u64,
+    /// `ltr`, `rtl` or `vertical`.
+    pub direction: &'static str,
+    pub sides: Vec<(String, String)>,
 }
 
 /// Why what was entered in a field wasn't taken.

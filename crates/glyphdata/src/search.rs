@@ -111,6 +111,20 @@ impl GlyphData {
         out
     }
 
+    /// Shows `see` the name, the description and the code point of every record but the ideographs, which have no words
+    /// of their own. Nothing is copied, so a search of its own can go through all of them at each key.
+    pub fn each_described(&self, mut see: impl FnMut(&str, Option<&str>, Option<u32>)) {
+        for r in self.custom_records() {
+            see(&r.name, r.description.as_deref(), r.unicode);
+        }
+        let t = self.tables();
+        for i in 0..t.record_count() {
+            if let Some(name) = t.record_name(i).filter(|name| !self.custom_shadows(name)) {
+                see(name, t.record_description(i), t.record_unicode(i));
+            }
+        }
+    }
+
     /// Every record that matches `query`, unsorted.
     fn matching(&self, query: &str) -> Vec<Record> {
         let Some(q) = Query::new(query) else {
