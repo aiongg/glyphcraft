@@ -61,6 +61,8 @@ pub struct Window {
     pub open: Vec<&'static str>,
     /// The window of the system each open one was last drawn in.
     pub viewports: HashMap<&'static str, egui::ViewportId>,
+    /// How high the content of each open dialog has been.
+    pub grown: HashMap<&'static str, f32>,
     /// The one of them that is in front of this window: Close closes it.
     pub part_in_front: Option<&'static str>,
     /// The window of the system each panel was last drawn in: one that was pulled out has its own.
@@ -114,6 +116,11 @@ impl Parts {
         Some(self.made.entry(def.id).or_insert_with(def.make))
     }
 
+    /// The part `id` if it was shown already.
+    pub fn made(&mut self, id: &str) -> Option<&mut Box<dyn Part>> {
+        self.made.get_mut(id)
+    }
+
     /// Forgets what a window or dialog had in it: it opens new the next time.
     pub fn forget(&mut self, id: &str) {
         self.made.remove(id);
@@ -146,6 +153,7 @@ impl Window {
             parts: Parts { made: HashMap::new(), canvas: registry.canvas.map(|make| make()), glyphs: registry.glyphs.map(|make| make()) },
             open: Vec::new(),
             viewports: HashMap::new(),
+            grown: HashMap::new(),
             part_in_front: None,
             places: Vec::new(),
             tools: tools::Tools::new(),
@@ -200,6 +208,7 @@ impl Window {
     pub fn close(&mut self, id: &str) {
         self.open.retain(|open| *open != id);
         self.part_in_front = self.part_in_front.filter(|part| *part != id);
+        self.grown.remove(id);
         self.parts.forget(id);
     }
 }
