@@ -61,9 +61,10 @@ pub(crate) fn bands(painter: &Painter, open: &Open<'_>, marks: &HintMarks, chose
     }
 }
 
-/// The labels: "80, 90" for a stem, "80" with an arrow for an edge. A red rim: the engine has a warning.
-pub(crate) fn labels(painter: &Painter, open: &Open<'_>, marks: &HintMarks, chosen: &std::collections::BTreeSet<usize>) {
-    let look = &open.page.look;
+/// The labels: "80, 90" for a stem, "80" with an arrow for an edge. A red rim: the engine has a warning, which stands under
+/// the pointer.
+pub(crate) fn labels(ui: &egui::Ui, open: &Open<'_>, marks: &HintMarks, chosen: &std::collections::BTreeSet<usize>) {
+    let (look, painter) = (&open.page.look, ui.painter());
     let view = View::new(open.scale, Point::new(f64::from(open.origin.x), f64::from(open.origin.y)));
     for hint in &marks.hints {
         let (Some(label), Some(origin)) = (marks.badge(&view, hint), hint.origin) else { continue };
@@ -73,7 +74,11 @@ pub(crate) fn labels(painter: &Painter, open: &Open<'_>, marks: &HintMarks, chos
         }
         let on = chosen.contains(&hint.index);
         let (ground, ink) = if on { (look.hold, look.on_hold) } else { (look.pane, look.text) };
-        let rim = if hint.warnings.is_empty() { look.line } else { look.bad };
+        let rim = match (on, hint.warnings.is_empty()) {
+            (true, _) => look.hold,
+            (false, true) => look.line,
+            (false, false) => look.bad,
+        };
         painter.rect(rect, 3.0, ground, Stroke::new(1.0, rim), egui::StrokeKind::Inside);
         let words = match (hint.kind, hint.size) {
             (HintKind::Stem, Some(wide)) => format!("{}, {}", trimmed(origin, 1), trimmed(wide, 1)),
@@ -82,6 +87,10 @@ pub(crate) fn labels(painter: &Painter, open: &Open<'_>, marks: &HintMarks, chos
             _ => trimmed(origin, 1),
         };
         painter.text(rect.center(), Align2::CENTER_CENTER, words, FontId::proportional(size::SMALL), ink);
+        if !hint.warnings.is_empty() && ui.rect_contains_pointer(rect) && !ui.input(|input| input.pointer.any_down()) {
+            let words = hint.warnings.join("\n");
+            egui::Tooltip::always_open(ui.ctx().clone(), ui.layer_id(), ui.scope_id().with(("hint", hint.index)), rect).show(|ui| ui.label(words));
+        }
         // The two ends: a filled one follows a node.
         for (end, linked) in [(End::Origin, hint.origin_node.is_some()), (End::Target, hint.target_node.is_some())] {
             if let Some(at) = marks.marker(&view, hint, end).map(on_screen).filter(|at| open.page.room.contains(*at)) {

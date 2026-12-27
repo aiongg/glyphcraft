@@ -18,8 +18,24 @@ const BESIDE: f32 = 13.0;
 const MARK: f32 = 5.0;
 const OPEN_PATH: &str = "check.outlines.openPath";
 const BAR: f32 = 3.0;
-/// The room of a height's number at the left edge of the box.
-const NUMBERS: f32 = 34.0;
+/// What *Check Font* finds and nobody wants marked while drawing: what is usual in a font with several masters (crossing
+/// shapes, a node on a straight line, a flat curve, decimals) and what is a matter of taste.
+const USUAL: [&str; 12] = [
+    "check.outlines.overlap",
+    "check.outlines.flatCurve",
+    "check.outlines.almostStraightCurve",
+    "check.outlines.collinearLines",
+    "check.outlines.nodesOffGrid",
+    "check.outlines.missingExtremes",
+    "check.outlines.almostOrthogonalHandle",
+    "check.outlines.nearAlignmentZone",
+    "check.outlines.jaggySegments",
+    "check.outlines.shortSegments",
+    "check.anchors.missing",
+    "check.variations.*",
+];
+/// From this height of the em on the reason stands beside the bar.
+const ROOMY: f64 = 260.0;
 
 /// The mistakes of the drawing, asked again after each change but not during a drag.
 #[derive(Default)]
@@ -72,7 +88,8 @@ impl Faults {
 
     fn mistakes(&mut self, ui: &mut Ui, open: &Open<'_>) {
         let (cx, look) = (open.page.cx, &open.page.look);
-        let question = json!({ "profile": "outlines", "glyphs": [open.glyph.name], "layers": [open.layer.id], "minSeverity": "warn" });
+        let question =
+            json!({ "profile": "outlines", "glyphs": [open.glyph.name], "layers": [open.layer.id], "minSeverity": "warn", "exclude": USUAL });
         let Some(answer) = self.mistakes.get(ui, cx, "audit.run", &question) else { return };
         // The marks of another letter, for the one frame until the answer is there.
         if answer.asked.get("glyphs") != question.get("glyphs") || answer.asked.get("layers") != question.get("layers") {
@@ -126,53 +143,64 @@ impl Faults {
     }
 }
 
-/// The red bar over the letter, with the reason.
+/// The red bar over the letter. The reason stands above it when the letter is large, else under the pointer.
 fn bar(ui: &Ui, open: &Open<'_>, words: &str) {
-    let look = &open.page.look;
+    let (look, room) = (&open.page.look, open.page.room);
     let (left, right) = (open.origin.x, open.at(open.layer.width, 0.0).x);
-    let top = open.at(0.0, crate::behind::top(open)).y.max(open.page.room.top() + 2.0 * BAR);
+    let top = open.at(0.0, crate::behind::top(open)).y.max(room.top() + BAR);
     let painter = ui.painter();
-    painter.rect_filled(Rect::from_x_y_ranges(left.min(right)..=left.max(right), top - BAR..=top), 0.0, look.bad);
+    let bar = Rect::from_x_y_ranges(left.min(right)..=left.max(right), top - BAR..=top);
+    painter.rect_filled(bar, 0.0, look.bad);
     let galley = painter.layout_no_wrap(words.to_owned(), FontId::proportional(size::SMALL), look.bad);
-    let mut place = Align2::CENTER_TOP.anchor_size(pos2((left + right) / 2.0, top + gap::XS), galley.size());
-    // The numbers of the heights stand at the left edge of the box.
-    let beside = left.min(right) + NUMBERS;
-    if place.min.x < beside {
-        place = place.translate(vec2(beside - place.min.x, 0.0));
+    let mut place = Align2::CENTER_BOTTOM.anchor_size(pos2(bar.center().x, bar.top() - gap::XS), galley.size());
+    if open.page.em(open.row) >= ROOMY && place.width() < room.width() && place.top() >= room.top() {
+        // Whole inside the page, however far the letter is moved to a side.
+        let aside = (room.left() + gap::S - place.left()).max(0.0) - (place.right() - room.right() + gap::S).max(0.0);
+        place = place.translate(vec2(aside, 0.0));
+        painter.rect_filled(place.expand(2.0), 2.0, look.paper);
+        painter.galley(place.min, galley, look.bad);
+        return;
     }
-    painter.rect_filled(place.expand(2.0), 2.0, look.paper);
-    painter.galley(place.min, galley, look.bad);
+    let near = Rect::from_x_y_ranges(bar.x_range(), bar.top() - BAR..=bar.bottom() + BAR).intersect(room);
+    if ui.rect_contains_pointer(near) && !ui.input(|input| input.pointer.any_down()) {
+        egui::Tooltip::always_open(ui.ctx().clone(), ui.layer_id(), ui.scope_id().with("unlike"), near).show(|ui| ui.label(words));
+    }
 }
 
-/// Why the masters don't match, such as "Extra Light has 2 shapes, Regular 1".
+/// Why the masters don't match, such as "21 nodes here, 24 in 16pt Regular".
 fn sentence(open: &Open<'_>, cause: &Value) -> String {
-    let text = |key: &str| cause.get(key).and_then(Value::as_str).unwrap_or_default();
-    let name = |key: &str| {
-        let id = text(key);
+    let id = |key: &str| cause.get(key).and_then(Value::as_str).unwrap_or_default();
+    let number = |key: &str| cause.get(key).and_then(Value::as_u64);
+    // The drawing one sees is "here", whichever of the two it is.
+    let turned = id("against") == open.layer.id;
+    let (own, other) = if turned { (id("against"), id("layer")) } else { (id("layer"), id("against")) };
+    let name = |id: &str| {
         let master = open.doc.font.masters.iter().find(|master| master.id == id).map(|master| master.name.clone());
         master
             .or_else(|| open.glyph.layers.iter().find(|layer| layer.id == id).and_then(|layer| layer.info.name.clone()))
             .unwrap_or_else(|| id.to_owned())
     };
-    let (own, other) = (name("layer"), name("against"));
+    let own = if own == open.layer.id { "here".to_owned() } else { format!("in {}", name(own)) };
+    let other = name(other);
     let counted = |what: &str| {
-        let number = |key: &str| cause.get(key).and_then(Value::as_u64);
-        number("count").zip(number("others")).map(|(own_count, others)| {
-            let many = if own_count == 1 { "" } else { "s" };
-            format!("{own} has {own_count} {what}{many}, {other} {others}")
-        })
+        let (count, others) = number("count").zip(number("others"))?;
+        let (count, others) = if turned { (others, count) } else { (count, others) };
+        Some(format!("{count} {what}{} {own}, {others} in {other}", if count == 1 { "" } else { "s" }))
     };
-    let shape = cause.get("shape").and_then(Value::as_u64).map_or(String::new(), |shape| format!(" in shape {}", shape.saturating_add(1)));
-    let said = match text("cause") {
-        "empty" => Some(format!("{own} is empty, {other} is not")),
+    let shape = match number("shape").filter(|_| open.layer.shapes.len() > 1) {
+        Some(shape) => format!(", shape {}", shape.saturating_add(1)),
+        None => String::new(),
+    };
+    let said = match id("cause") {
+        "empty" => Some(format!("Empty {own} or in {other}, but not in both")),
         "paths" => counted("shape"),
-        "components" => counted("component").or_else(|| Some(format!("{own} and {other} are built from different components"))),
+        "components" => counted("component").or_else(|| Some(format!("Other components {own} than in {other}"))),
         "nodes" => counted("node").map(|words| format!("{words}{shape}")),
-        "kinds" => Some(format!("{own} has a component where {other} has a drawn shape, or the other way round")),
-        "types" => Some(format!("{own} has a line where {other} has a curve{shape}")),
-        "order" => Some(format!("The shapes of {own} stand in another order than those of {other}")),
-        "anchors" => Some(format!("{own} and {other} have different anchors")),
+        "kinds" => Some(format!("Component {own} or in {other}, drawn shape in the other")),
+        "types" => Some(format!("Lines and curves {own} differ from {other}{shape}")),
+        "order" => Some(format!("Other order of shapes {own} than in {other}")),
+        "anchors" => Some(format!("Other anchors {own} than in {other}")),
         _ => None,
     };
-    said.unwrap_or_else(|| format!("{own} doesn\u{2019}t match {other}"))
+    said.unwrap_or_else(|| format!("The drawing {own} doesn\u{2019}t match {other}"))
 }

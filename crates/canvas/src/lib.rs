@@ -60,10 +60,26 @@ pub fn part() -> Box<dyn Part> {
 }
 
 /// The menu rows the canvas carries out.
-pub const ROWS: [RowDef; 18] = [
+pub const ROWS: [RowDef; 20] = [
     RowDef::new("view.zoom-in", |cx| cx.change_tab(|tab| camera::zoom_middle(tab, 1.25))).when(in_tab),
     RowDef::new("view.zoom-out", |cx| cx.change_tab(|tab| camera::zoom_middle(tab, 0.8))).when(in_tab),
     RowDef::new("view.zoom-to-letter", |cx| cx.change_tab(|tab| tab.go(View::Letter))).when(in_tab),
+    RowDef::new(TO_SELECTION, |cx| cx.desk(|_, stand| stand.wish = Some(TO_SELECTION)))
+        .when(|cx| if cx.tool() != Tool::Text && cx.tab().is_some_and(|tab| !tab.selection.is_empty()) { RowState::ON } else { RowState::OFF }),
+    RowDef::new("edit.add-placeholder", |cx| {
+        cx.desk(|desk, stand| {
+            if let glyphcraft_kit::Front::Tab(id) = stand.front
+                && let Some(tab) = desk.tab_mut(id)
+            {
+                if stand.tool != Tool::Text {
+                    tab.enter_text();
+                }
+                tab.insert_placeholder();
+                stand.tool = Tool::Text;
+            }
+        });
+    })
+    .when(|cx| if cx.letter().is_some() { in_tab(cx) } else { RowState::OFF }),
     RowDef::new("view.actual-size", |cx| cx.change_tab(camera::actual_size)).when(in_tab),
     RowDef::new(METRICS, |cx| cx.switch(METRICS, !cx.is_on(METRICS))).when(|cx| ticked(cx, METRICS)),
     RowDef::new(NUMBERS, |cx| cx.switch(NUMBERS, !cx.is_on(NUMBERS))).when(|cx| ticked(cx, NUMBERS)),
@@ -80,6 +96,7 @@ pub const ROWS: [RowDef; 18] = [
     RowDef::new(GROUP_MEMBERS, |cx| cx.switch(GROUP_MEMBERS, !cx.is_on(GROUP_MEMBERS))).when(|cx| ticked(cx, GROUP_MEMBERS)),
     RowDef::new(PREVIEW, |cx| cx.switch(PREVIEW, !cx.is_on(PREVIEW))).when(|cx| ticked(cx, PREVIEW)),
 ];
+const TO_SELECTION: &str = "view.zoom-to-selection";
 pub(crate) const METRICS: &str = "view.show-metrics";
 /// Left side, width and right side under every letter.
 pub(crate) const NUMBERS: &str = "view.show-spacing-numbers";
@@ -178,6 +195,9 @@ impl Part for Canvas {
         let (room, foot) = all.split_top_bottom_at_y(all.bottom() - size::FOOT);
         let plan = self.plan.of(doc, tab, f64::from(room.width()));
         let mut camera = tab.camera.map_or_else(|| camera::fitted(tab, &plan, room), |camera| camera::moved_in(camera, tab.view(), room));
+        if cx.tool() != Tool::Text && tab.placeholders_wait() {
+            cx.change_tab(glyphcraft_kit::state::Tab::fill_placeholders);
+        }
         let caret = (cx.tool() == Tool::Text).then(|| (tab.id, tab.caret()));
         if let Some((x, row)) = plan.caret(tab.caret().line, tab.caret().at).filter(|_| caret.is_some() && caret != self.caret) {
             camera = camera::showing(camera, (x, row.top, x, row.bottom));
@@ -189,6 +209,17 @@ impl Part for Canvas {
         self.before = std::sync::Arc::downgrade(&plan);
         self.caret = caret;
         let page = Page { cx, plan: &plan, camera, room, look: Look::of(ui) };
+        if cx.stand.wish == Some(TO_SELECTION) {
+            let to = open::selected_place(&page).and_then(|frame| camera::framed(&page, frame));
+            cx.desk(move |desk, stand| {
+                stand.wish = None;
+                if let (glyphcraft_kit::Front::Tab(id), Some(to)) = (stand.front, to)
+                    && let Some(tab) = desk.tab_mut(id)
+                {
+                    tab.camera = Some(to);
+                }
+            });
+        }
         let response = ui.interact(room, ui.scope_id().with("canvas"), egui::Sense::click_and_drag());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, "Canvas"));
         if has_keys(&response) {

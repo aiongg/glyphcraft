@@ -32,6 +32,7 @@ pub mod glyph_cell;
 pub mod grip;
 pub mod keyed;
 pub mod nine;
+pub mod shape_menu;
 pub mod side_list;
 
 pub use asked::{Answer, Asked};
