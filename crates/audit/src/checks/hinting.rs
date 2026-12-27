@@ -975,22 +975,27 @@ pub(crate) fn blue_zone_separation(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &m
         let need = 2.0 * d.blue_fuzz() + 1.0;
         for (side, zones) in [("bottom", &bottom), ("top", &top)] {
             for (i, a) in zones.iter().enumerate() {
-                for b in zones.iter().skip(i + 1) {
+                // The same zone twice is one zone, as for an ascender and capitals of one height.
+                for b in zones.iter().skip(i + 1).filter(|b| *b != a) {
                     let gap = (b.0 - a.1).max(a.0 - b.1);
                     if gap < need {
                         sink.push(
                             Hit::new(
                                 "zones-too-close",
-                                format!(
-                                    "The {side} zones {} {} and {} {} are {} {units} apart; they need at least {} (2 × BlueFuzz + 1).",
-                                    num(a.0),
-                                    num(a.1),
-                                    num(b.0),
-                                    num(b.1),
-                                    num(gap),
-                                    num(need),
-                                    units = glyphcraft_model::noun(num(gap), "unit", "units")
-                                ),
+                                if gap < 0.0 {
+                                    format!("The {side} zones {} to {} and {} to {} overlap.", num(a.0), num(a.1), num(b.0), num(b.1))
+                                } else {
+                                    format!(
+                                        "The {side} zones {} to {} and {} to {} are {} {units} apart; they need at least {} (2 × BlueFuzz + 1).",
+                                        num(a.0),
+                                        num(a.1),
+                                        num(b.0),
+                                        num(b.1),
+                                        num(gap),
+                                        num(need),
+                                        units = glyphcraft_model::noun(num(gap), "unit", "units")
+                                    )
+                                },
                             )
                             .data("gap", gap)
                             .data("needed", need)
