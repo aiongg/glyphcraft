@@ -14,11 +14,11 @@ how = "Click its tab. Or double-click a glyph in Glyphs, or ⌘T for a new one. 
 when = "v1"
 ref = "Glyphs"
 serves = ["11.1", "11.2", "11.9", "12.1.5", "1.1.6"]
-open = [
-  ["Does a double click on a letter show it large, or at the size you see?", "large, and Esc goes back; try both in the app."],
+details = [
+  "One canvas holds all lines of the tab, at every zoom.",
 ]
 rows = [
-  { heading = "In every line", note = "all lines of the tab, one line, or one letter large" },
+  { heading = "In every line", note = "one click opens a letter, a double click zooms to it" },
   { label = "Lines of text", serves = ["11.1"], note = "each with its own size and master; a line wraps at the edge of the window, but not before 14 em" },
   { label = "Line you work in", serves = ["11.1", "9.2.1"], note = "blue edge, with its master and size" },
   { label = "Text cursor", serves = ["11.1", "6.1.1"], note = "with the Text tool; no letter shows nodes then" },
@@ -30,6 +30,7 @@ rows = [
   { label = "Measurement line", serves = ["3.3.1"], note = "the space to each side at one height, when switched on" },
   { label = "Measured numbers", serves = ["3.3.1"], note = "with the Measure tool, in any letter: each stem, each space and the angle, until the next click" },
   { heading = "In the open letter", serves = ["1.1.6"], note = "one letter is always open, at every zoom, and the drawing tools work in it; its neighbors stand filled beside it" },
+  { label = "Editing bar", serves = ["5.2.3", "4.2.1", "4.1.1"], note = "over the canvas, only while a component, the background, a version or a color drawing is open; see 19.1.10" },
   { label = "Letter box", serves = ["11.2", "1.1.6"], note = "from 0 to the width, from descender to ascender" },
   { label = "Metric lines", serves = ["3.2.1", "3.2.3"] },
   { label = "Overshoot zones", serves = ["3.2.2"], note = "as bands" },
@@ -39,7 +40,7 @@ rows = [
   { label = "Node numbers", serves = ["9.2.4"], note = "along each path from its start node, when switched on" },
   { label = "Selection box", serves = ["2.2.1"], note = "from two nodes on: drag a handle to scale, just outside to rotate; hidden with *Show Selection Box*" },
   { label = "Snap line", serves = ["1.3.3"], note = "shows what a dragged node lines up with" },
-  { label = "Components", serves = ["5.1.4", "5.2.4"], note = "filled, without an outline: greenish when aligned, gray when free; the name at the shape when pointed at or selected; with handles for the axes of a component" },
+  { label = "Components", serves = ["5.1.4", "5.2.4"], note = "filled, without an outline: greenish when aligned, gray when free; the name at the shape when pointed at or selected; with handles for the axes of a component. Opened in place: its outline with nodes, everything else pale, the canvas light green" },
   { label = "Anchors", serves = ["5.1.3"], note = "a selected anchor shows all its accents in gray; hidden with *Show Anchors*" },
   { label = "Serifs, stroke ends, brushes, shared segments", serves = ["5.3.1", "5.3.3", "5.3.4", "5.3.5"], note = "on the drawn line, which stays visible" },
   { label = "Stroke middle line", serves = ["1.4.1", "1.4.2"], note = "gray, with its width points" },
@@ -82,6 +83,7 @@ rows = [
   { label = "Order", level = 1, serves = ["5.2.6"], note = "*Most Useful First* or *Name*; the first counts the glyphs that need the component, drawn or not" },
   { label = "Filters", serves = ["10.2.3", "10.2.4", "6.1.6", "9.2.3", "10.2.8"], note = "from the app: *Exported*, *Paths Only*, *Paths and Components*, *Changed*, and *Unspaced*, *Incompatible* and *To Review* with the number of glyphs; below them your own" },
   { label = "Filters › +", level = 1, serves = ["10.2.3", "10.2.4"] },
+  { label = "Uses acutecomb", serves = ["5.2.3", "5.2.7"], note = "a filter, only while you come from the editing bar: the glyphs with this component" },
   { label = "List Filter", level = 2, serves = ["10.2.3"], note = "starts with the selected glyphs" },
   { label = "Smart Filter", level = 2, serves = ["10.2.4"] },
   { label = "New Folder", level = 2, serves = ["10.2.3"] },

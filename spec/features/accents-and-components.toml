@@ -186,15 +186,19 @@ details = [
 id = "5.2.3"
 name = "Edit component"
 what = "In place, inside the letter."
-how = ["Double-click the component › edit it", "Esc: back to the letter"]
+how = ["Double-click the component, or right-click › *Edit Component*", "Edit it", "Esc or *Done*: back to the letter"]
 when = "v1"
 ref = "ours"
 fix = "Glyphs opens it as a separate letter in your text."
 details = [
-  "The rest of the letter stays around it in gray.",
   "You change the component’s glyph, so every letter that has it changes.",
-  "The path shows where you are and how many glyphs use it: *All Lines › á › acutecomb, in 13 glyphs*.",
-  "Components inside it open the same way, one step deeper.",
+  "A bar in the accent color over the canvas says so: *Editing acutecomb*, *Changes 13 glyphs*, *Done*. A click on the number shows these glyphs in the Glyphs view.",
+  "The component has its outline and nodes. The rest of the letter and all letters beside it are pale.",
+  "The canvas has a light green tint, the color of components.",
+  "The control bar shows and changes the component: its name, sides and width, not those of the letter around it.",
+  "Components inside it open the same way, one step deeper. The bar names every step, *Oacute › acutecomb*, and each is a way back.",
+  "Esc goes one component out. A click on another letter ends the editing and opens that letter.",
+  "In a tab of its own: right-click › *Open in New Tab*.",
   "An empty component also opens, so you can draw it.",
 ]
 open = [

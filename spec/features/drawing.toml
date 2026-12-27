@@ -24,7 +24,7 @@ details = [
   "In a letter with TrueType curves, the pen draws TrueType curves.",
 ]
 open = [
-  ["How do you end an open path?", "Esc, or choose another tool. A second Esc goes back one step in the path."],
+  ["How do you end an open path?", "Esc, or choose another tool. A second Esc deselects."],
 ]
 
 [[group.f]]
@@ -96,17 +96,17 @@ open = [
 id = "1.1.6"
 name = "Draw in the open letter"
 what = "One letter is always open. Every drawing tool draws in it."
-how = ["Choose a tool › draw", "In another letter: V › double-click it"]
+how = ["Choose a tool › draw", "In another letter: V › click it"]
 when = "v1"
 ref = "ours"
 fix = "In Glyphs, you have to open a letter first."
 details = [
   "The open letter shows its box, outline and nodes. Its neighbors are black.",
-  "You can also draw while you see all lines. Every click belongs to the open letter, also outside its box.",
+  "Every click with a drawing tool belongs to the open letter, also outside its box.",
   "From *Text* to a drawing tool: the letter before the cursor opens; at the start of a line, the one after. Back to *Text*, the cursor stands behind it.",
   "In an empty line, the letter that was open before opens again.",
   "In a tab without any letter, only *Text*, *Hand* and *Zoom* work. The other tools are gray, and the text cursor is ready.",
-  "Too small to draw? Zoom, or click the letter in the path.",
+  "Too small to draw? Double-click the letter with *Select*, or ⌘0.",
   "Choosing a tool never changes the zoom or the place.",
   "An empty letter shows a pale sample until you draw.",
 ]
@@ -347,7 +347,7 @@ details = [
   "⌘A selects the paths, a second ⌘A also anchors and components.",
   "Tab and ⇧Tab: next and previous node.",
   "*Lasso* is behind *Select*, also on V.",
-  "A click beside the letter deselects all.",
+  "A click on an empty spot of the open letter, or beside all letters, deselects all. A click on another letter opens it.",
 ]
 # Left out: slanted frame with ⌃; Invert Selection and selecting in the Glyphs view
 
