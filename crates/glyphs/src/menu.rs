@@ -163,6 +163,17 @@ impl Glyphs {
                         review::to_review(cx, glyphs.to_vec());
                     }
                 }
+                "autohint" => {
+                    if menu_row(ui, row.label, any) {
+                        cx.run("hint.ps.autohintGlyph", json!({ "glyphs": glyphs, "layer": cx.layer() }));
+                    }
+                }
+                "remove-hints" => {
+                    let layers = if ui.input(|input| input.modifiers.alt) { json!("all") } else { json!([cx.layer()]) };
+                    if menu_row(ui, row.label, any) {
+                        cx.run("hint.ps.clearGlyphHints", json!({ "glyphs": glyphs, "layers": layers }));
+                    }
+                }
                 "export" => {
                     let on = together(cx, glyphs, |glyph| glyph.export);
                     if menu_check(ui, row.label, on) {
@@ -176,7 +187,7 @@ impl Glyphs {
                 }
                 "tags" => submenu(ui, row.label, |ui| tag_rows(ui, cx, glyphs)),
                 "color-label" => submenu(ui, row.label, |ui| color_rows(ui, cx, glyphs)),
-                // The engine has no command for these rows.
+                // Not made yet.
                 _ => {
                     menu_row(ui, row.label, false);
                 }
