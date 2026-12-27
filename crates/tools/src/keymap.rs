@@ -181,6 +181,11 @@ pub fn edit_view_key(cx: &Context<'_>, ev: &KeyEvent, every: bool) -> Option<Act
             } else {
                 MoveMode::Normal
             };
+            if matches!(mode, MoveMode::PointsOnly)
+                && let Some(between) = crate::drag_aids::Between::of(scene, sel)
+            {
+                return between.moved(scene, Vec2::new(dx, dy), true).map(|invocation| Action::Run { invocation });
+            }
             let freed = if step == 0.0 { None } else { Freed::of(scene, sel, every) };
             let moves = freed.as_ref().map_or(sel, |freed| &freed.moves);
             let along = cx.settings.along_slant && dy != 0.0 && scene.slant != 0.0;

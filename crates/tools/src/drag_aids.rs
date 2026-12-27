@@ -790,6 +790,71 @@ fn point_steps(scene: &Scene, offsets: &[((usize, usize), Vec2)], along: bool) -
 }
 
 // ---------------------------------------------------------------------------------------------
+// A smooth node between its handles
+// ---------------------------------------------------------------------------------------------
+
+/// Under this share of the way a line counts as upright to an arrow key, which then does nothing.
+const ACROSS: f64 = 0.2;
+
+/// The selected nodes as they were before a move that leaves all handles where they are. A smooth node slides on the line
+/// between its neighbors, and never past them.
+#[derive(Clone, Debug)]
+pub struct Between(Vec<((usize, usize), Point, Option<(Point, Point)>)>);
+
+impl Between {
+    /// `None` when the selection is more than nodes, or none of them slides.
+    pub fn of(scene: &Scene, selection: &Selection) -> Option<Between> {
+        if selection.points.is_empty() || selection.len() != selection.points.len() {
+            return None;
+        }
+        let one = |&(shape, index): &(usize, usize)| {
+            let path = scene.path(shape)?;
+            let node = path.nodes.get(index)?;
+            let count = path.nodes.len();
+            let beside = |at: usize| {
+                let at = at.checked_rem(count).filter(|at| *at != index && !selection.points.contains(&(shape, *at)))?;
+                path.nodes.get(at)
+            };
+            let line = || {
+                let inside = path.closed || (index > 0 && index + 1 < count);
+                let (before, after) = (beside(index + count - 1)?, beside(index + 1)?);
+                (inside && !(before.on_curve() && after.on_curve())).then(|| (before.point(), after.point()))
+            };
+            let line = if node.on_curve() && node.smooth { line() } else { None };
+            Some(((shape, index), node.point(), line.filter(|(before, after)| dist(*before, *after) > 1e-6)))
+        };
+        let nodes = selection.points.iter().map(one).collect::<Option<Vec<_>>>()?;
+        nodes.iter().any(|(_, _, line)| line.is_some()).then_some(Between(nodes))
+    }
+
+    /// The move by `by`: a drag goes as far as it points along the line, an arrow key takes its whole step sideways or up.
+    /// `None` when nothing moves.
+    pub fn moved(&self, scene: &Scene, by: Vec2, key: bool) -> Option<Invocation> {
+        let to = |(at, from, line): &((usize, usize), Point, Option<(Point, Point)>)| {
+            let Some((before, after)) = line else { return (*at, *from, *from + by) };
+            let way = *after - *before;
+            let length = way.hypot();
+            let along = way / length;
+            let share = if by.y == 0.0 { along.x } else { along.y };
+            let step = match key {
+                true if share.abs() < ACROSS => 0.0,
+                true => (by.x + by.y) / share,
+                false => by.dot(along),
+            };
+            if step == 0.0 {
+                return (*at, *from, *from);
+            }
+            (*at, *from, *before + along * ((*from - *before).dot(along) + step).clamp(0.0, length))
+        };
+        let moves: Vec<_> = self.0.iter().map(to).collect();
+        if moves.iter().all(|(_, from, to)| from == to) && key {
+            return None;
+        }
+        moves_invocation(scene, "Move", &moves)
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
 // Followers: Power Nudge and servant nodes
 // ---------------------------------------------------------------------------------------------
 

@@ -134,6 +134,8 @@ struct Drag {
     duplicate: bool,
     /// `Alt` at mouse-down with nothing to copy: only the selected points move.
     points_only: bool,
+    /// The nodes of such a move that slide between their handles.
+    between: Option<crate::drag_aids::Between>,
     /// Only handles are dragged: `Alt` frees them, `Ctrl+Alt` mirrors them.
     handles_only: bool,
     /// The smooth nodes of the dragged handles.
@@ -546,6 +548,7 @@ impl SelectTool {
                 let nudge_at_start = mods.alt && mods.ctrl;
                 let handles_only = press.selection.is_handles_only(cx.scene);
                 let points_only = mods.alt && !mods.ctrl && !copyable && !handles_only;
+                let between = if points_only { crate::drag_aids::Between::of(cx.scene, &press.selection) } else { None };
                 let only = press.selection.points.iter().next().copied().filter(|_| press.selection.len() == 1);
                 // The ends need not meet on the other layers, so the Select All Layers tool joins none.
                 let joins = !duplicate && !self.all_layers;
@@ -578,6 +581,7 @@ impl SelectTool {
                     nudge_at_start,
                     duplicate,
                     points_only,
+                    between,
                     smooth_nodes,
                     handles_only,
                     last_pos: ev.pos,
@@ -820,6 +824,11 @@ impl Drag {
             return None;
         }
         self.last_sent = Some(sent);
+        if mode == MoveMode::PointsOnly
+            && let Some(between) = &self.between
+        {
+            return between.moved(cx.scene, Vec2::new(dx, dy), false);
+        }
         let inv = Invocation::new("selection.move", move_params(cx.scene, &self.selection, by, mode, self.duplicate));
         let inv = if mode == MoveMode::Normal { self.followers.attach(cx.scene, inv, by) } else { inv };
         if mode == MoveMode::Free && !self.smooth_nodes.is_empty() {
