@@ -26,7 +26,7 @@ rows = [
 id = "19.1.2"
 name = "Tabs"
 what = "The overview and your texts. One click switches."
-how = "A row of its own, always there: below the control bar, above the path. With the control bar below the page: right under the title bar."
+how = "A row of its own, always there: below the control bar, above the canvas. With the control bar below the page: right under the title bar."
 when = "v1"
 ref = "Glyphs"
 fix = "In Glyphs, two tabs take half the window each, an eleventh replaces the first, and tabs can’t be renamed."
@@ -47,23 +47,11 @@ rows = [
 [[group.f]]
 id = "19.1.3"
 name = "Path"
-what = "What you see of the tab, and the open letter. Each word is a button."
-how = "At the upper left, below the tabs. Not in Glyphs."
-when = "v1"
+what = "A row that names the line and the letter you see."
+when = "no"
 ref = "ours"
+why = "The canvas always shows all lines, and the tabs say where you are. While a component is open, the editing bar names it (19.1.10)."
 serves = ["11.2", "5.2.3", "12.1.5"]
-details = [
-  "The word for what you see is bold.",
-]
-rows = [
-  { label = "All Lines", serves = ["12.1.5", "12.1.6"], note = "every line of the tab; a font opens again where you left it" },
-  { label = "Line", serves = ["12.1.5"], note = "its first letters; this line as large as fits" },
-  { label = "List of lines", level = 1, serves = ["11.1"], note = "behind a small arrow, with small pictures; a click goes there" },
-  { label = "Letter", serves = ["11.2", "12.1.5"], note = "the open letter; shows it large, with its neighbors" },
-  { label = "Component", serves = ["5.2.3"], note = "opened in place, with the number of glyphs that use it: *acutecomb, in 13 glyphs*" },
-  { label = "Background", serves = ["4.2.1"], note = "while you edit it" },
-  { label = "Version", serves = ["4.1.1"], note = "while you look at an older version" },
-]
 
 [[group.f]]
 id = "19.1.4"
@@ -131,7 +119,7 @@ rows = [
   { label = "Automatic", level = 1, serves = ["11.7"] },
   { label = "Left to Right", level = 1, serves = ["11.7"] },
   { label = "Right to Left", level = 1, serves = ["11.7"] },
-  { label = "Top to Bottom", level = 1, serves = ["11.8"], when = "later" },
+  { label = "Top to Bottom", level = 1, serves = ["11.8"], note = "columns" },
   { label = "Zoom field", serves = ["12.1.5"], note = "in percent, at the right" },
 ]
 
@@ -145,7 +133,7 @@ ref = "Glyphs"
 serves = ["10.1.1", "10.2.5"]
 rows = [
   { label = "Count", serves = ["10.1.1"], note = "glyphs selected, shown and in the font" },
-  { label = "Size slider", serves = ["10.1.1"] },
+  { label = "Size slider", serves = ["10.1.1"], note = "the selected glyph, or the one in the middle, keeps its height" },
   { label = "Grid", serves = ["10.1.1"], note = "first button" },
   { label = "Grid with Details", serves = ["10.1.1"], note = "second button" },
   { label = "Table", serves = ["10.2.5"], note = "third button" },
@@ -160,7 +148,7 @@ when = "v1"
 ref = "Glyphs"
 serves = ["11.6", "9.2.2"]
 rows = [
-  { label = "Letters", serves = ["11.6"], note = "the letter you work in stands in the middle; double-click another to go to it" },
+  { label = "Letters", serves = ["11.6"], note = "the letter you work in stands in the middle; click another to open it" },
   { label = "Master or instance", serves = ["11.6", "9.2.2"] },
   { label = "This Master", level = 1, serves = ["11.6"] },
   { label = "Instances", level = 1, serves = ["9.2.2", "11.6"], note = "one row each" },
@@ -188,6 +176,24 @@ rows = [
   { label = "Add to Font", serves = ["11.4"], note = "for a glyph the font doesn’t have yet" },
 ]
 
+[[group.f]]
+id = "19.1.10"
+name = "Editing bar"
+what = "Says that you change more than this letter, or another drawing of it."
+how = "At the top of the canvas, over its full width, only while a component, the background, a version or a color drawing is open. It lies over the canvas, so nothing moves."
+when = "v1"
+ref = "ours"
+serves = ["5.2.3", "4.2.1", "4.1.1", "16.1.2"]
+rows = [
+  { heading = "A component or the background", serves = ["5.2.3", "4.2.1"], note = "in the accent color" },
+  { label = "Editing acutecomb", serves = ["5.2.3"], note = "at the left; several steps: *Oacute › acutecomb*, each a button that goes back there" },
+  { label = "Changes 13 glyphs", serves = ["5.2.3", "5.2.7"], note = "a button; shows them in the Glyphs view, with the filter *Uses acutecomb*" },
+  { label = "Editing the background", serves = ["4.2.1"] },
+  { heading = "A version or a color drawing", serves = ["4.1.1", "16.1.2"], note = "in quiet colors, with its name" },
+  { heading = "In every case" },
+  { label = "Done", serves = ["5.2.3", "4.2.1", "4.1.1", "16.1.2"], note = "at the right; back to the letter. Esc does the same for a component and the background" },
+]
+
 [[group]]
 number = "19.2"
 title = "Control bar"
@@ -207,8 +213,9 @@ rows = [
   { label = "Left", serves = ["6.1.1", "6.1.2"], note = "number or link, shown as `=n (80)`; *auto* in an accented letter" },
   { label = "Width", serves = ["6.1.1", "6.1.2", "6.1.5"] },
   { label = "Right", serves = ["6.1.1", "6.1.2"] },
-  { label = "Left group", serves = ["6.2.2"], note = "below the left side" },
-  { label = "Right group", serves = ["6.2.2"], note = "below the right side" },
+  { label = "Left group", serves = ["6.2.2"], note = "below the left side; `@o` in blue, empty: *Group* in gray; no icon" },
+  { label = "Right group", serves = ["6.2.2"], note = "below the right side; the same" },
+  { label = "Button in each group field", level = 1, serves = ["6.2.2"], note = "opens the window Kerning Groups on this side, with this group in view" },
   { label = "Unicode", serves = ["10.1.9"], note = "below the width; several with a space" },
 ]
 
@@ -248,19 +255,21 @@ rows = [
   { heading = "Note tool", serves = ["4.3.1"], note = "what the next click adds: *Text*, *Arrow*, *Circle*, *Plus* or *Minus*" },
   { heading = "Every other tool", serves = ["1.3.1", "1.1.1", "1.1.2", "1.1.3", "2.1.4", "2.2.1", "3.3.1", "12.1.5"], note = "no settings, so the fields for a selection are gray: *Select*, *Lasso*, *Pen*, *Pencil*, *Rectangle*, *Ellipse*, *Knife*, *Rotate*, *Scale*, *Measure*, *Hand*, *Zoom*" },
   { heading = "One node", serves = ["1.3.2"], note = "X and Y. The rest is gray" },
+  { heading = "A handle", serves = ["1.3.2"], note = "X and Y; its distance from the node, sideways and up, and its length" },
   { heading = "Several nodes", serves = ["1.3.2", "1.3.4", "2.2.1", "2.2.2", "3.3.1"], note = "X, Y, W, H, angle, align, flip. With two nodes, W and H are their distance" },
   { heading = "One shape", serves = ["2.2.1", "2.2.2", "2.1.2"], note = "everything; combine cuts it out of what it overlaps" },
   { heading = "Several shapes", serves = ["2.2.1", "2.2.2", "2.1.2"], note = "everything, for the group" },
   { heading = "A component", serves = ["5.2.4"], note = "X, Y, W and H in percent, angle, slant, flip, align; at the end its name (type another to swap it)" },
-  { heading = "A serif, stroke end, brush or shared segment", serves = ["5.3.1", "5.3.3"], note = "its name. Width, height and flip stand in Properties" },
+  { heading = "A component open in place", serves = ["5.2.3"], note = "left half: the name, sides, width and groups of the component, not of the letter around it" },
+  { heading = "A corner component, cap component, brush or shared segment", serves = ["5.3.1", "5.3.3"], note = "its name. Width, height and flip stand in Properties" },
   { heading = "An anchor", serves = ["5.1.3"], note = "X and Y; at the end its name" },
   { heading = "A hint", serves = ["15.3"], note = "place and width, in X and W or Y and H" },
   { heading = "A picture", serves = ["1.5.1"], note = "X, Y, W, H and angle" },
   { heading = "A note", serves = ["4.3.1"], note = "X, Y and width" },
   { heading = "Several letters selected", serves = ["6.1.3", "6.1.5", "6.2.2"], note = "in the line or in Glyphs: left half for all of them, *Multiple Values* where they differ. Right half: gray" },
   { heading = "A locked letter", serves = ["1.3.8"], note = "left and right side, width and the right half are gray; the groups still work" },
-  { heading = "In the workspace Numbers at Letter", serves = ["12.1.2"], note = "the whole bar stands under the open letter; when you see all lines, in its row above the tabs. While a letter is large, that row stays, empty" },
-  { heading = "Vertical text", serves = ["11.8"], note = "top, bottom, height and origin in the place of left, width and right", when = "later" },
+  { heading = "In the workspace Numbers at Letter", serves = ["12.1.2"], note = "the whole bar stands under the open letter; while the letter is too small for it, in its row above the tabs. That row stays, empty, while the bar is at the letter" },
+  { heading = "Vertical text", serves = ["11.8"], note = "top, bottom, height and origin in the place of left, width and right; top and bottom group; between two letters the vertical kerning value" },
   { heading = "A guide", serves = ["3.1.1", "3.1.4"], note = "its name, X, Y and angle, and in the place of align:" },
   { label = "Lock Angle", serves = ["3.1.1"] },
   { label = "Stays with", serves = ["3.1.1"], note = "*Left*, *Right* or *Middle*, when the width changes" },
@@ -291,7 +300,8 @@ details = [
   "Other keys stand in the menus and at the tools.",
 ]
 rows = [
-  { label = "Move by 1, 10 or 100", key = "Arrows, ⇧Arrows, ⌘Arrows", at = "letter", serves = ["1.3.2"], note = "one key each" },
+  { label = "Move by 1, 10 or 100", key = "Arrows, ⇧Arrows, ⌘Arrows", at = "letter", serves = ["1.3.2"], note = "one key each; your own steps for ⇧ and ⌘ in Font Info" },
+  { label = "Slide between the handles", key = "⌥←, ⌥→", at = "letter", serves = ["1.3.2"], note = "a smooth node" },
   { label = "Nudge", key = "⌃⌥Arrows", at = "letter", serves = ["1.3.5"], note = "with ⇧ 10, with ⌘ 100" },
   { label = "Next node", key = "Tab", at = "letter", serves = ["1.3.1"], note = "⇧Tab: the one before" },
   { label = "Corner or smooth", key = "Return", at = "letter", serves = ["1.2.1"] },
@@ -303,7 +313,7 @@ rows = [
   { label = "Previous or next glyph in its place", key = "Home, End", at = "letter", serves = ["11.2"] },
   { label = "Preview", key = "Space", at = "letter", serves = ["11.6"], note = "while held" },
   { label = "Move the page", key = "Space while dragging", at = "letter", serves = ["12.1.5"], note = "held before the drag begins; with the Text tool ⌥" },
-  { label = "Back one step", key = "Esc", at = "letter", serves = ["11.2", "1.1.1", "12.1.5"], note = "in the path; ends an open path first. The letter stays open" },
+  { label = "Back one step", key = "Esc", at = "letter", serves = ["11.2", "1.1.1", "5.2.3", "4.2.1"], note = "ends an open path, then goes one component out, then out of the background, then deselects. The view and the open letter stay" },
 ]
 
 [[group.f]]
@@ -321,7 +331,7 @@ rows = [
   { label = "Kerning", key = "⌃⌥←, ⌃⌥→", at = "line", serves = ["6.2.1"], note = "with ⇧ 10; on Windows and Linux Alt← and Alt→" },
   { label = "Jump by word", key = "⌥←, ⌥→", at = "line", serves = ["11.1"], note = "only on a Mac" },
   { label = "New Line", key = "Return", at = "line", serves = ["11.1"] },
-  { label = "Leave the text", key = "Esc", at = "line", serves = ["11.2", "1.1.6"], note = "changes to Select; the letter before the cursor opens, at the start of a line the one after" },
+  { label = "Leave the text", key = "Esc", at = "line", serves = ["11.2", "1.1.6"], note = "changes to Select; the letter before the cursor opens, at the start of a line the one after; the view stays" },
   { heading = "Keys in Glyphs" },
   { label = "Open", key = "Return", at = "glyphs", serves = ["10.1.1", "11.9"], note = "in a new tab, or in the one that already holds only this glyph" },
   { label = "Go to another glyph", key = "Arrows", at = "glyphs", serves = ["10.1.1"] },
@@ -370,7 +380,11 @@ rows = [
   { label = "Copy a guide", key = "⌥ on a guide", at = "select", serves = ["3.1.1"] },
   { label = "Turn a guide by 90°", key = "Double-click its dot", at = "select", serves = ["3.1.1"] },
   { label = "Crop a picture", key = "⌃⌥ on a corner", at = "select", serves = ["1.5.1"] },
-  { label = "Open a letter or a component", key = "Double-click it", at = "select", serves = ["11.2", "5.2.3"] },
+  { label = "Open a letter", key = "Click it", at = "select", serves = ["11.2"], note = "anywhere in its box; the view stays. Also ends an open component or the background" },
+  { label = "Zoom to a letter", key = "Double-click it", at = "select", serves = ["11.2", "12.1.5"] },
+  { label = "Add a missing glyph", key = "Double-click its pale letter", at = "select", serves = ["11.2", "10.1.3"] },
+  { label = "Edit a component", key = "Double-click it", at = "select", serves = ["5.2.3"], note = "in the open letter" },
+  { label = "Deselect", key = "Click an empty spot", at = "select", serves = ["1.3.1"], note = "of the open letter, or beside all letters" },
   { heading = "Mouse: shapes and selection box", serves = ["1.1.2", "2.2.1"] },
   { label = "Keep the proportions", key = "⇧", at = "box", serves = ["1.1.2", "2.2.1"], note = "a square or a circle" },
   { label = "From the middle", key = "⌥", at = "box", serves = ["1.1.2", "2.2.1"] },
@@ -390,6 +404,8 @@ rows = [
   { label = "Closer", key = "Click with the Zoom tool", at = "page", serves = ["12.1.5"], note = "⌥: further away; or drag a frame" },
   { label = "Sideways", key = "⇧ with the wheel", at = "page", serves = ["12.1.5"] },
   { label = "Move a line", key = "Drag its blue edge", at = "page", serves = ["11.9"], note = "onto another tab" },
+  { heading = "Mouse: the Glyphs view", serves = ["10.1.1"] },
+  { label = "Zoom", key = "Pinch, or ⌘ with the wheel", at = "glyphs", serves = ["10.1.1", "12.1.5"], note = "the glyph under the pointer keeps its height" },
   { heading = "Files dragged in", serves = ["1.5.1", "14.1.7"] },
   { label = "A picture onto a letter", serves = ["1.5.1"], note = "stands behind it; a PDF too" },
   { label = "Several pictures onto the page", serves = ["1.5.3"], note = "each goes to the letter with its name" },

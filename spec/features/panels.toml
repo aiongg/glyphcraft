@@ -62,7 +62,7 @@ details = [
 rows = [
   { label = "Search", serves = ["10.1.2"], note = "the name field" },
   { label = "Which glyphs", serves = ["10.1.1", "10.2.3"], note = "menu: *All*, a category, a script, a filter; the languages of a script are in the Glyphs view" },
-  { label = "Small cells", serves = ["10.1.1", "11.4", "10.2.7"], note = "with the same signs as the Glyphs view; double-click puts the glyph at the cursor, or in place of the open letter" },
+  { label = "Small cells", serves = ["10.1.1", "11.4", "10.2.7"], note = "with the same signs and headings as the Glyphs view; double-click puts the glyph at the cursor, or in place of the open letter" },
 ]
 
 [[group.f]]
@@ -105,8 +105,9 @@ rows = [
   { label = "Show All Glyphs", serves = ["6.2.5"], note = "every pair that a group row covers" },
   { label = "−", serves = ["6.2.5"], note = "delete; with ⌥ in all masters" },
   { heading = "Groups", serves = ["6.2.2"] },
-  { label = "Left and right", serves = ["6.2.2"], note = "every side has its own groups" },
-  { label = "Groups list", serves = ["6.2.2"], note = "with their letters; double-click the name to rename, drag a letter in" },
+  { label = "Left and Right", serves = ["6.2.2"], note = "every side has its own groups" },
+  { label = "Groups list", serves = ["6.2.2"], note = "a short list, each with its glyphs" },
+  { label = "Kerning Groups…", serves = ["6.2.2"], note = "a button; opens the window with the chosen group in view" },
   { heading = "Collisions", serves = ["6.2.6"] },
   { label = "Smallest Distance", serves = ["6.2.6"], note = "0 at the start" },
   { label = "Pairs that touch", serves = ["6.2.6"] },
@@ -138,7 +139,7 @@ rows = [
   { label = "Version", level = 1, serves = ["4.1.1", "4.1.2"], note = "named by date and time; double-click to rename" },
   { label = "Component axis", level = 1, serves = ["5.2.5"], note = "in a component: name and range, 0 to 100 at first" },
   { heading = "Shapes in the letter", serves = ["4.1.4"] },
-  { label = "Shape, component, serif, stroke end, brush", serves = ["4.1.4", "5.3.1", "2.1.3"], note = "a row each; drag to reorder; a mask cuts what is below it" },
+  { label = "Shape, component, corner component, cap component, brush", serves = ["4.1.4", "5.3.1", "2.1.3"], note = "a row each; drag to reorder; a mask cuts what is below it" },
   { label = "Hide", serves = ["4.1.4"], note = "on each row" },
   { label = "Lock", serves = ["4.1.4", "1.3.8"], note = "on each row" },
   { heading = "Foot" },
@@ -289,18 +290,18 @@ rows = [
 
 [[group.f]]
 id = "20.2.5"
-name = "Serif, stroke end, brush"
+name = "Corner, cap, brush"
 what = "A selected shape that belongs to a stroke."
 how = "At the right from the start. *Window › Properties*."
 when = "v1"
 ref = "Glyphs"
 serves = []
 rows = [
-  { heading = "A serif", serves = ["5.3.1"] },
+  { heading = "A corner component", serves = ["5.3.1"] },
   { label = "Width and height", serves = ["5.3.1"], note = "in percent" },
   { label = "Flip", serves = ["5.3.1"] },
   { label = "Follow", serves = ["5.3.1"], note = "which side of a slanted stem" },
-  { heading = "A stroke end", serves = ["5.3.3"] },
+  { heading = "A cap component", serves = ["5.3.3"] },
   { label = "Width and height", serves = ["5.3.3"], note = "in percent" },
   { label = "Flip", serves = ["5.3.3"] },
   { label = "Fit", serves = ["5.3.3"], note = "the width follows the stem" },
