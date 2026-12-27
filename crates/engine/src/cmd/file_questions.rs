@@ -189,7 +189,7 @@ fn format_of(doc: &crate::DocState, command: &str, p: &Params, path: Option<&Pat
             None => path.and_then(SaveFormat::of_path),
         },
         _ => match path {
-            Some(path) => Some(SaveFormat::of_path(path).unwrap_or(SaveFormat::Native)),
+            Some(path) => super::file::named_format(doc, path),
             None => doc.path.as_ref().and_then(|_| SaveFormat::of_source(doc.file_format())),
         },
     })
@@ -223,6 +223,7 @@ fn saving(s: &mut Session, command: &str, given: &Map<String, Value>, checked: &
     if !export && format.check_font(&doc.font).is_err() {
         return Ok(Vec::new());
     }
+    let forced = matches!(set(checked, "force"), Some(Value::Bool(true))) || set(checked, "force").and_then(Value::as_str) == Some("changed");
     let mut base = given.clone();
     if command == "file.save" {
         base.insert("document".into(), json!(id));
@@ -246,8 +247,7 @@ fn saving(s: &mut Session, command: &str, given: &Map<String, Value>, checked: &
         _ => None,
     };
     if let Some(target) = &target
-        && !matches!(set(checked, "force"), Some(Value::Bool(true)))
-        && set(checked, "force").and_then(Value::as_str) != Some("changed")
+        && !forced
         && super::file::changed_since_read(doc, target)
     {
         out.push(json!({

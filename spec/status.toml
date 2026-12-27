@@ -288,7 +288,7 @@
 "17.1.4" = { engine = "none", window = "none", old_window = "none", missing = "Python scripts do not run" }
 "17.1.5" = { engine = "partial", window = "none", old_window = "partial", missing = "No extensions come with the app and there is no public list" }
 "17.2.1" = { engine = "mostly", window = "none", old_window = "mostly", missing = "After switching off, agents are told the app is not running" }
-"17.2.2" = { engine = "mostly", window = "n/a", old_window = "n/a", missing = "Saving to a .ttf name writes our own format without a warning" }
+"17.2.2" = { engine = "complete", window = "n/a", old_window = "n/a" }
 "17.2.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Repairs need run with command ids, no command of their own" }
 
 "18.1" = { window = "partial", missing = "Selection box, spacing numbers under the letters, pale letters, small lock and path direction only drawn or not tried; no group members, measurement line, pictures, notes, stems, mistakes, matching or hints" }
