@@ -1,9 +1,11 @@
 //! Buttons, fields, rows and sections: craft's own, with the few choices that are the same everywhere in this window.
 //! A field gives what was entered, once it is entered; it never changes anything itself.
 
+use craft::behavior::EditEvent;
 use craft::ui::buttons::{Button, IconButton};
 use craft::ui::choice::Checkbox;
 use craft::ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _, Sizing};
+use craft::ui::form::SliderField;
 use craft::ui::pickers::Select;
 use craft::ui::sections::Section;
 use craft::ui::text::{NumberField, TextField};
@@ -24,6 +26,14 @@ pub fn escape(ui: &Ui) -> bool {
     use craft::ui::runtime::{keys, overlay};
     let ctx = ui.ctx();
     fresh(ui) && !keys::escape_places(ctx).is_empty() && !ctx.egui_wants_keyboard_input() && !overlay::any_open(ctx, overlay::OpenFilter::Any)
+}
+
+/// Whether the keys that are pressed are for what lies in the window: no field takes them and no menu or dialog is
+/// open. As [`fresh`], it is `false` when a frame is drawn again.
+pub fn keys_free(ui: &Ui) -> bool {
+    use craft::ui::runtime::overlay;
+    let ctx = ui.ctx();
+    fresh(ui) && !ctx.egui_wants_keyboard_input() && !overlay::any_open(ctx, overlay::OpenFilter::Any)
 }
 
 /// A button. `true` when it was pressed.
@@ -49,6 +59,33 @@ fn wide<R>(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
 pub fn number(ui: &mut Ui, name: &str, value: Option<f64>, enabled: bool, width: f32) -> Option<f64> {
     let field = NumberField::new(name.to_owned(), Bind::given(value)).enabled(enabled).sizing(Sizing::FillWidth).id_salt(name.to_owned());
     wide(ui, width, |ui| field.show(ui)).events.committed().copied().flatten()
+}
+
+/// What a drag on a slider asks for. From `Begin` to `End` it is one step of Undo.
+pub enum Slide {
+    Begin,
+    To(f64),
+    End,
+    Cancel,
+    /// A value that came in one step, as typed into the field.
+    Set(f64),
+}
+
+/// A slider with its number; `label` stands above it.
+pub fn slider(ui: &mut Ui, label: &str, value: f64, range: std::ops::RangeInclusive<f64>, enabled: bool) -> Vec<Slide> {
+    let field = SliderField::new(label.to_owned(), Bind::given(value), range).enabled(enabled).id_salt(label.to_owned());
+    let mut asks = Vec::new();
+    for event in field.show(ui).edit.events.iter() {
+        match event {
+            EditEvent::Begin { .. } => asks.push(Slide::Begin),
+            EditEvent::Update { value, .. } => asks.push(Slide::To(*value)),
+            EditEvent::Commit { after, .. } => asks.extend([Slide::To(*after), Slide::End]),
+            EditEvent::Cancel { .. } => asks.push(Slide::Cancel),
+            EditEvent::Set { after, .. } => asks.push(Slide::Set(*after)),
+            _ => {}
+        }
+    }
+    asks
 }
 
 /// A field for words.

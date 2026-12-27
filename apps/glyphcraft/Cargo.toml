@@ -17,6 +17,7 @@ glyphcraft-bars.workspace = true
 glyphcraft-canvas.workspace = true
 glyphcraft-glyphs.workspace = true
 glyphcraft-panels.workspace = true
+glyphcraft-font-info.workspace = true
 
 # `clipboard` is a feature of its own: without it a copy stays inside the app.
 eframe = { workspace = true, features = ["wayland", "clipboard"] }
