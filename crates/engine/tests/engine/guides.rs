@@ -389,6 +389,8 @@ fn a_right_referenced_guide_counts_from_the_right_sidebearing() {
 #[test]
 fn a_global_guide_referenced_to_both_counts_from_the_middle_of_the_width() {
     let mut s = session();
+    // The local guide keeps its fraction of the width: C has its width before the guide is put in.
+    run(&mut s, "spacing.setWidth", json!({"glyphs": ["C"], "value": 500}));
     s.edit("guide", |font| {
         let both = |x: f64| Guide { x, angle: 90.0, orientation: Some("center".into()), ..Guide::default() };
         Arc::make_mut(&mut font.masters)[0].guides.push(both(-30.0));
@@ -691,4 +693,14 @@ fn moving_a_duplicate_copies_a_local_and_a_global_guide() {
     assert_eq!(places(&mut s, "B"), globals, "the global copy shows in every glyph, the local one does not");
     run(&mut s, "edit.undo", json!({}));
     assert_eq!(places(&mut s, "A"), before, "one undo step");
+}
+
+#[test]
+fn a_letters_own_guide_set_to_the_middle_stays_there_when_the_width_changes() {
+    let mut s = session();
+    run(&mut s, "spacing.setWidth", json!({"glyphs": ["A"], "value": 400}));
+    run(&mut s, "guide.add", json!({"glyph": "A", "x": 200, "angle": 90}));
+    run(&mut s, "guide.setProperties", json!({"glyph": "A", "guide": {"scope": "local", "index": 0}, "relativeTo": "both"}));
+    run(&mut s, "spacing.setWidth", json!({"glyphs": ["A"], "value": 800}));
+    assert_eq!(guides(&mut s, "A")[0]["x"].as_f64(), Some(400.0));
 }

@@ -43,6 +43,7 @@ mod hand;
 mod hints;
 mod images;
 mod input;
+mod inside;
 mod letters;
 mod marks;
 mod matching;
@@ -161,6 +162,8 @@ struct Canvas {
     guides: Vec<glyphcraft_widgets::Asked>,
     /// Where the text cursor stood in the last frame, to follow it when it moves.
     caret: Option<(glyphcraft_kit::TabId, glyphcraft_kit::Caret)>,
+    /// The component that is open, and how many glyphs use it.
+    uses: Option<(String, usize)>,
     /// The open letter of the last frame.
     open: Option<(glyphcraft_kit::TabId, glyphcraft_kit::Place)>,
     /// The lines of the last frame.
@@ -218,7 +221,11 @@ fn size_of_shape(cx: &Cx<'_>, hand: &hand::Held) {
 }
 
 /// Tells the tab what the features made of the letters one works at, and opens a ligature rather than one of its parts.
-fn see(cx: &Cx<'_>, tab: &glyphcraft_kit::state::Tab, plan: &Plan) {
+fn see(cx: &Cx<'_>, tab: &glyphcraft_kit::state::Tab, plan: &Plan, uses: &mut Option<(String, usize)>) {
+    let inside = tab.inside().last().map(|inside| &inside.glyph);
+    if uses.as_ref().map(|(name, _)| name) != inside {
+        *uses = inside.zip(cx.font()).map(|(name, font)| (name.clone(), glyphcraft_widgets::shape_menu::all_users(font, name).len()));
+    }
     if let Some(font) = cx.font().filter(|font| tab.undone(|name| font.glyph(name).is_some())) {
         let names: std::collections::HashSet<String> = font.glyphs.iter().map(|glyph| glyph.name.to_string()).collect();
         cx.change_tab(move |tab| tab.drop_undone(|name| names.contains(name)));
@@ -230,7 +237,11 @@ fn see(cx: &Cx<'_>, tab: &glyphcraft_kit::state::Tab, plan: &Plan) {
     }
     let glyphcraft_kit::Caret { line, at } = tab.caret();
     let beside = [at.checked_sub(1), Some(at)].into_iter().flatten().map(|letter| glyphcraft_kit::Place { line, letter });
-    let shown = glyphcraft_kit::state::Shown { letters: plan.shown(tab, open.into_iter().chain(beside)), right_to_left: plan.reads_left(line, at) };
+    let shown = glyphcraft_kit::state::Shown {
+        letters: plan.shown(tab, open.into_iter().chain(beside)),
+        right_to_left: plan.reads_left(line, at),
+        uses: uses.clone(),
+    };
     if tab.shown != shown {
         cx.change_tab(move |tab| tab.shown = shown);
     }
@@ -245,7 +256,7 @@ impl Part for Canvas {
         let (room, strip) = rest.split_top_bottom_at_y(rest.bottom() - strip);
         let compiled = self.features.of_tab(ui, cx);
         let plan = self.plan.of(doc, tab, f64::from(room.width()), compiled.as_ref());
-        see(cx, tab, &plan);
+        see(cx, tab, &plan, &mut self.uses);
         let mut camera = tab.camera.map_or_else(|| camera::fitted(tab, &plan, room), |camera| camera::moved_in(camera, tab.view(), room));
         if cx.tool() != Tool::Text && tab.placeholders_wait() {
             cx.change_tab(glyphcraft_kit::state::Tab::fill_placeholders);
@@ -273,6 +284,7 @@ impl Part for Canvas {
         self.before = std::sync::Arc::downgrade(&plan);
         self.caret = caret;
         let page = Page { cx, plan: &plan, camera, room, look: Look::of(ui) };
+        inside::keep(&page);
         if cx.stand.wish == Some(TO_SELECTION) {
             let to = open::selected_place(&page).and_then(|frame| camera::framed(&page, frame));
             cx.desk(move |desk, stand| {

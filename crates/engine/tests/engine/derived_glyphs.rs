@@ -78,6 +78,11 @@ fn add_small_caps_scales_the_capital_to_the_x_height_with_lowercase_stems() {
     assert_eq!(again["created"], json!([]));
     assert_eq!(feature(&s, "smcp").matches("sub h by h.sc;").count(), 1);
     assert_eq!(feature(&s, "c2sc").matches("sub H by h.sc;").count(), 1);
+
+    // Both features stay the app's own: Update writes a small capital drawn later into them.
+    run(&mut s, "glyph.newGlyph", json!({"name": "n.sc"}));
+    run(&mut s, "font.features.update", json!({}));
+    assert!(feature(&s, "smcp").contains("sub n by n.sc;"), "{}", feature(&s, "smcp"));
 }
 
 #[test]

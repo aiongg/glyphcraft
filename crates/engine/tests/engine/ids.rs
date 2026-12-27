@@ -48,7 +48,7 @@ fn an_axis_and_a_style_stay_the_same_ones_through_every_command() {
     let cases = [
         ("font.axes.reorder", json!({"order": [1, 0]}), vec![Some(1), Some(0)], vec![Some(0), Some(1)]),
         ("font.axes.set", json!({"axis": 0, "name": "Boldness", "tag": "BOLD"}), vec![Some(0), Some(1)], vec![Some(0), Some(1)]),
-        ("font.axes.add", json!({"tag": "opsz"}), vec![Some(0), Some(1), None], vec![Some(0), Some(1)]),
+        ("font.axes.add", json!({"tag": "opsz", "value": 0}), vec![Some(0), Some(1), None], vec![Some(0), Some(1)]),
         ("font.axes.remove", json!({"axis": 0}), vec![Some(1)], vec![Some(0), Some(1)]),
         ("font.instance.set", json!({"instances": [0], "styleName": "Thin"}), vec![Some(0), Some(1)], vec![Some(0), Some(1)]),
         ("font.instance.duplicate", json!({"instances": [1], "to": 0}), vec![Some(0), Some(1)], vec![None, Some(0), Some(1)]),
@@ -72,7 +72,7 @@ fn a_new_axis_is_one_axis_in_all_previews_and_never_one_that_was_there() {
     let mut s = opened();
     let mut seen = axes(&s);
     let new = |s: &Session| *axes(s).last().unwrap();
-    run(&mut s, "font.axes.add", json!({"tag": "opsz"}));
+    run(&mut s, "font.axes.add", json!({"tag": "opsz", "value": 0}));
     seen.push(new(&s));
     run(&mut s, "edit.undo", json!({}));
 
@@ -92,7 +92,7 @@ fn a_new_axis_is_one_axis_in_all_previews_and_never_one_that_was_there() {
             s.cancel().unwrap();
         }
     }
-    run(&mut s, "font.axes.add", json!({"tag": "opsz"}));
+    run(&mut s, "font.axes.add", json!({"tag": "opsz", "value": 0}));
     assert!(!seen.contains(&new(&s)));
 }
 
@@ -132,7 +132,7 @@ fn what_another_version_changed_keeps_its_number_and_what_it_added_gets_one() {
         ("font.instance.set", json!({"instances": [1], "styleName": "Heavy"})),
         ("font.instance.duplicate", json!({"instances": [0], "to": 2})),
         ("font.axes.set", json!({"axis": 1, "name": "Set Width"})),
-        ("font.axes.add", json!({"tag": "opsz"})),
+        ("font.axes.add", json!({"tag": "opsz", "value": 0})),
         ("font.axes.reorder", json!({"order": [1, 2, 0]})),
     ];
     let (mut s, path) = changed_elsewhere("merge", &steps);
@@ -171,7 +171,7 @@ fn the_styles_taken_from_the_file_on_disk_are_new_ones() {
 /// Without numbers in the file its axes are told by their tags.
 #[test]
 fn an_axis_taken_from_the_file_on_disk_is_the_one_with_its_tag() {
-    let steps = [("font.axes.add", json!({"tag": "opsz"})), ("font.axes.reorder", json!({"order": [2, 1, 0]}))];
+    let steps = [("font.axes.add", json!({"tag": "opsz", "value": 0})), ("font.axes.reorder", json!({"order": [2, 1, 0]}))];
     let (mut s, path) = changed_elsewhere("review-axes", &steps);
     let before = axes(&s);
     run(&mut s, "file.reviewExternalChanges", json!({"accept": "all"}));
@@ -419,7 +419,7 @@ fn a_letter_from_before_stands_on_the_axes_there_are_now() {
     let changes: [(&str, &[(&str, Value)], &str); 4] = [
         ("nothing", &[], "wdth"),
         ("reordered", &[("font.axes.reorder", json!({"order": [1, 0]}))], "wdth"),
-        ("added again", &[("font.axes.remove", json!({"axis": 1})), ("font.axes.add", json!({"tag": "wdth"}))], "wdth"),
+        ("added again", &[("font.axes.remove", json!({"axis": 1})), ("font.axes.add", json!({"tag": "wdth", "value": 0}))], "wdth"),
         ("another tag", &[("font.axes.set", json!({"axis": 1, "name": "Breadth", "tag": "BRDT"}))], "BRDT"),
     ];
     for (what, steps, width) in changes {
@@ -539,7 +539,7 @@ fn a_save_into_another_layer_leaves_the_places_in_the_file_and_in_the_saved_stat
     #[allow(clippy::type_complexity)]
     let changes: [(&[(&str, Value)], [Option<usize>; 2]); 2] = [
         (&[("font.axes.reorder", json!({"order": [1, 0]}))], [Some(1), Some(0)]),
-        (&[("font.axes.remove", json!({"axis": 1})), ("font.axes.add", json!({"tag": "wdth"}))], [Some(0), Some(1)]),
+        (&[("font.axes.remove", json!({"axis": 1})), ("font.axes.add", json!({"tag": "wdth", "value": 0}))], [Some(0), Some(1)]),
     ];
     for (steps, stand) in changes {
         let mut s = read(&path);
@@ -603,7 +603,7 @@ fn what_is_accepted_from_disk_stands_on_an_axis_that_was_added_again() {
         std::fs::write(&path, glyphcraft_engine::recovery::encode(&other).unwrap()).unwrap();
 
         run(&mut s, "font.axes.remove", json!({"axis": 1}));
-        run(&mut s, "font.axes.add", json!({"tag": "wdth"}));
+        run(&mut s, "font.axes.add", json!({"tag": "wdth", "value": 0}));
         let before = axes(&s);
         run(&mut s, "file.reviewExternalChanges", json!({"accept": accept}));
         let there = read(&path);

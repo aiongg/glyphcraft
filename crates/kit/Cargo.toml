@@ -21,3 +21,7 @@ serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true
 log.workspace = true
+
+# The time a thread has computed (`times`).
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1.6", default-features = false, features = ["std", "time"] }

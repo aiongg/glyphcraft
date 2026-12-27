@@ -69,9 +69,10 @@ pub fn caret(layout: &Layout, index: usize, (low, high): (f64, f64)) -> [[f64; 2
 }
 
 /// The kerned gaps: for every item with a finite kerning value other than zero, the stretch the kerning adds or takes
-/// between it and the item before it, across `heights`, and whether the kerning is negative (closes the gap). In a run
-/// that reads against the layout's direction the item before stands on the item's far side.
-pub fn kerned(layout: &Layout, heights: (f64, f64)) -> Vec<(Rect, bool)> {
+/// between it and the item before it, across `heights`, whether the kerning is negative (closes the gap), and whether it
+/// is that of a context ([`Placed::contextual`](crate::Placed::contextual)). In a run that reads against the layout's
+/// direction the item before stands on the item's far side.
+pub fn kerned(layout: &Layout, heights: (f64, f64)) -> Vec<(Rect, bool, bool)> {
     layout
         .placed
         .iter()
@@ -80,7 +81,7 @@ pub fn kerned(layout: &Layout, heights: (f64, f64)) -> Vec<(Rect, bool)> {
         .map(|(i, p)| {
             let far = p.offset + p.advance;
             let along = if layout.follows_direction(i) { (p.offset - p.kern, p.offset) } else { (far, far + p.kern) };
-            (band(layout, p.line, along, heights), p.kern < 0.0)
+            (band(layout, p.line, along, heights), p.kern < 0.0, p.contextual)
         })
         .collect()
 }

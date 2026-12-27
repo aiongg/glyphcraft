@@ -181,8 +181,12 @@ fn substitution_lookups(v: &VariableFont) -> usize {
 
 /// What the feature `tag` adds to the advance of `a` at `at`.
 fn advance(v: &VariableFont, tag: &str, at: &[F2Dot14]) -> f64 {
-    let font = FontRef::new(&v.compiled.bytes).unwrap();
-    let a = GlyphId16::new(v.compiled.glyph_order.iter().position(|n| n == "a").unwrap() as u16);
+    adjustment(&v.compiled.bytes, &v.compiled.glyph_order, tag, at)
+}
+
+fn adjustment(bytes: &[u8], glyph_order: &[String], tag: &str, at: &[F2Dot14]) -> f64 {
+    let font = FontRef::new(bytes).unwrap();
+    let a = GlyphId16::new(glyph_order.iter().position(|n| n == "a").unwrap() as u16);
     let gpos = font.gpos().unwrap();
     let list = gpos.feature_list().unwrap();
     let record = list.feature_records().iter().find(|r| r.feature_tag() == tag).unwrap_or_else(|| panic!("no feature {tag}"));
@@ -561,6 +565,37 @@ fn a_disabled_inner_master_makes_no_part_of_a_design() {
     let f = without(weights(None, &[100.0, 400.0, 900.0]), "master2");
     let designspace = glyphcraft_interp::Designspace::for_setting(&f, 0).unwrap();
     assert_eq!(FeatureAxes::of_design(&f, &designspace).unwrap().part, None);
+}
+
+/// A static font has the values the variable font shows at its place. The origin is the first master, also where another
+/// one is called Regular, and the places are those of the axis map.
+#[test]
+fn a_static_font_has_the_values_of_the_variable_font_at_its_place() {
+    let mut f = weights(None, &[200.0, 400.0, 710.0]);
+    for (master, name) in Arc::make_mut(&mut f.masters).iter_mut().zip(["Light", "Regular", "Bold"]) {
+        master.name = name.into();
+    }
+    let map = weight_map(&[(200, 200), (400, 400), (500, 560), (700, 710)]);
+    Arc::make_mut(&mut f.info).params.0.push(Param::new("Axis Mappings", map));
+    let tags = ["va01", "va02", "va03"];
+    for (tag, code) in tags.iter().zip(["pos a 10 (wght:710) 100;", "pos a (10 wght=500:60 wght=700:100);", "pos a 10 (wght:400) 30 (wght:710) 100;"])
+    {
+        feature(&mut f, tag, code);
+    }
+    let v = made("the variable font", &f);
+    // (design, user); the last one lies beyond the end of the axis.
+    let places = [(200.0, 200.0), (300.0, 300.0), (400.0, 400.0), (560.0, 500.0), (635.0, 600.0), (710.0, 700.0), (760.0, 700.0)];
+    for (design, _) in places {
+        let location = PerAxis::as_read(vec![design]);
+        Arc::make_mut(&mut f.instances).push(Instance { name: format!("At {design}"), location, ..Instance::default() });
+    }
+    for (index, (design, user)) in places.into_iter().enumerate() {
+        let made = crate::compile(&f, &crate::Target::Instance(index + 1), crate::Flavour::TrueType, &Options::default()).unwrap();
+        for tag in tags {
+            let (found, expected) = (adjustment(&made.bytes, &made.glyph_order, tag, &[]), advance(&v, tag, &coords(&v, "wght", user)));
+            assert!((found - expected).abs() <= 1.0, "{tag} at {design}: {found}, not {expected}");
+        }
+    }
 }
 
 /// Axes on which a value varies apart from each other do not multiply its locations.
