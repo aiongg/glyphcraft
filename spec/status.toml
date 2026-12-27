@@ -245,22 +245,22 @@
 "12.2.10" = { engine = "complete", window = "complete" }
 "13.1.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Larger: no check of the family name online" }
 "13.1.2" = { engine = "complete", window = "partial", old_window = "partial", missing = "Window: colored marks beside the spot; the sentence under the pointer and the click not tried; an open end the Pen just made is marked too" }
-"13.1.3" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Larger: the faulty nodes are not selected when the glyph opens" }
-"13.1.4" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Larger: several rows cannot be ignored at once" }
-"13.1.5" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Waits for the engine: ignored problems are not in the report" }
+"13.1.3" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: the faulty nodes are not selected when the glyph opens" }
+"13.1.4" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: several rows cannot be ignored at once" }
+"13.1.5" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: not tried with ignored problems" }
 "13.1.6" = { engine = "none", window = "none", old_window = "none", missing = "No set of Google Fonts rules; only general check sets" }
 "13.2.1" = { engine = "mostly", window = "mostly", old_window = "partial", missing = "Larger: features and groups are not compared, no picture of the drawings" }
 "13.2.2" = { engine = "mostly", window = "mostly", old_window = "partial", missing = "Larger: no drawing or width comparison, a double-click does not open the glyph" }
 "13.3.1" = { engine = "mostly", window = "mostly", old_window = "partial", missing = "Larger: no options Filled, Nodes, Anchors, Metrics, Names" }
 "13.3.2" = { engine = "partial", window = "none", old_window = "partial", missing = "Never tried on a phone" }
 "13.3.3" = { engine = "partial", window = "partial", old_window = "partial", missing = "The page links to font files instead of holding the font" }
-"14.1.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "New fonts have no figures or punctuation" }
+"14.1.1" = { engine = "complete", window = "mostly", old_window = "mostly" }
 "14.1.2" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Opening a finished font doesn't say what was lost" }
 "14.1.3" = { engine = "partial", window = "complete", old_window = "mostly", missing = "Larger: saving a new UFO or designspace staged in a folder beside it, synced once and renamed (65,000 glyphs take 3.5 minutes now)" }
-"14.1.4" = { engine = "mostly", window = "complete", old_window = "partial" }
+"14.1.4" = { engine = "complete", window = "complete", old_window = "partial" }
 "14.1.5" = { engine = "partial", window = "mostly", old_window = "mostly" }
 "14.1.6" = { engine = "complete", window = "complete", old_window = "mostly" }
-"14.1.7" = { engine = "mostly", window = "complete", old_window = "mostly", missing = "Importing several files replaces shapes unless you say otherwise" }
+"14.1.7" = { engine = "complete", window = "complete", old_window = "mostly" }
 "14.1.8" = { engine = "mostly", window = "mostly", old_window = "partial", missing = "Window: Export in the page Metrics not tried" }
 "14.2.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "The check before the export doesn't name two styles that get one file name" }
 "14.2.2" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Waits for the engine: the variable font has no Autohint switch in Export" }
