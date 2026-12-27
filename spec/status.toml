@@ -233,7 +233,7 @@
 "12.1.6" = { engine = "n/a", window = "mostly", old_window = "partial", missing = "Not tried: the fonts of one collection each get their own tabs back" }
 "12.1.7" = { engine = "mostly", window = "mostly", old_window = "partial", missing = "Waits for the engine: in a letter the list shows the steps of the whole font, those of other letters pale" }
 "12.1.8" = { engine = "n/a", window = "none", old_window = "none", missing = "Tools can't be moved, added or removed" }
-"12.2.1" = { engine = "partial", window = "mostly", old_window = "partial", missing = "Larger: no DesignCraft key set" }
+"12.2.1" = { engine = "partial", window = "mostly", old_window = "partial", missing = "Not tried: starting from the keys of DesignCraft" }
 "12.2.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "12.2.3" = { engine = "n/a", window = "none", old_window = "none", missing = "No translation comes with the app" }
 "12.2.4" = { engine = "partial", window = "mostly", old_window = "partial", missing = "Waits for the engine: no colors for fill and grid" }
@@ -453,8 +453,8 @@
 "24.4" = { window = "complete" }
 "24.5" = { window = "complete" }
 "24.6" = { window = "complete" }
-"24.7" = { window = "mostly", missing = "Larger: the filter Incompatible counts only glyphs that were on the screen" }
-"24.8" = { window = "partial", missing = "Larger: no Components with Most Useful First, no search by reading" }
+"24.7" = { window = "mostly", missing = "Not tried: the filter Incompatible counts the whole font" }
+"24.8" = { window = "partial", missing = "Larger: no Components with Most Useful First. Waits for the engine: no search by reading" }
 "24.9" = { window = "complete" }
 "24.10" = { window = "complete" }
 "24.11" = { window = "complete" }
