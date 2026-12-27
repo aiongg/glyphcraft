@@ -12,7 +12,7 @@ use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, icons, json, size};
 use glyphcraft_widgets::Asked;
 
 use crate::filing::Filing;
-use crate::review;
+use crate::{other_filters, review};
 
 const FIND: &str = "edit.find-glyph";
 const INDENT: f32 = 12.0;
