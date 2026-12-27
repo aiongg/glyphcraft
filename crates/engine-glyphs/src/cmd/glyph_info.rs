@@ -19,8 +19,8 @@ use glyphcraft_model::glyphdata::{
     block_of, validate,
 };
 use glyphcraft_model::{
-    ColorLabel, Font, GlyphInfo, MAX_GLYPH_TAGS, MAX_NAME_LEN, Prop, RenameReport, glyph_order, glyph_props, keeps_alternates, place_by_sort_key,
-    rename_glyphs,
+    ColorLabel, Font, GlyphInfo, MAX_GLYPH_TAGS, MAX_NAME_LEN, Prop, RenameReport, Review, glyph_order, glyph_props, keeps_alternates,
+    place_by_sort_key, rename_glyphs,
 };
 use serde_json::{Value, json};
 
@@ -185,6 +185,16 @@ pub fn specs() -> Vec<CommandSpec> {
             "{glyphs: [names], note: string} sets the glyphs' free-text note (at most 1 MB; empty clears it) → {glyphs: [names]}",
             has_doc,
             set_note
+        )
+        .targets(GLYPHS),
+        cmd!(
+            "glyph.setReview",
+            "Set Review Mark",
+            [],
+            None,
+            "{glyphs: [names], review: \"toReview\" | \"reviewed\" | null} marks the glyphs To Review or Reviewed, or takes the mark away; the font keeps it, and no export has it → {glyphs: [names]}",
+            has_doc,
+            set_review
         )
         .targets(GLYPHS),
         cmd!(
@@ -878,6 +888,22 @@ fn set_note(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(json!({ "glyphs": names }))
 }
 
+fn set_review(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("glyph.setReview", v)?;
+    let names = targets(&p, s.font()?)?;
+    let review = match p.get("review") {
+        Some(Value::Null) => None,
+        Some(v) => Some(v.as_str().and_then(Review::parse).ok_or_else(|| p.bad("`review` is \"toReview\", \"reviewed\" or null"))?),
+        None => return Err(p.bad("`review` is required")),
+    };
+    edit_info(s, "Set Review Mark", &names, |i| {
+        if i.review() != review {
+            i.set_review(review);
+        }
+    })?;
+    Ok(json!({ "glyphs": names }))
+}
+
 // ── Queries ──
 
 fn prop_json(prop: &Prop) -> Value {
@@ -911,6 +937,7 @@ fn get_info(s: &mut Session, v: &Value) -> Result<Value> {
             "export": g.export,
             "locked": i.locked,
             "color": color_json(i.color),
+            "review": i.review().map(Review::as_str),
             "tags": i.tags,
             "note": i.note,
             "lastChange": i.last_change,
