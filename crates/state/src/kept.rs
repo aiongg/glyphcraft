@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::tab::{Camera, Caret, Direction, Features, LINE_SIZE, Line, Mode, Place, Tab, View};
+use crate::tab::{Camera, Caret, Direction, Features, LINE_SIZE, Line, Mode, Place, Tab};
 use crate::{Desk, Front, MAX_LETTERS, MAX_LINES, MAX_TABS, Stand, TabId};
 
 /// The sizes a line can have, in points for one em.
@@ -35,7 +35,10 @@ struct KeptTab {
     /// The line and the letter the cursor stands before.
     caret: (usize, usize),
     open: Option<(usize, usize)>,
-    view: View,
+    /// What was seen of the tab, in a file from before a page always held all lines. The camera of a single line counts from
+    /// another place.
+    #[serde(skip_serializing)]
+    view: Option<String>,
     camera: Option<Camera>,
     direction: Direction,
     mode: Mode,
@@ -82,7 +85,7 @@ impl KeptDesk {
                 .collect(),
             caret: (tab.caret.line, tab.caret.at),
             open: tab.open.map(|place| (place.line, place.letter)),
-            view: tab.view,
+            view: None,
             camera: tab.camera.filter(sound),
             direction: tab.direction,
             mode: tab.mode,
@@ -126,8 +129,7 @@ impl KeptTab {
         if let Some((line, letter)) = self.open {
             tab.open_at(Place { line, letter });
         }
-        if tab.open_place().is_some() || self.view == View::AllLines {
-            tab.view = self.view;
+        if self.view.is_none_or(|view| view == "allLines") {
             tab.camera = self.camera.filter(sound);
         }
         (tab.direction, tab.mode, tab.features) = (self.direction, self.mode, self.features);

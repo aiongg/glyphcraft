@@ -3,7 +3,7 @@
 use egui::{Event, Key, Ui};
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::state::{Mode, Tab};
-use glyphcraft_kit::{Caret, Cx, Place, View, clip, json, plain};
+use glyphcraft_kit::{Caret, Cx, Place, clip, json, plain};
 use glyphcraft_spacing::kerning::KernIndex;
 use glyphcraft_widgets::pair_context::PairContext;
 
@@ -122,11 +122,7 @@ fn carry_out(tab: &mut Tab, typed: Vec<(Typed, bool)>) {
             }
             Typed::Forward if held.is_some() => tab.delete_back(),
             Typed::Letters(letters) => tab.insert(letters),
-            Typed::Line => {
-                tab.new_line();
-                // The new line can't be seen beside the old one from nearer.
-                tab.go(View::AllLines);
-            }
+            Typed::Line => tab.new_line(),
             Typed::Back => tab.delete_back(),
             Typed::Forward => tab.as_one(|tab| {
                 tab.step_caret(1);

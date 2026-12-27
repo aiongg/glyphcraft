@@ -14,9 +14,12 @@ use glyphcraft_kit::engine::model::{Font, LayerSide, Shape};
 use glyphcraft_kit::list::{self, Node};
 use glyphcraft_kit::menu::context_menu;
 use glyphcraft_kit::{Caret, Cx, Front, Place, Stand, Tool, Value, json, plain};
+use glyphcraft_tools::bbox::{knob_points, shown_box};
+use glyphcraft_tools::handles::{gradient_knobs, selected_paths};
 use glyphcraft_tools::hint_drag::HintLayout;
 use glyphcraft_tools::hit::{Hit, hit_test_with_corners};
 use glyphcraft_tools::selection::path_points;
+use glyphcraft_tools::width_drag::WidthDrag;
 use glyphcraft_tools::{Item, Scene, Selection};
 use glyphcraft_widgets::forms;
 use glyphcraft_widgets::shape_menu::{self, Act, Line, Right, all_users, draw, line, rows_of, tidy, whole};
@@ -226,6 +229,10 @@ fn under_pointer(
             Hit::Attachment { hint } => scene.layer.info.hints.get(*hint).and_then(used_glyph).map(|(_, name)| name.to_owned()),
             _ => None,
         };
+        right.shape = match hit.hit {
+            Hit::Component { shape } => Some(shape),
+            _ => None,
+        };
         right.locked = match hit.hit {
             Hit::Segment { shape, .. } | Hit::Component { shape } => Some(shape).filter(|shape| match scene.layer.shapes.get(*shape) {
                 Some(Shape::Path(path)) => path.info.locked,
@@ -275,6 +282,49 @@ fn under_pointer(
     right.ask(session, &whole, object, focus.as_deref())?;
     // A locked picture lies behind the letters beside it, too.
     Ok(hit.is_some() || hint.is_some() || picture == Some(false))
+}
+
+/// What of the open letter lies under a press.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Touched {
+    /// Something that can be selected or dragged.
+    Thing,
+    /// Only the picture behind it.
+    Picture,
+    Nothing,
+}
+
+/// What of the drawing `edited` a press at `at` meets, with the handles of what is selected.
+pub(crate) fn touched(
+    session: &mut Session,
+    stand: &Stand,
+    (edited, focus): (&EditTarget, Option<&[usize]>),
+    selection: &Selection,
+    view: &glyphcraft_tools::View,
+    at: Point,
+) -> Touched {
+    if ps_marks(session, edited, stand.on.contains(HINTS), HintLayout::default()).hit(view, at, NEAR).is_some() {
+        return Touched::Thing;
+    }
+    let data = session.glyph_data().ok();
+    let scene = session.font().ok().and_then(|font| seen(font, data.as_deref(), edited, stand.on.contains(GUIDES)));
+    let Some(mut scene) = scene else { return Touched::Nothing };
+    scene.hide_shapes(&session.hidden_shapes);
+    scene.focus = focus.map(<[usize]>::to_vec);
+    let near = |knob: Point| (knob - at).hypot() <= view.units(NEAR);
+    let on_knob = || {
+        let of_box = shown_box(&scene, selection).filter(|_| selection.len() > 1 || !selection.shapes.is_empty());
+        of_box.is_some_and(|frame| knob_points(frame, view.units(1.0)).into_iter().any(|(_, knob)| near(knob)))
+            || gradient_knobs(&scene.layer, &selected_paths(selection), edited.side).iter().any(|knob| near(knob.at))
+            || WidthDrag::at(&scene.layer, view, at, NEAR, Default::default).is_some()
+    };
+    let on_note = || stand.on.contains(NOTES) && note_at(&scene.layer, view, at, selection).is_some();
+    if hit_test_with_corners(&scene, view, at, NEAR).is_some() || on_note() || on_knob() {
+        return Touched::Thing;
+    }
+    drop(scene);
+    // A locked picture can't be selected.
+    if picture_at(session, edited, stand, view, at) == Some(false) { Touched::Picture } else { Touched::Nothing }
 }
 
 /// The drawing as it is seen: without the guides whose scope leaves the letter out.

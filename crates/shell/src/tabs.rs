@@ -21,7 +21,7 @@ pub struct Tabs {
     front: Front,
 }
 
-/// How a letter is written in a tab and in the path: its character, else its name.
+/// How a letter is written in a tab: its character, else its name.
 pub fn written(font: Option<&Font>, letter: &str) -> String {
     let character = font.and_then(|font| font.glyph(letter)).and_then(|glyph| glyph.unicodes.first()).and_then(|code| char::from_u32(*code));
     character.filter(|c| !c.is_control()).map_or_else(|| format!("/{letter} "), String::from)

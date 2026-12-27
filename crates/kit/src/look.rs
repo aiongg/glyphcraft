@@ -303,8 +303,6 @@ pub mod size {
     pub const TABS: f32 = 30.0;
     pub const TAB: f32 = 160.0;
     pub const TAB_MIN: f32 = 80.0;
-    /// The path below the tabs.
-    pub const PATH: f32 = 28.0;
     /// The foot of a tab and of the Glyphs view.
     pub const FOOT: f32 = 28.0;
     /// The panels at the left and at the right.

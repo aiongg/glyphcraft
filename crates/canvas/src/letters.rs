@@ -4,12 +4,12 @@
 use egui::{Align2, FontId, Rect, Stroke, Ui, pos2, vec2};
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::Glyph;
-use glyphcraft_kit::{DraggedLine, Tool, View, gap, icons, size};
+use glyphcraft_kit::{DraggedLine, Tool, gap, icons, size};
 use glyphcraft_widgets::color_paint;
 
 use crate::open::Open;
 use crate::plan::{Letter, Row};
-use crate::{NUMBERS, Page, behind, matching};
+use crate::{NUMBERS, Page, behind, editing, matching};
 
 /// The width of the blue edge.
 const EDGE: f32 = 3.0;
@@ -21,7 +21,14 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
     let painter = ui.painter();
     let typing = page.cx.tool() == Tool::Text;
     let open = tab.open_place().filter(|_| !typing && !bare);
-    if tab.view() == View::AllLines {
+    let (large, inside) = (page.large(), editing::sets_apart(page));
+    // Beside an open component or background only that is worked on, and all else is pale.
+    let ink = if inside { page.look.ink.gamma_multiply(editing::REST) } else { page.look.ink };
+    let mut faint = painter.clone();
+    if inside {
+        faint.set_opacity(editing::REST);
+    }
+    if !large && !inside {
         for row in page.plan.rows.iter().filter(|row| row.line == tab.line_now()) {
             let ground = page.screen(0.0, row.top).y..=page.screen(0.0, row.bottom).y;
             painter.rect_filled(Rect::from_x_y_ranges(page.room.x_range(), ground), 0.0, page.look.pane.gamma_multiply(0.6));
@@ -43,7 +50,7 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
             continue;
         }
         let scale = (row.scale * page.camera.scale) as f32;
-        let here = tab.view() == View::AllLines && row.line == tab.line_now();
+        let here = !large && row.line == tab.line_now();
         if typing {
             kerning(ui, page, row, (top, bottom));
         }
@@ -57,7 +64,7 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
                 continue;
             }
             for (glyph, x) in &letter.more {
-                page.cx.letters.paint(painter, doc, glyph, &letter.master, page.screen(*x, letter.baseline), scale, page.look.ink);
+                page.cx.letters.paint(painter, doc, glyph, &letter.master, page.screen(*x, letter.baseline), scale, ink);
             }
             if Some(letter.at) == open {
                 continue;
@@ -68,9 +75,9 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
                 continue;
             };
             let colored =
-                glyph.layer(&letter.master).is_some_and(|layer| color_paint::paint(painter, page.cx, glyph, layer, at, scale, page.look.ink));
+                glyph.layer(&letter.master).is_some_and(|layer| color_paint::paint(&faint, page.cx, glyph, layer, at, scale, page.look.ink));
             if !colored && !pale(ui, page, doc, (glyph, &letter.master), at, scale) {
-                page.cx.letters.paint(painter, doc, &letter.glyph, &letter.master, at, scale, page.look.ink);
+                page.cx.letters.paint(painter, doc, &letter.glyph, &letter.master, at, scale, ink);
             }
         }
         for at in tab.lines().get(row.line).into_iter().flat_map(|line| &line.placeholders) {
@@ -95,7 +102,7 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
             painter.rect_filled(Rect::from_min_max(pos2(page.room.left(), top), pos2(page.room.left() + EDGE, bottom)), 0.0, page.look.hold);
         }
     }
-    if tab.view() == View::AllLines
+    if !large
         && let Some(row) = page.plan.rows.iter().find(|row| row.line == tab.line_now())
         && let Some(line) = tab.lines().get(row.line)
     {
@@ -270,7 +277,7 @@ fn missing(ui: &Ui, page: &Page<'_>, rect: Rect, (name, baseline, em): (&str, f3
 pub(crate) fn edge(ui: &Ui, page: &Page<'_>) {
     /// How far from the edge of the page it can be taken.
     const REACH: f32 = 8.0;
-    let Some(tab) = page.cx.tab().filter(|tab| tab.view() == View::AllLines) else { return };
+    let Some(tab) = page.cx.tab().filter(|_| !page.large()) else { return };
     let line = tab.line_now();
     let mut rows = page.plan.rows.iter().filter(|row| row.line == line);
     let Some(first) = rows.next() else { return };
