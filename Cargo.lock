@@ -3280,6 +3280,7 @@ dependencies = [
  "glyphcraft-kit",
  "glyphcraft-panels",
  "glyphcraft-shell",
+ "glyphcraft-windows",
  "winresource",
 ]
 
@@ -4465,6 +4466,17 @@ dependencies = [
  "glyphcraft-model",
  "glyphcraft-textlayout",
  "glyphcraft-tools",
+ "serde_json",
+]
+
+[[package]]
+name = "glyphcraft-windows"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "craft",
+ "egui",
+ "glyphcraft-kit",
+ "glyphcraft-widgets",
  "serde_json",
 ]
 
