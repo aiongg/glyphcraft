@@ -209,7 +209,7 @@ The list of fonts File > Export (Cmd+E) produces. Panel `fontInfo.exports`.
 - Plus menu at the bottom-left:
   - **Add Instance** (`font.instance.add`): one static instance called Regular.
   - **Add Instance for Each Master** (`font.instance.addForEachMaster`): one instance per master at
-    that master's coordinates, named like the master.
+    that master's coordinates, named like the master, with the weight and width class of that place.
   - **Instance as Master** (`font.instance.toMaster`): turns the selected instance's interpolated
     outlines and metrics into a new master. With masters Thin and Bold and a Regular instance in
     between, the result is a Regular master; Light then interpolates Thin–Regular and Semibold
