@@ -212,6 +212,16 @@ pub fn with_inactive_interpolated(font: &Font, designspace: &Designspace, option
 impl GlyphSources {
     /// The sources of `glyph` in `designspace`.
     pub fn of(font: &Font, designspace: &Designspace, glyph: &str) -> Result<GlyphSources, InterpError> {
+        GlyphSources::read(font, designspace, glyph, false)
+    }
+
+    /// The sources of `glyph` to compare its drawings with each other. Unlike [`GlyphSources::of`] it takes masters that sit
+    /// at one location: that is a fault of the masters ([`crate::problems::SHARED_LOCATION`]) and says nothing about the glyph.
+    pub fn to_compare(font: &Font, designspace: &Designspace, glyph: &str) -> Result<GlyphSources, InterpError> {
+        GlyphSources::read(font, designspace, glyph, true)
+    }
+
+    fn read(font: &Font, designspace: &Designspace, glyph: &str, masters_may_meet: bool) -> Result<GlyphSources, InterpError> {
         let g = font.glyph(glyph).ok_or_else(|| InterpError::UnknownGlyph(glyph.to_string()))?;
         let mut out = GlyphSources { glyph: glyph.to_string(), ..GlyphSources::default() };
 
@@ -240,7 +250,7 @@ impl GlyphSources {
                 Source { layer_id: layer.id.clone(), master: m.id.clone(), location: own_location(font, designspace, m, layer)?, is_master: false },
             )?;
         }
-        check_distinct(font, g, &out.main)?;
+        check_distinct(font, g, &out.main, masters_may_meet)?;
 
         let mut boxes: Vec<Vec<(u64, u64)>> = Vec::new();
         let spans = if g.layers.iter().any(has_range) { design_spans(font) } else { Vec::new() };
@@ -293,7 +303,7 @@ impl GlyphSources {
                     push_limited(&mut set.sources, s.clone())?;
                 }
             }
-            check_distinct(font, g, &set.sources)?;
+            check_distinct(font, g, &set.sources, masters_may_meet)?;
         }
         Ok(out)
     }
@@ -384,10 +394,15 @@ pub(crate) fn range_box(designspace: &Designspace, ranges: &RangeSet) -> Vec<(u6
         .collect()
 }
 
-fn check_distinct(font: &Font, glyph: &Glyph, sources: &[Source]) -> Result<(), InterpError> {
+/// Refuses two sources at one location; with `masters_may_meet`, two layers of different masters are let through.
+fn check_distinct(font: &Font, glyph: &Glyph, sources: &[Source], masters_may_meet: bool) -> Result<(), InterpError> {
     let mut seen: HashSet<Vec<u64>> = HashSet::with_capacity(sources.len());
     for (i, s) in sources.iter().enumerate() {
         if !seen.insert(s.location.0.iter().map(|&v| bits(v)).collect()) {
+            let meets = |o: &&Source| o.location == s.location && !(o.is_master && s.is_master && o.master != s.master);
+            if masters_may_meet && !sources.iter().take(i).any(|o| meets(&o)) {
+                continue;
+            }
             let title = |id: &str| glyph.layers.iter().find(|l| l.id == id).map_or_else(|| id.to_string(), |l| layer_title(font, l));
             let other = sources.iter().take(i).find(|o| o.location == s.location).map_or_else(|| "another layer".into(), |o| title(&o.layer_id));
             let message = format!("{other} and {} of `{}` are at the same location", title(&s.layer_id), glyph.name);

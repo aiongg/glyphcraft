@@ -171,6 +171,11 @@ fn locl_tag(segment: &str) -> Option<&str> {
     valid.then_some(tag)
 }
 
+/// Whether an ending is one of a language's forms, as the generator reads it.
+pub(super) fn is_locl(ending: &str) -> bool {
+    locl_tag(ending).is_some()
+}
+
 /// The base name and language of a `.loclXXX` glyph name: the name without that segment.
 pub fn split_locl(name: &str) -> Option<(String, &str)> {
     let mut parts = name.split('.');

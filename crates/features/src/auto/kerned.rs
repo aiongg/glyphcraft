@@ -59,7 +59,8 @@ impl Source {
     /// exports without kerning. Vertical kerning brings no record of its own for a script.
     pub(super) fn kerned_scripts(&self, features: &Features, prefix: &str) -> Vec<KernedScript> {
         let kerning = &self.font.kerning;
-        let kerned = [&kerning.ltr, &kerning.rtl].into_iter().any(|table| table.0.iter().any(|m| !m.firsts.is_empty()));
+        let kerned =
+            !kerning.context.is_empty() || [&kerning.ltr, &kerning.rtl].into_iter().any(|table| table.0.iter().any(|m| !m.firsts.is_empty()));
         // Language systems written by hand are all the font has.
         let by_hand = features.prefixes.iter().any(|p| !p.automatic && !p.disabled && top_level(&p.code).languagesystem);
         if !kerned || by_hand || !(attaches_by_hand(features) || self.attaches()) {

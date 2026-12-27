@@ -46,6 +46,8 @@ A part reads the font and the window and changes neither. It asks, and the shell
 | open a panel, window or dialog; run a menu row | `cx.open("22.1")`, `cx.row("view.zoom-in")` |
 | say something at the foot | `cx.say("…")`; with a button `cx.say_with("…", "Undo", \|cx\| …)` |
 | show a file in its folder, a page of the web in the browser | `cx.show_in_folder(path)`, `cx.open_page(address)`: only after a click |
+| open a file in the app the system has for it | `cx.open_file(path)` |
+| print a finished PDF | `widgets::print::Print`: keep it in the part and call `show` until it gives `false` |
 | run a command for what was typed into a field | `cx.enter("unicode of A", command, params)`; `message::refused` under the field says why not |
 | ask for a file, then do something with it | `cx.pick(FilePick { saves, title, kinds, name }, \|session, path\| …)` |
 | ask for one or more files, then ask on with them | `cx.pick_files(FilePick { .. }, \|cx, files\| …)` |
@@ -178,8 +180,15 @@ settings should have is a setting there.
 `crates/shell/src/control.rs` has its methods, such as `ui.screenshot`, `ui.click` and `app.open {"part": "20.1.6"}`. The
 client signs in with the token from `GLYPHCRAFT_CONTROL_TOKEN`. In a debug build the menu *Parts* opens every part.
 
-`app.times` gives how long each part of the window and each query took since it was asked last, in milliseconds; the first call
-starts the measuring. Put `times::timed("name", || …)` around what you want to see in it.
+`app.times` gives how long each part of the window and each query took since it was asked last, in milliseconds: by the clock,
+and what the app itself computed, which other programs on the computer change far less. The first call starts the measuring.
+With `--times` the app writes the same for the frames of each drag into its log. Put `times::timed("name", || …)` around what you want to see in it.
 
 Inside `ui.data(…)`, `ui.input(…)` and the like the context is locked: a call in there that asks `ui` or `ctx` for anything stops
 the app. Work it out before.
+
+## Saving
+
+A font with more than 1,000 drawings (glyphs times masters) is saved on a thread of its own (`shell/src/saving.rs`, the engine's
+`save_beside`). *Save* lets people go on: what they change meanwhile stays unsaved. *Save As* and a save before closing keep the
+font still with a dialog until they have ended.

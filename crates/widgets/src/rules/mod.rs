@@ -22,7 +22,7 @@ use crate::fields::{self, Num};
 use crate::form;
 use crate::glyph_cell::{COLORS, label_color};
 
-use lines::{About, Reads, about, number_in, number_ops, number_rule};
+use lines::{About, Reads, about};
 pub use lines::{Line, Lines, What};
 
 /// The height of a rule, and how far the rules of a group stand in from it.
@@ -66,7 +66,7 @@ pub fn sentence(error: &QueryError) -> String {
 pub enum Problem {
     #[default]
     None,
-    /// A typed condition still has no text.
+    /// A typed condition or a list still has no text.
     Waiting,
     Wrong(String),
 }
@@ -213,7 +213,9 @@ impl Rules {
             return;
         }
         let empty = |line: &Line| match &line.what {
-            What::Rule(rule) => rule.property == Property::Custom && matches!(&rule.value, RuleValue::Text(text) if text.trim().is_empty()),
+            What::Rule(rule) => {
+                (rule.property == Property::Custom || takes_list(rule)) && matches!(&rule.value, RuleValue::Text(text) if text.trim().is_empty())
+            }
             What::Group(_) => false,
         };
         let problem = if self.lines.lines.iter().any(empty) {
@@ -315,15 +317,6 @@ fn rule_row(ui: &mut Ui, offered: &[About], rule: &mut Rule, choices: &Choices) 
         }
         return;
     }
-    if let Reads::Number(attribute) = reads {
-        let Some((op, number)) = number_in(rule, attribute) else { return };
-        let picked = compares(ui, op, number_ops());
-        let entered = Num::new("Value", number).show(ui, ui.available_width());
-        if picked.is_some() || entered.is_some() {
-            *rule = number_rule(attribute, picked.unwrap_or(op), entered.unwrap_or(number));
-        }
-        return;
-    }
     if rule.property == Property::Custom {
         if let RuleValue::Text(text) = &mut rule.value {
             let width = ui.available_width();
@@ -344,10 +337,16 @@ fn compares(ui: &mut Ui, now: RuleOp, ops: &[RuleOp]) -> Option<RuleOp> {
     menu(ui, "Comparison", at, &names, COMPARES).and_then(|at| ops.get(at).copied())
 }
 
+/// Whether the value of the rule is a list of words.
+fn takes_list(rule: &Rule) -> bool {
+    rule.op.as_str() == "inList"
+}
+
 fn value(ui: &mut Ui, rule: &mut Rule, choices: &Choices) {
     let width = ui.available_width();
     let kind = rule.property.value_kind();
     let whole = matches!(rule.op, RuleOp::Is | RuleOp::IsNot);
+    let list = takes_list(rule);
     let given = choices.of(rule.property);
     match &mut rule.value {
         RuleValue::Number(number) if kind == "number" => {
@@ -377,7 +376,11 @@ fn value(ui: &mut Ui, rule: &mut Rule, choices: &Choices) {
         }
         RuleValue::Text(text) if kind == "category" || whole && !given.is_empty() => one_of(ui, text, given, width),
         RuleValue::Text(text) => {
-            let gray = if kind == "glyph" { "Name of a glyph" } else { "" };
+            let gray = match kind {
+                "glyph" => "Name of a glyph",
+                _ if list => "Separate with spaces",
+                _ => "",
+            };
             fields::typing(ui, "Value", text, gray, MOST, None, width);
         }
         RuleValue::Bool(_) => {}

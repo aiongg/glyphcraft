@@ -45,6 +45,23 @@ impl fmt::Debug for DocExts {
     }
 }
 
+impl DocExts {
+    /// Sets and removes what differs in `after` from `before`, two states of a copy of this document.
+    pub(crate) fn take_changes(&mut self, before: &DocExts, after: &DocExts) {
+        let find = |exts: &DocExts, id: &TypeId| exts.0.iter().find(|(own, _)| own == id).map(|(_, value)| Arc::clone(value));
+        for (id, value) in &after.0 {
+            if find(before, id).is_some_and(|old| Arc::ptr_eq(&old, value)) {
+                continue;
+            }
+            match self.0.iter_mut().find(|(own, _)| own == id) {
+                Some((_, own)) => *own = Arc::clone(value),
+                None => self.0.push((*id, Arc::clone(value))),
+            }
+        }
+        self.0.retain(|(id, _)| find(before, id).is_none() || find(after, id).is_some());
+    }
+}
+
 impl Session {
     /// The session's slot of type `T`, if something has created it.
     pub fn slot<T: Any + Send + Sync>(&self) -> Option<&T> {

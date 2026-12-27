@@ -105,7 +105,7 @@ fn effective_properties_are_computed_again_only_for_changed_glyphs_and_new_glyph
 }
 
 #[test]
-fn query_glyphs_rule_metrics_keys_out_of_sync_follows_an_edit_to_the_referenced_glyph() {
+fn query_glyphs_rule_metrics_keys_out_of_sync_follows_edits() {
     let mut s = Session::with_document();
     for name in ["A", "B"] {
         run(&mut s, "path.addRectangle", json!({"glyph": name, "x": 50, "y": 0, "width": 400, "height": 500}));
@@ -114,8 +114,10 @@ fn query_glyphs_rule_metrics_keys_out_of_sync_follows_an_edit_to_the_referenced_
     let rule = json!({"all": [{"property": "metricsKeysOutOfSync", "op": "is", "value": true}]});
     let q = |s: &mut Session| names(&run(s, "fontView.queryGlyphs", json!({"rules": rule})));
     assert!(q(&mut s).is_empty(), "a key just applied is in sync");
-    // B's width key reads A, whose width changes.
+    // B's width key reads A, whose width changes: B follows. A shortcut on B itself leaves the key behind.
     run(&mut s, "spacing.setWidth", json!({"glyphs": ["A"], "value": 700}));
+    assert!(q(&mut s).is_empty(), "B follows A");
+    run(&mut s, "spacing.increaseRightSidebearingBy10", json!({"glyphs": ["B"]}));
     assert_eq!(q(&mut s), vec!["B"]);
     run(&mut s, "spacing.updateMetricsKey", json!({"glyph": "B", "field": "width"}));
     assert!(q(&mut s).is_empty(), "updating the key brings B back in sync");

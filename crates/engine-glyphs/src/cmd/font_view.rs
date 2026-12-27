@@ -180,7 +180,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Generate",
             [],
             None,
-            "{entry: path, glyphs?: [names]} add the missing glyphs of a sidebar entry (all of them, or the ones named), placed by the default sort order, in one undo step; a composite is built from its components when the font has all of them, the added ones among them, and joins their kerning groups, as in Add Glyphs, and stays empty otherwise → {added: [names], composed: [names], notComposed: [{glyph, reason}], warnings?: [string]}",
+            "{entry: path, glyphs?: [names]} add the missing glyphs of a sidebar entry (all of them, or the ones named), placed by the default sort order, in one undo step; composites are built, the parts the font lacks added and marks given their anchors as glyph.addGlyphs does → {added: [names], composed: [names], notComposed: [{glyph, reason}], parts: [names], warnings?: [string]}",
             has_doc,
             generate_missing_glyphs
         ),
@@ -435,7 +435,7 @@ fn generate_missing_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad(format!("{} glyphs are missing; at most {MAX_GLYPHS} can be added at once", chosen.len())));
     }
     if chosen.is_empty() {
-        return Ok(json!({ "added": [], "composed": [], "notComposed": [] }));
+        return Ok(json!({ "added": [], "composed": [], "notComposed": [], "parts": [] }));
     }
     let data = s.glyph_data()?;
     let font = s.font()?;
@@ -449,7 +449,7 @@ fn generate_missing_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
             super::glyph_set::fresh_glyph(font, &data, &e.name, &codes)
         })
         .collect();
-    super::glyph_set::store_new(s, "Generate Missing Glyphs", &data, glyphs, true)
+    super::glyph_set::store_new(s, "Generate Missing Glyphs", &data, glyphs)
 }
 
 // ── The Filters section ─────────────────────────────────────────────────────────────────────────
