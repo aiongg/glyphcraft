@@ -31,6 +31,8 @@ const TAG: f32 = 40.0;
 const NOTE_LINES: usize = 4;
 /// The classes the app can write, by name.
 const CLASSES: &[&str] = &["All", "AllLetters", "Uppercase", "Lowercase"];
+/// What stands for the name of an entry that has none, such as the code of a font that had it in one piece.
+const NAMELESS: &str = "No Name";
 /// The language of a name that has no other one.
 const MAIN: &str = "dflt";
 
@@ -264,7 +266,7 @@ impl Features {
             if checked.stale {
                 let (place, sign) = ui.allocate_exact_size(vec2(size::ICON, size::CONTROL), Sense::hover());
                 icons::paint(ui.painter(), place.center(), "warning", size::ICON, Look::of(ui).warn);
-                sign.on_hover_text("Glyphs have changed since the last update.");
+                sign.on_hover_text("The code written by the app is out of date.");
             }
         });
     }
@@ -337,7 +339,8 @@ impl Features {
                     }
                 }
             } else {
-                words(ui, name, &entry.name, if entry.disabled { look.quiet } else { look.text });
+                let shown = if entry.name.is_empty() { NAMELESS } else { &entry.name };
+                words(ui, name, shown, if entry.disabled || entry.name.is_empty() { look.quiet } else { look.text });
                 if let Some(known) = registry::lookup(&entry.name).filter(|_| kind == Kind::Feature) {
                     let rest = Rect::from_min_max(pos2(name.left() + TAG, name.top()), name.max);
                     words_in(ui, rest, known.name, FontId::proportional(size::SMALL), look.quiet, egui::Align2::LEFT_CENTER);
@@ -421,7 +424,7 @@ impl Features {
             let under = size::CONTROL + gap::S + if note { field.height() + gap::S } else { 0.0 };
             let faults: Vec<&Fault> = checked.faults.iter().filter(|fault| fault.entry.as_ref() == Some(&key)).collect();
             let found = self.find.found(&key);
-            let shown = Shown { key: &key, code: &entry.code, automatic: entry.automatic, faults: &faults, found: &found };
+            let shown = Shown { key: &key, code: &entry.code, automatic: entry.automatic, faults: &faults, found: &found, here: self.find.is_open() };
             let height = (ui.available_height() - under).max(3.0 * size::CONTROL);
             if let Some(fault) = self.code.show(ui, cx, hand, &shown, height) {
                 self.repair(cx, hand, &key, &fault);
@@ -442,11 +445,15 @@ impl Features {
         let known = Some(key).filter(|key| key.kind == Kind::Feature).and_then(|key| registry::lookup(&key.name));
         ui.horizontal(|ui| {
             let (place, _) = ui.allocate_exact_size(vec2(ui.available_width() - size::CONTROL - gap::S, size::CONTROL), Sense::hover());
-            let name = if key.kind == Kind::Class { format!("@{}", key.name) } else { key.name.clone() };
-            let strong = egui::RichText::new(name).size(size::WORDS).strong().color(look.text);
+            let (name, ink) = match key.kind {
+                _ if key.name.is_empty() => (NAMELESS.to_owned(), look.quiet),
+                Kind::Class => (format!("@{}", key.name), look.text),
+                _ => (key.name.clone(), look.text),
+            };
+            let strong = egui::RichText::new(name).size(size::WORDS).strong().color(ink);
             let strong = egui::WidgetText::from(strong).into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Body);
             let after = place.left() + strong.size().x + gap::S;
-            ui.painter().galley(pos2(place.left(), place.center().y - 0.5 * strong.size().y), strong, look.text);
+            ui.painter().galley(pos2(place.left(), place.center().y - 0.5 * strong.size().y), strong, ink);
             if let Some(known) = known {
                 let rest = Rect::from_min_max(pos2(after, place.top()), place.max);
                 words_in(ui, rest, known.name, FontId::proportional(size::WORDS), look.quiet, egui::Align2::LEFT_CENTER);
@@ -557,7 +564,7 @@ impl Features {
             self.find.toggle();
         }
         // A note that has words in it is always shown.
-        if icon_toggle(ui, "info", "Note", note) && entry.notes.is_empty() {
+        if icon_toggle(ui, "tool-note", "Note", note) && entry.notes.is_empty() {
             self.note = !self.note;
         }
         let errors = checked.faults.iter().filter(|fault| fault.error).count();
