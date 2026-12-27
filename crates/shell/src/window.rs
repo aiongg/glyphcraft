@@ -12,13 +12,14 @@ use egui::Ui;
 use glyphcraft_kit::cx::Then;
 use glyphcraft_kit::list::{self, Kind};
 use glyphcraft_kit::times::timed;
-use glyphcraft_kit::{Cx, Part, Registry};
+use glyphcraft_kit::{Cx, Registry};
 use glyphcraft_state::{Camera, Stand, TabId};
 
 use crate::apart::Clips;
 use crate::app::App;
 use crate::commanded::Offers;
 use crate::dock::{self, PanelId};
+use crate::faults::Held;
 use crate::tabs::Tabs;
 use crate::workspaces::{self, Workspaces};
 use crate::{asking, bar, closing, menus, rows, saving, services, start, surfaces, title, tools};
@@ -67,6 +68,8 @@ pub struct Window {
     pub grown: HashMap<&'static str, (f32, Arc<egui::Style>)>,
     /// The one of them that is in front of this window: Close closes it.
     pub part_in_front: Option<&'static str>,
+    /// A list in a panel has the keys, such as the pairs of Kerning: Cut, Copy and Paste are for it.
+    pub list_has_keys: bool,
     /// The window of the system each panel was last drawn in: one that was pulled out has its own.
     pub places: Vec<(PanelId, egui::ViewportId)>,
     pub tools: tools::Tools,
@@ -88,11 +91,14 @@ pub struct Help {
     pub then: Then,
 }
 
+/// What a half of the control bar is called when it had a fault.
+const BAR: &str = "The control bar";
+
 /// The parts a window shows, each made when it is first shown.
 pub struct Parts {
-    made: HashMap<&'static str, Box<dyn Part>>,
-    pub canvas: Option<Box<dyn Part>>,
-    pub glyphs: Option<Box<dyn Part>>,
+    made: HashMap<&'static str, Held>,
+    pub canvas: Option<Held>,
+    pub glyphs: Option<Held>,
 }
 
 impl Parts {
@@ -104,32 +110,46 @@ impl Parts {
         }
     }
 
-    pub fn of(&mut self, id: &'static str, registry: &Registry) -> Option<&mut Box<dyn Part>> {
+    pub fn of(&mut self, id: &'static str, registry: &Registry) -> Option<&mut Held> {
         if !self.made.contains_key(id) {
             let def = registry.parts.iter().find(|def| def.id == id)?;
-            self.made.insert(id, (def.make)());
+            self.made.insert(id, Held::new(id, list::surface(id).map_or(id, |surface| surface.name), def.make));
         }
         self.made.get_mut(id)
     }
 
-    pub fn letter_bar(&mut self, registry: &Registry) -> Option<&mut Box<dyn Part>> {
+    pub fn letter_bar(&mut self, registry: &Registry) -> Option<&mut Held> {
         let make = registry.letter_bar?;
-        Some(self.made.entry("letter").or_insert_with(make))
+        Some(self.made.entry("letter").or_insert_with(|| Held::new("letter", BAR, make)))
     }
 
-    pub fn sidebar(&mut self, registry: &Registry) -> Option<&mut Box<dyn Part>> {
+    pub fn sidebar(&mut self, registry: &Registry) -> Option<&mut Held> {
         let make = registry.sidebar?;
-        Some(self.made.entry("sidebar").or_insert_with(make))
+        Some(self.made.entry("sidebar").or_insert_with(|| Held::new("sidebar", "Glyphs", make)))
     }
 
-    pub fn bar(&mut self, registry: &Registry, cx: &Cx<'_>) -> Option<&mut Box<dyn Part>> {
+    pub fn bar(&mut self, registry: &Registry, cx: &Cx<'_>) -> Option<&mut Held> {
         let def = registry.bars.iter().find(|def| (def.applies)(cx))?;
-        Some(self.made.entry(def.id).or_insert_with(def.make))
+        Some(self.made.entry(def.id).or_insert_with(|| Held::new(def.id, BAR, def.make)))
     }
 
     /// The part `id` if it was shown already.
-    pub fn made(&mut self, id: &str) -> Option<&mut Box<dyn Part>> {
+    pub fn made(&mut self, id: &str) -> Option<&mut Held> {
         self.made.get_mut(id)
+    }
+
+    /// A part that is shown, by its number, or `page`, `glyphs`, `sidebar`, `letter`, or the name of a right half of the bar.
+    pub fn held(&self, id: &str) -> Option<&Held> {
+        self.all().find(|held| held.id == id)
+    }
+
+    fn all(&self) -> impl Iterator<Item = &Held> {
+        self.made.values().chain(&self.canvas).chain(&self.glyphs)
+    }
+
+    /// The parts that had a fault since the last call: number, name and what went wrong.
+    pub fn new_faults(&self) -> Vec<(&'static str, &'static str, String)> {
+        self.all().filter_map(|held| held.new_fault().map(|(name, message)| (held.id, name, message))).collect()
     }
 
     /// Forgets what a window or dialog had in it: it opens new the next time.
@@ -161,11 +181,16 @@ impl Window {
             workspace_id: dock::ESSENTIALS.to_owned(),
             noted: None,
             bare: false,
-            parts: Parts { made: HashMap::new(), canvas: registry.canvas.map(|make| make()), glyphs: registry.glyphs.map(|make| make()) },
+            parts: Parts {
+                made: HashMap::new(),
+                canvas: registry.canvas.map(|make| Held::new("page", "The page", make)),
+                glyphs: registry.glyphs.map(|make| Held::new("glyphs", "The Glyphs view", make)),
+            },
             open: Vec::new(),
             viewports: HashMap::new(),
             grown: HashMap::new(),
             part_in_front: None,
+            list_has_keys: false,
             places: Vec::new(),
             tools: tools::Tools::new(),
             tabs: Tabs::default(),
