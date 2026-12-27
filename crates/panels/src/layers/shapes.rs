@@ -1,0 +1,182 @@
+//! The shapes of the drawing one works in, the front one on top, and the serifs, stroke ends and brushes on its paths.
+
+use egui::{Rect, pos2, vec2};
+use glyphcraft_kit::controls::{fresh, list_row, words};
+use glyphcraft_kit::engine::model::attach::{is_brush, is_cap, is_segment};
+use glyphcraft_kit::engine::model::corner::is_corner;
+use glyphcraft_kit::engine::model::{Layer, Shape};
+use glyphcraft_kit::menu::{context_menu, menu_line, menu_row};
+use glyphcraft_kit::{Cx, Look, Ui, gap, icons, json, size};
+
+use super::{Here, row_icon};
+
+/// The most shapes that get a row: a traced letter can have thousands.
+const MOST: usize = 500;
+
+/// What a row shows of a shape.
+struct Seen {
+    name: String,
+    icon: &'static str,
+    locked: bool,
+    mask: bool,
+}
+
+fn seen(index: usize, shape: &Shape) -> Seen {
+    let (name, icon, locked, mask) = match shape {
+        Shape::Path(path) => (format!("Path {}", index.saturating_add(1)), "path", path.info.locked, path.info.attrs.mask.is_some()),
+        Shape::Component(part) => (part.glyph.clone(), "part", part.info.locked, part.info.attrs.mask.is_some()),
+        Shape::Image(image) => ("Picture".to_owned(), "picture", image.locked, false),
+        Shape::Raw(_) => ("Other Shape".to_owned(), "shapes", false, false),
+    };
+    Seen { name, icon, locked, mask }
+}
+
+/// Whether the shape `index` with `nodes` nodes is selected.
+fn selected(selection_shapes: bool, points: impl Fn(usize) -> bool, nodes: usize) -> bool {
+    selection_shapes || (nodes > 0 && (0..nodes).all(points))
+}
+
+pub(super) fn show(ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>, dragged: &mut Option<usize>) {
+    let Some(layer) = here.layer(here.master) else { return };
+    // The rows from the top: the last shape of the drawing lies in front.
+    let shown: Vec<usize> = (0..layer.shapes.len()).rev().take(MOST).collect();
+    let mut rows: Vec<Rect> = Vec::with_capacity(shown.len());
+    let mut dropped = false;
+    for &index in &shown {
+        let Some(shape) = layer.shapes.get(index) else { continue };
+        let response = row(ui, cx, here, layer, index, &seen(index, shape));
+        rows.push(response.rect);
+        if response.drag_started() {
+            *dragged = Some(index);
+        }
+        dropped |= response.drag_stopped();
+    }
+    attachments(ui, cx, layer);
+    let Some(from) = *dragged else { return };
+    let Some((pointer, top)) = ui.input(|input| input.pointer.latest_pos()).zip(rows.first().copied()) else { return };
+    let was = shown.iter().position(|&index| index == from);
+    let to = rows.iter().filter(|row| row.center().y < pointer.y).count();
+    // Before itself and before its neighbor is where it already stands.
+    let moves = was.is_some_and(|was| to != was && to != was.saturating_add(1));
+    if moves && !dropped {
+        let y = rows.get(to).map_or_else(|| rows.last().map_or(0.0, |row| row.bottom()), |row| row.top());
+        ui.painter().hline(top.x_range(), y, egui::Stroke::new(2.0, Look::of(ui).hold));
+    }
+    if dropped {
+        *dragged = None;
+        if moves && let Some(was) = was {
+            reorder(cx, here, layer.shapes.len(), from, was, to);
+        }
+    } else if !ui.input(|input| input.pointer.any_down()) {
+        *dragged = None;
+    }
+}
+
+/// Puts the shape `from`, shown in row `was`, before the row `to`.
+fn reorder(cx: &Cx<'_>, here: &Here<'_>, count: usize, from: usize, was: usize, to: usize) {
+    let mut front_first: Vec<usize> = (0..count).rev().collect();
+    if was >= front_first.len() {
+        return;
+    }
+    front_first.remove(was);
+    let to = if to > was { to.saturating_sub(1) } else { to };
+    front_first.insert(to.min(front_first.len()), from);
+    let order: Vec<usize> = front_first.into_iter().rev().collect();
+    cx.run("glyph.setShapeOrder", json!({"glyph": here.glyph.name, "layer": here.master, "order": order}));
+    // The selection names shapes by their places, which have changed.
+    cx.change_tab(move |tab| {
+        let moved = |old: usize| order.iter().position(|&at| at == old).unwrap_or(old);
+        tab.selection.points = tab.selection.points.iter().map(|&(shape, node)| (moved(shape), node)).collect();
+        tab.selection.shapes = tab.selection.shapes.iter().map(|&shape| moved(shape)).collect();
+    });
+}
+
+fn row(ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>, layer: &Layer, index: usize, seen: &Seen) -> egui::Response {
+    // A path is selected by its nodes, as with the Select tool.
+    let nodes = match layer.shapes.get(index) {
+        Some(Shape::Path(path)) => path.nodes.len(),
+        _ => 0,
+    };
+    let chosen =
+        cx.tab().is_some_and(|tab| selected(tab.selection.shapes.contains(&index), |node| tab.selection.points.contains(&(index, node)), nodes));
+    let (rect, response) = list_row(ui, ("shape", index), chosen, size::CONTROL);
+    let look = Look::of(ui);
+    let square = vec2(size::ICON, rect.height());
+    icons::paint(ui.painter(), Rect::from_min_size(rect.min, square).center(), seen.icon, size::ICON, look.quiet);
+    let lock = Rect::from_min_size(pos2(rect.right() - size::ICON, rect.top()), square);
+    let mut right = lock.left() - gap::XS;
+    if seen.mask {
+        let mask = Rect::from_min_size(pos2(right - size::ICON, rect.top()), square);
+        icons::paint(ui.painter(), mask.center(), "cut-shape", size::ICON, look.quiet);
+        right = mask.left() - gap::XS;
+    }
+    let text = Rect::from_min_max(pos2(rect.left() + size::ICON + gap::S, rect.top()), pos2(right, rect.bottom()));
+    words(ui, text, &seen.name, look.text);
+    let set_lock = |on: bool| {
+        let command = if on { "path.lockPath" } else { "path.unlockPath" };
+        cx.run(command, json!({"glyph": here.glyph.name, "layer": here.master, "shapes": [index]}));
+    };
+    let lockable = matches!(layer.shapes.get(index), Some(Shape::Path(_) | Shape::Component(_)));
+    // An open lock shows only under the pointer.
+    if lockable && (seen.locked || ui.rect_contains_pointer(response.rect)) {
+        let (icon, tip, colour) = if seen.locked { ("lock", "Unlock", look.text) } else { ("lock-open", "Lock", look.quiet) };
+        if row_icon(ui, lock, index, icon, tip, colour) {
+            set_lock(!seen.locked);
+        }
+    }
+    if response.clicked() && fresh(ui) {
+        let more = ui.input(|input| input.modifiers.shift || input.modifiers.command);
+        cx.change_tab(move |tab| {
+            let had = selected(tab.selection.shapes.contains(&index), |node| tab.selection.points.contains(&(index, node)), nodes);
+            if !more {
+                tab.selection.clear();
+            }
+            if more && had {
+                tab.selection.shapes.remove(&index);
+                tab.selection.points.retain(|&(shape, _)| shape != index);
+            } else if nodes > 0 {
+                tab.selection.points.extend((0..nodes).map(|node| (index, node)));
+            } else {
+                tab.selection.shapes.insert(index);
+            }
+        });
+    }
+    context_menu(ui, &response, "Row in Layers", |ui| {
+        menu_row(ui, "Hide", false);
+        menu_line(ui);
+        if menu_row(ui, if seen.locked { "Unlock" } else { "Lock" }, lockable) {
+            set_lock(!seen.locked);
+        }
+    });
+    response
+}
+
+/// The serifs, stroke ends and brushes: each sits on a path, so it has no place of its own among the shapes.
+fn attachments(ui: &mut Ui, cx: &Cx<'_>, layer: &Layer) {
+    for (index, hint) in layer.info.hints.iter().enumerate().take(MOST) {
+        let kind = if is_corner(hint) {
+            "Serif"
+        } else if is_cap(hint) {
+            "Stroke End"
+        } else if is_brush(hint) {
+            "Brush"
+        } else if is_segment(hint) {
+            "Segment"
+        } else {
+            continue;
+        };
+        let part = hint.value.as_dict().and_then(|entries| entries.get("name")).and_then(|name| name.as_str()).unwrap_or("");
+        let chosen = cx.tab().is_some_and(|tab| tab.selection.hints.contains(&index));
+        let (rect, response) = list_row(ui, ("hint", index), chosen, size::CONTROL);
+        let look = Look::of(ui);
+        let square = vec2(size::ICON, rect.height());
+        icons::paint(ui.painter(), Rect::from_min_size(rect.min, square).center(), "corner", size::ICON, look.quiet);
+        words(ui, rect.with_min_x(rect.left() + size::ICON + gap::S), &format!("{kind} {part}"), look.text);
+        if response.clicked() {
+            cx.change_tab(move |tab| {
+                tab.selection.clear();
+                tab.selection.hints.insert(index);
+            });
+        }
+    }
+}

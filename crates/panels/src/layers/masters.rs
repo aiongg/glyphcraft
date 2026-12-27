@@ -1,0 +1,174 @@
+//! The rows of the masters: each with an eye, and under it the drawings of the glyph that belong to it.
+
+use egui::{Align2, FontId, Rect, pos2, vec2};
+use glyphcraft_kit::controls::{list_row, rename_field, words, words_in};
+use glyphcraft_kit::engine::cmd::layers_rows::{ColorEntry, LayerRow};
+use glyphcraft_kit::menu::{context_menu, menu_row};
+use glyphcraft_kit::{Cx, Look, Ui, gap, size};
+
+use super::editor::Editor;
+use super::{Act, Here, Layers, Target, row_icon};
+
+/// How far a drawing stands to the right of its master.
+const INDENT: f32 = 14.0;
+
+pub(super) fn show(ui: &mut Ui, cx: &Cx<'_>, here: Option<&Here<'_>>, panel: &mut Layers, acts: &mut Vec<Act>) {
+    let Some(font) = cx.font() else { return };
+    let several = font.masters.len() > 1;
+    for master in font.masters.iter() {
+        let own = here.and_then(|here| here.layer(&master.id));
+        let chosen = panel.picked.is_none() && cx.master() == Some(&master.id);
+        let (rect, response) = list_row(ui, &master.id, chosen, size::CONTROL);
+        let look = Look::of(ui);
+        if let Some(layer) = own {
+            eye(ui, rect, &master.id, layer.info.visible, acts);
+        }
+        let colour = if cx.master() == Some(&master.id) { look.text } else { look.quiet };
+        words(ui, rect.with_min_x(rect.left() + size::ICON + gap::S), &master.name, colour);
+        if response.clicked() {
+            acts.push(Act::Master(master.id.clone()));
+        }
+        let Some(here) = here else { continue };
+        if let Some(layer) = own {
+            let elsewhere = here.master != master.id;
+            context_menu(ui, &response, "Row in Layers", |ui| {
+                if menu_row(ui, "Copy to This Master", elsewhere && here.layer(here.master).is_some()) {
+                    acts.push(Act::CopyHere(layer.id.clone()));
+                }
+                if menu_row(ui, "Calculate from Other Masters", several) {
+                    acts.push(Act::Calculate(layer.id.clone()));
+                }
+            });
+        }
+        for row in here.rows.iter().filter(|row| row.master == master.id && !row.is_master()) {
+            drawing(ui, here, row, panel, acts);
+        }
+        if let Some(editor) = panel.editor.as_mut().filter(|editor| editor.is_new() && master.id == here.master) {
+            editor.show(ui, here, acts);
+        }
+    }
+    if let Some(here) = here {
+        axes(ui, here, panel, acts);
+    }
+}
+
+/// The eye at the left of a row.
+fn eye(ui: &mut Ui, row: Rect, layer: &str, on: bool, acts: &mut Vec<Act>) {
+    let look = Look::of(ui);
+    let rect = Rect::from_min_size(pos2(row.left(), row.top()), vec2(size::ICON, row.height()));
+    let (icon, colour) = if on { ("eye", look.text) } else { ("eye-off", look.quiet.gamma_multiply(0.45)) };
+    let tip = if on { "Stop showing behind the letter" } else { "Show behind the letter" };
+    if row_icon(ui, rect, layer, icon, tip, colour) {
+        acts.push(Act::Eye(layer.to_owned(), !on));
+    }
+}
+
+/// What a drawing's row says.
+fn name_of(row: &LayerRow) -> String {
+    if let Some(label) = &row.brace {
+        return label.clone();
+    }
+    if let Some(label) = &row.bracket {
+        return label.clone();
+    }
+    match &row.color {
+        Some(ColorEntry::Palette { label, .. } | ColorEntry::Full { label } | ColorEntry::IColor { label, .. } | ColorEntry::Svg { label }) => {
+            format!("Color: {label}")
+        }
+        None => row.name.clone(),
+    }
+}
+
+fn drawing(ui: &mut Ui, here: &Here<'_>, row: &LayerRow, panel: &mut Layers, acts: &mut Vec<Act>) {
+    let target = Target::Layer(row.id.clone());
+    let chosen = panel.picked.as_ref() == Some(&target);
+    let (rect, response) = list_row(ui, &row.id, chosen, size::CONTROL);
+    let look = Look::of(ui);
+    let inside = rect.with_min_x(rect.left() + INDENT);
+    eye(ui, inside, &row.id, row.visible, acts);
+    let text = inside.with_min_x(inside.left() + size::ICON + gap::S);
+    let renaming = matches!(&panel.editor, Some(Editor::Name { layer, .. }) if *layer == row.id);
+    if renaming {
+        if let Some(Editor::Name { name, .. }) = &mut panel.editor
+            && let Some(keep) = rename_field(ui, text, name)
+        {
+            acts.push(Act::Done(keep));
+        }
+    } else {
+        words(ui, text, &name_of(row), look.text);
+    }
+    if response.clicked() {
+        acts.push(Act::Pick(target.clone()));
+    }
+    // A version has a name to change, the others their numbers.
+    let version = row.is_backup() && row.color.is_none();
+    let rename = || Editor::Name { layer: row.id.clone(), name: row.name.clone() };
+    let change = || {
+        if row.brace.is_some() {
+            Some(Editor::between(here, Some(&row.id)))
+        } else if row.bracket.is_some() {
+            Some(Editor::switch(here, Some(&row.id)))
+        } else {
+            None
+        }
+    };
+    if response.double_clicked()
+        && !renaming
+        && let Some(editor) = if version { Some(rename()) } else { change() }
+    {
+        acts.push(Act::Edit(editor));
+    }
+    context_menu(ui, &response, "Row in Layers", |ui| {
+        if version {
+            if menu_row(ui, "Use as Master", true) {
+                acts.push(Act::UseAsMaster(row.id.clone()));
+            }
+            if menu_row(ui, "Rename", true) {
+                acts.push(Act::Edit(rename()));
+            }
+        } else if (row.brace.is_some() || row.bracket.is_some())
+            && menu_row(ui, "Change", true)
+            && let Some(editor) = change()
+        {
+            acts.push(Act::Edit(editor));
+        }
+        if menu_row(ui, "Delete", true) {
+            acts.push(Act::Delete(target.clone()));
+        }
+    });
+    if let Some(editor) = panel.editor.as_mut().filter(|editor| editor.changes(&row.id)) {
+        editor.show(ui, here, acts);
+    }
+}
+
+/// The axes of a glyph that is used as a component.
+fn axes(ui: &mut Ui, here: &Here<'_>, panel: &mut Layers, acts: &mut Vec<Act>) {
+    for part in &here.glyph.info.parts {
+        let target = Target::Axis(part.name.clone());
+        let chosen = panel.picked.as_ref() == Some(&target);
+        let (rect, response) = list_row(ui, ("axis", &part.name), chosen, size::CONTROL);
+        let look = Look::of(ui);
+        let inside = rect.with_min_x(rect.left() + size::ICON + gap::S);
+        words(ui, inside, &part.name, look.text);
+        let range = format!("{} – {}", part.bottom_value, part.top_value);
+        words_in(ui, inside, &range, FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
+        if response.clicked() {
+            acts.push(Act::Pick(target.clone()));
+        }
+        let edit = || Editor::Axis { axis: part.name.clone(), name: part.name.clone(), min: part.bottom_value, max: part.top_value };
+        if response.double_clicked() {
+            acts.push(Act::Edit(edit()));
+        }
+        context_menu(ui, &response, "Row in Layers", |ui| {
+            if menu_row(ui, "Change", true) {
+                acts.push(Act::Edit(edit()));
+            }
+            if menu_row(ui, "Delete", true) {
+                acts.push(Act::Delete(target.clone()));
+            }
+        });
+        if let Some(editor) = panel.editor.as_mut().filter(|editor| matches!(editor, Editor::Axis { axis, .. } if *axis == part.name)) {
+            editor.show(ui, here, acts);
+        }
+    }
+}
