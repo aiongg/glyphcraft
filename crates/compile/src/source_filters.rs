@@ -21,6 +21,7 @@ use std::convert::Infallible;
 use std::sync::Arc;
 
 use glyphcraft_geom::{Affine, BezPath, Point, Shape as _};
+use glyphcraft_model::attach::map_cap_place;
 use glyphcraft_model::drawing::{self, Change, NodeAt, NoteMut, PartAt};
 use glyphcraft_model::plist::{Dict, Value};
 use glyphcraft_model::{
@@ -395,6 +396,7 @@ impl Change for Filtered<'_> {
     }
 
     fn hint(&mut self, _at: PartAt, hint: &mut Hint) -> Result<bool, Infallible> {
+        map_cap_place(hint, |v| Ok::<f64, Infallible>(v * self.by.matrix.determinant().abs().sqrt()))?;
         hint_place::map(hint, self.by.matrix, Ok)
     }
 

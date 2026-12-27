@@ -95,6 +95,10 @@ pub const COMPONENT_LOCATION: &str = "com.glyphcraft.componentLocation";
 /// `glyphcraft_interp::sources`). A layer without the key takes part.
 pub const SOURCE_INACTIVE: &str = "com.glyphcraft.sourceInactive";
 
+/// A master layer whose sides somebody set though it is as wide as a new one: the integer 1
+/// (`spacing.listUnspaced`). Any other width says so by itself.
+pub const SPACED: &str = "com.glyphcraft.spaced";
+
 /// Every key with the object it is stored on.
 pub const ALL: &[(&str, Owner)] = &[
     (ANCHOR_EXPRESSIONS, Owner::Anchor),
@@ -119,6 +123,7 @@ pub const ALL: &[(&str, Owner)] = &[
     (CROSS_AXIS_MAPPINGS, Owner::Font),
     (COMPONENT_LOCATION, Owner::Component),
     (SOURCE_INACTIVE, Owner::Layer),
+    (SPACED, Owner::Layer),
 ];
 
 /// Whether `key` is one of GlyphCraft's own keys.

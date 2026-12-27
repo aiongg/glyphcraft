@@ -131,6 +131,47 @@ fn static_outline(font: &Font, name: &str, wght: f64) -> BezPath {
     out
 }
 
+/// A bar stroked 40 wide in Thin and 80 in Black, in a component twice as wide: the stroke is as thick as the component's
+/// share says, in the drawing, a static and a variable font.
+#[test]
+fn a_scaled_component_takes_its_share_of_the_scale_for_its_strokes() {
+    let bar = |width| stroked(false, vec![n(200.0, 0.0, NodeKind::Line), n(200.0, 500.0, NodeKind::Line)], pen(width));
+    let part = |scale: (f64, f64), slant: f64, share: f64| {
+        let mut c = Component::new("s", 0.0, 0.0);
+        c.transform = Transform::Decomposed { pos: (0.0, 0.0), scale, angle: 0.0, slant: (slant, 0.0) };
+        c.set_scale_strokes(share);
+        Shape::Component(c)
+    };
+    for (share, thin, black) in [(0.0, 40.0, 80.0), (50.0, 60.0, 120.0), (100.0, 80.0, 160.0)] {
+        let mut f = with_s(vec![bar(40.0)], vec![bar(80.0)]);
+        let layers = ["thin", "black"].map(|m| layer(m, 800.0, vec![part((2.0, 1.0), 0.0, share)]));
+        f.glyphs.push(glyph("t", 0x74, layers.into()));
+        let v = build(&f, None);
+        for (wght, width) in [(100.0, thin), (500.0, f32::midpoint(thin, black)), (900.0, black)] {
+            let ((left, low, right, high), _) = at(&v, "t", &[("wght", wght)]);
+            assert_eq!((left, low, right, high), (400.0 - width / 2.0, 0.0, 400.0 + width / 2.0, 500.0), "{share} % at {wght}");
+        }
+        let one = crate::compile_ttf(&f, &Options::default()).unwrap();
+        let v = VariableFont { compiled: one, ..v };
+        assert_eq!(at(&v, "t", &[]).0, (400.0 - thin / 2.0, 0.0, 400.0 + thin / 2.0, 500.0), "{share} % in a static font");
+        let t = f.glyph("t").unwrap();
+        let drawn = crate::drawing::shown_outline(&f, t, "thin").unwrap();
+        assert!((area(&drawn) - f64::from(thin) * 500.0).abs() < 1.0, "{share} % as drawn");
+    }
+
+    // Under a slant the pen is no upright ellipse. Just below 100 % it is nearly the whole scale.
+    let f = with_s(vec![stroked(false, curve(), pen(60.0))], vec![stroked(false, curve(), pen(60.0))]);
+    let drawn = |share: f64| {
+        let shapes = [part((2.0, 1.0), 30.0, share)];
+        area(&crate::drawing::shapes_outline(&f, &shapes, "thin").unwrap().into_iter().fold(BezPath::new(), |mut all, p| {
+            all.extend(p);
+            all
+        }))
+    };
+    let (almost, whole) = (drawn(99.99), drawn(100.0));
+    assert!((almost - whole).abs() < whole * 0.002, "{almost} {whole}");
+}
+
 /// The area `path` fills under the nonzero rule, by lines one unit apart.
 fn area(path: &BezPath) -> f64 {
     let mut flat = BezPath::new();

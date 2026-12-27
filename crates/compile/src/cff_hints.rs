@@ -11,7 +11,8 @@
 //! | edges | a node reference is read on the glyph's layer in the master being built, so hints follow the outline into every master; a number is used as it is |
 //! | stems | made positive (lower edge first) and rounded as the charstring stores them; a top ghost written with width −20, a bottom ghost with −21; duplicates dropped; beyond [`MAX_STEM_HINTS`] the first are kept, with a warning; then a stem whose numbers a charstring cannot hold ([`writable_stems`]) left out with a warning |
 //! | hint replacement | only when two stems of one direction overlap: masks are built along the outline (see [`masks`]) |
-//! | autohinting | skipped for a glyph whose hint-source layer has any PostScript hint, even when none of them can be written |
+//! | components | a glyph without hints of its own takes those of its components, moved and scaled with them (in a variable font only when it has no intermediate layers); those of a turned, mirrored, slanted or smart component are left out |
+//! | autohinting | skipped for a glyph whose hint-source layer, or one of whose components, has any PostScript hint, even when none of them can be written |
 //! | flex | what the autohinter finds on the outline, also for a glyph with no stem hints, unless one of the glyph's masks falls between the two curves |
 //!
 //! The autohinter ([`autohinted`]) runs on the outline as the charstring draws it, against the
@@ -39,7 +40,7 @@ use glyphcraft_geom::Shape as _;
 use glyphcraft_geom::{BezPath, PathEl, Point};
 use glyphcraft_hinting::ps::ps_hint_layer;
 use glyphcraft_hinting::{HintSettings, PsHintKind, ps_hints};
-use glyphcraft_model::{Font, Layer, ResolvedGlyph, SourceFormat, Target};
+use glyphcraft_model::{Font, Layer, MAX_COMPONENT_DEPTH, ResolvedGlyph, Shape, SourceFormat, Target};
 use glyphcraft_pathops::{TIME_LIMIT, run_with_time_limit};
 
 use crate::cff::ROUND_TOLERANCE;
@@ -146,7 +147,7 @@ pub fn glyph_hints(
     }
     let autohinting = autohint && !settings.disable_autohint_glyphs.contains(&glyph.name);
     let replace = settings.ps_autohint_all && autohinting && dict.is_some();
-    let manual = if replace { None } else { manual_hints(font, settings, &glyph.name, path, warnings) };
+    let manual = if replace { None } else { manual_hints(font, settings, &glyph.name, path, true, warnings) };
     if let Some(mut manual) = manual {
         // Hand hints none of which can be written: no autohinting, only flex.
         if manual.is_empty() {
@@ -650,12 +651,23 @@ pub fn charstring_hints(hints: &GlyphHints, starts: &[usize], ops: usize) -> Cha
 }
 
 /// The glyph's manual hints resolved in the master being built, or `None` when its hint-source
-/// layer has none (the autohinter may then hint it).
-pub fn manual_hints(font: &Font, settings: &HintSettings, name: &str, path: &[PathOp], warnings: &mut Vec<String>) -> Option<CharstringHints> {
+/// layer has none and neither has any of its components (the autohinter may then hint it).
+/// `components`: whether the hints of its components count.
+pub fn manual_hints(
+    font: &Font,
+    settings: &HintSettings,
+    name: &str,
+    path: &[PathOp],
+    components: bool,
+    warnings: &mut Vec<String>,
+) -> Option<CharstringHints> {
     let glyph = font.glyph(name)?;
     let built = glyph.layer(&settings.master)?;
-    let source = ps_hint_layer(font, glyph, settings, built)?;
-    hints_on_layer(name, source, built, path, warnings)
+    match ps_hint_layer(font, glyph, settings, built) {
+        Some(source) => hints_on_layer(name, source, built, path, warnings),
+        None if components => component_hints(font, settings, name, built, path, warnings),
+        None => None,
+    }
 }
 
 /// The manual hints of glyph `name` resolved on its intermediate layer `layer_id` (in a
@@ -678,9 +690,83 @@ pub fn intermediate_manual_hints(
     hints_on_layer(name, source, built, path, warnings)
 }
 
+/// Stems by direction, each with the index of the hint it comes from, for warnings.
+#[derive(Default)]
+struct Stems {
+    h: Vec<(usize, StemHint)>,
+    v: Vec<(usize, StemHint)>,
+}
+
+/// Where a component puts the hints of its glyph: scales above 0 and offsets, no turning and no slanting.
+#[derive(Clone, Copy)]
+struct HintPlace {
+    x: (f64, f64),
+    y: (f64, f64),
+}
+
+impl HintPlace {
+    const AS_DRAWN: Self = Self { x: (1.0, 0.0), y: (1.0, 0.0) };
+
+    /// This place with the component of `transform` inside it. `None` when an edge would not stay level or upright, or would
+    /// change sides.
+    fn inside(self, transform: glyphcraft_geom::Affine) -> Option<Self> {
+        let [xx, yx, xy, yy, dx, dy] = transform.as_coeffs();
+        let straight = yx.abs() < 1e-9 && xy.abs() < 1e-9 && xx > 0.0 && yy > 0.0 && [xx, yy, dx, dy].iter().all(|n| n.is_finite());
+        straight.then(|| Self { x: (self.x.0 * xx, self.x.0 * dx + self.x.1), y: (self.y.0 * yy, self.y.0 * dy + self.y.1) })
+    }
+}
+
+/// Most components looked at for the hints of one glyph, those inside components included.
+const MAX_HINTED_COMPONENTS: usize = 256;
+
+/// The manual hints of the components of `built`, the layer of glyph `name` in the master being built, where they stand in it.
+/// `None` when no component has any. The hints of a component that is turned, mirrored, slanted or smart are left out.
+fn component_hints(
+    font: &Font,
+    settings: &HintSettings,
+    name: &str,
+    built: &Layer,
+    path: &[PathOp],
+    warnings: &mut Vec<String>,
+) -> Option<CharstringHints> {
+    let mut stems = Stems::default();
+    let mut found = false;
+    let mut left = MAX_HINTED_COMPONENTS;
+    let mut open = vec![(built, HintPlace::AS_DRAWN, 0usize)];
+    while let Some((layer, place, depth)) = open.pop() {
+        for shape in &layer.shapes {
+            let Shape::Component(c) = shape else { continue };
+            let Some(rest) = left.checked_sub(1) else { break };
+            left = rest;
+            // Drawn from other values or another layer than the master's: the hints would not lie on its edges.
+            if !c.info.smart_values.is_empty() || c.info.master_id.is_some() {
+                continue;
+            }
+            let Some(place) = place.inside(c.affine()) else { continue };
+            let Some((base, layer)) = font.glyph(&c.glyph).and_then(|g| Some((g, g.layer(&settings.master)?))) else { continue };
+            if let Some(source) = ps_hint_layer(font, base, settings, layer) {
+                // Its own export names what is wrong with its hints.
+                found |= read_stems(&c.glyph, source, layer, place, &mut stems, &mut Vec::new());
+            } else if depth < MAX_COMPONENT_DEPTH {
+                open.push((layer, place, depth + 1));
+            }
+        }
+    }
+    found.then(|| written_hints(name, stems, path, warnings))
+}
+
 /// The PostScript hints of `source` with their node references read on `built`, where the outline has
 /// the nodes.
 fn hints_on_layer(name: &str, source: &Layer, built: &Layer, path: &[PathOp], warnings: &mut Vec<String>) -> Option<CharstringHints> {
+    let mut stems = Stems::default();
+    if !read_stems(name, source, built, HintPlace::AS_DRAWN, &mut stems, warnings) {
+        return Some(CharstringHints::default());
+    }
+    Some(written_hints(name, stems, path, warnings))
+}
+
+/// Adds the hints of `source`, read on `built` and put at `place`, to `stems`; `false` when they cannot be read.
+fn read_stems(name: &str, source: &Layer, built: &Layer, place: HintPlace, stems: &mut Stems, warnings: &mut Vec<String>) -> bool {
     let listed = glyphcraft_hinting::listed_like(source, built);
     let (source, built) = (listed.resolved(), built.resolved());
     let (source, built) = (&*source, &*built);
@@ -688,11 +774,9 @@ fn hints_on_layer(name: &str, source: &Layer, built: &Layer, path: &[PathOp], wa
         Ok(h) => h,
         Err(e) => {
             warnings.push(format!("glyph `{name}`: its PostScript hints cannot be read ({e}); it was exported without hints"));
-            return Some(CharstringHints::default());
+            return false;
         }
     };
-    // Each stem with the index of the hint it comes from, for warnings.
-    let (mut h, mut v) = (Vec::<(usize, StemHint)>::new(), Vec::<(usize, StemHint)>::new());
     for (index, hint) in hints {
         let (a, b) = match hint.edges(built) {
             Ok(e) => e,
@@ -707,6 +791,8 @@ fn hints_on_layer(name: &str, source: &Layer, built: &Layer, path: &[PathOp], wa
                 }
             },
         };
+        let (scale, offset) = if hint.horizontal { place.y } else { place.x };
+        let (a, b) = (a * scale + offset, b * scale + offset);
         // Rounded as the encoder writes it, so duplicates and the overlaps that decide the masks
         // are those of the charstring.
         let stem = match hint.kind {
@@ -715,11 +801,17 @@ fn hints_on_layer(name: &str, source: &Layer, built: &Layer, path: &[PathOp], wa
             PsHintKind::GhostBottom => StemHint::bottom_ghost(a),
         }
         .normalised(ROUND_TOLERANCE);
-        let list = if hint.horizontal { &mut h } else { &mut v };
+        let list = if hint.horizontal { &mut stems.h } else { &mut stems.v };
         if !list.iter().any(|(_, s)| *s == stem) {
             list.push((index, stem));
         }
     }
+    true
+}
+
+/// `stems` as the charstring of glyph `name` holds them, with masks along `path`.
+fn written_hints(name: &str, stems: Stems, path: &[PathOp], warnings: &mut Vec<String>) -> CharstringHints {
+    let Stems { mut h, mut v } = stems;
     // Truncated first: leaving stems out changes the offsets the stems after them are written at,
     // so the stems written are the ones checked.
     let total = h.len() + v.len();
@@ -741,7 +833,7 @@ fn hints_on_layer(name: &str, source: &Layer, built: &Layer, path: &[PathOp], wa
         }
     }
     out.masks = masks(&out.h_stems, &out.v_stems, path);
-    Some(out)
+    out
 }
 
 /// Hint masks for `h` and `v` along `path`, empty when no two stems of one direction overlap.

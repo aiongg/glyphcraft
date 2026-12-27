@@ -258,10 +258,55 @@ impl Session {
         }
     }
 
+    /// Every document and project with unsaved changes, as a copy of it would hold it now.
+    fn unsaved(&self) -> Vec<Snapshot> {
+        let documents = self.docs.iter().filter(|d| d.font_modified()).map(|d| Snapshot {
+            document: d.id,
+            title: d.title.clone(),
+            original: d.path.clone(),
+            format: Some(d.file_format()),
+            through: d.ext::<OpenedThrough>().cloned(),
+            revision: d.revision,
+            content: Content::Font(Arc::clone(&d.font)),
+        });
+        let projects = self.projects.docs.iter().filter(|d| d.modified()).map(|d| Snapshot {
+            document: PROJECT_BASE + d.id,
+            title: d.title.clone(),
+            original: d.path.clone(),
+            format: None,
+            through: None,
+            revision: d.revision,
+            content: Content::Project(Arc::clone(&d.data)),
+        });
+        documents.chain(projects).take(MAX_DOCUMENTS).collect()
+    }
+
+    /// The app is about to end by a fault of its own: asks for a copy of all unsaved work that has none as it is now, and
+    /// waits until they are written, `most` at the longest. `true` when nothing is left to write.
+    pub fn recovery_now(&mut self, most: Duration) -> bool {
+        let changed = self.unsaved();
+        let state = &mut self.recovery;
+        let Some(host) = state.host.as_mut() else { return changed.is_empty() };
+        for snapshot in changed {
+            if state.copied.get(&snapshot.document).is_none_or(|copied| copied.failures > 0 || copied.revision != snapshot.revision) {
+                host.write(snapshot);
+            }
+        }
+        let start = std::time::Instant::now();
+        while host.busy() {
+            if start.elapsed() >= most {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        true
+    }
+
     /// Hands the host what changed. `now` is in seconds on a steady clock; `focus_lost` asks for a
     /// copy of every changed document sooner: at once for the first, and else [`PAUSE_UNFOCUSED`] times as long after the
     /// last one as that took. One whose copy failed keeps its wait.
     pub fn recovery_tick(&mut self, now: f64, focus_lost: bool) -> Tick {
+        let changed = if self.recovery.host.is_some() { self.unsaved() } else { Vec::new() };
         let state = &mut self.recovery;
         let Some(host) = state.host.as_mut() else { return Tick::default() };
         let documents = &self.docs;
@@ -305,20 +350,8 @@ impl Session {
         state.hurried.retain(|id| unsaved(*id));
 
         let mut next: Option<Duration> = None;
-        let changed = documents
-            .iter()
-            .filter(|d| d.font_modified())
-            .map(|d| {
-                let read_as = (Some(d.file_format()), d.ext::<OpenedThrough>());
-                (d.id, &d.title, &d.path, read_as, d.revision, Content::Font(Arc::clone(&d.font)))
-            })
-            .chain(
-                projects
-                    .iter()
-                    .filter(|d| d.modified())
-                    .map(|d| (PROJECT_BASE + d.id, &d.title, &d.path, (None, None), d.revision, Content::Project(Arc::clone(&d.data)))),
-            );
-        for (id, title, path, (format, through), revision, content) in changed.take(MAX_DOCUMENTS) {
+        for snapshot in changed {
+            let (id, revision) = (snapshot.document, snapshot.revision);
             let last = state.copied.get(&id).copied();
             if focus_lost {
                 state.hurried.insert(id);
@@ -345,7 +378,7 @@ impl Session {
             }
             asked = true;
             state.hurried.remove(&id);
-            host.write(Snapshot { document: id, title: title.clone(), original: path.clone(), format, through: through.cloned(), revision, content });
+            host.write(snapshot);
             let (took, failures) = last.map_or((0.0, 0), |c| (c.took, c.failures));
             state.copied.insert(id, Copied { revision, at: now, took, failures });
             state.changed.remove(&id);

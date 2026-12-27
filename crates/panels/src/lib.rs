@@ -3,7 +3,6 @@
 #![forbid(unsafe_code)]
 
 mod color;
-mod color_letters;
 mod curves;
 mod glyph_list;
 mod history;

@@ -187,6 +187,13 @@ With `--times` the app writes the same for the frames of each drag into its log.
 Inside `ui.data(…)`, `ui.input(…)` and the like the context is locked: a call in there that asks `ui` or `ctx` for anything stops
 the app. Work it out before.
 
+## Faults
+
+A part that panics is closed, and the font and the other parts go on (`crates/shell/src/faults.rs`). A panel, the page and the control
+bar say so in their place, with *Copy Report* and *Open Again*, which makes the part anew. A window or a dialog closes, the change it
+was showing is taken back, and the foot says it. A step that panics is stopped the same way. After a fault of the window itself the app
+copies all unsaved work and ends. `app.fault` makes each of them happen on purpose.
+
 ## Saving
 
 A font with more than 1,000 drawings (glyphs times masters) is saved on a thread of its own (`shell/src/saving.rs`, the engine's

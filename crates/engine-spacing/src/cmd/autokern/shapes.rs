@@ -30,8 +30,8 @@ const OWN_SLACK: f64 = 0.02;
 /// one that reaches very far would leave few of them to the others.
 const OWN_REACH: f64 = 3.0;
 
-/// What is compared with what ([`Kind::goes_with`]): glyphs of one band and, among those compared over their own height for
-/// what they are, of one script. A side that is joined to the next letter, as in the forms of Arabic letters, is compared with
+/// What is compared with what ([`Kind::goes_with`]): glyphs of one band and one script; those without a script, such as
+/// figures, for themselves. A side that is joined to the next letter, as in the forms of Arabic letters, is compared with
 /// joined ones only.
 #[derive(Clone, Debug)]
 pub(super) struct Kind {
@@ -44,12 +44,24 @@ pub(super) struct Kind {
 impl Kind {
     pub(super) fn of(g: &Glyph, data: &GlyphData) -> Kind {
         let props = glyph_props(g, data, false);
-        let script = props.script.as_deref();
+        let by_code = || glyph_code_script(g, data);
+        let script = props.script.as_deref().filter(|script| !script.is_empty()).or_else(by_code);
         let joined = joined_sides(g, props.direction.as_deref() == Some("RTL"), data);
-        if props.category.as_deref().is_some() && script.is_none_or(|script| SCRIPTS_WITH_HEIGHTS.contains(&script)) {
-            Kind { band: band_of(g, data), script: None, joined }
-        } else {
-            Kind { band: OWN, script: script.map(str::to_string), joined }
+        let heights = props.category.as_deref().is_some() && script.is_none_or(|script| SCRIPTS_WITH_HEIGHTS.contains(&script));
+        Kind { band: if heights { band_of(g, data) } else { OWN }, script: script.map(str::to_string), joined }
+    }
+
+    /// Whether the glyph belongs to no script, as a figure or a part of letters does.
+    pub(super) fn is_of_no_script(&self) -> bool {
+        self.script.is_none()
+    }
+
+    /// Whether `side` is joined to the next letter.
+    pub(super) fn is_joined(&self, side: GroupSide) -> bool {
+        match side {
+            GroupSide::Left => self.joined.0,
+            GroupSide::Right => self.joined.1,
+            GroupSide::Top | GroupSide::Bottom => false,
         }
     }
 
@@ -60,18 +72,14 @@ impl Kind {
 
     /// Whether `side` of a glyph of this kind is compared with that of one of the kind `other`.
     pub(super) fn goes_with(&self, other: &Kind, side: GroupSide) -> bool {
-        self.band == other.band && self.script == other.script && self.joins_as(other, side)
+        self.band == other.band && self.script == other.script && self.is_joined(side) == other.is_joined(side)
     }
+}
 
-    /// Whether `side` is joined to the next letter in both kinds, or in neither.
-    pub(super) fn joins_as(&self, other: &Kind, side: GroupSide) -> bool {
-        let joined = |kind: &Kind| match side {
-            GroupSide::Left => kind.joined.0,
-            GroupSide::Right => kind.joined.1,
-            GroupSide::Top | GroupSide::Bottom => false,
-        };
-        joined(self) == joined(other)
-    }
+/// The script of the character a glyph stands for, where the glyph data says none by its name, as for some ligatures with a
+/// code of their own.
+fn glyph_code_script<'d>(glyph: &Glyph, data: &'d GlyphData) -> Option<&'d str> {
+    glyph.unicodes.iter().find_map(|code| data.script_for_code_point(*code))
 }
 
 /// Whether sides clipped to `depth` can be told apart when they may differ by `most`: two that differ by the whole depth in

@@ -699,6 +699,11 @@ fn component_rules_read_the_shown_masters_layer() {
     assert!(with_rules(&font, &data, Some("m02"), one("hasCorners", "is", json!(true))).is_empty());
     assert_eq!(with_rules(&font, &data, m01, one("isAutoAligned", "is", json!(true))), names(&["B", "E"]));
     assert!(with_rules(&font, &data, Some("m02"), one("isAutoAligned", "is", json!(true))).is_empty());
+    assert!(with_rules(&font, &data, m01, one("isAutoAlignedEverywhere", "is", json!(true))).is_empty(), "m02 has no aligned component");
+    font.glyph_mut("A").unwrap().layers[0].info.vert_origin = Some(-40.0);
+    font.glyph_mut("A").unwrap().layers[0].info.image = Some(glyphcraft_model::Image::default());
+    assert_eq!(with_rules(&font, &data, m01, one("verticalOrigin", "<", json!(0))), names(&["A"]));
+    assert_eq!(with_rules(&font, &data, m01, one("countOfImages", ">", json!(0))), names(&["A"]));
     // The rule and its predicate spelling select the same glyphs.
     let spelled = parse_predicate("layer.hasComponent.B AND layer.hasComponents").unwrap();
     assert_eq!(with_expr(&font, &data, m01, &spelled), names(&["E"]));

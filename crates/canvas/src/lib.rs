@@ -305,6 +305,9 @@ impl Part for Canvas {
         let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(room).id_salt("lines"));
         inner.set_clip_rect(room.intersect(ui.clip_rect()));
         let bare = input::space(ui, cx.tool());
+        if cx.in_background() && tab.view() == View::Letter {
+            inner.painter().rect_filled(room, 0.0, page.look.ink.gamma_multiply(0.07));
+        }
         letters::paint(&inner, &page, bare);
         pairs::members(&inner, &page);
         self.level.show(&mut inner, &page);

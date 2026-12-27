@@ -31,6 +31,7 @@
 
 pub use glyphcraft_engine_base::cmd::export_profiles::*;
 
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -143,7 +144,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Export Artwork…",
             ["File", "Export"],
             None,
-            "{glyphs?: [name] (default: every glyph), layer?: id (default: the first master's layer), format: \"svg\"|\"pdf\"|\"png\", directory?: folder, pixelsPerEm?: number (1 to 16384, default 256; PNG pictures and the image parts of PDF and SVG pictures)} write one picture per glyph of the chosen layer, named after the glyph (characters a file name cannot hold become `_`; a dot-separated part that is a reserved device name such as CON or NUL gets a leading `_`; names that differ only in case get a number). A picture replaces an existing file of the same name. A picture spans the advance width and the master's descender to ascender, widened to what it draws; components are drawn, open paths are not. When the layer is a palette or full-color layer, pictures draw the glyph's color layers of that master in color (text color black), with the shadows, inner shadows and pattern images of full-color paths; pictures of any other layer are the outline in black. SVG and PDF are in font units (one point per unit, a PDF scaled down to at most 14400 points a side); an SVG holds fills and linear and radial gradients as paths and gradients, shadows and inner shadows as filters, pattern images as patterns and sweep gradients as images; a PDF holds outlines and one-color fills as vector paths, gradients and the image-only effects as images, in compressed streams. PNG has a transparent background. Glyphs without the layer are skipped and listed; a pattern image that cannot be read is left out and named in warnings. Without a directory the pictures are returned as dataBase64. A failing export writes nothing and leaves replaced files as they were → {format, files: [{glyph, name, bytes, path? | dataBase64?}], skipped: [{glyph, reason}], warnings: [text]}",
+            "{glyphs?: [name] (default: every glyph), layer?: id (default: the first master's layer), format: \"svg\"|\"pdf\"|\"png\", directory?: folder, pixelsPerEm?: number (1 to 16384, default 256; PNG pictures and the image parts of PDF and SVG pictures), check?: bool} write one picture per glyph of the chosen layer, named after the glyph (characters a file name cannot hold become `_`; a dot-separated part that is a reserved device name such as CON or NUL gets a leading `_`; where glyph names of the font differ only in case, the later ones get a number). A picture replaces an existing file of the same name; check: true writes nothing and says which files the export would write and which of them it would replace. A picture spans the advance width and the master's descender to ascender, widened to what it draws; components and strokes are drawn as in the font, open paths without a stroke are not. When the layer is a palette or full-color layer, or none is given and the glyph has some, pictures draw the glyph's color layers of that master in color (text color black), with the shadows, inner shadows and pattern images of full-color paths; pictures of any other layer are the outline in black. SVG and PDF are in font units (one point per unit, a PDF scaled down to at most 14400 points a side); an SVG holds fills and linear and radial gradients as paths and gradients, shadows and inner shadows as filters, pattern images as patterns and sweep gradients as images; a PDF holds outlines and one-color fills as vector paths, gradients and the image-only effects as images, in compressed streams. PNG has a transparent background. Glyphs without the layer, or with nothing drawn, are skipped and listed; a pattern image that cannot be read is left out and named in warnings. Without a directory the pictures are returned as dataBase64. A failing export writes nothing and leaves replaced files as they were → {format, files: [{glyph, name, bytes, path?, replaces? | dataBase64?}] (with check: [{glyph, name, replaces}]), replaced: number of files, skipped: [{glyph, reason}], warnings: [text]}",
             has_doc,
             export_artwork
         ).files(const { &[FileParam::write("directory")] }).writes_files()
@@ -153,7 +154,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Glyph as Image…",
             ["Filter"],
             None,
-            "{glyphs?: [name] (default: every glyph), layer?: id, format: \"svg\"|\"pdf\"|\"png\", directory?: folder, pixelsPerEm?: number} the pictures of glyph.exportArtwork under the Filter menu, with the same parameters, files and result: one picture per glyph, a palette or full-color layer in color with the shadows, inner shadows and pattern images of its paths → {format, files, skipped, warnings}",
+            "{glyphs?: [name] (default: every glyph), layer?: id, format: \"svg\"|\"pdf\"|\"png\", directory?: folder, pixelsPerEm?: number, check?: bool} the pictures of glyph.exportArtwork under the Filter menu, with the same parameters, files and result: one picture per glyph, a palette or full-color layer in color with the shadows, inner shadows and pattern images of its paths → {format, files, replaced, skipped, warnings}",
             has_doc,
             glyph_as_image
         ).files(const { &[FileParam::write("directory")] }).writes_files()
@@ -735,7 +736,9 @@ fn export_with_profiles(s: &mut Session, v: &Value) -> Result<Value> {
                 let doc = docs.get(i).ok_or(EngineError::NoDocument)?;
                 let doc_jobs = jobs.get(k).ok_or(EngineError::NoDocument)?;
                 let mut report = Report { skipped: dropped.get(k).cloned().unwrap_or_default(), ..Report::default() };
-                compile::build(&doc.font, FontSource::of(doc), s.glyph_data_of(doc)?, doc_jobs, &req, &mut sink, &mut report).map_err(|e| {
+                let spaced = super::compile_export::with_space(&doc.font)?;
+                let font = spaced.as_ref().unwrap_or(&doc.font);
+                compile::build(font, FontSource::of(doc), s.glyph_data_of(doc)?, doc_jobs, &req, &mut sink, &mut report).map_err(|e| {
                     match export_check::subject(s, doc, Build::Static { jobs: doc_jobs, req: &req }) {
                         Ok(subject) => export_check::refusal(&[subject], Some(e)),
                         Err(_) => e,
@@ -858,10 +861,12 @@ fn artwork_command(s: &mut Session, v: &Value, id: &'static str) -> Result<Value
         Some(g) => g,
         None => font.glyphs.iter().map(|g| g.name.clone()).collect(),
     };
-    let layer_id = match p.opt_str("layer")? {
+    let chosen_layer = p.opt_str("layer")?;
+    let layer_id = match chosen_layer {
         Some(id) => id.to_string(),
         None => font.default_master()?.id.clone(),
     };
+    let check = p.bool_or("check", false)?;
     let ppem = p.opt_f64("pixelsPerEm")?.unwrap_or(glyphcraft_render::DEFAULT_EM_PIXELS);
     if !(1.0..=MAX_PIXELS_PER_EM).contains(&ppem) {
         return Err(p.bad(format!("`pixelsPerEm` must be from 1 to {MAX_PIXELS_PER_EM}")));
@@ -878,27 +883,40 @@ fn artwork_command(s: &mut Session, v: &Value, id: &'static str) -> Result<Value
         }
     };
     let mut staged = match &directory {
-        Some(dir) => Some(Staged::new(dir.clone())?),
-        None => None,
+        Some(dir) if !check => Some(Staged::new(dir.clone())?),
+        _ => None,
     };
-    let mut names = FileNames::default();
+    let names = file_names(font, format.extension());
     let mut files = Vec::new();
     let mut skipped = Vec::new();
     let mut returned = 0usize;
+    let mut replaced = 0usize;
     for name in &glyphs {
         let Some(glyph) = font.glyph(name) else { continue };
         let Some(layer) = glyph.layers.iter().find(|l| l.id == layer_id) else {
             skipped.push(json!({ "glyph": name, "reason": format!("the glyph has no layer `{layer_id}`") }));
             continue;
         };
-        let bytes = artwork(font, glyph, layer, format, ppem, &mut art).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
-        let file = names.next(name, format.extension());
+        let Some(drawing) = Drawing::of(font, glyph, layer, chosen_layer.is_none(), &mut art).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?
+        else {
+            skipped.push(json!({ "glyph": name, "reason": "nothing is drawn in it" }));
+            continue;
+        };
+        let Some(file) = names.get(name.as_str()) else { continue };
+        let replaces = directory.as_ref().is_some_and(|dir| dir.join(file).exists());
+        replaced += usize::from(replaces);
+        if check {
+            files.push(json!({ "glyph": name, "name": file, "replaces": replaces }));
+            continue;
+        }
+        let bytes = drawing.picture(font, layer, format, ppem).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
         let mut entry = json!({ "glyph": name, "name": file, "bytes": bytes.len() });
         match staged.as_mut() {
             Some(stage) => {
-                let path = stage.put(&file, &bytes)?;
+                let path = stage.put(file, &bytes)?;
                 if let Value::Object(m) = &mut entry {
                     m.insert("path".into(), json!(path.to_string_lossy()));
+                    m.insert("replaces".into(), json!(replaces));
                 }
             }
             None => {
@@ -916,13 +934,31 @@ fn artwork_command(s: &mut Session, v: &Value, id: &'static str) -> Result<Value
         }
         files.push(entry);
     }
-    if files.is_empty() {
-        return Err(p.bad(format!("none of the glyphs has the layer `{layer_id}`")));
+    if files.is_empty() && !check {
+        let undrawn = skipped.iter().any(|s| s.get("reason").and_then(Value::as_str) == Some("nothing is drawn in it"));
+        return Err(p.bad(if undrawn {
+            "nothing is drawn in any of the glyphs".to_string()
+        } else {
+            format!("none of the glyphs has the layer `{layer_id}`")
+        }));
     }
     if let Some(stage) = staged {
         stage.commit()?;
     }
-    Ok(json!({ "format": format.extension(), "files": files, "skipped": skipped, "warnings": art.warnings }))
+    Ok(json!({ "format": format.extension(), "files": files, "replaced": replaced, "skipped": skipped, "warnings": art.warnings }))
+}
+
+/// The picture file of every glyph of `font`, by glyph name. Two names that differ only in case get different files whichever
+/// glyphs are written, so that writing `a` alone never replaces the picture of `A`.
+fn file_names<'a>(font: &'a Font, ext: &str) -> HashMap<&'a str, String> {
+    let mut names = FileNames::default();
+    let mut out = HashMap::with_capacity(font.glyphs.len());
+    for g in font.glyphs.iter() {
+        if let Entry::Vacant(free) = out.entry(g.name.as_str()) {
+            free.insert(names.next(&g.name, ext));
+        }
+    }
+    out
 }
 
 /// File names for pictures: the glyph name with characters a file name cannot hold replaced, a
@@ -998,12 +1034,13 @@ impl ArtSources {
     }
 }
 
-/// The artwork of `glyph` when `layer` is a palette or full-colour layer: the glyph's vector
-/// colour layers of the layer's master with their image-only effects, in black text colour.
-/// `None` for any other layer.
-fn colour_items(font: &Font, glyph: &Glyph, layer: &Layer, art: &mut ArtSources) -> Option<Vec<Item>> {
-    let kind = glyphcraft_color::layers::export_kind(layer)?;
-    if !matches!(kind, ColorLayerKind::Palette(_) | ColorLayerKind::FullColor) {
+/// The artwork of `glyph` in color, when `layer` is a palette or full-colour layer, or whatever it is with `preferred`: the
+/// glyph's vector colour layers of the layer's master with their image-only effects, in black text colour. `None` when the
+/// layer is another one, or the glyph has no colour layers.
+fn colour_items(font: &Font, glyph: &Glyph, layer: &Layer, preferred: bool, art: &mut ArtSources) -> Option<Vec<Item>> {
+    let vector = |kind| matches!(kind, ColorLayerKind::Palette(_) | ColorLayerKind::FullColor);
+    let asked = glyphcraft_color::layers::export_kind(layer).is_some_and(vector);
+    if !asked && !(preferred && glyphcraft_color::layers::color_layers(glyph, &layer.master).into_iter().any(|(_, kind)| vector(kind))) {
         return None;
     }
     let outline = |f: &Font, shapes: &[Shape], master: &str| {
@@ -1019,29 +1056,46 @@ fn colour_items(font: &Font, glyph: &Glyph, layer: &Layer, art: &mut ArtSources)
     artwork::collect(font, glyph, &layer.master, &mut src)
 }
 
-/// One picture of `layer` of `glyph`. A palette or full-colour layer is drawn in colour
-/// ([`colour_items`]); every other layer is its outline in black.
-fn artwork(font: &Font, glyph: &Glyph, layer: &Layer, format: Artwork, ppem: f64, art: &mut ArtSources) -> std::result::Result<Vec<u8>, String> {
-    let outline = glyphcraft_render::layer_outline(font, layer).map_err(|e| e.to_string())?;
-    let outline = glyphcraft_render::closed_contours(&outline);
-    let items = colour_items(font, glyph, layer, art);
-    let content = match &items {
-        Some(items) => artwork::bounds(items),
-        None => (!outline.elements().is_empty()).then(|| outline.bounding_box()),
-    };
-    let frame = frame(font, layer, content)?;
-    let scale = ppem / f64::from(font.units_per_em.max(1));
-    let marks: Vec<Mark> = match &items {
-        Some(items) => items.iter().map(Mark::Item).collect(),
-        None => vec![Mark::Outline(&outline)],
-    };
-    match format {
-        Artwork::Svg => match &items {
-            Some(items) => artwork_svg::svg(items, frame, scale).map(String::into_bytes).map_err(|e| e.to_string()),
-            None => Ok(glyphcraft_io_svg::bez_to_svg(&outline, Some(frame)).into_bytes()),
-        },
-        Artwork::Pdf => pdf(frame, &marks, scale),
-        Artwork::Png => png(&marks, frame, scale),
+/// What a picture shows.
+enum Drawing {
+    /// Colour layers ([`colour_items`]).
+    Color(Vec<Item>),
+    /// An outline in black, strokes as the shapes they have in a font.
+    Black(BezPath),
+}
+
+impl Drawing {
+    /// The drawing of `layer` of `glyph`, in colour when the layer is a colour layer, or the glyph has some and `color` is
+    /// on. `None` when nothing is drawn.
+    fn of(font: &Font, glyph: &Glyph, layer: &Layer, color: bool, art: &mut ArtSources) -> std::result::Result<Option<Self>, String> {
+        if let Some(items) = colour_items(font, glyph, layer, color, art) {
+            return Ok(artwork::bounds(&items).is_some().then_some(Self::Color(items)));
+        }
+        let outline = super::stroke::shown_layer_outline(font, glyph, layer).map_err(|e| e.to_string())?;
+        let outline = glyphcraft_render::closed_contours(&outline);
+        Ok((!outline.elements().is_empty()).then_some(Self::Black(outline)))
+    }
+
+    /// The picture of this drawing of `layer`.
+    fn picture(&self, font: &Font, layer: &Layer, format: Artwork, ppem: f64) -> std::result::Result<Vec<u8>, String> {
+        let content = match self {
+            Self::Color(items) => artwork::bounds(items),
+            Self::Black(outline) => Some(outline.bounding_box()),
+        };
+        let frame = frame(font, layer, content)?;
+        let scale = ppem / f64::from(font.units_per_em.max(1));
+        let marks = || -> Vec<Mark> {
+            match self {
+                Self::Color(items) => items.iter().map(Mark::Item).collect(),
+                Self::Black(outline) => vec![Mark::Outline(outline)],
+            }
+        };
+        match (format, self) {
+            (Artwork::Svg, Self::Color(items)) => artwork_svg::svg(items, frame, scale).map(String::into_bytes).map_err(|e| e.to_string()),
+            (Artwork::Svg, Self::Black(outline)) => Ok(glyphcraft_io_svg::bez_to_svg(outline, Some(frame)).into_bytes()),
+            (Artwork::Pdf, _) => pdf(frame, &marks(), scale),
+            (Artwork::Png, _) => png(&marks(), frame, scale),
+        }
     }
 }
 
