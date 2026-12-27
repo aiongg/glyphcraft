@@ -88,6 +88,21 @@ impl Row {
             .iter()
             .fold((self.start, self.start), |(left, right), letter| (left.min(letter.left()), right.max(letter.left() + letter.advance)))
     }
+
+    /// Where the cursor before the letter `at` of this row stands. Between two directions it stands at the letter that is
+    /// read as the row is, so that no two places of the cursor look the same.
+    pub fn gap(&self, at: usize) -> f64 {
+        let as_row = |letter: &&Letter| letter.edges[0] == letter.edges[1] || letter.right_to_left() == self.right_to_left;
+        let (before, after) = (at.checked_sub(1).and_then(|before| self.letters.get(before)), self.letters.get(at));
+        match (before, after) {
+            (_, Some(after)) if as_row(&after) => after.edges[0],
+            (Some(before), _) if as_row(&before) => before.edges[1],
+            (Some(_), Some(after)) => after.edges[0],
+            (None, _) => self.start,
+            (Some(_), None) if self.right_to_left => self.ends().0,
+            (Some(_), None) => self.ends().1,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -114,23 +129,22 @@ impl Plan {
     /// The gap nearest to a point: before which letter of which line the cursor goes.
     pub fn gap_at(&self, x: f64, y: f64) -> Option<(usize, usize)> {
         let row = self.row_at(y)?;
-        let away = |letter: &Letter| {
-            let [into, out] = letter.edges;
-            (into.min(out) - x).max(x - into.max(out)).max(0.0)
-        };
-        let wide = row.letters.iter().enumerate().filter(|(_, letter)| letter.edges[0] != letter.edges[1]);
-        let Some((at, near)) = wide.min_by(|(_, a), (_, b)| away(a).total_cmp(&away(b))) else {
-            return Some((row.line, row.first.saturating_add(row.letters.len())));
-        };
-        let [into, out] = near.edges;
-        let passed = if (x - into).abs() <= (x - out).abs() {
-            at
-        } else {
-            // Marks without a width stand with the letter before them.
-            let marks = row.letters.iter().skip(at.saturating_add(1)).take_while(|letter| letter.edges[0] == letter.edges[1]).count();
-            at.saturating_add(1).saturating_add(marks)
-        };
-        Some((row.line, row.first.saturating_add(passed)))
+        // Of several at one place the last: marks without a width stay with the letter before them.
+        let near = (0..=row.letters.len()).rev().min_by(|a, b| (row.gap(*a) - x).abs().total_cmp(&(row.gap(*b) - x).abs()))?;
+        Some((row.line, row.first.saturating_add(near)))
+    }
+
+    /// The cursor one step to the right or to the left on the screen; `None` where the tab's own order says it, at the end
+    /// of a row and in a row that is read in one direction.
+    pub fn beside(&self, line: usize, at: usize, right: bool) -> Option<usize> {
+        let (now, row) = self.caret(line, at)?;
+        let wide = || row.letters.iter().filter(|letter| letter.edges[0] != letter.edges[1]);
+        if wide().all(|letter| letter.right_to_left() == row.right_to_left) {
+            return None;
+        }
+        let gaps = (0..=row.letters.len()).rev().map(|gap| (row.first.saturating_add(gap), row.gap(gap)));
+        let ahead = gaps.map(|(gap, x)| (gap, if right { x - now } else { now - x })).filter(|(_, away)| *away > 0.01);
+        ahead.min_by(|(_, a), (_, b)| a.total_cmp(b)).map(|(gap, _)| gap)
     }
 
     /// Whether the letters at a cursor are read from right to left.
@@ -160,12 +174,7 @@ impl Plan {
     /// Where the cursor before the letter `at` of `line` stands: x, and its row.
     pub fn caret(&self, line: usize, at: usize) -> Option<(f64, &Row)> {
         let row = self.rows.iter().rfind(|row| row.line == line && row.first <= at)?;
-        let before = at.saturating_sub(row.first);
-        let x = match row.letters.get(before) {
-            Some(letter) => letter.edges[0],
-            None => row.letters.last().map_or(row.start, |last| last.edges[1]),
-        };
-        Some((x, row))
+        Some((row.gap(at.saturating_sub(row.first)), row))
     }
 }
 
