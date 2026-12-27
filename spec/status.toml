@@ -355,7 +355,7 @@
 "21.2.12" = { window = "complete" }
 "21.2.13" = { window = "complete" }
 "21.2.14" = { window = "complete" }
-"21.2.15" = { window = "mostly", missing = "Window: the submenu in the right-click menu is not seen yet; under + it works" }
+"21.2.15" = { window = "complete" }
 "21.2.16" = { window = "mostly", missing = "A shape has no Hide" }
 "21.2.17" = { window = "complete" }
 "21.2.18" = { window = "mostly", missing = "Larger: several problems cannot be chosen at once" }
