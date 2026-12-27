@@ -1,0 +1,399 @@
+number = 7
+area = "OpenType features"
+intro = "**Feature:** a rule in the font, for example “replace f and i with fi”. Users switch it on in their app."
+
+[[group]]
+number = "7.1"
+title = "Forms of a letter"
+
+[[group.f]]
+id = "7.1.1"
+name = "Add form"
+what = "Small capital, alternate, figure style and others."
+how = ["Right-click the letter › *Add Form* › choose", "Or ⇧⌘G › type the name, such as `a.sc`"]
+when = "v1"
+ref = "Glyphs"
+fix = "In Glyphs, you add most forms by typing their names."
+details = [
+  "The name ending says what the form is: `a.sc`, `a.ss01`, `one.tf`. The character stays with `a`.",
+  "*Alternate* takes the next free set: `a.ss01`, then `a.ss02`.",
+  "A name that no feature uses, such as `a.smcp2`, is said at once, with the likely name. *(ours)*",
+  "Two endings follow the order of the features: `h.sc.ss02`, not `h.ss02.sc`.",
+  "Several selected letters get their forms in one step.",
+  "Accented forms such as `á.sc` build themselves from `a.sc` and the accent.",
+  "*Small Capital* can start from the capital: smaller, with strokes as thick as in small letters. Check the result. *(ours)*",
+  "For a component in a certain place: *For a Place*, with *Left*, *Right*, *Top*, *Bottom*, *Middle*, *Around*. The new form starts as a fitted copy, such as `uni6728.left`. *(ours)*",
+]
+open = [
+  ["What is in a new form at first?", "a copy of the letter, built from the same components."],
+]
+# Left out: Numbered copies (`a.001`), a command for scripts that names copies.
+
+[[group.f]]
+id = "7.1.2"
+name = "Ligature"
+what = "One glyph for several letters."
+how = ["Select the letters in the line › right-click › *Make Ligature*", "Or ⇧⌘G › type `f_i`"]
+when = "v1"
+ref = "Glyphs"
+fix = "In Glyphs, you have to know the name `f_i`."
+details = [
+  "The new glyph starts with its letters side by side.",
+  "Three or more letters work too: `f_f_i`. The longest ligature wins.",
+  "*Standard*, on in apps: `f_f`, `f_i`, `f_l`, `f_f_i`, `f_f_l`, or any name ending `.liga`.",
+  "All others are *Discretionary*, off until the user switches them on.",
+  "Ending `.rlig` or `.hlig`: required or historical. Arabic lam-alef is required by itself.",
+  "`f_i.sc` joins `f.sc` and `i.sc`.",
+  "An accent on one of the letters doesn’t stop the ligature.",
+  "Where the text cursor stops inside it: 7.2.10.",
+]
+open = [
+  ["Should *Make Ligature* put a pair such as T and h into *Standard*?", "yes, by adding `.liga`, and say so. Someone who makes a ligature expects to see it."],
+]
+
+[[group.f]]
+id = "7.1.3"
+name = "Stylistic sets"
+what = "Groups of alternates, with a name users see."
+how = ["Name the glyphs `a.ss01`, `g.ss01`", "Font Info › *Features › ss01* › type the name"]
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Sets `.ss01` to `.ss20`. All glyphs with the same ending switch together.",
+  "Variants of single letters: `.cv01` to `.cv99`.",
+  "Names in several languages, each added with +. *Default* is used where no language fits.",
+  "A set without a name is allowed, and apps show their own, such as *Stylistic Set 1*. *(ours)*",
+  "A name stays when the feature is written again.",
+  "The names are in the exported font. Not every app shows them.",
+]
+
+[[group.f]]
+id = "7.1.4"
+name = "Forms by language"
+what = "For example, another ş for Romanian."
+how = "Add the form with the ending `.loclROM` › *Update*"
+when = "v1"
+ref = "Glyphs"
+fix = "In Glyphs, the line doesn’t show them."
+details = [
+  "The ending is the language code: `.loclROM`, `.loclTRK`, `.loclNLD`.",
+  "To see it: *Features* at the foot of the page › choose the language.",
+  "The line shows the form. *(ours)*",
+  "Several forms for one language switch together.",
+  "Some need no ending, only the glyphs: dotted i in Turkish, comma below in Romanian, l·l in Catalan.",
+  "An unknown language code is said at once. *(ours)*",
+  "Apps use the form only for text marked as that language.",
+]
+
+[[group.f]]
+id = "7.1.5"
+name = "Form by neighbor"
+what = "For example, another f before a question mark."
+how = "Cursor between the letters › right-click › *Use Another Form Here…*"
+when = "v1"
+ref = "ours"
+fix = "In Glyphs, you write the rule by hand."
+details = [
+  "The menu offers the other forms of the two letters beside the cursor.",
+  "Without another form, it offers to add one.",
+  "The rule can be widened: after any of these letters, every letter that has such a form.",
+  "It becomes normal code in `calt`, which apps have on by default. You can edit it.",
+  "The line shows the result at once, everywhere these letters meet.",
+  "⌘Z takes the rule back.",
+]
+
+[[group.f]]
+id = "7.1.6"
+name = "Alternating forms"
+what = "Several forms of a, never the same one twice in a row."
+when = "later"
+ref = "ours"
+fix = "In Glyphs, you write the rules by hand."
+details = [
+  "Font Info › *Features › +* › *Alternates in Turn* › choose the letters and their forms.",
+  "For example, *banana* shows a, a.ss01, a.ss02 in turn.",
+  "The app writes the rules in `calt`. You can edit them.",
+]
+
+[[group.f]]
+id = "7.1.7"
+name = "Fractions and figures"
+what = "1/2 as a fraction; tabular, old-style and small figures."
+how = "Add the forms, such as `one.numr` › *Update*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "**Figure endings:** `.tf` tabular, `.osf` old-style, `.tosf` both, `.lf` lining. Plain figures have none.",
+  "**Small figures:** `.numr` above the fraction bar, `.dnom` below, `.sups` superscript, `.subs` or `.sinf` subscript.",
+  "With `.numr`, `.dnom` and the fraction slash, any 1/2 becomes a fraction. In `2024 1/2`, the year stays.",
+  "Without them, only finished fractions such as ½ are used.",
+  "Small figures can start as smaller, heavier copies of the figures, raised or lowered. *(ours)*",
+  "Tabular figures need one width (6.1.5).",
+  "Signs such as € take the same endings.",
+]
+
+[[group.f]]
+id = "7.1.8"
+name = "Forms by region"
+what = "One table of the forms for all languages of the font."
+how = ["Font Info › *Features › Languages*", "One version: Font Info › *Exports › +* › choose the language"]
+when = "v1"
+ref = "ours"
+details = [
+  "It shows which languages share a form, which have their own, and which are still missing.",
+  "Example: the same character drawn differently for Taiwan, Japan and China.",
+  "Export a version in which the forms of one language are the normal ones.",
+]
+
+[[group]]
+number = "7.2"
+title = "Rules"
+
+[[group.f]]
+id = "7.2.1"
+name = "Generate features"
+what = "The rules are written from the glyph names."
+how = "Font Info › *Features › Update*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "**Letter forms:** `.sc` `.smcp` `.c2sc` small capitals; `.pc` `.c2pc` petite capitals; `.ss01`–`.ss20`, `.cv01`–`.cv99`, `.swsh`, `.titl`, `.hist`, `.ornm`",
+  "**Capitals:** `.case` gives forms for text in capitals",
+  "**Figures:** the endings in 7.1.7; `oneovertwo` and similar make fractions; `ordfeminine`, `ordmasculine` make ordinals",
+  "**Ligatures:** names with `_` (7.1.2); `.liga`, `.dlig`, `.rlig`, `.hlig`",
+  "**Languages:** `.loclXXX`, and the glyphs listed in 7.1.4; the list of scripts and languages",
+  "**Arabic and similar:** `.init`, `.medi`, `.fina` by place in the word; lam-alef ligatures",
+  "**Indian and Southeast Asian scripts:** half forms, conjuncts, reph, vowel signs and more, from the glyph names",
+  "**Asian widths and kana:** `.full`, `.half`, `.thirdwidth`, `.quartwidth`, `.proportional`, `.hori`, `.ruby`, `.hojo`, `.vert` for vertical text",
+  "**Dotless i and j:** used by themselves under an accent above, once `idotless` and `jdotless` exist",
+  "**All alternates:** `aalt` collects the other features for apps with a glyph list",
+  "**Written at export, not listed:** kerning; accents and marks from anchors; joined writing from `entry` and `exit`; ligature cursor from `caret` anchors",
+  "**Only by hand under +:** capital spacing (`cpsp`); then the app can write it",
+  "*Update* rewrites the app’s features and adds new ones. Your own code stays.",
+  "A small triangle at *Features* and at *Update*: glyphs were added, renamed or deleted since the last update. Point at it to see which. *(ours)*",
+  "Until you update, the line and the exported font use the old rules. The Export window says so, with an *Update* button. *(ours)*",
+]
+# Left out: `salt` as a copy of `ss01` (Glyphs did not write it); choice of how generated features merge with your code; size feature setting.
+
+[[group.f]]
+id = "7.2.2"
+name = "Try features"
+what = "See the effect in your line of text."
+how = "*Features* at the foot of the page › tick"
+when = "v1"
+ref = "Glyphs"
+fix = "In Glyphs, some features show only in another window."
+details = [
+  "The list shows the features the font has, stylistic sets with their names, then languages.",
+  "Several can be ticked. The dash at the top switches all off.",
+  "The button shows what is on.",
+  "All of it shows in the line: ligatures, spacing, marks, languages. *(ours)*",
+  "Changes to your code show without a *Compile* button. *(ours)*",
+  "With a letter replaced, you edit the form you see.",
+  "It changes only the view, not the font.",
+]
+open = [
+  ["Which features are on at the start?", "those that apps switch on by themselves, such as ligatures, `calt`, kerning and marks."],
+]
+
+[[group.f]]
+id = "7.2.3"
+name = "Write feature code"
+what = "For everything the names don’t cover."
+how = ["Font Info › *Features › +* › choose the feature", "Type the code. Names are completed"]
+when = "v1"
+ref = "Glyphs"
+details = [
+  "The whole published feature-file syntax works, including all tables and variable values.",
+  "Not supported: deleting a glyph in a reverse substitution (`rsub … by NULL`).",
+  "**Extra:** `delete f;` removes a glyph; `standalone lookup` runs only when called; `language CAT ESP;` takes several",
+  "**Extra:** `sub @A by @B @C;` pairs classes by position; `lookupflag;` clears all; `};` may end a lookup without its name",
+  "**Extra:** `#ifdef VARIABLE` and `#ifndef VARIABLE` for variable or static fonts only",
+  "**Extra:** `pos a 8 (wght:700) 14;` gives another value in bold, also in static styles *(ours)*",
+  "**Values from glyphs:** `${comma:RSB*3}` reads a sidebearing, width or anchor, for the style being exported",
+  "**Order:** *Prefix* for code outside features, then classes, then features. Drag features to reorder; the order counts.",
+  "**Completion:** glyph, class and lookup names, while you type",
+  "**Editor:** colors; find and replace in one or all; ⌘/ comments out; ⌥-click a name shows the glyph",
+  "**Also:** ready-made snippets and your own; a note per feature; switch a feature off without deleting; link to its official description",
+]
+open = [
+  ["Should renaming a glyph or class also rename it in your code?", "yes, and ⌘Z takes both back."],
+]
+# Left out: The single statements of the published syntax (about 200 rows); converting and printing commands for scripts.
+
+[[group.f]]
+id = "7.2.4"
+name = "Show code errors"
+what = "At the line, with the reason."
+how = "Shown while you type"
+when = "v1"
+ref = "Glyphs"
+fix = "Glyphs shows some errors only after *Compile*."
+details = [
+  "A red line under the word, with a short message. The feature’s name is marked too.",
+  "Unknown glyph or class: the nearest name is offered, with a *Fix* button.",
+  "A yellow sign warns without stopping, for example an empty class or a rule that can never apply.",
+  "The message goes as soon as the code is right. *(ours)*",
+  "A sign at *Features* at the foot shows that there is an error somewhere.",
+  "With an error, export stops and names the feature and line.",
+]
+open = [
+  ["While the code has an error, what does the line show?", "the features from the last code without errors, with the sign."],
+]
+
+[[group.f]]
+id = "7.2.5"
+name = "Generated or own code"
+what = "Switch one feature between the two."
+how = "Font Info › *Features* › sign beside the feature"
+when = "v1"
+ref = "Glyphs"
+fix = "In Glyphs, your own code is lost without a question."
+details = [
+  "A sign marks the features the app writes. Their code can be read, not typed into.",
+  "Switched to your own: the code stays as it is, ready to edit. *Update* leaves it alone.",
+  "Switched back: the app asks before it replaces your code. ⌘Z brings it back.",
+  "Some features, such as a new `kern` or `calt`, start empty and are yours.",
+  "To add to kerning or marks, make that feature and put `# Automatic Code` where the app’s rules belong.",
+  "Without that line, your `kern` comes first; your `mark` replaces the app’s.",
+]
+
+[[group.f]]
+id = "7.2.6"
+name = "Glyph classes"
+what = "A name for a group of glyphs, or a rule such as “all small capitals”."
+how = "Font Info › *Features › Classes › +*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Type glyph names with spaces. Names are completed. In code: `@name`.",
+  "Ready-made: all glyphs, letters, capitals, small letters, combining accents, Arabic and Devanagari sets.",
+  "A rule such as `$[name endswith \".sc\"]` follows the font: new glyphs join by themselves.",
+  "**Rules can ask for:** name, script, category, capital or small, direction, color, tags, note, width, anchors",
+  "**Joined with:** `AND`, `OR`, `NOT`, brackets; rules and typed names can be mixed",
+  "⌥-click a rule shows its glyphs. *(ours)*",
+  "A rule that matches nothing: a yellow warning.",
+  "Kerning groups are separate, and can be used in code (6.2.2).",
+]
+# Left out: Comparing numbers of layers and code points.
+
+[[group.f]]
+id = "7.2.7"
+name = "Import and export code"
+what = "Feature code from or to a file."
+how = "Font Info › *Features* › right-click › *Import…* or *Export…*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Import reads `.fea` files. Features, classes and the rest arrive as your own code.",
+  "If a name exists already: *Replace*, *Keep Both* or *Cancel*. *(ours)*",
+  "What could not be read is listed. *(ours)*",
+  "Files named in `include(…)` are looked for beside the font file.",
+  "Export writes all features that are on, with their classes, for the master you see.",
+  "Kerning can be written to the file too.",
+]
+open = [
+  ["What happens to the pairs of an imported `kern` feature?", "offer to take them into the *Kerning* panel; otherwise keep them as code."],
+]
+# Left out: Converting VOLT and FontDame files (command line).
+
+[[group.f]]
+id = "7.2.8"
+name = "Number values"
+what = "A number per master, for use in the code."
+when = "later"
+ref = "Glyphs"
+details = [
+  "Font Info › *Masters › Number Values › +* gives a name; each master has its own value.",
+  "In code: `$padding`, or sums such as `${padding*2}`.",
+  "Instances get the value in between; a variable font varies it.",
+  "⌥-click shows the current value.",
+  "An unknown name is an error at its line.",
+]
+
+[[group.f]]
+id = "7.2.9"
+name = "Explain replacement"
+what = "Why does this letter look different here?"
+when = "later"
+ref = "ours"
+fix = "In Glyphs, we saw nothing like it."
+details = [
+  "Right-click the letter in the line: the features and rules that changed it, in order.",
+  "Click one to open its code.",
+]
+
+[[group.f]]
+id = "7.2.10"
+name = "Cursor in ligature"
+what = "Set where the text cursor stops inside a ligature."
+how = "*Glyph › Set Anchors* (⌘U) › drag the anchor `caret_1`"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "*Set Anchors* adds one caret fewer than the letters: `f_f_i` has two.",
+  "Only the left to right position counts; in vertical text `vcaret_1`, the height.",
+  "Each master has its own positions.",
+  "Without them, apps decide the places themselves, often in equal steps.",
+]
+
+[[group.f]]
+id = "7.2.11"
+name = "Emoji and variant sequences"
+what = "A character plus a selector shows another glyph."
+when = "later"
+ref = "OpenType"
+details = [
+  "Font Info › *Font › Variation Sequences › +*: character, selector, glyph.",
+  "A glyph name ending such as `.uv017` does the same.",
+  "For emoji and for variants of Chinese characters.",
+]
+
+[[group.f]]
+id = "7.2.12"
+name = "Make feature permanent"
+what = "A stylistic set becomes the default, for apps without features."
+when = "later"
+ref = "command line tools"
+details = [
+  "Choose features for an export: their glyphs take over the characters.",
+  "Only one glyph for one character. Ligatures and rules that depend on neighbors can’t be made permanent.",
+  "You see how many characters change. Your font stays as it is.",
+  "Give the result another family name, so both can be installed.",
+]
+
+[[group.f]]
+id = "7.2.13"
+name = "Math fonts"
+what = "Large brackets, roots and other parts of formulas."
+when = "later"
+ref = "OpenType"
+details = [
+  "Values for the whole font, such as the height of the fraction bar.",
+  "Per glyph: italic correction and where an accent sits.",
+  "Larger sizes of a bracket, and parts that build one of any height.",
+]
+
+[[group.f]]
+id = "7.2.14"
+name = "Optical margins"
+what = "Punctuation hangs over the edge of the text."
+when = "later"
+ref = "OpenType"
+details = [
+  "One value for the left and one for the right edge, per master.",
+  "Guides named `ol` and `or` set another value in one glyph.",
+  "Only apps that support it use it.",
+]
+
+[[group.f]]
+id = "7.2.15"
+name = "Baselines of scripts"
+what = "Align Latin with Chinese or Hindi in one line."
+when = "later"
+ref = "OpenType"
+details = [
+  "For each script: where its baseline lies, also for vertical text.",
+  "Highest and lowest reach per script and language.",
+  "Can also be written in code (`table BASE`).",
+]

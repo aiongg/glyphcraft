@@ -12,8 +12,8 @@
 //! exceptions are [`Tag`] and [`GlyphId16`]: they come from `font-types`, which both
 //! `write-fonts` versions share, so they are the workspace's types too.
 //!
-//! Rows: `compile.featureCompilation`, `compile.expandFeatureIncludes`, `compile.layoutPacking`,
-//! the `fea.*` rows of `spec/inventory/12b-feature-language.toml` (M8.2); the output side of
+//! Covers `compile.featureCompilation`, `compile.expandFeatureIncludes`, `compile.layoutPacking`,
+//! `fea.*` (M8.2); the output side of
 //! `fea.table.*`, `compile.nameFeaOverrides` and `compile.feaTableOverrides` (M8.8).
 //!
 //! Contract:

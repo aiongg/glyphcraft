@@ -1,5 +1,5 @@
-//! Detect Composites and Detect Component, on `glyphcraft_pathops::matcher` (M13.15). Rows:
-//! `font.detectComposites`, `path.detectComponent` (`spec/inventory/90-secondary.toml`).
+//! Detect Composites and Detect Component, on `glyphcraft_pathops::matcher` (M13.15). Commands:
+//! `font.detectComposites`, `path.detectComponent`.
 //!
 //! A base glyph is one whose layer (the same layer id as the target's) holds closed paths and no
 //! components, and no corner components or other attachments, which draw more than the paths. Its

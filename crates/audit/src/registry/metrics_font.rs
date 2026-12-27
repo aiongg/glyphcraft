@@ -41,7 +41,7 @@ const SYNC_VERTICAL: Option<FixSpec> = Some(FixSpec {
     description: "Recompute the typo, hhea and win vertical metrics from one scheme.",
 });
 
-/// The font-wide metrics checks, in the order of the inventory.
+/// The font-wide metrics checks, in a fixed order.
 pub(super) const CHECKS: &[CheckSpec] = &[
     CheckSpec {
         id: "check.metrics.unitsPerEm",

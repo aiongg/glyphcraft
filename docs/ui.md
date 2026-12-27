@@ -375,8 +375,7 @@ fn fields(_: &glyphcraft_engine::Session) -> Vec<Field> {
 }
 ```
 
-Then add `mod kerning_questions;` and one line to `dialogs::SPECS`. The spec's `id` is its row in
-`spec/inventory`.
+Then add `mod kerning_questions;` and one line to `dialogs::SPECS`. The spec's `id` is the dialog's id.
 
 | Part | Choices |
 |---|---|

@@ -2,8 +2,7 @@
 //! over the font's axes (external ranges and their maps), the variable layout's masters and the
 //! masters' number values.
 //!
-//! Rows: the `fea.var.*` rows of `spec/inventory/12b-feature-language.toml`,
-//! `token.numberValue.variable`.
+//! Covers `fea.var.*` and `token.numberValue.variable`.
 //!
 //! Values over the masters' locations resolve through the layout's own model, so the code's
 //! variable values and the generated kerning and marks get the same rounding and share one

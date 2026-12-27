@@ -4,7 +4,8 @@
 //! against the engine's command registry, and writes `docs/panels.md`: per panel the queries it reads
 //! with the first sentence of each one's parameters doc, the commands it runs and the events after
 //! which it re-reads, then the queries no panel reads. It also scans each panel's window modules for
-//! engine ids written as string literals and warns about those the panel does not list. Not part of
+//! engine ids written as string literals and warns about those the panel does not list, and compares
+//! the window's own command tables with the engine's table of window commands. Not part of
 //! `ci`: the modules belong to the egui window, which is being replaced.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -328,6 +329,31 @@ pub fn render(panels: &[Panel], specs: &[Spec]) -> String {
     out
 }
 
+/// Window commands that belong to the window's own docking, which `glyphcraft_engine::window_commands` leaves out.
+const DOCK_COMMANDS: &[&str] = &["window.togglePanel", "window.resetLayout"];
+
+/// One line per difference between the window's own command tables and the engine's table of window commands.
+fn window_table_drift() -> Vec<String> {
+    use glyphcraft_engine::window_commands::{WINDOW_COMMANDS, find};
+    use glyphcraft_ui::shell::commands::{MODULES, shown_shortcut};
+    let own = || MODULES.iter().flat_map(|m| m.commands.iter());
+    let mut out = Vec::new();
+    for c in own().filter(|c| !DOCK_COMMANDS.contains(&c.id)) {
+        let Some(row) = find(c.id) else {
+            out.push(format!("{}: not in the engine's table", c.id));
+            continue;
+        };
+        if (row.label, row.menu, row.shortcut) != (c.label, c.menu, shown_shortcut(c)) {
+            out.push(format!("{}: another label, menu or shortcut in the engine's table", c.id));
+        }
+        if row.params != c.params {
+            out.push(format!("{}: another params doc in the engine's table", c.id));
+        }
+    }
+    out.extend(WINDOW_COMMANDS.iter().filter(|row| !own().any(|c| c.id == row.id)).map(|row| format!("{}: not a window command", row.id)));
+    out
+}
+
 pub fn run(root: &Path, check_only: bool) -> Result<(), String> {
     let text = std::fs::read_to_string(root.join(SPEC)).map_err(|e| format!("{SPEC}: {e}"))?;
     let panels = parse(&text).map_err(|errors| {
@@ -347,6 +373,16 @@ pub fn run(root: &Path, check_only: bool) -> Result<(), String> {
             eprintln!("  {e}");
         }
         return Err(format!("{} problem(s) in {SPEC}", errors.len()));
+    }
+    let drift = window_table_drift();
+    if !drift.is_empty() {
+        for d in &drift {
+            eprintln!("  {d}");
+        }
+        return Err(format!(
+            "{} window command(s) differ between crates/ui and crates/engine/src/window_commands/table.rs: change one so they agree",
+            drift.len()
+        ));
     }
     let doc = render(&panels, &specs);
     let path = root.join(OUT);

@@ -817,8 +817,7 @@ one pass later, so such a layout is made twice. Limits: 40 texts, 10,000 letters
 
 Tools change the font only with commands that exist: Space `spacing.*` through `edit::space::links` (`shift`, `follow`,
 `hold`, `hold_width`, `release`); Kern `kerning.setPair`, `setPairs`, `removePair`, `deletePairs`, `removeException` and
-`autoKern` through `edit::kern::values` and `edit::kern::groups`; drawing what the toolbox sends. New shell commands, with their rows in
-`spec/inventory/19-places-edit.toml`: `canvas.tool`, `canvas.newText`, `canvas.setText`, `canvas.moveText`,
+`autoKern` through `edit::kern::values` and `edit::kern::groups`; drawing what the toolbox sends. New shell commands: `canvas.tool`, `canvas.newText`, `canvas.setText`, `canvas.moveText`,
 `canvas.removeText`, `canvas.offer`, `canvas.keep`, `canvas.close`. `places.go` takes `edit` with `tool`, `glyph`, `side`
 and `pair`.
 

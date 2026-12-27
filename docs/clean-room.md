@@ -59,8 +59,7 @@ this:
 
 - Only on **synthetic fonts made for the purpose** (in GlyphCraft, or by hand). Never open a
   commercial font, a client's font, or the app's own example files to study them.
-- Record **what happened**, in our own words, in the behaviour note (`docs/spec/…`), and set the
-  inventory row's `status` to `observed`.
+- Record **what happened**, in our own words, in the behaviour note (`docs/spec/…`), marked as observed.
 - Screenshots are working material: they stay under the git-ignored `plan/local/`, are never
   committed, published or used as assets, and nothing is traced or redrawn from them.
 - Compare **results**, not internals: export from the reference and from GlyphCraft, compare the
@@ -79,10 +78,9 @@ table above), and the same limits apply to it as to any documentation:
   or images from the video. Every sentence we write about it is our own.
 - Agents do not watch video. The owner watches and reports; the agent records the facts in our own
   words in the behaviour note.
-- A row the video confirms gets `status = "observed"` (decision D13). Its `notes` name the video:
-  title, channel, URL and the time in the video where the behaviour shows. When the video shows
-  only part of what the row states, the row keeps its status and `notes` says which part the video
-  confirms.
+- A behaviour the video confirms counts as observed (decision D13). The behaviour note names the
+  video: title, channel, URL and the time in the video where the behaviour shows. When the video
+  shows only part of it, the note says which part the video confirms.
 
 ## Assets and data
 
@@ -133,7 +131,6 @@ dependency in `Cargo.toml`, as the sibling apps do.
 
 - A new source goes into [`references.md`](references.md) with its licence and what it was used for.
 - Ported code carries a header naming the project, the file, the commit and the licence.
-- A behaviour that rests on recollection is marked `status = "memory"` in its row; a design of our
-  own, `inferred`. Neither is a fact about the reference until someone checks it.
+- A behaviour note says when a behaviour rests on recollection or is a design of our own. Neither is a fact about the reference until someone checks it.
 - If you find you have seen something you should not have, say so in `docs/status.md`, do not
   work on that feature, and let the owner decide who does.

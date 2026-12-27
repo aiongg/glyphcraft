@@ -1,0 +1,321 @@
+number = 9
+area = "Masters and axes"
+intro = "**Axis:** a direction of change, such as weight. **Master:** a style you draw. **Instance:** a style calculated between masters."
+
+[[group]]
+number = "9.1"
+title = "Axes, masters, instances"
+
+[[group.f]]
+id = "9.1.1"
+name = "Add axis"
+what = "Weight, width, or your own."
+how = "Font Info › *Font › Axes › +*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "The list offers *Weight*, *Width*, *Optical size*, *Italic*, *Slant*, *Grade* and more, each with its tag filled in.",
+  "Your own axis: type a name and a tag of four capital letters, such as `SOFT`.",
+  "Every master gets the usual number for the new axis, such as 400 for weight. *(ours)*",
+  "Any numbers work, for example stem widths.",
+  "A name or tag that another axis has is refused.",
+  "Drag rows to change the order of the axes.",
+  "− removes an axis without asking. The masters stay, and ⌘Z brings it back.",
+  "For an axis drawn in only a few letters, without a full master: *Font Info › Font › + › Virtual Master*.",
+]
+open = [
+  ["What happens to drawings between masters and switch shapes when their axis is removed?", "they stay as kept versions, and a message names the letters."],
+]
+# Left out: reordering by script, renaming side effects in export settings, adding a master and an axis in one command
+
+[[group.f]]
+id = "9.1.2"
+name = "Add master"
+what = "Usually a copy of an existing one."
+how = ["Font Info › *Masters › + › Duplicate Master*", "Type name and number"]
+when = "v1"
+ref = "Glyphs"
+fix = "In Glyphs, both masters then have the same name."
+details = [
+  "*Duplicate Master* copies drawings, widths, heights and kerning. The copy is selected, ready for its name. *(ours)*",
+  "*Add Master* makes an empty one. Its letters get red corners until you draw them.",
+  "*Instance as Master* starts a master from an instance, so nothing changes until you edit it.",
+  "Each master has a number for every axis. A second field, what users see, follows it until you type there.",
+  "Two masters at the same place: a message at the number. *(ours)*",
+  "The name is only for you. The exported fonts take their names from the instances.",
+  "Each master has its own heights, stems and kerning. The icon is a small `n` or one of your glyphs.",
+  "Drag to reorder. ⌘1, ⌘2 and the master buttons follow.",
+  "Several selected: fields that differ show *Multiple Values*. What you type counts for all of them.",
+  "− removes a master with its drawings and kerning. ⌘Z brings it back. The last one can’t be removed.",
+]
+# Left out: master colors and canvas colors per master, the *Add Masters…* sheet, the new-master default name; changing the numbers of many masters by a table or a factor
+
+[[group.f]]
+id = "9.1.3"
+name = "Master from other font"
+what = "Use two finished fonts as Light and Bold."
+how = "Font Info › *Masters › + › Add Other Font*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "The list shows the masters of every open font, so open the other font first.",
+  "The master arrives with its name, numbers, drawings, heights and kerning.",
+  "Font name, features and other Font Info stay those of this font.",
+  "A letter the other font lacks stays empty in this master and gets a red corner. The app names these letters. *(ours)*",
+  "The two fonts rarely match at once: see *Fix compatibility*.",
+]
+open = [
+  ["What happens to letters that only the other font has?", "they are listed by name, and you can tick them to add them."],
+  ["What if the two fonts have different units per em?", "the new master is scaled to this font, and a message says so."],
+]
+# Left out: merging fonts from their weight classes, blending two fonts into a new one, linked masters that stay in the other file
+
+[[group.f]]
+id = "9.1.4"
+name = "Add instances"
+what = "Calculated styles, such as Medium."
+how = "Font Info › *Exports › +*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "*Add Instance for Each Master* skips places that already have one.",
+  "*Add Instances…* makes a number of evenly spaced instances per axis.",
+  "A new instance starts at the first master’s numbers. Glyphs puts it at 0, even outside the masters. *(ours)*",
+  "Set style name, weight class (1 to 1000), width class (1 to 9) and a number for each axis.",
+  "The classes tell other apps how to sort instances. They don’t change the shapes.",
+  "A number outside the masters is calculated beyond them, and a message says so. *(ours)*",
+  "A wrong entry, such as letters in a number field: a message, and the old value stays.",
+  "The small `n` in the list shows each instance and changes at once.",
+  "*Active* off: the instance stays in the list and isn’t exported.",
+  "Each active instance becomes one font file, and a named style in the variable font.",
+  "*Even Stems* in *Add Instances…*: the stem of n grows by the same number of units from style to style.",
+]
+open = [
+  ["What if two instances have the same style name?", "a message at the name, and export never writes one file over another."],
+  ["What does export write for a font without instances?", "one file of the first master, and the Export window says so."],
+]
+# Left out: manual mixing factors, interpolation of single letters or y only at other weights, ignoring instances outside the masters, static font type setting, instance preview text
+
+[[group.f]]
+id = "9.1.5"
+name = "Instance as font"
+what = "Open an instance as a font you can edit."
+how = "*Font › Generate Instances…*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Each chosen instance opens as a new, unsaved font with one master.",
+  "It has the calculated drawings, widths, heights and kerning, and the features.",
+  "Your font stays as it is. Later changes in one don’t reach the other.",
+  "A letter that doesn’t match between the masters is empty there. The app names these letters first.",
+]
+open = [
+  ["Should the app ask which instances to open?", "yes, a list with all active ones ticked. Glyphs opens them all without asking."],
+]
+# Left out: saving into a folder straight from the command
+
+[[group.f]]
+id = "9.1.6"
+name = "Axis mapping"
+what = "Even out the steps between styles."
+how = "Font Info › *Font › Axis Mappings…*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "For each axis, pairs of numbers: yours, and the one users see.",
+  "A graph shows the pairs. Click the line to add a point, drag a point to move it.",
+  "Arrow keys move the selected point, with ⇧ by 10.",
+  "Without a mapping, both numbers are the same.",
+  "A point that makes the line go up and then down is refused.",
+  "It changes what a number on the variable font’s axis gives. Your masters and drawings stay.",
+  "One axis can’t depend on another.",
+  "A variable font export can have a mapping of its own.",
+]
+# Left out: mappings across several axes, commands that measure or plot a finished variable font
+
+[[group.f]]
+id = "9.1.7"
+name = "Hidden axis"
+what = "An axis for your work only, not in the font."
+how = "Font Info › *Font* › axis › *Hidden*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "You still draw, preview and calculate instances with it.",
+  "The variable font keeps the axis but marks it hidden, so other apps show no slider for it.",
+]
+
+[[group]]
+number = "9.2"
+title = "Working with masters"
+
+[[group.f]]
+id = "9.2.1"
+name = "Switch master"
+what = "See the same letters in another master."
+how = "⌘1, ⌘2, or the buttons beside the font name"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "⌘1 to ⌘9 follow the order of the masters in Font Info. From six masters on, the buttons become one menu.",
+  "Letter, cursor, zoom and selection stay.",
+  "The line you work in changes. Other lines keep theirs, so Regular and Bold can stand below each other.",
+  "A click on a master in *Layers* changes only the letter you are editing.",
+  "*Edit › Show All Masters* puts the letter into the line once for each master.",
+]
+open = [
+  ["Does ⌘1 change the whole line or only the letter being edited?", "the whole line."],
+]
+# Left out: per-master canvas colors
+
+[[group.f]]
+id = "9.2.2"
+name = "See styles between"
+what = "A slider for each axis."
+how = "Eye at the foot › slider"
+when = "v1"
+ref = "Glyphs"
+fix = "In Glyphs, the sliders are in separate windows."
+details = [
+  "The strip shows the finished letters and follows while you draw. The drawing above stays in its master.",
+  "The sliders run between the outermost masters.",
+  "The menu in the strip jumps to an instance. *Show All Instances* shows them side by side.",
+  "The *Preview* panel shows the same.",
+  "A font without an axis has no sliders.",
+]
+open = [
+  ["What does the strip show for a letter that doesn’t match?", "the drawing of the current master, marked red."],
+]
+# Left out: animating an axis, bars showing how much each master counts, editing on the calculated outline
+
+[[group.f]]
+id = "9.2.3"
+name = "Show incompatible letters"
+what = "See what doesn’t match between the masters."
+how = "Red corner in the Glyphs view; message at the letter"
+when = "v1"
+ref = "Glyphs"
+fix = "Glyphs marks the letter but gives no reason."
+details = [
+  "Compared: number and order of shapes, nodes, lines against curves, open or closed, components, anchor names.",
+  "A red bar stands over the letter and one sentence below it: `Extra Light has 2 shapes, Regular 1`.",
+  "It goes away as soon as the masters match.",
+  "In the Glyphs view, a filter *Incompatible* lists these letters with their number.",
+  "Drawings between masters must match too. Switch shapes only have to match each other.",
+  "In a calculated instance such a letter would be empty. The Export window names it first. *(ours)*",
+]
+open = [
+  ["Should masters that no instance or variable font mixes be compared?", "no, so fonts whose masters differ on purpose stay unmarked."],
+]
+# Left out: index numbers on every node, a scoring tolerance for matches
+
+[[group.f]]
+id = "9.2.4"
+name = "Fix compatibility"
+what = "Bring paths and start nodes into the same order."
+how = ["*View › Show Master Compatibility*", "*Glyph › Reorder Shapes* › drag a shape"]
+when = "v1"
+ref = "Glyphs"
+details = [
+  "The other master stands pale beside yours. Lines join the start nodes, numbered in shape order, and the anchors.",
+  "Green segments match, red ones don’t. Yellow ones match but differ much in angle, often a missing node.",
+  "Try first: ⌥⌘⇧R, *Correct Path Direction* for all masters. It sets direction, start nodes and shape order.",
+  "One start node by hand: right-click a node › *Make Node First*.",
+  "Order by hand: a column per master, drag a shape up or down. Components count too.",
+  "A missing or extra node is yours to add or delete. The app never does that itself.",
+  "A node added with ⌥-click on the outline goes into all masters.",
+  "A node that is smooth in all masters can make a corner between them. *Checks* finds it. Right-click it › *Smooth Between Masters*.",
+]
+# Left out: dragging the joining lines to swap shapes (Glyphs doesn’t allow it)
+
+[[group.f]]
+id = "9.2.5"
+name = "Drawing between masters"
+what = "Correct one letter at one place, for example at 500."
+how = "*Layers › + › Between Masters* › type the number"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "*Layers* shows it as a row under the master, named by its number, such as `{500}`.",
+  "It starts as the shape calculated there, so nothing changes until you edit it. *(ours)*",
+  "It counts for this letter only, in instances and in the variable font.",
+  "It needs the same shapes and nodes as the masters.",
+  "Several axes: one field each. An empty field takes the master’s number.",
+  "A number outside the masters, or the place of another drawing, is refused.",
+  "Double-click `{500}` to change the number.",
+  "An accented letter follows its parts, also between the masters.",
+  "In the variable font, letters that use such a component may be written as plain outlines.",
+]
+# Left out: switching a drawing off without deleting it, a list of all drawings per letter with their share
+
+[[group.f]]
+id = "9.2.6"
+name = "Switch shape"
+what = "Another drawing from a certain weight on, for example for $."
+how = "*Layers › + › Switch Shape* › type the number"
+when = "v1"
+ref = "Glyphs"
+fix = "In Glyphs, you add it in every master by hand."
+details = [
+  "Type where it starts, where it ends, or both, per axis. The limits belong to the range.",
+  "Each master gets the new drawing, starting as a copy of its own.",
+  "The new drawings only have to match each other, so a $ can lose its stroke.",
+  "The row in *Layers* shows the range, such as `[600‹wg]`. Double-click it to change it.",
+  "Instances in the range use the new drawing.",
+  "In the variable font the switch happens by itself, as an extra glyph. You write no feature code.",
+  "The feature that switches is `rvrn`; another can be set in Font Info.",
+  "One drawing can have a range and a number between masters at once.",
+]
+open = [
+  ["What if two ranges of one letter overlap?", "a message at the letter, and the narrower range counts."],
+]
+# Left out: conditions written by hand in feature code (belongs to OpenType features), giving the range to a master’s own drawing
+
+[[group.f]]
+id = "9.2.7"
+name = "Copy from master"
+what = "Start a letter from its drawing in another master."
+how = "*Layers* › right-click the master › *Copy to This Master*"
+when = "v1"
+ref = "ours"
+details = [
+  "It replaces the shapes and components of the master you see. ⌘Z brings the old drawing back.",
+  "With several letters selected, each takes its own drawing.",
+  "A letter without a drawing in that master is left as it is and named.",
+  "Also: replace a drawing with the shape calculated from the other masters.",
+]
+open = [
+  ["Do width and anchors come along?", "yes, the whole drawing with width and anchors."],
+]
+# Left out: adding to the target instead of replacing, making single letters bolder by calculating beyond a master
+
+[[group.f]]
+id = "9.2.8"
+name = "Italic from upright"
+what = "A slanted start with corrected curves."
+how = ["Font Info › *Masters* › duplicate Regular › angle `10`", "Select all letters › *Filter › Slanter*", "Correct letter by letter"]
+when = "v1"
+ref = "Glyphs"
+details = [
+  "A positive angle leans to the right.",
+  "With an angle set, sidebearings are measured along the slant.",
+  "The Slanter changes the master you see.",
+  "Anchors move with the slant. Accents in composite letters follow and aren’t slanted twice.",
+  "Forms that differ in italic, such as a one-story a, you draw yourself.",
+  "For Regular and Italic to belong together: *Font Info › Exports › Italic of*.",
+]
+# Left out: the cursive setting of the Slanter (belongs to Slant for italic)
+
+[[group.f]]
+id = "9.2.9"
+name = "Curved paths between masters"
+what = "Nodes move on an arc instead of a straight line."
+when = "later"
+ref = "Glyphs"
+details = [
+  "Per node: through one extra point, shaped by two handles, or turning around a center.",
+  "A small graph shows how fast the node moves along the way.",
+  "Only for this letter. It counts in instances and in the variable font.",
+  "*Linear* or ⌫ makes the path straight again.",
+]
+# Left out: rotation direction, axis menu and node colors of the tool

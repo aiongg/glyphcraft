@@ -1,6 +1,5 @@
 //! AFM (Adobe Font Metrics, Adobe Technical Note 5004): one master's widths, bounding boxes and
-//! kerning as flat glyph pairs, for exchange with other font editors. Row `afm` in
-//! `spec/inventory/30-formats.toml`.
+//! kerning as flat glyph pairs, for exchange with other font editors. Format id: `afm`.
 //!
 //! The format cannot hold kerning groups or metrics keys. [`from_master`] expands every stored
 //! pair of a master to the glyph pairs it covers and writes each with the value that applies to

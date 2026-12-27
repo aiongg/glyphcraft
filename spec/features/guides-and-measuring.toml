@@ -1,0 +1,223 @@
+number = 3
+area = "Guides and measuring"
+intro = "Lines that help you draw, and the numbers of your drawing."
+
+[[group]]
+number = "3.1"
+title = "Guides"
+
+[[group.f]]
+id = "3.1.1"
+name = "Add guide"
+what = "A line in one letter."
+how = ["Right-click beside the letter › *Add Guide*", "Move: drag the dot. Turn: drag the line", "Exact: type position and angle in the control bar"]
+when = "v1"
+ref = "Glyphs"
+details = [
+  "The new guide is level, goes through the click and is selected.",
+  "With two nodes selected, it runs through both.",
+  "It belongs to this letter in the master you see. It is blue, and never exported.",
+  "Double-click the dot: turns by 90°. A lock in the control bar holds the angle.",
+  "Arrows move it by 1, with ⇧ by 10, with ⌘ by 100. ⌫ deletes it.",
+  "⌥-drag makes a copy. Tab goes to the next guide.",
+  "It can have a name, shown on the line.",
+  "When the width changes, it stays with the left side, the right side or the middle, as you choose.",
+  "A button in the control bar shows the distances between the outlines along the guide.",
+  "*View › Show Guides* (⇧⌘L) hides all guides.",
+]
+# Left out: turning the measure line into a guide by a key chord; own color, snap strength and second edge per guide; rulers at the edge of the page (guides and Measure do it)
+
+[[group.f]]
+id = "3.1.2"
+name = "Global guide"
+what = "The same line in every letter."
+how = "Right-click the guide › *Make Global Guide*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "It turns red and shows in every letter of the master you see.",
+  "Moved or turned in one letter, it moves in all.",
+  "With ⌥, the right-click menu offers *Add Global Guide*.",
+  "*Make Local Guide* puts it back into the letter you are in.",
+]
+
+[[group.f]]
+id = "3.1.3"
+name = "Guide for some letters"
+what = "For example, only for capitals."
+how = "Global guide › right-click › *Guide Scope*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Rules by category, script, case or name, such as case is uppercase.",
+  "Letters that don’t match don’t show the guide.",
+  "Without rules it shows in every letter.",
+]
+
+[[group.f]]
+id = "3.1.4"
+name = "Lock guides"
+what = "Protect guides from changes."
+how = "Right-click › *Lock*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "A locked guide shows a padlock instead of its dot and can’t be dragged or turned.",
+  "To unlock: right-click the padlock › *Unlock*.",
+  "It still follows the side it is attached to when the width changes.",
+]
+
+[[group]]
+number = "3.2"
+title = "Font lines"
+
+[[group.f]]
+id = "3.2.1"
+name = "Metric lines"
+what = "Set baseline, x-height, cap height, ascender and descender."
+how = "Font Info › *Masters › Metrics*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Each master has its own heights. The baseline is always 0; the descender is below 0.",
+  "A new Latin font starts with 800, 700, 500, 0 and −200.",
+  "Moving a line doesn’t change any drawing.",
+  "An italic angle slants the letter box; sidebearings are measured along the slant.",
+  "A node exactly on a line gets a mark.",
+  "*View › Show Metrics* (⇧⌘M) hides the lines and bands.",
+  "The font file gets x-height and cap height. Line spacing is set under *Vertical metrics*.",
+]
+
+[[group.f]]
+id = "3.2.2"
+name = "Overshoot zones"
+what = "How far round letters go past a line. Shown as a band."
+how = "Font Info › *Masters › Metrics*, second number"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Above a line the number is positive, below it negative, such as −16 at the baseline.",
+  "A new font starts with 16.",
+  "Nodes inside a band are marked.",
+  "In the font, the bands keep round and flat letters the same height at small sizes.",
+  "0 means no band.",
+  "Bands that overlap, are too big or too many are named, also at export. *(ours)*",
+]
+# Left out: widening zones for a coarser grid
+
+[[group.f]]
+id = "3.2.3"
+name = "Extra metric lines"
+what = "For small capitals or another script."
+how = "Font Info › *Masters › Metrics › +*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "A new line has a type, a name, a height and an overshoot.",
+  "It exists in all masters; height and overshoot differ per master.",
+  "With a rule, it shows only in some letters, such as small capitals.",
+  "− removes it from all masters.",
+  "A new Arabic font also gets its own lines, such as the joining line.",
+]
+open = [
+  ["Does a second x-height for small capitals replace the normal line there?", "yes, so that only one x-height shows."],
+]
+
+[[group.f]]
+id = "3.2.4"
+name = "Set grid"
+what = "Round all positions to whole units, or finer."
+how = "Font Info › *Font › Grid*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "At the start the grid is 1 unit.",
+  "It can be coarser, such as 5, or finer, such as half or tenth units. 0 switches rounding off.",
+  "Drawing, moving and filters all round to it.",
+  "Changing the grid moves nothing. *Path › Round Coordinates* rounds what you select.",
+  "TrueType files have whole units. OTF files can keep fractions.",
+]
+# Left out: dotted design grid settings for Chinese, Japanese and Korean (see gap at 3.1.2)
+
+[[group.f]]
+id = "3.2.5"
+name = "Character square"
+what = "A square and an even grid behind the drawing, for characters such as 永."
+how = "Font Info › *Masters › +* › *Square Guide* or *Square Grid*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "The square’s side is a percentage of the em, such as 80. Several squares are possible.",
+  "The grid has as many rows and columns as you choose, at the start 8.",
+  "It counts per master and is never exported.",
+]
+
+[[group]]
+number = "3.3"
+title = "Measuring"
+
+[[group.f]]
+id = "3.3.1"
+name = "Measure"
+what = "Thickness and distance along a line."
+how = "L (*Measure*) › drag across the letter"
+when = "v1"
+ref = "Glyphs"
+fix = "In Glyphs, the numbers cover the nodes and each other."
+details = [
+  "Numbers stand along the line: each stem and each space between. ⇧ keeps the line level or upright.",
+  "It shows the angle of the line too.",
+  "The numbers stay until the next click. *(ours)*",
+  "No coordinates appear on the nodes; the selected node’s position is in the control bar. *(ours)*",
+  "It measures any letter without opening it, also across several letters.",
+  "Overlapping shapes are measured as one; components count.",
+  "Without the tool: select a node on each side of a stem; the control bar shows the width.",
+  "With text, *View › Show Measurement Line* (⌃⌘L) shows the space to each side at one height.",
+]
+# Left out: distances on hover; angles at corners; ruler turned into a guide
+
+[[group.f]]
+id = "3.3.2"
+name = "Show stems"
+what = "The thickness of all stems at once."
+how = ["*View › Show Stems*", "Change a stem: click its number › type"]
+when = "v1"
+ref = "ours"
+fix = "In Glyphs, you see a thickness only where you measure."
+details = [
+  "Off at first, and without a one-letter key.",
+  "A number never covers a node; a click on a node always gets the node.",
+  "Type a number, or use ↑ and ↓. Both edges move; an edge on a metric line stays.",
+  "Stems that match *Font Info › Masters › Stems* have one color, near misses another.",
+  "A change counts in the master you see. One Undo takes it back.",
+  "*View › Show Counters* shows the white between stems too.",
+]
+open = [
+  ["Does the advance width change when you type a wider stem?", "no, the width stays and the white gets smaller."],
+]
+
+[[group.f]]
+id = "3.3.3"
+name = "Note dimensions"
+what = "Write down target values, such as the stem of H."
+when = "later"
+ref = "Glyphs"
+details = [
+  "A small drawing of typical letters with a place for each number.",
+  "Each master has its own numbers. A button can fill them from the drawings.",
+  "They change nothing in the letters or the font.",
+]
+
+[[group.f]]
+id = "3.3.4"
+name = "Linked guides"
+what = "Move a guide, and the letters change with it."
+when = "later"
+ref = "FontLab"
+details = [
+  "You link nodes to a guide or a metric line; they move with it.",
+  "Nodes between two linked guides keep their place in proportion.",
+  "A global guide changes all linked letters at once.",
+  "The app can add such guides to all stems of a letter.",
+  "Removing the links leaves the drawing as it is.",
+]

@@ -1,7 +1,7 @@
 //! `cli.check.referenceIds`: the reference checker's ids and configuration files.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use glyphcraft_engine::Session;
 use glyphcraft_engine::file_access::{AutomationRoots, confine};
@@ -135,28 +135,6 @@ fn a_file_outside_the_automation_root_is_refused() {
     let mut s = Session::with_document();
     let refused = confine(Some(&roots), || s.execute("audit.run", &json!({"configFile": outside})));
     assert!(refused.is_err());
-}
-
-/// The id map is what the check rows' `ref` fields say.
-#[test]
-fn the_id_map_matches_the_inventory() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let rows: toml::Table = toml::from_str(&std::fs::read_to_string(root.join("spec/inventory/21-qa-checks.toml")).unwrap()).unwrap();
-    let mut expected: Vec<String> = Vec::new();
-    for row in rows.get("check").and_then(toml::Value::as_array).unwrap() {
-        for part in row.get("ref").and_then(toml::Value::as_str).unwrap_or("").split(';') {
-            let Some(rest) = part.trim().strip_prefix("fontbakery ") else { continue };
-            if part.contains("also reports") || part.contains("rationale") {
-                continue;
-            }
-            let line = format!("{}\t{}", rest.split_whitespace().next().unwrap(), row["id"].as_str().unwrap());
-            if !expected.contains(&line) {
-                expected.push(line);
-            }
-        }
-    }
-    let kept = std::fs::read_to_string(root.join("crates/audit/src/data/reference_ids.txt")).unwrap();
-    assert_eq!(kept.lines().collect::<Vec<_>>(), expected);
 }
 
 /// Naming the shaping test folder runs its tests, in a profile that leaves the check out too.

@@ -1,5 +1,5 @@
-//! Letters that keep their dot under a mark above: i, j and the others Unicode calls soft-dotted (rows `font.features.softDotted`,
-//! `font.features.takeDotsOff` in `spec/inventory/19-places-marks.toml`).
+//! Letters that keep their dot under a mark above: i, j and the others Unicode calls soft-dotted (`font.features.softDotted`,
+//! `font.features.takeDotsOff`).
 //!
 //! The generated `ccmp` puts the form without a dot before every mark above the font has. Code written by hand may do so
 //! for the marks it names and leave out one that was added later. The repair leaves that code as it is and has the

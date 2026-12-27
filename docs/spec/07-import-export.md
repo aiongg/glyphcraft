@@ -1,7 +1,7 @@
 # Import & Export: behaviour notes
 
 Source: Glyphs 4 Handbook, chapter "Import & Export" (https://handbook.glyphsapp.com/), read 2026-10-07.
-Rows: `spec/inventory/07-import-export.toml`. File formats themselves are `[[format]]` rows elsewhere.
+File formats themselves are described elsewhere.
 
 ## 1. Export dialog
 

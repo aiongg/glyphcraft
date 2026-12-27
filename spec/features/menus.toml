@@ -1,0 +1,777 @@
+number = 21
+area = "Menus"
+intro = "Every row in order. Context menus open with a right click."
+
+[[group]]
+number = "21.1"
+title = "Menus"
+
+[[group.f]]
+id = "21.1.1"
+name = "GlyphCraft"
+what = "The app itself."
+how = "Menu bar."
+when = "v1"
+ref = "Glyphs"
+serves = ["12.2.5", "12.2.6"]
+details = [
+  "On Windows and Linux: *Settings…* in Edit, *Quit* in File, the first two rows in Help.",
+]
+rows = [
+  { label = "About GlyphCraft", serves = ["12.2.5"], note = "version and licenses" },
+  { label = "Check for Updates…", serves = ["12.2.6"] },
+  { line = true },
+  { label = "Settings…", key = "⌘,", serves = ["12.2.1", "12.2.2", "12.2.3", "12.2.4", "17.2.1"] },
+  { line = true },
+  { label = "Services", system = true },
+  { line = true },
+  { label = "Hide GlyphCraft", key = "⌘H", system = true },
+  { label = "Hide Others", key = "⌥⌘H", system = true },
+  { label = "Show All", system = true },
+  { line = true },
+  { label = "Quit GlyphCraft", key = "⌘Q", system = true, note = "asks about unsaved changes, 14.1.3" },
+]
+
+[[group.f]]
+id = "21.1.2"
+name = "File"
+what = "Open, save, export, print."
+how = "Menu bar."
+when = "v1"
+ref = "Glyphs"
+serves = ["14.1.1", "14.1.2", "14.1.3"]
+rows = [
+  { label = "New", key = "⌘N", serves = ["14.1.1"], note = "basic letters at once" },
+  { label = "New from Languages…", key = "⇧⌘N", serves = ["14.1.1"] },
+  { label = "New Icon Set", key = "⌥⌘N", serves = ["16.2.1"] },
+  { label = "New Export Project", serves = ["14.2.9"], when = "later" },
+  { line = true },
+  { label = "Open…", key = "⌘O", serves = ["14.1.2"] },
+  { label = "Open Recent", serves = ["14.1.2"] },
+  { label = "Recent fonts", level = 1, serves = ["14.1.2"], note = "one row each" },
+  { line = true, level = 1 },
+  { label = "Clear Menu", level = 1, system = true },
+  { line = true },
+  { label = "Close Tab", key = "⌘W", serves = ["11.9", "14.1.3"], note = "with the tab Glyphs or another window in front: closes the window" },
+  { label = "Close Window", key = "⇧⌘W", serves = ["14.1.3"], note = "the last one asks about unsaved changes" },
+  { label = "Save", key = "⌘S", serves = ["14.1.3"] },
+  { label = "Save As…", key = "⇧⌘S", serves = ["14.1.3"] },
+  { line = true },
+  { label = "Browse Versions…", serves = ["14.1.4"] },
+  { label = "Revert", serves = ["14.1.4"], note = "to the last save; asks first" },
+  { label = "What Is Missing…", serves = ["14.1.2"], note = "only for a font that didn’t come in completely" },
+  { line = true },
+  { label = "Import", serves = ["14.1.7", "14.1.8"] },
+  { label = "Outlines…", level = 1, serves = ["14.1.7"] },
+  { label = "Metrics…", level = 1, serves = ["14.1.8"] },
+  { label = "Symbol Template…", level = 1, serves = ["16.2.3"], when = "later" },
+  { label = "Export…", key = "⌘E", serves = ["14.2.1", "14.2.2", "14.2.3", "16.2.2"] },
+  { label = "Export All", key = "⌥⌘E", serves = ["14.2.1"], note = "all open fonts, each with its last settings" },
+  { line = true },
+  { label = "Proof…", key = "⌘P", serves = ["13.3.1"] },
+]
+
+[[group.f]]
+id = "21.1.3"
+name = "Edit"
+what = "Undo, copy, find, sample texts."
+how = "Menu bar."
+when = "v1"
+ref = "Glyphs"
+serves = ["1.3.9", "1.1.8"]
+rows = [
+  { label = "Undo", key = "⌘Z", serves = ["1.3.9"] },
+  { label = "Redo", key = "⇧⌘Z", serves = ["1.3.9"] },
+  { line = true },
+  { label = "Cut", key = "⌘X", serves = ["1.1.8", "11.1"] },
+  { label = "Copy", key = "⌘C", serves = ["1.1.8", "6.2.8", "8.7", "10.3.1"] },
+  { label = "Paste", key = "⌘V", serves = ["1.1.5", "1.1.8", "6.2.8", "8.7", "10.3.1"] },
+  { label = "Paste Special…", key = "⌥⌘V", serves = ["5.2.1", "6.1.3", "6.2.8", "10.3.1"] },
+  { label = "Paste After", serves = ["1.1.8"], note = "to the right of the letter, which gets wider" },
+  { label = "Delete", key = "⌫", serves = ["1.2.3", "1.3.6"], note = "⌥: in all masters" },
+  { line = true },
+  { label = "Select All", key = "⌘A", serves = ["1.3.1"], note = "a second time: anchors and components too" },
+  { label = "Deselect All", key = "⌥⌘A", serves = ["1.3.1"] },
+  { line = true },
+  { label = "Find Glyph…", key = "⌘F", serves = ["10.1.2", "11.4"], note = "in a tab with lines it puts the glyph into the line; in Glyphs it goes to the search" },
+  { label = "Rename Glyphs…", key = "⇧⌘F", serves = ["10.1.7"] },
+  { line = true },
+  { label = "New Line", serves = ["11.1"], note = "Return does the same in a line" },
+  { label = "Sample Text…", key = "⌥⌘F", serves = ["11.3"] },
+  { label = "Add Placeholder", key = "⌥⇧⌘P", serves = ["11.5"] },
+  { label = "Show All Masters", serves = ["9.2.1"], note = "the letter once for each master" },
+]
+
+[[group.f]]
+id = "21.1.4"
+name = "Font"
+what = "The whole font: its information, checks, comparisons and instances."
+how = "Menu bar."
+when = "v1"
+ref = "Glyphs"
+serves = ["8.1", "13.1.1"]
+rows = [
+  { label = "Font Info…", key = "⌘I", serves = ["8.1", "8.2", "8.3", "8.4", "8.5", "8.6", "8.7", "8.8"] },
+  { label = "Check", serves = ["13.1.1"], note = "opens the window Checks" },
+  { line = true },
+  { label = "Compare Fonts…", serves = ["13.2.1"] },
+  { label = "Compare Family…", serves = ["13.2.2"] },
+  { line = true },
+  { label = "Generate Instances…", serves = ["9.1.5"] },
+]
+
+[[group.f]]
+id = "21.1.5"
+name = "Glyph"
+what = "The letter you work in, or all glyphs selected."
+how = "Menu bar."
+when = "v1"
+ref = "Glyphs"
+serves = ["10.1.3", "5.2.1"]
+rows = [
+  { label = "Add Glyphs…", key = "⇧⌘G", serves = ["10.1.3", "5.1.1", "5.1.2", "7.1.1"] },
+  { label = "New Glyph", key = "⌥⇧⌘N", serves = ["10.1.3"], note = "one, blank" },
+  { label = "Duplicate", key = "⌘D", serves = ["10.1.4"] },
+  { label = "Delete Glyph", key = "⌘⌫", at = "glyphs", serves = ["10.1.8"] },
+  { label = "Revert Glyph", serves = ["14.1.4"], note = "to its saved state" },
+  { label = "Update Glyph Info", serves = ["10.1.6"] },
+  { line = true },
+  { label = "Reviewed", key = "⌘Return", serves = ["10.2.8"], note = "and on to the next glyph to review" },
+  { label = "To Review", serves = ["10.2.8"] },
+  { line = true },
+  { label = "Add Component…", key = "⇧⌘C", serves = ["5.2.1"], note = "⌥: in all masters" },
+  { label = "Create Component from Selection…", serves = ["5.2.2"] },
+  { label = "Create Composite", key = "⌃⌘C", serves = ["5.1.1", "5.5.1"], note = "⌥: in all masters" },
+  { label = "Decompose", key = "⇧⌘D", serves = ["5.2.8"], note = "⌥: in all masters" },
+  { label = "Find Duplicates…", serves = ["5.2.9"], when = "later" },
+  { line = true },
+  { label = "Set Anchors", key = "⌘U", serves = ["5.1.3", "7.2.10"], note = "⌥: in all masters" },
+  { label = "Reset Anchors", key = "⇧⌘U", serves = ["5.1.3"], note = "⌥: in all masters" },
+  { line = true },
+  { label = "Transform Metrics…", serves = ["6.1.3", "6.1.5"] },
+  { label = "Auto Space…", serves = ["6.1.4"] },
+  { line = true },
+  { label = "Add Image…", key = "⌃⌘I", serves = ["1.5.1", "1.5.3"] },
+  { label = "Reorder Shapes…", serves = ["9.2.4"] },
+]
+
+[[group.f]]
+id = "21.1.6"
+name = "Path"
+what = "The outline. Selected paths, or the whole letter."
+how = "Menu bar."
+when = "v1"
+ref = "Glyphs"
+serves = ["2.1.1", "1.2.7"]
+rows = [
+  { label = "Correct Path Direction", key = "⇧⌘R", serves = ["2.1.5", "9.2.4"], note = "⌥: in all masters" },
+  { label = "Reverse Contours", key = "⌃⌥⌘R", serves = ["2.1.5", "1.3.6"], note = "⌥: in all masters" },
+  { line = true },
+  { label = "Remove Overlap", key = "⇧⌘O", serves = ["2.1.1", "2.1.3"], note = "⌥: in all masters" },
+  { label = "Expand Outline", serves = ["1.4.4"], note = "⌥: in all masters" },
+  { line = true },
+  { label = "Add Extremes", serves = ["1.2.9"], note = "always in all masters; ⌥: Force Extremes" },
+  { label = "Tidy Up Paths", key = "⇧⌘T", serves = ["1.2.7"], note = "⌥: in all masters" },
+  { label = "Round Coordinates", serves = ["1.2.7", "3.2.4"], note = "⌥: in all masters" },
+  { label = "Align Selection", key = "⇧⌘A", serves = ["1.3.4"], note = "⌥: in all masters" },
+  { label = "Transform Again", serves = ["2.2.1"], note = "the last scaling, rotation, slant or flip" },
+  { label = "Move Along Slant", serves = ["1.3.2"], note = "✓ while it is on" },
+  { line = true },
+  { label = "Convert to Cubic", serves = ["1.2.12"], note = "always in all masters" },
+  { label = "Convert to Quadratic", serves = ["1.2.12"], note = "always in all masters" },
+  { line = true },
+  { label = "Edit Background", key = "⌘B", serves = ["4.2.1"] },
+  { label = "Selection to Background", key = "⌘J", serves = ["4.2.1"], note = "⌥: adds to the background" },
+  { label = "Swap with Background", key = "⌃⌘J", serves = ["4.2.1"] },
+  { label = "Clear Background", serves = ["4.2.1"] },
+  { label = "Assign Background…", serves = ["4.2.2"] },
+  { label = "Blend with Background…", serves = ["4.2.3"], when = "later" },
+]
+
+[[group.f]]
+id = "21.1.7"
+name = "Filter"
+what = "Change shapes by numbers, with a preview. One letter or many."
+how = "Menu bar."
+when = "v1"
+ref = "Glyphs"
+serves = ["2.5.1"]
+rows = [
+  { label = "Rerun: *last filter*", key = "⌘R", serves = ["2.5.2"], note = "the last one again, with the same values" },
+  { line = true },
+  { label = "Change Weight…", serves = ["2.3.1"] },
+  { label = "Adjust Stems…", serves = ["2.3.1"] },
+  { label = "Condense / Extend…", serves = ["2.3.3"] },
+  { label = "Change x-Height…", serves = ["2.3.4"], when = "later" },
+  { label = "Slanter…", serves = ["2.2.3", "9.2.8"] },
+  { line = true },
+  { label = "Offset Curve…", serves = ["2.3.2"] },
+  { label = "Round Corners…", serves = ["2.4.1"] },
+  { label = "Rounded Font…", serves = ["2.4.2"] },
+  { label = "Ink Traps…", serves = ["2.4.4"], when = "later" },
+  { label = "Simplify…", serves = ["1.2.8"] },
+  { line = true },
+  { label = "Extrude…", serves = ["2.4.3"] },
+  { label = "Hatch…", serves = ["2.4.3"] },
+  { label = "Roughen…", serves = ["2.4.3"] },
+  { label = "Filters from extensions", serves = ["17.1.5"], when = "later" },
+]
+
+[[group.f]]
+id = "21.1.8"
+name = "View"
+what = "The tabs, zoom, and what the page shows. Nothing in the font changes."
+how = "Menu bar."
+when = "v1"
+ref = "Glyphs"
+serves = ["11.9", "12.1.5", "3.2.1"]
+rows = [
+  { label = "Glyphs", key = "⌥⌘1", serves = ["10.1.1"], note = "the first tab" },
+  { line = true },
+  { label = "New Tab", key = "⌘T", serves = ["11.9"], note = "empty, with the text cursor in it" },
+  { label = "Next Tab", key = "⌃Tab", serves = ["11.9"] },
+  { label = "Previous Tab", key = "⌃⇧Tab", serves = ["11.9"] },
+  { label = "Reopen Closed Tab", key = "⌥⇧⌘W", serves = ["11.9"], note = "at its old place; again for the one closed before" },
+  { line = true },
+  { label = "Zoom In", key = "⌘+", serves = ["12.1.5"] },
+  { label = "Zoom Out", key = "⌘−", serves = ["12.1.5"] },
+  { label = "Zoom to Letter", key = "⌘0", serves = ["12.1.5"] },
+  { label = "Zoom to Selection", key = "⇧⌘0", serves = ["12.1.5"] },
+  { label = "Actual Size", key = "⌥⌘0", serves = ["12.1.5"] },
+  { line = true },
+  { label = "Show Metrics", key = "⇧⌘M", serves = ["3.2.1"], note = "lines and zones" },
+  { label = "Show Spacing Numbers", serves = ["6.1.1"], note = "left side, width and right side under every letter" },
+  { label = "Show Guides", key = "⇧⌘L", serves = ["3.1.1"] },
+  { label = "Show Background", key = "⇧⌘B", serves = ["4.2.1"] },
+  { label = "Show Image", key = "⌃⇧⌘I", serves = ["1.5.1"] },
+  { label = "Show Notes", serves = ["4.3.1"] },
+  { label = "Show Hints", serves = ["15.3"] },
+  { line = true },
+  { label = "Show Mistakes", serves = ["13.1.2"], note = "on at the start" },
+  { label = "Show Master Compatibility", key = "⌃⌥⌘N", serves = ["9.2.4"] },
+  { label = "Show Stems", serves = ["3.3.2", "15.2"] },
+  { label = "Show Counters", serves = ["3.3.2"] },
+  { label = "Show Measurement Line", key = "⌃⌘L", serves = ["3.3.1"] },
+  { label = "Show Group Members", serves = ["6.2.2"] },
+  { label = "Show Curvature", serves = ["1.2.10"], when = "later" },
+  { label = "Show Path Direction", serves = ["2.1.5"] },
+  { label = "Show Pixels", serves = ["15.6"], when = "later" },
+  { line = true },
+  { label = "Show Preview", serves = ["11.6"], note = "the strip below the page" },
+  { line = true },
+  { label = "Enter Full Screen", key = "⌃⌘F", system = true },
+]
+
+[[group.f]]
+id = "21.1.9"
+name = "Script"
+what = "Your own commands. The menu appears with the first version that has scripts."
+how = "Menu bar."
+when = "later"
+ref = "Glyphs"
+serves = ["17.1.1"]
+rows = [
+  { label = "Your scripts", serves = ["17.1.1", "17.1.4"], note = "folders become submenus", when = "later" },
+  { line = true },
+  { label = "Run Last Script", serves = ["17.1.1"], when = "later" },
+  { label = "Open Scripts Folder", key = "⇧⌘Y", serves = ["17.1.1"], when = "later" },
+]
+
+[[group.f]]
+id = "21.1.10"
+name = "Window"
+what = "Panels, workspaces and windows. All panels in alphabetical order."
+how = "Menu bar."
+when = "v1"
+ref = "Glyphs"
+serves = ["12.1.1", "12.1.2"]
+rows = [
+  { label = "Minimize", key = "⌘M", system = true },
+  { label = "Zoom", system = true },
+  { line = true },
+  { label = "New Window", serves = ["12.1.4"] },
+  { label = "Workspace", serves = ["12.1.2"] },
+  { label = "Essentials", level = 1, serves = ["12.1.2"] },
+  { label = "Numbers at Letter", level = 1, serves = ["12.1.2"] },
+  { label = "Spacing and Kerning", level = 1, serves = ["12.1.2"] },
+  { label = "Your workspaces", level = 1, serves = ["12.1.2"], note = "one row each" },
+  { line = true, level = 1 },
+  { label = "Reset", level = 1, serves = ["12.1.2"] },
+  { label = "New Workspace…", level = 1, serves = ["12.1.2"] },
+  { label = "Delete Workspace", level = 1, serves = ["12.1.2"] },
+  { label = "Your own workspaces", level = 2, serves = ["12.1.2"], note = "one row each; asks first" },
+  { label = "Control Bar", serves = ["12.1.2"] },
+  { label = "Above the Tabs", level = 1, serves = ["12.1.2"] },
+  { label = "Below the Page", level = 1, serves = ["12.1.2"] },
+  { label = "Hide Panels", key = "⌘\\", serves = ["12.1.3"], note = "also the tools and the control bar; another key where the keyboard has no \\ key" },
+  { line = true },
+  { label = "Color", serves = ["12.1.1", "16.1.1"] },
+  { label = "Curves", serves = ["12.1.1", "1.2.6"] },
+  { label = "Glyphs", serves = ["12.1.1", "11.4"] },
+  { label = "History", serves = ["12.1.1", "12.1.7"] },
+  { label = "Kerning", key = "⌥⌘K", serves = ["12.1.1", "6.2.5"] },
+  { label = "Layers", serves = ["12.1.1", "4.1.4"] },
+  { label = "Lines", serves = ["12.1.1", "11.1"] },
+  { label = "Preview", serves = ["12.1.1", "9.2.2"] },
+  { label = "Properties", serves = ["12.1.1", "4.3.2"] },
+  { label = "Transform", serves = ["12.1.1", "2.2.1"] },
+  { line = true },
+  { label = "Extensions", serves = ["17.1.5"], when = "later" },
+  { label = "Scripts", key = "⌥⌘M", serves = ["17.1.2", "17.1.3"], when = "later" },
+  { label = "Tables", serves = ["17.2.3"] },
+  { line = true },
+  { label = "Bring All to Front", system = true },
+  { label = "Open windows", system = true, note = "one row each" },
+]
+
+[[group.f]]
+id = "21.1.11"
+name = "Help"
+what = "The handbook, and where a command is."
+how = "Menu bar."
+when = "v1"
+ref = "Glyphs"
+serves = ["12.2.5"]
+rows = [
+  { label = "Search", serves = ["12.2.5"], note = "finds menu rows and shows where they are" },
+  { label = "GlyphCraft Help", serves = ["12.2.5"] },
+  { label = "Find Command…", serves = ["12.2.8"], when = "later" },
+]
+
+[[group]]
+number = "21.2"
+title = "Context menus"
+
+[[group.f]]
+id = "21.2.1"
+name = "Node"
+what = "Rows for two nodes or a corner appear only when they apply."
+how = "Right-click a node or a handle."
+when = "v1"
+ref = "Glyphs"
+serves = ["2.1.6", "5.3.1"]
+rows = [
+  { label = "Cut", key = "⌘X", serves = ["1.1.8"] },
+  { label = "Copy", key = "⌘C", serves = ["1.1.8"] },
+  { label = "Paste", key = "⌘V", serves = ["1.1.8"] },
+  { label = "Delete", key = "⌫", serves = ["1.2.3"] },
+  { line = true },
+  { label = "Make Node First", serves = ["9.2.4"] },
+  { label = "Smooth Between Masters", serves = ["9.2.4"], note = "on a node that makes a corner between the masters" },
+  { label = "Open Corner", serves = ["2.1.6"], note = "on a corner; ⌥: in all masters" },
+  { label = "Sharpen Corner", serves = ["2.1.6"], note = "on an open corner; ⌥: in all masters" },
+  { label = "Connect Nodes", serves = ["1.1.4"], note = "two ends selected" },
+  { label = "Reconnect Nodes", serves = ["2.1.4"], note = "two nodes selected" },
+  { line = true },
+  { label = "Add Serif", serves = ["5.3.1", "5.3.2"] },
+  { label = "Serifs of the font", level = 1, serves = ["5.3.1"], note = "one row each, with a picture" },
+  { line = true, level = 1 },
+  { label = "Make Serif from Selection…", level = 1, serves = ["5.3.1"] },
+  { label = "Add Stroke End", serves = ["5.3.3"], note = "both end nodes of a stroke selected; the stroke ends of the font" },
+  { label = "Add Segment", serves = ["5.3.5"], note = "two neighboring nodes selected; the segments of the font" },
+  { line = true },
+  { label = "Add Anchor…", serves = ["5.1.3", "5.4.1"], note = "at this node" },
+  { label = "Add Guide", serves = ["3.1.1"], note = "two nodes selected: through both" },
+  { label = "Add Horizontal Hint", serves = ["15.3"], note = "two points selected" },
+  { label = "Add Vertical Hint", serves = ["15.3"], note = "two points selected" },
+]
+
+[[group.f]]
+id = "21.2.2"
+name = "Path"
+what = "One shape, or all shapes selected."
+how = "Right-click an outline or a stroke."
+when = "v1"
+ref = "Glyphs"
+serves = ["1.3.7", "1.3.8"]
+rows = [
+  { label = "Cut", key = "⌘X", serves = ["1.1.8"] },
+  { label = "Copy", key = "⌘C", serves = ["1.1.8"] },
+  { label = "Paste", key = "⌘V", serves = ["1.1.8"] },
+  { label = "Delete", key = "⌫", serves = ["1.2.3"] },
+  { line = true },
+  { label = "Reverse Contours", key = "⌃⌥⌘R", serves = ["2.1.5"] },
+  { label = "Close Open Paths", serves = ["1.1.4"], note = "on an open path" },
+  { label = "Create Component from Selection…", serves = ["5.2.2"] },
+  { label = "Add Brush", serves = ["5.3.4"], note = "the brushes of the font" },
+  { label = "Add Width Point", serves = ["1.4.2"], note = "on a stroke" },
+  { label = "Expand Outline", serves = ["1.4.4"], note = "on a stroke" },
+  { label = "Copy Attributes", serves = ["1.4.1"], note = "the stroke, for other paths" },
+  { label = "Paste Attributes", serves = ["1.4.1"], note = "after copying" },
+  { line = true },
+  { label = "Focus on Selected Paths", serves = ["1.3.7"] },
+  { label = "Clear Focus on Paths", serves = ["1.3.7"], note = "while the focus is on" },
+  { label = "Lock", serves = ["1.3.8"], note = "becomes *Unlock*" },
+]
+
+[[group.f]]
+id = "21.2.3"
+name = "Component"
+what = "This one component. ⌥ in the menu: in all masters."
+how = "Right-click a component or an accent."
+when = "v1"
+ref = "Glyphs"
+serves = ["5.1.4", "5.2.7", "5.2.8"]
+rows = [
+  { label = "Cut", key = "⌘X", serves = ["1.1.8"] },
+  { label = "Copy", key = "⌘C", serves = ["1.1.8"] },
+  { label = "Paste", key = "⌘V", serves = ["1.1.8"] },
+  { label = "Delete", key = "⌫", serves = ["1.2.3"] },
+  { line = true },
+  { label = "Disable Automatic Alignment", serves = ["5.1.4"], note = "becomes *Enable Automatic Alignment*" },
+  { label = "Decompose", serves = ["5.2.8"], note = "one level" },
+  { label = "Same Change in Other Glyphs…", serves = ["5.2.10"], note = "gray until you have changed the component" },
+  { label = "Show All Glyphs That Use This", serves = ["5.2.7"], note = "in a new tab, all in one line" },
+  { line = true },
+  { label = "Lock", serves = ["5.2.4", "1.3.8"], note = "becomes *Unlock*" },
+]
+
+[[group.f]]
+id = "21.2.4"
+name = "Serif, stroke end or brush"
+what = "The same rows for all four."
+how = "Right-click it on the outline."
+when = "v1"
+ref = "Glyphs"
+serves = ["5.3.1", "5.3.3", "5.3.4", "5.3.5"]
+rows = [
+  { label = "Cut", key = "⌘X", serves = ["5.3.1"] },
+  { label = "Copy", key = "⌘C", serves = ["5.3.1"], note = "for other nodes" },
+  { label = "Paste", key = "⌘V", serves = ["5.3.1"] },
+  { label = "Delete", key = "⌫", serves = ["5.3.1", "5.3.4"], note = "the corner or path stays" },
+  { line = true },
+  { label = "Decompose", serves = ["5.3.1", "5.3.3", "5.3.4"] },
+  { label = "Show All Glyphs That Use This", serves = ["5.2.7"] },
+]
+
+[[group.f]]
+id = "21.2.5"
+name = "Anchor"
+what = "One anchor, or all anchors selected."
+how = "Right-click an anchor. Double-click renames it."
+when = "v1"
+ref = "Glyphs"
+serves = ["5.1.3"]
+rows = [
+  { label = "Cut", key = "⌘X", serves = ["1.1.8"] },
+  { label = "Copy", key = "⌘C", serves = ["1.1.8"] },
+  { label = "Paste", key = "⌘V", serves = ["1.1.8"] },
+  { label = "Delete", key = "⌫", serves = ["5.1.3"] },
+]
+
+[[group.f]]
+id = "21.2.6"
+name = "Guide"
+what = "One guide."
+how = "Right-click a guide or its dot."
+when = "v1"
+ref = "Glyphs"
+serves = ["3.1.2", "3.1.3", "3.1.4"]
+rows = [
+  { label = "Cut", key = "⌘X", serves = ["3.1.1"] },
+  { label = "Copy", key = "⌘C", serves = ["3.1.1"] },
+  { label = "Paste", key = "⌘V", serves = ["3.1.1"] },
+  { label = "Delete", key = "⌫", serves = ["3.1.1"] },
+  { line = true },
+  { label = "Make Global Guide", serves = ["3.1.2"], note = "becomes *Make Local Guide* on a red one" },
+  { label = "Guide Scope…", serves = ["3.1.3"], note = "on a global guide" },
+  { label = "Link Nodes", serves = ["3.3.4"], when = "later" },
+  { line = true },
+  { label = "Lock", serves = ["3.1.4"], note = "becomes *Unlock*" },
+]
+
+[[group.f]]
+id = "21.2.7"
+name = "Hint"
+what = "One hint."
+how = "Right-click its label."
+when = "v1"
+ref = "Glyphs"
+serves = ["15.3", "15.4"]
+rows = [
+  { label = "Delete", key = "⌫", serves = ["15.3"] },
+  { line = true },
+  { label = "Make Ghost Hint", serves = ["15.3"], note = "only the edge, for a flat top or bottom" },
+]
+
+[[group.f]]
+id = "21.2.8"
+name = "Picture"
+what = "The picture behind the letter."
+how = "Right-click the picture."
+when = "v1"
+ref = "Glyphs"
+serves = ["1.5.1", "1.5.2"]
+rows = [
+  { label = "Cut", key = "⌘X", serves = ["1.5.1"] },
+  { label = "Copy", key = "⌘C", serves = ["1.5.1"] },
+  { label = "Paste", key = "⌘V", serves = ["1.5.1"] },
+  { label = "Delete", key = "⌫", serves = ["1.5.1"] },
+  { line = true },
+  { label = "Trace…", serves = ["1.5.2"] },
+  { label = "Set Crop to Layer Bounds", serves = ["1.5.1"] },
+  { line = true },
+  { label = "Lock", serves = ["1.5.1"], note = "becomes *Unlock*" },
+]
+
+[[group.f]]
+id = "21.2.9"
+name = "Note"
+what = "One note."
+how = "Right-click a note, with any tool."
+when = "v1"
+ref = "Glyphs"
+serves = ["4.3.1"]
+rows = [
+  { label = "Cut", key = "⌘X", serves = ["4.3.1"] },
+  { label = "Copy", key = "⌘C", serves = ["4.3.1"] },
+  { label = "Paste", key = "⌘V", serves = ["4.3.1"] },
+  { label = "Delete", key = "⌫", serves = ["4.3.1"] },
+]
+
+[[group.f]]
+id = "21.2.10"
+name = "Beside the drawing"
+what = "The whole letter."
+how = "Right-click an empty spot in the open letter."
+when = "v1"
+ref = "Glyphs"
+serves = ["3.1.1", "5.1.3", "10.2.1"]
+rows = [
+  { label = "Paste", key = "⌘V", serves = ["1.1.8"] },
+  { line = true },
+  { label = "Add Anchor…", serves = ["5.1.3"], note = "at this spot" },
+  { label = "Add Guide", serves = ["3.1.1", "3.1.2"], note = "through this spot; ⌥: Add Global Guide" },
+  { label = "Clear Focus on Paths", serves = ["1.3.7"], note = "while the focus is on" },
+  { label = "Show All Glyphs That Use This", serves = ["5.2.7"], note = "in a glyph that serves as a component" },
+  { line = true },
+  { label = "Autohint", serves = ["15.1"] },
+  { label = "Remove Hints", serves = ["15.4"], note = "⌥: in all masters" },
+  { line = true },
+  { label = "Export", serves = ["10.1.11"], note = "on or off" },
+  { label = "Lock", serves = ["1.3.8"], note = "the letter" },
+  { label = "Color Label", serves = ["10.2.1"], note = "twelve dots and ✕; ⌥: only this master" },
+]
+
+[[group.f]]
+id = "21.2.11"
+name = "Letter in the line"
+what = "Its other forms, and what holds for the whole glyph."
+how = "Right-click a letter that isn’t open, or several selected ones."
+when = "v1"
+ref = "Glyphs"
+serves = ["7.1.1", "7.1.2"]
+rows = [
+  { label = "Cut", key = "⌘X", serves = ["11.1"] },
+  { label = "Copy", key = "⌘C", serves = ["11.1"] },
+  { label = "Paste", key = "⌘V", serves = ["11.1"] },
+  { label = "Delete", key = "⌫", serves = ["11.1"] },
+  { line = true },
+  { label = "Add Form", serves = ["7.1.1", "7.1.7"] },
+  { label = "Small Capital", level = 1, serves = ["7.1.1"] },
+  { label = "Alternate", level = 1, serves = ["7.1.1", "7.1.3"], note = "takes the next free set" },
+  { label = "Start of a Word", level = 1, serves = ["7.1.1"] },
+  { label = "Middle of a Word", level = 1, serves = ["7.1.1"] },
+  { label = "End of a Word", level = 1, serves = ["7.1.1"] },
+  { label = "Figures", level = 1, serves = ["7.1.7"] },
+  { label = "Tabular", level = 2, serves = ["7.1.7", "6.1.5"] },
+  { label = "Old-Style", level = 2, serves = ["7.1.7"] },
+  { label = "Tabular Old-Style", level = 2, serves = ["7.1.7"] },
+  { label = "Lining", level = 2, serves = ["7.1.7"] },
+  { label = "Above the Fraction Bar", level = 2, serves = ["7.1.7"] },
+  { label = "Below the Fraction Bar", level = 2, serves = ["7.1.7"] },
+  { label = "Superscript", level = 2, serves = ["7.1.7"] },
+  { label = "Subscript", level = 2, serves = ["7.1.7"] },
+  { label = "Capital Form", level = 1, serves = ["7.1.1", "5.1.5"], note = "for text in capitals" },
+  { label = "Vertical Form", level = 1, serves = ["7.1.1"] },
+  { label = "For a Place", level = 1, serves = ["7.1.1", "5.5.1"], note = "the form of a component for one place" },
+  { label = "Left", level = 2, serves = ["7.1.1", "5.5.1"] },
+  { label = "Right", level = 2, serves = ["7.1.1", "5.5.1"] },
+  { label = "Top", level = 2, serves = ["7.1.1", "5.5.1"] },
+  { label = "Bottom", level = 2, serves = ["7.1.1", "5.5.1"] },
+  { label = "Middle", level = 2, serves = ["7.1.1", "5.5.1"] },
+  { label = "Around", level = 2, serves = ["7.1.1", "5.5.1"] },
+  { label = "For a Language…", level = 1, serves = ["7.1.4"] },
+  { label = "Other…", level = 1, serves = ["7.1.1"], note = "type the name" },
+  { label = "Make Ligature", serves = ["7.1.2"], note = "two or more letters selected" },
+  { label = "Open in New Tab", serves = ["11.9"], note = "several selected letters: in one line" },
+  { label = "Show All Glyphs That Use This", serves = ["5.2.7"] },
+  { label = "Explain Replacement…", serves = ["7.2.9"], when = "later" },
+  { line = true },
+  { label = "Autohint", serves = ["15.1"] },
+  { label = "Remove Hints", serves = ["15.4"] },
+  { line = true },
+  { label = "Export", serves = ["10.1.11"] },
+  { label = "Lock", serves = ["1.3.8"] },
+  { label = "Color Label", serves = ["10.2.1"], note = "twelve dots and ✕" },
+]
+
+[[group.f]]
+id = "21.2.12"
+name = "Between two letters"
+what = "The pair."
+how = "Right-click with the cursor between them."
+when = "v1"
+ref = "ours"
+serves = ["7.1.5"]
+rows = [
+  { label = "Paste", key = "⌘V", serves = ["11.1"] },
+  { line = true },
+  { label = "Use Another Form Here…", serves = ["7.1.5"] },
+]
+
+[[group.f]]
+id = "21.2.13"
+name = "Tab"
+what = "This tab."
+how = "Right-click a tab with lines."
+when = "v1"
+ref = "ours"
+serves = ["11.9"]
+rows = [
+  { label = "New Tab", key = "⌘T", serves = ["11.9"] },
+  { label = "Rename", serves = ["11.9"], note = "the same as a double click" },
+  { line = true },
+  { label = "Close Tab", key = "⌘W", serves = ["11.9"] },
+  { label = "Close Other Tabs", serves = ["11.9"], note = "all but this one and *Glyphs*; gray if there is no other" },
+  { label = "Reopen Closed Tab", key = "⌥⇧⌘W", serves = ["11.9"] },
+]
+
+[[group.f]]
+id = "21.2.14"
+name = "Glyph cell"
+what = "One glyph, or all glyphs selected."
+how = "Right-click a cell in the Glyphs view or in the panel Glyphs."
+when = "v1"
+ref = "Glyphs"
+serves = ["10.2.1", "10.1.10", "10.1.11"]
+rows = [
+  { label = "Cut", key = "⌘X", serves = ["10.3.1"] },
+  { label = "Copy", key = "⌘C", serves = ["10.3.1"] },
+  { label = "Paste", key = "⌘V", serves = ["10.3.1"] },
+  { label = "Delete Glyph", key = "⌘⌫", at = "glyphs", serves = ["10.1.8"] },
+  { line = true },
+  { label = "Open", key = "Return", at = "glyphs", serves = ["10.1.1", "11.9"], note = "in a new tab; several selected glyphs: in one tab, in one line" },
+  { line = true },
+  { label = "Add Form", serves = ["7.1.1"], note = "the same submenu as in the line" },
+  { label = "Show All Glyphs That Use This", serves = ["5.2.7"] },
+  { label = "Copy Glyph Names", serves = ["10.1.10"] },
+  { label = "With Spaces", level = 1, serves = ["10.1.10"] },
+  { label = "One per Line", level = 1, serves = ["10.1.10"] },
+  { label = "With Commas", level = 1, serves = ["10.1.10"] },
+  { label = "With Slashes", level = 1, serves = ["10.1.10"], note = "`/a/b`" },
+  { label = "As a Python List", level = 1, serves = ["10.1.10"] },
+  { label = "As Unicode", level = 1, serves = ["10.1.10"] },
+  { line = true },
+  { label = "Autohint", serves = ["15.1"] },
+  { label = "Remove Hints", serves = ["15.4"], note = "⌥: in all masters" },
+  { line = true },
+  { label = "Reviewed", key = "⌘Return", serves = ["10.2.8"] },
+  { label = "To Review", serves = ["10.2.8"] },
+  { line = true },
+  { label = "Export", serves = ["10.1.11"] },
+  { label = "Lock", serves = ["1.3.8"] },
+  { label = "Tags", serves = ["10.2.2"], note = "✓ if all have it, a dash if some do" },
+  { label = "Color Label", serves = ["10.2.1"], note = "twelve dots and ✕; ⌥: only this master" },
+]
+
+[[group.f]]
+id = "21.2.15"
+name = "Sidebar of the Glyphs view"
+what = "Languages and your own filters."
+how = "Right-click a row."
+when = "v1"
+ref = "Glyphs"
+serves = ["10.1.5", "10.2.3"]
+rows = [
+  { heading = "Language", serves = ["10.1.5"] },
+  { label = "Missing Glyphs…", serves = ["10.1.5"] },
+  { heading = "Filter or folder", serves = ["10.2.3", "10.2.4"] },
+  { label = "Edit…", serves = ["10.2.3", "10.2.4"] },
+  { label = "Delete", key = "⌫", serves = ["10.2.3"] },
+  { label = "Copy from Other Font…", serves = ["10.2.3"] },
+]
+
+[[group.f]]
+id = "21.2.16"
+name = "Row in Layers"
+what = "Different rows for masters, drawings and shapes."
+how = "Right-click the row."
+when = "v1"
+ref = "Glyphs"
+serves = ["4.1.2", "9.2.7", "1.3.8"]
+rows = [
+  { heading = "Master", serves = ["9.2.7"] },
+  { label = "Copy to This Master", serves = ["9.2.7"], note = "into the master you see" },
+  { label = "Calculate from Other Masters", serves = ["9.2.7"] },
+  { heading = "Version", serves = ["4.1.1", "4.1.2"] },
+  { label = "Use as Master", serves = ["4.1.2"] },
+  { label = "Rename", serves = ["4.1.1"] },
+  { label = "Delete", key = "⌫", serves = ["4.1.1"] },
+  { heading = "Drawing between masters, switch shape, color", serves = ["9.2.5", "9.2.6", "16.1.2"] },
+  { label = "Change", serves = ["9.2.5", "9.2.6"], note = "the number or the range, in the row" },
+  { label = "Delete", key = "⌫", serves = ["9.2.5", "9.2.6"] },
+  { heading = "Shape or part", serves = ["4.1.4"], note = "the rows of its own context menu, and:" },
+  { label = "Hide", serves = ["4.1.4"], note = "becomes *Show*" },
+  { label = "Lock", serves = ["1.3.8"], note = "becomes *Unlock*" },
+]
+
+[[group.f]]
+id = "21.2.17"
+name = "Row in Kerning"
+what = "One row, or all rows selected."
+how = "Right-click a pair or a group."
+when = "v1"
+ref = "Glyphs"
+serves = ["6.2.5", "6.2.8"]
+rows = [
+  { heading = "Pair", serves = ["6.2.5"] },
+  { label = "Copy", key = "⌘C", serves = ["6.2.8"] },
+  { label = "Paste", key = "⌘V", serves = ["6.2.8"] },
+  { label = "Delete", key = "⌫", serves = ["6.2.5"], note = "⌥: in all masters" },
+  { heading = "Group", serves = ["6.2.2"] },
+  { label = "Rename", serves = ["6.2.2"], note = "everywhere" },
+]
+
+[[group.f]]
+id = "21.2.18"
+name = "Row in Checks"
+what = "One problem, or all problems selected."
+how = "Right-click a problem."
+when = "v1"
+ref = "ours"
+serves = ["13.1.3", "13.1.4"]
+rows = [
+  { label = "Repair", serves = ["13.1.3"], note = "only where the app can" },
+  { label = "Select All Glyphs with This Problem", serves = ["13.1.3"], note = "in Glyphs" },
+  { line = true },
+  { label = "Ignore", serves = ["13.1.4"] },
+  { label = "For This Glyph…", level = 1, serves = ["13.1.4"] },
+  { label = "For the Font…", level = 1, serves = ["13.1.4"] },
+  { label = "Stop Ignoring", serves = ["13.1.4"], note = "on an ignored one" },
+]
+
+[[group.f]]
+id = "21.2.19"
+name = "Feature"
+what = "Code from or to a file."
+how = "Font Info › *Features*, right-click the list."
+when = "v1"
+ref = "Glyphs"
+serves = ["7.2.7"]
+rows = [
+  { label = "Import…", serves = ["7.2.7"] },
+  { label = "Export…", serves = ["7.2.7"] },
+]
+
+[[group.f]]
+id = "21.2.20"
+name = "Heading of a table"
+what = "Which columns stand there."
+how = "Table in Glyphs, right-click a heading."
+when = "v1"
+ref = "Glyphs"
+serves = ["10.2.5"]
+rows = [
+  { label = "Columns", serves = ["10.2.5"], note = "every column, with ✓" },
+]

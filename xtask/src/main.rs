@@ -12,22 +12,17 @@ mod corpus;
 mod glyphdata;
 mod glyphdata_check;
 mod glyphsets;
-mod guesses;
 mod i18n_report;
 mod ico;
 mod layers;
-mod observe;
 mod offset;
 mod overlap;
 mod overlap_check;
 mod panels;
-mod paramcatalog;
-mod parity;
 mod pathops_noop;
 mod perf;
 mod roundtrip;
 mod sha256;
-mod spec;
 mod stable;
 mod testfonts;
 
@@ -38,23 +33,11 @@ const USAGE: &str = "\
 usage: cargo xtask <command>
 
 commands:
-  ci              the gate: fmt, clippy -D warnings, test, spec, parity --check, guesses --check,
-                  observe --check, assets, brands, layers, i18n-report, wasm
+  ci              the gate: fmt, clippy -D warnings, test, features, assets, brands, layers, i18n-report, wasm
                   (stops at the first failure; run it before every commit)
-  spec            check spec/*.toml and spec/inventory/*.toml against the rules in spec/README.md
-  parity [--check]
-                  compare the inventory with the live command registry (labels, menus, shortcuts,
-                  parameter keys) and write docs/parity.md
-                  (--check: fail if the file is out of date)
-  guesses [--check]
-                  list every row's `guesses` in docs/guesses.md; fail when a live command whose status
-                  is inferred or memory records none (--check: fail if the file is out of date)
-  observe [--check]
-                  list every row the running reference app could settle (guesses, memory and inferred
-                  rows, `observe` steps) in docs/observe.md (--check: fail if the file is out of date)
-  paramcatalog [--check]
-                  write crates/fontinfo/src/catalog_data.rs from the inventory's parameter rows
-                  (--check: fail if the file is out of date)
+  features        check the feature list (spec/features/*.toml) and its status file (spec/status.toml):
+                  numbers unique, fields valid, one status line for each number (spec/README.md);
+                  `cargo features` runs the same check without building the engine
   cli-options [--listing FILE]
                   count the reference options mapped in docs/spec/20-cli.md that the command line accepts
                   (from `glyphcraft-cli commands --cli --json`, or FILE holding its output) and write
@@ -126,11 +109,7 @@ fn main() -> ExitCode {
     let rest: Vec<&str> = args.iter().skip(1).map(String::as_str).collect();
     let result = match args.first().map(String::as_str) {
         Some("ci") => cmd_ci(),
-        Some("spec") => spec::run(&root()),
-        Some("parity") => parity::run(&root(), rest.contains(&"--check")),
-        Some("guesses") => guesses::run(&root(), rest.contains(&"--check")),
-        Some("observe") => observe::run(&root(), rest.contains(&"--check")),
-        Some("paramcatalog") => paramcatalog::run(&root(), rest.contains(&"--check")),
+        Some("features") => glyphcraft_features_check::run(&root()),
         Some("cli-options") => cli_options::run(&root(), &rest),
         Some("commands-doc") => commands_doc::run(&root(), rest.contains(&"--check")),
         Some("panels") => panels::run(&root(), rest.contains(&"--check")),
@@ -306,10 +285,7 @@ fn cmd_ci() -> Result<(), String> {
         ("fmt", cargo_step(&["fmt", "--all", "--", "--check"])),
         ("clippy", cargo_step(&["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"])),
         ("test", Box::new(cmd_test)),
-        ("spec", Box::new(|| spec::run(&root()).and_then(|()| paramcatalog::run(&root(), true)))),
-        ("parity", Box::new(|| parity::run(&root(), true))),
-        ("guesses", Box::new(|| guesses::run(&root(), true))),
-        ("observe", Box::new(|| observe::run(&root(), true))),
+        ("features", Box::new(|| glyphcraft_features_check::run(&root()))),
         ("assets", Box::new(|| assets::run(&root()))),
         ("brands", Box::new(|| brands::run(&root()))),
         ("layers", Box::new(cmd_layers)),

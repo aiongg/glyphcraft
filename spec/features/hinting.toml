@@ -1,0 +1,128 @@
+number = 15
+area = "Hinting"
+intro = "**Hint:** extra data in the font that keeps small letters sharp on simple screens."
+
+[[group]]
+number = "15"
+title = "Hinting"
+
+[[group.f]]
+id = "15.1"
+name = "Autohint"
+what = "Sharp letters without any work."
+how = "⌘E › *Autohint*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "It is an option in the export window, on at the start. Your drawings don’t change.",
+  "OTF: letters with hand hints keep them. All others get new ones, based on your zones and stems.",
+  "TTF: the whole font is hinted anew. Hand hints and TrueType instructions are not used, and the export says so. *(ours)*",
+  "Zones or stems missing or unusable: the font is still exported, and the app names what is missing. *(ours)*",
+  "One letter: right-click › *Autohint*. You see the hints at once and can edit them. They replace that letter’s hints; ⌘Z brings them back.",
+  "*Disable autohinting for glyphs*, under *Font Info › Font › +*, leaves out letters such as ornaments. It works for OTF only.",
+  "To switch it for one instance: *Autohint* under *Font Info › Exports › +*.",
+  "**TrueType settings** (*Exports › +*): sizes hinted, stem rounding, taller x-height, x-height exceptions, stem width if unknown, script, hinting of components and symbol fonts.",
+  "**More TrueType settings:** Windows line limits, version text, family name ending, ignore the font’s embedding lock, remove all hinting for a test.",
+  "**Corrections** (TTF): lines of text that move single points at chosen sizes, under *Exports › +*.",
+]
+open = [
+  ["Are variable fonts autohinted? In Glyphs, the variable export shows no such option.", "yes, the same option, on at the start."],
+]
+# Left out: Path to your own autohinting program (runs any program a file names); command-line autohinter options and override files.
+
+[[group.f]]
+id = "15.2"
+name = "Set stems"
+what = "The usual stroke thicknesses of the font."
+how = "Font Info › *Masters › Stems › +*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "A stem has a name and a direction: vertical for the thickness of upright strokes, horizontal for bars. The arrow button turns it.",
+  "The list of stems is shared by all masters. Each master has its own width for each.",
+  "Put the most common width first, usually that of the small letters. It counts as the main stem.",
+  "One or two per direction are enough. OTF takes at most 12 per direction.",
+  "Instances get widths in between, matched by the stem’s name.",
+  "A stem can be limited to some letters, such as figures.",
+  "Autohint and some filters, such as round ends, use these widths.",
+  "To measure strokes: *Measure* or *View › Show Stems*.",
+  "**Fine settings for OTF** (*Font Info › Font › +*): *blueScale*, *blueShift*, *blueFuzz* and *Family Alignment Zones*, which keep all weights at the same heights.",
+]
+open = [
+  ["Should the app propose the stems from your drawings?", "yes, a button that lists the most frequent widths, for you to pick."],
+]
+
+[[group.f]]
+id = "15.3"
+name = "Hint by hand"
+what = "For single letters in OTF fonts."
+how = "Right-click › *Add Horizontal Hint*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Select two points across a stroke › right-click › *Add Horizontal Hint* or *Add Vertical Hint*.",
+  "A hint shows as a gray band with its place and width, such as `80, 90`. Click the label to select it.",
+  "The hint follows its points when you move them.",
+  "Edge only, for a flat top or bottom: right-click a hint’s label › *Make Ghost Hint*.",
+  "Change the place or width by typing. Delete removes the selected hint.",
+  "A letter with even one hand hint gets no automatic ones. Hint it completely.",
+  "Only the first master’s hints are exported. Choose another with *Get Hints From Master* under *Font Info › Font › +*.",
+  "A hint added in another master gets a message: it won’t be exported. *(ours)*",
+  "Hinted points must match between masters, so that the hints work in the styles in between.",
+  "TTF exports don’t use these hints.",
+  "Show or hide: *View › Show Hints*.",
+]
+# Left out: Fallback to another master's hints when the first has none; separate review dialog for hints; flex, which the export adds by itself.
+
+[[group.f]]
+id = "15.4"
+name = "Remove hints"
+what = "From one letter or the whole font."
+how = "Select › right-click › *Remove Hints*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "One letter or all selected letters. For the whole font, select all letters.",
+  "It works on the master you see; with ⌥ on all masters.",
+  "Hand hints and TrueType instructions both go. Stems and zones stay.",
+  "With *Autohint* on, the export still hints these letters.",
+  "Whole font: TrueType hinting that came with an opened TTF goes too.",
+  "For an export without any hints, turn *Autohint* off and remove the hand hints.",
+  "⌘Z brings everything back.",
+  "A visible menu row. In Glyphs, you hold ⌥ to find it. *(ours)*",
+]
+
+[[group.f]]
+id = "15.5"
+name = "TrueType by hand"
+what = "Set how each letter fits the pixels."
+when = "later"
+ref = "Glyphs"
+details = [
+  "A tool of its own. Select points, then press the key or right-click. For TTF only.",
+  "**Instructions:** Snap a point to the pixel grid (A), Stem (S), Shift (F), Interpolate (G), Delta for single sizes (E), triple stem.",
+  "**Per instruction:** direction up and down or sideways, rounding (nearest, up, down, none, only in ClearType), zone, stem, reverse, delete, remove all.",
+  "**Zones:** name, height, size, aligned to another zone, rounding per size, only some letters. At first taken from the font’s zones.",
+  "**Stems:** name, direction, width, rounding per size, only some letters. At first taken from *Set stems*.",
+  "**Zone settings:** fuzz, rounding threshold, overshoots off below a size, family zones up to a size.",
+  "**Other settings:** minimum thickness, keep diagonals, ignore vertical hints, smoothing by size (*gasp*), which master holds the instructions.",
+  "**Export:** instructions on or off; hinting of an opened TTF (*cvt*, *fpgm*, *prep*) is kept.",
+  "**Aids:** pixels behind the letter, outline before and after fitting, point numbers.",
+  "Instructions work in the order added. They count only with *Autohint* off.",
+  "Variable fonts leave out Delta instructions.",
+]
+# Left out: running the instructions of a letter step by step
+
+[[group.f]]
+id = "15.6"
+name = "Preview pixels"
+what = "See small sizes before the export."
+when = "later"
+ref = "Glyphs"
+details = [
+  "Choose the size in pixels, 12 at the start.",
+  "Gray pixels appear behind the letter, and your line in several sizes under each other.",
+  "Windows display modes: Grayscale, ClearType and DirectWrite.",
+  "Hints of both OTF and TTF are applied, without an export first.",
+  "Enlarge the pixels 2 or 4 times.",
+]

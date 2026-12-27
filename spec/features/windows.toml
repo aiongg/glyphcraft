@@ -1,0 +1,429 @@
+number = 22
+area = "Windows"
+intro = "Windows stay open beside the work. They have the title bar of the system."
+
+[[group]]
+number = "22.1"
+title = "Font Info"
+
+[[group.f]]
+id = "22.1.1"
+name = "Font"
+what = "Names, version, axes, and what holds for the whole font."
+how = "⌘I, *Font › Font Info…*, the font name or the *i* beside it. Can stay open."
+key = "⌘I"
+when = "v1"
+ref = "Glyphs"
+serves = ["8.1", "8.2", "8.7", "1.3.9"]
+details = [
+  "On every page, a value counts at once, and ⌘Z takes it back.",
+  "The rare fields behind **+** stand at their features: 8.2, 8.4, 8.5, 14.2.1, 14.2.2, 14.2.6, 14.2.7, 15.1, 15.2.",
+  "The page it opens on, with the cursor in *Family Name*.",
+]
+rows = [
+  { label = "Family Name", serves = ["8.1", "8.3"], note = "**+** beside a text field adds a language" },
+  { label = "Designer", serves = ["8.1", "8.3"], note = "and web address" },
+  { label = "Manufacturer", serves = ["8.1", "8.3"], note = "and web address" },
+  { label = "Copyright", serves = ["8.1", "8.3"] },
+  { label = "License", serves = ["8.1", "8.3"], note = "and web address" },
+  { label = "Trademark", serves = ["8.1", "8.3"] },
+  { label = "Description", serves = ["8.1", "8.3"] },
+  { label = "Sample Text", serves = ["8.1", "8.3"] },
+  { label = "Vendor ID", serves = ["8.1"], note = "four characters" },
+  { label = "Version", serves = ["8.5"], note = "two numbers, with buttons for the last digit" },
+  { label = "Creation Date", serves = ["8.1"], note = "with a button *Now*" },
+  { label = "Units per Em", serves = ["8.4"] },
+  { label = "Scale…", level = 1, serves = ["8.4"], note = "scales all drawings" },
+  { label = "Grid", serves = ["3.2.4"], note = "1 at the start; 0 switches rounding off" },
+  { label = "Axes", serves = ["9.1.1"], note = "a row each: name and tag; drag to reorder; **+** offers *Weight*, *Width*, *Optical Size*, *Italic*, *Slant*, *Grade* and your own; **−**" },
+  { label = "Hidden", level = 1, serves = ["9.1.7"] },
+  { label = "Axis Mappings…", level = 1, serves = ["9.1.6"] },
+  { label = "Use Custom Naming", serves = ["10.1.6"] },
+  { label = "+", serves = ["8.2"], note = "search field for rare entries, on every page; each can be switched off or removed" },
+  { label = "Color Palettes", level = 1, serves = ["16.1.1"] },
+  { label = "Virtual Master", level = 1, serves = ["9.1.1"] },
+  { label = "Disable Automatic Alignment", level = 1, serves = ["5.1.4"] },
+  { label = "Propagate Anchors", level = 1, serves = ["5.1.3"] },
+  { label = "Fit Curve Panel Settings", level = 1, serves = ["1.2.6"] },
+  { label = "Get Hints From Master", level = 1, serves = ["15.3"] },
+  { label = "Family Alignment Zones", level = 1, serves = ["15.2"], note = "and the other fine settings for OTF" },
+  { label = "All other entries", level = 1, serves = ["8.2", "15.1"], note = "names, embedding, underline, superscript, Windows and tables; each with one sentence" },
+  { label = "Glyph Order", level = 1, serves = ["10.2.6"], when = "later" },
+  { label = "Glyph Data", level = 1, serves = ["10.3.3"], when = "later" },
+  { label = "Variation Sequences", level = 1, serves = ["7.2.11"], when = "later" },
+  { label = "Math Values", level = 1, serves = ["7.2.13"], when = "later" },
+  { label = "Baselines", level = 1, serves = ["7.2.15"], when = "later" },
+]
+
+[[group.f]]
+id = "22.1.2"
+name = "Masters"
+what = "A master each: numbers, heights, stems."
+how = "*Font Info › Masters*"
+when = "v1"
+ref = "Glyphs"
+serves = ["8.7", "9.1.2"]
+details = [
+  "The list at the left, with a small n each; drag to reorder.",
+]
+rows = [
+  { label = "+", serves = ["9.1.2", "9.1.3"] },
+  { label = "Duplicate Master", level = 1, serves = ["9.1.2", "9.2.8"] },
+  { label = "Add Master", level = 1, serves = ["9.1.2"], note = "an empty one" },
+  { label = "Instance as Master", level = 1, serves = ["9.1.2"] },
+  { label = "Add Other Font", level = 1, serves = ["9.1.3"], note = "the masters of every open font" },
+  { label = "−", serves = ["9.1.2"], note = "with its drawings and kerning" },
+  { label = "Name", serves = ["9.1.2"] },
+  { label = "Icon", serves = ["9.1.2"] },
+  { label = "Axis numbers", serves = ["9.1.2"], note = "two for each axis: yours, and what users see" },
+  { label = "Italic Angle", serves = ["3.2.1", "9.2.8"] },
+  { label = "Metrics", serves = ["3.2.1", "3.2.2", "3.2.3"], note = "a row for each line: height and overshoot; **+** adds one, with a rule for which letters show it" },
+  { label = "Vertical Metrics", serves = ["8.6"], note = "three sets of values" },
+  { label = "Sync Vertical Metrics…", level = 1, serves = ["8.6"] },
+  { label = "Stems", serves = ["15.2"], note = "name, direction, width; **+** adds one" },
+  { label = "Propose Stems", level = 1, serves = ["15.2"], note = "a list of the most frequent widths, to tick" },
+  { label = "Number Values", serves = ["7.2.8"], when = "later" },
+  { label = "Dimensions", serves = ["3.3.3"], when = "later" },
+  { label = "Preview Color", serves = ["16.1.7"], when = "later" },
+  { label = "+ (entries of the master)", serves = ["8.2"] },
+  { label = "Square Guide", level = 1, serves = ["3.2.5"] },
+  { label = "Square Grid", level = 1, serves = ["3.2.5"] },
+  { label = "Link Metrics With Master", level = 1, serves = ["6.1.2"] },
+  { label = "Color Palettes for This Master", level = 1, serves = ["16.1.1"] },
+  { label = "Optical Margins", level = 1, serves = ["7.2.14"], when = "later" },
+]
+
+[[group.f]]
+id = "22.1.3"
+name = "Exports"
+what = "An instance or variable font each."
+how = "*Font Info › Exports*"
+when = "v1"
+ref = "Glyphs"
+serves = ["8.7", "9.1.4"]
+details = [
+  "The list at the left, with a small n each.",
+]
+rows = [
+  { label = "+", serves = ["9.1.4"] },
+  { label = "Add Instance", level = 1, serves = ["9.1.4"] },
+  { label = "Add Instance for Each Master", level = 1, serves = ["9.1.4"] },
+  { label = "Add Instances…", level = 1, serves = ["9.1.4"], note = "evenly spaced" },
+  { label = "Add Variable Font", level = 1, serves = ["14.2.2"] },
+  { label = "−", serves = ["9.1.4"] },
+  { label = "Active", serves = ["9.1.4", "14.2.1"] },
+  { label = "Style Name", serves = ["9.1.4", "8.3"] },
+  { label = "Weight Class", serves = ["9.1.4"] },
+  { label = "Width Class", serves = ["9.1.4"] },
+  { label = "Axis numbers", serves = ["9.1.4"], note = "one for each axis" },
+  { label = "Bold of", serves = ["14.2.6"] },
+  { label = "Italic of", serves = ["14.2.6", "9.2.8"] },
+  { label = "Link by Style Names", serves = ["14.2.6"], note = "for all instances" },
+  { label = "Glyphs", serves = ["10.3.2", "14.2.7"], note = "all, or a choice for this export" },
+  { label = "Filters", serves = ["2.5.3"], note = "in order; each can be changed, switched off, limited to some glyphs" },
+  { label = "Color", serves = ["16.1.4"], note = "as in the Export window, or a choice of its own" },
+  { label = "+ (entries of the export)", serves = ["14.2.7", "8.2"] },
+  { label = "Autohint", level = 1, serves = ["15.1"], note = "on or off for this instance, with its settings" },
+  { label = "Language", level = 1, serves = ["7.1.8"], note = "the forms of one language become the normal ones" },
+  { label = "Names, letters, features and files", level = 1, serves = ["14.2.7", "14.2.1", "14.2.2", "14.2.6", "8.4"], note = "each with one sentence" },
+  { label = "Permanent Features", level = 1, serves = ["7.2.12"], when = "later" },
+  { label = "Character List", level = 1, serves = ["14.2.10"], when = "later" },
+]
+
+[[group.f]]
+id = "22.1.4"
+name = "Features"
+what = "The OpenType features and their code."
+how = "*Font Info › Features*"
+when = "v1"
+ref = "Glyphs"
+serves = ["8.7", "7.2.1"]
+details = [
+  "The list at the left, the code at the right.",
+]
+rows = [
+  { label = "Update", serves = ["7.2.1"], note = "a triangle when glyphs changed since the last update" },
+  { label = "Prefix", serves = ["7.2.3"], note = "with **+**" },
+  { label = "Classes", serves = ["7.2.6"], note = "with **+**" },
+  { label = "Features", serves = ["7.2.1", "7.2.3"], note = "with **+**; drag to reorder; a feature can be switched off" },
+  { label = "Alternates in Turn", level = 1, serves = ["7.1.6"], note = "under **+**", when = "later" },
+  { label = "Spacing of Full-Width Signs", level = 1, serves = ["6.2.12"], note = "under **+**", when = "later" },
+  { label = "Languages", serves = ["7.1.8"], note = "which languages share a form, have their own, or lack one" },
+  { label = "Sign beside a feature", serves = ["7.2.5"], note = "written by the app, or your own; click to switch" },
+  { label = "Red or yellow sign", serves = ["7.2.4"], note = "an error or a warning in this code" },
+  { label = "Name of a stylistic set", serves = ["7.1.3"], note = "such as *ss01*, in several languages" },
+  { label = "Code", serves = ["7.2.3", "7.2.4"], note = "with completion; the message stands under the word, with *Fix* where the app can" },
+  { label = "Find and Replace", key = "⌘F", at = "code", serves = ["7.2.3"], note = "in one feature or all" },
+  { label = "Snippets", serves = ["7.2.3"] },
+  { label = "Note", serves = ["7.2.3"], note = "of the feature" },
+  { label = "Official Description", serves = ["7.2.3"], note = "a link" },
+]
+
+[[group.f]]
+id = "22.1.5"
+name = "Notes"
+what = "Plain text about the font, never exported."
+how = "*Font Info › Notes*"
+when = "v1"
+ref = "Glyphs"
+serves = ["8.8"]
+
+[[group]]
+number = "22.2"
+title = "Other windows"
+
+[[group.f]]
+id = "22.2.1"
+name = "Export"
+what = "Which files are made, where, and what is still wrong."
+how = "⌘E, or *File › Export…*. Closes after the export."
+key = "⌘E"
+when = "v1"
+ref = "Glyphs"
+serves = ["14.2.1", "14.2.3"]
+rows = [
+  { heading = "Static", serves = ["14.2.1"], note = "the page it opens on, or the last one used" },
+  { label = "Instances", serves = ["14.2.1", "9.1.4"], note = "the files with their names, to tick" },
+  { label = "Formats", serves = ["14.2.1"], note = "*OTF*, *TTF*, *WOFF2*, *WOFF*" },
+  { label = "Remove Overlap", serves = ["14.2.1", "2.1.1"], note = "on at the start" },
+  { label = "Autohint", serves = ["15.1"], note = "on at the start" },
+  { label = "Color", serves = ["16.1.4", "16.1.3"], note = "*Automatic*, *COLR*, *SVG*, *Both* or *None*" },
+  { label = "Palette for SVG", level = 1, serves = ["16.1.4"] },
+  { label = "Web Page", serves = ["13.3.3"], note = "off at the start; the page holds the whole font" },
+  { label = "List of Names and Codes", serves = ["16.2.2"], note = "for an icon set" },
+  { label = "Typing an Icon’s Name Gives the Icon", serves = ["16.2.1"], note = "for an icon set" },
+  { label = "One File for All Instances", serves = ["14.2.8"], when = "later" },
+  { heading = "Variable", serves = ["14.2.2"] },
+  { label = "Curves", serves = ["14.2.2"], note = "*TrueType* or *PostScript*" },
+  { label = "Formats", serves = ["14.2.2"], note = "*TTF*, *WOFF2*, *WOFF*" },
+  { label = "Autohint", serves = ["15.1"] },
+  { label = "Color", serves = ["16.1.4"] },
+  { label = "Web Page", serves = ["13.3.3"] },
+  { heading = "Images", serves = ["14.2.5", "16.2.2"] },
+  { label = "Glyphs", serves = ["14.2.5"], note = "*All* or *Selected*" },
+  { label = "Format", serves = ["14.2.5"], note = "*SVG*, *PDF* or *PNG*" },
+  { label = "Pixels per Em", serves = ["14.2.5"], note = "for PNG" },
+  { heading = "Metrics", serves = ["14.1.8"], note = "spacing and kerning of the master you see" },
+  { label = "Format", serves = ["14.1.8"], note = "*Text File* or *AFM*" },
+  { heading = "SF Symbol", serves = ["16.2.3"], when = "later" },
+  { heading = "On every page" },
+  { label = "Problems", serves = ["14.2.3", "7.2.1", "9.2.3"], note = "above the button; a click opens the letter, always in the same tab, or the line of code" },
+  { label = "Update", level = 1, serves = ["7.2.1"], note = "when the features are older than the glyphs" },
+  { label = "Export Without It", level = 1, serves = ["14.2.3"], note = "a letter whose masters don’t match" },
+  { label = "Folder", serves = ["14.2.1"], note = "at first the folder of the font" },
+  { label = "Install for Testing", serves = ["14.2.4"] },
+  { label = "Remove Test Fonts", serves = ["14.2.4"] },
+  { label = "Cancel", serves = ["14.2.1"] },
+  { label = "Export", serves = ["14.2.1"], note = "Return" },
+]
+
+[[group.f]]
+id = "22.2.2"
+name = "Settings"
+what = "For the app on this computer, not for the font. Everything counts at once."
+how = "⌘, or *GlyphCraft › Settings…*."
+key = "⌘,"
+when = "v1"
+ref = "DesignCraft"
+serves = ["12.2.1", "12.2.2", "12.2.3", "12.2.4"]
+rows = [
+  { heading = "Appearance", serves = ["12.2.2", "12.2.4"] },
+  { label = "Mode", serves = ["12.2.2"], note = "*Light*, *Dark* or *As the Computer*" },
+  { label = "Drawing Area Always Light", serves = ["12.2.2"], note = "on at the start" },
+  { label = "Glyphs Always Light", serves = ["12.2.2"] },
+  { label = "High Contrast", serves = ["12.2.10"] },
+  { label = "Text Size", serves = ["12.2.10"], note = "for the app, not for the drawing" },
+  { label = "Less Motion", serves = ["12.2.10"] },
+  { label = "Node Size", serves = ["12.2.4"], note = "*Small*, *Normal* or *Large*" },
+  { label = "Colors", serves = ["12.2.4"], note = "nodes, letter, lines, kerning marks; for light and dark" },
+  { label = "Reset", serves = ["12.2.4"], note = "one color or all" },
+  { heading = "Language", serves = ["12.2.3"] },
+  { label = "App Language", serves = ["12.2.3"] },
+  { heading = "Shortcuts", serves = ["12.2.1"] },
+  { label = "Set", serves = ["12.2.1"], note = "*Default*, *DesignCraft* or your own" },
+  { label = "Search", serves = ["12.2.1"] },
+  { label = "Show", serves = ["12.2.1"], note = "*All*, *Changed*, *Clashes*" },
+  { label = "Commands", serves = ["12.2.1"], note = "click a shortcut, then press the new keys" },
+  { label = "Reset", serves = ["12.2.1"], note = "one or all" },
+  { label = "Save Set…", serves = ["12.2.1"] },
+  { label = "Load Set…", serves = ["12.2.1"] },
+  { heading = "Sample Texts", serves = ["11.3"] },
+  { label = "Lists", serves = ["11.3"], note = "those of the app, and your own with **+** and **−**" },
+  { label = "Words for a language", serves = ["11.3"], note = "your own, for each language of the font" },
+  { label = "Text", serves = ["11.3"], note = "one text per line" },
+  { heading = "AI Agents", serves = ["17.2.1"] },
+  { label = "Let AI Agents Use This Window", serves = ["17.2.1"], note = "off at the start" },
+  { label = "Folder for Agents", serves = ["17.2.1"] },
+  { label = "When the App Is Closed", serves = ["17.2.1"], note = "*Start It*, *Work Without a Window*, *Report an Error*" },
+  { heading = "Updates", serves = ["12.2.6"] },
+  { label = "Check for Updates Automatically", serves = ["12.2.6"] },
+  { label = "Include Test Versions", serves = ["12.2.6"] },
+  { heading = "Devices", serves = ["13.3.2"], note = "phones that may show the current line", when = "later" },
+]
+
+[[group.f]]
+id = "22.2.3"
+name = "Checks"
+what = "Mistakes in the whole font, errors first."
+how = "*Font › Check*. Stays open beside the font."
+when = "v1"
+ref = "ours"
+serves = ["13.1.1", "13.1.3", "13.1.4", "13.1.5"]
+rows = [
+  { label = "Range", serves = ["13.1.1"], note = "*Drawing*, *Standard* or *Strict*; *Legibility in Cars* by itself" },
+  { label = "Google Fonts", level = 1, serves = ["13.1.6"], when = "later" },
+  { label = "Glyphs", serves = ["13.1.1"], note = "*All* or *Selected*" },
+  { label = "Check Again", serves = ["13.1.1"] },
+  { label = "Check Family Name Online", serves = ["13.1.1"], note = "only when you click it" },
+  { label = "Progress", serves = ["13.1.1"], note = "with *Cancel*" },
+  { label = "Problems", serves = ["13.1.1", "13.1.3"], note = "a row each, sorted by *Errors*, *Warnings*, *Hints*; a click opens the letter, always in the same tab" },
+  { label = "Previous and next", serves = ["13.1.3"], note = "two arrows" },
+  { label = "Repair", serves = ["13.1.3"], note = "on a row the app can repair; shows first what changes" },
+  { label = "Repair All", serves = ["13.1.3"], note = "leaves out what changes the design" },
+  { label = "Show Ignored", serves = ["13.1.4"], note = "with reason and date" },
+  { label = "Save Report…", serves = ["13.1.5"] },
+]
+
+[[group.f]]
+id = "22.2.4"
+name = "Compare Fonts"
+what = "What differs between two versions, and which side to keep."
+how = "*Font › Compare Fonts…*"
+when = "v1"
+ref = "Glyphs"
+serves = ["13.2.1"]
+rows = [
+  { label = "Left and right", serves = ["13.2.1"], note = "font and master on each side; *Choose File…* for one that isn’t open" },
+  { label = "What", serves = ["13.2.1"], note = "*Font Info*, *Masters*, *Glyphs*, *Kerning*, *Features*" },
+  { label = "Differences", serves = ["13.2.1"], note = "a list" },
+  { label = "Picture", serves = ["13.2.1"], note = "both outlines on top of each other, in two colors" },
+  { label = "Use Left", serves = ["13.2.1"] },
+  { label = "Use Right", serves = ["13.2.1"] },
+]
+
+[[group.f]]
+id = "22.2.5"
+name = "Compare Family"
+what = "One value across all open fonts of a family."
+how = "*Font › Compare Family…*"
+when = "v1"
+ref = "Glyphs"
+serves = ["13.2.2"]
+rows = [
+  { label = "Value", serves = ["13.2.2"], note = "components, anchors, groups, drawing, width, sides, nodes; or values of the font" },
+  { label = "Show", serves = ["13.2.2"], note = "*Differences*, *All* or *Missing*" },
+  { label = "Table", serves = ["13.2.2"], note = "a column for each font, a row for each glyph; double-click opens the glyph there" },
+  { label = "Keep on Top", serves = ["13.2.2"] },
+]
+
+[[group.f]]
+id = "22.2.6"
+name = "Proof"
+what = "Sheets to print or to save as PDF."
+how = "⌘P, or *File › Proof…*"
+key = "⌘P"
+when = "v1"
+ref = "Glyphs"
+serves = ["13.3.1"]
+rows = [
+  { label = "Sheet", serves = ["13.3.1"], note = "*All Glyphs*, *Selected Glyphs*, *Sizes*, *Text*, *Features*, *Hints and Zones*, *Fonts Side by Side*, *Current Line*" },
+  { label = "Text", serves = ["13.3.1"], note = "your own, or a sample text" },
+  { label = "Master or instance", serves = ["13.3.1"] },
+  { label = "Options", serves = ["13.3.1"], note = "*Filled*, *Nodes*, *Anchors*, *Metrics*, *Names*, *Color*" },
+  { label = "Sheets", serves = ["13.3.1"], note = "the pages as they will be" },
+  { label = "Save…", serves = ["13.3.1"], note = "PDF; the current line also as SVG" },
+  { label = "Print…", serves = ["13.3.1"], note = "opens the print dialog of the system" },
+]
+
+[[group.f]]
+id = "22.2.7"
+name = "Tables"
+what = "Look into a finished font. Repairs are done on the command line."
+how = "*Window › Tables*"
+when = "v1"
+ref = "AFDKO"
+serves = ["17.2.3"]
+rows = [
+  { label = "Choose File…", serves = ["17.2.3"], note = "one font, or two to compare" },
+  { label = "Tables", serves = ["17.2.3"], note = "every value as a tree" },
+]
+
+[[group.f]]
+id = "22.2.8"
+name = "Second window"
+what = "The same font once more, with its own place and zoom."
+how = "*Window › New Window*"
+when = "v1"
+ref = "DesignCraft"
+serves = ["12.1.4"]
+rows = [
+  { label = "Everything as in the first", serves = ["12.1.4"], note = "same tabs and lines, same Undo; the tab you choose here" },
+]
+
+[[group.f]]
+id = "22.2.9"
+name = "Panel pulled out"
+what = "Every panel can be a window of its own."
+how = "Drag a panel out by its title. Back: drag it onto the edge or another panel."
+when = "v1"
+ref = "DesignCraft"
+serves = ["12.1.1"]
+rows = [
+  { label = "Any panel", serves = ["12.1.1"], note = "most often Kerning or Preview" },
+]
+
+[[group.f]]
+id = "22.2.10"
+name = "Handbook"
+what = "The help, opened at the right page. Works without internet."
+how = "*Help › GlyphCraft Help*, or **?** in a window."
+when = "v1"
+ref = "Glyphs"
+serves = ["12.2.5"]
+rows = [
+  { label = "Contents", serves = ["12.2.5"] },
+  { label = "Search", serves = ["12.2.5"] },
+  { label = "Page", serves = ["12.2.5"] },
+]
+
+[[group.f]]
+id = "22.2.11"
+name = "Scripts"
+what = "Write, run and record scripts."
+how = "*Window › Scripts*"
+key = "⌥⌘M"
+when = "later"
+ref = "Glyphs"
+serves = ["17.1.2", "17.1.3"]
+rows = [
+  { label = "Your scripts", serves = ["17.1.2"], when = "later" },
+  { label = "Text", serves = ["17.1.2"], when = "later" },
+  { label = "Report", serves = ["17.1.2"], when = "later" },
+  { label = "Record", serves = ["17.1.3"], when = "later" },
+]
+
+[[group.f]]
+id = "22.2.12"
+name = "Extensions"
+what = "Find, install and switch off extensions."
+how = "*Window › Extensions*"
+when = "later"
+ref = "Glyphs"
+serves = ["17.1.5"]
+rows = [
+  { label = "Search and kind", serves = ["17.1.5"], when = "later" },
+  { label = "List", serves = ["17.1.5"], note = "description, picture, *Install*, *Turn Off*, *Remove*", when = "later" },
+]
+
+[[group.f]]
+id = "22.2.13"
+name = "Export project"
+what = "Several export setups for one font, in a file of their own."
+how = "*File › New Export Project*"
+when = "later"
+ref = "Glyphs"
+serves = ["14.2.9"]
+rows = [
+  { label = "Instances and settings", serves = ["14.2.9"], when = "later" },
+  { label = "Export", serves = ["14.2.9"], when = "later" },
+]

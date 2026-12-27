@@ -1,0 +1,467 @@
+number = 5
+area = "Accents and components"
+intro = "**Component:** a shape that other glyphs use. **Anchor:** a named point where things attach."
+
+[[group]]
+number = "5.1"
+title = "Accents"
+
+[[group.f]]
+id = "5.1.1"
+name = "Build accented letters"
+what = "é is made from e and its accent, and changes with them."
+how = ["Glyphs view › ⇧⌘G", "Type `é`, `eacute` or `e acute` › Return", "If the accent is new and empty: double-click it › draw it", "For empty letters already in the font: select them › *Glyph › Create Composite*"]
+when = "v1"
+ref = "Glyphs"
+fix = "Glyphs doesn’t add a missing accent and shows no message."
+details = [
+  "Width and sidebearings come from e and read *auto*.",
+  "Missing parts are added too, such as the dotless i for í. *(ours)*",
+  "Cell in the overview: parts not yet drawn are pale. *(ours)*",
+  "i and j lose their dot under an accent above. A narrow accent such as `gravecomb.narrow` is preferred there.",
+  "Two accents, as in ấ: a joined pair such as `circumflexcomb_acutecomb` is used if drawn.",
+  "A wide accent may stick out at the sides. It doesn’t widen the letter.",
+  "`=+20` in a sidebearing adds 20 to the automatic value.",
+  "*Create Composite*: the master you see, with ⌥ all masters.",
+  "A letter with no known parts: a message, and nothing changes. *(ours)*",
+]
+open = [
+  ["What does *Create Composite* do to a letter you have drawn yourself?", "ask before the drawing is replaced."],
+]
+# Left out: Construction rule files and stored recipes beyond name+name=glyph; hinting side effects.
+
+[[group.f]]
+id = "5.1.2"
+name = "Build by recipe"
+what = "Name the parts yourself."
+how = ["Glyphs view › ⇧⌘G", "Type `e+acutecomb=eacute` › Return"]
+when = "v1"
+ref = "Glyphs"
+details = [
+  "`e+acutecomb=eacute`: the accent sits on its anchor.",
+  "`f+i=f_i`: the letters stand side by side, ready to edit into a ligature. *(ours)*",
+  "`A=Alpha`: one component, for letters with the same shape. It keeps the width of A.",
+  "Any number of parts, in the order typed.",
+  "An unknown part: a message names it, and the glyph isn’t made. *(ours)*",
+]
+open = [
+  ["What if the glyph already exists?", "ask whether to keep or replace it."],
+]
+# Left out: Recipe comments, variables, coordinates and other rule syntax; layers that keep their recipe.
+
+[[group.f]]
+id = "5.1.3"
+name = "Position accents"
+what = "For all accents on a letter at once."
+how = ["Open e › click the anchor `top`. All its accents appear in gray", "Drag it, or use the arrow keys", "If anchors are missing: *Glyph › Set Anchors* (⌘U)"]
+when = "v1"
+ref = "Glyphs"
+details = [
+  "e has `top`, the accent has `_top`. The app lays one on the other.",
+  "A new accent already has its anchors. *(ours)*",
+  "While an anchor is selected, all accents that fit it show pale.",
+  "Arrow keys move it by 1, with ⇧ by 10. Each master has its own anchors.",
+  "Add: right-click › *Add Anchor*. Double-click renames, ⌫ deletes. Two can’t have the same name.",
+  "*Set Anchors* adds only missing ones. *Reset Anchors* (⇧⌘U) sets all anew. With ⌥: all masters.",
+  "é has e’s anchors too. An anchor placed in é itself comes first.",
+  "Ligatures: `top_1`, `top_2`, one for each letter.",
+  "A second place such as `top_alt`: click the accent and choose it in *Properties*.",
+  "*Font Info › + › Propagate Anchors* off: é no longer takes over anchors.",
+  "While an anchor is selected, *Properties* shows the glyph. Name and place of the anchor are in the control bar.",
+]
+# Left out: Anchor marker shapes, aligning anchors to nodes.
+
+[[group.f]]
+id = "5.1.4"
+name = "Move single accent"
+what = "In one letter only."
+how = ["Right-click the accent › *Disable Automatic Alignment*", "Drag it, or use the arrow keys"]
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Dragging an aligned accent: a note says which anchor places it, with a button to free it. *(ours)*",
+  "Aligned parts are greenish, free ones gray.",
+  "A free accent stays where you put it. Changes to its drawing still show.",
+  "The letter’s sidebearings become ordinary numbers.",
+  "*Enable Automatic Alignment* puts it back on its anchor.",
+  "The master you see. With ⌥ in the menu: all masters.",
+  "An outline drawn into é also ends automatic alignment there.",
+  "For the whole font: *Font Info › + › Disable Automatic Alignment*.",
+]
+
+[[group.f]]
+id = "5.1.5"
+name = "Accents for capitals"
+what = "A flatter accent, used for capitals automatically."
+how = ["Glyphs view › ⇧⌘G › type `acutecomb.case` › Return", "Double-click it › draw it"]
+when = "v1"
+ref = "Glyphs"
+fix = "In Glyphs, existing letters keep the old accent."
+details = [
+  "The name ends in `.case`, as in `acutecomb.case`.",
+  "Capitals that already have the accent change at once. *(ours)*",
+  "Accented letters made later take it too.",
+  "The same for small capitals with `.sc`.",
+  "An accent you chose by hand in a letter stays.",
+]
+open = [
+  ["What do capitals show while `acutecomb.case` is still empty?", "the normal accent, until the new one has a drawing."],
+]
+
+[[group.f]]
+id = "5.1.6"
+name = "Combine any accent"
+what = "Any letter with any accent, such as a̍."
+how = "Type the letter, then the accent"
+when = "v1"
+ref = "Glyphs"
+fix = "Glyphs shows the right position only in a separate window."
+details = [
+  "No glyph a̍ is needed. The line shows the typed accent on its anchor. *(ours)*",
+  "A second accent sits on the first, in the order typed. Each accent needs `top` as well as `_top`.",
+  "Also below, on é and other built letters, and on each letter of a ligature.",
+  "Arabic, Hebrew, Indian and Thai marks work the same way, right in the line. *(ours)*",
+  "i and j lose their dot before an accent above.",
+  "A missing anchor: a sentence names the letter and the anchor. *(ours)*",
+  "Exported from the anchors, without feature code. Accents get width 0.",
+]
+
+[[group.f]]
+id = "5.1.7"
+name = "Contextual anchors"
+what = "Another accent position beside certain letters."
+when = "later"
+ref = "Glyphs"
+details = [
+  "An anchor whose name starts with `*`, such as `*top`.",
+  "*Properties › Anchor Context*: the neighbors, written as in feature code. `*` stands for this letter.",
+  "Elsewhere the ordinary `top` counts.",
+  "Several for one letter: `*top.1`, `*top.2`.",
+  "Shown in the line and in the exported font.",
+]
+
+[[group]]
+number = "5.2"
+title = "Components"
+
+[[group.f]]
+id = "5.2.1"
+name = "Add component"
+what = "Use one shape in many letters."
+how = ["In a letter: ⇧⌘C", "Search or choose the glyph › Return"]
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Search by name or character. The component lands on its anchor, otherwise at 0, 0.",
+  "It follows its glyph, in each master that master’s drawing.",
+  "With ⌥: all masters. On the Glyphs view: into all selected glyphs.",
+  "Components can contain components.",
+  "A glyph can’t contain itself: a message. *(ours)*",
+  "Parts with `#exit` and `#entry` anchors join by themselves, such as the stem and arches of m.",
+  "Empty or missing glyph: a small warning stands in its place.",
+  "Deleting a glyph that is in use: choose *Decompose* or *Remove*.",
+  "Copy glyphs, then *Paste Special › As Components*.",
+  "TrueType export keeps components where it can. OTF has outlines only.",
+]
+
+[[group.f]]
+id = "5.2.2"
+name = "Create component"
+what = "From a shape you have drawn."
+how = ["Select the shape", "Right-click › *Create Component from Selection*", "Type a name"]
+when = "v1"
+ref = "Glyphs"
+details = [
+  "A new glyph gets the shape, and a component replaces it. Nothing moves.",
+  "Every master gets the shape from its own drawing. Masters that don’t match: a message.",
+  "Suggested name: `_part.` and the letter. Names with `_` in front aren’t exported.",
+  "A name that is taken: a message, and nothing changes.",
+  "Anchors stay in the letter.",
+  "Your line of text stays as it is. *(ours)*",
+  "One Undo takes it back.",
+]
+
+[[group.f]]
+id = "5.2.3"
+name = "Edit component"
+what = "In place, inside the letter."
+how = ["Double-click the component › edit it", "Esc: back to the letter"]
+when = "v1"
+ref = "ours"
+fix = "Glyphs opens it as a separate letter in your text."
+details = [
+  "The rest of the letter stays around it in gray.",
+  "You change the component’s glyph, so every letter that has it changes.",
+  "The path shows where you are and how many glyphs use it: *All Lines › á › acutecomb, in 13 glyphs*.",
+  "Components inside it open the same way, one step deeper.",
+  "An empty component also opens, so you can draw it.",
+]
+open = [
+  ["How does a mirrored or rotated component look while you edit it?", "as it stands in the letter; your changes go into its glyph."],
+]
+
+[[group.f]]
+id = "5.2.4"
+name = "Transform component"
+what = "Move, scale, rotate or mirror it in one letter only."
+how = ["Click the component › drag it", "Exact values: control bar or *Transform*"]
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Arrow keys: 1 unit, with ⇧ 10, with ⌘ 100.",
+  "Position, scale, slant and angle as numbers. Other letters don’t change.",
+  "An aligned component can be scaled and mirrored, but moved only after 5.1.4.",
+  "Mirrored top to bottom, a top accent attaches below.",
+  "Click its name to swap the glyph. Position and scale stay.",
+  "Right-click › *Lock*: it can’t be moved by accident.",
+  "Its nodes can be snapped to.",
+  "One node and one component selected, then *Align*: its zero point, or anchor `origin`, lands on the node.",
+  "The master you see. Different scale or angle between masters: outlines in a variable font.",
+]
+# Left out: Copying one component's transformation to others.
+
+[[group.f]]
+id = "5.2.5"
+name = "Component axis"
+what = "An axis inside a component, set in each letter, for example the width of a bowl."
+how = ["Double-click the component › *Layers › + › Add Axis* › name it *Width*", "Draw the wide form", "In a letter: click the component › slider in *Properties*"]
+when = "v1"
+ref = "Glyphs"
+fix = "In Glyphs, it is behind a small icon that is easy to miss."
+details = [
+  "The wide form needs the same nodes as the normal one, in every master. Otherwise a message.",
+  "Name and range are free, at first 0 to 100. A range of 0 to 1 is a checkbox.",
+  "Several axes work together, such as *Width* and *Height*.",
+  "Each component has its own value. A typed number may go beyond the range.",
+  "Letters that already use the glyph keep their shape and get the axis.",
+  "Side handles of the component change *Width* and *Height*.",
+  "*Scale Strokes* in *Properties*, in percent: at 0, as at the start, strokes keep their thickness; at 100 they are scaled with the component. *(ours)*",
+  "An anchor with the axis’s name becomes a handle in the letter.",
+  "Pasted components keep their value and are drawn with it. *(ours)*",
+  "Exported letters have ordinary outlines. The font gets no axis from it.",
+]
+open = [
+  ["What happens to the letters when you delete an axis?", "they show the normal form, and a message says how many changed."],
+]
+
+[[group.f]]
+id = "5.2.6"
+name = "Show components"
+what = "Bowls, serifs, stroke ends and brushes together."
+how = "Glyphs view › sidebar › *Components*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Components are ordinary glyphs: draw, rename, copy and delete them as usual.",
+  "Grouped by kind: shapes, serifs, stroke ends, brushes. In a font with characters also their components, such as 木.",
+  "Order: *Most Useful First* or *Name*. The first counts how many glyphs of your font need the component, drawn or not. *(ours)*",
+  "Names such as `_part.bowl`, `_corner.serif`, `_cap.round`, `_brush.pen` put them there.",
+  "They aren’t exported. Their cells are crossed out.",
+]
+open = [
+  ["Do accents, or an A used in Greek Α, show here too?", "no, only glyphs that serve as parts alone."],
+]
+
+[[group.f]]
+id = "5.2.7"
+name = "Show uses"
+what = "All letters with this component."
+how = "Right-click › *Show All Glyphs That Use This*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "The letters appear in a new tab, all in one line. Your own text stays as it is. *(ours)*",
+  "Also letters that have it inside another component.",
+  "Works on a component in a letter, on its cell in the Glyphs view, and beside the drawing while you edit it.",
+  "Not used anywhere: a message.",
+]
+
+[[group.f]]
+id = "5.2.8"
+name = "Decompose"
+what = "Turn a component back into outlines."
+how = "Right-click › *Decompose*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Right-click: only this component, one level. Components inside it stay.",
+  "⇧⌘D: everything down to outlines, in the letter or all selected glyphs.",
+  "With ⌥: all masters. In one master only, the masters may no longer match, and a sentence says so.",
+  "The shape and the anchors stay. The letter no longer follows the component.",
+  "Automatic width and sidebearings become ordinary numbers.",
+  "A component with an axis keeps the shape of its value.",
+  "One Undo brings the component back.",
+]
+
+[[group.f]]
+id = "5.2.9"
+name = "Find duplicates"
+what = "Find the same shape in many letters and make one component of it."
+when = "later"
+ref = "ours"
+details = [
+  "Finds shapes with the same nodes, also moved or mirrored.",
+  "A list with pictures; you tick what to replace.",
+  "Shapes and widths stay as they are.",
+  "Only where all masters match.",
+]
+
+[[group.f]]
+id = "5.2.10"
+name = "Same change in other glyphs"
+what = "Correct a component once, and take the change to the others."
+how = ["Correct the component in one glyph", "Right-click it › *Same Change in Other Glyphs…* › *Change*"]
+when = "v1"
+ref = "ours"
+fix = "In Glyphs, you repeat the change in each glyph."
+details = [
+  "For any component: an accent that sits too high, a serif, or 亻 at the left.",
+  "The change is what you did since you opened the glyph: position, width, height, slant, axis values.",
+  "The window shows all glyphs that have the component in the same place, as they will look.",
+  "Glyphs marked *Reviewed* are not checked. Tick them if you want them too.",
+  "Changed glyphs are marked *To Review*.",
+  "The master you see, with ⌥ all masters. One Undo takes back everything.",
+  "Also a button in *Properties*. It is gray until something has changed.",
+]
+
+[[group]]
+number = "5.3"
+title = "Serifs, stroke ends, brushes"
+
+[[group.f]]
+id = "5.3.1"
+name = "Add serif"
+what = "One serif for many letters. Works for any corner."
+how = ["Select one or more nodes", "Right-click › *Add Serif* › choose it, or *Make Serif from Selection*", "To change one: click it › width, height and *flip* in *Properties*", "To change all: double-click it › edit it"]
+when = "v1"
+ref = "Glyphs"
+fix = "In Glyphs, you have to flip every second one."
+details = [
+  "The serif is a glyph such as `_corner.serif`: an open line drawn around 0, 0.",
+  "From a drawn one: select it › *Make Serif from Selection*. *(ours)*",
+  "Each serif is turned to fit its corner, pointing the right way. *(ours)*",
+  "One serif: width and height in %, *flip*, and which side follows a slanted stem.",
+  "Also for ink traps and joins, and where two shapes cross.",
+  "It moves with its node. ⌫ removes the serif; the corner returns.",
+  "Click its name to swap it. Copy and paste it onto other nodes.",
+  "Anchors `left` and `right` in the serif set where the outline continues, for example for cupped serifs.",
+  "A serif that can’t fit: the corner stays, and a sentence says why.",
+  "Right-click › *Decompose* makes it outline. Exported fonts have outlines.",
+]
+
+[[group.f]]
+id = "5.3.2"
+name = "Serif in all masters"
+what = "Added in one master, present in all."
+how = "As in 5.3.1"
+when = "v1"
+ref = "ours"
+fix = "In Glyphs, you add it again in every master."
+details = [
+  "The serif glyph has its own drawing in each master, so Bold can have a heavier serif.",
+  "Removing or swapping it also counts for all masters.",
+  "Width and height: the master you see, with ⌥ all.",
+  "A master that lacks the node: a sentence names it.",
+]
+open = [
+  ["What does Bold show while the serif has no drawing there?", "the drawing of the first master."],
+]
+
+[[group.f]]
+id = "5.3.3"
+name = "Add stroke end"
+what = "One round or slanted end for many strokes."
+how = ["Select both end nodes of a stroke", "Right-click › *Add Stroke End* › choose it", "To fit it to the stem: *Properties › Fit*"]
+when = "v1"
+ref = "Glyphs"
+details = [
+  "The stroke end is a glyph such as `_cap.round`: an open line.",
+  "It replaces the straight line between the two nodes. Other selections don’t offer it.",
+  "*Fit*: its width follows the stem. Without it, the drawn width stays.",
+  "One end: width and height in %, *flip*, and its place along the stem.",
+  "Anchors `node1` and `node2` in the glyph say which points meet the two nodes.",
+  "Added in all masters, like a serif.",
+  "Double-click to edit all ends. *Decompose* turns one into outline.",
+]
+
+[[group.f]]
+id = "5.3.4"
+name = "Add brush"
+what = "Repeat or stretch a shape along a stroke."
+how = ["Select a path", "Right-click › *Add Brush* › choose it"]
+when = "v1"
+ref = "Glyphs, VectorCraft"
+fix = "In Glyphs, nothing appeared when we tried it."
+details = [
+  "The brush is a glyph such as `_brush.pen`: one closed shape with anchors `start` and `end`.",
+  "Between the anchors it stretches and bends. Beyond them it keeps its form, as for arrowheads.",
+  "Only curves with handles in the brush bend; straight lines stay straight.",
+  "Goes on every selected segment. The path stays editable underneath.",
+  "Added in all masters.",
+  "⌫ removes the brush, not the path. *Decompose* gives its outline.",
+  "Exported fonts have the brush shape as outlines.",
+]
+open = [
+  ["How do you choose between repeat and stretch?", "a choice in *Properties*, stretch at first; repeat fits whole copies."],
+]
+
+[[group.f]]
+id = "5.3.5"
+name = "Shared segment"
+what = "One stretch of outline used in many letters, for example a wavy edge."
+how = ["Select the two nodes of a line or curve", "Right-click › *Add Segment* › choose it"]
+when = "v1"
+ref = "Glyphs"
+details = [
+  "The stretch is a glyph such as `_segment.wave`, drawn between two nodes.",
+  "It takes the place of a line or curve between two nodes, and is turned and scaled to fit.",
+  "Change the glyph, and every letter with it changes.",
+]
+
+[[group]]
+number = "5.4"
+title = "Joining letters"
+
+[[group.f]]
+id = "5.4.1"
+name = "Join letters"
+what = "For handwriting and Arabic."
+how = ["In the first letter: right-click the end › *Add Anchor* › `exit`", "In the next letter: right-click the beginning › *Add Anchor* › `entry`"]
+when = "v1"
+ref = "Glyphs"
+fix = "In Glyphs, the line sometimes differs from the finished font."
+details = [
+  "`entry` of each letter lands on `exit` of the one before. The line shows it at once.",
+  "Widths don’t affect the join. Moving an anchor moves the following letters while you drag.",
+  "Different heights: the word climbs. Latin starts on the baseline; Arabic ends on it.",
+  "A letter without `entry` or `exit` doesn’t join and keeps its normal spacing.",
+  "The line, the preview and the exported font agree, also for kerning at a join. *(ours)*",
+  "Exported from the anchors, without feature code.",
+  "*Set Anchors* doesn’t add `entry` or `exit`.",
+]
+
+[[group]]
+number = "5.5"
+title = "Chinese and Korean"
+
+[[group.f]]
+id = "5.5.1"
+name = "Build characters"
+what = "林 and 森 from 木."
+how = "Select empty characters › *Glyph › Create Composite*"
+when = "v1"
+ref = "ours"
+fix = "Glyphs doesn’t know the components of a character."
+details = [
+  "The components of each character come with the app, including regional forms.",
+  "A form you have drawn for this place is chosen, such as 木 at the left. Otherwise the normal drawing is fitted.",
+  "A form for a place: right-click 木 › *Add Form › For a Place › Left*. If it is missing and the drawing had to shrink a lot, the character says so.",
+  "The result is a proposal, marked *To Review*: move and resize each component.",
+  "With a component axis, strokes keep their thickness when a component is narrower.",
+  "*Scale Strokes* starts at 0 here too. About 30 matches the fonts we measured.",
+  "Korean syllables: jamo forms chosen and fitted by the syllable’s shape.",
+  "Components not yet drawn are added empty and shown pale.",
+  "A character without known components: a message.",
+  "What to draw first: Glyphs view › *Components*, in the order *Most Useful First*.",
+  "One correction for many: *Same Change in Other Glyphs…*.",
+]

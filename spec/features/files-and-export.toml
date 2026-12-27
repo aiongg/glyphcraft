@@ -1,0 +1,431 @@
+number = 14
+area = "Files and export"
+intro = "Open, save, and make finished fonts."
+
+[[group]]
+number = "14.1"
+title = "Open and save"
+
+[[group.f]]
+id = "14.1.1"
+name = "New font"
+what = "With the basic letters, or those of other languages."
+how = ["⌘N: basic letters at once", "Other languages: *File › New from Languages…* › tick them › *Create*"]
+when = "v1"
+ref = "Glyphs"
+details = [
+  "⌘N asks nothing: basic Latin with figures and punctuation is there at once.",
+  "Several languages can be ticked. A letter that two of them need is made once.",
+  "Taiwanese and other languages are listed by name, and character sets by region, with a search field.",
+  "The last choice is ticked again next time.",
+  "The new glyphs are empty, each with a pale letter as a guide.",
+  "One master, Regular, with 1000 units per em. Empty glyphs are 600 wide.",
+  "The font is untitled until it has a family name. The first ⌘S asks where to save it.",
+  "Also from the start screen: *New Font*.",
+]
+# Left out: Start screen as its own window with a startup checkbox; glyph set IDs and counts.
+
+[[group.f]]
+id = "14.1.2"
+name = "Open font"
+what = "Glyphs, UFO, designspace, OTF, TTF, WOFF and FontForge files."
+how = "⌘O"
+when = "v1"
+ref = "Glyphs"
+fix = "Glyphs doesn’t say what is missing in a finished font."
+details = [
+  "**Our format:** everything comes back as saved.",
+  "**Glyphs files and packages:** everything comes in. What our app doesn’t use is kept for saving back.",
+  "**UFO:** one master. Data from other apps is kept.",
+  "**Designspace:** its UFOs open together as masters of one font, with axes and styles.",
+  "**SFD files:** letters, components, anchors, spacing, kerning and names come in. Some feature rules may be missing.",
+  "**OTF, TTF, WOFF:** letters, widths, names, Unicode and kerning with groups come in. Features come in as code, not all.",
+  "**Lost in finished fonts:** guides, notes, links and automatic features. Hints come in only partly.",
+  "**OTF:** accented letters are plain shapes, without components or anchors. **TTF:** components stay, and the curves stay TrueType curves.",
+  "**Older or rarer:** Type 1 fonts, and collections (TTC), where you choose the font to open.",
+  "**Variable fonts:** masters, axes and styles are rebuilt. They can differ from the original source.",
+  "What is missing is named after opening, with the letters concerned. The list opens again with *File › What Is Missing…*. *(ours)*",
+  "A damaged file: a message says what is wrong. What can be read opens.",
+  "*File › Open Recent* and the start screen list recent fonts. A file already open comes to the front.",
+]
+open = [
+  ["Keep the glyph names of a finished font, or rename them to the usual names?", "keep them, and offer renaming in one step."],
+]
+# Left out: bare CFF, SVG fonts, UFOZ; import settings per file; view-only mode for finished fonts.
+
+[[group.f]]
+id = "14.1.3"
+name = "Save"
+what = "In our format, the format it came in, or another one."
+how = "⌘S; other format: ⇧⌘S"
+when = "v1"
+ref = "Glyphs"
+fix = "Glyphs says little about what another format can’t keep."
+details = [
+  "A new font, a finished font or an SFD file: the first ⌘S asks for name, folder and format. Ours is preselected.",
+  "Before saving in another format, a list shows what would be lost. Nothing is written until you agree. *(ours)*",
+  "The list comes again only when something new would be lost.",
+  "**Our format:** keeps everything.",
+  "**Glyphs file or package:** keeps masters, glyphs, kerning, features and styles. What only our app has may be lost, and is listed.",
+  "**Older Glyphs versions:** a file stays in its version. Version 2 can’t hold right-to-left kerning or more than three axes.",
+  "**UFO:** holds one master. Other masters and styles are lost, so a font with several is offered as designspace. *(ours)*",
+  "**Designspace:** keeps masters, axes and styles, with one UFO per master.",
+  "**Smart components and corners in UFO:** kept as extra data that other apps may ignore. You can have them drawn as shapes instead.",
+  "**UFO version 2:** stays version 2. Guides, extra layers and pictures are lost.",
+  "**OTF, TTF, WOFF2:** made by Export, not Save. SFD files can be opened, not saved.",
+  "Saving back changes only what you edited. A Glyphs package or UFO rewrites only changed files.",
+  "If saving fails or the power goes, the old file is still whole.",
+  "Closing or quitting with unsaved changes asks *Save*, *Don’t Save* or *Cancel* for each font.",
+]
+open = [
+  ["Should Save also write SFD files?", "no, open only."],
+]
+# Left out: Glyphs icon set format; plug-in formats; settings for line breaks, tab texts and last-change date; compressed file option.
+
+[[group.f]]
+id = "14.1.4"
+name = "Older versions"
+what = "Go back to an earlier state of the file."
+how = "*File › Browse Versions…*"
+when = "v1"
+ref = "ours"
+fix = "In Glyphs, we saw only *Revert*."
+details = [
+  "Each save keeps the state before it.",
+  "The list shows date and time, newest first.",
+  "Going back changes the open font only. The file changes at the next save, and ⌘Z undoes it.",
+  "Kept: up to 20 versions per font, for 90 days.",
+  "The app keeps them on this computer or in this browser, not inside the font file.",
+  "*File › Revert* goes back to the last save. It asks first.",
+  "One letter alone can go back to its saved state: select it, *Revert Glyph*.",
+]
+open = [
+  ["Are 20 versions and 90 days enough?", "yes, with a size limit of 256 MB for all fonts together."],
+]
+
+[[group.f]]
+id = "14.1.5"
+name = "Recover work"
+what = "After a crash or a power cut."
+how = "Asked at the next start"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "While there are unsaved changes, a copy is kept at most 30 seconds old.",
+  "Also for a font that was never saved.",
+  "Your own file is not touched.",
+  "At the next start, each copy is offered with its time: *Recover* or *Discard*. Esc asks again next time.",
+  "A recovered font counts as unsaved. ⌘S asks before replacing the file.",
+  "Saving or *Don’t Save* removes the copy.",
+]
+# Left out: Glyphs writes an Autosaved file beside the font; ours stays in the app.
+
+[[group.f]]
+id = "14.1.6"
+name = "File changed outside"
+what = "Reload, or keep yours."
+how = "Asked when it happens"
+when = "v1"
+ref = "Glyphs"
+fix = "Glyphs doesn’t say that unsaved work is lost."
+details = [
+  "Asked within seconds, or as soon as you come back to the window.",
+  "With unsaved changes, the question says that reloading loses them.",
+  "Keeping yours changes nothing now. Your next save replaces the other version.",
+  "⌘Z after reloading brings your state back.",
+  "A UFO, designspace or package: a change in any of its files counts.",
+  "File moved or deleted: the font stays open, and the next save asks where to.",
+]
+open = [
+  ["If other letters changed outside than the ones you changed, should both be kept?", "yes, as a third choice, *Take Both*, naming the letters."],
+]
+# Left out: Window that accepts outside changes item by item.
+
+[[group.f]]
+id = "14.1.7"
+name = "Import outlines"
+what = "SVG or PDF files, each to its letter."
+how = "*File › Import › Outlines…*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "The file name picks the glyph: `A.svg` goes into A, `comma.svg` into comma. Several files at once work.",
+  "With a letter open, one file goes into that letter, whatever its name.",
+  "Names without a glyph: one question for all of them, *Add Glyphs* or *Skip*.",
+  "The shapes are added to what is there, and come in selected.",
+  "SVG files can also be dragged in: onto a letter, or several onto the page. A PDF dragged in is a picture; the menu takes its shapes.",
+  "PDF files work too. Only shapes come in, without colors or line widths. Text and pictures are named as left out.",
+  "It goes into the master you see.",
+  "One Undo takes back the whole import.",
+]
+open = [
+  ["How large does an SVG come in?", "its page height fits from descender to ascender, and the glyph’s width stays."],
+]
+# Left out: EPS files.
+
+[[group.f]]
+id = "14.1.8"
+name = "Kerning as text file"
+what = "Take spacing and kerning out, and back in."
+how = "*File › Import › Metrics…*; Export window › *Metrics*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "The file holds one master, the one you see.",
+  "**Contents:** glyph names, widths, left and right sides, kerning groups and pairs.",
+  "**Text file:** plain text, editable by hand. Links stay in the font and are not in the file.",
+  "**AFM:** for other apps. Kerning groups become single pairs, and the groups are lost.",
+  "On import you tick spacing, kerning, groups, and *Selected Glyphs* only.",
+  "Spacing takes left side and width (at first), right side and width, both sides, or width with the shape centered.",
+  "Imported kerning replaces all pairs of that master.",
+  "A differing value removes a sidebearing link or a component’s automatic position. The glyphs are named.",
+  "Names the font lacks are listed and skipped.",
+  "One Undo takes back the whole import.",
+]
+open = [
+  ["Use the same text file layout as Glyphs?", "yes, so files move both ways."],
+]
+# Left out: Reading spacing from Glyphs or UFO files, PFM files, and kerning from feature files.
+
+[[group]]
+number = "14.2"
+title = "Export"
+
+[[group.f]]
+id = "14.2.1"
+name = "Export font"
+what = "OTF, TTF, WOFF2 or WOFF."
+how = "⌘E › formats › folder › *Export*"
+when = "v1"
+ref = "Glyphs"
+fix = "In Glyphs, we saw no message after a successful export."
+details = [
+  "One file for each active instance in *Font Info › Exports*. Without any instance, one file from the first master.",
+  "OTF keeps your curves and dissolves components. TTF converts the curves very closely and keeps components.",
+  "Tick several formats at once. WOFF2 and WOFF are for the web, WOFF for old browsers.",
+  "*Remove Overlap* and *Autohint* are on at the start. Your drawings stay as they are.",
+  "The folder is filled in, at first the folder of your font. *(ours)*",
+  "Files are named like `Matilda-Bold.otf`. A file of the same name is replaced without asking.",
+  "Afterwards a message says how many files were written, with a button that shows them. *(ours)*",
+  "If a file fails, no file is replaced and none is added. *(ours)*",
+  "⌥⌘E exports all open fonts, each with its last settings.",
+  "**In the file, letters:** outlines, widths and sides, characters, glyph names; heights for vertical text if the font has them.",
+  "**In the file, text:** kerning, placing of accents and marks, features. Colors, hints and bitmaps if the font has them.",
+  "**In the file, information:** names, license, version, line spacing, style marks, listed languages.",
+  "**Left out:** guides, notes, pictures, background layers, disabled features and letters not exported. Their shapes stay where used as components.",
+  "A missing `.notdef` or space is added.",
+  "Letters get standard names in the file, such as `uni0410` for a Cyrillic letter.",
+  "**Settings, curves:** *TrueType Curve Error* (how closely TTF follows), *Disable Subroutines* (faster OTF test export, bigger file).",
+  "**Settings, components:** *Decompose Components*, *Decompose Glyphs* (named ones only), *Keep Overlapping Components*, *Keep Transformed Components* (scaled or shifted ones).",
+  "**Settings, files:** *fileName*, *Export Folder* (subfolder), *Save as TrueType* (this instance as TTF).",
+  "**Settings, web:** *Webfont Formats* (for this instance), *Remove post names for webfonts* (no glyph names), *Webfont Only* (harder to install on a computer).",
+  "**Settings, old software:** *Export kern Table* (old kerning, TTF only), *TrueType Keep GlyphOrder*, *Don’t use Production Names* (your glyph names stay).",
+  "**Settings, leave out:** *Export OpenType* (no features, kerning or mark placing), *Export vmtx Table* (vertical sizes on or off).",
+  "To give one glyph another name in the file: Table view › *Export Name*.",
+]
+# Left out: kern table by AAT/morx, EOT, saved export profiles, script and command line variants of export, byte layout of tables, package compression.
+
+[[group.f]]
+id = "14.2.2"
+name = "Variable font"
+what = "All instances in one file."
+how = "⌘E › *Variable*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "One file from all masters. TrueType curves, or PostScript curves (CFF2) by choice. TTF, WOFF or WOFF2.",
+  "The active instances in *Exports* appear by name in the font menus of other apps.",
+  "Apps with variable font support offer every position between the masters.",
+  "Names on the axes come from your instances. You can also set them in *Font Info › Font*.",
+  "Apps without variable fonts show only the default style: the first master, unless you set another.",
+  "All masters of a letter must have matching shapes.",
+  "Settings of single instances don’t apply inside it. Set them on the variable font’s own row in *Exports*.",
+  "Several variable rows give several files, such as a full and a trial version. Without a row, one file is made.",
+  "An axis on which all used masters agree is left out.",
+  "The file name ends in `VF`.",
+  "**Settings, names:** *Variable Font Family Name*, *Variable Font File Name*, *variationsPostScriptNamePrefix* (PostScript names of in-between styles), *variablePostscriptFontName*.",
+  "**Settings, style names:** *Variable Font Style Name*, *variableStyleName*, *Variable SubfamilyName* (default style), *variableStyleNames* (a style’s name inside the variable font).",
+  "**Settings, axis names:** *Style Name as STAT entry*, *Elidable STAT Axis Value Name* (hidden in combined names), *Italic Style Linking*, *Export STAT Table*.",
+  "**Settings, masters:** *Variable Font Origin* or *Variation Font Origin* (default style), *Disable Masters* (leave some out).",
+  "**Settings, size:** *Optimize Variable Deltas* or *Variable Font Optimize Deltas* (drops tiny differences), *Decompose Components in Variable Font*.",
+]
+# Left out: merging finished font files into a variable font (command line), variable composites (draft format), table layout.
+
+[[group.f]]
+id = "14.2.3"
+name = "Problems before export"
+what = "Named above the button."
+how = "⌘E"
+when = "v1"
+ref = "ours"
+fix = "Glyphs names some only afterwards."
+details = [
+  "No file is written with an error in feature code, a forbidden glyph name, two glyphs with the same character.",
+  "A letter whose masters don’t match: go to it, or export without it.",
+  "Also named: components without their glyph, and settings that do nothing in this export.",
+  "A click opens the letter, or the line of code. All letters open in the same tab, as in *Checks*.",
+  "All problems are listed at once, for the formats and instances you ticked.",
+  "A letter that isn’t exported counts only if an exported one uses it as a component.",
+  "Problems that appear only while writing are listed afterwards.",
+  "The full check of the drawings is *Font › Check*.",
+]
+open = [
+  ["Does “export without it” remove an unmatched letter, or keep it with one fixed shape in the variable font?", "Remove it, and say so."],
+]
+# Left out: a separate validation window before export; Glyphs’ empty letter in calculated styles.
+
+[[group.f]]
+id = "14.2.4"
+name = "Install for testing"
+what = "Use the font in other apps at once."
+how = "⌘E › *Install for Testing*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Installs the active instances for your user account. Your export folder stays untouched.",
+  "A new install replaces the last test version, so you don’t see an old one.",
+  "Some apps show the new version only after you quit and reopen them.",
+  "*Remove Test Fonts* takes out everything that was installed this way.",
+  "In the browser, fonts can’t be installed. The app says so and offers the files instead.",
+]
+open = [
+  ["Do test fonts stay after a restart?", "Yes, until you choose *Remove Test Fonts*."],
+  ["What if the same family is already installed from somewhere else?", "Say so before installing, and leave that one as it is."],
+]
+# Left out: installing into a folder that only Adobe apps read.
+
+[[group.f]]
+id = "14.2.5"
+name = "Export pictures"
+what = "Glyphs as SVG, PDF or PNG."
+how = "Select glyphs › ⌘E › *Images*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "All glyphs or the selected ones, one file each, named after the glyph.",
+  "Shows the master you see, in black on a clear background. Color glyphs keep their colors.",
+  "Each picture is as wide as the letter and as high as ascender to descender, so they line up.",
+  "A drawing that sticks out makes its picture larger.",
+  "SVG and PDF stay sharp at any size. PNG: 256 pixels per em, or your size.",
+  "Guides, nodes and background pictures are left out.",
+  "`a` and `A` get different file names on every computer. A file of the same name is replaced.",
+]
+
+[[group.f]]
+id = "14.2.6"
+name = "Style linking"
+what = "Regular and Bold belong together, so that ⌘B works."
+how = "Font Info › *Exports › Bold of*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "One family for ⌘B and ⌘I holds up to four styles: Regular, Italic, Bold, Bold Italic.",
+  "On the bold style, tick *Bold of* and name its base. Italic works the same. Empty means Regular.",
+  "Only styles with the same family name link, also across two font files.",
+  "One button sets all links from the style names. Other links you made stay.",
+  "Other styles show in simple menus as their own family, such as *Matilda Semibold*.",
+  "Linking a style that isn’t bold as bold is allowed. *Font › Check* warns, as apps may hide it.",
+  "**Settings, menu names:** *styleMapFamilyName* (groups of four), *styleMapStyleName* (regular, italic, bold or bold italic), *styleNames*.",
+  "**Settings, old apps:** *Compatible name Table* (for older Mac apps, can disturb others), *Style Flags* (a master’s own style marks).",
+]
+
+[[group.f]]
+id = "14.2.7"
+name = "Different per instance"
+what = "Other names, features or glyphs in one instance."
+how = "Font Info › *Exports › +*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Each instance in *Exports* can have its own family name, names, letters and features.",
+  "A setting on an instance wins over the master’s and the font’s.",
+  "A removed letter used as a component stays drawn inside the letters that use it.",
+  "Kerning and generated features are made for the letters that remain.",
+  "An error in added code is named at the setting.",
+  "**Settings, letters:** *Remove Glyphs*, *Keep Glyphs* (both also with `*` and searches), *Export Glyphs* (include although switched off).",
+  "**Settings, swaps and characters:** *Rename Glyphs* (two letters trade places), *Reencode Glyphs*, *Use Arabic Presentation Form Unicodes* (old Arabic codes).",
+  "**Settings, features:** *Add Feature*, *Replace Feature*, *Remove Features*.",
+  "**Settings, code:** *Add Class*, *Replace Class*, *Remove Classes*, *Add Prefix*, *Replace Prefix*, *Remove Prefixes*.",
+  "**Settings, family names:** *familyNames*, *preferredFamilyName*, *preferredSubfamilyName*, *WWSFamilyName*, *WWSSubfamilyName* (for families with optical sizes and such).",
+  "**Settings, full names:** *postscriptFontName* (no spaces), *postscriptFullName*, *compatibleFullName* (older Mac apps).",
+]
+# Left out: overrides read from designspace files; filters at export are under Filter at export.
+
+[[group.f]]
+id = "14.2.8"
+name = "Font collection"
+what = "Several fonts in one file."
+when = "later"
+ref = "AFDKO"
+details = [
+  "A `.ttc` or `.otc` file holding the instances you choose.",
+  "Parts that are the same in several fonts are stored once, so the file is smaller.",
+  "Each instance keeps its own name in font menus.",
+  "A finished collection can be listed and split into single fonts again.",
+]
+open = [
+  ["Where do you make one?", "A box in the Export window that puts the ticked instances into one file."],
+]
+# Left out: choosing single tables to share.
+
+[[group.f]]
+id = "14.2.9"
+name = "Export project"
+what = "Several export setups for one font, in a file of their own."
+when = "later"
+ref = "Glyphs"
+details = [
+  "The project has its own list of instances, settings and export folder. The font stays unchanged.",
+  "The list starts as a copy of the font’s instances. One button takes them over again.",
+  "Add, remove, reorder and copy instances; edit several at once.",
+  "The font need not be open. If it was moved, you choose it again.",
+  "Closing with unsaved changes asks first.",
+]
+open = [
+  ["If the font is open with unsaved changes, which state is exported?", "What you see, including the unsaved changes."],
+  ["Must project files made in Glyphs open?", "Later, once we have one to test with."],
+]
+# Left out: named export profiles shared by all fonts; window and clipboard details.
+
+[[group.f]]
+id = "14.2.10"
+name = "CID fonts"
+what = "A format for large Chinese, Japanese and Korean fonts."
+when = "later"
+ref = "Glyphs"
+details = [
+  "Letters are numbered by a standard character list for Japanese, Chinese or Korean, instead of named.",
+  "Letters that the list lacks are added at the end.",
+  "A CMap file can give the numbers instead.",
+  "Groups of letters, such as kanji and Latin, can have their own hint values.",
+  "Turn a normal font into a CID font and back; add or remove its groups.",
+  "At most 65,535 glyphs.",
+  "**Settings:** *ROS* (which character list: Japan1, GB1, CNS1, Korea1 or Identity).",
+]
+open = [
+  ["Does the app bring the character lists along?", "Yes, so that nobody has to find the files."],
+]
+
+[[group.f]]
+id = "14.2.11"
+name = "Bitmap fonts"
+what = "Open, draw and export fonts made of pixels."
+when = "later"
+ref = "FontForge"
+details = [
+  "A font holds one drawing per letter for each pixel size, black and white or in shades of gray.",
+  "A new size is filled from the outlines. Redrawing from the outlines overwrites your pixel edits.",
+  "**Sizes:** add, remove, redraw selected glyphs, remove glyphs from one size.",
+  "**Tools:** pencil, line, rectangle, ellipse, select, move whole letter, zoom, hand, shades of gray.",
+  "**Edit:** flip, turn by 90°, slant, move, copy, paste and clear a part.",
+  "**Accents:** build a letter from other pixel letters.",
+  "**Size settings:** name, point size, resolution, ascent, descent, BDF properties.",
+  "Width can be typed only in fonts without outlines. Otherwise it is scaled from the outline.",
+  "**Open:** BDF, PCF, PK, GF, FNT, FON, old Mac bitmap fonts, bitmaps inside TTF and OTF.",
+  "**Export:** BDF, FNT, FON, bitmap-only font, or inside TTF and OTF.",
+  "Opened into an existing font, letters are matched by character or name. Unmatched ones are listed. Also as pictures to trace.",
+]
+open = [
+  ["Where are pixels drawn?", "In the line, like outlines, with pixel tools shown only for bitmap work."],
+]
+# Left out: a separate bitmap editor window.

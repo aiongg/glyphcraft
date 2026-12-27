@@ -2,11 +2,11 @@
 //! (transform, base glyph, attachment anchor), moves, automatic alignment on and off, locks,
 //! the list of glyphs that use a glyph, and the List View Components cell.
 //!
-//! Rows: `spec/inventory/09-reusing-shapes.toml` (`glyph.createComposite*`, `glyph.addComponent*`,
+//! Covers `glyph.createComposite*`, `glyph.addComponent*`,
 //! `component.*`, `glyph.listComposites`, `components.swapBaseKeepsPlacement`,
 //! `components.lockedCannotMove`, `components.autoAlignedCannotMove`,
-//! `components.arrowKeyIncrements`), `03b-edit-view-display.toml` (`component.setTransform`,
-//! `component.setBaseGlyph`) and `05-font-view.toml` (`glyph.setComponents`).
+//! `components.arrowKeyIncrements`, `component.setTransform`,
+//! `component.setBaseGlyph` and `glyph.setComponents`.
 //!
 //! Components are addressed by shape index on one layer (`component: index`,
 //! `components: [indices]`), as path commands address paths. The engine re-aligns the

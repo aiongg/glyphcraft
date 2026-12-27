@@ -1,7 +1,7 @@
 //! The feature code editor's editing keys and find stepping as queries (Font Info › Features, H11.code.1).
 //!
 //! Commands: `text.codeEdit`, `text.bracketPair`, `font.features.findStep`, `font.features.gutterMarks`.
-//! Rows: `spec/inventory/06-font-info.toml`. The logic is `glyphcraft_features::code_edit`. Offsets are
+//! The logic is `glyphcraft_features::code_edit`. Offsets are
 //! Unicode scalar indexes, with UTF-16 code units alongside in every reply that gives a range.
 
 use glyphcraft_features::code_edit::{self, Diag, EditOp, Step};

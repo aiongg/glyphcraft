@@ -1,0 +1,188 @@
+number = 17
+area = "Scripts and agents"
+intro = "Automatic work."
+
+[[group]]
+number = "17.1"
+title = "Scripts"
+
+[[group.f]]
+id = "17.1.1"
+name = "Run script"
+what = "Your own or a ready one. One Undo takes it back."
+how = "*Script* menu › choose"
+when = "later"
+ref = "Glyphs"
+details = [
+  "The *Script* menu lists the files in your scripts folder. Folders become submenus.",
+  "*Open Scripts Folder* (⇧⌘Y). New and changed files appear by themselves.",
+  "At the top of a script you can set its menu name, a short description and fields to fill in.",
+  "Scripts work on the open font, mostly on the selected letters.",
+  "If a script fails, nothing changes, and the message names the line. *(ours)*",
+  "Esc stops a long script, and nothing changes.",
+  "The last script can be run again from the foot of the menu.",
+  "Keys for a script: *Settings › Shortcuts*.",
+  "In the browser, you add script files to the app.",
+]
+open = [
+  ["May a script read and write files, for example a list of kerning pairs?", "yes, only files you pick when it asks."],
+  ["Which ready scripts come with the app?", "a few short ones to learn from; everyday jobs are built in."],
+]
+# Left out: reloading the menu by hand; lists of steps with stored settings as a second kind of script.
+
+[[group.f]]
+id = "17.1.2"
+name = "Write script"
+what = "In the app, with results at once."
+how = "*Window › Scripts*"
+when = "later"
+ref = "Glyphs"
+details = [
+  "*Window › Scripts* (⌥⌘M): your scripts, the text, and below it what the script reports.",
+  "⌘↩ runs the script, or only the selected lines.",
+  "The letters change at once, and one ⌘Z takes back the whole run.",
+  "An error names its line. The font stays as it was.",
+  "Names of actions and their settings are suggested as you type.",
+  "A saved script appears in the *Script* menu.",
+  "⌘K empties the report.",
+  "The window stays open beside the font.",
+]
+open = [
+  ["Which language are scripts written in? A plain list of steps has no loops or conditions.", "a small built-in language with both, which also runs in the browser."],
+]
+
+[[group.f]]
+id = "17.1.3"
+name = "Record steps"
+what = "Turn what you do into a script."
+when = "later"
+ref = "FontLab"
+details = [
+  "Start and stop in *Window › Scripts*. The steps appear there as text you can edit.",
+  "Changes to the font are recorded, not zooming, selecting or changing the view.",
+  "Steps you undo are left out.",
+  "Anything that can’t be recorded is named when you stop.",
+  "Save it, and it is in the *Script* menu.",
+]
+open = [
+  ["Does a recording act on the same letters again, or on those selected then?", "on those selected when you run it."],
+]
+
+[[group.f]]
+id = "17.1.4"
+name = "Python scripts"
+what = "Run scripts written for Glyphs."
+when = "later"
+ref = "Glyphs"
+details = [
+  "Only what the app can do in the same way works.",
+  "If a script needs something missing, the app names it, and nothing changes.",
+  "One ⌘Z takes back the whole run.",
+]
+open = [
+  ["Can Python run at all, with the app in Rust and in the browser?", "only on the computer, with a Python you install yourself."],
+  ["Should scripts that open their own windows work too?", "not at first; the app says so."],
+]
+
+[[group.f]]
+id = "17.1.5"
+name = "Extensions"
+what = "Add filters and commands made by others."
+when = "later"
+ref = "Glyphs"
+details = [
+  "Kinds: filters, extra drawings over letters, font checks, scripts and file formats.",
+  "Each shows up where its kind belongs: *Filter*, *View*, checks, *Script*, open and export.",
+  "Find them in one window: search, kind, installed or not, description, picture and website.",
+  "Install, turn off or remove. No restart. *(ours)*",
+  "Updates are offered, and installed when you say so.",
+  "An extension can’t read your files or go online. Before a script extension first changes the font, you are asked. *(ours)*",
+  "Also from a file, or from another list by its address.",
+  "Holding ⌥⇧ at start turns all of them off.",
+  "If an export needs a missing extension, it stops, and the app names it.",
+  "Plug-ins made for Glyphs don’t run.",
+]
+open = [
+  ["Who can add to the public list of extensions?", "anyone can propose one; we check it first."],
+]
+# Left out: extensions with panels or tools of their own; donation buttons; passwords for private lists.
+
+[[group]]
+number = "17.2"
+title = "Agents and command line"
+
+[[group.f]]
+id = "17.2.1"
+name = "AI agents"
+what = "An agent works in your open font. You can undo its steps."
+how = "*Settings › AI Agents* › switch on"
+when = "v1"
+ref = "DesignCraft"
+details = [
+  "Off until you switch on *Let AI agents use this window*. Only you can change this, never an agent.",
+  "You see each change in the window as the agent makes it.",
+  "The agent can do what you can do with the font, including export.",
+  "It opens and saves files only in its own folder, at the start `Documents/ArtCraft/Agents/GlyphCraft`. You can choose another.",
+  "Only programs on your own computer can connect.",
+  "A step that fails changes nothing, and the agent is told why.",
+  "When the app is closed, your choice: start it, work without a window, or report an error.",
+  "Switching off stops the agent’s access at once.",
+  "Not in the browser version.",
+]
+open = [
+  ["May an agent change a font you opened from outside its folder?", "yes, but only you can save it."],
+  ["Does one Undo take back one step of the agent, or its whole task?", "one step. History marks the agent’s steps."],
+]
+
+[[group.f]]
+id = "17.2.2"
+name = "Command line"
+what = "Build, check and convert fonts without the window."
+how = "`glyphcraft-cli`"
+when = "v1"
+ref = "AFDKO"
+details = [
+  "For your own scripts, in any language: `run` opens a font, runs commands on it, and saves or exports the result.",
+  "**Make fonts:** `compile` build from sources, `instance` single styles from a variable font, `convert` other format, `woff` web files, `collection` several fonts in one.",
+  "**Change fonts:** `subset` fewer glyphs, `merge` join fonts, `transform` scale, slant or new units per em, `optimize` smaller files.",
+  "**Glyphs and shapes:** `glyphs` list, rename, reorder; `outlines` overlaps, direction, extremes, rounding, curve type, components.",
+  "**Hinting:** `autohint` add hints, `stems` list stem widths, `dehint` remove hints.",
+  "**Checks:** `check` find and fix problems, `diff` compare fonts, `sources` compare and merge drawing files, `metrics` report widths and kerning, `proof` proof sheets.",
+  "**Features and axes:** `features` list, build, read back, check, or build one into the letters; `variations` axis mappings and masters.",
+  "**Look inside:** `info`, `dump`, `tables`.",
+  "**Automation and help:** `run` any command of the app, `commands` list them, `help`, `completion` Tab completion in the terminal.",
+  "A tool never writes over the font it reads, unless you add `--in-place`. `--dry-run` only reports what it would write.",
+  "With several files, one failure does not stop the others. The exit code tells success, problems found or failure.",
+  "`--json` gives results that another program can read.",
+  "AFDKO project files (`.fpr`) work as settings.",
+]
+# Left out: Developer tools for comparing compilers and timing (oracle, bench); mcp is 17.2.1; the long option lists and shared option syntax, which help shows.
+
+[[group.f]]
+id = "17.2.3"
+name = "Inspect font files"
+what = "Look into a finished font and repair single tables."
+how = ["Look and compare: *Window › Tables*", "Repair: `glyphcraft-cli tables`"]
+when = "v1"
+ref = "AFDKO"
+details = [
+  "`info`: names, version, glyph count, metrics, tables, features and axes on one screen.",
+  "`dump`: all tables or chosen ones as text, such as XML.",
+  "`tables`: list, take out, add, delete, copy and reorder tables. `tables import` reads edited XML back.",
+  "`tables checksum` finds wrong checksums, and `--fix` repairs them.",
+  "**Repairs:** recalculate the stored outer bounds, clean up names, rebuild the character map, rebuild the old `kern` table.",
+  "The window *Tables* shows every value as a tree and compares two fonts. Repairs are done on the command line.",
+  "Tables you don’t touch stay exactly as they were.",
+  "The result is a new file, unless you add `--in-place`.",
+  "A table added as raw data is not checked.",
+  "OTF, TTF, WOFF, WOFF2 and collections can all be read.",
+]
+
+[[group.f]]
+id = "17.2.4"
+name = "Open by link"
+what = "A link opens the font at a certain letter."
+when = "no"
+ref = "Glyphs"
+why = "Agents and scripts can already do this."
+# Left out: All link rows (glyphcraft:// addresses): the feature is not built.

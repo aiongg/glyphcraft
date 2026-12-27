@@ -1,7 +1,6 @@
 //! The registry: every check with its metadata. Profile, fix, thresholds, scope, group,
 //! preconditions and message codes live here as data (`docs/spec/21-qa.md` § 1 and § 10,
-//! question 12). Ids, severities and scopes match the `[[check]]` rows of
-//! `spec/inventory/21-qa-checks.toml`.
+//! question 12).
 //!
 //! One file per group of checks, so the packages that add checks never edit the same file. The
 //! files are concatenated at compile time in the fixed order of [`PARTS`] into [`CHECKS`].

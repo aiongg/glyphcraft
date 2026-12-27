@@ -1,6 +1,6 @@
 //! The Pixel tool's commands (M6.13): Add Pixel Glyph and Paint Pixels.
 //!
-//! Rows: `spec/inventory/09-reusing-shapes.toml` (`pixel`, `pixel.*`, `dialog.addPixelGlyph`).
+//! Covers `pixel`, `pixel.*` and `dialog.addPixelGlyph`.
 //!
 //! A pixel is a component of the glyph named `pixel`, a round one of `pixel.round`, placed on the font's grid: cell
 //! `[column, row]` puts the component's offset at `(column × spacing, row × spacing)`, where

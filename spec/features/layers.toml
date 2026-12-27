@@ -1,0 +1,157 @@
+number = 4
+area = "Layers"
+intro = "**Layer:** one drawing of a letter, for example for Bold, or an older version."
+
+[[group]]
+number = "4.1"
+title = "Versions"
+
+[[group.f]]
+id = "4.1.1"
+name = "Keep version"
+what = "Save the drawing before a big change."
+how = ["*Layers* › clock with plus", "Rename: double-click the name"]
+when = "v1"
+ref = "Glyphs"
+details = [
+  "A copy of the drawing you see, with width and anchors, for this master.",
+  "Named with date and time. It stands under its master in *Layers*.",
+  "Click it to look or draw in it. A sentence at the letter tells you that you are in a version. *(ours)*",
+  "With ⌥: a version in every master.",
+  "For many letters: select them in the Glyphs view first.",
+  "Saved in the font file, never in the exported font.",
+  "The minus button deletes it without asking. Undo brings it back.",
+]
+
+[[group.f]]
+id = "4.1.2"
+name = "Restore version"
+what = "Bring an older drawing back. The newer one is kept."
+how = "Right-click the version › *Use as Master*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "The drawing it replaces becomes a new version. The restored one leaves the list.",
+  "Or drag the version onto its master.",
+  "Width and anchors come back too.",
+  "Components show the glyph as it is now, not as it was then.",
+  "One Undo takes it all back.",
+]
+
+[[group.f]]
+id = "4.1.3"
+name = "Compare layers"
+what = "Show another drawing behind this one."
+how = "*Layers* › eye beside the layer"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Works for masters and versions, several at once.",
+  "Drawn as a thin outline behind the letter.",
+  "You can’t select it, and nodes don’t snap to it.",
+  "The eye stays on when you go to another letter.",
+]
+
+[[group.f]]
+id = "4.1.4"
+name = "Reorder shapes"
+what = "Shapes, components and serifs are rows in the panel."
+how = "*Layers* › drag a row"
+when = "v1"
+ref = "DesignCraft"
+fix = "Glyphs lists shapes in a separate sidebar."
+details = [
+  "A click on a row selects the shape.",
+  "A mask cuts only what is listed below it.",
+  "Each row can be hidden or locked.",
+  "The order counts for the master you see. With ⌥: all masters.",
+  "Masters must have the same order. A message at the letter names a difference.",
+]
+
+[[group]]
+number = "4.2"
+title = "Background"
+
+[[group.f]]
+id = "4.2.1"
+name = "Use background"
+what = "Keep a shape behind the letter while you draw."
+how = ["Copy the selection to it: ⌘J", "Edit it: ⌘B", "Swap: *Path › Swap with Background*"]
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Each master has its own background.",
+  "⌘J replaces what was there. ⌥⌘J adds to it.",
+  "With nothing selected, ⌘J copies the whole drawing.",
+  "While you edit it, the page is a little darker.",
+  "Seen as a faint red outline. Hide: ⇧⌘B.",
+  "Nodes snap to it.",
+  "Empty it: *Path › Clear Background*.",
+  "Never in the exported font.",
+]
+
+[[group.f]]
+id = "4.2.2"
+name = "Background from other font"
+what = "Trace or compare with another open font."
+how = "*Path › Assign Background…*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Choose a font and a master. Glyphs are matched by name.",
+  "For the letter, or all letters selected in the Glyphs view.",
+  "It replaces the background. A message lists glyphs the other font lacks.",
+  "Choose this font to keep today’s drawing for comparing.",
+  "Components can be turned into outlines on the way.",
+  "Another units per em: scaled to match.",
+]
+
+[[group.f]]
+id = "4.2.3"
+name = "Blend with background"
+what = "A shape between the letter and its background."
+when = "later"
+ref = "Glyphs"
+details = [
+  "0% is the letter, 100% the background. Values beyond go further.",
+  "Needs the same paths and nodes in both. Others stay, and a message names them.",
+  "Changes the letter, for one or many at once.",
+]
+
+[[group]]
+number = "4.3"
+title = "Notes"
+
+[[group.f]]
+id = "4.3.1"
+name = "Add note"
+what = "Text, arrow, circle, plus or minus beside the letter."
+how = ["*Note* › click › type › Esc", "Delete: right-click the note › *Delete*"]
+when = "v1"
+ref = "Glyphs"
+fix = "In Glyphs, you can delete a note only with the Note tool."
+details = [
+  "The right half of the control bar offers the five kinds while you use the tool.",
+  "Move with the mouse or arrows. Drag the handle to set a text’s width or a circle’s size.",
+  "A note can have several lines. An empty one disappears.",
+  "*Note* tool: ⌘A and ⌫ delete all notes. The drawing stays.",
+  "Each master has its own notes.",
+  "Saved in the font file, never in the exported font.",
+]
+open = [
+  ["Do notes show while you use other tools?", "Yes, until you turn off *View › Show Notes*."],
+]
+
+[[group.f]]
+id = "4.3.2"
+name = "Glyph note"
+what = "A text about the glyph, searchable."
+how = "*Properties › Note*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "One note per glyph, for all masters.",
+  "Several lines.",
+  "The search in the Glyphs view finds its words.",
+  "Saved in the font file, not in the exported font.",
+]

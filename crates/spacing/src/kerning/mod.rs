@@ -1,6 +1,5 @@
 //! Kerning: command sides and stored sides, the pair that applies to two glyphs, the locks of a
-//! pair, and kerning groups. Behaviour notes: `docs/spec/08-spacing-kerning.md` § 3; rows
-//! `kerning.*` in `spec/inventory/08-spacing-kerning.toml`.
+//! pair, and kerning groups. Behaviour notes: `docs/spec/08-spacing-kerning.md` § 3.
 //!
 //! # Sides ([`sides`])
 //! Commands spell a side as a glyph name or `@group`, in logical order: `left` is the first glyph

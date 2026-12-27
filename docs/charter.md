@@ -18,8 +18,9 @@ over an engine in which every action is a command.
 ## Goals
 
 1. **Parity with the professional tools.** Every menu item, tool, panel, dialog, setting, custom
-   parameter and command-line tool of the references has a row in `spec/inventory/` and a
-   behaviour note in `docs/spec/`. Parity is measured against that inventory, by behaviour.
+   parameter and command-line tool of the references is in the list of features, `spec/features/*.toml` (one file per area,
+   numbered 1 to 24), with a behaviour note in `docs/spec/`. Their status is `spec/status.toml`,
+   and `cargo features` checks both. Parity is measured against that list, by behaviour.
 2. **Agent-native.** Every action is a command with an id, a parameter description and a JSON
    result, reachable from the UI, the CLI, a JSON control channel and an MCP server. Nothing a
    person can do requires a pointer.
@@ -65,12 +66,11 @@ holds them.
 - **Clean-room.** Behaviour from public documentation and black-box observation; no copied code,
   no copied prose, no copied assets ([`clean-room.md`](clean-room.md)).
 - **Everything is a command**, and commands take explicit targets.
-- **Spec first.** The inventory row exists before or with the code.
+- **Spec first.** The feature's entry exists before or with the code.
 - **Never crash.**
 - **The UI is thin**, and the same UI runs natively and in the browser.
 - **Rust only.**
-- **Honest numbers.** Scores are graded by behaviour and err low. A row that rests on memory or
-  inference says so.
+- **Honest numbers.** Scores are graded by behaviour and err low. A statement that rests on memory or inference says so.
 - **Dependencies are welcome where they are permissive, build for the web and do the job**, as in
   the sibling apps, which use the same font crates. "From scratch" means no copied code, not no crates.
 
@@ -109,12 +109,12 @@ does the same: nothing here is copied from them.
 
 ## What "done" means for a feature
 
-1. Its inventory rows exist and say what it does.
+1. Its entry in `spec/features/` exists and says what it does.
 2. It is a command (or a tool that emits commands) with tests, including a refusal test for bad
    parameters. The command sweep passes.
 3. Its menu item, shortcut and panel controls reach it through `app.run`.
 4. Where it produces font data, an oracle test compares the result with a reference tool.
-5. `ROADMAP.md` and `docs/parity.md` are updated in the same change.
+5. `ROADMAP.md` and `spec/status.toml` are updated in the same change.
 
 ## Decisions that are the owner's
 

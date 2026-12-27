@@ -5,13 +5,13 @@
 //! Defaults follow the handbook (owner decision M10 § 7, question 6): blueScale 0.037 and
 //! blueFuzz 1 when the source sets nothing, blueShift 7; TTFBlueFuzz 1, TTFZoneRoundingThreshold
 //! 0.09375, TTFMinimumDistance 0.25 px. TT zones default to the master's alignment zones and TT
-//! stems to its standard stems when TTFZones / TTFStems are absent. Rows:
+//! stems to its standard stems when TTFZones / TTFStems are absent. Covers
 //! `hinting.ps.standardStems*`, `hinting.ps.alignmentZones*`, `hinting.ps.blueScale`,
 //! `hinting.ps.blueShift`, `hinting.ps.blueFuzz`, `hinting.ps.familyAlignmentZones`,
 //! `hinting.ps.masters.*`, `hinting.tt.mainMasterOnly`, `hinting.tt.param.*`,
 //! `hinting.tt.zones.defaultFromAlignmentZones`, `hinting.tt.stems.defaultFromStandardStems`,
-//! `fontInfo.masters.firstMasterHints`, `fontInfo.stems.autohinterInput` and the M10 parameter
-//! rows of `spec/inventory/18-custom-parameters.toml`.
+//! `fontInfo.masters.firstMasterHints`, `fontInfo.stems.autohinterInput` and the M10 custom
+//! parameters.
 //!
 //! Scopes. The handbook's parameter descriptions name no scope for most hinting parameters, so a
 //! parameter is read where it is most specific: the instance's (when the settings are for one),

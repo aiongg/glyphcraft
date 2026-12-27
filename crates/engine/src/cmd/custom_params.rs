@@ -1,7 +1,6 @@
 //! Custom parameters at the font, master and instance scopes: `font.customParameters.list`, `.describe`, `.add`, `.set` and `.remove`, checked through `glyphcraft_fontinfo::catalog` and `glyphcraft_fontinfo::value`; several targets in one undo step.
 //!
-//! Rules (`docs/plans/M7.md` § 3, rows in `spec/inventory/06-font-info.toml` and
-//! `18-custom-parameters.toml`):
+//! Rules (`docs/plans/M7.md` § 3):
 //! - A known parameter's value is checked against its kind, its value list and its syntax and
 //!   stored normalised (`glyphcraft_fontinfo::syntax`); a value naming a master or a palette the
 //!   font lacks is kept and reported under `warnings`. A parameter whose entry names its scopes cannot be added elsewhere (rows read from files stay editable). A name the catalogue does not

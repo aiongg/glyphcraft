@@ -4,7 +4,8 @@ use super::Subcommand;
 use super::completion;
 use crate::args::{self, GLOBAL, OptSpec};
 use crate::io::{Failure, Outcome, execute, out, usage};
-use glyphcraft_engine::Session;
+use glyphcraft_engine::window_commands::WINDOW_COMMANDS;
+use glyphcraft_engine::{Session, help};
 use serde_json::{Value, json};
 
 pub const SUBCOMMAND: Subcommand =
@@ -13,9 +14,9 @@ pub const SUBCOMMAND: Subcommand =
 const USAGE: &str = "\
   glyphcraft-cli commands [PATTERN] [--kind engine|ui] [--area AREA] [--describe ID] [--cli [--json]]
       Print the command catalog as JSON (only commands whose id or label contains PATTERN).
-      --kind keeps the engine commands or the window's shell commands (ui); --area keeps one parity
-      area (`features`, `compile`, …). --describe ID prints one command in full: its parameter
-      documentation, its inventory row's summary and an example call.
+      --kind keeps the engine commands or the window's shell commands (ui); --area keeps the
+      commands whose id starts with AREA (`glyph`, `kerning`, …). --describe ID prints one command in
+      full: its parameter documentation, its help text and an example call.
       --cli lists the subcommands instead (only those whose name or summary contains PATTERN):
       each one's engine command and actions as text, or with --json also their options, the
       common options and the options of `help`, as one JSON document.
@@ -23,14 +24,13 @@ const USAGE: &str = "\
 
 const OPTIONS: &[OptSpec] = &[
     OptSpec::value("kind", "KIND", "", "only engine commands or only ui (window shell) commands"),
-    OptSpec::value("area", "AREA", "", "only the commands of one parity area"),
+    OptSpec::value("area", "AREA", "", "only the commands whose id starts with AREA and a dot"),
     OptSpec::value("describe", "ID", "", "print one command in full: parameters, summary and an example call"),
     OptSpec::switch("cli", false, "list the subcommands and the engine command each one runs"),
     OptSpec::switch("json", false, "with --cli, print JSON instead of text (the catalog is always JSON)"),
 ];
 
-/// The engine command behind each subcommand and action that runs one: the `command` field of
-/// its row in `spec/inventory/20-cli.toml`, in the order of the rows.
+/// The engine command behind each subcommand and action that runs one.
 pub(super) const ENGINE_COMMANDS: &[(&str, &str)] = &[
     ("compile", "font.compile"),
     ("dump", "font.dumpTables"),
@@ -145,38 +145,28 @@ fn commands(args: &[String]) -> Outcome {
     print_json(&json!({"commands": narrowed(&list, pattern, kind, area)}))
 }
 
-/// The inventory's command rows, as `build.rs` read them.
-fn index() -> Vec<Value> {
-    serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/commands_index.json"))).unwrap_or_default()
-}
-
 fn row_str<'a>(row: &'a Value, key: &str) -> &'a str {
     row.get(key).and_then(Value::as_str).unwrap_or_default()
 }
 
 /// The commands of `list` (the engine's registry) and the window's shell commands, narrowed by
-/// `pattern`, `kind` and `area`. Each entry gets its `kind` and `area` from the inventory; a
-/// registered command without a row is an engine command with no area.
+/// `pattern`, `kind` and `area`: the part of the id before its first dot.
 fn narrowed(list: &Value, pattern: Option<&str>, kind: Option<&str>, area: Option<&str>) -> Vec<Value> {
-    let rows = index();
-    let row = |id: &str| rows.iter().find(|r| row_str(r, "id") == id);
+    let area_of = |id: &str| id.split('.').next().unwrap_or_default().to_string();
     let mut commands: Vec<Value> = list.get("commands").and_then(Value::as_array).cloned().unwrap_or_default();
     for entry in &mut commands {
-        let found = row(row_str(entry, "id"));
+        let of = area_of(row_str(entry, "id"));
         if let Some(map) = entry.as_object_mut() {
             map.insert("kind".into(), json!("engine"));
-            map.insert("area".into(), found.map_or(Value::Null, |r| json!(row_str(r, "area"))));
+            map.insert("area".into(), json!(of));
         }
     }
     let pattern = pattern.map(str::to_lowercase);
-    let known: Vec<String> = commands.iter().map(|c| row_str(c, "id").to_string()).collect();
-    for r in rows.iter().filter(|r| row_str(r, "kind") == "ui" && !known.iter().any(|k| k == row_str(r, "id"))) {
-        let hit = pattern.as_deref().is_none_or(|p| row_str(r, "id").to_lowercase().contains(p) || row_str(r, "label").to_lowercase().contains(p));
-        if hit {
+    for c in WINDOW_COMMANDS {
+        if pattern.as_deref().is_none_or(|p| c.id.to_lowercase().contains(p) || c.label.to_lowercase().contains(p)) {
             commands.push(json!({
-                "id": row_str(r, "id"), "label": row_str(r, "label"), "menu": r.get("menu"),
-                "shortcut": (!row_str(r, "shortcut").is_empty()).then(|| row_str(r, "shortcut")),
-                "params": row_str(r, "params"), "kind": "ui", "area": row_str(r, "area"),
+                "id": c.id, "label": c.label, "menu": c.menu, "shortcut": c.shortcut,
+                "params": c.params, "kind": "ui", "area": area_of(c.id),
             }));
         }
     }
@@ -184,8 +174,8 @@ fn narrowed(list: &Value, pattern: Option<&str>, kind: Option<&str>, area: Optio
     commands
 }
 
-/// One command in full: its registry entry (or, for a window command, its inventory row), the
-/// row's summary, and an example call.
+/// One command in full: its registry entry (or, for a window command, its row of the window's table), its
+/// help text, and an example call.
 fn describe(id: &str) -> Result<Value, Failure> {
     let list = execute(&mut Session::new(), "commands.list", &json!({}))?;
     let mut all = narrowed(&list, None, None, None);
@@ -195,12 +185,10 @@ fn describe(id: &str) -> Result<Value, Failure> {
         return Err(usage(format!("no command `{id}`{hint}")));
     };
     let mut entry = all.swap_remove(pos);
-    let rows = index();
-    let summary = rows.iter().find(|r| row_str(r, "id") == id).map(|r| row_str(r, "summary").to_string()).filter(|s| !s.is_empty());
     let params = example_params(row_str(&entry, "params"));
     let engine = row_str(&entry, "kind") == "engine";
     if let Some(map) = entry.as_object_mut() {
-        map.insert("summary".into(), json!(summary));
+        map.insert("summary".into(), json!(help::text(id)));
         map.insert("example".into(), if engine {
             json!({
                 "cli": format!("glyphcraft-cli run --cmd {id} --params '{params}'"),
@@ -319,32 +307,16 @@ mod tests {
         assert_eq!(example_params("no params"), json!({}));
     }
 
-    /// The shell commands come from the inventory rows; the registry's commands are engine ones.
+    /// The shell commands come from the window's table; the registry's commands are engine ones.
     #[test]
     fn kind_and_area_narrow_the_catalogue() {
         let list = execute(&mut Session::new(), "commands.list", &json!({})).unwrap();
         let ui = narrowed(&list, None, Some("ui"), None);
-        assert!(ui.iter().all(|c| c["kind"] == "ui"), "{ui:?}");
+        assert!(ui.iter().all(|c| c["kind"] == "ui") && !ui.is_empty(), "{ui:?}");
         let engine = narrowed(&list, None, Some("engine"), None);
         assert!(engine.iter().all(|c| c["kind"] == "engine") && !engine.is_empty());
-        if let Some(area) = engine.iter().find_map(|c| c["area"].as_str().map(str::to_string)) {
-            assert!(narrowed(&list, None, None, Some(&area)).iter().all(|c| c["area"] == area.as_str()));
-        }
-    }
-
-    /// The table follows the inventory, so `help` and `commands --cli` name the right commands.
-    #[test]
-    fn engine_commands_match_the_inventory() {
-        let text = include_str!("../../../../spec/inventory/20-cli.toml");
-        let mut expected = Vec::new();
-        for block in text.split("\n[[").filter(|b| b.starts_with("cli]]")) {
-            let field = |key: &str| block.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix(" = \"")?.strip_suffix('"'));
-            let (Some(id), Some(command)) = (field("id"), field("command")) else { continue };
-            if !command.is_empty() {
-                expected.push((id, command));
-            }
-        }
-        assert_eq!(ENGINE_COMMANDS, expected.as_slice());
+        let glyph = narrowed(&list, None, None, Some("glyph"));
+        assert!(glyph.iter().all(|c| row_str(c, "id").starts_with("glyph.")) && !glyph.is_empty());
     }
 
     #[test]

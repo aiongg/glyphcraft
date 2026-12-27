@@ -4,10 +4,9 @@ Source: Glyphs 4 Handbook, chapter "Interpolation" (public web handbook), with l
 against its "Font Info", "Feature Code" and "Appendix › Custom Parameters" chapters. Variable-font
 terminology checked against fonttools (`designspaceLib` docs, `varLib`), the GlyphsSDK file-format
 description and fontc's Glyphs reader. Date: 2026-10-07.
-Inventory: `spec/inventory/10-interpolation.toml`. Ids in `code` below are rows in that file.
+Ids in `code` below are command, panel or behaviour ids.
 
-Rows for commands that another chapter documents as their home live in that chapter's file and
-are only referenced here: `font.axes.*`, `font.master.*`, `font.instance.*` and the
+Commands that another chapter documents as their home are only referenced here: `font.axes.*`, `font.master.*`, `font.instance.*` and the
 `fontInfo.*` behaviours (06-font-info), `path.correctPathDirection*` and `filter.shapeOrder`
 (03a-edit-view-drawing), `layers.addBackupLayer` and `layers.toggleVisibility` (04-palette),
 `fontView.cell.badgeIncompatible` (05-font-view).
@@ -637,7 +636,7 @@ master (`crates/interp/src/reach.rs`):
   (`compareFonts.useLeft`, `compareFonts.useRight`). Same document twice compares two of its
   masters. Headless: `compareFonts.diff`. Its glyph rows compare the master layer's drawing,
   metrics keys and guides, the glyph's code points, category, export flag and metrics keys, and
-  which special layers the master has (unobserved in the reference; a guess in the row).
+  which special layers the master has (unobserved in the reference; a guess).
 - **Compare Family** (Edit › Compare › Compare Family…; `edit.compareFamily`, `window.compareFamily`): one
   column per open document, one row per glyph. Attribute menu: Component Names, Anchors, Left
   Kerning Group, Right Kerning Group, Glyphs (`compareFamily.setAttribute`). Empty value `--`;
@@ -765,7 +764,7 @@ exact STAT formats the reference emits.
 ## Open questions
 
 Answers from the M9 planning pass follow each question (`docs/plans/M9.md` § 2 and § 3 give the
-evidence). "Guess" means a choice of ours recorded in the row's `guesses`; § 8 of the plan lists
+evidence). "Guess" means a choice of ours; § 8 of the plan lists
 the check in the reference app that would settle it.
 
 1. Default feature for alternate-layer switching: the chapter says `rlig`, the appendix says
@@ -873,4 +872,4 @@ the check in the reference app that would settle it.
     **Guess:** the first master; documents in the order they were opened; a glyph with a
     non-empty value in any document.
 21. `Re-Interpolate`: exact label, location and scope (recalled, absent from the chapter).
-    **Verified absent from the handbook copy:** the row is our own command (`own = true`).
+    **Verified absent from the handbook copy:** it is our own command.

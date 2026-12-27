@@ -1,6 +1,6 @@
 # Settings: behaviour notes
 
-Source: Glyphs 4 Handbook, chapter "Settings". Inventory: `spec/inventory/16-settings.toml`.
+Source: Glyphs 4 Handbook, chapter "Settings".
 
 ## Settings window
 
@@ -14,7 +14,7 @@ Source: Glyphs 4 Handbook, chapter "Settings". Inventory: `spec/inventory/16-set
   settings back as they were when the window opened. The devices trusted to see External Preview stay as they are.
 - Preferences persist across installing a newer or older version (`settings.surviveVersionChange`).
 - Headless access is our addition: `settings.get {id?}` and `settings.set {id, value}` address any
-  `[[setting]]` row by id. Button actions have their own commands. `settings.schema` describes the
+  setting by id. Button actions have their own commands. `settings.schema` describes the
   whole screen: the sections in order, and each preference's label, help line, group and order. It marks the preference that
   takes a restart and the ones stored without effect.
 
@@ -241,7 +241,7 @@ confined agent cannot send the open font to the network.
 - If no interpreter works, install Python from Plugin Manager › Modules and choose the entry marked
   "(Glyphs)".
 - GlyphCraft embeds no Python, so the Python version setting, the need for an interpreter, its
-  installation from Modules and the relaunch after a change have no counterpart and no inventory row
+  installation from Modules and the relaunch after a change have no counterpart
   (`docs/plans/M13.md` § 7 question 2); see the Extensions notes.
 
 Alternate repositories:

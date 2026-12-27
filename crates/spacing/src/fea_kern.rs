@@ -1,6 +1,6 @@
 //! The `fea-kern` format, read: the `kern` (or `dist`) and `vkrn` features of a feature file as
 //! kerning groups and pairs. It reads what `file.exportFeatures {format: "fea-kern"}` writes and the same
-//! shapes written by hand. Row `fea-kern` in `spec/inventory/30-formats.toml`.
+//! shapes written by hand.
 //!
 //! Read:
 //! - class definitions `@name = [glyph … @other …];`, outside features and inside a kern feature

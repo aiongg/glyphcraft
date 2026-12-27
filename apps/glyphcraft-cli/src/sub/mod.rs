@@ -307,25 +307,6 @@ pub fn not_built(sub: &Subcommand, args: &[String]) -> Outcome {
 mod tests {
     use super::*;
 
-    /// Every subcommand of the inventory has a file here, so help and completion list them all.
-    #[test]
-    fn every_inventory_subcommand_is_registered() {
-        let text = include_str!("../../../../spec/inventory/20-cli.toml");
-        for block in text.split("\n[[cli]]").skip(1) {
-            let Some(id) = block.lines().find_map(|l| l.strip_prefix("id = \"").and_then(|r| r.strip_suffix('"'))) else { continue };
-            let mut words = id.split(' ');
-            let name = words.next().unwrap_or_default();
-            if name == "help" {
-                continue;
-            }
-            let sub = find(name).unwrap_or_else(|| panic!("`{name}` has no subcommand file"));
-            if let Some(action) = words.next() {
-                assert!(sub.actions.contains(&action), "`{id}` is not among the actions of `{name}`");
-            }
-            assert!(help(sub).contains(&format!("glyphcraft-cli {name}")), "{name}");
-        }
-    }
-
     #[test]
     fn a_subcommand_may_be_named_by_a_unique_prefix() {
         assert_eq!(full_name("conv", &[]).unwrap(), Some("convert"));

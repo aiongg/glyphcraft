@@ -1,4 +1,4 @@
-//! Registry entries of the outline checks of the source (M3): the `check.outlines.*` rows whose
+//! Registry entries of the outline checks of the source (M3): the `check.outlines.*` whose
 //! runners read one layer.
 
 use super::LAYER_OUTLINES;
@@ -17,7 +17,7 @@ const TIDY: Option<&str> = Some("path.tidyUpPaths");
 const DELETE: Option<&str> = Some("edit.delete");
 const SET_POSITION: Option<&str> = Some("selection.setPosition");
 
-/// The outline checks, in the order of the inventory.
+/// The outline checks, in a fixed order.
 pub(super) const CHECKS: &[CheckSpec] = &[
     CheckSpec {
         id: "check.outlines.overlap",

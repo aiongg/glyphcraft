@@ -2,8 +2,8 @@
 //! `glyphcraft_fea` with the generated kerning and mark attachment, giving `GSUB`, `GPOS`,
 //! `GDEF`, `BASE` and the table-block values (`docs/plans/M8.md` § 4, M8.7 and M8.8).
 //!
-//! Rows: the `GSUB`, `GPOS` and `GDEF` rows of `spec/inventory/40-tables.toml`,
-//! `compile.featureWriterModes`, `compile.skipFeatures`, `compile.kernQuantisation`,
+//! Covers the `GSUB`, `GPOS` and `GDEF` tables, `compile.featureWriterModes`,
+//! `compile.skipFeatures`, `compile.kernQuantisation`,
 //! `implicit.markerMissing`, `implicit.markZeroWidth`, `Keep Kerning in one Lookup`,
 //! `Use Extension Kerning`, `MakeOTF Compatibility Mode`.
 //!

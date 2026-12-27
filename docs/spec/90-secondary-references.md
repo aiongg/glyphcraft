@@ -1,14 +1,11 @@
 # 90 · Secondary references: FontLab, RoboFont, FontForge, Fontra
 
-Inventory: `spec/inventory/90-secondary.toml` (148 `[[command]]`, 32 `[[behavior]]`, 24 `[[panel]]`,
-13 `[[check]]`, 8 `[[tool]]`, 6 `[[setting]]`, 4 `[[parameter]]` rows; every row carries `origin`).
 Sources: public user documentation only, read on 2026-10-07 (URLs per product below). No source code of
 any of the four products was opened.
 
-A row is in the inventory only when (a) the primary reference's handbook does not describe the feature
-(checked by searching the handbook text) and (b) no other inventory file already has it. Rows were
-checked against all other `spec/inventory/*.toml` files for id collisions and for doing the same job
-under another name; the duplicates that were dropped are listed in section 7.
+A feature is listed here only when (a) the primary reference's handbook does not describe it
+(checked by searching the handbook text) and (b) no other chapter already has it. The duplicates
+that were dropped are listed in section 7.
 
 ## 1. Comparison matrix
 
@@ -24,19 +21,18 @@ Cells marked *(m)* are recalled, not read on a page this session.
 | Hinting tools | PostScript autohinter and manual hints; TrueType instructor tool; ttfautohint | PostScript autohint and linked manual hints (Magnet tool); visual TrueType hinting tool with text program, stems, zones, ClearType preview; ttfautohint; keeps imported instructions | Autohint option at generation through the bundled AFDKO; no manual hint editor in the pages read | PostScript autohint, hint substitution, counter hints, manual and reviewed stem hints, stem and zone histograms; TrueType auto-instructor, bytecode editor, `fpgm`/`prep`/`cvt` editors, step debugger, grid-fit view | None documented |
 | Scripting model | Python scripts, Macro Panel, plug-ins from a plug-in manager | Embedded Python 3.11, start-up scripts, bundled TypeRig and fontTools; batch Actions with saved JSON action sets | The application itself is Python 3.12; FontParts object API, event subscribers, extension bundles (`.roboFontExt`), extension manager and store, command-line launcher | Own script language (`.pe`, `.ff`) and Python module; headless `-script` / `-c`; user script menu; Python plug-ins | Plug-in manager in the app; Python server behind a browser client; no in-app scripting documented |
 
-## 2. Conventions used for the rows
+## 2. Conventions
 
 - **Shortcuts are not adopted.** The primary reference owns the keymap, and several secondary keys clash
   with it (FontLab's `L` for Tunni lines is the primary's Measurement tool; `Cmd+Shift+T` opens Actions
-  in FontLab and tidies paths in the primary). Every row has `shortcut = ""` and quotes the reference
-  key in its summary so it can be offered as an alternative binding.
-- **Ids follow the prefixes already in the inventory** (`guide.`, `hint.tt.`, `hint.ps.`, `kerning.`,
+  in FontLab and tidies paths in the primary). No command has a shortcut; the reference key is quoted so it can be offered as an alternative binding.
+- **Ids follow the prefixes already in use** (`guide.`, `hint.tt.`, `hint.ps.`, `kerning.`,
   `spacing.`, `audit.`, `script.`, `app.`, `component.`). New nouns introduced here: `bitmap.` (strikes)
   and `cid.`.
 - **Menus are our placement**, not the reference's. FontLab's Contour menu maps to our Path menu, its
   Tools › Actions to Script.
 - **Status.** `docs` = read on a public page; `memory` = recalled, not found on a page; `inferred` = our
-  own command shape for a documented capability. Two rows are `memory` and one `inferred` (section 8); the M13 planning pass verified three former `memory` rows.
+  own command shape for a documented capability. Two features are `memory` and one `inferred` (section 8); the M13 planning pass verified three former `memory` entries.
 
 ## 3. FontLab 8
 
@@ -122,7 +118,7 @@ manual page for the same feature.
 
 Our audit already runs live, marks the canvas and fixes in one step (`audit.toggleLiveAudit`,
 `audit.canvasMarkers`, `audit.fix`). FontAudit's tests map as follows; "nearest" means the existing
-check with the closest name, to be confirmed against its row.
+check with the closest name, to be confirmed.
 
 | FontAudit test | Our check |
 |---|---|
@@ -179,7 +175,7 @@ that functions should be separate tools rather than built-in features. **Licence
 |---|---|---|
 | Space Center | panel `window.spaceCenter`, `spaceCenter.inputSyntax`, `spaceCenter.matrixEntry`, `spaceCenter.pointerAndKeys` | Multi-line spacing with a numeric matrix, without opening glyphs for drawing |
 | Cut-off band, preferred suffix | `view.setSpacingCutOff`, `view.setPreferredSuffix` | Judge rhythm without extenders; proof an alternate set without a feature |
-| Beam | `view.showMetricsBeam` (row filed under FontLab, which has the same aid) | Sidebearings at a chosen height |
+| Beam | `view.showMetricsBeam` (filed under FontLab, which has the same aid) | Sidebearings at a chosen height |
 | Groups editor with stacked view | panel `dialog.kerningGroupsEditor`, `kerning.groupsEditor` | See at once which member does not fit its kerning group |
 | Group pair preview | `kerning.previewGroupCombinations` | Every glyph combination a class pair covers |
 | Guide colour, magnetism, slicing | `guide.setAppearance`, `guide.sliceContours` | Per-guide snapping strength; cut along a guide |
@@ -352,17 +348,17 @@ are a title and a screenshot.
 - `/reference/menu/file/export-as`
 - `/reference/menu/fontra/plugin-manager` , `/menu/fontra/editor-behavior` , `/menu/fontra/server-info`
 
-## 7. Rows drafted and then dropped as duplicates
+## 7. Features drafted and then dropped as duplicates
 
-Dropped because another inventory file already has the feature:
+Dropped because another chapter already has the feature:
 
 - Live outline audit, canvas markers, audit panel, check/fix/next commands, the guided problem walk and
-  the validation window: `audit.*` and `window.fontAudit` in `21-qa-checks.toml`.
+  the validation window: `audit.*` and `window.fontAudit` in `21-qa.md`.
 - Fifteen FontAudit tests and six Find Problems checks: existing `check.outlines.*`,
   `check.components.*`, `check.glyphset.*`, `check.anchors.*` (table in 3.3).
 - Slanted marquee selection: `selection.slantedMarquee` (the primary has it).
 - Glyph locking: `glyph.toggleLocked`.
-- Reproducible output with a fixed timestamp: `compile.reproducibleOutput` in `40-tables.toml`.
+- Reproducible output with a fixed timestamp: `compile.reproducibleOutput` in `40-compile.md`.
 - Stem histogram as a query: `autohint.ps.reportStems`; only the chart panel is kept.
 - Removing TrueType hints and imported hinting tables, importing TT stems from PostScript stems:
   `hint.tt.removeHints`, `hint.tt.removeImportedHinting`, `hint.tt.getPsStems`.
@@ -371,9 +367,9 @@ Dropped because another inventory file already has the feature:
 
 ## 8. What rests on memory or inference
 
-| Row | Status | What is unconfirmed |
+| Id | Status | What is unconfirmed |
 |---|---|---|
-| `anchor.positionExpressions` | docs (M13 pass) | Verified against the FontLab 7 manual page Using Expressions: operators, variables and examples, no formal grammar; our grammar is a guess on the row |
+| `anchor.positionExpressions` | docs (M13 pass) | Verified against the FontLab 7 manual page Using Expressions: operators, variables and examples, no formal grammar; our grammar is a guess |
 | `dialog.stemHistogram` | memory | The chart's controls. The three histogram kinds are documented |
 | `io.stableSourceSerialization` | memory | That RoboFont normalises on save and writes only changed glyph files. The page read only lists a UFO normaliser among bundled libraries |
 | `constructions.ruleGrammar` | docs (M13 pass) | Verified against the Glyph Construction README (MIT) |

@@ -1,8 +1,8 @@
 # PostScript hinting
 
-Behaviour notes for `spec/inventory/13-postscript-hinting.toml`.
+Behaviour notes on PostScript hinting.
 Sources: Glyphs 4 Handbook, chapter "PostScript Hinting"; AFDKO `otfautohint` help text, fontinfo
-documentation and `docs/otfautohint_Notes.md` (Apache-2.0). Row ids are given in `code`.
+documentation and `docs/otfautohint_Notes.md` (Apache-2.0). Ids are given in `code`.
 
 ## 1. Model
 
@@ -293,8 +293,7 @@ each set to one Private dict.
 
 ## Open questions
 
-Answers from the M10 planning pass (`docs/plans/M10.md` § 3); "guess" means a choice of ours
-recorded in the row's `guesses`, to be checked in the reference app (§ 8 of the plan).
+Answers from the M10 planning pass (`docs/plans/M10.md` § 3); "guess" means a choice of ours to be checked in the reference app (§ 8 of the plan).
 
 1. Which tool must be active for PostScript hints to be editable in Edit View. (Visibility is the
    `view.showHints` toggle inventoried in `03b-edit-view-display.toml`; this chapter does not
@@ -320,8 +319,7 @@ recorded in the row's `guesses`, to be checked in the reference app (§ 8 of the
    CFF default".
    **Answer (handbook, guess):** Autohint is an instance parameter that forces autohinting
    (custom-parameter descriptions); GlyphCraft also reads it on the font (guess). blueShift,
-   blueScale, blueFuzz and Family Alignment Zones are font parameters (the handbook sets blueShift
-   in Font Info › Font); the inventory's parameter rows give the scopes. Absent values: the export
+   blueScale, blueFuzz and Family Alignment Zones are font parameters (the handbook sets blueShift in Font Info › Font); the parameter list in `18-custom-parameters.md` gives the scopes. Absent values: the export
    writes the parameter descriptions' defaults, BlueScale 0.037, BlueFuzz 1 and BlueShift 7, as
    the handbook gives them (plan § 7, question 6). fontmake computes BlueScale from the tallest
    zone and writes BlueFuzz 0; `docs/spec/40-compile.md` § 4a records the difference. As in
