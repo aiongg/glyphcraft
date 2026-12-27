@@ -12,12 +12,15 @@ use glyphcraft_geom::Point;
 use glyphcraft_kit::controls::escape;
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::{Layer, LayerSide};
-use glyphcraft_kit::{Desk, Front, NoteKind, Stand, Tool, Value};
+use glyphcraft_kit::state::Tab;
+use glyphcraft_kit::{Desk, Front, NoteKind, Stand, Tool, Value, json, plain};
 use glyphcraft_tools::annotate::{handle, hits};
-use glyphcraft_tools::hit::hit_test;
+use glyphcraft_tools::hit::{Hit, hit_test};
 use glyphcraft_tools::{Key, KeyEvent, Modifiers, Overlay, PointerEvent, PointerKind, Scene, Selection, View};
 
 use crate::edit::Letter;
+use crate::menu::Right;
+use crate::naming::Naming;
 use crate::notes::{Writing, enter};
 use crate::{BACKGROUND, GUIDES, NOTES, Page};
 
@@ -25,7 +28,7 @@ use crate::{BACKGROUND, GUIDES, NOTES, Page};
 const NOTE_SELECT: &str = "annotationSelect";
 const NOTE_TEXT: &str = "annotationText";
 /// How near to a note a click still is on it, in points.
-const NEAR: f64 = 4.0;
+pub(crate) const NEAR: f64 = 4.0;
 
 #[derive(Default)]
 pub(crate) struct Hand {
@@ -46,6 +49,12 @@ pub(crate) struct Hand {
     pub writing: Option<Writing>,
     /// The press that ended the typing is still down: the tools hear nothing of it.
     pub deaf: bool,
+    /// What was right-clicked last, for its menu.
+    pub right: Option<Right>,
+    /// The name of an anchor that is being typed.
+    pub naming: Option<Naming>,
+    /// What Copy Attributes took.
+    pub attributes: Option<String>,
     /// What Copy and Cut put on the clipboard.
     copied: Option<String>,
 }
@@ -104,7 +113,9 @@ pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>, held: &Held, d
         held.borrow_mut().deaf = ui.input(|input| input.pointer.any_down());
         return;
     }
-    let (Some(tool), Some(tab)) = (id_of(cx.tool(), cx.stand.note), cx.tab()) else { return };
+    // A row of the context menu works with the Hand and Zoom tools too.
+    let wished = cx.stand.wish.filter(|_| cx.tool() != Tool::Text).map(|_| "select");
+    let (Some(tool), Some(tab)) = (id_of(cx.tool(), cx.stand.note).or(wished), cx.tab()) else { return };
     let Some((row, letter)) = tab.open_place().and_then(|place| page.plan.letter(place)) else { return };
     let origin = page.screen(letter.x, letter.baseline);
     let view = View::new(row.scale * page.camera.scale, Point::new(f64::from(origin.x), f64::from(origin.y)));
@@ -144,7 +155,7 @@ pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>, held: &Held, d
 }
 
 /// The notes under a place, the uppermost last, also where the grip of a selected one is.
-fn note_at(layer: &Layer, view: &View, at: Point, selection: &Selection) -> Option<usize> {
+pub(crate) fn note_at(layer: &Layer, view: &View, at: Point, selection: &Selection) -> Option<usize> {
     let near = view.units(NEAR);
     let on = |(index, note): &(usize, &glyphcraft_kit::engine::model::Annotation)| {
         let grip = handle(note, view).filter(|_| selection.annotations.contains(index));
@@ -161,6 +172,54 @@ impl Hand {
                 Err(e) => *said = Some(e),
             }
         }
+    }
+
+    /// Begins to rename the anchor at `at`; `false` when there is none.
+    fn name_anchor(&mut self, session: &Session, glyph: &str, layer: &str, view: &View, at: Point) -> bool {
+        let scene = session.font().ok().and_then(|font| Scene::from_font_side(font, None, glyph, Some(layer), LayerSide::Foreground));
+        let Some(found) = scene.and_then(|scene| hit_test(&scene, view, at, NEAR)) else { return false };
+        let Hit::Anchor { name } = found.hit else { return false };
+        self.naming = Some(Naming::rename(glyph, layer, found.at, name));
+        true
+    }
+
+    /// Selects what was right-clicked. What can't be selected, as it is locked, is left out.
+    pub fn take_selection(&mut self, session: &mut Session, target: EditTarget, view: View, selection: Selection) -> Selection {
+        if self.tools.edit_target() != &target {
+            self.tools.set_edit_target(target);
+        }
+        self.tools.set_view(view, None);
+        self.tools.set_selection(session, selection).selection
+    }
+
+    /// Carries out a row of the context menu: commands of the engine, and those about the selection and the focus.
+    pub fn steps(&mut self, session: &mut Session, tab: &mut Tab, steps: &[Value]) -> Option<String> {
+        let mut said = None;
+        for step in steps {
+            let (Some(id), params) = (step.get("command").and_then(Value::as_str), step.get("params").cloned().unwrap_or_default()) else { continue };
+            if step.get("shell").is_some() || id.starts_with("path.clearFocus") {
+                let asked = json!({ "id": id, "params": params });
+                if let Some(Err(e)) = self.tools.call(session, "edit.command", &asked) {
+                    said = Some(e);
+                }
+                continue;
+            }
+            match session.execute(id, &params) {
+                Ok(reply) => {
+                    if let Some(selection) = reply.get("selection").and_then(|selection| Selection::from_reply(selection).ok()) {
+                        self.tools.set_selection(session, selection);
+                    }
+                }
+                Err(e) => {
+                    said = Some(plain(&e));
+                    break;
+                }
+            }
+        }
+        let report = self.tools.report(session, Vec::new());
+        (self.overlays, self.focus) = (report.overlays, report.focus);
+        tab.selection = report.selection;
+        said
     }
 
     /// Keeps what goes to the clipboard.
@@ -229,6 +288,11 @@ impl Hand {
             let report = match did {
                 Did::Pointer(PointerEvent { kind: PointerKind::DoubleClick, .. }) if pointed.is_some() => {
                     self.writing = pointed.and_then(|index| Writing::of(session, &glyph, &layer, index, false));
+                    continue;
+                }
+                Did::Pointer(PointerEvent { kind: PointerKind::DoubleClick, pos, .. })
+                    if tool == "select" && self.name_anchor(session, &glyph, &layer, &view, pos) =>
+                {
                     continue;
                 }
                 Did::Pointer(event) => {
