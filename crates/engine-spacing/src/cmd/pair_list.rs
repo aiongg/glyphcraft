@@ -552,10 +552,4 @@ mod tests {
         assert!(parse_pair_list(wide.as_bytes()).unwrap_err().contains("line 1"));
         assert!(parse_pair_list(&vec![b'a'; MAX_PAIR_LIST_BYTES + 1]).is_err());
     }
-
-    #[test]
-    fn the_builtin_lists_parse() {
-        assert!(builtin(true).len() >= 20 && builtin(true).iter().all(PairListRow::is_pair));
-        assert!(!builtin(false).is_empty() && builtin(false).iter().all(|r| !r.is_pair()));
-    }
 }

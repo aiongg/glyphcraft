@@ -478,8 +478,7 @@ impl SelectTool {
             }
             _ => None,
         };
-        let fresh_line =
-            matches!(hit.hit, Hit::Segment { line: true, .. }) && !ev.mods.shift && !ev.mods.alt && !hit.selected_in(cx.selection);
+        let fresh_line = matches!(hit.hit, Hit::Segment { line: true, .. }) && !ev.mods.shift && !ev.mods.alt && !hit.selected_in(cx.selection);
         self.state = State::Pressed(Box::new(Press {
             down: ev.pos,
             grab,

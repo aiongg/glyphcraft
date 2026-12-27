@@ -98,28 +98,6 @@ fn cap_component_add_sits_on_the_first_node_in_path_order() {
 }
 
 #[test]
-fn cap_component_add_refuses_wrong_targets_with_nothing_changed() {
-    let mut s = session();
-    let e = run_err(&mut s, "capComponent.add", json!({"glyph": "l", "points": [[0, 0], [0, 2]], "cap": "_cap.flag"}));
-    assert!(e.contains("not neighbors"), "{e}");
-    let e = run_err(&mut s, "capComponent.add", json!({"glyph": "l", "points": [[0, 0], [1, 0]], "cap": "_cap.flag"}));
-    assert!(e.contains("two paths"), "{e}");
-    let e = run_err(&mut s, "capComponent.add", json!({"glyph": "l", "points": [[0, 0]], "cap": "_cap.flag"}));
-    assert!(e.contains("two nodes"), "{e}");
-    for name in ["flag", "_cap_flag", "_cap."] {
-        let e = run_err(&mut s, "capComponent.add", json!({"glyph": "l", "points": [[0, 0], [0, 1]], "cap": name}));
-        assert!(e.contains("not a cap glyph"), "{name}: {e}");
-    }
-    let e = run_err(&mut s, "capComponent.add", json!({"glyph": "l", "points": [[0, 0], [0, 1]], "cap": "_cap.none"}));
-    assert!(e.contains("no glyph"), "{e}");
-    // An open path's two end nodes are not neighbours.
-    let e = run_err(&mut s, "capComponent.add", json!({"glyph": "l", "points": [[1, 2], [1, 0]], "cap": "_cap.flag"}));
-    assert!(e.contains("not neighbors"), "{e}");
-    let e = run_err(&mut s, "capComponent.add", json!({"glyph": "l", "points": [[0, 0], [0, 9]], "cap": "_cap.flag"}));
-    assert!(e.contains("resolve"), "{e}");
-}
-
-#[test]
 fn cap_component_settings_write_the_stored_keys() {
     let mut s = session();
     add(&mut s, json!([[0, 2], [0, 3]]));

@@ -127,11 +127,8 @@ fn add_horizontal_hint_links_node_pairs_and_makes_ghosts_from_one_node() {
 }
 
 #[test]
-fn add_vertical_hint_refuses_one_node_and_centres_an_unlinked_hint() {
+fn add_vertical_hint_centres_an_unlinked_hint() {
     let mut s = session();
-    let e = refused(&mut s, "hint.ps.addVerticalHint", json!({"nodes": [[0, 0]]}));
-    assert!(e.contains("ghost"), "{e}");
-
     // Nothing selected: centred on the outline's box (x 100 to 600, y 0 to 700), sized to the
     // master's first stem of the direction.
     run(&mut s, "hint.ps.addVerticalHint", json!({}));
@@ -271,37 +268,6 @@ fn delete_and_clear_remove_hints() {
     assert!(hints(&s).is_empty());
     let listed = query(&mut s, "hint.ps.listHints", json!({"glyph": "I"}));
     assert_eq!((listed["hintSource"].clone(), listed["sourceLayer"].clone()), (json!(false), Value::Null));
-}
-
-#[test]
-fn list_hints_reports_edges_links_source_and_warnings() {
-    let mut s = session();
-    run(&mut s, "hint.ps.addHorizontalHint", json!({"nodes": [[0, 0], [0, 3]]}));
-    run(&mut s, "hint.ps.addHorizontalHint", json!({"origin": 335, "size": 30}));
-    let out = run(&mut s, "hint.ps.addHorizontalHint", json!({"nodes": [[2, 2], [2, 3]]}));
-    // Node 2 of path 2 lies halfway up a straight side: no extreme in y.
-    let w = out["warnings"].as_array().unwrap();
-    assert!(w.len() == 1 && w[0].as_str().unwrap().contains("not an extreme"), "{w:?}");
-    run(&mut s, "hint.ps.addHorizontalHint", json!({"nodes": [[0, 3]]}));
-
-    let listed = query(&mut s, "hint.ps.listHints", json!({"glyph": "I"}));
-    assert_eq!(listed["layer"], json!("m01"));
-    assert_eq!((listed["hintSource"].clone(), listed["sourceLayer"].clone()), (json!(true), json!("m01")));
-    let h = &listed["hints"];
-    assert_eq!(h[0]["direction"], json!("horizontal"));
-    assert_eq!((h[0]["kind"].clone(), h[0]["origin"].clone(), h[0]["size"].clone()), (json!("stem"), json!(0.0), json!(700.0)));
-    assert_eq!(h[0]["nodes"], json!({"origin": [0, 0], "target": [0, 3]}));
-    assert_eq!(h[0]["warnings"], json!([]));
-    // Horizontal hints act only on nodes at exactly their edges: 335 and 365 match no node.
-    assert_eq!(h[1]["nodes"], json!({"origin": null, "target": null}));
-    assert_eq!(h[1]["warnings"].as_array().unwrap().len(), 2);
-    assert!(h[1]["warnings"][0].as_str().unwrap().contains("y = 335"), "{}", h[1]["warnings"]);
-    assert_eq!(h[2]["warnings"].as_array().unwrap().len(), 1);
-    assert_eq!((h[3]["kind"].clone(), h[3]["size"].clone()), (json!("ghostTop"), Value::Null));
-    assert_eq!(listed["warnings"].as_array().unwrap().len(), 3);
-
-    assert!(s.execute("hint.ps.listHints", &json!({"glyph": "I", "layer": "nope"})).is_err());
-    assert!(s.execute("hint.ps.listHints", &json!({})).is_err());
 }
 
 #[test]

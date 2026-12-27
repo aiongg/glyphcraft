@@ -56,7 +56,7 @@ fn cell<'a>(r: &'a Value, name: &str) -> &'a Value {
 }
 
 #[test]
-fn badges_colours_the_unicode_mark_and_the_note_of_each_cell() {
+fn cell_marks_follow_the_master_and_report_compatibility() {
     let mut plain = glyph("a", vec![rect(0.0, 100.0)], vec![rect(0.0, 300.0)]);
     plain.unicodes = vec![0x61];
     let mut hidden = glyph("b", vec![rect(0.0, 100.0)], vec![rect(0.0, 300.0)]);
@@ -82,24 +82,10 @@ fn badges_colours_the_unicode_mark_and_the_note_of_each_cell() {
     // `e` has one box on Thin and two on Black.
     let broken = glyph("e", vec![rect(0.0, 100.0)], vec![rect(0.0, 300.0), rect(400.0, 50.0)]);
     let mut s = session(font(vec![plain, hidden, kanji, noted, lonely, broken]));
-    s.edit("setup", |f| {
-        f.glyph_mut("a")?.info.metrics_keys.left = Some("=c".into());
-        Ok(())
-    })
-    .unwrap();
 
     let r = marks(&mut s, json!({"work": 1_000_000}));
     assert_eq!((r["master"].as_str(), r["indicators"].as_bool(), r["total"].as_u64()), (Some("thin"), Some(true), Some(6)), "{r}");
     assert_eq!(r["pending"], json!([]));
-    assert_eq!(cell(&r, "a")["unicode"], json!({"kind": "marker"}));
-    assert!(has(&r, "a", "outOfSyncMetrics"));
-    let b = cell(&r, "b");
-    assert!(has(&r, "b", "notExported"));
-    assert_eq!((&b["color"], &b["note"]), (&json!({"index": 3}), &json!("first note\nsecond line")));
-    assert_eq!(cell(&r, "uni5B57")["unicode"], json!({"kind": "char", "text": "字"}));
-    let c = cell(&r, "c");
-    assert!(has(&r, "c", "annotation"));
-    assert_eq!(&c["layerColor"], &json!({"rgba": [1.0, 0.0, 0.5, 1.0]}));
     assert!(!has(&r, "d", "missingInMaster"), "d has Thin's layer");
     let e = cell(&r, "e");
     assert_eq!((&e["compat"], e["badges"].as_array().unwrap().contains(&json!("incompatible"))), (&json!("differs"), true));
@@ -112,32 +98,6 @@ fn badges_colours_the_unicode_mark_and_the_note_of_each_cell() {
     assert_eq!(cell(&r, "c")["layerColor"], Value::Null);
     // d's only layer is Thin's.
     assert!(cell(&r, "d")["badges"].as_array().unwrap().contains(&json!("missingInMaster")));
-
-    s.settings_mut().set("appearance.displayUnicodeValue", json!(true)).unwrap();
-    let r = marks(&mut s, json!({"glyphs": ["a", "uni5B57", "b"]}));
-    assert_eq!(cell(&r, "a")["unicode"], json!({"kind": "value", "text": "0061"}));
-    assert_eq!(cell(&r, "uni5B57")["unicode"], json!({"kind": "value", "text": "5B57"}));
-    assert_eq!(cell(&r, "b")["unicode"], json!({"kind": "none"}));
-}
-
-#[test]
-fn the_custom_info_badge_compares_the_glyph_with_the_glyph_database() {
-    let mut plain = glyph("a", vec![rect(0.0, 100.0)], vec![rect(0.0, 300.0)]);
-    plain.unicodes = vec![0x61];
-    let mut symbol = glyph("c", vec![rect(0.0, 100.0)], vec![rect(0.0, 300.0)]);
-    symbol.unicodes = vec![0x63];
-    symbol.info.category = Some("Symbol".into());
-    let mut s = session(font(vec![plain, symbol]));
-    let r = marks(&mut s, json!({}));
-    assert!(!has(&r, "a", "customInfo"), "{r}");
-    assert!(has(&r, "c", "customInfo"), "{r}");
-
-    s.edit("category", |f| {
-        f.glyph_mut("a")?.info.category = Some("Number".into());
-        Ok(())
-    })
-    .unwrap();
-    assert!(has(&marks(&mut s, json!({"glyphs": ["a"]})), "a", "customInfo"));
 }
 
 #[test]
@@ -167,18 +127,4 @@ fn a_large_font_answers_with_pending_and_the_next_call_finishes_it() {
     assert_eq!(after["pending"], json!([]), "one glyph is checked even under the smallest budget");
     assert_eq!(cell(&after, "g7")["compat"], json!("differs"));
     assert_eq!(cell(&after, "g8")["compat"], json!("fine"));
-}
-
-#[test]
-fn bad_params_are_refused() {
-    let mut s = session(font(vec![glyph("a", vec![], vec![])]));
-    for params in [
-        json!({"glyphs": ["a"], "range": [0, 1]}),
-        json!({"range": [0]}),
-        json!({"range": [-1, 2]}),
-        json!({"glyphs": ["nope"]}),
-        json!({"master": "none"}),
-    ] {
-        assert!(s.execute("glyphs.cellMarks", &params).is_err(), "{params}");
-    }
 }

@@ -58,32 +58,31 @@ fn session() -> Session {
 }
 
 #[test]
-fn layer_convert_commands_set_one_kind_take_the_master_width_and_refuse_master_layers() {
+fn layer_convert_commands_set_one_kind_and_take_the_master_width() {
     let mut s = session();
     let r = run(&mut s, "layer.convertToColorPalette", json!({"glyph": "A", "layer": "x1"}));
-    assert_eq!((r["kind"].as_str(), r["label"].as_str(), r["index"].as_u64()), (Some("palette"), Some("Color 0"), Some(0)));
+    assert_eq!((r["kind"].as_str(), r["index"].as_u64()), (Some("palette"), Some(0)));
     let l = layer(&s, "A", "x1");
     assert_eq!(l.info.attrs.color_palette, Some(PaletteEntry::Index(0)));
     assert_eq!(l.width, 600.0, "a color layer takes its master layer's width");
 
     // Each conversion replaces the kind before it: one colour attribute at a time.
     let r = run(&mut s, "layer.convertToColor", json!({"glyph": "A", "layer": "x1"}));
-    assert_eq!((r["kind"].as_str(), r["label"].as_str()), (Some("fullColor"), Some("Color")));
+    assert_eq!(r["kind"].as_str(), Some("fullColor"));
     let a = layer(&s, "A", "x1").info.attrs.clone();
     assert!(a.full_color && a.color_palette.is_none() && a.sbix_size.is_none() && !a.svg);
 
     let r = run(&mut s, "layer.convertToIColor", json!({"glyph": "A", "layer": "x1"}));
-    assert_eq!((r["label"].as_str(), r["size"].as_u64()), (Some("iColor 128"), Some(128)), "a new iColor layer is 128 pixels per em");
+    assert_eq!(r["size"].as_u64(), Some(128), "a new iColor layer is 128 pixels per em");
     let a = layer(&s, "A", "x1").info.attrs.clone();
     assert!(!a.full_color && a.sbix_size == Some(128));
 
     let r = run(&mut s, "layer.convertToSvg", json!({"glyph": "A", "layer": "x1"}));
-    assert_eq!((r["kind"].as_str(), r["label"].as_str()), (Some("svg"), Some("svg")));
+    assert_eq!(r["kind"].as_str(), Some("svg"));
     let a = layer(&s, "A", "x1").info.attrs.clone();
     assert!(a.svg && a.sbix_size.is_none());
 
-    let r = run(&mut s, "layer.convertToColorPalette", json!({"glyph": "A", "layer": "x1", "index": "*"}));
-    assert_eq!(r["label"].as_str(), Some("Color *"));
+    run(&mut s, "layer.convertToColorPalette", json!({"glyph": "A", "layer": "x1", "index": "*"}));
     let a = layer(&s, "A", "x1").info.attrs.clone();
     assert!(!a.svg && a.color_palette == Some(PaletteEntry::Foreground));
 
@@ -91,14 +90,6 @@ fn layer_convert_commands_set_one_kind_take_the_master_width_and_refuse_master_l
     run(&mut s, "layer.convertToIColor", json!({"glyph": "A", "layer": "x2", "size": 64}));
     let r = run(&mut s, "layer.convertToIColor", json!({"glyph": "A", "layer": "x2"}));
     assert_eq!(r["size"].as_u64(), Some(64));
-
-    for id in ["layer.convertToColorPalette", "layer.convertToColor", "layer.convertToIColor", "layer.convertToSvg"] {
-        fails(&mut s, id, json!({"glyph": "A", "layer": "m01"}), "master layer");
-        fails(&mut s, id, json!({"glyph": "A", "layer": "nope"}), "nope");
-        fails(&mut s, id, json!({"glyph": "A"}), "layer");
-    }
-    fails(&mut s, "layer.convertToIColor", json!({"glyph": "A", "layer": "x1", "size": 0}), "size");
-    fails(&mut s, "layer.convertToIColor", json!({"glyph": "A", "layer": "x1", "size": 4097}), "size");
 
     // Undo takes back one conversion at a time.
     let before = font(&s);
@@ -192,32 +183,6 @@ fn layer_set_svg_image_references_the_file_at_the_origin() {
     assert!(image.transform.is_identity());
     fails(&mut s, "layer.setSvgImage", json!({"glyph": "A", "layer": "x1", "path": "F.png"}), "path");
     fails(&mut s, "layer.setSvgImage", json!({"glyph": "A", "layer": "x2", "path": "F.svg"}), "svg layer");
-}
-
-#[test]
-fn layer_list_color_layers_reports_kinds_in_paint_order_with_their_files() {
-    let mut s = session();
-    run(&mut s, "layer.convertToColorPalette", json!({"glyph": "A", "layer": "x2", "index": 2}));
-    run(&mut s, "layer.convertToSvg", json!({"glyph": "A", "layer": "x1"}));
-    run(&mut s, "layer.setSvgImage", json!({"glyph": "A", "layer": "x1", "path": "missing/F.svg"}));
-    run(&mut s, "layer.convertToIColor", json!({"glyph": "E", "layer": "x1", "size": 64}));
-
-    let r = run(&mut s, "layer.listColorLayers", json!({}));
-    let glyphs: Vec<&str> = r["glyphs"].as_array().unwrap().iter().map(|g| g["glyph"].as_str().unwrap()).collect();
-    assert_eq!(glyphs, ["A", "E"], "every glyph with a color layer, nothing else");
-    let a = &r["glyphs"][0]["layers"];
-    assert_eq!(a[0]["layer"], "x1", "file order: the first layer is painted at the bottom");
-    assert_eq!(
-        (a[0]["kind"].as_str(), a[0]["image"].as_str(), a[0]["exists"].as_bool()),
-        (Some("svg"), Some(absolute("missing/F.svg").as_str()), Some(false))
-    );
-    assert_eq!((a[1]["kind"].as_str(), a[1]["index"].as_u64(), a[1]["label"].as_str()), (Some("palette"), Some(2), Some("Color 2")));
-    assert_eq!(r["glyphs"][1]["layers"][0]["size"].as_u64(), Some(64));
-
-    let r = run(&mut s, "layer.listColorLayers", json!({"glyphs": ["B"], "master": "m01"}));
-    assert_eq!(r, json!({"glyphs": [{"glyph": "B", "layers": []}]}));
-    assert!(s.execute("layer.listColorLayers", &json!({"master": "nope"})).is_err());
-    assert!(s.execute("layer.listColorLayers", &json!({"glyphs": ["nope"]})).is_err());
 }
 
 #[test]

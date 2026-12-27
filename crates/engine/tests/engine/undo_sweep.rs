@@ -1,0 +1,188 @@
+//! Every command, then Undo: the font must be exactly as it was, and Redo must give the changed one again.
+//!
+//! `undo_calls.jsonl` holds a call that succeeds for each command, one a line: `run`, the command and its parameters, and
+//! `after`, the commands that run first on a new font. A line with `font` and `made` names a list of such commands, which the
+//! lines with `on` start from. `preview` holds the commands that run after the font is noted, such as the opening of a dialog
+//! that shows its result at once. `$TMP` in a text is a scratch folder. A new command needs a line there, or one in
+//! [`WITHOUT_A_CALL`] with the reason. The file is read when the test runs, so a change to it needs no build.
+// Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use glyphcraft_engine::{Session, command_specs};
+use glyphcraft_testkit::{Value, json, temp_dir};
+use serde::Deserialize;
+
+type Step = (String, Value);
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Line {
+    Font { font: String, made: Vec<Step> },
+    Call(Call),
+}
+
+#[derive(Deserialize)]
+struct Call {
+    run: Step,
+    #[serde(default)]
+    on: Option<String>,
+    #[serde(default)]
+    after: Vec<Step>,
+    #[serde(default)]
+    preview: Vec<Step>,
+}
+
+/// Commands without a call, and why.
+const WITHOUT_A_CALL: &[(&str, &str)] = &[
+    ("app.loadExtensions", "needs safe mode, which no command turns on"),
+    ("file.revertTo", "its version id holds the time of the save; `versions.rs` runs it with Undo"),
+    ("script.openScriptsFolder", "a session here has no scripts folder"),
+    ("script.reloadScripts", "a session here has no scripts folder"),
+    ("sharing.answerDevice", "needs a device in the network"),
+];
+
+/// Commands known to fail this test: engine faults, to be repaired.
+const FAULTS: &[(&str, &str)] = &[];
+
+/// Commands that change the font without an undo step on purpose, and why.
+const WITHOUT_A_STEP: &[(&str, &str)] = &[
+    ("dialog.open", "a preview; `dialog.confirm` makes the step"),
+    ("dialog.set", "a preview; `dialog.confirm` makes the step"),
+    ("document.setDisplayStrings", "the texts of the window, kept in the file"),
+    ("editView.storeDisplayStrings", "the texts of the window, kept in the file"),
+    ("file.save", "the font takes on what the file says of its source"),
+    ("file.saveAs", "the font takes on what the file says of its source"),
+    ("font.record.note", "a note in the file, not part of the font"),
+];
+
+fn calls() -> Vec<Call> {
+    let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/engine/undo_calls.jsonl")).unwrap();
+    let mut fonts: BTreeMap<String, Vec<Step>> = BTreeMap::new();
+    let mut calls = Vec::new();
+    for line in text.lines() {
+        match serde_json::from_str(line).unwrap_or_else(|e| panic!("{e}: {line}")) {
+            Line::Font { font, made } => {
+                fonts.insert(font, made);
+            }
+            Line::Call(mut call) => {
+                if let Some(on) = &call.on {
+                    call.after.splice(0..0, fonts.get(on).unwrap_or_else(|| panic!("no font `{on}` before: {line}")).iter().cloned());
+                }
+                calls.push(call);
+            }
+        }
+    }
+    calls
+}
+
+/// `$TMP` in every text of `v` becomes the folder `dir`.
+fn placed(v: &Value, dir: &str) -> Value {
+    match v {
+        Value::String(s) => json!(s.replace("$TMP", dir)),
+        Value::Array(a) => a.iter().map(|v| placed(v, dir)).collect(),
+        Value::Object(o) => Value::Object(o.iter().map(|(k, v)| (k.clone(), placed(v, dir))).collect()),
+        v => v.clone(),
+    }
+}
+
+/// The font of each open document, whole.
+fn fonts(s: &Session) -> Vec<(u64, Value)> {
+    s.documents().iter().map(|d| (d.id, serde_json::to_value(d.font.as_ref()).unwrap())).collect()
+}
+
+/// What of `now` differs from `was`, among the documents that `was` has and are still open.
+fn differs(was: &[(u64, Value)], now: &[(u64, Value)]) -> Vec<u64> {
+    was.iter().filter(|(id, font)| now.iter().any(|(i, f)| i == id && f != font)).map(|(id, _)| *id).collect()
+}
+
+fn steps(s: &Session, id: u64) -> usize {
+    s.documents().iter().find(|d| d.id == id).map_or(0, |d| d.history.undo.len())
+}
+
+/// Runs the call, then Undo and Redo in each document it changed. Whether it changed a font.
+fn check(call: &Call, dir: &str) -> Result<bool, String> {
+    let mut s = Session::with_document();
+    for (id, params) in &call.after {
+        s.execute(id, &placed(params, dir)).map_err(|e| format!("the call before it, `{id}`: {e}"))?;
+    }
+    let (id, params) = &call.run;
+    let before = fonts(&s);
+    let had: Vec<usize> = before.iter().map(|(doc, _)| steps(&s, *doc)).collect();
+    for (id, params) in &call.preview {
+        s.execute(id, &placed(params, dir)).map_err(|e| format!("its preview, `{id}`: {e}"))?;
+    }
+    s.execute(id, &placed(params, dir)).map_err(|e| format!("the call no longer succeeds, give it another: {e}"))?;
+    let after = fonts(&s);
+    let changed = differs(&before, &after);
+    if matches!(id.as_str(), "edit.undo" | "edit.redo") || WITHOUT_A_STEP.iter().any(|(c, _)| c == id) {
+        return Ok(!changed.is_empty());
+    }
+    for doc in &changed {
+        let at = before.iter().position(|(i, _)| i == doc).unwrap();
+        if steps(&s, *doc) != had[at] + 1 {
+            return Err(format!("it made {} undo steps, not one", steps(&s, *doc) as i64 - had[at] as i64));
+        }
+        let at = s.position_of(*doc).unwrap();
+        s.set_active(at).unwrap();
+        s.execute("edit.undo", &json!({})).map_err(|e| format!("Undo: {e}"))?;
+    }
+    if !differs(&before, &fonts(&s)).is_empty() {
+        return Err("Undo does not give back the same font".into());
+    }
+    for doc in &changed {
+        let at = s.position_of(*doc).unwrap();
+        s.set_active(at).unwrap();
+        s.execute("edit.redo", &json!({})).map_err(|e| format!("Redo: {e}"))?;
+    }
+    if !differs(&after, &fonts(&s)).is_empty() {
+        return Err("Redo does not give the changed font again".into());
+    }
+    Ok(!changed.is_empty())
+}
+
+const CHUNKS: usize = 4;
+
+fn sweep(chunk: usize) {
+    let mut wrong = Vec::new();
+    for (n, call) in calls().iter().enumerate().filter(|(n, _)| n % CHUNKS == chunk) {
+        let dir = temp_dir(&format!("undo-{n}"));
+        let id = call.run.0.as_str();
+        let result = check(call, &dir.to_string_lossy());
+        let _ = std::fs::remove_dir_all(&dir);
+        match (result, FAULTS.iter().any(|(f, _)| *f == id)) {
+            (Err(e), false) => wrong.push(format!("line {}, {id}: {e}", n + 1)),
+            (Ok(_), true) => wrong.push(format!("line {}, {id}: it works now, take it out of FAULTS", n + 1)),
+            _ => {}
+        }
+    }
+    assert!(wrong.is_empty(), "{} calls failed:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+#[test]
+fn undo_gives_back_the_font_0() {
+    sweep(0);
+}
+
+#[test]
+fn undo_gives_back_the_font_1() {
+    sweep(1);
+}
+
+#[test]
+fn undo_gives_back_the_font_2() {
+    sweep(2);
+}
+
+#[test]
+fn undo_gives_back_the_font_3() {
+    sweep(3);
+}
+
+#[test]
+fn every_command_has_a_call_or_a_reason() {
+    let have: BTreeSet<String> = calls().into_iter().map(|c| c.run.0).chain(WITHOUT_A_CALL.iter().map(|(id, _)| (*id).to_string())).collect();
+    let missing: Vec<&str> = command_specs().iter().filter(|c| c.journal && !have.contains(c.id)).map(|c| c.id).collect();
+    assert!(missing.is_empty(), "add a call to undo_calls.jsonl for: {missing:?}");
+}

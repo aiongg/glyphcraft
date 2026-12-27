@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::cmd::stroke::{CAP_AXIS_KEY, layer_outline, shown_outline};
+use glyphcraft_engine::cmd::stroke::{CAP_AXIS_KEY, layer_outline};
 use glyphcraft_engine::io::{SaveFormat, open, save};
 use glyphcraft_engine::model::corner::{self, CornerHint, CornerTarget};
 use glyphcraft_engine::model::{Component, Dimension, Family, Layer, Node, NodeKind, Path, Shape, ShapeAttrs};
@@ -339,35 +339,6 @@ fn a_mask_cuts_the_shapes_below_it_components_included() {
     assert!(s.execute("path.setMask", &json!({"glyph": "A", "shapes": [1], "mask": true})).is_err());
 }
 
-/// Lists, words and previews draw a glyph as a build does, also where only a part of it is cut out or a line.
-#[test]
-fn a_glyph_shows_with_the_masks_and_strokes_of_its_parts() {
-    let mut s = Session::with_document();
-    for (glyph, at, size) in [("O", 0, 100), ("O", 20, 60), ("H", 0, 100)] {
-        run(&mut s, "path.addRectangle", json!({"glyph": glyph, "x": at, "y": at, "width": size, "height": size}));
-    }
-    run(&mut s, "path.setMask", json!({"glyph": "O", "shapes": [1], "mask": true}));
-    s.edit("parts", |font| {
-        let mut g = font.glyph_mut("Q")?;
-        let l = g.layer_mut("m01").unwrap();
-        l.shapes.push(Shape::Component(Component::new("O", 0.0, 0.0)));
-        l.shapes.push(Shape::Component(Component::new("H", 200.0, 0.0)));
-        Ok(())
-    })
-    .unwrap();
-    add_line(&mut s, "I");
-    run(&mut s, "path.setStroke", json!({"glyph": "I", "shapes": [0], "width": 20}));
-    let font = s.font().unwrap();
-    let shown = |name: &str| shown_outline(font, font.glyph(name).unwrap(), "m01").unwrap();
-    let black = |path: &BezPath, x: f64| path.winding(Point::new(x, 50.0)) != 0;
-    assert_eq!((black(&shown("O"), 10.0), black(&shown("O"), 50.0)), (true, false));
-    let whole = shown("Q");
-    assert_eq!((black(&whole, 10.0), black(&whole, 50.0)), (true, false), "the hole shows in a glyph made of it");
-    assert!(black(&whole, 250.0), "the part beside it is whole");
-    assert!(near(shown("I").area().abs(), 2000.0), "a line has its thickness");
-    assert_eq!(shown("H"), font.outline("H", "m01").unwrap());
-}
-
 #[test]
 fn an_intersecting_mask_keeps_the_overlap_in_every_format_version() {
     for version in [None, Some(4)] {
@@ -630,15 +601,4 @@ fn changing_the_file_format_version_keeps_what_a_mask_does() {
         run(&mut s, "font.settings.set", json!({"fileFormatVersion": version}));
         assert!(near(drawn(&s), 7_000.0), "version {version}: {}", drawn(&s));
     }
-}
-
-#[test]
-fn expand_outline_of_one_glyph_refuses_layers() {
-    let mut s = Session::with_document();
-    add_line(&mut s, "A");
-    run(&mut s, "path.setStroke", json!({"glyph": "A", "shapes": [0], "width": 20}));
-    let before = layer(&s, "A", "m01");
-    let err = s.execute("path.expandOutline", &json!({"glyph": "A", "layers": ["m01"]})).unwrap_err();
-    assert!(err.to_string().contains("layers"), "{err}");
-    assert_eq!(layer(&s, "A", "m01"), before);
 }

@@ -287,3 +287,19 @@ impl<'a> Cx<'a> {
         self.ask(Ask::SayWith(words.into(), button.into(), Box::new(then)));
     }
 }
+
+fn foot_id(ui: &egui::Ui) -> egui::Id {
+    egui::Id::unique("foot of the open letter").with(ui.ctx().viewport_id())
+}
+
+/// Where the box of the large letter ends below: written by the page, read by whoever puts something under the letter.
+pub fn set_letter_foot(ui: &egui::Ui, foot: egui::Pos2) {
+    // The id asks the context too, which the closure holds locked.
+    let id = foot_id(ui);
+    ui.data_mut(|data| data.insert_temp(id, foot));
+}
+
+pub fn letter_foot(ui: &egui::Ui) -> Option<egui::Pos2> {
+    let id = foot_id(ui);
+    ui.data(|data| data.get_temp(id))
+}

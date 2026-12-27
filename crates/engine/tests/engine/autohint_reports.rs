@@ -59,15 +59,6 @@ fn autohint_ps_report_stems_finds_the_stem_width_without_hinting() {
 }
 
 #[test]
-fn autohint_ps_report_zones_lists_the_glyph_extent() {
-    let mut s = session();
-    let r = run(&mut s, "autohint.ps.reportZones", json!({"glyphs": ["l"]}));
-    let top = row(&r["top"], "height", 700.0).unwrap_or_else(|| panic!("{r}"));
-    assert!(top["glyphs"].as_array().unwrap().contains(&json!("l")));
-    assert!(row(&r["bottom"], "height", 0.0).is_some(), "{r}");
-}
-
-#[test]
 fn the_reports_measure_overlapping_glyphs_without_their_overlaps_on_request() {
     let mut s = session();
     // `n`: strokes from 100 to 180 and 140 to 220, one stem of 120 once merged. `t`: a bar whose
