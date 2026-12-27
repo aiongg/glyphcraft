@@ -2,7 +2,7 @@
 
 use egui::Ui;
 use glyphcraft_kit::cx::plain;
-use glyphcraft_kit::{Cx, Part, Value, json};
+use glyphcraft_kit::{Cx, Part, Room, Value, json};
 use glyphcraft_widgets::fields::Num;
 use glyphcraft_widgets::form::{note, row, warn};
 
@@ -17,6 +17,10 @@ pub struct Scale {
 }
 
 impl Part for Scale {
+    fn room(&self) -> Room {
+        Room::Wide(440.0)
+    }
+
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let Some(font) = cx.font() else { return };
         let now = f64::from(font.units_per_em);
