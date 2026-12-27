@@ -24,10 +24,10 @@ pub(crate) fn outlines(painter: &Painter, open: &Open<'_>, selection: &Selection
     let components =
         || open.layer.shapes.iter().enumerate().filter_map(|(at, shape)| if let Part::Component(own) = shape { Some((at, own)) } else { None });
     if components().next().is_none() {
-        if let Some(path) = cx.letters.outline(open.doc, &open.glyph.name, &open.layer.id) {
+        if let Some(path) = open.outline() {
             painter.extend(open.lines(&path, ink));
         }
-        if is_styled(open.doc, open.layer) {
+        if is_styled(open.doc, &open.layer) {
             // The line that was drawn, inside its stroke.
             let drawn = open.layer.shapes.iter().filter_map(|shape| if let Part::Path(path) = shape { path.to_bez().ok() } else { None });
             drawn.for_each(|path| painter.extend(open.lines(&path, Stroke::new(1.0, look.between))));
@@ -43,7 +43,7 @@ pub(crate) fn outlines(painter: &Painter, open: &Open<'_>, selection: &Selection
         }
         let many = components().count() > MOST;
         for (at, own) in components() {
-            let how = if many { None } else { state(&open.doc.font, None, &open.glyph.name, open.layer, at) };
+            let how = if many { None } else { state(&open.doc.font, None, &open.glyph.name, &open.layer, at) };
             component(painter, open, own, how.unwrap_or(State::Manual), selection.shapes.contains(&at));
         }
     }

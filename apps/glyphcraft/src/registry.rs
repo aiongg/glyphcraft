@@ -25,6 +25,7 @@ pub fn registry() -> Registry {
     registry.rows.extend(glyphcraft_windows::ROWS);
     registry.rows.extend(glyphcraft_canvas::edit::ROWS);
     registry.rows.extend(glyphcraft_glyphs::ROWS);
+    registry.rows.extend(glyphcraft_dialogs::ROWS);
     for row in registry.rows.iter().map(|def| def.row).chain(registry.on_at_start.iter().copied()) {
         if !list::rows().contains_key(row) {
             eprintln!("registry: the list has no menu row {row}");

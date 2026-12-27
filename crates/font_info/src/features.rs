@@ -260,6 +260,8 @@ impl Features {
             let answer = session.query("font.features.copyEntries", &json!({"entries": entries})).map_err(|e| glyphcraft_kit::plain(&e))?;
             if let Some(text) = answer.get("text").and_then(Value::as_str) {
                 ctx.copy_text(text.to_owned());
+                // The clipboard gets it with the next frame.
+                ctx.request_repaint();
             }
             Ok(())
         });

@@ -51,8 +51,8 @@ const USAGE: &str = "\
       that line only. Blank lines and lines starting with # are skipped.
       A failing step stops the run, and nothing after it runs; with --keep-going the other steps
       run and every failure is reported. Exit status 5 when some steps succeeded and one failed.
-      --save writes the document (to FILE, or back to the file it was opened from) and --export
-      compiles it to a font, both only when every step succeeded.
+      --save writes the document (to FILE, a source such as .glyphcraft, .glyphs or .ufo, or back
+      to the file it was opened from) and --export compiles it to a font, both only when every step succeeded.
       --settings-dir DIR: the settings folder whose settings, glyph data and groups apply, and
       where changed settings are written (default: GLYPHCRAFT_SETTINGS_DIR, else the app's
       folder; an empty DIR keeps them in memory).
@@ -222,6 +222,10 @@ fn run(args: &[String]) -> Outcome {
         io::note(&roots.describe());
     }
     let will_write = save.is_some() || !exports.is_empty();
+    // Said before the steps run: the save would refuse the name after them.
+    if let Some(path) = save.iter().flatten().find(|path| is_finished_font(path)) {
+        return Err(usage(format!("--save writes a source, not a finished font: use --export {path}")));
+    }
     if connect {
         // The window works in a folder of its own.
         for path in inputs.iter_mut().chain(save.as_mut().and_then(Option::as_mut)).chain(&mut exports) {
@@ -366,6 +370,12 @@ fn run_group(session: &mut dyn Steps, steps: &[Planned], label: &str) -> Outcome
         out(&json!({"command": step.get("command"), "result": result}).to_string())?;
     }
     Ok(())
+}
+
+/// Whether `path` has the ending of a font that --export compiles.
+fn is_finished_font(path: &str) -> bool {
+    let ending = std::path::Path::new(path).extension().and_then(|e| e.to_str()).unwrap_or_default();
+    ["ttf", "otf", "woff", "woff2"].iter().any(|e| e.eq_ignore_ascii_case(ending))
 }
 
 /// Saves and exports the document after a run whose steps all succeeded.

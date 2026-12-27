@@ -118,16 +118,42 @@ pub fn show(ui: &mut Ui, _: &mut BodyCx<'_>, app: &mut App) {
     }
 }
 
+impl App {
+    /// Closes a panel, window or dialog that is told so first.
+    pub(crate) fn close_part(&mut self, id: &'static str) {
+        self.draw(|Split { window, cx, .. }| {
+            if let Some(part) = window.parts.made(id).filter(|_| window.open.contains(&id)) {
+                part.closed(&cx);
+            }
+        });
+        self.window.close(id);
+    }
+
+    /// Closes the dialogs of the window in hand while one of them shows a change, before its font goes.
+    pub(crate) fn take_back(&mut self) {
+        if self.session.interaction().is_some() {
+            let dialog = |id: &&'static str| list::surface(id).is_some_and(|surface| surface.kind == Kind::Dialog);
+            for id in self.window.open.clone().into_iter().filter(dialog) {
+                self.close_part(id);
+            }
+        }
+    }
+}
+
 /// Whether the window being drawn was pressed or typed in.
 pub fn pressed(ui: &Ui) -> bool {
     ui.input(|input| input.pointer.any_pressed() || input.events.iter().any(|event| matches!(event, egui::Event::Key { .. })))
 }
 
 /// Undo and Redo of the font, where craft gives a window the keys: after a text field that has a step of its own.
-fn undo(body: &mut BodyCx<'_>, cx: &Cx<'_>) {
+/// While a change is being shown (`live`) the keys do nothing: Cancel takes it back.
+fn undo(body: &mut BodyCx<'_>, cx: &Cx<'_>, live: bool) {
     let steps = |list: fn(&glyphcraft_kit::engine::DocState) -> bool| cx.doc().is_some_and(list);
     let (back, forth) = (steps(|doc| !doc.history.undo.is_empty()), steps(|doc| !doc.history.redo.is_empty()));
     while let Some(step) = body.take_step(back, forth) {
+        if live {
+            continue;
+        }
         cx.row(if step == Step::Undo { "edit.undo" } else { "edit.redo" });
     }
 }
@@ -159,7 +185,7 @@ fn window(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
             // The scope makes the window one that can take Undo.
             let _ = Stack::new().fill().command_scope(CommandScope::APP).show(ui, |ui, body| {
                 apart::hand_over(ui, &mut window.clips);
-                undo(body, &cx);
+                undo(body, &cx, false);
                 undo_unfocused(ui, &cx);
                 egui::Frame::new().fill(Look::of(ui).pane).inner_margin(gap::M).show(ui, |ui| {
                     ui.set_min_size(ui.available_size());
@@ -173,7 +199,7 @@ fn window(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
 }
 
 fn dialog(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
-    let Split { window, registry, cx, .. } = part;
+    let Split { window, registry, cx, live, .. } = part;
     let buttons = surface.entries.first().map(|entry| list::buttons(entry)).unwrap_or_default();
     let role = |label: &str, strong: bool| match label {
         "Cancel" => DialogRole::Cancel,
@@ -183,12 +209,15 @@ fn dialog(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
     };
     let mut ready = |label: &str| window.parts.of(surface.id, registry).is_none_or(|part| part.ready(label, &cx));
     let buttons: Vec<(&str, bool, bool)> = buttons.iter().map(|(label, strong)| (*label, *strong, ready(label))).collect();
+    let mut shown_as =
+        |label: &str| window.parts.of(surface.id, registry).and_then(|part| part.label(label, &cx)).unwrap_or_else(|| label.to_owned());
     let footer: Vec<FooterButton> =
-        buttons.iter().map(|(label, strong, ready)| FooterButton::new((*label).to_owned(), role(label, *strong)).enabled(*ready)).collect();
+        buttons.iter().map(|(label, strong, ready)| FooterButton::new(shown_as(label), role(label, *strong)).enabled(*ready)).collect();
     // Without a state of its own the dialog would remember that it was closed, and not open a second time.
     let mut open = true;
     let room = window.parts.of(surface.id, registry).map_or(Room::Size([440.0, 300.0]), |part| part.room());
-    let shown = Dialog::new(surface.name).opened(Bind::bound(&mut open)).viewport();
+    let title = window.parts.of(surface.id, registry).and_then(|part| part.title(&cx)).unwrap_or_else(|| surface.name.to_owned());
+    let shown = Dialog::new(title).opened(Bind::bound(&mut open)).viewport();
     let shown = match room {
         Room::Size(size) => shown.resizable(true).default_body_size(size.into()),
         Room::Wide(_) => shown.resizable(false),
@@ -199,7 +228,7 @@ fn dialog(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
             window.part_in_front = Some(surface.id);
         }
         apart::hand_over(ui, &mut window.clips);
-        undo(body, &cx);
+        undo(body, &cx, live);
         if let Room::Wide(width) = room {
             ui.set_width(width);
         }
@@ -209,5 +238,9 @@ fn dialog(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
     if let Some((label, ..)) = shown.picked.and_then(|at| buttons.get(at)) {
         return window.parts.of(surface.id, registry).is_none_or(|part| part.press(label, &cx));
     }
-    shown.closed.is_some()
+    let closed = shown.closed.is_some();
+    if closed && let Some(part) = window.parts.made(surface.id) {
+        part.closed(&cx);
+    }
+    closed
 }
