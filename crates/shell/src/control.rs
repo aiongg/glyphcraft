@@ -152,6 +152,8 @@ fn own(app: &mut App, method: &str, params: &Value) -> Result<Value, String> {
                 "view": app.desk_now().and_then(|desk| desk.front(app.window.stand.front)).map(|tab| format!("{:?}, {} lines, {}", tab.view(), tab.lines().len(), tab.open_letter().unwrap_or("no letter"))),
                 "tool": format!("{:?}", app.window.stand.tool),
                 "open": app.window.open,
+                "asks": app.asked_about(),
+                "question": app.asking.is_some(),
                 "say": app.window.say,
                 "file": app.session.active().and_then(|doc| doc.path.clone()),
                 "modified": app.session.active().is_some_and(glyphcraft_kit::engine::DocState::modified),

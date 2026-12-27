@@ -7,6 +7,7 @@
 //! | `camera` | what is seen: fitting a view, moving, zooming |
 //! | `letters` | painting the lines |
 //! | `open` | painting the open letter |
+//! | `nodes` | its nodes and handles |
 //! | `input` | clicks and keys that move the view or open a letter |
 //! | `hand` | the drawing tools |
 //! | `marks` | what a tool asks to draw |
@@ -20,6 +21,7 @@ mod hand;
 mod input;
 mod letters;
 mod marks;
+mod nodes;
 mod open;
 pub mod plan;
 mod typing;
@@ -90,7 +92,7 @@ impl Part for Canvas {
         let bare = input::space(ui, cx.tool());
         letters::paint(&inner, &page, bare);
         if !bare {
-            open::paint(&inner, &page, &self.hand.borrow().overlays);
+            open::paint(&inner, &page, &self.hand.borrow());
         }
         input::take(&inner, &response, &page, &self.hand);
         foot::show(ui, Rect::from_min_max(foot.min, all.max), &page);
