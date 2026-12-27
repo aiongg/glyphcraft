@@ -311,7 +311,7 @@ fn cancel(s: &mut Session, v: &Value) -> Result<Value> {
     let not_run: Vec<&'static str> =
         state.run.checks.iter().map(|c| c.id).filter(|id| !tally.ran.contains_key(id) && !tally.skipped.contains_key(id)).collect();
     for &id in &not_run {
-        tally.skip(id, "the run was cancelled before this check ran");
+        tally.skip(id, "the run was canceled before this check ran");
     }
     let partial = document(&state.target, &state.run, &state.ex, FixParams::BySelection, false);
     for &id in &not_run {

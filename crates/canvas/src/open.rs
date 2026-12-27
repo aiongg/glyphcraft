@@ -58,7 +58,7 @@ impl<'a> Open<'a> {
         let worked = page.worked()?;
         let (row, letter) = (worked.row, worked.letter);
         let glyph = doc.font.glyph(&worked.glyph)?;
-        let (id, side) = page.drawing(row);
+        let (id, side) = page.drawing(letter);
         let own = glyph.layers.iter().find(|layer| layer.id == id)?;
         let layer = side_view(own, side);
         let hidden = &page.cx.desk.hidden;
@@ -68,7 +68,7 @@ impl<'a> Open<'a> {
             doc,
             row,
             glyph,
-            master: doc.font.master(&row.master).ok()?,
+            master: doc.font.master(&letter.master).ok()?,
             layer: if hides { Cow::Owned(without(layer.into_owned(), hidden)) } else { layer },
             hides,
             side,

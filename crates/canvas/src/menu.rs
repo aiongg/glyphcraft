@@ -105,8 +105,9 @@ fn text_clicked(page: &Page<'_>, held: &Held, x: f64, y: f64) {
 
 /// The menu of a letter that isn't open.
 fn other(page: &Page<'_>, place: Place) -> Option<Clicked> {
-    let (row, letter) = page.plan.letter(place)?;
-    let right = Right { number: "21.2.11", glyph: letter.glyph.clone(), layer: row.master.clone(), master: row.master.clone(), ..Right::default() };
+    let (_, letter) = page.plan.letter(place)?;
+    let right =
+        Right { number: "21.2.11", glyph: letter.glyph.clone(), layer: letter.master.clone(), master: letter.master.clone(), ..Right::default() };
     Some(Clicked { right, place: Some(place), several: Vec::new() })
 }
 
@@ -122,7 +123,7 @@ fn letter_clicked(page: &Page<'_>, held: &Held, (x, y): (f64, f64), at: egui::Po
     let (origin, row) = (page.origin(&worked), worked.row);
     let view = glyphcraft_tools::View::new(row.scale * page.camera.scale, Point::new(f64::from(origin.x), f64::from(origin.y)));
     let at = view.to_font(Point::new(f64::from(at.x), f64::from(at.y)));
-    let (glyph, master, (layer, side)) = (worked.glyph, row.master.clone(), page.drawing(row));
+    let (glyph, master, (layer, side)) = (worked.glyph, worked.letter.master.clone(), page.drawing(worked.letter));
     let elsewhere = elsewhere.and_then(|place| other(page, place));
     let held = std::rc::Rc::clone(held);
     cx.work(move |session, desk, stand| {

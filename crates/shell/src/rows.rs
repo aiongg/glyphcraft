@@ -28,6 +28,8 @@ pub const CUT: &str = "edit.cut";
 pub const COPY: &str = "edit.copy";
 pub const PASTE: &str = "edit.paste";
 pub const SELECT_ALL: &str = "edit.select-all";
+/// The rows whose keys mean something in every text field; Cut, Copy and Paste never leave a field.
+pub const OF_FIELDS: [&str; 5] = [SELECT_ALL, "edit.undo", "edit.redo", "edit.delete", "glyph.delete-glyph"];
 pub const CLIP: [&str; 3] = [CUT, COPY, PASTE];
 /// The menu row under which a debug build lists every part, to open those no menu opens.
 pub const OPEN_PART: &str = "parts.";
@@ -172,8 +174,10 @@ static ROWS: &[ShellRow] = &[
         run: |app| {
             let masters: Vec<String> = app.doc().into_iter().flat_map(|doc| doc.font.masters.iter()).map(|master| master.id.clone()).collect();
             change_tab(app, |tab| {
-                tab.show_masters(masters.into_iter());
-                tab.go(View::AllLines);
+                tab.show_masters(&masters);
+                if tab.view() == View::Letter {
+                    tab.go(View::Line);
+                }
             });
         },
     },

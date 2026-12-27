@@ -70,6 +70,8 @@ pub struct Window {
     pub part_in_front: Option<&'static str>,
     /// A list in a panel has the keys, such as the pairs of Kerning: Cut, Copy and Paste are for it.
     pub list_has_keys: bool,
+    /// The windows of the system in which a field has the keys that isn't craft's ([`crate::apart::plain_field`]).
+    pub fields: Vec<egui::ViewportId>,
     /// The window of the system each panel was last drawn in: one that was pulled out has its own.
     pub places: Vec<(PanelId, egui::ViewportId)>,
     pub tools: tools::Tools,
@@ -191,6 +193,7 @@ impl Window {
             grown: HashMap::new(),
             part_in_front: None,
             list_has_keys: false,
+            fields: Vec::new(),
             places: Vec::new(),
             tools: tools::Tools::new(),
             tabs: Tabs::default(),

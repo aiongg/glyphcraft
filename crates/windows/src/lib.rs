@@ -5,6 +5,7 @@ mod all_glyphs;
 mod checks;
 mod compare;
 mod export;
+mod extensions;
 mod opened;
 mod project;
 mod proof;
@@ -26,5 +27,6 @@ pub const PARTS: &[PartDef] = &[
     PartDef::new("22.2.5", || Box::<compare::CompareFamily>::default()),
     PartDef::new("22.2.6", || Box::<proof::Proof>::default()),
     PartDef::new("22.2.7", || Box::<tables::Tables>::default()),
+    PartDef::new("22.2.12", || Box::<extensions::Extensions>::default()),
     PartDef::new("22.2.13", || Box::<project::ExportProject>::default()),
 ];
