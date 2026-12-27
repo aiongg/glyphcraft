@@ -1,6 +1,8 @@
 //! What runs beside the work: the settings folder and the copies of unsaved work (`glyphcraft_host`), and the watch over files
 //! that another program changes. Two questions come from it: 23.7.1 Recover work at the start, 23.5.12 File changed outside.
 
+use std::ffi::OsString;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -43,8 +45,8 @@ fn focused(ctx: &Context) -> bool {
 }
 
 impl Services {
-    pub fn open(session: &mut Session, ctx: &Context) -> (Services, String) {
-        let options = Options { recovery: true, ..Options::default() };
+    pub fn open(session: &mut Session, folder: Option<&Path>, ctx: &Context) -> (Services, String) {
+        let options = Options { settings_dir: Some(folder.map(OsString::from).unwrap_or_default()), recovery: true, ..Options::default() };
         let ctx = ctx.clone();
         let (host, notices) = Host::open(session, &options, Arc::new(move || ctx.request_repaint()));
         let recover = !session.recovery_pending().is_empty();
