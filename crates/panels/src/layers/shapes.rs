@@ -9,6 +9,7 @@ use glyphcraft_kit::menu::{context_menu, menu_line, menu_row};
 use glyphcraft_kit::{Cx, Look, Ui, gap, icons, json, size};
 
 use super::{Here, row_icon};
+use crate::picture;
 
 /// The most shapes that get a row: a traced letter can have thousands.
 const MOST: usize = 500;
@@ -99,10 +100,26 @@ fn row(ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>, layer: &Layer, index: usize, s
     };
     let chosen =
         cx.tab().is_some_and(|tab| selected(tab.selection.shapes.contains(&index), |node| tab.selection.points.contains(&(index, node)), nodes));
-    let (rect, response) = list_row(ui, ("shape", index), chosen, size::CONTROL);
+    let (rect, response) = list_row(ui, ("shape", index), chosen, picture::ROW);
     let look = Look::of(ui);
     let square = vec2(size::ICON, rect.height());
-    icons::paint(ui.painter(), Rect::from_min_size(rect.min, square).center(), seen.icon, size::ICON, look.quiet);
+    // The shape in ink over the rest of the letter; what has no outline of its own gets an icon.
+    let outline = match layer.shapes.get(index) {
+        Some(Shape::Path(path)) => path.to_bez().ok().map(std::sync::Arc::new),
+        Some(Shape::Component(part)) => cx.doc().and_then(|doc| cx.letters.outline(doc, &part.glyph, here.master)),
+        _ => None,
+    };
+    let picture_box = picture::frame(ui, rect);
+    match &outline {
+        Some(outline) if ui.is_rect_visible(picture_box) => {
+            if let Some(whole) = cx.doc().and_then(|doc| cx.letters.outline(doc, &here.glyph.name, here.master)) {
+                picture::paint(ui, picture_box, here.font.units_per_em, layer.width, &whole, look.edge);
+            }
+            picture::paint(ui, picture_box, here.font.units_per_em, layer.width, outline, look.ink);
+        }
+        Some(_) => {}
+        None => icons::paint(ui.painter(), picture_box.center(), seen.icon, size::ICON, look.quiet),
+    }
     let lock = Rect::from_min_size(pos2(rect.right() - size::ICON, rect.top()), square);
     let mut right = lock.left() - gap::XS;
     if seen.mask {
@@ -110,7 +127,7 @@ fn row(ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>, layer: &Layer, index: usize, s
         icons::paint(ui.painter(), mask.center(), "cut-shape", size::ICON, look.quiet);
         right = mask.left() - gap::XS;
     }
-    let text = Rect::from_min_max(pos2(rect.left() + size::ICON + gap::S, rect.top()), pos2(right, rect.bottom()));
+    let text = Rect::from_min_max(pos2(picture_box.right() + gap::S, rect.top()), pos2(right, rect.bottom()));
     words(ui, text, &seen.name, look.text);
     let set_lock = |on: bool| {
         let command = if on { "path.lockPath" } else { "path.unlockPath" };

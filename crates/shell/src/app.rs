@@ -87,6 +87,8 @@ pub struct App {
     pub(crate) closing: Option<Closing>,
     /// Every question is answered: the app may end.
     pub(crate) gone: bool,
+    /// The app was started with a control channel.
+    pub(crate) tried: bool,
     /// How often a font was changed.
     changes: u64,
 }
@@ -114,6 +116,7 @@ impl App {
             control: None,
             native: None,
             ctx: ctx.clone(),
+            tried: options.control.is_some(),
             files: Files::new(ctx),
             asking: Vec::new(),
             closing: None,
@@ -260,6 +263,15 @@ impl App {
 
     fn take_fired(&mut self, fired: Vec<Fired>) {
         for fired in fired {
+            // craft takes the words out of the input for the row Paste. They go back there, where the part with the keys
+            // reads them: the row would ask the system for them again, which presses the row again.
+            if fired.command.id == rows::PASTE
+                && let Some(words) = fired.pasted.and_then(|pasted| pasted.text)
+            {
+                self.window.pasted = Some(words);
+                self.ctx.request_repaint();
+                continue;
+            }
             self.act(|app| app.run_row(&fired.command.id));
         }
     }
@@ -312,6 +324,9 @@ impl ShellApp for App {
     }
 
     fn logic(&mut self, ctx: &egui::Context) {
+        if self.gone {
+            self.end();
+        }
         self.take_picked();
         self.settle();
         if let Some(mut control) = self.control.take() {

@@ -4,12 +4,15 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use craft::behavior::Mixed;
-use craft::ui::contract::{Bind, Entry, Props as _, Show as _, Sizing};
+use craft::ui::contract::{Bind, Entry, FieldLayout, GlyphLabel, LabelKind, Props as _, Show as _, ShowContainer as _, SideLabel, Sizing};
+use craft::ui::form::Field;
 use craft::ui::pickers::ComboBox;
+use craft::ui::primitives::IconSpec;
 use craft::ui::runtime::focus::{self, FocusTarget};
 use craft::ui::text::{NumberField, TextField};
-use egui::{Align, Layout, Ui, vec2};
-use glyphcraft_kit::size;
+use craft_ext::ui::text::text_focused;
+use egui::{Align, Id, Key, Layout, Rect, Response, Ui, vec2};
+use glyphcraft_kit::{icons, size};
 
 /// What stands in a field whose masters or exports have different values.
 pub const SEVERAL: &str = "Multiple Values";
@@ -37,6 +40,43 @@ pub(crate) fn room<R>(ui: &mut Ui, width: f32, height: f32, add: impl FnOnce(&mu
         add(ui)
     })
     .inner
+}
+
+/// `number` with at most so many decimals and no zeros at the end.
+pub fn trimmed(number: f64, decimals: usize) -> String {
+    if !number.is_finite() {
+        return String::new();
+    }
+    let text = format!("{number:.decimals$}");
+    let text = if text.contains('.') { text.trim_end_matches('0').trim_end_matches('.') } else { &*text };
+    if text == "-0" { "0".to_owned() } else { text.to_owned() }
+}
+
+/// The most decimals a number shows while it is edited and in its tooltip.
+pub const EXACT: usize = 4;
+
+/// Where a field was when it was drawn last. A number is shown short at rest and exact while it is edited, and the field
+/// takes the text it edits in the frame in which it gets the cursor: so that frame has to be known before.
+pub(crate) struct Rest(Id);
+
+impl Rest {
+    pub(crate) fn of(ui: &Ui, name: &str) -> Rest {
+        Rest(ui.scope_id().with((name, "rest")))
+    }
+
+    /// Whether the field has the cursor or can get it now, by a press on it or by Tab.
+    pub(crate) fn edited(&self, ui: &Ui) -> bool {
+        let Some((field, rect)) = ui.data(|data| data.get_temp::<(Id, Rect)>(self.0)) else { return false };
+        text_focused(ui.ctx(), field)
+            || ui.input(|input| {
+                let held = input.pointer.any_down() || input.pointer.any_released();
+                input.key_down(Key::Tab) || held && input.pointer.interact_pos().is_some_and(|at| rect.contains(at))
+            })
+    }
+
+    pub(crate) fn keep(&self, ui: &Ui, field: &Response) {
+        ui.data_mut(|data| data.insert_temp(self.0, (field.id, field.rect)));
+    }
 }
 
 /// A field for words.
@@ -146,10 +186,11 @@ fn grant(ui: &Ui, cursor: &Cursor, response: &egui::Response) {
     }
 }
 
-/// A field whose words are read while they are typed, such as what a dialog shows results for. `gray` stands in it while
-/// it is empty.
-pub fn typed(ui: &mut Ui, name: &str, words: &mut String, gray: &str, cursor: &Cursor, width: f32) {
+/// A field whose words are read while they are typed, such as what a dialog shows results for. It has the magnifier of a
+/// search, and `gray` stands in it while it is empty. Unlike a search field it leaves Esc to its dialog.
+pub fn finding(ui: &mut Ui, name: &str, words: &mut String, gray: &str, cursor: &Cursor, width: f32) {
     let field = TextField::new(name.to_owned(), Bind::bound(words))
+        .leading(IconSpec::svg(icons::id("search")))
         .sizing(Sizing::FillWidth)
         .limit(65_535)
         .placeholder(gray.to_owned())
@@ -167,7 +208,11 @@ pub struct Num<'a> {
     follows: bool,
     digits: usize,
     decimals: Option<usize>,
+    rest: Option<usize>,
+    unit: Option<&'a str>,
     of: Option<&'a str>,
+    before: Option<GlyphLabel>,
+    scrubs: bool,
 }
 
 impl<'a> Num<'a> {
@@ -186,7 +231,20 @@ impl<'a> Num<'a> {
     }
 
     fn with(name: &'a str, value: Mixed<Option<f64>>) -> Num<'a> {
-        Num { name, value, enabled: true, auto: false, follows: false, digits: 0, decimals: None, of: None }
+        Num {
+            name,
+            value,
+            enabled: true,
+            auto: false,
+            follows: false,
+            digits: 0,
+            decimals: None,
+            rest: None,
+            unit: None,
+            of: None,
+            before: None,
+            scrubs: false,
+        }
     }
 
     /// `None` leaves the field empty.
@@ -194,9 +252,29 @@ impl<'a> Num<'a> {
         Num::with(name, Mixed::Same(value))
     }
 
+    /// An icon of the app inside the field, before the number. A drag on it changes the number.
+    pub fn icon(self, icon: &str) -> Self {
+        Num { before: Some(GlyphLabel::icon(IconSpec::svg(icons::id(icon)))), scrubs: true, ..self }
+    }
+
+    /// The same with a short word, such as `X`.
+    pub fn sign(self, sign: &str) -> Self {
+        Num { before: Some(GlyphLabel::text(sign.to_owned())), scrubs: true, ..self }
+    }
+
     /// The most decimals it shows; it keeps the number whole.
     pub fn decimals(self, decimals: usize) -> Self {
         Num { decimals: Some(decimals), ..self }
+    }
+
+    /// The most decimals it shows while it isn't edited. The exact number stands in its tooltip.
+    pub fn rest(self, decimals: usize) -> Self {
+        Num { rest: Some(decimals), ..self }
+    }
+
+    /// What stands behind the number: `°`, `%`.
+    pub fn unit(self, unit: &'a str) -> Self {
+        Num { unit: Some(unit), ..self }
     }
 
     /// What the field is about: a number typed for one thing is given before another is shown.
@@ -224,24 +302,56 @@ impl<'a> Num<'a> {
     }
 
     /// What was entered; `Some(None)` when the field was emptied.
-    pub fn entered(self, ui: &mut Ui, width: f32) -> Option<Option<f64>> {
+    pub fn entered(mut self, ui: &mut Ui, width: f32) -> Option<Option<f64>> {
+        let Some(before) = self.before.take() else {
+            return room(ui, width, size::CONTROL, |ui| self.field(ui));
+        };
+        let side = SideLabel::new().kind(LabelKind::Glyph(before)).layout(FieldLayout::Inside).scrub(true);
+        room(ui, width, size::CONTROL, |ui| {
+            // craft may run the body more than once; only one run reads the input.
+            let mut entered = None;
+            let _ = Field::new(self.name.to_owned()).side(side).id_salt(self.name.to_owned()).enabled(self.enabled).show(ui, |ui, _| {
+                entered = self.field(ui).or(entered);
+            });
+            entered
+        })
+    }
+
+    fn field(&self, ui: &mut Ui) -> Option<Option<f64>> {
         let digits = self.digits;
-        let mut field = NumberField::new(self.name.to_owned(), Bind::given(self.value))
+        let mut field = NumberField::new(self.name.to_owned(), Bind::given(self.value.clone()))
             .enabled(self.enabled)
             .automatic(self.auto)
             .derived(self.follows)
             .sizing(Sizing::FillWidth)
             .id_salt(self.name.to_owned());
-        if let Some(decimals) = self.decimals {
+        let rest = Rest::of(ui, self.name);
+        let decimals = if self.rest.is_some() && !rest.edited(ui) { self.rest } else { self.decimals.or(self.rest.map(|_| EXACT)) };
+        if let Some(decimals) = decimals {
             field = field.display_max_decimals(decimals);
+        }
+        if let (Some(short), Mixed::Same(Some(value))) = (self.rest, &self.value) {
+            let (short, exact) = (trimmed(*value, short), trimmed(*value, EXACT));
+            let unit = self.unit.unwrap_or("");
+            field = field.tooltip(if short == exact { self.name.to_owned() } else { format!("{}: {exact}{unit}", self.name) });
+        } else if self.rest.is_some() {
+            field = field.tooltip(self.name.to_owned());
+        }
+        if let Some(unit) = self.unit {
+            field = field.unit(unit.to_owned());
         }
         if let Some(of) = self.of {
             field = field.edit_target(of);
         }
+        if self.scrubs {
+            field = field.scrub_by_label();
+        }
         if digits > 0 {
             field = field.format(move |value| format!("{value:0digits$}"));
         }
-        room(ui, width, size::CONTROL, |ui| field.show(ui)).edit.events.committed().copied()
+        let out = field.show(ui);
+        rest.keep(ui, &out.edit.response);
+        out.edit.events.committed().copied()
     }
 }
 

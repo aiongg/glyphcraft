@@ -350,6 +350,9 @@ impl App {
         if pressed {
             self.window.part_in_front = None;
         }
+        if let Some(words) = self.window.pasted.take() {
+            ui.input_mut(|input| input.events.push(egui::Event::Paste(words.to_string())));
+        }
         window::show(ui, self);
         pressed
     }
