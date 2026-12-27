@@ -1,6 +1,7 @@
 //! What the commands of a panel act on: what is selected in the open letter, that letter when nothing is selected, or the
 //! glyphs selected in the Glyphs view.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use glyphcraft_kit::engine::model::Layer;
@@ -16,7 +17,7 @@ pub enum Target<'a> {
         chosen: bool,
     },
     Glyphs {
-        glyphs: &'a BTreeSet<String>,
+        glyphs: Cow<'a, BTreeSet<String>>,
         master: &'a str,
     },
 }
@@ -26,7 +27,13 @@ impl<'a> Target<'a> {
         let font = cx.font()?;
         let master = cx.master()?;
         let Some(tab) = cx.tab() else {
-            let glyphs = &cx.stand.picked;
+            // An Undo can take away glyphs that are still selected.
+            let picked = &cx.stand.picked;
+            let there = |name: &&String| font.glyph(name).is_some();
+            let glyphs = match picked.iter().all(|name| there(&name)) {
+                true => Cow::Borrowed(picked),
+                false => Cow::Owned(picked.iter().filter(there).cloned().collect()),
+            };
             return (!glyphs.is_empty()).then_some(Target::Glyphs { glyphs, master });
         };
         let glyph = font.glyph(tab.open_letter()?)?;
