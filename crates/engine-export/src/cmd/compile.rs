@@ -840,7 +840,14 @@ fn export_variable(s: &mut Session, p: &Value) -> Result<Value> {
     let linked = crate::export_steps::linked(font, doc.path.as_deref(), &glyph_data, &mut warnings)?;
     let var_options = VariableOptions { flavour, optimize_deltas };
     let outlines = if flavour == VarFlavour::Cff2 { "cff2" } else { "truetype" };
-    let kept = super::export_settings::ran_with(&p, super::export_settings::Tab::Variable, outlines, &containers, &[("autohint", options.hinting.autohint)], &dest)?;
+    let kept = super::export_settings::ran_with(
+        &p,
+        super::export_settings::Tab::Variable,
+        outlines,
+        &containers,
+        &[("autohint", options.hinting.autohint)],
+        &dest,
+    )?;
     let install = super::test_install::request(s, &p, &containers)?;
     let mut to_install = Vec::new();
     let mut sink = Sink::new(&dest, true, outside)?;
