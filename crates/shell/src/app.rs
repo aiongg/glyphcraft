@@ -312,13 +312,16 @@ impl App {
 
     fn take_fired(&mut self, fired: Vec<Fired>) {
         for fired in fired {
-            // craft takes the words out of the input for the row Paste. They go back there, where the part with the keys
-            // reads them: the row would ask the system for them again, which presses the row again.
+            if self.kept_apart(&fired) {
+                continue;
+            }
+            // craft takes the words out of the input for the row Paste. They go back there, where the page reads them: the
+            // row would ask the system for them again, which presses the row again.
             if fired.command.id == rows::PASTE
-                && let Some(words) = fired.pasted.and_then(|pasted| pasted.text)
+                && let Some(words) = fired.pasted.as_ref().and_then(|pasted| pasted.text.as_deref())
+                && let Some(at) = self.window.viewport
             {
-                self.window.pasted = Some(words);
-                self.ctx.request_repaint();
+                self.clip_to(at, rows::PASTE, Some(words));
                 continue;
             }
             // craft has a command of its own for this key, with another id than the row; the others share theirs.
