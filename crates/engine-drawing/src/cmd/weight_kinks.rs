@@ -501,7 +501,9 @@ fn repair_kinks(s: &mut Session, v: &Value) -> Result<Value> {
         changed.push(index);
     }
     if let Some((shape, node)) = only.filter(|_| repaired.is_empty()) {
-        return Err(p.bad(format!("node {node} of shape {shape} cannot be made smooth between the layers of glyph `{name}` without moving an outline by more than {limit} units")));
+        return Err(p.bad(format!(
+            "this node cannot be smooth in every master: an outline would move by more than {limit} units (node {node} of shape {shape} of `{name}`)"
+        )));
     }
     if !changed.is_empty() {
         let lead = drawings.layers.first().and_then(|id| glyph.layers.iter().find(|l| l.id == *id)).ok_or_else(none)?;

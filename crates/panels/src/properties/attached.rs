@@ -79,8 +79,9 @@ fn named(ui: &mut Ui, label: &str, name: &str) {
 }
 
 fn brushed(ui: &mut Ui, cx: &Cx<'_>, glyph: &str, layer: &str, name: &str, brush: &Value) {
+    let every = ui.input(|input| input.modifiers.alt);
     let set = |repeat: bool, copies: Option<f64>| {
-        let mut params = json!({"glyph": glyph, "layer": layer, "brushes": brush["brushes"], "repeat": repeat});
+        let mut params = json!({"glyph": glyph, "layer": layer, "brushes": brush["brushes"], "repeat": repeat, "matchLayers": every});
         if let (Some(params), Some(copies)) = (params.as_object_mut(), copies) {
             params.insert("copies".to_owned(), json!(copies.round().clamp(1.0, MOST_COPIES)));
         }
@@ -107,8 +108,10 @@ fn brushed(ui: &mut Ui, cx: &Cx<'_>, glyph: &str, layer: &str, name: &str, brush
 }
 
 fn scaled(ui: &mut Ui, cx: &Cx<'_>, glyph: &str, layer: &str, kind: Kind, part: &Value) {
+    // In the master one sees, with ⌥ in all.
+    let every = ui.input(|input| input.modifiers.alt);
     let set = |command: &'static str, key: &str, value: Value| {
-        let mut params = json!({"glyph": glyph, "layer": layer});
+        let mut params = json!({"glyph": glyph, "layer": layer, "matchLayers": every});
         if let Some(params) = params.as_object_mut() {
             params.insert(kind.list.to_owned(), part[kind.list].clone());
             params.insert(key.to_owned(), value);

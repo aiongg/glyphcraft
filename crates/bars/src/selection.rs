@@ -458,7 +458,8 @@ impl Shown<'_> {
             Kind::Anchor(anchor) => self.own("anchor.rename", json!({ "anchor": anchor, "name": new })),
             Kind::Attached(index, kind, _) => {
                 let (_, command, list, key) = attached(kind);
-                self.cx.run(command, json!({ "glyph": self.cx.letter(), "layer": self.cx.layer(), list: [index], key: new }));
+                // It was added to every master, and is swapped in every one.
+                self.cx.run(command, json!({ "glyph": self.cx.letter(), "layer": self.cx.layer(), list: [index], key: new, "matchLayers": true }));
             }
             Kind::Shapes | Kind::Guide(_) => {}
         }
