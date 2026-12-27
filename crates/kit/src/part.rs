@@ -37,6 +37,11 @@ pub trait Part {
         true
     }
 
+    /// Esc was pressed in a dialog. `true` when something open inside it took the key, such as a search: the dialog stays.
+    fn escape(&mut self) -> bool {
+        false
+    }
+
     /// The part goes without one of its buttons: by Esc, the close button of the window, ⌘W, or because its font closes. What
     /// it was showing in the font is taken back here.
     fn closed(&mut self, _cx: &Cx<'_>) {}

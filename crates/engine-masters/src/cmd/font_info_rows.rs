@@ -9,6 +9,7 @@ use std::collections::HashSet;
 use glyphcraft_fontinfo::editor::{self, EditorKind, EditorSpec};
 use glyphcraft_fontinfo::rows::{self, Row, RowKind};
 use glyphcraft_fontinfo::{MAX_METRIC_DEFS, MAX_STEM_DEFS, Names, Scope, catalog, fields, names, value as fv, warnings as warn};
+use glyphcraft_model::param_names::catalogue_name;
 use glyphcraft_model::plist::{Num, Value as PlistValue};
 use glyphcraft_model::{Font, Instance, metric};
 use serde_json::{Map, Value, json};
@@ -43,7 +44,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Get Font Info Rows",
         [],
         None,
-        "{scope: 'font'|'master'|'instance', targets?: [id|name|index] (default: the first master or instance; ignored for the font), check?: [{key: string, kind?: 'field'|'param', value}]} the rows of the Font tab (scope font), the Masters tab (master) or the Exports tab (instance) as the tab shows them → {scope, targets: [index], general: [row], params: [row], axes?: [{name, tag, value, mixed}] (exports: the static targets; none when the first is a variable font setting), metrics? (each with its label: its name, else its category's), stems?, numbers? (masters), more: count of rows left out, refusals?: [{key, message}]}. Row: {kind: 'field'|'param', key, label, occurrence (among rows of that key, from 0), enabled, removable, mixed (the targets that hold it disagree), holders? (the targets that hold it, when others lack it), value (null when mixed), editor: {kind: bool|number|text|lines|menu|multiMenu|master|axis|dict|localized|languages|dialog|code|summary, choices?, dialog?, languages?: [{language, value}], on?: [text] (the items a multiMenu has on, spelled as its choices), master?: id (the master a master menu names)}, warnings: [text] (also the cautions font.info.set and font.instance.set give for the built-in fields), refusal?: text (why the stored value fails its check)}. The Masters tab lists no added fields; the Exports tab's classes, Bold, Italic and Link Style read the static targets and do not show when the first target is a variable font setting. `check` asks what each candidate value would be refused with: message is null when accepted",
+        "{scope: 'font'|'master'|'instance', targets?: [id|name|index] (default: the first master or instance; ignored for the font), check?: [{key: string, kind?: 'field'|'param', value}]} the rows of the Font tab (scope font), the Masters tab (master) or the Exports tab (instance) as the tab shows them → {scope, targets: [index], general: [row], params: [row], axes?: [{name, tag, value, mixed}] (exports: the static targets; none when the first is a variable font setting), metrics? (each with its label: its name, else its category's), stems?, numbers? (masters), more: count of rows left out, refusals?: [{key, message}]}. Row: {kind: 'field'|'param', key, label, occurrence (among rows of that key, from 0), enabled, removable, mixed (the targets that hold it disagree), holders? (the targets that hold it, when others lack it), value (null when mixed), editor: {kind: bool|number|text|lines|menu|multiMenu|master|axis|dict|localized|languages|dialog|code|summary, choices?, dialog?, languages?: [{language, value}], on?: [text] (the items a multiMenu has on, spelled as its choices), master?: id (the master a master menu names)}, warnings: [text] (also the cautions font.info.set and font.instance.set give for the built-in fields), refusal?: text (why the stored value fails its check), unknown?: true (a param the catalogue does not list: it is kept and saved, and no export reads it)}. The Masters tab lists no added fields; the Exports tab's classes, Bold, Italic and Link Style read the static targets and do not show when the first target is a variable font setting. `check` asks what each candidate value would be refused with: message is null when accepted",
         has_doc,
         rows_query
     ).own_text(const { &["value"] })]
@@ -214,6 +215,9 @@ fn row_json(font: &Font, scope: Scope, f: &Shared, of: usize) -> Value {
     });
     if f.holders.len() < of {
         set(&mut out, "holders", json!(f.holders));
+    }
+    if row.kind == RowKind::Param && catalog::lookup(&row.key).or_else(|| catalog::lookup(&catalogue_name(&row.key))).is_none() {
+        set(&mut out, "unknown", json!(true));
     }
     if let Some(r) = refusal {
         set(&mut out, "refusal", json!(r));
