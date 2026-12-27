@@ -261,11 +261,20 @@ pub struct Stand {
     pub note: NoteKind,
     /// A menu row that the open letter carries out when it is drawn next, as it has the tools and the clipboard: `edit.copy`.
     pub wish: Option<&'static str>,
+    /// What the font refused last of what was entered in a field, until something is changed.
+    pub refused: Option<Refused>,
     /// The steps of a row of a right-click menu, `{command, params}` each, which the open letter carries out when it is drawn
     /// next: some of them change the selection or the focus.
     pub steps: Vec<serde_json::Value>,
     /// What *Copy Attributes* took.
     pub attributes: Option<String>,
+}
+
+/// Why what was entered in a field wasn't taken.
+#[derive(Clone, Debug)]
+pub struct Refused {
+    pub field: String,
+    pub words: String,
 }
 
 /// A shape that waits for its size.
