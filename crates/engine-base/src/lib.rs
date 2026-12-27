@@ -612,7 +612,8 @@ impl DocState {
     /// Whether the document's file was read or written here, or is the one of recovered work, and is there no more: it was moved,
     /// renamed or deleted, or its drive is gone. Never for a request that may not know what became of it.
     pub fn file_is_gone(&self) -> bool {
-        self.stamp.is_some() && self.tells_of_files() && self.stamp_now().is_none()
+        let known = self.stamp.is_some() || (self.recovered && self.path.is_some());
+        known && self.tells_of_files() && self.stamp_now().is_none()
     }
 
     /// The files and folders [`DocState::stamp_now`] looks at, the document's own first; none without a file.
