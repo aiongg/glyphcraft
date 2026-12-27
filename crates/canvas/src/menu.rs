@@ -181,6 +181,7 @@ fn under_pointer(
     let data = session.glyph_data().ok();
     let font = session.font().map_err(|e| plain(&e))?;
     let Some(mut scene) = seen(font, data.as_deref(), &edited, stand.on.contains(GUIDES)) else { return Ok(false) };
+    scene.hide_shapes(&session.hidden_shapes);
     scene.focus.clone_from(&focus);
     let hit = hit_test_with_corners(&scene, view, at, NEAR);
     // A note is taken like with the Select tool: what lies on the outline comes first.

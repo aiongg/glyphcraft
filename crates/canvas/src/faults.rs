@@ -3,7 +3,7 @@
 
 use egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
 use glyphcraft_kit::engine::interp::labels::{layer_title, special_label};
-use glyphcraft_kit::engine::model::LayerSide;
+use glyphcraft_kit::engine::model::{LayerSide, Shape as Part};
 use glyphcraft_kit::{Look, Tool, Value, gap, json, size};
 use glyphcraft_tools::{Item, Selection};
 use glyphcraft_widgets::Asked;
@@ -200,7 +200,8 @@ fn sentence(open: &Open<'_>, cause: &Value) -> String {
     let number = |key: &str| cause.get(key).and_then(Value::as_u64);
     // The drawing one sees is "here", whichever of the two it is.
     let turned = id("against") == open.layer.id;
-    let (own, other) = if turned { (id("against"), id("layer")) } else { (id("layer"), id("against")) };
+    let ids = if turned { (id("against"), id("layer")) } else { (id("layer"), id("against")) };
+    let (own, other) = ids;
     // A drawing is named as its row in Layers is.
     let name = |id: &str| {
         let font = &open.doc.font;
@@ -226,7 +227,21 @@ fn sentence(open: &Open<'_>, cause: &Value) -> String {
     let said = match id("cause") {
         "empty" => Some(format!("Empty {own} or in {other}, but not in both")),
         "paths" => counted("shape"),
-        "components" => counted("component").or_else(|| Some(format!("Other components {own} than in {other}"))),
+        "components" if number("count") != number("others") => counted("component"),
+        "components" => {
+            let parts = |id: &str| -> Vec<&str> {
+                let layer = open.glyph.layers.iter().find(|layer| layer.id == id);
+                let shapes = layer.into_iter().flat_map(|layer| &layer.shapes);
+                shapes.filter_map(|shape| if let Part::Component(part) = shape { Some(&*part.glyph) } else { None }).collect()
+            };
+            let (here, there) = (parts(ids.0), parts(ids.1));
+            // The first that only one of them has.
+            let only = |some: &[&str], others: &[&str]| some.iter().find(|name| !others.contains(name)).map(|name| (*name).to_owned());
+            Some(match only(&here, &there).zip(only(&there, &here)) {
+                Some((one, two)) => format!("{one} {own}, {two} in {other}"),
+                None => format!("Other components {own} than in {other}"),
+            })
+        }
         "nodes" => counted("node").map(|words| format!("{words}{shape}")),
         "kinds" => Some(format!("Component {own} or in {other}, drawn shape in the other")),
         "types" => Some(format!("Lines and curves {own} differ from {other}{shape}")),
