@@ -44,7 +44,7 @@ const DIRECTION: Direction = Direction::Ltr;
 
 #[derive(Default)]
 pub struct Pair {
-    /// The kerning of the font with this id and revision.
+    /// The kerning of the font, and the revision it was last compared with.
     index: Option<((u64, u64), KernIndex)>,
     more: bool,
 }
@@ -82,7 +82,8 @@ impl Pair {
         if let Some(doc) = cx.doc()
             && self.index.as_ref().is_none_or(|(of, _)| *of != (doc.id, doc.revision))
         {
-            self.index = Some(((doc.id, doc.revision), KernIndex::new(&doc.font)));
+            let index = self.index.take().map(|(_, index)| index).filter(|index| index.is_current(&doc.font));
+            self.index = Some(((doc.id, doc.revision), index.unwrap_or_else(|| KernIndex::new(&doc.font))));
         }
         let master = cx.master().map(str::to_owned);
         let mut found = Found {

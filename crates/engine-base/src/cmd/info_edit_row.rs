@@ -145,8 +145,9 @@ pub fn steps(p: &Params, font: &Font, scope: Scope, targets: &[usize]) -> Result
         }
         "addLanguage" => {
             field_only(what)?;
-            let text = edit.get("value").and_then(Value::as_str).unwrap_or_default();
-            let extra = vec![("key", json!(key)), ("language", json!(language()?)), ("value", json!(text)), ("onlyMissing", json!(true))];
+            // Without a text the language starts with a copy of the default one.
+            let mut extra = vec![("key", json!(key)), ("language", json!(language()?)), ("onlyMissing", json!(true))];
+            extra.extend(edit.get("value").and_then(Value::as_str).map(|text| ("value", json!(text))));
             vec![("font.info.setLocalizedValue", on(targets, extra))]
         }
         "removeLanguage" => {

@@ -196,7 +196,8 @@ fn grant(ui: &Ui, cursor: &Cursor, response: &egui::Response) {
         return;
     }
     // A click elsewhere is a wish of the person, which comes first.
-    if response.has_focus() || ui.input(|input| input.pointer.any_pressed()) {
+    // The text inside the field has the cursor, not the field.
+    if text_focused(ui.ctx(), response.id) || ui.input(|input| input.pointer.any_pressed()) {
         cursor.0.set(true);
     } else {
         let _ = focus::request(ui.ctx(), FocusTarget::Id(response.id));
@@ -207,14 +208,22 @@ fn grant(ui: &Ui, cursor: &Cursor, response: &egui::Response) {
 /// A field whose words are read while they are typed, such as what a dialog shows results for. It has the magnifier of a
 /// search, and `gray` stands in it while it is empty. Unlike a search field it leaves Esc to its dialog.
 pub fn finding(ui: &mut Ui, name: &str, words: &mut String, gray: &str, cursor: &Cursor, width: f32) {
-    let field = TextField::new(name.to_owned(), Bind::bound(words))
-        .leading(IconSpec::svg(icons::id("search")))
-        .sizing(Sizing::FillWidth)
-        .limit(65_535)
-        .placeholder(gray.to_owned())
-        .id_salt(name.to_owned());
+    let field = live(name, words, gray, 65_535).leading(IconSpec::svg(icons::id("search")));
     let out = room(ui, width, size::CONTROL, |ui| field.show(ui));
     grant(ui, cursor, &out.response);
+}
+
+/// The same without the magnifier and for at most `most` letters. The cursor goes into it if there is a wish for it.
+pub fn typing(ui: &mut Ui, name: &str, words: &mut String, gray: &str, most: usize, cursor: Option<&Cursor>, width: f32) {
+    let field = live(name, words, gray, most);
+    let out = room(ui, width, size::CONTROL, |ui| field.show(ui));
+    if let Some(cursor) = cursor {
+        grant(ui, cursor, &out.response);
+    }
+}
+
+fn live<'a>(name: &str, words: &'a mut String, gray: &str, most: usize) -> TextField<'a> {
+    TextField::new(name.to_owned(), Bind::bound(words)).sizing(Sizing::FillWidth).limit(most).placeholder(gray.to_owned()).id_salt(name.to_owned())
 }
 
 /// A field for a number.
@@ -231,6 +240,7 @@ pub struct Num<'a> {
     of: Option<&'a str>,
     before: Option<GlyphLabel>,
     scrubs: bool,
+    cursor: Option<Cursor>,
 }
 
 impl<'a> Num<'a> {
@@ -262,6 +272,7 @@ impl<'a> Num<'a> {
             of: None,
             before: None,
             scrubs: false,
+            cursor: None,
         }
     }
 
@@ -288,6 +299,11 @@ impl<'a> Num<'a> {
     /// The most decimals it shows while it isn't edited. The exact number stands in its tooltip.
     pub fn rest(self, decimals: usize) -> Self {
         Num { rest: Some(decimals), ..self }
+    }
+
+    /// Puts the cursor into it, once.
+    pub fn cursor(self, cursor: Option<Cursor>) -> Self {
+        Num { cursor, ..self }
     }
 
     /// What stands behind the number: `°`, `%`.
@@ -369,6 +385,9 @@ impl<'a> Num<'a> {
         }
         let out = field.show(ui);
         rest.keep(ui, &out.edit.response);
+        if let Some(cursor) = &self.cursor {
+            grant(ui, cursor, &out.edit.response);
+        }
         out.edit.events.committed().copied()
     }
 }
