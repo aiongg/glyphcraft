@@ -22,7 +22,7 @@ use glyphcraft_plist::{Array, Number, Value};
 
 use crate::node_width::{self, MAX_NODE_WIDTH};
 use crate::pinned::{PinnedOutlines, draw_as_paths};
-use crate::{Component, Dimension, Extra, Family, Font, Path, Shape, ShapeAttrs, Transform};
+use crate::{Component, Dimension, Extra, Family, Font, Path, Shape, ShapeAttrs, Transform, width_points};
 
 /// The key of a component's share in its user data, in percent.
 pub const KEY: &str = "com.glyphcraft.scaleStrokes";
@@ -212,11 +212,13 @@ pub fn place_stroke(path: &mut Path, pen: Affine) {
     }
     set_path_pen(attrs, rest);
     if own && across != 1.0 {
+        let scaled = |sides: [f64; 2]| sides.map(|side| (side * across).min(MAX_NODE_WIDTH));
         for node in &mut path.nodes {
             if let Some(sides) = node_width::get(node) {
                 // Sides within the limits are always taken.
-                let _ = node_width::set(node, Some(sides.map(|side| (side * across).min(MAX_NODE_WIDTH))));
+                let _ = node_width::set(node, Some(scaled(sides)));
             }
+            width_points::change_sides(node, scaled);
         }
     }
 }
@@ -244,6 +246,7 @@ fn swap_sides(path: &mut Path) {
             // Sides within the limits are always taken.
             let _ = node_width::set(node, Some([right, left]));
         }
+        width_points::change_sides(node, |[left, right]| [right, left]);
     }
 }
 
