@@ -97,7 +97,7 @@
 "5.2.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: from the right-click menu not tried" }
 "5.2.3" = { engine = "complete", window = "none", old_window = "partial" }
 "5.2.4" = { engine = "complete", window = "partial", old_window = "complete" }
-"5.2.5" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "No Scale Strokes. Sliders for axes are built, not tried; no Scale Strokes" }
+"5.2.5" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Scale Strokes works in the engine and is not in the window. Sliders for axes are built, not tried" }
 "5.2.6" = { engine = "partial", window = "none", old_window = "partial", missing = "No grouping of components; found only by name, such as _part" }
 "5.2.7" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: the row stands in the menus, not tried on the canvas" }
 "5.2.8" = { engine = "complete", window = "none", old_window = "complete" }
@@ -323,7 +323,7 @@
 "20.2.1" = { window = "mostly", missing = "Similar glyphs are looked for only when Find is pressed" }
 "20.2.2" = { window = "complete" }
 "20.2.3" = { window = "mostly", missing = "Waits for the engine: no width points between the nodes of a stroke" }
-"20.2.4" = { window = "partial", missing = "No Scale Strokes; choosing an anchor and the sliders of a smart glyph were not tried" }
+"20.2.4" = { window = "partial", missing = "Scale Strokes works in the engine and is not in the window; choosing an anchor and the sliders of a smart glyph were not tried" }
 "20.2.5" = { window = "partial", missing = "A brush only shows its shape, it can't repeat; a stroke end has no place along the stem; typing width or height and Follow were not tried" }
 "20.2.6" = { window = "mostly", missing = "Shows only while nothing is selected, below the section of the glyph; the mark for a missing file and Undo of a crop were not tried" }
 
