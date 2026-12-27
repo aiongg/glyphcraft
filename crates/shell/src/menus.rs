@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use crate::app::App;
 use crate::dock::PanelId;
 use crate::rows::QUIT;
-use crate::{rows, surfaces};
+use crate::{keys, rows, surfaces};
 
 const NOT_BUILT: &str = "Not built yet";
 /// The menu named after the app, which only a Mac has.
@@ -174,7 +174,7 @@ fn item(app: &App, cx: &Cx<'_>, row: &list::MenuRow) -> Node {
     // `Rerun: *last filter*` names what stands there once there is something.
     let label = row.label.split(": *").next().unwrap_or(row.label);
     let state = state(app, cx, row);
-    let mut item = Item::new(CommandRef::new(row.id), label).enabled(state.is_some_and(|state| state.enabled));
+    let mut item = Item::new(keys::command(row.id), label).enabled(state.is_some_and(|state| state.enabled));
     if let Some(checked) = state.and_then(|state| state.checked) {
         item = item.check(checked);
     }

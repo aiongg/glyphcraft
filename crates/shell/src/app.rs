@@ -8,9 +8,7 @@ use std::sync::Arc;
 
 use craft::behavior::placement::Defaults;
 use craft::theme::ModeChoice;
-use craft::ui::runtime::commands::{
-    AppCatalog, Binding, CommandDef, CommandInput, CommandRef, CommandSet as _, EditCommands, Fired, ModalRule, Scope,
-};
+use craft::ui::runtime::commands::{CommandInput, Fired};
 use craft::ui::runtime::env::RootEnv;
 use craft::ui::runtime::frame::{FrameInput, FrameOutput};
 use craft::ui::shell::RecentView;
@@ -20,15 +18,13 @@ use craft_ext::ui::shell::app::WindowApp;
 use egui::Ui;
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::font_changes::ChangeKind;
-use glyphcraft_kit::engine::settings::MAX_RECENT_DOCUMENTS;
 use glyphcraft_kit::letters::Letters;
 use glyphcraft_kit::part::Live;
 use glyphcraft_kit::{Ask, Cx, Registry, RowDef, Value, json, list, theme};
-use glyphcraft_state::{Desk, Refused, Stand, Tool};
+use glyphcraft_state::{Desk, Refused, Stand};
 
 use crate::asking::Asking;
 use crate::closing::{Closing, Then};
-use crate::commanded::held_rows;
 use crate::control::Control;
 use crate::files::Files;
 use crate::kept::Kept;
@@ -36,8 +32,8 @@ use crate::recent::Recent;
 use crate::services::Services;
 use crate::window::{Help, Window};
 use crate::windows::Windows;
-use crate::workspaces::{MAX_OWN, Workspaces};
-use crate::{folder, menus, native, rows, surfaces, tools, windows};
+use crate::workspaces::Workspaces;
+use crate::{folder, keys, menus, native, rows, surfaces, windows};
 
 /// The application id, which a Linux desktop matches with the installed `.desktop` file.
 const APP_ID: &str = "ai.storyteller.glyphcraft";
@@ -99,7 +95,8 @@ pub struct App {
     pub(crate) beside: Vec<Window>,
     pub(crate) windows: Windows,
     pub(crate) root: RootEnv,
-    input: CommandInput,
+    pub(crate) input: CommandInput,
+    pub(crate) own_keys: keys::Own,
     control: Option<Control>,
     /// The menu bar of a Mac, and the context whose keys it hands back.
     pub(crate) native: Option<craft::menu::NativeMenu>,
@@ -139,6 +136,7 @@ impl App {
         session.report_font_changes();
         let (services, problem) = Services::open(&mut session, folder.as_deref(), ctx);
         session.always_keep_versions();
+        session.set_all_window_commands(keys::all());
         let mut app = App {
             session,
             window: first,
@@ -148,7 +146,8 @@ impl App {
             letters: Letters::default(),
             desks: HashMap::new(),
             root,
-            input: keys(),
+            input: keys::input(),
+            own_keys: keys::Own::default(),
             control: None,
             native: None,
             ctx: ctx.clone(),
@@ -313,6 +312,7 @@ impl App {
                 self.with_cx(then);
             }
             Ask::PickFolderThen(title, then) => self.pick_folder_then(title, then),
+            Ask::OpenPage(address) => self.ctx.open_url(egui::OpenUrl::new_tab(address)),
             Ask::ShowInFolder(path) => {
                 if let Err(e) = craft::platform::open::reveal(&path) {
                     self.window.say = e;
@@ -337,6 +337,13 @@ impl App {
             self.choose_own_workspace(at);
         } else if let Some(at) = id.strip_prefix(rows::DELETE_OWN).and_then(|at| at.parse().ok()) {
             self.ask_delete_workspace(at);
+        } else if let Some(at) = id.strip_prefix(rows::MASTER).and_then(|at| at.parse::<usize>().ok()) {
+            self.with_cx(|cx| {
+                if let Some(master) = cx.doc().and_then(|doc| doc.font.masters.get(at.checked_sub(1)?)) {
+                    let id = master.id.clone();
+                    cx.desk(move |desk, stand| desk.show_master(stand, &id));
+                }
+            });
         } else if self.registry.rows.iter().any(|def| def.row == id) {
             // The Glyphs view and a tab may each have a row of the same name: the one that can be used now counts.
             let defs: Vec<RowDef> = self.registry.rows.iter().filter(|def| def.row == id).copied().collect();
@@ -371,55 +378,7 @@ impl App {
                 self.clip_to(at, rows::PASTE, Some(words));
                 continue;
             }
-            // craft has a command of its own for this key, with another id than the row; the others share theirs.
-            let id = if fired.command.id == EditCommands::SelectAll.id() { "edit.select-all" } else { &*fired.command.id };
-            self.act(|app| app.run_row(id));
-        }
-    }
-}
-
-/// Every key of the menus. A key the keymap cannot read stays without effect; the row still works.
-fn keys() -> CommandInput {
-    let mut defs: Vec<CommandDef> = Vec::new();
-    for (id, row) in list::rows() {
-        let mut def = CommandDef::new(CommandRef::new(*id), row.label, Scope::app());
-        if let Some(binding) =
-            row.key.filter(|_| !row.system || *id == rows::QUIT).and_then(menus::chord).and_then(|chord| Binding::parse(&chord.portable()).ok())
-        {
-            def = def.with_default(binding);
-        }
-        if rows::anywhere(id) {
-            def = def.with_modal(ModalRule::InDialogs);
-        }
-        defs.push(def);
-    }
-    defs.extend(held_rows().map(|(id, row)| {
-        let name = list::rows().get(row).map_or(row, |row| row.label);
-        CommandDef::new(CommandRef::new(id), name, Scope::app())
-    }));
-    defs.extend((0..MAX_RECENT_DOCUMENTS).map(|at| {
-        CommandDef::new(CommandRef::new(format!("{}{at}", rows::OPEN_RECENT)), "Open Recent", Scope::app()).with_modal(ModalRule::InDialogs)
-    }));
-    for (start, name) in [(rows::OWN_WORKSPACE, "Workspace"), (rows::DELETE_OWN, "Delete Workspace")] {
-        defs.extend(
-            (0..MAX_OWN).map(|at| CommandDef::new(CommandRef::new(format!("{start}{at}")), name, Scope::app()).with_modal(ModalRule::InDialogs)),
-        );
-    }
-    for tool in Tool::ALL {
-        let name = format!("{tool:?}");
-        defs.push(CommandDef::new(tools::command(tool), name, tools::SCOPE.scope().unwrap_or_else(Scope::app)));
-    }
-    if cfg!(debug_assertions) {
-        defs.extend(
-            list::surfaces().iter().map(|part| CommandDef::new(CommandRef::new(format!("{}{}", rows::OPEN_PART, part.id)), part.name, Scope::app())),
-        );
-    }
-    defs.sort_by(|a, b| a.command.id.cmp(&b.command.id));
-    match AppCatalog::new(defs, 1) {
-        Ok(catalog) => CommandInput::new().catalog(catalog),
-        Err(e) => {
-            log::error!("the keys of the menus: {e:?}");
-            CommandInput::new()
+            self.act(|app| app.run_row(keys::row(&fired.command.id)));
         }
     }
 }
@@ -441,6 +400,7 @@ impl ShellApp for App {
             self.end();
         }
         self.take_mode();
+        self.take_keys();
         self.take_picked();
         self.reopen_next();
         self.settle();

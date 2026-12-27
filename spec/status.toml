@@ -436,6 +436,7 @@
 "23.7.5" = { window = "mostly", missing = "Tried only on Linux with X11" }
 "23.7.6" = { window = "none" }
 "23.7.7" = { window = "mostly", missing = "Colors have no name field. Only the Color panel opens it so far" }
+"23.7.8" = { window = "none" }
 "23.8.1" = { window = "none" }
 "23.8.2" = { window = "none" }
 "23.8.3" = { window = "partial", missing = "Works after going back to a version and after an import; most steps don’t use it yet" }

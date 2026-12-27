@@ -15,7 +15,9 @@ craft = { workspace = true, features = ["ui"] }
 glyphcraft-format.workspace = true
 glyphcraft-glyphquery.workspace = true
 glyphcraft-kit.workspace = true
+glyphcraft-net.workspace = true
 glyphcraft-tools.workspace = true
 glyphcraft-widgets.workspace = true
 egui.workspace = true
 serde_json.workspace = true
+log.workspace = true

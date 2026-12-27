@@ -24,9 +24,12 @@ pub const QUIT: &str = "glyphcraft.quit-glyphcraft";
 pub const CUT: &str = "edit.cut";
 pub const COPY: &str = "edit.copy";
 pub const PASTE: &str = "edit.paste";
+pub const SELECT_ALL: &str = "edit.select-all";
 pub const CLIP: [&str; 3] = [CUT, COPY, PASTE];
 /// The menu row under which a debug build lists every part, to open those no menu opens.
 pub const OPEN_PART: &str = "parts.";
+/// The masters ⌘1 to ⌘9 show, each with its number after it.
+pub const MASTER: &str = "view.master-";
 /// The rows of the fonts opened last, each with its place after it.
 pub const OPEN_RECENT: &str = "file.open-recent.at-";
 /// The row of the list that stands for them, and the one that empties the list.
@@ -86,7 +89,7 @@ fn bar(app: &mut App, below: bool) {
 
 /// Whether a row can be used on the start screen.
 pub fn without_font(id: &str) -> bool {
-    const FILE: &[&str] = &["file.new", "file.new-from-languages", "file.open", "file.close-window", "file.close-tab"];
+    const FILE: &[&str] = &["file.new", "file.new-from-languages", "file.new-icon-set", "file.open", "file.close-window", "file.close-tab"];
     FILE.contains(&id) || ["file.open-recent", "glyphcraft.", "help.", OPEN_PART].iter().any(|start| id.starts_with(start))
 }
 
@@ -103,6 +106,7 @@ pub fn beside(id: &str, panel: bool) -> bool {
 
 static ROWS: &[ShellRow] = &[
     ShellRow { row: "file.new", state: on, run: |app| app.open_with("file.new", &json!({})) },
+    ShellRow { row: "file.new-icon-set", state: on, run: |app| app.open_with("file.new", &json!({ "familyName": "Icons", "glyphs": "none" })) },
     ShellRow { row: "file.open", state: on, run: App::ask_open },
     ShellRow { row: CLEAR_RECENT, state: |app| when(!app.recent.files.is_empty()), run: App::clear_recent },
     ShellRow { row: "file.save", state: |app| when(app.doc().is_some()), run: |app| app.save(app.whose()) },
