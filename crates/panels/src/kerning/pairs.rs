@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use egui::{Align2, Event, FontId, Id, Key, Rect, ScrollArea, Sense, Ui, pos2, vec2};
-use glyphcraft_kit::controls::{fresh, icon_button, list_row, pick, rename_field, search, words, words_in};
+use glyphcraft_kit::controls::{ask_paste, fresh, icon_button, list_row, pick, rename_field, search, words, words_in};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::menu::{context_menu, menu_line, menu_row};
 use glyphcraft_kit::state::Front;
@@ -385,7 +385,7 @@ impl Pairs {
             Act::Copy => self.copy(ui, cx),
             Act::Paste => {
                 ui.memory_mut(|memory| memory.request_focus(keys));
-                ui.ctx().send_viewport_cmd(egui::ViewportCommand::RequestPaste);
+                ask_paste(ui.ctx());
             }
             // With ⌥ in every master, as the key and the button.
             Act::Delete => self.delete(cx, ui.input(|input| input.modifiers.alt)),
