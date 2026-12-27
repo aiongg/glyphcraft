@@ -6,6 +6,8 @@ use glyphcraft_kit::{Cx, RowDef, RowState, json};
 use glyphcraft_widgets::acting::{other_users, targets};
 use glyphcraft_widgets::composite;
 
+use crate::review;
+
 /// Removes the glyphs. Where a glyph that stays is built of one of them, the dialog asks what becomes of those parts.
 /// Metrics keys that point at a removed glyph are cleared; the numbers stay.
 pub(crate) fn delete(cx: &Cx<'_>, names: Vec<String>) {
@@ -99,6 +101,14 @@ fn run_on(cx: &Cx<'_>, command: &'static str) {
     cx.run(command, params);
 }
 
+/// In the Glyphs view the next glyph is the next of those shown, which the view knows.
+fn reviewed(cx: &Cx<'_>) {
+    match cx.tab() {
+        None => wish(cx, review::REVIEWED),
+        Some(_) => review::reviewed_in_tab(cx, targets(cx)),
+    }
+}
+
 pub const ROWS: &[RowDef] = &[
     RowDef::new("edit.cut", |cx| wish(cx, "edit.cut")).when(picked_in_glyphs),
     RowDef::new("edit.copy", |cx| wish(cx, "edit.copy")).when(picked_in_glyphs),
@@ -111,6 +121,8 @@ pub const ROWS: &[RowDef] = &[
     RowDef::new("glyph.duplicate", |cx| run_on(cx, "glyph.duplicateGlyph")).when(has_targets),
     RowDef::new("glyph.delete-glyph", |cx| delete(cx, targets(cx))).when(picked_in_glyphs),
     RowDef::new("glyph.update-glyph-info", |cx| run_on(cx, "glyph.updateGlyphInfo")).when(has_targets),
+    RowDef::new(review::REVIEWED, reviewed).when(has_targets),
+    RowDef::new("glyph.to-review", |cx| review::to_review(cx, targets(cx))).when(has_targets),
     RowDef::new("glyph.create-composite", create_composite).when(has_targets),
     RowDef::new("glyph.decompose", |cx| run_on(cx, "glyph.decomposeGlyph")).when(has_targets),
     RowDef::new("glyph.set-anchors", |cx| run_on(cx, "glyph.setAnchors")).when(has_targets),

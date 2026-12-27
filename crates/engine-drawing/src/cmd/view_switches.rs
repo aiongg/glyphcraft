@@ -2,7 +2,7 @@
 //! [`crate::view_state::SWITCH_COMMANDS`]) and `view.getDisplayOptions`, which reports them. They change the session's
 //! view state alone: no document, no undo step, no modified mark, and they run while a drag is under way.
 
-use glyphcraft_model::MAX_COORDINATE;
+use glyphcraft_model::{MAX_COORDINATE, Shape};
 use serde_json::{Value, json};
 
 use super::*;
@@ -12,6 +12,15 @@ use crate::view_state::{BeamHeight, Indexes, switch_key};
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
+        cmd!(
+            "view.setShapeHidden",
+            "Hide Shape",
+            [],
+            None,
+            "{glyph: name, layer?: id (default the first master's layer), shapes?: [index] (default all of the layer), hidden?: bool (default true)} hides shapes from sight or shows them again. The font stays as it is: a hidden shape is saved and exported like the others → {hidden: [index] (the hidden shapes of the layer)}",
+            has_doc,
+            set_shape_hidden
+        ),
         cmd!("view.showNodes", "Show Nodes", [], None, "{on?: bool} (omitted: toggle) → {on: bool}", always, |s, v| flip(s, v, "view.showNodes")),
         cmd!(
             "view.showNodesInForeground",
@@ -380,6 +389,32 @@ fn flip(s: &mut Session, v: &Value, id: &'static str) -> Result<Value> {
     let on = p.bool_or("on", !was)?;
     s.set_view_switch(key, on);
     Ok(json!({ "on": on }))
+}
+
+fn set_shape_hidden(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("view.setShapeHidden", v)?;
+    let hidden = p.bool_or("hidden", true)?;
+    let (_, layer) = crate::cmd::metrics_keys::glyph_layer(&p, s.font()?)?;
+    let ids: Vec<_> = layer.shapes.iter().map(Shape::id).collect();
+    let chosen: Vec<_> = match p.get("shapes") {
+        None => ids.clone(),
+        Some(list) => {
+            let list = list.as_array().ok_or_else(|| p.bad("`shapes` is a list of shape indexes"))?;
+            list.iter()
+                .map(|i| i.as_u64().and_then(|i| usize::try_from(i).ok()).and_then(|i| ids.get(i).copied()))
+                .collect::<Option<_>>()
+                .ok_or_else(|| p.bad("`shapes` holds an index that the layer has no shape for"))?
+        }
+    };
+    for id in chosen.into_iter().filter(|id| !id.is_none()) {
+        if hidden {
+            s.hidden_shapes.insert(id);
+        } else {
+            s.hidden_shapes.remove(&id);
+        }
+    }
+    let now: Vec<usize> = ids.iter().enumerate().filter(|(_, id)| s.hidden_shapes.contains(id)).map(|(i, _)| i).collect();
+    Ok(json!({ "hidden": now }))
 }
 
 fn show_indexes(s: &mut Session, v: &Value) -> Result<Value> {

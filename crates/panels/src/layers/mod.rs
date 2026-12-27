@@ -163,7 +163,7 @@ impl Layers {
             Act::Master(_) | Act::Open(..) | Act::DeletePicked => {}
             Act::Pick(target) => self.picked = Some(target),
             Act::Eye(layer, on) => cx.run("layers.toggleVisibility", json!({"glyphs": [glyph], "layer": layer, "visible": on})),
-            Act::CopyHere(from) => cx.run("edit.copyLayerToLayer", json!({"glyphs": [glyph], "from": from, "to": here.master})),
+            Act::CopyHere(from) => cx.run("edit.copyLayerToLayer", json!({"glyphs": [glyph], "from": from, "to": here.master, "whole": true})),
             Act::Calculate(layer) => cx.run("layers.reInterpolate", json!({"glyph": glyph, "layer": layer})),
             Act::UseAsMaster(layer) => cx.run("layers.useAsMaster", json!({"glyphs": [glyph], "layer": layer})),
             Act::Edit(editor) => self.editor = Some(editor),

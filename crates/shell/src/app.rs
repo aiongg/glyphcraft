@@ -22,7 +22,7 @@ use glyphcraft_kit::engine::settings::UserSettings;
 use glyphcraft_kit::letters::Letters;
 use glyphcraft_kit::look::{DARK, Drawn, LIGHT, Page};
 use glyphcraft_kit::part::Live;
-use glyphcraft_kit::times::{note, timed};
+use glyphcraft_kit::times::{self, computed, note, timed};
 use glyphcraft_kit::{Ask, Cx, Registry, RowDef, Value, json, list, plain, theme};
 use glyphcraft_state::{Desk, Refused, Stand, Tool};
 
@@ -53,6 +53,8 @@ pub struct Options {
     pub size: Option<[f32; 2]>,
     /// The folder for settings, recent fonts and copies of unsaved work in place of the app's own; empty keeps nothing.
     pub settings: Option<OsString>,
+    /// The log says after each drag how long its frames took.
+    pub times: bool,
 }
 
 /// Opens the window and runs until it closes.
@@ -111,6 +113,8 @@ pub struct App {
     pub(crate) asking: Vec<Asking>,
     /// The questions about unsaved changes, while they are asked.
     pub(crate) closing: Option<Closing>,
+    /// The fonts being saved beside the window.
+    pub(crate) saves: crate::saving::Saves,
     /// Every question is answered: the app may end.
     pub(crate) gone: bool,
     /// The app was started with a control channel.
@@ -124,6 +128,10 @@ pub struct App {
     pub(crate) changes: u64,
     /// The app was started light or dark: the setting doesn't count.
     fixed_mode: bool,
+    /// With `--times`: whether a drag is going on.
+    dragged: Option<bool>,
+    /// What the thread had computed at the end of the last frame.
+    computed: Option<std::time::Duration>,
 }
 
 impl App {
@@ -161,6 +169,7 @@ impl App {
             files: Files::new(ctx),
             asking: Vec::new(),
             closing: None,
+            saves: crate::saving::Saves::default(),
             gone: false,
             recent: Recent::new(folder.as_deref(), view),
             services,
@@ -168,6 +177,8 @@ impl App {
             kept,
             changes: 0,
             fixed_mode,
+            dragged: options.times.then_some(false),
+            computed: None,
         };
         app.window.say = problem;
         app.control = options.control.and_then(|(port, token)| Control::listen(port, token, ctx));
@@ -343,6 +354,11 @@ impl App {
             }
             Ask::PickFolderThen(title, then) => self.pick_folder_then(title, then),
             Ask::OpenPage(address) => self.ctx.open_url(egui::OpenUrl::new_tab(address)),
+            Ask::OpenFile(path) => {
+                if let Err(e) = craft::platform::open::open_file(&path) {
+                    self.window.say = e;
+                }
+            }
             Ask::ShowInFolder(path) => {
                 if let Err(e) = craft::platform::open::reveal(&path) {
                     self.window.say = e;
@@ -434,6 +450,7 @@ impl ShellApp for App {
         self.take_ease();
         self.take_keys();
         self.take_picked();
+        self.end_saves();
         self.reopen_next();
         self.settle();
         if let Some(mut control) = self.control.take() {
@@ -450,6 +467,7 @@ impl ShellApp for App {
     fn ui(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         timed("frame", || self.show_windows(ui));
+        self.log_times(&ctx);
         if let Some(control) = &mut self.control {
             control.after_ui(&ctx);
         }
@@ -490,10 +508,36 @@ impl ShellApp for App {
     }
 }
 
+impl App {
+    /// With `--times`: after a drag, how long its frames took.
+    fn log_times(&mut self, ctx: &egui::Context) {
+        let Some(before) = self.dragged else { return };
+        let now = ctx.input(|input| input.pointer.is_decidedly_dragging());
+        self.dragged = Some(now);
+        if before == now {
+            return;
+        }
+        let ms = |runs: &[std::time::Duration]| times::spread(runs).map(|took| format!("{:.1}", took.as_secs_f64() * 1000.0)).join(" / ");
+        // At the start of a drag this only forgets what came before it.
+        for (name, runs) in times::take().into_iter().filter(|(name, _)| before && name.starts_with("frame")) {
+            log::info!(
+                "{name}: {} times, ms in the middle / 5 % longer / longest: {}, computing {}",
+                runs.clock.len(),
+                ms(&runs.clock),
+                ms(&runs.own)
+            );
+        }
+    }
+}
+
 impl WindowApp for App {
     fn frame_ended(&mut self, window: &eframe::Frame) {
+        // The thread's own time from the end of one frame to the end of the next: everything the app does for a frame.
+        let now = computed();
+        let own = now.zip(self.computed).map(|(now, before)| now.saturating_sub(before));
+        self.computed = now;
         if let Some(all) = window.info().cpu_usage {
-            note("frame with its drawing", std::time::Duration::from_secs_f32(all.max(0.0)));
+            note("frame with its drawing", std::time::Duration::from_secs_f32(all.max(0.0)), own);
         }
         // Without a root window there is no window to hand over.
         self.files.panels.pump(Some(window).filter(|_| !self.windows.rootless));

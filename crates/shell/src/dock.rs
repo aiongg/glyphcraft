@@ -17,6 +17,7 @@ use std::sync::Arc;
 
 use crate::apart::{self, Clips};
 use crate::app::{App, Lit};
+use crate::saving::SAVING;
 use crate::tabs::Tabs;
 use crate::window::{Parts, Window};
 use crate::{bar, path, surfaces, tabs};
@@ -211,24 +212,36 @@ impl Panels<'_, '_> {
             timed("sidebar of Glyphs", || sidebar.show(ui, self.cx));
             return;
         }
+        self.parts.show(ui, panel.0, self.registry, self.cx);
         if FITTED.contains(panel) {
             self.reserve(panel, outer, ui);
         }
-        self.parts.show(ui, panel.0, self.registry, self.cx);
     }
 
-    /// Takes as much height of `outer` as the panel needs to show all it has: the dock makes the panel that high beside its icon.
-    fn reserve(&mut self, panel: &PanelId, outer: &mut Ui, ui: &Ui) {
-        let place = Rect::from_min_size(ui.max_rect().min, vec2(ui.max_rect().width(), PULLED_OUT));
-        let needs = timed("measuring a panel", || {
-            measure::run(ui.ctx(), || {
+    /// Takes as much height of `outer` as the panel, shown in `shown`, needs for all it has: the dock makes the panel that high.
+    /// The room is always `SPARE` higher than that. So a panel that leaves some of it free has shown all, and only one that
+    /// fills it is drawn a second time to be measured.
+    fn reserve(&mut self, panel: &PanelId, outer: &mut Ui, shown: &Ui) {
+        const SPARE: f32 = 2.0;
+        let key = egui::Id::unique(("the height of", panel.0)).with(shown.ctx().viewport_id());
+        let (took, room) = (shown.min_rect().height(), shown.max_rect().height());
+        let held = shown.input(|input| input.pointer.any_down());
+        let before = shown.data(|data| data.get_temp::<f32>(key)).filter(|_| held);
+        let needs = if took < room - SPARE / 2.0 { took } else { before.unwrap_or_else(|| self.measure(panel, outer, shown.max_rect())) };
+        shown.data_mut(|data| data.insert_temp(key, needs));
+        outer.set_min_height(needs + SPARE + 2.0 * gap::S);
+    }
+
+    fn measure(&mut self, panel: &PanelId, outer: &mut Ui, place: Rect) -> f32 {
+        let place = Rect::from_min_size(place.min, vec2(place.width(), PULLED_OUT));
+        timed("measuring a panel", || {
+            measure::run(&outer.ctx().clone(), || {
                 let mut inner = outer.new_child(egui::UiBuilder::new().max_rect(place).sizing_pass().invisible().id_salt((panel.0, "needs")));
                 inner.set_width(place.width());
                 self.parts.show(&mut inner, panel.0, self.registry, self.cx);
                 inner.min_rect().height()
             })
-        });
-        outer.set_min_height(needs + 2.0 * gap::S);
+        })
     }
 
     fn page(&mut self, ui: &mut Ui, rect: Rect) {
@@ -291,7 +304,7 @@ fn said(ui: &mut Ui, rect: Rect, say: &mut String, help: Option<&str>) -> bool {
         ui.painter().galley(place.center() - label.size() / 2.0, label, look.pane);
         pressed = response.clicked();
     }
-    let (now, held) = ui.input(|input| (input.time, !input.focused || input.pointer.hover_pos().is_some_and(|at| own.contains(at))));
+    let (now, held) = ui.input(|input| (input.time, !input.focused || say == SAVING || input.pointer.hover_pos().is_some_and(|at| own.contains(at))));
     let words = egui::Id::unique(say.as_str()).value();
     let since = ui.data(|data| data.get_temp::<(u64, f64)>(key)).filter(|(of, _)| *of == words && !held).map_or(now, |(_, since)| since);
     ui.data_mut(|data| data.insert_temp(key, (words, since)));

@@ -49,7 +49,8 @@ pub(crate) fn take(ui: &Ui, page: &Page<'_>) {
     let letter = letter_at(page, at).map(|(row, letter)| {
         // On the open letter it goes to the drawing one works on.
         let open = page.cx.tab().and_then(|tab| tab.open_place()) == Some(letter.at);
-        (letter.glyph.clone(), if open { page.drawing(row).0 } else { row.master.clone() })
+        let worked = page.worked().filter(|_| open);
+        worked.map_or_else(|| (letter.glyph.clone(), row.master.clone()), |worked| (worked.glyph, page.drawing(row).0))
     });
     let (drawings, others): (Vec<PathBuf>, Vec<PathBuf>) = files.into_iter().partition(|file| is(file, &DRAWINGS));
     let pictures: Vec<PathBuf> = others.into_iter().filter(|file| is(file, &PICTURES)).collect();
