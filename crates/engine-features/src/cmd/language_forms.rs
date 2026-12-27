@@ -71,7 +71,7 @@ fn forms(font: &Font) -> BTreeMap<String, Vec<Form<'_>>> {
             letters.insert((*letter).to_string(), vec![form(languages.to_vec(), name)]);
         }
     }
-    for glyph in &font.glyphs {
+    for glyph in font.glyphs.iter() {
         let split = split_locl(&glyph.name).or_else(|| Some((glyph.name.strip_suffix(URDU)?.to_string(), "URD")));
         let Some((letter, language)) = split.filter(|(letter, _)| font.glyph(letter).is_some()) else { continue };
         let own = letters.entry(letter).or_default();
