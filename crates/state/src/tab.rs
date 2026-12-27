@@ -86,16 +86,14 @@ pub struct Caret {
     pub at: usize,
 }
 
-/// What of a tab is seen.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum View {
-    /// Every line, below each other.
-    #[default]
+/// What the page is to bring into the window once. After that only moving and zooming change what is seen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Fit {
+    /// Every line, as far as the letters stay readable.
     AllLines,
-    /// The line of the open letter alone.
+    /// The line of the open letter.
     Line,
-    /// The open letter, large, with its neighbours.
+    /// The open letter, large.
     Letter,
 }
 
@@ -173,6 +171,8 @@ pub struct Shown {
     pub behind: Option<(Place, usize)>,
     /// The component that is open, and how many glyphs use it.
     pub uses: Option<(String, usize)>,
+    /// The open letter is large on the screen.
+    pub large: bool,
 }
 
 /// Where the page is looked at: the point of the page at the upper left of the window, and points on the screen for one
@@ -224,11 +224,10 @@ pub struct Tab {
     /// Where the selection in the text began; it reaches to the cursor.
     from: Option<Caret>,
     pub(crate) open: Option<Place>,
-    pub(crate) view: View,
-    /// `None` until the page has shown it: the page then fits what is seen.
+    /// `None` until the page has shown it: it begins with the first line.
     pub camera: Option<Camera>,
-    /// Where one came from: Esc and the path go back to the same place and size.
-    back: Vec<(View, Option<Camera>)>,
+    /// What the page brings into the window when it is drawn next; the page takes it away then.
+    pub fit: Option<Fit>,
     pub direction: Direction,
     pub mode: Mode,
     pub features: Features,
@@ -260,9 +259,8 @@ impl Tab {
             caret: Caret::default(),
             from: None,
             open,
-            view: View::AllLines,
             camera: None,
-            back: Vec::new(),
+            fit: None,
             direction: Direction::default(),
             mode: Mode::default(),
             features: Features::default(),
@@ -924,42 +922,16 @@ impl Tab {
         }
     }
 
-    pub fn view(&self) -> View {
-        self.view
-    }
-
-    /// Goes nearer to a line or a letter, and keeps the way back; all lines are where the way began.
-    pub fn go(&mut self, view: View) {
-        if view == self.view {
-            return;
+    /// Goes one step out of what is open in the letter: from a background to its front, from a component to what is around it.
+    /// `false` when nothing is.
+    pub fn go_out(&mut self) -> bool {
+        match self.drawing().cloned() {
+            Some(now) if now.background => {
+                self.open_drawing(Drawing { background: false, ..now });
+                true
+            }
+            _ => self.inside().len().checked_sub(1).is_some_and(|steps| self.go_outside(steps)),
         }
-        self.go_outside(0);
-        if let Some(at) = self.back.iter().position(|(earlier, _)| *earlier == view) {
-            let camera = self.back.get(at).and_then(|(_, camera)| *camera);
-            self.back.truncate(at);
-            (self.view, self.camera) = (view, camera);
-            return;
-        }
-        if view == View::AllLines {
-            self.back.clear();
-        } else {
-            self.back.push((self.view, self.camera));
-        }
-        (self.view, self.camera) = (view, None);
-    }
-
-    /// Esc: one step back on the way, out of a component first. `false` when all lines are seen already.
-    pub fn go_back(&mut self) -> bool {
-        if self.go_outside(self.inside().len().saturating_sub(1)) {
-            return true;
-        }
-        let before = self.back.last().map(|(view, _)| *view);
-        match before {
-            Some(view) => self.go(view),
-            None if self.view != View::AllLines => self.go(View::AllLines),
-            None => return false,
-        }
-        true
     }
 
     fn length(&self, line: usize) -> usize {

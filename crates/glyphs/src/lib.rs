@@ -21,7 +21,7 @@ use std::rc::Rc;
 use egui::Rect;
 use glyphcraft_kit::controls::{Typed, ask_paste, field_in_place, words_in};
 use glyphcraft_kit::state::Picked;
-use glyphcraft_kit::{Cx, Front, Look, Part, Ui, View, size};
+use glyphcraft_kit::{Cx, Fit, Front, Look, Part, Ui, size};
 use glyphcraft_widgets::{Asked, Marks, acting};
 
 pub use rows::ROWS;
@@ -261,7 +261,7 @@ fn open(names: Vec<String>, cx: &Cx<'_>) {
             if let Some(line) = tab.line_mut(0) {
                 line.master = master;
             }
-            tab.go(if names.len() == 1 { View::Letter } else { View::Line });
+            tab.fit = Some(if names.len() == 1 { Fit::Letter } else { Fit::Line });
         }
     });
 }
