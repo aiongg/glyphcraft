@@ -1,6 +1,7 @@
 'use strict';
 const $ = s => document.querySelector(s), GRADES = ['complete', 'mostly', 'partial', 'none'];
-const picks = { when: $('#when'), engine: $('#engine'), window: $('#window') }, q = $('#q');
+const WORDS = { complete: 'done', mostly: 'mostly done', partial: 'partly done', none: 'not started' };
+const picks = { when: $('#when'), status: $('#status') }, q = $('#q');
 const cards = [], byId = new Map();   // card: { f, area, node, text, details }
 const AT = { letter: 'in the letter', line: 'in the line', glyphs: 'in the Glyphs view', select: 'with the Select tool', pen: 'with the Pen', page: 'on the page', box: 'in the window', field: 'in the field', code: 'in the code' };
 
@@ -21,7 +22,7 @@ function rich(s) {
   out.push(s.slice(at)); return out;
 }
 const num = n => el('span', { className: 'num' }, n);
-const tag = (what, grade) => grade && el('span', { className: 'tag ' + grade }, grade === 'n/a' ? `${what}: nothing to do` : `${what}: ${grade}`);
+const tag = grade => grade && el('span', { className: 'tag ' + grade }, WORDS[grade]);
 const fold = (title, body) => el('details', { className: 'fold' }, el('summary', {}, title), body);
 // Names in some sub-groups are short ("Masters", "Path"): those are shown with the title of the sub-group.
 const SHORT = ['19.2', '19.3', '20.2', '22.1'];
@@ -43,7 +44,7 @@ function card(c) {
   const { f, area } = c, how = f.how;
   const kids = [
     el('h4', {}, to(f.id, num(f.id), full(c))),
-    el('div', { className: 'tags' }, f.when !== 'v1' && el('span', { className: 'tag' }, f.when === 'later' ? 'later' : 'not planned'), tag('Engine', f.engine), tag('Window', f.window), f.old && el('span', { className: 'tag ' + f.old }, 'Old window: ' + f.old)),
+    el('div', { className: 'tags' }, f.when !== 'v1' && el('span', { className: 'tag' }, f.when === 'later' ? 'later' : 'not planned'), tag(f.status)),
     el('p', {}, rich(f.what)),
     how && (Array.isArray(how) ? [el('p', { className: 'lab' }, 'How'), list('ol', how)] : el('p', {}, el('span', { className: 'lab' }, 'How'), rich(how))),
     f.key && el('p', {}, el('span', { className: 'lab' }, 'Key'), el('kbd', {}, f.key)),
@@ -60,18 +61,11 @@ function card(c) {
   return el('article', { className: 'f', id: f.id }, ...kids);
 }
 
-function meter(what, k, fs) {
-  const n = {}; for (const g of GRADES) n[g] = 0;
-  for (const f of fs) if (f[k] in n) n[f[k]]++;
-  const all = GRADES.reduce((s, g) => s + n[g], 0); if (!all) return null;
-  const b = el('div', { className: 'bar', role: 'img', ariaLabel: `${what}: ` + GRADES.filter(g => n[g]).map(g => `${n[g]} ${g}`).join(', ') });
-  for (const g of GRADES) if (n[g]) { const i = el('i', { className: g, title: `${n[g]} ${g}` }); i.style.flexGrow = n[g]; b.append(i); }
-  return el('div', { className: 'm' }, el('span', {}, what), b, el('span', {}, `${n.complete} of ${all}`, el('span', {}, ' complete')));
-}
-const meters = fs => [meter('Engine', 'engine', fs), meter('Window', 'window', fs)];
+const count = (fs, g) => fs.filter(f => f.status === g).length;
+const bar = fs => el('div', { className: 'bar', ariaHidden: 'true' }, GRADES.filter(g => count(fs, g)).map(g => { const i = el('i', { className: g }); i.style.flexGrow = count(fs, g); return i; }));
 
 function area(a) {
-  const fs = a.groups.flatMap(g => g.f), v1 = fs.filter(f => f.when === 'v1'), later = fs.filter(f => f.when === 'later').length;
+  const fs = a.groups.flatMap(g => g.f), v1 = fs.filter(f => f.when === 'v1');
   const body = el('div', {}, a.intro && el('p', { className: 'muted' }, rich(a.intro)));
   for (const g of a.groups) {
     const s = el('section', {}, a.groups.length > 1 && el('h3', {}, num(g.n), g.title));
@@ -79,7 +73,7 @@ function area(a) {
     body.append(s);
   }
   return el('details', { className: 'area', id: 'area-' + a.n },
-    el('summary', {}, el('h2', {}, num(a.n), el('span', {}, a.name), el('small', {}, `${v1.length} v1${later ? ` · ${later} later` : ''}`)), ...meters(v1)), body);
+    el('summary', {}, el('h2', {}, num(a.n), el('span', {}, a.name), v1.length > 0 && el('small', {}, `${count(v1, 'complete')} of ${v1.length} done`)), v1.length > 0 && bar(v1)), body);
 }
 
 const text = (f, g) => [f.id, SHORT.includes(g.n) && g.title, f.name, f.what, f.how, f.key, f.missing, f.buttons].flat().filter(Boolean).join(' ').toLowerCase();
@@ -104,7 +98,6 @@ function filter() {
   }
   for (const s of document.querySelectorAll('.area section')) s.hidden = ![...s.querySelectorAll('.f')].some(x => !x.hidden);
   for (const a of document.querySelectorAll('.area')) { a.hidden = ![...a.querySelectorAll('.f')].some(x => !x.hidden); if (active) a.open = true; else a.open = false; }
-  for (const h of document.querySelectorAll('#areas > h1')) h.hidden = !!active;
   document.body.classList.toggle('filtering', !!active); $('#top').hidden = !!active; $('#found').hidden = !active;
   $('#found').replaceChildren(n === 1 ? '1 entry found' : `${n} entries found`);
 }
@@ -119,25 +112,13 @@ function go() {
 
 fetch('features.json', { cache: 'no-cache' }).then(r => r.json()).then(D => {
   for (const a of D.areas) for (const g of a.groups) for (const f of g.f) { const c = { f, area: a, group: g, text: text(f, g), inside: inside(f) }; cards.push(c); byId.set(f.id, c); }
-  const all = D.areas.filter(a => !a.part).flatMap(a => a.groups.flatMap(g => g.f)), parts = D.areas.filter(a => a.part).flatMap(a => a.groups.flatMap(g => g.f));
-  const WORDS = { complete: 'complete', mostly: 'mostly done', partial: 'partly done', none: 'not started', 'n/a': 'nothing to do' };
-  const count = (what, k, fs) => {
-    const n = g => fs.filter(f => f[k] === g).length, of = Object.keys(WORDS).filter(n);
-    if (!fs.some(f => f[k])) return null;
-    const b = el('div', { className: 'bar', ariaHidden: 'true' }, GRADES.filter(n).map(g => { const i = el('i', { className: g }); i.style.flexGrow = n(g); return i; }));
-    return el('div', { className: 'count' }, el('strong', {}, what), b, el('p', {}, of.map((g, i) => [i ? ' · ' : '', el('span', {}, `${n(g)} ${WORDS[g]}`)]).flat()));
-  };
-  const box = (title, fs, note) => el('div', { className: 'total' }, el('h2', {}, `${fs.length} ${title}`), el('p', { className: 'muted' }, note), count('In the window', 'window', fs), count('In the engine', 'engine', fs));
-  const pick = (fs, w) => fs.filter(f => f.when === w);
-  if (D.at) $('#top').append(el('p', { className: 'muted' }, 'Last change: ' + new Date(D.at * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })));
-  $('#top').append(box('features', pick(all, 'v1'), 'What a person can do with version 1.'), box('parts of the window', pick(parts, 'v1'), 'Panels, menus, dialogs, tools and bars of version 1.'),
-    box('features for later', pick(all, 'later'), 'Not needed for version 1.'),
-    el('p', { className: 'muted' }, el('strong', {}, 'Window: '), 'it works with mouse and keys. ', el('strong', {}, 'Engine: '), 'it works through commands and scripts; the window uses the same commands.'),
-    el('ul', { className: 'key' }, GRADES.map(g => el('li', {}, el('i', { className: g }), WORDS[g]))));
-  for (const g of GRADES) for (const k of ['engine', 'window']) picks[k].append(el('option', { value: g }, `${k === 'engine' ? 'Engine' : 'Window'}: ${g}`));
+  const all = cards.map(c => c.f).filter(f => f.when === 'v1');
+  $('#top').append(el('div', { className: 'total' }, el('h1', {}, `${count(all, 'complete')} of ${all.length} done`), bar(all),
+    el('ul', { className: 'key' }, GRADES.map(g => el('li', {}, el('i', { className: g }), `${count(all, g)} ${WORDS[g]}`))),
+    D.at && el('p', { className: 'muted' }, 'Last change: ' + new Date(D.at * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }))));
+  for (const g of GRADES) picks.status.append(el('option', { value: g }, WORDS[g][0].toUpperCase() + WORDS[g].slice(1)));
   if (D.private) picks.when.append(el('option', { value: 'no' }, 'Not planned'));
-  $('#areas').replaceChildren(el('h1', {}, 'Features'), ...D.areas.filter(a => !a.part).map(area),
-    el('h1', {}, 'Parts of the window ', el('small', {}, `${parts.length} parts, each with the features it is for`)), ...D.areas.filter(a => a.part).map(area));
+  $('#areas').replaceChildren(...D.areas.map(area));
   const change = () => { filter(); scrollTo(0, 0); };
   q.oninput = change; for (const k in picks) picks[k].onchange = change;
   $('#search').onsubmit = e => { e.preventDefault(); q.blur(); };

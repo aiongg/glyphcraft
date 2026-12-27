@@ -22,8 +22,6 @@ p { margin: 0 0 8px; } .muted, small { color: var(--ink-2); } small { font-size:
 .num { color: var(--ink-2); font-weight: 400; font-variant-numeric: tabular-nums; margin-right: .35em; }
 .total, .area, .f { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
 .total { padding: 14px 16px; margin-bottom: 10px; } .total h2 { margin-bottom: 8px; }
-.m { display: grid; grid-template-columns: 4.6em 1fr 10.5em; gap: 10px; align-items: center; font-size: .875rem; margin: 5px 0; font-variant-numeric: tabular-nums; }
-.m > :last-child { color: var(--ink-2); white-space: nowrap; text-align: right; }
 .bar { display: flex; gap: 2px; height: 9px; } .bar i { min-width: 3px; border-radius: 2px; background: var(--c); }
 .complete { --c: var(--complete); } .mostly { --c: var(--mostly); } .partial { --c: var(--partial); } .none { --c: var(--none); }
 .key { display: flex; flex-wrap: wrap; gap: 4px 18px; list-style: none; margin: 12px 0 8px; padding: 0; font-size: .875rem; }
@@ -49,11 +47,11 @@ summary { cursor: pointer; }
 .links { list-style: none; padding: 0 !important; }
 code, kbd { font: .9em ui-monospace, Menlo, Consolas, monospace; background: var(--chip); border-radius: 4px; padding: 1px 4px; } kbd { font-family: inherit; }
 .hit { margin: 8px 0 0; border-top: 1px solid var(--line); padding-top: 8px; }
-.filtering .area > summary .m, .filtering .area > div > .muted { display: none; }
+.filtering .area > summary .bar, .filtering .area > summary small, .filtering .area > div > .muted { display: none; }
 @media (max-width: 600px) {
   :root { --head: 142px; } header { gap: 6px 8px; padding-block: 8px; } form { display: contents; } .brand { flex: 1; }
-  input { order: 1; flex: 1 0 100%; font-size: 16px; } select { font-size: .875rem; } #engine, #window { order: 2; flex: 1 1 0; }
-  .m { grid-template-columns: 4.6em 1fr 5.6em; } .m > :last-child span { display: none; } .area > div { padding: 0 10px 12px; }
+  input { order: 1; flex: 1 0 100%; font-size: 16px; } select { font-size: .875rem; } #when, #status { order: 2; flex: 1 1 0; }
+  .area > div { padding: 0 10px 12px; }
 }
 
-.count { margin-top: 12px; } .count .bar { margin: 6px 0 4px; } .count p { margin: 0; } .count p span { white-space: nowrap; }
+.total h1 { margin: 0 0 10px; font-size: 1.6rem; } .total .muted { margin: 0; font-size: .875rem; } .area > summary .bar { margin-top: 8px; }
