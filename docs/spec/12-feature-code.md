@@ -77,7 +77,7 @@ Beyond what `06-font-info` describes:
 
 ### Renames followed into the code
 
-`updateFeatureCode` (off by default) makes a rename follow into the prefixes, classes and features written by hand, disabled
+`updateFeatureCode` (on by default where glyphs are renamed, off for entries and numbers) makes a rename follow into the prefixes, classes and features written by hand, disabled
 ones included, in the rename's own undo step (`glyphcraft_features::rename`). The behaviour is ours; the reference's
 release notes mention only a dialog about the uses of a renamed glyph.
 

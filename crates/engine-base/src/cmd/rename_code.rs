@@ -18,7 +18,13 @@ use crate::{EngineError, Result};
 /// The option of every command that renames something feature code can name.
 pub(super) const PARAM: &str = "updateFeatureCode";
 
-/// The code the option asks to rewrite: the hand-written code, or none.
+/// The code a rename of glyphs rewrites: the code written by hand, unless the option says no. Without the option it is
+/// `usual`: whether the other references follow.
+pub fn glyph_scope(p: &Params, usual: bool) -> Result<Scope> {
+    Ok(if p.bool_or(PARAM, usual)? { Scope::HandWritten } else { Scope::Nothing })
+}
+
+/// The code the option asks to rewrite when an entry or a number is renamed: the code written by hand, or none.
 pub fn scope(p: &Params) -> Result<Scope> {
     Ok(if p.bool_or(PARAM, false)? { Scope::HandWritten } else { Scope::Nothing })
 }
