@@ -3999,6 +3999,7 @@ dependencies = [
  "glyphcraft-geom",
  "glyphcraft-model",
  "miniz_oxide 0.8.9",
+ "rustix 1.1.6",
  "serde",
  "serde_ignored",
  "serde_json",

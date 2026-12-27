@@ -6,6 +6,10 @@ use std::path::Path;
 
 use crate::FormatError;
 
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "unflushed.rs"]
+mod unflushed;
+
 /// Writes `bytes` to a temporary file next to `path`, flushes it to disk and renames it over
 /// `path`. The old file stays intact until the new one is complete. A symlink is followed, so the
 /// file it points to is replaced and the link stays; the replaced file's permissions are kept. A
@@ -54,6 +58,68 @@ pub fn write_atomic_with(path: &Path, write: impl FnOnce(&mut dyn Write) -> Resu
 pub fn write_atomic_with(path: &Path, write: impl FnOnce(&mut dyn Write) -> Result<u64, FormatError>) -> Result<u64, FormatError> {
     // Refused before the work.
     if crate::output::diverted(path) { divert(path, write) } else { write_atomic(path, &[]).map(|()| 0) }
+}
+
+/// [`write_atomic`] that does not wait for the disk: for one of many files that a record on the disk ([`write_record`])
+/// can bring back until [`flush`] has confirmed them all.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn write_unflushed(path: &Path, bytes: &[u8]) -> Result<(), FormatError> {
+    crate::output::check_clobber(path)?;
+    if crate::output::diverted(path) {
+        return crate::output::plan_write(path, bytes);
+    }
+    let write = || craft_atomic::atomic_write_custom(&unflushed::Unflushed, craft_atomic::RenameRetry::platform(), path, bytes);
+    crate::rollback::changing(path, true, write)?.map_err(|e| {
+        crate::written::touched();
+        FormatError::Io(e.to_string())
+    })?;
+    crate::written::record(path);
+    Ok(())
+}
+
+/// [`write_atomic_with`] for a file of the app's own that goes again before the run is done: [`crate::written`] does not
+/// name it.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn write_record(path: &Path, write: impl FnOnce(&mut dyn Write) -> Result<u64, FormatError>) -> Result<(), FormatError> {
+    crate::output::check_clobber(path)?;
+    if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+        let _ = craft_atomic::sweep_temp_files(dir, LEFT_BEHIND);
+    }
+    crate::rollback::changing(path, true, || stage(path, write))??;
+    Ok(())
+}
+
+/// Waits until `files` and the folders they are in, two up for a folder that is new, are on the disk. A file that is not
+/// there was removed: only its folder is flushed.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn flush(files: &[std::path::PathBuf]) -> Result<(), FormatError> {
+    use glyphcraft_geom::parallel::{Failure, map};
+    let folders: std::collections::BTreeSet<&Path> = files.iter().flat_map(|file| file.ancestors().skip(1).take(3)).collect();
+    // On several threads: the disk confirms many files at once.
+    let flushed = map(files, || (), |(), _, file| unflushed::file(file).map_err(|e| (file.clone(), e)));
+    flushed.map_err(|failure| match failure {
+        Failure::Failed((file, e)) => {
+            FormatError::Io(format!("cannot save {}: the disk did not confirm that the file is written: {e}", file.display()))
+        }
+        Failure::Cancelled => FormatError::Io("the save was stopped".into()),
+        Failure::Panicked { message, .. } => FormatError::Io(message),
+    })?;
+    unflushed::folders(&folders).map_err(|e| FormatError::Io(format!("the disk did not confirm that the files are written: {e}")))
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn write_unflushed(path: &Path, bytes: &[u8]) -> Result<(), FormatError> {
+    write_atomic(path, bytes)
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn write_record(path: &Path, write: impl FnOnce(&mut dyn Write) -> Result<u64, FormatError>) -> Result<(), FormatError> {
+    write_atomic_with(path, write).map(|_| ())
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn flush(_files: &[std::path::PathBuf]) -> Result<(), FormatError> {
+    Ok(())
 }
 
 /// What to say of a file that is in place and whose folder could not be flushed, while a journal is kept: the run fails with

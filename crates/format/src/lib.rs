@@ -43,7 +43,7 @@ use serde_json::value::RawValue;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use atomic::stage;
-pub use atomic::{write_atomic, write_atomic_with};
+pub use atomic::{flush, write_atomic, write_atomic_with, write_record, write_unflushed};
 pub use glyph_parts::least_size;
 
 /// The version this build writes. Older versions are upgraded on load, one step at a time.
