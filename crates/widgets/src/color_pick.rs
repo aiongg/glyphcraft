@@ -1,19 +1,24 @@
-//! The color picker at a swatch. A drag in it is one step of Undo.
+//! 23.7.7 Choose a color: the picker at a swatch, and how a swatch looks. A drag in the picker is one step of Undo,
+//! Return closes it.
+//!
+//! A part that has a swatch holds one [`Picker`] and a flag for whether it is open, paints the swatch with
+//! [`paint_swatch`] in the color [`Picker::painted`] gives, and while the flag is set calls [`Picker::show`] with the
+//! swatch's response and the command that writes a color.
 
 use craft::behavior::GesturePhase;
 use craft::color_ui::ui::{ColorPopover, PickedColor};
 use craft::theme::Srgba;
 use craft::ui::contract::Bind;
-use egui::{Response, Ui};
+use egui::{Color32, Key, Rect, Response, Ui, pos2, vec2};
 use glyphcraft_kit::part::Live;
-use glyphcraft_kit::{Ask, Cx, Value};
+use glyphcraft_kit::{Ask, Cx, Value, size};
 
 /// A color as red, green, blue and opacity, a byte each.
-pub(super) type Rgba = [u8; 4];
+pub type Rgba = [u8; 4];
 
 /// What the one open picker holds.
 #[derive(Default)]
-pub(super) struct Picker {
+pub struct Picker {
     /// The color during a drag. The font's answer is a frame behind and rounded to bytes, and the picker would take either
     /// for a change from elsewhere and give the drag up.
     dragged: Option<PickedColor>,
@@ -21,22 +26,16 @@ pub(super) struct Picker {
 
 impl Picker {
     /// The color to paint for the swatch whose picker this is.
-    pub(super) fn painted(&self, font: Rgba) -> Rgba {
+    pub fn painted(&self, font: Rgba) -> Rgba {
         self.dragged.as_ref().map_or(font, bytes)
     }
 
     /// Shows the picker at `swatch` while `open`. `set` gives the command that writes a color, and its parameters.
-    pub(super) fn show(
-        &mut self,
-        ui: &mut Ui,
-        cx: &Cx<'_>,
-        swatch: &Response,
-        open: &mut bool,
-        color: Rgba,
-        set: &dyn Fn(Rgba) -> (&'static str, Value),
-    ) {
+    pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, swatch: &Response, open: &mut bool, color: Rgba, set: &dyn Fn(Rgba) -> (&'static str, Value)) {
         let [r, g, b, a] = color.map(|part| f32::from(part) / 255.0);
         let now = self.dragged.unwrap_or_else(|| PickedColor::rgb(Srgba::new(r, g, b, a)));
+        // Read before the picker takes the key for itself.
+        let entered = ui.input(|input| input.key_pressed(Key::Enter));
         let shown =
             ColorPopover::new("Change Color", Bind::given(now)).picker(|picker| picker.alpha(true)).anchor(swatch, Bind::bound(open)).show(ui);
         for event in shown.events.iter() {
@@ -68,11 +67,43 @@ impl Picker {
         }
         if !ui.input(|input| input.pointer.any_down()) {
             self.dragged = None;
+            if entered {
+                *open = false;
+            }
         }
     }
 }
 
-pub(super) fn bytes(picked: &PickedColor) -> Rgba {
+fn bytes(picked: &PickedColor) -> Rgba {
     let color = picked.color;
     [color.r, color.g, color.b, color.a].map(|part| (part.clamp(0.0, 1.0) * 255.0).round() as u8)
+}
+
+/// `#RRGGBBAA` as its four bytes; what is missing is black and opaque.
+pub fn parse(text: &str) -> Rgba {
+    let part = |at: usize, or: u8| text.get(1 + 2 * at..3 + 2 * at).and_then(|two| u8::from_str_radix(two, 16).ok()).unwrap_or(or);
+    [part(0, 0), part(1, 0), part(2, 0), part(3, 255)]
+}
+
+/// The four bytes as `#RRGGBBAA`.
+pub fn hex([r, g, b, a]: Rgba) -> String {
+    format!("#{r:02X}{g:02X}{b:02X}{a:02X}")
+}
+
+/// A color, over a checkered ground where it lets light through.
+pub fn paint_swatch(ui: &Ui, rect: Rect, [r, g, b, a]: Rgba) {
+    let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+    if a < 255 {
+        painter.rect_filled(rect, size::RADIUS, Color32::WHITE);
+        let half = rect.width() / 4.0;
+        for row in 0..4 {
+            for column in 0..4 {
+                if (row + column) % 2 == 1 {
+                    let min = pos2(rect.left() + column as f32 * half, rect.top() + row as f32 * half);
+                    painter.rect_filled(Rect::from_min_size(min, vec2(half, half)), 0.0, Color32::from_gray(200));
+                }
+            }
+        }
+    }
+    painter.rect_filled(rect, size::RADIUS, Color32::from_rgba_unmultiplied(r, g, b, a));
 }

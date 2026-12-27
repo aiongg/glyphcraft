@@ -13,6 +13,8 @@ workspace = true
 [dependencies]
 glyphcraft-craft-ext.workspace = true
 glyphcraft-engine-core.workspace = true
+glyphcraft-geom.workspace = true
+glyphcraft-render.workspace = true
 glyphcraft-kit.workspace = true
 egui.workspace = true
-craft = { workspace = true, features = ["ui"] }
+craft = { workspace = true, features = ["ui", "color-ui"] }
