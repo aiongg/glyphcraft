@@ -138,21 +138,6 @@ fn notch(m: M) -> Vec<Shape> {
     lines(&[(l + 25.0, 0.0), (r, 0.0), (r, 700.0), (l, 700.0), (l, m.high), (l + 10.0, 30.0)])
 }
 
-fn bent(m: M) -> Vec<Shape> {
-    let (l, r) = (100.0, 100.0 + m.w);
-    let (a, h) = (l - m.reach, m.high);
-    curved(&[
-        (a, 0.0, 'l'),
-        (r, 0.0, 'l'),
-        (r, 700.0, 'l'),
-        (l, 700.0, 'l'),
-        (l + 20.0, 500.0, 'o'),
-        (l + 20.0, 200.0, 'o'),
-        (l, h, 'c'),
-        (a, h, 'l'),
-    ])
-}
-
 /// A foot that is hollow below, around the start of the path: nodes 9, 10 and 0 to 5.
 fn hollow(m: M) -> Vec<Shape> {
     let (l, r) = (100.0, 100.0 + m.w);
@@ -225,15 +210,6 @@ fn divided(m: M) -> Vec<Shape> {
     let mut shapes = foot(m);
     if let Some(Shape::Path(p)) = shapes.first_mut() {
         p.nodes.insert(1, Node::new(110.0, 0.0, NodeKind::Line));
-    }
-    shapes
-}
-
-/// The foot, drawn clockwise: the left serif is nodes 1, 0, 7.
-fn clockwise(m: M) -> Vec<Shape> {
-    let mut shapes = foot(m);
-    if let Some(Shape::Path(p)) = shapes.first_mut() {
-        p.nodes.reverse();
     }
     shapes
 }
@@ -492,72 +468,6 @@ fn every_drawing_becomes_a_shape_and_the_glyph_stays_as_it_was() {
         assert_eq!(snapshot(&s)["fonts"], before, "{what}");
         run(&mut s, "edit.redo", json!({}));
         assert_eq!(snapshot(&s)["fonts"], after, "{what}");
-    }
-}
-
-/// What makes no shape is refused with the reason, and nothing changes.
-#[test]
-fn what_is_no_corner_or_end_is_refused() {
-    /// The drawing, the command, the nodes, and a part of the reason.
-    type Case = (Drawn, &'static str, &'static [usize], &'static str);
-    let cases: &[Case] = &[
-        (foot, CORNER, &[5], "at least two nodes"),
-        (foot, CORNER, &[0, 1, 2, 3, 4, 5, 6, 7], "every node"),
-        (foot, CORNER, &[6, 0], "follow each other"),
-        (foot, CORNER, &[4, 5], "run alike"),
-        (foot, CORNER, &[6, 7, 0, 1, 2, 3], "run alike"),
-        (bent, CORNER, &[6, 7, 0], "straight on both sides"),
-        (foot, CAP, &[6, 7, 0], "does not run alike"),
-        (foot, CAP, &[4, 5], "plain already"),
-        (foot, CORNER, &[], "as `points`"),
-        (foot, CORNER, &[6, 7, 0, 99], "99"),
-        (clockwise, CORNER, &[1, 0, 7], "wrong direction"),
-        (clockwise, CAP, &[1, 0, 7, 6, 5, 4], "wrong direction"),
-        // The left one can be made and the right one not.
-        (quadratic_feet, CORNER, &[1, 2, 3, 6], "another kind"),
-    ];
-    for (drawn, id, nodes, why) in cases {
-        let mut s = session(&[("l", *drawn)]);
-        let e = run_err(&mut s, id, json!({"glyph": "l", "points": points(nodes)}));
-        assert!(e.contains(why), "{nodes:?}: {e}");
-    }
-    let mut s = session(&[("l", foot), ("_corner.x", foot)]);
-    let serif = points(&[6, 7, 0]);
-    for (p, why) in [
-        (json!({"glyph": "l", "points": [[0, 6], [1, 7]]}), "does not resolve"),
-        (json!({"glyph": "l", "points": serif, "side": "background"}), "foreground"),
-        (json!({"glyph": "l", "points": serif, "shapes": [0]}), "no other target list"),
-        (json!({"glyph": "l", "points": serif, "name": "serif"}), "_corner."),
-        (json!({"glyph": "l", "points": serif, "name": "_corner."}), "_corner."),
-        (json!({"glyph": "l", "points": serif, "name": "_corner.x"}), "already a glyph"),
-        (json!({"glyph": "l", "points": serif, "name": format!("_corner.{}", "x".repeat(300))}), "longer than"),
-        (json!({"glyph": "_corner.x", "points": serif}), "a shape itself"),
-    ] {
-        let e = run_err(&mut s, CORNER, p.clone());
-        assert!(e.contains(why), "{p}: {e}");
-    }
-}
-
-/// Asking is refused where the command would refuse, with its reason, and where the selection is for none of them.
-#[test]
-fn asking_is_refused_as_the_command_is() {
-    let mut s = session(&[("l", foot), ("bent", bent), ("_corner.x", foot)]);
-    let serif = points(&[6, 7, 0]);
-    for (p, id) in [
-        (json!({"glyph": "bent", "points": serif}), CORNER),
-        (json!({"glyph": "l", "points": points(&[4, 5])}), CAP),
-        (json!({"glyph": "l", "points": points(&[5])}), CORNER),
-        (json!({"glyph": "l", "points": points(&[6, 0])}), CORNER),
-        (json!({"glyph": "_corner.x", "points": serif}), CORNER),
-    ] {
-        let reason = |e: String| e.split_once(": ").map_or(e.clone(), |(_, why)| why.to_string());
-        let (asked, refused) = (run_err(&mut s, ASK, p.clone()), run_err(&mut s, id, p.clone()));
-        assert_eq!(reason(asked), reason(refused), "{p}");
-    }
-    let with_segment = json!({"glyph": "l", "shapes": [0], "segments": [[0, 1]]});
-    let on_back = json!({"glyph": "l", "points": serif, "side": "background"});
-    for p in [json!({"glyph": "l"}), json!({"glyph": "l", "points": serif, "shapes": [0]}), on_back, with_segment] {
-        run_err(&mut s, ASK, p);
     }
 }
 

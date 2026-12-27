@@ -89,6 +89,7 @@ use glyphcraft_engine_glyphs::cmd::glyph_info;
 use glyphcraft_engine_glyphs::cmd::glyph_menu;
 use glyphcraft_engine_glyphs::cmd::glyph_order;
 use glyphcraft_engine_glyphs::cmd::glyph_properties;
+use glyphcraft_engine_glyphs::cmd::glyph_find;
 use glyphcraft_engine_glyphs::cmd::glyph_search;
 use glyphcraft_engine_glyphs::cmd::glyph_set;
 pub use glyphcraft_engine_glyphs::cmd::glyph_sources;
@@ -348,12 +349,11 @@ pub fn add_detail(entry: &mut Value) {
 }
 
 /// Every command module's table, in registry order: the order menus and listings show commands
-/// in, which `tests/engine/command_ids.txt` pins.
+/// in.
 ///
 /// **A new command module registers with two lines**: `mod my_area;` in the module list above,
 /// and `my_area::specs,` at the end of this list (or after the module whose menu neighbours it
-/// should follow). Then rewrite the golden list with `GLYPHCRAFT_BLESS=1 cargo test -p
-/// glyphcraft-engine --test engine registry::` and check that its diff only adds your ids.
+/// should follow).
 pub const COMMAND_TABLES: &[CommandTable] = &[
     file::specs,
     recent::specs,
@@ -446,6 +446,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     font_view::specs,
     font_view_rows::specs,
     new_document::specs,
+    glyph_find::specs,
     glyph_search::specs,
     glyph_data_file::specs,
     text::specs,

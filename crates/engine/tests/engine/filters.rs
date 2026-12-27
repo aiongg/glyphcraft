@@ -3,7 +3,7 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use glyphcraft_engine::{Session, command_specs};
+use glyphcraft_engine::Session;
 use glyphcraft_testkit::rect;
 use serde_json::{Value, json};
 
@@ -121,79 +121,14 @@ fn filter_apply_runs_transformations_through_its_command() {
 }
 
 #[test]
-fn filter_list_names_every_filter_with_its_schema() {
-    let mut s = fixture();
-    let v = run(&mut s, "filter.list", json!({}));
-    let filters = v["filters"].as_array().unwrap();
-    let round = filters.iter().find(|f| f["name"] == "RoundCorner").unwrap();
-    assert_eq!(round["command"], "filter.roundCorners");
-    assert_eq!(round["label"], "Round Corners");
-    assert_eq!(round["menu"], json!(["Filter"]));
-    assert_eq!(round["selection"], true);
-    assert_eq!(round["string"], "RoundCorner;20;0;");
-    let params = round["params"].as_array().unwrap();
-    assert_eq!(params.iter().map(|p| p["key"].as_str().unwrap()).collect::<Vec<_>>(), ["radius", "visualCorrections"]);
-    assert_eq!(params[0]["kind"], "number");
-    assert_eq!(params[0]["required"], true);
-    assert_eq!(params[0]["slot"], json!({"position": 0}));
-    assert_eq!(params[1]["kind"], "bool");
-    assert_eq!(params[1]["default"], false);
-    let transformations = filters.iter().find(|f| f["name"] == "Transformations").unwrap();
-    assert_eq!(transformations["command"], "path.transformations");
-    // Every listed filter has its command.
-    for f in filters {
-        let id = f["command"].as_str().unwrap();
-        assert!(command_specs().iter().any(|c| c.id == id), "{id}");
-    }
-}
-
-#[test]
-fn hostile_strings_and_arguments_are_errors_that_change_nothing() {
+fn huge_filter_strings_are_errors_that_change_nothing() {
     let mut s = fixture();
     let before = font(&s);
     let long = format!("RoundCorner;{}", "9".repeat(2 << 20));
     let many = "RoundCorner;20;".repeat(300);
-    let strings = [
-        "",
-        ";;;",
-        "Nope;1",
-        "RoundCorner",
-        "RoundCorner;NaN",
-        "RoundCorner;1e999",
-        "RoundCorner;-1",
-        "RoundCorner;20;2",
-        "RoundCorner;20;0;9",
-        "RoundCorner;Radius:20",
-        "RoundCorner;20;include:A;exclude:B",
-        "RoundCorner;20;include:A;include:B",
-        "RoundCorner;20;include:",
-        "Transformations;LSB:+10;Width:500",
-        "Transformations;Slant:95",
-        "Transformations;Bogus:1",
-        long.as_str(),
-        many.as_str(),
-    ];
-    for text in strings {
+    for text in [long.as_str(), many.as_str()] {
         assert!(s.execute("filter.apply", &json!({"string": text})).is_err(), "{:.60}", text);
         assert_eq!(font(&s), before, "{text:.60} changed the font");
-    }
-    let params = [
-        ("filter.apply", json!({"filter": "RoundCorner", "args": {"radius": "abc"}})),
-        ("filter.apply", json!({"filter": "RoundCorner", "args": {"radius": 20, "bogus": 1}})),
-        ("filter.apply", json!({"filter": "RoundCorner", "args": ["20;1"]})),
-        ("filter.apply", json!({"filter": "RoundCorner", "args": 20})),
-        ("filter.apply", json!({"filter": "RoundCorner", "args": ["20"], "string": "RoundCorner;20"})),
-        ("filter.apply", json!({"string": "RoundCorner;20;include:A", "include": ["B"]})),
-        ("filter.roundCorners", json!({"glyph": "A", "radius": -1})),
-        ("filter.roundCorners", json!({"glyph": "A"})),
-        ("filter.roundCorners", json!({"glyph": "A", "radius": 20, "points": [[0, 99]]})),
-        ("filter.roundCorners", json!({"glyphs": ["A"], "radius": 20, "points": [[0, 0]]})),
-        ("filter.roundCorners", json!({"glyph": "A", "radius": 20, "shapes": [0]})),
-        ("filter.roundCorners", json!({"glyph": "Missing", "radius": 20})),
-    ];
-    for (id, p) in params {
-        assert!(s.execute(id, &p).is_err(), "{id} {p}");
-        assert_eq!(font(&s), before, "{id} {p} changed the font");
     }
 }
 

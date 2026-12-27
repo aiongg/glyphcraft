@@ -4,6 +4,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use glyphcraft_kit::times::timed;
 use glyphcraft_kit::{Cx, Ui, Value};
 
 thread_local! {
@@ -67,7 +68,7 @@ impl Asked {
             slot.asked = Some(key.clone());
             let (cell, params) = (Rc::clone(&self.0), params.clone());
             cx.work(move |session, _, _| {
-                let answer = session.query(command, &params);
+                let answer = timed(command, || session.query(command, &params));
                 let mut slot = cell.borrow_mut();
                 // A second question may have been asked in the same frame.
                 if slot.asked.as_ref() == Some(&key) {

@@ -75,7 +75,7 @@ rows = [
   { label = "Search", key = "⌘F", at = "glyphs", serves = ["10.1.2", "4.3.2"], note = "name, character, Unicode, reading or note; options: *Name*, *Unicode*, *Note*, *Match Case*, *Regular Expression*" },
   { label = "All", serves = ["10.1.1"] },
   { label = "Categories", serves = ["10.1.1"], note = "letters, figures, punctuation, symbols, marks, with their groups" },
-  { label = "Languages", serves = ["10.1.5"], note = "each set with *have/of*; **+** opens Add Languages" },
+  { label = "Glyph Sets", serves = ["10.1.5"], note = "scripts, languages, character sets and blocks, each with *have/of*; **+** opens Add Glyph Sets. *(ours: the list holds more than languages)*" },
   { label = "Components", serves = ["5.2.6"], note = "shapes, serifs, stroke ends, brushes; parts of characters" },
   { label = "Order", level = 1, serves = ["5.2.6"], note = "*Most Useful First* or *Name*; the first counts the glyphs that need the component, drawn or not" },
   { label = "Filters", serves = ["10.2.3", "10.2.4", "6.1.6", "9.2.3", "10.2.8"], note = "from the app: *Unspaced*, *Incompatible* and *To Review* with the number of glyphs, *Changed*; below them your own" },

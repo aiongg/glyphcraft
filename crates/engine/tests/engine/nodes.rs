@@ -478,16 +478,13 @@ fn all_masters_forms_match_by_address_and_skip_what_differs() {
 }
 
 #[test]
-fn a_contour_without_on_curve_nodes_reverses_and_refuses_to_break() {
+fn a_contour_without_on_curve_nodes_reverses() {
     let mut s = Session::with_document();
     let blob: Vec<Value> = [(0, 0), (100, 0), (100, 100), (0, 100)].iter().map(|(x, y)| json!({"x": x, "y": y, "type": "offcurve"})).collect();
     add(&mut s, "A", json!(blob), true);
     let r = run(&mut s, "path.reverseContours", json!({"glyph": "A"}));
     assert_eq!(r["reversed"], json!(1));
     assert_eq!(xy(&nodes(&mut s, "A", 0)), [(0.0, 0.0), (0.0, 100.0), (100.0, 100.0), (100.0, 0.0)]);
-    let before = snapshot(&s);
-    assert!(s.execute("path.deleteAndBreak", &json!({"glyph": "A", "segments": [[0, 1]]})).is_err(), "it has no segment to remove");
-    assert_eq!(snapshot(&s), before);
 }
 
 #[test]

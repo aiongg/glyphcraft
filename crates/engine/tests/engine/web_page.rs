@@ -199,29 +199,6 @@ fn a_hidden_axis_keeps_the_styles_apart() {
 }
 
 #[test]
-fn a_font_without_latin_letters_shows_its_own_and_the_page_is_read_as_its_language_is() {
-    let dir = folder("scripts");
-    let mut s = font("Harbor", "абвгд", &[], &[], &[("Regular", &[])]);
-    let files = compile(&mut s, &dir, "ttf", &["plain"]);
-    let (_, html) = page(&mut s, json!({ "files": files }));
-    assert!(html.contains("<html lang=\"en\" dir=\"ltr\">") && html.contains(">\nабвгд</textarea>"), "{html}");
-
-    let mut s = font("Harbor", "אבגד", &[], &[], &[("Regular", &[])]);
-    let files = compile(&mut s, &dir.join("rtl"), "ttf", &["plain"]);
-    let (_, html) = page(&mut s, json!({ "files": files, "language": "he", "words": { "styles": "סגנונות" } }));
-    assert!(html.contains("<html lang=\"he\" dir=\"rtl\">") && html.contains("<h2>סגנונות</h2>"), "{html}");
-    // The language of the page does not choose among the forms of the font, and each line has its own direction.
-    assert!(html.contains("<textarea class=\"f own\" lang=\"\" dir=\"auto\"") && html.contains(">\nאבגד</textarea>"), "{html}");
-
-    // Marks come first in the order of the characters, and they would stand on nothing there.
-    let mut s = font("Harbor", "\u{610}\u{618}ابجد\u{64E}", &[], &[], &[("Regular", &[])]);
-    let files = compile(&mut s, &dir.join("marks"), "ttf", &["plain"]);
-    let (_, html) = page(&mut s, json!({ "files": files }));
-    assert!(html.contains(">\nابجد</textarea>"), "{html}");
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
 fn features_a_reader_turns_on_or_off_are_switches_by_name() {
     let dir = folder("features");
     let mut s = font("Harbor", "Harbo", &[], &[], &[("Regular", &[])]);

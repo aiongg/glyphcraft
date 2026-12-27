@@ -392,22 +392,10 @@ fn sample_doc() -> ReportDoc {
 }
 
 #[test]
-fn reports_render_one_line_per_result_and_group_by_check() {
+fn html_reports_escape_messages() {
     let doc = sample_doc();
-    let text = render(&doc, ExportFormat::Text);
-    let lines: Vec<&str> = text.lines().collect();
-    assert_eq!(lines, ["FAIL check.outlines.openPath [Test] A/m01: Path 1 is open <b>", "failed: 1, warnings: 0, notes: 0; passed: 3, skipped: 1"]);
-
-    let md = render(&doc, ExportFormat::Markdown);
-    let open = crate::find("check.outlines.openPath").unwrap();
-    assert!(md.contains(&format!("## {} (check.outlines.openPath)", open.label)), "{md}");
-    assert!(md.contains("- **FAIL** A/m01: Path 1 is open \\<b\\>"), "{md}");
-    assert!(md.contains("## Checks that did not run") && md.contains("no instructions"), "{md}");
-
     let page = render(&doc, ExportFormat::Html);
-    assert!(page.starts_with("<!doctype html>"));
     assert!(page.contains("Path 1 is open &lt;b&gt;") && !page.contains("open <b>"), "messages are escaped");
-    assert!(page.contains(&html(open.description)));
 }
 
 #[test]

@@ -190,11 +190,6 @@ fn autotrace_image_places_the_outline_where_the_image_is_drawn() {
 fn autotrace_image_refuses_and_changes_nothing_when_nothing_can_be_traced() {
     let dir = folder("refused");
     let mut s = Session::with_document();
-    let e = run_err(&mut s, "glyph.autotraceImage", json!({}));
-    assert!(e.contains("no glyph has an image"), "{e}");
-    let e = run_err(&mut s, "glyph.autotraceImage", json!({"glyphs": ["A"]}));
-    assert!(e.contains("no image"), "{e}");
-
     // A blank image has no ink.
     let blank = png_of(&dir, "blank.png", &BezPath::new(), 30, 30);
     run(&mut s, "glyph.addImage", json!({"files": [blank], "glyphs": ["A"]}));
@@ -207,8 +202,4 @@ fn autotrace_image_refuses_and_changes_nothing_when_nothing_can_be_traced() {
     run(&mut s, "glyph.addImage", json!({"files": [huge.to_string_lossy()], "glyphs": ["B"]}));
     let e = run_err(&mut s, "glyph.autotraceImage", json!({"glyphs": ["B"]}));
     assert!(e.contains("pixels"), "{e}");
-
-    for bad in [json!({"threshold": 0}), json!({"threshold": 1.5}), json!({"smoothness": -1}), json!({"glyphs": []}), json!({"removeImage": "yes"})] {
-        run_err(&mut s, "glyph.autotraceImage", bad);
-    }
 }

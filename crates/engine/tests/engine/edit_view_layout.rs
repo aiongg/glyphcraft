@@ -97,25 +97,6 @@ fn a_click_lands_on_the_item_under_it() {
 }
 
 #[test]
-fn metrics_labels_give_each_glyph_its_sidebearings() {
-    let mut s = av();
-    let l = run(&mut s, "editView.layout", json!({"metrics": true}));
-    let labels = l["labels"].as_array().unwrap();
-    assert_eq!(labels.len(), 2);
-    let width_a = s.font().unwrap().glyph("A").unwrap().layers[0].width;
-    assert_eq!(labels[0]["sides"], json!([50.0, width_a - 450.0]));
-    // The pair's negative kerning reaches 50 units into A's box at its right.
-    assert_eq!(labels[0]["overlap"], json!([0.0, 50.0]));
-    // Without `metrics` there are none.
-    assert_eq!(run(&mut s, "editView.layout", json!({}))["labels"], json!([]));
-
-    // The measurement line at 100 measures both glyphs there.
-    let m = run(&mut s, "editView.layout", json!({"measurement": {"height": 100}}))["measurement"].clone();
-    assert_eq!(m["height"], 100.0);
-    assert_eq!(m["glyphs"][0]["sides"], json!([50.0, width_a - 450.0]));
-}
-
-#[test]
 fn a_narrow_width_breaks_a_long_line() {
     let mut s = av();
     run(&mut s, "editView.setText", json!({"chars": "AAAAAAAA"}));

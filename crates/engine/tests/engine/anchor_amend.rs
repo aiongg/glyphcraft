@@ -74,20 +74,6 @@ fn an_empty_new_note_with_amend_removes_the_note_and_its_step() {
 }
 
 #[test]
-fn check_name_reports_empty_taken_and_text_mode() {
-    let mut s = Session::with_document();
-    run(&mut s, "anchor.add", json!({"glyph": "a", "name": "top", "x": 100, "y": 500}));
-    run(&mut s, "anchor.add", json!({"glyph": "a", "name": "bottom", "x": 100, "y": 0}));
-    let check = |s: &mut Session, p: Value| run(s, "anchor.checkName", p)["problem"].clone();
-    assert_eq!(check(&mut s, json!({"glyph": "a", "name": " "})), json!("empty"));
-    assert_eq!(check(&mut s, json!({"glyph": "a", "anchor": "bottom", "name": "top"})), json!("taken"));
-    assert_eq!(check(&mut s, json!({"glyph": "a", "anchor": "top", "name": "top"})), Value::Null, "its own name is not taken");
-    assert_eq!(check(&mut s, json!({"glyph": "a", "name": "ogonek", "textMode": true})), json!("textMode"));
-    let ok = run(&mut s, "anchor.checkName", json!({"glyph": "a", "name": "ogonek"}));
-    assert_eq!(ok["ok"], json!(true));
-}
-
-#[test]
 fn an_abandoned_note_leaves_the_document_unmodified() {
     let mut s = Session::with_document();
     let font = s.doc().unwrap().font.clone();

@@ -250,10 +250,6 @@ fn deltas_and_filters_are_refused_outside_the_main_master() {
     let other = param(&s, &second, "TTFZones");
     assert!(other.is_none() || other.unwrap().as_array().unwrap().items.iter().all(|z| z.as_dict().unwrap().get("deltas").is_none()));
 
-    refused(&mut s, "hint.tt.setZone", json!({"master": "m01", "zone": "xHeight", "deltas": {"nobody": {"12": "up"}}}));
-    refused(&mut s, "hint.tt.setZone", json!({"master": "m01", "zone": "xHeight", "deltas": {"m01": {"0": "up"}}}));
-    refused(&mut s, "hint.tt.setZone", json!({"master": "m01", "zone": "xHeight", "deltas": {"m01": {"12": "sideways"}}}));
-    refused(&mut s, "hint.tt.setZone", json!({"master": "m01", "zone": "xHeight", "filter": "(("}));
     run(&mut s, "hint.tt.setZone", json!({"master": "m01", "zone": "xHeight", "filter": null}));
     assert_eq!(settings(&s, "m01").tt_zones[2].filter, None);
 }

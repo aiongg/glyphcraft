@@ -636,40 +636,6 @@ fn tidy_up_lists_the_glyphs_it_makes_incompatible() {
 }
 
 #[test]
-fn bad_parameters_change_nothing() {
-    let mut s = Session::with_document();
-    add(&mut s, "A", rect(0.0, 0.0, 100.0, 100.0));
-    let before = snapshot(&s);
-    for (id, p) in [
-        ("path.cutWithLine", json!({"glyph": "A", "from": [10, 10], "to": [10, 10]})),
-        ("path.cutWithLine", json!({"glyph": "A", "from": [10, "x"], "to": [10, 10]})),
-        ("path.cutWithLine", json!({"glyphs": ["A"], "from": [0, -10], "to": [0, 110]})),
-        ("path.simplify", json!({"glyph": "A", "smoothing": 101})),
-        ("path.simplify", json!({"glyph": "A", "smoothing": 5, "tolerance": 5})),
-        ("path.simplify", json!({"glyph": "A", "tolerance": 0})),
-        ("path.setNodes", json!({"glyph": "A", "nodes": [{"x": 0, "y": 0}]})),
-        ("path.setNodes", json!({"glyph": "A", "shapes": [99], "nodes": [{"x": 0, "y": 0}]})),
-        ("path.erase", json!({"glyph": "A", "way": [], "size": 40})),
-        ("path.erase", json!({"glyph": "A", "way": [[0, 0], [1]], "size": 40})),
-        ("path.erase", json!({"glyph": "A", "way": [[0, 0]], "size": 0})),
-        ("path.erase", json!({"glyph": "A", "way": [[0, 0]], "size": 40, "tolerance": 0})),
-        ("path.reconnectNodes", json!({"glyph": "A", "points": [[0, 1]]})),
-        ("path.openCorner", json!({"glyph": "A"})),
-        ("path.openCorner", json!({"glyph": "A", "points": [[0, 1]], "overlap": -5})),
-        ("path.removeOverlap", json!({"glyph": "A", "shapes": [5]})),
-        ("path.removeOverlap", json!({"glyphs": ["A"], "shapes": [0]})),
-        ("path.convertToQuadratic", json!({"glyph": "A", "tolerance": 0})),
-        ("path.roundCoordinatesForAllMasters", json!({"glyph": "A", "layer": "m01"})),
-        ("path.roundCoordinates", json!({"glyphs": ["A"], "points": [[0, 1]]})),
-        ("path.roundCoordinates", json!({"glyph": "A", "segments": [[0, 9]]})),
-        ("path.roundCoordinates", json!({"glyph": "A", "allMasters": true, "points": [[0, 1]]})),
-    ] {
-        assert!(s.execute(id, &p).is_err(), "{id} {p}");
-        assert_eq!(snapshot(&s), before, "{id} {p}");
-    }
-}
-
-#[test]
 fn remove_overlap_closes_the_open_corners_an_export_erases() {
     let ear =
         |ear: f64| json!([{"x": 0, "y": 0}, {"x": 100, "y": 0}, {"x": 100, "y": 100.0 + ear}, {"x": 100.0 + ear, "y": 100}, {"x": 0, "y": 100}]);

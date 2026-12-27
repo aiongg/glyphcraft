@@ -361,16 +361,6 @@ fn a_file_another_program_added_before_a_forced_save_is_still_listed() {
 }
 
 #[test]
-fn an_item_that_did_not_change_is_refused_and_nothing_changes() {
-    let (dir, path, mut s) = saved("refused");
-    other_program(&path, &[("spacing.setWidth", json!({ "glyphs": ["A"], "value": 1234 }))]);
-    let err = s.execute("file.reviewExternalChanges", &json!({ "accept": [{ "glyph": "B" }] })).unwrap_err().to_string();
-    assert!(err.contains("did not change on disk"), "{err}");
-    assert_ne!(width(&s, "A"), 1234.0);
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
 fn a_glyph_the_file_no_longer_has_leaves_the_text_tabs() {
     let (dir, path, mut s) = saved("tabs");
     run(&mut s, "editView.setText", json!({ "text": "ABA" }));

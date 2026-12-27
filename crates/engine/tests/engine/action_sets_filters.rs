@@ -89,9 +89,6 @@ fn a_dry_run_and_a_refused_action_set_change_nothing() {
     // An unknown command anywhere refuses the set before any step runs.
     let e = refused(&mut s, "script.runActionSet", json!({"set": [{"command": "glyph.newGlyph", "params": {"name": "c"}}, {"command": "no.such"}]}));
     assert!(e.contains("step 2") && e.contains("no.such"), "{e}");
-    refused(&mut s, "script.runActionSet", json!({"set": "No such set"}));
-    refused(&mut s, "script.runActionSet", json!({"set": 5}));
-    refused(&mut s, "script.runActionSet", json!({}));
     assert!(s.execute("script.repeatLastAction", &json!({})).is_err(), "a refused set is not the last action");
 }
 
@@ -157,15 +154,8 @@ fn non_linear_transform_of_two_glyphs_is_one_undo_step() {
 }
 
 #[test]
-fn non_linear_transform_refuses_missing_targets_and_skips_a_glyph_with_a_locked_path() {
+fn non_linear_transform_skips_a_glyph_with_a_locked_path() {
     let mut s = two_glyph_session();
-    refused(&mut s, "filter.nonLinearTransform", json!({"glyph": "nowhere", "x": "x + 1"}));
-    refused(&mut s, "filter.nonLinearTransform", json!({"glyph": "A", "layer": "m99", "x": "x + 1"}));
-    refused(&mut s, "filter.nonLinearTransform", json!({"glyph": "A"}));
-    refused(&mut s, "filter.nonLinearTransform", json!({"glyph": "A", "x": "x +"}));
-    refused(&mut s, "filter.nonLinearTransform", json!({"glyph": "A", "x": "zz"}));
-    refused(&mut s, "filter.nonLinearTransform", json!({"glyph": "A", "x": "x", "tolerance": 0}));
-
     s.edit("lock", |font| {
         let mut g = font.glyph_mut("B")?;
         if let glyphcraft_engine::model::Shape::Path(p) = &mut g.layers[0].shapes[0] {

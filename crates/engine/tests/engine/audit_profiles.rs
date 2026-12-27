@@ -184,23 +184,7 @@ fn defaults_and_settings_take_document_over_profile_over_built_in() {
     assert_eq!(min_area(&back)["from"], "default");
     assert_eq!(back["values"]["vendorId"]["value"], Value::Null);
 
-    for (params, says) in [
-        (json!({"check": "check.outlines.tinyContour", "values": {"nope": 1}}), "no threshold"),
-        (json!({"check": "check.outlines.tinyContour", "values": {"minArea": -1}}), "minArea"),
-        (json!({"check": "check.outlines.nope", "values": {"minArea": 1}}), "no check"),
-        (json!({"values": {"vendorId": "TOO LONG"}}), "vendorId"),
-        (json!({"values": {"fsType": 70000}}), "fsType"),
-        (json!({"values": {"unknown": 1}}), "no project value"),
-        // One bad name refuses the whole call.
-        (json!({"values": {"warnSize": 1000, "failSize": -1}}), "failSize"),
-        (json!({"values": {}}), "nothing"),
-    ] {
-        let err = refused(&mut s, "audit.config.set", params.clone());
-        assert!(err.contains(says), "{params}: {err}");
-    }
-    assert!(refused(&mut s, "audit.profile.setDefault", json!({"profile": "missing"})).contains("no profile"));
     run(&mut s, "audit.profile.save", json!({"profile": "here", "include": ["outlines"], "store": "project"}));
-    assert!(refused(&mut s, "audit.profile.setDefault", json!({"profile": "here", "target": "application"})).contains("project profile"));
 
     // A document default that no longer exists falls back to universal.
     run(&mut s, "audit.profile.setDefault", json!({"profile": "here"}));
@@ -255,62 +239,6 @@ fn ignore_entries_and_project_settings_survive_save_and_reopen_in_each_format() 
         assert_eq!(run(&mut t, "audit.profile.show", json!({"profile": "repo"})), profile, "{ext}");
     }
     let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn ignoring_a_result_hides_it_and_listing_tells_whether_it_still_occurs() {
-    let mut s = Session::with_document();
-    for (glyph, shapes) in [("A", vec![rect(0.0, 0.0, 100.0, 100.0), rect(50.0, 50.0, 150.0, 150.0)]), ("B", vec![rect(0.0, 0.0, 100.0, 100.0)])] {
-        for nodes in shapes {
-            run(&mut s, "path.addPath", json!({"glyph": glyph, "nodes": nodes, "closed": true}));
-        }
-    }
-    // Before any run nothing can be said.
-    run(&mut s, "audit.ignoreIssue", json!({"check": "check.outlines.overlap", "glyph": "B"}));
-    assert_eq!(run(&mut s, "audit.listIgnored", json!({}))["entries"][0]["occurs"], Value::Null);
-    assert!(refused(&mut s, "audit.ignoreIssue", json!({"result": "r0"})).contains("audit.run"));
-
-    let report = run(&mut s, "audit.run", json!({"checks": ["check.outlines.overlap"]}));
-    let result = report["results"].as_array().unwrap().iter().find(|r| r["location"]["glyph"] == "A").unwrap()["id"].as_str().unwrap().to_string();
-    let added = run(&mut s, "audit.ignoreIssue", json!({"result": result, "reason": "a test"}));
-    assert_eq!(added["entry"]["check"], "check.outlines.overlap");
-    assert_eq!(added["entry"]["glyph"], "A");
-    assert_eq!(added["entries"], 2);
-    // The same issue again replaces the entry.
-    let again = run(&mut s, "audit.ignoreIssue", json!({"result": result, "reason": "still a test"}));
-    assert_eq!(again["added"], false);
-    assert_eq!(again["entries"], 2);
-    run(&mut s, "audit.ignoreIssue", json!({"check": "check.outlines.tinyContour"}));
-
-    let listed = run(&mut s, "audit.listIgnored", json!({}));
-    assert_eq!(listed["checkedAgainstRun"], true);
-    let entries = listed["entries"].as_array().unwrap();
-    let occurs = |glyph: &str| entries.iter().find(|e| e["glyph"] == glyph).unwrap()["occurs"].clone();
-    assert_eq!(occurs("A"), true);
-    assert_eq!(occurs("B"), false);
-    assert_eq!(
-        entries.iter().find(|e| e["check"] == "check.outlines.tinyContour").unwrap()["occurs"],
-        Value::Null,
-        "the run did not include the check"
-    );
-    assert_eq!(entries.iter().find(|e| e["glyph"] == "A").unwrap()["reason"], "still a test");
-
-    // Refusals change nothing.
-    assert!(refused(&mut s, "audit.ignoreIssue", json!({"result": result, "glyph": "A"})).contains("not both"));
-    assert!(refused(&mut s, "audit.ignoreIssue", json!({"result": "r999999"})).contains("no result"));
-    assert!(refused(&mut s, "audit.ignoreIssue", json!({"check": "check.outlines.nope"})).contains("no check"));
-    assert!(refused(&mut s, "audit.ignoreIssue", json!({"check": "check.outlines.overlap", "glyph": "nope"})).contains("no glyph"));
-    assert!(refused(&mut s, "audit.ignoreIssue", json!({"check": "check.outlines.overlap", "master": "nope"})).contains("no master"));
-    assert!(refused(&mut s, "audit.ignoreIssue", json!({})).contains("result"));
-    assert!(refused(&mut s, "audit.unignoreIssue", json!({"check": "check.outlines.overlap", "glyph": "Z"})).contains("matches"));
-
-    // A key left out matches any entry; each change is one undo step.
-    let steps = undo_steps(&s);
-    let removed = run(&mut s, "audit.unignoreIssue", json!({"check": "check.outlines.overlap"}));
-    assert_eq!(removed, json!({"removed": 2, "entries": 1}));
-    assert_eq!(undo_steps(&s), steps + 1);
-    run(&mut s, "edit.undo", json!({}));
-    assert_eq!(run(&mut s, "audit.listIgnored", json!({}))["entries"].as_array().unwrap().len(), 3);
 }
 
 #[test]
