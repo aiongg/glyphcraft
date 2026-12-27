@@ -242,7 +242,7 @@
 "12.2.7" = { engine = "n/a", window = "mostly", old_window = "none", missing = "Copy Report and Open Issue Page not tried" }
 "12.2.8" = { engine = "complete", window = "none", old_window = "mostly" }
 "12.2.9" = { engine = "n/a", window = "none", old_window = "none" }
-"12.2.10" = { engine = "complete", window = "none", missing = "Larger: Settings has no fields for the three yet; the window follows them" }
+"12.2.10" = { engine = "complete", window = "complete" }
 "13.1.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Larger: no check of the family name online" }
 "13.1.2" = { engine = "complete", window = "partial", old_window = "partial", missing = "Window: colored marks beside the spot; the sentence under the pointer and the click not tried; an open end the Pen just made is marked too" }
 "13.1.3" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Larger: the faulty nodes are not selected when the glyph opens" }
@@ -261,7 +261,7 @@
 "14.1.5" = { engine = "partial", window = "mostly", old_window = "mostly" }
 "14.1.6" = { engine = "complete", window = "complete", old_window = "mostly" }
 "14.1.7" = { engine = "mostly", window = "complete", old_window = "mostly", missing = "Importing several files replaces shapes unless you say otherwise" }
-"14.1.8" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Window: import tried with one file of metrics; a text file, only the selected letters and the export not tried" }
+"14.1.8" = { engine = "mostly", window = "mostly", old_window = "partial", missing = "Window: Export in the page Metrics not tried" }
 "14.2.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "The check before the export doesn't name two styles that get one file name. Window: no button that shows the files" }
 "14.2.2" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "One Autohint switch is not offered for the variable font" }
 "14.2.3" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Export Without It and Update not tried; useless settings not named" }
@@ -297,7 +297,7 @@
 "17.2.1" = { engine = "mostly", window = "none", old_window = "mostly", missing = "After switching off, agents are told the app is not running" }
 "17.2.2" = { engine = "complete", window = "n/a", old_window = "n/a" }
 "17.2.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Repairs need run with command ids, no command of their own" }
-"18.1" = { window = "partial", missing = "Accents of an anchor and gradient handles built, not tried; no stroke middle line" }
+"18.1" = { window = "partial", missing = "Accents of a selected anchor stand at the origin of the letter; no stroke middle line" }
 "18.2" = { window = "mostly", missing = "Sidebar: Components and the app's own filters; review ring; dialogs it opens" }
 "19.1.1" = { window = "mostly", missing = "Never tried on Windows" }
 "19.1.2" = { window = "complete" }
@@ -444,13 +444,13 @@
 "23.8.2" = { window = "none" }
 "23.8.3" = { window = "partial", missing = "Works after going back to a version and after an import; most steps don’t use it yet" }
 "23.8.4" = { window = "none" }
-"24.1" = { window = "mostly", missing = "A font without letters shows a page icon; not tried on a Mac" }
+"24.1" = { window = "complete" }
 "24.2" = { window = "complete" }
 "24.3" = { window = "mostly" }
 "24.4" = { window = "complete" }
 "24.5" = { window = "complete" }
-"24.6" = { window = "mostly", missing = "Several masters or exports in Font Info not tried" }
-"24.7" = { window = "partial", missing = "Red bar and one sentence over the letter; nothing in the preview strip" }
+"24.6" = { window = "complete" }
+"24.7" = { window = "mostly", missing = "The filter Incompatible counts 0 while glyphs have the red corner" }
 "24.8" = { window = "none" }
 "24.9" = { window = "complete" }
 "24.10" = { window = "complete" }
