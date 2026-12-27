@@ -11,7 +11,7 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
 - **CTRL.1 (agents in the open window): written on branch `agents-window`, not built or tested yet.** Settings › AI Agents
   (`crates/ui/src/dialogs/prefs/agents.rs`), the link to the suite's server (`crates/ui/src/control/agents.rs`, `calls.rs`), the
   settings both programs read (`crates/host/src/agents.rs`), the command line's routes (`apps/glyphcraft-cli/src/agents.rs`,
-  `crates/mcp/src/window.rs`), and texts that are only typed (`crates/engine/src/held_texts.rs`). It goes in together with
+  `crates/mcp/src/window.rs`), and texts that are only typed (`crates/engine-base/src/held_texts.rs`). It goes in together with
   the rule that a confined request learns nothing of files outside its folders. To try: the macOS package with
   `glyphcraft-cli` inside the app.
 - **Packaging (REL.1): prepared, no release made.** `packaging/` has scripts for macOS, Windows, Linux, Flatpak and
@@ -20,29 +20,29 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
   nothing outside `storytold` and has never run. The version is
   0.1.0-alpha.1. The window's id is `ai.storyteller.glyphcraft`, files opened from the Finder reach the app, and a release
   build for Windows opens no console window; the last two are not tried on their platforms.
-- **LIG.1 (Make Ligature): engine and window.** `crates/engine/src/cmd/ligature.rs`, `crates/ui/src/places/edit/ligature.rs` and
+- **LIG.1 (Make Ligature): engine and window.** `crates/engine-features/src/cmd/ligature.rs`, `crates/ui/src/places/edit/ligature.rs` and
   `places/properties/ligature.rs`; how it behaves is in `docs/spec/12-feature-code.md` and `docs/ui-canvas.md` › Ligatures. Not done:
   caret positions.
 - **ALT.1 (Make Alternate in the line): written, not built or tested yet.** `crates/ui/src/places/edit/alternate.rs`,
   `places/properties/alternate.rs` and the query `glyph.alternate`; `docs/ui-canvas.md` › Alternates. Not done: moving a form to
   another set.
 - **WEB.1 (a page to try the exported fonts in a browser): works in the app, Chromium and Firefox.** `crates/proof/src/web_page.rs`,
-  `file.exportWebPage` (`crates/engine/src/cmd/web_page.rs`) and the option "Test page for the web" in Export;
+  `file.exportWebPage` (`crates/engine-export/src/cmd/web_page.rs`) and the option "Test page for the web" in Export;
   `docs/ui-places.md` › The test page of an export. To try: Safari with fonts from the disk, the list for more than nine
   styles, the text field that grows.
 - **ENG.1 (one shape in many glyphs): engine part done.** `glyph.shapePlaces` and `glyph.addShape`
-  (`crates/engine/src/cmd/shape_places.rs`, `add_shape.rs`, on `crates/pathops/src/stem_ends.rs`). Not done: the window, and
+  (`crates/engine-drawing/src/cmd/shape_places.rs`, `add_shape.rs`, on `crates/pathops/src/stem_ends.rs`). Not done: the window, and
   mirroring a corner glyph that is drawn for the right foot (the fitting in
   `crates/model/src/corner.rs` would cut the stem at the wrong place, so both commands refuse it there).
 - **ENG.2 (a shared shape made of what is drawn): on branch `eng-make`, not built or tested yet.** `cornerComponent.fromSelection` and
-  `capComponent.fromSelection` (`crates/engine/src/cmd/make_shape.rs`, geometry in `drawn_shape.rs`), and
+  `capComponent.fromSelection` (`crates/engine-drawing/src/cmd/make_shape.rs`, geometry in `drawn_shape.rs`), and
   `glyph.componentFromSelection` (`make_component.rs`), which links equal drawings and gives an accent its name and anchors.
   `glyph.addShape` with `replace` exchanges a drawn serif for the shape (`replace_drawing.rs`), and
   `glyph.addMark` with `replace` a drawn accent for the mark (`mark_replace.rs`). Not done: a mirrored stroke end, which is not
   linked.
 - **SMOOTH.1 (super-smooth nodes between two curves): on branch `super-smooth`.** The mark is `NodeInfo::super_smooth`, the place
   is worked out in `crates/model/src/super_smooth.rs`. A path has three forms there: drawn, resolved (what everything that uses the
-  outline reads) and settled (for edits that keep the look). `crates/engine/src/cmd/keep_marks.rs` keeps the marks through path
+  outline reads) and settled (for edits that keep the look). `crates/engine-base/src/cmd/keep_marks.rs` keeps the marks through path
   operations. Limits: Reshape Segment is one pass, so the point can land slightly off the pointer beside a marked node; a component
   with fitted corners is decomposed to ordinary nodes; a handle length set on both sides of a marked node slides its handles along
   their line; the marks of a background are lost in an interpolated layer.
@@ -82,13 +82,13 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
   users of a part again for each glyph it changes; the
   note beside Automatic alignment in Properties speaks of masters, not of intermediate or alternate layers.
 - **Kerning groups of new glyphs: written, not compiled.** Every command that builds a glyph of others puts it in the kerning
-  groups of its parts (`crates/engine/src/base_groups.rs`, which holds the rule and its exceptions; `join` is the call).
+  groups of its parts (`crates/engine-base/src/base_groups.rs`, which holds the rule and its exceptions; `join` is the call).
   Generate in the sidebar builds a missing letter from its parts, as Add Glyphs does. Open: a
   glyph copied from another font in the comparison takes no groups; components added by hand give none; the reply of a
   command does not say which groups a glyph got. A letter added by Add Accent states no height of its own, so it exports with
   the default height.
 - **Files beside the font: one rule for everything that is kept.** Previews, colors, drawn fonts, compiled features and checks
-  are used only while the image, SVG and included files are as they were (`crates/engine/src/kept_files.rs`). Open:
+  are used only while the image, SVG and included files are as they were (`crates/engine-base/src/kept_files.rs`). Open:
   `font.glyphArtwork` with `since` does not notice a color file changed on disk; placed images are read again at each focus
   and with another document, so one the app itself replaces stays as it was on the canvas until then; a hidden window draws nothing, so what it wrote without a command
   counts once it is shown; with
@@ -96,7 +96,7 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
   only once the code changes or the font is compiled
   (`font.features.compile`), and a proof with layout tables is compiled each time.
 - **UI.22 (cheap edits in UFO and designspace fonts): built.** The warning about what the file cannot hold
-  (`crates/engine/src/cmd/format_warnings.rs`) is worked out from the glyphs and the kerning a command changed. In Newsreader
+  (`crates/engine-base/src/cmd/format_warnings.rs`) is worked out from the glyphs and the kerning a command changed. In Newsreader
   (designspace, 9 masters, release build) a one-glyph edit or a kerning pair takes 2 to 3 ms, against 320 to 390 ms for a
   comparison of the whole reports. Still about 270 to 290 ms there: an edit that does lose something (its warning is worded from the
   whole fonts) and an edit of font-level data (masters, global guides, font info), both through the trial save in
@@ -104,7 +104,7 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
   format; why is not looked into.
 - **UI.22 (opening keeps the source as it is): built.** `file.open` renames no glyph of a UFO or designspace and moves no
   component of any font. Where automatic alignment would change a composite, it is aligned horizontally only or not at all in the
-  document (`crates/engine/src/stated_placement.rs`), and a UFO gets that written only where opening it again would not
+  document (`crates/engine-base/src/stated_placement.rs`), and a UFO gets that written only where opening it again would not
   work it out. A save after one
   edit writes the glyph's files. The choices are guesses in the rows `open.appliesNamingScheme` and
   `open.alignsCompositeMetrics`.
@@ -665,7 +665,7 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
     `bySource` (ticked, the folder field shows a note and is no parameter).
 
 - **Where M3.24 and M3.33 stand.** Merged on `master` with `w-M3.39`, built and tested (X.integ135 to X.integ140).
-  - M3.24 (`crates/engine/src/cmd/transform.rs`): `LastPalette`, a session slot, holds the last Palette mirror, scale,
+  - M3.24 (`crates/engine-drawing/src/cmd/transform.rs`): `LastPalette`, a session slot, holds the last Palette mirror, scale,
     rotation or slant (targets, origin, linear map, the font before it, the revision after it). The next one on the
     same targets and origin whose map undoes it (product within 1e-9 of the identity), with the revision unchanged,
     puts each job's layer (and the master's global guides) back from that font (`undone_layers`, `restore`); inside
