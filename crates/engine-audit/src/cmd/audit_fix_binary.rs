@@ -33,7 +33,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Recalculate Table Fields",
             [],
             None,
-            "{font: path, face?: number|name, fields?: [\"table.field\"], values?: {\"table.field\": number|text}, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} recomputes fields derived from the font's other data and writes the font (default output: FONT.fixed.EXT). Without fields: glyf.bounds, head.bbox, CFF.FontBBox, hhea.advanceWidthMax, hhea.extents, OS/2.xAvgCharWidth, OS/2.charIndex, OS/2.ulUnicodeRange and OS/2.ulCodePageRange. By name also: sfntVersion, head.flags (force integer sizes when the font has instructions), hhea.caretSlope (from post.italicAngle), post.underlineThickness (5% of the em when 0), post.isFixedPitch, CFF.isFixedPitch and OS/2.panose (from the advances), OS/2.version (raised to 4), OS/2.fsSelection (USE_TYPO_METRICS, version 4), the ten OS/2 strikeout and script fields (their defaults), OS/2.usWeightClass (the wght default), gasp (one range for all sizes), prep (smart dropout control), maxp.counts (the maxp maxima of TrueType outlines, with the head box and flags bit 1) and vhea.extents (advanceHeightMax and the vertical side-bearing extents from vmtx); one field of a group (head.xMin) stands for the group. values writes fields as given, after the recomputed ones. Every other byte stays as it was → {output, changed: [{field, old, new}]}",
+            "{font: path, face?: number|name, fields?: [\"table.field\"], values?: {\"table.field\": number|text}, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} recomputes fields derived from the font's other data and writes the font (default output: FONT.fixed.EXT). `bounds` stands for the outer bounds, those the font has: glyf.bounds, head.bbox, CFF.FontBBox, hhea.advanceWidthMax, hhea.extents and vhea.extents. Without fields: glyf.bounds, head.bbox, CFF.FontBBox, hhea.advanceWidthMax, hhea.extents, OS/2.xAvgCharWidth, OS/2.charIndex, OS/2.ulUnicodeRange and OS/2.ulCodePageRange. By name also: sfntVersion, head.flags (force integer sizes when the font has instructions), hhea.caretSlope (from post.italicAngle), post.underlineThickness (5% of the em when 0), post.isFixedPitch, CFF.isFixedPitch and OS/2.panose (from the advances), OS/2.version (raised to 4), OS/2.fsSelection (USE_TYPO_METRICS, version 4), the ten OS/2 strikeout and script fields (their defaults), OS/2.usWeightClass (the wght default), gasp (one range for all sizes), prep (smart dropout control), maxp.counts (the maxp maxima of TrueType outlines, with the head box and flags bit 1) and vhea.extents (advanceHeightMax and the vertical side-bearing extents from vmtx); one field of a group (head.xMin) stands for the group. values writes fields as given, after the recomputed ones. Every other byte stays as it was → {output, changed: [{field, old, new}]}",
             always,
             tables_recalculate
         )
@@ -117,16 +117,20 @@ fn tables_err(e: glyphcraft_tables::TablesError) -> EngineError {
 fn tables_recalculate(_: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("tables.recalculate", v)?;
     let loaded = load(&p, "font", "face")?;
+    let mut named: Vec<&'static str> = Vec::new();
     let fields = match p.opt_strings("fields")? {
         None => None,
         Some(names) => {
             let mut out: Vec<&'static str> = Vec::new();
             for name in names {
+                if name == "bounds" {
+                    out.extend(audit_fix_recalc::BOUNDS_FIELDS);
+                    continue;
+                }
                 let field =
                     canonical(name).ok_or_else(|| p.bad(format!("`{name}` is not a field this command recomputes; give its value in `values`")))?;
-                if !out.contains(&field) {
-                    out.push(field);
-                }
+                out.push(field);
+                named.push(field);
             }
             Some(out)
         }
@@ -142,7 +146,7 @@ fn tables_recalculate(_: &mut Session, v: &Value) -> Result<Value> {
             values.push((name.clone(), value));
         }
     }
-    let (font, changed) = audit_fix_recalc::recalculate(&loaded.font, fields.as_deref(), &values)?;
+    let (font, changed) = audit_fix_recalc::recalculate(&loaded.font, fields.as_deref(), &named, &values)?;
     let output = write_font(&p, &loaded, &font, TableOrder::Keep, SUFFIX)?;
     Ok(json!({"output": output, "changed": changed}))
 }
