@@ -123,7 +123,7 @@
 "6.2.4" = { engine = "complete", window = "mostly", old_window = "complete" }
 "6.2.5" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: vertical and right-to-left pairs were not tried; with ⌥ in all masters is built, not tried" }
 "6.2.6" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Pairs of single letters are not measured" }
-"6.2.7" = { engine = "complete", window = "none", old_window = "mostly" }
+"6.2.7" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Waits for the panel Kerning: it doesn’t hand over the pairs selected in it yet" }
 "6.2.8" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: the question about pasted pairs with other values is built, not tried" }
 "6.2.9" = { engine = "complete", window = "none", old_window = "mostly" }
 "6.2.10" = { engine = "partial", window = "none", old_window = "partial", missing = "Only as feature code you write; lost when a Glyphs 4 file is exported" }
@@ -278,7 +278,7 @@
 "16.1.5" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No warning for other proportions; a missing picture is reported only at export" }
 "16.1.6" = { engine = "complete", window = "none", old_window = "complete" }
 "16.1.7" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Mismatch warnings can't be switched off" }
-"16.2.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "SVG colors are lost without a message; new icons are added, not replaced. Window: New Icon Set and one SVG file through Import work; dropping files not there" }
+"16.2.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "SVG colors are lost without a message; new icons are added, not replaced" }
 "16.2.2" = { engine = "partial", window = "none", old_window = "partial", missing = "Icons drawn with strokes are exported as an empty SVG; no colors" }
 "16.2.3" = { engine = "none", window = "none", old_window = "none", missing = "No SF Symbols template import or export" }
 
@@ -386,7 +386,7 @@
 "23.1.6" = { window = "mostly", missing = "A group of rules and several selected guides not tried" }
 "23.2.1" = { window = "complete" }
 "23.2.2" = { window = "partial", missing = "Asked only when adding: pasting adds a copy without asking" }
-"23.2.3" = { window = "mostly", missing = "Window: the sets for Taiwan, Hong Kong, China and Japan not tried" }
+"23.2.3" = { window = "complete" }
 "23.2.4" = { window = "complete" }
 "23.2.5" = { window = "complete" }
 "23.2.6" = { window = "complete" }
@@ -403,7 +403,7 @@
 "23.3.2" = { window = "mostly", missing = "Waits for the engine: a locked letter that is built from a selected one stops the whole change" }
 "23.3.3" = { window = "mostly", missing = "Waits for the engine: without a selection fraction bars are spaced like figures and lose their negative sides" }
 "23.3.4" = { window = "none" }
-"23.3.5" = { window = "none" }
+"23.3.5" = { window = "mostly", missing = "Waits for the panel Kerning: it doesn’t hand over the pairs selected in it yet" }
 "23.3.6" = { window = "none" }
 "23.3.7" = { window = "none" }
 "23.3.8" = { window = "none" }
