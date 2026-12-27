@@ -1,9 +1,9 @@
-//! The rules of a smart filter as the lines of a list, and what a rule can ask for.
+//! The rules as the lines of a list, and what a rule can ask for.
 //!
 //! What the engine has no property for but its typed conditions know, such as the width, is kept as a typed condition and
 //! read back from one ([`Reads`]).
 
-use glyphcraft_glyphquery::{GroupKind, MAX_GROUP_DEPTH, MAX_RULES, Property, Rule, RuleNode, RuleOp, RuleTree, RuleValue};
+use glyphcraft_glyphquery::{GroupKind, MAX_GROUP_DEPTH, MAX_RULES, Property, QueryError, Rule, RuleNode, RuleOp, RuleTree, RuleValue};
 
 /// What a rule asks for, in the words of the feature list.
 pub struct About {
@@ -32,8 +32,8 @@ const fn holds(name: &'static str, yes: &'static str, no: &'static str) -> About
     About { name, reads: Reads::Holds(yes, no) }
 }
 
-/// In the order of 10.2.4: the glyph, counts, what it has, the masters, spacing, hints, and a condition of one's own.
-pub const ABOUT: &[About] = &[
+/// What a smart filter can ask for, in the order of 10.2.4: the glyph, counts, what it has, the masters, spacing, hints, and a condition of one's own.
+pub const EVERYTHING: &[About] = &[
     is("Name", Property::GlyphName),
     is("Tags", Property::Tags),
     is("Script", Property::Script),
@@ -68,6 +68,15 @@ pub const ABOUT: &[About] = &[
     is("Has Hints", Property::HasHints),
     is("Has PostScript Hints", Property::HasPostScriptHints),
     is("Has TrueType Hints", Property::HasTrueTypeHints),
+    is("Typed Condition", Property::Custom),
+];
+
+/// What decides which letters show a guide or an extra metric line.
+pub const SCOPE: &[About] = &[
+    is("Category", Property::Category),
+    is("Script", Property::Script),
+    is("Case", Property::Case),
+    is("Name", Property::GlyphName),
     is("Typed Condition", Property::Custom),
 ];
 
@@ -149,9 +158,9 @@ impl Reads {
     }
 }
 
-/// The place in [`ABOUT`] of what `rule` asks for. A typed condition comes last, after those that are read from one.
-pub fn about(rule: &Rule) -> usize {
-    ABOUT.iter().position(|about| about.reads.has(rule)).unwrap_or(ABOUT.len().saturating_sub(1))
+/// The place in `offered` of what `rule` asks for. A typed condition comes last, after those that are read from one.
+pub fn about(offered: &[About], rule: &Rule) -> usize {
+    offered.iter().position(|about| about.reads.has(rule)).unwrap_or(offered.len().saturating_sub(1))
 }
 
 #[derive(Clone, PartialEq)]
@@ -170,8 +179,12 @@ pub struct Line {
     pub what: What,
 }
 
-/// The rules of a filter, line by line.
+/// The rules, line by line.
 pub struct Lines {
+    /// What a rule can ask for; a typed condition is the last of them.
+    pub offered: &'static [About],
+    /// Whether all of the rules can go.
+    pub may_be_empty: bool,
     /// How the rules outside of any group are joined.
     pub join: GroupKind,
     pub lines: Vec<Line>,
@@ -180,17 +193,40 @@ pub struct Lines {
 
 impl Default for Lines {
     fn default() -> Lines {
-        let mut lines = Lines { join: GroupKind::All, lines: Vec::new(), next: 0 };
+        let mut lines = Lines::none(EVERYTHING);
         lines.add_rule(None);
         lines
     }
 }
 
 impl Lines {
+    fn none(offered: &'static [About]) -> Lines {
+        Lines { offered, may_be_empty: false, join: GroupKind::All, lines: Vec::new(), next: 0 }
+    }
+
+    /// The rules of a smart filter.
     pub fn of(tree: &RuleTree) -> Lines {
-        let mut lines = Lines { join: tree.kind, lines: Vec::new(), next: 0 };
+        let mut lines = Lines { join: tree.kind, ..Lines::none(EVERYTHING) };
         lines.take(tree, 0);
         lines
+    }
+
+    /// The rules that say which letters show something, from the condition the font keeps; without one there are none.
+    /// What [`SCOPE`] doesn't offer is a typed condition.
+    pub fn of_scope(condition: &str) -> Lines {
+        let condition = condition.trim();
+        let mut lines = Lines { may_be_empty: true, ..Lines::none(SCOPE) };
+        if !condition.is_empty() {
+            let tree = super::read::tree(condition);
+            lines.join = tree.kind;
+            lines.take(&tree, 0);
+        }
+        lines
+    }
+
+    /// The condition the font keeps for these rules; empty without any.
+    pub fn condition(&self) -> Result<String, QueryError> {
+        if self.lines.is_empty() { Ok(String::new()) } else { self.tree().compile().map(|expr| expr.to_string()) }
     }
 
     /// Goes no deeper than a tree of the engine is.
@@ -220,7 +256,7 @@ impl Lines {
         RuleTree { kind: self.join, rules: nodes(&mut lines, 0) }
     }
 
-    /// Where the lines of the group at `at` end, and how deep they are; `None` is the filter itself.
+    /// Where the lines of the group at `at` end, and how deep they are; `None` is the list itself.
     fn inside(&self, at: Option<usize>) -> (usize, usize) {
         let Some((at, group)) = at.and_then(|at| Some((at, self.lines.get(at)?))) else { return (self.lines.len(), 0) };
         let first = at.saturating_add(1);
@@ -234,7 +270,7 @@ impl Lines {
     }
 
     pub fn takes_group(&self, at: Option<usize>) -> bool {
-        // The filter itself is the first group.
+        // The list itself is the first group.
         self.lines.len().saturating_add(1) < MAX_RULES && self.inside(at).1.saturating_add(2) <= MAX_GROUP_DEPTH
     }
 
@@ -242,10 +278,10 @@ impl Lines {
     pub fn add_rule(&mut self, at: Option<usize>) -> usize {
         let (end, depth) = self.inside(at);
         let before = end.checked_sub(1).and_then(|last| self.lines.get(last)).and_then(|line| match &line.what {
-            What::Rule(rule) => ABOUT.get(about(rule)),
+            What::Rule(rule) => self.offered.get(about(self.offered, rule)),
             What::Group(_) => None,
         });
-        let rule = before.map_or(Reads::Is(Property::GlyphName), |about| about.reads).rule();
+        let rule = before.or(self.offered.first()).map_or(Reads::Is(Property::GlyphName), |about| about.reads).rule();
         let line = self.line(depth, What::Rule(rule));
         let end = end.min(self.lines.len());
         self.lines.insert(end, line);
@@ -257,13 +293,17 @@ impl Lines {
         let (end, depth) = self.inside(at);
         let end = end.min(self.lines.len());
         let group = self.line(depth, What::Group(GroupKind::Any));
-        let rule = self.line(depth.saturating_add(1), What::Rule(Reads::Is(Property::GlyphName).rule()));
+        let rule =
+            self.line(depth.saturating_add(1), What::Rule(self.offered.first().map_or(Reads::Is(Property::GlyphName), |about| about.reads).rule()));
         self.lines.splice(end..end, [group, rule]);
         end.saturating_add(1)
     }
 
     /// Whether the line can go: a filter keeps one rule.
     pub fn lets_go(&self, at: usize) -> bool {
+        if self.may_be_empty {
+            return at < self.lines.len();
+        }
         match self.lines.get(at).map(|line| &line.what) {
             Some(What::Rule(_)) => self.lines.iter().filter(|line| matches!(line.what, What::Rule(_))).count() > 1,
             Some(What::Group(_)) => self.lines.len() > 1,

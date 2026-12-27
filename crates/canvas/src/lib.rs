@@ -9,11 +9,13 @@
 //! | `letters` | painting the lines |
 //! | `open` | painting the open letter |
 //! | `behind` | what lies behind it: ground, heights, zones, guides, background, other drawings |
+//! | `images` | the picture behind the letter |
 //! | `parts` | its outline, components and anchors |
 //! | `cloud` | the accents on a selected anchor |
 //! | `nodes` | its nodes and handles |
 //! | `input` | clicks and keys that move the view or open a letter |
 //! | `hand` | the drawing tools |
+//! | `drop` | files dragged onto the page |
 //! | [`edit`] | cut, copy, paste, delete and select all in the open letter |
 //! | `notes` | notes beside the letter, and typing one |
 //! | `matching` | the other masters beside the open letter |
@@ -31,12 +33,14 @@ mod accents;
 mod behind;
 mod camera;
 mod cloud;
+mod drop;
 pub mod edit;
 mod faults;
 mod features;
 mod foot;
 mod hand;
 mod hints;
+mod images;
 mod input;
 mod letters;
 mod marks;
@@ -64,7 +68,7 @@ pub fn part() -> Box<dyn Part> {
 }
 
 /// The menu rows the canvas carries out.
-pub const ROWS: [RowDef; 20] = [
+pub const ROWS: [RowDef; 21] = [
     RowDef::new("view.zoom-in", |cx| cx.change_tab(|tab| camera::zoom_middle(tab, 1.25))).when(in_tab),
     RowDef::new("view.zoom-out", |cx| cx.change_tab(|tab| camera::zoom_middle(tab, 0.8))).when(in_tab),
     RowDef::new("view.zoom-to-letter", |cx| {
@@ -94,6 +98,7 @@ pub const ROWS: [RowDef; 20] = [
     RowDef::new(METRICS, |cx| cx.switch(METRICS, !cx.is_on(METRICS))).when(|cx| ticked(cx, METRICS)),
     RowDef::new(NUMBERS, |cx| cx.switch(NUMBERS, !cx.is_on(NUMBERS))).when(|cx| ticked(cx, NUMBERS)),
     RowDef::new(GUIDES, |cx| cx.switch(GUIDES, !cx.is_on(GUIDES))).when(|cx| ticked(cx, GUIDES)),
+    RowDef::new(IMAGE, |cx| cx.switch(IMAGE, !cx.is_on(IMAGE))).when(|cx| ticked(cx, IMAGE)),
     RowDef::new(NOTES, |cx| cx.switch(NOTES, !cx.is_on(NOTES))).when(|cx| ticked(cx, NOTES)),
     RowDef::new(BACKGROUND, |cx| cx.switch(BACKGROUND, !cx.is_on(BACKGROUND))).when(|cx| ticked(cx, BACKGROUND)),
     RowDef::new(DIRECTION, |cx| cx.switch(DIRECTION, !cx.is_on(DIRECTION))).when(|cx| ticked(cx, DIRECTION)),
@@ -111,6 +116,8 @@ pub(crate) const METRICS: &str = "view.show-metrics";
 /// Left side, width and right side under every letter.
 pub(crate) const NUMBERS: &str = "view.show-spacing-numbers";
 pub(crate) const GUIDES: &str = "view.show-guides";
+/// On at the start. Off, a picture still shows in a letter without a drawing.
+pub const IMAGE: &str = "view.show-image";
 pub(crate) const NOTES: &str = "view.show-notes";
 pub(crate) const BACKGROUND: &str = "view.show-background";
 pub(crate) const DIRECTION: &str = "view.show-path-direction";
@@ -140,6 +147,7 @@ struct Canvas {
     /// The accents that fit the selected anchors.
     accents: glyphcraft_widgets::Asked,
     faults: faults::Faults,
+    images: images::Images,
     features: features::Shaped,
     level: pairs::Level,
     hints: glyphcraft_widgets::Asked,
@@ -273,6 +281,8 @@ impl Part for Canvas {
         if !bare {
             matching::paint(&inner, &page, &self.matching);
             cloud::paint(&inner, &page, &self.accents);
+            let selected = self.hand.borrow().image_selected(tab);
+            self.images.paint(&inner, &page, selected);
             open::paint(&inner, &page, &self.hand.borrow(), &self.hints);
             typing = notes::write(&mut inner, &page, &self.hand) | naming::show(&mut inner, &page, &self.hand) | self.stems.show(&mut inner, &page);
             self.faults.show(&mut inner, &page, &self.hand);
@@ -283,9 +293,11 @@ impl Part for Canvas {
             inner.painter().rect(frame, 0.0, page.look.hold.gamma_multiply(0.08), egui::Stroke::new(1.0, page.look.hold), egui::StrokeKind::Middle);
         }
         if self.taken.replace(ui.ctx().cumulative_pass_nr()) != Some(ui.ctx().cumulative_pass_nr()) {
+            drop::take(ui, &page);
             input::take(&inner, &response, &page, &self.hand, typing);
             size_of_shape(cx, &self.hand);
         }
+        drop::paint(&inner, &page);
         menu::show(ui, &response, &page, &self.hand);
         let foot = Rect::from_min_max(foot.min, all.max);
         glyphcraft_kit::theme::as_window(ui, foot, |ui| foot::show(ui, foot, &Page { look: Look::of(ui), ..page }, &mut self.features));

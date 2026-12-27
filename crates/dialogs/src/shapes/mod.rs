@@ -4,6 +4,7 @@ pub mod assign;
 pub mod at_export;
 pub mod filter;
 pub mod reorder;
+pub mod scope;
 pub mod size;
 
 use glyphcraft_kit::Cx;

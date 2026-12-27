@@ -2,6 +2,7 @@
 //! over a letter whose masters don't match, with the reason below it.
 
 use egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
+use glyphcraft_kit::engine::interp::labels::{layer_title, special_label};
 use glyphcraft_kit::engine::model::LayerSide;
 use glyphcraft_kit::{Look, Tool, Value, gap, json, size};
 use glyphcraft_tools::{Item, Selection};
@@ -200,11 +201,16 @@ fn sentence(open: &Open<'_>, cause: &Value) -> String {
     // The drawing one sees is "here", whichever of the two it is.
     let turned = id("against") == open.layer.id;
     let (own, other) = if turned { (id("against"), id("layer")) } else { (id("layer"), id("against")) };
+    // A drawing is named as its row in Layers is.
     let name = |id: &str| {
-        let master = open.doc.font.masters.iter().find(|master| master.id == id).map(|master| master.name.clone());
-        master
-            .or_else(|| open.glyph.layers.iter().find(|layer| layer.id == id).and_then(|layer| layer.info.name.clone()))
-            .unwrap_or_else(|| id.to_owned())
+        let font = &open.doc.font;
+        if let Some(master) = font.masters.iter().find(|master| master.id == id) {
+            return master.name.clone();
+        }
+        let layer = open.glyph.layers.iter().find(|layer| layer.id == id);
+        layer
+            .and_then(|layer| special_label(font, layer).or_else(|| layer.info.name.clone()).or_else(|| Some(layer_title(font, layer))))
+            .unwrap_or_else(|| "another drawing".to_owned())
     };
     let own = if own == open.layer.id { "here".to_owned() } else { format!("in {}", name(own)) };
     let other = name(other);
