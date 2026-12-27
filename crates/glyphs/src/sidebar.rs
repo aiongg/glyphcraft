@@ -62,7 +62,12 @@ impl Tags {
         self.of = Some((doc.id, doc.revision));
         self.counts.clear();
         for tag in doc.font.glyphs.iter().flat_map(|glyph| glyph.info.tags.iter()) {
-            *self.counts.entry(tag.clone()).or_default() += 1;
+            match self.counts.get_mut(tag) {
+                Some(count) => *count += 1,
+                None => {
+                    self.counts.insert(tag.clone(), 1);
+                }
+            }
         }
     }
 }
@@ -92,7 +97,7 @@ impl Part for Sidebar {
         let params = json!({ "sidebar": true, "knownCompatibility": true, "work": COMPARED, "master": master });
         let answer = self.asked.get(ui, cx, "fontView.queryGlyphs", &params);
         if answer.as_ref().is_some_and(Answer::compares_on) {
-            self.asked.ask_on(ui);
+            self.asked.ask_when_compared(ui, cx);
         }
         if let Some(answer) = answer
             && self.from.as_ref().is_none_or(|from| !Rc::ptr_eq(from, &answer.value))

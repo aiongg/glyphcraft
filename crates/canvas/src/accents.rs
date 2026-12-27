@@ -52,3 +52,26 @@ pub(crate) fn place(font: &Font, marks: &HashSet<String>, scale: f64, letters: &
         }
     }
 }
+
+/// Why an accent typed after the letters `before` can't stand on them: a sentence that names the letter and the anchor it
+/// lacks. `None` for a glyph that is no accent, and for one that finds its place.
+pub(crate) fn unplaced(font: &Font, master: &str, before: &[String], accent: &str) -> Option<String> {
+    let anchors = |glyph: &str| effective_anchors(font, glyph, master).unwrap_or_default();
+    let own = anchors(accent);
+    let wanted: Vec<&str> = own.iter().filter_map(|anchor| anchor.name.strip_prefix('_')).collect();
+    if wanted.is_empty() {
+        return None;
+    }
+    for letter in before.iter().rev().take(MOST) {
+        let theirs = anchors(letter);
+        // Parts of a ligature have numbers, such as `top_1`.
+        let fits = |name: &str, wanted: &str| name.strip_prefix(wanted).is_some_and(|rest| rest.is_empty() || rest.starts_with('_'));
+        if theirs.iter().any(|anchor| wanted.iter().any(|wanted| fits(&anchor.name, wanted))) {
+            return None;
+        }
+        if !theirs.iter().any(|anchor| anchor.name.starts_with('_')) {
+            return Some(format!("{letter} has no anchor {} for {accent}", wanted.join(" or ")));
+        }
+    }
+    None
+}

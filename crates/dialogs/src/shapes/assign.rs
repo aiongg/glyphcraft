@@ -8,7 +8,7 @@ use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::{Cx, Look, Part, Room, RowDef, RowState, Ui, Value, gap, json, plain, size};
 use glyphcraft_widgets::form;
 
-use super::{letters, listed};
+use super::{has_letters, letters, listed};
 
 const LIST: f32 = 220.0;
 /// The switch that shows the background behind the open letter.
@@ -18,7 +18,7 @@ pub const ROWS: [RowDef; 1] =
     [RowDef::new("path.assign-background", |cx| cx.open("23.1.5")).when(state).needs("Open a letter or select glyphs first")];
 
 fn state(cx: &Cx<'_>) -> RowState {
-    if letters(cx).is_empty() { RowState::OFF } else { RowState::ON }
+    if !has_letters(cx) { RowState::OFF } else { RowState::ON }
 }
 
 /// An open font.

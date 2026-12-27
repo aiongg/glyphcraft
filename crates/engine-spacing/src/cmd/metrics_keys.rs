@@ -16,8 +16,9 @@
 pub use glyphcraft_engine_base::cmd::metrics_keys::*;
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
-use glyphcraft_model::{Font, Glyph, Layer, Master, glyph_props};
+use glyphcraft_model::{Font, Glyph, GlyphProps, Layer, Master};
 use glyphcraft_spacing::{Field, Finding, Problem, Slot, effective_key, glyph_metric, parse_field};
 use serde_json::{Value, json};
 
@@ -95,7 +96,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "List Glyphs That Were Never Spaced",
             [],
             None,
-            "{glyphs?: [names] (default: every glyph), masters?: [ids] (default: every master)} the glyphs with a drawing whose sidebearings were never set: the layer is still as wide as a new glyph (Default Layer Width, else 600 of 1000 units per em), has no metrics key, and nobody typed a side or moved the drawing as a whole. Each master counts for itself. Accents, glyphs whose metrics automatic alignment sets, masters that take their metrics from another master, Han, Hangul, Kana and Bopomofo glyphs, and fonts with the parameter isFixedPitch are left out → {glyphs: [names, in some master], masters: [{master, glyphs: [names]}]}",
+            "{glyphs?: [names] (default: every glyph), masters?: [ids] (default: every master)} the glyphs with a drawing whose sidebearings were never set: the layer is still as wide as a new glyph (Default Layer Width, else 600 of 1000 units per em), has no metrics key, and nobody typed a side or moved the drawing as a whole. Each master counts for itself. Glyphs that are not exported, parts (names that start with `_`), accents, glyphs whose metrics automatic alignment sets, masters that take their metrics from another master, Han, Hangul, Kana and Bopomofo glyphs, and fonts with the parameter isFixedPitch are left out → {glyphs: [names, in some master], masters: [{master, glyphs: [names]}]}",
             has_doc,
             list_unspaced
         ),
@@ -366,18 +367,23 @@ fn list_unspaced(s: &mut Session, v: &Value) -> Result<Value> {
     let wanted: Option<HashSet<String>> = p.opt_glyphs("glyphs", &font)?.map(|names| names.into_iter().collect());
     let masters = chosen_masters(&p, &font)?;
     let data = s.glyph_data()?;
-    let accent = |g: &Glyph| glyph_props(g, &data, false).category.as_deref() == Some("Mark");
-    let glyphs: Vec<&Glyph> =
-        font.glyphs.iter().map(AsRef::as_ref).filter(|g| wanted.as_ref().is_none_or(|w| w.contains(&g.name)) && !accent(g)).collect();
+    let props = s.effective_props()?;
+    // The cache has every glyph of the font.
+    let glyphs = font.glyphs.iter().filter(|g| wanted.as_ref().is_none_or(|w| w.contains(&g.name))).filter_map(|g| Some((&**g, props.get(g)?)));
+    let glyphs: Vec<(&Glyph, &Arc<GlyphProps>)> = glyphs.filter(|(_, props)| props.category.as_deref() != Some("Mark")).collect();
     let mut some: HashSet<&str> = HashSet::new();
     let mut rows = Vec::new();
     for master in font.masters.iter().filter(|m| masters.as_ref().is_none_or(|w| w.contains(&m.id))) {
         crate::work::check()?;
-        let names: Vec<&str> = glyphs.iter().filter(|g| crate::spaced::is_unspaced(&font, &data, g, master)).map(|g| g.name.as_str()).collect();
+        let names: Vec<&str> = glyphs
+            .iter()
+            .filter(|(g, props)| crate::spaced::is_unspaced(&font, &data, g, props.script.as_deref(), master))
+            .map(|(g, _)| g.name.as_str())
+            .collect();
         some.extend(&names);
         rows.push(json!({"master": master.id, "glyphs": names}));
     }
-    let names: Vec<&str> = glyphs.iter().map(|g| g.name.as_str()).filter(|name| some.contains(name)).collect();
+    let names: Vec<&str> = glyphs.iter().map(|(g, _)| g.name.as_str()).filter(|name| some.contains(name)).collect();
     Ok(json!({"glyphs": names, "masters": rows}))
 }
 

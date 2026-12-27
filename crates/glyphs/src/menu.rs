@@ -1,6 +1,7 @@
 //! 21.2.14 The menu of a glyph cell, and the clipboard of the Glyphs view.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 use std::sync::OnceLock;
 
 use egui::Context;
@@ -10,7 +11,7 @@ use glyphcraft_kit::list::{self, Node};
 use glyphcraft_kit::menu::{menu_check, menu_color, menu_line, menu_row, submenu};
 use glyphcraft_kit::state::Question;
 use glyphcraft_kit::{Cx, Ui, Value, json, plain};
-use glyphcraft_widgets::acting::{targets, users};
+use glyphcraft_widgets::acting::{self, targets};
 use glyphcraft_widgets::glyph_cell::{COLORS, label_color};
 use glyphcraft_widgets::shape_menu::{Right, draw};
 use glyphcraft_widgets::{copied_glyphs, forms};
@@ -122,11 +123,16 @@ pub(crate) fn paste(text: String, cx: &Cx<'_>) {
 
 impl Glyphs {
     pub(crate) fn cell_menu(&mut self, ui: &mut Ui, cx: &Cx<'_>, list: &List) {
-        let glyphs = targets(cx);
-        self.menu_rows(ui, cx, list, &glyphs, rows());
+        let Some(about) = acting::about(cx) else { return };
+        let facts = match &self.menu {
+            Some(facts) if facts.about == about => Rc::clone(facts),
+            _ => Rc::clone(self.menu.insert(Rc::new(Facts::of(cx, about)))),
+        };
+        self.menu_rows(ui, cx, list, &facts, rows());
     }
 
-    fn menu_rows(&mut self, ui: &mut Ui, cx: &Cx<'_>, list: &List, glyphs: &[String], rows: &'static [Node]) {
+    fn menu_rows(&mut self, ui: &mut Ui, cx: &Cx<'_>, list: &List, facts: &Facts, rows: &'static [Node]) {
+        let glyphs = facts.glyphs.as_slice();
         for node in rows {
             let row = match node {
                 Node::Line => {
@@ -164,10 +170,8 @@ impl Glyphs {
                     }
                 }
                 "show-all-glyphs-that-use-this" => {
-                    let found: Vec<String> =
-                        cx.font().map(|font| users(font, glyphs).into_iter().map(|user| user.glyph.to_owned()).collect()).unwrap_or_default();
-                    if menu_row(ui, row.label, !found.is_empty()) {
-                        open(found, cx);
+                    if menu_row(ui, row.label, !facts.users.is_empty()) {
+                        open(facts.users.clone(), cx);
                     }
                 }
                 "copy-glyph-names" => submenu(ui, row.label, |ui| {
@@ -201,18 +205,17 @@ impl Glyphs {
                     }
                 }
                 "export" => {
-                    let on = together(cx, glyphs, |glyph| glyph.export);
-                    if menu_check(ui, row.label, on) {
-                        cx.run("glyph.setExport", json!({ "glyphs": glyphs, "export": on != Some(true) }));
+                    if menu_check(ui, row.label, facts.export) {
+                        cx.run("glyph.setExport", json!({ "glyphs": glyphs, "export": facts.export != Some(true) }));
                     }
                 }
                 "lock" => {
-                    if menu_check(ui, row.label, together(cx, glyphs, |glyph| glyph.info.locked)) {
+                    if menu_check(ui, row.label, facts.locked) {
                         cx.run("glyph.toggleLocked", json!({ "glyphs": glyphs }));
                     }
                 }
-                "tags" => submenu(ui, row.label, |ui| tag_rows(ui, cx, glyphs)),
-                "color-label" => submenu(ui, row.label, |ui| color_rows(ui, cx, glyphs)),
+                "tags" => submenu(ui, row.label, |ui| tag_rows(ui, cx, facts)),
+                "color-label" => submenu(ui, row.label, |ui| color_rows(ui, cx, facts)),
                 "add-form" => submenu(ui, row.label, |ui| {
                     let Some(font) = cx.font().filter(|_| any) else { return };
                     if let Some(form) = draw(ui, cx, &Right::default(), &forms::rows(font, glyphs, form_rows())) {
@@ -238,26 +241,69 @@ fn add_form(cx: &Cx<'_>, glyphs: Vec<String>, form: &'static str) {
     });
 }
 
-/// Whether all of `glyphs` have a thing, none has it, or some do (`None`).
-fn together(cx: &Cx<'_>, glyphs: &[String], has: impl Fn(&glyphcraft_kit::engine::model::Glyph) -> bool) -> Option<bool> {
-    let Some(font) = cx.font() else { return Some(false) };
-    let with = glyphs.iter().filter(|name| font.glyph(name).is_some_and(|glyph| has(glyph))).count();
-    match with {
-        0 => Some(false),
-        n if n == glyphs.len() => Some(true),
-        _ => None,
+/// What the menu shows of the glyphs it acts on, worked out once while it is open: they can be all of a large font.
+pub(crate) struct Facts {
+    /// The font and what is selected ([`acting::about`]).
+    about: (u64, u64, u64),
+    glyphs: Rc<Vec<String>>,
+    /// The glyphs built with them.
+    users: Vec<String>,
+    export: Option<bool>,
+    locked: Option<bool>,
+    /// Whether all of them have a color, by its number.
+    colors: [bool; COLORS.len()],
+    /// Every tag of the font, and who of them has it.
+    tags: Vec<(String, Option<bool>)>,
+}
+
+impl Facts {
+    fn of(cx: &Cx<'_>, about: (u64, u64, u64)) -> Facts {
+        let glyphs = acting::chosen(cx);
+        let (mut export, mut locked, mut colors) = (0, 0, [0; COLORS.len()]);
+        let mut tags: BTreeMap<&str, usize> = BTreeMap::new();
+        let mut users = Vec::new();
+        if let Some(font) = cx.font() {
+            users = acting::users(font, &glyphs).into_iter().map(|user| user.glyph.to_owned()).collect();
+            tags = font.glyphs.iter().flat_map(|glyph| glyph.info.tags.iter()).map(|tag| (tag.as_str(), 0)).collect();
+            for glyph in glyphs.iter().filter_map(|name| font.glyph(name)) {
+                export += usize::from(glyph.export);
+                locked += usize::from(glyph.info.locked);
+                if let Some(ColorLabel::Index(index)) = glyph.info.color
+                    && let Some(count) = colors.get_mut(usize::from(index))
+                {
+                    *count += 1;
+                }
+                for tag in glyph.info.tags.iter().collect::<BTreeSet<_>>() {
+                    *tags.entry(tag).or_default() += 1;
+                }
+            }
+        }
+        // All of them have a thing, none has it, or some do (`None`).
+        let together = |with: usize| match with {
+            0 => Some(false),
+            n if n == glyphs.len() => Some(true),
+            _ => None,
+        };
+        Facts {
+            about,
+            users,
+            export: together(export),
+            locked: together(locked),
+            colors: colors.map(|with| together(with) == Some(true)),
+            tags: tags.into_iter().map(|(tag, with)| (tag.to_owned(), together(with))).collect(),
+            glyphs,
+        }
     }
 }
 
 /// Every tag of the font.
-fn tag_rows(ui: &mut Ui, cx: &Cx<'_>, glyphs: &[String]) {
-    let Some(font) = cx.font() else { return };
-    let tags: BTreeSet<&str> = font.glyphs.iter().flat_map(|glyph| glyph.info.tags.iter()).map(String::as_str).collect();
-    if tags.is_empty() {
+fn tag_rows(ui: &mut Ui, cx: &Cx<'_>, facts: &Facts) {
+    let glyphs = facts.glyphs.as_slice();
+    if facts.tags.is_empty() {
         menu_row(ui, "No tags", false);
     }
-    for tag in tags {
-        let on = together(cx, glyphs, |glyph| glyph.info.tags.iter().any(|own| own == tag));
+    for (tag, on) in &facts.tags {
+        let on = *on;
         if menu_check(ui, tag, on) {
             let command = if on == Some(true) { "glyph.removeTag" } else { "glyph.addTag" };
             cx.run(command, json!({ "glyphs": glyphs, "tag": tag }));
@@ -266,7 +312,8 @@ fn tag_rows(ui: &mut Ui, cx: &Cx<'_>, glyphs: &[String]) {
 }
 
 /// The twelve colors and none. With ⌥ the color is that of this master alone.
-fn color_rows(ui: &mut Ui, cx: &Cx<'_>, glyphs: &[String]) {
+fn color_rows(ui: &mut Ui, cx: &Cx<'_>, facts: &Facts) {
+    let glyphs = facts.glyphs.as_slice();
     let one_master = ui.input(|input| input.modifiers.alt);
     let set = |color: Value| {
         let mut params = json!({ "glyphs": glyphs, "color": color });
@@ -278,8 +325,7 @@ fn color_rows(ui: &mut Ui, cx: &Cx<'_>, glyphs: &[String]) {
             _ => cx.run("glyph.setColorLabel", params),
         }
     };
-    for (index, name) in (0u8..).zip(COLORS) {
-        let on = together(cx, glyphs, |glyph| glyph.info.color == Some(ColorLabel::Index(index))) == Some(true);
+    for ((index, name), on) in (0u8..).zip(COLORS).zip(facts.colors) {
         if menu_color(ui, name, label_color(ColorLabel::Index(index)), on) {
             set(json!(index));
         }

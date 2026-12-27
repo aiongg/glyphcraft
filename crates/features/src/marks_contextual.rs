@@ -361,9 +361,25 @@ const CONTEXT_KEYWORDS: [&str; 10] = [
     "anchor",
 ];
 
+/// The first name in the context `text` that is none of `glyphs`. Classes aren't looked at, and nothing is found in a context
+/// with a token, which has its names only when the font is built.
+pub fn unknown_in_context(text: &str, glyphs: &HashSet<&str>) -> Option<String> {
+    let lines = context_lines(text, None).ok()?;
+    unknown_name(&lines, glyphs, None).map(|name| name.trim_start_matches('\\').to_owned())
+}
+
 /// Checks the glyph and class names of a context's lines against the font's glyphs and the
 /// classes of the feature code. `Err`: the first name that is neither.
 fn check_names(lines: &[String], glyphs: &HashSet<&str>, classes: Option<&HashSet<String>>) -> Result<(), String> {
+    match unknown_name(lines, glyphs, classes) {
+        Some(class) if class.starts_with('@') => Err(format!("its context names the class `{class}`, which the feature code does not define")),
+        Some(name) => Err(format!("its context names `{name}`, which is not a glyph of the font")),
+        None => Ok(()),
+    }
+}
+
+/// The first name in the lines of a context that is neither a glyph nor, where `classes` are given, a class `@…`.
+fn unknown_name<'a>(lines: &'a [String], glyphs: &HashSet<&str>, classes: Option<&HashSet<String>>) -> Option<&'a str> {
     for line in lines {
         let mut after_lookup = false;
         for word in line.split(|c: char| c.is_whitespace() || matches!(c, '[' | ']' | '(' | ')' | '\'' | ',' | ';' | '<' | '>')) {
@@ -382,7 +398,7 @@ fn check_names(lines: &[String], glyphs: &HashSet<&str>, classes: Option<&HashSe
             }
             if let Some(class) = word.strip_prefix('@') {
                 if classes.is_some_and(|known| !known.contains(class)) {
-                    return Err(format!("its context names the class `@{class}`, which the feature code does not define"));
+                    return Some(word);
                 }
                 continue;
             }
@@ -397,10 +413,10 @@ fn check_names(lines: &[String], glyphs: &HashSet<&str>, classes: Option<&HashSe
             {
                 continue;
             }
-            return Err(format!("its context names `{name}`, which is not a glyph of the font"));
+            return Some(name);
         }
     }
-    Ok(())
+    None
 }
 
 /// `files` with [`CONTEXTUAL_FILE`] holding `code`, included at the end of the root file.

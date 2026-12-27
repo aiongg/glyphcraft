@@ -23,8 +23,7 @@ pub const MAX_COLOR_FILE_BYTES: usize = 256 << 20;
 pub const MAX_COLOR_IMAGE_PIXELS: u64 = 1 << 24;
 /// Longest side of an iColor image as a texture; a larger image is drawn from a smaller copy.
 pub const MAX_BITMAP_SIDE: u32 = 4096;
-/// The shape attribute that names a path's pattern image (the attributes commands' key).
-pub const PATTERN_IMAGE_KEY: &str = "patternImage";
+pub use glyphcraft_color::PATTERN_IMAGE_KEY;
 
 /// An iColor image ready to draw: its pixels (straight RGBA, rows top to bottom), and how many pixels of the file
 /// each pixel spans, across and down (1 unless the file was larger than [`MAX_BITMAP_SIDE`]).

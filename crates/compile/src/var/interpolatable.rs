@@ -172,7 +172,13 @@ fn compile_masters_at(font: &Font, at: &[f64], flavour: Flavour, options: &Optio
     let aligned = super::featvar::align_alternate_layers(font, &mut notes)?;
     let font: &Font = aligned.as_ref().unwrap_or(font);
     let with_brackets = super::featvar::with_bracket_glyphs(font, &designspace)?;
-    let font: &Font = with_brackets.as_ref().unwrap_or(font);
+    let font: &Font = match &with_brackets {
+        Some((font, made)) => {
+            options.alternates.clone_from(made);
+            font
+        }
+        None => font,
+    };
     let colored = glyphcraft_color::inline::inline_left_out(font, &|name| font.glyph(name).is_some_and(|g| g.export), &mut notes);
     let font: &Font = colored.as_ref().unwrap_or(font);
     let switches = glyphcraft_color::export::read_switches(font, &Target::Master(origin.id.clone())).unwrap_or_default();

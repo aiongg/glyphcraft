@@ -157,7 +157,8 @@ the real switch; the name only sets its default.
   component; between, the pen interpolates. Turning and mirroring change no thickness. The canvas, static
   and variable exports, Decompose and Flatten agree. An export writes a component whose strokes are not
   simply scaled as paths. Decomposed, a stroke stays a stroke where a width and a height can say how thick
-  it is, else it becomes its outline. The value is kept in the component's user data
+  it is, else it becomes its outline. The layers of a glyph that are decomposed in one step and are built alike all get
+  outlines then, with the same nodes, so that they still interpolate; `warnings` name a layer that is left behind. The value is kept in the component's user data
   (`com.glyphcraft.scaleStrokes`), so every source format saves it.
 - Move by mouse or arrow keys (`component.move`): 1 unit, Shift 10, Cmd 100
   (`components.arrowKeyIncrements`).

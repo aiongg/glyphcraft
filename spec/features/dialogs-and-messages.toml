@@ -441,6 +441,22 @@ rows = [
   { label = "Where", serves = ["7.1.5"], note = "*Only Beside This Letter*, *Beside Any of These Letters*, *Every Letter That Has Such a Form*" },
 ]
 
+[[group.f]]
+id = "23.3.10"
+name = "Scale Kerning"
+what = "All values stronger or weaker by one percentage."
+how = "Kerning › *Scale Kerning…*"
+when = "later"
+ref = "ours"
+serves = ["6.2.11"]
+buttons = "*Cancel*, **Scale**"
+rows = [
+  { label = "Scale to", serves = ["6.2.11"], note = "a percentage; 100% is as it is" },
+  { label = "Pairs", serves = ["6.2.11"], note = "*All Pairs*, also those of Context Kerning, or *Selected Pairs*" },
+  { label = "Masters", serves = ["6.2.11"], note = "*This Master* or *All*" },
+  { label = "Result", serves = ["6.2.11"], note = "the pairs, the largest change first" },
+]
+
 [[group]]
 number = "23.4"
 title = "Font Info"

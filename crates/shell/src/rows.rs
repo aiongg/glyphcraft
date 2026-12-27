@@ -60,35 +60,27 @@ fn ticked(checked: bool) -> RowState {
     RowState { enabled: true, checked: Some(checked) }
 }
 
-fn run(app: &mut App, command: &str) {
-    if let Err(e) = app.execute(command, &json!({})) {
-        app.window.say = e;
-    }
-}
-
-fn font_can_redo(app: &App) -> bool {
-    app.doc().is_some_and(|doc| !doc.history.redo.is_empty())
-}
-
-/// Whether Undo or Redo is about what was typed: the cursor stands in a line, and nothing in the font changed after it.
+/// Whether Undo or Redo is about what was typed: the cursor stands in a line, and the step of the font that comes next here is
+/// older (for Redo: newer).
 pub fn of_text(app: &App, row: &str) -> bool {
     app.window.stand.tool == Tool::Text
         && app.apart().is_none()
         && tab(app).is_some_and(|tab| match row {
-            UNDO => tab.can_undo(app.font_step()),
-            REDO => tab.can_redo(app.font_step(), font_can_redo(app)),
+            UNDO => tab.can_undo(app.window.steps.next(UNDO)),
+            REDO => tab.can_redo(app.window.steps.next(REDO)),
             _ => false,
         })
 }
 
 /// One step of the text, else one of the font.
 fn step(app: &mut App, row: &str, of_tab: fn(&mut Tab) -> bool) {
+    app.note_steps();
     let mut done = false;
     if of_text(app, row) {
         change_tab(app, |tab| done = of_tab(tab));
     }
     if !done {
-        run(app, row);
+        app.font_step_by(row);
     }
 }
 
@@ -154,12 +146,8 @@ static ROWS: &[ShellRow] = &[
             }
         },
     },
-    ShellRow {
-        row: UNDO,
-        state: |app| when(of_text(app, UNDO) || app.doc().is_some_and(|doc| !doc.history.undo.is_empty())),
-        run: |app| step(app, UNDO, Tab::undo),
-    },
-    ShellRow { row: REDO, state: |app| when(of_text(app, REDO) || font_can_redo(app)), run: |app| step(app, REDO, Tab::redo) },
+    ShellRow { row: UNDO, state: |app| when(of_text(app, UNDO) || app.window.steps.next(UNDO).is_some()), run: |app| step(app, UNDO, Tab::undo) },
+    ShellRow { row: REDO, state: |app| when(of_text(app, REDO) || app.window.steps.next(REDO).is_some()), run: |app| step(app, REDO, Tab::redo) },
     ShellRow {
         row: "edit.new-line",
         state: |app| when(tab(app).is_some()),

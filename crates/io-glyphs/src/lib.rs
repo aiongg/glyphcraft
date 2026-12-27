@@ -34,6 +34,7 @@ mod glyph;
 mod groups;
 mod info;
 mod kept;
+mod kern_contexts;
 mod layer;
 mod lenient;
 mod names;
@@ -99,6 +100,7 @@ fn read_root(mut root: Dict) -> Result<(Font, Vec<String>)> {
     lenient::close_paths(&mut font, &mut warnings);
     lenient::keep_metric_ids(&mut font);
     ds_axes::take(&mut font);
+    kern_contexts::take(&mut font, &mut warnings);
     path_attributes::take(&mut font, &mut warnings);
     ufo_records::take(&mut font, &mut warnings);
     super_smooth::take(&mut font, &mut warnings);
@@ -120,7 +122,8 @@ pub fn write(font: &Font) -> Result<String> {
 /// dictionary; a list kept from a UFO that zones or stems set since replace; and what the reader
 /// could not read of the file and the version has no place for or values set since replace. The axis data only a designspace states
 /// travels in the font user data (`org.glyphcraft.designspace`), and what the UFO and designspace
-/// readers keep about their files under `com.glyphcraft.ufoRecords`.
+/// readers keep about their files under `com.glyphcraft.ufoRecords`; so does contextual kerning in versions 2 and 3,
+/// under `com.glyphcraft.kerning.contextual`.
 ///
 /// What a change of the format version costs is not here: [`set_format_version`] and [`in_written_version`] name it.
 pub fn info_losses(font: &Font) -> Vec<String> {
@@ -145,15 +148,8 @@ pub fn info_losses(font: &Font) -> Vec<String> {
             out.push(format!("master `{name}`: name parts"));
         }
     }
-    // Contextual kerning is version 4's; feature labels are not in version 2.
+    // Feature labels are not in version 2.
     let version = font.source.glyphs_version.unwrap_or(3);
-    if version < 4 && !font.kerning.context.is_empty() {
-        out.push(format!(
-            "contextual kerning ({} {contexts})",
-            font.kerning.context.len(),
-            contexts = glyphcraft_model::noun(font.kerning.context.len(), "context", "contexts")
-        ));
-    }
     if version == 2 {
         out.extend(v2::property_losses(font));
         out.extend(v2::design_losses(font));
@@ -193,7 +189,7 @@ fn write_root(font: &Font) -> Result<(Dict, Dialect)> {
     let font = replaced_lists::without(&font, version);
     let font = unread::for_version(&font, version);
     let font = super_smooth::with_entries(path_attributes::with_keys(&font, version));
-    let font = ufo_records::with_records(font);
+    let font = ufo_records::with_records(kern_contexts::with_key(font, version));
     let root = if version == 2 { v2::write_font(&font)? } else { write_font(&font, version)? };
     Ok((root, dialect))
 }

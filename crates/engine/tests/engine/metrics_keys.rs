@@ -477,7 +477,10 @@ fn linked_metrics_follow_by_themselves() {
 fn a_letter_is_unspaced_until_somebody_sets_a_side() {
     let mut s = Session::with_document();
     let unspaced = |s: &mut Session| run(s, "spacing.listUnspaced", json!({}))["glyphs"].clone();
-    for name in ["A", "B", "C", "D", "E"] {
+    run(&mut s, "glyph.newGlyph", json!({"name": "_part.foot"}));
+    run(&mut s, "glyph.setExport", json!({"glyphs": ["_part.foot"], "export": true}));
+    run(&mut s, "glyph.setExport", json!({"glyphs": ["F"], "export": false}));
+    for name in ["A", "B", "C", "D", "E", "F", "_part.foot"] {
         run(&mut s, "path.addRectangle", json!({"glyph": name, "x": 20, "y": 0, "width": 400, "height": 700}));
     }
     assert_eq!(unspaced(&mut s), json!(["A", "B", "C", "D", "E"]));

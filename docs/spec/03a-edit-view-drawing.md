@@ -748,6 +748,10 @@ an interpolated layer blend the strokes of matching paths before the outline is 
 | Expression that is not a number | The heaviest master's value |
 | Limits | Widths from 0 to 10,000; height within a factor of 100 of the width; position from −100 % to 100 % |
 
+A command that adds or takes away nodes on several layers at once keeps their numbers of width points alike: where a new node
+would leave one layer with fewer points on a segment than another that has some there, it gets more, as wide as its stroke is
+there. When the numbers differ on some segment before the edit, nothing is added.
+
 The export report of an instance names the glyphs whose masters disagree on having a stroke, on a
 join, cap, fill or mask or on the number of width points of a segment, those with such an
 expression, and those whose width comes out as 0.
@@ -846,10 +850,13 @@ how the reference works them out):
 - Up to 16 points on a segment, at least 0.001 of its parameter apart and away from the nodes.
 - For the stroke outline the path is cut at its points. The drawing, Expand Outline, Decompose and
   every export read the same cut path (`crates/compile/src/thickness.rs`). As with node widths, the
-  pen is round and the stroke height is not used.
+  pen is round and the stroke height is not used. Between masters the points of a segment go with
+  each other in their order. Where they cut different curves of a segment of several quadratic ones,
+  every master is cut at the places of the points of all of them.
 - Turning a path round and mirroring it keep left and right as node widths do. Points of
   a segment that is cut or fitted anew go to the segment that passes them, and a node added on a
   segment whose widths vary gets the widths there (`crates/engine-base/src/cmd/keep_widths.rs`).
+  A path gets only the points of the paths it was made from.
 - Scaling the font scales their widths; `transform.scale` leaves them, like the stroke's width.
 - With `matchLayers` a point is added, moved or removed on the matching masters too, in the same
   order along the segment; widths stay each master's own.

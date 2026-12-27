@@ -38,7 +38,7 @@ fn temp(name: &str) -> PathBuf {
 }
 
 /// Masters `m01` Regular and `m02` Bold. Outlines on both masters: H 60–540, n 50–550, o and
-/// oacute 40–460 (width 500), T and Tcaron 20–580, A 10–590, V 15–585; Aacute is a component of
+/// oacute 40–460 (width 500; o in m02 50–470, width 510), T and Tcaron 20–580, A 10–590, V 15–585; Aacute is a component of
 /// A. Groups: right T (T, Tcaron), left o (o, oacute), right A (A, Aacute), left V. Keys: o's
 /// left `=n` (glyph-level), n's right `==H` (local to m01). Pairs of m01 in stored order:
 /// @T–@o −60, T–o −20, A–V −80.5, @A–@V −50; m02: T–o −10.
@@ -91,7 +91,13 @@ fn font() -> Font {
         g.kern_groups.right = right.map(str::to_string);
         g.kern_groups.left = left.map(str::to_string);
     }
-    f.glyph_mut("o").unwrap().info.metrics_keys.left = Some("=n".into());
+    {
+        // In m02 it stands where the link puts it; an import into m01 that sets the link leaves it there.
+        let mut o = f.glyph_mut("o").unwrap();
+        o.info.metrics_keys.left = Some("=n".into());
+        o.layers[1].shapes = vec![Shape::Path(Path::rect(50.0, 0.0, 470.0, 700.0))];
+        o.layers[1].width = 510.0;
+    }
     f.glyph_mut("n").unwrap().layers[0].info.metrics_keys.right = Some("=H".into());
     let k = &mut Arc::make_mut(&mut f.kerning).ltr;
     k.set("m01", "@MMK_L_T", "@MMK_R_o", -60.0);

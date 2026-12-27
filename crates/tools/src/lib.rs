@@ -93,6 +93,7 @@ pub mod tool;
 pub mod toolbox;
 pub mod tt_instructor;
 pub mod view;
+pub mod width_drag;
 pub mod zoom;
 
 pub use event::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};

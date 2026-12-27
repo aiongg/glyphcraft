@@ -7,13 +7,14 @@
 //! point too.
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 
 use glyphcraft_geom::{BezPath, CubicBez, Line, ParamCurve, PathEl, PathSeg, Point, QuadBez};
 use glyphcraft_model::stroke_scale::{path_pen, set_path_pen};
-use glyphcraft_model::width_points::{self, Run};
+use glyphcraft_model::width_points::{self, Run, WidthPoint};
 use glyphcraft_model::{Node, NodeKind, Path, node_width};
 use glyphcraft_pathops::thickness::{Widths, stroke_outline_widths};
-use glyphcraft_pathops::{StrokeStyle, redraw_stroke, stroke_outline};
+use glyphcraft_pathops::{StrokeSource, StrokeStyle, redraw_stroke, stroke_outline, stroke_outlines_compatible};
 
 use crate::drawing::stroke_style;
 
@@ -50,13 +51,7 @@ pub fn outline_of_pen(path: &Path) -> Result<Option<Vec<Path>>, String> {
         return Ok(None);
     }
     let Some(style) = stroke_style(&path.info.attrs)? else { return Ok(None) };
-    let mut template = path.clone();
-    let attrs = &mut template.info.attrs;
-    attrs.fill = false;
-    (attrs.line_join, attrs.line_cap_start, attrs.line_cap_end, attrs.stroke_pos) = (None, None, None, None);
-    if let Some(color) = attrs.stroke_color.take() {
-        attrs.fill_color = Some(color);
-    }
+    let template = outline_template(path);
     // As in a build: a path is reversed before it is stroked, one with widths of its own after it.
     let (mut path, after) = (Cow::Borrowed(path), path.info.attrs.reverse_paths && node_width::has_any(path));
     if path.info.attrs.reverse_paths && !after {
@@ -76,6 +71,56 @@ pub fn outline_of_pen(path: &Path) -> Result<Option<Vec<Path>>, String> {
         paths.extend(path_of(&if after { contour.reverse_subpaths() } else { contour }, &template));
     }
     Ok(Some(paths))
+}
+
+/// [`outline_of_pen`] of `paths`, one path as each of several layers draws it, called `labels` in a message: where one of them
+/// needs its outline, each gets the outline of its stroke, with the same nodes. `None` where none does.
+pub fn outlines_of_pen(paths: &[&Path], labels: &[&str]) -> Result<Option<Vec<Vec<Path>>>, String> {
+    if paths.iter().all(|path| path_pen(&path.info.attrs).is_none()) {
+        return Ok(None);
+    }
+    let mut out = Vec::with_capacity(paths.len());
+    let mut after = None;
+    for ((contours, own), path) in strokes_alike(paths, labels)?.into_iter().zip(paths) {
+        let turned = path.info.attrs.reverse_paths && own;
+        if *after.get_or_insert(turned) != turned {
+            return Err("only some of the layers reverse its outline".into());
+        }
+        let template = outline_template(path);
+        out.push(contours.iter().filter_map(|c| if turned { path_of(&c.reverse_subpaths(), &template) } else { path_of(c, &template) }).collect());
+    }
+    Ok(Some(out))
+}
+
+/// `path` with the attributes of the outline of its stroke.
+fn outline_template(path: &Path) -> Path {
+    let mut template = path.clone();
+    let attrs = &mut template.info.attrs;
+    attrs.fill = false;
+    (attrs.line_join, attrs.line_cap_start, attrs.line_cap_end, attrs.stroke_pos) = (None, None, None, None);
+    if let Some(color) = attrs.stroke_color.take() {
+        attrs.fill_color = Some(color);
+    }
+    template
+}
+
+/// The stroke of one path as each of several sources draws it (`paths`, called `labels` in a message), built together so that
+/// the contours have the same points, each with whether the path has widths of its own.
+pub(crate) fn strokes_alike(paths: &[&Path], labels: &[&str]) -> Result<Vec<(Vec<BezPath>, bool)>, String> {
+    let mut beziers = Vec::with_capacity(paths.len());
+    let mut styles = Vec::with_capacity(paths.len());
+    let mut widths = Vec::with_capacity(paths.len());
+    for (path, (bez, knots)) in paths.iter().zip(matched_knots(paths, labels)?) {
+        // Reversing the path swaps the stroke's sides and caps. A path with widths of its own is
+        // stroked before it is reversed, which changes only the direction of its outline.
+        beziers.push(if path.info.attrs.reverse_paths && knots.is_empty() { bez.reverse_subpaths() } else { bez });
+        styles.push(stroke_style(&path.info.attrs)?.ok_or("a source has no stroke")?);
+        widths.push(knots);
+    }
+    let sources: Vec<StrokeSource> =
+        beziers.iter().zip(&styles).zip(&widths).map(|((path, style), widths)| StrokeSource { path, style: *style, widths }).collect();
+    let built = stroke_outlines_compatible(&sources).map_err(|e| e.to_string())?;
+    Ok(built.into_iter().zip(widths.iter().map(|knots| !knots.is_empty())).collect())
 }
 
 /// The closed contour `contour`, whose last segment returns to its start, as a path with
@@ -111,13 +156,54 @@ pub type Knots = (BezPath, Vec<Option<Widths>>);
 /// [`knots`] of one path as each of several sources draws it, called `labels` in a message. Each has
 /// as many points on a segment as the others, for a source without width points gets some that
 /// change nothing.
+///
+/// The width points of a segment go with each other in their order. Where they do not cut the same curves of a segment of
+/// several quadratic ones, a point of one source would go with the node between two curves in another. Every source is cut at
+/// the places of the points of all of them there.
 pub fn matched_knots(paths: &[&Path], labels: &[&str]) -> Result<Vec<Knots>, String> {
-    match width_points::matched(paths) {
-        Ok(Some(made)) => made.iter().map(knots).collect(),
-        Ok(None) => paths.iter().map(|p| knots(p)).collect(),
-        Err(unmatched) => {
-            let counts: Vec<String> = labels.iter().zip(&unmatched.counts).map(|(label, n)| format!("{label}: {n}")).collect();
-            Err(format!("the numbers of width points on the segment that ends at node {} differ ({})", unmatched.end, counts.join(", ")))
+    let made = width_points::matched(paths).map_err(|unmatched| {
+        let counts: Vec<String> = labels.iter().zip(&unmatched.counts).map(|(label, n)| format!("{label}: {n}")).collect();
+        format!("the numbers of width points on the segment that ends at node {} differ ({})", unmatched.end, counts.join(", "))
+    })?;
+    let paths: Vec<&Path> = made.as_ref().map_or_else(|| paths.to_vec(), |made| made.iter().collect());
+    let mut runs: Vec<Vec<Run>> = paths.iter().map(|p| width_points::runs(p)).collect();
+    cut_alike(&paths, &mut runs);
+    paths.iter().zip(runs).map(|(path, runs)| knots_of(path, runs)).collect()
+}
+
+/// Gives the segments of `paths`, whose runs are `runs`, points at the places of all of them where their own would not cut the same
+/// curves.
+fn cut_alike(paths: &[&Path], runs: &mut [Vec<Run>]) {
+    let count = runs.first().map_or(0, Vec::len);
+    if runs.iter().any(|r| r.len() != count) || runs.iter().flatten().all(|run| run.points.is_empty()) {
+        return;
+    }
+    // How many curves each segment has, by the node that ends it.
+    let curves = |path: &&Path| -> HashMap<usize, usize> {
+        let quadratic = |end: usize| path.nodes.get(end).is_some_and(|n| n.kind == NodeKind::QCurve);
+        path.segments().iter().map(|s| (s.end, if quadratic(s.end) { s.handles.len().max(1) } else { 1 })).collect()
+    };
+    let curves: Vec<HashMap<usize, usize>> = paths.iter().map(curves).collect();
+    for k in 0..count {
+        let here: Vec<(&Run, usize)> =
+            runs.iter().zip(&curves).filter_map(|(r, curves)| r.get(k).map(|run| (run, curves.get(&run.end).copied().unwrap_or(1)))).collect();
+        let Some(&(_, pieces)) = here.first() else { continue };
+        if pieces < 2 || here.iter().any(|(_, n)| *n != pieces) {
+            continue;
+        }
+        // The curves that the points of a source cut, in order.
+        let cuts = |run: &Run| -> Vec<usize> { (0..pieces).flat_map(|piece| cuts_of(run, (piece, pieces)).map(move |_| piece)).collect() };
+        let mut all = here.iter().map(|(run, _)| cuts(run));
+        let Some(first) = all.next() else { continue };
+        if all.all(|other| other == first) {
+            continue;
+        }
+        let mut places: Vec<f64> = here.iter().flat_map(|(run, _)| &run.points).map(|p| p.at).collect();
+        places.sort_by(f64::total_cmp);
+        places.dedup();
+        for run in runs.iter_mut().filter_map(|r| r.get_mut(k)) {
+            let points = places.iter().map(|&at| WidthPoint { at, sides: run.sides_at(at) }).collect();
+            run.points = points;
         }
     }
 }
@@ -129,6 +215,11 @@ pub fn matched_knots(paths: &[&Path], labels: &[&str]) -> Result<Vec<Knots>, Str
 /// ones a run of quadratic off-curve nodes implies. `None` is the stroke's own width, and no list
 /// stands for that everywhere.
 pub fn knots(path: &Path) -> Result<Knots, String> {
+    knots_of(path, width_points::runs(path))
+}
+
+/// [`knots`] of `path` with the widths of `runs`, its own or others that change nothing.
+fn knots_of(path: &Path, runs: Vec<Run>) -> Result<Knots, String> {
     let bez = path.to_bez()?;
     if !node_width::has_any(path) {
         return Ok((bez, Vec::new()));
@@ -143,7 +234,7 @@ pub fn knots(path: &Path) -> Result<Knots, String> {
     let mut widths = vec![own(first)];
     let mut last = start;
     let mut handles = 0usize;
-    let mut runs = width_points::runs(path).into_iter();
+    let mut runs = runs.into_iter();
     // A closed path's first run is the segment that ends at the start node, which `to_bez` draws last.
     let closing = if path.closed { runs.next() } else { None };
     let mut runs = runs.chain(closing).peekable();
@@ -197,15 +288,26 @@ fn segment(from: Point, el: PathEl) -> Option<PathSeg> {
 /// Returns the parameter of that one on the curve, 0 without any.
 fn cut_curve(curve: &PathSeg, run: &Run, (piece, count): (usize, usize), out: &mut BezPath, widths: &mut Vec<Option<Widths>>) -> f64 {
     let mut from = 0.0;
-    for point in &run.points {
-        let to = point.at * count as f64 - piece as f64;
-        if to > from + AT_END && to < 1.0 - AT_END {
-            out.push(curve.subsegment(from..to).as_path_el());
-            widths.push(Some(point.sides));
-            from = to;
-        }
+    for (to, sides) in cuts_of(run, (piece, count)) {
+        out.push(curve.subsegment(from..to).as_path_el());
+        widths.push(Some(sides));
+        from = to;
     }
     from
+}
+
+/// Where the width points of `run` cut the piece `piece` of its `count`, as parameters of that curve, with the widths there.
+fn cuts_of(run: &Run, (piece, count): (usize, usize)) -> impl Iterator<Item = (f64, Widths)> {
+    let place = move |point: &WidthPoint| point.at * count as f64 - piece as f64;
+    let first = run.points.partition_point(|point| place(point) <= 0.0);
+    let mut from = 0.0;
+    run.points.iter().skip(first).map(move |point| (place(point), point.sides)).take_while(|(to, _)| *to < 1.0 - AT_END).filter(move |(to, _)| {
+        let apart = *to > from + AT_END;
+        if apart {
+            from = *to;
+        }
+        apart
+    })
 }
 
 #[cfg(test)]
@@ -257,6 +359,51 @@ mod tests {
         width_points::set(&mut path.nodes[3], &points(&[(0.5, 30.0)])).unwrap();
         let (bez, widths) = knots(&path).unwrap();
         assert_eq!((bez, widths), (path.to_bez().unwrap(), vec![None, Some([30.0, 60.0]), None]));
+    }
+
+    /// The points of two sources on different curves of one segment, or on the node between them in one: both are cut at the
+    /// places of both, so that the node between the curves goes with itself.
+    #[test]
+    fn sources_are_cut_at_the_same_places_of_a_quadratic_segment() {
+        let path = |points: &[(f64, f64)]| {
+            let node = |x, y, kind| Node::new(x, y, kind);
+            let nodes = vec![
+                node(0.0, 0.0, NodeKind::Line),
+                node(0.0, 100.0, NodeKind::OffCurve),
+                node(200.0, 100.0, NodeKind::OffCurve),
+                node(200.0, 0.0, NodeKind::QCurve),
+            ];
+            let mut path = Path::new(false, nodes);
+            path.info.attrs.stroke_width = Some(Dimension::Number(20.0));
+            let points: Vec<WidthPoint> = points.iter().map(|&(at, w)| WidthPoint { at, sides: [w, w] }).collect();
+            width_points::set(&mut path.nodes[3], &points).unwrap();
+            path
+        };
+        let sources = |a: &[(f64, f64)], b: &[(f64, f64)]| {
+            let (a, b) = (path(a), path(b));
+            let knots = matched_knots(&[&a, &b], &["Regular", "Bold"]).unwrap();
+            assert_eq!(strokes_alike(&[&a, &b], &["Regular", "Bold"]).unwrap().len(), 2);
+            knots
+        };
+        let near = |widths: &[Option<Widths>], want: &[f64]| {
+            assert_eq!(widths.len(), want.len() + 2, "{widths:?}");
+            assert!(widths.iter().flatten().zip(want).all(|(w, want)| (w[0] - want).abs() < 1e-9), "{widths:?} against {want:?}");
+        };
+        // On the node between the curves in one source.
+        let knots = sources(&[(0.5, 30.0)], &[(0.4, 50.0)]);
+        near(&knots[0].1, &[26.0, 30.0]);
+        near(&knots[1].1, &[50.0, 50.0 - 40.0 / 6.0]);
+        // On different curves.
+        let knots = sources(&[(0.4, 50.0)], &[(0.6, 30.0)]);
+        near(&knots[0].1, &[50.0, 50.0 - 40.0 / 6.0, 50.0 - 80.0 / 6.0]);
+        near(&knots[1].1, &[10.0 + 20.0 * 0.4 / 0.6, 10.0 + 20.0 * 0.5 / 0.6, 30.0]);
+        for (bez, _) in &knots {
+            assert_eq!(bez.elements().iter().filter_map(PathEl::end_point).nth(2), Some(Point::new(100.0, 100.0)));
+        }
+        // On the same curve they go with each other, each at its own place.
+        let knots = sources(&[(0.2, 50.0)], &[(0.3, 30.0)]);
+        near(&knots[0].1, &[50.0, 50.0 - 40.0 * 0.3 / 0.8]);
+        near(&knots[1].1, &[30.0, 30.0 - 20.0 * 0.2 / 0.7]);
     }
 
     #[test]

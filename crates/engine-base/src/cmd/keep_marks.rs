@@ -19,7 +19,7 @@ use std::collections::{BTreeMap, HashMap};
 use glyphcraft_geom::{Point, round_point};
 use glyphcraft_model::{Node, Path, Shape};
 
-use super::keep_widths::Widths;
+use super::keep_widths::{MadeFrom, Widths};
 
 /// How far a mark may move a node that no marked node stood at before. The files keep whole units, or parts of one, and an edit
 /// that rounds a node moves it by no more.
@@ -96,10 +96,24 @@ impl Marks {
         self.0.is_empty() && self.1.is_empty()
     }
 
-    /// Looks after the marks and the stroke's widths of `path`, which a command made from the settled forms of the paths they
-    /// were read from. `step` is the grid's.
+    /// Looks after the marks and the stroke's widths of `path`, the one path that a command made from the settled forms of the
+    /// paths they were read from. `step` is the grid's.
     pub fn put(&self, path: &mut Path, step: f64) {
-        self.1.put(path, step);
+        self.put_all([path], step);
+    }
+
+    /// [`Marks::put`] for a command that makes several paths, `made`, each from all that were read.
+    pub fn put_all<'a>(&self, made: impl IntoIterator<Item = &'a mut Path>, step: f64) {
+        self.put_from(made.into_iter().map(|path| (None, path)).collect(), step);
+    }
+
+    /// [`Marks::put`] for a command that makes several paths, `made`, each with those it was made from.
+    pub fn put_from(&self, mut made: Vec<(MadeFrom, &mut Path)>, step: f64) {
+        self.1.put(&mut made, step);
+        made.into_iter().for_each(|(_, path)| self.put_marked(path, step));
+    }
+
+    fn put_marked(&self, path: &mut Path, step: f64) {
         if !path.has_super_smooth() {
             return;
         }

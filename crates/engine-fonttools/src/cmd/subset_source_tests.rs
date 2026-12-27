@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use glyphcraft_model::{Component, Font, Group, Path, Shape, Snippet};
+use glyphcraft_model::{Component, Font, Group, KernContext, Path, Shape, Snippet};
 use serde_json::json;
 
 use crate::cmd::subset_source_fea::Pruner;
@@ -50,6 +50,9 @@ fn source() -> Font {
     kerning.ltr.set("m01", "A", "B", -40.0);
     kerning.ltr.set("m01", "A", "C", -30.0);
     kerning.ltr.set("m01", "@MMK_L_A", "@MMK_R_C", -20.0);
+    kerning.context = ["A B | A", "A B | C", "@MMK_L_A B | A", "A @MMK_R_C | A", "C | A B |"]
+        .map(|context| KernContext { context: context.into(), values: vec![("m01".into(), -5.0)] })
+        .into();
     *Arc::make_mut(&mut f.groups) =
         vec![Group { name: "misc".into(), members: vec!["A".into(), "C".into()] }, Group { name: "onlyC".into(), members: vec!["C".into()] }];
     let features = Arc::make_mut(&mut f.features);
@@ -81,6 +84,9 @@ fn a_source_subset_keeps_components_and_loses_what_names_removed_glyphs() {
     let pairs: Vec<(String, String)> =
         font.kerning.ltr.0[0].firsts.iter().flat_map(|f| f.seconds.iter().map(|(s, _)| (f.first.clone(), s.clone()))).collect();
     assert_eq!(pairs, [("A".to_string(), "B".to_string())], "pairs with C or its emptied group go");
+    let contexts: Vec<&str> = font.kerning.context.iter().map(|c| c.context.as_str()).collect();
+    assert_eq!(contexts, ["A B | A", "@MMK_L_A B | A"], "contexts with them too");
+    assert_eq!(r["kerningContextsRemoved"], json!(3), "{r}");
     assert_eq!(font.groups.len(), 1);
     assert_eq!(font.groups[0].members, ["A"]);
     let classes: Vec<(&str, &str)> = font.features.classes.iter().map(|c| (c.name.as_str(), c.code.as_str())).collect();
