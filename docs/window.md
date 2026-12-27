@@ -46,6 +46,7 @@ A part reads the font and the window and changes neither. It asks, and the shell
 | open a panel, window or dialog; run a menu row | `cx.open("22.1")`, `cx.row("view.zoom-in")` |
 | say something at the foot | `cx.say("…")` |
 | ask for a file, then do something with it | `cx.pick(FilePick { saves, title, kinds, name }, \|session, path\| …)` |
+| ask for one or more files, then ask on with them | `cx.pick_files(FilePick { .. }, \|cx, files\| …)` |
 | ask for a folder, then do something with it | `cx.pick_folder(title, \|session, path\| …)` |
 | more than one command on the session, as the tools need | `cx.work(\|session, desk, stand\| …)` |
 
@@ -91,11 +92,15 @@ The row stands in `spec/features/menus.toml`; its id is made of the menu and the
 `path.remove-overlap`. Add a `RowDef` to the crate it belongs to and hand it to the registry, as `canvas::ROWS`:
 
 ```rust
-RowDef::new("view.zoom-in", |cx| …).when(in_tab)
+RowDef::new("view.zoom-in", |cx| …).when(in_tab).needs("Open a tab first")
 ```
 
-`when` says whether it can be used and whether it is ticked. A row with … opens the window or dialog of the same name by
-itself. Rows about tabs, workspaces and files are in `crates/shell/src/rows.rs`.
+`when` says whether it can be used and whether it is ticked, `needs` what the gray row says under the pointer. A row with …
+opens the window or dialog of the same name by itself, once that is registered; until then it is gray.
+
+A row that is one engine command on what is chosen, the glyphs selected in the Glyphs view or the open letter with its
+selected nodes, needs no `RowDef`: it is one line in `ROWS` of `crates/shell/src/commanded.rs`, with the command that runs
+with ⌥ held. The engine fills in what is chosen and says why the row can't be used. Rows about tabs, workspaces and files are in `crates/shell/src/rows.rs`.
 
 ## A window or a dialog
 
