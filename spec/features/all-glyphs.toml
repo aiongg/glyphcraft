@@ -89,7 +89,7 @@ ref = "Glyphs"
 fix = "Glyphs has only scripts and a few fixed languages. Taiwanese isn’t there."
 details = [
   "The list has languages, not only scripts, Taiwanese with o͘ and a̍ among them. *(ours)*",
-  "The section is called *Glyph Sets*, as it holds scripts, languages, character sets and blocks; Glyphs says Languages above a list of scripts. *(ours)*",
+  "The section is called *Glyph Sets*, as it holds scripts, languages, character sets and blocks; the reference app says Languages above a list of scripts. *(ours)*",
   "Each set shows *have/of*, and ✓ when complete.",
   "Right-click a set: the missing glyphs, all selected. Click to pick some, ⌘A for all.",
   "Accented letters arrive built, with their anchors and any missing parts. *(ours)*",
