@@ -213,7 +213,7 @@ impl Part for Rename {
                     words_in(ui, rest, new, words, look.text, Align2::LEFT_CENTER);
                     continue;
                 };
-                let (name, why) = rest.split_left_right_at_x(rest.left() + rest.width() * 0.6);
+                let (name, why) = rest.split_left_right_at_x(rest.left() + rest.width() * 0.52);
                 words_in(ui, name.with_max_x(name.right() - gap::S), new, words, look.warn, Align2::LEFT_CENTER);
                 words_in(ui, why.with_max_x(why.right() - gap::S), wrong, small, look.warn, Align2::LEFT_CENTER);
                 if wrong.chars().count() > SHORT {
