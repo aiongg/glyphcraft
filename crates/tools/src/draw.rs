@@ -14,7 +14,7 @@
 //! | click an open end of another path | while drawing: join the two paths; otherwise: continue that path from that end |
 //! | click a node, not drawing | the path opens there ([`open_steps`]): two ends on the same spot |
 //! | click an inner node of the path being drawn | `edit.delete`: the node goes, the shape stays as far as it can |
-//! | click a segment, not drawing, or one of the path being drawn | `path.insertNode` at the clicked place: the path gets a node there and keeps its shape |
+//! | click a segment, not drawing, or one of the path being drawn | `path.insertNode` at the clicked place: the path gets a node there and keeps its shape; with `Alt` in all masters |
 //! | click a segment or a node of another path while drawing | the next node of the path being drawn, there (the clicked path is left alone) |
 //! | `Shift`+click a segment that gets a node | `path.insertNode` at the extremum or inflection nearest to the click; with `Alt` in all masters; a segment without one takes a plain click |
 //! | `Backspace` (the end node selected, or nothing) | `edit.delete` of the last node; the drawing goes on from the one before |
@@ -718,7 +718,7 @@ impl DrawTool {
             Aim::Add { shape, node, .. } => {
                 let extreme = if ev.mods.shift { insert_at_extreme(scene, &base, shape, node, ev.pos, ev.mods.alt) } else { None };
                 let at = json!({"segment": [shape, node], "near": [ev.pos.x, ev.pos.y]});
-                self.gesture = Gesture::Click(extreme.unwrap_or_else(|| Invocation::new("path.insertNode", params(&base, at))), None);
+                self.gesture = Gesture::Click(extreme.unwrap_or_else(|| Invocation::new(insert_command(ev.mods.alt), params(&base, at))), None);
                 return out;
             }
             Aim::Delete { shape, node } => {
@@ -876,6 +876,11 @@ impl DrawTool {
     }
 }
 
+/// Adds a node to a segment, with `all` in all masters.
+fn insert_command(all: bool) -> &'static str {
+    if all { "path.insertNodeInAllMasters" } else { "path.insertNode" }
+}
+
 /// `path.insertNode` (with `all`, in all masters) at the extremum or inflection of the segment
 /// `[shape, node]` nearest to `pos`; `None` when the segment has neither inside it.
 fn insert_at_extreme(scene: &Scene, base: &Map<String, Value>, shape: usize, node: usize, pos: Point, all: bool) -> Option<Invocation> {
@@ -887,8 +892,7 @@ fn insert_at_extreme(scene: &Scene, base: &Map<String, Value>, shape: usize, nod
         .filter(|t| *t > END_T && *t < 1.0 - END_T)
         .filter_map(|t| Some((seg.eval(t)?.distance(pos), t)))
         .min_by(|a, b| a.0.total_cmp(&b.0))?;
-    let id = if all { "path.insertNodeInAllMasters" } else { "path.insertNode" };
-    Some(Invocation::new(id, params(base, json!({"segment": [shape, node], "t": t}))))
+    Some(Invocation::new(insert_command(all), params(base, json!({"segment": [shape, node], "t": t}))))
 }
 
 /// What opening a path at one of its nodes is called as an undo step.

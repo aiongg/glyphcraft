@@ -240,6 +240,12 @@ fn under_pointer(
         }
         (None, None) => picture.map(|_| json!({ "kind": "image" })),
     };
+    // The rows of the menu of a path are about whole paths, also when only a line of one is selected.
+    let mut whole = selection.clone();
+    if right.number == "21.2.2" {
+        let shapes: std::collections::BTreeSet<usize> = selection.points.iter().map(|(shape, _)| *shape).collect();
+        whole.points.extend(shapes.into_iter().flat_map(|shape| path_points(&scene, shape).points));
+    }
     drop(scene);
     if let Some(Hit::Node { shape, node }) =
         hit.as_ref().map(|hit| &hit.hit).filter(|_| right.layer == right.master && right.side == LayerSide::Foreground)
@@ -249,7 +255,7 @@ fn under_pointer(
         let here = |kink: &Value| kink.get("shape") == Some(&json!(shape)) && kink.get("node") == Some(&json!(node));
         right.kink = kinks.unwrap_or_default().iter().any(here).then_some([*shape, *node]);
     }
-    right.ask(session, selection, object, focus.as_deref())?;
+    right.ask(session, &whole, object, focus.as_deref())?;
     // A locked picture lies behind the letters beside it, too.
     Ok(hit.is_some() || hint.is_some() || picture == Some(false))
 }

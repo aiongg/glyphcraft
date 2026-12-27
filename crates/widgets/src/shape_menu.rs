@@ -256,10 +256,10 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
         "cut" | "copy" if right.number == "21.2.1" && !two(right) => None,
         // The clipboard holds no note.
         "cut" | "copy" if right.number == "21.2.9" => None,
-        "cut" => line(row.label, wish("edit.cut")),
+        "cut" => line(row.label, wish("edit.cut").filter(|_| !fixed(right))),
         "copy" => line(row.label, wish("edit.copy")),
         "paste" => line(row.label, wish("edit.paste")),
-        "delete" => line(row.label, wish("edit.delete")),
+        "delete" => line(row.label, wish("edit.delete").filter(|_| !fixed(right))),
         "smooth-between-masters" => {
             right.kink.and_then(|node| line(row.label, Some(Act::Run("interpolation.repairKinks", json!({ "glyph": glyph, "point": node })))))
         }
@@ -308,6 +308,11 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
         // The engine has no command for it, or the row belongs to a thing that isn't there.
         _ => None,
     }
+}
+
+/// Whether the menu is about a locked guide or component.
+fn fixed(right: &Right) -> bool {
+    ["guide.unlock", "component.unlock"].iter().any(|unlock| right.item(unlock).is_some())
 }
 
 fn is_locked(font: &Font, glyph: &str) -> bool {
