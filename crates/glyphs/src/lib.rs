@@ -15,7 +15,7 @@ use std::collections::BTreeSet;
 use egui::Rect;
 use glyphcraft_kit::controls::words_in;
 use glyphcraft_kit::{Cx, Front, Look, Part, Ui, View, size};
-use glyphcraft_widgets::Asked;
+use glyphcraft_widgets::{Asked, acting};
 
 pub use rows::ROWS;
 
@@ -123,8 +123,8 @@ impl Glyphs {
         }
         cx.desk(|_, stand| stand.overview.wish = None);
         match wish {
-            "edit.copy" => menu::copy(cx, ui.ctx(), &rows::targets(cx)),
-            "edit.cut" => menu::cut(cx, ui.ctx(), rows::targets(cx)),
+            "edit.copy" => menu::copy(cx, ui.ctx(), &acting::targets(cx)),
+            "edit.cut" => menu::cut(cx, ui.ctx(), acting::targets(cx)),
             "edit.paste" => ui.ctx().send_viewport_cmd(egui::ViewportCommand::RequestPaste),
             "edit.select-all" => {
                 let names = list.names.iter().cloned().collect();

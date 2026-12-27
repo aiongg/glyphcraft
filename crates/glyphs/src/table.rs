@@ -11,6 +11,7 @@ use glyphcraft_kit::controls::{pick, words_in};
 use glyphcraft_kit::menu::{context_menu, menu_check};
 use glyphcraft_kit::{Cx, Look, Ui, Value, gap, icons, json, size};
 use glyphcraft_widgets::Asked;
+use glyphcraft_widgets::acting::targets;
 
 use crate::Glyphs;
 use crate::shown::{List, query};
@@ -301,7 +302,7 @@ impl Glyphs {
 
     /// The glyphs an edit in the row of `name` changes: all selected ones when it is one of them.
     fn edited(&self, cx: &Cx<'_>, name: &str) -> Vec<String> {
-        if cx.stand.picked.contains(name) { crate::rows::targets(cx) } else { vec![name.to_owned()] }
+        if cx.stand.picked.contains(name) { targets(cx) } else { vec![name.to_owned()] }
     }
 
     /// The field or the choices in the place of a cell. Return or a choice takes it, Esc leaves the cell as it was.
