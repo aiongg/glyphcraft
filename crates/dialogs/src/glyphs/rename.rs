@@ -2,11 +2,11 @@
 
 use std::collections::{HashMap, HashSet};
 
-use egui::{Align2, FontId, ScrollArea, Sense, vec2};
+use egui::{Align2, FontId, Sense, vec2};
 use glyphcraft_glyphquery::Replacement;
 use glyphcraft_kit::controls::{check, words_in};
 use glyphcraft_kit::cx::plain;
-use glyphcraft_kit::engine::model::glyphdata::validate;
+use glyphcraft_kit::engine::model::glyphdata::{NameProblem, validate};
 use glyphcraft_kit::engine::model::{Font, MAX_NAME_LEN};
 use glyphcraft_kit::{Cx, Look, Part, Ui, gap, json, size};
 use glyphcraft_widgets::acting::targets;
@@ -19,6 +19,9 @@ use super::picture;
 const ROW: f32 = 30.0;
 /// The room of the arrow between two names.
 const ARROW: f32 = 20.0;
+
+/// A reason with more letters than this can be cut in its row, and is shown under the pointer.
+const SHORT: usize = 14;
 
 /// What is typed and ticked.
 #[derive(Clone, PartialEq)]
@@ -63,6 +66,13 @@ struct Row {
     wrong: Option<String>,
 }
 
+/// The last words of a complaint about a regular expression. Before them it repeats the expression and points into it.
+fn short(complaint: &str) -> String {
+    let words = complaint.rsplit("error: ").next().unwrap_or(complaint).trim();
+    let mut letters = words.chars();
+    letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
+}
+
 /// The names as `edit.findAndReplace` changes them. It refuses all of them when one can't be had, and says so only for the
 /// first few.
 fn preview(font: &Font, names: &[String], wish: &Wish) -> Result<Preview, String> {
@@ -72,7 +82,7 @@ fn preview(font: &Font, names: &[String], wish: &Wish) -> Result<Preview, String
     }
     let pattern = match (find.is_empty(), *regex) {
         (true, _) => None,
-        (false, true) => Some(Replacement::new(find, replace, !case).map_err(|e| e.to_string())?),
+        (false, true) => Some(Replacement::new(find, replace, !case).map_err(|e| short(&e.to_string()))?),
         (false, false) => Some(Replacement::literal(find, replace, !case).map_err(|e| e.to_string())?),
     };
     let new = |old: &str| pattern.as_ref().map_or_else(|| format!("{old}{replace}"), |pattern| pattern.apply(old));
@@ -97,7 +107,11 @@ fn preview(font: &Font, names: &[String], wish: &Wish) -> Result<Preview, String
         } else if new.len() > MAX_NAME_LEN {
             Some("too long".to_owned())
         } else if let Err(e) = validate(new, exports) {
-            Some(e.to_string())
+            Some(match e.character {
+                Some(first) if e.problem == NameProblem::FirstCharacter => format!("begins with {first}"),
+                Some(character) => format!("{character} not allowed"),
+                None => e.to_string(),
+            })
         } else if staying.contains(new) {
             Some("in the font".to_owned())
         } else {
@@ -177,7 +191,7 @@ impl Part for Rename {
         let color = if self.preview.wrong > 0 { look.warn } else { look.quiet };
         ui.label(egui::RichText::new(self.count()).size(size::SMALL).color(color));
         let drawn = cx.doc().zip(cx.master());
-        ScrollArea::vertical().auto_shrink(false).show_rows(ui, ROW, self.preview.rows.len(), |ui, shown| {
+        form::listing(ui).show_rows(ui, ROW, self.preview.rows.len(), |ui, shown| {
             for row in self.preview.rows.get(shown).unwrap_or_default() {
                 let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
                 let (place, rest) = rect.split_left_right_at_x(rect.left() + ROW);
@@ -201,8 +215,10 @@ impl Part for Rename {
                 };
                 let (name, why) = rest.split_left_right_at_x(rest.left() + rest.width() * 0.6);
                 words_in(ui, name.with_max_x(name.right() - gap::S), new, words, look.warn, Align2::LEFT_CENTER);
-                words_in(ui, why, wrong, small, look.warn, Align2::LEFT_CENTER);
-                response.on_hover_text(wrong);
+                words_in(ui, why.with_max_x(why.right() - gap::S), wrong, small, look.warn, Align2::LEFT_CENTER);
+                if wrong.chars().count() > SHORT {
+                    response.on_hover_text(wrong);
+                }
             }
         });
     }
