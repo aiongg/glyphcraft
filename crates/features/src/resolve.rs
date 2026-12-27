@@ -406,6 +406,11 @@ pub(crate) fn kern_pairs(req: &KernRequest, vertical: bool, budget: &mut Budget,
                 }
             }
         }
+        // One with contextual kerning alone kerns nothing elsewhere.
+        if !vertical && !any {
+            let source = req.index.table(Direction::Ltr, master).map_err(|e| FeatureError::Kerning(e.to_string()))?.master();
+            any = crate::kern_context::has_contexts(req, source);
+        }
         per_master.push(kerns);
         has_pairs.push(any);
         grouping_of.push(grouping);

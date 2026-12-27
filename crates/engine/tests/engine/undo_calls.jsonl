@@ -517,6 +517,7 @@
 {"run":["kerning.removePairsByRule",{"direction":"ltr","smallerThan":20.0}],"after":[["kerning.pastePairs",{"pairs":[{"left":"A","right":"B","value":-10},{"left":"A","right":"C","value":-60}]}]]}
 {"run":["kerning.renameGroup",{"from":"T","scope":"font","side":"left","to":"Tee"}],"on":"kern"}
 {"run":["kerning.setBottomGroup",{"glyphs":["a"],"group":"bottom-a"}]}
+{"run":["kerning.setContext",{"first":"A","second":"V","after":["T"],"value":-10}]}
 {"run":["kerning.setLeftGroup",{"glyphs":["T"],"group":"stem"}]}
 {"run":["kerning.setMode",{"mode":"none"}]}
 {"run":["kerning.setPair",{"left":"V","right":"f","value":-10}]}
