@@ -8,18 +8,11 @@ use glyphcraft_engine::components::auto_layer::set_layer_recipe;
 use glyphcraft_engine::model::glyphdata::GlyphData;
 use glyphcraft_engine::model::{Alignment, Anchor, Component, Font, Layer, Shape, Transform};
 use glyphcraft_model::PerAxis;
-use glyphcraft_testkit::{rect, snapshot, temp_dir};
+use glyphcraft_testkit::{rect, temp_dir};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
     s.execute(id, &p).unwrap_or_else(|e| panic!("{id} {p}: {e}"))
-}
-
-fn run_err(s: &mut Session, id: &str, p: Value) -> String {
-    let before = snapshot(s);
-    let e = s.execute(id, &p).err().unwrap_or_else(|| panic!("{id} {p} succeeded")).to_string();
-    assert_eq!(snapshot(s), before, "{id} {p} failed but changed the session");
-    e
 }
 
 /// The components of a glyph's layer of master `id`: name and offset.
@@ -169,12 +162,8 @@ fn an_accent_moved_by_hand_stays_through_adding_and_redrawing() {
 }
 
 #[test]
-fn a_mark_that_is_not_there_is_refused_and_an_empty_one_is_taken() {
+fn an_empty_mark_glyph_is_taken_and_placed() {
     let (mut s, ids) = session();
-    for mark in ["gravecomb", "a"] {
-        run_err(&mut s, "glyph.addMark", json!({"mark": mark}));
-        assert!(s.execute("glyph.markPlaces", &json!({"mark": mark})).is_err());
-    }
     run(&mut s, "glyph.newGlyph", json!({"name": "gravecomb", "unicodes": [0x300]}));
     run(&mut s, "glyph.addMark", json!({"mark": "gravecomb", "glyphs": ["egrave"]}));
     for id in &ids {

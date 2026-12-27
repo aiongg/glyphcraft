@@ -93,8 +93,10 @@ impl Letter<'_> {
             let params = json!({ "glyph": self.glyph, "layer": self.layer, "text": text });
             return session.execute("edit.pasteAfter", &params).map(|_| None).map_err(|e| plain(&e));
         }
-        let Some(targets) = self.scene(session).map(|scene| now.targets(&scene)) else { return Ok(None) };
-        let mut question = json!({ "text": text, "front": "canvas", "editedGlyph": self.glyph, "master": self.master, "points": targets.get("points"), "targets": targets });
+        // The selected nodes say where a corner or a cap goes; everything else is added to the drawing, whatever is selected.
+        let targets = |selection: &Selection| self.scene(session).map(|scene| selection.targets(&scene));
+        let (Some(whole), Some(chosen)) = (targets(&Selection::new()), targets(now)) else { return Ok(None) };
+        let mut question = json!({ "text": text, "front": "canvas", "editedGlyph": self.glyph, "master": self.master, "points": chosen.get("points"), "targets": whole });
         if let Some(map) = question.as_object_mut() {
             map.retain(|_, value| !value.is_null());
         }

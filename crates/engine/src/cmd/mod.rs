@@ -348,12 +348,11 @@ pub fn add_detail(entry: &mut Value) {
 }
 
 /// Every command module's table, in registry order: the order menus and listings show commands
-/// in, which `tests/engine/command_ids.txt` pins.
+/// in.
 ///
 /// **A new command module registers with two lines**: `mod my_area;` in the module list above,
 /// and `my_area::specs,` at the end of this list (or after the module whose menu neighbours it
-/// should follow). Then rewrite the golden list with `GLYPHCRAFT_BLESS=1 cargo test -p
-/// glyphcraft-engine --test engine registry::` and check that its diff only adds your ids.
+/// should follow).
 pub const COMMAND_TABLES: &[CommandTable] = &[
     file::specs,
     recent::specs,

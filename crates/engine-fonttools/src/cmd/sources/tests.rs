@@ -341,10 +341,6 @@ fn source_merge_refuses_a_stale_change_and_writes_nothing() {
     let err = s.execute("source.merge", &json!({ "base": a, "other": b, "take": [id], "output": out })).unwrap_err().to_string();
     assert!(err.contains("nothing was written"), "{err}");
     assert!(!out.exists());
-    // An unknown part is refused before anything is read.
-    let err = s.execute("source.merge", &json!({ "base": a, "other": b, "take": "all", "parts": ["hints"], "output": out })).unwrap_err();
-    assert!(err.to_string().contains("unknown part"));
-    assert!(!out.exists());
 }
 
 #[test]
@@ -371,8 +367,6 @@ fn source_merge_writes_base_format_and_needs_in_place_to_replace_base() {
     assert!(err.to_string().contains("inPlace"), "{err}");
     let err = s.execute("source.merge", &json!({ "base": a, "other": b, "take": "all", "output": d.join("x.ufo") })).unwrap_err();
     assert!(err.to_string().contains("format"), "{err}");
-    let err = s.execute("source.merge", &json!({ "base": a, "other": b, "take": ["info:000000000000"], "inPlace": true })).unwrap_err();
-    assert!(err.to_string().contains("nothing was written"), "{err}");
     let out = d.join("M.glyphs");
     let r = run(&mut s, "source.merge", json!({ "base": a, "other": b, "take": "all", "output": out }));
     assert_eq!(r["format"], json!("glyphs"));

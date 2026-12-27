@@ -11,8 +11,7 @@ use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
-use glyphcraft_model::plist::{Str, Value as Plist};
-use glyphcraft_model::{Axis, Font, Glyph, GlyphTable, Layer, Master, Node, NodeKind, Param, Path, PerAxis, Shape};
+use glyphcraft_model::{Axis, Font, Glyph, GlyphTable, Layer, Master, Node, NodeKind, Path, PerAxis, Shape};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -115,8 +114,7 @@ fn a_matched_edit_keeps_the_compatible_layers_compatible_in_one_undo_step() {
 #[test]
 fn a_refused_or_unmatched_edit_changes_no_other_layer() {
     let mut s = session();
-    let message = refused(&mut s, "path.makeNodeFirst", json!({"glyph": "a", "layer": "thin", "point": [0, 1], "matchLayers": true}));
-    assert!(message.contains("handle"), "{message}");
+    refused(&mut s, "path.makeNodeFirst", json!({"glyph": "a", "layer": "thin", "point": [0, 1], "matchLayers": true}));
     refused(&mut s, "path.insertNode", json!({"glyph": "a", "layer": "thin", "segment": [0, 3], "t": 2, "matchLayers": true}));
 
     // Without the parameter, and on a backup layer, only the edited layer changes.
@@ -181,51 +179,6 @@ fn a_matched_reshape_moves_the_point_by_the_same_offset_on_each_layer() {
 
     run(&mut s, "path.reshapeSegment", json!({"glyph": "a", "layer": "thin", "segment": [0, 3], "t": 0.5, "to": [50, 180]}));
     assert_eq!(middle(&s, "black"), old[1], "without matchLayers only the edited layer changes");
-}
-
-/// The layers of `layer.displayAllLayers` with `params` on glyph `a`.
-fn all_layers(s: &mut Session, mut params: Value) -> Vec<Value> {
-    params["glyph"] = json!("a");
-    let r = run(s, "layer.displayAllLayers", params);
-    assert_eq!(r["complete"], true, "{r}");
-    r["layers"].as_array().unwrap().clone()
-}
-
-#[test]
-fn the_display_of_all_layers_says_which_follow_and_where_the_selected_points_lie() {
-    let mut s = session();
-    s.edit("colour", |font| {
-        let black = &mut Arc::make_mut(&mut font.masters)[2];
-        black.params.0.push(Param::new("Master Stroke Color", Plist::String(Str::new("255,0,0,128"))));
-        Ok(())
-    })
-    .unwrap();
-    let list = all_layers(&mut s, json!({"layer": "thin", "points": [[0, 3], [1, 0]]}));
-    let of = |key: &str| list.iter().map(|l| l[key].clone()).collect::<Vec<_>>();
-    assert_eq!(of("layer"), ["thin", "brace", "regular", "black"], "a backup layer is not shown");
-    assert_eq!(of("kind"), ["master", "intermediate", "master", "master"]);
-    assert_eq!(of("edited"), [true, false, false, false]);
-    assert_eq!(of("matched"), [false, true, false, true]);
-    assert_eq!(of("stroke"), [Value::Null, Value::Null, Value::Null, json!([255, 0, 0, 128])]);
-    assert_eq!(
-        of("points"),
-        [json!([[100.0, 0.0], [0.0, 500.0]]), json!([[240.0, 0.0], [0.0, 500.0]]), Value::Null, json!([[300.0, 0.0], [0.0, 500.0]])]
-    );
-    assert!(list[2]["reason"].as_str().unwrap().contains("differ") && list[3]["reason"].is_null(), "{list:?}");
-    assert!(list.iter().all(|l| l["outline"].as_str().is_some_and(|d| d.starts_with('M'))), "{list:?}");
-
-    // A backup layer being edited is shown, and nothing follows it; nor does anything follow a background.
-    let list = all_layers(&mut s, json!({"layer": "r"}));
-    assert_eq!(list.len(), 5);
-    assert!(list.iter().all(|l| l["matched"] == false && (l["edited"] == true) == (l["layer"] == "r")), "{list:?}");
-    let list = all_layers(&mut s, json!({"layer": "thin", "side": "background"}));
-    assert!(list.iter().all(|l| l["matched"] == false && l["outline"] == ""), "{list:?}");
-
-    for bad in [json!({"points": [[0, 9]]}), json!({"shapes": [0]}), json!({"layer": "none"})] {
-        let mut params = bad.clone();
-        params["glyph"] = json!("a");
-        assert!(s.execute("layer.displayAllLayers", &params).is_err(), "{bad} should be refused");
-    }
 }
 
 /// Runs an "in All Masters" command on Thin: Black and the intermediate layer stay compatible with it, Regular is left

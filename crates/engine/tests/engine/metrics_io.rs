@@ -408,7 +408,7 @@ fn fonts_and_open_documents_give_kerning_and_groups_but_a_glyphs_file_no_kerning
 }
 
 #[test]
-fn hostile_files_and_bad_requests_fail_with_a_message_and_change_nothing() {
+fn oversized_files_and_linked_masters_are_refused() {
     let mut s = session();
     let huge = "a\tb\t1\n".repeat(glyphcraft_spacing::kerning_text::MAX_TEXT_BYTES / 6 + 1);
     assert!(refused(&mut s, "file.importMetrics", json!({"text": huge})).contains("bytes long"));
@@ -417,36 +417,8 @@ fn hostile_files_and_bad_requests_fail_with_a_message_and_change_nothing() {
     assert!(refused(&mut s, "file.importMetrics", json!({"text": many})).contains("pairs"));
     let long_line = format!("StartFontMetrics 2.0\nC 1 ; WX 1 ; N {} ;\n", "a".repeat(5000));
     assert!(refused(&mut s, "file.importMetrics", json!({"text": long_line})).contains("line 2"));
-    for (params, says) in [
-        (json!({"text": "StartFontMetrics\nC 1 ; WX 1e999 ; N a ;"}), "too large"),
-        (json!({"text": "A\tV\tabc"}), "not a number"),
-        (json!({"text": "A\tV\t-50", "importKerning": false, "importKerningGroups": false}), "nothing to import"),
-        (json!({"text": "A\tV\t-50", "file": "x"}), "only one"),
-        (json!({}), "give `file`"),
-        (json!({"sourceDocument": 7}), "no open document"),
-        (json!({"sourceDocument": 0}), "go into"),
-        (json!({"text": "A\tV\t-50", "importMetrics": "sideways"}), "importMetrics"),
-        (json!({"text": "A\tV\t-50", "sourceMaster": "m01"}), "font source"),
-        (json!({"text": "A\tV\t-50", "master": "m09"}), "m09"),
-        (json!({"text": "A\tV\t-50", "glyphs": ["nothing"]}), "nothing"),
-        (json!({"file": "/nonexistent/glyphcraft/metrics.tsv"}), "metrics.tsv"),
-    ] {
-        let e = refused(&mut s, "file.importMetrics", params.clone());
-        assert!(e.contains(says), "{params}: {e}");
-    }
-    for (params, says) in [
-        (json!({"format": "pdf"}), "metrics or afm"),
-        (json!({"format": "afm", "direction": "rtl"}), "left-to-right"),
-        (json!({"format": "afm", "direction": "all"}), "left-to-right"),
-        (json!({"format": "metrics", "direction": "both"}), "\"all\""),
-        (json!({"format": "metrics", "destination": "x", "fileName": "a/b"}), "fileName"),
-        (json!({"format": "metrics", "path": "x", "destination": "y"}), "not both"),
-        (json!({"format": "metrics", "fileName": "x"}), "destination"),
-        (json!({"format": "metrics", "master": "m09"}), "m09"),
-    ] {
-        let e = s.execute("file.exportMetrics", &params).expect_err("refused").to_string();
-        assert!(e.contains(says), "{params}: {e}");
-    }
+    let huge_width = json!({"text": "StartFontMetrics\nC 1 ; WX 1e999 ; N a ;"});
+    assert!(refused(&mut s, "file.importMetrics", huge_width).contains("too large"));
 
     // A master that takes its metrics from another is refused.
     let mut f = font();

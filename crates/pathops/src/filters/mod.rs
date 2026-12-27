@@ -347,6 +347,9 @@ pub struct Context<'a> {
     /// curve). Filters that build new curves then give quadratic ones; contours with a quadratic
     /// segment count as quadratic whatever this says.
     pub quadratic: bool,
+    /// The layer belongs to a font of several masters: how many nodes a filter gives may not depend on the sizes of the
+    /// drawing, or the masters stop matching.
+    pub matching: bool,
 }
 
 /// The master's vertical metrics, in font units.

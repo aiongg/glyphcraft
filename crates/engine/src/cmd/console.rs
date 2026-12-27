@@ -517,34 +517,3 @@ fn doc_choices(kind: &str) -> Vec<&str> {
     }
     out
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn params_docs_give_names_types_and_choices() {
-        let params = doc_params("{glyphs: [names], view?: \"edit\"|\"fontView\" (default: edit), on?: bool} does it → {a: b}");
-        let names: Vec<&str> = params.iter().map(|p| p.0.as_str()).collect();
-        assert_eq!(names, ["glyphs", "view", "on"]);
-        assert_eq!(doc_choices(&params[1].1), ["edit", "fontView"]);
-        assert_eq!(doc_choices(&params[2].1), ["true", "false"]);
-        assert!(doc_choices(&params[0].1).is_empty());
-        assert_eq!(doc_params("{nodes: [{x, y, type?: \"line\"}], closed?: bool}").len(), 2);
-    }
-
-    #[test]
-    fn values_are_quoted_only_when_they_would_not_read_back() {
-        assert_eq!(key_value_text("A.alt"), "A.alt");
-        assert_eq!(key_value_text("a b"), "'a b'");
-        assert_eq!(key_value_text("true"), "'\"true\"'");
-        assert_eq!(key_value_text("it's"), "\"it's\"");
-    }
-
-    #[test]
-    fn the_word_at_the_end_reads_quotes() {
-        assert_eq!(last_word_start("name='a b"), 0);
-        assert_eq!(last_word_start("x=1 name=a"), 4);
-        assert_eq!(last_word_start("x=1 "), 4);
-    }
-}

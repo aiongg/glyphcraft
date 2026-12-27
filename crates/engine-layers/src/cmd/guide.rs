@@ -526,8 +526,8 @@ fn set_locked(s: &mut Session, p: &Value, id: &'static str, label: &str, on: boo
     Ok(json!({"guides": t.guides.len()}))
 }
 
-fn set_properties(s: &mut Session, p: &Value) -> Result<Value> {
-    let p = Params::new("guide.setProperties", p)?;
+fn set_properties(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("guide.setProperties", v)?;
     let mut t = Targets::parse(&p)?;
     if t.has_lists() {
         return Err(p.bad("takes one `guide`, not target lists"));
@@ -553,6 +553,27 @@ fn set_properties(s: &mut Session, p: &Value) -> Result<Value> {
         check_color(&p, c)?;
     }
     let step = grid(s.font()?);
+    // A new position by number takes the linked nodes along, as a move by hand does.
+    if (x.is_some() || y.is_some()) && relative.is_none() {
+        let font = s.font()?;
+        let resolved = t.resolve(font)?;
+        let list = match r.scope {
+            GuideScope::Local => resolved.parts.guides,
+            GuideScope::Global => resolved.master.guides.as_slice(),
+        };
+        if list.get(r.index).is_some_and(|g| !guide_data::links(g).is_empty()) {
+            let (mut moving, mut rest) = (v.clone(), v.clone());
+            if let (Some(moving), Some(rest)) = (moving.as_object_mut(), rest.as_object_mut()) {
+                moving.retain(|key, _| ["glyph", "layer", "side", "guide", "x", "y"].contains(&key.as_str()));
+                rest.remove("x");
+                rest.remove("y");
+            }
+            return s.one_step("Set Guide Properties", |s| {
+                s.execute("guide.movePowerGuide", &moving)?;
+                set_properties(s, &rest)
+            });
+        }
+    }
     s.edit("Set Guide Properties", |font| {
         let (master, width) = {
             let resolved = t.resolve(font)?;

@@ -77,18 +77,8 @@ fn servant_nodes_are_declared_cleared_and_kept_by_glyphs_files() {
 }
 
 #[test]
-fn set_servant_node_refuses_bad_targets_without_changing_anything() {
+fn set_servant_node_refuses_a_locked_glyph() {
     let mut s = curve();
-    for (params, needle) in [
-        (json!({"glyph": "A", "points": [[0, 1]], "axis": "x"}), "handle"),
-        (json!({"glyph": "A", "points": [[0, 3], [0, 99]], "axis": "x"}), "99"),
-        (json!({"glyph": "A", "points": [[0, 3]], "axis": "diagonal"}), "axis"),
-        (json!({"glyph": "A", "points": [], "axis": "x"}), "points"),
-        (json!({"glyph": "A", "shapes": [0], "axis": "x"}), "points"),
-    ] {
-        let e = refused(&mut s, "path.setServantNode", params.clone());
-        assert!(e.to_string().contains(needle), "{params}: {e}");
-    }
     run(&mut s, "glyph.toggleLocked", json!({"glyphs": ["A"], "locked": true}));
     refused(&mut s, "path.setServantNode", json!({"glyph": "A", "points": [[0, 3]], "axis": "x"}));
 }

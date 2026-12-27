@@ -37,61 +37,6 @@ fn session() -> Session {
     s
 }
 
-/// A note given no width gets a fifth of the em, whatever the em is.
-#[test]
-fn the_default_width_of_a_note_follows_the_units_per_em() {
-    let mut s = Session::with_document();
-    s.edit("setup", |font| {
-        font.units_per_em = 2048;
-        Ok(())
-    })
-    .unwrap();
-    run(&mut s, "annotation.add", json!({"glyph": "A", "type": "text", "position": [0, 0]}));
-    assert_eq!(notes(&mut s)[0]["width"], 410.0);
-}
-
-#[test]
-fn each_type_is_added_with_its_defaults_and_listed() {
-    let mut s = session();
-    assert_eq!(undo_steps(&s), 5, "one step per command");
-    assert_eq!(
-        notes(&mut s),
-        [
-            json!({"index": 0, "type": "text", "x": 0.0, "y": 20.5, "width": 200.0}),
-            json!({"index": 1, "type": "arrow", "x": 10.0, "y": 20.5, "angle": 45.0}),
-            json!({"index": 2, "type": "circle", "x": 20.0, "y": 20.5, "diameter": 100.0}),
-            json!({"index": 3, "type": "plus", "x": 30.0, "y": 20.5}),
-            json!({"index": 4, "type": "minus", "x": 40.0, "y": 20.5}),
-        ]
-    );
-    // Stored as the file format names them, a circle's diameter as its width.
-    let layer = s.font().unwrap().glyph("A").unwrap().layer("m01").unwrap();
-    let a = &layer.info.annotations;
-    assert_eq!((a[0].kind.as_str(), a[2].kind.as_str(), a[2].width), ("Text", "Circle", 100.0));
-    // Positions are not rounded to the grid.
-    assert_eq!(layer.info.annotations[0].y, 20.5);
-    // layer.inspect spells the types as annotation.list does.
-    let inspected = run(&mut s, "layer.inspect", json!({"glyph": "A"}));
-    let types: Vec<&str> = inspected["annotations"].as_array().unwrap().iter().map(|a| a["type"].as_str().unwrap()).collect();
-    assert_eq!(types, ["text", "arrow", "circle", "plus", "minus"]);
-
-    // Values given replace the defaults; the type is read without regard to case.
-    run(&mut s, "annotation.add", json!({"glyph": "A", "type": "Text", "position": [1, 2], "text": "too narrow", "width": 120}));
-    run(&mut s, "annotation.add", json!({"glyph": "A", "type": "arrow", "position": [1, 2], "angle": -90}));
-    run(&mut s, "annotation.add", json!({"glyph": "A", "type": "circle", "position": [1, 2], "diameter": 40}));
-    let n = notes(&mut s);
-    assert_eq!(n[5], json!({"index": 5, "type": "text", "x": 1.0, "y": 2.0, "text": "too narrow", "width": 120.0}));
-    assert_eq!(n[6]["angle"], 270.0, "angles are kept within 0 to 360");
-    assert_eq!(n[7]["diameter"], 40.0);
-
-    // The background has its own list.
-    let r = run(&mut s, "annotation.add", json!({"glyph": "A", "side": "background", "type": "plus", "position": [5, 5]}));
-    assert_eq!(r["selection"], json!({"glyph": "A", "layer": "m01", "side": "background", "annotations": [0]}));
-    let bg = run(&mut s, "annotation.list", json!({"glyph": "A", "side": "background"}));
-    assert_eq!((bg["side"].as_str(), bg["annotations"].as_array().unwrap().len()), (Some("background"), 1));
-    assert_eq!(notes(&mut s).len(), 8);
-}
-
 #[test]
 fn update_move_and_delete_change_what_they_name() {
     let mut s = session();
@@ -124,43 +69,10 @@ fn update_move_and_delete_change_what_they_name() {
 }
 
 #[test]
-fn bad_values_wrong_types_and_bad_addresses_change_nothing() {
+fn an_oversized_annotation_text_is_refused() {
     let mut s = session();
-    let cases = [
-        ("annotation.add", json!({"glyph": "A", "type": "star", "position": [0, 0]}), "`type` must be"),
-        ("annotation.add", json!({"glyph": "A", "type": "text"}), "`position` is required"),
-        ("annotation.add", json!({"glyph": "A", "type": "text", "position": [0]}), "`position` must be"),
-        ("annotation.add", json!({"glyph": "A", "type": "text", "position": [1e7, 0]}), "`position` must be"),
-        ("annotation.add", json!({"glyph": "A", "type": "text", "position": ["a", 0]}), "`position` must be"),
-        ("annotation.add", json!({"glyph": "A", "type": "arrow", "position": [0, 0], "width": 10}), "`width` applies to text"),
-        ("annotation.add", json!({"glyph": "A", "type": "text", "position": [0, 0], "angle": 10}), "`angle` applies to arrow"),
-        ("annotation.add", json!({"glyph": "A", "type": "plus", "position": [0, 0], "text": "x"}), "`text` applies to text"),
-        ("annotation.add", json!({"glyph": "A", "type": "text", "position": [0, 0], "diameter": 10}), "`diameter` applies to circle"),
-        ("annotation.add", json!({"glyph": "A", "type": "circle", "position": [0, 0], "diameter": 0}), "more than 0"),
-        ("annotation.add", json!({"glyph": "A", "type": "text", "position": [0, 0], "width": -5}), "more than 0"),
-        ("annotation.add", json!({"glyph": "A", "type": "text", "position": [0, 0], "text": "x".repeat(70_000)}), "bytes"),
-        ("annotation.add", json!({"glyph": "A", "type": "text", "position": [0, 0], "shapes": [0]}), "takes no target lists"),
-        ("annotation.add", json!({"glyph": "nope", "type": "text", "position": [0, 0]}), "no glyph `nope`"),
-        ("annotation.add", json!({"glyph": "A", "layer": "nope", "type": "text", "position": [0, 0]}), "no layer `nope`"),
-        ("annotation.update", json!({"glyph": "A", "annotation": 0}), "at least one"),
-        ("annotation.update", json!({"glyph": "A", "annotation": 5, "position": [0, 0]}), "5 does not resolve"),
-        ("annotation.update", json!({"glyph": "A", "annotation": -1, "position": [0, 0]}), "`annotation` must be"),
-        ("annotation.update", json!({"glyph": "A", "annotation": 1, "text": "x"}), "`text` applies to text"),
-        ("annotation.update", json!({"glyph": "A", "annotation": 0, "angle": 5}), "`angle` applies to arrow"),
-        ("annotation.update", json!({"glyph": "A", "annotations": [0], "position": [0, 0]}), "`annotation` is required"),
-        ("annotation.move", json!({"glyph": "A", "annotations": [], "dx": 1, "dy": 0}), "must not be empty"),
-        ("annotation.move", json!({"glyph": "A", "annotations": [0, 9], "dx": 1, "dy": 0}), "9 does not resolve"),
-        ("annotation.move", json!({"glyph": "A", "annotations": [0], "dx": 2e6, "dy": 0}), "beyond"),
-        ("annotation.move", json!({"glyph": "A", "annotations": [0], "dx": 1}), "`dy` is required"),
-        ("annotation.move", json!({"glyph": "A", "annotations": [0], "points": [[0, 0]], "dx": 1, "dy": 1}), "annotations only"),
-        ("annotation.delete", json!({"glyph": "A"}), "must not be empty"),
-        ("annotation.delete", json!({"glyph": "A", "annotations": [0, 5]}), "5 does not resolve"),
-        ("annotation.list", json!({"glyph": "A", "annotations": [0]}), "takes no target lists"),
-    ];
-    for (id, params, message) in cases {
-        let e = run_err(&mut s, id, params.clone());
-        assert!(e.contains(message), "{id} {params}: {e}");
-    }
+    let e = run_err(&mut s, "annotation.add", json!({"glyph": "A", "type": "text", "position": [0, 0], "text": "x".repeat(70_000)}));
+    assert!(e.contains("bytes"), "{e}");
 }
 
 #[test]

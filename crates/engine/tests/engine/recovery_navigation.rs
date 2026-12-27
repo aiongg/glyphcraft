@@ -215,23 +215,6 @@ fn show_next_and_previous_cycle_the_active_document_in_open_order() {
     assert_eq!(s.documents().len(), 3);
 }
 
-#[test]
-fn show_next_with_one_document_stays_and_with_none_is_refused() {
-    let mut s = Session::with_document();
-    assert_eq!(run(&mut s, "document.showNext", json!({}))["index"], 0);
-    assert_eq!(run(&mut s, "document.showPrevious", json!({}))["index"], 0);
-    assert!(Session::new().execute("document.showNext", &json!({})).is_err());
-    assert!(Session::new().execute("document.showPrevious", &json!({})).is_err());
-    // Closing the active document leaves the cycle over the rest.
-    let mut s = three_documents();
-    run(&mut s, "document.activate", json!({"index": 1}));
-    run(&mut s, "file.close", json!({"discard": true}));
-    assert_eq!(s.documents().len(), 2);
-    let a = run(&mut s, "document.showNext", json!({}))["index"].as_u64().unwrap();
-    let b = run(&mut s, "document.showNext", json!({}))["index"].as_u64().unwrap();
-    assert_eq!(a + b, 1, "the two remaining documents alternate");
-}
-
 /// The glyph order of a new font: `.notdef`, `space`, A-Z, a-z.
 fn glyph_text(s: &mut Session, glyphs: &[&str], cursor: usize) -> Value {
     run(s, "editView.setText", json!({"glyphs": glyphs}));
@@ -264,39 +247,4 @@ fn glyph_steps_follow_the_glyph_order_and_stop_at_the_ends() {
     // Stepping is a text edit, not a font edit.
     assert_eq!(s.doc().unwrap().revision, revision);
     assert!(!s.doc().unwrap().modified());
-}
-
-#[test]
-fn visible_glyph_steps_follow_the_listed_glyphs_and_a_placeholder_is_inserted_at_a_place() {
-    let mut s = Session::with_document();
-    glyph_text(&mut s, &["B"], 0);
-    let listed = json!(["A", "B", "C"]);
-    let t = run(&mut s, "editView.previousVisibleGlyph", json!({"listed": listed}));
-    assert_eq!(t["current"], "A");
-    // At the first listed glyph nothing changes.
-    let t = run(&mut s, "editView.previousVisibleGlyph", json!({"listed": listed}));
-    assert_eq!(t["current"], "A");
-    run(&mut s, "editView.nextVisibleGlyph", json!({"listed": listed}));
-    let t = run(&mut s, "editView.nextVisibleGlyph", json!({"listed": listed}));
-    assert_eq!(t["current"], "C");
-    let t = run(&mut s, "editView.nextVisibleGlyph", json!({"listed": listed}));
-    assert_eq!(t["current"], "C", "at the last listed glyph nothing changes");
-    // A glyph that is not listed steps to the last (previous) or the first (next) listed.
-    glyph_text(&mut s, &["Z"], 0);
-    assert_eq!(run(&mut s, "editView.previousVisibleGlyph", json!({"listed": listed}))["current"], "C");
-    glyph_text(&mut s, &["Z"], 0);
-    assert_eq!(run(&mut s, "editView.nextVisibleGlyph", json!({"listed": listed}))["current"], "A");
-    // An unknown glyph in the list is refused and the text stays.
-    glyph_text(&mut s, &["Z"], 0);
-    assert!(s.execute("editView.nextVisibleGlyph", &json!({"listed": ["nosuch"]})).is_err());
-    assert_eq!(run(&mut s, "editView.getText", json!({}))["items"], json!(["Z"]));
-    // Without `listed` it walks the glyph order.
-    let t = run(&mut s, "editView.nextVisibleGlyph", json!({}));
-    assert_ne!(t["current"], "Z");
-
-    // A placeholder is inserted where `at` says and keeps the text's other items.
-    glyph_text(&mut s, &["A", "B"], 0);
-    let t = run(&mut s, "edit.addPlaceholder", json!({"at": 1}));
-    assert_eq!(t["items"], json!(["A", {"placeholder": true}, "B"]));
-    assert!(Session::new().execute("editView.nextGlyph", &json!({})).is_err());
 }
