@@ -309,6 +309,7 @@ details = [
 id = "6.2.11"
 name = "Scale kerning"
 what = "Make all values stronger or weaker."
+how = "Kerning › *Scale Kerning…*"
 when = "later"
 ref = "ours"
 details = [
