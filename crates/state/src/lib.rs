@@ -263,6 +263,11 @@ pub struct Stand {
     pub wish: Option<&'static str>,
     /// What the font refused last of what was entered in a field, until something is changed.
     pub refused: Option<Refused>,
+    /// The steps of a row of a right-click menu, `{command, params}` each, which the open letter carries out when it is drawn
+    /// next: some of them change the selection or the focus.
+    pub steps: Vec<serde_json::Value>,
+    /// What *Copy Attributes* took.
+    pub attributes: Option<String>,
 }
 
 /// Why what was entered in a field wasn't taken.

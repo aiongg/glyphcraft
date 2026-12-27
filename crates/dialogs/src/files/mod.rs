@@ -4,3 +4,6 @@ pub mod drawings;
 pub mod languages;
 pub mod metrics;
 pub mod versions;
+
+/// The menu rows that ask for a file first.
+pub const ROWS: [glyphcraft_kit::RowDef; 3] = [drawings::IMPORT, drawings::ADD_IMAGE, metrics::ROW];

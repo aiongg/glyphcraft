@@ -12,9 +12,7 @@ use glyphcraft_kit::menu::{context_menu, menu_row};
 use glyphcraft_kit::part::Live;
 use glyphcraft_kit::{Ask, Cx, Look, Tool, Value, json, size};
 use glyphcraft_widgets::Asked;
-
-use super::picker::{Picker, Rgba};
-use super::{hex, paint_swatch, parse};
+use glyphcraft_widgets::color_pick::{Picker, Rgba, hex, paint_swatch, parse};
 
 /// The palette index of the text's color.
 const TEXT: u64 = 0xFFFF;
@@ -119,6 +117,9 @@ pub(super) struct Shapes {
     open: Open,
     /// The gradient during a drag on its bar: the stops at the press, and what the bar holds.
     bar: Option<(Vec<Value>, GradientStops)>,
+    /// Whether the stroke was without a width when the pointer went down: each step of a drag replaces the one before,
+    /// so every one of them has to give the width.
+    widthless: bool,
 }
 
 impl Shapes {
@@ -142,6 +143,11 @@ impl Shapes {
                 return Some(parse(written));
             }
             let index = color["palette"].as_u64()?;
+            // What the font gives for the place, its share of opacity counted. During a drag it can name a color that the
+            // held palette hasn't got.
+            if let Some(resolved) = color["resolved"].as_str() {
+                return Some(parse(resolved));
+            }
             let [r, g, b, a] = if index == TEXT { text } else { *palette.colors.get(usize::try_from(index).ok()?)? };
             let alpha = color["alpha"].as_f64().unwrap_or(1.0).clamp(0.0, 1.0);
             Some([r, g, b, (f64::from(a) * alpha).round() as u8])
@@ -186,11 +192,15 @@ impl Shapes {
         // The stroke: its color, and the width that makes it show.
         let width = shared["strokeWidth"].as_f64();
         let thin = width.is_none_or(|width| width <= 0.0) && !mixed(&shared["strokeWidth"]);
+        if !ui.input(|input| input.pointer.any_down()) {
+            self.widthless = thin;
+        }
+        let widthless = self.widthless;
         field_row(ui, "Stroke color", |ui| {
             let none = thin || shared["strokeTransparent"].as_bool() == Some(true);
             let color = shown(&shared["strokeColor"]).filter(|_| !none);
             let set = |color| {
-                let first = if thin { vec![on.step("attributes.setStrokeWidth", json!({"width": FIRST_WIDTH}))] } else { Vec::new() };
+                let first = if widthless { vec![on.step("attributes.setStrokeWidth", json!({"width": FIRST_WIDTH}))] } else { Vec::new() };
                 palette.paint(on, "Set Stroke Color", "attributes.setStrokeColor", color, first)
             };
             let response = self.swatch(ui, cx, Open::Stroke, "Stroke Color", color, &set);
