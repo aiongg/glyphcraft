@@ -44,7 +44,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Expand Outline",
             [],
             None,
-            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", shapes?: [index] (stroked paths; default: every stroked path), keepCompatible?: bool = false} or {glyphs: [names], layer?: id | layers?: [ids], keepCompatible?: bool = false} replace each stroked path by the closed outlines of its stroke, rounded to the grid; with `keepCompatible` the outlines have the same points as the other masters' would (their strokes are built with them: one contour for each segment, corner, cap and fill, overlapping and not united), and it is an error when the masters' stroked paths differ in place or structure or one is a mask. The new paths keep the path's other attributes (mask, color label) and have no stroke. Hints and corner components on the other paths keep pointing at the same nodes; those on an expanded path are removed. With one glyph, a layer without a stroked path, a listed shape that is not a stroked path, or a locked glyph is an error; with `glyphs` such layers are skipped → {glyph, layer, paths: count, selection: {glyph, layer, shapes: [index]}} or {glyphs: [names], skipped: [{glyph, layer?, reason}]}",
+            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", shapes?: [index] (stroked paths; default: every stroked path), keepCompatible?: bool = false} or {glyphs: [names], layer?: id | layers?: [ids], keepCompatible?: bool = false} replace each stroked path by the closed outlines of its stroke, rounded to the grid, and keep the stroked path of the foreground in the background; with `keepCompatible` the outlines have the same points as the other masters' would (their strokes are built with them: one contour for each segment, corner, cap and fill, overlapping and not united), and it is an error when the masters' stroked paths differ in place or structure or one is a mask. The new paths keep the path's other attributes (mask, color label) and have no stroke. Hints and corner components on the other paths keep pointing at the same nodes; those on an expanded path are removed. With one glyph, a layer without a stroked path, a listed shape that is not a stroked path, or a locked glyph is an error; with `glyphs` such layers are skipped → {glyph, layer, paths: count, selection: {glyph, layer, shapes: [index]}} or {glyphs: [names], skipped: [{glyph, layer?, reason}]}",
             has_doc,
             expand_outline
         )
@@ -468,7 +468,7 @@ fn expand_shapes(
     Ok(new)
 }
 
-/// Expand Outline on one side of `layer`. The new paths are none of those they take the place of, so the end of the edit has
+/// Expand Outline on one side of `layer`. The middle lines of the foreground are kept in the background. The new paths are none of those they take the place of, so the end of the edit has
 /// a PostScript end on an expanded path become a number at its node's place, and removes a TrueType instruction or corner
 /// component on one. Returns the indices of the new paths.
 fn expand_side(
@@ -479,7 +479,15 @@ fn expand_side(
     font_quadratic: bool,
     ready: Option<&Outlines>,
 ) -> std::result::Result<Vec<usize>, String> {
-    expand_shapes(layer.parts_mut(side).shapes, only, grid, font_quadratic, ready)
+    let kept: Vec<Shape> = match side {
+        LayerSide::Foreground => stroked(layer.parts(side).shapes, only).into_iter().map(|(_, path)| Shape::Path(path.clone())).collect(),
+        LayerSide::Background => Vec::new(),
+    };
+    let new = expand_shapes(layer.parts_mut(side).shapes, only, grid, font_quadratic, ready)?;
+    if !new.is_empty() {
+        layer.parts_mut(LayerSide::Background).shapes.extend(kept);
+    }
+    Ok(new)
 }
 
 // ── Outlines with the same points in every master ───────────────────────────────────────────────

@@ -9,14 +9,12 @@ use glyphcraft_kit::{Cx, Ui, Value, gap, json};
 use glyphcraft_widgets::{GlyphCell, Signs};
 
 use crate::shown::List;
-use crate::{Glyphs, Show, review};
+use crate::{Glyphs, Show};
 
 /// From this side on a cell has its name.
 const NAMED: f32 = 56.0;
 /// How many lines the second view adds under the name.
 const MORE: usize = 2;
-/// What a sign for something wrong says.
-const OUT_OF_SYNC: &str = "A sidebearing link is out of date";
 
 impl Glyphs {
     pub(crate) fn grid(&mut self, ui: &mut Ui, page: Rect, cx: &Cx<'_>, list: &List) {
@@ -56,7 +54,7 @@ impl Glyphs {
                 .map(String::as_str)
                 .filter(|name| doc.font.glyph(name).is_some())
                 .collect();
-            let marks = self.marks(ui, cx, &names, master);
+            let marks = self.marks.of(ui, cx, &names, master);
             let lines = if details { self.details(ui, cx, &names, master) } else { HashMap::new() };
             for row in seen {
                 let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), cell.y), Sense::hover());
@@ -75,18 +73,6 @@ impl Glyphs {
         if let Some(origin) = origin {
             self.drag(ui, cx, list, origin, cell, columns, page);
         }
-    }
-
-    /// The marks of the glyphs seen, by name.
-    pub(crate) fn marks(&mut self, ui: &Ui, cx: &Cx<'_>, names: &[&str], master: &str) -> HashMap<String, Value> {
-        let params = json!({ "glyphs": names, "master": master });
-        let Some(answer) = self.marks.get(ui, cx, "glyphs.cellMarks", &params) else { return HashMap::new() };
-        // Comparing the masters is done a piece at a time.
-        if answer.get("pending").and_then(Value::as_array).is_some_and(|pending| !pending.is_empty()) {
-            self.marks.forget();
-        }
-        let cells = answer.get("cells").and_then(Value::as_array);
-        cells.into_iter().flatten().filter_map(|mark| Some((mark.get("glyph")?.as_str()?.to_owned(), mark.clone()))).collect()
     }
 
     /// Unicode, script and category under each name, in the second view.
@@ -122,13 +108,7 @@ impl Glyphs {
         more: usize,
     ) {
         let Some(glyph) = doc.font.glyph(name) else { return };
-        let mut signs = Signs::of(doc, glyph, master);
-        if let Some(mark) = mark {
-            signs.mismatch = mark.get("compat").and_then(Value::as_str) == Some("differs");
-            signs.to_review = review::is_to_review(mark);
-            let badges = mark.get("badges").and_then(Value::as_array);
-            signs.wrong = badges.into_iter().flatten().any(|badge| badge.as_str() == Some("outOfSyncMetrics")).then_some(OUT_OF_SYNC);
-        }
+        let signs = Signs::of(doc, glyph, master).with(mark);
         let chosen = cx.stand.picked.contains(name);
         let renaming = self.renaming.as_ref().is_some_and(|(of, _)| of == name);
         let cell = GlyphCell {

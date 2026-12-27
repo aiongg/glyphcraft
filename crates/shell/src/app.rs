@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use craft::behavior::placement::Defaults;
 use craft::theme::{ContrastChoice, ModeChoice, MotionChoice};
-use craft::ui::runtime::commands::{CommandInput, Fired};
+use craft::ui::runtime::commands::{CommandInput, FireSource, Fired};
 use craft::ui::runtime::env::{RootEnv, Scale};
 use craft::ui::runtime::frame::{FrameInput, FrameOutput};
 use craft::ui::shell::RecentView;
@@ -206,11 +206,13 @@ impl App {
     /// The tabs of the font of the window in hand.
     pub(crate) fn desk(&mut self) -> &mut Desk {
         let step = self.font_step();
+        let first = self.doc().and_then(|doc| doc.font.masters.first()).map(|master| master.id.clone());
         let desk = self.desks.entry(self.window.font.unwrap_or(0)).or_default();
         desk.stamp(step);
         if desk.hidden != self.session.hidden_shapes {
             desk.hidden.clone_from(&self.session.hidden_shapes);
         }
+        desk.first_master = first;
         desk
     }
 
@@ -450,6 +452,11 @@ impl App {
                 && let Some(at) = self.window.viewport
             {
                 self.clip_to(at, row, None);
+                continue;
+            }
+            // The field has done it already.
+            let at = self.apart().or(self.window.viewport);
+            if fired.source == FireSource::Key && rows::OF_FIELDS.contains(&row) && at.is_some_and(|at| self.window.fields.contains(&at)) {
                 continue;
             }
             self.act(row, |app| app.run_row(row));

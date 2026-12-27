@@ -128,6 +128,42 @@ fn a_desk_comes_back_as_it_was_left() {
     assert_eq!((empty.lines().len(), empty.view(), empty.open_place()), (1, View::AllLines, None));
 }
 
+/// A letter in a master of its own keeps it while others are typed and taken back; ⌘ and a number take the whole line, or go to
+/// the letter in that master where it stands side by side.
+#[test]
+fn a_letter_keeps_its_own_master_through_typing_and_undo() {
+    let (mut desk, mut stand) = (Desk { first_master: Some("light".to_owned()), ..Desk::default() }, Stand::default());
+    let id = desk.add(letters("abc")).unwrap();
+    stand.front = Front::Tab(id);
+    let shown = |desk: &Desk| {
+        let line = &desk.tabs()[0].lines()[0];
+        (0..line.letters.len()).map(|at| format!("{}{}", line.letters[at], &line.master_of(at).unwrap()[..1])).collect::<String>()
+    };
+    desk.tab_mut(id).unwrap().open_at(Place { line: 0, letter: 1 });
+    desk.show_letter_master(&mut stand, "bold");
+    assert_eq!(shown(&desk), "albbcl");
+    let tab = desk.tab_mut(id).unwrap();
+    tab.set_caret(Caret { line: 0, at: 0 });
+    tab.insert(letters("x"));
+    assert_eq!(shown(&desk), "xlalbbcl");
+    // Changed after the typing: Undo leaves it.
+    desk.tab_mut(id).unwrap().open_at(Place { line: 0, letter: 3 });
+    desk.show_letter_master(&mut stand, "bold");
+    assert!(desk.tab_mut(id).unwrap().undo());
+    assert_eq!(shown(&desk), "albbcb");
+    let tab = desk.tab_mut(id).unwrap();
+    tab.open_at(Place { line: 0, letter: 1 });
+    tab.show_masters(&["light".to_owned(), "bold".to_owned(), "wide".to_owned()]);
+    assert_eq!(tab.open_place(), Some(Place { line: 0, letter: 2 }));
+    assert_eq!(shown(&desk), "alblbbbwcb");
+    desk.show_master(&mut stand, "wide");
+    assert_eq!((desk.tabs()[0].open_place(), shown(&desk).as_str()), (Some(Place { line: 0, letter: 3 }), "alblbbbwcb"));
+    assert!(desk.tab_mut(id).unwrap().undo());
+    assert_eq!(shown(&desk), "albbcb");
+    desk.show_master(&mut stand, "wide");
+    assert_eq!(shown(&desk), "awbwcw");
+}
+
 /// A sample text of two lines takes the place of one line, and one line that of both; the other lines stay.
 #[test]
 fn lines_take_the_place_of_others_with_their_weight_and_size() {

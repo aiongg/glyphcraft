@@ -14,7 +14,7 @@ use glyphcraft_widgets::fields::trimmed;
 use glyphcraft_widgets::kern_pairs::{self, pairs_of};
 
 use super::line::InLine;
-use super::{Columns, Faces, ROW, picture};
+use super::{Columns, ROW, Shown, picture};
 
 /// The height of the headings of the columns.
 const HEAD: f32 = 20.0;
@@ -207,12 +207,12 @@ impl Pairs {
         }
         let Some(font) = cx.font() else { return };
         let direction = answer["direction"].as_str().unwrap_or("ltr");
-        let faces = Faces::of(font, direction);
+        let shown = Shown::of(font, direction);
         let listed = answer["pairs"].as_array().into_iter().flatten();
         self.rows = listed
             .filter_map(|row| {
                 let (left, right) = (row["left"].as_str()?, row["right"].as_str()?);
-                let glyphs = [faces.letter(left, true), faces.letter(right, false)];
+                let glyphs = [shown.letter(font, left, 0), shown.letter(font, right, 1)];
                 Some(Pair { left: left.to_owned(), right: right.to_owned(), value: row["value"].as_f64()?, glyphs })
             })
             .collect();
@@ -385,7 +385,7 @@ impl Pairs {
         self.chosen = HashSet::from([pair.sides()]);
         (self.anchor, self.current) = (at, at);
         if let [Some(left), Some(right)] = &pair.glyphs {
-            self.line.show(cx, [left.clone(), right.clone()]);
+            self.line.show(cx, vec![left.clone(), right.clone()], 1);
         }
     }
 

@@ -89,21 +89,22 @@ pub(crate) fn paste(text: String, cx: &Cx<'_>) {
             if let Some(refused) = plan.get("refused").and_then(Value::as_str) {
                 return Err(refused.to_owned());
             }
-            let Some(command) = plan.get("command").and_then(Value::as_str) else { return Ok(false) };
+            let Some(command) = plan.get("command").and_then(Value::as_str) else { return Ok(Some(String::new())) };
             let params = plan.get("params").unwrap_or(&Value::Null);
             let there = if command == copied_glyphs::COMMAND { copied_glyphs::there(session, &text) } else { Vec::new() };
             if !there.is_empty() {
                 stand.question = Some(Question { command: copied_glyphs::COMMAND, params: params.clone(), names: there });
-                return Ok(true);
+                return Ok(None);
             }
             let answer = session.execute(command, params).map_err(|e| plain(&e))?;
             copied_glyphs::select(stand, &answer);
-            Ok(false)
+            Ok(Some(copied_glyphs::told(&answer).unwrap_or_default()))
         },
-        |cx, asks| match asks {
-            Ok(true) => cx.open("23.2.2"),
-            Ok(false) => {}
-            Err(problem) => cx.say(problem),
+        // `None`: the dialog asks first. Otherwise what is said after the paste.
+        |cx, done| match done {
+            Ok(None) => cx.open("23.2.2"),
+            Ok(Some(said)) if said.is_empty() => {}
+            Ok(Some(said)) | Err(said) => cx.say(said),
         },
     );
 }

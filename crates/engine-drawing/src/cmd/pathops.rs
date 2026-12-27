@@ -199,7 +199,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Simplify Path…",
             ["Path"],
             None,
-            "{glyph: name, layer?: id, side?, shapes?: [index] (default every path)} or {glyphs: [names], layer?: id | layers?: [ids]}, smoothing?: 0 to 100 (default 25), tolerance?: units, more than 0 and at most 100 (instead of `smoothing`: how far a curve may move; smoothing 0 gives 0.5, 25 gives 1 and 100 gives 8 thousandths of the em). Draws the curves again with as few nodes as stay near them. Corners, straight segments, the ends of an open path and the first node of a closed one stay, and so do strokes and locked paths. New points on the grid. Removing nodes can break compatibility with other masters: `incompatible` lists the glyphs whose layers could interpolate before and no longer can → {glyphs, skipped, incompatible: [names], selection?: {glyph, layer, shapes}}",
+            "{glyph: name, layer?: id, side?, shapes?: [index] (default every path)} or {glyphs: [names], layer?: id | layers?: [ids]}, smoothing?: 0 to 100 (default 25), tolerance?: units, more than 0 and at most 100 (instead of `smoothing`: how far a curve may move; smoothing 0 gives 0.5, 25 gives 1 and 100 gives 8 thousandths of the em). Draws the curves again with as few nodes as stay near them. Corners, straight segments, the ends of an open path and the first node of a closed one stay, and so do strokes and locked paths. cornerAngle?: 1 to 60 degrees, from which turn a corner stays; with it, straight pieces up to a twentieth of the em that turn by less are drawn again as curves. New points on the grid. Removing nodes can break compatibility with other masters: `incompatible` lists the glyphs whose layers could interpolate before and no longer can → {glyphs, skipped, incompatible: [names], selection?: {glyph, layer, shapes}}",
             has_doc,
             simplify
         )
@@ -1673,6 +1673,12 @@ fn simplify(s: &mut Session, v: &Value) -> Result<Value> {
         (Some(s), _) if !(0.0..=100.0).contains(&s) => return Err(p.bad("`smoothing` must be between 0 and 100")),
         (smoothing, _) => (smoothing_accuracy(smoothing.unwrap_or(SMOOTHING)) * em / 1000.0).clamp(MIN_TOLERANCE, po::MAX_SIMPLIFY),
     };
+    let corners = match p.opt_f64("cornerAngle")? {
+        Some(a) if !(1.0..=po::MAX_CORNER_DEGREES).contains(&a) => {
+            return Err(p.bad(format!("`cornerAngle` must be between 1 and {} degrees", po::MAX_CORNER_DEGREES)));
+        }
+        angle => angle.map(|degrees| po::Corners { degrees, short: em / 20.0 }),
+    };
     let before = font_before(s)?;
     let out = run_layers(s, &p, "Simplify Path", &["shapes"], |layer, side, t| {
         let shapes = layer.parts_mut(side).shapes;
@@ -1680,9 +1686,10 @@ fn simplify(s: &mut Session, v: &Value) -> Result<Value> {
         let free = |i: usize| matches!(shapes.get(i), Some(Shape::Path(path)) if !path.info.locked);
         let input = Input::new(shapes, Reads::Outline, |i| free(i) && chosen.as_ref().is_none_or(|c| c.contains(&i)));
         apply(shapes, input, TIME_LIMIT, move |contours| {
-            Ok(Done::in_place(contours.iter().map(|c| po::simplify(c, tolerance, step)).collect::<std::result::Result<_, _>>()?))
+            Ok(Done::in_place(contours.iter().map(|c| po::simplify_from_angle(c, tolerance, step, corners)).collect::<std::result::Result<_, _>>()?))
         })
     })?;
+    super::filter::remember_filter(s, "path.simplify", v);
     Ok(note_incompatible(s, before, out))
 }
 
