@@ -192,10 +192,10 @@ pub(crate) fn drags(ui: &egui::Ui) -> bool {
 }
 
 impl Page<'_> {
-    /// The layer of the open letter that is worked on, `row` being its line, and its side.
-    pub fn drawing(&self, row: &plan::Row) -> (String, LayerSide) {
+    /// The layer of the open letter that is worked on, and its side.
+    pub fn drawing(&self, letter: &plan::Letter) -> (String, LayerSide) {
         let side = if self.cx.in_background() { LayerSide::Background } else { LayerSide::Foreground };
-        (self.cx.layer().unwrap_or(&row.master).to_owned(), side)
+        (self.cx.layer().unwrap_or(&letter.master).to_owned(), side)
     }
 }
 
