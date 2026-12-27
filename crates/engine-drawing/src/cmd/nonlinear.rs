@@ -434,8 +434,8 @@ fn warp_layer(w: &mut Warp, layer: &mut Layer) -> std::result::Result<Option<Str
     Ok(if changed { None } else { Some("nothing moved".into()) })
 }
 
-fn non_linear_transform(s: &mut Session, v: &Value) -> Result<Value> {
-    let p = Params::new("filter.nonLinearTransform", v)?;
+fn non_linear_transform(s: &mut Session, given: &Value) -> Result<Value> {
+    let p = Params::new("filter.nonLinearTransform", given)?;
     let (ex, ey) = (expression(&p, "x")?, expression(&p, "y")?);
     if ex.is_none() && ey.is_none() {
         return Err(p.bad("give `x`, `y` or both: the expressions for the new x and the new y"));
@@ -479,6 +479,7 @@ fn non_linear_transform(s: &mut Session, v: &Value) -> Result<Value> {
         o.insert("points".into(), json!(points));
         o.insert("split".into(), json!(split));
     }
+    super::filter::remember_filter(s, "filter.nonLinearTransform", given);
     Ok(v)
 }
 
