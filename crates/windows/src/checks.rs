@@ -184,16 +184,18 @@ impl Checks {
     fn start(&mut self, cx: &Cx<'_>) {
         let mut asked = json!({ "profile": RANGES.get(self.range()).map_or("universal", |one| one.1), "maxResults": RESULTS });
         let mut run = json!({ "profile": asked.get("profile") });
+        let mut none = false;
         if self.selected_only {
             let open = cx.tab().and_then(|tab| tab.open_letter()).map(str::to_owned);
             let names: Vec<String> = if cx.stand.picked.is_empty() { open.into_iter().collect() } else { cx.stand.picked.iter().cloned().collect() };
+            none = names.is_empty();
             insert(&mut asked, "glyphs", json!(names));
             insert(&mut run, "glyphs", json!(names));
         }
         self.asked = run;
         {
             let mut state = self.state.borrow_mut();
-            state.words.clear();
+            state.words = if none { "No glyph is selected: these are the problems of the whole font.".to_owned() } else { String::new() };
             state.found = None;
             state.done = 0;
             state.total = 0;
