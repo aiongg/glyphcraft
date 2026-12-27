@@ -70,6 +70,9 @@ pub struct Window {
     pub part_in_front: Option<&'static str>,
     /// A list in a panel has the keys, such as the pairs of Kerning: Cut, Copy and Paste are for it.
     pub list_has_keys: bool,
+    /// Someone types in a field that is egui's and not craft's, such as the name of a tab. A field of craft keeps its keys, and
+    /// gives Undo to the font once it has no step of its own.
+    pub field_has_keys: bool,
     /// The window of the system each panel was last drawn in: one that was pulled out has its own.
     pub places: Vec<(PanelId, egui::ViewportId)>,
     pub tools: tools::Tools,
@@ -191,6 +194,7 @@ impl Window {
             grown: HashMap::new(),
             part_in_front: None,
             list_has_keys: false,
+            field_has_keys: false,
             places: Vec::new(),
             tools: tools::Tools::new(),
             tabs: Tabs::default(),
