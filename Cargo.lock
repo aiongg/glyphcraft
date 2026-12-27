@@ -4039,6 +4039,7 @@ name = "glyphcraft-glyphs"
 version = "0.1.0-alpha.1"
 dependencies = [
  "egui",
+ "glyphcraft-glyphquery",
  "glyphcraft-kit",
  "glyphcraft-widgets",
 ]
@@ -4157,6 +4158,7 @@ version = "0.1.0-alpha.1"
 dependencies = [
  "craft",
  "egui",
+ "glyphcraft-craft-ext",
  "glyphcraft-engine",
  "glyphcraft-geom",
  "glyphcraft-state",
