@@ -331,7 +331,7 @@ fn search_row(ui: &mut Ui, cx: &Cx<'_>) {
     let mut words = overview.search.clone();
     let find = overview.wish == Some(FIND);
     let mut field = ui.new_child(egui::UiBuilder::new().max_rect(field_at).id_salt("search.field"));
-    if search(&mut field, "Find glyph", &mut words, find, field_at.width()) {
+    if search(&mut field, "Find Glyph", &mut words, find, field_at.width()) {
         cx.desk(move |_, stand| stand.overview.search = words);
     }
     if find {
