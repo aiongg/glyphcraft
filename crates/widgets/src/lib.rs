@@ -22,6 +22,7 @@
 //! | [`page_tabs`] | the names of the pages at the top of a window |
 //! | [`side_list`] | a list with a small letter in each row, **+** and **−** at its foot, rows to drag |
 //! | [`styled`] | the letters of a preview: at a master, an instance, in every instance or where sliders stand, and how they look |
+//! | [`print`] | the dialog that prints a PDF |
 //! | [`asked`] | what an engine query answers, asked again when the font has changed |
 //! | [`changed_glyphs`] | the triangle for glyphs that changed since the features were updated |
 //! | [`changed_component`] | whether the selected component was changed, and how it was before |
@@ -49,6 +50,7 @@ pub mod language_list;
 pub mod name_field;
 pub mod nine;
 pub mod page_tabs;
+pub mod print;
 pub mod rules;
 pub mod shape_menu;
 pub mod side_list;

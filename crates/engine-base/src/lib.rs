@@ -65,6 +65,7 @@ pub mod preview_font;
 pub mod preview_shapers;
 pub mod project;
 pub mod recovery;
+pub mod save_beside;
 pub mod selection_targets;
 pub mod shortcuts;
 pub mod slots;

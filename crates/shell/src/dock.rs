@@ -17,6 +17,7 @@ use std::sync::Arc;
 
 use crate::apart::{self, Clips};
 use crate::app::{App, Lit};
+use crate::saving::SAVING;
 use crate::tabs::Tabs;
 use crate::window::{Parts, Window};
 use crate::{bar, path, surfaces, tabs};
@@ -303,7 +304,7 @@ fn said(ui: &mut Ui, rect: Rect, say: &mut String, help: Option<&str>) -> bool {
         ui.painter().galley(place.center() - label.size() / 2.0, label, look.pane);
         pressed = response.clicked();
     }
-    let (now, held) = ui.input(|input| (input.time, !input.focused || input.pointer.hover_pos().is_some_and(|at| own.contains(at))));
+    let (now, held) = ui.input(|input| (input.time, !input.focused || say == SAVING || input.pointer.hover_pos().is_some_and(|at| own.contains(at))));
     let words = egui::Id::unique(say.as_str()).value();
     let since = ui.data(|data| data.get_temp::<(u64, f64)>(key)).filter(|(of, _)| *of == words && !held).map_or(now, |(_, since)| since);
     ui.data_mut(|data| data.insert_temp(key, (words, since)));

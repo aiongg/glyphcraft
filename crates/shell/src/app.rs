@@ -113,6 +113,8 @@ pub struct App {
     pub(crate) asking: Vec<Asking>,
     /// The questions about unsaved changes, while they are asked.
     pub(crate) closing: Option<Closing>,
+    /// The fonts being saved beside the window.
+    pub(crate) saves: crate::saving::Saves,
     /// Every question is answered: the app may end.
     pub(crate) gone: bool,
     /// The app was started with a control channel.
@@ -167,6 +169,7 @@ impl App {
             files: Files::new(ctx),
             asking: Vec::new(),
             closing: None,
+            saves: crate::saving::Saves::default(),
             gone: false,
             recent: Recent::new(folder.as_deref(), view),
             services,
@@ -343,6 +346,11 @@ impl App {
             }
             Ask::PickFolderThen(title, then) => self.pick_folder_then(title, then),
             Ask::OpenPage(address) => self.ctx.open_url(egui::OpenUrl::new_tab(address)),
+            Ask::OpenFile(path) => {
+                if let Err(e) = craft::platform::open::open_file(&path) {
+                    self.window.say = e;
+                }
+            }
             Ask::ShowInFolder(path) => {
                 if let Err(e) = craft::platform::open::reveal(&path) {
                     self.window.say = e;
@@ -434,6 +442,7 @@ impl ShellApp for App {
         self.take_ease();
         self.take_keys();
         self.take_picked();
+        self.end_saves();
         self.reopen_next();
         self.settle();
         if let Some(mut control) = self.control.take() {
