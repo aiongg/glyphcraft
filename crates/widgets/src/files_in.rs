@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
+use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::state::Question;
 use glyphcraft_kit::{Cx, Value, json, plain};
 
@@ -26,11 +27,15 @@ pub fn pictures(cx: &Cx<'_>, files: Vec<PathBuf>, letter: Option<(String, String
 }
 
 /// Brings in drawings. A single one goes to `letter`, a glyph and its layer; else the question comes up when the font lacks
-/// a glyph for one.
+/// a glyph for one. In an icon set each becomes an icon of its own.
 pub fn outlines(cx: &Cx<'_>, files: Vec<PathBuf>, letter: Option<(String, String)>) {
     let Some(font) = cx.font() else { return };
     if let Some((glyph, layer)) = letter.filter(|_| files.len() == 1) {
         bring_in(cx, json!({ "files": files, "layer": layer, "glyphs": [glyph] }));
+        return;
+    }
+    if is_icon_set(font) {
+        bring_in(cx, json!({ "files": files, "as": "icons" }));
         return;
     }
     let named = |file: &PathBuf| file.file_stem().and_then(|stem| stem.to_str()).is_some_and(|stem| font.glyph(stem).is_some());
@@ -42,6 +47,13 @@ pub fn outlines(cx: &Cx<'_>, files: Vec<PathBuf>, letter: Option<(String, String
     }
     cx.desk(move |_, stand| stand.question = Some(Question { command: OUTLINES, params, names }));
     cx.open(NO_GLYPH);
+}
+
+/// Whether the font holds icons and no letters: each glyph but .notdef and space has a code of the private area, or there
+/// is no other yet.
+fn is_icon_set(font: &Font) -> bool {
+    let mut others = font.glyphs.iter().filter(|glyph| glyph.name != ".notdef" && glyph.name != "space");
+    others.all(|glyph| !glyph.unicodes.is_empty() && glyph.unicodes.iter().all(|code| (0xE000..=0xF8FF).contains(code)))
 }
 
 /// Imports drawings with `params`, and says what came in.

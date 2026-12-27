@@ -7,12 +7,12 @@ use craft::ui::contract::Tracked;
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_kit::list::{self, Kind};
 use glyphcraft_kit::{Cx, RowState};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::app::App;
 use crate::dock::PanelId;
 use crate::rows::QUIT;
-use crate::{rows, surfaces};
+use crate::{keys, rows, surfaces};
 
 const NOT_BUILT: &str = "Not built yet";
 /// The menu named after the app, which only a Mac has.
@@ -28,11 +28,18 @@ pub fn chord(key: &str) -> Option<Chord> {
     Chord::parse(key).inspect_err(|e| log::debug!("the key {key}: {e:?}")).ok()
 }
 
-/// The files the system asks to open, or that were dropped.
+/// Files that go into a font when they are dropped, instead of being opened: the part under the pointer takes them.
+const INTO_A_FONT: &[&str] = &["svg", "eps", "pdf", "png", "jpg", "jpeg", "tif", "tiff", "psd"];
+
+fn goes_into_a_font(file: &Path) -> bool {
+    file.extension().and_then(|kind| kind.to_str()).is_some_and(|kind| INTO_A_FONT.iter().any(|own| own.eq_ignore_ascii_case(kind)))
+}
+
+/// The files the system asks to open, and the fonts that were dropped.
 pub fn files_of(intake: &Intake) -> Vec<PathBuf> {
     match intake {
         Intake::Open(paths) => paths.clone(),
-        Intake::Dropped { files } => files.iter().filter_map(|file| file.path.clone()).collect(),
+        Intake::Dropped { files } => files.iter().filter_map(|file| file.path.clone()).filter(|file| !goes_into_a_font(file)).collect(),
         _ => Vec::new(),
     }
 }
@@ -174,7 +181,7 @@ fn item(app: &App, cx: &Cx<'_>, row: &list::MenuRow) -> Node {
     // `Rerun: *last filter*` names what stands there once there is something.
     let label = row.label.split(": *").next().unwrap_or(row.label);
     let state = state(app, cx, row);
-    let mut item = Item::new(CommandRef::new(row.id), label).enabled(state.is_some_and(|state| state.enabled));
+    let mut item = Item::new(keys::command(row.id), label).enabled(state.is_some_and(|state| state.enabled));
     if let Some(checked) = state.and_then(|state| state.checked) {
         item = item.check(checked);
     }

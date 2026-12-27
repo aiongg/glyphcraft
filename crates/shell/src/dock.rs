@@ -4,9 +4,10 @@
 use craft::behavior::Axis;
 use craft::behavior::dock::{Column, DockEdge, Group, Layout, Node, Permissions, SplitSize, Workspace};
 use craft::ui::contract::{Bind, BodyCx, PlainData};
-use craft::ui::docking::{DockConfig, DockPanels, GroupAt, HidePanels, PanelSpec, PanelSpecs};
+use craft::ui::docking::{DockConfig, DockPanels, FlyoutHeight, GroupAt, HidePanels, PanelSpec, PanelSpecs};
 use craft::ui::patterns::dock::DockArea;
 use craft::ui::primitives::IconSpec;
+use craft::ui::runtime::measure;
 use egui::{Rect, Ui, pos2, vec2};
 use glyphcraft_kit::{Cx, Look, Registry, gap, icons, list, size, theme};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -67,6 +68,8 @@ const ICONS: &[(PanelId, &str, f32)] = &[
     (LAYERS, "panel-layers", LIST),
     (GLYPHS, "panel-glyphs", TALLEST),
 ];
+/// Panels that open beside their icon only as tall as what they show.
+const FITTED: &[PanelId] = &[TRANSFORM, CURVES, COLOR];
 /// How many of them stand in the column at the start.
 const IN_COLUMN: usize = 7;
 /// How tall a panel opens beside its icon: one with fields, one with a list, and one with so much in it that it takes all
@@ -107,7 +110,8 @@ fn arranged(left: &[PanelId], right: &[PanelId], without: Option<PanelId>) -> Wo
     let group = |panel: &PanelId| {
         let mut group = Group::new(vec![*panel], 0);
         group.height = (*panel == PROPERTIES && right.contains(&LAYERS)).then_some(PROPERTIES_OPEN);
-        group.flyout_height = ICONS.iter().find(|(id, ..)| id == panel).map(|(.., height)| *height);
+        let height = ICONS.iter().find(|(id, ..)| id == panel).map(|(.., height)| *height);
+        group.flyout_height = height.filter(|_| !FITTED.contains(panel));
         group
     };
     let left = Column::new(left.iter().map(group).collect()).with_width(size::LEFT);
@@ -133,6 +137,7 @@ impl PanelSpecs<PanelId> for Specs {
         }
         // craft measures a panel of the icon column before it shows it; `host_body` lets egui see its controls only once.
         let spec = PanelSpec::new(list::surface(panel.0).map_or(panel.0, |surface| surface.name)).host_body();
+        let spec = if FITTED.contains(panel) { spec.flyout_height(FlyoutHeight::Content) } else { spec };
         match ICONS.iter().find(|(id, ..)| id == panel) {
             // craft can't measure what a part draws: without a size a panel that is pulled out has no room for it.
             Some((_, icon, height)) => spec.icon(IconSpec::svg(icons::id(icon))).float_size(vec2(size::RIGHT, height.min(PULLED_OUT))),
@@ -191,10 +196,10 @@ impl DockPanels<PanelId> for Panels<'_, '_> {
 }
 
 impl Panels<'_, '_> {
-    fn content(&mut self, panel: &PanelId, ui: &mut Ui) {
-        let room = ui.max_rect();
-        ui.painter().rect_filled(room, 0.0, Look::of(ui).pane);
-        let ui = &mut ui.new_child(egui::UiBuilder::new().max_rect(room.shrink(gap::S)).id_salt(panel.0));
+    fn content(&mut self, panel: &PanelId, outer: &mut Ui) {
+        let room = outer.max_rect();
+        outer.painter().rect_filled(room, 0.0, Look::of(outer).pane);
+        let ui = &mut outer.new_child(egui::UiBuilder::new().max_rect(room.shrink(gap::S)).id_salt(panel.0));
         if *panel == GLYPHS
             && self.cx.tab().is_none()
             && let Some(sidebar) = self.parts.sidebar(self.registry)
@@ -202,7 +207,22 @@ impl Panels<'_, '_> {
             sidebar.show(ui, self.cx);
             return;
         }
+        if FITTED.contains(panel) {
+            self.reserve(panel, outer, ui);
+        }
         self.parts.show(ui, panel.0, self.registry, self.cx);
+    }
+
+    /// Takes as much height of `outer` as the panel needs to show all it has: the dock makes the panel that high beside its icon.
+    fn reserve(&mut self, panel: &PanelId, outer: &mut Ui, ui: &Ui) {
+        let place = Rect::from_min_size(ui.max_rect().min, vec2(ui.max_rect().width(), PULLED_OUT));
+        let needs = measure::run(ui.ctx(), || {
+            let mut inner = outer.new_child(egui::UiBuilder::new().max_rect(place).sizing_pass().invisible().id_salt((panel.0, "needs")));
+            inner.set_width(place.width());
+            self.parts.show(&mut inner, panel.0, self.registry, self.cx);
+            inner.min_rect().height()
+        });
+        outer.set_min_height(needs + 2.0 * gap::S);
     }
 
     fn page(&mut self, ui: &mut Ui, rect: Rect) {

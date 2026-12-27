@@ -45,7 +45,7 @@ A part reads the font and the window and changes neither. It asks, and the shell
 | change tabs, lines, selection | `cx.change_tab(\|tab\| …)`, `cx.desk(\|desk, stand\| …)` |
 | open a panel, window or dialog; run a menu row | `cx.open("22.1")`, `cx.row("view.zoom-in")` |
 | say something at the foot | `cx.say("…")`; with a button `cx.say_with("…", "Undo", \|cx\| …)` |
-| show a file in its folder | `cx.show_in_folder(path)` |
+| show a file in its folder, a page of the web in the browser | `cx.show_in_folder(path)`, `cx.open_page(address)`: only after a click |
 | run a command for what was typed into a field | `cx.enter("unicode of A", command, params)`; `message::refused` under the field says why not |
 | ask for a file, then do something with it | `cx.pick(FilePick { saves, title, kinds, name }, \|session, path\| …)` |
 | ask for one or more files, then ask on with them | `cx.pick_files(FilePick { .. }, \|cx, files\| …)` |
@@ -65,6 +65,9 @@ The session comes in two types. `Session` is what the app holds; `BaseSession`, 
 
 Both are in `glyphcraft_kit::engine`.
 
+A file dropped on the window: a font opens. Drawings and pictures (`INTO_A_FONT` in `crates/shell/src/menus.rs`) go to the part
+under the pointer, which reads them from `raw.dropped_files`.
+
 Each font has a window of its own, and *Window › New Window* shows the same font once more. `cx` is always about the font of the
 window that is drawn, and a command a part asks for goes to that font. The windows of a font share its tabs (`Desk`), not the
 place and zoom in them nor what else belongs to the window (`Stand`).
@@ -77,6 +80,8 @@ A key pressed in Font Info, a dialog or a pulled-out panel never changes the fon
 and Paste go to the part itself. A part that has something to copy reads `Event::Cut`, `Event::Copy` and `Event::Paste(text)`
 from `ui.input` while `controls::keys_free(ui)`; `crates/panels/src/kerning/pairs.rs` does it. A menu row Paste calls
 `controls::ask_paste(ctx)`, which works in every window; `ViewportCommand::RequestPaste` works in the first one only.
+The text goes to the window that is drawn while it is asked for, and the first frame of a dialog is drawn in the window that
+opened it: a dialog that pastes by itself asks once its own window is there.
 
 Two controls with the same name in one place need `ui.push_id(at, …)`, such as the rows of a list: in a debug build craft
 ends the app over two equal ids.
@@ -105,6 +110,14 @@ opens the window or dialog of the same name by itself, once that is registered; 
 A row that is one engine command on what is chosen, the glyphs selected in the Glyphs view or the open letter with its
 selected nodes, needs no `RowDef`: it is one line in `ROWS` of `crates/shell/src/commanded.rs`, with the command that runs
 with ⌥ held. The engine fills in what is chosen and says why the row can't be used. Rows about tabs, workspaces and files are in `crates/shell/src/rows.rs`.
+
+## Keys
+
+A row's key stands in `menus.toml` as a Mac writes it, `⇧⌘Z`; elsewhere ⌘ is Ctrl. When that would clash off the Mac, the row
+gets another key there in `OFF_MAC` of `crates/shell/src/keys.rs`. The person can change the key of every row in Settings, so a
+part never looks for the key of a row in `ui.input`: the row runs. A key that is no row, such as an arrow or a letter of the
+drawing, stands in 19.3 of the list and in `keys::all()`, so that Settings knows it is taken. `menu::key_here("⇧⌘Z")` writes a key
+for this computer in a tooltip or a menu.
 
 ## A window or a dialog
 
