@@ -119,16 +119,42 @@ pub fn show(ui: &mut Ui, _: &mut BodyCx<'_>, app: &mut App) {
     }
 }
 
+impl App {
+    /// Closes a panel, window or dialog that is told so first.
+    pub(crate) fn close_part(&mut self, id: &'static str) {
+        self.draw(|Split { window, cx, .. }| {
+            if let Some(part) = window.parts.made(id).filter(|_| window.open.contains(&id)) {
+                part.closed(&cx);
+            }
+        });
+        self.window.close(id);
+    }
+
+    /// Closes the dialogs of the window in hand while one of them shows a change, before its font goes.
+    pub(crate) fn take_back(&mut self) {
+        if self.session.interaction().is_some() {
+            let dialog = |id: &&'static str| list::surface(id).is_some_and(|surface| surface.kind == Kind::Dialog);
+            for id in self.window.open.clone().into_iter().filter(dialog) {
+                self.close_part(id);
+            }
+        }
+    }
+}
+
 /// Whether the window being drawn was pressed or typed in.
 pub fn pressed(ui: &Ui) -> bool {
     ui.input(|input| input.pointer.any_pressed() || input.events.iter().any(|event| matches!(event, egui::Event::Key { .. })))
 }
 
 /// Undo and Redo of the font, where craft gives a window the keys: after a text field that has a step of its own.
-fn undo(body: &mut BodyCx<'_>, cx: &Cx<'_>) {
+/// While a change is being shown (`live`) the keys do nothing: Cancel takes it back.
+fn undo(body: &mut BodyCx<'_>, cx: &Cx<'_>, live: bool) {
     let steps = |list: fn(&glyphcraft_kit::engine::DocState) -> bool| cx.doc().is_some_and(list);
     let (back, forth) = (steps(|doc| !doc.history.undo.is_empty()), steps(|doc| !doc.history.redo.is_empty()));
     while let Some(step) = body.take_step(back, forth) {
+        if live {
+            continue;
+        }
         cx.row(if step == Step::Undo { "edit.undo" } else { "edit.redo" });
     }
 }
@@ -160,7 +186,7 @@ fn window(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
             // The scope makes the window one that can take Undo.
             let _ = Stack::new().fill().command_scope(CommandScope::APP).show(ui, |ui, body| {
                 apart::hand_over(ui, &mut window.clips);
-                undo(body, &cx);
+                undo(body, &cx, false);
                 undo_unfocused(ui, &cx);
                 egui::Frame::new().fill(Look::of(ui).pane).inner_margin(gap::M).show(ui, |ui| {
                     ui.set_min_size(ui.available_size());
@@ -173,8 +199,21 @@ fn window(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
     shown.close_requested.is_some()
 }
 
+/// Makes the window of a dialog higher when what it shows came after it had opened and `needs` more than the height it is
+/// `given`. Asked once for each height in `grown`, because the system can refuse; a window never gets lower by itself.
+fn grow(ui: &Ui, needs: f32, given: f32, grown: &mut f32) {
+    if needs <= *grown + 1.0 {
+        return;
+    }
+    *grown = needs;
+    if needs > given + 1.0 {
+        let window = ui.ctx().content_rect().size();
+        ui.ctx().send_viewport_cmd(egui::ViewportCommand::InnerSize(vec2(window.x, window.y + needs - given)));
+    }
+}
+
 fn dialog(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
-    let Split { window, registry, cx, .. } = part;
+    let Split { window, registry, cx, live, .. } = part;
     let buttons = surface.entries.first().map(|entry| list::buttons(entry)).unwrap_or_default();
     let role = |label: &str, strong: bool| match label {
         "Cancel" => DialogRole::Cancel,
@@ -184,26 +223,33 @@ fn dialog(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
     };
     let mut ready = |label: &str| window.parts.of(surface.id, registry).is_none_or(|part| part.ready(label, &cx));
     let buttons: Vec<(&str, bool, bool)> = buttons.iter().map(|(label, strong)| (*label, *strong, ready(label))).collect();
+    let mut shown_as =
+        |label: &str| window.parts.of(surface.id, registry).and_then(|part| part.label(label, &cx)).unwrap_or_else(|| label.to_owned());
     let footer: Vec<FooterButton> =
-        buttons.iter().map(|(label, strong, ready)| FooterButton::new((*label).to_owned(), role(label, *strong)).enabled(*ready)).collect();
+        buttons.iter().map(|(label, strong, ready)| FooterButton::new(shown_as(label), role(label, *strong)).enabled(*ready)).collect();
     // Without a state of its own the dialog would remember that it was closed, and not open a second time.
     let mut open = true;
     let room = window.parts.of(surface.id, registry).map_or(Room::Size([440.0, 300.0]), |part| part.room());
-    let shown = Dialog::new(surface.name).opened(Bind::bound(&mut open)).viewport();
+    let title = window.parts.of(surface.id, registry).and_then(|part| part.title(&cx)).unwrap_or_else(|| surface.name.to_owned());
+    let shown = Dialog::new(title).opened(Bind::bound(&mut open)).viewport();
     let shown = match room {
         Room::Size(_) => shown.resizable(true),
         Room::Wide(_) => shown.resizable(false),
     };
+    let opener = ui.ctx().viewport_id();
+    let mut needs = 0.0;
     let shown = shown.buttons(footer).close_on_enter(buttons.iter().any(|(_, strong, ready)| *strong && *ready)).show(ui, |ui, body| {
         window.viewports.insert(surface.id, ui.ctx().viewport_id());
         if pressed(ui) {
             window.part_in_front = Some(surface.id);
         }
         apart::hand_over(ui, &mut window.clips);
-        undo(body, &cx);
-        // The window opens as large as what this measures, and grows with it; from then on what stands in it fills the window.
+        undo(body, &cx, live);
+        // The window opens as large as what this measures; from then on what stands in it fills the window.
+        let measuring = measure::active(ui.ctx());
+        let given = ui.available_height();
         match room {
-            Room::Size([width, tallest]) if measure::active(ui.ctx()) => {
+            Room::Size([width, tallest]) if measuring => {
                 ui.set_width(width);
                 ui.set_max_height(tallest);
             }
@@ -211,10 +257,19 @@ fn dialog(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
             Room::Wide(width) => ui.set_width(width),
         }
         window.parts.show(ui, surface.id, registry, &cx);
+        if measuring {
+            needs = ui.min_rect().height();
+        } else if matches!(room, Room::Size(_)) && ui.ctx().viewport_id() != opener {
+            grow(ui, needs, given, window.grown.entry(surface.id).or_insert(needs));
+        }
         apart::keep(ui, &mut window.clips);
     });
     if let Some((label, ..)) = shown.picked.and_then(|at| buttons.get(at)) {
         return window.parts.of(surface.id, registry).is_none_or(|part| part.press(label, &cx));
     }
-    shown.closed.is_some()
+    let closed = shown.closed.is_some();
+    if closed && let Some(part) = window.parts.made(surface.id) {
+        part.closed(&cx);
+    }
+    closed
 }

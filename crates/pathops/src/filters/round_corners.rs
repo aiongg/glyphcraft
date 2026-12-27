@@ -56,7 +56,7 @@ const PARAMS: &[Param] = &[
     },
     Param {
         key: "visualCorrections",
-        label: "Visual corrections",
+        label: "Visual Corrections",
         kind: ParamKind::Bool,
         default: Value::Bool(false),
         required: false,
