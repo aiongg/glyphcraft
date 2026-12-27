@@ -10,8 +10,9 @@
 //! - One master per peak region that every varying glyph uses at a corner of the designspace, and
 //!   per peak only `MVAR` or `GDEF` values (kerning, anchors, feature code) have; regions that only
 //!   some glyphs use become intermediate layers of those glyphs. Each source's
-//!   outlines and advances are the font's at that location (skrifa draws them, `HVAR` or phantom
-//!   points give the advances). CFF2 blends are read through read-fonts.
+//!   outlines and advances are the font's at that location (`HVAR` or phantom points give the
+//!   advances). CFF2 charstrings and their blends are evaluated by read-fonts and their
+//!   coordinates rounded half up to whole units at every master, the default one included.
 //! - Hinting follows the masters: a TrueType master's `cvt ` is the default's plus the `cvar`
 //!   deltas at its location (the cvt Table parameter, as [`crate::tt_hints`] holds the default's,
 //!   which is how the export writes `cvar` again); a `CFF2` master gets the zones, stems and blue
@@ -777,6 +778,7 @@ struct Reader<'a> {
     gvar: Option<Gvar<'a>>,
     tt: Option<(skrifa::raw::tables::glyf::Glyf<'a>, skrifa::raw::tables::loca::Loca<'a>)>,
     outlines: skrifa::outline::OutlineGlyphCollection<'a>,
+    postscript: Option<charstrings::Outlines<'a>>,
 }
 
 impl Reader<'_> {
@@ -795,12 +797,16 @@ impl Reader<'_> {
             Some(g) => g.shapes_at(self.gvar.as_ref(), gid, coords, tuples, budget)?,
             None => {
                 budget.work(1)?;
-                let mut pen = CubicPen::default();
-                match self.outlines.get(gid) {
-                    Some(outline) if outline.draw(DrawSettings::unhinted(Size::unscaled(), LocationRef::new(coords)), &mut pen).is_ok() => {
-                        pen.finish().into_iter().map(Shape::Path).collect()
+                if let Some(paths) = self.postscript.as_ref().and_then(|p| p.draw(gid, coords)) {
+                    paths.into_iter().map(Shape::Path).collect()
+                } else {
+                    let mut pen = CubicPen::default();
+                    match self.outlines.get(gid) {
+                        Some(outline) if outline.draw(DrawSettings::unhinted(Size::unscaled(), LocationRef::new(coords)), &mut pen).is_ok() => {
+                            pen.finish().into_iter().map(Shape::Path).collect()
+                        }
+                        _ => Vec::new(),
                     }
-                    _ => Vec::new(),
                 }
             }
         };
@@ -925,7 +931,12 @@ fn read_variable(sfnt: &FontRef) -> Result<Decompiled, DecompileError> {
         sources.push(Source { peak: peak.clone(), coords: peak.iter().map(|b| F2Dot14::from_bits(*b)).collect(), master: id });
     }
 
-    let reader = Reader { gvar, tt: sfnt.glyf().ok().zip(sfnt.loca(None).ok()), outlines: sfnt.outline_glyphs() };
+    let reader = Reader {
+        gvar,
+        tt: sfnt.glyf().ok().zip(sfnt.loca(None).ok()),
+        outlines: sfnt.outline_glyphs(),
+        postscript: charstrings::Outlines::new(sfnt, d.font.units_per_em, true),
+    };
     let cff2_hints = Cff2Hints::new(sfnt);
     // The default master's stems per glyph; its layer is the static reader's.
     let mut default_hints: Vec<Vec<Hint>> = Vec::new();

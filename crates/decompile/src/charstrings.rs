@@ -7,12 +7,15 @@ use std::cell::Cell;
 use skrifa::raw::ps::cff::blend::BlendState;
 use skrifa::raw::ps::cff::index::Index;
 use skrifa::raw::ps::cff::{CffFontRef, Subfont};
-use skrifa::raw::ps::cs::{self, CharstringContext, CharstringKind, CommandSink};
+use skrifa::raw::ps::cs::{self, CharstringContext, CharstringKind, CommandSink, NopFilterSink};
 use skrifa::raw::ps::error::Error;
+use skrifa::raw::ps::transform::Transform;
 use skrifa::raw::types::{F2Dot14, Fixed, GlyphId, Tag};
 use skrifa::raw::{FontRef, TableProvider};
 
-use crate::DecompileError;
+use glyphcraft_model::Path;
+
+use crate::{CubicPen, DecompileError};
 
 /// Most bytes of charstrings and subroutines one pass over a font's glyphs runs, a subroutine
 /// counting at each call. An operation takes at least one byte, so this bounds the operations too.
@@ -117,6 +120,69 @@ pub fn evaluate(
         Ok(None) => Ok(subfont.default_width()),
         Err(_) if budget.spent.get() => Err(Stopped::Budget),
         Err(e) => Err(Stopped::Unreadable(e)),
+    }
+}
+
+/// The outlines of a font's `CFF2` or `CFF ` table with the fractions their charstrings hold.
+/// skrifa drops the fraction of every coordinate of an unscaled outline, as FreeType does.
+pub(crate) struct Outlines<'a> {
+    cff: CffFontRef<'a>,
+    whole: bool,
+}
+
+impl<'a> Outlines<'a> {
+    /// `None` when skrifa draws the font from another table or the table cannot be read. `whole`:
+    /// round every coordinate to a whole unit, half up.
+    pub(crate) fn new(sfnt: &FontRef<'a>, units_per_em: u16, whole: bool) -> Option<Self> {
+        let table = |tag: &[u8; 4]| sfnt.table_data(Tag::new(tag)).map(|d| d.as_bytes());
+        if table(b"VARC").is_some() || table(b"glyf").is_some() {
+            return None;
+        }
+        let upem = Some(i32::from(units_per_em));
+        let cff = table(b"CFF2")
+            .and_then(|data| CffFontRef::new_cff2(data, upem).ok())
+            .or_else(|| table(b"CFF ").and_then(|data| CffFontRef::new_cff(data, 0, upem).ok()))?;
+        Some(Self { cff, whole })
+    }
+
+    /// The contours of glyph `gid` at `coords`. `None` when its charstring cannot be read, or when
+    /// a FontMatrix changes its units: skrifa applies one. The caller has run [`check`] at `coords`.
+    pub(crate) fn draw(&self, gid: GlyphId, coords: &[F2Dot14]) -> Option<Vec<Path>> {
+        let subfont = self.cff.subfont(self.cff.subfont_index(gid).unwrap_or(0), coords).ok()?;
+        if self.cff.transform(&subfont, None) != Transform::IDENTITY {
+            return None;
+        }
+        let mut sink = PathSink { pen: CubicPen::default(), whole: self.whole };
+        self.cff.evaluate_charstring(&subfont, gid, coords, &mut NopFilterSink::new(&mut sink)).ok()?;
+        Some(sink.pen.finish())
+    }
+}
+
+/// Collects a charstring's contours.
+struct PathSink {
+    pen: CubicPen,
+    whole: bool,
+}
+
+impl PathSink {
+    fn units(&self, v: Fixed) -> f64 {
+        let v = v.to_f64();
+        if self.whole { (v + 0.5).floor() } else { v }
+    }
+}
+
+impl CommandSink for PathSink {
+    fn move_to(&mut self, x: Fixed, y: Fixed) {
+        self.pen.start_at(self.units(x), self.units(y));
+    }
+    fn line_to(&mut self, x: Fixed, y: Fixed) {
+        self.pen.line(self.units(x), self.units(y));
+    }
+    fn curve_to(&mut self, x1: Fixed, y1: Fixed, x2: Fixed, y2: Fixed, x: Fixed, y: Fixed) {
+        self.pen.curve([x1, y1, x2, y2, x, y].map(|v| self.units(v)));
+    }
+    fn close(&mut self) {
+        self.pen.flush();
     }
 }
 
