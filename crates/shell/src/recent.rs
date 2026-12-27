@@ -49,8 +49,8 @@ pub fn now() -> i64 {
 
 impl Recent {
     /// `settings` is the settings folder.
-    pub fn new(settings: Option<&Path>) -> Recent {
-        Recent { folder: settings.map(|dir| dir.join(FOLDER)), ..Recent::default() }
+    pub fn new(settings: Option<&Path>, view: RecentView) -> Recent {
+        Recent { folder: settings.map(|dir| dir.join(FOLDER)), view, ..Recent::default() }
     }
 
     /// The file of a font's picture.
@@ -119,14 +119,19 @@ impl Recent {
     }
 }
 
-/// The file in `folder` that belongs to a font. Its name is the FNV-1a hash of the font's path.
-pub fn place(folder: &Path, font: &Path) -> Option<PathBuf> {
-    let full = std::path::absolute(font).ok()?;
-    let hash = full.to_string_lossy().bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3));
-    Some(folder.join(format!("{hash:016x}.json")))
+/// The file in `folder` that belongs to a font.
+fn place(folder: &Path, font: &Path) -> Option<PathBuf> {
+    Some(folder.join(format!("{}.json", mark(font)?)))
 }
 
-pub fn read(place: &Path) -> Option<Value> {
+/// What the files that belong to a font are named: the FNV-1a hash of the font's path.
+pub fn mark(font: &Path) -> Option<String> {
+    let full = std::path::absolute(font).ok()?;
+    let hash = full.to_string_lossy().bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3));
+    Some(format!("{hash:016x}"))
+}
+
+fn read(place: &Path) -> Option<Value> {
     if std::fs::metadata(place).ok()?.len() > MAX_FILE {
         return None;
     }

@@ -1,8 +1,6 @@
 //! The menu rows the shell carries out itself: tabs, workspaces, the window. All others belong to the parts (`RowDef`) or
 //! open a panel, a window or a dialog.
 
-use std::sync::Arc;
-
 use craft::ui::runtime::windows::WindowHost;
 use glyphcraft_kit::{Desk, Front, RowState, json};
 
@@ -29,6 +27,13 @@ pub const OPEN_PART: &str = "parts.";
 pub const OPEN_RECENT: &str = "file.open-recent.at-";
 /// The row of the list that stands for them, and the one that empties the list.
 pub const RECENT_FONTS: &str = "file.open-recent.recent-fonts";
+/// The rows of a person's own workspaces, to show and to delete one, each with its place after it, and the rows of the list
+/// that stand for them.
+pub const OWN_WORKSPACE: &str = "window.workspace.own-";
+pub const DELETE_OWN: &str = "window.workspace.delete-own-";
+pub const OWN_WORKSPACES: &str = "window.workspace.your-workspaces";
+pub const DELETABLE: &str = "window.workspace.delete-workspace.your-own-workspaces";
+const DELETE_WORKSPACE: &str = "window.workspace.delete-workspace";
 const CLEAR_RECENT: &str = "file.open-recent.clear-menu";
 
 fn on(_: &App) -> RowState {
@@ -52,12 +57,6 @@ fn run(app: &mut App, command: &str) {
 fn front(app: &mut App, change: impl FnOnce(&mut Desk, Front) -> Front) {
     let now = app.window.stand.front;
     app.window.stand.front = change(app.desk(), now);
-}
-
-fn arrange(app: &mut App, name: &str) {
-    if let Some(workspace) = dock::workspace(name) {
-        app.window.arrange(name, Arc::new(workspace));
-    }
 }
 
 fn bar(app: &mut App, below: bool) {
@@ -111,31 +110,23 @@ static ROWS: &[ShellRow] = &[
     ShellRow { row: "window.new-window", state: on, run: App::new_window },
     ShellRow {
         row: "window.workspace.essentials",
-        state: |app| ticked(app.window.workspace_name == dock::ESSENTIALS),
-        run: |app| arrange(app, dock::ESSENTIALS),
+        state: |app| ticked(app.window.workspace_id == dock::ESSENTIALS),
+        run: |app| app.choose_workspace(dock::ESSENTIALS),
     },
     ShellRow {
         row: "window.workspace.numbers-at-letter",
-        state: |app| ticked(app.window.workspace_name == dock::NUMBERS),
-        run: |app| arrange(app, dock::NUMBERS),
+        state: |app| ticked(app.window.workspace_id == dock::NUMBERS),
+        run: |app| app.choose_workspace(dock::NUMBERS),
     },
     ShellRow {
         row: "window.workspace.spacing-and-kerning",
-        state: |app| ticked(app.window.workspace_name == dock::SPACING),
-        run: |app| arrange(app, dock::SPACING),
+        state: |app| ticked(app.window.workspace_id == dock::SPACING),
+        run: |app| app.choose_workspace(dock::SPACING),
     },
-    ShellRow {
-        row: "window.workspace.reset",
-        state: on,
-        run: |app| {
-            let name = app.window.workspace_name.clone();
-            let own = app.window.own_workspaces.iter().find(|(own, _)| *own == name).map(|(_, workspace)| Arc::clone(workspace));
-            match own {
-                Some(workspace) => app.window.arrange(&name, workspace),
-                None => arrange(app, &name),
-            }
-        },
-    },
+    ShellRow { row: "window.workspace.reset", state: on, run: App::reset_workspace },
+    ShellRow { row: "window.workspace.new-workspace", state: App::new_workspace_state, run: App::ask_new_workspace },
+    // Gray until there is one of one's own; then a submenu.
+    ShellRow { row: DELETE_WORKSPACE, state: |_| when(false), run: |_| {} },
     ShellRow { row: "window.control-bar.above-the-tabs", state: |app| ticked(!app.window.stand.on.contains(BAR_BELOW)), run: |app| bar(app, false) },
     ShellRow { row: BAR_BELOW, state: |app| ticked(app.window.stand.on.contains(BAR_BELOW)), run: |app| bar(app, true) },
     ShellRow { row: "window.hide-panels", state: |app| ticked(app.window.bare), run: |app| app.window.bare = !app.window.bare },
