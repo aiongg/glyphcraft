@@ -264,9 +264,9 @@ fn take_feature_place(session: &mut BaseSession, tag: &str, new: usize) -> glyph
     Ok(())
 }
 
-/// The rules of a feature that only replace letters, each with its number. What they say is told by their text and by all that
-/// decides where they hold. `None` when there are too many to compare.
-fn rules_of(session: &mut BaseSession, tag: &str, index: usize) -> glyphcraft_kit::engine::Result<Option<Vec<(String, String)>>> {
+/// The rules of a feature that only replace letters, each with its number, what it says and its lookup flags. What it says is told by
+/// its text and by all else that decides where it holds. `None` when there are too many to compare.
+fn rules_of(session: &mut BaseSession, tag: &str, index: usize) -> glyphcraft_kit::engine::Result<Option<Vec<(String, String, String)>>> {
     let mut rules = Vec::new();
     for page in 0..PAGES {
         let asked = json!({
@@ -280,9 +280,10 @@ fn rules_of(session: &mut BaseSession, tag: &str, index: usize) -> glyphcraft_ki
             if rule.get("lookup").is_some_and(|name| !name.is_null()) || text.ends_with('…') {
                 continue;
             }
-            let place = ["script", "languages", "flags", "condition", "build"].map(|key| rule.get(key).map(Value::to_string).unwrap_or_default());
+            let place = ["script", "languages", "condition", "build"].map(|key| rule.get(key).map(Value::to_string).unwrap_or_default());
             let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
-            rules.push((id.to_owned(), format!("{words}\n{}", place.join("\n"))));
+            let flags = rule.get("flags").and_then(Value::as_str).unwrap_or_default();
+            rules.push((id.to_owned(), format!("{words}\n{}", place.join("\n")), flags.to_owned()));
         }
         if answer.get("next").is_none_or(Value::is_null) {
             return Ok(Some(rules));
@@ -318,10 +319,16 @@ fn leave_known_rules_out(session: &mut BaseSession, had: usize) -> Vec<String> {
 fn leave_out(session: &mut BaseSession, tag: &str, places: &[usize], at: usize) -> glyphcraft_kit::engine::Result<bool> {
     let mut known = HashSet::new();
     for place in places {
-        known.extend(rules_of(session, tag, *place)?.into_iter().flatten().map(|(_, says)| says));
+        for (_, says, flags) in rules_of(session, tag, *place)?.into_iter().flatten() {
+            // A rule that skips marks as well holds wherever the same one without a flag does.
+            if flags.split_whitespace().all(|flag| flag.starts_with("Ignore")) {
+                known.insert((says.clone(), String::new()));
+            }
+            known.insert((says, flags));
+        }
     }
     let Some(rules) = rules_of(session, tag, at)? else { return Ok(false) };
-    let twice: Vec<String> = rules.into_iter().filter(|(_, says)| known.contains(says)).map(|(id, _)| id).collect();
+    let twice: Vec<String> = rules.into_iter().filter_map(|(id, says, flags)| known.contains(&(says, flags)).then_some(id)).collect();
     for ids in twice.chunks(PAGE) {
         session.execute("font.features.removeRules", &json!({"ids": ids, "takeOver": true}))?;
     }
