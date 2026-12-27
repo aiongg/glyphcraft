@@ -13,6 +13,7 @@
 //! | `surfaces` | windows and dialogs |
 //! | `windows` | a window for each font, and more of the same one |
 //! | `start`, `recent` | the window without a font, and the fonts opened last |
+//! | `folder` | where all of it is kept from one run to the next |
 //! | `services`, `watch` | settings, copies of unsaved work, files another program changes |
 //! | `files`, `asking`, `closing` | opening and saving, and what is asked before |
 //! | `control` | the control channel: screenshots, clicks and keys from outside |
@@ -25,6 +26,7 @@ mod closing;
 mod control;
 mod dock;
 mod files;
+mod folder;
 mod menus;
 mod native;
 mod path;

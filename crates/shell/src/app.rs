@@ -2,6 +2,7 @@
 //! carried out after it, in order, so nothing changes while something is drawn.
 
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -30,7 +31,7 @@ use crate::recent::Recent;
 use crate::services::Services;
 use crate::window::Window;
 use crate::windows::Windows;
-use crate::{menus, native, rows, surfaces, tools, windows};
+use crate::{folder, menus, native, rows, surfaces, tools, windows};
 
 /// The application id, which a Linux desktop matches with the installed `.desktop` file.
 const APP_ID: &str = "ai.storyteller.glyphcraft";
@@ -45,6 +46,8 @@ pub struct Options {
     /// Light or dark whatever the system says.
     pub dark: Option<bool>,
     pub size: Option<[f32; 2]>,
+    /// The folder for settings, recent fonts and copies of unsaved work in place of the app's own; empty keeps nothing.
+    pub settings: Option<OsString>,
 }
 
 /// Opens the window and runs until it closes.
@@ -109,7 +112,8 @@ impl App {
         windows.order.push(first.id);
         let mut session = Session::new();
         session.report_font_changes();
-        let (services, problem) = Services::open(&mut session, ctx);
+        let folder = folder::find(options.settings);
+        let (services, problem) = Services::open(&mut session, folder.as_deref(), ctx);
         let mut app = App {
             session,
             window: first,
@@ -128,7 +132,7 @@ impl App {
             asking: Vec::new(),
             closing: None,
             gone: false,
-            recent: Recent::default(),
+            recent: Recent::new(folder.as_deref()),
             services,
             changes: 0,
         };
