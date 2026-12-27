@@ -6,7 +6,6 @@ use std::sync::{Arc, LazyLock};
 use craft::theme::{
     AppSizes, ColorToken, Mode, ModePins, ModeSeeds, Pins, RadiusSeed, Rgba, SeedOverrides, Seeds, ShapeSeed, Status, ThemeDef, ThemeId, builtins,
 };
-use craft::ui::buttons::{ActiveLook, TextToggleLook};
 use craft::ui::contract::{ShowContainer as _, ThemeScope};
 use craft::ui::layout_components::Stack;
 use craft::ui::runtime::env::RootEnv;
@@ -43,6 +42,10 @@ fn pins(look: &Look) -> Pins {
         (T::LineControlEdge, look.edge),
         (T::LineDivider, look.line),
         (T::LineFocus, look.hold),
+        // What is chosen among words and rows is pale blue with blue words, as among icons.
+        (T::StateSelected, look.soft),
+        (T::StateSelectedHover, look.soft),
+        (T::TextOnSelected, look.hold),
     ];
     Pins::from_iter(pinned.map(|(token, color)| (token, rgba(color))))
 }
@@ -124,8 +127,6 @@ pub fn dress(mut root: RootEnv) -> RootEnv {
     root.sizes = sizes();
     // The number and its unit in the face of the words, not the number alone in the one for code.
     root.values.set(NumberLook::Inline);
-    // What is chosen among words is pale blue, as among icons.
-    root.values.set(TextToggleLook::new(ActiveLook::Accent));
     match own() {
         Some(theme) => root.library_theme(theme),
         None => {
