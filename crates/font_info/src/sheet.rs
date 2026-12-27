@@ -364,6 +364,8 @@ impl Sheet {
                         let text =
                             if whole { carry::copy_whole(session, &about)? } else { carry::copy_rows(session, &about, &rows, &lines, &stems)? };
                         ctx.copy_text(text);
+                        // The clipboard gets it with the next frame.
+                        ctx.request_repaint();
                         Ok(())
                     });
                 }
