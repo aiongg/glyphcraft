@@ -12,7 +12,7 @@
 //! | `app.answer {path, save?}` | answers the next file window with this path, without showing it |
 //! | `app.theme {dark}` | light or dark |
 //! | `app.mac-menus` | the menu bar a Mac would show, as text |
-//! | `app.menu-rows` | every row of the menu bar: `none` when nobody has built it, `gray`, or `on` |
+//! | `app.menu-rows` | every row of the menu bar: `none` when nobody has built it, `gray` with its reason, or `on` |
 //! | `app.state` | the tab, the tool, what is open and what the app says |
 
 use std::collections::HashSet;

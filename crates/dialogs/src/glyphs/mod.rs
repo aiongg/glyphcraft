@@ -2,8 +2,10 @@
 
 pub mod add;
 pub mod already;
+pub mod component;
 pub mod delete;
 pub mod filters;
+pub mod find;
 pub mod languages;
 pub mod missing;
 pub mod part;
@@ -12,13 +14,12 @@ pub mod rename;
 pub mod replace;
 pub mod same_change;
 
-use egui::{Align2, FontId, Rect};
 use glyphcraft_kit::engine::model::glyphdata::{NameProblem, validate};
 use glyphcraft_kit::engine::model::{Font, MAX_NAME_LEN};
-use glyphcraft_kit::engine::{DocState, EngineError, Session};
-use glyphcraft_kit::letters::Letters;
-use glyphcraft_kit::{Cx, Look, Ui, Value, json};
+use glyphcraft_kit::engine::{EngineError, Session};
+use glyphcraft_kit::{Cx, Value, json};
 use glyphcraft_widgets::acting::path;
+use glyphcraft_widgets::name_field::picture;
 
 /// Runs a command that adds glyphs, says what it does with those the font has, and selects what came in.
 fn add_glyphs(cx: &Cx<'_>, command: &'static str, mut params: Value, on_existing: &'static str) {
@@ -57,18 +58,6 @@ fn sidebar_languages(session: &mut Session) -> Result<Vec<Value>, EngineError> {
         Some(Value::Array(entries)) => entries,
         _ => Vec::new(),
     })
-}
-
-/// The small picture of a glyph in a list: its drawing, or its character in gray while it has none.
-fn picture(ui: &Ui, place: Rect, letters: &Letters, doc: &DocState, glyph: &str, master: &str, character: Option<char>) {
-    let look = Look::of(ui);
-    let empty = letters.outline(doc, glyph, master).is_none_or(|path| path.elements().is_empty());
-    match character.filter(|_| empty) {
-        Some(character) => {
-            ui.painter().text(place.center(), Align2::CENTER_CENTER, character, FontId::proportional(place.height() * 0.6), look.pale);
-        }
-        None => letters.paint_in(ui.painter(), doc, glyph, master, place, look.ink),
-    }
 }
 
 /// The character a glyph stands for, if it has one.

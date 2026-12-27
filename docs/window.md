@@ -86,6 +86,11 @@ opened it: a dialog that pastes by itself asks once its own window is there.
 Two controls with the same name in one place need `ui.push_id(at, …)`, such as the rows of a list: in a debug build craft
 ends the app over two equal ids.
 
+A field in which one names a glyph is always the name field of `crates/widgets/src/name_field.rs`: a character, a name, plain
+words or a Unicode number, with the glyphs that fit under it. A dialog holds a `NameField`, calls `show` and takes `named()`
+when its button is pressed (`crates/dialogs/src/glyphs/find.rs`). Beside a field for one name in a bar or a page stands a
+`NameButton`, which opens the same in a popover. `name_field::put` puts glyphs into the line and adds those the font lacks.
+
 A button that is only an icon always comes from the kit (`controls::icon_button`, `menu::menu_button`), and an icon a part
 paints itself is `size::ICON` high: 16 points, the grid the drawings are made on. Only small arrows are smaller.
 
