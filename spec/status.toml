@@ -19,9 +19,9 @@
 "1.2.4" = { engine = "complete", window = "none", old_window = "complete" }
 "1.2.5" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Handles only change length, never angle" }
 "1.2.6" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Unequal handles show one averaged number" }
-"1.2.7" = { engine = "complete", window = "none", old_window = "complete" }
+"1.2.7" = { engine = "complete", window = "mostly", old_window = "complete", missing = "Window: ⌥ for all masters and the message about other masters not tried" }
 "1.2.8" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Outlines made of straight pieces stay unchanged; no corner angle setting. Window: the letter follows; applying it not tried" }
-"1.2.9" = { engine = "complete", window = "none", old_window = "complete" }
+"1.2.9" = { engine = "complete", window = "mostly", old_window = "complete", missing = "Window: ⌥ and ⇧-click with the Pen not tried" }
 "1.2.10" = { engine = "n/a", window = "none", old_window = "complete" }
 "1.2.12" = { engine = "complete", window = "none", old_window = "complete" }
 "1.3.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Window: a click, a double click, a drag, the frame and ⌘A work; Lasso and ⇧ not tried" }
@@ -36,7 +36,7 @@
 "1.4.1" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Only the stroke width was tried; that the letter is drawn with its stroke is built, not tried" }
 "1.4.2" = { engine = "partial", window = "partial", old_window = "partial", missing = "Widths only on nodes: none between them, no angle or transition. Widths at nodes are built, not tried; none between nodes" }
 "1.4.3" = { engine = "complete", window = "partial", old_window = "complete", missing = "Ends and corners are built, not tried" }
-"1.4.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "The middle line is lost; no copy is kept" }
+"1.4.4" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "The middle line is lost; no copy is kept. Window: from the menu, not by a right click tried" }
 "1.5.1" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: Add Image not tried; no picture on the page yet" }
 "1.5.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No speck size setting; photos give very many nodes" }
 "1.5.3" = { engine = "complete", window = "none", old_window = "mostly" }
@@ -221,13 +221,13 @@
 "12.1.6" = { engine = "partial", window = "mostly", old_window = "partial", missing = "Tried only on Linux with X11; a window saved on a screen that is gone not tried; fonts of one collection share their tabs" }
 "12.1.7" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Window: History goes back to a step and marks the saved one; no earlier versions" }
 "12.1.8" = { engine = "none", window = "none", old_window = "none", missing = "Tools can't be moved, added or removed" }
-"12.2.1" = { engine = "partial", window = "partial", old_window = "partial", missing = "No DesignCraft key set; menus and keys do not use your own shortcuts yet; Save and Load Set not tried" }
+"12.2.1" = { engine = "partial", window = "partial", old_window = "partial", missing = "No DesignCraft key set. Window: a new key, a taken one and Reset work in menus and with real keys on Linux; the page in Settings with it, Save and Load Set, and a Mac not tried" }
 "12.2.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Changing Mode in Settings not tried" }
 "12.2.3" = { engine = "partial", window = "none", old_window = "none", missing = "No translation comes with the app" }
 "12.2.4" = { engine = "partial", window = "none", old_window = "partial", missing = "No colors for fill and grid" }
 "12.2.5" = { engine = "partial", window = "none", old_window = "partial", missing = "No handbook in the app" }
-"12.2.6" = { engine = "none", window = "none", old_window = "none", missing = "no check for updates at all" }
-"12.2.7" = { engine = "partial", window = "none", old_window = "none", missing = "Reports stay on the computer; no sending" }
+"12.2.6" = { engine = "none", window = "partial", old_window = "none", missing = "Only by the row, not by itself; no test versions; opens the download page. Not tried with a newer version, as there is none yet" }
+"12.2.7" = { engine = "partial", window = "partial", old_window = "none", missing = "No field for name and email. Window: the text and No work; Send Report, which opens the page of the project, not tried" }
 "12.2.8" = { engine = "complete", window = "none", old_window = "mostly" }
 "12.2.9" = { engine = "n/a", window = "none", old_window = "none" }
 "12.2.10" = { engine = "none", window = "none" }
@@ -278,7 +278,7 @@
 "16.1.5" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No warning for other proportions; a missing picture is reported only at export" }
 "16.1.6" = { engine = "complete", window = "none", old_window = "complete" }
 "16.1.7" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Mismatch warnings can't be switched off" }
-"16.2.1" = { engine = "mostly", window = "none", old_window = "mostly", missing = "SVG colors are lost without a message; new icons are added, not replaced" }
+"16.2.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "SVG colors are lost without a message; new icons are added, not replaced. Window: New Icon Set and one SVG file through Import work; dropping files not there" }
 "16.2.2" = { engine = "partial", window = "none", old_window = "partial", missing = "Icons drawn with strokes are exported as an empty SVG; no colors" }
 "16.2.3" = { engine = "none", window = "none", old_window = "none", missing = "No SF Symbols template import or export" }
 
@@ -365,7 +365,7 @@
 "22.1.4" = { window = "mostly", missing = "Languages, the names of character variants and ⌥-click on a name are missing" }
 "22.1.5" = { window = "mostly", missing = "Undo while typing leaves one more step of Undo in the font" }
 "22.2.1" = { window = "partial", missing = "No Color or icon-name choices; the window waits while writing; Show in Folder not tried" }
-"22.2.2" = { window = "partial", missing = "Only Mode, the two Always Light switches and Shortcuts; new shortcuts are not yet applied to menus and keys" }
+"22.2.2" = { window = "partial", missing = "Only Mode, the two Always Light switches and Shortcuts" }
 "22.2.3" = { window = "none" }
 "22.2.4" = { window = "none" }
 "22.2.5" = { window = "none" }
@@ -430,24 +430,24 @@
 "23.6.1" = { window = "none" }
 "23.6.2" = { window = "none" }
 "23.7.1" = { window = "mostly", missing = "All copies get one answer" }
-"23.7.2" = { window = "none" }
-"23.7.3" = { window = "none" }
+"23.7.2" = { window = "mostly", missing = "Send Report not tried" }
+"23.7.3" = { window = "partial", missing = "Tried only without a newer version" }
 "23.7.4" = { window = "mostly", missing = "Tried only on Linux with X11" }
 "23.7.5" = { window = "mostly", missing = "Tried only on Linux with X11" }
 "23.7.6" = { window = "complete" }
 "23.7.7" = { window = "mostly", missing = "Colors have no name field. Only the Color panel opens it so far" }
-"23.7.8" = { window = "none" }
+"23.7.8" = { window = "complete" }
 "23.8.1" = { window = "none" }
 "23.8.2" = { window = "none" }
 "23.8.3" = { window = "partial", missing = "Works after going back to a version and after an import; most steps don’t use it yet" }
 "23.8.4" = { window = "none" }
 
 "24.1" = { window = "mostly", missing = "A font without letters shows a page icon; not tried on a Mac" }
-"24.2" = { window = "none" }
+"24.2" = { window = "mostly", missing = "Tried only on Linux" }
 "24.3" = { window = "mostly" }
 "24.4" = { window = "mostly", missing = "The drawing tools aren't gray" }
-"24.5" = { window = "none" }
-"24.6" = { window = "none" }
+"24.5" = { window = "mostly", missing = "Transform on the whole letter not tried" }
+"24.6" = { window = "partial", missing = "Numbers of the group in a letter work; several glyphs or masters not tried" }
 "24.7" = { window = "partial", missing = "Red bar and one sentence over the letter; nothing in the preview strip" }
 "24.8" = { window = "none" }
 "24.9" = { window = "mostly", missing = "The settings count, but the Settings window isn't built; light or dark by the setting not tried" }

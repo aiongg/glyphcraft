@@ -11,7 +11,7 @@ use craft::ui::sections::{DialogRole, FooterButton};
 use egui::{Context, Ui};
 use glyphcraft_host::services::{Host, Notice, Options};
 use glyphcraft_kit::engine::Session;
-use glyphcraft_kit::{Value, json};
+use glyphcraft_kit::{Value, json, plain};
 
 use crate::app::App;
 use crate::asking::{Given, dialog, list, paragraph, text};
@@ -145,7 +145,7 @@ impl App {
             Some(accept) => json!({ "font": at, "accept": accept }),
             None => json!({ "font": at }),
         };
-        self.session.execute("file.reviewExternalChanges", &params).map_err(|e| e.to_string())
+        self.session.execute("file.reviewExternalChanges", &params).map_err(|e| plain(&e))
     }
 
     /// Takes the file as it is now, in place of the font or beside its own changes. Undo brings back what was there.

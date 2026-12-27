@@ -3,7 +3,7 @@
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
-use egui::{Label, OpenUrl, RichText, ScrollArea};
+use egui::{Label, RichText, ScrollArea};
 use glyphcraft_kit::{Cx, Look, Part, Room, RowDef, Ui, Value, gap, size};
 
 const NEW_VERSION: &str = "23.7.3";
@@ -112,7 +112,8 @@ impl Part for NewVersion {
         match (button, &self.0) {
             ("Not Now", Found::Newest | Found::Failed(_)) => Some("Close".to_owned()),
             // The app doesn't replace itself: its page has the file for each system.
-            ("Install", _) => Some("Open Download Page".to_owned()),
+            ("Install", Found::New(_)) => Some("Open Download Page".to_owned()),
+            ("Install", _) => Some(String::new()),
             _ => None,
         }
     }
