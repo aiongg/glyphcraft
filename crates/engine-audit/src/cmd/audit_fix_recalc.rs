@@ -33,6 +33,9 @@ pub(super) const DEFAULT_FIELDS: &[&str] = &[
     "OS/2.ulCodePageRange",
 ];
 
+/// The outer bounds: what `bounds` stands for.
+pub(super) const BOUNDS_FIELDS: &[&str] = &["glyf.bounds", "head.bbox", "CFF.FontBBox", "hhea.advanceWidthMax", "hhea.extents", "vhea.extents"];
+
 /// Every field, in the order they are recomputed, so that each sees the fields it depends on.
 const ORDER: &[&str] = &[
     "sfntVersion",
@@ -828,16 +831,21 @@ const XAVG_WEIGHTS: [(u32, u32); 27] = [
 ];
 
 /// The font with `fields` recomputed (the defaults when `None`) and then `values` written as
-/// given. A named field that does not apply to the font is an error; a default one that does
+/// given. A field in `named` that does not apply to the font is an error; any other one that does
 /// not apply is left out.
-pub(super) fn recalculate(font: &SfntFont, fields: Option<&[&'static str]>, values: &[(String, PatchValue)]) -> Result<(SfntFont, Vec<Value>)> {
+pub(super) fn recalculate(
+    font: &SfntFont,
+    fields: Option<&[&'static str]>,
+    named: &[&'static str],
+    values: &[(String, PatchValue)],
+) -> Result<(SfntFont, Vec<Value>)> {
     let wanted: Vec<&'static str> = fields.unwrap_or(DEFAULT_FIELDS).to_vec();
     let mut changes = Changes(Vec::new());
     let mut out = font.clone();
     for field in ORDER.iter().copied().filter(|f| wanted.contains(f)) {
         match step(field, &out, &mut changes)? {
             Ok(next) => out = next,
-            Err(NotApplicable(why)) if fields.is_some() => {
+            Err(NotApplicable(why)) if named.contains(&field) => {
                 return Err(EngineError::BadParams { command: "tables.recalculate".into(), message: format!("`{field}`: {why}") });
             }
             Err(NotApplicable(_)) => {}
