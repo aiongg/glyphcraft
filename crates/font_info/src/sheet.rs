@@ -18,6 +18,7 @@ use glyphcraft_widgets::finder::{Choice, Finder};
 use glyphcraft_widgets::form::{LABEL, note, row, tall_row, warn};
 use glyphcraft_widgets::{Answer, Asked};
 
+use crate::carry::{self, Arrived};
 use crate::{entries, languages};
 
 /// The language that counts for every language a name has no text in.
@@ -168,6 +169,22 @@ impl<'a> Row<'a> {
     }
 }
 
+/// What is wrong with a text that the engine takes as it is.
+fn caution(key: &str, text: &str) -> Option<&'static str> {
+    let text = text.trim();
+    // A name such as {{{familyName}}} stands for the value of another field.
+    if text.is_empty() || text.contains("{{{") {
+        return None;
+    }
+    match key {
+        "designerURL" | "manufacturerURL" | "licenseURL" if !["https://", "http://"].iter().any(|start| text.starts_with(start)) => {
+            Some("A web address starts with https://.")
+        }
+        "vendorID" if text.chars().count() != 4 => Some("A Vendor ID has four characters."),
+        _ => None,
+    }
+}
+
 /// A number that is stored as one or as text.
 pub fn as_number(value: &Value) -> Option<f64> {
     value.as_f64().or_else(|| value.as_str()?.parse().ok())
@@ -208,18 +225,33 @@ pub struct Sheet {
     /// The rows chosen for Copy, and what they are of.
     marked: Vec<Mark>,
     of: Option<Rc<Value>>,
+    /// What a paste brought, for the page to go on with.
+    pub arrived: Arrived,
 }
 
 /// A row as Copy names it.
 #[derive(Clone, PartialEq)]
-struct Mark {
+pub struct Mark {
     kind: &'static str,
     key: String,
     index: u64,
 }
 
+const LINE: &str = "line";
+const STEM: &str = "stem";
+
 impl Mark {
-    fn of(row: Row<'_>) -> Mark {
+    /// A line letters stand on, by its place in the font.
+    pub fn line(index: usize) -> Mark {
+        Mark { kind: LINE, key: String::new(), index: index as u64 }
+    }
+
+    /// A stem, by its place in the font.
+    pub fn stem(index: usize) -> Mark {
+        Mark { kind: STEM, key: String::new(), index: index as u64 }
+    }
+
+    pub fn of(row: Row<'_>) -> Mark {
         Mark { kind: if row.is_field() { "field" } else { "param" }, key: row.key().to_owned(), index: row.occurrence() }
     }
 }
@@ -237,6 +269,7 @@ impl Sheet {
             focus,
             marked: Vec::new(),
             of: None,
+            arrived: Arrived::default(),
         }
     }
 
@@ -251,26 +284,44 @@ impl Sheet {
 
     /// Draws a row that a click on its name chooses, with the command key beside others. `name` is where the name stands.
     fn markable(&mut self, ui: &mut Ui, row: Row<'_>, name: std::ops::Range<f32>, add: impl FnOnce(&mut Self, &mut Ui)) {
-        let mark = Mark::of(row);
+        self.markable_as(ui, &[Mark::of(row)], row.label(), Some(name), add);
+    }
+
+    /// As [`Sheet::markable`], for a row that stands for `marks`: a line, a stem, or several entries at once. Without
+    /// `name` the row begins with the field of its name, which a click with the command key chooses.
+    pub fn markable_as(
+        &mut self,
+        ui: &mut Ui,
+        marks: &[Mark],
+        label: &str,
+        name: Option<std::ops::Range<f32>>,
+        add: impl FnOnce(&mut Self, &mut Ui),
+    ) {
+        let is_chosen = |sheet: &Self| marks.first().is_some_and(|mark| sheet.marked.contains(mark));
         let ground = ui.painter().add(egui::Shape::Noop);
         let from = ui.cursor().min;
         let width = ui.available_width();
         add(self, ui);
-        if self.marked.contains(&mark) {
+        let Some(first) = marks.first() else { return };
+        if is_chosen(self) {
             let whole = Rect::from_min_max(from, pos2(from.x + width, ui.min_rect().bottom())).expand2(vec2(gap::XS, 0.0));
             ui.painter().set(ground, egui::Shape::rect_filled(whole, size::RADIUS, Look::of(ui).soft));
         }
+        if name.is_none() && !ui.input(|input| input.modifiers.command) {
+            return;
+        }
+        let name = name.unwrap_or(0.0..LABEL);
         let place = Rect::from_min_size(from + vec2(name.start, 0.0), vec2(name.end - name.start, size::CONTROL));
-        let response = ui.interact(place, ui.scope_id().with(("mark", mark.kind, &mark.key, mark.index)), Sense::click());
-        let chosen = self.marked.contains(&mark);
-        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, chosen, format!("Select {}", row.label())));
+        let response = ui.interact(place, ui.scope_id().with(("mark", first.kind, &first.key, first.index)), Sense::click());
+        let chosen = is_chosen(self);
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, chosen, format!("Select {label}")));
         if response.clicked() && fresh(ui) {
             if !ui.input(|input| input.modifiers.command) {
-                self.marked = vec![mark];
+                self.marked = marks.to_vec();
             } else if chosen {
-                self.marked.retain(|other| *other != mark);
+                self.marked.retain(|other| !marks.contains(other));
             } else {
-                self.marked.push(mark);
+                self.marked.extend(marks.iter().cloned());
             }
             // The keys are for the row now, not for a field.
             ui.memory_mut(|memory| {
@@ -281,7 +332,8 @@ impl Sheet {
         }
     }
 
-    /// 8.7: Copy for the chosen rows, Paste for what `about` names, while no field has the keys.
+    /// 8.7: Copy for the chosen rows, or for the whole masters or exports when no row is chosen; Paste for what `about`
+    /// names, while no field has the keys.
     fn keys(&mut self, ui: &Ui, cx: &Cx<'_>, hand: &Hand, about: &Rc<Value>) {
         if self.of.as_ref() != Some(about) {
             self.of = Some(Rc::clone(about));
@@ -292,28 +344,22 @@ impl Sheet {
         }
         for event in ui.input(|input| input.events.clone()) {
             match event {
-                egui::Event::Copy if !self.marked.is_empty() => {
-                    let rows: Vec<Value> = self.marked.iter().map(|mark| json!({"kind": mark.kind, "key": mark.key, "index": mark.index})).collect();
-                    let (params, ctx) = (with(about, &[("rows", json!(rows))]), ui.ctx().clone());
+                egui::Event::Copy if !self.marked.is_empty() || self.scope != "font" => {
+                    let places = |kind: &str| self.marked.iter().filter(|mark| mark.kind == kind).map(|mark| mark.index).collect::<Vec<u64>>();
+                    let (lines, stems) = (places(LINE), places(STEM));
+                    let rows = self.marked.iter().filter(|mark| ![LINE, STEM].contains(&mark.kind));
+                    let rows: Vec<Value> = rows.map(|mark| json!({"kind": mark.kind, "key": mark.key, "index": mark.index})).collect();
+                    let (whole, about, ctx) = (self.marked.is_empty(), Rc::clone(about), ui.ctx().clone());
                     hand.work(cx, move |session| {
-                        let answer = session.query("font.info.copyRows", &params).map_err(|e| glyphcraft_kit::plain(&e))?;
-                        if let Some(text) = answer.get("json").and_then(Value::as_str) {
-                            ctx.copy_text(text.to_owned());
-                        }
+                        let text =
+                            if whole { carry::copy_whole(session, &about)? } else { carry::copy_rows(session, &about, &rows, &lines, &stems)? };
+                        ctx.copy_text(text);
                         Ok(())
                     });
                 }
                 egui::Event::Paste(text) => {
-                    let params = with(about, &[("text", json!(text))]);
-                    hand.work_and_tell(cx, move |session| {
-                        let answer = session.execute("font.info.pasteRows", &params).map_err(|e| glyphcraft_kit::plain(&e))?;
-                        let left_out = answer.get("skipped").and_then(Value::as_array).into_iter().flatten();
-                        let mut lines: Vec<String> =
-                            left_out.map(Row).map(|row| format!("Not pasted: {}. {}", row.key(), row.text("reason"))).collect();
-                        lines.dedup();
-                        lines.extend(Some(warnings(&answer)).filter(|words| !words.is_empty()));
-                        Ok(lines.join("\n"))
-                    });
+                    let (about, arrived) = (Rc::clone(about), Rc::clone(&self.arrived));
+                    hand.work_and_tell(cx, move |session| carry::paste(session, &about, &text, &arrived));
                 }
                 _ => {}
             }
@@ -380,7 +426,7 @@ impl Sheet {
                     remove = icon_button(ui, "minus", "Remove", true);
                 }
             });
-            field.sentences().for_each(|sentence| warn(ui, sentence));
+            field.sentences().chain(text.as_deref().and_then(|text| caution(field.key(), text))).for_each(|sentence| warn(ui, sentence));
         });
         let about = &answer.asked;
         if let Some(text) = entered {

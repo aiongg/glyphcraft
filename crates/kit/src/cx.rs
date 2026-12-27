@@ -114,6 +114,24 @@ impl<'a> Cx<'a> {
         chosen.filter(|id| font.master(id).is_ok()).or_else(|| font.masters.first().map(|master| master.id.as_str()))
     }
 
+    /// The id of the layer of the open letter that is worked on: the one chosen with [`Tab::open_drawing`] while
+    /// the letter has it for the master in hand, else the master's.
+    pub fn layer(&self) -> Option<&'a str> {
+        let master = self.master()?;
+        let chosen = || {
+            let tab = self.tab()?;
+            let id = tab.drawing()?.layer.as_deref()?;
+            let glyph = self.font()?.glyph(tab.open_letter()?)?;
+            glyph.layers.iter().find(|layer| layer.id == id && layer.master == master).map(|layer| layer.id.as_str())
+        };
+        Some(chosen().unwrap_or(master))
+    }
+
+    /// Whether the background of [`Cx::layer`] is worked on.
+    pub fn in_background(&self) -> bool {
+        self.tab().and_then(|tab| tab.drawing()).is_some_and(|drawing| drawing.background)
+    }
+
     pub fn tool(&self) -> Tool {
         self.stand.tool
     }
