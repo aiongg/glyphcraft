@@ -782,6 +782,8 @@ struct Reader<'a> {
 }
 
 impl Reader<'_> {
+    /// `drawn`: the outline where all places of the glyph were drawn together
+    /// ([`charstrings::Outlines::draw_matching`]).
     #[allow(clippy::too_many_arguments)]
     fn layer_at(
         &self,
@@ -791,13 +793,16 @@ impl Reader<'_> {
         coords: &[F2Dot14],
         metrics: &GlyphMetrics,
         default_width: f64,
+        drawn: Option<Vec<Path>>,
         budget: &mut Budget,
     ) -> Result<Layer, DecompileError> {
         let mut shapes = match tt {
             Some(g) => g.shapes_at(self.gvar.as_ref(), gid, coords, tuples, budget)?,
             None => {
                 budget.work(1)?;
-                if let Some(paths) = self.postscript.as_ref().and_then(|p| p.draw(gid, coords)) {
+                if let Some(paths) = drawn {
+                    paths.into_iter().map(Shape::Path).collect()
+                } else if let Some(paths) = self.postscript.as_ref().and_then(|p| p.draw(gid, coords)) {
                     paths.into_iter().map(Shape::Path).collect()
                 } else {
                     let mut pen = CubicPen::default();
@@ -976,12 +981,37 @@ fn read_variable(sfnt: &FontRef) -> Result<Decompiled, DecompileError> {
         let mut stems = stems.into_iter();
         default_hints.push(stems.next().unwrap_or_default());
         let tt = reader.tt.as_ref().map(|(glyf, loca)| TtGlyph::read(glyf, loca, id, &names));
+        // Peaks only some glyphs use: intermediate layers on the nearest master.
+        let between: Vec<_> = peaks_of(gid)
+            .iter()
+            .filter_map(peak_at)
+            .filter(|p| !is_master.contains(p))
+            .filter_map(|p| places.get(p).map(|place| (p, place)))
+            .collect();
+        let mut drawn = reader
+            .postscript
+            .as_ref()
+            .filter(|_| tt.is_none())
+            .and_then(|p| {
+                let all: Vec<&[F2Dot14]> = locations.iter().copied().chain(between.iter().map(|(_, (coords, ..))| *coords)).collect();
+                p.draw_matching(id, &all)
+            })
+            .unwrap_or_default()
+            .into_iter();
+        // The static reader drew the default master by itself.
+        if let Some(paths) = drawn.next()
+            && let Some(mut g) = d.font.glyphs.get_mut_at(gid)
+            && let Some(layer) = g.layers.first_mut()
+            && layer.shapes.iter().all(|s| matches!(s, Shape::Path(_)))
+        {
+            layer.shapes = paths.into_iter().map(Shape::Path).collect();
+        }
         let base = d.font.glyphs.as_arcs().get(gid).and_then(|g| g.layers.first().cloned()).unwrap_or_else(|| Layer::new(MASTER, 0.0));
         let base_structure = structure(&base.shapes);
         let mut layers = Vec::new();
         let mut compatible = true;
         for (source, metrics) in sources.iter().zip(&master_metrics).skip(1) {
-            let mut layer = reader.layer_at(tt.as_ref(), id, tuples, &source.coords, metrics, base.width, &mut budget)?;
+            let mut layer = reader.layer_at(tt.as_ref(), id, tuples, &source.coords, metrics, base.width, drawn.next(), &mut budget)?;
             layer.id = source.master.clone();
             layer.master = source.master.clone();
             if let Some(hints) = stems.next().filter(|h| !h.is_empty()) {
@@ -990,10 +1020,8 @@ fn read_variable(sfnt: &FontRef) -> Result<Decompiled, DecompileError> {
             compatible &= structure(&layer.shapes) == base_structure;
             layers.push(layer);
         }
-        // Peaks only some glyphs use: intermediate layers on the nearest master.
-        for peak in peaks_of(gid).iter().filter_map(peak_at).filter(|p| !is_master.contains(p)) {
-            let Some((coords, metrics, nearest)) = places.get(peak) else { continue };
-            let mut layer = reader.layer_at(tt.as_ref(), id, tuples, coords, metrics, base.width, &mut budget)?;
+        for (peak, (coords, metrics, nearest)) in between {
+            let mut layer = reader.layer_at(tt.as_ref(), id, tuples, coords, metrics, base.width, drawn.next(), &mut budget)?;
             let nearest = nearest.as_str();
             let design: Vec<f64> = axes.iter().zip(peak).map(|(a, b)| a.design(norm(*b))).collect();
             intermediate += 1;
