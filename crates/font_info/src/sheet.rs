@@ -169,6 +169,16 @@ impl<'a> Row<'a> {
     }
 }
 
+/// The sentences under a field. Of many, which come from many chosen masters or exports, the first stands for all.
+pub fn tell<'a>(ui: &mut Ui, sentences: impl Iterator<Item = &'a str>) {
+    let all: Vec<&str> = sentences.collect();
+    let shown = if all.len() > 2 { 1 } else { all.len() };
+    all.iter().take(shown).for_each(|sentence| warn(ui, sentence));
+    if all.len() > shown {
+        warn(ui, &format!("And {} more", all.len().saturating_sub(shown)));
+    }
+}
+
 /// What is wrong with a text that the engine takes as it is.
 fn caution(key: &str, text: &str) -> Option<&'static str> {
     let text = text.trim();
@@ -426,7 +436,7 @@ impl Sheet {
                     remove = icon_button(ui, "minus", "Remove", true);
                 }
             });
-            field.sentences().chain(text.as_deref().and_then(|text| caution(field.key(), text))).for_each(|sentence| warn(ui, sentence));
+            tell(ui, field.sentences().chain(text.as_deref().and_then(|text| caution(field.key(), text))));
         });
         let about = &answer.asked;
         if let Some(text) = entered {
@@ -509,7 +519,7 @@ impl Sheet {
                     edits.push(json!({"kind": "remove"}));
                 }
             });
-            entry.sentences().for_each(|sentence| warn(ui, sentence));
+            tell(ui, entry.sentences());
         });
         for edit in edits {
             self.edit(cx, hand, &answer.asked, entry, &edit);

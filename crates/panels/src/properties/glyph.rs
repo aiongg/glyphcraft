@@ -138,7 +138,8 @@ impl Glyphs {
         }
         row(ui, "", |ui| {
             if button_if(ui, "Make List Filter", all.len() > 1) {
-                cx.run("fontView.addListFilter", json!({"name": format!("Similar to {}", found.glyph), "glyphs": all}));
+                // In the font, as every filter a person makes.
+                cx.run("fontView.addListFilter", json!({"name": format!("Similar to {}", found.glyph), "glyphs": all, "folder": "fontFilters"}));
                 cx.say(format!("The list filter “Similar to {}” is in the sidebar", found.glyph));
             }
         });
