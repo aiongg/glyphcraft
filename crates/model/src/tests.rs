@@ -289,6 +289,16 @@ fn check_changed_looks_only_at_edited_glyphs() {
     after.glyph_mut("A").unwrap().layers[0].width = 10.0;
     assert_eq!(after.check_changed(&bad_before), Ok(()));
     assert!(after.check().is_err());
+    // A change to a master's numbers looks at no more glyphs; the edited ones are still checked.
+    let mut after = bad_before.clone();
+    std::sync::Arc::make_mut(&mut after.masters)[0].name = "Other".into();
+    assert_eq!(after.check_changed(&bad_before), Ok(()));
+    after.glyph_mut("A").unwrap().layers[0].width = f64::NAN;
+    assert!(after.check_changed(&bad_before).is_err());
+    // With a master's id gone, every glyph is looked at.
+    let mut after = before.clone();
+    std::sync::Arc::make_mut(&mut after.masters)[0].id = "other".into();
+    assert!(after.check_changed(&before).is_err());
 }
 
 #[test]
