@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::changes;
+use crate::filter_steps::FilterChange;
 use crate::glyph_renames::GlyphRenames;
 use crate::params::Params;
 use crate::text_session::follow_glyphs;
@@ -29,7 +30,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Undo",
             ["Edit"],
             Some("Cmd+Z"),
-            "{document?: id, steps?: 1..1000 = 1} → {undone: label | [labels], revision}. `document` is a document's id (`document.inspect`, events), not its position; without it the active document. `steps` undoes that many steps in one call, with one new revision; with fewer steps kept, nothing changes. `undone` is the label for one step, else the labels newest first.",
+            "{document?: id, steps?: 1..1000 = 1} → {undone: label | [labels], revision, filtersStay?: true (the step changed the filters kept on the computer, and they were changed elsewhere since: they stay as they are)}. `document` is a document's id (`document.inspect`, events), not its position; without it the active document. `steps` undoes that many steps in one call, with one new revision; with fewer steps kept, nothing changes. `undone` is the label for one step, else the labels newest first.",
             can_undo,
             undo
         ),
@@ -38,7 +39,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Redo",
             ["Edit"],
             Some("Cmd+Shift+Z"),
-            "{document?: id, steps?: 1..1000 = 1} → {redone: label | [labels], revision}. `document` is a document's id, not its position; without it the active document. `steps` redoes that many steps in one call, with one new revision; with fewer steps kept, nothing changes. `redone` is the label for one step, else the labels in the order they were redone.",
+            "{document?: id, steps?: 1..1000 = 1} → {redone: label | [labels], revision, filtersStay?: true (as for edit.undo)}. `document` is a document's id, not its position; without it the active document. `steps` redoes that many steps in one call, with one new revision; with fewer steps kept, nothing changes. `redone` is the label for one step, else the labels in the order they were redone.",
             can_redo,
             redo
         ),
@@ -87,8 +88,9 @@ fn labels_json(labels: &[Arc<str>]) -> Value {
 
 /// Takes `n` steps from the end of the undo list (or the redo list when `redoing`) and puts each
 /// step's font back, moving the font it replaces to the other list. The document gets one new
-/// revision for the whole call. Gives the labels of the steps, and adds the glyphs they rename to `renamed`.
-fn travel(doc: &mut DocState, n: usize, redoing: bool, renamed: &mut GlyphRenames) -> Vec<Arc<str>> {
+/// revision for the whole call. Gives the labels of the steps, and adds the glyphs they rename to `renamed` and what they
+/// change in the filters on the computer to `filters`.
+fn travel(doc: &mut DocState, n: usize, redoing: bool, renamed: &mut GlyphRenames, filters: &mut Vec<FilterChange>) -> Vec<Arc<str>> {
     let ufo = glyphcraft_model::is_ufo_family(doc.file_format());
     let mut labels = Vec::with_capacity(n);
     for _ in 0..n {
@@ -105,6 +107,7 @@ fn travel(doc: &mut DocState, n: usize, redoing: bool, renamed: &mut GlyphRename
             doc.undo_renames(&step.renames);
         }
         let includes = doc.includes.swap(&step.includes);
+        filters.extend(step.filters.clone());
         // The step's size counts against the font that now replaces it, as when it was first recorded.
         let approx_bytes = crate::unshared_bytes(&current, &doc.font)
             .saturating_add(glyph_renames::approx_bytes(&step.renames))
@@ -118,6 +121,7 @@ fn travel(doc: &mut DocState, n: usize, redoing: bool, renamed: &mut GlyphRename
             renames: step.renames,
             one_edit: step.one_edit,
             includes,
+            filters: step.filters.as_ref().map(FilterChange::reversed),
             approx_bytes,
         };
         if redoing {
@@ -154,11 +158,15 @@ fn step_through(s: &mut Session, p: &Value, redoing: bool) -> Result<Value> {
         ));
     }
     let (id, mut renamed) = (doc.id, GlyphRenames::default());
-    let labels = travel(doc, n, redoing, &mut renamed);
+    let mut filters = Vec::new();
+    let labels = travel(doc, n, redoing, &mut renamed, &mut filters);
     let mut out = serde_json::Map::new();
     out.insert(key.into(), labels_json(&labels));
     out.insert("revision".into(), json!(doc.revision));
     s.font_changes.renamed(id, &renamed.pairs());
+    if !s.put_filters_back(&filters)? {
+        out.insert("filtersStay".into(), json!(true));
+    }
     Ok(Value::Object(out))
 }
 

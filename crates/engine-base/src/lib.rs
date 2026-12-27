@@ -43,6 +43,7 @@ pub mod extensions;
 pub mod external_autohint;
 pub mod feature_state;
 pub mod file_access;
+pub mod filter_steps;
 pub mod finished;
 pub mod font_changes;
 pub mod font_record;
@@ -321,6 +322,7 @@ fn push_numbered(
         renames,
         one_edit: false,
         includes,
+        filters: None,
         approx_bytes,
     });
     doc.steps.note(StepChange::Made(step));
@@ -414,6 +416,8 @@ pub struct HistoryEntry {
     pub one_edit: bool,
     /// The included files the step changed, as they were while `font` was current.
     pub includes: include_files::IncludeTexts,
+    /// The filters on the computer, when the step changed them.
+    pub filters: Option<filter_steps::FilterChange>,
     /// The bytes this step holds that the font which replaced it does not share ([`unshared_bytes`]), its renames' and
     /// its texts'.
     pub approx_bytes: usize,
@@ -855,6 +859,8 @@ pub struct BatchDoc {
     pub one_edit: bool,
     /// The included files the batch changed in it so far, as they were before.
     pub includes: include_files::IncludeTexts,
+    /// What the batch changed in the filters on the computer so far.
+    pub filters: Option<filter_steps::FilterChange>,
 }
 
 impl Batch {
@@ -867,7 +873,7 @@ impl Batch {
             }
             None => {
                 let renames = GlyphRenames::of(renames);
-                self.before.push(BatchDoc { doc, font, revision, renames, one_edit: true, includes: Default::default() });
+                self.before.push(BatchDoc { doc, font, revision, renames, one_edit: true, includes: Default::default(), filters: None });
             }
         }
     }
@@ -1252,6 +1258,7 @@ impl Session {
         let keep = doc.history.undo.len().saturating_sub(n);
         let steps: Vec<HistoryEntry> = doc.history.undo.drain(keep..).collect();
         let mut renamed = Vec::new();
+        let filters: Vec<filter_steps::FilterChange> = steps.iter().rev().filter_map(|step| step.filters.clone()).collect();
         for step in steps.iter().rev() {
             doc.includes.swap(&step.includes);
             doc.steps.note(StepChange::Withdrawn(step.step));
@@ -1264,6 +1271,7 @@ impl Session {
         doc.bump_revision();
         let id = doc.id;
         renamed.iter().for_each(|renames| self.font_changes.renamed(id, renames));
+        self.put_filters_back(&filters)?;
         Ok(())
     }
 
@@ -1274,15 +1282,21 @@ impl Session {
         let keep = doc.history.undo.len().saturating_sub(n);
         let mut renames = GlyphRenames::default();
         let mut includes = include_files::IncludeTexts::default();
+        let mut filters: Option<filter_steps::FilterChange> = None;
         for step in doc.history.undo.iter().skip(keep.saturating_sub(1)) {
             renames.add(&step.renames);
             include_files::keep_first(&mut includes, &step.includes);
+            filters = match (filters.take(), step.filters.clone()) {
+                (Some(earlier), Some(later)) => Some(earlier.with_later(later)),
+                (one, other) => one.or(other),
+            };
         }
         doc.history.undo.truncate(keep);
         if let Some(step) = doc.history.undo.last_mut() {
             step.renames = renames.pairs();
             step.one_edit = false;
             step.includes = includes;
+            step.filters = filters;
             doc.steps.note(StepChange::FoldedInto(step.step));
         }
         Ok(())
@@ -1310,13 +1324,16 @@ impl Session {
                     let Some(i) = self.position_of(b.doc) else { continue };
                     let Some(doc) = self.docs.get_mut(i) else { continue };
                     Arc::make_mut(&mut doc.since_saved).end_batch(&doc.saved);
-                    if out.is_err() || doc.font.same_as(&b.font) && b.includes.is_empty() {
+                    if out.is_err() || doc.font.same_as(&b.font) && b.includes.is_empty() && b.filters.is_none() {
                         continue;
                     }
                     let (steps, renames) = (doc.last_step_change(), b.renames.pairs());
                     let dropped = push_undo(doc, batch.label.clone(), Arc::clone(&b.font), b.revision, Arc::clone(&renames), budget);
                     doc.history.newest_is_one_edit(b.one_edit);
                     include_files::note(doc, b.includes);
+                    if let Some(filters) = b.filters {
+                        filter_steps::note(doc, filters);
+                    }
                     if self.depth == 0 {
                         self.font_changes.note(FontChange::made(doc, b.font, renames, steps));
                     }
