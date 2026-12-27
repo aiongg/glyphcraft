@@ -16,6 +16,7 @@ use glyphcraft_kit::{Desk, Value, json, plain};
 
 use crate::app::App;
 use crate::closing::Then;
+use crate::files::is_finished;
 use crate::saving::BEING_SAVED;
 use crate::window::{self, Window};
 use crate::{apart, surfaces};
@@ -34,6 +35,8 @@ pub struct Windows {
     leaving: Vec<u64>,
     /// The font a command brought to the front.
     pub called: Option<u64>,
+    /// A font that was just opened and didn't come in whole.
+    lacks: Option<u64>,
     /// The window that comes to the front once nothing is drawn.
     to_front: Option<u64>,
     /// The window of the system that had the keys in the last frame.
@@ -167,12 +170,33 @@ impl App {
         }
     }
 
+    /// Whether something of its file didn't come into the font. A finished font never has all of its source.
+    fn lacks(&mut self, font: u64) -> bool {
+        let report = self.session.query("document.openReport", &json!({ "document": font })).unwrap_or_default();
+        let warned = report.get("warnings").and_then(Value::as_array).is_some_and(|warnings| !warnings.is_empty());
+        warned || report.get("viewOnly").and_then(Value::as_bool) == Some(true)
+    }
+
     /// Opens a font with an engine command, in a window of its own.
     pub(crate) fn open_with(&mut self, command: &str, params: &Value) {
         let before = self.session.active().map(|doc| doc.id);
-        match self.session.execute(command, params) {
+        let open: Vec<u64> = self.session.documents().iter().map(|doc| doc.id).collect();
+        let mut params = params.clone();
+        // A finished font keeps its names; What Is Missing offers the usual ones.
+        if command == "file.open"
+            && let Some(params) = params.as_object_mut()
+            && params.get("path").and_then(Value::as_str).is_some_and(is_finished)
+        {
+            params.entry("keepGlyphNames").or_insert(Value::Bool(true));
+        }
+        match self.session.execute(command, &params) {
             // One that is open already only comes to the front.
-            Ok(_) => self.windows.called = self.session.active().map(|doc| doc.id).or(before),
+            Ok(_) => {
+                let now = self.session.active().map(|doc| doc.id);
+                self.windows.called = now.or(before);
+                let new = now.filter(|now| command == "file.open" && !open.contains(now));
+                self.windows.lacks = new.filter(|new| self.lacks(*new));
+            }
             Err(e) => self.window.say = plain(&e),
         }
         self.ctx.request_repaint();
@@ -245,6 +269,11 @@ impl App {
         // A Mac app without a window has no other place to say why a file didn't open.
         if self.windows.order.is_empty() && !self.window.say.is_empty() {
             self.windows.order.push(self.window.id);
+        }
+        if let Some(id) = self.windows.lacks.take().and_then(|font| self.window_of(font))
+            && let Some(window) = self.window_mut(id)
+        {
+            window.open("23.5.5");
         }
         if let Some(id) = self.windows.called.take().and_then(|font| self.window_of(font)) {
             self.windows.to_front = Some(id);
