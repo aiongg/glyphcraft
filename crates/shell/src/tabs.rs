@@ -1,9 +1,6 @@
 //! The row of tabs, as in a browser: Glyphs first, then the texts, all of one width.
 
-use craft::theme::Contrast;
-use craft::ui::contract::ThemeScope;
 use craft::ui::menu::Menu;
-use craft::ui::style::StyleCx;
 use egui::{FontId, Id, Key, Rect, Sense, Stroke, Ui, pos2, vec2};
 use glyphcraft_kit::controls::{Face, words_as};
 use glyphcraft_kit::engine::model::Font;
@@ -89,16 +86,12 @@ pub fn show(ui: &mut Ui, rect: Rect, tabs: &mut Tabs, cx: &Cx<'_>) {
     painter.hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, look.tab_line));
 }
 
-/// The ground of a tab and the line after it. With High Contrast the tab in front has a bar of the accent along its top, as
-/// craft's panel tabs do.
+/// The ground of a tab and the line after it.
 fn ground(ui: &Ui, rect: Rect, front: bool, hovered: bool) {
     let look = Look::of(ui);
     let painter = ui.painter();
     if front {
         painter.rect_filled(rect, 0.0, look.tab);
-        if StyleCx::with_scoped(ui, &ThemeScope::new(), |style| style.contrast()) == Contrast::High {
-            painter.rect_filled(rect.with_max_y(rect.top() + 2.0), 0.0, look.hold);
-        }
     } else if hovered {
         painter.rect_filled(rect, 0.0, look.shade.lerp_to_gamma(look.tab, 0.5));
     }
