@@ -7,7 +7,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 use egui::{Align, Align2, DragAndDrop, FontId, Id, Key, LayerId, Layout, Modifiers, Order, Rect, Shape, Stroke, StrokeKind, UiBuilder, pos2, vec2};
-use glyphcraft_kit::controls::{button, escape, fresh, icon_button, keys_free, search, words_in};
+use glyphcraft_kit::controls::{button, field_escape, fresh, icon_button, search, words_in};
 use glyphcraft_kit::menu::{menu_row, submenu};
 use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, json, size};
 use glyphcraft_widgets::blocks::{Drawn, GridSaid, GroupRow, GroupRows, LetterGrid, RowSaid, segments, side_switch};
@@ -288,20 +288,14 @@ impl Groups {
                     }
                 }
             }
-            RowSaid::Clicked(at, glyph) | RowSaid::Menued(at, glyph)
-                if !ui.input(|input| input.pointer.secondary_released()) || !self.picked.contains(&glyph) =>
-            {
-                let Some(row) = self.rows.get(at) else { return };
-                let order: Vec<String> = row.shown.iter().chain(&row.folded).cloned().collect();
-                let group = row.name.clone();
-                self.chosen = Some(group.clone());
-                if self.picked_in.as_ref() != Some(&group) {
-                    self.picked.clear();
-                    self.picked_in = Some(group);
+            RowSaid::Clicked(at, glyph) => self.take(ui, at, &glyph),
+            // The second button keeps a selection that the glyph is part of.
+            RowSaid::Menued(at, glyph) => {
+                let own = self.rows.get(at).is_some_and(|row| self.picked_in.as_ref() == Some(&row.name));
+                if !own || !self.picked.contains(&glyph) {
+                    self.take(ui, at, &glyph);
                 }
-                self.pick(ui, &glyph, &order);
             }
-            RowSaid::Clicked(..) | RowSaid::Menued(..) => {}
             RowSaid::Dragged(at, glyph) => {
                 let Some(row) = self.rows.get(at) else { return };
                 if self.picked_in.as_ref() != Some(&row.name) || !self.picked.contains(&glyph) {
@@ -329,6 +323,19 @@ impl Groups {
                 }
             }
         }
+    }
+
+    /// A click on a letter of the row at `at`.
+    fn take(&mut self, ui: &Ui, at: usize, glyph: &str) {
+        let Some(row) = self.rows.get(at) else { return };
+        let order: Vec<String> = row.shown.iter().chain(&row.folded).cloned().collect();
+        let group = row.name.clone();
+        self.chosen = Some(group.clone());
+        if self.picked_in.as_ref() != Some(&group) {
+            self.picked.clear();
+            self.picked_in = Some(group);
+        }
+        self.pick(ui, glyph, &order);
     }
 
     /// A click on a glyph: ⇧ takes those from the last one, ⌘ takes or leaves one.
@@ -497,10 +504,11 @@ impl Groups {
     }
 
     fn keys(&mut self, ui: &Ui, cx: &Cx<'_>, side: &str) {
-        if self.picked.is_empty() || self.renaming.is_some() || !fresh(ui) || !keys_free(ui) {
+        // The list and the grid have the keys themselves: only a field takes these away.
+        if self.picked.is_empty() || self.renaming.is_some() || !fresh(ui) || ui.ctx().text_edit_focused() {
             return;
         }
-        if escape(ui) {
+        if field_escape(ui) {
             self.picked.clear();
             return;
         }
