@@ -177,6 +177,8 @@ default leaves the other dialogs as they are:
 - `Masters`: the master in view by its name, or *All*, with the yellow `sign`.
 - `StepList`: steps to drag into order, each with its value, one of them in hand. ↑ ↓ take another, ⌥↑ ⌥↓ move it,
   Delete removes it.
+- `step_choices`: names on one paper to take one of, such as what the "…" of a filter offers, a line above one of them.
+  ↑ ↓ go through them, Return takes one.
 - `dial`: the small dial of an angle. `ringed`: a red ring around a field that lacks its value. `line`: a line between groups.
 - `headline`: the name of what a dialog is about, and how much of it there is at the end of the line, or ✓.
 

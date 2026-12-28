@@ -12,17 +12,16 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use glyphcraft_kit::controls::{button, button_if, check, icon_toggle};
+use glyphcraft_kit::controls::{button, button_if, check, icon_control, icon_toggle};
 use glyphcraft_kit::engine::cmd::filter::corners_alike;
 use glyphcraft_kit::engine::cmd::match_masters::compatible;
 use glyphcraft_kit::engine::dialog::filters::first_values;
 use glyphcraft_kit::engine::model::{Font, Glyph, Layer, Shape};
 use glyphcraft_kit::engine::{EngineError, Session};
-use glyphcraft_kit::menu::{menu_button, menu_line, menu_row, submenu};
 use glyphcraft_kit::{Cx, Front, Part, Room, RowDef, RowState, Ui, Value, json, plain, size};
 use glyphcraft_tools::Selection;
 use glyphcraft_widgets::acting;
-use glyphcraft_widgets::blocks::{Masters, StepList, Tabs, dial, headline_quiet, line, ringed};
+use glyphcraft_widgets::blocks::{Masters, StepList, Tabs, dial, headline_quiet, line, ringed, step_choices};
 use glyphcraft_widgets::fields::{Cursor, Num, typing};
 use glyphcraft_widgets::form;
 use serde_json::Map;
@@ -38,6 +37,8 @@ const FOLLOWING: usize = 200;
 const CHANGE: &str = "Change Bold";
 /// The longest name of saved steps.
 const LONGEST_NAME: usize = 60;
+/// See `FilterWindow::settling`.
+const SETTLING: u8 = 3;
 
 thread_local! {
     /// The values of each filter that were used last.
@@ -140,6 +141,10 @@ pub struct FilterWindow {
     chosen: usize,
     /// The name being typed for the steps.
     naming: Option<String>,
+    /// The list that stands in the place of the fields, and the row in hand.
+    listing: Option<(Listing, usize)>,
+    /// The frames until a menu that closes has given the keys back to its button, which takes them from what it opened.
+    settling: u8,
     /// Every master changes.
     all: bool,
     /// A stem width that was measured in the drawing.
@@ -150,11 +155,23 @@ pub struct FilterWindow {
     asked: Option<Value>,
     shown: Rc<RefCell<Shown>>,
     cursor: Cursor,
+    /// The one of the field for the name, which the first field of a step doesn't ask for.
+    name_cursor: Cursor,
 }
 
-/// What the menu behind the three dots asks for.
+/// The lists behind the three dots.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Listing {
+    /// What there is to do with the steps, and the saved ones.
+    More,
+    /// The filters a step can be added from.
+    Add,
+}
+
+/// What the list behind the three dots asks for.
+#[derive(Clone)]
 enum Asked {
-    Add(Kind),
+    Add,
     Remove,
     Name,
     Run(Vec<Step>),
@@ -262,6 +279,61 @@ impl FilterWindow {
         });
     }
 
+    /// The rows behind the three dots, and where the saved steps begin among them.
+    fn more(&self) -> (Vec<(String, Asked)>, usize) {
+        let kept = steps::kept();
+        let now = kept.iter().find(|one| one.steps == self.steps).map(|one| one.name.clone());
+        let exports = self.steps.iter().all(|step| step.kind.at_export()) && self.shown.borrow().outcome.refused.is_none();
+        let mut rows = Vec::new();
+        let mut row = |name: &str, asked: Asked| rows.push((name.to_owned(), asked));
+        if self.steps.len() < steps::MOST {
+            row("Add Step…", Asked::Add);
+        }
+        if self.steps.len() > 1 {
+            row("Remove Step", Asked::Remove);
+        }
+        match now {
+            None => row("Save Steps…", Asked::Name),
+            Some(name) => row("Remove Saved Steps", Asked::Forget(name)),
+        }
+        if exports {
+            row("Use at Export…", Asked::Export);
+        }
+        let split = rows.len();
+        rows.extend(kept.into_iter().map(|one| (one.name, Asked::Run(one.steps))));
+        (rows, split)
+    }
+
+    /// The list behind the three dots, while it is open.
+    fn listed_rows(&mut self, ui: &mut Ui, cx: &Cx<'_>) -> bool {
+        let Some((listing, mut chosen)) = self.listing else { return false };
+        let take = self.settling == 0;
+        match listing {
+            Listing::Add => {
+                let names: Vec<&str> = Kind::ALL.into_iter().map(Kind::name).collect();
+                let taken = step_choices(ui, "Add Step", &names, &mut chosen, 0, take).and_then(|at| Kind::ALL.get(at).copied());
+                self.listing = Some((listing, chosen));
+                if let Some(kind) = taken {
+                    self.listing = None;
+                    self.add(cx, kind);
+                    ui.ctx().request_repaint();
+                }
+            }
+            Listing::More => {
+                let (rows, split) = self.more();
+                let names: Vec<&str> = rows.iter().map(|(name, _)| name.as_str()).collect();
+                let taken = step_choices(ui, "More", &names, &mut chosen, split, take).and_then(|at| rows.get(at));
+                self.listing = Some((listing, chosen));
+                if let Some((_, asked)) = taken {
+                    self.listing = None;
+                    self.asked(asked.clone(), cx);
+                    ui.ctx().request_repaint();
+                }
+            }
+        }
+        true
+    }
+
     /// The steps, when there are several. The fields of the chosen one stand below.
     fn list(&mut self, ui: &mut Ui) {
         if self.steps.len() < 2 {
@@ -289,10 +361,11 @@ impl FilterWindow {
     /// The name the steps are to be kept under.
     fn naming(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let Some(name) = &mut self.naming else { return };
+        let cursor = Some(&self.name_cursor).filter(|_| self.settling == 0);
         let there = steps::kept().iter().any(|one| one.name == name.trim());
         let mut done = false;
         form::row(ui, "Name", |ui| {
-            typing(ui, "Name of the Steps", name, "", LONGEST_NAME, Some(&self.cursor), 2.0 * size::FIELD);
+            typing(ui, "Name of the Steps", name, "", LONGEST_NAME, cursor, 2.0 * size::FIELD);
             done = button_if(ui, if there { "Replace" } else { "Save" }, !name.trim().is_empty());
         });
         done |= ui.input(|input| input.key_pressed(egui::Key::Enter)) && !name.trim().is_empty();
@@ -304,11 +377,16 @@ impl FilterWindow {
 
     fn asked(&mut self, what: Asked, cx: &Cx<'_>) {
         match what {
-            Asked::Add(kind) => self.add(cx, kind),
+            Asked::Add => {
+                self.naming = None;
+                self.listing = Some((Listing::Add, 0));
+                self.settling = SETTLING;
+            }
             Asked::Remove => self.remove(self.chosen),
             Asked::Name => {
                 self.naming = Some(String::new());
-                self.cursor = Cursor::default();
+                self.name_cursor = Cursor::default();
+                self.settling = SETTLING;
             }
             Asked::Run(steps) => {
                 self.steps = steps;
@@ -338,10 +416,15 @@ impl FilterWindow {
         let Some(about) = &self.about else { return };
         let targets = Map::from_iter([("glyphs".to_owned(), json!(about.letters)), ("layers".to_owned(), json!([about.layer]))]);
         let measured = Rc::clone(&self.measured);
+        let (master, all) = (about.master.clone(), self.all);
         cx.work(move |session, _, _| {
-            let mut values = Map::from_iter([(STEM.to_owned(), json!(0.0))]);
-            first_values(session, "filter.roundedFont", &Map::new(), &targets, &mut values);
-            let stem = values.get(STEM).and_then(Value::as_f64).filter(|stem| *stem > 0.0);
+            // This master alone has its own width. For all of them the widest rounds the same endings in each.
+            let own = if all { None } else { stem_of(session, &master) };
+            let stem = own.or_else(|| {
+                let mut values = Map::from_iter([(STEM.to_owned(), json!(0.0))]);
+                first_values(session, "filter.roundedFont", &Map::new(), &targets, &mut values);
+                values.get(STEM).and_then(Value::as_f64).filter(|stem| *stem > 0.0)
+            });
             measured.set(stem);
             stem.is_none().then(|| "No stem to measure.".to_owned())
         });
@@ -482,6 +565,14 @@ fn change(steps: &[Step], about: &About, font: &Font, most: usize, all: bool) ->
         (true, false) => json!("listed"),
     };
     json!({"label": steps::name(steps), "steps": out, "everyMaster": every})
+}
+
+/// The vertical stem measured in the drawing of one master, on a copy of the font.
+fn stem_of(session: &Session, master: &str) -> Option<f64> {
+    let mut copy = Session::from(session.detached().ok()?.session());
+    copy.execute("font.recalculateMeasurements", &json!({"masters": [master], "fields": ["verticalStems"]})).ok()?;
+    let font = copy.font().ok()?;
+    font.first_stem(font.master(master).ok()?, false)
 }
 
 /// Runs the change on the font as it was before the window opened.
@@ -665,7 +756,8 @@ impl Part for FilterWindow {
     }
 
     fn room(&self) -> Room {
-        Room::Wide(352.0)
+        // As high as its content, and higher when steps are added: the frame grows a window of this kind.
+        Room::Size([352.0, size::FILTER_TALL])
     }
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
@@ -680,7 +772,15 @@ impl Part for FilterWindow {
         {
             step.values.insert(STEM, json!(stem));
         }
+        if self.settling > 0 {
+            self.settling -= 1;
+            ui.ctx().request_repaint();
+        }
         self.list(ui);
+        if self.listed_rows(ui, cx) {
+            self.follow(cx);
+            return;
+        }
         let Some(about) = &self.about else { return };
         let stem = cx.font().and_then(|font| font.master(&about.master).ok().and_then(|master| font.first_stem(master, false)));
         let cursor = self.cursor.clone();
@@ -736,50 +836,11 @@ impl Part for FilterWindow {
         self.follow(cx);
     }
 
-    fn options(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
-        if self.about.is_none() {
-            return;
-        }
-        let kept = steps::kept();
-        let now = kept.iter().find(|one| one.steps == self.steps).map(|one| one.name.clone());
-        let (count, naming) = (self.steps.len(), self.naming.is_some());
-        let exports = self.steps.iter().all(|step| step.kind.at_export()) && self.shown.borrow().outcome.refused.is_none();
-        let mut asked = None;
-        menu_button(ui, "more", "More", true, |ui| {
-            submenu(ui, "Add Step", |ui| {
-                for kind in Kind::ALL {
-                    if menu_row(ui, kind.name(), count < steps::MOST) {
-                        asked = Some(Asked::Add(kind));
-                    }
-                }
-            });
-            if count > 1 && menu_row(ui, "Remove Step", true) {
-                asked = Some(Asked::Remove);
-            }
-            if now.is_none() && menu_row(ui, "Save Steps…", !naming) {
-                asked = Some(Asked::Name);
-            }
-            if !kept.is_empty() {
-                submenu(ui, "Saved Steps", |ui| {
-                    for one in &kept {
-                        if menu_row(ui, &one.name, true) {
-                            asked = Some(Asked::Run(one.steps.clone()));
-                        }
-                    }
-                });
-            }
-            if let Some(name) = &now
-                && menu_row(ui, "Remove Saved Steps", true)
-            {
-                asked = Some(Asked::Forget(name.clone()));
-            }
-            menu_line(ui);
-            if menu_row(ui, "Use at Export…", exports) {
-                asked = Some(Asked::Export);
-            }
-        });
-        if let Some(what) = asked {
-            self.asked(what, cx);
+    fn options(&mut self, ui: &mut Ui, _: &Cx<'_>) {
+        if self.about.is_some() && icon_control(ui, "more", "More", true).clicked() {
+            self.listing = if self.listing.is_some() { None } else { Some((Listing::More, 0)) };
+            self.naming = None;
+            self.settling = SETTLING;
             ui.ctx().request_repaint();
         }
     }
@@ -792,14 +853,14 @@ impl Part for FilterWindow {
         })
     }
 
-    /// Esc closes the field for the name of the steps before the window.
+    /// Esc closes the list behind the three dots, or the field for their name, before the window.
     fn escape(&mut self) -> bool {
-        self.naming.take().is_some()
+        self.listing.take().is_some() || self.naming.take().is_some()
     }
 
     fn ready(&self, button: &str, _: &Cx<'_>) -> bool {
         // Return in the field for the name saves the steps, and must not press the button.
-        button != CHANGE || (self.naming.is_none() && self.shown.borrow().outcome.changes == Some(true))
+        button != CHANGE || (self.listing.is_none() && self.naming.is_none() && self.shown.borrow().outcome.changes == Some(true))
     }
 
     fn press(&mut self, button: &str, cx: &Cx<'_>) -> bool {

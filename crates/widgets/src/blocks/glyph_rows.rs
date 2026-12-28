@@ -67,6 +67,18 @@ impl<'a> GlyphRows<'a> {
         GlyphRows { empty: words, ..self }
     }
 
+    /// The room after the codes: none where no row has anything there, so that the codes end the rows.
+    fn after_code(&self) -> f32 {
+        let mut all = self.glyphs.iter().chain(self.also);
+        if all.clone().any(|glyph| !glyph.parts.is_empty() || glyph.remark.is_some()) {
+            size::STATE
+        } else if all.any(|glyph| glyph.state.is_some()) {
+            size::ICON
+        } else {
+            0.0
+        }
+    }
+
     fn height(&self, ui: &Ui) -> f32 {
         let room = room_for(ui, self.seen * size::GLYPH_ROW + 2.0 * gap::XS);
         whole_rows(room, gap::XS, size::GLYPH_ROW)
@@ -76,6 +88,7 @@ impl<'a> GlyphRows<'a> {
     /// brought into view.
     pub fn pick(self, ui: &mut Ui, drawn: Option<Drawn<'_>>, chosen: usize, moved: bool) -> Option<Picked> {
         let height = self.height(ui);
+        let after = self.after_code();
         let pad = gap::XS;
         // Without rows the paper is all there is, and its words stand in the middle.
         let total = if self.glyphs.is_empty() { height } else { self.glyphs.len() as f32 * size::GLYPH_ROW + 2.0 * pad };
@@ -100,7 +113,7 @@ impl<'a> GlyphRows<'a> {
                 } else if response.hovered() {
                     ui.painter().rect_filled(rect, size::RADIUS, Look::of(ui).hover);
                 }
-                row(ui, at, rect, one, drawn);
+                row(ui, at, rect, one, drawn, after);
                 if response.clicked() {
                     taken = Some(Picked { at, twice: response.double_clicked() });
                 }
@@ -117,13 +130,14 @@ impl<'a> GlyphRows<'a> {
     /// The rows in all the room there is. Gives the place of the one taken among [`GlyphRows::also`].
     pub fn show(self, ui: &mut Ui, drawn: Option<Drawn<'_>>) -> Option<usize> {
         let height = self.height(ui);
+        let after = self.after_code();
         let first = self.glyphs.len();
         let count = first + if self.also.is_empty() { 0 } else { self.also.len() + 1 };
         let mut taken = None;
         rows(ui, "glyphs", height, gap::XS, size::GLYPH_ROW, count, |ui, at, rect| {
             let rect = rect.shrink2(vec2(gap::XS, 0.0));
             if let Some(glyph) = self.glyphs.get(at) {
-                row(ui, at, rect, glyph, drawn);
+                row(ui, at, rect, glyph, drawn, after);
                 return;
             }
             let Some(other) = at.checked_sub(first + 1) else {
@@ -137,7 +151,7 @@ impl<'a> GlyphRows<'a> {
             if response.hovered() {
                 ui.painter().rect_filled(rect, size::RADIUS, Look::of(ui).hover);
             }
-            row(ui, at, rect, glyph, drawn);
+            row(ui, at, rect, glyph, drawn, after);
             if response.has_focus() {
                 edge(ui, rect, true);
             }
@@ -149,7 +163,7 @@ impl<'a> GlyphRows<'a> {
     }
 }
 
-fn row(ui: &Ui, at: usize, rect: Rect, one: &GlyphRow, drawn: Option<Drawn<'_>>) {
+fn row(ui: &Ui, at: usize, rect: Rect, one: &GlyphRow, drawn: Option<Drawn<'_>>, after_code: f32) {
     let look = Look::of(ui);
     let id = ui.scope_id().with(("glyph", at));
     let inner = rect.shrink2(vec2(gap::S, 0.0));
@@ -159,7 +173,7 @@ fn row(ui: &Ui, at: usize, rect: Rect, one: &GlyphRow, drawn: Option<Drawn<'_>>)
     let letter = one.character.map(String::from).unwrap_or_default();
     glyph(ui, place, drawn, &one.name, &letter, if there { look.pale } else { look.ink });
 
-    let state = inner.with_min_x(inner.right() - size::STATE);
+    let state = inner.with_min_x(inner.right() - after_code);
     let code = Rect::from_min_max(pos2(state.left() - size::CODE - gap::S, inner.top()), pos2(state.left() - gap::S, inner.bottom()));
     let from = if refused { inner.left() + gap::XS } else { place.right() + gap::S };
     let mut name = Rect::from_min_max(pos2(from, inner.top()), pos2(code.left() - gap::S, inner.bottom()));

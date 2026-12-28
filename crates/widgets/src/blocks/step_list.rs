@@ -6,6 +6,7 @@ use glyphcraft_kit::controls::{fresh, list_row, words_in};
 use glyphcraft_kit::{Look, gap, icons, size};
 
 use super::{Paper, whole_rows};
+use crate::form::room_for;
 
 /// The most rows seen at once.
 const SEEN: usize = 6;
@@ -103,4 +104,49 @@ impl<'a> StepList<'a> {
         }
         out
     }
+}
+
+/// Names to take one of, such as the filters a step can be added from, all on one paper, with a line above the one at `split`: a click takes one, as does Return on the one ↑ and ↓ went to. Gives
+/// the place of the one taken. With `take` the list gets the keys.
+pub fn step_choices(ui: &mut Ui, name: &str, names: &[&str], chosen: &mut usize, split: usize, take: bool) -> Option<usize> {
+    let row = size::CONTROL;
+    let total = names.len() as f32 * row + 2.0 * gap::XS;
+    let mut taken = None;
+    let mut moved = false;
+    if fresh(ui) {
+        let (up, down, enter) = ui.input(|input| (input.key_pressed(Key::ArrowUp), input.key_pressed(Key::ArrowDown), input.key_pressed(Key::Enter)));
+        if up {
+            *chosen = chosen.saturating_sub(1);
+        }
+        if down {
+            *chosen = chosen.saturating_add(1).min(names.len().saturating_sub(1));
+        }
+        moved = up || down;
+        taken = Some(*chosen).filter(|at| enter && *at < names.len());
+    }
+    let reveal = moved.then(|| {
+        let top = *chosen as f32 * row;
+        egui::Rangef::new(top, top + row + 2.0 * gap::XS)
+    });
+    let height = whole_rows(room_for(ui, total), gap::XS, row);
+    let keys = Paper { name, height, total, step: None, reveal }.show(ui, |ui, all, _| {
+        for (at, one) in names.iter().enumerate() {
+            let place =
+                Rect::from_min_size(pos2(all.left() + gap::XS, all.top() + gap::XS + at as f32 * row), vec2(all.width() - 2.0 * gap::XS, row));
+            let mut inner = ui.new_child(UiBuilder::new().max_rect(place).id_salt(("choice", at)));
+            let (rect, response) = list_row(&mut inner, "row", at == *chosen, row);
+            words_in(ui, rect, one, egui::FontId::proportional(size::WORDS), Look::of(ui).text, egui::Align2::LEFT_CENTER);
+            response.widget_info(|| WidgetInfo::labeled(Role::Button, true, *one));
+            if at == split && at > 0 {
+                ui.painter().hline(all.x_range().shrink(gap::S), place.top(), Stroke::new(1.0, Look::of(ui).line));
+            }
+            if response.clicked() {
+                taken = Some(at);
+            }
+        }
+    });
+    if take && !keys.has && fresh(ui) {
+        keys.take(ui, false);
+    }
+    taken
 }

@@ -21,7 +21,7 @@ pub use glyph_state::GlyphState;
 pub use glyph_strip::{GlyphStrip, Sign};
 pub use masters::Masters;
 pub use pick_list::{Count, Entry, Fill, PickList, Rows};
-pub use step_list::{Listed, StepList};
+pub use step_list::{Listed, StepList, step_choices};
 pub use tabs::Tabs;
 
 use egui::{
@@ -279,7 +279,7 @@ pub fn dial(ui: &mut Ui, degrees: f64) {
 pub fn ringed<R>(ui: &mut Ui, bad: bool, add: impl FnOnce(&mut Ui) -> R) -> R {
     let out = ui.scope(add);
     if bad {
-        ui.painter().rect_stroke(out.response.rect, size::RADIUS, Stroke::new(1.0, Look::of(ui).bad), StrokeKind::Outside);
+        ui.painter().rect_stroke(out.response.rect, size::RADIUS, Stroke::new(1.0, Look::of(ui).bad), StrokeKind::Inside);
     }
     out.inner
 }
