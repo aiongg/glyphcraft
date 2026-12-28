@@ -389,14 +389,15 @@ rows = [
 [[group.f]]
 id = "23.3.4"
 name = "Suggest Groups"
-what = "A list to look through before it counts."
+what = "Letters with alike sides laid over each other, to look through before it counts."
 how = "*Suggest Groups…* in the window Kerning Groups, or in the menu of the panel Kerning."
 when = "v1"
 ref = "ours"
 serves = ["6.2.3"]
-buttons = "*Cancel*, **Make Groups**"
+buttons = "*Cancel*, **Create**"
 rows = [
-  { label = "Groups", serves = ["6.2.3"], note = "to tick; those by a similar side stand by themselves" },
+  { label = "Same letter", serves = ["6.2.3"], note = "one line for all letters built from one; it opens" },
+  { label = "Groups", serves = ["6.2.3"], note = "a card to tick for each similar side; a letter can be left out" },
 ]
 
 [[group.f]]
@@ -425,11 +426,11 @@ how = "Kerning › *Clean Up…*"
 when = "v1"
 ref = "Glyphs"
 serves = ["6.2.9"]
-buttons = "*Cancel*, **Clean Up**"
+buttons = "*Cancel*, **Remove**"
 rows = [
-  { label = "Pairs of deleted glyphs", serves = ["6.2.9"], note = "number" },
-  { label = "Pairs a group covers", serves = ["6.2.9"], note = "number" },
-  { label = "Very small values", serves = ["6.2.9"], note = "off; up to which value" },
+  { label = "Deleted glyphs", serves = ["6.2.9"], note = "number" },
+  { label = "Same as group", serves = ["6.2.9"], note = "number" },
+  { label = "Up to", serves = ["6.2.9"], note = "off; up to which value" },
 ]
 
 [[group.f]]

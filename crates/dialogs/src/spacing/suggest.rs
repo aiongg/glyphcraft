@@ -1,31 +1,25 @@
-//! 23.3.4 Suggest Groups: which letters could share their kerning, as a list to tick. Letters built from the same one stand
-//! apart from those whose sides are only similar.
+//! 23.3.4 Suggest Groups: which letters could share their kerning, as cards to tick. Letters built from the same one are
+//! gathered in one line; those whose sides are only similar have a card for each side.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::rc::Rc;
 
-use egui::{Align2, FontId, Rect, Sense, pos2, vec2};
-use glyphcraft_kit::controls::{fresh, words, words_in};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::Font;
-use glyphcraft_kit::{Cx, Look, Part, Room, Ui, Value, gap, icons, json, plain, size};
+use glyphcraft_kit::{Cx, Part, Room, Ui, Value, json, plain};
 use glyphcraft_spacing::kerning::{Direction, GroupSide, Position, Side, facing};
+use glyphcraft_widgets::blocks::{Drawn, Gathered, Gathering, LetterOverlay, LetterSet, Overlaid, OverlayCard, warning};
 use glyphcraft_widgets::{Beside, form};
 
-use super::pairs::{TICK, tick};
-use super::preview::{counted, sentence};
+use super::preview::sentence;
 
-/// The sides of a letter, their icons and the commands that put letters into a group there.
-const SIDES: [(GroupSide, &str, &str); 2] =
-    [(GroupSide::Left, "kern-group-left", "kerning.setLeftGroup"), (GroupSide::Right, "kern-group-right", "kerning.setRightGroup")];
-const HEADINGS: [&str; 2] = ["Built from the Same Letter", "Similar Side"];
-
-/// The height of a row; the room of an icon, of a group's name, of a letter and of the count.
-const ROW: f32 = 30.0;
-const ICON: f32 = 20.0;
-const NAME: f32 = 120.0;
-const LETTER: f32 = 28.0;
-const COUNT: f32 = 76.0;
+/// The sides of a letter and the commands that put letters into a group there.
+const SIDES: [(GroupSide, &str); 2] = [(GroupSide::Left, "kerning.setLeftGroup"), (GroupSide::Right, "kerning.setRightGroup")];
+/// The letters a group of similar sides is named after, the first that is in it.
+const NAMING: [&str; 7] = ["o", "n", "H", "O", "l", "v", "b"];
+/// The kind of a row that goes to the line of the same letters, and of one that gets a card.
+const SAME: usize = 0;
+const ALIKE: usize = 1;
 
 /// Letters of one side that can be in one group.
 #[derive(Debug, PartialEq)]
@@ -49,21 +43,21 @@ enum About {
 }
 
 struct Row {
-    /// The place in [`HEADINGS`].
+    /// [`SAME`] or [`ALIKE`].
     kind: usize,
     /// The clusters it is about by their places: one, or one of each side with the same letters.
     of: Vec<(usize, About)>,
     sides: [bool; 2],
     name: String,
     joins: bool,
-    /// The letters to show, and how many come into the group.
     letters: Vec<String>,
-    count: usize,
 }
 
 struct Found {
     clusters: Vec<Cluster>,
     rows: Vec<Row>,
+    /// The names no new group can have, by the side.
+    taken: [HashSet<String>; 2],
     /// Why letters are left out, and how many.
     left_out: Vec<(String, usize)>,
 }
@@ -75,6 +69,10 @@ pub struct Suggest {
     seen: Option<(u64, u64, Rc<Result<Found, String>>)>,
     /// The places of the rows without a tick.
     unticked: BTreeSet<usize>,
+    /// The letters left out of a card, by the place of its row.
+    out: BTreeSet<(usize, String)>,
+    /// Whether the line of the same letters shows its list.
+    open: bool,
 }
 
 /// The clusters of one side in the answer of the engine.
@@ -101,25 +99,29 @@ fn clusters(side: usize, groups: &Value) -> Vec<Cluster> {
     groups.as_array().into_iter().flatten().map(read).collect()
 }
 
+/// A name for a new group of these letters that no group of that side has.
+fn new_name(letters: &[String], taken: &HashSet<String>, most: usize, kind: usize) -> String {
+    let named = NAMING.iter().find(|name| kind == ALIKE && letters.iter().any(|letter| letter == *name)).map(|name| (*name).to_owned());
+    let head = named.or_else(|| letters.first().cloned()).unwrap_or_default();
+    let mut names = std::iter::once(head.clone()).chain((2..=most + 2).map(|number| format!("{head}.{number}")));
+    names.find(|name| !taken.contains(name)).unwrap_or(head)
+}
+
 fn rows(clusters: &[Cluster], taken: &[HashSet<String>; 2]) -> Vec<Row> {
     let mut rows: Vec<Row> = Vec::new();
-    // Rows of both sides with the same letters become one.
-    let mut at: BTreeMap<(usize, Vec<String>, String, bool, usize), usize> = BTreeMap::new();
+    let empty = HashSet::new();
+    // Sets of the same letters on both sides are one row of the list; a card is for one side.
+    let mut at: BTreeMap<(usize, Vec<String>, String, bool, Option<usize>), usize> = BTreeMap::new();
     for (place, cluster) in clusters.iter().enumerate() {
-        let new_name = |head: &str| {
-            let taken = taken.get(cluster.side);
-            let is_free = |name: &String| taken.is_none_or(|taken| !taken.contains(name));
-            let mut names = std::iter::once(head.to_owned()).chain((2..=clusters.len() + 2).map(|number| format!("{head}.{number}")));
-            names.find(is_free).unwrap_or_else(|| head.to_owned())
-        };
-        let mut add = |kind: usize, part: About, letters: Vec<String>, count: usize| {
+        let mut add = |kind: usize, part: About, letters: Vec<String>| {
             let joins = cluster.into.is_some() && !matches!(part, About::Family(_));
             let name = match cluster.into.as_ref().filter(|_| joins) {
                 Some(group) => group.clone(),
-                None => new_name(letters.first().map_or("", String::as_str)),
+                None => new_name(&letters, taken.get(cluster.side).unwrap_or(&empty), clusters.len(), kind),
             };
-            let row = *at.entry((kind, letters.clone(), name.clone(), joins, count)).or_insert_with(|| {
-                rows.push(Row { kind, of: Vec::new(), sides: [false; 2], name, joins, letters, count });
+            let side = (kind == ALIKE).then_some(cluster.side);
+            let row = *at.entry((kind, letters.clone(), name.clone(), joins, side)).or_insert_with(|| {
+                rows.push(Row { kind, of: Vec::new(), sides: [false; 2], name, joins, letters });
                 rows.len() - 1
             });
             if let Some(row) = rows.get_mut(row) {
@@ -130,17 +132,20 @@ fn rows(clusters: &[Cluster], taken: &[HashSet<String>; 2]) -> Vec<Row> {
             }
         };
         if !cluster.joining.is_empty() {
-            add(0, About::Joining, cluster.joining.clone(), cluster.joining.len());
+            add(SAME, About::Joining, cluster.joining.clone());
         }
         for (nth, family) in cluster.families.iter().enumerate().filter(|(_, family)| family.len() > 1) {
-            add(0, About::Family(nth), family.clone(), family.len());
+            add(SAME, About::Family(nth), family.clone());
         }
         if cluster.families.len() > 1 || (cluster.into.is_some() && !cluster.families.is_empty()) {
             let heads = cluster.families.iter().filter_map(|family| family.first().cloned()).collect();
-            add(1, About::Similar, heads, cluster.families.iter().map(Vec::len).sum());
+            add(ALIKE, About::Similar, heads);
         }
     }
-    rows.sort_by(|one, other| one.kind.cmp(&other.kind).then_with(|| other.count.cmp(&one.count)));
+    // Small letters before capitals, and the cards for the left glyph of a pair before those for the right one.
+    let order =
+        |row: &Row| (row.kind, row.letters.first().is_some_and(|name| name.starts_with(char::is_uppercase)), row.sides.first() == Some(&true));
+    rows.sort_by(|one, other| order(one).cmp(&order(other)).then_with(|| other.letters.len().cmp(&one.letters.len())));
     rows
 }
 
@@ -164,49 +169,59 @@ fn taken(font: &Font, side: GroupSide) -> HashSet<String> {
 fn found(session: &mut Session) -> Result<Found, String> {
     let reply = session.execute("kerning.buildGroups", &json!({ "toExisting": true })).map_err(|e| plain(&e))?;
     let font = session.font().map_err(|e| plain(&e))?;
-    let groups = SIDES.iter().enumerate().flat_map(|(at, (side, ..))| clusters(at, &reply["groups"][side.name()]));
+    let groups = SIDES.iter().enumerate().flat_map(|(at, (side, _))| clusters(at, &reply["groups"][side.name()]));
     let clusters: Vec<Cluster> = groups.collect();
-    let taken = SIDES.map(|(side, ..)| taken(font, side));
+    let taken = SIDES.map(|(side, _)| taken(font, side));
     let mut reasons: BTreeMap<&str, usize> = BTreeMap::new();
     // One that keeps its group on a side is named with that side.
     for skipped in reply["skipped"].as_array().into_iter().flatten().filter(|skipped| skipped.get("side").is_none()) {
         *reasons.entry(skipped["reason"].as_str().unwrap_or_default()).or_default() += 1;
     }
     let left_out = reasons.into_iter().map(|(reason, count)| (sentence(reason), count)).collect();
-    Ok(Found { rows: rows(&clusters, &taken), clusters, left_out })
+    Ok(Found { rows: rows(&clusters, &taken), clusters, taken, left_out })
 }
 
-/// The letters that come into groups, by the side: the new groups, and those that are there with what joins them.
-type Made = [(Vec<Vec<String>>, Vec<(String, Vec<String>)>); 2];
+/// The groups that are made, by the side: the new ones with their names, and those that are there with what joins them. A
+/// new group of letters built from one has no name here: it gets that of its first.
+type Made = [(Vec<(Option<String>, Vec<String>)>, Vec<(String, Vec<String>)>); 2];
 
 impl Found {
-    fn made(&self, unticked: &BTreeSet<usize>) -> Made {
-        let mut ticked: HashSet<(usize, usize)> = HashSet::new();
-        let (mut joining, mut similar) = (HashSet::new(), HashSet::new());
-        for (_, row) in self.rows.iter().enumerate().filter(|(at, _)| !unticked.contains(at)) {
+    fn made(&self, unticked: &BTreeSet<usize>, out: &BTreeSet<(usize, String)>) -> Made {
+        let mut whole: HashSet<(usize, usize)> = HashSet::new();
+        let mut joining = HashSet::new();
+        // The clusters with a ticked card, and the row of it.
+        let mut similar: BTreeMap<usize, usize> = BTreeMap::new();
+        for (at, row) in self.rows.iter().enumerate().filter(|(at, _)| !unticked.contains(at)) {
             for (cluster, part) in &row.of {
                 match part {
                     About::Joining => _ = joining.insert(*cluster),
-                    About::Family(nth) => _ = ticked.insert((*cluster, *nth)),
-                    About::Similar => _ = similar.insert(*cluster),
+                    About::Family(nth) => _ = whole.insert((*cluster, *nth)),
+                    About::Similar => _ = similar.insert(*cluster, at),
                 }
             }
         }
+        let none = HashSet::new();
         let mut made = Made::default();
         for (at, cluster) in self.clusters.iter().enumerate() {
             let Some((sets, joins)) = made.get_mut(cluster.side) else { continue };
-            // Without a tick the letters built from one stay out, and it goes by itself.
-            let families = cluster.families.iter().enumerate().map(|(nth, family)| {
-                let whole = ticked.contains(&(at, nth));
-                family.iter().take(if whole { family.len() } else { 1 }).cloned().collect::<Vec<String>>()
-            });
+            let card = similar.get(&at).copied();
+            let mut taking = Vec::new();
             let mut into = if joining.contains(&at) { cluster.joining.clone() } else { Vec::new() };
-            if !similar.contains(&at) {
-                sets.extend(families.filter(|family| family.len() > 1));
-            } else if cluster.into.is_some() {
-                into.extend(families.flatten());
-            } else {
-                sets.push(families.flatten().collect());
+            for (nth, family) in cluster.families.iter().enumerate() {
+                // Without a tick the letters built from one stay out, and it goes by itself.
+                let keep = if whole.contains(&(at, nth)) { family.len() } else { 1 };
+                let letters: Vec<String> = family.iter().take(keep).cloned().collect();
+                if card.is_some_and(|row| family.first().is_some_and(|head| !out.contains(&(row, head.clone())))) {
+                    taking.extend(letters);
+                } else if letters.len() > 1 {
+                    sets.push((None, letters));
+                }
+            }
+            if cluster.into.is_some() {
+                into.extend(taking);
+            } else if taking.len() > 1 {
+                let name = new_name(&taking, self.taken.get(cluster.side).unwrap_or(&none), self.clusters.len(), ALIKE);
+                sets.push((Some(name), taking));
             }
             if let Some(group) = cluster.into.as_ref().filter(|_| !into.is_empty()) {
                 joins.push((group.clone(), into));
@@ -216,46 +231,6 @@ impl Found {
     }
 }
 
-/// The icon of a group's side, its name and its letters, as many as there is room for.
-fn group_in(ui: &Ui, cx: &Cx<'_>, rect: Rect, sides: [bool; 2], name: &str, letters: &[&str]) {
-    let look = Look::of(ui);
-    let mut x = rect.left();
-    for ((_, icon, _), on) in SIDES.iter().zip(sides) {
-        if on {
-            icons::paint(ui.painter(), pos2(x + 8.0, rect.center().y), icon, 16.0, look.quiet);
-        }
-        x += ICON;
-    }
-    let (named, shown) = rect.with_min_x(x).split_left_right_at_x((x + NAME).min(rect.right()));
-    words(ui, named, name, look.text);
-    let Some((doc, master)) = cx.doc().zip(cx.master()) else { return };
-    let mut fit = (shown.width() / LETTER) as usize;
-    if letters.len() > fit {
-        fit = fit.saturating_sub(1);
-    }
-    for (at, letter) in letters.iter().take(fit).enumerate() {
-        let cell = Rect::from_min_size(pos2(shown.left() + at as f32 * LETTER, shown.top()), vec2(LETTER, shown.height()));
-        cx.letters.paint_in(ui.painter(), doc, letter, master, cell, look.ink);
-    }
-    if letters.len() > fit {
-        let rest = shown.with_min_x(shown.left() + fit as f32 * LETTER + gap::XS);
-        words_in(ui, rest, &format!("+{}", letters.len() - fit), FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
-    }
-}
-
-/// A row with one group of the font.
-pub fn group_line(ui: &mut Ui, cx: &Cx<'_>, side: GroupSide, name: &str, letters: &[&str]) {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
-    group_in(ui, cx, rect, SIDES.map(|one| one.0 == side), name, letters);
-}
-
-/// A line of the list.
-enum Line {
-    /// A section and the places of its rows.
-    Heading(usize, std::ops::Range<usize>),
-    Row(usize),
-}
-
 impl Suggest {
     fn now(&self, cx: &Cx<'_>) -> Option<&Found> {
         let doc = cx.doc()?;
@@ -263,105 +238,101 @@ impl Suggest {
         worked.as_ref().as_ref().ok().filter(|_| (*font, *revision) == (doc.id, doc.revision))
     }
 
-    fn head(&self, ui: &mut Ui, found: &Found) {
-        let made = found.made(&self.unticked);
-        let groups: usize = made.iter().map(|(sets, joins)| sets.len() + joins.len()).sum();
-        let letters: HashSet<&String> =
-            made.iter().flat_map(|(sets, joins)| sets.iter().flatten().chain(joins.iter().flat_map(|join| &join.1))).collect();
-        let mut said = match found.rows.len() {
-            0 => "No groups to suggest".to_owned(),
-            _ => format!("{}, {}", counted(groups, "group"), counted(letters.len(), "letter")),
-        };
-        let left_out: usize = found.left_out.iter().map(|(_, count)| count).sum();
-        if left_out > 0 {
-            said.push_str(&format!(", {left_out} left out"));
-        }
-        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
-        words_in(ui, rect, &said, FontId::proportional(size::SMALL), Look::of(ui).quiet, Align2::RIGHT_CENTER);
-        if left_out > 0 {
-            response.on_hover_ui(|ui| {
-                for (why, count) in &found.left_out {
-                    ui.label(format!("{count}: {why}"));
-                }
-            });
+    fn count(&self, found: &Found) -> usize {
+        found.made(&self.unticked, &self.out).iter().map(|(sets, joins)| sets.len() + joins.len()).sum()
+    }
+
+    fn turn(&mut self, row: usize) {
+        if !self.unticked.remove(&row) {
+            self.unticked.insert(row);
         }
     }
 
-    fn list(&mut self, ui: &mut Ui, cx: &Cx<'_>, found: &Found) {
-        let look = Look::of(ui);
-        let mut lines = Vec::new();
-        for kind in 0..HEADINGS.len() {
-            let from = found.rows.partition_point(|row| row.kind < kind);
-            let to = found.rows.partition_point(|row| row.kind <= kind);
-            if from < to {
-                lines.push(Line::Heading(kind, from..to));
-                lines.extend((from..to).map(Line::Row));
-            }
+    fn same(&mut self, ui: &mut Ui, cx: &Cx<'_>, found: &Found) {
+        let rows: Vec<(usize, &Row)> = found.rows.iter().enumerate().filter(|(_, row)| row.kind == SAME).collect();
+        if rows.is_empty() {
+            return;
         }
-        ui.spacing_mut().item_spacing.y = 0.0;
-        let (scroll, height) = form::listing(ui, ROW, lines.len());
-        // The rows clicked, and whether they get a tick.
-        let mut turned = None;
-        scroll.show_rows(ui, height, lines.len(), |ui, shown| {
-            for line in lines.get(shown).unwrap_or_default() {
-                let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
-                let (places, id, name) = match line {
-                    Line::Heading(kind, places) => (places.clone(), ("section", *kind), HEADINGS.get(*kind).copied().unwrap_or_default()),
-                    Line::Row(at) => (*at..at + 1, ("row", *at), found.rows.get(*at).map_or("", |row| row.name.as_str())),
-                };
-                let response = ui.interact(rect, ui.scope_id().with(id), Sense::click());
-                if response.hovered() {
-                    ui.painter().rect_filled(rect, size::RADIUS, look.hover);
-                }
-                let on = !places.clone().any(|place| self.unticked.contains(&place));
-                let ticked = tick(ui, rect, id, name, on);
-                let rest = rect.with_min_x(rect.left() + TICK);
-                match line {
-                    Line::Heading(..) => {
-                        words_in(ui, rest, name, FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
-                        let count = rest.with_max_x(rest.right() - gap::S);
-                        words_in(ui, count, &places.len().to_string(), FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
-                    }
-                    Line::Row(at) => {
-                        if let Some(row) = found.rows.get(*at) {
-                            let letters: Vec<&str> = row.letters.iter().map(String::as_str).collect();
-                            let (group, count) = rest.split_left_right_at_x(rest.right() - COUNT);
-                            group_in(ui, cx, group, row.sides, &row.name, &letters);
-                            let text = if row.joins { format!("+{}", row.count) } else { counted(row.count, "letter") };
-                            let count = count.with_max_x(count.right() - gap::S);
-                            words_in(ui, count, &text, FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
-                        }
-                    }
-                }
-                if response.clicked() || ticked {
-                    turned = Some((places, !on));
-                }
-                let row = if let Line::Row(at) = line { found.rows.get(*at) } else { None };
-                if let Some(row) = row {
-                    response.on_hover_ui(|ui| {
-                        let group = if row.joins { format!("Join the group {}", row.name) } else { format!("New group {}", row.name) };
-                        ui.label(group);
-                        ui.label(row.letters.join(", "));
-                    });
+        let sets: Vec<LetterSet> = rows
+            .iter()
+            .map(|(at, row)| LetterSet {
+                letters: row.letters.clone(),
+                name: row.name.clone(),
+                // The left side of a glyph is that of the right glyph of a pair.
+                second: (row.sides != [true, true]).then_some(row.sides.first() == Some(&true)),
+                on: !self.unticked.contains(at),
+            })
+            .collect();
+        match Gathered::new("Same letter", &sets).open(self.open).show(ui, Drawn::of(cx)) {
+            Some(Gathering::Open) => self.open = !self.open,
+            Some(Gathering::One(at)) => {
+                if let Some((row, _)) = rows.get(at) {
+                    self.turn(*row);
                 }
             }
-        });
-        if let Some((places, on)) = turned.filter(|_| fresh(ui)) {
-            for place in places {
-                if on {
-                    self.unticked.remove(&place);
-                } else {
-                    self.unticked.insert(place);
+            Some(Gathering::All) => {
+                let all = sets.iter().all(|set| set.on);
+                for (row, _) in &rows {
+                    if all {
+                        self.unticked.insert(*row);
+                    } else {
+                        self.unticked.remove(row);
+                    }
                 }
             }
-            ui.ctx().request_repaint();
+            None => {}
+        }
+    }
+
+    fn cards(&mut self, ui: &mut Ui, cx: &Cx<'_>, found: &Found) {
+        let rows: Vec<(usize, &Row)> = found.rows.iter().enumerate().filter(|(_, row)| row.kind == ALIKE).collect();
+        let none = HashSet::new();
+        let cards: Vec<OverlayCard> = rows
+            .iter()
+            .map(|(at, row)| {
+                let out: Vec<bool> = row.letters.iter().map(|letter| self.out.contains(&(*at, letter.clone()))).collect();
+                let kept: Vec<String> = row.letters.iter().zip(&out).filter(|(_, out)| !**out).map(|(letter, _)| letter.clone()).collect();
+                let taken = row.sides.iter().position(|side| *side).and_then(|side| found.taken.get(side)).unwrap_or(&none);
+                let name = if row.joins { row.name.clone() } else { new_name(&kept, taken, found.clusters.len(), ALIKE) };
+                let left = row.sides.first() != Some(&true);
+                OverlayCard { name, letters: row.letters.clone(), left, on: !self.unticked.contains(at), out }
+            })
+            .collect();
+        let empty = if found.rows.is_empty() { "Nothing to suggest" } else { "" };
+        match LetterOverlay::new(&cards).empty(empty).show(ui, Drawn::of(cx)) {
+            Some(Overlaid::Card(card)) => {
+                if let Some((row, _)) = rows.get(card) {
+                    self.turn(*row);
+                }
+            }
+            Some(Overlaid::Letter(card, letter)) => {
+                let name = cards.get(card).and_then(|card| card.letters.get(letter));
+                if let Some(((row, _), name)) = rows.get(card).zip(name) {
+                    let key = (*row, name.clone());
+                    if !self.out.remove(&key) {
+                        self.out.insert(key);
+                    }
+                }
+            }
+            None => {}
         }
     }
 }
 
 impl Part for Suggest {
     fn room(&self) -> Room {
-        Room::Size([640.0, 600.0])
+        Room::Size([680.0, 640.0])
+    }
+
+    fn options(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
+        let Some(found) = self.now(cx).filter(|found| !found.left_out.is_empty()) else { return };
+        let why: Vec<String> = found.left_out.iter().map(|(why, count)| format!("{count}: {why}")).collect();
+        warning(ui, &why.join("\n"));
+    }
+
+    fn label(&self, button: &str, cx: &Cx<'_>) -> Option<String> {
+        let count = self.now(cx).map_or(0, |found| self.count(found));
+        (button == "Create" && count > 0).then(|| format!("Create {count}"))
     }
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
@@ -369,42 +340,52 @@ impl Part for Suggest {
         if let Some(worked) = self.worked.get(ui, cx, "", found) {
             if self.now(cx).is_none() {
                 self.unticked.clear();
-                // The buttons were drawn without the list.
+                self.out.clear();
+                // The buttons were drawn without the cards.
                 ui.ctx().request_repaint();
             }
             self.seen = Some((doc.id, doc.revision, worked));
         }
         let Some((.., worked)) = self.seen.as_ref().filter(|(font, ..)| *font == doc.id) else {
-            form::note(ui, "Comparing the sides of the letters…", Look::of(ui).quiet);
+            LetterOverlay::new(&[]).empty("Comparing letters…").show(ui, None);
             return;
         };
         let worked = Rc::clone(worked);
         match worked.as_ref() {
             Err(problem) => form::warn(ui, &sentence(problem)),
             Ok(found) => {
-                self.head(ui, found);
-                self.list(ui, cx, found);
+                self.same(ui, cx, found);
+                // The open list takes the place of the cards.
+                if !self.open {
+                    self.cards(ui, cx, found);
+                }
             }
         }
     }
 
     fn ready(&self, button: &str, cx: &Cx<'_>) -> bool {
-        button != "Make Groups" || self.now(cx).is_some_and(|found| (0..found.rows.len()).any(|place| !self.unticked.contains(&place)))
+        button != "Create" || self.now(cx).is_some_and(|found| self.count(found) > 0)
     }
 
     fn press(&mut self, button: &str, cx: &Cx<'_>) -> bool {
-        if button != "Make Groups" {
+        if button != "Create" {
             return true;
         }
-        let Some(made) = self.now(cx).map(|found| found.made(&self.unticked)) else { return false };
+        let Some(made) = self.now(cx).map(|found| found.made(&self.unticked, &self.out)) else { return false };
         cx.work(move |session, _, _| {
             let done = session.one_step("Suggest Groups", |session| {
-                for ((side, _, command), (sets, joins)) in SIDES.iter().zip(&made) {
+                for ((side, command), (sets, joins)) in SIDES.iter().zip(&made) {
                     for (group, letters) in joins {
                         session.execute(command, &json!({ "glyphs": letters, "group": group }))?;
                     }
                     if !sets.is_empty() {
-                        let sets: Vec<Value> = sets.iter().map(|letters| json!({ "glyphs": letters })).collect();
+                        let sets: Vec<Value> = sets
+                            .iter()
+                            .map(|(name, letters)| match name {
+                                Some(name) => json!({ "glyphs": letters, "group": name }),
+                                None => json!({ "glyphs": letters }),
+                            })
+                            .collect();
                         session.execute("kerning.newGroups", &json!({ "side": side.name(), "sets": sets }))?;
                     }
                 }
@@ -413,5 +394,31 @@ impl Part for Suggest {
             done.err().map(|e| plain(&e))
         });
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::{BTreeSet, HashSet};
+
+    use super::{Cluster, Found, rows};
+
+    /// A letter left out of a card joins no group of that card; the letters built from it still make their own group, and
+    /// one letter alone makes none.
+    #[test]
+    fn a_letter_left_out_stays_out() {
+        let names = |letters: &[&str]| letters.iter().map(|letter| (*letter).to_owned()).collect::<Vec<_>>();
+        let families = vec![names(&["m"]), names(&["n", "nacute"]), names(&["r"])];
+        let clusters = vec![Cluster { side: 0, into: None, joining: Vec::new(), families }];
+        let taken = [HashSet::new(), HashSet::new()];
+        let found = Found { rows: rows(&clusters, &taken), clusters, taken, left_out: Vec::new() };
+        let card = found.rows.iter().position(|row| row.letters == names(&["m", "n", "r"])).expect("the card");
+
+        let [left, _] = found.made(&BTreeSet::new(), &BTreeSet::from([(card, "n".to_owned())]));
+        assert_eq!(left.0, vec![(None, names(&["n", "nacute"])), (Some("m".to_owned()), names(&["m", "r"]))]);
+
+        let out = BTreeSet::from([(card, "n".to_owned()), (card, "r".to_owned())]);
+        let [left, _] = found.made(&BTreeSet::new(), &out);
+        assert_eq!(left.0, vec![(None, names(&["n", "nacute"]))]);
     }
 }

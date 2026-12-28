@@ -5,23 +5,31 @@
 pub mod built_from;
 pub mod cell_grid;
 pub mod changes;
+pub mod gathered;
 pub mod glyph_rows;
 pub mod glyph_state;
 pub mod glyph_strip;
+pub mod joined;
+pub mod letter_overlay;
 pub mod masters;
 pub mod metric_rows;
 pub mod pair_rows;
 pub mod pick_list;
+mod side_mark;
 pub mod step_list;
 pub mod tabs;
 pub mod text_preview;
+pub mod tick_count;
 
 pub use built_from::{Built, BuiltFrom};
 pub use cell_grid::{Cell, CellGrid};
 pub use changes::{Change, Changes};
+pub use gathered::{Gathered, Gathering, LetterSet};
 pub use glyph_rows::{GlyphRow, GlyphRows, Picked, Remark};
 pub use glyph_state::GlyphState;
 pub use glyph_strip::{GlyphStrip, Sign};
+pub use joined::Joined;
+pub use letter_overlay::{LetterOverlay, Overlaid, OverlayCard};
 pub use masters::Masters;
 pub use metric_rows::{MetricRow, MetricRows};
 pub use pair_rows::{Kern, PairRow, PairRows, Side, Turned};
@@ -29,6 +37,7 @@ pub use pick_list::{Count, Entry, Fill, PickList, Rows};
 pub use step_list::{Listed, StepList, step_choices};
 pub use tabs::Tabs;
 pub use text_preview::{Letter, Stand, TextPreview};
+pub use tick_count::TickCount;
 
 use egui::{
     Align2, Color32, EventFilter, FocusDirection, FontId, Id, Key, Painter, Pos2, Rangef, Rect, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder,

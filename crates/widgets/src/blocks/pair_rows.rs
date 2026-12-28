@@ -230,7 +230,11 @@ fn draw(ui: &Ui, place: Rect, pair: &PairRow, columns: &Columns, ticked: Option<
     };
     if let Some(drawn) = drawn {
         let master = if pair.master.is_empty() { drawn.master } else { &pair.master };
-        picture(ui, rest.with_max_x(rest.left() + size::PAIR), pair, then, Drawn { master, ..drawn });
+        let room = rest.with_max_x(rest.left() + size::PAIR);
+        // A row without names says what it is about also where the letters can't be drawn.
+        if !picture(ui, room, pair, then, Drawn { master, ..drawn }) && !columns.named {
+            words(ui, room, &names(pair), look.text);
+        }
     }
     rest.min.x += size::PAIR + gap::M;
     before_after(ui, rest.with_min_x(rest.right() - columns.value), was, then);
@@ -267,16 +271,17 @@ fn draw(ui: &Ui, place: Rect, pair: &PairRow, columns: &Columns, ticked: Option<
     cut
 }
 
-/// The two letters from the left of `room` on with `value` between them; nothing when the font lacks one of them.
-fn picture(ui: &Ui, room: Rect, pair: &PairRow, value: f64, drawn: Drawn<'_>) {
+/// The two letters from the left of `room` on with `value` between them; `false`, and nothing, when the font lacks one of them.
+fn picture(ui: &Ui, room: Rect, pair: &PairRow, value: f64, drawn: Drawn<'_>) -> bool {
     let [first, second] = &pair.letters;
     let (left, right) = if pair.right_to_left { (second, first) } else { (first, second) };
-    let (Some(left), Some(right)) = (left.as_deref(), right.as_deref()) else { return };
-    let (Some(one), Some(other)) = (advance(drawn, left), advance(drawn, right)) else { return };
+    let (Some(left), Some(right)) = (left.as_deref(), right.as_deref()) else { return false };
+    let (Some(one), Some(other)) = (advance(drawn, left), advance(drawn, right)) else { return false };
     let upm = f32::from(drawn.doc.font.units_per_em.max(1));
     let em = size::LETTER_ROW.min(room.width() * upm / (one + value + other).max(1.0) as f32);
     let painter = ui.painter().with_clip_rect(room.expand2(vec2(gap::XS, 0.0)).intersect(ui.clip_rect()));
     let foot = room.top() + room.height() * FOOT;
     letter_at(&painter, drawn, left, pos2(room.left(), foot), em, Look::of(ui).ink);
     letter_at(&painter, drawn, right, pos2(room.left() + (one + value) as f32 * em / upm, foot), em, Look::of(ui).ink);
+    true
 }
