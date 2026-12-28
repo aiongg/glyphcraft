@@ -238,7 +238,7 @@ fn parts(app: &App) -> Menu {
         let group = match surface.kind {
             Kind::Panel => "Panels",
             Kind::Window => "Windows",
-            Kind::Dialog => surface.entries.first().map_or("", |entry| entry.group.as_str()),
+            Kind::Dialog | Kind::Question => surface.entries.first().map_or("", |entry| entry.group.as_str()),
         };
         let built = app.registry.has(surface.id);
         let item = Item::new(CommandRef::new(format!("{}{}", rows::OPEN_PART, surface.id)), format!("{}  {}", surface.id, surface.name)).check(built);

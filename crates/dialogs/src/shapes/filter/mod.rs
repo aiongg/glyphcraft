@@ -612,7 +612,7 @@ fn field(ui: &mut Ui, kind: Kind, field: &Field, values: &mut Values, cursor: Op
 }
 
 impl Part for FilterWindow {
-    fn title(&self, cx: &Cx<'_>) -> Option<String> {
+    fn title(&mut self, cx: &Cx<'_>) -> Option<String> {
         match &*self.steps {
             [] => cx.stand.filter.and_then(Kind::of_row).map(|kind| kind.name().to_owned()),
             steps => Some(steps::name(steps).to_owned()),

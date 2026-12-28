@@ -57,6 +57,8 @@ A part of the window (areas 18 to 24) has the same fields and:
 | `serves` | The features that need the part. It stands only here, never at the feature |
 | `key` | The key that opens it |
 | `buttons` | The buttons of a dialog; the **bold** one is on Return |
+| `kind` | `question` for a dialog that asks one thing: no title bar, it hangs in its window. Only then |
+| `loses` | The button of a question that loses something: red, at the left |
 | `rows` | What stands in the part, in the order on the screen |
 
 A row is one of three: `{ label, level, key, at, serves, note, when, system }`, a section `{ heading, serves, note, when }`, or a

@@ -12,8 +12,13 @@ pub trait Part {
     /// Draws the part into `ui` and asks `cx` for what the person did.
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>);
 
-    /// The title of a dialog when it is not its name in the list. It has to be known when the dialog opens.
-    fn title(&self, _cx: &Cx<'_>) -> Option<String> {
+    /// Options of the whole action of a dialog, such as *Add missing glyphs*: they stand in the row of its buttons, at the
+    /// left.
+    fn options(&mut self, _ui: &mut Ui, _cx: &Cx<'_>) {}
+
+    /// The title of a dialog when it is not its name in the list. It has to be known when the dialog opens. A question has it
+    /// as its first line: `23 glyphs use A`.
+    fn title(&mut self, _cx: &Cx<'_>) -> Option<String> {
         None
     }
 

@@ -95,7 +95,7 @@ Independent for now. We keep to their conventions as read from the public Vector
 PhotoCraft repositories on 2026-10-07:
 
 - dual licence MIT OR Apache-2.0; Rust only; egui on wgpu; the web build is the same code as WebAssembly;
-- the crate layering and its `cargo xtask layers` check; the command registry shape; the control
+- the crate layering and its `cargo layers` check; the command registry shape; the control
   protocol's request and reply shape; the MCP server with a headless and an attached mode;
 - the no-panic lints, the panic guard, the command sweep; the asset register and its check; the
   vendor-names check; the honest-assessment roadmap with a weighted parity table;

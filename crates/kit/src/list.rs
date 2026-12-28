@@ -22,6 +22,12 @@ pub struct Entry {
     /// The buttons of a dialog: `*Cancel*, **Add**`; the bold one is on Return.
     #[serde(default)]
     pub buttons: Option<String>,
+    /// `question` for a dialog without a title bar, which hangs in its window.
+    #[serde(default)]
+    pub kind: Option<String>,
+    /// The one of its buttons that loses something: red, at the left.
+    #[serde(default)]
+    pub loses: Option<String>,
     #[serde(default, rename = "when", deserialize_with = "is_later")]
     pub later: bool,
     #[serde(default)]
@@ -60,6 +66,15 @@ pub enum Kind {
     Panel,
     Window,
     Dialog,
+    /// A dialog without a title bar that hangs in the window it is about, and ends with one of its buttons.
+    Question,
+}
+
+impl Kind {
+    /// Whether it has buttons at its foot and keeps the window behind it still.
+    pub fn asks(self) -> bool {
+        matches!(self, Kind::Dialog | Kind::Question)
+    }
 }
 
 /// Something that opens: a panel, a window or a dialog. One whose content the list splits has several entries: Font Info
@@ -160,6 +175,7 @@ pub fn surfaces() -> &'static [Surface] {
             let (kind, joined) = match entry.id.split('.').next() {
                 Some("20") => (Kind::Panel, entry.id.starts_with("20.2.")),
                 Some("22") => (Kind::Window, entry.id.starts_with("22.1.")),
+                Some("23") if entry.kind.as_deref() == Some("question") => (Kind::Question, false),
                 Some("23") => (Kind::Dialog, false),
                 _ => continue,
             };

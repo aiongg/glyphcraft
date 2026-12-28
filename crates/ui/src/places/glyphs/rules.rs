@@ -295,6 +295,7 @@ impl RuleWords {
             Property::ColorLabel => self.mark.as_str(),
             Property::LayerColorLabel => self.layer_mark.as_str(),
             Property::Custom => self.custom.as_str(),
+            other => other.label(),
         }
     }
 
@@ -311,6 +312,7 @@ impl RuleWords {
             RuleOp::Le => self.at_most.as_str(),
             RuleOp::Gt => self.greater.as_str(),
             RuleOp::Ge => self.at_least.as_str(),
+            RuleOp::InList => op.label(),
         }
     }
 }

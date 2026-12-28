@@ -10,6 +10,7 @@ use glyphcraft_engine::{DocState, Session};
 use glyphcraft_state::{Caret, Desk, Place, Stand, Tab, Tool};
 use serde_json::Value;
 
+use crate::dialog::{Dialog, Given, Show};
 use crate::letters::Letters;
 use crate::part::Live;
 
@@ -139,11 +140,25 @@ pub struct Cx<'a> {
     pub stand: &'a Stand,
     pub letters: &'a Letters,
     asks: &'a RefCell<Vec<Ask>>,
+    dialogs: Show,
 }
 
 impl<'a> Cx<'a> {
-    pub fn new(doc: Option<&'a DocState>, desk: &'a Desk, stand: &'a Stand, letters: &'a Letters, asks: &'a RefCell<Vec<Ask>>) -> Cx<'a> {
-        Cx { doc, desk, stand, letters, asks }
+    pub fn new(
+        doc: Option<&'a DocState>,
+        desk: &'a Desk,
+        stand: &'a Stand,
+        letters: &'a Letters,
+        asks: &'a RefCell<Vec<Ask>>,
+        dialogs: Show,
+    ) -> Cx<'a> {
+        Cx { doc, desk, stand, letters, asks, dialogs }
+    }
+
+    /// Shows a dialog of a part's own for one frame, such as the one before all shortcuts are replaced. `body` can run more
+    /// than once: the first time only to measure it.
+    pub fn dialog(&self, ui: &mut egui::Ui, dialog: &Dialog, mut body: impl FnMut(&mut egui::Ui)) -> Given {
+        (self.dialogs)(ui, dialog, &mut body)
     }
 
     pub fn doc(&self) -> Option<&'a DocState> {

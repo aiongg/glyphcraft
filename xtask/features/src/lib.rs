@@ -4,6 +4,10 @@
 //! fields of the right kind, a part of the window names features that exist, and every number except those marked
 //! `no` has exactly one status line with valid grades.
 
+pub mod layers;
+
+mod dialogs;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -41,7 +45,8 @@ const FIELDS: &[(&str, Kind)] = &[
     ("details", Kind::Texts),
     ("open", Kind::Pairs),
 ];
-const PART_FIELDS: &[(&str, Kind)] = &[("serves", Kind::Texts), ("key", Kind::Text), ("buttons", Kind::Text), ("rows", Kind::Rows)];
+const PART_FIELDS: &[(&str, Kind)] =
+    &[("serves", Kind::Texts), ("key", Kind::Text), ("buttons", Kind::Text), ("kind", Kind::Text), ("loses", Kind::Text), ("rows", Kind::Rows)];
 const ROW: &[(&str, Kind)] = &[
     ("label", Kind::Text),
     ("level", Kind::Number),
@@ -98,6 +103,22 @@ fn belongs(id: &str, group: &str) -> bool {
     id.strip_prefix(group)
         .and_then(|r| r.strip_prefix('.'))
         .is_some_and(|n| !n.starts_with('0') && n.bytes().all(|b| b.is_ascii_digit()) && !n.is_empty())
+}
+
+/// A dialog without a title bar is a question. It ends with one of its buttons, and the one that loses something stands apart.
+fn check_question(place: &str, id: &str, f: &Table, errors: &mut Vec<String>) {
+    let (kind, buttons, loses) = (text(f, "kind"), text(f, "buttons"), text(f, "loses"));
+    if f.contains_key("kind") && (kind != "question" || !id.starts_with("23.")) {
+        errors.push(format!("{place}: `kind` is only for a dialog of area 23, and only \"question\""));
+    }
+    if kind == "question" && buttons.is_empty() {
+        errors.push(format!("{place}: a question needs `buttons`"));
+    }
+    if !loses.is_empty() && kind != "question" {
+        errors.push(format!("{place}: only a question has `loses`"));
+    } else if !loses.is_empty() && !buttons.contains(&format!("*{loses}*")) {
+        errors.push(format!("{place}: `loses` = \"{loses}\" is none of its buttons"));
+    }
 }
 
 fn check_row(place: &str, row: &Table, errors: &mut Vec<String>) {
@@ -174,6 +195,7 @@ fn check(files: &[(String, String)], status: &str) -> Result<(usize, usize), Vec
                     "v1" if !part && !f.contains_key("how") => errors.push(format!("{place}: a v1 feature needs `how`")),
                     _ => {}
                 }
+                check_question(&place, text(f, "id"), f, &mut errors);
                 if part && !f.contains_key("serves") {
                     errors.push(format!("{place}: no `serves`"));
                 }

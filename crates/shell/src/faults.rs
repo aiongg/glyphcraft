@@ -136,8 +136,12 @@ impl Held {
         }
     }
 
-    pub fn title(&self, cx: &Cx<'_>) -> Option<String> {
-        self.asked("title", |part| part.title(cx)).flatten()
+    pub fn title(&mut self, cx: &Cx<'_>) -> Option<String> {
+        self.told_to("title", |part| part.title(cx)).flatten()
+    }
+
+    pub fn options(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
+        self.told_to("options", |part| part.options(ui, cx));
     }
 
     pub fn room(&self) -> Room {
@@ -216,12 +220,12 @@ impl App {
     pub(crate) fn after_faults(&mut self) {
         for (id, name, message) in self.window.parts.new_faults() {
             let kind = list::surface(id).map(|surface| surface.kind);
-            let asks = |id: &&str| list::surface(id).is_some_and(|surface| surface.kind == Kind::Dialog);
+            let asks = |id: &&str| list::surface(id).is_some_and(|surface| surface.kind.asks());
             // A change that is shown belongs to the dialog that is open, else to whatever is dragged.
-            if kind == Some(Kind::Dialog) || !self.window.open.iter().any(asks) {
+            if kind.is_some_and(Kind::asks) || !self.window.open.iter().any(asks) {
                 self.drop_change();
             }
-            if matches!(kind, Some(Kind::Window | Kind::Dialog)) {
+            if kind.is_some_and(|kind| kind != Kind::Panel) {
                 self.window.close(id);
                 self.say_fault(sentence(name), name.to_owned(), message);
             }
