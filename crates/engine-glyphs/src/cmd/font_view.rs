@@ -16,7 +16,8 @@ use std::sync::Arc;
 use glyphcraft_components::describe::any_smart;
 use glyphcraft_glyphquery::{self as gq, Env, Expected, Filter, Matcher, RuleTree, Search, Selection};
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Font, LayerSide, MAX_GLYPHS, PropsCache, data_props, glyph_order_sections};
+use glyphcraft_model::glyphdata::countries::country;
+use glyphcraft_model::{Font, Glyph, LayerSide, MAX_GLYPHS, PropsCache, data_props, glyph_order_sections};
 use serde_json::{Map, Value, json};
 
 use super::common::{report_locked, skip_locked};
@@ -118,7 +119,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Edit Languages List",
             [],
             None,
-            "{show?: [id], hide?: [id]} choose what the Languages section lists: scripts (ids such as latin), and single languages and character sets of glyphData.glyphSets, each after its script (latin/de, latin/latin-core). With a font open, the languages and sets are kept in the font, as one step of Undo, and the scripts in the user settings. A script with some of these lists only them, else all its languages; it is listed with them. An id in both is listed, and scripts the font has glyphs for are listed anyway → {scripts: [ids]}",
+            "{show?: [id], hide?: [id]} choose what the Languages section lists: scripts (ids such as latin), single languages and character sets, each after its script (latin/de, latin/latin-core), and countries (countries/TW); fontView.listGlyphSets names them all. With a font open, the languages, sets and countries are kept in the font, as one step of Undo, and the scripts in the user settings. A script with some of these lists only them, else all its languages; it is listed with them. An id in both is listed, and scripts the font has glyphs for are listed anyway → {scripts: [ids]}",
             always,
             set_visible_scripts
         ),
@@ -127,7 +128,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Show Missing Glyphs",
             [],
             None,
-            "{entry: path} the glyphs a sidebar entry expects that the font lacks, for entries that know their full set (list filters, scripts and languages with language data, character sets, and the CJK blocks under languages/han) → {entry: path, missing: [names], present, expected}",
+            "{entry: path} the glyphs a sidebar entry expects that the font lacks, for entries that know their full set (list filters, scripts, languages and countries with language data, character sets, and the CJK blocks under languages/han) → {entry: path, missing: [names], present, expected}",
             has_doc,
             list_missing_glyphs
         ),
@@ -510,17 +511,17 @@ fn generate_missing_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let data = s.glyph_data()?;
     let font = s.font()?;
-    let glyphs = chosen
-        .iter()
-        .map(|e| {
-            let codes = match e.code_point {
-                Some(cp) => vec![cp],
-                None => data_props(&e.name, &[], &data, false).data_unicode.into_iter().collect(),
-            };
-            super::glyph_set::fresh_glyph(font, &data, &e.name, &codes)
-        })
-        .collect();
+    let glyphs = chosen.iter().map(|e| expected_glyph(font, &data, e)).collect();
     super::glyph_set::store_new(s, "Generate Missing Glyphs", &data, glyphs)
+}
+
+/// The empty glyph for what an entry expects.
+pub(super) fn expected_glyph(font: &Font, data: &GlyphData, expected: &Expected) -> Glyph {
+    let codes = match expected.code_point {
+        Some(cp) => vec![cp],
+        None => data_props(&expected.name, &[], data, false).data_unicode.into_iter().collect(),
+    };
+    super::glyph_set::fresh_glyph(font, data, &expected.name, &codes)
 }
 
 // ── The Filters section ─────────────────────────────────────────────────────────────────────────
@@ -654,57 +655,82 @@ fn set_visible_scripts(s: &mut Session, v: &Value) -> Result<Value> {
     if show.is_none() && hide.is_none() {
         return Err(p.bad("give `show` or `hide`"));
     }
-    let data = s.glyph_data()?;
-    let languages = s.languages()?;
-    let checked = |id: &str| match id.split_once('/') {
-        Some((script, own)) if languages.iter().any(|l| l.script == script && l.id == own) || gq::character_set(script, own).is_some() => {
-            Ok(id.to_string())
-        }
-        Some(_) => Err(p.bad("`show`: no such language or character set; settings.listLanguages and glyphData.glyphSets name them")),
-        None => gq::check_script_id(id, &data).map_err(|e| bad(&p, "show", e)),
-    };
-    let show = show.unwrap_or_default().into_iter().map(checked).collect::<Result<Vec<String>>>()?;
+    let show = checked_entries(s, &p, "show", show.unwrap_or_default())?;
     // A script that is only to be hidden needs no checking: the dialog sends all it offers, whatever data names them.
     let hide: Vec<String> = hide.unwrap_or_default().into_iter().map(str::to_string).collect();
-    let mut scripts = set_scripts(s)?;
-    scripts.retain(|id| !hide.contains(id) || show.contains(id));
-    // With a font open, a language or a set belongs to the font.
-    let mut kept = s.font().map(font_languages).ok();
-    if let Some(kept) = &mut kept {
-        kept.retain(|id| !hide.contains(id) || show.contains(id));
-    }
-    for id in show {
-        if let Some(kept) = &mut kept
-            && id.contains('/')
-        {
-            if !kept.contains(&id) && !scripts.contains(&id) {
-                if kept.len() >= gq::MAX_VISIBLE_SCRIPTS {
-                    return Err(p.bad(format!("a font keeps at most {} languages and character sets", gq::MAX_VISIBLE_SCRIPTS)));
-                }
-                kept.push(id);
-            }
-            continue;
-        }
-        if !scripts.contains(&id) {
-            if scripts.len() >= gq::MAX_VISIBLE_SCRIPTS {
-                return Err(p.bad(format!("the Languages section lists at most {} entries by choice", gq::MAX_VISIBLE_SCRIPTS)));
-            }
-            scripts.push(id);
-        }
-    }
+    let mut listing = Listing::read(s)?;
+    listing.hide(&hide, &show);
+    listing.show(&p, show)?;
     // The font first: it is what can refuse.
-    if let Some(kept) = kept
-        && kept != font_languages(s.font()?)
-    {
-        keep_languages(s, &p, &kept)?;
+    if listing.changes_font(s) {
+        let label = registry::find(p.command()).map_or("Edit Languages List", |c| c.label);
+        s.edit(label, |font| listing.put_in(&p, font))?;
     }
-    s.settings_mut().set_reserved(Reserved::VisibleScripts, &scripts)?;
+    listing.store_scripts(s)?;
     Ok(json!({ "scripts": visible_scripts(s)? }))
 }
 
-fn keep_languages(s: &mut Session, p: &Params, ids: &[String]) -> Result<()> {
-    let label = registry::find(p.command()).map_or("Edit Languages List", |c| c.label);
-    s.edit(label, |font| {
+/// The ids of parameter `key` as the Languages section takes them: scripts, `latin/de` for a language or character set,
+/// `countries/TW` for a country. One that names nothing is refused.
+pub(super) fn checked_entries(s: &mut Session, p: &Params, key: &str, ids: Vec<&str>) -> Result<Vec<String>> {
+    let data = s.glyph_data()?;
+    let languages = s.languages()?;
+    let checked = |id: &str| match id.split_once('/') {
+        Some((gq::COUNTRIES, code)) if country(code).is_some() => Ok(id.to_string()),
+        Some((script, own)) if languages.iter().any(|l| l.script == script && l.id == own) || gq::character_set(script, own).is_some() => {
+            Ok(id.to_string())
+        }
+        Some(_) => Err(p.bad(format!("`{key}`: no such language, country or character set; fontView.listGlyphSets names them"))),
+        None => gq::check_script_id(id, &data).map_err(|e| bad(p, key, e)),
+    };
+    ids.into_iter().map(checked).collect()
+}
+
+/// What the Languages section lists by choice, where it is kept: the scripts in the user settings; the languages, character
+/// sets and countries in the font, or in the settings too without one.
+pub(super) struct Listing {
+    scripts: Vec<String>,
+    kept: Option<Vec<String>>,
+}
+
+impl Listing {
+    pub(super) fn read(s: &Session) -> Result<Listing> {
+        Ok(Listing { scripts: set_scripts(s)?, kept: s.font().map(font_languages).ok() })
+    }
+
+    fn hide(&mut self, hide: &[String], show: &[String]) {
+        for list in [Some(&mut self.scripts), self.kept.as_mut()].into_iter().flatten() {
+            list.retain(|id| !hide.contains(id) || show.contains(id));
+        }
+    }
+
+    /// Lists `ids` and returns those that were not listed.
+    pub(super) fn show(&mut self, p: &Params, ids: Vec<String>) -> Result<Vec<String>> {
+        let mut new = Vec::new();
+        for id in ids {
+            if self.scripts.contains(&id) || self.kept.as_ref().is_some_and(|kept| kept.contains(&id)) {
+                continue;
+            }
+            let (list, whose) = match &mut self.kept {
+                Some(kept) if id.contains('/') => (kept, "a font keeps at most"),
+                _ => (&mut self.scripts, "the Languages section lists by choice at most"),
+            };
+            if list.len() >= gq::MAX_VISIBLE_SCRIPTS {
+                return Err(p.bad(format!("{whose} {} entries", gq::MAX_VISIBLE_SCRIPTS)));
+            }
+            list.push(id.clone());
+            new.push(id);
+        }
+        Ok(new)
+    }
+
+    pub(super) fn changes_font(&self, s: &Session) -> bool {
+        self.kept.as_ref().is_some_and(|kept| s.font().is_ok_and(|font| *kept != font_languages(font)))
+    }
+
+    /// Keeps the font's part in `font`.
+    pub(super) fn put_in(&self, p: &Params, font: &mut Font) -> Result<()> {
+        let ids = self.kept.as_deref().unwrap_or_default();
         let data = &mut Arc::make_mut(&mut font.info).user_data;
         if ids.is_empty() {
             record::remove(data, LANGUAGES_RECORD);
@@ -712,7 +738,12 @@ fn keep_languages(s: &mut Session, p: &Params, ids: &[String]) -> Result<()> {
         }
         record::put(data, record::Kind::Made, LANGUAGES_RECORD, &json!(ids)).map_err(|e| p.bad(e))?;
         Ok(())
-    })
+    }
+
+    pub(super) fn store_scripts(&self, s: &mut Session) -> Result<()> {
+        s.settings_mut().set_reserved(Reserved::VisibleScripts, &self.scripts)?;
+        Ok(())
+    }
 }
 
 // ── List View cells (H11.fv.2) ──────────────────────────────────────────────────────────────────

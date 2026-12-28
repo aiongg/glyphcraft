@@ -200,7 +200,7 @@
 "10.1.2" = { engine = "complete", window = "complete", old_window = "partial" }
 "10.1.3" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Han characters, kana and Hangul arrive 600 wide; new glyphs don't appear in the line" }
 "10.1.4" = { engine = "complete", window = "complete", old_window = "complete" }
-"10.1.5" = { engine = "complete", window = "complete", old_window = "mostly" }
+"10.1.5" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: no countries yet, and no missing glyphs in the same step as the set" }
 "10.1.6" = { engine = "complete", window = "mostly", old_window = "partial", missing = "Window: a new name typed in the control bar leaves your own feature code as it is" }
 "10.1.7" = { engine = "complete", window = "complete", old_window = "mostly" }
 "10.1.8" = { engine = "complete", window = "complete", old_window = "mostly" }

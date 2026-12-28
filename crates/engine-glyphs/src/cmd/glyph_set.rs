@@ -488,17 +488,23 @@ fn add_to_font(s: &mut Session, v: &Value) -> Result<Value> {
 /// their kerning groups. A new combining mark gets the anchors it attaches by. The result says which: `added`, `composed`,
 /// `notComposed`, `parts` and perhaps `warnings`.
 pub(super) fn store_new(s: &mut Session, label: &str, data: &GlyphData, glyphs: Vec<Glyph>) -> Result<Value> {
-    let added: Vec<String> = glyphs.iter().map(|g| g.name.clone()).collect();
     let mut next = Font::clone(s.font()?);
-    insert_by_sort_key(&mut next, data, glyphs)?;
-    ready_marks(&mut next, data, &added)?;
-    let Built { composed, not_composed, parts } = auto_compose(&mut next, data, &added)?;
-    join(&mut next, data, &composed)?;
-    let warnings = super::bitmap_region::reference_composites(&mut next, &composed);
+    let out = put_new(&mut next, data, glyphs)?;
     s.edit(label, |f| {
         *f = next;
         Ok(())
     })?;
+    Ok(out)
+}
+
+/// [`store_new`] as a part of an edit.
+pub(super) fn put_new(font: &mut Font, data: &GlyphData, glyphs: Vec<Glyph>) -> Result<Value> {
+    let added: Vec<String> = glyphs.iter().map(|g| g.name.clone()).collect();
+    insert_by_sort_key(font, data, glyphs)?;
+    ready_marks(font, data, &added)?;
+    let Built { composed, not_composed, parts } = auto_compose(font, data, &added)?;
+    join(font, data, &composed)?;
+    let warnings = super::bitmap_region::reference_composites(font, &composed);
     let mut out = json!({"added": added, "composed": composed, "notComposed": not_composed, "parts": parts});
     warn(&mut out, warnings);
     Ok(out)

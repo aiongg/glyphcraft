@@ -5,7 +5,7 @@
 use std::collections::{HashMap, HashSet};
 
 use glyphcraft_components::ComponentsError;
-use glyphcraft_components::compose::{components_for, composition_of, is_mark};
+use glyphcraft_components::compose::{components_for, composition_of, is_mark, twin_of};
 use glyphcraft_components::default_anchors::{default_anchor_names, font_anchors};
 use glyphcraft_components::first_places::moves_placed_parts;
 use glyphcraft_components::own_names::OwnNames;
@@ -64,6 +64,46 @@ pub fn add_missing_parts(font: &mut Font, data: &GlyphData, names: &[String]) ->
     }
     ready_marks(font, data, &added)?;
     Ok(added)
+}
+
+/// What comes of new glyphs before any is made ([`forecast`]).
+pub struct Forecast {
+    /// How many of them are built from components.
+    pub built: usize,
+    /// The glyphs that are added because they are built of them.
+    pub parts: Vec<String>,
+}
+
+/// What [`add_missing_parts`] adds for the glyphs `names`, which `font` lacks, and how many of them are then built from
+/// components.
+pub fn forecast(font: &Font, data: &GlyphData, names: &[&str]) -> Forecast {
+    font.glyphs.index_codes();
+    let mut new: HashSet<String> = names.iter().map(|name| (*name).to_string()).collect();
+    let parts_of = |name: &str| composition_of(font, data, name).ok().flatten();
+    let mut parts: Vec<String> = Vec::new();
+    let mut open: Vec<String> = names.iter().map(|name| (*name).to_string()).collect();
+    for _ in 0..MAX_ROUNDS {
+        let mut found: Vec<String> = Vec::new();
+        for name in &open {
+            let missing: Vec<String> =
+                parts_of(name).into_iter().flatten().filter(|part| font.glyph(part).is_none() && !new.contains(part)).collect();
+            if !missing.is_empty() && missing.iter().all(|part| part != name && known(data, part)) && accented(font, data, name) {
+                found.extend(missing);
+            }
+        }
+        found.retain(|part| new.insert(part.clone()));
+        parts.extend(found.iter().cloned());
+        if found.is_empty() || font.glyphs.len().saturating_add(new.len()) > MAX_GLYPHS {
+            break;
+        }
+        open = found;
+    }
+    let there = |part: &String| font.glyph(part).is_some() || new.contains(part);
+    let is_built = |name: &&&str| match parts_of(name) {
+        Some(parts) => parts.iter().all(there),
+        None => twin_of(font, data, name).is_some(),
+    };
+    Forecast { built: names.iter().filter(is_built).count(), parts }
 }
 
 /// Whether `name` is a mark that is attached to a letter by an anchor, and takes no room beside it.
