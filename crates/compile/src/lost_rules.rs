@@ -1,7 +1,7 @@
 //! The replacements a font loses because its automatic features are written anew (`autoFeature.generalRule`).
 //!
 //! An export refreshes the automatic features the font has and adds none. A replacement whose glyph belongs to a feature
-//! the font has no entry for (`sub f i by f_i;` stored in liga, which Update writes in dlig) is then in no feature of the
+//! the font has no entry for (`sub c t by c_t;` stored in liga, which Update writes in dlig) is then in no feature of the
 //! exported font. [`warn`] says so where Update would bring it back.
 
 use std::cell::OnceCell;

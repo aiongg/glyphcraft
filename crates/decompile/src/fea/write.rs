@@ -38,6 +38,9 @@ use crate::peaks::DeltaWork;
 /// Most units of work (records, glyphs, rules) spent reading one font's layout tables.
 pub const MAX_LAYOUT_WORK: usize = 50_000_000;
 
+/// Most glyphs one coverage table can list: one for each glyph id. Only ranges that overlap list more.
+const MAX_COVERED: usize = 65_536;
+
 /// Most bytes the lines read from one font may hold, by estimate. A few kilobytes of tables can give
 /// millions of rules, as subtables may share one place in the font. A kerning pair takes about 280
 /// bytes, so this holds nearly twice the 2,000,000 pairs the kerning reader takes.
@@ -758,6 +761,9 @@ impl<'a> Writer<'a> {
         let mut out = Vec::new();
         for g in cov.iter() {
             self.budget.charge(1)?;
+            if out.len() >= MAX_COVERED {
+                return Err(FeaError::Invalid(format!("the {what} cannot be read: it covers more glyphs than there are glyph ids")));
+            }
             out.push(g.to_u16());
         }
         Ok(out)
