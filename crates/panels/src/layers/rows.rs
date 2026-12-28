@@ -202,7 +202,7 @@ impl Row<'_, '_> {
             ui.painter().rect_filled(rect, 0.0, look.apart_ground());
             ui.painter().rect_filled(rect, 0.0, look.apart_ground());
         } else if self.chosen {
-            ui.painter().rect_filled(rect, 0.0, look.soft);
+            ui.painter().rect_filled(rect, 0.0, look.chosen);
         } else {
             if line.apart {
                 ui.painter().rect_filled(rect, 0.0, look.apart_ground());
@@ -305,7 +305,7 @@ impl Row<'_, '_> {
             left + size::ICON + gap::XS + 1.0
         };
         let glyph = |left: f32, layer: &Layer| {
-            let square = picture::frame(ui, room.with_min_x(left));
+            let square = picture::place(room.with_min_x(left));
             if !picture::paint_color(ui, cx, square, here.font.units_per_em, here.glyph, layer) {
                 let color = if line.apart { look.quiet } else { look.ink };
                 picture::paint_glyph(ui, cx, square, layer.width, &here.glyph.name, &layer.id, color);
@@ -327,7 +327,7 @@ impl Row<'_, '_> {
                 Sort::Version => glyph(sign(left, "version", look.apart), layer),
             },
             What::Background(layer) => {
-                let square = picture::frame(ui, room.with_min_x(sign(left, "background", look.apart)));
+                let square = picture::place(room.with_min_x(sign(left, "background", look.apart)));
                 if let Some(outline) = cx.doc().and_then(|doc| cx.letters.background(doc, &here.glyph.name, &layer.id)) {
                     picture::paint(ui, square, here.font.units_per_em, layer.width, &outline, look.quiet);
                 }
@@ -349,7 +349,7 @@ impl Row<'_, '_> {
     fn shape(&self, ui: &Ui, room: Rect, shape: &Shape) -> f32 {
         let (cx, here, line) = (self.cx, self.here, self.line);
         let look = Look::of(ui);
-        let square = picture::frame(ui, room);
+        let square = picture::place(room);
         let left = square.right() + gap::S;
         let Some((place, layer)) = line.place().and_then(|place| here.layer(&place.layer).map(|layer| (place, layer))) else { return left };
         let outline = match shape {
