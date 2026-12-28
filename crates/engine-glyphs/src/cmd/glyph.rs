@@ -8,7 +8,7 @@ use std::sync::Arc;
 use glyphcraft_components::AnchorCache;
 use glyphcraft_components::align::{Before, align_layer_after};
 use glyphcraft_components::propagate::{EffectiveAnchor, effective_anchors_of_layers};
-use glyphcraft_features::auto::{AutoContext, refresh};
+use glyphcraft_features::auto::{AutoContext, refresh_after_removal};
 use glyphcraft_features::glyph_refs::undefined_glyphs;
 use glyphcraft_features::left_out::take_out;
 use glyphcraft_hinting::{RemapMode, RemapReport, Renumbered, remap_layer};
@@ -459,7 +459,7 @@ fn generated_without(font: &Font, data: &GlyphData, doomed: &HashSet<&str>) -> s
         return Ok(None);
     }
     let cx = AutoContext::from_font(font, data, None).map_err(|e| e.to_string())?;
-    let new = refresh(&font.features, &cx).map_err(|e| e.to_string())?.features;
+    let new = refresh_after_removal(&font.features, &cx).map_err(|e| e.to_string())?.features;
     let gone = |kind: &str, name: &str| {
         let list = match kind {
             "prefix" => &new.prefixes,
