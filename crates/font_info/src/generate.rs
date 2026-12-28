@@ -1,26 +1,36 @@
 //! 23.5.2 Generate Instances: which instances open as fonts of their own.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
-use egui::{RichText, Ui};
-use glyphcraft_kit::controls::check;
+use egui::Ui;
+use glyphcraft_kit::dialog::ROWS;
 use glyphcraft_kit::engine::model::Font;
-use glyphcraft_kit::{Cx, Look, Part, Room, Value, json, plain, size};
-use glyphcraft_widgets::{Asked, form};
+use glyphcraft_kit::{Cx, Part, Room, Value, json, plain, size};
+use glyphcraft_widgets::blocks::{Count, Drawn, Entry, Fill, GlyphStrip, PickList, Rows, Sample, Sign, headline, headline_quiet, sample};
+use glyphcraft_widgets::{Asked, sample_word};
 
 use crate::exports::is_static;
 use crate::sheet::warnings;
 
 /// How many letters a sentence names.
 const NAMED: usize = 12;
-const WORDS: f32 = 300.0;
-/// The room under the list for the letters that will be empty.
-const FOOT: f32 = 64.0;
+/// The most instances that are shown with a word.
+const DRAWN: usize = 200;
+
+/// The word of one instance, read once from its answer.
+#[derive(Default)]
+struct Word {
+    asked: Asked,
+    from: Option<Rc<Value>>,
+    word: Option<Sample>,
+}
 
 #[derive(Default)]
 pub struct Generate {
-    /// The places of the ticked instances in the font; at first the active ones.
-    ticked: Option<BTreeSet<usize>>,
+    /// The instances to tick, by their places in the font; at first the active ones.
+    list: Option<PickList>,
+    words: BTreeMap<usize, Word>,
     matching: Asked,
 }
 
@@ -36,62 +46,77 @@ fn listed(names: &[&str]) -> String {
     }
 }
 
+fn list(font: &Font) -> PickList {
+    let entries = places(font).into_iter().filter_map(|at| {
+        let name = font.instances.get(at)?.name.clone();
+        Some(Entry { id: at.to_string(), count: Count::Words(name.clone()), name, ..Entry::default() })
+    });
+    let active = places(font).into_iter().filter(|at| font.instances.get(*at).is_some_and(|one| one.exports)).map(|at| at.to_string());
+    PickList::new(entries.collect()).rows(Rows::Sample).row_ticks().marked_by_keys().plain_end().ticking(active)
+}
+
+/// The glyphs that will be empty, as letters.
+fn signs(font: &Font, names: &[&str]) -> Vec<Sign> {
+    let sign = |name: &&str| {
+        let letter = font.glyph(name).and_then(|glyph| glyph.unicodes.first()).and_then(|code| char::from_u32(*code));
+        let letter = letter.filter(|letter| !letter.is_control() && !letter.is_whitespace()).map(String::from).unwrap_or_default();
+        Sign { letter, name: (*name).to_owned(), there: true, note: "Masters don’t match".to_owned(), bad: true }
+    };
+    names.iter().map(sign).collect()
+}
+
 impl Part for Generate {
     fn room(&self) -> Room {
-        Room::Size([form::LABEL + WORDS, 480.0])
+        Room::Wide(400.0)
     }
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let Some(font) = cx.font() else { return };
-        let look = Look::of(ui);
         let all = places(font);
         if all.is_empty() {
-            ui.label("The font has no instances yet. Add one in Font Info › Exports.");
-            return;
+            return headline_quiet(ui, "No instances");
         }
-        let ticked =
-            self.ticked.get_or_insert_with(|| all.iter().filter(|at| font.instances.get(**at).is_some_and(|one| one.exports)).copied().collect());
-        let (list, high) = form::listing_above(ui, FOOT, size::CONTROL, all.len());
-        list.show_rows(ui, high, all.len(), |ui, seen| {
-            for (nth, at) in all.iter().enumerate().skip(seen.start).take(seen.len()) {
-                let Some(instance) = font.instances.get(*at) else { continue };
-                ui.push_id(at, |ui| {
-                    if let Some(on) = form::row(ui, if nth == 0 { "Instances" } else { "" }, |ui| check(ui, &instance.name, ticked.contains(at))) {
-                        if on {
-                            ticked.insert(*at);
-                        } else {
-                            ticked.remove(at);
-                        }
-                    }
-                });
+        let names = sample_word::names(font);
+        for at in all.iter().take(DRAWN) {
+            let Some(instance) = font.instances.get(*at) else { continue };
+            let location: BTreeMap<&str, f64> =
+                font.axes.iter().map(|axis| axis.tag.as_str()).zip(instance.location.in_order(&font.axes).iter().copied()).collect();
+            let own = self.words.entry(*at).or_default();
+            let Some(answer) = own.asked.get(ui, cx, "font.glyphOutlines", &json!({ "glyphs": names, "location": location })) else { continue };
+            if !own.from.as_ref().is_some_and(|from| Rc::ptr_eq(from, &answer.value)) {
+                own.word = Some(sample_word::read(&names, font.units_per_em, &answer));
+                own.from = Some(answer.value);
             }
-        });
+        }
         let answer = self.matching.get(ui, cx, "interpolation.checkCompatibility", &json!({}));
-        let (words, ink) = match answer.as_ref().and_then(|answer| answer.get("incompatible")?.as_array()) {
-            None => ("Looking for letters that don’t match…".to_owned(), look.quiet),
-            Some(names) => {
-                let names: Vec<&str> = names.iter().filter_map(Value::as_str).collect();
-                match names.len() {
-                    0 => ("No letter will be empty.".to_owned(), look.quiet),
-                    1 => (format!("{} will be empty and red: it doesn’t match between the masters.", listed(&names)), look.warn),
-                    _ => {
-                        (format!("These letters will be empty and red, because they don’t match between the masters: {}", listed(&names)), look.warn)
-                    }
-                }
-            }
+        let empty: Vec<&str> =
+            answer.as_ref().and_then(|answer| answer.get("incompatible")?.as_array()).into_iter().flatten().filter_map(Value::as_str).collect();
+        let foot = if empty.is_empty() { 0.0 } else { size::CONTROL + 2.0 * ROWS + GlyphStrip::height(1) };
+        let shown = self.list.take().unwrap_or_else(|| list(font)).leaving(foot);
+        let shown = self.list.insert(shown);
+        let words = &self.words;
+        let mut picture = |ui: &mut Ui, entry: &Entry| {
+            sample(ui, entry.id.parse::<usize>().ok().and_then(|at| words.get(&at)).and_then(|own| own.word.as_ref()));
         };
-        ui.allocate_ui(egui::vec2(ui.available_width(), FOOT), |ui| {
-            ui.set_min_height(FOOT);
-            ui.add(egui::Label::new(RichText::new(words).size(size::SMALL).color(ink)).wrap());
-        });
+        shown.show(ui, Fill::default().picture(&mut picture));
+        if !empty.is_empty() {
+            headline(ui, "Empty", &Count::Number(empty.len() as u64));
+            GlyphStrip::new(&signs(font, &empty)).lines(1).show_large(ui, Drawn::of(cx));
+        }
     }
 
     fn ready(&self, button: &str, _: &Cx<'_>) -> bool {
-        button != "Open" || self.ticked.as_ref().is_some_and(|ticked| !ticked.is_empty())
+        button != "Open" || self.list.as_ref().is_some_and(|list| !list.ticked().is_empty())
+    }
+
+    fn label(&self, button: &str, _: &Cx<'_>) -> Option<String> {
+        let ticked = self.list.as_ref()?.ticked().len();
+        (button == "Open" && ticked > 0).then(|| format!("Open {ticked}"))
     }
 
     fn press(&mut self, button: &str, cx: &Cx<'_>) -> bool {
-        let Some(ticked) = self.ticked.take().filter(|_| button == "Open") else { return true };
+        let Some(list) = self.list.take().filter(|_| button == "Open") else { return true };
+        let ticked: BTreeSet<usize> = list.ticked().iter().filter_map(|id| id.parse().ok()).collect();
         cx.work(move |session, _, _| match session.execute("file.generateInstances", &json!({"instances": ticked, "emptyMismatched": true})) {
             Ok(answer) => {
                 let made = answer.get("documents").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
@@ -112,6 +137,6 @@ impl Part for Generate {
     }
 
     fn closed(&mut self, _: &Cx<'_>) {
-        self.ticked = None;
+        self.list = None;
     }
 }

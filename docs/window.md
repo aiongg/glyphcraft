@@ -165,6 +165,11 @@ default leaves the other dialogs as they are:
   words; those that are `off` are gray. ← and → go through them.
 - `PickList`: rows to tick, or to take `one`; `searched`, with `tabs`, headings and a count at the end (`71/77`, ✓). A `Fill` puts
   something `beside` the list, or a `picture` in the place of the names. `head` is the name above what stands beside it.
+  `row_ticks` ticks by a click anywhere, `marked_by_keys` marks a row only for the keys, `plain_end` puts a name at the end,
+  `narrow` is for short names with much beside them, `leaving` makes it as high as its rows with room under it.
+- `sample`: a word of a font, as large as its place allows; `sample_word` puts one together from `font.glyphOutlines`.
+- `signed_rows`: rows of a sign (crossed circle, half circle, ✓) and words, with a note in gray at the end.
+- `then_now`: letters as they were, in black, over how they are now, in pale blue.
 - `GlyphStrip`: letters side by side, black in the font, gray missing. `show` has small ones that scroll in the room there is,
   `show_large` the font's own drawings on paper, three lines and then it scrolls, or as many `lines` as asked for; `empty` words
   stand on paper without letters, and a `bad` one has a red ring. Only those that are seen are drawn.

@@ -1,6 +1,7 @@
 //! 23.5 The dialogs about files.
 
 pub mod drawings;
+pub mod fonts;
 pub mod languages;
 pub mod lost;
 pub mod metrics;

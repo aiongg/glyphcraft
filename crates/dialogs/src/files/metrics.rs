@@ -1,15 +1,23 @@
 //! File › Import › Metrics… and 23.5.11: what to take from a text file with spacing and kerning, or an AFM.
 
-use glyphcraft_kit::controls::{check, pick};
+use std::collections::BTreeSet;
+
+use glyphcraft_kit::engine::Session;
+use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::state::Question;
-use glyphcraft_kit::{Cx, FilePick, Part, Room, RowDef, RowState, Ui, Value, json, plain, size};
-use glyphcraft_widgets::form;
+use glyphcraft_kit::{Cx, FilePick, Part, Room, RowDef, RowState, Ui, Value, gap, json, plain};
+use glyphcraft_widgets::blocks::{Count, Entry, Fill, PickList, Rows, Tabs, grouped};
+use glyphcraft_widgets::{Beside, form};
 
 const COMMAND: &str = "file.importMetrics";
 const DIALOG: &str = "23.5.11";
-/// The ways of 14.1.8, each with its name in the command.
-const FROM: [(&str, &str); 4] =
-    [("Left and Width", "lsbAndWidth"), ("Right and Width", "rsbAndWidth"), ("Both Sides", "bothSidebearings"), ("Width, Centered", "widthCentered")];
+/// The ways of 14.1.8, each with its name in the command and its picture.
+const FROM: [(&str, &str, &str); 4] = [
+    ("Left and Width", "lsbAndWidth", "from-left"),
+    ("Right and Width", "rsbAndWidth", "from-right"),
+    ("Both Sides", "bothSidebearings", "from-both"),
+    ("Width, Centered", "widthCentered", "from-center"),
+];
 /// The most names listed one by one.
 const NAMED: usize = 4;
 
@@ -29,18 +37,20 @@ fn choose(cx: &Cx<'_>) {
     });
 }
 
+#[derive(Default)]
 pub struct Metrics {
-    spacing: bool,
-    kerning: bool,
-    groups: bool,
+    list: Option<PickList>,
     from: usize,
     only: bool,
+    counts: Beside<Counts>,
 }
 
-impl Default for Metrics {
-    fn default() -> Metrics {
-        Metrics { spacing: true, kerning: true, groups: true, from: 0, only: false }
-    }
+/// What the import would do, tried on a copy of the font.
+struct Counts {
+    spacing: u64,
+    /// The pairs of the master, and its groups, before and after.
+    pairs: (u64, u64),
+    groups: (u64, u64),
 }
 
 fn question<'a>(cx: &Cx<'a>) -> Option<&'a Question> {
@@ -53,62 +63,115 @@ fn has_groups(question: &Question) -> bool {
     !std::path::Path::new(file).extension().is_some_and(|end| end.eq_ignore_ascii_case("afm"))
 }
 
-fn tick(ui: &mut Ui, label: &str, on: &mut bool, enabled: bool) {
-    ui.add_enabled_ui(enabled, |ui| {
-        if let Some(now) = check(ui, label, *on && enabled) {
-            *on = now;
+fn pairs(font: &Font, master: &str) -> u64 {
+    let tables = [&font.kerning.ltr, &font.kerning.rtl, &font.kerning.vertical];
+    let own = tables.into_iter().flat_map(|table| &table.0).filter(|own| own.master == master);
+    own.flat_map(|own| &own.firsts).map(|first| first.seconds.len() as u64).sum()
+}
+
+fn groups(font: &Font) -> u64 {
+    let mut named = BTreeSet::new();
+    for glyph in font.glyphs.iter() {
+        let own = &glyph.kern_groups;
+        for (side, name) in [&own.left, &own.right, &own.top, &own.bottom].into_iter().enumerate() {
+            named.extend(name.as_ref().map(|name| (side, name.clone())));
         }
-    });
+    }
+    named.len() as u64
+}
+
+/// Runs the import on the copy and counts.
+fn tried(session: &mut Session, params: &Value) -> Result<Counts, String> {
+    let master = |session: &Session| -> Result<(u64, u64), String> {
+        let font = &session.doc().map_err(|e| plain(&e))?.font;
+        let id = params.get("master").and_then(Value::as_str).or_else(|| font.masters.first().map(|own| own.id.as_str()));
+        Ok((pairs(font, id.unwrap_or_default()), groups(font)))
+    };
+    let (pairs_before, groups_before) = master(session)?;
+    let reply = session.execute(COMMAND, params).map_err(|e| plain(&e))?;
+    let (pairs_after, groups_after) = master(session)?;
+    let spacing = reply.get("metrics").and_then(|metrics| metrics.get("glyphs"));
+    let spacing = spacing.and_then(|glyphs| glyphs.as_u64().or_else(|| Some(glyphs.as_array()?.len() as u64))).unwrap_or(0);
+    Ok(Counts { spacing, pairs: (pairs_before, pairs_after), groups: (groups_before, groups_after) })
+}
+
+impl Metrics {
+    fn ticked(&self, what: &str) -> bool {
+        self.list.as_ref().is_some_and(|list| list.ticked().contains(what))
+    }
+
+    /// The parameters of the import with these three taken or not.
+    fn params(&self, question: &Question, spacing: bool, kerning: bool, groups: bool) -> Value {
+        let mut params = question.params.clone();
+        let from = FROM.get(self.from).map(|(_, name, _)| *name);
+        if let Some(map) = params.as_object_mut() {
+            map.insert("importKerning".to_owned(), json!(kerning));
+            map.insert("importKerningGroups".to_owned(), json!(groups && has_groups(question)));
+            map.insert("importMetrics".to_owned(), if spacing { json!(from) } else { json!(false) });
+            if self.only {
+                map.insert("glyphs".to_owned(), json!(question.names));
+            }
+        }
+        params
+    }
 }
 
 impl Part for Metrics {
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let Some(question) = question(cx) else { return };
-        let groups = has_groups(question);
-        form::row(ui, "What", |ui| tick(ui, "Spacing", &mut self.spacing, true));
-        form::row(ui, "", |ui| tick(ui, "Kerning", &mut self.kerning, true));
-        form::row(ui, "", |ui| tick(ui, "Groups", &mut self.groups, groups));
-        if !groups {
-            form::note(ui, "An AFM has no kerning groups.", glyphcraft_kit::Look::of(ui).quiet);
-        }
-        form::row(ui, "Spacing from", |ui| {
-            let width = ui.available_width().min(180.0);
-            ui.add_enabled_ui(self.spacing, |ui| {
-                if let Some(now) = pick(ui, "Spacing from", self.from, &FROM.map(|(name, _)| name.to_owned()), width) {
-                    self.from = now;
-                }
-            });
+        let params = self.params(question, true, true, true);
+        let worked = self.counts.get(ui, cx, &params.to_string(), {
+            let params = params.clone();
+            move |session| tried(session, &params)
         });
-        let few = match question.names.len() {
-            0 => "Selected Glyphs".to_owned(),
-            1 => "Selected Glyphs (1)".to_owned(),
-            count => format!("Selected Glyphs ({count})"),
-        };
-        form::row(ui, "", |ui| tick(ui, &few, &mut self.only, !question.names.is_empty()));
-        ui.add_space(size::CONTROL / 4.0);
-        form::note(ui, "Kerning replaces all pairs of this master. One Undo takes everything back.", glyphcraft_kit::Look::of(ui).quiet);
+        let list = self.list.get_or_insert_with(|| {
+            let names: &[(&str, &str)] = &[("spacing", "Spacing"), ("kerning", "Kerning"), ("groups", "Groups")];
+            let names = names.iter().take(if has_groups(question) { 3 } else { 2 });
+            let entries = names.clone().map(|(id, name)| Entry { id: (*id).to_owned(), name: (*name).to_owned(), ..Entry::default() });
+            let ticked = names.map(|(id, _)| (*id).to_owned());
+            PickList::new(entries.collect()).rows(Rows::Tall).row_ticks().marked_by_keys().leaving(0.0).ticking(ticked)
+        });
+        if let Some(Ok(counts)) = worked.as_deref() {
+            let change = |(was, then): (u64, u64)| format!("{} → {}", grouped(was), grouped(then));
+            list.set_count("spacing", Count::Words(format!("{} glyphs", grouped(counts.spacing))));
+            list.set_count("kerning", Count::Words(format!("{} pairs", change(counts.pairs))));
+            list.set_count("groups", Count::Words(change(counts.groups)));
+        }
+        list.show(ui, Fill::default());
+        let spacing = self.ticked("spacing");
+        ui.add_space(gap::XS);
+        form::row(ui, "Spacing from", |ui| {
+            let off: &[usize] = if spacing { &[] } else { &[0, 1, 2, 3] };
+            let names = FROM.map(|(name, _, _)| name);
+            let icons = FROM.map(|(_, _, icon)| icon);
+            if let Some(from) = Tabs::new("Spacing from", &names, self.from).icons(&icons).off(off).show(ui) {
+                self.from = from;
+                ui.ctx().request_repaint();
+            }
+        });
+        form::row(ui, "Glyphs", |ui| {
+            let off: &[usize] = if question.names.is_empty() { &[1] } else { &[] };
+            if let Some(only) = Tabs::new("Glyphs", &["All", "Selection"], usize::from(self.only)).fitted().off(off).show(ui) {
+                self.only = only == 1;
+                ui.ctx().request_repaint();
+            }
+        });
+        if let Some(Err(problem)) = worked.as_deref() {
+            form::warn(ui, problem);
+        }
     }
 
     fn room(&self) -> Room {
-        Room::Wide(400.0)
+        Room::Wide(420.0)
     }
 
-    fn ready(&self, button: &str, cx: &Cx<'_>) -> bool {
-        button != "Import" || self.spacing || self.kerning || (self.groups && question(cx).is_some_and(has_groups))
+    fn ready(&self, button: &str, _: &Cx<'_>) -> bool {
+        button != "Import" || self.list.as_ref().is_some_and(|list| !list.ticked().is_empty())
     }
 
     fn press(&mut self, button: &str, cx: &Cx<'_>) -> bool {
         if let Some(question) = question(cx).filter(|_| button == "Import") {
-            let mut params = question.params.clone();
-            let from = FROM.get(self.from).map(|(_, name)| *name);
-            if let Some(map) = params.as_object_mut() {
-                map.insert("importKerning".to_owned(), json!(self.kerning));
-                map.insert("importKerningGroups".to_owned(), json!(self.groups && has_groups(question)));
-                map.insert("importMetrics".to_owned(), if self.spacing { json!(from) } else { json!(false) });
-                if self.only {
-                    map.insert("glyphs".to_owned(), json!(question.names));
-                }
-            }
+            let params = self.params(question, self.ticked("spacing"), self.ticked("kerning"), self.ticked("groups"));
             cx.work(move |session, _, _| match session.execute(COMMAND, &params) {
                 Ok(reply) => Some(told(&reply)),
                 Err(e) => Some(plain(&e)),

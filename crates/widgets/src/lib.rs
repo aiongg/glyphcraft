@@ -24,6 +24,7 @@
 //! | [`pair_context`] | the kerning of a pair beside certain letters |
 //! | [`page_tabs`] | the names of the pages at the top of a window |
 //! | [`side_list`] | a list with a small letter in each row, **+** and **−** at its foot, rows to drag |
+//! | [`sample_word`] | the word that shows what a style looks like |
 //! | [`styled`] | the letters of a preview: at a master, an instance, in every instance or where sliders stand, and how they look |
 //! | [`print`] | the dialog that prints a PDF |
 //! | [`asked`] | what an engine query answers, asked again when the font has changed |
@@ -65,6 +66,7 @@ pub mod page_tabs;
 pub mod pair_context;
 pub mod print;
 pub mod rules;
+pub mod sample_word;
 pub mod shape_menu;
 pub mod side_list;
 pub mod styled;

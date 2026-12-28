@@ -70,6 +70,8 @@ pub enum Rows {
     Plain,
     /// For a word of a font in the place of the name.
     Tall,
+    /// For a large word of a font.
+    Sample,
 }
 
 /// The places a dialog fills.
@@ -101,6 +103,12 @@ pub struct PickList {
     ticks: bool,
     most: usize,
     rows: Rows,
+    narrow: bool,
+    row_ticks: bool,
+    by_keys: bool,
+    plain_end: bool,
+    /// Only as high as its rows, with this much left under it.
+    leaving: Option<f32>,
     tab: usize,
     find: String,
     cursor: Cursor,
@@ -134,6 +142,11 @@ impl PickList {
             ticks: true,
             most: usize::MAX,
             rows: Rows::Plain,
+            narrow: false,
+            row_ticks: false,
+            by_keys: false,
+            plain_end: false,
+            leaving: None,
             tab: 0,
             find: String::new(),
             cursor: Cursor::default(),
@@ -156,6 +169,38 @@ impl PickList {
 
     pub fn rows(self, rows: Rows) -> PickList {
         PickList { rows, ..self }
+    }
+
+    /// A click anywhere in a row ticks it.
+    pub fn row_ticks(self) -> PickList {
+        PickList { row_ticks: true, ..self }
+    }
+
+    /// The row in hand is marked only while the keys go through the list.
+    pub fn marked_by_keys(self) -> PickList {
+        PickList { by_keys: true, ..self }
+    }
+
+    /// What stands at the end of a row is its name, in the words of the window.
+    pub fn plain_end(self) -> PickList {
+        PickList { plain_end: true, ..self }
+    }
+
+    /// A narrow list of short names, with much beside it.
+    pub fn narrow(self) -> PickList {
+        PickList { narrow: true, ..self }
+    }
+
+    /// As high as its rows, with `foot` left under it for what follows.
+    pub fn leaving(self, foot: f32) -> PickList {
+        PickList { leaving: Some(foot), ..self }
+    }
+
+    /// Changes what stands at the end of the row `id`.
+    pub fn set_count(&mut self, id: &str, count: Count) {
+        if let Some(entry) = self.entries.iter_mut().find(|entry| entry.id == id) {
+            entry.count = count;
+        }
     }
 
     /// Without boxes: one row is taken by being in hand.
@@ -268,9 +313,16 @@ impl PickList {
             self.now = rows.iter().find_map(|row| *row);
         }
         self.reveal |= self.find != before;
-        let row = if self.rows == Rows::Tall { size::TALL } else { size::CONTROL };
+        let row = match self.rows {
+            Rows::Plain => size::CONTROL,
+            Rows::Tall => size::TALL,
+            Rows::Sample => size::SAMPLE,
+        };
         let all = rows.len().max(1) as f32 * row + 2.0 * gap::XS;
-        let height = room_for(ui, if fill.beside.is_some() { size::LISTED } else { all });
+        let height = match self.leaving {
+            Some(foot) => all.min((room_for(ui, all + foot) - foot).max(row)),
+            None => room_for(ui, if fill.beside.is_some() { size::LISTED } else { all }),
+        };
         let (whole, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
         let look = Look::of(ui);
         ui.painter().rect_filled(whole, size::RADIUS, look.paper);
@@ -279,7 +331,11 @@ impl PickList {
 
         let Fill { beside, picture } = fill;
         let share = size::PICKED / (size::PICKED + size::BESIDE);
-        let split = if beside.is_some() { whole.left() + (whole.width() * share).round() } else { whole.right() };
+        let split = match beside {
+            Some(_) if self.narrow => whole.left() + size::DATES,
+            Some(_) => whole.left() + (whole.width() * share).round(),
+            None => whole.right(),
+        };
         let place = Rect::from_min_max(whole.min, pos2(split, whole.bottom())).shrink(gap::XS);
         let mut list = ui.new_child(UiBuilder::new().max_rect(place).id_salt("rows"));
         self.list(&mut list, &keys, row, picture);
@@ -329,6 +385,7 @@ impl PickList {
             }
         });
         if to != at {
+            keys.take(ui, true);
             self.now = to.and_then(|to| places.get(to)).copied();
             self.reveal = true;
         }
@@ -393,7 +450,7 @@ impl PickList {
                     let said = if entry.count.is_complete() { "complete".to_owned() } else { entry.count.words() };
                     WidgetInfo::selected(role, !entry.fixed, on, format!("{} {said}", entry.name))
                 });
-                if self.now == Some(at) {
+                if self.now == Some(at) && (keys.ring || !self.by_keys) {
                     ui.painter().rect_filled(rect, size::RADIUS, look.soft);
                 } else if response.hovered() {
                     ui.painter().rect_filled(rect, size::RADIUS, look.hover);
@@ -402,14 +459,14 @@ impl PickList {
                 if self.ticks {
                     tick(ui, Rect::from_center_size(pos2(left + BOX / 2.0, rect.center().y), vec2(BOX, BOX)), on, entry.fixed);
                     left += BOX + gap::S;
-                    if response.clicked() && response.interact_pointer_pos().is_some_and(|pointer| pointer.x < left) {
+                    if response.clicked() && (self.row_ticks || response.interact_pointer_pos().is_some_and(|pointer| pointer.x < left)) {
                         ticked = Some(at);
                     }
                 }
                 if response.clicked() {
                     taken = Some(at);
                 }
-                let right = end(ui, inner, entry);
+                let right = end(ui, inner, entry, self.plain_end);
                 let place = Rect::from_min_max(pos2(left, rect.top()), pos2((right - gap::S).max(left), rect.bottom()));
                 match &mut picture {
                     Some(picture) => {
@@ -463,7 +520,7 @@ fn name(ui: &Ui, place: Rect, entry: &Entry) -> bool {
 }
 
 /// What stands at the end of a row; gives where it begins.
-fn end(ui: &Ui, inner: Rect, entry: &Entry) -> f32 {
+fn end(ui: &Ui, inner: Rect, entry: &Entry, plain: bool) -> f32 {
     let look = Look::of(ui);
     if entry.count.is_complete() {
         let sign = Rect::from_min_max(pos2(inner.right() - size::ICON, inner.top()), inner.max);
@@ -474,10 +531,10 @@ fn end(ui: &Ui, inner: Rect, entry: &Entry) -> f32 {
     if words.is_empty() {
         return inner.right();
     }
-    let font = FontId::proportional(size::SMALL);
-    let wide = ui.painter().layout_no_wrap(words.clone(), font.clone(), look.quiet).size().x.ceil().min(inner.width() * 0.5);
+    let (font, ink) = if plain { (FontId::proportional(size::WORDS), look.text) } else { (FontId::proportional(size::SMALL), look.quiet) };
+    let wide = ui.painter().layout_no_wrap(words.clone(), font.clone(), ink).size().x.ceil().min(inner.width() * 0.5);
     let place = inner.with_min_x(inner.right() - wide);
-    words_in(ui, place, &words, font, look.quiet, Align2::RIGHT_CENTER);
+    words_in(ui, place, &words, font, ink, Align2::RIGHT_CENTER);
     place.left()
 }
 

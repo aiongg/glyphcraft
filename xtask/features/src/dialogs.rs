@@ -20,7 +20,6 @@ const NOT_CONVERTED: &[&str] = &[
     "app/about.rs",
     "app/version.rs",
     "files/drawings.rs",
-    "files/versions.rs",
     "glyphs/same_change/mod.rs",
     "shapes/assign.rs",
     "shapes/at_export.rs",

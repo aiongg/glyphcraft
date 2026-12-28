@@ -15,10 +15,13 @@ pub mod masters;
 pub mod metric_rows;
 pub mod pair_rows;
 pub mod pick_list;
+pub mod sample;
 mod side_mark;
+pub mod signed_rows;
 pub mod step_list;
 pub mod tabs;
 pub mod text_preview;
+pub mod then_now;
 pub mod tick_count;
 
 pub use built_from::{Built, BuiltFrom};
@@ -34,9 +37,12 @@ pub use masters::Masters;
 pub use metric_rows::{MetricRow, MetricRows};
 pub use pair_rows::{Kern, PairRow, PairRows, Side, Turned};
 pub use pick_list::{Count, Entry, Fill, PickList, Rows};
+pub use sample::{Sample, sample};
+pub use signed_rows::{Has, SignedRow, signed_rows};
 pub use step_list::{Listed, StepList, step_choices};
 pub use tabs::Tabs;
 pub use text_preview::{Letter, Stand, TextPreview};
+pub use then_now::{ThenNow, then_now};
 pub use tick_count::TickCount;
 
 use egui::{
