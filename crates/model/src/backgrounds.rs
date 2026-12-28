@@ -16,6 +16,8 @@ pub const DRAWING_LAYER: &str = "com.glyphcraft.drawingLayer";
 /// Which drawings the background lies behind, when not only those of its master: [`ALL_MASTERS`].
 pub const DRAWING_PLACE: &str = "com.glyphcraft.drawingPlace";
 pub const ALL_MASTERS: &str = "allMasters";
+/// The file, glyph and style the outlines of a background came from.
+pub const BACKGROUND_SOURCE: &str = "com.glyphcraft.backgroundSource";
 /// The group of a background.
 pub const DRAWING_GROUP: &str = "com.glyphcraft.drawingGroup";
 /// The name of the background the layer holds itself.
@@ -29,6 +31,15 @@ pub const KEPT: &str = "com.glyphcraft.kept";
 pub fn is_marked(data: &UserData) -> bool {
     let value = data.get(DRAWING_LAYER);
     value.is_some_and(|v| v.as_bool() == Some(true) || v.as_num().is_some_and(|n| n.as_f64() == 1.0))
+}
+
+impl Glyph {
+    /// The layer whose picture is meant when one works on `layer`: itself, else the first shown background behind it
+    /// that has one.
+    pub fn picture_layer<'g>(&'g self, layer: &'g Layer) -> Option<&'g Layer> {
+        let behind = |other: &&Layer| other.info.image.is_some() && other.info.visible && other.lies_behind(&layer.master);
+        layer.info.image.as_ref().map(|_| layer).or_else(|| self.layers.iter().find(behind))
+    }
 }
 
 impl Layer {

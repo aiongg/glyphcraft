@@ -90,7 +90,7 @@ fn can_trace(cx: &Cx<'_>) -> RowState {
     let layer = cx.layer().or_else(|| cx.master());
     let has = |name: &String| {
         let glyph = cx.font().and_then(|font| font.glyph(name));
-        glyph.zip(layer).and_then(|(glyph, layer)| glyph.layer(layer)).is_some_and(|layer| layer.info.image.is_some())
+        glyph.zip(layer).is_some_and(|(glyph, id)| glyph.layer(id).is_some_and(|layer| glyph.picture_layer(layer).is_some()))
     };
     if state(cx).enabled && acting::chosen(cx).iter().take(LOOKED_AT).any(has) { RowState::ON } else { RowState::OFF }
 }
@@ -525,7 +525,9 @@ fn change(steps: &[Step], about: &About, font: &Font, most: usize, all: bool) ->
         if step.kind == Kind::Trace {
             // The engine traces one master at a time, and refuses one without a picture.
             let has = |layer: &&String| {
-                let of = |name: &&String| font.glyph(name).and_then(|glyph| glyph.layer(layer)).is_some_and(|layer| layer.info.image.is_some());
+                let of = |name: &&String| {
+                    font.glyph(name).is_some_and(|glyph| glyph.layer(layer).is_some_and(|layer| glyph.picture_layer(layer).is_some()))
+                };
                 letters.iter().any(of)
             };
             let mut layers: Vec<&String> = if all { about.masters.iter().filter(has).collect() } else { Vec::new() };

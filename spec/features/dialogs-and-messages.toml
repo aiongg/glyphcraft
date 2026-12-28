@@ -80,16 +80,15 @@ rows = [
 
 [[group.f]]
 id = "23.1.5"
-name = "Assign Background"
-what = "The drawing of another font or master behind yours."
-how = "*Path › Assign Background…*"
+name = "Choose Glyph"
+what = "Which glyph of a font lies behind a letter that the font has no glyph for."
+how = "*Background from File…* with a font that lacks the letter."
 when = "v1"
-ref = "Glyphs"
+ref = "ours"
 serves = ["4.2.2"]
-buttons = "*Cancel*, **Assign**"
+buttons = "*Cancel*, **Add**"
 rows = [
-  { label = "Font and master", serves = ["4.2.2"], note = "open fonts, this one too" },
-  { label = "Decompose Components", serves = ["4.2.2"] },
+  { label = "Glyph", serves = ["4.2.2"], note = "a search field and the glyphs of the font" },
 ]
 
 [[group.f]]
@@ -229,17 +228,20 @@ rows = [
 [[group.f]]
 id = "23.2.9"
 name = "Anchor Name"
-what = "One of the names that do something, or your own."
+what = "One of the usual names, or your own, typed at the anchor."
 how = "*Add Anchor…*, or double-click an anchor."
 when = "v1"
 ref = "Glyphs"
 serves = ["5.1.3", "5.4.1", "7.2.10"]
 buttons = "none; Return takes the name"
 details = [
-  "**Return:** takes the name.",
+  "**Add Anchor:** the anchor is at its place under the name `newAnchor`, marked in the field.",
+  "**Typing** makes the list shorter; any other name works. Arrows choose, **Return** takes the name.",
+  "**Esc** keeps the name the anchor had; a new one is taken back. A click elsewhere keeps a new one.",
+  "A name the drawing has already is said at the field.",
 ]
 rows = [
-  { label = "Name", serves = ["5.1.3", "5.4.1", "7.2.10"], note = "the usual ones first: `top`, `bottom`, `entry`, `exit`, `caret_1`, each with one sentence" },
+  { label = "Name", serves = ["5.1.3", "5.4.1", "7.2.10"], note = "the usual ones below, each with its place on a small letter: `top` `topleft` `topright` `center` `bottom` `bottomright` `ogonek` and more; the list scrolls" },
 ]
 
 [[group.f]]

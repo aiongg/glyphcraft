@@ -1,4 +1,4 @@
-//! Drawings and pictures from files: File › Import › Outlines…, Glyph › Add Image…, and 23.5.10, the question about files
+//! Drawings from files: File › Import › Outlines… and 23.5.10, the question about files
 //! that are named after no glyph.
 
 use std::cell::RefCell;
@@ -12,21 +12,11 @@ use glyphcraft_widgets::blocks::{Cell, CellGrid, Drawn};
 use glyphcraft_widgets::files_in::{self, bring_in};
 
 pub const IMPORT: RowDef = RowDef::new("file.import.outlines", import).when(|cx| if cx.font().is_some() { RowState::ON } else { RowState::OFF });
-pub const ADD_IMAGE: RowDef = RowDef::new("glyph.add-image", add_image).when(|cx| if cx.font().is_some() { RowState::ON } else { RowState::OFF });
 
 fn import(cx: &Cx<'_>) {
     let pick =
         FilePick { title: "Import Outlines".to_owned(), kinds: vec![("Drawings".to_owned(), vec!["svg", "pdf", "eps"])], ..FilePick::default() };
     cx.pick_files(pick, |cx, files| files_in::outlines(cx, files, None));
-}
-
-/// One picture goes to the letter in hand; several go to the glyphs they are named after.
-fn add_image(cx: &Cx<'_>) {
-    let kinds = vec![("Pictures".to_owned(), vec!["png", "jpg", "jpeg", "tif", "tiff", "psd", "pdf", "svg"])];
-    cx.pick_files(FilePick { title: "Add Image".to_owned(), kinds, ..FilePick::default() }, |cx, files| {
-        let letter = cx.letter().zip(cx.layer()).map(|(letter, layer)| (letter.to_owned(), layer.to_owned()));
-        files_in::pictures(cx, files, letter);
-    });
 }
 
 #[derive(Default)]

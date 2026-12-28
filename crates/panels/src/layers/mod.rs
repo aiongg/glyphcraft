@@ -7,6 +7,7 @@ mod foot;
 mod matching;
 mod menus;
 mod rows;
+mod source;
 mod tree;
 
 use std::collections::HashMap;
@@ -34,6 +35,7 @@ pub struct Layers {
     /// The shape that was clicked last, from which ⇧ selects.
     lead: Option<(Place, usize)>,
     editor: Option<Editor>,
+    source: source::Source,
     filter: Filter,
     held: Option<rows::Held>,
     sweep: Option<rows::Sweep>,

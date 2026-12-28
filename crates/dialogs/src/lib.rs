@@ -28,7 +28,7 @@ pub const PARTS: &[PartDef] = &[
     PartDef::new("23.1.3", || Box::new(shapes::size::Size::default())),
     PartDef::new("23.1.6", || Box::new(shapes::scope::Scope::default())),
     PartDef::new("23.1.4", || Box::new(shapes::reorder::Reorder::default())),
-    PartDef::new("23.1.5", || Box::new(shapes::assign::Assign::default())),
+    PartDef::new("23.1.5", || Box::new(shapes::assign::Choose::default())),
     PartDef::new("22.2.14", || Box::new(spacing::groups::Groups::default())),
     PartDef::new("23.2.1", || Box::new(glyphs::add::Add::default())),
     PartDef::new("23.2.2", || Box::new(glyphs::already::Already::default())),

@@ -7,6 +7,7 @@ pub mod clear_layer;
 pub mod dimensions;
 pub mod display_aids;
 pub mod drawing_layers;
+pub mod file_background;
 pub mod guide;
 pub mod image;
 pub mod layer;
