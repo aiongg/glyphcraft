@@ -1,4 +1,4 @@
-//! Whether a font is monospaced, as its advance widths show it. The check of the monospace flags, their repair and the
+//! Whether a font is monospaced, as its advance widths show it. The checks of the monospace flags and of the spaces, the repair and the
 //! export of a font that doesn't state them ask [`monospaced`].
 
 use std::collections::{BTreeMap, BTreeSet};
