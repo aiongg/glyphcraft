@@ -439,7 +439,6 @@ rows = [
   { line = true },
   { label = "Disable Automatic Alignment", serves = ["5.1.4"], note = "becomes *Enable Automatic Alignment*" },
   { label = "Decompose", serves = ["5.2.8"], note = "one level" },
-  { label = "Same Change in Other Glyphs…", serves = ["5.2.10"], note = "gray until you have changed the component" },
   { label = "Show All Glyphs That Use This", serves = ["5.2.7"], note = "in a new tab, all in one line" },
   { line = true },
   { label = "Lock", serves = ["5.2.4", "1.3.8"], note = "becomes *Unlock*" },

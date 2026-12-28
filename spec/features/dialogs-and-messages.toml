@@ -48,7 +48,7 @@ serves = ["2.5.3"]
 buttons = "*Cancel*, **Add Filter**"
 rows = [
   { label = "Glyphs", serves = ["2.5.3"], note = "all, or only the selected ones (ours)" },
-  { label = "Exports", serves = ["2.5.3"], note = "to tick; the one that fits the master you see is ticked" },
+  { label = "Exports", serves = ["2.5.3"], note = "to tick, each written in itself, *All* at the top; the one that fits the master you see is ticked" },
 ]
 
 [[group.f]]
@@ -73,9 +73,9 @@ how = "*Glyph › Reorder Shapes…*"
 when = "v1"
 ref = "Glyphs"
 serves = ["9.2.4"]
-buttons = "*Cancel*, **Done**"
+buttons = "*Cancel*, **Reorder**"
 rows = [
-  { label = "Shapes", serves = ["9.2.4"], note = "a column for each master; drag up or down" },
+  { label = "Shapes", serves = ["9.2.4"], note = "a column for each master, a row for each place; drag up or down, or ⌥ and the arrows; yellow where the order differs" },
 ]
 
 [[group.f]]
@@ -204,8 +204,8 @@ loses = "Remove"
 id = "23.2.7"
 name = "Same Change in Other Glyphs"
 what = "Which other glyphs get the same change. They are then marked *To Review*."
-how = "Right-click a component, or its button in Properties, after you have changed the component."
-when = "v1"
+how = "No menu or panel opens it yet."
+when = "later"
 ref = "ours"
 serves = ["5.2.10", "5.5.1", "10.2.8"]
 buttons = "*Cancel*, **Change** (with ⌥ *Change All Masters*)"
@@ -342,12 +342,13 @@ how = "⌥⌘F, or *Edit › Sample Text…*"
 when = "v1"
 ref = "Glyphs"
 serves = ["11.3"]
-buttons = "*Cancel*, **Use**"
+buttons = "*Edit Lists…*, **Use**"
 details = [
-  "Pinned, it stays open beside your work, and *Use* doesn’t close it.",
+  "Pinned, it stays open, and *Use* doesn’t close it.",
+  "The texts are written in the letters of the font. Closing the window gives the line back.",
 ]
 rows = [
-  { label = "Pin", serves = ["11.3"], note = "off at the start" },
+  { label = "Keep Open", serves = ["11.3"], note = "a pin, off at the start" },
   { label = "Lists", serves = ["11.3"], note = "those of the app and your own" },
   { label = "Texts", serves = ["11.3"], note = "↓ for the next one" },
   { label = "Edit Lists…", serves = ["11.3"], note = "opens Settings" },
@@ -619,8 +620,8 @@ ref = "Glyphs"
 serves = ["9.1.8"]
 buttons = "*Cancel*, **Add**"
 rows = [
-  { label = "Axis", serves = ["9.1.8"], note = "a list for each: number and name; **+** and **−**" },
-  { label = "Styles", serves = ["9.1.8"], note = "the joined names, to tick" },
+  { label = "Axis", serves = ["9.1.8"], note = "a list for each: number and name; **+** adds a place, a place without a number goes" },
+  { label = "Styles", serves = ["9.1.8"], note = "the joined names, each written in itself, to tick; those there already are gray" },
 ]
 
 [[group]]

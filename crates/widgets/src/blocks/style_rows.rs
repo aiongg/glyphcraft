@@ -37,16 +37,22 @@ pub struct StyleRows<'a> {
     rows: &'a [StyleRow<'a>],
     letters: &'a [Sample],
     seen: usize,
+    inked: bool,
 }
 
 impl<'a> StyleRows<'a> {
     pub fn new(name: &'a str, rows: &'a [StyleRow<'a>]) -> StyleRows<'a> {
-        StyleRows { name, rows, letters: &[], seen: SEEN }
+        StyleRows { name, rows, letters: &[], seen: SEEN, inked: false }
     }
 
     /// Letters under the rows, from the left to the right edge.
     pub fn letters(self, letters: &'a [Sample]) -> StyleRows<'a> {
         StyleRows { letters, ..self }
+    }
+
+    /// Rows that aren't ticked stay in ink, where the box alone says it.
+    pub fn inked(self) -> StyleRows<'a> {
+        StyleRows { inked: true, ..self }
     }
 
     /// How many rows are seen at once.
@@ -74,7 +80,7 @@ impl<'a> StyleRows<'a> {
             for at in first..last {
                 let Some(one) = self.rows.get(at) else { continue };
                 let rect = Rect::from_min_size(pos2(all.left(), all.top() + at as f32 * ROW), vec2(all.width(), ROW));
-                if row(ui, at, rect, one) {
+                if row(ui, at, rect, one, self.inked) {
                     clicked = Some(at);
                 }
                 if at + 1 < count {
@@ -92,7 +98,7 @@ impl<'a> StyleRows<'a> {
     }
 }
 
-fn row(ui: &mut Ui, at: usize, rect: Rect, one: &StyleRow<'_>) -> bool {
+fn row(ui: &mut Ui, at: usize, rect: Rect, one: &StyleRow<'_>, inked: bool) -> bool {
     let look = Look::of(ui);
     let inner = rect.shrink2(vec2(gap::M, 0.0));
     let mut left = inner.left();
@@ -105,7 +111,7 @@ fn row(ui: &mut Ui, at: usize, rect: Rect, one: &StyleRow<'_>) -> bool {
     }
     let right = inner.right() - one.ends.len() as f32 * END - one.ends.len().saturating_sub(1) as f32 * gap::L;
     let name = Rect::from_min_max(pos2(left, inner.top()), pos2((right - gap::S).max(left), inner.bottom()));
-    let ink = if one.on == Some(false) { look.pale } else { look.ink };
+    let ink = if one.on == Some(false) && !inked { look.pale } else { look.ink };
     match one.word.filter(|word| word.width > 0.0 && word.em > 0.0) {
         Some(word) => set(ui, name, word, NAME, ink),
         None => words_in(ui, name, &one.name, FontId::proportional(size::TITLE), ink, Align2::LEFT_CENTER),
@@ -126,7 +132,7 @@ fn row(ui: &mut Ui, at: usize, rect: Rect, one: &StyleRow<'_>) -> bool {
 }
 
 /// A word from the left of `place`, smaller where it doesn't fit.
-fn set(ui: &Ui, place: Rect, word: &Sample, em: f32, ink: Color32) {
+pub(super) fn set(ui: &Ui, place: Rect, word: &Sample, em: f32, ink: Color32) {
     let scale = (f64::from(em) / word.em).min(f64::from(place.width()) / word.width.max(1.0)) as f32;
     let foot = place.center().y + em * 0.3;
     for (x, path) in &word.letters {

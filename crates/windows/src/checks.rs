@@ -5,16 +5,18 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
 use egui::{Align, FontId, Layout, RichText, ScrollArea, Sense, Ui, vec2};
-use glyphcraft_kit::controls::{button, button_if, check, icon_button, pick, text};
+use glyphcraft_kit::controls::{button, button_if, check, icon_button, pick};
 use glyphcraft_kit::dialog::{Button, Dialog, Given};
 use glyphcraft_kit::menu::{context_menu, menu_row};
 use glyphcraft_kit::message::{Tone, strip};
 use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, Value, gap, icons, json, plain, size};
-use glyphcraft_widgets::blocks::segments;
+use glyphcraft_widgets::blocks::{PickedGlyph, glyph_choice, marked_pair, segments, warning};
+use glyphcraft_widgets::fields::page;
 use glyphcraft_widgets::form;
 
 use crate::fold::fold;
 use crate::opened::Opened;
+use crate::repair_pictures::{Repaired, repaired};
 
 /// The choices of Range and the profile of the engine each one is.
 const RANGES: [(&str, &str); 4] = [("Drawing", "outlines"), ("Standard", "universal"), ("Strict", "strict"), ("Legibility in Cars", "legibility")];
@@ -27,6 +29,8 @@ const RESULTS: usize = 20_000;
 const NAMED: usize = 10;
 /// The most glyphs shown on a line that was opened.
 const NAMED_AT_MOST: usize = 600;
+/// The longest reason for ignoring a problem, in letters.
+const MOST_REASON: usize = 500;
 /// What good fonts have as well: what is usual with several masters and what is a matter of taste. The marks in the letter
 /// leave the same ones out.
 const USUAL: [&str; 12] = [
@@ -116,6 +120,11 @@ struct Plan {
     /// What the repair does and where, one entry for each kind of change.
     steps: Vec<(String, Vec<String>)>,
     skipped: usize,
+    /// The name of the check, when it is one.
+    title: String,
+    glyphs: Rc<Vec<Repaired>>,
+    /// The glyph in view.
+    at: usize,
 }
 
 #[derive(Default)]
@@ -462,7 +471,24 @@ impl Checks {
                     if steps.is_empty() {
                         state.words = "There is nothing to repair here.".to_owned();
                     } else {
-                        state.plan = Some(Plan { asked, steps, skipped: list(&reply, "skipped").count() });
+                        let names: BTreeSet<&String> = steps.iter().flat_map(|step| &step.1).collect();
+                        let names: Vec<String> = names.into_iter().cloned().collect();
+                        let report = state.found.as_ref().map(|found| &found.report);
+                        let glyphs = match repaired(session, &asked, &names, report) {
+                            Ok(glyphs) => glyphs,
+                            Err(_) => names.into_iter().map(|name| Repaired { name, ..Repaired::default() }).collect(),
+                        };
+                        let title = match asked.get("checks").and_then(Value::as_array).map(Vec::as_slice) {
+                            Some([check]) => {
+                                let kinds = state.found.iter().flat_map(|found| &found.kinds);
+                                kinds.into_iter().find(|kind| check.as_str() == Some(&kind.check)).map(|kind| kind.label.clone()).unwrap_or_default()
+                            }
+                            _ => String::new(),
+                        };
+                        // An empty glyph shows nothing: the first view is of one with a drawing.
+                        let seen = |glyph: &Repaired| glyph.drawing.as_ref().is_some_and(|(path, _)| !path.elements().is_empty());
+                        let at = glyphs.iter().position(seen).unwrap_or(0);
+                        state.plan = Some(Plan { asked, steps, skipped: list(&reply, "skipped").count(), title, glyphs: Rc::new(glyphs), at });
                     }
                 }
                 Err(e) => state.words = plain(&e),
@@ -499,19 +525,39 @@ impl Checks {
     /// 23.6.1 Repair.
     fn ask_repair(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let Some(plan) = self.state.borrow().plan.clone() else { return };
-        let buttons = vec![Button::cancel(), Button::action("Repair")];
-        let given = cx.dialog(ui, &Dialog::new("repair", "Repair", 420.0, buttons), |ui| {
+        let words = match plan.glyphs.len() {
+            0 => "Repair".to_owned(),
+            n => format!("Repair {n}"),
+        };
+        let buttons = vec![Button::cancel(), Button::action(words)];
+        let em = cx.font().map_or(1000.0, |font| f64::from(font.units_per_em));
+        let mut taken = None;
+        let given = cx.dialog(ui, &Dialog::new("repair", "Repair", 400.0, buttons), |ui| {
             let look = Look::of(ui);
-            ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
-                for (what, on) in &plan.steps {
+            let shown = plan.glyphs.get(plan.at);
+            // What is done to the whole font has no picture.
+            let font_wide = plan.steps.iter().filter(|step| step.1.is_empty()).map(|step| step.0.as_str());
+            let title = if plan.title.is_empty() {
+                let of = |step: &&(String, Vec<String>)| shown.is_some_and(|shown| step.1.contains(&shown.name));
+                plan.steps.iter().filter(of).map(|step| step.0.as_str()).collect::<Vec<_>>().join(", ")
+            } else {
+                plan.title.clone()
+            };
+            ScrollArea::vertical().id_salt("font wide").max_height(80.0).show(ui, |ui| {
+                font_wide.for_each(|what| {
                     ui.add(egui::Label::new(RichText::new(what).color(look.text)).wrap());
-                    if !on.is_empty() {
-                        let on = format!("In {}: {}", several(on.len(), "glyph"), on.join(", "));
-                        ui.add(egui::Label::new(RichText::new(on).size(size::SMALL).color(look.quiet)).wrap());
-                    }
-                    ui.add_space(gap::S);
-                }
+                });
             });
+            if let Some(shown) = shown {
+                let what: Vec<&str> = plan.steps.iter().filter(|step| step.1.contains(&shown.name)).map(|step| step.0.as_str()).collect();
+                ui.add(egui::Label::new(RichText::new(title).strong().color(look.text)).wrap()).on_hover_text(what.join("\n"));
+                if shown.drawing.is_some() {
+                    marked_pair(ui, &shown.before, &shown.after);
+                }
+                let choices: Vec<PickedGlyph> =
+                    plan.glyphs.iter().map(|one| PickedGlyph { name: one.name.clone(), drawing: one.drawing.clone() }).collect();
+                taken = glyph_choice(ui, &choices, plan.at, em);
+            }
             if plan.skipped > 0 {
                 quiet(
                     ui,
@@ -519,6 +565,12 @@ impl Checks {
                 );
             }
         });
+        if let Some(at) = taken
+            && let Some(plan) = self.state.borrow_mut().plan.as_mut()
+        {
+            plan.at = at;
+            ui.ctx().request_repaint();
+        }
         if given == Given::Nothing {
             return;
         }
@@ -534,14 +586,20 @@ impl Checks {
     fn ask_ignore(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let Some(ignoring) = self.ignoring.as_mut() else { return };
         let buttons = vec![Button::cancel(), Button::action("Ignore")];
-        let given = cx.dialog(ui, &Dialog::new("ignore", "Ignore", 360.0, buttons), |ui| {
-            let on = ignoring.glyph.as_deref().unwrap_or("the whole font");
-            ui.add(egui::Label::new(format!("{}, in {on}", ignoring.label)).wrap());
-            form::row(ui, "Reason", |ui| {
-                if let Some(reason) = text(ui, "Reason", &ignoring.reason, true, 250.0) {
-                    ignoring.reason = reason;
+        let given = cx.dialog(ui, &Dialog::new("ignore", "Ignore", 340.0, buttons), |ui| {
+            ui.horizontal(|ui| {
+                let glyph = ignoring.glyph.as_deref();
+                if let (Some(name), Some(doc), Some(master)) = (glyph, cx.doc(), cx.master()) {
+                    let (place, read) = ui.allocate_exact_size(vec2(36.0, 44.0), Sense::hover());
+                    cx.letters.paint_in(ui.painter(), doc, name, master, place, Look::of(ui).ink);
+                    read.on_hover_text(name);
                 }
+                warning(ui, "Problem");
+                let on = if glyph.is_none() { ", in the whole font" } else { "" };
+                ui.add(egui::Label::new(RichText::new(format!("{}{on}", ignoring.label)).color(Look::of(ui).text)).wrap());
             });
+            let width = ui.available_width();
+            page(ui, "Reason", &mut ignoring.reason, "Reason", MOST_REASON, 3, width);
         });
         if given == Given::Nothing {
             return;
@@ -554,8 +612,8 @@ impl Checks {
         if let Some(glyph) = ignoring.glyph {
             insert(&mut asked, "glyph", json!(glyph));
         }
-        if !ignoring.reason.is_empty() {
-            insert(&mut asked, "reason", json!(ignoring.reason));
+        if !ignoring.reason.trim().is_empty() {
+            insert(&mut asked, "reason", json!(ignoring.reason.trim()));
         }
         self.change_ignored(cx, "audit.ignoreIssue", asked);
     }

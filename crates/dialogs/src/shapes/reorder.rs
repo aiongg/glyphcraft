@@ -1,23 +1,21 @@
 //! 23.1.4 Reorder Shapes: the shapes of a letter in a column for each master, to drag into the same order.
 
-use egui::{Align2, CursorIcon, FontId, Pos2, Rect, ScrollArea, Sense, Shape as Mark, Stroke, StrokeKind, Vec2, pos2, vec2};
-use glyphcraft_kit::controls::{fresh, words_in};
-use glyphcraft_kit::{Cx, Front, Look, Part, Room, RowDef, RowState, Ui, Value, gap, json, plain, size};
+use egui::Layout;
+use glyphcraft_kit::letters::BezPath;
+use glyphcraft_kit::{Cx, Front, Look, Part, Room, RowDef, RowState, Ui, Value, gap, icons, json, plain, size};
 use glyphcraft_tools::Selection;
 use glyphcraft_widgets::acting;
 use glyphcraft_widgets::asked::Asked;
+use glyphcraft_widgets::blocks::{ShapeColumn, ShapeColumns, ShapesSaid};
 use glyphcraft_widgets::form::room_for;
 
 use super::letters;
 
-/// A cell with the picture of a shape and a line of words under it, and the room for the numbers of the rows.
-const CELL: [f32; 2] = [88.0, 84.0];
-const WORDS: f32 = 16.0;
-const NUMBERS: f32 = 22.0;
-/// A letter with more shapes shows each of them alone, without the others behind it.
-const TOGETHER: usize = 24;
-/// Points of an outline closer than this, in points of the screen, are one.
-const NEAR: f32 = 0.3;
+/// The least and the most width of the content.
+const NARROW: f32 = 400.0;
+const WIDE: f32 = 600.0;
+/// How far the middle of a shape lies elsewhere, as a part of its letter, when it is another shape.
+const ELSEWHERE: f64 = 0.15;
 
 pub const ROWS: [RowDef; 1] =
     [RowDef::new("glyph.reorder-shapes", |cx| cx.open("23.1.4")).when(state).needs("Open a letter with two or more shapes first")];
@@ -29,20 +27,31 @@ fn state(cx: &Cx<'_>) -> RowState {
     if one && matches!(&*letters(cx), [one] if several(one)) { RowState::ON } else { RowState::OFF }
 }
 
-struct Shape {
-    /// The number of nodes, or the name of the component.
+/// What a shape is known by in another master: its nodes or its component, which way it runs, and where its middle is.
+struct Sign {
     words: String,
-    outline: Vec<(Vec<[f64; 2]>, bool)>,
+    turns: i8,
+    middle: [f64; 2],
+}
+
+impl Sign {
+    fn is(&self, other: &Sign) -> bool {
+        let near = |at: usize| (self.middle.get(at).unwrap_or(&0.0) - other.middle.get(at).unwrap_or(&0.0)).abs() < ELSEWHERE;
+        self.words == other.words && self.turns == other.turns && near(0) && near(1)
+    }
 }
 
 /// The shapes of one master.
 struct Column {
     layer: String,
     title: String,
-    shapes: Vec<Shape>,
-    bounds: Option<[f64; 4]>,
+    shapes: Vec<(BezPath, String)>,
+    signs: Vec<Sign>,
+    bounds: [f64; 4],
     /// The places of the shapes in the font, in the order they have here.
     order: Vec<usize>,
+    /// The rows in which another shape stands than in most columns.
+    odd: Vec<bool>,
 }
 
 impl Column {
@@ -50,82 +59,84 @@ impl Column {
         let text = |key: &str| value.get(key).and_then(Value::as_str).map(str::to_owned);
         let total = value.get("total").and_then(Value::as_u64).and_then(|total| usize::try_from(total).ok())?;
         let numbers = value.get("bounds").and_then(Value::as_array);
-        let bounds = numbers.and_then(|all| all.iter().map(Value::as_f64).collect::<Option<Vec<f64>>>()).and_then(|all| all.try_into().ok());
-        let shapes = value.get("shapes").and_then(Value::as_array)?.iter().map(Shape::read).collect();
-        Some(Column { layer: text("layer")?, title: text("title")?, shapes, bounds, order: (0..total).collect() })
+        let bounds: [f64; 4] = numbers
+            .and_then(|all| all.iter().map(Value::as_f64).collect::<Option<Vec<f64>>>())
+            .and_then(|all| all.try_into().ok())
+            .unwrap_or([0.0, 0.0, 1.0, 1.0]);
+        let (shapes, signs) = value.get("shapes").and_then(Value::as_array)?.iter().map(|shape| read_shape(shape, bounds)).unzip();
+        let layer = text("layer")?;
+        Some(Column { layer, title: text("title")?, shapes, signs, bounds, order: (0..total).collect(), odd: Vec::new() })
     }
 
     fn moved(&self) -> bool {
         self.order.iter().enumerate().any(|(at, shape)| at != *shape)
     }
 
-    fn words(&self, row: usize) -> Option<&str> {
-        self.order.get(row).and_then(|shape| self.shapes.get(*shape)).map(|shape| shape.words.as_str())
+    fn sign(&self, row: usize) -> Option<&Sign> {
+        self.order.get(row).and_then(|shape| self.signs.get(*shape))
     }
 
-    /// Draws the shape `which` into `room`, the others pale behind it.
-    fn picture(&self, ui: &Ui, room: Rect, which: usize) {
-        let look = Look::of(ui);
-        let Some([left, bottom, right, top]) = self.bounds else { return };
-        let (wide, high) = ((right - left).max(1.0), (top - bottom).max(1.0));
-        let scale = (f64::from(room.width()) / wide).min(f64::from(room.height()) / high);
-        let middle = room.center();
-        let place =
-            |[x, y]: [f64; 2]| pos2(middle.x + ((x - (left + right) / 2.0) * scale) as f32, middle.y - ((y - (bottom + top) / 2.0) * scale) as f32);
-        let draw = |shape: &Shape, stroke: Stroke| {
-            for (points, closed) in &shape.outline {
-                for run in runs(points.iter().copied().map(place), *closed) {
-                    ui.painter().add(Mark::line(run, stroke));
-                }
-            }
-        };
-        if self.shapes.len() <= TOGETHER {
-            for shape in self.shapes.iter().enumerate().filter(|(at, _)| *at != which).map(|(_, shape)| shape) {
-                draw(shape, Stroke::new(1.0, look.edge));
-            }
-        }
-        if let Some(shape) = self.shapes.get(which) {
-            draw(shape, Stroke::new(1.5, look.ink));
+    /// Whether this column has in `row` what `other` has there.
+    fn agrees(&self, other: &Column, row: usize) -> bool {
+        match (self.sign(row), other.sign(row)) {
+            (Some(own), Some(other)) => own.is(other),
+            (None, None) => true,
+            // Shapes beyond those the engine drew can't be told apart.
+            _ => false,
         }
     }
 }
 
-/// The line through `points` in pieces that end at its sharp corners, where one line would get a long spike.
-fn runs(points: impl Iterator<Item = Pos2>, closed: bool) -> Vec<Vec<Pos2>> {
-    let mut points: Vec<Pos2> = points.collect();
-    points.extend(points.first().copied().filter(|_| closed));
-    let mut runs = Vec::new();
-    let mut run: Vec<Pos2> = Vec::new();
-    for point in points {
-        if let Some(last) = run.last().copied() {
-            if last.distance(point) < NEAR {
-                continue;
-            }
-            let before = run.len().checked_sub(2).and_then(|at| run.get(at)).copied();
-            if before.is_some_and(|before| (last - before).dot(point - last) < 0.0) {
-                runs.push(std::mem::replace(&mut run, vec![last]));
-            }
+fn read_shape(value: &Value, [left, bottom, right, top]: [f64; 4]) -> ((BezPath, String), Sign) {
+    let words = match value.get("nodes").and_then(Value::as_u64) {
+        Some(1) => "1 node".to_owned(),
+        Some(nodes) => format!("{nodes} nodes"),
+        None => value.get("component").or_else(|| value.get("kind")).and_then(Value::as_str).unwrap_or_default().to_owned(),
+    };
+    let mut path = BezPath::new();
+    let mut area = 0.0;
+    let (mut low, mut high) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+    for contour in value.get("contours").and_then(Value::as_array).into_iter().flatten() {
+        let point = |point: &Value| Some((point.get(0)?.as_f64()?, point.get(1)?.as_f64()?));
+        let points: Vec<(f64, f64)> = contour.get("points").and_then(Value::as_array).into_iter().flatten().filter_map(point).collect();
+        let Some((first, rest)) = points.split_first() else { continue };
+        path.move_to(*first);
+        rest.iter().for_each(|point| path.line_to(*point));
+        if contour.get("closed").and_then(Value::as_bool) == Some(true) {
+            path.close_path();
         }
-        run.push(point);
+        let mut before = points.last().copied().unwrap_or(*first);
+        for &(x, y) in &points {
+            area += before.0 * y - x * before.1;
+            before = (x, y);
+            low = [low[0].min(x), low[1].min(y)];
+            high = [high[0].max(x), high[1].max(y)];
+        }
     }
-    runs.push(run);
-    runs
+    let part = |low: f64, high: f64, from: f64, to: f64| if low.is_finite() { ((low + high) / 2.0 - from) / (to - from).max(1.0) } else { 0.0 };
+    let middle = [part(low[0], high[0], left, right), part(low[1], high[1], bottom, top)];
+    let turns = if area > 0.0 {
+        1
+    } else if area < 0.0 {
+        -1
+    } else {
+        0
+    };
+    ((path, words.clone()), Sign { words, turns, middle })
 }
 
-impl Shape {
-    fn read(value: &Value) -> Shape {
-        let words = match value.get("nodes").and_then(Value::as_u64) {
-            Some(1) => "1 node".to_owned(),
-            Some(nodes) => format!("{nodes} nodes"),
-            None => value.get("component").or_else(|| value.get("kind")).and_then(Value::as_str).unwrap_or_default().to_owned(),
-        };
-        let point = |point: &Value| Some([point.get(0)?.as_f64()?, point.get(1)?.as_f64()?]);
-        let line = |contour: &Value| {
-            let points = contour.get("points").and_then(Value::as_array)?.iter().filter_map(point).collect();
-            Some((points, contour.get("closed").and_then(Value::as_bool).unwrap_or(false)))
-        };
-        Shape { words, outline: value.get("contours").and_then(Value::as_array).into_iter().flatten().filter_map(line).collect() }
-    }
+/// Marks in each column the rows that differ from the column most others agree with.
+fn compare(columns: &mut [Column]) {
+    let rows = columns.iter().map(|column| column.order.len()).max().unwrap_or(0);
+    let like = |column: &Column, other: &Column| (0..rows).all(|row| column.agrees(other, row));
+    let friends = |at: usize| columns.get(at).map_or(0, |own| columns.iter().filter(|other| like(own, other)).count());
+    // The first of those with the most.
+    let usual = (0..columns.len()).rev().max_by_key(|at| friends(*at)).unwrap_or(0);
+    let odd: Vec<Vec<bool>> = columns
+        .iter()
+        .map(|column| columns.get(usual).map_or_else(Vec::new, |usual| (0..rows).map(|row| !column.agrees(usual, row)).collect()))
+        .collect();
+    columns.iter_mut().zip(odd).for_each(|(column, odd)| column.odd = odd);
 }
 
 #[derive(Default)]
@@ -133,84 +144,50 @@ pub struct Reorder {
     letter: String,
     asked: Asked,
     columns: Vec<Column>,
+    chosen: Option<(usize, usize)>,
+    /// A column to scroll to.
+    reveal: Option<usize>,
+    /// The differing column the line at the lower left went to last.
+    visited: Option<usize>,
+    wide: f32,
 }
 
 impl Reorder {
-    fn rows(&self) -> usize {
-        self.columns.iter().map(|column| column.order.len()).max().unwrap_or(0)
+    fn differing(&self) -> Vec<usize> {
+        self.columns.iter().enumerate().filter(|(_, column)| column.odd.contains(&true)).map(|(at, _)| at).collect()
     }
 
-    /// The room the table takes with all its rows and columns.
-    fn room_of_all(&self) -> Vec2 {
-        let [wide, high] = CELL;
-        vec2(NUMBERS + (wide + gap::S) * self.columns.len() as f32, size::CONTROL + (high + gap::S) * self.rows() as f32)
-    }
-
-    fn table(&mut self, ui: &mut Ui) {
-        let look = Look::of(ui);
-        let [wide, high] = CELL;
-        let (rows, room) = (self.rows(), self.room_of_all());
-        let step = vec2(wide + gap::S, high + gap::S);
-        let (all, _) = ui.allocate_exact_size(room, Sense::hover());
-        let cell = |column: usize, row: usize| {
-            let corner = all.min + vec2(NUMBERS + step.x * column as f32, size::CONTROL + step.y * row as f32);
-            Rect::from_min_size(corner, vec2(wide, high))
-        };
-        let small = FontId::proportional(size::SMALL);
-        for row in 0..rows {
-            let place = Rect::from_min_size(pos2(all.left(), cell(0, row).top()), vec2(NUMBERS - gap::S, high));
-            words_in(ui, place, &(row + 1).to_string(), small.clone(), look.quiet, Align2::RIGHT_CENTER);
-        }
-        let mut drop = None;
-        for (at, column) in self.columns.iter().enumerate() {
-            let head = Rect::from_min_size(pos2(cell(at, 0).left(), all.top()), vec2(wide, size::CONTROL));
-            words_in(ui, head, &column.title, small.clone(), look.text, Align2::CENTER_CENTER);
-            ui.interact(head, ui.scope_id().with((at, "title")), Sense::hover()).on_hover_text(&column.title);
-            for (row, shape) in column.order.iter().enumerate() {
-                let rect = cell(at, row);
-                if !ui.is_rect_visible(rect) {
-                    continue;
-                }
-                let response = ui.interact(rect, ui.scope_id().with((at, *shape)), Sense::drag()).on_hover_cursor(CursorIcon::Grab);
-                let words = column.words(row).unwrap_or_default();
-                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{} {}: {words}", column.title, row + 1)));
-                let edge = if response.dragged() || response.hovered() { look.hold } else { look.edge };
-                ui.painter().rect(rect, size::RADIUS, look.paper, Stroke::new(1.0, edge), StrokeKind::Inside);
-                let (picture, line) = rect.split_top_bottom_at_y(rect.bottom() - WORDS);
-                column.picture(ui, picture.shrink(gap::S), *shape);
-                let same = self.columns.first().is_none_or(|first| first.words(row) == Some(words));
-                let line = line.shrink2(vec2(gap::XS, 0.0));
-                words_in(ui, line, words, small.clone(), if same { look.quiet } else { look.bad }, Align2::CENTER_CENTER);
-                if !response.dragged() && !response.drag_stopped() {
-                    continue;
-                }
-                let Some(pointer) = ui.input(|input| input.pointer.latest_pos()) else { continue };
-                let to = (0..column.order.len()).filter(|row| cell(at, *row).center().y < pointer.y).count();
-                if to == row || to == row + 1 {
-                    continue;
-                }
-                if response.drag_stopped() {
-                    drop = Some((at, row, to));
-                } else {
-                    let line = Stroke::new(2.0, look.hold);
-                    ui.painter().hline(rect.x_range(), cell(at, to).top() - gap::S / 2.0, line);
-                }
+    fn take(&mut self, said: ShapesSaid) {
+        match said {
+            ShapesSaid::Chose(column, row) => self.chosen = Some((column, row)),
+            ShapesSaid::Moved(at, from, to) => {
+                let Some(column) = self.columns.get_mut(at).filter(|column| from < column.order.len()) else { return };
+                let shape = column.order.remove(from);
+                let to = to.min(column.order.len());
+                column.order.insert(to, shape);
+                self.chosen = Some((at, to));
+                compare(&mut self.columns);
             }
-        }
-        if let Some((column, from, to)) = drop.filter(|_| fresh(ui))
-            && let Some(column) = self.columns.get_mut(column)
-            && from < column.order.len()
-        {
-            let shape = column.order.remove(from);
-            let to = if to > from { to - 1 } else { to };
-            column.order.insert(to.min(column.order.len()), shape);
         }
     }
 }
 
 impl Part for Reorder {
+    fn title(&mut self, cx: &Cx<'_>) -> Option<String> {
+        // How many columns there will be decides how wide the dialog is.
+        if self.wide == 0.0 {
+            let glyph = letters(cx).into_iter().next();
+            let columns = cx.font().map_or(1, |font| {
+                let layers = glyph.and_then(|name| font.glyph(&name).map(|glyph| glyph.layers.len()));
+                font.masters.len().max(layers.unwrap_or(0).min(font.masters.len().saturating_mul(2)))
+            });
+            self.wide = ShapeColumns::width(columns).clamp(NARROW, WIDE);
+        }
+        None
+    }
+
     fn room(&self) -> Room {
-        Room::Size([640.0, 420.0])
+        Room::Size([self.wide.max(NARROW), 560.0])
     }
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
@@ -221,24 +198,61 @@ impl Part for Reorder {
             let answer = self.asked.get(ui, cx, "glyph.shapeOrderView", &json!({"glyph": self.letter}));
             if let Some(layers) = answer.as_deref().and_then(|answer| answer.get("layers")).and_then(Value::as_array) {
                 self.columns = layers.iter().filter_map(Column::read).collect();
+                compare(&mut self.columns);
+                // The buttons and the line beside them follow what was read.
+                ui.ctx().request_repaint();
             }
             if let Some(why) = self.asked.refused() {
-                ui.label(why);
+                ui.label(egui::RichText::new(why).color(Look::of(ui).text));
             }
         }
-        // The bar for the columns that don't fit lies over the last row unless it has room of its own.
-        let height = self.room_of_all().y + ui.spacing().scroll.bar_width + gap::S;
-        ScrollArea::both().auto_shrink(false).max_height(room_for(ui, height)).show(ui, |ui| self.table(ui));
+        let columns: Vec<ShapeColumn<'_>> = self
+            .columns
+            .iter()
+            .map(|column| ShapeColumn { title: &column.title, shapes: &column.shapes, bounds: column.bounds, order: &column.order, odd: &column.odd })
+            .collect();
+        let rows = columns.iter().map(|column| column.order.len()).max().unwrap_or(0);
+        let height = room_for(ui, 40.0 + rows as f32 * 78.0);
+        let said = ShapeColumns { columns: &columns, chosen: self.chosen, reveal: self.reveal.take() }.show(ui, height);
+        if let Some(said) = said {
+            self.take(said);
+            ui.ctx().request_repaint();
+        }
+    }
+
+    fn options(&mut self, ui: &mut Ui, _: &Cx<'_>) {
+        let differing = self.differing();
+        if differing.is_empty() {
+            return;
+        }
+        let words = match differing.len() {
+            1 => "1 master differs".to_owned(),
+            n => format!("{n} masters differ"),
+        };
+        let look = Look::of(ui);
+        let clicked = ui
+            .allocate_ui_with_layout(egui::vec2(180.0, size::CONTROL), Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = gap::S;
+                let (sign, _) = ui.allocate_exact_size(egui::vec2(size::ICON, size::CONTROL), egui::Sense::hover());
+                icons::paint(ui.painter(), sign.center(), "warning", size::ICON, look.warn);
+                ui.add(egui::Label::new(egui::RichText::new(&words).color(look.warn)).sense(egui::Sense::click()).selectable(false)).clicked()
+            })
+            .inner;
+        if clicked {
+            let next = differing.iter().copied().find(|at| Some(*at) > self.visited).or_else(|| differing.first().copied());
+            (self.visited, self.reveal) = (next, next);
+            ui.ctx().request_repaint();
+        }
     }
 
     fn ready(&self, button: &str, _: &Cx<'_>) -> bool {
-        button != "Done" || !self.columns.is_empty()
+        button != "Reorder" || !self.columns.is_empty()
     }
 
     fn press(&mut self, button: &str, cx: &Cx<'_>) -> bool {
         let step = |column: &Column| json!({"command": "glyph.setShapeOrder", "params": {"glyph": self.letter, "layer": column.layer, "order": column.order}});
         let steps: Vec<Value> = self.columns.iter().filter(|column| column.moved()).map(step).collect();
-        if button != "Done" || steps.is_empty() {
+        if button != "Reorder" || steps.is_empty() {
             return true;
         }
         let (change, letter) = (json!({"label": "Reorder Shapes", "steps": steps}), self.letter.clone());

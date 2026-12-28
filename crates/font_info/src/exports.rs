@@ -238,6 +238,9 @@ impl Exports {
                 if menu_row(ui, "Several Styles…", !font.axes.is_empty()) {
                     cx.open("23.4.2");
                 }
+                if menu_row(ui, "Add Name Particles…", !font.axes.is_empty()) {
+                    cx.open("23.4.9");
+                }
                 if menu_row(ui, "Variable Font", !font.axes.is_empty()) {
                     let names: Vec<&str> =
                         font.instances.iter().filter(|instance| !is_static(instance)).map(|instance| instance.name.as_str()).collect();

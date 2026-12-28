@@ -298,7 +298,6 @@ rows = [
   { label = "Anchor", serves = ["5.1.3"], note = "which one it sits on, such as `top_alt`" },
   { label = "Each axis", serves = ["5.2.5"], note = "a slider and a number, such as *Width*; a range of 0 to 1 is a checkbox" },
   { label = "Scale Strokes", serves = ["5.2.5", "5.5.1"], note = "in percent; at 0 strokes keep their thickness, at 100 they are scaled too" },
-  { label = "Same Change in Other Glyphs…", serves = ["5.2.10"], note = "a button; gray until you have changed the component" },
 ]
 
 [[group.f]]
