@@ -39,6 +39,8 @@ pub struct Closing {
     saving: bool,
     /// What stands in the question about Revert.
     body: Option<Box<dyn Asked>>,
+    /// When the font to revert to was saved.
+    saved: Option<String>,
 }
 
 impl App {
@@ -69,8 +71,9 @@ impl App {
         let step = modified.first().map_or(GuardStep::Finished, |id| GuardStep::Ask(*id));
         let reverts = matches!(then, Then::Revert(_));
         let body = self.registry.asked.filter(|_| reverts).map(|make| make(&json!({ "kind": "revert" })));
+        let saved = modified.first().filter(|_| reverts).and_then(|font| self.doc_of(*font)).and_then(saved_at);
         let guard = CloseGuard::new(scope, modified);
-        self.closing = Some(Closing { guard, then, window: self.window.id, reason: None, for_all: false, saving: false, body });
+        self.closing = Some(Closing { guard, then, window: self.window.id, reason: None, for_all: false, saving: false, body, saved });
         self.follow(step);
     }
 
@@ -196,8 +199,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
     let left = if reverts { 1 } else { closing.guard.remaining() };
     let (asked, answers): (Dialog, &[CloseAnswer]) = if reverts {
         let buttons = vec![Button::new("Revert", Role::Loses), Button::action("Keep")];
-        let doc = closing.guard.current().and_then(|font| app.doc_of(*font));
-        let title = match doc.and_then(saved_at) {
+        let title = match &closing.saved {
             Some(at) => format!("Revert to {at}?"),
             None => format!("Revert “{name}” to the last save?"),
         };
@@ -235,7 +237,19 @@ pub fn show(ui: &mut Ui, app: &mut App) {
 
 /// When the files of a font were last written, as `14:32`, with the day when that isn't today.
 fn saved_at(doc: &DocState) -> Option<String> {
-    let written = doc.stamped_files().iter().filter_map(|file| std::fs::metadata(file).ok()?.modified().ok()).max()?;
+    // A save may rewrite one file deep in a folder, which leaves the date of the folder as it was.
+    let mut left = doc.stamped_files();
+    let mut written: Option<SystemTime> = None;
+    while let Some(path) = left.pop() {
+        let Ok(found) = std::fs::metadata(&path) else { continue };
+        if found.is_dir() {
+            let inside = std::fs::read_dir(&path).into_iter().flatten().filter_map(Result::ok);
+            left.extend(inside.filter(|entry| entry.file_type().is_ok_and(|kind| !kind.is_symlink())).map(|entry| entry.path()));
+        } else {
+            written = written.max(found.modified().ok());
+        }
+    }
+    let written = written?;
     let local = |time: SystemTime| {
         let seconds = time.duration_since(UNIX_EPOCH).ok()?.as_secs();
         Some(DateTime::from_unix(i64::try_from(seconds).ok()?, TimeZone::Local))
