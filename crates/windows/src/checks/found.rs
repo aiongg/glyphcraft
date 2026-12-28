@@ -69,6 +69,9 @@ pub enum Shows {
     /// The two sides of a kerning pair as the font names them.
     Pair {
         sides: [String; 2],
+        /// The letter each side is shown with: its own, or of a group the one named like it, else the first. `None` for a side
+        /// the font lacks.
+        letters: [Option<String>; 2],
         masters: Vec<String>,
     },
     Style(StyleValue),
@@ -181,17 +184,38 @@ struct Styles<'a> {
     of: HashMap<&'a str, &'a str>,
     /// The ids that stand for the font itself, not for an exported one.
     sources: HashSet<&'a str>,
+    /// A letter of each kerning group, by the side of the letter the group is for: right, left, bottom, top.
+    groups: HashMap<(usize, &'a str), &'a str>,
 }
 
 impl<'a> Styles<'a> {
     fn new(font: &'a Font, report: &'a Value) -> Styles<'a> {
         let fonts = || report.get("target").into_iter().flat_map(|target| list(target, "fonts"));
         let name = |one: &'a Value| Some(word(one, "instance")).filter(|name| !name.is_empty()).unwrap_or_else(|| word(one, "name"));
+        let mut groups: HashMap<(usize, &str), &str> = HashMap::new();
+        for glyph in font.glyphs.iter() {
+            let own = &glyph.kern_groups;
+            for (side, group) in [&own.right, &own.left, &own.bottom, &own.top].into_iter().enumerate() {
+                let Some(group) = group.as_deref() else { continue };
+                let letter = groups.entry((side, group)).or_insert(&glyph.name);
+                if glyph.name == group {
+                    *letter = &glyph.name;
+                }
+            }
+        }
         Styles {
+            groups,
             font,
             of: fonts().map(|one| (word(one, "id"), name(one))).collect(),
             sources: fonts().filter(|one| word(one, "format") == "source").map(|one| word(one, "id")).collect(),
         }
+    }
+
+    /// The letter a side of a kerning pair is shown with.
+    fn letter(&self, side: &str, first: bool) -> Option<String> {
+        let Some(group) = group_of(side) else { return self.font.glyph(side).map(|glyph| glyph.name.to_string()) };
+        let order = if first { [0, 1, 2, 3] } else { [1, 0, 3, 2] };
+        order.into_iter().find_map(|at| self.groups.get(&(at, group))).map(|letter| (*letter).to_owned())
     }
 
     /// The place of the only instance of this name that makes a font.
@@ -245,13 +269,13 @@ pub fn kinds(report: &Value, labels: &HashMap<&str, &str>, font: &Font, ignored:
             used.insert((check.to_owned(), glyph.clone()));
             Why { reason: word(result, "ignoredReason").to_owned(), date: word(result, "ignoredDate").to_owned(), glyph }
         });
+        kind.severity = kind.severity.min(match word(result, "severity") {
+            _ if usual(check) => HINT,
+            "fail" => ERROR,
+            "warn" => WARNING,
+            _ => HINT,
+        });
         if why.is_none() {
-            kind.severity = kind.severity.min(match word(result, "severity") {
-                _ if usual(check) => HINT,
-                "fail" => ERROR,
-                "warn" => WARNING,
-                _ => HINT,
-            });
             let fix = result.get("fix");
             let is = |key: &str| fix.and_then(|fix| fix.get(key)).and_then(Value::as_bool) == Some(true);
             kind.repairable |= is("available");
@@ -357,8 +381,9 @@ fn one(result: &Value, styles: &Styles<'_>, told: &str) -> One {
 
     let sides: Vec<&str> = list(place, "pair").filter_map(Value::as_str).collect();
     if let [first, second] = sides.as_slice() {
+        let letters = [styles.letter(first, true), styles.letter(second, false)];
         let sides = [(*first).to_owned(), (*second).to_owned()];
-        return made(sides.join(" "), Shows::Pair { sides, masters: master.into_iter().collect() });
+        return made(sides.join(" "), Shows::Pair { sides, letters, masters: master.into_iter().collect() });
     }
 
     let field = text("field");
@@ -406,7 +431,14 @@ fn one(result: &Value, styles: &Styles<'_>, told: &str) -> One {
         return One { right, ..made(format!("{field} {name}"), shows) };
     }
 
-    let words = short(told);
+    let whole = |key: &str| data(key).unwrap_or_default();
+    // The words of the engine are for a report; a row has room for a few.
+    let words = match word(result, "code") {
+        "lacks-smart-dropout" => "Not switched on in prep".to_owned(),
+        "no-carets" => format!("{} ligatures without carets", whole("ligatures")),
+        "zone-without-metric" => format!("No metric line from {} to {}", whole("bottom"), whole("top")),
+        _ => short(told),
+    };
     let key = format!("{} {} {words}", master.as_deref().unwrap_or_default(), style.as_deref().unwrap_or_default());
     made(key, Shows::Words { master, style: style.clone().unwrap_or_default(), words })
 }

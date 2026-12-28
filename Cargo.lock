@@ -4524,6 +4524,7 @@ dependencies = [
  "glyphcraft-model",
  "glyphcraft-textlayout",
  "glyphcraft-widgets",
+ "kurbo",
  "serde_json",
 ]
 

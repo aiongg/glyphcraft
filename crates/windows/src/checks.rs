@@ -1,22 +1,26 @@
-//! 22.2.3 Checks: the mistakes of the whole font, errors first, one line for each kind.
+//! 22.2.3 Checks: the mistakes of the whole font. At the left each kind of them, errors first, at the right where the chosen kind
+//! is: a picture of each place, or a row for each value.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use egui::{Align, FontId, Layout, RichText, ScrollArea, Sense, Ui, vec2};
-use glyphcraft_kit::controls::{button, button_if, check, icon_button, pick};
+use egui::{Rect, RichText, ScrollArea, Sense, Ui, pos2, vec2};
 use glyphcraft_kit::dialog::{Button, Dialog, Given};
-use glyphcraft_kit::menu::{context_menu, menu_row};
-use glyphcraft_kit::message::{Tone, strip};
-use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, Value, gap, icons, json, plain, size};
-use glyphcraft_widgets::blocks::{PickedGlyph, glyph_choice, marked_pair, segments, warning};
+use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, Value, gap, json, plain, size};
+use glyphcraft_widgets::blocks::{PickedGlyph, glyph_choice, marked_pair, warning};
+use glyphcraft_widgets::code_place::{show_exports, show_master};
 use glyphcraft_widgets::fields::{Cursor, typing_lines};
-use glyphcraft_widgets::form;
 
-use crate::fold::fold;
-use crate::opened::Opened;
+use crate::opened::{Opened, Spotted};
 use crate::repair_pictures::{Repaired, repaired};
+
+mod found;
+mod left;
+mod places;
+mod values;
+
+use found::{Found, Kind, Shows, list, read, word};
 
 /// The choices of Range and the profile of the engine each one is.
 const RANGES: [(&str, &str); 4] = [("Drawing", "outlines"), ("Standard", "universal"), ("Strict", "strict"), ("Legibility in Cars", "legibility")];
@@ -25,93 +29,12 @@ const STANDARD: usize = 1;
 const STEP: u64 = 64;
 /// The most results read from one run.
 const RESULTS: usize = 20_000;
-/// The glyphs named on a line before the rest is counted.
-const NAMED: usize = 10;
-/// The most glyphs shown on a line that was opened.
-const NAMED_AT_MOST: usize = 600;
 /// The longest reason for ignoring a problem, in letters.
 const MOST_REASON: usize = 500;
-/// What good fonts have as well: what is usual with several masters and what is a matter of taste. The marks in the letter
-/// leave the same ones out.
-const USUAL: [&str; 12] = [
-    "check.outlines.overlap",
-    "check.outlines.flatCurve",
-    "check.outlines.almostStraightCurve",
-    "check.outlines.collinearLines",
-    "check.outlines.nodesOffGrid",
-    "check.outlines.missingExtremes",
-    "check.outlines.almostOrthogonalHandle",
-    "check.outlines.nearAlignmentZone",
-    "check.outlines.jaggySegments",
-    "check.outlines.shortSegments",
-    "check.anchors.missing",
-    "check.variations.*",
-];
 
-fn usual(check: &str) -> bool {
-    USUAL.iter().any(|one| one.strip_suffix('*').map_or(*one == check, |start| check.starts_with(start)))
-}
-
-/// The repairs that need no look first: they change no outline, spacing or name.
-const UNLOOKED: [&str; 6] = ["patchTable", "dropTables", "sortZones", "recompileCff", "recompile", "clearInfoFields"];
-
-/// One thing a person repairs.
-struct Unit {
-    /// What tells it from the others of its kind.
-    key: String,
-    noun: &'static str,
-    /// What the line shows of it; empty when the message says it all.
-    name: String,
-    /// The glyph a click opens.
-    glyph: Option<String>,
-}
-
-/// All results of one check.
-#[derive(Default)]
-struct Kind {
-    check: String,
-    label: String,
-    /// 0 an error, 1 a warning, 2 a hint.
-    severity: u8,
-    /// Each thing to repair once, whatever the number of masters and instances that show it.
-    units: Vec<Unit>,
-    /// What the first result says, for a kind that shows no names.
-    message: String,
-    /// The instances and the masters that have it, when not all do.
-    only_instances: Vec<String>,
-    only_masters: Vec<String>,
-    /// Whether a repair is offered.
-    repairable: bool,
-    /// Whether Repair All takes it.
-    safe: bool,
-}
-
-impl Kind {
-    fn glyphs(&self) -> Vec<String> {
-        self.units.iter().filter_map(|unit| unit.glyph.clone()).collect()
-    }
-
-    fn count(&self) -> String {
-        several(self.units.len(), self.units.first().map_or("setting", |unit| unit.noun))
-    }
-}
-
-struct Ignored {
-    check: String,
-    glyph: Option<String>,
-    reason: String,
-    date: String,
-}
-
-#[derive(Default)]
-struct Found {
-    revision: u64,
-    kinds: Vec<Kind>,
-    ignored: Vec<Ignored>,
-    /// The result document. The engine keeps the last run of anyone, such as the marks in an open letter, so this one
-    /// stays here.
-    report: Value,
-}
+/// The four counts that are switches: the severities, then what is ignored. Which of them are on when the window opens.
+const AT_START: [bool; 4] = [true, true, false, false];
+const IGNORED: usize = 3;
 
 /// A repair that was looked at and not made yet.
 #[derive(Clone)]
@@ -129,14 +52,25 @@ struct Plan {
 
 #[derive(Default)]
 struct State {
+    /// Counts the runs, and the stops: an answer about an earlier one is late.
+    turn: u64,
     running: Option<String>,
     /// A step was asked for and has not answered.
     waiting: bool,
     done: u64,
     total: u64,
-    found: Option<Found>,
+    found: Option<Rc<Found>>,
+    /// The results are new since the window was drawn.
+    arrived: bool,
     plan: Option<Plan>,
     words: String,
+}
+
+impl State {
+    /// How much of the run is done, while there is one.
+    fn part(&self) -> Option<f32> {
+        (self.waiting || self.running.is_some()).then(|| self.done as f32 / self.total.max(1) as f32)
+    }
 }
 
 /// The dialog of 23.6.2.
@@ -153,26 +87,47 @@ pub struct Checks {
     of: Option<u64>,
     range: Option<usize>,
     selected_only: bool,
-    show_ignored: bool,
-    usual_open: bool,
-    /// The kinds whose glyphs are all shown.
-    open: BTreeSet<String>,
-    /// The kind and the glyph the arrows are at.
-    at: Option<(String, usize)>,
+    /// The counts that are switched to something else than [`AT_START`].
+    turned: [bool; 4],
+    /// The check in hand, and which of its units was opened last.
+    chosen: Option<String>,
+    at: Option<usize>,
+    /// The run goes on with the kind in hand, as it follows a repair.
+    keeps: bool,
     /// The profile and the glyphs of the run.
     asked: Value,
     ignoring: Option<Ignoring>,
+    values: values::Values,
     state: Rc<RefCell<State>>,
     opened: Opened,
 }
 
-/// What the person did on a line.
+/// What the person did.
 enum Deed {
-    Glyph(String, usize, String),
+    Range(usize),
+    SelectedOnly(bool),
+    Again,
+    Stop,
+    Turn(usize),
+    Choose(String),
+    /// Opens a unit of the kind in hand.
+    Open(usize),
     Repair(String),
+    RepairAll,
+    Save,
+    /// The check, its name, and the glyph when it is ignored in one alone.
     Ignore(String, String, Option<String>),
+    StopIgnoring(String, Option<String>),
     Select(Vec<String>),
+    Master(String),
+    Exports,
     FontInfo,
+    /// A parameter of one instance.
+    Value {
+        instance: usize,
+        param: String,
+        value: f64,
+    },
 }
 
 impl Part for Checks {
@@ -183,36 +138,88 @@ impl Part for Checks {
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let Some(doc) = cx.doc() else { return };
         if self.of != Some(doc.id) {
-            *self = Checks { of: Some(doc.id), range: self.range, ..Checks::default() };
-            self.start(cx);
+            *self = Checks { of: Some(doc.id), range: self.range, turned: self.turned, ..Checks::default() };
+            self.start(cx, false);
         }
         self.step(ui, cx);
+        let found = {
+            let mut state = self.state.borrow_mut();
+            if std::mem::take(&mut state.arrived) {
+                self.at = None;
+                if !self.keeps {
+                    self.chosen = None;
+                }
+            }
+            state.found.clone()
+        };
+        let on = self.on();
+        let kinds: Vec<&Kind> = found.iter().flat_map(|found| &found.kinds).filter(|kind| !listed(kind, on).is_empty()).collect();
+        let kind = self.chosen.as_ref().and_then(|chosen| kinds.iter().find(|kind| kind.check == *chosen)).or(kinds.first()).copied();
+        if kind.map(|kind| &kind.check) != self.chosen.as_ref() {
+            self.chosen = kind.map(|kind| kind.check.clone());
+            self.at = None;
+        }
+
+        let all = ui.available_rect_before_wrap().expand(gap::M);
+        let left = Rect::from_min_size(all.min, vec2(left::WIDTH, all.height()));
+        let right = Rect::from_min_max(pos2(left.right(), all.top()), all.max);
+        let mut deeds = Vec::new();
         ui.push_id(doc.id, |ui| {
-            self.head(ui, cx);
-            let revision = self.state.borrow().found.as_ref().map(|found| found.revision);
-            if revision.is_some_and(|revision| revision != doc.revision) {
-                quiet(ui, "The font changed since this check.");
+            let state = self.state.borrow();
+            let selected = !cx.stand.picked.is_empty() || cx.tab().and_then(|tab| tab.open_letter()).is_some();
+            left::Left {
+                range: self.range(),
+                selected_only: self.selected_only,
+                can_select: selected,
+                running: state.part(),
+                stale: found.as_ref().is_some_and(|found| found.revision != doc.revision),
+                counts: found.as_ref().map(|found| found.counts()),
+                on,
+                kinds: &kinds,
+                chosen: self.chosen.as_deref(),
+                repairs: kinds_repaired(found.as_deref()).next().is_some(),
+                saves: found.is_some(),
             }
-            let words = self.state.borrow().words.clone();
-            if !words.is_empty() {
-                ui.add(egui::Label::new(RichText::new(words).size(size::WORDS).color(Look::of(ui).warn)).wrap());
+            .show(ui, left, &mut deeds);
+            let right = said(ui, right, &state.words);
+            drop(state);
+            match (kind, &found) {
+                (Some(kind), _) => places::show(ui, cx, right, kind, &listed(kind, on), self.at, &mut self.values, &mut deeds),
+                (None, Some(found)) if found.counts()[..2] == [0, 0] => places::nothing(ui, right),
+                _ => {}
             }
-            ui.add_space(gap::S);
-            let mut deeds = Vec::new();
-            let foot = size::CONTROL + gap::S + ui.spacing().item_spacing.y * 2.0;
-            let room = form::listing_room(ui, foot);
-            ScrollArea::vertical().id_salt("problems").auto_shrink(false).max_height(room).show(ui, |ui| {
-                self.list(ui, &mut deeds);
-            });
-            for deed in deeds {
-                self.act(cx, deed);
-            }
-            ui.add_space(gap::S);
-            self.foot(ui, cx);
         });
+        for deed in deeds {
+            self.act(ui, cx, deed, found.as_deref());
+        }
         self.ask_repair(ui, cx);
         self.ask_ignore(ui, cx);
     }
+}
+
+/// The units of a kind that are shown with these switches, by their places: those that are ignored last.
+fn listed(kind: &Kind, on: [bool; 4]) -> Vec<usize> {
+    let severity = on.get(usize::from(kind.severity)).copied().unwrap_or(false);
+    let shown = kind.units.iter().enumerate().filter(|(_, unit)| if unit.ignored.is_some() { on[IGNORED] } else { severity });
+    shown.map(|(at, _)| at).collect()
+}
+
+/// The checks Repair All takes.
+fn kinds_repaired(found: Option<&Found>) -> impl Iterator<Item = &Kind> {
+    found.into_iter().flat_map(|found| &found.kinds).filter(|kind| kind.safe)
+}
+
+/// What the engine refused, at the foot of `rect`; gives what is left of it.
+fn said(ui: &Ui, rect: Rect, words: &str) -> Rect {
+    if words.is_empty() {
+        return rect;
+    }
+    let look = Look::of(ui);
+    let galley =
+        ui.painter().layout(words.to_owned(), egui::FontId::proportional(size::WORDS), look.warn, (rect.width() - 2.0 * places::SIDE).max(1.0));
+    let top = rect.bottom() - galley.size().y - gap::M;
+    ui.painter().galley(pos2(rect.left() + places::SIDE, top), galley, look.warn);
+    rect.with_max_y(top - gap::S)
 }
 
 impl Checks {
@@ -220,31 +227,41 @@ impl Checks {
         self.range.unwrap_or(STANDARD)
     }
 
-    /// Begins a run; a run in progress is dropped by the engine.
-    fn start(&mut self, cx: &Cx<'_>) {
-        let mut asked = json!({ "profile": RANGES.get(self.range()).map_or("universal", |one| one.1), "maxResults": RESULTS });
-        let mut run = json!({ "profile": asked.get("profile") });
-        let mut none = false;
+    fn on(&self) -> [bool; 4] {
+        std::array::from_fn(|at| AT_START.get(at) != self.turned.get(at))
+    }
+
+    /// Begins a run; the engine drops one in progress. What the last one found stays until the new one is done. It `keeps` the
+    /// kind in hand, or goes to the first one.
+    fn start(&mut self, cx: &Cx<'_>, keeps: bool) {
+        let mut run = json!({ "profile": RANGES.get(self.range()).map_or("universal", |one| one.1) });
         if self.selected_only {
             let open = cx.tab().and_then(|tab| tab.open_letter()).map(str::to_owned);
             let names: Vec<String> = if cx.stand.picked.is_empty() { open.into_iter().collect() } else { cx.stand.picked.iter().cloned().collect() };
-            none = names.is_empty();
-            insert(&mut asked, "glyphs", json!(names));
-            insert(&mut run, "glyphs", json!(names));
+            self.selected_only = !names.is_empty();
+            if self.selected_only {
+                insert(&mut run, "glyphs", json!(names));
+            }
         }
+        let mut asked = run.clone();
+        insert(&mut asked, "maxResults", json!(RESULTS));
+        insert(&mut asked, "includeIgnored", json!(true));
         self.asked = run;
-        {
+        self.keeps = keeps;
+        let turn = {
             let mut state = self.state.borrow_mut();
-            state.words = if none { "No glyph is selected: these are the problems of the whole font.".to_owned() } else { String::new() };
-            state.found = None;
-            state.done = 0;
-            state.total = 0;
+            state.turn = state.turn.wrapping_add(1);
+            state.words.clear();
+            (state.done, state.total) = (0, 0);
             state.waiting = true;
             state.running = None;
-        }
-        self.at = None;
+            state.turn
+        };
         let state = Rc::clone(&self.state);
         cx.work(move |session, _, _| {
+            if state.borrow().turn != turn {
+                return None;
+            }
             let reply = session.query("audit.start", &asked);
             let mut state = state.borrow_mut();
             state.waiting = false;
@@ -256,9 +273,17 @@ impl Checks {
         });
     }
 
+    /// Stops the run. The next start drops what the engine holds of it.
+    fn stop(&self) {
+        let mut state = self.state.borrow_mut();
+        state.turn = state.turn.wrapping_add(1);
+        state.running = None;
+        state.waiting = false;
+    }
+
     /// Examines the next part of the font, one part a frame, so that the window stays usable.
     fn step(&mut self, ui: &Ui, cx: &Cx<'_>) {
-        let run = {
+        let (run, turn) = {
             let mut state = self.state.borrow_mut();
             if state.waiting {
                 ui.ctx().request_repaint();
@@ -266,11 +291,14 @@ impl Checks {
             }
             let Some(run) = state.running.clone() else { return };
             state.waiting = true;
-            run
+            (run, state.turn)
         };
         ui.ctx().request_repaint();
         let state = Rc::clone(&self.state);
         cx.work(move |session, _, _| {
+            if state.borrow().turn != turn {
+                return None;
+            }
             let reply = session.query("audit.step", &json!({ "runId": run, "budget": STEP }));
             let report = reply.as_ref().ok().and_then(|reply| reply.get("report"));
             let found = report.map(|report| read(session, report.clone()));
@@ -289,7 +317,7 @@ impl Checks {
             if let Some(found) = found {
                 state.running = None;
                 match found {
-                    Ok(found) => state.found = Some(found),
+                    Ok(found) => (state.found, state.arrived) = (Some(Rc::new(found)), true),
                     Err(e) => state.words = e,
                 }
             }
@@ -297,125 +325,34 @@ impl Checks {
         });
     }
 
-    fn head(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
-        let mut again = false;
-        ui.horizontal(|ui| {
-            let names: Vec<String> = RANGES.iter().map(|one| one.0.to_owned()).collect();
-            if let Some(at) = pick(ui, "Range", self.range(), &names, 170.0) {
-                self.range = Some(at);
-                again = true;
-            }
-            if let Some(at) = segments(ui, "Glyphs", usize::from(self.selected_only), &["All", "Selected"], 150.0) {
-                self.selected_only = at == 1;
-                again = true;
-            }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                again |= button(ui, "Check Again");
-                if icon_button(ui, "chevron-down", "Next problem", self.at.is_some()) {
-                    self.go(cx, 1);
-                }
-                if icon_button(ui, "chevron-up", "Previous problem", self.at.is_some()) {
-                    self.go(cx, -1);
-                }
-            });
-        });
-        if again {
-            self.start(cx);
-        }
-    }
-
-    /// The glyph before or after the one the arrows are at, within its kind.
-    fn go(&mut self, cx: &Cx<'_>, by: isize) {
-        let Some((check, at)) = self.at.clone() else { return };
-        let state = self.state.borrow();
-        let Some(kind) = state.found.as_ref().and_then(|found| found.kinds.iter().find(|kind| kind.check == check)) else { return };
-        let glyphs = kind.glyphs();
-        let count = isize::try_from(glyphs.len()).unwrap_or(0).max(1);
-        let next = usize::try_from((isize::try_from(at).unwrap_or(0) + by).rem_euclid(count)).unwrap_or(0);
-        if let Some(name) = glyphs.get(next) {
-            self.opened.glyph(cx, name);
-            self.at = Some((check, next));
-        }
-    }
-
-    fn list(&mut self, ui: &mut Ui, deeds: &mut Vec<Deed>) {
-        let state = self.state.borrow();
-        if state.running.is_some() || state.waiting && state.found.is_none() {
-            let part = (state.done * 100).checked_div(state.total).unwrap_or(0).min(100);
-            drop(state);
-            ui.horizontal(|ui| {
-                quiet(ui, &format!("Checking… {part} %"));
-                if button(ui, "Cancel") {
-                    let mut state = self.state.borrow_mut();
-                    // The next start drops what the engine holds of this run.
-                    state.running = None;
-                    state.words = "The check was cancelled.".to_owned();
-                }
-            });
-            return;
-        }
-        let Some(found) = state.found.as_ref() else { return };
-        let count = |severity: u8| {
-            found.kinds.iter().filter(|kind| kind.severity == severity && !usual(&kind.check)).map(|kind| kind.units.len()).sum::<usize>()
-        };
-        let (errors, warnings, hints) = (count(0), count(1), count(2));
-        if errors + warnings + hints == 0 {
-            // The list leaves out the checks that passed: the summary counts those.
-            let passed = found.report.pointer("/summary/passed").and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok()).unwrap_or(0);
-            let listed = found.report.get("checks").and_then(Value::as_array).map_or(0, |checks| {
-                checks.iter().filter(|check| !matches!(check.get("status").and_then(Value::as_str), Some("pass" | "skipped"))).count()
-            });
-            let ran = several(passed.saturating_add(listed), "check");
-            strip(ui, Tone::Good, &format!("No problems. {ran} ran."), None);
-        } else {
-            quiet(ui, &format!("{}, {}, {}", several(errors, "error"), several(warnings, "warning"), several(hints, "hint")));
-        }
-        for kind in found.kinds.iter().filter(|kind| !usual(&kind.check)) {
-            line(ui, kind, &mut self.open, deeds);
-        }
-        let usual: Vec<&Kind> = found.kinds.iter().filter(|kind| usual(&kind.check)).collect();
-        if !usual.is_empty() {
-            ui.add_space(gap::M);
-            if fold(ui, &format!("Usual in Good Fonts  {}", usual.len()), self.usual_open) {
-                self.usual_open = !self.usual_open;
-            }
-            if self.usual_open {
-                for kind in usual {
-                    line(ui, kind, &mut self.open, deeds);
-                }
-            }
-        }
-        if self.show_ignored {
-            ui.add_space(gap::M);
-            quiet(ui, if found.ignored.is_empty() { "Nothing is ignored." } else { "Ignored" });
-            let mut stop = None;
-            for (at, one) in found.ignored.iter().enumerate() {
-                ui.push_id(at, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.set_min_height(size::CONTROL);
-                        let on = one.glyph.as_deref().unwrap_or("Whole font");
-                        ui.label(RichText::new(format!("{}: {on}", one.check)).size(size::WORDS));
-                        let why = [one.reason.as_str(), one.date.as_str()].into_iter().filter(|one| !one.is_empty()).collect::<Vec<_>>().join(", ");
-                        quiet(ui, &why);
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if button(ui, "Stop Ignoring") {
-                                stop = Some((one.check.clone(), one.glyph.clone()));
-                            }
-                        });
-                    });
-                });
-            }
-            if let Some((check, glyph)) = stop {
-                deeds.push(Deed::Ignore(check, String::new(), glyph));
-            }
-        }
-    }
-
-    fn act(&mut self, cx: &Cx<'_>, deed: Deed) {
+    fn act(&mut self, ui: &Ui, cx: &Cx<'_>, deed: Deed, found: Option<&Found>) {
         match deed {
-            Deed::Glyph(check, at, name) => {
-                self.opened.glyph(cx, &name);
-                self.at = Some((check, at));
+            Deed::Range(at) => {
+                self.range = Some(at);
+                self.start(cx, false);
+            }
+            Deed::SelectedOnly(on) => {
+                self.selected_only = on;
+                self.start(cx, false);
+            }
+            Deed::Again => self.start(cx, false),
+            Deed::Stop => self.stop(),
+            Deed::Turn(at) => {
+                if let Some(turned) = self.turned.get_mut(at) {
+                    *turned = !*turned;
+                }
+            }
+            Deed::Choose(check) => {
+                if self.chosen.as_ref() != Some(&check) {
+                    (self.chosen, self.at) = (Some(check), None);
+                }
+            }
+            Deed::Open(at) => {
+                self.at = Some(at);
+                let kind = found.and_then(|found| found.kinds.iter().find(|kind| Some(&kind.check) == self.chosen.as_ref()));
+                if let Some(spot) = kind.and_then(|kind| kind.units.get(at)).and_then(|unit| spotted(cx, &unit.shows)) {
+                    self.opened.spot(cx, spot);
+                }
             }
             Deed::Repair(check) => {
                 let mut asked = self.asked.clone();
@@ -423,13 +360,26 @@ impl Checks {
                 insert(&mut asked, "safeOnly", json!(false));
                 self.plan(cx, asked);
             }
+            Deed::RepairAll => {
+                let safe: Vec<&str> = kinds_repaired(found).map(|kind| kind.check.as_str()).collect();
+                let mut asked = self.asked.clone();
+                insert(&mut asked, "checks", json!(safe));
+                insert(&mut asked, "safeOnly", json!(true));
+                self.plan(cx, asked);
+            }
+            Deed::Save => {
+                if let Some(found) = found {
+                    save(cx, Rc::clone(&self.state), Rc::clone(&found.report));
+                }
+            }
             Deed::Select(names) => cx.desk(move |_, stand| {
                 stand.picked = names.into_iter().collect();
                 stand.front = glyphcraft_kit::state::Front::Glyphs;
             }),
+            Deed::Master(id) => show_master(ui, cx, &id),
+            Deed::Exports => show_exports(ui, cx),
             Deed::FontInfo => cx.open("22.1"),
-            // A line without a name is one of the ignored ones.
-            Deed::Ignore(check, label, glyph) if label.is_empty() => {
+            Deed::StopIgnoring(check, glyph) => {
                 let mut asked = json!({ "check": check });
                 match glyph {
                     Some(glyph) => insert(&mut asked, "glyph", json!(glyph)),
@@ -440,13 +390,17 @@ impl Checks {
             Deed::Ignore(check, label, glyph) => {
                 self.ignoring = Some(Ignoring { check, label, glyph, reason: String::new(), cursor: Cursor::default() })
             }
+            Deed::Value { instance, param, value } => {
+                let asked = json!({ "scope": "instance", "targets": [instance], "name": param, "value": value, "addMissing": true });
+                self.work(cx, "font.customParameters.set", asked);
+            }
         }
     }
 
     /// Changes the ignore list and checks again, which is quick for the glyphs that did not change.
     fn change_ignored(&mut self, cx: &Cx<'_>, command: &'static str, asked: Value) {
         self.work(cx, command, asked);
-        self.start(cx);
+        self.start(cx, true);
     }
 
     /// Runs a command that changes the font; a refusal shows in the window.
@@ -470,13 +424,13 @@ impl Checks {
             let mut state = state.borrow_mut();
             match reply {
                 Ok(reply) => {
-                    let steps = planned(&reply, state.found.as_ref().map(|found| &found.report));
+                    let steps = planned(&reply, state.found.as_ref().map(|found| &*found.report));
                     if steps.is_empty() {
                         state.words = "There is nothing to repair here.".to_owned();
                     } else {
                         let names: BTreeSet<&String> = steps.iter().flat_map(|step| &step.1).collect();
                         let names: Vec<String> = names.into_iter().cloned().collect();
-                        let report = state.found.as_ref().map(|found| &found.report);
+                        let report = state.found.as_ref().map(|found| &*found.report);
                         let glyphs = match repaired(session, &asked, &names, report) {
                             Ok(glyphs) => glyphs,
                             Err(_) => names.into_iter().map(|name| Repaired { name, ..Repaired::default() }).collect(),
@@ -497,31 +451,6 @@ impl Checks {
                 Err(e) => state.words = plain(&e),
             }
             None
-        });
-    }
-
-    fn foot(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
-        let (safe, report): (Vec<String>, _) = match self.state.borrow().found.as_ref() {
-            Some(found) => (found.kinds.iter().filter(|kind| kind.safe).map(|kind| kind.check.clone()).collect(), Some(found.report.clone())),
-            None => (Vec::new(), None),
-        };
-        ui.horizontal(|ui| {
-            if let Some(on) = check(ui, "Show Ignored", self.show_ignored) {
-                self.show_ignored = on;
-            }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if button_if(ui, "Save Report…", report.is_some())
-                    && let Some(report) = report.clone()
-                {
-                    save(cx, Rc::clone(&self.state), report);
-                }
-                if button_if(ui, "Repair All…", !safe.is_empty()) {
-                    let mut asked = self.asked.clone();
-                    insert(&mut asked, "checks", json!(safe));
-                    insert(&mut asked, "safeOnly", json!(true));
-                    self.plan(cx, asked);
-                }
-            });
         });
     }
 
@@ -585,7 +514,7 @@ impl Checks {
             return;
         }
         self.work(cx, "audit.fix", plan.asked);
-        self.start(cx);
+        self.start(cx, true);
     }
 
     /// 23.6.2 Ignore.
@@ -628,254 +557,27 @@ impl Checks {
     }
 }
 
-/// One kind of problem: its sign, its name and count, then the glyphs that have it.
-fn line(ui: &mut Ui, kind: &Kind, open: &mut BTreeSet<String>, deeds: &mut Vec<Deed>) {
-    let look = Look::of(ui);
-    ui.push_id(&kind.check, |ui| {
-        ui.add_space(gap::XS);
-        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::click());
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &kind.label));
-        if response.hovered() {
-            ui.painter().rect_filled(rect, size::RADIUS, look.hover);
+/// Where the letter of a unit is opened, without the nodes its layer no longer has: the results can be older than the font.
+fn spotted(cx: &Cx<'_>, shows: &Shows) -> Option<Spotted> {
+    use glyphcraft_kit::engine::model::Shape;
+    match shows {
+        Shows::Glyph(spot) => {
+            let glyph = cx.font()?.glyph(&spot.glyph)?;
+            let master = spot.masters.first().cloned();
+            let layer = spot.layer.as_ref().or(master.as_ref()).and_then(|id| glyph.layer(id));
+            let shape = |at: usize| layer.and_then(|layer| layer.shapes.get(at));
+            let has = |(path, node): &(usize, usize)| matches!(shape(*path), Some(Shape::Path(path)) if path.nodes.len() > *node);
+            let nodes: Vec<(usize, usize)> = spot.nodes.iter().copied().filter(has).collect();
+            let shapes = if nodes.is_empty() { spot.shapes.iter().copied().filter(|at| shape(*at).is_some()).collect() } else { Vec::new() };
+            let layer = spot.layer.clone().filter(|_| layer.is_some());
+            Some(Spotted { glyph: spot.glyph.clone(), master, layer, nodes, shapes })
         }
-        let (sign, ink) = match kind.severity {
-            0 => ("warning", look.bad),
-            1 => ("warning", look.warn),
-            _ => ("info", look.quiet),
-        };
-        icons::paint(ui.painter(), egui::pos2(rect.left() + size::ICON / 2.0, rect.center().y), sign, size::ICON, ink);
-        let repairs = kind.repairable;
-        let right = rect.right() - if repairs { 80.0 } else { 0.0 };
-        let font = FontId::proportional(size::WORDS);
-        let name = egui::Rect::from_min_max(egui::pos2(rect.left() + size::ICON + gap::S, rect.top()), egui::pos2(right - 88.0, rect.bottom()));
-        glyphcraft_kit::controls::words(ui, name, &kind.label, look.text);
-        ui.painter().text(egui::pos2(right - gap::S, rect.center().y), egui::Align2::RIGHT_CENTER, kind.count(), font, look.quiet);
-        if repairs {
-            let place = egui::Rect::from_min_max(egui::pos2(right, rect.top()), rect.max);
-            ui.scope_builder(egui::UiBuilder::new().max_rect(place).layout(Layout::right_to_left(Align::Center)), |ui| {
-                if button(ui, "Repair…") {
-                    deeds.push(Deed::Repair(kind.check.clone()));
-                }
-            });
+        Shows::Pair { letters, masters, .. } => {
+            let glyph = letters.iter().flatten().next()?.clone();
+            Some(Spotted { glyph, master: masters.first().cloned(), ..Spotted::default() })
         }
-        let glyphs = kind.glyphs();
-        if response.clicked() {
-            match glyphs.first() {
-                Some(name) => deeds.push(Deed::Glyph(kind.check.clone(), 0, name.clone())),
-                None => deeds.push(Deed::FontInfo),
-            }
-        }
-        context_menu(ui, &response, &kind.label, |ui| {
-            if repairs && menu_row(ui, "Repair…", true) {
-                deeds.push(Deed::Repair(kind.check.clone()));
-            }
-            if menu_row(ui, "Select All Glyphs with This Problem", !glyphs.is_empty()) {
-                deeds.push(Deed::Select(glyphs.clone()));
-            }
-            if menu_row(ui, "Ignore…", true) {
-                deeds.push(Deed::Ignore(kind.check.clone(), kind.label.clone(), None));
-            }
-        });
-        let indent = size::ICON + gap::S;
-        if kind.units.iter().all(|unit| unit.name.is_empty()) {
-            // What the first result says, in full.
-            ui.horizontal(|ui| {
-                ui.add_space(indent);
-                let more = kind.units.len().saturating_sub(1);
-                let words = if more > 0 { format!("{} And {more} more.", kind.message) } else { kind.message.clone() };
-                ui.add(egui::Label::new(RichText::new(words).size(size::SMALL).color(look.quiet)).wrap());
-            });
-        } else {
-            ui.horizontal(|ui| {
-                ui.add_space(indent);
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing.x = gap::M;
-                    let all = open.contains(&kind.check);
-                    let most = if all { NAMED_AT_MOST } else { NAMED };
-                    let mut at = 0;
-                    for unit in kind.units.iter().take(most) {
-                        let ink = if unit.glyph.is_some() { look.hold } else { look.text };
-                        let response = ui.add(egui::Label::new(RichText::new(&unit.name).size(size::SMALL).color(ink)).sense(Sense::click()));
-                        let Some(glyph) = &unit.glyph else {
-                            if response.clicked() {
-                                deeds.push(Deed::FontInfo);
-                            }
-                            continue;
-                        };
-                        if response.clicked() {
-                            deeds.push(Deed::Glyph(kind.check.clone(), at, glyph.clone()));
-                        }
-                        at += 1;
-                        context_menu(ui, &response, glyph, |ui| {
-                            if menu_row(ui, "Ignore…", true) {
-                                deeds.push(Deed::Ignore(kind.check.clone(), kind.label.clone(), Some(glyph.clone())));
-                            }
-                        });
-                    }
-                    let rest = kind.units.len().saturating_sub(most);
-                    if rest > 0 || all && kind.units.len() > NAMED {
-                        let words = if rest > 0 { format!("{rest} more") } else { "Fewer".to_owned() };
-                        if ui.add(egui::Label::new(RichText::new(words).size(size::SMALL).color(look.quiet)).sense(Sense::click())).clicked()
-                            && !open.remove(&kind.check)
-                        {
-                            open.insert(kind.check.clone());
-                        }
-                    }
-                });
-            });
-        }
-        only(ui, "Only in", &kind.only_instances, None);
-        only(ui, "Only in master", &kind.only_masters, Some(deeds));
-    });
-}
-
-/// The instances or masters that have a problem which others don't have. A master opens Font Info.
-fn only(ui: &mut Ui, words: &str, names: &[String], deeds: Option<&mut Vec<Deed>>) {
-    if names.is_empty() {
-        return;
+        Shows::Style(_) | Shows::Words { .. } => None,
     }
-    let look = Look::of(ui);
-    let mut clicked = false;
-    ui.horizontal(|ui| {
-        ui.add_space(size::ICON + gap::S);
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = gap::S;
-            ui.label(RichText::new(words).size(size::SMALL).color(look.quiet));
-            let ink = if deeds.is_some() { look.hold } else { look.quiet };
-            for name in names.iter().take(NAMED) {
-                clicked |= ui.add(egui::Label::new(RichText::new(name).size(size::SMALL).color(ink)).sense(Sense::click())).clicked();
-            }
-            let more = names.len().saturating_sub(NAMED);
-            if more > 0 {
-                ui.label(RichText::new(format!("and {more} more")).size(size::SMALL).color(look.quiet));
-            }
-        });
-    });
-    if clicked && let Some(deeds) = deeds {
-        deeds.push(Deed::FontInfo);
-    }
-}
-
-/// What a run came to, with the ignore list.
-fn read(session: &mut glyphcraft_kit::engine::Session, report: Value) -> Result<Found, String> {
-    let checks = session.query("audit.list", &json!({})).map_err(|e| plain(&e))?;
-    let labels: HashMap<&str, &str> = list(&checks, "checks").map(|one| (word(one, "id"), word(one, "label"))).collect();
-    let ignored = session.query("audit.listIgnored", &json!({})).map_err(|e| plain(&e))?;
-    let ignored = list(&ignored, "entries")
-        .map(|one| Ignored {
-            check: labels.get(word(one, "check")).map_or_else(|| word(one, "check").to_owned(), |label| (*label).to_owned()),
-            glyph: one.get("glyph").and_then(Value::as_str).map(str::to_owned),
-            reason: word(one, "reason").to_owned(),
-            date: word(one, "date").to_owned(),
-        })
-        .collect();
-    let revision = session.doc().map_or(0, |doc| doc.revision);
-    let masters: Vec<(String, String)> =
-        session.doc().map(|doc| doc.font.masters.iter().map(|master| (master.id.to_string(), master.name.to_string())).collect()).unwrap_or_default();
-    Ok(Found { revision, kinds: kinds(&report, &labels, &masters), ignored, report })
-}
-
-/// The results by check: errors first, then warnings, then hints, each in the order the engine gives them.
-fn kinds(report: &Value, labels: &HashMap<&str, &str>, masters: &[(String, String)]) -> Vec<Kind> {
-    let mut kinds: Vec<Kind> = Vec::new();
-    let mut seen: Vec<(BTreeSet<String>, BTreeSet<&str>, BTreeSet<&str>)> = Vec::new();
-    let mut places: BTreeMap<&str, usize> = BTreeMap::new();
-    let place =
-        |result: &'static str, value: &Value| value.get("location").and_then(|place| place.get(result)).and_then(Value::as_str).map(str::to_owned);
-    let instances: BTreeSet<String> = list(report, "results").filter_map(|result| place("instance", result)).collect();
-    for result in list(report, "results") {
-        if result.get("ignored").and_then(Value::as_bool) == Some(true) {
-            continue;
-        }
-        let check = word(result, "check");
-        let severity = match word(result, "severity") {
-            "fail" => 0,
-            "warn" => 1,
-            _ => 2,
-        };
-        let at = *places.entry(check).or_insert_with(|| {
-            kinds.push(Kind {
-                check: check.to_owned(),
-                label: labels.get(check).map_or(check, |label| label).to_owned(),
-                severity,
-                message: readable(word(result, "message"), masters),
-                ..Kind::default()
-            });
-            seen.push(Default::default());
-            kinds.len() - 1
-        });
-        let (Some(kind), Some((units, had_instances, had_masters))) = (kinds.get_mut(at), seen.get_mut(at)) else { continue };
-        kind.severity = kind.severity.min(severity);
-        let unit = unit(result);
-        if units.insert(unit.key.clone()) {
-            kind.units.push(unit);
-        }
-        let location = result.get("location");
-        let at = |key: &str| location.and_then(|place| place.get(key)).and_then(Value::as_str).filter(|one| !one.is_empty());
-        had_instances.extend(at("instance"));
-        had_masters.extend(at("master"));
-        let fix = result.get("fix");
-        let is = |key: &str| fix.and_then(|fix| fix.get(key)).and_then(Value::as_bool) == Some(true);
-        kind.repairable |= is("available");
-        kind.safe |= is("available") && is("safe") && fix.is_some_and(|fix| UNLOOKED.contains(&word(fix, "id")));
-    }
-    for (kind, (_, had_instances, had_masters)) in kinds.iter_mut().zip(seen) {
-        if !had_instances.is_empty() && had_instances.len() < instances.len() {
-            kind.only_instances = had_instances.into_iter().map(str::to_owned).collect();
-        }
-        if !had_masters.is_empty() && had_masters.len() < masters.len() {
-            kind.only_masters = masters.iter().filter(|(id, _)| had_masters.contains(id.as_str())).map(|(_, name)| name.clone()).collect();
-        }
-    }
-    kinds.sort_by_key(|kind| kind.severity);
-    kinds
-}
-
-/// What a person repairs to be rid of a result: a kerning pair, a zone, a setting or a glyph.
-fn unit(result: &Value) -> Unit {
-    let location = result.get("location");
-    let at = |key: &str| location.and_then(|place| place.get(key));
-    let glyph = at("glyph").and_then(Value::as_str).filter(|glyph| !glyph.is_empty()).map(str::to_owned);
-    if let Some(pair) = at("pair").and_then(Value::as_array) {
-        let sides: Vec<&str> = pair.iter().filter_map(Value::as_str).collect();
-        let name = sides.iter().map(|side| group_or_glyph(side)).collect::<Vec<_>>().join(" – ");
-        // A side that is a glyph of the font can be opened; which one is, the message says.
-        return Unit { key: name.clone(), noun: "pair", name, glyph: None };
-    }
-    let data = |key: &str| result.get("data").and_then(|data| data.get(key)).and_then(Value::as_f64);
-    if let (Some(bottom), Some(top)) = (data("bottom"), data("top")) {
-        let name = format!("{bottom} to {top}");
-        return Unit { key: name.clone(), noun: "zone", name, glyph: None };
-    }
-    let setting = [at("field").and_then(Value::as_str).map(str::to_owned), at("nameId").map(Value::to_string)]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join(" ");
-    if setting.is_empty()
-        && let Some(glyph) = glyph
-    {
-        return Unit { key: glyph.clone(), noun: "glyph", name: glyph.clone(), glyph: Some(glyph) };
-    }
-    Unit { key: setting, noun: "setting", name: String::new(), glyph: None }
-}
-
-/// A side of a kerning pair as a person knows it.
-fn group_or_glyph(side: &str) -> String {
-    let group = ["public.kern1.", "public.kern2.", "@MMK_L_", "@MMK_R_", "@"].iter().find_map(|start| side.strip_prefix(start));
-    group.map_or_else(|| side.to_owned(), |group| format!("group {group}"))
-}
-
-/// A message without the engine's ids: masters by their names, kerning groups as groups.
-fn readable(message: &str, masters: &[(String, String)]) -> String {
-    let mut words = message.to_owned();
-    for (id, name) in masters {
-        words = words.replace(&format!("`{id}`"), name);
-    }
-    for start in ["`public.kern1.", "`public.kern2.", "`@MMK_L_", "`@MMK_R_"] {
-        words = words.replace(start, "`group ");
-    }
-    quoted(&words)
 }
 
 /// The engine's names between backticks, in quotation marks.
@@ -913,7 +615,7 @@ fn planned(reply: &Value, report: Option<&Value>) -> Vec<(String, Vec<String>)> 
     steps.into_iter().map(|(what, on)| (quoted(&what), on.into_iter().collect())).collect()
 }
 
-fn save(cx: &Cx<'_>, state: Rc<RefCell<State>>, report: Value) {
+fn save(cx: &Cx<'_>, state: Rc<RefCell<State>>, report: Rc<Value>) {
     let pick = FilePick {
         saves: true,
         title: "Save Report".to_owned(),
@@ -921,7 +623,7 @@ fn save(cx: &Cx<'_>, state: Rc<RefCell<State>>, report: Value) {
         name: Some("checks.html".to_owned()),
     };
     cx.pick(pick, move |session, path| {
-        let reply = session.execute("audit.export", &json!({ "path": path, "results": report }));
+        let reply = session.execute("audit.export", &json!({ "path": path, "results": &*report }));
         state.borrow_mut().words = reply.err().map(|e| plain(&e)).unwrap_or_default();
         None
     });
@@ -933,14 +635,6 @@ fn several(count: usize, what: &str) -> String {
 
 fn quiet(ui: &mut Ui, words: &str) {
     ui.label(RichText::new(words).size(size::WORDS).color(Look::of(ui).quiet));
-}
-
-fn list<'a>(value: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
-    value.get(key).and_then(Value::as_array).into_iter().flatten()
-}
-
-fn word<'a>(value: &'a Value, key: &str) -> &'a str {
-    value.get(key).and_then(Value::as_str).unwrap_or_default()
 }
 
 fn number(value: &Value, key: &str) -> u64 {
