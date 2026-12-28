@@ -197,7 +197,7 @@ pub const DARK: Look = Look {
     wider: rgb(0x6b5420),
     track: rgb(0x4a5057),
     dot: rgb(0x6d747c),
-    bad: rgb(0xff8579),
+    bad: rgb(0xff7266),
     warn: rgb(0xe3a94f),
     good: rgb(0x5cc794),
     unsaved: rgb(0xe0a21b),
@@ -220,6 +220,9 @@ pub const LIGHT_HIGH: Look = Look {
     pale: rgb(0x6d747c),
     between: rgb(0x4a5057),
     dot: rgb(0x5a6067),
+    bad: rgb(0x9c1c12),
+    warn: rgb(0x6b3f00),
+    good: rgb(0x06522f),
     ..LIGHT
 };
 
@@ -238,6 +241,7 @@ pub const DARK_HIGH: Look = Look {
     pale: rgb(0x9aa1a9),
     between: rgb(0xc5cad0),
     dot: rgb(0xb9bfc6),
+    bad: rgb(0xff9489),
     ..DARK
 };
 
