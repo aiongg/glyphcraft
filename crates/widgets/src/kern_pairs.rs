@@ -6,7 +6,7 @@ use glyphcraft_kit::controls::words;
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::state::{KernPairs, Question};
 use glyphcraft_kit::{Cx, Look, Value, json, plain};
-use glyphcraft_spacing::kerning::{Direction, Position, facing, group_exists};
+use glyphcraft_spacing::kerning::{Direction, KernIndex, Position, facing, group_exists};
 
 /// The dialogs that ask before two groups become one, and before pasted pairs replace others.
 const MERGE: &str = "23.3.7";
@@ -18,6 +18,13 @@ const NAMED: usize = 8;
 pub fn side(ui: &Ui, cell: Rect, side: &str) {
     let look = Look::of(ui);
     words(ui, cell, side, if side.starts_with('@') { look.hold } else { look.text });
+}
+
+/// The letter a side is shown with: of a group the one named like it, else the first.
+pub fn letter(index: &KernIndex, direction: Direction, position: Position, side: &str) -> Option<String> {
+    let Some(group) = side.strip_prefix('@') else { return Some(side.to_owned()) };
+    let facing = facing(direction, position);
+    index.members(facing, group).find(|name| *name == group).or_else(|| index.members(facing, group).next()).map(str::to_owned)
 }
 
 pub fn pairs_of(count: u64) -> String {
