@@ -1,8 +1,9 @@
 //! Corners that were cut, changed later.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
-use glyphcraft_model::{NodeKind, Shape};
+use glyphcraft_model::{Keyed, NodeKind, Shape, StemDef};
 use serde_json::{Value, json};
+use std::sync::Arc;
 
 use super::*;
 use glyphcraft_engine::Session;
@@ -210,4 +211,26 @@ fn several_corners_take_one_size() {
     assert!(ends.iter().all(|end| found(&s, *end) == Some((CornerKind::Round, Some(50.0)))), "{ends:?}");
     assert_eq!(set(&mut s, &ends, "sharp", 1.0), [0, 1]);
     assert_eq!(places(&path(&s)), places(&shape));
+}
+
+/// Open Corner and the corner kind of that name go past the corner equally far, also where the upright and the level stem differ.
+#[test]
+fn an_open_corner_is_the_same_by_either_command() {
+    let shape = lines(&[(0.0, 0.0), (400.0, 0.0), (400.0, 300.0), (0.0, 300.0)]);
+    let opened = |command: &str, mut params: Value| {
+        let mut s = session(shape.clone());
+        s.edit("stems", |font| {
+            let stem = |name: &str, horizontal| StemDef { name: name.into(), horizontal, ..StemDef::default() };
+            font.stems = vec![stem("upright", false), stem("level", true)].into();
+            Arc::make_mut(&mut font.masters).iter_mut().for_each(|m| m.stem_values = Keyed::as_read(vec![80.0, 60.0]));
+            Ok(())
+        })
+        .unwrap();
+        params["points"] = json!([[0, 2]]);
+        let ends = run(&mut s, command, params);
+        (places(&path(&s)), ends)
+    };
+    let (outline, ends) = opened("path.openCorner", json!({}));
+    assert_eq!(outline[2..4], [(400.0, 330.0, NodeKind::Line), (440.0, 300.0, NodeKind::Line)]);
+    assert_eq!(opened("path.setCorner", json!({"kind": "open"})), (outline, ends));
 }
