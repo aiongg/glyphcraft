@@ -25,6 +25,7 @@ use std::collections::VecDeque;
 
 use glyphcraft_geom::contour_match::{MAX_MATCHED_CONTOURS, Moments, Op, Stats, better_order, contour, outline_moments};
 use glyphcraft_geom::{BezPath, Point, Vec2};
+use glyphcraft_interp::compat::{PathDifference, path_differences};
 use glyphcraft_interp::sources::{has_inactive, setting_starts};
 use glyphcraft_model::alternates::{normal_layer, partner};
 use glyphcraft_model::node_width::path_stroke;
@@ -474,29 +475,18 @@ fn compare_structure(glyph: &Glyph, a: &Layer, b: &Layer, out: &mut Vec<CompatIs
         ));
     } else {
         for (k, (x, y)) in pa.iter().zip(&pb).enumerate() {
-            if x.nodes.len() != y.nodes.len() {
-                out.push(issue(
-                    glyph,
-                    ids,
-                    CompatKind::NodeCount,
-                    Some(k),
-                    None,
-                    format!("{} {nodes} against {}", x.nodes.len(), y.nodes.len(), nodes = glyphcraft_model::noun(x.nodes.len(), "node", "nodes")),
-                ));
-                continue;
-            }
-            // From the start nodes on, wherever the lists have them; `i` is the node's index in `a`.
-            for (i, (m, n)) in x.indices_from_start().zip(x.from_start().zip(y.from_start())) {
-                if m.kind != n.kind {
-                    out.push(issue(
-                        glyph,
-                        ids,
-                        CompatKind::NodeType,
-                        Some(k),
-                        Some(i),
-                        format!("{} against {}", kind_name(m.kind), kind_name(n.kind)),
-                    ));
-                }
+            for difference in path_differences(x, y) {
+                let (kind, node, detail) = match difference {
+                    PathDifference::NodeCount { a, b } => {
+                        (CompatKind::NodeCount, None, format!("{a} {nodes} against {b}", nodes = glyphcraft_model::noun(a, "node", "nodes")))
+                    }
+                    PathDifference::NodeKind { node, a, b } => {
+                        (CompatKind::NodeType, Some(node), format!("{} against {}", kind_name(a), kind_name(b)))
+                    }
+                    PathDifference::Closed { a: true } => (CompatKind::NodeType, None, "closed against open".to_string()),
+                    PathDifference::Closed { a: false } => (CompatKind::NodeType, None, "open against closed".to_string()),
+                };
+                out.push(issue(glyph, ids, kind, Some(k), node, detail));
             }
         }
     }
@@ -571,6 +561,7 @@ fn report_issues(ctx: &SourceCtx<'_>, sink: &mut Sink, kind: CompatKind, code: &
             CompatKind::MissingGlyph => "The glyph has no layer",
             CompatKind::PathCount => "The path count differs",
             CompatKind::NodeCount => "The node count of a path differs",
+            CompatKind::NodeType if i.node.is_none() => "A path is open in one master only",
             CompatKind::NodeType => "A node's type differs",
             CompatKind::ComponentMismatch => "The components differ",
             CompatKind::AnchorMismatch => "The anchors differ",

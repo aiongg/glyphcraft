@@ -20,6 +20,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use glyphcraft_interp::compat::{PathDifference, path_differences};
 use glyphcraft_interp::labels::special_label;
 use glyphcraft_model::plist::{Array, Dict, Num, Number, Str, Value as PValue};
 use glyphcraft_model::{
@@ -513,20 +514,16 @@ fn shape_kind(s: &Shape) -> &'static str {
 
 /// Why two paths cannot interpolate; `None` when they can.
 fn path_difference(n: usize, a: &Path, b: &Path) -> Option<String> {
-    if a.closed != b.closed {
-        let c = |p: &Path| if p.closed { "closed" } else { "open" };
-        return Some(format!("shape {n} is {} in the first font and {} in the second", c(a), c(b)));
-    }
-    if a.nodes.len() != b.nodes.len() {
-        return Some(format!(
-            "shape {n} has {} {nodes} in the first font and {} in the second",
-            a.nodes.len(),
-            b.nodes.len(),
-            nodes = glyphcraft_model::noun(a.nodes.len(), "node", "nodes")
-        ));
-    }
-    let (i, (x, y)) = a.indices_from_start().zip(a.from_start().zip(b.from_start())).find(|(_, (x, y))| x.kind != y.kind)?;
-    Some(format!("node {} of shape {n} is {} in the first font and {} in the second", i + 1, node_kind(x.kind), node_kind(y.kind)))
+    Some(match path_differences(a, b).next()? {
+        PathDifference::NodeCount { a, b } => {
+            format!("shape {n} has {a} {nodes} in the first font and {b} in the second", nodes = glyphcraft_model::noun(a, "node", "nodes"))
+        }
+        PathDifference::NodeKind { node, a, b } => {
+            format!("node {} of shape {n} is {} in the first font and {} in the second", node + 1, node_kind(a), node_kind(b))
+        }
+        PathDifference::Closed { a: true } => format!("shape {n} is closed in the first font and open in the second"),
+        PathDifference::Closed { a: false } => format!("shape {n} is open in the first font and closed in the second"),
+    })
 }
 
 fn blend_component(a: &Component, b: &Component, blend: &mut Blend) -> Transform {
