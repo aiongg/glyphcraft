@@ -156,7 +156,7 @@ details = [
   "Name: letters, figures, `_`, `.` and `-`. Usually a typical letter, such as `o`.",
   "The field shows `@o` in blue. Without a group it says *Group* in gray.",
   "For many letters: select them in the Glyphs view › type the name once.",
-  "All groups with their glyphs: *Edit › Kerning Groups…*. Drag one or several glyphs onto a group.",
+  "All groups with their glyphs: *Edit › Kerning Groups…*, a row each. Drag one or several glyphs onto a row.",
   "The same window shows the glyphs that have no group on this side.",
   "*View › Show Group Members*: the other letters, pale over the pair.",
   "Rename: double-click the name in the window *Kerning Groups*. It changes everywhere. *(ours)*",

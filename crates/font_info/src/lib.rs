@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 mod add_instances;
+mod axes;
 mod axis_mappings;
 mod carry;
 mod code;
@@ -22,7 +23,9 @@ mod masters;
 mod names;
 mod notes;
 mod other_glyphs;
+mod page;
 mod palettes;
+mod parameters;
 mod peek;
 mod regional;
 mod scale;
@@ -32,10 +35,10 @@ mod sync_metrics;
 mod take_in;
 mod values;
 
-use egui::{ScrollArea, vec2};
+use egui::{Id, Rect, ScrollArea, UiBuilder, pos2, vec2};
 use glyphcraft_kit::{Cx, Look, Part, PartDef, Ui, gap, list, size};
+use glyphcraft_widgets::blocks::PageMenu;
 use glyphcraft_widgets::code_place::{take_code_place, take_exports, take_letter, take_master};
-use glyphcraft_widgets::page_tabs::page_tabs;
 
 use sheet::Hand;
 
@@ -53,11 +56,27 @@ pub const PARTS: &[PartDef] = &[
     PartDef::new("23.4.7", || Box::<features::ReplaceCode>::default()),
 ];
 
-/// The pages by their numbers.
-const PAGES: &[&str] = &["22.1.1", "22.1.2", "22.1.3", "22.1.4", "22.1.5"];
-const MASTERS: usize = 1;
-const EXPORTS: usize = 2;
-const FEATURES: usize = 3;
+/// The pages by their numbers, with the icon of each in the menu.
+const PAGES: &[(&str, &str)] = &[
+    ("22.1.1", "tool-type"),
+    ("22.1.6", "axis"),
+    ("22.1.7", "settings"),
+    ("22.1.2", "weights"),
+    ("22.1.3", "export"),
+    ("22.1.4", "ligature"),
+    ("22.1.5", "tool-note"),
+];
+const FONT: usize = 0;
+const AXES: usize = 1;
+const PARAMETERS: usize = 2;
+const MASTERS: usize = 3;
+const EXPORTS: usize = 4;
+const FEATURES: usize = 5;
+
+/// The menu of pages, wide and with icons only, and the window width under which it has only those.
+const MENU: f32 = 146.0;
+const MENU_ICONS: f32 = 46.0;
+const NARROW: f32 = 760.0;
 
 struct FontInfo {
     /// The font the pages remember something of.
@@ -65,19 +84,26 @@ struct FontInfo {
     page: usize,
     hand: Hand,
     font: font::Font,
+    parameters: parameters::Parameters,
     masters: masters::Masters,
     exports: exports::Exports,
     features: features::Features,
     notes: notes::Notes,
 }
 
+/// Where the page that was used last is kept, for when the window opens again.
+fn used() -> Id {
+    Id::unique("glyphcraft.fontInfoPage")
+}
+
 impl FontInfo {
     fn new() -> FontInfo {
         FontInfo {
             of: None,
-            page: 0,
+            page: FONT,
             hand: Hand::default(),
             font: font::Font::new(),
+            parameters: parameters::Parameters::new(),
             masters: masters::Masters::new(),
             exports: exports::Exports::new(),
             features: features::Features::new(),
@@ -87,12 +113,35 @@ impl FontInfo {
 
     fn page(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         match self.page {
-            0 => scrolled(ui, |ui| self.font.show(ui, cx, &self.hand)),
-            1 => self.masters.show(ui, cx, &self.hand),
+            FONT => scrolled(ui, |ui| self.font.show(ui, cx, &self.hand)),
+            AXES => scrolled(ui, |ui| axes::show(ui, cx, &self.hand)),
+            PARAMETERS => scrolled(ui, |ui| self.parameters.show(ui, cx, &self.hand)),
+            MASTERS => self.masters.show(ui, cx, &self.hand),
             EXPORTS => self.exports.show(ui, cx, &self.hand),
             FEATURES => self.features.show(ui, cx, &self.hand),
             _ => self.notes.show(ui, cx, &self.hand),
         }
+    }
+
+    /// The menu at the left, on the ground of the window's frame and out to its edges; gives the rest of the window.
+    fn menu(&mut self, ui: &mut Ui, cx: &Cx<'_>) -> Rect {
+        let all = ui.available_rect_before_wrap();
+        let whole = all.expand(gap::M);
+        let width = if whole.width() < NARROW { MENU_ICONS } else { MENU };
+        let menu = Rect::from_min_size(whole.min, vec2(width, whole.height()));
+        let look = Look::of(ui);
+        ui.painter().rect_filled(menu, 0.0, look.frame);
+        ui.painter().vline(menu.right() - 0.5, menu.y_range(), look.rule());
+        let names: Vec<(&str, &str)> = PAGES.iter().filter_map(|(id, icon)| Some((list::entry(id)?.name.as_str(), *icon))).collect();
+        let inside = menu.shrink2(vec2(gap::S, gap::M));
+        let mut side = ui.new_child(UiBuilder::new().id_salt("menu").max_rect(inside));
+        side.spacing_mut().item_spacing.y = 0.0;
+        if let Some(page) = (PageMenu { pages: &names }).show(&mut side, self.page) {
+            self.features.save(cx, &self.hand);
+            self.page = page;
+            self.hand.clear();
+        }
+        Rect::from_min_max(pos2(menu.right(), all.top()), all.max)
     }
 }
 
@@ -103,7 +152,8 @@ impl Part for FontInfo {
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let Some(doc) = cx.doc() else { return };
         if self.of != Some(doc.id) {
-            *self = FontInfo { of: Some(doc.id), page: self.page, ..FontInfo::new() };
+            let page = ui.data(|data| data.get_temp::<usize>(used())).unwrap_or(self.page);
+            *self = FontInfo { of: Some(doc.id), page, ..FontInfo::new() };
         }
         if let Some(place) = take_code_place(ui, doc.id) {
             self.features.save(cx, &self.hand);
@@ -124,9 +174,13 @@ impl Part for FontInfo {
             self.features.save(cx, &self.hand);
             self.page = EXPORTS;
         }
-        let names: Vec<&str> = PAGES.iter().filter_map(|id| Some(list::entry(id)?.name.as_str())).collect();
-        let chosen = page_tabs(ui, &names, self.page);
-        ui.add_space(gap::S);
+        let rest = self.menu(ui, cx);
+        ui.data_mut(|data| data.insert_temp(used(), self.page));
+        // The new pages have more room around them than those with a list of their own.
+        let around = if self.page <= PARAMETERS { vec2(page::AROUND - gap::M, page::AROUND - gap::M) } else { vec2(0.0, 0.0) };
+        let content = Rect::from_min_max(rest.min + vec2(gap::M, 0.0) + around, rest.max - around);
+        let mut ui = ui.new_child(UiBuilder::new().id_salt("content").max_rect(content));
+        let ui = &mut ui;
         let said = self.hand.said();
         let ink = if said.done { Look::of(ui).warn } else { Look::of(ui).bad };
         let foot = egui::WidgetText::from(egui::RichText::new(&said.words).size(size::WORDS).color(ink));
@@ -143,11 +197,6 @@ impl Part for FontInfo {
         });
         if let Some(foot) = foot {
             ScrollArea::vertical().id_salt("said").max_height(MOST_SAID).show(ui, |ui| ui.label(foot));
-        }
-        if let Some(page) = chosen {
-            self.features.save(cx, &self.hand);
-            self.page = page;
-            self.hand.clear();
         }
     }
 }
