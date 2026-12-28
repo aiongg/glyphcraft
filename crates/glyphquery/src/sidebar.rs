@@ -222,6 +222,9 @@ pub struct SidebarItem {
     /// Why the entry cannot be evaluated (a stored rule that no longer reads).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub problem: Option<String>,
+    /// Hiding it takes it off the section Glyph Sets: it was chosen itself and, for a script, the font has no glyph of it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub removable: bool,
 }
 
 /// A sidebar path from JSON: `"filters/Folder/Name"` or `["filters", "Folder", "Name"]` (the
@@ -822,6 +825,7 @@ impl<'a> Catalog<'a> {
                     present: Some(self.block_present(block, &named).len()),
                     children: Vec::new(),
                     problem: None,
+                    removable: false,
                 })
             })
             .collect()
@@ -1137,6 +1141,7 @@ impl<'a> Catalog<'a> {
             present: None,
             children: Vec::new(),
             problem: None,
+            removable: false,
         };
         let total = self.subjects.len();
         let mut categories = item(vec!["categories".into()], "Categories".into(), "section", total);
@@ -1183,6 +1188,7 @@ impl<'a> Catalog<'a> {
             present: None,
             children: Vec::new(),
             problem,
+            removable: false,
         };
         self.badge(&mut it, file_expected(f).iter().flatten());
         it
@@ -1269,6 +1275,7 @@ impl<'a> Catalog<'a> {
                 present: None,
                 children: Vec::new(),
                 problem: None,
+                removable: false,
             };
             self.badge(&mut it, exp.into_iter().flatten().copied());
             for label in &labels {
@@ -1288,6 +1295,7 @@ impl<'a> Catalog<'a> {
                     present: None,
                     children: Vec::new(),
                     problem: None,
+                    removable: false,
                 };
                 self.badge(&mut child, exp.into_iter().flatten().copied());
                 it.children.push(child);
@@ -1309,15 +1317,17 @@ impl<'a> Catalog<'a> {
             .into_iter()
             .map(|script| {
                 let chosen = chosen.get(script.as_str());
+                let count = count.get(script.as_str()).copied().unwrap_or(0);
                 let mut it = SidebarItem {
                     path: vec!["languages".into(), script.clone()],
                     label: self.env.data.script_display_name(&script),
                     kind: "script",
-                    count: count.get(script.as_str()).copied().unwrap_or(0),
+                    count,
                     expected: None,
                     present: None,
                     children: Vec::new(),
                     problem: None,
+                    removable: count == 0 && chosen.is_none() && self.visible_scripts.contains(&script),
                 };
                 let named = self.named();
                 match chosen {
@@ -1337,6 +1347,7 @@ impl<'a> Catalog<'a> {
                         present: None,
                         children: Vec::new(),
                         problem: None,
+                        removable: chosen.is_some(),
                     };
                     self.badge_ids(&mut child, ids);
                     it.children.push(child);
@@ -1353,6 +1364,7 @@ impl<'a> Catalog<'a> {
                         present: None,
                         children: Vec::new(),
                         problem: None,
+                        removable: chosen.is_some(),
                     };
                     self.badge(&mut child, &expected);
                     it.children.push(child);
@@ -1383,6 +1395,7 @@ impl<'a> Catalog<'a> {
                     present: None,
                     children: Vec::new(),
                     problem: None,
+                    removable: true,
                 };
                 self.badge_ids(&mut item, &ids);
                 item
@@ -1403,6 +1416,7 @@ impl<'a> Catalog<'a> {
             present: None,
             children: Vec::new(),
             problem: None,
+            removable: false,
         };
         self.badge(&mut it, expected.iter().flatten());
         let names = path_names(&e.children, |_| false);
@@ -1422,6 +1436,7 @@ impl<'a> Catalog<'a> {
             present: None,
             children: Vec::new(),
             problem: None,
+            removable: false,
         };
         match filter_member(f) {
             Ok(m) => it.count = self.count(&m),

@@ -622,6 +622,11 @@ Unicode value or note, and has two switches:
   `fontView.describeGlyphSets` gives the characters of some entries and what becomes of the missing ones;
   `fontView.addGlyphSets` adds entries, with `missing` together with the glyphs the font lacks, in one step of Undo.
   Scripts are kept in the user settings, so Undo leaves those listed.
+  Measured with 64,781 glyphs, development build, busy machine: the list takes about 0.15 s, a selection of large sets at most
+  0.25 s.
+  With `newFont` both queries answer for a font that is yet to be made, and file.newFromGlyphSets takes the same `entries`.
+  An entry of the sidebar with `removable` leaves it when it is hidden; a script stays while the font has glyphs of it, and a
+  language that shows as one of all of its script stays with the script.
 - **A country's languages** are those CLDR gives an official status there, also in a region, and those at least 20 % of the
   people use (`WIDELY_USED_PERCENT` in `crates/glyphdata/examples/countries.rs`). Taiwan also has Taroko, the one language
   of its indigenous peoples in CLDR's count. A language we have no letters for is left out: Hakka and Samoan, for example.
