@@ -22,6 +22,7 @@ use serde_json::{Map, Value, json};
 
 use super::common::{report_locked, skip_locked};
 use super::font_view_rows::{self as rows, COLOR_LABEL_NAMES, Cell, Column, Lister, Props};
+use super::new_parts::forecast;
 use super::status;
 use super::*;
 use crate::EngineError;
@@ -128,7 +129,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Show Missing Glyphs",
             [],
             None,
-            "{entry: path} the glyphs a sidebar entry expects that the font lacks, for entries that know their full set (list filters, scripts, languages and countries with language data, character sets, and the CJK blocks under languages/han) → {entry: path, missing: [names], present, expected}",
+            "{entry: path} the glyphs a sidebar entry expects that the font lacks, for entries that know their full set (list filters, scripts, languages and countries with language data, character sets, and the CJK blocks under languages/han) → {entry: path, missing: [names], composed: [those of `missing` that fontView.generateMissingGlyphs builds from components], present, expected}",
             has_doc,
             list_missing_glyphs
         ),
@@ -478,7 +479,9 @@ fn list_missing_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
     let entry = path(&p, "entry")?;
     let (missing, expected) = missing_of(s, &p, &entry)?;
     let names: Vec<&str> = missing.iter().map(|e| e.name.as_str()).collect();
-    Ok(json!({ "entry": entry, "missing": names, "present": expected.saturating_sub(missing.len()), "expected": expected }))
+    let data = s.glyph_data()?;
+    let composed = forecast(s.font()?, &data, &names).built;
+    Ok(json!({ "entry": entry, "missing": names, "composed": composed, "present": expected.saturating_sub(missing.len()), "expected": expected }))
 }
 
 fn generate_missing_glyphs(s: &mut Session, v: &Value) -> Result<Value> {

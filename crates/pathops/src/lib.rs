@@ -89,9 +89,9 @@ pub use diagonals::keep_diagonals;
 pub use direction::{Directed, MAX_NESTING_CONTOURS, correct_direction, outermost, shape_order, turned_inside};
 pub use erase::{ERASER_SIZES, Erased, EraserTip, MAX_ERASER_WAY, erase, eraser_area, eraser_step};
 pub use extremes::{
-    BESIDE_SHARE, ExtremesOptions, MAX_EXTREME_SHIFT, MIN_EXTREME_SEGMENT, NEAR_EXTREME_DEGREES, NEAR_EXTREME_DISTANCE, NEAR_EXTREME_SHARE,
-    SHORT_EXTREME_SEGMENT, SHORT_EXTREME_SHARE, add_extremes, node_to_extreme,
+    BESIDE_SHARE, ExtremesOptions, MAX_EXTREME_SHIFT, NEAR_EXTREME_DEGREES, NEAR_EXTREME_DISTANCE, NEAR_EXTREME_SHARE, add_extremes, node_to_extreme,
 };
+pub use glyphcraft_geom::curve_faults::MAX_STRAIGHTEN;
 pub use graph::Rewired;
 pub use inflections::{MIN_INFLECTION_DISTANCE, add_inflections};
 pub use limit::{TIME_LIMIT, Unfinished, catch_panic, run_with_time_limit};
@@ -108,7 +108,7 @@ pub use stroke::{
 };
 pub use stroke_compatible::{MAX_SPLITS, MAX_STROKE_SOURCE_SEGMENTS, MAX_STROKE_SOURCES, StrokeSource, stroke_outlines_compatible};
 pub use stroke_redraw::redraw_stroke;
-pub use tidy::{MAX_STRAIGHTEN, TIDY_TOLERANCE, tidy_up, tidy_up_straightening};
+pub use tidy::{TIDY_TOLERANCE, tidy_up, tidy_up_straightening};
 
 /// Largest coordinate magnitude, in font units, an operation accepts. Equal to the model's limit.
 /// Below it linesweeper's tolerance stays at its floor of 1e-6 units.

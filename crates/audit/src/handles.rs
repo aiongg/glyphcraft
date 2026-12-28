@@ -2,6 +2,7 @@
 //! and unbalanced handles, kinks at smooth nodes, smooth-looking corner nodes and curvature
 //! breaks.
 
+use glyphcraft_geom::curve_faults::{self, Axis, Extreme, MIN_EXTREME_SEGMENT};
 use glyphcraft_geom::{Point, Vec2};
 
 use crate::contour::{Bez, Seg, angle_between, proper_cross, sign_changing_roots};
@@ -22,10 +23,10 @@ const CURVATURE_EPSILON: f64 = 1e-9;
 
 pub(crate) const EXTREMES_MIN_DISTANCE: Threshold = Threshold {
     name: "minDistance",
-    default: 1.0,
+    default: MIN_EXTREME_SEGMENT,
     min: 0.0,
     max: 100.0,
-    doc: "Extremes closer than this many units to a node of the segment are ignored.",
+    doc: "Extremes closer than this many units to a node of the segment, or to the extreme before them, are ignored. At the default, so are those closer than both 10 units and a tenth of the distance between the segment's nodes.",
 };
 
 pub(crate) const HANDLE_MAX_ANGLE: Threshold = Threshold {
@@ -74,62 +75,39 @@ fn derivative(a: Point, b: Point, c: Point, d: Point) -> (Vec2, Vec2, Vec2) {
     (u, (v - u) * 2.0, w - v * 2.0 + u)
 }
 
-/// A curve segment that reaches an extreme in x or y between its nodes.
+/// A curve segment that reaches an extreme in x or y between its nodes, where Add Extremes adds one.
 pub(crate) fn missing_extremes(input: &LayerInput<'_>, p: &Params<'_>, sink: &mut Sink) {
-    let min = p.get(&EXTREMES_MIN_DISTANCE);
+    let least = p.get(&EXTREMES_MIN_DISTANCE);
+    let own = (least != EXTREMES_MIN_DISTANCE.default).then_some(least);
+    let grid = input.ctx.grid_step.unwrap_or(0.0);
     for c in input.finite() {
         for seg in c.segs.iter().filter(|s| s.is_curve()) {
-            for bez in seg.beziers() {
-                for (axis, t) in extremes(&bez) {
-                    let x = bez.eval(t);
-                    if x.distance(seg.p0) <= min || x.distance(seg.p1) <= min {
-                        continue;
-                    }
-                    sink.push(
-                        Hit::new(
-                            "missing-extreme",
-                            format!(
-                                "The segment ending at node {} of path {} has an extreme in {axis} at ({}, {}) between its nodes.",
-                                Nth(seg.end),
-                                Nth(c.shape),
-                                num(x.x),
-                                num(x.y)
-                            ),
-                        )
-                        .segments(vec![[c.shape, seg.end]])
-                        .at(x)
-                        .data("t", t),
-                    );
-                }
+            for Extreme { t, axis, point, .. } in curve_faults::missing_extremes(&seg.pieces(), own, grid) {
+                let axis = match axis {
+                    Axis::X => "x",
+                    Axis::Y => "y",
+                };
+                let hit = Hit::new(
+                    "missing-extreme",
+                    format!(
+                        "The segment ending at node {} of path {} has an extreme in {axis} at ({}, {}) between its nodes.",
+                        Nth(seg.end),
+                        Nth(c.shape),
+                        num(point.x),
+                        num(point.y)
+                    ),
+                )
+                .segments(vec![[c.shape, seg.end]])
+                .at(point)
+                .data("t", t);
+                // The repair goes by the same distance.
+                sink.push(match own {
+                    Some(least) => hit.data("minSegment", least),
+                    None => hit,
+                });
             }
         }
     }
-}
-
-/// Parameters of the extremes inside a piece, with the axis they are extremes of.
-fn extremes(bez: &Bez) -> Vec<(&'static str, f64)> {
-    let mut out = Vec::new();
-    match *bez {
-        Bez::Line(..) => {}
-        Bez::Quad(a, b, c) => {
-            let u = b - a;
-            let v = (c - b) - u;
-            for (axis, du, dv) in [("x", u.x, v.x), ("y", u.y, v.y)] {
-                for t in sign_changing_roots(0.0, dv, du, T_EPSILON, 1.0 - T_EPSILON) {
-                    out.push((axis, t));
-                }
-            }
-        }
-        Bez::Cubic(a, b, c, d) => {
-            let (dp, dq, dr) = derivative(a, b, c, d);
-            for (axis, p, q, r) in [("x", dp.x, dq.x, dr.x), ("y", dp.y, dq.y, dr.y)] {
-                for t in sign_changing_roots(r, q, p, T_EPSILON, 1.0 - T_EPSILON) {
-                    out.push((axis, t));
-                }
-            }
-        }
-    }
-    out
 }
 
 /// A cubic segment that changes its bending direction between its nodes.

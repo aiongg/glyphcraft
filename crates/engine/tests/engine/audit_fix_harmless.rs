@@ -5,7 +5,7 @@
 use glyphcraft_audit::{CHECKS, CheckGroup, CheckScope};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::{Dimension, Shape};
-use glyphcraft_geom::{BezPath, Shape as _};
+use glyphcraft_geom::{BezPath, ParamCurve as _, ParamCurveNearest as _, Shape as _};
 use glyphcraft_model::PerAxis;
 use glyphcraft_testkit::rect;
 use serde_json::{Value, json};
@@ -187,6 +187,49 @@ fn no_safe_repair_leaves_more_faults_or_another_shape() {
             assert!(turned || off.total <= 300.0, "{name}, {checks:?}: {} square units show otherwise\n{r}", off.total);
         }
     }
+}
+
+/// How far the outlines `a` and `b` are apart where they are farthest.
+fn apart(a: &[BezPath], b: &[BezPath]) -> f64 {
+    let one_way = |a: &[BezPath], b: &[BezPath]| {
+        let points = a.iter().flat_map(|p| p.segments()).flat_map(|seg| (0..=50).map(move |i| seg.eval(f64::from(i) / 50.0)));
+        let nearest = |p| b.iter().flat_map(|q| q.segments()).map(|seg| seg.nearest(p, 1e-6).distance_sq.sqrt()).fold(f64::INFINITY, f64::min);
+        points.map(nearest).fold(0.0, f64::max)
+    };
+    one_way(a, b).max(one_way(b, a))
+}
+
+/// Draws `nodes`, has the one result of `check` repaired, and looks that none is left and the outline is less than `limit`
+/// units from where it was.
+fn is_repaired(check: &str, nodes: Value, limit: f64) {
+    let mut s = draw(&[nodes]);
+    let select = json!({"checks": [check], "glyphs": ["o"]});
+    let found = run(&mut s, "audit.run", select.clone());
+    assert_eq!(found["results"].as_array().unwrap().len(), 1, "{found}");
+    let there = paths(&s);
+    let r = run(&mut s, "audit.fix", json!({"checks": [check], "glyphs": ["o"], "safeOnly": false}));
+    assert_eq!(r["applied"].as_array().unwrap().len(), 1, "{r}");
+    let left = run(&mut s, "audit.run", select);
+    assert_eq!(left["results"], json!([]), "{r}");
+    let moved = apart(&there, &paths(&s));
+    assert!(moved < limit, "the outline moved by {moved}");
+}
+
+/// The bend is highest (1.583) between two of the points at which a curve is measured in 24 steps. A repair that measures at
+/// other points than the check finds it higher than reported and leaves the curve.
+#[test]
+fn an_almost_straight_curve_that_is_reported_becomes_a_line() {
+    let nodes = json!([line(0.0, 0.0), off(30.0, 3.0), off(70.0, 1.0), curve(100.0, 0.0), line(100.0, -300.0), line(0.0, -300.0)]);
+    is_repaired("check.outlines.almostStraightCurve", nodes, 2.0);
+}
+
+/// The curve at the bottom turns at (140, -45), halfway along. The one at the top turns 4.5 units before its end, where a node
+/// would crowd the one there: none is added, so none may be reported missing.
+#[test]
+fn a_missing_extreme_that_is_reported_gets_its_node() {
+    let nodes =
+        json!([curve(0.0, 0.0), off(0.0, 150.0), off(270.0, 208.0), curve(280.0, 200.0), line(280.0, 0.0), off(200.0, -60.0), off(80.0, -60.0)]);
+    is_repaired("check.outlines.missingExtremes", nodes, 0.5);
 }
 
 /// What is taken back is listed with the reason, and nothing of it stays: no change, no copy of the layer, no undo step.
