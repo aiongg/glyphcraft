@@ -77,6 +77,7 @@ pub struct Forecast {
 /// What [`add_missing_parts`] adds for the glyphs `names`, which `font` lacks, and how many of them are then built from
 /// components.
 pub fn forecast(font: &Font, data: &GlyphData, names: &[&str]) -> Forecast {
+    font.glyphs.index_codes();
     let mut new: HashSet<String> = names.iter().map(|name| (*name).to_string()).collect();
     let parts_of = |name: &str| composition_of(font, data, name).ok().flatten();
     let mut parts: Vec<String> = Vec::new();
@@ -91,10 +92,10 @@ pub fn forecast(font: &Font, data: &GlyphData, names: &[&str]) -> Forecast {
             }
         }
         found.retain(|part| new.insert(part.clone()));
+        parts.extend(found.iter().cloned());
         if found.is_empty() || font.glyphs.len().saturating_add(new.len()) > MAX_GLYPHS {
             break;
         }
-        parts.extend(found.iter().cloned());
         open = found;
     }
     let there = |part: &String| font.glyph(part).is_some() || new.contains(part);
