@@ -26,8 +26,8 @@ pub struct ThenNow {
 /// Cells across all the room there is; `em` is that of the font.
 pub fn then_now(ui: &mut Ui, letters: &[ThenNow], em: f64) {
     let look = Look::of(ui);
-    let columns = ((ui.available_width() / size::OVERLAY).floor() as usize).max(1);
-    let height = size::OVERLAY;
+    let columns = ((ui.available_width() / size::THEN_NOW).floor() as usize).max(1);
+    let height = size::THEN_NOW;
     let rows = letters.len().div_ceil(columns);
     ui.spacing_mut().item_spacing.y = 0.0;
     ScrollArea::vertical().id_salt("then and now").auto_shrink(false).show_rows(ui, height, rows, |ui, shown| {

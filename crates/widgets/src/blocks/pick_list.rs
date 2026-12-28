@@ -119,6 +119,8 @@ pub struct PickList {
     reveal: bool,
     /// How far the rows are scrolled, and how much of them is seen.
     seen: (f32, f32),
+    /// The keys are still to be taken, by a list that comes after its dialog has opened.
+    takes: bool,
 }
 
 impl Default for PickList {
@@ -154,6 +156,7 @@ impl PickList {
             now: None,
             reveal: false,
             seen: (0.0, 0.0),
+            takes: false,
         }
     }
 
@@ -184,6 +187,11 @@ impl PickList {
     /// What stands at the end of a row is its name, in the words of the window.
     pub fn plain_end(self) -> PickList {
         PickList { plain_end: true, ..self }
+    }
+
+    /// Takes the keys when it is first shown: for a list that comes after its dialog has opened.
+    pub fn taking_keys(self) -> PickList {
+        PickList { takes: true, ..self }
     }
 
     /// A narrow list of short names, with much beside it.
@@ -327,6 +335,10 @@ impl PickList {
         let look = Look::of(ui);
         ui.painter().rect_filled(whole, size::RADIUS, look.paper);
         let keys = stop(ui, ui.scope_id().with("rows to pick"), whole);
+        if self.takes && fresh(ui) {
+            self.takes = false;
+            keys.take(ui, false);
+        }
         self.keys(ui, &keys, &rows, row);
 
         let Fill { beside, picture } = fill;

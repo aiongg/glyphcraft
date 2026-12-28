@@ -65,6 +65,8 @@ impl Lost {
         self.asked = Some(doc);
         self.warnings = Rc::default();
         let warnings = Rc::clone(&self.warnings);
+        // A dialog has a window of its own, which is drawn anew only when it is asked for.
+        let (ctx, asking) = (ui.ctx().clone(), ui.ctx().viewport_id());
         cx.work(move |session, _, _| {
             let report = session.query("document.openReport", &json!({ "document": doc })).map_err(|e| plain(&e));
             let listed = |report: Value| {
@@ -72,6 +74,7 @@ impl Lost {
                 listed.iter().filter_map(Value::as_str).map(sentence).collect()
             };
             *warnings.borrow_mut() = Some(report.map(listed));
+            ctx.request_repaint_of(asking);
             None
         });
         ui.ctx().request_repaint();
@@ -135,6 +138,6 @@ impl Part for Lost {
     }
 
     fn room(&self) -> Room {
-        Room::Wide(360.0)
+        Room::Size([360.0, 520.0])
     }
 }
