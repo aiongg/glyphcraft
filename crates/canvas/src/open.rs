@@ -172,7 +172,7 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, hand: &Hand, asked: &Asked) {
     painter.extend(nodes::touching(&open.layer, (&heights, &bands), size.0, look, &at, painter.clip_rect()));
     painter.extend(nodes::shapes(&open.layer, &tab.selection, hand.focus.as_deref(), size, look, &at, painter.clip_rect()));
     parts::names(ui, &open, &tab.selection);
-    if cx.is_on(ANCHORS) {
+    if cx.is_on(ANCHORS) && tab.alone().is_none() {
         parts::anchors(ui, &open, &tab.selection);
     }
     if cx.is_on(NODE_NUMBERS) && !open.small {

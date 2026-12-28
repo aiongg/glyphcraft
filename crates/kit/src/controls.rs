@@ -147,8 +147,13 @@ fn wide<R>(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
 
 /// A field for a number. `None` as `value` shows an empty field, and a field that can't be used is gray.
 pub fn number(ui: &mut Ui, name: &str, value: Option<f64>, enabled: bool, width: f32) -> Option<f64> {
+    number_or_empty(ui, name, value, enabled, width).flatten()
+}
+
+/// [`number`] for a field that means something when it is empty: `Some(None)` when it was emptied.
+pub fn number_or_empty(ui: &mut Ui, name: &str, value: Option<f64>, enabled: bool, width: f32) -> Option<Option<f64>> {
     let field = NumberField::new(name.to_owned(), Bind::given(value)).enabled(enabled).sizing(Sizing::FillWidth).id_salt(name.to_owned());
-    wide(ui, width, |ui| field.show(ui)).events.committed().copied().flatten()
+    wide(ui, width, |ui| field.show(ui)).events.committed().copied()
 }
 
 /// What a drag on a slider asks for. From `Begin` to `End` it is one step of Undo.

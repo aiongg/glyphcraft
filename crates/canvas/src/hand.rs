@@ -461,7 +461,7 @@ impl Hand {
             ("annotations", notes),
             ("guides", stand.on.contains(GUIDES)),
             ("background", stand.on.contains(BACKGROUND)),
-            ("anchors", stand.on.contains(ANCHORS)),
+            ("anchors", stand.on.contains(ANCHORS) && tab.alone().is_none()),
             ("boundingBox", stand.on.contains(SELECTION_BOX)),
             ("hints", stand.on.contains(HINTS)),
             ("showImage", stand.on.contains(IMAGE)),

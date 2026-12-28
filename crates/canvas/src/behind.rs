@@ -9,11 +9,12 @@ use glyphcraft_kit::engine::model::glyphdata::GlyphData;
 use glyphcraft_kit::engine::model::guide_follow::{Holder, placed_x};
 use glyphcraft_kit::engine::model::shown_metrics::{ShownMetric, shown_metrics};
 use glyphcraft_kit::engine::model::{Guide, Layer, LayerSide};
+use glyphcraft_kit::letters::fill;
 use glyphcraft_kit::{gap, icons, size};
 use glyphcraft_tools::{GuideRef, GuideScope, Selection};
 
 use crate::open::Open;
-use crate::{BACKGROUND, GUIDES, METRICS};
+use crate::{BACKGROUND, GUIDES, METRICS, editing};
 
 /// What is known of glyphs by their names and characters.
 pub(crate) fn data() -> Option<&'static GlyphData> {
@@ -111,7 +112,16 @@ pub(crate) fn paint(painter: &Painter, open: &Open<'_>, selection: &Selection) {
     // Behind a further background lies the one the letter holds itself, too.
     let held = Some(&open.master.id).filter(|_| open.layer.is_background_layer() && cx.is_on(BACKGROUND));
     let held = held.and_then(|master| cx.letters.background(open.doc, &open.glyph.name, master));
-    for path in other.into_iter().chain(held) {
+    // Behind a background the letter is a pale surface, so that no line of it is taken for one that is drawn.
+    let letter = if editing::background(cx) {
+        if let Some(path) = &other {
+            fill(painter, path, open.origin, open.scale as f32, look.ink.gamma_multiply(0.12));
+        }
+        None
+    } else {
+        other
+    };
+    for path in letter.into_iter().chain(held) {
         painter.extend(open.lines(&path, Stroke::new(1.0, look.drawn.background)));
     }
     // A master is compared in every letter, a version only in its own, and a background lies behind the drawings of its place.

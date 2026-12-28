@@ -2,7 +2,7 @@
 //! the range of an alternate shape, a component's axis. Nothing changes until **Add** or **Done**, which is one step of Undo.
 
 use egui::{Sense, vec2};
-use glyphcraft_kit::controls::{Face, button, button_if, field_row, number, text, words_as};
+use glyphcraft_kit::controls::{Face, button, button_if, field_row, number, number_or_empty, text, words_as};
 use glyphcraft_kit::engine::model::backgrounds::SHAPE_NAME;
 use glyphcraft_kit::engine::model::{Font, PartProperty, Shape};
 use glyphcraft_kit::engine::{BaseSession, Result};
@@ -142,12 +142,12 @@ impl Editor {
             Editor::Alternate { ranges, .. } | Editor::Copy { ranges, .. } => {
                 for (axis, (from, to)) in here.font.axes.iter().zip(ranges) {
                     field_row(ui, &axis.name, |ui| {
-                        if let Some(entered) = number(ui, &format!("{} from", axis.tag), *from, true, NUMBER) {
-                            *from = Some(entered);
+                        if let Some(entered) = number_or_empty(ui, &format!("{} from", axis.tag), *from, true, NUMBER) {
+                            *from = entered;
                         }
                         ui.add_space(gap::XS);
-                        if let Some(entered) = number(ui, &format!("{} to", axis.tag), *to, true, NUMBER) {
-                            *to = Some(entered);
+                        if let Some(entered) = number_or_empty(ui, &format!("{} to", axis.tag), *to, true, NUMBER) {
+                            *to = entered;
                         }
                     });
                 }

@@ -334,7 +334,7 @@ pub(crate) fn seen<'f>(font: &'f Font, data: Option<&GlyphData>, edited: &EditTa
         font,
         data,
         edited,
-        SceneOptions { guides: stand.on.contains(GUIDES), anchors: stand.on.contains(ANCHORS), ..SceneOptions::default() },
+        SceneOptions { guides: stand.on.contains(GUIDES), anchors: stand.on.contains(ANCHORS) && edited.focus.is_none(), ..SceneOptions::default() },
     )
 }
 
