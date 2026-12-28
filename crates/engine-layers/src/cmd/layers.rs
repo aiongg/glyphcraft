@@ -8,6 +8,7 @@ pub use glyphcraft_engine_base::cmd::layers::*;
 use std::collections::HashSet;
 
 use glyphcraft_interp::sources::{is_inactive, set_inactive};
+use glyphcraft_model::backgrounds::{BACKGROUND_NAME, KEPT, SHAPE_NAME};
 use glyphcraft_model::{Font, Glyph, Layer, LayerAttrs};
 use serde_json::{Value, json};
 
@@ -29,7 +30,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "List Layers",
             [],
             None,
-            "{glyph: name} the glyph's layers in palette order: by master in master order, each master layer first, then that master's other layers → {glyph, layers: [{id, name, kind: \"master\" | \"backup\" | \"intermediate\" | \"alternate\" | \"color\" | \"other\", master, visible}]} (a master layer's name is its master's; another layer without a name has null)",
+            "{glyph: name} the glyph's layers in palette order: by master in master order, each master layer first, then that master's other layers → {glyph, layers: [{id, name, kind: \"master\" | \"backup\" | \"background\" | \"intermediate\" | \"alternate\" | \"color\" | \"other\", master, visible}]} (a master layer's name is its master's; another layer without a name has null)",
             has_doc,
             list
         )
@@ -70,7 +71,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Rename Layer",
             [],
             None,
-            "{glyph: name | glyphs: [names], layer: id, name: string (1 to 255 bytes, no control characters)} rename a layer that is not a master layer, in one glyph or in several that all have it; a locked `glyph` is refused, one in `glyphs` skipped → {glyph | glyphs, layer, name, skipped?: [{glyph, reason}] (with `glyphs`)}",
+            "{glyph: name | glyphs: [names], layer: id, side?: \"background\", name: string (1 to 255 bytes, no control characters)} rename a layer that is not a master layer, or with `side` the background the layer holds itself, in one glyph or in several that all have it; a locked `glyph` is refused, one in `glyphs` skipped → {glyph | glyphs, layer, name, skipped?: [{glyph, reason}] (with `glyphs`)}",
             has_doc,
             rename
         )
@@ -101,7 +102,12 @@ pub fn specs() -> Vec<CommandSpec> {
 }
 
 fn is_backup(l: &Layer) -> bool {
-    !l.is_master_layer() && l.info.attrs.is_empty()
+    l.is_version()
+}
+
+/// The time of the session's clock as a version is dated.
+fn kept_now(s: &Session) -> Option<String> {
+    s.clock.as_ref().and_then(|clock| clock()).and_then(crate::clock::last_change_text)
 }
 
 /// `glyphs`, all existing, not empty.
@@ -114,7 +120,7 @@ fn glyph_list(p: &Params, font: &Font) -> Result<Vec<String>> {
 }
 
 /// A layer name: not blank, at most [`MAX_LAYER_NAME`] bytes, no control characters.
-fn layer_name(p: &Params, key: &str) -> Result<Option<String>> {
+pub(super) fn layer_name(p: &Params, key: &str) -> Result<Option<String>> {
     let Some(name) = p.opt_str(key)? else { return Ok(None) };
     if name.trim().is_empty() {
         return Err(p.bad(format!("`{key}` is empty")));
@@ -256,6 +262,7 @@ fn add_backup_layer(s: &mut Session, p: &Value) -> Result<Value> {
     let name = layer_name(&p, "name")?;
     let id = fresh_id(&p, font, &glyphs, from.as_deref().unwrap_or(&master))?;
     let data = s.glyph_data()?;
+    let now = kept_now(s);
     let named = s.edit("New Backup Layer", |font| {
         let mut named = name.clone();
         let mut copies = Copies::new(font, font, &data);
@@ -278,6 +285,8 @@ fn add_backup_layer(s: &mut Session, p: &Value) -> Result<Value> {
             named.get_or_insert_with(|| own.clone());
             layer.info.name = Some(own);
             layer.info.attrs = LayerAttrs::default();
+            layer.forget_role();
+            layer.set_own_text(KEPT, now.as_deref());
             set_inactive(&mut layer, false);
             layer.info.visible = false;
             let at = g.layers.iter().rposition(|l| l.master == layer.master).map_or(g.layers.len(), |i| i + 1);
@@ -341,10 +350,19 @@ fn rename(s: &mut Session, p: &Value) -> Result<Value> {
     let (glyphs, skipped) = one_or_more(&p, s.font()?)?;
     let id = p.str("layer")?.to_string();
     let name = layer_name(&p, "name")?.ok_or_else(|| p.bad("`name` is required"))?;
+    let behind = match p.opt_str("side")? {
+        None => false,
+        Some("background") => true,
+        Some(side) => return Err(p.bad(format!("`side` must be \"background\", got \"{side}\""))),
+    };
     s.edit("Rename Layer", |font| {
         for glyph in &glyphs {
             let mut g = font.glyph_mut(glyph)?;
             let layer = g.layers.iter_mut().find(|l| l.id == id).ok_or_else(|| no_layer(&p, glyph, &id))?;
+            if behind {
+                layer.set_own_text(BACKGROUND_NAME, Some(&name));
+                continue;
+            }
             if layer.is_master_layer() {
                 return Err(p.bad("a master layer carries its master's name: rename the master in Font Info"));
             }
@@ -405,6 +423,7 @@ fn use_as_master(s: &mut Session, p: &Value) -> Result<Value> {
     let name = layer_name(&p, "name")?;
     let backup = fresh_id(&p, font, &glyphs, &id)?;
     let data = s.glyph_data()?;
+    let now = kept_now(s);
     // The backup's hints and guides come with its drawing, so they are on their nodes as they are.
     let kept_any = s.edit_told("Use as Master", |font, told| {
         let mut kept_any = false;
@@ -421,6 +440,7 @@ fn use_as_master(s: &mut Session, p: &Value) -> Result<Value> {
             let mut restored = chosen.clone();
             copies.place(glyph, [&chosen], &mut restored);
             restored.id = master.clone();
+            restored.forget_role();
             // The nodes of each layer are counted by themselves: which one is which of the master's is found by where they are.
             restored.forget_ids();
             told.done.put_back(glyph, &master);
@@ -430,6 +450,7 @@ fn use_as_master(s: &mut Session, p: &Value) -> Result<Value> {
                     // The layer's role (a smart glyph's poles, colour settings, whether it is left out of interpolation)
                     // belongs to the master layer; a backup has none.
                     restored.info.attrs = old.info.attrs.clone();
+                    restored.set_own_text(SHAPE_NAME, old.own_text(SHAPE_NAME));
                     set_inactive(&mut restored, is_inactive(&old));
                     restored.info.visible = old.info.visible;
                     let mut kept = old.clone();
@@ -437,6 +458,8 @@ fn use_as_master(s: &mut Session, p: &Value) -> Result<Value> {
                     kept.id = backup.clone();
                     kept.info.name = Some(name.clone().unwrap_or_else(|| version_name(&g, &master)));
                     kept.info.attrs = LayerAttrs::default();
+                    kept.forget_role();
+                    kept.set_own_text(KEPT, now.as_deref());
                     set_inactive(&mut kept, false);
                     kept.info.visible = false;
                     if let Some(mi) = mi

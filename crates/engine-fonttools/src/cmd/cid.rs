@@ -542,7 +542,7 @@ fn insert_subfont(s: &mut Session, p: &Params, mut state: CidFont) -> Result<Val
         let before = g.unicodes.len();
         g.unicodes.retain(|cp| used.insert(*cp));
         dropped += before - g.unicodes.len();
-        g.layers.retain(|l| masters.contains_key(&l.master));
+        g.remove_masters(|master| !masters.contains_key(master), incoming.masters.first().map(|m| m.id.as_str()));
         for l in &mut g.layers {
             if let Some(m) = masters.get(&l.master) {
                 if l.id == l.master {

@@ -688,7 +688,8 @@ fn copy_layers(font: &mut Font, data: &GlyphData, original: &str, copy: &str) ->
             continue;
         }
         let Some(mut g) = font.glyphs.get_mut_at(gi) else { continue };
-        let tied: Vec<Layer> = g.layers.iter().filter(|l| l.master == original).cloned().collect();
+        // A background of all masters lies behind the copy as it is.
+        let tied: Vec<Layer> = g.layers.iter().filter(|l| l.master == original && !l.is_for_all_masters()).cloned().collect();
         for of in &tied {
             let mut l = of.clone();
             copies.place(&g.name, [of], &mut l);
@@ -779,13 +780,14 @@ fn remove(s: &mut Session, p: &Value) -> Result<Value> {
         let hints = HintLists::of(font);
         glyphcraft_io_ufo::designspace::release_masters(font, &ids);
         Arc::make_mut(&mut font.masters).retain(|m| !ids.contains(&m.id));
+        let heir = font.masters.first().map(|m| m.id.clone());
         for gi in 0..font.glyphs.len() {
             let has = font.glyphs.as_arcs().get(gi).is_some_and(|g| g.layers.iter().any(|l| ids.contains(&l.master)));
             if !has {
                 continue;
             }
             if let Some(mut g) = font.glyphs.get_mut_at(gi) {
-                g.layers.retain(|l| !ids.contains(&l.master));
+                g.remove_masters(|master| ids.contains(master), heir.as_deref());
             }
         }
         let k = &font.kerning;

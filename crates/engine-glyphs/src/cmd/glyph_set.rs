@@ -916,7 +916,9 @@ fn map_layers(glyph: &Glyph, map: &HashMap<String, String>, font: &Font, fill: O
     let mut aside = false;
     let mut layers = Vec::with_capacity(glyph.layers.len());
     for l in &glyph.layers {
-        let Some(t) = map.get(&l.master) else { continue };
+        // A background of all masters needs none in particular.
+        let any = || glyph.layers.iter().filter(|_| l.is_for_all_masters()).find_map(|other| map.get(&other.master));
+        let Some(t) = map.get(&l.master).or_else(any) else { continue };
         let mut l = l.clone();
         if l.is_master_layer() {
             l.id = t.clone();

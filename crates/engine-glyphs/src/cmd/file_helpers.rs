@@ -183,7 +183,7 @@ enum Revert {
 /// each master added since, the one `current` has or, for a deleted glyph, an empty one. A glyph locked in `font` stays so.
 fn restored(font: &Font, saved: &Font, old: &Glyph, current: Option<&Glyph>) -> Glyph {
     let mut glyph = old.clone();
-    glyph.layers.retain(|l| font.master(&l.master).is_ok());
+    glyph.remove_masters(|master| font.master(master).is_err(), font.masters.first().map(|m| m.id.as_str()));
     match current {
         Some(current) => {
             glyph.info.locked |= current.info.locked;

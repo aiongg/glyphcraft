@@ -18,6 +18,7 @@ use glyphcraft_interp::labels::{bracket_label, layer_title, partly_overlap, spec
 use glyphcraft_interp::marks::put_back;
 use glyphcraft_interp::sources::set_inactive;
 use glyphcraft_interp::{Designspace, GlyphSources, InterpOptions, Location, ModelKind, RangeSet, Source};
+use glyphcraft_model::backgrounds::SHAPE_NAME;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::guide_follow::BothGuides;
 use glyphcraft_model::link::with_linked_metrics;
@@ -700,6 +701,7 @@ fn clear_alternate(s: &mut Session, value: &Value) -> Result<Value> {
     }
     let rows = edit_attrs(s, &p, "Remove Alternate Status", changes, |layer| {
         lose_status(layer, |attrs| attrs.axis_rules.clear());
+        layer.set_own_text(SHAPE_NAME, None);
     })?;
     Ok(special_reply(rows, None))
 }
