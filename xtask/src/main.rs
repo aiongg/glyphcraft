@@ -9,6 +9,7 @@ mod cli_options;
 mod codecs;
 mod commands_doc;
 mod corpus;
+mod dialogs;
 mod glyphdata;
 mod glyphdata_check;
 mod glyphsets;
@@ -224,7 +225,8 @@ fn cmd_layers() -> Result<(), String> {
             c.deps.iter().filter(|d| d.workspace).map(|d| format!("{}{}", layers::short_name(&d.name), d.kind.suffix())).collect();
         println!("{:<24} {:<12} {}", c.name, layers::describe(layers::classify(&c.name)), deps.join(", "));
     }
-    let violations = layers::check(&crates);
+    let mut violations: Vec<String> = layers::check(&crates).iter().map(ToString::to_string).collect();
+    violations.extend(dialogs::check(&root())?);
     println!();
     if violations.is_empty() {
         println!("layers: {} crates, no violations", crates.len());
