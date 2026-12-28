@@ -41,6 +41,11 @@ glyphcraft --language-file de=/abs/glyphcraft.tsv # try a translation without a 
 and `CRAFT_FONTS_REQUIRED=1` make a missing checkout an error. Settings › General › Language
 chooses the language. How to write a text that can be translated: [`ui.md`](ui.md) › Words.
 
+### The face of the window
+
+The window is written in Source Sans 3, Regular and Semibold, from craft-fonts. A build without `CRAFT_FONTS_DIR` warns
+and is written in craft's own face, Inter: `CRAFT_FONTS_DIR=/abs/craft-fonts cargo app` (`crates/shell/build.rs`).
+
 ### Faces of other scripts
 
 The font the window is drawn with has Latin, Greek and Cyrillic. A build with `CRAFT_FONTS_DIR` embeds faces for the other

@@ -59,6 +59,10 @@ The licence text of each bundled third-party file sits next to it, and the file 
   kMandarin, kTGHZ2013, kCantonese, kJapaneseOn, kJapaneseKun and kHangul. Tones are left out. Unicode License v3,
   Copyright (c) 1991-2026 Unicode, Inc. (LICENSE-Unicode.txt).
 
+  A release embeds the interface face Source Sans 3 (Regular, Semibold), Copyright 2010-2022 Adobe (http://www.adobe.com/),
+  with Reserved Font Name 'Source', from https://github.com/storytold/craft-fonts at the commit in craft-fonts.rev.
+  SIL Open Font License 1.1 (crates/shell/licenses/OFL-Source-Sans-3.txt).
+
   A release embeds the interface faces Noto Sans Arabic, Noto Sans Devanagari and Noto Sans Hebrew, Copyright 2022
   The Noto Project Authors, from https://github.com/storytold/craft-fonts at the commit in craft-fonts.rev.
   SIL Open Font License 1.1 (crates/ui/licenses/OFL-Noto.txt). It also embeds interface faces for Japanese (BIZ UDPGothic,

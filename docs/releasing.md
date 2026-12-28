@@ -134,8 +134,8 @@ Known not to be in the list:
 - names of copyright holders that stand only in source comments, in packages whose licence text is in the list
   (for example `ring`, `moxcms` and `kurbo`)
 
-The licences of the interface faces that a release embeds from craft-fonts are in `crates/ui/licenses`, and the list
-has them in every build, also in one without the faces.
+The licences of the interface faces that a release embeds from craft-fonts are in `crates/ui/licenses` and
+`crates/shell/licenses`, and the list has them in every build, also in one without the faces.
 
 ## Fonts and translations from other repositories
 
@@ -148,7 +148,7 @@ stops when one is missing. The commits are in:
   a test in `packaging/licenses` fails when they differ
 
 A package made by hand has neither unless `CRAFT_FONTS_DIR` and `CRAFT_I18N_DIR` name the checkouts. It then
-leaves every script but Latin, Greek and Cyrillic to the system's fonts and shows the shared texts in English.
+is written in craft's own face, leaves every script but Latin, Greek and Cyrillic to the system's fonts and shows the shared texts in English.
 `CRAFT_FONTS_REQUIRED=1` and `CRAFT_I18N_REQUIRED=1` make a missing checkout an error. Every build needs a C++
 compiler, which cuts the faces and leaves nothing in the program.
 

@@ -16,7 +16,7 @@ use std::sync::{Arc, OnceLock, PoisonError};
 use craft::host::Wake;
 use craft::platform::open::{FileIntake, OsRequests, listen};
 use craft::ui::InstallSpec;
-use craft::ui::fonts::{I18nScripts, UiFonts};
+use craft::ui::fonts::{Family, FontRef, I18nScripts, SEMIBOLD, UiFonts};
 use craft::ui::runtime::env::SystemReader;
 use craft::ui::runtime::frame::request_repaint_after;
 use craft::ui::runtime::motion;
@@ -54,10 +54,11 @@ pub trait WindowApp: ShellApp {
 }
 
 /// Opens the root window with `icon` and runs `make`'s app until it closes, as craft's `app::run` does, with the
-/// connected monitors known. `make` gets the adapter the window draws with, `None` when the renderer reports none.
+/// connected monitors known. The interface is written in `faces`, regular and semibold, or in the suite's face. `make` gets the adapter the window draws with, `None` when the renderer reports none.
 pub fn run<A: WindowApp + 'static>(
     mut spec: AppSpec,
     icon: Option<egui::IconData>,
+    faces: Option<[egui::FontData; 2]>,
     make: impl FnOnce(&Context, Option<Adapter>) -> A + 'static,
 ) -> eframe::Result {
     if let Some(icon) = icon {
@@ -71,7 +72,7 @@ pub fn run<A: WindowApp + 'static>(
     let title = spec.app_id.clone();
     // Before the event loop starts, so that the request that launched the app is caught.
     let requests = Requests::listen();
-    eframe::run_native(&title, options, Box::new(create(spec, requests, make)))
+    eframe::run_native(&title, options, Box::new(create(spec, requests, faces, make)))
 }
 
 /// What the system asks of the running app. A request that arrives before the window exists is taken in its first frame.
@@ -135,6 +136,7 @@ impl<A: WindowApp> eframe::App for Driver<A> {
 fn create<A: WindowApp + 'static>(
     spec: AppSpec,
     requests: Requests,
+    faces: Option<[egui::FontData; 2]>,
     make: impl FnOnce(&Context, Option<Adapter>) -> A + 'static,
 ) -> impl FnOnce(&eframe::CreationContext<'_>) -> Result<Box<dyn eframe::App>, Box<dyn Error + Send + Sync>> {
     move |cc| {
@@ -157,7 +159,13 @@ fn create<A: WindowApp + 'static>(
         }
         install = install.open_links(craft::platform::open::open_external);
         // The suite's interface face; an app that installs its own fonts in `make` replaces it.
-        let fonts = UiFonts::new(&I18nScripts);
+        let mut fonts = UiFonts::new(&I18nScripts);
+        if let Some([regular, semibold]) = faces {
+            fonts = fonts
+                .app_face("ui", regular, &[FontRef::proportional()])
+                .app_face("ui-semibold", semibold, &[FontRef::named(SEMIBOLD)])
+                .family(Family::named(SEMIBOLD).weight(600));
+        }
         // Plugins see the input in the order they were added, and the runtime takes the keys out of it.
         cc.egui_ctx.add_plugin(KeyGate::default());
         cc.egui_ctx.add_plugin(WindowHints::default());

@@ -35,6 +35,7 @@ mod control;
 mod crash;
 mod dialog;
 mod dock;
+mod faces;
 mod faults;
 mod files;
 mod folder;

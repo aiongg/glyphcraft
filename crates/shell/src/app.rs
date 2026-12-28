@@ -84,7 +84,7 @@ pub fn run(mut options: Options, registry: Registry) -> Result<(), String> {
     let (kept, workspaces, view) = Kept::open(folder.as_deref());
     spec = spec.placement(kept.places());
     let kept = Before { folder, kept, workspaces, view };
-    craft_ext::ui::shell::app::run(spec, options.icon.take(), move |ctx, _| {
+    craft_ext::ui::shell::app::run(spec, options.icon.take(), crate::faces::faces(), move |ctx, _| {
         App::open(ctx, options, registry, Windows::new(rootless, size.into()), kept)
     })
     .map_err(|e| e.to_string())
