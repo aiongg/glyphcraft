@@ -113,6 +113,13 @@ pub fn pass_on(ui: &Ui) {
     ui.data_mut(|data| data.insert_temp(passed(), Some(key)));
 }
 
+/// Leaves a Return to the dialog that a field took itself, such as one of several lines.
+pub fn pass_return(ui: &Ui) {
+    if fresh(ui) {
+        ui.data_mut(|data| data.insert_temp(passed(), Some(Key::Enter)));
+    }
+}
+
 /// The key a block passed on since the last call. The frame of the dialogs answers it.
 pub fn passed_on(ctx: &Context) -> Option<Key> {
     ctx.data_mut(|data| data.remove_temp::<Option<Key>>(passed())).flatten()

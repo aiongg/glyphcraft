@@ -7,13 +7,14 @@ use craft::behavior::Mixed;
 use craft::ui::contract::{Bind, Entry, FieldLayout, GlyphLabel, LabelKind, Props as _, Show as _, ShowContainer as _, SideLabel, Sizing};
 use craft::ui::form::Field;
 use craft::ui::pickers::ComboBox;
-use craft::ui::primitives::{ColorRange, IconSpec, RangeInk};
+use craft::ui::primitives::{ColorRange, IconSpec, RangeInk, SubmitKey};
 use craft::ui::runtime::focus::{self, FocusTarget};
 use craft::ui::text::{NumberField, TextField};
 use craft_ext::ui::text::{text_focused, text_widget};
 use egui::text::{CCursor, CCursorRange};
 use egui::text_edit::TextEditState;
 use egui::{Align, Id, Key, Layout, Rect, Response, Ui, vec2};
+use glyphcraft_kit::dialog::pass_return;
 use glyphcraft_kit::{icons, size};
 
 /// What stands in a field whose masters or exports have different values.
@@ -280,6 +281,17 @@ pub fn page(ui: &mut Ui, name: &str, words: &mut String, gray: &str, most: usize
     let lines = lines.max(1);
     let field = live(name, words, gray, most).lines(lines).max_lines(lines);
     room(ui, width, page_height(lines), |ui| field.show(ui));
+}
+
+/// The same as [`typing`] for a text of `lines` lines in which Return stays with the dialog; ⇧Return begins a new line.
+pub fn typing_lines(ui: &mut Ui, name: &str, words: &mut String, gray: &str, lines: usize, cursor: &Cursor, width: f32) {
+    let lines = lines.max(1);
+    let field = live(name, words, gray, MOST).lines(lines).max_lines(lines).submits().submit_key(SubmitKey::Enter);
+    let out = room(ui, width, page_height(lines), |ui| field.show(ui));
+    grant(ui, cursor, &out.response);
+    if out.submitted {
+        pass_return(ui);
+    }
 }
 
 /// The height of [`page`].

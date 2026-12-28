@@ -162,8 +162,17 @@ default leaves the other dialogs as they are:
 - `PickList`: rows to tick, or to take `one`; `searched`, with `tabs`, headings and a count at the end (`71/77`, ✓). A `Fill` puts
   something `beside` the list, or a `picture` in the place of the names. `head` is the name above what stands beside it.
 - `GlyphStrip`: letters side by side, black in the font, gray missing. `show` has small ones that scroll in the room there is,
-  `show_large` three lines of the font's own drawings. Only those that are seen are drawn.
+  `show_large` three lines of the font's own drawings, for a question about these glyphs. Only those that are seen are drawn.
+- `GlyphRows`: glyphs one under the other: picture, name, code and what becomes of each, with its parts or a `Remark`, red for one
+  that can't be. `also` offers others under them.
+- `CellGrid`: letters in cells to click, each in or left out, under a heading for each `GlyphState`. It keeps what is left out.
+- `Changes`: old and new names side by side, with the reason in red where one can't be.
+- `BuiltFrom`: a letter as it is drawn, an arrow, and the parts it is built from, each in a box.
 - `GlyphState`: a letter in a box for *From components*, a dashed box for *Empty*, ✓ for *In the font*; `count` with a number.
+- `headline`: the name of what a dialog is about, and how much of it there is at the end of the line, or ✓.
+
+What shows glyphs of a font gets a `Drawn`: the font or a copy of it on which something was tried, and the master. Lists on paper
+scroll with the arrows, Page, Home and End when they go on.
 
 A block that takes the arrows itself has the focus of egui, and craft gives such a one Return and Esc too. It calls
 `glyphcraft_kit::dialog::pass_on`, and the frame does what the dialog does with these keys.
