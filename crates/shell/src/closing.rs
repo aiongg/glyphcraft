@@ -1,5 +1,8 @@
 //! 23.5.7 Unsaved changes, and 23.5.9 Revert: what is asked before work is lost. One question for each font. The answers are followed only when the last one is given, so Cancel keeps every font as it is.
 
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use craft::i18n::{DateTime, TimeZone};
 use craft::keymap::{Chord, Key, Mods};
 use craft::quit::{CloseAnswer, CloseGuard, CloseScope, GuardStep};
 use craft::ui::runtime::keys;
@@ -7,7 +10,7 @@ use egui::{Id, Ui, ViewportCommand, ViewportId};
 use glyphcraft_kit::controls;
 use glyphcraft_kit::dialog::{Button, Dialog, Given, QUESTION, Role};
 use glyphcraft_kit::engine::DocState;
-use glyphcraft_kit::json;
+use glyphcraft_kit::{Asked, json};
 
 use crate::app::App;
 use crate::asking::{dialog, paragraph};
@@ -34,6 +37,10 @@ pub struct Closing {
     for_all: bool,
     /// A font is being saved; a file window or a question about it may be open.
     saving: bool,
+    /// What stands in the question about Revert.
+    body: Option<Box<dyn Asked>>,
+    /// When the font to revert to was saved.
+    saved: Option<String>,
 }
 
 impl App {
@@ -62,8 +69,11 @@ impl App {
         let fonts = self.session.documents().iter().filter(|doc| doc.modified() && only.is_none_or(|only| only == doc.id));
         let modified: Vec<u64> = fonts.map(|doc| doc.id).collect();
         let step = modified.first().map_or(GuardStep::Finished, |id| GuardStep::Ask(*id));
-        self.closing =
-            Some(Closing { guard: CloseGuard::new(scope, modified), then, window: self.window.id, reason: None, for_all: false, saving: false });
+        let reverts = matches!(then, Then::Revert(_));
+        let body = self.registry.asked.filter(|_| reverts).map(|make| make(&json!({ "kind": "revert" })));
+        let saved = modified.first().filter(|_| reverts).and_then(|font| self.doc_of(*font)).and_then(saved_at);
+        let guard = CloseGuard::new(scope, modified);
+        self.closing = Some(Closing { guard, then, window: self.window.id, reason: None, for_all: false, saving: false, body, saved });
         self.follow(step);
     }
 
@@ -184,20 +194,26 @@ impl App {
 /// Shows the question that is open.
 pub fn show(ui: &mut Ui, app: &mut App) {
     let Some(name) = app.asked_about() else { return };
-    let Some(closing) = app.closing.as_mut().filter(|closing| closing.window == app.window.id) else { return };
+    let Some(mut closing) = app.closing.take_if(|closing| closing.window == app.window.id) else { return };
     let reverts = closing.guard.scope() == CloseScope::Revert;
     let left = if reverts { 1 } else { closing.guard.remaining() };
     let (asked, answers): (Dialog, &[CloseAnswer]) = if reverts {
-        let buttons = vec![Button::new("Revert", Role::Loses), Button::action("Cancel")];
-        let title = format!("Revert “{name}” to the last save?");
+        let buttons = vec![Button::new("Revert", Role::Loses), Button::action("Keep")];
+        let title = match &closing.saved {
+            Some(at) => format!("Revert to {at}?"),
+            None => format!("Revert “{name}” to the last save?"),
+        };
         (Dialog::question("revert", title, QUESTION, buttons), &[CloseAnswer::DontSave, CloseAnswer::Cancel])
     } else {
         let buttons = vec![Button::new("Don’t Save", Role::Loses), Button::cancel(), Button::action("Save")];
         let title = format!("Save “{name}”?");
         (Dialog::question("unsaved", title, QUESTION, buttons), &[CloseAnswer::DontSave, CloseAnswer::Cancel, CloseAnswer::Save])
     };
-    let (reason, for_all) = (closing.reason.as_deref(), &mut closing.for_all);
+    let (reason, for_all, body) = (closing.reason.as_deref(), &mut closing.for_all, &mut closing.body);
     let given = dialog(ui, &asked, |ui| {
+        if let Some(body) = body {
+            app.with_cx(|cx| body.show(ui, cx));
+        }
         if let Some(reason) = reason {
             paragraph(ui, reason);
         }
@@ -212,10 +228,38 @@ pub fn show(ui: &mut Ui, app: &mut App) {
         Given::Closed => Some(CloseAnswer::Cancel),
         Given::Nothing => Some(CloseAnswer::DontSave).filter(|_| !reverts && dont_save(ui)),
     };
+    let closing = app.closing.insert(closing);
     let Some(answer) = answer else { return };
     let step =
         if closing.for_all && left > 1 && answer != CloseAnswer::Cancel { closing.guard.answer_all(answer) } else { closing.guard.answer(answer) };
     app.follow(step);
+}
+
+/// When the files of a font were last written, as `14:32`, with the day when that isn't today.
+fn saved_at(doc: &DocState) -> Option<String> {
+    // A save may rewrite one file deep in a folder, which leaves the date of the folder as it was.
+    let mut left = doc.stamped_files();
+    let mut written: Option<SystemTime> = None;
+    while let Some(path) = left.pop() {
+        let Ok(found) = std::fs::metadata(&path) else { continue };
+        if found.is_dir() {
+            let inside = std::fs::read_dir(&path).into_iter().flatten().filter_map(Result::ok);
+            left.extend(inside.filter(|entry| entry.file_type().is_ok_and(|kind| !kind.is_symlink())).map(|entry| entry.path()));
+        } else {
+            written = written.max(found.modified().ok());
+        }
+    }
+    let written = written?;
+    let local = |time: SystemTime| {
+        let seconds = time.duration_since(UNIX_EPOCH).ok()?.as_secs();
+        Some(DateTime::from_unix(i64::try_from(seconds).ok()?, TimeZone::Local))
+    };
+    let (at, now) = (local(written)?, local(SystemTime::now())?);
+    let clock = format!("{:02}:{:02}", at.hour, at.minute);
+    if (at.date.year, at.date.month, at.date.day) == (now.date.year, now.date.month, now.date.day) {
+        return Some(clock);
+    }
+    Some(format!("{:04}-{:02}-{:02} {clock}", at.date.year, at.date.month, at.date.day))
 }
 
 /// Whether ⌘D was pressed, the key of *Don’t Save* in every app of a Mac.

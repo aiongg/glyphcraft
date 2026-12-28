@@ -29,6 +29,8 @@ pub enum Role {
     Action,
     /// Loses something: red, at the left, away from the others.
     Loses,
+    /// At the left, away from the others, and loses nothing.
+    Aside,
 }
 
 /// A button at the foot.

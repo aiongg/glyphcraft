@@ -38,6 +38,11 @@ pub struct SignedRow {
 
 /// Shows them, as high as they are up to the room there is.
 pub fn signed_rows(ui: &mut Ui, rows: &[SignedRow], height: f32) {
+    signed_rows_told(ui, rows, &[], height);
+}
+
+/// The same, with what the pointer finds out over each row.
+pub fn signed_rows_told(ui: &mut Ui, rows: &[SignedRow], told: &[String], height: f32) {
     let look = Look::of(ui);
     let font = FontId::proportional(size::WORDS);
     let before = gap::M + size::ICON + gap::M;
@@ -72,6 +77,9 @@ pub fn signed_rows(ui: &mut Ui, rows: &[SignedRow], height: f32) {
             }
             let read = ui.interact(place, ui.scope_id().with(("signed row", at)), Sense::hover());
             read.widget_info(|| WidgetInfo::labeled(egui::Role::Label, true, format!("{said}: {} {}", row.words, row.note)));
+            if let Some(told) = told.get(at).filter(|told| !told.is_empty()) {
+                read.on_hover_text(told);
+            }
         }
     });
 }

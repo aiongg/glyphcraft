@@ -13,6 +13,9 @@ mod spacing;
 
 use glyphcraft_kit::{PartDef, RowDef};
 
+/// What stands in the questions about files that the shell asks by itself.
+pub use files::asked::asked;
+
 /// The content of the question about a file with several fonts (23.5.4).
 pub use files::fonts::in_file as fonts_in_file;
 /// Reads the last filter and the steps kept under a name when the app starts.
@@ -54,7 +57,7 @@ pub const PARTS: &[PartDef] = &[
     PartDef::new("23.5.1", || Box::new(files::languages::Languages::default())),
     PartDef::new("23.5.5", || Box::new(files::lost::Lost::default())),
     PartDef::new("23.5.8", || Box::new(files::versions::Versions::default())),
-    PartDef::new("23.5.10", || Box::new(files::drawings::NoGlyph)),
+    PartDef::new("23.5.10", || Box::new(files::drawings::NoGlyph::default())),
     PartDef::new("23.5.11", || Box::new(files::metrics::Metrics::default())),
     PartDef::new("23.7.3", || Box::new(app::version::NewVersion::default())),
     PartDef::new("23.7.8", || Box::new(app::about::About::default())),

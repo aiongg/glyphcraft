@@ -33,6 +33,7 @@ pub struct CellGrid {
     reveal: bool,
     drawn: bool,
     fitted: bool,
+    still: bool,
 }
 
 struct Line {
@@ -66,6 +67,11 @@ impl CellGrid {
     /// It is only as high as its cells while they are few.
     pub fn fitted(self) -> CellGrid {
         CellGrid { fitted: true, ..self }
+    }
+
+    /// The cells are only shown: none can be left out.
+    pub fn still(self) -> CellGrid {
+        CellGrid { still: true, ..self }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -142,7 +148,9 @@ impl CellGrid {
             let line = lines.get(at)?;
             Some(Rangef::new(heading.unwrap_or(line).top - gap::XS, line.top + size::CELL + gap::XS))
         });
-        let paper = Paper { name: "cells", height, total, step: None, reveal, ..Paper::default() };
+        // While none can be left out, the arrows only scroll.
+        let step = self.still.then_some(size::CELL);
+        let paper = Paper { name: "cells", height, total, step, reveal, ..Paper::default() };
         if fresh(ui) {
             self.reveal = false;
         }
@@ -173,7 +181,7 @@ impl CellGrid {
                 }
             }
         });
-        if !fresh(ui) {
+        if self.still || !fresh(ui) {
             return;
         }
         if let Some(at) = clicked {
@@ -254,11 +262,14 @@ impl CellGrid {
         let Some(cell) = self.cells.get(at) else { return false };
         let look = Look::of(ui);
         let on = !self.out.contains(&at);
-        let response = ui.interact(place, id.with(at), Sense::CLICK);
-        response.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, on, &cell.name));
+        let response = ui.interact(place, id.with(at), if self.still { Sense::HOVER } else { Sense::CLICK });
+        response.widget_info(|| match self.still {
+            true => WidgetInfo::labeled(Role::Image, true, &cell.name),
+            false => WidgetInfo::selected(Role::CheckBox, true, on, &cell.name),
+        });
         if on {
             ui.painter().rect_filled(place, size::RADIUS, look.chosen);
-        } else if response.hovered() {
+        } else if response.hovered() && !self.still {
             ui.painter().rect_filled(place, size::RADIUS, look.hover);
         }
         let picture = Rect::from_min_size(pos2(place.left(), place.top() + gap::XS), vec2(place.width(), place.height() * 0.6));

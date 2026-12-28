@@ -70,6 +70,7 @@ pub mod sample_word;
 pub mod shape_menu;
 pub mod side_list;
 pub mod styled;
+pub mod unsaved;
 
 pub use asked::{Answer, Asked};
 pub use beside::Beside;
