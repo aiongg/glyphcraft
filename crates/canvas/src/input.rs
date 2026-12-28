@@ -2,6 +2,7 @@
 
 use egui::{CursorIcon, Event, Key, PointerButton, Pos2, Rect, Response, Ui};
 use glyphcraft_kit::controls::{escape, fresh};
+use glyphcraft_kit::state::Drawing;
 use glyphcraft_kit::{Caret, Fit, Front, Place, Tool, json};
 
 use crate::hand::{self, Held};
@@ -204,14 +205,20 @@ fn keys(ui: &Ui, page: &Page<'_>, busy: bool) {
                 }
             });
         } else {
-            cx.desk(|desk, stand| {
+            // A background that is a layer of its own, too: there is no other side to turn to.
+            let apart = crate::editing::background(cx);
+            cx.desk(move |desk, stand| {
                 if let Front::Tab(id) = stand.front
                     && let Some(tab) = desk.tab_mut(id)
                     && !tab.go_out()
                     && tab.open_letter().is_some()
                 {
-                    // The tools let go of a picture and of a width point, too.
-                    stand.wish = Some("edit.deselect-all");
+                    if apart {
+                        tab.open_drawing(Drawing::default());
+                    } else {
+                        // The tools let go of a picture and of a width point, too.
+                        stand.wish = Some("edit.deselect-all");
+                    }
                 }
             });
         }
