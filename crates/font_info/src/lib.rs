@@ -11,6 +11,7 @@ mod code;
 mod colors;
 mod dimensions;
 mod entries;
+mod examples;
 mod exports;
 mod features;
 mod filters;

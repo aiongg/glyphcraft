@@ -5,9 +5,10 @@ use std::ops::Range;
 use craft::ui::contract::{Bind, Props as _, Show as _, Sizing};
 use craft::ui::text::TextField;
 use craft_ext::ui::text::{Highlight, HighlightText as _};
-use egui::{FontId, Ui};
-use glyphcraft_kit::{Cx, Look, json, size};
+use egui::{FontId, Ui, UiBuilder};
+use glyphcraft_kit::{Cx, Look, gap, json, size};
 
+use crate::page::AROUND;
 use crate::sheet::Hand;
 
 /// The longest note, in bytes, that is colored, and the most colored pieces of one.
@@ -29,6 +30,9 @@ pub struct Notes {
 impl Notes {
     pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand) {
         let Some(font) = cx.font() else { return };
+        // The field alone, with the room of a page around it.
+        let room = ui.available_rect_before_wrap().shrink(AROUND - gap::M);
+        let ui = &mut ui.new_child(UiBuilder::new().id_salt("notes").max_rect(room));
         let line = ui.fonts_mut(|fonts| fonts.row_height(&FontId::proportional(size::WORDS))).ceil().max(1.0);
         let lines = ((ui.available_height() - EDGE) / line).floor().max(4.0) as usize;
         let out = TextField::new("Font Note", Bind::given(font.note.clone()))
