@@ -1,11 +1,15 @@
 //! The word that shows what a style looks like, put together from what `font.glyphOutlines` answers.
 
+use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::Arc;
 
-use glyphcraft_kit::Value;
+use egui::Ui;
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::letters::BezPath;
+use glyphcraft_kit::{Cx, Value, json};
 
+use crate::asked::Asked;
 use crate::blocks::Sample;
 
 /// The word that is set, and the most letters set of a font that lacks it.
@@ -34,4 +38,49 @@ pub fn read(names: &[String], em: u16, answer: &Value) -> Sample {
         word.width += width.max(0.0);
     }
     word
+}
+
+/// The most names that are set in their styles at once.
+const MOST_WORDS: usize = 200;
+
+/// Names, each set in its own style.
+#[derive(Default)]
+pub struct StyleWords {
+    words: HashMap<String, Word>,
+}
+
+#[derive(Default)]
+struct Word {
+    asked: Asked,
+    from: Option<Rc<Value>>,
+    word: Option<Sample>,
+}
+
+impl StyleWords {
+    /// Has the word of `name` read in the style at `location`, the design coordinates by axis tag. `key` tells it from the
+    /// others.
+    pub fn ask(&mut self, ui: &Ui, cx: &Cx<'_>, font: &Font, key: &str, name: &str, location: &Value) {
+        if self.words.len() >= MOST_WORDS && !self.words.contains_key(key) {
+            return;
+        }
+        // A name whose letters the font lacks stays in the letters of the window.
+        let letters = name.chars().filter(|letter| !letter.is_whitespace());
+        if !letters.clone().all(|letter| font.encoded_glyph(u32::from(letter)).is_some()) || letters.count() == 0 {
+            self.words.remove(key);
+            return;
+        }
+        let glyphs: Vec<String> =
+            name.chars().filter_map(|letter| font.encoded_glyph(u32::from(letter))).map(|glyph| glyph.name.to_string()).collect();
+        let own = self.words.entry(key.to_owned()).or_default();
+        let Some(answer) = own.asked.get(ui, cx, "font.glyphOutlines", &json!({ "glyphs": glyphs, "location": location })) else { return };
+        if !own.from.as_ref().is_some_and(|from| Rc::ptr_eq(from, &answer.value)) {
+            let word = read(&glyphs, font.units_per_em, &answer);
+            own.word = word.letters.iter().any(|(_, path)| !path.elements().is_empty()).then_some(word);
+            own.from = Some(answer.value);
+        }
+    }
+
+    pub fn word(&self, key: &str) -> Option<&Sample> {
+        self.words.get(key)?.word.as_ref()
+    }
 }

@@ -397,9 +397,16 @@ impl FilterWindow {
                 let Some(letters) = self.about.as_ref().map(|about| about.letters.clone()) else { return };
                 self.give_up(cx);
                 self.remember();
+                let name = steps::name(&self.steps).to_owned();
+                let value = match self.steps.as_slice() {
+                    [one] => one.kind.fields().iter().find(|field| matches!(field.what, What::Number { .. }) && (field.shown)(one.kind, &one.values)),
+                    _ => None,
+                }
+                .and_then(|field| self.steps.first().map(|one| format!("{}", one.kind.number(&one.values, field.key))))
+                .unwrap_or_default();
                 let steps = self.steps.iter().map(|step| step.kind.command(&step.values));
                 let steps = steps.map(|(command, params)| json!({"command": command, "params": params})).collect();
-                at_export::open(cx, Handed { steps, letters });
+                at_export::open(cx, Handed { steps, letters, name, value });
                 self.left = true;
                 cx.close("23.1.1");
             }

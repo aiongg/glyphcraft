@@ -364,7 +364,7 @@ when = "v1"
 ref = "ours"
 fix = "Glyphs has only color labels, which you set and clear yourself."
 details = [
-  "The app marks glyphs *To Review* when it has placed something as a proposal: built characters, or the same change in other glyphs.",
+  "The app marks glyphs *To Review* when it has placed something as a proposal: built characters.",
   "You can mark any glyph yourself: *Glyph › To Review* and *Glyph › Reviewed*, also for several.",
   "*Reviewed* counts for the glyph with all its masters. It goes to the next glyph to review in the line, otherwise in the font.",
   "A small ring on the cell: to review. A reviewed glyph has no sign.",

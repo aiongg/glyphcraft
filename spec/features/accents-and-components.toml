@@ -317,7 +317,7 @@ id = "5.2.10"
 name = "Same change in other glyphs"
 what = "Correct a component once, and take the change to the others."
 how = ["Correct the component in one glyph", "Right-click it › *Same Change in Other Glyphs…* › *Change*"]
-when = "v1"
+when = "later"
 ref = "ours"
 fix = "In Glyphs, you repeat the change in each glyph."
 details = [
@@ -327,7 +327,7 @@ details = [
   "Glyphs marked *Reviewed* are not checked. Tick them if you want them too.",
   "Changed glyphs are marked *To Review*.",
   "The master you see, with ⌥ all masters. One Undo takes back everything.",
-  "Also a button in *Properties*. It is gray until something has changed.",
+  "The command `component.sameChange` does it today; no menu or panel offers it yet.",
 ]
 
 [[group]]
@@ -477,5 +477,4 @@ details = [
   "Components not yet drawn are added empty and shown pale.",
   "A character without known components: a message.",
   "What to draw first: Glyphs view › *Components*, in the order *Most Useful First*.",
-  "One correction for many: *Same Change in Other Glyphs…*.",
 ]
