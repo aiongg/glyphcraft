@@ -1,5 +1,6 @@
-//! Files dragged onto the page: a picture goes behind the letter it is dropped on, the shapes of a drawing are added to it,
-//! and several files go to the letters they are named after.
+//! Files dragged onto the page: a picture or a font goes behind the letter it is dropped on, the shapes of a drawing are
+//! added to it, and several pictures or drawings go to the letters they are named after. A font dropped anywhere else is
+//! opened.
 
 use std::path::{Path, PathBuf};
 
@@ -10,7 +11,6 @@ use crate::Page;
 use crate::plan::{Letter, Row};
 
 const DRAWINGS: [&str; 2] = ["svg", "eps"];
-const PICTURES: [&str; 7] = ["png", "jpg", "jpeg", "tif", "tiff", "psd", "pdf"];
 
 fn is(file: &Path, kinds: &[&str]) -> bool {
     file.extension().and_then(|kind| kind.to_str()).is_some_and(|kind| kinds.iter().any(|own| own.eq_ignore_ascii_case(kind)))
@@ -28,11 +28,33 @@ fn over(ui: &Ui, page: &Page<'_>) -> (bool, Option<Pos2>) {
     (at.is_none_or(|at| page.room.contains(at)), at)
 }
 
+/// The letter a font goes to: the one right under the pointer, so that a font dropped beside the letters is opened. Linux
+/// and macOS tell no place while files are dragged; then it is the open letter, as the frame shows.
+fn under<'a>(page: &'a Page<'_>, at: Option<Pos2>) -> Option<(&'a Row, &'a Letter)> {
+    let Some(at) = at else { return letter_at(page, None) };
+    let (x, y) = page.canvas(at);
+    page.plan.letter(page.plan.letter_at(x, y)?)
+}
+
+/// The glyph of a letter and the drawing a file goes to: on the open one, the drawing one works on.
+fn drawing_of(page: &Page<'_>, letter: &Letter) -> (String, String, String) {
+    let open = page.cx.tab().and_then(|tab| tab.open_place()) == Some(letter.at);
+    let worked = page.worked().filter(|_| open);
+    let (glyph, layer) = worked.map_or_else(|| (letter.glyph.clone(), letter.master.clone()), |worked| (worked.glyph, page.drawing(letter).0));
+    (glyph, layer, letter.master.clone())
+}
+
 /// The frame around the letter that would get the file.
 pub(crate) fn paint(ui: &Ui, page: &Page<'_>) {
-    let single = ui.input(|input| input.raw.hovered_files.len() == 1);
+    let hovered: Vec<PathBuf> = ui.input(|input| input.raw.hovered_files.iter().filter_map(|file| file.path.clone()).collect());
+    let count = ui.input(|input| input.raw.hovered_files.len());
     let (here, at) = over(ui, page);
-    let Some((row, letter)) = letter_at(page, at).filter(|_| single && here) else { return };
+    let fonts = !hovered.is_empty() && hovered.iter().any(|file| files_in::is_font(file));
+    if count > 0 {
+        files_in::claim(ui.ctx(), fonts && here && under(page, at).is_some());
+    }
+    let found = if fonts { under(page, at) } else { letter_at(page, at).filter(|_| count == 1) };
+    let Some((row, letter)) = found.filter(|_| here) else { return };
     let (from, to) = (page.screen(letter.left(), row.top), page.screen(letter.left() + letter.advance, row.bottom));
     let rect = Rect::from_two_pos(pos2(from.x, from.y), pos2(to.x, to.y));
     ui.painter().rect(rect, 2.0, page.look.hold.gamma_multiply(0.08), Stroke::new(2.0, page.look.hold), StrokeKind::Inside);
@@ -42,26 +64,32 @@ pub(crate) fn take(ui: &Ui, page: &Page<'_>) {
     let files: Vec<PathBuf> =
         ui.input(|input| input.raw.dropped_files.iter().map(|file| file.path().to_path_buf()).filter(|file| !file.as_os_str().is_empty()).collect());
     let (here, at) = over(ui, page);
-    if files.is_empty() || !here {
+    if files.is_empty() {
         return;
     }
-    let single = files.len() == 1;
-    let letter = letter_at(page, at).map(|(_, letter)| {
-        // On the open letter it goes to the drawing one works on.
-        let open = page.cx.tab().and_then(|tab| tab.open_place()) == Some(letter.at);
-        let worked = page.worked().filter(|_| open);
-        worked.map_or_else(|| (letter.glyph.clone(), letter.master.clone()), |worked| (worked.glyph, page.drawing(letter).0))
-    });
-    let (drawings, others): (Vec<PathBuf>, Vec<PathBuf>) = files.into_iter().partition(|file| is(file, &DRAWINGS));
-    let pictures: Vec<PathBuf> = others.into_iter().filter(|file| is(file, &PICTURES)).collect();
-    if single && letter.is_none() && !(drawings.is_empty() && pictures.is_empty()) {
+    let (fonts, others): (Vec<PathBuf>, Vec<PathBuf>) = files.into_iter().partition(|file| files_in::is_font(file));
+    let target = under(page, at).filter(|_| here && !fonts.is_empty());
+    files_in::claim(ui.ctx(), target.is_some());
+    if !here {
+        return;
+    }
+    if let Some((_, letter)) = target {
+        let (glyph, _, master) = drawing_of(page, letter);
+        files_in::backgrounds(page.cx, fonts, Some(vec![glyph]), Some(master), ui.input(|input| input.modifiers.alt));
+    }
+    let (drawings, others): (Vec<PathBuf>, Vec<PathBuf>) = others.into_iter().partition(|file| is(file, &DRAWINGS));
+    let pictures: Vec<PathBuf> = others.into_iter().filter(|file| is(file, &files_in::PICTURES)).collect();
+    let letter = letter_at(page, at).map(|(_, letter)| drawing_of(page, letter));
+    if letter.is_none() && (drawings.len() == 1 || pictures.len() == 1) {
         page.cx.say("Drop the file on a letter".to_owned());
         return;
     }
     if !drawings.is_empty() {
-        files_in::outlines(page.cx, drawings, letter.clone());
+        files_in::outlines(page.cx, drawings, letter.clone().map(|(glyph, layer, _)| (glyph, layer)));
     }
     if !pictures.is_empty() {
-        files_in::pictures(page.cx, pictures, letter);
+        let one = letter.filter(|_| pictures.len() == 1);
+        let (glyphs, master) = one.map_or((None, None), |(glyph, _, master)| (Some(vec![glyph]), Some(master)));
+        files_in::backgrounds(page.cx, pictures, glyphs, master, ui.input(|input| input.modifiers.alt));
     }
 }

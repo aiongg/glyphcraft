@@ -177,7 +177,7 @@ rows = [
   { label = "Kerning", serves = ["6.2.1"], note = "Alt← and Alt→; no key to jump by word" },
   { label = "Move the drawing", serves = ["6.1.1"], note = "no key in a line; the arrows with *Select*" },
   { label = "Create Composite", serves = ["5.1.1"], note = "Ctrl+Shift+K" },
-  { label = "Add Image…", serves = ["1.5.1"], note = "Ctrl+Alt+I" },
+  { label = "Background from File…", serves = ["4.2.2"], note = "Ctrl+Alt+I" },
   { label = "Swap with Background", serves = ["4.2.1"], note = "Ctrl+Shift+J" },
   { label = "Show Master Compatibility", serves = ["9.2.4"], note = "Ctrl+Alt+Shift+C" },
   { label = "Tension in eight steps", serves = ["1.2.6"], note = "no keys: Ctrl+Alt+1 is that of *Glyphs*" },

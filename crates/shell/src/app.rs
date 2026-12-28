@@ -26,6 +26,8 @@ use glyphcraft_kit::times::{self, computed, note, timed};
 use glyphcraft_kit::{Ask, Cx, Registry, RowDef, Value, json, list, plain, theme};
 use glyphcraft_state::{Desk, Refused, Stand, Tool};
 
+use glyphcraft_widgets::files_in;
+
 use crate::asking::Asking;
 use crate::closing::{Closing, Then};
 use crate::control::Control;
@@ -561,13 +563,18 @@ impl ShellApp for App {
         CloseDecision::Close
     }
 
-    fn opened(&mut self, _: &egui::Context, requests: Vec<craft::platform::open::Intake>) {
+    fn opened(&mut self, ctx: &egui::Context, requests: Vec<craft::platform::open::Intake>) {
         if requests.iter().any(|request| matches!(request, craft::platform::open::Intake::Quit)) {
             self.leave(Then::Quit);
         }
-        for path in requests.iter().flat_map(menus::files_of) {
-            self.file_command(self.whose(), "file.open", json!({ "path": path }));
-            self.asked_for_font();
+        // A font dropped on a letter goes behind it, and the canvas takes it.
+        let claimed = files_in::claimed(ctx);
+        for request in &requests {
+            let dropped = matches!(request, craft::platform::open::Intake::Dropped { .. });
+            for path in menus::files_of(request).into_iter().filter(|path| !(dropped && claimed && files_in::is_font(path))) {
+                self.file_command(self.whose(), "file.open", json!({ "path": path }));
+                self.asked_for_font();
+            }
         }
     }
 }

@@ -584,11 +584,11 @@ title = "Pictures"
 id = "1.5.1"
 name = "Add picture"
 what = "Draw over a photo or scan."
-how = ["Drag the picture onto the letter, or *Glyph › Add Image*", "Drag a corner to fit it › right-click › *Lock*"]
+how = ["Drag the picture onto the letter, or *Layers › + › Background from File…*", "Right-click › *Unlock* › drag a corner to fit it"]
 when = "v1"
 ref = "Glyphs"
 details = [
-  "PNG, JPEG, TIFF, PDF and PSD. One picture per letter and master.",
+  "PNG, JPEG, TIFF, PDF and PSD. Each picture is a locked background row of its own.",
   "Lower left on the baseline at the left edge, sized by the file’s resolution.",
   "Move, scale and rotate it like a shape.",
   "Locked: faded and can’t be clicked. Right-click › *Unlock*.",
@@ -620,7 +620,7 @@ details = [
 id = "1.5.3"
 name = "Add many pictures"
 what = "Each file goes to the letter it is named after."
-how = "*Glyph › Add Image* › choose all files"
+how = "*Path › Background from File…* › choose all files"
 when = "v1"
 ref = "Glyphs"
 fix = "In Glyphs, nothing happens if no letters are selected."
@@ -628,7 +628,7 @@ details = [
   "`a.png` goes to a, `A.png` to A, in the master you see.",
   "Nothing needs to be selected. *(ours)*",
   "A message lists files with no matching glyph. No glyphs are made. *(ours)*",
-  "A picture already there is replaced.",
+  "A picture already there stays.",
   "A Mac folder usually can’t hold `a.png` and `A.png` together: use two folders.",
   "Several files can also be dragged onto the page.",
 ]

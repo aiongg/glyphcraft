@@ -22,7 +22,7 @@ use crate::{menus, rows, tools};
 /// Off the Mac Cmd and Ctrl are one key, so a row with both there would have the key of another row.
 const OFF_MAC: &[(&str, &str)] = &[
     ("glyph.create-composite", "Cmd+Shift+K"),
-    ("glyph.add-image", "Cmd+Alt+I"),
+    ("path.background-from-file", "Cmd+Alt+I"),
     ("path.swap-with-background", "Cmd+Shift+J"),
     ("view.show-master-compatibility", "Cmd+Alt+Shift+C"),
 ];

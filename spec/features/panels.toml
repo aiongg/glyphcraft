@@ -157,6 +157,7 @@ rows = [
   { label = "Keep Version", serves = ["4.1.1"], note = "the clock; with ⌥ in every master" },
   { label = "+", serves = ["4.2.1", "9.2.5", "9.2.6", "16.1.2", "5.2.5"] },
   { label = "Background", level = 1, serves = ["4.2.1"] },
+  { label = "Background from File…", level = 1, serves = ["4.2.2", "1.5.1"], note = "⌥: in all masters" },
   { label = "Background for All Masters", level = 1, serves = ["4.2.1"] },
   { label = "Color", level = 1, serves = ["16.1.2"] },
   { label = "Bitmap", level = 1, serves = ["16.1.5"], when = "later" },
