@@ -9,7 +9,7 @@ use craft::ui::patterns::dock::DockArea;
 use craft::ui::primitives::IconSpec;
 use craft::ui::runtime::measure;
 use egui::{Rect, Ui, pos2, vec2};
-use glyphcraft_kit::look::on_page;
+use glyphcraft_kit::look::{on_page, set_apart};
 use glyphcraft_kit::times::timed;
 use glyphcraft_kit::{Cx, Look, Registry, gap, icons, list, size, theme};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -268,6 +268,7 @@ impl Panels<'_, '_> {
         timed("tabs", || tabs::show(ui, row, self.tabs, self.cx));
         let lines = self.cx.tab().is_some();
         let part = if lines { &mut self.parts.canvas } else { &mut self.parts.glyphs };
+        set_apart(ui.ctx(), self.lit.page.map(|page| page.drawn.background));
         let light = if lines { self.lit.letter } else { self.lit.glyphs };
         theme::page(ui, rest, light, |ui| {
             ui.painter().rect_filled(rest, 0.0, Look::of(ui).paper);

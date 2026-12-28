@@ -47,6 +47,27 @@ pub fn take_code_place(ui: &Ui, font: u64) -> Option<CodePlace> {
     })
 }
 
+fn asked_master() -> Id {
+    Id::unique("glyphcraft.masterForFontInfo")
+}
+
+/// Opens Font Info at the master `id`.
+pub fn show_master(ui: &Ui, cx: &Cx<'_>, id: &str) {
+    if let Some(doc) = cx.doc() {
+        ui.data_mut(|data| data.insert_temp(asked_master(), (doc.id, id.to_owned())));
+        ui.ctx().request_repaint();
+    }
+    cx.open("22.1");
+}
+
+/// The master that was asked for in the font `font`, once.
+pub fn take_master(ui: &Ui, font: u64) -> Option<String> {
+    ui.data_mut(|data| {
+        let here = data.get_temp::<(u64, String)>(asked_master()).is_some_and(|asked| asked.0 == font);
+        if here { data.remove_temp::<(u64, String)>(asked_master()).map(|asked| asked.1) } else { None }
+    })
+}
+
 /// Opens Font Info with the forms `letter` has for languages, where one for another language is added.
 pub fn show_languages(ui: &Ui, cx: &Cx<'_>, letter: &str) {
     if let Some(doc) = cx.doc() {

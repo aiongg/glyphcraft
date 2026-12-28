@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use glyphcraft_tools::Selection;
+use glyphcraft_tools::{Selection, ShapeId};
 use serde::{Deserialize, Serialize};
 
 use crate::past::{Kind, Past};
@@ -205,6 +205,17 @@ pub struct Inside {
     pub around: Option<Drawing>,
 }
 
+/// A path that is worked on alone: the other shapes of its drawing are pale and can't be touched.
+#[derive(Clone, Debug)]
+pub struct Alone {
+    letter: String,
+    drawing: Option<Drawing>,
+    /// What the bar calls it.
+    pub name: String,
+    /// The shapes the drawing had beside it. What is drawn from then on belongs to it.
+    pub others: std::collections::HashSet<ShapeId>,
+}
+
 /// A letter whose glyph was added with it, and the letter that stood there, if it took the place of one.
 #[derive(Clone, Debug)]
 struct Came {
@@ -241,6 +252,7 @@ pub struct Tab {
     drawing: Option<(String, Drawing)>,
     /// The components opened in the open letter, each in the one before, and that letter.
     inside: Option<(String, Vec<Inside>)>,
+    alone: Option<Alone>,
     past: Past,
     /// The newest step of the font, by its number.
     pub(crate) font_step: u64,
@@ -269,6 +281,7 @@ impl Tab {
             selection: Selection::new(),
             drawing: None,
             inside: None,
+            alone: None,
             past: Past::default(),
             font_step: 0,
             changing: false,
@@ -546,11 +559,30 @@ impl Tab {
         self.inside.as_ref().filter(|(letter, _)| self.outer_letter() == Some(letter)).map_or(&[], |(_, inside)| inside)
     }
 
+    /// The path of the drawing one works on that is open alone.
+    pub fn alone(&self) -> Option<&Alone> {
+        self.alone.as_ref().filter(|alone| Some(alone.letter.as_str()) == self.open_letter() && alone.drawing.as_ref() == self.drawing())
+    }
+
+    /// Opens one path of the drawing one works on alone; `others` are its other shapes.
+    pub fn go_alone(&mut self, name: String, others: std::collections::HashSet<ShapeId>) {
+        let Some(letter) = self.open_letter().map(str::to_owned) else { return };
+        self.alone = Some(Alone { letter, drawing: self.drawing().cloned(), name, others });
+    }
+
+    /// Takes the other shapes back; `false` when no path was open alone.
+    pub fn leave_alone(&mut self) -> bool {
+        let was = self.alone().is_some();
+        self.alone = None;
+        was
+    }
+
     /// Opens the component `shape`, whose glyph is `glyph`, of the drawing one works on.
     pub fn go_inside(&mut self, shape: usize, glyph: String) {
         let Some(letter) = self.outer_letter().map(str::to_owned) else { return };
         let mut inside = self.inside().to_vec();
         inside.push(Inside { shape, glyph, around: self.drawing().cloned() });
+        self.alone = None;
         self.inside = Some((letter, inside));
         self.drawing = None;
         self.selection = Selection::new();
@@ -576,6 +608,7 @@ impl Tab {
     /// Opens another letter, wherever the tab is looked at from.
     pub fn open_at(&mut self, place: Place) {
         if self.letter(place).is_some() && self.open != Some(place) {
+            self.alone = None;
             self.open = Some(place);
             self.selection = Selection::new();
             self.drawing = None;
@@ -595,6 +628,7 @@ impl Tab {
         let Some(letter) = self.open_letter().map(str::to_owned) else { return };
         let chosen = (drawing != Drawing::default()).then_some((letter, drawing));
         if self.drawing != chosen {
+            self.alone = None;
             self.drawing = chosen;
             self.selection = Selection::new();
         }
@@ -925,6 +959,9 @@ impl Tab {
     /// Goes one step out of what is open in the letter: from a background to its front, from a component to what is around it.
     /// `false` when nothing is.
     pub fn go_out(&mut self) -> bool {
+        if self.leave_alone() {
+            return true;
+        }
         match self.drawing().cloned() {
             Some(now) if now.background => {
                 self.open_drawing(Drawing { background: false, ..now });

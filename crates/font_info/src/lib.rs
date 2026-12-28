@@ -34,7 +34,7 @@ mod values;
 
 use egui::{Align2, FontId, ScrollArea, Sense, vec2};
 use glyphcraft_kit::{Cx, Look, Part, PartDef, Ui, gap, list, size};
-use glyphcraft_widgets::code_place::{take_code_place, take_letter};
+use glyphcraft_widgets::code_place::{take_code_place, take_letter, take_master};
 
 use sheet::Hand;
 
@@ -54,6 +54,7 @@ pub const PARTS: &[PartDef] = &[
 
 /// The pages by their numbers.
 const PAGES: &[&str] = &["22.1.1", "22.1.2", "22.1.3", "22.1.4", "22.1.5"];
+const MASTERS: usize = 1;
 const FEATURES: usize = 3;
 
 struct FontInfo {
@@ -111,6 +112,11 @@ impl Part for FontInfo {
             self.features.save(cx, &self.hand);
             self.features.show_languages(letter);
             self.page = FEATURES;
+        }
+        if let Some(master) = take_master(ui, doc.id) {
+            self.features.save(cx, &self.hand);
+            self.masters.choose(master);
+            self.page = MASTERS;
         }
         let chosen = tabs(ui, self.page);
         ui.add_space(gap::S);

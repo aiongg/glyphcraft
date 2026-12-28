@@ -22,6 +22,10 @@ pub(super) enum Editor {
     Between { layer: Option<String>, at: Vec<Option<f64>> },
     /// An alternate shape, within a range on each axis: its drawings in all masters, none for a new one.
     Alternate { layers: Vec<String>, ranges: Vec<(Option<f64>, Option<f64>)> },
+    /// A further alternate shape that starts as a copy of one: its drawings by master and layer, and the new range.
+    Copy { from: Vec<(String, String)>, ranges: Vec<(Option<f64>, Option<f64>)> },
+    /// The glyph the components at `shapes` of a drawing take from now on.
+    Replace { place: super::tree::Place, shapes: Vec<usize>, name: String },
     /// An axis of a component: its name before the change, `None` for a new one, and what it shall be.
     Axis { axis: Option<String>, name: String, min: f64, max: f64 },
 }
@@ -43,6 +47,11 @@ impl Editor {
         let ranges =
             (0..here.font.axes.len()).map(|i| own.as_ref().and_then(|own| own.get(i)).map_or((None, None), |rule| (rule.min, rule.max))).collect();
         Editor::Alternate { layers, ranges }
+    }
+
+    pub(super) fn copy_of(here: &Here<'_>, layers: &[&glyphcraft_kit::engine::model::Layer]) -> Editor {
+        let from = layers.iter().map(|layer| (layer.master.clone(), layer.id.clone())).collect();
+        Editor::Copy { from, ranges: vec![(None, None); here.font.axes.len()] }
     }
 
     pub(super) fn axis(part: &PartProperty) -> Editor {
@@ -78,7 +87,8 @@ impl Editor {
             Editor::Between { layer, .. } => layer.is_none(),
             Editor::Alternate { layers, .. } => layers.is_empty(),
             Editor::Axis { axis, .. } => axis.is_none(),
-            Editor::Name { .. } => false,
+            Editor::Name { .. } | Editor::Replace { .. } => false,
+            Editor::Copy { .. } => true,
         }
     }
 
@@ -86,13 +96,14 @@ impl Editor {
     fn is_filled(&self) -> bool {
         match self {
             Editor::Alternate { ranges, .. } => ranges.iter().any(|(from, to)| from.is_some() || to.is_some()) && self.wrong().is_none(),
+            Editor::Copy { ranges, .. } => ranges.iter().any(|(from, to)| from.is_some() || to.is_some()) && self.wrong().is_none(),
             _ => true,
         }
     }
 
     /// Why what the fields hold can't be used.
     fn wrong(&self) -> Option<&'static str> {
-        let Editor::Alternate { ranges, .. } = self else { return None };
+        let (Editor::Alternate { ranges, .. } | Editor::Copy { ranges, .. }) = self else { return None };
         let turned = ranges.iter().any(|range| matches!(range, (Some(from), Some(to)) if from >= to));
         turned.then_some("A range starts at the smaller number and ends at the larger one.")
     }
@@ -100,8 +111,9 @@ impl Editor {
     fn title(&self) -> &'static str {
         match self {
             Editor::Name { .. } => "Name",
-            Editor::Between { .. } => "Between Masters",
-            Editor::Alternate { .. } => "Alternate Shape",
+            Editor::Between { .. } => "Intermediate Layer",
+            Editor::Alternate { .. } | Editor::Copy { .. } => "Alternate Shape",
+            Editor::Replace { .. } => "Replace Component",
             Editor::Axis { .. } => "Axis",
         }
     }
@@ -127,7 +139,7 @@ impl Editor {
                     });
                 }
             }
-            Editor::Alternate { ranges, .. } => {
+            Editor::Alternate { ranges, .. } | Editor::Copy { ranges, .. } => {
                 for (axis, (from, to)) in here.font.axes.iter().zip(ranges) {
                     field_row(ui, &axis.name, |ui| {
                         if let Some(entered) = number(ui, &format!("{} from", axis.tag), *from, true, NUMBER) {
@@ -139,6 +151,14 @@ impl Editor {
                         }
                     });
                 }
+            }
+            Editor::Replace { name, .. } => {
+                field_row(ui, "Glyph", |ui| {
+                    let width = ui.available_width();
+                    if let Some(entered) = text(ui, "Glyph name", name, true, width) {
+                        *name = entered;
+                    }
+                });
             }
             Editor::Axis { name, min, max, .. } => {
                 field_row(ui, "Name", |ui| {
@@ -201,6 +221,28 @@ impl Editor {
                     })
                 });
             }
+            Editor::Copy { from, ranges } => {
+                let ranges = bounds(here.font, &ranges);
+                let current = here.master.to_owned();
+                add_and_open(cx, here, move |session| {
+                    whole(session, "Duplicate Shape", |session| {
+                        let mut open = Value::Null;
+                        for (master, layer) in &from {
+                            let added = session.execute("layers.addBackupLayer", &json!({"glyphs": [&glyph], "master": master, "from": layer}))?;
+                            session.execute("layers.setAlternate", &json!({"glyph": &glyph, "layer": added["layer"], "ranges": &ranges}))?;
+                            if *master == current || open.is_null() {
+                                open = added;
+                            }
+                        }
+                        Ok(open)
+                    })
+                });
+            }
+            Editor::Replace { place, shapes, name } => {
+                let side = place.side().as_str();
+                let params = json!({"glyph": glyph, "layer": place.layer, "side": side, "components": shapes, "base": name.trim()});
+                cx.enter(field_of(here), "component.setBaseGlyph", params);
+            }
             Editor::Axis { axis: None, name, min, max } => {
                 let drawn = here.font.masters.iter().filter(|master| here.layer(&master.id).is_some());
                 let masters: Vec<String> = drawn.map(|master| master.id.clone()).collect();
@@ -247,6 +289,10 @@ fn rename(cx: &Cx<'_>, here: &Here<'_>, key: &Key, name: &str) {
         }
         Key::Background(id) if !name.is_empty() && here.layer(id).is_some_and(|layer| background_name(layer) != name) => {
             cx.enter(field_of(here), "layers.rename", json!({"glyph": glyph, "layer": id, "side": "background", "name": name}));
+        }
+        Key::Anchor(place, old) if !name.is_empty() && name != old => {
+            let side = place.side().as_str();
+            cx.enter(field_of(here), "anchor.rename", json!({"glyph": glyph, "layer": place.layer, "side": side, "anchor": old, "name": name}));
         }
         Key::Shape(place, index) => {
             let own = here.layer(&place.layer).and_then(|layer| layer.parts(place.side()).shapes.get(*index));

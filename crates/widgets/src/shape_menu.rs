@@ -637,7 +637,8 @@ fn run_steps(session: &mut Session, desk: &mut glyphcraft_kit::Desk, stand: &mut
 }
 
 /// The glyphs in a new tab, all in one line.
-fn open(cx: &Cx<'_>, names: Vec<String>, master: String) {
+/// Opens a tab with these glyphs in `master`.
+pub fn open(cx: &Cx<'_>, names: Vec<String>, master: String) {
     cx.desk(move |desk, stand| {
         let before = desk.tabs().len();
         let Some(id) = desk.open(&names) else { return };

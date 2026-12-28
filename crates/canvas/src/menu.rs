@@ -154,7 +154,7 @@ fn letter_clicked(page: &Page<'_>, held: &Held, (x, y): (f64, f64), at: egui::Po
             layer: Some(right.layer.clone()),
             master: Some(right.master.clone()),
             side: right.side,
-            focus: None,
+            focus: hand.focus.clone().filter(|_| tab.alone().is_some()),
         };
         tab.selection = hand.take_selection(session, target, view, selection);
         if right.number == PICTURE {

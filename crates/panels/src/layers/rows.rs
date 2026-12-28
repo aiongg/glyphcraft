@@ -196,7 +196,12 @@ impl Row<'_, '_> {
         let id = ui.scope_id().with(&line.key);
         let body = ui.interact(rect.with_min_x(rect.left() + COLUMN * 2.0), id, Sense::click_and_drag());
         body.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, self.chosen, &line.text));
-        if self.chosen {
+        let drawn_in = self.chosen && matches!(line.what, What::Background(_) | What::Drawing(_, Sort::Background));
+        if drawn_in {
+            // Twice the tint of the rows around it: what one draws in is not in the font either.
+            ui.painter().rect_filled(rect, 0.0, look.apart_ground());
+            ui.painter().rect_filled(rect, 0.0, look.apart_ground());
+        } else if self.chosen {
             ui.painter().rect_filled(rect, 0.0, look.soft);
         } else {
             if line.apart {
@@ -232,7 +237,7 @@ impl Row<'_, '_> {
         let right = self.right(panel, ui, id, wrong, selected);
         let room = Rect::from_min_max(pos2(left, rect.top()), pos2(right.max(left), rect.bottom()));
         self.name(panel, ui, room, ink);
-        self.pointer(panel, ui, &body, right);
+        self.pointer(panel, ui, &body, (left, right));
         // A row without a drawing of its own opens with a click on it.
         toggled | (matches!(line.what, What::Versions | What::Anchors | What::Set(_)) && body.clicked() && fresh(ui))
     }
@@ -299,47 +304,43 @@ impl Row<'_, '_> {
             icons::paint(ui.painter(), pos2(left + size::ICON / 2.0, room.center().y), icon, size::ICON, color);
             left + size::ICON + gap::XS + 1.0
         };
-        let glyph = |layer: &Layer| {
-            let square = picture::frame(ui, room);
+        let glyph = |left: f32, layer: &Layer| {
+            let square = picture::frame(ui, room.with_min_x(left));
             if !picture::paint_color(ui, cx, square, here.font.units_per_em, here.glyph, layer) {
                 let color = if line.apart { look.quiet } else { look.ink };
                 picture::paint_glyph(ui, cx, square, layer.width, &here.glyph.name, &layer.id, color);
             }
             square.right() + gap::S
         };
+        let master = |left: f32, layer: &Layer| glyph(sign(left, "panel-layers", look.quiet), layer);
         match &line.what {
-            What::Set(layers) => {
-                // The picture of the master in hand stands for the shape.
-                let own = layers.iter().find(|layer| layer.master == here.master).or_else(|| layers.first());
-                own.map_or(left, |layer| glyph(layer))
-            }
-            What::Master(_, layer) => layer.map_or(left, glyph),
-            What::Drawing(layer, sort) => {
-                let after = glyph(layer);
-                match sort {
-                    Sort::Between => sign(after, "arrows-across", look.quiet),
-                    Sort::Color => sign(after, "color-layer", look.quiet),
-                    Sort::Axis => sign(after, "axis", look.quiet),
-                    Sort::Background => sign(after, "background", look.apart),
-                    Sort::Alternate | Sort::Version => after,
-                }
-            }
+            // Several masters are in it: no picture of one.
+            What::Set(_) => sign(left, "shapes", look.quiet),
+            What::Master(_, None) => sign(left, "panel-layers", look.pale),
+            What::Master(_, Some(layer)) => master(left, layer),
+            What::Drawing(layer, sort) => match sort {
+                Sort::Alternate => master(left, layer),
+                Sort::Between => glyph(sign(left, "arrows-across", look.quiet), layer),
+                Sort::Color => glyph(sign(left, "color-layer", look.quiet), layer),
+                Sort::Axis => glyph(sign(left, "axis", look.quiet), layer),
+                Sort::Background => glyph(sign(left, "background", look.apart), layer),
+                Sort::Version => glyph(sign(left, "version", look.apart), layer),
+            },
             What::Background(layer) => {
-                let square = picture::frame(ui, room);
+                let square = picture::frame(ui, room.with_min_x(sign(left, "background", look.apart)));
                 if let Some(outline) = cx.doc().and_then(|doc| cx.letters.background(doc, &here.glyph.name, &layer.id)) {
                     picture::paint(ui, square, here.font.units_per_em, layer.width, &outline, look.quiet);
                 }
-                sign(square.right() + gap::S, "background", look.apart)
+                square.right() + gap::S
             }
             What::Versions => sign(left, "version", look.apart),
             What::Anchors | What::Anchor => sign(left, "anchor", look.bad),
-            What::Shape(shape) => self.shape(ui, room, shape),
-            What::Attached(hint) => sign(left, attached_icon(hint), look.component),
-            What::Picture(_) => {
-                let square = picture::frame(ui, room);
-                icons::paint(ui.painter(), square.center(), "picture", size::ICON, look.quiet);
-                square.right() + gap::S
+            What::Shape(shape) => {
+                let (icon, color) = shape_icon(shape, &look);
+                self.shape(ui, room.with_min_x(sign(left, icon, color)), shape)
             }
+            What::Attached(hint) => sign(left, attached_icon(hint), look.component),
+            What::Picture(_) => sign(left, "picture", look.quiet),
             What::Axis => sign(left, "axis", ink),
         }
     }
@@ -349,7 +350,7 @@ impl Row<'_, '_> {
         let (cx, here, line) = (self.cx, self.here, self.line);
         let look = Look::of(ui);
         let square = picture::frame(ui, room);
-        let mut left = square.right() + gap::S;
+        let left = square.right() + gap::S;
         let Some((place, layer)) = line.place().and_then(|place| here.layer(&place.layer).map(|layer| (place, layer))) else { return left };
         let outline = match shape {
             Shape::Path(path) => path.to_bez().ok().map(Arc::new),
@@ -379,16 +380,6 @@ impl Row<'_, '_> {
                 size::ICON,
                 look.quiet,
             ),
-        }
-        let mask = match shape {
-            Shape::Path(path) => path.info.attrs.mask.is_some(),
-            Shape::Component(part) => part.info.attrs.mask.is_some(),
-            Shape::Image(_) | Shape::Raw(_) => false,
-        };
-        let signs = [(mask, "cut-shape", look.quiet), (matches!(shape, Shape::Component(_)), "part", look.component)];
-        for (_, icon, color) in signs.into_iter().filter(|(shown, ..)| *shown) {
-            icons::paint(ui.painter(), pos2(left + size::ICON / 2.0, room.center().y), icon, size::ICON, color);
-            left += size::ICON + gap::XS + 1.0;
         }
         left
     }
@@ -424,7 +415,12 @@ impl Row<'_, '_> {
             let least = rect.left() + rect.width() * 0.55;
             let color = if line.apart { look.apart } else { look.quiet };
             let width = ui.painter().layout_no_wrap(line.note.clone(), font.clone(), color).size().x.min(right - least);
-            let room = Rect::from_min_max(pos2(right - width - 1.0, rect.top()), pos2(right, rect.bottom()));
+            let pill = if matches!(line.what, What::Set(_)) { gap::XS } else { 0.0 };
+            let room = Rect::from_min_max(pos2(right - width - 1.0 - pill, rect.top()), pos2(right - pill, rect.bottom()));
+            if pill > 0.0 {
+                let ground = Rect::from_center_size(room.center(), vec2(room.width() + 2.0 * pill, size::SMALL + gap::S));
+                ui.painter().rect_filled(ground, ground.height() / 2.0, look.band);
+            }
             words_in(ui, room, &line.note, font, color, Align2::RIGHT_CENTER);
             right = room.left() - gap::S;
         }
@@ -445,8 +441,8 @@ impl Row<'_, '_> {
         }
     }
 
-    /// `names` is where the room for the name ends; what stands at its right is changed by itself.
-    fn pointer(&self, panel: &mut Layers, ui: &mut Ui, body: &Response, names: f32) {
+    /// `name` is where the name stands: left of it the picture, right of it what is changed by itself.
+    fn pointer(&self, panel: &mut Layers, ui: &mut Ui, body: &Response, (start, end): (f32, f32)) {
         let (cx, here, line) = (self.cx, self.here, self.line);
         if body.clicked() && fresh(ui) {
             let modifiers = ui.input(|input| input.modifiers);
@@ -454,12 +450,13 @@ impl Row<'_, '_> {
             act::click(panel, cx, here, line, modifiers);
             panel.picked = Some(line.key.clone());
         }
-        if body.double_clicked()
-            && fresh(ui)
-            && let beside = body.interact_pointer_pos().is_some_and(|at| at.x > names)
-            && let Some(editor) = Editor::range_of(here, line).filter(|_| beside).or_else(|| Editor::of(here, line))
-        {
-            panel.editor = Some(editor);
+        if body.double_clicked() && fresh(ui) {
+            let at = body.interact_pointer_pos().map_or(start, |at| at.x);
+            if matches!(line.what, What::Shape(_)) && at < start {
+                act::isolate(cx, here, line);
+            } else if let Some(editor) = Editor::range_of(here, line).filter(|_| at > end).or_else(|| Editor::of(here, line)) {
+                panel.editor = Some(editor);
+            }
         }
         if body.drag_started_by(egui::PointerButton::Primary) && fresh(ui) {
             panel.held = match (&line.key, &line.what) {
@@ -474,6 +471,17 @@ impl Row<'_, '_> {
         }
         menus::row(panel, ui, cx, here, line, body);
     }
+}
+
+/// The sign of what a shape is.
+fn shape_icon(shape: &Shape, look: &Look) -> (&'static str, Color32) {
+    let (mask, own) = match shape {
+        Shape::Path(path) => (path.info.attrs.mask.is_some(), ("layer-path", look.quiet)),
+        Shape::Component(part) => (part.info.attrs.mask.is_some(), ("part", look.component)),
+        Shape::Image(_) => (false, ("picture", look.quiet)),
+        Shape::Raw(_) => (false, ("shapes", look.quiet)),
+    };
+    if mask { ("mask", look.icon) } else { own }
 }
 
 fn attached_icon(hint: &Hint) -> &'static str {

@@ -16,7 +16,7 @@ const BACKGROUND: &str = "view.show-background";
 const ANCHORS: &str = "view.show-anchors";
 
 /// `params` with the glyph, the layer and the side of `place`.
-fn at(here: &Here<'_>, place: &Place, mut params: Value) -> Value {
+pub(super) fn at(here: &Here<'_>, place: &Place, mut params: Value) -> Value {
     if let Some(map) = params.as_object_mut() {
         map.insert("glyph".to_owned(), json!(here.glyph.name));
         map.insert("layer".to_owned(), json!(place.layer));
@@ -35,7 +35,7 @@ fn batch(label: &str, steps: &[Step]) -> Value {
     json!({"label": label, "steps": steps})
 }
 
-fn as_one(cx: &Cx<'_>, label: &'static str, mut steps: Vec<Step>) {
+pub(super) fn as_one(cx: &Cx<'_>, label: &'static str, mut steps: Vec<Step>) {
     if steps.len() > 1 {
         cx.run("command.batch", batch(label, &steps));
     } else if let Some((command, params)) = steps.pop() {
@@ -84,7 +84,7 @@ fn go(desk: &mut Desk, stand: &mut Stand, master: &str, place: &Place) {
 }
 
 /// Changes the selection in `place`, which is opened first.
-fn select_in(cx: &Cx<'_>, here: &Here<'_>, place: &Place, change: impl FnOnce(&mut Selection) + 'static) {
+pub(super) fn select_in(cx: &Cx<'_>, here: &Here<'_>, place: &Place, change: impl FnOnce(&mut Selection) + 'static) {
     if *place == here.place() {
         cx.change_tab(move |tab| change(&mut tab.selection));
         return;
@@ -168,6 +168,28 @@ pub(super) fn click(panel: &mut Layers, cx: &Cx<'_>, here: &Here<'_>, line: &Lin
             });
         }
         (Key::Picture(place), _) => select_in(cx, here, place, Selection::clear),
+        _ => {}
+    }
+}
+
+/// Opens the component or path of a row alone, in the drawing it is in.
+pub(super) fn isolate(cx: &Cx<'_>, here: &Here<'_>, line: &Line<'_>) {
+    let (Key::Shape(place, index), What::Shape(shape)) = (&line.key, &line.what) else { return };
+    let Some(layer) = here.layer(&place.layer) else { return };
+    let index = *index;
+    // Its drawing is opened first.
+    select_in(cx, here, place, Selection::clear);
+    match shape {
+        Shape::Component(part) if cx.font().is_some_and(|font| font.glyph(&part.glyph).is_some()) => {
+            let glyph = part.glyph.clone();
+            cx.change_tab(move |tab| tab.go_inside(index, glyph));
+        }
+        Shape::Path(_) => {
+            let shapes: Vec<Shape> = layer.parts(place.side()).shapes.to_vec();
+            cx.change_tab(move |tab| {
+                glyphcraft_widgets::isolate::path(tab, &shapes, index);
+            });
+        }
         _ => {}
     }
 }
@@ -545,11 +567,6 @@ pub(super) fn add_and_open(cx: &Cx<'_>, here: &Here<'_>, add: impl FnOnce(&mut S
         go(desk, stand, &master, &Place::front(layer));
         None
     });
-}
-
-/// Whether `rows` may offer to keep a drawing's own numbers: a version or a drawing between masters has them.
-pub(super) fn can_calculate(here: &Here<'_>, sort: Sort) -> bool {
-    here.font.masters.len() > 1 && matches!(sort, Sort::Version | Sort::Between | Sort::Alternate)
 }
 
 #[cfg(test)]

@@ -20,7 +20,7 @@ use kurbo::Affine;
 use crate::hand::Hand;
 use crate::inside::{self, Way};
 use crate::plan::Row;
-use crate::{ANCHORS, NODE_NUMBERS, Page, SELECTION_BOX, behind, hints, marks, nodes, notes, parts, widths};
+use crate::{ANCHORS, NODE_NUMBERS, Page, SELECTION_BOX, behind, editing, hints, marks, nodes, notes, parts, widths};
 
 /// The width of the outline, of a small letter and of a large one.
 const OUTLINE: (f32, f32) = (1.0, 1.3);
@@ -61,7 +61,11 @@ impl<'a> Open<'a> {
         let (id, side) = page.drawing(letter);
         let own = glyph.layers.iter().find(|layer| layer.id == id)?;
         let layer = side_view(own, side);
-        let hidden = &page.cx.desk.hidden;
+        // While a path is open alone the other shapes are not there to work on; `paint` shows them pale.
+        let mut hidden = Cow::Borrowed(&page.cx.desk.hidden);
+        if let Some(alone) = page.cx.tab().and_then(|tab| tab.alone()) {
+            hidden.to_mut().extend(&alone.others);
+        }
         let hides = layer.shapes.iter().any(|shape| hidden.contains(&shape.id()));
         Some(Open {
             page,
@@ -69,7 +73,7 @@ impl<'a> Open<'a> {
             row,
             glyph,
             master: doc.font.master(&letter.master).ok()?,
-            layer: if hides { Cow::Owned(without(layer.into_owned(), hidden)) } else { layer },
+            layer: if hides { Cow::Owned(without(layer.into_owned(), &hidden)) } else { layer },
             hides,
             side,
             scale: row.scale * page.camera.scale,
@@ -106,6 +110,15 @@ impl<'a> Open<'a> {
     }
 }
 
+/// The other shapes of the drawing around a path that is open alone, pale.
+fn rest(painter: &egui::Painter, open: &Open<'_>, others: &HashSet<ShapeId>) {
+    let Some(own) = open.glyph.layers.iter().find(|layer| layer.id == open.layer.id) else { return };
+    let mut layer = side_view(own, open.side).into_owned();
+    layer.shapes.iter_mut().filter(|shape| !others.contains(&shape.id()) || open.page.cx.desk.hidden.contains(&shape.id())).for_each(clear);
+    let outline = canvas_outline(&open.doc.font, &layer);
+    fill(painter, &outline, open.origin, open.scale as f32, open.page.look.ink.gamma_multiply(editing::REST));
+}
+
 /// `layer` with an empty path in the place of each hidden shape.
 fn without(mut layer: Layer, hidden: &HashSet<ShapeId>) -> Layer {
     layer.shapes.iter_mut().filter(|shape| hidden.contains(&shape.id())).for_each(clear);
@@ -123,6 +136,9 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, hand: &Hand, asked: &Asked) {
     let (painter, look) = (ui.painter(), &page.look);
     if let Some(way) = &open.way {
         inside::rest(painter, page, way, (open.origin, open.scale));
+    }
+    if let Some(alone) = tab.alone() {
+        rest(painter, &open, &alone.others);
     }
     behind::paint(painter, &open, &tab.selection);
     let hinted = hints::marks(ui, &open, asked);

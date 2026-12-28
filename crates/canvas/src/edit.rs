@@ -61,12 +61,15 @@ pub(crate) struct Letter<'a> {
     pub master: &'a str,
     pub layer: &'a str,
     pub side: LayerSide,
+    /// The places of the shapes of a path that is open alone; nothing else is touched then.
+    pub alone: Option<&'a [usize]>,
 }
 
 impl Letter<'_> {
     fn scene<'a>(&self, session: &'a Session) -> Option<Scene<'a>> {
         let mut scene = Scene::from_font_side(session.font().ok()?, None, self.glyph, Some(self.layer), self.side)?;
         scene.hide_shapes(&session.hidden_shapes);
+        scene.focus = self.alone.map(<[usize]>::to_vec);
         Some(scene)
     }
 

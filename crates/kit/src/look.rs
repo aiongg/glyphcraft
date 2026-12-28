@@ -104,7 +104,7 @@ pub const LIGHT: Look = Look {
         outline: rgb(0x15171a),
         height: rgb(0xd5e2f7),
         zone: rgb(0xeff4fc),
-        background: rgb(0xe59189),
+        background: Color32::from_rgba_premultiplied(0x38, 0x34, 0x43, 0x99),
         layers: rgb(0x9aa1a9),
         nodes: 1.0,
     },
@@ -150,7 +150,7 @@ pub const DARK: Look = Look {
         outline: rgb(0xe4e6e9),
         height: rgb(0x273244),
         zone: rgb(0x1d232b),
-        background: rgb(0x934842),
+        background: Color32::from_rgba_premultiplied(0x6f, 0x68, 0x83, 0x99),
         layers: rgb(0x6d747c),
         nodes: 1.0,
     },
@@ -225,7 +225,11 @@ fn color(c: Rgba) -> Color32 {
 
 impl Look {
     pub fn of(ui: &Ui) -> Look {
-        let look = Look::from_tokens(Env::of(ui).tokens.tokens());
+        let mut look = Look::from_tokens(Env::of(ui).tokens.tokens());
+        if let Some([light, dark]) = ui.data(|data| data.get_temp::<[Color32; 2]>(apart_id())) {
+            let chosen = if look.is_dark() { dark } else { light };
+            look.apart = readable(chosen, look.is_dark());
+        }
         let Some([light, dark]) = ui.data(|data| data.get_temp::<[Page; 2]>(page_id())) else { return look };
         let page = if look.is_dark() { dark } else { light };
         Look { paper: page.paper, side: page.closer, wider: page.wider, drawn: page.drawn, ..look }
@@ -281,6 +285,32 @@ impl Look {
     pub fn rule(&self) -> Stroke {
         Stroke::new(1.0, self.line)
     }
+}
+
+fn apart_id() -> egui::Id {
+    egui::Id::unique("color of what is not in the font")
+}
+
+/// The color a person chose for what is not in the font, light and dark, for the whole window.
+pub fn set_apart(ctx: &egui::Context, chosen: [Color32; 2]) {
+    ctx.data_mut(|data| data.insert_temp(apart_id(), chosen));
+}
+
+/// The hue of `chosen`, without its opacity, as dark as words on a light ground need it, or as light as those on a dark one.
+fn readable(chosen: Color32, dark: bool) -> Color32 {
+    let [r, g, b, _] = chosen.to_srgba_unmultiplied();
+    let luma = 0.3 * f32::from(r) + 0.6 * f32::from(g) + 0.1 * f32::from(b);
+    let channel = |value: u8| {
+        let value = f32::from(value);
+        if !dark && luma > 100.0 {
+            (value * 100.0 / luma) as u8
+        } else if dark && luma < 175.0 {
+            (value + (255.0 - value) * (175.0 - luma) / (255.0 - luma)) as u8
+        } else {
+            value as u8
+        }
+    };
+    Color32::from_rgb(channel(r), channel(g), channel(b))
 }
 
 fn page_id() -> egui::Id {

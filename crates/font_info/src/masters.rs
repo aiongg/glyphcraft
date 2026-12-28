@@ -82,6 +82,12 @@ pub struct Masters {
 }
 
 impl Masters {
+    /// Shows the values of the master `id`.
+    pub fn choose(&mut self, id: String) {
+        self.chosen = vec![id];
+        self.before = None;
+    }
+
     pub fn new() -> Masters {
         Masters {
             sheet: Sheet::new("master"),
