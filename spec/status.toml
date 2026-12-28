@@ -96,10 +96,10 @@
 "3.3.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "3.3.3" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "No small panel beside the drawing" }
 "3.3.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "A typed position takes linked nodes along; the rest not tried again" }
-"4.1.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "A version can't become a drawing between masters, an alternate shape or a color drawing; no bar names it" }
+"4.1.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "No date beside the name; nothing on the canvas says that one draws in a version" }
 "4.1.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "4.1.3" = { engine = "complete", window = "complete", old_window = "mostly" }
-"4.1.4" = { engine = "complete", window = "complete", old_window = "mostly" }
+"4.1.4" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "The shapes of a background can't be hidden one by one" }
 "4.1.5" = { engine = "none", window = "none" }
 "4.2.1" = { engine = "complete", window = "complete", old_window = "complete" }
 "4.2.2" = { engine = "complete", window = "complete", old_window = "mostly" }
@@ -192,7 +192,7 @@
 "9.2.3" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: red bar and one sentence over the open letter; not over the other letters of a line" }
 "9.2.4" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "No node numbers" }
 "9.2.5" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Only the width can't be calculated again; another layer can't become one" }
-"9.2.6" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Another layer can't become one" }
+"9.2.6" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "No message when a range is refused; A and B have no names of their own" }
 "9.2.7" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Only the width can't be calculated" }
 "9.2.8" = { engine = "complete", window = "complete", old_window = "partial" }
 "9.2.9" = { engine = "complete", window = "none", old_window = "none" }
@@ -323,7 +323,7 @@
 "20.1.3" = { window = "mostly", missing = "No headings" }
 "20.1.4" = { window = "mostly", missing = "After a step of the whole font and one of the letter are taken back, the list shows the first only once Redo has brought back the second" }
 "20.1.5" = { window = "mostly", missing = "No button to the window Kerning Groups" }
-"20.1.6" = { window = "complete" }
+"20.1.6" = { window = "mostly", missing = "Pointing at a row doesn't light up its shape on the canvas; versions show no date" }
 "20.1.7" = { window = "complete" }
 "20.1.8" = { window = "complete" }
 "20.1.9" = { window = "complete" }
