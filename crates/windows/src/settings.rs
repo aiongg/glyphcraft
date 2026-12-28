@@ -14,6 +14,7 @@ use glyphcraft_kit::dialog::{Button, Dialog, Given, QUESTION};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::menu::{menu_row, menu_words};
 use glyphcraft_kit::{Cx, FilePick, Look, Part, Value, accent, gap, json, key_sets, plain, size};
+use glyphcraft_widgets::blocks::moved_keys;
 use glyphcraft_widgets::blocks::segments;
 use glyphcraft_widgets::color_pick::{hex, paint_swatch, parse};
 use glyphcraft_widgets::page_tabs::page_tabs;
@@ -37,6 +38,8 @@ const MOTION: &str = "appearance.lessMotion";
 const COLOR: &str = "appearance.color.";
 /// The width of a column of swatches.
 const SWATCHES: f32 = 64.0;
+/// The width of the question about keys that are in use.
+const IN_USE: f32 = 440.0;
 
 const SHOWN: [&str; 3] = ["All", "Changed", "Clashes"];
 
@@ -47,6 +50,8 @@ struct Taken {
     params: Value,
     shortcut: String,
     others: String,
+    /// The name of the command that gets them.
+    name: String,
 }
 
 #[derive(Default)]
@@ -96,6 +101,8 @@ pub struct Settings {
     dragged: Option<PickedColor>,
     /// The command waiting for its keys.
     recording: Option<String>,
+    /// The name of that command.
+    recorded: String,
     told: Rc<RefCell<Told>>,
 }
 
@@ -322,6 +329,7 @@ impl Settings {
         words_in(ui, keys, said, FontId::proportional(size::WORDS), ink, Align2::CENTER_CENTER);
         if response.clicked() {
             self.recording = (!recording).then_some(key);
+            text(row, "label").trim_end_matches('…').clone_into(&mut self.recorded);
             self.told.borrow_mut().words.clear();
         }
         // The buttons show on the row under the pointer alone.
@@ -362,6 +370,8 @@ impl Settings {
         let pressed = ui.input_mut(|input| {
             let mut found = None;
             input.events.retain(|event| match event {
+                // A key that only modifies others is not one to give a command.
+                Event::Key { key, .. } if modifier(*key) => false,
                 Event::Key { key, pressed: true, modifiers, .. } if *key != Key::Escape => {
                     found.get_or_insert_with(|| chord(*key, *modifiers));
                     false
@@ -375,7 +385,8 @@ impl Settings {
         self.recording = None;
         let Some((command, params)) = key.split_once(' ') else { return };
         let params = serde_json::from_str(params).unwrap_or(Value::Null);
-        give(cx, Rc::clone(&self.told), command.to_owned(), params, shortcut, false);
+        let named = (command.to_owned(), params, self.recorded.clone());
+        give(cx, Rc::clone(&self.told), named, shortcut, false);
     }
 
     fn run(&mut self, cx: &Cx<'_>, command: &'static str, params: Value) {
@@ -461,16 +472,19 @@ impl Settings {
     /// 23.7.6 Shortcut in use.
     fn ask_to_take_over(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let Some(taken) = self.told.borrow().taken.clone() else { return };
-        let buttons = vec![Button::cancel(), Button::action("Take Over")];
-        let given = cx.dialog(ui, &Dialog::new("shortcutInUse", "Shortcut in Use", QUESTION, buttons), |ui| {
-            ui.add(egui::Label::new(format!("{} is the shortcut of {}.", spoken(&taken.shortcut), taken.others)).wrap());
+        let buttons = vec![Button::cancel(), Button::action("Use Here")];
+        let keys = spoken(&taken.shortcut);
+        let title = format!("{keys} is already in use");
+        let given = cx.dialog(ui, &Dialog::question("shortcutInUse", title, IN_USE, buttons), |ui| {
+            moved_keys(ui, &keys, &taken.others, &taken.name);
         });
         if given == Given::Nothing {
             return;
         }
         self.told.borrow_mut().taken = None;
         if given == Given::Button(1) {
-            give(cx, Rc::clone(&self.told), taken.command, taken.params, taken.shortcut, true);
+            let named = (taken.command, taken.params, taken.name);
+            give(cx, Rc::clone(&self.told), named, taken.shortcut, true);
         }
     }
 }
@@ -539,7 +553,7 @@ fn set(cx: &Cx<'_>, id: impl Into<String> + 'static, value: Value) {
 }
 
 /// Gives `command` the keys. When another command has them, the person is asked first.
-fn give(cx: &Cx<'_>, told: Rc<RefCell<Told>>, command: String, params: Value, shortcut: String, replace: bool) {
+fn give(cx: &Cx<'_>, told: Rc<RefCell<Told>>, (command, params, name): (String, Value, String), shortcut: String, replace: bool) {
     cx.work(move |session, _, _| {
         let mut asked_for = json!({ "command": command, "shortcut": shortcut, "replace": replace });
         if !params.is_null() {
@@ -558,7 +572,7 @@ fn give(cx: &Cx<'_>, told: Rc<RefCell<Told>>, command: String, params: Value, sh
                 } else if fixed {
                     told.words = format!("{} is a fixed key of {}.", spoken(&shortcut), names(&reply));
                 } else {
-                    told.taken = Some(Taken { command, params, shortcut, others: names(&reply) });
+                    told.taken = Some(Taken { command, params, shortcut, others: names(&reply), name });
                 }
             }
             Ok(_) => {}
@@ -577,6 +591,13 @@ fn names(reply: &Value) -> String {
 /// A combination as this computer's keys are called.
 fn spoken(shortcut: &str) -> String {
     if cfg!(target_os = "macos") { shortcut.to_owned() } else { shortcut.replace("Cmd+", "Ctrl+") }
+}
+
+fn modifier(key: Key) -> bool {
+    matches!(
+        key,
+        Key::ShiftLeft | Key::ShiftRight | Key::ControlLeft | Key::ControlRight | Key::AltLeft | Key::AltRight | Key::SuperLeft | Key::SuperRight
+    )
 }
 
 /// A combination as the engine reads it: `Cmd` is Ctrl outside the Mac.

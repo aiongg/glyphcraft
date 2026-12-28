@@ -86,6 +86,7 @@ icon_set![
     "from-parts",
     "from-right",
     "gone",
+    "globe",
     "grid-snap",
     "grip",
     "guide",

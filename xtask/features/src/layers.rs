@@ -151,7 +151,7 @@ pub const TABLE: &[(&str, Class)] = &[
 /// decoders of `decompile`; `proof` draws through `render` and reads `tables`; `oracle` compares
 /// layout tables through the decompiler of `tables` and runs charstrings through the reader of `decompile`. `engine` builds on the session-free parts in
 /// `engine-core`; each command area (`engine-drawing`, `engine-glyphs`…) builds on `engine-base` and on no other area,
-/// `engine` puts them together, and `editing` builds on `engine`. `window` keeps the selection type of `tools`. The crates of the window build on `kit`, most of them also on `widgets`, and on the framework pieces in `craft-ext`; `shell` shows the parts it is given. `ui` builds on the framework pieces staged in `craft-ext` (decision 0009) and
+/// `engine` puts them together, and `editing` builds on `engine`. `window` keeps the selection type of `tools`. The crates of the window build on `kit`, most of them also on `widgets`, and on the framework pieces in `craft-ext`; `shell` shows the parts it is given, and draws its own questions with the blocks of `widgets`. `ui` builds on the framework pieces staged in `craft-ext` (decision 0009) and
 /// takes the preview types and pages from `host`; its tests reach the window with the client of `mcp`.
 pub const INTRA_LAYER_ORDER: &[&[&str]] = &[
     &["components", "spacing"],
@@ -194,7 +194,7 @@ pub const INTRA_LAYER_ORDER: &[&[&str]] = &[
     &["craft-ext", "kit", "widgets", "font-info"],
     &["craft-ext", "kit", "widgets", "windows"],
     &["craft-ext", "kit", "widgets", "canvas"],
-    &["craft-ext", "kit", "shell"],
+    &["craft-ext", "kit", "widgets", "shell"],
     &["craft-ext", "ui"],
     &["host", "ui"],
     &["host", "shell"],
