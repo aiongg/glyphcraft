@@ -258,7 +258,11 @@ fn dialog(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
     }
     let (labels, buttons): (Vec<_>, Vec<_>) = buttons.into_iter().unzip();
     let part = window.parts.of(surface.id, registry);
-    let (room, title) = part.map_or((Room::Size([440.0, 300.0]), None), |part| (part.room(), part.title(&cx)));
+    let (room, title) = part.map_or((Room::Size([440.0, 300.0]), None), |part| {
+        // What it is about can decide how wide it is.
+        let title = part.title(&cx);
+        (part.room(), title)
+    });
     let asked =
         Dialog { key: surface.id, title: title.unwrap_or_else(|| surface.name.to_owned()), question: surface.kind == Kind::Question, room, buttons };
     let shared = RefCell::new(&mut *window);

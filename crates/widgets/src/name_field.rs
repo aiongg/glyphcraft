@@ -41,7 +41,18 @@ struct Row {
     what: String,
     /// The character and its code, or when the font uses the glyph.
     when: String,
+    code: String,
     character: Option<char>,
+}
+
+/// A glyph that fits words which are no name, for a field that takes more than names.
+#[derive(Clone, Debug)]
+pub struct Suggestion {
+    pub name: String,
+    pub what: String,
+    pub code: String,
+    pub character: Option<char>,
+    pub in_font: bool,
 }
 
 impl Row {
@@ -53,9 +64,9 @@ impl Row {
             // The code first: a letter written from right to left would turn the two around, an accent has nothing to stand on.
             Some(character) => format!("{code}  {character}"),
             None if code.is_empty() => first_large(&text("when")),
-            None => code,
+            None => code.clone(),
         };
-        Some(Row { glyphs: vec![named(glyph)?], what: text("what"), when, character })
+        Some(Row { glyphs: vec![named(glyph)?], what: text("what"), when, code, character })
     }
 
     /// What was typed: one glyph as any other row, several in one.
@@ -67,6 +78,7 @@ impl Row {
                 glyphs: several.iter().filter_map(named).collect(),
                 what: format!("{} glyphs", several.len()),
                 when: String::new(),
+                code: String::new(),
                 character: None,
             }),
         }
@@ -183,38 +195,23 @@ impl NameField {
         row.glyphs.first().map(|glyph| glyph.name.as_str())
     }
 
-    /// The height of [`NameField::suggest`].
-    pub fn suggestions_height(&self) -> f32 {
-        match self.suggestions().count() {
-            0 => 0.0,
-            count => gap::S + size::CONTROL + count as f32 * ROW,
-        }
+    /// The first glyphs that fit the words read with [`NameField::follow`], besides those they name.
+    pub fn suggestions(&self) -> Vec<Suggestion> {
+        let rows = self.rows.iter().skip(usize::from(self.names || self.described().is_some())).take(SUGGESTED);
+        rows.map(|row| Suggestion {
+            name: row.name(),
+            what: row.what.clone(),
+            code: row.code.clone(),
+            character: row.character,
+            in_font: !row.missing(),
+        })
+        .collect()
     }
 
-    fn suggestions(&self) -> impl Iterator<Item = &Row> {
-        self.rows.iter().skip(usize::from(self.names || self.described().is_some())).take(SUGGESTED)
-    }
-
-    /// The first glyphs that fit the words read with [`NameField::follow`], besides those they name. Gives the text after
-    /// a click on one: its name in the place of the words that found it.
-    pub fn suggest(&self, ui: &mut Ui, cx: &Cx<'_>) -> Option<String> {
-        let (doc, master) = cx.doc().zip(cx.master())?;
-        self.suggestions().next()?;
-        ui.spacing_mut().item_spacing.y = 0.0;
-        ui.add_space(gap::S);
-        let look = Look::of(ui);
-        let (heading, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
-        words(ui, heading.shrink2(vec2(gap::S, 0.0)), "Also Found", look.quiet);
-        let mut taken = None;
-        for (at, row) in self.suggestions().enumerate() {
-            let (rect, response) = list_row(ui, ("suggested", at), false, ROW);
-            row.paint(ui, rect, cx, doc, master);
-            if response.clicked() {
-                let before = self.before.iter().map(|glyph| glyph.name.as_str());
-                taken = Some(before.chain([row.name().as_str()]).collect::<Vec<_>>().join(" "));
-            }
-        }
-        taken
+    /// The text with the name of a suggestion in the place of the words that found it.
+    pub fn with(&self, suggestion: &str) -> String {
+        let before = self.before.iter().map(|glyph| glyph.name.as_str());
+        before.chain([suggestion]).collect::<Vec<_>>().join(" ")
     }
 
     /// The same in a popover, with a list of a fixed height; `true` also when Return was pressed.

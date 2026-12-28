@@ -1,17 +1,19 @@
 //! 23.2.2 Glyphs already there: one question for all of them.
 
-use egui::{Align2, FontId, Sense, vec2};
-use glyphcraft_kit::controls::words_in;
-use glyphcraft_kit::{Cx, Look, Part, Ui, gap, size};
+use glyphcraft_kit::dialog::{PAD, QUESTION};
+use glyphcraft_kit::{Cx, Part, Room, Ui};
+use glyphcraft_widgets::blocks::{Drawn, GlyphStrip, Sign, grouped};
 use glyphcraft_widgets::copied_glyphs::{COMMAND, Existing, paste_with};
-use glyphcraft_widgets::form;
 
-use super::{add_glyphs, picture};
+use super::{add_glyphs, sign};
 
-/// The height of one glyph of the list.
-const ROW: f32 = 30.0;
-
-pub struct Already;
+#[derive(Default)]
+pub struct Already {
+    /// The glyphs of the question.
+    signs: Vec<Sign>,
+    /// The glyphs are pasted: there is one button more.
+    pasted: bool,
+}
 
 fn pastes(cx: &Cx<'_>) -> bool {
     cx.stand.question.as_ref().is_some_and(|question| question.command == COMMAND)
@@ -19,37 +21,31 @@ fn pastes(cx: &Cx<'_>) -> bool {
 
 impl Part for Already {
     fn title(&mut self, cx: &Cx<'_>) -> Option<String> {
+        self.pasted = pastes(cx);
         Some(match cx.stand.question.as_ref()?.names.len() {
             1 => "1 glyph already exists".to_owned(),
-            count => format!("{count} glyphs already exist"),
+            count => format!("{} glyphs already exist", grouped(count as u64)),
         })
     }
 
-    fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
-        let Some(question) = &cx.stand.question else { return };
-        let look = Look::of(ui);
-        let drawn = cx.doc().zip(cx.master());
-        let (list, height) = form::listing(ui, ROW, question.names.len());
-        list.show_rows(ui, height, question.names.len(), |ui, shown| {
-            for name in question.names.get(shown).unwrap_or_default() {
-                let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
-                let (place, rest) = rect.split_left_right_at_x(rect.left() + ROW);
-                if let Some((doc, master)) = drawn {
-                    let code = doc.font.glyph(name).and_then(|glyph| glyph.unicodes.first().copied());
-                    picture(ui, place, cx.letters, doc, name, master, code.and_then(char::from_u32));
-                }
-                let name_place = rest.shrink2(vec2(gap::S, 0.0));
-                words_in(ui, name_place, name, FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
-            }
-        });
+    fn room(&self) -> Room {
+        Room::Wide(if self.pasted { QUESTION + PAD } else { QUESTION })
     }
 
-    /// The last button is the one on Return: *Keep Existing*, and *Add Copy* when pasting. So the two change places then.
+    fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
+        let Some((question, font)) = cx.stand.question.as_ref().zip(cx.font()) else { return };
+        if !self.signs.iter().map(|sign| &sign.name).eq(&question.names) {
+            self.signs = question.names.iter().map(|name| sign(font, name, String::new())).collect();
+        }
+        GlyphStrip::new(&self.signs).show_large(ui, Drawn::of(cx));
+    }
+
+    /// The last button is the one on Return: *Keep*, and *Add Copy* when pasting. So the two change places then.
     fn label(&self, button: &str, cx: &Cx<'_>) -> Option<String> {
         match (button, pastes(cx)) {
             ("Add Copy", false) => Some(String::new()),
-            ("Add Copy", true) => Some("Keep Existing".to_owned()),
-            ("Keep Existing", true) => Some("Add Copy".to_owned()),
+            ("Add Copy", true) => Some("Keep".to_owned()),
+            ("Keep", true) => Some("Add Copy".to_owned()),
             _ => None,
         }
     }
@@ -59,8 +55,8 @@ impl Part for Already {
         let answer = match button {
             "Replace" => Some(Existing::Replace),
             "Add Copy" => Some(Existing::Keep),
-            "Keep Existing" if pastes => Some(Existing::Copy),
-            "Keep Existing" => Some(Existing::Keep),
+            "Keep" if pastes => Some(Existing::Copy),
+            "Keep" => Some(Existing::Keep),
             _ => None,
         };
         if let (Some(answer), Some(question)) = (answer, &cx.stand.question) {

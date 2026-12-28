@@ -380,4 +380,14 @@ pub mod size {
     pub const LETTER: f32 = 17.0;
     pub const LETTER_LARGE: f32 = 26.0;
     pub const LETTER_CELL: f32 = 36.0;
+    /// A letter something is asked about, and the box around a part it is built from.
+    pub const LETTER_ASKED: f32 = 34.0;
+    pub const PART_BOX: f32 = 42.0;
+    /// A row of a list of glyphs, with the code and what becomes of the glyph at its end.
+    pub const GLYPH_ROW: f32 = 32.0;
+    pub const CODE: f32 = 44.0;
+    pub const STATE: f32 = 150.0;
+    /// A cell to click, with a letter over its name: its height and its least width.
+    pub const CELL: f32 = 70.0;
+    pub const CELL_LEAST: f32 = 64.0;
 }

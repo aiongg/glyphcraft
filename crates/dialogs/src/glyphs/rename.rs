@@ -2,25 +2,18 @@
 
 use std::collections::{HashMap, HashSet};
 
-use egui::{Align2, FontId, Sense, vec2};
 use glyphcraft_glyphquery::Replacement;
-use glyphcraft_kit::controls::{check, words_in};
+use glyphcraft_kit::controls::check;
 use glyphcraft_kit::cx::plain;
+use glyphcraft_kit::dialog::{GROUPS, ROWS};
 use glyphcraft_kit::engine::model::{Font, MAX_NAME_LEN};
-use glyphcraft_kit::{Cx, Look, Part, Ui, gap, json, size};
+use glyphcraft_kit::{Cx, Part, Room, Ui, gap, json};
 use glyphcraft_widgets::acting::{left_behind, targets};
+use glyphcraft_widgets::blocks::{Change, Changes, grouped};
 use glyphcraft_widgets::fields::{self, Cursor};
 use glyphcraft_widgets::form;
 
-use super::{character, picture, wrong_name};
-
-/// The height of one glyph of the list.
-const ROW: f32 = 30.0;
-/// The room of the arrow between two names.
-const ARROW: f32 = 20.0;
-
-/// A reason with more letters than this can be cut in its row, and is shown under the pointer.
-const SHORT: usize = 14;
+use super::wrong_name;
 
 /// What is typed and ticked.
 #[derive(Clone, PartialEq)]
@@ -48,21 +41,12 @@ impl Default for Rename {
 
 #[derive(Default)]
 struct Preview {
-    /// The glyphs that get another name, those that can't have it first; without any, all it is about.
-    rows: Vec<Row>,
+    /// The glyphs that get another name, those that can't have it first; without any, all it is about. Where nothing can be
+    /// replaced, one row says why.
+    rows: Vec<Change>,
     /// How many get another name, and how many of them can't.
     changed: usize,
     wrong: usize,
-    /// Why nothing can be replaced.
-    problem: Option<String>,
-}
-
-struct Row {
-    old: String,
-    character: Option<char>,
-    /// The new name, where it is another.
-    new: Option<String>,
-    wrong: Option<String>,
 }
 
 /// The last words of a complaint about a regular expression. Before them it repeats the expression and points into it.
@@ -88,7 +72,7 @@ fn preview(font: &Font, names: &[String], wish: &Wish) -> Result<Preview, String
     let named: Vec<(&String, String)> = names.iter().map(|old| (old, new(old))).filter(|(old, new)| *old != new).collect();
     let changed = named.len();
     if named.is_empty() {
-        let rows = names.iter().map(|old| Row { old: old.clone(), character: character(font, old), new: None, wrong: None }).collect();
+        let rows = names.iter().map(|old| Change { from: old.clone(), ..Change::default() }).collect();
         return Ok(Preview { rows, ..Preview::default() });
     }
     // A name can be taken over from a glyph that gives it up.
@@ -108,13 +92,11 @@ fn preview(font: &Font, names: &[String], wish: &Wish) -> Result<Preview, String
             wanted.get(new).is_some_and(|count| *count > 1).then(|| "twice".to_owned())
         }
     };
-    let mut rows: Vec<Row> = named
-        .iter()
-        .map(|(old, new)| Row { old: (*old).clone(), character: character(font, old), new: Some(new.clone()), wrong: wrong(old, new) })
-        .collect();
+    let change = |(old, new): &(&String, String)| Change { from: (*old).clone(), to: Some(new.clone()), wrong: wrong(old, new) };
+    let mut rows: Vec<Change> = named.iter().map(change).collect();
     rows.sort_by_key(|row| row.wrong.is_none());
     let wrong = rows.iter().filter(|row| row.wrong.is_some()).count();
-    Ok(Preview { rows, changed, wrong, problem: None })
+    Ok(Preview { rows, changed, wrong })
 }
 
 impl Rename {
@@ -128,7 +110,10 @@ impl Rename {
         if names.is_empty() {
             names = font.glyphs.iter().map(|glyph| glyph.name.clone()).collect();
         }
-        self.preview = preview(font, &names, &self.wish).unwrap_or_else(|problem| Preview { problem: Some(problem), ..Preview::default() });
+        self.preview = preview(font, &names, &self.wish).unwrap_or_else(|problem| {
+            let rows = vec![Change { wrong: Some(problem), ..Change::default() }];
+            Preview { rows, ..Preview::default() }
+        });
         self.of = Some((doc.id, doc.revision, self.wish.clone()));
         true
     }
@@ -136,26 +121,18 @@ impl Rename {
     fn can_rename(&self) -> bool {
         self.preview.changed > 0 && self.preview.wrong == 0
     }
-
-    /// What the list shows, in a few words.
-    fn count(&self) -> String {
-        let Preview { rows, changed, wrong, .. } = &self.preview;
-        let plural = |count: usize, one: &str| format!("{count} {one}{}", if count == 1 { "" } else { "s" });
-        match (*changed, *wrong) {
-            (0, _) => plural(rows.len(), "glyph"),
-            (changed, 0) => plural(changed, "new name"),
-            (changed, wrong) => format!("{}, {wrong} not possible", plural(changed, "new name")),
-        }
-    }
 }
 
 impl Part for Rename {
+    fn room(&self) -> Room {
+        Room::Size([424.0, 300.0])
+    }
+
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
-        let look = Look::of(ui);
         let Wish { find, replace, case, regex } = &mut self.wish;
         form::row(ui, "Find", |ui| {
             let width = ui.available_width();
-            fields::typing(ui, "Find", find, "empty: adds to the end", MAX_NAME_LEN, Some(&self.cursor), width);
+            fields::typing(ui, "Find", find, "Add to end", MAX_NAME_LEN, Some(&self.cursor), width);
         });
         form::row(ui, "Replace", |ui| {
             let width = ui.available_width();
@@ -163,7 +140,7 @@ impl Part for Rename {
         });
         form::row(ui, "", |ui| {
             ui.spacing_mut().item_spacing.x = gap::M;
-            for (label, on) in [("Case Sensitive", case), ("Regex", regex)] {
+            for (label, on) in [("Case sensitive", case), ("Regex", regex)] {
                 if let Some(now) = check(ui, label, *on) {
                     *on = now;
                 }
@@ -173,49 +150,18 @@ impl Part for Rename {
             // The buttons were drawn for the names before.
             ui.ctx().request_repaint();
         }
-        if let Some(problem) = &self.preview.problem {
-            form::warn(ui, problem);
-            return;
-        }
-        ui.add_space(gap::S);
-        let color = if self.preview.wrong > 0 { look.warn } else { look.quiet };
-        ui.label(egui::RichText::new(self.count()).size(size::SMALL).color(color));
-        let drawn = cx.doc().zip(cx.master());
-        let (list, height) = form::listing(ui, ROW, self.preview.rows.len());
-        list.show_rows(ui, height, self.preview.rows.len(), |ui, shown| {
-            for row in self.preview.rows.get(shown).unwrap_or_default() {
-                let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
-                let (place, rest) = rect.split_left_right_at_x(rect.left() + ROW);
-                if let Some((doc, master)) = drawn {
-                    picture(ui, place, cx.letters, doc, &row.old, master, row.character);
-                }
-                let rest = rest.with_min_x(rest.left() + gap::S);
-                let words = FontId::proportional(size::WORDS);
-                let Some(new) = &row.new else {
-                    words_in(ui, rest, &row.old, words, look.text, Align2::LEFT_CENTER);
-                    continue;
-                };
-                let (small, half) = (FontId::proportional(size::SMALL), (rest.width() - ARROW) / 2.0);
-                let (old, rest) = rest.split_left_right_at_x(rest.left() + half);
-                let (arrow, rest) = rest.split_left_right_at_x(rest.left() + ARROW);
-                words_in(ui, old.with_max_x(old.right() - gap::S), &row.old, words.clone(), look.quiet, Align2::LEFT_CENTER);
-                words_in(ui, arrow, "→", words.clone(), look.quiet, Align2::LEFT_CENTER);
-                let Some(wrong) = &row.wrong else {
-                    words_in(ui, rest, new, words, look.text, Align2::LEFT_CENTER);
-                    continue;
-                };
-                let (name, why) = rest.split_left_right_at_x(rest.left() + rest.width() * 0.52);
-                words_in(ui, name.with_max_x(name.right() - gap::S), new, words, look.warn, Align2::LEFT_CENTER);
-                words_in(ui, why.with_max_x(why.right() - gap::S), wrong, small, look.warn, Align2::LEFT_CENTER);
-                if wrong.chars().count() > SHORT {
-                    response.on_hover_text(wrong);
-                }
-            }
-        });
+        ui.add_space(GROUPS - ROWS);
+        Changes::new(&self.preview.rows).show(ui);
     }
 
     fn ready(&self, button: &str, _: &Cx<'_>) -> bool {
         button != "Rename" || self.can_rename()
+    }
+
+    /// The button says how many names change.
+    fn label(&self, button: &str, _: &Cx<'_>) -> Option<String> {
+        let changed = self.preview.changed;
+        (button == "Rename" && changed > 0).then(|| format!("Rename {}", grouped(changed as u64)))
     }
 
     fn press(&mut self, button: &str, cx: &Cx<'_>) -> bool {
@@ -226,7 +172,7 @@ impl Part for Rename {
         if !self.can_rename() {
             return false;
         }
-        let glyphs: Vec<&str> = self.preview.rows.iter().map(|row| row.old.as_str()).collect();
+        let glyphs: Vec<&str> = self.preview.rows.iter().map(|row| row.from.as_str()).collect();
         let Wish { find, replace, case, regex } = &self.wish;
         let params = json!({ "glyphs": glyphs, "find": find, "replace": replace, "matchCase": case, "regex": regex, "updateFeatureCode": true });
         cx.work(move |session, _, _| match session.execute("edit.findAndReplace", &params) {

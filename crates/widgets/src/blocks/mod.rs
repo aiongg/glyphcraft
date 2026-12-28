@@ -2,19 +2,93 @@
 //! command of the engine: it gets what it shows and says what a person did. What differs between its users is an option whose
 //! default leaves the others as they are, or a place that the user fills.
 
+pub mod built_from;
+pub mod cell_grid;
+pub mod changes;
+pub mod glyph_rows;
 pub mod glyph_state;
 pub mod glyph_strip;
 pub mod pick_list;
 pub mod tabs;
 
+pub use built_from::{Built, BuiltFrom};
+pub use cell_grid::{Cell, CellGrid};
+pub use changes::{Change, Changes};
+pub use glyph_rows::{GlyphRow, GlyphRows, Remark};
 pub use glyph_state::GlyphState;
 pub use glyph_strip::{GlyphStrip, Sign};
 pub use pick_list::{Count, Entry, Fill, PickList, Rows};
 pub use tabs::Tabs;
 
-use egui::{EventFilter, FocusDirection, FontId, Id, Rect, Sense, Stroke, StrokeKind, Ui};
+use egui::{
+    Align2, Color32, EventFilter, FocusDirection, FontId, Id, Key, Rangef, Rect, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2,
+};
+use glyphcraft_kit::controls::{Face, font_as, fresh, words_as_in, words_in};
 use glyphcraft_kit::dialog::pass_on;
-use glyphcraft_kit::{Look, size};
+use glyphcraft_kit::engine::DocState;
+use glyphcraft_kit::letters::Letters;
+use glyphcraft_kit::{Cx, Look, gap, icons, size};
+
+/// The lines or rows of large letters that are seen at once. More end in a cut one, which shows that they go on.
+const LINES: usize = 3;
+const CUT: f32 = 0.3;
+
+/// Where the pictures of glyphs come from: a font, or a copy of it on which something was tried, and one of its masters or
+/// layers.
+#[derive(Clone, Copy)]
+pub struct Drawn<'a> {
+    pub letters: &'a Letters,
+    pub doc: &'a DocState,
+    pub master: &'a str,
+}
+
+impl<'a> Drawn<'a> {
+    /// The font of the window in the master in view.
+    pub fn of(cx: &Cx<'a>) -> Option<Drawn<'a>> {
+        cx.doc().zip(cx.master()).map(|(doc, master)| Drawn { letters: cx.letters, doc, master })
+    }
+
+    fn has(&self, name: &str) -> bool {
+        self.letters.outline(self.doc, name, self.master).is_some_and(|path| !path.elements().is_empty())
+    }
+}
+
+/// A glyph as it is drawn, in `ink`, or its letter in gray while it has no drawing. `false` when there is neither.
+fn glyph(ui: &Ui, place: Rect, drawn: Option<Drawn<'_>>, name: &str, letter: &str, ink: Color32) -> bool {
+    if let Some(drawn) = drawn.filter(|drawn| drawn.has(name)) {
+        drawn.letters.paint_in(ui.painter(), drawn.doc, name, drawn.master, place, ink);
+        return true;
+    }
+    if letter.is_empty() || !shows(ui, place, letter) {
+        return false;
+    }
+    let font = FontId::proportional(place.height() * 0.6);
+    ui.painter().text(place.center(), Align2::CENTER_CENTER, letter, font, Look::of(ui).pale);
+    true
+}
+
+/// The name of what a dialog is about, and how much of it there is at the end of the line, or ✓ when nothing is missing.
+pub fn headline(ui: &mut Ui, name: &str, count: &Count) {
+    let look = Look::of(ui);
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
+    let mut right = rect.right();
+    if count.is_complete() {
+        icons::paint(ui.painter(), pos2(right - size::ICON / 2.0, rect.center().y), "check", size::ICON, look.quiet);
+        right -= size::ICON;
+    } else {
+        let (words, font) = (count.words(), FontId::proportional(size::WORDS));
+        let wide = ui.painter().layout_no_wrap(words.clone(), font.clone(), look.quiet).size().x.ceil();
+        right -= wide;
+        words_in(ui, rect.with_min_x(right), &words, font, look.quiet, Align2::RIGHT_CENTER);
+    }
+    words_as_in(ui, rect.with_max_x(right - gap::S), name, Face::Bold, size::WORDS, look.text, Align2::LEFT_CENTER);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{name} {}", count.words())));
+}
+
+/// How wide a line of words is.
+fn wide(ui: &Ui, words: &str, face: Face, high: f32) -> f32 {
+    ui.painter().layout_no_wrap(words.to_owned(), font_as(ui, face, high), Color32::PLACEHOLDER).size().x.ceil()
+}
 
 /// A number as it is read: `2,179`.
 pub fn grouped(number: u64) -> String {
@@ -38,6 +112,9 @@ struct Stop {
     ring: bool,
 }
 
+/// How long after Tab, in seconds, a stop that gets the keys got them by it.
+const TABBED: f64 = 0.5;
+
 /// The keys such a stop takes itself; Tab goes on to the next one.
 const OWN: EventFilter = EventFilter { tab: false, vertical_arrows: true, horizontal_arrows: true, escape: true };
 
@@ -46,14 +123,20 @@ fn stop(ui: &Ui, id: Id, rect: Rect) -> Stop {
     ui.interact(rect, id, Sense::focusable_noninteractive());
     // As craft does for its controls: `Response::has_focus` would also ask whether the system has the window in front.
     let has = ui.memory(|memory| memory.has_focus(id));
-    let shown = id.with("ring");
+    let (shown, tabbed) = (id.with("ring"), id.with("tabbed"));
+    // A dialog that opens gives the keys to its first stop, which shows nothing then. Tab can take a frame to get here.
+    let (now, tab) = ui.input(|input| (input.time, input.key_pressed(Key::Tab)));
+    if tab {
+        ui.data_mut(|data| data.insert_temp(tabbed, now));
+    }
     if !has {
         ui.data_mut(|data| data.remove_temp::<bool>(shown));
         return Stop { id, has, ring: false };
     }
+    let by_tab = ui.data(|data| data.get_temp::<f64>(tabbed)).is_some_and(|at| now - at < TABBED);
     ui.memory_mut(|memory| memory.set_focus_lock_filter(id, OWN));
     pass_on(ui);
-    Stop { id, has, ring: ui.data_mut(|data| *data.get_temp_mut_or(shown, true)) }
+    Stop { id, has, ring: ui.data_mut(|data| *data.get_temp_mut_or(shown, by_tab)) }
 }
 
 impl Stop {
@@ -69,6 +152,89 @@ impl Stop {
     }
 }
 
+/// A sheet of paper with something on it that scrolls when it is higher than the sheet.
+struct Paper<'a> {
+    name: &'a str,
+    height: f32,
+    /// How high what lies on it is.
+    total: f32,
+    /// How far an arrow scrolls it; `None` when the arrows do something else in it, which asks for the keys itself.
+    step: Option<f32>,
+    /// What is to be brought into view.
+    reveal: Option<Rangef>,
+}
+
+impl Paper<'_> {
+    fn stop(&self, ui: &Ui) -> Id {
+        ui.scope_id().with(self.name)
+    }
+
+    /// `draw` gets the place of all that lies on it, and which part of its height is seen.
+    fn show(self, ui: &mut Ui, draw: impl FnOnce(&mut Ui, Rect, Rangef)) -> Stop {
+        let id = self.stop(ui);
+        let (whole, _) = ui.allocate_exact_size(vec2(ui.available_width(), self.height), Sense::hover());
+        ui.painter().rect_filled(whole, size::RADIUS, Look::of(ui).paper);
+        let goes_on = self.total > self.height + 1.0;
+        let keys = if goes_on || self.step.is_none() { stop(ui, id, whole) } else { Stop { id, has: false, ring: false } };
+        let kept = id.with("scrolled");
+        let (offset, room) = ui.data(|data| data.get_temp::<(f32, f32)>(kept)).unwrap_or((0.0, self.height));
+        let mut to = None;
+        // A pass that only measures has a scroll area of its own.
+        if fresh(ui) {
+            if let Some(step) = self.step.filter(|_| keys.has) {
+                let by = ui.input(|input| {
+                    let pressed = |key: Key| input.num_presses(key) as f32;
+                    let ends = pressed(Key::End) - pressed(Key::Home);
+                    let pages = pressed(Key::PageDown) - pressed(Key::PageUp);
+                    (pressed(Key::ArrowDown) - pressed(Key::ArrowUp)) * step + pages * (room - step).max(step) + ends * self.total
+                });
+                to = (by != 0.0).then(|| (offset + by).clamp(0.0, (self.total - room).max(0.0)));
+            }
+            if let Some(reveal) = self.reveal {
+                if reveal.min < offset {
+                    to = Some(reveal.min.max(0.0));
+                } else if reveal.max > offset + room {
+                    to = Some(reveal.max - room);
+                }
+            }
+        }
+        let mut inner = ui.new_child(UiBuilder::new().max_rect(whole.shrink(1.0)).id_salt(self.name));
+        let mut area = ScrollArea::vertical().id_salt(self.name).auto_shrink(false);
+        if let Some(to) = to {
+            area = area.vertical_scroll_offset(to);
+        }
+        let out = area.show_viewport(&mut inner, |ui, seen| {
+            ui.set_height(self.total);
+            let all = Rect::from_min_size(ui.max_rect().min, vec2(ui.available_width(), self.total));
+            draw(ui, all, seen.y_range());
+        });
+        if fresh(ui) {
+            let seen = (out.state.clamped_offset().y, out.inner_rect.height());
+            ui.data_mut(|data| data.insert_temp(kept, seen));
+        }
+        // Where the arrows go through what lies on it, that shows which one has them.
+        edge(ui, whole, keys.ring && self.step.is_some());
+        keys
+    }
+}
+
+/// `count` rows on paper, each `row` high, with `pad` above and under them. Only those that are seen are drawn.
+fn rows(ui: &mut Ui, name: &str, height: f32, pad: f32, row: f32, count: usize, mut draw: impl FnMut(&mut Ui, usize, Rect)) {
+    let total = count as f32 * row + 2.0 * pad;
+    Paper { name, height, total, step: Some(row), reveal: None }.show(ui, |ui, all, seen| {
+        let first = ((seen.min - pad) / row).floor().max(0.0) as usize;
+        let last = (((seen.max - pad) / row).ceil().max(0.0) as usize).min(count);
+        for at in first..last {
+            draw(ui, at, Rect::from_min_size(pos2(all.left(), all.top() + pad + at as f32 * row), vec2(all.width(), row)));
+        }
+    });
+}
+
+/// How many of `count` rows or lines of large letters a question shows.
+fn lines_seen(count: usize) -> f32 {
+    if count > LINES { LINES as f32 + CUT } else { count.max(1) as f32 }
+}
+
 /// The edge of what lies on paper: the thin line of a control, or the ring of what has the keys.
 fn edge(ui: &Ui, rect: Rect, ring: bool) {
     let look = Look::of(ui);
@@ -82,7 +248,7 @@ fn shows(ui: &Ui, rect: Rect, text: &str) -> bool {
     let font = FontId::proportional(size::WORDS);
     let has = ui.fonts_mut(|fonts| fonts.has_glyphs(&font, text));
     if !has {
-        ui.painter().text(rect.left_top(), egui::Align2::LEFT_TOP, text, font, egui::Color32::TRANSPARENT);
+        ui.painter().text(rect.left_top(), Align2::LEFT_TOP, text, font, Color32::TRANSPARENT);
     }
     has
 }

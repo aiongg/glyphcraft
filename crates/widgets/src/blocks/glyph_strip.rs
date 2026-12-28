@@ -5,18 +5,15 @@ use std::ops::Range;
 
 use egui::{Align2, FontId, Rect, Role, ScrollArea, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::words_in;
-use glyphcraft_kit::{Cx, Look, gap, size};
+use glyphcraft_kit::{Look, gap, icons, size};
 
-use super::{edge, shows};
-use crate::name_field::picture;
+use super::{Drawn, glyph, lines_seen, rows, shows};
 
 /// Up to here each letter takes the width it has; more stand in columns, so that no width has to be asked for.
 const FLOWING: usize = 2_000;
-/// The lines of large letters that are seen at once.
-const LINES: usize = 3;
 
 /// One letter.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Sign {
     /// How it is shown; empty for a glyph that stands for no character or shows nothing. Then its name stands there.
     pub letter: String,
@@ -24,6 +21,8 @@ pub struct Sign {
     pub name: String,
     /// The font has it.
     pub there: bool,
+    /// What the pointer finds out under its name.
+    pub note: String,
 }
 
 pub struct GlyphStrip<'a> {
@@ -61,34 +60,26 @@ impl<'a> GlyphStrip<'a> {
         });
     }
 
-    /// Large letters on paper of their own, each in a cell, as `master` of the font has them: for a question about these
-    /// glyphs. Three lines are seen; the rest scrolls.
-    pub fn show_large(self, ui: &mut Ui, cx: &Cx<'_>, master: &str) {
-        let (pad, cell) = (gap::S, size::LETTER_CELL);
-        let width = ui.available_width();
-        let columns = ((width - 2.0 * pad) / cell).floor().max(1.0) as usize;
+    /// Large letters on paper of their own, each in a cell, as the font has them: for a question about these glyphs. Three
+    /// lines are seen; the rest scrolls.
+    pub fn show_large(self, ui: &mut Ui, drawn: Option<Drawn<'_>>) {
+        let step = size::LETTER_CELL + gap::XS;
+        let columns = ((ui.available_width() - 2.0 * gap::S + gap::XS) / step).floor().max(1.0) as usize;
         let count = self.signs.len().div_ceil(columns);
-        // The cut line shows that it goes on.
-        let seen = if count > LINES { LINES as f32 + 0.3 } else { count.max(1) as f32 };
-        let (whole, _) = ui.allocate_exact_size(vec2(width, seen * cell + 2.0 * pad), Sense::hover());
-        ui.painter().rect_filled(whole, size::RADIUS, Look::of(ui).paper);
-        let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(whole.shrink2(vec2(pad, pad))).id_salt("large letters"));
-        inner.spacing_mut().item_spacing.y = 0.0;
-        ScrollArea::vertical().auto_shrink(false).show_rows(&mut inner, cell, count, |ui, seen| {
-            for line in seen {
-                let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), cell), Sense::hover());
-                for at in of_line(line, columns, self.signs.len()) {
-                    let Some(sign) = self.signs.get(at) else { continue };
-                    let place = Rect::from_min_size(pos2(rect.left() + (at % columns) as f32 * cell, rect.top()), vec2(cell, cell));
-                    match cx.doc().filter(|_| sign.there) {
-                        Some(doc) => picture(ui, place, cx.letters, doc, &sign.name, master, sign.letter.chars().next()),
-                        None => draw(ui, place, sign, size::LETTER_LARGE),
-                    }
-                    say(ui, place, at, sign);
+        let height = lines_seen(count) * step + 2.0 * gap::XS;
+        rows(ui, "large letters", height, gap::XS, step, count, |ui, line, rect| {
+            for at in of_line(line, columns, self.signs.len()) {
+                let Some(sign) = self.signs.get(at) else { continue };
+                let left = rect.left() + gap::S + (at % columns) as f32 * step;
+                let place = Rect::from_min_size(pos2(left, rect.top() + gap::XS / 2.0), vec2(size::LETTER_CELL, size::LETTER_CELL));
+                if !sign.there {
+                    draw(ui, place, sign, size::LETTER_LARGE);
+                } else if !glyph(ui, place, drawn, &sign.name, &sign.letter, Look::of(ui).ink) {
+                    icons::paint(ui.painter(), place.center(), "not-drawn", size::ICON, Look::of(ui).quiet);
                 }
+                say(ui, place, at, sign);
             }
         });
-        edge(ui, whole, false);
     }
 
     /// Where each letter stands when they follow each other as words do: its place, its left edge and its width, by lines.
@@ -155,5 +146,5 @@ fn draw(ui: &Ui, place: Rect, sign: &Sign, high: f32) {
 fn say(ui: &Ui, place: Rect, at: usize, sign: &Sign) {
     let response = ui.interact(place, ui.scope_id().with(("letter", at)), Sense::HOVER);
     response.widget_info(|| WidgetInfo::labeled(Role::Image, true, if sign.there { sign.name.clone() } else { format!("{}, missing", sign.name) }));
-    response.on_hover_text(&sign.name);
+    response.on_hover_text(if sign.note.is_empty() { sign.name.clone() } else { format!("{}\n{}", sign.name, sign.note) });
 }
