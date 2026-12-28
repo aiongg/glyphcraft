@@ -61,7 +61,8 @@ fn row(ui: &Ui, at: usize, rect: Rect, change: &Change) {
     let name = rest.with_max_x(rest.right() - if room > 0.0 { room + gap::S } else { 0.0 });
     words(ui, name, new, if change.wrong.is_some() { look.bad } else { look.text });
     if room > 0.0 {
-        words_in(ui, rest.with_min_x(rest.right() - room), why, FontId::proportional(size::SMALL), look.bad, Align2::LEFT_CENTER);
+        let from = if new.is_empty() { rest.left() } else { rest.right() - room };
+        words_in(ui, rest.with_min_x(from), why, FontId::proportional(size::SMALL), look.bad, Align2::LEFT_CENTER);
     }
     let response = ui.interact(rect, ui.scope_id().with(("change", at)), Sense::HOVER);
     response.widget_info(|| WidgetInfo::labeled(Role::ListItem, true, format!("{} {new} {why}", change.from)));

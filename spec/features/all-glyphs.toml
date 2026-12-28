@@ -63,7 +63,7 @@ details = [
   "Name, Unicode and category fill in by themselves. Accented letters arrive built, with any missing parts. *(ours)*",
   "A Cyrillic or Greek letter that looks like a Latin one arrives built from it.",
   "Han characters, kana and Hangul arrive as wide as the em, with sidebearings 0. Other empty glyphs are 600 wide.",
-  "Already there: *Keep Existing*, *Replace* with an empty glyph, or *Cancel*. *Keep Existing* is preselected. *(ours)*",
+  "Already there: *Keep*, *Replace* with an empty glyph, or *Cancel*. *Keep* is preselected. *(ours)*",
   "An unknown name is added without Unicode, and the app says so. A name with forbidden characters is refused. *(ours)*",
   "New glyphs are selected. One Undo removes them all.",
   "Added from a tab with lines, they also appear in the line.",
@@ -388,7 +388,7 @@ ref = "Glyphs"
 fix = "Glyphs doesn’t copy missing components."
 details = [
   "Components bring their base glyphs along. *(ours)*",
-  "A name already there: *Add Copy*, *Replace* or *Keep Existing*.",
+  "A name already there: *Add Copy*, *Replace* or *Keep*.",
   "Base glyphs the font already has stay as they are.",
   "⌥⌘V: onto glyphs of the same name, or onto the selected ones.",
   "Take all, or only: this master, background, sidebearings, width, links, kerning groups, glyph properties.",

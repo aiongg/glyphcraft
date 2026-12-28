@@ -77,6 +77,11 @@ pub fn warn(ui: &mut Ui, sentence: &str) {
     note(ui, sentence, Look::of(ui).warn);
 }
 
+/// Why something can't be, across the whole width and in red.
+pub fn refusal(ui: &mut Ui, why: &str) {
+    message::under(ui, 0.0, why, Look::of(ui).bad);
+}
+
 /// A sentence under the field of the row above.
 pub fn note(ui: &mut Ui, sentence: &str, color: egui::Color32) {
     let indent = indent(ui);

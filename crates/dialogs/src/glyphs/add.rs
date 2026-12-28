@@ -1,28 +1,29 @@
-//! 23.2.1 Add Glyphs: one field, and a list of what it will add. Plain words such as `small a` stand for the glyph they
-//! describe best; other glyphs that fit are offered under the list.
+//! 23.2.1 Add Glyphs: one field, and a row for each glyph it stands for. Plain words such as `small a` stand for the glyph they
+//! describe best; other glyphs that fit are offered under the rows.
 //!
-//! The list is what the command itself answers on a copy of the font, so it can't differ from what happens.
+//! The rows are what the command itself answers on a copy of the font, so they can't differ from what happens.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use egui::{Align2, FontId, Sense, vec2};
-use glyphcraft_kit::controls::words_in;
-use glyphcraft_kit::cx::plain;
-use glyphcraft_kit::engine::Session;
+use glyphcraft_kit::cx::{plain, quoted};
+use glyphcraft_kit::dialog::{GROUPS, ROWS};
 use glyphcraft_kit::engine::model::Shape;
+use glyphcraft_kit::engine::model::glyphdata::GlyphData;
+use glyphcraft_kit::engine::{DocState, Session};
 use glyphcraft_kit::letters::Letters;
 use glyphcraft_kit::state::Question;
-use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Part, Room, Ui, Value, json};
+use glyphcraft_widgets::NameField;
+use glyphcraft_widgets::blocks::{Drawn, GlyphRow, GlyphRows, GlyphState, Remark, grouped};
 use glyphcraft_widgets::fields::{self, Cursor};
-use glyphcraft_widgets::{NameField, form};
 
-use super::{add_glyphs, names, picture};
+use super::{add_glyphs, names};
 
 const COMMAND: &str = "glyph.addGlyphs";
-/// The height of one glyph of the list.
-const ROW: f32 = 30.0;
+/// What stands in the field while it is empty.
+const EXAMPLES: &str = "names, characters, uni0E01, A:Z, e+acutecomb=eacute";
 
 #[derive(Default)]
 pub struct Add {
@@ -46,22 +47,20 @@ struct Preview {
     /// The copy of the font with the glyphs added, for their pictures.
     copy: Option<Session>,
     letters: Letters,
-    rows: Vec<Row>,
+    rows: Vec<GlyphRow>,
     new: usize,
     there: Vec<String>,
-    /// Why the text adds nothing.
-    problem: Option<String>,
 }
 
-#[derive(Default)]
-struct Row {
-    name: String,
-    code: String,
-    character: Option<char>,
-    note: String,
-    /// The note in full, for its tip, where the row has room for less.
-    full: String,
-    wrong: bool,
+fn refused(name: String, reason: String) -> GlyphRow {
+    // The row already starts with the name; what the reason goes on with is under the pointer.
+    let own = reason.strip_prefix(&format!("`{name}` is not a valid glyph name: ")).unwrap_or(&reason);
+    let short = quoted(own.split_once("; ").map_or(own, |(first, _)| first));
+    GlyphRow { name, remark: Some(Remark { short, full: quoted(&reason), refused: true }), ..GlyphRow::default() }
+}
+
+fn warned(short: &str, full: &str) -> Remark {
+    Remark { short: short.to_owned(), full: full.to_owned(), refused: false }
 }
 
 impl Preview {
@@ -77,7 +76,7 @@ impl Preview {
         });
         let (mut copy, answer) = match worked {
             Ok(worked) => worked,
-            Err(e) => return Preview { problem: Some(plain(&e)), ..Preview::default() },
+            Err(e) => return Preview { rows: vec![refused(String::new(), plain(&e))], ..Preview::default() },
         };
         let added = names(&answer, "added");
         let there = names(&answer, "existing");
@@ -87,7 +86,7 @@ impl Preview {
 }
 
 impl Add {
-    /// What the list is to show now. Spaces alone change nothing, and a large range takes a moment.
+    /// What the rows are to show now. Spaces alone change nothing, and a large range takes a moment.
     fn key(&self, cx: &Cx<'_>) -> Option<Key> {
         cx.doc().map(|doc| (doc.id, doc.revision, self.meant()))
     }
@@ -116,93 +115,82 @@ impl Add {
 
     /// What will be added, and under it what else fits. Gives the text of the field after a click on one of those.
     fn list(&self, ui: &mut Ui, cx: &Cx<'_>) -> Option<String> {
-        let (look, preview) = (Look::of(ui), self.preview.borrow());
-        if let Some(problem) = &preview.problem {
-            form::warn(ui, problem);
-            return self.found.suggest(ui, cx);
-        }
-        if self.text.trim().is_empty() {
-            ui.add_space(gap::S);
-            ui.add(
-                egui::Label::new(egui::RichText::new("names, characters, uni0E01, A:Z, e+acutecomb=eacute").size(size::SMALL).color(look.quiet))
-                    .wrap(),
-            );
-            return None;
-        }
-        ui.add_space(gap::S);
-        let mut count = format!("{} new", preview.new);
-        if !preview.there.is_empty() {
-            count.push_str(&format!(", {} in the font", preview.there.len()));
-        }
-        ui.label(egui::RichText::new(count).size(size::SMALL).color(look.quiet));
-        let drawn = preview.copy.as_ref().and_then(|copy| copy.active()).zip(cx.master());
-        let (list, height) = form::listing_above(ui, self.found.suggestions_height(), ROW, preview.rows.len());
-        list.show_rows(ui, height, preview.rows.len(), |ui, shown| {
-            for row in preview.rows.get(shown).unwrap_or_default() {
-                let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
-                let (place, rest) = rect.split_left_right_at_x(rect.left() + ROW);
-                if let Some((doc, master)) = drawn {
-                    picture(ui, place, &preview.letters, doc, &row.name, master, row.character);
-                }
-                let (name, rest) = rest.split_left_right_at_x(rest.left() + (rest.width() * 0.34).max(90.0));
-                // A sentence about a name without a code takes the column of the code too.
-                let (code, note) = rest.split_left_right_at_x(rest.left() + if row.code.is_empty() { 0.0 } else { 48.0 });
-                let small = FontId::proportional(size::SMALL);
-                words_in(ui, name.shrink2(vec2(gap::S, 0.0)), &row.name, FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
-                words_in(ui, code, &row.code, small.clone(), look.quiet, Align2::LEFT_CENTER);
-                let color = if row.wrong { look.warn } else { look.quiet };
-                words_in(ui, note, &row.note, small, color, Align2::LEFT_CENTER);
-                if row.wrong {
-                    response.on_hover_text(if row.full.is_empty() { &row.note } else { &row.full });
-                }
-            }
-        });
-        self.found.suggest(ui, cx)
+        let preview = self.preview.borrow();
+        let copy = preview.copy.as_ref().and_then(|copy| copy.active());
+        let drawn = copy.zip(cx.master()).map(|(doc, master)| Drawn { letters: &preview.letters, doc, master });
+        let found = if self.text.trim().is_empty() { Vec::new() } else { self.found.suggestions() };
+        let also: Vec<GlyphRow> = found
+            .into_iter()
+            .map(|one| GlyphRow {
+                name: one.name,
+                code: one.code,
+                character: one.character,
+                state: one.in_font.then_some(GlyphState::There),
+                ..GlyphRow::default()
+            })
+            .collect();
+        let taken = GlyphRows::new(&preview.rows).also(&also).show(ui, drawn)?;
+        also.get(taken).map(|one| self.found.with(&one.name))
     }
 }
 
+/// What a glyph looks like while it has no drawing: its own character, or for a form such as `a.ss01` that of the letter.
+fn character(doc: &DocState, data: &GlyphData, name: &str, code: Option<u32>) -> Option<char> {
+    let base = name.split_once('.').map(|(base, _)| base).filter(|base| !base.is_empty());
+    let of_base = || {
+        let base = base?;
+        let own = doc.font.glyph(base).and_then(|glyph| glyph.unicodes.first().copied());
+        own.or_else(|| data.lookup(base, &[]).unicode.map(|unicode| unicode.value))
+    };
+    code.or_else(of_base).and_then(char::from_u32).filter(|c| !c.is_control() && !c.is_whitespace())
+}
+
 /// A row for each glyph the command named, those with something wrong first.
-fn rows(copy: &mut Session, master: Option<&str>, answer: &Value, added: &[String], there: &[String]) -> Vec<Row> {
-    let mut rows = Vec::new();
+fn rows(copy: &mut Session, master: Option<&str>, answer: &Value, added: &[String], there: &[String]) -> Vec<GlyphRow> {
     let list = |key: &str| answer.get(key).and_then(Value::as_array).into_iter().flatten();
     let said = |value: &Value, key: &str| value.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
-    for skipped in list("skipped") {
-        rows.push(Row { name: said(skipped, "item"), note: said(skipped, "reason"), wrong: true, ..Row::default() });
-    }
+    let mut rows: Vec<GlyphRow> = list("skipped").map(|skipped| refused(said(skipped, "item"), said(skipped, "reason"))).collect();
     // A glyph that could not be built from its parts is added empty.
     let unbuilt: HashMap<String, String> = list("notComposed").map(|one| (said(one, "glyph"), said(one, "reason"))).collect();
     let composed: HashSet<String> = names(answer, "composed").into_iter().collect();
     let advice = advice(copy, added);
+    let Ok(data) = copy.glyph_data() else { return rows };
     let mut nameless = Vec::new();
     for (name, is_new) in added.iter().map(|name| (name, true)).chain(there.iter().map(|name| (name, false))) {
-        let Some(font) = copy.active().map(|doc| &doc.font) else { break };
-        let Some(glyph) = font.glyph(name) else { continue };
+        let Some(doc) = copy.active() else { break };
+        let Some(glyph) = doc.font.glyph(name) else { continue };
         let code = glyph.unicodes.first().copied();
-        let mut row = Row {
+        let mut row = GlyphRow {
             name: name.clone(),
             code: code.map(|code| format!("{code:04X}")).unwrap_or_default(),
-            character: code.and_then(char::from_u32).filter(|c| !c.is_control() && !c.is_whitespace()),
-            ..Row::default()
+            character: character(doc, &data, name, code),
+            state: Some(if !is_new {
+                GlyphState::There
+            } else if composed.contains(name) {
+                GlyphState::FromComponents
+            } else {
+                GlyphState::Empty
+            }),
+            ..GlyphRow::default()
         };
-        if !is_new {
-            "in the font".clone_into(&mut row.note);
-        } else if let Some(reason) = unbuilt.get(name) {
-            // The row already starts with the name.
-            row.note = reason.strip_prefix(&format!("`{name}` ")).unwrap_or(reason).to_owned();
-            row.wrong = true;
-        } else if let Some((short, full)) = advice.get(name) {
-            row.note.clone_from(short);
-            row.full.clone_from(full);
-            row.wrong = true;
-        } else if composed.contains(name) {
+        if composed.contains(name) {
             let layer = master.and_then(|master| glyph.layer(master));
             let parts = layer.into_iter().flat_map(|layer| layer.shapes.iter()).filter_map(|shape| match shape {
-                Shape::Component(part) => Some(part.glyph.as_str()),
+                Shape::Component(part) => Some(part.glyph.clone()),
                 _ => None,
             });
-            row.note = parts.collect::<Vec<_>>().join(" + ");
-        } else if code.is_none() && !name.starts_with('_') && !name.contains(['.', '_']) {
-            nameless.push(rows.len());
+            row.parts = parts.collect();
+        }
+        if is_new {
+            if let Some(reason) = unbuilt.get(name) {
+                // The row already starts with the name.
+                let reason = reason.strip_prefix(&format!("`{name}` ")).unwrap_or(reason);
+                row.remark = Some(warned(reason, reason));
+            } else if let Some((short, full)) = advice.get(name) {
+                row.remark = Some(warned(short, full));
+            } else if code.is_none() && !name.starts_with('_') && !name.contains(['.', '_']) && !composed.contains(name) {
+                nameless.push(rows.len());
+            }
         }
         rows.push(row);
     }
@@ -211,16 +199,15 @@ fn rows(copy: &mut Session, master: Option<&str>, answer: &Value, added: &[Strin
         let Some(row) = rows.get_mut(at) else { continue };
         let found = copy.query("glyphData.lookup", &json!({ "name": row.name })).ok();
         if found.is_some_and(|found| found.get("found").is_some_and(Value::is_null)) {
-            "unknown name".clone_into(&mut row.note);
-            row.wrong = true;
+            row.remark = Some(warned("Unknown name", "Unknown name: no character, and no feature uses it"));
         }
     }
-    rows.sort_by_key(|row| !row.wrong);
+    rows.sort_by_key(|row| row.remark.as_ref().map_or(2, |remark| u8::from(!remark.refused)));
     rows
 }
 
-/// What is wrong with the endings of the new names, so that no feature reaches the glyph, by name: short, with the likely
-/// name, and in full.
+/// What is wrong with the endings of the new names, so that no feature reaches the glyph, by name: the likely name or a few
+/// words, and in full.
 fn advice(copy: &mut Session, added: &[String]) -> HashMap<String, (String, String)> {
     let forms: Vec<&String> = added.iter().filter(|name| name.contains('.')).collect();
     if forms.is_empty() {
@@ -236,20 +223,39 @@ fn advice(copy: &mut Session, added: &[String]) -> HashMap<String, (String, Stri
             Some("language") => "No such language",
             _ => "No feature uses it",
         };
-        let short = said("likely").map_or_else(|| full.to_owned(), |likely| format!("{why}. Did you mean {likely}?"));
-        Some((said("glyph")?.to_owned(), (short, full.to_owned())))
+        let (short, full) = match said("likely") {
+            Some(likely) => (format!("{likely}?"), format!("{why}. Did you mean {likely}?\n{full}")),
+            None => (why.to_owned(), full.to_owned()),
+        };
+        Some((said("glyph")?.to_owned(), (short, full)))
     })
     .collect()
 }
 
 impl Part for Add {
+    fn room(&self) -> Room {
+        Room::Size([480.0, 320.0])
+    }
+
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
-        fields::finding(ui, "Name field", &mut self.text, "Find Glyph", &self.cursor, ui.available_width());
+        fields::typing_lines(ui, "Name field", &mut self.text, EXAMPLES, 2, &self.cursor, ui.available_width());
         self.found.follow(ui, cx, &self.text);
         self.look(ui, cx);
+        ui.add_space(GROUPS - ROWS);
         if let Some(text) = self.list(ui, cx) {
             self.text = text;
         }
+    }
+
+    fn ready(&self, button: &str, _: &Cx<'_>) -> bool {
+        let preview = self.preview.borrow();
+        button != "Add" || preview.new > 0 || !preview.there.is_empty()
+    }
+
+    /// The button says how many are new.
+    fn label(&self, button: &str, _: &Cx<'_>) -> Option<String> {
+        let new = self.preview.borrow().new;
+        (button == "Add" && new > 0).then(|| format!("Add {}", grouped(new as u64)))
     }
 
     fn press(&mut self, button: &str, cx: &Cx<'_>) -> bool {
@@ -258,7 +264,7 @@ impl Part for Add {
         }
         let preview = self.preview.borrow();
         if preview.of != self.key(cx) || (preview.new == 0 && preview.there.is_empty()) {
-            // Nothing to add: the field says why, or the list does.
+            // Nothing to add: the rows say why.
             return false;
         }
         let params = json!({ "text": self.meant() });

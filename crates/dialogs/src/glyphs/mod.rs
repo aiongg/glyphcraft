@@ -15,11 +15,13 @@ pub mod replace;
 pub mod same_change;
 pub mod sets;
 
-use glyphcraft_kit::engine::model::glyphdata::{NameProblem, validate};
+use glyphcraft_kit::engine::model::glyphdata::sets::is_mark;
+use glyphcraft_kit::engine::model::glyphdata::{GlyphData, NameProblem, validate};
 use glyphcraft_kit::engine::model::{Font, MAX_NAME_LEN};
 use glyphcraft_kit::engine::{EngineError, Session};
 use glyphcraft_kit::{Caret, Cx, Front, Place, Value, json};
 use glyphcraft_widgets::acting::path;
+use glyphcraft_widgets::blocks::Sign;
 pub use glyphcraft_widgets::name_field::picture;
 
 /// Runs a command that adds glyphs, says what it does with those the font has, and selects what came in.
@@ -76,9 +78,24 @@ fn sidebar_sets(session: &mut Session) -> Result<Vec<Value>, EngineError> {
     })
 }
 
+/// What an accent stands on in place of its letter.
+const RING: char = '\u{25CC}';
+
+/// A character as it is shown, an accent on its circle; empty for one that shows nothing.
+fn shown(data: &GlyphData, character: Option<char>) -> String {
+    let character = character.filter(|c| !c.is_control() && !c.is_whitespace());
+    character.map_or_else(String::new, |c| if is_mark(data, c.into()) { format!("{RING}{c}") } else { c.to_string() })
+}
+
 /// The character a glyph stands for, if it has one.
 pub fn character(font: &Font, glyph: &str) -> Option<char> {
     font.glyph(glyph).and_then(|glyph| glyph.unicodes.first().copied()).and_then(char::from_u32)
+}
+
+/// A glyph of the font for a row of large letters, with a `note` under the pointer.
+fn sign(font: &Font, glyph: &str, note: String) -> Sign {
+    let letter = character(font, glyph).filter(|c| !c.is_control() && !c.is_whitespace()).map(String::from).unwrap_or_default();
+    Sign { letter, name: glyph.to_owned(), there: true, note }
 }
 
 /// Why a glyph can't have this name, whether or not another has it.
