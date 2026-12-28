@@ -26,15 +26,10 @@ const NOT_CONVERTED: &[&str] = &[
     "shapes/at_export.rs",
     "shapes/reorder.rs",
     "shapes/size.rs",
-    "spacing/clean_up.rs",
     "spacing/groups/mod.rs",
     "spacing/groups/panes.rs",
-    "spacing/merge.rs",
     "spacing/other_form/mod.rs",
-    "spacing/pairs.rs",
     "spacing/sample_text.rs",
-    "spacing/suggest.rs",
-    "spacing/there.rs",
 ];
 
 /// What `line` has that a dialog doesn't.

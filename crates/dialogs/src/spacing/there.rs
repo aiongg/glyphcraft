@@ -1,32 +1,23 @@
 //! 23.3.8 Pairs already there: one question for all pasted pairs that the master has with other values.
 
-use egui::{Align2, FontId, Sense, vec2};
-use glyphcraft_kit::controls::words_in;
+use glyphcraft_kit::dialog::QUESTION;
 use glyphcraft_kit::engine::Session;
-use glyphcraft_kit::{Cx, Look, Part, Room, Ui, Value, gap, json, plain, size};
+use glyphcraft_kit::{Cx, Part, Room, Ui, Value, json, plain};
 use glyphcraft_spacing::kerning::{Direction, KernIndex, Position};
+use glyphcraft_widgets::blocks::{Drawn, Kern, PairRow, PairRows, headline_quiet};
 use glyphcraft_widgets::kern_pairs::paste_with;
 use glyphcraft_widgets::{Beside, form};
 
-use super::pairs::{Change, ROW, change, letter, master_name, sides};
+use super::pairs::{both, letter, master_name};
 
 const COMMAND: &str = "kerning.pastePairs";
 
-struct Row {
-    left: String,
-    right: String,
-    letters: [Option<String>; 2],
-    was: f64,
-    then: f64,
-}
-
 struct Found {
     /// The largest change first.
-    rows: Vec<Row>,
+    rows: Vec<PairRow>,
     /// How many there are; the engine names only the first of very many.
     count: u64,
     master: String,
-    right_to_left: bool,
 }
 
 #[derive(Default)]
@@ -42,21 +33,26 @@ fn found(session: &mut Session, params: &Value) -> Result<Found, String> {
     let reply = session.execute(COMMAND, &asked).map_err(|e| plain(&e))?;
     let direction = reply["direction"].as_str().and_then(Direction::from_name).unwrap_or(Direction::Ltr);
     let index = KernIndex::new(session.font().map_err(|e| plain(&e))?);
+    let master = reply["master"].as_str().unwrap_or_default().to_owned();
     let listed = reply["conflicts"].as_array().into_iter().flatten();
-    let mut rows: Vec<Row> = listed
+    let mut rows: Vec<(f64, PairRow)> = listed
         .filter_map(|pair| {
             let (left, right) = (pair["left"].as_str()?, pair["right"].as_str()?);
-            let letters = [letter(&index, direction, Position::First, left), letter(&index, direction, Position::Second, right)];
-            Some(Row { left: left.to_owned(), right: right.to_owned(), letters, was: pair["existing"].as_f64()?, then: pair["value"].as_f64()? })
+            let (was, then) = (pair["existing"].as_f64()?, pair["value"].as_f64()?);
+            let row = PairRow {
+                letters: [letter(&index, direction, Position::First, left), letter(&index, direction, Position::Second, right)],
+                master: master.clone(),
+                right_to_left: direction == Direction::Rtl,
+                sides: both(left, right),
+                kern: Kern::To(was, then),
+                same_as: String::new(),
+                note: String::new(),
+            };
+            Some(((then - was).abs(), row))
         })
         .collect();
-    rows.sort_by(|one, other| (other.then - other.was).abs().total_cmp(&(one.then - one.was).abs()));
-    Ok(Found {
-        rows,
-        count: reply["conflictCount"].as_u64().unwrap_or(0),
-        master: reply["master"].as_str().unwrap_or_default().to_owned(),
-        right_to_left: direction == Direction::Rtl,
-    })
+    rows.sort_by(|(one, _), (other, _)| other.total_cmp(one));
+    Ok(Found { rows: rows.into_iter().map(|(_, row)| row).collect(), count: reply["conflictCount"].as_u64().unwrap_or(0), master })
 }
 
 impl Part for There {
@@ -71,12 +67,16 @@ impl Part for There {
     }
 
     fn room(&self) -> Room {
-        Room::Size([520.0, 420.0])
+        Room::Wide(QUESTION)
+    }
+
+    fn label(&self, button: &str, _cx: &Cx<'_>) -> Option<String> {
+        (button == "Keep Existing").then(|| "Keep".to_owned())
     }
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let question = cx.stand.question.as_ref().filter(|question| question.command == COMMAND);
-        let (Some(question), Some(doc)) = (question, cx.doc()) else { return };
+        let Some(question) = question else { return };
         let params = question.params.clone();
         let Some(worked) = self.worked.get(ui, cx, &params.to_string(), move |session| found(session, &params)) else { return };
         let found = match worked.as_ref() {
@@ -86,28 +86,10 @@ impl Part for There {
                 return;
             }
         };
-        let look = Look::of(ui);
-        ui.spacing_mut().item_spacing.y = 0.0;
+        PairRows::new(&found.rows).unnamed().bare().show(ui, Drawn::of(cx));
         let more = found.count.saturating_sub(found.rows.len() as u64);
-        let foot = if more > 0 { size::CONTROL } else { 0.0 };
-        let (scroll, height) = form::listing_above(ui, foot, ROW, found.rows.len());
-        scroll.show_rows(ui, height, found.rows.len(), |ui, shown| {
-            for row in found.rows.get(shown).unwrap_or_default() {
-                let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
-                let about = Change {
-                    letters: [row.letters[0].as_deref(), row.letters[1].as_deref()],
-                    master: &found.master,
-                    right_to_left: found.right_to_left,
-                    was: Some(row.was),
-                    then: Some(row.then),
-                };
-                let rest = change(ui, cx, doc, rect, &about);
-                sides(ui, rest.with_min_x(rest.left() + gap::S), &row.left, &row.right);
-            }
-        });
         if more > 0 {
-            let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
-            words_in(ui, rect, &format!("and {more} more"), FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
+            headline_quiet(ui, &format!("+{more}"));
         }
     }
 

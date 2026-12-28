@@ -3,6 +3,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::time::Duration;
 
 use egui::ViewportId;
 use glyphcraft_kit::engine::Session;
@@ -11,6 +12,9 @@ use glyphcraft_kit::{Cx, Ui};
 /// The font, the state of it and what was wanted.
 type Key = (u64, u64, String);
 type Worked<T> = Result<T, String>;
+
+/// How long until the window that waits looks again, should the word that the work has ended not reach it.
+const LOOK: Duration = Duration::from_millis(100);
 
 struct Slot<T> {
     running: Option<(Key, Receiver<Worked<T>>)>,
@@ -51,7 +55,8 @@ impl<T: Send + 'static> Beside<T> {
         if slot.running.is_none() && slot.done.as_ref().is_none_or(|(key, _)| *key != now) {
             let (send, receive) = channel();
             slot.running = Some((now.clone(), receive));
-            let (font, ctx) = (doc.id, ui.ctx().clone());
+            // A dialog has a window of its own, which is drawn anew only when it is asked for.
+            let (font, ctx, asking) = (doc.id, ui.ctx().clone(), ui.ctx().viewport_id());
             cx.work(move |session, _, _| {
                 let away = session.detached_from(font);
                 let begun = away.map_err(|e| e.to_string()).and_then(|away| {
@@ -60,6 +65,7 @@ impl<T: Send + 'static> Beside<T> {
                     let begun = std::thread::Builder::new().name("beside the window".to_owned()).spawn(move || {
                         // The window may be closed by now: with the root every window that is left is drawn.
                         let _ = send.send(work(&mut Session::from(away.session())));
+                        ctx.request_repaint_of(asking);
                         ctx.request_repaint_of(ViewportId::ROOT);
                     });
                     begun.map(|_| ()).map_err(|e| e.to_string())
@@ -70,6 +76,9 @@ impl<T: Send + 'static> Beside<T> {
                 }
                 None
             });
+        }
+        if slot.running.is_some() {
+            ui.ctx().request_repaint_after(LOOK);
         }
         slot.done.as_ref().filter(|(key, _)| *key == now).map(|(_, result)| Rc::clone(result))
     }
