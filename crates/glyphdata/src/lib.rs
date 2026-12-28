@@ -14,6 +14,7 @@
 //!
 //! [`sets`] holds the language and glyph-set data: the characters each language needs and the
 //! glyph sets a new document can start from (`data/sets.bin`, from `cargo xtask glyphsets`).
+//! [`countries`] says which of the languages are used in a country (`data/countries.txt`).
 //!
 //! Custom glyph data files are untrusted input: [`xml::parse`] reads them within fixed limits
 //! and fails with an error, never a panic; [`xml::write`] writes records back in the same form,
@@ -26,6 +27,7 @@ pub mod blob;
 mod blocks;
 #[cfg(feature = "build")]
 pub mod build;
+pub mod countries;
 pub mod custom;
 mod data;
 mod han;

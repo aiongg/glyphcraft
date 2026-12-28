@@ -42,8 +42,8 @@ pub use rule_edit::{RuleEdit, apply_rule_edit};
 pub use rules::{GroupKind, Property, Rule, RuleNode, RuleOp, RuleTree, RuleValue};
 pub use search::{Matcher, Search, SearchField};
 pub use sidebar::{
-    Catalog, DEFAULT_VISIBLE_SCRIPTS, Entry, Expected, FONT_FILTERS, GroupEntry, GroupRule, Groups, LanguageIndex, LanguageSet, Section, Selection,
-    SidebarItem, character_set, check_script_id, parse_groups, parse_path,
+    COUNTRIES, Catalog, DEFAULT_VISIBLE_SCRIPTS, Entry, Expected, FONT_FILTERS, GroupEntry, GroupRule, Groups, LanguageIndex, LanguageSet, Offered,
+    OfferedKind, Section, Selection, SidebarItem, character_set, check_script_id, parse_groups, parse_path,
 };
 
 /// Longest predicate text accepted, in bytes.

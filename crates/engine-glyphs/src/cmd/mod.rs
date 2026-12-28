@@ -30,6 +30,7 @@ pub mod glyph_outlines;
 pub mod glyph_properties;
 pub mod glyph_search;
 pub mod glyph_set;
+pub mod glyph_sets;
 pub mod glyph_sources;
 pub mod glyph_sources_query;
 pub mod glyph_unicode_swap;

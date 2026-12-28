@@ -1,0 +1,259 @@
+# Unicode CLDR release-48-2. Unicode License v3 (LICENSE-CLDR.txt). Made by crates/glyphdata/examples/countries.rs.
+# A continent: @code, name. A country: code, continent, name, other names, names in its languages, languages.
+@150	Europe
+@142	Asia
+@002	Africa
+@019	Americas
+@009	Oceania
+AD	150	Andorra			ca es
+AE	142	United Arab Emirates		الإمارات العربية المتحدة	ar en
+AF	142	Afghanistan		افغانستان|Owganystan	fa ps uz_Arab tk
+AG	019	Antigua & Barbuda			en
+AI	019	Anguilla			en
+AL	150	Albania		Shqipëri	sq
+AM	142	Armenia		Հայաստան|Армения	hy ru
+AO	002	Angola			pt umb kmb
+AR	019	Argentina			es
+AS	009	American Samoa			sm en
+AT	150	Austria		Österreich|Austrija|Avstrija|Ausztria	de bar en hr sl hu
+AU	009	Australia			en
+AW	019	Aruba			nl pap
+AX	150	Åland Islands		Åland	sv
+AZ	142	Azerbaijan		Azərbaycan|Азәрбајҹан	az az_Cyrl
+BA	150	Bosnia & Herzegovina	Bosnia	Bosna i Hercegovina|Босна и Херцеговина	bs bs_Cyrl en hr sr sr_Latn
+BB	019	Barbados			en
+BD	142	Bangladesh		বাংলাদেশ	bn
+BE	150	Belgium		België|Belgique|Belgien	en nl fr de
+BF	002	Burkina Faso			mos dyu fr
+BG	150	Bulgaria		България|Болгария	bg en ru
+BH	142	Bahrain		البحرين	ar
+BI	002	Burundi		Uburundi	rn fr en
+BJ	002	Benin		Bénin	fr fon
+BL	019	St. Barthélemy		Saint-Barthélemy	fr
+BM	019	Bermuda			en
+BN	142	Brunei		بروني	ms ms_Arab
+BO	019	Bolivia			es qu ay
+BQ	019	Caribbean Netherlands		Antia Hulandes|Caribisch Nederland	pap nl
+BR	019	Brazil		Brasil|Brazile	pt vec
+BS	019	Bahamas			en
+BT	142	Bhutan		འབྲུག	dz
+BV	019	Bouvet Island		Bouvetøya	no
+BW	002	Botswana			en tn
+BY	150	Belarus		Беларусь	ru be
+BZ	019	Belize		Belice	en es bzj
+CA	019	Canada		ᑲᓇᑕᒥ	en fr iu iu_Latn crk chp den dgr gwi
+CC	009	Cocos (Keeling) Islands	Cocos Islands		ms_Arab en
+CD	002	Congo - Kinshasa	Congo (DRC)	Congo-Kinshasa|Kongo - Kinshasa|Republíki ya Kongó Demokratíki	fr sw lua ln kg
+CF	002	Central African Republic		Ködörösêse tî Bêafrîka|République centrafricaine	sg fr
+CG	002	Congo - Brazzaville	Congo (Republic)	Congo-Brazzaville	fr
+CH	150	Switzerland		Schweiz|Schwiiz|Suisse|Svizzera|Svizra	de gsw en fr it rm
+CI	002	Côte d’Ivoire	Ivory Coast		fr
+CK	009	Cook Islands			en
+CL	019	Chile			es
+CM	002	Cameroon		Cameroun	fr en
+CN	142	China		中国|جۇڭگو|Cunghgoz|རྒྱ་ནག|중국	zh ug za mn_Mong bo ko
+CO	019	Colombia			es
+CQ	150	Sark			en
+CR	019	Costa Rica			es
+CU	019	Cuba			es
+CV	002	Cape Verde	Cabo Verde	Kabu Verdi|Cabo Verde	kea pt
+CW	019	Curaçao		Kòrsou	pap nl
+CX	009	Christmas Island			en
+CY	142	Cyprus		Κύπρος|Kıbrıs	el en tr
+CZ	150	Czechia	Czech Republic	Česko	cs en
+DE	150	Germany		Deutschland|Tjiisklun	de en frr
+DJ	002	Djibouti		Yabuuti|Jabuuti|جيبوتي	fr aa so ar
+DK	150	Denmark		Danmark|Dänemark|Danmarki	da en de kl
+DM	019	Dominica			en
+DO	019	Dominican Republic		República Dominicana	es
+DZ	002	Algeria		الجزائر|Algérie	arq ar fr
+EA	002	Ceuta & Melilla		Ceuta y Melilla	es
+EC	019	Ecuador			es qu
+EE	150	Estonia		Eesti|Эстония|Viro	et ru en fi
+EG	002	Egypt		مصر	ar arz en
+EH	002	Western Sahara		الصحراء الغربية	ar
+ER	002	Eritrea		ኤርትራ|إريتريا	ti en ar
+ES	150	Spain		España|Espanya|Espainia|Espanha	es en ca gl eu ast oc
+ET	002	Ethiopia		ኢትዮጵያ|Itoophiyaa	en am om
+FI	150	Finland		Suomi|Lääʹddjânnam	fi en sv sms
+FJ	009	Fiji		फ़िजी	en hi hif fj
+FK	019	Falkland Islands	Falkland Islands (Islas Malvinas)		en
+FM	009	Micronesia			en chk pon
+FO	150	Faroe Islands		Føroyar	fo
+FR	150	France			fr en
+GA	002	Gabon			fr
+GB	150	United Kingdom	UK	Y Deyrnas Unedig|an Ríocht Aontaithe|An Rìoghachd Aonaichte	en cy ga gd
+GD	019	Grenada			en
+GE	142	Georgia		საქართველო|Қырҭтәыла|Гуырдзыстон	ka ab os
+GF	019	French Guiana		Guyane française	fr gcr
+GG	150	Guernsey			en
+GH	002	Ghana		Gaana|Ghana nutome	ak en ee gaa
+GI	150	Gibraltar			en es
+GL	019	Greenland		Kalaallit Nunaat	kl
+GM	002	Gambia			en man man_Nkoo
+GN	002	Guinea		Guinée|Gine	fr ff man man_Nkoo
+GP	019	Guadeloupe			fr
+GQ	002	Equatorial Guinea		Guinea Ecuatorial|Guinée équatoriale|Guiné Equatorial	es fan fr pt
+GR	150	Greece		Ελλάδα	el en
+GS	019	South Georgia & South Sandwich Islands			en
+GT	019	Guatemala			es cak quc ixl caa quv usp xin
+GU	009	Guam			en ch
+GW	002	Guinea-Bissau		Guiné-Bissau	pt
+GY	019	Guyana			en
+HK	142	Hong Kong	Hong Kong SAR China	香港	zh_Hant yue en
+HM	009	Heard & McDonald Islands			und
+HN	019	Honduras			es
+HR	150	Croatia		Hrvatska|Croazia|Croasia	hr en it vec
+HT	019	Haiti		Haïti	ht fr
+HU	150	Hungary		Magyarország	hu en
+IC	002	Canary Islands		Canarias	es
+ID	142	Indonesia		Indonésia	id jv
+IE	150	Ireland		Éire	en ga
+IL	142	Israel		ישראל|إسرائيل	he en ar
+IM	150	Isle of Man		Ellan Vannin	en gv
+IN	142	India		भारत|ভারত|భారతదేశం|இந்தியா|بھارت|ભારત|ಭಾರತ|ഇന്ത്യ|ଭାରତ|ਭਾਰਤ|ভাৰত|ᱤᱱᱰᱤᱭᱟ|ہِندوستان|ڀارت|भारतः	hi en bn te mr ta ur gu kn ml or pa as mai ne sat ks kok sd sd_Deva kha sa
+IO	002	British Indian Ocean Territory	British Indian Ocean Territory|Chagos Archipelago		en
+IQ	142	Iraq		العراق|عێراق	ar en ckb az_Arab
+IR	142	Iran		ایران	fa az_Arab
+IS	150	Iceland		Ísland	is
+IT	150	Italy		Italia|Italie	it en fr vec
+JE	150	Jersey			en
+JM	019	Jamaica			en jam
+JO	142	Jordan		الأردن	ar apc en
+JP	142	Japan		日本	ja
+KE	002	Kenya			sw en
+KG	142	Kyrgyzstan		Кыргызстан|Киргизия	ky ru
+KH	142	Cambodia		កម្ពុជា	km
+KI	009	Kiribati			en gil
+KM	002	Comoros		جزر القمر|Comores	ar zdj wni fr
+KN	019	St. Kitts & Nevis			en
+KP	142	North Korea		북한	ko
+KR	142	South Korea		대한민국	ko
+KW	142	Kuwait		الكويت	ar
+KY	019	Cayman Islands			en
+KZ	142	Kazakhstan		Казахстан|Қазақстан	ru kk
+LA	142	Laos		ລາວ	lo
+LB	142	Lebanon		لبنان|Liban	apc ar en fr
+LC	019	St. Lucia			en
+LI	150	Liechtenstein		Liächteschtäi	de gsw
+LK	142	Sri Lanka		ශ්‍රී ලංකාව|இலங்கை	si ta
+LR	002	Liberia			en lir kpe
+LS	002	Lesotho			st en
+LT	150	Lithuania		Lietuva|Литва	lt ru en
+LU	150	Luxembourg		Lëtzebuerg|Luxemburg	fr lb de en
+LV	150	Latvia		Latvija|Латвия	lv en ru
+LY	002	Libya		ليبيا	ar
+MA	002	Morocco		المغرب|Maroc|ⵍⵎⵖⵔⵉⴱ|Meṛṛuk	ary ar fr zgh tzm
+MC	150	Monaco			fr
+MD	150	Moldova		Republica Moldova	ro
+ME	150	Montenegro		Crna Gora	sr_Latn
+MF	019	St. Martin		Saint-Martin	fr
+MG	002	Madagascar		Madagasikara	mg fr en
+MH	009	Marshall Islands			en mh
+MK	150	North Macedonia		Северна Македонија|Maqedonia e Veriut	mk sq
+ML	002	Mali			bm fr
+MM	142	Myanmar (Burma)	Myanmar	မြန်မာ	my
+MN	142	Mongolia		Монгол	mn
+MO	142	Macao	Macao SAR China	澳門|Macau	zh_Hant yue en pt
+MP	009	Northern Mariana Islands			en
+MQ	019	Martinique			fr
+MR	002	Mauritania		موريتانيا	mey ar
+MS	019	Montserrat			en
+MT	150	Malta			mt en it
+MU	002	Mauritius		Moris|Maurice	mfe fr en
+MV	142	Maldives		ދިވެހި ރާއްޖެ	dv en
+MW	002	Malawi			en ny
+MX	019	Mexico		México	es
+MY	142	Malaysia			ms en
+MZ	002	Mozambique		Moçambique	pt
+NA	002	Namibia		Namibië	af kj ng en
+NC	009	New Caledonia		Nouvelle-Calédonie	fr
+NE	002	Niger		Nijar	ha fr
+NF	009	Norfolk Island			en
+NG	002	Nigeria		Naijíria|Nàìjíríà	en pcm yo
+NI	019	Nicaragua			es
+NL	150	Netherlands		Nederland|Niederlande|Nederlân	nl en de fy
+NO	150	Norway		Norge|Noreg|Norga	nb no nn se
+NP	142	Nepal		नेपाल	ne
+NR	009	Nauru			en na
+NU	009	Niue			en niu
+NZ	009	New Zealand	Aotearoa New Zealand	Aotearoa	en mi
+OM	142	Oman		عُمان	ar
+PA	019	Panama		Panamá	es
+PE	019	Peru		Perú	es qu
+PF	009	French Polynesia		Polynésie française	fr ty
+PG	009	Papua New Guinea		Papua Niugini	tpi en ho
+PH	142	Philippines		Pilipinas|Filipinas	en fil es ceb ilo hil war pag mdh tsg
+PK	142	Pakistan		پاکستان	ur pa_Arab en lah
+PL	150	Poland		Polska|Polen|Lenkija	pl en de csb lt
+PM	019	St. Pierre & Miquelon		Saint-Pierre-et-Miquelon	fr
+PN	009	Pitcairn Islands	Pitcairn		en
+PR	019	Puerto Rico			es en
+PS	142	Palestinian Territories	Palestine	الأراضي الفلسطينية	ar apc
+PT	150	Portugal			pt en
+PW	009	Palau			pau en
+PY	019	Paraguay		Paraguai	gn es
+QA	142	Qatar		قطر	ar
+RE	002	Réunion		La Réunion	fr rcf
+RO	150	Romania		România	ro en
+RS	150	Serbia		Србија|Srbija|Szerbia|Srbsko|Сербія	sr sr_Latn hu ro hr sk uk
+RU	150	Russia		Россия|Рәсәй|Росси|Арассыыйа|Рузонь мастор|Ород Улас|Россия Федерациязы|Русија	ru tt ba ce av udm sah kbd myv bua mdf kum kv lez krc inh tyv az_Cyrl ady lbe koi
+RW	002	Rwanda		U Rwanda	rw en fr
+SA	142	Saudi Arabia		المملكة العربية السعودية	ar
+SB	009	Solomon Islands		Solomon Aelan	en pis
+SC	002	Seychelles			crs fr en
+SD	002	Sudan		السودان	apd ar en
+SE	150	Sweden		Sverige|Ruotsi	sv en fi
+SG	142	Singapore		新加坡|Singapura|சிங்கப்பூர்	en zh ms ta
+SH	002	St. Helena			en
+SI	150	Slovenia		Slovenija|Slowenien|Zlovenia	sl hr en de vec
+SJ	150	Svalbard & Jan Mayen		Шпицберген и Ян-Майен	nb ru
+SK	150	Slovakia		Slovensko|Slowakei	sk cs en de
+SL	002	Sierra Leone			kri en men tem
+SM	150	San Marino			it
+SN	002	Senegal		Senegaal|Sénégal	wo fr ff srr dyo sav mfv bjt snf knf bsc mey_Latn tnr
+SO	002	Somalia		Soomaaliya|الصومال	so ar
+SR	019	Suriname			nl srn
+SS	002	South Sudan		جنوب السودان	ar en
+ST	002	São Tomé & Príncipe		São Tomé e Príncipe|Sao Tomé-et-Principe	pt fr
+SV	019	El Salvador			es
+SX	019	Sint Maarten		Sint-Maarten	en nl
+SY	142	Syria		سوريا	apc ar
+SZ	002	Eswatini	Swaziland	eSwatini	en ss
+TC	019	Turks & Caicos Islands			en
+TD	002	Chad		تشاد|Tchad	ar fr
+TF	002	French Southern Territories		Terres australes françaises	fr
+TG	002	Togo			fr
+TH	142	Thailand		ไทย	th en tts
+TJ	142	Tajikistan		Тоҷикистон	tg
+TK	009	Tokelau			tkl en sm
+TL	142	Timor-Leste	East Timor		pt tet
+TM	142	Turkmenistan		Türkmenistan	tk
+TN	002	Tunisia		تونس|Tunisie	aeb ar fr
+TO	009	Tonga			to en
+TR	142	Türkiye	Turkey		tr
+TT	019	Trinidad & Tobago			en
+TV	009	Tuvalu			tvl en
+TW	142	Taiwan		台灣	zh_Hant nan_Hant hak_Hant trv
+TZ	002	Tanzania			sw en
+UA	150	Ukraine		Україна|Украина	uk ru
+UG	002	Uganda			sw en
+UM	009	U.S. Outlying Islands			en
+US	019	United States	US	Estados Unidos|ʻAmelika Hui Pū ʻIa	en es haw
+UY	019	Uruguay			es
+UZ	142	Uzbekistan		Oʻzbekiston|Ўзбекистон	uz uz_Cyrl
+VA	150	Vatican City		Città del Vaticano|Civitas Vaticana	it la
+VC	019	St. Vincent & Grenadines			en
+VE	019	Venezuela			es
+VG	019	British Virgin Islands			en
+VI	019	U.S. Virgin Islands			en
+VN	142	Vietnam		Việt Nam	vi
+VU	009	Vanuatu			bi en fr
+WF	009	Wallis & Futuna		Wallis-et-Futuna	fr wls fud
+WS	009	Samoa			sm en
+XK	150	Kosovo		Kosovë|Косово	sq aln sr sr_Latn
+YE	142	Yemen		اليمن	ar
+YT	002	Mayotte			swb fr buc
+ZA	002	South Africa		iNingizimu Afrika|EMzantsi Afrika|Suid-Afrika|Afrika Borwa|Aforika Borwa	en zu xh af nso tn st ts ss ve nr
+ZM	002	Zambia			bem en
+ZW	002	Zimbabwe			sn en nd

@@ -97,6 +97,8 @@ fix = "Glyphs has only scripts and a few fixed languages. Taiwanese isn’t ther
 details = [
   "The list has languages, not only scripts, Taiwanese with o͘ and a̍ among them. *(ours)*",
   "The section is called *Glyph Sets*, as it holds scripts, languages, character sets and blocks, and not only languages. *(ours)*",
+  "A country stands for its official and widely used languages: Taiwan for Mandarin, Taiwanese and Taroko. *(ours)*",
+  "The missing glyphs can be added in the same step as the set. *(ours)*",
   "Each set shows *have/of*, and ✓ when complete.",
   "Right-click a set: the missing glyphs, all selected. Click to pick some, ⌘A for all.",
   "Accented letters arrive built, with their anchors and any missing parts. *(ours)*",
