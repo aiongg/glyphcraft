@@ -439,7 +439,7 @@ rows = [
 [[group.f]]
 id = "22.2.14"
 name = "Kerning Groups"
-what = "The groups with their glyphs at the left, all glyphs of the font at the right."
+what = "A row for each kerning group at the left, the glyphs without a group or all glyphs at the right."
 how = "*Edit › Kerning Groups…*, the panel Kerning, or the button in the group fields of the control bar."
 when = "v1"
 ref = "Glyphs"
@@ -449,14 +449,18 @@ details = [
   "From the control bar it opens on that side, with that group in view.",
 ]
 rows = [
-  { label = "Left and Right", serves = ["6.2.2"], note = "the groups of one side; for vertical text *Top* and *Bottom*" },
-  { label = "Search", serves = ["6.2.2"], note = "groups and glyphs" },
-  { label = "Groups", serves = ["6.2.2"], note = "a heading each, its glyphs below; double-click the name to rename" },
-  { label = "New group", level = 1, serves = ["6.2.2"], note = "a dotted area at the foot while you drag: drop glyphs there" },
-  { label = "All or Unassigned", serves = ["6.2.2"], note = "every glyph, or only those without a group on this side" },
-  { label = "Glyphs", serves = ["6.2.2"], note = "a grid; drag one or several onto a group" },
-  { label = "Size slider", serves = ["6.2.2"], note = "for the grid" },
-  { label = "Out of a group", key = "⌫", serves = ["6.2.2"], note = "or drag the glyph away from it" },
+  { label = "AV", serves = ["6.2.2"], note = "two signs, the counted letter bold: the groups for the left or the right glyph of a pair" },
+  { label = "Search", serves = ["6.2.2"], note = "rows whose name or glyphs match, and glyphs at the right" },
+  { label = "Groups", serves = ["6.2.2"], note = "a row each: the name, the letters laid over each other and then one by one, the number of pairs; double-click the name to rename" },
+  { label = "Accented letters", level = 1, serves = ["6.2.2"], note = "counted as *+N*, with those that don't fit; *›* or the count shows them under the row" },
+  { label = "Context menu", level = 1, serves = ["6.2.2"], note = "*Rename*, *Merge Into*, *Delete Group*" },
+  { label = "No Group or All", serves = ["6.2.2"], note = "the glyphs without a group on this side, or every glyph, with its group under it" },
+  { label = "Glyphs", serves = ["6.2.2"], note = "a grid; drag one or several onto a row" },
+  { label = "Letters of a row", serves = ["6.2.2"], note = "drag them onto another row, or to the right to take them out" },
+  { label = "New group", serves = ["6.2.2"], note = "*+*, or drop glyphs on the foot of the list, marked *+* while you drag" },
+  { label = "Delete group", serves = ["6.2.2"], note = "*−*, for the selected row" },
+  { label = "Out of a group", key = "⌫", serves = ["6.2.2"], note = "takes the selected letters out" },
+  { label = "Keys", serves = ["6.2.2"], note = "Tab between the parts, arrows in the list and the grid, → and ← open and close a row, Space selects" },
   { label = "Suggest Groups…", serves = ["6.2.3"] },
 ]
 

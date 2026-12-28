@@ -137,7 +137,7 @@
 "6.1.5" = { engine = "complete", window = "complete", old_window = "complete" }
 "6.1.6" = { engine = "complete", window = "complete", old_window = "partial" }
 "6.2.1" = { engine = "complete", window = "complete", old_window = "mostly" }
-"6.2.2" = { engine = "complete", window = "partial", old_window = "mostly", missing = "The window Kerning Groups: all glyphs beside the groups, glyphs without a group, a new group by dragging" }
+"6.2.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Smaller: the window Kerning Groups does not show the groups for vertical text" }
 "6.2.3" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Not in the window Kerning Groups" }
 "6.2.4" = { engine = "complete", window = "complete", old_window = "complete" }
 "6.2.5" = { engine = "complete", window = "complete", old_window = "mostly" }
@@ -383,7 +383,7 @@
 "22.2.11" = { window = "none" }
 "22.2.12" = { window = "mostly", missing = "Larger: no pictures, no downloads from online lists" }
 "22.2.13" = { window = "mostly", missing = "Larger: only the name, weight and width class of an instance can be changed; quitting does not ask about unsaved projects" }
-"22.2.14" = { window = "none" }
+"22.2.14" = { window = "mostly", missing = "Smaller: the groups for vertical text (Top and Bottom) are not shown" }
 "22.2.15" = { window = "none" }
 "22.2.16" = { window = "none" }
 "23.1.1" = { window = "complete" }

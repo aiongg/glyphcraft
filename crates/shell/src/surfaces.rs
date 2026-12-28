@@ -26,6 +26,8 @@ use crate::undo::Steps;
 /// The size a window opens with.
 const WINDOW: egui::Vec2 = vec2(860.0, 600.0);
 const WINDOW_LEAST: egui::Vec2 = vec2(480.0, 320.0);
+/// The window Kerning Groups has a list and a grid side by side, and opens larger.
+const WINDOW_GROUPS: egui::Vec2 = vec2(980.0, 640.0);
 const PAGES: f32 = 130.0;
 
 /// The rows that open a part with another name than theirs.
@@ -211,9 +213,11 @@ fn undo_unfocused(ui: &Ui, cx: &Cx<'_>) {
 /// `true` when it was closed.
 fn window(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
     let Split { window, registry, cx, .. } = part;
-    let shown = ViewportWindow::new(surface.name).kind(ViewportWindowKind::App).overlay(|overlay| overlay.size(WINDOW).min_size(WINDOW_LEAST)).show(
-        ui,
-        |ui, _| {
+    let size = if surface.id == "22.2.14" { WINDOW_GROUPS } else { WINDOW };
+    let shown = ViewportWindow::new(surface.name)
+        .kind(ViewportWindowKind::App)
+        .overlay(move |overlay| overlay.size(size).min_size(WINDOW_LEAST))
+        .show(ui, |ui, _| {
             window.viewports.insert(surface.id, ui.ctx().viewport_id());
             if pressed(ui) {
                 window.part_in_front = Some(surface.id);
@@ -230,8 +234,7 @@ fn window(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
                 apart::keep(ui, &mut window.clips);
                 apart::note_field(ui, &mut window.fields);
             });
-        },
-    );
+        });
     shown.close_requested.is_some()
 }
 

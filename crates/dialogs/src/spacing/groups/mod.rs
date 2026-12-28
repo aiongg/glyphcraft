@@ -1,29 +1,29 @@
-//! 22.2.14 Kerning Groups: the groups of one side of the letters with their glyphs, and beside them all glyphs. Glyphs are
-//! dragged onto a group, onto the place for a new group, or back to the right, out of their group.
+//! 22.2.14 Kerning Groups: a row for each group of one side of the letters, and beside them the glyphs without a group, or
+//! all. Glyphs are dragged onto a row, onto the place for a new group, or back to the right, out of their group.
 
-mod panes;
+mod read;
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
-use egui::{Align, DragAndDrop, Key, Layout, Modifiers, Rect, UiBuilder, vec2};
-use glyphcraft_kit::controls::{bare_slider, button, caption, escape, fresh, keys_free, search};
-use glyphcraft_kit::engine::DocState;
+use egui::{Align, Align2, DragAndDrop, FontId, Id, Key, LayerId, Layout, Modifiers, Order, Rect, Shape, Stroke, StrokeKind, UiBuilder, pos2, vec2};
+use glyphcraft_kit::controls::{button, escape, fresh, icon_button, keys_free, search, words_in};
+use glyphcraft_kit::menu::{menu_row, submenu};
 use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, json, size};
-use glyphcraft_widgets::Asked;
-use glyphcraft_widgets::blocks::segments;
+use glyphcraft_widgets::blocks::{Drawn, GridSaid, GroupRow, GroupRows, LetterGrid, RowSaid, segments, side_switch};
+use glyphcraft_widgets::{Asked, kern_pairs};
 
-/// The sides of a letter: the word on the button and that of the engine.
-const SIDES: [(&str, &str); 2] = [("Left", "left"), ("Right", "right")];
-/// The widths of the two switches in the top row.
-const SWITCH: [f32; 2] = [140.0, 190.0];
-/// The smallest and largest side of a cell.
-const SIZES: std::ops::RangeInclusive<f64> = 40.0..=120.0;
+use read::Group;
 
-struct Group {
-    name: String,
-    members: Vec<String>,
-}
+/// The side of a letter in the engine's word: for the left glyph of a pair it is its right one, and the other way round.
+const SIDES: [&str; 2] = ["right", "left"];
+/// The row at the top, the foot, the row over the glyphs at the right, and how wide the right part is.
+const TOP: f32 = 46.0;
+const FOOT: f32 = 34.0;
+const HEAD: f32 = 38.0;
+const RIGHT: f32 = 300.0;
+/// The place for a new group at the foot of the list while something is dragged.
+const NEW: f32 = 44.0;
 
 /// The glyphs that are dragged, and whether the drag began among the groups.
 struct Dragged {
@@ -35,26 +35,35 @@ struct Dragged {
 enum Target {
     Group(String),
     New,
-    /// Back among all glyphs.
+    /// Back among the glyphs.
     Out,
 }
 
+/// What the lists were made from: the font and its state, the master and the side.
+type Stamp = (u64, u64, String, usize);
+
+#[derive(Default)]
 pub struct Groups {
+    /// The place in [`SIDES`].
     side: usize,
-    unassigned: bool,
+    /// All glyphs at the right, not only those without a group.
+    all: bool,
     search: String,
-    size: f32,
     list: Asked,
     from: Option<Rc<Value>>,
-    groups: Rc<Vec<Group>>,
-    /// The glyphs of the groups in `left`, one group after the other.
-    members: Rc<Vec<String>>,
-    /// The groups that the search leaves, by their places in `groups`, and the glyphs at the right.
-    left: Vec<usize>,
-    right: Vec<String>,
-    /// `left` and `right` are to be made again.
+    groups: Vec<Group>,
+    /// The rows that the search leaves, the glyphs at the right and the group of each that has one.
+    rows: Vec<GroupRow>,
+    grid: Vec<String>,
+    tags: HashMap<String, String>,
+    made_from: Option<Stamp>,
+    /// `rows` and `grid` are to be made again.
     stale: bool,
+    chosen: Option<String>,
+    open: BTreeSet<String>,
+    /// The glyphs in hand, and the group whose row they were taken in; `None` among those at the right.
     picked: BTreeSet<String>,
+    picked_in: Option<String>,
     /// Where a selection with Shift begins.
     anchor: Option<String>,
     /// The group whose name is being changed, and what is typed.
@@ -62,108 +71,90 @@ pub struct Groups {
     /// The group to scroll to.
     reveal: Option<String>,
     /// A new group was asked for: the next list shows it.
-    made: bool,
-}
-
-impl Default for Groups {
-    fn default() -> Self {
-        Groups {
-            side: 0,
-            unassigned: false,
-            search: String::new(),
-            size: 68.0,
-            list: Asked::default(),
-            from: None,
-            groups: Rc::default(),
-            members: Rc::default(),
-            left: Vec::new(),
-            right: Vec::new(),
-            stale: true,
-            picked: BTreeSet::new(),
-            anchor: None,
-            renaming: None,
-            reveal: None,
-            made: false,
-        }
-    }
+    new_asked: bool,
 }
 
 impl Part for Groups {
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         self.take_wish(ui, cx);
         let (Some(doc), Some(master)) = (cx.doc(), cx.master()) else { return };
-        self.top(ui, cx);
-        let Some(&(_, side)) = SIDES.get(self.side) else { return };
+        let look = Look::of(ui);
+        // Its parts go to the edges of the window.
+        let inside = ui.max_rect();
+        let whole = inside.expand(gap::M);
+        let (top, rest) = whole.split_top_bottom_at_y(whole.top() + TOP);
+        let (body, foot) = rest.split_top_bottom_at_y(rest.bottom() - FOOT);
+        self.top(ui, cx, top.shrink2(vec2(gap::L, 0.0)));
+        let Some(&side) = SIDES.get(self.side) else { return };
         self.read(ui, cx, side);
-        if self.stale {
-            self.narrow(doc);
+        let stamp = (doc.id, doc.revision, master.to_owned(), self.side);
+        if self.stale || self.made_from.as_ref() != Some(&stamp) {
+            self.narrow(doc, master, side);
+            self.made_from = Some(stamp);
         }
-        ui.add_space(gap::S);
-        let body = ui.available_rect_before_wrap();
-        let (left, right) = body.split_left_right_at_x(body.left() + (body.width() * 0.45).max(180.0).min(body.width() * 0.6));
-        ui.painter().vline(left.right(), body.y_range(), Look::of(ui).rule());
-        let (right, foot) = right.split_top_bottom_at_y(right.bottom() - size::FOOT);
 
+        let right = RIGHT.min(body.width() * 0.45);
+        let (left, right) = body.split_left_right_at_x(body.right() - right);
+        let dragged = DragAndDrop::payload::<Dragged>(ui.ctx());
         let mut over = None;
-        self.groups_pane(ui, left.with_max_x(left.right() - gap::S), cx, doc, master, side, &mut over);
-        self.glyphs_pane(ui, right.with_min_x(right.left() + gap::S), cx, doc, master, side, &mut over);
-        self.foot(ui, foot.with_min_x(foot.left() + gap::S));
-        ui.allocate_rect(body, egui::Sense::hover());
+        self.list_pane(ui, left, cx, side, dragged.is_some(), &mut over);
+        self.glyph_pane(ui, right, cx, side, &mut over);
+        for y in [body.top(), body.bottom()] {
+            ui.painter().hline(body.x_range(), y, Stroke::new(1.0, look.line));
+        }
+        ui.painter().vline(left.right(), body.y_range(), Stroke::new(1.0, look.line));
+        self.foot(ui, foot.shrink2(vec2(gap::M, 0.0)), cx, side);
+        ui.allocate_rect(inside, egui::Sense::hover());
 
-        self.drop(ui, cx, doc, master, side, over);
+        if let Some(dragged) = dragged {
+            self.drop(ui, cx, side, &dragged, over);
+        }
         self.keys(ui, cx, side);
     }
 }
 
 impl Groups {
-    fn new_group(&mut self, cx: &Cx<'_>, side: &str, glyphs: &[String]) {
-        if !glyphs.is_empty() {
-            cx.run("kerning.newGroup", json!({ "side": side, "glyphs": glyphs }));
-            self.made = true;
-        }
-    }
-
     /// Shows the side and the group the window was opened for.
     fn take_wish(&mut self, ui: &Ui, cx: &Cx<'_>) {
         let Some((side, group)) = &cx.stand.groups_at else { return };
         if !fresh(ui) {
             return;
         }
-        let side = usize::from(*side == "right");
+        let side = SIDES.iter().position(|own| own == side).unwrap_or(0);
         if side != self.side {
-            (self.side, self.stale) = (side, true);
+            self.turn(side);
         }
         if group.is_some() {
             self.search.clear();
             self.stale = true;
+            self.chosen.clone_from(group);
         }
         self.reveal.clone_from(group);
         cx.desk(|_, stand| stand.groups_at = None);
     }
 
-    fn top(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
-        ui.horizontal(|ui| {
-            let names: Vec<&str> = SIDES.iter().map(|side| side.0).collect();
-            ui.allocate_ui(vec2(SWITCH[0], size::CONTROL), |ui| {
-                if let Some(side) = segments(ui, "Side of the Letters", self.side, &names, SWITCH[0]) {
-                    (self.side, self.stale, self.renaming) = (side, true, None);
-                    self.picked.clear();
-                }
-            });
-            let width = (ui.available_width() - SWITCH[1] - 160.0).clamp(80.0, 220.0);
-            if search(ui, "Find Glyph", &mut self.search, false, width) {
-                self.stale = true;
+    fn turn(&mut self, side: usize) {
+        (self.side, self.stale, self.renaming, self.chosen) = (side, true, None, None);
+        self.picked.clear();
+        self.picked_in = None;
+        self.open.clear();
+    }
+
+    fn top(&mut self, ui: &mut Ui, cx: &Cx<'_>, rect: Rect) {
+        let mut row = ui.new_child(UiBuilder::new().max_rect(rect).layout(Layout::left_to_right(Align::Center)).id_salt("top"));
+        row.spacing_mut().item_spacing.x = gap::XS;
+        if let Some(second) = side_switch(&mut row, self.side == 1) {
+            self.turn(usize::from(second));
+        }
+        row.add_space(gap::M);
+        let width = (row.available_width() - 180.0).clamp(80.0, 230.0);
+        if search(&mut row, "Find", &mut self.search, false, width) {
+            self.stale = true;
+        }
+        row.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if button(ui, "Suggest Groups…") {
+                cx.open("23.3.4");
             }
-            ui.allocate_ui(vec2(SWITCH[1], size::CONTROL), |ui| {
-                if let Some(now) = segments(ui, "Glyphs at the Right", usize::from(self.unassigned), &["All", "Unassigned"], SWITCH[1]) {
-                    (self.unassigned, self.stale) = (now == 1, true);
-                }
-            });
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if button(ui, "Suggest Groups…") {
-                    cx.open("23.3.4");
-                }
-            });
         });
     }
 
@@ -179,56 +170,300 @@ impl Groups {
             Some(Group { name: group["name"].as_str()?.to_owned(), members: members.filter_map(Value::as_str).map(str::to_owned).collect() })
         });
         let groups: Vec<Group> = groups.collect();
-        if std::mem::take(&mut self.made) {
+        if std::mem::take(&mut self.new_asked) {
             let before: HashSet<&str> = self.groups.iter().map(|group| group.name.as_str()).collect();
-            self.reveal = groups.iter().find(|group| !before.contains(group.name.as_str())).map(|group| group.name.clone());
+            let new = groups.iter().find(|group| !before.contains(group.name.as_str())).map(|group| group.name.clone());
+            if new.is_some() {
+                self.reveal.clone_from(&new);
+                self.chosen = new;
+                self.picked.clear();
+                self.picked_in = None;
+            }
         }
-        self.groups = Rc::new(groups);
+        self.groups = groups;
         self.from = Some(answer.value);
         self.stale = true;
     }
 
-    /// Makes the two lists again, for the search and *Unassigned*.
-    fn narrow(&mut self, doc: &DocState) {
-        self.stale = false;
-        let typed = self.search.trim();
-        let lower = typed.to_lowercase();
-        // One character finds the glyph of that character; more find names that hold them.
-        let one = typed.chars().next().filter(|_| typed.chars().count() == 1);
-        let fits = |name: &str, codes: &[u32]| match one {
-            Some(one) => name == typed || codes.contains(&u32::from(one)),
-            None => lower.is_empty() || name.to_lowercase().contains(&lower),
-        };
-        let found: Option<HashSet<&str>> = (!typed.is_empty())
-            .then(|| doc.font.glyphs.iter().filter(|glyph| fits(&glyph.name, &glyph.unicodes)).map(|glyph| &*glyph.name).collect());
-        let found = |name: &str| found.as_ref().is_none_or(|found| found.contains(name));
-        self.left = (0..self.groups.len())
-            .filter(|at| {
-                let Some(group) = self.groups.get(*at) else { return false };
-                typed.is_empty() || group.name.to_lowercase().contains(&lower) || group.members.iter().any(|member| found(member))
-            })
-            .collect();
-        let members = self.left.iter().filter_map(|at| self.groups.get(*at)).flat_map(|group| group.members.iter().cloned());
-        self.members = Rc::new(members.collect());
-        let grouped: HashSet<&str> = self.groups.iter().flat_map(|group| group.members.iter().map(String::as_str)).collect();
-        let shown = doc.font.glyphs.iter().map(|glyph| &*glyph.name).filter(|name| found(name) && !(self.unassigned && grouped.contains(name)));
-        self.right = shown.map(str::to_owned).collect();
-    }
-
-    fn foot(&mut self, ui: &mut Ui, rect: Rect) {
-        let mut row = ui.new_child(UiBuilder::new().max_rect(rect).layout(Layout::left_to_right(Align::Center)).id_salt("foot"));
-        let selected = if self.picked.is_empty() { String::new() } else { format!("{} selected · ", self.picked.len()) };
-        caption(&mut row, &format!("{selected}{} glyphs", self.right.len()));
-        let mut end = ui.new_child(UiBuilder::new().max_rect(rect).layout(Layout::right_to_left(Align::Center)).id_salt("foot.end"));
-        if let Some(size) = bare_slider(&mut end, "Size of the Cells", f64::from(self.size), SIZES, 110.0) {
-            self.size = size as f32;
+    fn list_pane(&mut self, ui: &mut Ui, rect: Rect, cx: &Cx<'_>, side: &str, dragging: bool, over: &mut Option<Target>) {
+        let look = Look::of(ui);
+        let pointer = ui.input(|input| input.pointer.interact_pos());
+        let (list, new) = if dragging { rect.split_top_bottom_at_y(rect.bottom() - NEW) } else { (rect, Rect::NOTHING) };
+        if self.rows.is_empty() {
+            ui.painter().rect_filled(rect, 0.0, look.paper);
+            let line = Rect::from_center_size(list.center(), vec2(160.0, size::CONTROL));
+            if self.groups.is_empty() && self.from.is_some() {
+                let mut middle = ui.new_child(UiBuilder::new().max_rect(line).layout(Layout::top_down(Align::Center)).id_salt("none"));
+                if button(&mut middle, "Suggest Groups…") {
+                    cx.open("23.3.4");
+                }
+            } else if !self.groups.is_empty() {
+                words_in(ui, line, "No groups found", FontId::proportional(size::WORDS), look.quiet, Align2::CENTER_CENTER);
+            }
+        } else {
+            let renaming = self.renaming.as_mut().map(|(name, typed)| (name.as_str(), typed));
+            let block = GroupRows {
+                rows: &self.rows,
+                heading: "Pairs",
+                right: side == "right",
+                open: &self.open,
+                chosen: self.chosen.as_deref(),
+                picked: &self.picked,
+                picked_in: self.picked_in.as_deref(),
+                reveal: self.reveal.as_deref(),
+                renaming,
+                dragging,
+            };
+            let (groups, rows) = (&self.groups, &self.rows);
+            let mut wanted = None;
+            let (said, row) = block.show(ui, list, Drawn::of(cx), |ui, at, glyph| {
+                let Some(name) = rows.get(at).map(|row| row.name.as_str()) else { return };
+                if let Some(glyph) = glyph
+                    && menu_row(ui, "Remove from Group", true)
+                {
+                    wanted = Some(Wanted::Out(glyph.to_owned()));
+                }
+                if menu_row(ui, "Rename", true) {
+                    wanted = Some(Wanted::Rename(name.to_owned()));
+                }
+                if groups.len() > 1 {
+                    submenu(ui, "Merge Into", |ui| {
+                        for other in groups.iter().filter(|other| other.name != name) {
+                            if menu_row(ui, &format!("@{}", other.name), true) {
+                                wanted = Some(Wanted::Merge(name.to_owned(), other.name.clone()));
+                            }
+                        }
+                    });
+                }
+                if menu_row(ui, "Delete Group", true) {
+                    wanted = Some(Wanted::Delete(name.to_owned()));
+                }
+            });
+            self.reveal = None;
+            if let Some(row) = row.and_then(|at| self.rows.get(at)) {
+                *over = Some(Target::Group(row.name.clone()));
+            }
+            for said in said {
+                self.row_said(ui, cx, side, said);
+            }
+            match wanted {
+                Some(Wanted::Out(glyph)) => {
+                    let glyphs = if self.picked.contains(&glyph) { self.picked.iter().cloned().collect() } else { vec![glyph] };
+                    self.remove(cx, side, &glyphs);
+                }
+                Some(Wanted::Rename(name)) => self.renaming = Some((name.clone(), name)),
+                // The name of another group asks whether to merge the two.
+                Some(Wanted::Merge(from, into)) => kern_pairs::rename_group(cx, "ltr", side != "left", &from, &into),
+                Some(Wanted::Delete(name)) => cx.run("kerning.deleteGroup", json!({ "side": side, "group": name })),
+                None => {}
+            }
+        }
+        if dragging {
+            let on = pointer.is_some_and(|at| new.contains(at));
+            ui.painter().rect_filled(new, 0.0, if on { look.soft } else { look.paper });
+            let new = new.shrink(gap::S);
+            let corners = [new.left_top(), new.right_top(), new.right_bottom(), new.left_bottom(), new.left_top()];
+            ui.painter().extend(Shape::dashed_line(&corners, Stroke::new(1.0, if on { look.hold } else { look.quiet }), 4.0, 4.0));
+            words_in(ui, new, "+", FontId::proportional(20.0), if on { look.hold } else { look.quiet }, Align2::CENTER_CENTER);
+            if on {
+                *over = Some(Target::New);
+            }
         }
     }
 
-    fn drop(&mut self, ui: &Ui, cx: &Cx<'_>, doc: &DocState, master: &str, side: &'static str, over: Option<Target>) {
-        let Some(dragged) = DragAndDrop::payload::<Dragged>(ui.ctx()) else { return };
+    fn row_said(&mut self, ui: &Ui, cx: &Cx<'_>, side: &str, said: RowSaid) {
+        let name = |rows: &[GroupRow], at: usize| rows.get(at).map(|row| row.name.clone());
+        match said {
+            RowSaid::Chosen(at) => {
+                self.chosen = name(&self.rows, at);
+                self.picked.clear();
+                self.picked_in = None;
+            }
+            RowSaid::Open(at, open) => {
+                if let Some(name) = name(&self.rows, at) {
+                    if open {
+                        self.open.insert(name);
+                    } else {
+                        self.open.remove(&name);
+                    }
+                }
+            }
+            RowSaid::Clicked(at, glyph) | RowSaid::Menued(at, glyph)
+                if !ui.input(|input| input.pointer.secondary_released()) || !self.picked.contains(&glyph) =>
+            {
+                let Some(row) = self.rows.get(at) else { return };
+                let order: Vec<String> = row.shown.iter().chain(&row.folded).cloned().collect();
+                let group = row.name.clone();
+                self.chosen = Some(group.clone());
+                if self.picked_in.as_ref() != Some(&group) {
+                    self.picked.clear();
+                    self.picked_in = Some(group);
+                }
+                self.pick(ui, &glyph, &order);
+            }
+            RowSaid::Clicked(..) | RowSaid::Menued(..) => {}
+            RowSaid::Dragged(at, glyph) => {
+                let Some(row) = self.rows.get(at) else { return };
+                if self.picked_in.as_ref() != Some(&row.name) || !self.picked.contains(&glyph) {
+                    self.picked.clear();
+                    self.picked.insert(glyph.clone());
+                    self.picked_in = Some(row.name.clone());
+                    self.anchor = Some(glyph.clone());
+                }
+                let order = row.shown.iter().chain(&row.folded);
+                let glyphs = order.filter(|own| self.picked.contains(*own)).cloned().collect();
+                DragAndDrop::set_payload(ui.ctx(), Dragged { glyphs, grouped: true });
+            }
+            RowSaid::Rename(at) => {
+                if let Some(name) = name(&self.rows, at).filter(|_| fresh(ui)) {
+                    self.renaming = Some((name.clone(), name));
+                }
+            }
+            RowSaid::Renamed(keep) => {
+                let Some((from, to)) = self.renaming.take() else { return };
+                let to = to.trim().trim_start_matches('@');
+                if keep && !to.is_empty() && to != from {
+                    // The left side of a letter faces the pair where it is the second one.
+                    kern_pairs::rename_group(cx, "ltr", side != "left", &from, to);
+                    self.chosen = Some(to.to_owned());
+                }
+            }
+        }
+    }
+
+    /// A click on a glyph: ⇧ takes those from the last one, ⌘ takes or leaves one.
+    fn pick(&mut self, ui: &Ui, name: &str, order: &[String]) {
+        let keys = ui.input(|input| input.modifiers);
+        let place = |of: &str| order.iter().position(|own| own == of);
+        if keys.shift
+            && let Some((from, to)) = self.anchor.as_deref().and_then(place).zip(place(name))
+        {
+            self.picked.extend(order.iter().skip(from.min(to)).take(from.abs_diff(to) + 1).cloned());
+            return;
+        }
+        if !keys.command {
+            self.picked.clear();
+            self.picked.insert(name.to_owned());
+        } else if !self.picked.remove(name) {
+            self.picked.insert(name.to_owned());
+        }
+        self.anchor = Some(name.to_owned());
+    }
+
+    fn glyph_pane(&mut self, ui: &mut Ui, rect: Rect, cx: &Cx<'_>, side: &str, over: &mut Option<Target>) {
+        let look = Look::of(ui);
+        if ui.input(|input| input.pointer.interact_pos()).is_some_and(|at| rect.contains(at)) {
+            *over = Some(Target::Out);
+        }
+        let (head, grid) = rect.split_top_bottom_at_y(rect.top() + HEAD);
+        let mut row =
+            ui.new_child(UiBuilder::new().max_rect(head.shrink2(vec2(gap::M, 0.0))).layout(Layout::left_to_right(Align::Center)).id_salt("head"));
+        if let Some(now) = segments(&mut row, "Glyphs at the Right", usize::from(self.all), &["No Group", "All"], 150.0) {
+            (self.all, self.stale) = (now == 1, true);
+            if self.picked_in.is_none() {
+                self.picked.clear();
+            }
+        }
+        words_in(
+            ui,
+            head.shrink2(vec2(gap::M, 0.0)),
+            &self.grid.len().to_string(),
+            FontId::proportional(size::SMALL),
+            look.quiet,
+            Align2::RIGHT_CENTER,
+        );
+        ui.painter().hline(head.x_range(), head.bottom(), Stroke::new(1.0, look.line));
+
+        let here = self.picked_in.is_none();
+        let block = LetterGrid { names: &self.grid, tags: &self.tags, picked: &self.picked, here, right: side == "right" };
+        let (picked, tags) = (&self.picked, &self.tags);
+        let mut wanted = None;
+        let said = block.show(ui, grid.with_min_y(head.bottom() + 1.0), Drawn::of(cx), |ui| {
+            if menu_row(ui, "New Group", here && !picked.is_empty()) {
+                wanted = Some(true);
+            }
+            let grouped = self.groups.iter().any(|group| group.members.iter().any(|member| picked.contains(member)));
+            if menu_row(ui, "Remove from Group", grouped && !tags.is_empty()) {
+                wanted = Some(false);
+            }
+        });
+        for said in said {
+            let (name, drag) = match &said {
+                GridSaid::Clicked(name) | GridSaid::Turned(name) => (name, false),
+                GridSaid::Menued(name) => (name, false),
+                GridSaid::Dragged(name) => (name, true),
+            };
+            if self.picked_in.take().is_some() {
+                self.picked.clear();
+            }
+            match said {
+                GridSaid::Turned(_) => {
+                    if !self.picked.remove(name) {
+                        self.picked.insert(name.clone());
+                    }
+                }
+                GridSaid::Clicked(_) => {
+                    let order = std::mem::take(&mut self.grid);
+                    self.pick(ui, name, &order);
+                    self.grid = order;
+                }
+                GridSaid::Menued(_) | GridSaid::Dragged(_) => {
+                    if !self.picked.contains(name) {
+                        self.picked.clear();
+                        self.picked.insert(name.clone());
+                        self.anchor = Some(name.clone());
+                    }
+                }
+            }
+            if drag {
+                let glyphs = self.grid.iter().filter(|own| self.picked.contains(*own)).cloned().collect();
+                DragAndDrop::set_payload(ui.ctx(), Dragged { glyphs, grouped: false });
+            }
+        }
+        match wanted {
+            Some(true) => self.new_group(cx, side),
+            Some(false) => {
+                let picked: Vec<String> = self.picked.iter().cloned().collect();
+                self.remove(cx, side, &picked);
+            }
+            None => {}
+        }
+    }
+
+    fn foot(&mut self, ui: &mut Ui, rect: Rect, cx: &Cx<'_>, side: &str) {
+        let look = Look::of(ui);
+        let mut row = ui.new_child(UiBuilder::new().max_rect(rect).layout(Layout::left_to_right(Align::Center)).id_salt("foot"));
+        let can_make = self.picked_in.is_none() && !self.picked.is_empty();
+        if icon_button(&mut row, "plus", "New Group", can_make) {
+            self.new_group(cx, side);
+        }
+        let chosen = self.chosen.clone().filter(|chosen| self.rows.iter().any(|row| &row.name == chosen));
+        if icon_button(&mut row, "minus", "Delete Group", chosen.is_some())
+            && let Some(group) = chosen
+        {
+            cx.run("kerning.deleteGroup", json!({ "side": side, "group": group }));
+        }
+        let count = self.groups.len();
+        let words = format!("{count} {}", if count == 1 { "group" } else { "groups" });
+        words_in(ui, rect.shrink2(vec2(gap::XS, 0.0)), &words, FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
+    }
+
+    /// A new group of the glyphs in hand at the right.
+    fn new_group(&mut self, cx: &Cx<'_>, side: &str) {
+        let glyphs: Vec<String> = self.grid.iter().filter(|name| self.picked.contains(*name)).cloned().collect();
+        self.make_group(cx, side, &glyphs);
+    }
+
+    fn make_group(&mut self, cx: &Cx<'_>, side: &str, glyphs: &[String]) {
+        if !glyphs.is_empty() {
+            cx.run("kerning.newGroup", json!({ "side": side, "glyphs": glyphs }));
+            self.new_asked = true;
+        }
+    }
+
+    fn drop(&mut self, ui: &Ui, cx: &Cx<'_>, side: &'static str, dragged: &Dragged, over: Option<Target>) {
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-        self.preview(ui, cx, doc, master, &dragged);
+        preview(ui, cx, dragged);
         if !ui.input(|input| input.pointer.any_released()) || !fresh(ui) {
             return;
         }
@@ -239,20 +474,25 @@ impl Groups {
                 let glyphs: Vec<&String> = dragged.glyphs.iter().filter(|glyph| !members.contains(glyph)).collect();
                 if !glyphs.is_empty() {
                     cx.run(setter(side), json!({ "glyphs": glyphs, "group": name }));
+                    self.chosen = Some(name);
+                    self.picked.clear();
+                    self.picked_in = None;
                 }
             }
-            Some(Target::New) => self.new_group(cx, side, &dragged.glyphs),
+            Some(Target::New) => self.make_group(cx, side, &dragged.glyphs),
             Some(Target::Out) if dragged.grouped => self.remove(cx, side, &dragged.glyphs),
             _ => {}
         }
     }
 
     /// Takes the glyphs that are in a group out of it.
-    fn remove(&self, cx: &Cx<'_>, side: &str, glyphs: &[String]) {
+    fn remove(&mut self, cx: &Cx<'_>, side: &str, glyphs: &[String]) {
         let grouped: HashSet<&String> = self.groups.iter().flat_map(|group| group.members.iter()).collect();
         let glyphs: Vec<&String> = glyphs.iter().filter(|glyph| grouped.contains(glyph)).collect();
         if !glyphs.is_empty() {
             cx.run(setter(side), json!({ "glyphs": glyphs, "group": Value::Null }));
+            self.picked.clear();
+            self.picked_in = None;
         }
     }
 
@@ -268,6 +508,32 @@ impl Groups {
             let picked: Vec<String> = self.picked.iter().cloned().collect();
             self.remove(cx, side, &picked);
         }
+    }
+}
+
+/// What a row of a context menu asks for.
+enum Wanted {
+    Out(String),
+    Rename(String),
+    Merge(String, String),
+    Delete(String),
+}
+
+/// The first of the dragged glyphs at the pointer, and how many others there are.
+fn preview(ui: &Ui, cx: &Cx<'_>, dragged: &Dragged) {
+    let (Some(doc), Some(master)) = (cx.doc(), cx.master()) else { return };
+    let Some(at) = ui.input(|input| input.pointer.interact_pos()) else { return };
+    let Some(first) = dragged.glyphs.first() else { return };
+    let look = Look::of(ui);
+    let painter = ui.ctx().layer_painter(LayerId::new(Order::Tooltip, Id::unique("kerning groups drag")));
+    let room = Rect::from_center_size(at - vec2(14.0, 8.0), vec2(52.0, 56.0));
+    cx.letters.paint_in(&painter, doc, first, master, room, look.ink);
+    if dragged.glyphs.len() > 1 {
+        let words = format!("+{}", dragged.glyphs.len() - 1);
+        let galley = painter.layout_no_wrap(words, FontId::proportional(size::SMALL), look.on_hold);
+        let badge = Rect::from_min_size(pos2(at.x + 10.0, at.y - 22.0), galley.size() + vec2(10.0, 4.0));
+        painter.rect(badge, badge.height() / 2.0, look.fill, Stroke::NONE, StrokeKind::Inside);
+        painter.galley(badge.center() - galley.size() / 2.0, galley, look.on_hold);
     }
 }
 
