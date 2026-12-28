@@ -27,6 +27,7 @@ use crate::menu::{Clicked, Touched, seen, touched};
 use crate::naming::Naming;
 use crate::notes::{Writing, enter};
 use crate::{ANCHORS, BACKGROUND, GUIDES, HINTS, IMAGE, NOTES, Page, SELECTION_BOX, matching};
+use glyphcraft_widgets::isolate;
 
 /// The tool for notes that adds none: Select has it while the pointer is on a note.
 const NOTE_SELECT: &str = "annotationSelect";
@@ -43,6 +44,8 @@ pub(crate) struct Hand {
     pub overlays: Vec<Overlay>,
     /// The only shapes whose nodes show, while *Focus on Selected Paths* is on.
     pub focus: Option<Vec<usize>>,
+    /// The focus is that of an isolated path.
+    isolating: bool,
     /// The keys held at the last pointer event: letting ⇧ go counts also while the pointer rests.
     mods: Modifiers,
     /// A drag or a contour is unfinished, or a measured line stands: Esc belongs to the tool then.
@@ -250,7 +253,12 @@ pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>, held: &Held, d
         return;
     }
     let (drawing, side) = page.drawing(letter);
-    let target = EditTarget { glyph: Some(worked.glyph), layer: Some(drawing), master: Some(letter.master.clone()), side, focus: None };
+    let focus = cx.tab().and_then(|tab| tab.alone()).and_then(|alone| {
+        let glyph = cx.font()?.glyph(&worked.glyph)?;
+        let layer = glyph.layers.iter().find(|layer| layer.id == drawing)?;
+        Some(isolate::own(alone, &side_view(layer, side).shapes))
+    });
+    let target = EditTarget { glyph: Some(worked.glyph), layer: Some(drawing), master: Some(letter.master.clone()), side, focus };
     let size = (f64::from(page.room.width()), f64::from(page.room.height()));
     let small = page.little_room(row, letter);
     let (held, ctx) = (Rc::clone(held), ui.ctx().clone());
@@ -273,6 +281,28 @@ pub(crate) fn note_at(layer: &Layer, view: &View, at: Point, selection: &Selecti
         hits(note, view, at, near) || grip.is_some_and(|grip| (grip - at).hypot() <= near)
     };
     layer.info.annotations.iter().enumerate().rev().find(on).map(|(index, _)| index)
+}
+
+/// What a double click at `at` does about isolation: on the outline of a path it opens that path alone, beside what is open
+/// alone it leads back. `false` when it does neither.
+fn isolation(
+    session: &Session,
+    tab: &mut Tab,
+    (glyph, layer, side): (&str, &str, LayerSide),
+    focus: Option<&[usize]>,
+    view: &View,
+    at: Point,
+) -> bool {
+    let (Ok(font), data) = (session.font(), session.glyph_data().ok()) else { return false };
+    let Some(mut scene) = Scene::from_font_side(font, data.as_deref(), glyph, Some(layer), side) else { return false };
+    scene.hide_shapes(&session.hidden_shapes);
+    let alone = tab.alone().is_some();
+    scene.focus = focus.filter(|_| alone).map(<[usize]>::to_vec);
+    match hit_test(&scene, view, at, NEAR).map(|found| found.hit) {
+        Some(Hit::Segment { shape, .. } | Hit::Implied { shape, .. }) if !alone => isolate::path(tab, &scene.layer.shapes, shape),
+        Some(_) => false,
+        None => tab.go_out(),
+    }
 }
 
 /// Opens the component at `at` in its letter; `false` when there is none.
@@ -359,12 +389,17 @@ impl Hand {
         self.image = selected.then(|| glyph.to_owned());
     }
 
-    /// Works on `target`. The paths in focus stay so in the same drawing.
+    /// Works on `target`. The paths in focus stay so in the same drawing; a `target` with a focus is that of an isolated path.
     fn edit(&mut self, mut target: EditTarget) {
         let now = self.tools.edit_target();
-        target.focus.clone_from(&now.focus);
+        let alone = target.focus.is_some();
+        let was = std::mem::replace(&mut self.isolating, alone);
+        if !alone {
+            let mut same = target.clone();
+            same.focus.clone_from(&now.focus);
+            target.focus = if was || *now != same { None } else { now.focus.clone() };
+        }
         if *now != target {
-            target.focus = None;
             self.tools.set_edit_target(target);
         }
     }
@@ -437,7 +472,8 @@ impl Hand {
         self.tools.set_little_room(small);
         self.edit(target);
         let (glyph, layer) = (target_glyph, target_layer);
-        let letter = Letter { glyph: &glyph, master: &master, layer: &layer, side };
+        let alone = self.tools.edit_target().focus.clone().filter(|_| self.isolating);
+        let letter = Letter { glyph: &glyph, master: &master, layer: &layer, side, alone: alone.as_deref() };
         // A note that is being dragged keeps its tool from one frame to the next.
         if !(tool == "select" && self.given == Some(NOTE_SELECT)) {
             self.give(session, tool, &mut said);
@@ -499,11 +535,18 @@ impl Hand {
                     continue;
                 }
                 Did::Pointer(PointerEvent { kind: PointerKind::DoubleClick, pos, .. })
-                    if tool == "select" && enter_component(session, tab, (&glyph, &layer, side), &view, pos, &mut said) =>
+                    if tool == "select" && tab.alone().is_none() && enter_component(session, tab, (&glyph, &layer, side), &view, pos, &mut said) =>
                 {
                     // The next frame has the component in hand; the rest of what was done here meant the letter around it.
                     (self.overlays, self.busy, self.image, self.width) = (Vec::new(), false, None, None);
                     return said;
+                }
+                // A path's outline opens it alone; a double click beside what is open alone leads back.
+                Did::Pointer(PointerEvent { kind: PointerKind::DoubleClick, pos, .. })
+                    if tool == "select" && isolation(session, tab, (&glyph, &layer, side), self.tools.edit_target().focus.as_deref(), &view, pos) =>
+                {
+                    self.tools.set_selection(session, tab.selection.clone());
+                    continue;
                 }
                 Did::Pointer(event) => {
                     let count = |session: &Session| {

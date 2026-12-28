@@ -1,5 +1,5 @@
-//! 5.2.3, 4.2.1 The bar over the page while a component or the background is open: what one edits, how many glyphs that
-//! changes, and the way back. A version or a color drawing has the same bar in quiet colors.
+//! 5.2.3, 4.2.1 The bar over the page while a component or a path is open alone: where one is, how many glyphs that changes,
+//! and the way back. A version or a color drawing has a bar in quiet colors, a background none: its page is tinted.
 
 use egui::{Align2, Color32, FontId, Id, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use glyphcraft_kit::engine::cmd::layers_rows::rows;
@@ -14,15 +14,27 @@ const BUTTON: f32 = 24.0;
 /// How strong everything else is while a component or the background is open.
 pub(crate) const REST: f32 = 0.3;
 
-/// Whether a component or the background is open, and everything else is pale.
-pub(crate) fn sets_apart(page: &Page<'_>) -> bool {
-    page.cx.tool() != Tool::Text && (page.cx.in_background() || page.cx.tab().is_some_and(|tab| !tab.inside().is_empty()))
+/// Whether the drawing that is worked on is a background: the one a drawing holds itself, or a layer of its own.
+pub(crate) fn background(cx: &Cx<'_>) -> bool {
+    cx.in_background()
+        || cx.layer().zip(cx.font()).zip(cx.letter()).is_some_and(|((id, font), letter)| {
+            font.glyph(letter).and_then(|glyph| glyph.layers.iter().find(|layer| layer.id == id)).is_some_and(|layer| layer.is_background_layer())
+        })
 }
 
-/// The tint of the page then: green for a component, gray for a background.
+/// Whether a component or a path is worked on alone.
+fn isolated(cx: &Cx<'_>) -> bool {
+    cx.tab().is_some_and(|tab| !tab.inside().is_empty() || tab.alone().is_some())
+}
+
+/// Whether a component, a path or a background is open, and everything else is pale.
+pub(crate) fn sets_apart(page: &Page<'_>) -> bool {
+    page.cx.tool() != Tool::Text && (isolated(page.cx) || background(page.cx))
+}
+
+/// The tint of the page then: that of what is not in the font for a background, green for what is isolated.
 pub(crate) fn ground(page: &Page<'_>) -> Option<Color32> {
-    let component = page.cx.tab().is_some_and(|tab| !tab.inside().is_empty());
-    let tint = if component { page.look.good.gamma_multiply(0.09) } else { page.look.ink.gamma_multiply(0.07) };
+    let tint = if background(page.cx) { page.look.apart_ground() } else { page.look.good.gamma_multiply(0.09) };
     sets_apart(page).then_some(tint)
 }
 
@@ -35,91 +47,88 @@ fn version(cx: &Cx<'_>) -> Option<String> {
 
 pub(crate) fn show(ui: &mut Ui, page: &Page<'_>) {
     let Some(tab) = page.cx.tab().filter(|_| page.cx.tool() != Tool::Text) else { return };
-    let (apart, version) = (sets_apart(page), version(page.cx));
-    if apart || version.is_some() {
+    let isolated = isolated(page.cx);
+    // A background says what it is by its color alone.
+    let version = version(page.cx).filter(|_| !background(page.cx));
+    if isolated || version.is_some() {
         let rect = Rect::from_min_size(page.room.min, vec2(page.room.width(), HEIGHT));
-        theme::as_window(ui, rect, |ui| bar(ui, rect, page.cx, tab, (apart, version)));
+        theme::as_window(ui, rect, |ui| bar(ui, rect, page.cx, tab, (isolated, version)));
     }
 }
 
-fn bar(ui: &mut Ui, rect: Rect, cx: &Cx<'_>, tab: &Tab, (apart, version): (bool, Option<String>)) {
+fn bar(ui: &mut Ui, rect: Rect, cx: &Cx<'_>, tab: &Tab, (isolated, version): (bool, Option<String>)) {
     let look = Look::of(ui);
-    let (fill, ink) = if apart { (look.hold, look.on_hold) } else { (look.band, look.text) };
+    let (fill, ink) = if isolated { (look.good, look.paper) } else { (look.band, look.text) };
     let quiet = ink.gamma_multiply(0.8);
     ui.painter().rect_filled(rect, 0.0, look.paper);
     ui.painter().rect_filled(rect, 0.0, fill);
-    if !apart {
+    if !isolated {
         ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, look.rule());
     }
     // What lies behind it takes none of its clicks.
     let _ = ui.interact(rect, Id::unique("editing"), Sense::click_and_drag());
 
-    let done = button(ui, "Done", pos2(rect.right() - gap::M, rect.center().y), Align2::RIGHT_CENTER, (ink, if apart { fill } else { look.paper }));
-    if done.on_hover_text("Back to the whole letter").clicked() {
-        cx.change_tab(move |tab| {
-            if !tab.go_out() {
-                tab.open_drawing(Drawing::default());
-            }
-        });
-    }
-    let mut end = rect.right() - gap::M - 60.0;
-    if apart {
-        let esc = ui.painter().text(pos2(end - gap::S, rect.center().y), Align2::RIGHT_CENTER, "Esc", FontId::proportional(size::SMALL), quiet);
-        end = esc.left();
-    }
-
-    let clip = ui.clip_rect();
-    ui.set_clip_rect(Rect::from_min_max(rect.min, pos2(end - gap::M, rect.bottom())).intersect(clip));
-    let mut x = rect.left() + gap::L;
-    let inside = tab.inside();
-    let background = cx.in_background();
-    let plain = |ui: &Ui, x: &mut f32, words: &str, color: Color32| {
-        let at = ui.painter().text(pos2(*x, rect.center().y), Align2::LEFT_CENTER, short(words), FontId::proportional(size::WORDS + 1.0), color);
-        *x = at.right() + gap::S;
-    };
     let chevron = |ui: &Ui, x: &mut f32| {
         icons::paint(ui.painter(), pos2(*x + 4.0, rect.center().y), "chevron-right", 10.0, quiet);
         *x += 8.0 + gap::S;
     };
-    if inside.is_empty() {
-        plain(ui, &mut x, "Editing", quiet);
-        match (background, &version) {
-            (true, Some(name)) => plain(ui, &mut x, &format!("the background of {name}"), ink),
-            (true, None) => plain(ui, &mut x, "the background", ink),
-            (false, name) => plain(ui, &mut x, name.as_deref().unwrap_or_default(), ink),
+    let plain = |ui: &Ui, x: &mut f32, words: &str, color: Color32| {
+        let at = ui.painter().text(pos2(*x, rect.center().y), Align2::LEFT_CENTER, short(words), FontId::proportional(size::WORDS + 1.0), color);
+        *x = at.right() + gap::S;
+    };
+    let mut x = rect.left() + gap::M;
+    let inside = tab.inside();
+    if !isolated {
+        let done = button(ui, "Done", pos2(rect.right() - gap::M, rect.center().y), Align2::RIGHT_CENTER, (ink, look.paper));
+        if done.on_hover_text("Back to the master").clicked() {
+            cx.change_tab(|tab| tab.open_drawing(Drawing::default()));
         }
-    } else {
+        x += gap::XS;
         plain(ui, &mut x, "Editing", quiet);
-        let after: Vec<&str> = version.as_deref().into_iter().chain(background.then_some("Background")).collect();
-        // One component says where it is by the letter around it; from the second on each name is a way back.
-        let way: Vec<&str> = if inside.len() > 1 || !after.is_empty() {
-            tab.outer_letter().into_iter().chain(inside.iter().map(|part| part.glyph.as_str())).collect()
-        } else {
-            inside.iter().map(|part| part.glyph.as_str()).collect()
-        };
-        let last = way.len().saturating_sub(1);
-        for (steps, name) in way.iter().enumerate() {
-            if steps > 0 {
-                chevron(ui, &mut x);
-            }
-            if steps == last {
-                plain(ui, &mut x, name, ink);
-            } else if word(ui, name, &mut x, rect, (quiet, ink)) {
-                cx.change_tab(move |tab| {
-                    tab.go_outside(steps);
-                });
-            }
-        }
-        for name in after {
+        plain(ui, &mut x, version.as_deref().unwrap_or_default(), ink);
+        return;
+    }
+    let back = Rect::from_min_size(pos2(x, rect.center().y - BUTTON / 2.0), vec2(BUTTON, BUTTON));
+    let press = ui.interact(back, Id::unique("out of isolation"), Sense::click());
+    press.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Back"));
+    if press.hovered() {
+        ui.painter().rect_filled(back, size::RADIUS, ink.gamma_multiply(0.18));
+    }
+    icons::paint(ui.painter(), back.center(), "move-left", size::ICON, ink);
+    if press.on_hover_text("Back (Esc)").clicked() {
+        cx.change_tab(|tab| {
+            tab.go_out();
+        });
+    }
+    x = back.right() + gap::S;
+
+    let alone = tab.alone().map(|alone| alone.name.clone());
+    // The names of the components that are open, the innermost last; each but the last is a way back.
+    let last = inside.len().saturating_sub(1);
+    for (steps, part) in inside.iter().enumerate() {
+        if steps > 0 {
             chevron(ui, &mut x);
-            plain(ui, &mut x, name, ink);
+        }
+        if steps == last && alone.is_none() {
+            plain(ui, &mut x, &part.glyph, ink);
+        } else if word(ui, &part.glyph, &mut x, rect, (quiet, ink)) {
+            cx.change_tab(move |tab| {
+                tab.go_outside(steps.saturating_add(1));
+                tab.leave_alone();
+            });
         }
     }
-    let uses = tab.shown.uses.as_ref().filter(|(name, _)| inside.last().is_some_and(|part| part.glyph == *name));
+    if let Some(name) = &alone {
+        if !inside.is_empty() {
+            chevron(ui, &mut x);
+        }
+        plain(ui, &mut x, name, ink);
+    }
+    let uses = tab.shown.uses.as_ref().filter(|(name, _)| alone.is_none() && inside.last().is_some_and(|part| part.glyph == *name));
     if let Some((name, many)) = uses {
-        let words = if *many == 1 { "Changes 1 glyph".to_owned() } else { format!("Changes {many} glyphs") };
-        let shown = button(ui, &words, pos2(x + gap::S, rect.center().y), Align2::LEFT_CENTER, (ink.gamma_multiply(0.18), ink));
-        if shown.on_hover_text(format!("Show the glyphs that use {name}")).clicked() {
+        let words = if *many == 1 { "Component, used in 1 glyph".to_owned() } else { format!("Component, used in {many} glyphs") };
+        x += gap::XS;
+        if word(ui, &words, &mut x, rect, (quiet, ink)) {
             let name = name.clone();
             cx.desk(move |_, stand| {
                 stand.overview.show_all();
@@ -129,7 +138,6 @@ fn bar(ui: &mut Ui, rect: Rect, cx: &Cx<'_>, tab: &Tab, (apart, version): (bool,
             });
         }
     }
-    ui.set_clip_rect(clip);
 }
 
 fn short(words: &str) -> String {

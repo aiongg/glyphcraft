@@ -10,6 +10,8 @@ use glyphcraft_kit::engine::model::corner::is_corner;
 use glyphcraft_kit::engine::model::fc_keys::CONTOUR_NAME;
 use glyphcraft_kit::engine::model::{Family, Hint, Image, Layer, LayerSide, Path, Shape};
 
+use glyphcraft_tools::ShapeId;
+
 use super::Here;
 
 /// The most shapes of one drawing that get a row: a traced letter can have thousands.
@@ -132,6 +134,10 @@ impl Default for Filter {
 /// The rows from the top.
 pub(super) fn lines<'a>(here: &Here<'a>, touched: &HashMap<Key, bool>, filter: Filter) -> Vec<Line<'a>> {
     let mut tree = Tree { here, touched, filter, lines: Vec::new() };
+    if let Some(others) = &here.alone {
+        tree.isolated(others);
+        return tree.lines;
+    }
     tree.build();
     tree.axes();
     tree.for_all_masters();
@@ -175,6 +181,22 @@ impl<'a> Tree<'_, 'a> {
                 self.alternate(&layers);
             }
         }
+    }
+
+    /// Only what is inside the path that is open alone: the path, what sits on it, and what was drawn since.
+    fn isolated(&mut self, others: &std::collections::HashSet<ShapeId>) {
+        let here = self.here;
+        let Some(layer) = here.layer(here.open) else { return };
+        self.side(layer, here.background, 0, here.background || layer.is_background_layer(), true);
+        let mut kept = false;
+        self.lines.retain(|line| {
+            match &line.what {
+                What::Shape(shape) => kept = !others.contains(&shape.id()),
+                What::Attached(_) => {}
+                _ => kept = false,
+            }
+            kept
+        });
     }
 
     /// The axes of a glyph that is used as a component, each with its range.

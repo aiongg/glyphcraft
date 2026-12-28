@@ -28,10 +28,8 @@ pub(crate) fn show(ui: &mut Ui, page: &Page<'_>) {
         if at(ui, letter, room, Tone::Plain, "This letter is locked", Some("Unlock")) {
             cx.run("glyph.toggleLocked", json!({ "glyphs": [open.glyph.name], "locked": false }));
         }
-    } else if open.layer.is_backup_layer() {
-        let background = open.layer.is_background_layer();
-        let words = if background { "This is a background. It is not in the font." } else { "This is a version. It is not in the font." };
-        if at(ui, letter, room, Tone::Plain, words, Some("Show Master")) {
+    } else if open.layer.is_backup_layer() && !open.layer.is_background_layer() {
+        if at(ui, letter, room, Tone::Plain, "This is a version. It is not in the font.", Some("Show Master")) {
             let master = open.master.id.clone();
             cx.desk(move |desk, stand| desk.show_letter_master(stand, &master));
         }

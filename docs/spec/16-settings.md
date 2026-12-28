@@ -103,7 +103,7 @@ Colours: twelve colours, each stored for the light and for the dark appearance
 | `alignmentZones` | alignment zones |
 | `metricLines` | the lines at the baseline, x-height, cap height, ascender and descender, wherever they are drawn (ours); with the theme until chosen |
 | `foregroundStroke` | outline of the foreground layer |
-| `backgroundStroke` | outline of the background layer |
+| `backgroundStroke` | Not in Font: what is never exported, such as backgrounds and versions |
 | `otherLayersStroke` | outlines of other layers made visible with the eye toggle |
 | `canvas` | Edit View canvas |
 | `kerningNegative` | negative-kerning indicator, default light blue |

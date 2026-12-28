@@ -16,7 +16,6 @@ use glyphcraft_kit::engine::cmd::layers_rows::{LayerRow, panel_rows};
 use glyphcraft_kit::engine::model::{Font, Glyph, Layer};
 use glyphcraft_kit::{Cx, Part, Ui, size};
 use glyphcraft_widgets::Asked;
-use glyphcraft_widgets::shape_menu::ShapeMenu;
 
 use editor::Editor;
 use tree::{Filter, Key, Place, Sort};
@@ -42,7 +41,6 @@ pub struct Layers {
     seen: Option<(Place, Vec<usize>)>,
     /// The panel itself selected something: its rows stay where they are.
     own: bool,
-    menu: ShapeMenu,
     matching: Asked,
     /// Why the shape of the selected row doesn't match the other masters.
     reason: Option<String>,
@@ -61,6 +59,8 @@ struct Here<'a> {
     open: &'a str,
     /// The background of that drawing is worked on.
     background: bool,
+    /// The other shapes, while one path is open alone.
+    alone: Option<std::collections::HashSet<glyphcraft_tools::ShapeId>>,
 }
 
 impl<'a> Here<'a> {
@@ -68,7 +68,8 @@ impl<'a> Here<'a> {
         let font = cx.font()?;
         let glyph = font.glyph(cx.letter()?)?;
         let rows = panel_rows(font, std::slice::from_ref(&glyph.name));
-        Some(Here { font, glyph, rows, master: cx.master()?, open: cx.layer()?, background: cx.in_background() })
+        let alone = cx.tab().and_then(|tab| tab.alone()).map(|alone| alone.others.clone());
+        Some(Here { font, glyph, rows, master: cx.master()?, open: cx.layer()?, background: cx.in_background(), alone })
     }
 
     fn layer(&self, id: &str) -> Option<&'a Layer> {

@@ -1,139 +1,373 @@
-//! The menus of a right click on the rows of Layers (21.2.16).
+//! The menus of a right click on the rows of Layers (21.2.16): what concerns the row as a whole, and only what can work.
+//! A command changes the row that was clicked, or all that is selected when that row is one of them.
 
 use egui::Response;
 use glyphcraft_kit::controls::fresh;
-use glyphcraft_kit::engine::cmd::layers_rows::ColorEntry;
-use glyphcraft_kit::engine::model::Layer;
+use glyphcraft_kit::engine::model::{Layer, Shape};
 use glyphcraft_kit::menu::{context_menu, menu_check, menu_line, menu_row, submenu};
-use glyphcraft_kit::{Cx, Ui, json};
+use glyphcraft_kit::{Cx, Front, Ui, Value, json};
 use glyphcraft_widgets::acting::{any, chosen};
+use glyphcraft_widgets::code_place::show_master;
 use glyphcraft_widgets::shape_menu;
 
 use super::editor::Editor;
-use super::tree::{Key, Line, Sort, What};
+use super::tree::{Key, Line, Place, Sort, What};
 use super::{Here, Layers, act};
+
+const MENU: &str = "Row in Layers";
 
 /// The menu of a master, which is about the selected glyphs when there are several.
 pub(super) fn master(ui: &mut Ui, cx: &Cx<'_>, here: Option<&Here<'_>>, on: &Response, master: &str) {
+    let Some(font) = cx.font() else { return };
     let many = here.map_or_else(|| any(cx), |_| chosen(cx).len() > 1);
     if !many && here.is_none_or(|here| here.layer(master).is_none()) {
         return;
     }
-    let several = cx.font().is_some_and(|font| font.masters.len() > 1);
-    let there = many || here.is_some_and(|here| here.layer(here.master).is_some());
-    context_menu(ui, on, "Row in Layers", |ui| {
-        let glyphs = || if many { chosen(cx).to_vec() } else { here.map(|here| here.glyph.name.clone()).into_iter().collect() };
-        if menu_row(ui, "Copy to This Master", there && cx.master() != Some(master)) {
-            cx.run("edit.copyLayerToLayer", json!({"glyphs": glyphs(), "from": master, "to": cx.master(), "whole": true}));
+    context_menu(ui, on, MENU, |ui| {
+        let glyphs: Vec<String> = if many { chosen(cx).to_vec() } else { here.map(|here| here.glyph.name.clone()).into_iter().collect() };
+        let backup = || ("layers.addBackupLayer", json!({"glyphs": glyphs, "master": master}));
+        if menu_row(ui, "Keep Version", true) {
+            let (command, params) = backup();
+            cx.run(command, params);
         }
-        for (label, width) in [("Calculate from Other Masters", false), ("Calculate Width from Other Masters", true)] {
-            if menu_row(ui, label, several) {
-                act::calculate(cx, json!({"glyphs": glyphs(), "layer": master}), width, false);
-            }
+        if font.masters.len() > 1 {
+            // What was there stays as a version: one step with what replaces it.
+            submenu(ui, "Replace Drawing With", |ui| {
+                for other in font.masters.iter().filter(|other| other.id != master) {
+                    if menu_row(ui, &other.name, true) {
+                        let copy = json!({"glyphs": glyphs, "from": other.id, "to": master, "whole": true});
+                        act::as_one(cx, "Replace Drawing", vec![backup(), ("edit.copyLayerToLayer", copy)]);
+                    }
+                }
+                menu_line(ui);
+                for (label, width) in [("Calculated from the Other Masters", false), ("Only the Calculated Width", true)] {
+                    if menu_row(ui, label, true) {
+                        let params = json!({"glyphs": glyphs, "layer": master, "metricsOnly": width});
+                        act::as_one(cx, "Replace Drawing", vec![backup(), ("layers.reInterpolate", params)]);
+                    }
+                }
+            });
+        }
+        if menu_row(ui, "Show in Font Info", true) {
+            show_master(ui, cx, master);
         }
     });
 }
 
 /// The menu of a row of the open letter.
 pub(super) fn row(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>, line: &Line<'_>, on: &Response) {
-    let current = line.place() == Some(here.place());
     match (&line.key, &line.what) {
         (Key::Layer(id), What::Master(..)) => master(ui, cx, Some(here), on, id),
-        (Key::Background(_), _) | (_, What::Drawing(_, Sort::Background)) => context_menu(ui, on, "Row in Layers", |ui| {
+        (Key::Background(_), What::Background(layer)) => background(panel, ui, cx, here, line, layer, on),
+        (_, What::Drawing(layer, Sort::Background)) => background(panel, ui, cx, here, line, layer, on),
+        (Key::Layer(_), What::Drawing(layer, sort)) => drawing(panel, ui, cx, here, line, (layer, *sort), on),
+        (Key::Shape(place, index), What::Shape(shape)) => self::shape(panel, ui, cx, here, line, (place, *index, shape), on),
+        (Key::Attached(place, index), _) => attached(panel, ui, cx, here, line, (place, *index), on),
+        (Key::Anchors(place), _) => anchors(ui, cx, here, place, on),
+        (Key::Anchor(place, name), _) => context_menu(ui, on, MENU, |ui| {
+            if menu_row(ui, "Rename", true) {
+                panel.editor = Some(Editor::Name { key: line.key.clone(), name: name.clone() });
+            }
+            if menu_row(ui, "Delete", true) {
+                cx.run("anchor.remove", act::at(here, place, json!({"anchors": [name]})));
+            }
+        }),
+        (Key::Picture(place), What::Picture(image)) => context_menu(ui, on, MENU, |ui| {
+            if !place.background && menu_row(ui, "Trace\u{2026}", true) {
+                act::click(panel, cx, here, line, egui::Modifiers::NONE);
+                cx.desk(|_, stand| stand.filter = Some("filter.trace"));
+                cx.open("23.1.1");
+            }
+            if !image.locked && menu_row(ui, "Delete", true) {
+                cx.run("edit.delete", act::at(here, place, json!({"image": true})));
+            }
+        }),
+        (Key::Versions(master), _) => context_menu(ui, on, MENU, |ui| {
+            if menu_row(ui, "Keep Version", true) {
+                cx.run("layers.addBackupLayer", json!({"glyphs": [here.glyph.name], "master": master}));
+            }
+            if menu_row(ui, "Delete All Versions", true) {
+                let ids: Vec<&str> = here.drawings(Sort::Version).filter(|layer| layer.master == *master).map(|layer| layer.id.as_str()).collect();
+                cx.run("layers.delete", json!({"glyphs": [here.glyph.name], "layers": ids}));
+            }
+        }),
+        (Key::Set(range), What::Set(layers)) => context_menu(ui, on, MENU, |ui| {
+            if menu_row(ui, "Rename", true) {
+                panel.editor = Editor::of(here, line);
+            }
+            if range.is_empty() {
+                return;
+            }
+            if menu_row(ui, "Change Range\u{2026}", true) {
+                panel.editor = Editor::range_of(here, line);
+            }
+            if menu_row(ui, "Duplicate", true) {
+                panel.editor = Some(Editor::copy_of(here, layers));
+            }
             if menu_row(ui, "Delete", true) {
                 act::delete_row(panel, cx, here, line);
             }
         }),
-        (Key::Layer(_), What::Drawing(layer, sort)) => drawing(panel, ui, cx, here, line, (layer, *sort), on),
-        (Key::Shape(_, index), _) if current => shape(panel, ui, cx, on, shape_menu::What::Shape(*index)),
-        (Key::Attached(_, index), _) if current && !here.background => shape(panel, ui, cx, on, shape_menu::What::Attachment(*index)),
-        (Key::Picture(_), _) if current && !here.background => shape(panel, ui, cx, on, shape_menu::What::Picture),
-        (Key::Set(range), _) if !range.is_empty() => changed(panel, ui, cx, here, line, on),
-        (Key::Axis(_), _) => changed(panel, ui, cx, here, line, on),
+        (Key::Axis(_), _) => context_menu(ui, on, MENU, |ui| {
+            if menu_row(ui, "Change Value\u{2026}", true) {
+                panel.editor = Editor::of(here, line);
+            }
+            if menu_row(ui, "Delete", true) {
+                act::delete_row(panel, cx, here, line);
+            }
+        }),
         _ => {}
     }
 }
 
-fn shape(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, on: &Response, what: shape_menu::What) {
-    // The right click selects what it is on.
-    panel.own |= on.secondary_clicked() && fresh(ui);
-    panel.menu.show(ui, cx, on, what);
-}
-
-/// The menu of what has only numbers to change: an alternate shape and an axis.
-fn changed(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>, line: &Line<'_>, on: &Response) {
-    context_menu(ui, on, "Row in Layers", |ui| {
-        if menu_row(ui, "Change", true) {
-            panel.editor = Editor::range_of(here, line).or_else(|| Editor::of(here, line));
-        }
-        if menu_row(ui, "Delete", true) {
-            act::delete_row(panel, cx, here, line);
-        }
-    });
-}
-
 fn drawing(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>, line: &Line<'_>, (layer, sort): (&Layer, Sort), on: &Response) {
     let glyph = &here.glyph.name;
-    context_menu(ui, on, "Row in Layers", |ui| {
-        if sort == Sort::Version {
-            if menu_row(ui, "Use as Master", true) {
-                act::use_as_master(cx, here, &layer.id);
-            }
-            if menu_row(ui, "Rename", true) {
-                panel.editor = Editor::of(here, line);
-            }
-        }
-        if sort == Sort::Between && menu_row(ui, "Change", true) {
-            panel.editor = Editor::of(here, line);
-        }
-        if act::can_calculate(here, sort) {
-            for (label, width) in [("Calculate Again", false), ("Calculate Width Again", true)] {
-                if menu_row(ui, label, true) {
-                    act::calculate(cx, json!({"glyph": glyph, "layer": layer.id}), width, sort == Sort::Version);
+    let own = || json!({"glyph": glyph, "layer": layer.id});
+    let several = here.font.masters.len() > 1;
+    context_menu(ui, on, MENU, |ui| {
+        let calculate = |ui: &mut Ui| {
+            for (label, width) in [("Calculate Again", false), ("Calculate Only the Width Again", true)] {
+                if several && menu_row(ui, label, true) {
+                    act::calculate(cx, own(), width, false);
                 }
             }
+        };
+        match sort {
+            Sort::Version => {
+                if menu_row(ui, "Use as Master", true) {
+                    act::use_as_master(cx, here, &layer.id);
+                }
+                submenu(ui, "Use As", |ui| {
+                    let axes = !here.font.axes.is_empty();
+                    if axes && menu_row(ui, "Intermediate Layer\u{2026}", true) {
+                        panel.editor = Some(Editor::between(here, Some(&layer.id)));
+                    }
+                    if axes && menu_row(ui, "Alternate Shape\u{2026}", true) {
+                        panel.editor = Some(Editor::alternate(here, vec![layer.id.clone()]));
+                    }
+                    // A master has one color drawing.
+                    let taken = here.drawings(Sort::Color).any(|other| other.master == layer.master && other.info.attrs.full_color);
+                    if !taken && menu_row(ui, "Color", true) {
+                        cx.run("layer.convertToColor", own());
+                    }
+                });
+                if menu_row(ui, "Rename", true) {
+                    panel.editor = Editor::of(here, line);
+                }
+            }
+            Sort::Between => {
+                if menu_row(ui, "Change Place\u{2026}", true) {
+                    panel.editor = Editor::of(here, line);
+                }
+                calculate(ui);
+                if menu_row(ui, "Turn into Version", true) {
+                    cx.run("layers.clearIntermediate", own());
+                }
+            }
+            Sort::Alternate => {
+                if menu_row(ui, "Keep Version", true) {
+                    cx.run("layers.addBackupLayer", json!({"glyphs": [glyph], "master": layer.master, "from": layer.id}));
+                }
+                calculate(ui);
+            }
+            Sort::Axis => {
+                let part = layer.info.attrs.smart_poles.iter().find_map(|pole| here.glyph.info.parts.iter().find(|p| p.name == pole.property));
+                if let Some(part) = part
+                    && menu_row(ui, "Change Value\u{2026}", true)
+                {
+                    panel.editor = Some(Editor::axis(part));
+                }
+            }
+            Sort::Color | Sort::Background => {}
         }
-        // The end of an axis is changed in the row of the axis.
-        if sort != Sort::Axis {
-            submenu(ui, "Kind", |ui| kinds(panel, ui, cx, here, layer));
+        if sort != Sort::Alternate && menu_row(ui, "Delete", true) {
+            act::delete_row(panel, cx, here, line);
         }
-        menu_line(ui);
+    });
+}
+
+fn background(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>, line: &Line<'_>, layer: &Layer, on: &Response) {
+    let Some(place) = line.place() else { return };
+    context_menu(ui, on, MENU, |ui| {
+        let glyph = &here.glyph.name;
+        let params = |mut params: Value| {
+            if let Some(map) = params.as_object_mut() {
+                map.insert("glyph".to_owned(), json!(glyph));
+                map.insert("layer".to_owned(), json!(layer.id));
+                if place.background {
+                    map.insert("side".to_owned(), json!("background"));
+                }
+            }
+            params
+        };
+        let everywhere = !place.background && layer.is_for_all_masters();
+        let master = if everywhere { here.master } else { layer.master.as_str() };
+        if menu_row(ui, "Rename", true) {
+            panel.editor = Editor::of(here, line);
+        }
+        if menu_row(ui, "Duplicate", true) {
+            let to = if everywhere { json!({"copy": true, "allMasters": true}) } else { json!({"copy": true, "master": master}) };
+            cx.run("layers.moveBackground", params(to));
+        }
+        submenu(ui, "Show Behind", |ui| {
+            let name = here.font.masters.iter().find(|own| own.id == master).map_or("This Master", |own| own.name.as_str());
+            if menu_check(ui, name, Some(!everywhere)) && everywhere {
+                cx.run("layers.moveBackground", params(json!({"master": master})));
+            }
+            if here.font.masters.len() > 1 && menu_check(ui, "All Masters", Some(everywhere)) && !everywhere {
+                cx.run("layers.moveBackground", params(json!({"allMasters": true})));
+            }
+        });
+        // Only the one a drawing holds itself can change places with it.
+        if place.background && menu_row(ui, "Swap with the Letter", true) {
+            cx.run("path.swapWithBackground", json!({"glyph": glyph, "layer": layer.id}));
+            cx.change_tab(|tab| tab.selection.clear());
+        }
         if menu_row(ui, "Delete", true) {
             act::delete_row(panel, cx, here, line);
         }
     });
 }
 
-/// What a drawing is, with a check mark; a click on a kind it has takes it away. The numbers of a new one are typed at the foot.
-fn kinds(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>, layer: &Layer) {
-    let glyph = &here.glyph.name;
-    let axes = !here.font.axes.is_empty();
-    let (between, alternate) = (!layer.info.attrs.coordinates.is_empty(), !layer.info.attrs.axis_rules.is_empty());
-    let color = here.row(&layer.id).and_then(|row| row.color.as_ref());
-    let label = match color {
-        Some(ColorEntry::Palette { .. }) => "Color Palette",
-        Some(ColorEntry::IColor { .. }) => "iColor",
-        Some(ColorEntry::Svg { .. }) => "SVG",
-        Some(ColorEntry::Full { .. }) | None => "Color",
+/// What the menu of a shape row is about: the clicked one, or all that are selected when it is one of them.
+fn about(cx: &Cx<'_>, here: &Here<'_>, place: &Place, index: usize) -> Vec<usize> {
+    let selected = if *place == here.place() { act::selected_shapes(cx, here) } else { Vec::new() };
+    if selected.contains(&index) { selected } else { vec![index] }
+}
+
+fn shape(
+    panel: &mut Layers,
+    ui: &mut Ui,
+    cx: &Cx<'_>,
+    here: &Here<'_>,
+    line: &Line<'_>,
+    (place, index, shape): (&Place, usize, &Shape),
+    on: &Response,
+) {
+    // The right click opens the drawing and selects what it is on.
+    if on.secondary_clicked() && fresh(ui) && !about(cx, here, place, index).iter().any(|_| act::selected_shapes(cx, here).contains(&index)) {
+        panel.own = true;
+        act::click(panel, cx, here, line, egui::Modifiers::NONE);
+    }
+    let shapes = about(cx, here, place, index);
+    let one = shapes.len() == 1;
+    let locked = match shape {
+        Shape::Path(path) => path.info.locked,
+        Shape::Component(part) => part.info.locked,
+        Shape::Image(_) | Shape::Raw(_) => false,
     };
-    // A master has one color drawing.
-    let taken = here.glyph.layers.iter().any(|other| other.id != layer.id && other.master == layer.master && other.info.attrs.full_color);
-    let own = || json!({"glyph": glyph, "layer": layer.id});
-    if (axes || between) && menu_check(ui, "Between Masters", Some(between)) {
-        if between {
-            cx.run("layers.clearIntermediate", own());
-        } else {
-            panel.editor = Some(Editor::between(here, Some(&layer.id)));
+    let remove = || ("edit.delete", act::at(here, place, json!({"shapes": shapes})));
+    context_menu(ui, on, MENU, |ui| {
+        match shape {
+            Shape::Path(path) => {
+                if one && !locked && menu_row(ui, "Isolate", true) {
+                    act::isolate(cx, here, line);
+                }
+                if one && menu_row(ui, "Rename", true) {
+                    panel.editor = Editor::of(here, line);
+                }
+                if menu_row(ui, "Duplicate", true) {
+                    let by = (f64::from(here.font.units_per_em) / 50.0).round().max(1.0);
+                    cx.run("selection.move", act::at(here, place, json!({"shapes": shapes, "dx": by, "dy": -by, "duplicate": true})));
+                }
+                let mask = path.info.attrs.mask;
+                submenu(ui, "Mask", |ui| {
+                    let paths = |extra: Value| {
+                        let mut params = json!({"shapes": shapes});
+                        if let (Some(params), Value::Object(extra)) = (params.as_object_mut(), extra) {
+                            params.extend(extra);
+                        }
+                        act::at(here, place, params)
+                    };
+                    if menu_check(ui, "Not a Mask", Some(mask.is_none())) {
+                        cx.run("path.setMask", paths(json!({"mask": false})));
+                    }
+                    // A drawing holds 1 for a mask that subtracts and 2 for one that intersects.
+                    for (label, mode, own) in [("Subtract", "subtract", 1), ("Intersect", "intersect", 2)] {
+                        if menu_check(ui, label, Some(mask == Some(own))) {
+                            cx.run("path.setMask", paths(json!({"mode": mode})));
+                        }
+                    }
+                });
+                if !place.background && menu_row(ui, "Create Component\u{2026}", true) {
+                    cx.open("23.2.8");
+                }
+            }
+            Shape::Component(part) => {
+                let base = part.glyph.to_string();
+                let there = cx.font().is_some_and(|font| font.glyph(&base).is_some());
+                if one && there && menu_row(ui, "Edit Component", true) {
+                    act::isolate(cx, here, line);
+                }
+                if one && there && menu_row(ui, "Open in New Tab", true) {
+                    shape_menu::open(cx, vec![base.clone()], here.master.to_owned());
+                }
+                if menu_row(ui, "Replace\u{2026}", true) {
+                    panel.editor = Some(Editor::Replace { place: place.clone(), shapes: shapes.clone(), name: base.clone() });
+                }
+                if !locked && menu_row(ui, "Decompose", true) {
+                    cx.run("component.decompose", act::at(here, place, json!({"components": shapes})));
+                    cx.change_tab(|tab| tab.selection.clear());
+                }
+                if one && menu_row(ui, "Show All Glyphs That Use This", true) {
+                    show_users(cx, base);
+                }
+            }
+            Shape::Image(_) | Shape::Raw(_) => {}
         }
-    }
-    if (axes || alternate) && menu_check(ui, "Alternate Shape", Some(alternate)) {
-        if alternate {
-            cx.run("layers.clearAlternate", own());
-        } else {
-            panel.editor = Some(Editor::alternate(here, vec![layer.id.clone()]));
+        if !locked && menu_row(ui, "Delete", true) {
+            let (command, params) = remove();
+            cx.run(command, params);
+            cx.change_tab(|tab| tab.selection.clear());
         }
+    });
+}
+
+/// The glyphs that use `name`, in the window of all glyphs.
+fn show_users(cx: &Cx<'_>, name: String) {
+    cx.desk(move |_, stand| {
+        stand.overview.show_all();
+        stand.overview.search.clear();
+        stand.overview.uses = Some(name);
+        stand.front = Front::Glyphs;
+    });
+}
+
+/// A corner component, cap component, segment component or brush.
+fn attached(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>, line: &Line<'_>, (place, index): (&Place, usize), on: &Response) {
+    let name = cx.font().and_then(|font| font.glyph(&line.text)).map(|glyph| glyph.name.to_string());
+    if on.secondary_clicked() && fresh(ui) {
+        panel.own = true;
+        act::click(panel, cx, here, line, egui::Modifiers::NONE);
     }
-    if (color.is_some() || !taken) && menu_check(ui, label, Some(color.is_some())) {
-        cx.run(if color.is_some() { "layers.clearColor" } else { "layer.convertToColor" }, own());
-    }
+    context_menu(ui, on, MENU, |ui| {
+        if let Some(name) = &name {
+            if menu_row(ui, "Open in New Tab", true) {
+                shape_menu::open(cx, vec![name.clone()], here.master.to_owned());
+            }
+            if menu_row(ui, "Show All Glyphs That Use This", true) {
+                show_users(cx, name.clone());
+            }
+        }
+        if menu_row(ui, "Delete", true) {
+            cx.run("edit.delete", act::at(here, place, json!({"hints": [index]})));
+            cx.change_tab(|tab| tab.selection.clear());
+        }
+    });
+}
+
+fn anchors(ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>, place: &Place, on: &Response) {
+    let Some(layer) = here.layer(&place.layer) else { return };
+    context_menu(ui, on, MENU, |ui| {
+        if menu_row(ui, "Select All", true) {
+            let names: Vec<String> = layer.parts(place.side()).anchors.iter().map(|anchor| anchor.name.to_string()).collect();
+            act::select_in(cx, here, place, move |selection| {
+                selection.clear();
+                selection.anchors.extend(names);
+            });
+        }
+        if !place.background && menu_row(ui, "Set Anchors", true) {
+            cx.run("glyph.setAnchors", json!({"glyphs": [here.glyph.name], "layer": place.layer}));
+        }
+    });
 }

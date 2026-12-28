@@ -79,13 +79,13 @@ fn add(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>) {
         act::add_color(cx, here);
     }
     menu_line(ui);
-    if menu_row(ui, "Between Masters", axes) {
+    if menu_row(ui, "Intermediate Layer", axes) {
         panel.editor = Some(Editor::between(here, None));
     }
     if menu_row(ui, "Alternate Shape", axes) {
         panel.editor = Some(Editor::alternate(here, Vec::new()));
     }
-    if here.part() && menu_row(ui, "Add Axis", true) {
+    if here.part() && menu_row(ui, "Axis Layer", true) {
         panel.editor = Some(Editor::Axis { axis: None, name: String::new(), min: 0.0, max: 100.0 });
     }
 }

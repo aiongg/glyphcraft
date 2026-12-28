@@ -55,6 +55,7 @@ pub mod form;
 pub mod forms;
 pub mod glyph_cell;
 pub mod grip;
+pub mod isolate;
 pub mod kern_pairs;
 pub mod keyed;
 pub mod language_list;
