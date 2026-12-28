@@ -78,7 +78,7 @@ impl Workspaces {
     pub fn fit(&mut self) {
         self.set.builtin = dock::BUILT_IN.iter().map(|(id, name, make)| NamedWorkspace::new(*id, *name, make())).collect();
         self.set.saved.truncate(MAX_OWN);
-        let usual = dock::essentials();
+        let usual = dock::for_saved();
         for own in &mut self.set.saved {
             own.layout.reconcile(known, dock::permissions, &usual);
         }

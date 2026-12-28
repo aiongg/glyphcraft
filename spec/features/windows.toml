@@ -510,28 +510,11 @@ rows = [
 [[group.f]]
 id = "22.2.15"
 name = "Info for Selection"
-what = "What the font knows about a glyph, and your own values."
-how = "⌥⌘I, or *Edit › Info for Selection…*"
-key = "⌥⌘I"
-when = "v1"
+what = "What the font knows about a glyph, in a window."
+when = "no"
 ref = "Glyphs"
-serves = ["10.1.12", "10.1.6", "10.1.9"]
-buttons = "*Previous*, *Next*, *Cancel*, **OK**; *Previous* and *Next* only for one glyph"
-details = [
-  "Values of the app are pale. Tick the box beside a field to set your own.",
-  "Several glyphs: *Script*, *Category*, *Subcategory*, *Case* and *Direction*; *Multiple Values* where they differ.",
-]
-rows = [
-  { label = "Name", serves = ["10.1.6"], note = "one glyph only" },
-  { label = "Unicode", serves = ["10.1.9"], note = "one glyph only" },
-  { label = "Export Name", serves = ["10.1.12", "14.2.1"], note = "one glyph only; the name in the exported font" },
-  { label = "Script", serves = ["10.1.12"] },
-  { label = "Category", serves = ["10.1.12"] },
-  { label = "Subcategory", serves = ["10.1.12"] },
-  { label = "Case", serves = ["10.1.12"], note = "*None*, *Upper*, *Lower*, *Small Capital* or *Minor*" },
-  { label = "Direction", serves = ["10.1.12"], note = "*Left to Right*, *Right to Left* or *Both*" },
-  { label = "Sort Name", serves = ["10.1.12", "10.2.5"], note = "one glyph only" },
-]
+serves = ["10.1.12"]
+why = "The panel Glyph Info (20.1.10) has all of it and stays open beside the work."
 
 [[group.f]]
 id = "22.2.16"

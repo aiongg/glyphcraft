@@ -168,7 +168,7 @@ details = [
 id = "10.1.9"
 name = "Set Unicode"
 what = "One or more codes for a glyph."
-how = "Select › *Properties › Unicode*"
+how = "Select › *Glyph Info › Unicode*"
 when = "v1"
 ref = "Glyphs"
 details = [
@@ -216,17 +216,17 @@ details = [
 id = "10.1.12"
 name = "Own glyph info"
 what = "Your own script, category, case, direction or export name."
-how = "Select › ⌥⌘I › tick the box beside the field"
+how = "Select › *Glyph Info* (⌥⌘I) › change the value"
 when = "v1"
 ref = "Glyphs"
 details = [
-  "The app fills the fields in from the glyph name. Untick the box, and its value counts again.",
+  "The app fills the fields in from the glyph name, in gray. Your own value is black; the arrow beside it takes it back.",
   "Script and category decide under which heading and filter the glyph stands.",
   "One glyph or several, also a letter in a line.",
   "In this font only. The same values stand as columns in the table (10.2.5).",
 ]
 open = [
-  ["Does *Glyph › Update Glyph Info* take back your own values?", "no, only unticking the box does."],
+  ["Does *Glyph › Update Glyph Info* take back your own values?", "no, only the arrow beside the value does."],
 ]
 
 [[group]]
@@ -251,7 +251,7 @@ details = [
 id = "10.2.2"
 name = "Tags"
 what = "Your own words, for searching and for features."
-how = "*Properties › Tags*"
+how = "*Glyph Info › Tags*"
 when = "v1"
 ref = "Glyphs"
 details = [
@@ -276,7 +276,7 @@ details = [
   "Folders group filters; a folder shows everything inside it.",
   "Two selected filters show only the glyphs in both.",
   "Removing a filter or folder keeps the glyphs. ⌘Z brings it back. *(ours)*",
-  "*Similar Glyphs* in *Properties*: glyphs drawn like the one you work in, such as o, c and e. One click makes a list filter of them.",
+  "*Similar Glyphs* in *Glyph Info*: glyphs drawn like the one you work in, such as o, c and e. One click makes a list filter of them.",
 ]
 open = [
   ["Are filters saved in the font or in the app?", "in the font, so they travel with it; a row copies them from another font."],
@@ -322,7 +322,7 @@ details = [
   "A second click edits a cell; Tab goes on. Double-click the picture to open the glyph.",
   "Right-click the headings to choose columns; drag them into any order.",
   "Automatic values show pale instead of blank. *(ours)*",
-  "Your own values for several glyphs at once: *Edit › Info for Selection…* (10.1.12).",
+  "Your own values for several glyphs at once: *Glyph Info* (10.1.12).",
   "Sidebar and search narrow the table too. Numbers are those of the master you see.",
 ]
 

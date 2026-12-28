@@ -1,20 +1,23 @@
 //! 20.2.5 Corner component, cap component, brush: what sits on the selected nodes, or was picked in Layers. Each value is one step of Undo.
 //! It counts for the master shown, with ⌥ for all of them.
 
-use glyphcraft_kit::controls::{check, icon_button, section, words};
+use glyphcraft_kit::controls::{check, icon_button, words};
 use glyphcraft_kit::engine::model::Layer;
 use glyphcraft_kit::engine::model::attach::{is_brush, is_cap};
 use glyphcraft_kit::engine::model::corner::is_corner;
-use glyphcraft_kit::{Cx, Look, Ui, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Look, Ui, Value, json, size};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::acting::run_in_masters;
-use glyphcraft_widgets::fields::Num;
-use glyphcraft_widgets::form::row;
+use glyphcraft_widgets::blocks::{Tabs, line as rule};
+use glyphcraft_widgets::fields::{Num, SEVERAL};
 
-use super::choice;
+use super::path::SEGMENT;
+use crate::head::{GAP, NUMBER, plain_row, row, sign};
 
-/// *Follow*: the names of the choices and the engine's words for them.
-const SIDES: [(&str, &str); 4] = [("Left", "left"), ("Right", "right"), ("Both", "both"), ("Neither", "none")];
+/// *Follow*: the engine's words for the choices, their names and their icons.
+const SIDES: [&str; 4] = ["left", "right", "both", "none"];
+const SIDE_NAMES: [&str; 4] = ["Follow the Left Side", "Follow the Right Side", "Follow Both Sides", "Follow Neither Side"];
+const SIDE_ICONS: [&str; 4] = ["side-left", "side-right", "sides", "empty"];
 
 /// Whether one of the hints `at` is a corner component, a cap component or a brush.
 pub fn any(layer: &Layer, at: impl IntoIterator<Item = usize>) -> bool {
@@ -25,14 +28,14 @@ pub fn any(layer: &Layer, at: impl IntoIterator<Item = usize>) -> bool {
 #[derive(Clone, Copy)]
 struct Kind {
     key: &'static str,
-    heading: &'static str,
+    icon: &'static str,
     /// The parameter that lists the parts.
     list: &'static str,
     scale: &'static str,
 }
 
-const CORNER: Kind = Kind { key: "corner", heading: "Corner Component", list: "corners", scale: "cornerComponent.setScale" };
-const CAP: Kind = Kind { key: "cap", heading: "Cap Component", list: "caps", scale: "capComponent.setScale" };
+const CORNER: Kind = Kind { key: "corner", icon: "corner", list: "corners", scale: "cornerComponent.setScale" };
+const CAP: Kind = Kind { key: "cap", icon: "cap-round", list: "caps", scale: "capComponent.setScale" };
 
 /// How a brush covers its line.
 const COVERS: [&str; 2] = ["Stretch", "Repeat"];
@@ -45,8 +48,10 @@ pub struct Attached {
 }
 
 impl Attached {
-    /// The sections for the hints picked, else for what sits on the selected nodes.
-    pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, glyph: &str, layer: &str, hints: &[usize], points: &[(usize, usize)]) {
+    /// The fields for the hints picked in the drawing `at` (glyph and layer), else for what sits on the selected nodes. `named`:
+    /// each part begins with its name.
+    pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, at: (&str, &str), hints: &[usize], points: &[(usize, usize)], named: bool) {
+        let (glyph, layer) = at;
         if hints.is_empty() && points.is_empty() {
             return;
         }
@@ -62,25 +67,32 @@ impl Attached {
         for kind in [CORNER, CAP] {
             let part = &answer.value[kind.key];
             if !part.is_null() {
+                if named {
+                    name(ui, kind.icon, part);
+                }
                 scaled(ui, cx, glyph, layer, kind, part);
             }
         }
         let brush = &answer.value["brush"];
-        if let Some(name) = brush["name"].as_str() {
-            brushed(ui, cx, glyph, layer, name, brush);
+        if !brush.is_null() {
+            if named {
+                name(ui, "stroke-width", brush);
+            }
+            brushed(ui, cx, glyph, layer, brush);
         }
     }
 }
 
-/// The shape of the font that the part is made of.
-fn named(ui: &mut Ui, label: &str, name: &str) {
-    row(ui, label, |ui| {
+/// The part under something else: a line, its icon and the shape of the font it is made of.
+fn name(ui: &mut Ui, icon: &str, part: &Value) {
+    rule(ui);
+    row(ui, icon, "Shape", |ui| {
         let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), size::CONTROL), egui::Sense::hover());
-        words(ui, rect, name, Look::of(ui).text);
+        words(ui, rect, part["name"].as_str().unwrap_or(SEVERAL), Look::of(ui).text);
     });
 }
 
-fn brushed(ui: &mut Ui, cx: &Cx<'_>, glyph: &str, layer: &str, name: &str, brush: &Value) {
+fn brushed(ui: &mut Ui, cx: &Cx<'_>, glyph: &str, layer: &str, brush: &Value) {
     let all = ui.input(|input| input.modifiers.alt);
     let set = |repeat: bool, copies: Option<f64>| {
         let mut params = json!({"glyph": glyph, "layer": layer, "brushes": brush["hints"], "repeat": repeat});
@@ -89,22 +101,16 @@ fn brushed(ui: &mut Ui, cx: &Cx<'_>, glyph: &str, layer: &str, name: &str, brush
         }
         run_in_masters(cx, all, "brush.setRepeat", params);
     };
-    section(ui, "Brush", |ui| {
-        ui.spacing_mut().item_spacing.y = gap::S;
-        named(ui, "Shape", name);
-        let repeat = brush["repeat"].as_bool();
-        row(ui, "Along the Line", |ui| {
-            if let Some(at) = choice(ui, "Along the Line", repeat.map(usize::from), &COVERS) {
-                set(at == 1, None);
-            }
-        });
+    let repeat = brush["repeat"].as_bool();
+    plain_row(ui, size::CONTROL, |ui| {
+        if let Some(at) = Tabs::new("Along the Line", &COVERS, repeat.map(usize::from)).fitted().show(ui) {
+            set(at == 1, None);
+        }
         if repeat == Some(true) {
-            row(ui, "Copies", |ui| {
-                let width = ui.available_width().min(size::CONTROL * 3.0);
-                if let Some(copies) = Num::shared("Copies", brush["copies"].as_f64()).decimals(0).show(ui, width) {
-                    set(true, Some(copies));
-                }
-            });
+            ui.add_space((ui.available_width() - NUMBER).max(0.0));
+            if let Some(copies) = Num::shared("Copies", brush["copies"].as_f64()).decimals(0).tip("Copies").show(ui, NUMBER) {
+                set(true, Some(copies));
+            }
         }
     });
 }
@@ -119,49 +125,44 @@ fn scaled(ui: &mut Ui, cx: &Cx<'_>, glyph: &str, layer: &str, kind: Kind, part: 
         }
         run_in_masters(cx, all, command, params);
     };
-    section(ui, kind.heading, |ui| {
-        ui.spacing_mut().item_spacing.y = gap::S;
-        if let Some(name) = part["name"].as_str() {
-            named(ui, "Shape", name);
-        }
-        let fit = part["fit"].as_bool();
-        let width = (ui.available_width() - size::CONTROL - gap::S).clamp(size::CONTROL, size::CONTROL * 3.0);
+    let fit = part["fit"].as_bool();
+    row(ui, "expand", "Scale", |ui| {
+        let flips = 2.0 * size::CONTROL;
+        let width = ((ui.available_width() - flips - 2.0 * GAP) / 2.0).min(NUMBER);
         for (at, label, key) in [(0, "Width", "scaleX"), (1, "Height", "scaleY")] {
-            row(ui, label, |ui| {
-                // With *Fit* on the stem gives the width.
-                let field = Num::shared(label, part["scale"][at].as_f64()).decimals(0).unit("%").enabled(at == 1 || fit != Some(true));
-                if let Some(value) = field.show(ui, width).filter(|value| *value != 0.0) {
-                    set(kind.scale, key, json!(value.clamp(-10_000.0, 10_000.0)));
-                }
-            });
+            // With *Fit to Stem* on the stem gives the width.
+            let field = Num::shared(label, part["scale"][at].as_f64()).decimals(0).unit("%").tip(label).enabled(at == 1 || fit != Some(true));
+            if let Some(value) = field.show(ui, width).filter(|value| *value != 0.0) {
+                set(kind.scale, key, json!(value.clamp(-10_000.0, 10_000.0)));
+            }
         }
-        row(ui, "Flip", |ui| {
-            if icon_button(ui, "flip-horizontal", "Flip Horizontally", true) {
-                set(kind.scale, "flip", json!("horizontal"));
-            }
-            if icon_button(ui, "flip-vertical", "Flip Vertically", true) {
-                set(kind.scale, "flip", json!("vertical"));
-            }
-        });
-        if kind.key == CORNER.key {
-            let now = part["mode"].as_str().and_then(|mode| SIDES.iter().position(|side| side.1 == mode));
-            row(ui, "Follow", |ui| {
-                if let Some(side) = choice(ui, "Follow", now, &SIDES.map(|side| side.0)).and_then(|at| SIDES.get(at)) {
-                    set("cornerComponent.setAlignment", "mode", json!(side.1));
-                }
-            });
-        } else {
-            row(ui, "", |ui| {
-                if let Some(on) = check(ui, "Fit", fit == Some(true)) {
-                    set("capComponent.setFit", "fit", json!(on));
-                }
-            });
-            row(ui, "Place", |ui| {
-                let field = Num::shared("Place", part["place"].as_f64()).tip("Out of the stem, or into it below 0");
-                if let Some(place) = field.show(ui, width) {
-                    set("capComponent.setPlace", "place", json!(place.clamp(-10_000.0, 10_000.0)));
-                }
-            });
+        ui.add_space((ui.available_width() - flips).max(0.0));
+        ui.spacing_mut().item_spacing.x = 0.0;
+        let track = egui::Rect::from_min_size(ui.cursor().left_top(), egui::vec2(flips, size::CONTROL));
+        ui.painter().rect_filled(track, size::RADIUS, Look::of(ui).band);
+        if icon_button(ui, "flip-horizontal", "Flip Horizontally", true) {
+            set(kind.scale, "flip", json!("horizontal"));
+        }
+        if icon_button(ui, "flip-vertical", "Flip Vertically", true) {
+            set(kind.scale, "flip", json!("vertical"));
+        }
+    });
+    if kind.key == CORNER.key {
+        let now = part["mode"].as_str().and_then(|mode| SIDES.iter().position(|side| *side == mode));
+        if let Some(side) = Tabs::new("Follow", &SIDE_NAMES, now).icons(&SIDE_ICONS).each(SEGMENT).show(ui).and_then(|at| SIDES.get(at)) {
+            set("cornerComponent.setAlignment", "mode", json!(side));
+        }
+        return;
+    }
+    plain_row(ui, size::CONTROL, |ui| {
+        if let Some(on) = check(ui, "Fit to Stem", fit == Some(true)) {
+            set("capComponent.setFit", "fit", json!(on));
+        }
+        ui.add_space((ui.available_width() - NUMBER - size::ICON - GAP).max(0.0));
+        sign(ui, "from-left", "Place", size::ICON);
+        let field = Num::shared("Place", part["place"].as_f64()).tip("Out of the stem, or into it below 0");
+        if let Some(place) = field.show(ui, NUMBER) {
+            set("capComponent.setPlace", "place", json!(place.clamp(-10_000.0, 10_000.0)));
         }
     });
 }

@@ -3,21 +3,28 @@
 
 use std::cell::Cell;
 
-use glyphcraft_kit::controls::{Slide, check, slider};
-use glyphcraft_kit::engine::model::Layer;
+use glyphcraft_kit::controls::{Slide, check, slider_in_row, words};
+use glyphcraft_kit::engine::model::{Layer, Shape};
 use glyphcraft_kit::part::Live;
-use glyphcraft_kit::{Ask, Cx, Ui, Value, json, size};
+use glyphcraft_kit::{Ask, Cx, Look, Ui, Value, json, size};
 use glyphcraft_widgets::Asked;
+use glyphcraft_widgets::blocks::line as rule;
 use glyphcraft_widgets::fields::Num;
-use glyphcraft_widgets::form::row;
 
 use super::choice;
+use crate::head::{NUMBER, plain_row, row};
+
+/// The column of the axes' names.
+const AXIS: f32 = 52.0;
 
 /// The selected components of the open letter.
 pub struct Chosen<'a> {
     pub glyph: &'a str,
     pub layer: &'a Layer,
-    /// Their places among the drawing's shapes.
+    /// The shapes of the side one works on, and that side.
+    pub shapes: &'a [Shape],
+    pub side: &'static str,
+    /// The places of the components among them.
     pub parts: Vec<usize>,
 }
 
@@ -32,16 +39,21 @@ pub struct Components {
 impl Components {
     pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>) {
         let question = json!({"glyph": chosen.glyph, "layer": chosen.layer.id, "shapes": chosen.parts});
+        let axes = self.axes.get(ui, cx, "smart.describe", &question).filter(|answer| *answer.asked == question);
+        let axes = axes.as_deref().and_then(|answer| answer["rows"].as_array()).filter(|axes| !axes.is_empty());
+        if let Some(axes) = axes {
+            rule(ui);
+            for axis in axes {
+                self.axis(ui, cx, chosen, axis);
+            }
+        }
         let answer = self.about.get(ui, cx, "component.describe", &question).filter(|answer| *answer.asked == question);
         let about = answer.as_deref().map_or(&Value::Null, |answer| &answer["component"]);
         if !about.is_null() {
+            rule(ui);
             alignment(ui, cx, chosen, about);
             anchor(ui, cx, chosen, about);
             strokes(ui, cx, chosen, about);
-        }
-        let axes = self.axes.get(ui, cx, "smart.describe", &question).filter(|answer| *answer.asked == question);
-        for axis in axes.as_deref().and_then(|answer| answer["rows"].as_array()).into_iter().flatten() {
-            self.axis(ui, cx, chosen, axis);
         }
     }
 
@@ -80,7 +92,13 @@ impl Components {
         let one = <[Value; 1]>::try_from(params.clone()).ok();
         // The slider goes by whole numbers where there are enough of them; a typed number stays as it is.
         let whole = |value: f64| if high - low >= 10.0 { value.round() } else { value };
-        for slide in slider(ui, name, value, low..=high.max(low + 1.0), low < high) {
+        let slides = plain_row(ui, size::CONTROL, |ui| {
+            let (place, response) = ui.allocate_exact_size(egui::vec2(AXIS, size::CONTROL), egui::Sense::hover());
+            words(ui, place, name, Look::of(ui).text);
+            response.on_hover_text(name);
+            slider_in_row(ui, name, value, low..=high.max(low + 1.0), low < high)
+        });
+        for slide in slides {
             let slide = if let Slide::To(value) = slide { Slide::To(whole(value)) } else { slide };
             let live = |live| cx.ask(Ask::Live(live));
             match (&one, slide) {
@@ -115,9 +133,8 @@ fn strokes(ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>, about: &Value) {
     if !scaled && now == Some(0.0) {
         return;
     }
-    row(ui, "Scale Strokes", |ui| {
-        let width = ui.available_width().min(size::CONTROL * 3.0);
-        if let Some(new) = Num::shared("Scale Strokes", now).decimals(0).unit("%").show(ui, width) {
+    row(ui, "expand", "Scale Strokes", |ui| {
+        if let Some(new) = Num::shared("Scale Strokes", now).decimals(0).unit("%").tip("Scale Strokes").show(ui, NUMBER) {
             let share = new.clamp(0.0, 100.0);
             cx.run(
                 "component.setTransform",
@@ -138,7 +155,7 @@ fn anchor(ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>, about: &Value) {
         return;
     }
     let at = names.iter().position(|name| *name == now).unwrap_or(0);
-    row(ui, "Anchor", |ui| {
+    row(ui, "anchor", "Anchor", |ui| {
         if let Some(picked) = choice(ui, "Anchor", Some(at), &names) {
             let anchor = if picked == 0 { "" } else { names.get(picked).copied().unwrap_or("") };
             cx.run("component.setAnchor", json!({"glyph": chosen.glyph, "layer": chosen.layer.id, "components": chosen.parts, "anchor": anchor}));

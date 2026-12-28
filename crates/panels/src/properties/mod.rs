@@ -1,50 +1,59 @@
-//! 20.2 Properties: what belongs to the thing one has selected and doesn't stand in the control bar. Only the section that
-//! applies is shown.
+//! 20.2 Properties: what belongs to the thing one has selected and doesn't stand in the control bar. At the top a small picture
+//! of it and its name, under them only the fields that apply.
 
 mod anchor;
 mod attached;
+mod background;
 mod component;
-mod glyph;
 mod image;
 mod line;
 mod path;
 mod width;
 
-use egui::{Rect, ScrollArea, Sense, pos2, vec2};
-use glyphcraft_kit::controls::{pick, section, words};
-use glyphcraft_kit::engine::model::{Layer, Shape, width_points};
-use glyphcraft_kit::{Cx, Look, Part, Tool, Ui, gap, list, size};
-use glyphcraft_widgets::acting;
+use egui::{Rect, ScrollArea, Stroke, StrokeKind, vec2};
+use glyphcraft_kit::controls::pick;
+use glyphcraft_kit::engine::model::backgrounds::BACKGROUND_SOURCE;
+use glyphcraft_kit::engine::model::{Layer, Shape, node_width, width_points};
+use glyphcraft_kit::letters::{BezPath, fit};
+use glyphcraft_kit::{Cx, Look, Part, Tool, Ui, gap, icons, size};
+use glyphcraft_widgets::blocks::line as rule;
 use glyphcraft_widgets::fields::SEVERAL;
 
-use crate::picture;
+use crate::head::{GAP, Head, Letters};
+use crate::layers::{attached_icon, attached_name, name_of};
+use crate::target::side;
 
-/// The glyph, the line of text, a path and a component, by their numbers.
-const GLYPH: &str = "20.2.1";
-const LINE: &str = "20.2.2";
-const PATH: &str = "20.2.3";
-const COMPONENT: &str = "20.2.4";
-const ATTACHED: &str = "20.2.5";
-const PICTURE: &str = "20.2.6";
+/// The side of an icon on the paper of the head, and of a selected node.
+const SIGN: f32 = 22.0;
+const NODE: f32 = 6.0;
+/// How many paths the picture shows of several.
+const PICTURED: usize = 8;
 
 #[derive(Default)]
 pub struct Properties {
-    glyph: glyph::Glyphs,
     component: component::Components,
     attached: attached::Attached,
     image: image::Images,
+    background: background::Source,
+    /// How high it was when it was drawn last.
+    high: f32,
 }
 
 /// What Properties is about.
 enum About<'a> {
-    Glyph,
+    Nothing,
     Line,
     Path(path::Chosen<'a>),
     Width(width::Chosen<'a>),
     Component(component::Chosen<'a>),
     /// A corner component, cap component or brush picked in Layers.
-    Attached,
+    Attached(&'a Layer),
     Picture,
+    Anchors,
+    /// A background that came from a font.
+    Background(&'a Layer),
+    /// Something without a field here, with its icon and its name.
+    Other(&'static str, String),
 }
 
 impl Part for Properties {
@@ -53,93 +62,148 @@ impl Part for Properties {
             return;
         }
         let about = applies(cx);
-        let number = match about {
-            About::Glyph => GLYPH,
-            About::Line => LINE,
-            About::Path(_) | About::Width(_) => PATH,
-            About::Component(_) => COMPONENT,
-            About::Attached => ATTACHED,
-            About::Picture => PICTURE,
-        };
-        let Some(entry) = list::entry(number) else { return };
-        if matches!(about, About::Glyph) && glyph::none(cx) {
-            ui.label(egui::RichText::new("No glyph selected").color(Look::of(ui).quiet));
+        if matches!(about, About::Nothing) {
+            ui.label(egui::RichText::new("Nothing selected").color(Look::of(ui).quiet));
             return;
         }
-        ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            // The scroll bar lies over the right edge.
-            ui.set_max_width((ui.available_width() - gap::S - gap::XS).max(size::CONTROL));
-            head(ui, cx);
-            if !matches!(about, About::Attached | About::Picture) {
-                section(ui, &entry.name, |ui| {
-                    ui.spacing_mut().item_spacing.y = gap::S;
-                    match &about {
-                        About::Glyph => self.glyph.show(ui, cx),
-                        About::Line => line::show(ui, cx),
-                        About::Path(chosen) => path::show(ui, cx, chosen),
-                        About::Width(chosen) => width::show(ui, cx, chosen),
-                        About::Component(chosen) => self.component.show(ui, cx, chosen),
-                        About::Attached | About::Picture => {}
-                    }
-                });
+        let room = ui.available_height();
+        let out = ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            if self.high > room {
+                // The scroll bar lies over the right edge.
+                ui.set_max_width((ui.available_width() - gap::S).max(size::CONTROL));
             }
-            self.below(ui, cx, &about);
+            ui.spacing_mut().item_spacing.y = GAP;
+            self.about(ui, cx, &about);
         });
+        self.high = out.content_size.y;
     }
 }
 
 impl Properties {
-    /// What stands under the section: what sits on the selected nodes, the context of the selected anchors, and the picture,
-    /// selected or beside the glyph.
-    fn below(&mut self, ui: &mut Ui, cx: &Cx<'_>, about: &About<'_>) {
+    fn about(&mut self, ui: &mut Ui, cx: &Cx<'_>, about: &About<'_>) {
         let Some(tab) = cx.tab() else { return };
+        if matches!(about, About::Line) {
+            line::show(ui, cx);
+            return;
+        }
         let Some((glyph, layer)) = tab.open_letter().zip(cx.layer()) else { return };
         let selection = &tab.selection;
         match about {
+            About::Nothing | About::Line => {}
             About::Path(chosen) => {
-                let points: Vec<(usize, usize)> = chosen.nodes.clone();
-                self.attached.show(ui, cx, glyph, layer, &[], &points);
+                path_head(ui, chosen);
+                path::show(ui, cx, chosen);
+                if chosen.side == "foreground" {
+                    self.attached.show(ui, cx, (glyph, layer), &[], &chosen.nodes, true);
+                }
             }
-            About::Attached => {
+            About::Width(chosen) => {
+                Head::new("Width Point").show(ui, |ui, paper| icon(ui, paper, "stroke-width"));
+                rule(ui);
+                width::show(ui, cx, chosen);
+            }
+            About::Component(chosen) => {
+                component_head(ui, cx, chosen);
+                // The engine's commands for components are for the foreground.
+                if chosen.side == "foreground" {
+                    self.component.show(ui, cx, chosen);
+                }
+            }
+            About::Attached(own) => {
                 let hints: Vec<usize> = selection.hints.iter().copied().collect();
-                self.attached.show(ui, cx, glyph, layer, &hints, &[]);
+                let first = hints.first().and_then(|at| own.info.hints.get(*at));
+                let several = hints.len() > 1;
+                let name = match first {
+                    Some(hint) if !several => attached_name(hint),
+                    _ => format!("{} parts", hints.len()),
+                };
+                Head::new(&name).show(ui, |ui, paper| icon(ui, paper, first.map_or("corner", attached_icon)));
+                if !several {
+                    rule(ui);
+                }
+                self.attached.show(ui, cx, (glyph, layer), &hints, &[], several);
             }
             About::Picture => self.image.show(ui, cx, glyph, layer),
-            About::Glyph if selection.is_empty() => self.image.show(ui, cx, glyph, layer),
-            About::Glyph if !cx.in_background() => {
-                let names: Vec<String> = selection.anchors.iter().filter(|name| name.starts_with('*')).cloned().collect();
-                if let Some(glyph) = cx.font().and_then(|font| font.glyph(glyph)).filter(|_| !names.is_empty()) {
+            About::Anchors => {
+                let names: Vec<String> = selection.anchors.iter().cloned().collect();
+                let name = match names.as_slice() {
+                    [name] => name.clone(),
+                    _ => format!("{} anchors", names.len()),
+                };
+                Head::new(&name).show(ui, |ui, paper| icon(ui, paper, "anchor"));
+                let names: Vec<String> = names.into_iter().filter(|name| name.starts_with('*')).collect();
+                if let Some(glyph) = cx.font().and_then(|font| font.glyph(glyph)).filter(|_| !names.is_empty() && !cx.in_background()) {
+                    rule(ui);
                     anchor::show(ui, cx, glyph, layer, &names);
                 }
             }
-            _ => {}
+            About::Background(own) => self.background.show(ui, cx, glyph, own),
+            About::Other(sign, name) => {
+                Head::new(name).show(ui, |ui, paper| icon(ui, paper, sign));
+            }
         }
     }
 }
 
-/// The letter one works in, at the top: its picture and its name.
-fn head(ui: &mut Ui, cx: &Cx<'_>) {
-    let Some(doc) = cx.doc() else { return };
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), picture::ROW + gap::S), Sense::hover());
-    let inner = rect.shrink2(vec2(gap::S, gap::XS));
-    let look = Look::of(ui);
-    let glyph = cx.letter().and_then(|name| doc.font.glyph(name));
-    let Some((glyph, layer)) = glyph.zip(cx.layer()) else {
-        let many = if cx.tab().is_none() { acting::chosen(cx).len() } else { 0 };
-        if many > 1 {
-            words(ui, inner, &format!("{many} glyphs"), look.text);
-        }
-        return;
-    };
-    let square = picture::place(inner);
-    cx.letters.paint_in(ui.painter(), doc, &glyph.name, layer, square, look.ink);
-    let text = Rect::from_min_max(pos2(square.right() + gap::S, inner.top()), inner.max);
-    words(ui, text, &glyph.name, look.text);
+/// An icon on the paper of the head.
+fn icon(ui: &Ui, paper: Rect, name: &str) {
+    icons::paint(ui.painter(), paper.center(), name, SIGN, Look::of(ui).icon);
 }
 
-/// What the section is for, by the tool and by what is selected in the open letter.
+/// The paths as they are drawn, or the selected nodes on them, which then are pale.
+fn path_head(ui: &mut Ui, chosen: &path::Chosen<'_>) {
+    let nodes: Vec<_> = chosen.nodes.iter().filter_map(|at| path::path(chosen.shapes, at.0)?.nodes.get(at.1)).collect();
+    let on_curve = nodes.iter().filter(|node| node.on_curve()).count();
+    let count = |count: usize, one: &str| if count == 1 { format!("1 {one}") } else { format!("{count} {one}s") };
+    let name = match (chosen.whole, chosen.paths.as_slice()) {
+        (true, [at]) => chosen.shapes.get(*at).map_or_else(String::new, |shape| name_of(*at, shape)),
+        (true, paths) => count(paths.len(), "path"),
+        (false, _) if on_curve > 0 => count(on_curve, "node"),
+        (false, _) => count(nodes.len(), "handle"),
+    };
+    Head::new(&name).show(ui, |ui, paper| {
+        let look = Look::of(ui);
+        let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(paper));
+        let paths: Vec<_> = chosen.paths.iter().take(PICTURED).filter_map(|at| path::path(chosen.shapes, *at)).collect();
+        let mut all = BezPath::new();
+        for outline in paths.iter().filter_map(|path| path.to_bez().ok()) {
+            all.extend(outline.iter());
+        }
+        let widest = paths.iter().filter_map(|path| node_width::path_stroke(path)).map(|stroke| stroke.0).reduce(f64::max);
+        // An open path without a stroke is a line, not an area.
+        let stroke = widest.or_else(|| paths.iter().all(|path| !path.closed).then_some(0.0));
+        let ink = if chosen.whole { look.ink } else { look.pale };
+        let Some((at, scale)) = fit(&painter, &all, paper.shrink(2.0), stroke, ink) else { return };
+        if chosen.whole {
+            return;
+        }
+        for node in nodes.iter().filter(|node| node.on_curve() || on_curve == 0) {
+            let place = at + vec2(node.x as f32 * scale, -node.y as f32 * scale);
+            painter.rect(Rect::from_center_size(place, vec2(NODE, NODE)), 0.0, look.hand, Stroke::NONE, StrokeKind::Inside);
+        }
+    });
+    rule(ui);
+}
+
+fn component_head(ui: &mut Ui, cx: &Cx<'_>, chosen: &component::Chosen<'_>) {
+    let first = chosen.parts.first().and_then(|at| match chosen.shapes.get(*at) {
+        Some(Shape::Component(part)) => Some(part.glyph.as_str()),
+        _ => None,
+    });
+    let name = match (first, chosen.parts.len()) {
+        (Some(name), 1) => name.to_owned(),
+        (_, count) => format!("{count} components"),
+    };
+    Head::new(&name).show(ui, |ui, paper| {
+        if let Some((master, glyph)) = cx.master().zip(first) {
+            Letters::of(cx, &[glyph], master).paint(ui, cx, paper, Look::of(ui).ink);
+        }
+    });
+}
+
+/// What it is about, by the tool and by what is selected in the open letter.
 fn applies<'a>(cx: &Cx<'a>) -> About<'a> {
-    let Some(tab) = cx.tab() else { return About::Glyph };
+    let Some(tab) = cx.tab() else { return About::Nothing };
     if cx.tool() == Tool::Text {
         return About::Line;
     }
@@ -148,30 +212,63 @@ fn applies<'a>(cx: &Cx<'a>) -> About<'a> {
         let layer: &Layer = glyph.layers.iter().find(|layer| layer.id == id)?;
         Some((glyph.name.as_str(), layer))
     });
-    let Some((glyph, layer)) = open else { return About::Glyph };
-    let selection = &tab.selection;
+    let Some((glyph, layer)) = open else { return About::Nothing };
+    let (selection, behind) = (&tab.selection, cx.in_background());
     if cx.stand.picture && selection.is_empty() && layer.info.image.is_some() {
         return About::Picture;
     }
-    if let Some(place) = cx.stand.width_point.filter(|_| selection.is_empty() && !cx.in_background())
+    if let Some(place) = cx.stand.width_point.filter(|_| selection.is_empty() && !behind)
         && let Some(Shape::Path(path)) = layer.shapes.get(place.0)
         && let Some(point) = path.nodes.get(place.1).and_then(|node| width_points::get(node).get(place.2).copied())
     {
         return About::Width(width::Chosen { glyph, layer, place, point });
     }
+    let shapes: &[Shape] = match &layer.info.background {
+        Some(background) if behind => &background.shapes,
+        _ if behind => &[],
+        _ => &layer.shapes,
+    };
     let chosen = || selection.shapes.iter().copied().chain(selection.points.iter().map(|point| point.0));
-    let mut paths: Vec<usize> = chosen().filter(|at| matches!(layer.shapes.get(*at), Some(Shape::Path(_)))).collect();
+    let mut paths: Vec<usize> = chosen().filter(|at| matches!(shapes.get(*at), Some(Shape::Path(_)))).collect();
     paths.sort_unstable();
     paths.dedup();
-    if paths.is_empty() && attached::any(layer, selection.hints.iter().copied()) {
-        return About::Attached;
+    if paths.is_empty() && !behind && attached::any(layer, selection.hints.iter().copied()) {
+        return About::Attached(layer);
     }
     if !paths.is_empty() {
-        let nodes = selection.points.iter().copied().collect();
-        return About::Path(path::Chosen { glyph, layer, paths, nodes });
+        let nodes: Vec<(usize, usize)> = selection.points.iter().copied().filter(|at| paths.contains(&at.0)).collect();
+        // A path is selected as a whole, or by all of its nodes.
+        let all = |at: &usize| {
+            let own = nodes.iter().filter(|node| node.0 == *at).count();
+            selection.shapes.contains(at)
+                || path::path(shapes, *at).is_some_and(|path| own >= path.nodes.iter().filter(|node| node.on_curve()).count())
+        };
+        let whole = paths.iter().all(all);
+        return About::Path(path::Chosen { glyph, layer, shapes, side: side(cx), paths, nodes, whole });
     }
-    let parts: Vec<usize> = chosen().filter(|at| matches!(layer.shapes.get(*at), Some(Shape::Component(_)))).collect();
-    if parts.is_empty() { About::Glyph } else { About::Component(component::Chosen { glyph, layer, parts }) }
+    let mut parts: Vec<usize> = chosen().filter(|at| matches!(shapes.get(*at), Some(Shape::Component(_)))).collect();
+    parts.sort_unstable();
+    parts.dedup();
+    if !parts.is_empty() {
+        return About::Component(component::Chosen { glyph, layer, shapes, side: side(cx), parts });
+    }
+    if !selection.anchors.is_empty() {
+        return About::Anchors;
+    }
+    let count = |count: usize, one: &str, many: &str| if count == 1 { one.to_owned() } else { format!("{count} {many}") };
+    if !selection.guides.is_empty() {
+        return About::Other("guide", count(selection.guides.len(), "Guide", "guides"));
+    }
+    if !selection.annotations.is_empty() {
+        return About::Other("tool-note", count(selection.annotations.len(), "Note", "notes"));
+    }
+    if !selection.hints.is_empty() {
+        return About::Other("tool-hint", count(selection.hints.len(), "Hint", "hints"));
+    }
+    if layer.is_background_layer() && layer.info.user_data.get(BACKGROUND_SOURCE).is_some() {
+        return About::Background(layer);
+    }
+    About::Nothing
 }
 
 /// The value all have; `None` where they differ or there are none.

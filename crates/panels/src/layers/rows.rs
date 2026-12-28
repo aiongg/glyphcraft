@@ -495,7 +495,7 @@ fn shape_icon(shape: &Shape, look: &Look) -> (&'static str, Color32) {
     if mask { ("mask", look.icon) } else { own }
 }
 
-fn attached_icon(hint: &Hint) -> &'static str {
+pub(crate) fn attached_icon(hint: &Hint) -> &'static str {
     if is_cap(hint) {
         "cap-round"
     } else if is_brush(hint) {

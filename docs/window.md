@@ -133,7 +133,9 @@ Each of these is a choice with a reason. Whoever changes one changes it here too
 - No window or panel explains itself in a sentence that is always there: one reads it once and looks past it every day after. What has
   to be explained stands behind a sign, `message::sign`, or in the tip of its field. What is wrong, what is missing and what happens to
   one's work is still said in words.
-- A box stands only where one can type or click. A small letter in a row has none.
+- A box stands only where one can type or click. A small letter in a row has none. Only the picture at the head of Glyph Info and
+  Properties lies on paper, `crates/panels/src/head.rs`: it says what the whole panel is about.
+- A panel for what is selected has icons in place of labels, with their names as tips, and no headings.
 - There are two looks for one of several. The pages of a window or a panel are `page_tabs`, or
   `PageMenu` at the left where a window has many; a choice is `Tabs`, or `segments` with a
   given width. A third look would have to mean something else.
