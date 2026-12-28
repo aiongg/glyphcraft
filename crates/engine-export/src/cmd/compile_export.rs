@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 
 use super::compile::{self, Dest, FontSource, Pick, Report, Request, Sink};
 use super::export_check::{self, Build};
+use super::export_fonts::{self, Together};
 use super::export_settings::{self, Tab};
 use super::test_install::{self, Built};
 use super::*;
@@ -20,7 +21,7 @@ use crate::EngineError;
 use crate::params::Params;
 
 pub fn specs() -> Vec<CommandSpec> {
-    vec![
+    let mut specs = vec![
         cmd!(
             "file.exportStatic",
             "Export Static Fonts",
@@ -39,7 +40,9 @@ pub fn specs() -> Vec<CommandSpec> {
             has_doc,
             export_all
         ).files(const { &[FileParam::write("destination"), FileParam::write("fallbackDestination")] }).writes_files(),
-    ]
+    ];
+    specs.extend(export_fonts::specs());
+    specs
 }
 
 /// The outline format named by `outlines` (one of them, or a list under `many`).
@@ -200,6 +203,12 @@ pub(super) fn with_space(font: &Font) -> Result<Option<Font>> {
 }
 
 fn export_static(s: &mut Session, p: &Value) -> Result<Value> {
+    static_fonts(s, p, None)
+}
+
+/// `file.exportStatic`. As one run of an export `together` with others it only stages its files there: moving them into place,
+/// keeping the settings and installing are that export's.
+pub(super) fn static_fonts(s: &mut Session, p: &Value, mut together: Option<&mut Together>) -> Result<Value> {
     let p = Params::new("file.exportStatic", p)?;
     let doc = s.doc()?;
     let chosen = subset(&p, &doc.font)?;
@@ -212,34 +221,40 @@ fn export_static(s: &mut Session, p: &Value) -> Result<Value> {
     let mut report = Report { skipped, ..Report::default() };
     let subjects = [export_check::Subject { font, ..export_check::subject(s, doc, Build::Static { jobs: &jobs, req: &req })? }];
     export_check::refuse_names(&subjects)?;
-    let mut sink = Sink::new(&req.dest, true, s.export_outside())?;
-    compile::build(font, FontSource::of(doc), s.glyph_data_of(doc)?, &jobs, &req, &mut sink, &mut report)
+    let mut own = None;
+    let sink = match together.as_mut() {
+        Some(together) => &mut together.sink,
+        None => own.insert(Sink::new(&req.dest, true, s.export_outside())?),
+    };
+    compile::build(font, FontSource::of(doc), s.glyph_data_of(doc)?, &jobs, &req, sink, &mut report)
         .map_err(|e| export_check::refusal(&subjects, Some(e)))?;
     if report.fonts.is_empty() {
         return Err(export_check::nothing_written(&subjects, &report.skipped));
     }
-    sink.commit()?;
-    // Fonts asked for in memory are a preview or a test: the person's next export is not set up by them.
-    if !matches!(req.dest, Dest::Memory)
-        && let Some(warning) = export_settings::remember(s, Tab::Otf, kept)
-    {
-        report.warnings.push(warning);
+    let built = |report: &Report| -> Vec<Built> {
+        let files = report.fonts.iter().flat_map(|f| &f.files).filter(|f| f.container == compile::Container::Plain);
+        files.map(|f| Built { name: f.name.clone(), path: f.path.clone(), data: f.data.clone() }).collect()
+    };
+    if let Some(own) = own {
+        own.commit()?;
+        // Fonts asked for in memory are a preview or a test: the person's next export is not set up by them.
+        if !matches!(req.dest, Dest::Memory)
+            && let Some(warning) = export_settings::remember(s, Tab::Otf, kept)
+        {
+            report.warnings.push(warning);
+        }
+    } else if let Some(together) = together.as_mut() {
+        together.kept.push((Tab::Otf, kept));
+        if together.installs {
+            together.install.extend(built(&report));
+        }
     }
     let installed = match &install {
-        Some(install) => {
-            let fonts = report
-                .fonts
-                .iter()
-                .flat_map(|f| &f.files)
-                .filter(|f| f.container == compile::Container::Plain)
-                .map(|f| Built { name: f.name.clone(), path: f.path.clone(), data: f.data.clone() })
-                .collect();
-            Some(install.finish(fonts, &req.dest, &mut report.warnings)?)
-        }
+        Some(install) => Some(install.finish(built(&report), &req.dest, &mut report.warnings)?),
         None => None,
     };
     // The bytes of fonts that were only installed are not sent back.
-    let in_reply = installed.is_none();
+    let in_reply = installed.is_none() && !together.is_some_and(|together| together.installs);
     let mut result = json!({ "fonts": report.fonts_json(in_reply), "skipped": report.skipped, "warnings": report.warnings });
     if let (Some(installed), Value::Object(m)) = (installed, &mut result) {
         m.insert("installed".into(), json!(installed));
