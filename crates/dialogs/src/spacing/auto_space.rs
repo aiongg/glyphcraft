@@ -1,25 +1,24 @@
 //! 23.3.3 Auto Space: a first proposal for the sides of all letters, taken from those of n, o, v, H, O and V.
 
-use egui::{Align2, FontId, Sense, pos2, vec2};
 use glyphcraft_kit::engine::DocState;
-use glyphcraft_kit::letters::fill;
-use glyphcraft_kit::{Cx, Look, Part, Room, Ui, gap, json};
-use glyphcraft_widgets::choose::radios;
+use glyphcraft_kit::{Cx, Part, Room, Ui, gap, json, size};
+use glyphcraft_widgets::blocks::{Drawn, MetricRows, Tabs, grouped, ringed, warning};
 use glyphcraft_widgets::fields::{Cursor, Num};
 use glyphcraft_widgets::{acting, form};
 
-use super::preview::{Preview, Wish, between, line_with};
+use super::preview::{Preview, Wish, sentence};
+use super::{masters, masters_row};
 
 /// The letters whose spacing the others take: for capitals and figures the last three.
 const FOLLOWED: [&str; 6] = ["n", "o", "v", "H", "O", "V"];
-/// Their row: its height, the part of it the em takes, and where they stand in it.
-const HIGH: f32 = 44.0;
-const EM: f32 = 0.7;
-const FOOT: f32 = 0.74;
+const SHOWN: [&str; 7] = ["n", "o", "v", "", "H", "O", "V"];
 
-/// The field for the percentage, and how much of the em it can be.
-const FIELD: f32 = 64.0;
+/// The most the percentage of the em can be.
 const MOST: f64 = 100.0;
+
+const COLUMNS: [(&str, &str); 3] = [("side-left", "Left"), ("side-right", "Right"), ("arrows-across", "Width")];
+/// How many rows are kept free while the whole font is looked through.
+const ROWS: usize = 5;
 
 pub struct AutoSpace {
     every_master: bool,
@@ -40,41 +39,9 @@ fn is_drawn(cx: &Cx<'_>, doc: &DocState, letter: &str, master: &str) -> bool {
     cx.letters.outline(doc, letter, master).is_some_and(|path| !path.elements().is_empty())
 }
 
-/// The letters to follow as they stand beside each other now; those the font has no drawing of are pale.
-fn followed(ui: &mut Ui, cx: &Cx<'_>) {
-    let Some((doc, master)) = cx.doc().zip(cx.master()) else { return };
-    let look = Look::of(ui);
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), HIGH), Sense::hover());
-    let scale = HIGH * EM / f32::from(doc.font.units_per_em.max(1));
-    let (mut x, foot) = (rect.left(), rect.top() + HIGH * FOOT);
-    for (at, letter) in FOLLOWED.into_iter().enumerate() {
-        if at == FOLLOWED.len() / 2 {
-            x += gap::XL;
-        }
-        let layer = doc.font.glyph(letter).and_then(|glyph| glyph.layer(master));
-        match (layer, cx.letters.outline(doc, letter, master)) {
-            (Some(layer), Some(path)) if !path.elements().is_empty() => {
-                fill(ui.painter(), &path, pos2(x, foot), scale, look.ink);
-                x += layer.width as f32 * scale;
-            }
-            _ => {
-                let place = ui.painter().text(pos2(x, foot), Align2::LEFT_BOTTOM, letter, FontId::proportional(HIGH * EM), look.pale);
-                x = place.right() + gap::XS;
-            }
-        }
-    }
-}
-
 impl AutoSpace {
-    fn masters(&self, cx: &Cx<'_>) -> Vec<String> {
-        match cx.font() {
-            Some(font) if self.every_master => font.masters.iter().map(|master| master.id.clone()).collect(),
-            _ => cx.master().map(str::to_owned).into_iter().collect(),
-        }
-    }
-
     fn wish(&self, cx: &Cx<'_>) -> Result<Wish, String> {
-        let masters = self.masters(cx);
+        let masters = masters(cx, self.every_master);
         let mut params =
             json!({ "masters": masters, "method": if self.same { "custom" } else { "optical" }, "keepComposites": true, "keepBuilt": true });
         if self.same {
@@ -95,44 +62,51 @@ impl AutoSpace {
         if let Some(params) = params.as_object_mut().filter(|_| !chosen.is_empty()) {
             params.insert("glyphs".into(), json!(chosen));
         }
-        Ok(Wish { command: "spacing.autoSpace", params, listed: Vec::new(), masters })
+        Ok(Wish { name: "Auto Space", steps: vec![("spacing.autoSpace", params)], masters })
     }
 }
 
 impl Part for AutoSpace {
     fn room(&self) -> Room {
-        Room::Size([600.0, 560.0])
+        Room::Size([560.0, 560.0])
     }
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
-        form::tall_row(ui, "Letters to follow", HIGH, |ui| followed(ui, cx));
-        if cx.font().is_some_and(|font| font.masters.len() > 1) {
-            form::row(ui, "Masters", |ui| {
-                if let Some(at) = radios(ui, "Masters", usize::from(self.every_master), &["This Master", "All"]) {
-                    self.every_master = at == 1;
-                }
-            });
-        }
-        form::row(ui, "Method", |ui| {
-            if let Some(at) = radios(ui, "Method", usize::from(self.same), &["By These Letters", "Same Percentage"]) {
+        let drawn = Drawn::of(cx);
+        let problem = self.wish(cx).err();
+        form::row(ui, "From", |ui| {
+            let now = usize::from(self.same);
+            if let Some(at) = Tabs::new("From", &["n o v H O V", "%"], now).letters(drawn, &[&SHOWN, &[]]).show(ui) {
                 self.same = at == 1;
                 self.cursor = Cursor::default();
             }
             if self.same {
                 let field = Num::new("Percentage", self.percent).unit("%").cursor(Some(self.cursor.clone()));
-                if let Some(percent) = field.live(ui, FIELD) {
+                if let Some(percent) = ringed(ui, problem.is_some(), |ui| field.live(ui, size::FIELD)) {
                     self.percent = percent;
                 }
             }
+            if let Some(problem) = &problem {
+                warning(ui, problem);
+            }
         });
-        match self.wish(cx) {
-            Err(problem) => form::warn(ui, &problem),
-            Ok(wish) => self.preview.show(ui, cx, &wish, |changes, master| {
-                let Some(font) = cx.font() else { return Vec::new() };
-                let own = line_with(cx, |letter| changes.letters_in(font, master).any(|one| one == letter));
-                own.unwrap_or_else(|| between(font, changes.letters_in(font, master)))
-            }),
-        }
+        let seen = self.wish(cx).ok().and_then(|wish| self.preview.work(ui, cx, &wish));
+        let (rows, said) = match seen.as_deref() {
+            Some(Ok(changes)) => (changes.rows.as_slice(), changes.said.clone()),
+            Some(Err(problem)) => (&[][..], vec![sentence(problem)]),
+            None => (&[][..], Vec::new()),
+        };
+        masters_row(ui, cx, &mut self.every_master, &said);
+        ui.add_space(gap::S);
+        let empty = if seen.is_some() { "Nothing changes" } else { "" };
+        let waiting = if seen.is_some() { 1 } else { Some(acting::targets(cx).len()).filter(|count| *count > 0).unwrap_or(ROWS) };
+        MetricRows::new(rows, &COLUMNS).empty(empty).waiting(waiting).show(ui, drawn);
+    }
+
+    fn label(&self, button: &str, cx: &Cx<'_>) -> Option<String> {
+        let wish = self.wish(cx).ok().filter(|_| button == "Space")?;
+        let changes = self.preview.now(cx, &wish).filter(|changes| changes.letters > 0)?;
+        Some(format!("Space {}", grouped(changes.letters as u64)))
     }
 
     fn ready(&self, button: &str, cx: &Cx<'_>) -> bool {

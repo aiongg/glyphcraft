@@ -1,10 +1,10 @@
 //! Segments side by side, one of them in hand: views of the same thing (*Languages*, *Countries*) or a choice of a few words.
 
-use egui::{Align2, Key, Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
-use glyphcraft_kit::controls::{Face, font_as, fresh, words_as_in};
+use egui::{Align2, Color32, Key, Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
+use glyphcraft_kit::controls::{Face, font_as, fresh, words, words_as_in};
 use glyphcraft_kit::{Look, gap, icons, size};
 
-use super::{edge, stop};
+use super::{Drawn, advance, edge, letter_at, stop, wide};
 
 /// The track around the segments.
 const TRACK: f32 = 2.0;
@@ -15,12 +15,14 @@ pub struct Tabs<'a> {
     now: Option<usize>,
     fitted: bool,
     icons: Option<&'a [&'a str]>,
+    letters: Option<(Drawn<'a>, &'a [&'a [&'a str]])>,
+    off: &'a [usize],
 }
 
 impl<'a> Tabs<'a> {
     /// `name` says what they choose, to those who can't see them. They share the width there is.
     pub fn new(name: &'a str, names: &'a [&'a str], now: impl Into<Option<usize>>) -> Tabs<'a> {
-        Tabs { name, names, now: now.into(), fitted: false, icons: None }
+        Tabs { name, names, now: now.into(), fitted: false, icons: None, letters: None, off: &[] }
     }
 
     /// Only as wide as their words, for a row of a form.
@@ -33,6 +35,22 @@ impl<'a> Tabs<'a> {
         Tabs { icons: Some(icons), fitted: true, ..self }
     }
 
+    /// Letters of the font in place of the word of a segment, by the names of their glyphs, `""` for a space; a segment without any
+    /// keeps its word. Only for `fitted` ones.
+    pub fn letters(self, drawn: Option<Drawn<'a>>, letters: &'a [&'a [&'a str]]) -> Tabs<'a> {
+        Tabs { letters: drawn.map(|drawn| (drawn, letters)), fitted: true, ..self }
+    }
+
+    /// Those that can't be taken now are gray.
+    pub fn off(self, off: &'a [usize]) -> Tabs<'a> {
+        Tabs { off, ..self }
+    }
+
+    fn letters_of(&self, at: usize) -> Option<(Drawn<'a>, &'a [&'a str])> {
+        let (drawn, letters) = self.letters?;
+        letters.get(at).filter(|letters| !letters.is_empty()).map(|letters| (drawn, *letters))
+    }
+
     /// Gives the place of the one taken. ← and → go through them; Return stays with the dialog.
     pub fn show(self, ui: &mut Ui) -> Option<usize> {
         let look = Look::of(ui);
@@ -40,10 +58,13 @@ impl<'a> Tabs<'a> {
         let bold = font_as(ui, Face::Bold, size::WORDS);
         let mut widths: Vec<f32> = Vec::with_capacity(count);
         if self.fitted {
-            let wide = |name: &&str| ui.painter().layout_no_wrap((*name).to_owned(), bold.clone(), look.text).size().x.ceil() + 2.0 * gap::M;
+            let word = |name: &&str| ui.painter().layout_no_wrap((*name).to_owned(), bold.clone(), look.text).size().x.ceil() + 2.0 * gap::M;
             match self.icons {
                 Some(_) => widths.resize(count, size::ICON + 2.0 * gap::S),
-                None => widths.extend(self.names.iter().map(wide)),
+                None => widths.extend(self.names.iter().enumerate().map(|(at, name)| match self.letters_of(at) {
+                    Some((drawn, letters)) => set(ui, None, drawn, letters, look.text).ceil() + 2.0 * gap::M,
+                    None => word(name),
+                })),
             }
         }
         let width = if self.fitted { widths.iter().sum::<f32>() + 2.0 * TRACK } else { ui.available_width() };
@@ -59,18 +80,27 @@ impl<'a> Tabs<'a> {
             let place = Rect::from_min_max(pos2(left, track.top() + TRACK), pos2(left + width, track.bottom() - TRACK));
             left += width;
             let on = self.now == Some(at);
-            let tab = ui.interact(place, keys.id.with(at), Sense::CLICK);
-            tab.widget_info(|| WidgetInfo::selected(Role::Tab, true, on, *name));
+            let off = self.off.contains(&at);
+            let tab = ui.interact(place, keys.id.with(at), if off { Sense::HOVER } else { Sense::CLICK });
+            tab.widget_info(|| WidgetInfo::selected(Role::Tab, !off, on, *name));
             if on {
                 ui.painter().rect(place, size::RADIUS - TRACK, look.paper, Stroke::new(1.0, look.edge), StrokeKind::Inside);
             }
-            let ink = if on || tab.hovered() { look.text } else { look.quiet };
+            let ink = if off {
+                look.pale
+            } else if on || tab.hovered() {
+                look.text
+            } else {
+                look.quiet
+            };
             if let Some(icon) = self.icons.and_then(|icons| icons.get(at)) {
                 icons::paint(ui.painter(), place.center(), icon, size::ICON, ink);
+            } else if let Some((drawn, letters)) = self.letters_of(at) {
+                set(ui, Some(place.shrink2(vec2(gap::M, 0.0))), drawn, letters, ink);
             } else {
                 words_as_in(ui, place, name, if on { Face::Bold } else { Face::Plain }, size::WORDS, ink, Align2::CENTER_CENTER);
             }
-            let tab = if self.icons.is_some() { tab.on_hover_text(*name) } else { tab };
+            let tab = if self.icons.is_some() || self.letters_of(at).is_some() { tab.on_hover_text(*name) } else { tab };
             if tab.clicked() {
                 taken = Some(at);
             }
@@ -80,14 +110,38 @@ impl<'a> Tabs<'a> {
         }
         if keys.has && fresh(ui) {
             let (back, on) = ui.input(|input| (input.key_pressed(Key::ArrowLeft), input.key_pressed(Key::ArrowRight)));
-            let last = self.names.len().saturating_sub(1);
+            let free = |at: &usize| !self.off.contains(at);
             taken = match self.now {
-                Some(now) if on => Some(now.saturating_add(1).min(last)),
-                Some(now) if back => Some(now.saturating_sub(1)),
-                None if on || back => Some(0),
+                Some(now) if on => (now.saturating_add(1)..self.names.len()).find(free),
+                Some(now) if back => (0..now).rev().find(free),
+                None if on || back => (0..self.names.len()).find(free),
                 _ => taken,
             };
         }
         taken.filter(|at| self.now != Some(*at))
     }
+}
+
+/// Letters of the font side by side, from the left of `place`; without it they are only measured. Gives their width. One without a
+/// drawing is a pale letter of the window.
+fn set(ui: &Ui, place: Option<Rect>, drawn: Drawn<'_>, letters: &[&str], ink: Color32) -> f32 {
+    let em = size::LETTER;
+    let part = em / f32::from(drawn.doc.font.units_per_em.max(1));
+    let mut x = 0.0;
+    for letter in letters {
+        if letter.is_empty() {
+            x += gap::XS;
+        } else if let Some(width) = advance(drawn, letter).filter(|_| drawn.has(letter)) {
+            if let Some(place) = place {
+                letter_at(ui.painter(), drawn, letter, pos2(place.left() + x, place.center().y + em * 0.3), em, ink);
+            }
+            x += width as f32 * part;
+        } else {
+            if let Some(place) = place {
+                words(ui, place.with_min_x(place.left() + x), letter, Look::of(ui).pale);
+            }
+            x += wide(ui, letter, Face::Plain, size::WORDS);
+        }
+    }
+    x
 }

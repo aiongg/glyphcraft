@@ -1,6 +1,9 @@
 //! What a dialog is asked for with, and the distances every dialog has. The shell draws them all in one frame: a part of the
 //! list (`docs/window.md`) without asking, a dialog that a part opens by itself through [`Cx::dialog`](crate::Cx::dialog).
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+
 use egui::{Context, Id, Key, Ui};
 
 use crate::controls::{field_escape, fresh};
@@ -92,6 +95,54 @@ pub enum Given {
 
 /// Shows a dialog for one frame. The shell gives it to every part, because the parts don't know the shell.
 pub type Show = fn(&mut Ui, &Dialog, &mut dyn FnMut(&mut Ui)) -> Given;
+
+/// The column of the labels in the rows of one dialog. It is as wide as the longest label the dialog has shown since it opened, so
+/// that the fields stand close to their labels and don't jump when rows come and go. The frame keeps one for each open dialog.
+#[derive(Clone, Default)]
+pub struct Labels(Arc<AtomicU32>);
+
+/// Puts back what was in force before, also after a panic in the content.
+struct Around<'a>(&'a Context, Option<Labels>);
+
+impl Drop for Around<'_> {
+    fn drop(&mut self) {
+        let before = self.1.take();
+        self.0.data_mut(|data| data.insert_temp(labels(), before));
+    }
+}
+
+fn labels() -> Id {
+    Id::unique("labels of the dialog that is drawn")
+}
+
+impl Labels {
+    /// Draws the content of the dialog; its rows share this column.
+    pub fn share<R>(&self, ctx: &Context, content: impl FnOnce() -> R) -> R {
+        let before = ctx.data_mut(|data| {
+            let before = data.get_temp::<Option<Labels>>(labels()).flatten();
+            data.insert_temp(labels(), Some(self.clone()));
+            before
+        });
+        let _around = Around(ctx, before);
+        content()
+    }
+
+    /// The column of the dialog that is drawn now; `None` in a panel and in a window.
+    pub fn of(ctx: &Context) -> Option<Labels> {
+        ctx.data(|data| data.get_temp::<Option<Labels>>(labels())).flatten()
+    }
+
+    /// The width with room for a label `wide`.
+    pub fn with(&self, wide: f32) -> f32 {
+        let width = self.width().max(wide);
+        self.0.store(width.to_bits(), Ordering::Relaxed);
+        width
+    }
+
+    pub fn width(&self) -> f32 {
+        f32::from_bits(self.0.load(Ordering::Relaxed))
+    }
+}
 
 fn passed() -> Id {
     Id::unique("keys passed on to the dialog")

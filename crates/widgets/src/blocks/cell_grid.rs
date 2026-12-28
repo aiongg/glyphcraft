@@ -130,7 +130,7 @@ impl CellGrid {
             let line = lines.get(at)?;
             Some(Rangef::new(heading.unwrap_or(line).top - gap::XS, line.top + size::CELL + gap::XS))
         });
-        let paper = Paper { name: "cells", height, total, step: None, reveal };
+        let paper = Paper { name: "cells", height, total, step: None, reveal, ..Paper::default() };
         if fresh(ui) {
             self.reveal = false;
         }

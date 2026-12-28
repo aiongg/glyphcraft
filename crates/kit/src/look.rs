@@ -392,6 +392,14 @@ pub mod size {
     /// A cell to click, with a letter over its name: its height and its least width.
     pub const CELL: f32 = 70.0;
     pub const CELL_LEAST: f32 = 64.0;
+    /// Letters of the font in a row of a list, and the room for two of them.
+    pub const LETTER_ROW: f32 = 21.0;
+    pub const PAIR: f32 = 56.0;
+    /// A number before and after in such a row.
+    pub const NUMBERS: f32 = 92.0;
+    /// The paper with a line of text in the font, and the letters on it.
+    pub const STAGE: f32 = 100.0;
+    pub const LETTER_STAGE: f32 = 60.0;
     /// A field for a number in a dialog.
     pub const FIELD: f32 = 70.0;
 }

@@ -4,6 +4,7 @@
 //! the window it is about, its first line in bold. Both are as high as their content, and never higher than the screen.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use craft::host::target::WindowChrome;
 use craft::theme::{CustomVariant, States, Tokens, Variant, VariantLook, variant::Tone};
@@ -17,9 +18,9 @@ use craft::ui::runtime::measure;
 use craft::ui::runtime::overlay::CloseReason;
 use craft::ui::runtime::windows::WindowSpec;
 use craft::ui::sections::{DialogRole, FooterButton};
-use egui::{Align2, Context, Frame, Key, Margin, Rect, ScrollArea, Style, Ui, UiBuilder, ViewportCommand, pos2, vec2};
+use egui::{Align2, Context, Event, Frame, Key, Margin, Rect, ScrollArea, Style, Ui, UiBuilder, ViewportCommand, pos2, vec2};
 use glyphcraft_kit::Room;
-use glyphcraft_kit::dialog::{Button, Dialog, GROUPS, Given, ROWS, Role, passed_on};
+use glyphcraft_kit::dialog::{Button, Dialog, GROUPS, Given, Labels, ROWS, Role, passed_on};
 
 /// What the title bar of a dialog and the bars of the system take of the height of the screen.
 const BARS: f32 = 100.0;
@@ -31,6 +32,13 @@ const ASKED: f32 = 34.0;
 const SCREEN: f32 = 800.0;
 /// How many frames a new window is told which buttons its title bar has: the first can come before the window is there.
 const TOLD: u64 = 3;
+/// How long, in seconds, what a dialog shows stays as low as it became, and since the last key, before its window gets lower:
+/// while one types, it doesn't go up and down.
+const STILL: f64 = 0.25;
+const TYPED: f64 = 0.8;
+/// How long, in seconds, the system can take to give a window the height it was asked for. Another height after that was made by
+/// hand.
+const TAKES: f64 = 0.5;
 
 /// The content. The body is `None` while it is only measured.
 pub(crate) type Body<'a> = dyn FnMut(&mut Ui, Option<&mut BodyCx<'_>>) + 'a;
@@ -47,12 +55,30 @@ pub(crate) struct Shown {
 struct Open {
     /// The frame it was last shown in.
     frame: u64,
-    /// The height it asked the system for last.
-    grown: f32,
+    fit: Fit,
+    labels: Labels,
     /// How high its content is.
     high: f32,
     /// What its content is drawn with, to measure it from outside.
     style: Option<Arc<Style>>,
+}
+
+/// How the window of a dialog follows the height of its content.
+#[derive(Clone, Copy, Default)]
+struct Fit {
+    /// The height the window had in the last frame.
+    was: f32,
+    /// The height a person gave it: it gets no lower than that by itself.
+    by_hand: f32,
+    /// The height the system was asked for last. It is asked once for each, because it can refuse.
+    asked: f32,
+    /// When it was asked.
+    at: f64,
+    /// The height the content needs, and since when.
+    needs: f32,
+    since: f64,
+    /// When the last key was pressed.
+    typed: f64,
 }
 
 fn loses_look(tokens: &Tokens) -> VariantLook {
@@ -98,6 +124,12 @@ fn framed(ui: &mut Ui, dialog: &Dialog, options: &mut dyn FnMut(&mut Ui), body: 
     let mut state = kept.take().unwrap_or_default();
     state.frame = now;
 
+    let labels = state.labels.clone();
+    let body = &mut |ui: &mut Ui, inner: Option<&mut BodyCx<'_>>| {
+        let ctx = ui.ctx().clone();
+        labels.share(&ctx, || body(ui, inner));
+    };
+
     let title_bar = Env::of(ui).tokens.tokens().size.bar.title;
     let highest = if dialog.question { ctx.content_rect().height() - title_bar - GROUPS } else { screen(&ctx) };
     let room = highest - if dialog.question { AROUND + ASKED } else { AROUND };
@@ -129,7 +161,8 @@ fn framed(ui: &mut Ui, dialog: &Dialog, options: &mut dyn FnMut(&mut Ui), body: 
     } else {
         let limits = |overlay: Overlay| {
             let most = SizeLimits { max: Some(vec2(SizeLimits::BOUND, highest)), ..overlay.size_limits };
-            overlay.size_limits(most).window_from_content()
+            // The body scrolls below: craft keeps the height it measured first, and would scroll one that got lower.
+            overlay.size_limits(most).window_from_content().body_scroll(false)
         };
         let shown = shown.resizable(matches!(dialog.room, Room::Size(_))).overlay(limits);
         // Filling the window leaves the title to the system, and takes the distance to the edges away, which `roomy` gives back.
@@ -183,8 +216,9 @@ fn framed(ui: &mut Ui, dialog: &Dialog, options: &mut dyn FnMut(&mut Ui), body: 
                 Room::Size(_) if apart => {}
                 _ => ui.set_width(width),
             }
-            let full = apart && ui.ctx().content_rect().height() > highest - 1.0;
-            if full && state.high > given + 1.0 {
+            // The window follows its content, unless it is as high as the screen or a person made it lower.
+            let stays = apart && (state.fit.by_hand > 0.0 || ui.ctx().content_rect().height() > highest - 1.0);
+            if stays && state.high > given + 1.0 {
                 let scrolled = ScrollArea::vertical().max_height(given).auto_shrink([false, true]).show(ui, |ui| body(ui, Some(inner)));
                 state.high = scrolled.content_size.y;
             } else {
@@ -198,7 +232,7 @@ fn framed(ui: &mut Ui, dialog: &Dialog, options: &mut dyn FnMut(&mut Ui), body: 
                 state.high = ui.min_rect().bottom() - top;
             }
             if let Some(needs) = needs.filter(|_| apart) {
-                grow(ui, needs, given, highest, &mut state.grown);
+                state.fit.follow(ui, needs, given, highest);
             }
             state.style = Some(Arc::clone(ui.style()));
         });
@@ -242,16 +276,42 @@ fn to_front(ctx: &Context) {
     }
 }
 
-/// Makes the window of a dialog higher when what it shows came after it had opened and `needs` more than the height it is
-/// `given`. Asked once for each height in `grown`, because the system can refuse; a window never gets lower by itself.
-fn grow(ui: &Ui, needs: f32, given: f32, highest: f32, grown: &mut f32) {
-    if needs <= *grown + 1.0 {
-        return;
-    }
-    *grown = needs;
-    if needs > given + 1.0 {
+impl Fit {
+    /// Makes the window as high as what it shows `needs`, more or less than the height it is `given` now. It gets higher at once,
+    /// and lower when nothing moves any more.
+    fn follow(&mut self, ui: &Ui, needs: f32, given: f32, highest: f32) {
         let window = ui.ctx().content_rect().size();
-        let height = (window.y + needs - given).min(highest);
-        ui.ctx().send_viewport_cmd(ViewportCommand::InnerSize(vec2(window.x, height)));
+        let (now, key) = ui.input(|input| {
+            let key = input.events.iter().any(|event| matches!(event, Event::Text(_) | Event::Paste(_) | Event::Key { pressed: true, .. }));
+            (input.time, key)
+        });
+        if key {
+            self.typed = now;
+        }
+        if (needs - self.needs).abs() > 1.0 {
+            (self.needs, self.since) = (needs, now);
+        }
+        if self.was == 0.0 {
+            self.at = now;
+        } else if (window.y - self.was).abs() > 1.0 && now > self.at + TAKES {
+            self.by_hand = window.y;
+        }
+        self.was = window.y;
+
+        let fits = (window.y + needs - given).max(self.by_hand).min(highest);
+        if (window.y - fits).abs() <= 1.0 {
+            self.asked = fits;
+            return;
+        }
+        if (self.asked - fits).abs() <= 1.0 {
+            return;
+        }
+        let wait = (self.since + STILL).max(self.typed + TYPED) - now;
+        if fits < window.y && wait > 0.0 {
+            ui.ctx().request_repaint_after(Duration::from_secs_f64(wait));
+            return;
+        }
+        (self.asked, self.at) = (fits, now);
+        ui.ctx().send_viewport_cmd(ViewportCommand::InnerSize(vec2(window.x, fits)));
     }
 }

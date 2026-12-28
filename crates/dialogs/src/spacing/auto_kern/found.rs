@@ -8,8 +8,10 @@ use glyphcraft_kit::{Value, json, plain};
 use glyphcraft_spacing::kerning::{Direction, KernIndex, Position};
 use glyphcraft_textlayout::Item;
 use glyphcraft_textlayout::text::parse;
+use glyphcraft_widgets::blocks::{Kern, PairRow};
 
-use super::super::pairs::letter;
+use super::super::pairs::{both, letter};
+use super::super::preview::{counted, sentence};
 
 /// The most pairs at once in all masters together, as the command takes them.
 const MOST_PAIRS: usize = 1_000_000;
@@ -76,13 +78,30 @@ pub struct Found {
     pub rows: Vec<Row>,
     /// Pairs that would change, but by less than was asked for.
     pub small: Vec<Row>,
-    pub right_to_left: bool,
-    /// How many pairs stay as they are, and why.
-    pub stay: Vec<(String, usize)>,
-    /// What is said about a whole master or the text.
+    /// The same pairs as `rows`, as the list shows them.
+    pub shown: Vec<PairRow>,
+    /// How many pairs keep the value they have, and how many need none.
+    kept: usize,
+    needless: usize,
+    /// What is said about a whole master or the text, and why pairs can't be measured.
     pub notes: Vec<String>,
     /// The parameters of `kerning.autoKern` that gave this, without `apply`.
     pub params: Value,
+}
+
+impl Found {
+    fn none(notes: Vec<String>, params: Value) -> Found {
+        Found { rows: Vec::new(), small: Vec::new(), shown: Vec::new(), kept: 0, needless: 0, notes, params }
+    }
+
+    /// Why there are no rows.
+    pub fn why_none(&self) -> &'static str {
+        match (self.kept, self.needless) {
+            (0, 0) => "No pairs",
+            (kept, needless) if kept >= needless => "Already kerned",
+            _ => "No kerning needed",
+        }
+    }
 }
 
 /// The pairs of a text. Letters with a space between them are none.
@@ -148,8 +167,7 @@ pub fn found(session: &mut Session, question: &Question) -> Result<Found, String
         Pairs::Text(text) => {
             let pairs = beside(&font, text, &mut notes)?;
             if pairs.is_empty() {
-                notes.push("No two letters stand beside each other in this text".to_owned());
-                return Ok(Found { rows: Vec::new(), small: Vec::new(), right_to_left: false, stay: Vec::new(), notes, params });
+                return Ok(Found::none(notes, params));
             }
             let direction = if reads_left(&mut pairs.iter().map(|(first, _)| first)) { "rtl" } else { "ltr" };
             put("pairs", json!(pairs));
@@ -162,16 +180,15 @@ pub fn found(session: &mut Session, question: &Question) -> Result<Found, String
         asked.insert("apply".to_owned(), json!(false));
     }
     let answer = session.execute("kerning.autoKern", &asked).map_err(|e| plain(&e))?;
-    let mut found = Found { rows: Vec::new(), small: Vec::new(), right_to_left: direction == "rtl", stay: Vec::new(), notes, params };
-    read(&answer, &font, question.least, &mut found);
+    let mut found = Found::none(notes, params);
+    read(&answer, &font, question, direction == "rtl", &mut found);
     Ok(found)
 }
 
-fn read(answer: &Value, font: &Font, least: f64, found: &mut Found) {
+fn read(answer: &Value, font: &Font, question: &Question, right_to_left: bool, found: &mut Found) {
     let index = KernIndex::new(font);
-    let direction = if found.right_to_left { Direction::Rtl } else { Direction::Ltr };
-    let little = if least > 0.0 { format!("need none, or less than {least}") } else { "need none".to_owned() };
-    let mut stay: HashMap<String, usize> = HashMap::new();
+    let direction = if right_to_left { Direction::Rtl } else { Direction::Ltr };
+    let mut skips: HashMap<String, usize> = HashMap::new();
     for pair in answer.get("pairs").and_then(Value::as_array).into_iter().flatten() {
         let word = |key: &str| pair.get(key).and_then(Value::as_str);
         let (Some(left), Some(right), Some(master), Some(result)) = (word("left"), word("right"), word("master"), word("result")) else { continue };
@@ -180,16 +197,16 @@ fn read(answer: &Value, font: &Font, least: f64, found: &mut Found) {
             "set" => pair.get("value").and_then(Value::as_f64),
             "removed" => None,
             "kept" => {
-                *stay.entry("have a value already".to_owned()).or_default() += 1;
+                found.kept += 1;
                 continue;
             }
             _ => {
-                *stay.entry(little.clone()).or_default() += 1;
+                found.needless += 1;
                 continue;
             }
         };
         if was == then {
-            *stay.entry("have this value already".to_owned()).or_default() += 1;
+            found.kept += 1;
             continue;
         }
         // One that stands for a group is shown with the letters that were asked for.
@@ -207,8 +224,8 @@ fn read(answer: &Value, font: &Font, least: f64, found: &mut Found) {
             then,
         };
         // A pair with a value doesn't lose it because the new one is small.
-        if least > 0.0 && was.is_some() && then.unwrap_or(0.0) == 0.0 {
-            *stay.entry(little.clone()).or_default() += 1;
+        if question.least > 0.0 && was.is_some() && then.unwrap_or(0.0) == 0.0 {
+            found.needless += 1;
             found.small.push(row);
         } else {
             found.rows.push(row);
@@ -217,12 +234,24 @@ fn read(answer: &Value, font: &Font, least: f64, found: &mut Found) {
     for skipped in answer.get("skipped").and_then(Value::as_array).into_iter().flatten() {
         let Some(reason) = skipped.get("reason").and_then(Value::as_str) else { continue };
         if skipped.get("left").is_some() {
-            *stay.entry(reason.replace('`', "")).or_default() += 1;
+            *skips.entry(sentence(reason)).or_default() += 1;
         } else {
-            found.notes.push(super::super::preview::sentence(reason));
+            found.notes.push(sentence(reason));
         }
     }
     found.rows.sort_by(|one, other| other.size().total_cmp(&one.size()));
-    found.stay = stay.into_iter().collect();
-    found.stay.sort_by(|one, other| other.1.cmp(&one.1).then_with(|| one.0.cmp(&other.0)));
+    let several = question.masters.len() > 1;
+    let shown = found.rows.iter().map(|row| PairRow {
+        letters: row.letters.clone(),
+        master: row.master.clone(),
+        right_to_left,
+        sides: both(&row.left, &row.right),
+        kern: row.was.map_or(Kern::At(row.then.unwrap_or(0.0)), |was| Kern::To(was, row.then.unwrap_or(0.0))),
+        same_as: String::new(),
+        note: font.masters.iter().find(|master| several && master.id == row.master).map_or_else(String::new, |master| master.name.clone()),
+    });
+    found.shown = shown.collect();
+    let mut skips: Vec<(String, usize)> = skips.into_iter().collect();
+    skips.sort_by(|one, other| other.1.cmp(&one.1).then_with(|| one.0.cmp(&other.0)));
+    found.notes.extend(skips.into_iter().map(|(why, count)| format!("{}: {why}", counted(count, "pair"))));
 }
