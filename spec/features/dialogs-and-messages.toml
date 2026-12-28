@@ -835,12 +835,12 @@ title = "The app"
 [[group.f]]
 id = "23.7.1"
 name = "Recover Work"
-what = "Each unsaved copy with its time."
+what = "Each unsaved copy with a letter of its font, its name and its age."
 how = "At the next start after a crash or a power cut. Esc asks again next time."
 when = "v1"
 ref = "Glyphs"
 serves = ["14.1.5"]
-buttons = "*Discard*, **Recover**"
+buttons = "*Discard*, *Later*, **Recover**"
 
 [[group.f]]
 id = "23.7.2"
@@ -850,13 +850,13 @@ how = "At the next start after a crash, after *Recover Work*."
 when = "v1"
 ref = "Glyphs"
 serves = ["12.2.7"]
-buttons = "*Delete Report*, *Copy Report*, *Open Issue Page*"
+buttons = "*Don’t Report*, **Copy and Open GitHub**"
 details = [
-  "**Return:** nothing.",
+  "**Return:** copies and opens the page.",
 ]
 rows = [
   { label = "Report", serves = ["12.2.7"], note = "to read and copy" },
-  { label = "What to do with it", serves = ["12.2.7"], note = "paste it into a new issue on GitHub; issues are public, and the report can contain a file or font name" },
+  { label = "What to do with it", serves = ["12.2.7"], note = "a new issue on GitHub, marked as public" },
 ]
 
 [[group.f]]
@@ -867,17 +867,17 @@ how = "The app found one, or *Check for Updates…*"
 when = "v1"
 ref = "Glyphs"
 serves = ["12.2.6"]
-buttons = "*Not Now*, **Install**"
+buttons = "*Later*, **Download**"
 
 [[group.f]]
 id = "23.7.4"
 name = "New Workspace"
-what = "The arrangement under a name."
+what = "A small picture of the arrangement, and its name."
 how = "*Window › Workspace › New Workspace…*"
 when = "v1"
 ref = "DesignCraft"
 serves = ["12.1.2"]
-buttons = "*Cancel*, **Save**"
+buttons = "*Cancel*, **Create**"
 rows = [
   { label = "Name", serves = ["12.1.2"] },
 ]
@@ -885,22 +885,22 @@ rows = [
 [[group.f]]
 id = "23.7.5"
 name = "Delete Workspace"
-what = "The question names the workspace. The three from the app can’t be deleted."
+what = "The question names the workspace and pictures its arrangement. The three from the app can’t be deleted."
 how = "*Window › Workspace › Delete Workspace ›* one of your own."
 when = "v1"
 ref = "DesignCraft"
 serves = ["12.1.2"]
-buttons = "*Cancel*, **Delete**"
+buttons = "*Delete*, **Cancel**"
 
 [[group.f]]
 id = "23.7.6"
 name = "Shortcut in Use"
-what = "The other command is named."
+what = "The keys, the command that loses them, and the one that gets them."
 how = "Settings › *Shortcuts*, when another command has the keys."
 when = "v1"
 ref = "DesignCraft"
 serves = ["12.2.1"]
-buttons = "**Cancel**, *Take Over*"
+buttons = "*Cancel*, **Use Here**"
 
 [[group.f]]
 id = "23.7.7"
@@ -927,10 +927,10 @@ how = "*GlyphCraft › About GlyphCraft*; on Windows and Linux in *Help*."
 when = "v1"
 ref = "DesignCraft"
 serves = ["12.2.6"]
-buttons = "**Close**"
+buttons = "*Website*, *Copy Version*"
 rows = [
   { label = "Version", serves = ["12.2.6"] },
-  { label = "Notices", serves = ["12.2.6"], note = "the licenses of all code and data in the app" },
+  { label = "Notices", serves = ["12.2.6"], note = "the licenses of all code and data in the app, in rows that open" },
 ]
 
 [[group]]

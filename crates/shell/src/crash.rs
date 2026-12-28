@@ -1,17 +1,19 @@
 //! 23.7.2 Report Crash: after Recover Work at the next start. The report is shown and can be copied, and the page where a
 //! person writes about a fault can be opened. The app sends nothing, and the address of that page holds nothing of the report.
 
-use egui::{Context, Label, OpenUrl, RichText, ScrollArea, Ui};
+use egui::{Context, Label, OpenUrl, RichText, Sense, Ui, vec2};
 use glyphcraft_kit::dialog::{Button, Dialog, Given, Role};
 use glyphcraft_kit::engine::crash::{self, Report};
-use glyphcraft_kit::{Look, gap, size};
+use glyphcraft_kit::{Look, gap, icons, size};
+use glyphcraft_widgets::blocks::report_text;
 
 use crate::app::App;
-use crate::asking::{WIDTH, dialog, paragraph};
+use crate::asking::dialog;
 
 /// The most of a report that is shown and copied, in characters.
 const MOST: usize = 3000;
 const HIGH: f32 = 220.0;
+const WIDE: f32 = 440.0;
 /// The empty page for a new issue of the project.
 const ISSUE: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/issues/new");
 
@@ -26,7 +28,8 @@ fn words(report: &Report) -> String {
         text.push('\n');
     }
     if let Some(home) = std::env::home_dir().map(|home| home.to_string_lossy().into_owned()).filter(|home| home.len() > 1) {
-        text = text.replace(&home, "~");
+        // A message that quotes a path has its backslashes twice.
+        text = text.replace(&home.replace('\\', "\\\\"), "~").replace(&home, "~");
     }
     text.chars().take(MOST).collect()
 }
@@ -52,38 +55,20 @@ pub fn show(ui: &mut Ui, app: &mut App) {
         return;
     };
     let text = words(&report);
-    let copied = app.services.copied;
-    let buttons = ["Delete Report", "Copy Report", "Open Issue Page"].map(|label| Button::new(label, Role::Other)).to_vec();
-    let given = dialog(ui, &Dialog::new("crash", "Report Crash", WIDTH, buttons), |ui| {
-        paragraph(ui, "The app had a fault the last time it ran. This is the report:");
-        ui.add_space(gap::S);
-        ScrollArea::vertical().id_salt("report").max_height(HIGH).auto_shrink([false, true]).show(ui, |ui| {
-            ui.add(Label::new(RichText::new(&text).monospace().size(size::SMALL).color(Look::of(ui).quiet)).wrap());
-        });
-        ui.add_space(gap::S);
-        paragraph(
-            ui,
-            if copied {
-                "The report is copied. To tell us, open the issue page and paste it there."
-            } else {
-                "The app sends nothing. To tell us, copy the report and paste it into a new issue on GitHub."
-            },
-        );
-        ui.add_space(gap::S);
-        paragraph(ui, "Issues are public, and the report can contain the name of a file or font.");
+    let buttons = vec![Button::new("Don’t Report", Role::Other), Button::action("Copy and Open GitHub")];
+    let given = dialog(ui, &Dialog::new("crash", "Report Crash", WIDE, buttons), |ui| {
+        report_text(ui, &text, HIGH);
+        public(ui);
     });
     let discard = match given {
         Given::Nothing => return,
         Given::Closed => false,
-        Given::Button(0) => true,
-        Given::Button(1) => {
-            app.ctx.copy_text(text);
-            app.services.copied = true;
-            return;
-        }
-        Given::Button(_) => {
-            app.ctx.open_url(OpenUrl::new_tab(ISSUE));
-            return;
+        Given::Button(at) => {
+            if at == 1 {
+                app.ctx.copy_text(text);
+                app.ctx.open_url(OpenUrl::new_tab(ISSUE));
+            }
+            true
         }
     };
     // One answer for all: the newest report says the most.
@@ -91,4 +76,28 @@ pub fn show(ui: &mut Ui, app: &mut App) {
         app.window.say = format!("The report could not be removed: {e}");
     }
     app.services.crashed = false;
+}
+
+/// That what is written there is read by everybody.
+fn public(ui: &mut Ui) {
+    let quiet = Look::of(ui).quiet;
+    ui.horizontal(|ui| {
+        let (place, _) = ui.allocate_exact_size(vec2(size::ICON, size::ICON), Sense::hover());
+        icons::paint(ui.painter(), place.center(), "globe", size::ICON, quiet);
+        ui.add_space(gap::XS);
+        ui.add(Label::new(RichText::new("Public on GitHub").size(size::WORDS).color(quiet)));
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_report_does_not_name_the_persons_folder() {
+        let Some(home) = std::env::home_dir().map(|home| home.to_string_lossy().into_owned()).filter(|home| home.len() > 1) else { return };
+        let message = format!("{home}/a.glyphcraft, {home:?}");
+        let report = Report::new("file.save", &message, Some(format!("{home}/x.rs:1")), None);
+        assert!(!words(&report).contains(home.trim_start_matches('/')));
+    }
 }
