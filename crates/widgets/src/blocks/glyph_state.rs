@@ -15,7 +15,7 @@ pub enum GlyphState {
 }
 
 impl GlyphState {
-    fn icon(self) -> &'static str {
+    pub(super) fn icon(self) -> &'static str {
         match self {
             GlyphState::FromComponents => "from-parts",
             GlyphState::Empty => "not-drawn",

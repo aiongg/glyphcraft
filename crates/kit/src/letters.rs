@@ -207,6 +207,23 @@ impl Letters {
         let at = pos2(rect.center().x - width as f32 * scale / 2.0, rect.top() + rect.height() * 0.74);
         self.paint(&painter.with_clip_rect(painter.clip_rect().intersect(rect)), doc, glyph, master, at, scale, colour);
     }
+
+    /// Fills a glyph with `em` points for the em, in the middle of `rect` by what it draws: an accent can have no width.
+    #[expect(clippy::too_many_arguments, reason = "as paint_in, and the size")]
+    pub fn paint_middle(&self, painter: &Painter, doc: &DocState, glyph: &str, master: &str, rect: Rect, em: f32, colour: Color32) {
+        let Some(path) = self.outline(doc, glyph, master) else { return };
+        let bounds = path.bounding_box();
+        let scale = em / f32::from(doc.font.units_per_em.max(1));
+        let middle = ((bounds.x0 + bounds.x1) / 2.0) as f32;
+        let at = pos2(rect.center().x - middle * scale, rect.center().y + em * 0.26);
+        self.paint(painter, doc, glyph, master, at, scale, colour);
+    }
+
+    /// How wide what [`Letters::paint_middle`] fills is; 0 for a glyph without a drawing.
+    pub fn drawn_width(&self, doc: &DocState, glyph: &str, master: &str, em: f32) -> f32 {
+        let path = self.outline(doc, glyph, master).filter(|path| !path.elements().is_empty());
+        path.map_or(0.0, |path| path.bounding_box().width() as f32 * em / f32::from(doc.font.units_per_em.max(1)))
+    }
 }
 
 /// Whether a path of the layer, or of a component in it, has a stroke or cuts others away.
