@@ -92,7 +92,7 @@ fn generate_builds_missing_letters_from_their_parts() {
     assert!(std::sync::Arc::ptr_eq(&s.doc().unwrap().font, &built));
     let out = run(&mut s, "glyph.createComposite", json!({"glyphs": ["eogonek", "e_zork"]}));
     assert_eq!((&out["glyphs"][0]["glyph"], &out["notComposed"][0]["glyph"]), (&json!("eogonek"), &json!("e_zork")), "{out}");
-    run(&mut s, "edit.undo", json!({}));
+    // Building the same letter again changed nothing, so it is no step of its own.
     run(&mut s, "edit.undo", json!({}));
     run(&mut s, "edit.undo", json!({}));
     assert_eq!(s.font().unwrap().glyphs, added.glyphs, "the part goes with the letter");
