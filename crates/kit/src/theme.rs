@@ -16,10 +16,10 @@ use craft::ui::sections::DialogFooterLook;
 use craft::ui::style::StyleCx;
 use craft::ui::text::NumberLook;
 
-use egui::{Id, Rect, Ui, UiBuilder};
+use egui::{Color32, Id, Rect, Ui, UiBuilder};
 
-use crate::dialog;
-use crate::look::{DARK, DARK_HIGH, LIGHT, LIGHT_HIGH, Look, size};
+use crate::look::{DARK, LIGHT, Look, size};
+use crate::{accent, dialog};
 
 /// The id of the theme.
 pub const ID: &str = "glyphcraft.theme";
@@ -49,6 +49,9 @@ fn pins(look: &Look) -> Pins {
         (T::LineControlEdge, look.edge),
         (T::LineDivider, look.line),
         (T::LineFocus, look.hold),
+        // One red for what is wrong and for the button that destroys something, apart from the accent.
+        (T::StatusBadText, look.bad),
+        (T::StatusBadOnNeutral, look.bad),
         // The chosen one of several is gray, whoever draws it: the accent is for what one acts with.
         (T::StateSelected, look.chosen),
         (T::StateSelectedHover, look.chosen),
@@ -63,8 +66,9 @@ fn seeds(look: &Look) -> Seeds {
     Seeds { neutral: rgba(look.quiet), accent: rgba(look.fill), status: Status { good, warn, bad, info: rgba(look.quiet) } }
 }
 
-/// The theme, over craft's first built-in one.
-fn own() -> Option<Arc<ThemeDef>> {
+/// The theme with the accent a person chose, over craft's first built-in one.
+fn own(accent: Color32) -> Option<Arc<ThemeDef>> {
+    let [light, dark, light_high, dark_high] = accent::looks(accent);
     let mut theme = builtins().first()?.clone();
     theme.id = ThemeId::parse(ID).ok()?;
     "GlyphCraft".clone_into(&mut theme.name);
@@ -72,13 +76,13 @@ fn own() -> Option<Arc<ThemeDef>> {
     theme.based_on = None;
     theme.author = None;
     theme.description = Some("The look GlyphCraft comes with.".to_owned());
-    theme.seeds = seeds(&LIGHT);
-    let dark = seeds(&DARK);
-    let status = Status { good: Some(dark.status.good), warn: Some(dark.status.warn), bad: Some(dark.status.bad), info: Some(dark.status.info) };
+    theme.seeds = seeds(&light);
+    let night = seeds(&dark);
+    let status = Status { good: Some(night.status.good), warn: Some(night.status.warn), bad: Some(night.status.bad), info: Some(night.status.info) };
     theme.mode_seeds =
-        ModeSeeds { light: SeedOverrides::default(), dark: SeedOverrides { neutral: Some(dark.neutral), accent: Some(dark.accent), status } };
-    theme.pins = ModePins { light: pins(&LIGHT), dark: pins(&DARK) };
-    theme.high_contrast = ModePins { light: pins(&LIGHT_HIGH), dark: pins(&DARK_HIGH) };
+        ModeSeeds { light: SeedOverrides::default(), dark: SeedOverrides { neutral: Some(night.neutral), accent: Some(night.accent), status } };
+    theme.pins = ModePins { light: pins(&light), dark: pins(&dark) };
+    theme.high_contrast = ModePins { light: pins(&light_high), dark: pins(&dark_high) };
     let radius = RadiusSeed { control: Some(size::RADIUS), button: Some(size::RADIUS), surface: Some(size::RADIUS_MENU), ..RadiusSeed::default() };
     theme.shape = Some(ShapeSeed { radius: Some(radius), radius_offset: None, edge: None, knob: None, wells: None });
     theme.apps.clear();
@@ -138,10 +142,11 @@ pub fn as_window(ui: &mut Ui, rect: Rect, show: impl FnOnce(&mut Ui)) {
     crate::look::off_page(ui, |ui| in_mode(ui, rect, own, show));
 }
 
-/// Scroll bars that stand back behind the content: thin and pale beside the pointer, darker and wider under it, none
-/// otherwise.
-pub fn scroll_bars(ctx: &egui::Context) {
+/// What egui draws by itself: the words of a tip bright on its dark ground, and scroll bars that stand back behind the
+/// content, thin and pale beside the pointer, darker and wider under it, none otherwise.
+pub fn egui_style(ctx: &egui::Context) {
     ctx.all_styles_mut(|style| {
+        style.visuals.widgets.noninteractive.fg_stroke.color = DARK.ink;
         style.spacing.scroll = egui::style::ScrollStyle {
             bar_width: 7.0,
             floating_width: 3.0,
@@ -164,11 +169,14 @@ pub fn dress(mut root: RootEnv) -> RootEnv {
     // An icon that is on is one of several, as a segment is: gray. The tools say for themselves that theirs has the accent.
     root.values.set(ActiveLook::Pressed);
     root.values.set(ChoiceLook::Fill);
-    match own() {
-        Some(theme) => root.library_theme(theme),
-        None => {
-            log::error!("the app's own theme can't be made");
-            root
-        }
+    set_accent(&mut root, LIGHT.fill);
+    root
+}
+
+/// Gives the window the accent `chosen`. It makes the theme anew: call it only when the color is another one.
+pub fn set_accent(root: &mut RootEnv, chosen: Color32) {
+    match own(chosen) {
+        Some(theme) => root.set_library_theme(theme),
+        None => log::error!("the app's own theme can't be made"),
     }
 }

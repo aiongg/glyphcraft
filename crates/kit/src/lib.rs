@@ -17,6 +17,7 @@
 //! | [`skeleton`] | what a part shows until it is built |
 #![forbid(unsafe_code)]
 
+pub mod accent;
 pub mod clip;
 pub mod controls;
 pub mod cx;
