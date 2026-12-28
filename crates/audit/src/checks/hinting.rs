@@ -14,6 +14,7 @@
 use std::ops::Range;
 
 use glyphcraft_cff::BoundsPen;
+use glyphcraft_model::zones::{CloseZones, close_zones, zone_spans};
 use glyphcraft_model::{Font, Master, metric};
 use read_fonts::TableProvider;
 use read_fonts::ps::cff::CffFontRef;
@@ -42,8 +43,6 @@ const MAX_PRIVATE_DICT_BYTES: usize = 65_536;
 const MAX_GLYPH_BYTES: usize = 1 << 30;
 /// Stems recorded for one glyph (Type 2 allows 96).
 const MAX_GLYPH_STEMS: usize = 1_024;
-/// Alignment zones of one master that the source check compares pairwise.
-const MAX_MASTER_ZONES: usize = 256;
 /// Gasp ranges listed in the informational result.
 const MAX_LISTED_RANGES: usize = 64;
 
@@ -968,45 +967,25 @@ pub(crate) fn blue_values_order(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut 
 pub(crate) fn blue_zone_separation(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink) {
     with_private_dicts(ctx, sink, |d, sink| {
         let blues = d.blue_values.as_deref().unwrap_or(&[]);
-        let span = |(a, b): (f64, f64)| (a.min(b), a.max(b));
         // The first BlueValues pair is the baseline zone, a bottom zone like every OtherBlues pair.
-        let bottom: Vec<(f64, f64)> = pairs(blues).take(1).chain(pairs(d.other_blues.as_deref().unwrap_or(&[]))).map(span).collect();
-        let top: Vec<(f64, f64)> = pairs(blues).skip(1).map(span).collect();
+        let bottom = zone_spans(pairs(blues).take(1).chain(pairs(d.other_blues.as_deref().unwrap_or(&[]))));
+        let top = zone_spans(pairs(blues).skip(1));
         let need = 2.0 * d.blue_fuzz() + 1.0;
         for (side, zones) in [("bottom", &bottom), ("top", &top)] {
-            for (i, a) in zones.iter().enumerate() {
-                // The same zone twice is one zone, as for an ascender and capitals of one height.
-                for b in zones.iter().skip(i + 1).filter(|b| *b != a) {
-                    let gap = (b.0 - a.1).max(a.0 - b.1);
-                    if gap < need {
-                        sink.push(
-                            Hit::new(
-                                "zones-too-close",
-                                if gap < 0.0 {
-                                    format!("The {side} zones {} to {} and {} to {} overlap.", num(a.0), num(a.1), num(b.0), num(b.1))
-                                } else {
-                                    format!(
-                                        "The {side} zones {} to {} and {} to {} are {} {units} apart; they need at least {} (2 × BlueFuzz + 1).",
-                                        num(a.0),
-                                        num(a.1),
-                                        num(b.0),
-                                        num(b.1),
-                                        num(gap),
-                                        num(need),
-                                        units = glyphcraft_model::noun(num(gap), "unit", "units")
-                                    )
-                                },
-                            )
-                            .data("gap", gap)
-                            .data("needed", need)
-                            .place(at(
-                                ctx,
-                                "CFF ",
-                                Some(&d.field(if side == "top" { "BlueValues" } else { "OtherBlues" })),
-                            )),
-                        );
-                    }
-                }
+            for CloseZones { low: a, high: b, gap } in close_zones(zones, need) {
+                let edges = format!("{} to {} and {} to {}", num(a.0), num(a.1), num(b.0), num(b.1));
+                let message = if gap < 0.0 {
+                    format!("The {side} zones {edges} overlap.")
+                } else {
+                    format!(
+                        "The {side} zones {edges} are {} {units} apart; they need at least {} (2 × BlueFuzz + 1).",
+                        num(gap),
+                        num(need),
+                        units = glyphcraft_model::noun(num(gap), "unit", "units")
+                    )
+                };
+                let key = d.field(if side == "top" { "BlueValues" } else { "OtherBlues" });
+                sink.push(Hit::new("zones-too-close", message).data("gap", gap).data("needed", need).place(at(ctx, "CFF ", Some(&key))));
             }
         }
     });
@@ -1125,36 +1104,27 @@ pub(crate) fn zones_overlap_in_source(ctx: &SourceCtx<'_>, params: &Params<'_>, 
     let font = ctx.audit.font;
     let min_gap = params.get(&MIN_ZONE_GAP);
     for master in font.masters.iter() {
-        let mut zones: Vec<(f64, f64)> = Vec::new();
-        for z in font.alignment_zones(master).iter().filter(|z| z.pos.is_finite() && z.size.is_finite()).take(MAX_MASTER_ZONES) {
-            let span = (z.pos.min(z.pos + z.size), z.pos.max(z.pos + z.size));
-            if !zones.contains(&span) {
-                zones.push(span);
-            }
+        let zones = zone_spans(font.alignment_zones(master).iter().map(|z| (z.pos, z.pos + z.size)));
+        for CloseZones { low: a, high: b, gap } in close_zones(&zones, min_gap) {
+            let how = if gap < 0.0 { "overlap" } else { "touch or lie closer than the minimum gap" };
+            sink.push(
+                Hit::new(
+                    "zones-overlap",
+                    format!(
+                        "In master {}, the alignment zones {} to {} and {} to {} {how}.",
+                        font.master_label(master),
+                        num(a.0),
+                        num(a.1),
+                        num(b.0),
+                        num(b.1)
+                    ),
+                )
+                .data("gap", gap)
+                .place(master_at(master)),
+            );
         }
         let lines = metric_lines(font, master);
-        for (i, a) in zones.iter().enumerate() {
-            for b in zones.iter().skip(i + 1) {
-                let gap = (b.0 - a.1).max(a.0 - b.1);
-                if gap < min_gap {
-                    let how = if gap < 0.0 { "overlap" } else { "touch or lie closer than the minimum gap" };
-                    sink.push(
-                        Hit::new(
-                            "zones-overlap",
-                            format!(
-                                "In master {}, the alignment zones {} to {} and {} to {} {how}.",
-                                font.master_label(master),
-                                num(a.0),
-                                num(a.1),
-                                num(b.0),
-                                num(b.1)
-                            ),
-                        )
-                        .data("gap", gap)
-                        .place(master_at(master)),
-                    );
-                }
-            }
+        for a in &zones {
             if !lines.iter().any(|p| *p >= a.0 - 1e-9 && *p <= a.1 + 1e-9) {
                 sink.push(
                     Hit::new(
