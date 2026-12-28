@@ -262,10 +262,10 @@ impl Groups {
         painter.rect_stroke(card, size::RADIUS, look.rule(), egui::StrokeKind::Inside);
         cx.letters.paint_in(&painter, doc, first, master, card.shrink(6.0), look.ink);
         if dragged.glyphs.len() > 1 {
-            let galley = painter.layout_no_wrap(dragged.glyphs.len().to_string(), FontId::proportional(size::SMALL), look.pane);
+            let galley = painter.layout_no_wrap(dragged.glyphs.len().to_string(), FontId::proportional(size::SMALL), look.on_hold);
             let badge = Rect::from_center_size(card.right_top(), galley.size() + vec2(8.0, 4.0));
-            painter.rect_filled(badge, badge.height() / 2.0, look.hold);
-            painter.galley(badge.center() - galley.size() / 2.0, galley, look.pane);
+            painter.rect_filled(badge, badge.height() / 2.0, look.fill);
+            painter.galley(badge.center() - galley.size() / 2.0, galley, look.on_hold);
         }
     }
 }

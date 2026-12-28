@@ -45,7 +45,7 @@ impl SampleTexts {
                 let name = group.get("name").and_then(Value::as_str).unwrap_or_default();
                 let (rect, response) = list_row(ui, ("sample list", at), on, size::CONTROL);
                 response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, name));
-                words(ui, rect, name, if on { look.hold } else { look.text });
+                words(ui, rect, name, look.text);
                 if response.clicked() && !on {
                     chosen = Some(at);
                 }
@@ -95,6 +95,7 @@ impl SampleTexts {
                 let field = egui::TextEdit::multiline(draft)
                     .font(egui::FontId::proportional(size::WORDS))
                     .background_color(look.paper)
+                    .text_color(look.text)
                     .desired_width(f32::INFINITY)
                     .desired_rows(rows);
                 let field = ui.add(field);

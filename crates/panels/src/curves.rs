@@ -207,7 +207,7 @@ fn picture(ui: &mut Ui, step: u8, enabled: bool, on: bool) -> bool {
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, on, name.clone()));
     let look = Look::of(ui);
     if on {
-        ui.painter().rect_filled(rect, size::RADIUS, look.soft);
+        ui.painter().rect_filled(rect, size::RADIUS, look.chosen);
     } else if enabled && response.hovered() {
         ui.painter().rect_filled(rect, size::RADIUS, look.hover);
     }
@@ -221,8 +221,7 @@ fn picture(ui: &mut Ui, step: u8, enabled: bool, on: bool) -> bool {
     ];
     let colour = match (enabled, on) {
         (false, _) => look.edge,
-        (true, true) => look.hold,
-        (true, false) => look.text,
+        (true, _) => look.text,
     };
     ui.painter().add(CubicBezierShape::from_points_stroke(points, false, Color32::TRANSPARENT, Stroke::new(1.5, colour)));
     let clicked = enabled && response.clicked() && fresh(ui);

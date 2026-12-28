@@ -111,7 +111,7 @@ pub(crate) fn names(ui: &Ui, open: &Open<'_>, selection: &Selection) {
         if !(corner.x.is_finite() && corner.y.is_finite()) {
             continue;
         }
-        let color = if chosen { look.hold } else { look.text };
+        let color = if chosen { look.hand } else { look.text };
         let galley = painter.layout_no_wrap(own.glyph.chars().take(60).collect(), FontId::proportional(size::SMALL), color);
         // Above the handles of the box around it, and in sight while the shape is.
         let place = Align2::RIGHT_BOTTOM.anchor_size(corner - vec2(0.0, 12.0), galley.size());
@@ -178,7 +178,7 @@ pub(crate) fn outlines(painter: &Painter, open: &Open<'_>, selection: &Selection
 fn component(painter: &Painter, open: &Open<'_>, own: &Component, how: State, chosen: bool) {
     let look = &open.page.look;
     let color = match how {
-        _ if chosen => look.hold,
+        _ if chosen => look.hand,
         State::Aligned | State::Shiftable => look.good,
         State::Manual => look.quiet,
         State::Placeholder(Placeholder::Empty) => look.dot,
@@ -237,12 +237,12 @@ pub(crate) fn anchors(ui: &Ui, open: &Open<'_>, selection: &Selection) {
     let mut taken: Vec<Rect> = seen.iter().map(|(_, at)| Rect::from_center_size(*at, Vec2::splat(2.0 * half))).collect();
     for (anchor, at) in seen {
         let chosen = selection.anchors.contains(&anchor.name);
-        let (inside, edge) = if chosen { (look.hold, look.hold) } else { (look.paper, red) };
+        let (inside, edge) = if chosen { (look.hand, look.hand) } else { (look.paper, red) };
         let corners = [vec2(0.0, -half), vec2(half, 0.0), vec2(0.0, half), vec2(-half, 0.0)].map(|by| at + by);
         painter.add(Shape::convex_polygon(corners.to_vec(), inside, Stroke::new(1.5, edge)));
         if !open.small || chosen || pointer.is_some_and(|pointer| pointer.distance(at) < NEAR) {
             let name: String = anchor.name.chars().take(60).collect();
-            let color = if chosen { look.hold } else { look.quiet };
+            let color = if chosen { look.hand } else { look.quiet };
             let galley = painter.layout_no_wrap(name, FontId::proportional(size::SMALL), color);
             let away = half + gap::XS;
             let places = [

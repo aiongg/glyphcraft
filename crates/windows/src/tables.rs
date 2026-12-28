@@ -73,7 +73,7 @@ impl Part for Tables {
                         let chosen = tag == self.table;
                         let (rect, response) = list_row(ui, ("table", tag), chosen, size::CONTROL);
                         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, chosen, tag));
-                        words(ui, rect, tag, if chosen { look.hold } else { look.text });
+                        words(ui, rect, tag, look.text);
                         let bytes = if length < 1024 { format!("{length} B") } else { format!("{} KB", length / 1024) };
                         words_in(
                             ui,

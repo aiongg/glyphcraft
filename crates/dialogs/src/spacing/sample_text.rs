@@ -272,7 +272,7 @@ impl SampleText {
                 let (rect, response) = list_row(ui, ("list", at), chosen, size::CONTROL);
                 response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, chosen, name));
                 let look = Look::of(ui);
-                words(ui, rect, name, if chosen { look.hold } else { look.text });
+                words(ui, rect, name, look.text);
                 if response.clicked() && !chosen {
                     taken = Some(at);
                 }
@@ -313,7 +313,7 @@ impl SampleText {
                 let (rect, response) = list_row(ui, ("text", at), chosen, size::CONTROL);
                 response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, chosen, text));
                 let look = Look::of(ui);
-                words(ui, rect, &text.replace("\\n", "   "), if chosen { look.hold } else { look.text });
+                words(ui, rect, &text.replace("\\n", "   "), look.text);
                 if response.clicked() {
                     taken = Some(at);
                 }

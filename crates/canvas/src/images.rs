@@ -183,10 +183,10 @@ fn corners(open: &Open<'_>, geom: &ImageGeom) -> Option<[Pos2; 4]> {
 fn frame(ui: &Ui, open: &Open<'_>, geom: &ImageGeom) {
     let Some(corners) = corners(open, geom) else { return };
     let look = &open.page.look;
-    ui.painter().add(Shape::closed_line(corners.to_vec(), Stroke::new(1.0, look.hold)));
+    ui.painter().add(Shape::closed_line(corners.to_vec(), Stroke::new(1.0, look.hand)));
     for (_, knob) in geom.knobs() {
         let square = Rect::from_center_size(open.at(knob.x, knob.y), Vec2::splat(2.0 * KNOB));
-        ui.painter().rect(square, 0.0, look.paper, Stroke::new(1.0, look.hold), StrokeKind::Middle);
+        ui.painter().rect(square, 0.0, look.paper, Stroke::new(1.0, look.hand), StrokeKind::Middle);
     }
 }
 

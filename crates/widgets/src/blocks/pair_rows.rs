@@ -170,7 +170,7 @@ impl<'a> PairRows<'a> {
                     }
                 });
                 if has && at == hand {
-                    ui.painter().rect_filled(place, size::RADIUS, Look::of(ui).soft);
+                    ui.painter().rect_filled(place, size::RADIUS, Look::of(ui).chosen);
                 } else if ticked.is_some() && response.hovered() {
                     ui.painter().rect_filled(place, size::RADIUS, Look::of(ui).hover);
                 }

@@ -361,7 +361,7 @@ impl Part for Canvas {
             measure::paint(&inner, &page, &self.measured, &self.hand.borrow().overlays);
         }
         if let Some(frame) = input::zoom_frame(ui, &page).filter(|_| response.dragged() && !self.pans) {
-            inner.painter().rect(frame, 0.0, page.look.hold.gamma_multiply(0.08), egui::Stroke::new(1.0, page.look.hold), egui::StrokeKind::Middle);
+            inner.painter().rect(frame, 0.0, page.look.hand.gamma_multiply(0.08), egui::Stroke::new(1.0, page.look.hand), egui::StrokeKind::Middle);
         }
         if self.taken.replace(ui.ctx().cumulative_pass_nr()) != Some(ui.ctx().cumulative_pass_nr()) {
             drop::take(ui, &page);

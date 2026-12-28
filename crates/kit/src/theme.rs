@@ -6,6 +6,8 @@ use std::sync::{Arc, LazyLock};
 use craft::theme::{
     AppSizes, ColorToken, Mode, ModePins, ModeSeeds, Pins, RadiusSeed, Rgba, SeedOverrides, Seeds, ShapeSeed, Status, ThemeDef, ThemeId, builtins,
 };
+use craft::ui::buttons::ActiveLook;
+use craft::ui::choice::ChoiceLook;
 use craft::ui::contract::{ShowContainer as _, ThemeScope};
 use craft::ui::layout_components::Stack;
 use craft::ui::runtime::env::RootEnv;
@@ -41,21 +43,24 @@ fn pins(look: &Look) -> Pins {
         (T::TextMuted, look.quiet),
         (T::AccentIndicator, look.hold),
         (T::AccentText, look.hold),
+        (T::AccentFill, look.fill),
+        (T::TextOnAccentFill, look.on_hold),
         (T::AccentSoft, look.soft),
         (T::LineControlEdge, look.edge),
         (T::LineDivider, look.line),
         (T::LineFocus, look.hold),
-        // What is chosen among words and rows is pale blue with blue words, as among icons.
-        (T::StateSelected, look.soft),
-        (T::StateSelectedHover, look.soft),
-        (T::TextOnSelected, look.hold),
+        // The chosen one of several is gray, whoever draws it: the accent is for what one acts with.
+        (T::StateSelected, look.chosen),
+        (T::StateSelectedHover, look.chosen),
+        (T::StatePressed, look.chosen),
+        (T::TextOnSelected, look.text),
     ];
     Pins::from_iter(pinned.map(|(token, color)| (token, rgba(color))))
 }
 
 fn seeds(look: &Look) -> Seeds {
     let [warn, bad, good] = look.marks.map(rgba);
-    Seeds { neutral: rgba(look.quiet), accent: rgba(look.hold), status: Status { good, warn, bad, info: rgba(look.hold) } }
+    Seeds { neutral: rgba(look.quiet), accent: rgba(look.fill), status: Status { good, warn, bad, info: rgba(look.quiet) } }
 }
 
 /// The theme, over craft's first built-in one.
@@ -156,6 +161,9 @@ pub fn dress(mut root: RootEnv) -> RootEnv {
     root.values.set(NumberLook::Inline);
     // Cancel, then the action, on every system.
     root.values.set(DialogFooterLook::End);
+    // An icon that is on is one of several, as a segment is: gray. The tools say for themselves that theirs has the accent.
+    root.values.set(ActiveLook::Pressed);
+    root.values.set(ChoiceLook::Fill);
     match own() {
         Some(theme) => root.library_theme(theme),
         None => {

@@ -145,7 +145,7 @@ impl<'a> Gathered<'a> {
                 let response = ui.interact(place, id.with(at), Sense::CLICK);
                 response.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, set.on, set.letters.join(" ")));
                 if has && at == hand {
-                    ui.painter().rect_filled(place, size::RADIUS, look.soft);
+                    ui.painter().rect_filled(place, size::RADIUS, look.chosen);
                 } else if response.hovered() {
                     ui.painter().rect_filled(place, size::RADIUS, look.hover);
                 }

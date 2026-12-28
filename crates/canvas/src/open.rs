@@ -206,7 +206,7 @@ fn gradients(painter: &egui::Painter, open: &Open<'_>, selection: &Selection) {
             painter.line_segment([start, finish], Stroke::new(1.0, look.text));
         }
         if seen(at) {
-            painter.circle(at, if open.small { STOP.0 } else { STOP.1 }, look.paper, Stroke::new(1.5, look.hold));
+            painter.circle(at, if open.small { STOP.0 } else { STOP.1 }, look.paper, Stroke::new(1.5, look.hand));
         }
     }
 }

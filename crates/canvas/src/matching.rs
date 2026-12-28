@@ -77,7 +77,7 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, asked: &Asked) {
     for (link, chosen) in links {
         let ends: Vec<Pos2> = list(link, "ends").iter().filter_map(|end| at(pair(end.get("at"))?)).collect();
         let anchor = link.get("kind").and_then(Value::as_str) == Some("anchor");
-        let line = Stroke::new(1.0, if chosen { look.hold } else { look.dot });
+        let line = Stroke::new(1.0, if chosen { look.hand } else { look.dot });
         if anchor {
             painter.extend(Shape::dashed_line(&ends, line, 4.0, 3.0));
         } else {
@@ -96,8 +96,8 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, asked: &Asked) {
         let slot = shape.get("slot").and_then(Value::as_u64).unwrap_or(0).saturating_add(1);
         if let Some(at) = pair(shape.get("label")).and_then(at) {
             let at = at - vec2(gap::M, gap::M);
-            painter.circle_filled(at, 8.0, look.hold);
-            painter.text(at, Align2::CENTER_CENTER, slot, small.clone(), look.on_hold);
+            painter.circle_filled(at, 8.0, look.hand);
+            painter.text(at, Align2::CENTER_CENTER, slot, small.clone(), look.paper);
         }
     }
 }

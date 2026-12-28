@@ -355,7 +355,7 @@ impl Sheet {
         let Some(first) = marks.first() else { return };
         if is_chosen(self) {
             let whole = Rect::from_min_max(from, pos2(from.x + width, ui.min_rect().bottom())).expand2(vec2(gap::XS, 0.0));
-            ui.painter().set(ground, egui::Shape::rect_filled(whole, size::RADIUS, Look::of(ui).soft));
+            ui.painter().set(ground, egui::Shape::rect_filled(whole, size::RADIUS, Look::of(ui).chosen));
         }
         if name.is_none() && !ui.input(|input| input.modifiers.command) {
             return;

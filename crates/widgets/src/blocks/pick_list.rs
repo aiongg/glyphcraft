@@ -463,7 +463,7 @@ impl PickList {
                     WidgetInfo::selected(role, !entry.fixed, on, format!("{} {said}", entry.name))
                 });
                 if self.now == Some(at) && (keys.ring || !self.by_keys) {
-                    ui.painter().rect_filled(rect, size::RADIUS, look.soft);
+                    ui.painter().rect_filled(rect, size::RADIUS, look.chosen);
                 } else if response.hovered() {
                     ui.painter().rect_filled(rect, size::RADIUS, look.hover);
                 }
@@ -557,7 +557,7 @@ pub(super) fn tick(ui: &Ui, place: Rect, on: bool, fixed: bool) {
         ui.painter().rect_stroke(place, gap::XS, Stroke::new(1.0, look.quiet), StrokeKind::Inside);
         return;
     }
-    let ground = if fixed { look.pale } else { look.hold };
+    let ground = if fixed { look.pale } else { look.fill };
     ui.painter().rect_filled(place, gap::XS, ground);
     icons::paint(ui.painter(), place.center(), "check", TICK, look.on_hold);
 }

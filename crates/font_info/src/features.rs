@@ -480,7 +480,7 @@ impl Features {
                 }
             } else {
                 let shown = if entry.name.is_empty() { NAMELESS } else { &entry.name };
-                words(ui, name, shown, if entry.disabled || entry.name.is_empty() { look.quiet } else { look.text });
+                words(ui, name, shown, if (entry.disabled || entry.name.is_empty()) && !chosen { look.quiet } else { look.text });
                 if let Some(known) = registry::lookup(&entry.name).filter(|_| kind == Kind::Feature) {
                     let rest = Rect::from_min_max(pos2(name.left() + TAG, name.top()), name.max);
                     words_in(ui, rest, known.name, FontId::proportional(size::SMALL), look.quiet, egui::Align2::LEFT_CENTER);

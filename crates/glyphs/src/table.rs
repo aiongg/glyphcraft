@@ -326,7 +326,7 @@ impl Glyphs {
         let response = ui.interact(rect, ui.scope_id().with(name), Sense::click());
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, chosen, name));
         if chosen {
-            ui.painter().rect_filled(rect, 0.0, look.soft);
+            ui.painter().rect_filled(rect, 0.0, look.chosen);
         } else if response.hovered() {
             ui.painter().rect_filled(rect, 0.0, look.hover);
         }

@@ -61,10 +61,17 @@ pub struct Look {
     pub hover: Color32,
     /// The quiet ground of what stands apart in a list or a row: a card, the track of segments.
     pub band: Color32,
-    /// What is chosen: the accent for its words and icon, what lies behind it (`soft`), and words on the accent itself.
+    /// The accent, for what one acts with: the chosen tool, main buttons, check boxes, links, focus and the letters one
+    /// selected. `hold` for words, icons and lines, `soft` for the ground behind them, `fill` for a ground under `on_hold`.
+    /// The theme alone says it ([`Look::from_tokens`]).
     pub hold: Color32,
     pub soft: Color32,
+    pub fill: Color32,
     pub on_hold: Color32,
+    /// The ground of the chosen row, page or option. Its words are `text`: in the dark the accent is hard to read on it.
+    pub chosen: Color32,
+    /// What is chosen, measured or dragged in the drawing. No accent: it stays apart from the red of what is wrong there.
+    pub hand: Color32,
     /// Guide lines on the paper.
     pub hair: Color32,
     /// The lines of the heights behind letters.
@@ -125,9 +132,12 @@ pub const LIGHT: Look = Look {
     edge: rgb(0xd3d7db),
     hover: rgb(0xe4e7ea),
     band: rgb(0xeceef0),
-    hold: rgb(0x1a5fd6),
-    soft: rgb(0xdbe7fc),
+    hold: rgb(0x6e2541),
+    soft: rgb(0xf0e0e6),
+    fill: rgb(0x6e2541),
     on_hold: rgb(0xffffff),
+    chosen: rgb(0xdfe2e6),
+    hand: rgb(0x1a5fd6),
     hair: rgb(0xe9ebed),
     level: rgb(0xcfd3d7),
     pale: rgb(0xa3aab1),
@@ -172,9 +182,12 @@ pub const DARK: Look = Look {
     edge: rgb(0x43484e),
     hover: rgb(0x303438),
     band: rgb(0x2d3033),
-    hold: rgb(0x6ea3ff),
-    soft: rgb(0x223555),
-    on_hold: rgb(0x0d1a30),
+    hold: rgb(0xe08ba6),
+    soft: rgb(0x4a2634),
+    fill: rgb(0x94405f),
+    on_hold: rgb(0xffffff),
+    chosen: rgb(0x383c41),
+    hand: rgb(0x6ea3ff),
     hair: rgb(0x2a2d30),
     level: rgb(0x41464b),
     pale: rgb(0x687078),
@@ -202,7 +215,8 @@ pub const LIGHT_HIGH: Look = Look {
     line: rgb(0x8a9097),
     split: rgb(0x6d747c),
     edge: rgb(0x5a6067),
-    hold: rgb(0x0b47a8),
+    chosen: rgb(0xcfd3d8),
+    hand: rgb(0x0b47a8),
     pale: rgb(0x6d747c),
     between: rgb(0x4a5057),
     dot: rgb(0x5a6067),
@@ -217,7 +231,10 @@ pub const DARK_HIGH: Look = Look {
     line: rgb(0x858c94),
     split: rgb(0x9aa1a9),
     edge: rgb(0x9aa1a9),
-    hold: rgb(0x9cc0ff),
+    hold: rgb(0xf0b3c6),
+    fill: rgb(0x843753),
+    chosen: rgb(0x454a50),
+    hand: rgb(0x9cc0ff),
     pale: rgb(0x9aa1a9),
     between: rgb(0xc5cad0),
     dot: rgb(0xb9bfc6),
@@ -261,9 +278,11 @@ impl Look {
     fn from_tokens(tokens: &Tokens) -> Look {
         let pane = tokens.color(T::SurfacePanel).with_alpha(u8::MAX);
         let on_pane = |token: T| color(over(tokens.color(token), pane));
+        let (hold, soft) = (on_pane(T::AccentText), on_pane(T::AccentSoft));
+        let (fill, on_hold) = (on_pane(T::AccentFill), on_pane(T::TextOnAccentFill));
         for own in [LIGHT, DARK, LIGHT_HIGH, DARK_HIGH] {
             if (color(pane), on_pane(T::TextNormal), on_pane(T::TextMuted)) == (own.pane, own.text, own.quiet) {
-                return own;
+                return Look { hold, soft, fill, on_hold, ..own };
             }
         }
         let [r, g, b, _] = pane.0;
@@ -280,9 +299,11 @@ impl Look {
             edge: on_pane(T::LineControlEdge),
             hover: on_pane(T::StateHover),
             band: on_pane(T::StateHover),
-            hold: on_pane(T::AccentIndicator),
-            soft: on_pane(T::AccentSoft),
-            on_hold: on_pane(T::TextOnAccentIndicator),
+            hold,
+            soft,
+            fill,
+            on_hold,
+            chosen: on_pane(T::StateSelected),
             bad: on_pane(T::StatusBadSolid),
             warn: on_pane(T::StatusWarnSolid),
             good: on_pane(T::StatusGoodSolid),

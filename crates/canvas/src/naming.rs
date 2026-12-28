@@ -117,7 +117,7 @@ pub(crate) fn show(ui: &mut Ui, page: &Page<'_>, held: &Held) -> bool {
             let response = ui.interact(rect, ui.scope_id().with(("name", *name)), Sense::click_and_drag());
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, *name));
             if naming.row == Some(index) || response.hovered() {
-                ui.painter().rect_filled(rect, 4.0, look.soft);
+                ui.painter().rect_filled(rect, 4.0, look.hover);
             }
             let font = |points| FontId::proportional(points);
             ui.painter().text(rect.left_center() + vec2(gap::S / 2.0, 0.0), Align2::LEFT_CENTER, *name, font(size::WORDS), look.text);

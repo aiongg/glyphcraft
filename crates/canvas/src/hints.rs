@@ -55,7 +55,7 @@ pub(crate) fn bands(painter: &Painter, open: &Open<'_>, marks: &HintMarks, chose
             Rect::from_x_y_ranges(a.min(b)..=a.max(b), room.y_range())
         };
         if band.is_finite() {
-            let color = if chosen.contains(&hint.index) { look.hold.gamma_multiply(0.22) } else { look.quiet.gamma_multiply(0.22) };
+            let color = if chosen.contains(&hint.index) { look.hand.gamma_multiply(0.22) } else { look.quiet.gamma_multiply(0.22) };
             painter.rect_filled(band, 0.0, color);
         }
     }
@@ -86,9 +86,9 @@ pub(crate) fn labels(ui: &egui::Ui, open: &Open<'_>, marks: &HintMarks, chosen: 
             continue;
         }
         let on = chosen.contains(&hint.index);
-        let (ground, ink) = if on { (look.hold, look.on_hold) } else { (look.pane, look.text) };
+        let (ground, ink) = if on { (look.hand, look.paper) } else { (look.pane, look.text) };
         let rim = match (on, hint.warnings.is_empty()) {
-            (true, _) => look.hold,
+            (true, _) => look.hand,
             (false, true) => look.line,
             (false, false) => look.bad,
         };
@@ -107,8 +107,8 @@ pub(crate) fn labels(ui: &egui::Ui, open: &Open<'_>, marks: &HintMarks, chosen: 
         // The two ends: a filled one follows a node.
         for (end, linked) in [(End::Origin, hint.origin_node.is_some()), (End::Target, hint.target_node.is_some())] {
             if let Some(at) = marks.marker(&view, hint, end).map(on_screen).filter(|at| open.page.room.contains(*at)) {
-                let line = Stroke::new(1.0, look.hold);
-                painter.circle(at, 3.0, if linked { look.hold } else { look.paper }, line);
+                let line = Stroke::new(1.0, look.hand);
+                painter.circle(at, 3.0, if linked { look.hand } else { look.paper }, line);
             }
         }
     }

@@ -85,7 +85,7 @@ fn numbers(ui: &Ui, open: &Open<'_>, answer: &Answer, along: Vec2, end: Option<(
     let crossings: Vec<Pos2> = list("crossings").iter().filter_map(|at| Some(open.at(number(at, "x")?, number(at, "y")?))).collect();
     let (painter, look) = (ui.painter(), &open.page.look);
     for at in &crossings {
-        painter.circle_filled(*at, 2.5, look.hold);
+        painter.circle_filled(*at, 2.5, look.hand);
     }
     let mut taken: Vec<Rect> = Vec::new();
     let mut write = |at: Pos2, words: String, strong: bool, aside: Vec2| {

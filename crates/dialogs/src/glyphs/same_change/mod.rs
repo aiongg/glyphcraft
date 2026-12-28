@@ -95,7 +95,7 @@ impl SameChange {
         let response = ui.interact(rect, ui.scope_id().with(&other.name), sense);
         let inner = rect.shrink(2.0);
         if ticked {
-            ui.painter().rect_filled(inner, size::RADIUS, look.soft);
+            ui.painter().rect_filled(inner, size::RADIUS, look.chosen);
         } else if response.hovered() {
             ui.painter().rect_filled(inner, size::RADIUS, look.hover);
         }
