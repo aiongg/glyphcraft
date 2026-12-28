@@ -122,37 +122,46 @@ rows = [
 [[group.f]]
 id = "20.1.6"
 name = "Layers"
-what = "The masters, and the shapes and parts in the letter."
+what = "What the letter is made of and which drawings of it there are, in one tree."
 how = "At the right from the start, below Properties. *Window › Layers*."
 when = "v1"
-ref = "Glyphs"
-serves = ["4.1.1", "4.1.3", "4.1.4", "9.2.5", "9.2.6", "16.1.2"]
+ref = "DesignCraft"
+serves = ["4.1.1", "4.1.2", "4.1.3", "4.1.4", "9.2.5", "9.2.6", "16.1.2"]
 details = [
-  "**Nothing selected:** The masters and the shapes of the letter you work in. Without a letter: the masters only.",
+  "**Nothing selected:** The tree of the letter you work in. Without a letter: the masters only.",
+  "Open at first is the drawing you work in. The panel remembers for each letter what you open.",
+  "Each row has an eye and a lock at the left, a small picture, its name, and signs at the right.",
+  "What is never in the exported font is tinted, with its name in italics: the background, the versions and all in them.",
 ]
 rows = [
-  { heading = "Masters", serves = ["9.2.1"] },
-  { label = "Master", serves = ["9.2.1", "4.1.3"], note = "a row each, with an eye to show it behind the letter; click to see the letter in it" },
-  { label = "Color", level = 1, serves = ["16.1.2", "16.1.3"], note = "the color drawing of this master" },
-  { label = "Drawing between masters", level = 1, serves = ["9.2.5"], note = "named by its number, such as `{500}`; double-click to change it" },
-  { label = "Switch Shape drawing", level = 1, serves = ["9.2.6"], note = "named by its range, such as `[600‹wg]`; double-click to change it" },
-  { label = "Version", level = 1, serves = ["4.1.1", "4.1.2"], note = "named by date and time; double-click to rename" },
-  { label = "Component axis", level = 1, serves = ["5.2.5"], note = "in a component: name and range, 0 to 100 at first" },
-  { heading = "Shapes in the letter", serves = ["4.1.4"] },
-  { label = "Shape, component, corner component, cap component, brush", serves = ["4.1.4", "5.3.1", "2.1.3"], note = "a row each; drag to reorder; a mask cuts what is below it" },
-  { label = "Hide", serves = ["4.1.4"], note = "on each row" },
-  { label = "Lock", serves = ["4.1.4", "1.3.8"], note = "on each row" },
+  { label = "Alternate Shape A, B …", serves = ["9.2.6"], note = "only when there is more than one; the range at the right, such as Weight 700+; double-click to change it" },
+  { label = "Master", level = 1, serves = ["9.2.1", "4.1.3"], note = "in bold, in the order of the font; click to work in it; the eye shows it behind the letter" },
+  { label = "Path, component, mask", level = 2, serves = ["4.1.4", "5.3.1"], note = "the front one on top; drag to reorder; a mask cuts what is below it" },
+  { label = "Corner component, cap component, segment component, brush", level = 3, serves = ["4.1.4", "2.1.3"], note = "inside its path" },
+  { label = "Anchors", level = 2, serves = ["5.1.3"], note = "one row with their number, closed at first" },
+  { label = "Color", level = 2, serves = ["16.1.2", "16.1.3"], note = "the color drawing of this master, with its own shapes" },
+  { label = "Axis drawing", level = 2, serves = ["5.2.5"], note = "in a component with axes of its own, such as Width 100" },
+  { label = "Background", level = 2, serves = ["4.2.1"], note = "with the scratch paper sign; click to draw in it" },
+  { label = "Versions", level = 2, serves = ["4.1.1", "4.1.2"], note = "one row with their number, closed at first; the newest first; double-click a name to rename; drag one onto its master to use it" },
+  { label = "Drawing between masters", level = 1, serves = ["9.2.5"], note = "in its place between them, such as Weight 600; double-click to change it" },
+  { label = "Component axis", serves = ["5.2.5"], note = "in a component: name and range, 0 to 100 at first" },
+  { label = "Hide", serves = ["4.1.4"], note = "the eye; drag down the column for several, with ⌥ all the others" },
+  { label = "Lock", serves = ["4.1.4", "1.3.8"], note = "in the same way; on a drawing it locks all its shapes" },
+  { label = "Selection", serves = ["4.1.4"], note = "the square at the right; drag it to another drawing to move the shapes there, with ⌥ to copy them" },
+  { label = "Warning", serves = ["9.2.3"], note = "a triangle on a shape that doesn’t match the other masters; the reason stands at the foot while its row is selected" },
   { heading = "Foot" },
-  { label = "Keep Version", serves = ["4.1.1"], note = "clock with a plus; with ⌥ in every master" },
-  { label = "+", serves = ["9.2.5", "9.2.6", "16.1.2", "5.2.5"] },
+  { label = "Filter", serves = ["4.1.4"], note = "Shapes, Anchors, Background and Versions; Only This Master; Hide Empty Layers" },
+  { label = "Keep Version", serves = ["4.1.1"], note = "the clock; with ⌥ in every master" },
+  { label = "+", serves = ["4.2.1", "9.2.5", "9.2.6", "16.1.2", "5.2.5"] },
+  { label = "Background", level = 1, serves = ["4.2.1"] },
   { label = "Color", level = 1, serves = ["16.1.2"] },
   { label = "Bitmap", level = 1, serves = ["16.1.5"], when = "later" },
   { label = "SVG", level = 1, serves = ["16.1.6"], when = "later" },
   { line = true, level = 1 },
-  { label = "Between Masters", level = 1, serves = ["9.2.5"], note = "a new row with its number to type, one for each axis" },
-  { label = "Switch Shape", level = 1, serves = ["9.2.6"], note = "a new row with its range to type; one end may stay empty" },
-  { label = "Add Axis", level = 1, serves = ["5.2.5"], note = "in a component: a new row with name and range" },
-  { label = "−", serves = ["4.1.1", "5.2.5", "9.2.5", "9.2.6"], note = "deletes the row" },
+  { label = "Between Masters", level = 1, serves = ["9.2.5"], note = "its number is typed at the foot, one for each axis" },
+  { label = "Alternate Shape", level = 1, serves = ["9.2.6"], note = "its range is typed at the foot; one end may stay empty" },
+  { label = "Add Axis", level = 1, serves = ["5.2.5"], note = "in a component: its name and range" },
+  { label = "−", serves = ["4.1.1", "4.1.4", "5.2.5", "9.2.5", "9.2.6"], note = "deletes the row or what is selected; Undo brings it back" },
 ]
 
 [[group.f]]

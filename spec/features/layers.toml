@@ -10,18 +10,20 @@ title = "Versions"
 id = "4.1.1"
 name = "Keep version"
 what = "Save the drawing before a big change."
-how = ["*Layers* › clock with plus", "Rename: double-click the name"]
+how = ["*Layers* › clock at the foot", "Rename: double-click the name"]
 when = "v1"
 ref = "Glyphs"
 details = [
   "A copy of the drawing you see, with width and anchors, for this master.",
-  "Named with date and time. It stands under its master in *Layers*.",
+  "Named *Version 1*, *Version 2* and so on, counted for each master.",
+  "The versions of a master stand in one row, *Versions*, with their number: the newest first.",
+  "Tinted and in italics, like all that is never in the exported font.",
   "Click it to look or draw in it. A bar over the canvas names the version you are in. *(ours)*",
   "With ⌥: a version in every master.",
   "For many letters: select them in the Glyphs view first.",
   "Saved in the font file, never in the exported font.",
   "The minus button deletes it without asking. Undo brings it back.",
-  "A version can become a drawing between masters, a switch shape or a color drawing: right-click its row › *Kind*.",
+  "A version can become a drawing between masters, an alternate shape or a color drawing: right-click its row › *Kind*.",
 ]
 
 [[group.f]]
@@ -56,17 +58,21 @@ details = [
 [[group.f]]
 id = "4.1.4"
 name = "Reorder shapes"
-what = "Shapes, components and corner components are rows in the panel."
+what = "Shapes, components and what sits on a path are rows in the panel."
 how = "*Layers* › drag a row"
 when = "v1"
 ref = "DesignCraft"
 fix = "Glyphs lists shapes in a separate sidebar."
 details = [
-  "A click on a row selects the shape.",
+  "The front shape is on top. A small picture shows it in ink and the rest of the letter pale.",
+  "Corner, cap and segment components and brushes stand inside their path.",
+  "A click on a row selects the shape. ⌘ adds one more, ⇧ all up to it. A selected shape has a square at the right.",
+  "A shape selected on the canvas opens the panel at its row.",
+  "Drag a row, or the square, to another drawing to move the shapes there. With ⌥: copy them.",
   "A mask cuts only what is listed below it.",
-  "Each row can be hidden or locked.",
-  "The order counts for the master you see. With ⌥: all masters.",
-  "Masters must have the same order. A message at the letter names a difference.",
+  "Each row can be hidden or locked. Drag down the column for several. With ⌥: all the others.",
+  "The order counts for the drawing you see.",
+  "A shape that doesn’t match the other masters has a warning triangle; the foot says why while its row is selected.",
 ]
 
 [[group.f]]

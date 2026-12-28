@@ -85,6 +85,11 @@ pub struct Look {
     /// The marks a letter can carry: yellow, red, green; then blue and purple.
     pub marks: [Color32; 3],
     pub tints: [Color32; 2],
+    /// Marks what is never in the exported font, such as backgrounds and versions: its words and signs, and pale as its ground
+    /// ([`Look::apart_ground`]).
+    pub apart: Color32,
+    /// The sign of a component.
+    pub component: Color32,
 }
 
 const fn rgb(hex: u32) -> Color32 {
@@ -133,6 +138,8 @@ pub const LIGHT: Look = Look {
     unsaved: rgb(0xe0a21b),
     marks: [rgb(0xe0a21b), rgb(0xd4483b), rgb(0x2f9e6b)],
     tints: [rgb(0x4a86e8), rgb(0x9a62c9)],
+    apart: rgb(0x5d5670),
+    component: rgb(0x0a7849),
 };
 
 /// The app's own theme, dark.
@@ -177,6 +184,8 @@ pub const DARK: Look = Look {
     unsaved: rgb(0xe0a21b),
     marks: [rgb(0xe0a21b), rgb(0xe5685c), rgb(0x45b883)],
     tints: [rgb(0x4a86e8), rgb(0x9a62c9)],
+    apart: rgb(0xb9aedb),
+    component: rgb(0x5cc794),
 };
 
 /// [`LIGHT`] for people who asked for more contrast: words nearly black, lines and edges that stand out.
@@ -257,6 +266,11 @@ impl Look {
             good: on_pane(T::StatusGoodSolid),
             ..if dark { DARK } else { LIGHT }
         }
+    }
+
+    /// The ground of what is never in the exported font.
+    pub fn apart_ground(&self) -> Color32 {
+        self.apart.gamma_multiply(0.11)
     }
 
     /// A line between two parts of the window.

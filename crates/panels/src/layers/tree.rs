@@ -1,0 +1,496 @@
+//! What the rows of Layers stand for: one tree of the letter's shape sets, masters and drawings with what is in them.
+
+use std::collections::HashMap;
+
+use glyphcraft_kit::controls::Face;
+use glyphcraft_kit::engine::cmd::layers_rows::{ColorEntry, LayerRow};
+use glyphcraft_kit::engine::model::attach::{hint_origin, is_attachment, is_brush, is_cap, is_segment};
+use glyphcraft_kit::engine::model::corner::is_corner;
+use glyphcraft_kit::engine::model::{Hint, Image, Layer, LayerSide, Shape};
+
+use super::Here;
+
+/// The most shapes of one drawing that get a row: a traced letter can have thousands.
+const MOST: usize = 500;
+
+/// One side of a drawing.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(super) struct Place {
+    /// The id of the layer.
+    pub layer: String,
+    pub background: bool,
+}
+
+impl Place {
+    pub fn front(layer: &str) -> Place {
+        Place { layer: layer.to_owned(), background: false }
+    }
+
+    pub fn side(&self) -> LayerSide {
+        if self.background { LayerSide::Background } else { LayerSide::Foreground }
+    }
+}
+
+/// Names a row for as long as the letter has what it stands for.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(super) enum Key {
+    /// A shape of its own for some weights, by its range; the normal one has none.
+    Set(String),
+    /// A master, or a drawing: by its layer's id, which is the master's id for a master.
+    Layer(String),
+    Background(String),
+    /// The versions of a master.
+    Versions(String),
+    Anchors(Place),
+    Anchor(Place, String),
+    /// A shape by its place in the drawing.
+    Shape(Place, usize),
+    /// A corner component, cap component, segment component or brush by its place among the hints.
+    Attached(Place, usize),
+    /// The picture placed in a drawing.
+    Picture(Place),
+    /// An axis of a glyph that is used as a component.
+    Axis(String),
+}
+
+/// What a drawing below a master is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Sort {
+    /// The drawing of a master in an alternate shape.
+    Alternate,
+    Between,
+    Color,
+    Axis,
+    Version,
+}
+
+#[derive(Clone)]
+pub(super) enum What<'a> {
+    Set(Vec<&'a Layer>),
+    /// `None` where the letter has no drawing for the master.
+    Master(&'a str, Option<&'a Layer>),
+    Drawing(&'a Layer, Sort),
+    Background(&'a Layer),
+    Versions,
+    Anchors,
+    Anchor,
+    Shape(&'a Shape),
+    Attached(&'a Hint),
+    Picture(&'a Image),
+    Axis,
+}
+
+pub(super) struct Line<'a> {
+    pub key: Key,
+    pub what: What<'a>,
+    pub depth: u8,
+    /// `None` for a row that has nothing inside.
+    pub open: Option<bool>,
+    /// Never in the exported font, like all that is in it.
+    pub apart: bool,
+    pub text: String,
+    pub face: Face,
+    /// What stands small at the right: a number or a range.
+    pub note: String,
+}
+
+impl Line<'_> {
+    /// The drawing the row stands for or lies in.
+    pub fn place(&self) -> Option<Place> {
+        match (&self.key, &self.what) {
+            (Key::Layer(_), What::Master(_, None)) => None,
+            (Key::Layer(layer), _) => Some(Place::front(layer)),
+            (Key::Background(layer), _) => Some(Place { layer: layer.clone(), background: true }),
+            (Key::Anchors(place) | Key::Anchor(place, _) | Key::Shape(place, _) | Key::Attached(place, _) | Key::Picture(place), _) => {
+                Some(place.clone())
+            }
+            (Key::Set(_) | Key::Versions(_) | Key::Axis(_), _) => None,
+        }
+    }
+}
+
+/// What the panel lists.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Filter {
+    pub shapes: bool,
+    pub anchors: bool,
+    pub apart: bool,
+    pub this_master: bool,
+    pub no_empty: bool,
+}
+
+impl Default for Filter {
+    fn default() -> Filter {
+        Filter { shapes: true, anchors: true, apart: true, this_master: false, no_empty: false }
+    }
+}
+
+/// The rows from the top.
+pub(super) fn lines<'a>(here: &Here<'a>, touched: &HashMap<Key, bool>, filter: Filter) -> Vec<Line<'a>> {
+    let mut tree = Tree { here, touched, filter, lines: Vec::new() };
+    tree.build();
+    tree.axes();
+    tree.lines
+}
+
+struct Tree<'t, 'a> {
+    here: &'t Here<'a>,
+    touched: &'t HashMap<Key, bool>,
+    filter: Filter,
+    lines: Vec<Line<'a>>,
+}
+
+impl<'a> Tree<'_, 'a> {
+    fn build(&mut self) {
+        let mut sets: Vec<(String, Vec<&'a Layer>)> = Vec::new();
+        for layer in self.here.glyph.layers.iter().filter(|layer| !layer.is_master_layer()) {
+            let range = range_of(self.here, layer);
+            if range.is_empty() {
+                continue;
+            }
+            match sets.iter_mut().find(|(own, _)| *own == range) {
+                Some((_, layers)) => layers.push(layer),
+                None => sets.push((range, vec![layer])),
+            }
+        }
+        if sets.is_empty() {
+            return self.normal(0);
+        }
+        let own: Vec<&Layer> = self.here.glyph.layers.iter().filter(|layer| range_of(self.here, layer).is_empty()).collect();
+        // The normal shape holds all that has no range, the versions too.
+        let within = own.iter().any(|layer| layer.id == self.here.open);
+        if self.head(Key::Set(String::new()), What::Set(own), 0, within, "A".to_owned(), String::new()) {
+            self.normal(1);
+        }
+        for (at, (range, layers)) in sets.into_iter().enumerate() {
+            let within = layers.iter().any(|layer| layer.id == self.here.open);
+            let name = letter(at.saturating_add(1));
+            if self.head(Key::Set(range.clone()), What::Set(layers.clone()), 0, within, name, range) {
+                self.alternate(&layers);
+            }
+        }
+    }
+
+    /// The axes of a glyph that is used as a component, each with its range.
+    fn axes(&mut self) {
+        for part in &self.here.glyph.info.parts {
+            let (key, note) = (Key::Axis(part.name.clone()), format!("{} – {}", part.bottom_value, part.top_value));
+            let text = part.name.clone();
+            self.lines.push(Line { key, what: What::Axis, depth: 0, open: None, apart: false, text, face: Face::Plain, note });
+        }
+    }
+
+    /// Puts the row of an alternate shape in and tells whether it is open.
+    fn head(&mut self, key: Key, what: What<'a>, depth: u8, within: bool, text: String, note: String) -> bool {
+        let open = self.is_open(&key, within);
+        self.lines.push(Line { key, what, depth, open: Some(open), apart: false, text, face: Face::Plain, note });
+        open
+    }
+
+    fn is_open(&self, key: &Key, at_first: bool) -> bool {
+        self.touched.get(key).copied().unwrap_or(at_first)
+    }
+
+    fn shows_master(&self, id: &str) -> bool {
+        !self.filter.this_master || id == self.here.master
+    }
+
+    /// Whether *Hide Empty Layers* leaves the drawing out. The one that is worked on stays.
+    fn hides(&self, layer: &Layer) -> bool {
+        self.filter.no_empty && layer.id != self.here.open && layer.shapes.is_empty() && layer.info.image.is_none()
+    }
+
+    /// The masters in the order of the font, with the drawings between them in their places.
+    fn normal(&mut self, depth: u8) {
+        let font = self.here.font;
+        let between: Vec<&'a Layer> = self.here.drawings(Sort::Between).filter(|layer| range_of(self.here, layer).is_empty()).collect();
+        for master in font.masters.iter() {
+            if !self.shows_master(&master.id) {
+                continue;
+            }
+            self.between(&between, &master.id, false, depth);
+            let layer = self.here.layer(&master.id);
+            if layer.is_none_or(|layer| !self.hides(layer)) {
+                self.master(&master.id, &master.name, layer, depth);
+            }
+            self.between(&between, &master.id, true, depth);
+        }
+    }
+
+    fn alternate(&mut self, layers: &[&'a Layer]) {
+        let font = self.here.font;
+        let placed = |layer: &&&'a Layer| !layer.info.attrs.coordinates.is_empty();
+        let between: Vec<&'a Layer> = layers.iter().filter(placed).copied().collect();
+        for master in font.masters.iter() {
+            if !self.shows_master(&master.id) {
+                continue;
+            }
+            self.between(&between, &master.id, false, 1);
+            for layer in layers.iter().filter(|layer| layer.master == master.id && !placed(layer)) {
+                if !self.hides(layer) {
+                    self.drawing(layer, Sort::Alternate, master.name.clone(), 1, false);
+                }
+            }
+            self.between(&between, &master.id, true, 1);
+        }
+    }
+
+    /// Those of `layers` that stand before or after the row of `master`.
+    fn between(&mut self, layers: &[&'a Layer], master: &str, after: bool, depth: u8) {
+        for layer in layers.iter().filter(|layer| layer.master == master) {
+            if self.stands_after(layer) == after && !self.hides(layer) {
+                self.drawing(layer, Sort::Between, place_of(self.here, layer), depth, false);
+            }
+        }
+    }
+
+    /// Whether a drawing between masters stands after its own master: on the side of the neighbor it lies towards.
+    fn stands_after(&self, layer: &Layer) -> bool {
+        let font = self.here.font;
+        let Some(at) = font.masters.iter().position(|master| master.id == layer.master) else { return true };
+        let coordinates = layer.info.attrs.coordinates.in_order(&font.axes);
+        let of = |at: Option<usize>| at.and_then(|at| font.masters.get(at)).map(|master| master.location.in_order(&font.axes));
+        let (own, next, before) = (of(Some(at)), of(at.checked_add(1)), of(at.checked_sub(1)));
+        for (axis, value) in coordinates.iter().enumerate() {
+            let on = |place: &Option<std::borrow::Cow<'_, [f64]>>| place.as_ref().and_then(|place| place.get(axis).copied());
+            let (Some(value), Some(own)) = (*value, on(&own)) else { continue };
+            let towards = |other: Option<f64>| other.is_some_and(|other| (other - own) * (value - own) > 0.0);
+            if towards(on(&next)) {
+                return true;
+            }
+            if towards(on(&before)) {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn master(&mut self, id: &'a str, name: &str, layer: Option<&'a Layer>, depth: u8) {
+        let key = Key::Layer(id.to_owned());
+        let at_first = self.here.master == id && layer.is_some_and(|_| self.here.set_is_normal());
+        let is_open = self.is_open(&key, at_first);
+        let note = layer.map(|layer| range_of(self.here, layer)).unwrap_or_default();
+        let head = self.lines.len();
+        let line =
+            Line { key, what: What::Master(id, layer), depth, open: Some(is_open), apart: false, text: name.to_owned(), face: Face::Bold, note };
+        self.lines.push(line);
+        let Some(layer) = layer else { return self.close(head, false) };
+        let inside = depth.saturating_add(1);
+        let has = self.side(layer, false, inside, false, is_open);
+        let mut more = false;
+        for sort in [Sort::Color, Sort::Axis] {
+            let here = self.here;
+            for other in here.drawings(sort).filter(|other| other.master == id) {
+                more = true;
+                if is_open {
+                    let text = if sort == Sort::Axis { self.here.end_of(other).unwrap_or_default() } else { self.here.name_of(other) };
+                    self.drawing(other, sort, text, inside, false);
+                }
+            }
+        }
+        if self.filter.apart {
+            more |= self.background(layer, inside, is_open);
+            let mut versions: Vec<&'a Layer> = self.here.drawings(Sort::Version).filter(|other| other.master == id).collect();
+            // The newest comes last in the font.
+            versions.reverse();
+            if !versions.is_empty() {
+                more = true;
+                if is_open {
+                    let key = Key::Versions(id.to_owned());
+                    let open = self.is_open(&key, versions.iter().any(|version| version.id == self.here.open));
+                    let (text, note) = ("Versions".to_owned(), versions.len().to_string());
+                    self.lines.push(Line { key, what: What::Versions, depth: inside, open: Some(open), apart: true, text, face: Face::Italic, note });
+                    for version in versions.into_iter().filter(|_| open) {
+                        self.drawing(version, Sort::Version, self.here.name_of(version), inside.saturating_add(1), true);
+                    }
+                }
+            }
+        }
+        self.close(head, has || more);
+    }
+
+    /// Takes the arrow away from the row `head` when there is nothing in it.
+    fn close(&mut self, head: usize, has: bool) {
+        if let Some(line) = self.lines.get_mut(head).filter(|_| !has) {
+            line.open = None;
+        }
+    }
+
+    fn drawing(&mut self, layer: &'a Layer, sort: Sort, text: String, depth: u8, apart: bool) {
+        let key = Key::Layer(layer.id.clone());
+        let is_open = self.is_open(&key, layer.id == self.here.open);
+        let face = match sort {
+            Sort::Alternate => Face::Bold,
+            _ if apart => Face::Italic,
+            _ => Face::Plain,
+        };
+        let head = self.lines.len();
+        self.lines.push(Line { key, what: What::Drawing(layer, sort), depth, open: Some(is_open), apart, text, face, note: String::new() });
+        let inside = depth.saturating_add(1);
+        let has = self.side(layer, false, inside, apart, is_open);
+        let behind = self.filter.apart && self.background(layer, inside, is_open);
+        self.close(head, has || behind);
+    }
+
+    /// The background of a drawing, if there is one or it is worked on. Tells whether there is.
+    fn background(&mut self, layer: &'a Layer, depth: u8, wanted: bool) -> bool {
+        let here = self.here;
+        let current = here.background && here.open == layer.id;
+        let held = layer.info.background.as_ref().is_some_and(|held| !held.shapes.is_empty() || !held.anchors.is_empty() || held.image.is_some());
+        if !held && !current {
+            return false;
+        }
+        if wanted {
+            let key = Key::Background(layer.id.clone());
+            let is_open = self.is_open(&key, current);
+            let head = self.lines.len();
+            let text = "Background".to_owned();
+            self.lines.push(Line {
+                key,
+                what: What::Background(layer),
+                depth,
+                open: Some(is_open),
+                apart: true,
+                text,
+                face: Face::Italic,
+                note: String::new(),
+            });
+            let has = self.side(layer, true, depth.saturating_add(1), true, is_open);
+            self.close(head, has);
+        }
+        true
+    }
+
+    /// The shapes of one side of a drawing, the front one on top, and its anchors. Tells whether there are any.
+    fn side(&mut self, layer: &'a Layer, background: bool, depth: u8, apart: bool, wanted: bool) -> bool {
+        let place = Place { layer: layer.id.clone(), background };
+        let parts = layer.parts(place.side());
+        let (hints, image): (&'a [Hint], Option<&'a Image>) = match layer.info.background.as_ref() {
+            Some(held) if background => (&held.hints, held.image.as_ref()),
+            None if background => (&[], None),
+            _ => (&layer.info.hints, layer.info.image.as_ref()),
+        };
+        let shapes = self.filter.shapes && !parts.shapes.is_empty();
+        let picture = image.filter(|_| self.filter.shapes);
+        let anchors = self.filter.anchors && !parts.anchors.is_empty();
+        if !wanted {
+            return shapes || picture.is_some() || anchors;
+        }
+        let face = if apart { Face::Italic } else { Face::Plain };
+        let line = |key: Key, what: What<'a>, depth: u8, text: String| Line { key, what, depth, open: None, apart, text, face, note: String::new() };
+        if shapes {
+            // By the path each of them sits on.
+            let mut attached: HashMap<usize, Vec<usize>> = HashMap::new();
+            for (at, hint) in hints.iter().enumerate().filter(|(_, hint)| is_corner(hint) || is_attachment(hint)).take(MOST) {
+                attached.entry(hint_origin(hint).map_or(usize::MAX, |(_, _, shape, _)| shape)).or_default().push(at);
+            }
+            for (at, shape) in parts.shapes.iter().enumerate().rev().take(MOST) {
+                let key = Key::Shape(place.clone(), at);
+                let on_it = attached.remove(&at).unwrap_or_default();
+                let open = (!on_it.is_empty()).then(|| self.is_open(&key, false));
+                self.lines.push(Line { open, ..line(key, What::Shape(shape), depth, name_of(at, shape)) });
+                for at in on_it.into_iter().filter(|_| open == Some(true)) {
+                    let Some(hint) = hints.get(at) else { continue };
+                    self.lines.push(line(Key::Attached(place.clone(), at), What::Attached(hint), depth.saturating_add(1), attached_name(hint)));
+                }
+            }
+            // Those whose path is missing still are in the drawing.
+            for at in attached.into_values().flatten() {
+                let Some(hint) = hints.get(at) else { continue };
+                self.lines.push(line(Key::Attached(place.clone(), at), What::Attached(hint), depth, attached_name(hint)));
+            }
+        }
+        if let Some(image) = picture {
+            self.lines.push(line(Key::Picture(place.clone()), What::Picture(image), depth, picture_name(image)));
+        }
+        if anchors {
+            let key = Key::Anchors(place.clone());
+            let open = self.is_open(&key, false);
+            let note = parts.anchors.len().to_string();
+            self.lines.push(Line { open: Some(open), note, ..line(key, What::Anchors, depth, "Anchors".to_owned()) });
+            for anchor in parts.anchors.iter().take(MOST).filter(|_| open) {
+                let key = Key::Anchor(place.clone(), anchor.name.to_string());
+                self.lines.push(line(key, What::Anchor, depth.saturating_add(1), anchor.name.to_string()));
+            }
+        }
+        shapes || picture.is_some() || anchors
+    }
+}
+
+/// The letter of the shape `at`: A to Z, then numbers.
+pub(super) fn letter(at: usize) -> String {
+    u8::try_from(at).ok().filter(|at| *at < 26).map_or_else(|| at.saturating_add(1).to_string(), |at| char::from(b'A'.saturating_add(at)).to_string())
+}
+
+fn name_of(at: usize, shape: &Shape) -> String {
+    match shape {
+        Shape::Path(_) => format!("Path {}", at.saturating_add(1)),
+        Shape::Component(part) => part.glyph.to_string(),
+        Shape::Image(image) => picture_name(image),
+        Shape::Raw(_) => "Other Shape".to_owned(),
+    }
+}
+
+/// The name of the picture's file.
+fn picture_name(image: &Image) -> String {
+    let file = image.path.as_deref().and_then(|path| path.rsplit(['/', '\\']).next()).filter(|name| !name.is_empty());
+    file.unwrap_or("Picture").to_owned()
+}
+
+fn attached_name(hint: &Hint) -> String {
+    let part = hint.value.as_dict().and_then(|entries| entries.get("name")).and_then(|name| name.as_str()).filter(|name| !name.is_empty());
+    let kind = if is_corner(hint) {
+        "Corner Component"
+    } else if is_cap(hint) {
+        "Cap Component"
+    } else if is_brush(hint) {
+        "Brush"
+    } else if is_segment(hint) {
+        "Segment Component"
+    } else {
+        "Component"
+    };
+    part.unwrap_or(kind).to_owned()
+}
+
+/// Where a drawing is used, such as `Weight 700+`; empty for one without a range.
+pub(super) fn range_of(here: &Here<'_>, layer: &Layer) -> String {
+    let rules = layer.info.attrs.axis_rules.in_order(&here.font.axes);
+    let ranges = rules.iter().enumerate().filter_map(|(at, rule)| {
+        let axis = here.font.axes.get(at).map_or("Axis", |axis| axis.name.as_str());
+        match (rule.min, rule.max) {
+            (Some(from), Some(to)) => Some(format!("{axis} {from}–{to}")),
+            (Some(from), None) => Some(format!("{axis} {from}+")),
+            (None, Some(to)) => Some(format!("{axis} up to {to}")),
+            (None, None) => None,
+        }
+    });
+    let ranges = ranges.collect::<Vec<_>>().join(", ");
+    // A drawing with an open range everywhere still belongs to a shape of its own.
+    if ranges.is_empty() && !rules.is_empty() && !layer.is_master_layer() { "Everywhere".to_owned() } else { ranges }
+}
+
+/// The place of a drawing between masters, such as `Weight 600`: the axes on which it differs from its master.
+pub(super) fn place_of(here: &Here<'_>, layer: &Layer) -> String {
+    let own = here.font.masters.iter().find(|master| master.id == layer.master).map(|master| master.location.in_order(&here.font.axes));
+    let coordinates = layer.info.attrs.coordinates.in_order(&here.font.axes);
+    let on = |every: bool| {
+        let places = coordinates.iter().enumerate().filter_map(|(at, value)| {
+            let value = (*value)?;
+            let same = own.as_ref().and_then(|own| own.get(at)).is_some_and(|own| (own - value).abs() < 1e-6);
+            (every || !same).then(|| format!("{} {value}", here.font.axes.get(at).map_or("Axis", |axis| axis.name.as_str())))
+        });
+        places.collect::<Vec<_>>().join(", ")
+    };
+    Some(on(false)).filter(|places| !places.is_empty()).unwrap_or_else(|| on(true))
+}
+
+/// What a color drawing or a version is called.
+pub(super) fn drawing_name(row: Option<&LayerRow>, layer: &Layer) -> String {
+    match row.and_then(|row| row.color.as_ref()) {
+        Some(ColorEntry::Full { .. }) => "Color".to_owned(),
+        Some(ColorEntry::Svg { .. }) => "SVG".to_owned(),
+        Some(ColorEntry::Palette { label, .. } | ColorEntry::IColor { label, .. }) => label.clone(),
+        None => layer.info.name.clone().filter(|name| !name.trim().is_empty()).unwrap_or_else(|| "No Name".to_owned()),
+    }
+}

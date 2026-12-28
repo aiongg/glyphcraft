@@ -229,9 +229,9 @@ fn new_glyphs_take_the_default_layer_width() {
     .unwrap();
     let widths = |s: &Session, name: &str| glyph(s, name).layers.iter().map(|l| (l.id.clone(), l.width)).collect::<Vec<_>>();
     let both = |a: f64, b: f64| vec![("m01".to_string(), a), ("m02".to_string(), b)];
-    run(&mut s, "glyph.addGlyphs", json!({"text": "be-cy Ccedilla uni4E00"}));
+    run(&mut s, "glyph.addGlyphs", json!({"text": "be-cy eth uni4E00"}));
     assert_eq!(widths(&s, "be-cy"), both(400.0, 430.0), "the script's entry, the master's first");
-    assert_eq!(widths(&s, "Ccedilla"), both(520.0, 520.0), "the entry without a script");
+    assert_eq!(widths(&s, "eth"), both(520.0, 520.0), "the entry without a script");
     run(&mut s, "glyph.newGlyph", json!({"name": "ve-cy"}));
     assert_eq!(widths(&s, "ve-cy"), both(400.0, 430.0));
     run(&mut s, "glyph.newGlyph", json!({"name": "ge-cy", "width": 250}));

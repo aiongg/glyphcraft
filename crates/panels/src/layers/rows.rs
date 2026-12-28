@@ -1,0 +1,543 @@
+//! Draws the rows of the tree and reads the pointer on them.
+
+use std::sync::Arc;
+
+use egui::{Align2, Color32, CursorIcon, FontId, Rect, Response, Sense, Stroke, StrokeKind, pos2, vec2};
+use glyphcraft_kit::controls::{Face, fresh, list_row, rename_field, words_as, words_in};
+use glyphcraft_kit::engine::model::attach::{is_brush, is_cap, is_segment};
+use glyphcraft_kit::engine::model::{Hint, Layer, Shape};
+use glyphcraft_kit::{Cx, Look, Ui, gap, icons, size};
+
+use super::editor::Editor;
+use super::matching;
+use super::tree::{Key, Line, Place, Sort, What, lines};
+use super::{Here, Layers, act, menus};
+use crate::picture;
+
+pub(super) const ROW: f32 = picture::ROW;
+/// The width of the columns of the eye and the lock.
+const COLUMN: f32 = 22.0;
+/// How far a row stands to the right of the one it is in.
+const INDENT: f32 = 12.0;
+const ARROW: f32 = 14.0;
+/// The square that stands for the selection.
+const SQUARE: f32 = 8.0;
+
+/// What is being dragged.
+#[derive(Clone, Debug)]
+pub(super) enum Held {
+    Shapes(Place, Vec<usize>),
+    /// A version and its master, which it can be dropped on.
+    Version(String, String),
+}
+
+/// The pointer goes down a column and sets what it passes.
+pub(super) struct Sweep {
+    lock: bool,
+    on: bool,
+    keys: Vec<Key>,
+}
+
+/// Where what is dragged would land.
+enum Landing {
+    /// Before the shape with this place, counted from the back; with the edge of the row that shows it.
+    Between(Place, usize, f32),
+    Onto(Place),
+}
+
+/// The masters alone, while no letter is open.
+pub(super) fn masters_only(ui: &mut Ui, cx: &Cx<'_>) {
+    let Some(font) = cx.font() else { return };
+    for master in font.masters.iter() {
+        let chosen = cx.master() == Some(&master.id);
+        let (rect, response) = list_row(ui, &master.id, chosen, ROW);
+        words_as(ui, rect, &master.name, Face::Bold, Look::of(ui).text);
+        if response.clicked() {
+            let id = master.id.clone();
+            cx.desk(move |desk, stand| desk.show_letter_master(stand, &id));
+        }
+        menus::master(ui, cx, None, &response, &master.id);
+    }
+}
+
+pub(super) fn show(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>) {
+    let reveal = follow(panel, cx, here);
+    let nothing = std::collections::HashMap::new();
+    let lines = lines(here, panel.touched.get(&panel.glyph).unwrap_or(&nothing), panel.filter);
+    let reasons = matching::reasons(panel, ui, cx, here);
+    let selected = act::selected_shapes(cx, here);
+    let (left, width, top) = (ui.max_rect().left(), ui.available_width(), ui.cursor().top());
+    let mut landing = None;
+    let mut reason = None;
+    let mut toggled = None;
+    for (at, line) in lines.iter().enumerate() {
+        let (rect, _) = ui.allocate_exact_size(vec2(width, ROW), Sense::hover());
+        if let (Some(reveal), Key::Shape(place, index)) = (reveal, &line.key)
+            && *index == reveal
+            && *place == here.place()
+        {
+            ui.scroll_to_rect(rect, None);
+        }
+        // What the pointer holds reads the places of all rows; the rest is for those that are seen.
+        if panel.held.is_some() && landing.is_none() {
+            landing = lands(ui, here, line, rect);
+        }
+        if !ui.is_rect_visible(rect) {
+            continue;
+        }
+        let row = Row { cx, here, line, lines: &lines, rect, chosen: chosen(cx, here, line, panel.picked.as_ref()) };
+        let wrong = reasons.get(&line.key);
+        if row.chosen
+            && let Some(wrong) = wrong
+        {
+            reason.get_or_insert_with(|| wrong.clone());
+        }
+        if row.show(panel, ui, wrong.is_some(), &selected) {
+            toggled = Some(at);
+        }
+        let look = Look::of(ui);
+        ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, look.line));
+    }
+    let bottom = top + ROW * lines.len() as f32;
+    for column in 1..=2_u8 {
+        let x = left + COLUMN * f32::from(column) - 0.5;
+        ui.painter().vline(x, top..=bottom, Stroke::new(1.0, Look::of(ui).line));
+    }
+    if panel.reason != reason {
+        panel.reason = reason;
+        ui.ctx().request_repaint();
+    }
+    if let Some(line) = toggled.and_then(|at| lines.get(at)) {
+        panel.touched.entry(panel.glyph.clone()).or_default().insert(line.key.clone(), line.open != Some(true));
+    }
+    drag(panel, ui, cx, here, landing, egui::Rangef::new(left + COLUMN * 2.0, left + width));
+    if panel.sweep.is_some() && !ui.input(|input| input.pointer.primary_down()) && fresh(ui) {
+        if let Some(sweep) = panel.sweep.take() {
+            let swept: Vec<&Line<'_>> = lines.iter().filter(|line| sweep.keys.contains(&line.key)).collect();
+            act::set_column(cx, here, &swept, sweep.lock, sweep.on);
+        }
+    }
+}
+
+/// Opens the way to a shape that was selected on the canvas and gives its place in the drawing.
+fn follow(panel: &mut Layers, cx: &Cx<'_>, here: &Here<'_>) -> Option<usize> {
+    let now = (here.place(), act::selected_shapes(cx, here));
+    let (own, before) = (std::mem::take(&mut panel.own), panel.seen.replace(now.clone()));
+    // A selection on the canvas that a later click in the panel doesn't belong to.
+    if own || before.is_none_or(|before| before == now) {
+        return None;
+    }
+    let first = now.1.last().copied()?;
+    panel.picked = None;
+    let glyph = panel.glyph.clone();
+    if let Some(touched) = panel.touched.get_mut(&glyph) {
+        // What holds the drawing one works in is open unless a person closed it.
+        let way = [
+            Key::Layer(here.open.to_owned()),
+            Key::Layer(here.master.to_owned()),
+            Key::Versions(here.master.to_owned()),
+            Key::Set(here.layer(here.open).map(|layer| super::tree::range_of(here, layer)).unwrap_or_default()),
+        ];
+        touched.retain(|key, open| *open || !way.contains(key));
+        if here.background {
+            touched.remove(&Key::Background(here.open.to_owned()));
+        }
+    }
+    Some(first)
+}
+
+/// Whether the row is marked: what is selected, the drawing one works in while nothing is, and the row clicked last.
+fn chosen(cx: &Cx<'_>, here: &Here<'_>, line: &Line<'_>, picked: Option<&Key>) -> bool {
+    let selection = cx.tab().map(|tab| &tab.selection);
+    let current = line.place().is_some_and(|place| place == here.place());
+    match (&line.key, selection) {
+        (Key::Shape(_, index), Some(selection)) => current && act::is_selected(selection, *index, nodes(&line.what)),
+        (Key::Attached(_, index), Some(selection)) => current && selection.hints.contains(index),
+        (Key::Anchor(_, name), Some(selection)) => current && selection.anchors.contains(name),
+        (Key::Layer(_) | Key::Background(_), Some(selection)) => {
+            let other =
+                picked.is_some_and(|picked| matches!(picked, Key::Set(_) | Key::Versions(_) | Key::Anchors(_) | Key::Picture(_) | Key::Axis(_)));
+            current && selection.is_empty() && !other
+        }
+        _ => picked == Some(&line.key),
+    }
+}
+
+/// How many nodes the path of a row has.
+pub(super) fn nodes(what: &What<'_>) -> usize {
+    match what {
+        What::Shape(Shape::Path(path)) => path.nodes.len(),
+        _ => 0,
+    }
+}
+
+struct Row<'r, 'a> {
+    cx: &'r Cx<'r>,
+    here: &'r Here<'a>,
+    line: &'r Line<'a>,
+    lines: &'r [Line<'a>],
+    rect: Rect,
+    chosen: bool,
+}
+
+impl Row<'_, '_> {
+    /// Draws the row; tells whether its arrow was clicked.
+    fn show(&self, panel: &mut Layers, ui: &mut Ui, wrong: bool, selected: &[usize]) -> bool {
+        let (line, rect) = (self.line, self.rect);
+        let look = Look::of(ui);
+        let id = ui.scope_id().with(&line.key);
+        let body = ui.interact(rect.with_min_x(rect.left() + COLUMN * 2.0), id, Sense::click_and_drag());
+        body.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, self.chosen, &line.text));
+        if self.chosen {
+            ui.painter().rect_filled(rect, 0.0, look.soft);
+        } else {
+            if line.apart {
+                ui.painter().rect_filled(rect, 0.0, look.apart_ground());
+            }
+            if body.hovered() {
+                ui.painter().rect_filled(rect, 0.0, look.hover.gamma_multiply(0.6));
+            }
+        }
+        let column = Rect::from_min_size(rect.min, vec2(COLUMN, ROW));
+        self.column(panel, ui, column, false);
+        self.column(panel, ui, column.translate(vec2(COLUMN, 0.0)), true);
+
+        let quiet = matches!(line.what, What::Master(_, None)) || self.hidden();
+        let ink = if quiet {
+            look.pale
+        } else if line.apart {
+            look.apart
+        } else {
+            look.text
+        };
+        let mut left = rect.left() + COLUMN * 2.0 + gap::XS + INDENT * f32::from(line.depth);
+        let mut toggled = false;
+        if let Some(open) = line.open {
+            let arrow = Rect::from_min_size(pos2(left, rect.top()), vec2(ARROW, ROW));
+            let press = ui.interact(arrow, id.with("arrow"), Sense::click());
+            press.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, if open { "Close" } else { "Open" }));
+            icons::paint(ui.painter(), arrow.center(), if open { "chevron-down" } else { "chevron-right" }, 12.0, look.quiet);
+            toggled = press.clicked() && fresh(ui);
+        }
+        left += ARROW;
+        left = self.pictures(ui, left, ink);
+        let right = self.right(panel, ui, id, wrong, selected);
+        let room = Rect::from_min_max(pos2(left, rect.top()), pos2(right.max(left), rect.bottom()));
+        self.name(panel, ui, room, ink);
+        self.pointer(panel, ui, &body);
+        // A row without a drawing of its own opens with a click on it.
+        toggled | (matches!(line.what, What::Versions | What::Anchors | What::Set(_)) && body.clicked() && fresh(ui))
+    }
+
+    fn hidden(&self) -> bool {
+        matches!(self.line.what, What::Shape(shape) if self.cx.desk.hidden.contains(&shape.id()))
+    }
+
+    /// The eye or the lock of the row.
+    fn column(&self, panel: &mut Layers, ui: &mut Ui, cell: Rect, lock: bool) {
+        let line = self.line;
+        let look = Look::of(ui);
+        let is = act::column(self.cx, self.here, line, lock);
+        let Some(is) = is else {
+            if !lock && act::is_seen(self.cx, self.here, line) {
+                icons::paint(ui.painter(), cell.center(), "eye", size::ICON, look.icon);
+            }
+            return;
+        };
+        let press = ui.interact(cell, ui.scope_id().with((&line.key, lock)), Sense::click_and_drag());
+        let tip = match (lock, is) {
+            (true, true) => "Unlock",
+            (true, false) => "Lock",
+            (false, true) => "Hide",
+            (false, false) => "Show",
+        };
+        press.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, is, tip));
+        if press.is_pointer_button_down_on() && ui.input(|input| input.pointer.primary_pressed()) && fresh(ui) {
+            if ui.input(|input| input.modifiers.alt) {
+                act::set_others(self.cx, self.here, self.lines, line, lock);
+            } else {
+                panel.sweep = Some(Sweep { lock, on: !is, keys: vec![line.key.clone()] });
+            }
+        }
+        let mut shown = is;
+        if let Some(sweep) = panel.sweep.as_mut().filter(|sweep| sweep.lock == lock) {
+            let over = ui.input(|input| input.pointer.latest_pos()).is_some_and(|at| cell.y_range().contains(at.y));
+            if over && is != sweep.on && !sweep.keys.contains(&line.key) {
+                sweep.keys.push(line.key.clone());
+            }
+            if sweep.keys.contains(&line.key) {
+                shown = sweep.on;
+            }
+        }
+        // What is off shows only under the pointer.
+        let hovered = press.hovered();
+        let paint = |icon: &str, color: Color32| icons::paint(ui.painter(), cell.center(), icon, size::ICON, color);
+        match (lock, shown) {
+            (true, true) => paint("lock", look.icon),
+            (true, false) if hovered => paint("lock-open", look.pale),
+            (false, true) => paint("eye", look.icon),
+            (false, false) if hovered => paint("eye", look.pale),
+            _ => {}
+        }
+        press.on_hover_text(tip);
+    }
+
+    /// The small picture and the sign before the name; gives where the name begins.
+    fn pictures(&self, ui: &Ui, left: f32, ink: Color32) -> f32 {
+        let (cx, here, line) = (self.cx, self.here, self.line);
+        let look = Look::of(ui);
+        let room = self.rect.with_min_x(left);
+        let sign = |left: f32, icon: &str, color: Color32| {
+            icons::paint(ui.painter(), pos2(left + size::ICON / 2.0, room.center().y), icon, size::ICON, color);
+            left + size::ICON + gap::XS + 1.0
+        };
+        let glyph = |layer: &Layer| {
+            let square = picture::frame(ui, room);
+            if !picture::paint_color(ui, cx, square, here.font.units_per_em, here.glyph, layer) {
+                let color = if line.apart { look.quiet } else { look.ink };
+                picture::paint_glyph(ui, cx, square, layer.width, &here.glyph.name, &layer.id, color);
+            }
+            square.right() + gap::S
+        };
+        match &line.what {
+            What::Set(layers) => {
+                // The picture of the master in hand stands for the shape.
+                let own = layers.iter().find(|layer| layer.master == here.master).or_else(|| layers.first());
+                own.map_or(left, |layer| glyph(layer))
+            }
+            What::Master(_, layer) => layer.map_or(left, glyph),
+            What::Drawing(layer, sort) => {
+                let after = glyph(layer);
+                match sort {
+                    Sort::Between => sign(after, "arrows-across", look.quiet),
+                    Sort::Color => sign(after, "color-layer", look.quiet),
+                    Sort::Axis => sign(after, "axis", look.quiet),
+                    Sort::Alternate | Sort::Version => after,
+                }
+            }
+            What::Background(layer) => {
+                let square = picture::frame(ui, room);
+                if let Some(outline) = cx.doc().and_then(|doc| cx.letters.background(doc, &here.glyph.name, &layer.id)) {
+                    picture::paint(ui, square, here.font.units_per_em, layer.width, &outline, look.quiet);
+                }
+                sign(square.right() + gap::S, "background", look.apart)
+            }
+            What::Versions => sign(left, "version", look.apart),
+            What::Anchors | What::Anchor => sign(left, "anchor", look.bad),
+            What::Shape(shape) => self.shape(ui, room, shape),
+            What::Attached(hint) => sign(left, attached_icon(hint), look.component),
+            What::Picture(_) => {
+                let square = picture::frame(ui, room);
+                icons::paint(ui.painter(), square.center(), "picture", size::ICON, look.quiet);
+                square.right() + gap::S
+            }
+            What::Axis => sign(left, "axis", ink),
+        }
+    }
+
+    /// A shape in ink over the rest of its drawing, which is pale.
+    fn shape(&self, ui: &Ui, room: Rect, shape: &Shape) -> f32 {
+        let (cx, here, line) = (self.cx, self.here, self.line);
+        let look = Look::of(ui);
+        let square = picture::frame(ui, room);
+        let mut left = square.right() + gap::S;
+        let Some((place, layer)) = line.place().and_then(|place| here.layer(&place.layer).map(|layer| (place, layer))) else { return left };
+        let outline = match shape {
+            Shape::Path(path) => path.to_bez().ok().map(Arc::new),
+            Shape::Component(part) => {
+                let base = cx.doc().and_then(|doc| cx.letters.outline(doc, &part.glyph, &layer.master));
+                base.map(|base| Arc::new(part.affine() * (*base).clone()))
+            }
+            Shape::Image(_) | Shape::Raw(_) => None,
+        };
+        let em = here.font.units_per_em;
+        match outline {
+            Some(outline) => {
+                if place.background {
+                    if let Some(rest) = cx.doc().and_then(|doc| cx.letters.background(doc, &here.glyph.name, &layer.id)) {
+                        picture::paint(ui, square, em, layer.width, &rest, look.edge);
+                    }
+                } else {
+                    picture::paint_glyph(ui, cx, square, layer.width, &here.glyph.name, &layer.id, look.edge);
+                }
+                let ink = if line.apart || self.hidden() { look.quiet } else { look.ink };
+                picture::paint(ui, square, em, layer.width, &outline, ink);
+            }
+            None => icons::paint(
+                ui.painter(),
+                square.center(),
+                if matches!(shape, Shape::Image(_)) { "picture" } else { "shapes" },
+                size::ICON,
+                look.quiet,
+            ),
+        }
+        let mask = match shape {
+            Shape::Path(path) => path.info.attrs.mask.is_some(),
+            Shape::Component(part) => part.info.attrs.mask.is_some(),
+            Shape::Image(_) | Shape::Raw(_) => false,
+        };
+        let signs = [(mask, "cut-shape", look.quiet), (matches!(shape, Shape::Component(_)), "part", look.component)];
+        for (_, icon, color) in signs.into_iter().filter(|(shown, ..)| *shown) {
+            icons::paint(ui.painter(), pos2(left + size::ICON / 2.0, room.center().y), icon, size::ICON, color);
+            left += size::ICON + gap::XS + 1.0;
+        }
+        left
+    }
+
+    /// The square of the selection, the warning and the number or range; gives where the room for the name ends.
+    fn right(&self, panel: &mut Layers, ui: &mut Ui, id: egui::Id, wrong: bool, selected: &[usize]) -> f32 {
+        let (line, rect) = (self.line, self.rect);
+        let look = Look::of(ui);
+        let mut right = rect.right() - gap::S;
+        let current = line.place().is_some_and(|place| place == self.here.place());
+        let has = match &line.key {
+            Key::Shape(..) => self.chosen,
+            Key::Layer(_) | Key::Background(_) => current && !selected.is_empty(),
+            _ => false,
+        };
+        if has {
+            let square = Rect::from_center_size(pos2(right - SQUARE / 2.0, rect.center().y), vec2(SQUARE, SQUARE));
+            ui.painter().rect_filled(square, 1.0, look.hold);
+            let grip = ui.interact(square.expand(5.0), id.with("square"), Sense::click_and_drag());
+            if grip.drag_started() && fresh(ui) {
+                panel.held = Some(Held::Shapes(self.here.place(), selected.to_vec()));
+            }
+            grip.on_hover_cursor(CursorIcon::Grab).on_hover_text("Selection: drag it to another layer");
+            right = square.left() - gap::S;
+        }
+        if wrong {
+            icons::paint(ui.painter(), pos2(right - size::ICON / 2.0, rect.center().y), "warning", size::ICON, look.warn);
+            right -= size::ICON + gap::XS;
+        }
+        if !line.note.is_empty() {
+            let font = FontId::proportional(size::SMALL);
+            // The name keeps half of the row.
+            let least = rect.left() + rect.width() * 0.55;
+            let color = if line.apart { look.apart } else { look.quiet };
+            let width = ui.painter().layout_no_wrap(line.note.clone(), font.clone(), color).size().x.min(right - least);
+            let room = Rect::from_min_max(pos2(right - width - 1.0, rect.top()), pos2(right, rect.bottom()));
+            words_in(ui, room, &line.note, font, color, Align2::RIGHT_CENTER);
+            right = room.left() - gap::S;
+        }
+        right
+    }
+
+    fn name(&self, panel: &mut Layers, ui: &mut Ui, room: Rect, ink: Color32) {
+        let renamed = |editor: &Editor| matches!((editor, &self.line.key), (Editor::Name { layer, .. }, Key::Layer(id)) if layer == id);
+        if !panel.editor.as_ref().is_some_and(renamed) {
+            return words_as(ui, room, &self.line.text, self.line.face, ink);
+        }
+        if let Some(Editor::Name { name, .. }) = &mut panel.editor
+            && let Some(keep) = rename_field(ui, room, name)
+            && let Some(editor) = panel.editor.take()
+            && keep
+        {
+            editor.apply(self.cx, self.here);
+        }
+    }
+
+    fn pointer(&self, panel: &mut Layers, ui: &mut Ui, body: &Response) {
+        let (cx, here, line) = (self.cx, self.here, self.line);
+        if body.clicked() && fresh(ui) {
+            let modifiers = ui.input(|input| input.modifiers);
+            panel.own = true;
+            act::click(panel, cx, here, line, modifiers);
+            panel.picked = Some(line.key.clone());
+        }
+        if body.double_clicked()
+            && fresh(ui)
+            && let Some(editor) = Editor::of(here, line)
+        {
+            panel.editor = Some(editor);
+        }
+        if body.drag_started_by(egui::PointerButton::Primary) && fresh(ui) {
+            panel.held = match (&line.key, &line.what) {
+                (Key::Shape(place, index), _) => {
+                    let several = if self.chosen { act::selected_shapes(cx, here) } else { Vec::new() };
+                    Some(Held::Shapes(place.clone(), if several.contains(index) { several } else { vec![*index] }))
+                }
+                (Key::Layer(id), What::Drawing(layer, Sort::Version)) => Some(Held::Version(id.clone(), layer.master.clone())),
+                _ => None,
+            };
+        }
+        menus::row(panel, ui, cx, here, line, body);
+    }
+}
+
+fn attached_icon(hint: &Hint) -> &'static str {
+    if is_cap(hint) {
+        "cap-round"
+    } else if is_brush(hint) {
+        "stroke-width"
+    } else if is_segment(hint) {
+        "segment-curve"
+    } else {
+        "corner"
+    }
+}
+
+/// Where in the row `line` the pointer is, for what it holds.
+fn lands(ui: &Ui, here: &Here<'_>, line: &Line<'_>, rect: Rect) -> Option<Landing> {
+    let at = ui.input(|input| input.pointer.latest_pos())?;
+    if !rect.contains(at) || !ui.clip_rect().contains(at) {
+        return None;
+    }
+    let place = line.place()?;
+    // The drawing must be there.
+    here.layer(&place.layer)?;
+    match line.key {
+        Key::Shape(_, index) if at.y < rect.center().y => Some(Landing::Between(place, index.saturating_add(1), rect.top())),
+        Key::Shape(_, index) => Some(Landing::Between(place, index, rect.bottom())),
+        Key::Layer(_) | Key::Background(_) => Some(Landing::Onto(place)),
+        _ => None,
+    }
+}
+
+/// Shows where what is held would land, and puts it there when the pointer lets go.
+fn drag(panel: &mut Layers, ui: &Ui, cx: &Cx<'_>, here: &Here<'_>, landing: Option<Landing>, across: egui::Rangef) {
+    let Some(held) = &panel.held else { return };
+    let (released, down, copies) = ui.input(|input| (input.pointer.primary_released(), input.pointer.primary_down(), input.modifiers.alt));
+    if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+        panel.held = None;
+        return;
+    }
+    if !released {
+        if !down {
+            panel.held = None;
+            return;
+        }
+        ui.ctx().set_cursor_icon(if copies { CursorIcon::Copy } else { CursorIcon::Grabbing });
+        let look = Look::of(ui);
+        let line = Stroke::new(2.0, look.hold);
+        let onto = |ui: &Ui| {
+            if let Some(at) = ui.input(|input| input.pointer.latest_pos()) {
+                // The row under the pointer: all rows are equally high and begin at the top of the list.
+                let top = ui.min_rect().top();
+                let row = top + ((at.y - top) / ROW).floor() * ROW;
+                ui.painter().rect_stroke(Rect::from_x_y_ranges(across, row..=row + ROW), 0.0, line, StrokeKind::Inside);
+            }
+        };
+        match (&landing, held) {
+            (Some(Landing::Between(_, _, y)), Held::Shapes(..)) => {
+                ui.painter().hline(across, *y, line);
+            }
+            (Some(Landing::Onto(place)), Held::Shapes(from, _)) if place != from || copies => onto(ui),
+            (Some(Landing::Onto(place)), Held::Version(_, master)) if place.layer == *master && !place.background => onto(ui),
+            _ => {}
+        }
+        return;
+    }
+    if !fresh(ui) {
+        return;
+    }
+    let Some(held) = panel.held.take() else { return };
+    panel.own = true;
+    match (landing, held) {
+        (Some(Landing::Between(to, at, _)), Held::Shapes(from, shapes)) => act::put(cx, here, from, shapes, to, Some(at), copies),
+        (Some(Landing::Onto(to)), Held::Shapes(from, shapes)) if to != from || copies => act::put(cx, here, from, shapes, to, None, copies),
+        (Some(Landing::Onto(place)), Held::Version(version, master)) if place.layer == master && !place.background => {
+            act::use_as_master(cx, here, &version);
+        }
+        _ => {}
+    }
+}
