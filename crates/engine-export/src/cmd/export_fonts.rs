@@ -49,7 +49,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Keep Export Choices",
             [],
             None,
-            "{choices: {…}} keeps what was chosen in the window Export for the active document, beside the settings of its last export; file.exportSettings gives it back as window. Keys: static, variable, color, removeOverlap, autohint, webPage, nameList, collection, selected (true or false), leftOut and variableOut (names of instances and of variable fonts not to export), formats (of \"otf\", \"ttf\", \"woff2\", \"woff\"), variableFormats (of \"ttf\", \"woff2\", \"woff\"), curves (\"truetype\" or \"cff2\"), picture (\"svg\", \"pdf\" or \"png\"), metrics (\"metrics\" or \"afm\"), pixels (1 to 16384), folder → {warning?: why they were not kept}",
+            "{choices: {…}} keeps what was chosen in the window Export for the active document, beside the settings of its last export; file.exportSettings gives it back as window. Keys: static, variable, color, removeOverlap, autohint, webPage, variableColor, variableAutohint, variableWebPage, nameList, collection, selected (true or false), leftOut and variableOut (names of instances and of variable fonts not to export), formats (of \"otf\", \"ttf\", \"woff2\", \"woff\"), variableFormats (of \"ttf\", \"woff2\", \"woff\"), curves (\"truetype\" or \"cff2\"), picture (\"svg\", \"pdf\" or \"png\"), metrics (\"metrics\" or \"afm\"), pixels (1 to 16384), folder → {warning?: why they were not kept}",
             has_doc,
             keep_choices
         ),
