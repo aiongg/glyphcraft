@@ -2,27 +2,33 @@
 //! already, and the question 23.4.8 when the code has kerning.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::Arc;
 
-use egui::{Id, Ui};
+use egui::Ui;
+use glyphcraft_kit::dialog::QUESTION;
 use glyphcraft_kit::engine::{BaseSession, Session};
-use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, Value, json, plain, sentence, size};
+use glyphcraft_kit::state::Question;
+use glyphcraft_kit::{Cx, FilePick, Part, Room, Value, gap, json, plain, sentence};
+use glyphcraft_spacing::kerning::{Direction, KernIndex, Position};
+use glyphcraft_widgets::Beside;
+use glyphcraft_widgets::blocks::{CodeText, Count, Drawn, Kern, PairRow, PairRows, Side, grouped, headline};
+use glyphcraft_widgets::kern_pairs::letter;
 use glyphcraft_widgets::side_list::order;
 
+use crate::features::{Kind, ask};
 use crate::sheet::{Hand, warnings};
 
 const TITLE: &str = "Feature Code";
 const ENDINGS: &[&str] = &["fea"];
 /// The name an import gives to statements outside of features and classes. That the font has one too means nothing.
 const LOOSE: &str = "Prefix";
-/// Most names the question or a sentence lists.
+/// Most names a sentence lists.
 const LISTED: usize = 12;
-/// Most rules that stay in the code shown, and the most letters of one.
-const RULES: usize = 5;
-const LONGEST: usize = 100;
+/// What the two questions are about.
+const THERE: &str = "font.features.pasteEntries";
+const PAIRS: &str = "kerning.takeFromCode";
 /// Rules on one page of `font.features.rules`, which is also the most that one command removes, and the most pages read of an entry.
 const PAGE: usize = 1_000;
 const PAGES: usize = 20;
@@ -33,58 +39,31 @@ pub enum Source {
     Text(String),
 }
 
-impl Default for Source {
-    fn default() -> Source {
-        Source::Text(String::new())
+impl Source {
+    fn json(&self) -> Value {
+        match self {
+            Source::File(path) => json!({"file": path.to_string_lossy()}),
+            Source::Text(text) => json!({"text": text}),
+        }
+    }
+
+    fn read(value: &Value) -> Option<Source> {
+        let text = |key: &str| value.get(key).and_then(Value::as_str);
+        text("file").map(|path| Source::File(path.into())).or_else(|| text("text").map(|text| Source::Text(text.to_owned())))
     }
 }
 
-/// A question for the person.
-enum Question {
-    AlreadyThere(Waiting),
-    Kerning(Kerning),
-}
-
-/// What `kerning.pairsInCode` says of the font with this number.
+/// Takes code into the font, for the page Features. What waits is a question and the number of its dialog.
 #[derive(Clone, Default)]
-struct Kerning {
-    font: u64,
-    answer: Arc<Value>,
-}
+pub struct TakeIn(Rc<RefCell<Waits>>);
 
-/// Code that waits for an answer, and the names the font has already.
-#[derive(Clone, Default)]
-struct Waiting {
-    font: u64,
-    source: Arc<Source>,
-    names: Arc<Vec<String>>,
-}
-
-fn waiting() -> Id {
-    Id::unique("glyphcraft.fontInfo.takeIn")
-}
-
-fn kerning() -> Id {
-    Id::unique("glyphcraft.fontInfo.kerningInCode")
-}
-
-/// Takes code into the font, for the page Features.
-#[derive(Clone, Default)]
-pub struct TakeIn(Rc<RefCell<Option<Question>>>);
+type Waits = Option<(Question, &'static str)>;
 
 impl TakeIn {
     /// Asks what waits. A file window has no way to open the question itself.
-    pub fn show(&self, ui: &Ui, cx: &Cx<'_>) {
-        match self.0.borrow_mut().take() {
-            Some(Question::AlreadyThere(about)) => {
-                ui.data_mut(|data| data.insert_temp(waiting(), about));
-                cx.open("23.4.6");
-            }
-            Some(Question::Kerning(about)) => {
-                ui.data_mut(|data| data.insert_temp(kerning(), about));
-                cx.open("23.4.8");
-            }
-            None => {}
+    pub fn show(&self, cx: &Cx<'_>) {
+        if let Some((question, dialog)) = self.0.borrow_mut().take() {
+            ask(cx, question, dialog);
         }
     }
 
@@ -127,32 +106,54 @@ pub fn export(cx: &Cx<'_>, hand: &Hand, kerning: bool) {
 }
 
 /// Takes the code in at once, or has it wait when the font has some of its names already.
-fn begin(session: &mut Session, source: Source, waits: &RefCell<Option<Question>>, hand: &Hand) {
+fn begin(session: &mut Session, source: Source, waits: &RefCell<Waits>, hand: &Hand) {
     match there_already(session, &source) {
-        Ok((_, names)) if names.is_empty() => match take_in(session, &source, false) {
+        Ok(found) if found.is_empty() => match take_in(session, &source, false) {
             Ok((words, about)) => {
                 hand.tell(Ok(words));
-                *waits.borrow_mut() = about.map(Question::Kerning);
+                *waits.borrow_mut() = about.map(|about| (about, "23.4.8"));
             }
             Err(words) => hand.tell(Err(words)),
         },
-        Ok((font, names)) => {
+        Ok(found) => {
             hand.clear();
-            *waits.borrow_mut() = Some(Question::AlreadyThere(Waiting { font, source: Arc::new(source), names: Arc::new(names) }));
+            let font = session.doc().map(|doc| doc.id).unwrap_or_default();
+            let params = json!({"font": font, "source": source.json(), "title": title(&found)});
+            let names = found.into_iter().map(|(_, name)| name).collect();
+            *waits.borrow_mut() = Some((Question { command: THERE, params, names }, "23.4.6"));
         }
         Err(words) => hand.tell(Err(words)),
     }
 }
 
-/// The font, and the names of the code that it has with other code, found on a copy.
-fn there_already(session: &Session, source: &Source) -> Result<(u64, Vec<String>), String> {
+/// The names of the code that the font has with other code, each with its kind, found on a copy.
+fn there_already(session: &Session, source: &Source) -> Result<Vec<(Kind, String)>, String> {
     let font = session.doc().map_err(|e| plain(&e))?.id;
     let away = session.detached_from(font).map_err(|e| plain(&e))?;
     let answer = add(&mut Session::from(away.session()), source, false).map_err(|e| plain(&e))?;
-    let classes = renamed(&answer).map(|(kind, from, _)| if kind == "class" { format!("@{from}") } else { from.to_owned() });
+    let classes = renamed(&answer).map(|(kind, from, _)| match kind {
+        "class" => (Kind::Class, format!("@{from}")),
+        _ => (Kind::Prefix, from.to_owned()),
+    });
     let tags = if matches!(source, Source::File(_)) { "sameTags" } else { "sharedTags" };
-    let tags = list(&answer, tags).filter_map(|tag| tag.as_str().or_else(|| tag.get("tag")?.as_str())).map(str::to_owned);
-    Ok((font, classes.chain(tags).collect()))
+    let tags = list(&answer, tags).filter_map(|tag| tag.as_str().or_else(|| tag.get("tag")?.as_str()));
+    Ok(classes.chain(tags.map(|tag| (Kind::Feature, tag.to_owned()))).collect())
+}
+
+/// `2 classes and 1 feature already exist`.
+fn title(found: &[(Kind, String)]) -> String {
+    let kinds = [(Kind::Class, "class", "classes"), (Kind::Prefix, "prefix", "prefixes"), (Kind::Feature, "feature", "features")];
+    let parts: Vec<String> = kinds
+        .into_iter()
+        .map(|(kind, one, several)| (found.iter().filter(|(of, _)| *of == kind).count(), one, several))
+        .filter(|(count, ..)| *count > 0)
+        .map(|(count, one, several)| format!("{count} {}", if count == 1 { one } else { several }))
+        .collect();
+    let all = match parts.as_slice() {
+        [before @ .., last] if !before.is_empty() => format!("{} and {last}", before.join(", ")),
+        _ => parts.concat(),
+    };
+    format!("{all} already {}", if found.len() == 1 { "exists" } else { "exist" })
 }
 
 fn list<'a>(answer: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
@@ -170,15 +171,15 @@ fn add(session: &mut BaseSession, source: &Source, replace: bool) -> glyphcraft_
     match source {
         Source::File(path) => {
             let same = if replace { "replace" } else { "add" };
-            session.execute("file.importFeatures", &json!({"file": path, "onSameTag": same}))
+            session.execute("file.importFeatures", &json!({"file": path.to_string_lossy(), "onSameTag": same}))
         }
-        Source::Text(text) => session.execute("font.features.pasteEntries", &json!({"text": text})),
+        Source::Text(text) => session.execute(THERE, &json!({"text": text})),
     }
 }
 
 /// Adds the code in one step of Undo. With `replace` it takes the place of what the font has under the same names. Gives
 /// what the person should know of it, and the kerning in the code, when some of it can become pairs.
-fn take_in(session: &mut Session, source: &Source, replace: bool) -> Result<(String, Option<Kerning>), String> {
+fn take_in(session: &mut Session, source: &Source, replace: bool) -> Result<(String, Option<Question>), String> {
     let label = if matches!(source, Source::File(_)) { "Import Features" } else { "Paste Features" };
     let (answer, left_out) = session
         .one_step(label, |session| {
@@ -211,7 +212,9 @@ fn take_in(session: &mut Session, source: &Source, replace: bool) -> Result<(Str
     }
     let font = session.doc().map_err(|e| plain(&e))?.id;
     let about = match session.query("kerning.pairsInCode", &json!({})) {
-        Ok(found) if number(&found, "pairs") > 0 => Some(Kerning { font, answer: Arc::new(found) }),
+        Ok(found) if number(&found, "pairs") > 0 => {
+            Some(Question { command: PAIRS, params: json!({"font": font, "found": found}), names: Vec::new() })
+        }
         Ok(found) => {
             let reason = list(&found, "kept").find_map(|rule| rule.get("reason")?.as_str());
             let because = reason.map(|reason| format!(": {reason}")).unwrap_or_default();
@@ -371,46 +374,58 @@ fn told(answer: &Value) -> Vec<String> {
     lines
 }
 
-/// 23.4.6 Settings already there: one question for all the names.
+/// The question of `command` that waits in the window.
+fn about<'a>(cx: &'a Cx<'_>, command: &str) -> Option<&'a Question> {
+    cx.stand.question.as_ref().filter(|question| question.command == command)
+}
+
+/// Whether the font a question is about is still in front.
+fn in_front(cx: &Cx<'_>, about: &Value) -> bool {
+    let font = about.get("font").and_then(Value::as_u64);
+    cx.doc().is_some_and(|doc| Some(doc.id) == font)
+}
+
+/// 23.4.6 Classes or features already exist: one question for all the names.
 #[derive(Default)]
 pub struct AlreadyThere {
-    about: Option<Waiting>,
-    ctx: Option<egui::Context>,
+    about: Option<Question>,
 }
 
 impl Part for AlreadyThere {
-    fn room(&self) -> Room {
-        Room::Wide(440.0)
+    fn title(&mut self, cx: &Cx<'_>) -> Option<String> {
+        if self.about.is_none() {
+            self.about = about(cx, THERE).cloned();
+        }
+        self.about.as_ref()?.params.get("title")?.as_str().map(str::to_owned)
     }
 
-    fn show(&mut self, ui: &mut Ui, _cx: &Cx<'_>) {
-        if let Some(about) = ui.data_mut(|data| data.remove_temp::<Waiting>(waiting())) {
-            *self = AlreadyThere { about: Some(about), ctx: Some(ui.ctx().clone()) };
+    fn room(&self) -> Room {
+        Room::Wide(QUESTION)
+    }
+
+    fn show(&mut self, ui: &mut Ui, _: &Cx<'_>) {
+        if let Some(about) = &self.about {
+            CodeText::new("Already there", &about.names).show(ui);
         }
-        let Some(about) = &self.about else { return };
-        let names = some_of(about.names.iter().map(String::as_str), about.names.len());
-        let text = format!("The font has other code for {names}. Replace puts the new code in its place.");
-        ui.add(egui::Label::new(egui::RichText::new(text).size(size::WORDS).color(Look::of(ui).text)).wrap());
     }
 
     fn press(&mut self, button: &str, cx: &Cx<'_>) -> bool {
         let replace = button == "Replace";
         let Some(about) = self.about.take().filter(|_| replace || button == "Keep Both") else { return true };
-        if cx.doc().is_none_or(|doc| doc.id != about.font) {
+        if !in_front(cx, &about.params) {
             cx.say("Another font is in front now. Nothing was added.");
             return true;
         }
-        let ctx = self.ctx.clone();
+        let Some(source) = about.params.get("source").and_then(Source::read) else { return true };
         cx.work_then(
-            move |session, _, _| take_in(session, &about.source, replace),
+            move |session, _, _| take_in(session, &source, replace),
             move |cx, taken| {
                 let (words, about) = taken.unwrap_or_else(|words| (words, None));
                 if !words.is_empty() {
                     cx.say(words);
                 }
-                if let (Some(about), Some(ctx)) = (about, ctx) {
-                    ctx.data_mut(|data| data.insert_temp(kerning(), about));
-                    cx.open("23.4.8");
+                if let Some(about) = about {
+                    ask(cx, about, "23.4.8");
                 }
             },
         );
@@ -418,69 +433,96 @@ impl Part for AlreadyThere {
     }
 }
 
-/// 23.4.8 Kerning in the Imported Code: pairs for the panel Kerning, or code.
+/// 23.4.8 Kerning in imported code: pairs for the panel Kerning, or code.
 #[derive(Default)]
-pub struct InCode(Kerning);
+pub struct InCode {
+    /// The font, and what `kerning.pairsInCode` says of it.
+    about: Option<Value>,
+    pairs: Beside<Vec<PairRow>>,
+}
+
+impl InCode {
+    fn found(&self) -> Option<&Value> {
+        self.about.as_ref()?.get("found")
+    }
+}
 
 impl Part for InCode {
-    fn room(&self) -> Room {
-        Room::Wide(440.0)
+    fn title(&mut self, cx: &Cx<'_>) -> Option<String> {
+        if self.about.is_none() {
+            self.about = about(cx, PAIRS).map(|question| question.params.clone());
+        }
+        Some(match number(self.found()?, "pairs") {
+            1 => "1 kerning pair in the code".to_owned(),
+            n => format!("{} kerning pairs in the code", grouped(n as u64)),
+        })
     }
 
-    fn show(&mut self, ui: &mut Ui, _cx: &Cx<'_>) {
-        if let Some(about) = ui.data_mut(|data| data.remove_temp::<Kerning>(kerning())) {
-            self.0 = about;
+    fn room(&self) -> Room {
+        Room::Wide(QUESTION)
+    }
+
+    fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
+        let Some(found) = self.found() else { return };
+        let master = cx.master().map(str::to_owned);
+        let about = master.clone().unwrap_or_default();
+        let pairs = self.pairs.get(ui, cx, &about, move |session| pairs_in_code(session, master.as_deref()));
+        let pairs = pairs.as_deref().and_then(|pairs| pairs.as_deref().ok()).unwrap_or_default();
+        PairRows::new(pairs).unnamed().bare().waiting(number(found, "pairs").clamp(1, 3)).show(ui, Drawn::of(cx));
+        let kept = number(found, "keptCount");
+        if kept == 0 {
+            return;
         }
-        let look = Look::of(ui);
-        let answer = &self.0.answer;
-        let say = |ui: &mut Ui, text: String, size: f32, ink| {
-            ui.add(egui::Label::new(egui::RichText::new(text).size(size).color(ink)).wrap());
-        };
-        let pairs = match number(answer, "pairs") {
-            1 => "The code has 1 kerning pair. As a pair it can be changed in the panel Kerning.".to_owned(),
-            n => format!("The code has {n} kerning pairs. As pairs they can be changed in the panel Kerning."),
-        };
-        say(ui, pairs, size::WORDS, look.text);
-        let groups: Vec<&str> = list(answer, "groups").filter_map(|group| group.get("name")?.as_str()).collect();
-        if !groups.is_empty() {
-            say(ui, format!("New kerning groups: {}.", some_of(groups.iter().copied(), groups.len())), size::SMALL, look.quiet);
-        }
-        let kept = number(answer, "keptCount");
-        if kept > 0 {
-            say(ui, "These rules stay in the code:".to_owned(), size::SMALL, look.quiet);
-            for rule in list(answer, "kept").take(RULES) {
-                let part = |key: &str| rule.get(key).and_then(Value::as_str).unwrap_or_default();
-                let mut code: String = part("rule").split_whitespace().collect::<Vec<_>>().join(" ");
-                if let Some((end, _)) = code.char_indices().nth(LONGEST) {
-                    code.truncate(end);
-                    code.push('…');
-                }
-                say(ui, format!("{code}\n{}", sentence(part("reason"))), size::SMALL, look.quiet);
-            }
-            if kept > RULES {
-                say(ui, format!("and {} more", kept.saturating_sub(RULES)), size::SMALL, look.quiet);
-            }
-        }
+        ui.add_space(gap::S);
+        headline(ui, "Stays in the code", &Count::Number(kept as u64));
+        let part = |rule: &Value, key: &str| rule.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
+        let rules = list(found, "kept").map(|rule| part(rule, "rule").split_whitespace().collect::<Vec<_>>().join(" "));
+        let reasons = list(found, "kept").map(|rule| sentence(&part(rule, "reason")));
+        CodeText::new("Stays in the code", &rules.collect::<Vec<_>>()).remarks(&reasons.collect::<Vec<_>>()).show(ui);
     }
 
     fn press(&mut self, button: &str, cx: &Cx<'_>) -> bool {
-        let about = std::mem::take(&mut self.0);
-        if button != "Take into Kerning" {
-            return true;
-        }
-        if cx.doc().is_none_or(|doc| doc.id != about.font) {
+        let Some(about) = self.about.take().filter(|_| button == "Add to Kerning") else { return true };
+        if !in_front(cx, &about) {
             cx.say("Another font is in front now. The kerning stays in the code.");
             return true;
         }
         cx.work(move |session, _, _| {
-            Some(match session.execute("kerning.takeFromCode", &json!({})) {
+            Some(match session.execute(PAIRS, &json!({})) {
                 Ok(answer) => match number(&answer, "pairs") {
                     1 => "1 pair is in the kerning now.".to_owned(),
-                    n => format!("{n} pairs are in the kerning now."),
+                    n => format!("{} pairs are in the kerning now.", grouped(n as u64)),
                 },
                 Err(e) => plain(&e),
             })
         });
         true
     }
+}
+
+/// The pairs that the code gives a master, the strongest first: what its kerning has more when a copy takes them in.
+fn pairs_in_code(session: &mut Session, master: Option<&str>) -> Result<Vec<PairRow>, String> {
+    let listed = |session: &mut Session| -> Result<Vec<(String, String, f64)>, String> {
+        let asked = master.map_or_else(|| json!({}), |master| json!({"master": master}));
+        let answer = session.query("kerning.listPairs", &asked).map_err(|e| plain(&e))?;
+        let pair =
+            |pair: &Value| Some((pair.get("left")?.as_str()?.to_owned(), pair.get("right")?.as_str()?.to_owned(), pair.get("value")?.as_f64()?));
+        Ok(list(&answer, "pairs").filter_map(pair).collect())
+    };
+    let before: HashMap<(String, String), f64> = listed(session)?.into_iter().map(|(left, right, value)| ((left, right), value)).collect();
+    session.execute(PAIRS, &json!({})).map_err(|e| plain(&e))?;
+    let mut new = listed(session)?;
+    new.retain(|(left, right, value)| before.get(&(left.clone(), right.clone())) != Some(value));
+    new.sort_by(|a, b| b.2.abs().total_cmp(&a.2.abs()));
+    let index = KernIndex::new(session.font().map_err(|e| plain(&e))?);
+    let row = |(left, right, value): (String, String, f64)| PairRow {
+        letters: [(Position::First, &left), (Position::Second, &right)].map(|(at, side)| letter(&index, Direction::Ltr, at, side)),
+        master: String::new(),
+        right_to_left: false,
+        kern: Kern::At(value),
+        sides: [Side::new(left), Side::new(right)],
+        same_as: String::new(),
+        note: String::new(),
+    };
+    Ok(new.into_iter().map(row).collect())
 }

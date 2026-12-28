@@ -111,7 +111,8 @@ impl<'a> PairRows<'a> {
     pub fn show(self, ui: &mut Ui, drawn: Option<Drawn<'_>>) -> Option<Turned> {
         let (row, count) = (size::GLYPH_ROW, self.pairs.len());
         let pad = if self.bare { 0.0 } else { gap::XS };
-        let rows = if self.bare { lines_seen(count) } else { if count == 0 { self.waiting } else { count }.clamp(1, SEEN) as f32 };
+        let kept = if count == 0 { self.waiting } else { count };
+        let rows = if self.bare { lines_seen(kept) } else { kept.clamp(1, SEEN) as f32 };
         let room = room_for(ui, rows * row + 2.0 * pad);
         let height = if self.bare { room.min(rows * row) } else { whole_rows(room, pad, row) };
         let any = |has: fn(&PairRow) -> bool| self.pairs.iter().any(has);
