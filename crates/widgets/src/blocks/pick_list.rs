@@ -40,7 +40,7 @@ impl Count {
         }
     }
 
-    fn is_complete(&self) -> bool {
+    pub(super) fn is_complete(&self) -> bool {
         matches!(self, Count::Of(has, of) if has >= of && *of > 0)
     }
 }
