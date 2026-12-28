@@ -3980,6 +3980,7 @@ dependencies = [
  "glyphcraft-pathops",
  "glyphcraft-spacing",
  "glyphcraft-widgets",
+ "kurbo",
  "serde_json",
 ]
 
@@ -4485,6 +4486,7 @@ dependencies = [
  "glyphcraft-render",
  "glyphcraft-spacing",
  "glyphcraft-tools",
+ "kurbo",
  "log",
 ]
 
