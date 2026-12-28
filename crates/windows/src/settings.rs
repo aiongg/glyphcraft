@@ -370,6 +370,8 @@ impl Settings {
         let pressed = ui.input_mut(|input| {
             let mut found = None;
             input.events.retain(|event| match event {
+                // A key that only modifies others is not one to give a command.
+                Event::Key { key, .. } if modifier(*key) => false,
                 Event::Key { key, pressed: true, modifiers, .. } if *key != Key::Escape => {
                     found.get_or_insert_with(|| chord(*key, *modifiers));
                     false
@@ -589,6 +591,13 @@ fn names(reply: &Value) -> String {
 /// A combination as this computer's keys are called.
 fn spoken(shortcut: &str) -> String {
     if cfg!(target_os = "macos") { shortcut.to_owned() } else { shortcut.replace("Cmd+", "Ctrl+") }
+}
+
+fn modifier(key: Key) -> bool {
+    matches!(
+        key,
+        Key::ShiftLeft | Key::ShiftRight | Key::ControlLeft | Key::ControlRight | Key::AltLeft | Key::AltRight | Key::SuperLeft | Key::SuperRight
+    )
 }
 
 /// A combination as the engine reads it: `Cmd` is Ctrl outside the Mac.
