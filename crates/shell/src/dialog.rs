@@ -168,7 +168,8 @@ fn framed(ui: &mut Ui, dialog: &Dialog, options: &mut dyn FnMut(&mut Ui), body: 
         // Filling the window leaves the title to the system, and takes the distance to the edges away, which `roomy` gives back.
         shown.fills_os_window().roomy(false).viewport_with(WindowSpec::dialog().chrome(WindowChrome::Native))
     };
-    let (losing, footer): (Vec<_>, Vec<_>) = dialog.buttons.iter().enumerate().partition(|(_, button)| button.role == Role::Loses);
+    let (losing, footer): (Vec<_>, Vec<_>) =
+        dialog.buttons.iter().enumerate().partition(|(_, button)| matches!(button.role, Role::Loses | Role::Aside));
     let places: Vec<usize> = footer.iter().map(|(at, _)| *at).collect();
     let returns = footer.iter().any(|(_, button)| button.role == Role::Action && button.ready);
     let shown = if dialog.buttons.is_empty() {
@@ -176,7 +177,8 @@ fn framed(ui: &mut Ui, dialog: &Dialog, options: &mut dyn FnMut(&mut Ui), body: 
     } else {
         shown.buttons(footer.into_iter().map(|(_, button)| at_foot(button))).close_on_enter(returns).footer(|ui, foot| {
             for (at, button) in &losing {
-                let look = CraftButton::new(button.words.clone()).variant(LOSES).enabled(button.ready).least_width(LeastWidth::DialogButton);
+                let look = CraftButton::new(button.words.clone()).enabled(button.ready).least_width(LeastWidth::DialogButton);
+                let look = if button.role == Role::Loses { look.variant(LOSES) } else { look };
                 if look.show(ui).clicked() {
                     lost = Some(*at);
                     foot.request_close_as(CloseReason::Activated);
@@ -260,7 +262,7 @@ fn at_foot(button: &Button) -> FooterButton {
     let role = match button.role {
         Role::Cancel => DialogRole::Cancel,
         Role::Action => DialogRole::Accept,
-        Role::Other | Role::Loses => DialogRole::Other,
+        Role::Other | Role::Loses | Role::Aside => DialogRole::Other,
     };
     FooterButton::new(button.words.clone(), role).enabled(button.ready)
 }

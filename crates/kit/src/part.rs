@@ -53,6 +53,17 @@ pub trait Part {
     fn closed(&mut self, _cx: &Cx<'_>) {}
 }
 
+/// What stands in a question the shell asks by itself: what another format would lose (23.5.6), Revert (23.5.9), a file
+/// that changed outside (23.5.12). The shell has the dialog and does what its buttons say.
+pub trait Asked {
+    fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>);
+
+    /// Whether the box of the question is ticked.
+    fn ticked(&self) -> bool {
+        false
+    }
+}
+
 /// The room of a dialog, in points.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Room {
@@ -133,6 +144,8 @@ impl RowDef {
 /// What the app puts into the window. The shell knows none of it by name.
 #[derive(Clone, Default)]
 pub struct Registry {
+    /// Makes what stands in such a question, from what it is about: `{"kind": …}`.
+    pub asked: Option<fn(&Value) -> Box<dyn Asked>>,
     /// Panels, windows and dialogs. One of the list that is missing here shows its headings and rows.
     pub parts: Vec<PartDef>,
     pub bars: Vec<BarDef>,
