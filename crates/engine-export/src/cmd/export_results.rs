@@ -1,10 +1,12 @@
 //! `export.resultRows`: the rows of the Export Results list, read from an export's reply or from its error's data:
 //! the errors, the fonts and glyphs it skipped, its warnings (each once) and the files it wrote, in that order, each
 //! with what it is about when that can be shown (a glyph of an open document, a feature code entry at a line and
-//! column, a file). Also the counts the status line gives.
+//! column, a file). Also the counts the status line gives, and the same by file: which file was written or not, with
+//! its own errors and warnings.
 //!
 //! The reply is untrusted: lists are read up to [`MAX_LIST_ENTRIES`], nested documents and profiles to
-//! [`MAX_REPLY_DEPTH`], at most [`MAX_ROWS`] rows are listed and each text is cut to [`MAX_ROW_TEXT`] characters.
+//! [`MAX_REPLY_DEPTH`], at most [`MAX_ROWS`] rows and files and [`MAX_FILE_MESSAGES`] messages of files are listed and
+//! each text is cut to [`MAX_ROW_TEXT`] characters.
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -27,6 +29,8 @@ pub const MAX_LIST_ENTRIES: usize = 100_000;
 pub const MAX_PATH_BYTES: usize = 4_096;
 /// Longest command id the query takes, in bytes.
 const MAX_COMMAND_ID_BYTES: usize = 256;
+/// Most errors and warnings listed under the files, together.
+pub const MAX_FILE_MESSAGES: usize = 20_000;
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![cmd!(
@@ -34,7 +38,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "List Export Results",
         [],
         None,
-        "{reply: value (what an export returned, or its error's data), command?: id (the export that ran; project.export reads glyphs from its own file, so its rows show no glyphs)} the rows of the Export Results list: errors, skipped fonts and glyphs, warnings (each subject and message once) and written files, in that order, at most 5000, each text at most 2000 characters; a row's target is a glyph of an open document (the document the reply names by `documentId` or title, else the active one), a feature code entry, or a file. With `command`, also the status line. → {rows: [{group: \"error\" | \"skipped\" | \"warning\" | \"file\", subject, text, target?: {glyph, layer: id | null, document} | {feature: entry name, kind: \"prefix\" | \"class\" | \"feature\", index, line, column, document} | {file: path}}], counts: {written, skipped, warnings}, truncated: bool (rows were left out), notice?: {key, args, text}}",
+        "{reply: value (what an export returned, or its error's data), command?: id (the export that ran; project.export reads glyphs from its own file, so its rows show no glyphs)} the rows of the Export Results list: errors, skipped fonts and glyphs, warnings (each subject and message once) and written files, in that order, at most 5000, each text at most 2000 characters; a row's target is a glyph of an open document (the document the reply names by `documentId` or title, else the active one), a feature code entry, or a file. With `command`, also the status line. files lists every file of the export, those it did not write too, each with its own messages; an error that names no style belongs to every file, heldBack marks a file without an error that was not written because another one has one (an export with an error replaces no file), and general holds the warnings that name no file → {rows: [{group: \"error\" | \"skipped\" | \"warning\" | \"file\", subject, text, target?: {glyph, layer: id | null, document} | {feature: entry name, kind: \"prefix\" | \"class\" | \"feature\", index, line, column, document} | {file: path}}], counts: {written, skipped, warnings}, files: [{name, folder, path?, style, variable: bool, document?, written: bool, heldBack: bool, errors: [{text, target?}], warnings: [{text, target?}]}], general: [{text, target?}], truncated: bool (rows, files or messages were left out), notice?: {key, args, text}}",
         always,
         result_rows
     )]
@@ -49,8 +53,19 @@ fn result_rows(s: &mut Session, v: &Value) -> Result<Value> {
     }
     // A project's font is read from its file: the active document is another font.
     let doc = if command == Some("project.export") { None } else { s.active().map(|d| d.id) };
-    let mut reader = Reader { docs: s.documents(), rows: Vec::new(), warned: HashSet::new(), truncated: false };
+    let mut reader = Reader {
+        docs: s.documents(),
+        rows: Vec::new(),
+        warned: HashSet::new(),
+        truncated: false,
+        files: Vec::new(),
+        title: None,
+        general: Vec::new(),
+        messages: 0,
+    };
     reader.reply(reply, doc, 0);
+    let files: Vec<Value> = reader.files.iter().map(ExportFile::to_json).collect();
+    let general: Vec<Value> = reader.general.iter().map(Message::to_json).collect();
     let truncated = reader.truncated;
     let mut rows = reader.rows;
     rows.sort_by_key(|r| r.group);
@@ -61,6 +76,8 @@ fn result_rows(s: &mut Session, v: &Value) -> Result<Value> {
     let mut out = Map::new();
     out.insert("rows".into(), Value::Array(rows.iter().map(Row::to_json).collect()));
     out.insert("counts".into(), json!({"written": written, "skipped": skipped, "warnings": warnings}));
+    out.insert("files".into(), Value::Array(files));
+    out.insert("general".into(), Value::Array(general));
     out.insert("truncated".into(), json!(truncated));
     if let Some(command) = command {
         out.insert("notice".into(), status(command, written, skipped, warnings));
@@ -123,6 +140,56 @@ impl Row {
     }
 }
 
+/// An error or a warning of a file.
+#[derive(Clone)]
+struct Message {
+    text: String,
+    target: Option<Value>,
+}
+
+impl Message {
+    fn to_json(&self) -> Value {
+        match &self.target {
+            Some(target) => json!({ "text": self.text, "target": target }),
+            None => json!({ "text": self.text }),
+        }
+    }
+}
+
+/// A file the export wrote, or would have written.
+struct ExportFile {
+    name: String,
+    /// Empty while it is not known where the file would go.
+    folder: String,
+    path: Option<String>,
+    /// The style, master or variable font setting it holds.
+    style: String,
+    variable: bool,
+    document: Option<String>,
+    written: bool,
+    errors: Vec<Message>,
+    warnings: Vec<Message>,
+}
+
+impl ExportFile {
+    fn to_json(&self) -> Value {
+        let list = |messages: &[Message]| messages.iter().map(Message::to_json).collect::<Vec<_>>();
+        let mut out = json!({
+            "name": self.name, "folder": self.folder, "style": self.style, "variable": self.variable, "written": self.written,
+            "heldBack": !self.written && self.errors.is_empty() && self.warnings.is_empty(),
+            "errors": list(&self.errors), "warnings": list(&self.warnings),
+        });
+        if let Some(out) = out.as_object_mut() {
+            for (key, value) in [("path", &self.path), ("document", &self.document)] {
+                if let Some(value) = value {
+                    out.insert(key.into(), json!(value));
+                }
+            }
+        }
+        out
+    }
+}
+
 fn cut(text: &str) -> String {
     text.chars().take(MAX_ROW_TEXT).collect()
 }
@@ -148,6 +215,13 @@ struct Reader<'a> {
     /// The warnings listed, each once.
     warned: HashSet<String>,
     truncated: bool,
+    files: Vec<ExportFile>,
+    /// The title of the document whose files are read, where the reply gives it.
+    title: Option<String>,
+    /// The warnings that name no file.
+    general: Vec<Message>,
+    /// How many messages the files and `general` hold.
+    messages: usize,
 }
 
 impl Reader<'_> {
@@ -192,16 +266,12 @@ impl Reader<'_> {
         self.glyph(doc, name, None)
     }
 
-    fn error(&mut self, v: &Value, doc: Option<u64>) {
-        if self.full() {
-            self.truncated = true;
-            return;
-        }
+    /// What the error `v` is about, when that can be shown.
+    fn error_target(&self, v: &Value, doc: Option<u64>) -> Option<Value> {
         let doc = self.document(v, "document", doc);
-        let message = text(v, "message");
         let entry = v.get("entry").filter(|e| !e.is_null());
         let number = |key: &str| v.get(key).and_then(Value::as_u64).unwrap_or(1);
-        let target = match (entry.and_then(entry_of), doc) {
+        match (entry.and_then(entry_of), doc) {
             (Some((kind, name, index)), Some(doc)) => Some(json!({
                 "feature": cut(name),
                 "kind": kind,
@@ -212,15 +282,24 @@ impl Reader<'_> {
             })),
             _ => match v.get("glyph").and_then(Value::as_str) {
                 Some(glyph) => self.glyph(doc, glyph, v.get("layer").and_then(Value::as_str)),
-                None => self.named_glyph(doc, message),
+                None => self.named_glyph(doc, text(v, "message")),
             },
-        };
+        }
+    }
+
+    fn error(&mut self, v: &Value, doc: Option<u64>) {
+        if self.full() {
+            self.truncated = true;
+            return;
+        }
+        let target = self.error_target(v, doc);
+        let entry = v.get("entry").filter(|e| !e.is_null());
         let subject = match (entry, v.get("glyph").and_then(Value::as_str)) {
             (Some(entry), _) => text(entry, "name").to_string(),
             (None, Some(glyph)) => glyph.to_string(),
             (None, None) => cut(&items(v, "instances").filter_map(Value::as_str).take(MAX_ROWS).collect::<Vec<_>>().join(", ")),
         };
-        self.push(Group::Error, &subject, message, target);
+        self.push(Group::Error, &subject, text(v, "message"), target);
     }
 
     fn warning(&mut self, subject: &str, message: &str, doc: Option<u64>) {
@@ -246,12 +325,118 @@ impl Reader<'_> {
         self.push(Group::File, &name, &folder, Some(json!({"file": path})));
     }
 
+    /// The messages among `all` there is still room for, each once.
+    fn messages(&mut self, all: impl Iterator<Item = Message>) -> Vec<Message> {
+        let mut out: Vec<Message> = Vec::new();
+        let mut seen = HashSet::new();
+        for message in all {
+            if self.messages >= MAX_FILE_MESSAGES {
+                self.truncated = true;
+                break;
+            }
+            if seen.insert(message.text.clone()) {
+                self.messages = self.messages.saturating_add(1);
+                out.push(message);
+            }
+        }
+        out
+    }
+
+    fn warning_messages(&mut self, v: &Value, doc: Option<u64>) -> Vec<Message> {
+        let texts = items(v, "warnings").filter_map(Value::as_str).map(cut);
+        let all: Vec<Message> = texts.map(|text| Message { target: self.named_glyph(doc, &text), text }).collect();
+        self.messages(all.into_iter())
+    }
+
+    /// The file `v`, `{name?, path?}`, of the font `font` whose files go to its `destination` or are its `path`.
+    fn export_file(&mut self, v: &Value, font: &Value, written: bool, (errors, warnings): (Vec<Message>, Vec<Message>)) {
+        if self.files.len() >= MAX_ROWS {
+            self.truncated = true;
+            return;
+        }
+        let within = |path: &&str| !path.is_empty() && path.len() <= MAX_PATH_BYTES;
+        let name = Some(text(v, "name")).filter(within);
+        let stated = [text(v, "path"), text(font, "path")].into_iter().find(within);
+        let placed = || Some(Path::new(Some(text(font, "destination")).filter(within)?).join(name?));
+        let path = stated.map(Path::new).map(Path::to_path_buf).or_else(placed);
+        let part = |part: Option<&std::ffi::OsStr>| part.map(|n| n.to_string_lossy().into_owned());
+        let shown = path.as_deref().and_then(|path| part(path.file_name())).or_else(|| name.map(str::to_string)).unwrap_or_default();
+        let source = text(font, "source");
+        self.files.push(ExportFile {
+            name: shown,
+            folder: path.as_deref().and_then(|path| part(path.parent().map(Path::as_os_str))).unwrap_or_default(),
+            path: path.map(|path| path.to_string_lossy().into_owned()),
+            style: cut(style_of(font)),
+            variable: source == "variable" || font.get("setting").is_some(),
+            document: font.get("document").and_then(Value::as_str).map(cut).or_else(|| self.title.clone()),
+            written,
+            errors,
+            warnings,
+        });
+    }
+
+    /// The files of a reply or an error's data: written ones, those of skipped fonts, and those of a refused export.
+    fn export_files(&mut self, v: &Value, doc: Option<u64>) {
+        self.title = v.get("title").and_then(Value::as_str).map(cut);
+        for font in items(v, "fonts") {
+            for file in items(font, "files") {
+                let warnings = self.warning_messages(font, doc);
+                self.export_file(file, font, true, (Vec::new(), warnings));
+            }
+        }
+        let same = |a: &Value, b: &Value| style_of(a) == style_of(b) && (text(a, "source") == "variable") == (text(b, "source") == "variable");
+        let nothing = json!({});
+        for skipped in items(v, "skipped") {
+            let planned = items(v, "planned").find(|planned| same(planned, skipped));
+            let given = items(skipped, "files").next().is_some();
+            // The place the files would have is known from the plan alone.
+            let mut font = planned.unwrap_or(skipped).clone();
+            if let (Some(font), None) = (font.as_object_mut(), planned) {
+                font.remove("path");
+            }
+            let mut files: Vec<&Value> = items(if given { skipped } else { planned.unwrap_or(&nothing) }, "files").collect();
+            if files.is_empty() {
+                files.push(&nothing);
+            }
+            let mut texts = vec![Message { text: cut(text(skipped, "reason")), target: None }];
+            for g in items(skipped, "glyphs") {
+                let target = self.glyph(doc, text(g, "glyph"), g.get("layer").and_then(Value::as_str));
+                texts.push(Message { text: cut(text(g, "message")), target });
+            }
+            let failed = skipped.get("error").and_then(Value::as_bool).unwrap_or(false);
+            for file in files {
+                let messages = self.messages(texts.iter().cloned());
+                self.export_file(file, &font, false, if failed { (messages, Vec::new()) } else { (Vec::new(), messages) });
+            }
+        }
+        for planned in items(v, "planned") {
+            if items(v, "skipped").any(|skipped| same(planned, skipped)) {
+                continue;
+            }
+            // Two documents may have one title; their ids differ.
+            let elsewhere = |e: &Value, key: &str| e.get(key).zip(planned.get(key)).is_some_and(|(a, b)| a != b);
+            let concerns = |e: &&Value| {
+                let mut names = items(e, "instances").filter_map(Value::as_str).peekable();
+                !elsewhere(e, "documentId") && !elsewhere(e, "document") && (names.peek().is_none() || names.any(|n| n == style_of(planned)))
+            };
+            let errors: Vec<Message> =
+                items(v, "errors").filter(concerns).map(|e| Message { text: cut(text(e, "message")), target: self.error_target(e, doc) }).collect();
+            for file in items(planned, "files") {
+                let errors = self.messages(errors.iter().cloned());
+                self.export_file(file, planned, false, (errors, Vec::new()));
+            }
+        }
+        let general = self.warning_messages(v, doc);
+        self.general.extend(general);
+    }
+
     /// A reply, or one document or profile of it.
     fn reply(&mut self, v: &Value, doc: Option<u64>, depth: usize) {
         if depth > MAX_REPLY_DEPTH {
             return;
         }
         let doc = self.document(v, "title", doc);
+        self.export_files(v, doc);
         for e in items(v, "errors") {
             self.error(e, doc);
         }
@@ -284,6 +469,11 @@ impl Reader<'_> {
             self.reply(part, doc, depth.saturating_add(1));
         }
     }
+}
+
+/// The style, master or variable font setting a font of a reply is about.
+fn style_of(font: &Value) -> &str {
+    font.get("instance").or_else(|| font.get("setting")).and_then(Value::as_str).unwrap_or_default()
 }
 
 /// How many fonts a reply says were skipped, its documents and profiles included.

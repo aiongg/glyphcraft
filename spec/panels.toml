@@ -743,6 +743,8 @@ commands = [
     "font.instance.setWeightClass",
     "font.instance.setWidthClass",
     "font.instance.toMaster",
+    "font.nameParticles.apply",
+    "font.nameParticles.set",
 ]
 refresh = ["command:instances", "command:axes", "command:masters", "command:glyphs"]
 notes = "One export at a time: its kind, style names, axis coordinates, linked styles and custom parameters, the names it will be exported with and their clashes, and the instance preview."

@@ -379,7 +379,7 @@ fn stat_instance(font: &Font, inst: &Instance, axes: &[SourceAxis]) -> StatInsta
     let tags = |name: &str| inst.params.all(name).filter_map(|v| v.as_str()).map(str::to_string).collect::<Vec<_>>();
     StatInstance {
         name: inst.name.clone(),
-        active: inst.exports,
+        active: inst.exports && (inst.kind.is_some() || inst.is_named_in_variable_fonts()),
         variable: inst.kind.as_deref() == Some("variable"),
         // Adding 0.0 makes −0 and 0 one value.
         user_locations: axes

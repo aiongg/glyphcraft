@@ -133,6 +133,7 @@ pub use glyphcraft_engine_masters::cmd::instance_names;
 use glyphcraft_engine_masters::cmd::instance_preview;
 use glyphcraft_engine_masters::cmd::instances;
 use glyphcraft_engine_masters::cmd::interpolation;
+use glyphcraft_engine_masters::cmd::name_particles;
 use glyphcraft_engine_spacing::cmd::contextual_kerning;
 use glyphcraft_engine_spacing::cmd::kerning;
 use glyphcraft_engine_spacing::cmd::kerning_batch_plan;
@@ -535,6 +536,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     weight_stems::specs,
     weight_kinks::specs,
     instance_masters::specs,
+    name_particles::specs,
     variation_tools::specs,
     compare::specs,
     preview::specs,

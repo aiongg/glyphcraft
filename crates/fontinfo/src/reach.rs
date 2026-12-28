@@ -289,6 +289,8 @@ const GROUPS: &[(&[&str], Reach)] = &[
         ],
         split(VARIABLE_ONLY, Use::First(FONT_EXPORT)),
     ),
+    (&["Export as Static Font"], split(Use::First(EXPORT), STATIC_ONLY)),
+    (&["Include in Variable Font"], both(Use::Elsewhere("the font's variable fonts read it from each static export"))),
     (&["Elidable STAT Axis Value Name", "Style Name as STAT entry"], both(STAT_VALUES)),
     // Read by no export.
     (

@@ -348,6 +348,7 @@ mod status;
 mod stem_filters;
 mod stroke;
 mod stroke_instances;
+mod style_targets;
 mod subset_file;
 mod subset_varc;
 mod super_smooth;
