@@ -1,4 +1,5 @@
-//! Segments side by side, one of them in hand: views of the same thing (*Languages*, *Countries*) or a choice of a few words.
+//! One of several: segments side by side on a track, one of them in hand. It is the only look a choice of a few words has; the
+//! pages of a window have [`crate::page_tabs`].
 
 use egui::{Align2, Color32, Key, Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{Face, font_as, fresh, pick, words, words_as_in};
@@ -8,6 +9,11 @@ use super::{Drawn, advance, edge, letter_at, stop, wide};
 
 /// The track around the segments.
 const TRACK: f32 = 2.0;
+
+/// [`Tabs`] that share `width`; gives the place of the one picked.
+pub fn segments(ui: &mut Ui, name: &str, now: usize, choices: &[&str], width: f32) -> Option<usize> {
+    ui.allocate_ui(vec2(width, size::CONTROL), |ui| Tabs::new(name, choices, now).show(ui)).inner
+}
 
 pub struct Tabs<'a> {
     name: &'a str,

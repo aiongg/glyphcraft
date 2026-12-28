@@ -4,9 +4,10 @@
 use std::rc::Rc;
 
 use egui::{Align2, CursorIcon, DragAndDrop, FontId, Rect, ScrollArea, Sense, Ui, pos2, vec2};
-use glyphcraft_kit::controls::{button, fresh, rename_field, segments, words, words_in};
+use glyphcraft_kit::controls::{button, fresh, rename_field, words, words_in};
 use glyphcraft_kit::menu::{context_menu, menu_row};
 use glyphcraft_kit::{Cx, Look, Value, gap, icons, json, size};
+use glyphcraft_widgets::blocks::segments;
 use glyphcraft_widgets::{Asked, kern_pairs};
 
 use super::Dragged;

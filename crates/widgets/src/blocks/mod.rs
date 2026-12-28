@@ -47,7 +47,7 @@ pub use pick_list::{Count, Entry, Fill, PickList, Rows};
 pub use sample::{Sample, sample};
 pub use signed_rows::{Has, SignedRow, signed_rows};
 pub use step_list::{Listed, StepList, step_choices};
-pub use tabs::Tabs;
+pub use tabs::{Tabs, segments};
 pub use text_preview::{Letter, Stand, TextPreview};
 pub use then_now::{ThenNow, then_now};
 pub use tick_count::TickCount;

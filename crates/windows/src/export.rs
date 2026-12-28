@@ -8,9 +8,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use craft::ui::sections::{DialogRole, FooterBar, FooterButton};
 use egui::{Align, Layout, ScrollArea, Sense, Ui, vec2};
-use glyphcraft_kit::controls::{Heading, button, button_if, check, number, pick, section, segments, text};
+use glyphcraft_kit::controls::{Heading, button, button_if, check, number, pick, section, text};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::{Cx, Look, Part, Value, gap, icons, json, plain, size};
+use glyphcraft_widgets::blocks::segments;
 use glyphcraft_widgets::code_place::show_code;
 use glyphcraft_widgets::page_tabs::page_tabs;
 use glyphcraft_widgets::{Asked, Beside, ChangedGlyphs, changed_sign, form};

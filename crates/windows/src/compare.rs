@@ -4,8 +4,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use egui::{Align, FontId, Layout, ScrollArea, Sense, Ui, pos2, vec2};
-use glyphcraft_kit::controls::{button, pick, segments, words, words_in};
+use glyphcraft_kit::controls::{button, pick, words, words_in};
 use glyphcraft_kit::{Cx, Look, Part, Room, Value, gap, json, plain, size};
+use glyphcraft_widgets::blocks::segments;
 use glyphcraft_widgets::{Asked, asked, form};
 
 /// The open fonts with their masters.

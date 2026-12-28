@@ -32,9 +32,10 @@ mod sync_metrics;
 mod take_in;
 mod values;
 
-use egui::{Align2, FontId, ScrollArea, Sense, vec2};
+use egui::{ScrollArea, vec2};
 use glyphcraft_kit::{Cx, Look, Part, PartDef, Ui, gap, list, size};
 use glyphcraft_widgets::code_place::{take_code_place, take_letter, take_master};
+use glyphcraft_widgets::page_tabs::page_tabs;
 
 use sheet::Hand;
 
@@ -118,7 +119,8 @@ impl Part for FontInfo {
             self.masters.choose(master);
             self.page = MASTERS;
         }
-        let chosen = tabs(ui, self.page);
+        let names: Vec<&str> = PAGES.iter().filter_map(|id| Some(list::entry(id)?.name.as_str())).collect();
+        let chosen = page_tabs(ui, &names, self.page);
         ui.add_space(gap::S);
         let said = self.hand.said();
         let ink = if said.done { Look::of(ui).warn } else { Look::of(ui).bad };
@@ -143,36 +145,6 @@ impl Part for FontInfo {
             self.hand.clear();
         }
     }
-}
-
-/// The names of the pages in the middle of the row, the chosen one pale blue. Gives the page that is pressed.
-fn tabs(ui: &mut Ui, now: usize) -> Option<usize> {
-    let look = Look::of(ui);
-    let font = FontId::proportional(size::WORDS);
-    let names: Vec<&str> = PAGES.iter().filter_map(|id| Some(list::entry(id)?.name.as_str())).collect();
-    let widths: Vec<f32> =
-        names.iter().map(|name| ui.painter().layout_no_wrap((*name).to_owned(), font.clone(), look.text).size().x.ceil() + 2.0 * gap::M).collect();
-    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
-    let all = widths.iter().sum::<f32>() + gap::XS * widths.len().saturating_sub(1) as f32;
-    let mut left = (row.center().x - all / 2.0).round();
-    let mut pressed = None;
-    for (at, (name, width)) in names.iter().zip(widths).enumerate() {
-        let place = egui::Rect::from_min_size(egui::pos2(left, row.top()), vec2(width, size::CONTROL));
-        left += width + gap::XS;
-        let tab = ui.interact(place, ui.scope_id().with(("page", at)), Sense::click());
-        tab.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, at == now, *name));
-        let (ground, ink) = match at == now {
-            true => (look.soft, look.hold),
-            false if tab.hovered() || tab.has_focus() => (look.hover, look.text),
-            false => (egui::Color32::TRANSPARENT, look.text),
-        };
-        ui.painter().rect_filled(place, size::RADIUS, ground);
-        ui.painter().text(place.center(), Align2::CENTER_CENTER, *name, font.clone(), ink);
-        if tab.clicked() {
-            pressed = Some(at);
-        }
-    }
-    pressed
 }
 
 fn scrolled(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
