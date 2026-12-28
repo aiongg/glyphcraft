@@ -1,46 +1,41 @@
 //! 23.1.1 Filter window: a filter of the menu with its fields. The letters in the window follow while one types; Cancel puts
-//! them back, and the button with the name of the master keeps the change as one step of Undo. Several filters and commands of the
-//! menu Path can run in one go.
+//! them back, and the button keeps the change as one step of Undo. Several filters and commands of the menu Path can run in
+//! one go.
 
 mod kinds;
 mod steps;
 
 pub use steps::from_settings;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use egui::RichText;
-use glyphcraft_kit::controls::{button, button_if, check, icon_button, icon_toggle, list_row, pick, words};
+use glyphcraft_kit::controls::{button, button_if, check, icon_toggle};
 use glyphcraft_kit::engine::cmd::filter::corners_alike;
 use glyphcraft_kit::engine::cmd::match_masters::compatible;
+use glyphcraft_kit::engine::dialog::filters::first_values;
 use glyphcraft_kit::engine::model::{Font, Glyph, Layer, Shape};
 use glyphcraft_kit::engine::{EngineError, Session};
-use glyphcraft_kit::{Cx, Front, Look, Part, Room, RowDef, RowState, Ui, Value, gap, json, plain, size};
+use glyphcraft_kit::menu::{menu_button, menu_line, menu_row, submenu};
+use glyphcraft_kit::{Cx, Front, Part, Room, RowDef, RowState, Ui, Value, json, plain, size};
 use glyphcraft_tools::Selection;
 use glyphcraft_widgets::acting;
+use glyphcraft_widgets::blocks::{Masters, StepList, Tabs, dial, headline_quiet, line, ringed};
 use glyphcraft_widgets::fields::{Cursor, Num, typing};
-use glyphcraft_widgets::finder::{Choice, Finder};
 use glyphcraft_widgets::form;
-use glyphcraft_widgets::grip::Grips;
+use serde_json::Map;
 
 use super::at_export::{self, Handed};
 use super::{has_letters, letters, listed};
-use kinds::{COMPATIBLE, Field, Kind, Takes, Values, What};
+use kinds::{COMPATIBLE, Dial, Field, Kind, STEM, Takes, Values, What};
 use steps::Step;
 
-const FIELD: f32 = 100.0;
-const LIST: f32 = 160.0;
-/// The room for what is said under the fields: three lines.
-const SAID: f32 = 48.0;
 /// How many letters follow while one types. The others change with the button.
 const FOLLOWING: usize = 200;
+/// The button of the list that keeps the change. It says the verb of the filter.
 const CHANGE: &str = "Change Bold";
-const EXPORT: &str = "Use at Export…";
-/// The longest name of a master that a button shows.
-const LONGEST: usize = 20;
 /// The longest name of saved steps.
 const LONGEST_NAME: usize = 60;
 
@@ -143,18 +138,28 @@ pub struct FilterWindow {
     steps: Vec<Step>,
     /// The step whose fields are shown.
     chosen: usize,
-    /// The search behind the + for another step.
-    adding: Finder,
     /// The name being typed for the steps.
     naming: Option<String>,
-    /// The stem widths of the masters that change are measured first; `None` where Slanter has them.
-    measured: Option<bool>,
-    /// ⌥ is down: every master changes.
+    /// Every master changes.
     all: bool,
+    /// A stem width that was measured in the drawing.
+    measured: Rc<Cell<Option<f64>>>,
+    /// The window was left through its menu; it is about to close.
+    left: bool,
     /// The change that was asked for last.
     asked: Option<Value>,
     shown: Rc<RefCell<Shown>>,
     cursor: Cursor,
+}
+
+/// What the menu behind the three dots asks for.
+enum Asked {
+    Add(Kind),
+    Remove,
+    Name,
+    Run(Vec<Step>),
+    Forget(String),
+    Export,
 }
 
 impl FilterWindow {
@@ -175,27 +180,28 @@ impl FilterWindow {
         USED.with_borrow(|used| {
             for (key, value) in used.get(&kind).into_iter().flatten() {
                 // The angle of an italic goes before the one used last, and so does what the masters need.
-                if !["slant", COMPATIBLE].contains(key) || !values.contains_key(key) {
+                if *key != STEM && (!["slant", COMPATIBLE].contains(key) || !values.contains_key(key)) {
                     values.insert(key, value.clone());
                 }
             }
         });
         self.chosen = self.steps.len();
         self.steps.push(Step { kind, values });
-        self.measure(cx);
     }
 
-    /// Whether the stems have to be measured before Slanter can go by them.
-    fn measure(&mut self, cx: &Cx<'_>) {
-        let Some(font) = cx.font() else { return };
-        let lacks = |master: &str| font.master(master).is_ok_and(|master| [false, true].iter().any(|way| font.first_stem(master, *way).is_none()));
-        let slants = self.steps.iter().any(|step| step.kind == Kind::Slanter);
-        self.measured = (slants && !font.stems.is_empty() && cx.master().is_some_and(lacks)).then(|| self.measured.unwrap_or(true));
+    fn remove(&mut self, at: usize) {
+        if at >= self.steps.len() || self.steps.len() < 2 {
+            return;
+        }
+        self.steps.remove(at);
+        if at < self.chosen || self.chosen >= self.steps.len() {
+            self.chosen = self.chosen.saturating_sub(1);
+        }
     }
 
     /// The command for the first `most` letters.
     fn change(&self, about: &About, font: &Font, most: usize) -> Value {
-        change(&self.steps, self.measured, about, font, most, self.all)
+        change(&self.steps, about, font, most, self.all)
     }
 
     fn name(&self) -> &'static str {
@@ -251,103 +257,94 @@ impl FilterWindow {
                 return Some(plain(&e));
             }
             steps::ran(session, &ran);
-            let words = shown.borrow().outcome.sentences(false).join(" ");
+            let words = shown.borrow().outcome.sentences().join(" ");
             (!words.is_empty()).then_some(words)
         });
     }
 
-    /// The steps with their grips, when there are several. The fields of the chosen one stand below.
+    /// The steps, when there are several. The fields of the chosen one stand below.
     fn list(&mut self, ui: &mut Ui) {
         if self.steps.len() < 2 {
             return;
         }
-        let look = Look::of(ui);
-        let (mut grips, mut gone) = (Grips::default(), None);
-        for (at, step) in self.steps.iter().enumerate() {
-            ui.push_id(("step", at), |ui| {
-                ui.horizontal(|ui| {
-                    grips.row(ui, "step");
-                    let wide = (ui.available_width() - size::CONTROL - gap::S).max(1.0);
-                    let row = ui.allocate_ui(egui::vec2(wide, size::CONTROL), |ui| list_row(ui, "name", at == self.chosen, size::CONTROL)).inner;
-                    words(ui, row.0.shrink2(egui::vec2(gap::S, 0.0)), step.kind.name(), look.text);
-                    row.1.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, at == self.chosen, step.kind.name()));
-                    if row.1.clicked() {
-                        self.chosen = at;
-                    }
-                    if icon_button(ui, "minus", "Remove this step", true) {
-                        gone = Some(at);
-                    }
-                });
-            });
+        let rows: Vec<(&str, String)> = self.steps.iter().map(|step| (step.kind.name(), step.kind.summary(&step.values))).collect();
+        let done = StepList::new("Steps", &rows, self.chosen).show(ui);
+        if let Some(at) = done.chosen {
+            self.chosen = at;
         }
-        if let Some((from, to)) = grips.end(ui)
+        if let Some((from, to)) = done.moved
             && from < self.steps.len()
         {
             let step = self.steps.remove(from);
-            let to = if to > from { to.saturating_sub(1) } else { to }.min(self.steps.len());
+            let to = to.min(self.steps.len());
             self.steps.insert(to, step);
             self.chosen = to;
         }
-        if let Some(at) = gone.filter(|at| *at < self.steps.len()) {
-            self.steps.remove(at);
-            if at < self.chosen || self.chosen >= self.steps.len() {
-                self.chosen = self.chosen.saturating_sub(1);
-            }
+        if let Some(at) = done.removed {
+            self.remove(at);
         }
-        ui.add_space(gap::M);
+        line(ui);
     }
 
-    /// The + for another step, and the steps kept under a name.
-    fn more(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
-        let kept = steps::kept();
-        let now = kept.iter().position(|one| one.steps == self.steps);
-        let (mut save, mut drop) = (false, false);
-        form::row(ui, "Steps", |ui| {
-            if icon_button(ui, "plus", "Add a step", self.steps.len() < steps::MOST) {
-                if self.adding.is_open() { self.adding.close() } else { self.adding.open(ui) }
-            }
-            if !kept.is_empty() {
-                let mut names: Vec<String> = kept.iter().map(|one| one.name.clone()).collect();
-                if now.is_none() {
-                    names.push("Saved Steps".to_owned());
-                }
-                let picked = pick(ui, "Saved Steps", now.unwrap_or(kept.len()), &names, LIST);
-                if let Some(one) = picked.and_then(|at| kept.get(at)) {
-                    self.steps = one.steps.clone();
-                    self.chosen = 0;
-                    self.measure(cx);
-                }
-                drop = now.is_some() && icon_button(ui, "minus", "Remove these saved steps", true);
-            }
-            save = now.is_none() && self.naming.is_none() && button(ui, "Save Steps…");
+    /// The name the steps are to be kept under.
+    fn naming(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
+        let Some(name) = &mut self.naming else { return };
+        let there = steps::kept().iter().any(|one| one.name == name.trim());
+        let mut done = false;
+        form::row(ui, "Name", |ui| {
+            typing(ui, "Name of the Steps", name, "", LONGEST_NAME, Some(&self.cursor), 2.0 * size::FIELD);
+            done = button_if(ui, if there { "Replace" } else { "Save" }, !name.trim().is_empty());
         });
-        if save {
-            self.naming = Some(String::new());
+        done |= ui.input(|input| input.key_pressed(egui::Key::Enter)) && !name.trim().is_empty();
+        if done {
+            steps::keep(cx, name.trim(), &self.steps);
+            self.naming = None;
         }
-        if let Some(one) = now.filter(|_| drop).and_then(|at| kept.get(at)) {
-            steps::keep(cx, &one.name, &[]);
-        }
-        if let Some(name) = &mut self.naming {
-            let mut done = false;
-            form::row(ui, "Save As", |ui| {
-                typing(ui, "Name of the Steps", name, "Name", LONGEST_NAME, None, LIST);
-                let there = kept.iter().any(|one| one.name == name.trim());
-                done = button_if(ui, if there { "Replace" } else { "Save" }, !name.trim().is_empty());
-            });
-            if done {
-                steps::keep(cx, name.trim(), &self.steps);
-                self.naming = None;
+    }
+
+    fn asked(&mut self, what: Asked, cx: &Cx<'_>) {
+        match what {
+            Asked::Add(kind) => self.add(cx, kind),
+            Asked::Remove => self.remove(self.chosen),
+            Asked::Name => {
+                self.naming = Some(String::new());
+                self.cursor = Cursor::default();
             }
-        }
-        let choices: Vec<Choice> = if self.adding.is_open() { Kind::ALL.into_iter().map(Kind::choice).collect() } else { Vec::new() };
-        if let Some(kind) = self.adding.within(ui, "Add a Step", &choices).and_then(|key| Kind::of_id(&key)) {
-            self.add(cx, kind);
+            Asked::Run(steps) => {
+                self.steps = steps;
+                self.chosen = 0;
+            }
+            Asked::Forget(name) => steps::keep(cx, &name, &[]),
+            Asked::Export => {
+                let Some(letters) = self.about.as_ref().map(|about| about.letters.clone()) else { return };
+                self.give_up(cx);
+                self.remember();
+                let steps = self.steps.iter().map(|step| step.kind.command(&step.values));
+                let steps = steps.map(|(command, params)| json!({"command": command, "params": params})).collect();
+                at_export::open(cx, Handed { steps, letters });
+                self.left = true;
+                cx.close("23.1.1");
+            }
         }
     }
 
     /// Keeps the values for the next time.
     fn remember(&self) {
         USED.with_borrow_mut(|used| used.extend(self.steps.iter().map(|step| (step.kind, step.values.clone()))));
+    }
+
+    /// Measures the stem in the drawing, for a master that has none written down.
+    fn measure(&self, cx: &Cx<'_>) {
+        let Some(about) = &self.about else { return };
+        let targets = Map::from_iter([("glyphs".to_owned(), json!(about.letters)), ("layers".to_owned(), json!([about.layer]))]);
+        let measured = Rc::clone(&self.measured);
+        cx.work(move |session, _, _| {
+            let mut values = Map::from_iter([(STEM.to_owned(), json!(0.0))]);
+            first_values(session, "filter.roundedFont", &Map::new(), &targets, &mut values);
+            let stem = values.get(STEM).and_then(Value::as_f64).filter(|stem| *stem > 0.0);
+            measured.set(stem);
+            stem.is_none().then(|| "No stem to measure.".to_owned())
+        });
     }
 
     /// Puts the letters back, and what was selected in the open one.
@@ -427,9 +424,8 @@ impl About {
     }
 }
 
-/// The command that runs `steps` one after the other on the first `most` letters. `measured`: the stems are measured first where
-/// Slanter goes by them. `all`: in every master.
-fn change(steps: &[Step], measured: Option<bool>, about: &About, font: &Font, most: usize, all: bool) -> Value {
+/// The command that runs `steps` one after the other on the first `most` letters. `all`: in every master.
+fn change(steps: &[Step], about: &About, font: &Font, most: usize, all: bool) -> Value {
     let letters: Vec<&String> = about.letters.iter().take(most).collect();
     let one = std::slice::from_ref(&about.layer);
     let mut limited = false;
@@ -468,10 +464,17 @@ fn change(steps: &[Step], measured: Option<bool>, about: &About, font: &Font, mo
         }
         out.push(json!({"command": command, "params": params}));
     }
-    if measured == Some(true) && steps.iter().any(|step| step.kind.flag(&step.values, "cursivy")) {
+    // Slanter goes by the stems of each master; those that are missing are measured in the drawing first.
+    let cursivy = steps.iter().any(|step| step.kind == Kind::Slanter && step.kind.flag(&step.values, "cursivy"));
+    if cursivy && !font.stems.is_empty() {
         let masters = if all { &*about.masters } else { std::slice::from_ref(&about.master) };
-        let params = json!({"masters": masters, "fields": ["verticalStems", "horizontalStems"]});
-        out.insert(0, json!({"command": "font.recalculateMeasurements", "params": params}));
+        for (horizontal, field) in [(false, "verticalStems"), (true, "horizontalStems")] {
+            let lacks = |id: &&String| font.master(id).is_ok_and(|master| font.first_stem(master, horizontal).is_none());
+            let lacking: Vec<&String> = masters.iter().filter(lacks).collect();
+            if !lacking.is_empty() {
+                out.insert(0, json!({"command": "font.recalculateMeasurements", "params": {"masters": lacking, "fields": [field]}}));
+            }
+        }
     }
     let every = match (all, limited) {
         (false, _) => json!(false),
@@ -494,7 +497,7 @@ fn reason(words: &str) -> String {
     let own = words.split_once("`) failed: ").filter(|(start, _)| start.to_lowercase().starts_with("step ")).map_or(words, |(_, own)| own);
     let own = own.split_once(": ").filter(|(name, _)| name.contains('.') && !name.contains(' ')).map_or(own, |(_, own)| own);
     // The engine's word for the check box of Slanter.
-    let own = own.replace("Cursivy", "Correct Curves and Stems").replace('`', "");
+    let own = own.replace("Cursivy", "Keep stems").replace('`', "");
     let mut letters = own.chars();
     let mut sentence = letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect());
     if !sentence.ends_with(['.', '!', '?']) {
@@ -545,22 +548,18 @@ impl Outcome {
         Outcome { refused: None, changes: Some(!changed.is_empty()), left: left.into_iter().collect(), some, less, apart }
     }
 
-    /// What there is to say. `more`: ⌥ could still change the other masters too.
-    fn sentences(&self, more: bool) -> Vec<String> {
+    /// What there is to say.
+    fn sentences(&self) -> Vec<String> {
         let mut said: Vec<String> = self.refused.iter().cloned().collect();
         said.extend(self.left.iter().map(|(why, names)| format!("Not changed: {} ({why}).", listed(names))));
         said.extend(self.some.iter().map(|(why, names)| format!("Not changed in every master: {} ({why}).", listed(names))));
         if !self.less.is_empty() {
             said.push(format!("Changed less than asked, so that no shape crosses itself or closes up: {}.", listed(&self.less)));
         }
-        if said.is_empty() && self.changes == Some(false) {
-            said.push("Nothing changes with these values.".to_owned());
-        }
         if !self.apart.is_empty() {
             let names = listed(&self.apart);
             let (verb, end) = if self.apart.len() == 1 { ("no longer matches", "its") } else { ("no longer match", "their") };
-            let how = if more { " With ⌥ all masters change." } else { "" };
-            said.push(format!("{names} {verb} {end} other masters.{how}"));
+            said.push(format!("{names} {verb} {end} other masters."));
         }
         said
     }
@@ -575,160 +574,239 @@ fn parted(before: &Glyph, now: &Glyph, layer: &str) -> bool {
     masters(before).iter().filter(matched).any(|other| now.iter().find(|layer| layer.id == other.id).is_some_and(|other| !compatible(new, other)))
 }
 
-/// A field of a filter. `true` when its value changed.
-fn field(ui: &mut Ui, kind: Kind, field: &Field, values: &mut Values, cursor: Option<Cursor>) -> bool {
+/// The row of a field. `stem` is the stem of the master. `true` when the stem is to be measured.
+fn field(ui: &mut Ui, kind: Kind, field: &Field, values: &mut Values, stem: Option<f64>, cursor: Option<Cursor>) -> bool {
     let used = (field.used)(kind, values);
     let name = if matches!(field.what, What::Check(_)) { "" } else { field.label };
+    let mut measure = false;
     let entered = form::row(ui, name, |ui| match field.what {
-        What::Number { least, most, unit, .. } => {
-            let number = Num::new(field.label, kind.number(values, field.key)).enabled(used).unit(unit).cursor(cursor);
-            number.live(ui, FIELD).map(|value| json!(value.clamp(least, most)))
+        What::Number { least, most, unit, signed, dial: turned, .. } => {
+            let value = kind.number(values, field.key);
+            let number = Num::new(field.label, value).enabled(used).unit(unit).cursor(cursor);
+            let number = if signed { number.signed() } else { number };
+            let entered = number.live(ui, size::FIELD).map(|value| json!(value.clamp(least, most)));
+            match turned {
+                Some(Dial::Turn) => dial(ui, value),
+                Some(Dial::Lean) => dial(ui, 90.0 - value),
+                None => {}
+            }
+            entered.map(|value| (field.key, value))
         }
         What::Locked { least, most, lock } => {
             let open = values.contains_key(field.key);
             let number = Num::new(field.label, kind.number(values, field.key)).enabled(used && open);
-            let entered = number.live(ui, FIELD).map(|value| json!(value.clamp(least, most)));
+            let entered = number.live(ui, size::FIELD).map(|value| json!(value.clamp(least, most)));
             let (icon, tip) = if open { ("lock-open", "Use the Same Number") } else { ("lock", "Use Its Own Number") };
             if icon_toggle(ui, icon, tip, !open) {
                 values.insert(lock, json!(open));
-                return Some(if open { Value::Null } else { json!(kind.number(values, field.key)) });
+                return Some((field.key, if open { Value::Null } else { json!(kind.number(values, field.key)) }));
+            }
+            entered.map(|value| (field.key, value))
+        }
+        What::Pair { least, most, second, names, signs, between, .. } => {
+            let mut entered = None;
+            for ((key, name), (sign, cursor)) in [field.key, second].into_iter().zip(names).zip(signs.into_iter().zip([cursor, None])) {
+                if key == second && !between.is_empty() {
+                    headline_quiet(ui, between);
+                }
+                if !sign.is_empty() {
+                    headline_quiet(ui, sign);
+                }
+                let number = Num::new(name, kind.number(values, key)).enabled(used).cursor(cursor);
+                if let Some(value) = number.live(ui, size::FIELD) {
+                    entered = Some((key, json!(value.clamp(least, most))));
+                }
             }
             entered
         }
-        What::Check(_) => ui.add_enabled_ui(used, |ui| check(ui, field.label, kind.flag(values, field.key))).inner.map(|on| json!(on)),
+        What::Check(_) => ui.add_enabled_ui(used, |ui| check(ui, field.label, kind.flag(values, field.key))).inner.map(|on| (field.key, json!(on))),
         What::Choice(words) => {
             let now = kind.word(values, field.key);
-            let now = words.iter().position(|(word, _)| *word == now).unwrap_or(0);
-            let labels: Vec<String> = words.iter().map(|(_, label)| (*label).to_owned()).collect();
-            let picked = ui.add_enabled_ui(used, |ui| pick(ui, field.label, now, &labels, LIST)).inner;
-            picked.and_then(|at| words.get(at)).map(|(word, _)| json!(word))
+            let now = words.iter().position(|(word, ..)| *word == now).unwrap_or(0);
+            let labels: Vec<&str> = words.iter().map(|(_, label, _)| *label).collect();
+            let icons: Vec<&str> = words.iter().map(|(.., icon)| *icon).collect();
+            let tabs = Tabs::new(field.label, &labels, now).fitted();
+            let tabs = if icons.iter().all(|icon| !icon.is_empty()) { tabs.icons(&icons) } else { tabs };
+            tabs.show(ui).and_then(|at| words.get(at)).map(|(word, ..)| (field.key, json!(word)))
+        }
+        What::Switch(sides) => {
+            let labels = [sides[0].0, sides[1].0];
+            let icons = [sides[0].1, sides[1].1];
+            let tabs = Tabs::new(field.label, &labels, usize::from(kind.flag(values, field.key))).fitted();
+            let tabs = if icons.iter().all(|icon| !icon.is_empty()) { tabs.icons(&icons) } else { tabs };
+            tabs.show(ui).map(|at| (field.key, json!(at == 1)))
+        }
+        What::Stem => {
+            let value = values.get(field.key).and_then(Value::as_f64).or(stem);
+            let typed = ringed(ui, value.is_none(), |ui| Num::maybe(field.label, value).cursor(cursor).live(ui, size::FIELD));
+            measure = value.is_none() && button(ui, "Measure");
+            typed.map(|value| (field.key, if value > 0.0 { json!(value) } else { Value::Null }))
         }
     });
     match entered {
-        Some(Value::Null) => values.remove(field.key).is_some(),
-        Some(value) => values.insert(field.key, value.clone()) != Some(value),
-        None => false,
+        Some((key, Value::Null)) => {
+            values.remove(key);
+        }
+        Some((key, value)) => {
+            values.insert(key, value);
+        }
+        None => {}
     }
+    measure
 }
 
 impl Part for FilterWindow {
     fn title(&mut self, cx: &Cx<'_>) -> Option<String> {
         match &*self.steps {
             [] => cx.stand.filter.and_then(Kind::of_row).map(|kind| kind.name().to_owned()),
-            steps => Some(steps::name(steps).to_owned()),
+            [one] => Some(one.kind.name().to_owned()),
+            _ => Some("Filter".to_owned()),
         }
     }
 
     fn room(&self) -> Room {
-        // Its three buttons stand in one row; it grows with the steps.
-        Room::Size([480.0, 640.0])
+        Room::Wide(352.0)
     }
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
-        if self.about.is_none() && self.begin(cx).is_none() {
+        if self.left || (self.about.is_none() && self.begin(cx).is_none()) {
             return;
         }
         if self.about.as_ref().is_none_or(|about| cx.doc().is_none_or(|doc| doc.id != about.doc)) {
             return;
         }
-        self.all = ui.input(|input| input.modifiers.alt) && self.about.as_ref().is_some_and(|about| about.masters.len() > 1);
-        let look = Look::of(ui);
-        let mut stems = false;
-        let (cursor, mut measured) = (self.cursor.clone(), self.measured);
+        if let Some(stem) = self.measured.take()
+            && let Some(step) = self.steps.get_mut(self.chosen).filter(|step| step.kind == Kind::RoundedFont)
+        {
+            step.values.insert(STEM, json!(stem));
+        }
         self.list(ui);
-        let at = self.chosen;
-        if let Some(step) = self.steps.get_mut(at).filter(|_| !self.adding.is_open()) {
+        let Some(about) = &self.about else { return };
+        let stem = cx.font().and_then(|font| font.master(&about.master).ok().and_then(|master| font.first_stem(master, false)));
+        let cursor = self.cursor.clone();
+        let (at, mut measure, mut lacking) = (self.chosen, false, false);
+        if let Some(step) = self.steps.get_mut(at) {
             ui.push_id(("fields", at), |ui| {
-                for (nth, one) in step.kind.fields().iter().enumerate() {
-                    field(ui, step.kind, one, &mut step.values, Some(cursor.clone()).filter(|_| nth == 0));
-                }
-                if let Some(what) = step.kind.instead_of_fields() {
-                    ui.label(RichText::new(what).size(size::WORDS));
-                }
-                if let Some(on) = measured.filter(|_| step.kind.flag(&step.values, "cursivy"))
-                    && let Some(on) = form::row(ui, "", |ui| check(ui, "Take Stems from the Drawing", on))
-                {
-                    measured = Some(on);
+                let fields = step.kind.fields();
+                // The cursor goes into the first field one types in.
+                let first = fields.iter().position(|one| matches!(one.what, What::Number { .. } | What::Pair { .. } | What::Stem));
+                for (nth, one) in fields.iter().enumerate() {
+                    if (one.shown)(step.kind, &step.values) {
+                        let cursor = Some(cursor.clone()).filter(|_| first == Some(nth));
+                        measure |= field(ui, step.kind, one, &mut step.values, stem, cursor);
+                    }
                 }
             });
+            lacking = step.kind == Kind::RoundedFont && stem.is_none() && !step.values.contains_key(STEM);
         }
-        self.measured = measured;
-        ui.add_space(gap::S);
-        self.more(ui, cx);
-        ui.add_space(gap::S);
-        let Some(about) = &self.about else { return };
-        let said = self.shown.borrow().outcome.sentences(!self.all).join(" ");
-        let bad = self.shown.borrow().outcome.refused.is_some();
+        if measure {
+            self.measure(cx);
+        }
+        let outcome = self.shown.borrow();
+        // A stem that is missing shows at its field.
+        let mut said = if lacking { Vec::new() } else { outcome.outcome.sentences() };
+        let refused = outcome.outcome.refused.is_some();
+        drop(outcome);
         let first_takes_part = self.steps.first().is_some_and(|step| step.kind.takes() != Takes::Whole);
-        // The fields keep their place when a sentence comes.
-        let by_stems = self.steps.iter().any(|step| [Kind::RoundedFont, Kind::Slanter].contains(&step.kind));
-        let room = egui::vec2(ui.available_width(), if by_stems { SAID + size::CONTROL + gap::S } else { SAID });
-        ui.allocate_ui(room, |ui| {
-            ui.set_min_size(room);
-            let more = about.letters.len().saturating_sub(FOLLOWING);
-            let more = if more > 0 {
-                format!("The first {FOLLOWING} letters follow; the button changes all {}. ", about.letters.len())
-            } else {
-                String::new()
-            };
-            let whole = if self.steps.len() > 1 && !about.selection.is_empty() && first_takes_part {
-                "The steps after the first change the whole letter. "
-            } else {
-                ""
-            };
-            ui.label(RichText::new(format!("{more}{whole}{said}")).size(size::SMALL).color(if bad { look.bad } else { look.warn }));
-            if by_stems && bad {
-                ui.add_space(gap::S);
-                stems = button(ui, "Stem Widths…");
-            }
-        });
-        if stems {
+        if self.steps.len() > 1 && !about.selection.is_empty() && first_takes_part {
+            said.push("The steps after the first change the whole letter.".to_owned());
+        }
+        let said = said.join(" ");
+        let sign = Some(said.as_str()).filter(|said| !said.is_empty());
+        let mut all = self.all;
+        if about.masters.len() > 1 {
+            form::row(ui, "Masters", |ui| {
+                if let Some(taken) = Masters::new(&about.name, all).sign(sign).show(ui) {
+                    all = taken;
+                }
+            });
+        } else if let Some(what) = sign {
+            form::row(ui, "", |ui| glyphcraft_widgets::blocks::warning(ui, what));
+        }
+        // A font without a list of stems can't have them measured: they are added on its page.
+        let slanting = self.steps.iter().any(|step| step.kind == Kind::Slanter);
+        let stems = refused && slanting && cx.font().is_some_and(|font| font.stems.is_empty());
+        if stems && form::row(ui, "", |ui| button(ui, "Stem Widths…")) {
             cx.close("23.1.1");
             cx.open("22.1");
             return;
         }
+        self.all = all;
+        self.naming(ui, cx);
         self.follow(cx);
     }
 
-    fn label(&self, button: &str, _: &Cx<'_>) -> Option<String> {
-        let about = self.about.as_ref()?;
-        (button == CHANGE).then(|| match (self.all, about.masters.len()) {
-            (true, _) => "Change All Masters".to_owned(),
-            (false, 1) => "Change".to_owned(),
-            (false, _) if about.name.chars().count() > LONGEST => "Change This Master".to_owned(),
-            (false, _) => format!("Change {}", about.name),
+    fn options(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
+        if self.about.is_none() {
+            return;
+        }
+        let kept = steps::kept();
+        let now = kept.iter().find(|one| one.steps == self.steps).map(|one| one.name.clone());
+        let (count, naming) = (self.steps.len(), self.naming.is_some());
+        let exports = self.steps.iter().all(|step| step.kind.at_export()) && self.shown.borrow().outcome.refused.is_none();
+        let mut asked = None;
+        menu_button(ui, "more", "More", true, |ui| {
+            submenu(ui, "Add Step", |ui| {
+                for kind in Kind::ALL {
+                    if menu_row(ui, kind.name(), count < steps::MOST) {
+                        asked = Some(Asked::Add(kind));
+                    }
+                }
+            });
+            if count > 1 && menu_row(ui, "Remove Step", true) {
+                asked = Some(Asked::Remove);
+            }
+            if now.is_none() && menu_row(ui, "Save Steps…", !naming) {
+                asked = Some(Asked::Name);
+            }
+            if !kept.is_empty() {
+                submenu(ui, "Saved Steps", |ui| {
+                    for one in &kept {
+                        if menu_row(ui, &one.name, true) {
+                            asked = Some(Asked::Run(one.steps.clone()));
+                        }
+                    }
+                });
+            }
+            if let Some(name) = &now
+                && menu_row(ui, "Remove Saved Steps", true)
+            {
+                asked = Some(Asked::Forget(name.clone()));
+            }
+            menu_line(ui);
+            if menu_row(ui, "Use at Export…", exports) {
+                asked = Some(Asked::Export);
+            }
+        });
+        if let Some(what) = asked {
+            self.asked(what, cx);
+            ui.ctx().request_repaint();
+        }
+    }
+
+    fn label(&self, button: &str, cx: &Cx<'_>) -> Option<String> {
+        (button == CHANGE).then(|| match &*self.steps {
+            [] => cx.stand.filter.and_then(Kind::of_row).map_or("Change", Kind::verb).to_owned(),
+            [one] => one.kind.verb().to_owned(),
+            steps => format!("Apply {}", steps.len()),
         })
     }
 
-    /// Esc closes the search for a step, or the field for the name of the steps, before the window.
+    /// Esc closes the field for the name of the steps before the window.
     fn escape(&mut self) -> bool {
-        let open = self.adding.is_open() || self.naming.is_some();
-        self.adding.close();
-        self.naming = None;
-        open
+        self.naming.take().is_some()
     }
 
     fn ready(&self, button: &str, _: &Cx<'_>) -> bool {
-        match button {
-            // Return adds the step that was found, and must not press the button.
-            CHANGE => !self.adding.is_open() && self.shown.borrow().outcome.changes == Some(true),
-            EXPORT => self.about.is_some() && self.steps.iter().all(|step| step.kind.at_export()) && self.shown.borrow().outcome.refused.is_none(),
-            _ => true,
-        }
+        // Return in the field for the name saves the steps, and must not press the button.
+        button != CHANGE || (self.naming.is_none() && self.shown.borrow().outcome.changes == Some(true))
     }
 
     fn press(&mut self, button: &str, cx: &Cx<'_>) -> bool {
         if button == CHANGE {
             self.keep(cx);
-            return true;
-        }
-        let letters = self.about.as_ref().map(|about| about.letters.clone()).unwrap_or_default();
-        self.give_up(cx);
-        if button == EXPORT {
-            self.remember();
-            let steps = self.steps.iter().map(|step| step.kind.command(&step.values));
-            let steps = steps.map(|(command, params)| json!({"command": command, "params": params})).collect();
-            at_export::open(cx, Handed { steps, letters });
+        } else {
+            self.give_up(cx);
         }
         true
     }

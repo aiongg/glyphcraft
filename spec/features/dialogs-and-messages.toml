@@ -14,33 +14,34 @@ how = "Any row in *Filter*, or *Trace Image…* on a picture."
 when = "v1"
 ref = "Glyphs"
 serves = ["2.5.1", "2.5.3"]
-buttons = "*Use at Export…*, *Cancel*, **Change Bold** (it names the master; with ⌥ *Change All Masters*)"
+buttons = "*Cancel*, **Change Bold** (it says the verb of the filter, or *Apply 3*)"
 rows = [
-  { label = "Change Weight", serves = ["2.3.1"], note = "by how much; *Keep Width*, *Keep Counters*" },
-  { label = "Adjust Stems", serves = ["2.3.1"], note = "from, to, new width" },
+  { label = "Change Weight", serves = ["2.3.1"], note = "*Stems* by how much; *Keep*: sides, width or counters" },
+  { label = "Adjust Stems", serves = ["2.3.1"], note = "vertical or horizontal; *Range*, *Width*" },
   { label = "Condense / Extend", serves = ["2.3.3"], note = "insides and sidebearings in percent" },
   { label = "Change x-Height", serves = ["2.3.4"], note = "new height", when = "later" },
-  { label = "Slanter", serves = ["2.2.3", "9.2.8"], note = "angle; *Correct Curves and Stems*; *Take Stems from the Drawing* if they are missing" },
-  { label = "Offset Curve", serves = ["2.3.2"], note = "horizontal and vertical with a lock; *Make Stroke*, *Position*, *Auto Stroke*, ends, *Keep Compatible*" },
-  { label = "Round Corners", serves = ["2.4.1"], note = "radius; *Visual Corrections*, *Compatible Outlines*" },
-  { label = "Rounded Font", serves = ["2.4.2"], note = "no settings; without a stem, a way to Font Info" },
+  { label = "Slanter", serves = ["2.2.3", "9.2.8"], note = "angle; *Keep stems*; stem values that are missing are measured in the drawing" },
+  { label = "Offset Curve", serves = ["2.3.2"], note = "*Offset* or *Stroke*; horizontal and vertical with a lock; *Position*, ends, *Keep height*, *Keep compatible*" },
+  { label = "Round Corners", serves = ["2.4.1"], note = "radius; *Visual corrections*, *Keep compatible*" },
+  { label = "Rounded Font", serves = ["2.4.2"], note = "*Stem*; without one the field is red, and *Measure* takes it from the drawing" },
   { label = "Ink Traps", serves = ["2.4.4"], note = "notch width for each master", when = "later" },
-  { label = "Simplify", serves = ["1.2.8"], note = "how close, and from which angle a corner stays" },
-  { label = "Extrude", serves = ["2.4.3"], note = "length, angle; *Don’t Subtract*" },
-  { label = "Hatch", serves = ["2.4.3"], note = "spacing, angle, thickness, starting point; *Open Lines*" },
-  { label = "Roughen", serves = ["2.4.3"], note = "length of the pieces, limits sideways and up and down" },
-  { label = "Trace Image", serves = ["1.5.2"], note = "how dark counts as ink, smallest speck, how closely" },
+  { label = "Simplify", serves = ["1.2.8"], note = "*Tolerance*, *Corners*, *Lines to curves*" },
+  { label = "Extrude", serves = ["2.4.3"], note = "length, angle; the letter cut out of the shadow, or filled" },
+  { label = "Hatch", serves = ["2.4.3"], note = "spacing, thickness, angle, start; *Open lines*" },
+  { label = "Roughen", serves = ["2.4.3"], note = "*Length*, *Horizontal*, *Vertical*" },
+  { label = "Trace Image", serves = ["1.5.2"], note = "*Threshold*, *Smallest dot*, *Precision*" },
   { heading = "Several steps", serves = ["2.5.1"] },
-  { label = "**+**", serves = ["2.5.1"], note = "adds a filter or a *Path* command; drag to reorder" },
-  { label = "Save Steps…", serves = ["2.5.1"], note = "under a name" },
-  { label = "Saved steps", serves = ["2.5.1"], note = "a menu; choose one to use it" },
+  { label = "Add Step", serves = ["2.5.1"], note = "behind **…**: a filter or a *Path* command; drag to reorder" },
+  { label = "Remove Step", serves = ["2.5.1"], note = "behind **…**" },
+  { label = "Save Steps…", serves = ["2.5.1"], note = "behind **…**, under a name" },
+  { label = "Saved Steps", serves = ["2.5.1"], note = "behind **…**; choose one to use it" },
 ]
 
 [[group.f]]
 id = "23.1.2"
 name = "Use at Export"
 what = "Which instances get the filter. Your drawings stay."
-how = "*Use at Export…* in the filter window."
+how = "*Use at Export…* behind **…** in the filter window."
 when = "v1"
 ref = "Glyphs"
 serves = ["2.5.3"]

@@ -335,6 +335,7 @@ pub struct Num<'a> {
     before: Option<GlyphLabel>,
     scrubs: bool,
     live: bool,
+    signed: bool,
     cursor: Option<Cursor>,
     tip: Option<&'a str>,
 }
@@ -369,6 +370,7 @@ impl<'a> Num<'a> {
             before: None,
             scrubs: false,
             live: false,
+            signed: false,
             cursor: None,
             tip: None,
         }
@@ -417,6 +419,11 @@ impl<'a> Num<'a> {
     /// The number comes from elsewhere, and stands in parentheses until one is entered here.
     pub fn follows(self, follows: bool) -> Self {
         Num { follows, ..self }
+    }
+
+    /// A change: what is above zero has a `+` before it.
+    pub fn signed(self) -> Self {
+        Num { signed: true, ..self }
     }
 
     /// Fills a whole number with zeros at the left up to so many digits.
@@ -493,6 +500,9 @@ impl<'a> Num<'a> {
         }
         if digits > 0 {
             field = field.format(move |value| format!("{value:0digits$}"));
+        }
+        if self.signed {
+            field = field.format(|value| if value > 0.0 { format!("+{}", trimmed(value, EXACT)) } else { trimmed(value, EXACT) });
         }
         let out = field.show(ui);
         rest.keep(ui, &out.edit.response);

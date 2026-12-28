@@ -198,7 +198,7 @@ details = [
   "*Keep counters* keeps the insides open and widens the letter.",
   "Anchors move with their stems; components follow their own glyph.",
   "Too much for a thin part: that letter stays as it was, and is named.",
-  "Changes the master you see; with ⌥ all.",
+  "*Masters*: the one you see, or all.",
   "*Filter › Adjust Stems*: only stems within a width range, to one value. Diagonals stay.",
 ]
 # Left out: choice of method (Latin or CJK), serif height and zone fields
@@ -216,8 +216,8 @@ details = [
   "*Make Stroke* draws an outline on both sides; *Position* shifts it inward or outward.",
   "*Auto Stroke*: a stroke that keeps the height of the letter.",
   "Ends of open paths: flat, square, round, round inside, or level and upright.",
-  "*Keep Compatible* adds no nodes, so the masters still match, but the result is less exact.",
-  "Changes the master you see; with ⌥ all.",
+  "*Keep compatible* adds no nodes, so the masters still match, but the result is less exact.",
+  "*Masters*: the one you see, or all.",
 ]
 
 [[group.f]]
@@ -233,7 +233,7 @@ details = [
   "Arms and serifs outside the stems scale with the letter.",
   "A slanted master is handled along its italic angle.",
   "The width follows. Linked sides keep their links. Kerning stays.",
-  "Changes the master you see; with ⌥ all.",
+  "*Masters*: the one you see, or all.",
 ]
 open = [
   ["What happens to slanted strokes, as in v or x?", "they keep their thickness too."],
@@ -336,7 +336,7 @@ ref = "Glyphs"
 fix = "In Glyphs, some previews appear only after you leave the field."
 details = [
   "All letters follow while you type. *(ours)*",
-  "The window’s button names the masters it changes: the one you see, with ⌥ all. *(ours)*",
+  "*Masters* in the window names the one you see, or *All*. A yellow sign says which letters no longer match their other masters. *(ours)*",
   "Cancel or Esc restores outlines, sidebearings and widths. One Undo takes back all letters. *(ours)*",
   "In the line with the Text tool: the selected letters, otherwise the one before the cursor.",
   "A change to n shows in ñ through its component; ñ isn’t changed twice.",

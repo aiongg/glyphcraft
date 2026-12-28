@@ -24,7 +24,6 @@ const NOT_CONVERTED: &[&str] = &[
     "glyphs/same_change/mod.rs",
     "shapes/assign.rs",
     "shapes/at_export.rs",
-    "shapes/filter/mod.rs",
     "shapes/reorder.rs",
     "shapes/size.rs",
     "spacing/auto_kern/mod.rs",
