@@ -41,7 +41,7 @@ use glyphcraft_model::axes::{AXIS_MAPPINGS, DEFAULT_SOURCE, ORIGIN, ORIGIN_READ,
 use glyphcraft_model::fc_keys::CROSS_AXIS_MAPPINGS;
 use glyphcraft_model::{
     Axes, Extra, Family, FileStore, Font, FontInfo, Glyph, GlyphTable, Instance, KernTable, Kerning, Keyed, Master, MetricDef, MetricId, MetricValue,
-    Param, PerAxis, Source, SourceFormat, UserData, stated_name, ufo_kept,
+    Param, PerAxis, RaisedRules, Source, SourceFormat, UserData, stated_name, ufo_kept,
 };
 use glyphcraft_plist::xml::{self, Element, Node as XNode, Text};
 use glyphcraft_plist::{Array, Dict, Value, xmlplist};
@@ -352,12 +352,45 @@ fn read_plain(text: &str, ufos: &BTreeMap<String, Files>) -> Result<(Font, Vec<S
     let Ok((converted, true, warnings)) = read_as(text, ufos, true) else { return Ok(plain) };
     let Ok(ours) = write_plain(&converted) else { return Ok(plain) };
     // The files as read, or as the plain reading writes them.
-    let as_read = ours.document == text && ours.ufos.len() == ufos.len() && ours.ufos.iter().all(|(k, v)| ufos.get(k) == Some(v));
-    if as_read || write_plain(&plain.0).is_ok_and(|b| b.document == ours.document && b.ufos == ours.ufos) {
+    let as_read = ours.document == text && same_ufos(&ours.ufos, ufos);
+    if as_read || write_plain(&plain.0).is_ok_and(|b| b.document == ours.document && same_ufos(&ours.ufos, &b.ufos)) {
         Ok((converted, warnings))
     } else {
         Ok(plain)
     }
+}
+
+/// Whether two sets of UFOs hold the same files. The date of the last change of a bracket glyph that stands in for a
+/// master layer may differ: it is its glyph's, and the reader keeps nothing of the stand-in to write it by.
+fn same_ufos(a: &BTreeMap<String, Files>, b: &BTreeMap<String, Files>) -> bool {
+    let same_file = |x: &Vec<u8>, y: &Vec<u8>| x == y || matches!((undated_stand_in(x), undated_stand_in(y)), (Some(x), Some(y)) if x == y);
+    let same = |x: &Files, y: &Files| x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| same_file(v, w)));
+    a.len() == b.len() && a.iter().all(|(k, v)| b.get(k).is_some_and(|w| same(v, w)))
+}
+
+/// The GLIF of a bracket glyph that stands in for a master layer, without its date of the last change; `None` for
+/// every other file.
+fn undated_stand_in(file: &[u8]) -> Option<String> {
+    let text = std::str::from_utf8(file).ok()?;
+    let mut lines = text.lines().map(str::trim);
+    lines.find(|l| *l == format!("<key>{}</key>", rules::ORIGINAL_LAYER_NAME))?;
+    if !matches!(lines.next()?, "<string></string>" | "<string/>") {
+        return None;
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut skip = false;
+    for line in text.lines() {
+        if std::mem::take(&mut skip) {
+            continue;
+        }
+        if line.trim() == "<key>com.schriftgestaltung.Glyphs.lastChange</key>" {
+            skip = true;
+            continue;
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    Some(out)
 }
 
 /// Whether the layer `l` of the UFO of the master `main` belongs to the source that names the UFO layer `name`. A
@@ -700,9 +733,9 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
     let mut converted = intermediate.iter().any(|b| *b);
     if convert
         && let Some(r) = rules::read_rules(root)?
-        && let Some(mut raised) = rules::raise(&font, &r)
+        && let Some((mut raised, mark)) = rules::raise(&font, &r)
     {
-        Arc::make_mut(&mut raised.extra).push(Family::Designspace, "rules", Value::Bool(true));
+        Arc::make_mut(&mut raised.extra).push(Family::Designspace, "rules", mark);
         // The feature tag the rules' feature parameter puts in the lib.
         let tag = raised.info.params.get(rules::FEATURE_PARAM).and_then(Value::as_str).map(str::to_string);
         let lib = &raised.info.user_data;
@@ -2430,36 +2463,91 @@ fn patch_sources(
     }
 }
 
-/// Brings `<rules>` to the model. Rules the reader took as the font's alternate layers (the
-/// font's `rules` mark) are replaced by those the layers make; other kept rules stay, the model's
-/// after them. An unchanged element stays as written.
+/// Brings `<rules>` to the model. The rules the reader took as the font's alternate layers
+/// ([`RaisedRules`]) are replaced by those the layers make, each in the place of one of them and
+/// the rest after the last; other kept rules stay as written, and without a replaced one the
+/// model's go after them. An unchanged element stays as written.
 fn patch_rules(root: &mut Element, font: &Font, model: &rules::Rules, unit: &str) -> Result<()> {
     let kept = rules::read_rules(root)?;
-    let ours = font.extra.get(Family::Designspace, "rules").and_then(Value::as_bool) == Some(true);
-    let want: Option<rules::Rules> = match (&kept, ours) {
-        (_, true) | (None, false) => (!model.rules.is_empty()).then(|| model.clone()),
-        (Some(k), false) => {
-            let mut all = k.clone();
-            all.rules.extend(model.rules.iter().cloned());
-            all.last |= model.last && !model.rules.is_empty();
+    let raised = RaisedRules::of(&font.extra);
+    // Whether each kept rule is one of the layers'.
+    let replaced: Vec<bool> =
+        root.child("rules").into_iter().flat_map(|el| el.elements().filter(|e| e.name() == "rule")).map(|e| raised.holds(e)).collect();
+    let others = replaced.contains(&false);
+    // The model's rules that go into the places of replaced ones, and those that go after.
+    let mut new = model.rules.iter();
+    let mut placed: Vec<Option<&rules::Rule>> = Vec::with_capacity(replaced.len());
+    let mut left = replaced.iter().filter(|r| **r).count();
+    for is_replaced in &replaced {
+        if !*is_replaced {
+            placed.push(None);
+            continue;
+        }
+        left = left.saturating_sub(1);
+        placed.push(new.next());
+        if left == 0 {
+            break;
+        }
+    }
+    let after = replaced.iter().rposition(|r| *r).map_or(replaced.len(), |i| i.saturating_add(1));
+    let rest: Vec<&rules::Rule> = new.collect();
+    let want: Option<rules::Rules> = match &kept {
+        Some(k) if others => {
+            let mut all = rules::Rules { rules: Vec::new(), last: k.last || model.last && !model.rules.is_empty() };
+            for (i, rule) in k.rules.iter().enumerate() {
+                if i == after {
+                    all.rules.extend(rest.iter().map(|r| (*r).clone()));
+                }
+                match replaced.get(i) {
+                    Some(true) => all.rules.extend(placed.get(i).copied().flatten().cloned()),
+                    _ => all.rules.push(rule.clone()),
+                }
+            }
+            if after >= k.rules.len() {
+                all.rules.extend(rest.iter().map(|r| (*r).clone()));
+            }
             Some(all)
         }
+        _ => (!model.rules.is_empty()).then(|| model.clone()),
     };
     if want == kept {
         return Ok(());
     }
-    let at = root.elements().position(|e| e.name() == "rules");
-    // Rules added after kept ones go in as elements of their own.
-    if let (Some(k), Some(w), Some(_)) = (&kept, &want, at)
-        && w.last == k.last
-        && w.rules.starts_with(&k.rules)
+    // Kept rules stay as elements; only the layers' ones change.
+    if others
+        && let Some(w) = &want
         && let Some(el) = root.elements_mut().find(|e| e.name() == "rules")
     {
-        for r in w.rules.iter().skip(k.rules.len()) {
-            append_child(el, rules::rule_element(r), unit, 1);
+        if w.last {
+            el.set_attr("processing", "last");
+        }
+        // Where each kept rule is among the element's children.
+        let spots: Vec<usize> = el.elements().enumerate().filter(|(_, e)| e.name() == "rule").map(|(i, _)| i).collect();
+        // From the last, so that the places before stay where they are.
+        match spots.get(after) {
+            Some(at) => {
+                for (n, r) in rest.iter().enumerate() {
+                    insert_child(el, at.saturating_add(n), rules::rule_element(r), unit, 1);
+                }
+            }
+            None => {
+                for r in &rest {
+                    append_child(el, rules::rule_element(r), unit, 1);
+                }
+            }
+        }
+        for (i, spot) in spots.iter().enumerate().rev() {
+            if replaced.get(i) != Some(&true) {
+                continue;
+            }
+            remove_child(el, *spot);
+            if let Some(r) = placed.get(i).copied().flatten() {
+                insert_child(el, *spot, rules::rule_element(r), unit, 1);
+            }
         }
         return Ok(());
     }
+    let at = root.elements().position(|e| e.name() == "rules");
     if let Some(i) = at {
         remove_child(root, i);
     }

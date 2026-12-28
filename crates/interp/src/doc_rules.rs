@@ -1,8 +1,8 @@
 //! The `<rules>` of a designspace source that its reader did not turn into alternate layers.
 //!
-//! The designspace reader keeps the document as read in the font's [`Extra`]; a document whose
-//! rules came back as alternate layers is marked (`rules`), and its rules are those layers'.
-//! Otherwise the rules are read from the kept document here, as designspaceLib reads them:
+//! The designspace reader keeps the document as read in the font's [`Extra`]; the rules of it
+//! that came back as alternate layers are marked ([`RaisedRules`]) and are those layers'.
+//! The others are read from the kept document here, as designspaceLib reads them:
 //! condition sets of design-space ranges (conditions written directly in a `<rule>` make one
 //! set), substitutions in order, and `processing="last"`. A static instance swaps the glyphs of
 //! each rule that holds at its location ([`swap_glyphs`], ufo2ft's `process_rules_swaps` and
@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use glyphcraft_model::plist::{Value, xml};
-use glyphcraft_model::{AxisRule, Extra, Family, Font, Glyph, Group, KernPattern, KernTable, Kerning, Master, Shape};
+use glyphcraft_model::{AxisRule, Extra, Family, Font, Glyph, Group, KernPattern, KernTable, Kerning, Master, RaisedRules, Shape};
 
 /// Most rules, condition sets per rule, conditions per set and substitutions per rule read.
 pub const MAX_RULE_ITEMS: usize = 10_000;
@@ -57,14 +57,12 @@ fn past_cap<'a>(mut items: impl Iterator<Item = &'a xml::Element>) -> bool {
     items.nth(MAX_RULE_ITEMS).is_some()
 }
 
-/// The kept designspace document's rules, unless the reader made them alternate layers; `None`
+/// The kept designspace document's rules, without those the reader made alternate layers; `None`
 /// when there are none or the document does not parse. A condition on an axis the font does not
 /// have makes its set hold nowhere.
 pub fn document_rules(font: &Font) -> Option<DocRules> {
     let extra: &Extra = font.extra.as_ref();
-    if extra.get(Family::Designspace, "rules").and_then(Value::as_bool) == Some(true) {
-        return None;
-    }
+    let raised = RaisedRules::of(extra);
     let text = extra.get(Family::Designspace, "document").and_then(Value::as_str)?;
     let doc = xml::parse(text).ok()?;
     let el = doc.root.child("rules")?;
@@ -72,7 +70,7 @@ pub fn document_rules(font: &Font) -> Option<DocRules> {
     let mut left = MAX_RULE_TOTAL;
     let mut truncated = false;
     let set_cost = font.axes.len().max(1);
-    let rule_els = || el.elements().filter(|e| e.name() == "rule");
+    let rule_els = || el.elements().filter(|e| e.name() == "rule" && !raised.holds(e));
     truncated |= past_cap(rule_els());
     for r in rule_els().take(MAX_RULE_ITEMS) {
         let Some(after) = left.checked_sub(1) else {

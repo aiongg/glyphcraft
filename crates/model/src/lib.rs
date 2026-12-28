@@ -80,7 +80,7 @@ pub mod windows_language;
 
 pub use address::{LayerParts, LayerPartsMut, LayerSide};
 pub use axis_list::{Axes, AxesMut, Defs, DefsMut};
-pub use designspace_names::rename_in_designspace;
+pub use designspace_names::{RaisedRules, rename_in_designspace};
 pub use extra::{Extra, ExtraEntry, Family};
 pub use features::{Features, Group, Snippet};
 pub use font::{

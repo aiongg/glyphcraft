@@ -14,15 +14,16 @@
 //! Writing ([`lower`]) makes a copy of the font in which the alternate layers are glyphs, so the
 //! UFO writer needs to know nothing of them. Reading ([`raise`]) turns the glyphs the rules name
 //! back into alternate layers of their glyphs; the designspace reader keeps the result only when
-//! writing it gives the same files as writing the plain reading.
+//! writing it gives the same files as writing the plain reading. Rules of another form stay the
+//! document's.
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_model::{AxisRule, Family, Font, Glyph, GlyphTable, KernFirst, Layer, MasterKerning, Shape};
 use glyphcraft_plist::xml::{Element, Node as XNode};
-use glyphcraft_plist::{Str, Value};
+use glyphcraft_plist::{Array, Str, Value};
 
 use super::{MAX_ITEMS, int_or_float, number};
 use crate::{Result, UfoError, ufo};
@@ -1110,60 +1111,182 @@ fn recover(axes: &[DsAxis], rules: &[Parsed<'_>], brackets: &[(String, String)])
         .collect()
 }
 
-/// The font with the glyphs a document's rules substitute turned back into alternate layers of
-/// their glyphs, when the rules are glyphsLib's: every rule named `BRACKET.…` with one condition
-/// set of conditions on the axes with both ends, substituting glyphs `<glyph>.BRACKET.<suffix>`
-/// the font has. A bracket glyph's region comes from the rules ([`recover`]); each master's
-/// layer of it with a non-empty [`ORIGINAL_LAYER_NAME`] becomes an alternate layer of that name,
-/// with the region as its rules (an end at the axis's end left open, but for the lower end of the first
-/// axis where the region is the whole space), its components pointing
-/// back at their glyphs, and the GLIF of the UFO layer `<name>.background` as its background; the
-/// others stood in for a master layer and go. The bracket glyphs' kerning goes with them. `None`
-/// when the document is not in that form, or a bracket glyph has other layers.
-pub(crate) fn raise(font: &Font, rules: &Rules) -> Option<Font> {
-    if rules.rules.is_empty() {
+/// A `<rule>` in glyphsLib's form: its region by axis index, and the bracket glyph of each glyph
+/// it substitutes.
+struct Candidate<'a> {
+    region: BoxOf,
+    subs: &'a [(String, String)],
+}
+
+/// `r` as a [`Candidate`]: named `BRACKET.…`, one condition set of conditions on the axes, each
+/// axis once and with both ends, substituting glyphs `<glyph>.BRACKET.<suffix>` the font has.
+fn candidate<'a>(font: &Font, axes: &[DsAxis], r: &'a Rule) -> Option<Candidate<'a>> {
+    if r.legacy || !r.name.as_deref().is_some_and(|n| n.starts_with("BRACKET.")) || r.subs.is_empty() {
         return None;
     }
-    let axes = ds_axes(font);
-    // Bracket glyph → (base glyph, regions).
-    let mut found: Vec<(String, String, Vec<BoxOf>)> = Vec::new();
-    for r in &rules.rules {
-        if r.legacy || !r.name.as_deref().is_some_and(|n| n.starts_with("BRACKET.")) || r.subs.is_empty() {
+    let [set] = r.sets.as_slice() else { return None };
+    let mut region: BoxOf = Vec::new();
+    for c in set {
+        let i = axes.iter().position(|a| a.name == c.name)?;
+        if region.iter().any(|(j, _)| *j == i) {
             return None;
         }
-        let [set] = r.sets.as_slice() else { return None };
-        let mut region: Vec<(usize, Range)> = Vec::new();
-        for c in set {
-            let i = axes.iter().position(|a| a.name == c.name)?;
-            if region.iter().any(|(j, _)| *j == i) {
-                return None;
-            }
-            region.push((i, (c.min?, c.max?)));
+        region.push((i, (c.min?, c.max?)));
+    }
+    for (name, with) in &r.subs {
+        with.strip_prefix(name.as_str()).and_then(|s| s.strip_prefix(INFIX)).filter(|s| !s.is_empty())?;
+        font.glyphs.get(name)?;
+        font.glyphs.get(with)?;
+    }
+    Some(Candidate { region, subs: &r.subs })
+}
+
+/// The layers of a bracket glyph that become alternate layers, each with its name; `None` when the
+/// glyph is not as glyphsLib writes one: a master layer without [`ORIGINAL_LAYER_NAME`], two
+/// backgrounds for one, or a further layer.
+fn alternates_in(g: &Glyph, masters: &[String]) -> Option<Vec<(String, Layer)>> {
+    // Other layers: only the backgrounds glyphsLib writes to `<layer name>.background`.
+    let mut used = vec![false; g.layers.len()];
+    let mut layers = Vec::new();
+    for m in masters {
+        let Some(l) = g.layer(m) else { continue };
+        let Some(Value::String(original)) = l.info.user_data.get(ORIGINAL_LAYER_NAME) else { return None };
+        let original = original.as_str().to_string();
+        let background = format!("{original}{}", ufo::BACKGROUND_SUFFIX);
+        let other = g.layers.iter().position(|b| !b.is_master_layer() && b.master == *m && b.info.name.as_deref() == Some(background.as_str()));
+        if original.is_empty() {
+            continue;
         }
-        for (name, with) in &r.subs {
-            with.strip_prefix(name.as_str()).and_then(|s| s.strip_prefix(INFIX)).filter(|s| !s.is_empty())?;
-            if font.glyphs.get(name).is_none() || font.glyphs.get(with).is_none() {
+        let mut l = l.clone();
+        if let Some(k) = other {
+            if l.info.background.is_some() {
                 return None;
             }
-            match found.iter_mut().find(|(w, _, _)| w == with) {
-                Some((_, base, regions)) => {
-                    if base != name {
-                        return None;
-                    }
-                    regions.push(region.clone());
-                }
-                None => found.push((with.clone(), name.clone(), vec![region.clone()])),
+            if let Some(slot) = used.get_mut(k) {
+                *slot = true;
             }
+            l.info.background = Some(ufo::background_of(g.layers.get(k)?.clone()));
+        }
+        layers.push((original, l));
+    }
+    if g.layers.iter().zip(&used).any(|(l, u)| !l.is_master_layer() && !u) {
+        return None;
+    }
+    Some(layers)
+}
+
+fn components(g: &Glyph) -> impl Iterator<Item = &str> {
+    g.layers.iter().flat_map(|l| l.shapes.iter()).filter_map(|s| match s {
+        Shape::Component(c) => Some(c.glyph.as_str()),
+        _ => None,
+    })
+}
+
+/// The glyphs whose bracket glyphs must stay glyphs, so that every rule of theirs stays a rule.
+/// Those are the glyphs
+/// - with a bracket glyph that [`alternates_in`] refuses, that a rule of another form names, or
+///   that a glyph which is no bracket glyph uses as a component;
+/// - that share a rule with one of these, as a rule is raised whole or not at all;
+/// - that one of these uses as a component, itself or through its bracket glyphs, as writing the
+///   component's alternate layers would make bracket glyphs of the same names.
+fn held<'a>(
+    font: &'a Font,
+    rules: &'a [Rule],
+    found: &[Option<Candidate<'a>>],
+    // Each bracket glyph the candidates name, with its glyph.
+    base_of: &HashMap<&'a str, &'a str>,
+    refused: impl Iterator<Item = &'a str>,
+) -> HashSet<&'a str> {
+    let mut start: Vec<&str> = refused.collect();
+    for (r, _) in rules.iter().zip(found).filter(|(_, c)| c.is_none()) {
+        let named = r.subs.iter().flat_map(|(name, with)| [name.as_str(), with.as_str()]);
+        start.extend(named.filter_map(|g| base_of.get(g).copied()));
+    }
+    // What holding a glyph holds.
+    let mut then: HashMap<&str, Vec<&str>> = HashMap::new();
+    for c in found.iter().flatten() {
+        let Some((first, _)) = c.subs.first() else { continue };
+        for (name, _) in c.subs {
+            then.entry(first).or_default().push(name);
+            then.entry(name).or_default().push(first);
+        }
+    }
+    let bases: HashSet<&str> = base_of.values().copied().collect();
+    for g in font.glyphs.iter() {
+        let name = g.name.as_str();
+        let of = base_of.get(name).copied();
+        for c in components(g) {
+            if let Some(base) = base_of.get(c).copied() {
+                match of {
+                    Some(of) => then.entry(of).or_default().push(base),
+                    None => start.push(base),
+                }
+            }
+            if let Some(base) = bases.get(c).copied() {
+                then.entry(of.unwrap_or(name)).or_default().push(base);
+            }
+        }
+    }
+    let mut held = HashSet::new();
+    while let Some(g) = start.pop() {
+        if held.insert(g) {
+            start.extend(then.get(g).into_iter().flatten().copied());
+        }
+    }
+    held
+}
+
+/// The font with the glyphs that glyphsLib's rules substitute turned back into alternate layers of
+/// their glyphs, and the mark that says which rules those are ([`glyphcraft_model::RaisedRules`]):
+/// `true` for all of the document's, else the bracket glyphs turned back.
+///
+/// A rule in glyphsLib's form ([`candidate`]) is raised unless a glyph of its is [`held`]; every
+/// other rule stays the document's, with its glyphs. A bracket glyph's region comes from the
+/// raised rules ([`recover`]); each master's layer of it with a non-empty [`ORIGINAL_LAYER_NAME`]
+/// becomes an alternate layer of that name, with the region as its rules (an end at the axis's end
+/// left open, but for the lower end of the first axis where the region is the whole space), its
+/// components pointing back at their glyphs, and the GLIF of the UFO layer `<name>.background` as
+/// its background; the others stood in for a master layer and go. The bracket glyphs' kerning goes
+/// with them. `None` when no rule is raised.
+pub(crate) fn raise(font: &Font, rules: &Rules) -> Option<(Font, Value)> {
+    let axes = ds_axes(font);
+    let masters: Vec<String> = font.masters.iter().map(|m| m.id.clone()).collect();
+    let found: Vec<Option<Candidate<'_>>> = rules.rules.iter().map(|r| candidate(font, &axes, r)).collect();
+    let mut base_of: HashMap<&str, &str> = HashMap::new();
+    let mut layers_of: HashMap<&str, Vec<(String, Layer)>> = HashMap::new();
+    let mut refused: Vec<&str> = Vec::new();
+    for (base, with) in found.iter().flatten().flat_map(|c| c.subs) {
+        match base_of.insert(with, base) {
+            Some(other) if other != base => refused.extend([other, base.as_str()]),
+            Some(_) => {}
+            None => match font.glyphs.get(with).and_then(|g| alternates_in(g, &masters)) {
+                Some(l) => {
+                    layers_of.insert(with, l);
+                }
+                None => refused.push(base),
+            },
+        }
+    }
+    let held = held(font, &rules.rules, &found, &base_of, refused.into_iter());
+    let raised: Vec<&Candidate<'_>> = found.iter().flatten().filter(|c| c.subs.iter().all(|(base, _)| !held.contains(base.as_str()))).collect();
+    if raised.is_empty() {
+        return None;
+    }
+    // Bracket glyph → glyph.
+    let mut order: Vec<(String, String)> = Vec::new();
+    let mut seen = HashSet::new();
+    for (base, with) in raised.iter().flat_map(|c| c.subs) {
+        if seen.insert(with.as_str()) {
+            order.push((with.clone(), base.clone()));
         }
     }
     // The bracket glyphs of each glyph, by number, and their ranges.
-    let mut order: Vec<(String, String)> = found.iter().map(|(w, b, _)| (w.clone(), b.clone())).collect();
     order.sort_by(|a, b| {
         let pos = |n: &str| font.glyphs.position(n).unwrap_or(usize::MAX);
         let num = |w: &str, base: &str| w.get(base.len() + INFIX.len()..).and_then(suffix_number);
         pos(&a.1).cmp(&pos(&b.1)).then(num(&a.0, &a.1).cmp(&num(&b.0, &b.1))).then(a.0.cmp(&b.0))
     });
-    let parsed = parse(&axes, &rules.rules);
+    let parsed: Vec<Parsed<'_>> = raised.iter().map(|c| (c.region.clone(), c.subs)).collect();
     let ranges = recover(&axes, &parsed, &order);
     let mut boxes: Vec<(String, String, Vec<AxisRule>)> = Vec::new();
     for ((w, b), r) in order.iter().zip(ranges) {
@@ -1176,37 +1299,13 @@ pub(crate) fn raise(font: &Font, rules: &Rules) -> Option<Font> {
         }
         boxes.push((w.clone(), b.clone(), rules));
     }
-    let rules_for = |name: &str| boxes.iter().find(|(w, _, _)| w == name).map(|(_, b, r)| (b.as_str(), r));
-    let order = &boxes;
+    let rules_for: HashMap<&str, (&str, &Vec<AxisRule>)> = boxes.iter().map(|(w, b, r)| (w.as_str(), (b.as_str(), r))).collect();
     let mut out = font.clone();
-    let masters: Vec<String> = font.masters.iter().map(|m| m.id.clone()).collect();
-    for (with, base, axis_rules) in order {
+    for (with, base, axis_rules) in &boxes {
         let g = font.glyphs.get(with)?;
-        // Other layers: only the backgrounds glyphsLib writes to `<layer name>.background`.
-        let mut used = vec![false; g.layers.len()];
         let mut layers: Vec<Layer> = Vec::new();
-        for m in &masters {
-            let Some(l) = g.layer(m) else { continue };
-            let original = match l.info.user_data.get(ORIGINAL_LAYER_NAME) {
-                Some(Value::String(s)) => s.as_str().to_string(),
-                _ => return None,
-            };
-            let background = format!("{original}{}", ufo::BACKGROUND_SUFFIX);
-            let other = g.layers.iter().position(|b| !b.is_master_layer() && b.master == *m && b.info.name.as_deref() == Some(background.as_str()));
-            if original.is_empty() {
-                continue;
-            }
-            let mut l = l.clone();
-            if let Some(k) = other {
-                if l.info.background.is_some() {
-                    return None;
-                }
-                if let Some(slot) = used.get_mut(k) {
-                    *slot = true;
-                }
-                l.info.background = Some(ufo::background_of(g.layers.get(k)?.clone()));
-            }
-            l.id = crate::glyphkeys::synthetic_id(m, with);
+        for (original, mut l) in layers_of.remove(with.as_str())? {
+            l.id = crate::glyphkeys::synthetic_id(&l.master, with);
             {
                 let info = &mut *l.info;
                 info.name = Some(original);
@@ -1222,9 +1321,9 @@ pub(crate) fn raise(font: &Font, rules: &Rules) -> Option<Font> {
             }
             for s in &mut l.shapes {
                 if let Shape::Component(c) = s
-                    && let Some((b, r)) = rules_for(&c.glyph)
+                    && let Some((b, r)) = rules_for.get(c.glyph.as_str())
                 {
-                    if r != axis_rules {
+                    if *r != axis_rules {
                         return None;
                     }
                     c.glyph = b.to_string();
@@ -1232,29 +1331,26 @@ pub(crate) fn raise(font: &Font, rules: &Rules) -> Option<Font> {
             }
             layers.push(l);
         }
-        if g.layers.iter().zip(&used).any(|(l, u)| !l.is_master_layer() && !u) {
-            return None;
-        }
         let mut target = out.glyphs.get_mut(base)?;
         target.layers.extend(layers);
     }
-    let gone: Vec<&str> = boxes.iter().map(|(w, _, _)| w.as_str()).collect();
-    // Another glyph that uses a bracket glyph as a component keeps it a glyph.
-    let uses =
-        |g: &Glyph| g.layers.iter().flat_map(|l| l.shapes.iter()).any(|s| matches!(s, Shape::Component(c) if gone.contains(&c.glyph.as_str())));
-    if font.glyphs.iter().any(|g| !gone.contains(&g.name.as_str()) && uses(g)) {
-        return None;
-    }
-    out.glyphs.retain(|g| !gone.contains(&g.name.as_str()));
+    let gone: HashSet<&str> = rules_for.keys().copied().collect();
+    out.glyphs.retain(|g| !gone.contains(g.name.as_str()));
     let mut kerning = (*out.kerning).clone();
     for mk in &mut kerning.ltr.0 {
-        mk.firsts.retain(|f| !gone.contains(&f.first.as_str()));
+        mk.firsts.retain(|f| !gone.contains(f.first.as_str()));
         for f in &mut mk.firsts {
-            f.seconds.retain(|(s, _)| !gone.contains(&s.as_str()));
+            f.seconds.retain(|(s, _)| !gone.contains(s.as_str()));
         }
     }
     out.kerning = Arc::new(kerning);
-    Some(out)
+    let all = raised.len() == rules.rules.len();
+    let mark = if all {
+        Value::Bool(true)
+    } else {
+        Value::Array(Array { items: boxes.iter().map(|(w, _, _)| Value::String(Str::new(w))).collect(), ..Default::default() })
+    };
+    Some((out, mark))
 }
 
 /// The region an alternate layer's rules cover in a designspace of `font`, axis by axis, in

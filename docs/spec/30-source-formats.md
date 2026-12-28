@@ -389,7 +389,7 @@ keys, for what none was found for (§ 3.1a), and `org.glyphcraft.*` marks ones s
 | Kerning groups for top and bottom, `kerningVertical`, `kerningContext`, separate `kerningRTL` | right-to-left pairs are written into `kerning.plist` with their sides changed over, and the groups of their glyphs too, as glyphsLib writes them; `com.glyphcraft.kerning.rightToLeft` lists which pairs they are. Vertical and contextual kerning: `com.glyphcraft.kerning.vertical`, `…contextual`; top and bottom groups: glyph lib `com.glyphcraft.glyph` (implemented, § 3.1a) |
 | Backup layers, their names, ids and order | UFO layers named after the layers; `layerinfo.plist` lib `com.schriftgestaltung.layerId` (when every layer in the UFO layer has the same id) and `…layerOrderInGlyph.<glyph>`; a UFO layer's lib as master user data `…Glyphs.layerLib.<layer>` (implemented, M1.7 steps 5b and 8b). Per-glyph layer ids, a name the UFO layer cannot have, and layers without a name: `com.glyphcraft.layer` (implemented, § 3.1a) |
 | Intermediate layers | UFO layer named by the coordinates + DS `<source layer>` named `<master id> <layer>`, as glyphsLib writes it (implemented, M1.7 step 8c); read back as intermediate layers when in that form. A single UFO holds the location in `com.glyphcraft.layer` (§ 3.1a) |
-| Alternate layers | generated `<glyph>.BRACKET.varAltNN` glyphs in every master's UFO, with the layer's name in the GLIF lib `com.schriftgestaltung.Glyphs._originalLayerName`, + DS `<rules>`, as glyphsLib writes them (implemented, M1.7 step 8c); read back as alternate layers when in that form. A single UFO, and a designspace without axes, holds them as ordinary UFO layers with their ranges in `com.glyphcraft.layer` (§ 3.1a) |
+| Alternate layers | generated `<glyph>.BRACKET.varAltNN` glyphs in every master's UFO, with the layer's name in the GLIF lib `com.schriftgestaltung.Glyphs._originalLayerName`, + DS `<rules>`, as glyphsLib writes them (implemented, M1.7 step 8c); read back as alternate layers: a rule in that form is raised unless one of its glyphs must stay a glyph (below the table), and every other rule stays as written. A single UFO, and a designspace without axes, holds them as ordinary UFO layers with their ranges in `com.glyphcraft.layer` (§ 3.1a) |
 | Colour palette layers | UFO layers `color.<index>`, and on the master layer's GLIF `com.github.googlei18n.ufo2ft.colorLayerMapping` (implemented, M1.7 steps 5b and 8b), whose order is the palette layers' order in the model; read from `…ufo2ft.colorLayers`, or beside a full-colour layer, entries of that list. A glyph's palette layers in one master all go to one of the two, since a reader takes no list entry for a glyph with a mapping. The mapping in `lib.plist` that ufo2ft uses for every glyph without one stays `userData`, with a warning |
 | Layer background of non-master layers; annotations | backgrounds: UFO layers `<layer>.background` (implemented, M1.7 step 5b); annotations: glyph lib `com.schriftgestaltung.annotations` (implemented, step 8b), a background's in `com.glyphcraft.layer` (§ 3.1a) |
 | Backgrounds beyond a layer's own, and backgrounds of all masters | layers without special attributes whose user data says `com.glyphcraft.drawingLayer`: true, or 1, which is how `.glyphs` writes it; any other value says nothing. One behind all masters also `com.glyphcraft.drawingPlace` = `allMasters`, and is still tied to one master; when that is a layer of another source's UFO, a designspace ties it to the source of that UFO. The same user data in `.glyphs`, where another app sees a backup layer, and in UFO, where each is a UFO layer |
@@ -405,6 +405,19 @@ keys, for what none was found for (§ 3.1a), and `org.glyphcraft.*` marks ones s
 | Bitmap strikes (model only, from imported bitmap fonts) | UFO 3: `data/com.glyphcraft.bitmapStrikes/<ppem>.bdf` (`<ppem>@<depth>.bdf` when grey) with composite bitmaps drawn in, and a `.json` beside it with the strike exactly and a checksum of the BDF; a designspace uses the default master's UFO. A BDF another program changed is read instead of the JSON (implemented, H9.strike.1) |
 | Image crop, alpha, lock, original path and type | crop, alpha, lock: glyph lib `com.schriftgestaltung.backgroundImage.crop`, `…alpha`, `…locked` (implemented, M1.7 step 8b); original path and type planned as `org.glyphcraft.image` |
 | Long axis tags, glyph-local axes, `fontType` | `fontType`: `com.glyphcraft.settings` (§ 3.1a); long axis tags and glyph-local axes: DS document `lib` (planned). `Virtual Master` travels in the UFOs' libs (M1.7 step 8a) and `Variable Font Origin` as the designspace's default source (step 3c) |
+
+**Rules on reading.** A rule is in the alternate layers' form when it is named `BRACKET.…`, has one
+condition set on axes of the font with both ends, and substitutes only glyphs `<glyph>` by
+`<glyph>.BRACKET.<suffix>`. It is raised unless one of its glyphs must keep its bracket glyphs:
+- a bracket glyph of it is not as glyphsLib writes one (no `_originalLayerName`, a further layer);
+- a rule of another form names a bracket glyph of it, or a glyph that is no bracket glyph uses one
+  as a component;
+- it shares a rule with such a glyph, or such a glyph uses it as a component.
+
+A rule of another form that substitutes the glyph itself (`dollar` → `dollar.1`) doesn't hold it
+back. The raised rules are written from the layers, in their places; the others are not rewritten,
+and exports read them from the document. Reading keeps the result only when writing it gives the
+files back; otherwise the whole document is read plain.
 
 ### 3.1a GlyphCraft's own keys in a UFO and a designspace
 
