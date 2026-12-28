@@ -1,22 +1,23 @@
-//! The fields that open for a row: a version's name in the row itself; at the foot the place of a drawing between masters,
+//! The fields that open for a row: a name in the row itself; at the foot the place of a drawing between masters,
 //! the range of an alternate shape, a component's axis. Nothing changes until **Add** or **Done**, which is one step of Undo.
 
 use egui::{Sense, vec2};
 use glyphcraft_kit::controls::{Face, button, button_if, field_row, number, text, words_as};
-use glyphcraft_kit::engine::model::{Font, PartProperty};
+use glyphcraft_kit::engine::model::backgrounds::SHAPE_NAME;
+use glyphcraft_kit::engine::model::{Font, PartProperty, Shape};
 use glyphcraft_kit::engine::{BaseSession, Result};
-use glyphcraft_kit::{Cx, Look, Ui, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Look, Ui, Value, gap, json, message, size};
 
 use super::Here;
 use super::act::add_and_open;
-use super::tree::{Key, Line, Sort, What};
+use super::tree::{Key, Line, Sort, What, background_name, path_name, range_of};
 
 /// The width of a field for a number.
 const NUMBER: f32 = 56.0;
 
 pub(super) enum Editor {
-    /// Renames a version.
-    Name { layer: String, name: String },
+    /// Renames what the row stands for: a version, a background, a path or a shape. An empty name brings back that of the app.
+    Name { key: Key, name: String },
     /// A drawing between masters, at a number on each axis; `layer` is `None` for a new one.
     Between { layer: Option<String>, at: Vec<Option<f64>> },
     /// An alternate shape, within a range on each axis: its drawings in all masters, none for a new one.
@@ -51,15 +52,23 @@ impl Editor {
     /// What a double click on the row changes.
     pub(super) fn of(here: &Here<'_>, line: &Line<'_>) -> Option<Editor> {
         match (&line.key, &line.what) {
-            (Key::Layer(layer), What::Drawing(own, Sort::Version)) => {
-                Some(Editor::Name { layer: layer.clone(), name: own.info.name.clone().unwrap_or_default() })
-            }
+            (
+                Key::Layer(_) | Key::Background(_) | Key::Set(_),
+                What::Drawing(_, Sort::Version | Sort::Background) | What::Background(_) | What::Set(_),
+            ) => Some(Editor::Name { key: line.key.clone(), name: line.text.clone() }),
+            (Key::Shape(..), What::Shape(Shape::Path(_))) => Some(Editor::Name { key: line.key.clone(), name: line.text.clone() }),
             (Key::Layer(layer), What::Drawing(_, Sort::Between)) => Some(Editor::between(here, Some(layer))),
-            // The normal shape has no range.
+            (Key::Axis(name), _) => here.glyph.info.parts.iter().find(|part| part.name == *name).map(Editor::axis),
+            _ => None,
+        }
+    }
+
+    /// What a double click on the range of the row changes. The normal shape has none.
+    pub(super) fn range_of(here: &Here<'_>, line: &Line<'_>) -> Option<Editor> {
+        match (&line.key, &line.what) {
             (Key::Set(range), What::Set(layers)) if !range.is_empty() => {
                 Some(Editor::alternate(here, layers.iter().map(|layer| layer.id.clone()).collect()))
             }
-            (Key::Axis(name), _) => here.glyph.info.parts.iter().find(|part| part.name == *name).map(Editor::axis),
             _ => None,
         }
     }
@@ -76,9 +85,16 @@ impl Editor {
     /// Whether there is enough to go on. An alternate shape without any number would replace the letter everywhere.
     fn is_filled(&self) -> bool {
         match self {
-            Editor::Alternate { ranges, .. } => ranges.iter().any(|(from, to)| from.is_some() || to.is_some()),
+            Editor::Alternate { ranges, .. } => ranges.iter().any(|(from, to)| from.is_some() || to.is_some()) && self.wrong().is_none(),
             _ => true,
         }
+    }
+
+    /// Why what the fields hold can't be used.
+    fn wrong(&self) -> Option<&'static str> {
+        let Editor::Alternate { ranges, .. } = self else { return None };
+        let turned = ranges.iter().any(|range| matches!(range, (Some(from), Some(to)) if from >= to));
+        turned.then_some("A range starts at the smaller number and ends at the larger one.")
     }
 
     fn title(&self) -> &'static str {
@@ -142,6 +158,9 @@ impl Editor {
                 });
             }
         }
+        if let Some(wrong) = self.wrong() {
+            message::under(ui, 0.0, wrong, Look::of(ui).bad);
+        }
         let mut done = None;
         ui.horizontal(|ui| {
             if button_if(ui, if new { "Add" } else { "Done" }, self.is_filled()) {
@@ -158,11 +177,7 @@ impl Editor {
     pub(super) fn apply(self, cx: &Cx<'_>, here: &Here<'_>) {
         let glyph = here.glyph.name.clone();
         match self {
-            Editor::Name { layer, name } => {
-                if here.layer(&layer).is_some_and(|old| old.info.name.as_deref() != Some(name.as_str())) {
-                    cx.enter(field_of(here), "layers.rename", json!({"glyph": glyph, "layer": layer, "name": name}));
-                }
-            }
+            Editor::Name { key, name } => rename(cx, here, &key, name.trim()),
             Editor::Between { layer: Some(layer), at } => {
                 cx.enter(field_of(here), "layers.setIntermediate", json!({"glyph": glyph, "layer": layer, "coordinates": places(here.font, &at)}));
             }
@@ -220,6 +235,41 @@ impl Editor {
                 cx.enter(field_of(here), "smartGlyph.setProperty", json!({"glyph": glyph, "property": axis, "name": name, "min": min, "max": max}));
             }
         }
+    }
+}
+
+fn rename(cx: &Cx<'_>, here: &Here<'_>, key: &Key, name: &str) {
+    let glyph = &here.glyph.name;
+    match key {
+        // A name of the app's own is no name, and a drawing without one keeps what it has.
+        Key::Layer(id) if !name.is_empty() && here.layer(id).is_some_and(|old| old.info.name.as_deref() != Some(name)) => {
+            cx.enter(field_of(here), "layers.rename", json!({"glyph": glyph, "layer": id, "name": name}));
+        }
+        Key::Background(id) if !name.is_empty() && here.layer(id).is_some_and(|layer| background_name(layer) != name) => {
+            cx.enter(field_of(here), "layers.rename", json!({"glyph": glyph, "layer": id, "side": "background", "name": name}));
+        }
+        Key::Shape(place, index) => {
+            let own = here.layer(&place.layer).and_then(|layer| layer.parts(place.side()).shapes.get(*index));
+            let Some(Shape::Path(path)) = own else { return };
+            let name = if name == format!("Path {}", index.saturating_add(1)) { "" } else { name };
+            if path_name(path).unwrap_or_default() != name {
+                let side = place.side().as_str();
+                let params = json!({"glyph": glyph, "layer": place.layer, "side": side, "path": index, "name": name});
+                cx.enter(field_of(here), "path.nameContour", params);
+            }
+        }
+        Key::Set(range) => {
+            let mut own =
+                here.glyph.layers.iter().filter(|layer| if range.is_empty() { layer.is_master_layer() } else { range_of(here, layer) == *range });
+            let Some(layer) = own.next() else { return };
+            let old = own.chain([layer]).find_map(|layer| layer.own_text(SHAPE_NAME));
+            // One letter alone is what the app calls a shape.
+            let letter = old.is_none() && name.chars().count() == 1 && name.chars().all(|c| c.is_ascii_uppercase());
+            if !letter && old.unwrap_or_default() != name {
+                cx.enter(field_of(here), "layers.nameShape", json!({"glyph": glyph, "layer": layer.id, "name": name}));
+            }
+        }
+        _ => {}
     }
 }
 

@@ -108,7 +108,10 @@ impl Part {
 
     /// The drawing of the letter `root` that the first copy is in, at the master `master`.
     fn layer_in<'f>(&self, root: &'f Glyph, master: &str) -> Option<&'f Layer> {
-        let own = self.layer.as_deref().and_then(|id| root.layers.iter().find(|layer| layer.id == id && layer.master == master));
+        let own = self
+            .layer
+            .as_deref()
+            .and_then(|id| root.layers.iter().find(|layer| layer.id == id && (layer.master == master || layer.is_for_all_masters())));
         own.or_else(|| root.layer(master))
     }
 
@@ -154,7 +157,10 @@ impl Part {
         if lacks || (unplaced && same) {
             return Some(self);
         }
-        let has = |id: &String| font.glyph(root).is_some_and(|root| root.layers.iter().any(|layer| layer.id == *id && layer.master == master));
+        let has = |id: &String| {
+            font.glyph(root)
+                .is_some_and(|root| root.layers.iter().any(|layer| layer.id == *id && (layer.master == master || layer.is_for_all_masters())))
+        };
         let layer = self.layer.filter(has);
         (!steps.is_empty()).then(|| Part { layer, steps, asked: master.to_string(), alone })
     }

@@ -67,8 +67,11 @@ fn fields(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>) {
 
 fn add(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>) {
     let axes = !here.font.axes.is_empty();
-    if menu_row(ui, "Background", !here.background) {
-        act::open_background(cx, here);
+    if menu_row(ui, "Background", !act::in_empty_background(here)) {
+        act::add_background(cx, here, false);
+    }
+    if menu_row(ui, "Background for All Masters", true) {
+        act::add_background(cx, here, true);
     }
     // A master has one color drawing: each shape in it has its own color.
     let colored = here.drawings(Sort::Color).any(|layer| layer.master == here.master && layer.info.attrs.full_color);

@@ -292,25 +292,165 @@ mod tests {
     use super::*;
     use glyphcraft_engine::Session;
 
+    fn run(s: &mut Session, command: &str, params: Value) -> Value {
+        s.execute(command, &params).unwrap_or_else(|error| panic!("{command}: {error}"))
+    }
+
+    fn text(v: &Value, key: &str) -> String {
+        v[key].as_str().unwrap().to_owned()
+    }
+
+    fn glyph(s: &Session) -> Glyph {
+        Glyph::clone(s.font().unwrap().glyph("dollar").unwrap())
+    }
+
+    /// Two masters with a letter that has an alternate shape.
+    fn letter() -> (Session, String, String) {
+        let mut s = Session::new();
+        s.set_clock(Some(crate::clock::fixed_clock(1_791_460_800)));
+        run(&mut s, "file.new", json!({"glyphs": "none"}));
+        run(&mut s, "font.axes.add", json!({}));
+        run(&mut s, "font.master.add", json!({"axes": {"wght": 100}, "name": "Bold"}));
+        run(&mut s, "glyph.newGlyph", json!({"name": "dollar", "unicodes": ["0024"]}));
+        let masters: Vec<String> = s.font().unwrap().masters.iter().map(|m| m.id.clone()).collect();
+        for (master, width) in masters.iter().zip([50, 90]) {
+            for x in [0, 100] {
+                run(&mut s, "path.addRectangle", json!({"glyph": "dollar", "layer": master, "x": x, "y": 0, "width": width, "height": 300}));
+            }
+        }
+        let made = run(&mut s, "layers.addBackupLayer", json!({"glyphs": ["dollar"], "master": masters[0]}));
+        run(&mut s, "layers.setAlternate", json!({"glyph": "dollar", "layer": made["layer"], "ranges": {"wght": {"min": 60}}}));
+        (s, masters[0].clone(), masters[1].clone())
+    }
+
+    /// Puts a background in the layer itself, two more in the light master, one in the bold one and one behind all masters.
+    fn with_backgrounds(s: &mut Session, light: &str, bold: &str) -> Vec<String> {
+        let g = "dollar";
+        run(s, "layers.copyShapes", json!({"glyph": g, "layer": light, "shapes": [0], "to": light, "toSide": "background"}));
+        run(s, "layers.rename", json!({"glyph": g, "layer": light, "side": "background", "name": "Scan"}));
+        let mut ids = Vec::new();
+        // Two of the same name, and one with a name that means something in a UFO.
+        for (master, name, for_all) in
+            [(light, "Idea", false), (light, "Idea", false), (bold, "public.background", false), (bold, "Everywhere", true)]
+        {
+            let made = run(s, "layers.addDrawingLayer", json!({"glyph": g, "master": master, "name": name, "allMasters": for_all}));
+            let id = text(&made, "layer");
+            let at = ids.len() * 10;
+            run(s, "path.addRectangle", json!({"glyph": g, "layer": id, "x": at, "y": 7, "width": 30, "height": 40}));
+            ids.push(id);
+        }
+        run(s, "path.nameContour", json!({"glyph": g, "layer": ids[1], "path": 0, "name": "Slash"}));
+        ids
+    }
+
     #[test]
-    fn a_layer_to_draw_on_comes_back_from_every_source_format() {
-        let dir = std::env::temp_dir().join(format!("glyphcraft-drawing-layer-{}", std::process::id()));
+    fn backgrounds_names_and_dates_come_back_from_every_source_format() {
+        let dir = std::env::temp_dir().join(format!("glyphcraft-backgrounds-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        for file in ["a.glyphcraft", "a.glyphs", "a.ufo"] {
-            let mut s = Session::with_document();
-            let glyph = s.font().unwrap().glyphs.first().unwrap().name.clone();
-            let made = s.execute("layers.addDrawingLayer", &json!({"glyph": glyph, "name": "Layer 1"})).unwrap();
-            let id = made["layer"].as_str().unwrap().to_string();
-            s.execute("layers.setDrawingGroup", &json!({"glyph": glyph, "layers": [id], "group": "Stems"})).unwrap();
+        let (mut s, light, bold) = letter();
+        with_backgrounds(&mut s, &light, &bold);
+        let alternate = glyph(&s).layers.iter().find(|l| !l.info.attrs.axis_rules.is_empty()).unwrap().id.clone();
+        run(&mut s, "layers.nameShape", json!({"glyph": "dollar", "layer": alternate, "name": "Without Line"}));
+        run(&mut s, "layers.nameShape", json!({"glyph": "dollar", "layer": light, "name": "With Line"}));
+        run(&mut s, "path.nameContour", json!({"glyph": "dollar", "layer": light, "path": 1, "name": "Stem"}));
+        run(&mut s, "layers.addBackupLayer", json!({"glyphs": ["dollar"], "master": bold, "name": "Older"}));
+        // What a person sees of each layer; the ids of masters are not kept by every format.
+        let seen = |s: &Session| {
+            let font = s.font().unwrap();
+            let mut rows: Vec<String> = glyph(s)
+                .layers
+                .iter()
+                .map(|l| {
+                    let master = &font.masters.iter().find(|m| m.id == l.master).unwrap().name;
+                    let paths = |shapes: &[glyphcraft_model::Shape]| -> Vec<String> {
+                        let named = |p: &glyphcraft_model::Path| {
+                            let name = p.extra.get(glyphcraft_model::Family::Native, glyphcraft_model::fc_keys::CONTOUR_NAME);
+                            let nodes: Vec<(f64, f64)> = p.nodes.iter().map(|n| (n.x, n.y)).collect();
+                            format!("{:?} {nodes:?}", name.and_then(|v| v.as_str()))
+                        };
+                        shapes.iter().map(|shape| if let glyphcraft_model::Shape::Path(p) = shape { named(p) } else { String::new() }).collect()
+                    };
+                    let kind = if l.is_master_layer() { "master" } else { crate::cmd::layers::kind(l) };
+                    let name = l.info.name.as_deref().filter(|_| matches!(kind, "background" | "backup"));
+                    let said = [BACKGROUND_NAME, SHAPE_NAME, glyphcraft_model::backgrounds::KEPT].map(|key| l.own_text(key));
+                    let behind = l.info.background.as_ref().map(|b| paths(&b.shapes));
+                    format!("{master} {kind} {name:?} all: {} {said:?} {:?} {behind:?}", l.is_for_all_masters(), paths(&l.shapes))
+                })
+                .collect();
+            rows.sort();
+            rows
+        };
+        let before = seen(&s);
+        assert_eq!(before.iter().filter(|row| row.contains(" background ")).count(), 4, "{before:#?}");
+        assert_eq!(before.iter().filter(|row| row.contains("2026-10-08 12:00:00")).count(), 1 + 1, "the version and the alternate made from one");
+        for (file, more) in [
+            ("a.glyphcraft", json!({})),
+            ("three.glyphs", json!({"version": 3})),
+            ("four.glyphs", json!({"version": 4})),
+            ("a.designspace", json!({})),
+        ] {
             let path = dir.join(file).to_string_lossy().into_owned();
-            s.execute("file.saveAs", &json!({"path": path})).unwrap();
+            // From the document as it is each time: saving in a format converts it.
+            let own = dir.join("start.glyphcraft").to_string_lossy().into_owned();
+            run(&mut s, "file.saveAs", json!({"path": own}));
+            let mut saving = Session::new();
+            run(&mut saving, "file.open", json!({"path": own}));
+            let mut params = json!({"path": path});
+            params.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            run(&mut saving, "file.saveAs", params);
             let mut again = Session::new();
-            again.execute("file.open", &json!({"path": path})).unwrap();
-            let font = again.font().unwrap();
-            let layer = font.glyph(&glyph).unwrap().layers.iter().find(|l| is_drawing_layer(l));
-            let layer = layer.unwrap_or_else(|| panic!("{file} lost the layer {id}"));
-            assert_eq!((layer.info.name.as_deref(), drawing_group(layer)), (Some("Layer 1"), Some("Stems")), "{file}");
+            run(&mut again, "file.open", json!({"path": path}));
+            assert_eq!(seen(&again), before, "{file}");
         }
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_font_is_exported_as_without_its_backgrounds() {
+        let dir = std::env::temp_dir().join(format!("glyphcraft-no-backgrounds-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (mut s, light, bold) = letter();
+        let font = |s: &mut Session, name: &str| {
+            let path = dir.join(name).to_string_lossy().into_owned();
+            run(s, "file.exportVariable", json!({"destination": path, "timestamp": 0}));
+            std::fs::read(path).unwrap()
+        };
+        let before = font(&mut s, "a.ttf");
+        with_backgrounds(&mut s, &light, &bold);
+        assert!(font(&mut s, "b.ttf") == before, "the font holds something of a background");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn undo_brings_backgrounds_back() {
+        let (mut s, light, bold) = letter();
+        let ids = with_backgrounds(&mut s, &light, &bold);
+        let g = "dollar";
+        let before = glyph(&s);
+        let steps = [
+            ("layers.delete", json!({"glyphs": [g], "layers": [ids[1]]})),
+            ("layers.moveBackground", json!({"glyph": g, "layer": light, "side": "background", "allMasters": true})),
+            ("layers.moveBackground", json!({"glyph": g, "layer": ids[0], "master": bold})),
+            ("layers.moveBackground", json!({"glyph": g, "layer": ids[3], "master": light, "copy": true})),
+            // The background of all masters outlives the master it is tied to; the other one goes with it.
+            ("font.master.remove", json!({"masters": [bold]})),
+        ];
+        for (command, params) in steps {
+            run(&mut s, command, params);
+            let after = glyph(&s);
+            assert_ne!(after, before, "{command}");
+            if command == "font.master.remove" {
+                let kept = after.layers.iter().filter(|l| l.is_for_all_masters() && l.master == light && l.shapes.len() == 1).count();
+                assert_eq!((kept, after.layers.iter().any(|l| l.id == ids[2])), (1, false));
+            }
+            run(&mut s, "edit.undo", json!({}));
+            assert_eq!(glyph(&s), before, "{command}");
+        }
+        // What the letter holds itself moves out whole, with its name.
+        let moved = run(&mut s, "layers.moveBackground", json!({"glyph": g, "layer": light, "side": "background", "master": bold}));
+        let after = glyph(&s);
+        let own = after.layers.iter().find(|l| l.id == text(&moved, "layer")).unwrap();
+        assert_eq!((own.info.name.as_deref(), own.shapes.len(), own.master.as_str()), (Some("Scan"), 1, bold.as_str()));
+        assert!(after.layer(&light).unwrap().info.background.as_ref().is_none_or(|b| b.is_empty()));
     }
 }

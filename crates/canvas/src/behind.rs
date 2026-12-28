@@ -104,17 +104,27 @@ pub(crate) fn paint(painter: &Painter, open: &Open<'_>, selection: &Selection) {
     }
     // Who works in the background sees the front behind it.
     let other = match open.side {
+        LayerSide::Foreground if open.layer.is_background_layer() => cx.letters.outline(open.doc, &open.glyph.name, &open.master.id),
         LayerSide::Foreground => cx.letters.background(open.doc, &open.glyph.name, &open.layer.id).filter(|_| cx.is_on(BACKGROUND)),
         LayerSide::Background => cx.letters.outline(open.doc, &open.glyph.name, &open.layer.id),
     };
     if let Some(path) = other {
         painter.extend(open.lines(&path, Stroke::new(1.0, look.drawn.background)));
     }
-    // A master is compared in every letter, a version only in its own.
-    let shown = |other: &Layer| if font.master(&other.id).is_ok() { cx.desk.compared.contains(&other.id) } else { other.info.visible };
+    // A master is compared in every letter, a version only in its own, and a background lies behind the drawings of its place.
+    let shown = |other: &Layer| {
+        if other.is_background_layer() {
+            other.info.visible && other.lies_behind(&open.master.id)
+        } else if font.master(&other.id).is_ok() {
+            cx.desk.compared.contains(&other.id)
+        } else {
+            other.info.visible
+        }
+    };
     for other in open.glyph.layers.iter().filter(|other| other.id != open.layer.id && shown(other)) {
         if let Some(path) = cx.letters.outline(open.doc, &open.glyph.name, &other.id) {
-            painter.extend(open.lines(&path, Stroke::new(1.0, look.drawn.layers)));
+            let color = if other.is_background_layer() { look.drawn.background } else { look.drawn.layers };
+            painter.extend(open.lines(&path, Stroke::new(1.0, color)));
         }
     }
 }

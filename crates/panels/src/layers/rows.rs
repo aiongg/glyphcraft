@@ -29,6 +29,8 @@ pub(super) enum Held {
     Shapes(Place, Vec<usize>),
     /// A version and its master, which it can be dropped on.
     Version(String, String),
+    /// A background: one that a drawing holds itself, or a layer.
+    Background(Place),
 }
 
 /// The pointer goes down a column and sets what it passes.
@@ -43,6 +45,8 @@ enum Landing {
     /// Before the shape with this place, counted from the back; with the edge of the row that shows it.
     Between(Place, usize, f32),
     Onto(Place),
+    /// Below all rows, where the backgrounds of all masters are.
+    Below,
 }
 
 /// The masters alone, while no letter is open.
@@ -99,6 +103,10 @@ pub(super) fn show(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>
         ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, look.line));
     }
     let bottom = top + ROW * lines.len() as f32;
+    if matches!(panel.held, Some(Held::Background(_))) && landing.is_none() {
+        let at = ui.input(|input| input.pointer.latest_pos());
+        landing = at.filter(|at| at.y >= bottom && ui.clip_rect().contains(*at)).map(|_| Landing::Below);
+    }
     for column in 1..=2_u8 {
         let x = left + COLUMN * f32::from(column) - 0.5;
         ui.painter().vline(x, top..=bottom, Stroke::new(1.0, Look::of(ui).line));
@@ -224,7 +232,7 @@ impl Row<'_, '_> {
         let right = self.right(panel, ui, id, wrong, selected);
         let room = Rect::from_min_max(pos2(left, rect.top()), pos2(right.max(left), rect.bottom()));
         self.name(panel, ui, room, ink);
-        self.pointer(panel, ui, &body);
+        self.pointer(panel, ui, &body, right);
         // A row without a drawing of its own opens with a click on it.
         toggled | (matches!(line.what, What::Versions | What::Anchors | What::Set(_)) && body.clicked() && fresh(ui))
     }
@@ -312,6 +320,7 @@ impl Row<'_, '_> {
                     Sort::Between => sign(after, "arrows-across", look.quiet),
                     Sort::Color => sign(after, "color-layer", look.quiet),
                     Sort::Axis => sign(after, "axis", look.quiet),
+                    Sort::Background => sign(after, "background", look.apart),
                     Sort::Alternate | Sort::Version => after,
                 }
             }
@@ -423,7 +432,7 @@ impl Row<'_, '_> {
     }
 
     fn name(&self, panel: &mut Layers, ui: &mut Ui, room: Rect, ink: Color32) {
-        let renamed = |editor: &Editor| matches!((editor, &self.line.key), (Editor::Name { layer, .. }, Key::Layer(id)) if layer == id);
+        let renamed = |editor: &Editor| matches!(editor, Editor::Name { key, .. } if *key == self.line.key);
         if !panel.editor.as_ref().is_some_and(renamed) {
             return words_as(ui, room, &self.line.text, self.line.face, ink);
         }
@@ -436,7 +445,8 @@ impl Row<'_, '_> {
         }
     }
 
-    fn pointer(&self, panel: &mut Layers, ui: &mut Ui, body: &Response) {
+    /// `names` is where the room for the name ends; what stands at its right is changed by itself.
+    fn pointer(&self, panel: &mut Layers, ui: &mut Ui, body: &Response, names: f32) {
         let (cx, here, line) = (self.cx, self.here, self.line);
         if body.clicked() && fresh(ui) {
             let modifiers = ui.input(|input| input.modifiers);
@@ -446,7 +456,8 @@ impl Row<'_, '_> {
         }
         if body.double_clicked()
             && fresh(ui)
-            && let Some(editor) = Editor::of(here, line)
+            && let beside = body.interact_pointer_pos().is_some_and(|at| at.x > names)
+            && let Some(editor) = Editor::range_of(here, line).filter(|_| beside).or_else(|| Editor::of(here, line))
         {
             panel.editor = Some(editor);
         }
@@ -456,6 +467,7 @@ impl Row<'_, '_> {
                     let several = if self.chosen { act::selected_shapes(cx, here) } else { Vec::new() };
                     Some(Held::Shapes(place.clone(), if several.contains(index) { several } else { vec![*index] }))
                 }
+                (Key::Background(_), _) | (_, What::Drawing(_, Sort::Background)) => line.place().map(Held::Background),
                 (Key::Layer(id), What::Drawing(layer, Sort::Version)) => Some(Held::Version(id.clone(), layer.master.clone())),
                 _ => None,
             };
@@ -523,6 +535,10 @@ fn drag(panel: &mut Layers, ui: &Ui, cx: &Cx<'_>, here: &Here<'_>, landing: Opti
             }
             (Some(Landing::Onto(place)), Held::Shapes(from, _)) if place != from || copies => onto(ui),
             (Some(Landing::Onto(place)), Held::Version(_, master)) if place.layer == *master && !place.background => onto(ui),
+            (Some(Landing::Onto(place) | Landing::Between(place, ..)), Held::Background(from)) if act::carries(here, from, Some(place), copies) => {
+                onto(ui);
+            }
+            (Some(Landing::Below), Held::Background(from)) if act::carries(here, from, None, copies) => onto(ui),
             _ => {}
         }
         return;
@@ -538,6 +554,8 @@ fn drag(panel: &mut Layers, ui: &Ui, cx: &Cx<'_>, here: &Here<'_>, landing: Opti
         (Some(Landing::Onto(place)), Held::Version(version, master)) if place.layer == master && !place.background => {
             act::use_as_master(cx, here, &version);
         }
+        (Some(Landing::Onto(to) | Landing::Between(to, ..)), Held::Background(from)) => act::put_background(cx, here, &from, Some(&to), copies),
+        (Some(Landing::Below), Held::Background(from)) => act::put_background(cx, here, &from, None, copies),
         _ => {}
     }
 }
