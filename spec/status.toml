@@ -391,7 +391,7 @@
 "23.1.4" = { window = "complete" }
 "23.1.5" = { window = "complete" }
 "23.1.6" = { window = "mostly", missing = "A group of rules and several selected guides not tried" }
-"23.2.1" = { window = "mostly", missing = "From a tab, new glyphs don't appear in the line" }
+"23.2.1" = { window = "complete" }
 "23.2.2" = { window = "complete" }
 "23.2.3" = { window = "complete" }
 "23.2.4" = { window = "complete" }
