@@ -3,7 +3,7 @@
 
 use std::ops::Range;
 
-use egui::{Align2, FontId, Rect, Role, ScrollArea, Sense, Ui, WidgetInfo, pos2, vec2};
+use egui::{Align2, FontId, Rect, Role, ScrollArea, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::words_in;
 use glyphcraft_kit::{Cx, Look, gap, size};
 
@@ -132,14 +132,22 @@ fn of_line(line: usize, columns: usize, count: usize) -> Range<usize> {
     from..from.saturating_add(columns).min(count)
 }
 
-/// A letter in the font of the window, `high` points high, or the name of its glyph where there is none.
+/// A letter in the font of the window, `high` points high. Where there is none, the name of its glyph stands there, or an empty
+/// box when the name has no room.
 fn draw(ui: &Ui, place: Rect, sign: &Sign, high: f32) {
     let look = Look::of(ui);
     let ink = if sign.there { look.ink } else { look.pale };
     if !sign.letter.is_empty() && shows(ui, place, &sign.letter) {
         ui.painter().text(place.center(), Align2::CENTER_CENTER, &sign.letter, FontId::proportional(high), ink);
+        return;
+    }
+    let small = FontId::proportional(size::SMALL);
+    let wide: f32 = ui.fonts_mut(|fonts| sign.name.chars().map(|c| fonts.glyph_width(&small, c)).sum());
+    if high <= size::LETTER && wide.floor() > place.width() {
+        let empty = Rect::from_center_size(place.center(), vec2(place.width() * 0.5, place.width() * 0.8));
+        ui.painter().rect_stroke(empty, 0.0, Stroke::new(1.0, ink), StrokeKind::Inside);
     } else {
-        words_in(ui, place, &sign.name, FontId::proportional(size::SMALL), ink, Align2::LEFT_CENTER);
+        words_in(ui, place, &sign.name, small, ink, Align2::LEFT_CENTER);
     }
 }
 

@@ -12,7 +12,7 @@ pub use glyph_strip::{GlyphStrip, Sign};
 pub use pick_list::{Count, Entry, Fill, PickList, Rows};
 pub use tabs::Tabs;
 
-use egui::{EventFilter, FontId, Id, Rect, Sense, Stroke, StrokeKind, Ui};
+use egui::{EventFilter, FocusDirection, FontId, Id, Rect, Sense, Stroke, StrokeKind, Ui};
 use glyphcraft_kit::dialog::pass_on;
 use glyphcraft_kit::{Look, size};
 
@@ -38,17 +38,20 @@ struct Stop {
     ring: bool,
 }
 
+/// The keys such a stop takes itself; Tab goes on to the next one.
+const OWN: EventFilter = EventFilter { tab: false, vertical_arrows: true, horizontal_arrows: true, escape: true };
+
 /// Makes `rect` such a stop. While it has the keys, the arrows are its own, and Return and Esc are the dialog's.
 fn stop(ui: &Ui, id: Id, rect: Rect) -> Stop {
-    let response = ui.interact(rect, id, Sense::focusable_noninteractive());
-    let has = response.has_focus();
+    ui.interact(rect, id, Sense::focusable_noninteractive());
+    // As craft does for its controls: `Response::has_focus` would also ask whether the system has the window in front.
+    let has = ui.memory(|memory| memory.has_focus(id));
     let shown = id.with("ring");
     if !has {
         ui.data_mut(|data| data.remove_temp::<bool>(shown));
         return Stop { id, has, ring: false };
     }
-    let own = EventFilter { vertical_arrows: true, horizontal_arrows: true, escape: true, ..EventFilter::default() };
-    ui.memory_mut(|memory| memory.set_focus_lock_filter(id, own));
+    ui.memory_mut(|memory| memory.set_focus_lock_filter(id, OWN));
     pass_on(ui);
     Stop { id, has, ring: ui.data_mut(|data| *data.get_temp_mut_or(shown, true)) }
 }
@@ -57,7 +60,11 @@ impl Stop {
     /// Takes the keys, `by_key` or by a click.
     fn take(&self, ui: &Ui, by_key: bool) {
         ui.data_mut(|data| data.insert_temp(self.id.with("ring"), by_key));
-        ui.memory_mut(|memory| memory.request_focus(self.id));
+        ui.memory_mut(|memory| {
+            memory.request_focus_with_filter(self.id, OWN);
+            // The arrow that led here would take egui on to the next widget in its direction.
+            memory.move_focus(FocusDirection::None);
+        });
         ui.ctx().request_repaint();
     }
 }

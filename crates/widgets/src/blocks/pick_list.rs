@@ -18,6 +18,7 @@ const BOX: f32 = 14.0;
 const TICK: f32 = 12.0;
 /// How many rows Page Up and Page Down go.
 const PAGE: usize = 12;
+const REVEALING: u8 = 3;
 
 /// What stands at the end of a row.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -94,6 +95,8 @@ impl<'f> Fill<'f> {
 /// The list, with what is typed, ticked and in hand.
 pub struct PickList {
     entries: Vec<Entry>,
+    /// Their names as the search compares them.
+    names: Vec<String>,
     tabs: &'static [&'static str],
     searched: bool,
     ticks: bool,
@@ -105,7 +108,8 @@ pub struct PickList {
     ticked: BTreeSet<String>,
     /// The place of the row in hand.
     now: Option<usize>,
-    reveal: bool,
+    /// In how many frames more the row in hand is brought into view: a list that has just changed has its height only in the next.
+    reveal: u8,
     /// How far the rows are scrolled, and how much of them is seen.
     seen: (f32, f32),
 }
@@ -124,6 +128,7 @@ enum Line<'a> {
 impl PickList {
     pub fn new(entries: Vec<Entry>) -> PickList {
         PickList {
+            names: entries.iter().map(|entry| folded(&entry.name)).collect(),
             entries,
             tabs: &[],
             searched: false,
@@ -135,7 +140,7 @@ impl PickList {
             cursor: Cursor::default(),
             ticked: BTreeSet::new(),
             now: None,
-            reveal: false,
+            reveal: 0,
             seen: (0.0, 0.0),
         }
     }
@@ -164,11 +169,16 @@ impl PickList {
         PickList { most, ..self }
     }
 
-    /// Ticks these; ids no entry has are left out.
+    /// Ticks these; ids no entry has are left out. The first of them is in hand, so that one sees that something is ticked.
     pub fn ticking(mut self, ids: impl IntoIterator<Item = String>) -> PickList {
         let asked: BTreeSet<String> = ids.into_iter().collect();
         self.ticked =
             self.entries.iter().filter(|entry| !entry.fixed && asked.contains(&entry.id)).map(|entry| entry.id.clone()).take(self.most).collect();
+        self.now = self.entries.iter().position(|entry| self.ticked.contains(&entry.id));
+        if let Some(tab) = self.now().map(|entry| entry.tab) {
+            self.tab = tab;
+            self.reveal = REVEALING;
+        }
         self
     }
 
@@ -186,7 +196,9 @@ impl PickList {
     pub fn clear_search(&mut self) -> bool {
         let typed = !self.find.is_empty();
         self.find.clear();
-        self.reveal = typed;
+        if typed {
+            self.reveal = REVEALING;
+        }
         typed
     }
 
@@ -206,8 +218,7 @@ impl PickList {
         }
         // Those whose name begins with it come first in their tab.
         let mut found: Vec<(usize, bool, usize)> = Vec::new();
-        for (at, entry) in self.entries.iter().enumerate() {
-            let name = folded(&entry.name);
+        for (at, (entry, name)) in self.entries.iter().zip(&self.names).enumerate() {
             if name.contains(&find) || entry.find.contains(&find) {
                 found.push((entry.tab, !name.starts_with(&find), at));
             }
@@ -236,7 +247,7 @@ impl PickList {
     pub fn show(&mut self, ui: &mut Ui, fill: Fill<'_>) {
         let before = self.find.clone();
         if self.searched {
-            fields::finding(ui, "Search", &mut self.find, "Search", &self.cursor, ui.available_width());
+            fields::searching(ui, "Search", &mut self.find, "Search", &self.cursor, ui.available_width());
         }
         if !self.tabs.is_empty() {
             // The search looks through all of them, so none is in hand then.
@@ -250,6 +261,9 @@ impl PickList {
         let rows: Vec<Option<usize>> = self.lines().iter().map(|line| if let Line::Row(at) = line { Some(*at) } else { None }).collect();
         if self.now.is_none() || (self.find != before && !rows.contains(&self.now)) {
             self.now = rows.iter().find_map(|row| *row);
+        }
+        if self.find != before {
+            self.reveal = REVEALING;
         }
         let row = if self.rows == Rows::Tall { size::TALL } else { size::CONTROL };
         let all = rows.len().max(1) as f32 * row + 2.0 * gap::XS;
@@ -286,7 +300,7 @@ impl PickList {
         if !keys.has {
             if self.searched && ui.ctx().text_edit_focused() && ui.input(|input| input.key_pressed(Key::ArrowDown)) {
                 keys.take(ui, true);
-                self.reveal = true;
+                self.reveal = REVEALING;
             }
             return;
         }
@@ -313,14 +327,14 @@ impl PickList {
         });
         if to != at {
             self.now = to.and_then(|to| places.get(to)).copied();
-            self.reveal = true;
+            self.reveal = REVEALING;
         }
         if ui.input(|input| input.key_pressed(Key::Space))
             && let Some(now) = self.now
         {
             self.turn(now);
         }
-        if self.reveal && self.seen.1 < row {
+        if self.reveal > 0 && self.seen.1 < row {
             ui.ctx().request_repaint();
         }
     }
@@ -333,7 +347,7 @@ impl PickList {
         let lines = self.lines();
         let mut area = ScrollArea::vertical().id_salt((self.tab, &self.find)).auto_shrink(false);
         let (offset, room) = self.seen;
-        if self.reveal
+        if self.reveal > 0
             && room >= high
             && let Some(at) = lines.iter().position(|line| matches!(line, Line::Row(at) if Some(*at) == self.now))
         {
@@ -410,7 +424,10 @@ impl PickList {
         let seen = (out.state.clamped_offset().y, out.inner_rect.height());
         drop(lines);
         self.seen = seen;
-        self.reveal = false;
+        if self.reveal > 0 && fresh(ui) {
+            self.reveal -= 1;
+            ui.ctx().request_repaint();
+        }
         if let Some(at) = taken {
             self.now = Some(at);
             keys.take(ui, false);
