@@ -158,7 +158,7 @@
 "7.1.8" = { engine = "complete", window = "complete", old_window = "partial" }
 "7.2.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: after reopening a font the triangle shows only when Update would change the code" }
 "7.2.2" = { engine = "complete", window = "complete", old_window = "mostly" }
-"7.2.3" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "No search over the list, no tag of your own" }
+"7.2.3" = { engine = "complete", window = "complete", old_window = "mostly" }
 "7.2.4" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: an unfinished last line has no line; export was not tried" }
 "7.2.5" = { engine = "complete", window = "complete", old_window = "mostly" }
 "7.2.6" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: a rule that matches no glyph is marked at its line; the ready-made lists were not looked at" }
@@ -187,7 +187,7 @@
 "9.1.6" = { engine = "complete", window = "complete", old_window = "mostly" }
 "9.1.7" = { engine = "complete", window = "complete", old_window = "complete" }
 "9.1.8" = { engine = "none", window = "none" }
-"9.2.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "No ⌥↑ and ⌥↓" }
+"9.2.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "9.2.2" = { engine = "complete", window = "mostly", old_window = "partial", missing = "Window: the sliders of the panel Preview work; the strip under the page was not checked" }
 "9.2.3" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: red bar and one sentence over the open letter; not over the other letters of a line" }
 "9.2.4" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "No node numbers" }
