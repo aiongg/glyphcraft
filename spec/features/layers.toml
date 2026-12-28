@@ -15,7 +15,7 @@ when = "v1"
 ref = "Glyphs"
 details = [
   "A copy of the drawing you see, with width and anchors, for this master.",
-  "Named *Version 1*, *Version 2* and so on, counted for each master.",
+  "Named *Version 1*, *Version 2* and so on, counted for each master. The day it was kept stands at the right.",
   "The versions of a master stand in one row, *Versions*, with their number: the newest first.",
   "Tinted and in italics, like all that is never in the exported font.",
   "Click it to look or draw in it. A bar over the canvas names the version you are in. *(ours)*",
@@ -65,6 +65,7 @@ ref = "DesignCraft"
 fix = "Glyphs lists shapes in a separate sidebar."
 details = [
   "The front shape is on top. A small picture shows it in ink and the rest of the letter pale.",
+  "Paths are called *Path 1*, *Path 2* until you rename them with a double click. An empty name brings the number back.",
   "Corner, cap and segment components and brushes stand inside their path.",
   "A click on a row selects the shape. ⌘ adds one more, ⇧ all up to it. A selected shape has a square at the right.",
   "A shape selected on the canvas opens the panel at its row.",
@@ -102,8 +103,13 @@ what = "Keep a shape behind the letter while you draw."
 how = ["Copy the selection to it: ⌘J", "Edit it: ⌘B", "Swap: *Path › Swap with Background*"]
 when = "v1"
 ref = "Glyphs"
+fix = "In Glyphs, each master has one background, and none is shared."
 details = [
-  "Each master has its own background.",
+  "Any number for each master: *Layers › + › Background*. *Background for All Masters* lies behind every master.",
+  "Each has a name; double-click it to rename. The eye hides each one.",
+  "Drag a background to another master, or below all rows for all masters. With ⌥: a copy.",
+  "Drag shapes into it or out of it.",
+  "⌘J, ⌘B and *Swap with Background* use the first one of the master.",
   "⌘J replaces what was there. ⌥⌘J adds to it.",
   "With nothing selected, ⌘J copies the whole drawing.",
   "While you edit it, the canvas is a little darker, and a bar over it says *Editing the background*, with *Done*. Esc ends it too.",

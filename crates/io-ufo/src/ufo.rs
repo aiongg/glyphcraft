@@ -1100,11 +1100,12 @@ pub(crate) fn is_vertical(font: &Font) -> bool {
 
 /// Moves the glyphs of background layers into the backgrounds of their layers: `public.background`
 /// to the master layer, `<name>.background` to the layer named `<name>` (glyphsLib's
-/// `to_glyphs_layer`). A background whose layer is missing or has one stays a layer.
+/// `to_glyphs_layer`). A background whose layer is missing or has one stays a layer, and so does one that says it is a layer
+/// of its own, whatever its name.
 fn attach_backgrounds(g: &mut Glyph, master_id: &str) {
     let mut i = 0;
     while i < g.layers.len() {
-        let target = match g.layers.get(i).and_then(|l| l.info.name.as_deref()) {
+        let target = match g.layers.get(i).filter(|l| !l.is_background_layer()).and_then(|l| l.info.name.as_deref()) {
             Some(BACKGROUND) => g.layers.iter().position(|f| f.id == master_id && f.master == master_id),
             Some(n) => n
                 .strip_suffix(BACKGROUND_SUFFIX)

@@ -114,8 +114,12 @@ fn shared(rows: &mut Vec<LayerRow>, first: &[Layer], others: &[&[Layer]]) {
             }
             let like = first.iter().find(|l| l.id == row.id).filter(|_| !row.is_master());
             let twin = like.and_then(|like| {
-                let alike =
-                    |l: &Layer| l.master == like.master && !l.is_master_layer() && l.info.name == like.info.name && l.info.attrs == like.info.attrs;
+                // A version and a background can have the same name.
+                let role = |l: &Layer| (l.is_background_layer(), l.is_for_all_masters());
+                let alike = |l: &Layer| {
+                    let same = l.master == like.master && l.info.name == like.info.name && l.info.attrs == like.info.attrs;
+                    same && !l.is_master_layer() && role(l) == role(like)
+                };
                 let here = first.iter().filter(|l| alike(l) && !ids.contains(l.id.as_str())).count();
                 let there = layers.iter().filter(|l| alike(l) && !first_ids.contains(l.id.as_str())).count();
                 if here != there {

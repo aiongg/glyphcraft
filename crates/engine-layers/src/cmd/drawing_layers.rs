@@ -89,10 +89,13 @@ fn width_in(p: &Params, held: &Glyph, master: &str) -> Result<f64> {
     Ok(held.layer(master).ok_or_else(|| p.bad(format!("glyph `{}` has no drawing for master `{master}`", held.name)))?.width)
 }
 
-/// The next name nobody gave: Background, then Background 2 and so on. The background a layer holds itself goes by the first.
-fn next_name(glyph: &Glyph) -> String {
-    let further = glyph.layers.iter().filter(|l| l.is_background_layer()).filter_map(|l| l.info.name.as_deref());
-    let own = glyph.layers.iter().filter(|l| l.info.background.as_ref().is_some_and(|b| !b.is_empty()));
+/// The next name nobody gave among the backgrounds of `master`, or of all masters without one: Background, then Background 2
+/// and so on. The background a layer holds itself goes by the first.
+fn next_name(glyph: &Glyph, master: Option<&str>) -> String {
+    let beside = |l: &&Layer| l.is_background_layer() && if l.is_for_all_masters() { master.is_none() } else { master == Some(l.master.as_str()) };
+    let further = glyph.layers.iter().filter(beside).filter_map(|l| l.info.name.as_deref());
+    let held = |l: &&Layer| master == Some(l.master.as_str()) && l.info.background.as_ref().is_some_and(|b| !b.is_empty());
+    let own = glyph.layers.iter().filter(held);
     let number = |name: &str| match name.strip_prefix("Background")? {
         "" => Some(1),
         rest => rest.strip_prefix(' ')?.parse::<u32>().ok(),
@@ -118,7 +121,7 @@ fn add(s: &mut Session, v: &Value) -> Result<Value> {
     let glyph = p.str("glyph")?.to_string();
     let held = drawn(&p, font, &glyph)?;
     has_room(&p, held)?;
-    let name = layer_name(&p, "name")?.unwrap_or_else(|| next_name(held));
+    let name = layer_name(&p, "name")?.unwrap_or_else(|| next_name(held, (!for_all).then_some(master.as_str())));
     let width = width_in(&p, held, &master)?;
     let id = new_layer_id(&format!("{glyph}|{master}|draw|{}", held.layers.len()), |id| held.layers.iter().any(|l| l.id == id))
         .ok_or_else(|| p.bad("could not find a free layer id"))?;
@@ -173,9 +176,7 @@ fn place(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let name = match source.info.name.as_deref().filter(|_| !own).or_else(|| source.own_text(BACKGROUND_NAME).filter(|_| own)) {
         Some(name) => name.to_owned(),
-        // It counts itself, and a moved one is the only one of its name.
-        None if copies => next_name(held),
-        None => "Background".to_owned(),
+        None => next_name(held, (!for_all).then_some(master.as_str())),
     };
     let id = if own || copies {
         has_room(&p, held)?;
@@ -318,8 +319,9 @@ mod tests {
                 run(&mut s, "path.addRectangle", json!({"glyph": "dollar", "layer": master, "x": x, "y": 0, "width": width, "height": 300}));
             }
         }
-        let made = run(&mut s, "layers.addBackupLayer", json!({"glyphs": ["dollar"], "master": masters[0]}));
-        run(&mut s, "layers.setAlternate", json!({"glyph": "dollar", "layer": made["layer"], "ranges": {"wght": {"min": 60}}}));
+        let made: Vec<Value> =
+            masters.iter().map(|m| run(&mut s, "layers.addBackupLayer", json!({"glyphs": ["dollar"], "master": m}))["layer"].clone()).collect();
+        run(&mut s, "layers.setAlternate", json!({"glyph": "dollar", "layers": made, "ranges": {"wght": {"min": 60}}}));
         (s, masters[0].clone(), masters[1].clone())
     }
 
@@ -382,7 +384,7 @@ mod tests {
         };
         let before = seen(&s);
         assert_eq!(before.iter().filter(|row| row.contains(" background ")).count(), 4, "{before:#?}");
-        assert_eq!(before.iter().filter(|row| row.contains("2026-10-08 12:00:00")).count(), 1 + 1, "the version and the alternate made from one");
+        assert_eq!(before.iter().filter(|row| row.contains("2026-10-08 12:00:00")).count(), 3, "the version and the two drawings made from one");
         for (file, more) in [
             ("a.glyphcraft", json!({})),
             ("three.glyphs", json!({"version": 3})),
@@ -412,7 +414,7 @@ mod tests {
         let (mut s, light, bold) = letter();
         let font = |s: &mut Session, name: &str| {
             let path = dir.join(name).to_string_lossy().into_owned();
-            run(s, "file.exportVariable", json!({"destination": path, "timestamp": 0}));
+            run(s, "file.exportVariable", json!({"destination": path, "timestamp": 0, "removeGlyphs": [".notdef"]}));
             std::fs::read(path).unwrap()
         };
         let before = font(&mut s, "a.ttf");

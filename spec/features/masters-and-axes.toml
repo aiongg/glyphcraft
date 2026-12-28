@@ -286,6 +286,7 @@ details = [
   "The new drawings only have to match each other, so a $ can lose its stroke.",
   "In *Layers* the shapes are *A*, *B* and so on, each with its masters inside. *A* is the normal one.",
   "The others show their range at the right, such as *Weight 700+*. Double-click it to change it for all masters.",
+  "Double-click the letter to give the shape a name, the same in every master. An empty name brings the letter back.",
   "Drawings with the same range in all masters are one shape. Other ranges stand apart.",
   "A letter with one shape has no such rows.",
   "Instances in the range use the new drawing.",
