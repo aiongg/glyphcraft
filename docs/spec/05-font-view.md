@@ -616,7 +616,15 @@ Unicode value or note, and has two switches:
 - **Languages**: scripts, expandable to language/subset filters. Only a default short list is shown
   plus any script the font has glyphs for; the plus button opens a checklist
   (`fontView.setVisibleScripts`). Single languages and character sets can be chosen too; a script with some of
-  these lists only them (our choice).
+  these lists only them (our choice). So can countries (our choice): each is one entry after the scripts,
+  `languages/countries/TW`, and needs the letters of all its languages.
+  `fontView.listGlyphSets` names everything that can be chosen, with what the font has of it;
+  `fontView.describeGlyphSets` gives the characters of some entries and what becomes of the missing ones;
+  `fontView.addGlyphSets` adds entries, with `missing` together with the glyphs the font lacks, in one step of Undo.
+  Scripts are kept in the user settings, so Undo leaves those listed.
+- **A country's languages** are those CLDR gives an official status there, also in a region, and those at least 20 % of the
+  people use (`WIDELY_USED_PERCENT` in `crates/glyphdata/examples/countries.rs`). Taiwan also has Taroko, the one language
+  of its indigenous peoples in CLDR's count. A language we have no letters for is left out: Hakka and Samoan, for example.
 - **Filters**: smart filters, list filters, folders.
 - Custom Categories and Languages entries can come from a `Groups.plist` in the app's Glyphs Info
   folder (format in another chapter).

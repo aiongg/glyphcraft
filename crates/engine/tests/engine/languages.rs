@@ -183,3 +183,90 @@ fn glyph_sets_lists_what_new_from_glyph_sets_takes() {
     assert_eq!(made["glyphs"].as_u64().unwrap() + skipped, first["glyphs"].as_u64().unwrap() + 1);
     refused(&mut s, "glyphData.glyphSets", json!({"script": "klingon"}), "latin");
 }
+
+fn texts(v: &Value) -> Vec<&str> {
+    v.as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect()
+}
+
+/// The ids and paths the sidebar lists under Glyph Sets, `latin/de` for `languages/latin/de`.
+fn in_sidebar(s: &mut Session) -> Vec<String> {
+    fn walk(items: &Value, out: &mut Vec<String>) {
+        for item in items.as_array().into_iter().flatten() {
+            out.push(texts(&item["path"])[1..].join("/"));
+            walk(&item["children"], out);
+        }
+    }
+    let sidebar = run(s, "fontView.queryGlyphs", json!({"sidebar": true}));
+    let mut out = Vec::new();
+    walk(&sidebar["sidebar"][2]["children"], &mut out);
+    out
+}
+
+#[test]
+fn added_glyph_sets_bring_each_missing_glyph_once_and_undo_takes_all_back() {
+    let mut s = Session::with_document();
+    // Ä is there under a name of its own.
+    run(&mut s, "glyph.newGlyph", json!({"name": "myUmlaut", "unicodes": ["00C4"]}));
+    let before = s.font().unwrap().clone();
+    // One of each kind. German, Switzerland and the set share letters.
+    let ids = ["latin/de", "countries/CH", "armenian", "latin/latin-western-europe"];
+    let expected = run(&mut s, "fontView.describeGlyphSets", json!({"entries": ids}));
+    let made = run(&mut s, "fontView.addGlyphSets", json!({"entries": ids, "missing": true}));
+
+    let font = s.font().unwrap().clone();
+    let mut codes: Vec<u32> = font.glyphs.iter().flat_map(|g| g.unicodes.iter().copied()).collect();
+    let all = codes.len();
+    codes.sort_unstable();
+    codes.dedup();
+    assert_eq!(codes.len(), all, "a character has two glyphs");
+    for c in "ÄßéòœԱա".chars() {
+        assert!(codes.contains(&u32::from(c)), "{c} is missing");
+    }
+    assert!(font.glyph("Adieresis").is_none() && font.glyph("acutecomb").is_some());
+    let parts = texts(&made["parts"]);
+    let composed = texts(&made["composed"]).into_iter().filter(|name| !parts.contains(name)).count();
+    let said = (&expected["missing"], &expected["composed"], &expected["parts"]);
+    assert_eq!(said, (&json!(texts(&made["added"]).len()), &json!(composed), &json!(parts.len())));
+    let after = run(&mut s, "fontView.describeGlyphSets", json!({"entries": ids}));
+    assert_eq!(after["missing"], 0);
+
+    let listed = in_sidebar(&mut s);
+    assert!(ids.iter().all(|id| listed.iter().any(|own| own == id)), "{listed:?}");
+    run(&mut s, "edit.undo", json!({}));
+    assert!(*s.font().unwrap() == before, "Undo gives another font");
+    // Each kind can be taken off the sidebar again: the script while the font has no glyph of it.
+    let gone = |s: &mut Session, id: &str| {
+        run(s, "fontView.setVisibleScripts", json!({"hide": [id]}));
+        let listed = in_sidebar(s);
+        assert!(!listed.iter().any(|own| own == id), "{id} is still listed: {listed:?}");
+    };
+    gone(&mut s, "armenian");
+    run(&mut s, "edit.redo", json!({}));
+    for id in ["latin/de", "countries/CH", "latin/latin-western-europe"] {
+        gone(&mut s, id);
+    }
+}
+
+#[test]
+fn every_offered_glyph_set_counts_as_its_missing_glyphs_do() {
+    let mut s = Session::with_document();
+    run(&mut s, "fontView.addGlyphSets", json!({"entries": ["latin/cs", "greek/el"], "missing": true}));
+    // With languages chosen, the entry of their script stands for those alone.
+    run(&mut s, "fontView.setVisibleScripts", json!({"hide": ["latin/cs", "greek/el"]}));
+    let list = run(&mut s, "fontView.listGlyphSets", json!({}));
+    let mut kinds = std::collections::BTreeSet::new();
+    for (at, entry) in list["entries"].as_array().unwrap().iter().enumerate() {
+        let id = entry["id"].as_str().unwrap();
+        let kind = entry["kind"].as_str().unwrap();
+        // The languages are too many to ask for each.
+        if kind == "language" && at % 40 != 0 || entry["needs"] == 0 {
+            continue;
+        }
+        let missing = run(&mut s, "fontView.listMissingGlyphs", json!({"entry": format!("languages/{id}")}));
+        assert_eq!((&entry["has"], &entry["needs"]), (&missing["present"], &missing["expected"]), "{id}");
+        if entry["has"].as_u64() > Some(0) {
+            kinds.insert(kind.to_string());
+        }
+    }
+    assert_eq!(kinds.len(), 4, "{kinds:?}");
+}

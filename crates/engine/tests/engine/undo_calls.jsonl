@@ -343,6 +343,7 @@
 {"run":["font.variationSequences.remove",{"base":"0061","selector":"FE01"}],"after":[["glyph.newGlyph",{"name":"a.alt"}],["font.variationSequences.add",{"base":"0061","glyph":"a.alt","selector":"FE01"}]]}
 {"run":["fontView.addEncodingFilter",{"builtin":"ascii"}],"on":"masters"}
 {"run":["fontView.addFilterFolder",{"name":"Work","parent":"fontFilters"}]}
+{"run":["fontView.addGlyphSets",{"entries":["latin/de","countries/IS"],"missing":true}]}
 {"run":["fontView.addListFilter",{"folder":"fontFilters","glyphs":["o O"],"name":"Rounds"}]}
 {"run":["fontView.addReadyFilters",{}],"after":[["fontView.removeFilter",{"filter":"filters/Paths only"}]]}
 {"run":["fontView.addSmartFilter",{"folder":"Work","name":"B or C","rules":{"any":[{"op":"is","property":"glyphName","value":"B"},{"op":"is","property":"glyphName","value":"C"}]}}],"after":[["fontView.addFilterFolder",{"name":"Work"}]]}

@@ -4,7 +4,7 @@
 //!
 //! An entry is addressed by a path whose first segment names the section: `all`,
 //! `categories/Letter`, `categories/Letter/Uppercase`, `languages/latin`, `languages/latin/de`,
-//! `languages/latin/latin-core` (a character set), `filters/Folder/My filter`, `fontFilters/Folder/My filter` (kept in the
+//! `languages/latin/latin-core` (a character set), `languages/countries/TW` (all languages of a country), `filters/Folder/My filter`, `fontFilters/Folder/My filter` (kept in the
 //! font), `fileFilters/Title/My filter` (a filter file beside the source; read only). The CJK Unicode blocks are entries under
 //! the Han script (`languages/han/cjk-ext-a`, [`CJK_BLOCKS`]). Entries of a `Groups*.plist` file follow the built-in ones in
 //! Categories and Languages, by name. Where an entry before it on the same row, or a built-in entry
@@ -14,6 +14,10 @@
 //! Filters narrow each other (intersection); sections narrow each other; a folder is the union of
 //! what it holds. Rules and search narrow the result further. Results follow the glyph order,
 //! except that a selected list filter shows its glyphs in list order.
+
+mod offered;
+
+pub use offered::{Offered, OfferedKind};
 
 use std::cell::OnceCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -31,6 +35,7 @@ use crate::{
     Env, MAX_ENTRIES, MAX_FILTER_NAME_BYTES, MAX_GROUP_ENTRIES, MAX_GROUP_NESTING, MAX_GROUPS_BYTES, MAX_LANGUAGE_CHARACTERS, MAX_LANGUAGES,
     MAX_PATH_SEGMENTS, QueryError, Subject, fail, short,
 };
+use glyphcraft_glyphdata::countries::{Country, country};
 use glyphcraft_glyphdata::sets::{GlyphSet, SetGlyph, builtin};
 use glyphcraft_glyphdata::{Block, Category, GlyphData, SubCategory, block_named, parse_code_point_name};
 use glyphcraft_model::{data_props, glyph_order};
@@ -43,6 +48,9 @@ pub const FONT_FILTERS: &str = "fontFilters";
 /// The scripts the Languages section lists until the user chooses others. Scripts the font has
 /// glyphs for are listed as well.
 pub const DEFAULT_VISIBLE_SCRIPTS: &[&str] = &["latin", "greek", "cyrillic"];
+
+/// What stands in place of the script in the path of a country (`languages/countries/TW`).
+pub const COUNTRIES: &str = "countries";
 
 /// The CJK blocks listed under the Han script: the id in the path and the Unicode block name.
 const CJK_BLOCKS: &[(&str, &str)] = &[
@@ -199,7 +207,7 @@ pub struct Selection {
 pub struct SidebarItem {
     pub path: Vec<String>,
     pub label: String,
-    /// `all`, `section`, `category`, `subcategory`, `case`, `script`, `language`, `set`, `block`, `group`,
+    /// `all`, `section`, `category`, `subcategory`, `case`, `script`, `language`, `set`, `block`, `country`, `group`,
     /// `smart`, `list` or `folder`.
     pub kind: &'static str,
     pub count: usize,
@@ -491,7 +499,7 @@ pub struct Catalog<'a> {
     hits: OnceCell<Vec<OnceCell<Hit>>>,
     groups: Option<&'a Groups>,
     visible_scripts: Vec<String>,
-    /// The languages and character sets chosen one by one: script and id.
+    /// The languages, character sets and countries chosen one by one: script (or [`COUNTRIES`]) and id.
     chosen: Vec<(String, String)>,
     /// Every code point of the font with the position in `font.glyphs` of the glyph that has it, in order, when first
     /// asked for. With the font's index by name, a language entry or block is counted from its own characters rather than
@@ -644,8 +652,8 @@ impl<'a> Catalog<'a> {
         self
     }
 
-    /// What the Languages section lists by choice: scripts (`latin`), and languages and character sets (`latin/de`). A script
-    /// with some of these lists only them, else all its languages.
+    /// What the Languages section lists by choice: scripts (`latin`), languages and character sets (`latin/de`), and countries
+    /// (`countries/TW`). A script with some languages or sets lists only them, else all its languages.
     pub fn with_visible_scripts(mut self, chosen: &[String]) -> Self {
         self.visible_scripts = chosen.iter().filter(|id| !id.contains('/')).cloned().collect();
         self.chosen = chosen.iter().filter_map(|id| id.split_once('/')).map(|(script, id)| (script.to_string(), id.to_string())).collect();
@@ -660,7 +668,7 @@ impl<'a> Catalog<'a> {
         }
         let languages: HashSet<(&str, &str)> = self.languages.iter().map(|l| (l.script.as_str(), l.id.as_str())).collect();
         for (script, id) in &self.chosen {
-            if !languages.contains(&(script, id)) && character_set(script, id).is_none() {
+            if script == COUNTRIES || !languages.contains(&(script, id)) && character_set(script, id).is_none() {
                 continue;
             }
             match out.iter_mut().find(|(own, _)| own == script) {
@@ -671,6 +679,23 @@ impl<'a> Catalog<'a> {
             }
         }
         out
+    }
+
+    /// The chosen countries, in the order they were chosen in.
+    fn chosen_countries(&self) -> impl Iterator<Item = &'static Country> {
+        self.chosen.iter().filter(|(script, _)| script == COUNTRIES).filter_map(|(_, code)| country(code))
+    }
+
+    /// The place of each language in the list, by id.
+    fn language_places(&self) -> HashMap<&'a str, usize> {
+        self.languages.iter().enumerate().map(|(i, language)| (language.id.as_str(), i)).collect()
+    }
+
+    /// The characters of a country's languages, as the index's, each once. `places` is [`Catalog::language_places`].
+    fn country_ids(&self, country: &Country, places: &HashMap<&str, usize>) -> Vec<usize> {
+        let mut seen = HashSet::new();
+        let sets = country.languages.iter().filter_map(|id| self.named().sets.get(*places.get(id.as_str())?));
+        sets.flatten().copied().filter(|id| seen.insert(*id)).collect()
     }
 
     pub fn env(&self) -> &Env<'a> {
@@ -906,6 +931,12 @@ impl<'a> Catalog<'a> {
                 let member = Member::Pred(Expr::Test(Test::new(Attr::Script, Op::Eq, Literal::Str(script.clone()))?));
                 Ok((member, self.script_expected(&script)))
             }
+            [script, code] if script == COUNTRIES => {
+                let Some(country) = country(code) else { return fail(format!("there is no country `{}`", short(code))) };
+                let ids = self.country_ids(country, &self.language_places());
+                let expected: Vec<Expected> = ids.into_iter().map(|id| self.named().expected(id, self.env.data)).collect();
+                Ok((Member::of_expected(&expected), Some(expected)))
+            }
             [script, id] => {
                 let found = self.languages.iter().enumerate().find(|(_, l)| &l.script == script && &l.id == id);
                 let Some((i, set)) = found else {
@@ -970,18 +1001,14 @@ impl<'a> Catalog<'a> {
     }
 
     /// What the languages of the font need, each once: of the listed scripts, the chosen languages and sets, or all languages
-    /// of a script none is chosen for.
+    /// of a script none is chosen for; and the languages of the chosen countries.
     fn counted(&self) -> (Vec<usize>, Vec<Expected>) {
         let shown = self.shown_scripts();
         let chosen: HashMap<&str, HashSet<&str>> = self.chosen_by_script().into_iter().collect();
         let named = self.named();
         let mut seen = vec![false; named.cps.len()];
         let (mut ids, mut extra) = (Vec::new(), Vec::new());
-        for script in &shown {
-            let (own, sets) = match chosen.get(script.as_str()) {
-                Some(chosen) => self.wanted(script, chosen),
-                None => (named.scripts.get(script).cloned().unwrap_or_default(), Vec::new()),
-            };
+        let mut add = |own: Vec<usize>| {
             for id in own {
                 if let Some(s) = seen.get_mut(id)
                     && !*s
@@ -990,7 +1017,19 @@ impl<'a> Catalog<'a> {
                     ids.push(id);
                 }
             }
+        };
+        for script in &shown {
+            let (own, sets) = match chosen.get(script.as_str()) {
+                Some(chosen) => self.wanted(script, chosen),
+                None => (named.scripts.get(script).cloned().unwrap_or_default(), Vec::new()),
+            };
+            add(own);
             extra.extend(sets);
+        }
+        let mut countries = self.chosen_countries().peekable();
+        if countries.peek().is_some() {
+            let places = self.language_places();
+            countries.for_each(|country| add(self.country_ids(country, &places)));
         }
         let mut names: HashSet<String> = HashSet::new();
         if !extra.is_empty() {
@@ -1108,6 +1147,7 @@ impl<'a> Catalog<'a> {
         }
         let mut languages = item(vec!["languages".into()], "Glyph Sets".into(), "section", total);
         languages.children = self.script_items();
+        languages.children.extend(self.country_items());
         if let Some(g) = self.groups {
             let shown = self.shown_scripts();
             let names = path_names(&g.languages, |n| shown.iter().any(|s| s == n));
@@ -1321,6 +1361,31 @@ impl<'a> Catalog<'a> {
                     it.children.extend(self.block_items());
                 }
                 it
+            })
+            .collect()
+    }
+
+    fn country_items(&self) -> Vec<SidebarItem> {
+        let mut countries = self.chosen_countries().peekable();
+        if countries.peek().is_none() {
+            return Vec::new();
+        }
+        let places = self.language_places();
+        countries
+            .map(|country| {
+                let ids = self.country_ids(country, &places);
+                let mut item = SidebarItem {
+                    path: vec!["languages".into(), COUNTRIES.into(), country.code.into()],
+                    label: country.name.into(),
+                    kind: "country",
+                    count: self.count_ids(&ids),
+                    expected: None,
+                    present: None,
+                    children: Vec::new(),
+                    problem: None,
+                };
+                self.badge_ids(&mut item, &ids);
+                item
             })
             .collect()
     }
