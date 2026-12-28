@@ -3,11 +3,8 @@
 
 use glyphcraft_compile::var::stat::states_no_labels;
 use glyphcraft_model::Font;
+use glyphcraft_spacing::monospace::WIDTHS_FROM;
 use serde_json::Value;
-
-/// How many letters are drawn before their widths say that a font means to have equal ones. A new font gives every
-/// letter the same width, and figures and small caps of a few letters often share one.
-const WIDTHS_FROM: usize = 27;
 
 /// How the files are written, as far as a grade depends on it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

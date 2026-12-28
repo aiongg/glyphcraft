@@ -9,7 +9,7 @@
 //! comparefamily in AFDKO 5.0.1 (https://github.com/adobe-type-tools/afdko, Apache License 2.0,
 //! Copyright Adobe).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use glyphcraft_geom::{BezPath, Line, ParamCurve, Rect};
 use read_fonts::ps::cff::dict::{Entry, entries};
@@ -461,44 +461,14 @@ pub(crate) fn x_avg_char_width(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut S
     sink.push(hit.place(field(ctx, "OS/2", "xAvgCharWidth")));
 }
 
-/// Is the font monospaced by FontBakery's rule? At least 80% of the ASCII characters have
-/// glyphs: 80% of those glyphs share one width. Otherwise the glyphs of printable characters,
-/// marks left out, have at most two non-zero widths; a font that maps no such character (an icon
-/// font in the private-use area) is judged by all its glyphs.
-fn seems_monospaced(font: &FontRef<'_>, adv: &[u16]) -> bool {
+/// Whether `font`, whose advance widths are `adv`, is monospaced ([`glyphcraft_spacing::monospace`]); `None` when it has too
+/// few letters to tell.
+pub fn monospaced(font: &FontRef<'_>, adv: &[u16]) -> Option<bool> {
     let charmap = font.charmap();
-    let ascii: Vec<u32> = (32u32..127).filter_map(|c| charmap.map(c)).map(|g| g.to_u32()).collect();
-    if ascii.len() as f64 > 0.8 * 95.0 {
-        let unique: BTreeSet<u32> = ascii.into_iter().collect();
-        let widths: Vec<u16> = unique.iter().filter_map(|g| adv.get(*g as usize).copied()).filter(|w| *w != 0).collect();
-        let mut counts: BTreeMap<u16, usize> = BTreeMap::new();
-        for w in &widths {
-            *counts.entry(*w).or_default() += 1;
-        }
-        let top = counts.values().copied().max().unwrap_or(0);
-        return top > 0 && top as f64 >= widths.len() as f64 * 0.8;
-    }
-    let marks = font.gdef().ok().and_then(|g| g.glyph_class_def()).and_then(Result::ok);
-    let mut widths = BTreeSet::new();
-    for (cp, gid) in charmap.mappings().take(MAX_CMAP_MAPPINGS) {
-        let control = cp < 0x20 || (0x7F..=0x9F).contains(&cp);
-        let separator = cp == 0x2028 || cp == 0x2029;
-        let format = matches!(cp, 0xAD | 0x200B..=0x200F | 0x202A..=0x202E | 0x2060..=0x2064 | 0xFEFF);
-        let private = (0xE000..=0xF8FF).contains(&cp) || cp >= 0xF_0000;
-        if control || separator || format || private || marks.as_ref().is_some_and(|c| c.get(gid) == 3) {
-            continue;
-        }
-        if let Some(w) = adv.get(gid.to_u32() as usize).copied().filter(|w| *w != 0) {
-            widths.insert(w);
-            if widths.len() > 2 {
-                return false;
-            }
-        }
-    }
-    if widths.is_empty() {
-        widths.extend(adv.iter().copied().filter(|w| *w != 0));
-    }
-    widths.len() <= 2
+    let chars = charmap.mappings().take(MAX_CMAP_MAPPINGS).map(|(c, glyph)| (c, glyph.to_u32() as usize));
+    let classes = font.gdef().ok().and_then(|g| g.glyph_class_def()).and_then(Result::ok);
+    let is_mark = |glyph: usize| u32::try_from(glyph).is_ok_and(|g| classes.as_ref().is_some_and(|c| c.get(GlyphId::new(g)) == 3));
+    glyphcraft_spacing::monospace::monospaced(adv, chars, is_mark)
 }
 
 /// PANOSE says monospaced: Latin Text with proportion 9, or Latin Hand Written or Latin Symbol
@@ -519,7 +489,8 @@ pub(crate) fn monospace_flags(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Si
     };
     let fixed = post.is_fixed_pitch();
     let panose = os2.panose_10();
-    if seems_monospaced(&ctx.font, &adv) {
+    let monospaced = monospaced(&ctx.font, &adv);
+    if monospaced == Some(true) {
         let mut counts: BTreeMap<u16, usize> = BTreeMap::new();
         for w in adv.iter().filter(|w| **w != 0) {
             *counts.entry(*w).or_default() += 1;
@@ -570,11 +541,12 @@ pub(crate) fn monospace_flags(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Si
                     .place(field(ctx, "hmtx", "advanceWidth"))
                     .without_fix(),
             );
-        } else if fixed == 0 {
+        }
+        if fixed == 0 {
             let msg = "The font is monospaced but post.isFixedPitch is 0.";
             sink.push(Hit::new("mono-bad-is-fixed-pitch", msg).place(field(ctx, "post", "isFixedPitch")));
         }
-    } else {
+    } else if monospaced == Some(false) {
         if fixed != 0 {
             let msg = format!("The font is not monospaced but post.isFixedPitch is {fixed}.");
             sink.push(Hit::new("bad-is-fixed-pitch", msg).data("actual", f64::from(fixed)).place(field(ctx, "post", "isFixedPitch")));

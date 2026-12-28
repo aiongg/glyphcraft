@@ -6,7 +6,7 @@
 //!
 //! | Rule | Severity | Breaks when |
 //! |---|---|---|
-//! | `zones.overlap` | error | two zones share a value |
+//! | `zones.overlap` | error | two zones overlap |
 //! | `zones.tooClose` | warning | the gap between two zones is under 2 × BlueFuzz + 1 units (at least 1) |
 //! | `zones.tooManyTop` | warning | more than 6 top zones besides the baseline zone |
 //! | `zones.tooManyBottom` | warning | more than 5 bottom zones besides the baseline zone |
@@ -19,13 +19,19 @@
 //! | `stems.tooMany` | warning | more than 12 stems in one direction |
 //! | `ttZones.duplicateName`, `ttStems.duplicateName` | warning | two TT zones or two TT stems share a name |
 //!
+//! A zone that is there twice is one zone, here and in the checks of `glyphcraft-audit`, which ask the same function which
+//! zones overlap ([`glyphcraft_model::zones`]).
+//!
 //! The severities are our choice (guess on `hinting.ps.alignmentZones.limits`), as is the grid
 //! check (guess on `hinting.ps.alignmentZones.gridCompensation`). The export writes what it can
 //! either way: the first entries within the CFF limits, with a warning (guesses on
 //! `hinting.ps.alignmentZones.blueValuesMapping` and `hinting.ps.standardStems.privateDictMapping`),
 //! and lists these findings among its warnings.
 
+use std::collections::HashSet;
+
 use glyphcraft_model::Font;
+use glyphcraft_model::zones::{Span, close_zones, zone_spans};
 
 use crate::settings::PsZone;
 use crate::{HintSettings, HintingError, MAX_PS_STEMS_WRITTEN};
@@ -64,8 +70,10 @@ pub fn validate_font_hints(font: &Font, master: &str) -> Result<Vec<HintFinding>
 /// them; the export reads an instance's settings and checks those.
 pub fn validate_hint_settings(font: &Font, s: &HintSettings) -> Vec<HintFinding> {
     let mut out = Vec::new();
-    zone_rules(s, &mut out);
-    grid_rule(font, &s.zones, &mut out);
+    let mut seen = HashSet::new();
+    let zones: Vec<PsZone> = s.zones.iter().copied().filter(|z| seen.insert((z.position.to_bits(), z.size.to_bits()))).collect();
+    zone_rules(s, &zones, &mut out);
+    grid_rule(font, &zones, &mut out);
     stem_rules(s, &mut out);
     name_rules(s, &mut out);
     out
@@ -80,10 +88,13 @@ fn zone_text(z: &PsZone) -> String {
     format!("the zone at {} (size {})", z.position, z.size)
 }
 
+fn span_text((low, high): Span) -> String {
+    format!("the zone from {low} to {high}")
+}
+
 /// The baseline zone is the zone at 0; the others are top or bottom zones by the sign of their
 /// size, as the Private dict mapping sorts them.
-fn zone_rules(s: &HintSettings, out: &mut Vec<HintFinding>) {
-    let zones = &s.zones;
+fn zone_rules(s: &HintSettings, zones: &[PsZone], out: &mut Vec<HintFinding>) {
     if zones.is_empty() {
         return;
     }
@@ -130,30 +141,18 @@ fn zone_rules(s: &HintSettings, out: &mut Vec<HintFinding>) {
         }
     }
 
-    // Zones as (low, high) intervals in ascending order.
-    let mut spans: Vec<(f64, f64, &PsZone)> = zones
-        .iter()
-        .map(|z| {
-            let (a, b) = (z.position, z.position + z.size);
-            if a <= b { (a, b, z) } else { (b, a, z) }
-        })
-        .collect();
-    spans.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
-    // A zone that is there twice is one zone, as for a master whose ascender and cap height share a
-    // position and an overshoot.
-    spans.dedup_by(|a, b| (a.0, a.1) == (b.0, b.1));
     let min_gap = (2.0 * s.effective_blue_fuzz() + 1.0).max(1.0);
-    for pair in spans.windows(2) {
-        let [(_, high, z1), (low, _, z2)] = pair else { continue };
-        let gap = low - high;
-        if gap <= 0.0 {
-            finding(out, Severity::Error, "zones.overlap", format!("{} and {} overlap", zone_text(z1), zone_text(z2)));
-        } else if gap < min_gap {
+    let spans = zone_spans(zones.iter().map(|z| (z.position, z.position + z.size)));
+    for pair in close_zones(&spans, min_gap) {
+        let (low, high) = (span_text(pair.low), span_text(pair.high));
+        if pair.overlap() {
+            finding(out, Severity::Error, "zones.overlap", format!("{low} and {high} overlap"));
+        } else {
             finding(
                 out,
                 Severity::Warning,
                 "zones.tooClose",
-                format!("{} and {} are {gap} units apart; keep at least {min_gap} (2 × blueFuzz + 1)", zone_text(z1), zone_text(z2)),
+                format!("{low} and {high} are {} units apart; keep at least {min_gap} (2 × blueFuzz + 1)", pair.gap),
             );
         }
     }

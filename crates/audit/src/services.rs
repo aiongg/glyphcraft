@@ -164,7 +164,7 @@ pub enum CompatKind {
     PathCount,
     /// A path has different numbers of nodes.
     NodeCount,
-    /// A node is on-curve in one master and off-curve in the other.
+    /// A node is of another kind in one master than in the other, or, without a node, a path is open in one of them only.
     NodeType,
     /// The components differ (count, order or base glyph).
     ComponentMismatch,

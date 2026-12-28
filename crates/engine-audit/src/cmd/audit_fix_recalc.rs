@@ -7,6 +7,7 @@
 use std::collections::BTreeSet;
 
 use glyphcraft_audit::data::{code_pages, unicode_ranges};
+use glyphcraft_audit::monospaced;
 use glyphcraft_tables::patch::{self, Os2Upgrade, PatchOptions, PatchValue};
 use glyphcraft_tables::sfnt::Flavour;
 use glyphcraft_tables::{SfntFont, Tag};
@@ -363,25 +364,6 @@ fn code_points(f: &FontRef<'_>) -> BTreeSet<u32> {
     f.charmap().mappings().take(glyphcraft_tables::limits::MAX_CODE_POINTS).filter(|(_, g)| g.to_u32() != 0).map(|(cp, _)| cp).collect()
 }
 
-fn glyph_name(f: &FontRef<'_>, gid: usize) -> Option<String> {
-    let post = f.post().ok()?;
-    let gid = u16::try_from(gid).ok()?;
-    post.glyph_name(skrifa::raw::types::GlyphId16::new(gid)).map(str::to_string)
-}
-
-/// Every glyph but `.notdef`, `.null` and zero-width ones has one advance.
-fn monospaced(f: &FontRef<'_>, adv: &[u16]) -> bool {
-    let widths: BTreeSet<u16> = adv
-        .iter()
-        .enumerate()
-        .skip(1)
-        .filter(|(_, w)| **w != 0)
-        .filter(|(g, _)| !matches!(glyph_name(f, *g).as_deref(), Some(".null" | "NULL")))
-        .map(|(_, w)| *w)
-        .collect();
-    widths.len() == 1
-}
-
 /// What the call changed, one entry per field.
 pub(super) struct Changes(pub(super) Vec<Value>);
 
@@ -611,7 +593,9 @@ fn step(field: &str, font: &SfntFont, changes: &mut Changes) -> Result<Step> {
         }
         "post.isFixedPitch" => {
             let Some(adv) = advances(&f) else { return Ok(na("the hmtx table cannot be read")) };
-            let fixed = if monospaced(&f, &adv) { 1.0 } else { 0.0 };
+            // A font of a few letters keeps what it says.
+            let Some(fixed) = monospaced(&f, &adv) else { return Ok(Ok(font.clone())) };
+            let fixed = if fixed { 1.0 } else { 0.0 };
             Ok(set(font, *b"post", &[("isFixedPitch", num(fixed))], changes)?)
         }
         "CFF.FontBBox" => {
@@ -631,7 +615,9 @@ fn step(field: &str, font: &SfntFont, changes: &mut Changes) -> Result<Step> {
                 return Ok(na("the font has no CFF table"));
             }
             let Some(adv) = advances(&f) else { return Ok(na("the hmtx table cannot be read")) };
-            let fixed = i64::from(monospaced(&f, &adv));
+            // A font of a few letters keeps what `post` says.
+            let stated = || f.post().is_ok_and(|post| post.is_fixed_pitch() != 0);
+            let fixed = i64::from(monospaced(&f, &adv).unwrap_or_else(stated));
             let old = patch::cff_top_ints(font, patch::CFF_IS_FIXED_PITCH).map_err(tables_err)?.and_then(|v| v.first().copied()).unwrap_or(0);
             if (old != 0) == (fixed != 0) {
                 return Ok(Ok(font.clone()));
@@ -723,7 +709,8 @@ fn step(field: &str, font: &SfntFont, changes: &mut Changes) -> Result<Step> {
             let PatchValue::Text(text) = patch::read_field(font, *b"OS/2", "panose")? else { return Ok(na("not text")) };
             let mut p: Vec<u8> = text.split(' ').filter_map(|s| s.parse().ok()).collect();
             p.resize(10, 0);
-            if monospaced(&f, &adv) {
+            let monospaced = monospaced(&f, &adv);
+            if monospaced == Some(true) {
                 match p.first().copied() {
                     Some(3 | 5) => p.get_mut(3).into_iter().for_each(|v| *v = 3),
                     _ => {
@@ -731,7 +718,7 @@ fn step(field: &str, font: &SfntFont, changes: &mut Changes) -> Result<Step> {
                         p.get_mut(3).into_iter().for_each(|v| *v = 9);
                     }
                 }
-            } else if p.get(3) == Some(&9) {
+            } else if monospaced == Some(false) && p.get(3) == Some(&9) {
                 p.get_mut(3).into_iter().for_each(|v| *v = 0);
             }
             let text = p.iter().map(u8::to_string).collect::<Vec<_>>().join(" ");

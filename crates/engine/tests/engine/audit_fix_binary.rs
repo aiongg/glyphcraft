@@ -828,3 +828,82 @@ fn outline_repairs_reach_the_glyphs_of_a_font_without_names() {
     assert!(cleaned.exists() && overlaps(&r["remaining"]).is_empty(), "{r}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// A code font with a few glyphs of another width: the export marks it as the check asks, and the repair leaves the marks.
+/// What the font says itself wins at the export.
+#[test]
+fn the_export_the_check_and_the_repair_agree_on_a_monospaced_font() {
+    let dir = scratch("monospace");
+    let checks = json!(["check.metrics.monospaceFlags"]);
+    let flags = |path: &Path| {
+        let font = read(path);
+        let field = |table: &[u8; 4], name: &str| glyphcraft_tables::patch::read_field(&font, *table, name).unwrap();
+        let PatchValue::Text(panose) = field(b"OS/2", "panose") else { panic!() };
+        (field(b"post", "isFixedPitch"), panose.split(' ').nth(3).map(str::to_string))
+    };
+    // (the width of m, whether the font states that it isn't monospaced, the flag, the proportion)
+    for (wide, stated, fixed, proportion) in [(600.0, false, 1.0, "9"), (900.0, false, 0.0, "0"), (600.0, true, 0.0, "0")] {
+        let mut s = Session::with_document();
+        s.edit("letters", |font| {
+            for c in '!'..='~' {
+                if font.glyphs.iter().all(|g| !g.unicodes.contains(&u32::from(c))) {
+                    font.add_glyph(&format!("uni{:04X}", u32::from(c)), vec![u32::from(c)], 600.0)?;
+                }
+            }
+            let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
+            for name in names {
+                font.glyph_mut(&name)?.layers[0].width = match name.as_str() {
+                    "m" => wide,
+                    "Q" | "at" | "uni0040" => 700.0,
+                    _ => 600.0,
+                };
+            }
+            if stated {
+                let off = glyphcraft_model::plist::Value::Number(glyphcraft_model::plist::Number::int(0));
+                std::sync::Arc::make_mut(&mut font.info).params.set("isFixedPitch", off);
+            }
+            Ok(())
+        })
+        .unwrap();
+        let ttf = dir.join("Mono.ttf");
+        run(&mut s, "file.exportStatic", json!({"destination": ttf, "timestamp": 0}));
+        let exported = (PatchValue::Number(fixed), Some(proportion.to_string()));
+        assert_eq!(flags(&ttf), exported, "m {wide}, stated {stated}");
+        if stated {
+            continue;
+        }
+        let r = run(&mut s, "audit.run", json!({"target": ttf, "profile": "strict", "checks": checks}));
+        let asks = |code: &str| r["results"].as_array().unwrap().iter().any(|x| x["code"] == code);
+        assert!(!["mono-bad-panose", "mono-bad-is-fixed-pitch", "bad-is-fixed-pitch", "bad-panose"].into_iter().any(asks), "{r}");
+        run(&mut s, "tables.recalculate", json!({"font": ttf, "fields": ["post.isFixedPitch", "OS/2.panose"], "inPlace": true}));
+        assert_eq!(flags(&ttf), exported, "repaired, m {wide}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Zones that overlap by the check of the source are those the export stops for; two that are one, or that touch, are none.
+#[test]
+fn the_check_and_the_export_agree_on_overlapping_zones() {
+    use glyphcraft_audit::{AuditContext, Config, NoServices, SourceCtx, audit_source, select};
+    let cases: [(&[(f64, f64)], usize); 6] = [
+        (&[(500.0, 16.0), (500.0, 16.0)], 0),
+        (&[(500.0, 16.0), (516.0, 10.0)], 0),
+        (&[(500.0, 16.0), (700.0, 10.0)], 0),
+        (&[(500.0, 16.0), (510.0, 16.0)], 1),
+        (&[(500.0, 16.0), (500.0, 12.0)], 1),
+        (&[(500.0, 100.0), (510.0, 5.0), (560.0, 5.0)], 2),
+    ];
+    for (zones, overlaps) in cases {
+        let mut font = glyphcraft_model::Font::new("Zones");
+        let master = &mut std::sync::Arc::make_mut(&mut font.masters)[0];
+        master.metric_values = Default::default();
+        master.zones = zones.iter().map(|(pos, size)| glyphcraft_model::AlignmentZone { pos: *pos, size: *size }).collect();
+        let audit = AuditContext::new(&font);
+        let checks = select(None, &["check.hinting.zonesOverlapInSource"], &[]);
+        let report = audit_source(&SourceCtx { audit: &audit, services: &NoServices }, &checks, &Config::default());
+        let checked = report.findings.iter().filter(|f| f.code == "zones-overlap" && f.data["gap"] < 0.0).count();
+        let exported = glyphcraft_hinting::validate_font_hints(&font, &font.masters[0].id).unwrap();
+        let exported = exported.iter().filter(|f| f.rule == "zones.overlap").count();
+        assert_eq!((checked, exported), (overlaps, overlaps), "{zones:?}");
+    }
+}
