@@ -252,9 +252,9 @@ details = [
 
 [[group.f]]
 id = "9.2.5"
-name = "Drawing between masters"
+name = "Intermediate layer"
 what = "Correct one letter at one place, for example at 500."
-how = "*Layers › + › Between Masters* › type the number"
+how = "*Layers › + › Intermediate Layer* › type the number"
 when = "v1"
 ref = "Glyphs"
 details = [
@@ -265,10 +265,10 @@ details = [
   "Several axes: one field each. An empty field takes the master’s number.",
   "A number outside the masters, or the place of another drawing, is refused.",
   "Double-click `{500}` to change the number.",
-  "Right-click the row › *Calculate Again*: the shape from the masters as they are now. *Calculate Width Again*: only the width.",
+  "Right-click the row › *Calculate Again*: the shape from the masters as they are now. *Calculate Only the Width Again*: only the width.",
   "An accented letter follows its parts, also between the masters.",
   "In the variable font, letters that use such a component may be written as plain outlines.",
-  "Another layer, such as a kept version, becomes one: right-click its row › *Kind › Between Masters*.",
+  "Another layer, such as a kept version, becomes one: right-click a version › *Use As › Intermediate Layer…*.",
 ]
 # Left out: switching a drawing off without deleting it, a list of all drawings per letter with their share
 
@@ -293,7 +293,7 @@ details = [
   "In the variable font the switch happens by itself, as an extra glyph. You write no feature code.",
   "The feature that switches is `rvrn`; another can be set in Font Info.",
   "One drawing can have a range and a number between masters at once.",
-  "Another layer becomes one: right-click its row › *Kind › Alternate Shape*.",
+  "Another layer becomes one: right-click a version › *Use As › Alternate Shape…*.",
 ]
 open = [
   ["What if two ranges of one letter overlap?", "a message at the letter, and the narrower range counts."],
