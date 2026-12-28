@@ -134,7 +134,8 @@ Each of these is a choice with a reason. Whoever changes one changes it here too
   to be explained stands behind a sign, `message::sign`, or in the tip of its field. What is wrong, what is missing and what happens to
   one's work is still said in words.
 - A box stands only where one can type or click. A small letter in a row has none.
-- There are two looks for one of several. The pages of a window or a panel are `page_tabs`; a choice is `Tabs`, or `segments` with a
+- There are two looks for one of several. The pages of a window or a panel are `page_tabs`, or
+  `PageMenu` at the left where a window has many; a choice is `Tabs`, or `segments` with a
   given width. A third look would have to mean something else.
 - The windows carry the app's icon (`apps/glyphcraft/src/app_icon.rs`). In an app bundle of a Mac the system draws the icon itself,
   in its own style, and the app sets none.
@@ -201,6 +202,9 @@ default leaves the other dialogs as they are:
   something `beside` the list, or a `picture` in the place of the names. `head` is the name above what stands beside it.
   `row_ticks` ticks by a click anywhere, `marked_by_keys` marks a row only for the keys, `plain_end` puts a name at the end,
   `narrow` is for short names with much beside them, `leaving` makes it as high as its rows with room under it.
+- `PageMenu`: the pages of a window in a menu at its left, an icon and a name each; narrow, the icons only.
+- `axis_places`: a line with a dot, a letter and a number for each place, and small lines for others.
+- `FindHere`: the search behind a **+** that opens under it, a picture of what each choice does beside its name.
 - `sample`: a word of a font, as large as its place allows; `sample_word` puts one together from `font.glyphOutlines`.
 - `signed_rows`: rows of a sign (crossed circle, half circle, ✓) and words, with a note in gray at the end.
 - `then_now`: letters as they were, in black, over how they are now, in pale blue.
