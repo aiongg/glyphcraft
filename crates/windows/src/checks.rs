@@ -485,7 +485,10 @@ impl Checks {
                             }
                             _ => String::new(),
                         };
-                        state.plan = Some(Plan { asked, steps, skipped: list(&reply, "skipped").count(), title, glyphs: Rc::new(glyphs), at: 0 });
+                        // An empty glyph shows nothing: the first view is of one with a drawing.
+                        let seen = |glyph: &Repaired| glyph.drawing.as_ref().is_some_and(|(path, _)| !path.elements().is_empty());
+                        let at = glyphs.iter().position(seen).unwrap_or(0);
+                        state.plan = Some(Plan { asked, steps, skipped: list(&reply, "skipped").count(), title, glyphs: Rc::new(glyphs), at });
                     }
                 }
                 Err(e) => state.words = plain(&e),

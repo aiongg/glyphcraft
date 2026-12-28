@@ -122,7 +122,7 @@
 "5.2.7" = { engine = "complete", window = "complete", old_window = "mostly" }
 "5.2.8" = { engine = "complete", window = "complete", old_window = "complete" }
 "5.2.9" = { engine = "partial", window = "none", old_window = "partial", missing = "Waits for the engine: a list of the shapes that several letters share, also moved or mirrored, in all masters" }
-"5.2.10" = { engine = "complete", window = "mostly", old_window = "none", missing = "Window: the change goes back through Undo, not to when the glyph was opened" }
+"5.2.10" = { engine = "complete", window = "none", old_window = "none", missing = "Window: not offered until after version 1" }
 "5.3.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Still called Serif" }
 "5.3.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: a master in which the serif glyph has no drawing shows none, not that of the first master" }
 "5.3.3" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Still called Stroke End" }
@@ -186,7 +186,7 @@
 "9.1.5" = { engine = "complete", window = "complete", old_window = "partial" }
 "9.1.6" = { engine = "complete", window = "complete", old_window = "mostly" }
 "9.1.7" = { engine = "complete", window = "complete", old_window = "complete" }
-"9.1.8" = { engine = "none", window = "none" }
+"9.1.8" = { engine = "complete", window = "complete" }
 "9.2.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "9.2.2" = { engine = "complete", window = "mostly", old_window = "partial", missing = "Window: the sliders of the panel Preview work; the strip under the page was not checked" }
 "9.2.3" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: red bar and one sentence over the open letter; not over the other letters of a line" }
@@ -400,7 +400,7 @@
 "23.2.4" = { window = "complete" }
 "23.2.5" = { window = "complete" }
 "23.2.6" = { window = "complete" }
-"23.2.7" = { window = "complete" }
+"23.2.7" = { window = "none", missing = "Not offered until after version 1" }
 "23.2.8" = { window = "complete" }
 "23.2.9" = { window = "complete" }
 "23.2.10" = { window = "complete" }
@@ -409,7 +409,7 @@
 "23.2.13" = { window = "complete" }
 "23.2.14" = { window = "mostly", missing = "Can't stay open" }
 "23.2.15" = { window = "complete" }
-"23.3.1" = { window = "mostly", missing = "Can't stay open" }
+"23.3.1" = { window = "complete" }
 "23.3.2" = { window = "complete" }
 "23.3.3" = { window = "mostly", missing = "Larger: A designer has to check T, L, F, P and M with serifs, and the right side of c, s and z in some old-style faces (6.1.4)" }
 "23.3.4" = { window = "complete" }
@@ -427,7 +427,7 @@
 "23.4.6" = { window = "complete" }
 "23.4.7" = { window = "complete" }
 "23.4.8" = { window = "complete" }
-"23.4.9" = { window = "none" }
+"23.4.9" = { window = "complete" }
 "23.5.1" = { window = "complete" }
 "23.5.2" = { window = "complete" }
 "23.5.3" = { window = "complete" }
@@ -441,7 +441,7 @@
 "23.5.11" = { window = "complete" }
 "23.5.12" = { window = "complete" }
 "23.5.13" = { window = "complete" }
-"23.6.1" = { window = "mostly", missing = "Larger: a sentence says what changes; there is no picture" }
+"23.6.1" = { window = "complete" }
 "23.6.2" = { window = "complete" }
 "23.7.1" = { window = "complete" }
 "23.7.2" = { window = "complete" }
