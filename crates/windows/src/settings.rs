@@ -8,12 +8,12 @@ use craft::behavior::GesturePhase;
 use craft::color_ui::ui::{ColorPopover, PickedColor};
 use craft::theme::Srgba;
 use craft::ui::contract::Bind;
-use egui::{Align, Align2, Event, FontId, Key, Layout, ScrollArea, Sense, Ui, pos2, vec2};
+use egui::{Align, Align2, Color32, Event, FontId, Key, Layout, ScrollArea, Sense, Ui, pos2, vec2};
 use glyphcraft_kit::controls::{button, button_if, check, icon_button, list_row, search, words, words_in};
 use glyphcraft_kit::dialog::{Button, Dialog, Given, QUESTION};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::menu::{menu_row, menu_words};
-use glyphcraft_kit::{Cx, FilePick, Look, Part, Value, gap, json, key_sets, plain, size};
+use glyphcraft_kit::{Cx, FilePick, Look, Part, Value, accent, gap, json, key_sets, plain, size};
 use glyphcraft_widgets::blocks::segments;
 use glyphcraft_widgets::color_pick::{hex, paint_swatch, parse};
 use glyphcraft_widgets::page_tabs::page_tabs;
@@ -27,6 +27,7 @@ const PAGE: &str = "22.2.2.page";
 
 const MODE: &str = "appearance.mode";
 const MODES: [(&str, &str); 3] = [("As the Computer", "system"), ("Light", "light"), ("Dark", "dark")];
+const ACCENT: &str = "appearance.accent";
 const LETTER_LIGHT: &str = "appearance.alwaysLightModeEditView";
 const GLYPHS_LIGHT: &str = "appearance.alwaysLightModeFontView";
 const TEXT_SIZE: (&str, [(&str, &str); 3]) = ("appearance.textSize", [("Normal", "normal"), ("Large", "large"), ("Larger", "larger")]);
@@ -133,12 +134,36 @@ impl Settings {
             for (label, id) in [("Drawing Area Always Light", LETTER_LIGHT), ("Glyphs Always Light", GLYPHS_LIGHT)] {
                 switch(ui, cx, label, id, value(id));
             }
+            self.accent(ui, cx, value(ACCENT));
             choice(ui, cx, "Text Size", TEXT_SIZE.0, &TEXT_SIZE.1, value(TEXT_SIZE.0), 270.0);
             choice(ui, cx, "Handle Size", HANDLE_SIZE.0, &HANDLE_SIZE.1, value(HANDLE_SIZE.0), 270.0);
             switch(ui, cx, "High Contrast", CONTRAST, value(CONTRAST));
             switch(ui, cx, "Less Motion", MOTION, value(MOTION));
             ui.add_space(gap::M);
             self.colors(ui, cx, &all);
+        });
+    }
+
+    /// 12.2.11: one of the ready colors, or a color of one's own, which the swatch beside them changes.
+    fn accent(&mut self, ui: &mut Ui, cx: &Cx<'_>, value: Option<&Value>) {
+        let value = value.and_then(Value::as_str).unwrap_or_default();
+        let [r, g, b, _] = parse(value);
+        let ready = accent::READY.iter().position(|(_, color)| *color == Color32::from_rgb(r, g, b));
+        let own = accent::READY.len();
+        let now = ready.filter(|_| self.picking.as_deref() != Some(ACCENT)).unwrap_or(own);
+        form::row(ui, "Accent Color", |ui| {
+            let names: Vec<&str> = accent::READY.iter().map(|(name, _)| *name).chain(["Custom"]).collect();
+            if let Some(at) = segments(ui, "Accent Color", now, &names, 330.0) {
+                match accent::READY.get(at) {
+                    Some((_, color)) => {
+                        self.picking = None;
+                        let [r, g, b, a] = color.to_array();
+                        set(cx, ACCENT, json!(hex([r, g, b, a])));
+                    }
+                    None => (self.picking, self.dragged) = (Some(ACCENT.to_owned()), None),
+                }
+            }
+            self.swatch(ui, cx, ACCENT, "Custom Accent Color", value, false);
         });
     }
 
@@ -160,7 +185,7 @@ impl Settings {
                 for side in [".light", ".dark"] {
                     let id = format!("{stem}{side}");
                     if let Some(one) = colors.iter().find(|one| text(one, "id") == id) {
-                        self.swatch(ui, cx, &id, text(one, "label"), text(one, "value"));
+                        self.swatch(ui, cx, &id, text(one, "label"), text(one, "value"), true);
                     }
                 }
             });
@@ -176,7 +201,8 @@ impl Settings {
         });
     }
 
-    fn swatch(&mut self, ui: &mut Ui, cx: &Cx<'_>, id: &str, label: &str, value: &str) {
+    /// A color to click for its picker; `clear` when light can go through it.
+    fn swatch(&mut self, ui: &mut Ui, cx: &Cx<'_>, id: &str, label: &str, value: &str, clear: bool) {
         let (cell, _) = ui.allocate_exact_size(vec2(SWATCHES, size::CONTROL), Sense::hover());
         let rect = egui::Rect::from_min_size(cell.min, vec2(SWATCHES - gap::L, cell.height())).shrink(2.0);
         let response = ui.interact(rect, ui.scope_id().with(id), Sense::click());
@@ -199,7 +225,7 @@ impl Settings {
         let entered = ui.input(|input| input.raw.events.iter().any(|event| matches!(event, Event::Key { key: Key::Enter, pressed: true, .. })));
         let mut open = true;
         let shown = ColorPopover::new("Change Color", Bind::given(now))
-            .picker(|picker| picker.alpha(true))
+            .picker(|picker| picker.alpha(clear))
             .anchor(&response, Bind::bound(&mut open))
             .show(ui);
         for event in shown.events.iter() {
