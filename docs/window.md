@@ -110,9 +110,11 @@ full height at once, because a section is measured before it is shown.
 
 Each of these is a choice with a reason. Whoever changes one changes it here too.
 
-- The tab in front has the color of the page under it and a semibold name; the row behind it is a little darker than the frame.
-  The tab and the page are one surface, so no line stands between them and none marks the tab. `Look::under` gives the colors of
-  the page, which can be light in a dark window.
+- The row of tabs is a step darker than the panels, in light and in dark, as in the other Craft apps. The tab in front has the
+  color of a panel, a little lighter in the dark, and a semibold name in the color of text; the others are clear, with quiet names.
+  A tab takes nothing from the page, which can be light in a dark window: a white tab would be the brightest spot there. A thin
+  line stands between the tabs and under the whole row. The rows of the panel tabs have the same ground, `Look::shade`. With
+  High Contrast a bar of the accent marks the tab in front.
 - The line in hand has a pale neutral ground and its master and size in the color of text. A colored bar at its side would say
   the same a second time.
 - The accent is the wine red of the app icon, so that the app has a color of its own. It is for what one acts with: the chosen

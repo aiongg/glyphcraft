@@ -1,7 +1,10 @@
 //! The row of tabs, as in a browser: Glyphs first, then the texts, all of one width.
 
+use craft::theme::Contrast;
+use craft::ui::contract::ThemeScope;
 use craft::ui::menu::Menu;
-use egui::{FontId, Id, Key, Rect, Sense, Ui, pos2, vec2};
+use craft::ui::style::StyleCx;
+use egui::{FontId, Id, Key, Rect, Sense, Stroke, Ui, pos2, vec2};
 use glyphcraft_kit::controls::{Face, words_as};
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::menu::{context_menu, menu_line, menu_row};
@@ -33,12 +36,10 @@ fn width(count: usize, room: f32) -> (f32, bool) {
     (each.max(size::TAB_MIN), each < size::TAB_MIN)
 }
 
-/// `under` has the colors of the page: the tab in front and the page are one surface.
-pub fn show(ui: &mut Ui, rect: Rect, tabs: &mut Tabs, under: &Look, cx: &Cx<'_>) {
+pub fn show(ui: &mut Ui, rect: Rect, tabs: &mut Tabs, cx: &Cx<'_>) {
     let look = Look::of(ui);
     let painter = ui.painter().with_clip_rect(rect);
     painter.rect_filled(rect, 0.0, look.shade);
-    painter.hline(rect.x_range(), rect.bottom() - 0.5, look.rule());
     let front = cx.tab().map_or(Front::Glyphs, |tab| Front::Tab(tab.id));
     let count = cx.desk.tabs().len().saturating_add(1);
     let (each, scrolls) = width(count, rect.width() - END);
@@ -61,11 +62,11 @@ pub fn show(ui: &mut Ui, rect: Rect, tabs: &mut Tabs, under: &Look, cx: &Cx<'_>)
     let cell = |at: usize| Rect::from_min_size(pos2(room.left() + at as f32 * each - scroll, rect.top()), vec2(each, rect.height()));
     let mut row = ui.new_child(egui::UiBuilder::new().max_rect(room).id_salt("tabs"));
     row.set_clip_rect(room.intersect(ui.clip_rect()));
-    glyphs(&row, cell(0), (front == Front::Glyphs).then_some(under), cx);
+    glyphs(&row, cell(0), front == Front::Glyphs, cx);
     for (index, tab) in cx.desk.tabs().iter().enumerate() {
         let own = cell(index.saturating_add(1));
         if own.intersects(room) {
-            one(&mut row, own, tab.id, (front == Front::Tab(tab.id)).then_some(under), tabs, cx);
+            one(&mut row, own, tab.id, front == Front::Tab(tab.id), tabs, cx);
         }
     }
     if let Some(id) = tabs.dragged {
@@ -79,67 +80,73 @@ pub fn show(ui: &mut Ui, rect: Rect, tabs: &mut Tabs, under: &Look, cx: &Cx<'_>)
         }
     }
     let after = pos2(cell(count).left().min(room.right()), rect.top());
-    if square(ui, Rect::from_min_size(after, vec2(END, rect.height())), "plus", "New Tab", None) {
+    if square(ui, Rect::from_min_size(after, vec2(END, rect.height())), "plus", "New Tab") {
         cx.row("view.new-tab");
     }
     if scrolls {
         all_tabs(ui, Rect::from_min_max(pos2(rect.right() - END, rect.top()), rect.max), cx);
     }
+    painter.hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, look.tab_line));
 }
 
-/// The tab in front has the ground of the page and no line between the two: `under` are the colors of the page.
-fn ground(ui: &Ui, rect: Rect, under: Option<&Look>, hovered: bool) {
+/// The ground of a tab and the line after it. With High Contrast the tab in front has a bar of the accent along its top, as
+/// craft's panel tabs do.
+fn ground(ui: &Ui, rect: Rect, front: bool, hovered: bool) {
     let look = Look::of(ui);
-    if let Some(under) = under {
-        ui.painter().rect_filled(rect, 0.0, under.paper);
-        return;
+    let painter = ui.painter();
+    if front {
+        painter.rect_filled(rect, 0.0, look.tab);
+        if StyleCx::with_scoped(ui, &ThemeScope::new(), |style| style.contrast()) == Contrast::High {
+            painter.rect_filled(rect.with_max_y(rect.top() + 2.0), 0.0, look.hold);
+        }
+    } else if hovered {
+        painter.rect_filled(rect, 0.0, look.shade.lerp_to_gamma(look.tab, 0.5));
     }
-    if hovered {
-        ui.painter().rect_filled(rect.with_max_y(rect.bottom() - 1.0), 0.0, look.hover);
-    }
-    ui.painter().vline(rect.right() - 0.5, rect.y_range(), look.rule());
+    painter.vline(rect.right() - 0.5, rect.y_range(), Stroke::new(1.0, look.tab_line));
 }
 
 /// The name of a tab: semibold in front, quiet otherwise.
-fn title(ui: &Ui, rect: Rect, words: &str, under: Option<&Look>) {
-    let (face, color) = under.map_or_else(|| (Face::Plain, Look::of(ui).quiet), |under| (Face::Bold, under.text));
+fn title(ui: &Ui, rect: Rect, words: &str, front: bool) {
+    let look = Look::of(ui);
+    let (face, color) = if front { (Face::Bold, look.text) } else { (Face::Plain, look.quiet) };
     words_as(ui, rect, words, face, color);
 }
 
-fn glyphs(ui: &Ui, rect: Rect, under: Option<&Look>, cx: &Cx<'_>) {
+fn glyphs(ui: &Ui, rect: Rect, front: bool, cx: &Cx<'_>) {
     let response = ui.interact(rect, Id::unique("tab.glyphs"), Sense::click());
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, under.is_some(), "Glyphs"));
-    ground(ui, rect, under, response.hovered());
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, front, "Glyphs"));
+    ground(ui, rect, front, response.hovered());
     let at = pos2(rect.left() + gap::M + size::ICON / 2.0, rect.center().y);
-    icons::paint(ui.painter(), at, "view-grid", size::ICON, under.map_or_else(|| Look::of(ui).quiet, |under| under.text));
+    let look = Look::of(ui);
+    icons::paint(ui.painter(), at, "view-grid", size::ICON, if front { look.text } else { look.quiet });
     let words = rect.with_min_x(rect.left() + gap::M + size::ICON + gap::S);
-    title(ui, words, "Glyphs", under);
+    title(ui, words, "Glyphs", front);
     if response.clicked() {
         cx.desk(|_, stand| stand.front = Front::Glyphs);
     }
 }
 
-fn one(ui: &mut Ui, rect: Rect, id: TabId, under: Option<&Look>, tabs: &mut Tabs, cx: &Cx<'_>) {
+fn one(ui: &mut Ui, rect: Rect, id: TabId, front: bool, tabs: &mut Tabs, cx: &Cx<'_>) {
     let Some(tab) = cx.desk.tab(id) else { return };
     let name = tab.title(|letter| written(cx.font(), letter)).unwrap_or_else(|| "New Tab".to_owned());
     if tabs.naming.as_ref().is_some_and(|(naming, _)| *naming == id) {
-        name_field(ui, rect, id, under, tabs, cx);
+        name_field(ui, rect, id, front, tabs, cx);
         return;
     }
     let response = ui.interact(rect, Id::unique(("tab", id.number())), Sense::click_and_drag());
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, under.is_some(), &name));
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, front, &name));
     let hovered = ui.rect_contains_pointer(rect);
-    ground(ui, rect, under, hovered);
+    ground(ui, rect, front, hovered);
     let close = Rect::from_center_size(pos2(rect.right() - 14.0, rect.center().y), vec2(20.0, 20.0));
     let words = rect.with_min_x(rect.left() + gap::M).with_max_x(if hovered { close.left() } else { rect.right() - gap::S });
-    title(ui, words, &name, under);
-    if hovered && square(ui, close, "close", "Close Tab", under) {
+    title(ui, words, &name, front);
+    if hovered && square(ui, close, "close", "Close Tab") {
         close_tab(cx, id);
         return;
     }
     if response.double_clicked() {
         tabs.naming = Some((id, tab.own_name().unwrap_or_default().to_owned()));
-    } else if response.is_pointer_button_down_on() && under.is_none() && ui.input(|input| input.pointer.primary_pressed()) {
+    } else if response.is_pointer_button_down_on() && !front && ui.input(|input| input.pointer.primary_pressed()) {
         cx.desk(move |_, stand| stand.front = Front::Tab(id));
     }
     if response.drag_started() {
@@ -194,8 +201,8 @@ fn close_tab(cx: &Cx<'_>, id: TabId) {
 }
 
 /// The field in the place of a tab's name. Cleared, the tab shows its first line again.
-fn name_field(ui: &mut Ui, rect: Rect, id: TabId, under: Option<&Look>, tabs: &mut Tabs, cx: &Cx<'_>) {
-    ground(ui, rect, under, false);
+fn name_field(ui: &mut Ui, rect: Rect, id: TabId, front: bool, tabs: &mut Tabs, cx: &Cx<'_>) {
+    ground(ui, rect, front, false);
     let Some((_, name)) = &mut tabs.naming else { return };
     let look = Look::of(ui);
     let field = egui::TextEdit::singleline(name)
@@ -223,14 +230,14 @@ fn name_field(ui: &mut Ui, rect: Rect, id: TabId, under: Option<&Look>, tabs: &m
     }
 }
 
-/// A small square button that is only an icon, in the colors of the row or of the tab in front.
-fn square(ui: &Ui, rect: Rect, icon: &str, name: &str, under: Option<&Look>) -> bool {
-    let look = under.copied().unwrap_or_else(|| Look::of(ui));
+/// A small square button that is only an icon. Under the pointer its ground stands out from the row and from any tab.
+fn square(ui: &Ui, rect: Rect, icon: &str, name: &str) -> bool {
+    let look = Look::of(ui);
     let response = ui.interact(rect, ui.scope_id().with((name, rect.left() as i64)), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
     if response.hovered() {
         let side = rect.width().min(rect.height()).min(22.0);
-        ui.painter().rect_filled(Rect::from_center_size(rect.center(), vec2(side, side)), size::RADIUS, look.hover);
+        ui.painter().rect_filled(Rect::from_center_size(rect.center(), vec2(side, side)), size::RADIUS, look.text.gamma_multiply(0.12));
     }
     icons::paint(ui.painter(), rect.center(), icon, size::ICON, look.quiet);
     response.on_hover_text(name).clicked()
