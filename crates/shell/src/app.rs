@@ -109,6 +109,8 @@ pub struct App {
     pub(crate) beside: Vec<Window>,
     pub(crate) windows: Windows,
     pub(crate) root: RootEnv,
+    /// The accent `root` has.
+    accent: Color32,
     pub(crate) input: CommandInput,
     /// Which tools have something to do, as craft was told last.
     pub(crate) tools_work: Option<[bool; Tool::ALL.len()]>,
@@ -147,7 +149,7 @@ pub struct App {
 impl App {
     fn open(ctx: &egui::Context, options: Options, registry: Registry, mut windows: Windows, kept: Before) -> App {
         let Before { folder, kept, workspaces, view } = kept;
-        theme::scroll_bars(ctx);
+        theme::egui_style(ctx);
         let mut root = theme::dress(RootEnv::default());
         if let Some(dark) = options.dark {
             root.mode = if dark { ModeChoice::Dark } else { ModeChoice::Light };
@@ -170,6 +172,7 @@ impl App {
             letters: Letters::default(),
             desks: HashMap::new(),
             root,
+            accent: LIGHT.fill,
             input: keys::input(),
             tools_work: None,
             own_keys: keys::Own::default(),
@@ -279,6 +282,17 @@ impl App {
         };
         if (self.root.contrast, self.root.motion, self.root.scale) != (contrast, motion, scale) {
             (self.root.contrast, self.root.motion, self.root.scale) = (contrast, motion, scale);
+            self.ctx.request_repaint();
+        }
+    }
+
+    /// 12.2.11: the accent the settings have.
+    fn take_accent(&mut self) {
+        let chosen = self.session.settings().get("appearance.accent").ok();
+        let chosen = chosen.as_ref().and_then(Value::as_str).and_then(|hex| Color32::from_hex(hex).ok()).unwrap_or(LIGHT.fill).to_opaque();
+        if self.accent != chosen {
+            self.accent = chosen;
+            theme::set_accent(&mut self.root, chosen);
             self.ctx.request_repaint();
         }
     }
@@ -566,6 +580,7 @@ impl App {
         }
         self.take_mode();
         self.take_ease();
+        self.take_accent();
         self.take_keys();
         self.take_picked();
         self.end_saves();

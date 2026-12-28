@@ -117,14 +117,20 @@ Each of these is a choice with a reason. Whoever changes one changes it here too
   the same a second time.
 - The accent is the wine red of the app icon, so that the app has a color of its own. It is for what one acts with: the chosen
   tool, main buttons, check boxes, links, group names, focus, and the letters one selected. The theme alone has its value
-  (`kit/src/theme.rs`): `Look::hold` for words and lines, `fill` under white words, `soft` for a pale ground. Errors have a
-  brighter red, `bad`.
+  (`kit/src/theme.rs`): `Look::hold` for words and lines, `fill` under white words, `soft` for a pale ground. What is
+  wrong, and the button that destroys something, have a brighter red, `bad`, which leans to orange in the dark, where the accent is
+  pink.
+- A person can choose another accent. It is one color for light and dark: `kit/src/accent.rs` makes it darker or lighter until words
+  in it and on it have a contrast of 4.5, or 7 with High Contrast. So nobody has to choose four colors that fit together.
 - The chosen row, page or option is gray, `Look::chosen`, with its words in the color of text: a window full of accents would
   hide the one button that matters.
 - The drawing has colors of its own, `Look::hand` for what is chosen or dragged in it. The letter that is open stands on the plain
   paper: one judges a drawing on a neutral ground.
 - The window is written in Source Sans 3, as its sibling app is, so that the two look related. Its small letters are low, so the
   face is drawn 8 % larger (`shell/src/faces.rs`). Take the height of a line from the font, never from a number.
+- No window or panel explains itself in a sentence that is always there: one reads it once and looks past it every day after. What has
+  to be explained stands behind a sign, `message::sign`, or in the tip of its field. What is wrong, what is missing and what happens to
+  one's work is still said in words.
 - A box stands only where one can type or click. A small letter in a row has none.
 - There are two looks for one of several. The pages of a window or a panel are `page_tabs`; a choice is `Tabs`, or `segments` with a
   given width. A third look would have to mean something else.

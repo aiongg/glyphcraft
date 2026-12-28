@@ -161,6 +161,7 @@ pub struct SettingDef {
 pub const SETTINGS: &[SettingDef] = &[
     SettingDef { id: "addons.alternatePluginRepos", kind: Kind::Text, default: DefaultValue::Text("") },
     SettingDef { id: "addons.useSystemConsoleForScriptOutput", kind: Kind::Bool, default: DefaultValue::Bool(false) },
+    SettingDef { id: "appearance.accent", kind: Kind::Color, default: DefaultValue::Text("#6e2541") },
     SettingDef { id: "appearance.alwaysLightModeEditView", kind: Kind::Bool, default: DefaultValue::Bool(true) },
     SettingDef { id: "appearance.alwaysLightModeFontView", kind: Kind::Bool, default: DefaultValue::Bool(false) },
     SettingDef { id: "appearance.color.alignmentZones.dark", kind: Kind::Color, default: DefaultValue::Text("#6ea3ff12") },
@@ -350,6 +351,7 @@ pub const SCREEN: &[ScreenDef] = &[
     screen("user.crashReportEmail", "Email", "The address sent with a crash report.", "Crash Reports", "userSettings")
         .inert("GlyphCraft sends no crash reports."),
     screen("appearance.mode", "Mode", "Light, dark, or as the computer is set.", "Window", "appearance"),
+    screen("appearance.accent", "Accent Color", "The color of buttons and of what is chosen in the window.", "Window", "appearance"),
     screen(
         "appearance.highContrast",
         "High Contrast",

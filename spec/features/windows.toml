@@ -232,12 +232,13 @@ how = "⌘, or *GlyphCraft › Settings…*."
 key = "⌘,"
 when = "v1"
 ref = "DesignCraft"
-serves = ["12.2.1", "12.2.2", "12.2.3", "12.2.4"]
+serves = ["12.2.1", "12.2.2", "12.2.3", "12.2.4", "12.2.11"]
 rows = [
-  { heading = "Appearance", serves = ["12.2.2", "12.2.4"] },
+  { heading = "Appearance", serves = ["12.2.2", "12.2.4", "12.2.11"] },
   { label = "Mode", serves = ["12.2.2"], note = "*Light*, *Dark* or *As the Computer*" },
   { label = "Drawing Area Always Light", serves = ["12.2.2"], note = "on at the start" },
   { label = "Glyphs Always Light", serves = ["12.2.2"] },
+  { label = "Accent Color", serves = ["12.2.11"], note = "*Wine*, *Blue*, *Green*, *Gray* or *Custom*" },
   { label = "High Contrast", serves = ["12.2.10"] },
   { label = "Text Size", serves = ["12.2.10"], note = "for the app, not for the drawing" },
   { label = "Less Motion", serves = ["12.2.10"] },

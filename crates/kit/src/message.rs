@@ -44,6 +44,21 @@ impl Tone {
     }
 }
 
+/// What a row or a window has to explain: a small sign, with the words under the pointer. It takes the room of a control.
+pub fn sign(ui: &mut Ui, words: &str) {
+    let (place, response) = ui.allocate_exact_size(egui::Vec2::splat(size::CONTROL), Sense::hover());
+    sign_at(ui, place, response, words);
+}
+
+/// The same in a `place` that has room already.
+pub fn sign_at(ui: &Ui, place: Rect, response: egui::Response, words: &str) {
+    let look = Look::of(ui);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words));
+    let color = if response.hovered() { look.text } else { look.quiet };
+    icons::paint(ui.painter(), place.center(), Tone::Plain.icon(), size::ICON, color);
+    response.on_hover_text(words);
+}
+
 /// The widest a message at a letter is.
 const CARD: f32 = 280.0;
 
