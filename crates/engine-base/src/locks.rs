@@ -253,7 +253,8 @@ pub fn broken(next: &Font, before: &Font, renames: &[Renamed], lock: Lock) -> Op
 
 /// Whether `now`, a glyph of `next`, differs from `was`, the same one in `before`, only in where its components stand, and
 /// every layer still has the outline it had: `keepComposites` moves a component back by as much as the glyph it shows moved.
-/// `followed` are the layers of `was` with the names that the glyphs they show have now.
+/// So one that shows nothing yet has to stay where it is. `followed` are the layers of `was` with the names that the glyphs
+/// they show have now.
 fn held_in_place((before, was): (&Font, &Glyph), followed: &[Layer], (next, now): (&Font, &Glyph)) -> bool {
     let at_origin = |layer: &Layer| {
         let mut layer = layer.clone();
@@ -267,10 +268,18 @@ fn held_in_place((before, was): (&Font, &Glyph), followed: &[Layer], (next, now)
         }
         layer
     };
+    // What is drawn in a base later appears where its component stands.
+    let moved_are_drawn = |old: &Layer, new: &Layer| {
+        old.shapes.iter().zip(&new.shapes).filter(|(old, new)| old != new).all(|(_, shape)| {
+            let alone = Layer { shapes: vec![shape.clone()], ..new.clone() };
+            next.layer_outline_of(now, &alone).is_ok_and(|outline| !outline.elements().is_empty())
+        })
+    };
     was.layers.len() == now.layers.len()
         && was.layers.iter().zip(followed).zip(&now.layers).all(|((old, followed), new)| {
             followed == new
                 || (at_origin(followed) == at_origin(new)
+                    && moved_are_drawn(followed, new)
                     && before.layer_outline_of(was, old).ok().zip(next.layer_outline_of(now, new).ok()).is_some_and(|(a, b)| same_outline(&a, &b)))
         })
 }
