@@ -11,7 +11,7 @@ use glyphcraft_kit::menu::{context_menu, menu_row};
 use glyphcraft_kit::message::{Tone, strip};
 use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, Value, gap, icons, json, plain, size};
 use glyphcraft_widgets::blocks::{PickedGlyph, glyph_choice, marked_pair, segments, warning};
-use glyphcraft_widgets::fields::page;
+use glyphcraft_widgets::fields::{Cursor, typing_lines};
 use glyphcraft_widgets::form;
 
 use crate::fold::fold;
@@ -145,6 +145,7 @@ struct Ignoring {
     label: String,
     glyph: Option<String>,
     reason: String,
+    cursor: Cursor,
 }
 
 #[derive(Default)]
@@ -436,7 +437,9 @@ impl Checks {
                 }
                 self.change_ignored(cx, "audit.unignoreIssue", asked);
             }
-            Deed::Ignore(check, label, glyph) => self.ignoring = Some(Ignoring { check, label, glyph, reason: String::new() }),
+            Deed::Ignore(check, label, glyph) => {
+                self.ignoring = Some(Ignoring { check, label, glyph, reason: String::new(), cursor: Cursor::default() })
+            }
         }
     }
 
@@ -602,7 +605,10 @@ impl Checks {
                 ui.add(egui::Label::new(RichText::new(format!("{}{on}", ignoring.label)).color(Look::of(ui).text)).wrap());
             });
             let width = ui.available_width();
-            page(ui, "Reason", &mut ignoring.reason, "Reason", MOST_REASON, 3, width);
+            typing_lines(ui, "Reason", &mut ignoring.reason, "Reason", 3, &ignoring.cursor, width);
+            if let Some((end, _)) = ignoring.reason.char_indices().nth(MOST_REASON) {
+                ignoring.reason.truncate(end);
+            }
         });
         if given == Given::Nothing {
             return;
