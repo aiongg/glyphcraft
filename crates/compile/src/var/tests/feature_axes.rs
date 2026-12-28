@@ -691,3 +691,111 @@ fn a_designspace_with_rules_of_its_own_opens_its_alternate_layers_again() {
     assert!(edited.contains(mine) && edited.contains("name=\"currency\""), "{edited}");
     assert!(edited.contains("BRACKET.Weight_650_900") && !edited.contains("BRACKET.Weight_600_900"), "{edited}");
 }
+
+/// Alternate layers beside a rule of the document's that touches the same letter: the variable
+/// font and the static ones have what they have with the same document read plainly, wherever the
+/// rule stands, and a font not saved yet has what it will have once it is.
+#[test]
+fn exports_keep_the_order_of_the_document_s_rules() {
+    use glyphcraft_interp::{InterpOptions, instance::instance_font};
+    use glyphcraft_io_ufo::designspace::{read, write};
+    use glyphcraft_model::Instance;
+
+    // Whether the letter keeps its alternate layers with the rule after theirs, and before.
+    let narrow = [("Weight", 600, 900), ("Width", 100, 120)];
+    let cases: [(&str, Vec<&[(&str, i32, i32)]>, &[(&str, &str)], [bool; 2]); 8] = [
+        ("inside", vec![&[("Weight", 700, 900)]], &[("a", "a.1")], [true, false]),
+        ("the same range", vec![&narrow], &[("a", "a.1")], [true, false]),
+        ("touching", vec![&[("Weight", 400, 600)]], &[("a", "a.1")], [true, false]),
+        ("apart", vec![&[("Weight", 400, 500)]], &[("a", "a.1")], [true, true]),
+        ("apart on the second axis", vec![&[("Weight", 700, 900), ("Width", 150, 200)]], &[("a", "a.1")], [true, true]),
+        ("two sets, two glyphs", vec![&[("Weight", 400, 450)], &[("Weight", 750, 900)]], &[("x", "o"), ("a", "a.1")], [true, false]),
+        ("to the letter", vec![&[("Weight", 700, 900)]], &[("x", "a")], [true, false]),
+        ("to the bracket glyph", vec![&[("Weight", 700, 900)]], &[("x", "a.BRACKET.varAlt01")], [false, false]),
+    ];
+    let element = |sets: &[&[(&str, i32, i32)]], subs: &[(&str, &str)]| {
+        let sets = sets.iter().map(|set| {
+            let set = set.iter().map(|(a, lo, hi)| format!("<condition minimum=\"{lo}\" maximum=\"{hi}\" name=\"{a}\"/>"));
+            format!("<conditionset>{}</conditionset>", set.collect::<String>())
+        });
+        let subs = subs.iter().map(|(a, b)| format!("<sub with=\"{b}\" name=\"{a}\"/>"));
+        format!("<rule name=\"own\">{}{}</rule>", sets.collect::<String>(), subs.collect::<String>())
+    };
+    let mut f = design(vec![axis("Weight", "wght", None), axis("Width", "wdth", None)], &[&[400.0, 100.0], &[900.0, 100.0], &[400.0, 200.0]]);
+    let masters: Vec<String> = f.masters.iter().map(|m| m.id.clone()).collect();
+    let drawn = |w: f64| masters.iter().zip([0.0, 100.0, 40.0]).map(|(m, more)| layer(m, w + more, vec![rect(100.0)])).collect::<Vec<_>>();
+    f.glyphs = GlyphTable::from_glyphs(
+        [("a", 0x61, 300.0), ("o", 0x6F, 320.0), ("x", 0x78, 340.0), ("a.1", 0xE000, 360.0)]
+            .map(|(n, u, w)| Arc::new(glyph(n, u, drawn(w))))
+            .to_vec(),
+    );
+    let source = write(&f).unwrap();
+    let alternates = |f: &Font| f.glyph("a").unwrap().layers.iter().filter(|l| !l.info.attrs.axis_rules.is_empty()).count();
+    let places: Vec<[f64; 2]> = [410.0, 480.0, 600.0, 650.0, 790.0, 850.0].into_iter().flat_map(|w| [100.0, 120.0, 180.0].map(|x| [w, x])).collect();
+    let exported = |f: &Font| {
+        let v = made("rules", f);
+        let font = FontRef::new(&v.compiled.bytes).unwrap();
+        let mut f = f.clone();
+        let from = f.instances.len();
+        Arc::make_mut(&mut f.instances).extend(places.iter().map(|p| Instance {
+            name: "I".into(),
+            location: f.axes.at(p.iter().copied()),
+            ..Instance::default()
+        }));
+        let mut out = Vec::new();
+        for (i, p) in places.iter().enumerate() {
+            let at = font.axes().location([("wght", p[0] as f32), ("wdth", p[1] as f32)]);
+            let mut s = subs(&v, at.coords());
+            s.sort();
+            let fixed = instance_font(&f, from + i, &InterpOptions::default()).unwrap();
+            let widths = ["a", "o", "x", "a.1"].map(|n| fixed.glyph(n).unwrap().layers[0].width.round());
+            out.push((*p, s, widths));
+        }
+        out
+    };
+    let plain = |doc: &str, ufos: &_| {
+        let f = read(&doc.replace("name=\"BRACKET.", "name=\"mine."), ufos).unwrap();
+        assert_eq!(alternates(&f), 0);
+        exported(&f)
+    };
+    for (name, sets, subs, stay) in &cases {
+        for (last, second) in [(false, false), (true, true), (false, true)] {
+            let name = format!("{name}, last {last}, two alternate layers {second}");
+            let own = element(sets, subs);
+            let open = if last { "<rules processing=\"last\">" } else { "<rules>" };
+            let mut font = read(&source.document.replace("<sources>", &format!("{open}{own}</rules><sources>")), &source.ufos).unwrap();
+            let bounds = if second { vec![(600.0, 700.0), (780.0, 800.0)] } else { vec![(600.0, 700.0)] };
+            for (min, width) in bounds {
+                let mut l = layer(&format!("alternate {min}"), width, vec![rect(50.0)]);
+                l.master.clone_from(&masters[0]);
+                l.info.name = Some(format!("a {min}"));
+                l.info.attrs.axis_rules = font.axes.at([AxisRule { min: Some(min), max: None }, AxisRule { min: None, max: Some(120.0) }]);
+                font.glyph_mut("a").unwrap().layers.push(l);
+            }
+            let count = alternates(&font);
+            let out = write(&font).unwrap();
+            assert!(out.document.contains(&own), "{name}: {}", out.document);
+            if stay[0] {
+                assert_eq!(exported(&font), plain(&out.document, &out.ufos), "{name}, not saved: {}", out.document);
+            }
+            let first = out.document.replace(&own, "").replacen("<rule name", &format!("{own}<rule name"), 1);
+            for (place, doc) in [out.document.clone(), first].into_iter().enumerate() {
+                let mut back = read(&doc, &out.ufos).unwrap();
+                assert_eq!(alternates(&back), if stay[place] { count } else { 0 }, "{name}: {doc}");
+                assert_eq!(exported(&back), plain(&doc, &out.ufos), "{name}: {doc}");
+                assert_eq!(write(&back).unwrap().document, doc, "{name}");
+                // A range that now reaches the other rule.
+                if stay[place] {
+                    for l in back.glyph_mut("a").unwrap().layers.iter_mut().filter(|l| l.info.name.as_deref() == Some("a 600")) {
+                        l.info.attrs.axis_rules = font.axes.at([AxisRule { min: Some(450.0), max: None }, AxisRule { min: None, max: Some(120.0) }]);
+                    }
+                    let moved = write(&back).unwrap();
+                    assert!(moved.document.contains(&own), "{name}: {}", moved.document);
+                    assert_eq!(exported(&back), plain(&moved.document, &moved.ufos), "{name}, moved: {}", moved.document);
+                    let reopened = read(&moved.document, &moved.ufos).unwrap();
+                    assert_eq!((alternates(&reopened), write(&reopened).unwrap().document), (count, moved.document), "{name}");
+                }
+            }
+        }
+    }
+}

@@ -153,7 +153,7 @@ also be an alternate).
 | Smart-glyph pole | `partSelection {property: 1 \| 2}` (1 = bottom value, 2 = top) `[2: userData.PartSelection]`; `[4]` also via `attr.coordinates` | none | |
 | Annotations | `annotations[] {type: Text \| Arrow \| Circle \| Plus \| Minus, pos, angle, text, width}` | none | |
 | Layer colour, visibility | `color`, `visible`, `[4]` `active` | `layerinfo.plist` `color` (font-wide per layer) | |
-| Layer name | `name`, stored only when not derived from the role | the layer name in `layercontents.plist` (mapped to a directory name) | |
+| Layer name | `name`, stored only when not derived from the role | the layer name in `layercontents.plist` (mapped to a directory name of at most 255 bytes) | |
 | User data | `userData` | glyph lib; `layerinfo.plist` `lib` | |
 
 ### 2.7 Shapes: paths
@@ -412,11 +412,17 @@ condition set on axes of the font with both ends, and substitutes only glyphs `<
 - a bracket glyph of it is not as glyphsLib writes one (no `_originalLayerName`, a further layer);
 - a rule of another form names a bracket glyph of it, or a glyph that is no bracket glyph uses one
   as a component;
+- a rule of another form that stands before one of its rules puts the glyph itself in or takes it
+  out (`dollar` → `dollar.1`), and both hold at one place, be it only the end of a range;
 - it shares a rule with such a glyph, or such a glyph uses it as a component.
 
-A rule of another form that substitutes the glyph itself (`dollar` → `dollar.1`) doesn't hold it
-back. The raised rules are written from the layers, in their places; the others are not rewritten,
-and exports read them from the document. Reading keeps the result only when writing it gives the
+**Order of the rules.** An export applies the rules in the order of the document: the alternate
+layers first, then the other rules, which it reads from the document. So a rule of another form
+that stands after the glyph's own doesn't hold the glyph back. On writing, the layers' rules stay in
+the places of the ones they were read from. New ones go before the other rules, and so do all of
+them when one would come after a rule that decides the same glyph at the same place. The other rules
+are not rewritten. A new bracket glyph takes the next number whose name no glyph of the font has.
+Reading keeps the result only when writing it gives the
 files back; otherwise the whole document is read plain.
 
 ### 3.1a GlyphCraft's own keys in a UFO and a designspace
