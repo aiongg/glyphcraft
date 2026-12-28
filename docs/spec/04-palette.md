@@ -78,6 +78,7 @@ in `segments`. Only cubic segments have handles to set. The commands take the ra
 | Kind | Count | Row style | Can add / delete / rename here |
 |---|---|---|---|
 | master layer | exactly one per master | bold master name, top level | no (manage masters in Font Info) |
+| background | any number | under its master, or below all masters for one behind all of them; italics; a backup layer that says so in its user data (`docs/spec/30-source-formats.md`) | yes |
 | backup layer | any number | indented, regular weight, default name = creation date and time | yes |
 | special layer (intermediate, alternate, colour, plug-in defined) | any | indented, bold type label | created by their own features |
 
