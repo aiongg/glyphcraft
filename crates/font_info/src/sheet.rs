@@ -12,6 +12,7 @@ use craft::ui::contract::{Bind, Props as _, Show as _};
 use egui::{Align, Layout, Rect, Sense, Ui, UiBuilder, pos2, vec2};
 use glyphcraft_kit::controls::{check, fresh, icon_button, keys_free, pick, words};
 use glyphcraft_kit::engine::Session;
+use glyphcraft_kit::message::sign_at;
 use glyphcraft_kit::{Cx, Look, Value, gap, json, size};
 use glyphcraft_widgets::fields::{Cursor, Line, Num, SEVERAL};
 use glyphcraft_widgets::finder::{Choice, Finder};
@@ -26,7 +27,7 @@ use crate::{entries, languages, palettes};
 const MAIN: &str = "dflt";
 /// The column of the names of rare entries, which are longer.
 const ENTRY: f32 = 210.0;
-const UNKNOWN: &str = "unknown. It is kept in the file and changes nothing in the export.";
+const UNKNOWN: &str = "This entry is unknown. It is kept in the file and changes nothing in the export.";
 
 /// Changes the font for the window, and keeps what the engine refused: the foot of the window says it.
 #[derive(Clone, Default)]
@@ -518,22 +519,10 @@ impl Sheet {
         }
     }
 
-    /// Rare entries, and what the gray names among them mean.
+    /// Rare entries. The name of an unknown one is gray, with a sign that says what that means.
     pub fn entries<'a>(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, entries: impl Iterator<Item = Row<'a>>) {
-        let mut unknown = 0;
         for entry in entries {
-            unknown += usize::from(entry.is("unknown"));
             self.entry(ui, cx, hand, answer, entry);
-        }
-        if unknown > 0 {
-            let names = if unknown == 1 { "The entry with the gray name is unknown." } else { "The entries with gray names are unknown." };
-            let what = if unknown == 1 {
-                "It is kept in the file and changes nothing in the export."
-            } else {
-                "They are kept in the file and change nothing in the export."
-            };
-            ui.add_space(gap::XS);
-            note_wide(ui, &format!("{names} {what}"));
         }
     }
 
@@ -541,7 +530,9 @@ impl Sheet {
     fn entry(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, entry: Row<'_>) {
         // The switch at the start of the row stays free.
         let from = size::CONTROL + 2.0 * gap::S;
-        let to = from + ENTRY.min(ui.available_width() * 0.35);
+        // So does the sign of an unknown one at the end of its name.
+        let sign = if entry.is("unknown") { size::CONTROL } else { 0.0 };
+        let to = from + ENTRY.min(ui.available_width() * 0.35) - sign;
         self.markable(ui, entry, from..to, |sheet, ui| sheet.entry_row(ui, cx, hand, answer, entry));
     }
 
@@ -570,8 +561,15 @@ impl Sheet {
                 let (place, response) = ui.allocate_exact_size(vec2(ENTRY.min(width * 0.35), size::CONTROL), Sense::hover());
                 let label = entry.label();
                 let known = !entry.is("unknown");
-                words(ui, place, label, if on && known { Look::of(ui).text } else { Look::of(ui).quiet });
-                response.on_hover_text(if known { label.to_owned() } else { format!("{label}: {UNKNOWN}") });
+                let mut named = place;
+                if !known {
+                    let sign;
+                    (named, sign) = place.split_left_right_at_x(place.right() - size::CONTROL);
+                    let under = ui.interact(sign, ui.scope_id().with("unknown"), Sense::hover());
+                    sign_at(ui, sign, under, UNKNOWN);
+                }
+                words(ui, named, label, if on && known { Look::of(ui).text } else { Look::of(ui).quiet });
+                response.on_hover_text(label);
                 let width = ui.available_width() - size::CONTROL - gap::S;
                 ui.allocate_ui_with_layout(vec2(width, height), Layout::top_down(Align::Min), |ui| {
                     ui.set_width(width);
@@ -766,11 +764,6 @@ fn part(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui, f32)) {
             add(ui, width);
         });
     });
-}
-
-/// A quiet sentence over the whole width.
-fn note_wide(ui: &mut Ui, sentence: &str) {
-    glyphcraft_kit::message::under(ui, 0.0, sentence, Look::of(ui).quiet);
 }
 
 /// A quiet sentence under a row.

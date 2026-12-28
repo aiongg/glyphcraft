@@ -6,6 +6,7 @@ use craft::ui::sections::Section;
 use egui::{Sense, Ui, vec2};
 use glyphcraft_kit::controls::{button, check, icon_button, words};
 use glyphcraft_kit::menu::{menu_button, menu_line, menu_row};
+use glyphcraft_kit::message::sign;
 use glyphcraft_kit::{Cx, Look, Value, gap, json, size};
 use glyphcraft_widgets::fields::{Line, Num};
 use glyphcraft_widgets::form::{row, section_plus};
@@ -15,7 +16,7 @@ use glyphcraft_widgets::{Answer, Asked};
 
 use crate::entries::{FAMILY_NAMES, NAMES};
 use crate::masters::list_plus;
-use crate::sheet::{Hand, Row, Sheet, aside, batch, tell};
+use crate::sheet::{Hand, Row, Sheet, batch, tell};
 
 /// Entries that are settings of the font: they are there while they are on.
 const SWITCHES: &[(&str, &str, &str)] = &[
@@ -78,6 +79,7 @@ impl Font {
         }
         let number = |key: &str| field(key).and_then(Row::value).and_then(Value::as_f64).unwrap_or(0.0);
         let set = |key: &str, value: Value| hand.run(cx, "font.info.set", json!({"scope": "font", "values": {key: value}}));
+        let fixed = field("versionString").and_then(Row::value).and_then(Value::as_str).is_some_and(|text| !text.is_empty() && !text.contains('%'));
         row(ui, "Version", |ui| {
             if let Some(major) = Num::new("Version, before the point", number("versionMajor")).show(ui, 52.0) {
                 set("versionMajor", json!(major.round() as i64));
@@ -92,11 +94,10 @@ impl Font {
                     hand.run(cx, "font.info.stepVersion", json!({"delta": delta}));
                 }
             }
+            if fixed {
+                sign(ui, "Apps show the Version String below. It doesn’t follow this number.");
+            }
         });
-        let fixed = field("versionString").and_then(Row::value).and_then(Value::as_str).is_some_and(|text| !text.is_empty() && !text.contains('%'));
-        if fixed {
-            aside(ui, "Apps show the Version String below. It doesn’t follow this number.");
-        }
         row(ui, "Creation Date", |ui| {
             let stored = field("date").and_then(Row::value).and_then(Value::as_str).unwrap_or_default();
             if let Some(text) = Line::new("Creation Date", Some(&short_date(stored))).gray("No date").show(ui, 160.0) {
