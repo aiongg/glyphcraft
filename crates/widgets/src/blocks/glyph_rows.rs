@@ -77,7 +77,8 @@ impl<'a> GlyphRows<'a> {
     pub fn pick(self, ui: &mut Ui, drawn: Option<Drawn<'_>>, chosen: usize, moved: bool) -> Option<Picked> {
         let height = self.height(ui);
         let pad = gap::XS;
-        let total = self.glyphs.len() as f32 * size::GLYPH_ROW + 2.0 * pad;
+        // Without rows the paper is all there is, and its words stand in the middle.
+        let total = if self.glyphs.is_empty() { height } else { self.glyphs.len() as f32 * size::GLYPH_ROW + 2.0 * pad };
         let top = pad + chosen as f32 * size::GLYPH_ROW;
         let reveal = moved.then(|| Rangef::new(top - pad, top + size::GLYPH_ROW + pad));
         let mut taken = None;
