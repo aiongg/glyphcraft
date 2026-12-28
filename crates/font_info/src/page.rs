@@ -1,0 +1,94 @@
+//! What the pages are made of: the column of names, a heading with what stands at its right, and letters of the font.
+
+use egui::{Align, Layout, Rect, Ui, pos2, vec2};
+use glyphcraft_kit::controls::words;
+use glyphcraft_kit::engine::DocState;
+use glyphcraft_kit::engine::model::{Font, Master, axes};
+use glyphcraft_kit::{Cx, Look, gap, size};
+
+/// The column of the names of the fields.
+pub const NAME: f32 = 112.0;
+/// The room around a page.
+pub const AROUND: f32 = 20.0;
+
+/// A row `height` high with `name` in the column of names, beside the first line.
+pub fn field_row<R>(ui: &mut Ui, name: &str, height: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let width = ui.available_width();
+    let align = if height > size::CONTROL { Align::Min } else { Align::Center };
+    ui.allocate_ui_with_layout(vec2(width, height), Layout::left_to_right(align), |ui| {
+        ui.set_min_height(height);
+        ui.spacing_mut().item_spacing.x = gap::S;
+        let (place, response) = ui.allocate_exact_size(vec2(NAME - gap::S, size::CONTROL), egui::Sense::hover());
+        words(ui, place, name, Look::of(ui).text);
+        if ui.painter().layout_no_wrap(name.to_owned(), egui::FontId::proportional(size::WORDS), Look::of(ui).text).size().x > place.width() {
+            response.on_hover_text(name);
+        }
+        add(ui)
+    })
+    .inner
+}
+
+/// The name of a page's content, with `add` at the right.
+pub fn heading(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
+    ui.allocate_ui_with_layout(vec2(ui.available_width(), size::CONTROL), Layout::right_to_left(Align::Center), |ui| {
+        add(ui);
+        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+            ui.label(egui::RichText::new(title).size(size::TITLE).strong().color(Look::of(ui).text));
+        });
+    });
+    ui.add_space(gap::S);
+}
+
+/// Whether the pointer is over `place`, or the keys are in a widget in it: what only then is shown.
+pub fn in_hand(ui: &Ui, place: Rect) -> bool {
+    let focused = ui.memory(|memory| memory.focused()).and_then(|id| ui.ctx().read_response(id));
+    ui.rect_contains_pointer(place) || focused.is_some_and(|widget| place.contains(widget.rect.center()))
+}
+
+/// Where the next row of `height` will stand.
+pub fn next_row(ui: &Ui, height: f32) -> Rect {
+    let from = ui.cursor().min;
+    Rect::from_min_max(from, pos2(from.x + ui.available_width(), from.y + height))
+}
+
+/// The letter `wanted`, or the first letter the font has a drawing of in this master.
+pub fn letter_for<'a>(cx: &Cx<'_>, doc: &'a DocState, master: &str, wanted: &'a str) -> Option<&'a str> {
+    let drawn = |name: &str| cx.letters.outline(doc, name, master).is_some_and(|path| !path.elements().is_empty());
+    if drawn(wanted) {
+        return Some(wanted);
+    }
+    let letters = doc.font.glyphs.iter().filter(|glyph| glyph.unicodes.iter().any(|&code| char::from_u32(code).is_some_and(char::is_alphabetic)));
+    letters.map(|glyph| glyph.name.as_str()).find(|name| drawn(name))
+}
+
+/// A word set in a master with the font's own letters; a letter the font lacks is left out.
+pub struct Word {
+    /// Each glyph with where it starts, in font units.
+    glyphs: Vec<(String, f64)>,
+    pub width: f64,
+}
+
+impl Word {
+    pub fn set(font: &Font, master: &str, text: &str) -> Word {
+        let (mut glyphs, mut width) = (Vec::new(), 0.0);
+        for letter in text.chars().take(120) {
+            let Some(glyph) = font.encoded_glyph(u32::from(letter)) else { continue };
+            let Some(layer) = glyph.layer(master) else { continue };
+            glyphs.push((glyph.name.clone(), width));
+            width += layer.width;
+        }
+        Word { glyphs, width }
+    }
+
+    /// Fills the word from `at` on its baseline, `scale` points for a font unit.
+    pub fn paint(&self, painter: &egui::Painter, cx: &Cx<'_>, doc: &DocState, master: &str, at: egui::Pos2, scale: f32, ink: egui::Color32) {
+        for (name, x) in &self.glyphs {
+            cx.letters.paint(painter, doc, name, master, at + vec2(*x as f32 * scale, 0.0), scale, ink);
+        }
+    }
+}
+
+/// The master that stands for the font as a whole.
+pub fn main_master(font: &Font) -> Option<&Master> {
+    axes::origin(font)
+}

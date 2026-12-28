@@ -86,7 +86,7 @@ impl Finder {
 }
 
 /// The choices that fit `query`: those whose name begins with it, those whose name has it, then those it is said of.
-fn found<'a>(choices: &'a [Choice], query: &str) -> Vec<&'a Choice> {
+pub(crate) fn found<'a>(choices: &'a [Choice], query: &str) -> Vec<&'a Choice> {
     let query = query.trim().to_lowercase();
     let rank = |choice: &Choice| {
         let name = choice.name.to_lowercase();

@@ -9,52 +9,83 @@ title = "Font Info"
 [[group.f]]
 id = "22.1.1"
 name = "Font"
-what = "Names, version, axes, and what holds for the whole font."
-how = "⌘I, *Font › Font Info…*, the font name or the *i* beside it. Can stay open."
+what = "Family name, who made the font, version, date and units."
+how = "⌘I, *Font › Font Info…*, the font name or the *i* beside it. Can stay open. It opens on the page used last."
 key = "⌘I"
 when = "v1"
 ref = "Glyphs"
 serves = ["8.1", "8.2", "8.7", "1.3.9"]
 details = [
+  "The pages stand in a menu at the left, with an icon each; in a narrow window only the icons.",
   "On every page, a value counts at once, and ⌘Z takes it back.",
-  "The rare fields behind **+** stand at their features: 8.2, 8.4, 8.5, 14.2.1, 14.2.2, 14.2.6, 14.2.7, 15.1, 15.2.",
-  "The page it opens on, with the cursor in *Family Name*.",
-  "Always there: *Family Name*, *Version*, *Creation Date*, *Units per Em*, *Grid*, *Arrow Key Steps*, *Axes*. Every other row is there as soon as the font has a value for it. The empty ones are behind **+**, and **−** takes a row away.",
+  "The family name is large, in the font itself; a click makes it a field.",
+  "A name and its web address share a row. Every row is there as soon as the font has a value for it; **+** under the names adds the others, and **−** takes one away.",
+  "A globe adds a language to a name; with a number it shows the other languages.",
 ]
 rows = [
-  { label = "Family Name", serves = ["8.1", "8.3"], note = "**+** beside a text field adds a language" },
+  { label = "Family Name", serves = ["8.1", "8.3"] },
   { label = "Designer", serves = ["8.1", "8.3"], note = "and web address" },
   { label = "Manufacturer", serves = ["8.1", "8.3"], note = "and web address" },
-  { label = "Copyright", serves = ["8.1", "8.3"] },
   { label = "License", serves = ["8.1", "8.3"], note = "and web address" },
+  { label = "Copyright", serves = ["8.1", "8.3"] },
   { label = "Trademark", serves = ["8.1", "8.3"] },
   { label = "Description", serves = ["8.1", "8.3"] },
   { label = "Sample Text", serves = ["8.1", "8.3"] },
   { label = "Vendor ID", serves = ["8.1"], note = "four characters" },
   { label = "Version", serves = ["8.5"], note = "two numbers, with buttons for the last digit" },
-  { label = "Creation Date", serves = ["8.1"], note = "with a button *Now*" },
+  { label = "Created", serves = ["8.1"], note = "with a button for now" },
   { label = "Units per Em", serves = ["8.4"] },
   { label = "Scale…", level = 1, serves = ["8.4"], note = "scales all drawings" },
   { label = "Grid", serves = ["3.2.4"], note = "1 at the start; 0 switches rounding off" },
-  { label = "Arrow Key Steps", serves = ["1.3.2"], note = "with ⇧ and with ⌘; 10 and 100 at the start" },
-  { label = "Axes", serves = ["9.1.1"], note = "a row each: name and tag; drag to reorder; **+** offers *Weight*, *Width*, *Optical Size*, *Italic*, *Slant*, *Grade* and your own; **−**" },
-  { label = "Hidden", level = 1, serves = ["9.1.7"] },
-  { label = "Axis Mappings…", level = 1, serves = ["9.1.6"] },
+  { label = "Arrow Keys", serves = ["1.3.2"], note = "with ⇧ and with ⌘; 10 and 100 at the start" },
+]
+
+[[group.f]]
+id = "22.1.6"
+name = "Axes"
+what = "A card for each axis, with the places that have masters."
+how = "*Font Info › Axes*"
+when = "v1"
+ref = "Glyphs"
+serves = ["9.1.1", "9.1.6", "9.1.7"]
+details = [
+  "Name, tag, an eye (hidden in other apps), *Mapping…*, **−**, and a grip to reorder.",
+  "A line with a dot, the letter *n* and the number people see for each place with masters, and small lines for the places of the exports. Optical size is spaced by ratio.",
+]
+rows = [
+  { label = "+", serves = ["9.1.1"], note = "*Weight*, *Width*, *Optical Size*, *Italic*, *Slant*, *Grade* and your own" },
+  { label = "Hidden", serves = ["9.1.7"] },
+  { label = "Mapping…", serves = ["9.1.6"] },
+]
+
+[[group.f]]
+id = "22.1.7"
+name = "Parameters"
+what = "The rare entries of the whole font."
+how = "*Font Info › Parameters*"
+when = "v1"
+ref = "Glyphs"
+serves = ["8.2", "15.1"]
+details = [
+  "A row each: a box (on or off), the name, the value, **−**. Underline, strikeout, superscript and subscript are shown with the letters of the font.",
+  "**+** opens a search under it.",
+  "The rare fields stand at their features: 8.2, 8.4, 8.5, 14.2.1, 14.2.2, 14.2.6, 14.2.7, 15.1, 15.2.",
+]
+rows = [
   { label = "Use Custom Naming", serves = ["10.1.6"] },
-  { label = "+", serves = ["8.2"], note = "search field for rare entries, on every page, which also finds the other names of entries; each can be switched off or removed" },
-  { label = "Color Palettes", level = 1, serves = ["16.1.1"] },
-  { label = "Virtual Master", level = 1, serves = ["9.1.1"] },
-  { label = "Disable Automatic Alignment", level = 1, serves = ["5.1.4"] },
-  { label = "Propagate Anchors", level = 1, serves = ["5.1.3"] },
-  { label = "Fit Curve Panel Settings", level = 1, serves = ["1.2.6"] },
-  { label = "Get Hints From Master", level = 1, serves = ["15.3"] },
-  { label = "Family Alignment Zones", level = 1, serves = ["15.2"], note = "and the other fine settings for OTF" },
-  { label = "All other entries", level = 1, serves = ["8.2", "15.1"], note = "names, embedding, underline, superscript, Windows and tables; each with one sentence" },
-  { label = "Glyph Order", level = 1, serves = ["10.2.6"], when = "later" },
-  { label = "Glyph Data", level = 1, serves = ["10.3.3"], when = "later" },
-  { label = "Variation Sequences", level = 1, serves = ["7.2.11"], when = "later" },
-  { label = "Math Values", level = 1, serves = ["7.2.13"], when = "later" },
-  { label = "Baselines", level = 1, serves = ["7.2.15"], when = "later" },
+  { label = "Color Palettes", serves = ["16.1.1"] },
+  { label = "Virtual Master", serves = ["9.1.1"] },
+  { label = "Disable Automatic Alignment", serves = ["5.1.4"] },
+  { label = "Propagate Anchors", serves = ["5.1.3"] },
+  { label = "Fit Curve Panel Settings", serves = ["1.2.6"] },
+  { label = "Get Hints From Master", serves = ["15.3"] },
+  { label = "Family Alignment Zones", serves = ["15.2"], note = "and the other fine settings for OTF" },
+  { label = "All other entries", serves = ["8.2", "15.1"], note = "names, embedding, underline, superscript, Windows and tables" },
+  { label = "Glyph Order", serves = ["10.2.6"], when = "later" },
+  { label = "Glyph Data", serves = ["10.3.3"], when = "later" },
+  { label = "Variation Sequences", serves = ["7.2.11"], when = "later" },
+  { label = "Math Values", serves = ["7.2.13"], when = "later" },
+  { label = "Baselines", serves = ["7.2.15"], when = "later" },
 ]
 
 [[group.f]]

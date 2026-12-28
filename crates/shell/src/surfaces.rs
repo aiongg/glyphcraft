@@ -26,6 +26,8 @@ use crate::undo::Steps;
 /// The size a window opens with.
 const WINDOW: egui::Vec2 = vec2(860.0, 600.0);
 const WINDOW_LEAST: egui::Vec2 = vec2(480.0, 320.0);
+/// Font Info has a menu of pages beside its content.
+const WINDOW_INFO: egui::Vec2 = vec2(980.0, 600.0);
 /// The window Kerning Groups has a list and a grid side by side, and opens larger.
 const WINDOW_GROUPS: egui::Vec2 = vec2(980.0, 640.0);
 const PAGES: f32 = 130.0;
@@ -213,7 +215,11 @@ fn undo_unfocused(ui: &Ui, cx: &Cx<'_>) {
 /// `true` when it was closed.
 fn window(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
     let Split { window, registry, cx, .. } = part;
-    let size = if surface.id == "22.2.14" { WINDOW_GROUPS } else { WINDOW };
+    let size = match surface.id {
+        "22.1" => WINDOW_INFO,
+        "22.2.14" => WINDOW_GROUPS,
+        _ => WINDOW,
+    };
     let shown = ViewportWindow::new(surface.name)
         .kind(ViewportWindowKind::App)
         .overlay(move |overlay| overlay.size(size).min_size(WINDOW_LEAST))

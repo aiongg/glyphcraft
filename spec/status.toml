@@ -365,11 +365,13 @@
 "21.2.18" = { window = "mostly", missing = "Larger: several problems cannot be chosen at once" }
 "21.2.19" = { window = "complete" }
 "21.2.20" = { window = "complete" }
-"22.1.1" = { window = "mostly", missing = "Larger: TTFStems and TTFZones show only their raw value. No arrow key steps" }
+"22.1.1" = { window = "complete" }
 "22.1.2" = { window = "complete" }
 "22.1.3" = { window = "partial", missing = "No Static Fonts and Variable Font for each style, no name particles, no character list" }
 "22.1.4" = { window = "mostly", missing = "No search over the list, no tag of your own" }
 "22.1.5" = { window = "complete" }
+"22.1.6" = { window = "complete" }
+"22.1.7" = { window = "mostly", missing = "TTFStems and TTFZones show only their raw value" }
 "22.2.1" = { window = "mostly", missing = "Larger: no Color or icon-name choices. No report after problems" }
 "22.2.2" = { window = "mostly", missing = "Larger: no pages AI Agents or Updates" }
 "22.2.3" = { window = "mostly", missing = "Larger: no Check Family Name Online" }
