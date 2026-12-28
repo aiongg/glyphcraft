@@ -167,7 +167,10 @@ impl Parameters {
                 for (word, row) in &rows {
                     // Four numbers need their words; two are a position and a thickness, which the letters show.
                     if rows.len() > 2 {
-                        ui.label(egui::RichText::new(*word).size(size::SMALL).color(Look::of(ui).quiet));
+                        let font = egui::FontId::proportional(size::WORDS);
+                        let wide = ui.painter().layout_no_wrap((*word).to_owned(), font, Look::of(ui).text).size().x.ceil();
+                        let (place, _) = ui.allocate_exact_size(vec2(wide, size::CONTROL), Sense::hover());
+                        words(ui, place, word, Look::of(ui).text);
                     }
                     let field = format!("{name} {word}");
                     if let Some(number) = Num::new(&field, row.value().and_then(as_number).unwrap_or(0.0))

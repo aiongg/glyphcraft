@@ -49,7 +49,13 @@ impl FindHere {
             if *query != before {
                 *chosen = 0;
             }
-            let fit = found(choices, query);
+            let mut fit = found(choices, query);
+            // Where a name has what was typed, those found only by their other words or their description are left out.
+            let typed = query.trim().to_lowercase();
+            let named = |choice: &&Choice| choice.name.to_lowercase().contains(&typed);
+            if fit.iter().any(named) {
+                fit.retain(named);
+            }
             let mut moved = false;
             if fresh(ui) {
                 let (down, up) = ui.input(|input| (input.key_pressed(Key::ArrowDown), input.key_pressed(Key::ArrowUp)));
