@@ -88,6 +88,8 @@ icon_set![
     "from-parts",
     "from-right",
     "globe",
+    "glyphs-all",
+    "glyphs-selected",
     "gone",
     "grid-snap",
     "grip",

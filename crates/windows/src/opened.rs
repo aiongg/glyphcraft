@@ -1,7 +1,19 @@
 //! A click on a problem opens its glyph, always in the same tab.
 
 use glyphcraft_kit::Cx;
-use glyphcraft_kit::state::{Front, Place, TabId};
+use glyphcraft_kit::state::{Drawing, Front, Place, TabId};
+
+/// Where in the font a glyph is opened, and what is selected in it.
+#[derive(Clone, Debug, Default)]
+pub struct Spotted {
+    pub glyph: String,
+    /// The master, by its id; without one the line keeps the one it has.
+    pub master: Option<String>,
+    /// The layer, when it is not that of the master.
+    pub layer: Option<String>,
+    pub nodes: Vec<(usize, usize)>,
+    pub shapes: Vec<usize>,
+}
 
 /// The tab this window's clicks go to.
 #[derive(Clone, Default)]
@@ -9,7 +21,25 @@ pub struct Opened(std::rc::Rc<std::cell::Cell<Option<TabId>>>);
 
 impl Opened {
     pub fn glyph(&self, cx: &Cx<'_>, name: &str) {
-        let (kept, name) = (self.0.clone(), name.to_owned());
+        self.open(cx, name.to_owned(), |_| {});
+    }
+
+    /// Opens the glyph in its master with the faulty nodes selected.
+    pub fn spot(&self, cx: &Cx<'_>, spot: Spotted) {
+        let Spotted { glyph, master, layer, nodes, shapes } = spot;
+        self.open(cx, glyph, move |tab| {
+            if let Some(master) = &master {
+                tab.set_line_master(master);
+            }
+            tab.open_drawing(Drawing { layer, background: false });
+            tab.selection = Default::default();
+            tab.selection.points.extend(nodes);
+            tab.selection.shapes.extend(shapes);
+        });
+    }
+
+    fn open(&self, cx: &Cx<'_>, name: String, then: impl FnOnce(&mut glyphcraft_kit::state::Tab) + 'static) {
+        let kept = self.0.clone();
         cx.desk(move |desk, stand| {
             let tab = kept.get().filter(|id| desk.tab(*id).is_some()).or_else(|| desk.open(std::slice::from_ref(&name)));
             let Some(id) = tab else { return };
@@ -18,6 +48,7 @@ impl Opened {
             }
             if let Some(tab) = desk.tab_mut(id) {
                 tab.open_at(Place::default());
+                then(tab);
             }
             kept.set(Some(id));
             stand.front = Front::Tab(id);

@@ -6,7 +6,6 @@ mod checks;
 mod compare;
 mod export;
 mod extensions;
-mod fold;
 mod opened;
 mod project;
 mod proof;

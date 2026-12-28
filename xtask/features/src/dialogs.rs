@@ -21,11 +21,9 @@ const NOT_CONVERTED: &[&str] = &[
     "app/version.rs",
     "glyphs/same_change/mod.rs",
     "shapes/assign.rs",
-    "shapes/at_export.rs",
     "shapes/reorder.rs",
     "shapes/size.rs",
     "spacing/groups/mod.rs",
-    "spacing/groups/panes.rs",
     "spacing/other_form/mod.rs",
     "spacing/sample_text.rs",
 ];

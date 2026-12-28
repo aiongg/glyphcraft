@@ -80,7 +80,7 @@ pub(super) const CHECKS: &[CheckSpec] = &[
     },
     CheckSpec {
         id: "check.kerning.missingGlyphReference",
-        label: "Kerning names a missing glyph",
+        label: "Kerning with missing glyphs",
         description: "A kerning pair names a glyph that is not in the font, or a kerning group that no glyph belongs to on the side facing the pair.",
         severity: Warn,
         profile: Universal,
