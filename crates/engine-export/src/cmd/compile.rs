@@ -786,6 +786,11 @@ pub(super) fn picked_settings(p: &Params, font: &Font) -> Result<Vec<Option<usiz
 }
 
 fn export_variable(s: &mut Session, p: &Value) -> Result<Value> {
+    variable_fonts(s, p, None)
+}
+
+/// `file.exportVariable`; `together` as in [`super::compile_export::static_fonts`].
+pub(super) fn variable_fonts(s: &mut Session, p: &Value, mut together: Option<&mut super::export_fonts::Together>) -> Result<Value> {
     use glyphcraft_compile::var::{self, VarFlavour, VariableOptions};
     let p = Params::new("file.exportVariable", p)?;
     let dest = Dest::read(&p)?;
@@ -849,8 +854,13 @@ fn export_variable(s: &mut Session, p: &Value) -> Result<Value> {
         &dest,
     )?;
     let install = super::test_install::request(s, &p, &containers)?;
+    let installs = install.is_some() || together.as_ref().is_some_and(|together| together.installs);
     let mut to_install = Vec::new();
-    let mut sink = Sink::new(&dest, true, outside)?;
+    let mut own_sink = None;
+    let sink = match together.as_mut() {
+        Some(together) => &mut together.sink,
+        None => own_sink.insert(Sink::new(&dest, true, outside)?),
+    };
     let mut fonts = Vec::with_capacity(picked.len());
     let mut skipped = Vec::new();
     let mut folds = crate::astray::Folds::default();
@@ -868,7 +878,7 @@ fn export_variable(s: &mut Session, p: &Value) -> Result<Value> {
         let named = var::names::variable_names(&linked, setting).map_err(|e| super::export_check::refusal(&subjects, Some(e.into())))?;
         let mut stem = named.file_stem;
         let names = containers.iter().map(|c| format!("{stem}.{}", c.extension(file_flavour)));
-        let folder = match variable_folder(&linked, setting, &dest, &sink, names) {
+        let folder = match variable_folder(&linked, setting, &dest, sink, names) {
             Ok(folder) => folder,
             Err(reason) => {
                 skipped.push(skip_variable(&label, &reason));
@@ -905,7 +915,7 @@ fn export_variable(s: &mut Session, p: &Value) -> Result<Value> {
             files.push(sink.put_placed(name, container, data, &mut warnings)?);
         }
         let Some((compiled, notes)) = built.finish() else { continue };
-        if install.is_some() {
+        if installs {
             to_install.extend(files.iter().filter(|f| f.container == Container::Plain).map(|f| super::test_install::Built {
                 name: f.name.clone(),
                 path: f.path.clone(),
@@ -919,7 +929,7 @@ fn export_variable(s: &mut Session, p: &Value) -> Result<Value> {
                 if let Value::Object(m) = &mut v {
                     match (&file.path, &file.data) {
                         (Some(path), _) => m.insert("path".into(), json!(path.to_string_lossy())),
-                        (None, Some(data)) if install.is_none() => {
+                        (None, Some(data)) if !installs => {
                             m.insert("dataBase64".into(), json!(base64::engine::general_purpose::STANDARD.encode(data)))
                         }
                         _ => None,
@@ -939,12 +949,17 @@ fn export_variable(s: &mut Session, p: &Value) -> Result<Value> {
     }
     folds.before(&mut warnings);
     work::check()?;
-    sink.commit()?;
-    // As file.exportStatic: fonts asked for in memory do not set up the person's next export.
-    if !matches!(dest, Dest::Memory)
-        && let Some(warning) = super::export_settings::remember(s, super::export_settings::Tab::Variable, kept)
-    {
-        warnings.push(warning);
+    if let Some(own) = own_sink {
+        own.commit()?;
+        // As file.exportStatic: fonts asked for in memory do not set up the person's next export.
+        if !matches!(dest, Dest::Memory)
+            && let Some(warning) = super::export_settings::remember(s, super::export_settings::Tab::Variable, kept)
+        {
+            warnings.push(warning);
+        }
+    } else if let Some(together) = together {
+        together.kept.push((super::export_settings::Tab::Variable, kept));
+        together.install.append(&mut to_install);
     }
     let installed = match &install {
         Some(install) => Some(install.finish(to_install, &dest, &mut warnings)?),

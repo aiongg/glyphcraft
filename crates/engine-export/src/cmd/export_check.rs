@@ -33,7 +33,7 @@ use crate::EngineError;
 use crate::params::Params;
 
 /// Most jobs of one document a check looks at.
-const MAX_JOBS: usize = 64;
+pub(super) const MAX_JOBS: usize = 64;
 /// Most jobs of one document looked at to list what else stops an export that failed, which the
 /// person waits for.
 const MAX_REFUSAL_JOBS: usize = 8;
@@ -123,14 +123,18 @@ fn not_all_checked(checked: usize, all: usize) -> String {
 
 /// What a check of one font found besides its problems.
 #[derive(Default)]
-struct Checked {
-    skipped: Vec<Value>,
-    warnings: Vec<String>,
+pub(super) struct Checked {
+    pub skipped: Vec<Value>,
+    pub warnings: Vec<String>,
     /// Which common apps show letters without their color ([`glyphcraft_color::export::ExportPlan::without_color`]).
     without_color: BTreeSet<&'static str>,
     /// How many files a static export would write; of a variable export, how many of the fonts
     /// checked are not skipped.
-    files: usize,
+    pub files: usize,
+    /// The names of the files of a static export, in lower case.
+    pub names: std::collections::HashSet<String>,
+    /// The names of the variable fonts, without extension and with their Export Folder.
+    pub stems: Vec<(Option<usize>, String)>,
 }
 
 impl Subject<'_> {
@@ -147,7 +151,7 @@ impl Subject<'_> {
     }
 
     /// Adds everything that stops this export, of at most `limit` of its jobs.
-    fn check(&self, found: &mut Problems, limit: usize) -> Result<Checked> {
+    pub(super) fn check(&self, found: &mut Problems, limit: usize) -> Result<Checked> {
         glyph_names(self.font, found);
         match &self.build {
             Build::Static { jobs, req } => {
@@ -169,11 +173,18 @@ impl Subject<'_> {
                     report.warnings.push(not_all_checked(jobs.len(), all));
                 }
                 let without_color = jobs.iter().filter_map(|job| glyphcraft_color::export::plan(self.font, &job.target).without_color()).collect();
-                Ok(Checked { skipped: report.skipped, warnings: report.warnings, without_color, files: report.planned })
+                Ok(Checked {
+                    skipped: report.skipped,
+                    warnings: report.warnings,
+                    without_color,
+                    files: report.planned,
+                    names: report.names,
+                    ..Checked::default()
+                })
             }
             Build::Variable { settings, dest } => {
                 let mut warnings = Vec::new();
-                let (mut skipped, mut files) = (Vec::new(), 0usize);
+                let (mut skipped, mut files, mut stems) = (Vec::new(), 0usize, Vec::new());
                 let mut named = std::collections::HashSet::new();
                 let mut folds = crate::astray::Folds::default();
                 let sink = Sink::new(dest, false, self.outside)?;
@@ -189,10 +200,14 @@ impl Subject<'_> {
                     let label = setting.and_then(|i| font.instances.get(i)).map(|i| i.name.as_str());
                     // Names that cannot be made are the compile's to report.
                     let stem = glyphcraft_compile::var::names::variable_names(font, setting).map(|n| n.file_stem).unwrap_or_default();
-                    if let Err(reason) = compile::variable_folder(font, setting, dest, &sink, std::iter::once(format!("{stem}.ttf"))) {
-                        skipped.push(compile::skip_variable(label.unwrap_or("default"), &reason));
-                        continue;
-                    }
+                    let folder = match compile::variable_folder(font, setting, dest, &sink, std::iter::once(format!("{stem}.ttf"))) {
+                        Ok(folder) => folder,
+                        Err(reason) => {
+                            skipped.push(compile::skip_variable(label.unwrap_or("default"), &reason));
+                            continue;
+                        }
+                    };
+                    stems.push((setting, folder.map_or_else(|| stem.clone(), |folder| crate::export_steps::in_folder(&folder, &stem))));
                     files = files.saturating_add(1);
                     warnings.extend(compile::same_file_name(&mut named, format!("{stem}.ttf")));
                     match glyphcraft_compile::var::incompatible_glyphs(font, setting) {
@@ -226,7 +241,7 @@ impl Subject<'_> {
                 let plan = font.default_master().map(|m| glyphcraft_color::export::plan(font, &Target::Master(m.id.clone())));
                 let plan = plan.map(|plan| glyphcraft_color::export::ExportPlan { svg: None, sbix: None, cbdt: None, ..plan });
                 let without_color = plan.ok().and_then(|plan| plan.without_color()).into_iter().collect();
-                Ok(Checked { skipped, warnings, without_color, files })
+                Ok(Checked { skipped, warnings, without_color, files, stems, ..Checked::default() })
             }
         }
     }
@@ -377,7 +392,7 @@ pub(super) fn nothing_written(subjects: &[Subject<'_>], skipped: &[Value]) -> En
 
 /// The warnings for custom parameters without effect in the first [`MAX_JOBS`] of `builds`
 /// (`font.customParameters.effective`).
-fn idle_parameters(doc: &crate::DocState, data: &GlyphData, builds: impl Iterator<Item = information::Build>) -> Result<Vec<String>> {
+pub(super) fn idle_parameters(doc: &crate::DocState, data: &GlyphData, builds: impl Iterator<Item = information::Build>) -> Result<Vec<String>> {
     let builds: Vec<information::Build> = builds.take(MAX_JOBS).collect();
     // The check itself has reported what the linked files say.
     let font = crate::export_steps::linked(&doc.font, doc.path.as_deref(), data, &mut Vec::new())?;
@@ -442,13 +457,18 @@ fn export_check(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let p = Params::new("file.exportCheck", &given)?;
     if p.bool_or("testInstall", false)?
-        && let Ok(user) = super::test_install::folder(s, &p)
+        && let Some(found) = installed_elsewhere(s, &p, doc)?
     {
-        use super::installed_elsewhere::{find, folded};
-        let own = doc.font.instances.iter().map(|i| glyphcraft_fontinfo::warnings::family_of(&doc.font, i));
-        let families = own.chain([doc.font.family_name.as_str()]).map(folded).filter(|name| !name.is_empty()).collect();
-        let found = find(s, user, &families)?;
-        out.insert("installedElsewhere".into(), json!(found.iter().map(|path| path.to_string_lossy()).collect::<Vec<_>>()));
+        out.insert("installedElsewhere".into(), json!(found));
     }
     Ok(Value::Object(out))
+}
+
+/// The installed fonts of the document's families that Test Install did not write; `None` where it has no folder to install into.
+pub(super) fn installed_elsewhere(s: &Session, p: &Params, doc: &crate::DocState) -> Result<Option<Vec<String>>> {
+    use super::installed_elsewhere::{find, folded};
+    let Ok(user) = super::test_install::folder(s, p) else { return Ok(None) };
+    let own = doc.font.instances.iter().map(|i| glyphcraft_fontinfo::warnings::family_of(&doc.font, i));
+    let families = own.chain([doc.font.family_name.as_str()]).map(folded).filter(|name| !name.is_empty()).collect();
+    Ok(Some(find(s, user, &families)?.iter().map(|path| path.to_string_lossy().into_owned()).collect()))
 }

@@ -8,6 +8,8 @@
 //! [`MAX_KEPT_DOCUMENTS`]; an unsaved one keeps them in a session slot keyed by its document id
 //! until it is saved and exported again. A failing export keeps what was there.
 //!
+//! What was chosen in the window Export (`file.keepExportChoices`) is kept beside the two sets as `window`.
+//!
 //! The settings file is untrusted, so every kept set is checked when it is read; one that fails is
 //! reported and not used. It stays in the file as it is, for whoever wrote it: an export writes the set of its own
 //! document and tab, and no other.
@@ -26,6 +28,11 @@ pub const MAX_KEPT_DOCUMENTS: usize = 64;
 const MAX_SESSION_DOCUMENTS: usize = 256;
 /// Longest kept path, in bytes.
 pub const MAX_PATH_BYTES: usize = 4096;
+/// Most names one choice of the window lists, and the longest of them, in bytes.
+const MAX_CHOSEN_NAMES: usize = 4096;
+const MAX_NAME_BYTES: usize = 1024;
+/// Where a document's entry holds the choices of the window.
+const WINDOW: &str = "window";
 
 /// The tabs of the Export dialog whose settings are kept.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,6 +79,7 @@ impl Tab {
 struct Kept {
     otf: Option<Map<String, Value>>,
     variable: Option<Map<String, Value>>,
+    window: Option<Map<String, Value>>,
 }
 
 impl Kept {
@@ -126,6 +134,65 @@ fn check_set(tab: Tab, set: &Map<String, Value>) -> std::result::Result<Map<Stri
     Ok(out)
 }
 
+/// What a choice of the window Export can be.
+enum Choice {
+    Switch,
+    Names,
+    Pixels,
+    One(&'static [&'static str]),
+    Some(&'static [&'static str]),
+    Folder,
+}
+
+const CHOICES: &[(&str, Choice)] = &[
+    ("static", Choice::Switch),
+    ("variable", Choice::Switch),
+    ("color", Choice::Switch),
+    ("removeOverlap", Choice::Switch),
+    ("autohint", Choice::Switch),
+    ("webPage", Choice::Switch),
+    ("nameList", Choice::Switch),
+    ("collection", Choice::Switch),
+    ("selected", Choice::Switch),
+    ("leftOut", Choice::Names),
+    ("variableOut", Choice::Names),
+    ("formats", Choice::Some(&["otf", "ttf", "woff2", "woff"])),
+    ("variableFormats", Choice::Some(&["ttf", "woff2", "woff"])),
+    ("curves", Choice::One(&["truetype", "cff2"])),
+    ("picture", Choice::One(&["svg", "pdf", "png"])),
+    ("metrics", Choice::One(&["metrics", "afm"])),
+    ("pixels", Choice::Pixels),
+    ("folder", Choice::Folder),
+];
+
+impl Choice {
+    fn takes(&self, value: &Value) -> bool {
+        let words = |known: &dyn Fn(&str) -> bool, most: usize| {
+            value.as_array().is_some_and(|items| items.len() <= most && items.iter().all(|item| item.as_str().is_some_and(known)))
+        };
+        match self {
+            Choice::Switch => value.is_boolean(),
+            Choice::Names => words(&|name| name.len() <= MAX_NAME_BYTES, MAX_CHOSEN_NAMES),
+            Choice::Pixels => value.as_f64().is_some_and(|pixels| (1.0..=16384.0).contains(&pixels)),
+            Choice::One(known) => value.as_str().is_some_and(|word| known.contains(&word)),
+            Choice::Some(known) => words(&|word| known.contains(&word), known.len()),
+            Choice::Folder => value.as_str().is_some_and(|folder| folder.len() <= MAX_PATH_BYTES && !folder.contains('\0')),
+        }
+    }
+}
+
+/// The choices of the window Export, every key checked, or why they cannot be used.
+pub(super) fn check_choices(set: &Map<String, Value>) -> std::result::Result<Map<String, Value>, String> {
+    for (key, value) in set {
+        let key = key.chars().take(64).collect::<String>();
+        let (_, choice) = CHOICES.iter().find(|(name, _)| *name == key).ok_or_else(|| format!("`{key}` is not a choice of the window Export"))?;
+        if !choice.takes(value) {
+            return Err(format!("`{key}` holds a value the window Export does not take"));
+        }
+    }
+    Ok(set.clone())
+}
+
 /// The entries in the user settings as they are written there, newest first.
 fn entries(s: &Session) -> std::result::Result<Vec<Value>, String> {
     match s.settings().reserved::<Value>(Reserved::ExportSettings) {
@@ -169,6 +236,13 @@ fn stored(s: &Session) -> (Vec<(String, Kept)>, Vec<String>) {
                     Err(e) => problems.push(unusable(i, &e)),
                 }
             }
+            match item.get(WINDOW).filter(|set| !set.is_null()).map(|set| set.as_object().ok_or("its choices are not an object".to_string())) {
+                None => {}
+                Some(set) => match set.and_then(check_choices) {
+                    Ok(set) => kept.window = Some(set),
+                    Err(e) => problems.push(unusable(i, &e)),
+                },
+            }
             Ok((path.to_string(), kept))
         })();
         match checked {
@@ -197,6 +271,11 @@ fn kept_for(s: &Session, doc: &DocState) -> Kept {
         if set.get("destination").and_then(Value::as_str).is_some_and(|folder| !crate::file_access::may_tell(std::path::Path::new(folder))) {
             set.remove("destination");
         }
+    }
+    if let Some(set) = &mut kept.window
+        && set.get("folder").and_then(Value::as_str).is_some_and(|folder| !crate::file_access::may_tell(std::path::Path::new(folder)))
+    {
+        set.remove("folder");
     }
     kept
 }
@@ -262,15 +341,25 @@ pub(super) fn ran_with(
 /// Keeps `set` as the active document's `tab` settings, after its export succeeded. A destination
 /// it leaves out stays as kept. Returns a warning when the user settings refuse the value.
 pub(super) fn remember(s: &mut Session, tab: Tab, mut set: Map<String, Value>) -> Option<String> {
-    let doc = s.doc().ok()?;
-    let (id, path) = (doc.id, path_key(doc));
     // What is kept goes on being kept, also what a confined request is not told.
-    let before = kept_as_is(s, doc);
+    let before = kept_as_is(s, s.doc().ok()?);
     if !set.contains_key("destination")
         && let Some(folder) = before.tab(tab).and_then(|b| b.get("destination"))
     {
         set.insert("destination".into(), folder.clone());
     }
+    put(s, tab.id(), set, |kept| kept.tab_mut(tab))
+}
+
+/// Keeps the [`check_choices`] of the window Export for the active document, as [`remember`] keeps a tab's settings.
+pub(super) fn remember_choices(s: &mut Session, choices: Map<String, Value>) -> Option<String> {
+    put(s, WINDOW, choices, |kept| &mut kept.window)
+}
+
+/// Puts `set` under `key` of what is kept for the active document, where `place` has it once it is read.
+fn put(s: &mut Session, key: &str, set: Map<String, Value>, place: impl Fn(&mut Kept) -> &mut Option<Map<String, Value>>) -> Option<String> {
+    let doc = s.doc().ok()?;
+    let (id, path, before) = (doc.id, path_key(doc), kept_as_is(s, doc));
     match path {
         Some(path) => {
             let mut items = match entries(s) {
@@ -293,10 +382,13 @@ pub(super) fn remember(s: &mut Session, tab: Tab, mut set: Map<String, Value>) -
                             entry.insert(tab.id().into(), json!(kept));
                         }
                     }
+                    if let Some(kept) = &before.window {
+                        entry.insert(WINDOW.into(), json!(kept));
+                    }
                     entry
                 }
             };
-            entry.insert(tab.id().into(), Value::Object(set));
+            entry.insert(key.into(), Value::Object(set));
             items.insert(0, Value::Object(entry));
             items.truncate(MAX_KEPT_DOCUMENTS);
             match s.settings_mut().set_reserved(Reserved::ExportSettings, &items) {
@@ -310,7 +402,7 @@ pub(super) fn remember(s: &mut Session, tab: Tab, mut set: Map<String, Value>) -
         None => {
             let slot = s.slot_mut::<SessionKept>();
             let mut kept = slot.0.iter().position(|(d, _)| *d == id).map(|i| slot.0.remove(i).1).unwrap_or_default();
-            *kept.tab_mut(tab) = Some(set);
+            *place(&mut kept) = Some(set);
             slot.0.push((id, kept));
             if slot.0.len() > MAX_SESSION_DOCUMENTS {
                 slot.0.remove(0);
@@ -326,7 +418,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Export Settings",
         [],
         None,
-        "{document?: title, path or reference (default: the active document), tab?: \"otf\"|\"variable\"} the Export dialog's settings kept from the document's last successful export to a file or folder on each tab (file.exportStatic for otf, file.exportVariable for variable), in the dialog's field keys: otf {outlines, containers, removeOverlap, autohint, cbdt, destination?, useDestination}, variable {outlines, containers, autohint, destination?, useDestination}; null for a tab never exported from. A saved document's settings are kept in the user settings by its path (at most 64 documents, newest first), an unsaved one's for the session. problems lists kept settings that cannot be read, which are not used and stay in the user settings → {document, otf, variable, problems} | {document, tab, settings, problems}",
+        "{document?: title, path or reference (default: the active document), tab?: \"otf\"|\"variable\"} the Export dialog's settings kept from the document's last successful export to a file or folder on each tab (file.exportStatic for otf, file.exportVariable for variable), in the dialog's field keys: otf {outlines, containers, removeOverlap, autohint, cbdt, destination?, useDestination}, variable {outlines, containers, autohint, destination?, useDestination}; null for a tab never exported from; window: what was chosen in the window Export (file.keepExportChoices), or null. A saved document's settings are kept in the user settings by its path (at most 64 documents, newest first), an unsaved one's for the session. problems lists kept settings that cannot be read, which are not used and stay in the user settings → {document, otf, variable, window, problems} | {document, tab, settings, problems}",
         has_doc,
         export_settings
     )]
@@ -338,7 +430,7 @@ fn export_settings(s: &mut Session, v: &Value) -> Result<Value> {
     let kept = kept_for(s, doc);
     let problems = stored(s).1;
     match p.opt_str("tab")? {
-        None => Ok(json!({ "document": doc.title, "otf": kept.otf, "variable": kept.variable, "problems": problems })),
+        None => Ok(json!({ "document": doc.title, "otf": kept.otf, "variable": kept.variable, "window": kept.window, "problems": problems })),
         Some(id) => {
             let tab = Tab::parse(id).ok_or_else(|| p.bad(format!("`tab` is \"otf\" or \"variable\", got \"{id}\"")))?;
             Ok(json!({ "document": doc.title, "tab": tab.id(), "settings": kept.tab(tab), "problems": problems }))
