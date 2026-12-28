@@ -31,7 +31,7 @@ pub struct LayerRow {
     pub others: Vec<(usize, String)>,
     /// Its name; the master's name for a master layer.
     pub name: String,
-    /// `master`, `backup`, or the kind `layers.list` reports.
+    /// `master`, `backup`, `background`, or the kind `layers.list` reports.
     pub kind: String,
     pub master: String,
     pub visible: bool,

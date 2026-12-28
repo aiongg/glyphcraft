@@ -18,6 +18,7 @@ pub mod alternates;
 pub mod attach;
 pub mod axes;
 mod axis_list;
+pub mod backgrounds;
 mod by_master;
 pub mod cid;
 pub mod corner;

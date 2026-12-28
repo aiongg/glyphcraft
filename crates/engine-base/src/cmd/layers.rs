@@ -18,6 +18,8 @@ pub fn kind(l: &Layer) -> &'static str {
         "alternate"
     } else if a.color_palette.is_some() || a.full_color || a.sbix_size.is_some() || a.svg {
         "color"
+    } else if l.is_background_layer() {
+        "background"
     } else if a.is_empty() {
         "backup"
     } else {

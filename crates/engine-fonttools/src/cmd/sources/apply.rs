@@ -565,12 +565,13 @@ fn follow_renames(font: &mut Font, a: &Font, b: &Font, diff: &Diff, renames: &[R
 
 /// Drops the layers and kerning of masters that were removed.
 fn drop_masters(font: &mut Font, removed: &BTreeSet<String>) {
+    let heir = font.masters.iter().find(|m| !removed.contains(&m.id)).map(|m| m.id.clone());
     for i in 0..font.glyphs.len() {
         if !font.glyphs.as_arcs().get(i).is_some_and(|g| g.layers.iter().any(|l| removed.contains(&l.master))) {
             continue;
         }
         if let Some(mut g) = font.glyphs.get_mut_at(i) {
-            g.layers.retain(|l| !removed.contains(&l.master));
+            g.remove_masters(|master| removed.contains(master), heir.as_deref());
         }
     }
     let k = Arc::make_mut(&mut font.kerning);
