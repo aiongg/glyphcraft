@@ -4,11 +4,9 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
-use craft::ui::contract::{Bind, ShowContainer as _};
-use craft::ui::dialog::Dialog;
-use craft::ui::sections::{DialogRole, FooterButton};
 use egui::{Align, FontId, Layout, RichText, ScrollArea, Sense, Ui, vec2};
 use glyphcraft_kit::controls::{button, button_if, check, icon_button, pick, segments, text};
+use glyphcraft_kit::dialog::{Button, Dialog, Given};
 use glyphcraft_kit::menu::{context_menu, menu_row};
 use glyphcraft_kit::message::{Tone, strip};
 use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, Value, gap, icons, json, plain, size};
@@ -500,10 +498,8 @@ impl Checks {
     /// 23.6.1 Repair.
     fn ask_repair(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let Some(plan) = self.state.borrow().plan.clone() else { return };
-        let buttons = vec![FooterButton::new("Cancel", DialogRole::Cancel), FooterButton::new("Repair", DialogRole::Accept)];
-        let mut open = true;
-        let shown = Dialog::new("Repair".to_owned()).opened(Bind::bound(&mut open)).buttons(buttons).show(ui, |ui, _| {
-            ui.set_width(420.0);
+        let buttons = vec![Button::cancel(), Button::action("Repair")];
+        let given = cx.dialog(ui, &Dialog::new("repair", "Repair", 420.0, buttons), |ui| {
             let look = Look::of(ui);
             ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
                 for (what, on) in &plan.steps {
@@ -523,11 +519,11 @@ impl Checks {
             }
             quiet(ui, "One Undo takes all of it back.");
         });
-        if shown.picked.is_none() && shown.closed.is_none() {
+        if given == Given::Nothing {
             return;
         }
         self.state.borrow_mut().plan = None;
-        if shown.picked != Some(1) {
+        if given != Given::Button(1) {
             return;
         }
         self.work(cx, "audit.fix", plan.asked);
@@ -537,10 +533,8 @@ impl Checks {
     /// 23.6.2 Ignore.
     fn ask_ignore(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let Some(ignoring) = self.ignoring.as_mut() else { return };
-        let buttons = vec![FooterButton::new("Cancel", DialogRole::Cancel), FooterButton::new("Ignore", DialogRole::Accept)];
-        let mut open = true;
-        let shown = Dialog::new("Ignore".to_owned()).opened(Bind::bound(&mut open)).buttons(buttons).show(ui, |ui, _| {
-            ui.set_width(360.0);
+        let buttons = vec![Button::cancel(), Button::action("Ignore")];
+        let given = cx.dialog(ui, &Dialog::new("ignore", "Ignore", 360.0, buttons), |ui| {
             let on = ignoring.glyph.as_deref().unwrap_or("the whole font");
             ui.add(egui::Label::new(format!("{}, in {on}", ignoring.label)).wrap());
             form::row(ui, "Reason", |ui| {
@@ -549,11 +543,11 @@ impl Checks {
                 }
             });
         });
-        if shown.picked.is_none() && shown.closed.is_none() {
+        if given == Given::Nothing {
             return;
         }
         let Some(ignoring) = self.ignoring.take() else { return };
-        if shown.picked != Some(1) {
+        if given != Given::Button(1) {
             return;
         }
         let mut asked = json!({ "check": ignoring.check });

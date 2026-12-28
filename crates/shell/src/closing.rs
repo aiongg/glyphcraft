@@ -1,13 +1,16 @@
-//! 23.5.7 Unsaved changes, and 23.5.9 Revert: what is asked before work is lost. One question for each font, in craft's
-//! own dialog. The answers are followed only when the last one is given, so Cancel keeps every font as it is.
+//! 23.5.7 Unsaved changes, and 23.5.9 Revert: what is asked before work is lost. One question for each font. The answers are followed only when the last one is given, so Cancel keeps every font as it is.
 
+use craft::keymap::{Chord, Key, Mods};
 use craft::quit::{CloseAnswer, CloseGuard, CloseScope, GuardStep};
-use craft::ui::dialog::UnsavedChangesDialog;
-use egui::{Ui, ViewportCommand, ViewportId};
+use craft::ui::runtime::keys;
+use egui::{Id, Ui, ViewportCommand, ViewportId};
+use glyphcraft_kit::controls;
+use glyphcraft_kit::dialog::{Button, Dialog, Given, QUESTION, Role};
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::json;
 
 use crate::app::App;
+use crate::asking::{dialog, paragraph};
 use crate::files::Whose;
 
 /// What happens once every question is answered.
@@ -27,6 +30,8 @@ pub struct Closing {
     window: u64,
     /// Why the last save failed.
     reason: Option<String>,
+    /// The answer counts for all fonts that are left.
+    for_all: bool,
     /// A font is being saved; a file window or a question about it may be open.
     saving: bool,
 }
@@ -57,7 +62,8 @@ impl App {
         let fonts = self.session.documents().iter().filter(|doc| doc.modified() && only.is_none_or(|only| only == doc.id));
         let modified: Vec<u64> = fonts.map(|doc| doc.id).collect();
         let step = modified.first().map_or(GuardStep::Finished, |id| GuardStep::Ask(*id));
-        self.closing = Some(Closing { guard: CloseGuard::new(scope, modified), then, window: self.window.id, reason: None, saving: false });
+        self.closing =
+            Some(Closing { guard: CloseGuard::new(scope, modified), then, window: self.window.id, reason: None, for_all: false, saving: false });
         self.follow(step);
     }
 
@@ -179,17 +185,42 @@ impl App {
 pub fn show(ui: &mut Ui, app: &mut App) {
     let Some(name) = app.asked_about() else { return };
     let Some(closing) = app.closing.as_mut().filter(|closing| closing.window == app.window.id) else { return };
-    let mut dialog = UnsavedChangesDialog::new(closing.guard.scope(), name).remaining(closing.guard.remaining());
-    if closing.guard.scope() == CloseScope::Revert {
-        dialog = dialog.title("Revert");
-    }
-    if let Some(reason) = &closing.reason {
-        dialog = dialog.reason(reason.clone());
-    }
-    let Some(given) = dialog.show(ui).answer else { return };
-    let step = match given.answer {
-        answer if given.apply_to_all && answer != CloseAnswer::Cancel => closing.guard.answer_all(answer),
-        answer => closing.guard.answer(answer),
+    let reverts = closing.guard.scope() == CloseScope::Revert;
+    let left = if reverts { 1 } else { closing.guard.remaining() };
+    let (asked, answers): (Dialog, &[CloseAnswer]) = if reverts {
+        let buttons = vec![Button::new("Revert", Role::Loses), Button::action("Cancel")];
+        let title = format!("Revert “{name}” to the last save?");
+        (Dialog::question("revert", title, QUESTION, buttons), &[CloseAnswer::DontSave, CloseAnswer::Cancel])
+    } else {
+        let buttons = vec![Button::new("Don’t Save", Role::Loses), Button::cancel(), Button::action("Save")];
+        let title = format!("Save “{name}”?");
+        (Dialog::question("unsaved", title, QUESTION, buttons), &[CloseAnswer::DontSave, CloseAnswer::Cancel, CloseAnswer::Save])
     };
+    let (reason, for_all) = (closing.reason.as_deref(), &mut closing.for_all);
+    let given = dialog(ui, &asked, |ui| {
+        if let Some(reason) = reason {
+            paragraph(ui, reason);
+        }
+        if left > 1
+            && let Some(on) = controls::check(ui, &format!("The same for all {left} fonts"), *for_all)
+        {
+            *for_all = on;
+        }
+    });
+    let answer = match given {
+        Given::Button(at) => answers.get(at).copied(),
+        Given::Closed => Some(CloseAnswer::Cancel),
+        Given::Nothing => Some(CloseAnswer::DontSave).filter(|_| !reverts && dont_save(ui)),
+    };
+    let Some(answer) = answer else { return };
+    let step =
+        if closing.for_all && left > 1 && answer != CloseAnswer::Cancel { closing.guard.answer_all(answer) } else { closing.guard.answer(answer) };
     app.follow(step);
+}
+
+/// Whether ⌘D was pressed, the key of *Don’t Save* in every app of a Mac.
+fn dont_save(ui: &Ui) -> bool {
+    let (owner, key) = (Id::unique("don't save"), Chord::new(Mods::CMD, Key::D));
+    keys::capture(ui.ctx(), owner, key);
+    keys::take_claimed(ui.ctx(), owner, key)
 }

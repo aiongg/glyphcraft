@@ -1,13 +1,13 @@
 //! 23.7.2 Report Crash: after Recover Work at the next start. The report is shown and can be copied, and the page where a
 //! person writes about a fault can be opened. The app sends nothing, and the address of that page holds nothing of the report.
 
-use craft::ui::sections::{DialogRole, FooterButton};
 use egui::{Context, Label, OpenUrl, RichText, ScrollArea, Ui};
+use glyphcraft_kit::dialog::{Button, Dialog, Given, Role};
 use glyphcraft_kit::engine::crash::{self, Report};
 use glyphcraft_kit::{Look, gap, size};
 
 use crate::app::App;
-use crate::asking::{Given, dialog, paragraph};
+use crate::asking::{WIDTH, dialog, paragraph};
 
 /// The most of a report that is shown and copied, in characters.
 const MOST: usize = 3000;
@@ -53,8 +53,8 @@ pub fn show(ui: &mut Ui, app: &mut App) {
     };
     let text = words(&report);
     let copied = app.services.copied;
-    let buttons = ["Delete Report", "Copy Report", "Open Issue Page"].map(|label| FooterButton::new(label, DialogRole::Other)).to_vec();
-    let given = dialog(ui, "Report Crash", buttons, |ui| {
+    let buttons = ["Delete Report", "Copy Report", "Open Issue Page"].map(|label| Button::new(label, Role::Other)).to_vec();
+    let given = dialog(ui, &Dialog::new("crash", "Report Crash", WIDTH, buttons), |ui| {
         paragraph(ui, "The app had a fault the last time it ran. This is the report:");
         ui.add_space(gap::S);
         ScrollArea::vertical().id_salt("report").max_height(HIGH).auto_shrink([false, true]).show(ui, |ui| {

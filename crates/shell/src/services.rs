@@ -7,15 +7,15 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use craft::ui::runtime::env::{AgeStyle, Env};
-use craft::ui::sections::{DialogRole, FooterButton};
 use egui::{Context, Ui};
 use glyphcraft_host::services::{Host, Notice, Options};
 use glyphcraft_kit::controls::check;
+use glyphcraft_kit::dialog::{Button, Dialog, Given, QUESTION, Role};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::{Value, json, plain};
 
 use crate::app::App;
-use crate::asking::{Given, dialog, list, paragraph, text};
+use crate::asking::{WIDTH, dialog, list, paragraph, text};
 use crate::watch::{EVERY, Watch};
 
 /// Most letters named in a question.
@@ -230,10 +230,9 @@ fn recover(ui: &mut Ui, app: &mut App) {
     let env = Env::of(ui);
     let copies = &mut app.services.recover;
     let ready = copies.iter().any(|copy| copy.ticked);
-    let buttons =
-        vec![FooterButton::new("Discard", DialogRole::Other).enabled(ready), FooterButton::new("Recover", DialogRole::Accept).enabled(ready)];
+    let buttons = vec![Button::new("Discard", Role::Other).ready(ready), Button::action("Recover").ready(ready)];
     let several = copies.len() > 1;
-    let given = dialog(ui, "Recover Work", buttons, |ui| {
+    let given = dialog(ui, &Dialog::new("recover", "Recover Work", WIDTH, buttons), |ui| {
         paragraph(ui, "The app ended before these changes were saved:");
         for copy in copies.iter_mut() {
             let words = format!("{}  ·  {}", copy.title, env.relative_age(copy.age, AgeStyle::Long));
@@ -264,13 +263,13 @@ fn changed(ui: &mut Ui, app: &mut App) {
     let Some(changed) = &app.services.changed else { return };
     let (font, both, what) = (changed.font, changed.both, changed.what.clone());
     let Some((name, modified)) = app.doc_of(font).map(|doc| (doc.shown_name(), doc.modified())) else { return };
-    let mut buttons = vec![FooterButton::new("Reload", DialogRole::Other), FooterButton::new("Keep Mine", DialogRole::Accept)];
+    let mut buttons = vec![Button::new("Reload", Role::Loses), Button::action("Keep Mine")];
     let both = both && modified;
     if both {
-        buttons.push(FooterButton::new("Take Both", DialogRole::Other));
+        buttons.push(Button::new("Take Both", Role::Other));
     }
-    let given = dialog(ui, "File Changed Outside", buttons, |ui| {
-        paragraph(ui, &format!("Another app changed the file of “{name}”:"));
+    let asked = Dialog::question("changedOutside", format!("“{name}” has changed on disk"), QUESTION, buttons);
+    let given = dialog(ui, &asked, |ui| {
         paragraph(ui, &what);
         if modified {
             paragraph(ui, "Reloading loses your unsaved changes.");

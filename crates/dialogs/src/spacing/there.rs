@@ -1,6 +1,6 @@
 //! 23.3.8 Pairs already there: one question for all pasted pairs that the master has with other values.
 
-use egui::{Align2, FontId, Label, RichText, Sense, vec2};
+use egui::{Align2, FontId, Sense, vec2};
 use glyphcraft_kit::controls::words_in;
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::{Cx, Look, Part, Room, Ui, Value, gap, json, plain, size};
@@ -60,6 +60,16 @@ fn found(session: &mut Session, params: &Value) -> Result<Found, String> {
 }
 
 impl Part for There {
+    fn title(&mut self, cx: &Cx<'_>) -> Option<String> {
+        let worked = self.worked.last(cx)?;
+        let (found, doc) = (worked.as_ref().as_ref().ok()?, cx.doc()?);
+        let pairs = if found.count == 1 { "1 pair".to_owned() } else { format!("{} pairs", found.count) };
+        Some(match master_name(doc, &found.master) {
+            "" => format!("Replace {pairs}?"),
+            master => format!("Replace {pairs} in {master}?"),
+        })
+    }
+
     fn room(&self) -> Room {
         Room::Size([520.0, 420.0])
     }
@@ -77,16 +87,6 @@ impl Part for There {
             }
         };
         let look = Look::of(ui);
-        let place = match master_name(doc, &found.master) {
-            "" => "here".to_owned(),
-            name => format!("in {name}"),
-        };
-        let head = match found.count {
-            1 => format!("This pair has another value {place}:"),
-            count => format!("These {count} pairs have other values {place}:"),
-        };
-        ui.add(Label::new(RichText::new(head).color(look.text)).wrap());
-        ui.add_space(gap::S);
         ui.spacing_mut().item_spacing.y = 0.0;
         let more = found.count.saturating_sub(found.rows.len() as u64);
         let foot = if more > 0 { size::CONTROL } else { 0.0 };

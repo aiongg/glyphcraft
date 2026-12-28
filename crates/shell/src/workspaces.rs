@@ -7,15 +7,15 @@ use std::sync::Arc;
 use craft::behavior::dock::{NamedWorkspace, Workspace, WorkspaceChrome, WorkspaceKeeps, WorkspaceSet};
 use craft::ui::contract::{Bind, Props as _, Show as _, Sizing};
 use craft::ui::runtime::focus::FocusRequest;
-use craft::ui::sections::{DialogRole, FooterButton};
 use craft::ui::text::TextField;
 use egui::Ui;
+use glyphcraft_kit::dialog::{Button, Dialog, Given, QUESTION};
 use glyphcraft_kit::list::{self, Kind};
 use glyphcraft_kit::{RowState, controls};
 use serde::{Deserialize, Serialize};
 
 use crate::app::App;
-use crate::asking::{Given, dialog, paragraph};
+use crate::asking::{dialog, paragraph};
 use crate::dock::{self, PAGE, PanelId};
 use crate::rows::BAR_BELOW;
 use crate::window::Window;
@@ -271,8 +271,8 @@ pub fn show(ui: &mut Ui, app: &mut App) {
         Question::New { mut name, mut fresh } => {
             let taken = app.workspaces.set.check_name(&name).map_or(!name.trim().is_empty(), |(_, own)| own.is_some());
             let ready = !taken && !name.trim().is_empty();
-            let buttons = vec![FooterButton::new("Cancel", DialogRole::Cancel), FooterButton::new("Save", DialogRole::Accept).enabled(ready)];
-            let given = dialog(ui, "New Workspace", buttons, |ui| {
+            let buttons = vec![Button::cancel(), Button::action("Save").ready(ready)];
+            let given = dialog(ui, &Dialog::new("newWorkspace", "New Workspace", QUESTION, buttons), |ui| {
                 let field =
                     TextField::new("Name".to_owned(), Bind::bound(&mut name)).sizing(Sizing::FillWidth).limit(MAX_NAME).id_salt("workspace name");
                 let field = if fresh { field.request_focus(FocusRequest::Take) } else { field };
@@ -292,8 +292,8 @@ pub fn show(ui: &mut Ui, app: &mut App) {
         }
         Question::Delete { id } => {
             let name = app.workspaces.name(&id).to_owned();
-            let buttons = vec![FooterButton::new("Cancel", DialogRole::Cancel), FooterButton::new("Delete", DialogRole::Accept)];
-            let given = dialog(ui, "Delete Workspace", buttons, |ui| {
+            let buttons = vec![Button::cancel(), Button::action("Delete")];
+            let given = dialog(ui, &Dialog::new("deleteWorkspace", "Delete Workspace", QUESTION, buttons), |ui| {
                 paragraph(ui, &format!("Delete the workspace “{name}”? Nothing in your fonts changes."));
             });
             match given {
