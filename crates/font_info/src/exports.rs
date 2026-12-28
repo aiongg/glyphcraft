@@ -78,7 +78,7 @@ pub struct Exports {
     pub settings: Asked,
     pub letters: StyleLetters,
     /// The name that is typed in the large box, while it is.
-    pub typed: Option<String>,
+    pub typed: Option<(String, String)>,
     narrow: Narrow,
     colors: Colors,
     regional: Regional,
@@ -152,7 +152,6 @@ impl Exports {
         // After the page: a field that is still open belongs to the exports it was opened for.
         if let Some(chosen) = then {
             self.chosen = chosen.iter().filter_map(|at| Some(font.instances.get(*at)?.style_id)).collect();
-            self.typed = None;
         }
     }
 
@@ -305,7 +304,7 @@ impl Exports {
     }
 
     /// The large box with a name, which is drawn by `draw` and typed into after a click. Gives what was entered.
-    pub fn name_box(&mut self, ui: &mut Ui, name: &str, text: &str, width: f32, draw: &dyn Fn(&Ui, Rect)) -> Option<String> {
+    pub fn name_box(&mut self, ui: &mut Ui, of: &Value, name: &str, text: &str, width: f32, draw: &dyn Fn(&Ui, Rect)) -> Option<String> {
         const HIGH: f32 = 52.0;
         let (place, response) = ui.allocate_exact_size(vec2(width, HIGH), Sense::click());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{name}: {text}")));
@@ -315,17 +314,20 @@ impl Exports {
             ui.painter().rect_stroke(place, size::RADIUS_MENU, egui::Stroke::new(2.0, look.hold), egui::StrokeKind::Inside);
         }
         let inside = place.shrink2(vec2(gap::M, gap::XS));
-        let Some(mut typed) = self.typed.take() else {
+        // A field that was open for other entries is dropped.
+        let of = of.to_string();
+        let Some((_, mut typed)) = self.typed.take().filter(|(for_these, _)| *for_these == of) else {
             draw(ui, inside);
             if response.clicked() {
-                self.typed = Some(text.to_owned());
+                self.typed = Some((of, text.to_owned()));
             }
             return None;
         };
         let field = Rect::from_center_size(inside.center(), vec2(inside.width(), size::CONTROL));
         match glyphcraft_kit::controls::field_in_place(ui, field, name, &mut typed) {
+            None if glyphcraft_kit::controls::field_escape(ui) => None,
             None => {
-                self.typed = Some(typed);
+                self.typed = Some((of, typed));
                 None
             }
             Some(glyphcraft_kit::controls::Typed::Left) => None,

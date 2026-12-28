@@ -77,9 +77,9 @@ impl PositionLine<'_> {
         let shown = ui.data(|data| data.get_temp::<f64>(dragged)).or(self.at);
         if let Some(at) = shown {
             let middle = pos2(x(at), line);
-            ui.painter().circle_filled(middle, 5.5, look.hold);
+            ui.painter().circle_filled(middle, 5.5, look.hand);
             if keys.ring {
-                ui.painter().circle_stroke(middle, 9.0, egui::Stroke::new(2.0, look.hold));
+                ui.painter().circle_stroke(middle, 9.0, egui::Stroke::new(2.0, look.hand));
             }
             let place = Rect::from_min_size(pos2(middle.x - LETTER.x / 2.0, line - size::ICON / 2.0 - LETTER.y), LETTER);
             (self.letter)(ui.painter(), place);

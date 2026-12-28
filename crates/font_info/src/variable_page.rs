@@ -63,14 +63,15 @@ impl Exports {
             let word = Word::set(font, &origin.id, stem);
             let em = f32::from(font.units_per_em.max(1));
             let scale = (place.height() / (em * 1.25)).min(place.width() / word.width.max(1.0) as f32);
-            if word.width > 0.0 {
+            let drawn = stem.chars().filter_map(|letter| font.encoded_glyph(u32::from(letter)));
+            if drawn.into_iter().any(|glyph| cx.letters.outline(doc, &glyph.name, &origin.id).is_some_and(|path| !path.elements().is_empty())) {
                 word.paint(ui.painter(), cx, doc, &origin.id, pos2(place.left(), place.top() + place.height() * 0.75), scale, Look::of(ui).text);
             } else {
                 words_in(ui, place, stem, FontId::proportional(24.0), Look::of(ui).text, Align2::LEFT_CENTER);
             }
         };
         let width = ui.available_width();
-        if let Some(name) = self.name_box(ui, "File Name", stem, width, &draw) {
+        if let Some(name) = self.name_box(ui, of, "File Name", stem, width, &draw) {
             hand.run(cx, "font.instance.editVariableFontSetting", json!({"instance": first, "fileName": name}));
         }
         let on = Row::find(answer, "general", "exports").and_then(Row::value).and_then(Value::as_bool).unwrap_or(false);
@@ -112,6 +113,7 @@ impl Exports {
                     hand.work(cx, move |session| batch(session, "Default Master", steps));
                 }
             });
+            ui.add_space(gap::S);
             for (axis, described) in font.axes.iter().enumerate() {
                 let mapping = axes::mapping(font, axis);
                 let value = |master: &glyphcraft_kit::engine::model::Master| mapping.to_user(master.location.design(&font.axes, axis));

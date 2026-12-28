@@ -38,11 +38,12 @@ impl Letters {
         Some((path, *advance))
     }
 
-    /// `text` in the letters of a style; a letter the font lacks is left out.
+    /// `text` in the letters of a style; a letter the font lacks is left out. Nothing when none of them is drawn.
     pub fn word(&self, font: &Font, at: usize, text: &str) -> Vec<(&BezPath, f64)> {
         let Some(style) = self.styles.get(&at) else { return Vec::new() };
         let glyph = |letter: char| style.glyphs.get(font.encoded_glyph(u32::from(letter))?.name.as_str());
-        text.chars().take(MOST_LETTERS).filter_map(glyph).map(|(path, advance)| (path, *advance)).collect()
+        let word: Vec<(&BezPath, f64)> = text.chars().take(MOST_LETTERS).filter_map(glyph).map(|(path, advance)| (path, *advance)).collect();
+        if word.iter().all(|(path, _)| path.elements().is_empty()) { Vec::new() } else { word }
     }
 }
 

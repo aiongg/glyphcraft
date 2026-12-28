@@ -60,7 +60,7 @@ impl Exports {
                     drawn_word(ui.painter(), place, font.units_per_em, &word, Look::of(ui).text);
                 }
             };
-            if let Some(typed) = self.name_box(ui, "Style Name", shown, width, &draw)
+            if let Some(typed) = self.name_box(ui, of, "Style Name", shown, width, &draw)
                 && let Some(name) = name
             {
                 self.sheet.edit(cx, hand, &answer.asked, name, &json!({"kind": "value", "value": typed}));
@@ -135,7 +135,7 @@ impl Exports {
                 .enumerate()
                 .filter(|(other, one)| is_static(one) && !at.contains(other))
                 .map(|(_, one)| place(one))
-                .filter(|value| value.is_finite())
+                .filter(|value| value.is_finite() && !dots.iter().any(|dot| (dot - value).abs() < 1e-6))
                 .collect();
             let all = dots.iter().chain(&ticks).copied().chain(value.filter(|value| value.is_finite()));
             let (low, high) = all.fold((f64::MAX, f64::MIN), |(low, high), value| (low.min(value), high.max(value)));
