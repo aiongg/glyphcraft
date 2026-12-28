@@ -22,6 +22,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use glyphcraft_geom::{Affine, Point, Rect};
 use glyphcraft_model::{MAX_OUTLINE_ELEMENTS, ModelError, Resolved, ResolvedGlyph};
+use read_fonts::tables::gdef::Gdef;
+use read_fonts::{FontData, FontRead};
 use write_fonts::FontBuilder;
 use write_fonts::tables::glyf::{Anchor, Bbox, Component, ComponentFlags, CompositeGlyph, GlyfLocaBuilder, Glyph as TtGlyph, SimpleGlyph, Transform};
 use write_fonts::tables::head::{Flags, Head, MacStyle};
@@ -178,22 +180,19 @@ fn reuses_metrics(width: f64, component_width: f64, transform: &Affine) -> bool 
     [a, b, c, d, ot_round(e)] == [1.0, 0.0, 0.0, 1.0, 0.0]
 }
 
-/// Sets every composite's box (`compile.compositeBounds`): the written points of the simple
-/// glyphs it reaches, under the written transforms, rounded half up.
-/// Whether the widths are those of a code font: a narrow letter and a wide one have the same
-/// advance, and every other glyph has that advance, twice it, or none. `.notdef` is not asked.
-fn monospaced(order: &[ResolvedGlyph]) -> bool {
-    let width_of = |letters: &str| {
-        order.iter().find(|g| g.unicodes.iter().any(|&c| char::from_u32(c).is_some_and(|c| letters.contains(c)))).map(|g| u16_of(g.width))
-    };
-    let Some(cell) = width_of("iIl.").filter(|w| *w > 0) else { return false };
-    width_of("mMW") == Some(cell)
-        && order.iter().filter(|g| g.name != ".notdef").all(|g| {
-            let w = u16_of(g.width);
-            w == 0 || w == cell || u32::from(w) == 2 * u32::from(cell)
-        })
+/// Whether the font as written is monospaced, by the rule of the check of the flags ([`glyphcraft_spacing::monospace`]).
+/// `gdef` is its `GDEF` table.
+fn is_monospaced(order: &[ResolvedGlyph], gdef: Option<&[u8]>) -> bool {
+    let advances: Vec<u16> = order.iter().map(|g| u16_of(g.width)).collect();
+    let chars = order.iter().enumerate().flat_map(|(i, g)| g.unicodes.iter().map(move |c| (*c, i)));
+    let gdef = gdef.and_then(|bytes| Gdef::read(FontData::new(bytes)).ok());
+    let classes = gdef.as_ref().and_then(|g| g.glyph_class_def()).and_then(Result::ok);
+    let is_mark = |glyph: usize| u32::try_from(glyph).is_ok_and(|g| classes.as_ref().is_some_and(|c| c.get(GlyphId::new(g)) == 3));
+    glyphcraft_spacing::monospace::monospaced(&advances, chars, is_mark) == Some(true)
 }
 
+/// Sets every composite's box (`compile.compositeBounds`): the written points of the simple
+/// glyphs it reaches, under the written transforms, rounded half up.
 fn composite_boxes(built: &mut [Built], order: &[ResolvedGlyph]) -> Result<(), CompileError> {
     let mut boxes: Vec<(usize, Bbox)> = Vec::new();
     for (i, b) in built.iter().enumerate() {
@@ -644,7 +643,7 @@ pub fn assemble(
     warnings: &mut Vec<String>,
 ) -> Result<Vec<u8>, CompileError> {
     let mut info = info::derive(font, &options.style_name, warnings);
-    if !info.fixed_pitch_stated && monospaced(order) {
+    if (info.fixed_pitch || !info.fixed_pitch_stated) && is_monospaced(order, layout.compiled.gdef.as_deref()) {
         info.fixed_pitch = true;
         // Latin text, monospaced proportion.
         info.panose.get_or_insert([2, 0, 0, 9, 0, 0, 0, 0, 0, 0]);
