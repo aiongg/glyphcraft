@@ -102,7 +102,7 @@ can be built to a provable standard.
 
 A crate with many integration-test areas has one test binary, `tests/<name>/main.rs`, with
 each area as a module (`engine`, `decompile`, `io_glyphs`, `io_ufo`, `plist`):
-`cargo test -p glyphcraft-engine --test engine <module>::` runs one. Speed measures and oracle
+`cargo engine-test <module>::` runs one of the engine's. Speed measures and oracle
 runs use `--profile measure`; shipping builds use release.
 
 The gate runs the tests with `cargo nextest run --workspace` (one process per test, in parallel)

@@ -74,13 +74,16 @@ For a UI or another host driving the engine: [`docs/engine-api.md`](docs/engine-
   brands, layers, wasm). One agent runs it once before a version, not after a task.
 
 ## Running and looking at the app
-- `cargo run -p glyphcraft -- --control 7985 [file.glyphcraft]`: the desktop app with the control
+- Build with `cargo app` (the app) and `cargo cli` (the command line tool), then run
+  `target/debug/glyphcraft` or `target/debug/glyphcraft-cli`: they share every compiled crate
+  (`docs/development.md` › Fast builds).
+- `glyphcraft --control 7985 [file.glyphcraft]`: the desktop app with the control
   channel. The sibling apps default to port 7979; if the log says the port could not be bound,
   pick another, or your requests reach a different app.
 - Drive it with JSON lines on `127.0.0.1:7985`, e.g.
   `{"id":1,"method":"engine.execute","params":{"command":"glyph.newGlyph","params":{"name":"A.alt"}}}`.
   Methods: `docs/control-protocol.md`.
-- Headless: `cargo run -p glyphcraft-cli -- run --cmd path.addPath --params '{…}' --export out.ttf`,
+- Headless: `glyphcraft-cli run --cmd path.addPath --params '{…}' --export out.ttf`,
   `glyphcraft-cli commands`, `glyphcraft-cli mcp --headless` (`docs/mcp.md`).
 - For UI work, use the feature in the running app and look at the result (`ui.screenshot`). That
   is the test.
