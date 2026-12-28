@@ -436,7 +436,7 @@ fn one(result: &Value, styles: &Styles<'_>, told: &str) -> One {
     let words = match word(result, "code") {
         "lacks-smart-dropout" => "Not switched on in prep".to_owned(),
         "no-carets" => format!("{} ligatures without carets", whole("ligatures")),
-        "zone-without-metric" => format!("No metric line from {} to {}", whole("bottom"), whole("top")),
+        "zone-without-metric" => format!("No metric line in {}–{}", whole("bottom"), whole("top")),
         _ => short(told),
     };
     let key = format!("{} {} {words}", master.as_deref().unwrap_or_default(), style.as_deref().unwrap_or_default());

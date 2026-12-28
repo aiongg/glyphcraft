@@ -29,11 +29,12 @@ const PAIR: [f32; 2] = [180.0, 190.0];
 const DRAWN: f32 = 118.0;
 const PAIR_DRAWN: f32 = 136.0;
 const FREE: f32 = 12.0;
-/// The height of a row of words, and the room of the master or the style at its start.
+/// The height of a row of words, and the room of the master or the style at its start, and its part of a narrow row.
 const WORDS: f32 = 36.0;
 const NAME: f32 = 140.0;
-/// How strong what is ignored is drawn.
-pub const PALE: f32 = 0.4;
+const NAME_PART: f32 = 0.35;
+/// How strong the drawing of what is ignored is. Its words are in the quiet color, which stays readable.
+pub const PALE: f32 = 0.6;
 const MISSING: egui::Vec2 = vec2(62.0, 92.0);
 const LETTER: f32 = 74.0;
 /// The size of a letter that isn't drawn yet.
@@ -233,7 +234,12 @@ fn menu(ui: &mut Ui, kind: &Kind, unit: &Unit, deeds: &mut Vec<Deed>) {
 /// What the check says of a unit, or why it is ignored and since when.
 fn tip(ui: &mut Ui, unit: &Unit) {
     let words = match &unit.ignored {
-        Some(why) => [why.reason.as_str(), why.date.as_str()].into_iter().filter(|one| !one.is_empty()).collect::<Vec<_>>().join("\n"),
+        // The day is enough of the date.
+        Some(why) => [why.reason.as_str(), why.date.split(' ').next().unwrap_or_default()]
+            .into_iter()
+            .filter(|one| !one.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n"),
         None => unit.told.clone(),
     };
     ui.label(if words.is_empty() { "Ignored".to_owned() } else { words });
@@ -242,7 +248,8 @@ fn tip(ui: &mut Ui, unit: &Unit) {
 fn head(ui: &mut Ui, rect: Rect, kind: &Kind, shown: &[usize], deeds: &mut Vec<Deed>) {
     let look = Look::of(ui);
     let inner = rect.shrink2(vec2(SIDE, 0.0));
-    let open = shown.iter().filter_map(|at| kind.units.get(*at)).any(|unit| unit.ignored.is_none());
+    let unsolved = shown.iter().filter_map(|at| kind.units.get(*at)).filter(|unit| unit.ignored.is_none()).count();
+    let open = unsolved > 0;
     let mut row = ui.new_child(UiBuilder::new().max_rect(inner).id_salt("head").layout(Layout::right_to_left(Align::Center)));
     row.spacing_mut().item_spacing.x = gap::S;
     if icon_button(&mut row, "eye-off", "Ignore…", open) {
@@ -254,7 +261,8 @@ fn head(ui: &mut Ui, rect: Rect, kind: &Kind, shown: &[usize], deeds: &mut Vec<D
     let (icon, ink) = sign(kind.severity, &look);
     icons::paint(ui.painter(), pos2(inner.left() + size::ICON / 2.0, inner.center().y), icon, size::ICON, ink);
     let font = font_as(ui, Face::Bold, size::TITLE);
-    let count = shown.len().to_string();
+    // The number is the one at the left: what is ignored counts only where there is nothing else.
+    let count = if open { unsolved } else { shown.len() }.to_string();
     let wide = |words: &str, font: FontId| ui.painter().layout_no_wrap(words.to_owned(), font, look.text).size().x.ceil();
     let counted = wide(&count, FontId::proportional(size::WORDS));
     let left = inner.left() + size::ICON + gap::M;
@@ -266,6 +274,10 @@ fn head(ui: &mut Ui, rect: Rect, kind: &Kind, shown: &[usize], deeds: &mut Vec<D
 impl Card<'_, '_> {
     fn faint(&self, unit: &Unit, color: Color32) -> Color32 {
         if unit.ignored.is_some() { color.gamma_multiply(PALE) } else { color }
+    }
+
+    fn ink(&self, unit: &Unit, color: Color32) -> Color32 {
+        if unit.ignored.is_some() { self.look.quiet } else { color }
     }
 
     fn master(&self, id: &str) -> String {
@@ -294,9 +306,9 @@ impl Card<'_, '_> {
     /// The glyph name or the pair, and under it the master.
     fn named(&self, ui: &Ui, rect: Rect, unit: &Unit, name: &str, masters: &[String]) {
         let line = |top: f32| Rect::from_min_size(pos2(rect.left() + 6.0, top), vec2(rect.width() - 12.0, 16.0));
-        words_in(ui, line(rect.top()), name, FontId::proportional(size::WORDS), self.faint(unit, self.look.text), Align2::CENTER_CENTER);
+        words_in(ui, line(rect.top()), name, FontId::proportional(size::WORDS), self.ink(unit, self.look.text), Align2::CENTER_CENTER);
         let masters = self.masters(masters);
-        words_in(ui, line(rect.top() + 16.0), &masters, FontId::proportional(size::SMALL), self.faint(unit, self.look.quiet), Align2::CENTER_CENTER);
+        words_in(ui, line(rect.top() + 16.0), &masters, FontId::proportional(size::SMALL), self.look.quiet, Align2::CENTER_CENTER);
     }
 
     /// Draws a letter as large as fits `rect` with `free` around it, in the middle, and small letters as small as they are beside
@@ -397,11 +409,12 @@ impl Card<'_, '_> {
         ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, self.look.rule());
         let mut from = rect.left();
         if !name.is_empty() {
-            words(ui, rect.with_max_x(from + NAME - gap::S), &name, self.faint(unit, self.look.text));
-            from += NAME;
+            let wide = NAME.min(rect.width() * NAME_PART);
+            words(ui, rect.with_max_x(from + wide - gap::S), &name, self.ink(unit, self.look.text));
+            from += wide;
         }
         let ink = if name.is_empty() { self.look.text } else { self.look.quiet };
-        words(ui, rect.with_min_x(from), told, self.faint(unit, ink));
+        words(ui, rect.with_min_x(from), told, self.ink(unit, ink));
         context_menu(ui, &response, &name, |ui| menu(ui, self.kind, unit, deeds));
         if response.clicked() {
             deeds.push(match master {

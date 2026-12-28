@@ -249,9 +249,9 @@
 "12.2.11" = { engine = "complete", window = "complete" }
 "13.1.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Larger: no check of the family name online" }
 "13.1.2" = { engine = "complete", window = "partial", old_window = "partial", missing = "Window: a click on a mark selects nothing; repaired, not tried; an open end the Pen just made is marked too" }
-"13.1.3" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: the faulty nodes are not selected when the glyph opens" }
-"13.1.4" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: several rows cannot be ignored at once" }
-"13.1.5" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: not tried with ignored problems" }
+"13.1.3" = { engine = "complete", window = "complete", old_window = "mostly" }
+"13.1.4" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: one glyph or a whole kind at a time, not several pictures; an ignored problem that no longer exists looks like the others" }
+"13.1.5" = { engine = "complete", window = "complete", old_window = "mostly" }
 "13.1.6" = { engine = "none", window = "none", old_window = "none", missing = "No set of Google Fonts rules; only general check sets" }
 "13.2.1" = { engine = "complete", window = "mostly", old_window = "partial" }
 "13.2.2" = { engine = "complete", window = "mostly", old_window = "partial" }

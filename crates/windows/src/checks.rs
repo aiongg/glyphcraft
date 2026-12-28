@@ -89,8 +89,9 @@ pub struct Checks {
     selected_only: bool,
     /// The counts that are switched to something else than [`AT_START`].
     turned: [bool; 4],
-    /// The check in hand, and which of its units was opened last.
+    /// The check in hand, its place in the list, and which of its units was opened last.
     chosen: Option<String>,
+    place: usize,
     at: Option<usize>,
     /// The run goes on with the kind in hand, as it follows a repair.
     keeps: bool,
@@ -147,14 +148,17 @@ impl Part for Checks {
             if std::mem::take(&mut state.arrived) {
                 self.at = None;
                 if !self.keeps {
-                    self.chosen = None;
+                    (self.chosen, self.place) = (None, 0);
                 }
             }
             state.found.clone()
         };
         let on = self.on();
         let kinds: Vec<&Kind> = found.iter().flat_map(|found| &found.kinds).filter(|kind| !listed(kind, on).is_empty()).collect();
-        let kind = self.chosen.as_ref().and_then(|chosen| kinds.iter().find(|kind| kind.check == *chosen)).or(kinds.first()).copied();
+        // Where the kind in hand is gone, as it was repaired or ignored, the one that follows takes its place.
+        let place = self.chosen.as_ref().and_then(|chosen| kinds.iter().position(|kind| kind.check == *chosen));
+        self.place = place.unwrap_or(self.place).min(kinds.len().saturating_sub(1));
+        let kind = kinds.get(self.place).copied();
         if kind.map(|kind| &kind.check) != self.chosen.as_ref() {
             self.chosen = kind.map(|kind| kind.check.clone());
             self.at = None;
