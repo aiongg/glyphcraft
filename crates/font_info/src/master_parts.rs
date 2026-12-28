@@ -1,0 +1,427 @@
+//! The page Masters under its numbers: heights, stems, line spacing and entries, each with its drawing.
+
+use std::rc::Rc;
+
+use egui::{Align, Layout, Pos2, Rect, Sense, Ui, UiBuilder, pos2, vec2};
+use glyphcraft_compile::info::GlobalMetrics;
+use glyphcraft_kit::controls::{button, icon_button, words};
+use glyphcraft_kit::engine::DocState;
+use glyphcraft_kit::engine::model::Master;
+use glyphcraft_kit::menu::{menu_button, menu_check, menu_line, menu_row};
+use glyphcraft_kit::{Cx, Look, Value, gap, json, size};
+use glyphcraft_widgets::Answer;
+use glyphcraft_widgets::blocks::{Height, Spacing, height_lines, line_pair, stem_marks};
+use glyphcraft_widgets::fields::{Line, Num};
+use glyphcraft_widgets::finder::Choice;
+use kurbo::Shape as _;
+
+use crate::masters::{LOCATION, Masters, ONE_COLUMN};
+use crate::page::{self, field_row};
+use crate::parameters::entry_line;
+use crate::sheet::{Hand, Mark, Row, Sheet, as_number, tell};
+
+/// The lines a letter stands on, by the name the font has for them, in the order the menu offers them.
+const LINES: &[(&str, &str)] = &[
+    ("ascender", "Ascender"),
+    ("cap height", "Cap Height"),
+    ("x-height", "x-Height"),
+    ("baseline", "Baseline"),
+    ("descender", "Descender"),
+    ("slant height", "Slant Height"),
+    ("midHeight", "Mid Height"),
+    ("bodyHeight", "Body Height"),
+];
+
+/// Which letters show a line.
+const RULES: &[(&str, &str)] = &[
+    ("", "All letters"),
+    ("case == \"upper\"", "Uppercase"),
+    ("case == \"lower\"", "Lowercase"),
+    ("case == \"smallCaps\"", "Small capitals"),
+    ("category == \"Number\"", "Figures"),
+    ("category == \"Punctuation\"", "Punctuation"),
+    ("category == \"Symbol\"", "Symbols"),
+];
+
+/// The three sets of numbers for the space between lines of text.
+const SPACING: &[(&str, [&str; 3])] = &[
+    ("Ascender", ["typoAscender", "hheaAscender", "winAscent"]),
+    ("Descender", ["typoDescender", "hheaDescender", "winDescent"]),
+    ("Line Gap", ["typoLineGap", "hheaLineGap", ""]),
+];
+
+/// The columns of a line: its name, its height, its overshoot.
+const NAME: f32 = 108.0;
+const HEIGHT: f32 = 62.0;
+const ZONE: f32 = 52.0;
+const ROW: f32 = 28.0;
+const ROWS: f32 = NAME + HEIGHT + ZONE + 2.0 * gap::S;
+/// The least height of the drawing of the lines.
+const DRAWING: f32 = 180.0;
+/// The columns of a stem, and its drawing.
+const STEM_NAME: f32 = 140.0;
+const STEM_WIDTH: f32 = 64.0;
+const STEM_ROWS: f32 = size::CONTROL + STEM_NAME + STEM_WIDTH + size::CONTROL + 3.0 * gap::S;
+const STEM_DRAWN: egui::Vec2 = egui::vec2(150.0, 112.0);
+
+/// A rule across the page and the name of what follows, with `add` at the right.
+pub fn part(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
+    ui.add_space(gap::S);
+    let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+    ui.painter().hline(line.x_range(), line.center().y, Look::of(ui).rule());
+    ui.add_space(gap::XS);
+    page::heading(ui, title, add);
+}
+
+/// Shows `add` only while the pointer is in `row` or the keys are in it; it keeps its place and takes the keys either way.
+fn when_in_hand(ui: &mut Ui, row: Rect, always: bool, add: impl FnOnce(&mut Ui)) {
+    let shown = always || page::in_hand(ui, row);
+    ui.scope(|ui| {
+        if !shown {
+            ui.set_opacity(0.0);
+        }
+        add(ui);
+    });
+}
+
+/// The letters of a text in a master, each with where it starts, how wide they are and how far down and up they reach, in
+/// font units. A font without any of them gives its first letter.
+struct Set {
+    glyphs: Vec<(String, f64)>,
+    width: f64,
+    reach: (f64, f64),
+}
+
+fn set(cx: &Cx<'_>, doc: &DocState, master: &str, text: &str) -> Set {
+    let font = &doc.font;
+    let mut names: Vec<&str> = text.chars().filter_map(|letter| Some(font.encoded_glyph(u32::from(letter))?.name.as_str())).collect();
+    if names.is_empty() {
+        names.extend(page::letter_for(cx, doc, master, "H"));
+    }
+    let mut set = Set { glyphs: Vec::new(), width: 0.0, reach: (0.0, 0.0) };
+    for name in names {
+        let Some(layer) = font.glyph(name).and_then(|glyph| glyph.layer(master)) else { continue };
+        if let Some(outline) = cx.letters.outline(doc, name, master).filter(|outline| !outline.elements().is_empty()) {
+            let bounds = outline.bounding_box();
+            set.reach = (set.reach.0.min(bounds.y0), set.reach.1.max(bounds.y1));
+        }
+        set.glyphs.push((name.to_owned(), set.width));
+        set.width += layer.width;
+    }
+    set
+}
+
+fn paint(painter: &egui::Painter, cx: &Cx<'_>, doc: &DocState, master: &str, set: &Set, at: Pos2, scale: f32, ink: egui::Color32) {
+    for (name, x) in &set.glyphs {
+        cx.letters.paint(painter, doc, name, master, at + vec2(*x as f32 * scale, 0.0), scale, ink);
+    }
+}
+
+pub fn metrics(page: &mut Masters, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, of: &Value, first: &Master) {
+    let (Some(doc), Some(font)) = (cx.doc(), cx.font()) else { return };
+    let mut lines: Vec<(Row<'_>, f64, f64)> = Row::all(answer, "metrics")
+        .into_iter()
+        .filter(|line| !line.is("angle"))
+        .map(|line| {
+            let def = line.number("index").and_then(|at| font.metrics.iter().nth(at as usize));
+            let value = def.and_then(|def| first.metric_values.on(def.id)).copied().unwrap_or_default();
+            (line, value.pos, value.over)
+        })
+        .collect();
+    // From the top of the letters down.
+    lines.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let count = lines.len();
+    let mut add: Option<Value> = None;
+    part(ui, "Metrics", |ui| {
+        menu_button(ui, "plus", "Add a line", true, |ui| {
+            for (kind, name) in LINES {
+                if menu_row(ui, name, true) {
+                    add = Some(json!({"category": kind}));
+                }
+            }
+            menu_line(ui);
+            if menu_row(ui, "Own Line", true) {
+                let free = (1..=count.saturating_add(1))
+                    .map(|n| format!("Line {n}"))
+                    .find(|name| Row::all(answer, "metrics").iter().all(|line| line.text("name") != name));
+                add = Some(json!({"category": "", "name": free.unwrap_or_default()}));
+            }
+        });
+    });
+    if let Some(line) = add {
+        hand.run(cx, "font.metrics.add", line);
+    }
+    let width = ui.available_width();
+    let beside = width >= ONE_COLUMN;
+    let from = ui.cursor().min;
+    let mut drawn: Vec<Height> = Vec::new();
+    let rows = Rect::from_min_size(from, vec2(ROWS.min(width), DRAWING));
+    let mut side = ui.new_child(UiBuilder::new().id_salt("lines").max_rect(rows).layout(Layout::top_down(Align::Min)));
+    side.spacing_mut().item_spacing.y = gap::S;
+    for &(line, position, zone) in &lines {
+        let at = line.number("index").unwrap_or(0.0) as usize;
+        let label = line.label();
+        let row = page::next_row(&side, ROW);
+        let hot = side.rect_contains_pointer(row);
+        drawn.push(Height { at: position, zone, row: beside.then(|| row.top() + size::CONTROL / 2.0), hot });
+        side.push_id(at, |ui| {
+            let own = line.text("kind").is_empty();
+            // The buttons at the end of the name take their own clicks.
+            let name = if own { None } else { Some(0.0..NAME - 2.0 * size::CONTROL) };
+            page.sheet.markable_as(ui, &[Mark::line(at)], label, name, |_, ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = gap::S;
+                    let (place, _) = ui.allocate_exact_size(vec2(NAME, size::CONTROL), Sense::hover());
+                    if own {
+                        let mut inside = ui.new_child(UiBuilder::new().id_salt("own").max_rect(place));
+                        if let Some(name) = Line::new("Name", Some(line.text("name"))).show(&mut inside, NAME) {
+                            hand.run(cx, "font.metrics.set", json!({"metric": at, "name": name}));
+                        }
+                    } else {
+                        words(ui, place, label, Look::of(ui).text);
+                    }
+                    for (key, name, width) in [("position", "Height", HEIGHT), ("zone", "Overshoot", ZONE)] {
+                        let still = key == "position" && line.text("kind") == "baseline";
+                        if let Some(value) = Num::shared(name, line.number(key)).enabled(!still).show(ui, width) {
+                            hand.run(cx, "font.master.setMetric", json!({"masters": of, "metric": at, key: value}));
+                        }
+                    }
+                    let tools = Rect::from_min_size(pos2(place.right() - 2.0 * size::CONTROL, place.top()), vec2(2.0 * size::CONTROL, size::CONTROL));
+                    let mut inside = ui.new_child(UiBuilder::new().id_salt("tools").max_rect(tools).layout(Layout::right_to_left(Align::Center)));
+                    inside.spacing_mut().item_spacing.x = 0.0;
+                    let now = line.text("scope");
+                    when_in_hand(&mut inside, row, false, |ui| {
+                        if icon_button(ui, "minus", "Remove this line from all masters", true) {
+                            hand.run(cx, "font.metrics.remove", json!({"metric": at}));
+                        }
+                    });
+                    // A line that only some letters show keeps its sign.
+                    when_in_hand(&mut inside, row, !now.is_empty(), |ui| {
+                        let shown_by = RULES.iter().find(|(rule, _)| *rule == now).map_or(now, |(_, name)| *name);
+                        menu_button(ui, "filter", &format!("Shown in: {shown_by}"), true, |ui| {
+                            for (rule, name) in RULES {
+                                if menu_check(ui, name, Some(*rule == now)) {
+                                    hand.run(cx, "font.metrics.set", json!({"metric": at, "scope": rule}));
+                                }
+                            }
+                            if RULES.iter().all(|(rule, _)| *rule != now) {
+                                menu_check(ui, now, Some(true));
+                            }
+                        });
+                    });
+                });
+            });
+            tell(ui, line.sentences());
+        });
+    }
+    let tall = side.min_rect().height();
+    let word = set(cx, doc, &first.id, "Hxp");
+    let place = if beside {
+        Rect::from_min_size(pos2(from.x + ROWS, from.y - gap::S), vec2(width - ROWS, tall.max(DRAWING)))
+    } else {
+        Rect::from_min_size(pos2(from.x, from.y + tall + gap::S), vec2(width, DRAWING))
+    };
+    let ink = Look::of(ui).ink;
+    let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(place));
+    height_lines(ui, place, &drawn, word.reach, word.width, &|at, scale| paint(&painter, cx, doc, &first.id, &word, at, scale, ink));
+    ui.allocate_rect(Rect::from_min_max(from, pos2(from.x + width, place.bottom().max(from.y + tall))), Sense::hover());
+}
+
+pub fn stems(page: &mut Masters, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, of: &Value, first: &Master) {
+    let Some(doc) = cx.doc() else { return };
+    let stems = Row::all(answer, "stems");
+    let mut add = None;
+    let mut propose = false;
+    part(ui, "Stems", |ui| {
+        menu_button(ui, "plus", "Add a stem", true, |ui| {
+            for name in ["Vertical", "Horizontal"] {
+                if menu_row(ui, name, true) {
+                    add = Some(json!({"orientation": name.to_lowercase()}));
+                }
+            }
+        });
+        ui.add_space(gap::S);
+        propose = button(ui, "Propose…");
+    });
+    let width = ui.available_width();
+    let beside = width >= STEM_ROWS + STEM_DRAWN.x;
+    let from = ui.cursor().min;
+    let rows = Rect::from_min_size(from, vec2(STEM_ROWS.min(width), STEM_DRAWN.y));
+    let mut side = ui.new_child(UiBuilder::new().id_salt("stems").max_rect(rows).layout(Layout::top_down(Align::Min)));
+    side.spacing_mut().item_spacing.y = gap::S;
+    for stem in &stems {
+        let at = stem.number("index").unwrap_or(0.0) as usize;
+        let row = page::next_row(&side, size::CONTROL);
+        side.push_id(at, |ui| {
+            page.sheet.markable_as(ui, &[Mark::stem(at)], stem.text("name"), None, |_, ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = gap::S;
+                    let level = stem.is("horizontal");
+                    let icon = if level { "stem-horizontal" } else { "stem-vertical" };
+                    let tip = if level { "Horizontal" } else { "Vertical" };
+                    menu_button(ui, icon, tip, true, |ui| {
+                        for name in ["Vertical", "Horizontal"] {
+                            if menu_check(ui, name, Some(name == tip)) {
+                                hand.run(cx, "font.stems.set", json!({"stem": at, "orientation": name.to_lowercase()}));
+                            }
+                        }
+                    });
+                    if let Some(name) = Line::new("Name", Some(stem.text("name"))).gray("Name").show(ui, STEM_NAME) {
+                        hand.run(cx, "font.stems.set", json!({"stem": at, "name": name}));
+                    }
+                    if let Some(width) = Num::shared("Width", stem.number("value")).show(ui, STEM_WIDTH) {
+                        hand.run(cx, "font.master.setStem", json!({"masters": of, "stem": at, "value": width}));
+                    }
+                    when_in_hand(ui, row, false, |ui| {
+                        if icon_button(ui, "minus", "Remove this stem from all masters", true) {
+                            hand.run(cx, "font.stems.remove", json!({"stem": at}));
+                        }
+                    });
+                });
+            });
+        });
+    }
+    let tall = if stems.is_empty() { 0.0 } else { side.min_rect().height() };
+    let letter = page::letter_for(cx, doc, &first.id, "H").and_then(|name| cx.letters.outline(doc, name, &first.id));
+    let drawn = if letter.is_some() { STEM_DRAWN } else { vec2(STEM_DRAWN.x, 0.0) };
+    let place = if beside {
+        Rect::from_min_size(pos2(from.x + width - drawn.x, from.y), drawn)
+    } else {
+        Rect::from_min_size(pos2(from.x, from.y + tall + gap::S), drawn)
+    };
+    if let Some(outline) = letter {
+        let measured = |level: bool| stems.iter().any(|stem| stem.is("horizontal") == level);
+        stem_marks(ui, place.shrink(gap::XS), &outline, measured(false), measured(true));
+    }
+    ui.allocate_rect(Rect::from_min_max(from, pos2(from.x + width, place.bottom().max(from.y + tall))), Sense::hover());
+
+    if let Some(stem) = add {
+        hand.run(cx, "font.stems.add", stem);
+    }
+    if propose {
+        page.stems.open(ui);
+    }
+    if page.stems.is_open() {
+        let report = page.proposed.get(ui, cx, "autohint.ps.reportStems", &json!({"master": first.id}));
+        if let Some(key) = page.stems.show(ui, "Propose Stems", &proposals(report.as_deref())) {
+            let Some((way, width)) = key.split_once(':') else { return };
+            let Ok(width) = width.parse::<f64>() else { return };
+            let name = if way == "vertical" { "Vertical" } else { "Horizontal" };
+            let stem = json!({"name": format!("{name} {width}"), "orientation": way, "values": {first.id.clone(): width}});
+            hand.run(cx, "font.stems.add", stem);
+        }
+    }
+}
+
+pub fn spacing(page: &mut Masters, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, of: &Value, first: &Master) {
+    let Some(doc) = cx.doc() else { return };
+    let entries = Row::all(answer, "params");
+    let entry = |key: &str| entries.iter().find(|entry| entry.key() == key);
+    part(ui, "Vertical Metrics", |ui| {
+        if button(ui, "Sync…") {
+            cx.open("23.4.5");
+        }
+    });
+    let width = ui.available_width();
+    let beside = width >= ONE_COLUMN;
+    let from = ui.cursor().min;
+    let rows = ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = gap::S;
+        field_row(ui, "", size::SMALL, |ui| {
+            for name in ["Typo", "Hhea", "Win"] {
+                let (place, _) = ui.allocate_exact_size(vec2(STEM_WIDTH, size::SMALL), Sense::hover());
+                words(ui, place, name, Look::of(ui).quiet);
+            }
+        });
+        for (name, keys) in SPACING {
+            let marks: Vec<Mark> = keys.iter().filter_map(|key| entry(key)).map(|entry| Mark::of(*entry)).collect();
+            ui.push_id(name, |ui| {
+                page.sheet.markable_as(ui, &marks, name, Some(0.0..NAME), |_, ui| {
+                    field_row(ui, name, size::CONTROL, |ui| {
+                        for key in keys.iter().filter(|key| !key.is_empty()) {
+                            let now = entry(key);
+                            let field = match now {
+                                Some(entry) => Num::shared(key, entry.value().and_then(as_number)),
+                                None => Num::auto(key),
+                            };
+                            if let Some(number) = field.entered(ui, STEM_WIDTH) {
+                                set_spacing(cx, hand, of, key, now.is_some(), number);
+                            }
+                        }
+                    });
+                });
+            });
+        }
+    });
+    let kept = page.spacing.as_ref().filter(|(rows, master, _)| Rc::ptr_eq(rows, &answer.value) && *master == first.id);
+    let found = match kept {
+        Some((.., found)) => *found,
+        None => {
+            let metrics = GlobalMetrics::of_master(&doc.font, &first.id).ok();
+            let found = metrics.map(|all| Spacing { above: all.typo_ascender, below: all.typo_descender, gap: all.typo_line_gap });
+            page.spacing = Some((Rc::clone(&answer.value), first.id.clone(), found));
+            found
+        }
+    };
+    let Some(found) = found else { return };
+    let lines = [set(cx, doc, &first.id, "Hxp"), set(cx, doc, &first.id, "Åqd")];
+    let widest = lines.iter().map(|line| line.width).fold(0.0, f64::max);
+    let ink = Look::of(ui).ink;
+    let draw = |ui: &mut Ui| {
+        let painter = ui.painter().clone();
+        line_pair(ui, found, widest, &|at, start, scale| {
+            if let Some(line) = lines.get(at) {
+                paint(&painter, cx, doc, &first.id, line, start, scale, ink);
+            }
+        });
+    };
+    if beside {
+        let place = Rect::from_min_max(pos2(from.x + width - 150.0, from.y), pos2(from.x + width, rows.response.rect.bottom() + 40.0));
+        draw(&mut ui.new_child(UiBuilder::new().id_salt("lines of text").max_rect(place)));
+    } else {
+        draw(ui);
+    }
+}
+
+/// The entries of the master that have no place of their own, by the rows of the page Parameters.
+pub fn parameters(sheet: &mut Sheet, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer) {
+    let has_a_place = |key: &str| key == LOCATION || SPACING.iter().any(|(_, keys)| keys.contains(&key));
+    let mut add = false;
+    part(ui, "Parameters", |ui| add = icon_button(ui, "plus", "Add a parameter", true));
+    for entry in Row::all(answer, "params").into_iter().filter(|entry| !has_a_place(entry.key())) {
+        let name = size::CONTROL + gap::S;
+        sheet.markable_as(ui, &[Mark::of(entry)], entry.label(), Some(name..name + 150.0), |sheet, ui| {
+            entry_line(sheet, ui, cx, hand, answer, entry);
+        });
+    }
+    if add {
+        sheet.add_entry(ui);
+    }
+}
+
+/// One number of the three sets; an emptied one goes, and the app works it out.
+fn set_spacing(cx: &Cx<'_>, hand: &Hand, of: &Value, key: &str, there: bool, number: Option<f64>) {
+    let edit = number.map_or_else(|| json!({"kind": "remove"}), |number| json!({"kind": "value", "value": number}));
+    if there || number.is_some() {
+        hand.run(cx, "font.info.editRow", json!({"scope": "master", "targets": of, "row": {"kind": "param", "key": key}, "edit": edit}));
+    }
+}
+/// The most frequent widths of the letters of a master.
+fn proposals(report: Option<&Value>) -> Vec<Choice> {
+    const MOST: usize = 12;
+    let mut choices = Vec::new();
+    for (way, name) in [("vertical", "Vertical"), ("horizontal", "Horizontal")] {
+        let widths = report.and_then(|report| report.get(way)).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+        for stem in widths.iter().take(MOST) {
+            let (Some(width), Some(count)) = (stem.get("width").and_then(Value::as_f64), stem.get("count").and_then(Value::as_u64)) else { continue };
+            let glyphs: Vec<&str> = stem.get("glyphs").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).take(24).collect();
+            choices.push(Choice {
+                key: format!("{way}:{width}"),
+                name: format!("{name} {width}  ({count})"),
+                also: String::new(),
+                what: format!("{count} stems of this width, in {}.", glyphs.join(", ")),
+            });
+        }
+    }
+    choices
+}

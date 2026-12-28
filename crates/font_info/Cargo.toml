@@ -13,6 +13,7 @@ workspace = true
 [dependencies]
 glyphcraft-kit.workspace = true
 egui.workspace = true
+kurbo.workspace = true
 glyphcraft-compile.workspace = true
 glyphcraft-craft-ext.workspace = true
 glyphcraft-interp.workspace = true

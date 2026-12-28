@@ -88,7 +88,7 @@ impl Parameters {
                         self.group(ui, cx, hand, &answer, name, members, &entries);
                     }
                 }
-                None => self.single(ui, cx, hand, &answer, entry),
+                None => entry_line(&mut self.sheet, ui, cx, hand, &answer, entry),
             }
         }
         for &(key, name, what) in SWITCHES.iter().filter(|(key, ..)| on(key)) {
@@ -108,45 +108,6 @@ impl Parameters {
         }
         self.sheet.clipboard(ui, cx, hand, &answer.asked);
         self.search(ui, cx, hand, &answer, &entries, &on);
-    }
-
-    /// An entry in a row of its own.
-    fn single(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, entry: Row<'_>) {
-        let on = entry.is("enabled");
-        let mut edits: Vec<Value> = Vec::new();
-        ui.push_id((entry.key(), entry.occurrence()), |ui| {
-            line(ui, size::CONTROL, |ui| {
-                if let Some(now) = check_box(ui, &format!("Use {}", entry.label()), on) {
-                    edits.push(json!({"kind": "enabled", "value": now}));
-                }
-                let (place, response) = ui.allocate_exact_size(vec2(NAME, size::CONTROL), Sense::hover());
-                let known = !entry.is("unknown");
-                let mut named = place;
-                if !known {
-                    let sign;
-                    (named, sign) = place.split_left_right_at_x(place.right() - size::CONTROL);
-                    let under = ui.interact(sign, ui.scope_id().with("unknown"), Sense::hover());
-                    sign_at(ui, sign, under, "This entry is unknown. It is kept in the file and changes nothing in the export.");
-                }
-                words(ui, named, entry.label(), if on && known { Look::of(ui).text } else { Look::of(ui).quiet });
-                response.on_hover_text(entry.label());
-                let width = (ui.available_width() - size::CONTROL - gap::S).max(1.0);
-                ui.allocate_ui_with_layout(vec2(width, size::CONTROL), egui::Layout::top_down(egui::Align::Min), |ui| {
-                    ui.set_width(width);
-                    ui.spacing_mut().item_spacing.y = gap::XS;
-                    if !virtual_master(ui, cx, entry, &mut edits) {
-                        edits.extend(self.sheet.value_of(ui, cx, hand, answer, entry));
-                    }
-                });
-                if entry.is("removable") && remove(ui) {
-                    edits.push(json!({"kind": "remove"}));
-                }
-            });
-            tell(ui, entry.sentences());
-        });
-        for edit in edits {
-            self.sheet.edit(cx, hand, &answer.asked, entry, &edit);
-        }
     }
 
     #[expect(clippy::too_many_arguments, reason = "the answer and the group")]
@@ -331,5 +292,44 @@ fn picture(ui: &Ui, cx: &Cx<'_>, group: &str, number: &dyn Fn(&str) -> Option<f6
         let down = if group == "Subscript" { -1.0 } else { 1.0 };
         let at = pos2(base.x + (capital.width as f32 + of(2) as f32) * scale, base.y - down * of(3) as f32 * scale);
         fill(&painter, &path, at, scale * (of(1) / upm) as f32, ink);
+    }
+}
+
+/// An entry in a row of its own: a box, its name, its value and −. The page Masters shows the entries of a master so.
+pub fn entry_line(sheet: &mut Sheet, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, entry: Row<'_>) {
+    let on = entry.is("enabled");
+    let mut edits: Vec<Value> = Vec::new();
+    ui.push_id((entry.key(), entry.occurrence()), |ui| {
+        line(ui, size::CONTROL, |ui| {
+            if let Some(now) = check_box(ui, &format!("Use {}", entry.label()), on) {
+                edits.push(json!({"kind": "enabled", "value": now}));
+            }
+            let (place, response) = ui.allocate_exact_size(vec2(NAME, size::CONTROL), Sense::hover());
+            let known = !entry.is("unknown");
+            let mut named = place;
+            if !known {
+                let sign;
+                (named, sign) = place.split_left_right_at_x(place.right() - size::CONTROL);
+                let under = ui.interact(sign, ui.scope_id().with("unknown"), Sense::hover());
+                sign_at(ui, sign, under, "This entry is unknown. It is kept in the file and changes nothing in the export.");
+            }
+            words(ui, named, entry.label(), if on && known { Look::of(ui).text } else { Look::of(ui).quiet });
+            response.on_hover_text(entry.label());
+            let width = (ui.available_width() - size::CONTROL - gap::S).max(1.0);
+            ui.allocate_ui_with_layout(vec2(width, size::CONTROL), egui::Layout::top_down(egui::Align::Min), |ui| {
+                ui.set_width(width);
+                ui.spacing_mut().item_spacing.y = gap::XS;
+                if !virtual_master(ui, cx, entry, &mut edits) {
+                    edits.extend(sheet.value_of(ui, cx, hand, answer, entry));
+                }
+            });
+            if entry.is("removable") && remove(ui) {
+                edits.push(json!({"kind": "remove"}));
+            }
+        });
+        tell(ui, entry.sentences());
+    });
+    for edit in edits {
+        sheet.edit(cx, hand, &answer.asked, entry, &edit);
     }
 }

@@ -19,6 +19,7 @@ mod font;
 mod forms;
 mod generate;
 mod languages;
+mod master_parts;
 mod masters;
 mod names;
 mod notes;
