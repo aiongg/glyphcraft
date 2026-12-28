@@ -3,19 +3,19 @@
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 
-use glyphcraft_kit::controls::{check, pick};
 use glyphcraft_kit::engine::model::{Font, Instance};
-use glyphcraft_kit::{Cx, Part, Room, Ui, Value, json, plain, size};
+use glyphcraft_kit::{Cx, Look, Part, Room, Ui, Value, json, plain, size};
+use glyphcraft_widgets::blocks::{StyleRow, StyleRows, Tabs, headline_quiet};
 use glyphcraft_widgets::form;
+use glyphcraft_widgets::sample_word::StyleWords;
 
-use super::listed;
-
-const LIST: f32 = 220.0;
-
-/// What the filter window hands over: the filters with their values, and the letters it was about.
+/// What the filter window hands over: the filters with their values, the letters it was about, and what the filter is
+/// called with its value.
 pub struct Handed {
     pub steps: Vec<Value>,
     pub letters: Vec<String>,
+    pub name: String,
+    pub value: String,
 }
 
 thread_local! {
@@ -34,6 +34,7 @@ pub struct AtExport {
     ticked: BTreeSet<usize>,
     /// Only the letters of the filter window get the filter.
     only: bool,
+    words: StyleWords,
 }
 
 /// The instance that stands where the master does, else the nearest one, each axis as long as the masters are apart on it.
@@ -54,7 +55,7 @@ fn fitting(font: &Font, master: &str) -> BTreeSet<usize> {
 
 impl Part for AtExport {
     fn room(&self) -> Room {
-        Room::Size([form::LABEL + LIST + 60.0, 320.0])
+        Room::Size([340.0, 560.0])
     }
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
@@ -66,28 +67,51 @@ impl Part for AtExport {
             self.only = self.handed.as_ref().is_some_and(|handed| handed.letters.len() > 1);
         }
         let Some(handed) = &self.handed else { return };
-        if font.instances.is_empty() {
-            ui.label("The font has no exports yet. Add one in Font Info › Exports.");
+        let count = font.instances.len();
+        head(ui, &handed.name, &handed.value, count);
+        if count == 0 {
+            headline_quiet(ui, "No styles in Font Info › Exports");
             return;
         }
-        let choices = ["All".to_owned(), format!("Only {}", listed(&handed.letters))];
-        if let Some(at) = form::row(ui, "Glyphs", |ui| pick(ui, "Glyphs", usize::from(self.only), &choices, LIST)) {
-            self.only = at == 1;
+        for (at, instance) in font.instances.iter().enumerate().filter(|(_, instance)| instance.kind.as_deref() != Some("variable")) {
+            let location: serde_json::Map<String, Value> =
+                font.axes.iter().map(|axis| axis.tag.clone()).zip(instance.location.in_order(&font.axes).iter().map(|place| json!(place))).collect();
+            self.words.ask(ui, cx, font, &at.to_string(), &instance.name, &Value::Object(location));
         }
-        let (list, high) = form::listing(ui, size::CONTROL, font.instances.len());
-        list.show_rows(ui, high, font.instances.len(), |ui, seen| {
-            for (at, instance) in font.instances.iter().enumerate().skip(seen.start).take(seen.len()) {
-                ui.push_id(at, |ui| {
-                    if let Some(on) = form::row(ui, if at == 0 { "Exports" } else { "" }, |ui| check(ui, &instance.name, self.ticked.contains(&at))) {
-                        if on {
-                            self.ticked.insert(at);
-                        } else {
-                            self.ticked.remove(&at);
-                        }
+        let keys: Vec<String> = (0..count).map(|at| at.to_string()).collect();
+        let all = StyleRow { name: "All".to_owned(), word: None, on: Some(self.ticked.len() == count), ends: Vec::new() };
+        let style = |((at, instance), key): ((usize, &Instance), &String)| StyleRow {
+            name: instance.name.clone(),
+            word: self.words.word(key),
+            on: Some(self.ticked.contains(&at)),
+            ends: Vec::new(),
+        };
+        let rows: Vec<StyleRow<'_>> = std::iter::once(all).chain(font.instances.iter().enumerate().zip(&keys).map(style)).collect();
+        if let Some(row) = StyleRows::new("Exports", &rows).inked().show(ui) {
+            match row.checked_sub(1) {
+                None if self.ticked.len() == count => self.ticked.clear(),
+                None => self.ticked = (0..count).collect(),
+                Some(at) => {
+                    if !self.ticked.remove(&at) {
+                        self.ticked.insert(at);
                     }
-                });
+                }
             }
-        });
+            ui.ctx().request_repaint();
+        }
+        ui.add_space(glyphcraft_kit::gap::S);
+        let selected = format!("Selected {}", handed.letters.len());
+        let off: &[usize] = if handed.letters.is_empty() { &[1] } else { &[] };
+        let only = self.only;
+        if let Some(at) = form::row(ui, "Glyphs", |ui| Tabs::new("Glyphs", &["All", &selected], usize::from(only)).off(off).fitted().show(ui)) {
+            self.only = at == 1;
+            ui.ctx().request_repaint();
+        }
+    }
+
+    fn label(&self, button: &str, _: &Cx<'_>) -> Option<String> {
+        let styles = self.ticked.len();
+        (button == "Add Filter" && styles > 0).then(|| format!("Add to {styles} Style{}", if styles == 1 { "" } else { "s" }))
     }
 
     fn ready(&self, button: &str, _: &Cx<'_>) -> bool {
@@ -116,4 +140,17 @@ impl Part for AtExport {
         });
         true
     }
+}
+
+/// The filter and its value at the left, how many styles the font has at the right.
+fn head(ui: &mut Ui, name: &str, value: &str, styles: usize) {
+    let look = Look::of(ui);
+    ui.horizontal(|ui| {
+        ui.set_min_height(size::CONTROL);
+        ui.label(egui::RichText::new(name).strong().size(size::WORDS).color(look.text));
+        ui.label(egui::RichText::new(value).size(size::WORDS).color(look.quiet));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.label(egui::RichText::new(format!("{styles} style{}", if styles == 1 { "" } else { "s" })).size(size::WORDS).color(look.quiet));
+        });
+    });
 }

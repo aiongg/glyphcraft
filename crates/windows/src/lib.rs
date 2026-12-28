@@ -10,6 +10,7 @@ mod fold;
 mod opened;
 mod project;
 mod proof;
+mod repair_pictures;
 mod rows;
 mod sample_texts;
 mod settings;

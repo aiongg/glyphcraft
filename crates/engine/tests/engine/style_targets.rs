@@ -90,6 +90,42 @@ fn composed_styles_are_named_after_their_places() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Add Name Particles on two axes: each added style is at its place on both, also after saving and opening.
+#[test]
+fn styles_composed_on_two_axes_keep_their_places() {
+    let (_, dir) = family("particles-two");
+    // The family with a Width axis as well: Regular at width 100, Bold at 75.
+    let mut two = TWO_MASTERS.replacen("tag = wght;\n}", "tag = wght;\n},\n{\nname = Width;\ntag = wdth;\n}", 1);
+    for (weight, width) in [(400, 100), (550, 100), (700, 75)] {
+        two = two.replace(&format!("axesValues = (\n{weight}\n);"), &format!("axesValues = (\n{weight},\n{width}\n);"));
+    }
+    let path = dir.join("Two.glyphs");
+    std::fs::write(&path, two).unwrap();
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": path }));
+    let weights = json!([{ "name": "Regular", "place": 400 }, { "name": "Heavy", "place": 650 }]);
+    let widths = json!([{ "name": "Regular", "place": 100, "elidable": true }, { "name": "Narrow", "place": 80 }]);
+    run(&mut s, "font.nameParticles.set", json!({ "axes": { "wght": weights, "wdth": widths } }));
+    run(&mut s, "font.nameParticles.apply", json!({ "rename": false }));
+    let places = |s: &mut Session| {
+        let listed = run(s, "font.instance.list", json!({}));
+        let place = |i: &Value| (i["axes"]["wght"].as_f64().unwrap(), i["axes"]["wdth"].as_f64().unwrap());
+        listed["instances"].as_array().unwrap().iter().map(place).collect::<Vec<_>>()
+    };
+    let made = places(&mut s);
+    for at in [(400.0, 80.0), (650.0, 80.0), (650.0, 100.0)] {
+        assert!(made.contains(&at), "{at:?} is missing: {made:?}");
+    }
+    for file in ["Kept.glyphs", "Kept.glyphcraft", "Kept.designspace"] {
+        let path = dir.join(file);
+        run(&mut s, "file.saveAs", json!({ "path": path }));
+        let mut opened = Session::new();
+        run(&mut opened, "file.open", json!({ "path": path }));
+        assert_eq!(places(&mut opened), made, "{file}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The default master of the variable font and a master it leaves out, together with a style that only the variable
 /// font has, are still there in a saved and opened file.
 #[test]

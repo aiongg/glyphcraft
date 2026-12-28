@@ -168,6 +168,7 @@ icon_set![
     "pf-intersect",
     "pf-subtract",
     "picture",
+    "pin",
     "play",
     "plus",
     "preview",
