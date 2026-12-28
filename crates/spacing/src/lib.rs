@@ -114,6 +114,7 @@ pub mod kerning;
 pub mod kerning_text;
 pub mod keys;
 pub mod measure;
+pub mod monospace;
 pub mod optical;
 pub mod pfm;
 pub mod profile;

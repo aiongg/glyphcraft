@@ -621,6 +621,7 @@ segment with the Draw tool and `Alt` at the end of a Knife drag run it directly.
   (`openCorner.overlapSize`). Reads master stem values from Font Info.
   A master with stems of one direction only uses that stem for both; a master without stems
   uses 4% of the em (our choice); `path.openCorner`'s `overlap` parameter overrides both.
+  `path.setCorner` with the kind `open` and no `size` opens a corner by the same two lengths.
 - An opened corner whose triangle is small relative to the adjacent visible segments is treated
   as invisible in the result, so it may also sit on the outside of a shape; above the threshold
   it shows (`openCorner.invisibleWhenSmall`). The size test is glyphsLib's, and only a corner whose

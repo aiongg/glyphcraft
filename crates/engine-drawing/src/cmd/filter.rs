@@ -226,11 +226,8 @@ fn master_data(font: &Font) -> HashMap<String, MasterData> {
         .iter()
         .map(|m| {
             let stems = |horizontal: bool| -> Vec<f64> {
-                font.stems
-                    .with(&m.stem_values)
-                    .filter(|(def, value)| def.horizontal == horizontal && value.is_finite())
-                    .map(|(_, value)| *value)
-                    .collect()
+                let widths: Vec<f64> = font.stem_widths(m, horizontal).into_iter().filter(|v| v.is_finite()).collect();
+                if widths.iter().any(|v| *v > 0.0) { widths } else { font.first_stem(m, horizontal).into_iter().collect() }
             };
             let mm = master_metrics(font, m);
             let metrics = MasterMetrics {

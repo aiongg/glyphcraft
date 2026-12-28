@@ -550,6 +550,33 @@ fn an_open_path_is_reported_and_stops_the_other_tests() {
     }
 }
 
+/// The check and the comparison of masters that stops an export call the same pairs of paths different.
+#[test]
+fn the_check_finds_what_keeps_two_paths_from_interpolating() {
+    let square = nodes(&rect(0.0, 0.0, 100.0, 100.0));
+    let mut open = square.clone();
+    open.closed = false;
+    let triangle = nodes(&vec![(0.0, 0.0, L), (100.0, 0.0, L), (100.0, 100.0, L)]);
+    let curved = nodes(&vec![(0.0, 0.0, L), (30.0, 0.0, O), (60.0, 0.0, O), (100.0, 100.0, C)]);
+    let pairs = [
+        (&square, &square, true),
+        (&open, &open, true),
+        (&square, &open, false),
+        (&open, &square, false),
+        (&square, &triangle, false),
+        (&square, &curved, false),
+    ];
+    for (i, (a, b, fits)) in pairs.into_iter().enumerate() {
+        let mut font = font();
+        font.glyphs.push(glyph("o", vec![Shape::Path(a.clone())], vec![Shape::Path(b.clone())]));
+        let scope = glyphcraft_interp::compat::MasterPairs { masters: font.masters.iter().map(|m| m.id.clone()).collect(), ..Default::default() };
+        let designspace = glyphcraft_interp::designspace::Designspace::new(&font).unwrap();
+        let sources = glyphcraft_interp::sources::GlyphSources::of(&font, &designspace, "o").unwrap();
+        assert_eq!(glyphcraft_interp::compat::check_glyph(&font, &sources, &scope).ok, fits, "the comparison, pair {i}");
+        assert_eq!(structural_report(&font).compatible.get("o").copied().unwrap_or(true), fits, "the check, pair {i}");
+    }
+}
+
 /// The setup check passes on the problems the engine finds, except those that have a check of their own.
 #[test]
 fn the_designspace_setup_check_reports_what_the_engine_finds() {

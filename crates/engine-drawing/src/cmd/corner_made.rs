@@ -24,6 +24,7 @@ use super::corner_helpers::{default_ink_trap_width, default_loop_size, to_contou
 use super::corner_sizes::{self, Geometric};
 use super::keep_marks::Marks;
 use super::node::group;
+use super::pathops::{MAX_OVERLAP, default_overlap};
 use super::*;
 use crate::params::{Params, TargetKind, Targets};
 
@@ -43,7 +44,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Corner",
             [],
             None,
-            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", points: [[shape, node]], kind: \"sharp\" | \"round\" | \"inkTrap\" | \"open\" | \"loop\", size?: number (the radius, the width of the ink trap, or how far the sides go past the corner; default: 4% of the em for a rounding, else what path.makeInkTrap and path.loopCorner take)} makes the corners at `points` corners of this kind and size. A point is a corner node, or a node of a corner that was cut earlier: that whole corner becomes sharp first. Other nodes are left alone; at least one must be a corner → {selection: {glyph, layer, points}} (the first and the last node of each corner)",
+            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", points: [[shape, node]], kind: \"sharp\" | \"round\" | \"inkTrap\" | \"open\" | \"loop\", size?: number (the radius, the width of the ink trap, or how far the sides go past the corner; default: 4% of the em for a rounding, else what path.makeInkTrap, path.openCorner and path.loopCorner take; for an open corner that is a length for each direction)} makes the corners at `points` corners of this kind and size. A point is a corner node, or a node of a corner that was cut earlier: that whole corner becomes sharp first. Other nodes are left alone; at least one must be a corner → {selection: {glyph, layer, points}} (the first and the last node of each corner)",
             has_doc,
             set_corner
         )
@@ -120,7 +121,7 @@ pub fn is_corner(path: &Path, node: usize) -> bool {
 
 /// The nodes that `path.setCorner` selects once it made the corners at `nodes` of `path` into `kind`, sharp without one.
 pub fn nodes_after(font: &Font, path: &Path, nodes: Vec<usize>, kind: Option<CornerKind>, size: f64) -> Vec<usize> {
-    recut(path, nodes, kind, size, grid(font)).ok().flatten().map(|(_, nodes)| nodes).unwrap_or_default()
+    recut(path, nodes, kind, Vec2::new(size, size), grid(font)).ok().flatten().map(|(_, nodes)| nodes).unwrap_or_default()
 }
 
 /// A path one of whose corners is sharp again.
@@ -473,12 +474,13 @@ pub(super) fn fitting(path: &Path, corner: usize, kind: CornerKind, size: f64) -
 // ── The command ─────────────────────────────────────────────────────────────────────────────────
 
 /// `path` with the corners at `nodes` cut into `kind`, sharp without one, and what to select of them; `None` where no node
-/// is of a corner. The super-smooth nodes that are left stay so.
+/// is of a corner. The super-smooth nodes that are left stay so. `size` is how far the level and the upright sides of an open
+/// corner go past it; the other kinds have one size, `size.x`.
 fn recut(
     path: &Path,
     nodes: Vec<usize>,
     kind: Option<CornerKind>,
-    size: f64,
+    size: Vec2,
     step: f64,
 ) -> std::result::Result<Option<(Path, Vec<usize>)>, po::PathOpError> {
     let mut made = recut_settled(&path.settled(), nodes, kind, size, step)?;
@@ -493,7 +495,7 @@ fn recut_settled(
     path: &Path,
     nodes: Vec<usize>,
     kind: Option<CornerKind>,
-    size: f64,
+    size: Vec2,
     step: f64,
 ) -> std::result::Result<Option<(Path, Vec<usize>)>, po::PathOpError> {
     let mut now = path.clone();
@@ -521,20 +523,30 @@ fn recut_settled(
     drop_gone(&mut now, &sharp);
     let Some(kind) = kind else { return Ok(Some((now, sharp))) };
     let contour = to_contour(&now);
+    let mut opened = Vec::new();
     let cut = match kind {
         CornerKind::Round => {
             let selection: Vec<(usize, usize)> = sharp.iter().map(|n| (0, *n)).collect();
             let cx = Context { grid: step, selection: &selection, ..Context::default() };
-            round_corners(std::slice::from_ref(&contour), size, false, &cx)?.pop()
+            round_corners(std::slice::from_ref(&contour), size.x, false, &cx)?.pop()
         }
-        CornerKind::InkTrap => Some(ch::make_ink_traps(&contour, &sharp, size, step)?.contour),
-        CornerKind::Open => Some(po::open_corners(&contour, &sharp, Vec2::new(size, size), step)?.contour),
-        CornerKind::Loop => Some(ch::loop_corners(&contour, &sharp, size, step)?.contour),
+        CornerKind::InkTrap => Some(ch::make_ink_traps(&contour, &sharp, size.x, step)?.contour),
+        CornerKind::Open => {
+            let open = po::open_corners(&contour, &sharp, size, step)?;
+            opened = open.nodes;
+            Some(open.contour)
+        }
+        CornerKind::Loop => Some(ch::loop_corners(&contour, &sharp, size.x, step)?.contour),
     };
     let Some(cut) = cut else { return Ok(None) };
     let mut out = to_path(&cut, &now);
-    let ends = remember(&now, &mut out, &sharp, kind, |corner| fitting(&now, corner, kind, size));
-    Ok(Some((out, ends.unwrap_or_default().into_iter().flat_map(|(start, end)| [start, end]).collect())))
+    // Sides that go past the corner by different lengths have no one size to note.
+    let ends = if kind == CornerKind::Open && size.x != size.y {
+        None
+    } else {
+        remember(&now, &mut out, &sharp, kind, |corner| fitting(&now, corner, kind, size.x))
+    };
+    Ok(Some((out, ends.map_or(opened, |ends| ends.into_iter().flat_map(|(start, end)| [start, end]).collect()))))
 }
 
 fn set_corner(s: &mut Session, v: &Value) -> Result<Value> {
@@ -549,20 +561,23 @@ fn set_corner(s: &mut Session, v: &Value) -> Result<Value> {
     };
     let most = match kind {
         Some(CornerKind::InkTrap) => ch::MAX_INK_TRAP_WIDTH,
+        Some(CornerKind::Open) => MAX_OVERLAP,
         Some(CornerKind::Loop) => ch::MAX_LOOP_SIZE,
         _ => MAX_COORDINATE,
     };
     let font = s.font()?;
     let step = grid(font);
     let size = match p.opt_f64("size")? {
-        Some(size) if size > 0.0 && size <= most => size,
+        Some(size) if size > 0.0 && size <= most => Vec2::new(size, size),
         Some(size) => return Err(p.bad(format!("`size` must be above 0 and at most {most}, got {size}"))),
         None => {
             let master = t.resolve(font)?.master;
+            let one = |size: f64| Vec2::new(size, size);
             match kind {
-                Some(CornerKind::InkTrap) => default_ink_trap_width(font, master),
-                Some(CornerKind::Open | CornerKind::Loop) => default_loop_size(font, master),
-                _ => f64::from(font.units_per_em) * DEFAULT_RADIUS_SHARE,
+                Some(CornerKind::InkTrap) => one(default_ink_trap_width(font, master)),
+                Some(CornerKind::Open) => default_overlap(font, master),
+                Some(CornerKind::Loop) => one(default_loop_size(font, master)),
+                _ => one(f64::from(font.units_per_em) * DEFAULT_RADIUS_SHARE),
             }
         }
     };

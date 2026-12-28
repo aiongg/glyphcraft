@@ -52,7 +52,7 @@ use crate::{EngineError, Told};
 /// Open Corner's overlap, as a share of the em, for a master without stems of either direction.
 const DEFAULT_OVERLAP_SHARE: f64 = 0.04;
 /// Largest Open Corner overlap a caller may give, in units.
-const MAX_OVERLAP: f64 = 10_000.0;
+pub(super) const MAX_OVERLAP: f64 = 10_000.0;
 /// Range of the cubic-to-quadratic tolerance, in units.
 const MIN_TOLERANCE: f64 = 0.001;
 const MAX_TOLERANCE: f64 = 1_000.0;
@@ -1797,9 +1797,7 @@ fn previous_on_curve(path: &Path, node: usize) -> Option<usize> {
     (1..n).map(|d| (node + n - d) % n).filter(|&i| path.closed || i < node).find(|&i| path.nodes.get(i).is_some_and(Node::on_curve))
 }
 
-/// Open Corner's overlap: the `overlap` parameter, else half the master's first vertical stem
-/// (for horizontal segments) and half its first horizontal stem (for vertical ones). A master
-/// with stems of one direction uses them for both; one without stems uses a share of the em.
+/// Open Corner's overlap: the `overlap` parameter, else [`default_overlap`].
 fn corner_overlap(p: &Params, font: &Font, master: &Master) -> Result<Vec2> {
     let bad = || p.bad(format!("`overlap` must be a number or [x, y], each above 0 and at most {MAX_OVERLAP}"));
     let check = |v: &Value| v.as_f64().filter(|v| v.is_finite() && *v > 0.0 && *v <= MAX_OVERLAP).ok_or_else(bad);
@@ -1817,10 +1815,17 @@ fn corner_overlap(p: &Params, font: &Font, master: &Master) -> Result<Vec2> {
         }
         Some(other) => return Err(p.bad(format!("`overlap` must be a number or [x, y], found {}", kind(other)))),
     }
+    Ok(default_overlap(font, master))
+}
+
+/// How far the sides of an open corner go past it when nobody says: half the master's first vertical
+/// stem (for horizontal segments) and half its first horizontal stem (for vertical ones). A master
+/// with stems of one direction uses them for both; one without stems uses a share of the em.
+pub(super) fn default_overlap(font: &Font, master: &Master) -> Vec2 {
     let first = |horizontal: bool| font.first_stem(master, horizontal).filter(|v| *v <= 2.0 * MAX_OVERLAP).map(|v| v / 2.0);
     let (vertical, horizontal) = (first(false), first(true));
     let fallback = f64::from(font.units_per_em) * DEFAULT_OVERLAP_SHARE;
-    Ok(Vec2::new(vertical.or(horizontal).unwrap_or(fallback), horizontal.or(vertical).unwrap_or(fallback)))
+    Vec2::new(vertical.or(horizontal).unwrap_or(fallback), horizontal.or(vertical).unwrap_or(fallback))
 }
 
 fn open_corner(s: &mut Session, v: &Value) -> Result<Value> {

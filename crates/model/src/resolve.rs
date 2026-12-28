@@ -305,9 +305,15 @@ impl Font {
     }
 
     /// A master's standard stem of one direction: its first width above zero. A stem definition without a width in the
-    /// master holds 0 there.
+    /// master holds 0 there. A master without a width has that of the list an export takes in place of stems: a source of a
+    /// designspace whose stems do not answer to those of the default source keeps them as such a list.
     pub fn first_stem(&self, master: &Master, horizontal: bool) -> Option<f64> {
-        self.stem_widths(master, horizontal).into_iter().find(|v| v.is_finite() && *v > 0.0)
+        let first = |widths: Vec<f64>| widths.into_iter().find(|v| v.is_finite() && *v > 0.0);
+        first(self.stem_widths(master, horizontal)).or_else(|| {
+            let name = if horizontal { "postscriptStemSnapH" } else { "postscriptStemSnapV" };
+            let list = self.hint_list_master(master, name).params.get(name).or_else(|| self.info.params.get(name))?;
+            first(crate::hint_list(name, list)?)
+        })
     }
 
     /// The master whose list `name`, one of [`crate::HINT_LISTS`], an instance at `master` takes:
@@ -958,6 +964,22 @@ mod tests {
         let r = f.resolve(&Target::Instance(0)).unwrap();
         assert_eq!(r.params.get("postscriptOtherBlues"), Some(&list("postscriptOtherBlues", -200).value));
         assert_eq!(r.params.get("postscriptStemSnapV"), Some(&list("postscriptStemSnapV", 90).value));
+    }
+
+    #[test]
+    fn a_master_with_a_list_of_stem_widths_has_a_first_stem() {
+        let mut f = font();
+        f.stems = vec![crate::StemDef { horizontal: true, ..Default::default() }].into();
+        let list = |name: &str, widths: &[i64]| {
+            Param::new(name, Value::Array(glyphcraft_plist::Array { items: widths.iter().copied().map(int).collect(), ..Default::default() }))
+        };
+        let master = &mut Arc::make_mut(&mut f.masters)[0];
+        master.stem_values = crate::Keyed::as_read(vec![50.0]);
+        master.params.0.push(list("postscriptStemSnapH", &[70]));
+        master.params.0.push(Param { disabled: true, ..list("postscriptStemSnapV", &[60]) });
+        master.params.0.push(list("postscriptStemSnapV", &[0, 90, 95]));
+        let master = &f.masters[0];
+        assert_eq!((f.first_stem(master, true), f.first_stem(master, false)), (Some(50.0), Some(90.0)), "a stem comes first");
     }
 
     #[test]

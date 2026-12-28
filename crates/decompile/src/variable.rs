@@ -41,7 +41,9 @@
 //!   that use it, attached to the nearest master. A CFF2 font's regions all become masters.
 //! - TrueType masters apply the `gvar` deltas (read-fonts infers the points a tuple leaves out)
 //!   to the `glyf` points, so contours stay quadratic and composites stay components; values are
-//!   rounded to whole units, as an instancer does.
+//!   rounded to whole units, as an instancer does. A component placed by point matching gets the
+//!   offset at which its points meet at each location ([`crate::composite`]); one without a place at
+//!   the default location is left out of every layer.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -57,9 +59,9 @@ use skrifa::MetadataProvider;
 use skrifa::metrics::GlyphMetrics;
 use skrifa::outline::DrawSettings;
 use skrifa::prelude::{LocationRef, Size};
-use skrifa::raw::tables::glyf::{Glyph as RawGlyph, PointFlags};
-use skrifa::raw::tables::gvar::{DeltaBuffers, Gvar};
-use skrifa::raw::tables::loca::LocaGlyph;
+use skrifa::raw::tables::glyf::{CompositeGlyph, Glyf, Glyph as RawGlyph};
+use skrifa::raw::tables::gvar::Gvar;
+use skrifa::raw::tables::loca::{Loca, LocaGlyph};
 use skrifa::raw::tables::name::{Name, NameRecord};
 use skrifa::raw::tables::stat::AxisValue;
 use skrifa::raw::tables::variations::DeltaSetIndex;
@@ -69,6 +71,7 @@ use skrifa::raw::{FileRef, FontRef, TableProvider};
 use skrifa::string::{LocalizedString, StringId};
 
 use crate::cff_hints::{self, Cff2Hints};
+use crate::composite::{Place, Points, ot_round, simple_points};
 use crate::{CubicPen, DecompileError, Decompiled, MASTER, charstrings, clean_name, gpos_kern, info, tt_hints, vertical};
 
 /// Most named instances read from `fvar` (its 16-bit count).
@@ -263,11 +266,6 @@ pub(crate) fn design_coordinate(min: f64, default: f64, max: f64, n: f64) -> f64
     v
 }
 
-/// The rounding of fontTools' `otRound`.
-fn ot_round(v: f64) -> f64 {
-    (v + 0.5).floor()
-}
-
 fn norm(bits: i16) -> f64 {
     f64::from(bits) / f64::from(ONE)
 }
@@ -286,6 +284,11 @@ impl Budget {
             return Err(DecompileError::Unreadable(format!("the variation data needs more than {MAX_DELTA_WORK} delta applications")));
         }
         Ok(())
+    }
+
+    /// The delta applications still allowed.
+    fn left(&self) -> usize {
+        MAX_DELTA_WORK.saturating_sub(self.work)
     }
 
     /// Counts one layer and its nodes; every layer costs one unit of work, empty or not.
@@ -620,81 +623,55 @@ fn cross_axis_mappings(sfnt: &FontRef, axes: &[VarAxis], warnings: &mut Vec<Stri
     Some(Value::Dict(root))
 }
 
-/// A component's base glyph name, matrix and offset.
-type PlacedComponent = (String, [f64; 4], (f64, f64));
-
 /// A glyph's `glyf` data, read once and placed at each location.
-enum TtGlyph {
+enum TtGlyph<'a> {
     Simple {
         /// The points, then the four phantom points.
         points: Vec<Point<Fixed>>,
         on_curve: Vec<bool>,
         ends: Vec<u16>,
     },
-    /// Each component's base glyph (`None` for one placed by point matching, which the static
-    /// reader leaves out), matrix and offset.
-    Composite(Vec<Option<PlacedComponent>>),
+    Composite {
+        glyph: CompositeGlyph<'a>,
+        /// Each component's base glyph and matrix; `None` for one the default layer does not have.
+        parts: Vec<Option<(String, [f64; 4])>>,
+    },
     Empty,
 }
 
-impl TtGlyph {
-    fn read(glyf: &skrifa::raw::tables::glyf::Glyf, loca: &skrifa::raw::tables::loca::Loca, gid: GlyphId, names: &[String]) -> TtGlyph {
+impl<'a> TtGlyph<'a> {
+    /// `defaults` places the matched components of every glyph at the default location, in the order of
+    /// the static reader.
+    fn read(glyf: &Glyf<'a>, loca: &Loca<'a>, gid: GlyphId, names: &[String], defaults: &mut Points) -> TtGlyph<'a> {
         match loca.get(gid, glyf) {
-            Some(LocaGlyph::Glyph(RawGlyph::Simple(s))) => {
-                let mut points = Vec::new();
-                let mut on_curve = Vec::new();
-                for p in s.points() {
-                    points.push(Point::new(Fixed::from_i32(i32::from(p.x)), Fixed::from_i32(i32::from(p.y))));
-                    on_curve.push(p.on_curve);
-                }
-                points.extend([Point::new(Fixed::ZERO, Fixed::ZERO); 4]);
-                TtGlyph::Simple { points, on_curve, ends: s.end_pts_of_contours().iter().map(|e| e.get()).collect() }
+            Some(LocaGlyph::Glyph(RawGlyph::Simple(s))) => TtGlyph::Simple {
+                points: simple_points(&s),
+                on_curve: s.points().map(|p| p.on_curve).collect(),
+                ends: s.end_pts_of_contours().iter().map(|e| e.get()).collect(),
+            },
+            Some(LocaGlyph::Glyph(RawGlyph::Composite(glyph))) => {
+                let placed = defaults.offsets(gid, &glyph).unwrap_or_default();
+                let part = |(comp, at): (skrifa::raw::tables::glyf::Component, Option<(f64, f64)>)| {
+                    at?;
+                    let t = comp.transform;
+                    let base = names.get(comp.glyph.to_u32() as usize)?;
+                    Some((base.clone(), [t.xx.to_f64(), t.yx.to_f64(), t.xy.to_f64(), t.yy.to_f64()]))
+                };
+                TtGlyph::Composite { parts: glyph.components().zip(placed).map(part).collect(), glyph }
             }
-            Some(LocaGlyph::Glyph(RawGlyph::Composite(c))) => TtGlyph::Composite(
-                c.components()
-                    .map(|comp| {
-                        let at = crate::composite::offset(&comp)?;
-                        let base = names.get(comp.glyph.to_u32() as usize)?;
-                        let t = comp.transform;
-                        Some((base.clone(), [t.xx.to_f64(), t.yx.to_f64(), t.xy.to_f64(), t.yy.to_f64()], at))
-                    })
-                    .collect(),
-            ),
             _ => TtGlyph::Empty,
         }
     }
 
-    /// The glyph's shapes at `coords`, as the static reader builds them at the default.
-    fn shapes_at(
-        &self,
-        gvar: Option<&Gvar>,
-        gid: GlyphId,
-        coords: &[F2Dot14],
-        tuples: usize,
-        budget: &mut Budget,
-    ) -> Result<Vec<Shape>, DecompileError> {
+    /// The glyph's shapes at `place`, as the static reader builds them at the default.
+    fn shapes_at(&self, (glyf, loca): (&Glyf, &Loca), gid: GlyphId, place: Place, budget: &mut Budget) -> Result<Vec<Shape>, DecompileError> {
+        let damaged = || DecompileError::Unreadable(format!("the variations of glyph {} are damaged", gid.to_u32()));
         let mut shapes = Vec::new();
         match self {
             TtGlyph::Simple { points, on_curve, ends } => {
-                let n = points.len();
-                let mut deltas = vec![Point::new(Fixed::ZERO, Fixed::ZERO); n];
-                if let Some(gvar) = gvar
-                    && tuples > 0
-                {
-                    budget.work(n.saturating_mul(tuples))?;
-                    let mut flags = vec![PointFlags::default(); n];
-                    let mut iup = deltas.clone();
-                    let mut buffers = DeltaBuffers { deltas: &mut deltas, iup: &mut iup };
-                    if gvar.simple_deltas(gid, coords, points, &mut flags, ends, &mut buffers).is_none() {
-                        return Err(DecompileError::Unreadable(format!("the variations of glyph {} are damaged", gid.to_u32())));
-                    }
-                }
-                let placed: Vec<(f64, f64, bool)> = points
-                    .iter()
-                    .zip(&deltas)
-                    .zip(on_curve)
-                    .map(|((p, d), on)| (ot_round(p.x.to_f64() + d.x.to_f64()), ot_round(p.y.to_f64() + d.y.to_f64()), *on))
-                    .collect();
+                budget.work(points.len().saturating_mul((place.tuples)(gid)))?;
+                let placed: Vec<(f64, f64, bool)> =
+                    place.points(gid, points, ends).ok_or_else(damaged)?.into_iter().zip(on_curve).map(|((x, y), on)| (x, y, *on)).collect();
                 let mut start = 0usize;
                 for end in ends {
                     let end = usize::from(*end);
@@ -704,25 +681,20 @@ impl TtGlyph {
                     start = end + 1;
                 }
             }
-            TtGlyph::Composite(comps) => {
-                let n = comps.len() + 4;
-                let mut deltas = vec![Point::new(Fixed::ZERO, Fixed::ZERO); n];
-                if let Some(gvar) = gvar
-                    && tuples > 0
-                {
-                    budget.work(n.saturating_mul(tuples))?;
-                    if gvar.composite_deltas(gid, coords, &mut deltas).is_none() {
-                        return Err(DecompileError::Unreadable(format!("the variations of glyph {} are damaged", gid.to_u32())));
-                    }
-                }
-                for (comp, d) in comps.iter().zip(&deltas) {
-                    let Some((base, m, (x, y))) = comp else { continue };
-                    let (dx, dy) = (d.x.to_f64(), d.y.to_f64());
-                    let [a, b, c, e] = *m;
+            TtGlyph::Composite { glyph, parts } => {
+                let allowed = budget.left();
+                let mut points = Points::at(glyf, loca, place, allowed);
+                let offsets = points.offsets(gid, glyph);
+                // With nothing left the limit was met, and one more says so.
+                budget.work(allowed.saturating_sub(points.work).saturating_add(usize::from(points.work == 0)))?;
+                for (part, at) in parts.iter().zip(offsets.ok_or_else(damaged)?) {
+                    let Some((base, [a, b, c, d])) = part else { continue };
+                    // A layer without a part that the default one has would not interpolate.
+                    let (x, y) = at.ok_or_else(damaged)?;
                     shapes.push(Shape::Component(Component {
                         id: Default::default(),
                         glyph: base.clone(),
-                        transform: Transform::Matrix([a, b, c, e, ot_round(x + dx), ot_round(y + dy)]),
+                        transform: Transform::Matrix([*a, *b, *c, *d, x, y]),
                         info: Default::default(),
                         extra: Default::default(),
                     }));
@@ -776,7 +748,7 @@ struct Source {
 /// Glyph-wide inputs to [`layer_at`].
 struct Reader<'a> {
     gvar: Option<Gvar<'a>>,
-    tt: Option<(skrifa::raw::tables::glyf::Glyf<'a>, skrifa::raw::tables::loca::Loca<'a>)>,
+    tt: Option<(Glyf<'a>, Loca<'a>)>,
     outlines: skrifa::outline::OutlineGlyphCollection<'a>,
     postscript: Option<charstrings::Outlines<'a>>,
 }
@@ -789,15 +761,15 @@ impl Reader<'_> {
         &self,
         tt: Option<&TtGlyph>,
         gid: GlyphId,
-        tuples: usize,
+        tuples: &dyn Fn(GlyphId) -> usize,
         coords: &[F2Dot14],
         metrics: &GlyphMetrics,
         default_width: f64,
         drawn: Option<Vec<Path>>,
         budget: &mut Budget,
     ) -> Result<Layer, DecompileError> {
-        let mut shapes = match tt {
-            Some(g) => g.shapes_at(self.gvar.as_ref(), gid, coords, tuples, budget)?,
+        let mut shapes = match tt.zip(self.tt.as_ref()) {
+            Some((g, (glyf, loca))) => g.shapes_at((glyf, loca), gid, Place { gvar: self.gvar.as_ref(), coords, tuples }, budget)?,
             None => {
                 budget.work(1)?;
                 if let Some(paths) = drawn {
@@ -969,9 +941,10 @@ fn read_variable(sfnt: &FontRef) -> Result<Decompiled, DecompileError> {
     let mut incompatible: Vec<String> = Vec::new();
     let mut intermediate = 0usize;
     let mut glyph_layers: Vec<Vec<Layer>> = Vec::with_capacity(count);
+    let tuples = |gid: GlyphId| per_glyph.get(gid.to_u32() as usize).map_or(0, |(_, n)| *n);
+    let mut defaults = reader.tt.as_ref().map(|(glyf, loca)| Points::new(glyf, loca));
     for (gid, name) in names.iter().enumerate() {
         let id = GlyphId::new(u32::try_from(gid).map_err(|_| DecompileError::Unreadable("too many glyphs".into()))?);
-        let tuples = per_glyph.get(gid).map_or(0, |(_, n)| *n);
         // A glyph past the limit gets no stems at any master, so its masters agree.
         let hints_of = cff2_hints.as_ref().filter(|_| hint_count <= MAX_OPENED_HINTS);
         unhinted += usize::from(cff2_hints.is_some() && hints_of.is_none());
@@ -980,7 +953,7 @@ fn read_variable(sfnt: &FontRef) -> Result<Decompiled, DecompileError> {
         hint_count = stems.iter().map(Vec::len).fold(hint_count, usize::saturating_add);
         let mut stems = stems.into_iter();
         default_hints.push(stems.next().unwrap_or_default());
-        let tt = reader.tt.as_ref().map(|(glyf, loca)| TtGlyph::read(glyf, loca, id, &names));
+        let tt = reader.tt.as_ref().zip(defaults.as_mut()).map(|((glyf, loca), defaults)| TtGlyph::read(glyf, loca, id, &names, defaults));
         // Peaks only some glyphs use: intermediate layers on the nearest master.
         let between: Vec<_> = peaks_of(gid)
             .iter()
@@ -1011,7 +984,7 @@ fn read_variable(sfnt: &FontRef) -> Result<Decompiled, DecompileError> {
         let mut layers = Vec::new();
         let mut compatible = true;
         for (source, metrics) in sources.iter().zip(&master_metrics).skip(1) {
-            let mut layer = reader.layer_at(tt.as_ref(), id, tuples, &source.coords, metrics, base.width, drawn.next(), &mut budget)?;
+            let mut layer = reader.layer_at(tt.as_ref(), id, &tuples, &source.coords, metrics, base.width, drawn.next(), &mut budget)?;
             layer.id = source.master.clone();
             layer.master = source.master.clone();
             if let Some(hints) = stems.next().filter(|h| !h.is_empty()) {
@@ -1021,7 +994,7 @@ fn read_variable(sfnt: &FontRef) -> Result<Decompiled, DecompileError> {
             layers.push(layer);
         }
         for (peak, (coords, metrics, nearest)) in between {
-            let mut layer = reader.layer_at(tt.as_ref(), id, tuples, coords, metrics, base.width, drawn.next(), &mut budget)?;
+            let mut layer = reader.layer_at(tt.as_ref(), id, &tuples, coords, metrics, base.width, drawn.next(), &mut budget)?;
             let nearest = nearest.as_str();
             let design: Vec<f64> = axes.iter().zip(peak).map(|(a, b)| a.design(norm(*b))).collect();
             intermediate += 1;

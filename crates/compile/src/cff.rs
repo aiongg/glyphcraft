@@ -538,8 +538,13 @@ fn family_zones_check(lists: &[FamilyList], warnings: &mut Vec<String>) {
 }
 
 /// The first `max` pairs of the zone list `name`, with a warning when it has more: a longer
-/// list breaks the CFF Private dict limit (the dict's operand stack holds 48 numbers).
+/// list, counted without the pairs it repeats, breaks the CFF Private dict limit (the dict's operand stack holds 48 numbers).
 fn first_pairs(name: &str, mut list: Vec<f64>, max: usize, warnings: &mut Vec<String>) -> Vec<f64> {
+    if list.len() > 2 * max {
+        // A zone that is there twice is one zone: it takes no other zone's place.
+        let mut seen = std::collections::HashSet::new();
+        list = list.chunks(2).filter(|pair| seen.insert(pair.iter().map(|v| v.to_bits()).collect::<Vec<_>>())).flatten().copied().collect();
+    }
     if list.len() > 2 * max {
         warnings.push(format!(
             "{name}: {} zone pairs, more than the {max} a CFF Private dict holds; the first {max} are written",

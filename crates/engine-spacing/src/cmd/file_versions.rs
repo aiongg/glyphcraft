@@ -1,4 +1,5 @@
-//! Versions of a document's file: `file.listVersions`, `file.revertTo`, `file.revertToSaved` (`crate::versions`).
+//! Versions of a document's file: `file.listVersions`, `file.revertTo`, `file.revertToSaved` (`crate::versions`); and what was
+//! changed since the last save, `file.listChangedGlyphs` (`crate::glyph_changes`).
 //!
 //! The commands are registered on every target. The browser keeps no versions folder: a document
 //! there has no versions and `file.revertTo` is refused; `file.revertToSaved` works everywhere.
@@ -42,6 +43,15 @@ pub fn specs() -> Vec<CommandSpec> {
             "{} put the document as it was last saved or opened in place of its font, as one undo step, so the font has no unsaved changes. Changed texts of included feature files stay. Refused when the font has none, or when a locked glyph is drawn otherwise there → {glyphs}",
             |s: &Session| s.active().filter(|d| d.font_modified()).map(|_| ()).ok_or_else(|| "the font has no unsaved changes".into()),
             revert_to_saved
+        ),
+        cmd!(
+            query "file.listChangedGlyphs",
+            "List Changed Glyphs",
+            [],
+            None,
+            "{document?: number (default: the active document as it was last saved or opened)} the glyphs of the active document's font that differ from those of the other font, in font order. A glyph that differs only because it follows another one, as a composite follows its base and a linked metric the glyph it is linked to, is counted and not listed; the time of the last change does not count → {changed: [names] (new ones too), deleted: [names], following: number}",
+            has_doc,
+            list_changed_glyphs
         ),
     ]
 }
@@ -159,6 +169,19 @@ fn same_drawings(a: &Font, b: &Font, known: &mut [*const Glyph]) -> bool {
             }
             same
         })
+}
+
+fn list_changed_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("file.listChangedGlyphs", v)?;
+    let doc = s.doc()?;
+    let other = match p.opt_int("document", 0, i64::MAX)? {
+        Some(id) => {
+            &s.documents().iter().find(|d| i64::try_from(d.id).ok() == Some(id)).ok_or_else(|| p.bad(format!("no document {id} is open")))?.font
+        }
+        None => &doc.saved,
+    };
+    let found = crate::glyph_changes::glyph_changes(other, &doc.font, &*s.glyph_data()?);
+    Ok(json!({"changed": found.changed, "deleted": found.deleted, "following": found.following.len()}))
 }
 
 fn revert_to_saved(s: &mut Session, v: &Value) -> Result<Value> {
