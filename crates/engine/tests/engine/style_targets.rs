@@ -89,3 +89,33 @@ fn composed_styles_are_named_after_their_places() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The default master of the variable font and a master it leaves out, together with a style that only the variable
+/// font has, are still there in a saved and opened file.
+#[test]
+fn the_default_and_a_left_out_master_are_kept() {
+    let (mut s, dir) = family("masters");
+    run(&mut s, "font.customParameters.set", json!({ "scope": "font", "name": "Variable Font Origin", "value": "m02", "addMissing": true }));
+    run(&mut s, "font.instance.editVariableFontSetting", json!({ "setting": 0, "masters": ["m02"] }));
+    run(&mut s, "font.instance.set", json!({ "instances": ["Medium"], "inStatic": false }));
+    let kept = |s: &mut Session| {
+        let params = run(s, "font.customParameters.list", json!({ "scope": "font" }));
+        let origin = params["parameters"].as_array().unwrap().iter().find(|p| p["name"] == "Variable Font Origin").map(|p| p["value"].clone());
+        let settings = run(s, "font.instance.variableFontSettings", json!({}));
+        let masters = settings["settings"][0]["masters"].as_array().unwrap().iter().map(|m| m["on"].clone()).collect::<Vec<_>>();
+        let styles = run(s, "font.instance.list", json!({}));
+        let medium =
+            styles["instances"].as_array().unwrap().iter().find(|i| i["name"] == "Medium").map(|i| (i["inStatic"].clone(), i["inVariable"].clone()));
+        (origin, masters, medium)
+    };
+    let wanted = (Some(json!("m02")), vec![json!(false), json!(true)], Some((json!(false), json!(true))));
+    assert_eq!(kept(&mut s), wanted);
+    for file in ["Kept.glyphs", "Kept.glyphcraft"] {
+        let path = dir.join(file);
+        run(&mut s, "file.saveAs", json!({ "path": path }));
+        let mut opened = Session::new();
+        run(&mut opened, "file.open", json!({ "path": path }));
+        assert_eq!(kept(&mut opened), wanted, "{file}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

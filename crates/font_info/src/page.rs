@@ -1,5 +1,7 @@
 //! What the pages are made of: the column of names, a heading with what stands at its right, and letters of the font.
 
+use egui::text::{CCursor, CCursorRange};
+use egui::text_edit::TextEditState;
 use egui::{Align, Layout, Rect, Ui, pos2, vec2};
 use glyphcraft_kit::controls::{Face, font_as, words, words_as_in};
 use glyphcraft_kit::engine::DocState;
@@ -88,6 +90,53 @@ impl Word {
     pub fn paint(&self, painter: &egui::Painter, cx: &Cx<'_>, doc: &DocState, master: &str, at: egui::Pos2, scale: f32, ink: egui::Color32) {
         for (name, x) in &self.glyphs {
             cx.letters.paint(painter, doc, name, master, at + vec2(*x as f32 * scale, 0.0), scale, ink);
+        }
+    }
+}
+
+/// A large name that a click makes a field.
+#[derive(Default)]
+pub struct Naming {
+    /// The field is open, and for how many frames it has had the keys.
+    open: Option<u8>,
+    /// For how many frames it has been without them again.
+    left: u8,
+}
+
+/// For how many frames the whole name is chosen once the field has the keys: the field settles its own cursor first.
+const SETTLES: u8 = 3;
+
+impl Naming {
+    pub fn open(&mut self) {
+        *self = Naming { open: Some(0), left: 0 };
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.open.is_some()
+    }
+
+    /// After the field in `place` was drawn with `text`. The whole text is chosen as the field opens, so that typing
+    /// replaces it; the field closes once the keys have left it.
+    pub fn after(&mut self, ui: &Ui, place: Rect, text: &str) {
+        let Some(had) = self.open else { return };
+        let focused = ui.memory(|memory| memory.focused());
+        let inside = focused.filter(|&id| ui.ctx().read_response(id).is_some_and(|field| place.contains(field.rect.center())));
+        if let Some(field) = inside {
+            self.left = 0;
+            if had < SETTLES {
+                let mut state = TextEditState::load(ui.ctx(), field).unwrap_or_default();
+                state.cursor.set_char_range(Some(CCursorRange::two(CCursor::new(0), CCursor::new(text.chars().count()))));
+                state.store(ui.ctx(), field);
+                self.open = Some(had.saturating_add(1));
+                ui.ctx().request_repaint();
+            }
+        } else if had > 0 {
+            // A frame later, so that the field has given what was typed.
+            self.left = self.left.saturating_add(1);
+            ui.ctx().request_repaint();
+            if self.left > 1 {
+                self.open = None;
+            }
         }
     }
 }

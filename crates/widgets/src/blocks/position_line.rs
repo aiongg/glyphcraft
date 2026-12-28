@@ -12,6 +12,12 @@ const LINE: f32 = 44.0;
 const SIDE: f32 = 14.0;
 const LETTER: egui::Vec2 = egui::vec2(48.0, 40.0);
 
+/// Where a number stands on a line that is not even, and back. `to` must grow with the number.
+pub struct Spread<'a> {
+    pub to: &'a dyn Fn(f64) -> f64,
+    pub back: &'a dyn Fn(f64) -> f64,
+}
+
 pub struct PositionLine<'a> {
     pub name: &'a str,
     pub low: f64,
@@ -21,6 +27,8 @@ pub struct PositionLine<'a> {
     /// The place; `None` when the chosen ones differ.
     pub at: Option<f64>,
     pub letter: &'a dyn Fn(&Painter, Rect),
+    /// `None` for an even line.
+    pub spread: Option<Spread<'a>>,
 }
 
 impl PositionLine<'_> {
@@ -31,14 +39,17 @@ impl PositionLine<'_> {
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Slider, true, format!("{}: {value}", self.name)));
         let look = Look::of(ui);
         let (left, right) = (whole.left() + SIDE, (whole.right() - SIDE).max(whole.left() + SIDE));
-        let span = self.high - self.low;
+        let to = |value: f64| self.spread.as_ref().map_or(value, |spread| (spread.to)(value));
+        let back = |value: f64| self.spread.as_ref().map_or(value, |spread| (spread.back)(value));
+        let low = to(self.low);
+        let span = to(self.high) - low;
         let x = |value: f64| {
-            let part = if span > 0.0 { ((value - self.low) / span) as f32 } else { 0.0 };
+            let part = if span > 0.0 { ((to(value) - low) / span) as f32 } else { 0.0 };
             left + (right - left) * part.clamp(0.0, 1.0)
         };
         let value_at = |x: f32| {
             let part = f64::from(((x - left) / (right - left).max(1.0)).clamp(0.0, 1.0));
-            (self.low + span * part).round()
+            back(low + span * part).round()
         };
         let id = ui.scope_id().with(("position", self.name));
         let keys = stop(ui, id, whole);

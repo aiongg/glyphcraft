@@ -7,14 +7,20 @@ use crate::fields::trimmed;
 
 const HEIGHT: f32 = 34.0;
 
-pub fn range_line(ui: &mut Ui, name: &str, width: f32, low: f64, default: f64, high: f64) {
+/// `by_ratio` spaces the line by the ratio of the numbers, as for optical sizes; it needs `low` above 0.
+pub fn range_line(ui: &mut Ui, name: &str, width: f32, low: f64, default: f64, high: f64, by_ratio: bool) {
     let (whole, response) = ui.allocate_exact_size(vec2(width, HEIGHT), Sense::hover());
     let words = format!("{name}: {} to {}, default {}", trimmed(low, 1), trimmed(high, 1), trimmed(default, 1));
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words.clone()));
     let look = Look::of(ui);
     let (left, right) = (whole.left() + gap::M, (whole.right() - gap::M).max(whole.left() + gap::M));
     let line = whole.top() + 10.0;
-    let part = if high > low { ((default - low) / (high - low)).clamp(0.0, 1.0) as f32 } else { 0.0 };
+    let part = match (by_ratio && low > 0.0, high > low) {
+        (_, false) => 0.0,
+        (true, true) => (default / low).ln() / (high / low).ln(),
+        (false, true) => (default - low) / (high - low),
+    };
+    let part = part.clamp(0.0, 1.0) as f32;
     let middle = left + (right - left) * part;
     ui.painter().hline(left..=right, line, egui::Stroke::new(3.0, look.hand));
     for end in [left, right] {

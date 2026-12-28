@@ -2,14 +2,15 @@
 //! letters don't change with it.
 
 use egui::{Align, Layout, Sense, Ui, vec2};
-use glyphcraft_kit::controls::{button, section, words};
+use glyphcraft_kit::controls::{button, icon_button, words};
 use glyphcraft_kit::engine::model::Master;
 use glyphcraft_kit::{Cx, Look, Value, gap, json, size};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::fields::Num;
-use glyphcraft_widgets::form::{LABEL, section_plus};
+use glyphcraft_widgets::form::LABEL;
 use serde_json::Map;
 
+use crate::master_parts::part;
 use crate::masters::{FIELD, cells, heads};
 use crate::sheet::{Hand, batch};
 
@@ -61,36 +62,35 @@ impl Dimensions {
         };
         let noted: Vec<Values> = self.asked.iter().zip(masters).map(values).map(Option::unwrap_or_default).collect();
         if !self.open && noted.iter().all(Map::is_empty) {
-            self.open = section_plus(ui, "Dimensions", "Note how thick the strokes of typical letters should be", |_| {});
+            part(ui, "Dimensions", |ui| self.open = icon_button(ui, "plus", "Note how thick the strokes of typical letters should be", true));
             return;
         }
         // It stays when the last number is taken out.
         self.open = true;
-        section(ui, "Dimensions", |ui| {
-            heads(ui, &["Vertical", "Horizontal"]);
-            for letter in LETTERS {
-                let keys = [letter.upright, letter.level];
-                let has_number = || keys.iter().flatten().any(|key| noted.iter().any(|values| values.contains_key(*key)));
-                if letter.always || cx.font().is_some_and(|font| font.glyph(letter.glyph).is_some()) || has_number() {
-                    row_of(ui, cx, hand, masters, &noted, letter);
-                }
+        part(ui, "Dimensions", |_| {});
+        heads(ui, &["Vertical", "Horizontal"]);
+        for letter in LETTERS {
+            let keys = [letter.upright, letter.level];
+            let has_number = || keys.iter().flatten().any(|key| noted.iter().any(|values| values.contains_key(*key)));
+            if letter.always || cx.font().is_some_and(|font| font.glyph(letter.glyph).is_some()) || has_number() {
+                row_of(ui, cx, hand, masters, &noted, letter);
             }
-            let known = |key: &str| LETTERS.iter().any(|letter| [letter.upright, letter.level].contains(&Some(key)));
-            let mut others: Vec<&String> = noted.iter().flat_map(Map::keys).filter(|key| !known(key)).collect();
-            others.sort();
-            others.dedup();
-            for key in others.into_iter().take(MOST_OTHERS) {
-                cells(ui, |ui| {
-                    let (place, _) = ui.allocate_exact_size(vec2(LABEL, size::CONTROL), Sense::hover());
-                    words(ui, place, key, Look::of(ui).quiet);
-                    number(ui, cx, hand, masters, &noted, key, key);
-                });
-            }
-            ui.horizontal(|ui| {
-                if button(ui, "Fill from the Drawings") {
-                    fill(cx, hand, masters);
-                }
+        }
+        let known = |key: &str| LETTERS.iter().any(|letter| [letter.upright, letter.level].contains(&Some(key)));
+        let mut others: Vec<&String> = noted.iter().flat_map(Map::keys).filter(|key| !known(key)).collect();
+        others.sort();
+        others.dedup();
+        for key in others.into_iter().take(MOST_OTHERS) {
+            cells(ui, |ui| {
+                let (place, _) = ui.allocate_exact_size(vec2(LABEL, size::CONTROL), Sense::hover());
+                words(ui, place, key, Look::of(ui).quiet);
+                number(ui, cx, hand, masters, &noted, key, key);
             });
+        }
+        ui.horizontal(|ui| {
+            if button(ui, "Fill from the Drawings") {
+                fill(cx, hand, masters);
+            }
         });
     }
 }

@@ -27,6 +27,7 @@ use crate::page::{self, Word};
 use crate::regional::{self, LANGUAGE, RENAME, Regional};
 use crate::sheet::{Hand, Row, Sheet, as_number, batch, row_step};
 use crate::style_letters::StyleLetters;
+use crate::variable_page::Source;
 
 /// The width of the list and the room around the page at its right.
 const LIST: f32 = 200.0;
@@ -71,6 +72,8 @@ type Next = Rc<RefCell<Option<Vec<StyleId>>>>;
 pub struct Exports {
     pub sheet: Sheet,
     chosen: Vec<StyleId>,
+    /// Chosen instead of entries: a variable font the export makes by itself, by its place in the settings.
+    implied: Option<usize>,
     next: Next,
     /// Where the styles lie against the masters.
     pub placed: Asked,
@@ -102,6 +105,7 @@ impl Exports {
         Exports {
             sheet: Sheet::new("instance"),
             chosen: Vec::new(),
+            implied: None,
             next: Next::default(),
             placed: Asked::default(),
             settings: Asked::default(),
@@ -115,15 +119,25 @@ impl Exports {
 
     pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand) {
         let Some(font) = cx.font() else { return };
-        if let Some(added) = self.next.borrow_mut().take() {
+        let added = self.next.borrow_mut().take().filter(|added| !added.is_empty());
+        if let Some(added) = added {
             self.chosen = added;
-            self.sheet.focus("name");
+            // An entry that came from editing the export's own variable font keeps the keys where they are.
+            if self.implied.take().is_none() {
+                self.sheet.focus("name");
+            }
         }
         if let Some(Came::Exports(pasted)) = self.sheet.arrived.take() {
             self.chosen = pasted;
+            self.implied = None;
+        }
+        if font.instances.is_empty() || font.instances.iter().any(|instance| !is_static(instance)) {
+            self.implied = None;
         }
         self.chosen.retain(|id| font.instances.iter().any(|instance| instance.style_id == *id));
-        if self.chosen.is_empty() {
+        if self.implied.is_some() {
+            self.chosen.clear();
+        } else if self.chosen.is_empty() {
             self.chosen.extend(font.instances.first().map(|instance| instance.style_id));
         }
         let at: Vec<usize> =
@@ -136,33 +150,41 @@ impl Exports {
         let mut side = ui.new_child(UiBuilder::new().id_salt("list").max_rect(left));
         let then = self.list(&mut side, cx, hand, font, &at);
         let mut side = ui.new_child(UiBuilder::new().id_salt("page").max_rect(right));
-        if at.is_empty() {
+        if let Some(setting) = self.implied {
+            side.push_id(("implied", setting), |ui| {
+                scrolled(ui, |ui| self.variable_page(ui, cx, hand, Source::Implied(setting), font));
+            });
+        } else if at.is_empty() {
             none(&mut side, cx, font);
         } else if let Some(answer) = self.sheet.answer(&side, cx, Some(json!(at))) {
             let of = answer.asked.get("targets").cloned().unwrap_or_default();
-            side.push_id(of.to_string(), |ui| {
-                ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-                    ui.add_space(AROUND);
-                    ui.set_width((ui.available_width() - AROUND).max(1.0));
-                    self.page(ui, cx, hand, &answer, &of, font);
-                    ui.add_space(AROUND);
-                });
-            });
+            side.push_id(of.to_string(), |ui| scrolled(ui, |ui| self.page(ui, cx, hand, &answer, &of, font)));
         }
         // After the page: a field that is still open belongs to the exports it was opened for.
-        if let Some(chosen) = then {
+        if let Some((chosen, implied)) = then {
+            self.implied = implied;
             self.chosen = chosen.iter().filter_map(|at| Some(font.instances.get(*at)?.style_id)).collect();
         }
     }
 
-    /// The exports; gives the new choice.
-    fn list(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, font: &Font, chosen: &[usize]) -> Option<Vec<usize>> {
+    /// The exports; gives the new choice: entries, or a variable font the export makes by itself.
+    fn list(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, font: &Font, chosen: &[usize]) -> Option<(Vec<usize>, Option<usize>)> {
         let shapes = self.letters.get(ui, cx, font);
         // The styles, then the variable fonts: the place in `font.instances` of each row.
         let mut order: Vec<usize> = (0..font.instances.len()).filter(|at| font.instances.get(*at).is_some_and(is_static)).collect();
         let styles = order.len();
         order.extend((0..font.instances.len()).filter(|at| font.instances.get(*at).is_some_and(|one| !is_static(one))));
         let settings = self.settings.get(ui, cx, "font.instance.variableFontSettings", &json!({}));
+        // The variable fonts an export makes for a font that has no entry for them; they are shown as long as that is so.
+        let own = order.len() == styles && !font.instances.is_empty() && font.masters.len() > 1 && !font.axes.is_empty();
+        let implied: Vec<String> = own
+            .then(|| settings.as_deref()?.get("settings")?.as_array())
+            .flatten()
+            .into_iter()
+            .flatten()
+            .filter(|setting| setting.get("instance").is_some_and(Value::is_null))
+            .filter_map(|setting| Some(setting.get("stem")?.as_str()?.to_owned()))
+            .collect();
         let names: Vec<String> = order
             .iter()
             .filter_map(|&at| {
@@ -172,7 +194,8 @@ impl Exports {
             })
             .collect();
         let row = |(at, name): (&usize, &String)| (font.instances.get(*at).is_some_and(|one| is_off(font, one)), name.clone());
-        let rows: Vec<(bool, String)> = order.iter().zip(&names).map(row).collect();
+        let pale = implied.iter().map(|stem| (true, stem.clone()));
+        let rows: Vec<(bool, String)> = order.iter().zip(&names).map(row).chain(pale).collect();
         let group = |heading, rows: &'_ [(bool, String)]| (heading, rows.to_vec());
         let parts = [group("Styles", rows.get(..styles).unwrap_or_default()), group("Variable", rows.get(styles..).unwrap_or_default())];
         let groups: Vec<HeadedGroup<'_>> = parts
@@ -180,18 +203,23 @@ impl Exports {
             .filter(|(_, rows)| !rows.is_empty())
             .map(|(heading, rows)| HeadedGroup { heading, rows: rows.iter().map(|(off, name)| HeadedRow { name, off: *off }).collect() })
             .collect();
-        let picked: Vec<usize> = order.iter().enumerate().filter(|(_, at)| chosen.contains(at)).map(|(row, _)| row).collect();
+        let mut picked: Vec<usize> = order.iter().enumerate().filter(|(_, at)| chosen.contains(at)).map(|(row, _)| row).collect();
+        picked.extend(self.implied.map(|setting| order.len().saturating_add(setting)));
         let picture = |ui: &Ui, row: usize, place: Rect, off: bool| {
             let look = Look::of(ui);
             let ink = if off { look.quiet } else { look.text };
-            let Some(&at) = order.get(row) else { return };
             if row >= styles {
                 icons::paint(ui.painter(), place.center(), "axis", size::ICON, ink);
-            } else if let Some((path, advance)) = shapes.borrow().letter(at) {
+                return;
+            }
+            let Some(&at) = order.get(row) else { return };
+            if let Some((path, advance)) = shapes.borrow().letter(at).filter(|(path, _)| !path.elements().is_empty()) {
                 let letter = [(path, advance)];
                 let wide = glyphcraft_widgets::blocks::drawn_word_width(place.height() * 0.8, font.units_per_em, &letter);
                 let room = Rect::from_center_size(place.center(), vec2(wide.min(place.width()), place.height() * 0.8));
                 drawn_word(ui.painter(), room, font.units_per_em, &letter, ink);
+            } else {
+                pale_letter(ui.painter(), place, look.pale);
             }
         };
         let height = (ui.available_height() - size::CONTROL - gap::S).max(size::CONTROL);
@@ -226,7 +254,12 @@ impl Exports {
             self.add(cx, hand, command, params);
         }
         match did? {
-            Did::Chose(rows) => Some(rows.iter().filter_map(|row| order.get(*row).copied()).collect()),
+            Did::Chose(rows) => {
+                let entries: Vec<usize> = rows.iter().filter_map(|row| order.get(*row).copied()).collect();
+                let own = || rows.iter().find_map(|row| row.checked_sub(order.len()));
+                let own = if entries.is_empty() { own() } else { None };
+                Some((entries, own))
+            }
             Did::Moved(from, to) => {
                 let end = if from < styles { styles } else { order.len() };
                 let from = order.get(from).copied()?;
@@ -240,7 +273,7 @@ impl Exports {
     }
 
     /// Runs a command that adds exports, and chooses what it added.
-    fn add(&self, cx: &Cx<'_>, hand: &Hand, command: &'static str, params: Value) {
+    pub fn add(&self, cx: &Cx<'_>, hand: &Hand, command: &'static str, params: Value) {
         let next = Rc::clone(&self.next);
         hand.work(cx, move |session| {
             let ids = |session: &Session| -> Vec<StyleId> {
@@ -262,7 +295,7 @@ impl Exports {
         let chosen: Vec<&Instance> = places_of(of).into_iter().filter_map(|at| font.instances.get(at)).collect();
         let speaks = regional::speaks(&chosen);
         if chosen.iter().all(|one| !is_static(one)) {
-            self.variable_page(ui, cx, hand, answer, of, font);
+            self.variable_page(ui, cx, hand, Source::Entry { answer, of }, font);
         } else {
             self.style_page(ui, cx, hand, answer, of, font, &chosen);
         }
@@ -364,6 +397,16 @@ impl Exports {
     }
 }
 
+/// The page at the right of the list, with room around it.
+fn scrolled(ui: &mut Ui, page: impl FnOnce(&mut Ui)) {
+    ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+        ui.add_space(AROUND);
+        ui.set_width((ui.available_width() - AROUND).max(1.0));
+        page(ui);
+        ui.add_space(AROUND);
+    });
+}
+
 /// Without any entry: what an export makes then, one font from the first master.
 fn none(ui: &mut Ui, cx: &Cx<'_>, font: &Font) {
     let (Some(doc), Some(master)) = (cx.doc(), font.masters.first()) else { return };
@@ -376,6 +419,11 @@ fn none(ui: &mut Ui, cx: &Cx<'_>, font: &Font) {
     let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
     let words = format!("1 file from the master {}", font.master_name(master));
     words_in(ui, line, &words, FontId::proportional(size::WORDS), Look::of(ui).quiet, Align2::LEFT_CENTER);
+}
+
+/// The n of the app, pale, for a style whose font has no drawing to show.
+pub fn pale_letter(painter: &egui::Painter, place: Rect, ink: egui::Color32) {
+    painter.text(place.center(), Align2::CENTER_CENTER, "n", FontId::proportional(place.height() * 0.7), ink);
 }
 
 /// The line between two parts of a page.
