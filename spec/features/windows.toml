@@ -216,45 +216,49 @@ title = "Other windows"
 id = "22.2.1"
 name = "Export"
 what = "Which files are made, where, and what is still wrong."
-how = "⌘E, or *File › Export…*. Closes after the export. After problems the report opens."
+how = "⌘E, or *File › Export…*. After the export the same window lists the files (22.2.16)."
 key = "⌘E"
 when = "v1"
 ref = "Glyphs"
 serves = ["14.2.1", "14.2.3"]
 rows = [
-  { heading = "Static", serves = ["14.2.1"], note = "the page it opens on, or the last one used" },
-  { label = "Instances", serves = ["14.2.1", "9.1.4"], note = "the files with their names, to tick" },
-  { label = "Formats", serves = ["14.2.1"], note = "*OTF*, *TTF*, *WOFF2*, *WOFF*" },
-  { label = "Remove Overlap", serves = ["14.2.1", "2.1.1"], note = "on at the start" },
-  { label = "Autohint", serves = ["15.1"], note = "on at the start" },
-  { label = "Color", serves = ["16.1.4", "16.1.3"], note = "*Automatic*, *COLR*, *SVG*, *Both* or *None*" },
-  { label = "Palette for SVG", level = 1, serves = ["16.1.4"] },
-  { label = "Web Page", serves = ["13.3.3"], note = "off at the start; the page holds the whole font" },
-  { label = "List of Names and Codes", serves = ["16.2.2"], note = "for an icon set" },
-  { label = "Typing an Icon’s Name Gives the Icon", serves = ["16.2.1"], note = "for an icon set" },
-  { label = "One File for All Instances", serves = ["14.2.8"], when = "later" },
-  { heading = "Variable", serves = ["14.2.2"] },
-  { label = "Curves", serves = ["14.2.2"], note = "*TrueType* or *PostScript*" },
-  { label = "Formats", serves = ["14.2.2"], note = "*TTF*, *WOFF2*, *WOFF*" },
-  { label = "Autohint", serves = ["15.1"] },
-  { label = "Color", serves = ["16.1.4"] },
-  { label = "Web Page", serves = ["13.3.3"] },
+  { heading = "Fonts", serves = ["14.2.1", "14.2.2"], note = "the page it opens on, or the last one used; one export writes both parts" },
+  { label = "Static", serves = ["14.2.1"], note = "a box takes the whole part out; it keeps its choices" },
+  { label = "Styles", level = 1, serves = ["14.2.1", "9.1.4"], note = "each name in its own weight, to tick" },
+  { label = "Edit…", level = 1, serves = ["9.1.4"], note = "opens *Font Info › Exports*" },
+  { label = "Formats", level = 1, serves = ["14.2.1"], note = "*OTF*, *TTF*, and for the web *WOFF2*, *WOFF*" },
+  { label = "Remove Overlap", level = 1, serves = ["14.2.1", "2.1.1"], note = "on at the start" },
+  { label = "Autohint", level = 1, serves = ["15.1"], note = "on at the start" },
+  { label = "More", level = 1, serves = ["14.2.1"], note = "closed at the start; holds the next five" },
+  { label = "Web Page", level = 2, serves = ["13.3.3"], note = "off at the start; the page holds the whole font" },
+  { label = "List of Names and Codes", level = 2, serves = ["16.2.2"], note = "for an icon set" },
+  { label = "Typing an Icon’s Name Gives the Icon", level = 2, serves = ["16.2.1"], note = "for an icon set" },
+  { label = "Font Collection", level = 2, serves = ["14.2.8"], note = "one file for all styles, without web formats" },
+  { label = "Color", level = 2, serves = ["16.1.4", "16.1.3"], note = "only if the font has color" },
+  { label = "Variable", serves = ["14.2.2"], note = "the same box; not there with one master" },
+  { label = "Files", level = 1, serves = ["14.2.2"], note = "the file name, and the letter a at the weights of the styles; with several variable rows, each to tick" },
+  { label = "Formats", level = 1, serves = ["14.2.2"], note = "*TTF*, *WOFF2*, *WOFF*" },
+  { label = "Curves", level = 1, serves = ["14.2.2"], note = "*TrueType* or *PostScript*" },
+  { label = "More", level = 1, serves = ["15.1", "13.3.3", "16.1.4"], note = "*Autohint*, *Web Page*, and *Color* if the font has color" },
+  { label = "Problems", serves = ["14.2.3", "7.2.1", "9.2.3"], note = "sign, glyph, name and a few words; a click opens the letter, always in the same tab, or the line of code" },
+  { label = "Update", level = 1, serves = ["7.2.1"], note = "when the features are older than the glyphs" },
+  { label = "Leave Out", level = 1, serves = ["14.2.3"], note = "a letter that stops the export; *Put Back* takes it in again" },
+  { label = "Folder or Test Install", serves = ["14.2.1", "14.2.4"] },
+  { label = "Remove", level = 1, serves = ["14.2.4"], note = "with the number of test fonts installed" },
   { heading = "Images", serves = ["14.2.5", "16.2.2"] },
-  { label = "Glyphs", serves = ["14.2.5"], note = "*All* or *Selected*" },
+  { label = "Glyphs", serves = ["14.2.5"], note = "*All* or *Selected*, with the glyphs in one line" },
+  { label = "Master", serves = ["14.2.5"] },
   { label = "Format", serves = ["14.2.5"], note = "*SVG*, *PDF* or *PNG*" },
   { label = "Pixels per Em", serves = ["14.2.5"], note = "for PNG" },
-  { heading = "Metrics", serves = ["14.1.8"], note = "spacing and kerning of the master you see" },
+  { heading = "Metrics", serves = ["14.1.8"], note = "spacing and kerning" },
+  { label = "Master", serves = ["14.1.8"] },
   { label = "Format", serves = ["14.1.8"], note = "*Text File* or *AFM*" },
   { heading = "SF Symbol", serves = ["16.2.3"], when = "later" },
   { heading = "On every page" },
-  { label = "Problems", serves = ["14.2.3", "7.2.1", "9.2.3"], note = "above the button; a click opens the letter, always in the same tab, or the line of code" },
-  { label = "Update", level = 1, serves = ["7.2.1"], note = "when the features are older than the glyphs" },
-  { label = "Export Without It", level = 1, serves = ["14.2.3"], note = "a letter whose masters don’t match" },
   { label = "Folder", serves = ["14.2.1"], note = "at first the folder of the font" },
-  { label = "Install for Testing", serves = ["14.2.4"] },
-  { label = "Remove Test Fonts", serves = ["14.2.4"] },
+  { label = "Choose…", level = 1, serves = ["14.2.1"] },
   { label = "Cancel", serves = ["14.2.1"] },
-  { label = "Export", serves = ["14.2.1"], note = "Return" },
+  { label = "Export 16 Files", serves = ["14.2.1"], note = "Return; the number that is written. *Install 2 Fonts* for a test" },
 ]
 
 [[group.f]]
@@ -525,17 +529,17 @@ rows = [
 
 [[group.f]]
 id = "22.2.16"
-name = "Export Report"
-what = "Each file, with its messages."
-how = "Opens by itself after an export with errors or warnings. Otherwise: *Show Report* in the message after the export."
+name = "Files after the export"
+what = "Each file with its size, and what was left out."
+how = "In the window *Export* after every export."
 when = "v1"
-ref = "Glyphs"
+ref = "ours"
 serves = ["14.2.1", "14.2.2", "14.2.3"]
-buttons = "**Close**"
+buttons = "Close · **Show in Finder**"
 rows = [
-  { label = "Result", serves = ["14.2.1"], note = "how many files were written; after an error, that no file was replaced" },
-  { label = "File", serves = ["14.2.1", "14.2.2"], note = "a heading each, to fold, with name and format" },
-  { label = "Messages", level = 1, serves = ["14.2.3"], note = "errors with a red sign, warnings with a yellow one" },
-  { label = "Show", level = 1, serves = ["14.2.3"], note = "the letters concerned, in a tab" },
-  { label = "Show in Folder", serves = ["14.2.1"] },
+  { label = "Result", serves = ["14.2.1"], note = "how many files were written, and the folder; after an error, that no file was changed, and why" },
+  { label = "Style", serves = ["14.2.1", "14.2.2"], note = "in its own weight, with its formats and sizes" },
+  { label = "Left out", serves = ["14.2.3"], note = "sign, glyph and a few words; also what was said while writing" },
+  { label = "Show in Finder", serves = ["14.2.1"], note = "*Show in Folder* on Windows and Linux" },
+  { label = "Back", serves = ["14.2.3"], note = "after an error: to the choices" },
 ]

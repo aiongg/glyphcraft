@@ -30,6 +30,9 @@ const WINDOW_LEAST: egui::Vec2 = vec2(480.0, 320.0);
 const WINDOW_INFO: egui::Vec2 = vec2(980.0, 600.0);
 /// The window Kerning Groups has a list and a grid side by side, and opens larger.
 const WINDOW_GROUPS: egui::Vec2 = vec2(980.0, 640.0);
+/// The windows that take the height of their page and scroll it themselves: craft keeps the height it measured first, and would
+/// scroll a page that got lower.
+const FITTED: [&str; 1] = ["22.2.1"];
 const PAGES: f32 = 130.0;
 
 /// The rows that open a part with another name than theirs.
@@ -215,6 +218,7 @@ fn undo_unfocused(ui: &Ui, cx: &Cx<'_>) {
 /// `true` when it was closed.
 fn window(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
     let Split { window, registry, cx, .. } = part;
+    let fits = FITTED.contains(&surface.id);
     let size = match surface.id {
         "22.1" => WINDOW_INFO,
         "22.2.14" => WINDOW_GROUPS,
@@ -222,7 +226,7 @@ fn window(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
     };
     let shown = ViewportWindow::new(surface.name)
         .kind(ViewportWindowKind::App)
-        .overlay(move |overlay| overlay.size(size).min_size(WINDOW_LEAST))
+        .overlay(move |overlay| overlay.size(size).min_size(WINDOW_LEAST).body_scroll(!fits))
         .show(ui, |ui, _| {
             window.viewports.insert(surface.id, ui.ctx().viewport_id());
             if pressed(ui) {

@@ -11,6 +11,7 @@ pub mod compile_outlines;
 pub mod compile_project;
 pub mod compile_select;
 pub mod export_check;
+pub mod export_fonts;
 pub mod export_profiles;
 pub mod export_results;
 pub mod export_settings;

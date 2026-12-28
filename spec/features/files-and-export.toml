@@ -207,9 +207,10 @@ details = [
   "*Remove Overlap* and *Autohint* are on at the start. Your drawings stay as they are.",
   "The folder is filled in, at first the folder of your font. *(ours)*",
   "Files are named like `Matilda-Bold.otf`. A file of the same name is replaced without asking.",
-  "Afterwards a message says how many files were written, with buttons that show them and the report. *(ours)*",
-  "The report lists each file with its messages. After errors or warnings it opens by itself.",
-  "If a file fails, no file is replaced and none is added. *(ours)*",
+  "Static fonts and the variable font are one export. *(ours)*",
+  "Afterwards the window lists each style with its files and their sizes, what was left out, and shows them in the folder. *(ours)*",
+  "If a file fails, no file is replaced and none is added, static or variable. *(ours)*",
+  "Two files of the same name are an error before anything is written. *(ours)*",
   "⌥⌘E exports all open fonts, each with its last settings.",
   "**In the file, letters:** outlines, widths and sides, characters, glyph names; heights for vertical text if the font has them.",
   "**In the file, text:** kerning, placing of accents and marks, features. Colors, hints and bitmaps if the font has them.",
@@ -231,7 +232,7 @@ details = [
 id = "14.2.2"
 name = "Variable font"
 what = "All instances in one file."
-how = "⌘E › *Variable*"
+how = "⌘E › *Fonts* › *Variable*"
 when = "v1"
 ref = "Glyphs"
 details = [
@@ -268,7 +269,7 @@ details = [
   "A click opens the letter, or the line of code. All letters open in the same tab, as in *Checks*.",
   "All problems are listed at once, for the formats and instances you ticked.",
   "A letter that isn’t exported counts only if an exported one uses it as a component.",
-  "Problems that appear only while writing stand in the report afterwards, each at its file.",
+  "Problems that appear only while writing stand below the files afterwards.",
   "The full check of the drawings is *Font › Check*.",
 ]
 open = [
@@ -280,18 +281,18 @@ open = [
 id = "14.2.4"
 name = "Install for testing"
 what = "Use the font in other apps at once."
-how = "⌘E › *Install for Testing*"
+how = "⌘E › *Test Install*"
 when = "v1"
 ref = "Glyphs"
 details = [
   "Installs the active instances for your user account. Your export folder stays untouched.",
   "A new install replaces the last test version, so you don’t see an old one.",
   "Some apps show the new version only after you quit and reopen them.",
-  "*Remove Test Fonts* takes out everything that was installed this way.",
+  "*Remove* takes out everything that was installed this way.",
   "In the browser, fonts can’t be installed. The app says so and offers the files instead.",
 ]
 open = [
-  ["Do test fonts stay after a restart?", "Yes, until you choose *Remove Test Fonts*."],
+  ["Do test fonts stay after a restart?", "Yes, until you choose *Remove*."],
   ["What if the same family is already installed from somewhere else?", "Say so before installing, and leave that one as it is."],
 ]
 # Left out: installing into a folder that only Adobe apps read.

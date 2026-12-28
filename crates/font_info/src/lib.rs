@@ -39,7 +39,7 @@ mod values;
 use egui::{Id, Rect, ScrollArea, UiBuilder, pos2, vec2};
 use glyphcraft_kit::{Cx, Look, Part, PartDef, Ui, gap, list, size};
 use glyphcraft_widgets::blocks::PageMenu;
-use glyphcraft_widgets::code_place::{take_code_place, take_letter, take_master};
+use glyphcraft_widgets::code_place::{take_code_place, take_exports, take_letter, take_master};
 
 use sheet::Hand;
 
@@ -170,6 +170,10 @@ impl Part for FontInfo {
             self.features.save(cx, &self.hand);
             self.masters.choose(master);
             self.page = MASTERS;
+        }
+        if take_exports(ui, doc.id) {
+            self.features.save(cx, &self.hand);
+            self.page = EXPORTS;
         }
         let rest = self.menu(ui, cx);
         ui.data_mut(|data| data.insert_temp(used(), self.page));

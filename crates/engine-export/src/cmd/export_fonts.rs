@@ -1,0 +1,278 @@
+//! The window Export: static fonts and variable fonts as one export. `file.exportFonts`, its check `file.exportFontsCheck`, the
+//! choices of the window (`file.keepExportChoices`) and the test fonts there are (`file.testInstalls`).
+//!
+//! The runs are those of `file.exportStatic` and `file.exportVariable` and share one [`Sink`]: every file of every run is written
+//! under a temporary name beside its place before the first one moves. A run that fails leaves the folder as it was. When a move
+//! fails halfway, the files moved before it are taken out again and those they replaced are put back.
+
+use std::collections::{BTreeSet, HashSet};
+
+use glyphcraft_compile::information;
+use serde_json::{Map, Value, json};
+
+use super::compile::{self, Container, Dest, Sink};
+use super::export_check::{self, Build, MAX_JOBS, Problems, Subject};
+use super::export_settings::{self, Tab};
+use super::file_io::same_file_key;
+use super::test_install::{self, Built};
+use super::*;
+use crate::params::Params;
+
+/// Most runs of static fonts in one export: one for each outline format.
+const MAX_STATIC_RUNS: usize = 2;
+
+pub fn specs() -> Vec<CommandSpec> {
+    vec![
+        cmd!(
+            "file.exportFonts",
+            "Export Fonts",
+            [],
+            None,
+            "{static?: [parameters of file.exportStatic] (at most 2: one for each outline format), variable?: parameters of file.exportVariable, destination?: folder, keptDestination?: folder, testInstall?: bool} static fonts and variable fonts as one export: every file of every run is written under a temporary name first, and all of them take their places together, or none does and the folder stays as it was. destination and testInstall hold for every run, whatever a run says itself. Without a destination the fonts are returned as dataBase64, or only installed with testInstall. Refused before a file is replaced: a run that fails, a font with an error that file.exportStatic would leave out, and two fonts with one file name, across the runs too. Afterwards the settings of the runs are kept as those commands keep them; keptDestination is the folder kept with them in place of destination, for files that are moved on. testInstall: the plain fonts of all runs are installed together, in place of the document's earlier test copy → {fonts: [as file.exportStatic and file.exportVariable give them, with tab: \"otf\"|\"variable\"], skipped, warnings, installed?: [path]}",
+            has_doc,
+            export_fonts
+        )
+        .files(const { &[FileParam::write("destination"), FileParam::write("keptDestination")] })
+        .writes_files(),
+        cmd!(
+            query "file.exportFontsCheck",
+            "Check Export of Fonts",
+            [],
+            None,
+            "{static?: […], variable?: {…}, destination?: folder, testInstall?: bool} what would stop file.exportFonts with these parameters, without writing anything → {errors: [as in file.exportCheck, each once for all runs; kind \"file\" with file: two fonts get this file name], skipped, warnings: [text], files: how many font files it would write, color: whether the font has color, installedElsewhere?: as in file.exportCheck}",
+            has_doc,
+            check
+        ),
+        cmd!(
+            "file.keepExportChoices",
+            "Keep Export Choices",
+            [],
+            None,
+            "{choices: {…}} keeps what was chosen in the window Export for the active document, beside the settings of its last export; file.exportSettings gives it back as window. Keys: static, variable, color, removeOverlap, autohint, webPage, variableColor, variableAutohint, variableWebPage, nameList, collection, selected (true or false), leftOut and variableOut (names of instances and of variable fonts not to export), formats (of \"otf\", \"ttf\", \"woff2\", \"woff\"), variableFormats (of \"ttf\", \"woff2\", \"woff\"), curves (\"truetype\" or \"cff2\"), picture (\"svg\", \"pdf\" or \"png\"), metrics (\"metrics\" or \"afm\"), pixels (1 to 16384), folder → {warning?: why they were not kept}",
+            has_doc,
+            keep_choices
+        ),
+        cmd!(
+            query "file.testInstalls",
+            "List Test Installs",
+            [],
+            None,
+            "{} the fonts Test Install put in the user's font folder that are still there, for every document → {files: [name]}. Refused like Test Install for a caller confined to automation folders",
+            has_doc,
+            test_installs
+        ),
+    ]
+}
+
+/// What the runs of one export share.
+pub(super) struct Together {
+    pub sink: Sink,
+    /// The settings each run went with, to be kept once the files are in place.
+    pub kept: Vec<(Tab, Map<String, Value>)>,
+    /// The plain fonts are to be installed for testing.
+    pub installs: bool,
+    pub install: Vec<Built>,
+}
+
+/// The runs of one export, each with the destination of all.
+struct Runs {
+    list: Vec<(Tab, Value)>,
+    dest: Dest,
+}
+
+fn read_runs(p: &Params) -> Result<Runs> {
+    let dest = Dest::read(p)?;
+    if matches!(dest, Dest::File(_)) {
+        return Err(p.bad("`destination` must be a folder: an export of static and variable fonts writes several files"));
+    }
+    let destination = p.get("destination").cloned();
+    let run = |given: &Map<String, Value>| {
+        let mut run = given.clone();
+        run.remove("testInstall");
+        match &destination {
+            Some(folder) => run.insert("destination".into(), folder.clone()),
+            None => run.remove("destination"),
+        };
+        Value::Object(run)
+    };
+    let mut list = Vec::new();
+    let statics = p.opt_array("static")?.map(Vec::as_slice).unwrap_or_default();
+    if statics.len() > MAX_STATIC_RUNS {
+        return Err(p.bad(format!("`static` holds at most {MAX_STATIC_RUNS} runs, one for each outline format")));
+    }
+    for given in statics {
+        let given = given.as_object().ok_or_else(|| p.bad("`static` must hold the parameters of file.exportStatic"))?;
+        list.push((Tab::Otf, run(given)));
+    }
+    if let Some(given) = p.opt_object("variable")? {
+        list.push((Tab::Variable, run(given)));
+    }
+    if list.is_empty() {
+        return Err(p.bad("nothing to export: give `static`, `variable` or both"));
+    }
+    Ok(Runs { list, dest })
+}
+
+/// The entries of the list `key` of a reply.
+fn entries<'a>(reply: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
+    reply.get(key).and_then(Value::as_array).into_iter().flatten()
+}
+
+fn export_fonts(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("file.exportFonts", v)?;
+    let Runs { list, dest } = read_runs(&p)?;
+    let install = test_install::request(s, &p, &[Container::Plain])?;
+    let mut together =
+        Together { sink: Sink::new(&dest, true, s.export_outside())?, kept: Vec::new(), installs: install.is_some(), install: Vec::new() };
+    let (mut fonts, mut skipped, mut warnings) = (Vec::new(), Vec::new(), Vec::<String>::new());
+    let mut named = HashSet::new();
+    for (tab, params) in &list {
+        let reply = match tab {
+            Tab::Otf => super::compile_export::static_fonts(s, params, Some(&mut together))?,
+            Tab::Variable => compile::variable_fonts(s, params, Some(&mut together))?,
+        };
+        // Alone, that command would write the other fonts.
+        let failed: Vec<Value> = entries(&reply, "skipped").filter(|one| one.get("error") == Some(&Value::Bool(true))).cloned().collect();
+        if !failed.is_empty() {
+            return Err(export_check::nothing_built(&failed));
+        }
+        for file in entries(&reply, "fonts").flat_map(|font| entries(font, "files")) {
+            let Some(place) = file.get("path").or_else(|| file.get("name")).and_then(Value::as_str) else { continue };
+            if !named.insert(same_file_key(std::path::Path::new(place))) {
+                return Err(p.bad(same_name(file.get("name").and_then(Value::as_str).unwrap_or(place))));
+            }
+        }
+        fonts.extend(entries(&reply, "fonts").cloned().map(|mut font| {
+            if let Some(font) = font.as_object_mut() {
+                font.insert("tab".into(), json!(tab.id()));
+            }
+            font
+        }));
+        skipped.extend(entries(&reply, "skipped").cloned());
+        for warning in entries(&reply, "warnings").filter_map(Value::as_str) {
+            if !warnings.iter().any(|one| one == warning) {
+                warnings.push(warning.to_owned());
+            }
+        }
+    }
+    let Together { sink, kept, install: built, .. } = together;
+    sink.commit()?;
+    if !matches!(dest, Dest::Memory) {
+        let folder = p.opt_str("keptDestination")?.filter(|folder| folder.len() <= export_settings::MAX_PATH_BYTES);
+        for (tab, mut set) in kept {
+            if let Some(folder) = folder {
+                set.insert("destination".into(), json!(compile::absolute(std::path::Path::new(folder)).to_string_lossy()));
+            }
+            warnings.extend(export_settings::remember(s, tab, set));
+        }
+    }
+    let installed = match install {
+        Some(install) => Some(install.finish(built, &dest, &mut warnings)?),
+        None => None,
+    };
+    let mut out = json!({ "fonts": fonts, "skipped": skipped, "warnings": warnings });
+    if let (Some(installed), Some(out)) = (installed, out.as_object_mut()) {
+        out.insert("installed".into(), json!(installed));
+    }
+    Ok(out)
+}
+
+fn same_name(file: &str) -> String {
+    format!("two fonts of the export have the file name {file}: give one of them another file name")
+}
+
+/// The file name in the warning of [`compile::same_file_name`], which a check of one run gives where two of its fonts share it.
+fn shared_in_run(warning: &str) -> Option<&str> {
+    warning.strip_prefix("two fonts get the file name ")?.split_once(": the export keeps").map(|(name, _)| name)
+}
+
+fn check(s: &mut Session, v: &Value) -> Result<Value> {
+    let s: &Session = s;
+    let p = Params::new("file.exportFontsCheck", v)?;
+    let Runs { list, .. } = read_runs(&p)?;
+    let doc = s.doc()?;
+    let mut found = Problems::default();
+    let (mut skipped, mut warnings) = (Vec::new(), Vec::<String>::new());
+    let mut named: HashSet<String> = HashSet::new();
+    let mut shared: BTreeSet<String> = BTreeSet::new();
+    let mut files = 0usize;
+    for (tab, params) in &list {
+        let (checked, names, idle) = match tab {
+            Tab::Otf => {
+                let p = Params::new("file.exportStatic", params)?;
+                let chosen = super::compile_export::subset(&p, &doc.font)?;
+                let font = chosen.as_ref().unwrap_or(&doc.font);
+                let plan = super::compile_export::static_plan(s, &p, font)?;
+                let build = Build::Static { jobs: &plan.jobs, req: &plan.req };
+                let mut checked = Subject { font, ..export_check::subject(s, doc, build)? }.check(&mut found, MAX_JOBS)?;
+                checked.skipped.splice(0..0, plan.skipped);
+                let builds = plan.jobs.iter().map(|job| information::Build::Static(job.target.clone()));
+                let idle = export_check::idle_parameters(doc, &*s.glyph_data()?, builds)?;
+                files = files.saturating_add(checked.files);
+                let names = std::mem::take(&mut checked.names).into_iter().collect::<Vec<_>>();
+                (checked, names, idle)
+            }
+            Tab::Variable => {
+                let p = Params::new("file.exportVariable", params)?;
+                let dest = Dest::read(&p)?;
+                let containers = compile::containers(&p, "containers", &dest)?;
+                let plain = if p.opt_str("outlines")? == Some("cff2") { "otf" } else { "ttf" };
+                let chosen = super::compile_export::subset(&p, &doc.font)?;
+                let font = chosen.as_ref().unwrap_or(&doc.font);
+                let settings = compile::picked_settings(&p, font)?;
+                let build = Build::Variable { settings: &settings, dest: &dest };
+                let checked = Subject { font, ..export_check::subject(s, doc, build)? }.check(&mut found, MAX_JOBS)?;
+                let own = glyphcraft_compile::var::with_subspace_settings(font)?;
+                let mut names = Vec::new();
+                for (setting, stem) in &checked.stems {
+                    let own = own.as_ref().unwrap_or(font);
+                    for container in crate::export_steps::setting_containers(own, *setting, &containers, &mut Vec::new()) {
+                        let extension = if container == Container::Plain { plain } else { container.name() };
+                        names.push(format!("{stem}.{extension}"));
+                    }
+                }
+                files = files.saturating_add(names.len());
+                let idle = export_check::idle_parameters(doc, &*s.glyph_data()?, settings.iter().map(|i| information::Build::Variable(*i)))?;
+                (checked, names, idle)
+            }
+        };
+        shared.extend(names.into_iter().filter(|name| !named.insert(name.to_lowercase())));
+        skipped.extend(checked.skipped);
+        for warning in checked.warnings.into_iter().chain(idle) {
+            if let Some(name) = shared_in_run(&warning) {
+                shared.insert(name.to_owned());
+            } else if !warnings.contains(&warning) {
+                warnings.push(warning);
+            }
+        }
+    }
+    for name in shared {
+        found.add("file", same_name(&name), None, json!({ "file": name }));
+    }
+    let mut out = found.json();
+    out.insert("skipped".into(), json!(skipped));
+    out.insert("warnings".into(), json!(warnings));
+    out.insert("files".into(), json!(files));
+    out.insert("color".into(), json!(glyphcraft_color::export::has_color_layers(&doc.font)));
+    if p.bool_or("testInstall", false)?
+        && let Some(found) = export_check::installed_elsewhere(s, &p, doc)?
+    {
+        out.insert("installedElsewhere".into(), json!(found));
+    }
+    Ok(Value::Object(out))
+}
+
+fn keep_choices(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("file.keepExportChoices", v)?;
+    let choices = p.opt_object("choices")?.ok_or_else(|| p.bad("`choices` is required"))?;
+    let choices = export_settings::check_choices(choices).map_err(|e| p.bad(e))?;
+    Ok(json!({ "warning": export_settings::remember_choices(s, choices) }))
+}
+
+fn test_installs(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("file.testInstalls", v)?;
+    let folder = test_install::folder(s, &p)?;
+    let record = test_install::read_record(&folder).map_err(|e| p.bad(e))?;
+    let files: BTreeSet<&str> = record.files.iter().map(|file| file.name.as_str()).filter(|name| folder.join(name).is_file()).collect();
+    Ok(json!({ "files": files }))
+}

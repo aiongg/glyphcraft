@@ -161,7 +161,7 @@ open = [
 rows = [
   { label = "Menus", serves = ["12.2.9"], note = "in the page, since there is no menu bar of the system" },
   { label = "⌘N, ⌘W, ⌘T, ⌃Tab", serves = ["12.2.9"], note = "belong to the browser; the rows are in the menus" },
-  { label = "Install for Testing", serves = ["14.2.4"], note = "offers the files instead" },
+  { label = "Test Install", serves = ["14.2.4"], note = "offers the files instead" },
   { label = "AI Agents", serves = ["17.2.1"], note = "not there" },
 ]
 
