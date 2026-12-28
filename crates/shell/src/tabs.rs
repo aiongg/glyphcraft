@@ -1,8 +1,8 @@
 //! The row of tabs, as in a browser: Glyphs first, then the texts, all of one width.
 
 use craft::ui::menu::Menu;
-use egui::{Align2, FontId, Id, Key, Rect, Sense, Ui, pos2, vec2};
-use glyphcraft_kit::controls::words_in;
+use egui::{FontId, Id, Key, Rect, Sense, Ui, pos2, vec2};
+use glyphcraft_kit::controls::{Face, words_as};
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::menu::{context_menu, menu_line, menu_row};
 use glyphcraft_kit::{Cx, DraggedLine, Look, gap, icons, size};
@@ -33,10 +33,11 @@ fn width(count: usize, room: f32) -> (f32, bool) {
     (each.max(size::TAB_MIN), each < size::TAB_MIN)
 }
 
-pub fn show(ui: &mut Ui, rect: Rect, tabs: &mut Tabs, cx: &Cx<'_>) {
+/// `under` has the colors of the page: the tab in front and the page are one surface.
+pub fn show(ui: &mut Ui, rect: Rect, tabs: &mut Tabs, under: &Look, cx: &Cx<'_>) {
     let look = Look::of(ui);
     let painter = ui.painter().with_clip_rect(rect);
-    painter.rect_filled(rect, 0.0, look.frame);
+    painter.rect_filled(rect, 0.0, look.shade);
     painter.hline(rect.x_range(), rect.bottom() - 0.5, look.rule());
     let front = cx.tab().map_or(Front::Glyphs, |tab| Front::Tab(tab.id));
     let count = cx.desk.tabs().len().saturating_add(1);
@@ -60,11 +61,11 @@ pub fn show(ui: &mut Ui, rect: Rect, tabs: &mut Tabs, cx: &Cx<'_>) {
     let cell = |at: usize| Rect::from_min_size(pos2(room.left() + at as f32 * each - scroll, rect.top()), vec2(each, rect.height()));
     let mut row = ui.new_child(egui::UiBuilder::new().max_rect(room).id_salt("tabs"));
     row.set_clip_rect(room.intersect(ui.clip_rect()));
-    glyphs(&row, cell(0), front == Front::Glyphs, cx);
+    glyphs(&row, cell(0), (front == Front::Glyphs).then_some(under), cx);
     for (index, tab) in cx.desk.tabs().iter().enumerate() {
         let own = cell(index.saturating_add(1));
         if own.intersects(room) {
-            one(&mut row, own, tab.id, front == Front::Tab(tab.id), tabs, cx);
+            one(&mut row, own, tab.id, (front == Front::Tab(tab.id)).then_some(under), tabs, cx);
         }
     }
     if let Some(id) = tabs.dragged {
@@ -78,7 +79,7 @@ pub fn show(ui: &mut Ui, rect: Rect, tabs: &mut Tabs, cx: &Cx<'_>) {
         }
     }
     let after = pos2(cell(count).left().min(room.right()), rect.top());
-    if square(ui, Rect::from_min_size(after, vec2(END, rect.height())), "plus", "New Tab") {
+    if square(ui, Rect::from_min_size(after, vec2(END, rect.height())), "plus", "New Tab", None) {
         cx.row("view.new-tab");
     }
     if scrolls {
@@ -86,58 +87,59 @@ pub fn show(ui: &mut Ui, rect: Rect, tabs: &mut Tabs, cx: &Cx<'_>) {
     }
 }
 
-fn ground(ui: &Ui, rect: Rect, chosen: bool, hovered: bool) {
+/// The tab in front has the ground of the page and no line between the two: `under` are the colors of the page.
+fn ground(ui: &Ui, rect: Rect, under: Option<&Look>, hovered: bool) {
     let look = Look::of(ui);
-    if chosen {
-        ui.painter().rect_filled(rect, 0.0, look.pane);
-        ui.painter().hline(rect.x_range(), rect.top() + 1.0, egui::Stroke::new(2.0, look.hold));
-    } else if hovered {
+    if let Some(under) = under {
+        ui.painter().rect_filled(rect, 0.0, under.paper);
+        return;
+    }
+    if hovered {
         ui.painter().rect_filled(rect.with_max_y(rect.bottom() - 1.0), 0.0, look.hover);
     }
-    ui.painter().vline(rect.right() - 0.5, rect.shrink2(vec2(0.0, 6.0)).y_range(), look.rule());
+    ui.painter().vline(rect.right() - 0.5, rect.y_range(), look.rule());
 }
 
-fn glyphs(ui: &Ui, rect: Rect, chosen: bool, cx: &Cx<'_>) {
-    let look = Look::of(ui);
+/// The name of a tab: semibold in front, quiet otherwise.
+fn title(ui: &Ui, rect: Rect, words: &str, under: Option<&Look>) {
+    let (face, color) = under.map_or_else(|| (Face::Plain, Look::of(ui).quiet), |under| (Face::Bold, under.text));
+    words_as(ui, rect, words, face, color);
+}
+
+fn glyphs(ui: &Ui, rect: Rect, under: Option<&Look>, cx: &Cx<'_>) {
     let response = ui.interact(rect, Id::unique("tab.glyphs"), Sense::click());
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, chosen, "Glyphs"));
-    ground(ui, rect, chosen, response.hovered());
-    icons::paint(
-        ui.painter(),
-        pos2(rect.left() + gap::M + size::ICON / 2.0, rect.center().y),
-        "view-grid",
-        size::ICON,
-        if chosen { look.text } else { look.quiet },
-    );
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, under.is_some(), "Glyphs"));
+    ground(ui, rect, under, response.hovered());
+    let at = pos2(rect.left() + gap::M + size::ICON / 2.0, rect.center().y);
+    icons::paint(ui.painter(), at, "view-grid", size::ICON, under.map_or_else(|| Look::of(ui).quiet, |under| under.text));
     let words = rect.with_min_x(rect.left() + gap::M + size::ICON + gap::S);
-    words_in(ui, words, "Glyphs", FontId::proportional(size::WORDS), if chosen { look.text } else { look.quiet }, Align2::LEFT_CENTER);
+    title(ui, words, "Glyphs", under);
     if response.clicked() {
         cx.desk(|_, stand| stand.front = Front::Glyphs);
     }
 }
 
-fn one(ui: &mut Ui, rect: Rect, id: TabId, chosen: bool, tabs: &mut Tabs, cx: &Cx<'_>) {
+fn one(ui: &mut Ui, rect: Rect, id: TabId, under: Option<&Look>, tabs: &mut Tabs, cx: &Cx<'_>) {
     let Some(tab) = cx.desk.tab(id) else { return };
-    let look = Look::of(ui);
-    let title = tab.title(|letter| written(cx.font(), letter)).unwrap_or_else(|| "New Tab".to_owned());
+    let name = tab.title(|letter| written(cx.font(), letter)).unwrap_or_else(|| "New Tab".to_owned());
     if tabs.naming.as_ref().is_some_and(|(naming, _)| *naming == id) {
-        name_field(ui, rect, id, chosen, tabs, cx);
+        name_field(ui, rect, id, under, tabs, cx);
         return;
     }
     let response = ui.interact(rect, Id::unique(("tab", id.number())), Sense::click_and_drag());
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, chosen, &title));
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, under.is_some(), &name));
     let hovered = ui.rect_contains_pointer(rect);
-    ground(ui, rect, chosen, hovered);
+    ground(ui, rect, under, hovered);
     let close = Rect::from_center_size(pos2(rect.right() - 14.0, rect.center().y), vec2(20.0, 20.0));
     let words = rect.with_min_x(rect.left() + gap::M).with_max_x(if hovered { close.left() } else { rect.right() - gap::S });
-    words_in(ui, words, &title, FontId::proportional(size::WORDS), if chosen { look.text } else { look.quiet }, Align2::LEFT_CENTER);
-    if hovered && square(ui, close, "close", "Close Tab") {
+    title(ui, words, &name, under);
+    if hovered && square(ui, close, "close", "Close Tab", under) {
         close_tab(cx, id);
         return;
     }
     if response.double_clicked() {
         tabs.naming = Some((id, tab.own_name().unwrap_or_default().to_owned()));
-    } else if response.is_pointer_button_down_on() && !chosen && ui.input(|input| input.pointer.primary_pressed()) {
+    } else if response.is_pointer_button_down_on() && under.is_none() && ui.input(|input| input.pointer.primary_pressed()) {
         cx.desk(move |_, stand| stand.front = Front::Tab(id));
     }
     if response.drag_started() {
@@ -145,7 +147,7 @@ fn one(ui: &mut Ui, rect: Rect, id: TabId, chosen: bool, tabs: &mut Tabs, cx: &C
     }
     // A line that is dragged here from the page of another tab.
     if response.dnd_hover_payload::<DraggedLine>().is_some_and(|line| line.0 != id) {
-        ui.painter().rect_stroke(rect.shrink(1.5), 2.0, egui::Stroke::new(2.0, look.hold), egui::StrokeKind::Middle);
+        ui.painter().rect_stroke(rect.shrink(1.5), 2.0, egui::Stroke::new(2.0, Look::of(ui).hold), egui::StrokeKind::Middle);
     }
     if let Some(line) = response.dnd_release_payload::<DraggedLine>().filter(|line| line.0 != id) {
         let DraggedLine(from, at) = *line;
@@ -155,7 +157,7 @@ fn one(ui: &mut Ui, rect: Rect, id: TabId, chosen: bool, tabs: &mut Tabs, cx: &C
         });
     }
     context_menu(ui, &response, "Tab", |ui| menu(ui, id, tabs, cx));
-    response.on_hover_text(title);
+    response.on_hover_text(name);
 }
 
 /// 21.2.13 The menu of a tab, about this tab also when another one is in front.
@@ -192,8 +194,8 @@ fn close_tab(cx: &Cx<'_>, id: TabId) {
 }
 
 /// The field in the place of a tab's name. Cleared, the tab shows its first line again.
-fn name_field(ui: &mut Ui, rect: Rect, id: TabId, chosen: bool, tabs: &mut Tabs, cx: &Cx<'_>) {
-    ground(ui, rect, chosen, false);
+fn name_field(ui: &mut Ui, rect: Rect, id: TabId, under: Option<&Look>, tabs: &mut Tabs, cx: &Cx<'_>) {
+    ground(ui, rect, under, false);
     let Some((_, name)) = &mut tabs.naming else { return };
     let look = Look::of(ui);
     let field = egui::TextEdit::singleline(name)
@@ -221,9 +223,9 @@ fn name_field(ui: &mut Ui, rect: Rect, id: TabId, chosen: bool, tabs: &mut Tabs,
     }
 }
 
-/// A small square button that is only an icon.
-fn square(ui: &Ui, rect: Rect, icon: &str, name: &str) -> bool {
-    let look = Look::of(ui);
+/// A small square button that is only an icon, in the colors of the row or of the tab in front.
+fn square(ui: &Ui, rect: Rect, icon: &str, name: &str, under: Option<&Look>) -> bool {
+    let look = under.copied().unwrap_or_else(|| Look::of(ui));
     let response = ui.interact(rect, ui.scope_id().with((name, rect.left() as i64)), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
     if response.hovered() {

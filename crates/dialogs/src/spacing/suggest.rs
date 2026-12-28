@@ -1,5 +1,5 @@
-//! 23.3.4 Suggest Groups: which letters could share their kerning, as cards to tick. Letters built from the same one are
-//! gathered in one line; those whose sides are only similar have a card for each side.
+//! 23.3.4 Suggest Groups: which letters could share their kerning, as rows to tick. Letters built from the same one are
+//! gathered in one line; those whose sides are only similar have a row for each side.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::rc::Rc;
@@ -51,6 +51,8 @@ struct Row {
     name: String,
     joins: bool,
     letters: Vec<String>,
+    /// Those in the group already, for a row that joins one.
+    there: Vec<String>,
 }
 
 struct Found {
@@ -121,7 +123,7 @@ fn rows(clusters: &[Cluster], taken: &[HashSet<String>; 2]) -> Vec<Row> {
             };
             let side = (kind == ALIKE).then_some(cluster.side);
             let row = *at.entry((kind, letters.clone(), name.clone(), joins, side)).or_insert_with(|| {
-                rows.push(Row { kind, of: Vec::new(), sides: [false; 2], name, joins, letters });
+                rows.push(Row { kind, of: Vec::new(), sides: [false; 2], name, joins, letters, there: Vec::new() });
                 rows.len() - 1
             });
             if let Some(row) = rows.get_mut(row) {
@@ -178,7 +180,13 @@ fn found(session: &mut Session) -> Result<Found, String> {
         *reasons.entry(skipped["reason"].as_str().unwrap_or_default()).or_default() += 1;
     }
     let left_out = reasons.into_iter().map(|(reason, count)| (sentence(reason), count)).collect();
-    Ok(Found { rows: rows(&clusters, &taken), clusters, taken, left_out })
+    let mut rows = rows(&clusters, &taken);
+    for row in rows.iter_mut().filter(|row| row.kind == ALIKE && row.joins) {
+        let Some((side, _)) = row.sides.iter().position(|side| *side).and_then(|at| SIDES.get(at)) else { continue };
+        let members = font.glyphs.iter().filter(|glyph| side.of(&glyph.kern_groups) == Some(row.name.as_str()));
+        row.there = members.map(|glyph| glyph.name.to_string()).collect();
+    }
+    Ok(Found { rows, clusters, taken, left_out })
 }
 
 /// The groups that are made, by the side: the new ones with their names, and those that are there with what joins them. A
@@ -295,7 +303,7 @@ impl Suggest {
                 let taken = row.sides.iter().position(|side| *side).and_then(|side| found.taken.get(side)).unwrap_or(&none);
                 let name = if row.joins { row.name.clone() } else { new_name(&kept, taken, found.clusters.len(), ALIKE) };
                 let left = row.sides.first() != Some(&true);
-                OverlayCard { name, letters: row.letters.clone(), left, on: !self.unticked.contains(at), out }
+                OverlayCard { name, letters: row.letters.clone(), there: row.there.clone(), left, on: !self.unticked.contains(at), out }
             })
             .collect();
         let empty = if found.rows.is_empty() { "Nothing to suggest" } else { "" };

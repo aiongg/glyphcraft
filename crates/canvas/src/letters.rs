@@ -1,4 +1,4 @@
-//! The lines: every letter black but the open one, the ground and the blue edge of the line one works in, kerning, and the
+//! The lines: every letter black but the open one, the ground of the line one works in, kerning, and the
 //! text cursor.
 
 use egui::{Align2, FontId, Rect, Stroke, Ui, pos2, vec2};
@@ -11,8 +11,6 @@ use crate::open::Open;
 use crate::plan::{Letter, Row};
 use crate::{NUMBERS, Page, behind, editing, matching};
 
-/// The width of the blue edge.
-const EDGE: f32 = 3.0;
 /// The largest size a letter of the window's own font is drawn in; larger ones are that one, stretched.
 const LARGEST: f32 = 600.0;
 
@@ -31,7 +29,7 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
     if !large && !inside {
         for row in page.plan.rows.iter().filter(|row| row.line == tab.line_now()) {
             let ground = page.screen(0.0, row.top).y..=page.screen(0.0, row.bottom).y;
-            painter.rect_filled(Rect::from_x_y_ranges(page.room.x_range(), ground), 0.0, page.look.pane.gamma_multiply(0.6));
+            painter.rect_filled(Rect::from_x_y_ranges(page.room.x_range(), ground), 0.0, page.look.ground());
         }
     }
     if typing {
@@ -50,7 +48,6 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
             continue;
         }
         let scale = (row.scale * page.camera.scale) as f32;
-        let here = !large && row.line == tab.line_now();
         if typing {
             kerning(ui, page, row, (top, bottom));
         }
@@ -98,9 +95,6 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
         if !alone {
             master_names(ui, page, doc, row, bottom);
         }
-        if here {
-            painter.rect_filled(Rect::from_min_max(pos2(page.room.left(), top), pos2(page.room.left() + EDGE, bottom)), 0.0, page.look.hold);
-        }
     }
     if !large
         && let Some(row) = page.plan.rows.iter().find(|row| row.line == tab.line_now())
@@ -109,13 +103,7 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
         let name = doc.font.master(&row.master).map_or("", |master| master.name.as_str());
         let at = page.screen(0.0, row.top);
         let words = format!("{name}  {}", line.size.round());
-        painter.text(
-            pos2(page.room.left() + EDGE + gap::S, at.y - gap::XS),
-            Align2::LEFT_BOTTOM,
-            words,
-            FontId::proportional(size::SMALL),
-            page.look.quiet,
-        );
+        painter.text(pos2(page.room.left() + gap::M, at.y - gap::XS), Align2::LEFT_BOTTOM, words, FontId::proportional(size::SMALL), page.look.text);
     }
     if tab.is_empty()
         && let Some((x, row)) = page.plan.caret(tab.caret().line, 0)
@@ -273,7 +261,7 @@ fn missing(ui: &Ui, page: &Page<'_>, rect: Rect, (name, baseline, em): (&str, f3
     glyphcraft_kit::controls::words_in(ui, rect, name, FontId::proportional(size::SMALL), page.look.quiet, Align2::CENTER_CENTER);
 }
 
-/// The blue edge can be dragged: onto another tab the line moves there.
+/// The line in hand can be dragged by the left edge of the page: onto another tab the line moves there.
 pub(crate) fn edge(ui: &Ui, page: &Page<'_>) {
     /// How far from the edge of the page it can be taken.
     const REACH: f32 = 8.0;

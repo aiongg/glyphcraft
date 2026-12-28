@@ -106,6 +106,18 @@ them, for nodes, outlines, heights, zones, background and other layers. Take the
 Controls come from `kit::controls`; colors from `Look::of(ui)`, distances from `gap`, sizes from `size`. A row allocates its
 full height at once, because a section is measured before it is shown.
 
+## How it looks
+
+Each of these is a choice with a reason. Whoever changes one changes it here too.
+
+- The tab in front has the color of the page under it and a semibold name; the row behind it is a little darker than the frame.
+  The tab and the page are one surface, so no line stands between them and none marks the tab. `Look::under` gives the colors of
+  the page, which can be light in a dark window.
+- The line in hand has a pale neutral ground and its master and size in the color of text. A colored bar at its side would say
+  the same a second time.
+- The windows carry the app's icon (`apps/glyphcraft/src/app_icon.rs`). In an app bundle of a Mac the system draws the icon itself,
+  in its own style, and the app sets none.
+
 ## A menu row
 
 The row stands in `spec/features/menus.toml`; its id is made of the menu and the label: *Path › Remove Overlap* is
@@ -166,6 +178,11 @@ default leaves the other dialogs as they are:
   their place where they don't fit.
 - `PickList`: rows to tick, or to take `one`; `searched`, with `tabs`, headings and a count at the end (`71/77`, ✓). A `Fill` puts
   something `beside` the list, or a `picture` in the place of the names. `head` is the name above what stands beside it.
+  `row_ticks` ticks by a click anywhere, `marked_by_keys` marks a row only for the keys, `plain_end` puts a name at the end,
+  `narrow` is for short names with much beside them, `leaving` makes it as high as its rows with room under it.
+- `sample`: a word of a font, as large as its place allows; `sample_word` puts one together from `font.glyphOutlines`.
+- `signed_rows`: rows of a sign (crossed circle, half circle, ✓) and words, with a note in gray at the end.
+- `then_now`: letters as they were, in black, over how they are now, in pale blue.
 - `GlyphStrip`: letters side by side, black in the font, gray missing. `show` has small ones that scroll in the room there is,
   `show_large` the font's own drawings on paper, three lines and then it scrolls, or as many `lines` as asked for; `empty` words
   stand on paper without letters, and a `bad` one has a red ring. Only those that are seen are drawn.
@@ -177,8 +194,9 @@ default leaves the other dialogs as they are:
   the old one before it. With `ticks` ↑ ↓ and Space go through them, and ⌥ ticks all or none; a side that is `gone` is red and
   crossed out, `same_as` names a group with the same value, `note` stands before the value. `unnamed`, and `bare` for a question.
 - `Gathered`: many small sets of letters under one box, in a line that opens to a list with a box for each set.
-- `LetterOverlay`: cards with the letters of a group laid over each other, on the side where they stand in a pair. A letter
-  shows alone under the pointer and is left out with a click.
+- `LetterOverlay`: rows of letters that could be a group, in a list for the left glyph of a pair and one for the right: a box,
+  the name, the letters over each other and then one by one, the edge that meets the neighbor in blue. Members of a group that
+  is there are gray and give way to a count; new ones are black, all shown, and a click leaves one out.
 - `Joined`: the letters of one group, an arrow and the letters of the group they go to.
 - `TickCount`: a box to tick, what belongs to it, and how many it is about. `side_mark`: A and V, the glyph in question in
   bold.

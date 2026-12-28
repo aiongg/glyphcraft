@@ -161,6 +161,16 @@ pub struct Registry {
     pub glyphs: Option<fn() -> Box<dyn Part>>,
     /// What stands in the place of the panel Glyphs while the Glyphs view is seen.
     pub sidebar: Option<fn() -> Box<dyn Part>>,
+    /// What the question about a file with several fonts shows, made from the question as the engine asks it.
+    pub fonts_in_file: Option<fn(&Value) -> Box<dyn FontsInFile>>,
+}
+
+/// The fonts of a file, to tick (23.5.4). The shell asks about them and has the dialog; a part shows them.
+pub trait FontsInFile {
+    fn show(&mut self, ui: &mut Ui);
+
+    /// The places of the ticked ones among the fonts, in their order.
+    fn taken(&self) -> Vec<usize>;
 }
 
 impl Registry {
