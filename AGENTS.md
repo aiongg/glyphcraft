@@ -7,7 +7,7 @@ the same commands. The primary reference for the editor is Glyphs 4; for the com
 (fonttools, fontmake and fontc are oracles). Code and original assets are MIT OR Apache-2.0.
 
 ## Start every session here
-1. Read [`docs/status.md`](docs/status.md): where the work stands and what to pick up.
+1. Read the first section of [`docs/status.md`](docs/status.md): where the work stands and what to pick up.
 2. Read the honest assessment in [`ROADMAP.md`](ROADMAP.md). Unless the user gives you a task,
    take the next one from its "What to build next" list.
 3. Before coding a feature, read its entry in `spec/features/*.toml` and its notes in
@@ -64,8 +64,8 @@ For a UI or another host driving the engine: [`docs/engine-api.md`](docs/engine-
   the references.
 - **Oracles decide compiler questions.** Where GlyphCraft and a reference compiler disagree on a
   table, the difference is either fixed or written down in `docs/spec/40-compile.md` with the reason.
-- **Check small, check often.** While working: `cargo check -p <crate>` for the crate you changed,
-  never the whole workspace. Before a commit: `cargo fmt --all`. One piece of work per commit, named by its
+- **Build seldom.** Write the whole piece of work, check it once, build the app once, try everything in
+  it. No test runs while working, never the whole workspace. Before a commit: `cargo fmt --all`. One piece of work per commit, named by its
   number or task id.
 - **Few tests.** Write one only where a mistake would go unnoticed in the app and cost somebody their
   work or give a wrong font: saving, opening, Undo, export, arithmetic nobody sees. None for panels,
@@ -74,13 +74,16 @@ For a UI or another host driving the engine: [`docs/engine-api.md`](docs/engine-
   brands, layers, wasm). One agent runs it once before a version, not after a task.
 
 ## Running and looking at the app
-- `cargo run -p glyphcraft -- --control 7985 [file.glyphcraft]`: the desktop app with the control
+- Build with `cargo app` (the app) and `cargo cli` (the command line tool), then run
+  `target/debug/glyphcraft` or `target/debug/glyphcraft-cli`: they share every compiled crate
+  (`docs/development.md` › Fast builds).
+- `glyphcraft --control 7985 [file.glyphcraft]`: the desktop app with the control
   channel. The sibling apps default to port 7979; if the log says the port could not be bound,
   pick another, or your requests reach a different app.
 - Drive it with JSON lines on `127.0.0.1:7985`, e.g.
   `{"id":1,"method":"engine.execute","params":{"command":"glyph.newGlyph","params":{"name":"A.alt"}}}`.
   Methods: `docs/control-protocol.md`.
-- Headless: `cargo run -p glyphcraft-cli -- run --cmd path.addPath --params '{…}' --export out.ttf`,
+- Headless: `glyphcraft-cli run --cmd path.addPath --params '{…}' --export out.ttf`,
   `glyphcraft-cli commands`, `glyphcraft-cli mcp --headless` (`docs/mcp.md`).
 - For UI work, use the feature in the running app and look at the result (`ui.screenshot`). That
   is the test.

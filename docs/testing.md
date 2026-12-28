@@ -27,7 +27,7 @@ If you can't, don't write it.
 - **It checks a result, not the way there.** It goes through a file, a command or the exported font. If the code is rewritten and the result stays the same, the test stays green.
 - **The right answer comes from somewhere else than our code:** another program (fontc, fontmake, HarfBuzz), a real font, a calculation by hand, or a rule that always holds ("Undo gives back the same font"). An answer copied from our own output only proves that nothing changed.
 - **One broad test instead of a hundred small ones.** A test that runs every command and then Undo also covers the commands of next month. A test for each command has to be written and looked after each time.
-- **It has failed once.** Break the code on purpose, or run the test before the repair. A test that was never red may check nothing.
+- **It can fail.** Say in one line which mistake turns it red. Where a run takes seconds, see it red once; where it takes minutes, think it through instead.
 - **It checks only what matters.** Not the whole reply of a command, not the wording of a message, not a number that grows with every feature.
 - **It is quick and always gives the same answer.** Under a second, no waiting, no network, no clock. Only the broad tests on real fonts may take longer.
 
@@ -52,8 +52,9 @@ Deleting a test is normal work and needs no permission, except for files, Undo a
 
 ### When tests run
 
-- **While working:** none, or one by its name.
-- **Before pushing a change to files, Undo or export:** the tests of that area.
+- **While working:** none.
+- **After a batch of finished work:** the new tests, and the tests of the area for a change to files, Undo or
+  export. One run for the whole batch, while the next work goes on.
 - **Before a version:** all of them, once.
 - **Limit:** the whole run stays under 5 minutes on a quiet machine. If it gets longer, the slowest or least useful tests go first.
 
@@ -102,7 +103,7 @@ can be built to a provable standard.
 
 A crate with many integration-test areas has one test binary, `tests/<name>/main.rs`, with
 each area as a module (`engine`, `decompile`, `io_glyphs`, `io_ufo`, `plist`):
-`cargo test -p glyphcraft-engine --test engine <module>::` runs one. Speed measures and oracle
+`cargo engine-test <module>::` runs one of the engine's. Speed measures and oracle
 runs use `--profile measure`; shipping builds use release.
 
 The gate runs the tests with `cargo nextest run --workspace` (one process per test, in parallel)
