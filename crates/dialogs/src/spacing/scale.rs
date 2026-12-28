@@ -2,30 +2,28 @@
 
 use std::rc::Rc;
 
-use egui::{Align2, FontId, Rect, Sense, vec2};
-use glyphcraft_kit::controls::words_in;
 use glyphcraft_kit::engine::Session;
-use glyphcraft_kit::{Cx, Look, Part, Room, Ui, Value, gap, json, plain, size};
+use glyphcraft_kit::{Cx, Part, Room, Ui, Value, gap, json, plain, size};
 use glyphcraft_spacing::kerning::{Direction, KernIndex, Position};
-use glyphcraft_widgets::choose::{radios, radios_but};
+use glyphcraft_widgets::blocks::{Drawn, Kern, PairRow, PairRows, Tabs, grouped, ringed};
 use glyphcraft_widgets::fields::Num;
-use glyphcraft_widgets::kern_pairs::{self, pairs_of};
-use glyphcraft_widgets::{Beside, form};
+use glyphcraft_widgets::{Beside, form, kern_pairs};
 
-use super::pairs::{Change, ROW, change, letter, master_name, sides};
+use super::pairs::{both, letter};
+use super::preview::sentence;
+use super::{masters, masters_row};
 
 /// Which pairs: the places of the choices.
 const ALL: usize = 0;
 const SELECTED: usize = 1;
 const DIRECTIONS: [Direction; 3] = [Direction::Ltr, Direction::Rtl, Direction::Vertical];
 
-/// The width of the field with the percentage, the least and the most it takes, and what stands in it first.
-const FIELD: f32 = 64.0;
+/// The least and the most percentage, and what stands in the field first.
 const LEAST: f64 = 1.0;
 const MOST: f64 = 1_000.0;
 const FIRST: f64 = 90.0;
-/// The room of a master's name.
-const MASTER: f32 = 112.0;
+/// How many rows are kept free until the first pairs are found.
+const ROWS: usize = 5;
 
 type Sides = (String, String);
 
@@ -59,7 +57,7 @@ struct Found {
     /// The commands that make it.
     steps: Vec<(&'static str, Value)>,
     /// The largest change first.
-    rows: Vec<Row>,
+    rows: Vec<PairRow>,
     /// Values of Context Kerning that change too.
     contexts: usize,
 }
@@ -159,7 +157,18 @@ fn found(session: &mut Session, question: &Question) -> Result<Found, String> {
         return Err(follows);
     }
     rows.sort_by(|one, other| other.size().total_cmp(&one.size()));
-    Ok(Found { steps, rows, contexts })
+    let font = session.font().map_err(|e| plain(&e))?;
+    let several = question.masters.len() > 1;
+    let rows = rows.into_iter().map(|row| PairRow {
+        right_to_left: row.direction == Direction::Rtl,
+        sides: both(&row.left, &row.right),
+        kern: Kern::To(row.was, row.then),
+        same_as: String::new(),
+        note: font.masters.iter().find(|master| several && master.id == row.master).map_or_else(String::new, |master| master.name.clone()),
+        letters: row.letters,
+        master: row.master,
+    });
+    Ok(Found { steps, rows: rows.collect(), contexts })
 }
 
 impl Scale {
@@ -167,122 +176,73 @@ impl Scale {
         self.which.filter(|at| *at != SELECTED || self.selected).unwrap_or(if self.selected { SELECTED } else { ALL })
     }
 
-    fn question(&self, cx: &Cx<'_>) -> Result<Question, String> {
-        if !(LEAST..=MOST).contains(&self.percent) {
-            return Err(format!("A percentage between {LEAST} and {MOST}"));
-        }
-        let masters = match cx.font() {
-            Some(font) if self.every_master => font.masters.iter().map(|master| master.id.clone()).collect(),
-            _ => cx.master().map(str::to_owned).into_iter().collect(),
-        };
+    /// `None` while the percentage can't be.
+    fn question(&self, cx: &Cx<'_>) -> Option<Question> {
         let chosen = &cx.stand.pairs;
         let only = (self.which() == SELECTED).then(|| (chosen.direction, chosen.sides.clone()));
-        Ok(Question { factor: self.percent / 100.0, masters, only })
+        let fits = (LEAST..=MOST).contains(&self.percent);
+        fits.then(|| Question { factor: self.percent / 100.0, masters: masters(cx, self.every_master), only })
     }
 
     /// What is found, when it is for the font as it is and for what is asked now.
     fn now(&self, cx: &Cx<'_>) -> Option<&Found> {
         let doc = cx.doc()?;
-        let about = format!("{:?}", self.question(cx).ok()?);
+        let about = format!("{:?}", self.question(cx)?);
         let (font, revision, seen, worked) = self.seen.as_ref()?;
         worked.as_ref().as_ref().ok().filter(|_| (*font, *revision, seen) == (doc.id, doc.revision, &about))
     }
 
-    fn settings(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
-        form::row(ui, "Scale to", |ui| {
-            if let Some(percent) = Num::new("Scale to", self.percent).unit("%").live(ui, FIELD) {
-                self.percent = percent;
-            }
-        });
-        form::row(ui, "Pairs", |ui| {
-            let gray: &[usize] = if self.selected { &[] } else { &[SELECTED] };
-            if let Some(at) = radios_but(ui, "Pairs", self.which(), &["All Pairs", "Selected Pairs"], gray) {
-                self.which = Some(at);
-            }
-        });
-        if cx.font().is_some_and(|font| font.masters.len() > 1) {
-            form::row(ui, "Masters", |ui| {
-                if let Some(at) = radios(ui, "Masters", usize::from(self.every_master), &["This Master", "All"]) {
-                    self.every_master = at == 1;
+    /// Works out what is asked for; what was found before stays until then.
+    fn work(&mut self, ui: &Ui, cx: &Cx<'_>) -> Option<Rc<Result<Found, String>>> {
+        let doc = cx.doc()?;
+        if let Some(question) = self.question(cx) {
+            let about = format!("{question:?}");
+            if let Some(worked) = self.worked.get(ui, cx, &about, move |session| found(session, &question)) {
+                if self.now(cx).is_none() {
+                    // The buttons were drawn for what was asked before.
+                    ui.ctx().request_repaint();
                 }
-            });
+                self.seen = Some((doc.id, doc.revision, about, worked));
+            }
         }
-    }
-
-    fn list(ui: &mut Ui, cx: &Cx<'_>, found: &Found) {
-        let Some(doc) = cx.doc() else { return };
-        let look = Look::of(ui);
-        ui.spacing_mut().item_spacing.y = 0.0;
-        let (scroll, height) = form::listing(ui, ROW, found.rows.len());
-        scroll.show_rows(ui, height, found.rows.len(), |ui, shown| {
-            for row in found.rows.get(shown).unwrap_or_default() {
-                let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
-                let about = Change {
-                    letters: [row.letters[0].as_deref(), row.letters[1].as_deref()],
-                    master: &row.master,
-                    right_to_left: row.direction == Direction::Rtl,
-                    was: Some(row.was),
-                    then: Some(row.then),
-                };
-                let mut name = change(ui, cx, doc, rect, &about);
-                let master = master_name(doc, &row.master);
-                if !master.is_empty() {
-                    let place = Rect::from_x_y_ranges((name.right() - MASTER).max(name.left())..=name.right(), name.y_range());
-                    words_in(ui, place, master, FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
-                    name = name.with_max_x(place.left() - gap::S);
-                }
-                sides(ui, name.with_min_x(name.left() + gap::S), &row.left, &row.right);
-                response.on_hover_text(format!("{}  {}", row.left, row.right));
-            }
-        });
+        self.seen.as_ref().filter(|(font, ..)| *font == doc.id).map(|(.., worked)| Rc::clone(worked))
     }
 }
 
 impl Part for Scale {
     fn room(&self) -> Room {
-        Room::Size([600.0, 560.0])
+        Room::Size([460.0, 560.0])
     }
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         self.selected = kern_pairs::selected(ui.ctx(), cx).is_some();
-        self.settings(ui, cx);
-        let question = match self.question(cx) {
-            Ok(question) => question,
-            Err(problem) => {
-                form::warn(ui, &problem);
-                return;
+        let worked = self.work(ui, cx);
+        form::row(ui, "Scale", |ui| {
+            let field = Num::new("Scale", self.percent).unit("%");
+            if let Some(percent) = ringed(ui, self.question(cx).is_none(), |ui| field.live(ui, size::FIELD)) {
+                self.percent = percent;
             }
-        };
-        let Some(doc) = cx.doc() else { return };
-        let about = format!("{question:?}");
-        if let Some(worked) = self.worked.get(ui, cx, &about, move |session| found(session, &question)) {
-            if self.now(cx).is_none() {
-                // The buttons were drawn for what was asked before.
-                ui.ctx().request_repaint();
+        });
+        form::row(ui, "Pairs", |ui| {
+            let off: &[usize] = if self.selected { &[] } else { &[SELECTED] };
+            if let Some(at) = Tabs::new("Pairs", &["All", "Selection"], self.which()).fitted().off(off).show(ui) {
+                self.which = Some(at);
             }
-            self.seen = Some((doc.id, doc.revision, about, worked));
-        }
-        let Some((.., worked)) = self.seen.as_ref().filter(|(font, ..)| *font == doc.id) else { return };
-        let worked = Rc::clone(worked);
-        let found = match worked.as_ref() {
-            Ok(found) => found,
-            Err(problem) => {
-                form::warn(ui, &super::preview::sentence(problem));
-                return;
-            }
-        };
+        });
+        let problem = worked.as_deref().and_then(|worked| worked.as_ref().err()).map(|problem| sentence(problem));
+        masters_row(ui, cx, &mut self.every_master, problem.as_slice());
         ui.add_space(gap::S);
-        let mut said = match (found.rows.len(), found.contexts) {
-            (0, 0) => "Nothing changes".to_owned(),
-            (1, _) => "1 pair changes".to_owned(),
-            (count, _) => format!("{} change", pairs_of(count as u64)),
+        let (rows, empty) = match worked.as_deref() {
+            Some(Ok(found)) if found.contexts > 0 => (found.rows.as_slice(), "Only Context Kerning"),
+            Some(Ok(found)) => (found.rows.as_slice(), "Nothing changes"),
+            Some(Err(_)) | None => (&[][..], ""),
         };
-        if found.contexts > 0 {
-            said.push_str(&format!(", and {} of Context Kerning", super::preview::counted(found.contexts, "value")));
-        }
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
-        words_in(ui, rect, &said, FontId::proportional(size::SMALL), Look::of(ui).quiet, Align2::LEFT_CENTER);
-        Scale::list(ui, cx, found);
+        PairRows::new(rows).empty(empty).waiting(if worked.is_some() { 1 } else { ROWS }).show(ui, Drawn::of(cx));
+    }
+
+    fn label(&self, button: &str, cx: &Cx<'_>) -> Option<String> {
+        let found = self.now(cx).filter(|found| button == "Scale" && !found.steps.is_empty())?;
+        Some(format!("Scale {}", grouped((found.rows.len() + found.contexts) as u64)))
     }
 
     fn ready(&self, button: &str, cx: &Cx<'_>) -> bool {

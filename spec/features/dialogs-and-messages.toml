@@ -356,30 +356,34 @@ rows = [
 [[group.f]]
 id = "23.3.2"
 name = "Transform Metrics"
-what = "New widths for all selected letters, with a preview."
+what = "New sides or widths for all selected letters, with a preview."
 how = "*Glyph › Transform Metrics…*"
 when = "v1"
 ref = "Glyphs"
 serves = ["6.1.3", "6.1.5"]
 buttons = "*Cancel*, **Change**"
 rows = [
-  { label = "Width", serves = ["6.1.3"], note = "a value, or plus and minus; combining marks keep their width 0 unless only they are selected" },
-  { label = "The difference goes", serves = ["6.1.3", "6.1.5"], note = "*On Both Sides*, *Left* or *Right*" },
+  { label = "Change", serves = ["6.1.3", "6.1.5"], note = "*Sidebearings* or *Width*" },
+  { label = "Left, Right", serves = ["6.1.3"], note = "a value, +20 or −20 to add, =−20 for a side below zero; an empty one stays" },
+  { label = "Width", serves = ["6.1.3"], note = "a value, +20 or −20; combining marks keep their width 0 unless only they are selected" },
+  { label = "Add at", serves = ["6.1.3", "6.1.5"], note = "where the difference of the width goes: *Left*, *Right* or *Both*, as pictures" },
+  { label = "Masters", serves = ["6.1.3"], note = "the one in view, by its name, or *All*" },
+  { label = "Preview", serves = ["6.1.3"], note = "the letters between two H, before in pale blue, after in black" },
 ]
 
 [[group.f]]
 id = "23.3.3"
 name = "Auto Space"
-what = "A first proposal for the spacing, with a preview in the line."
+what = "A first proposal for the spacing, as a list with the values before and after."
 how = "*Glyph › Auto Space…*"
 when = "v1"
 ref = "ours"
 serves = ["6.1.4"]
 buttons = "*Cancel*, **Space**"
 rows = [
-  { label = "Letters to follow", serves = ["6.1.4"], note = "n, o and v; H, O and V" },
-  { label = "Masters", serves = ["6.1.4"], note = "*This Master* or *All*" },
-  { label = "Method", serves = ["6.1.4"], note = "by the letters above, or the same percentage on both sides" },
+  { label = "From", serves = ["6.1.4"], note = "the letters to follow, n o v and H O V, or the same percentage on both sides" },
+  { label = "Masters", serves = ["6.1.4"], note = "the one in view, by its name, or *All*" },
+  { label = "Result", serves = ["6.1.4"], note = "each letter with its left side, right side and width before and after, the largest change first; how many is on the button" },
 ]
 
 [[group.f]]
@@ -405,11 +409,12 @@ ref = "ours"
 serves = ["6.2.7"]
 buttons = "*Cancel*, **Kern**"
 rows = [
-  { label = "Pairs", serves = ["6.2.7"], note = "*Selected Pairs*, *Selected Letters* or *My Text*" },
-  { label = "Method", serves = ["6.2.7"], note = "as wide as n and n, or the same smallest gap" },
+  { label = "Pairs", serves = ["6.2.7"], note = "*Text*, that of the tab until one is typed, or *Selection*: the pairs selected in the panel, else the selected letters" },
+  { label = "Masters", serves = ["6.2.7"], note = "the one in view, by its name, or *All*" },
+  { label = "Match", serves = ["6.2.7"], note = "the distance between n and n, or *Smallest gap*, the same for all pairs" },
   { label = "Round to", serves = ["6.2.7"], note = "5" },
-  { label = "Leave out values under", serves = ["6.2.7"] },
-  { label = "Result", serves = ["6.2.7"], note = "the pairs, to tick" },
+  { label = "Minimum", serves = ["6.2.7"], note = "smaller values are left out" },
+  { label = "Result", serves = ["6.2.7"], note = "the pairs, to tick; ⌥-click ticks all or none, and how many is on the button" },
 ]
 
 [[group.f]]
@@ -474,10 +479,10 @@ ref = "ours"
 serves = ["6.2.11"]
 buttons = "*Cancel*, **Scale**"
 rows = [
-  { label = "Scale to", serves = ["6.2.11"], note = "a percentage; 100% is as it is" },
-  { label = "Pairs", serves = ["6.2.11"], note = "*All Pairs*, also those of Context Kerning, or *Selected Pairs*" },
-  { label = "Masters", serves = ["6.2.11"], note = "*This Master* or *All*" },
-  { label = "Result", serves = ["6.2.11"], note = "the pairs, the largest change first" },
+  { label = "Scale", serves = ["6.2.11"], note = "a percentage; 100% is as it is" },
+  { label = "Pairs", serves = ["6.2.11"], note = "*All*, also those of Context Kerning, or *Selection*: those selected in the panel" },
+  { label = "Masters", serves = ["6.2.11"], note = "the one in view, by its name, or *All*" },
+  { label = "Result", serves = ["6.2.11"], note = "the pairs with both values, the largest change first; how many is on the button" },
 ]
 
 [[group]]

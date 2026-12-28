@@ -9,9 +9,12 @@ pub mod glyph_rows;
 pub mod glyph_state;
 pub mod glyph_strip;
 pub mod masters;
+pub mod metric_rows;
+pub mod pair_rows;
 pub mod pick_list;
 pub mod step_list;
 pub mod tabs;
+pub mod text_preview;
 
 pub use built_from::{Built, BuiltFrom};
 pub use cell_grid::{Cell, CellGrid};
@@ -20,18 +23,24 @@ pub use glyph_rows::{GlyphRow, GlyphRows, Picked, Remark};
 pub use glyph_state::GlyphState;
 pub use glyph_strip::{GlyphStrip, Sign};
 pub use masters::Masters;
+pub use metric_rows::{MetricRow, MetricRows};
+pub use pair_rows::{Kern, PairRow, PairRows, Side, Turned};
 pub use pick_list::{Count, Entry, Fill, PickList, Rows};
 pub use step_list::{Listed, StepList, step_choices};
 pub use tabs::Tabs;
+pub use text_preview::{Letter, Stand, TextPreview};
 
 use egui::{
-    Align2, Color32, EventFilter, FocusDirection, FontId, Id, Key, Rangef, Rect, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2,
+    Align2, Color32, EventFilter, FocusDirection, FontId, Id, Key, Painter, Pos2, Rangef, Rect, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder,
+    pos2, vec2,
 };
 use glyphcraft_kit::controls::{Face, font_as, fresh, words_as_in, words_in};
 use glyphcraft_kit::dialog::pass_on;
 use glyphcraft_kit::engine::DocState;
-use glyphcraft_kit::letters::Letters;
+use glyphcraft_kit::letters::{Letters, fill};
 use glyphcraft_kit::{Cx, Look, gap, icons, size};
+
+use crate::fields::trimmed;
 
 /// The lines or rows of large letters that are seen at once. More end in a cut one, which shows that they go on.
 const LINES: usize = 3;
@@ -69,6 +78,36 @@ fn glyph(ui: &Ui, place: Rect, drawn: Option<Drawn<'_>>, name: &str, letter: &st
     let font = FontId::proportional(place.height() * 0.6);
     ui.painter().text(place.center(), Align2::CENTER_CENTER, letter, font, Look::of(ui).pale);
     true
+}
+
+/// The width of a letter in a master, in font units.
+fn advance(drawn: Drawn<'_>, name: &str) -> Option<f64> {
+    drawn.doc.font.glyph(name)?.layer(drawn.master).map(|layer| layer.width)
+}
+
+/// A letter from `at` on, `em` points for the em, moved by parts of a pixel: some changes of a side are no more than that.
+fn letter_at(painter: &Painter, drawn: Drawn<'_>, name: &str, at: Pos2, em: f32, ink: Color32) {
+    if let Some(path) = drawn.letters.outline(drawn.doc, name, drawn.master) {
+        fill(painter, &path, at, em / f32::from(drawn.doc.font.units_per_em.max(1)), ink);
+    }
+}
+
+/// `number` with a real minus, at most one decimal.
+fn number(number: f64) -> String {
+    trimmed(number, 1).replace('-', "−")
+}
+
+/// A number, or what it was in gray, an arrow and what it becomes, at the right of `place`.
+fn before_after(ui: &Ui, place: Rect, was: Option<f64>, then: f64) {
+    let look = Look::of(ui);
+    let font = FontId::proportional(size::WORDS);
+    let then = number(then);
+    let was = was.map(number).filter(|was| *was != then);
+    words_in(ui, place, &then, font.clone(), look.text, Align2::RIGHT_CENTER);
+    if let Some(was) = was {
+        let rest = place.with_max_x(place.right() - wide(ui, &then, Face::Plain, size::WORDS) - gap::XS);
+        words_in(ui, rest, &format!("{was} →"), font, look.quiet, Align2::RIGHT_CENTER);
+    }
 }
 
 /// The name of what a dialog is about, and how much of it there is at the end of the line, or ✓ when nothing is missing.
@@ -166,6 +205,7 @@ impl Stop {
 }
 
 /// A sheet of paper with something on it that scrolls when it is higher than the sheet.
+#[derive(Default)]
 struct Paper<'a> {
     name: &'a str,
     height: f32,
@@ -175,6 +215,10 @@ struct Paper<'a> {
     step: Option<f32>,
     /// What is to be brought into view.
     reveal: Option<Rangef>,
+    /// The room at the top that doesn't scroll.
+    head: f32,
+    /// Only what lies on it, without the paper.
+    bare: bool,
 }
 
 impl Paper<'_> {
@@ -186,11 +230,13 @@ impl Paper<'_> {
     fn show(self, ui: &mut Ui, draw: impl FnOnce(&mut Ui, Rect, Rangef)) -> Stop {
         let id = self.stop(ui);
         let (whole, _) = ui.allocate_exact_size(vec2(ui.available_width(), self.height), Sense::hover());
-        ui.painter().rect_filled(whole, size::RADIUS, Look::of(ui).paper);
-        let goes_on = self.total > self.height + 1.0;
+        if !self.bare {
+            ui.painter().rect_filled(whole, size::RADIUS, Look::of(ui).paper);
+        }
+        let goes_on = self.total > self.height - self.head + 1.0;
         let keys = if goes_on || self.step.is_none() { stop(ui, id, whole) } else { Stop { id, has: false, ring: false } };
         let kept = id.with("scrolled");
-        let (offset, room) = ui.data(|data| data.get_temp::<(f32, f32)>(kept)).unwrap_or((0.0, self.height));
+        let (offset, room) = ui.data(|data| data.get_temp::<(f32, f32)>(kept)).unwrap_or((0.0, self.height - self.head));
         let mut to = None;
         // A pass that only measures has a scroll area of its own.
         if fresh(ui) {
@@ -211,8 +257,9 @@ impl Paper<'_> {
                 }
             }
         }
-        let mut inner = ui.new_child(UiBuilder::new().max_rect(whole.shrink(1.0)).id_salt(self.name));
-        let mut area = ScrollArea::vertical().id_salt(self.name).auto_shrink(false);
+        let under = whole.shrink(1.0).with_min_y(whole.top() + self.head.max(1.0));
+        let mut inner = ui.new_child(UiBuilder::new().max_rect(under).id_salt(self.name));
+        let mut area = ScrollArea::vertical().id_salt(self.name).auto_shrink(false).min_scrolled_height(0.0);
         if let Some(to) = to {
             area = area.vertical_scroll_offset(to);
         }
@@ -226,7 +273,9 @@ impl Paper<'_> {
             ui.data_mut(|data| data.insert_temp(kept, seen));
         }
         // Where the arrows go through what lies on it, that shows which one has them.
-        edge(ui, whole, keys.ring && self.step.is_some());
+        if !self.bare || keys.ring {
+            edge(ui, whole, keys.ring && self.step.is_some());
+        }
         keys
     }
 }
@@ -234,7 +283,7 @@ impl Paper<'_> {
 /// `count` rows on paper, each `row` high, with `pad` above and under them. Only those that are seen are drawn.
 fn rows(ui: &mut Ui, name: &str, height: f32, pad: f32, row: f32, count: usize, mut draw: impl FnMut(&mut Ui, usize, Rect)) {
     let total = count as f32 * row + 2.0 * pad;
-    Paper { name, height, total, step: Some(row), reveal: None }.show(ui, |ui, all, seen| {
+    Paper { name, height, total, step: Some(row), ..Paper::default() }.show(ui, |ui, all, seen| {
         let first = ((seen.min - pad) / row).floor().max(0.0) as usize;
         let last = (((seen.max - pad) / row).ceil().max(0.0) as usize).min(count);
         for at in first..last {

@@ -206,7 +206,7 @@ impl Found {
                 }
             }
         }
-        ui.add_space(gap::L);
+        ui.add_space(gap::S);
         match wrong {
             Some(problem) => {
                 self.count.clear();

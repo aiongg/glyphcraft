@@ -155,11 +155,14 @@ Nothing but the frame calls craft's `Dialog`. The distances are in `glyphcraft_k
 own. `cargo layers` fails on a file of `crates/dialogs` that does; those that are not built from blocks yet are listed in
 `xtask/features/src/dialogs.rs`.
 
+The names of the fields come from `form::row`. In a dialog they share a column that is as wide as the longest of them, so that each
+stands close to its field; it gets no narrower while the dialog is open. No dialog says how wide it is.
+
 The blocks are in `crates/widgets/src/blocks`. Look here before drawing something; a need that is new becomes an option whose
 default leaves the other dialogs as they are:
 
-- `Tabs`: segments side by side, across the width or `fitted` to their words, or with `icons` in place of words. ← and → go
-  through them.
+- `Tabs`: segments side by side, across the width or `fitted` to their words, or with `icons` or `letters` of the font in place of
+  words; those that are `off` are gray. ← and → go through them.
 - `PickList`: rows to tick, or to take `one`; `searched`, with `tabs`, headings and a count at the end (`71/77`, ✓). A `Fill` puts
   something `beside` the list, or a `picture` in the place of the names. `head` is the name above what stands beside it.
 - `GlyphStrip`: letters side by side, black in the font, gray missing. `show` has small ones that scroll in the room there is,
@@ -168,6 +171,11 @@ default leaves the other dialogs as they are:
 - `GlyphRows`: glyphs one under the other: picture, name, code and what becomes of each, with its parts or a `Remark`, red for one
   that can't be and a yellow sign for a remark that doesn't stop it. `also` offers others under them; `pick` makes them a list in
   which one is chosen. It ends with a whole row.
+- `MetricRows`: glyphs one under the other with numbers before and after, a picture above each column.
+- `PairRows`: kerning pairs one under the other: the two letters as they will stand, both sides by name, the value or `Kern::To` with
+  the old one before it. With `ticks` ↑ ↓ and Space go through them, and ⌥ ticks all or none; a side that is `gone` is red and
+  crossed out, `same_as` names a group with the same value, `note` stands before the value. `unnamed`, and `bare` for a question.
+- `TextPreview`: letters of the font in a line, before in pale blue and after in black.
 - `CellGrid`: letters in cells to click, each in or left out, under a heading for each `GlyphState`. It keeps what is left out.
 - `Changes`: old and new names side by side, with the reason in red where one can't be.
 - `BuiltFrom`: a letter as it is drawn, an arrow, and the parts it is built from, each in a box.
@@ -194,10 +202,11 @@ A block that takes the arrows itself has the focus of egui, and craft gives such
 
 What a dialog says about itself, in `Part`:
 
-- `room`: `Room::Wide(440.0)` makes it as high as its content, for a question or a few fields. `Room::Size([width, height])` does
-  too, but no higher than `height`; it grows when content arrives later, and it can be made larger. No dialog gets higher than the
-  screen. A list in it comes from `form::listing`, which says how high all its rows are and scrolls when there are more. A
-  `ScrollArea` with `auto_shrink(false)` takes the whole height at once.
+- `room`: `Room::Wide(440.0)` makes it as high as its content, for a question or a few fields. `Room::Size([width, height])`
+  does too, but no higher than `height`; it gets higher when content arrives later, and lower again when there is less, but not
+  while one types. It can be made larger, and then doesn't get lower than that. No dialog gets higher than the screen. A list in
+  it comes from `form::listing`, which says how high all its rows are and scrolls when there are more. A `ScrollArea` with
+  `auto_shrink(false)` takes the whole height at once.
 - `title`, when it isn't the name in the list. For a question it is the question: *23 glyphs use A*.
 - `options`: what applies to the whole action, such as *Add missing glyphs*. It stands at the left in the row of the buttons.
 - `ready` and `label` for a button; one that isn't ready is gray, and Return does nothing.

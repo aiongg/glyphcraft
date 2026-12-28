@@ -14,7 +14,7 @@ use crate::fields::{self, Cursor};
 use crate::form::room_for;
 
 /// The side of a box to tick, and of the ✓ in it.
-const BOX: f32 = 14.0;
+pub(super) const BOX: f32 = 14.0;
 const TICK: f32 = 12.0;
 /// How many rows Page Up and Page Down go.
 const PAGE: usize = 12;
@@ -482,7 +482,7 @@ fn end(ui: &Ui, inner: Rect, entry: &Entry) -> f32 {
 }
 
 /// The box to tick.
-fn tick(ui: &Ui, place: Rect, on: bool, fixed: bool) {
+pub(super) fn tick(ui: &Ui, place: Rect, on: bool, fixed: bool) {
     let look = Look::of(ui);
     if !on {
         ui.painter().rect_stroke(place, gap::XS, Stroke::new(1.0, look.quiet), StrokeKind::Inside);

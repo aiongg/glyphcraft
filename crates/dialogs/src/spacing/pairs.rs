@@ -6,6 +6,7 @@ use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::letters::fill;
 use glyphcraft_kit::{Cx, Look, gap, size};
 use glyphcraft_spacing::kerning::{Direction, KernIndex, Position, facing};
+use glyphcraft_widgets::blocks::Side;
 use glyphcraft_widgets::fields::trimmed;
 use glyphcraft_widgets::kern_pairs;
 
@@ -20,6 +21,11 @@ pub fn letter(index: &KernIndex, direction: Direction, position: Position, side:
     let Some(group) = side.strip_prefix('@') else { return Some(side.to_owned()) };
     let facing = facing(direction, position);
     index.members(facing, group).find(|name| *name == group).or_else(|| index.members(facing, group).next()).map(str::to_owned)
+}
+
+/// Two sides as the block with pairs shows them.
+pub fn both(left: &str, right: &str) -> [Side; 2] {
+    [Side::new(left), Side::new(right)]
 }
 
 /// Two letters, in the order they are read, and how they stand.

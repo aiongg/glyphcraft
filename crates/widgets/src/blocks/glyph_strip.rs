@@ -88,7 +88,7 @@ impl<'a> GlyphStrip<'a> {
         let high = self.lines.map_or_else(|| lines_seen(count), |lines| lines as f32);
         let height = high * step + 2.0 * gap::XS;
         if count == 0 && !self.empty.is_empty() {
-            Paper { name: "large letters", height, total: height, step: Some(step), reveal: None }.show(ui, |ui, all, _| {
+            Paper { name: "large letters", height, total: height, step: Some(step), ..Paper::default() }.show(ui, |ui, all, _| {
                 words_in(ui, all, self.empty, FontId::proportional(size::WORDS), Look::of(ui).quiet, Align2::CENTER_CENTER);
             });
             return;

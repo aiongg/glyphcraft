@@ -47,7 +47,7 @@ impl<'a> StepList<'a> {
         let reveal = new.then(|| egui::Rangef::new(top, top + row + 2.0 * gap::XS));
         let mut out = Listed::default();
         let mut over = None;
-        let paper = Paper { name: self.name, height, total, step: None, reveal };
+        let paper = Paper { name: self.name, height, total, step: None, reveal, ..Paper::default() };
         let keys = paper.show(ui, |ui, all, _| {
             let look = Look::of(ui);
             let first = all.top() + gap::XS;
@@ -129,7 +129,7 @@ pub fn step_choices(ui: &mut Ui, name: &str, names: &[&str], chosen: &mut usize,
         egui::Rangef::new(top, top + row + 2.0 * gap::XS)
     });
     let height = whole_rows(room_for(ui, total), gap::XS, row);
-    let keys = Paper { name, height, total, step: None, reveal }.show(ui, |ui, all, _| {
+    let keys = Paper { name, height, total, step: None, reveal, ..Paper::default() }.show(ui, |ui, all, _| {
         for (at, one) in names.iter().enumerate() {
             let place =
                 Rect::from_min_size(pos2(all.left() + gap::XS, all.top() + gap::XS + at as f32 * row), vec2(all.width() - 2.0 * gap::XS, row));

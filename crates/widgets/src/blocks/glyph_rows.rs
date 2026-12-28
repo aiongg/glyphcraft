@@ -95,7 +95,7 @@ impl<'a> GlyphRows<'a> {
         let top = pad + chosen as f32 * size::GLYPH_ROW;
         let reveal = moved.then(|| Rangef::new(top - pad, top + size::GLYPH_ROW + pad));
         let mut taken = None;
-        Paper { name: "picked", height, total, step: None, reveal }.show(ui, |ui, all, seen| {
+        Paper { name: "picked", height, total, step: None, reveal, ..Paper::default() }.show(ui, |ui, all, seen| {
             if self.glyphs.is_empty() {
                 words_in(ui, all, self.empty, FontId::proportional(size::WORDS), Look::of(ui).quiet, Align2::CENTER_CENTER);
                 return;
