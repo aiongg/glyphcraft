@@ -48,7 +48,7 @@ pub(super) const CHECKS: &[CheckSpec] = &[
     },
     CheckSpec {
         id: "check.hinting.smartDropout",
-        label: "Smart dropout control",
+        label: "Smart dropout off",
         description: "The 'prep' program of a TrueType font does not switch on dropout control with smart dropout. Fonts hinted with a visual hinting tool are skipped.",
         severity: Warn,
         fix: fix("patchTable", RECALCULATE, true, "Append the instructions that switch on smart dropout control to the 'prep' program."),

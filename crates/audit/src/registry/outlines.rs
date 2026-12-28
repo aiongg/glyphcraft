@@ -186,7 +186,7 @@ pub(super) const CHECKS: &[CheckSpec] = &[
     },
     CheckSpec {
         id: "check.outlines.overlappingSegments",
-        label: "Segments drawn twice",
+        label: "Segments on top of each other",
         description: "Two segments have the same ends and handles, in either direction, so one edge is drawn twice.",
         family: Some(PointsAndSegments),
         severity: Warn,
@@ -449,7 +449,7 @@ pub(super) const CHECKS: &[CheckSpec] = &[
     },
     CheckSpec {
         id: "check.outlines.kinkedSmoothNode",
-        label: "Kinked smooth nodes",
+        label: "Kinks",
         description: "A smooth node's incoming and outgoing directions differ by more than `maxAngle` degrees.",
         family: Some(HandlesAndCurvature),
         severity: Warn,

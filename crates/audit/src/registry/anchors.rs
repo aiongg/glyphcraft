@@ -97,7 +97,7 @@ pub(super) const CHECKS: &[CheckSpec] = &[
     },
     CheckSpec {
         id: "check.anchors.ligatureCaretsMissing",
-        label: "Missing ligature carets",
+        label: "Ligature carets missing",
         description: "The font has ligatures in its liga feature but no, or incomplete, caret positions for them in GDEF.",
         group: CheckGroup::Anchors,
         scope: CheckScope::Binary,

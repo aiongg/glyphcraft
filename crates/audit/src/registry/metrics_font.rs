@@ -210,7 +210,7 @@ pub(super) const CHECKS: &[CheckSpec] = &[
     },
     CheckSpec {
         id: "check.metrics.typoAscenderVsAgrave",
-        label: "Typo ascender and Agrave",
+        label: "Typo Ascender below Agrave",
         description: "OS/2.sTypoAscender is lower than the top of Agrave, so macOS falls back to a taller line height.",
         severity: Warn,
         profile: Universal,

@@ -246,12 +246,12 @@ pub fn grouped(number: u64) -> String {
 }
 
 /// One stop for Tab that goes through its own content with the arrows.
-struct Stop {
-    id: Id,
+pub struct Stop {
+    pub id: Id,
     /// It has the keys.
-    has: bool,
+    pub has: bool,
     /// It got them by a key, not by a click: it shows that it has them.
-    ring: bool,
+    pub ring: bool,
 }
 
 /// How long after Tab, in seconds, a stop that gets the keys got them by it.
@@ -261,7 +261,7 @@ const TABBED: f64 = 0.5;
 const OWN: EventFilter = EventFilter { tab: false, vertical_arrows: true, horizontal_arrows: true, escape: true };
 
 /// Makes `rect` such a stop. While it has the keys, the arrows are its own, and Return and Esc are the dialog's.
-fn stop(ui: &Ui, id: Id, rect: Rect) -> Stop {
+pub fn stop(ui: &Ui, id: Id, rect: Rect) -> Stop {
     ui.interact(rect, id, Sense::focusable_noninteractive());
     // As craft does for its controls: `Response::has_focus` would also ask whether the system has the window in front.
     let has = ui.memory(|memory| memory.has_focus(id));
@@ -283,7 +283,7 @@ fn stop(ui: &Ui, id: Id, rect: Rect) -> Stop {
 
 impl Stop {
     /// Takes the keys, `by_key` or by a click.
-    fn take(&self, ui: &Ui, by_key: bool) {
+    pub fn take(&self, ui: &Ui, by_key: bool) {
         ui.data_mut(|data| data.insert_temp(self.id.with("ring"), by_key));
         ui.memory_mut(|memory| {
             memory.request_focus_with_filter(self.id, OWN);

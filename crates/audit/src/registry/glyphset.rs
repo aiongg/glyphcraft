@@ -42,7 +42,7 @@ const REMOVE_CODEPOINTS: Option<FixSpec> = fix("removeCodepoints", "glyph.setUni
 pub(super) const CHECKS: &[CheckSpec] = &[
     CheckSpec {
         id: "check.outlines.contourCount",
-        label: "Unusual contour count",
+        label: "Unusual number of paths",
         description: "An encoded glyph of a static TrueType font has a number of contours that well-made fonts do not use for its character; no contours where some are expected is a failure.",
         group: CheckGroup::Outlines,
         capped: true,
@@ -281,7 +281,7 @@ pub(super) const CHECKS: &[CheckSpec] = &[
     },
     CheckSpec {
         id: "check.glyphset.nameCodepointMismatch",
-        label: "Code point and name disagree",
+        label: "Unicode and name differ",
         description: "An exporting glyph's code points do not include the one its name implies (a uniXXXX or uXXXXX name, or a name the glyph database knows).",
         severity: Warn,
         scope: CheckScope::Source,
