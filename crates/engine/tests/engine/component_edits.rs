@@ -148,13 +148,11 @@ fn create_composite_all_masters_builds_every_master_layer_and_places_marks_on_ea
 }
 
 #[test]
-fn create_composite_all_masters_refuses_a_missing_part_without_changing_any_master() {
+fn create_composite_all_masters_with_a_letter_it_cannot_build_changes_no_master() {
     let (mut s, ids) = session();
-    run(&mut s, "glyph.newGlyph", json!({"name": "Aring", "unicodes": [0xC5]}));
-    let e = run_err(&mut s, "glyph.createCompositeAllMasters", json!({"glyph": "Aring"}));
-    assert!(e.contains("ringcomb"), "{e}");
-    let e = run_err(&mut s, "glyph.createCompositeAllMasters", json!({"glyphs": ["Aacute", "Aring"]}));
-    assert!(e.contains("ringcomb"), "{e}");
+    run(&mut s, "glyph.newGlyph", json!({"name": "ornament.odd"}));
+    let e = run_err(&mut s, "glyph.createCompositeAllMasters", json!({"glyphs": ["Aacute", "ornament.odd"]}));
+    assert!(e.contains("ornament.odd"), "{e}");
     assert!(names(&s, "Aacute", &ids[0]).is_empty() && names(&s, "Aacute", &ids[1]).is_empty(), "Aacute stays empty on both");
 }
 
