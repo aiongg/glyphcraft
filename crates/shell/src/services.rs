@@ -10,16 +10,13 @@ use craft::ui::runtime::env::{AgeStyle, Env};
 use egui::{Context, Ui};
 use glyphcraft_host::services::{Host, Notice, Options};
 use glyphcraft_kit::controls::check;
-use glyphcraft_kit::dialog::{Button, Dialog, Given, QUESTION, Role};
+use glyphcraft_kit::dialog::{Button, Dialog, Given, Role};
 use glyphcraft_kit::engine::Session;
-use glyphcraft_kit::{Value, json, plain};
+use glyphcraft_kit::{Asked, Value, json, plain};
 
 use crate::app::App;
-use crate::asking::{WIDTH, dialog, list, paragraph, text};
+use crate::asking::{WIDTH, dialog, list, paragraph};
 use crate::watch::{EVERY, Watch};
-
-/// Most letters named in a question.
-const NAMED: usize = 8;
 
 pub struct Services {
     /// `None` once the run is over.
@@ -47,10 +44,11 @@ struct Unsaved {
 
 struct Changed {
     font: u64,
-    /// What changed, in words.
-    what: String,
-    /// The font has none of it changed itself, so both can be kept.
+    /// Nothing was changed both here and in the file, so both can be kept.
     both: bool,
+    /// What the engine found, and what stands in the question.
+    report: Value,
+    body: Option<Box<dyn Asked>>,
 }
 
 /// Whether one of the app's windows has the keys.
@@ -149,7 +147,7 @@ impl App {
             Ok(report) if report.get("changed").and_then(Value::as_bool) == Some(true) => {
                 let all = ["glyphs", "parts"].iter().flat_map(|part| list(&report, part));
                 let both = all.clone().all(|item| item.get("conflict").and_then(Value::as_bool) != Some(true));
-                self.services.changed = Some(Changed { font, what: named(&report), both });
+                self.services.changed = Some(Changed { font, both, report, body: None });
             }
             // Only touched: the font is as before.
             Ok(_) => self.services.watch.answered(font),
@@ -180,29 +178,6 @@ impl App {
         }
         self.review(font, Some("all")).map(|_| ())
     }
-}
-
-/// What changed, with the names of the first letters.
-fn named(report: &Value) -> String {
-    let glyphs = list(report, "glyphs");
-    let names: Vec<&str> = glyphs.iter().map(|glyph| text(glyph, "glyph")).take(NAMED).collect();
-    let mut what = Vec::new();
-    if !names.is_empty() {
-        let more = if glyphs.len() > names.len() { format!(" and {} more", glyphs.len() - names.len()) } else { String::new() };
-        let count = if glyphs.len() == 1 { "1 glyph".to_owned() } else { format!("{} glyphs", glyphs.len()) };
-        what.push(format!("{count}: {}{more}", names.join(", ")));
-    }
-    let parts = list(report, "parts").iter().map(|part| match text(part, "part") {
-        "info" => "font info",
-        "glyphOrder" => "order of the glyphs",
-        "bitmapStrikes" => "bitmaps",
-        part => part,
-    });
-    let parts: Vec<&str> = parts.collect();
-    if !parts.is_empty() {
-        what.push(parts.join(", "));
-    }
-    what.join("; ")
 }
 
 /// Shows the questions, in the window they belong to.
@@ -260,29 +235,40 @@ fn recover(ui: &mut Ui, app: &mut App) {
 }
 
 fn changed(ui: &mut Ui, app: &mut App) {
-    let Some(changed) = &app.services.changed else { return };
-    let (font, both, what) = (changed.font, changed.both, changed.what.clone());
-    let Some((name, modified)) = app.doc_of(font).map(|doc| (doc.shown_name(), doc.modified())) else { return };
-    let mut buttons = vec![Button::new("Reload", Role::Loses), Button::action("Keep Mine")];
-    let both = both && modified;
-    if both {
-        buttons.push(Button::new("Take Both", Role::Other));
+    let Some(mut changed) = app.services.changed.take() else { return };
+    let font = changed.font;
+    let Some((name, modified, path)) = app.doc_of(font).map(|doc| (doc.shown_name(), doc.modified(), doc.path.clone())) else {
+        app.services.changed = Some(changed);
+        return;
+    };
+    if changed.body.is_none() {
+        let about = json!({ "kind": "changed", "report": changed.report, "modified": modified, "path": path });
+        changed.body = app.registry.asked.map(|make| make(&about));
     }
-    let asked = Dialog::question("changedOutside", format!("“{name}” has changed on disk"), QUESTION, buttons);
+    // Keeping one side is the choice while there is no way to keep both.
+    let both = changed.both && modified;
+    let keep = if both { Button::new("Keep Yours", Role::Cancel) } else { Button::action("Keep Yours") };
+    let mut buttons = vec![Button::new("Reload", Role::Loses), keep];
+    if both {
+        buttons.push(Button::action("Take Both"));
+    }
+    let asked = Dialog::question("changedOutside", format!("{name} has changed on disk"), WIDTH, buttons);
+    let body = &mut changed.body;
     let given = dialog(ui, &asked, |ui| {
-        paragraph(ui, &what);
-        if modified {
-            paragraph(ui, "Reloading loses your unsaved changes.");
+        if let Some(body) = body {
+            app.with_cx(|cx| body.show(ui, cx));
         }
     });
     let done = match given {
-        Given::Nothing => return,
+        Given::Nothing => {
+            app.services.changed = Some(changed);
+            return;
+        }
         Given::Button(0) => app.take_changed(font, true),
         Given::Button(2) => app.take_changed(font, false),
         Given::Button(_) | Given::Closed => Ok(()),
     };
     app.services.watch.answered(font);
-    app.services.changed = None;
     if let Err(e) = done {
         app.window.say = e;
     }

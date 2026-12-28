@@ -5,7 +5,7 @@
 use egui::{RichText, ScrollArea, Ui};
 use glyphcraft_kit::dialog::{Button, Dialog, Given, QUESTION, Role};
 use glyphcraft_kit::engine::io::SaveFormat;
-use glyphcraft_kit::{Look, Value, controls, gap, json, size};
+use glyphcraft_kit::{Asked, Look, Value, controls, gap, json, size};
 
 use crate::app::App;
 use crate::dialog::given;
@@ -14,8 +14,7 @@ use crate::files::Whose;
 /// The width of a dialog with a list or a few sentences.
 pub(crate) const WIDTH: f32 = 420.0;
 const TALLEST: f32 = 320.0;
-const OURS: &str = "Save in Our Format";
-const SHAPES: &str = "Draw as Shapes";
+const OURS: &str = "Save as GlyphCraft";
 
 /// A file command that waits for an answer.
 pub struct Asking {
@@ -24,8 +23,8 @@ pub struct Asking {
     question: Value,
     /// The fonts ticked in a collection.
     ticked: Vec<usize>,
-    /// The smart parts are saved as shapes.
-    shapes: bool,
+    /// What stands in the question about what would be lost.
+    body: Option<Box<dyn Asked>>,
 }
 
 pub(crate) fn text<'a>(value: &'a Value, key: &str) -> &'a str {
@@ -51,7 +50,18 @@ impl Asking {
         let name = text(&self.question, "title");
         match self.kind() {
             "collection" => Dialog::new("collection", "Which Font to Open", WIDTH, buttons),
-            "losses" => Dialog::question("losses", format!("This format can’t keep everything in “{name}”"), WIDTH, buttons),
+            "losses" => {
+                let format = match text(&self.question, "format") {
+                    "ufo" => "UFO",
+                    "ufoz" => "UFOZ",
+                    "designspace" => "Designspace",
+                    "glyphs" => ".glyphs",
+                    "glyphspackage" => ".glyphspackage",
+                    "glyphcraft" => ".glyphcraft",
+                    _ => "This format",
+                };
+                Dialog::question("losses", format!("{format} can’t keep everything"), WIDTH, buttons)
+            }
             "changedOnDisk" => Dialog::question("changedOnDisk", format!("“{name}” has changed on disk"), QUESTION, buttons),
             "newerVersion" => Dialog::new("newerVersion", "File of a Newer Version", WIDTH, buttons),
             _ => Dialog::new("featureFiles", "Feature Files", WIDTH, buttons),
@@ -81,7 +91,7 @@ impl Asking {
         }
     }
 
-    fn show(&mut self, ui: &mut Ui) {
+    fn show(&mut self, ui: &mut Ui, app: &mut App) {
         let name = text(&self.question, "title").to_owned();
         match self.kind() {
             "collection" => {
@@ -98,13 +108,8 @@ impl Asking {
                 }
             }
             "losses" => {
-                for loss in list(&self.question, "losses") {
-                    paragraph(ui, &format!("•  {}", lost(loss)));
-                }
-                if self.question.get("smartComponents").and_then(Value::as_u64).unwrap_or(0) > 0
-                    && let Some(on) = controls::check(ui, SHAPES, self.shapes)
-                {
-                    self.shapes = on;
+                if let Some(body) = &mut self.body {
+                    app.with_cx(|cx| body.show(ui, cx));
                 }
             }
             "changedOnDisk" => paragraph(ui, "Another app changed the file since it was opened. Saving replaces those changes."),
@@ -121,27 +126,6 @@ impl Asking {
                 }
             }
         }
-    }
-}
-
-/// One line of what a format can't keep, in the words of the window, with the first letters it is about.
-fn lost(loss: &Value) -> String {
-    const FEW: usize = 3;
-    let what = text(loss, "what");
-    let words = if let Some(kept) = what.strip_suffix(", kept in the glyph lib, which other UFO tools ignore") {
-        format!("{kept}, which other apps don’t read in a UFO")
-    } else if what.starts_with("keys read from that format") {
-        "data of another app, which this format has no place for".to_owned()
-    } else {
-        what.to_owned()
-    };
-    let glyphs: Vec<&str> = list(loss, "glyphs").iter().filter_map(Value::as_str).collect();
-    let all = loss.get("glyphCount").and_then(Value::as_u64).map_or(glyphs.len(), |count| usize::try_from(count).unwrap_or(usize::MAX));
-    let named = glyphs.iter().take(FEW).copied().collect::<Vec<_>>().join(", ");
-    match all.saturating_sub(FEW) {
-        _ if glyphs.is_empty() => words,
-        0 => format!("{words}: {named}"),
-        more => format!("{words}: {named} and {more} more"),
     }
 }
 
@@ -178,7 +162,10 @@ impl App {
 
     /// Asks the first of the `questions` the engine has about a file command; the answer runs it again.
     pub(crate) fn ask_about(&mut self, whose: Whose, command: &'static str, questions: Vec<Value>) {
-        let asking = questions.into_iter().next().map(|question| Asking { whose, command, question, ticked: vec![0], shapes: false });
+        let asking = questions.into_iter().next().map(|question| {
+            let body = self.registry.asked.filter(|_| text(&question, "kind") == "losses").map(|make| make(&question));
+            Asking { whose, command, question, ticked: vec![0], body }
+        });
         self.asking.extend(asking);
     }
 
@@ -194,7 +181,13 @@ impl App {
             }
             "ours" => self.ask_save(whose, Some(SaveFormat::Native)),
             button => {
-                let shapes = asking.shapes.then(|| asking.answer("outlines")).flatten().filter(|_| button == "proceed");
+                let shapes = asking
+                    .body
+                    .as_ref()
+                    .is_some_and(|body| body.ticked())
+                    .then(|| asking.answer("outlines"))
+                    .flatten()
+                    .filter(|_| button == "proceed");
                 match shapes.or_else(|| asking.answer(button)) {
                     Some(params) => self.file_command(whose, command, params),
                     None => self.save_given_up(),
@@ -213,7 +206,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
     let mut asking = app.asking.remove(0);
     let (buttons, ids): (Vec<_>, Vec<_>) = asking.buttons().into_iter().unzip();
     let asked = asking.dialog(buttons);
-    let given = dialog(ui, &asked, |ui| asking.show(ui));
+    let given = dialog(ui, &asked, |ui| asking.show(ui, app));
     match given {
         Given::Button(at) => {
             if let Some(id) = ids.get(at) {
