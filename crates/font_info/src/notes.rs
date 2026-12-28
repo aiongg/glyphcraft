@@ -40,7 +40,6 @@ impl Notes {
             .lines(lines)
             .max_lines(lines)
             .limit(MOST)
-            .placeholder("Your own text about this font. It is never exported.")
             .escape_keeps()
             .show(ui);
         let look = Look::of(ui);
