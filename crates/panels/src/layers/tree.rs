@@ -5,8 +5,10 @@ use std::collections::HashMap;
 use glyphcraft_kit::controls::Face;
 use glyphcraft_kit::engine::cmd::layers_rows::{ColorEntry, LayerRow};
 use glyphcraft_kit::engine::model::attach::{hint_origin, is_attachment, is_brush, is_cap, is_segment};
+use glyphcraft_kit::engine::model::backgrounds::{BACKGROUND_NAME, KEPT, SHAPE_NAME};
 use glyphcraft_kit::engine::model::corner::is_corner;
-use glyphcraft_kit::engine::model::{Hint, Image, Layer, LayerSide, Shape};
+use glyphcraft_kit::engine::model::fc_keys::CONTOUR_NAME;
+use glyphcraft_kit::engine::model::{Family, Hint, Image, Layer, LayerSide, Path, Shape};
 
 use super::Here;
 
@@ -61,6 +63,8 @@ pub(super) enum Sort {
     Between,
     Color,
     Axis,
+    /// A background beyond the one a drawing holds itself.
+    Background,
     Version,
 }
 
@@ -130,6 +134,7 @@ pub(super) fn lines<'a>(here: &Here<'a>, touched: &HashMap<Key, bool>, filter: F
     let mut tree = Tree { here, touched, filter, lines: Vec::new() };
     tree.build();
     tree.axes();
+    tree.for_all_masters();
     tree.lines
 }
 
@@ -158,13 +163,14 @@ impl<'a> Tree<'_, 'a> {
         }
         let own: Vec<&Layer> = self.here.glyph.layers.iter().filter(|layer| range_of(self.here, layer).is_empty()).collect();
         // The normal shape holds all that has no range, the versions too.
-        let within = own.iter().any(|layer| layer.id == self.here.open);
-        if self.head(Key::Set(String::new()), What::Set(own), 0, within, "A".to_owned(), String::new()) {
+        let within = own.iter().any(|layer| layer.id == self.here.open && !layer.is_for_all_masters());
+        let name = shape_name(own.iter().filter(|layer| layer.is_master_layer())).unwrap_or_else(|| "A".to_owned());
+        if self.head(Key::Set(String::new()), What::Set(own), 0, within, name, String::new()) {
             self.normal(1);
         }
         for (at, (range, layers)) in sets.into_iter().enumerate() {
             let within = layers.iter().any(|layer| layer.id == self.here.open);
-            let name = letter(at.saturating_add(1));
+            let name = shape_name(layers.iter()).unwrap_or_else(|| letter(at.saturating_add(1)));
             if self.head(Key::Set(range.clone()), What::Set(layers.clone()), 0, within, name, range) {
                 self.alternate(&layers);
             }
@@ -177,6 +183,16 @@ impl<'a> Tree<'_, 'a> {
             let (key, note) = (Key::Axis(part.name.clone()), format!("{} – {}", part.bottom_value, part.top_value));
             let text = part.name.clone();
             self.lines.push(Line { key, what: What::Axis, depth: 0, open: None, apart: false, text, face: Face::Plain, note });
+        }
+    }
+
+    /// The backgrounds of all masters, the topmost first.
+    fn for_all_masters(&mut self) {
+        let here = self.here;
+        for layer in here.drawings(Sort::Background).filter(|layer| layer.is_for_all_masters()) {
+            if self.filter.apart && !self.hides(layer) {
+                self.drawing(layer, Sort::Background, here.name_of(layer), 0, true);
+            }
         }
     }
 
@@ -290,6 +306,15 @@ impl<'a> Tree<'_, 'a> {
         }
         if self.filter.apart {
             more |= self.background(layer, inside, is_open);
+            let here = self.here;
+            for other in here.drawings(Sort::Background).filter(|other| other.master == id && !other.is_for_all_masters()) {
+                if !self.hides(other) {
+                    more = true;
+                    if is_open {
+                        self.drawing(other, Sort::Background, here.name_of(other), inside, true);
+                    }
+                }
+            }
             let mut versions: Vec<&'a Layer> = self.here.drawings(Sort::Version).filter(|other| other.master == id).collect();
             // The newest comes last in the font.
             versions.reverse();
@@ -324,8 +349,9 @@ impl<'a> Tree<'_, 'a> {
             _ if apart => Face::Italic,
             _ => Face::Plain,
         };
+        let note = layer.own_text(KEPT).filter(|_| sort == Sort::Version).and_then(day).unwrap_or_default();
         let head = self.lines.len();
-        self.lines.push(Line { key, what: What::Drawing(layer, sort), depth, open: Some(is_open), apart, text, face, note: String::new() });
+        self.lines.push(Line { key, what: What::Drawing(layer, sort), depth, open: Some(is_open), apart, text, face, note });
         let inside = depth.saturating_add(1);
         let has = self.side(layer, false, inside, apart, is_open);
         let behind = self.filter.apart && self.background(layer, inside, is_open);
@@ -344,7 +370,7 @@ impl<'a> Tree<'_, 'a> {
             let key = Key::Background(layer.id.clone());
             let is_open = self.is_open(&key, current);
             let head = self.lines.len();
-            let text = "Background".to_owned();
+            let text = background_name(layer).to_owned();
             self.lines.push(Line {
                 key,
                 what: What::Background(layer),
@@ -422,9 +448,33 @@ pub(super) fn letter(at: usize) -> String {
     u8::try_from(at).ok().filter(|at| *at < 26).map_or_else(|| at.saturating_add(1).to_string(), |at| char::from(b'A'.saturating_add(at)).to_string())
 }
 
+/// The name a person gave the shape that `layers` draw.
+fn shape_name<'l>(layers: impl Iterator<Item = &'l &'l Layer>) -> Option<String> {
+    let mut layers = layers;
+    layers.find_map(|layer| layer.own_text(SHAPE_NAME)).map(str::to_owned)
+}
+
+/// The name of the background a drawing holds itself.
+pub(super) fn background_name(layer: &Layer) -> &str {
+    layer.own_text(BACKGROUND_NAME).unwrap_or("Background")
+}
+
+/// The name a person gave a path.
+pub(super) fn path_name(path: &Path) -> Option<&str> {
+    path.extra.get(Family::Native, CONTOUR_NAME).and_then(|name| name.as_str()).filter(|name| !name.trim().is_empty())
+}
+
+/// The day of a date such as `2026-10-08 12:00:00 +0000`: `8 Oct 2026`.
+fn day(date: &str) -> Option<String> {
+    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let mut parts = date.split(' ').next()?.split('-');
+    let (year, month, day) = (parts.next()?.parse::<u16>().ok()?, parts.next()?.parse::<usize>().ok()?, parts.next()?.parse::<u8>().ok()?);
+    Some(format!("{day} {} {year}", MONTHS.get(month.checked_sub(1)?)?))
+}
+
 fn name_of(at: usize, shape: &Shape) -> String {
     match shape {
-        Shape::Path(_) => format!("Path {}", at.saturating_add(1)),
+        Shape::Path(path) => path_name(path).map_or_else(|| format!("Path {}", at.saturating_add(1)), str::to_owned),
         Shape::Component(part) => part.glyph.to_string(),
         Shape::Image(image) => picture_name(image),
         Shape::Raw(_) => "Other Shape".to_owned(),

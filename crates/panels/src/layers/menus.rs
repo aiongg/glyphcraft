@@ -39,15 +39,15 @@ pub(super) fn row(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>,
     let current = line.place() == Some(here.place());
     match (&line.key, &line.what) {
         (Key::Layer(id), What::Master(..)) => master(ui, cx, Some(here), on, id),
-        (Key::Layer(_), What::Drawing(layer, sort)) => drawing(panel, ui, cx, here, line, (layer, *sort), on),
-        (Key::Shape(_, index), _) if current => shape(panel, ui, cx, on, shape_menu::What::Shape(*index)),
-        (Key::Attached(_, index), _) if current && !here.background => shape(panel, ui, cx, on, shape_menu::What::Attachment(*index)),
-        (Key::Picture(_), _) if current && !here.background => shape(panel, ui, cx, on, shape_menu::What::Picture),
-        (Key::Background(_), _) => context_menu(ui, on, "Row in Layers", |ui| {
+        (Key::Background(_), _) | (_, What::Drawing(_, Sort::Background)) => context_menu(ui, on, "Row in Layers", |ui| {
             if menu_row(ui, "Delete", true) {
                 act::delete_row(panel, cx, here, line);
             }
         }),
+        (Key::Layer(_), What::Drawing(layer, sort)) => drawing(panel, ui, cx, here, line, (layer, *sort), on),
+        (Key::Shape(_, index), _) if current => shape(panel, ui, cx, on, shape_menu::What::Shape(*index)),
+        (Key::Attached(_, index), _) if current && !here.background => shape(panel, ui, cx, on, shape_menu::What::Attachment(*index)),
+        (Key::Picture(_), _) if current && !here.background => shape(panel, ui, cx, on, shape_menu::What::Picture),
         (Key::Set(range), _) if !range.is_empty() => changed(panel, ui, cx, here, line, on),
         (Key::Axis(_), _) => changed(panel, ui, cx, here, line, on),
         _ => {}
@@ -64,7 +64,7 @@ fn shape(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, on: &Response, what: shap
 fn changed(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>, line: &Line<'_>, on: &Response) {
     context_menu(ui, on, "Row in Layers", |ui| {
         if menu_row(ui, "Change", true) {
-            panel.editor = Editor::of(here, line);
+            panel.editor = Editor::range_of(here, line).or_else(|| Editor::of(here, line));
         }
         if menu_row(ui, "Delete", true) {
             act::delete_row(panel, cx, here, line);

@@ -551,6 +551,8 @@
 {"run":["layers.delete",{"glyphs":["A"],"layers":["C38845FE-D1B9-209D-08B6-94ABA1B42964"]}],"after":[["font.master.add",{"name":"Bold"}],["layers.addBackupLayer",{"glyphs":["A"],"name":"Backup"}]]}
 {"run":["layers.drop",{"above":"88EBCE46-89B9-606D-3FC7-75AEF6515680","glyphs":["A","B"],"layer":"9B261C46-944E-2167-73CD-EFAF13CCDB26"}],"after":[["layers.addBackupLayer",{"glyphs":["A"],"name":"only A"}],["layers.addBackupLayer",{"glyphs":["A","B"],"name":"one"}],["layers.addBackupLayer",{"glyphs":["A","B"],"name":"two"}]]}
 {"run":["layers.menuAction",{"glyphs":["A"],"id":"layer.convertToColor","layers":["m01","C38845FE-D1B9-209D-08B6-94ABA1B42964"],"row":"C38845FE-D1B9-209D-08B6-94ABA1B42964"}],"after":[["layers.addBackupLayer",{"glyphs":["A"],"name":"b1"}],["layers.addBackupLayer",{"glyphs":["A"],"name":"b2"}]]}
+{"run":["layers.moveBackground",{"allMasters":true,"glyph":"drawn","layer":"m01","side":"background"}],"after":[["glyph.newGlyph",{"name":"drawn"}],["path.addRectangle",{"glyph":"drawn","height":50,"width":50,"x":0,"y":0}],["layers.copyShapes",{"glyph":"drawn","layer":"m01","shapes":[0],"to":"m01","toSide":"background"}]]}
+{"run":["layers.nameShape",{"glyph":"A","layer":"m01","name":"Plain"}]}
 {"run":["layers.reInterpolate",{"glyphs":["B"]}]}
 {"run":["layers.rename",{"glyph":"E","layer":"ECA33AF4-121C-278C-E56B-0AA335EC0CD5","name":"older"}],"on":"image","after":[["layers.addBackupLayer",{"glyphs":["E"],"name":"x1"}]]}
 {"run":["layers.reorder",{"glyph":"E","layer":"ECA33AF4-121C-278C-E56B-0AA335EC0CD5","toIndex":1}],"on":"image","after":[["layers.addBackupLayer",{"glyphs":["E"],"name":"x1"}],["layers.addBackupLayer",{"glyphs":["E"],"name":"x2"}]]}

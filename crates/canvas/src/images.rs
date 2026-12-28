@@ -67,12 +67,19 @@ fn of_side(layer: &Layer, side: LayerSide) -> Option<(&Image, bool)> {
 }
 
 impl Images {
-    /// Draws the pictures of the open letter: that of the front, and over it that of the background while one works there.
+    /// Draws the pictures of the open letter: those of the further backgrounds that are seen, that of the front, and over it
+    /// that of the background while one works there.
     /// `selected` is `true` while the one in hand is selected.
     pub fn paint(&mut self, ui: &Ui, page: &Page<'_>, selected: bool) {
         self.take_in(ui);
         let Some(open) = Open::of(page) else { return };
         let Some(own) = open.glyph.layers.iter().find(|layer| layer.id == open.layer.id) else { return };
+        let seen = |layer: &&Layer| layer.id != own.id && layer.info.visible && layer.lies_behind(&open.master.id);
+        for behind in open.glyph.layers.iter().filter(seen).filter(|_| page.cx.is_on(IMAGE)) {
+            if let Some(image) = &behind.info.image {
+                self.draw(ui, &open, &behind.master, image);
+            }
+        }
         let sides = [LayerSide::Foreground, LayerSide::Background];
         for side in sides.into_iter().filter(|side| *side == LayerSide::Foreground || *side == open.side) {
             let Some((image, empty)) = of_side(own, side) else { continue };

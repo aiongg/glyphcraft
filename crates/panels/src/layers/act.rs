@@ -89,7 +89,8 @@ fn select_in(cx: &Cx<'_>, here: &Here<'_>, place: &Place, change: impl FnOnce(&m
         cx.change_tab(move |tab| change(&mut tab.selection));
         return;
     }
-    let Some(master) = here.layer(&place.layer).map(|layer| layer.master.clone()) else { return };
+    let Some(layer) = here.layer(&place.layer) else { return };
+    let master = if layer.is_for_all_masters() { here.master } else { layer.master.as_str() }.to_owned();
     let place = place.clone();
     cx.desk(move |desk, stand| {
         go(desk, stand, &master, &place);
@@ -110,7 +111,9 @@ pub(super) fn click(panel: &mut Layers, cx: &Cx<'_>, here: &Here<'_>, line: &Lin
             cx.desk(move |desk, stand| go(desk, stand, &master, &Place::front(&master)));
         }
         (Key::Layer(_) | Key::Background(_), What::Drawing(layer, _) | What::Background(layer)) => {
-            let (Some(place), master) = (line.place(), layer.master.clone()) else { return };
+            // A background of all masters is worked on in the master in hand.
+            let master = if layer.is_for_all_masters() { here.master } else { layer.master.as_str() }.to_owned();
+            let Some(place) = line.place() else { return };
             cx.desk(move |desk, stand| go(desk, stand, &master, &place));
         }
         (Key::Shape(place, index), What::Shape(shape)) => {
@@ -348,6 +351,36 @@ fn reorder(cx: &Cx<'_>, here: &Here<'_>, place: Place, count: usize, moved: &[us
     });
 }
 
+/// The place a background dropped on `onto` gets: a master, or `None` for all of them.
+fn behind<'h>(here: &'h Here<'_>, onto: Option<&Place>) -> Option<&'h str> {
+    let layer = here.layer(&onto?.layer)?;
+    (!layer.is_for_all_masters()).then_some(layer.master.as_str())
+}
+
+/// Whether a drop on `onto`, or below all rows, changes where the background `from` lies.
+pub(super) fn carries(here: &Here<'_>, from: &Place, onto: Option<&Place>, copies: bool) -> bool {
+    // What a drawing holds itself lies behind its master.
+    let now = if from.background { here.layer(&from.layer).map(|layer| layer.master.as_str()) } else { behind(here, Some(from)) };
+    copies || now != behind(here, onto)
+}
+
+pub(super) fn put_background(cx: &Cx<'_>, here: &Here<'_>, from: &Place, onto: Option<&Place>, copies: bool) {
+    if !carries(here, from, onto, copies) {
+        return;
+    }
+    let mut params = json!({"glyph": here.glyph.name, "layer": from.layer, "copy": copies});
+    if let Some(map) = params.as_object_mut() {
+        if from.background {
+            map.insert("side".to_owned(), json!("background"));
+        }
+        match behind(here, onto) {
+            Some(master) => map.insert("master".to_owned(), json!(master)),
+            None => map.insert("allMasters".to_owned(), json!(true)),
+        };
+    }
+    cx.run("layers.moveBackground", params);
+}
+
 pub(super) fn use_as_master(cx: &Cx<'_>, here: &Here<'_>, layer: &str) {
     cx.run("layers.useAsMaster", json!({"glyphs": [here.glyph.name], "layer": layer}));
 }
@@ -366,10 +399,23 @@ pub(super) fn add_color(cx: &Cx<'_>, here: &Here<'_>) {
     add_and_open(cx, here, move |session| session.execute("layer.convertToColor", &params));
 }
 
-/// Works on the background of the drawing in hand.
-pub(super) fn open_background(cx: &Cx<'_>, here: &Here<'_>) {
-    let (master, place) = (here.master.to_owned(), Place { layer: here.open.to_owned(), background: true });
-    cx.desk(move |desk, stand| go(desk, stand, &master, &place));
+/// Whether there is nothing in the background that is worked on, so another one would be of no use.
+pub(super) fn in_empty_background(here: &Here<'_>) -> bool {
+    here.background && here.layer(here.open).is_none_or(|layer| layer.info.background.as_ref().is_none_or(|held| held.is_empty()))
+}
+
+/// Opens a new background. The first one of a drawing is the one it holds itself, which other apps know too.
+pub(super) fn add_background(cx: &Cx<'_>, here: &Here<'_>, for_all: bool) {
+    let layer = here.layer(here.open).filter(|layer| !layer.is_background_layer()).or_else(|| here.layer(here.master));
+    let held = layer.is_some_and(|layer| layer.info.background.as_ref().is_some_and(|held| !held.is_empty()));
+    let further = here.drawings(Sort::Background).any(|layer| layer.master == here.master && !layer.is_for_all_masters());
+    if let Some(layer) = layer.filter(|_| !for_all && !held && !further) {
+        let (master, place) = (here.master.to_owned(), Place { layer: layer.id.clone(), background: true });
+        cx.desk(move |desk, stand| go(desk, stand, &master, &place));
+        return;
+    }
+    let params = json!({"glyph": here.glyph.name, "master": here.master, "allMasters": for_all});
+    add_and_open(cx, here, move |session| session.execute("layers.addDrawingLayer", &params));
 }
 
 /// Calculates a drawing from the others, or only its width. A version has no place of its own and takes its master's.

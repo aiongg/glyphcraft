@@ -223,7 +223,7 @@ impl<'a> Cx<'a> {
             let tab = self.tab()?;
             let id = tab.drawing()?.layer.as_deref()?;
             let glyph = self.font()?.glyph(tab.open_letter()?)?;
-            glyph.layers.iter().find(|layer| layer.id == id && layer.master == master).map(|layer| layer.id.as_str())
+            glyph.layers.iter().find(|layer| layer.id == id && (layer.master == master || layer.is_for_all_masters())).map(|layer| layer.id.as_str())
         };
         Some(chosen().unwrap_or(master))
     }

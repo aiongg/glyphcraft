@@ -95,6 +95,8 @@ impl<'a> Here<'a> {
             Sort::Alternate
         } else if !attrs.smart_poles.is_empty() {
             Sort::Axis
+        } else if layer.is_background_layer() {
+            Sort::Background
         } else if self.row(&layer.id).is_some_and(|row| row.color.is_some()) {
             Sort::Color
         } else {
