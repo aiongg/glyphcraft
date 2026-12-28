@@ -1,11 +1,14 @@
-//! The fields that open in the list: a version's name, the place of a drawing between masters, the range of a switch
-//! shape, a component's axis. Nothing changes until **Add** or **Done**, which is one step of Undo.
+//! The fields that open for a row: a version's name in the row itself; at the foot the place of a drawing between masters,
+//! the range of an alternate shape, a component's axis. Nothing changes until **Add** or **Done**, which is one step of Undo.
 
-use glyphcraft_kit::controls::{button, field_row, number, text};
-use glyphcraft_kit::engine::model::Font;
-use glyphcraft_kit::{Cx, Ui, Value, gap, json};
+use egui::{Sense, vec2};
+use glyphcraft_kit::controls::{Face, button, field_row, number, text, words_as};
+use glyphcraft_kit::engine::model::{Font, PartProperty};
+use glyphcraft_kit::{Cx, Look, Ui, Value, gap, json, size};
 
-use super::{Act, Here, add_and_open};
+use super::Here;
+use super::act::add_and_open;
+use super::tree::{Key, Line, Sort, What};
 
 /// The width of a field for a number.
 const NUMBER: f32 = 56.0;
@@ -15,8 +18,8 @@ pub(super) enum Editor {
     Name { layer: String, name: String },
     /// A drawing between masters, at a number on each axis; `layer` is `None` for a new one.
     Between { layer: Option<String>, at: Vec<Option<f64>> },
-    /// A switch shape, within a range on each axis.
-    Switch { layer: Option<String>, ranges: Vec<(Option<f64>, Option<f64>)> },
+    /// An alternate shape, within a range on each axis: its drawings in all masters, none for a new one.
+    Alternate { layers: Vec<String>, ranges: Vec<(Option<f64>, Option<f64>)> },
     /// An axis of a component: its name before the change, `None` for a new one, and what it shall be.
     Axis { axis: Option<String>, name: String, min: f64, max: f64 },
 }
@@ -33,27 +36,63 @@ impl Editor {
         Editor::Between { layer: layer.map(str::to_owned), at }
     }
 
-    pub(super) fn switch(here: &Here<'_>, layer: Option<&str>) -> Editor {
-        let own = layer.and_then(|id| here.layer(id)).map(|layer| layer.info.attrs.axis_rules.in_order(&here.font.axes));
+    pub(super) fn alternate(here: &Here<'_>, layers: Vec<String>) -> Editor {
+        let own = layers.first().and_then(|id| here.layer(id)).map(|layer| layer.info.attrs.axis_rules.in_order(&here.font.axes));
         let ranges =
             (0..here.font.axes.len()).map(|i| own.as_ref().and_then(|own| own.get(i)).map_or((None, None), |rule| (rule.min, rule.max))).collect();
-        Editor::Switch { layer: layer.map(str::to_owned), ranges }
+        Editor::Alternate { layers, ranges }
     }
 
-    /// Whether it makes a new drawing: its fields then stand under the master one works in.
-    pub(super) fn is_new(&self) -> bool {
-        matches!(self, Editor::Between { layer: None, .. } | Editor::Switch { layer: None, .. } | Editor::Axis { axis: None, .. })
+    pub(super) fn axis(part: &PartProperty) -> Editor {
+        Editor::Axis { axis: Some(part.name.clone()), name: part.name.clone(), min: part.bottom_value, max: part.top_value }
     }
 
-    /// Whether its fields stand under the row of the drawing `id`; a name is changed in the row itself.
-    pub(super) fn changes(&self, id: &str) -> bool {
-        matches!(self, Editor::Between { layer: Some(layer), .. } | Editor::Switch { layer: Some(layer), .. } if layer == id)
+    /// What a double click on the row changes.
+    pub(super) fn of(here: &Here<'_>, line: &Line<'_>) -> Option<Editor> {
+        match (&line.key, &line.what) {
+            (Key::Layer(layer), What::Drawing(own, Sort::Version)) => {
+                Some(Editor::Name { layer: layer.clone(), name: own.info.name.clone().unwrap_or_default() })
+            }
+            (Key::Layer(layer), What::Drawing(_, Sort::Between)) => Some(Editor::between(here, Some(layer))),
+            // The normal shape has no range.
+            (Key::Set(range), What::Set(layers)) if !range.is_empty() => {
+                Some(Editor::alternate(here, layers.iter().map(|layer| layer.id.clone()).collect()))
+            }
+            (Key::Axis(name), _) => here.glyph.info.parts.iter().find(|part| part.name == *name).map(Editor::axis),
+            _ => None,
+        }
     }
 
-    pub(super) fn show(&mut self, ui: &mut Ui, here: &Here<'_>, acts: &mut Vec<Act>) {
-        let new = self.is_new();
+    fn is_new(&self) -> bool {
         match self {
-            Editor::Name { .. } => return,
+            Editor::Between { layer, .. } => layer.is_none(),
+            Editor::Alternate { layers, .. } => layers.is_empty(),
+            Editor::Axis { axis, .. } => axis.is_none(),
+            Editor::Name { .. } => false,
+        }
+    }
+
+    fn title(&self) -> &'static str {
+        match self {
+            Editor::Name { .. } => "Name",
+            Editor::Between { .. } => "Between Masters",
+            Editor::Alternate { .. } => "Alternate Shape",
+            Editor::Axis { .. } => "Axis",
+        }
+    }
+
+    /// Whether the fields stand at the foot.
+    pub(super) fn at_foot(&self) -> bool {
+        !matches!(self, Editor::Name { .. })
+    }
+
+    /// Shows the fields; `Some(true)` once what they hold is wanted, `Some(false)` when it is given up.
+    pub(super) fn show(&mut self, ui: &mut Ui, here: &Here<'_>) -> Option<bool> {
+        let new = self.is_new();
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
+        words_as(ui, rect, self.title(), Face::Bold, Look::of(ui).text);
+        match self {
+            Editor::Name { .. } => return None,
             Editor::Between { at, .. } => {
                 for (axis, value) in here.font.axes.iter().zip(at) {
                     field_row(ui, &axis.name, |ui| {
@@ -63,7 +102,7 @@ impl Editor {
                     });
                 }
             }
-            Editor::Switch { ranges, .. } => {
+            Editor::Alternate { ranges, .. } => {
                 for (axis, (from, to)) in here.font.axes.iter().zip(ranges) {
                     field_row(ui, &axis.name, |ui| {
                         if let Some(entered) = number(ui, &format!("{} from", axis.tag), *from, true, NUMBER) {
@@ -94,14 +133,16 @@ impl Editor {
                 });
             }
         }
+        let mut done = None;
         ui.horizontal(|ui| {
             if button(ui, if new { "Add" } else { "Done" }) {
-                acts.push(Act::Done(true));
+                done = Some(true);
             }
             if button(ui, "Cancel") {
-                acts.push(Act::Done(false));
+                done = Some(false);
             }
         });
+        done
     }
 
     /// Makes the change the fields describe.
@@ -120,17 +161,18 @@ impl Editor {
                 let params = json!({"glyph": glyph, "location": places(here.font, &at), "master": here.master});
                 add_and_open(cx, here, move |session| session.execute("layers.addIntermediate", &params));
             }
-            Editor::Switch { layer: Some(layer), ranges } => {
-                cx.enter(field_of(here), "layers.setAlternate", json!({"glyph": glyph, "layer": layer, "ranges": bounds(here.font, &ranges)}));
+            Editor::Alternate { layers, ranges } if !layers.is_empty() => {
+                cx.enter(field_of(here), "layers.setAlternate", json!({"glyph": glyph, "layers": layers, "ranges": bounds(here.font, &ranges)}));
             }
-            Editor::Switch { layer: None, ranges } => {
+            Editor::Alternate { ranges, .. } => {
                 let (ranges, master) = (bounds(here.font, &ranges), here.master.to_owned());
-                // A new drawing and its range are one step.
+                // The new drawing of the master in hand, its range and the drawings of the other masters are one step.
                 add_and_open(cx, here, move |session| {
-                    session.one_step("Switch Shape", |session| {
+                    session.one_step("Alternate Shape", |session| {
                         let added = session.execute("layers.addBackupLayer", &json!({"glyphs": [&glyph], "master": master}))?;
                         let layer = added.get("layer").cloned().unwrap_or(Value::Null);
-                        session.execute("layers.setAlternate", &json!({"glyph": &glyph, "layer": layer, "ranges": ranges}))?;
+                        let params = json!({"glyph": &glyph, "layer": layer, "ranges": ranges, "allMasters": true});
+                        session.execute("layers.setAlternate", &params)?;
                         Ok(added)
                     })
                 });

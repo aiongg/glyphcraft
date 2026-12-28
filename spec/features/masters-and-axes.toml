@@ -24,7 +24,7 @@ details = [
   "For an axis drawn in only a few letters, without a full master: *Font Info › Font › + › Virtual Master*.",
 ]
 open = [
-  ["What happens to drawings between masters and switch shapes when their axis is removed?", "they stay as kept versions, and a message names the letters."],
+  ["What happens to drawings between masters and alternate shapes when their axis is removed?", "they stay as kept versions, and a message names the letters."],
 ]
 # Left out: reordering by script, renaming side effects in export settings, adding a master and an axis in one command
 
@@ -222,7 +222,7 @@ details = [
   "A red bar stands over the letter and one sentence below it: `Extra Light has 2 shapes, Regular 1`.",
   "It goes away as soon as the masters match.",
   "In the Glyphs view, a filter *Incompatible* lists these letters with their number.",
-  "Drawings between masters must match too. Switch shapes only have to match each other.",
+  "Drawings between masters must match too. Alternate shapes only have to match each other.",
   "In a calculated instance such a letter would be empty. The Export window names it first. *(ours)*",
 ]
 open = [
@@ -274,9 +274,9 @@ details = [
 
 [[group.f]]
 id = "9.2.6"
-name = "Switch shape"
+name = "Alternate shape"
 what = "Another drawing from a certain weight on, for example for $."
-how = "*Layers › + › Switch Shape* › type the number"
+how = "*Layers › + › Alternate Shape* › type the number"
 when = "v1"
 ref = "Glyphs"
 fix = "In Glyphs, you add it in every master by hand."
@@ -284,12 +284,15 @@ details = [
   "Type where it starts, where it ends, or both, per axis. The limits belong to the range.",
   "Each master gets the new drawing, starting as a copy of its own.",
   "The new drawings only have to match each other, so a $ can lose its stroke.",
-  "The row in *Layers* shows the range, such as `[600‹wg]`. Double-click it to change it.",
+  "In *Layers* the shapes are *A*, *B* and so on, each with its masters inside. *A* is the normal one.",
+  "The others show their range at the right, such as *Weight 700+*. Double-click it to change it for all masters.",
+  "Drawings with the same range in all masters are one shape. Other ranges stand apart.",
+  "A letter with one shape has no such rows.",
   "Instances in the range use the new drawing.",
   "In the variable font the switch happens by itself, as an extra glyph. You write no feature code.",
   "The feature that switches is `rvrn`; another can be set in Font Info.",
   "One drawing can have a range and a number between masters at once.",
-  "Another layer becomes one: right-click its row › *Kind › Switch Shape*.",
+  "Another layer becomes one: right-click its row › *Kind › Alternate Shape*.",
 ]
 open = [
   ["What if two ranges of one letter overlap?", "a message at the letter, and the narrower range counts."],

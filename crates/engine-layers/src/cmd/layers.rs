@@ -49,7 +49,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "New Backup Layer",
             [],
             None,
-            "{glyphs: [names], master?: id (default: the first master), from?: layer id (default: the master's layer), name?: string (default: the date and time, UTC, as 2026-10-10 14:05)} add a backup layer to each glyph: a copy of `from`, placed after that master's other layers. The new layer has the same id in every glyph; locked glyphs are skipped → {glyphs: [names], layer: id (null when every glyph is locked), name, selection: {glyph, layer} (one glyph), skipped: [{glyph, reason}]}",
+            "{glyphs: [names], master?: id (default: the first master), from?: layer id (default: the master's layer), name?: string (default: Version 1, Version 2 and so on, counted for each glyph and master)} add a backup layer to each glyph: a copy of `from`, placed after that master's other layers. The new layer has the same id in every glyph; locked glyphs are skipped → {glyphs: [names], layer: id (null when every glyph is locked), name (in the first glyph), selection: {glyph, layer} (one glyph), skipped: [{glyph, reason}]}",
             has_doc,
             add_backup_layer
         )
@@ -91,7 +91,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Use as Master",
             [],
             None,
-            "{glyphs: [names], layer: id, name?: string (for the new backup; default: the date and time, UTC)} restore a backup layer in each glyph: the master layer's content goes to a new backup layer in the backup's place, the backup's content becomes the master layer's, and the backup is removed. Only backup layers (no special attributes) are taken; locked glyphs are skipped → {glyphs: [names], backup: id (the new backup layer, same in every glyph that had master content; null when none had), skipped: [{glyph, reason}]}",
+            "{glyphs: [names], layer: id, name?: string (for the new backup; default: the next Version number of its master)} restore a backup layer in each glyph: the master layer's content goes to a new backup layer in the backup's place, the backup's content becomes the master layer's, and the backup is removed. Only backup layers (no special attributes) are taken; locked glyphs are skipped → {glyphs: [names], backup: id (the new backup layer, same in every glyph that had master content; null when none had), skipped: [{glyph, reason}]}",
             has_doc,
             use_as_master
         )
@@ -129,8 +129,11 @@ fn layer_name(p: &Params, key: &str) -> Result<Option<String>> {
 }
 
 /// The default name of a new backup layer: the date and time, UTC.
-fn now_name() -> String {
-    date_time(super::shared::clock())
+/// The name of the next version of `master`: one more than the highest number among those the glyph has.
+fn version_name(glyph: &Glyph, master: &str) -> String {
+    let numbers = glyph.layers.iter().filter(|l| l.master == master && !l.is_master_layer());
+    let last = numbers.filter_map(|l| l.info.name.as_deref()?.strip_prefix("Version ")?.parse::<u32>().ok()).max();
+    format!("Version {}", last.unwrap_or(0).saturating_add(1))
 }
 
 /// `secs` after the Unix epoch as `YYYY-MM-DD HH:MM`, UTC.
@@ -250,10 +253,11 @@ fn add_backup_layer(s: &mut Session, p: &Value) -> Result<Value> {
         None => font.default_master()?.id.clone(),
     };
     let from = p.opt_str("from")?.map(str::to_string);
-    let name = layer_name(&p, "name")?.unwrap_or_else(now_name);
+    let name = layer_name(&p, "name")?;
     let id = fresh_id(&p, font, &glyphs, from.as_deref().unwrap_or(&master))?;
     let data = s.glyph_data()?;
-    s.edit("New Backup Layer", |font| {
+    let named = s.edit("New Backup Layer", |font| {
+        let mut named = name.clone();
         let mut copies = Copies::new(font, font, &data);
         for glyph in &glyphs {
             let mut g = font.glyph_mut(glyph)?;
@@ -270,17 +274,19 @@ fn add_backup_layer(s: &mut Session, p: &Value) -> Result<Value> {
             let mut layer = source.clone();
             copies.place(glyph, [source], &mut layer);
             layer.id = id.clone();
-            layer.info.name = Some(name.clone());
+            let own = name.clone().unwrap_or_else(|| version_name(&g, &layer.master));
+            named.get_or_insert_with(|| own.clone());
+            layer.info.name = Some(own);
             layer.info.attrs = LayerAttrs::default();
             set_inactive(&mut layer, false);
             layer.info.visible = false;
             let at = g.layers.iter().rposition(|l| l.master == layer.master).map_or(g.layers.len(), |i| i + 1);
             g.layers.insert(at, layer);
         }
-        Ok(())
+        Ok(named)
     })?;
     let added = (!glyphs.is_empty()).then_some(&id);
-    let mut v = json!({"glyphs": glyphs, "layer": added, "name": name, "skipped": skipped});
+    let mut v = json!({"glyphs": glyphs, "layer": added, "name": named, "skipped": skipped});
     if let ([glyph], Some(o)) = (glyphs.as_slice(), v.as_object_mut()) {
         o.insert("selection".into(), json!({"glyph": glyph, "layer": id}));
     }
@@ -396,7 +402,7 @@ fn use_as_master(s: &mut Session, p: &Value) -> Result<Value> {
     let mut glyphs = glyph_list(&p, font)?;
     let skipped = skip_locked(font, &mut glyphs);
     let id = p.str("layer")?.to_string();
-    let name = layer_name(&p, "name")?.unwrap_or_else(now_name);
+    let name = layer_name(&p, "name")?;
     let backup = fresh_id(&p, font, &glyphs, &id)?;
     let data = s.glyph_data()?;
     // The backup's hints and guides come with its drawing, so they are on their nodes as they are.
@@ -429,7 +435,7 @@ fn use_as_master(s: &mut Session, p: &Value) -> Result<Value> {
                     let mut kept = old.clone();
                     copies.place(glyph, [&old], &mut kept);
                     kept.id = backup.clone();
-                    kept.info.name = Some(name.clone());
+                    kept.info.name = Some(name.clone().unwrap_or_else(|| version_name(&g, &master)));
                     kept.info.attrs = LayerAttrs::default();
                     set_inactive(&mut kept, false);
                     kept.info.visible = false;
