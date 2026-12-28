@@ -7,7 +7,7 @@ the same commands. The primary reference for the editor is Glyphs 4; for the com
 (fonttools, fontmake and fontc are oracles). Code and original assets are MIT OR Apache-2.0.
 
 ## Start every session here
-1. Read [`docs/status.md`](docs/status.md): where the work stands and what to pick up.
+1. Read the first section of [`docs/status.md`](docs/status.md): where the work stands and what to pick up.
 2. Read the honest assessment in [`ROADMAP.md`](ROADMAP.md). Unless the user gives you a task,
    take the next one from its "What to build next" list.
 3. Before coding a feature, read its entry in `spec/features/*.toml` and its notes in
@@ -64,8 +64,8 @@ For a UI or another host driving the engine: [`docs/engine-api.md`](docs/engine-
   the references.
 - **Oracles decide compiler questions.** Where GlyphCraft and a reference compiler disagree on a
   table, the difference is either fixed or written down in `docs/spec/40-compile.md` with the reason.
-- **Check small, check often.** While working: `cargo check -p <crate>` for the crate you changed,
-  never the whole workspace. Before a commit: `cargo fmt --all`. One piece of work per commit, named by its
+- **Build seldom.** Write the whole piece of work, check it once, build the app once, try everything in
+  it. No test runs while working, never the whole workspace. Before a commit: `cargo fmt --all`. One piece of work per commit, named by its
   number or task id.
 - **Few tests.** Write one only where a mistake would go unnoticed in the app and cost somebody their
   work or give a wrong font: saving, opening, Undo, export, arithmetic nobody sees. None for panels,

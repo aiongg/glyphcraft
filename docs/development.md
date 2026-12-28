@@ -3,7 +3,7 @@
 ## Build, test, run
 
 ```sh
-cargo check -p glyphcraft-engine-drawing          # while working: the crate you changed, nothing else
+cargo check -p glyphcraft -p glyphcraft-cli      # once, when the piece of work is written
 cargo fmt --all                                  # before each commit
 cargo xtask ci                                   # the gate, once before a version (see below)
 cargo app                                        # builds the desktop app: target/debug/glyphcraft
@@ -69,7 +69,9 @@ tools and Visual Studio's have one.
 
 ## Fast builds
 
-- Check and build with `-p <crate>`. A command without `-p` takes every crate, and with them `crates/ui`, the largest one.
+- Never build or test the whole workspace: it takes in `crates/ui`, the largest crate.
+- Development builds don't optimise our own crates, except those that calculate much and change seldom
+  (`Cargo.toml`). For an app that is quick in daily use: `CARGO_PROFILE_DEV_OPT_LEVEL=1 cargo app`, or `--release`.
 - Build with `cargo app`, `cargo cli` and `cargo engine-test` (`.cargo/config.toml`). All three name the same
   packages, so they share every compiled crate. `cargo build -p glyphcraft`, `cargo build -p glyphcraft-cli`
   and `cargo test -p glyphcraft-engine` each compile about 50 of our crates for themselves.
