@@ -13,8 +13,8 @@ use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, Value, gap, icons, json, pl
 use glyphcraft_widgets::blocks::segments;
 use glyphcraft_widgets::form;
 
+use crate::fold::fold;
 use crate::opened::Opened;
-use crate::report::fold;
 
 /// The choices of Range and the profile of the engine each one is.
 const RANGES: [(&str, &str); 4] = [("Drawing", "outlines"), ("Standard", "universal"), ("Strict", "strict"), ("Legibility in Cars", "legibility")];

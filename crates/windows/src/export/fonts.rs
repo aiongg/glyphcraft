@@ -1,0 +1,346 @@
+//! The page Fonts: the static fonts and the variable ones, each with its files, its formats and its options.
+
+use craft::theme::Variant;
+use craft::ui::buttons::Button;
+use craft::ui::contract::{Props as _, Show as _};
+use egui::{Align, Layout, Sense, Ui, UiBuilder, vec2};
+use glyphcraft_kit::controls::{Face, check, check_box, words, words_as};
+use glyphcraft_kit::{Cx, Look, Value, gap, icons, json, size};
+use glyphcraft_widgets::blocks::{OptionPicture, StyleRow, StyleRows, Tabs};
+use glyphcraft_widgets::code_place::show_exports;
+
+use super::Export;
+use super::problems::Checked;
+use super::styles::{Style, Variable};
+
+/// The list at the left, and the distance to what stands beside it.
+const LIST: f32 = 300.0;
+const BESIDE: f32 = 28.0;
+/// The columns of the formats, and the rows of the options with their pictures at the end.
+const COLUMN: f32 = 90.0;
+const OPTION: f32 = 32.0;
+const OPTIONS: f32 = 270.0;
+/// The name before the choice of the curves.
+const CURVES: f32 = 56.0;
+
+/// The name of a part with its box and how many fonts it has. Gives the new state of the box.
+fn heading(ui: &mut Ui, name: &str, count: usize, on: Option<bool>, end: impl FnOnce(&mut Ui)) -> Option<bool> {
+    let mut turned = None;
+    super::place::ends(ui, end, |ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        ui.add_space(gap::M);
+        if let Some(on) = on {
+            turned = check_box(ui, name, on);
+            ui.add_space(gap::S);
+        }
+        let look = Look::of(ui);
+        let bold = glyphcraft_kit::controls::font_as(ui, Face::Bold, size::WORDS);
+        let width = ui.painter().layout_no_wrap(name.to_owned(), bold, look.text).size().x.ceil() + 1.0;
+        let (rect, _) = ui.allocate_exact_size(vec2(width, size::CONTROL), Sense::hover());
+        words_as(ui, rect, name, Face::Bold, look.text);
+        ui.add_space(gap::S);
+        let (rect, _) = ui.allocate_exact_size(vec2(size::CODE, size::CONTROL), Sense::hover());
+        words(ui, rect, &count.to_string(), look.quiet);
+    });
+    ui.add_space(gap::S);
+    turned
+}
+
+fn columns(ui: &mut Ui, on: bool, left: impl FnOnce(&mut Ui), right: impl FnOnce(&mut Ui)) {
+    ui.horizontal_top(|ui| {
+        if !on {
+            ui.disable();
+        }
+        ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+        ui.allocate_ui_with_layout(vec2(LIST, 0.0), Layout::top_down(Align::Min), |ui| {
+            ui.set_width(LIST);
+            left(ui);
+        });
+        ui.add_space(BESIDE);
+        ui.allocate_ui_with_layout(vec2(ui.available_width(), 0.0), Layout::top_down(Align::Min), right);
+    });
+}
+
+/// A box of the formats: its name, and whether it can be ticked now.
+type Format<'a> = Option<(&'a str, &'a mut bool, bool)>;
+
+/// A row of formats behind the sign of what they are for.
+fn formats(ui: &mut Ui, icon: &str, row: [Format<'_>; 2]) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
+    let look = Look::of(ui);
+    icons::paint(ui.painter(), rect.left_center() + vec2(size::ICON / 2.0, 0.0), icon, size::ICON, look.quiet);
+    let mut left = rect.left() + size::ICON + gap::M + 2.0;
+    for (name, on, free) in row.into_iter().flatten() {
+        let place = rect.with_min_x(left).with_max_x(left + COLUMN);
+        let mut cell = ui.new_child(UiBuilder::new().max_rect(place).id_salt((icon, name)).layout(Layout::left_to_right(Align::Center)));
+        if free {
+            if let Some(now) = check(&mut cell, name, *on) {
+                *on = now;
+            }
+        } else {
+            cell.disable();
+            let _ = check(&mut cell, name, false);
+        }
+        left += COLUMN;
+    }
+    ui.add_space(gap::XS);
+}
+
+fn option(ui: &mut Ui, name: &str, on: &mut bool, picture: Option<OptionPicture>) {
+    let (rect, _) = ui.allocate_exact_size(vec2(OPTIONS.min(ui.available_width()), OPTION), Sense::hover());
+    let mut row = ui.new_child(UiBuilder::new().max_rect(rect).id_salt(name).layout(Layout::left_to_right(Align::Center)));
+    if let Some(now) = check(&mut row, name, *on) {
+        *on = now;
+    }
+    if let Some(picture) = picture {
+        let mut end = ui.new_child(UiBuilder::new().max_rect(rect).id_salt((name, "picture")).layout(Layout::right_to_left(Align::Center)));
+        picture.show(&mut end);
+    }
+}
+
+/// The options that are needed seldom, closed at first.
+fn more(ui: &mut Ui, open: &mut bool, options: impl FnOnce(&mut Ui)) {
+    let (rect, response) = ui.allocate_exact_size(vec2(OPTIONS.min(ui.available_width()), OPTION), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, *open, "More"));
+    let look = Look::of(ui);
+    let icon = if *open { "chevron-down" } else { "chevron-right" };
+    icons::paint(ui.painter(), rect.left_center() + vec2(size::ICON / 2.0, 0.0), icon, size::ICON, look.quiet);
+    words(ui, rect.with_min_x(rect.left() + size::ICON + gap::S), "More", look.text);
+    if response.clicked() {
+        *open = !*open;
+    }
+    if *open {
+        ui.horizontal_top(|ui| {
+            ui.add_space(size::ICON + gap::S);
+            ui.vertical(options);
+        });
+    }
+}
+
+impl Export {
+    /// Whether the static fonts take part: always where there is nothing else.
+    fn fixed(&self, variable: &[Variable]) -> bool {
+        self.choices.fixed || variable.is_empty()
+    }
+
+    fn ticked<'s>(&self, styles: &'s [Style]) -> Vec<&'s Style> {
+        styles.iter().filter(|one| one.name.is_empty() || !self.choices.left_out.contains(&one.name)).collect()
+    }
+
+    /// Whether the static fonts go into one file for each format.
+    pub(super) fn collects(&self, styles: &[Style], variable: &[Variable]) -> bool {
+        let [_, _, woff2, woff] = self.choices.formats;
+        let can = cfg!(not(target_arch = "wasm32")) && !woff2 && !woff && self.ticked(styles).len() > 1;
+        can && self.choices.collection && self.fixed(variable) && !self.install
+    }
+
+    /// The runs of the static fonts: one for each kind of curves, the files for the web with TrueType if that is made.
+    pub(super) fn static_runs(&self, styles: &[Style], variable: &[Variable]) -> Vec<Value> {
+        let ticked = self.ticked(styles);
+        if !self.fixed(variable) || ticked.is_empty() {
+            return Vec::new();
+        }
+        let [otf, ttf, woff2, woff] = self.choices.formats;
+        let (woff2, woff) = (woff2 && !self.install, woff && !self.install);
+        let web_with = if ttf || !otf { "truetype" } else { "cff" };
+        let mut runs = Vec::new();
+        for (on, outlines) in [(otf, "cff"), (ttf, "truetype")] {
+            let webbed = (woff2 || woff) && outlines == web_with;
+            if !on && !webbed {
+                continue;
+            }
+            let mut params = json!({
+                "outlines": outlines,
+                "containers": containers(on, webbed && woff2, webbed && woff),
+                "removeOverlap": self.choices.remove_overlap,
+                "autohint": self.choices.autohint,
+            });
+            if ticked.len() < styles.len() {
+                super::set(&mut params, "instances", json!(ticked.iter().map(|one| &one.name).collect::<Vec<_>>()));
+            }
+            self.shared(&mut params, self.choices.color);
+            runs.push(params);
+        }
+        runs
+    }
+
+    pub(super) fn variable_run(&self, variable: &[Variable]) -> Option<Value> {
+        let ticked: Vec<&str> = variable.iter().filter(|one| !self.choices.variable_out.contains(&one.name)).map(|one| one.name.as_str()).collect();
+        let [ttf, woff2, woff] = self.choices.variable_formats;
+        let (woff2, woff) = (woff2 && !self.install, woff && !self.install);
+        if !self.choices.variable || ticked.is_empty() || !(ttf || woff2 || woff) {
+            return None;
+        }
+        let mut params = json!({
+            "outlines": if self.choices.truetype { "truetype" } else { "cff2" },
+            "containers": containers(ttf, woff2, woff),
+            "autohint": self.choices.truetype && self.choices.variable_autohint,
+        });
+        if ticked.len() < variable.len() {
+            super::set(&mut params, "settings", json!(ticked));
+        }
+        self.shared(&mut params, self.choices.variable_color);
+        Some(params)
+    }
+
+    fn shared(&self, params: &mut Value, color: bool) {
+        if !self.without.is_empty() {
+            super::set(params, "removeGlyphs", json!(self.without));
+        }
+        if !color {
+            super::set(params, "color", json!(false));
+        }
+    }
+
+    /// How many files there will be, for the button: the fonts of the check, a collection in place of the single ones, and what is
+    /// made besides.
+    pub(super) fn count(&self, checked: &Checked, styles: &[Style], variable: &[Variable]) -> Option<usize> {
+        let ticks = |on: &[bool]| on.iter().filter(|on| **on).count();
+        // Until the check of what was chosen last is there: a file for each style and format.
+        let fonts = checked.files.unwrap_or_else(|| {
+            let [otf, ttf, woff2, woff] = self.choices.formats;
+            let web = !self.install;
+            let fixed = if self.fixed(variable) { self.ticked(styles).len() * ticks(&[otf, ttf, woff2 && web, woff && web]) } else { 0 };
+            let [plain, woff2, woff] = self.choices.variable_formats;
+            let kinds = ticks(&[plain, woff2 && web, woff && web]);
+            let files = variable.iter().filter(|one| !self.choices.variable_out.contains(&one.name)).count() * kinds;
+            fixed + if self.choices.variable { files } else { 0 }
+        });
+        if self.install {
+            return Some(fonts);
+        }
+        let fixed = !self.static_runs(styles, variable).is_empty();
+        let collects = self.collects(styles, variable);
+        let plain = self.choices.formats.iter().take(2).filter(|on| **on).count();
+        let fonts = if collects { fonts.saturating_sub(self.ticked(styles).len() * plain) + plain } else { fonts };
+        let page = (fixed && self.choices.web_page && !collects) || (self.choices.variable_web_page && self.variable_run(variable).is_some());
+        Some(fonts + usize::from(page) + usize::from(fixed && self.choices.name_list))
+    }
+
+    pub(super) fn fonts_page(&mut self, ui: &mut Ui, cx: &Cx<'_>, checked: &Checked, styles: &[Style], variable: &[Variable]) {
+        let several = !variable.is_empty();
+        let on = self.fixed(variable);
+        let edit = |ui: &mut Ui| {
+            if Button::new("Edit…").variant(Variant::GHOST).show(ui).clicked() {
+                show_exports(ui, cx);
+            }
+        };
+        if let Some(on) = heading(ui, "Static", styles.len(), several.then_some(on), edit) {
+            self.choices.fixed = on;
+        }
+        ui.push_id("static", |ui| self.fixed_part(ui, on, checked, styles));
+        if !several {
+            return;
+        }
+        ui.add_space(gap::L);
+        let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+        ui.painter().hline(line.x_range(), line.center().y, Look::of(ui).rule());
+        ui.add_space(gap::L);
+        let on = self.choices.variable;
+        if let Some(on) = heading(ui, "Variable", variable.len(), Some(on), |_| {}) {
+            self.choices.variable = on;
+        }
+        ui.push_id("variable", |ui| self.variable_part(ui, on, checked, styles, variable));
+    }
+
+    fn fixed_part(&mut self, ui: &mut Ui, on: bool, checked: &Checked, styles: &[Style]) {
+        let web = !self.install;
+        let together = self.ticked(styles).len() > 1 && !self.choices.formats[2] && !self.choices.formats[3];
+        let mut clicked = None;
+        let (words, choices, open) = (&self.words, &mut self.choices, &mut self.more[0]);
+        let rows: Vec<StyleRow<'_>> = styles
+            .iter()
+            .map(|one| StyleRow {
+                name: one.full.clone(),
+                word: words.word(&one.key),
+                on: (!one.name.is_empty()).then(|| !choices.left_out.contains(&one.name)),
+                ends: Vec::new(),
+            })
+            .collect();
+        columns(
+            ui,
+            on,
+            |ui| clicked = StyleRows::new("styles", &rows).show(ui),
+            |ui| {
+                let [otf, ttf, woff2, woff] = &mut choices.formats;
+                formats(ui, "screen", [Some(("OTF", otf, true)), Some(("TTF", ttf, true))]);
+                formats(ui, "language", [Some(("WOFF2", woff2, web)), Some(("WOFF", woff, web))]);
+                ui.add_space(gap::S);
+                option(ui, "Remove Overlap", &mut choices.remove_overlap, Some(OptionPicture::Overlap));
+                option(ui, "Autohint", &mut choices.autohint, Some(OptionPicture::Hint));
+                more(ui, open, |ui| {
+                    option(ui, "Web Page", &mut choices.web_page, None);
+                    option(ui, "List of Names and Codes", &mut choices.name_list, None);
+                    if together {
+                        option(ui, "Font Collection", &mut choices.collection, None);
+                    }
+                    if checked.color {
+                        option(ui, "Color", &mut choices.color, None);
+                    }
+                });
+            },
+        );
+        if let Some(one) = clicked.and_then(|at| styles.get(at))
+            && !self.choices.left_out.remove(&one.name)
+        {
+            self.choices.left_out.insert(one.name.clone());
+        }
+    }
+
+    fn variable_part(&mut self, ui: &mut Ui, on: bool, checked: &Checked, styles: &[Style], variable: &[Variable]) {
+        let web = !self.install;
+        let mut clicked = None;
+        let letters = self.words.letters(styles);
+        let (drawn, choices, open) = (&self.words, &mut self.choices, &mut self.more[1]);
+        let rows: Vec<StyleRow<'_>> = variable
+            .iter()
+            .map(|one| StyleRow {
+                name: one.stem.clone(),
+                word: drawn.word(&one.key),
+                on: (variable.len() > 1).then(|| !choices.variable_out.contains(&one.name)),
+                ends: Vec::new(),
+            })
+            .collect();
+        columns(
+            ui,
+            on,
+            |ui| clicked = StyleRows::new("variable fonts", &rows).seen(4).letters(&letters).show(ui),
+            |ui| {
+                let [ttf, woff2, woff] = &mut choices.variable_formats;
+                let plain = if choices.truetype { "TTF" } else { "OTF" };
+                formats(ui, "screen", [Some((plain, ttf, true)), None]);
+                formats(ui, "language", [Some(("WOFF2", woff2, web)), Some(("WOFF", woff, web))]);
+                ui.add_space(gap::S);
+                let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
+                let mut row = ui.new_child(UiBuilder::new().max_rect(rect).id_salt("curves").layout(Layout::left_to_right(Align::Center)));
+                {
+                    let ui = &mut row;
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    let (rect, _) = ui.allocate_exact_size(vec2(CURVES, size::CONTROL), Sense::hover());
+                    words(ui, rect, "Curves", Look::of(ui).text);
+                    if let Some(at) = Tabs::new("Curves", &["TrueType", "PostScript"], usize::from(!choices.truetype)).fitted().show(ui) {
+                        choices.truetype = at == 0;
+                    }
+                }
+                more(ui, open, |ui| {
+                    if choices.truetype {
+                        option(ui, "Autohint", &mut choices.variable_autohint, None);
+                    }
+                    option(ui, "Web Page", &mut choices.variable_web_page, None);
+                    if checked.color {
+                        option(ui, "Color", &mut choices.variable_color, None);
+                    }
+                });
+            },
+        );
+        if let Some(one) = clicked.and_then(|at| variable.get(at)).filter(|_| variable.len() > 1)
+            && !self.choices.variable_out.remove(&one.name)
+        {
+            self.choices.variable_out.insert(one.name.clone());
+        }
+    }
+}
+
+fn containers(plain: bool, woff2: bool, woff: bool) -> Vec<&'static str> {
+    [(plain, "plain"), (woff2, "woff2"), (woff, "woff")].into_iter().filter_map(|(on, name)| on.then_some(name)).collect()
+}

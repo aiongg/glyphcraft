@@ -68,6 +68,30 @@ pub fn take_master(ui: &Ui, font: u64) -> Option<String> {
     })
 }
 
+fn asked_exports() -> Id {
+    Id::unique("glyphcraft.exportsInFontInfo")
+}
+
+/// Opens Font Info on its page Exports.
+pub fn show_exports(ui: &Ui, cx: &Cx<'_>) {
+    if let Some(doc) = cx.doc() {
+        ui.data_mut(|data| data.insert_temp(asked_exports(), doc.id));
+        ui.ctx().request_repaint();
+    }
+    cx.open("22.1");
+}
+
+/// Whether the page Exports was asked for in the font `font`, once.
+pub fn take_exports(ui: &Ui, font: u64) -> bool {
+    ui.data_mut(|data| {
+        let here = data.get_temp::<u64>(asked_exports()) == Some(font);
+        if here {
+            data.remove_temp::<u64>(asked_exports());
+        }
+        here
+    })
+}
+
 /// Opens Font Info with the forms `letter` has for languages, where one for another language is added.
 pub fn show_languages(ui: &Ui, cx: &Cx<'_>, letter: &str) {
     if let Some(doc) = cx.doc() {

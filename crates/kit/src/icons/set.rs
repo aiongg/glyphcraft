@@ -182,6 +182,7 @@ icon_set![
     "save",
     "scale-down",
     "scale-up",
+    "screen",
     "script",
     "search",
     "segment-curve",
