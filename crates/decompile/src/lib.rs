@@ -301,8 +301,6 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
     let postscript = charstrings::Outlines::new(font, units_per_em, font.fvar().is_ok());
     let mut skipped_anchored = 0usize;
     let mut points = glyf.as_ref().map(|(glyf, loca)| composite::Points::new(glyf, loca));
-    // Matched points move with the outlines, so in a variable font no one offset fits every master.
-    let match_points = font.fvar().is_err();
     let mut glyphs = Vec::with_capacity(glyph_names.len());
     for (gid, name) in (0..count).zip(&glyph_names) {
         let id = GlyphId::new(gid);
@@ -325,10 +323,7 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
                     }
                 }
                 Some(skrifa::raw::tables::loca::LocaGlyph::Glyph(RawGlyph::Composite(c))) => {
-                    let offsets = match &mut points {
-                        Some(points) if match_points => points.offsets(&c),
-                        _ => c.components().map(|comp| composite::offset(&comp)).collect(),
-                    };
+                    let offsets = points.as_mut().and_then(|points| points.offsets(id, &c)).unwrap_or_default();
                     for (comp, at) in c.components().zip(offsets) {
                         let Some((x, y)) = at else {
                             skipped_anchored += 1;
@@ -368,8 +363,7 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
         glyphs.push(Arc::new(g));
     }
     if skipped_anchored > 0 {
-        let why = if match_points { "whose points cannot be found" } else { "which vary with the outlines" };
-        warnings.push(format!("components placed by point matching, {why}, were left out ({skipped_anchored})"));
+        warnings.push(format!("components placed by point matching, whose points cannot be found, were left out ({skipped_anchored})"));
     }
 
     let family_name = english(font, &[StringId::TYPOGRAPHIC_FAMILY_NAME, StringId::FAMILY_NAME]).map(|s| clean_name(&s)).unwrap_or_default();
