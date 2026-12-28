@@ -50,7 +50,7 @@ use std::fmt;
 use glyphcraft_geom::contour_match::{MAX_MATCHED_CONTOURS, Moments, better_order, contour, min_cost_matching, outline_moments};
 use glyphcraft_geom::variation::VariationModel;
 use glyphcraft_model::attach::{fitted_glyph, hint_origin, used_glyph};
-use glyphcraft_model::{Font, Glyph, Layer, Node, Shape, SourceFormat};
+use glyphcraft_model::{Font, Glyph, Layer, Node, NodeKind, Path, Shape, SourceFormat};
 
 use crate::designspace::{Designspace, variable_settings};
 use crate::labels::layer_title;
@@ -454,19 +454,35 @@ fn anchors_difference(a: &Layer, b: &Layer) -> Option<MismatchKind> {
     lone.map(|x| MismatchKind::AnchorName { name: x.name.clone() })
 }
 
+/// One way in which two paths at the same place of two layers differ, so that they do not interpolate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PathDifference {
+    /// Different numbers of nodes.
+    NodeCount { a: usize, b: usize },
+    /// Another kind of node at the same place from the start node on; `node` is its index in the first path.
+    NodeKind { node: usize, a: NodeKind, b: NodeKind },
+    /// One is open and the other closed; `a` is whether the first is closed.
+    Closed { a: bool },
+}
+
+/// Every difference between two paths at the same place of two layers, none when they interpolate. Nodes are compared
+/// from the start nodes on, wherever the lists have them, and only when both paths have the same number of them.
+pub fn path_differences<'a>(p: &'a Path, q: &'a Path) -> impl Iterator<Item = PathDifference> + 'a {
+    let (a, b) = (p.nodes.len(), q.nodes.len());
+    let kinds = (a == b).then(|| p.indices_from_start().zip(p.from_start().zip(q.from_start()))).into_iter().flatten();
+    let kinds = kinds.filter(|(_, (m, n))| m.kind != n.kind).map(|(node, (m, n))| PathDifference::NodeKind { node, a: m.kind, b: n.kind });
+    let count = (a != b).then_some(PathDifference::NodeCount { a, b });
+    count.into_iter().chain(kinds).chain((p.closed != q.closed).then_some(PathDifference::Closed { a: p.closed }))
+}
+
 /// The difference between the shapes at outline index `shape` of two layers.
 fn shape_difference(shape: usize, x: &Shape, y: &Shape) -> Option<MismatchKind> {
     match (x, y) {
-        (Shape::Path(p), Shape::Path(q)) => {
-            if p.nodes.len() != q.nodes.len() {
-                return Some(MismatchKind::NodeCount { shape, a: p.nodes.len(), b: q.nodes.len() });
-            }
-            let mut nodes = p.indices_from_start().zip(p.from_start().zip(q.from_start()));
-            if let Some((node, _)) = nodes.find(|(_, (m, n))| m.kind != n.kind) {
-                return Some(MismatchKind::SegmentType { shape, node });
-            }
-            (p.closed != q.closed).then_some(MismatchKind::SegmentType { shape, node: 0 })
-        }
+        (Shape::Path(p), Shape::Path(q)) => path_differences(p, q).next().map(|d| match d {
+            PathDifference::NodeCount { a, b } => MismatchKind::NodeCount { shape, a, b },
+            PathDifference::NodeKind { node, .. } => MismatchKind::SegmentType { shape, node },
+            PathDifference::Closed { .. } => MismatchKind::SegmentType { shape, node: 0 },
+        }),
         (Shape::Component(c), Shape::Component(d)) => {
             (c.glyph != d.glyph).then(|| MismatchKind::ComponentGlyph { shape, a: c.glyph.clone(), b: d.glyph.clone() })
         }

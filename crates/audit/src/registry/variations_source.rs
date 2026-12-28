@@ -95,7 +95,7 @@ pub(super) const CHECKS: &[CheckSpec] = &[
     CheckSpec {
         id: "check.variations.nodeTypeMismatch",
         label: "Node type differs between masters",
-        description: "Matching paths have as many nodes, but a node is a line, curve or off-curve node in one master and another kind in the other.",
+        description: "Matching paths have as many nodes, but a node is a line, curve or off-curve node in one master and another kind in the other, or a path is open in one master and closed in the other.",
         fix: FIX_MATCH,
         codes: &["node-type"],
         run: Runner::Source(compat::node_type),
