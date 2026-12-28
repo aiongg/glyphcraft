@@ -176,6 +176,11 @@ impl OwnLayer {
         }
     }
 
+    /// Whether the model's layer `name` has another name in the UFO.
+    pub(crate) fn exchanges(&self, name: &str) -> bool {
+        self.names.iter().any(|(_, m)| m == name)
+    }
+
     /// The directory that has the place of `dir`: the named layer's and `glyphs` trade places, either way.
     pub(crate) fn dir<'a>(&'a self, dir: &'a str) -> &'a str {
         if dir == DEFAULT_DIR {

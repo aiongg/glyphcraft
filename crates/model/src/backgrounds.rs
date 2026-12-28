@@ -9,7 +9,7 @@
 
 use glyphcraft_plist::{Str, Value};
 
-use crate::{Glyph, Layer};
+use crate::{Glyph, Layer, UserData};
 
 /// The layer is a background.
 pub const DRAWING_LAYER: &str = "com.glyphcraft.drawingLayer";
@@ -25,10 +25,22 @@ pub const SHAPE_NAME: &str = "com.glyphcraft.shapeName";
 /// When a version was kept, written as the last change of a glyph is.
 pub const KEPT: &str = "com.glyphcraft.kept";
 
+/// Whether the user data of a layer has [`DRAWING_LAYER`] as [`Layer::is_marked_background`] describes it.
+pub fn is_marked(data: &UserData) -> bool {
+    let value = data.get(DRAWING_LAYER);
+    value.is_some_and(|v| v.as_bool() == Some(true) || v.as_num().is_some_and(|n| n.as_f64() == 1.0))
+}
+
 impl Layer {
     /// Whether the layer is a background and not a drawing of the glyph or a version.
     pub fn is_background_layer(&self) -> bool {
-        self.is_backup_layer() && self.info.user_data.get(DRAWING_LAYER).is_some()
+        self.is_backup_layer() && self.is_marked_background()
+    }
+
+    /// Whether the user data says that the layer is a background: true, or 1, which is how a `.glyphs` file writes it. Any
+    /// other value says nothing. On a layer with special attributes the mark has no effect.
+    pub fn is_marked_background(&self) -> bool {
+        is_marked(&self.info.user_data)
     }
 
     /// Whether the layer is a background of all masters.

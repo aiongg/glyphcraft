@@ -7,6 +7,8 @@
 //! coordinates with the master's value for an axis the coordinates leave out, named
 //! `<master source> <layer>`, after its master's source, sorted by location).
 
+use std::collections::HashMap;
+
 use glyphcraft_model::{Family, Font, Layer};
 use glyphcraft_plist::xml::{Element, Node as XNode};
 
@@ -43,13 +45,14 @@ fn location(font: &Font, l: &Layer) -> Vec<f64> {
 }
 
 /// The sparse sources of `font`, master by master in the masters' order, each master's sorted by
-/// location.
-pub(crate) fn braces(font: &Font) -> Vec<Brace> {
+/// location. `given` are the layers' names in the UFOs: a layer that has another than the one that says
+/// where it is, such as the second at one place in a glyph, is in no source.
+pub(crate) fn braces(font: &Font, given: &HashMap<*const Layer, String>) -> Vec<Brace> {
     // (UFO layer, location) → the masters with such a layer, in order of first appearance.
     let mut keys: Vec<(String, Vec<f64>, Vec<&str>)> = Vec::new();
     for g in font.glyphs.iter() {
         for l in g.layers.iter().filter(|l| comes_back(font, l)) {
-            let Some(name) = ufo::ufo_layer_name(font, l) else { continue };
+            let Some(name) = ufo::ufo_layer_name(font, l).filter(|n| given.get(&std::ptr::from_ref(l)) == Some(n)) else { continue };
             let loc = location(font, l);
             match keys.iter_mut().find(|(n, p, _)| *n == name && *p == loc) {
                 Some((_, _, masters)) => {

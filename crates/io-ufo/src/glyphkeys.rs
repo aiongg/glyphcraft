@@ -707,7 +707,9 @@ impl<'a> LayerOrders<'a> {
             let (name, unnumbered) = if master {
                 (own.map(|o| o.default_layer.clone()).unwrap_or_default(), 0)
             } else {
-                let Some(name) = crate::ufo::ufo_layer_name(font, l) else { continue };
+                // The one the layer goes to, where that is not its own.
+                let given = crate::ownkeys::name_in_file(l).map(str::to_string);
+                let Some(name) = crate::ufo::ufo_layer_name(font, l).map(|own| given.unwrap_or(own)) else { continue };
                 (name, i64::MAX - 1)
             };
             let number = own.and_then(|o| o.numbers.get(name.as_str())).and_then(|n| n.get(g.name.as_str())).copied();

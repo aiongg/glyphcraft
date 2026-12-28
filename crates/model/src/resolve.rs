@@ -319,7 +319,7 @@ impl Font {
 
     /// The master whose UFO `master` of a designspace is in: another one for a source that is a layer of
     /// that one's UFO, else `master`.
-    fn ufo_master<'a>(&'a self, master: &'a Master) -> &'a Master {
+    pub fn ufo_master<'a>(&'a self, master: &'a Master) -> &'a Master {
         let stated = |m: &'a Master, key: &str| m.extra.get(crate::Family::Designspace, key).and_then(glyphcraft_plist::Value::as_str);
         let Some(file) = stated(master, "filename").filter(|_| stated(master, "layer").is_some()) else { return master };
         // `./A.ufo` is `A.ufo`; the same spelling comes first, as in the designspace reader.

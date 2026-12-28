@@ -1999,6 +1999,9 @@ pub(crate) struct Target<'a> {
     /// Masters stored as a layer of this UFO (a designspace source with a `layer`), with the
     /// layer's name.
     pub layer_masters: Vec<(&'a Master, String)>,
+    /// The names of the layers that sources of the document have in the UFO `master` shares with them, also where
+    /// `master` gets a UFO of its own and `layer_masters` is empty.
+    pub source_layers: Vec<String>,
     /// The prefix of this UFO's files in [`Font::files`] (`""` for a single UFO).
     pub prefix: String,
     /// A source of a designspace, whose document holds the font's user data, axis maps and
@@ -2202,8 +2205,7 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
                 .collect()
         })
         .unwrap_or_default();
-    // A new UFO's default layer has the name its master's layer lib keeps, as glyphsLib names it.
-    let default_name = kept_layers.iter().find(|(_, d)| d == DEFAULT_DIR).map_or_else(|| glyphkeys::default_layer_name(master), |(n, _)| n.clone());
+    let default_name = default_name_of(master);
     // Which UFO layers the glyphs use, in the kept order, then in order of appearance.
     let plan = layer_plan(font, target);
     let marks = glyphcraft_model::mark_widths::MarkWidths::of(font);
@@ -3314,9 +3316,13 @@ pub(crate) fn in_color_list(font: &Font, l: &Layer) -> bool {
     crate::colorkeys::listed(font, l).is_some() || crate::colorglyphs::expands(l)
 }
 
-/// The UFO layer each layer of `master` other than its master layers goes to in its UFO.
-pub(crate) fn layer_names(font: &Font, master: &Master) -> Vec<(*const Layer, String)> {
-    let target = Target { master, default: master, layer_masters: Vec::new(), prefix: String::new(), designspace: false };
+/// The UFO layer each layer of `master` other than its master layers goes to in its UFO, of which
+/// `layer_masters` are layers ([`Target::layer_masters`]).
+pub(crate) fn layer_names<'a>(font: &'a Font, master: &'a Master, layer_masters: Vec<(&'a Master, String)>) -> Vec<(*const Layer, String)> {
+    // Colour layers in the list are measured once for the whole walk.
+    let _boxes = crate::colorkeys::Scope::enter();
+    let source_layers = layer_masters.iter().map(|(_, name)| name.clone()).collect();
+    let target = Target { master, default: master, layer_masters, source_layers, prefix: String::new(), designspace: false };
     let mut out = Vec::new();
     for (name, items) in layer_plan(font, &target) {
         for (_, part) in items {
@@ -3471,66 +3477,161 @@ impl<'a> Part<'a> {
 /// UFO layers by name, each with what the glyphs put into it.
 type Plan<'a> = Vec<(String, Vec<(&'a Glyph, Part<'a>)>)>;
 
+/// The name of the default layer of `m`'s UFO: the kept one. In a new UFO it is the one its master's
+/// layer lib keeps, as glyphsLib names it.
+fn default_name_of(m: &Master) -> String {
+    let kept = ufo_get(&m.extra, LAYERCONTENTS).map(crate::ownlayer::pairs).unwrap_or_default();
+    kept.into_iter().find(|(_, d)| *d == DEFAULT_DIR).map_or_else(|| glyphkeys::default_layer_name(m), |(n, _)| n.to_string())
+}
+
+/// The names of the layers in one UFO, as [`layer_plan`] gives them out. A name that a reader takes for
+/// something goes only to the layer that is it: the default layer's, a source's, an intermediate layer's,
+/// `public.background` and `<layer>.background`. Another layer that is called so gets `<name> #<n>`, and
+/// [`crate::ownkeys`] keeps what it is called.
+struct LayerNaming {
+    /// The names of the default layer and of the layers that sources name.
+    sources: HashSet<String>,
+    /// Those of the intermediate layers, which a designspace has sources for.
+    braces: HashSet<String>,
+    /// How the names in the files differ from the model's.
+    own: Option<OwnLayer>,
+    /// Every name given.
+    given: HashSet<String>,
+    /// The number to try next for a name that a glyph has several layers of.
+    next: HashMap<String, usize>,
+}
+
+/// What a glyph has in a UFO when one of its layers gets a name.
+struct InGlyph {
+    /// Whether it is in the UFO's default layer.
+    has_master: bool,
+    /// The names of the UFO layers it is in.
+    names: HashSet<String>,
+}
+
+impl LayerNaming {
+    fn new(font: &Font, target: &Target<'_>) -> Self {
+        let mut sources: HashSet<String> = target.source_layers.iter().cloned().collect();
+        sources.extend([DEFAULT_LAYER.to_string(), default_name_of(target.master)]);
+        let layers = font.glyphs.iter().flat_map(|g| g.layers.iter()).filter(|l| l.master == target.master.id && !l.is_master_layer());
+        let braces = layers.filter(|l| crate::designspace::intermediate_comes_back(font, l)).filter_map(|l| ufo_layer_name(font, l)).collect();
+        Self { sources, braces, own: OwnLayer::of(target.master).filter(OwnLayer::trades), given: HashSet::new(), next: HashMap::new() }
+    }
+
+    /// Whether a reader would take the UFO layer `name` for something that the layer `l` of the glyph isn't.
+    fn means_another(&self, l: &Layer, name: &str, is_brace: bool, of: &InGlyph) -> bool {
+        let background = format!("{name}{BACKGROUND_SUFFIX}");
+        let exchanged = |own: &OwnLayer| own.model_name(&own.file_name(name)) != name || l.is_background_layer() && own.exchanges(name);
+        self.sources.contains(name)
+            || !is_brace && self.braces.contains(name)
+            || self.own.as_ref().is_some_and(exchanged)
+            || name == BACKGROUND && of.has_master
+            || name.strip_suffix(BACKGROUND_SUFFIX).is_some_and(|of_layer| of.names.contains(of_layer))
+            // The layer's own background needs the name beside it, and another layer there would be read as one.
+            || background != BACKGROUND && of.names.contains(&background)
+            || l.info.background.is_some()
+                && (background == BACKGROUND || self.sources.contains(&background) || self.braces.contains(&background))
+    }
+
+    /// The name for the layer `l`, called `natural`, of a glyph. Names of several layers of one glyph are numbered
+    /// through the whole UFO, as in glyphsLib's `to_ufo_layer`.
+    fn give(&mut self, l: &Layer, natural: String, is_brace: bool, of: &mut InGlyph) -> String {
+        let doubled = of.names.contains(&natural);
+        let mut name = natural.clone();
+        if doubled || self.means_another(l, &natural, is_brace, of) {
+            let mut n = if doubled { self.next.get(&natural).copied().unwrap_or(1) } else { 1 };
+            loop {
+                name = format!("{natural} #{n}");
+                n = n.saturating_add(1);
+                let free = !of.names.contains(&name) && !(doubled && self.given.contains(&name));
+                if free && !self.means_another(l, &name, false, of) {
+                    break;
+                }
+            }
+            if doubled {
+                self.next.insert(natural, n);
+            }
+        }
+        of.names.insert(name.clone());
+        if l.info.background.is_some() {
+            of.names.insert(format!("{name}{BACKGROUND_SUFFIX}"));
+        }
+        self.given.insert(name.clone());
+        name
+    }
+}
+
 /// The UFO layers of `target`'s UFO other than the default one, in the order glyphsLib makes
 /// them (`to_ufo_layers`): first the master layers' backgrounds (`public.background`) and the
 /// layer masters' layers, then the other layers of the master glyph by glyph, each followed by
-/// its background (`<UFO layer>.background`). A glyph that already has a layer of that name
-/// gets the next free `<name> #<n>`, as in glyphsLib's `to_ufo_layer`.
+/// its background (`<UFO layer>.background`). [`LayerNaming`] names them.
 fn layer_plan<'a>(font: &'a Font, target: &Target<'a>) -> Plan<'a> {
     let mut plan: Plan<'a> = Vec::new();
+    let mut places: HashMap<String, usize> = HashMap::new();
+    let mut put = |name: String, g: &'a Glyph, part: Part<'a>| match places.get(&name).and_then(|at| plan.get_mut(*at)) {
+        Some((_, items)) => items.push((g, part)),
+        None => {
+            places.insert(name.clone(), plan.len());
+            plan.push((name, vec![(g, part)]));
+        }
+    };
     let master = target.master;
+    let mut naming = LayerNaming::new(font, target);
+    let mut in_glyphs: Vec<InGlyph> = Vec::with_capacity(font.glyphs.len());
     for g in font.glyphs.iter() {
-        if let Some(l) = g.layer(&master.id)
+        let mut names: HashSet<String> = HashSet::new();
+        // No drawing is left out where two of the glyph's have one name.
+        let mut add = |name: String, part: Part<'a>| {
+            let name = crate::ownlayer::first_free(&name, |n| !names.contains(n));
+            names.insert(name.clone());
+            put(name, g, part);
+        };
+        let held = g.layer(&master.id);
+        if let Some(l) = held
             && let Some(b) = l.info.background.as_ref()
         {
             // A glyph made of an alternate layer has that layer's background UFO layer.
-            let name = l.extra.get(Family::Designspace, BACKGROUND_LAYER).and_then(Value::as_str).unwrap_or(BACKGROUND);
-            plan_add(&mut plan, name.to_string(), g, Part::Background(b, l.width), false);
+            let own = l.extra.get(Family::Designspace, BACKGROUND_LAYER).and_then(Value::as_str);
+            let name = own.filter(|n| !naming.sources.contains(*n) && !naming.braces.contains(*n)).unwrap_or(BACKGROUND);
+            add(name.to_string(), Part::Background(b, l.width));
         }
         for (m, name) in &target.layer_masters {
             if let Some(l) = g.layers.iter().find(|l| l.id == m.id && l.master == m.id) {
-                plan_add(&mut plan, name.clone(), g, Part::Layer(l), false);
+                add(name.clone(), Part::Layer(l));
                 if let Some(b) = &l.info.background {
-                    plan_add(&mut plan, format!("{name}{BACKGROUND_SUFFIX}"), g, Part::Background(b, l.width), false);
+                    add(format!("{name}{BACKGROUND_SUFFIX}"), Part::Background(b, l.width));
                 }
             }
         }
+        in_glyphs.push(InGlyph { has_master: held.is_some(), names });
     }
-    for g in font.glyphs.iter() {
+    for (g, of) in font.glyphs.iter().zip(&mut in_glyphs) {
+        let mut waiting: Vec<(&'a Layer, String, u8)> = Vec::new();
         for l in g.layers.iter().filter(|l| l.master == master.id && !l.is_master_layer()) {
             let Some(name) = ufo_layer_name(font, l) else { continue };
-            let Some(given) = plan_add(&mut plan, name, g, Part::Layer(l), true) else { continue };
+            // First the layers whose names say what they are, last those that are called like a background.
+            let is_brace = crate::designspace::intermediate_comes_back(font, l);
+            let turn = if is_brace || l.info.attrs.color_palette.is_some() { 0 } else { 1 + u8::from(name.ends_with(BACKGROUND_SUFFIX)) };
+            waiting.push((l, name, turn));
+        }
+        let mut names: Vec<(usize, String)> = Vec::with_capacity(waiting.len());
+        for now in 0..=2 {
+            for (i, (l, name, _)) in waiting.iter().enumerate().filter(|(_, (_, _, turn))| *turn == now) {
+                let is_brace = crate::designspace::intermediate_comes_back(font, l);
+                names.push((i, naming.give(l, name.clone(), is_brace, of)));
+            }
+        }
+        names.sort_unstable_by_key(|(i, _)| *i);
+        for ((l, _, _), (_, name)) in waiting.into_iter().zip(names) {
             if let Some(b) = &l.info.background {
-                plan_add(&mut plan, format!("{given}{BACKGROUND_SUFFIX}"), g, Part::Background(b, l.width), false);
+                put(name.clone(), g, Part::Layer(l));
+                put(format!("{name}{BACKGROUND_SUFFIX}"), g, Part::Background(b, l.width));
+            } else {
+                put(name, g, Part::Layer(l));
             }
         }
     }
     plan
-}
-
-/// Adds a glyph's part to the UFO layer `name`, or, when the glyph already has one there, to the
-/// next free `<name> #<n>` (`dedupe`) or nowhere. With `dedupe`, `public.default` counts as taken. The name it went to.
-fn plan_add<'a>(plan: &mut Plan<'a>, name: String, g: &'a Glyph, part: Part<'a>, dedupe: bool) -> Option<String> {
-    let has = |plan: &Plan<'a>, n: &str| plan.iter().any(|(p, items)| p == n && items.iter().any(|(h, _)| std::ptr::eq(*h, g)));
-    let mut name = name;
-    // A reader leaves out a layer that has the default layer's name and isn't it.
-    let reserved = dedupe && name == DEFAULT_LAYER;
-    if reserved || has(plan, &name) {
-        if !dedupe {
-            return None;
-        }
-        let base = name.clone();
-        let mut n = 1;
-        while name == DEFAULT_LAYER || plan.iter().any(|(p, _)| *p == name) {
-            name = format!("{base} #{n}");
-            n += 1;
-        }
-    }
-    match plan.iter_mut().find(|(p, _)| *p == name) {
-        Some((_, items)) => items.push((g, part)),
-        None => plan.push((name.clone(), vec![(g, part)])),
-    }
-    Some(name)
 }
 
 /// The UFO layer glyphsLib writes a layer other than a master layer to (`to_ufo_layer`): a
@@ -3599,6 +3700,33 @@ pub(crate) fn braced_coordinates(name: &str) -> Option<Vec<f64>> {
     (v.len() <= glyphcraft_model::MAX_AXIS_VALUES).then_some(v)
 }
 
+/// `font` with the backgrounds of all masters that are tied to a layer of another source's UFO, which holds none of its
+/// own, tied to the master of that UFO: a designspace keeps them there. `None` when it has none.
+pub(crate) fn with_shared_backgrounds_held(font: &Font) -> Option<Font> {
+    let holders: HashMap<&str, &str> = font
+        .masters
+        .iter()
+        .filter(|m| m.extra.get(Family::Designspace, "layer").is_some())
+        .map(|m| (m.id.as_str(), font.ufo_master(m).id.as_str()))
+        .filter(|(m, holder)| m != holder)
+        .collect();
+    let moves = |l: &Layer| l.is_for_all_masters() && holders.contains_key(l.master.as_str());
+    let found: Vec<usize> = font.glyphs.iter().enumerate().filter(|(_, g)| g.layers.iter().any(moves)).map(|(i, _)| i).collect();
+    if holders.is_empty() || found.is_empty() {
+        return None;
+    }
+    let mut out = font.clone();
+    for i in found {
+        let Some(mut g) = out.glyphs.get_mut_at(i) else { continue };
+        for l in g.layers.iter_mut().filter(|l| moves(l)) {
+            if let Some(holder) = holders.get(l.master.as_str()) {
+                l.master = (*holder).to_string();
+            }
+        }
+    }
+    Some(out)
+}
+
 /// How many layers other than master layers the files cannot hold: the other layers of masters
 /// stored as a layer of another source's UFO.
 pub fn layers_left_out(font: &Font, designspace: bool) -> usize {
@@ -3607,6 +3735,8 @@ pub fn layers_left_out(font: &Font, designspace: bool) -> usize {
 
 /// [`layers_left_out`] by glyph, in font order: each glyph that loses layers and how many.
 pub fn layers_left_out_by_glyph(font: &Font, designspace: bool) -> Vec<(String, usize)> {
+    let held = if designspace { with_shared_backgrounds_held(font) } else { None };
+    let font = held.as_ref().unwrap_or(font);
     let expanded = crate::colorglyphs::expand(font);
     let font = expanded.as_ref().unwrap_or(font);
     // Colour layers in the list are measured once for the whole walk.
@@ -4058,7 +4188,7 @@ pub fn write_one(font: &Font, master_id: &str) -> Result<Files> {
     let prefix = designspace_file(font, master).map(|f| format!("{f}/")).unwrap_or_default();
     let font = &ownkeys::stow(font, Doc::Part(master_id));
     let master = font.master(master_id)?;
-    write_master(font, &Target { master, default: master, layer_masters: Vec::new(), prefix, designspace: false })
+    write_master(font, &Target { master, default: master, layer_masters: Vec::new(), source_layers: Vec::new(), prefix, designspace: false })
 }
 
 /// [`write_one`] for a UFO that is built from a source, as an instance's is, rather than kept as one:
@@ -4068,7 +4198,7 @@ pub fn write_built(font: &Font, master_id: &str) -> Result<Files> {
     let prefix = designspace_file(font, font.master(master_id)?).map(|f| format!("{f}/")).unwrap_or_default();
     let font = &ownkeys::with_merged_kerning(font, master_id);
     let master = font.master(master_id)?;
-    write_master(font, &Target { master, default: master, layer_masters: Vec::new(), prefix, designspace: false })
+    write_master(font, &Target { master, default: master, layer_masters: Vec::new(), source_layers: Vec::new(), prefix, designspace: false })
 }
 
 /// Writes a document as a single UFO; it must have exactly one master.
@@ -4086,7 +4216,10 @@ pub fn write(font: &Font) -> Result<Files> {
 /// are written as they are. For a document of one master.
 pub(crate) fn write_plain(font: &Font) -> Result<Files> {
     let [master] = font.masters.as_slice() else { return Err(UfoError::Unsupported("a document without exactly one master".into())) };
-    write_master(font, &Target { master, default: master, layer_masters: Vec::new(), prefix: String::new(), designspace: false })
+    write_master(
+        font,
+        &Target { master, default: master, layer_masters: Vec::new(), source_layers: Vec::new(), prefix: String::new(), designspace: false },
+    )
 }
 
 #[cfg(test)]
