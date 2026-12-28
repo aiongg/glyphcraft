@@ -16,6 +16,8 @@ use glyphcraft_kit::{PartDef, RowDef};
 /// What stands in the questions about files that the shell asks by itself.
 pub use files::asked::asked;
 
+/// The content of the question about a file with several fonts (23.5.4).
+pub use files::fonts::in_file as fonts_in_file;
 /// Reads the last filter and the steps kept under a name when the app starts.
 pub use shapes::filter::from_settings as filters_from_settings;
 

@@ -403,7 +403,7 @@ rows = [
   { label = "Zoom", key = "Pinch, or ⌥ with the wheel", at = "page", serves = ["12.1.5"] },
   { label = "Closer", key = "Click with the Zoom tool", at = "page", serves = ["12.1.5"], note = "⌥: further away; or drag a frame" },
   { label = "Sideways", key = "⇧ with the wheel", at = "page", serves = ["12.1.5"] },
-  { label = "Move a line", key = "Drag its blue edge", at = "page", serves = ["11.9"], note = "onto another tab" },
+  { label = "Move a line", key = "Drag its left edge", at = "page", serves = ["11.9"], note = "onto another tab" },
   { heading = "Mouse: the Glyphs view", serves = ["10.1.1"] },
   { label = "Zoom", key = "Pinch, or ⌘ with the wheel", at = "glyphs", serves = ["10.1.1", "12.1.5"], note = "the glyph under the pointer keeps its height" },
   { heading = "Files dragged in", serves = ["1.5.1", "14.1.7"] },

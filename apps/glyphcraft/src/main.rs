@@ -1,6 +1,7 @@
 //! GlyphCraft, the desktop app: starts the window with everything that stands in it (`registry.rs`).
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod app_icon;
 mod registry;
 
 use std::process::ExitCode;
@@ -28,6 +29,7 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    let options = Options { icon: Some(app_icon::viewport_icon(std::env::current_exe().ok().as_deref())), ..options };
     match glyphcraft_shell::run(options, registry::registry()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {

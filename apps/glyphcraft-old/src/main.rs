@@ -21,6 +21,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 #[cfg(not(target_arch = "wasm32"))]
+#[path = "../../glyphcraft/src/app_icon.rs"]
 mod app_icon;
 #[cfg(not(target_arch = "wasm32"))]
 mod clipboard;

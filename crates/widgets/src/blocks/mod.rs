@@ -19,12 +19,14 @@ pub mod metric_rows;
 pub mod name_grid;
 pub mod pair_rows;
 pub mod pick_list;
+pub mod sample;
 mod side_mark;
 pub mod sides;
 pub mod signed_rows;
 pub mod step_list;
 pub mod tabs;
 pub mod text_preview;
+pub mod then_now;
 pub mod tick_count;
 pub mod value_table;
 
@@ -45,11 +47,13 @@ pub use metric_rows::{MetricRow, MetricRows};
 pub use name_grid::{NameGrid, Named};
 pub use pair_rows::{Kern, PairRow, PairRows, Side, Turned};
 pub use pick_list::{Count, Entry, Fill, PickList, Rows};
+pub use sample::{Sample, sample};
 pub use sides::sides;
 pub use signed_rows::{Has, SignedRow, signed_rows, signed_rows_told};
 pub use step_list::{Listed, StepList, step_choices};
 pub use tabs::Tabs;
 pub use text_preview::{Letter, Stand, TextPreview};
+pub use then_now::{ThenNow, then_now};
 pub use tick_count::TickCount;
 pub use value_table::{ValueRow, ValueTable, Valued};
 

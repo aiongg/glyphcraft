@@ -693,9 +693,10 @@ how = "After opening a finished font or a file of another app. Again with *File 
 when = "v1"
 ref = "Glyphs"
 serves = ["14.1.2"]
-buttons = "*Use the Usual Names* (only for a finished font), **OK**"
+buttons = "**Close**"
 rows = [
   { label = "Missing", serves = ["14.1.2"], note = "a list" },
+  { label = "Rename Glyphs", serves = ["14.1.2"], note = "gives a finished font’s glyphs their usual names" },
 ]
 
 [[group.f]]
@@ -733,10 +734,10 @@ how = "*File › Browse Versions…*"
 when = "v1"
 ref = "ours"
 serves = ["14.1.4"]
-buttons = "*Cancel*, **Go Back to This Version**"
+buttons = "*Cancel*, **Restore**"
 rows = [
-  { label = "Versions", serves = ["14.1.4"], note = "date and time" },
-  { label = "Glyphs", serves = ["14.1.4"], note = "how they looked" },
+  { label = "Versions", serves = ["14.1.4"], note = "by day: time and how many glyphs differ" },
+  { label = "Glyphs", serves = ["14.1.4"], note = "those that differ, as they were and as they are" },
 ]
 
 [[group.f]]
@@ -773,7 +774,7 @@ buttons = "*Cancel*, **Import**"
 rows = [
   { label = "What", serves = ["14.1.8"], note = "*Spacing*, *Kerning*, *Groups*" },
   { label = "Spacing from", serves = ["14.1.8"], note = "*Left and Width*, *Right and Width*, *Both Sides*, *Width, Centered*" },
-  { label = "Selected Glyphs", serves = ["14.1.8"], note = "only these" },
+  { label = "Glyphs", serves = ["14.1.8"], note = "*All* or *Selection*" },
 ]
 
 [[group.f]]
