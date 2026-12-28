@@ -15,12 +15,12 @@ use super::{Drawn, Paper};
 
 /// A row, and a line of the letters under an open one.
 const ROW: f32 = 58.0;
-const LINE: f32 = 35.0;
+const LINE: f32 = 38.0;
 /// The line of the heading.
 const HEADING: f32 = 25.0;
 /// The em of the laid letters and of those one by one.
 const LARGE: f32 = 46.0;
-const SMALL: f32 = 34.0;
+const SMALL: f32 = 32.0;
 /// Where the letters stand in a row, from its top.
 const FOOT: f32 = 0.7;
 /// From the left edge: ›, the name, the room of the laid letters and the first letter one by one.

@@ -1,8 +1,10 @@
 //! What the two lists show: the rows with their letters and pairs, and the glyphs at the right.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::OnceLock;
 
 use glyphcraft_kit::engine::DocState;
+use glyphcraft_kit::engine::model::glyphdata::GlyphData;
 use glyphcraft_kit::engine::model::{Font, Shape};
 use glyphcraft_spacing::kerning::{Direction, GroupSide, Position, Side, facing};
 use glyphcraft_widgets::blocks::GroupRow;
@@ -37,8 +39,13 @@ impl Groups {
             .filter(|group| typed.is_empty() || group.name.to_lowercase().contains(&lower) || group.members.iter().any(|member| found(member)))
             .map(|group| {
                 let members: HashSet<&str> = group.members.iter().map(String::as_str).collect();
-                let (mut folded, mut shown): (Vec<String>, Vec<String>) =
-                    group.members.iter().cloned().partition(|member| built_on_one_of(&doc.font, master, member, &members));
+                let codes: HashSet<u32> =
+                    group.members.iter().filter_map(|member| doc.font.glyph(member)).flat_map(|glyph| glyph.unicodes.iter().copied()).collect();
+                let (mut folded, mut shown): (Vec<String>, Vec<String>) = group
+                    .members
+                    .iter()
+                    .cloned()
+                    .partition(|member| built_on_one_of(&doc.font, master, member, &members) || accented_one_of(&doc.font, member, &codes));
                 // Letters that are built from each other are all shown.
                 if shown.is_empty() {
                     std::mem::swap(&mut shown, &mut folded);
@@ -48,6 +55,7 @@ impl Groups {
                 GroupRow { name: group.name.clone(), shown, folded, number: pairs.get(&group.name).copied().unwrap_or(0) }
             })
             .collect();
+        self.rows.sort_by(|one, other| one.name.cmp(&other.name));
 
         let of: HashMap<&str, &str> =
             self.groups.iter().flat_map(|group| group.members.iter().map(move |member| (member.as_str(), group.name.as_str()))).collect();
@@ -59,6 +67,24 @@ impl Groups {
             self.picked.retain(|name| there.contains(name.as_str()));
         }
     }
+}
+
+/// Whether `name` is by its character one of the letters of `codes` with accents: also one that is drawn as outlines.
+fn accented_one_of(font: &Font, name: &str, codes: &HashSet<u32>) -> bool {
+    static DATA: OnceLock<Option<GlyphData>> = OnceLock::new();
+    let Some(data) = DATA.get_or_init(|| GlyphData::new().ok()) else { return false };
+    let Some(mut code) = font.glyph(name).and_then(|glyph| glyph.unicodes.first().copied()) else { return false };
+    // A letter with two accents can be one with the first of them and the second.
+    for _ in 0..4 {
+        let Some(base) = data.canonical_decomposition(code).and_then(|parts| parts.first().copied()).filter(|base| *base != code) else {
+            return false;
+        };
+        if codes.contains(&base) {
+            return true;
+        }
+        code = base;
+    }
+    false
 }
 
 /// Whether `name` is another of the `members` with nothing but marks added, as an accented letter is.
