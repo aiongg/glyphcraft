@@ -69,6 +69,9 @@ pub fn specs() -> Vec<CommandSpec> {
         )
         .targets(&[TargetKind::Glyphs]),
     ]
+    .into_iter()
+    .chain(super::file_background::specs())
+    .collect()
 }
 
 fn drawn<'f>(p: &Params, font: &'f Font, glyph: &str) -> Result<&'f Glyph> {
@@ -77,7 +80,7 @@ fn drawn<'f>(p: &Params, font: &'f Font, glyph: &str) -> Result<&'f Glyph> {
     Ok(held)
 }
 
-fn has_room(p: &Params, held: &Glyph) -> Result<()> {
+pub(super) fn has_room(p: &Params, held: &Glyph) -> Result<()> {
     if held.layers.len() >= MAX_LAYERS {
         return Err(p.bad(format!("glyph `{}` has {} layers; at most {MAX_LAYERS} are allowed", held.name, held.layers.len())));
     }
@@ -85,7 +88,7 @@ fn has_room(p: &Params, held: &Glyph) -> Result<()> {
 }
 
 /// The width of the drawing for `master`.
-fn width_in(p: &Params, held: &Glyph, master: &str) -> Result<f64> {
+pub(super) fn width_in(p: &Params, held: &Glyph, master: &str) -> Result<f64> {
     Ok(held.layer(master).ok_or_else(|| p.bad(format!("glyph `{}` has no drawing for master `{master}`", held.name)))?.width)
 }
 
@@ -105,7 +108,7 @@ fn next_name(glyph: &Glyph, master: Option<&str>) -> String {
 }
 
 /// Puts `layer` after the others of its master.
-fn append(glyph: &mut Glyph, layer: Layer) {
+pub(super) fn append(glyph: &mut Glyph, layer: Layer) {
     let at = glyph.layers.iter().rposition(|l| l.master == layer.master).map_or(glyph.layers.len(), |i| i.saturating_add(1));
     glyph.layers.insert(at.min(glyph.layers.len()), layer);
 }

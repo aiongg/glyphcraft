@@ -73,10 +73,8 @@ fn traced_outline(s: &mut Session, value: &Value) -> Result<Value> {
     };
     let glyph = font.glyph(name).ok_or_else(|| p.bad(format!("no glyph `{name}`")))?;
     let layer = glyph.layers.iter().find(|l| l.id == layer_id).ok_or_else(|| p.bad(format!("glyph `{name}` has no layer `{layer_id}`")))?;
-    if layer.info.image.is_none() {
-        return Err(p.bad("the layer has no image"));
-    }
-    let traced = trace_layer(s.assets().as_ref(), layer, &options, grid(font));
+    let Some(picture) = glyph.picture_layer(layer) else { return Err(p.bad("the layer has no image")) };
+    let traced = trace_layer(s.assets().as_ref(), picture, &options, grid(font));
     crate::work::check()?;
     let paths = match traced {
         Ok(paths) => paths,
@@ -135,7 +133,9 @@ fn autotrace(s: &mut Session, value: &Value) -> Result<Value> {
     let names: Vec<String> = match p.opt_glyphs("glyphs", font)? {
         Some(g) if g.is_empty() => return Err(p.bad("`glyphs` is empty")),
         Some(g) => g,
-        None => font.glyphs.iter().filter(|g| g.layers.iter().any(|l| l.id == layer_id && l.info.image.is_some())).map(|g| g.name.clone()).collect(),
+        None => {
+            font.glyphs.iter().filter(|g| g.layers.iter().any(|l| l.id == layer_id && g.picture_layer(l).is_some())).map(|g| g.name.clone()).collect()
+        }
     };
     if names.is_empty() {
         return Err(p.bad(format!("no glyph has an image on layer `{layer_id}`")));
@@ -150,7 +150,8 @@ fn autotrace(s: &mut Session, value: &Value) -> Result<Value> {
         let reason = if glyph.info.locked {
             Err("the glyph is locked".to_string())
         } else if let Some(layer) = glyph.layers.iter().find(|l| l.id == layer_id) {
-            trace_layer(store.as_ref(), layer, &options, step).map_err(Untraced::message)
+            let picture = glyph.picture_layer(layer).unwrap_or(layer);
+            trace_layer(store.as_ref(), picture, &options, step).map_err(Untraced::message)
         } else {
             Err("the glyph has no such layer".to_string())
         };

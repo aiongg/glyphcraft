@@ -19,6 +19,9 @@ pub(super) fn show(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: Option<&H
     }
     if let Some(here) = here {
         fields(panel, ui, cx, here);
+        if let Some(layer) = here.layer(here.open).filter(|layer| layer.is_background_layer()) {
+            panel.source.show(ui, cx, &here.glyph.name, layer);
+        }
         message::refused(ui, cx, &editor::field_of(here), gap::S);
     }
     ui.allocate_ui_with_layout(vec2(ui.available_width(), size::FOOT), Layout::right_to_left(Align::Center), |ui| {
@@ -69,6 +72,9 @@ fn add(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>) {
     let axes = !here.font.axes.is_empty();
     if menu_row(ui, "Background", !act::in_empty_background(here)) {
         act::add_background(cx, here, false);
+    }
+    if menu_row(ui, "Background from File\u{2026}", true) {
+        act::background_from_file(cx, here, ui.input(|input| input.modifiers.alt));
     }
     if menu_row(ui, "Background for All Masters", true) {
         act::add_background(cx, here, true);

@@ -80,16 +80,15 @@ rows = [
 
 [[group.f]]
 id = "23.1.5"
-name = "Assign Background"
-what = "The drawing of another font or master behind yours."
-how = "*Path › Assign Background…*"
+name = "Choose Glyph"
+what = "Which glyph of a font lies behind a letter that the font has no glyph for."
+how = "*Background from File…* with a font that lacks the letter."
 when = "v1"
-ref = "Glyphs"
+ref = "ours"
 serves = ["4.2.2"]
-buttons = "*Cancel*, **Assign**"
+buttons = "*Cancel*, **Add**"
 rows = [
-  { label = "Font and master", serves = ["4.2.2"], note = "open fonts, this one too" },
-  { label = "Decompose Components", serves = ["4.2.2"] },
+  { label = "Glyph", serves = ["4.2.2"], note = "a search field and the glyphs of the font" },
 ]
 
 [[group.f]]
