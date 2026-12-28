@@ -15,7 +15,7 @@ const COLUMNS: usize = 6;
 /// The least width of a column, the height of a cell, and the em of its letter.
 const LEAST: f32 = 36.0;
 const CELL: f32 = 54.0;
-const EM: f32 = 40.0;
+const EM: f32 = 33.0;
 
 #[derive(Debug)]
 pub enum GridSaid {

@@ -5,7 +5,7 @@ use std::sync::OnceLock;
 
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::glyphdata::GlyphData;
-use glyphcraft_kit::engine::model::{Font, Shape};
+use glyphcraft_kit::engine::model::{Font, Glyph, Shape};
 use glyphcraft_spacing::kerning::{Direction, GroupSide, Position, Side, facing};
 use glyphcraft_widgets::blocks::GroupRow;
 
@@ -59,7 +59,9 @@ impl Groups {
 
         let of: HashMap<&str, &str> =
             self.groups.iter().flat_map(|group| group.members.iter().map(move |member| (member.as_str(), group.name.as_str()))).collect();
-        let shown = doc.font.glyphs.iter().map(|glyph| &*glyph.name).filter(|name| found(name) && (self.all || !of.contains_key(name)));
+        // What has no group is only worth a number where it could have one: in text, beside another letter.
+        let wants = |glyph: &&std::sync::Arc<Glyph>| self.all || (!of.contains_key(&*glyph.name) && used_in_text(&doc.font, master, glyph));
+        let shown = doc.font.glyphs.iter().filter(wants).map(|glyph| &*glyph.name).filter(|name| found(name));
         self.grid = shown.map(str::to_owned).collect();
         self.tags = if self.all { of.iter().map(|(member, group)| ((*member).to_owned(), format!("@{group}"))).collect() } else { HashMap::new() };
         if self.picked_in.is_none() {
@@ -67,6 +69,16 @@ impl Groups {
             self.picked.retain(|name| there.contains(name.as_str()));
         }
     }
+}
+
+/// Not a combining mark, a part that is not exported, or a glyph for a control character.
+fn used_in_text(font: &Font, master: &str, glyph: &Glyph) -> bool {
+    let combining = |code: &u32| matches!(code, 0x300..=0x36F | 0x1AB0..=0x1AFF | 0x1DC0..=0x1DFF | 0x20D0..=0x20FF | 0xFE20..=0xFE2F);
+    let control = |code: &u32| char::from_u32(*code).is_some_and(char::is_control);
+    glyph.export
+        && !matches!(&*glyph.name, ".notdef" | ".null" | "NULL" | "CR" | "nonmarkingreturn")
+        && !glyph.unicodes.iter().any(|code| combining(code) || control(code))
+        && !is_mark(font, master, &glyph.name)
 }
 
 /// Whether `name` is by its character one of the letters of `codes` with accents: also one that is drawn as outlines.
