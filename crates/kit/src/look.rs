@@ -270,7 +270,11 @@ impl Look {
 
     /// The ground of what is never in the exported font.
     pub fn apart_ground(&self) -> Color32 {
-        self.apart.gamma_multiply(0.11)
+        // The same hue at one brightness: a dark color laid on thinly would only look gray.
+        let [r, g, b, _] = self.apart.to_array();
+        let bright = 206.0 / f32::from(r.max(g).max(b).max(1));
+        let channel = |value: u8| (f32::from(value) * bright) as u8;
+        Color32::from_rgb(channel(r), channel(g), channel(b)).gamma_multiply(0.15)
     }
 
     /// A line between two parts of the window.
