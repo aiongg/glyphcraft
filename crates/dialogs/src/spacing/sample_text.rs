@@ -424,7 +424,7 @@ impl Part for SampleText {
         if icon_toggle(ui, "pin", "Keep Open", self.pinned) {
             self.pinned = !self.pinned;
         }
-        ui.label("Keep Open");
+        ui.label(egui::RichText::new("Keep Open").color(Look::of(ui).text));
     }
 
     fn ready(&self, button: &str, cx: &Cx<'_>) -> bool {

@@ -203,7 +203,7 @@ impl Part for Reorder {
                 ui.ctx().request_repaint();
             }
             if let Some(why) = self.asked.refused() {
-                ui.label(why);
+                ui.label(egui::RichText::new(why).color(Look::of(ui).text));
             }
         }
         let columns: Vec<ShapeColumn<'_>> = self
