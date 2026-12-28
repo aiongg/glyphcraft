@@ -3,8 +3,8 @@
 use std::collections::BTreeMap;
 
 use egui::Modifiers;
+use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::{Layer, Shape};
-use glyphcraft_kit::engine::{BaseSession, Session};
 use glyphcraft_kit::state::{Desk, Drawing, Front, Refused, Stand};
 use glyphcraft_kit::{Cx, Value, json, plain};
 use glyphcraft_tools::Selection;
@@ -27,18 +27,20 @@ fn at(here: &Here<'_>, place: &Place, mut params: Value) -> Value {
     params
 }
 
-/// Runs the commands as one step of Undo.
-fn as_one(cx: &Cx<'_>, label: &'static str, mut steps: Vec<(&'static str, Value)>) {
-    if steps.len() < 2 {
-        if let Some((command, params)) = steps.pop() {
-            cx.run(command, params);
-        }
-        return;
+type Step = (&'static str, Value);
+
+/// The commands as one: one step of Undo, and when one of them is refused none takes effect.
+fn batch(label: &str, steps: &[Step]) -> Value {
+    let steps: Vec<Value> = steps.iter().map(|(command, params)| json!({"command": command, "params": params})).collect();
+    json!({"label": label, "steps": steps})
+}
+
+fn as_one(cx: &Cx<'_>, label: &'static str, mut steps: Vec<Step>) {
+    if steps.len() > 1 {
+        cx.run("command.batch", batch(label, &steps));
+    } else if let Some((command, params)) = steps.pop() {
+        cx.run(command, params);
     }
-    cx.work(move |session, _, _| {
-        let done = session.one_step(label, |session| steps.iter().try_for_each(|(command, params)| session.execute(command, params).map(|_| ())));
-        done.err().map(|error| plain(&error))
-    });
 }
 
 // ── The selection ───────────────────────────────────────────────────────────────────────────────
@@ -304,12 +306,8 @@ pub(super) fn put(cx: &Cx<'_>, here: &Here<'_>, from: Place, shapes: Vec<usize>,
         let count = layer.parts(from.side()).shapes.len();
         return reorder(cx, here, from, count, &shapes, at.unwrap_or(count));
     }
-    let (glyph, source, target) = (here.glyph.name.clone(), from == here.place(), to == here.place());
-    let label = if copies { "Copy to Layer" } else { "Move to Layer" };
-    cx.work(move |session, _, _| match session.one_step(label, |session| carry(session, &glyph, (&from, &shapes), &to, at, copies)) {
-        Ok(_) => None,
-        Err(error) => Some(plain(&error)),
-    });
+    let (source, target) = (from == here.place(), to == here.place());
+    as_one(cx, if copies { "Copy to Layer" } else { "Move to Layer" }, carry(&here.glyph.name, (&from, &shapes), &to, at, copies));
     // What is selected names shapes by their places, which change.
     if source || target {
         cx.change_tab(|tab| tab.selection.clear());
@@ -317,25 +315,17 @@ pub(super) fn put(cx: &Cx<'_>, here: &Here<'_>, from: Place, shapes: Vec<usize>,
 }
 
 /// Copies shapes into another drawing and takes them out of their own unless they are to stay.
-fn carry(
-    session: &mut BaseSession,
-    glyph: &str,
-    (from, shapes): (&Place, &[usize]),
-    to: &Place,
-    at: Option<usize>,
-    copies: bool,
-) -> glyphcraft_kit::engine::Result<()> {
-    let mut params = json!({
-        "glyph": glyph, "layer": from.layer, "side": from.side().as_str(), "shapes": shapes, "to": to.layer, "toSide": to.side().as_str(),
-    });
+fn carry(glyph: &str, (from, shapes): (&Place, &[usize]), to: &Place, at: Option<usize>, copies: bool) -> Vec<Step> {
+    let (side, to_side) = (from.side().as_str(), to.side().as_str());
+    let mut params = json!({"glyph": glyph, "layer": from.layer, "side": side, "shapes": shapes, "to": to.layer, "toSide": to_side});
     if let (Some(at), Some(params)) = (at, params.as_object_mut()) {
         params.insert("at".to_owned(), json!(at));
     }
-    session.execute("layers.copyShapes", &params)?;
+    let mut steps = vec![("layers.copyShapes", params)];
     if !copies {
-        session.execute("edit.delete", &json!({"glyph": glyph, "layer": from.layer, "side": from.side().as_str(), "shapes": shapes}))?;
+        steps.push(("edit.delete", json!({"glyph": glyph, "layer": from.layer, "side": side, "shapes": shapes})));
     }
-    Ok(())
+    steps
 }
 
 fn reorder(cx: &Cx<'_>, here: &Here<'_>, place: Place, count: usize, moved: &[usize], to: usize) {
@@ -522,7 +512,7 @@ mod tests {
         let before = layer(&session);
         let front = Place::front(&before.id);
         let back = Place { background: true, ..front.clone() };
-        session.one_step("Move to Layer", |session| carry(session, "A", (&front, &[0, 2]), &back, None, false)).unwrap();
+        run(&mut session, "command.batch", batch("Move to Layer", &carry("A", (&front, &[0, 2]), &back, None, false)));
         let moved = layer(&session);
         assert_eq!((moved.shapes.len(), moved.parts(back.side()).shapes.len()), (1, 2));
         run(&mut session, "edit.undo", json!({}));
@@ -530,8 +520,8 @@ mod tests {
         // A move that can't be finished changes nothing.
         run(&mut session, "path.lockPath", json!({"glyph": "A", "shapes": [1]}));
         let locked = layer(&session);
-        if session.one_step("Move to Layer", |session| carry(session, "A", (&front, &[1]), &back, None, false)).is_err() {
-            assert_eq!(layer(&session), locked);
-        }
+        let refused = session.execute("command.batch", &batch("Move to Layer", &carry("A", (&front, &[1]), &back, None, false)));
+        assert!(refused.is_err(), "a locked shape stays");
+        assert_eq!(layer(&session), locked);
     }
 }
