@@ -17,9 +17,9 @@ use craft::ui::runtime::measure;
 use craft::ui::runtime::overlay::CloseReason;
 use craft::ui::runtime::windows::WindowSpec;
 use craft::ui::sections::{DialogRole, FooterButton};
-use egui::{Align2, Context, Frame, Margin, Rect, ScrollArea, Style, Ui, UiBuilder, ViewportCommand, pos2, vec2};
+use egui::{Align2, Context, Frame, Key, Margin, Rect, ScrollArea, Style, Ui, UiBuilder, ViewportCommand, pos2, vec2};
 use glyphcraft_kit::Room;
-use glyphcraft_kit::dialog::{Button, Dialog, GROUPS, Given, ROWS, Role};
+use glyphcraft_kit::dialog::{Button, Dialog, GROUPS, Given, ROWS, Role, passed_on};
 
 /// What the title bar of a dialog and the bars of the system take of the height of the screen.
 const BARS: f32 = 100.0;
@@ -152,6 +152,7 @@ fn framed(ui: &mut Ui, dialog: &Dialog, options: &mut dyn FnMut(&mut Ui), body: 
             options(ui);
         })
     };
+    let _ = passed_on(&ctx);
     let shown = shown.show(ui, |ui, inner| {
         let measuring = measure::active(ui.ctx());
         let apart = ui.ctx().viewport_id() != opener;
@@ -202,8 +203,10 @@ fn framed(ui: &mut Ui, dialog: &Dialog, options: &mut dyn FnMut(&mut Ui), body: 
             state.style = Some(Arc::clone(ui.style()));
         });
     });
-    let picked = lost.or_else(|| shown.picked.and_then(|at| places.get(at)).copied());
-    let closed = shown.closed;
+    let key = passed_on(&ctx);
+    let action = || dialog.buttons.iter().position(|button| button.role == Role::Action && button.ready).filter(|_| key == Some(Key::Enter));
+    let picked = lost.or_else(|| shown.picked.and_then(|at| places.get(at)).copied()).or_else(action);
+    let closed = shown.closed.or_else(|| (key == Some(Key::Escape)).then_some(CloseReason::Escape));
     ctx.data_mut(|data| data.insert_temp(id, state));
     // What was measured first is only known now.
     if first {

@@ -430,15 +430,24 @@ pub enum Face {
 
 /// Like [`words`], bold or in italics.
 pub fn words_as(ui: &Ui, rect: Rect, text: &str, face: Face, color: egui::Color32) {
-    let bold = egui::FontFamily::Name(craft::ui::fonts::SEMIBOLD.into());
-    // A family that isn't installed would end the app.
-    let has = face == Face::Bold && ui.ctx().fonts(|fonts| fonts.definitions().families.contains_key(&bold));
-    let font = FontId::new(size::WORDS, if has { bold } else { egui::FontFamily::Proportional });
-    let format = egui::TextFormat { font_id: font, color, italics: face == Face::Italic, ..Default::default() };
+    words_as_in(ui, rect, text, face, size::WORDS, color, Align2::LEFT_CENTER);
+}
+
+/// Like [`words_in`], bold or in italics and `high` points high.
+pub fn words_as_in(ui: &Ui, rect: Rect, text: &str, face: Face, high: f32, color: egui::Color32, align: Align2) {
+    let format = egui::TextFormat { font_id: font_as(ui, face, high), color, italics: face == Face::Italic, ..Default::default() };
     let mut job = egui::text::LayoutJob::single_section(text.to_owned(), format);
     job.break_on_newline = false;
     job.wrap = egui::text::TextWrapping::truncate_at_width(rect.width().max(1.0));
     let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
-    let at = Align2::LEFT_CENTER.align_size_within_rect(galley.size(), rect).min;
+    let at = align.align_size_within_rect(galley.size(), rect).min;
     ui.painter().galley(at, galley, color);
+}
+
+/// The font of words in this face, to measure them.
+pub fn font_as(ui: &Ui, face: Face, high: f32) -> FontId {
+    let bold = egui::FontFamily::Name(craft::ui::fonts::SEMIBOLD.into());
+    // A family that isn't installed would end the app.
+    let has = face == Face::Bold && ui.ctx().fonts(|fonts| fonts.definitions().families.contains_key(&bold));
+    FontId::new(high, if has { bold } else { egui::FontFamily::Proportional })
 }

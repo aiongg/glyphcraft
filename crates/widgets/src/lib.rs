@@ -3,6 +3,7 @@
 //!
 //! | Module | Holds |
 //! |---|---|
+//! | [`blocks`] | what dialogs are put together from: tabs, a list to pick from, letters side by side, the state of a glyph |
 //! | [`acting`] | the glyphs a row, menu or dialog acts on, and the glyphs that use them |
 //! | [`form`] | rows with a name at the left, sections with a **+** in their heading, a sentence under a field, the list of a dialog |
 //! | [`fields`] | fields for words and numbers that can show a value from elsewhere in gray, or several values |
@@ -18,7 +19,6 @@
 //! | [`color_pick`] | the color picker at a swatch |
 //! | [`code_place`] | opening the feature code at the place of an error |
 //! | [`composite`] | building letters of their parts |
-//! | [`language_list`] | languages and character sets to tick, with a search |
 //! | [`nine`] | the nine points of a box |
 //! | [`rules`] | rules that say which glyphs a filter, a guide or a metric line is for |
 //! | [`pair_context`] | the kerning of a pair beside certain letters |
@@ -38,6 +38,7 @@
 pub mod acting;
 pub mod asked;
 pub mod beside;
+pub mod blocks;
 pub mod changed_component;
 pub mod changed_glyphs;
 pub mod choose;
@@ -58,7 +59,6 @@ pub mod grip;
 pub mod isolate;
 pub mod kern_pairs;
 pub mod keyed;
-pub mod language_list;
 pub mod name_field;
 pub mod nine;
 pub mod page_tabs;
