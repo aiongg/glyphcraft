@@ -279,11 +279,14 @@ impl Subject<'_> {
                 .filter_map(|job| Some(entry(&job.label, job.source, &req.dest, compile::unbuilt_files(self.font, job, req, self.title)?)))
                 .collect(),
             Build::Variable { settings, dest, flavours, containers } => {
+                // The settings are those of this font. Where it cannot be made, the error of the export says so.
+                let own = glyphcraft_compile::var::with_subspace_settings(self.font).ok().flatten();
+                let font = own.as_ref().unwrap_or(self.font);
                 let named = |setting: Option<usize>| {
-                    let label = setting.and_then(|i| self.font.instances.get(i)).map_or("default", |i| i.name.as_str());
-                    let stem = glyphcraft_compile::var::names::variable_names(self.font, setting).ok()?.file_stem;
-                    let folder = crate::export_steps::setting_folder(self.font, setting).ok()?.filter(|_| !matches!(dest, Dest::File(_)));
-                    let containers = crate::export_steps::setting_containers(self.font, setting, containers, &mut Vec::new());
+                    let label = setting.and_then(|i| font.instances.get(i)).map_or("default", |i| i.name.as_str());
+                    let stem = glyphcraft_compile::var::names::variable_names(font, setting).ok()?.file_stem;
+                    let folder = crate::export_steps::setting_folder(font, setting).ok()?.filter(|_| !matches!(dest, Dest::File(_)));
+                    let containers = crate::export_steps::setting_containers(font, setting, containers, &mut Vec::new());
                     let mut files = Vec::with_capacity(flavours.len().saturating_mul(containers.len()));
                     for &flavour in *flavours {
                         for container in &containers {

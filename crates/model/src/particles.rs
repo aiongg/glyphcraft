@@ -2,7 +2,8 @@
 //! names of the styles are composed. They are the font's own data ([`fc_keys::NAME_PARTICLES`]):
 //! `{tag: [{"name", "place": design coordinate, "elidable"?: 0|1, "names"?: {language: text}}]}`.
 //!
-//! What a file holds is untrusted: an entry without a name or a usable place is left out, and at most [`MAX_PARTICLES`]
+//! What a file holds is untrusted: an entry without a name of 1 to [`MAX_NAME_BYTES`] bytes or a usable place is left out,
+//! and so is one at the place of an earlier one and a name in no language the fonts know. At most [`MAX_PARTICLES`] entries
 //! of an axis and [`MAX_LANGUAGES`] names of one are read.
 
 use std::sync::Arc;
@@ -11,12 +12,16 @@ use glyphcraft_plist::{Array, Dict, Num, Number, Str, Value};
 
 use crate::axes::number_value;
 use crate::info::param_flag;
-use crate::{Font, MAX_COORDINATE, fc_keys};
+use crate::{DEFAULT_LANGUAGE, Font, MAX_COORDINATE, fc_keys, language_id};
 
 /// Most building blocks of one axis.
 pub const MAX_PARTICLES: usize = 100;
 /// Most names in other languages of one building block.
 pub const MAX_LANGUAGES: usize = 64;
+/// Longest name of a building block, in each language.
+pub const MAX_NAME_BYTES: usize = 1_000;
+/// Two coordinates this close are one place.
+pub const SAME_PLACE: f64 = 1e-3;
 /// The name of a style of which every building block falls away.
 pub const PLAIN: &str = "Regular";
 
@@ -44,14 +49,17 @@ impl Particle {
 
     fn read(v: &Value) -> Option<Self> {
         let d = v.as_dict()?;
-        let name = d.get("name")?.as_str()?.to_string();
+        let name = usable_name(d.get("name")?.as_str()?)?.to_string();
         let place = d.get("place").and_then(Value::as_num).map(Num::as_f64).filter(|v| v.is_finite() && v.abs() <= MAX_COORDINATE)?;
         let names = d.get("names").and_then(Value::as_dict).into_iter().flat_map(|names| names.entries.iter().take(MAX_LANGUAGES));
         Some(Self {
             name,
             place,
             elidable: d.get("elidable").and_then(param_flag),
-            names: names.filter_map(|(language, name)| Some((language.as_str().to_string(), name.as_str()?.to_string()))).collect(),
+            names: names
+                .filter(|(language, _)| is_language(language.as_str()))
+                .filter_map(|(language, name)| Some((language.as_str().to_string(), usable_name(name.as_str()?)?.to_string())))
+                .collect(),
         })
     }
 
@@ -73,7 +81,28 @@ impl Particle {
     }
 }
 
-/// The building blocks of a font by axis tag; no axis has an empty list.
+/// `name` without the spaces around it; `None` for one that is empty or longer than [`MAX_NAME_BYTES`].
+pub fn usable_name(name: &str) -> Option<&str> {
+    Some(name.trim()).filter(|name| (1..=MAX_NAME_BYTES).contains(&name.len()))
+}
+
+/// Whether `tag` is a language a building block can have a name in besides its default one, such as `DEU`.
+pub fn is_language(tag: &str) -> bool {
+    tag != DEFAULT_LANGUAGE && language_id(tag).is_some()
+}
+
+/// `list` without those at the place of an earlier one.
+fn one_at_each_place(list: Vec<Particle>) -> Vec<Particle> {
+    let mut out: Vec<Particle> = Vec::with_capacity(list.len());
+    for particle in list {
+        if !out.iter().any(|other| (other.place - particle.place).abs() <= SAME_PLACE) {
+            out.push(particle);
+        }
+    }
+    out
+}
+
+/// The building blocks of a font by axis tag; no axis has an empty list, and no two of an axis are at one place.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct NameParticles(pub Vec<(String, Vec<Particle>)>);
 
@@ -81,7 +110,7 @@ impl NameParticles {
     pub fn of(font: &Font) -> Self {
         let stored = font.info.user_data.get(fc_keys::NAME_PARTICLES).and_then(Value::as_dict);
         let axes = stored.into_iter().flat_map(|axes| axes.entries.iter()).filter_map(|(tag, list)| {
-            let list: Vec<Particle> = list.as_array()?.items.iter().take(MAX_PARTICLES).filter_map(Particle::read).collect();
+            let list = one_at_each_place(list.as_array()?.items.iter().take(MAX_PARTICLES).filter_map(Particle::read).collect());
             (!list.is_empty()).then(|| (tag.as_str().to_string(), list))
         });
         Self(axes.collect())
@@ -92,8 +121,10 @@ impl NameParticles {
         self.0.iter().find(|(t, _)| t == tag).map_or(&[], |(_, list)| list)
     }
 
-    /// Gives the axis `tag` the building blocks `list`, sorted by place; an empty one takes them all away.
-    pub fn set(&mut self, tag: &str, mut list: Vec<Particle>) {
+    /// Gives the axis `tag` the building blocks `list`, sorted by place, of those at one place the first; an empty one
+    /// takes them all away.
+    pub fn set(&mut self, tag: &str, list: Vec<Particle>) {
+        let mut list = one_at_each_place(list);
         list.sort_by(|a, b| a.place.total_cmp(&b.place));
         let at = self.0.iter().position(|(t, _)| t == tag);
         match (at.and_then(|at| self.0.get_mut(at)), list.is_empty()) {
@@ -119,17 +150,22 @@ impl NameParticles {
     }
 }
 
-/// Moves the building blocks of the axis `tag` of `font` to `place` of where they were.
+/// Moves the building blocks of the axis `tag` of `font` to `place` of where they were. One that stays gives way to one that
+/// comes to its place, as that one goes with a style.
 pub fn move_places<E>(font: &mut Font, tag: &str, mut place: impl FnMut(f64) -> Result<f64, E>) -> Result<(), E> {
     let mut all = NameParticles::of(font);
-    let mut list = all.on(tag).to_vec();
-    if list.is_empty() {
+    let (mut moved, mut stayed) = (Vec::new(), Vec::new());
+    for mut particle in all.on(tag).to_vec() {
+        let to = place(particle.place)?;
+        let list = if to == particle.place { &mut stayed } else { &mut moved };
+        particle.place = to;
+        list.push(particle);
+    }
+    if moved.is_empty() {
         return Ok(());
     }
-    for particle in &mut list {
-        particle.place = place(particle.place)?;
-    }
-    all.set(tag, list);
+    moved.append(&mut stayed);
+    all.set(tag, moved);
     all.store(font);
     Ok(())
 }
@@ -203,5 +239,29 @@ mod tests {
         assert_eq!((now.on("wght").len(), now.on("XWGT").iter().map(|p| p.place).collect::<Vec<_>>()), (0, vec![600.0, 1401.0]));
         retag(&mut font, "XWGT", None);
         assert!(font.info.user_data.is_empty());
+    }
+
+    /// Two building blocks never share a place: the one that moves there stays, and of two in a file the first.
+    #[test]
+    fn a_place_has_one_building_block() {
+        let mut font = Font::new("Test");
+        let list = vec![particle("Light", 300.0), particle("Regular", 400.0), particle("Bold", 700.0)];
+        NameParticles(vec![("wght".into(), [list, vec![particle("Heavy", 700.0)]].concat())]).store(&mut font);
+        let names = |font: &Font| NameParticles::of(font).on("wght").iter().map(|p| (p.name.clone(), p.place)).collect::<Vec<_>>();
+        assert_eq!(names(&font), [("Light".to_string(), 300.0), ("Regular".to_string(), 400.0), ("Bold".to_string(), 700.0)]);
+        move_places::<()>(&mut font, "wght", |v| Ok(if v == 300.0 { 400.0 } else { v })).unwrap();
+        assert_eq!(names(&font), [("Light".to_string(), 400.0), ("Bold".to_string(), 700.0)]);
+    }
+
+    /// Names a file must not bring in: empty and endless ones, and a language that would stand for the default name.
+    #[test]
+    fn unusable_names_of_a_file_are_left_out() {
+        let mut font = Font::new("Test");
+        let names = [("dflt", "Other"), ("no language", "Other"), ("FRA", " "), ("DEU", "Fett")].map(|(l, n)| (l.to_string(), n.to_string()));
+        let bold = Particle { names: names.to_vec(), ..particle("Bold", 700.0) };
+        let list = vec![particle(" ", 100.0), particle(&"x".repeat(MAX_NAME_BYTES + 1), 200.0), bold];
+        NameParticles(vec![("wght".into(), list)]).store(&mut font);
+        let kept = Particle { names: vec![("DEU".into(), "Fett".into())], ..particle("Bold", 700.0) };
+        assert_eq!(NameParticles::of(&font).on("wght"), [kept]);
     }
 }

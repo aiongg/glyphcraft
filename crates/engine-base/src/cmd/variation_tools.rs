@@ -404,8 +404,10 @@ pub fn assemble(
         info.params.remove(name);
     }
     let data = &mut info.user_data.0;
-    if let Some(i) = data.entries.iter().position(|(k, _)| k.as_str() == fc_keys::CROSS_AXIS_MAPPINGS) {
-        data.remove_at(i);
+    for key in [fc_keys::CROSS_AXIS_MAPPINGS, fc_keys::NAME_PARTICLES] {
+        if let Some(i) = data.entries.iter().position(|(k, _)| k.as_str() == key) {
+            data.remove_at(i);
+        }
     }
     out.glyphs = glyphs;
     out.kerning = Arc::new(kerning);

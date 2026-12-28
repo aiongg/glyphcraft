@@ -4,7 +4,7 @@ use craft::ui::choice::Switch;
 use craft::ui::contract::{Bind, Props as _, Show as _};
 use egui::{Sense, Ui, vec2};
 use glyphcraft_kit::controls::{check, icon_button, pick, words};
-use glyphcraft_kit::menu::menu_row;
+use glyphcraft_kit::menu::{menu_button, menu_row};
 use glyphcraft_kit::{Cx, Look, gap, json, size};
 use glyphcraft_pathops::filters::{self as known, Args, FilterString, Input, ParamKind, Value as Given};
 use glyphcraft_widgets::Answer;
@@ -12,8 +12,8 @@ use glyphcraft_widgets::fields::{Line, Num};
 use glyphcraft_widgets::form::row;
 use glyphcraft_widgets::grip::Grips;
 
-use crate::exports::Narrow;
-use crate::masters::{cells, plus_menu};
+use crate::exports::{Narrow, part};
+use crate::masters::cells;
 use crate::sheet::{Hand, Row, Sheet, tell};
 
 pub const FILTER: &str = "Filter";
@@ -37,13 +37,9 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, sheet: &Sheet, answer: &Answe
     let entries: Vec<Row<'_>> = Row::all(answer, "params").into_iter().filter(|entry| [FILTER, PRE_FILTER].contains(&entry.key())).collect();
     let single = of.as_array().is_some_and(|of| of.len() == 1);
     let mut add: Option<String> = None;
-    let mut moved = None;
-    plus_menu(
-        ui,
-        "Filters",
-        entries.len(),
-        "Add a filter",
-        |ui| {
+    let moved;
+    part(ui, "Filters", |ui| {
+        menu_button(ui, "plus", "Add a filter", true, |ui| {
             for (_, label, start) in COMMANDS {
                 if menu_row(ui, label, true) {
                     add = Some((*start).to_owned());
@@ -54,51 +50,51 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, sheet: &Sheet, answer: &Answe
                     add = Some(FilterString::write(*filter, &Args::defaults(filter.params()), &[], &[]));
                 }
             }
-        },
-        |ui| {
-            let mut grips = Grips::default();
-            for (at, entry) in entries.iter().enumerate() {
-                ui.push_id(at, |ui| {
-                    let edit = |edit| sheet.edit(cx, hand, &answer.asked, *entry, &edit);
-                    let text = entry.value().and_then(glyphcraft_kit::Value::as_str);
-                    let read = text.map(FilterString::parse);
-                    cells(ui, |ui| {
-                        if single && entries.len() > 1 {
-                            grips.row(ui, "filter");
-                        }
-                        let on = entry.is("enabled");
-                        let switch = Switch::new(Bind::given(on)).id_salt("on").tooltip(if on { "Switch off" } else { "Switch on" }).show(ui);
-                        if let Some(on) = switch.events.committed() {
-                            edit(json!({"kind": "enabled", "value": *on}));
-                        }
-                        let mut name = match &read {
-                            Some(Ok(read)) => label(&read.name),
-                            _ => "Filter".to_owned(),
-                        };
-                        if entry.key() == PRE_FILTER {
-                            name.push_str(" (before components become outlines)");
-                        }
-                        let room = (ui.available_width() - 2.0 * (size::CONTROL + gap::S)).max(1.0);
-                        let (place, _) = ui.allocate_exact_size(vec2(room, size::CONTROL), Sense::hover());
-                        words(ui, place, &name, if on { Look::of(ui).text } else { Look::of(ui).quiet });
-                        if icon_button(ui, "minus", "Remove this filter", true) {
-                            edit(json!({"kind": "remove"}));
-                        }
-                    });
-                    let written = match read {
-                        Some(Ok(read)) => values(ui, &read, narrow, &format!("filter {of} {at}")),
-                        _ => whole(ui, text),
-                    };
-                    if let Some(text) = written {
-                        edit(json!({"kind": "value", "value": text}));
+        });
+    });
+    {
+        let mut grips = Grips::default();
+        for (at, entry) in entries.iter().enumerate() {
+            ui.push_id(at, |ui| {
+                let edit = |edit| sheet.edit(cx, hand, &answer.asked, *entry, &edit);
+                let text = entry.value().and_then(glyphcraft_kit::Value::as_str);
+                let read = text.map(FilterString::parse);
+                cells(ui, |ui| {
+                    if single && entries.len() > 1 {
+                        grips.row(ui, "filter");
                     }
-                    tell(ui, entry.sentences());
-                    ui.add_space(gap::S);
+                    let on = entry.is("enabled");
+                    let switch = Switch::new(Bind::given(on)).id_salt("on").tooltip(if on { "Switch off" } else { "Switch on" }).show(ui);
+                    if let Some(on) = switch.events.committed() {
+                        edit(json!({"kind": "enabled", "value": *on}));
+                    }
+                    let mut name = match &read {
+                        Some(Ok(read)) => label(&read.name),
+                        _ => "Filter".to_owned(),
+                    };
+                    if entry.key() == PRE_FILTER {
+                        name.push_str(" (before components become outlines)");
+                    }
+                    let room = (ui.available_width() - 2.0 * (size::CONTROL + gap::S)).max(1.0);
+                    let (place, _) = ui.allocate_exact_size(vec2(room, size::CONTROL), Sense::hover());
+                    words(ui, place, &name, if on { Look::of(ui).text } else { Look::of(ui).quiet });
+                    if icon_button(ui, "minus", "Remove this filter", true) {
+                        edit(json!({"kind": "remove"}));
+                    }
                 });
-            }
-            moved = grips.end(ui);
-        },
-    );
+                let written = match read {
+                    Some(Ok(read)) => values(ui, &read, narrow, &format!("filter {of} {at}")),
+                    _ => whole(ui, text),
+                };
+                if let Some(text) = written {
+                    edit(json!({"kind": "value", "value": text}));
+                }
+                tell(ui, entry.sentences());
+                ui.add_space(gap::S);
+            });
+        }
+        moved = grips.end(ui);
+    }
     if let Some(filter) = add {
         hand.run(cx, "font.customParameters.add", json!({"scope": "instance", "targets": of, "name": FILTER, "value": filter}));
     }

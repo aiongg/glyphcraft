@@ -1,7 +1,7 @@
 //! 16.1.4: the format an export writes its colors in, and the palette an SVG table has.
 
 use egui::Ui;
-use glyphcraft_kit::controls::{pick, section};
+use glyphcraft_kit::controls::pick;
 use glyphcraft_kit::engine::color::export::{
     COLOR_LAYERS_TO_COLR, COLOR_LAYERS_TO_SVG, COLOR_PALETTE_FOR_SVG, EXPORT_COLR_TABLE, EXPORT_SBIX_TABLE, EXPORT_SVG_TABLE, MASTER_COLOR,
     has_color_layers,
@@ -12,7 +12,7 @@ use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::fields::SEVERAL;
 use glyphcraft_widgets::form::row;
 
-use crate::exports::places_of;
+use crate::exports::{part, places_of};
 use crate::sheet::{Hand, batch, row_step};
 
 const AS_IN_EXPORT: usize = 0;
@@ -41,7 +41,8 @@ impl Colors {
             return &[];
         }
         let with_svg = same && [SVG, BOTH].contains(&first);
-        section(ui, "Color", |ui| {
+        part(ui, "Color", |_| {});
+        {
             row(ui, "Color", |ui| {
                 let mut choices: Vec<String> = CHOICES.iter().map(|choice| (*choice).to_owned()).collect();
                 let now = if same { first } else { choices.len() };
@@ -55,7 +56,7 @@ impl Colors {
             if with_svg {
                 self.palette(ui, cx, hand, of, chosen);
             }
-        });
+        }
         // With None, the entry for pictures made of pixels says what the menu says.
         let none = chosen.iter().all(|export| choice(&export.params) == NONE);
         let all =

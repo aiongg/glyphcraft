@@ -339,6 +339,15 @@ fn document_request(p: &Params, title: &str, timestamp: i64, autohinter: Option<
     Ok(Request { flavours, containers, options, dest, first_only: false, autohinter, naming: Default::default(), instance_outputs: true, strict })
 }
 
+/// The entry `skipped` of a font of `doc` with its document: fonts of several documents may have one style name.
+fn in_document(mut skipped: Value, doc: &crate::DocState) -> Value {
+    if let Some(entry) = skipped.as_object_mut() {
+        entry.insert("document".into(), json!(doc.title));
+        entry.insert("documentId".into(), json!(doc.id));
+    }
+    skipped
+}
+
 fn export_all(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("file.exportAll", v)?;
     let docs = s.documents();
@@ -421,7 +430,8 @@ fn export_all(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let written: usize = reports.iter().map(|(_, _, r)| r.file_count()).sum();
     if written == 0 {
-        let skipped: Vec<Value> = reports.into_iter().flat_map(|(_, _, r)| r.skipped).collect();
+        let skipped: Vec<Value> =
+            reports.into_iter().flat_map(|(doc, _, r)| r.skipped.into_iter().map(move |entry| in_document(entry, doc))).collect();
         return Err(export_check::nothing_written(&subjects, &skipped));
     }
     let mut sinks: Vec<Sink> = sinks.into_iter().map(|(_, sink)| sink).collect();

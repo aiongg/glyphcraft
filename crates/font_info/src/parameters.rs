@@ -3,6 +3,7 @@
 
 use egui::{Rect, Sense, Ui, pos2, vec2};
 use glyphcraft_kit::controls::{check_box, icon_control, words};
+use glyphcraft_kit::engine::model::axes;
 use glyphcraft_kit::letters::fill;
 use glyphcraft_kit::message::sign_at;
 use glyphcraft_kit::{Cx, Look, Value, gap, json, size};
@@ -12,6 +13,7 @@ use glyphcraft_widgets::finder::Choice;
 use glyphcraft_widgets::{Answer, Asked};
 
 use crate::entries;
+use crate::exports::is_static;
 use crate::page::{self, Word};
 use crate::sheet::{Hand, Row, Sheet, as_number, batch, tell, with};
 
@@ -80,7 +82,10 @@ impl Parameters {
         let entries = Row::all(&answer, "params");
         ui.spacing_mut().item_spacing.y = 0.0;
         let mut drawn: Vec<&str> = Vec::new();
-        for &entry in &entries {
+        // The default master is chosen on the page of a variable font, while the font has one.
+        let varies = cx.font().is_some_and(|font| font.instances.iter().any(|one| !is_static(one)));
+        let elsewhere = |entry: &Row<'_>| varies && entry.key() == axes::ORIGIN;
+        for &entry in entries.iter().filter(|entry| !elsewhere(entry)) {
             match group_of(entry.key()).filter(|_| entry.occurrence() == 0) {
                 Some(&(name, members)) => {
                     if !drawn.contains(&name) {
