@@ -10,7 +10,7 @@ const DESIGNCRAFT: &[(&str, &str)] = &[
     ("path.align-selection", "Cmd+Alt+A"),
     ("glyph.duplicate", "Cmd+Alt+Shift+D"),
     // Place there.
-    ("glyph.add-image", "Cmd+D"),
+    ("path.background-from-file", "Cmd+D"),
     ("path.transform-again", "Cmd+Alt+3"),
     ("view.zoom-to-selection", "Cmd+Alt+="),
     ("view.show-guides", "Cmd+;"),

@@ -68,6 +68,7 @@ commands = [
     "fontView.generateMissingGlyphs",
     "glyph.addGlyphs",
     "glyph.addImage",
+    "layers.backgroundFromFile",
     "glyph.duplicateGlyph",
     "glyph.makeAlternate",
     "glyph.makeLigature",
@@ -217,6 +218,7 @@ commands = [
     "glyph.addComponent",
     "glyph.addComponentAllMasters",
     "glyph.addImage",
+    "layers.backgroundFromFile",
 ]
 refresh = [
     "command:glyphs",
@@ -535,6 +537,8 @@ commands = [
     "layers.toggleVisibility",
     "layers.useAsMaster",
     "path.assignBackground",
+    "layers.backgroundFromFile",
+    "layers.setBackgroundSource",
 ]
 refresh = ["command:glyphs", "command:masters", "command:axes"]
 notes = "The layers of the panel's glyphs by master: master, backup, intermediate and alternate layers, with visibility, colour and the layer shown. layers.rows gives the rows for several glyphs at once."

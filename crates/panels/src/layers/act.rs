@@ -9,6 +9,9 @@ use glyphcraft_kit::state::{Desk, Drawing, Front, Refused, Stand};
 use glyphcraft_kit::{Cx, Value, json, plain};
 use glyphcraft_tools::Selection;
 
+use glyphcraft_kit::FilePick;
+use glyphcraft_widgets::files_in;
+
 use super::tree::{Key, Line, Place, Sort, What};
 use super::{Here, Layers, editor};
 
@@ -450,6 +453,15 @@ pub(super) fn add_background(cx: &Cx<'_>, here: &Here<'_>, for_all: bool) {
     }
     let params = json!({"glyph": here.glyph.name, "master": here.master, "allMasters": for_all});
     add_and_open(cx, here, move |session| session.execute("layers.addDrawingLayer", &params));
+}
+
+/// Asks for fonts or pictures and puts them behind the letter in hand; `all`: in every master.
+pub(super) fn background_from_file(cx: &Cx<'_>, here: &Here<'_>, all: bool) {
+    let (glyph, master) = (here.glyph.name.to_string(), here.master.to_owned());
+    let kinds = vec![("Fonts and pictures".to_owned(), files_in::FONTS.into_iter().chain(files_in::PICTURES).collect())];
+    cx.pick_files(FilePick { title: "Background from File".to_owned(), kinds, ..FilePick::default() }, move |cx, files| {
+        files_in::backgrounds(cx, files, Some(vec![glyph]), Some(master), all);
+    });
 }
 
 /// Calculates a drawing from the others, or only its width. A version has no place of its own and takes its master's.

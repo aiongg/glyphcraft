@@ -289,7 +289,7 @@ struct Placement {
 }
 
 /// The file name without its folder and last extension (`Dje-cy.jpeg` → `Dje-cy`).
-fn glyph_name_of(file: &str) -> Option<&str> {
+pub(super) fn glyph_name_of(file: &str) -> Option<&str> {
     let name = file.rsplit(['/', '\\']).next()?;
     let stem = match name.rsplit_once('.') {
         Some((stem, _)) if !stem.is_empty() => stem,
@@ -413,11 +413,11 @@ fn add_image(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 /// An image as Add Image places it, its format and its pixel size when known.
-type ReadImage = (Image, ImageFormat, Option<(u32, u32)>);
+pub(super) type ReadImage = (Image, ImageFormat, Option<(u32, u32)>);
 
 /// The image Add Image places for `file`, its format and pixel size. Only the file's start is
 /// read ([`HEADER_BYTES`]) unless the header lies beyond it, as a TIFF's may.
-fn read_image(s: &Session, store: &dyn AssetStore, p: &Params, file: &str) -> Result<ReadImage> {
+pub(super) fn read_image(s: &Session, store: &dyn AssetStore, p: &Params, file: &str) -> Result<ReadImage> {
     let stored = s.stored_image_path(file).ok_or_else(|| p.bad(format!("`{file}` is not a usable file path")))?;
     let mut bytes = store.read_head(&stored, HEADER_BYTES).map_err(|e| p.bad(e.to_string()))?;
     let cut = bytes.len() >= HEADER_BYTES;
