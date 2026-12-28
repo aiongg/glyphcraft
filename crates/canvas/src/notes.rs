@@ -127,7 +127,7 @@ pub(crate) fn paint(ui: &Ui, open: &Open<'_>, selection: &Selection, writing: Op
             continue;
         }
         let chosen = selection.annotations.contains(&index);
-        let line = Stroke::new(LINE, if chosen { look.hold } else { look.warn });
+        let line = Stroke::new(LINE, if chosen { look.hand } else { look.warn });
         match Kind::of(note) {
             Kind::Text if writing.is_some_and(|writing| writing.index == index && writing.layer == open.layer.id && writing.side == open.side) => {
                 continue;
@@ -140,7 +140,7 @@ pub(crate) fn paint(ui: &Ui, open: &Open<'_>, selection: &Selection, writing: Op
                 if !usable(own.max) {
                     continue;
                 }
-                painter.rect(own, 2.0, sheet(look), Stroke::new(1.0, if chosen { look.hold } else { sheet(look) }), StrokeKind::Inside);
+                painter.rect(own, 2.0, sheet(look), Stroke::new(1.0, if chosen { look.hand } else { sheet(look) }), StrokeKind::Inside);
                 painter.galley(own.min + vec2(AROUND, AROUND), words, look.text);
             }
             Kind::Arrow => {
@@ -168,7 +168,7 @@ pub(crate) fn paint(ui: &Ui, open: &Open<'_>, selection: &Selection, writing: Op
         }
         // What a chosen note is dragged wider, larger or round by.
         if let Some(grip) = handle(note, &view).filter(|_| chosen).map(|grip| open.at(grip.x, grip.y)).filter(|grip| usable(*grip)) {
-            painter.circle(grip, 4.0, look.paper, Stroke::new(1.5, look.hold));
+            painter.circle(grip, 4.0, look.paper, Stroke::new(1.5, look.hand));
         }
     }
 }
@@ -205,7 +205,7 @@ pub(crate) fn write(ui: &mut Ui, page: &Page<'_>, held: &Held) -> bool {
     let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(room).id_salt("note"));
     inner.visuals_mut().selection.bg_fill = look.soft;
     let field = inner.add(field);
-    let sheet_of = egui::epaint::RectShape::new(field.rect.expand(AROUND), 2.0, sheet(look), Stroke::new(1.0, look.hold), StrokeKind::Inside);
+    let sheet_of = egui::epaint::RectShape::new(field.rect.expand(AROUND), 2.0, sheet(look), Stroke::new(1.0, look.hand), StrokeKind::Inside);
     ui.painter().set(ground, Shape::Rect(sheet_of));
     if !fresh(ui) {
         held.borrow_mut().writing = Some(writing);

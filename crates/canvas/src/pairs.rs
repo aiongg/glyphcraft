@@ -40,7 +40,7 @@ pub(crate) fn members(ui: &Ui, page: &Page<'_>) {
     let Some((_, row)) = page.plan.caret(caret.line, caret.at) else { return };
     let after = caret.at.saturating_sub(row.first);
     let first = after.checked_sub(1).and_then(|at| row.letters.get(at));
-    let shade = page.look.hold.gamma_multiply(0.10);
+    let shade = page.look.hand.gamma_multiply(0.10);
     let scale = (row.scale * page.camera.scale) as f32;
     // The first letter's group is that of its right side; its members keep that side where the letter has it.
     let sides: [(_, fn(&KernGroups) -> Option<&String>, bool); 2] =
@@ -112,7 +112,7 @@ impl Level {
                 let up = f64::from(-response.drag_delta().y) / scale;
                 self.at = Some((height + up).clamp(-f64::from(doc.font.units_per_em), 2.0 * f64::from(doc.font.units_per_em)));
             }
-            ui.painter().hline(left..=right, y, Stroke::new(1.0, look.hold.gamma_multiply(0.5)));
+            ui.painter().hline(left..=right, y, Stroke::new(1.0, look.hand.gamma_multiply(0.5)));
             for letter in row.letters.iter().filter(asked) {
                 let Some([before, after]) = sides.get(letter.glyph.as_str()) else { continue };
                 let from = page.screen(letter.x, 0.0).x;
@@ -123,8 +123,8 @@ impl Level {
                 let say = |space: Option<f64>, x: f32, way: f32, at: Align2| {
                     let Some(space) = space else { return };
                     let inner = x + way * (space * scale) as f32;
-                    ui.painter().line_segment([pos2(x, y), pos2(inner, y)], Stroke::new(2.0, look.hold));
-                    ui.painter().text(pos2(x, y) + vec2(way * 2.0, -gap::XS / 2.0), at, trimmed(space, 0), small.clone(), look.hold);
+                    ui.painter().line_segment([pos2(x, y), pos2(inner, y)], Stroke::new(2.0, look.hand));
+                    ui.painter().text(pos2(x, y) + vec2(way * 2.0, -gap::XS / 2.0), at, trimmed(space, 0), small.clone(), look.hand);
                 };
                 say(*before, from, 1.0, Align2::LEFT_BOTTOM);
                 say(*after, to, -1.0, Align2::RIGHT_BOTTOM);

@@ -1,6 +1,7 @@
 //! The tools at the left: eleven buttons in one column, from the list. A letter key chooses a tool while no field has the
 //! keyboard and no text is typed.
 
+use craft::ui::buttons::ActiveLook;
 use craft::ui::contract::{BodyCx, Gap, ShowContainer as _, Tracked};
 use craft::ui::layout_components::Stack;
 use craft::ui::primitives::IconSpec;
@@ -126,7 +127,7 @@ impl App {
 fn rail(ui: &mut Ui, app: &mut App) {
     let now = Tool::ALL.iter().position(|tool| *tool == app.window.stand.tool).unwrap_or(0);
     let tools = &app.window.tools;
-    let out = ToolRail::new("Tools", &tools.slots, &now, &tools.last_used).show_rail(ui, |_, _| {});
+    let out = ToolRail::new("Tools", &tools.slots, &now, &tools.last_used).active_look(ActiveLook::Solid).show_rail(ui, |_, _| {});
     if let Some(last_used) = out.last_used {
         app.window.tools.last_used = Tracked::new(last_used);
     }

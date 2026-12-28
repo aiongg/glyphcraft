@@ -64,13 +64,14 @@ pub(crate) fn heights(open: &Open<'_>) -> (Vec<f64>, Vec<(f64, f64)>) {
     (heights, open.doc.font.alignment_zones(open.master).iter().map(|zone| (zone.pos, zone.pos + zone.size)).collect())
 }
 
-/// The pale ground of the box: from 0 to the width, from the lowest height to the highest. It lies under all letters.
+/// The ground of the box: from 0 to the width, from the lowest height to the highest. It lies under all letters. It is the paper
+/// on the gray of the line, without a tint: one judges a drawing on it.
 pub(crate) fn ground(painter: &Painter, open: &Open<'_>) {
     let heights = shown(open);
     let y = |pick: fn(f64, f64) -> f64| heights.iter().map(|metric| metric.y).reduce(pick);
     if let Some((low, high)) = y(f64::min).zip(y(f64::max)) {
         let ground = Rect::from_two_pos(open.at(0.0, high), open.at(open.layer.width, low));
-        painter.rect_filled(ground, 0.0, open.page.look.soft.gamma_multiply(0.6));
+        painter.rect_filled(ground, 0.0, open.page.look.paper);
     }
 }
 
@@ -154,7 +155,7 @@ fn guides(painter: &Painter, open: &Open<'_>, selection: &Selection) {
     let hidden = data.map_or_else(Vec::new, |data| out_of_scope(&open.doc.font, data, open.glyph, open.master));
     let global = open.master.guides.iter().enumerate().filter(|(index, _)| !hidden.contains(index));
     let global = global.map(|(index, guide)| (GuideScope::Global, Holder::Master, look.bad, index, guide));
-    let local = open.layer.info.guides.iter().enumerate().map(|(index, guide)| (GuideScope::Local, Holder::Layer, look.hold, index, guide));
+    let local = open.layer.info.guides.iter().enumerate().map(|(index, guide)| (GuideScope::Local, Holder::Layer, look.hand, index, guide));
     for (scope, holder, color, index, guide) in global.chain(local) {
         let chosen = selection.guides.contains(&GuideRef { scope, index });
         line(&painter, open, guide, placed_x(guide, holder, open.layer.width), color, chosen);

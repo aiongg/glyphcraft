@@ -109,7 +109,7 @@ impl<'a> GlyphRows<'a> {
                 let response = ui.interact(rect, ui.scope_id().with(("pick", at)), Sense::CLICK);
                 response.widget_info(|| WidgetInfo::selected(Role::Button, true, at == chosen, &one.name));
                 if at == chosen {
-                    ui.painter().rect_filled(rect, size::RADIUS, Look::of(ui).soft);
+                    ui.painter().rect_filled(rect, size::RADIUS, Look::of(ui).chosen);
                 } else if response.hovered() {
                     ui.painter().rect_filled(rect, size::RADIUS, Look::of(ui).hover);
                 }

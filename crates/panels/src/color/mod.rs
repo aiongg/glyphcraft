@@ -5,10 +5,11 @@
 mod shape;
 
 use egui::{Rect, Sense, Stroke, StrokeKind, Ui, vec2};
-use glyphcraft_kit::controls::{Heading, field_row, fresh, pick, segments, words_in};
+use glyphcraft_kit::controls::{Heading, field_row, fresh, pick, words_in};
 use glyphcraft_kit::menu::{context_menu, menu_row};
 use glyphcraft_kit::{Cx, Look, Part, Value, gap, json, size};
 use glyphcraft_widgets::Asked;
+use glyphcraft_widgets::blocks::segments;
 use glyphcraft_widgets::color_pick::{Name, Picker, Rgba, hex, paint_swatch, parse};
 
 use shape::{Selected, Shapes};
@@ -178,7 +179,7 @@ impl Color {
         }
         let rect = cell(shown);
         let response = ui.interact(rect, ui.scope_id().with("add"), Sense::click()).on_hover_text("Add Color");
-        let ground = if response.hovered() { look.hover } else { look.soft };
+        let ground = if response.hovered() { look.hover } else { look.band };
         ui.painter().rect_filled(rect, size::RADIUS, ground);
         words_in(ui, rect, "+", egui::FontId::proportional(size::WORDS), look.text, egui::Align2::CENTER_CENTER);
         if response.clicked() && fresh(ui) {

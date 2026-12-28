@@ -161,7 +161,7 @@ fn kerning(ui: &Ui, page: &Page<'_>, row: &Row, (top, bottom): (f32, f32)) {
         ui.painter().rect_filled(bar, 0.0, if here { color } else { color.gamma_multiply(0.45) });
         if here && row.scale > 0.0 && page.cx.tab().is_some_and(|tab| tab.text_selection().is_none()) {
             let words = format!("{}", (letter.kern / row.scale).round());
-            ui.painter().text(pos2(bar.center().x, bottom + 2.0), Align2::CENTER_TOP, words, FontId::proportional(size::SMALL), page.look.hold);
+            ui.painter().text(pos2(bar.center().x, bottom + 2.0), Align2::CENTER_TOP, words, FontId::proportional(size::SMALL), page.look.hand);
         }
     }
 }
@@ -298,7 +298,7 @@ fn cursor(ui: &Ui, page: &Page<'_>) {
 /// The ground of the letters that are selected in the text.
 fn selected(ui: &Ui, page: &Page<'_>) {
     let Some((tab, (from, to))) = page.cx.tab().and_then(|tab| Some((tab, tab.text_selection()?))) else { return };
-    let color = page.look.hold.gamma_multiply(0.22);
+    let color = page.look.soft;
     for row in page.plan.rows.iter().filter(|row| (from.line..=to.line).contains(&row.line)) {
         let start = if row.line == from.line { from.at } else { 0 };
         let end = if row.line == to.line { to.at } else { usize::MAX };

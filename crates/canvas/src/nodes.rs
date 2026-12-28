@@ -33,7 +33,7 @@ pub(crate) fn touching(
         return Vec::new();
     }
     let half = size(em) * look.drawn.nodes * 3.2;
-    let color = look.hold.gamma_multiply(0.45);
+    let color = look.hand.gamma_multiply(0.45);
     let paths = layer.shapes.iter().filter_map(|shape| if let Part::Path(path) = shape { Some(path) } else { None });
     let nodes = paths.flat_map(|path| &path.nodes).filter(|node| node.on_curve());
     let mark = |node: &glyphcraft_kit::engine::model::Node| {
@@ -68,10 +68,10 @@ pub(crate) fn numbers(painter: &Painter, layer: &Layer, look: &Look, at: &dyn Fn
         for (number, (_, place)) in (1..).zip(nodes).filter(|(_, (_, place))| clip.contains(**place)) {
             // Away from the middle of the path, where the outline is least in the way.
             let away = (*place - middle.to_pos2()).normalized() * 12.0;
-            let galley = painter.layout_no_wrap(number.to_string(), font.clone(), look.hold);
+            let galley = painter.layout_no_wrap(number.to_string(), font.clone(), look.hand);
             let ground = Align2::CENTER_CENTER.anchor_size(*place + away, galley.size());
             painter.rect_filled(ground.expand2(Vec2::new(2.0, 0.0)), 3.0, look.paper.gamma_multiply(0.8));
-            painter.galley(ground.min, galley, look.hold);
+            painter.galley(ground.min, galley, look.hand);
         }
     }
 }
@@ -120,7 +120,7 @@ pub(crate) fn shapes(
             let ends = !path.closed && (Some(index) == first || Some(index) == last);
             if let Some(along) = heading(path, &places, index, Some(index) == first).filter(|_| ends) {
                 let across = along.rot90() * marks.half * 2.2;
-                lines.push(Shape::line_segment([*place - across, *place + across], Stroke::new(2.0, look.hold)));
+                lines.push(Shape::line_segment([*place - across, *place + across], Stroke::new(2.0, look.hand)));
             }
             let passed = if node.is_super_smooth() { path.effective_place(index).ok() } else { None };
             if let Some(passed) = passed {
@@ -146,8 +146,8 @@ impl Marks<'_> {
     fn colours(&self, own: Color32, full: bool) -> (Color32, Stroke) {
         match (full, self.dots) {
             // The rim of paper sets a selected dot off from the outline and the dots beside it.
-            (true, true) => (self.look.hold, Stroke::new(1.0, self.look.paper)),
-            (true, false) => (self.look.hold, Stroke::new(1.2, self.look.hold)),
+            (true, true) => (self.look.hand, Stroke::new(1.0, self.look.paper)),
+            (true, false) => (self.look.hand, Stroke::new(1.2, self.look.hand)),
             (false, true) => (own, Stroke::NONE),
             (false, false) => (self.look.paper, Stroke::new(1.2, own)),
         }

@@ -233,11 +233,11 @@ impl OtherForm {
                     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, chosen, name));
                     let inner = rect.shrink(2.0);
                     if chosen || response.hovered() {
-                        ui.painter().rect_filled(inner, size::RADIUS, if chosen { look.soft } else { look.hover });
+                        ui.painter().rect_filled(inner, size::RADIUS, if chosen { look.chosen } else { look.hover });
                     }
                     let (drawing, words) = inner.split_top_bottom_at_y(inner.bottom() - NAME);
                     picture(ui, drawing, cx.letters, doc, name, master, character(&doc.font, name));
-                    let color = if chosen { look.hold } else { look.quiet };
+                    let color = if chosen { look.text } else { look.quiet };
                     words_in(ui, words.shrink2(vec2(3.0, 0.0)), name, FontId::proportional(size::SMALL), color, Align2::CENTER_CENTER);
                     if response.clicked() {
                         taken = Some(name.clone());

@@ -15,7 +15,7 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, overlays: &[Overlay], at: &dyn Fn(
     let (painter, look) = (ui.painter(), &page.look);
     let place = |point: &Point| at(point.x, point.y);
     let near = |at: &Pos2| at.x.abs() < FAR && at.y.abs() < FAR;
-    let thin = Stroke::new(1.0, look.hold);
+    let thin = Stroke::new(1.0, look.hand);
     let mut way: Vec<Pos2> = Vec::new();
     for overlay in overlays {
         match overlay {
@@ -25,7 +25,7 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, overlays: &[Overlay], at: &dyn Fn(
                     continue;
                 }
                 painter.add(match kind {
-                    OverlayKind::Marquee => Shape::convex_polygon(points, look.hold.gamma_multiply(0.12), thin),
+                    OverlayKind::Marquee => Shape::convex_polygon(points, look.hand.gamma_multiply(0.12), thin),
                     _ => Shape::closed_line(points, thin),
                 });
             }

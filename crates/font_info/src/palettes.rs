@@ -138,7 +138,7 @@ impl Palettes {
                 }
             }
             let (rect, response) = ui.allocate_exact_size(vec2(size::CONTROL, size::CONTROL), Sense::click());
-            let ground = if response.hovered() { look.hover } else { look.soft };
+            let ground = if response.hovered() { look.hover } else { look.band };
             ui.painter().rect_filled(rect, size::RADIUS, ground);
             words_in(ui, rect, "+", FontId::proportional(size::WORDS), look.text, Align2::CENTER_CENTER);
             if response.on_hover_text("Add a color to all palettes").clicked() && fresh(ui) {

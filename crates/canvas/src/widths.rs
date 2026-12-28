@@ -22,10 +22,10 @@ pub(crate) fn paint(painter: &Painter, open: &Open<'_>, selected: Option<Place>)
         }
         let chosen = selected == Some(mark.place);
         painter.line_segment([left, right], Stroke::new(3.0, look.paper));
-        painter.line_segment([left, right], Stroke::new(1.0, look.hold));
+        painter.line_segment([left, right], Stroke::new(1.0, look.hand));
         for edge in [left, right] {
-            painter.circle(edge, EDGE, look.paper, Stroke::new(1.0, look.hold));
+            painter.circle(edge, EDGE, look.paper, Stroke::new(1.0, look.hand));
         }
-        painter.circle(at, DOT, if chosen { look.hold } else { look.paper }, Stroke::new(1.5, look.hold));
+        painter.circle(at, DOT, if chosen { look.hand } else { look.paper }, Stroke::new(1.5, look.hand));
     }
 }

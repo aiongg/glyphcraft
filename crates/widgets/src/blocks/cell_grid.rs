@@ -257,7 +257,7 @@ impl CellGrid {
         let response = ui.interact(place, id.with(at), Sense::CLICK);
         response.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, on, &cell.name));
         if on {
-            ui.painter().rect_filled(place, size::RADIUS, look.soft);
+            ui.painter().rect_filled(place, size::RADIUS, look.chosen);
         } else if response.hovered() {
             ui.painter().rect_filled(place, size::RADIUS, look.hover);
         }

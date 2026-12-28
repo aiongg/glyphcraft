@@ -240,7 +240,7 @@ impl<'a> MapRows<'a> {
         let look = Look::of(ui);
         if chosen {
             let behind = Rect::from_min_size(ui.cursor().min, vec2(MAP_ROWS, size::CONTROL));
-            ui.painter().rect_filled(behind, size::RADIUS, look.soft);
+            ui.painter().rect_filled(behind, size::RADIUS, look.chosen);
         }
         let mut did = None;
         if let Some(number) = Num::new("Internal", inside).follows(self.follows).show(ui, size::FIELD) {

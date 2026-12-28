@@ -446,7 +446,7 @@ impl Row<'_> {
             });
             if response.hovered() {
                 pointed = Some(letter.as_str());
-                painter.rect_filled(room, size::RADIUS, look.soft);
+                painter.rect_filled(room, size::RADIUS, look.chosen);
             }
             if let (Some(drawn), Ok(mut shapes)) = (drawn, shapes.0.lock())
                 && let Some(ink) = shapes.ink(drawn, letter)
@@ -456,7 +456,7 @@ impl Row<'_> {
                 let by = vec2(on_grid(room.center().x - middle), on_grid(top + laid.foot));
                 let (fill, strip) = match (chip.new, out) {
                     (_, true) => (look.quiet.gamma_multiply(0.3), look.quiet.gamma_multiply(0.3)),
-                    (true, false) => (look.ink, look.hold),
+                    (true, false) => (look.ink, look.hand),
                     (false, false) => (look.quiet.gamma_multiply(0.55), look.side),
                 };
                 put(&painter, &shape.fill, by, fill.gamma_multiply(strength));
@@ -490,7 +490,7 @@ impl Row<'_> {
                 let outermost = if right { ink.x1 } else { ink.x0 } as f32 * laid.large / upm;
                 let by = vec2(on_grid(at - outermost), on_grid(first.top() + laid.foot));
                 put(&painter, &shape.fill, by, look.ink.gamma_multiply(fill * strength));
-                put(&painter, &shape.strip, by, look.hold.gamma_multiply(strip * strength));
+                put(&painter, &shape.strip, by, look.hand.gamma_multiply(strip * strength));
             };
             let faint = if front.is_some() { 0.35 } else { 1.0 };
             for name in kept.iter().filter(|name| Some(name.as_str()) != front) {

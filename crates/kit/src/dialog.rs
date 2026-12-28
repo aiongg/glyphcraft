@@ -25,7 +25,7 @@ pub const QUESTION: f32 = 340.0;
 pub enum Role {
     Cancel,
     Other,
-    /// The blue one, on Return.
+    /// The filled one, on Return.
     Action,
     /// Loses something: red, at the left, away from the others.
     Loses,
