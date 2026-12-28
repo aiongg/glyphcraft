@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use egui::{Pos2, Rect, Stroke, StrokeKind, Ui, pos2};
-use glyphcraft_widgets::files_in;
+use glyphcraft_widgets::{cursor, files_in};
 
 use crate::Page;
 use crate::plan::{Letter, Row};
@@ -22,14 +22,15 @@ fn letter_at<'a>(page: &'a Page<'_>, at: Option<Pos2>) -> Option<(&'a Row, &'a L
     page.plan.letter(under.or_else(|| page.cx.tab()?.open_place())?)
 }
 
-/// Whether files are over the page, and where.
+/// Whether files are over the page, and where. The system is asked only while there are files.
 fn over(ui: &Ui, page: &Page<'_>) -> (bool, Option<Pos2>) {
-    let at = ui.input(|input| input.pointer.latest_pos());
+    let files = ui.input(|input| !input.raw.hovered_files.is_empty() || !input.raw.dropped_files.is_empty());
+    let at = files.then(|| cursor::pointer(ui.ctx())).flatten().or_else(|| ui.input(|input| input.pointer.latest_pos()));
     (at.is_none_or(|at| page.room.contains(at)), at)
 }
 
-/// The letter a font goes to: the one right under the pointer, so that a font dropped beside the letters is opened. Linux
-/// and macOS tell no place while files are dragged; then it is the open letter, as the frame shows.
+/// The letter a font goes to: the one right under the pointer, so that a font dropped beside the letters is opened. Where
+/// the system tells no place while files are dragged (Wayland), it is the open letter, as the frame shows.
 fn under<'a>(page: &'a Page<'_>, at: Option<Pos2>) -> Option<(&'a Row, &'a Letter)> {
     let Some(at) = at else { return letter_at(page, None) };
     let (x, y) = page.canvas(at);
@@ -51,6 +52,8 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>) {
     let (here, at) = over(ui, page);
     let fonts = !hovered.is_empty() && hovered.iter().any(|file| files_in::is_font(file));
     if count > 0 {
+        // A drag sends no events, so the frame follows the pointer only while frames are asked for.
+        ui.ctx().request_repaint();
         files_in::claim(ui.ctx(), fonts && here && under(page, at).is_some());
     }
     let found = if fonts { under(page, at) } else { letter_at(page, at).filter(|_| count == 1) };

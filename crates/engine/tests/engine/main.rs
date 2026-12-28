@@ -57,6 +57,7 @@ mod axes;
 mod axis_ends;
 mod axis_points;
 mod axis_range;
+mod background_from_file;
 mod background_layers;
 mod base;
 mod batch_cancel;

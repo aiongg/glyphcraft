@@ -50,6 +50,7 @@ pub mod color_pick;
 pub mod color_rows;
 pub mod composite;
 pub mod copied_glyphs;
+pub mod cursor;
 pub mod fields;
 pub mod files_in;
 pub mod finder;

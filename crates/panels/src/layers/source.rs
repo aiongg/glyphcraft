@@ -7,15 +7,8 @@ use std::rc::Rc;
 use glyphcraft_kit::controls::{pick, text as field};
 use glyphcraft_kit::engine::model::Layer;
 use glyphcraft_kit::engine::model::backgrounds::BACKGROUND_SOURCE;
-use glyphcraft_kit::{Cx, Look, Ui, Value, gap, icons, json, plain, size};
+use glyphcraft_kit::{Cx, Look, Ui, Value, icons, json, plain, size};
 use glyphcraft_widgets::form;
-
-const WIDE: f32 = 130.0;
-
-/// The width of a field beside its name, inside the panel.
-fn fitting(ui: &Ui) -> f32 {
-    (ui.available_width() - gap::S).clamp(40.0, WIDE)
-}
 
 #[derive(Default)]
 pub(super) struct Source {
@@ -57,7 +50,7 @@ impl Source {
             cx.run("layers.setBackgroundSource", params);
         };
         let from = text("sourceGlyph");
-        if let Some(name) = form::row(ui, "Glyph", |ui| field(ui, "Glyph", &from, ready, fitting(ui)))
+        if let Some(name) = form::row(ui, "Glyph", |ui| field(ui, "Glyph", &from, ready, ui.available_width()))
             && name != from
         {
             change("sourceGlyph", &name);
@@ -65,7 +58,7 @@ impl Source {
         let style = text("style");
         let at = styles.iter().position(|one| *one == style).unwrap_or(0);
         let shown = if styles.is_empty() { vec![style] } else { styles.clone() };
-        let chosen = form::row(ui, "Style", |ui| ui.add_enabled_ui(ready, |ui| pick(ui, "Style", at, &shown, fitting(ui))).inner);
+        let chosen = form::row(ui, "Style", |ui| ui.add_enabled_ui(ready, |ui| pick(ui, "Style", at, &shown, ui.available_width())).inner);
         if let Some(name) = chosen.and_then(|at| styles.get(at)) {
             change("style", name);
         }

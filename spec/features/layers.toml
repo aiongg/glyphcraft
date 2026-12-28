@@ -128,7 +128,8 @@ when = "v1"
 ref = "Glyphs"
 details = [
   "Each file is a background row of its own, added to those there are. A picture is locked.",
-  "A font gives the outlines of the glyph of the same name, else of the same Unicode value, scaled to this font’s units per em. Nothing is asked.",
+  "A font gives the outlines of the glyph of the same name, else of the same Unicode value, scaled to this font’s units per em. No anchors come with them. Nothing is asked.",
+  "A dragged file goes to the letter under the pointer. Where the system tells no place during a drag (Wayland), to the open letter.",
   "Its style is the one named like the master, else the regular one. A variable font offers its named styles. A font that is open is read as it is now.",
   "With the row open, *Glyph* and *Style* at the foot of Layers take another one. A file that is gone leaves the outlines.",
   "A font that lacks the glyph makes no background. With one letter, a list asks which glyph is meant.",

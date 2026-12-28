@@ -174,6 +174,7 @@ fn open_document<'s>(s: &'s Session, path: &Path) -> Option<&'s Font> {
 
 /// The font at `path`: as it is in the app when it is open there, else from the file.
 fn load(s: &Session, p: &Params, path: &Path) -> Result<Fonts> {
+    let unreadable = || p.bad("This font can't be read");
     if let Some(font) = open_document(s, path) {
         return Ok(Fonts::of(vec![font.clone()]));
     }
@@ -181,16 +182,16 @@ fn load(s: &Session, p: &Params, path: &Path) -> Result<Fonts> {
     let faces = match crate::io::open(path, None) {
         Ok((font, _)) => vec![font],
         // A collection opens one member at a time.
-        Err(whole) => {
+        Err(_) => {
             let faces: Vec<Font> = (0..MAX_FACES).map_while(|face| crate::io::open(path, Some(face)).ok()).map(|(font, _)| font).collect();
             if faces.is_empty() {
-                return Err(whole);
+                return Err(unreadable());
             }
             faces
         }
     };
     for font in &faces {
-        font.check()?;
+        font.check().map_err(|_| unreadable())?;
     }
     let fonts = Fonts::of(faces);
     if fonts.styles.is_empty() {
@@ -218,7 +219,7 @@ fn with_parts(font: &Font, name: &str) -> Vec<String> {
     found
 }
 
-/// The drawing of the glyph `name` in the style, all of it as paths, with its anchors.
+/// The drawing of the glyph `name` in the style, all of it as paths.
 fn drawing(p: &Params, font: &Font, style: &Style, name: &str) -> Result<Layer> {
     let fail = |why: String| p.bad(format!("glyph `{name}` of the font file: {why}"));
     let (mut layer, shapes) = match &style.at {
@@ -250,6 +251,8 @@ fn drawing(p: &Params, font: &Font, style: &Style, name: &str) -> Result<Layer> 
         }
     };
     layer.shapes = shapes;
+    // A background takes the outlines only.
+    layer.anchors.clear();
     Ok(layer)
 }
 
@@ -280,7 +283,7 @@ fn outlines(p: &Params, here: &Font, from: (&Font, &Style, &str), glyph: &str) -
 }
 
 enum Content {
-    Outlines { shapes: Vec<Shape>, anchors: Vec<glyphcraft_model::Anchor>, source: Stored },
+    Outlines { shapes: Vec<Shape>, source: Stored },
     Picture(glyphcraft_model::Image),
 }
 
@@ -377,7 +380,7 @@ fn add(s: &mut Session, v: &Value) -> Result<Value> {
                         };
                         let drawn = outlines(&p, font, (source, style, &from), &name)?;
                         let source = stored(&path, &from, &style.name);
-                        (fonts.title(style), Content::Outlines { shapes: drawn.shapes, anchors: drawn.anchors, source })
+                        (fonts.title(style), Content::Outlines { shapes: drawn.shapes, source })
                     }
                 };
                 made.push(Made { glyph: name.clone(), master: master.id.to_string(), name: content.0, content: content.1 });
@@ -400,9 +403,8 @@ fn add(s: &mut Session, v: &Value) -> Result<Value> {
                 layer.info.visible = true;
                 layer.make_background(false);
                 match one.content {
-                    Content::Outlines { shapes, anchors, source } => {
+                    Content::Outlines { shapes, source } => {
                         layer.shapes = shapes;
-                        layer.anchors = anchors;
                         layer.info.user_data.0.insert(BACKGROUND_SOURCE, source);
                     }
                     Content::Picture(image) => layer.info.image = Some(image),
@@ -473,7 +475,6 @@ fn set_source(s: &mut Session, v: &Value) -> Result<Value> {
         let mut held = font.glyph_mut(&glyph)?;
         let layer = held.layers.iter_mut().find(|l| l.id == id).ok_or_else(|| p.bad("the background is gone"))?;
         layer.shapes = drawn.shapes;
-        layer.anchors = drawn.anchors;
         layer.info.name = Some(name.clone());
         layer.info.user_data.0.insert(BACKGROUND_SOURCE, kept);
         layer.forget_ids();
