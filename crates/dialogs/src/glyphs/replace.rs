@@ -4,20 +4,16 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use egui::{Align2, FontId, Label, RichText, Sense, vec2};
-use glyphcraft_kit::controls::words_in;
+use glyphcraft_kit::dialog::QUESTION;
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::letters::Letters;
 use glyphcraft_kit::state::Question;
-use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, json, plain, size};
+use glyphcraft_kit::{Cx, Part, Room, Ui, Value, json, plain};
+use glyphcraft_widgets::blocks::{Built, BuiltFrom, Drawn, grouped};
 use glyphcraft_widgets::composite::{COMMAND, build};
 use glyphcraft_widgets::form;
 
-use super::{character, names, picture};
-
-/// The height of one glyph of the list, and the room of the arrow between its two pictures.
-const ROW: f32 = 40.0;
-const ARROW: f32 = 24.0;
+use super::{character, names};
 
 #[derive(Default)]
 pub struct Replace {
@@ -29,17 +25,22 @@ pub struct Replace {
 /// What Replace makes of the letters.
 #[derive(Default)]
 struct After {
-    /// A copy of the font with the letters built, for their pictures.
+    /// A copy of the font with the letters built, for the pictures of their parts.
     copy: Option<Session>,
     letters: Letters,
-    /// The parts of each letter of the question.
-    parts: Vec<String>,
+    /// The letters of the question; without parts until the copy is there.
+    built: Vec<Built>,
     /// Why they can't be built.
     problem: Option<String>,
 }
 
+fn letters(cx: &Cx<'_>, question: &Question) -> Vec<Built> {
+    let letter = |name: &String| Built { name: name.clone(), character: cx.font().and_then(|font| character(font, name)), parts: Vec::new() };
+    question.names.iter().map(letter).collect()
+}
+
 impl After {
-    fn of(session: &Session, question: &Question) -> After {
+    fn of(session: &Session, question: &Question, mut built: Vec<Built>) -> After {
         let worked = session.detached().and_then(|copy| {
             let mut copy = Session::from(copy.session());
             let answer = copy.execute(question.command, &question.params)?;
@@ -47,13 +48,15 @@ impl After {
         });
         let (copy, answer) = match worked {
             Ok(worked) => worked,
-            Err(e) => return After { problem: Some(plain(&e)), ..After::default() },
+            Err(e) => return After { built, problem: Some(plain(&e)), ..After::default() },
         };
-        let built = answer.get("glyphs").and_then(Value::as_array).into_iter().flatten();
-        let parts: HashMap<&str, String> =
-            built.filter_map(|one| Some((one.get("glyph").and_then(Value::as_str)?, names(one, "components").join(" + ")))).collect();
-        let parts = question.names.iter().map(|name| parts.get(name.as_str()).cloned().unwrap_or_default()).collect();
-        After { copy: Some(copy), parts, ..After::default() }
+        let glyphs = answer.get("glyphs").and_then(Value::as_array).into_iter().flatten();
+        let mut parts: HashMap<&str, Vec<String>> =
+            glyphs.filter_map(|one| Some((one.get("glyph").and_then(Value::as_str)?, names(one, "components")))).collect();
+        for one in &mut built {
+            one.parts = parts.remove(one.name.as_str()).unwrap_or_default();
+        }
+        After { copy: Some(copy), built, ..After::default() }
     }
 }
 
@@ -68,9 +71,11 @@ impl Replace {
             return;
         }
         self.of = of;
+        let built = letters(cx, question);
+        *self.after.borrow_mut() = After { built: built.clone(), ..After::default() };
         let (after, question) = (Rc::clone(&self.after), question.clone());
         cx.work(move |session, _, _| {
-            *after.borrow_mut() = After::of(session, &question);
+            *after.borrow_mut() = After::of(session, &question, built);
             None
         });
         ui.ctx().request_repaint();
@@ -78,39 +83,29 @@ impl Replace {
 }
 
 impl Part for Replace {
+    fn title(&mut self, cx: &Cx<'_>) -> Option<String> {
+        Some(match question(cx)?.names.len() {
+            1 => "Replace your drawing?".to_owned(),
+            count => format!("Replace {} drawings?", grouped(count as u64)),
+        })
+    }
+
+    fn room(&self) -> Room {
+        Room::Wide(QUESTION)
+    }
+
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let Some(question) = question(cx) else { return };
         self.look(ui, cx, question);
-        let (look, after) = (Look::of(ui), self.after.borrow());
-        let head = match question.names.len() {
-            1 => "You have drawn this letter yourself. Replace it with its components?".to_owned(),
-            count => format!("You have drawn these {count} letters yourself. Replace them with their components?"),
-        };
-        let (words, color) = after.problem.as_ref().map_or((&head, look.text), |problem| (problem, look.warn));
-        ui.add(Label::new(RichText::new(words).color(color)).wrap());
-        ui.add_space(gap::S);
-        let Some((doc, master)) = cx.doc().zip(cx.master()) else { return };
-        let layer = cx.layer().unwrap_or(master);
+        let after = self.after.borrow();
+        let before = Drawn::of(cx).map(|drawn| Drawn { master: cx.layer().unwrap_or(drawn.master), ..drawn });
+        // The parts have the layers of the masters only.
         let built = after.copy.as_ref().and_then(|copy| copy.active());
-        let (list, height) = form::listing(ui, ROW, question.names.len());
-        list.show_rows(ui, height, question.names.len(), |ui, shown| {
-            for at in shown {
-                let Some(name) = question.names.get(at) else { continue };
-                let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
-                let (now, rest) = rect.split_left_right_at_x(rect.left() + ROW);
-                let (arrow, rest) = rest.split_left_right_at_x(rest.left() + ARROW);
-                let (then, rest) = rest.split_left_right_at_x(rest.left() + ROW);
-                picture(ui, now, cx.letters, doc, name, layer, character(&doc.font, name));
-                if let Some(built) = built {
-                    words_in(ui, arrow, "→", FontId::proportional(size::WORDS), look.quiet, Align2::CENTER_CENTER);
-                    picture(ui, then, &after.letters, built, name, layer, character(&built.font, name));
-                }
-                let (name_place, parts_place) = rest.split_left_right_at_x(rest.left() + rest.width() * 0.4);
-                words_in(ui, name_place.shrink2(vec2(gap::M, 0.0)), name, FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
-                let parts = after.parts.get(at).map_or("", String::as_str);
-                words_in(ui, parts_place, parts, FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
-            }
-        });
+        let built = built.zip(cx.master()).map(|(doc, master)| Drawn { letters: &after.letters, doc, master });
+        BuiltFrom::new(&after.built).show(ui, before, built);
+        if let Some(problem) = &after.problem {
+            form::refusal(ui, problem);
+        }
     }
 
     fn ready(&self, button: &str, _: &Cx<'_>) -> bool {
@@ -122,7 +117,7 @@ impl Part for Replace {
             let mut params = question.params.clone();
             match button {
                 "Replace" => build(cx, params),
-                "Keep Drawings" => {
+                "Keep" => {
                     let others: Vec<String> = names(&params, "glyphs").into_iter().filter(|name| !question.names.contains(name)).collect();
                     if !others.is_empty() {
                         if let Some(params) = params.as_object_mut() {

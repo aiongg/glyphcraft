@@ -115,6 +115,9 @@ fn touched(font: &Font, changed: &HashSet<String>, known: &mut HashMap<String, b
     found
 }
 
+/// What stays free between a letter and the edge of its box.
+const EDGE: f32 = 3.0;
+
 impl Letters {
     fn fresh(&self, doc: &DocState) -> RefMut<'_, Kept> {
         RefMut::map(self.kept.borrow_mut(), |fonts| {
@@ -209,13 +212,16 @@ impl Letters {
     }
 
     /// Fills a glyph with `em` points for the em, in the middle of `rect` by what it draws: an accent can have no width.
+    /// All stand on one line, but one that would leave `rect` above or below is moved into it.
     #[expect(clippy::too_many_arguments, reason = "as paint_in, and the size")]
     pub fn paint_middle(&self, painter: &Painter, doc: &DocState, glyph: &str, master: &str, rect: Rect, em: f32, colour: Color32) {
         let Some(path) = self.outline(doc, glyph, master) else { return };
         let bounds = path.bounding_box();
         let scale = em / f32::from(doc.font.units_per_em.max(1));
         let middle = ((bounds.x0 + bounds.x1) / 2.0) as f32;
-        let at = pos2(rect.center().x - middle * scale, rect.center().y + em * 0.26);
+        let line = rect.center().y + em * 0.26;
+        let (highest, lowest) = (rect.top() + EDGE + bounds.y1 as f32 * scale, rect.bottom() - EDGE + bounds.y0 as f32 * scale);
+        let at = pos2(rect.center().x - middle * scale, line.min(lowest).max(highest));
         self.paint(painter, doc, glyph, master, at, scale, colour);
     }
 

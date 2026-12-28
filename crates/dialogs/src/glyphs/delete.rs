@@ -1,15 +1,11 @@
 //! 23.2.6 Delete a glyph in use: the glyphs that are built with it, and what becomes of its shape in them.
 
-use egui::{Align2, FontId, Sense, vec2};
-use glyphcraft_kit::controls::words_in;
-use glyphcraft_kit::{Cx, Look, Part, Ui, gap, json, size};
+use glyphcraft_kit::dialog::QUESTION;
+use glyphcraft_kit::{Cx, Part, Room, Ui, json};
 use glyphcraft_widgets::acting::{other_users, remove, targets};
-use glyphcraft_widgets::form;
+use glyphcraft_widgets::blocks::{Drawn, GlyphStrip, Sign, grouped};
 
-use super::picture;
-
-/// The height of one glyph of the list.
-const ROW: f32 = 30.0;
+use super::sign;
 
 #[derive(Default)]
 pub struct Delete {
@@ -17,15 +13,8 @@ pub struct Delete {
     of: Option<(u64, u64)>,
     /// The glyphs that go.
     names: Vec<String>,
-    users: Vec<User>,
-}
-
-/// A glyph that stays and loses a part.
-struct User {
-    name: String,
-    character: Option<char>,
-    /// Which of the glyphs that go it is built with.
-    parts: String,
+    /// Those that stay and lose a part.
+    users: Vec<Sign>,
 }
 
 impl Delete {
@@ -37,11 +26,9 @@ impl Delete {
         self.of = of;
         self.names = targets(cx);
         let Some(font) = cx.font() else { return };
-        let user = |user: glyphcraft_widgets::acting::User<'_>| User {
-            character: font.glyph(user.glyph).and_then(|glyph| glyph.unicodes.first().copied()).and_then(char::from_u32),
-            name: user.glyph.to_owned(),
-            parts: user.of.join(" + "),
-        };
+        // Of one glyph the first line has the name.
+        let several = self.names.len() > 1;
+        let user = |user: glyphcraft_widgets::acting::User<'_>| sign(font, user.glyph, if several { user.of.join(" + ") } else { String::new() });
         self.users = other_users(font, &self.names).into_iter().map(user).collect();
     }
 }
@@ -51,34 +38,21 @@ impl Part for Delete {
         self.look(cx);
         let users = match self.users.len() {
             1 => "1 glyph uses".to_owned(),
-            count => format!("{count} glyphs use"),
+            count => format!("{} glyphs use", grouped(count as u64)),
         };
         Some(match &*self.names {
             [name] => format!("{users} {name}"),
-            names => format!("{users} these {} glyphs", names.len()),
+            names => format!("{users} these {} glyphs", grouped(names.len() as u64)),
         })
+    }
+
+    fn room(&self) -> Room {
+        Room::Wide(QUESTION)
     }
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         self.look(cx);
-        let look = Look::of(ui);
-        let drawn = cx.doc().zip(cx.master());
-        let (list, height) = form::listing(ui, ROW, self.users.len());
-        list.show_rows(ui, height, self.users.len(), |ui, shown| {
-            for user in self.users.get(shown).unwrap_or_default() {
-                let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
-                let (place, rest) = rect.split_left_right_at_x(rect.left() + ROW);
-                if let Some((doc, master)) = drawn {
-                    picture(ui, place, cx.letters, doc, &user.name, master, user.character);
-                }
-                let (name, parts) = rest.split_left_right_at_x(rest.center().x);
-                words_in(ui, name.shrink2(vec2(gap::S, 0.0)), &user.name, FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
-                // Of one glyph the first line has the name.
-                if self.names.len() > 1 {
-                    words_in(ui, parts, &user.parts, FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
-                }
-            }
-        });
+        GlyphStrip::new(&self.users).show_large(ui, Drawn::of(cx));
     }
 
     fn press(&mut self, button: &str, cx: &Cx<'_>) -> bool {

@@ -119,22 +119,23 @@ serves = ["10.1.3", "5.1.1", "5.1.2"]
 buttons = "*Cancel*, **Add**"
 rows = [
   { label = "Name field", serves = ["10.1.3", "5.1.2", "5.1.5", "7.1.1"], note = "characters, names, codes, ranges, recipes such as `e+acutecomb=eacute`" },
-  { label = "What will be added", serves = ["10.1.3", "7.1.1", "5.1.2"], note = "a list with pictures; unknown parts and names without a use are pointed out" },
+  { label = "What will be added", serves = ["10.1.3", "7.1.1", "5.1.2"], note = "a row for each glyph: picture, name, code, and whether it is built from components, comes in empty or is in the font; unknown parts and names without a use are pointed out" },
+  { label = "Also Found", serves = ["10.1.3"], note = "other glyphs that fit the words; a click takes one" },
 ]
 
 [[group.f]]
 id = "23.2.2"
 name = "Glyphs Already There"
-what = "One question for all of them. The names are listed."
+what = "One question for all of them, with their pictures."
 how = "Adding or pasting glyphs whose names the font has, or a recipe for one."
 when = "v1"
 ref = "Glyphs"
 serves = ["10.1.3", "5.1.2", "10.3.1"]
-buttons = "*Cancel*, *Replace*, *Add Copy*, **Keep Existing**; *Add Copy* only when pasting"
+buttons = "*Cancel*, *Replace*, *Add Copy*, **Keep**; *Add Copy* only when pasting"
 kind = "question"
 loses = "Replace"
 details = [
-  "**Return:** Keep Existing; when pasting, Add Copy.",
+  "**Return:** Keep; when pasting, Add Copy.",
 ]
 
 [[group.f]]
@@ -164,9 +165,9 @@ how = "Glyphs › sidebar › right-click a glyph set › *Missing Glyphs…*"
 when = "v1"
 ref = "Glyphs"
 serves = ["10.1.5", "5.1.1"]
-buttons = "*Cancel*, **Generate**"
+buttons = "*Cancel*, **Add**"
 rows = [
-  { label = "Glyphs", serves = ["10.1.5"], note = "all selected at the start; click to pick some, ⌘A for all; an accent stands above a dotted circle" },
+  { label = "Glyphs", serves = ["10.1.5"], note = "from components and empty ones apart, all in at the start; a click leaves one out, with ⇧ a range, on a heading its group, ⌘A all or none; an accent stands above a dotted circle" },
 ]
 
 [[group.f]]
@@ -181,15 +182,15 @@ buttons = "*Cancel*, **Rename**"
 rows = [
   { label = "Find", serves = ["10.1.7"], note = "empty: adds to the end" },
   { label = "Replace", serves = ["10.1.7"] },
-  { label = "Case Sensitive", serves = ["10.1.7"], note = "on" },
+  { label = "Case sensitive", serves = ["10.1.7"], note = "on" },
   { label = "Regex", serves = ["10.1.7"], note = "off" },
-  { label = "Old and new names", serves = ["10.1.7"], note = "clashes are marked; *Rename* is gray until there are none" },
+  { label = "Old and new names", serves = ["10.1.7"], note = "side by side; clashes are red, and *Rename* is gray until there are none" },
 ]
 
 [[group.f]]
 id = "23.2.6"
 name = "Delete a Glyph in Use"
-what = "The glyphs that use it are named."
+what = "The glyphs that use it, with their pictures."
 how = "⌘⌫ on a glyph that others use."
 when = "v1"
 ref = "Glyphs"
@@ -243,12 +244,14 @@ rows = [
 [[group.f]]
 id = "23.2.10"
 name = "Replace Your Drawing"
-what = "Several letters: one question for all."
+what = "Each letter with the parts it would be built from. Several letters: one question for all."
 how = "*Create Composite* on a letter you have drawn yourself."
 when = "v1"
 ref = "Glyphs"
 serves = ["5.1.1", "5.5.1"]
-buttons = "*Cancel*, *Replace*, **Keep Drawings**"
+buttons = "*Cancel*, *Replace*, **Keep**"
+kind = "question"
+loses = "Replace"
 
 [[group.f]]
 id = "23.2.11"

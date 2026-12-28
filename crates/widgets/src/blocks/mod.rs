@@ -112,6 +112,9 @@ struct Stop {
     ring: bool,
 }
 
+/// How long after Tab, in seconds, a stop that gets the keys got them by it.
+const TABBED: f64 = 0.5;
+
 /// The keys such a stop takes itself; Tab goes on to the next one.
 const OWN: EventFilter = EventFilter { tab: false, vertical_arrows: true, horizontal_arrows: true, escape: true };
 
@@ -120,14 +123,20 @@ fn stop(ui: &Ui, id: Id, rect: Rect) -> Stop {
     ui.interact(rect, id, Sense::focusable_noninteractive());
     // As craft does for its controls: `Response::has_focus` would also ask whether the system has the window in front.
     let has = ui.memory(|memory| memory.has_focus(id));
-    let shown = id.with("ring");
+    let (shown, tabbed) = (id.with("ring"), id.with("tabbed"));
+    // A dialog that opens gives the keys to its first stop, which shows nothing then. Tab can take a frame to get here.
+    let (now, tab) = ui.input(|input| (input.time, input.key_pressed(Key::Tab)));
+    if tab {
+        ui.data_mut(|data| data.insert_temp(tabbed, now));
+    }
     if !has {
         ui.data_mut(|data| data.remove_temp::<bool>(shown));
         return Stop { id, has, ring: false };
     }
+    let by_tab = ui.data(|data| data.get_temp::<f64>(tabbed)).is_some_and(|at| now - at < TABBED);
     ui.memory_mut(|memory| memory.set_focus_lock_filter(id, OWN));
     pass_on(ui);
-    Stop { id, has, ring: ui.data_mut(|data| *data.get_temp_mut_or(shown, true)) }
+    Stop { id, has, ring: ui.data_mut(|data| *data.get_temp_mut_or(shown, by_tab)) }
 }
 
 impl Stop {
@@ -203,7 +212,8 @@ impl Paper<'_> {
             let seen = (out.state.clamped_offset().y, out.inner_rect.height());
             ui.data_mut(|data| data.insert_temp(kept, seen));
         }
-        edge(ui, whole, keys.ring);
+        // Where the arrows go through what lies on it, that shows which one has them.
+        edge(ui, whole, keys.ring && self.step.is_some());
         keys
     }
 }

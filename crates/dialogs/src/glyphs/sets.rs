@@ -9,15 +9,14 @@ use std::rc::Rc;
 use glyphcraft_glyphquery::MAX_ENTRIES;
 use glyphcraft_kit::cx::plain;
 use glyphcraft_kit::engine::Session;
-use glyphcraft_kit::engine::model::glyphdata::sets::is_mark;
 use glyphcraft_kit::{Cx, Room, Ui, Value, json, size};
 use glyphcraft_widgets::blocks::pick_list::head;
 use glyphcraft_widgets::blocks::{Count, Entry, Fill, GlyphStrip, PickList, Sign};
 use glyphcraft_widgets::form;
 
+use super::shown;
+
 const TABS: &[&str] = &["Languages", "Countries", "Scripts", "Character Sets"];
-/// What an accent stands on in place of its letter.
-const RING: char = '\u{25CC}';
 
 #[derive(Default)]
 pub struct Sets {
@@ -138,10 +137,9 @@ impl Known {
 fn signs(session: &mut Session, answer: &Value, new_font: bool) -> Result<Vec<Sign>, String> {
     let data = session.glyph_data_without_document().map_err(|e| plain(&e))?;
     let sign = |row: &Value| {
-        let letter = text(row, "character").chars().next().filter(|c| !c.is_control() && !c.is_whitespace());
-        let letter = letter.map_or_else(String::new, |c| if is_mark(&data, c.into()) { format!("{RING}{c}") } else { c.to_string() });
+        let letter = shown(&data, text(row, "character").chars().next());
         let there = new_font || row.get("there").and_then(Value::as_bool).unwrap_or(false);
-        Sign { letter, name: text(row, "name"), there }
+        Sign { letter, name: text(row, "name"), there, ..Sign::default() }
     };
     Ok(list(answer, "characters").map(sign).collect())
 }

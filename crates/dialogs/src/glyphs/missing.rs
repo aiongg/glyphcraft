@@ -1,26 +1,26 @@
-//! 23.2.4 Missing Glyphs: what the font lacks for the entry that is selected in the sidebar, to pick from.
+//! 23.2.4 Missing Glyphs: what the font lacks for the entry that is selected in the sidebar. All of it comes in but what is
+//! clicked away.
 
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::HashSet;
 use std::rc::Rc;
 
-use egui::{Align2, FontId, Key, Modifiers, Rect, Response, Sense, pos2, vec2};
-use glyphcraft_kit::controls::{fresh, words, words_in};
+use glyphcraft_kit::controls::fresh;
 use glyphcraft_kit::cx::plain;
-use glyphcraft_kit::engine::model::glyphdata::sets::is_mark;
+use glyphcraft_kit::dialog::ROWS;
 use glyphcraft_kit::engine::{EngineError, Session};
+use glyphcraft_kit::letters::Letters;
 use glyphcraft_kit::message::{self, Tone};
-use glyphcraft_kit::{Cx, Look, Part, Room, Ui, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Part, Room, Ui, Value, json, size};
+use glyphcraft_widgets::blocks::{Cell, CellGrid, Count, Drawn, GlyphState, grouped, headline};
 use glyphcraft_widgets::form;
 
-use super::{bring_in, names, path, sidebar_sets};
+use super::{bring_in, names, path, shown, sidebar_sets};
 
-/// The least width of a cell, the least height of its picture, and the height of the name under it.
-const CELL: f32 = 72.0;
-const PICTURE: f32 = 52.0;
-const LINE: f32 = 16.0;
-/// What an accent stands on in place of its letter.
-const RING: char = '\u{25CC}';
+const COMMAND: &str = "fontView.generateMissingGlyphs";
+/// More than these are not tried on a copy of the font: that would take long, and a block of so many characters is not one of
+/// letters built from others.
+const TRIED: usize = 5_000;
 
 #[derive(Default)]
 pub struct Missing {
@@ -38,19 +38,13 @@ struct Found {
     of: Option<Of>,
     /// The name of the entry.
     label: String,
-    glyphs: Vec<Glyph>,
-    /// The places of the glyphs that are selected.
-    chosen: BTreeSet<usize>,
-    /// Where a click with ⇧ selects from.
-    from: usize,
+    /// How many glyphs the entry has, at least 1.
+    expected: u64,
+    cells: CellGrid,
+    /// A copy of the font with all of them added, for their pictures.
+    copy: Option<Session>,
+    letters: Letters,
     problem: Option<String>,
-}
-
-struct Glyph {
-    name: String,
-    code: Option<u32>,
-    /// The character as it is shown, an accent on its circle. Empty for one that shows nothing.
-    sign: String,
 }
 
 /// The language, script, block or character set that is selected in the sidebar.
@@ -70,76 +64,30 @@ fn label(entries: &[Value], wanted: &str) -> Option<String> {
     })
 }
 
+/// The font with everything added that `entry` needs, and the names of what was built from components.
+fn tried(session: &Session, entry: &str) -> Result<(Session, HashSet<String>), EngineError> {
+    let mut copy = Session::from(session.detached()?.session());
+    let answer = copy.execute(COMMAND, &json!({ "entry": entry }))?;
+    Ok((copy, names(&answer, "composed").into_iter().collect()))
+}
+
 impl Found {
     fn read(session: &mut Session, entry: &str) -> Result<Found, EngineError> {
         let answer = session.query("fontView.listMissingGlyphs", &json!({ "entry": entry }))?;
         let label = label(&sidebar_sets(session)?, entry).unwrap_or_default();
+        let missing = names(&answer, "missing");
+        // Without a copy the glyphs stand there without a word about what becomes of them; adding them says what is wrong.
+        let tried = if (1..=TRIED).contains(&missing.len()) { tried(session, entry).ok() } else { None };
+        let (copy, composed) = tried.map_or((None, None), |(copy, composed)| (Some(copy), Some(composed)));
         let data = session.glyph_data()?;
-        let glyph = |name: String| {
+        let cell = |name: String| {
             let code = data.lookup(&name, &[]).unicode.map(|unicode| unicode.value);
-            let shown = code.and_then(char::from_u32).filter(|c| !c.is_control() && !c.is_whitespace());
-            let sign = shown.map_or_else(String::new, |c| if is_mark(&data, c.into()) { format!("{RING}{c}") } else { c.to_string() });
-            Glyph { name, code, sign }
+            let state = composed.as_ref().map(|built| if built.contains(&name) { GlyphState::FromComponents } else { GlyphState::Empty });
+            Cell { letter: shown(&data, code.and_then(char::from_u32)), name, code, state }
         };
-        let glyphs: Vec<Glyph> = names(&answer, "missing").into_iter().map(glyph).collect();
-        Ok(Found { label, chosen: (0..glyphs.len()).collect(), glyphs, ..Found::default() })
-    }
-
-    /// A click takes one glyph alone, with ⌘ one more or one less, with ⇧ all from the last one.
-    fn click(&mut self, at: usize, keys: Modifiers) {
-        if keys.shift {
-            let range = self.from.min(at)..=self.from.max(at);
-            if !keys.command {
-                self.chosen.clear();
-            }
-            self.chosen.extend(range);
-            return;
-        }
-        self.from = at;
-        if !keys.command {
-            self.chosen = BTreeSet::from([at]);
-        } else if !self.chosen.remove(&at) {
-            self.chosen.insert(at);
-        }
-    }
-
-    /// The name of the entry, and how much of it is selected.
-    fn head(&self, ui: &mut Ui) {
-        let look = Look::of(ui);
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
-        let all = self.glyphs.len();
-        let count = match self.chosen.len() {
-            chosen if chosen == all => format!("{all} missing"),
-            chosen => format!("{chosen} of {all} selected"),
-        };
-        let (name, end) = rect.split_left_right_at_x(rect.right() - 140.0);
-        words(ui, name, &self.label, look.text);
-        words_in(ui, end, &count, FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
-    }
-
-    fn cell(&self, ui: &Ui, at: usize, glyph: &Glyph, rect: Rect) -> Response {
-        let look = Look::of(ui);
-        let chosen = self.chosen.contains(&at);
-        let response = ui.interact(rect, ui.scope_id().with(at), Sense::click());
-        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, chosen, &glyph.name));
-        let inner = rect.shrink(2.0);
-        if chosen {
-            ui.painter().rect_filled(inner, size::RADIUS, look.soft);
-        } else if response.hovered() {
-            ui.painter().rect_filled(inner, size::RADIUS, look.hover);
-        }
-        let (picture, name) = inner.split_top_bottom_at_y(inner.bottom() - LINE);
-        let font = FontId::proportional(PICTURE * 0.6);
-        // A computer can have no font for a script; the name stands alone then.
-        if ui.fonts_mut(|fonts| glyph.sign.chars().all(|c| fonts.has_glyph(&font, c))) {
-            ui.painter().text(picture.center(), Align2::CENTER_CENTER, &glyph.sign, font, look.pale);
-        }
-        let color = if chosen { look.hold } else { look.quiet };
-        words_in(ui, name.shrink2(vec2(3.0, 0.0)), &glyph.name, FontId::proportional(size::SMALL), color, Align2::CENTER_CENTER);
-        response.on_hover_ui(|ui| {
-            let code = glyph.code.map(|code| format!("  {code:04X}")).unwrap_or_default();
-            ui.label(format!("{}{code}", glyph.name));
-        })
+        let cells = CellGrid::new(missing.into_iter().map(cell).collect());
+        let expected = answer.get("expected").and_then(Value::as_u64).unwrap_or_default().max(1);
+        Ok(Found { label, expected, cells, copy, ..Found::default() })
     }
 }
 
@@ -164,76 +112,52 @@ impl Missing {
 
 impl Part for Missing {
     fn room(&self) -> Room {
-        Room::Size([560.0, 420.0])
+        Room::Size([520.0, size::CONTROL + ROWS + size::LISTED])
     }
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         if language(cx).is_none() {
-            let words = "Select a glyph set in the sidebar of the Glyphs view.";
-            if message::strip(ui, Tone::Plain, words, Some("Add Glyph Sets…")) && fresh(ui) {
+            if message::strip(ui, Tone::Plain, "No glyph set selected", Some("Add Glyph Sets…")) && fresh(ui) {
                 cx.close("23.2.4");
                 cx.open("23.2.3");
             }
             return;
         }
         self.look(ui, cx);
-        let look = Look::of(ui);
         let mut found = self.found.borrow_mut();
-        if let Some(problem) = &found.problem {
+        let Found { of, label, expected, cells, copy, letters, problem } = &mut *found;
+        if let Some(problem) = problem {
             form::warn(ui, problem);
             return;
         }
-        if found.of.is_none() {
-            return;
-        }
-        if found.glyphs.is_empty() {
-            let words = format!("{}: no glyph is missing", found.label);
-            ui.add(egui::Label::new(egui::RichText::new(words).color(look.text)).wrap());
-            return;
-        }
-        if fresh(ui) && ui.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::A)) {
-            found.chosen = (0..found.glyphs.len()).collect();
-        }
-        found.head(ui);
-        ui.add_space(gap::XS);
-        ui.spacing_mut().item_spacing.y = 0.0;
-        let columns = ((ui.available_width() / CELL).floor() as usize).max(1);
-        let rows = found.glyphs.len().div_ceil(columns);
-        let mut clicked = None;
-        let (list, height) = form::listing(ui, PICTURE + LINE + 4.0, rows);
-        list.show_rows(ui, height, rows, |ui, shown| {
-            for row in shown {
-                let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
-                let wide = line.width() / columns as f32;
-                let first = row.saturating_mul(columns);
-                for (column, glyph) in found.glyphs.iter().skip(first).take(columns).enumerate() {
-                    let at = first.saturating_add(column);
-                    let rect = Rect::from_min_size(pos2(line.left() + column as f32 * wide, line.top()), vec2(wide, height));
-                    if found.cell(ui, at, glyph, rect).clicked() {
-                        clicked = Some(at);
-                    }
-                }
-            }
-        });
-        if let Some(at) = clicked.filter(|_| fresh(ui)) {
-            found.click(at, ui.input(|input| input.modifiers));
-            // The count and the buttons were drawn before.
-            ui.ctx().request_repaint();
-        }
+        let count = match (of, cells.len() as u64) {
+            (None, _) => Count::None,
+            (_, 0) => Count::Of(*expected, *expected),
+            (_, missing) => Count::Number(missing),
+        };
+        headline(ui, label, &count);
+        let doc = copy.as_ref().and_then(|copy| copy.active());
+        cells.show(ui, doc.zip(cx.master()).map(|(doc, master)| Drawn { letters, doc, master }));
     }
 
     fn ready(&self, button: &str, cx: &Cx<'_>) -> bool {
-        button != "Generate" || language(cx).is_some() && !self.found.borrow().chosen.is_empty()
+        button != "Add" || language(cx).is_some() && self.found.borrow().cells.count() > 0
+    }
+
+    /// The button says how many come in.
+    fn label(&self, button: &str, _: &Cx<'_>) -> Option<String> {
+        let count = self.found.borrow().cells.count();
+        (button == "Add" && count > 0).then(|| format!("Add {}", grouped(count as u64)))
     }
 
     fn press(&mut self, button: &str, cx: &Cx<'_>) -> bool {
-        if button != "Generate" {
+        if button != "Add" {
             return true;
         }
         let found = self.found.borrow();
-        let Some((.., entry)) = found.of.as_ref().filter(|_| !found.chosen.is_empty()) else { return false };
-        let glyphs: Vec<&str> = found.chosen.iter().filter_map(|at| found.glyphs.get(*at)).map(|glyph| glyph.name.as_str()).collect();
-        bring_in(cx, "fontView.generateMissingGlyphs", json!({ "entry": entry, "glyphs": glyphs }));
+        let Some((.., entry)) = found.of.as_ref().filter(|_| found.cells.count() > 0) else { return false };
+        let glyphs: Vec<&str> = found.cells.chosen().map(|cell| cell.name.as_str()).collect();
+        bring_in(cx, COMMAND, json!({ "entry": entry, "glyphs": glyphs }));
         true
     }
 }

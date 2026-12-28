@@ -122,14 +122,19 @@ impl CellGrid {
         let width = ui.available_width() - 2.0 * gap::S - 2.0;
         let columns = ((width + gap::XS) / (size::CELL_LEAST + gap::XS)).floor().max(1.0) as usize;
         let (lines, total) = self.lines(columns);
-        let line = lines.iter().find(|line| matches!(&line.what, What::Cells(range) if range.contains(&self.now)));
-        let reveal = line.filter(|_| self.reveal).map(|line| Rangef::new(line.top - gap::XS, line.top + size::CELL + gap::XS));
+        let line = lines.iter().position(|line| matches!(&line.what, What::Cells(range) if range.contains(&self.now)));
+        let reveal = line.filter(|_| self.reveal).and_then(|at| {
+            // The first line of a group comes with its heading.
+            let heading = at.checked_sub(1).and_then(|before| lines.get(before)).filter(|line| matches!(line.what, What::Heading(..)));
+            let line = lines.get(at)?;
+            Some(Rangef::new(heading.unwrap_or(line).top - gap::XS, line.top + size::CELL + gap::XS))
+        });
         let paper = Paper { name: "cells", height, total, step: None, reveal };
         if fresh(ui) {
             self.reveal = false;
         }
         let id = paper.stop(ui);
-        let ring = ui.memory(|memory| memory.has_focus(id)) && ui.data(|data| data.get_temp::<bool>(id.with("ring"))).unwrap_or(true);
+        let ring = ui.memory(|memory| memory.has_focus(id)) && ui.data(|data| data.get_temp::<bool>(id.with("ring"))).unwrap_or(false);
         let (mut clicked, mut turned) = (None, None);
         let keys = paper.show(ui, |ui, all, seen| {
             let cell = (all.width() - 2.0 * gap::S + gap::XS) / columns as f32 - gap::XS;
@@ -169,7 +174,7 @@ impl CellGrid {
             self.turn(0..self.cells.len());
         }
         if keys.has {
-            self.keys(ui, &lines);
+            self.keys(ui, &lines, id);
         }
         if clicked.is_some() {
             // The number on the button was drawn before.
@@ -177,7 +182,7 @@ impl CellGrid {
         }
     }
 
-    fn keys(&mut self, ui: &Ui, lines: &[Line]) {
+    fn keys(&mut self, ui: &Ui, lines: &[Line], id: egui::Id) {
         let last = self.cells.len().saturating_sub(1);
         let cells: Vec<&Range<usize>> =
             lines.iter().filter_map(|line| if let What::Cells(range) = &line.what { Some(range) } else { None }).collect();
@@ -204,6 +209,10 @@ impl CellGrid {
             }
             space = input.key_pressed(Key::Space);
         });
+        if to != self.now || space {
+            // From here on one sees where the keys are, also after a click.
+            ui.data_mut(|data| data.insert_temp(id.with("ring"), true));
+        }
         if to != self.now {
             self.now = to;
             self.reveal = true;
