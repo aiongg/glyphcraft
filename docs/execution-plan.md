@@ -13,14 +13,14 @@ few that belong together. Do not stop to ask unless § 7 lists the decision as t
    the module you will change. The design is decided there; where it is silent, do as the reference
    app does and note it in the entry.
 2. **Write.** Model first, then the pure function that does the work, then the command that calls
-   it, then the UI that calls the command. Run `cargo check -p <crate>` as often as you like. Write a
+   it, then the UI that calls the command. Write the whole piece, then check it once. Write a
    test only where [`testing.md`](testing.md) › What to test asks for one.
 3. **Try it.** Start the app, do what the entry's `how` says, and look at the result on a
    screenshot. For compiler work, run the oracle comparison on a source that has the feature.
 4. **Record.** Change the line of the feature in `spec/status.toml`, correct its entry where it turned
    out wrong, and run `cargo features`. Update `docs/status.md` when you stop.
 5. **Commit.** `cargo fmt --all`, one piece of work per commit, named by its number: `5.1.3: position
-   accents`. Merge the newest trunk, check again, push. At least once a day; no branch lives for
+   accents`. Merge the newest trunk once, push as soon as it compiles. At least once a day; no branch lives for
    several days.
 
 A change to files, saving, export or Undo is read by one fresh reviewer before it is merged. Work on
