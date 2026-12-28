@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::engine::model::shown_metrics::italic_angle;
 use glyphcraft_kit::{Value, json};
-use glyphcraft_widgets::finder::Choice;
+use glyphcraft_widgets::fields::trimmed;
 use serde_json::Map;
 
 /// What was typed into the fields of a filter, by their keys. A field that isn't here has its first value.
@@ -33,6 +33,15 @@ pub enum Kind {
     RoundCoordinates,
 }
 
+/// The dial beside the field of an angle.
+#[derive(Clone, Copy)]
+pub enum Dial {
+    /// The angle counts from the right, against the clock.
+    Turn,
+    /// It counts from upright, with the clock: a slant.
+    Lean,
+}
+
 /// What a field holds, and its first value.
 #[derive(Clone, Copy)]
 pub enum What {
@@ -41,6 +50,9 @@ pub enum What {
         most: f64,
         first: f64,
         unit: &'static str,
+        /// A change, shown with its `+`.
+        signed: bool,
+        dial: Option<Dial>,
     },
     /// A number with a lock beside it: closed, it is the same as the field over it. The lock is kept under the key.
     Locked {
@@ -48,9 +60,24 @@ pub enum What {
         most: f64,
         lock: &'static str,
     },
+    /// Two numbers in one row, the second under its own key. Each has its name for those who can't see it, its first value
+    /// and a short word before it; `between` stands between them.
+    Pair {
+        least: f64,
+        most: f64,
+        second: &'static str,
+        names: [&'static str; 2],
+        first: [f64; 2],
+        signs: [&'static str; 2],
+        between: &'static str,
+    },
     Check(bool),
-    /// The engine's words and those that are shown; the first is chosen at first.
-    Choice(&'static [(&'static str, &'static str)]),
+    /// The engine's words, those that are shown and their pictures, or `""` for words; the first is chosen at first.
+    Choice(&'static [(&'static str, &'static str, &'static str)]),
+    /// Off and on, side by side: the words and their pictures.
+    Switch(&'static [(&'static str, &'static str); 2]),
+    /// The stem width that is rounded: that of the master, or one typed or measured here.
+    Stem,
 }
 
 pub struct Field {
@@ -59,6 +86,19 @@ pub struct Field {
     pub what: What,
     /// Whether it can be used with the values of the others.
     pub used: fn(Kind, &Values) -> bool,
+    /// Whether its row is there with them.
+    pub shown: fn(Kind, &Values) -> bool,
+}
+
+impl Field {
+    /// The keys its values are kept under.
+    pub fn keys(&self) -> impl Iterator<Item = &'static str> {
+        let second = match self.what {
+            What::Pair { second, .. } => Some(second),
+            _ => None,
+        };
+        std::iter::once(self.key).chain(second)
+    }
 }
 
 /// The farthest a filter moves an edge, in units, and the longest shadow and largest radius it makes.
@@ -72,93 +112,121 @@ const WIDE: f64 = 1_000.0;
 const UPRIGHT: f64 = 60.0;
 const ROUND: f64 = 360.0;
 
+const fn field(key: &'static str, label: &'static str, what: What) -> Field {
+    Field { key, label, what, used: |_, _| true, shown: |_, _| true }
+}
+
 const fn number(key: &'static str, label: &'static str, range: (f64, f64), first: f64, unit: &'static str) -> Field {
-    Field { key, label, what: What::Number { least: range.0, most: range.1, first, unit }, used: |_, _| true }
+    field(key, label, What::Number { least: range.0, most: range.1, first, unit, signed: false, dial: None })
+}
+
+const fn angle(key: &'static str, label: &'static str, range: (f64, f64), first: f64, dial: Dial) -> Field {
+    field(key, label, What::Number { least: range.0, most: range.1, first, unit: "°", signed: false, dial: Some(dial) })
 }
 
 const fn check(key: &'static str, label: &'static str, first: bool) -> Field {
-    Field { key, label, what: What::Check(first), used: |_, _| true }
+    field(key, label, What::Check(first))
 }
 
-const fn choice(key: &'static str, label: &'static str, words: &'static [(&'static str, &'static str)]) -> Field {
-    Field { key, label, what: What::Choice(words), used: |_, _| true }
+const fn choice(key: &'static str, label: &'static str, words: &'static [(&'static str, &'static str, &'static str)]) -> Field {
+    field(key, label, What::Choice(words))
 }
 
 const fn when(field: Field, used: fn(Kind, &Values) -> bool) -> Field {
     Field { used, ..field }
 }
 
-const DEGREES: &str = "°";
+const fn only(field: Field, shown: fn(Kind, &Values) -> bool) -> Field {
+    Field { shown, ..field }
+}
+
+fn stroke(kind: Kind, values: &Values) -> bool {
+    kind.flag(values, "makeStroke")
+}
+
 const PERCENT: &str = "%";
 const LOCK: &str = "lock";
 
 const WEIGHT: &[Field] = &[
-    number("amount", "Stems Grow By", (-FAR, FAR), 10.0, ""),
-    choice(KEEP, "Keep", &[("sidebearings", "Sidebearings"), ("width", "Width"), ("counters", "Counters")]),
+    field("amount", "Stems", What::Number { least: -FAR, most: FAR, first: 10.0, unit: "", signed: true, dial: None }),
+    choice(KEEP, "Keep", &[("sidebearings", "Sides", ""), ("width", "Width", ""), ("counters", "Counters", "")]),
 ];
 const STEMS: &[Field] = &[
-    choice("direction", "Stems", &[("vertical", "Vertical"), ("horizontal", "Horizontal")]),
-    number("from", "From", (0.0, LONG), 60.0, ""),
-    number("to", "To", (0.0, LONG), 100.0, ""),
-    number("set", "New Width", (0.0, LONG), 80.0, ""),
+    choice("direction", "Stems", &[("vertical", "Vertical", "stem-vertical"), ("horizontal", "Horizontal", "stem-horizontal")]),
+    field(
+        "from",
+        "Range",
+        What::Pair { least: 0.0, most: LONG, second: "to", names: ["From", "To"], first: [60.0, 100.0], signs: ["", ""], between: "–" },
+    ),
+    number("set", "Width", (0.0, LONG), 80.0, ""),
 ];
 const CONDENSE: &[Field] =
     &[number("counters", "Counters", (NARROW, WIDE), 90.0, PERCENT), number("sidebearings", "Sidebearings", (NARROW, WIDE), 90.0, PERCENT)];
-const SLANTER: &[Field] = &[number("slant", "Angle", (-UPRIGHT, UPRIGHT), 10.0, DEGREES), check("cursivy", "Correct Curves and Stems", true)];
+const SLANTER: &[Field] = &[angle("slant", "Angle", (-UPRIGHT, UPRIGHT), 10.0, Dial::Lean), check("cursivy", "Keep stems", true)];
 const OFFSET: &[Field] = &[
+    field("makeStroke", "Type", What::Switch(&[("Offset", ""), ("Stroke", "")])),
     number("horizontal", "Horizontal", (-LONG, LONG), 10.0, ""),
-    Field { key: "vertical", label: "Vertical", what: What::Locked { least: -LONG, most: LONG, lock: LOCK }, used: |_, _| true },
-    check("makeStroke", "Make Stroke", false),
-    when(number("position", "Position", (0.0, 100.0), 50.0, PERCENT), |kind, values| {
-        kind.flag(values, "makeStroke") && !kind.flag(values, "autoStroke")
-    }),
-    when(check("autoStroke", "Auto Stroke", false), |kind, values| kind.flag(values, "makeStroke")),
-    when(
+    field("vertical", "Vertical", What::Locked { least: -LONG, most: LONG, lock: LOCK }),
+    only(when(number("position", "Position", (0.0, 100.0), 50.0, PERCENT), |kind, values| !kind.flag(values, "autoStroke")), stroke),
+    only(
         choice(
             "capStyle",
             "Ends",
-            &[("flat", "Flat"), ("square", "Square"), ("round", "Round"), ("roundInset", "Round Inside"), ("aligned", "Level and Upright")],
+            &[
+                ("flat", "Flat", "cap-butt"),
+                ("square", "Square", "cap-square"),
+                ("round", "Round", "cap-round"),
+                ("roundInset", "Round Inside", "cap-inset"),
+                ("aligned", "Level and Upright", "cap-aligned"),
+            ],
         ),
-        |kind, values| kind.flag(values, "makeStroke"),
+        stroke,
     ),
-    check("keepCompatible", "Keep Compatible", false),
+    only(check("autoStroke", "Keep height", false), stroke),
+    check("keepCompatible", "Keep compatible", false),
 ];
 const CORNERS: &[Field] = &[
     number("radius", "Radius", (0.0, LONG), 20.0, ""),
-    check("visualCorrections", "Visual Corrections", false),
-    check(COMPATIBLE, "Compatible Outlines", false),
+    check("visualCorrections", "Visual corrections", false),
+    check(COMPATIBLE, "Keep compatible", false),
 ];
+const ROUNDED: &[Field] = &[field(STEM, "Stem", What::Stem)];
 const SIMPLIFY: &[Field] = &[
-    number("tolerance", "How Close", (0.1, 100.0), 1.0, ""),
-    check(LINES, "Short Lines to Curves", false),
-    when(number("cornerAngle", "Corner Angle", (1.0, 60.0), 30.0, DEGREES), |kind, values| kind.flag(values, LINES)),
+    number("tolerance", "Tolerance", (0.1, 100.0), 1.0, ""),
+    when(angle("cornerAngle", "Corners", (1.0, 60.0), 30.0, Dial::Turn), |kind, values| kind.flag(values, LINES)),
+    check(LINES, "Lines to curves", false),
 ];
 const EXTRUDE: &[Field] = &[
     number("offset", "Length", (0.0, LONG), 50.0, ""),
-    number("angle", "Angle", (-ROUND, ROUND), -45.0, DEGREES),
-    check("dontSubtract", "Don’t Subtract", false),
+    angle("angle", "Angle", (-ROUND, ROUND), -45.0, Dial::Turn),
+    field("dontSubtract", "Letter", What::Switch(&[("Cut Out", "shadow-cut"), ("Filled", "shadow-filled")])),
 ];
 const HATCH: &[Field] = &[
     number("stepWidth", "Spacing", (1.0, LONG), 20.0, ""),
-    number("angle", "Angle", (-ROUND, ROUND), 45.0, DEGREES),
     when(number("strokeWidth", "Thickness", (1.0, LONG), 5.0, ""), |kind, values| !kind.flag(values, OPEN)),
-    number("originX", "Starting Point X", (-LONG, LONG), 0.0, ""),
-    number("originY", "Starting Point Y", (-LONG, LONG), 0.0, ""),
-    check(OPEN, "Open Lines", false),
+    angle("angle", "Angle", (-ROUND, ROUND), 45.0, Dial::Turn),
+    field(
+        "originX",
+        "Start",
+        What::Pair { least: -LONG, most: LONG, second: "originY", names: ["Start X", "Start Y"], first: [0.0, 0.0], signs: ["X", "Y"], between: "" },
+    ),
+    check(OPEN, "Open lines", false),
 ];
 const ROUGHEN: &[Field] = &[
-    number("segmentLength", "Length of Pieces", (1.0, LONG), 50.0, ""),
-    number("horizontal", "Sideways", (0.0, LONG), 10.0, ""),
-    number("vertical", "Up and Down", (0.0, LONG), 10.0, ""),
+    number("segmentLength", "Length", (1.0, LONG), 50.0, ""),
+    number("horizontal", "Horizontal", (0.0, LONG), 10.0, ""),
+    number("vertical", "Vertical", (0.0, LONG), 10.0, ""),
 ];
 const TRACE: &[Field] = &[
-    number("threshold", "Ink Is Darker Than", (1.0, 99.0), 50.0, PERCENT),
-    number("speck", "Smallest Speck", (0.0, 1_000_000.0), 3.0, " pixels"),
-    number("closeness", "How Close", (0.0, 100.0), 75.0, PERCENT),
+    number("threshold", "Threshold", (1.0, 99.0), 50.0, PERCENT),
+    number("speck", "Smallest dot", (0.0, 1_000_000.0), 3.0, " px"),
+    number("closeness", "Precision", (0.0, 100.0), 75.0, PERCENT),
 ];
 const OPEN: &str = "open";
 /// The box of Simplify over the angle.
 const LINES: &str = "lines";
+/// The stem of Rounded Font. It belongs to the font and the master, so it isn't remembered for the next one.
+pub const STEM: &str = "stem";
 /// The check box of Round Corners that keeps the masters alike. It follows the font each time the window opens.
 pub const COMPATIBLE: &str = "compatible";
 
@@ -225,40 +293,6 @@ impl Kind {
         Kind::of_row(id)
     }
 
-    fn what(self) -> &'static str {
-        match self {
-            Kind::ChangeWeight => "Makes all stems thicker or thinner by the same amount.",
-            Kind::AdjustStems => "Gives all stems between two widths a new width.",
-            Kind::Condense => "Makes letters narrower or wider: the insides and the sidebearings.",
-            Kind::Slanter => "Slants letters and corrects their curves and stems.",
-            Kind::OffsetCurve => "Moves the outline outwards or inwards, or makes a stroke of it.",
-            Kind::RoundCorners => "Makes corners round.",
-            Kind::RoundedFont => "Makes the ends of all stems round. It goes by the stem widths of the master.",
-            Kind::Simplify => "Draws the same outline with fewer nodes.",
-            Kind::Extrude => "Adds a shadow in one direction.",
-            Kind::Hatch => "Fills letters with parallel lines.",
-            Kind::Roughen => "Makes the outline rough.",
-            Kind::Trace => "Turns the picture behind a letter into an outline. The picture stays.",
-            Kind::TidyUp => "Takes away nodes and handles the outline doesn’t need.",
-            Kind::RemoveOverlap => "Makes one outline of paths that overlap.",
-            Kind::AddExtremes => "Adds a node at the highest, lowest, leftmost and rightmost place of each curve.",
-            Kind::AddInflections => "Adds a node where a curve bends the other way.",
-            Kind::CorrectDirection => "Outer paths go counter-clockwise, inner ones clockwise.",
-            Kind::RoundCoordinates => "Moves all nodes and handles to the grid.",
-        }
-    }
-
-    /// What it does, for a step without fields.
-    pub fn instead_of_fields(self) -> Option<&'static str> {
-        self.fields().is_empty().then(|| self.what())
-    }
-
-    /// Its line in the search for another step.
-    pub fn choice(self) -> Choice {
-        let also = if self.id().starts_with("path.") { "path" } else { "filter" };
-        Choice { key: self.id().to_owned(), name: self.name().to_owned(), also: also.to_owned(), what: self.what().to_owned() }
-    }
-
     /// Whether the engine can run it while it exports.
     pub fn at_export(self) -> bool {
         !matches!(self, Kind::Trace | Kind::TidyUp | Kind::AddInflections | Kind::CorrectDirection | Kind::RoundCoordinates)
@@ -272,13 +306,8 @@ impl Kind {
             Kind::Slanter => SLANTER,
             Kind::OffsetCurve => OFFSET,
             Kind::RoundCorners => CORNERS,
-            Kind::RoundedFont
-            | Kind::TidyUp
-            | Kind::RemoveOverlap
-            | Kind::AddExtremes
-            | Kind::AddInflections
-            | Kind::CorrectDirection
-            | Kind::RoundCoordinates => &[],
+            Kind::RoundedFont => ROUNDED,
+            Kind::TidyUp | Kind::RemoveOverlap | Kind::AddExtremes | Kind::AddInflections | Kind::CorrectDirection | Kind::RoundCoordinates => &[],
             Kind::Simplify => SIMPLIFY,
             Kind::Extrude => EXTRUDE,
             Kind::Hatch => HATCH,
@@ -311,10 +340,22 @@ impl Kind {
     }
 
     pub fn number(self, values: &Values, key: &str) -> f64 {
-        values.get(key).and_then(Value::as_f64).unwrap_or_else(|| match self.field(key).map(|field| field.what) {
-            Some(What::Number { first, .. }) => first,
-            Some(What::Locked { .. }) => self.fields().first().map_or(0.0, |over| self.number(values, over.key)),
-            _ => 0.0,
+        values.get(key).and_then(Value::as_f64).unwrap_or_else(|| {
+            let found = self.fields().iter().find(|field| field.keys().any(|one| one == key));
+            match found.map(|field| field.what) {
+                Some(What::Number { first, .. }) => first,
+                Some(What::Locked { .. }) => {
+                    self.fields().iter().find(|over| over.key == "horizontal").map_or(0.0, |over| self.number(values, over.key))
+                }
+                Some(What::Pair { second, first: [one, other], .. }) => {
+                    if key == second {
+                        other
+                    } else {
+                        one
+                    }
+                }
+                _ => 0.0,
+            }
         })
     }
 
@@ -326,11 +367,41 @@ impl Kind {
     pub fn word(self, values: &Values, key: &str) -> &'static str {
         let Some(What::Choice(words)) = self.field(key).map(|field| field.what) else { return "" };
         let chosen = values.get(key).and_then(Value::as_str);
-        words.iter().find(|(word, _)| Some(*word) == chosen).or(words.first()).map_or("", |(word, _)| word)
+        words.iter().find(|(word, ..)| Some(*word) == chosen).or(words.first()).map_or("", |(word, ..)| word)
     }
 
     fn field(self, key: &str) -> Option<&'static Field> {
         self.fields().iter().find(|field| field.key == key)
+    }
+
+    /// The verb on the button that keeps its change.
+    pub fn verb(self) -> &'static str {
+        match self {
+            Kind::ChangeWeight | Kind::Condense => "Change",
+            Kind::AdjustStems => "Adjust",
+            Kind::Slanter => "Slant",
+            Kind::OffsetCurve => "Offset",
+            Kind::RoundCorners | Kind::RoundedFont | Kind::RoundCoordinates => "Round",
+            Kind::Simplify => "Simplify",
+            Kind::Extrude => "Extrude",
+            Kind::Hatch => "Hatch",
+            Kind::Roughen => "Roughen",
+            Kind::Trace => "Trace",
+            Kind::TidyUp => "Tidy Up",
+            Kind::RemoveOverlap => "Remove",
+            Kind::AddExtremes | Kind::AddInflections => "Add",
+            Kind::CorrectDirection => "Correct",
+        }
+    }
+
+    /// The number that tells a step from another one of its kind, for the list of steps.
+    pub fn summary(self, values: &Values) -> String {
+        let first = self.fields().iter().find_map(|field| match field.what {
+            What::Number { unit, .. } => Some(format!("{}{unit}", trimmed(self.number(values, field.key), 2))),
+            What::Stem => values.get(field.key).and_then(Value::as_f64).map(|stem| trimmed(stem, 2)),
+            _ => None,
+        });
+        first.unwrap_or_default()
     }
 
     /// What it takes of the selection in the open letter.
@@ -383,7 +454,8 @@ impl Kind {
                 "filter.roundCorners",
                 json!({"radius": number("radius"), "visualCorrections": flag("visualCorrections"), "compatible": flag(COMPATIBLE)}),
             ),
-            Kind::RoundedFont => ("filter.roundedFont", json!({})),
+            // Without a width the engine goes by the stems of each master.
+            Kind::RoundedFont => ("filter.roundedFont", values.get(STEM).map_or_else(|| json!({}), |stem| json!({"stem": stem}))),
             Kind::Simplify => {
                 let mut params = json!({"tolerance": number("tolerance")});
                 // Without an angle the engine leaves every straight piece as it is.

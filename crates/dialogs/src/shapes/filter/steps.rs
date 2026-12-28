@@ -41,14 +41,17 @@ fn read(steps: &Value) -> Vec<Step> {
     let one = |step: &Value| {
         let kind = Kind::of_id(step.get("filter")?.as_str()?)?;
         let mut values = Values::new();
-        for field in kind.fields() {
-            let Some(value) = step.get("values").and_then(|values| values.get(field.key)) else { continue };
+        for (field, key) in kind.fields().iter().flat_map(|field| field.keys().map(move |key| (field, key))) {
+            let Some(value) = step.get("values").and_then(|values| values.get(key)) else { continue };
             let sound = match field.what {
-                What::Number { least, most, .. } | What::Locked { least, most, .. } => value.as_f64().map(|value| json!(value.clamp(least, most))),
-                What::Check(_) => value.as_bool().map(|value| json!(value)),
-                What::Choice(words) => value.as_str().filter(|value| words.iter().any(|(word, _)| word == value)).map(|value| json!(value)),
+                What::Number { least, most, .. } | What::Locked { least, most, .. } | What::Pair { least, most, .. } => {
+                    value.as_f64().map(|value| json!(value.clamp(least, most)))
+                }
+                What::Stem => value.as_f64().filter(|value| *value > 0.0).map(|value| json!(value)),
+                What::Check(_) | What::Switch(_) => value.as_bool().map(|value| json!(value)),
+                What::Choice(words) => value.as_str().filter(|value| words.iter().any(|(word, ..)| word == value)).map(|value| json!(value)),
             };
-            values.extend(sound.map(|value| (field.key, value)));
+            values.extend(sound.map(|value| (key, value)));
         }
         Some(Step { kind, values })
     };
@@ -122,7 +125,7 @@ pub fn can_rerun(cx: &Cx<'_>) -> RowState {
 pub fn rerun(cx: &Cx<'_>) {
     let steps = LAST.with_borrow(Clone::clone);
     let (Some(about), Some(font)) = (About::of(cx, letters(cx)), cx.font()) else { return };
-    let change = change(&steps, None, &about, font, usize::MAX, false);
+    let change = change(&steps, &about, font, usize::MAX, false);
     let (before, about) = (cx.doc().map(|doc| std::sync::Arc::clone(&doc.font)), about);
     if about.selection != glyphcraft_tools::Selection::new() {
         // The nodes that were selected may be others afterwards.
@@ -131,7 +134,7 @@ pub fn rerun(cx: &Cx<'_>) {
     cx.work(move |session, _, _| match session.execute("command.batch", &change) {
         Ok(answer) => {
             let outcome = Outcome::read(&answer, &*before?, session.font().ok()?, &about.letters, &about.layer);
-            let words = outcome.sentences(false).join(" ");
+            let words = outcome.sentences().join(" ");
             (!words.is_empty()).then_some(words)
         }
         Err(e) => Some(reason(&plain(&e))),

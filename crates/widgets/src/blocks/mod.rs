@@ -8,7 +8,9 @@ pub mod changes;
 pub mod glyph_rows;
 pub mod glyph_state;
 pub mod glyph_strip;
+pub mod masters;
 pub mod pick_list;
+pub mod step_list;
 pub mod tabs;
 
 pub use built_from::{Built, BuiltFrom};
@@ -17,7 +19,9 @@ pub use changes::{Change, Changes};
 pub use glyph_rows::{GlyphRow, GlyphRows, Picked, Remark};
 pub use glyph_state::GlyphState;
 pub use glyph_strip::{GlyphStrip, Sign};
+pub use masters::Masters;
 pub use pick_list::{Count, Entry, Fill, PickList, Rows};
+pub use step_list::{Listed, StepList};
 pub use tabs::Tabs;
 
 use egui::{
@@ -256,6 +260,34 @@ fn warning_at(ui: &Ui, rect: Rect, id: Id, what: &str) {
     let response = ui.interact(rect, id, Sense::HOVER);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, what));
     response.on_hover_text(what);
+}
+
+/// A small round dial beside the field of an angle: its hand points `degrees` counterclockwise from the right.
+pub fn dial(ui: &mut Ui, degrees: f64) {
+    let (rect, _) = ui.allocate_exact_size(vec2(size::ICON, size::CONTROL), Sense::hover());
+    let look = Look::of(ui);
+    let (centre, radius) = (rect.center(), size::ICON / 2.0 - 1.0);
+    let stroke = Stroke::new(1.5, look.text);
+    ui.painter().circle_stroke(centre, radius, stroke);
+    let angle = (degrees.rem_euclid(360.0) as f32).to_radians();
+    if angle.is_finite() {
+        ui.painter().line_segment([centre, centre + radius * vec2(angle.cos(), -angle.sin())], stroke);
+    }
+}
+
+/// What `add` draws, with a red ring around it when it is `bad`: a field whose value is missing.
+pub fn ringed<R>(ui: &mut Ui, bad: bool, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let out = ui.scope(add);
+    if bad {
+        ui.painter().rect_stroke(out.response.rect, size::RADIUS, Stroke::new(1.0, Look::of(ui).bad), StrokeKind::Outside);
+    }
+    out.inner
+}
+
+/// A line across, between two groups of a dialog.
+pub fn line(ui: &mut Ui) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), gap::S), Sense::hover());
+    ui.painter().hline(rect.x_range(), rect.center().y, Stroke::new(1.0, Look::of(ui).line));
 }
 
 /// How many of `count` rows or lines of large letters a question shows.

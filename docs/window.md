@@ -158,7 +158,8 @@ own. `cargo layers` fails on a file of `crates/dialogs` that does; those that ar
 The blocks are in `crates/widgets/src/blocks`. Look here before drawing something; a need that is new becomes an option whose
 default leaves the other dialogs as they are:
 
-- `Tabs`: segments side by side, across the width or `fitted` to their words. ← and → go through them.
+- `Tabs`: segments side by side, across the width or `fitted` to their words, or with `icons` in place of words. ← and → go
+  through them.
 - `PickList`: rows to tick, or to take `one`; `searched`, with `tabs`, headings and a count at the end (`71/77`, ✓). A `Fill` puts
   something `beside` the list, or a `picture` in the place of the names. `head` is the name above what stands beside it.
 - `GlyphStrip`: letters side by side, black in the font, gray missing. `show` has small ones that scroll in the room there is,
@@ -173,6 +174,10 @@ default leaves the other dialogs as they are:
 - `GlyphState`: a letter in a box for *From components*, a dashed box for *Empty*, ✓ for *In the font*, a plus for *Add to
   Font*; `count` with a number.
 - `warning`: the yellow sign, with what is wrong under the pointer. `headline_quiet`: a number beside the buttons.
+- `Masters`: the master in view by its name, or *All*, with the yellow `sign`.
+- `StepList`: steps to drag into order, each with its value, one of them in hand. ↑ ↓ take another, ⌥↑ ⌥↓ move it,
+  Delete removes it.
+- `dial`: the small dial of an angle. `ringed`: a red ring around a field that lacks its value. `line`: a line between groups.
 - `headline`: the name of what a dialog is about, and how much of it there is at the end of the line, or ✓.
 
 Beside the blocks: `fields::names_page` is a text of glyph names with some of them red, `choose::radios_signed` and

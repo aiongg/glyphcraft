@@ -390,4 +390,6 @@ pub mod size {
     /// A cell to click, with a letter over its name: its height and its least width.
     pub const CELL: f32 = 70.0;
     pub const CELL_LEAST: f32 = 64.0;
+    /// A field for a number in a dialog.
+    pub const FIELD: f32 = 70.0;
 }
