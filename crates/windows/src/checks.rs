@@ -593,7 +593,7 @@ impl Checks {
                 }
                 warning(ui, "Problem");
                 let on = if glyph.is_none() { ", in the whole font" } else { "" };
-                ui.add(egui::Label::new(format!("{}{on}", ignoring.label)).wrap());
+                ui.add(egui::Label::new(RichText::new(format!("{}{on}", ignoring.label)).color(Look::of(ui).text)).wrap());
             });
             let width = ui.available_width();
             page(ui, "Reason", &mut ignoring.reason, "Reason", MOST_REASON, 3, width);

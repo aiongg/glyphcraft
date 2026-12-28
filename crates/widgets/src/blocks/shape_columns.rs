@@ -56,6 +56,10 @@ impl ShapeColumns<'_> {
 
     /// At most `height` high.
     pub fn show(self, ui: &mut Ui, height: f32) -> Option<ShapesSaid> {
+        // Nothing to draw yet: a size from no columns would be negative.
+        if self.columns.iter().all(|column| column.order.is_empty()) {
+            return None;
+        }
         let look = Look::of(ui);
         let [wide, high] = CELL;
         let step = vec2(wide + BETWEEN, high + BETWEEN);
