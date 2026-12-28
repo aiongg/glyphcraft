@@ -24,6 +24,7 @@ use skrifa::outline::{DrawSettings, OutlineGlyphCollection, OutlinePen};
 use skrifa::prelude::{LocationRef, Size};
 use skrifa::{GlyphNameSource, GlyphNames};
 
+use super::metrics_font::monospaced;
 use crate::budget::DrawBudget;
 use crate::contour::tight_box;
 use crate::data::chars::MATH_SIGNS;
@@ -229,44 +230,6 @@ pub(crate) fn mark_widths(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink) 
     }
 }
 
-/// The monospace test of FontBakery's `glyph_metrics_stats`: with more than 80% of printable
-/// ASCII encoded, 80% of those glyphs (zero widths left out) share one advance; otherwise the
-/// encoded letters, marks, numbers, punctuation, symbols and spaces that are not `GDEF` marks
-/// use at most two non-zero advances.
-fn seems_monospaced(font: &FontRef<'_>, adv: &[u16], map: &[(u32, GlyphId)]) -> bool {
-    let ascii: BTreeSet<u32> = map.iter().filter(|(cp, _)| (0x20..0x7F).contains(cp)).map(|(_, g)| g.to_u32()).collect();
-    let encoded_ascii = map.iter().filter(|(cp, _)| (0x20..0x7F).contains(cp)).count();
-    if encoded_ascii as f64 > 0.8 * 95.0 {
-        let widths: Vec<u16> = ascii.iter().filter_map(|g| advance(adv, GlyphId::new(*g))).filter(|w| *w != 0).collect();
-        let mut counts: BTreeMap<u16, usize> = BTreeMap::new();
-        for w in &widths {
-            *counts.entry(*w).or_default() += 1;
-        }
-        let top = counts.values().copied().max().unwrap_or(0);
-        return top > 0 && top as f64 >= widths.len() as f64 * 0.8;
-    }
-    use GeneralCategory as G;
-    let marks = gdef_marks(font, adv.len());
-    let mut widths = BTreeSet::new();
-    for (cp, gid) in map {
-        let relevant = match general_category(*cp) {
-            Some(G::Zs) => true,
-            Some(G::Zl | G::Zp | G::Cc | G::Cf | G::Cs | G::Co | G::Cn) | None => false,
-            Some(_) => true,
-        };
-        if !relevant || marks.contains(&gid.to_u32()) {
-            continue;
-        }
-        if let Some(w) = advance(adv, *gid).filter(|w| *w != 0) {
-            widths.insert(w);
-            if widths.len() > 2 {
-                return false;
-            }
-        }
-    }
-    true
-}
-
 /// The advance a space character should have (Noto's rules), or the range it should fall in.
 enum Expected {
     Exact(f64),
@@ -305,8 +268,8 @@ pub(crate) fn whitespace_widths(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut 
                 .place(glyph_place(ctx, &names, nbsp_gid)),
         );
     }
-    let map = mappings(&ctx.font);
-    if general_category(0x41).is_none() || seems_monospaced(&ctx.font, &adv, &map) {
+    // The rules are for proportional fonts; one with too few letters to tell is left alone.
+    if monospaced(&ctx.font, &adv) != Some(false) {
         return;
     }
     let em = f64::from(head.units_per_em());
