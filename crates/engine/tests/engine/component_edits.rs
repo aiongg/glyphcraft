@@ -310,7 +310,8 @@ fn set_instance_location_pins_a_component_to_a_master_in_one_step() {
     run_err(&mut s, "component.setInstanceLocation", json!({"glyph": "B", "layer": ids[0], "component": 1, "layerName": "nolayer"}));
 }
 
-/// `Aacute` is built with the acute in both masters, `aacute` as well, and `Acomp` is locked.
+/// `Aacute` is built with the acute in both masters, `aacute` as well, and `Acomp` is locked. The acute is drawn: a form without
+/// a drawing is given to no letter.
 #[test]
 fn a_form_for_capitals_is_a_copy_that_the_capitals_built_with_the_mark_take_in_every_master() {
     let (mut s, _) = session();
@@ -319,6 +320,9 @@ fn a_form_for_capitals_is_a_copy_that_the_capitals_built_with_the_mark_take_in_e
     run(&mut s, "glyph.newGlyph", json!({"name": "IJacute"}));
     run(&mut s, "glyph.newGlyph", json!({"name": "ijacute"}));
     s.edit("built", |f| {
+        for l in f.glyph_mut("acutecomb")?.layers.iter_mut() {
+            l.shapes.push(Shape::Path(glyphcraft_engine::model::Path::rect(-50.0, 550.0, 50.0, 700.0)));
+        }
         for name in ["Aacute", "aacute", "Acomp"] {
             let mut g = f.glyph_mut(name)?;
             g.info.case = (name == "Acomp").then(|| "upper".to_string());
