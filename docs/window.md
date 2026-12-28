@@ -175,6 +175,12 @@ default leaves the other dialogs as they are:
 - `PairRows`: kerning pairs one under the other: the two letters as they will stand, both sides by name, the value or `Kern::To` with
   the old one before it. With `ticks` ↑ ↓ and Space go through them, and ⌥ ticks all or none; a side that is `gone` is red and
   crossed out, `same_as` names a group with the same value, `note` stands before the value. `unnamed`, and `bare` for a question.
+- `Gathered`: many small sets of letters under one box, in a line that opens to a list with a box for each set.
+- `LetterOverlay`: cards with the letters of a group laid over each other, on the side where they stand in a pair. A letter
+  shows alone under the pointer and is left out with a click.
+- `Joined`: the letters of one group, an arrow and the letters of the group they go to.
+- `TickCount`: a box to tick, what belongs to it, and how many it is about. `side_mark`: A and V, the glyph in question in
+  bold.
 - `TextPreview`: letters of the font in a line, before in pale blue and after in black.
 - `CellGrid`: letters in cells to click, each in or left out, under a heading for each `GlyphState`. It keeps what is left out.
 - `Changes`: old and new names side by side, with the reason in red where one can't be.

@@ -36,7 +36,8 @@ impl<'a> Joined<'a> {
 
     pub fn show(self, ui: &mut Ui, drawn: Option<Drawn<'_>>) {
         let em = size::LETTER_ASKED;
-        let line = size::PART_BOX;
+        // High enough for accents and descenders: the letters of a line stand on one line.
+        let line = em * 1.5;
         let start = if self.second.is_some() { MARK } else { 0.0 };
         let room = (ui.available_width() - start).max(line);
         let width = |name: &str| drawn.map_or(0.0, |drawn| drawn.letters.drawn_width(drawn.doc, name, drawn.master, em)).max(gap::S) + gap::S;
