@@ -5,7 +5,8 @@
 //! moves along, away from what is drawn beside it: the arch of an `h` leaves its stem when `n` gets more room. Moving the
 //! component back by as much leaves the drawing as it was. A layer aligned automatically is laid out anew instead, so its
 //! drawing moves with its base, and so do the shapes made of it. A locked glyph is not laid out anew: its components are
-//! held wherever they stand, which leaves its drawing as the lock wants it ([`crate::locks`]).
+//! held wherever they stand, which leaves its drawing as the lock wants it ([`crate::locks`]). A glyph without a drawing has
+//! no outline that moves, so its components stay where they are, and what is drawn in it later appears there.
 
 use std::collections::HashSet;
 
@@ -19,7 +20,7 @@ use super::common::in_range;
 /// Moves the components placed by hand that show `moved` on the layer `layer` back, after the outline of `moved` went `dx`
 /// units to the right there.
 pub fn hold_parts(font: &mut Font, data: &GlyphData, moved: &str, layer: &str, dx: f64) -> std::result::Result<(), String> {
-    if dx == 0.0 {
+    if dx == 0.0 || !is_drawn(font, moved, layer) {
         return Ok(());
     }
     for (name, layer, shapes) in placed_by_hand(font, data, moved, layer) {
@@ -41,6 +42,12 @@ pub fn hold_parts(font: &mut Font, data: &GlyphData, moved: &str, layer: &str, d
         }
     }
     Ok(())
+}
+
+/// Whether `name` shows anything on the layer `layer`. An outline that can't be told counts as one.
+fn is_drawn(font: &Font, name: &str, layer: &str) -> bool {
+    let found = font.glyph(name).and_then(|glyph| Some((glyph, glyph.layers.iter().find(|l| l.id == layer)?)));
+    found.is_none_or(|(glyph, layer)| font.layer_outline_of(glyph, layer).map_or(true, |outline| !outline.elements().is_empty()))
 }
 
 /// The components on `layer` that alignment doesn't place and whose shape moves with the outline of `moved`, by glyph and place
