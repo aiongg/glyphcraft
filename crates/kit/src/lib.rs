@@ -37,7 +37,7 @@ pub mod whose;
 
 pub use cx::{Ask, Cx, FilePick, TWO_MASTERS, plain, sentence};
 
-/// A line that is dragged by its blue edge onto another tab: the tab it is in, and its place there.
+/// A line that is dragged by the left edge of the page onto another tab: the tab it is in, and its place there.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DraggedLine(pub TabId, pub usize);
 
