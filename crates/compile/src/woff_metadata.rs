@@ -80,7 +80,7 @@ pub fn master_params(font: &Font, id: &str) -> Params {
 pub fn variable_params(font: &Font, setting: Option<usize>) -> Params {
     let font = var::setting_font(font, setting);
     let origin = var::variable_designspace(&font, setting).ok().and_then(|d| d.origin().map(|m| m.id.clone()));
-    let Some(id) = origin.or_else(|| font.masters.first().map(|m| m.id.clone())) else { return Params::default() };
+    let Some(id) = origin.or_else(|| glyphcraft_model::axes::origin(&font).map(|m| m.id.clone())) else { return Params::default() };
     master_params(&font, &id)
 }
 

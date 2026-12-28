@@ -27,7 +27,7 @@ use glyphcraft_model::alternates::in_plain_form;
 use glyphcraft_model::attach::used_glyph;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::plist::{Str, Value as PlistValue};
-use glyphcraft_model::{Axis, Font, Glyph, Hint, KernGroups, KernWrite, Layer, LayerAttrs, Master, Shape, SourceFormat};
+use glyphcraft_model::{Axis, Font, Glyph, Hint, KernGroups, KernWrite, Layer, LayerAttrs, Master, Shape, SourceFormat, axes};
 use glyphcraft_spacing::kerning::{Direction, GroupSide, Position, Side, facing, members};
 
 use crate::cmd::layers::{MAX_LAYERS, new_layer_id};
@@ -85,7 +85,7 @@ impl What {
 pub fn masters(now: &Font, then: &Font) -> Vec<(String, String)> {
     let found = masters_in_common(now, then, false);
     if found.is_empty()
-        && let (Ok(a), Ok(b)) = (now.default_master(), then.default_master())
+        && let (Some(a), Some(b)) = (axes::origin(now), axes::origin(then))
     {
         return vec![(a.id.clone(), b.id.clone())];
     }

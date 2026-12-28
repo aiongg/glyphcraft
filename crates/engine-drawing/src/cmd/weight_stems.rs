@@ -121,7 +121,7 @@ impl Meter {
         }
         let axis = axis_of(p, &font)?;
         let tag = font.axes.get(axis).map(|a| a.tag.clone()).unwrap_or_default();
-        let origin = axes::origin(&font).or(font.masters.first()).ok_or_else(|| p.bad("the font has no masters"))?;
+        let origin = axes::origin(&font).ok_or_else(|| p.bad("the font has no masters"))?;
         let mut home = full(&font, &origin.location.in_order(&font.axes));
         for (key, value) in p.opt_object("location")?.into_iter().flatten() {
             let i = font.axes.iter().position(|a| a.tag == *key).ok_or_else(|| p.bad(format!("`location`: the font has no axis `{key}`")))?;

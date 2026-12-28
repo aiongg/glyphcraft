@@ -20,10 +20,10 @@ use std::sync::{Arc, Mutex};
 
 use glyphcraft_features::auto::{AutoContext, Measured, refresh};
 use glyphcraft_interp::instance::values_master;
-use glyphcraft_model::axes::named_origin;
+use glyphcraft_model::axes::origin;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::param_names::canonical_params;
-use glyphcraft_model::{Features, Font, Glyph, Master, Params, Target};
+use glyphcraft_model::{Features, Font, Glyph, Params, Target};
 
 use crate::export_params::DISABLE_AUTOMATIC;
 use crate::layout::{UPDATE_FEATURES, writes_anew};
@@ -238,11 +238,6 @@ impl Kept {
             && same_kerning(&self.font, font)
             && same_glyphs(&self.font, font, reads)
     }
-}
-
-/// The master the variable font is built from: the one the font names as its origin, else the first.
-pub fn origin(font: &Font) -> Option<&Master> {
-    named_origin(font).or_else(|| font.masters.first())
 }
 
 /// Whether an export of `target` writes the automatic entries of `font` anew: not from a UFO, and not where the font,

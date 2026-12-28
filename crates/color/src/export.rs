@@ -353,7 +353,7 @@ pub fn plan(font: &Font, target: &Target) -> ExportPlan {
 /// writes the instance's own paints from its interpolated colour layers. iColor and svg layers
 /// do not interpolate, so the instance takes the origin master's, with a warning naming it.
 pub fn plan_between_masters(font: &Font, instance: &str, switches: &Switches) -> ExportPlan {
-    let Some(origin) = glyphcraft_model::axes::origin(font).or_else(|| font.masters.first()) else { return ExportPlan::default() };
+    let Some(origin) = glyphcraft_model::axes::origin(font) else { return ExportPlan::default() };
     let mut plan = plan_master(font, &origin.id, switches);
     let bitmaps = plan.sbix.is_some()
         || plan.cbdt.is_some()

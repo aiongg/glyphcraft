@@ -408,7 +408,7 @@ fn oracle(args: &[String]) -> Outcome {
                 glyphcraft_oracle::tools::SourceKind::of(path),
                 Some(glyphcraft_oracle::tools::SourceKind::Glyphs | glyphcraft_oracle::tools::SourceKind::GlyphsPackage)
             );
-            let origin = glyphcraft_engine::model::axes::origin(&font).filter(|_| glyphs);
+            let origin = glyphcraft_engine::model::axes::reference_origin(&font).filter(|_| glyphs);
             let master = match origin {
                 Some(m) => m,
                 None => font.default_master().map_err(|e| e.to_string())?,

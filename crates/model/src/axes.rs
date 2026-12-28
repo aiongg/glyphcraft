@@ -275,15 +275,17 @@ pub fn default_source(font: &Font) -> Option<&Master> {
     named_origin(font).or_else(|| stated().and_then(|id| font.masters.iter().find(|m| m.id == id))).or_else(|| origin(font))
 }
 
-/// The origin master by glyphsLib's rules, which `heuristic` alone ignores the origin
-/// parameters for: the master they name ([`named_origin`]), else the master named by the words all master names share
-/// (`Regular` when none), else one with that name once `Regular` is left out of it, else the
-/// first.
-fn origin_by(font: &Font, heuristic: bool) -> Option<&Master> {
+/// The default master: the one the origin parameters name ([`named_origin`]), else the first. A variable font is built from
+/// it and it stands at every axis's default. Whoever asks for the default master asks here; `None` only without masters.
+pub fn origin(font: &Font) -> Option<&Master> {
+    named_origin(font).or_else(|| font.masters.first())
+}
+
+/// The master glyphsLib and fontc build a `.glyphs` source from when no parameter names one, which can be another than
+/// [`origin`]: the one named by the words all master names share (`Regular` when none), else one with that name once
+/// `Regular` is left out of it, else the first. For exchanging files with them and comparing with their fonts.
+pub fn origin_without_parameter(font: &Font) -> Option<&Master> {
     let masters = font.masters.as_slice();
-    if !heuristic && let Some(m) = named_origin(font) {
-        return Some(m);
-    }
     let names: Vec<&str> = masters.iter().map(|m| font.master_name(m)).collect();
     let base = base_style(&names);
     let base = if base.is_empty() { "Regular".to_string() } else { base };
@@ -295,14 +297,9 @@ fn origin_by(font: &Font, heuristic: bool) -> Option<&Master> {
     masters.get(at)
 }
 
-/// The origin master: the one at every axis's default.
-pub fn origin(font: &Font) -> Option<&Master> {
-    origin_by(font, false)
-}
-
-/// The master glyphsLib takes as the origin when no parameter names one.
-pub fn origin_without_parameter(font: &Font) -> Option<&Master> {
-    origin_by(font, true)
+/// The master glyphsLib and fontc build a `.glyphs` source from: the named one, else [`origin_without_parameter`].
+pub fn reference_origin(font: &Font) -> Option<&Master> {
+    named_origin(font).or_else(|| origin_without_parameter(font))
 }
 
 /// fontTools' `piecewiseLinearMap`: `v` through the `(input, output)` points, interpolated
@@ -995,6 +992,7 @@ mod tests {
     fn the_axis_mappings_parameter_gives_the_map_and_the_origin_the_default() {
         let mut f = font(&[("Weight", "wght")], &[("ExtraLight", &[200.0]), ("Regular", &[400.0]), ("Bold", &[710.0])]);
         Arc::make_mut(&mut f.info).params.0.push(mappings("wght", &[("200", 200.0), ("400", 400.0), ("700", 710.0), ("300", 275.0)]));
+        Arc::make_mut(&mut f.info).params.0.push(Param::new(ORIGIN, Value::String(Str::new("m1"))));
         let m = mapping(&f, 0);
         assert_eq!(m.pairs(), [(200.0, 200.0), (300.0, 275.0), (400.0, 400.0), (700.0, 710.0)]);
         assert_eq!((m.minimum(), m.default, m.maximum()), (200.0, 400.0, 700.0), "Regular is the origin");
@@ -1109,16 +1107,16 @@ mod tests {
     }
 
     #[test]
-    fn the_origin_is_named_or_found_by_the_shared_style() {
+    fn other_compilers_take_the_named_master_or_the_one_with_the_shared_style() {
         let mut f = font(&[("Weight", "wght")], &[("Light Italic", &[1.0]), ("Italic", &[2.0]), ("Bold Italic", &[3.0])]);
-        assert_eq!(origin(&f).unwrap().id, "m1", "the words every name shares");
+        assert_eq!(reference_origin(&f).unwrap().id, "m1", "the words every name shares");
         let mut g = font(&[("Weight", "wght")], &[("Thin", &[1.0]), ("Regular", &[2.0])]);
-        assert_eq!(origin(&g).unwrap().id, "m1");
+        assert_eq!(reference_origin(&g).unwrap().id, "m1");
         Arc::make_mut(&mut g.info).params.0.push(Param::new(ORIGIN, Value::String(Str::new("m0"))));
-        assert_eq!(origin(&g).unwrap().id, "m0");
+        assert_eq!(reference_origin(&g).unwrap().id, "m0");
         assert_eq!(origin_without_parameter(&g).unwrap().id, "m1");
         Arc::make_mut(&mut f.masters)[1].name = "Medium".into();
-        assert_eq!(origin(&f).unwrap().id, "m0", "no shared style and no Regular: the first");
+        assert_eq!(reference_origin(&f).unwrap().id, "m0", "no shared style and no Regular: the first");
     }
 
     /// Masters at `masters` on a weight axis that states `range`, with the map `map` (user, design).
@@ -1294,7 +1292,7 @@ mod tests {
         // The default of the map is what the map says of the origin master.
         let mut f = font(&[("Weight", "wght")], &[("Light", &[10.0]), ("Regular", &[30.0]), ("Bold", &[40.0])]);
         Arc::make_mut(&mut f.info).params.0.push(mappings("wght", &[("100", 10.0), ("200", 30.0), ("300", 30.0), ("400", 40.0)]));
-        assert_eq!(origin(&f).unwrap().id, "m1");
+        Arc::make_mut(&mut f.info).params.0.push(Param::new(ORIGIN, Value::String(Str::new("m1"))));
         let made = mapping(&f, 0);
         assert_eq!((made.default, made.to_user(30.0), range(&f, 0).default), (200.0, 200.0, 200.0));
     }
