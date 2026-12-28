@@ -12,6 +12,7 @@ use glyphcraft_compile::var::{VariableOptions, compile_variable};
 use glyphcraft_compile::{Flavour, Options, compile, compile_ttf};
 use glyphcraft_container::gzip::gzip;
 use glyphcraft_model::Font;
+use glyphcraft_model::plist::{Number, Value};
 use skrifa::raw::types::Tag;
 use skrifa::raw::{FontRef, TableProvider};
 
@@ -229,6 +230,20 @@ fn overlapping_coverage_ranges_are_not_walked_to_their_end() {
     let base = feature_variations::tests::build(&feature_variations::tests::with_alternates()).compiled.bytes;
     let glyphs = usize::from(FontRef::new(&base).unwrap().maxp().unwrap().num_glyphs());
     open(&with_table(&base, b"GSUB", words(&list)), glyphs, "`GSUB` with overlapping ranges");
+
+    // `GSUB` of a font with vertical metrics: a `vrt2` lookup through 65,535 ranges of every glyph id.
+    let mut list = vec![1, 0, 10, 12, 26, 0]; // version, scripts, features, lookups, no script
+    list.extend([1, 0x7672, 0x7432, 8, 0, 1, 0]); // the feature `vrt2` with lookup 0
+    list.extend([1, 4, 1, 0, 1, 8, 1, 6, 1]); // one single substitution, each glyph by the next
+    list.extend(coverage(u16::MAX));
+    let mut upright = Font::new("Upright");
+    for (name, value) in [("vheaVertAscender", 500), ("vheaVertDescender", -500), ("vheaVertLineGap", 0)] {
+        Arc::make_mut(&mut upright.info).params.set(name, Value::Number(Number::int(value)));
+    }
+    let base = plain(&upright);
+    assert!(FontRef::new(&base).unwrap().vhea().is_ok());
+    let glyphs = usize::from(FontRef::new(&base).unwrap().maxp().unwrap().num_glyphs());
+    open(&with_table(&base, b"GSUB", words(&list)), glyphs, "`vrt2` with overlapping ranges");
 }
 
 /// Rules that name every glyph id there is, in a font with few glyphs, are noted once per id.

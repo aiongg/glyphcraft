@@ -21,11 +21,16 @@ use glyphcraft_model::{Font, FontInfo, Layer, metric};
 use skrifa::MetadataProvider;
 use skrifa::prelude::{LocationRef, Size};
 use skrifa::raw::tables::gsub::{SingleSubst, SubstitutionSubtables};
-use skrifa::raw::types::GlyphId;
+use skrifa::raw::types::{GlyphId, GlyphId16};
 use skrifa::raw::{FontRef, TableProvider};
 
 /// The tables [`Vertical`] reads, which `lib.rs` leaves out of its "tables not read" warning.
 pub(crate) const TABLES: [&str; 3] = ["vhea", "vmtx", "VORG"];
+
+/// Most glyphs one coverage table can list: one for each glyph id. Only ranges that overlap list more.
+const MAX_COVERED: usize = 65_536;
+/// Most subtables and glyphs of `vrt2` lookups looked at; subtables may share one place in the font.
+const MAX_VRT2_WORK: usize = 2_000_000;
 
 /// The vertical tables of one font.
 pub(crate) struct Vertical<'a> {
@@ -85,7 +90,7 @@ impl<'a> Vertical<'a> {
 }
 
 /// The glyphs the single substitutions of the font's `vrt2` features give; a lookup or subtable
-/// that cannot be read gives none.
+/// that cannot be read gives none, nor does anything past [`MAX_VRT2_WORK`].
 fn vrt2_targets(font: &FontRef) -> HashSet<u16> {
     let mut out = HashSet::new();
     let Ok(gsub) = font.gsub() else { return out };
@@ -95,18 +100,23 @@ fn vrt2_targets(font: &FontRef) -> HashSet<u16> {
         .filter_map(|r| r.feature(features.offset_data()).ok())
         .flat_map(|f| f.lookup_list_indices().iter().map(|i| i.get()).collect::<Vec<_>>())
         .collect();
+    let mut left = MAX_VRT2_WORK;
     for index in wanted {
         let Ok(lookup) = lookups.lookups().get(usize::from(index)) else { continue };
         let Ok(SubstitutionSubtables::Single(subtables)) = lookup.subtables() else { continue };
-        for subtable in subtables.iter().flatten() {
-            match subtable {
-                SingleSubst::Format1(f) => {
+        for subtable in subtables.iter() {
+            let glyphs: Vec<u16> = match subtable {
+                Ok(SingleSubst::Format1(f)) => {
                     let delta = i32::from(f.delta_glyph_id());
-                    let Ok(coverage) = f.coverage() else { continue };
-                    out.extend(coverage.iter().filter_map(|g| u16::try_from((i32::from(g.to_u16()) + delta).rem_euclid(65_536)).ok()));
+                    let shifted = |g: GlyphId16| u16::try_from((i32::from(g.to_u16()) + delta).rem_euclid(65_536)).ok();
+                    f.coverage().map(|c| c.iter().take(MAX_COVERED).filter_map(shifted).collect()).unwrap_or_default()
                 }
-                SingleSubst::Format2(f) => out.extend(f.substitute_glyph_ids().iter().map(|g| g.get().to_u16())),
-            }
+                Ok(SingleSubst::Format2(f)) => f.substitute_glyph_ids().iter().map(|g| g.get().to_u16()).collect(),
+                Err(_) => Vec::new(),
+            };
+            let Some(rest) = left.checked_sub(glyphs.len() + 1) else { return out };
+            left = rest;
+            out.extend(glyphs);
         }
     }
     out
