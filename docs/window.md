@@ -177,8 +177,9 @@ default leaves the other dialogs as they are:
   the old one before it. With `ticks` ↑ ↓ and Space go through them, and ⌥ ticks all or none; a side that is `gone` is red and
   crossed out, `same_as` names a group with the same value, `note` stands before the value. `unnamed`, and `bare` for a question.
 - `Gathered`: many small sets of letters under one box, in a line that opens to a list with a box for each set.
-- `LetterOverlay`: cards with the letters of a group laid over each other, on the side where they stand in a pair. A letter
-  shows alone under the pointer and is left out with a click.
+- `LetterOverlay`: rows of letters that could be a group, in a list for the left glyph of a pair and one for the right: a box,
+  the name, the letters over each other and then one by one, the edge that meets the neighbor in blue. Members of a group that
+  is there are gray and give way to a count; new ones are black, all shown, and a click leaves one out.
 - `Joined`: the letters of one group, an arrow and the letters of the group they go to.
 - `TickCount`: a box to tick, what belongs to it, and how many it is about. `side_mark`: A and V, the glyph in question in
   bold.

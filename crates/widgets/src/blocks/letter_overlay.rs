@@ -1,41 +1,46 @@
-//! Cards of letters laid over each other, each card with a box to tick, a name and its letters. The letters lie in the half
-//! of the card where they stand in a pair, and the edge that meets the neighbor is dark. Pointing at a letter shows it in
-//! blue; a click leaves it out. With the keys: the arrows take a card, Space ticks it, and typing one of its letters leaves
-//! that out.
+//! Rows of letters that could share a group: a box to tick, the name, the letters laid over each other and then one by one.
+//! The first list is for the left glyph of a pair, the second for the right one. The edge that meets the neighbor is blue.
+//! Letters that are in the group already are gray, come first, and give way to a count when there are too many for the line;
+//! the new ones are black and all of them are shown. Pointing at a letter shows it alone among the laid ones; a click leaves
+//! a new one out. With the keys: ↑ ↓ take a row, Space ticks it, and typing one of its letters leaves that out.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use egui::{Align2, Color32, Event, FontId, Id, Key, Mesh, Rangef, Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
+use egui::{Align2, Color32, Event, FontId, Id, Key, Mesh, Pos2, Rangef, Rect, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2};
 use glyphcraft_geom::{Affine, Shape as _};
-use glyphcraft_kit::controls::{fresh, words_in};
+use glyphcraft_kit::controls::{Face, fresh, words_in};
 use glyphcraft_kit::fill::nonzero;
 use glyphcraft_kit::letters::flatten;
 use glyphcraft_kit::{Look, gap, size};
 
 use super::pick_list::{BOX, tick};
-use super::{Drawn, Paper};
+use super::side_mark::side_mark;
+use super::{Drawn, Paper, edge, wide};
 use crate::form::room_for;
 
-/// How high the picture is in ems, where the letters stand in it, the width of a half and the distance from the middle.
-const HIGH: f32 = 1.02;
-const FOOT: f32 = 0.76 / HIGH;
-const HALF: f32 = 0.62;
-const APART: f32 = 0.03;
-/// Where a letter begins to fade and where it is gone, as parts of a half from the middle.
-const FADE: [f32; 2] = [0.25, 0.8];
-/// The most letters laid over each other in one card: more add nothing that is seen.
+/// The most letters laid over each other in one row: more add nothing that is seen.
 const LAID: usize = 24;
 /// The most shapes kept.
-const KEPT: usize = 2_000;
+const KEPT: usize = 3_000;
+/// The width of the blue edge and how far from the outermost point it goes on, as parts of the em.
+const EDGE: f32 = 0.045;
+const REACH: f32 = 0.3;
+/// Where the letters stand in a row, from its top, when there is room for them there.
+const FOOT: f32 = 0.72;
+/// How far inside its room the outermost point of the laid letters is.
+const INSET: f32 = 18.0;
 
 pub struct OverlayCard {
     pub name: String,
+    /// The new letters.
     pub letters: Vec<String>,
-    /// The letters lie in the left half: they are for the left glyph of a pair.
+    /// Those that are in the group already.
+    pub there: Vec<String>,
+    /// The letters are for the left glyph of a pair.
     pub left: bool,
     pub on: bool,
-    /// Which of the letters are left out, by their places.
+    /// Which of the new letters are left out, by their places.
     pub out: Vec<bool>,
 }
 
@@ -48,7 +53,7 @@ impl OverlayCard {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Overlaid {
     Card(usize),
-    /// A letter of a card, by their places.
+    /// A new letter of a row, by their places.
     Letter(usize, usize),
 }
 
@@ -57,33 +62,98 @@ pub struct LetterOverlay<'a> {
     empty: &'a str,
 }
 
+/// The fill of a letter and the strip along its edge, both with the glyph's origin at zero.
+struct Shape {
+    fill: Mesh,
+    strip: Mesh,
+}
+
 #[derive(Default)]
 struct Shapes {
     /// The font, its state, the master and the density of the screen the shapes are for.
     stamp: (u64, u64, String, u32),
-    meshes: HashMap<(String, bool), Option<Arc<Mesh>>>,
+    meshes: HashMap<(String, bool, u32), Option<Arc<Shape>>>,
+    /// What each glyph draws, in font units.
+    inks: HashMap<String, Option<glyphcraft_geom::Rect>>,
+}
+
+impl Shapes {
+    fn fit(&mut self, drawn: Drawn<'_>, pixels: f32) {
+        let stamp = (drawn.doc.id, drawn.doc.revision, drawn.master.to_owned(), pixels.to_bits());
+        if self.stamp != stamp || self.meshes.len() > KEPT {
+            self.meshes.clear();
+            self.inks.clear();
+            self.stamp = stamp;
+        }
+    }
+
+    fn ink(&mut self, drawn: Drawn<'_>, name: &str) -> Option<glyphcraft_geom::Rect> {
+        if let Some(ink) = self.inks.get(name) {
+            return *ink;
+        }
+        let path = drawn.letters.outline(drawn.doc, name, drawn.master).filter(|path| !path.elements().is_empty());
+        let ink = path.map(|path| path.bounding_box()).filter(|ink| ink.x0.is_finite() && ink.x1.is_finite() && ink.y1.is_finite());
+        self.inks.insert(name.to_owned(), ink);
+        ink
+    }
+
+    /// `right`: the right edge of the letter meets the neighbor.
+    fn shape(&mut self, drawn: Drawn<'_>, name: &str, right: bool, em: f32, pixels: f32) -> Option<Arc<Shape>> {
+        let made = || shape(drawn, name, right, em, pixels).map(Arc::new);
+        self.meshes.entry((name.to_owned(), right, em.to_bits())).or_insert_with(made).clone()
+    }
 }
 
 #[derive(Clone, Default)]
 struct Kept(Arc<Mutex<Shapes>>);
 
-/// The rectangles of a fill, cut where the fading begins and ends, each corner as strong as `share` says.
-fn faded(mesh: &Mesh, cuts: [f32; 2], share: impl Fn(f32) -> f32) -> Mesh {
+fn shape(drawn: Drawn<'_>, name: &str, right: bool, em: f32, pixels: f32) -> Option<Shape> {
+    let path = drawn.letters.outline(drawn.doc, name, drawn.master).filter(|path| !path.elements().is_empty())?;
+    let scale = f64::from(em / f32::from(drawn.doc.font.units_per_em.max(1)));
+    let contours = flatten(&path, Affine::new([scale, 0.0, 0.0, -scale, 0.0, 0.0]));
+    let clip = Rect::from_center_size(Pos2::ZERO, vec2(8.0 * em, 8.0 * em));
+    let fill = nonzero(&contours, clip, Color32::WHITE, pixels)?;
+    let strip = strip(&fill, &contours, right, em, pixels);
+    Some(Shape { fill, strip })
+}
+
+/// The part of a fill close to the outermost crossing of each row of pixels, where that lies near the outermost of all.
+fn strip(fill: &Mesh, contours: &[Vec<Pos2>], right: bool, em: f32, pixels: f32) -> Mesh {
+    let pixel = 1.0 / pixels.max(0.1);
+    let mut edges: HashMap<i32, f32> = HashMap::new();
+    for contour in contours {
+        for pair in contour.windows(2) {
+            let &[a, b] = pair else { continue };
+            let (low, high) = (a.y.min(b.y), a.y.max(b.y));
+            let first = (low / pixel).floor().max(-8.0 * em / pixel) as i32;
+            let last = (high / pixel).floor().min(8.0 * em / pixel) as i32;
+            for row in first..=last {
+                let y = (row as f32 + 0.5) * pixel;
+                if y < low || y >= high {
+                    continue;
+                }
+                let x = a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y);
+                let edge = edges.entry(row).or_insert(x);
+                *edge = if right { edge.max(x) } else { edge.min(x) };
+            }
+        }
+    }
+    let outermost = edges.values().copied().reduce(|a, b| if right { a.max(b) } else { a.min(b) }).unwrap_or_default();
+    let (width, reach) = (EDGE * em, REACH * em);
     let mut out = Mesh::default();
-    for quad in mesh.vertices.chunks_exact(4) {
+    for quad in fill.vertices.chunks_exact(4) {
         let &[from, _, to, _] = quad else { continue };
-        let (left, right) = (from.pos.x, to.pos.x.max(from.pos.x));
-        let mut at = [left, cuts[0].clamp(left, right), cuts[1].clamp(left, right), right];
-        at.sort_by(f32::total_cmp);
-        for pair in at.windows(2) {
-            let &[one, other] = pair else { continue };
-            let (a, b) = (share(one), share(other));
-            if other <= one || (a <= 0.0 && b <= 0.0) {
+        let rows = (from.pos.y / pixel).round() as i32..(to.pos.y / pixel).round() as i32;
+        for row in rows {
+            let Some(edge) = edges.get(&row).copied().filter(|edge| (outermost - edge).abs() <= reach) else { continue };
+            let (one, other) = if right { (from.pos.x.max(edge - width), to.pos.x) } else { (from.pos.x, to.pos.x.min(edge + width)) };
+            if other <= one {
                 continue;
             }
             let Ok(base) = u32::try_from(out.vertices.len()) else { return out };
-            for (x, y, share) in [(one, from.pos.y, a), (other, from.pos.y, b), (other, to.pos.y, b), (one, to.pos.y, a)] {
-                out.colored_vertex(pos2(x, y), from.color.gamma_multiply(share));
+            let (top, bottom) = (row as f32 * pixel, (row as f32 + 1.0) * pixel);
+            for (x, y) in [(one, top), (other, top), (other, bottom), (one, bottom)] {
+                out.colored_vertex(pos2(x, y), from.color);
             }
             out.add_triangle(base, base + 1, base + 2);
             out.add_triangle(base, base + 2, base + 3);
@@ -92,45 +162,108 @@ fn faded(mesh: &Mesh, cuts: [f32; 2], share: impl Fn(f32) -> f32) -> Mesh {
     out
 }
 
-/// The shape of a letter in its half, around the middle of the line it stands on.
-fn shape(drawn: Drawn<'_>, name: &str, left: bool, em: f32, pixels: f32) -> Option<Mesh> {
-    let path = drawn.letters.outline(drawn.doc, name, drawn.master).filter(|path| !path.elements().is_empty())?;
-    let bounds = path.bounding_box();
-    let scale = f64::from(em / f32::from(drawn.doc.font.units_per_em.max(1)));
-    let apart = f64::from(APART * em);
-    let x = if left { -apart - bounds.x1 * scale } else { apart - bounds.x0 * scale };
-    let clip = Rect::from_center_size(egui::Pos2::ZERO, vec2(8.0 * em, 8.0 * em));
-    let mesh = nonzero(&flatten(&path, Affine::new([scale, 0.0, 0.0, -scale, x, 0.0])), clip, Color32::WHITE, pixels)?;
-    let sign = if left { -1.0 } else { 1.0 };
-    let [full, gone] = FADE.map(|part| part * HALF * em);
-    Some(faded(&mesh, [sign * full, sign * gone], |x| ((gone - sign * x) / (gone - full)).clamp(0.0, 1.0)))
+fn put(painter: &egui::Painter, mesh: &Mesh, by: Vec2, ink: Color32) {
+    let mut mesh = mesh.clone();
+    mesh.translate(by);
+    for vertex in &mut mesh.vertices {
+        vertex.color = ink.gamma_multiply(f32::from(vertex.color.a()) / 255.0);
+    }
+    painter.add(mesh);
 }
 
-/// Where the letters of a card stand under its name, each as wide as it is drawn: the place of each from the left and the
-/// line it is in, with its width.
-fn chips(card: &OverlayCard, wide: f32, drawn: Option<Drawn<'_>>) -> Vec<(f32, usize, f32)> {
-    let room = wide - 2.0 * gap::S;
+/// A letter in the line of a row.
+struct Chip {
+    /// Its place among the new ones, or among those that are there.
+    nth: usize,
+    new: bool,
+    x: f32,
+    line: usize,
+    wide: f32,
+}
+
+/// Where everything of a row is.
+struct Laid {
+    card: usize,
+    /// The em of the laid letters and of those one by one.
+    large: f32,
+    small: f32,
+    foot: f32,
+    chips: Vec<Chip>,
+    /// Where the count of those not shown stands, and how many they are.
+    more: Option<(f32, usize)>,
+    height: f32,
+}
+
+/// From one line of new letters to the next.
+const LINE: f32 = size::OVERLAY_ROW * 0.6;
+
+/// `from` is where the letters one by one begin, `width` how much room they have.
+fn lay(at: usize, card: &OverlayCard, from: f32, width: f32, drawn: Option<Drawn<'_>>, shapes: &mut Shapes) -> Laid {
+    let row = size::OVERLAY_ROW;
+    let upm = drawn.map_or(1000.0, |drawn| f32::from(drawn.doc.font.units_per_em.max(1)));
+    let (mut top, mut bottom, mut widest) = (0.0_f32, 0.0_f32, 0.0_f32);
+    let mut widths = |names: &[String]| -> Vec<f32> {
+        names
+            .iter()
+            .map(|name| {
+                let Some(ink) = drawn.and_then(|drawn| shapes.ink(drawn, name)) else { return 0.0 };
+                (top, bottom) = (top.max(ink.y1 as f32), bottom.min(ink.y0 as f32));
+                widest = widest.max(ink.width() as f32);
+                ink.width() as f32
+            })
+            .collect()
+    };
+    let new = widths(&card.letters);
+    // More than fit a line are never drawn.
+    let there = widths(card.there.get(..card.there.len().min(LAID * 2)).unwrap_or_default());
+    // Tall and wide letters make the row's smaller: nothing is cut off.
+    let mut large = size::OVERLAID;
+    if top > bottom {
+        large = large.min((row - gap::S) * upm / (top - bottom));
+    }
+    if widest > 0.0 {
+        large = large.min((size::OVERLAID_ROOM - INSET - gap::XS) * upm / widest);
+    }
+    let small = large * size::OVERLAID_LETTER / size::OVERLAID;
+    let foot = (row * FOOT).min(row - gap::XS + bottom * large / upm).max(gap::XS + top * large / upm);
+    let own = |ink: &f32| (ink * small / upm + gap::S + 2.0).max(size::CONTROL * 0.75);
+    let new_all: f32 = new.iter().map(own).sum();
+    let count = size::CODE;
+    let there_all: f32 = there.iter().map(own).sum();
+    let all_fit = there.len() == card.there.len() && new_all + there_all <= width;
+    let room = if all_fit { width } else { (width - new_all - count).max(0.0) };
+    let mut chips = Vec::new();
     let (mut x, mut line) = (0.0, 0);
-    let place = |letter: &String| {
-        let ink = drawn.map_or(0.0, |drawn| drawn.letters.drawn_width(drawn.doc, letter, drawn.master, size::LETTER_LARGE));
-        let own = (ink + gap::XS).max(size::CHIP);
-        if x + own > room && x > 0.0 {
+    let mut shown = 0;
+    for (nth, ink) in there.iter().enumerate() {
+        let wide = own(ink);
+        if x + wide > room {
+            break;
+        }
+        chips.push(Chip { nth, new: false, x: from + x, line, wide });
+        x += wide;
+        shown += 1;
+    }
+    let left = card.there.len() - shown;
+    let more = (left > 0).then(|| {
+        x += count;
+        (from + x - count, left)
+    });
+    for (nth, ink) in new.iter().enumerate() {
+        let wide = own(ink);
+        if x + wide > width && x > 0.0 {
             (x, line) = (0.0, line + 1);
         }
-        let at = (x, line, own);
-        x += own;
-        at
-    };
-    card.letters.iter().map(place).collect()
+        chips.push(Chip { nth, new: true, x: from + x, line, wide });
+        x += wide;
+    }
+    Laid { card: at, large, small, foot, chips, more, height: row + line as f32 * LINE }
 }
 
-/// From one line of letters to the next.
-const CHIP_LINE: f32 = size::CONTROL + gap::XS;
-
-/// The height of a card.
-fn height_of(card: &OverlayCard, wide: f32, drawn: Option<Drawn<'_>>) -> f32 {
-    let lines = chips(card, wide, drawn).last().map_or(1, |(_, line, _)| line + 1);
-    gap::S + size::OVERLAY + size::CONTROL + gap::XS + lines as f32 * CHIP_LINE + gap::S
+/// The room of the names.
+fn named(ui: &Ui, cards: &[OverlayCard]) -> f32 {
+    let widest = cards.iter().map(|card| wide(ui, &format!("@{}", card.name), Face::Plain, size::WORDS)).fold(0.0, f32::max);
+    widest.clamp(size::CODE, size::LABEL * 1.5)
 }
 
 impl<'a> LetterOverlay<'a> {
@@ -138,7 +271,7 @@ impl<'a> LetterOverlay<'a> {
         LetterOverlay { cards, empty: "" }
     }
 
-    /// What stands in the place of the cards while there are none.
+    /// What stands in the place of the rows while there are none.
     pub fn empty(self, words: &'a str) -> LetterOverlay<'a> {
         LetterOverlay { empty: words, ..self }
     }
@@ -146,72 +279,105 @@ impl<'a> LetterOverlay<'a> {
     pub fn show(self, ui: &mut Ui, drawn: Option<Drawn<'_>>) -> Option<Overlaid> {
         if self.cards.is_empty() {
             if !self.empty.is_empty() {
-                let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::OVERLAY), Sense::hover());
+                let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::OVERLAY_ROW), Sense::hover());
                 words_in(ui, rect, self.empty, FontId::proportional(size::WORDS), Look::of(ui).quiet, Align2::CENTER_CENTER);
             }
             return None;
         }
+        let stop_id = Paper { name: "cards", ..Paper::default() }.stop(ui);
+        let shapes = ui.data_mut(|data| data.get_temp_mut_or_default::<Kept>(stop_id.with("shapes")).clone());
+        let pixels = ui.ctx().pixels_per_point();
         let room = ui.available_width() - 2.0;
-        let columns = (((room + gap::S) / (size::CARD + gap::S)).floor() as usize).max(1);
-        let wide = ((room - (columns - 1) as f32 * gap::S) / columns as f32).floor();
-        // The top of each line of cards, and behind the last one the end of all.
-        let mut tops = vec![0.0];
+        let name = named(ui, self.cards);
+        let laid_from = gap::M + BOX + gap::M + name + gap::S;
+        let from = laid_from + size::OVERLAID_ROOM + gap::L;
+        let width = (room - from - gap::M).max(size::CODE);
+        // The rows of the two lists, in the order they are seen, each with its top; a heading stands over each list.
+        let mut rows: Vec<(f32, Laid)> = Vec::new();
+        let mut lists: Vec<(bool, f32, f32)> = Vec::new();
         let mut total = 0.0;
-        for line in self.cards.chunks(columns) {
-            total += line.iter().map(|card| height_of(card, wide, drawn)).fold(0.0, f32::max) + gap::S;
-            tops.push(total);
+        if let Ok(mut shapes) = shapes.0.lock() {
+            if let Some(drawn) = drawn {
+                shapes.fit(drawn, pixels);
+            }
+            for left in [true, false] {
+                let mut heading = None;
+                for (at, card) in self.cards.iter().enumerate().filter(|(_, card)| card.left == left) {
+                    if heading.is_none() {
+                        total += if lists.is_empty() { 0.0 } else { gap::M };
+                        heading = Some(total);
+                        total += size::CONTROL;
+                    }
+                    let laid = lay(at, card, from, width, drawn, &mut shapes);
+                    let height = laid.height;
+                    rows.push((total, laid));
+                    total += height;
+                }
+                if let Some(heading) = heading {
+                    lists.push((left, heading, total));
+                }
+            }
         }
-        total -= gap::S;
         let height = room_for(ui, total + 2.0);
         let mut paper = Paper { name: "cards", height, total, bare: true, ..Paper::default() };
         let id = paper.stop(ui);
         let kept = id.with("in hand");
-        let count = self.cards.len();
         let has = ui.memory(|memory| memory.has_focus(id));
-        let mut hand = ui.data(|data| data.get_temp::<usize>(kept)).unwrap_or(0).min(count - 1);
+        let count = rows.len();
+        let mut hand = ui.data(|data| data.get_temp::<usize>(kept)).unwrap_or(0).min(count.saturating_sub(1));
         let mut said = None;
-        if has && fresh(ui) {
+        if has && fresh(ui) && count > 0 {
             let before = hand;
             let (space, typed) = ui.input(|input| {
-                let pressed = |key: Key| input.num_presses(key);
-                hand = hand.saturating_add(pressed(Key::ArrowRight) + columns * pressed(Key::ArrowDown));
-                hand = hand.saturating_sub(pressed(Key::ArrowLeft) + columns * pressed(Key::ArrowUp)).min(count - 1);
+                hand = hand.saturating_add(input.num_presses(Key::ArrowDown));
+                hand = hand.saturating_sub(input.num_presses(Key::ArrowUp)).min(count - 1);
                 let typed = input.events.iter().find_map(|event| match event {
                     Event::Text(text) if text != " " => text.chars().next(),
                     _ => None,
                 });
                 (input.key_pressed(Key::Space), typed)
             });
-            if hand != before {
-                let line = hand / columns;
-                if let (Some(top), Some(end)) = (tops.get(line), tops.get(line + 1)) {
-                    paper.reveal = Some(Rangef::new(*top, *end - gap::S));
+            if let Some((top, row)) = rows.get(hand) {
+                if hand != before {
+                    // The first row of a list comes with its heading.
+                    let first = lists.iter().any(|(_, heading, _)| *heading + size::CONTROL == *top);
+                    paper.reveal = Some(Rangef::new(if first { top - size::CONTROL } else { *top }, top + row.height));
                 }
-            }
-            said = space.then_some(Overlaid::Card(hand));
-            if let Some(((typed, card), drawn)) = typed.zip(self.cards.get(hand)).zip(drawn) {
-                let is = |name: &String| {
-                    let code = drawn.doc.font.glyph(name).and_then(|glyph| glyph.unicodes.first().copied());
-                    code.and_then(char::from_u32) == Some(typed)
-                };
-                said = card.letters.iter().position(is).map(|at| Overlaid::Letter(hand, at)).or(said);
+                said = space.then_some(Overlaid::Card(row.card));
+                if let Some(((typed, card), drawn)) = typed.zip(self.cards.get(row.card)).zip(drawn) {
+                    let is = |name: &String| {
+                        let code = drawn.doc.font.glyph(name).and_then(|glyph| glyph.unicodes.first().copied());
+                        code.and_then(char::from_u32) == Some(typed)
+                    };
+                    said = card.letters.iter().position(is).map(|at| Overlaid::Letter(row.card, at)).or(said);
+                }
             }
         }
-        let shapes = ui.data_mut(|data| data.get_temp_mut_or_default::<Kept>(id.with("shapes")).clone());
         let keys = paper.show(ui, |ui, all, seen| {
-            for (line, cards) in self.cards.chunks(columns).enumerate() {
-                let (Some(&top), Some(&end)) = (tops.get(line), tops.get(line + 1)) else { continue };
-                if end < seen.min || top > seen.max {
+            let look = Look::of(ui);
+            for (left, heading, end) in &lists {
+                if *end < seen.min || *heading > seen.max {
                     continue;
                 }
-                for (column, card) in cards.iter().enumerate() {
-                    let at = line * columns + column;
-                    let min = pos2(all.left() + column as f32 * (wide + gap::S), all.top() + top);
-                    let card = Card { place: Rect::from_min_size(min, vec2(wide, end - top - gap::S)), id: id.with(at), at, card };
-                    if let Some(turned) = card.draw(ui, has && at == hand, drawn, &shapes) {
-                        hand = at;
-                        said = Some(turned);
-                    }
+                let mark = Rect::from_min_size(pos2(all.left() + gap::XS, all.top() + heading), vec2(all.width(), size::CONTROL));
+                side_mark(ui, mark, !left);
+                let list = Rect::from_min_max(pos2(all.left(), all.top() + heading + size::CONTROL), pos2(all.right(), all.top() + end));
+                ui.painter().rect_filled(list, size::RADIUS_MENU, look.paper);
+                edge(ui, list, false);
+            }
+            for (nth, (top, row)) in rows.iter().enumerate() {
+                if top + row.height < seen.min || *top > seen.max {
+                    continue;
+                }
+                let Some(card) = self.cards.get(row.card) else { continue };
+                let place = Rect::from_min_size(pos2(all.left(), all.top() + top), vec2(all.width(), row.height));
+                if !lists.iter().any(|(_, heading, _)| *heading + size::CONTROL == *top) {
+                    ui.painter().hline(place.shrink2(vec2(1.0, 0.0)).x_range(), place.top(), Stroke::new(1.0, look.line));
+                }
+                let view = Row { place, id: id.with(row.card), card, laid: row, name, laid_from };
+                if let Some(turned) = view.draw(ui, has && nth == hand, drawn, &shapes) {
+                    hand = nth;
+                    said = Some(turned);
                 }
             }
         });
@@ -228,91 +394,114 @@ impl<'a> LetterOverlay<'a> {
     }
 }
 
-struct Card<'a> {
+struct Row<'a> {
     place: Rect,
     id: Id,
-    at: usize,
     card: &'a OverlayCard,
+    laid: &'a Laid,
+    name: f32,
+    laid_from: f32,
 }
 
-impl Card<'_> {
-    /// One card; what a click in it turned.
+impl Row<'_> {
+    /// One row; what a click in it turned.
     fn draw(&self, ui: &mut Ui, in_hand: bool, drawn: Option<Drawn<'_>>, shapes: &Kept) -> Option<Overlaid> {
-        let Card { place, id, at, card } = *self;
+        let Row { place, id, card, laid, name, laid_from } = *self;
         let look = Look::of(ui);
         let mut said = None;
         let whole = ui.interact(place, id, Sense::CLICK);
-        whole.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, card.on, format!("@{} {}", card.name, card.letters.join(" "))));
-        ui.painter().rect_filled(place, size::RADIUS_MENU, look.paper);
-        let edge = if in_hand { Stroke::new(2.0, look.hold) } else { Stroke::new(1.0, look.edge) };
-        ui.painter().rect_stroke(place, size::RADIUS_MENU, edge, StrokeKind::Inside);
-        let inner = place.shrink(gap::S);
-        let picture = Rect::from_min_size(inner.min, vec2(inner.width(), size::OVERLAY));
-        let named = Rect::from_min_size(picture.left_bottom(), vec2(inner.width(), size::CONTROL));
-        tick(ui, Rect::from_center_size(pos2(named.left() + BOX / 2.0, named.center().y), vec2(BOX, BOX)), card.on, false);
-        let name = named.with_min_x(named.left() + BOX + gap::S);
-        words_in(ui, name, &format!("@{}", card.name), FontId::proportional(size::WORDS), look.hold, Align2::LEFT_CENTER);
-        let strength = if card.on { 1.0 } else { 0.3 };
-        let mut pointed = None;
-        let places = chips(card, place.width(), drawn);
-        for (nth, (letter, (x, line, own))) in card.letters.iter().zip(places).enumerate() {
-            let min = pos2(inner.left() + x, named.bottom() + gap::XS + line as f32 * CHIP_LINE);
-            let chip = Rect::from_min_size(min, vec2(own, CHIP_LINE));
-            let response = ui.interact(chip, id.with(("letter", nth)), Sense::CLICK);
-            let out = card.is_out(nth);
-            response.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, !out, letter.clone()));
+        let all: Vec<&str> = card.there.iter().chain(&card.letters).map(String::as_str).collect();
+        whole.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, card.on, format!("@{} {}", card.name, all.join(" "))));
+        if in_hand {
+            ui.painter().rect_stroke(place.shrink(2.0), size::RADIUS, Stroke::new(2.0, look.hold), StrokeKind::Inside);
+        }
+        let first = Rect::from_min_size(place.min, vec2(place.width(), size::OVERLAY_ROW));
+        let box_at = pos2(first.left() + gap::M + BOX / 2.0, first.center().y);
+        tick(ui, Rect::from_center_size(box_at, vec2(BOX, BOX)), card.on, false);
+        let words = Rect::from_min_size(pos2(first.left() + gap::M + BOX + gap::M, first.top()), vec2(name, first.height()));
+        words_in(ui, words, &format!("@{}", card.name), FontId::proportional(size::WORDS), look.hold, Align2::LEFT_CENTER);
+
+        let right = card.left;
+        let pixels = ui.ctx().pixels_per_point();
+        let on_grid = |at: f32| (at * pixels).round() / pixels;
+        let strength = if card.on { 1.0 } else { 0.35 };
+        let mut pointed: Option<&str> = None;
+        let upm = drawn.map_or(1000.0, |drawn| f32::from(drawn.doc.font.units_per_em.max(1)));
+        let painter = ui.painter().with_clip_rect(place.intersect(ui.clip_rect()));
+
+        for chip in &laid.chips {
+            let letter = if chip.new { card.letters.get(chip.nth) } else { card.there.get(chip.nth) };
+            let Some(letter) = letter else { continue };
+            let top = first.top() + chip.line as f32 * LINE;
+            let room = Rect::from_min_size(pos2(place.left() + chip.x, top + gap::S), vec2(chip.wide, size::OVERLAY_ROW - 2.0 * gap::S));
+            let sense = if chip.new { Sense::CLICK } else { Sense::HOVER };
+            let response = ui.interact(room, id.with((chip.new, chip.nth)), sense);
+            let out = chip.new && card.is_out(chip.nth);
+            response.widget_info(|| {
+                if chip.new {
+                    WidgetInfo::selected(Role::CheckBox, true, !out, letter.clone())
+                } else {
+                    WidgetInfo::labeled(Role::Image, true, format!("{letter}, in the group"))
+                }
+            });
             if response.hovered() {
                 pointed = Some(letter.as_str());
-                ui.painter().rect_filled(chip, size::RADIUS, look.soft);
+                painter.rect_filled(room, size::RADIUS, look.soft);
             }
-            if let Some(drawn) = drawn {
-                let ink = if out { look.pale.gamma_multiply(0.6) } else { look.ink.gamma_multiply(strength) };
-                // Room above and below, so that tall letters stay on the line of the others.
-                let room = chip.expand2(vec2(0.0, gap::XS));
-                drawn.letters.paint_middle(ui.painter(), drawn.doc, letter, drawn.master, room, size::LETTER_LARGE, ink);
+            if let (Some(drawn), Ok(mut shapes)) = (drawn, shapes.0.lock())
+                && let Some(ink) = shapes.ink(drawn, letter)
+                && let Some(shape) = shapes.shape(drawn, letter, right, laid.small, pixels)
+            {
+                let middle = ((ink.x0 + ink.x1) / 2.0) as f32 * laid.small / upm;
+                let by = vec2(on_grid(room.center().x - middle), on_grid(top + laid.foot));
+                let (fill, strip) = match (chip.new, out) {
+                    (_, true) => (look.quiet.gamma_multiply(0.3), look.quiet.gamma_multiply(0.3)),
+                    (true, false) => (look.ink, look.hold),
+                    (false, false) => (look.quiet.gamma_multiply(0.55), look.side),
+                };
+                put(&painter, &shape.fill, by, fill.gamma_multiply(strength));
+                put(&painter, &shape.strip, by, strip.gamma_multiply(strength));
             }
             if out {
-                ui.painter().hline(chip.shrink(gap::XS).x_range(), chip.center().y, Stroke::new(1.0, look.quiet));
+                let cross = room.shrink2(vec2(2.0, gap::M));
+                painter.line_segment([cross.left_bottom(), cross.right_top()], Stroke::new(1.5, look.bad));
             }
-            if response.clicked() && fresh(ui) {
-                said = Some(Overlaid::Letter(at, nth));
+            if chip.new && response.clicked() && fresh(ui) {
+                said = Some(Overlaid::Letter(laid.card, chip.nth));
             }
             response.on_hover_text(letter.as_str());
         }
-        if let Some(drawn) = drawn {
-            let em = size::OVERLAY / HIGH;
-            let pixels = ui.ctx().pixels_per_point();
-            let painter = ui.painter().with_clip_rect(picture.intersect(ui.clip_rect()));
-            let on_grid = |at: f32| (at * pixels).round() / pixels;
-            let middle = vec2(on_grid(picture.center().x), on_grid(picture.top() + picture.height() * FOOT));
-            let paint = |name: &str, ink: Color32, share: f32| {
-                let Ok(mut shapes) = shapes.0.lock() else { return };
-                let stamp = (drawn.doc.id, drawn.doc.revision, drawn.master.to_owned(), pixels.to_bits());
-                if shapes.stamp != stamp || shapes.meshes.len() > KEPT {
-                    shapes.meshes.clear();
-                    shapes.stamp = stamp;
-                }
-                let made = || shape(drawn, name, card.left, em, pixels).map(Arc::new);
-                let Some(mesh) = shapes.meshes.entry((name.to_owned(), card.left)).or_insert_with(made) else { return };
-                let mut mesh = Mesh::clone(mesh);
-                mesh.translate(middle);
-                for vertex in &mut mesh.vertices {
-                    vertex.color = ink.gamma_multiply(share * f32::from(vertex.color.a()) / 255.0);
-                }
-                painter.add(mesh);
+        if let Some((x, more)) = laid.more {
+            let count = Rect::from_min_size(pos2(place.left() + x, first.top()), vec2(size::CODE, first.height()));
+            words_in(ui, count, &format!("+{more}"), FontId::proportional(size::WORDS), look.quiet, Align2::CENTER_CENTER);
+        }
+
+        if let (Some(drawn), Ok(mut shapes)) = (drawn, shapes.0.lock()) {
+            let kept = card.letters.iter().enumerate().filter(|(nth, _)| !card.is_out(*nth)).map(|(_, name)| name);
+            let kept: Vec<&String> = kept.chain(&card.there).take(LAID).collect();
+            let share = (0.62 / (kept.len().max(1) as f32).sqrt()).clamp(0.12, 0.36);
+            // The one pointed at comes last, over the others.
+            let front = pointed.filter(|pointed| kept.iter().any(|name| name.as_str() == *pointed));
+            let room = Rect::from_min_size(pos2(place.left() + laid_from, first.top()), vec2(size::OVERLAID_ROOM, first.height()));
+            let at = if right { room.right() - INSET } else { room.left() + INSET };
+            let mut put_over = |name: &str, fill: f32, strip: f32| {
+                let Some(ink) = shapes.ink(drawn, name) else { return };
+                let Some(shape) = shapes.shape(drawn, name, right, laid.large, pixels) else { return };
+                let outermost = if right { ink.x1 } else { ink.x0 } as f32 * laid.large / upm;
+                let by = vec2(on_grid(at - outermost), on_grid(first.top() + laid.foot));
+                put(&painter, &shape.fill, by, look.ink.gamma_multiply(fill * strength));
+                put(&painter, &shape.strip, by, look.hold.gamma_multiply(strip * strength));
             };
-            let kept = card.letters.iter().enumerate().filter(|(nth, _)| !card.is_out(*nth)).map(|(_, name)| name.as_str());
-            let kept: Vec<&str> = kept.take(LAID).collect();
-            let share = (0.62 / (kept.len().max(1) as f32).powf(0.6)).max(0.14);
-            for name in kept {
-                paint(name, look.ink, share * strength);
+            let faint = if front.is_some() { 0.35 } else { 1.0 };
+            for name in kept.iter().filter(|name| Some(name.as_str()) != front) {
+                put_over(name, share * faint, (share * 2.0).min(1.0) * faint);
             }
-            if let Some(name) = pointed {
-                paint(name, look.hold, 0.75);
+            if let Some(name) = front {
+                put_over(name, 1.0, 1.0);
             }
         }
         if said.is_none() && whole.clicked() && fresh(ui) {
-            said = Some(Overlaid::Card(at));
+            said = Some(Overlaid::Card(laid.card));
         }
         said
     }
