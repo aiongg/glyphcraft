@@ -114,6 +114,7 @@ impl Values {
         self.look_up(font, doc.revision);
         let one = row.value;
         let faint = |color: egui::Color32| if pale { color.gamma_multiply(super::places::PALE) } else { color };
+        let written = |color: egui::Color32| if pale { look.quiet } else { color };
         ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, look.rule());
 
         let now = own(font, one).unwrap_or(one.value);
@@ -129,12 +130,12 @@ impl Values {
                     top.with_max_y(top.bottom() - 1.0),
                     &one.style,
                     FontId::proportional(size::WORDS),
-                    faint(look.text),
+                    written(look.text),
                     egui::Align2::LEFT_BOTTOM,
                 );
-                words_in(ui, low.with_min_y(low.top() + 1.0), field, FontId::proportional(size::SMALL), faint(look.quiet), egui::Align2::LEFT_TOP);
+                words_in(ui, low.with_min_y(low.top() + 1.0), field, FontId::proportional(size::SMALL), look.quiet, egui::Align2::LEFT_TOP);
             }
-            None => words(ui, name, &one.style, faint(look.text)),
+            None => words(ui, name, &one.style, written(look.text)),
         }
 
         let field = Rect::from_center_size(pos2(rect.right() - FIELD / 2.0, rect.center().y), vec2(FIELD, size::CONTROL));
@@ -162,7 +163,7 @@ impl Values {
 
         let key = format!("{} {} {}", kind.check, one.field, one.style);
         let shown = now.to_string();
-        let ink = faint(if bad { look.bad } else { look.text });
+        let ink = written(if bad { look.bad } else { look.text });
         let Some((instance, param)) = one.instance.zip(one.param.clone()) else {
             let response = ui.interact(rect, ui.scope_id().with(&key), Sense::click());
             response.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{} {shown}", one.style)));
