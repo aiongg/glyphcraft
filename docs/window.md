@@ -152,8 +152,8 @@ A dialog is made in four layers. Each uses only those before it:
 
 Nothing but the frame calls craft's `Dialog`. The distances are in `glyphcraft_kit::dialog`: 20 points around, 8 between rows,
 16 between groups and above the buttons. A dialog sets none of them, draws nothing itself and has no color and no size of its
-own. `cargo xtask layers` fails on a file of `crates/dialogs` that does; those that are not built from blocks yet are listed in
-`xtask/src/dialogs.rs`.
+own. `cargo layers` fails on a file of `crates/dialogs` that does; those that are not built from blocks yet are listed in
+`xtask/features/src/dialogs.rs`.
 
 What a dialog says about itself, in `Part`:
 

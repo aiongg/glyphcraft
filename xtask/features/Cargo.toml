@@ -1,15 +1,16 @@
 [package]
 name = "glyphcraft-features-check"
-description = "Checks the feature list and its status file: cargo features"
+description = "Checks the feature list and its status file (cargo features) and the layers of the crates (cargo layers)"
 version = "0.0.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 publish = false
 
-# Build tooling, not shipped code. It depends on the TOML parser alone, so that it builds in seconds; xtask, which needs
+# Build tooling, not shipped code. It depends on the TOML and JSON parsers alone, so that it builds in seconds; xtask, which needs
 # the engine, takes it as a library.
 [lints.rust]
 unsafe_code = "forbid"
 
 [dependencies]
-toml = "1"
+serde_json.workspace = true
+toml.workspace = true
