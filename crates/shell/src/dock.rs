@@ -265,11 +265,12 @@ impl Panels<'_, '_> {
 
     fn page(&mut self, ui: &mut Ui, rect: Rect) {
         let (row, rest) = rect.split_top_bottom_at_y(rect.top() + size::TABS);
-        timed("tabs", || tabs::show(ui, row, self.tabs, self.cx));
         let lines = self.cx.tab().is_some();
+        let light = if lines { self.lit.letter } else { self.lit.glyphs };
+        let under = Look::under(ui, light, lines.then_some(self.lit.page));
+        timed("tabs", || tabs::show(ui, row, self.tabs, &under, self.cx));
         let part = if lines { &mut self.parts.canvas } else { &mut self.parts.glyphs };
         set_apart(ui.ctx(), self.lit.page.map(|page| page.drawn.background));
-        let light = if lines { self.lit.letter } else { self.lit.glyphs };
         theme::page(ui, rest, light, |ui| {
             ui.painter().rect_filled(rest, 0.0, Look::of(ui).paper);
             let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(rest).id_salt(if lines { "canvas" } else { "glyphs" }));

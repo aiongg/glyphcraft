@@ -106,6 +106,18 @@ them, for nodes, outlines, heights, zones, background and other layers. Take the
 Controls come from `kit::controls`; colors from `Look::of(ui)`, distances from `gap`, sizes from `size`. A row allocates its
 full height at once, because a section is measured before it is shown.
 
+## How it looks
+
+Each of these is a choice with a reason. Whoever changes one changes it here too.
+
+- The tab in front has the color of the page under it and a semibold name; the row behind it is a little darker than the frame.
+  The tab and the page are one surface, so no line stands between them and none marks the tab. `Look::under` gives the colors of
+  the page, which can be light in a dark window.
+- The line in hand has a pale neutral ground and its master and size in the color of text. A colored bar at its side would say
+  the same a second time.
+- The windows carry the app's icon (`apps/glyphcraft/src/app_icon.rs`). In an app bundle of a Mac the system draws the icon itself,
+  in its own style, and the app sets none.
+
 ## A menu row
 
 The row stands in `spec/features/menus.toml`; its id is made of the menu and the label: *Path › Remove Overlap* is
