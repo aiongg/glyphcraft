@@ -103,9 +103,12 @@ impl Versions {
     fn look(&mut self, ui: &Ui, cx: &Cx<'_>) {
         if !std::mem::replace(&mut self.asked, true) {
             let kept = Rc::clone(&self.kept);
+            // A dialog has a window of its own, which is drawn anew only when it is asked for.
+            let (ctx, asking) = (ui.ctx().clone(), ui.ctx().viewport_id());
             cx.work(move |session, _, _| {
                 let list = session.kept_versions().into_iter();
                 *kept.borrow_mut() = Some(list.map(|(version, file)| Kept { id: version.id, file, saved: version.saved }).collect());
+                ctx.request_repaint_of(asking);
                 None
             });
             ui.ctx().request_repaint();
@@ -120,7 +123,7 @@ impl Versions {
                 let (group, name) = day_and_time(version.saved, now);
                 Entry { id: at.to_string(), name, group, ..Entry::default() }
             });
-            self.list = Some(PickList::new(entries.collect()).one().narrow());
+            self.list = Some(PickList::new(entries.collect()).one().narrow().taking_keys());
             let files: Vec<PathBuf> = kept.iter().take(COUNTED).map(|version| version.file.clone()).collect();
             let (font, master) = (Arc::clone(&doc.font), master.clone());
             let (give, take) = channel();
@@ -195,7 +198,7 @@ impl Part for Versions {
     }
 
     fn room(&self) -> Room {
-        Room::Wide(600.0)
+        Room::Size([600.0, 470.0])
     }
 
     fn ready(&self, button: &str, _: &Cx<'_>) -> bool {

@@ -396,6 +396,8 @@ pub mod size {
     pub const OVERLAID: f32 = 58.0;
     pub const OVERLAID_ROOM: f32 = 96.0;
     pub const OVERLAID_LETTER: f32 = 40.0;
+    /// The least width and the height of a cell with a letter as it was over the same one as it is now.
+    pub const THEN_NOW: f32 = 104.0;
     pub const CODE: f32 = 44.0;
     pub const STATE: f32 = 150.0;
     /// The most height of the filter window: six steps and the longest fields.
