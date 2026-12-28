@@ -59,10 +59,12 @@ pub struct Options {
     /// With `control`: no font stands in the root window, also where the app must have one (X11). The windows then belong
     /// to each other as on a Mac, whose app has no root window.
     pub bare_root: bool,
+    /// The icon of the windows and, for an app outside a bundle, of the Dock. An empty one leaves the system's.
+    pub icon: Option<egui::IconData>,
 }
 
 /// Opens the window and runs until it closes.
-pub fn run(options: Options, registry: Registry) -> Result<(), String> {
+pub fn run(mut options: Options, registry: Registry) -> Result<(), String> {
     const WINDOW: [f32; 2] = [1440.0, 900.0];
     const WINDOW_MIN: [f32; 2] = [800.0, 520.0];
     let _ = craft::platform::logs::install(craft::platform::logs::LogNames::new("glyphcraft"));
@@ -82,8 +84,10 @@ pub fn run(options: Options, registry: Registry) -> Result<(), String> {
     let (kept, workspaces, view) = Kept::open(folder.as_deref());
     spec = spec.placement(kept.places());
     let kept = Before { folder, kept, workspaces, view };
-    craft_ext::ui::shell::app::run(spec, None, move |ctx, _| App::open(ctx, options, registry, Windows::new(rootless, size.into()), kept))
-        .map_err(|e| e.to_string())
+    craft_ext::ui::shell::app::run(spec, options.icon.take(), move |ctx, _| {
+        App::open(ctx, options, registry, Windows::new(rootless, size.into()), kept)
+    })
+    .map_err(|e| e.to_string())
 }
 
 /// What an earlier run left.

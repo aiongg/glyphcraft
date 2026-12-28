@@ -63,7 +63,11 @@ pub fn run<A: WindowApp + 'static>(
     if let Some(icon) = icon {
         spec.icon = Some(Arc::new(icon));
     }
-    let options = native_options(&spec);
+    let mut options = native_options(&spec);
+    // A windowless root has no window to give the icon to; the Dock of a Mac still takes it from there.
+    if let Some(icon) = &spec.icon {
+        options.viewport.icon = Some(Arc::clone(icon));
+    }
     let title = spec.app_id.clone();
     // Before the event loop starts, so that the request that launched the app is caught.
     let requests = Requests::listen();
