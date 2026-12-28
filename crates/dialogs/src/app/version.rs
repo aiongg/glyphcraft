@@ -3,8 +3,9 @@
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
-use egui::{Label, RichText, ScrollArea};
+use egui::{Label, RichText};
 use glyphcraft_kit::{Cx, Look, Part, Room, RowDef, Ui, Value, gap, size};
+use glyphcraft_widgets::blocks::{app_head, note_rows};
 
 const NEW_VERSION: &str = "23.7.3";
 /// The list of the published versions, newest first.
@@ -14,12 +15,16 @@ const MAX_ANSWER: usize = 1 << 20;
 /// How often the window looks whether the answer is there.
 const AGAIN: Duration = Duration::from_millis(200);
 const NOTES: f32 = 260.0;
+const HEAD: f32 = 60.0;
+/// The most notes shown, and the most letters of one.
+const MOST_NOTES: usize = 100;
+const MOST_LETTERS: usize = 300;
 
 pub const ROW: RowDef = RowDef::new("glyphcraft.check-for-updates", |cx| cx.open(NEW_VERSION));
 
 struct Version {
     name: String,
-    notes: String,
+    notes: Vec<String>,
     page: String,
 }
 
@@ -72,9 +77,19 @@ fn newest(list: &Value, own: &str) -> Option<Version> {
     let (found, version) = numbered.max_by_key(|(number, _)| *number)?;
     (found > number(own)?).then(|| Version {
         name: text(version, "tag_name").trim_start_matches('v').to_owned(),
-        notes: text(version, "body"),
+        notes: notes(&text(version, "body")),
         page: text(version, "html_url"),
     })
+}
+
+/// The lines of a description of a version, without the marks of its markup: headings and empty lines are left out.
+fn notes(body: &str) -> Vec<String> {
+    let lines = body.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with('#'));
+    let plain = lines.map(|line| {
+        let line = ["- ", "* ", "+ "].iter().find_map(|mark| line.strip_prefix(mark)).unwrap_or(line);
+        line.replace("**", "").replace('`', "").chars().take(MOST_LETTERS).collect()
+    });
+    plain.take(MOST_NOTES).collect()
 }
 
 /// `v1.2.0-beta.3` as numbers in their order: 1, 2, 0, then alpha before beta before the version itself, then 3.
@@ -109,34 +124,34 @@ impl Part for NewVersion {
             Found::NoReleases => say(&format!("There are no releases yet. You have version {}.", env!("CARGO_PKG_VERSION"))),
             Found::Failed(words) => say(words),
             Found::New(version) => {
-                say(&format!("Version {} is there. You have {}.", version.name, env!("CARGO_PKG_VERSION")));
+                app_head(ui, &format!("GlyphCraft {}", version.name), &format!("You have {}", env!("CARGO_PKG_VERSION")), HEAD);
                 ui.add_space(gap::M);
-                let notes = ScrollArea::vertical().id_salt("notes").max_height(NOTES).auto_shrink([false, true]);
-                notes.show(ui, |ui| ui.add(Label::new(RichText::new(&version.notes).size(size::WORDS).color(look.quiet)).wrap())).inner
+                note_rows(ui, &version.notes, NOTES);
+                return;
             }
         };
     }
 
     fn room(&self) -> Room {
-        Room::Size([420.0, 380.0])
+        // With a room of its own the window follows the answer, which comes later.
+        Room::Size([400.0, 560.0])
     }
 
     fn label(&self, button: &str, _: &Cx<'_>) -> Option<String> {
         match (button, &self.0) {
-            ("Not Now", Found::Newest | Found::NoReleases | Found::Failed(_)) => Some("Close".to_owned()),
-            // The app doesn't replace itself: its page has the file for each system.
-            ("Install", Found::New(_)) => Some("Open Download Page".to_owned()),
-            ("Install", _) => Some(String::new()),
+            ("Later", Found::Newest | Found::NoReleases | Found::Failed(_)) => Some("Close".to_owned()),
+            ("Download", Found::New(_)) => None,
+            ("Download", _) => Some(String::new()),
             _ => None,
         }
     }
 
     fn ready(&self, button: &str, _: &Cx<'_>) -> bool {
-        button != "Install" || matches!(self.0, Found::New(_))
+        button != "Download" || matches!(self.0, Found::New(_))
     }
 
     fn press(&mut self, button: &str, cx: &Cx<'_>) -> bool {
-        if let ("Install", Found::New(version)) = (button, &self.0) {
+        if let ("Download", Found::New(version)) = (button, &self.0) {
             cx.open_page(version.page.clone());
         }
         true

@@ -4352,6 +4352,7 @@ dependencies = [
  "glyphcraft-render",
  "glyphcraft-state",
  "glyphcraft-tools",
+ "glyphcraft-widgets",
  "kurbo",
  "log",
  "serde",
@@ -4486,6 +4487,7 @@ dependencies = [
  "glyphcraft-render",
  "glyphcraft-spacing",
  "glyphcraft-tools",
+ "image",
  "kurbo",
  "log",
 ]

@@ -1,27 +1,61 @@
-//! 23.7.8 About GlyphCraft: the version, and the notices of the code and data the app ships.
+//! 23.7.8 About GlyphCraft: the version, and the notices of the code and data the app ships, under rows that open.
 
-use egui::{Label, RichText, ScrollArea};
-use glyphcraft_kit::{Cx, Look, Part, Room, RowDef, Ui, gap, size};
+use glyphcraft_kit::{Cx, Part, Room, RowDef, Ui, gap};
+use glyphcraft_widgets::blocks::{OpenRow, Opened, app_head, open_rows};
 
 /// The number of the dialog.
 const ABOUT: &str = "23.7.8";
 const NOTICE: &str = include_str!("../../../../NOTICE");
 /// The table of every asset in the repository, with its author and license.
 const ASSETS: &str = include_str!("../../../../ASSETS.md");
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+const WEBSITE: &str = env!("CARGO_PKG_REPOSITORY");
 
 pub const ROW: RowDef = RowDef::new("glyphcraft.about-glyphcraft", |cx| cx.open(ABOUT));
 
+struct Group {
+    name: &'static str,
+    end: String,
+    text: Vec<String>,
+}
+
 pub struct About {
-    notices: Vec<String>,
+    groups: Vec<Group>,
+    opened: Opened,
+    /// The version is to be copied.
+    copy: bool,
 }
 
 impl Default for About {
     fn default() -> About {
-        let mut notices = paragraphs(NOTICE);
-        notices.push("Assets".to_owned());
-        notices.extend(ASSETS.lines().filter_map(asset));
-        About { notices }
+        About { groups: groups(), opened: Opened::default(), copy: false }
     }
+}
+
+/// The notices in their groups: the app, the glyph data, the interface fonts, the code of others, and the assets.
+fn groups() -> Vec<Group> {
+    let group = |name, end: &str| Group { name, end: end.to_owned(), text: Vec::new() };
+    let mut groups = [
+        group("GlyphCraft", "MIT, Apache 2.0"),
+        group("Glyph data", "BSD, Unicode, Apache 2.0"),
+        group("Interface fonts", "OFL"),
+        group("Code of others", "MIT, Apache 2.0, BSD"),
+    ];
+    let mut at = 0;
+    for paragraph in paragraphs(NOTICE) {
+        // Where the next group of the file starts.
+        let starts = ["crates/glyphdata", "A release embeds", "Rust dependencies"];
+        if starts.get(at).is_some_and(|start| paragraph.starts_with(start)) {
+            at += 1;
+        }
+        if let Some(group) = groups.get_mut(at) {
+            group.text.push(paragraph);
+        }
+    }
+    let assets: Vec<String> = ASSETS.lines().filter_map(asset).collect();
+    let mut groups = Vec::from(groups);
+    groups.push(Group { name: "Icons and pictures", end: assets.len().to_string(), text: assets });
+    groups
 }
 
 /// The paragraphs of a text with hard line ends; an item of a list is one of its own.
@@ -53,24 +87,30 @@ fn asset(row: &str) -> Option<String> {
 
 impl Part for About {
     fn show(&mut self, ui: &mut Ui, _: &Cx<'_>) {
-        let look = Look::of(ui);
-        ui.label(RichText::new("GlyphCraft").size(18.0).color(look.text));
-        ui.label(RichText::new(format!("Version {}", env!("CARGO_PKG_VERSION"))).size(size::WORDS).color(look.quiet));
+        if std::mem::take(&mut self.copy) {
+            ui.ctx().copy_text(format!("GlyphCraft {VERSION}, {} {}", std::env::consts::OS, std::env::consts::ARCH));
+        }
+        app_head(ui, "GlyphCraft", VERSION, HEAD);
         ui.add_space(gap::M);
-        ui.label(RichText::new("A font editor and font tools, open source. Licensed MIT or Apache 2.0.").size(size::WORDS).color(look.text));
-        ui.add_space(gap::M);
-        ScrollArea::vertical().id_salt("notices").max_height(NOTICES).auto_shrink([false, true]).show(ui, |ui| {
-            for notice in &self.notices {
-                ui.add(Label::new(RichText::new(notice).size(size::SMALL).color(look.quiet)).wrap());
-                ui.add_space(gap::S);
-            }
-        });
+        let rows: Vec<OpenRow<'_>> = self.groups.iter().map(|group| OpenRow { name: group.name, end: &group.end, text: &group.text }).collect();
+        open_rows(ui, &rows, &mut self.opened, NOTICES);
     }
 
     fn room(&self) -> Room {
-        Room::Size([520.0, 460.0])
+        // With a room of its own the window follows what a row opens.
+        Room::Size([400.0, 620.0])
+    }
+
+    fn press(&mut self, button: &str, cx: &Cx<'_>) -> bool {
+        match button {
+            "Website" => cx.open_page(WEBSITE.to_owned()),
+            "Copy Version" => self.copy = true,
+            _ => return true,
+        }
+        false
     }
 }
 
-/// The height of the notices.
-const NOTICES: f32 = 300.0;
+const HEAD: f32 = 76.0;
+/// The most height of the rows with what is open under them.
+const NOTICES: f32 = 340.0;

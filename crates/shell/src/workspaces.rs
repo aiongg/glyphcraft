@@ -4,14 +4,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use craft::behavior::dock::{NamedWorkspace, Workspace, WorkspaceChrome, WorkspaceKeeps, WorkspaceSet};
+use craft::behavior::dock::{DockEdge, NamedWorkspace, Node, Workspace, WorkspaceChrome, WorkspaceKeeps, WorkspaceSet};
 use craft::ui::contract::{Bind, Props as _, Show as _, Sizing};
 use craft::ui::runtime::focus::FocusRequest;
 use craft::ui::text::TextField;
 use egui::Ui;
-use glyphcraft_kit::dialog::{Button, Dialog, Given, QUESTION};
+use glyphcraft_kit::dialog::{Button, Dialog, Given, Role};
+use glyphcraft_kit::letters::BezPath;
 use glyphcraft_kit::list::{self, Kind};
-use glyphcraft_kit::{RowState, controls};
+use glyphcraft_kit::{RowState, gap};
+use glyphcraft_widgets::blocks::{Arranged, PictureColumn, arrangement};
 use serde::{Deserialize, Serialize};
 
 use crate::app::App;
@@ -24,6 +26,11 @@ use crate::window::Window;
 pub const MAX_OWN: usize = 50;
 /// The longest name of one, in letters.
 const MAX_NAME: usize = 60;
+/// The width of the dialog for a new one, and of the question whether to delete one.
+const NEW: f32 = 400.0;
+const DELETE: f32 = 300.0;
+/// The letters on the page of the picture.
+const LETTERS: [char; 2] = ['A', 'V'];
 
 type Arrangement = Workspace<PanelId>;
 
@@ -267,16 +274,24 @@ pub fn show(ui: &mut Ui, app: &mut App) {
         }
         return;
     }
+    let letters = app.picture_letters();
+    let letters = letters.as_ref().map(|(letters, em)| (letters.iter().map(|(path, width)| (path.as_ref(), *width)).collect::<Vec<_>>(), *em));
+    let letters: Option<(&[(&BezPath, f64)], u16)> = letters.as_ref().map(|(letters, em)| (letters.as_slice(), *em));
     match question {
         Question::New { mut name, mut fresh } => {
             let taken = app.workspaces.set.check_name(&name).map_or(!name.trim().is_empty(), |(_, own)| own.is_some());
             let ready = !taken && !name.trim().is_empty();
-            let buttons = vec![Button::cancel(), Button::action("Save").ready(ready)];
-            let given = dialog(ui, &Dialog::new("newWorkspace", "New Workspace", QUESTION, buttons), |ui| {
-                let field =
-                    TextField::new("Name".to_owned(), Bind::bound(&mut name)).sizing(Sizing::FillWidth).limit(MAX_NAME).id_salt("workspace name");
-                let field = if fresh { field.request_focus(FocusRequest::Take) } else { field };
-                controls::field_row(ui, "Name", |ui| field.show(ui));
+            let arranged = pictured(&app.window.arrangement(), app.window.stand.on.contains(BAR_BELOW));
+            let buttons = vec![Button::cancel(), Button::action("Create").ready(ready)];
+            let given = dialog(ui, &Dialog::new("newWorkspace", "New Workspace", NEW, buttons), |ui| {
+                ui.horizontal(|ui| {
+                    arrangement(ui, "The arrangement now", &arranged, letters);
+                    ui.add_space(gap::M);
+                    let field =
+                        TextField::new("Name".to_owned(), Bind::bound(&mut name)).sizing(Sizing::FillWidth).limit(MAX_NAME).id_salt("workspace name");
+                    let field = if fresh { field.request_focus(FocusRequest::Take) } else { field };
+                    field.show(ui);
+                });
                 if ui.is_enabled() {
                     fresh = false;
                 }
@@ -291,16 +306,60 @@ pub fn show(ui: &mut Ui, app: &mut App) {
             }
         }
         Question::Delete { id } => {
-            let name = app.workspaces.name(&id).to_owned();
-            let buttons = vec![Button::cancel(), Button::action("Delete")];
-            let given = dialog(ui, &Dialog::new("deleteWorkspace", "Delete Workspace", QUESTION, buttons), |ui| {
-                paragraph(ui, &format!("Delete the workspace “{name}”? Nothing in your fonts changes."));
+            let title = format!("Delete “{}”?", app.workspaces.name(&id));
+            let arranged = app.workspaces.shown(&id).map(|(layout, below)| pictured(&layout, below)).unwrap_or_default();
+            let buttons = vec![Button::new("Delete", Role::Loses), Button::cancel()];
+            let given = dialog(ui, &Dialog::question("deleteWorkspace", title, DELETE, buttons), |ui| {
+                arrangement(ui, "Its arrangement", &arranged, letters);
             });
             match given {
                 Given::Nothing => app.workspaces.asking = Some((window, Question::Delete { id })),
-                Given::Button(1) => app.delete_workspace(&id),
+                Given::Button(0) => app.delete_workspace(&id),
                 Given::Button(_) | Given::Closed => {}
             }
         }
+    }
+}
+
+/// What the small picture of an arrangement shows.
+fn pictured(workspace: &Arrangement, below: bool) -> Arranged {
+    fn walk(node: &Node<PanelId>, found: &mut Arranged) {
+        match node {
+            Node::Split { first, second, .. } => {
+                walk(first, found);
+                walk(second, found);
+            }
+            Node::Dock { side, columns, .. } => {
+                let columns = columns.iter().map(|column| PictureColumn { panels: column.groups.len(), iconic: column.iconic });
+                match side {
+                    DockEdge::Start => found.start.extend(columns),
+                    _ => found.end.extend(columns),
+                }
+            }
+            _ => {}
+        }
+    }
+    let layout = workspace.layout();
+    let mut found = Arranged { bar_below: below, floating: layout.floating.len(), ..Arranged::default() };
+    if let Some(root) = &layout.root {
+        walk(root, &mut found);
+    }
+    found
+}
+
+impl App {
+    /// The letters on the page of the picture, from the font of the window in hand; `None` without a font that has them.
+    fn picture_letters(&self) -> Option<(Vec<(Arc<BezPath>, f64)>, u16)> {
+        self.read(|cx| {
+            let (doc, master) = cx.doc().zip(cx.master())?;
+            let letter = |c: char| {
+                let glyph = doc.font.encoded_glyph(u32::from(c))?;
+                let width = glyph.layer(master)?.width;
+                let outline = cx.letters.outline(doc, &glyph.name, master).filter(|path| !path.elements().is_empty())?;
+                Some((outline, width))
+            };
+            let letters: Option<Vec<_>> = LETTERS.into_iter().map(letter).collect();
+            Some((letters?, doc.font.units_per_em))
+        })
     }
 }
