@@ -18,7 +18,6 @@ const BOX: f32 = 14.0;
 const TICK: f32 = 12.0;
 /// How many rows Page Up and Page Down go.
 const PAGE: usize = 12;
-const REVEALING: u8 = 3;
 
 /// What stands at the end of a row.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -108,8 +107,8 @@ pub struct PickList {
     ticked: BTreeSet<String>,
     /// The place of the row in hand.
     now: Option<usize>,
-    /// In how many frames more the row in hand is brought into view: a list that has just changed has its height only in the next.
-    reveal: u8,
+    /// The row in hand is still to be brought into view.
+    reveal: bool,
     /// How far the rows are scrolled, and how much of them is seen.
     seen: (f32, f32),
 }
@@ -140,7 +139,7 @@ impl PickList {
             cursor: Cursor::default(),
             ticked: BTreeSet::new(),
             now: None,
-            reveal: 0,
+            reveal: false,
             seen: (0.0, 0.0),
         }
     }
@@ -169,6 +168,14 @@ impl PickList {
         PickList { most, ..self }
     }
 
+    /// Goes on from `before`, which was shown while the entries were fetched: what was typed stays, and so does the cursor.
+    pub fn after(mut self, before: PickList) -> PickList {
+        if !before.find.is_empty() {
+            self.now = None;
+        }
+        PickList { find: before.find, cursor: before.cursor, ..self }
+    }
+
     /// Ticks these; ids no entry has are left out. The first of them is in hand, so that one sees that something is ticked.
     pub fn ticking(mut self, ids: impl IntoIterator<Item = String>) -> PickList {
         let asked: BTreeSet<String> = ids.into_iter().collect();
@@ -177,7 +184,7 @@ impl PickList {
         self.now = self.entries.iter().position(|entry| self.ticked.contains(&entry.id));
         if let Some(tab) = self.now().map(|entry| entry.tab) {
             self.tab = tab;
-            self.reveal = REVEALING;
+            self.reveal = true;
         }
         self
     }
@@ -196,9 +203,7 @@ impl PickList {
     pub fn clear_search(&mut self) -> bool {
         let typed = !self.find.is_empty();
         self.find.clear();
-        if typed {
-            self.reveal = REVEALING;
-        }
+        self.reveal |= typed;
         typed
     }
 
@@ -262,9 +267,7 @@ impl PickList {
         if self.now.is_none() || (self.find != before && !rows.contains(&self.now)) {
             self.now = rows.iter().find_map(|row| *row);
         }
-        if self.find != before {
-            self.reveal = REVEALING;
-        }
+        self.reveal |= self.find != before;
         let row = if self.rows == Rows::Tall { size::TALL } else { size::CONTROL };
         let all = rows.len().max(1) as f32 * row + 2.0 * gap::XS;
         let height = room_for(ui, if fill.beside.is_some() { size::LISTED } else { all });
@@ -300,7 +303,7 @@ impl PickList {
         if !keys.has {
             if self.searched && ui.ctx().text_edit_focused() && ui.input(|input| input.key_pressed(Key::ArrowDown)) {
                 keys.take(ui, true);
-                self.reveal = REVEALING;
+                self.reveal = true;
             }
             return;
         }
@@ -327,14 +330,14 @@ impl PickList {
         });
         if to != at {
             self.now = to.and_then(|to| places.get(to)).copied();
-            self.reveal = REVEALING;
+            self.reveal = true;
         }
         if ui.input(|input| input.key_pressed(Key::Space))
             && let Some(now) = self.now
         {
             self.turn(now);
         }
-        if self.reveal > 0 && self.seen.1 < row {
+        if self.reveal && self.seen.1 < row {
             ui.ctx().request_repaint();
         }
     }
@@ -347,7 +350,10 @@ impl PickList {
         let lines = self.lines();
         let mut area = ScrollArea::vertical().id_salt((self.tab, &self.find)).auto_shrink(false);
         let (offset, room) = self.seen;
-        if self.reveal > 0
+        // A pass that only measures has a scroll area of its own.
+        let real = fresh(ui);
+        if real
+            && self.reveal
             && room >= high
             && let Some(at) = lines.iter().position(|line| matches!(line, Line::Row(at) if Some(*at) == self.now))
         {
@@ -362,7 +368,9 @@ impl PickList {
         }
         if lines.is_empty() {
             let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), high), Sense::hover());
-            words(ui, rect.shrink2(vec2(gap::S, 0.0)), "Nothing found", look.quiet);
+            if !self.entries.is_empty() {
+                words(ui, rect.shrink2(vec2(gap::S, 0.0)), "Nothing found", look.quiet);
+            }
             return;
         }
         let out = area.show_rows(ui, high, lines.len(), |ui, seen| {
@@ -423,10 +431,9 @@ impl PickList {
         });
         let seen = (out.state.clamped_offset().y, out.inner_rect.height());
         drop(lines);
-        self.seen = seen;
-        if self.reveal > 0 && fresh(ui) {
-            self.reveal -= 1;
-            ui.ctx().request_repaint();
+        if real {
+            self.reveal &= room < high;
+            self.seen = seen;
         }
         if let Some(at) = taken {
             self.now = Some(at);
