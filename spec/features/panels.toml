@@ -220,29 +220,55 @@ rows = [
   { label = "Flip", serves = ["2.2.1"], note = "horizontally, vertically" },
 ]
 
+[[group.f]]
+id = "20.1.10"
+name = "Glyph Info"
+what = "What the font knows about a glyph, and your own values."
+how = "At the right from the start. ⌥⌘I, or *Window › Glyph Info*."
+key = "⌥⌘I"
+when = "v1"
+ref = "Glyphs"
+serves = ["4.3.2", "10.1.9", "10.1.12", "10.2.2", "10.2.3"]
+details = [
+  "For the glyphs selected in Glyphs, the open letter, or the letters selected in a line.",
+  "Gray: the app’s value, from the glyph name. Black: your own, with an arrow that takes it back.",
+  "**Several glyphs:** *Multiple Values* where they differ. An entry counts for all of them.",
+  "**No glyph:** *No glyph selected*.",
+  "⌥⌘I puts the cursor into the panel, also when it is open.",
+]
+rows = [
+  { label = "The letter and its name", serves = ["4.3.2"], note = "several: their number" },
+  { label = "Similar Glyphs", serves = ["10.2.3"], note = "one glyph only; two rows, for the left and the right side; with *Make List Filter*" },
+  { label = "Unicode", serves = ["10.1.9"], note = "one or several; *i* shows the name of the character" },
+  { label = "Tags", serves = ["10.2.2"] },
+  { label = "Note", serves = ["4.3.2"], note = "grows to three lines, then scrolls" },
+  { label = "Script", serves = ["10.1.12"] },
+  { label = "Category", serves = ["10.1.12"] },
+  { label = "Subcategory", serves = ["10.1.12"] },
+  { label = "Case", serves = ["10.1.12"], note = "*No Case*, *Uppercase*, *Lowercase*, *Small Capital* or *Minor*" },
+  { label = "Direction", serves = ["10.1.12"], note = "*Left to Right*, *Both* or *Right to Left*" },
+  { label = "Export Name", serves = ["10.1.12", "14.2.1"], note = "one glyph only; the name in the exported font" },
+  { label = "Sort Name", serves = ["10.1.12", "10.2.5"], note = "one glyph only" },
+]
+
 [[group]]
 number = "20.2"
 title = "Properties"
 
 [[group.f]]
 id = "20.2.1"
-name = "Glyph"
-what = "The glyph you work in, and its anchors."
+name = "Anchor"
+what = "A selected anchor, and where it counts."
 how = "At the right from the start. *Window › Properties*."
 when = "v1"
 ref = "Glyphs"
-serves = ["4.3.2", "10.1.9", "10.2.2"]
+serves = ["5.1.7"]
 details = [
+  "Properties shows only what is selected: at the top a small picture and its name. **Nothing selected:** *Nothing selected*.",
   "Properties never repeats a number of the control bar.",
 ]
 rows = [
-  { heading = "Nothing selected, or an anchor: the glyph", serves = ["4.3.2", "10.1.9", "10.2.2"], note = "several glyphs: *Multiple Values* where they differ" },
-  { label = "Unicode", serves = ["10.1.9"], note = "one or several; *i* shows the name of the character" },
-  { label = "Tags", serves = ["10.2.2"] },
-  { label = "Note", serves = ["4.3.2"] },
-  { label = "Similar Glyphs", serves = ["10.2.3"], note = "drawn like this one; with *Make List Filter*" },
-  { heading = "Anchor Context", serves = ["5.1.7"], note = "under the glyph, for an anchor whose name starts with `*`; name and place stand in the control bar" },
-  { label = "The neighbors", level = 1, serves = ["5.1.7"], note = "a line for each context; the same in all masters" },
+  { label = "The neighbors", serves = ["5.1.7"], note = "only for an anchor whose name starts with `*`: a line for each context, the same in all masters" },
 ]
 
 [[group.f]]
@@ -334,4 +360,17 @@ serves = ["1.5.1"]
 rows = [
   { label = "File", serves = ["1.5.1"], note = "name and place; a mark when it is missing" },
   { label = "Crop", serves = ["1.5.1"], note = "four numbers" },
+]
+
+[[group.f]]
+id = "20.2.7"
+name = "Background from a font"
+what = "The open background when it came from a font: which letter of the file lies behind."
+how = "At the right from the start. *Window › Properties*."
+when = "v1"
+ref = "ours"
+serves = ["4.2.2"]
+rows = [
+  { label = "Glyph", serves = ["4.2.2"] },
+  { label = "Style", serves = ["4.2.2"], note = "a mark when the file is missing" },
 ]

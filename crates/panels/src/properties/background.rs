@@ -1,5 +1,4 @@
-//! Glyph and Style of a background that came from a font: which letter of the file lies behind. One part of its own, put
-//! in place with one line.
+//! 20.2.7 A background that came from a font: which letter of the file lies behind, and in which style.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -8,7 +7,9 @@ use glyphcraft_kit::controls::{pick, text as field};
 use glyphcraft_kit::engine::model::Layer;
 use glyphcraft_kit::engine::model::backgrounds::BACKGROUND_SOURCE;
 use glyphcraft_kit::{Cx, Look, Ui, Value, icons, json, plain, size};
-use glyphcraft_widgets::form;
+use glyphcraft_widgets::blocks::line as rule;
+
+use crate::head::{GAP, Head, Letters, row};
 
 #[derive(Default)]
 pub(super) struct Source {
@@ -49,23 +50,29 @@ impl Source {
             }
             cx.run("layers.setBackgroundSource", params);
         };
-        let from = text("sourceGlyph");
-        if let Some(name) = form::row(ui, "Glyph", |ui| field(ui, "Glyph", &from, ready, ui.available_width()))
-            && name != from
-        {
-            change("sourceGlyph", &name);
-        }
-        let style = text("style");
+        let name = layer.info.name.as_deref().filter(|name| !name.trim().is_empty()).unwrap_or("Background");
+        Head { apart: true, ..Head::new(name) }.show(ui, |ui, paper| {
+            Letters::of(cx, &[glyph], &layer.id).paint(ui, cx, paper, Look::of(ui).apart);
+        });
+        rule(ui);
+        let (from, style) = (text("sourceGlyph"), text("style"));
         let at = styles.iter().position(|one| *one == style).unwrap_or(0);
         let shown = if styles.is_empty() { vec![style] } else { styles.clone() };
-        let chosen = form::row(ui, "Style", |ui| ui.add_enabled_ui(ready, |ui| pick(ui, "Style", at, &shown, ui.available_width())).inner);
-        if let Some(name) = chosen.and_then(|at| styles.get(at)) {
-            change("style", name);
-        }
-        if missing {
-            let (rect, response) = ui.allocate_exact_size(egui::vec2(size::ICON, size::ICON), egui::Sense::hover());
-            icons::paint(ui.painter(), rect.center(), "warning", size::ICON, Look::of(ui).warn);
-            response.on_hover_text(format!("Missing file: {}", text("file")));
-        }
+        row(ui, "panel-glyphs", "Glyph and Style", |ui| {
+            let sign = if missing { size::ICON + GAP } else { 0.0 };
+            let width = (ui.available_width() - sign - GAP) / 2.0;
+            if let Some(name) = field(ui, "Glyph", &from, ready, width).filter(|name| *name != from) {
+                change("sourceGlyph", &name);
+            }
+            let chosen = ui.add_enabled_ui(ready, |ui| pick(ui, "Style", at, &shown, width)).inner;
+            if let Some(name) = chosen.and_then(|at| styles.get(at)) {
+                change("style", name);
+            }
+            if missing {
+                let (rect, response) = ui.allocate_exact_size(egui::vec2(size::ICON, size::ICON), egui::Sense::hover());
+                icons::paint(ui.painter(), rect.center(), "warning", size::ICON, Look::of(ui).warn);
+                response.on_hover_text(format!("Missing file: {}", text("file")));
+            }
+        });
     }
 }

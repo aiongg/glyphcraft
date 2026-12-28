@@ -31,7 +31,6 @@ use glyphcraft_widgets::files_in;
 use crate::asking::Asking;
 use crate::closing::{Closing, Then};
 use crate::control::Control;
-use crate::dialog;
 use crate::files::Files;
 use crate::kept::Kept;
 use crate::recent::Recent;
@@ -39,6 +38,7 @@ use crate::services::Services;
 use crate::window::{Help, Window};
 use crate::windows::Windows;
 use crate::workspaces::Workspaces;
+use crate::{dialog, dock};
 use crate::{folder, keys, menus, native, rows, surfaces, windows};
 
 /// The application id, which a Linux desktop matches with the installed `.desktop` file.
@@ -499,6 +499,12 @@ impl App {
             // The field has done it already.
             let at = self.apart().or(self.window.viewport);
             if fired.source == FireSource::Key && rows::OF_FIELDS.contains(&row) && at.is_some_and(|at| self.window.fields.contains(&at)) {
+                continue;
+            }
+            // The key of an open Glyph Info puts the cursor into it; its row in the menu closes it.
+            if fired.source == FireSource::Key && row == rows::GLYPH_INFO && self.window.shows(dock::GLYPH_INFO) {
+                self.window.put_cursor(dock::GLYPH_INFO);
+                self.ctx.request_repaint();
                 continue;
             }
             self.act(row, |app| app.run_row(row));

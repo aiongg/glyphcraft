@@ -5,7 +5,7 @@ use craft::behavior::{EditEvent, Mixed};
 use craft::ui::buttons::{Button, ButtonOutput, IconButton};
 use craft::ui::choice::Checkbox;
 use craft::ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _, Sizing};
-use craft::ui::form::SliderField;
+use craft::ui::form::{SliderField, SliderFieldLayout};
 use craft::ui::pickers::Select;
 use craft::ui::runtime::focus::{self, FocusRequest, FocusTarget};
 use craft::ui::sections::Section;
@@ -170,10 +170,26 @@ pub enum Slide {
 /// different ones. While it is dragged it keeps its own value: `value`, read from the
 /// font, lags a frame behind the drag, and the slider would take that for a change from elsewhere and give the drag up.
 pub fn slider(ui: &mut Ui, label: &str, value: impl Into<Option<f64>>, range: std::ops::RangeInclusive<f64>, enabled: bool) -> Vec<Slide> {
+    slider_as(ui, label, value.into(), range, enabled, SliderFieldLayout::Stacked)
+}
+
+/// [`slider`] with its number behind it, for a row that has its name already.
+pub fn slider_in_row(ui: &mut Ui, label: &str, value: Option<f64>, range: std::ops::RangeInclusive<f64>, enabled: bool) -> Vec<Slide> {
+    slider_as(ui, label, value, range, enabled, SliderFieldLayout::Inline)
+}
+
+fn slider_as(
+    ui: &mut Ui,
+    label: &str,
+    value: Option<f64>,
+    range: std::ops::RangeInclusive<f64>,
+    enabled: bool,
+    layout: SliderFieldLayout,
+) -> Vec<Slide> {
     let id = ui.scope_id().with((label, "dragged"));
     let dragged = ui.data(|data| data.get_temp::<f64>(id));
-    let value = dragged.or(value.into()).map_or(Mixed::Mixed, Mixed::Same);
-    let field = SliderField::new(label.to_owned(), Bind::given(value), range).enabled(enabled).id_salt(label.to_owned());
+    let value = dragged.or(value).map_or(Mixed::Mixed, Mixed::Same);
+    let field = SliderField::new(label.to_owned(), Bind::given(value), range).layout(layout).enabled(enabled).id_salt(label.to_owned());
     let mut asks = Vec::new();
     for event in field.show(ui).edit.events.iter() {
         match event {

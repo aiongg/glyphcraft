@@ -5,7 +5,7 @@ use std::cell::{RefCell, RefMut};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use egui::{Color32, Mesh, Painter, Pos2, Rect, pos2, vec2};
+use egui::{Color32, Mesh, Painter, Pos2, Rect, Stroke, pos2, vec2};
 use glyphcraft_engine::DocState;
 use glyphcraft_engine::cmd::layer_display::canvas_outline;
 use glyphcraft_engine::model::{Font, Layer, Shape};
@@ -246,6 +246,28 @@ pub fn fill(painter: &Painter, path: &BezPath, at: Pos2, scale: f32, colour: Col
     if let Some(mesh) = nonzero(&flatten(path, affine), painter.clip_rect(), colour, painter.ctx().pixels_per_point()) {
         painter.add(mesh);
     }
+}
+
+/// Draws one shape as large as fits `rect`: filled, or as a line `stroke` units wide. Gives where its origin lies and the points for
+/// one font unit. It is worked out anew each time.
+pub fn fit(painter: &Painter, path: &BezPath, rect: Rect, stroke: Option<f64>, colour: Color32) -> Option<(Pos2, f32)> {
+    let line = stroke.filter(|width| width.is_finite()).unwrap_or(0.0).max(0.0);
+    let bounds = path.bounding_box().inflate(line / 2.0, line / 2.0);
+    if !(bounds.is_finite() && !path.elements().is_empty()) {
+        return None;
+    }
+    let scale = (rect.width() / (bounds.width() as f32).max(1.0)).min(rect.height() / (bounds.height() as f32).max(1.0));
+    let middle = bounds.center();
+    let at = pos2(rect.center().x - middle.x as f32 * scale, rect.center().y + middle.y as f32 * scale);
+    if stroke.is_none() {
+        fill(painter, path, at, scale, colour);
+        return Some((at, scale));
+    }
+    let affine = Affine::new([f64::from(scale), 0.0, 0.0, -f64::from(scale), f64::from(at.x), f64::from(at.y)]);
+    for contour in flatten(path, affine) {
+        painter.line(contour, Stroke::new((line as f32 * scale).max(1.0), colour));
+    }
+    Some((at, scale))
 }
 
 /// `colour` as strong as the share of a pixel a white shape covers.

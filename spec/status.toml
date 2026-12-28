@@ -207,7 +207,7 @@
 "10.1.9" = { engine = "complete", window = "complete", old_window = "mostly" }
 "10.1.10" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: names copied as `/a/b` and pasted into a line come in as letters and slashes, not as those glyphs" }
 "10.1.11" = { engine = "complete", window = "complete", old_window = "complete" }
-"10.1.12" = { engine = "partial", window = "none", missing = "Commands set each value; not tried together. Window: the window Info for Selection" }
+"10.1.12" = { engine = "complete", window = "complete" }
 "10.2.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "10.2.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "10.2.3" = { engine = "complete", window = "complete", old_window = "mostly" }
@@ -328,15 +328,17 @@
 "20.1.7" = { window = "complete" }
 "20.1.8" = { window = "complete" }
 "20.1.9" = { window = "complete" }
+"20.1.10" = { window = "complete" }
 "20.2.1" = { window = "complete" }
 "20.2.2" = { window = "complete" }
 "20.2.3" = { window = "mostly", missing = "Waits for the engine: the angle of a width point and the change before and after it" }
 "20.2.4" = { window = "complete" }
 "20.2.5" = { window = "mostly", missing = "Still called Serif and Stroke End" }
 "20.2.6" = { window = "complete" }
+"20.2.7" = { window = "complete" }
 "21.1.1" = { window = "complete" }
 "21.1.2" = { window = "complete", missing = "Larger: What Is Missing is gray" }
-"21.1.3" = { window = "mostly", missing = "No rows Duplicate, Info for Selection and Kerning Groups" }
+"21.1.3" = { window = "mostly", missing = "No rows Duplicate and Kerning Groups" }
 "21.1.4" = { window = "complete", missing = "Larger: Compare Fonts and Compare Family are gray" }
 "21.1.5" = { window = "complete" }
 "21.1.6" = { window = "mostly", missing = "No rows Transformations and Clear Layer" }
@@ -386,7 +388,6 @@
 "22.2.12" = { window = "mostly", missing = "Larger: no pictures, no downloads from online lists" }
 "22.2.13" = { window = "mostly", missing = "Larger: only the name, weight and width class of an instance can be changed; quitting does not ask about unsaved projects" }
 "22.2.14" = { window = "mostly", missing = "Smaller: the groups for vertical text (Top and Bottom) are not shown" }
-"22.2.15" = { window = "none" }
 "22.2.16" = { window = "complete" }
 "23.1.1" = { window = "complete" }
 "23.1.2" = { window = "complete" }

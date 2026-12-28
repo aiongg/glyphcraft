@@ -56,6 +56,7 @@ const LAYERS: PanelId = PanelId("20.1.6");
 const LINES: PanelId = PanelId("20.1.7");
 const PREVIEW: PanelId = PanelId("20.1.8");
 const TRANSFORM: PanelId = PanelId("20.1.9");
+pub const GLYPH_INFO: PanelId = PanelId("20.1.10");
 const PROPERTIES: PanelId = PanelId("20.2");
 
 /// The icon column, from top to bottom, with the icon of each and how tall it opens beside it.
@@ -67,14 +68,15 @@ const ICONS: &[(PanelId, &str, f32)] = &[
     (PREVIEW, "eye", FLYOUT),
     (COLOR, "panel-swatches", LIST),
     (HISTORY, "panel-history", LIST),
+    (GLYPH_INFO, "panel-glyph-info", FLYOUT),
     (PROPERTIES, "panel-properties", TALLEST),
     (LAYERS, "panel-layers", LIST),
     (GLYPHS, "panel-glyphs", TALLEST),
 ];
 /// Panels that open beside their icon only as tall as what they show.
-const FITTED: &[PanelId] = &[TRANSFORM, CURVES, COLOR];
+const FITTED: &[PanelId] = &[TRANSFORM, CURVES, COLOR, GLYPH_INFO];
 /// How many of them stand in the column at the start.
-const IN_COLUMN: usize = 7;
+const IN_COLUMN: usize = 8;
 /// How tall a panel opens beside its icon: one with fields, one with a list, and one with so much in it that it takes all
 /// the room there is below its icon.
 const FLYOUT: f32 = 360.0;
@@ -82,8 +84,9 @@ const LIST: f32 = 480.0;
 const TALLEST: f32 = 4000.0;
 /// The tallest a panel is when it is pulled out.
 const PULLED_OUT: f32 = 560.0;
-/// How tall Properties stands over Layers at the start: what a letter has in it. Layers takes the rest.
-const PROPERTIES_OPEN: f32 = 300.0;
+/// How tall Glyph Info stands at the start, which is what one glyph needs, and Properties under it. Layers takes the rest.
+const GLYPH_INFO_OPEN: f32 = 332.0;
+const PROPERTIES_OPEN: f32 = 200.0;
 /// The room of the icon column.
 pub const COLUMN: f32 = 36.0;
 
@@ -93,14 +96,27 @@ pub const NUMBERS: &str = "numbers-at-letter";
 pub const SPACING: &str = "spacing-and-kerning";
 /// Each with its name and its arrangement.
 pub const BUILT_IN: &[(&str, &str, fn() -> Workspace<PanelId>)] =
-    &[(ESSENTIALS, "Essentials", essentials), (NUMBERS, "Numbers at Letter", essentials), (SPACING, "Spacing and Kerning", spacing)];
+    &[(ESSENTIALS, "Essentials", essentials), (NUMBERS, "Numbers at Letter", numbers), (SPACING, "Spacing and Kerning", spacing)];
 
 pub fn permissions(panel: &PanelId) -> Permissions {
     if *panel == PAGE { Permissions::PROTECTED } else { Permissions::ALL }
 }
 
-/// The workspace the app starts with: Glyphs at the left; at the right the icons, then Properties over Layers.
+/// The workspace the app starts with: Glyphs at the left; at the right the icons, then Glyph Info over Properties over Layers.
 pub fn essentials() -> Workspace<PanelId> {
+    arranged(&[GLYPHS], &[GLYPH_INFO, PROPERTIES, LAYERS], None)
+}
+
+/// The same for a workspace a person saved before there was Glyph Info: it stays closed there.
+pub fn for_saved() -> Workspace<PanelId> {
+    let mut usual = essentials();
+    if let Err(e) = usual.set_visible(GLYPH_INFO, false, None, false, permissions) {
+        log::warn!("Glyph Info can't be closed in the usual workspace: {e:?}");
+    }
+    usual
+}
+
+fn numbers() -> Workspace<PanelId> {
     arranged(&[GLYPHS], &[PROPERTIES, LAYERS], None)
 }
 
@@ -112,12 +128,16 @@ fn arranged(left: &[PanelId], right: &[PanelId], without: Option<PanelId>) -> Wo
     // Every panel can become an icon, also those that stand open at the start.
     let group = |panel: &PanelId| {
         let mut group = Group::new(vec![*panel], 0);
-        group.height = (*panel == PROPERTIES && right.contains(&LAYERS)).then_some(PROPERTIES_OPEN);
+        group.height = match *panel {
+            GLYPH_INFO if right.contains(&LAYERS) => Some(GLYPH_INFO_OPEN),
+            PROPERTIES if right.contains(&LAYERS) => Some(PROPERTIES_OPEN),
+            _ => None,
+        };
         group
     };
     let left = Column::new(left.iter().map(group).collect()).with_width(size::LEFT);
     let right = Column::new(right.iter().map(group).collect()).with_width(size::RIGHT);
-    let icons = ICONS.iter().take(IN_COLUMN).filter(|(panel, ..)| Some(*panel) != without);
+    let icons = ICONS.iter().take(IN_COLUMN).filter(|(panel, ..)| Some(*panel) != without && !right.contains(panel));
     let icons = icons.map(|(panel, ..)| group(panel));
     let icons = Column::new(icons.collect()).with_width(size::RIGHT).with_iconic(true);
     // Columns are named from the edge of the window inwards.

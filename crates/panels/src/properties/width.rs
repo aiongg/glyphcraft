@@ -4,11 +4,11 @@
 use glyphcraft_kit::controls::icon_button;
 use glyphcraft_kit::engine::model::Layer;
 use glyphcraft_kit::engine::model::width_points::WidthPoint;
-use glyphcraft_kit::{Cx, Ui, Value, json};
+use glyphcraft_kit::{Cx, Ui, Value, json, size};
 use glyphcraft_widgets::fields::Num;
-use glyphcraft_widgets::form::row;
 
-use super::path::short;
+use super::path::sides;
+use crate::head::{NUMBER, plain_row, row};
 
 /// The selected width point of the open letter.
 pub struct Chosen<'a> {
@@ -33,27 +33,27 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>) {
         run("path.setPenPoint", more);
     };
     let [left, right] = chosen.point.sides;
-    row(ui, "Width", |ui| {
-        if let Some(new) = Num::shared("Width", Some(left + right)).decimals(1).show(ui, short(ui)) {
+    row(ui, "stroke-width", "Width", |ui| {
+        if let Some(new) = Num::shared("Width", Some(left + right)).decimals(1).tip("Width").show(ui, NUMBER) {
             // Both sides by as much; what one side can't give, the other does.
             let new = new.max(0.0);
             let one = (left + (new - left - right) / 2.0).clamp(0.0, new);
             set(json!({"left": one, "right": new - one}));
         }
+        ui.add_space((ui.available_width() - size::CONTROL).max(0.0));
         if icon_button(ui, "trash", "Remove Width Point", true) {
             run("path.removePenPoints", json!({"widthPoints": [[shape, node, index]]}));
         }
     });
-    for (label, key, value) in [("Left Here", "left", left), ("Right Here", "right", right)] {
-        row(ui, label, |ui| {
-            if let Some(new) = Num::shared(label, Some(value)).decimals(1).show(ui, short(ui)) {
-                set(json!({ key: new.max(0.0) }));
-            }
-        });
-    }
+    plain_row(ui, size::CONTROL, |ui| {
+        if let Some((key, new)) = sides(ui, [Some(left), Some(right)]) {
+            set(json!({ key: new }));
+        }
+    });
     // The share of the segment before the point.
-    row(ui, "Place", |ui| {
-        if let Some(new) = Num::shared("Place", Some(chosen.point.at * 100.0)).decimals(1).unit("%").show(ui, short(ui)) {
+    row(ui, "arrows-across", "Place", |ui| {
+        let field = Num::shared("Place", Some(chosen.point.at * 100.0)).decimals(1).unit("%").tip("Place on the Segment");
+        if let Some(new) = field.show(ui, NUMBER) {
             set(json!({"t": (new / 100.0).clamp(0.0, 1.0)}));
         }
     });

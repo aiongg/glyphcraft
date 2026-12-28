@@ -24,12 +24,30 @@ pub struct Tabs<'a> {
     icons: Option<&'a [&'a str]>,
     letters: Option<(Drawn<'a>, &'a [&'a [&'a str]])>,
     off: &'a [usize],
+    each: Option<f32>,
+    derived: bool,
+    drawn: Option<&'a Segment<'a>>,
 }
+
+/// Draws the segment of a place into its room in the color given.
+pub type Segment<'a> = dyn Fn(&Ui, usize, Rect, Color32) + 'a;
 
 impl<'a> Tabs<'a> {
     /// `name` says what they choose, to those who can't see them. They share the width there is.
     pub fn new(name: &'a str, names: &'a [&'a str], now: impl Into<Option<usize>>) -> Tabs<'a> {
-        Tabs { name, names, now: now.into(), fitted: false, menu: false, icons: None, letters: None, off: &[] }
+        Tabs {
+            name,
+            names,
+            now: now.into(),
+            fitted: false,
+            menu: false,
+            icons: None,
+            letters: None,
+            off: &[],
+            each: None,
+            derived: false,
+            drawn: None,
+        }
     }
 
     /// Only as wide as their words, for a row of a form.
@@ -47,6 +65,21 @@ impl<'a> Tabs<'a> {
         Tabs { icons: Some(icons), fitted: true, ..self }
     }
 
+    /// The same with pictures that are no icons.
+    pub fn drawn(self, drawn: &'a Segment<'a>) -> Tabs<'a> {
+        Tabs { drawn: Some(drawn), fitted: true, ..self }
+    }
+
+    /// The width of a segment with a picture, for a row that has little room: at least that of an icon.
+    pub fn each(self, width: f32) -> Tabs<'a> {
+        Tabs { each: Some(width.max(size::ICON)), ..self }
+    }
+
+    /// The app worked out which is chosen: all are pale, and a click on the chosen one gives it too, to make it one's own.
+    pub fn derived(self, derived: bool) -> Tabs<'a> {
+        Tabs { derived, ..self }
+    }
+
     /// Letters of the font in place of the word of a segment, by the names of their glyphs, `""` for a space; a segment without any
     /// keeps its word. Only for `fitted` ones.
     pub fn letters(self, drawn: Option<Drawn<'a>>, letters: &'a [&'a [&'a str]]) -> Tabs<'a> {
@@ -56,6 +89,10 @@ impl<'a> Tabs<'a> {
     /// Those that can't be taken now are gray.
     pub fn off(self, off: &'a [usize]) -> Tabs<'a> {
         Tabs { off, ..self }
+    }
+
+    fn pictured(&self) -> bool {
+        self.icons.is_some() || self.drawn.is_some()
     }
 
     fn letters_of(&self, at: usize) -> Option<(Drawn<'a>, &'a [&'a str])> {
@@ -71,9 +108,9 @@ impl<'a> Tabs<'a> {
         let mut widths: Vec<f32> = Vec::with_capacity(count);
         if self.fitted {
             let word = |name: &&str| ui.painter().layout_no_wrap((*name).to_owned(), bold.clone(), look.text).size().x.ceil() + 2.0 * gap::M;
-            match self.icons {
-                Some(_) => widths.resize(count, size::ICON + 2.0 * gap::S),
-                None => widths.extend(self.names.iter().enumerate().map(|(at, name)| match self.letters_of(at) {
+            match self.pictured() {
+                true => widths.resize(count, self.each.unwrap_or(size::ICON + 2.0 * gap::S)),
+                false => widths.extend(self.names.iter().enumerate().map(|(at, name)| match self.letters_of(at) {
                     Some((drawn, letters)) => set(ui, None, drawn, letters, look.text).ceil() + 2.0 * gap::M,
                     None => word(name),
                 })),
@@ -90,7 +127,7 @@ impl<'a> Tabs<'a> {
         }
         let keys = stop(ui, ui.scope_id().with(("tabs", self.name)), track);
         ui.painter().rect_filled(track, size::RADIUS, look.band);
-        let mut taken = None;
+        let (mut taken, mut own) = (None, None);
         let mut left = track.left() + TRACK;
         for (at, (name, width)) in self.names.iter().zip(widths).enumerate() {
             let place = Rect::from_min_max(pos2(left, track.top() + TRACK), pos2(left + width, track.bottom() - TRACK));
@@ -102,22 +139,27 @@ impl<'a> Tabs<'a> {
             if on {
                 ui.painter().rect(place, size::RADIUS - TRACK, look.paper, Stroke::new(1.0, look.edge), StrokeKind::Inside);
             }
-            let ink = if off {
+            let ink = if off || (self.derived && !on && !tab.hovered()) {
                 look.pale
+            } else if self.derived && on {
+                look.quiet
             } else if on || tab.hovered() {
                 look.text
             } else {
                 look.quiet
             };
-            if let Some(icon) = self.icons.and_then(|icons| icons.get(at)) {
+            if let Some(drawn) = self.drawn {
+                drawn(ui, at, place, ink);
+            } else if let Some(icon) = self.icons.and_then(|icons| icons.get(at)) {
                 icons::paint(ui.painter(), place.center(), icon, size::ICON, ink);
             } else if let Some((drawn, letters)) = self.letters_of(at) {
                 set(ui, Some(place.shrink2(vec2(gap::M, 0.0))), drawn, letters, ink);
             } else {
                 words_as_in(ui, place, name, if on { Face::Bold } else { Face::Plain }, size::WORDS, ink, Align2::CENTER_CENTER);
             }
-            let tab = if self.icons.is_some() || self.letters_of(at).is_some() { tab.on_hover_text(*name) } else { tab };
+            let tab = if self.pictured() || self.letters_of(at).is_some() { tab.on_hover_text(*name) } else { tab };
             if tab.clicked() {
+                own = own.or((self.derived && on).then_some(at));
                 taken = Some(at);
             }
         }
@@ -134,7 +176,7 @@ impl<'a> Tabs<'a> {
                 _ => taken,
             };
         }
-        taken.filter(|at| self.now != Some(*at))
+        own.or(taken.filter(|at| self.now != Some(*at)))
     }
 }
 
