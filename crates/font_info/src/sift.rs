@@ -1,5 +1,5 @@
-//! The search above the list of features: it leaves the entries whose name or code has what was typed. The button beside it says
-//! what is searched.
+//! The search above the list of features: it leaves the entries whose name or code has what was typed. While something is, the
+//! button beside it says what is searched.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -49,8 +49,12 @@ impl Default for Sift {
 impl Sift {
     pub fn show(&mut self, ui: &mut Ui, all: &Arc<Entries>) {
         ui.horizontal(|ui| {
-            let width = (ui.available_width() - size::CONTROL - gap::S).max(size::CONTROL);
-            search(ui, "Search", &mut self.typed, false, width);
+            // What is searched matters only while something is.
+            let button = if self.typed.is_empty() { 0.0 } else { size::CONTROL + gap::S };
+            search(ui, "Find", &mut self.typed, false, (ui.available_width() - button).max(size::CONTROL));
+            if button == 0.0 {
+                return;
+            }
             menu_button(ui, "filter", "What is searched", true, |ui| {
                 let within = &mut self.within;
                 let groups = [("Prefixes", &mut within.prefixes), ("Classes", &mut within.classes), ("Features", &mut within.features)];

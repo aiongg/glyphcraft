@@ -317,7 +317,7 @@ impl Code {
             field.select(ui.ctx(), TextSelection::new(from, to));
             ui.scroll_to_rect(place(from), Some(egui::Align::Center));
             // The field sets a selection of its own when it gets the cursor, so this one is set again after that.
-            if go.cursor && !shown.automatic && !text_focused(ui.ctx(), field.id) && go.wait > 0 {
+            if go.cursor && !text_focused(ui.ctx(), field.id) && go.wait > 0 {
                 let _ = focus::request(ui.ctx(), FocusTarget::Id(field.id));
                 go.wait = go.wait.saturating_sub(1);
                 self.go = Some(go);
@@ -363,24 +363,47 @@ impl Code {
             icons::paint(ui.painter(), sign.center(), if worst.error { "error" } else { "warning" }, size::ICON, ink);
             let all: Vec<&str> = here.iter().map(|fault| fault.words.as_str()).collect();
             ui.interact(sign, field.id.with(("sign", row.line)), Sense::hover()).on_hover_text(all.join("\n"));
-            // The words stand behind the code, as far as there is room, and the repair at the right.
-            let mut right = field.rect.right() - gap::S;
+            // The message stands under its line where no code is there, else behind the line.
+            let below = text_of_line(&galley, row.line.saturating_add(1)).is_empty();
+            let high = bottom - top;
+            let room = if below {
+                Rect::from_min_max(pos2(pos.x, bottom + 2.0), pos2(field.rect.right() - gap::S, bottom + high + 6.0))
+            } else {
+                Rect::from_min_max(pos2((pos.x + row.end + gap::L).min(field.rect.right() - gap::S), top), pos2(field.rect.right() - gap::S, bottom))
+            };
+            if room.width() <= 40.0 {
+                continue;
+            }
+            ui.painter().rect_filled(room, size::RADIUS, ink.gamma_multiply(0.1));
+            let told = ui.interact(room, field.id.with(("said", row.line)), Sense::hover());
+            told.on_hover_text(all.join("\n"));
+            let mut inside = room.shrink2(vec2(gap::S, 0.0));
             if let Some(repair) = here.iter().find(|fault| fault.fix.is_some()) {
-                let words = ui.painter().layout_no_wrap("Fix".to_owned(), small.clone(), look.hold);
-                let place = Rect::from_min_max(pos2(right - words.size().x - gap::S, top), pos2(right, bottom));
+                let title = repair.fix.clone().unwrap_or_default().replace('`', "");
+                let mut words = ui.painter().layout_no_wrap(title.clone(), small.clone(), look.hold);
+                if words.size().x > 0.5 * inside.width() {
+                    words = ui.painter().layout_no_wrap("Fix".to_owned(), small.clone(), look.hold);
+                }
+                let place = Rect::from_min_max(
+                    pos2(inside.right() - words.size().x - 2.0 * gap::S, room.top() + 1.0),
+                    pos2(inside.right(), room.bottom() - 1.0),
+                );
                 let button = ui.interact(place, field.id.with(("fix", row.line)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
                 button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Fix"));
-                ui.painter().rect_filled(place, size::RADIUS, if button.hovered() { look.hover } else { look.soft });
+                ui.painter().rect(
+                    place,
+                    size::RADIUS,
+                    if button.hovered() { look.hover } else { look.paper },
+                    egui::Stroke::new(1.0, look.edge),
+                    egui::StrokeKind::Inside,
+                );
                 ui.painter().galley(place.center() - 0.5 * words.size(), words, look.hold);
-                if button.on_hover_text(repair.fix.clone().unwrap_or_default()).clicked() {
+                if button.on_hover_text(title).clicked() {
                     wanted = Some((*repair).clone());
                 }
-                right = place.left() - gap::S;
+                inside.max.x = place.left() - gap::S;
             }
-            let room = Rect::from_min_max(pos2((pos.x + row.end + gap::L).min(right), top), pos2(right, bottom));
-            if room.width() > 40.0 {
-                glyphcraft_kit::controls::words_in(ui, room, &worst.words, small.clone(), ink, Align2::LEFT_CENTER);
-            }
+            glyphcraft_kit::controls::words_in(ui, inside, &worst.words, small.clone(), ink, Align2::LEFT_CENTER);
         }
         wanted
     }
@@ -435,6 +458,12 @@ fn line_places(galley: &Galley) -> Vec<Place> {
         starts = row.ends_with_newline;
     }
     places
+}
+
+/// What stands in the line `line` of the code as it is laid out, from 1.
+fn text_of_line(galley: &Galley, line: u64) -> &str {
+    let at = usize::try_from(line.saturating_sub(1)).unwrap_or(usize::MAX);
+    galley.job.text.split('\n').nth(at).unwrap_or_default().trim()
 }
 
 /// The room of the signs and of the highest number.

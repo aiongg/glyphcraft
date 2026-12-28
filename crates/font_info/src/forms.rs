@@ -48,6 +48,11 @@ struct Row {
     cells: Vec<Cell>,
 }
 
+/// How many languages have a column.
+pub fn languages(font: &Font) -> usize {
+    make(font, &[], "").columns.iter().map(Vec::len).sum()
+}
+
 /// The languages of a column have the same forms everywhere.
 struct Table {
     columns: Vec<Vec<String>>,
