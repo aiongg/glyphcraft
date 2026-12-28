@@ -70,7 +70,8 @@ impl Attached {
                 if named {
                     name(ui, kind.icon, part);
                 }
-                scaled(ui, cx, glyph, layer, kind, part);
+                // A path can have both, with the same fields.
+                ui.push_id(kind.key, |ui| scaled(ui, cx, glyph, layer, kind, part));
             }
         }
         let brush = &answer.value["brush"];

@@ -348,6 +348,42 @@ fn database_property_setters_override_and_null_returns_to_the_data() {
     assert!(s.font().unwrap().glyph("B").unwrap().info.is_default(), "nothing stored is left");
 }
 
+/// An own category and case come back from both source formats; taken back, nothing of them is in the file.
+#[test]
+fn an_own_category_and_case_survive_the_file_and_leave_it_when_taken_back() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-own-info-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for name in ["Own.glyphcraft", "Own.glyphs"] {
+        let path = dir.join(name);
+        let mut s = Session::with_document();
+        run(&mut s, "glyph.setCategory", json!({"glyphs": ["B"], "category": "Symbol", "subCategory": "Math"}));
+        run(&mut s, "glyph.setCase", json!({"glyphs": ["B"], "case": "minor"}));
+        run(&mut s, "glyph.setCase", json!({"glyphs": ["C"], "case": "noCase"}));
+        run(&mut s, "file.saveAs", json!({"path": path}));
+
+        let mut back = Session::new();
+        run(&mut back, "file.open", json!({"path": path}));
+        let b = info(&mut back, "B");
+        assert_eq!(b["properties"]["category"], json!({"value": "Symbol", "source": "stored"}), "{name}");
+        assert_eq!(b["properties"]["subCategory"], json!({"value": "Math", "source": "stored"}), "{name}");
+        assert_eq!(b["properties"]["case"], json!({"value": "minor", "source": "stored"}), "{name}");
+        assert_eq!(info(&mut back, "C")["properties"]["case"], json!({"value": null, "source": "stored"}), "{name}");
+
+        run(&mut back, "glyph.setCategory", json!({"glyphs": ["B"], "category": null, "subCategory": null}));
+        run(&mut back, "glyph.setCase", json!({"glyphs": ["B", "C"], "case": null}));
+        run(&mut back, "file.save", json!({}));
+        let mut again = Session::new();
+        run(&mut again, "file.open", json!({"path": path}));
+        for glyph in ["B", "C"] {
+            let stored = again.font().unwrap().glyph(glyph).unwrap().info.clone();
+            assert_eq!((&stored.category, &stored.sub_category, &stored.case), (&None, &None, &None), "{name} {glyph}");
+        }
+        assert_eq!(info(&mut again, "B")["properties"]["case"], json!({"value": "upper", "source": "database"}), "{name}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn export_flag_is_set_and_a_locked_glyph_is_skipped() {
     let mut s = Session::with_document();

@@ -251,6 +251,12 @@ impl Handles {
         self.image_selected
     }
 
+    /// Selects the image. [`Handles::sync`] drops it where the edited side has none that can be selected.
+    pub fn select_image(&mut self) {
+        self.image_selected = true;
+        self.width = None;
+    }
+
     /// The selected width point (nothing else is selected then).
     pub fn width_point(&self) -> Option<Place> {
         self.width

@@ -85,7 +85,7 @@ const TALLEST: f32 = 4000.0;
 /// The tallest a panel is when it is pulled out.
 const PULLED_OUT: f32 = 560.0;
 /// How tall Glyph Info stands at the start, which is what one glyph needs, and Properties under it. Layers takes the rest.
-const GLYPH_INFO_OPEN: f32 = 332.0;
+const GLYPH_INFO_OPEN: f32 = 354.0;
 const PROPERTIES_OPEN: f32 = 200.0;
 /// The room of the icon column.
 pub const COLUMN: f32 = 36.0;
@@ -136,12 +136,12 @@ fn arranged(left: &[PanelId], right: &[PanelId], without: Option<PanelId>) -> Wo
         group
     };
     let left = Column::new(left.iter().map(group).collect()).with_width(size::LEFT);
-    let right = Column::new(right.iter().map(group).collect()).with_width(size::RIGHT);
+    let open = Column::new(right.iter().map(group).collect()).with_width(size::RIGHT);
     let icons = ICONS.iter().take(IN_COLUMN).filter(|(panel, ..)| Some(*panel) != without && !right.contains(panel));
     let icons = icons.map(|(panel, ..)| group(panel));
     let icons = Column::new(icons.collect()).with_width(size::RIGHT).with_iconic(true);
     // Columns are named from the edge of the window inwards.
-    let end = Node::dock(DockEdge::End, vec![right, icons]);
+    let end = Node::dock(DockEdge::End, vec![open, icons]);
     let rest = Node::split(Axis::X, SplitSize::FixedSecond(size::RIGHT + COLUMN), Node::tabs(vec![PAGE], 0), end);
     let start = Node::dock(DockEdge::Start, vec![left]);
     Workspace::new(Layout::new(Some(Node::split(Axis::X, SplitSize::FixedFirst(size::LEFT), start, rest)), Vec::new()))

@@ -102,8 +102,9 @@ fn stroke(ui: &mut Ui, paths: &[&Path], whole: bool, set: &dyn Fn(&'static str, 
         if let Some(new) = field("Stroke Width", width).entered(ui, NUMBER) {
             set("path.setStroke", json!({"width": new}));
         }
-        // Empty: the pen is as high as it is wide.
-        if let Some(new) = field("Stroke Height", height).entered(ui, NUMBER) {
+        // Without a height of its own the pen is as high as it is wide.
+        let (height, follows) = if height == Some(None) { (width, matches!(width, Some(Some(_)))) } else { (height, false) };
+        if let Some(new) = field("Stroke Height", height).follows(follows).entered(ui, NUMBER) {
             set("path.setStroke", json!({"height": new}));
         }
     });

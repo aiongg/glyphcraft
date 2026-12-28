@@ -343,7 +343,7 @@ rows = [
   { heading = "A cap component", serves = ["5.3.3"] },
   { label = "Width and height", serves = ["5.3.3"], note = "in percent" },
   { label = "Flip", serves = ["5.3.3"] },
-  { label = "Fit", serves = ["5.3.3"], note = "the width follows the stem" },
+  { label = "Fit to Stem", serves = ["5.3.3"], note = "the width follows the stem" },
   { label = "Place along the stem", serves = ["5.3.3"] },
   { heading = "A brush", serves = ["5.3.4"] },
   { label = "Stretch or repeat", serves = ["5.3.4"], note = "with the number of copies when it repeats" },

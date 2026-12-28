@@ -462,6 +462,17 @@ impl ToolSession {
         Ok((report, handled))
     }
 
+    /// Selects the image of the edited layer and nothing else. One that is locked or hidden stays out.
+    pub fn select_image(&mut self, session: &mut Session) {
+        self.set_selection(session, Selection::new());
+        self.handles.select_image();
+        // Drops it again where the layer shows none.
+        let _ = self.run_tool(session, |_, handles, cx| {
+            handles.sync(cx);
+            Output::handled()
+        });
+    }
+
     /// Replaces the selection by `selection`, keeping only the addresses the edited layer has and shows.
     pub fn set_selection(&mut self, session: &mut Session, mut selection: Selection) -> Report {
         let before = self.seen();
