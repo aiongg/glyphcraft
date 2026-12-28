@@ -472,6 +472,16 @@ impl App {
         }
     }
 
+    /// The key of an open Glyph Info puts the cursor into it; its row in the menu closes it. Gives whether it was that key.
+    pub(crate) fn cursor_by_key(&mut self, row: &str) -> bool {
+        let ours = row == rows::GLYPH_INFO && self.window.shows(dock::GLYPH_INFO);
+        if ours {
+            self.window.put_cursor(dock::GLYPH_INFO);
+            self.ctx.request_repaint();
+        }
+        ours
+    }
+
     fn take_fired(&mut self, fired: Vec<Fired>) {
         for fired in fired {
             if self.kept_apart(&fired) {
@@ -501,10 +511,7 @@ impl App {
             if fired.source == FireSource::Key && rows::OF_FIELDS.contains(&row) && at.is_some_and(|at| self.window.fields.contains(&at)) {
                 continue;
             }
-            // The key of an open Glyph Info puts the cursor into it; its row in the menu closes it.
-            if fired.source == FireSource::Key && row == rows::GLYPH_INFO && self.window.shows(dock::GLYPH_INFO) {
-                self.window.put_cursor(dock::GLYPH_INFO);
-                self.ctx.request_repaint();
+            if fired.source == FireSource::Key && self.cursor_by_key(row) {
                 continue;
             }
             self.act(row, |app| app.run_row(row));

@@ -198,7 +198,8 @@ The blocks are in `crates/widgets/src/blocks`. Look here before drawing somethin
 default leaves the other dialogs as they are:
 
 - `Tabs`: segments side by side, across the width or `fitted` to their words, or with `icons` or `letters` of the font in place of
-  words; those that are `off` are gray. ← and → go through them. With `or_menu` a menu takes
+  words; those that are `off` are gray. In a panel `each` gives the segments a width, `drawn` paints them, and
+  `derived` shows in gray a choice that is the app's own; a click on it makes it the person's. ← and → go through them. With `or_menu` a menu takes
   their place where they don't fit.
 - `PickList`: rows to tick, or to take `one`; `searched`, with `tabs`, headings and a count at the end (`71/77`, ✓). A `Fill` puts
   something `beside` the list, or a `picture` in the place of the names. `head` is the name above what stands beside it.

@@ -333,7 +333,7 @@
 "20.2.2" = { window = "complete" }
 "20.2.3" = { window = "mostly", missing = "Waits for the engine: the angle of a width point and the change before and after it" }
 "20.2.4" = { window = "complete" }
-"20.2.5" = { window = "mostly", missing = "Still called Serif and Stroke End" }
+"20.2.5" = { window = "complete" }
 "20.2.6" = { window = "complete" }
 "20.2.7" = { window = "complete" }
 "21.1.1" = { window = "complete" }

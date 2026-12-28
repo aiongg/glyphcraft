@@ -305,9 +305,9 @@ fn wide(ui: &Ui, words: &str) -> f32 {
     ui.painter().layout_no_wrap(words.to_owned(), FontId::proportional(size::WORDS), Look::of(ui).text).size().x.ceil()
 }
 
-/// The arrow after one's own value.
-fn takes_back(ui: &mut Ui, own: bool) -> bool {
-    own && icon_button(ui, "reset", "Take Back", true)
+/// The arrow after one's own value of `name`; two of them can stand in one row.
+fn takes_back(ui: &mut Ui, name: &str, own: bool) -> bool {
+    own && ui.push_id(name, |ui| icon_button(ui, "reset", "Take Back", true)).inner
 }
 
 /// The room the arrow needs.
@@ -326,7 +326,7 @@ fn script(ui: &mut Ui, here: &Here<'_, '_>) {
         if let Some(new) = menu(ui, "Script", &known, SCRIPTS, width) {
             here.set(SET, json!({"script": new.map(|new| new.to_lowercase())}));
         }
-        if takes_back(ui, known.own) {
+        if takes_back(ui, "script", known.own) {
             here.set(SET, json!({"script": null}));
         }
     });
@@ -350,7 +350,7 @@ fn category(ui: &mut Ui, here: &Here<'_, '_>) {
         if let Some(new) = menu(ui, "Subcategory", &sub, SUB_CATEGORIES, room - first) {
             here.set(SET, json!({"subCategory": new}));
         }
-        if takes_back(ui, own) {
+        if takes_back(ui, "category", own) {
             here.set(SET, json!({"category": null, "subCategory": null}));
         }
     });
@@ -375,7 +375,7 @@ fn case_and_direction(ui: &mut Ui, here: &Here<'_, '_>) {
         if let Some(value) = tabs.show(ui).and_then(|at| CASES.get(at)) {
             here.set("glyph.setCase", json!({"case": value}));
         }
-        if takes_back(ui, case.own) {
+        if takes_back(ui, "case", case.own) {
             here.set("glyph.setCase", json!({"case": null}));
         }
         let rest = each * DIRECTIONS.len() as f32 + 4.0 + if direction.own { size::CONTROL } else { 0.0 };
@@ -384,7 +384,7 @@ fn case_and_direction(ui: &mut Ui, here: &Here<'_, '_>) {
         if let Some(value) = tabs.each(each).derived(!direction.own).show(ui).and_then(|at| DIRECTIONS.get(at)) {
             here.set("glyph.setDirection", json!({"direction": value}));
         }
-        if takes_back(ui, direction.own) {
+        if takes_back(ui, "direction", direction.own) {
             here.set("glyph.setDirection", json!({"direction": null}));
         }
     });
@@ -406,7 +406,8 @@ fn letter(ui: &Ui, at: usize, place: Rect, ink: egui::Color32) {
 fn name(ui: &mut Ui, here: &Here<'_, '_>, icon: &str, label: &str, key: &str, command: &'static str) {
     let known = here.known(key);
     let own = if known.own { known.text.as_str() } else { "" };
-    let gray = if known.text.is_empty() { label } else { known.text.as_str() };
+    // Without a name to sort by, the glyph is sorted by its own.
+    let gray = if known.text.is_empty() { here.names.first().map_or(label, String::as_str) } else { known.text.as_str() };
     let set = |value: Option<&str>| here.set(command, crate::target::with(json!({}), Value::from_iter([(key.to_owned(), json!(value))])));
     row(ui, icon, label, |ui| {
         let width = ui.available_width() - arrow(known.own);
@@ -416,7 +417,7 @@ fn name(ui: &mut Ui, here: &Here<'_, '_>, icon: &str, label: &str, key: &str, co
                 set((!words.is_empty()).then_some(words));
             }
         }
-        if takes_back(ui, known.own) {
+        if takes_back(ui, label, known.own) {
             set(None);
         }
     });

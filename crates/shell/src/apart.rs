@@ -133,6 +133,11 @@ impl App {
     /// Runs a row chosen in the menu bar of a Mac, which stands over all windows.
     pub(crate) fn run_from_bar(&mut self, id: &str) {
         let id = crate::keys::row(id);
+        // The bar doesn't say whether a click or a key chose the row. While a key does, Option and Command are down.
+        let by_key = self.ctx.input(|i| i.modifiers.alt && i.modifiers.command);
+        if by_key && self.cursor_by_key(id) {
+            return;
+        }
         let list = self.window.viewport.filter(|_| self.window.list_has_keys);
         if self.apart().or(list).is_none_or(|at| !self.clip_to(at, id, None)) {
             self.run_row(id);
