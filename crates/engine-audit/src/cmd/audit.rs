@@ -35,6 +35,7 @@ use std::sync::Arc;
 
 use glyphcraft_audit::profile::{self as prof, DocumentSettings};
 use glyphcraft_audit::{self as audit, AuditContext, CHECKS, CheckScope, CheckSpec, Config, CurveType, Finding, FixSpec, Profile, Severity};
+use glyphcraft_geom::curve_faults::MAX_STRAIGHTEN;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Font, Glyph, Layer, Path, Shape};
 use serde_json::{Map, Value, json};
@@ -2506,9 +2507,17 @@ fn calls_for(
         "tidyPaths" => {
             // Curves the almost-straight check reported are straightened as far as it reported.
             let straighten = findings.iter().filter_map(|f| f.data.get("deviation")).fold(0.0, |a: f64, &d| a.max(d));
-            some(paths_of(layer, findings, |_| true), (straighten > 0.0).then(|| ("straighten", json!(straighten + STRAIGHTEN_MARGIN))))
+            some(
+                paths_of(layer, findings, |_| true),
+                (straighten > 0.0).then(|| ("straighten", json!((straighten + STRAIGHTEN_MARGIN).min(MAX_STRAIGHTEN)))),
+            )
         }
-        "addExtremes" | "addInflections" => some(paths_of(layer, findings, |_| true), None),
+        "addExtremes" => {
+            // The distance the check was given, where it is not the one Add Extremes goes by itself.
+            let least = findings.iter().find_map(|f| f.data.get("minSegment"));
+            some(paths_of(layer, findings, |_| true), least.map(|&units| ("minSegment", json!(units))))
+        }
+        "addInflections" => some(paths_of(layer, findings, |_| true), None),
         "removeOverlap" => {
             let mut calls = some(with_nested(layer, paths_of(layer, findings, |_| true)), Some(("keepOpenPaths", json!(true))));
             for params in calls.iter_mut().filter_map(|(_, params)| params.as_object_mut()) {
