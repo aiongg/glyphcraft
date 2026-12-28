@@ -2,8 +2,9 @@
 //! the range of an alternate shape, a component's axis. Nothing changes until **Add** or **Done**, which is one step of Undo.
 
 use egui::{Sense, vec2};
-use glyphcraft_kit::controls::{Face, button, field_row, number, text, words_as};
+use glyphcraft_kit::controls::{Face, button, button_if, field_row, number, text, words_as};
 use glyphcraft_kit::engine::model::{Font, PartProperty};
+use glyphcraft_kit::engine::{BaseSession, Result};
 use glyphcraft_kit::{Cx, Look, Ui, Value, gap, json, size};
 
 use super::Here;
@@ -72,6 +73,14 @@ impl Editor {
         }
     }
 
+    /// Whether there is enough to go on. An alternate shape without any number would replace the letter everywhere.
+    fn is_filled(&self) -> bool {
+        match self {
+            Editor::Alternate { ranges, .. } => ranges.iter().any(|(from, to)| from.is_some() || to.is_some()),
+            _ => true,
+        }
+    }
+
     fn title(&self) -> &'static str {
         match self {
             Editor::Name { .. } => "Name",
@@ -135,7 +144,7 @@ impl Editor {
         }
         let mut done = None;
         ui.horizontal(|ui| {
-            if button(ui, if new { "Add" } else { "Done" }) {
+            if button_if(ui, if new { "Add" } else { "Done" }, self.is_filled()) {
                 done = Some(true);
             }
             if button(ui, "Cancel") {
@@ -168,7 +177,7 @@ impl Editor {
                 let (ranges, master) = (bounds(here.font, &ranges), here.master.to_owned());
                 // The new drawing of the master in hand, its range and the drawings of the other masters are one step.
                 add_and_open(cx, here, move |session| {
-                    session.one_step("Alternate Shape", |session| {
+                    whole(session, "Alternate Shape", |session| {
                         let added = session.execute("layers.addBackupLayer", &json!({"glyphs": [&glyph], "master": master}))?;
                         let layer = added.get("layer").cloned().unwrap_or(Value::Null);
                         let params = json!({"glyph": &glyph, "layer": layer, "ranges": ranges, "allMasters": true});
@@ -183,7 +192,7 @@ impl Editor {
                 let current = here.master.to_owned();
                 // Each master gets the drawing of the other end, which starts as a copy of its own: one step with the axis.
                 add_and_open(cx, here, move |session| {
-                    session.one_step("Add Axis", |session| {
+                    whole(session, "Add Axis", |session| {
                         let name = name.trim();
                         let mut params = json!({"glyph": glyph, "min": min, "max": max});
                         if let Some(params) = params.as_object_mut().filter(|_| !name.is_empty()) {
@@ -212,6 +221,16 @@ impl Editor {
             }
         }
     }
+}
+
+/// Runs `steps`, which need each other's results, as one step of Undo that is made whole or not at all. `Session::one_step`
+/// keeps what was done before a refused command, so they are tried first and taken back.
+fn whole(session: &mut BaseSession, label: &str, steps: impl Fn(&mut BaseSession) -> Result<Value>) -> Result<Value> {
+    let before = session.undo_len();
+    let tried = steps(session);
+    session.withdraw_newest_undo_steps(session.undo_len().saturating_sub(before))?;
+    tried?;
+    session.one_step(label, steps)
 }
 
 /// The name under which the fields of the open letter's drawings are entered.

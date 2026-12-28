@@ -1,7 +1,7 @@
 //! What of the letter doesn't match between the masters, as the rows need it: which shape of which drawing, and the reason in
 //! words.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use glyphcraft_kit::engine::model::{Layer, Shape};
 use glyphcraft_kit::{Cx, Ui, Value, json};
@@ -23,10 +23,22 @@ pub(super) fn reasons(panel: &Layers, ui: &Ui, cx: &Cx<'_>, here: &Here<'_>) -> 
     };
     let glyphs = answer.value.get("glyphs").and_then(Value::as_array);
     let mismatches = glyphs.into_iter().flatten().filter_map(|glyph| glyph.get("mismatches")?.as_array()).flatten();
-    for wrong in mismatches {
-        let of = |key: &str| wrong.get(key).and_then(Value::as_str).and_then(|id| here.layer(id));
-        let (Some(a), Some(b)) = (of("layerA"), of("layerB")) else { continue };
-        for (own, other, counts) in [(a, b, ("a", "b")), (b, a, ("b", "a"))] {
+    let mismatches: Vec<_> = mismatches
+        .filter_map(|wrong| {
+            let of = |key: &str| here.layer(wrong.get(key).and_then(Value::as_str)?);
+            Some((wrong, of("layerA")?, of("layerB")?))
+        })
+        .collect();
+    let others = here.font.masters.len() - 1;
+    for &(wrong, a, b) in &mismatches {
+        // The engine compares each drawing (B) with one of them (A), so A is in every mismatch. It is the wrong one only
+        // when most of the others differ from it, and the only one when all do.
+        let differ = mismatches.iter().filter(|(_, first, _)| first.id == a.id).map(|(_, _, second)| &second.id).collect::<BTreeSet<_>>().len();
+        let (a_wrong, b_wrong) = (differ * 2 > others, others == 1 || differ < others);
+        for (own, other, counts, is_wrong) in [(a, b, ("a", "b"), a_wrong), (b, a, ("b", "a"), b_wrong)] {
+            if !is_wrong {
+                continue;
+            }
             let shape = wrong.get("shape").and_then(Value::as_u64).and_then(|at| usize::try_from(at).ok()).and_then(|at| counted(own, at));
             let words = words(wrong, shape, &title(here, other), counts);
             let key = shape.map_or_else(|| Key::Layer(own.id.clone()), |at| Key::Shape(Place::front(&own.id), at));

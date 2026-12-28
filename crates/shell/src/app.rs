@@ -317,6 +317,11 @@ impl App {
             };
             self.act(&name, |app| app.carry_out_one(ask));
         }
+        // Hiding a shape is no change of the font: nothing else tells the window's copy, or asks for the next frame.
+        if self.desk_now().is_some_and(|desk| desk.hidden != self.session.hidden_shapes) {
+            self.desk();
+            self.ctx.request_repaint();
+        }
     }
 
     fn carry_out_one(&mut self, ask: Ask) {
