@@ -133,13 +133,41 @@ for this computer in a tooltip or a menu.
 
 ## A window or a dialog
 
-The same as a panel, with a number of area 22 or 23. A window with pages registers its own content for the whole window. The
-buttons of a dialog come from the list; `Part::press` gets the label of the one pressed and returns `false` to stay open.
-`Part::ready` says whether a button can be pressed; one that can't is gray, and Return does nothing.
-`Part::room` is the room of a dialog: `Room::Wide(440.0)` makes it as high as its content, for a question or a few fields.
-`Room::Size([width, height])` makes it as high as its content too, but no higher than `height`; it grows when content arrives
-later. A list in it comes from `form::listing`, which says how high all its rows are and scrolls when there are more. A
-`ScrollArea` with `auto_shrink(false)` takes the whole height at once.
+The same as a panel, with a number of area 22 or 23. There are three kinds:
+
+- A **window** (22) has the title bar of the system and no buttons at its foot; it stays open during the work. One with pages
+  registers its own content for the whole window.
+- A **dialog** (23) has the title bar of the system with only the close button, and ends with *Cancel*, Esc or its action.
+- A **question** (23, `kind = "question"` in the list) has no title bar. It hangs in the window it is about and ends with one of
+  its buttons. The button named in `loses` is red and at the left.
+
+A dialog is made in four layers. Each uses only those before it:
+
+| Layer | Where | Does |
+|---|---|---|
+| `Dialog` of craft | craft-libs | the window of the system, focus, Return and Esc |
+| The frame | `crates/shell/src/dialog.rs` | title bar, distances, place and order of the buttons, height |
+| The blocks | `crates/widgets` | everything a dialog draws: forms, lists, pictures of glyphs |
+| The dialog | `crates/dialogs` | what is asked, which blocks, and the engine command |
+
+Nothing but the frame calls craft's `Dialog`. The distances are in `glyphcraft_kit::dialog`: 20 points around, 8 between rows,
+16 between groups and above the buttons. A dialog sets none of them, draws nothing itself and has no color and no size of its
+own. `cargo xtask layers` fails on a file of `crates/dialogs` that does; those that are not built from blocks yet are listed in
+`xtask/src/dialogs.rs`.
+
+What a dialog says about itself, in `Part`:
+
+- `room`: `Room::Wide(440.0)` makes it as high as its content, for a question or a few fields. `Room::Size([width, height])` does
+  too, but no higher than `height`; it grows when content arrives later, and it can be made larger. No dialog gets higher than the
+  screen. A list in it comes from `form::listing`, which says how high all its rows are and scrolls when there are more. A
+  `ScrollArea` with `auto_shrink(false)` takes the whole height at once.
+- `title`, when it isn't the name in the list. For a question it is the question: *23 glyphs use A*.
+- `options`: what applies to the whole action, such as *Add missing glyphs*. It stands at the left in the row of the buttons.
+- `ready` and `label` for a button; one that isn't ready is gray, and Return does nothing.
+- `press` gets the label the button has in the list and returns `false` to stay open.
+
+The buttons come from the list. A dialog that a part opens by itself, such as the one before all shortcuts are replaced, is asked
+for with `cx.dialog` and a `glyphcraft_kit::dialog::Dialog`.
 
 ## A message
 

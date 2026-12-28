@@ -7,11 +7,10 @@ use std::rc::Rc;
 use craft::behavior::GesturePhase;
 use craft::color_ui::ui::{ColorPopover, PickedColor};
 use craft::theme::Srgba;
-use craft::ui::contract::{Bind, ShowContainer as _};
-use craft::ui::dialog::Dialog;
-use craft::ui::sections::{DialogRole, FooterButton};
+use craft::ui::contract::Bind;
 use egui::{Align, Align2, Event, FontId, Key, Layout, ScrollArea, Sense, Ui, pos2, vec2};
 use glyphcraft_kit::controls::{button, button_if, check, icon_button, list_row, search, segments, words, words_in};
+use glyphcraft_kit::dialog::{Button, Dialog, Given, QUESTION};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::menu::{menu_row, menu_words};
 use glyphcraft_kit::{Cx, FilePick, Look, Part, Value, gap, json, key_sets, plain, size};
@@ -405,18 +404,16 @@ impl Settings {
 
     fn ask_to_start(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let Some(set) = self.told.borrow().starting else { return };
-        let buttons = vec![FooterButton::new("Cancel", DialogRole::Cancel), FooterButton::new("Replace", DialogRole::Accept)];
-        let mut open = true;
-        let shown = Dialog::new("Replace Your Shortcuts".to_owned()).opened(Bind::bound(&mut open)).buttons(buttons).show(ui, |ui, _| {
-            ui.set_width(320.0);
+        let buttons = vec![Button::cancel(), Button::action("Replace")];
+        let given = cx.dialog(ui, &Dialog::new("replaceShortcuts", "Replace Your Shortcuts", QUESTION, buttons), |ui| {
             let said = format!("{} replaces the shortcuts you changed. Save them first with Save Set to keep them.", set.name());
             ui.add(egui::Label::new(said).wrap());
         });
-        if shown.picked.is_none() && shown.closed.is_none() {
+        if given == Given::Nothing {
             return;
         }
         self.told.borrow_mut().starting = None;
-        if shown.picked == Some(1) {
+        if given == Given::Button(1) {
             let told = Rc::clone(&self.told);
             cx.work(move |session, _, _| {
                 told.borrow_mut().words = set.put(session);
@@ -450,17 +447,15 @@ impl Settings {
     /// 23.7.6 Shortcut in use.
     fn ask_to_take_over(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let Some(taken) = self.told.borrow().taken.clone() else { return };
-        let buttons = vec![FooterButton::new("Cancel", DialogRole::Cancel), FooterButton::new("Take Over", DialogRole::Accept)];
-        let mut open = true;
-        let shown = Dialog::new("Shortcut in Use".to_owned()).opened(Bind::bound(&mut open)).buttons(buttons).show(ui, |ui, _| {
-            ui.set_width(320.0);
+        let buttons = vec![Button::cancel(), Button::action("Take Over")];
+        let given = cx.dialog(ui, &Dialog::new("shortcutInUse", "Shortcut in Use", QUESTION, buttons), |ui| {
             ui.add(egui::Label::new(format!("{} is the shortcut of {}.", spoken(&taken.shortcut), taken.others)).wrap());
         });
-        if shown.picked.is_none() && shown.closed.is_none() {
+        if given == Given::Nothing {
             return;
         }
         self.told.borrow_mut().taken = None;
-        if shown.picked == Some(1) {
+        if given == Given::Button(1) {
             give(cx, Rc::clone(&self.told), taken.command, taken.params, taken.shortcut, true);
         }
     }

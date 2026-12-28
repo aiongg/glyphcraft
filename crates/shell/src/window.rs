@@ -67,8 +67,6 @@ pub struct Window {
     pub open: Vec<&'static str>,
     /// The window of the system each open one was last drawn in.
     pub viewports: HashMap<&'static str, egui::ViewportId>,
-    /// How high the content of each open dialog has been, and the style it is drawn with.
-    pub grown: HashMap<&'static str, (f32, Arc<egui::Style>)>,
     /// The one of them that is in front of this window: Close closes it.
     pub part_in_front: Option<&'static str>,
     /// The one of them that is being drawn: what it asks for is carried out right after.
@@ -198,7 +196,6 @@ impl Window {
             },
             open: Vec::new(),
             viewports: HashMap::new(),
-            grown: HashMap::new(),
             part_in_front: None,
             at_work: None,
             list_has_keys: false,
@@ -230,7 +227,7 @@ impl Window {
                 let _ = Arc::make_mut(&mut self.workspace).set_visible(panel, !shown, None, false, dock::permissions);
                 self.raised = Some(panel).filter(|_| !shown);
             }
-            Some(Kind::Window | Kind::Dialog) => {
+            Some(Kind::Window | Kind::Dialog | Kind::Question) => {
                 self.open.retain(|open| *open != id);
                 self.open.push(id);
             }
@@ -259,7 +256,6 @@ impl Window {
     pub fn close(&mut self, id: &str) {
         self.open.retain(|open| *open != id);
         self.part_in_front = self.part_in_front.filter(|part| *part != id);
-        self.grown.remove(id);
         self.parts.forget(id);
     }
 }

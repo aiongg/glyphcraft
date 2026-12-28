@@ -1,6 +1,6 @@
 //! 23.2.6 Delete a glyph in use: the glyphs that are built with it, and what becomes of its shape in them.
 
-use egui::{Align2, FontId, Label, RichText, Sense, vec2};
+use egui::{Align2, FontId, Sense, vec2};
 use glyphcraft_kit::controls::words_in;
 use glyphcraft_kit::{Cx, Look, Part, Ui, gap, json, size};
 use glyphcraft_widgets::acting::{other_users, remove, targets};
@@ -47,19 +47,21 @@ impl Delete {
 }
 
 impl Part for Delete {
+    fn title(&mut self, cx: &Cx<'_>) -> Option<String> {
+        self.look(cx);
+        let users = match self.users.len() {
+            1 => "1 glyph uses".to_owned(),
+            count => format!("{count} glyphs use"),
+        };
+        Some(match &*self.names {
+            [name] => format!("{users} {name}"),
+            names => format!("{users} these {} glyphs", names.len()),
+        })
+    }
+
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         self.look(cx);
         let look = Look::of(ui);
-        let used = match self.users.len() {
-            1 => "1 other glyph".to_owned(),
-            count => format!("{count} other glyphs"),
-        };
-        let head = match &*self.names {
-            [name] => format!("{name} is used in {used}:"),
-            names => format!("These {} glyphs are used in {used}:", names.len()),
-        };
-        ui.add(Label::new(RichText::new(head).color(look.text)).wrap());
-        ui.add_space(gap::S);
         let drawn = cx.doc().zip(cx.master());
         let (list, height) = form::listing(ui, ROW, self.users.len());
         list.show_rows(ui, height, self.users.len(), |ui, shown| {

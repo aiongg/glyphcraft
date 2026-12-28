@@ -14,6 +14,7 @@
 //! | `native` | the menu bar of a Mac |
 //! | `rows` | the menu rows the shell carries out itself |
 //! | `surfaces` | windows and dialogs |
+//! | `dialog` | the frame of every dialog and question |
 //! | `windows` | a window for each font, and more of the same one |
 //! | `start`, `recent` | the window without a font, and the fonts opened last |
 //! | `folder` | where all of it is kept from one run to the next |
@@ -32,6 +33,7 @@ mod closing;
 mod commanded;
 mod control;
 mod crash;
+mod dialog;
 mod dock;
 mod faults;
 mod files;

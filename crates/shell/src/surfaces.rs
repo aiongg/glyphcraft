@@ -1,26 +1,25 @@
 //! Windows and dialogs. A window is a window of the system that can stay open beside the work; a dialog asks something and
 //! has its buttons at the foot.
 
-use std::sync::Arc;
+use std::cell::RefCell;
 
 use craft::behavior::edit_history::Step;
-use craft::ui::contract::{Bind, BodyCx, ShowContainer as _};
-use craft::ui::dialog::Dialog;
+use craft::ui::contract::{BodyCx, ShowContainer as _};
 use craft::ui::layout_components::Stack;
 use craft::ui::runtime::commands::{CommandScope, Commands as _};
-use craft::ui::runtime::measure;
 use craft::ui::runtime::overlay::CloseReason;
 use craft::ui::runtime::windows::WindowHost;
-use craft::ui::sections::{DialogRole, FooterButton};
 use craft::ui::shell::{ViewportWindow, ViewportWindowKind};
-use egui::{Id, Key, Modifiers, Rect, ScrollArea, Sense, Ui, UiBuilder, vec2};
+use egui::{Id, Key, Modifiers, ScrollArea, Sense, Ui, vec2};
 use glyphcraft_kit::controls::list_row;
+use glyphcraft_kit::dialog::{Button, Dialog, Role};
 use glyphcraft_kit::list::{self, Entry, Kind, MenuRow, Surface};
 use glyphcraft_kit::{Cx, Look, Room, controls, gap, size, skeleton as skeletons};
 
 use crate::apart;
 use crate::app::{App, Split};
 use crate::closing::Then;
+use crate::dialog;
 use crate::rows::{REDO, UNDO};
 use crate::undo::Steps;
 
@@ -50,7 +49,7 @@ pub fn opened_by(row: &MenuRow) -> Option<&'static Surface> {
     }
     let name = row.label.trim_end_matches('…');
     if row.id.starts_with("window.") {
-        return list::surfaces().iter().find(|surface| surface.kind != Kind::Dialog && surface.name == name);
+        return list::surfaces().iter().find(|surface| !surface.kind.asks() && surface.name == name);
     }
     if name == row.label {
         return None;
@@ -119,8 +118,7 @@ pub fn show(ui: &mut Ui, _: &mut BodyCx<'_>, app: &mut App) {
         app.draw(|part| {
             closed = match surface.kind {
                 Kind::Window => window(ui, surface, part),
-                // By its number: craft counts dialogs, and one that follows another would get the window and the size of that one.
-                Kind::Dialog | Kind::Panel => ui.push_id(surface.id, |ui| dialog(ui, surface, part)).inner,
+                Kind::Dialog | Kind::Question | Kind::Panel => dialog(ui, surface, part),
             };
         });
         app.window.at_work = None;
@@ -154,7 +152,7 @@ impl App {
         };
         for id in windows {
             if self.changing().is_some() && self.turn_to(id) && self.changing() == self.window.font {
-                let dialog = |id: &&'static str| list::surface(id).is_some_and(|surface| surface.kind == Kind::Dialog);
+                let dialog = |id: &&'static str| list::surface(id).is_some_and(|surface| surface.kind.asks());
                 for part in self.window.open.clone().into_iter().filter(dialog) {
                     self.close_part(part);
                 }
@@ -237,93 +235,55 @@ fn window(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
     shown.close_requested.is_some()
 }
 
-/// Makes the window of a dialog higher when what it shows came after it had opened and `needs` more than the height it is
-/// `given`. Asked once for each height in `grown`, because the system can refuse; a window never gets lower by itself.
-fn grow(ui: &Ui, needs: f32, given: f32, grown: &mut f32) {
-    if needs <= *grown + 1.0 {
-        return;
-    }
-    *grown = needs;
-    if needs > given + 1.0 {
-        let window = ui.ctx().content_rect().size();
-        ui.ctx().send_viewport_cmd(egui::ViewportCommand::InnerSize(vec2(window.x, window.y + needs - given)));
-    }
-}
-
+/// `true` when it was closed.
 fn dialog(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
     let Split { window, registry, cx, live, .. } = part;
-    let buttons = surface.entries.first().map(|entry| list::buttons(entry)).unwrap_or_default();
-    let role = |label: &str, strong: bool| match label {
-        "Cancel" => DialogRole::Cancel,
-        "Don’t Save" | "Skip" | "Not Now" | "No" | "Discard" => DialogRole::Alternate,
-        _ if strong => DialogRole::Accept,
-        _ => DialogRole::Other,
+    let entry = surface.entries.first();
+    let loses = entry.and_then(|entry| entry.loses.as_deref());
+    // The label of each button in the list, and the button.
+    let mut buttons = Vec::new();
+    for (label, strong) in entry.map(|entry| list::buttons(entry)).unwrap_or_default() {
+        let role = match label {
+            _ if loses == Some(label) => Role::Loses,
+            _ if strong => Role::Action,
+            "Cancel" => Role::Cancel,
+            _ => Role::Other,
+        };
+        let part = window.parts.of(surface.id, registry);
+        let (words, ready) = part.map_or((None, true), |part| (part.label(label, &cx), part.ready(label, &cx)));
+        let words = words.unwrap_or_else(|| label.to_owned());
+        if !words.is_empty() {
+            buttons.push((label, Button::new(words, role).ready(ready)));
+        }
+    }
+    let (labels, buttons): (Vec<_>, Vec<_>) = buttons.into_iter().unzip();
+    let part = window.parts.of(surface.id, registry);
+    let (room, title) = part.map_or((Room::Size([440.0, 300.0]), None), |part| (part.room(), part.title(&cx)));
+    let asked =
+        Dialog { key: surface.id, title: title.unwrap_or_else(|| surface.name.to_owned()), question: surface.kind == Kind::Question, room, buttons };
+    let shared = RefCell::new(&mut *window);
+    let mut options = |ui: &mut Ui| {
+        if let Ok(mut window) = shared.try_borrow_mut()
+            && let Some(part) = window.parts.of(surface.id, registry)
+        {
+            part.options(ui, &cx);
+        }
     };
-    let mut ready = |label: &str| window.parts.of(surface.id, registry).is_none_or(|part| part.ready(label, &cx));
-    let buttons: Vec<(&str, bool, bool)> = buttons.iter().map(|(label, strong)| (*label, *strong, ready(label))).collect();
-    let mut shown_as =
-        |label: &str| window.parts.of(surface.id, registry).and_then(|part| part.label(label, &cx)).unwrap_or_else(|| label.to_owned());
-    let (buttons, words): (Vec<_>, Vec<String>) =
-        buttons.into_iter().map(|button| (button, shown_as(button.0))).filter(|(_, words)| !words.is_empty()).unzip();
-    let footer = buttons.iter().zip(words);
-    let footer: Vec<FooterButton> =
-        footer.map(|((label, strong, ready), words)| FooterButton::new(words, role(label, *strong)).enabled(*ready)).collect();
-    // Without a state of its own the dialog would remember that it was closed, and not open a second time.
-    let mut open = true;
-    let room = window.parts.of(surface.id, registry).map_or(Room::Size([440.0, 300.0]), |part| part.room());
-    let title = window.parts.of(surface.id, registry).and_then(|part| part.title(&cx)).unwrap_or_else(|| surface.name.to_owned());
-    let shown = Dialog::new(title).opened(Bind::bound(&mut open)).viewport();
-    let shown = match room {
-        Room::Size(_) => shown.resizable(true),
-        Room::Wide(_) => shown.resizable(false),
-    };
-    let opener = ui.ctx().viewport_id();
-    // craft measures again only when it sees a change, which a list that fills its room doesn't show.
-    let needs = window.grown.get(surface.id).map(|(_, style)| Arc::clone(style)).zip(match room {
-        Room::Size(most) => Some(most),
-        Room::Wide(_) => None,
-    });
-    let needs = needs.map(|(style, most)| {
-        let ctx = ui.ctx().clone();
-        measure::run(&ctx, || {
-            let place = Rect::from_min_size(ui.max_rect().min, most.into());
-            let mut inner = ui.new_child(UiBuilder::new().max_rect(place).sizing_pass().invisible().id_salt(("needs", surface.id)));
-            inner.set_style(style);
-            inner.set_width(place.width());
-            window.parts.show(&mut inner, surface.id, registry, &cx);
-            inner.min_rect().height()
-        })
-    });
-    let shown = shown.buttons(footer).close_on_enter(buttons.iter().any(|(_, strong, ready)| *strong && *ready)).show(ui, |ui, body| {
+    let shown = dialog::show(ui, &asked, &mut options, &mut |ui, body| {
+        let Ok(mut window) = shared.try_borrow_mut() else { return };
+        let window = &mut **window;
+        let Some(body) = body else { return window.parts.show(ui, surface.id, registry, &cx) };
         window.viewports.insert(surface.id, ui.ctx().viewport_id());
         if pressed(ui) {
             window.part_in_front = Some(surface.id);
         }
         apart::hand_over(ui, &mut window.clips);
         undo(ui, body, &cx, &window.steps, live);
-        // The window opens as large as what this measures; from then on what stands in it fills the window.
-        let measuring = measure::active(ui.ctx());
-        // craft gives the body a height without an end; the window shows what lies in the clip.
-        let given = ui.available_height().min(ui.clip_rect().bottom() - ui.cursor().top());
-        match room {
-            Room::Size([width, tallest]) if measuring => {
-                ui.set_width(width);
-                ui.set_max_height(tallest);
-            }
-            Room::Size(_) => {}
-            Room::Wide(width) => ui.set_width(width),
-        }
         window.parts.show(ui, surface.id, registry, &cx);
-        if !measuring && ui.ctx().viewport_id() != opener {
-            let grown = window.grown.entry(surface.id).or_insert_with(|| (0.0, Arc::clone(ui.style())));
-            if let Some(needs) = needs {
-                grow(ui, needs, given, &mut grown.0);
-            }
-        }
         apart::keep(ui, &mut window.clips);
         apart::note_field(ui, &mut window.fields);
     });
-    if let Some((label, ..)) = shown.picked.and_then(|at| buttons.get(at)) {
+    if let Some(label) = shown.picked.and_then(|at| labels.get(at)) {
         return window.parts.of(surface.id, registry).is_none_or(|part| part.press(label, &cx));
     }
     let escaped = matches!(shown.closed, Some(CloseReason::Escape));

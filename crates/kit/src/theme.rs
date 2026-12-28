@@ -10,11 +10,13 @@ use craft::ui::contract::{ShowContainer as _, ThemeScope};
 use craft::ui::layout_components::Stack;
 use craft::ui::runtime::env::RootEnv;
 use craft::ui::runtime::measure;
+use craft::ui::sections::DialogFooterLook;
 use craft::ui::style::StyleCx;
 use craft::ui::text::NumberLook;
 
 use egui::{Id, Rect, Ui, UiBuilder};
 
+use crate::dialog;
 use crate::look::{DARK, DARK_HIGH, LIGHT, LIGHT_HIGH, Look, size};
 
 /// The id of the theme.
@@ -81,7 +83,11 @@ fn own() -> Option<Arc<ThemeDef>> {
 /// The sizes craft gives the fixed parts of the window, where they are the app's own.
 fn sizes() -> Arc<AppSizes> {
     static SIZES: LazyLock<Arc<AppSizes>> = LazyLock::new(|| {
-        let mut sizes = serde_json::json!({ "all": { "size.bar.options": size::BAR } });
+        let mut sizes = serde_json::json!({ "all": {
+            "size.bar.options": size::BAR,
+            "space.pad.dialog": dialog::PAD,
+            "size.dialog.least": dialog::LEAST,
+        } });
         // The three buttons of a Mac's window have a fixed middle line: the title bar gets the same one.
         if cfg!(target_os = "macos")
             && let Some(all) = sizes.get_mut("all").and_then(serde_json::Value::as_object_mut)
@@ -148,6 +154,8 @@ pub fn dress(mut root: RootEnv) -> RootEnv {
     root.sizes = sizes();
     // The number and its unit in the face of the words, not the number alone in the one for code.
     root.values.set(NumberLook::Inline);
+    // Cancel, then the action, on every system.
+    root.values.set(DialogFooterLook::End);
     match own() {
         Some(theme) => root.library_theme(theme),
         None => {

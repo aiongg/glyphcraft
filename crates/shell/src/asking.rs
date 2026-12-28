@@ -2,17 +2,17 @@
 //! lose (23.5.6), a file that changed outside. The engine knows the questions (`file.questions`); each answer brings the
 //! parameters to go on with, until none is left. Then the command runs.
 
-use craft::ui::contract::{Bind, ShowContainer as _};
-use craft::ui::dialog::Dialog;
-use craft::ui::sections::{DialogRole, FooterButton};
 use egui::{RichText, ScrollArea, Ui};
+use glyphcraft_kit::dialog::{Button, Dialog, Given, QUESTION, Role};
 use glyphcraft_kit::engine::io::SaveFormat;
 use glyphcraft_kit::{Look, Value, controls, gap, json, size};
 
 use crate::app::App;
+use crate::dialog::given;
 use crate::files::Whose;
 
-const WIDTH: f32 = 420.0;
+/// The width of a dialog with a list or a few sentences.
+pub(crate) const WIDTH: f32 = 420.0;
 const TALLEST: f32 = 320.0;
 const OURS: &str = "Save in Our Format";
 const SHAPES: &str = "Draw as Shapes";
@@ -47,31 +47,33 @@ impl Asking {
         answer.get("params").filter(|params| !params.is_null()).cloned()
     }
 
-    fn title(&self) -> &'static str {
+    fn dialog(&self, buttons: Vec<Button>) -> Dialog {
+        let name = text(&self.question, "title");
         match self.kind() {
-            "collection" => "Which Font to Open",
-            "losses" => "What Would Be Lost",
-            "changedOnDisk" => "File Changed Outside",
-            "newerVersion" => "File of a Newer Version",
-            _ => "Feature Files",
+            "collection" => Dialog::new("collection", "Which Font to Open", WIDTH, buttons),
+            "losses" => Dialog::question("losses", format!("This format can’t keep everything in “{name}”"), WIDTH, buttons),
+            "changedOnDisk" => Dialog::question("changedOnDisk", format!("“{name}” has changed on disk"), QUESTION, buttons),
+            "newerVersion" => Dialog::new("newerVersion", "File of a Newer Version", WIDTH, buttons),
+            _ => Dialog::new("featureFiles", "Feature Files", WIDTH, buttons),
         }
     }
 
-    /// The buttons: what each says, its place, and the answer it gives.
-    fn buttons(&self) -> Vec<(String, DialogRole, String)> {
-        let own = |label: &str, role, id: &str| (label.to_owned(), role, id.to_owned());
+    /// The buttons, each with the answer it gives.
+    fn buttons(&self) -> Vec<(Button, String)> {
+        let own = |label: &str, role, id: &str| (Button::new(label, role), id.to_owned());
         match self.kind() {
-            "collection" => vec![own("Cancel", DialogRole::Cancel, "cancel"), own("Open", DialogRole::Accept, "open")],
-            "losses" => vec![
-                own("Save Anyway", DialogRole::Other, "proceed"),
-                own("Cancel", DialogRole::Cancel, "cancel"),
-                own(OURS, DialogRole::Accept, "ours"),
-            ],
-            _ => {
+            "collection" => vec![own("Cancel", Role::Cancel, "cancel"), own("Open", Role::Action, "open")],
+            "losses" => {
+                vec![own("Save Anyway", Role::Loses, "proceed"), own("Cancel", Role::Cancel, "cancel"), own(OURS, Role::Action, "ours")]
+            }
+            kind => {
+                let on_disk = kind == "changedOnDisk";
                 let role = |id: &str, at: usize| match id {
-                    "cancel" => DialogRole::Cancel,
-                    _ if at == 0 => DialogRole::Accept,
-                    _ => DialogRole::Other,
+                    "cancel" if on_disk => Role::Action,
+                    "cancel" => Role::Cancel,
+                    _ if on_disk => Role::Loses,
+                    _ if at == 0 => Role::Action,
+                    _ => Role::Other,
                 };
                 let answers = list(&self.question, "answers").iter().enumerate();
                 answers.map(|(at, answer)| own(text(answer, "label"), role(text(answer, "id"), at), text(answer, "id"))).collect()
@@ -96,7 +98,6 @@ impl Asking {
                 }
             }
             "losses" => {
-                paragraph(ui, &format!("This format can’t keep everything in “{name}”:"));
                 for loss in list(&self.question, "losses") {
                     paragraph(ui, &format!("•  {}", lost(loss)));
                 }
@@ -106,9 +107,7 @@ impl Asking {
                     self.shapes = on;
                 }
             }
-            "changedOnDisk" => {
-                paragraph(ui, &format!("Another app changed the file of “{name}” since it was opened. Saving replaces those changes."))
-            }
+            "changedOnDisk" => paragraph(ui, "Another app changed the file since it was opened. Saving replaces those changes."),
             "newerVersion" => {
                 paragraph(ui, &format!("“{name}” comes from a newer version of GlyphCraft. This version can’t save these parts of it:"));
                 for key in list(&self.question, "keys").iter().filter_map(Value::as_str) {
@@ -212,12 +211,12 @@ pub fn show(ui: &mut Ui, app: &mut App) {
         return;
     }
     let mut asking = app.asking.remove(0);
-    let buttons = asking.buttons();
-    let footer: Vec<FooterButton> = buttons.iter().map(|(label, role, _)| FooterButton::new(label.clone(), *role)).collect();
-    let given = dialog(ui, asking.title(), footer, |ui| asking.show(ui));
+    let (buttons, ids): (Vec<_>, Vec<_>) = asking.buttons().into_iter().unzip();
+    let asked = asking.dialog(buttons);
+    let given = dialog(ui, &asked, |ui| asking.show(ui));
     match given {
         Given::Button(at) => {
-            if let Some((_, _, id)) = buttons.get(at) {
+            if let Some(id) = ids.get(at) {
                 app.answered(&asking, id);
             }
         }
@@ -226,25 +225,9 @@ pub fn show(ui: &mut Ui, app: &mut App) {
     }
 }
 
-/// What a person did with a question in this frame.
-pub(crate) enum Given {
-    Nothing,
-    /// Pressed the button with this place among those given.
-    Button(usize),
-    Closed,
-}
-
-/// Asks something in a dialog of the usual width.
-pub(crate) fn dialog(ui: &mut Ui, title: &str, buttons: Vec<FooterButton>, mut body: impl FnMut(&mut Ui)) -> Given {
-    // Without a state of its own the dialog would remember that it was closed, and the next question would not show.
-    let mut open = true;
-    let shown = Dialog::new(title.to_owned()).opened(Bind::bound(&mut open)).buttons(buttons).show(ui, |ui, _| {
-        ui.set_width(WIDTH);
+/// Shows a dialog or a question whose content scrolls when there is much of it.
+pub(crate) fn dialog(ui: &mut Ui, asked: &Dialog, mut body: impl FnMut(&mut Ui)) -> Given {
+    given(ui, asked, &mut |ui| {
         ScrollArea::vertical().max_height(TALLEST).auto_shrink([false, true]).show(ui, &mut body);
-    });
-    match shown.picked {
-        Some(at) => Given::Button(at),
-        None if shown.closed.is_some() => Given::Closed,
-        None => Given::Nothing,
-    }
+    })
 }
