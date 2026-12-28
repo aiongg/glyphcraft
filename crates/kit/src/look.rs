@@ -368,4 +368,16 @@ pub mod size {
     /// The corners of a control, of what is drawn here (a chosen row, a tab), and of menus.
     pub const RADIUS: f32 = 6.0;
     pub const RADIUS_MENU: f32 = 8.0;
+    /// A list to pick from in a dialog: its height, its width with something beside it, and the width of that.
+    pub const LISTED: f32 = 340.0;
+    pub const PICKED: f32 = 372.0;
+    pub const BESIDE: f32 = 268.0;
+    /// A row of such a list that shows a word of a font in place of a name.
+    pub const TALL: f32 = 36.0;
+    /// The name above what stands beside a list.
+    pub const TITLE: f32 = 14.0;
+    /// Letters side by side: small ones to read through, and large ones, each in a cell of its own.
+    pub const LETTER: f32 = 17.0;
+    pub const LETTER_LARGE: f32 = 26.0;
+    pub const LETTER_CELL: f32 = 36.0;
 }

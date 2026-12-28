@@ -707,6 +707,7 @@ serves = ["10.1.5", "10.2.3"]
 rows = [
   { heading = "Glyph set", serves = ["10.1.5"] },
   { label = "Missing Glyphs…", serves = ["10.1.5"] },
+  { label = "Remove", serves = ["10.1.5"], note = "from the sidebar only; gray for a script the font has glyphs of" },
   { heading = "Filter or folder", serves = ["10.2.3", "10.2.4"] },
   { label = "Edit…", serves = ["10.2.3", "10.2.4"] },
   { label = "Delete", key = "⌫", serves = ["10.2.3"] },

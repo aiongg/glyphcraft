@@ -358,7 +358,7 @@
 "21.2.12" = { window = "complete" }
 "21.2.13" = { window = "complete" }
 "21.2.14" = { window = "complete" }
-"21.2.15" = { window = "complete" }
+"21.2.15" = { window = "mostly", missing = "Remove is not yet tried in the app" }
 "21.2.16" = { window = "mostly", missing = "Use As, Turn into Version, Calculate Again and the menus of corner, cap and segment components were not tried" }
 "21.2.17" = { window = "complete" }
 "21.2.18" = { window = "mostly", missing = "Larger: several problems cannot be chosen at once" }
@@ -393,7 +393,7 @@
 "23.1.6" = { window = "mostly", missing = "A group of rules and several selected guides not tried" }
 "23.2.1" = { window = "mostly", missing = "From a tab, new glyphs don't appear in the line" }
 "23.2.2" = { window = "complete" }
-"23.2.3" = { window = "complete" }
+"23.2.3" = { window = "partial", missing = "Written, not yet tried in the app" }
 "23.2.4" = { window = "complete" }
 "23.2.5" = { window = "complete" }
 "23.2.6" = { window = "complete" }
@@ -425,7 +425,7 @@
 "23.4.7" = { window = "complete" }
 "23.4.8" = { window = "complete" }
 "23.4.9" = { window = "none" }
-"23.5.1" = { window = "complete" }
+"23.5.1" = { window = "partial", missing = "Written, not yet tried in the app" }
 "23.5.2" = { window = "complete" }
 "23.5.3" = { window = "complete" }
 "23.5.4" = { window = "complete" }

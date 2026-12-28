@@ -8,9 +8,9 @@ use egui::{Align2, Rect, ScrollArea, Sense, pos2, vec2};
 use glyphcraft_kit::controls::{icon_button, keys_free, list_row, search, words, words_in};
 use glyphcraft_kit::engine::cmd::font_view::{FONT_FILTERS, filter_named};
 use glyphcraft_kit::menu::{context_menu, menu_button, menu_check, menu_row};
-use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, icons, json, size};
+use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, icons, json, plain, size};
 use glyphcraft_widgets::Asked;
-use glyphcraft_widgets::asked::{Answer, COMPARED};
+use glyphcraft_widgets::asked::{Answer, COMPARED, settings_changed};
 
 use crate::filing::Filing;
 use crate::{other_filters, own_filters, parts};
@@ -26,6 +26,8 @@ struct Item {
     count: u64,
     /// How many glyphs of a fixed set the font has, and how many the set holds.
     have: Option<(u64, u64)>,
+    /// It can be taken off the sidebar.
+    removable: bool,
     children: Vec<Item>,
 }
 
@@ -42,6 +44,7 @@ fn item(value: &Value) -> Option<Item> {
         kind: value.get("kind")?.as_str()?.to_owned(),
         count: number("count").unwrap_or(0),
         have: number("present").zip(number("expected")),
+        removable: value.get("removable").and_then(Value::as_bool).unwrap_or(false),
         children: value.get("children").map(items).unwrap_or_default(),
     })
 }
@@ -255,7 +258,7 @@ impl Sidebar {
                 self.in_hand = is_own_filter(&item.path).then(|| item.path.clone());
             }
         }
-        if matches!(item.kind.as_str(), "script" | "language" | "set" | "block" | "list" | "smart" | "folder") {
+        if matches!(item.kind.as_str(), "script" | "language" | "country" | "set" | "block" | "list" | "smart" | "folder") {
             if matches!(item.kind.as_str(), "list" | "smart" | "folder") && is_own_filter(&item.path) {
                 self.filing.row(rect, &response, &item.path, item.kind == "folder");
             }
@@ -394,10 +397,13 @@ fn pick_alone(cx: &Cx<'_>, path: &str) {
 /// The menu of a row. Its dialogs work on the entry that is selected, which the right click made this one.
 fn entry_menu(ui: &mut Ui, cx: &Cx<'_>, item: &Item, asked: &Asked) {
     match item.kind.as_str() {
-        "script" | "language" | "set" | "block" => {
+        "script" | "language" | "country" | "set" | "block" => {
             if menu_row(ui, "Missing Glyphs…", item.have.is_some()) {
                 pick_alone(cx, &item.path);
                 cx.open("23.2.4");
+            }
+            if menu_row(ui, "Remove", item.removable) {
+                take_off(cx, &item.path);
             }
         }
         kind => {
@@ -413,6 +419,21 @@ fn entry_menu(ui: &mut Ui, cx: &Cx<'_>, item: &Item, asked: &Asked) {
             other_filters::show(ui, cx, asked);
         }
     }
+}
+
+/// Takes a glyph set off the sidebar. The glyphs stay.
+fn take_off(cx: &Cx<'_>, path: &str) {
+    let Some(id) = path.strip_prefix("languages/").map(str::to_owned) else { return };
+    let (path, under) = (path.to_owned(), format!("{path}/"));
+    cx.work(move |session, _, stand| {
+        if let Err(e) = session.execute("fontView.setVisibleScripts", &json!({ "hide": [id] })) {
+            return Some(plain(&e));
+        }
+        settings_changed();
+        // What no longer stands there can't be taken out of the view there.
+        stand.overview.entries.retain(|own| *own != path && !own.starts_with(&under));
+        None
+    });
 }
 
 /// Deletes a filter or folder. The glyphs stay.

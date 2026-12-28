@@ -155,6 +155,19 @@ Nothing but the frame calls craft's `Dialog`. The distances are in `glyphcraft_k
 own. `cargo layers` fails on a file of `crates/dialogs` that does; those that are not built from blocks yet are listed in
 `xtask/features/src/dialogs.rs`.
 
+The blocks are in `crates/widgets/src/blocks`. Look here before drawing something; a need that is new becomes an option whose
+default leaves the other dialogs as they are:
+
+- `Tabs`: segments side by side, across the width or `fitted` to their words. ← and → go through them.
+- `PickList`: rows to tick, or to take `one`; `searched`, with `tabs`, headings and a count at the end (`71/77`, ✓). A `Fill` puts
+  something `beside` the list, or a `picture` in the place of the names. `head` is the name above what stands beside it.
+- `GlyphStrip`: letters side by side, black in the font, gray missing. `show` has small ones that scroll in the room there is,
+  `show_large` three lines of the font's own drawings. Only those that are seen are drawn.
+- `GlyphState`: a letter in a box for *From components*, a dashed box for *Empty*, ✓ for *In the font*; `count` with a number.
+
+A block that takes the arrows itself has the focus of egui, and craft gives such a one Return and Esc too. It calls
+`glyphcraft_kit::dialog::pass_on`, and the frame does what the dialog does with these keys.
+
 What a dialog says about itself, in `Part`:
 
 - `room`: `Room::Wide(440.0)` makes it as high as its content, for a question or a few fields. `Room::Size([width, height])` does

@@ -13,6 +13,7 @@ pub mod paste;
 pub mod rename;
 pub mod replace;
 pub mod same_change;
+pub mod sets;
 
 use glyphcraft_kit::engine::model::glyphdata::{NameProblem, validate};
 use glyphcraft_kit::engine::model::{Font, MAX_NAME_LEN};

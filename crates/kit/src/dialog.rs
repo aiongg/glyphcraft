@@ -1,8 +1,9 @@
 //! What a dialog is asked for with, and the distances every dialog has. The shell draws them all in one frame: a part of the
 //! list (`docs/window.md`) without asking, a dialog that a part opens by itself through [`Cx::dialog`](crate::Cx::dialog).
 
-use egui::Ui;
+use egui::{Context, Id, Key, Ui};
 
+use crate::controls::{field_escape, fresh};
 use crate::part::Room;
 
 /// The space on all sides.
@@ -91,3 +92,28 @@ pub enum Given {
 
 /// Shows a dialog for one frame. The shell gives it to every part, because the parts don't know the shell.
 pub type Show = fn(&mut Ui, &Dialog, &mut dyn FnMut(&mut Ui)) -> Given;
+
+fn passed() -> Id {
+    Id::unique("keys passed on to the dialog")
+}
+
+/// Leaves Return and Esc to the dialog. A block that has the keys itself, such as a list one goes through with the arrows, calls
+/// it in each frame in which it has them: craft gives both keys to what has the focus of egui, and to nobody else.
+pub fn pass_on(ui: &Ui) {
+    if !fresh(ui) {
+        return;
+    }
+    let key = if field_escape(ui) {
+        Key::Escape
+    } else if ui.input(|input| input.key_pressed(Key::Enter) && input.modifiers.is_none()) {
+        Key::Enter
+    } else {
+        return;
+    };
+    ui.data_mut(|data| data.insert_temp(passed(), Some(key)));
+}
+
+/// The key a block passed on since the last call. The frame of the dialogs answers it.
+pub fn passed_on(ctx: &Context) -> Option<Key> {
+    ctx.data_mut(|data| data.remove_temp::<Option<Key>>(passed())).flatten()
+}

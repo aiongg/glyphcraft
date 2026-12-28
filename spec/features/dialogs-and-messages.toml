@@ -140,16 +140,20 @@ details = [
 [[group.f]]
 id = "23.2.3"
 name = "Add Glyph Sets"
-what = "Which scripts, languages and character sets stand in the sidebar."
+what = "Languages, countries, scripts and character sets for the sidebar, and the glyphs the font lacks for them."
 how = "Glyphs › sidebar › *Glyph Sets › +*"
 when = "v1"
 ref = "Glyphs"
 serves = ["10.1.5"]
-buttons = "*Cancel*, **Done**"
+buttons = "*Cancel*, **Add**"
 rows = [
-  { label = "Search", serves = ["10.1.5"] },
-  { label = "Languages and scripts", serves = ["10.1.5"], note = "to tick" },
-  { label = "Character sets by region", serves = ["10.1.5"], note = "in the same list, each with its number of characters" },
+  { label = "Search", serves = ["10.1.5"], note = "through all four tabs, own names too" },
+  { label = "Languages", serves = ["10.1.5"], note = "a tab; each with how many of its characters the font has, ✓ for all" },
+  { label = "Countries", serves = ["10.1.5"], note = "a tab, by continent" },
+  { label = "Scripts", serves = ["10.1.5"], note = "a tab" },
+  { label = "Character Sets", serves = ["10.1.5"], note = "a tab, by script" },
+  { label = "Letters", serves = ["10.1.5"], note = "of the row in hand: black in the font, gray missing" },
+  { label = "Add missing glyphs", serves = ["10.1.5", "5.1.1"], note = "with how many are built from components and how many come in empty" },
 ]
 
 [[group.f]]
@@ -604,10 +608,12 @@ ref = "Glyphs"
 serves = ["14.1.1"]
 buttons = "*Cancel*, **Create**"
 rows = [
-  { label = "Search", serves = ["14.1.1"] },
-  { label = "Languages", serves = ["14.1.1"], note = "to tick; the last choice is ticked again" },
-  { label = "Character sets by region", serves = ["14.1.1"], note = "in the same list" },
-  { label = "Number of glyphs", serves = ["14.1.1"] },
+  { label = "Search", serves = ["14.1.1"], note = "through all four tabs, own names too" },
+  { label = "Languages", serves = ["14.1.1"], note = "a tab; the last choice is ticked again" },
+  { label = "Countries", serves = ["14.1.1"], note = "a tab, by continent" },
+  { label = "Scripts", serves = ["14.1.1"], note = "a tab" },
+  { label = "Character Sets", serves = ["14.1.1"], note = "a tab, by script" },
+  { label = "Letters", serves = ["14.1.1"], note = "of the row in hand" },
 ]
 
 [[group.f]]
