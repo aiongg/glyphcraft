@@ -22,12 +22,13 @@ use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
-use glyphcraft_compile::automatic::{AutomaticCode, origin, written_anew_at};
+use glyphcraft_compile::automatic::{AutomaticCode, written_anew_at};
 use glyphcraft_fea::{CompileRequest, Diagnostic, FeaVariations, GlyphOrder, MAX_DIAGNOSTICS, Severity};
 use glyphcraft_features::params::apply_instance_params;
 use glyphcraft_features::var_info::{StaticLocation, VariableFeatures};
 use glyphcraft_features::{EntryDiagnostic, EntryKind, EntryRange, EntryRef, FeatureError, Target, TargetValues, assemble, stored_place};
 use glyphcraft_fontinfo::target as lists;
+use glyphcraft_model::axes::origin;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Features, Font, Params as FontParams};
 

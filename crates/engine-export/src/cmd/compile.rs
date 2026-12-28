@@ -962,7 +962,7 @@ fn export_variable(s: &mut Session, p: &Value) -> Result<Value> {
 /// `None` where the font does not give the names.
 fn unbuilt_files(font: &Font, job: &Job, req: &Request, source: &str) -> Option<Vec<Value>> {
     let Target::Instance(index) = job.target else { return None };
-    let origin = glyphcraft_model::axes::origin(font).or(font.masters.first())?.location.clone();
+    let origin = glyphcraft_model::axes::origin(font)?.location.clone();
     let mut font = font.clone();
     Arc::make_mut(&mut font.instances).get_mut(index)?.location = origin;
     let font = &font;

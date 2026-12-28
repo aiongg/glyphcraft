@@ -399,7 +399,7 @@ fn mark_attachment_equals_both_references() {
             continue;
         }
         let glyphs = matches!(source.extension().and_then(|e| e.to_str()), Some("glyphs" | "glyphspackage"));
-        let compiled = if glyphs { glyphcraft_model::axes::origin(&font) } else { font.default_master().ok() };
+        let compiled = if glyphs { glyphcraft_model::axes::reference_origin(&font) } else { font.default_master().ok() };
         let Some((master, master_name)) = compiled.map(|m| (m.id.clone(), m.name.clone())) else { continue };
         let options = Options { timestamp: glyphcraft_oracle::DEFAULT_TIMESTAMP, ..Default::default() };
         let ours = match compile(&font, &glyphcraft_model::Target::Master(master.clone()), glyphcraft_compile::Flavour::TrueType, &options) {

@@ -90,7 +90,7 @@ fn add_instance(font: &mut Font, p: &Params<'_>, location: &[([u8; 4], f64)]) ->
     if font.axes.is_empty() {
         return Err(p.bad("the source has no axes: leave `location` out"));
     }
-    let default = axes::origin(font).or_else(|| font.masters.first()).map(|m| m.location.clone()).unwrap_or_default();
+    let default = axes::origin(font).map(|m| m.location.clone()).unwrap_or_default();
     let mut design: Vec<f64> = (0..font.axes.len()).map(|i| default.design(&font.axes, i)).collect();
     let mut parts = Vec::with_capacity(location.len());
     for (tag, value) in location {

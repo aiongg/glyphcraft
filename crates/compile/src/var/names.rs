@@ -422,14 +422,17 @@ pub fn variable_names(font: &Font, setting: Option<usize>) -> Result<VariableNam
     Ok(VariableNames { family, style, postscript_name, postscript_prefix, file_stem, warnings })
 }
 
-/// The variable font's origin master; the first master when the designspace cannot be built (the
+/// The variable font's origin master; the font's default master when the designspace cannot be built (the
 /// compile reports that error itself).
 fn origin_master(font: &Font, setting: Option<usize>) -> Option<&Master> {
     let designspace = match setting {
         Some(s) => Designspace::for_setting(font, s),
         None => Designspace::new(font),
     };
-    designspace.ok().and_then(|d| d.origin().and_then(|o| font.masters.iter().find(|m| m.id == o.id))).or_else(|| font.masters.first())
+    designspace
+        .ok()
+        .and_then(|d| d.origin().and_then(|o| font.masters.iter().find(|m| m.id == o.id)))
+        .or_else(|| glyphcraft_model::axes::origin(font))
 }
 
 /// The keys of an instance's properties and parameters that `fvar` reads.

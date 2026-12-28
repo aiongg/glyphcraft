@@ -245,14 +245,16 @@ pub fn broken(next: &Font, before: &Font, renames: &[Renamed], lock: Lock) -> Op
         let was = was.glyph(&g.name).filter(|was| was.info.locked)?;
         let followed = with_renamed_references(was, &names);
         let drawn = followed.as_ref().unwrap_or(was);
-        let redrawn = drawn.info.metrics_keys != g.info.metrics_keys || (drawn.layers != g.layers && !held_in_place(before, was, next, g));
+        let redrawn =
+            drawn.info.metrics_keys != g.info.metrics_keys || (drawn.layers != g.layers && !held_in_place((before, was), &drawn.layers, (next, g)));
         (redrawn || (lock == Lock::Stays && !g.info.locked)).then(|| was.name.clone())
     })
 }
 
 /// Whether `now`, a glyph of `next`, differs from `was`, the same one in `before`, only in where its components stand, and
 /// every layer still has the outline it had: `keepComposites` moves a component back by as much as the glyph it shows moved.
-fn held_in_place(before: &Font, was: &Glyph, next: &Font, now: &Glyph) -> bool {
+/// `followed` are the layers of `was` with the names that the glyphs they show have now.
+fn held_in_place((before, was): (&Font, &Glyph), followed: &[Layer], (next, now): (&Font, &Glyph)) -> bool {
     let at_origin = |layer: &Layer| {
         let mut layer = layer.clone();
         for shape in &mut layer.shapes {
@@ -266,9 +268,9 @@ fn held_in_place(before: &Font, was: &Glyph, next: &Font, now: &Glyph) -> bool {
         layer
     };
     was.layers.len() == now.layers.len()
-        && was.layers.iter().zip(&now.layers).all(|(old, new)| {
-            old == new
-                || (at_origin(old) == at_origin(new)
+        && was.layers.iter().zip(followed).zip(&now.layers).all(|((old, followed), new)| {
+            followed == new
+                || (at_origin(followed) == at_origin(new)
                     && before.layer_outline_of(was, old).ok().zip(next.layer_outline_of(now, new).ok()).is_some_and(|(a, b)| same_outline(&a, &b)))
         })
 }

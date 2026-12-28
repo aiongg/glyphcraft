@@ -4236,8 +4236,8 @@ mod tests {
         assert_eq!(write(&font).unwrap().document, doc);
     }
 
-    /// A font without a `Variable Font Origin` parameter whose default source is not its first master
-    /// comes back with one, which the loss report says.
+    /// A font without a `Variable Font Origin` parameter comes back with one where other compilers would take another
+    /// master than its default source by the names, which the loss report says.
     #[test]
     fn a_default_master_the_reader_names_is_reported() {
         let font = |names: [&str; 2]| {
@@ -4261,7 +4261,7 @@ mod tests {
             let out = write(&f).unwrap();
             let back = read(&out.document, &out.ufos).unwrap();
             assert_eq!(back.info.params.get(ORIGIN).is_some(), named, "{names:?}: {}", out.document);
-            assert_eq!(info_losses(&f).contains(&line(names[1])), named, "{names:?}: {:?}", info_losses(&f));
+            assert_eq!(info_losses(&f).contains(&line(names[0])), named, "{names:?}: {:?}", info_losses(&f));
             assert!(!info_losses(&back).iter().any(|l| l.contains(ORIGIN)), "{names:?}: it comes back from then on");
         }
     }

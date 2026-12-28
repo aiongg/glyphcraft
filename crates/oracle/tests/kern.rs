@@ -168,7 +168,7 @@ fn generated_kerning_equals_both_references() {
         // fontc builds a `.glyphs` source with several masters as a variable font, whose default
         // is the origin master; fontmake's file of that master is compared too.
         let glyphs = matches!(source.extension().and_then(|e| e.to_str()), Some("glyphs" | "glyphspackage"));
-        let compiled = if glyphs { glyphcraft_model::axes::origin(&font) } else { font.default_master().ok() };
+        let compiled = if glyphs { glyphcraft_model::axes::reference_origin(&font) } else { font.default_master().ok() };
         let Some((master, master_name)) = compiled.map(|m| (m.id.clone(), m.name.clone())) else { continue };
         let index = KernIndex::new(&font);
         let pairs = covered(&font, &index, &master);
@@ -338,7 +338,7 @@ fn index_lookup_equals_both_references() {
             continue;
         };
         let glyphs = matches!(source.extension().and_then(|e| e.to_str()), Some("glyphs" | "glyphspackage"));
-        let compiled = if glyphs { glyphcraft_model::axes::origin(&font) } else { font.default_master().ok() };
+        let compiled = if glyphs { glyphcraft_model::axes::reference_origin(&font) } else { font.default_master().ok() };
         let Some((master, master_name)) = compiled.map(|m| (m.id.clone(), m.name.clone())) else { continue };
         let index = KernIndex::new(&font);
         let pairs = covered_by_direction(&font, &index, &master);
