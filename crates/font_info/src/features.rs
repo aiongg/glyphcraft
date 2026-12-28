@@ -4,8 +4,9 @@ use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
 
-use egui::{FontId, Id, Rect, ScrollArea, Sense, Ui, pos2, vec2};
+use egui::{FontId, Rect, ScrollArea, Sense, Ui, pos2, vec2};
 use glyphcraft_kit::controls::{button, check, fresh, icon_button, icon_toggle, keys_free, list_row, rename_field, words, words_in};
+use glyphcraft_kit::dialog::QUESTION;
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::features::EntryKind;
 use glyphcraft_kit::engine::features::auto::is_generated;
@@ -13,7 +14,9 @@ use glyphcraft_kit::engine::features::registry;
 use glyphcraft_kit::engine::language_name;
 use glyphcraft_kit::engine::model::{Features as Entries, Font, Snippet};
 use glyphcraft_kit::menu::{context_menu, menu_button, menu_line, menu_row};
+use glyphcraft_kit::state::Question;
 use glyphcraft_kit::{Cx, Look, Part, Room, Value, gap, icons, json, size};
+use glyphcraft_widgets::blocks::CodeText;
 use glyphcraft_widgets::code_place::CodePlace;
 use glyphcraft_widgets::fields::{Cursor, Line};
 use glyphcraft_widgets::finder::{Choice, Finder};
@@ -29,6 +32,7 @@ use crate::sheet::{Hand, side_by_side};
 use crate::sift::Sift;
 use crate::take_in::{TakeIn, export};
 
+const AUTOMATIC: &str = "font.features.setAutomatic";
 const ROW: f32 = 26.0;
 /// The room of a feature's tag in its row, before its name.
 const TAG: f32 = 40.0;
@@ -236,7 +240,7 @@ impl Features {
         }
         self.chosen = self.chosen.as_ref().and_then(|key| key.now(all)).or_else(|| Key::all(all).next());
         self.also.retain(|key| key.entry(all).is_some());
-        self.take_in.show(ui, cx);
+        self.take_in.show(cx);
         self.keys(ui, cx, hand);
         // The last check stands until the next is there, and nothing is checked while someone types.
         let fresh = if self.code.is_typing() { None } else { self.checked.get(ui, cx, "", look_through) };
@@ -437,7 +441,7 @@ impl Features {
                     };
                     sign.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, entry.automatic, format!("Generate {}", entry.name)));
                     if sign.on_hover_text(tip).clicked() {
-                        self.set_automatic(ui, cx, hand, &key, entry, !entry.automatic);
+                        self.set_automatic(cx, hand, &key, entry, !entry.automatic);
                     }
                 }
                 right -= size::ICON + gap::XS;
@@ -541,13 +545,12 @@ impl Features {
     }
 
     /// Lets the app write an entry, or gives it to the person. Code that would go is asked about.
-    fn set_automatic(&mut self, ui: &Ui, cx: &Cx<'_>, hand: &Hand, key: &Key, entry: &Snippet, automatic: bool) {
+    fn set_automatic(&mut self, cx: &Cx<'_>, hand: &Hand, key: &Key, entry: &Snippet, automatic: bool) {
         if automatic && !entry.code.trim().is_empty() {
             self.code.save(cx, hand);
-            ui.data_mut(|data| data.insert_temp(asked_about(), key.clone()));
-            cx.open("23.4.7");
+            ask(cx, Question { command: AUTOMATIC, params: key.json(), names: Vec::new() }, "23.4.7");
         } else {
-            self.run(cx, hand, "font.features.setAutomatic", key.with(&[("automatic", json!(automatic))]));
+            self.run(cx, hand, AUTOMATIC, key.with(&[("automatic", json!(automatic))]));
         }
     }
 
@@ -626,7 +629,7 @@ impl Features {
             if entry.automatic || is_generated(key.kind.engine(), &key.name) {
                 ui.add_space(gap::M);
                 if let Some(on) = check(ui, "Generate Automatically", entry.automatic) {
-                    self.set_automatic(ui, cx, hand, key, entry, on);
+                    self.set_automatic(cx, hand, key, entry, on);
                 }
             }
         });
@@ -844,9 +847,10 @@ fn codes(all: &Entries) -> Vec<(&str, &str)> {
     Kind::ALL.into_iter().flat_map(|kind| kind.of(all)).map(|entry| (entry.name.as_str(), entry.code.as_str())).collect()
 }
 
-/// Where the entry is kept that the question 23.4.7 is about.
-fn asked_about() -> Id {
-    Id::unique("glyphcraft.fontInfo.replaceCode")
+/// Opens the question `dialog`, which finds what it is about with the window.
+pub fn ask(cx: &Cx<'_>, question: Question, dialog: &'static str) {
+    cx.desk(move |_, stand| stand.question = Some(question));
+    cx.open(dialog);
 }
 
 /// 23.4.7 Replace your code: the question before the app writes an entry again.
@@ -857,20 +861,27 @@ pub struct ReplaceCode {
 }
 
 impl Part for ReplaceCode {
-    fn room(&self) -> Room {
-        Room::Wide(440.0)
+    fn title(&mut self, cx: &Cx<'_>) -> Option<String> {
+        if self.about.is_none() {
+            let question = cx.stand.question.as_ref().filter(|question| question.command == AUTOMATIC);
+            self.about = question.and_then(|question| Key::read(&question.params));
+        }
+        Some("Replace your code?".to_owned())
     }
 
-    fn show(&mut self, ui: &mut Ui, _cx: &Cx<'_>) {
-        self.about = ui.data(|data| data.get_temp::<Key>(asked_about()));
-        let name = self.about.as_ref().map(|key| key.name.clone()).unwrap_or_default();
-        let text = format!("The app writes the code of {name} again, and your own code goes. Undo brings it back.");
-        ui.add(egui::Label::new(egui::RichText::new(text).size(size::WORDS).color(Look::of(ui).text)).wrap());
+    fn room(&self) -> Room {
+        Room::Wide(QUESTION)
+    }
+
+    fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
+        let entry = self.about.as_ref().zip(cx.font()).and_then(|(key, font)| key.entry(&font.features));
+        let lines: Vec<String> = entry.map(|entry| entry.code.trim_end().lines().map(str::to_owned).collect()).unwrap_or_default();
+        CodeText::new("Your code", &lines).show(ui);
     }
 
     fn press(&mut self, button: &str, cx: &Cx<'_>) -> bool {
         if let Some(key) = self.about.take().filter(|_| button == "Replace") {
-            self.hand.run(cx, "font.features.setAutomatic", key.with(&[("automatic", json!(true))]));
+            self.hand.run(cx, AUTOMATIC, key.with(&[("automatic", json!(true))]));
         }
         true
     }

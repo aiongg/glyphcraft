@@ -498,11 +498,15 @@ how = "Font Info › *Font › Axis Mappings…*"
 when = "v1"
 ref = "Glyphs"
 serves = ["9.1.6"]
-buttons = "*Cancel*, **Done**"
+buttons = "*Cancel*, **Apply**"
 rows = [
-  { label = "Axis", serves = ["9.1.6"] },
+  { label = "Axis", serves = ["9.1.6"], note = "tabs; a menu when they don't fit" },
   { label = "Graph", serves = ["9.1.6"], note = "click the line to add a point, drag to move it" },
-  { label = "Pairs", serves = ["9.1.6"] },
+  { label = "Pairs", serves = ["9.1.6"], note = "with a minus at each" },
+]
+details = [
+  "**In the graph:** the arrows move the point by 1, with ⇧ by 10; ⌥← ⌥→ take another; Space adds one, ⌫ removes it.",
+  "**After the last point is removed:** the numbers follow from the masters and exports again.",
 ]
 
 [[group.f]]
@@ -515,22 +519,28 @@ ref = "Glyphs"
 serves = ["9.1.4"]
 buttons = "*Cancel*, **Add**"
 rows = [
-  { label = "Number for each axis", serves = ["9.1.4"] },
-  { label = "Even Stems", serves = ["9.1.4"], note = "the stem of n grows by the same number of units from style to style" },
-  { label = "Names", serves = ["9.1.4"], note = "the instances as they will be" },
+  { label = "Number for each axis", serves = ["9.1.4"], note = "with a line: a dot for each instance" },
+  { label = "Steps", serves = ["9.1.4"], note = "*Even*, or *Even stems*: the stem of n grows by the same number of units from style to style" },
+  { label = "Names", serves = ["9.1.4"], note = "the instances as they will be; those already there are gray, with ✓" },
+]
+details = [
+  "**The button** says how many it adds: *Add 9*.",
 ]
 
 [[group.f]]
 id = "23.4.3"
-name = "Glyphs of the Other Font"
-what = "Which of them to add."
+name = "Add Glyphs from Another Font"
+what = "Which of its glyphs to add, with their pictures."
 how = "After *Add Other Font*, when that font has more glyphs."
 when = "v1"
 ref = "Glyphs"
 serves = ["9.1.3"]
 buttons = "*Skip*, **Add**"
 rows = [
-  { label = "Glyphs", serves = ["9.1.3"], note = "to tick" },
+  { label = "Glyphs", serves = ["9.1.3"], note = "all of them, until one is clicked away" },
+]
+details = [
+  "**The title** names the other font, the button says how many come in.",
 ]
 
 [[group.f]]
@@ -543,7 +553,7 @@ ref = "Glyphs"
 serves = ["8.4"]
 buttons = "*Cancel*, **Scale**"
 rows = [
-  { label = "New number", serves = ["8.4"], note = "above 3000 with a warning" },
+  { label = "Units per Em", serves = ["8.4"], note = "old and new number, and the percentage; above 3000 with a warning" },
 ]
 
 [[group.f]]
@@ -556,39 +566,48 @@ ref = "ours"
 serves = ["8.6"]
 buttons = "*Cancel*, **Sync**"
 rows = [
-  { label = "Values", serves = ["8.6"], note = "old, new, and those of single exports that go" },
+  { label = "Values", serves = ["8.6"], note = "*Typo*, *Hhea* and *Win*, each old → new; those of single exports that go are crossed out" },
   { label = "Use Typo Metrics", serves = ["8.6"], note = "on" },
 ]
 
 [[group.f]]
 id = "23.4.6"
-name = "Settings Already There"
-what = "One question for all of them."
+name = "Classes or Features Already Exist"
+what = "One question for all of them, with their names."
 how = "⌘V in Font Info, when a class or feature of this name exists. Also after *Import…*"
 when = "v1"
 ref = "Glyphs"
 serves = ["8.7", "7.2.7"]
-buttons = "*Cancel*, **Keep Both**, *Replace*"
+buttons = "*Cancel*, *Replace*, **Keep Both**"
+kind = "question"
+loses = "Replace"
 
 [[group.f]]
 id = "23.4.7"
 name = "Replace Your Code"
-what = "Your code would go. ⌘Z brings it back."
+what = "The code that would go. ⌘Z brings it back."
 how = "A feature with your own code is switched back to the app’s."
 when = "v1"
 ref = "Glyphs"
 serves = ["7.2.5"]
-buttons = "**Cancel**, *Replace*"
+buttons = "*Replace*, **Keep**"
+kind = "question"
+loses = "Replace"
 
 [[group.f]]
 id = "23.4.8"
-name = "Kerning in the Imported Code"
+name = "Kerning in Imported Code"
 what = "Pairs for the panel Kerning, or code."
 how = "After importing a file with a `kern` feature."
 when = "v1"
 ref = "Glyphs"
 serves = ["7.2.7"]
-buttons = "*Keep as Code*, **Take into Kerning**"
+buttons = "*Keep as Code*, **Add to Kerning**"
+kind = "question"
+rows = [
+  { label = "Pairs", serves = ["7.2.7"], note = "as letters with their value, the strongest first" },
+  { label = "Stays in the code", serves = ["7.2.7"], note = "the rules the kerning can't say, when there are any; the reason under the pointer" },
+]
 
 [[group.f]]
 id = "23.4.9"

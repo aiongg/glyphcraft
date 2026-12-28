@@ -31,6 +31,8 @@ pub struct CellGrid {
     out: BTreeSet<usize>,
     now: usize,
     reveal: bool,
+    drawn: bool,
+    fitted: bool,
 }
 
 struct Line {
@@ -54,6 +56,16 @@ impl CellGrid {
             None => 4,
         });
         CellGrid { cells, ..CellGrid::default() }
+    }
+
+    /// Every cell shows the drawing of its glyph; without this only one that is built from components does.
+    pub fn drawn(self) -> CellGrid {
+        CellGrid { drawn: true, ..self }
+    }
+
+    /// It is only as high as its cells while they are few.
+    pub fn fitted(self) -> CellGrid {
+        CellGrid { fitted: true, ..self }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -119,10 +131,10 @@ impl CellGrid {
 
     /// The grid in the room there is. `drawn` has the glyphs as they will be.
     pub fn show(&mut self, ui: &mut Ui, drawn: Option<Drawn<'_>>) {
-        let height = room_for(ui, size::LISTED);
         let width = ui.available_width() - 2.0 * gap::S - 2.0;
         let columns = ((width + gap::XS) / (size::CELL_LEAST + gap::XS)).floor().max(1.0) as usize;
         let (lines, total) = self.lines(columns);
+        let height = room_for(ui, if self.fitted { size::LISTED.min(total + 2.0) } else { size::LISTED });
         let line = lines.iter().position(|line| matches!(&line.what, What::Cells(range) if range.contains(&self.now)));
         let reveal = line.filter(|_| self.reveal).and_then(|at| {
             // The first line of a group comes with its heading.
@@ -250,7 +262,7 @@ impl CellGrid {
             ui.painter().rect_filled(place, size::RADIUS, look.hover);
         }
         let picture = Rect::from_min_size(pos2(place.left(), place.top() + gap::XS), vec2(place.width(), place.height() * 0.6));
-        let drawn = drawn.filter(|_| cell.state == Some(GlyphState::FromComponents));
+        let drawn = drawn.filter(|_| self.drawn || cell.state == Some(GlyphState::FromComponents));
         glyph(ui, picture, drawn, &cell.name, &cell.letter, look.ink);
         let name =
             Rect::from_min_max(pos2(place.left() + gap::XS / 2.0, picture.bottom()), pos2(place.right() - gap::XS / 2.0, place.bottom() - gap::S));

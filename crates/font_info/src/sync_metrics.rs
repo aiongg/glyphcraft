@@ -1,18 +1,22 @@
 //! 23.4.5 Sync Vertical Metrics: the line spacing all masters would get, beside what they have now.
 
-use egui::{ScrollArea, Sense, Ui, vec2};
+use egui::Ui;
 use glyphcraft_compile::info::GlobalMetrics;
-use glyphcraft_kit::controls::{check, words};
+use glyphcraft_kit::controls::check;
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::Font;
-use glyphcraft_kit::{Cx, Look, Part, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Part, Room, Value, json};
 use glyphcraft_widgets::Beside;
-use glyphcraft_widgets::form::row;
+use glyphcraft_widgets::blocks::{ValueRow, ValueTable, Valued};
+use glyphcraft_widgets::form::refusal;
 
 use crate::sheet::{as_number, batch, with};
 
 const TYPO: &str = "Use Typo Metrics";
-const COLUMN: f32 = 110.0;
+/// The columns, and in each row the entry of every column.
+const COLUMNS: [&str; 3] = ["Typo", "Hhea", "Win"];
+const ROWS: [(&str, [Option<usize>; 3]); 3] =
+    [("Ascender", [Some(0), Some(3), Some(6)]), ("Descender", [Some(1), Some(4), Some(7)]), ("Line gap", [Some(2), Some(5), None])];
 /// The entries, their names here, and whether the masters' lowest value is the widest one.
 const ENTRIES: [(&str, &str, bool); 8] = [
     ("typoAscender", "Typo Ascender", false),
@@ -25,17 +29,11 @@ const ENTRIES: [(&str, &str, bool); 8] = [
     ("winDescent", "Win Descent", false),
 ];
 
-/// One entry: the lowest and highest value the masters have now, and the one they would get.
-struct Line {
-    from: f64,
-    to: f64,
-    new: f64,
-}
-
 struct Plan {
-    lines: Vec<Line>,
-    /// What single exports say themselves, which goes.
-    exports: Vec<String>,
+    /// For each of [`ENTRIES`] the lowest and highest value the masters have now, and the one they would get.
+    values: Vec<Valued>,
+    /// What single exports say themselves, which goes: the export, and the entry with its value.
+    exports: Vec<(String, String)>,
 }
 
 pub struct SyncMetrics {
@@ -52,16 +50,35 @@ impl Default for SyncMetrics {
 }
 
 impl Part for SyncMetrics {
+    fn room(&self) -> Room {
+        Room::Size([430.0, 440.0])
+    }
+
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
-        let plan = self.plan.get(ui, cx, "", work_out);
-        self.values = None;
-        match plan.as_deref() {
-            Some(Ok(plan)) => {
-                self.values = Some(plan.lines.iter().map(|line| line.new).collect());
-                table(ui, Some(plan), &mut self.typo);
+        let worked = self.plan.get(ui, cx, "", work_out);
+        let plan = match worked.as_deref() {
+            Some(Err(e)) => {
+                self.values = None;
+                refusal(ui, e);
+                return;
             }
-            Some(Err(e)) => cell(ui, ui.available_width(), e, Look::of(ui).bad),
-            None => table(ui, None, &mut self.typo),
+            Some(Ok(plan)) => Some(plan),
+            None => None,
+        };
+        let values = plan.map(|plan| plan.values.iter().map(|value| value.then).collect());
+        if self.values != values {
+            self.values = values;
+            // Sync can be pressed from now on.
+            ui.ctx().request_repaint();
+        }
+        let value = |entry: Option<usize>| plan?.values.get(entry?).copied();
+        let rows: Vec<ValueRow<'_>> = ROWS.iter().map(|(name, entries)| (*name, entries.iter().map(|entry| value(*entry)).collect())).collect();
+        ValueTable::new(&COLUMNS, &rows).gone(plan.map_or(&[], |plan| &plan.exports)).show(ui);
+    }
+
+    fn options(&mut self, ui: &mut Ui, _: &Cx<'_>) {
+        if let Some(on) = check(ui, TYPO, self.typo) {
+            self.typo = on;
         }
     }
 
@@ -88,47 +105,6 @@ impl Part for SyncMetrics {
     }
 }
 
-fn cell(ui: &mut Ui, width: f32, text: &str, color: egui::Color32) {
-    let (place, _) = ui.allocate_exact_size(vec2(width, size::CONTROL), Sense::hover());
-    words(ui, place, text, color);
-}
-
-/// The entries with their values, or with a word in their place while these are calculated.
-fn table(ui: &mut Ui, plan: Option<&Plan>, typo: &mut bool) {
-    let look = Look::of(ui);
-    ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
-        ui.spacing_mut().item_spacing.y = 0.0;
-        row(ui, "", |ui| {
-            cell(ui, COLUMN, "Old", look.quiet);
-            cell(ui, COLUMN, "New", look.quiet);
-        });
-        for (at, (_, name, _)) in ENTRIES.iter().enumerate() {
-            row(ui, name, |ui| match plan {
-                Some(plan) => {
-                    let Some(line) = plan.lines.get(at) else { return };
-                    let same = line.from == line.new && line.to == line.new;
-                    let old = if line.from == line.to { line.from.to_string() } else { format!("{} to {}", line.from, line.to) };
-                    cell(ui, COLUMN, &old, look.quiet);
-                    cell(ui, COLUMN, &line.new.to_string(), if same { look.quiet } else { look.text });
-                }
-                None if at == 0 => cell(ui, 2.0 * COLUMN, "Calculating…", look.quiet),
-                None => cell(ui, COLUMN, "", look.quiet),
-            });
-        }
-        ui.add_space(gap::S);
-        row(ui, "", |ui| {
-            if let Some(on) = check(ui, TYPO, *typo) {
-                *typo = on;
-            }
-        });
-        if let Some(plan) = plan.filter(|plan| !plan.exports.is_empty()) {
-            ui.add_space(gap::S);
-            cell(ui, ui.available_width(), "Removed from single exports:", look.quiet);
-            plan.exports.iter().for_each(|line| cell(ui, ui.available_width(), line, look.text));
-        }
-    });
-}
-
 fn set(about: &Value, key: &str, value: &Value) -> (&'static str, Value) {
     let row = json!({"kind": "param", "key": key});
     ("font.info.editRow", with(about, &[("row", row), ("edit", json!({"kind": "value", "value": value}))]))
@@ -149,24 +125,24 @@ fn work_out(session: &mut Session) -> Result<Plan, String> {
     let text = |entry: &Value, key: &str| entry.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
     let model = session.font().map_err(|e| glyphcraft_kit::plain(&e))?;
     let old: Vec<[f64; 8]> = model.masters.iter().map(|master| now(model, &master.id)).collect::<Result<_, _>>()?;
-    let mut lines = Vec::new();
+    let mut values = Vec::new();
     for (at, (key, _, lowest)) in ENTRIES.iter().enumerate() {
-        let have: Vec<f64> = old.iter().filter_map(|values| values.get(at).copied()).collect();
+        let have: Vec<f64> = old.iter().filter_map(|own| own.get(at).copied()).collect();
         let (from, to) = have.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(from, to), value| (from.min(*value), to.max(*value)));
         let told: Vec<&&Value> = changed.iter().filter(|entry| text(entry, "scope") == "master" && text(entry, "field") == *key).collect();
         let mut new: Vec<f64> = told.iter().filter_map(|entry| as_number(entry.get("new")?)).collect();
         // A master that isn't named has the value already.
         let named = |name: &str| told.iter().any(|entry| text(entry, "target") == name);
         let unnamed = model.masters.iter().zip(&old).filter(|(master, _)| !named(&master.name));
-        new.extend(unnamed.filter_map(|(_, values)| values.get(at).copied()));
+        new.extend(unnamed.filter_map(|(_, own)| own.get(at).copied()));
         let widest = if *lowest { new.into_iter().reduce(f64::min) } else { new.into_iter().reduce(f64::max) };
-        lines.push(Line { from, to, new: widest.unwrap_or(to) });
+        values.push(Valued { from, to, then: widest.unwrap_or(to) });
     }
     let gone = changed.iter().filter(|entry| text(entry, "scope") == "instance");
     let exports = gone.map(|entry| {
         let name = text(entry, "field");
         let label = ENTRIES.iter().find(|(key, ..)| *key == name).map_or(name.as_str(), |(_, label, _)| label);
-        format!("{}: {label} {}", text(entry, "target"), entry.get("old").and_then(as_number).unwrap_or_default())
+        (text(entry, "target"), format!("{label} {}", entry.get("old").and_then(as_number).unwrap_or_default()))
     });
-    Ok(Plan { lines, exports: exports.collect() })
+    Ok(Plan { values, exports: exports.collect() })
 }

@@ -3978,6 +3978,7 @@ dependencies = [
  "glyphcraft-interp",
  "glyphcraft-kit",
  "glyphcraft-pathops",
+ "glyphcraft-spacing",
  "glyphcraft-widgets",
  "serde_json",
 ]

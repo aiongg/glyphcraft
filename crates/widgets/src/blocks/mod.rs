@@ -2,9 +2,11 @@
 //! command of the engine: it gets what it shows and says what a person did. What differs between its users is an option whose
 //! default leaves the others as they are, or a place that the user fills.
 
+pub mod axis;
 pub mod built_from;
 pub mod cell_grid;
 pub mod changes;
+pub mod code_text;
 pub mod gathered;
 pub mod glyph_rows;
 pub mod glyph_state;
@@ -13,6 +15,7 @@ pub mod joined;
 pub mod letter_overlay;
 pub mod masters;
 pub mod metric_rows;
+pub mod name_grid;
 pub mod pair_rows;
 pub mod pick_list;
 pub mod sample;
@@ -23,10 +26,13 @@ pub mod tabs;
 pub mod text_preview;
 pub mod then_now;
 pub mod tick_count;
+pub mod value_table;
 
+pub use axis::{AxisMap, MAP_ROWS, MapHand, MapPoint, MapRows, Mapped, axis_line};
 pub use built_from::{Built, BuiltFrom};
 pub use cell_grid::{Cell, CellGrid};
 pub use changes::{Change, Changes};
+pub use code_text::CodeText;
 pub use gathered::{Gathered, Gathering, LetterSet};
 pub use glyph_rows::{GlyphRow, GlyphRows, Picked, Remark};
 pub use glyph_state::GlyphState;
@@ -35,6 +41,7 @@ pub use joined::Joined;
 pub use letter_overlay::{LetterOverlay, Overlaid, OverlayCard};
 pub use masters::Masters;
 pub use metric_rows::{MetricRow, MetricRows};
+pub use name_grid::{NameGrid, Named};
 pub use pair_rows::{Kern, PairRow, PairRows, Side, Turned};
 pub use pick_list::{Count, Entry, Fill, PickList, Rows};
 pub use sample::{Sample, sample};
@@ -44,6 +51,7 @@ pub use tabs::Tabs;
 pub use text_preview::{Letter, Stand, TextPreview};
 pub use then_now::{ThenNow, then_now};
 pub use tick_count::TickCount;
+pub use value_table::{ValueRow, ValueTable, Valued};
 
 use egui::{
     Align2, Color32, EventFilter, FocusDirection, FontId, Id, Key, Painter, Pos2, Rangef, Rect, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder,

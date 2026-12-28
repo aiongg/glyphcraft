@@ -2,13 +2,13 @@
 
 use std::collections::{HashMap, HashSet};
 
-use egui::{Sense, Ui, vec2};
-use glyphcraft_kit::controls::{check, words};
+use egui::Ui;
 use glyphcraft_kit::engine::model::{Font, axes};
-use glyphcraft_kit::{Cx, Look, Part, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Part, Room, Value, gap, json, size};
 use glyphcraft_widgets::Asked;
+use glyphcraft_widgets::blocks::{NameGrid, Named, Tabs, axis_line, warning};
 use glyphcraft_widgets::fields::Num;
-use glyphcraft_widgets::form::{listing, note, row};
+use glyphcraft_widgets::form::row;
 
 use crate::exports::{WEIGHTS, WIDTHS, is_static};
 use crate::sheet::batch;
@@ -33,8 +33,18 @@ pub struct AddInstances {
     between: Asked,
     /// The places at which that stem grows by the same number of units, from the lightest master to the boldest.
     evenly: Option<Vec<f64>>,
-    /// Every place has an instance already.
-    none: bool,
+    /// That stem is asked for, and its places are not there yet or can't be found.
+    lacks_stems: bool,
+    /// How many instances the button adds, and whether there would be more.
+    adds: usize,
+    more: bool,
+}
+
+/// Whether the weights can go by the stem of n, whether they do, and whether it can't be measured in every master.
+struct Stems {
+    can: bool,
+    on: bool,
+    failed: bool,
 }
 
 /// A step on an axis.
@@ -48,6 +58,18 @@ struct Step {
     exact: bool,
 }
 
+/// The instances of all places.
+#[derive(Default)]
+struct Places {
+    /// All of them by name, also those the font has.
+    names: Vec<Named>,
+    new: Vec<New>,
+    /// There are more than can be added at once.
+    more: bool,
+    /// The steps of the last axis that has several: so many names belong into one line.
+    columns: usize,
+}
+
 /// An instance as it will be.
 struct New {
     name: String,
@@ -57,58 +79,72 @@ struct New {
 }
 
 impl Part for AddInstances {
+    fn room(&self) -> Room {
+        Room::Size([400.0, 520.0])
+    }
+
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let Some(font) = cx.font() else { return };
+        // The dots stand where the stems say.
+        let stems = self.stems(ui, cx, font);
         for (at, axis) in font.axes.iter().enumerate() {
             ui.push_id(axis.id, |ui| {
                 row(ui, &axis.name, |ui| {
-                    let now = self.count(font, at);
-                    if let Some(count) = Num::new(&axis.name, now as f64).show(ui, 64.0) {
+                    if let Some(count) = Num::new(&axis.name, self.count(font, at) as f64).live(ui, size::FIELD) {
                         self.counts.insert(axis.tag.clone(), count.round().clamp(1.0, MOST as f64) as usize);
+                        ui.ctx().request_repaint();
                     }
                     let places = places(font, at);
                     if let (Some(first), Some(last)) = (places.first(), places.last()) {
-                        let (place, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
                         let mapping = axes::mapping(font, at);
-                        let [first, last] = [first, last].map(|end| tidy(mapping.to_user(*end)));
-                        words(ui, place, &format!("from {first} to {last}"), Look::of(ui).quiet);
+                        let [from, to] = [first, last].map(|end| tidy(mapping.to_user(*end)).to_string().replace('-', "−"));
+                        let long = last - first;
+                        let share = |step: &Step| if long > 0.0 { ((step.place - first) / long) as f32 } else { 0.0 };
+                        axis_line(ui, [&from, &to], &self.steps(font, at).iter().map(share).collect::<Vec<f32>>());
                     }
                 });
             });
         }
-        self.even_stems(ui, cx, font);
+        if let Some(stems) = stems {
+            row(ui, "Steps", |ui| {
+                let off: &[usize] = if stems.can { &[] } else { &[1] };
+                if let Some(chosen) = Tabs::new("Steps", &["Even", "Even stems"], usize::from(stems.on)).fitted().off(off).show(ui) {
+                    self.even = chosen == 1;
+                    ui.ctx().request_repaint();
+                }
+                if stems.failed {
+                    warning(ui, "No stem of n in every master");
+                }
+            });
+        }
         ui.add_space(gap::S);
-        let (new, there) = self.new_ones(font);
-        self.none = new.is_empty();
-        let look = Look::of(ui);
-        let say = |ui: &mut Ui, text: &str, colour| {
-            let (place, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
-            words(ui, place, text, colour);
-        };
-        let count = match new.len() {
-            MOST.. => format!("{MOST} instances, the most that can be added at once"),
-            1 => "1 new instance".to_owned(),
-            n => format!("{n} new instances"),
-        };
-        say(ui, &if there == 0 { count } else { format!("{count}. {there} already there") }, look.quiet);
-        ui.spacing_mut().item_spacing.y = 0.0;
-        let (list, height) = listing(ui, size::CONTROL, new.len());
-        list.show_rows(ui, height, new.len(), |ui, rows| {
-            for new in rows.filter_map(|at| new.get(at)) {
-                let (place, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
-                words(ui, place, &new.name, look.text);
-            }
-        });
+        let all = self.places(font);
+        NameGrid::new("Instances", &all.names).columns(all.columns).show(ui);
+        if (self.adds, self.more) != (all.new.len(), all.more) {
+            (self.adds, self.more) = (all.new.len(), all.more);
+            // The button says how many.
+            ui.ctx().request_repaint();
+        }
+    }
+
+    fn options(&mut self, ui: &mut Ui, _: &Cx<'_>) {
+        if self.more {
+            warning(ui, &format!("At most {MOST} at once"));
+        }
+    }
+
+    fn label(&self, button: &str, _: &Cx<'_>) -> Option<String> {
+        (button == "Add" && self.adds > 0).then(|| format!("Add {}", self.adds))
     }
 
     fn ready(&self, button: &str, _: &Cx<'_>) -> bool {
-        button != "Add" || !self.none && (!self.even || self.evenly.is_some())
+        button != "Add" || self.adds > 0 && !self.lacks_stems
     }
 
     fn press(&mut self, button: &str, cx: &Cx<'_>) -> bool {
         let Some(font) = cx.font().filter(|_| button == "Add") else { return true };
         let tags: Vec<String> = font.axes.iter().map(|axis| axis.tag.clone()).collect();
-        let (new, _) = self.new_ones(font);
+        let new = self.places(font).new;
         cx.work(move |session, _, _| {
             let step = |new: &New| {
                 let place: serde_json::Map<String, Value> = tags.iter().cloned().zip(new.place.iter().map(|value| json!(value))).collect();
@@ -126,23 +162,16 @@ impl AddInstances {
         stated.unwrap_or_else(|| places(font, axis).len()).clamp(1, MOST)
     }
 
-    /// The row Even Stems, where the weight axis gets instances between its ends; asks the engine for their places.
-    fn even_stems(&mut self, ui: &mut Ui, cx: &Cx<'_>, font: &Font) {
-        self.evenly = None;
-        let Some(axis) = font.axes.iter().position(|axis| axis.tag == WEIGHT) else { return };
+    /// The choice of even stems, for a font with a weight axis. While it is on, the engine is asked for the places.
+    fn stems(&mut self, ui: &Ui, cx: &Cx<'_>, font: &Font) -> Option<Stems> {
+        (self.evenly, self.lacks_stems) = (None, false);
+        let axis = font.axes.iter().position(|axis| axis.tag == WEIGHT)?;
         let (ends, count) = (places(font, axis), self.count(font, axis));
-        let (Some(first), Some(last)) = (ends.first().copied(), ends.last().copied()) else { return };
-        if count < 3 || first == last {
-            self.even = false;
-            return;
-        }
-        row(ui, "", |ui| {
-            if let Some(on) = check(ui, "Even Stems", self.even) {
-                self.even = on;
-            }
-        });
-        if !self.even {
-            return;
+        let (first, last) = (ends.first().copied()?, ends.last().copied()?);
+        let can = count > 2 && first != last;
+        let on = self.even && can;
+        if !on {
+            return Some(Stems { can, on, failed: false });
         }
         let at_ends = json!({"glyph": "n", "axis": WEIGHT, "at": [first, last]});
         let thickness = self.ends.get(ui, cx, "interpolation.stems", &at_ends).filter(|answer| *answer.asked == at_ends);
@@ -163,13 +192,12 @@ impl AddInstances {
             Some(_) => true,
             None => self.ends.refused().is_some(),
         };
-        if failed {
-            note(ui, "The stem of n can’t be measured in every style. Draw n in all masters first.", Look::of(ui).bad);
-        }
+        self.lacks_stems = self.evenly.is_none();
+        Some(Stems { can, on, failed })
     }
 
-    /// The instances that would be added, and how many places have one already.
-    fn new_ones(&self, font: &Font) -> (Vec<New>, usize) {
+    /// The instances of all places, and which of them would be added.
+    fn places(&self, font: &Font) -> Places {
         let steps: Vec<Vec<Step>> = (0..font.axes.len()).map(|axis| self.steps(font, axis)).collect();
         let mut all: Vec<Vec<&Step>> = vec![Vec::new()];
         for steps in &steps {
@@ -181,30 +209,43 @@ impl AddInstances {
             }
             all = longer;
         }
-        let place_of = |instance: &glyphcraft_kit::engine::model::Instance| {
-            (0..font.axes.len()).map(|at| instance.location.design(&font.axes, at)).collect::<Vec<f64>>()
+        let taken: Vec<(Vec<f64>, &str)> = font
+            .instances
+            .iter()
+            .filter(|instance| is_static(instance))
+            .map(|instance| ((0..font.axes.len()).map(|at| instance.location.design(&font.axes, at)).collect(), instance.name.as_str()))
+            .collect();
+        let has = |new: &[&Step]| {
+            let same = |place: &[f64]| place.iter().zip(new).all(|(there, step)| (there - step.place).abs() < SAME);
+            taken.iter().find(|(place, _)| same(place)).map(|(_, name)| (*name).to_owned())
         };
-        let taken: Vec<Vec<f64>> = font.instances.iter().filter(|instance| is_static(instance)).map(place_of).collect();
-        let before = all.len();
-        all.retain(|new| !taken.iter().any(|place| place.iter().zip(new).all(|(there, step)| (there - step.place).abs() < SAME)));
-        let there = before.saturating_sub(all.len());
         let mut names: HashSet<String> = font.instances.iter().map(|instance| instance.name.clone()).collect();
-        let mut new = Vec::new();
-        for steps in all.into_iter().take(MOST) {
+        let columns = steps.iter().rev().map(Vec::len).find(|count| *count > 1).unwrap_or_default();
+        let mut found = Places { columns, ..Places::default() };
+        for steps in all {
+            if let Some(name) = has(&steps) {
+                found.names.push(Named { name, there: true });
+                continue;
+            }
+            if found.new.len() >= MOST {
+                found.more = true;
+                break;
+            }
             let name = [false, true].map(|exact| called(font, &steps, exact));
             let [_, exact] = &name;
             let numbered = (2..=names.len().saturating_add(2)).map(|n| format!("{exact} {n}"));
             let name = name.iter().cloned().chain(numbered).find(|name| !names.contains(name)).unwrap_or_default();
             names.insert(name.clone());
+            found.names.push(Named { name: name.clone(), there: false });
             let class = |tag: &str| font.axes.iter().zip(&steps).find(|(axis, _)| axis.tag == tag).map(|(_, step)| step.seen);
-            new.push(New {
+            found.new.push(New {
                 name,
                 place: steps.iter().map(|step| step.place).collect(),
                 weight: class(WEIGHT).map_or(400, weight_of),
                 width: class(WIDTH).map_or(NORMAL_WIDTH, width_of).saturating_add(1),
             });
         }
-        (new, there)
+        found
     }
 
     /// The steps on an axis: its ends are where the masters are, the others where the number people see is a round one.
