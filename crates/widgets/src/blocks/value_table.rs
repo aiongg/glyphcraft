@@ -22,7 +22,12 @@ impl Valued {
     }
 
     fn was(&self) -> String {
-        if self.from == self.to { number(self.from) } else { format!("{}–{}", number(self.from), number(self.to)) }
+        if self.from == self.to {
+            return number(self.from);
+        }
+        // Before a minus the dash needs room.
+        let dash = if self.to < 0.0 { " – " } else { "–" };
+        format!("{}{dash}{}", number(self.from), number(self.to))
     }
 }
 
@@ -76,7 +81,7 @@ impl<'a> ValueTable<'a> {
                 words_as(ui, then, &number(value.then), Face::Bold, look.text);
                 said.push_str(&format!(", {column} {} → {}", value.was(), number(value.then)));
             }
-            response.widget_info(|| WidgetInfo::labeled(Role::Label, true, said));
+            response.widget_info(|| WidgetInfo::labeled(Role::Label, true, said.as_str()));
         }
         if !self.gone.is_empty() {
             line(ui);
