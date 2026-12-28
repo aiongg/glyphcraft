@@ -77,6 +77,7 @@ pub mod ufo_kept;
 mod variation;
 pub mod width_points;
 pub mod windows_language;
+pub mod zones;
 
 pub use address::{LayerParts, LayerPartsMut, LayerSide};
 pub use axis_list::{Axes, AxesMut, Defs, DefsMut};
