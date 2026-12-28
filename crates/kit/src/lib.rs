@@ -21,7 +21,7 @@ pub mod clip;
 pub mod controls;
 pub mod cx;
 pub mod dialog;
-mod fill;
+pub mod fill;
 pub mod icons;
 pub mod key_sets;
 pub mod letters;
