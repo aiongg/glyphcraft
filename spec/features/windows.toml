@@ -182,25 +182,27 @@ when = "v1"
 ref = "Glyphs"
 serves = ["8.7", "7.2.1"]
 details = [
-  "The list at the left, the code at the right.",
+  "The list at the left: features by name with their tags, classes, prefixes and *Languages*. At the right the chosen one: name, what its rules do, and the code.",
 ]
 rows = [
-  { label = "Search", serves = ["7.2.3"], note = "over the list; narrows prefixes, classes and features, by name and by code" },
-  { label = "Update", serves = ["7.2.1"], note = "a triangle when glyphs changed since the last update" },
+  { label = "Search", serves = ["7.2.3"], note = "*Find* over the list; narrows prefixes, classes and features, by name and by code; while something is typed, a button says what is searched" },
+  { label = "Update", serves = ["7.2.1"], note = "under the list, with a yellow sign when it would change something" },
   { label = "Prefix", serves = ["7.2.3"], note = "with **+**" },
   { label = "Classes", serves = ["7.2.6"], note = "with **+**" },
   { label = "Features", serves = ["7.2.1", "7.2.3"], note = "with **+**: choose one by tag or name, or type a tag of your own; drag to reorder; a feature can be switched off" },
   { label = "Alternates in Turn", level = 1, serves = ["7.1.6"], note = "under **+**", when = "later" },
   { label = "Spacing of Full-Width Signs", level = 1, serves = ["6.2.12"], note = "under **+**", when = "later" },
   { label = "Languages", serves = ["7.1.8"], note = "which languages share a form, have their own, or lack one" },
-  { label = "Sign beside a feature", serves = ["7.2.5"], note = "written by the app, or your own; click to switch" },
-  { label = "Red or yellow sign", serves = ["7.2.4"], note = "an error or a warning in this code" },
+  { label = "Sign beside an entry", serves = ["7.2.5"], note = "arrows: written by the app; pencil: your own code; click to switch" },
+  { label = "Red or yellow sign", serves = ["7.2.4"], note = "in the place of that sign: an error or a warning in this code; a click goes to the line" },
+  { label = "Active, Automatic or Own Code", serves = ["7.2.5"], note = "beside the name; code that would be lost is asked about" },
+  { label = "Examples", serves = ["7.2.3"], note = "above the code: letters before and after each substitution, with the letters beside it pale, in the current master; red with *?* where a rule has a mistake; *+N* shows the rest; a click goes to the rule" },
   { label = "Name of a stylistic set", serves = ["7.1.3"], note = "such as *ss01*, in several languages" },
-  { label = "Code", serves = ["7.2.3", "7.2.4"], note = "with completion; the message stands under the word, with *Fix* where the app can" },
+  { label = "Code", serves = ["7.2.3", "7.2.4"], note = "with completion; the message stands under its line where no code is there, else behind it, with the repair at the right" },
   { label = "Find and Replace", key = "⌘F", at = "code", serves = ["7.2.3"], note = "in one feature or all" },
   { label = "Snippets", serves = ["7.2.3"] },
   { label = "Note", serves = ["7.2.3"], note = "of the feature" },
-  { label = "Official Description", serves = ["7.2.3"], note = "a link" },
+  { label = "Official Description", serves = ["7.2.3"], note = "a link, under the code" },
 ]
 
 [[group.f]]

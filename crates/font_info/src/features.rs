@@ -1,11 +1,13 @@
-//! 22.1.4 Features: prefixes, classes and features at the left, at the right the code of the chosen one.
+//! 22.1.4 Features: features, classes and prefixes at the left; at the right the chosen one: what its rules do, and its code.
 
 use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
 
-use egui::{FontId, Rect, ScrollArea, Sense, Ui, pos2, vec2};
-use glyphcraft_kit::controls::{button, check, fresh, icon_button, icon_toggle, keys_free, list_row, rename_field, words, words_in};
+use egui::{Align, Align2, FontId, Layout, Rect, ScrollArea, Sense, Ui, UiBuilder, pos2, vec2};
+use glyphcraft_kit::controls::{
+    Face, button, check, font_as, fresh, icon_button, icon_toggle, keys_free, list_row, rename_field, words, words_as_in, words_in,
+};
 use glyphcraft_kit::dialog::QUESTION;
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::features::EntryKind;
@@ -16,26 +18,31 @@ use glyphcraft_kit::engine::model::{Features as Entries, Font, Snippet};
 use glyphcraft_kit::menu::{context_menu, menu_button, menu_line, menu_row};
 use glyphcraft_kit::state::Question;
 use glyphcraft_kit::{Cx, Look, Part, Room, Value, gap, icons, json, size};
-use glyphcraft_widgets::blocks::CodeText;
+use glyphcraft_widgets::blocks::{CodeText, RuleExamples, Tabs};
 use glyphcraft_widgets::code_place::CodePlace;
 use glyphcraft_widgets::fields::{Cursor, Line};
 use glyphcraft_widgets::finder::{Choice, Finder};
 use glyphcraft_widgets::{Asked, Beside, ChangedGlyphs, changed_sign};
 
 use crate::code::{Code, Fault, Shown};
+use crate::examples::{self, Examples};
 use crate::find::Find;
-use crate::forms::Forms;
-use crate::masters::{list_plus, plus_menu};
+use crate::forms::{self, Forms};
 use crate::names::Names;
 use crate::regional;
-use crate::sheet::{Hand, side_by_side};
+use crate::sheet::Hand;
 use crate::sift::Sift;
 use crate::take_in::{TakeIn, export};
 
 const AUTOMATIC: &str = "font.features.setAutomatic";
-const ROW: f32 = 26.0;
-/// The room of a feature's tag in its row, before its name.
-const TAG: f32 = 40.0;
+const ROW: f32 = 32.0;
+/// The list at the left, narrower in a narrow window, and the room around the page at its right.
+const LIST: f32 = 246.0;
+const LIST_NARROW: f32 = 200.0;
+const NARROW: f32 = 560.0;
+const AROUND: f32 = 20.0;
+/// The name of the chosen entry.
+const TITLE: f32 = 19.0;
 /// The room for the note under the code.
 const NOTE_LINES: usize = 4;
 /// The classes the app can write, by name.
@@ -146,6 +153,8 @@ struct Checked {
     faults: Vec<Fault>,
     /// *Update* would change something.
     stale: bool,
+    /// How many languages have forms of their own.
+    languages: usize,
 }
 
 /// What a command or a click left for the next frame.
@@ -181,6 +190,9 @@ pub struct Features {
     /// The table of the languages stands in the place of the code.
     table: bool,
     snippets: Asked,
+    examples: Examples,
+    /// The entry whose examples are all shown.
+    all_examples: Option<Key>,
 }
 
 impl Features {
@@ -204,6 +216,8 @@ impl Features {
             forms: Forms::default(),
             table: false,
             snippets: Asked::default(),
+            examples: Examples::default(),
+            all_examples: None,
         }
     }
 
@@ -238,24 +252,33 @@ impl Features {
         if let Some((bytes, cursor)) = next.go {
             self.code.go_to(bytes, cursor);
         }
-        self.chosen = self.chosen.as_ref().and_then(|key| key.now(all)).or_else(|| Key::all(all).next());
+        let first = || self.order(all).next().or_else(|| Key::all(all).next());
+        self.chosen = self.chosen.as_ref().and_then(|key| key.now(all)).or_else(first);
         self.also.retain(|key| key.entry(all).is_some());
         self.take_in.show(cx);
-        self.keys(ui, cx, hand);
+        self.keys(ui, cx, hand, all);
         // The last check stands until the next is there, and nothing is checked while someone types.
         let fresh = if self.code.is_typing() { None } else { self.checked.get(ui, cx, "", look_through) };
         let checked = fresh.or_else(|| self.checked.last(cx));
-        let none = Checked { faults: Vec::new(), stale: false };
+        let none = Checked { faults: Vec::new(), stale: false, languages: 0 };
         let checked = checked.as_deref().and_then(|checked| checked.as_ref().ok()).unwrap_or(&none);
-        side_by_side(ui, |ui, left| {
-            if left {
-                self.list(ui, cx, hand, all, checked);
-            } else if self.table {
-                self.forms.show(ui, cx, hand);
-            } else {
-                self.page(ui, cx, hand, all, checked);
-            }
-        });
+        // The list and the page reach to the edges of the window's content.
+        let room = ui.available_rect_before_wrap();
+        let whole = Rect::from_min_max(room.min - vec2(gap::M, gap::M), room.max + vec2(gap::M, 0.0));
+        ui.allocate_rect(room, Sense::hover());
+        ui.set_clip_rect(ui.clip_rect().union(whole));
+        let edge = whole.left() + if whole.width() < NARROW { LIST_NARROW } else { LIST };
+        ui.painter().vline(edge - 0.5, whole.y_range(), Look::of(ui).rule());
+        let list = Rect::from_min_max(whole.min, pos2(edge, whole.bottom())).shrink(gap::S);
+        let mut side = ui.new_child(UiBuilder::new().id_salt("list").max_rect(list).layout(Layout::top_down(Align::Min)));
+        self.list(&mut side, cx, hand, all, checked);
+        let page = Rect::from_min_max(pos2(edge, whole.top()), whole.max).shrink2(vec2(AROUND, AROUND - gap::S));
+        let mut side = ui.new_child(UiBuilder::new().id_salt("page").max_rect(page).layout(Layout::top_down(Align::Min)));
+        if self.table {
+            self.forms.show(&mut side, cx, hand);
+        } else {
+            self.page(&mut side, cx, hand, all, checked);
+        }
         self.search_features(ui, cx, hand, all);
     }
 
@@ -273,10 +296,28 @@ impl Features {
         !self.table && (self.chosen.as_ref() == Some(key) || self.also.contains(key))
     }
 
-    /// Copy and Paste for the list, while no field has the keys.
-    fn keys(&mut self, ui: &Ui, cx: &Cx<'_>, hand: &Hand) {
+    /// The entries as the list has them, those the search leaves out left out.
+    fn order<'a>(&'a self, all: &'a Entries) -> impl Iterator<Item = Key> + 'a {
+        let groups = [Kind::Feature, Kind::Class, Kind::Prefix];
+        let keys = groups.into_iter().flat_map(move |kind| (0..kind.of(all).len()).filter_map(move |index| Key::at(kind, index, all)));
+        keys.filter(|key| self.sift.has(key.kind, key.index))
+    }
+
+    /// ↑ and ↓, Copy and Paste for the list, while no field has the keys.
+    fn keys(&mut self, ui: &Ui, cx: &Cx<'_>, hand: &Hand, all: &Entries) {
         if self.table || !fresh(ui) || !keys_free(ui) {
             return;
+        }
+        let (up, down) = ui.input(|input| (input.key_pressed(egui::Key::ArrowUp), input.key_pressed(egui::Key::ArrowDown)));
+        if up || down {
+            let keys: Vec<Key> = self.order(all).collect();
+            let now = keys.iter().position(|key| Some(key) == self.chosen.as_ref()).unwrap_or(0);
+            let next = if up { now.checked_sub(1) } else { now.checked_add(1) };
+            if let Some(next) = next.and_then(|next| keys.get(next)) {
+                self.code.save(cx, hand);
+                self.chosen = Some(next.clone());
+                self.also.clear();
+            }
         }
         for event in ui.input(|input| input.events.clone()) {
             match event {
@@ -347,16 +388,15 @@ impl Features {
         let room = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), height));
         let mut under = room.top();
         ScrollArea::vertical().id_salt("entries").auto_shrink(false).max_height(height).min_scrolled_height(height).show(ui, |ui| {
-            if list_plus(ui, "Prefix", all.prefixes.len(), "Add a prefix", |ui| self.rows(ui, cx, hand, Kind::Prefix, all, checked)) {
-                self.then_choose(cx, hand, "font.features.addPrefix", json!({}), true);
+            ui.spacing_mut().item_spacing.y = 0.0;
+            if heading(ui, "Features", |ui| icon_button(ui, "plus", "Add a feature", true)) {
+                self.adding.open(ui);
             }
+            self.rows(ui, cx, hand, Kind::Feature, all, checked);
+            ui.add_space(gap::S);
             let mut class = None;
-            plus_menu(
-                ui,
-                "Classes",
-                all.classes.len(),
-                "Add a class",
-                |ui| {
+            heading(ui, "Classes", |ui| {
+                menu_button(ui, "plus", "Add a class", true, |ui| {
                     if menu_row(ui, "New Empty Class", true) {
                         class = Some(None);
                     }
@@ -366,17 +406,22 @@ impl Features {
                             class = Some(Some(*name));
                         }
                     }
-                },
-                |ui| self.rows(ui, cx, hand, Kind::Class, all, checked),
-            );
+                });
+                false
+            });
             match class {
                 Some(Some(name)) => self.then_choose(cx, hand, "font.features.addClass", json!({"name": name, "automatic": true}), false),
                 Some(None) => self.then_choose(cx, hand, "font.features.addClass", json!({}), true),
                 None => {}
             }
-            if list_plus(ui, "Features", all.features.len(), "Add a feature", |ui| self.rows(ui, cx, hand, Kind::Feature, all, checked)) {
-                self.adding.open(ui);
+            self.rows(ui, cx, hand, Kind::Class, all, checked);
+            ui.add_space(gap::S);
+            if heading(ui, "Prefix", |ui| icon_button(ui, "plus", "Add a prefix", true)) {
+                self.then_choose(cx, hand, "font.features.addPrefix", json!({}), true);
             }
+            self.rows(ui, cx, hand, Kind::Prefix, all, checked);
+            ui.add_space(gap::S);
+            self.languages_row(ui, cx, hand, checked.languages);
             under = ui.cursor().top();
         });
         // The rows have menus of their own.
@@ -384,34 +429,42 @@ impl Features {
         let ground = ui.interact(ground, ui.scope_id().with("ground"), Sense::click());
         let any = Key::all(all).next().is_some();
         context_menu(ui, &ground, "Features", |ui| self.file_rows(ui, cx, hand, any));
-        ui.add_space(gap::XS);
-        let (rect, response) = list_row(ui, "languages", self.table, ROW);
-        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, self.table, "Languages"));
-        words(ui, rect, "Languages", Look::of(ui).text);
-        if response.clicked() && !self.table {
-            self.code.save(cx, hand);
-            self.table = true;
-        }
-        ui.add_space(gap::XS);
+        ui.add_space(gap::S);
         ui.horizontal(|ui| {
             if icon_button(ui, "minus", "Delete", self.chosen.is_some() && !self.table) {
                 self.run(cx, hand, "font.features.remove", json!({"entries": self.targets()}));
             }
-            if button(ui, "Update") {
-                self.run(cx, hand, "font.features.update", json!({}));
-            }
-            // A font just opened can have code that is out of date, and nothing says which glyphs changed.
-            let old = || checked.stale.then(|| "The code written by the app is out of date.".to_owned());
-            if let Some(words) = self.changed.words(ui, cx).or_else(old) {
-                changed_sign(ui, &words);
-            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if button(ui, "Update") {
+                    self.run(cx, hand, "font.features.update", json!({}));
+                }
+                // A font just opened can have code that is out of date, and nothing says which glyphs changed.
+                let old = || checked.stale.then(|| "The code written by the app is out of date.".to_owned());
+                if let Some(words) = self.changed.words(ui, cx).or_else(old) {
+                    changed_sign(ui, &words);
+                }
+            });
         });
+    }
+
+    fn languages_row(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, count: usize) {
+        let look = Look::of(ui);
+        let (rect, response) = list_row(ui, "languages", self.table, ROW);
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, self.table, "Languages"));
+        icons::paint(ui.painter(), pos2(rect.left() + 0.5 * size::ICON, rect.center().y), "language", size::ICON, look.quiet);
+        words(ui, rect.with_min_x(rect.left() + size::ICON + gap::S), "Languages", look.text);
+        if count > 0 {
+            words_in(ui, rect, &count.to_string(), FontId::monospace(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
+        }
+        if response.clicked() && !self.table {
+            self.code.save(cx, hand);
+            self.table = true;
+        }
     }
 
     fn rows(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, kind: Kind, all: &Entries, checked: &Checked) {
         let look = Look::of(ui);
         let entries = kind.of(all);
-        ui.spacing_mut().item_spacing.y = 0.0;
         let mut places: Vec<Rect> = Vec::with_capacity(entries.len());
         let mut dragged = None;
         for (index, entry) in entries.iter().enumerate() {
@@ -421,47 +474,43 @@ impl Features {
             let key = Key { kind, index, name: entry.name.clone() };
             let chosen = self.is_chosen(&key);
             let (rect, response) = list_row(ui, (kind.id(), index), chosen, ROW);
+            let shown = shown_name(kind, entry);
             response.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, chosen, &entry.name));
             places.push(response.rect);
-            let sign_at = |right: f32| Rect::from_center_size(pos2(right - 0.5 * size::ICON, rect.center().y), vec2(size::ICON, ROW));
-            let mut right = rect.right();
 
-            // Written by the app, or one's own: a click switches.
-            if is_generated(kind.engine(), &entry.name) || entry.automatic {
-                let place = sign_at(right);
-                let over = response.contains_pointer();
-                if entry.automatic || over {
-                    let sign = ui.interact(place, ui.scope_id().with((kind.id(), index, "automatic")), Sense::click());
-                    let ink = if entry.automatic { look.hold } else { look.quiet };
-                    icons::paint(ui.painter(), place.center(), "refresh", size::ICON, ink);
-                    let tip = if entry.automatic {
-                        "Written by the app. Click to write it yourself."
-                    } else {
-                        "Your own code. Click to let the app write it."
-                    };
-                    sign.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, entry.automatic, format!("Generate {}", entry.name)));
-                    if sign.on_hover_text(tip).clicked() {
-                        self.set_automatic(cx, hand, &key, entry, !entry.automatic);
-                    }
-                }
-                right -= size::ICON + gap::XS;
-            }
+            // One sign: what is wrong with the code, else who writes it.
+            let sign = Rect::from_center_size(pos2(rect.right() - 0.5 * size::ICON, rect.center().y), vec2(size::ICON, ROW));
             let here = || checked.faults.iter().filter(|fault| fault.entry.as_ref() == Some(&key));
             if let Some(worst) = here().find(|fault| fault.error).or_else(|| here().next()) {
-                let place = sign_at(right);
-                let sign = ui.interact(place, ui.scope_id().with((kind.id(), index, "fault")), Sense::click());
-                icons::paint(
-                    ui.painter(),
-                    place.center(),
-                    if worst.error { "error" } else { "warning" },
-                    size::ICON,
-                    if worst.error { look.bad } else { look.warn },
-                );
-                if sign.on_hover_text(format!("Line {}: {}", worst.line, worst.words)).clicked() {
+                let click = ui.interact(sign, ui.scope_id().with((kind.id(), index, "fault")), Sense::click());
+                let (icon, ink) = if worst.error { ("error", look.bad) } else { ("warning", look.warn) };
+                icons::paint(ui.painter(), sign.center(), icon, size::ICON, ink);
+                if click.on_hover_text(format!("Line {}: {}", worst.line, worst.words)).clicked() {
                     self.code.save(cx, hand);
                     *self.next.borrow_mut() = Next { choose: Some(key.clone()), name: false, go: Some((worst.range.clone(), true)) };
                 }
-                right -= size::ICON + gap::XS;
+            } else {
+                let click = ui.interact(sign, ui.scope_id().with((kind.id(), index, "automatic")), Sense::click());
+                let can = entry.automatic || is_generated(kind.engine(), &entry.name);
+                icons::paint(ui.painter(), sign.center(), if entry.automatic { "refresh" } else { "tool-pencil" }, size::ICON, look.quiet);
+                let tip = match (entry.automatic, can) {
+                    (true, _) => "Written by the app. Click to write it yourself.",
+                    (false, true) => "Your own code. Click to let the app write it.",
+                    (false, false) => "Your own code.",
+                };
+                click.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, can, entry.automatic, format!("Generate {}", entry.name)));
+                if click.on_hover_text(tip).clicked() && can {
+                    self.set_automatic(cx, hand, &key, entry, !entry.automatic);
+                }
+            }
+
+            let mut right = sign.left() - gap::S;
+            if kind == Kind::Feature && !entry.name.is_empty() {
+                let font = FontId::monospace(size::SMALL);
+                let wide = ui.painter().layout_no_wrap(entry.name.clone(), font.clone(), look.quiet).size().x.ceil();
+                let tag = Rect::from_min_max(pos2(right - wide, rect.top()), pos2(right, rect.bottom()));
+                words_in(ui, tag, &entry.name, font, look.quiet, Align2::LEFT_CENTER);
+                right = tag.left() - gap::S;
             }
             let name = Rect::from_min_max(rect.min, pos2(right, rect.bottom()));
             if let Some((_, typed)) = self.naming.as_mut().filter(|(of, _)| *of == key) {
@@ -479,12 +528,7 @@ impl Features {
                     }
                 }
             } else {
-                let shown = if entry.name.is_empty() { NAMELESS } else { &entry.name };
-                words(ui, name, shown, if (entry.disabled || entry.name.is_empty()) && !chosen { look.quiet } else { look.text });
-                if let Some(known) = registry::lookup(&entry.name).filter(|_| kind == Kind::Feature) {
-                    let rest = Rect::from_min_max(pos2(name.left() + TAG, name.top()), name.max);
-                    words_in(ui, rest, known.name, FontId::proportional(size::SMALL), look.quiet, egui::Align2::LEFT_CENTER);
-                }
+                words(ui, name, &shown, if entry.disabled || entry.name.is_empty() { look.quiet } else { look.text });
             }
             if response.clicked() && ui.input(|input| input.modifiers.command) {
                 // Of the last one the code stays in view.
@@ -558,7 +602,7 @@ impl Features {
         let look = Look::of(ui);
         let Some(key) = self.chosen.clone() else {
             let (place, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
-            return words(ui, place, "No features yet. Update writes them from the names of the glyphs.", look.quiet);
+            return words(ui, place, "No Features", look.quiet);
         };
         let Some(entry) = key.entry(all) else { return };
         ui.push_id(&key, |ui| {
@@ -567,6 +611,9 @@ impl Features {
                 && let Some((command, params)) = self.names.show(ui, &key, entry)
             {
                 self.run(cx, hand, command, params);
+            }
+            if key.kind == Kind::Feature {
+                self.what_it_does(ui, cx, hand, &key, checked);
             }
             if self.code.wants_find() {
                 self.find.open();
@@ -600,43 +647,75 @@ impl Features {
         });
     }
 
+    /// The row of examples; a feature that only moves or spaces letters has none.
+    fn what_it_does(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, key: &Key, checked: &Checked) {
+        let Some(read) = self.examples.get(ui, cx, key, self.code.is_typing()) else { return };
+        let Ok((_, said)) = read.as_ref() else { return };
+        let drawn = examples::drawn(cx, said, &checked.faults);
+        if drawn.is_empty() {
+            return;
+        }
+        let em = cx.font().map_or(0.0, |font| f64::from(font.units_per_em));
+        let open = self.all_examples.as_ref() == Some(key);
+        let looked = RuleExamples { examples: &drawn, em, open }.show(ui);
+        ui.add_space(gap::M);
+        if looked.turned {
+            self.all_examples = (!open).then(|| key.clone());
+        }
+        if let Some(one) = looked.chosen.and_then(|at| said.get(at)) {
+            self.code.save(cx, hand);
+            *self.next.borrow_mut() = Next { choose: Some(one.key.clone()), name: false, go: Some((one.bytes.clone(), true)) };
+            ui.ctx().request_repaint();
+        }
+    }
+
     fn head(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, key: &Key, entry: &Snippet) {
         let look = Look::of(ui);
-        let known = Some(key).filter(|key| key.kind == Kind::Feature).and_then(|key| registry::lookup(&key.name));
-        ui.horizontal(|ui| {
-            let (place, _) = ui.allocate_exact_size(vec2(ui.available_width() - size::CONTROL - gap::S, size::CONTROL), Sense::hover());
-            let (name, ink) = match key.kind {
-                _ if key.name.is_empty() => (NAMELESS.to_owned(), look.quiet),
-                Kind::Class => (format!("@{}", key.name), look.text),
-                _ => (key.name.clone(), look.text),
-            };
-            let strong = egui::RichText::new(name).size(size::WORDS).strong().color(ink);
-            let strong = egui::WidgetText::from(strong).into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Body);
-            let after = place.left() + strong.size().x + gap::S;
-            ui.painter().galley(pos2(place.left(), place.center().y - 0.5 * strong.size().y), strong, ink);
-            if let Some(known) = known {
-                let rest = Rect::from_min_max(pos2(after, place.top()), place.max);
-                words_in(ui, rest, known.name, FontId::proportional(size::WORDS), look.quiet, egui::Align2::LEFT_CENTER);
-                if icon_button(ui, "info", "Official Description", true) {
-                    ui.ctx().open_url(egui::OpenUrl::new_tab(known.spec_url()));
+        let row = vec2(ui.available_width(), size::CONTROL);
+        ui.allocate_ui_with_layout(row, Layout::right_to_left(Align::Center), |ui| {
+            if entry.automatic || is_generated(key.kind.engine(), &key.name) {
+                let now = usize::from(!entry.automatic);
+                if let Some(picked) = Tabs::new("Who writes the code", &["Automatic", "Own Code"], now).fitted().show(ui)
+                    && picked != now
+                {
+                    self.set_automatic(cx, hand, key, entry, picked == 0);
                 }
+                ui.add_space(gap::M);
             }
-        });
-        ui.horizontal(|ui| {
-            if let Some(on) = check(ui, "Active", !entry.disabled) {
+            // A box takes all the room it is given.
+            let words = ui.painter().layout_no_wrap("Active".to_owned(), FontId::proportional(size::WORDS), look.text).size().x.ceil();
+            let on = ui.allocate_ui(vec2(words + size::ICON + 2.0 * gap::S, size::CONTROL), |ui| check(ui, "Active", !entry.disabled)).inner;
+            if let Some(on) = on {
                 self.run(cx, hand, "font.features.setDisabled", json!({"entries": [key.json()], "disabled": !on}));
             }
-            if entry.automatic || is_generated(key.kind.engine(), &key.name) {
-                ui.add_space(gap::M);
-                if let Some(on) = check(ui, "Generate Automatically", entry.automatic) {
-                    self.set_automatic(cx, hand, key, entry, on);
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                let name = shown_name(key.kind, entry);
+                let tag = (key.kind == Kind::Feature && !key.name.is_empty()).then(|| {
+                    let font = FontId::monospace(size::WORDS);
+                    ui.painter().layout_no_wrap(key.name.clone(), font, look.text)
+                });
+                let chip = tag.as_ref().map_or(0.0, |tag| tag.size().x + 2.0 * gap::S + gap::M);
+                let font = font_as(ui, Face::Bold, TITLE);
+                let wide = ui.painter().layout_no_wrap(name.clone(), font, look.text).size().x.ceil();
+                let wide = wide.min((ui.available_width() - chip - gap::S).max(0.0));
+                let (place, _) = ui.allocate_exact_size(vec2(wide, size::CONTROL), Sense::hover());
+                let ink = if key.name.is_empty() { look.quiet } else { look.text };
+                words_as_in(ui, place, &name, Face::Bold, TITLE, ink, Align2::LEFT_CENTER);
+                if let Some(tag) = tag {
+                    ui.add_space(gap::S);
+                    let (chip, _) = ui.allocate_exact_size(tag.size() + vec2(2.0 * gap::S, gap::S), Sense::hover());
+                    ui.painter().rect_filled(chip, size::RADIUS, look.band);
+                    ui.painter().galley(chip.center() - 0.5 * tag.size(), tag, look.text);
                 }
-            }
+            });
         });
-        ui.add_space(gap::XS);
+        ui.add_space(gap::M);
     }
 
     fn foot(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, key: &Key, entry: &Snippet, note: bool, checked: &Checked) {
+        if icon_toggle(ui, "search", "Find and Replace", self.find.is_open()) {
+            self.find.toggle();
+        }
         let snippets = self.snippets.get(ui, cx, "font.features.listSnippets", &json!({}));
         let mut insert = None;
         menu_button(ui, "swap-code", "Snippets", !entry.automatic, |ui| {
@@ -664,26 +743,26 @@ impl Features {
             self.code.save(cx, hand);
             self.insert_snippet(cx, hand, key, &snippet);
         }
-        if icon_toggle(ui, "search", "Find and Replace", self.find.is_open()) {
-            self.find.toggle();
-        }
         // A note that has words in it is always shown.
         if icon_toggle(ui, "tool-note", "Note", note) && entry.notes.is_empty() {
             self.note = !self.note;
             self.note_cursor = self.note.then(Cursor::default);
         }
-        let errors = checked.faults.iter().filter(|fault| fault.error).count();
-        let warnings = checked.faults.len().saturating_sub(errors);
-        let count = |many: usize, one: &str| if many == 1 { format!("1 {one}") } else { format!("{many} {one}s") };
-        let (said, ink) = match (errors, warnings) {
-            (0, 0) => return,
-            (0, _) => (count(warnings, "warning"), Look::of(ui).warn),
-            (_, 0) => (count(errors, "error"), Look::of(ui).bad),
-            _ => (format!("{}, {}", count(errors, "error"), count(warnings, "warning")), Look::of(ui).bad),
-        };
-        let nowhere = checked.faults.iter().find(|fault| fault.entry.is_none()).map(|fault| fault.words.clone());
-        let (place, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
-        words_in(ui, place, &nowhere.unwrap_or(said), FontId::proportional(size::WORDS), ink, egui::Align2::RIGHT_CENTER);
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let known = Some(key).filter(|key| key.kind == Kind::Feature).and_then(|key| registry::lookup(&key.name));
+            if let Some(known) = known
+                && icon_button(ui, "info", "Official Description", true)
+            {
+                ui.ctx().open_url(egui::OpenUrl::new_tab(known.spec_url()));
+            }
+            // What is wrong with no entry has no sign in the list.
+            if let Some(fault) = checked.faults.iter().find(|fault| fault.entry.is_none()) {
+                let ink = if fault.error { Look::of(ui).bad } else { Look::of(ui).warn };
+                let (place, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
+                words_in(ui, place, &fault.words, FontId::proportional(size::WORDS), ink, Align2::RIGHT_CENTER);
+                response.on_hover_text(&fault.words);
+            }
+        });
     }
 
     /// Puts a snippet in place of what is selected. Behind the end of the code it starts on a line of its own.
@@ -774,8 +853,9 @@ fn read_fault(found: &Value) -> Option<Fault> {
 /// Checks all the code of a copy of the font, and whether *Update* would write something else.
 fn look_through(session: &mut Session) -> Result<Checked, String> {
     let before = session.font().map_err(|e| glyphcraft_kit::plain(&e))?.features.clone();
+    let languages = session.font().map_or(0, forms::languages);
     if Key::all(&before).next().is_none() {
-        return Ok(Checked { faults: Vec::new(), stale: false });
+        return Ok(Checked { faults: Vec::new(), stale: false, languages });
     }
     // Only errors of a compiled font come with repairs.
     session.execute("font.features.compile", &json!({})).map_err(|e| glyphcraft_kit::plain(&e))?;
@@ -787,7 +867,7 @@ fn look_through(session: &mut Session) -> Result<Checked, String> {
     let stale = writes
         && session.execute("font.features.update", &json!({})).is_ok()
         && session.font().is_ok_and(|font| codes(&font.features) != codes(&before));
-    Ok(Checked { faults, stale })
+    Ok(Checked { faults, stale, languages })
 }
 
 /// The most rules of classes and features that are looked at for whether they match a glyph.
@@ -845,6 +925,32 @@ fn unknown_languages(font: &Font) -> Vec<Fault> {
 
 fn codes(all: &Entries) -> Vec<(&str, &str)> {
     Kind::ALL.into_iter().flat_map(|kind| kind.of(all)).map(|entry| (entry.name.as_str(), entry.code.as_str())).collect()
+}
+
+/// A gray heading of the list with what stands at its end; gives what that says.
+fn heading(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui) -> bool) -> bool {
+    ui.allocate_ui_with_layout(vec2(ui.available_width(), size::CONTROL), Layout::right_to_left(Align::Center), |ui| {
+        let pressed = add(ui);
+        let (place, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
+        words_in(ui, place.shrink2(vec2(gap::S, 0.0)), name, FontId::proportional(size::SMALL), Look::of(ui).quiet, Align2::LEFT_CENTER);
+        pressed
+    })
+    .inner
+}
+
+/// What an entry is called: a class with its sign, a feature by the name its designer gave it, else by its official one.
+fn shown_name(kind: Kind, entry: &Snippet) -> String {
+    if entry.name.is_empty() {
+        return NAMELESS.to_owned();
+    }
+    match kind {
+        Kind::Class => format!("@{}", entry.name),
+        Kind::Prefix => entry.name.clone(),
+        Kind::Feature => {
+            let own = entry.labels.iter().find(|label| label.language == "dflt").map(|label| label.value.clone());
+            own.or_else(|| registry::lookup(&entry.name).map(|known| known.name.to_owned())).unwrap_or_else(|| entry.name.clone())
+        }
+    }
 }
 
 /// Opens the question `dialog`, which finds what it is about with the window.
