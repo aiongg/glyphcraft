@@ -149,18 +149,20 @@ fn an_incompatible_glyph_that_does_not_export_stops_what_it_reaches() {
         assert!(listed(&f).is_empty(), "{case}");
         variable(&f).unwrap_or_else(|e| panic!("{case}: {e}"));
     }
-    for (case, params) in [
-        ("added by Export Glyphs", vec![export(&["o"]), remove(&["c", "d"])]),
-        ("added by a query about the masters", vec![export(&["mastersCompatible=0"]), remove(&["c", "d"])]),
-        ("added and kept", vec![export(&["o"]), keep(&["a", "o"])]),
-        ("a component", vec![remove(&["d"])]),
-        ("a component of a component", vec![remove(&["c"])]),
+    // One that is only drawn in others is named with a glyph that is built from it.
+    let drawn = "o (left out, but c is built from it)";
+    for (case, params, named) in [
+        ("added by Export Glyphs", vec![export(&["o"]), remove(&["c", "d"])], "o"),
+        ("added by a query about the masters", vec![export(&["mastersCompatible=0"]), remove(&["c", "d"])], "o"),
+        ("added and kept", vec![export(&["o"]), keep(&["a", "o"])], "o"),
+        ("a component", vec![remove(&["d"])], drawn),
+        ("a component of a component", vec![remove(&["c"])], drawn),
     ] {
         let f = hidden(&params);
         assert_refused(&f, &Options::default(), case);
         assert_eq!(listed(&f), ["o"], "{case}");
         let e = variable(&f).err().unwrap_or_else(|| panic!("{case}: the variable font was built"));
-        assert!(matches!(&e, CompileError::Incompatible(names) if names == "o"), "{case}: {e}");
+        assert!(matches!(&e, CompileError::Incompatible(names) if names == named), "{case}: {e}");
     }
 }
 

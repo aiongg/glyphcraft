@@ -645,8 +645,7 @@ pub fn assemble(
     let mut info = info::derive(font, &options.style_name, warnings);
     if (info.fixed_pitch || !info.fixed_pitch_stated) && is_monospaced(order, layout.compiled.gdef.as_deref()) {
         info.fixed_pitch = true;
-        // Latin text, monospaced proportion.
-        info.panose.get_or_insert([2, 0, 0, 9, 0, 0, 0, 0, 0, 0]);
+        info.panose.get_or_insert(glyphcraft_spacing::monospace::PANOSE);
     }
     if options.project.as_ref().is_some_and(|p| p.no_windows_style) {
         info.names.retain(|r| (r.platform, r.id) != (3, 17));
