@@ -3,7 +3,7 @@
 //! axis has nothing between its values.
 
 use crate::alternates::normal_layer;
-use crate::axes::{named_origin, same_continuous_values, same_discrete_values};
+use crate::axes::{origin, same_continuous_values, same_discrete_values};
 use crate::fc_keys::SOURCE_INACTIVE;
 use crate::plist::Value;
 use crate::{Font, Glyph, Layer, Master};
@@ -18,17 +18,11 @@ pub fn is_inactive(layer: &Layer) -> bool {
     }
 }
 
-/// The master interpolation of the whole font starts from: the one the origin parameters name, else the first.
-/// [`crate::axes::origin`] goes by the masters' names instead of the first.
-pub fn start(font: &Font) -> Option<&Master> {
-    named_origin(font).or_else(|| font.masters.first())
-}
-
 /// The master the calculation starts from at the values that the design location `at` has on the axes with listed values. A
-/// variable font holds one of these values, and starts from the master that stands there like [`start`] on every other axis.
+/// variable font holds one of these values, and starts from the master that stands there like [`origin`] on every other axis.
 /// `None` where none does: nothing is calculated at these values.
 pub fn start_at<'f>(font: &'f Font, at: &[f64]) -> Option<&'f Master> {
-    let whole = start(font)?;
+    let whole = origin(font)?;
     if font.axes.iter().all(|axis| axis.values.is_empty()) {
         return Some(whole);
     }

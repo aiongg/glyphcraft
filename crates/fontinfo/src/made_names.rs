@@ -686,7 +686,7 @@ fn follow_masters(before: &Font, font: &mut Font, build: Build<'_>, said: &mut S
     if same_masters && from == to && before.info == font.info {
         return;
     }
-    let Some(default) = axes::default_source(font).or_else(|| font.masters.first()).map(|m| m.id.clone()) else { return };
+    let Some(default) = axes::default_source(font).map(|m| m.id.clone()) else { return };
     let ids: Vec<String> = font.masters.iter().map(|m| m.id.clone()).collect();
     let was: HashMap<&str, Made> = ids.iter().filter_map(|id| Some((id.as_str(), Made::of(before, Of::Master(id), build)?))).collect();
     let family = (from.as_str(), to.as_str());

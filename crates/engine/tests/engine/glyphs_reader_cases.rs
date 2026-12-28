@@ -42,7 +42,7 @@ fn read(dir: &Path, file: &str) -> Font {
 fn info_at(font: &Font, master: Option<&str>) -> Info {
     let id = match master {
         Some(name) => font.masters.iter().find(|m| m.name == name).map(|m| m.id.clone()),
-        None => axes::origin(font).map(|m| m.id.clone()),
+        None => axes::reference_origin(font).map(|m| m.id.clone()),
     };
     info::derive(&font.resolve(&Target::Master(id.unwrap())).unwrap(), "", &mut Vec::new())
 }
@@ -332,7 +332,7 @@ fn values_and_metrics() {
     );
     let file = "glyphs3/GlobalMetrics_font_customParameters.glyphs";
     let font = read(&dir, file);
-    let default = axes::origin(&font).map(|m| m.id.clone()).unwrap();
+    let default = axes::reference_origin(&font).map(|m| m.id.clone()).unwrap();
     for m in font.masters.iter().filter(|m| m.id == default || m.name == "Black") {
         let (label, want) = if m.id == default {
             ("the default master", "heights 800 -200 660 478; typo 950 -350 0; win 1185 420; hhea 950 -350 0; strikeout 287 40; underline -300 40")
@@ -498,7 +498,7 @@ fn painted_glyphs_and_their_palette() {
     ];
     for (file, glyphs, palette) in cases {
         let font = read(&dir, file);
-        let target = Target::Master(axes::origin(&font).unwrap().id.clone());
+        let target = Target::Master(axes::reference_origin(&font).unwrap().id.clone());
         let out = compile(&font, &target, Flavour::TrueType, &Options::default()).unwrap_or_else(|e| panic!("{file}: {e}"));
         let built = FontRef::new(&out.bytes).unwrap();
         let painted: Vec<&str> = (0u32..)

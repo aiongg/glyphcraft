@@ -339,7 +339,10 @@ fn axis_maps() {
     ];
     let mut report = Report::default();
     for c in cases {
-        let font = family(c.tag, c.params, c.masters, c.instances);
+        let mut font = family(c.tag, c.params, c.masters, c.instances);
+        // The defaults are those of fonts built from the master the other compilers take.
+        let origin = axes::reference_origin(&font).unwrap().id.clone();
+        Arc::make_mut(&mut font.info).params.set(axes::ORIGIN, Value::String(Str::new(origin)));
         let map = axes::mapping(&font, 0);
         report.check(c.name, (map.pairs().to_vec(), map.default), (c.points, c.default));
     }
@@ -397,7 +400,7 @@ fn the_default_master() {
     let origin = |params: &str, names: &[&str]| {
         let masters: Vec<At<'_>> = names.iter().zip([1.0, 2.0, 3.0, 4.0, 5.0]).map(|(n, at)| At(n, at, None, None)).collect();
         let font = family("wght", params, &masters, &[]);
-        axes::origin(&font).map(|m| m.name.clone()).unwrap_or_default()
+        axes::reference_origin(&font).map(|m| m.name.clone()).unwrap_or_default()
     };
     let mut report = Report::default();
     let by_name: [(&str, &[&str], &str); 5] = [
@@ -427,7 +430,7 @@ fn the_default_master() {
              glyphs = ();\nmetrics = ({{type = \"italic angle\";}});\nunitsPerEm = 1000;\n}}\n"
         );
         let font = read(&text).unwrap();
-        let found = axes::origin(&font).unwrap();
+        let found = axes::reference_origin(&font).unwrap();
         report.check(want, (found.id.as_str(), font.master_name(found)), ("m01", want));
         report.check("the name stays left out", write(&font).unwrap().matches("name = ").count(), 2);
     }

@@ -115,6 +115,7 @@ mod custom_param_editor;
 mod custom_params;
 mod custom_params_effective;
 mod decompose;
+mod default_master;
 mod dehint;
 mod dependencies;
 mod derived_glyphs;

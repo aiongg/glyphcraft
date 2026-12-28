@@ -25,7 +25,7 @@ use glyphcraft_interp::{Designspace, GlyphSources, MAX_GENERATED_INSTANCES};
 #[cfg(not(target_arch = "wasm32"))]
 use glyphcraft_io_ufo::ufo::FilesFrom;
 use glyphcraft_model::axes::{
-    SAME_VALUE, default_source, design_for_user, instance_class_value, mapping, mapping_parameter, master_stated_value, uses_axis_locations,
+    SAME_VALUE, design_for_user, instance_class_value, mapping, mapping_parameter, master_stated_value, origin, uses_axis_locations,
     width_class_value,
 };
 use glyphcraft_model::{Family, Font, Instance, Kerning, Layer, MAX_NAME_LEN, Master, PerAxis, Shape, SourceFormat, StyleClass};
@@ -514,7 +514,7 @@ fn imported_master(p: &Params, font: &Font, other: &Font, m: &Master, id: &str) 
         };
         value.copied().unwrap_or(0.0)
     }));
-    let default = default_source(font).unwrap_or(first);
+    let default = origin(font).unwrap_or(first);
     let mut users = user_values(other, m);
     let (mut by_class, mut unstated) = (Vec::new(), Vec::new());
     let mut location: Vec<f64> = Vec::with_capacity(font.axes.len());

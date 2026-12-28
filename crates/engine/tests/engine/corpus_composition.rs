@@ -151,7 +151,7 @@ fn composition_and_default_anchors_against_the_corpus() {
         };
         read += 1;
         let source = p.strip_prefix(&corpus).unwrap_or(p).display().to_string();
-        let Some(master) = glyphcraft_model::axes::origin(&font).or_else(|| font.masters.first()).map(|m| m.id.clone()) else { continue };
+        let Some(master) = glyphcraft_model::axes::origin(&font).map(|m| m.id.clone()) else { continue };
         let before = (composition.compared, composition.by_class.values().sum::<usize>());
         for g in font.glyphs.iter() {
             let Some(layer) = g.layer(&master) else { continue };

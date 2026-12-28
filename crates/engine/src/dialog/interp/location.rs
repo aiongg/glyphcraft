@@ -187,7 +187,7 @@ fn virtual_given(session: &Session, given: &Map<String, Value>) -> Result<Map<St
     } else {
         out.remove("index");
     }
-    let origin = font.masters.first().map(|m| m.location.clone()).unwrap_or_default();
+    let origin = glyphcraft_model::axes::origin(font).map(|m| m.location.clone()).unwrap_or_default();
     first_values(font, &mut out, &entries(value), |i| origin.design(&font.axes, i));
     Ok(out)
 }

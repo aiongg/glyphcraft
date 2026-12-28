@@ -617,13 +617,30 @@ fn merge_unwritten(entries: &mut Features, entry: AutoEntry, written: &[(String,
 ///   they are listed in [`UpdateReport::not_generated`];
 /// - aalt and the Languagesystems prefix are computed last, from the merged features.
 pub fn update(entries: &Features, cx: &AutoContext) -> Result<UpdateReport, FeatureError> {
-    regenerate(entries, cx, true)
+    regenerate(entries, cx, Entries::Added)
 }
 
 /// [`update`] of the entries the font has, adding none, as an export refreshes them: aalt and the
 /// Languagesystems prefix are computed from what is there, so they name no feature the font lacks.
 pub fn refresh(entries: &Features, cx: &AutoContext) -> Result<UpdateReport, FeatureError> {
-    regenerate(entries, cx, false)
+    regenerate(entries, cx, Entries::Kept)
+}
+
+/// [`refresh`] once glyphs are gone from the font for good: an automatic class without a glyph left goes with them, also
+/// where code still names it. The caller says where.
+pub fn refresh_after_removal(entries: &Features, cx: &AutoContext) -> Result<UpdateReport, FeatureError> {
+    regenerate(entries, cx, Entries::Cut)
+}
+
+/// What [`regenerate`] does with entries beyond writing those anew that there is something for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Entries {
+    /// Those the font lacks are added.
+    Added,
+    /// None is added, and a class that the staying code names stays without a glyph.
+    Kept,
+    /// None is added, and every class without a glyph goes.
+    Cut,
 }
 
 /// The automatic classes of `entries` that the staying code names: what is written by hand, and what is `generated` now.
@@ -638,7 +655,8 @@ fn classes_named(entries: &Features, generated: &[AutoEntry]) -> Vec<String> {
     classes.filter(|class| staying.iter().any(|code| names(code, &class.name))).map(|class| class.name.clone()).collect()
 }
 
-fn regenerate(entries: &Features, cx: &AutoContext, add: bool) -> Result<UpdateReport, FeatureError> {
+fn regenerate(entries: &Features, cx: &AutoContext, mode: Entries) -> Result<UpdateReport, FeatureError> {
+    let add = mode == Entries::Added;
     let mut generated = Vec::new();
     for generator in generators() {
         if generator.names().iter().any(|n| DERIVED.contains(n)) {
@@ -654,7 +672,7 @@ fn regenerate(entries: &Features, cx: &AutoContext, add: bool) -> Result<UpdateR
     }
     // A class that code names stays in an export that has none of its glyphs: the rules that need them are then left out with
     // them, while code that names a class the font lacks does not compile.
-    let named: Vec<String> = if add { Vec::new() } else { classes_named(entries, &generated) };
+    let named: Vec<String> = if mode == Entries::Kept { classes_named(entries, &generated) } else { Vec::new() };
     let mut merged = entries.clone();
     for kind in [EntryKind::Prefix, EntryKind::Class, EntryKind::Feature] {
         list_mut(&mut merged, kind).retain(|s| {

@@ -259,11 +259,11 @@ impl Resolver<'_, '_> {
         font_key(ctx.font, key)
     }
 
-    /// The master a glyph property is read on: the context's, else the font's first.
+    /// The master a glyph property is read on: the context's, else the font's default one.
     fn master_id(&self) -> Option<&str> {
         match self.ctx.master {
             Some(m) => Some(m.id.as_str()),
-            None => self.ctx.font.default_master().ok().map(|m| m.id.as_str()),
+            None => glyphcraft_model::axes::origin(self.ctx.font).map(|m| m.id.as_str()),
         }
     }
 

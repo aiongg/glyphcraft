@@ -14,7 +14,8 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 use glyphcraft_geom::PathEl;
-use glyphcraft_model::{Font, Glyph, KernTable, Kerning, Layer, Shape};
+use glyphcraft_model::axes::origin;
+use glyphcraft_model::{Font, Glyph, KernTable, Kerning, Layer, ModelError, Shape};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
@@ -965,12 +966,12 @@ pub(super) struct MatchedMaster {
 /// match.
 pub(super) fn matched_masters(a: &Font, b: &Font) -> Result<Vec<MatchedMaster>> {
     let mm = MasterMap::new(a, b);
-    let default = a.default_master()?;
+    let default = origin(a).ok_or(ModelError::NoMaster)?;
     let mut out: Vec<MatchedMaster> =
         mm.ids(a, b).into_iter().filter_map(|(x, y)| Some(MatchedMaster { name: a.master(&x).ok()?.name.clone(), a: x, b: y? })).collect();
     out.sort_by_key(|m| m.a != default.id);
     if out.is_empty() {
-        out.push(MatchedMaster { name: default.name.clone(), a: default.id.clone(), b: b.default_master()?.id.clone() });
+        out.push(MatchedMaster { name: default.name.clone(), a: default.id.clone(), b: origin(b).ok_or(ModelError::NoMaster)?.id.clone() });
     }
     Ok(out)
 }

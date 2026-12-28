@@ -295,7 +295,6 @@ fn read(path: &Path, face: u32) -> Result<FileFont> {
     let font = glyphcraft_decompile::decompile(&sfnt, None)?.font;
     font.check()?;
     let master = glyphcraft_model::axes::origin(&font)
-        .or_else(|| font.masters.first())
         .map(|m| m.id.clone())
         .ok_or_else(|| EngineError::Io(format!("{}: the font has no master", path.display())))?;
     let glyph_order: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
