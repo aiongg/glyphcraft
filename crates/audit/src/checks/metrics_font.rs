@@ -9,7 +9,7 @@
 //! comparefamily in AFDKO 5.0.1 (https://github.com/adobe-type-tools/afdko, Apache License 2.0,
 //! Copyright Adobe).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use glyphcraft_geom::{BezPath, Line, ParamCurve, Rect};
 use read_fonts::ps::cff::dict::{Entry, entries};
