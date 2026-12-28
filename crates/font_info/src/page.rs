@@ -1,7 +1,7 @@
 //! What the pages are made of: the column of names, a heading with what stands at its right, and letters of the font.
 
 use egui::{Align, Layout, Rect, Ui, pos2, vec2};
-use glyphcraft_kit::controls::words;
+use glyphcraft_kit::controls::{Face, font_as, words, words_as_in};
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::{Font, Master, axes};
 use glyphcraft_kit::{Cx, Look, gap, size};
@@ -33,7 +33,11 @@ pub fn heading(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
     ui.allocate_ui_with_layout(vec2(ui.available_width(), size::CONTROL), Layout::right_to_left(Align::Center), |ui| {
         add(ui);
         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-            ui.label(egui::RichText::new(title).size(size::TITLE).strong().color(Look::of(ui).text));
+            let ink = Look::of(ui).text;
+            let font = font_as(ui, Face::Bold, size::TITLE);
+            let wide = ui.painter().layout_no_wrap(title.to_owned(), font, ink).size().x.ceil();
+            let (place, _) = ui.allocate_exact_size(vec2(wide, size::CONTROL), egui::Sense::hover());
+            words_as_in(ui, place, title, Face::Bold, size::TITLE, ink, egui::Align2::LEFT_CENTER);
         });
     });
     ui.add_space(gap::S);
