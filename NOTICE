@@ -35,6 +35,8 @@ The licence text of each bundled third-party file sits next to it, and the file 
     the language populations of common/supplemental/supplementalData.xml.
     Unicode License v3, Copyright (c) 2004-2026 Unicode, Inc. (LICENSE-CLDR.txt). Its copy of
     IANA's language subtag registry (CC0-1.0) gives the English names CLDR lacks.
+    crates/glyphdata/data/countries.txt, the languages of each country, is made from the territory
+    information and the display names of the same release.
   - The Google Fonts language data (https://github.com/googlefonts/lang),
     Lib/gflanguages/data/languages at commit 732e9ed80b578ff86b2b90fa87b2cb389624bd31: the letters
     of the entries listed in xtask/glyphsets.toml. Apache License 2.0 (LICENSE-gflanguages.txt).

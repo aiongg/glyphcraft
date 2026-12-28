@@ -96,6 +96,7 @@ use glyphcraft_engine_glyphs::cmd::glyph_order;
 use glyphcraft_engine_glyphs::cmd::glyph_properties;
 use glyphcraft_engine_glyphs::cmd::glyph_search;
 use glyphcraft_engine_glyphs::cmd::glyph_set;
+use glyphcraft_engine_glyphs::cmd::glyph_sets;
 pub use glyphcraft_engine_glyphs::cmd::glyph_sources;
 use glyphcraft_engine_glyphs::cmd::glyph_sources_query;
 use glyphcraft_engine_glyphs::cmd::glyph_unicode_swap;
@@ -389,6 +390,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     glyph::specs,
     decompose::specs,
     glyph_set::specs,
+    glyph_sets::specs,
     glyph_alternate::specs,
     ligature::specs,
     glyph_unicode_swap::specs,
