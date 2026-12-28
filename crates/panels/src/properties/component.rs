@@ -3,12 +3,11 @@
 
 use std::cell::Cell;
 
-use glyphcraft_kit::controls::{Slide, button_if, check, slider};
+use glyphcraft_kit::controls::{Slide, check, slider};
 use glyphcraft_kit::engine::model::Layer;
 use glyphcraft_kit::part::Live;
 use glyphcraft_kit::{Ask, Cx, Ui, Value, json, size};
 use glyphcraft_widgets::Asked;
-use glyphcraft_widgets::changed_component::changed_component;
 use glyphcraft_widgets::fields::Num;
 use glyphcraft_widgets::form::row;
 
@@ -43,9 +42,6 @@ impl Components {
         let axes = self.axes.get(ui, cx, "smart.describe", &question).filter(|answer| *answer.asked == question);
         for axis in axes.as_deref().and_then(|answer| answer["rows"].as_array()).into_iter().flatten() {
             self.axis(ui, cx, chosen, axis);
-        }
-        if button_if(ui, "Same Change in Other Glyphs…", changed_component(cx).is_some()) {
-            cx.open("23.2.7");
         }
     }
 

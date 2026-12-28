@@ -22,6 +22,7 @@ mod generate;
 mod languages;
 mod master_parts;
 mod masters;
+mod name_particles;
 mod names;
 mod notes;
 mod other_glyphs;
@@ -57,6 +58,7 @@ pub const PARTS: &[PartDef] = &[
     PartDef::new("23.4.5", || Box::<sync_metrics::SyncMetrics>::default()),
     PartDef::new("23.4.6", || Box::<take_in::AlreadyThere>::default()),
     PartDef::new("23.4.8", || Box::<take_in::InCode>::default()),
+    PartDef::new("23.4.9", || Box::<name_particles::NameParticles>::default()),
     PartDef::new("23.5.2", || Box::<generate::Generate>::default()),
     PartDef::new("23.4.7", || Box::<features::ReplaceCode>::default()),
 ];

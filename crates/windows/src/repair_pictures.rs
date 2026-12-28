@@ -1,0 +1,78 @@
+//! What 23.6.1 Repair shows of each glyph: the repair is made on a copy of the font, and each drawing stands beside what
+//! became of it, with the nodes that go and come marked.
+
+use std::sync::Arc;
+
+use glyphcraft_kit::engine::Session;
+use glyphcraft_kit::engine::model::{Font, Layer, NodeKind, Shape};
+use glyphcraft_kit::letters::BezPath;
+use glyphcraft_kit::{Value, plain};
+use glyphcraft_widgets::blocks::MarkedDrawing;
+
+/// The most glyphs that are drawn; further ones are listed by their names.
+const DRAWN: usize = 600;
+
+#[derive(Clone, Default)]
+pub struct Repaired {
+    pub name: String,
+    /// The drawing and the width, as the glyph is now; `None` for one that isn't drawn here.
+    pub drawing: Option<(Arc<BezPath>, f64)>,
+    pub before: MarkedDrawing,
+    pub after: MarkedDrawing,
+}
+
+/// The glyphs `names` before and after `audit.fix` with `asked`. `report` marks where the problems are.
+pub fn repaired(session: &Session, asked: &Value, names: &[String], report: Option<&Value>) -> Result<Vec<Repaired>, String> {
+    let mut copy = Session::from(session.detached().map_err(|e| plain(&e))?.session());
+    copy.execute("audit.fix", asked).map_err(|e| plain(&e))?;
+    let (font, then) = (session.font().map_err(|e| plain(&e))?, copy.font().map_err(|e| plain(&e))?);
+    Ok(names.iter().enumerate().map(|(at, name)| one(font, then, name, report.filter(|_| at < DRAWN), at < DRAWN)).collect())
+}
+
+fn one(font: &Font, then: &Font, name: &str, report: Option<&Value>, drawn: bool) -> Repaired {
+    let mut made = Repaired { name: name.to_owned(), ..Repaired::default() };
+    let (Some(before), Some(after)) = (font.glyph(name).filter(|_| drawn), then.glyph(name)) else { return made };
+    let masters = || before.layers.iter().filter(|layer| layer.is_master_layer());
+    // The first master in which the drawing changes, else the first.
+    let changed = |layer: &&Layer| after.layer(&layer.id).is_some_and(|then| then.shapes != layer.shapes);
+    let Some(layer) = masters().find(changed).or_else(|| masters().next()) else { return made };
+    let new = after.layer(&layer.id).unwrap_or(layer);
+    let (path, nodes) = drawing(font, layer);
+    let (then_path, then_nodes) = drawing(then, new);
+    let missing = |from: &[[f64; 2]], node: &[f64; 2]| !from.iter().any(|other| (other[0] - node[0]).abs() < 0.5 && (other[1] - node[1]).abs() < 0.5);
+    let mut gone: Vec<[f64; 2]> = nodes.iter().copied().filter(|node| missing(&then_nodes, node)).collect();
+    gone.extend(reported(report, name, &layer.id));
+    let come = then_nodes.iter().copied().filter(|node| missing(&nodes, node)).collect();
+    let path = Arc::new(path);
+    made.drawing = Some((Arc::clone(&path), layer.width));
+    made.before = MarkedDrawing { path, marks: gone };
+    made.after = MarkedDrawing { path: Arc::new(then_path), marks: come };
+    made
+}
+
+/// The outline of a layer with its components, and its on-curve nodes.
+fn drawing(font: &Font, layer: &Layer) -> (BezPath, Vec<[f64; 2]>) {
+    let (mut outline, mut nodes) = (BezPath::new(), Vec::new());
+    for shape in &layer.shapes {
+        match shape {
+            Shape::Path(path) => {
+                nodes.extend(path.nodes.iter().filter(|node| node.kind != NodeKind::OffCurve).map(|node| [node.x, node.y]));
+                outline.extend(path.to_bez().into_iter().flatten());
+            }
+            Shape::Component(component) => outline.extend(font.component_outline(component, &layer.master).into_iter().flatten()),
+            _ => {}
+        }
+    }
+    (outline, nodes)
+}
+
+/// The spots the check points at in this layer.
+fn reported<'a>(report: Option<&'a Value>, glyph: &'a str, layer: &'a str) -> impl Iterator<Item = [f64; 2]> + 'a {
+    let results = report.and_then(|report| report.get("results")).and_then(Value::as_array).into_iter().flatten();
+    results.filter_map(move |result| {
+        let place = result.get("location")?;
+        let text = |key: &str| place.get(key).and_then(Value::as_str);
+        let point = place.get("point")?;
+        (text("glyph") == Some(glyph) && text("layer") == Some(layer)).then_some([point.get(0)?.as_f64()?, point.get(1)?.as_f64()?])
+    })
+}
