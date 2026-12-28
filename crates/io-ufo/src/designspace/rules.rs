@@ -1115,7 +1115,8 @@ fn recover(axes: &[DsAxis], rules: &[Parsed<'_>], brackets: &[(String, String)])
 /// set of conditions on the axes with both ends, substituting glyphs `<glyph>.BRACKET.<suffix>`
 /// the font has. A bracket glyph's region comes from the rules ([`recover`]); each master's
 /// layer of it with a non-empty [`ORIGINAL_LAYER_NAME`] becomes an alternate layer of that name,
-/// with the region as its rules (an end at the axis's end left open), its components pointing
+/// with the region as its rules (an end at the axis's end left open, but for the lower end of the first
+/// axis where the region is the whole space), its components pointing
 /// back at their glyphs, and the GLIF of the UFO layer `<name>.background` as its background; the
 /// others stood in for a master layer and go. The bracket glyphs' kerning goes with them. `None`
 /// when the document is not in that form, or a bracket glyph has other layers.
@@ -1166,7 +1167,14 @@ pub(crate) fn raise(font: &Font, rules: &Rules) -> Option<Font> {
     let ranges = recover(&axes, &parsed, &order);
     let mut boxes: Vec<(String, String, Vec<AxisRule>)> = Vec::new();
     for ((w, b), r) in order.iter().zip(ranges) {
-        boxes.push((w.clone(), b.clone(), axis_rules(&axes, &r?)));
+        let mut rules = axis_rules(&axes, &r?);
+        // A range over the whole space needs a bound to be one: a rule without any is the normal drawing's.
+        if rules.iter().all(|r| *r == AxisRule::default())
+            && let (Some(first), Some(axis)) = (rules.first_mut(), axes.first())
+        {
+            first.min = Some(axis.min);
+        }
+        boxes.push((w.clone(), b.clone(), rules));
     }
     let rules_for = |name: &str| boxes.iter().find(|(w, _, _)| w == name).map(|(_, b, r)| (b.as_str(), r));
     let order = &boxes;

@@ -142,10 +142,11 @@ pub fn unlinked(font: &Font) -> Cow<'_, Font> {
     }
     if !masters.is_empty() {
         Arc::make_mut(&mut out.masters).retain(|m| !masters.contains(m.id.as_str()));
+        let heir = out.masters.first().map(|m| m.id.clone());
         for i in 0..out.glyphs.len() {
             let has = out.glyphs.as_arcs().get(i).is_some_and(|g| g.layers.iter().any(|l| masters.contains(l.master.as_str())));
             if has && let Some(mut g) = out.glyphs.get_mut_at(i) {
-                g.layers.retain(|l| !masters.contains(l.master.as_str()));
+                g.remove_masters(|master| masters.contains(master), heir.as_deref());
             }
         }
         let k = Arc::make_mut(&mut out.kerning);

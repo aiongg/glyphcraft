@@ -15,6 +15,7 @@ use glyphcraft_hinting::ps::is_ps;
 use glyphcraft_model::{
     Annotation, AxisRule, Background, ColorLabel, Extra, Family, Font, Glyph, Guide, Hint, Image, Layer, MetricsKeys, PaletteEntry, PartProperty,
     PerAxis, SmartPole,
+    backgrounds::DRAWING_LAYER,
     guide_follow::{self, Holder},
 };
 use glyphcraft_plist::Value;
@@ -391,6 +392,8 @@ struct Seen<'a> {
     id: bool,
     /// The layer is an alternate layer that a designspace's rules bring back.
     alternate: bool,
+    /// The layer is an intermediate layer that a designspace has a source for.
+    source: bool,
 }
 
 /// A missing number of a list stands as `false`.
@@ -443,7 +446,7 @@ pub(crate) fn full_color_runs(l: &Layer) -> Option<Vec<usize>> {
 
 /// The layer's data that its GLIF and glyphsLib's keys do not give back. `written` is the layer as the
 /// files hold it, `runs` the runs of a master layer that the reader finds in the colour layer list.
-fn layer_fields(font: &Font, l: &Layer, written: &Layer, seen: &Seen<'_>, runs: Option<&[usize]>, designspace: bool) -> Fields {
+fn layer_fields(font: &Font, l: &Layer, written: &Layer, seen: &Seen<'_>, runs: Option<&[usize]>) -> Fields {
     let i = &*l.info;
     let a = &i.attrs;
     let mut f = Fields::default();
@@ -458,7 +461,7 @@ fn layer_fields(font: &Font, l: &Layer, written: &Layer, seen: &Seen<'_>, runs: 
     f.opt("color", i.color.as_ref().map(color_value));
     // Else the glyph's layer mapping or the colour layer list says it.
     f.opt("colorPalette", a.color_palette.filter(|_| written.info.attrs.color_palette.is_none()).map(palette_value));
-    if !a.coordinates.is_empty() && !(designspace && designspace::intermediate_comes_back(font, l)) {
+    if !a.coordinates.is_empty() && !seen.source {
         f.put("coordinates", gaps(a.coordinates.in_order(&font.axes).iter().copied()));
     }
     f.opt("extra", extra_value(&l.extra));
@@ -518,6 +521,11 @@ fn word_of(v: &Value) -> Option<u16> {
     // In range and whole, so the conversion is exact.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     Some(n as u16)
+}
+
+/// The name of its UFO layer that the entry of `l` states: the writer gave it another than the layer's own.
+pub(crate) fn name_in_file(l: &Layer) -> Option<&str> {
+    l.info.user_data.get(LAYER)?.as_dict()?.get("nameInFile")?.as_str()
 }
 
 /// Whether the entry `v` of the master layer `l` is that of a UFO layer which a designspace makes a
@@ -688,14 +696,19 @@ pub(super) fn stow(font: &Font, out: &mut Font, doc: Doc<'_>) {
     let designspace = doc == Doc::Designspace;
     // The entries, by glyph, layer and key.
     let mut found: Vec<(usize, usize, &'static str, Fields)> = Vec::new();
+    let mut marked: Vec<(usize, usize)> = Vec::new();
     {
         // The layers as the writer takes them: which go to the colour layer list is settled first.
         let settled = crate::colorsettle::settle(out).font;
         let made = settled.as_ref().unwrap_or(out);
         let mut names: HashMap<*const Layer, String> = HashMap::new();
         if plain {
-            for m in libs(made, doc).into_iter().filter_map(|i| made.masters.get(i)) {
-                names.extend(ufo::layer_names(made, m));
+            // The glyphs are shared with `made`, and so are the layers the names are for.
+            let placed = if designspace { designspace::placed_layer_sources(made).ok().flatten() } else { None };
+            let view = placed.as_ref().unwrap_or(made);
+            let mut sources = if designspace { designspace::layer_sources(view) } else { HashMap::new() };
+            for m in libs(view, doc).into_iter().filter_map(|i| view.masters.get(i)) {
+                names.extend(ufo::layer_names(view, m, sources.remove(&m.id).unwrap_or_default()));
             }
         }
         // The id every layer of a UFO layer has, which its lib then holds.
@@ -732,9 +745,22 @@ pub(super) fn stow(font: &Font, out: &mut Font, doc: Doc<'_>) {
                             || glyphkeys::usable_id(&l.id) && shared.get(&(l.master.as_str(), n)).copied().flatten() == Some(l.id.as_str())
                     })
                 };
-                let seen = Seen { name: name.filter(|_| !l.is_master_layer()), id, alternate };
-                found.push((gi, li, LAYER, layer_fields(font, l, written, &seen, runs.get(&(gi, li)).map(Vec::as_slice), designspace)));
+                let source =
+                    designspace && designspace::intermediate_comes_back(made, written) && ufo::ufo_layer_name(made, written).as_deref() == name;
+                let seen = Seen { name: name.filter(|_| !l.is_master_layer()), id, alternate, source };
+                found.push((gi, li, LAYER, layer_fields(font, l, written, &seen, runs.get(&(gi, li)).map(Vec::as_slice))));
+                // On the layer of a source the mark of a background would make a reader leave the layer out of it.
+                if (source || l.is_master_layer()) && !l.is_background_layer() && l.info.user_data.get(DRAWING_LAYER).is_some() {
+                    marked.push((gi, li));
+                }
             }
+        }
+    }
+    for (gi, li) in marked {
+        if let Some(mut g) = out.glyphs.get_mut_at(gi)
+            && let Some(l) = g.layers.get_mut(li)
+        {
+            set_entry(&mut l.info.user_data.0, DRAWING_LAYER, None);
         }
     }
     for (gi, li, key, fields) in found.into_iter().filter(|f| !f.3.0.is_empty()) {
