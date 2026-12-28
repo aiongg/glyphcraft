@@ -23,7 +23,7 @@ details = [
   "For many letters: select them in the Glyphs view first.",
   "Saved in the font file, never in the exported font.",
   "The minus button deletes it without asking. Undo brings it back.",
-  "A version can become a drawing between masters, an alternate shape or a color drawing: right-click its row › *Kind*.",
+  "A version can become an intermediate layer, an alternate shape or a color drawing: right-click it › *Use As*.",
 ]
 
 [[group.f]]

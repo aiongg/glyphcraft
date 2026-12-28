@@ -192,7 +192,7 @@
 "9.2.3" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: red bar and one sentence over the open letter; not over the other letters of a line" }
 "9.2.4" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "No node numbers" }
 "9.2.5" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Only the width can't be calculated again; another layer can't become one" }
-"9.2.6" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "A long name is cut off beside the range" }
+"9.2.6" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Saved as a designspace that has substitution rules of its own, an alternate shape opens again as a separate glyph; the bar over the page shows the file name of the range, such as [600‹wg]; a long name is cut off beside the range" }
 "9.2.7" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Only the width can't be calculated" }
 "9.2.8" = { engine = "complete", window = "complete", old_window = "partial" }
 "9.2.9" = { engine = "complete", window = "none", old_window = "none" }
@@ -359,7 +359,7 @@
 "21.2.13" = { window = "complete" }
 "21.2.14" = { window = "complete" }
 "21.2.15" = { window = "complete" }
-"21.2.16" = { window = "mostly", missing = "No Kind, no Calculate Again for the width only" }
+"21.2.16" = { window = "mostly", missing = "Use As, Turn into Version, Calculate Again and the menus of corner, cap and segment components were not tried" }
 "21.2.17" = { window = "complete" }
 "21.2.18" = { window = "mostly", missing = "Larger: several problems cannot be chosen at once" }
 "21.2.19" = { window = "complete" }
