@@ -12,6 +12,7 @@ use glyphcraft_kit::message::{Tone, strip};
 use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, Value, gap, icons, json, plain, size};
 use glyphcraft_widgets::blocks::{PickedGlyph, glyph_choice, marked_pair, segments, warning};
 use glyphcraft_widgets::fields::page;
+use glyphcraft_widgets::form;
 
 use crate::fold::fold;
 use crate::opened::Opened;
