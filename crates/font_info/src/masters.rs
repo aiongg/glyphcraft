@@ -2,7 +2,6 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::Arc;
 
 use egui::{Align, Layout, ScrollArea, Sense, Ui, vec2};
 use glyphcraft_kit::controls::{Heading, button, icon_button, pick, words};
@@ -114,7 +113,7 @@ impl Masters {
         }
         match self.sheet.arrived.take() {
             Some(Came::Copies(new)) => self.chosen = new,
-            Some(Came::Masters(offer)) => self.add_others(ui, cx, hand, font, offer),
+            Some(Came::Masters(offer)) => self.add_others(cx, hand, font, offer),
             _ => {}
         }
         if let Some(before) = &self.before {
@@ -146,12 +145,12 @@ impl Masters {
     }
 
     /// Adds masters of another font; asks first when that font has more glyphs.
-    fn add_others(&mut self, ui: &Ui, cx: &Cx<'_>, hand: &Hand, font: &model::Font, offer: Offer) {
+    fn add_others(&mut self, cx: &Cx<'_>, hand: &Hand, font: &model::Font, offer: Offer) {
         if offer.glyphs.is_empty() {
             add_master(cx, hand, &self.next, "font.master.addFromOtherFont", json!({"sources": offer.sources}));
         } else {
             self.before = Some(font.masters.iter().map(|master| master.id.clone()).collect());
-            other_glyphs::ask(ui, cx, offer);
+            other_glyphs::ask(cx, &offer);
         }
     }
 
@@ -216,7 +215,7 @@ impl Masters {
             if let Some(key) = self.other.show(ui, "Add Other Font", &choices)
                 && let Some((_, offer)) = self.other_masters.iter().find(|(choice, _)| choice.key == key)
             {
-                self.add_others(ui, cx, hand, font, offer.clone());
+                self.add_others(cx, hand, font, offer.clone());
             }
         }
         if let Some((command, params)) = add {
@@ -591,8 +590,6 @@ fn other_masters(cx: &Cx<'_>, hand: &Hand, others: &Others) {
         for (at, doc) in session.documents().iter().enumerate().filter(|(_, doc)| Some(doc.id) != own) {
             let title = doc.shown_name();
             let own = session.font().map_err(|e| glyphcraft_kit::plain(&e))?;
-            let glyphs = doc.font.glyphs.iter().filter(|glyph| own.glyph(&glyph.name).is_none()).map(|glyph| glyph.name.clone());
-            let glyphs = Arc::new(glyphs.collect::<Vec<_>>());
             for master in doc.font.masters.iter() {
                 let choice = Choice {
                     key: format!("{at} {}", master.id),
@@ -600,7 +597,7 @@ fn other_masters(cx: &Cx<'_>, hand: &Hand, others: &Others) {
                     also: String::new(),
                     what: "It comes with its name, numbers, drawings, heights and kerning. If that font has more glyphs, you can choose which of them come along.".to_owned(),
                 };
-                found.push((choice, Offer { sources: vec![json!({"font": at, "master": master.id})], glyphs: Arc::clone(&glyphs) }));
+                found.push((choice, Offer::new(doc, std::slice::from_ref(&master.id), own)));
             }
         }
         if found.is_empty() {

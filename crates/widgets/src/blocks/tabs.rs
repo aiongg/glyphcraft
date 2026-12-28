@@ -1,7 +1,7 @@
 //! Segments side by side, one of them in hand: views of the same thing (*Languages*, *Countries*) or a choice of a few words.
 
 use egui::{Align2, Color32, Key, Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
-use glyphcraft_kit::controls::{Face, font_as, fresh, words, words_as_in};
+use glyphcraft_kit::controls::{Face, font_as, fresh, pick, words, words_as_in};
 use glyphcraft_kit::{Look, gap, icons, size};
 
 use super::{Drawn, advance, edge, letter_at, stop, wide};
@@ -14,6 +14,7 @@ pub struct Tabs<'a> {
     names: &'a [&'a str],
     now: Option<usize>,
     fitted: bool,
+    menu: bool,
     icons: Option<&'a [&'a str]>,
     letters: Option<(Drawn<'a>, &'a [&'a [&'a str]])>,
     off: &'a [usize],
@@ -22,12 +23,17 @@ pub struct Tabs<'a> {
 impl<'a> Tabs<'a> {
     /// `name` says what they choose, to those who can't see them. They share the width there is.
     pub fn new(name: &'a str, names: &'a [&'a str], now: impl Into<Option<usize>>) -> Tabs<'a> {
-        Tabs { name, names, now: now.into(), fitted: false, icons: None, letters: None, off: &[] }
+        Tabs { name, names, now: now.into(), fitted: false, menu: false, icons: None, letters: None, off: &[] }
     }
 
     /// Only as wide as their words, for a row of a form.
     pub fn fitted(self) -> Tabs<'a> {
         Tabs { fitted: true, ..self }
+    }
+
+    /// A menu takes their place where they don't fit side by side. Only for `fitted` ones with words.
+    pub fn or_menu(self) -> Tabs<'a> {
+        Tabs { menu: true, fitted: true, ..self }
     }
 
     /// A picture in place of the word of each, which then is what the pointer over it tells. Only for `fitted` ones.
@@ -68,6 +74,10 @@ impl<'a> Tabs<'a> {
             }
         }
         let width = if self.fitted { widths.iter().sum::<f32>() + 2.0 * TRACK } else { ui.available_width() };
+        if self.menu && width > ui.available_width() {
+            let names: Vec<String> = self.names.iter().map(|name| (*name).to_owned()).collect();
+            return pick(ui, self.name, self.now.unwrap_or(0), &names, size::STATE).filter(|at| self.now != Some(*at));
+        }
         let (track, _) = ui.allocate_exact_size(vec2(width, size::CONTROL), Sense::hover());
         if !self.fitted {
             widths.resize(count, (track.width() - 2.0 * TRACK) / count as f32);

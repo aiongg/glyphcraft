@@ -4,7 +4,6 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
-use std::sync::Arc;
 
 use glyphcraft_kit::cx::plain;
 use glyphcraft_kit::engine::model::ids::StyleId;
@@ -275,9 +274,7 @@ fn paste_masters(session: &mut Session, all: &Value, arrived: &Arrived) -> Resul
     let Some(other) = other else {
         return Err(format!("Open the font {} first. Its masters come with their drawings.", title(all)));
     };
-    let glyphs = other.font.glyphs.iter().filter(|glyph| own.glyph(&glyph.name).is_none()).map(|glyph| glyph.name.clone());
-    let glyphs = Arc::new(glyphs.collect::<Vec<_>>());
-    let sources = wanted.iter().map(|master| json!({"font": from, "master": master})).collect();
-    *arrived.borrow_mut() = Some(Came::Masters(Offer { sources, glyphs }));
+    let masters: Vec<String> = wanted.iter().filter_map(|master| master.as_str().map(str::to_owned)).collect();
+    *arrived.borrow_mut() = Some(Came::Masters(Offer::new(other, &masters, own)));
     Ok(())
 }
