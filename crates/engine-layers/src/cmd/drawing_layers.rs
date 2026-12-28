@@ -331,10 +331,14 @@ mod tests {
         run(s, "layers.copyShapes", json!({"glyph": g, "layer": light, "shapes": [0], "to": light, "toSide": "background"}));
         run(s, "layers.rename", json!({"glyph": g, "layer": light, "side": "background", "name": "Scan"}));
         let mut ids = Vec::new();
-        // Two of the same name, and one with a name that means something in a UFO.
-        for (master, name, for_all) in
-            [(light, "Idea", false), (light, "Idea", false), (bold, "public.background", false), (bold, "Everywhere", true)]
-        {
+        // Two of the same name, and two with names that mean something in a UFO.
+        for (master, name, for_all) in [
+            (light, "Idea", false),
+            (light, "Idea", false),
+            (bold, "public.background", false),
+            (bold, "Everywhere", true),
+            (bold, "public.default", false),
+        ] {
             let made = run(s, "layers.addDrawingLayer", json!({"glyph": g, "master": master, "name": name, "allMasters": for_all}));
             let id = text(&made, "layer");
             let at = ids.len() * 10;
@@ -383,7 +387,7 @@ mod tests {
             rows
         };
         let before = seen(&s);
-        assert_eq!(before.iter().filter(|row| row.contains(" background ")).count(), 4, "{before:#?}");
+        assert_eq!(before.iter().filter(|row| row.contains(" background ")).count(), 5, "{before:#?}");
         assert_eq!(before.iter().filter(|row| row.contains("2026-10-08 12:00:00")).count(), 3, "the version and the two drawings made from one");
         for (file, more) in [
             ("a.glyphcraft", json!({})),

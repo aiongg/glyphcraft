@@ -108,7 +108,10 @@ pub(crate) fn paint(painter: &Painter, open: &Open<'_>, selection: &Selection) {
         LayerSide::Foreground => cx.letters.background(open.doc, &open.glyph.name, &open.layer.id).filter(|_| cx.is_on(BACKGROUND)),
         LayerSide::Background => cx.letters.outline(open.doc, &open.glyph.name, &open.layer.id),
     };
-    if let Some(path) = other {
+    // Behind a further background lies the one the letter holds itself, too.
+    let held = Some(&open.master.id).filter(|_| open.layer.is_background_layer() && cx.is_on(BACKGROUND));
+    let held = held.and_then(|master| cx.letters.background(open.doc, &open.glyph.name, master));
+    for path in other.into_iter().chain(held) {
         painter.extend(open.lines(&path, Stroke::new(1.0, look.drawn.background)));
     }
     // A master is compared in every letter, a version only in its own, and a background lies behind the drawings of its place.
