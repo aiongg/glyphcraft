@@ -106,11 +106,31 @@ fn shape(drawn: Drawn<'_>, name: &str, left: bool, em: f32, pixels: f32) -> Opti
     Some(faded(&mesh, [sign * full, sign * gone], |x| ((gone - sign * x) / (gone - full)).clamp(0.0, 1.0)))
 }
 
-/// How the letters of one card wrap: so many in a line, and the height of the card.
-fn size_of(card: &OverlayCard, wide: f32) -> (usize, f32) {
-    let line = (((wide - 2.0 * gap::S) / size::CHIP).floor() as usize).max(1);
-    let lines = card.letters.len().div_ceil(line).max(1) as f32;
-    (line, gap::S + size::OVERLAY + size::CONTROL + gap::XS + lines * size::CONTROL + gap::S)
+/// Where the letters of a card stand under its name, each as wide as it is drawn: the place of each from the left and the
+/// line it is in, with its width.
+fn chips(card: &OverlayCard, wide: f32, drawn: Option<Drawn<'_>>) -> Vec<(f32, usize, f32)> {
+    let room = wide - 2.0 * gap::S;
+    let (mut x, mut line) = (0.0, 0);
+    let place = |letter: &String| {
+        let ink = drawn.map_or(0.0, |drawn| drawn.letters.drawn_width(drawn.doc, letter, drawn.master, size::LETTER_LARGE));
+        let own = (ink + gap::XS).max(size::CHIP);
+        if x + own > room && x > 0.0 {
+            (x, line) = (0.0, line + 1);
+        }
+        let at = (x, line, own);
+        x += own;
+        at
+    };
+    card.letters.iter().map(place).collect()
+}
+
+/// From one line of letters to the next.
+const CHIP_LINE: f32 = size::CONTROL + gap::XS;
+
+/// The height of a card.
+fn height_of(card: &OverlayCard, wide: f32, drawn: Option<Drawn<'_>>) -> f32 {
+    let lines = chips(card, wide, drawn).last().map_or(1, |(_, line, _)| line + 1);
+    gap::S + size::OVERLAY + size::CONTROL + gap::XS + lines as f32 * CHIP_LINE + gap::S
 }
 
 impl<'a> LetterOverlay<'a> {
@@ -138,7 +158,7 @@ impl<'a> LetterOverlay<'a> {
         let mut tops = vec![0.0];
         let mut total = 0.0;
         for line in self.cards.chunks(columns) {
-            total += line.iter().map(|card| size_of(card, wide).1).fold(0.0, f32::max) + gap::S;
+            total += line.iter().map(|card| height_of(card, wide, drawn)).fold(0.0, f32::max) + gap::S;
             tops.push(total);
         }
         total -= gap::S;
@@ -233,11 +253,11 @@ impl Card<'_> {
         let name = named.with_min_x(named.left() + BOX + gap::S);
         words_in(ui, name, &format!("@{}", card.name), FontId::proportional(size::WORDS), look.hold, Align2::LEFT_CENTER);
         let strength = if card.on { 1.0 } else { 0.3 };
-        let line = size_of(card, place.width()).0;
         let mut pointed = None;
-        for (nth, letter) in card.letters.iter().enumerate() {
-            let min = pos2(inner.left() + (nth % line) as f32 * size::CHIP, named.bottom() + gap::XS + (nth / line) as f32 * size::CONTROL);
-            let chip = Rect::from_min_size(min, vec2(size::CHIP, size::CONTROL));
+        let places = chips(card, place.width(), drawn);
+        for (nth, (letter, (x, line, own))) in card.letters.iter().zip(places).enumerate() {
+            let min = pos2(inner.left() + x, named.bottom() + gap::XS + line as f32 * CHIP_LINE);
+            let chip = Rect::from_min_size(min, vec2(own, CHIP_LINE));
             let response = ui.interact(chip, id.with(("letter", nth)), Sense::CLICK);
             let out = card.is_out(nth);
             response.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, !out, letter.clone()));
@@ -247,7 +267,9 @@ impl Card<'_> {
             }
             if let Some(drawn) = drawn {
                 let ink = if out { look.pale.gamma_multiply(0.6) } else { look.ink.gamma_multiply(strength) };
-                drawn.letters.paint_middle(ui.painter(), drawn.doc, letter, drawn.master, chip, size::LETTER_LARGE, ink);
+                // Room above and below, so that tall letters stay on the line of the others.
+                let room = chip.expand2(vec2(0.0, gap::XS));
+                drawn.letters.paint_middle(ui.painter(), drawn.doc, letter, drawn.master, room, size::LETTER_LARGE, ink);
             }
             if out {
                 ui.painter().hline(chip.shrink(gap::XS).x_range(), chip.center().y, Stroke::new(1.0, look.quiet));
