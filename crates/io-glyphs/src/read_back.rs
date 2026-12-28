@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use glyphcraft_model::{
     Anchor, ColorLabel, Family, Font, Glyph, GlyphTable, Guide, Hint, Image, KernTable, Kerning, LayerAttrs, Master, MetricsKeys, Node, Params,
-    Properties, Shape, Transform, UserData,
+    Properties, Shape, Transform, UserData, backgrounds::DRAWING_LAYER,
 };
 use glyphcraft_plist::Value;
 use glyphcraft_plist::openstep;
@@ -429,6 +429,10 @@ fn settle_glyph(w: &mut Glyph, r: &mut Glyph, version: u32) {
     settle_color(&w.info.color, &mut r.info.color, version);
     settle_data(&w.info.user_data, &mut r.info.user_data);
     for (w, r) in w.layers.iter_mut().zip(&mut r.layers) {
+        // The mark of a background says nothing on a layer with a status, and is not written there.
+        if version == 2 && crate::layer::has_attr_keys(&w.info.attrs) && w.info.user_data.get(DRAWING_LAYER).is_some() {
+            crate::layer::without_mark(&mut w.info.user_data.0);
+        }
         // `layer::losses` names these.
         for i in [&mut w.info, &mut r.info] {
             if version == 2 {

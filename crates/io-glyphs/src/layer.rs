@@ -2,7 +2,7 @@
 //!
 //! | Field | Versions 3 and 4 | Version 2 |
 //! |---|---|---|
-//! | name | `name` | the same; brace, bracket and colour layers are named by their role (`{100, 20}`, `[300]`, `]300]`, `Color 1`) |
+//! | name | `name` | the same; brace, bracket and colour layers are named by their role (`{100, 20}`, `[300]`, `]300]`, `Color 1`); a layer with such a name and without the role has another one ([`v2_name`]) and its own in `userData` (`com.glyphcraft.layerName`) |
 //! | attributes | `attr`: `coordinates` (version 4: `"-"` for the master's value), `axisRules` `{min?, max?}`, `colorPalette` (an index or `"*"`), `color`, `sbixSize`, `svg` | read from the name, as glyphsLib 6.15.0 reads it (`classes.py`, Apache-2.0; see `NOTICE`) |
 //! | smart-glyph poles | `partSelection` `{property: 1 or 2}` | `userData.PartSelection` |
 //! | vertical metrics | `vertWidth`, `vertOrigin` | the same |
@@ -29,7 +29,8 @@
 use glyphcraft_model::{
     Anchor, Annotation, Axes, Axis, AxisRule, Background, Extra, Font, Guide, Hint, Image, Layer, LayerAttrs, LayerInfo, MAX_ANNOTATIONS,
     MAX_AXIS_VALUES, MAX_COORDINATE, MAX_LAYER_GUIDES, MAX_LAYER_HINTS, MAX_PART_PROPERTIES, MetricsKeys, PaletteEntry, PerAxis, Shape, SmartPole,
-    Transform,
+    Transform, UserData,
+    backgrounds::{DRAWING_LAYER, is_marked},
 };
 use glyphcraft_plist::openstep::{self, Dialect};
 use glyphcraft_plist::{Array, Dict, Layout, Num, Str, Value};
@@ -346,7 +347,6 @@ pub(crate) fn v2_attrs(name: &str) -> LayerAttrs {
 pub fn name_for(name: &str, before: &LayerAttrs, now: &LayerAttrs) -> Option<String> {
     let says = v2_attrs(name);
     let goes = |has: fn(&LayerAttrs) -> bool| !has(now) && (has(before) || !has(&says));
-    let has_color = |a: &LayerAttrs| a.color_palette.is_some() || a.full_color || a.svg || a.sbix_size.is_some();
     let (coordinates, rules, color) = (goes(|a| !a.coordinates.is_empty()), goes(|a| !a.axis_rules.is_empty()), goes(has_color));
     let mut out = name.to_string();
     loop {
@@ -370,6 +370,46 @@ pub fn name_for(name: &str, before: &LayerAttrs, now: &LayerAttrs) -> Option<Str
         out = out.trim().to_string();
     }
     Some(out).filter(|name| !name.is_empty())
+}
+
+/// The user data key for the name of a layer that has another one in a version 2 file ([`v2_name`]): `{name, nameInFile}`.
+const LAYER_NAME: &str = "com.glyphcraft.layerName";
+
+/// What a version 2 file calls a layer whose name says a status that the layer does not have ([`v2_attrs`]), so that every
+/// app reads what the layer is: the part that says it is put in parentheses, `Idea [50]` becomes `Idea (50)` and `Color`
+/// `(Color)`. `None` for a name that can stay.
+fn v2_name(info: &LayerInfo) -> Option<String> {
+    let name = info.name.as_deref()?;
+    let (says, has) = (v2_attrs(name), &info.attrs);
+    if has_color(&says) && !has_color(has) {
+        return Some(format!("({})", name.trim()));
+    }
+    let coordinates = !says.coordinates.is_empty() && has.coordinates.is_empty();
+    let rules = !says.axis_rules.is_empty() && has.axis_rules.is_empty();
+    let other = |c: char| match c {
+        '{' if coordinates => '(',
+        '}' if coordinates => ')',
+        '[' if rules => '(',
+        ']' if rules => ')',
+        _ => c,
+    };
+    (coordinates || rules).then(|| name.chars().map(other).collect())
+}
+
+/// Takes the names of [`LAYER_NAME`] out of the user data. The layer gets its own name back unless another app has renamed
+/// it since.
+fn take_layer_name(info: &mut LayerInfo) {
+    let Some(at) = info.user_data.0.entries.iter().position(|(k, _)| k.as_str() == LAYER_NAME) else { return };
+    let text = |key: &str| info.user_data.get(LAYER_NAME).and_then(Value::as_dict).and_then(|d| d.get(key)).and_then(str_of);
+    let (Some(name), Some(in_file)) = (text("name").filter(|n| !n.is_empty()), text("nameInFile")) else { return };
+    if info.name.as_deref() == Some(in_file.as_str()) {
+        info.name = Some(name);
+    }
+    info.user_data.0.remove_at(at);
+}
+
+fn has_color(a: &LayerAttrs) -> bool {
+    a.color_palette.is_some() || a.full_color || a.svg || a.sbix_size.is_some()
 }
 
 /// The last `[n]` or `]n]` in a name (spaces allowed around `n`): where it stands, whether it opens
@@ -752,13 +792,40 @@ fn metric_keys(version: u32) -> [Option<&'static str>; 7] {
 /// Version 2's user data key for the smart-glyph poles.
 const PART_SELECTION: &str = "PartSelection";
 
-/// The user data with the poles under [`PART_SELECTION`], placed where a sorted dictionary has
-/// it.
+/// The user data with the poles under [`PART_SELECTION`].
 fn user_data_with_poles(rest: &Dict, poles: &[SmartPole]) -> Dict {
     let mut d = rest.clone();
-    let at = d.entries.iter().position(|(k, _)| k.as_str().as_bytes() > PART_SELECTION.as_bytes()).unwrap_or(d.entries.len());
-    d.insert_at(at, PART_SELECTION, write_poles(poles));
+    insert_sorted(&mut d, PART_SELECTION, write_poles(poles));
     d
+}
+
+/// Puts an entry where a sorted dictionary has it.
+fn insert_sorted(d: &mut Dict, key: &str, value: Value) {
+    let at = d.entries.iter().position(|(k, _)| k.as_str().as_bytes() > key.as_bytes()).unwrap_or(d.entries.len());
+    d.insert_at(at, key, value);
+}
+
+/// The user data as a version 2 file has it: with the poles, with the layer's own name when `in_file` stands for it, and
+/// without the mark of a background on a layer with a status, where it says nothing. A reader of this version goes by the
+/// mark before the name.
+fn v2_user_data(info: &LayerInfo, in_file: Option<&str>) -> Dict {
+    let mut d = info.user_data.0.clone();
+    if has_attr_keys(&info.attrs) {
+        without_mark(&mut d);
+    }
+    if let (Some(in_file), Some(name)) = (in_file, info.name.as_deref()) {
+        d.entries.retain(|(k, _)| k.as_str() != LAYER_NAME);
+        let entries = vec![("name".into(), string(name)), ("nameInFile".into(), string(in_file))];
+        insert_sorted(&mut d, LAYER_NAME, Value::Dict(Dict { entries, layout: Layout::Multiline, ..Default::default() }));
+    }
+    if info.attrs.smart_poles.is_empty() { d } else { user_data_with_poles(&d, &info.attrs.smart_poles) }
+}
+
+/// Takes out what says that a layer is a background.
+pub(crate) fn without_mark(d: &mut Dict) {
+    if let Some(at) = d.entries.iter().position(|(k, _)| k.as_str() == DRAWING_LAYER) {
+        d.remove_at(at);
+    }
 }
 
 /// Takes the smart-glyph poles that are still in the layers' user data of a version 2 document, where
@@ -792,9 +859,7 @@ pub(crate) fn convert_poles(font: &mut Font) -> Option<String> {
 /// The layer's data, taken out of its dictionary.
 pub(crate) fn take_layer_info(d: &mut Dict, version: u32, shapes: &Shapes) -> LayerInfo {
     let mut info = LayerInfo { name: take_text(d, "name", version), ..Default::default() };
-    if version == 2 {
-        info.attrs = info.name.as_deref().map(v2_attrs).unwrap_or_default();
-    } else {
+    if version != 2 {
         info.attrs = take_same(d, "attr", version, |v| read_attrs(v, version), |a| write_attrs(a, &read_axes(a))).unwrap_or_default();
         info.attrs.smart_poles = take_same(d, "partSelection", version, read_poles, |p: &Vec<SmartPole>| Some(write_poles(p))).unwrap_or_default();
     }
@@ -813,6 +878,10 @@ pub(crate) fn take_layer_info(d: &mut Dict, version: u32, shapes: &Shapes) -> La
     info.background =
         take_same(d, "background", version, |v| read_background(v, version, shapes), |b| write_background(b, version, shapes, "background").ok());
     info.user_data = crate::info::take_user_data(d);
+    if version == 2 && !is_marked(&info.user_data) {
+        info.attrs = info.name.as_deref().map(v2_attrs).unwrap_or_default();
+    }
+    take_layer_name(&mut info);
     if version == 2
         && let Some(poles) = info.user_data.get(PART_SELECTION).and_then(read_poles)
     {
@@ -828,7 +897,8 @@ pub(crate) fn take_layer_info(d: &mut Dict, version: u32, shapes: &Shapes) -> La
 
 /// The layer's data as entries of its dictionary.
 pub(crate) fn push_layer_info(e: &mut Vec<(Str, Value)>, info: &LayerInfo, axes: &[Axis], version: u32, shapes: &Shapes, at: &str) -> Result<()> {
-    if let Some(n) = info.name.as_deref().filter(|n| !n.is_empty()) {
+    let in_file = if version == 2 { v2_name(info) } else { None };
+    if let Some(n) = in_file.as_deref().or(info.name.as_deref()).filter(|n| !n.is_empty()) {
         e.push(("name".into(), string(n)));
     }
     if version != 2 {
@@ -861,9 +931,8 @@ pub(crate) fn push_layer_info(e: &mut Vec<(Str, Value)>, info: &LayerInfo, axes:
     if let Some(b) = &info.background {
         e.push(("background".into(), write_background(b, version, shapes, at)?));
     }
-    if version == 2 && !info.attrs.smart_poles.is_empty() {
-        let d = user_data_with_poles(&info.user_data.0, &info.attrs.smart_poles);
-        e.push(("userData".into(), Value::Dict(d)));
+    if version == 2 {
+        crate::info::push_user_data(e, &UserData(v2_user_data(info, in_file.as_deref())));
     } else {
         crate::info::push_user_data(e, &info.user_data);
     }
@@ -877,7 +946,8 @@ pub(crate) fn losses(glyphs: &[std::sync::Arc<glyphcraft_model::Glyph>], version
     if version == 2 {
         let n = layers()
             .filter(|l| {
-                let said = l.info.name.as_deref().map(v2_attrs).unwrap_or_default();
+                let in_file = v2_name(&l.info);
+                let said = in_file.as_deref().or(l.info.name.as_deref()).map(v2_attrs).unwrap_or_default();
                 LayerAttrs { smart_poles: Vec::new(), ..l.info.attrs.clone() } != said
             })
             .count();
