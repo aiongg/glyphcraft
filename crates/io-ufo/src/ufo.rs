@@ -1170,6 +1170,22 @@ pub(crate) fn background_layer(b: &glyphcraft_model::Background, master: &str, o
     l
 }
 
+/// The background a layer holds itself as a layer of its own that lies in `master`, with what the file it was read from says
+/// of it in every format. The caller names it and gives it its id and width.
+pub fn background_on_its_own(b: glyphcraft_model::Background, master: &str) -> Layer {
+    let mut l = background_layer(&b, master, 0.0);
+    let info = &mut *l.info;
+    if let Some(Value::Dict(data)) = l.extra.remove(Family::Glyphs, "userData") {
+        for (key, value) in data.entries {
+            if info.user_data.get(key.as_str()).is_none() {
+                info.user_data.0.insert(key, value);
+            }
+        }
+    }
+    (info.guides, info.hints, info.annotations) = (b.guides, b.hints, b.annotations);
+    l
+}
+
 fn int_of(n: Num) -> Option<i64> {
     match n {
         Num::Int(i) => Some(i),
@@ -3262,6 +3278,8 @@ pub(crate) fn glyph_losses(font: &Font) -> Vec<String> {
 /// of layers that have it. Layers a UFO cannot hold at all ([`layers_left_out`]) are not counted
 /// here.
 pub(crate) fn layer_losses(font: &Font, files: FilesFrom) -> Vec<String> {
+    let held = if files == FilesFrom::Designspace { with_shared_backgrounds_held(font) } else { None };
+    let font = held.as_ref().unwrap_or(font);
     // Colour layers in the list are measured once for the whole walk.
     let _boxes = crate::colorkeys::Scope::enter();
     let designspace = files == FilesFrom::Designspace;
@@ -3349,6 +3367,8 @@ pub(crate) fn states_vhea(font: &Font, master: &Master) -> bool {
 /// ([`crate::shapekeys`]), one line per kind with the number of objects that have it, in the
 /// layers a UFO holds (a designspace's: alternate layers too).
 pub(crate) fn shape_losses(font: &Font, designspace: bool) -> Vec<String> {
+    let held = if designspace { with_shared_backgrounds_held(font) } else { None };
+    let font = held.as_ref().unwrap_or(font);
     // Colour layers in the list are measured once for the whole walk.
     let _boxes = crate::colorkeys::Scope::enter();
     use glyphcraft_model::Shape;

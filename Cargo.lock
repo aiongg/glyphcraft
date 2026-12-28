@@ -3871,6 +3871,7 @@ dependencies = [
  "glyphcraft-imagery",
  "glyphcraft-interp",
  "glyphcraft-io-glyphs",
+ "glyphcraft-io-ufo",
  "glyphcraft-model",
  "glyphcraft-pathops",
  "glyphcraft-spacing",

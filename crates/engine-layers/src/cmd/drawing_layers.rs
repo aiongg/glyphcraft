@@ -5,7 +5,7 @@ pub use glyphcraft_model::backgrounds::{DRAWING_GROUP, DRAWING_LAYER};
 
 use glyphcraft_model::backgrounds::{BACKGROUND_NAME, SHAPE_NAME};
 use glyphcraft_model::plist::{Str, Value as Stored};
-use glyphcraft_model::{AxisRule, Background, Font, Glyph, Layer, PerAxis};
+use glyphcraft_model::{AxisRule, Font, Glyph, Layer, PerAxis};
 use serde_json::{Value, json};
 
 use super::layers::{MAX_LAYERS, layer_name, new_layer_id};
@@ -138,16 +138,6 @@ fn add(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(json!({"glyph": glyph, "layer": id, "name": name}))
 }
 
-/// The background a layer holds itself as a layer of its own.
-fn standing_alone(background: Background, master: &str) -> Layer {
-    let Background { shapes, anchors, guides, hints, annotations, image, extra } = background;
-    let mut layer = Layer::new(master, 0.0);
-    (layer.shapes, layer.anchors, layer.extra) = (shapes, anchors, extra);
-    let info = &mut *layer.info;
-    (info.guides, info.hints, info.annotations, info.image, info.visible) = (guides, hints, annotations, image, true);
-    layer
-}
-
 fn place(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("layers.moveBackground", v)?;
     let font = s.font()?;
@@ -196,7 +186,8 @@ fn place(s: &mut Session, v: &Value) -> Result<Value> {
             if !copies {
                 source.set_own_text(BACKGROUND_NAME, None);
             }
-            let mut layer = standing_alone(background.ok_or_else(empty)?, &master);
+            let mut layer = glyphcraft_io_ufo::ufo::background_on_its_own(background.ok_or_else(empty)?, &master);
+            layer.info.visible = true;
             if copies {
                 layer.forget_ids();
             }
@@ -349,6 +340,221 @@ mod tests {
         ids
     }
 
+    /// What a person sees of each layer of a glyph; the ids of masters are not kept by every format.
+    fn seen(s: &Session, glyph: &str) -> Vec<String> {
+        let font = s.font().unwrap();
+        let paths = |shapes: &[glyphcraft_model::Shape]| -> Vec<String> {
+            let named = |p: &glyphcraft_model::Path| {
+                let name = p.extra.get(glyphcraft_model::Family::Native, glyphcraft_model::fc_keys::CONTOUR_NAME);
+                let nodes: Vec<(f64, f64)> = p.nodes.iter().map(|n| (n.x, n.y)).collect();
+                format!("{:?} {nodes:?}", name.and_then(|v| v.as_str()))
+            };
+            shapes.iter().map(|shape| if let glyphcraft_model::Shape::Path(p) = shape { named(p) } else { String::new() }).collect()
+        };
+        let row = |l: &Layer| {
+            let all = l.is_for_all_masters();
+            let master = if all { "all" } else { &font.masters.iter().find(|m| m.id == l.master).unwrap().name };
+            let kind = if l.is_master_layer() { "master" } else { crate::cmd::layers::kind(l) };
+            let name = l.info.name.as_deref().filter(|_| matches!(kind, "background" | "backup"));
+            let said = [BACKGROUND_NAME, SHAPE_NAME, glyphcraft_model::backgrounds::KEPT].map(|key| l.own_text(key));
+            let behind = l.info.background.as_ref().map(|b| paths(&b.shapes));
+            format!("{master} {kind} {name:?} {said:?} {:?} {behind:?}", paths(&l.shapes))
+        };
+        let mut rows: Vec<String> = font.glyph(glyph).unwrap().layers.iter().map(row).collect();
+        rows.sort();
+        rows
+    }
+
+    /// Names that a source format gives a meaning, or that are made of such a name.
+    const MEANINGFUL: [&str; 29] = [
+        "Idea",
+        "idea",
+        "V.background",
+        "V",
+        "Medium",
+        "Medium.background",
+        "Medium #1",
+        "Regular",
+        "Bold",
+        "Bold.background",
+        "{50}",
+        "{50}.background",
+        "Half {50}",
+        "[60]",
+        "Idea [60]",
+        "]60]",
+        "Color",
+        "Color 1",
+        "Color *",
+        "iColor 64",
+        "svg",
+        "color.0",
+        "foreground",
+        "public.default",
+        "public.default #1",
+        "public.background",
+        "public.default.background",
+        "glyphs",
+        "background",
+    ];
+
+    /// Backgrounds, versions and the backgrounds these hold themselves, called by each of [`MEANINGFUL`], twice where it counts.
+    fn with_meaningful_names(s: &mut Session, glyph: &str, master: &str) {
+        let mut x = 1000;
+        let mut draw = |s: &mut Session, layer: &str, side: &str| {
+            x += 10;
+            let nodes = json!([{"x": x, "y": 0}, {"x": x + 9, "y": 0}, {"x": x, "y": 9}]);
+            run(s, "path.addPath", json!({"glyph": glyph, "layer": layer, "side": side, "nodes": nodes}));
+        };
+        for name in MEANINGFUL {
+            let further = text(&run(s, "layers.addDrawingLayer", json!({"glyph": glyph, "master": master, "name": name})), "layer");
+            draw(s, &further, "foreground");
+            let version = run(s, "layers.addBackupLayer", json!({"glyphs": [glyph], "master": master, "name": name}))["layer"].clone();
+            let version = version.as_str().unwrap();
+            draw(s, version, "foreground");
+            draw(s, version, "background");
+            run(s, "layers.rename", json!({"glyph": glyph, "layer": version, "side": "background", "name": name}));
+        }
+    }
+
+    /// Puts a source named Medium into the designspace at `path`, at 50 and in a layer of the first UFO, that draws the dollar
+    /// only.
+    fn add_layer_source(path: &std::path::Path) {
+        let text = std::fs::read_to_string(path).unwrap();
+        let after = |text: &str, key: &str| text.split_once(key).unwrap().1.split('"').next().unwrap().to_owned();
+        let (file, axis) = (after(&text, "filename=\""), after(&text, "<dimension name=\""));
+        let ufo = path.parent().unwrap().join(&file);
+        let layer = ufo.join("glyphs.M_edium");
+        std::fs::create_dir(&layer).unwrap();
+        let listed = std::fs::read_to_string(ufo.join("glyphs/contents.plist")).unwrap();
+        let glif = listed.split_once("<key>dollar</key>").unwrap().1.split_once("<string>").unwrap().1.split('<').next().unwrap();
+        std::fs::copy(ufo.join("glyphs").join(glif), layer.join(glif)).unwrap();
+        let contents = format!("<plist version=\"1.0\"><dict><key>dollar</key><string>{glif}</string></dict></plist>");
+        std::fs::write(layer.join("contents.plist"), contents).unwrap();
+        let list = std::fs::read_to_string(ufo.join("layercontents.plist")).unwrap();
+        let (head, tail) = list.rsplit_once("</array>").unwrap();
+        let list = format!("{head}<array><string>Medium</string><string>glyphs.M_edium</string></array></array>{tail}");
+        std::fs::write(ufo.join("layercontents.plist"), list).unwrap();
+        let source = format!(
+            "<source filename=\"{file}\" layer=\"Medium\" name=\"Medium\"><location><dimension name=\"{axis}\" xvalue=\"50\"/></location></source></sources>"
+        );
+        std::fs::write(path, text.replace("</sources>", &source)).unwrap();
+    }
+
+    /// A layer whose name means something in a file is neither another kind of layer nor gone when the file is opened again,
+    /// and the font made from the file is the same.
+    #[test]
+    fn a_name_that_means_something_in_a_file_changes_no_layer() {
+        let dir = std::env::temp_dir().join(format!("glyphcraft-meaningful-names-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let at = |name: &str| dir.join(name).to_string_lossy().into_owned();
+        let open = |path: &str| {
+            let mut s = Session::new();
+            run(&mut s, "file.open", json!({"path": path}));
+            s
+        };
+        let font = |path: &str| {
+            let (mut s, to) = (open(path), at("font.ttf"));
+            let command = if s.font().unwrap().masters.len() > 1 { "file.exportVariable" } else { "file.exportStatic" };
+            run(&mut s, command, json!({"destination": to, "timestamp": 0, "removeGlyphs": [".notdef"]}));
+            std::fs::read(to).unwrap()
+        };
+        let mut wrong = Vec::new();
+        for (scene, files) in [
+            ("sources", &[("a.glyphs", 2), ("b.glyphs", 3), ("a.designspace", 0)][..]),
+            ("layer source", &[("c.designspace", 0)]),
+            ("one master", &[("a.ufo", 0), ("d.glyphs", 2)]),
+        ] {
+            // The dollar has a drawing in between and an alternate shape, a second one over the whole axis is in the cent.
+            let (mut s, light, bold) = letter();
+            run(&mut s, "glyph.newGlyph", json!({"name": "cent", "unicodes": ["00A2"]}));
+            for (master, width) in [(&light, 40), (&bold, 80)] {
+                run(&mut s, "path.addRectangle", json!({"glyph": "cent", "layer": master, "x": 0, "y": 0, "width": width, "height": 200}));
+            }
+            let mut masters = vec![light.clone(), bold.clone()];
+            match scene {
+                "sources" => {
+                    run(&mut s, "layers.addIntermediate", json!({"glyph": "dollar", "location": {"wght": 50}}));
+                    let made = run(&mut s, "layers.addBackupLayer", json!({"glyphs": ["cent"], "master": light}))["layer"].clone();
+                    run(&mut s, "layers.setAlternate", json!({"glyph": "cent", "layers": [made], "ranges": {"wght": {"min": 0}}}));
+                }
+                "layer source" => {
+                    run(&mut s, "file.saveAs", json!({"path": at("m.designspace")}));
+                    add_layer_source(&dir.join("m.designspace"));
+                    s = open(&at("m.designspace"));
+                    masters = s.font().unwrap().masters.iter().map(|m| m.id.clone()).collect();
+                    let everywhere = json!({"glyph": "dollar", "master": masters[2], "name": "Medium", "allMasters": true});
+                    let made = text(&run(&mut s, "layers.addDrawingLayer", everywhere), "layer");
+                    run(&mut s, "path.addRectangle", json!({"glyph": "dollar", "layer": made, "x": 0, "y": 5, "width": 5, "height": 5}));
+                }
+                _ => drop(run(&mut s, "font.master.remove", json!({"masters": [masters.remove(1)]}))),
+            }
+            // Version 2 knows such layers by their names only.
+            let special = |l: &Layer| match (l.info.attrs.coordinates.is_empty(), l.info.attrs.axis_rules.is_empty()) {
+                (false, _) => Some("{50}"),
+                (_, false) => Some(if l.shapes.len() == 1 { "[0]" } else { "[60]" }),
+                _ => None,
+            };
+            for glyph in ["dollar", "cent"] {
+                for layer in s.font().unwrap().glyph(glyph).unwrap().layers.clone() {
+                    if let Some(name) = special(&layer) {
+                        run(&mut s, "layers.rename", json!({"glyph": glyph, "layer": layer.id, "name": name}));
+                    }
+                }
+            }
+            for glyph in ["dollar", "cent"] {
+                for master in masters.iter().take(2) {
+                    with_meaningful_names(&mut s, glyph, master);
+                }
+            }
+            let own = at("start.glyphcraft");
+            run(&mut s, "file.saveAs", json!({"path": own, "force": true}));
+            let (before, made) = (["dollar", "cent"].map(|g| seen(&s, g)), font(&own));
+            for (file, version) in files {
+                let mut params = json!({"path": at(file)});
+                if *version > 0 {
+                    params["version"] = json!(version);
+                }
+                run(&mut open(&own), "file.saveAs", params);
+                let after = ["dollar", "cent"].map(|g| seen(&open(&at(file)), g));
+                for (before, after) in before.iter().flatten().zip(after.iter().flatten()).filter(|(a, b)| a != b).take(4) {
+                    wrong.push(format!("{file} {version}: {before}\n    came back as {after}"));
+                }
+                if after.iter().flatten().count() != before.iter().flatten().count() {
+                    wrong.push(format!("{file} {version}: a layer more or less"));
+                }
+                if font(&at(file)) != made {
+                    wrong.push(format!("{file} {version}: another font"));
+                }
+            }
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    /// What other apps say of a background goes with it when it moves out of its layer.
+    #[test]
+    fn a_background_that_moves_out_keeps_what_other_apps_say_of_it() {
+        use glyphcraft_model::{Family, plist::Dict};
+        for (family, key) in [(Family::Glyphs, "userData"), (Family::Ufo, "lib")] {
+            let (mut s, light, bold) = letter();
+            with_backgrounds(&mut s, &light, &bold);
+            let mut said = Dict::default();
+            said.insert("org.example.note", Stored::String(Str::from("theirs")));
+            s.edit("Note", |font| {
+                let mut g = font.glyph_mut("dollar")?;
+                let layer = g.layers.iter_mut().find(|l| l.id == light).unwrap();
+                layer.info.background.as_mut().unwrap().extra.insert(family, key, Stored::Dict(said));
+                Ok(())
+            })
+            .unwrap();
+            let moved = run(&mut s, "layers.moveBackground", json!({"glyph": "dollar", "layer": light, "side": "background", "master": bold}));
+            let after = glyph(&s);
+            let layer = after.layers.iter().find(|l| l.id == text(&moved, "layer")).unwrap();
+            assert_eq!(layer.own_text("org.example.note"), Some("theirs"), "{key}");
+        }
+    }
+
     #[test]
     fn backgrounds_names_and_dates_come_back_from_every_source_format() {
         let dir = std::env::temp_dir().join(format!("glyphcraft-backgrounds-{}", std::process::id()));
@@ -360,32 +566,7 @@ mod tests {
         run(&mut s, "layers.nameShape", json!({"glyph": "dollar", "layer": light, "name": "With Line"}));
         run(&mut s, "path.nameContour", json!({"glyph": "dollar", "layer": light, "path": 1, "name": "Stem"}));
         run(&mut s, "layers.addBackupLayer", json!({"glyphs": ["dollar"], "master": bold, "name": "Older"}));
-        // What a person sees of each layer; the ids of masters are not kept by every format.
-        let seen = |s: &Session| {
-            let font = s.font().unwrap();
-            let mut rows: Vec<String> = glyph(s)
-                .layers
-                .iter()
-                .map(|l| {
-                    let master = &font.masters.iter().find(|m| m.id == l.master).unwrap().name;
-                    let paths = |shapes: &[glyphcraft_model::Shape]| -> Vec<String> {
-                        let named = |p: &glyphcraft_model::Path| {
-                            let name = p.extra.get(glyphcraft_model::Family::Native, glyphcraft_model::fc_keys::CONTOUR_NAME);
-                            let nodes: Vec<(f64, f64)> = p.nodes.iter().map(|n| (n.x, n.y)).collect();
-                            format!("{:?} {nodes:?}", name.and_then(|v| v.as_str()))
-                        };
-                        shapes.iter().map(|shape| if let glyphcraft_model::Shape::Path(p) = shape { named(p) } else { String::new() }).collect()
-                    };
-                    let kind = if l.is_master_layer() { "master" } else { crate::cmd::layers::kind(l) };
-                    let name = l.info.name.as_deref().filter(|_| matches!(kind, "background" | "backup"));
-                    let said = [BACKGROUND_NAME, SHAPE_NAME, glyphcraft_model::backgrounds::KEPT].map(|key| l.own_text(key));
-                    let behind = l.info.background.as_ref().map(|b| paths(&b.shapes));
-                    format!("{master} {kind} {name:?} all: {} {said:?} {:?} {behind:?}", l.is_for_all_masters(), paths(&l.shapes))
-                })
-                .collect();
-            rows.sort();
-            rows
-        };
+        let seen = |s: &Session| seen(s, "dollar");
         let before = seen(&s);
         assert_eq!(before.iter().filter(|row| row.contains(" background ")).count(), 5, "{before:#?}");
         assert_eq!(before.iter().filter(|row| row.contains("2026-10-08 12:00:00")).count(), 3, "the version and the two drawings made from one");

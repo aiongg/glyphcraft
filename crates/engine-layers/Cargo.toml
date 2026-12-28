@@ -18,6 +18,7 @@ glyphcraft-glyphquery.workspace = true
 glyphcraft-hinting.workspace = true
 glyphcraft-imagery.workspace = true
 glyphcraft-interp.workspace = true
+glyphcraft-io-ufo.workspace = true
 glyphcraft-model.workspace = true
 glyphcraft-pathops.workspace = true
 glyphcraft-spacing.workspace = true
