@@ -153,15 +153,15 @@ fn describe(s: &mut Session, v: &Value) -> Result<Value> {
     let missing: Vec<&str> = needed.iter().filter(|(_, there)| !there).map(|(expected, _)| expected.name.as_str()).collect();
     // New from Glyph Sets composes nothing.
     let (Forecast { built, parts }, glyphs) = match p.bool_or("newFont", false)? {
-        true => (Forecast { built: 0, parts: Vec::new() }, 0),
+        true => (Forecast { built: Vec::new(), parts: Vec::new() }, 0),
         false => (forecast(s.font()?, &data, &missing), s.font()?.glyphs.len()),
     };
     let mut out = json!({
         "needs": needed.len(),
         "has": needed.len().saturating_sub(missing.len()),
         "missing": missing.len(),
-        "composed": built,
-        "empty": missing.len().saturating_sub(built),
+        "composed": built.len(),
+        "empty": missing.len().saturating_sub(built.len()),
         "parts": parts.len(),
         "room": MAX_GLYPHS.saturating_sub(glyphs),
     });

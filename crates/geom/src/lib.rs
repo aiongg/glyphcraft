@@ -12,6 +12,7 @@ pub mod contour_match;
 pub mod crossings;
 pub mod cu2qu_multi;
 pub mod curvature;
+pub mod curve_faults;
 pub mod expr;
 pub mod fit;
 pub mod joint;

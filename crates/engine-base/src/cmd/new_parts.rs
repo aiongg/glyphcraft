@@ -68,13 +68,13 @@ pub fn add_missing_parts(font: &mut Font, data: &GlyphData, names: &[String]) ->
 
 /// What comes of new glyphs before any is made ([`forecast`]).
 pub struct Forecast {
-    /// How many of them are built from components.
-    pub built: usize,
+    /// Those of them that are built from components.
+    pub built: Vec<String>,
     /// The glyphs that are added because they are built of them.
     pub parts: Vec<String>,
 }
 
-/// What [`add_missing_parts`] adds for the glyphs `names`, which `font` lacks, and how many of them are then built from
+/// What [`add_missing_parts`] adds for the glyphs `names`, which `font` lacks, and which of them are then built from
 /// components.
 pub fn forecast(font: &Font, data: &GlyphData, names: &[&str]) -> Forecast {
     font.glyphs.index_codes();
@@ -103,7 +103,7 @@ pub fn forecast(font: &Font, data: &GlyphData, names: &[&str]) -> Forecast {
         Some(parts) => parts.iter().all(there),
         None => twin_of(font, data, name).is_some(),
     };
-    Forecast { built: names.iter().filter(is_built).count(), parts }
+    Forecast { built: names.iter().filter(is_built).map(|name| (*name).to_string()).collect(), parts }
 }
 
 /// Whether `name` is a mark that is attached to a letter by an anchor, and takes no room beside it.

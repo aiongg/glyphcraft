@@ -89,7 +89,8 @@ blocks A and B), with their suffixed variants.
   build", which adds the missing base glyphs empty and builds the letter in every master, in one undo step. Where nothing is
   known it says so and leaves "Add Component…". It offers no building while a master has an outline of the letter.
 - Components that an accented letter needs and the font lacks are added empty, as in Add Glyphs (ours). A letter with no
-  known components, or with one nobody knows, gets a message and nothing changes.
+  known components, or with one nobody knows, stays as it is and is named in the answer (`notComposed`). When none of the
+  letters can be built, a message says so and nothing changes.
 - Reads: glyph info database, font glyph set. Writes: the layer's shapes.
 
 ### 2.3 Add Component (`glyph.addComponent`, `glyph.addComponentAllMasters`)

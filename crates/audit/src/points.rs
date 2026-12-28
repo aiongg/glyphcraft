@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 
 use glyphcraft_geom::Point;
+use glyphcraft_geom::curve_faults::{MAX_STRAIGHTEN, almost_straight};
 use glyphcraft_model::NodeKind;
 
 use crate::contour::{SegKind, angle_between, dist_to_line, dist_to_segment};
@@ -30,7 +31,7 @@ pub(crate) const ALMOST_STRAIGHT_MAX_DEVIATION: Threshold = Threshold {
     name: "maxDeviation",
     default: 2.0,
     min: 0.0,
-    max: 100.0,
+    max: MAX_STRAIGHTEN,
     doc: "A curve that strays less than this many units from its chord is reported.",
 };
 
@@ -159,16 +160,7 @@ pub(crate) fn almost_straight_curve(input: &LayerInput<'_>, p: &Params<'_>, sink
     let max = p.get(&ALMOST_STRAIGHT_MAX_DEVIATION);
     for c in input.finite() {
         for seg in c.segs.iter().filter(|s| s.is_curve()) {
-            let (p0, p1) = (seg.p0, seg.p1);
-            if p0 == p1 {
-                continue;
-            }
-            let handle_dev = seg.ctrl.iter().map(|(_, h)| dist_to_segment(*h, p0, p1)).fold(0.0, f64::max);
-            if handle_dev == 0.0 {
-                continue;
-            }
-            let dev = seg.polyline().iter().map(|q| dist_to_segment(*q, p0, p1)).fold(0.0, f64::max);
-            if dev < max {
+            if let Some(dev) = almost_straight(&seg.pieces(), max) {
                 sink.push(
                     Hit::new(
                         "almost-straight",
@@ -181,7 +173,7 @@ pub(crate) fn almost_straight_curve(input: &LayerInput<'_>, p: &Params<'_>, sink
                         ),
                     )
                     .segments(vec![[c.shape, seg.end]])
-                    .at(p0.midpoint(p1))
+                    .at(seg.p0.midpoint(seg.p1))
                     .data("deviation", dev),
                 );
             }

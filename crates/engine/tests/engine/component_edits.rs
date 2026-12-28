@@ -148,12 +148,16 @@ fn create_composite_all_masters_builds_every_master_layer_and_places_marks_on_ea
 }
 
 #[test]
-fn create_composite_all_masters_with_a_letter_it_cannot_build_changes_no_master() {
+fn create_composite_all_masters_leaves_out_a_letter_it_cannot_build() {
     let (mut s, ids) = session();
     run(&mut s, "glyph.newGlyph", json!({"name": "ornament.odd"}));
-    let e = run_err(&mut s, "glyph.createCompositeAllMasters", json!({"glyphs": ["Aacute", "ornament.odd"]}));
+    let e = run_err(&mut s, "glyph.createCompositeAllMasters", json!({"glyphs": ["ornament.odd"]}));
     assert!(e.contains("ornament.odd"), "{e}");
-    assert!(names(&s, "Aacute", &ids[0]).is_empty() && names(&s, "Aacute", &ids[1]).is_empty(), "Aacute stays empty on both");
+    let out = one_step(&mut s, "glyph.createCompositeAllMasters", json!({"glyphs": ["ornament.odd", "Aacute"]}));
+    assert_eq!(out["notComposed"][0]["glyph"], json!("ornament.odd"), "{out}");
+    for id in &ids {
+        assert_eq!((names(&s, "Aacute", id), names(&s, "ornament.odd", id).len()), (vec!["A".to_string(), "acutecomb".to_string()], 0));
+    }
 }
 
 #[test]

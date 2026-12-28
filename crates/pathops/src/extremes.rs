@@ -3,21 +3,13 @@
 
 use std::collections::HashSet;
 
+use glyphcraft_geom::curve_faults::{Axis, Extreme, SAME_POINT, missing_extremes};
 use glyphcraft_geom::joint::{Joint, Unchanged};
 use glyphcraft_geom::{CubicBez, ParamCurve, Point, Vec2};
 
 use crate::PathOpError;
-use crate::contour::{
-    Contour, Node, NodeKind, PIECE_END, Piece, RNode, Ring, SplitSegment, dist_to_segment, round_to_grid, split_segment, unit_roots,
-};
+use crate::contour::{Contour, Node, NodeKind, Piece, RNode, Ring, SplitSegment, dist_to_segment, round_to_grid, split_segment, unit_roots};
 
-/// Add Extremes skips an extreme that would leave a segment shorter than this many units (the
-/// `shortSegments` threshold)…
-pub const MIN_EXTREME_SEGMENT: f64 = 3.0;
-/// …or shorter than both this many units and this share of the curve it is on (its chord). The
-/// share keeps the extremes of small round shapes.
-pub const SHORT_EXTREME_SEGMENT: f64 = 10.0;
-pub const SHORT_EXTREME_SHARE: f64 = 0.1;
 /// A smooth node between two cubics moves onto an extreme this close: this many units, or this
 /// share of the length (along the chord) of the segment the extreme is on, whichever is more.
 pub const NEAR_EXTREME_DISTANCE: f64 = 2.0;
@@ -35,9 +27,9 @@ pub const NEAR_EXTREME_DEGREES: f64 = 2.0;
 /// Points sampled on a curve that is refitted, and rounds of the fit.
 const FIT_SAMPLES: usize = 24;
 const FIT_ROUNDS: usize = 4;
-/// Even forced, an extreme closer than this many units to a node, or to the extreme before it,
-/// is not a new point.
-const SAME_POINT: f64 = 1e-3;
+/// Most times the curves are looked at again after they were cut: a part of one is shorter than the whole, so that an extreme
+/// too close to an end by a tenth of the whole can count on it.
+const MAX_ROUNDS: usize = 8;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ExtremesOptions {
@@ -50,48 +42,21 @@ pub struct ExtremesOptions {
     pub min_segment: Option<f64>,
 }
 
-/// Which coordinate has its extreme: the tangent there is perpendicular to that axis.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Axis {
-    /// `x` is at a minimum or maximum: the tangent is vertical.
-    X,
-    /// `y` is at a minimum or maximum: the tangent is horizontal.
-    Y,
+/// Degrees between a handle direction and the tangent an extreme of `axis` has.
+fn off_by(axis: Axis, v: Vec2) -> f64 {
+    let (across, along) = match axis {
+        Axis::X => (v.x.abs(), v.y.abs()),
+        Axis::Y => (v.y.abs(), v.x.abs()),
+    };
+    across.atan2(along).to_degrees()
 }
 
-impl Axis {
-    fn of(self, v: Vec2) -> f64 {
-        match self {
-            Axis::X => v.x,
-            Axis::Y => v.y,
-        }
+/// Lines the handle `h` up with node `p` so the tangent at `p` has an extreme of `axis`.
+fn align(axis: Axis, h: &mut Node, p: Point) {
+    match axis {
+        Axis::X => h.point.x = p.x,
+        Axis::Y => h.point.y = p.y,
     }
-
-    /// Degrees between a handle direction and the tangent this extreme has.
-    fn off_by(self, v: Vec2) -> f64 {
-        let (across, along) = match self {
-            Axis::X => (v.x.abs(), v.y.abs()),
-            Axis::Y => (v.y.abs(), v.x.abs()),
-        };
-        across.atan2(along).to_degrees()
-    }
-
-    /// Lines the handle `h` up with node `p` so the tangent at `p` has this extreme.
-    fn align(self, h: &mut Node, p: Point) {
-        match self {
-            Axis::X => h.point.x = p.x,
-            Axis::Y => h.point.y = p.y,
-        }
-    }
-}
-
-/// One extreme inside a segment.
-#[derive(Clone, Copy, Debug)]
-struct Extreme {
-    piece: usize,
-    t: f64,
-    axis: Axis,
-    point: Point,
 }
 
 /// Add Extremes (or Force Extremes) on one contour, on the segments whose two end nodes are in
@@ -112,27 +77,41 @@ struct Extreme {
 pub fn add_extremes(contour: &Contour, selected: Option<&[usize]>, options: ExtremesOptions) -> Result<Contour, PathOpError> {
     let mut ring = Ring::from_contour(contour)?;
     let set: Option<HashSet<usize>> = selected.map(|s| s.iter().copied().collect());
-    let chosen = |r: &RNode| set.as_ref().is_none_or(|s| r.src.is_some_and(|i| s.contains(&i)));
+    // A node made between two chosen ones is marked.
+    let chosen = |r: &RNode| r.mark || set.as_ref().is_none_or(|s| r.src.is_some_and(|i| s.contains(&i)));
 
     for j in 0..ring.len() {
-        if ring.nodes.get(j).is_some_and(chosen) && !move_onto_extreme(&mut ring, j, options.grid) {
+        if ring.nodes.get(j).is_some_and(&chosen) && !move_onto_extreme(&mut ring, j, options.grid) {
             align_near_extreme(&mut ring, j);
         }
     }
 
+    let rounds = if options.force { 1 } else { MAX_ROUNDS };
+    for _ in 0..rounds {
+        if !cut_at_extremes(&mut ring, &chosen, options) {
+            break;
+        }
+    }
+    Ok(ring.to_contour())
+}
+
+/// Puts a node at each extreme that lacks one on the segments between two chosen nodes. Returns whether there was any.
+fn cut_at_extremes(ring: &mut Ring, chosen: impl Fn(&RNode) -> bool, options: ExtremesOptions) -> bool {
+    let mut any = false;
     let mut out: Vec<RNode> = Vec::with_capacity(ring.len());
     let mut axes: Vec<Option<Axis>> = Vec::with_capacity(ring.len());
     let mut tail: Vec<(RNode, Option<Axis>)> = Vec::new();
     for j in 0..ring.len() {
         let Some(original) = ring.nodes.get(j) else { continue };
-        let ends_chosen = chosen(original) && ring.prev(j).and_then(|p| ring.nodes.get(p)).is_some_and(chosen);
-        let found = if ends_chosen { extremes(&ring, j, options) } else { Vec::new() };
+        let ends_chosen = chosen(original) && ring.prev(j).and_then(|p| ring.nodes.get(p)).is_some_and(&chosen);
+        let found = if ends_chosen { extremes(ring, j, options) } else { Vec::new() };
         let cuts: Vec<(usize, f64)> = found.iter().map(|e| (e.piece, e.t)).collect();
-        let Some(SplitSegment { mut nodes, at }) = split_segment(&ring, j, &cuts).filter(|_| !found.is_empty()) else {
+        let Some(SplitSegment { mut nodes, at }) = split_segment(ring, j, &cuts).filter(|_| !found.is_empty()) else {
             out.push(original.clone());
             axes.push(None);
             continue;
         };
+        any = true;
         let new = nodes.len().saturating_sub(1);
         for (i, r) in nodes.iter_mut().enumerate() {
             for c in &mut r.ctrl {
@@ -140,6 +119,7 @@ pub fn add_extremes(contour: &Contour, selected: Option<&[usize]>, options: Extr
             }
             if i < new {
                 r.node.point = round_to_grid(r.node.point, options.grid);
+                r.mark = true;
             }
         }
         // The implied points of a spline are among `nodes` too, and have no extreme.
@@ -171,66 +151,20 @@ pub fn add_extremes(contour: &Contour, selected: Option<&[usize]>, options: Extr
     for (i, axis) in axes.iter().enumerate() {
         let (Some(axis), Some(p)) = (axis, ring.nodes.get(i).map(|r| r.node.point)) else { continue };
         if let Some(h) = ring.nodes.get_mut(i).and_then(|r| r.ctrl.last_mut()) {
-            axis.align(h, p);
+            align(*axis, h, p);
         }
         if let Some(h) = ring.next(i).and_then(|n| ring.nodes.get_mut(n)).and_then(|r| r.ctrl.first_mut()) {
-            axis.align(h, p);
+            align(*axis, h, p);
         }
     }
-    Ok(ring.to_contour())
+    any
 }
 
-/// The extremes inside the segment that ends at node `j`, in path order, without those too close
-/// to its ends or to each other.
+/// The extremes that lack a node inside the segment that ends at node `j`, in path order ([`missing_extremes`]).
 fn extremes(ring: &Ring, j: usize, options: ExtremesOptions) -> Vec<Extreme> {
-    let Some(seg) = ring.seg(j) else { return Vec::new() };
-    if !seg.is_curve() {
-        return Vec::new();
-    }
-    let pieces = seg.pieces();
-    let mut found = Vec::new();
-    for (i, piece) in pieces.iter().enumerate() {
-        if matches!(piece, Piece::Line(..)) {
-            continue;
-        }
-        let (a, b, c) = piece.deriv_coeffs();
-        for axis in [Axis::X, Axis::Y] {
-            for t in unit_roots(axis.of(a), axis.of(b), axis.of(c)) {
-                // An implied on-curve point of a spline at an extreme is a point there already.
-                if (i > 0 && t <= PIECE_END) || (i + 1 < pieces.len() && t >= 1.0 - PIECE_END) {
-                    continue;
-                }
-                found.push(Extreme { piece: i, t, axis, point: piece.eval(t) });
-            }
-        }
-    }
-    found.sort_by(|x, y| x.piece.cmp(&y.piece).then(x.t.total_cmp(&y.t)));
-    let short = SHORT_EXTREME_SEGMENT.min(SHORT_EXTREME_SHARE * seg.from.distance(seg.to));
-    let min = match options.min_segment {
-        Some(n) => n.max(SAME_POINT),
-        None if options.force => SAME_POINT,
-        None => MIN_EXTREME_SEGMENT.max(short),
-    };
-    let end = round_to_grid(seg.to, options.grid);
-    let mut last = round_to_grid(seg.from, options.grid);
-    let mut kept = Vec::with_capacity(found.len());
-    for mut e in found {
-        let p = round_to_grid(e.point, options.grid);
-        if p.distance(last) < min || p.distance(end) < min {
-            continue;
-        }
-        // The spline's implied points become nodes when it is cut. An extreme that rounds to the
-        // place of one is that node.
-        let meets = |q: Option<Point>| q.is_some_and(|q| p.distance(round_to_grid(q, options.grid)) < SAME_POINT);
-        if e.piece > 0 && meets(pieces.get(e.piece).map(Piece::start)) {
-            e.t = 0.0;
-        } else if e.piece + 1 < pieces.len() && meets(pieces.get(e.piece).map(Piece::end)) {
-            e.t = 1.0;
-        }
-        last = p;
-        kept.push(e);
-    }
-    kept
+    let Some(seg) = ring.seg(j).filter(|seg| seg.is_curve()) else { return Vec::new() };
+    let least = options.min_segment.or_else(|| options.force.then_some(SAME_POINT));
+    missing_extremes(&seg.measured(), least, options.grid)
 }
 
 /// The segment that ends at node `j` when it is a cubic.
@@ -449,7 +383,7 @@ fn align_near_extreme(ring: &mut Ring, j: usize) {
     let handle_in = ring.seg(j).filter(|s| s.is_curve()).and_then(|s| s.ctrl.last()).map(|h| h.point - p);
     let handle_out = next.and_then(|n| ring.seg(n)).filter(|s| s.is_curve()).and_then(|s| s.ctrl.first()).map(|h| h.point - p);
     let near =
-        |v: Option<Vec2>, axis: Axis| v.is_some_and(|v| v.hypot() > 0.0 && (f64::MIN_POSITIVE..=NEAR_EXTREME_DEGREES).contains(&axis.off_by(v)));
+        |v: Option<Vec2>, axis: Axis| v.is_some_and(|v| v.hypot() > 0.0 && (f64::MIN_POSITIVE..=NEAR_EXTREME_DEGREES).contains(&off_by(axis, v)));
     let extreme_near = |seg_end: Option<usize>, axis: Axis| {
         let Some(seg) = seg_end.and_then(|e| ring.seg(e)) else { return false };
         seg.pieces().iter().any(|piece| {
@@ -466,12 +400,12 @@ fn align_near_extreme(ring: &mut Ring, j: usize) {
     if near(handle_in, axis)
         && let Some(h) = ring.nodes.get_mut(j).and_then(|r| r.ctrl.last_mut())
     {
-        axis.align(h, p);
+        align(axis, h, p);
     }
     if near(handle_out, axis)
         && let Some(h) = next.and_then(|n| ring.nodes.get_mut(n)).and_then(|r| r.ctrl.first_mut())
     {
-        axis.align(h, p);
+        align(axis, h, p);
     }
 }
 
