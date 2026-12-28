@@ -47,7 +47,7 @@ fn exported(font: &Font) -> impl Iterator<Item = (usize, &Instance)> {
     font.instances.iter().enumerate().filter(|(_, one)| one.exports && one.kind.as_deref() != Some("variable"))
 }
 
-/// The static fonts of `font`: its active instances, or its first master when it has no instances at all.
+/// The static fonts of `font`: its active instances that are not for the variable font only, or its first master when it has no instances at all.
 pub fn styles(font: &Font) -> Vec<Style> {
     let full = |name: &str| format!("{} {name}", font.family_name).trim().to_owned();
     if !font.instances.iter().any(|one| one.kind.as_deref() != Some("variable")) {
@@ -55,7 +55,10 @@ pub fn styles(font: &Font) -> Vec<Style> {
         return vec![Style { key: key_of(None), name: String::new(), full: full(master) }];
     }
     let label = |at: usize, name: &str| if name.is_empty() { format!("#{at}") } else { name.to_owned() };
-    exported(font).map(|(at, one)| Style { key: key_of(Some(at)), name: label(at, &one.name), full: full(&label(at, &one.name)) }).collect()
+    exported(font)
+        .filter(|(_, one)| one.makes_static_font())
+        .map(|(at, one)| Style { key: key_of(Some(at)), name: label(at, &one.name), full: full(&label(at, &one.name)) })
+        .collect()
 }
 
 fn location(font: &Font, instance: &Instance) -> Value {

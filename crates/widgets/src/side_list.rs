@@ -82,7 +82,7 @@ pub fn show(ui: &mut Ui, id: &str, items: &[Item<'_>], chosen: &[usize], thumb: 
 }
 
 /// What is chosen after a click on `at`: with ⌘ one more or one less, with ⇧ all up to it, else it alone.
-fn choose(chosen: &[usize], at: usize, keys: Modifiers) -> Vec<usize> {
+pub(crate) fn choose(chosen: &[usize], at: usize, keys: Modifiers) -> Vec<usize> {
     if keys.command {
         let mut now: Vec<usize> = chosen.iter().copied().filter(|other| *other != at).collect();
         if now.len() == chosen.len() {

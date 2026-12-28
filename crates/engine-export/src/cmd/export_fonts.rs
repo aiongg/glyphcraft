@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeSet, HashSet};
 
-use glyphcraft_compile::information;
+use glyphcraft_compile::{Flavour, information};
 use serde_json::{Map, Value, json};
 
 use super::compile::{self, Container, Dest, Sink};
@@ -220,7 +220,7 @@ fn check(s: &mut Session, v: &Value) -> Result<Value> {
                 let chosen = super::compile_export::subset(&p, &doc.font)?;
                 let font = chosen.as_ref().unwrap_or(&doc.font);
                 let settings = compile::picked_settings(&p, font)?;
-                let build = Build::Variable { settings: &settings, dest: &dest };
+                let build = Build::Variable { settings: &settings, dest: &dest, flavours: &[Flavour::TrueType], containers: &containers };
                 let checked = Subject { font, ..export_check::subject(s, doc, build)? }.check(&mut found, MAX_JOBS)?;
                 let own = glyphcraft_compile::var::with_subspace_settings(font)?;
                 let mut names = Vec::new();

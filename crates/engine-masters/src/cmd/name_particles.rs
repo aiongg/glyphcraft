@@ -12,12 +12,12 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use glyphcraft_fontinfo::editor::{NAMED_WEIGHT_CLASSES, NAMED_WIDTH_CLASSES};
-use glyphcraft_fontinfo::{MAX_FIELD_BYTES, MAX_INSTANCES, target};
+use glyphcraft_fontinfo::{MAX_INSTANCES, target};
 use glyphcraft_model::axes::{drawn_span, mapping, origin, width_class_value};
-use glyphcraft_model::particles::{MAX_LANGUAGES, MAX_PARTICLES, NameParticles, PLAIN, Particle, compose};
-use glyphcraft_model::{
-    Axis, DEFAULT_LANGUAGE, Extra, Font, Instance, Localized, MAX_COORDINATE, Properties, Property, PropertyValue, StyleClass, language_id,
+use glyphcraft_model::particles::{
+    MAX_LANGUAGES, MAX_NAME_BYTES, MAX_PARTICLES, NameParticles, PLAIN, Particle, SAME_PLACE, compose, is_language, usable_name,
 };
+use glyphcraft_model::{Axis, DEFAULT_LANGUAGE, Extra, Font, Instance, Localized, MAX_COORDINATE, Properties, Property, PropertyValue, StyleClass};
 use serde_json::{Map, Value, json};
 
 use super::instance_masters::classes_at;
@@ -25,8 +25,8 @@ use super::style_links::StyleLinks;
 use super::*;
 use crate::params::{Params, kind};
 
-/// Two coordinates this close are one place.
-const SAME_PLACE: f64 = 1e-3;
+/// Most bytes the composed names of all styles take together, in every language.
+const MAX_COMPOSED_BYTES: usize = 32 << 20;
 /// How many building blocks an axis gets when no number is given.
 const DEFAULT_COUNT: usize = 3;
 /// The width class of the normal width.
@@ -149,11 +149,9 @@ fn particle(p: &Params, v: &Value, tag: &str, i: usize) -> Result<Particle> {
         None => format!("axes.{tag}[{i}]"),
     };
     let text = |v: Option<&Value>, key: &str| -> Result<String> {
-        let text = v.and_then(Value::as_str).map(str::trim).ok_or_else(|| p.bad(format!("`{at}`: `{key}` must be a text")))?;
-        if text.is_empty() || text.len() > MAX_FIELD_BYTES {
-            return Err(p.bad(format!("`{at}`: `{key}` must have 1 to {MAX_FIELD_BYTES} bytes")));
-        }
-        Ok(text.to_string())
+        let text = v.and_then(Value::as_str).ok_or_else(|| p.bad(format!("`{at}`: `{key}` must be a text")))?;
+        let name = usable_name(text).ok_or_else(|| p.bad(format!("`{at}`: `{key}` must have 1 to {MAX_NAME_BYTES} bytes")))?;
+        Ok(name.to_string())
     };
     let name = text(v.get("name"), "name")?;
     let place = v.get("place").and_then(Value::as_f64).filter(|v| v.is_finite() && v.abs() <= MAX_COORDINATE);
@@ -168,7 +166,7 @@ fn particle(p: &Params, v: &Value, tag: &str, i: usize) -> Result<Particle> {
         None | Some(Value::Null) => {}
         Some(Value::Object(given)) if given.len() <= MAX_LANGUAGES => {
             for (language, name) in given {
-                if language == DEFAULT_LANGUAGE || language_id(language).is_none() {
+                if !is_language(language) {
                     return Err(p.bad(format!("`{at}`: `names`: `{language}` is no language tag such as `DEU`")));
                 }
                 names.push((language.clone(), text(Some(name), &format!("names.{language}"))?));
@@ -335,8 +333,10 @@ fn proposal(p: &Params, font: &Font, all: &NameParticles) -> Result<Proposal> {
     }
     let home = origin(font).or(font.masters.first());
     let start: Vec<f64> = (0..font.axes.len()).map(|a| home.map_or(0.0, |m| m.location.design(&font.axes, a))).collect();
+    let mut bytes = 0usize;
     for combination in &combinations {
         let (name, names) = compose(combination);
+        let own_bytes = names.iter().fold(name.len(), |n, (language, name)| n.saturating_add(language.len()).saturating_add(name.len()));
         let mut location = start.clone();
         let mut key = Vec::with_capacity(named.len());
         for ((axis, list), one) in named.iter().zip(combination) {
@@ -347,6 +347,11 @@ fn proposal(p: &Params, font: &Font, all: &NameParticles) -> Result<Proposal> {
         }
         let mut present = false;
         let there: Vec<&(usize, &Instance, Vec<f64>)> = standing.get(&key).into_iter().flatten().filter_map(|at| entries.get(*at)).collect();
+        // Each entry at the place gets the names, and one more may be new.
+        bytes = bytes.saturating_add(own_bytes.saturating_mul(there.len().saturating_add(1)));
+        if bytes > MAX_COMPOSED_BYTES {
+            return Err(p.bad(format!("the names the building blocks give are longer than {MAX_COMPOSED_BYTES} bytes together: shorten them")));
+        }
         for (i, inst, own) in &there {
             // One that is switched off where another one is on is no style of its own.
             let beside = |other: &&&(usize, &Instance, Vec<f64>)| other.1.exports && other.2.iter().zip(own).all(|(a, b)| near(*a, *b));

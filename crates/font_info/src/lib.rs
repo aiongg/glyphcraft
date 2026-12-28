@@ -31,9 +31,12 @@ mod regional;
 mod scale;
 mod sheet;
 mod sift;
+mod style_letters;
+mod style_page;
 mod sync_metrics;
 mod take_in;
 mod values;
+mod variable_page;
 
 use egui::{Id, Rect, ScrollArea, UiBuilder, pos2, vec2};
 use glyphcraft_kit::{Cx, Look, Part, PartDef, Ui, gap, list, size};

@@ -1,30 +1,36 @@
-//! 22.1.3 Exports: the instances and variable fonts at the left, at the right the names, classes, coordinates, glyphs and filters
-//! of the chosen ones.
+//! 22.1.3 Exports: the styles and variable fonts in a list at the left; at the right the page of the chosen ones. The
+//! page of a style is in `style_page.rs`, that of a variable font in `variable_page.rs`.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use egui::{ScrollArea, Sense, Ui, pos2, vec2};
-use glyphcraft_kit::controls::{button, check, icon_button, pick, section, words};
+use egui::{Align2, FontId, Rect, ScrollArea, Sense, Ui, UiBuilder, pos2, vec2};
+use glyphcraft_kit::controls::{icon_button, pick, words_in};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::fontinfo::warnings::family_of;
 use glyphcraft_kit::engine::model::ids::StyleId;
 use glyphcraft_kit::engine::model::{Font, Instance, axes};
-use glyphcraft_kit::letters::{BezPath, fill};
-use glyphcraft_kit::menu::{menu_button, menu_line, menu_row};
-use glyphcraft_kit::{Cx, Look, Value, gap, json, size};
-use glyphcraft_widgets::fields::{Combo, Cursor, Line, Num, SEVERAL};
-use glyphcraft_widgets::form::{LABEL, row, section_plus, tall_row, warn};
-use glyphcraft_widgets::side_list::{self, Did, Item};
+use glyphcraft_kit::menu::{menu_button, menu_row};
+use glyphcraft_kit::{Cx, Look, Value, gap, icons, json, size};
+use glyphcraft_widgets::blocks::{HeadedGroup, HeadedList, HeadedRow, drawn_word};
+use glyphcraft_widgets::fields::{Cursor, Line};
+use glyphcraft_widgets::form::{row, tall_row};
+use glyphcraft_widgets::side_list::Did;
 use glyphcraft_widgets::{Answer, Asked};
 
 use crate::carry::Came;
 use crate::colors::Colors;
 use crate::filters::{self, FILTER, PRE_FILTER};
-use crate::masters::{FIELD, LOCATION, cells, heads, icon_of, list_plus, rounded};
+use crate::masters::LOCATION;
+use crate::page::{self, Word};
 use crate::regional::{self, LANGUAGE, RENAME, Regional};
-use crate::sheet::{Hand, Row, Sheet, as_number, batch, row_step, side_by_side, tell};
+use crate::sheet::{Hand, Row, Sheet, as_number, batch, row_step};
+use crate::style_letters::StyleLetters;
+
+/// The width of the list and the room around the page at its right.
+const LIST: f32 = 200.0;
+const AROUND: f32 = 20.0;
 
 pub const WEIGHTS: &[(u16, &str)] = &[
     (1, "Hairline"),
@@ -51,33 +57,35 @@ pub const WIDTHS: &[(&str, f64)] = &[
     ("Extra Expanded", 150.0),
     ("Ultra Expanded", 200.0),
 ];
-/// The entries that say which fonts a style goes into, by the names the source files have for them.
-const INTO: [&str; 2] = ["Export as Static Font", "Include in Variable Font"];
+/// The entries the page has places of its own for: which fonts a style goes into, and the masters a variable font
+/// leaves out, by the names the source files have for them.
+const OWN_PLACES: [&str; 3] = ["Export as Static Font", "Include in Variable Font", "Disable Masters"];
 pub const KEEP: &str = "Keep Glyphs";
 pub const REMOVE: &str = "Remove Glyphs";
 /// Where the other languages of the style name are.
-const STYLE_NAMES: &str = "styleNames";
-/// The most small letters that are calculated for the list.
-const MOST_LETTERS: usize = 400;
+pub const STYLE_NAMES: &str = "styleNames";
 
 /// The choice a command made, for the next frame: what it added.
 type Next = Rc<RefCell<Option<Vec<StyleId>>>>;
 
 pub struct Exports {
-    sheet: Sheet,
+    pub sheet: Sheet,
     chosen: Vec<StyleId>,
     next: Next,
-    placed: Asked,
-    /// Which fonts each style goes into.
-    into: Asked,
-    small: Small,
+    /// Where the styles lie against the masters.
+    pub placed: Asked,
+    /// What the variable fonts are made of.
+    pub settings: Asked,
+    pub letters: StyleLetters,
+    /// The name that is typed in the large box, while it is.
+    pub typed: Option<String>,
     narrow: Narrow,
     colors: Colors,
     regional: Regional,
 }
 
 /// The name of a chosen export that another one of the same family has.
-fn same_name<'a>(font: &'a Font, chosen: &[usize]) -> Option<&'a str> {
+pub fn same_name<'a>(font: &'a Font, chosen: &[usize]) -> Option<&'a str> {
     let named = |instance: &'a Instance| (instance.name.as_str(), family_of(font, instance), is_static(instance));
     chosen.iter().filter_map(|at| Some((*at, font.instances.get(*at).filter(|instance| instance.exports)?))).find_map(|(at, instance)| {
         let others = font.instances.iter().enumerate().filter(|(other, instance)| *other != at && instance.exports);
@@ -96,8 +104,9 @@ impl Exports {
             chosen: Vec::new(),
             next: Next::default(),
             placed: Asked::default(),
-            into: Asked::default(),
-            small: Small::default(),
+            settings: Asked::default(),
+            letters: StyleLetters::default(),
+            typed: None,
             narrow: Narrow::default(),
             colors: Colors::default(),
             regional: Regional::default(),
@@ -119,56 +128,90 @@ impl Exports {
         }
         let at: Vec<usize> =
             font.instances.iter().enumerate().filter(|(_, instance)| self.chosen.contains(&instance.style_id)).map(|(at, _)| at).collect();
-        let mut then = None;
-        side_by_side(ui, |ui, left| {
-            if left {
-                then = self.list(ui, cx, hand, font, &at);
-            } else if at.is_empty() {
-                let (place, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
-                words(ui, place, "Without an instance, the first master is exported.", Look::of(ui).quiet);
-            } else if let Some(answer) = self.sheet.answer(ui, cx, Some(json!(at))) {
-                let of = answer.asked.get("targets").cloned().unwrap_or_default();
-                ui.push_id(of.to_string(), |ui| {
-                    ScrollArea::vertical().auto_shrink(false).show(ui, |ui| self.page(ui, cx, hand, &answer, &of, font));
+        let (all, _) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
+        let edge = all.left() + LIST;
+        ui.painter().vline(edge, all.y_range(), Look::of(ui).rule());
+        let left = Rect::from_min_max(all.min + vec2(0.0, gap::M), pos2(edge - gap::S, all.bottom() - gap::S));
+        let right = Rect::from_min_max(pos2(edge + AROUND, all.top()), all.max);
+        let mut side = ui.new_child(UiBuilder::new().id_salt("list").max_rect(left));
+        let then = self.list(&mut side, cx, hand, font, &at);
+        let mut side = ui.new_child(UiBuilder::new().id_salt("page").max_rect(right));
+        if at.is_empty() {
+            none(&mut side, cx, font);
+        } else if let Some(answer) = self.sheet.answer(&side, cx, Some(json!(at))) {
+            let of = answer.asked.get("targets").cloned().unwrap_or_default();
+            side.push_id(of.to_string(), |ui| {
+                ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+                    ui.add_space(AROUND);
+                    ui.set_width((ui.available_width() - AROUND).max(1.0));
+                    self.page(ui, cx, hand, &answer, &of, font);
+                    ui.add_space(AROUND);
                 });
-            }
-        });
+            });
+        }
         // After the page: a field that is still open belongs to the exports it was opened for.
         if let Some(chosen) = then {
             self.chosen = chosen.iter().filter_map(|at| Some(font.instances.get(*at)?.style_id)).collect();
+            self.typed = None;
         }
     }
 
     /// The exports; gives the new choice.
     fn list(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, font: &Font, chosen: &[usize]) -> Option<Vec<usize>> {
-        let shapes = self.small.get(ui, cx, font);
-        let items: Vec<Item<'_>> = font.instances.iter().map(|instance| Item { name: &instance.name, off: !instance.exports }).collect();
-        let thumb = |ui: &Ui, at: usize, place: egui::Rect| {
+        let shapes = self.letters.get(ui, cx, font);
+        // The styles, then the variable fonts: the place in `font.instances` of each row.
+        let mut order: Vec<usize> = (0..font.instances.len()).filter(|at| font.instances.get(*at).is_some_and(is_static)).collect();
+        let styles = order.len();
+        order.extend((0..font.instances.len()).filter(|at| font.instances.get(*at).is_some_and(|one| !is_static(one))));
+        let settings = self.settings.get(ui, cx, "font.instance.variableFontSettings", &json!({}));
+        let names: Vec<String> = order
+            .iter()
+            .filter_map(|&at| {
+                let instance = font.instances.get(at)?;
+                let stem = (!is_static(instance)).then(|| setting_of(settings.as_deref(), at)?.get("stem")?.as_str()).flatten();
+                Some(stem.unwrap_or(&instance.name).to_owned())
+            })
+            .collect();
+        let row = |(at, name): (&usize, &String)| (font.instances.get(*at).is_some_and(|one| is_off(font, one)), name.clone());
+        let rows: Vec<(bool, String)> = order.iter().zip(&names).map(row).collect();
+        let group = |heading, rows: &'_ [(bool, String)]| (heading, rows.to_vec());
+        let parts = [group("Styles", rows.get(..styles).unwrap_or_default()), group("Variable", rows.get(styles..).unwrap_or_default())];
+        let groups: Vec<HeadedGroup<'_>> = parts
+            .iter()
+            .filter(|(_, rows)| !rows.is_empty())
+            .map(|(heading, rows)| HeadedGroup { heading, rows: rows.iter().map(|(off, name)| HeadedRow { name, off: *off }).collect() })
+            .collect();
+        let picked: Vec<usize> = order.iter().enumerate().filter(|(_, at)| chosen.contains(at)).map(|(row, _)| row).collect();
+        let picture = |ui: &Ui, row: usize, place: Rect, off: bool| {
             let look = Look::of(ui);
-            let off = font.instances.get(at).is_some_and(|instance| !instance.exports);
-            if let Some((path, advance)) = shapes.borrow().get(at).and_then(Option::as_ref) {
-                let scale = place.height() / (f32::from(font.units_per_em.max(1)) * 1.5);
-                let start = pos2(place.center().x - *advance as f32 * scale / 2.0, place.top() + place.height() * 0.74);
-                fill(&ui.painter().with_clip_rect(ui.clip_rect().intersect(place)), path, start, scale, if off { look.quiet } else { look.text });
-            } else if font.instances.get(at).is_some_and(|instance| !is_static(instance)) {
-                words(ui, place, "VF", look.quiet);
+            let ink = if off { look.quiet } else { look.text };
+            let Some(&at) = order.get(row) else { return };
+            if row >= styles {
+                icons::paint(ui.painter(), place.center(), "axis", size::ICON, ink);
+            } else if let Some((path, advance)) = shapes.borrow().letter(at) {
+                let letter = [(path, advance)];
+                let wide = glyphcraft_widgets::blocks::drawn_word_width(place.height() * 0.8, font.units_per_em, &letter);
+                let room = Rect::from_center_size(place.center(), vec2(wide.min(place.width()), place.height() * 0.8));
+                drawn_word(ui.painter(), room, font.units_per_em, &letter, ink);
             }
         };
+        let height = (ui.available_height() - size::CONTROL - gap::S).max(size::CONTROL);
+        let did = HeadedList { groups: &groups, chosen: &picked, picture: &picture }.show(ui, height);
+        ui.add_space(gap::XS);
         let mut add: Option<(&'static str, Value)> = None;
-        let did = side_list::show(ui, "exports", &items, chosen, Some(&thumb), |ui| {
+        ui.horizontal(|ui| {
             menu_button(ui, "plus", "Add", true, |ui| {
-                if menu_row(ui, "Add Instance", true) {
+                if menu_row(ui, "New Style", true) {
                     add = Some(("font.instance.add", json!({})));
                 }
                 let free = without_instance(font);
-                if menu_row(ui, "Add Instance for Each Master", !free.is_empty()) {
+                if menu_row(ui, "One for Each Master", !free.is_empty()) {
                     add = Some(("font.instance.addForEachMaster", json!({"masters": free})));
                 }
-                if menu_row(ui, "Add Instances…", !font.axes.is_empty()) {
+                if menu_row(ui, "Several Styles…", !font.axes.is_empty()) {
                     cx.open("23.4.2");
                 }
-                menu_line(ui);
-                if menu_row(ui, "Add Variable Font", !font.axes.is_empty()) {
+                if menu_row(ui, "Variable Font", !font.axes.is_empty()) {
                     let names: Vec<&str> =
                         font.instances.iter().filter(|instance| !is_static(instance)).map(|instance| instance.name.as_str()).collect();
                     let numbered = (2..=names.len().saturating_add(2)).map(|n| format!("Regular {n}"));
@@ -184,8 +227,12 @@ impl Exports {
             self.add(cx, hand, command, params);
         }
         match did? {
-            Did::Chose(rows) => Some(rows),
+            Did::Chose(rows) => Some(rows.iter().filter_map(|row| order.get(*row).copied()).collect()),
             Did::Moved(from, to) => {
+                let end = if from < styles { styles } else { order.len() };
+                let from = order.get(from).copied()?;
+                // Behind the last row of its group is behind the entry that stands there.
+                let to = if to < end { order.get(to).copied()? } else { order.get(end.saturating_sub(1))?.saturating_add(1) };
                 let to = if to > from { to.saturating_sub(1) } else { to };
                 hand.run(cx, "font.instance.reorder", json!({"instance": from, "toIndex": to}));
                 None
@@ -207,46 +254,46 @@ impl Exports {
         });
     }
 
+    /// Chooses a style from the page of another one.
+    pub fn choose(&self, font: &Font, at: usize) {
+        *self.next.borrow_mut() = font.instances.get(at).map(|instance| vec![instance.style_id]);
+    }
+
     fn page(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, of: &Value, font: &Font) {
         let chosen: Vec<&Instance> = places_of(of).into_iter().filter_map(|at| font.instances.get(at)).collect();
-        // The section may be folded.
-        let mut speaks = regional::speaks(&chosen);
-        let mut add = section_plus(ui, "General", "Add an entry", |ui| {
-            self.general(ui, cx, hand, answer, of, font);
-            speaks = self.regional.show(ui, cx, hand, of, font, &chosen);
-        });
-        let places = Row::all(answer, "axes");
-        if !places.is_empty() {
-            section(ui, "Axis Coordinates", |ui| {
-                coordinates(ui, cx, hand, &places, of, font, &chosen);
-                let placed = self.placed.get(ui, cx, "font.instance.placement", &json!({"instances": of}));
-                let all = placed.as_ref().and_then(|placed| placed.get("instances")?.as_array()).map(Vec::as_slice).unwrap_or_default();
-                let outside = all.iter().filter(|place| place.get("outside").and_then(Value::as_array).is_some_and(|axes| !axes.is_empty()));
-                let index = |place: &Value| place.get("index")?.as_u64().and_then(|at| usize::try_from(at).ok());
-                for style in outside.filter_map(|place| font.instances.get(index(place)?)).take(3) {
-                    warn(ui, &format!("{} lies outside the masters. Its shapes are calculated beyond them.", style.name));
-                }
-            });
+        let speaks = regional::speaks(&chosen);
+        if chosen.iter().all(|one| !is_static(one)) {
+            self.variable_page(ui, cx, hand, answer, of, font);
+        } else {
+            self.style_page(ui, cx, hand, answer, of, font, &chosen);
         }
+        let speaks = self.regional.show(ui, cx, hand, of, font, &chosen) || speaks;
         let entries = Row::all(answer, "params");
         let kept = entries.iter().find(|entry| entry.key() == KEEP).or_else(|| entries.iter().find(|entry| entry.key() == REMOVE)).copied();
-        section(ui, "Glyphs", |ui| self.glyphs(ui, cx, hand, of, kept));
+        self.glyphs(ui, cx, hand, of, font, kept);
         filters::show(ui, cx, hand, &self.sheet, answer, of, &mut self.narrow);
         let color = self.colors.show(ui, cx, hand, of, font, &chosen);
         let has_a_place = |entry: &Row<'_>| match entry.key() {
             FILTER | PRE_FILTER | LOCATION => true,
-            key if INTO.contains(&key) => true,
+            key if OWN_PLACES.contains(&key) => true,
             RENAME => speaks,
             REMOVE if speaks && entry.value().is_some_and(|value| names_of(value).iter().all(|name| regional::is_left_out(name))) => true,
             key if color.contains(&key) => true,
             _ => kept.is_some_and(|kept| std::ptr::eq(kept.0, entry.0)),
         };
         let rare: Vec<&Row<'_>> = entries.iter().filter(|entry| !has_a_place(entry)).collect();
-        if !rare.is_empty() {
-            add |= list_plus(ui, "Custom Parameters", rare.len(), "Add an entry", |ui| {
-                self.sheet.entries(ui, cx, hand, answer, rare.iter().map(|entry| **entry));
-            });
+        let mut add = false;
+        part(ui, "Parameters", |ui| add = icon_button(ui, "plus", "Add an entry", true));
+        // The names that have no place above.
+        const PLACED: &[&str] = &["name", STYLE_NAMES, "weightClass", "widthClass", "exports", "isBold", "isItalic", "linkStyle"];
+        let variable = chosen.iter().all(|one| !is_static(one));
+        if variable && let Some(name) = Row::find(answer, "general", "name") {
+            self.sheet.field(ui, cx, hand, answer, "Name", name, Some(STYLE_NAMES));
         }
+        for name in Row::all(answer, "general").into_iter().filter(|name| !PLACED.contains(&name.key())) {
+            self.sheet.field(ui, cx, hand, answer, name.label(), name, None);
+        }
+        self.sheet.entries(ui, cx, hand, answer, rare.iter().map(|entry| **entry));
         if add {
             self.sheet.add_entry(ui);
         }
@@ -257,90 +304,37 @@ impl Exports {
         }
     }
 
-    fn general(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, of: &Value, font: &Font) {
-        let field = |key: &str| Row::find(answer, "general", key);
-        let on = |key: &str| field(key).and_then(Row::value).and_then(Value::as_bool).unwrap_or(false);
-        let set = |key: &str, value: Value| hand.run(cx, "font.instance.set", json!({"instances": of, key: value}));
-        row(ui, "", |ui| {
-            if let Some(active) = check(ui, "Active", on("exports")) {
-                set("active", json!(active));
+    /// The large box with a name, which is drawn by `draw` and typed into after a click. Gives what was entered.
+    pub fn name_box(&mut self, ui: &mut Ui, name: &str, text: &str, width: f32, draw: &dyn Fn(&Ui, Rect)) -> Option<String> {
+        const HIGH: f32 = 52.0;
+        let (place, response) = ui.allocate_exact_size(vec2(width, HIGH), Sense::click());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{name}: {text}")));
+        let look = Look::of(ui);
+        ui.painter().rect(place, size::RADIUS_MENU, look.paper, look.rule(), egui::StrokeKind::Inside);
+        if response.has_focus() {
+            ui.painter().rect_stroke(place, size::RADIUS_MENU, egui::Stroke::new(2.0, look.hold), egui::StrokeKind::Inside);
+        }
+        let inside = place.shrink2(vec2(gap::M, gap::XS));
+        let Some(mut typed) = self.typed.take() else {
+            draw(ui, inside);
+            if response.clicked() {
+                self.typed = Some(text.to_owned());
             }
-        });
-        if !font.axes.is_empty() && places_of(of).iter().filter_map(|at| font.instances.get(*at)).all(is_static) {
-            let listed = self.into.get(ui, cx, "font.instance.list", &json!({}));
-            let all = listed.as_ref().and_then(|listed| listed.get("instances")?.as_array()).map(Vec::as_slice).unwrap_or_default();
-            let goes =
-                |key: &str| places_of(of).iter().filter_map(|at| all.get(*at)).all(|one| one.get(key).and_then(Value::as_bool).unwrap_or(true));
-            row(ui, "Goes Into", |ui| {
-                for (key, label) in [("inStatic", "Static Fonts"), ("inVariable", "Variable Font")] {
-                    if let Some(on) = check(ui, label, goes(key)) {
-                        set(key, json!(on));
-                    }
-                }
-            });
-        }
-        if let Some(name) = field("name") {
-            self.sheet.field(ui, cx, hand, answer, name.label(), name, Some(STYLE_NAMES));
-            if let Some(twice) = same_name(font, &places_of(of)) {
-                warn(ui, &format!("Another export is called {twice}, too. Give one of them another name."));
+            return None;
+        };
+        let field = Rect::from_center_size(inside.center(), vec2(inside.width(), size::CONTROL));
+        match glyphcraft_kit::controls::field_in_place(ui, field, name, &mut typed) {
+            None => {
+                self.typed = Some(typed);
+                None
             }
-        }
-        if let Some(weight) = field("weightClass") {
-            row(ui, "Weight Class", |ui| {
-                let now = if weight.is("mixed") { None } else { Some(weight.value().and_then(class_of).map_or_else(String::new, weight_words)) };
-                let usual: Vec<String> = WEIGHTS.iter().map(|(class, _)| weight_words(u64::from(*class))).collect();
-                let Some(typed) = Combo::new("Weight Class", now.as_deref(), &usual).gray("400: Regular").show(ui, 160.0) else { return };
-                match weight_of(&typed) {
-                    Some(class) => set("weightClass", json!(class)),
-                    None => hand.say("The Weight Class is a number from 1 to 1000, or a name such as Bold."),
-                }
-            });
-            tell(ui, weight.sentences());
-        }
-        if let Some(width) = field("widthClass") {
-            row(ui, "Width Class", |ui| {
-                let mut names: Vec<String> = WIDTHS.iter().zip(1..).map(|((name, _), class)| format!("{class}: {name}")).collect();
-                let normal = if width.is("mixed") { None } else { Some(5) };
-                let class = width.value().and_then(class_of).and_then(|class| usize::try_from(class).ok()).or(normal);
-                let at = class.and_then(|class| class.checked_sub(1)).filter(|at| *at < WIDTHS.len()).unwrap_or_else(|| {
-                    names.push(SEVERAL.to_owned());
-                    WIDTHS.len()
-                });
-                if let Some(at) = pick(ui, "Width Class", at, &names, 160.0).filter(|at| *at < WIDTHS.len()) {
-                    set("widthClass", json!(at.saturating_add(1)));
-                }
-            });
-        }
-        if let Some(link) = field("linkStyle") {
-            row(ui, "Style Linking", |ui| {
-                for (key, label) in [("isBold", "Bold"), ("isItalic", "Italic")] {
-                    if let Some(now) = check(ui, label, on(key)) {
-                        set(key, json!(now));
-                    }
-                }
-                let (place, _) = ui.allocate_exact_size(vec2(14.0, size::CONTROL), Sense::hover());
-                words(ui, place, "of", Look::of(ui).quiet);
-                let styles: Vec<String> = font.instances.iter().filter(|other| is_static(other)).map(|other| other.name.clone()).collect();
-                let now = if link.is("mixed") { None } else { Some(link.value().and_then(Value::as_str).unwrap_or_default()) };
-                if let Some(style) = Combo::new("Linked style", now, &styles).gray("Regular").show(ui, 150.0) {
-                    set("linkStyle", json!(style.trim()));
-                }
-            });
-            tell(ui, link.sentences());
-            row(ui, "", |ui| {
-                if button(ui, "Link by Style Names") {
-                    hand.run(cx, "font.instance.syncStyleLinking", json!({}));
-                }
-            });
-        }
-        const OWN: &[&str] = &["name", STYLE_NAMES, "weightClass", "widthClass", "exports", "isBold", "isItalic", "linkStyle"];
-        for name in Row::all(answer, "general").into_iter().filter(|name| !OWN.contains(&name.key())) {
-            self.sheet.field(ui, cx, hand, answer, name.label(), name, None);
+            Some(glyphcraft_kit::controls::Typed::Left) => None,
+            Some(_) => (typed.trim() != text).then(|| typed.trim().to_owned()),
         }
     }
 
     /// Which glyphs the export has: all, or those one of the two entries names.
-    fn glyphs(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, of: &Value, kept: Option<Row<'_>>) {
+    fn glyphs(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, of: &Value, font: &Font, kept: Option<Row<'_>>) {
         let which = kept.map_or(0, |kept| if kept.key() == KEEP { 1 } else { 2 });
         let names = match kept {
             Some(kept) => kept.value().map(names_of),
@@ -349,7 +343,8 @@ impl Exports {
         // What an export for one language leaves out is said by its language.
         let names = names.map(|names| names.into_iter().filter(|name| !regional::is_left_out(name)).collect::<Vec<_>>());
         let which = if which == 2 && names.as_ref().is_some_and(Vec::is_empty) { 0 } else { which };
-        let Some((which, names)) = self.narrow.show(ui, &format!("glyphs {of}"), "Glyphs", which, names) else { return };
+        rule(ui);
+        let Some((which, names)) = self.narrow.headed(ui, &format!("glyphs {of}"), which, names, font.glyphs.len()) else { return };
         let of = places_of(of);
         hand.work(cx, move |session| {
             let font = session.font().map_err(|e| glyphcraft_kit::plain(&e))?;
@@ -365,6 +360,63 @@ impl Exports {
             batch(session, "Glyphs of the Export", steps)
         });
     }
+}
+
+/// Without any entry: what an export makes then, one font from the first master.
+fn none(ui: &mut Ui, cx: &Cx<'_>, font: &Font) {
+    let (Some(doc), Some(master)) = (cx.doc(), font.masters.first()) else { return };
+    ui.add_space(AROUND);
+    let (place, _) = ui.allocate_exact_size(vec2(ui.available_width(), 64.0), Sense::hover());
+    let word = Word::set(font, &master.id, &font.family_name);
+    let em = f32::from(font.units_per_em.max(1));
+    let scale = (44.0 / em).min(place.width() / word.width.max(1.0) as f32);
+    word.paint(ui.painter(), cx, doc, &master.id, pos2(place.left(), place.top() + 46.0), scale, Look::of(ui).text);
+    let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
+    let words = format!("1 file from the master {}", font.master_name(master));
+    words_in(ui, line, &words, FontId::proportional(size::WORDS), Look::of(ui).quiet, Align2::LEFT_CENTER);
+}
+
+/// The line between two parts of a page.
+pub fn rule(ui: &mut Ui) {
+    let (place, _) = ui.allocate_exact_size(vec2(ui.available_width(), 2.0 * gap::M), Sense::hover());
+    ui.painter().hline(place.x_range(), place.center().y, Look::of(ui).rule());
+}
+
+/// A part of a page: a line, its heading with `add` at the right.
+pub fn part(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
+    rule(ui);
+    page::heading(ui, title, add);
+}
+
+/// Whether an entry goes into no font.
+pub fn is_off(font: &Font, instance: &Instance) -> bool {
+    if !is_static(instance) {
+        return !instance.exports;
+    }
+    !instance.makes_static_font() && (font.axes.is_empty() || !instance.is_named_in_variable_fonts())
+}
+
+/// What `font.instance.variableFontSettings` says of the entry at `at`.
+pub fn setting_of(settings: Option<&Value>, at: usize) -> Option<&Value> {
+    let all = settings?.get("settings")?.as_array()?;
+    all.iter().find(|one| one.get("instance").and_then(Value::as_u64) == u64::try_from(at).ok())
+}
+
+/// Says into which fonts styles go; `None` leaves a style as it is. A style that goes into neither kind is switched off,
+/// which other apps read, too.
+pub fn set_into(cx: &Cx<'_>, hand: &Hand, of: Vec<usize>, in_static: Option<bool>, in_variable: Option<bool>) {
+    hand.work(cx, move |session| {
+        let font = session.font().map_err(|e| glyphcraft_kit::plain(&e))?;
+        let mut steps = Vec::new();
+        for (at, one) in of.iter().filter_map(|at| Some((*at, font.instances.get(*at)?))).filter(|(_, one)| is_static(one)) {
+            let fixed = in_static.unwrap_or_else(|| one.makes_static_font());
+            let variable = !font.axes.is_empty() && in_variable.unwrap_or_else(|| one.is_named_in_variable_fonts());
+            let on = fixed || variable;
+            let params = json!({"instances": [at], "active": on, "inStatic": fixed || !on, "inVariable": variable || !on || font.axes.is_empty()});
+            steps.push(("font.instance.set", params));
+        }
+        batch(session, "Edit Font Info", steps)
+    });
 }
 
 /// The places of the exports an answer is about.
@@ -388,21 +440,22 @@ fn without_instance(font: &Font) -> Vec<usize> {
 }
 
 /// A class as a whole number, which the engine may write with a point.
-fn class_of(value: &Value) -> Option<u64> {
+pub fn class_of(value: &Value) -> Option<u64> {
     as_number(value).filter(|class| (1.0..=1000.0).contains(class)).map(|class| class.round() as u64)
 }
 
-/// `400: Regular`, or the number alone where it has no name.
-fn weight_words(class: u64) -> String {
-    WEIGHTS.iter().find(|(known, _)| u64::from(*known) == class).map_or_else(|| class.to_string(), |(class, name)| format!("{class}: {name}"))
+/// `400 Regular`, or the number alone where it has no name.
+pub fn weight_words(class: u64) -> String {
+    WEIGHTS.iter().find(|(known, _)| u64::from(*known) == class).map_or_else(|| class.to_string(), |(class, name)| format!("{class} {name}"))
 }
 
 /// The class of a number, of a name, or of both as the menu writes them.
-fn weight_of(typed: &str) -> Option<u16> {
+pub fn weight_of(typed: &str) -> Option<u16> {
     let plain = |text: &str| text.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_lowercase();
-    let start = typed.split(':').next().unwrap_or_default().trim();
+    let typed = typed.trim();
+    let start = typed.split([':', ' ']).next().unwrap_or_default();
     let number = start.parse::<u16>().ok().filter(|class| (1..=1000).contains(class));
-    number.or_else(|| WEIGHTS.iter().find(|(_, name)| plain(name) == plain(start)).map(|(class, _)| *class))
+    number.or_else(|| WEIGHTS.iter().find(|(_, name)| plain(name) == plain(typed)).map(|(class, _)| *class))
 }
 
 fn names_of(value: &Value) -> Vec<String> {
@@ -417,30 +470,6 @@ fn split_names(text: &str) -> Vec<String> {
     text.split([' ', ',', '\n', '\t']).filter(|name| !name.is_empty()).map(str::to_owned).collect()
 }
 
-/// Internal and External of the chosen instances on each axis.
-fn coordinates(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, places: &[Row<'_>], of: &Value, font: &Font, chosen: &[&Instance]) {
-    heads(ui, &["Internal", "External"]);
-    for (at, axis) in places.iter().enumerate() {
-        let Some(tag) = font.axes.get(at).map(|axis| axis.tag.as_str()) else { continue };
-        ui.push_id(tag, |ui| {
-            cells(ui, |ui| {
-                let (place, _) = ui.allocate_exact_size(vec2(LABEL, size::CONTROL), Sense::hover());
-                words(ui, place, axis.text("name"), Look::of(ui).quiet);
-                if let Some(value) = Num::shared("Internal", axis.number("value")).show(ui, FIELD) {
-                    hand.run(cx, "font.instance.setAxisLocation", json!({"instances": of, "location": {tag: value}}));
-                }
-                let mut seen = chosen.iter().filter(|instance| is_static(instance)).map(|instance| rounded(external(font, at, instance)));
-                let first = seen.next();
-                let same = seen.all(|value| Some(value) == first);
-                let stated = chosen.iter().any(|instance| instance.params.get(LOCATION).is_some());
-                if let Some(number) = Num::shared("External", first.filter(|_| same)).follows(!stated).entered(ui, FIELD) {
-                    set_external(cx, hand, of, at, number);
-                }
-            });
-        });
-    }
-}
-
 /// The number users see for an instance: its own, or the one that follows from the internal number.
 pub fn external(font: &Font, axis: usize, instance: &Instance) -> f64 {
     if instance.params.get(LOCATION).is_some() {
@@ -452,7 +481,7 @@ pub fn external(font: &Font, axis: usize, instance: &Instance) -> f64 {
 
 /// Gives instances a number for users on an axis; those of the other axes are written down with it. An emptied field takes them
 /// away again.
-fn set_external(cx: &Cx<'_>, hand: &Hand, of: &Value, axis: usize, number: Option<f64>) {
+pub fn set_external(cx: &Cx<'_>, hand: &Hand, of: &Value, axis: usize, number: Option<f64>) {
     let of = places_of(of);
     hand.work(cx, move |session| {
         let font = session.font().map_err(|e| glyphcraft_kit::plain(&e))?;
@@ -483,11 +512,31 @@ impl Narrow {
     /// `now` is 0 for all glyphs, 1 for only those of `names`, 2 for all but those; `names` is `None` when they differ. Gives
     /// what the font should have.
     pub fn show(&mut self, ui: &mut Ui, id: &str, label: &str, now: usize, names: Option<Vec<String>>) -> Option<(usize, Vec<String>)> {
+        self.choice(ui, id, label, now, names, None)
+    }
+
+    /// [`Narrow::show`] as a part of a page of its own, headed Glyphs; `total` is how many the font has.
+    pub fn headed(&mut self, ui: &mut Ui, id: &str, now: usize, names: Option<Vec<String>>, total: usize) -> Option<(usize, Vec<String>)> {
+        self.choice(ui, id, "Glyphs", now, names, Some(total))
+    }
+
+    fn choice(
+        &mut self,
+        ui: &mut Ui,
+        id: &str,
+        label: &str,
+        now: usize,
+        names: Option<Vec<String>>,
+        total: Option<usize>,
+    ) -> Option<(usize, Vec<String>)> {
         const CHOICES: [&str; 3] = ["All", "Only These", "All But These"];
         let shown = self.wanted.get(id).copied().unwrap_or(now);
-        let choices = CHOICES.map(str::to_owned);
+        let mut choices = CHOICES.map(str::to_owned);
+        if let (Some(total), Some(all)) = (total, choices.first_mut()) {
+            *all = format!("All {total}");
+        }
         let mut did = None;
-        row(ui, label, |ui| {
+        let mut picked = |ui: &mut Ui| {
             let Some(which) = pick(ui, label, shown, &choices, 160.0).filter(|which| *which != shown) else { return };
             match &names {
                 _ if which == 0 => {
@@ -500,7 +549,11 @@ impl Narrow {
                     self.cursor = Some((id.to_owned(), Cursor::default()));
                 }
             }
-        });
+        };
+        match total {
+            Some(_) => page::heading(ui, label, picked),
+            None => row(ui, label, &mut picked),
+        }
         if shown > 0 {
             let text = names.as_ref().map(|names| names.join(" "));
             let cursor = self.cursor.as_ref().filter(|(of, cursor)| of == id && !cursor.granted()).map(|(_, cursor)| cursor.clone());
@@ -520,38 +573,5 @@ impl Narrow {
             }
         }
         did
-    }
-}
-
-/// The outline and advance of the small letter of each export; a variable font has none.
-type Shapes = Rc<RefCell<Vec<Option<(BezPath, f64)>>>>;
-
-/// The small letters of the list. They are calculated again after each change of the font.
-#[derive(Default)]
-struct Small {
-    of: Option<(u64, u64)>,
-    shapes: Shapes,
-}
-
-impl Small {
-    fn get(&mut self, ui: &Ui, cx: &Cx<'_>, font: &Font) -> Shapes {
-        let now = cx.doc().map(|doc| (doc.id, doc.revision));
-        if self.of != now {
-            self.of = now;
-            let (shapes, ctx) = (Rc::clone(&self.shapes), ui.ctx().clone());
-            let glyph = font.masters.first().map(|master| icon_of(font, master).to_owned()).unwrap_or_default();
-            let ways: Vec<bool> = font.instances.iter().take(MOST_LETTERS).map(is_static).collect();
-            cx.work(move |session, _, _| {
-                let shape = |(at, is_static): (usize, &bool)| {
-                    let answer = is_static.then(|| session.query("font.instance.preview", &json!({"instance": at, "glyphs": [glyph]})).ok())??;
-                    let glyph = answer.get("glyphs")?.as_array()?.first()?;
-                    Some((BezPath::from_svg(glyph.get("outline")?.as_str()?).ok()?, glyph.get("advance")?.as_f64()?))
-                };
-                *shapes.borrow_mut() = ways.iter().enumerate().map(shape).collect();
-                ctx.request_repaint();
-                None
-            });
-        }
-        Rc::clone(&self.shapes)
     }
 }

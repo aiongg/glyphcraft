@@ -457,7 +457,10 @@ fn export_all_lists_the_instances_ignore_out_of_bounds_leaves_out() {
         Ok(())
     })
     .unwrap();
-    let e = s.execute("file.exportAll", &json!({"destination": dir.join("none"), "timestamp": 0})).unwrap_err().to_string();
+    let e = s.execute("file.exportAll", &json!({"destination": dir.join("none"), "timestamp": 0})).unwrap_err();
+    let of = e.data().map(|data| data["skipped"][0]["documentId"].clone());
+    assert_eq!(of.as_ref(), Some(&doc["documentId"]), "a skipped font names its document");
+    let e = e.to_string();
     assert!(e.contains("nothing could be built") && e.contains("Ultra") && e.contains("Ignore out of bounds instances"), "{e}");
     let _ = std::fs::remove_dir_all(&dir);
 }

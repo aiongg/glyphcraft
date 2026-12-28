@@ -98,3 +98,34 @@ fn export_feature_error_targets_the_entry() {
     assert_eq!(row["target"]["column"], 5);
     assert!(out.get("notice").is_none());
 }
+
+/// Two documents with one title and one style name: each skipped font gets the file of its own document.
+#[test]
+fn a_skipped_font_is_the_one_of_its_document() {
+    let mut s = Session::with_document();
+    let entry = |id: u64, more: Value| {
+        let mut entry = json!({"instance": "Regular", "source": "instance", "document": "Test", "documentId": id});
+        entry.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        entry
+    };
+    let planned: Vec<Value> =
+        [1, 2].map(|id| entry(id, json!({"files": [{"name": format!("{id}.ttf")}], "destination": format!("/out/{id}")}))).to_vec();
+    let skipped: Vec<Value> = [2, 1].map(|id| entry(id, json!({"reason": format!("reason {id}")}))).to_vec();
+    let out = run(&mut s, "export.resultRows", json!({"reply": {"errors": [], "planned": planned, "skipped": skipped}}));
+    let files: Vec<(&str, &str)> =
+        out["files"].as_array().unwrap().iter().map(|f| (f["name"].as_str().unwrap(), f["warnings"][0]["text"].as_str().unwrap())).collect();
+    assert_eq!(files, [("2.ttf", "reason 2"), ("1.ttf", "reason 1")], "{out}");
+}
+
+/// A file whose errors no longer fit into the answer is still one with an error, not one held back by another's.
+#[test]
+fn a_file_with_errors_left_out_is_not_held_back() {
+    let mut s = Session::with_document();
+    let error = |style: &str, text: String| json!({"kind": "font", "message": text, "instances": [style]});
+    let mut errors: Vec<Value> = (0..20_000).map(|n| error("Regular", format!("error {n}"))).collect();
+    errors.push(error("Bold", "one more".into()));
+    let planned = ["Regular", "Bold", "Light"].map(|style| json!({"instance": style, "source": "instance", "files": [{"name": style}]}));
+    let out = run(&mut s, "export.resultRows", json!({"reply": {"errors": errors, "planned": planned}}));
+    let held: Vec<bool> = out["files"].as_array().unwrap().iter().map(|f| f["heldBack"].as_bool().unwrap()).collect();
+    assert_eq!((held, &out["truncated"]), (vec![false, false, true], &json!(true)));
+}
