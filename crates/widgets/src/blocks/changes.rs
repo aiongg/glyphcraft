@@ -4,11 +4,11 @@ use egui::{Align2, FontId, Rect, Role, Sense, Ui, WidgetInfo, pos2};
 use glyphcraft_kit::controls::{Face, words, words_in};
 use glyphcraft_kit::{Look, gap, size};
 
-use super::{rows, wide};
+use super::{rows, whole_rows, wide};
 use crate::form::room_for;
 
-/// How many rows a dialog opens with; the last one is cut.
-const SEEN: f32 = 3.5;
+/// How many rows a dialog opens with.
+const SEEN: f32 = 4.0;
 /// How much of a row the first name takes.
 const FIRST: f32 = 0.4;
 
@@ -33,7 +33,7 @@ impl<'a> Changes<'a> {
 
     /// The names in all the room there is, those that can't be in red.
     pub fn show(self, ui: &mut Ui) {
-        let height = room_for(ui, SEEN * size::CONTROL + 2.0 * gap::XS);
+        let height = whole_rows(room_for(ui, SEEN * size::CONTROL + 2.0 * gap::XS), gap::XS, size::CONTROL);
         rows(ui, "changes", height, gap::XS, size::CONTROL, self.changes.len(), |ui, at, rect| {
             let Some(change) = self.changes.get(at) else { return };
             row(ui, at, rect.shrink2(egui::vec2(gap::S, 0.0)), change);

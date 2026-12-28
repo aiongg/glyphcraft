@@ -1,6 +1,7 @@
 //! Fields. Each gives what was entered once it is entered, and shows what it is given: it never changes anything itself.
 
 use std::cell::Cell;
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use craft::behavior::Mixed;
@@ -280,6 +281,22 @@ pub fn typing(ui: &mut Ui, name: &str, words: &mut String, gray: &str, most: usi
 pub fn page(ui: &mut Ui, name: &str, words: &mut String, gray: &str, most: usize, lines: usize, width: f32) {
     let lines = lines.max(1);
     let field = live(name, words, gray, most).lines(lines).max_lines(lines);
+    room(ui, width, page_height(lines), |ui| field.show(ui));
+}
+
+/// [`page`] for a text of glyph names, of which those in `wrong` are red.
+pub fn names_page(ui: &mut Ui, name: &str, words: &mut String, lines: usize, most: usize, wrong: HashSet<String>, width: f32) {
+    let lines = lines.max(1);
+    let ranges = move |text: &str| {
+        let mut ranges = Vec::new();
+        for word in text.split_whitespace().filter(|word| wrong.contains(*word)) {
+            // A word of the text knows its place in it by its address.
+            let from = (word.as_ptr() as usize).saturating_sub(text.as_ptr() as usize);
+            ranges.push(ColorRange::new(from..from.saturating_add(word.len()), RangeInk::Bad));
+        }
+        ranges
+    };
+    let field = live(name, words, "", most).lines(lines).max_lines(lines).color_ranges(ranges);
     room(ui, width, page_height(lines), |ui| field.show(ui));
 }
 

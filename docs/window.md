@@ -162,14 +162,22 @@ default leaves the other dialogs as they are:
 - `PickList`: rows to tick, or to take `one`; `searched`, with `tabs`, headings and a count at the end (`71/77`, ✓). A `Fill` puts
   something `beside` the list, or a `picture` in the place of the names. `head` is the name above what stands beside it.
 - `GlyphStrip`: letters side by side, black in the font, gray missing. `show` has small ones that scroll in the room there is,
-  `show_large` three lines of the font's own drawings, for a question about these glyphs. Only those that are seen are drawn.
+  `show_large` the font's own drawings on paper, three lines and then it scrolls, or as many `lines` as asked for; `empty` words
+  stand on paper without letters, and a `bad` one has a red ring. Only those that are seen are drawn.
 - `GlyphRows`: glyphs one under the other: picture, name, code and what becomes of each, with its parts or a `Remark`, red for one
-  that can't be. `also` offers others under them.
+  that can't be and a yellow sign for a remark that doesn't stop it. `also` offers others under them; `pick` makes them a list in
+  which one is chosen. It ends with a whole row.
 - `CellGrid`: letters in cells to click, each in or left out, under a heading for each `GlyphState`. It keeps what is left out.
 - `Changes`: old and new names side by side, with the reason in red where one can't be.
 - `BuiltFrom`: a letter as it is drawn, an arrow, and the parts it is built from, each in a box.
-- `GlyphState`: a letter in a box for *From components*, a dashed box for *Empty*, ✓ for *In the font*; `count` with a number.
+- `GlyphState`: a letter in a box for *From components*, a dashed box for *Empty*, ✓ for *In the font*, a plus for *Add to
+  Font*; `count` with a number.
+- `warning`: the yellow sign, with what is wrong under the pointer. `headline_quiet`: a number beside the buttons.
 - `headline`: the name of what a dialog is about, and how much of it there is at the end of the line, or ✓.
+
+Beside the blocks: `fields::names_page` is a text of glyph names with some of them red, `choose::radios_signed` and
+`choose::symbol` put a picture after the words of a choice, and `rules::Rules::matching` has *Match All, Any or None* first and a
+**+** on every rule.
 
 What shows glyphs of a font gets a `Drawn`: the font or a copy of it on which something was tried, and the master. Lists on paper
 scroll with the arrows, Page, Home and End when they go on.

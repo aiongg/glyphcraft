@@ -277,6 +277,21 @@ impl Lines {
     }
 
     /// A new group with one rule at the end of the group at `at`. Gives the place of the rule.
+    /// A rule after the one at `at`, which asks for the same.
+    pub fn add_after(&mut self, at: usize) -> usize {
+        let Some(line) = self.lines.get(at) else { return self.add_rule(None) };
+        let depth = line.depth;
+        let reads = match &line.what {
+            What::Rule(rule) => self.offered.get(about(self.offered, rule)),
+            What::Group(_) => None,
+        };
+        let rule = reads.or(self.offered.first()).map_or(Reads::Is(Property::GlyphName), |about| about.reads).rule();
+        let line = self.line(depth, What::Rule(rule));
+        let end = at.saturating_add(1).min(self.lines.len());
+        self.lines.insert(end, line);
+        end
+    }
+
     pub fn add_group(&mut self, at: Option<usize>) -> usize {
         let (end, depth) = self.inside(at);
         let end = end.min(self.lines.len());

@@ -1,10 +1,10 @@
 //! Glyphs one under the other: the picture, the name, the code, and what becomes of each.
 
-use egui::{Align2, FontId, Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
+use egui::{Align2, FontId, Rangef, Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{Face, words, words_as_in, words_in};
 use glyphcraft_kit::{Look, gap, icons, size};
 
-use super::{Drawn, GlyphState, edge, glyph, rows, shows, wide};
+use super::{Drawn, GlyphState, Paper, edge, glyph, rows, shows, warning_at, whole_rows, wide};
 use crate::form::room_for;
 
 /// How many rows a dialog opens with.
@@ -33,16 +33,79 @@ pub struct GlyphRow {
     /// The glyphs it is built from.
     pub parts: Vec<String>,
     pub remark: Option<Remark>,
+    /// What the pointer finds out about it besides its name.
+    pub note: String,
 }
 
 pub struct GlyphRows<'a> {
     glyphs: &'a [GlyphRow],
     also: &'a [GlyphRow],
+    seen: f32,
+    empty: &'a str,
+}
+
+/// The row that was taken in a list to pick from.
+#[derive(Clone, Copy, Debug)]
+pub struct Picked {
+    pub at: usize,
+    /// By a double click: it is meant at once.
+    pub twice: bool,
 }
 
 impl<'a> GlyphRows<'a> {
     pub fn new(glyphs: &'a [GlyphRow]) -> GlyphRows<'a> {
-        GlyphRows { glyphs, also: &[] }
+        GlyphRows { glyphs, also: &[], seen: SEEN, empty: "" }
+    }
+
+    /// How many rows a dialog opens with.
+    pub fn seen(self, rows: f32) -> GlyphRows<'a> {
+        GlyphRows { seen: rows, ..self }
+    }
+
+    /// What stands on the paper while there are no rows.
+    pub fn empty(self, words: &'a str) -> GlyphRows<'a> {
+        GlyphRows { empty: words, ..self }
+    }
+
+    fn height(&self, ui: &Ui) -> f32 {
+        let room = room_for(ui, self.seen * size::GLYPH_ROW + 2.0 * gap::XS);
+        whole_rows(room, gap::XS, size::GLYPH_ROW)
+    }
+
+    /// The rows as a list in which one is `chosen`: the keys that move it are those of the field above. With `moved` it is
+    /// brought into view.
+    pub fn pick(self, ui: &mut Ui, drawn: Option<Drawn<'_>>, chosen: usize, moved: bool) -> Option<Picked> {
+        let height = self.height(ui);
+        let pad = gap::XS;
+        let total = self.glyphs.len() as f32 * size::GLYPH_ROW + 2.0 * pad;
+        let top = pad + chosen as f32 * size::GLYPH_ROW;
+        let reveal = moved.then(|| Rangef::new(top - pad, top + size::GLYPH_ROW + pad));
+        let mut taken = None;
+        Paper { name: "picked", height, total, step: None, reveal }.show(ui, |ui, all, seen| {
+            if self.glyphs.is_empty() {
+                words_in(ui, all, self.empty, FontId::proportional(size::WORDS), Look::of(ui).quiet, Align2::CENTER_CENTER);
+                return;
+            }
+            let first = ((seen.min - pad) / size::GLYPH_ROW).floor().max(0.0) as usize;
+            let last = (((seen.max - pad) / size::GLYPH_ROW).ceil().max(0.0) as usize).min(self.glyphs.len());
+            for at in first..last {
+                let Some(one) = self.glyphs.get(at) else { continue };
+                let place = pos2(all.left() + gap::XS, all.top() + pad + at as f32 * size::GLYPH_ROW);
+                let rect = Rect::from_min_size(place, vec2(all.width() - 2.0 * gap::XS, size::GLYPH_ROW));
+                let response = ui.interact(rect, ui.scope_id().with(("pick", at)), Sense::CLICK);
+                response.widget_info(|| WidgetInfo::selected(Role::Button, true, at == chosen, &one.name));
+                if at == chosen {
+                    ui.painter().rect_filled(rect, size::RADIUS, Look::of(ui).soft);
+                } else if response.hovered() {
+                    ui.painter().rect_filled(rect, size::RADIUS, Look::of(ui).hover);
+                }
+                row(ui, at, rect, one, drawn);
+                if response.clicked() {
+                    taken = Some(Picked { at, twice: response.double_clicked() });
+                }
+            }
+        });
+        taken
     }
 
     /// Other glyphs to choose instead, under a heading of their own. A click takes one.
@@ -52,7 +115,7 @@ impl<'a> GlyphRows<'a> {
 
     /// The rows in all the room there is. Gives the place of the one taken among [`GlyphRows::also`].
     pub fn show(self, ui: &mut Ui, drawn: Option<Drawn<'_>>) -> Option<usize> {
-        let height = room_for(ui, SEEN * size::GLYPH_ROW + 2.0 * gap::XS);
+        let height = self.height(ui);
         let first = self.glyphs.len();
         let count = first + if self.also.is_empty() { 0 } else { self.also.len() + 1 };
         let mut taken = None;
@@ -125,18 +188,25 @@ fn row(ui: &Ui, at: usize, rect: Rect, one: &GlyphRow, drawn: Option<Drawn<'_>>)
         left += size::ICON + gap::S;
     }
     let after = end.with_min_x(left);
-    if let Some(remark) = &one.remark {
-        let ink = if remark.refused { look.bad } else { look.warn };
-        words_in(ui, after, &remark.short, FontId::proportional(size::SMALL), ink, Align2::LEFT_CENTER);
-    } else {
-        parts(ui, after, &one.parts, drawn);
+    match &one.remark {
+        Some(remark) if remark.refused => {
+            words_in(ui, after, &remark.short, FontId::proportional(size::SMALL), look.bad, Align2::LEFT_CENTER);
+        }
+        Some(remark) => {
+            let sign = after.with_min_x(after.right() - size::ICON);
+            parts(ui, after.with_max_x(sign.left() - gap::XS), &one.parts, drawn);
+            warning_at(ui, sign, id.with("warning"), &remark.full);
+        }
+        None => parts(ui, after, &one.parts, drawn),
     }
 
     let response = ui.interact(name, id.with("name"), Sense::HOVER);
     let said = one.state.map_or("", GlyphState::name);
     let remark = one.remark.as_ref().map_or("", |remark| remark.full.as_str());
     response.widget_info(|| WidgetInfo::labeled(Role::ListItem, true, format!("{} {} {said} {remark}", one.name, one.code)));
-    if wide(ui, &one.name, Face::Plain, size::WORDS) > name.width() {
+    if !one.note.is_empty() {
+        response.on_hover_text(format!("{}\n{}", one.name, one.note));
+    } else if wide(ui, &one.name, Face::Plain, size::WORDS) > name.width() {
         response.on_hover_text(&one.name);
     }
     let mut lines: Vec<String> = Vec::new();
@@ -147,7 +217,8 @@ fn row(ui: &Ui, at: usize, rect: Rect, one: &GlyphRow, drawn: Option<Drawn<'_>>)
     }
     lines.extend(Some(remark).filter(|remark| !remark.is_empty()).map(str::to_owned));
     if !lines.is_empty() {
-        ui.interact(end, id.with("state"), Sense::HOVER).on_hover_text(lines.join("\n"));
+        let over = if one.remark.as_ref().is_some_and(|remark| !remark.refused) { end.with_max_x(end.right() - size::ICON) } else { end };
+        ui.interact(over, id.with("state"), Sense::HOVER).on_hover_text(lines.join("\n"));
     }
 }
 

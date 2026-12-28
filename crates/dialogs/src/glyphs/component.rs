@@ -1,7 +1,7 @@
 //! 23.2.15 Add Component: glyphs of the font as parts of the open letter, or of every glyph selected in the Glyphs view.
 
 use glyphcraft_kit::controls::check;
-use glyphcraft_kit::{Cx, Front, Look, Part, Room, RowDef, RowState, Ui, Value, gap, json, plain, size};
+use glyphcraft_kit::{Cx, Front, Part, Room, RowDef, RowState, Ui, Value, json, plain};
 use glyphcraft_widgets::acting::{self, targets};
 use glyphcraft_widgets::{NameField, Named};
 
@@ -29,20 +29,23 @@ impl Part for Component {
     }
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
-        if cx.font().is_some_and(|font| font.masters.len() > 1) {
-            if let Some(on) = check(ui, "In All Masters", self.all_masters) {
-                self.all_masters = on;
-            }
-            ui.add_space(gap::S);
-        }
-        let several = targets(cx).len();
-        if several > 1 {
-            ui.label(egui::RichText::new(format!("Into {several} glyphs")).size(size::SMALL).color(Look::of(ui).quiet));
-            ui.add_space(gap::S);
-        }
         if self.field.show(ui, cx) && self.press("Add", cx) {
             cx.close(ID);
         }
+    }
+
+    fn options(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
+        if cx.font().is_some_and(|font| font.masters.len() > 1)
+            && let Some(on) = check(ui, "All masters", self.all_masters)
+        {
+            self.all_masters = on;
+        }
+    }
+
+    /// The button says into how many glyphs, when that is more than one.
+    fn label(&self, button: &str, cx: &Cx<'_>) -> Option<String> {
+        let several = targets(cx).len();
+        (button == "Add" && several > 1).then(|| format!("Add to {several}"))
     }
 
     fn ready(&self, button: &str, _: &Cx<'_>) -> bool {

@@ -50,7 +50,8 @@ impl CellGrid {
             Some(GlyphState::FromComponents) => 0,
             Some(GlyphState::Empty) => 1,
             Some(GlyphState::There) => 2,
-            None => 3,
+            Some(GlyphState::Missing) => 3,
+            None => 4,
         });
         CellGrid { cells, ..CellGrid::default() }
     }

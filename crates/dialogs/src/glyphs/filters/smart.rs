@@ -2,20 +2,26 @@
 
 use glyphcraft_glyphquery::Filter;
 use glyphcraft_kit::{Cx, Part, Room, Ui, gap};
+use glyphcraft_widgets::blocks::headline_quiet;
 use glyphcraft_widgets::rules::{Lines, Problem, Rules};
 
-use super::{FOUND, Found, Named};
+use super::{Found, Named, found_height};
 
-#[derive(Default)]
 pub struct Smart {
     named: Named,
     rules: Rules,
     found: Found,
 }
 
+impl Default for Smart {
+    fn default() -> Smart {
+        Smart { named: Named::default(), rules: Rules::matching(), found: Found::default() }
+    }
+}
+
 impl Part for Smart {
     fn room(&self) -> Room {
-        Room::Size([600.0, 420.0])
+        Room::Size([560.0, 460.0])
     }
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
@@ -28,16 +34,21 @@ impl Part for Smart {
         }
         self.named.row(ui);
         ui.add_space(gap::S);
-        self.rules.show(ui, FOUND);
+        self.rules.show(ui, found_height());
         self.found.show(ui, cx, &self.rules);
     }
 
+    /// How many glyphs the rules find.
+    fn options(&mut self, ui: &mut Ui, _: &Cx<'_>) {
+        headline_quiet(ui, &self.found.count);
+    }
+
     fn ready(&self, button: &str, _: &Cx<'_>) -> bool {
-        button != "Done" || self.named.ready() && *self.rules.problem() == Problem::None
+        button != "Save" || self.named.ready() && *self.rules.problem() == Problem::None
     }
 
     fn press(&mut self, button: &str, cx: &Cx<'_>) -> bool {
-        if button != "Done" {
+        if button != "Save" {
             return true;
         }
         self.rules.check();

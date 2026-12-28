@@ -95,7 +95,7 @@ pub fn character(font: &Font, glyph: &str) -> Option<char> {
 /// A glyph of the font for a row of large letters, with a `note` under the pointer.
 fn sign(font: &Font, glyph: &str, note: String) -> Sign {
     let letter = character(font, glyph).filter(|c| !c.is_control() && !c.is_whitespace()).map(String::from).unwrap_or_default();
-    Sign { letter, name: glyph.to_owned(), there: true, note }
+    Sign { letter, name: glyph.to_owned(), there: true, note, ..Sign::default() }
 }
 
 /// Why a glyph can't have this name, whether or not another has it.

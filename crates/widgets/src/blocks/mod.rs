@@ -14,7 +14,7 @@ pub mod tabs;
 pub use built_from::{Built, BuiltFrom};
 pub use cell_grid::{Cell, CellGrid};
 pub use changes::{Change, Changes};
-pub use glyph_rows::{GlyphRow, GlyphRows, Remark};
+pub use glyph_rows::{GlyphRow, GlyphRows, Picked, Remark};
 pub use glyph_state::GlyphState;
 pub use glyph_strip::{GlyphStrip, Sign};
 pub use pick_list::{Count, Entry, Fill, PickList, Rows};
@@ -83,6 +83,15 @@ pub fn headline(ui: &mut Ui, name: &str, count: &Count) {
     }
     words_as_in(ui, rect.with_max_x(right - gap::S), name, Face::Bold, size::WORDS, look.text, Align2::LEFT_CENTER);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{name} {}", count.words())));
+}
+
+/// A few quiet words, only as wide as they are: a number beside the buttons of a dialog.
+pub fn headline_quiet(ui: &mut Ui, words: &str) {
+    let look = Look::of(ui);
+    let width = wide(ui, words, Face::Plain, size::WORDS);
+    let (rect, response) = ui.allocate_exact_size(vec2(width, size::CONTROL), Sense::hover());
+    words_in(ui, rect, words, FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words));
 }
 
 /// How wide a line of words is.
@@ -228,6 +237,25 @@ fn rows(ui: &mut Ui, name: &str, height: f32, pad: f32, row: f32, count: usize, 
             draw(ui, at, Rect::from_min_size(pos2(all.left(), all.top() + pad + at as f32 * row), vec2(all.width(), row)));
         }
     });
+}
+
+/// The height of a sheet that ends with a whole row, at most `height`: `pad` above and under rows of `row`.
+fn whole_rows(height: f32, pad: f32, row: f32) -> f32 {
+    // Room that is short by less than a point comes from rounding.
+    ((height - 2.0 * pad + 1.0) / row).floor().max(1.0) * row + 2.0 * pad
+}
+
+/// The yellow sign of something that is not as it should be; what that is stands under the pointer.
+pub fn warning(ui: &mut Ui, what: &str) {
+    let (rect, _) = ui.allocate_exact_size(vec2(size::ICON, size::CONTROL), Sense::hover());
+    warning_at(ui, rect, ui.scope_id().with(("warning", what)), what);
+}
+
+fn warning_at(ui: &Ui, rect: Rect, id: Id, what: &str) {
+    icons::paint(ui.painter(), rect.center(), "warning", size::ICON, Look::of(ui).warn);
+    let response = ui.interact(rect, id, Sense::HOVER);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, what));
+    response.on_hover_text(what);
 }
 
 /// How many of `count` rows or lines of large letters a question shows.
