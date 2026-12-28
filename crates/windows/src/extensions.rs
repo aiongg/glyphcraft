@@ -4,10 +4,10 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use egui::{Align, Layout, ScrollArea, Ui, vec2};
-use glyphcraft_kit::controls::{button, button_if, search, segments};
+use glyphcraft_kit::controls::{button, button_if, search};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, Value, gap, json, plain, size};
-
+use glyphcraft_widgets::blocks::segments;
 /// The kinds of entries to show, each with the engine's name.
 const STATES: [(&str, &str); 3] = [("All", "all"), ("Installed", "installed"), ("Not Installed", "notInstalled")];
 /// The entries drawn; the search finds the rest.

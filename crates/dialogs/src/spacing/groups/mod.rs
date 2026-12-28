@@ -7,10 +7,11 @@ use std::collections::{BTreeSet, HashSet};
 use std::rc::Rc;
 
 use egui::{Align, DragAndDrop, Key, Layout, Modifiers, Rect, UiBuilder, vec2};
-use glyphcraft_kit::controls::{bare_slider, button, caption, escape, fresh, keys_free, search, segments};
+use glyphcraft_kit::controls::{bare_slider, button, caption, escape, fresh, keys_free, search};
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, json, size};
 use glyphcraft_widgets::Asked;
+use glyphcraft_widgets::blocks::segments;
 
 /// The sides of a letter: the word on the button and that of the engine.
 const SIDES: [(&str, &str); 2] = [("Left", "left"), ("Right", "right")];

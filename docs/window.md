@@ -115,6 +115,19 @@ Each of these is a choice with a reason. Whoever changes one changes it here too
   the page, which can be light in a dark window.
 - The line in hand has a pale neutral ground and its master and size in the color of text. A colored bar at its side would say
   the same a second time.
+- The accent is the wine red of the app icon, so that the app has a color of its own. It is for what one acts with: the chosen
+  tool, main buttons, check boxes, links, group names, focus, and the letters one selected. The theme alone has its value
+  (`kit/src/theme.rs`): `Look::hold` for words and lines, `fill` under white words, `soft` for a pale ground. Errors have a
+  brighter red, `bad`.
+- The chosen row, page or option is gray, `Look::chosen`, with its words in the color of text: a window full of accents would
+  hide the one button that matters.
+- The drawing has colors of its own, `Look::hand` for what is chosen or dragged in it. The letter that is open stands on the plain
+  paper: one judges a drawing on a neutral ground.
+- The window is written in Source Sans 3, as its sibling app is, so that the two look related. Its small letters are low, so the
+  face is drawn 8 % larger (`shell/src/faces.rs`). Take the height of a line from the font, never from a number.
+- A box stands only where one can type or click. A small letter in a row has none.
+- There are two looks for one of several. The pages of a window or a panel are `page_tabs`; a choice is `Tabs`, or `segments` with a
+  given width. A third look would have to mean something else.
 - The windows carry the app's icon (`apps/glyphcraft/src/app_icon.rs`). In an app bundle of a Mac the system draws the icon itself,
   in its own style, and the app sets none.
 

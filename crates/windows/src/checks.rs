@@ -5,11 +5,12 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
 use egui::{Align, FontId, Layout, RichText, ScrollArea, Sense, Ui, vec2};
-use glyphcraft_kit::controls::{button, button_if, check, icon_button, pick, segments, text};
+use glyphcraft_kit::controls::{button, button_if, check, icon_button, pick, text};
 use glyphcraft_kit::dialog::{Button, Dialog, Given};
 use glyphcraft_kit::menu::{context_menu, menu_row};
 use glyphcraft_kit::message::{Tone, strip};
 use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, Value, gap, icons, json, plain, size};
+use glyphcraft_widgets::blocks::segments;
 use glyphcraft_widgets::form;
 
 use crate::opened::Opened;

@@ -10,12 +10,12 @@ mod pairs;
 use std::collections::HashMap;
 
 use egui::{Rect, pos2, vec2};
-use glyphcraft_kit::controls::segments;
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::{Font, Glyph};
 use glyphcraft_kit::menu::{menu_button, menu_row};
 use glyphcraft_kit::state::Mode;
 use glyphcraft_kit::{Cx, Look, Part, Ui, gap, size};
+use glyphcraft_widgets::page_tabs::page_tabs;
 
 /// Glyphs dragged from the panel Glyphs, or out of a group, to be put into a group.
 pub struct Dragged(pub Vec<String>);
@@ -42,9 +42,8 @@ impl Part for Kerning {
         ui.spacing_mut().item_spacing = vec2(gap::XS, gap::S);
         ui.horizontal(|ui| {
             let width = (ui.available_width() - size::CONTROL - gap::XS).max(size::CONTROL);
-            if let Some(page) = segments(ui, "Kerning Page", self.page, &["Pairs", "Groups", "Collisions"], width) {
-                self.page = page;
-            }
+            let pages = ui.allocate_ui(vec2(width, size::CONTROL), |ui| page_tabs(ui, &["Pairs", "Groups", "Collisions"], self.page));
+            self.page = pages.inner.unwrap_or(self.page);
             menu_button(ui, "more", "Kerning Menu", true, |ui| menu(ui, cx));
         });
         match self.page {

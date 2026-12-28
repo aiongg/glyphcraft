@@ -9,12 +9,14 @@ use craft::color_ui::ui::{ColorPopover, PickedColor};
 use craft::theme::Srgba;
 use craft::ui::contract::Bind;
 use egui::{Align, Align2, Event, FontId, Key, Layout, ScrollArea, Sense, Ui, pos2, vec2};
-use glyphcraft_kit::controls::{button, button_if, check, icon_button, list_row, search, segments, words, words_in};
+use glyphcraft_kit::controls::{button, button_if, check, icon_button, list_row, search, words, words_in};
 use glyphcraft_kit::dialog::{Button, Dialog, Given, QUESTION};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::menu::{menu_row, menu_words};
 use glyphcraft_kit::{Cx, FilePick, Look, Part, Value, gap, json, key_sets, plain, size};
+use glyphcraft_widgets::blocks::segments;
 use glyphcraft_widgets::color_pick::{hex, paint_swatch, parse};
+use glyphcraft_widgets::page_tabs::page_tabs;
 use glyphcraft_widgets::{Asked, asked, form};
 
 use crate::sample_texts::SampleTexts;
@@ -22,7 +24,6 @@ use crate::sample_texts::SampleTexts;
 const SECTIONS: [&str; 3] = ["Appearance", "Shortcuts", "Sample Texts"];
 /// Another part asks for a page by putting its name under this key of egui's memory before it opens the window.
 const PAGE: &str = "22.2.2.page";
-const SECTIONS_WIDE: f32 = 150.0;
 
 const MODE: &str = "appearance.mode";
 const MODES: [(&str, &str); 3] = [("As the Computer", "system"), ("Light", "light"), ("Dark", "dark")];
@@ -104,31 +105,18 @@ impl Part for Settings {
         {
             self.section = at;
         }
-        let height = form::listing_room(ui, 0.0);
-        ui.horizontal_top(|ui| {
-            ui.allocate_ui_with_layout(vec2(SECTIONS_WIDE, height), Layout::top_down(Align::Min), |ui| {
-                ui.set_width(SECTIONS_WIDE);
-                for (at, name) in SECTIONS.iter().enumerate() {
-                    let chosen = at == self.section;
-                    let (rect, response) = list_row(ui, ("section", at), chosen, size::CONTROL);
-                    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, chosen, *name));
-                    let look = Look::of(ui);
-                    words(ui, rect, name, if chosen { look.hold } else { look.text });
-                    if response.clicked() {
-                        self.section = at;
-                        self.recording = None;
-                        self.picking = None;
-                        self.told.borrow_mut().words.clear();
-                    }
-                }
-            });
-            let (rule, _) = ui.allocate_exact_size(vec2(gap::L, height), Sense::hover());
-            ui.painter().vline(rule.center().x, rule.y_range(), Look::of(ui).rule());
-            ui.allocate_ui_with_layout(vec2(ui.available_width(), height), Layout::top_down(Align::Min), |ui| match self.section {
-                0 => self.appearance(ui, cx),
-                1 => self.shortcuts(ui, cx),
-                _ => self.samples.show(ui, cx),
-            });
+        if let Some(at) = page_tabs(ui, &SECTIONS, self.section) {
+            self.section = at;
+            self.recording = None;
+            self.picking = None;
+            self.told.borrow_mut().words.clear();
+        }
+        ui.add_space(gap::S);
+        let room = vec2(ui.available_width(), form::listing_room(ui, 0.0));
+        ui.allocate_ui_with_layout(room, Layout::top_down(Align::Min), |ui| match self.section {
+            0 => self.appearance(ui, cx),
+            1 => self.shortcuts(ui, cx),
+            _ => self.samples.show(ui, cx),
         });
         self.ask_to_take_over(ui, cx);
         self.ask_to_start(ui, cx);

@@ -3,7 +3,7 @@
 
 use craft::behavior::{EditEvent, Mixed};
 use craft::ui::buttons::{Button, ButtonOutput, IconButton};
-use craft::ui::choice::{Checkbox, Segmented};
+use craft::ui::choice::Checkbox;
 use craft::ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _, Sizing};
 use craft::ui::form::SliderField;
 use craft::ui::pickers::Select;
@@ -118,19 +118,19 @@ pub fn icon_toggle(ui: &mut Ui, icon: &str, tip: &str, on: bool) -> bool {
     icon_placed(ui, icon, tip, true, Some(on)).clicked()
 }
 
-/// A button with an icon and a word that is one of several, as wide as there is room; the chosen one is pale blue.
+/// A button with an icon and a word that is one of several, as wide as there is room; the chosen one is gray.
 pub fn choice(ui: &mut Ui, icon: &str, name: &str, on: bool) -> bool {
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::click());
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, name));
     let look = Look::of(ui);
     let (ground, color) = match on {
-        true => (look.soft, look.hold),
+        true => (look.chosen, look.text),
         false if response.hovered() => (look.hover, look.text),
         false => (egui::Color32::TRANSPARENT, look.text),
     };
     ui.painter().rect_filled(rect, size::RADIUS, ground);
     let at = egui::pos2(rect.left() + gap::XS + size::ICON / 2.0, rect.center().y);
-    crate::icons::paint(ui.painter(), at, icon, size::ICON, if on { look.hold } else { look.icon });
+    crate::icons::paint(ui.painter(), at, icon, size::ICON, if on { look.text } else { look.icon });
     let room = Rect::from_min_max(egui::pos2(at.x + size::ICON / 2.0 + gap::XS, rect.top()), rect.max);
     words(ui, room, name, color);
     response.clicked()
@@ -297,13 +297,6 @@ pub fn pick(ui: &mut Ui, name: &str, now: usize, choices: &[String], width: f32)
     wide(ui, width, |ui| select.show(ui)).events.committed().copied()
 }
 
-/// A row of segments, one of them chosen, such as the pages of a panel; gives the place of the one picked.
-pub fn segments(ui: &mut Ui, name: &str, now: usize, choices: &[&str], width: f32) -> Option<usize> {
-    let entries: Vec<Entry<usize>> = choices.iter().enumerate().map(|(at, label)| Entry::new(at, (*label).to_owned())).collect();
-    let control = Segmented::new(name.to_owned(), Bind::given(now), &entries).sizing(Sizing::FillWidth).id_salt(name.to_owned());
-    wide(ui, width, |ui| control.show(ui)).events.committed().copied()
-}
-
 /// A section of a panel with its heading; it can be folded.
 pub fn section(ui: &mut Ui, heading: &str, add: impl FnMut(&mut Ui)) {
     let _ = Heading::new(heading).show(ui, add);
@@ -399,7 +392,7 @@ pub fn list_row(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, chosen:
     let response = ui.interact(rect, ui.scope_id().with(id), Sense::click_and_drag()).union(response);
     let look = Look::of(ui);
     if chosen {
-        ui.painter().rect_filled(rect, size::RADIUS, look.soft);
+        ui.painter().rect_filled(rect, size::RADIUS, look.chosen);
     } else if response.hovered() {
         ui.painter().rect_filled(rect, size::RADIUS, look.hover);
     }
