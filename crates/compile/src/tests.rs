@@ -2054,9 +2054,9 @@ fn a_feature_code_error_stops_the_export_with_the_entry_named() {
 fn automatic_code_is_regenerated_at_export_unless_update_features_is_off() {
     use glyphcraft_model::{Param, Snippet};
     let mut f = kern_font();
-    // Stale automatic code: the glyphs call for `f i`, not this rule (`f_i` is a dlig ligature).
+    // Stale automatic code: the glyphs call for `f i`, not this rule.
     Arc::make_mut(&mut f.features).features[0] =
-        Snippet { name: "dlig".into(), code: "sub i f by f_i;".into(), automatic: true, ..Default::default() };
+        Snippet { name: "liga".into(), code: "sub i f by f_i;".into(), automatic: true, ..Default::default() };
     let substituted = |out: &Compiled| {
         let font = FontRef::new(&out.bytes).unwrap();
         let gsub = font.gsub().unwrap();
@@ -2079,7 +2079,10 @@ fn an_export_says_which_replacements_an_automatic_feature_lost() {
     let automatic = |name: &str, code: &str| Snippet { name: name.into(), code: code.into(), automatic: true, ..Default::default() };
     let font = |features: Vec<Snippet>| {
         let mut f = kern_font();
-        f.add_glyph("f_i.liga", Vec::new(), 500.0).unwrap();
+        // `i_f` is a dlig ligature, `i_f.liga` one of liga.
+        for name in ["i_f", "i_f.liga"] {
+            f.add_glyph(name, Vec::new(), 500.0).unwrap();
+        }
         Arc::make_mut(&mut f.features).features = features;
         f
     };
@@ -2087,25 +2090,25 @@ fn an_export_says_which_replacements_an_automatic_feature_lost() {
         compile_ttf(f, &Options::default()).unwrap().warnings.into_iter().filter(|w| w.contains("Update in Features")).collect()
     };
 
-    let liga = automatic("liga", "sub f i by f_i;");
+    let liga = automatic("liga", "sub i f by i_f;");
     let lost = font(vec![liga.clone()]);
     assert_eq!(
         told(&lost),
-        ["the exported font lacks the replacements by `f_i` that the automatic feature `liga` has in the source; Update in Features adds them"]
+        ["the exported font lacks the replacements by `i_f` that the automatic feature `liga` has in the source; Update in Features adds them"]
     );
 
-    // Update does not bring back `i f`, so nothing is said of it.
-    let dlig = automatic("dlig", "sub i f by f_i;");
+    // Update does not bring back `f i`, so nothing is said of it.
+    let dlig = automatic("dlig", "sub f i by i_f;");
     let mut kept_back = lost.clone();
-    kept_back.glyph_mut("f_i").unwrap().export = false;
+    kept_back.glyph_mut("i_f").unwrap().export = false;
     let mut removed = lost.clone();
     Arc::make_mut(&mut removed.info).params.0.push(Param::new("Remove Features", glyphcraft_model::plist::Value::String("dlig".into())));
     let silent = [
         ("dlig is there", font(vec![dlig.clone(), liga.clone()])),
         ("dlig is switched off", font(vec![Snippet { disabled: true, ..dlig }, liga.clone()])),
-        ("f_i does not export", kept_back),
+        ("i_f does not export", kept_back),
         ("dlig is removed on purpose", removed),
-        ("written another way", font(vec![automatic("liga", "lookup a {\n  sub  [f]\ti by f_i.liga ;\n} a;")])),
+        ("written another way", font(vec![automatic("liga", "lookup a {\n  sub  [i]\tf by i_f.liga ;\n} a;")])),
         ("liga is switched off", font(vec![Snippet { disabled: true, ..liga.clone() }])),
         ("liga is written by hand", font(vec![Snippet { automatic: false, ..liga }])),
     ];
