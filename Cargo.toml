@@ -216,11 +216,59 @@ unreachable = "deny"
 indexing_slicing = "deny"
 string_slice = "deny"
 
+# Development builds: our own crates without optimisation, because a change in a low crate compiles
+# all crates above it again. Dependencies, and our crates that calculate much and change seldom, are
+# optimised: they are compiled once.
+[profile.dev]
+opt-level = 0
+
 [profile.dev.package."*"]
 opt-level = 2
 
-[profile.dev]
-opt-level = 1
+[profile.dev.package.glyphcraft-geom]
+opt-level = 2
+
+[profile.dev.package.glyphcraft-pathops]
+opt-level = 2
+
+[profile.dev.package.glyphcraft-tables]
+opt-level = 2
+
+[profile.dev.package.glyphcraft-render]
+opt-level = 2
+
+[profile.dev.package.glyphcraft-shaping]
+opt-level = 2
+
+[profile.dev.package.glyphcraft-textlayout]
+opt-level = 2
+
+[profile.dev.package.glyphcraft-glyphdata]
+opt-level = 2
+
+[profile.dev.package.glyphcraft-imagery]
+opt-level = 2
+
+[profile.dev.package.glyphcraft-autohint]
+opt-level = 2
+
+[profile.dev.package.glyphcraft-ttasm]
+opt-level = 2
+
+[profile.dev.package.glyphcraft-cff]
+opt-level = 2
+
+[profile.dev.package.glyphcraft-plist]
+opt-level = 2
+
+[profile.dev.package.glyphcraft-io-pdf]
+opt-level = 2
+
+[profile.dev.package.glyphcraft-io-bitmap]
+opt-level = 2
+
+[profile.dev.package.glyphcraft-io-sfd]
+opt-level = 2
 
 [profile.release]
 lto = "thin"
