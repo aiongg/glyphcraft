@@ -5,7 +5,7 @@ use glyphcraft_kit::controls::{check, check_box, pick, words, words_in};
 use glyphcraft_kit::engine::model::{Font, axes};
 use glyphcraft_kit::{Cx, Look, Value, gap, json, size};
 use glyphcraft_widgets::Answer;
-use glyphcraft_widgets::blocks::{MapMaster, drawn_word, master_map, range_line};
+use glyphcraft_widgets::blocks::{DefaultMaster, default_map, drawn_word, range_line};
 
 use crate::exports::{Exports, is_static, places_of, rule, set_into, setting_of};
 use crate::page::{self, Word};
@@ -51,14 +51,45 @@ fn cells(font: &Font) -> Vec<(usize, usize)> {
     cells
 }
 
+/// What a page of a variable font is about.
+#[derive(Clone, Copy)]
+pub enum Source<'a> {
+    /// Entries of the font.
+    Entry { answer: &'a Answer, of: &'a Value },
+    /// The variable font the export makes by itself, by its place in the settings. The first change that concerns it
+    /// makes the entry.
+    Implied(usize),
+}
+
+/// The command that changes a variable font: of an entry, or of the export's own one.
+const EDIT: &str = "font.instance.editVariableFontSetting";
+
 impl Exports {
-    pub fn variable_page(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, of: &Value, font: &Font) {
+    pub fn variable_page(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, source: Source<'_>, font: &Font) {
         let (Some(doc), Some(origin)) = (cx.doc(), axes::origin(font)) else { return };
-        let at = places_of(of);
-        let Some((&first, one)) = at.first().and_then(|first| Some((first, font.instances.get(*first)?))) else { return };
+        let (at, key) = match &source {
+            Source::Entry { of, .. } => (places_of(of), (*of).clone()),
+            Source::Implied(setting) => (Vec::new(), json!({"implied": setting})),
+        };
+        let first = at.first().copied();
+        let one = first.and_then(|first| font.instances.get(first));
         let settings = self.settings.get(ui, cx, "font.instance.variableFontSettings", &json!({}));
-        let setting = setting_of(settings.as_deref(), first);
-        let stem = setting.and_then(|setting| setting.get("stem")?.as_str()).unwrap_or(&one.name);
+        let setting = match source {
+            Source::Entry { .. } => first.and_then(|first| setting_of(settings.as_deref(), first)),
+            Source::Implied(setting) => settings.as_deref().and_then(|all| all.get("settings")?.get(setting)),
+        };
+        // The parameters that say which variable font an edit is for.
+        let target = |mut params: Value| {
+            let (name, value) = match source {
+                Source::Entry { .. } => ("instance", json!(first)),
+                Source::Implied(setting) => ("setting", json!(setting)),
+            };
+            if let Some(params) = params.as_object_mut() {
+                params.insert(name.to_owned(), value);
+            }
+            params
+        };
+        let stem = setting.and_then(|setting| setting.get("stem")?.as_str()).or(one.map(|one| one.name.as_str())).unwrap_or_default();
         let draw = |ui: &Ui, place: Rect| {
             let word = Word::set(font, &origin.id, stem);
             let em = f32::from(font.units_per_em.max(1));
@@ -71,13 +102,18 @@ impl Exports {
             }
         };
         let width = ui.available_width();
-        if let Some(name) = self.name_box(ui, of, "File Name", stem, width, &draw) {
-            hand.run(cx, "font.instance.editVariableFontSetting", json!({"instance": first, "fileName": name}));
+        if let Some(name) = self.name_box(ui, &key, "File Name", stem, width, &draw) {
+            match source {
+                Source::Entry { .. } => hand.run(cx, EDIT, target(json!({"fileName": name}))),
+                Source::Implied(_) => self.add(cx, hand, EDIT, target(json!({"fileName": name}))),
+            }
         }
-        let on = Row::find(answer, "general", "exports").and_then(Row::value).and_then(Value::as_bool).unwrap_or(false);
-        ui.add_space(gap::S);
-        if let Some(on) = check(ui, "Export This Font", on) {
-            hand.run(cx, "font.instance.set", json!({"instances": of, "active": on}));
+        if let Source::Entry { answer, of } = source {
+            let on = Row::find(answer, "general", "exports").and_then(Row::value).and_then(Value::as_bool).unwrap_or(false);
+            ui.add_space(gap::S);
+            if let Some(on) = check(ui, "Export This Font", on) {
+                hand.run(cx, "font.instance.set", json!({"instances": of, "active": on}));
+            }
         }
 
         let listed = setting.and_then(|setting| setting.get("masters")?.as_array()).map(Vec::as_slice).unwrap_or_default();
@@ -108,7 +144,7 @@ impl Exports {
                     // The default takes part in every variable font.
                     if !is_on(&master.id) {
                         let ids: Vec<&str> = font.masters.iter().filter(|m| is_on(&m.id) || m.id == master.id).map(|m| m.id.as_str()).collect();
-                        steps.push(("font.instance.editVariableFontSetting", json!({"instance": first, "masters": ids})));
+                        steps.push((EDIT, target(json!({"masters": ids}))));
                     }
                     hand.work(cx, move |session| batch(session, "Default Master", steps));
                 }
@@ -126,17 +162,17 @@ impl Exports {
                     let (place, _) = ui.allocate_exact_size(vec2(NAME, 22.0), Sense::hover());
                     words(ui, place, &described.name, Look::of(ui).text);
                     let width = (ui.available_width() - gap::S).max(40.0);
-                    range_line(ui, &described.name, width, low, value(origin), high);
+                    range_line(ui, &described.name, width, low, value(origin), high, described.tag == "opsz");
                 });
             }
         };
         let map = |ui: &mut Ui| {
-            let shown: Vec<MapMaster<'_>> = font
+            let shown: Vec<DefaultMaster<'_>> = font
                 .masters
                 .iter()
                 .zip(&cells)
                 .zip(&used)
-                .map(|((master, &(column, row)), used)| MapMaster {
+                .map(|((master, &(column, row)), used)| DefaultMaster {
                     name: font.master_name(master),
                     column,
                     row,
@@ -150,7 +186,7 @@ impl Exports {
                     cx.letters.paint_in(painter, doc, glyph, &master.id, place, ink);
                 }
             };
-            if let Some(clicked) = master_map(ui, &shown, &letter) {
+            if let Some(clicked) = default_map(ui, &shown, &letter) {
                 let ids: Vec<&str> = font
                     .masters
                     .iter()
@@ -159,9 +195,12 @@ impl Exports {
                     .filter(|(at, (_, used))| (*at == clicked) != **used)
                     .map(|(_, (master, _))| master.id.as_str())
                     .collect();
-                let steps: Vec<(&str, Value)> =
-                    at.iter().map(|at| ("font.instance.editVariableFontSetting", json!({"instance": at, "masters": ids}))).collect();
-                hand.work(cx, move |session| batch(session, "Masters of the Variable Font", steps));
+                if let Source::Implied(_) = source {
+                    self.add(cx, hand, EDIT, target(json!({"masters": ids})));
+                } else {
+                    let steps: Vec<(&str, Value)> = at.iter().map(|at| (EDIT, json!({"instance": at, "masters": ids}))).collect();
+                    hand.work(cx, move |session| batch(session, "Masters of the Variable Font", steps));
+                }
             }
         };
         if beside {

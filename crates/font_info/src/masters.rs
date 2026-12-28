@@ -1,56 +1,41 @@
-//! 22.1.2 Masters: the masters at the left, at the right the numbers, heights and stems of the chosen ones.
+//! 22.1.2 Masters: the masters at the left; at the right the chosen ones, each number beside what it measures.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use egui::{Align, Layout, ScrollArea, Sense, Ui, vec2};
-use glyphcraft_kit::controls::{Heading, button, icon_button, pick, words};
+use egui::{Align, Align2, FontId, Layout, Rect, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2};
+use glyphcraft_kit::controls::{Heading, icon_button, words};
+use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::{self, Master, axes};
-use glyphcraft_kit::menu::{menu_button, menu_line, menu_row};
+use glyphcraft_kit::menu::{menu_button, menu_line, menu_row, submenu};
 use glyphcraft_kit::{Cx, Look, Value, gap, json, size};
-use glyphcraft_widgets::fields::{Line, Num};
+use glyphcraft_widgets::blocks::{MapCell, Spacing, master_map};
+use glyphcraft_widgets::fields::{Num, SEVERAL};
 use glyphcraft_widgets::finder::{Choice, Finder};
-use glyphcraft_widgets::form::{LABEL, row, section_plus, warn};
+use glyphcraft_widgets::form::{LABEL, warn};
 use glyphcraft_widgets::side_list::{self, Did, Item};
-use glyphcraft_widgets::{Answer, Asked, NameButton};
+use glyphcraft_widgets::{Answer, Asked};
 
 use crate::carry::Came;
 use crate::dimensions::Dimensions;
+use crate::master_parts::{self, part};
 use crate::other_glyphs::{self, Offer};
-use crate::sheet::{Hand, Mark, Row, Sheet, as_number, batch, row_step, side_by_side, warnings};
+use crate::page::{self, Naming, Word, field_row};
+use crate::sheet::{Hand, Mark, Row, Sheet, batch, main_text, row_step, tell, warnings};
 
-/// The lines a letter stands on, by the name the font has for them, in the order the menu offers them.
-const LINES: &[(&str, &str)] = &[
-    ("ascender", "Ascender"),
-    ("cap height", "Cap Height"),
-    ("x-height", "x-Height"),
-    ("baseline", "Baseline"),
-    ("descender", "Descender"),
-    ("slant height", "Slant Height"),
-    ("midHeight", "Mid Height"),
-    ("bodyHeight", "Body Height"),
-];
 const ANGLE: &str = "italic angle";
-
-/// Which letters show a line.
-const RULES: &[(&str, &str)] = &[
-    ("", "All letters"),
-    ("case == \"upper\"", "Uppercase"),
-    ("case == \"lower\"", "Lowercase"),
-    ("case == \"smallCaps\"", "Small capitals"),
-    ("category == \"Number\"", "Figures"),
-    ("category == \"Punctuation\"", "Punctuation"),
-    ("category == \"Symbol\"", "Symbols"),
-];
-
-/// The three sets of numbers for the space between lines of text.
-const SPACING: &[(&str, [&str; 3])] = &[
-    ("Ascender", ["typoAscender", "hheaAscender", "winAscent"]),
-    ("Descender", ["typoDescender", "hheaDescender", "winDescent"]),
-    ("Line Gap", ["typoLineGap", "hheaLineGap", ""]),
-];
 pub const LOCATION: &str = "Axis Location";
 pub const FIELD: f32 = 76.0;
+
+/// The list at the left, the room around the page at its right, and the width under which the page is one column.
+const LIST: f32 = 200.0;
+const AROUND: f32 = 20.0;
+pub const ONE_COLUMN: f32 = 480.0;
+/// The icon and the name of a master.
+const HEAD: f32 = 52.0;
+const ICON_BOX: f32 = 58.0;
+/// The em of the name in the letters of the master, and of the letter in the icon box.
+const LARGE: f32 = 24.0;
 
 /// The choice a command made, for the next frame: the masters it added.
 type Next = Rc<RefCell<Option<Vec<String>>>>;
@@ -60,23 +45,23 @@ type Other = (Choice, Offer);
 type Others = Rc<RefCell<Vec<Other>>>;
 
 pub struct Masters {
-    sheet: Sheet,
+    pub sheet: Sheet,
     chosen: Vec<String>,
     next: Next,
-    /// The search for the instance that becomes a master.
-    instances: Finder,
     /// The search for the glyph that is the icon of a master.
-    icon: NameButton,
+    icon: Finder,
+    /// The name is being typed.
+    naming: Naming,
     /// The masters of the other open fonts, asked for and then on show, each with what the command calls it.
     others: Others,
     other_masters: Vec<Other>,
     /// The masters there were when the glyphs of another font were asked about: a new one is chosen.
     before: Option<Vec<String>>,
     other: Finder,
-    stems: Finder,
-    proposed: Asked,
-    /// The three sets are shown though the master has none of their numbers.
-    spacing: bool,
+    pub stems: Finder,
+    pub proposed: Asked,
+    /// The line spacing of the first chosen master as a build has it, and the rows it was worked out from.
+    pub spacing: Option<(Rc<Value>, String, Option<Spacing>)>,
     dimensions: Dimensions,
 }
 
@@ -89,18 +74,18 @@ impl Masters {
 
     pub fn new() -> Masters {
         Masters {
-            sheet: Sheet::new("master"),
+            sheet: Sheet::new("master").without_focus(),
             chosen: Vec::new(),
             next: Next::default(),
-            instances: Finder::default(),
-            icon: NameButton::default(),
+            icon: Finder::default(),
+            naming: Naming::default(),
             others: Others::default(),
             other_masters: Vec::new(),
             before: None,
             other: Finder::default(),
             stems: Finder::default(),
             proposed: Asked::default(),
-            spacing: false,
+            spacing: None,
             dimensions: Dimensions::default(),
         }
     }
@@ -109,6 +94,7 @@ impl Masters {
         let Some(font) = cx.font() else { return };
         if let Some(added) = self.next.borrow_mut().take() {
             self.chosen = added;
+            self.naming.open();
             self.sheet.focus("name");
         }
         match self.sheet.arrived.take() {
@@ -127,20 +113,34 @@ impl Masters {
             self.chosen.extend(cx.master().map(str::to_owned));
         }
         let chosen = self.chosen.clone();
-        let mut then = None;
-        side_by_side(ui, |ui, left| {
-            if left {
-                then = self.list(ui, cx, hand);
-            } else if let Some(answer) = self.sheet.answer(ui, cx, Some(json!(chosen))) {
-                let of = answer.asked.get("targets").cloned().unwrap_or_default();
-                ui.push_id(of.to_string(), |ui| {
-                    ScrollArea::vertical().auto_shrink(false).show(ui, |ui| self.page(ui, cx, hand, &answer, &of));
+
+        // The list and the page reach to the edges of the window's content.
+        let room = ui.available_rect_before_wrap();
+        let all = Rect::from_min_max(room.min - vec2(gap::M, gap::M), room.max + vec2(gap::M, 0.0));
+        ui.allocate_rect(room, Sense::hover());
+        ui.set_clip_rect(ui.clip_rect().union(all));
+        let edge = all.left() + LIST;
+        ui.painter().vline(edge - 0.5, all.y_range(), Look::of(ui).rule());
+        let list = Rect::from_min_max(all.min, pos2(edge, all.bottom())).shrink(gap::S);
+        let mut side = ui.new_child(UiBuilder::new().id_salt("list").max_rect(list).layout(Layout::top_down(Align::Min)));
+        let then = self.list(&mut side, cx, hand);
+        let right = Rect::from_min_max(pos2(edge, all.top()), all.max);
+        let mut side = ui.new_child(UiBuilder::new().id_salt("page").max_rect(right).layout(Layout::top_down(Align::Min)));
+        let ui = &mut side;
+        if let Some(answer) = self.sheet.answer(ui, cx, Some(json!(chosen))) {
+            let of = answer.asked.get("targets").cloned().unwrap_or_default();
+            ui.push_id(of.to_string(), |ui| {
+                ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+                    egui::Frame::new().inner_margin(AROUND).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        self.page(ui, cx, hand, &answer, &of);
+                    });
                 });
-            }
-        });
+            });
+        }
         // After the page: a field that is still open belongs to the masters it was opened for.
         if let Some(chosen) = then {
-            self.chosen = chosen;
+            (self.chosen, self.naming) = (chosen, Naming::default());
         }
     }
 
@@ -159,26 +159,34 @@ impl Masters {
         let (doc, font) = (cx.doc()?, cx.font()?);
         let items: Vec<Item<'_>> = font.masters.iter().map(|master| Item { name: &master.name, off: false }).collect();
         let at: Vec<usize> = font.masters.iter().enumerate().filter(|(_, master)| self.chosen.contains(&master.id)).map(|(at, _)| at).collect();
-        let thumb = |ui: &Ui, at: usize, place: egui::Rect| {
-            if let Some(master) = font.masters.get(at) {
-                cx.letters.paint_in(ui.painter(), doc, icon_of(font, master), &master.id, place, Look::of(ui).text);
-            }
+        let thumb = |ui: &Ui, at: usize, place: Rect| {
+            let Some(master) = font.masters.get(at) else { return };
+            small_letter(ui, cx, doc, master, icon_of(font, master), place);
         };
         let mut add: Option<(&'static str, Value)> = None;
-        let mut find = false;
         let did = side_list::show(ui, "masters", &items, &at, Some(&thumb), |ui| {
             menu_button(ui, "plus", "Add", true, |ui| {
-                if menu_row(ui, "Duplicate Master", !self.chosen.is_empty()) {
+                if menu_row(ui, "Duplicate", !self.chosen.is_empty()) {
                     add = Some(("font.master.duplicate", json!({"masters": self.chosen})));
                 }
-                if menu_row(ui, "Add Master", true) {
+                if menu_row(ui, "New", true) {
                     add = Some(("font.master.add", json!({})));
                 }
-                if menu_row(ui, "Instance as Master", font.instances.iter().any(is_static)) {
-                    find = true;
+                if font.instances.iter().any(is_static) {
+                    submenu(ui, "From Export", |ui| {
+                        for (at, instance) in font.instances.iter().enumerate().filter(|(_, instance)| is_static(instance)) {
+                            ui.push_id(at, |ui| {
+                                if menu_row(ui, &instance.name, true) {
+                                    add = Some(("font.instance.toMaster", json!({"instance": at})));
+                                }
+                            });
+                        }
+                    });
+                } else {
+                    menu_row(ui, "From Export", false);
                 }
                 menu_line(ui);
-                if menu_row(ui, "Add Other Font…", true) {
+                if menu_row(ui, "From Other Font…", true) {
                     other_masters(cx, hand, &self.others);
                 }
             });
@@ -186,33 +194,13 @@ impl Masters {
                 hand.run_and_tell(cx, "font.master.remove", json!({"masters": self.chosen}));
             }
         });
-        if find {
-            self.instances.open(ui);
-        }
-        if self.instances.is_open() {
-            let choices: Vec<Choice> = font
-                .instances
-                .iter()
-                .enumerate()
-                .filter(|(_, instance)| is_static(instance))
-                .map(|(at, instance)| Choice {
-                    key: at.to_string(),
-                    name: instance.name.clone(),
-                    also: String::new(),
-                    what: "A new master with the letters this instance has now. Nothing changes until you edit it.".to_owned(),
-                })
-                .collect();
-            if let Some(at) = self.instances.show(ui, "Instance as Master", &choices).and_then(|at| at.parse::<usize>().ok()) {
-                add = Some(("font.instance.toMaster", json!({"instance": at})));
-            }
-        }
         if !self.others.borrow().is_empty() && !self.other.is_open() {
             self.other_masters = self.others.take();
             self.other.open(ui);
         }
         if self.other.is_open() {
             let choices: Vec<Choice> = self.other_masters.iter().map(|(choice, _)| choice.clone()).collect();
-            if let Some(key) = self.other.show(ui, "Add Other Font", &choices)
+            if let Some(key) = self.other.show(ui, "From Other Font", &choices)
                 && let Some((_, offer)) = self.other_masters.iter().find(|(choice, _)| choice.key == key)
             {
                 self.add_others(cx, hand, font, offer.clone());
@@ -237,264 +225,147 @@ impl Masters {
         let Some(font) = cx.font() else { return };
         let masters: Vec<&Master> = of.as_array().into_iter().flatten().filter_map(|id| font.master(id.as_str()?).ok()).collect();
         let Some(first) = masters.first().copied() else { return };
-        let mut add = section_plus(ui, "General", "Add an entry", |ui| {
-            if let Some(name) = Row::find(answer, "general", "name") {
-                self.sheet.field(ui, cx, hand, answer, "Name", name, None);
+        ui.spacing_mut().item_spacing.y = gap::S;
+        self.head(ui, cx, hand, answer, of, &masters);
+        ui.add_space(gap::XS);
+        let mut taken = None;
+        if ui.available_width() < ONE_COLUMN {
+            numbers(ui, cx, hand, answer, of, &masters);
+            taken = map(ui, cx, first, &self.chosen);
+        } else {
+            ui.horizontal_top(|ui| {
+                ui.vertical(|ui| numbers(ui, cx, hand, answer, of, &masters));
+                ui.with_layout(Layout::right_to_left(Align::Min), |ui| taken = map(ui, cx, first, &self.chosen));
+            });
+        }
+        twins(ui, cx, &masters);
+        master_parts::metrics(self, ui, cx, hand, answer, of, first);
+        master_parts::stems(self, ui, cx, hand, answer, of, first);
+        master_parts::spacing(self, ui, cx, hand, answer, of, first);
+        master_parts::parameters(&mut self.sheet, ui, cx, hand, answer);
+        self.dimensions.show(ui, cx, hand, &masters);
+        let stated = Row::all(answer, "numbers");
+        if !stated.is_empty() {
+            part(ui, "Number Values", |_| {});
+            for number in &stated {
+                crate::masters::cells(ui, |ui| {
+                    let (place, _) = ui.allocate_exact_size(vec2(LABEL, size::CONTROL), Sense::hover());
+                    words(ui, place, number.text("name"), Look::of(ui).text);
+                    if let Some(value) = Num::shared(number.text("name"), number.number("value")).show(ui, FIELD) {
+                        hand.run(cx, "font.master.setNumber", json!({"masters": of, "number": number.number("index"), "value": value}));
+                    }
+                });
             }
-            icon_row(ui, cx, hand, of, &masters, &mut self.icon);
-            let angle = Row::all(answer, "metrics").into_iter().find(|line| line.is("angle"));
-            row(ui, "Italic Angle", |ui| {
-                let now = angle.map_or(Some(0.0), |line| line.number("position"));
-                if let Some(degrees) = Num::shared("Italic Angle", now).show(ui, FIELD) {
-                    set_angle(cx, hand, of, angle.and_then(|line| line.number("index")), degrees);
+        }
+        self.sheet.finder(ui, cx, hand, &answer.asked, &[]);
+        if let Some(id) = taken {
+            (self.chosen, self.naming) = (vec![id], Naming::default());
+        }
+    }
+
+    /// The icon, and the name in the letters of the master; a click or Return makes the name a field.
+    fn head(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, of: &Value, masters: &[&Master]) {
+        let (Some(doc), Some(font), Some(first)) = (cx.doc(), cx.font(), masters.first()) else { return };
+        let Some(field) = Row::find(answer, "general", "name") else { return };
+        let icon = icon_of(font, first);
+        let same = masters.iter().all(|master| icon_of(font, master) == icon);
+        let text = main_text(field).unwrap_or_default();
+        let look = Look::of(ui);
+        let mut open = false;
+        self.sheet.markable_as(ui, &[Mark::of(field)], "Name", None, |sheet, ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = gap::M;
+                let (place, response) = ui.allocate_exact_size(vec2(ICON_BOX, HEAD), Sense::click());
+                let what = if same { format!("Icon: {icon}") } else { "Icon: Multiple Values".to_owned() };
+                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &what));
+                framed(ui, place, &response);
+                if !same {
+                    words(ui, place.shrink(gap::S), "—", look.quiet);
+                } else {
+                    small_letter(ui, cx, doc, first, icon, place.shrink(gap::S));
+                }
+                open = response.on_hover_text("Choose the glyph of the icon").clicked();
+
+                let width = ui.available_width().max(1.0);
+                let (place, _) = ui.allocate_exact_size(vec2(width, HEAD), Sense::hover());
+                if self.naming.is_open() {
+                    let mut inside = ui.new_child(UiBuilder::new().max_rect(place.shrink2(vec2(0.0, (HEAD - size::CONTROL) / 2.0))));
+                    sheet.name_line(&mut inside, cx, hand, answer, field, width, 1, None);
+                    self.naming.after(ui, place, &text);
+                } else {
+                    let response = ui.interact(place, ui.scope_id().with("name"), Sense::click());
+                    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Name: {text}")));
+                    framed(ui, place, &response);
+                    let inside = place.shrink2(vec2(gap::M, 0.0));
+                    let word = Word::set(&doc.font, &first.id, &text);
+                    if field.is("mixed") {
+                        words(ui, inside, SEVERAL, look.quiet);
+                    } else if word.width > 0.0 && page::letter_for(cx, doc, &first.id, "n").is_some() {
+                        let scale = (LARGE / f32::from(font.units_per_em.max(1))).min(inside.width() / word.width as f32);
+                        let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(inside));
+                        word.paint(&painter, cx, doc, &first.id, pos2(inside.left(), inside.center().y + LARGE * 0.3), scale, look.text);
+                    } else {
+                        words(ui, inside, &text, look.text);
+                    }
+                    if response.on_hover_cursor(egui::CursorIcon::Text).clicked() {
+                        self.naming.open();
+                        sheet.focus("name");
+                    }
                 }
             });
         });
-        if !font.axes.is_empty() {
-            glyphcraft_kit::controls::section(ui, "Axis Coordinates", |ui| places(ui, cx, hand, answer, of, &masters));
+        tell(ui, field.sentences());
+        if open {
+            self.icon.open(ui);
         }
-        self.metrics(ui, cx, hand, answer, of);
-        self.line_spacing(ui, cx, hand, answer, of);
-        self.stem_rows(ui, cx, hand, answer, of, first);
-        self.dimensions.show(ui, cx, hand, &masters);
-        let numbers = Row::all(answer, "numbers");
-        if !numbers.is_empty() {
-            glyphcraft_kit::controls::section(ui, "Number Values", |ui| {
-                for number in &numbers {
-                    row(ui, number.text("name"), |ui| {
-                        if let Some(value) = Num::shared(number.text("name"), number.number("value")).show(ui, FIELD) {
-                            hand.run(cx, "font.master.setNumber", json!({"masters": of, "number": number.number("index"), "value": value}));
-                        }
-                    });
-                }
-            });
-        }
-        let rare: Vec<Row<'_>> = Row::all(answer, "params").into_iter().filter(|entry| !has_a_place(entry.key())).collect();
-        if !rare.is_empty() {
-            add |= list_plus(ui, "Custom Parameters", rare.len(), "Add an entry", |ui| {
-                self.sheet.entries(ui, cx, hand, answer, rare.iter().copied());
-            });
-        }
-        if add {
-            self.sheet.add_entry(ui);
-        }
-        self.sheet.finder(ui, cx, hand, &answer.asked, &[]);
-    }
-
-    fn metrics(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, of: &Value) {
-        let lines: Vec<Row<'_>> = Row::all(answer, "metrics").into_iter().filter(|line| !line.is("angle")).collect();
-        let mut add: Option<Value> = None;
-        plus_menu(
-            ui,
-            "Metrics",
-            lines.len(),
-            "Add a line",
-            |ui| {
-                for (kind, name) in LINES {
-                    if menu_row(ui, name, true) {
-                        add = Some(json!({"category": kind}));
-                    }
-                }
-                menu_line(ui);
-                if menu_row(ui, "Own Line", true) {
-                    let free = (1..=lines.len().saturating_add(1))
-                        .map(|n| format!("Line {n}"))
-                        .find(|name| lines.iter().all(|line| line.text("name") != name));
-                    add = Some(json!({"category": "", "name": free.unwrap_or_default()}));
-                }
-            },
-            |ui| {
-                heads(ui, &["Height", "Overshoot", "Letters"]);
-                for line in &lines {
-                    let at = line.number("index").unwrap_or(0.0) as usize;
-                    let label = line.label();
-                    ui.push_id(at, |ui| {
-                        let own = line.text("kind").is_empty();
-                        let name = if own { None } else { Some(0.0..LABEL) };
-                        self.sheet.markable_as(ui, &[Mark::line(at)], label, name, |_, ui| {
-                            cells(ui, |ui| {
-                                if own {
-                                    if let Some(name) = Line::new("Name", Some(line.text("name"))).show(ui, LABEL) {
-                                        hand.run(cx, "font.metrics.set", json!({"metric": at, "name": name}));
-                                    }
-                                } else {
-                                    let (place, _) = ui.allocate_exact_size(vec2(LABEL, size::CONTROL), Sense::hover());
-                                    words(ui, place, label, Look::of(ui).quiet);
-                                }
-                                for (key, name) in [("position", "Height"), ("zone", "Overshoot")] {
-                                    let still = key == "position" && line.text("kind") == "baseline";
-                                    if let Some(value) = Num::shared(name, line.number(key)).enabled(!still).show(ui, FIELD) {
-                                        hand.run(cx, "font.master.setMetric", json!({"masters": of, "metric": at, key: value}));
-                                    }
-                                }
-                                if let Some(rule) = rule(ui, line.text("scope")) {
-                                    hand.run(cx, "font.metrics.set", json!({"metric": at, "scope": rule}));
-                                }
-                                if icon_button(ui, "minus", "Remove this line from all masters", true) {
-                                    hand.run(cx, "font.metrics.remove", json!({"metric": at}));
-                                }
-                            })
-                        });
-                    });
-                }
-            },
-        );
-        if let Some(line) = add {
-            hand.run(cx, "font.metrics.add", line);
-        }
-    }
-
-    fn line_spacing(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, of: &Value) {
-        let entries = Row::all(answer, "params");
-        let entry = |key: &str| entries.iter().find(|entry| entry.key() == key);
-        let any = SPACING.iter().any(|(_, keys)| keys.iter().any(|key| entry(key).is_some()));
-        let shown = any || self.spacing;
-        let mut open = false;
-        let mut body = |ui: &mut Ui| {
-            if shown {
-                heads(ui, &["Typo", "Hhea", "Win"]);
-                for (name, keys) in SPACING {
-                    let marks: Vec<Mark> = keys.iter().filter_map(|key| entry(key)).map(|entry| Mark::of(*entry)).collect();
-                    ui.push_id(name, |ui| {
-                        self.sheet.markable_as(ui, &marks, name, Some(0.0..LABEL), |_, ui| {
-                            cells(ui, |ui| {
-                                let (place, _) = ui.allocate_exact_size(vec2(LABEL, size::CONTROL), Sense::hover());
-                                words(ui, place, name, Look::of(ui).quiet);
-                                for key in keys.iter().filter(|key| !key.is_empty()) {
-                                    let now = entry(key);
-                                    let field = match now {
-                                        Some(entry) => Num::shared(key, entry.value().and_then(as_number)),
-                                        None => Num::auto(key),
-                                    };
-                                    if let Some(number) = field.entered(ui, FIELD) {
-                                        spacing(cx, hand, of, key, now.is_some(), number);
-                                    }
-                                }
-                            })
-                        });
-                    });
-                }
-            }
-            ui.horizontal(|ui| {
-                if button(ui, "Sync Vertical Metrics…") {
-                    cx.open("23.4.5");
-                }
-            });
-        };
-        if shown {
-            glyphcraft_kit::controls::section(ui, "Vertical Metrics", body);
-        } else {
-            open = section_plus(ui, "Vertical Metrics", "Show the three sets of values", &mut body);
-        }
-        self.spacing |= open;
-    }
-
-    fn stem_rows(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, of: &Value, first: &Master) {
-        let stems = Row::all(answer, "stems");
-        let mut add = None;
-        let mut propose = false;
-        plus_menu(
-            ui,
-            "Stems",
-            stems.len(),
-            "Add a stem",
-            |ui| {
-                for name in ["Vertical", "Horizontal"] {
-                    if menu_row(ui, name, true) {
-                        add = Some(json!({"orientation": name.to_lowercase()}));
-                    }
-                }
-                menu_line(ui);
-                propose |= menu_row(ui, "Propose Stems", true);
-            },
-            |ui| {
-                if !stems.is_empty() {
-                    heads(ui, &["Width", "Direction"]);
-                }
-                for stem in &stems {
-                    let at = stem.number("index").unwrap_or(0.0) as usize;
-                    ui.push_id(at, |ui| {
-                        self.sheet.markable_as(ui, &[Mark::stem(at)], stem.text("name"), None, |_, ui| {
-                            cells(ui, |ui| {
-                                if let Some(name) = Line::new("Name", Some(stem.text("name"))).show(ui, LABEL) {
-                                    hand.run(cx, "font.stems.set", json!({"stem": at, "name": name}));
-                                }
-                                if let Some(width) = Num::shared("Width", stem.number("value")).show(ui, FIELD) {
-                                    hand.run(cx, "font.master.setStem", json!({"masters": of, "stem": at, "value": width}));
-                                }
-                                let ways = ["Vertical".to_owned(), "Horizontal".to_owned()];
-                                if let Some(way) = pick(ui, "Direction", usize::from(stem.is("horizontal")), &ways, 2.0 * FIELD + gap::S) {
-                                    let way = if way == 1 { "horizontal" } else { "vertical" };
-                                    hand.run(cx, "font.stems.set", json!({"stem": at, "orientation": way}));
-                                }
-                                if icon_button(ui, "minus", "Remove this stem from all masters", true) {
-                                    hand.run(cx, "font.stems.remove", json!({"stem": at}));
-                                }
-                            })
-                        });
-                    });
-                }
-            },
-        );
-        if let Some(stem) = add {
-            hand.run(cx, "font.stems.add", stem);
-        }
-        if propose {
-            self.stems.open(ui);
-        }
-        if self.stems.is_open() {
-            let report = self.proposed.get(ui, cx, "autohint.ps.reportStems", &json!({"master": first.id}));
-            if let Some(key) = self.stems.show(ui, "Propose Stems", &proposals(report.as_deref())) {
-                let Some((way, width)) = key.split_once(':') else { return };
-                let Ok(width) = width.parse::<f64>() else { return };
-                let name = if way == "vertical" { "Vertical" } else { "Horizontal" };
-                let stem = json!({"name": format!("{name} {width}"), "orientation": way, "values": {first.id.clone(): width}});
-                hand.run(cx, "font.stems.add", stem);
+        if self.icon.is_open() {
+            let choices: Vec<Choice> = font
+                .glyphs
+                .iter()
+                .map(|glyph| Choice { key: glyph.name.clone(), name: glyph.name.clone(), also: String::new(), what: String::new() })
+                .collect();
+            if let Some(glyph) = self.icon.show(ui, "Icon", &choices) {
+                hand.run(cx, "font.master.set", json!({"masters": of, "icon": glyph}));
             }
         }
     }
 }
 
-/// Whether an entry has a place of its own on the page.
-fn has_a_place(key: &str) -> bool {
-    key == LOCATION || SPACING.iter().any(|(_, keys)| keys.contains(&key))
-}
-
-fn is_static(instance: &model::Instance) -> bool {
-    instance.kind.as_deref() != Some("variable")
-}
-
-/// The glyph that stands for a master: the one its icon names, else its n.
-pub fn icon_of<'a>(font: &model::Font, master: &'a Master) -> &'a str {
-    master.icon.as_deref().filter(|icon| font.glyph(icon).is_some()).unwrap_or("n")
-}
-
-fn icon_row(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, of: &Value, masters: &[&Master], finder: &mut NameButton) {
-    let (Some(doc), Some(font), Some(first)) = (cx.doc(), cx.font(), masters.first()) else { return };
-    let icon = icon_of(font, first);
-    let same = masters.iter().all(|master| icon_of(font, master) == icon);
-    row(ui, "Icon", |ui| {
-        let typed = Line::new("Glyph", if same { Some(icon) } else { None }).show(ui, 140.0);
-        if let Some(glyph) = finder.show(ui, cx, true).or(typed) {
-            let glyph = glyph.trim();
-            let glyph = if glyph.is_empty() { "n" } else { glyph };
-            hand.run(cx, "font.master.set", json!({"masters": of, "icon": glyph}));
+/// The letter of a master's icon; in a font without drawings a pale n of the app.
+fn small_letter(ui: &Ui, cx: &Cx<'_>, doc: &DocState, master: &Master, icon: &str, place: Rect) {
+    let look = Look::of(ui);
+    match page::letter_for(cx, doc, &master.id, icon) {
+        Some(letter) => cx.letters.paint_in(ui.painter(), doc, letter, &master.id, place, look.text),
+        None => {
+            ui.painter().text(place.center(), Align2::CENTER_CENTER, "n", FontId::proportional(place.height() * 0.7), look.pale);
         }
-        let (place, _) = ui.allocate_exact_size(vec2(size::CONTROL, size::CONTROL), Sense::hover());
-        cx.letters.paint_in(ui.painter(), doc, icon, &first.id, place, Look::of(ui).text);
-    });
+    }
 }
 
-/// Two numbers for each axis: yours, and what users see.
-fn places(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, of: &Value, masters: &[&Master]) {
+/// The ground and the edge of a large field.
+fn framed(ui: &Ui, place: Rect, response: &egui::Response) {
+    let look = Look::of(ui);
+    ui.painter().rect_filled(place, size::RADIUS, look.paper);
+    let edge = if response.has_focus() { Stroke::new(2.0, look.hold) } else { Stroke::new(1.0, look.edge) };
+    ui.painter().rect_stroke(place, size::RADIUS, edge, StrokeKind::Inside);
+}
+
+/// Two numbers for each axis, yours and what users see, and the italic angle.
+fn numbers(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, of: &Value, masters: &[&Master]) {
     let Some(font) = cx.font() else { return };
-    heads(ui, &["Internal", "External"]);
-    for (at, axis) in Row::all(answer, "axes").into_iter().enumerate() {
+    let rows = Row::all(answer, "axes");
+    if !font.axes.is_empty() {
+        field_row(ui, "", size::SMALL, |ui| {
+            for name in ["Internal", "External"] {
+                let (place, _) = ui.allocate_exact_size(vec2(FIELD, size::SMALL), Sense::hover());
+                words(ui, place, name, Look::of(ui).quiet);
+            }
+        });
+    }
+    for (at, axis) in rows.into_iter().enumerate() {
         let Some(tag) = font.axes.get(at).map(|axis| axis.tag.as_str()) else { continue };
         ui.push_id(tag, |ui| {
-            cells(ui, |ui| {
-                let (place, _) = ui.allocate_exact_size(vec2(LABEL, size::CONTROL), Sense::hover());
-                words(ui, place, axis.text("name"), Look::of(ui).quiet);
+            field_row(ui, axis.text("name"), size::CONTROL, |ui| {
                 if let Some(value) = Num::shared("Internal", axis.number("value")).show(ui, FIELD) {
                     hand.run(cx, "font.master.setAxisLocation", json!({"masters": of, "location": {tag: value}}));
                 }
@@ -510,14 +381,83 @@ fn places(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, of: &Value, ma
             });
         });
     }
+    let angle = Row::all(answer, "metrics").into_iter().find(|line| line.is("angle"));
+    field_row(ui, "Italic Angle", size::CONTROL, |ui| {
+        let now = angle.map_or(Some(0.0), |line| line.number("position"));
+        if let Some(degrees) = Num::shared("Italic Angle", now).show(ui, FIELD) {
+            set_angle(cx, hand, of, angle.and_then(|line| line.number("index")), degrees);
+        }
+    });
+}
+
+/// Says when two masters stand at one place.
+fn twins(ui: &mut Ui, cx: &Cx<'_>, masters: &[&Master]) {
+    let Some(font) = cx.font() else { return };
     let twin = |master: &Master| {
         let place = |master: &Master| (0..font.axes.len()).map(|at| master.location.design(&font.axes, at)).collect::<Vec<f64>>();
         let mine = place(master);
         font.masters.iter().find(|other| other.id != master.id && place(other) == mine)
     };
-    if let Some((master, other)) = masters.iter().find_map(|master| Some((master, twin(master)?))) {
+    if !font.axes.is_empty()
+        && let Some((master, other)) = masters.iter().find_map(|master| Some((master, twin(master)?)))
+    {
         warn(ui, &format!("{} and {} stand at the same place. Give one of them another number.", master.name, other.name));
     }
+}
+
+/// The masters where they stand on the first two axes, at the place of `shown` on the others; gives the clicked one.
+fn map(ui: &mut Ui, cx: &Cx<'_>, shown: &Master, chosen: &[String]) -> Option<String> {
+    let (doc, font) = (cx.doc()?, cx.font()?);
+    if font.axes.is_empty() || font.masters.len() < 2 {
+        return None;
+    }
+    let at = |master: &Master, axis: usize| master.location.design(&font.axes, axis);
+    let here: Vec<&Master> = font.masters.iter().filter(|master| (2..font.axes.len()).all(|axis| at(master, axis) == at(shown, axis))).collect();
+    let values = |axis: usize| {
+        let mut values: Vec<f64> = here.iter().map(|master| at(master, axis)).filter(|value| value.is_finite()).collect();
+        values.sort_by(f64::total_cmp);
+        values.dedup();
+        values
+    };
+    let across = values(0);
+    let mut up = if font.axes.len() > 1 { values(1) } else { Vec::new() };
+    up.reverse();
+    let mut cells: Vec<MapCell<'_>> = Vec::new();
+    let mut ids: Vec<&Master> = Vec::new();
+    for master in here.iter().copied() {
+        let Some(column) = across.iter().position(|&value| value == at(master, 0)) else { continue };
+        let row = if up.is_empty() { Some(0) } else { up.iter().position(|&value| value == at(master, 1)) };
+        let Some(row) = row else { continue };
+        let is_chosen = chosen.contains(&master.id);
+        // Two masters at one place share a cell, which the chosen one has.
+        if let Some(there) = cells.iter().position(|cell| (cell.column, cell.row) == (column, row)) {
+            if is_chosen && let (Some(cell), Some(id)) = (cells.get_mut(there), ids.get_mut(there)) {
+                (cell.name, cell.chosen, *id) = (&master.name, true, master);
+            }
+            continue;
+        }
+        cells.push(MapCell { column, row, name: &master.name, chosen: is_chosen });
+        ids.push(master);
+    }
+    let letter = |ui: &Ui, cell: usize, place: Rect, chosen: bool| {
+        let Some(master) = ids.get(cell) else { return };
+        let look = Look::of(ui);
+        if let Some(letter) = page::letter_for(cx, doc, &master.id, icon_of(font, master)) {
+            cx.letters.paint_in(ui.painter(), doc, letter, &master.id, place, if chosen { look.ink } else { look.quiet });
+        }
+    };
+    let widest = ui.available_width() - gap::M;
+    let taken = master_map(ui, widest, across.len(), up.len().max(1), &cells, &letter)?;
+    ids.get(taken).map(|master| master.id.clone())
+}
+
+fn is_static(instance: &model::Instance) -> bool {
+    instance.kind.as_deref() != Some("variable")
+}
+
+/// The glyph that stands for a master: the one its icon names, else its n.
+pub fn icon_of<'a>(font: &model::Font, master: &'a Master) -> &'a str {
+    master.icon.as_deref().filter(|icon| font.glyph(icon).is_some()).unwrap_or("n")
 }
 
 /// What users see of a master without a number of its own for them.
@@ -529,7 +469,6 @@ fn follows(font: &model::Font, axis: usize, master: &Master) -> f64 {
 pub fn rounded(value: f64) -> f64 {
     (value * 1000.0).round() / 1000.0
 }
-
 /// Gives masters a number for users on an axis. The numbers of the other masters and axes are written down too, because the
 /// font uses them only when every master has them. An emptied field takes them all away again.
 fn set_seen(cx: &Cx<'_>, hand: &Hand, of: &Value, axis: usize, number: Option<f64>) {
@@ -573,14 +512,6 @@ fn set_angle(cx: &Cx<'_>, hand: &Hand, of: &Value, line: Option<f64>, degrees: f
     });
 }
 
-/// One number of the three sets; an emptied one goes, and the app works it out.
-fn spacing(cx: &Cx<'_>, hand: &Hand, of: &Value, key: &str, there: bool, number: Option<f64>) {
-    let edit = number.map_or_else(|| json!({"kind": "remove"}), |number| json!({"kind": "value", "value": number}));
-    if there || number.is_some() {
-        hand.run(cx, "font.info.editRow", json!({"scope": "master", "targets": of, "row": {"kind": "param", "key": key}, "edit": edit}));
-    }
-}
-
 /// Runs a command that adds masters, and chooses what it added.
 /// Asks for the masters of the other open fonts.
 fn other_masters(cx: &Cx<'_>, hand: &Hand, others: &Others) {
@@ -619,36 +550,6 @@ fn add_master(cx: &Cx<'_>, hand: &Hand, next: &Next, command: &'static str, para
         *next.borrow_mut() = Some(ids(session).into_iter().filter(|id| !before.contains(id)).collect());
         Ok(warnings(&answer))
     });
-}
-
-/// The most frequent widths of the letters of a master.
-fn proposals(report: Option<&Value>) -> Vec<Choice> {
-    const MOST: usize = 12;
-    let mut choices = Vec::new();
-    for (way, name) in [("vertical", "Vertical"), ("horizontal", "Horizontal")] {
-        let widths = report.and_then(|report| report.get(way)).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
-        for stem in widths.iter().take(MOST) {
-            let (Some(width), Some(count)) = (stem.get("width").and_then(Value::as_f64), stem.get("count").and_then(Value::as_u64)) else { continue };
-            let glyphs: Vec<&str> = stem.get("glyphs").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).take(24).collect();
-            choices.push(Choice {
-                key: format!("{way}:{width}"),
-                name: format!("{name} {width}  ({count})"),
-                also: String::new(),
-                what: format!("{count} stems of this width, in {}.", glyphs.join(", ")),
-            });
-        }
-    }
-    choices
-}
-
-/// The menu of the letters that show a line; a rule the menu lacks stands in it as it is.
-fn rule(ui: &mut Ui, now: &str) -> Option<&'static str> {
-    let mut names: Vec<String> = RULES.iter().map(|(_, name)| (*name).to_owned()).collect();
-    let at = RULES.iter().position(|(rule, _)| *rule == now).unwrap_or_else(|| {
-        names.push(now.to_owned());
-        RULES.len()
-    });
-    pick(ui, "Letters", at, &names, 130.0).and_then(|at| RULES.get(at)).map(|(rule, _)| *rule)
 }
 
 /// The small names over the columns of numbers.

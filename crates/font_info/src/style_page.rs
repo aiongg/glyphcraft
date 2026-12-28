@@ -3,15 +3,16 @@
 use egui::{Align, Align2, FontId, Layout, Rect, Sense, Ui, vec2};
 use glyphcraft_kit::controls::{button, check, icon_button, pick, words, words_in};
 use glyphcraft_kit::engine::fontinfo::warnings::family_of;
-use glyphcraft_kit::engine::model::{Font, Instance};
+use glyphcraft_kit::engine::model::{Font, Instance, axes};
 use glyphcraft_kit::{Cx, Look, Value, gap, json, size};
 use glyphcraft_widgets::Answer;
-use glyphcraft_widgets::blocks::{FOUR_PLACES, FamilyPlace, PositionLine, drawn_word, drawn_word_width, four_places};
+use glyphcraft_widgets::blocks::{FOUR_PLACES, FamilyPlace, PositionLine, Spread, drawn_word, drawn_word_width, four_places};
 use glyphcraft_widgets::fields::{Combo, Num, SEVERAL};
 use glyphcraft_widgets::form::warn;
 
 use crate::exports::{
-    Exports, STYLE_NAMES, WEIGHTS, WIDTHS, class_of, external, is_static, places_of, rule, set_external, set_into, weight_of, weight_words,
+    Exports, STYLE_NAMES, WEIGHTS, WIDTHS, class_of, external, is_static, pale_letter, places_of, rule, set_external, set_into, weight_of,
+    weight_words,
 };
 use crate::masters::{FIELD, LOCATION, rounded};
 use crate::page;
@@ -147,12 +148,26 @@ impl Exports {
                 let room = Rect::from_center_size(place.center(), vec2(wide.min(place.width()), place.height()));
                 drawn_word(painter, room, font.units_per_em, &[letter], ink);
             };
+            // Optical sizes are spaced by the ratio of the numbers users see, as on the page Axes.
+            let mapping = axes::mapping(font, axis);
+            let to = |value: f64| mapping.to_user(value).ln();
+            let back = |value: f64| mapping.to_design(value.exp());
+            let by_ratio = tag == "opsz" && mapping.to_user(low) > 0.0;
             ui.push_id(tag, |ui| {
                 ui.allocate_ui_with_layout(vec2(ui.available_width(), 56.0), Layout::left_to_right(Align::Max), |ui| {
                     ui.spacing_mut().item_spacing.x = gap::S;
                     name_column(ui, row.text("name"));
                     let width = (ui.available_width() - fields).max(40.0);
-                    let line = PositionLine { name: row.text("name"), low, high, dots: &dots, ticks: &ticks, at: value, letter: &letter };
+                    let line = PositionLine {
+                        name: row.text("name"),
+                        low,
+                        high,
+                        dots: &dots,
+                        ticks: &ticks,
+                        at: value,
+                        letter: &letter,
+                        spread: by_ratio.then_some(Spread { to: &to, back: &back }),
+                    };
                     let dragged = line.show(ui, width);
                     let typed = Num::shared("Internal", row.number("value")).show(ui, FIELD);
                     if let Some(value) = dragged.or(typed) {
@@ -217,9 +232,14 @@ impl Exports {
             filled: member.is_some(),
             chosen: member.and_then(|at| font.instances.get(at)).is_some_and(|one| one.style_id == first.style_id),
         });
+        let pale = Look::of(ui).pale;
         let letter = |painter: &egui::Painter, place: usize, room: Rect, ink: egui::Color32| {
             let shapes = shapes.borrow();
-            let Some(letter) = members.get(place).copied().flatten().and_then(|at| shapes.letter(at)) else { return };
+            let Some(at) = members.get(place).copied().flatten() else { return };
+            let Some(letter) = shapes.letter(at).filter(|(path, _)| !path.elements().is_empty()) else {
+                pale_letter(painter, room, pale);
+                return;
+            };
             let wide = drawn_word_width(room.height(), font.units_per_em, &[letter]);
             let room = Rect::from_center_size(room.center(), vec2(wide.min(room.width()), room.height()));
             drawn_word(painter, room, font.units_per_em, &[letter], ink);

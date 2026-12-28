@@ -9,7 +9,7 @@ use glyphcraft_widgets::fields::{Line, Num};
 use glyphcraft_widgets::{Answer, Asked};
 
 use crate::entries::{FAMILY_NAMES, NAMES};
-use crate::page::{self, NAME, field_row};
+use crate::page::{self, NAME, Naming, field_row};
 use crate::sheet::{Hand, Mark, Row, Sheet, batch, caution, main_text, tell};
 
 /// The room at the right of the names, for the other languages and for −.
@@ -27,17 +27,15 @@ const PAIRS: &[(&str, &str)] = &[("designers", "designerURL"), ("manufacturers",
 pub struct Font {
     sheet: Sheet,
     settings: Asked,
-    /// The family name is being typed; `true` once its field has had the keys.
-    family: Option<bool>,
-    /// For how many frames that field has been without the keys.
-    left: u8,
+    /// The family name is being typed.
+    naming: Naming,
     /// The names whose other languages are shown.
     spoken: Vec<String>,
 }
 
 impl Font {
     pub fn new() -> Font {
-        Font { sheet: Sheet::new("font").without_focus(), settings: Asked::default(), family: None, left: 0, spoken: Vec::new() }
+        Font { sheet: Sheet::new("font").without_focus(), settings: Asked::default(), naming: Naming::default(), spoken: Vec::new() }
     }
 
     pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand) {
@@ -75,20 +73,10 @@ impl Font {
             ui.spacing_mut().item_spacing.x = gap::S;
             let width = (ui.available_width() - SLOT - MINUS - gap::S).max(1.0);
             let (place, _) = ui.allocate_exact_size(vec2(width, FAMILY), Sense::hover());
-            if let Some(had) = self.family {
+            if self.naming.is_open() {
                 let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(place.shrink2(vec2(0.0, (FAMILY - size::CONTROL) / 2.0))));
                 self.sheet.name_line(&mut inside, cx, hand, answer, field, width, 1, None);
-                // A frame later, so that the field has given what was typed.
-                let focused = ui.memory(|memory| memory.focused()).and_then(|id| ui.ctx().read_response(id));
-                if focused.is_some_and(|field| place.contains(field.rect.center())) {
-                    (self.family, self.left) = (Some(true), 0);
-                } else if had {
-                    self.left = self.left.saturating_add(1);
-                    ui.ctx().request_repaint();
-                    if self.left > 1 {
-                        self.family = None;
-                    }
-                }
+                self.naming.after(ui, place, &text);
             } else {
                 let response = ui.interact(place, ui.scope_id().with("family"), Sense::click());
                 response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Family Name: {text}")));
@@ -102,7 +90,7 @@ impl Font {
                     drawn_name(ui, cx, place.shrink2(vec2(gap::M, 0.0)), &text);
                 }
                 if response.on_hover_cursor(egui::CursorIcon::Text).clicked() {
-                    (self.family, self.left) = (Some(false), 0);
+                    self.naming.open();
                     self.sheet.focus("familyName");
                 }
             }
