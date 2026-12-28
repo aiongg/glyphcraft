@@ -15,6 +15,7 @@
 "file.revertGlyph" = "Puts glyphs back the way they are in the saved file and leaves your other unsaved changes alone."
 "file.revertToSaved" = "Puts the whole font back the way it was last saved or opened. You can undo this."
 "file.revertTo" = "Replaces the font with an earlier saved version of its file. The file itself changes only when you save."
+"file.listChangedGlyphs" = "Lists the glyphs that differ from the last save or from another open font, without those that only follow a changed glyph."
 "file.listVersions" = "Lists the earlier versions of the file that were kept while saving with versions turned on."
 "file.openRecent" = "Opens one of the last ten documents you opened or saved, or clears that list."
 "file.openFolder" = "Opens a font source that is stored as a folder."

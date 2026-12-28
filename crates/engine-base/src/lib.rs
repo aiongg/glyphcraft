@@ -48,6 +48,7 @@ pub mod finished;
 pub mod folder_save;
 pub mod font_changes;
 pub mod font_record;
+pub mod glyph_changes;
 pub mod glyph_data;
 pub mod glyph_renames;
 pub mod held_texts;
