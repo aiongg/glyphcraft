@@ -2081,8 +2081,12 @@ pub fn to_font(ps: &PsFont, mut warnings: Vec<String>) -> Result<Decompiled, Dec
     if usable(line_top) {
         master.user_data.0.insert("public.openTypePostUnderlinePosition", number(line_top));
     }
-    if top.is_fixed_pitch {
-        info.params.set("postscriptIsFixedPitch", Value::Number(Number::int(1)));
+    let advances: Vec<u16> =
+        glyphs.iter().map(|g| g.layers.first().map_or(0.0, |l| l.width.round().clamp(0.0, f64::from(u16::MAX))) as u16).collect();
+    let chars = glyphs.iter().enumerate().flat_map(|(i, g)| g.unicodes.iter().map(move |c| (*c, i)));
+    let monospaced = glyphcraft_spacing::monospace::monospaced(&advances, chars, |_| false) == Some(true);
+    if top.is_fixed_pitch != monospaced {
+        info.params.set("postscriptIsFixedPitch", Value::Number(Number::int(i64::from(top.is_fixed_pitch))));
     }
     if let Some(fs) = top.fs_type.filter(|fs| *fs != 1 << 3) {
         let bits = (0..16i64).filter(|b| fs & (1 << b) != 0).map(|b| Value::Number(Number::int(b))).collect();

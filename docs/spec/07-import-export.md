@@ -152,6 +152,10 @@ add formats (`open.compiledFormats`).
 
 - Reconstruction is lossy: some hinting and some OpenType tables are not recovered, so
   open-then-export differs from the original (`open.compiledIsLossy`).
+- GlyphCraft: a value of the tables that an export would work out by itself is not stated as a
+  parameter, so it follows later edits. Whether the font is monospaced is one of them, by the rule
+  the export uses (`glyphcraft_spacing::monospace`); a font that says something else than its widths
+  has `postscriptIsFixedPitch`.
 - The document opens view-only until saved to a source format with Save As
   (`open.compiledIsViewOnly`).
 - GlyphCraft: edits run in a view-only document and only Save is refused; the title and a bar over the

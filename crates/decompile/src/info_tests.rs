@@ -205,6 +205,29 @@ fn a_plain_font_opens_without_table_parameters() {
     assert!(opened.info.properties.get("vendorID").is_none());
 }
 
+/// The marks of a monospaced font are no fixed values once it is opened: they go when a letter gets another width. A font
+/// of equal widths that says it is not monospaced keeps saying so.
+#[test]
+fn the_monospace_marks_of_an_opened_font_follow_its_widths() {
+    let export = |f: &Font| compile_ttf(f, &Options::default()).unwrap().bytes;
+    let marks = |bytes: &[u8]| {
+        let font = FontRef::new(bytes).unwrap();
+        (font.post().unwrap().is_fixed_pitch(), font.os2().unwrap().panose_10()[3])
+    };
+    let bytes = export(&source());
+    assert_eq!(marks(&bytes), (1, 9));
+    let mut opened = decompile(&bytes, None).unwrap().font;
+    assert_eq!(marks(&export(&opened)), (1, 9));
+    opened.glyph_mut("i").unwrap().layers[0].width = 300.0;
+    assert_eq!(marks(&export(&opened)), (0, 0));
+
+    let mut off = source();
+    set_param(&mut off, "postscriptIsFixedPitch", number(0));
+    let bytes = export(&off);
+    assert_eq!(marks(&bytes), (0, 0));
+    assert_eq!(marks(&export(&decompile(&bytes, None).unwrap().font)), (0, 0));
+}
+
 #[test]
 fn a_truncated_os2_table_reads_without_error() {
     let bytes = compile_ttf(&source(), &Options::default()).unwrap().bytes;
