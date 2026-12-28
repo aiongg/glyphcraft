@@ -81,7 +81,7 @@ fn write_the_fonts_and_sample_lines() {
             eprintln!("skipped: {} cannot be read", source.display());
             continue;
         };
-        let Some(master) = glyphcraft_engine::model::axes::origin(&font).or_else(|| font.masters.first()).map(|m| m.id.clone()) else { continue };
+        let Some(master) = glyphcraft_engine::model::axes::origin(&font).map(|m| m.id.clone()) else { continue };
         let name = source.file_stem().unwrap().to_string_lossy().replace(' ', "");
         // Include statements resolve against the source's folder, as for an open document.
         let options = Options { feature_dir: glyphcraft_engine::io::feature_dir(&source), ..Options::default() };

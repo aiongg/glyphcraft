@@ -1097,6 +1097,8 @@ impl Font {
         }
     }
 
+    /// The first master: the one a command works on when none is named. The master that a variable font is built from, and that
+    /// stands at the axes' defaults, is [`crate::axes::origin`].
     pub fn default_master(&self) -> Result<&Master, ModelError> {
         self.masters.first().ok_or(ModelError::NoMaster)
     }

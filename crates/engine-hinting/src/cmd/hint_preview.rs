@@ -121,7 +121,7 @@ struct At {
 /// The design coordinates `location` or `instance` asks for, one per axis of `font`; an axis
 /// `location` does not name, and every axis without either, stands where the origin master does.
 fn design_location(p: &Params, font: &Font) -> Result<Vec<f64>> {
-    let origin = glyphcraft_model::axes::origin(font).or_else(|| font.masters.first()).ok_or_else(|| p.bad("the font has no master"))?;
+    let origin = glyphcraft_model::axes::origin(font).ok_or_else(|| p.bad("the font has no master"))?;
     let given = match p.get("location") {
         None => None,
         Some(Value::Object(map)) => Some(map),
