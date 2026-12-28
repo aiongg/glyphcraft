@@ -31,7 +31,7 @@ pub fn master_map(ui: &mut Ui, masters: &[MapMaster<'_>], letter: &dyn Fn(&Paint
         let response = ui.interact(place, ui.scope_id().with(("map", at)), sense);
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, !master.default, !master.left_out, master.name));
         if master.default {
-            ui.painter().rect_stroke(place, size::RADIUS, egui::Stroke::new(2.0, look.hold), egui::StrokeKind::Inside);
+            ui.painter().rect_stroke(place, size::RADIUS, egui::Stroke::new(2.0, look.hand), egui::StrokeKind::Inside);
         } else if response.hovered() || response.has_focus() {
             ui.painter().rect_filled(place, size::RADIUS, look.hover);
         }

@@ -16,11 +16,11 @@ pub fn range_line(ui: &mut Ui, name: &str, width: f32, low: f64, default: f64, h
     let line = whole.top() + 10.0;
     let part = if high > low { ((default - low) / (high - low)).clamp(0.0, 1.0) as f32 } else { 0.0 };
     let middle = left + (right - left) * part;
-    ui.painter().hline(left..=right, line, egui::Stroke::new(3.0, look.hold));
+    ui.painter().hline(left..=right, line, egui::Stroke::new(3.0, look.hand));
     for end in [left, right] {
-        ui.painter().rect_filled(Rect::from_center_size(pos2(end, line), vec2(5.0, 14.0)), 2.0, look.hold);
+        ui.painter().rect_filled(Rect::from_center_size(pos2(end, line), vec2(5.0, 14.0)), 2.0, look.hand);
     }
-    ui.painter().circle(pos2(middle, line), 5.0, look.paper, egui::Stroke::new(2.0, look.hold));
+    ui.painter().circle(pos2(middle, line), 5.0, look.paper, egui::Stroke::new(2.0, look.hand));
     let number = |x: f32, value: f64| {
         ui.painter().text(pos2(x, line + 9.0), Align2::CENTER_TOP, trimmed(value, 1), FontId::proportional(size::WORDS - 1.0), look.quiet);
     };

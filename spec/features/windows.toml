@@ -129,33 +129,33 @@ rows = [
 [[group.f]]
 id = "22.1.3"
 name = "Exports"
-what = "An instance or variable font each."
+what = "A style or a variable font each."
 how = "*Font Info › Exports*"
 when = "v1"
 ref = "Glyphs"
 serves = ["8.7", "9.1.4"]
 details = [
-  "The list at the left, with a small n each.",
+  "The list at the left in two groups, *Styles* and *Variable*, with a small n for each style; rows are dragged to another place; a style that goes into no font is gray and is not offered in the Export window.",
 ]
 rows = [
   { label = "+", serves = ["9.1.4"] },
-  { label = "Add Instance", level = 1, serves = ["9.1.4"] },
-  { label = "Add Instance for Each Master", level = 1, serves = ["9.1.4"] },
-  { label = "Add Instances…", level = 1, serves = ["9.1.4"], note = "evenly spaced" },
+  { label = "New Style", level = 1, serves = ["9.1.4"] },
+  { label = "One for Each Master", level = 1, serves = ["9.1.4"] },
+  { label = "Several Styles…", level = 1, serves = ["9.1.4"], note = "evenly spaced" },
   { label = "Add Name Particles…", level = 1, serves = ["9.1.8"], note = "opens the dialog" },
   { label = "Add Static Font Setting", level = 1, serves = ["14.2.7"], note = "settings shared by all static fonts", when = "later" },
-  { label = "Add Variable Font", level = 1, serves = ["14.2.2"] },
+  { label = "Variable Font", level = 1, serves = ["14.2.2"] },
   { label = "−", serves = ["9.1.4"] },
-  { label = "Active", serves = ["9.1.4", "14.2.1"] },
-  { label = "Static Fonts", serves = ["9.1.4", "14.2.1"], note = "for each style; on at the start" },
-  { label = "Variable Font", serves = ["9.1.4", "14.2.2"], note = "for each style; on at the start" },
-  { label = "Style Name", serves = ["9.1.4", "9.1.8", "8.3"] },
-  { label = "Weight Class", serves = ["9.1.4"], note = "a list, such as *700: Bold*; a number from 1 to 1000 can be typed" },
-  { label = "Width Class", serves = ["9.1.4"], note = "a list, such as *3: Condensed*" },
-  { label = "Axis Coordinates", serves = ["9.1.4"], note = "*Internal* and *External* for each axis" },
-  { label = "Bold of", serves = ["14.2.6"] },
-  { label = "Italic of", serves = ["14.2.6", "9.2.8"] },
-  { label = "Link by Style Names", serves = ["14.2.6"], note = "for all instances" },
+  { label = "Export This Font", serves = ["14.2.2"], note = "of a variable font" },
+  { label = "In the static fonts", serves = ["9.1.4", "14.2.1"], note = "for each style; on at the start" },
+  { label = "In the variable font", serves = ["9.1.4", "14.2.2"], note = "for each style; on at the start" },
+  { label = "Style Name", serves = ["9.1.4", "9.1.8", "8.3"], note = "large, in the letters of the style" },
+  { label = "Weight Class", serves = ["9.1.4"], note = "a list, such as *700 Bold*; a number from 1 to 1000 can be typed" },
+  { label = "Width Class", serves = ["9.1.4"], note = "a list, such as *3 Condensed*" },
+  { label = "Position", serves = ["9.1.4"], note = "a line for each axis with the masters and the other styles, dragged in whole numbers; *Internal* and *External* beside it" },
+  { label = "Linked As", serves = ["14.2.6"], note = "*Bold*, *Italic*" },
+  { label = "Of", serves = ["14.2.6", "9.2.8"], note = "beside it the four places of the small family; a click on one goes to its style" },
+  { label = "Link by Names", serves = ["14.2.6"], note = "for all instances" },
   { label = "Glyphs", serves = ["10.3.2", "14.2.7"], note = "all, or a choice for this export" },
   { label = "Filters", serves = ["2.5.3"], note = "in order; each can be changed, switched off, limited to some glyphs" },
   { label = "Color", serves = ["16.1.4"], note = "as in the Export window, or a choice of its own" },
@@ -165,6 +165,10 @@ rows = [
   { label = "Names, letters, features and files", level = 1, serves = ["14.2.7", "14.2.1", "14.2.2", "14.2.6", "8.4"], note = "each with one sentence" },
   { label = "Permanent Features", level = 1, serves = ["7.2.12"], when = "later" },
   { label = "Character List", level = 1, serves = ["14.2.10"], note = "for a CID font: *Japan1*, *GB1*, *CNS1*, *Korea1*, *Identity*, or a CMap file" },
+  { label = "File Name", serves = ["14.2.2"], note = "of a variable font" },
+  { label = "Default", serves = ["14.2.2"], note = "the master of a variable font that apps without variable fonts show" },
+  { label = "Masters", serves = ["14.2.2"], note = "a map of the masters, a click leaves one out; the range of each axis follows" },
+  { label = "Styles", serves = ["14.2.2"], note = "a box for each style the variable font names" },
 ]
 
 [[group.f]]
