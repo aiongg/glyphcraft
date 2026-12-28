@@ -2,11 +2,13 @@
 //! geometry the checks share.
 
 use glyphcraft_cff::BoundsPen;
-use glyphcraft_geom::{BezPath, ParamCurve as _, PathSeg, Point, Rect, Shape as _, Vec2};
+pub(crate) use glyphcraft_geom::curve_faults::{dist_to_segment, sign_changing_roots};
+use glyphcraft_geom::segment::Piece;
+use glyphcraft_geom::{BezPath, CubicBez, Line, ParamCurve as _, PathSeg, Point, QuadBez, Rect, Shape as _, Vec2};
 use glyphcraft_model::node_width::path_stroke;
 use glyphcraft_model::{Layer, MAX_COORDINATE, NodeKind, Path, Shape};
 
-/// Pieces a curve is cut into where a check needs points along it (length, deviation,
+/// Pieces a curve is cut into where a check needs points along it (length,
 /// crossings).
 pub(crate) const CURVE_STEPS: usize = 24;
 /// A closed contour whose area is below this many square units encloses nothing.
@@ -130,6 +132,16 @@ impl Seg {
             }
             SegKind::Invalid => Vec::new(),
         }
+    }
+
+    /// The segment as the pieces that `glyphcraft_geom` measures; none for an invalid segment.
+    pub(crate) fn pieces(&self) -> Vec<Piece> {
+        let piece = |bez| match bez {
+            Bez::Line(a, b) => Piece::Line(Line::new(a, b)),
+            Bez::Quad(a, b, c) => Piece::Quad(QuadBez::new(a, b, c)),
+            Bez::Cubic(a, b, c, d) => Piece::Cubic(CubicBez::new(a, b, c, d)),
+        };
+        self.beziers().into_iter().map(piece).collect()
     }
 
     /// The cubic's four points, for a cubic segment.
@@ -343,17 +355,6 @@ pub(crate) fn points_box(points: &[Point]) -> Option<Rect> {
     Some(points.iter().fold(Rect::new(first.x, first.y, first.x, first.y), |r, p| r.union_pt(*p)))
 }
 
-/// Distance from `p` to the line segment from `a` to `b`.
-pub(crate) fn dist_to_segment(p: Point, a: Point, b: Point) -> f64 {
-    let ab = b - a;
-    let len2 = ab.hypot2();
-    if len2 == 0.0 {
-        return p.distance(a);
-    }
-    let t = ((p - a).dot(ab) / len2).clamp(0.0, 1.0);
-    p.distance(a + ab * t)
-}
-
 /// Distance from `p` to the infinite line through `a` and `b`.
 pub(crate) fn dist_to_line(p: Point, a: Point, b: Point) -> f64 {
     let ab = b - a;
@@ -406,37 +407,6 @@ pub(crate) fn polylines_cross(a: &[Point], b: &[Point]) -> Option<Point> {
 /// Do two boxes share any point (edges included)?
 pub(crate) fn overlaps(a: Rect, b: Rect) -> bool {
     a.x0 <= b.x1 && b.x0 <= a.x1 && a.y0 <= b.y1 && b.y0 <= a.y1
-}
-
-/// The real roots of `a t² + b t + c` strictly inside (`lo`, `hi`) at which the polynomial
-/// changes sign. Coefficients near zero relative to the largest one count as zero.
-pub(crate) fn sign_changing_roots(a: f64, b: f64, c: f64, lo: f64, hi: f64) -> Vec<f64> {
-    let scale = a.abs().max(b.abs()).max(c.abs());
-    if !(scale.is_finite() && scale > 0.0) {
-        return Vec::new();
-    }
-    let eps = scale * 1e-12;
-    let mut roots = Vec::new();
-    if a.abs() <= eps {
-        if b.abs() > eps {
-            roots.push(-c / b);
-        }
-    } else {
-        let disc = b * b - 4.0 * a * c;
-        if disc > 0.0 {
-            let sq = disc.sqrt();
-            // The stable form: no cancellation between `b` and the square root.
-            let q = -0.5 * (b + b.signum() * sq);
-            roots.push(q / a);
-            if q != 0.0 {
-                roots.push(c / q);
-            }
-        }
-    }
-    roots.retain(|t| t.is_finite() && *t > lo && *t < hi);
-    roots.sort_by(f64::total_cmp);
-    roots.dedup();
-    roots
 }
 
 /// Most segments of a contour probed by [`encloses_points`].

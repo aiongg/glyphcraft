@@ -6,7 +6,9 @@
 //! on-curve node wraps around from the last nodes. A command converts a model path to a contour
 //! and back field by field, and node addresses (`[shape, node]`) are the same in both.
 
-use glyphcraft_geom::{BezPath, CubicBez, ParamCurve, PathEl, Point, QuadBez, Rect, Shape, Vec2};
+pub(crate) use glyphcraft_geom::curve_faults::{PIECE_END, dist_to_segment};
+use glyphcraft_geom::segment;
+use glyphcraft_geom::{BezPath, CubicBez, Line, ParamCurve, PathEl, Point, QuadBez, Rect, Shape, Vec2};
 
 use crate::{PathOpError, check};
 
@@ -300,6 +302,16 @@ impl Seg<'_> {
         }
     }
 
+    /// [`Self::pieces`] as `glyphcraft_geom` measures them.
+    pub fn measured(&self) -> Vec<segment::Piece> {
+        let piece = |piece| match piece {
+            Piece::Line(a, b) => segment::Piece::Line(Line::new(a, b)),
+            Piece::Quad(q) => segment::Piece::Quad(q),
+            Piece::Cubic(c) => segment::Piece::Cubic(c),
+        };
+        self.pieces().into_iter().map(piece).collect()
+    }
+
     pub fn is_curve(&self) -> bool {
         !self.ctrl.is_empty()
     }
@@ -566,17 +578,6 @@ pub(crate) fn angle_degrees(a: Vec2, b: Vec2) -> f64 {
     a.cross(b).atan2(a.dot(b)).abs().to_degrees()
 }
 
-/// Distance from `p` to the segment from `a` to `b`.
-pub(crate) fn dist_to_segment(p: Point, a: Point, b: Point) -> f64 {
-    let ab = b - a;
-    let len2 = ab.hypot2();
-    if len2 <= 0.0 {
-        return p.distance(a);
-    }
-    let t = ((p - a).dot(ab) / len2).clamp(0.0, 1.0);
-    p.distance(a + ab * t)
-}
-
 /// The real roots of `a t² + b t + c` in the open interval (0, 1), sorted, without repeats.
 pub(crate) fn unit_roots(a: f64, b: f64, c: f64) -> Vec<f64> {
     let scale = a.abs().max(b.abs()).max(c.abs());
@@ -604,10 +605,6 @@ pub(crate) fn unit_roots(a: f64, b: f64, c: f64) -> Vec<f64> {
     roots.dedup_by(|x, y| (*x - *y).abs() < 1e-12);
     roots
 }
-
-/// A cut this close, in curve parameter, to the point where two pieces of a spline meet is at that
-/// point.
-pub(crate) const PIECE_END: f64 = 1e-9;
 
 /// A segment cut by [`split_segment`].
 #[derive(Clone, Debug, PartialEq)]
