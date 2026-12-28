@@ -91,20 +91,22 @@ rows = [
 [[group.f]]
 id = "22.1.2"
 name = "Masters"
-what = "A master each: numbers, heights, stems."
+what = "A master each, each number beside what it measures: coordinates, heights, stems, line spacing, parameters."
 how = "*Font Info › Masters*"
 when = "v1"
 ref = "Glyphs"
 serves = ["8.7", "9.1.2"]
 details = [
   "The list at the left, with a small n each; drag to reorder.",
+  "At the top the icon and the name in the letters of the master; at the right all masters as small letters on the first two axes, a click goes to one.",
+  "A line leads from each metric to its height at Hxp, the overshoot as a band; an H shows where stems are measured; two lines of text show the line spacing.",
 ]
 rows = [
   { label = "+", serves = ["9.1.2", "9.1.3"] },
-  { label = "Duplicate Master", level = 1, serves = ["9.1.2", "9.2.8"] },
-  { label = "Add Master", level = 1, serves = ["9.1.2"], note = "an empty one" },
-  { label = "Instance as Master", level = 1, serves = ["9.1.2"] },
-  { label = "Add Other Font", level = 1, serves = ["9.1.3"], note = "the masters of every open font" },
+  { label = "Duplicate", level = 1, serves = ["9.1.2", "9.2.8"] },
+  { label = "New", level = 1, serves = ["9.1.2"], note = "an empty one" },
+  { label = "From Export", level = 1, serves = ["9.1.2"] },
+  { label = "From Other Font", level = 1, serves = ["9.1.3"], note = "the masters of every open font" },
   { label = "−", serves = ["9.1.2"], note = "with its drawings and kerning" },
   { label = "Name", serves = ["9.1.2"] },
   { label = "Icon", serves = ["9.1.2"] },
