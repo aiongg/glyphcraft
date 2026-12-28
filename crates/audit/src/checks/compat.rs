@@ -745,8 +745,7 @@ pub(crate) fn instance_outside_axis_range(ctx: &SourceCtx<'_>, _: &Params<'_>, s
                 .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)))
         })
         .collect();
-    let exported: Vec<usize> =
-        font.instances.iter().enumerate().filter(|(_, x)| x.exports && x.kind.as_deref() != Some("variable")).map(|(i, _)| i).collect();
+    let exported: Vec<usize> = font.instances.iter().enumerate().filter(|(_, x)| x.makes_static_font()).map(|(i, _)| i).collect();
     let beyond: Vec<Vec<usize>> = ctx.services.instances_beyond_masters(font, &exported).unwrap_or_else(|_| {
         exported
             .iter()

@@ -91,6 +91,9 @@ pub const RECORD: &str = "com.glyphcraft.record";
 /// The font's cross-axis mappings: `{"description"?, "mappings": [{"description"?, "input": {tag:
 /// number}, "output": {tag: number}}]}` in design coordinates (M13.48, `font.setCrossAxisMappings`).
 pub const CROSS_AXIS_MAPPINGS: &str = "com.glyphcraft.crossAxisMappings";
+/// The building blocks of style names: `{tag: [{"name", "place": number, "elidable"?: 0|1, "names"?: {language: text}}]}`
+/// in design coordinates (`font.nameParticles.set`; `crate::particles`).
+pub const NAME_PARTICLES: &str = "com.glyphcraft.nameParticles";
 /// A component's own place in the design space: `{tag: number}` in design coordinates (M6.24,
 /// `component.setInstanceLocation`; `crate::pinned`).
 pub const COMPONENT_LOCATION: &str = "com.glyphcraft.componentLocation";
@@ -130,6 +133,7 @@ pub const ALL: &[(&str, Owner)] = &[
     (AUDIT, Owner::Font),
     (RECORD, Owner::Font),
     (CROSS_AXIS_MAPPINGS, Owner::Font),
+    (NAME_PARTICLES, Owner::Font),
     (COMPONENT_LOCATION, Owner::Component),
     (SOURCE_INACTIVE, Owner::Layer),
     (SPACED, Owner::Layer),

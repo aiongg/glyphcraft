@@ -562,7 +562,7 @@ fn sync_style_linking(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new(SYNC_STYLE_LINKING, v)?;
     let dry = p.bool_or("dryRun", false)?;
     apply(s, "Sync Style Linking", dry, |font, log| {
-        let styles: Vec<String> = font.instances.iter().filter(|i| i.kind.is_none() && i.exports).map(|i| i.name.trim().to_string()).collect();
+        let styles: Vec<String> = font.instances.iter().filter(|i| i.makes_static_font()).map(|i| i.name.trim().to_string()).collect();
         let styles: Vec<&str> = styles.iter().map(String::as_str).collect();
         let plans: Vec<(usize, StyleLink)> = font
             .instances

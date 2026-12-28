@@ -634,7 +634,7 @@ impl Designspace {
     /// the exported ones inside the axis ranges, as indices into `Font::instances`.
     pub fn named_instances(&self, font: &Font) -> Vec<usize> {
         (0..font.instances.len().min(crate::MAX_INSTANCES))
-            .filter(|&i| font.instances.get(i).is_some_and(|inst| inst.exports && inst.kind.as_deref() != Some("variable")))
+            .filter(|&i| font.instances.get(i).is_some_and(glyphcraft_model::Instance::is_named_in_variable_fonts))
             .filter(|&i| font.instances.get(i).is_some_and(|inst| self.admits_location(&inst.location.in_order(&font.axes))))
             .filter(|&i| self.instance_location(font, i).is_ok_and(|l| self.classify(&l) == Placement::Inside))
             .collect()

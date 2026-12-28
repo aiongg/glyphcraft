@@ -635,6 +635,8 @@
 "font.master.addFromOtherFont" = "Copies masters from other open fonts into this one. Glyphs found only in the other font are not added."
 "font.instance.set" = "Changes the properties of instances or variable font entries, such as style name, classes or axis values. A new style name of an instance also goes into the full and PostScript names made from the old one."
 "font.instance.add" = "Adds a new static instance to the export list."
+"font.nameParticles.set" = "Gives places on the axes the names that style names are made of. No style changes yet."
+"font.nameParticles.apply" = "Adds the styles that the building blocks give to the export list, and renames those already there."
 "font.instance.remove" = "Deletes instances or variable font entries from the export list."
 "font.instance.reorder" = "Changes the order of the export list. The exported files stay the same."
 "font.instance.setActive" = "Includes entries of the export list in File > Export, or leaves them out."

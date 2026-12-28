@@ -40,7 +40,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Exported Names",
         [],
         None,
-        "{instances?: [id|name|index] (default all)} what the export of each entry writes: its file name, its name records with their text tokens expanded, its OS/2 classes and style flags, the style-linked family and slot it takes, and for a variable font setting the named instances and axis values. tokens lists the texts whose tokens name nothing (they are written as they stand), each with the place that holds it (Font, the master's name or the entry's name) and a message; conflicts the active entries of the same kind that take the same file name, PostScript name or style-linked slot. The names that feature code and color palettes add are listed with the name IDs the compiler gives them; the family, full and PostScript names have the family suffix of the TrueType autohinter and the version string its detailed info, as an autohinted TrueType export writes them, and tokens read glyphs before filters. An entry that cannot be exported has its error instead → {instances: [{index, id?, name, type: \"static\"|\"variable\", active, error?, folder?, fileName, postscriptName?, names: [{id, platform, encoding, language, tag?, text}], weightClass, widthClass, fsSelection: [string], styleGroup?: {family, style, entries: [index]}, axes?: [tag], namedInstances?: [{name, postscriptName?, coordinates: [number]}], stat?: {axes: [{tag, name, values: [{name, value, min?, max?, linkedValue?, elidable}]}], elidedFallbackName?}, tokens: [{scope: \"font\"|\"master\"|\"instance\", master?, param: bool, key, index, tokens: [string], place, message}], conflicts: [{field: \"fileName\"|\"postscriptName\"|\"styleLinking\", value, entries: [index]}], warnings: [string]}], clashes: [{field, value, entries: [index]}] (each name two or more computed entries share, once, with every entry that takes it), leftOut: n}",
+        "{instances?: [id|name|index] (default all)} what the export of each entry writes: its file name, its name records with their text tokens expanded, its OS/2 classes and style flags, the style-linked family and slot it takes, and for a variable font setting the named instances and axis values. tokens lists the texts whose tokens name nothing (they are written as they stand), each with the place that holds it (Font, the master's name or the entry's name) and a message; conflicts the entries of the same kind that an export makes and that take the same file name, PostScript name or style-linked slot. The names that feature code and color palettes add are listed with the name IDs the compiler gives them; the family, full and PostScript names have the family suffix of the TrueType autohinter and the version string its detailed info, as an autohinted TrueType export writes them, and tokens read glyphs before filters. An entry that cannot be exported has its error instead → {instances: [{index, id?, name, type: \"static\"|\"variable\", active, error?, folder?, fileName, postscriptName?, names: [{id, platform, encoding, language, tag?, text}], weightClass, widthClass, fsSelection: [string], styleGroup?: {family, style, entries: [index]}, axes?: [tag], namedInstances?: [{name, postscriptName?, coordinates: [number]}], stat?: {axes: [{tag, name, values: [{name, value, min?, max?, linkedValue?, elidable}]}], elidedFallbackName?}, tokens: [{scope: \"font\"|\"master\"|\"instance\", master?, param: bool, key, index, tokens: [string], place, message}], conflicts: [{field: \"fileName\"|\"postscriptName\"|\"styleLinking\", value, entries: [index]}], warnings: [string]}], clashes: [{field, value, entries: [index]}] (each name two or more computed entries share, once, with every entry that takes it), leftOut: n}",
         has_doc,
         names
     ).own_text(const { &["text"] })]
@@ -101,6 +101,8 @@ struct Entry {
     name: String,
     variable: bool,
     active: bool,
+    /// Whether an export of every style makes a file of it.
+    exported: bool,
     error: Option<String>,
     folder: Option<String>,
     file_name: String,
@@ -124,6 +126,7 @@ fn entry(compiler: &ExportedNames, title: &str, index: usize, instance: &Instanc
         name: instance.name.clone(),
         variable,
         active: instance.exports,
+        exported: instance.exports && (variable || instance.makes_static_font()),
         error: None,
         folder: None,
         file_name: String::new(),
@@ -239,7 +242,7 @@ fn stat_json(stat: &StatInput) -> Value {
 /// The static entries of each style-linked family and the slot each takes.
 fn style_groups(entries: &[Entry]) -> HashMap<&str, Vec<usize>> {
     let mut out: HashMap<&str, Vec<usize>> = HashMap::new();
-    for e in entries.iter().filter(|e| e.active) {
+    for e in entries.iter().filter(|e| e.exported) {
         if let Some((family, _)) = &e.slot {
             out.entry(family.as_str()).or_default().push(e.index);
         }
@@ -263,12 +266,12 @@ struct Clash {
 /// What two entries may not share: the field, whether a variable font, and the value as compared.
 type NameKey = (&'static str, bool, String);
 
-/// The names two or more active entries take, each once with every entry that takes it, in the order of their first
+/// The names two or more exported entries take, each once with every entry that takes it, in the order of their first
 /// entry. Files of one kind land in one folder, so their names may not differ in case alone; a variable font may share
 /// its PostScript name with a static one.
 fn clashes(entries: &[Entry]) -> Vec<Clash> {
     let mut taken: HashMap<NameKey, Vec<(usize, String)>> = HashMap::new();
-    for e in entries.iter().filter(|e| e.active && e.error.is_none()) {
+    for e in entries.iter().filter(|e| e.exported && e.error.is_none()) {
         let folder = e.folder.as_deref().unwrap_or_default();
         let file = if folder.is_empty() { e.file_name.clone() } else { format!("{folder}/{}", e.file_name) };
         taken.entry(("fileName", e.variable, file.to_lowercase())).or_default().push((e.index, file));

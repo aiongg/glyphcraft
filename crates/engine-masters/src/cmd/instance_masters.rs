@@ -232,7 +232,7 @@ fn add_for_each_master(s: &mut Session, v: &Value) -> Result<Value> {
 }
 
 /// The weight and width class nearest to a place on the axes, by its external coordinates; none for an axis the font lacks.
-fn classes_at(font: &Font, location: &[f64]) -> (Option<StyleClass>, Option<StyleClass>) {
+pub(super) fn classes_at(font: &Font, location: &[f64]) -> (Option<StyleClass>, Option<StyleClass>) {
     let external = |tag: &str| {
         let at = font.axes.iter().position(|axis| axis.tag == tag)?;
         Some(mapping(font, at).to_user(*location.get(at)?)).filter(|value| value.is_finite())

@@ -830,7 +830,12 @@ pub(super) fn variable_fonts(s: &mut Session, p: &Value, mut together: Option<&m
         Some(data) => data.clone(),
         None => s.glyph_data()?,
     };
-    let mut subject = super::export_check::subject(s, doc, super::export_check::Build::Variable { settings: &picked, dest: &dest })?;
+    let file_flavours = [file_flavour];
+    let mut subject = super::export_check::subject(
+        s,
+        doc,
+        super::export_check::Build::Variable { settings: &picked, dest: &dest, flavours: &file_flavours, containers: &containers },
+    )?;
     if let Some(chosen) = &chosen {
         subject.font = chosen;
     }
@@ -972,14 +977,15 @@ pub(super) fn variable_fonts(s: &mut Session, p: &Value, mut together: Option<&m
     Ok(result)
 }
 
-/// The files of an instance of `font` that cannot be interpolated, by the names they would have. A name comes from the
-/// instance and the origin master, not from the outlines between the masters, so it is read with the instance at that master.
-/// `None` where the font does not give the names.
-fn unbuilt_files(font: &Font, job: &Job, req: &Request, source: &str) -> Option<Vec<Value>> {
-    let Target::Instance(index) = job.target else { return None };
-    let origin = glyphcraft_model::axes::origin(font)?.location.clone();
+/// The files of a font of `font` that is not built, by the names they would have. The name of an instance comes from it and
+/// the origin master, not from the outlines between the masters, so it is read with the instance at that master: it may
+/// be one that cannot be interpolated. `None` where the font does not give the names.
+pub(super) fn unbuilt_files(font: &Font, job: &Job, req: &Request, source: &str) -> Option<Vec<Value>> {
     let mut font = font.clone();
-    Arc::make_mut(&mut font.instances).get_mut(index)?.location = origin;
+    if let Target::Instance(index) = job.target {
+        let origin = glyphcraft_model::axes::origin(&font).or(font.masters.first())?.location.clone();
+        Arc::make_mut(&mut font.instances).get_mut(index)?.location = origin;
+    }
     let font = &font;
     let resolved = glyphcraft_compile::drawing::resolve(font, &job.target).ok()?;
     let stem = stem(font, &job.target, &resolved, &req.options, source, req.naming.postscript_names);

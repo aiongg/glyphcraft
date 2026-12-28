@@ -21,7 +21,7 @@ use std::collections::{HashMap, HashSet};
 use glyphcraft_fontinfo::made_names::{FontNames, follow_style_names};
 use glyphcraft_fontinfo::{MAX_FIELD_BYTES, MAX_INSTANCES, WEIGHT_CLASS_RANGE, WIDTH_CLASS_RANGE, editor, target, value, warnings as warn};
 use glyphcraft_model::axes::design_value;
-use glyphcraft_model::{Axes, Font, Instance, PerAxis, PropertyValue, StyleClass};
+use glyphcraft_model::{Axes, EXPORT_AS_STATIC, Font, INCLUDE_IN_VARIABLE, Instance, PerAxis, PropertyValue, StyleClass};
 use serde_json::{Map, json};
 
 use super::masters::moved_order;
@@ -40,7 +40,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "List Instances",
             [],
             None,
-            "{type?: \"static\"|\"variable\", activeOnly?: bool} the instances and variable font settings in list order → {instances: [{index, id, type, name, active, weightClass, widthClass, axes: {tag: number}, isBold, isItalic, linkStyle, warnings: [{field: 'styleName'|'styleLinking'|'weightClass', message}]}]}; weightClass and widthClass are 400 and 5 when the source states none; warnings are the cautions the edits give (an unsafe or long style name, a link to another family, a weight class between the standard steps)",
+            "{type?: \"static\"|\"variable\", activeOnly?: bool} the instances and variable font settings in list order → {instances: [{index, id, type, name, active, inStatic?, inVariable?, weightClass, widthClass, axes: {tag: number}, isBold, isItalic, linkStyle, warnings: [{field: 'styleName'|'styleLinking'|'weightClass', message}]}]}; inStatic and inVariable, which only a static instance has, say whether an export makes a static font of it and whether the variable fonts name it, while it is active; weightClass and widthClass are 400 and 5 when the source states none; warnings are the cautions the edits give (an unsafe or long style name, a link to another family, a weight class between the standard steps)",
             has_doc,
             list
         ),
@@ -58,7 +58,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Edit Instance",
             [],
             None,
-            "{instances: [id|name|index], active?: bool, styleName?: string, weightClass?: 1–1000 or name, widthClass?: 1–9 or name, axes?: {tag: number}, isBold?: bool, isItalic?: bool, linkStyle?: string (empty: the base the name says, else Regular)} write the given properties of every named entry as one undo step; axes sets the stored coordinates of the named axes only and leaves the classes alone; the instances that share a style-linked family stay in one: those linked to a renamed instance take its new name, unless another instance keeps the old one, and a renamed bold or italic is linked to the instance it had by its name (through styleMapFamilyNames where Link Style cannot say it), unless isBold, isItalic or linkStyle say otherwise; a stated name an export would build itself (full, PostScript, name table entries…) becomes the one it builds with the new style name; warnings cover the properties given (style name, the stated names it leaves as they are, style linking, weight class) → {changed: [keys], instances: [index], warnings: [string]}",
+            "{instances: [id|name|index], active?: bool, inStatic?: bool, inVariable?: bool, styleName?: string, weightClass?: 1–1000 or name, widthClass?: 1–9 or name, axes?: {tag: number}, isBold?: bool, isItalic?: bool, linkStyle?: string (empty: the base the name says, else Regular)} write the given properties of every named entry as one undo step; inStatic and inVariable, for static instances only, say whether an export of all styles makes a static font of the entry and whether the variable fonts name it; axes sets the stored coordinates of the named axes only and leaves the classes alone; the instances that share a style-linked family stay in one: those linked to a renamed instance take its new name, unless another instance keeps the old one, and a renamed bold or italic is linked to the instance it had by its name (through styleMapFamilyNames where Link Style cannot say it), unless isBold, isItalic or linkStyle say otherwise; a stated name an export would build itself (full, PostScript, name table entries…) becomes the one it builds with the new style name; warnings cover the properties given (style name, the stated names it leaves as they are, style linking, weight class) → {changed: [keys], instances: [index], warnings: [string]}",
             has_doc,
             set
         ),
@@ -192,7 +192,7 @@ fn get(s: &mut Session, v: &Value) -> Result<Value> {
 
 /// The fields `font.instance.list` gives for one entry.
 fn summary(font: &Font, index: usize, inst: &Instance) -> Value {
-    json!({
+    let mut out = json!({
         "index": index,
         "id": inst.id,
         "type": type_of(inst),
@@ -205,7 +205,12 @@ fn summary(font: &Font, index: usize, inst: &Instance) -> Value {
         "isItalic": inst.is_italic,
         "linkStyle": inst.link_style,
         "warnings": super::font::warnings_json(warn::instance(font, inst)),
-    })
+    });
+    if let Some(map) = out.as_object_mut().filter(|_| inst.kind.is_none()) {
+        map.insert("inStatic".into(), json!(inst.allows(EXPORT_AS_STATIC)));
+        map.insert("inVariable".into(), json!(inst.allows(INCLUDE_IN_VARIABLE)));
+    }
+    out
 }
 
 /// `static` for a static instance, else the kind the source names (`variable`).
@@ -357,6 +362,8 @@ fn place(location: &mut PerAxis<f64>, all: &Axes, axes: &[(usize, f64)]) {
 #[derive(Default)]
 struct Changes {
     active: Option<bool>,
+    in_static: Option<bool>,
+    in_variable: Option<bool>,
     style_name: Option<String>,
     weight_class: Option<u16>,
     width_class: Option<u16>,
@@ -375,6 +382,8 @@ impl Changes {
             }
         };
         note(self.active.is_some(), "active");
+        note(self.in_static.is_some(), "inStatic");
+        note(self.in_variable.is_some(), "inVariable");
         note(self.style_name.is_some(), "styleName");
         note(self.weight_class.is_some(), "weightClass");
         note(self.width_class.is_some(), "widthClass");
@@ -388,6 +397,12 @@ impl Changes {
     fn apply(&self, inst: &mut Instance, all: &Axes) {
         if let Some(a) = self.active {
             inst.exports = a;
+        }
+        if let Some(on) = self.in_static {
+            inst.set_allowed(EXPORT_AS_STATIC, on);
+        }
+        if let Some(on) = self.in_variable {
+            inst.set_allowed(INCLUDE_IN_VARIABLE, on);
         }
         if let Some(name) = &self.style_name {
             inst.name.clone_from(name);
@@ -440,6 +455,12 @@ fn edit_instances(s: &mut Session, p: &Params, key: &str, label: &str, changes: 
         return Err(p.bad("nothing to change: give at least one property"));
     }
     let targets = many_targets(p, s.font()?, key)?;
+    if changes.in_static.is_some() || changes.in_variable.is_some() {
+        let font = s.font()?;
+        if let Some(other) = targets.iter().filter_map(|i| font.instances.get(*i)).find(|inst| inst.kind.is_some()) {
+            return Err(p.bad(format!("`{}` is no static instance: `inStatic` and `inVariable` are for those only", target::instance_name(other))));
+        }
+    }
     let warnings = s.edit(label, |font| {
         let links = (changes.style_name.is_some() || changes.link_style.is_some()).then(|| StyleLinks::of(font));
         let instances = std::sync::Arc::make_mut(&mut font.instances);
@@ -478,6 +499,8 @@ fn set(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("font.instance.set", v)?;
     let changes = Changes {
         active: opt_bool(&p, "active")?,
+        in_static: opt_bool(&p, "inStatic")?,
+        in_variable: opt_bool(&p, "inVariable")?,
         style_name: opt_style_name(&p)?,
         weight_class: opt_weight_class(&p)?,
         width_class: opt_width_class(&p)?,

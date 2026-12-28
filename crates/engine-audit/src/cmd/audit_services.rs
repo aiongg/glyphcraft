@@ -446,7 +446,7 @@ impl EngineServices {
             .instances
             .iter()
             .enumerate()
-            .filter(|(_, i)| i.kind.is_none() && i.exports)
+            .filter(|(_, i)| i.makes_static_font())
             .map(|(n, i)| (if i.name.is_empty() { format!("#{n}") } else { i.name.clone() }, Target::Instance(n)))
             .collect();
         if targets.is_empty()

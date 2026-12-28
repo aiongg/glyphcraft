@@ -702,7 +702,11 @@ fn export(s: &mut Session, v: &Value) -> Result<Value> {
         font: &font,
         data: data.clone(),
         include_texts: Default::default(),
-        build: if jobs.is_empty() { Build::Variable { settings: &picked, dest: &req.dest } } else { Build::Static { jobs: &jobs, req: &req } },
+        build: if jobs.is_empty() {
+            Build::Variable { settings: &picked, dest: &req.dest, flavours: &req.flavours, containers: &req.containers }
+        } else {
+            Build::Static { jobs: &jobs, req: &req }
+        },
         outside: s.export_outside(),
     };
     let subjects = [subject];
@@ -728,7 +732,7 @@ fn export(s: &mut Session, v: &Value) -> Result<Value> {
             font: &font,
             data: data.clone(),
             include_texts: Default::default(),
-            build: Build::Variable { settings: &picked, dest: &req.dest },
+            build: Build::Variable { settings: &picked, dest: &req.dest, flavours: &req.flavours, containers: &req.containers },
             outside: s.export_outside(),
         }];
         compile_select::build_variable(&linked, &settings, &flavours, &req, &build, &mut sink, &mut report, &mut variable, &mut Vec::new())

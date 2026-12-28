@@ -249,7 +249,7 @@ pub(super) fn jobs(p: &Params<'_>, font: &mut Font, ds: &Designspace, clamp: boo
         (0..font.instances.len()).filter(|&i| font.instances.get(i).is_some_and(is_static)).collect()
     } else {
         let exporting: Vec<usize> =
-            (0..font.instances.len()).filter(|&i| font.instances.get(i).is_some_and(|inst| is_static(inst) && inst.exports)).collect();
+            (0..font.instances.len()).filter(|&i| font.instances.get(i).is_some_and(glyphcraft_model::Instance::makes_static_font)).collect();
         let (kept, notes) = glyphcraft_interp::instance::without_out_of_bounds(font, exporting);
         if kept.is_empty() && !notes.is_empty() {
             return Err(p.bad(format!(
@@ -1098,6 +1098,8 @@ fn compile_fonts(
     for (i, inst) in instances.iter_mut().enumerate() {
         if inst.kind.is_none() {
             inst.exports = jobs.iter().any(|j| j.index == i);
+            // An instance chosen here is built, also one that is for the variable fonts only.
+            inst.set_allowed(glyphcraft_model::EXPORT_AS_STATIC, true);
         }
     }
     if let Some(on) = autohint {
