@@ -27,7 +27,6 @@ pub struct Sets {
     known: Rc<RefCell<Known>>,
 }
 
-#[derive(Default)]
 struct Known {
     list: PickList,
     problem: Option<String>,
@@ -114,12 +113,23 @@ fn entries(answer: &Value, new_font: bool) -> Vec<Entry> {
     list(answer, "entries").map(entry).collect()
 }
 
+impl Default for Known {
+    /// The search and the tabs are there before the engine has answered.
+    fn default() -> Known {
+        Known { list: picking(Vec::new()), problem: None, now: None, lacks: None }
+    }
+}
+
+fn picking(entries: Vec<Entry>) -> PickList {
+    PickList::new(entries).searched().tabs(TABS).most(MAX_ENTRIES)
+}
+
 impl Known {
     fn read(session: &mut Session, new_font: bool) -> Result<Known, String> {
         let params = if new_font { json!({ "newFont": true }) } else { json!({}) };
         let answer = session.query("fontView.listGlyphSets", &params).map_err(|e| plain(&e))?;
         let last = list(&answer, "last").filter_map(Value::as_str).map(str::to_owned);
-        let list = PickList::new(entries(&answer, new_font)).searched().tabs(TABS).most(MAX_ENTRIES).ticking(last);
+        let list = picking(entries(&answer, new_font)).ticking(last);
         Ok(Known { list, ..Known::default() })
     }
 }
@@ -148,7 +158,9 @@ impl Sets {
         if !std::mem::replace(&mut self.asked, true) {
             cx.work(move |session, _, _| {
                 let read = Known::read(session, new_font).unwrap_or_else(|problem| Known { problem: Some(problem), ..Known::default() });
-                *known.borrow_mut() = read;
+                let mut known = known.borrow_mut();
+                let before = std::mem::take(&mut known.list);
+                *known = Known { list: read.list.after(before), ..read };
                 None
             });
             ui.ctx().request_repaint();
