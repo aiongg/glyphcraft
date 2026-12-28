@@ -5,7 +5,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ops::{Deref, DerefMut};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use glyphcraft_geom::{BezPath, Point};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -814,6 +814,9 @@ pub struct GlyphTable {
     order: Arc<Vec<Arc<Glyph>>>,
     /// Name → position of the first glyph with that name.
     index: Arc<HashMap<String, usize>>,
+    /// Code point and position of each glyph with it, sorted. Only there after [`GlyphTable::index_codes`]; every change
+    /// drops it.
+    codes: OnceLock<Arc<Vec<(u32, usize)>>>,
 }
 
 impl PartialEq for GlyphTable {
@@ -831,12 +834,13 @@ impl Deref for GlyphTable {
 
 impl GlyphTable {
     pub fn from_glyphs(glyphs: Vec<Arc<Glyph>>) -> Self {
-        let mut t = Self { order: Arc::new(glyphs), index: Arc::default() };
+        let mut t = Self { order: Arc::new(glyphs), index: Arc::default(), codes: OnceLock::new() };
         t.reindex();
         t
     }
 
     fn reindex(&mut self) {
+        self.codes.take();
         let mut index = HashMap::with_capacity(self.order.len());
         for (i, g) in self.order.iter().enumerate() {
             index.entry(g.name.clone()).or_insert(i);
@@ -858,7 +862,29 @@ impl GlyphTable {
         self.position(name).and_then(|i| self.order.get(i))
     }
 
+    /// Makes [`GlyphTable::find_by_code`] fast until the next change. For code that asks it for many characters without
+    /// changing the font: building the index takes longer than one search.
+    pub fn index_codes(&self) {
+        self.codes.get_or_init(|| {
+            let mut codes: Vec<(u32, usize)> =
+                self.order.iter().enumerate().flat_map(|(i, g)| g.unicodes.iter().map(move |code| (*code, i))).collect();
+            codes.sort_unstable();
+            Arc::new(codes)
+        });
+    }
+
+    /// The first glyph with the code point `code` for which `fits` is true.
+    pub fn find_by_code(&self, code: u32, mut fits: impl FnMut(&Glyph) -> bool) -> Option<&Arc<Glyph>> {
+        let Some(codes) = self.codes.get() else {
+            return self.order.iter().find(|g| g.unicodes.contains(&code) && fits(g));
+        };
+        let from = codes.partition_point(|(own, _)| *own < code);
+        let with_code = codes.iter().skip(from).take_while(|(own, _)| *own == code);
+        with_code.filter_map(|(_, i)| self.order.get(*i)).find(|g| fits(g))
+    }
+
     pub fn push(&mut self, glyph: Glyph) {
+        self.codes.take();
         let i = self.order.len();
         let name = glyph.name.clone();
         Arc::make_mut(&mut self.order).push(Arc::new(glyph));
@@ -893,6 +919,7 @@ impl GlyphTable {
     /// The glyph at `i` for editing; only it is copied if a snapshot still shares it. A rename
     /// through the returned guard updates the index when the guard is dropped.
     pub fn get_mut_at(&mut self, i: usize) -> Option<GlyphMut<'_>> {
+        self.codes.take();
         let order = Arc::make_mut(&mut self.order);
         let slot = order.get_mut(i)?;
         let before = slot.name.clone();
@@ -906,6 +933,7 @@ impl GlyphTable {
 
     /// Puts `glyph` at `i`, in the place of one with the same name.
     pub(crate) fn share_at(&mut self, i: usize, glyph: Arc<Glyph>) {
+        self.codes.take();
         if let Some(slot) = Arc::make_mut(&mut self.order).get_mut(i) {
             debug_assert_eq!(slot.name, glyph.name);
             *slot = glyph;

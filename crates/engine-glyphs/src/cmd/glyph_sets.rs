@@ -29,7 +29,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Describe Glyph Sets",
             [],
             None,
-            "{entries: [id] (as fontView.listGlyphSets gives them, at most 256), characters?: bool (default true)} what these entries need together, each glyph once: the characters in the order of the entries (`character` is empty for a glyph that stands for none), and how many the font has. Of the missing ones, `composed` are built from components when they are added and `empty` come in empty, to be drawn. `parts` counts the further glyphs that are added because others are built of them, such as accents. `room`: how many more glyphs the font can take. characters: false leaves the list out → {needs, has, missing, composed, empty, parts, room, characters?: [{character, name, there: bool}]}",
+            "{entries: [id] (as fontView.listGlyphSets gives them, at most 256), characters?: bool (default true)} what these entries need together, each glyph once: the characters in the order of the entries (`character` is empty for a glyph that stands for none), and how many the font has. Of the missing ones, `composed` are built from components when they are added and `empty` come in empty, to be drawn. `parts` counts the further glyphs that are added because others are built of them, such as accents. `room`: how many more glyphs the font can take; the sets fit when `missing` and `parts` together are at most that. characters: false leaves the list out → {needs, has, missing, composed, empty, parts, room, characters?: [{character, name, there: bool}]}",
             has_doc,
             describe
         ),
@@ -161,9 +161,10 @@ fn add(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let data = s.glyph_data()?;
     let font = s.font()?;
-    if font.glyphs.len().saturating_add(missing.len()) > MAX_GLYPHS {
-        let (has, more) = (font.glyphs.len(), missing.len());
-        return Err(p.bad(format!("the font has {has} glyphs and {more} are missing; a font holds at most {MAX_GLYPHS}")));
+    let names: Vec<&str> = missing.iter().map(|expected| expected.name.as_str()).collect();
+    let (has, more) = (font.glyphs.len(), names.len().saturating_add(forecast(font, &data, &names).parts.len()));
+    if has.saturating_add(more) > MAX_GLYPHS {
+        return Err(p.bad(format!("the font has {has} glyphs and {more} would be added; a font holds at most {MAX_GLYPHS}")));
     }
     let mut listing = Listing::read(s)?;
     let listed = listing.show(&p, ids)?;

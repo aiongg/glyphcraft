@@ -107,7 +107,7 @@ pub fn twin_of(font: &Font, data: &GlyphData, name: &str) -> Option<String> {
     let drawn = |g: &Glyph| g.layers.iter().any(|l| l.is_master_layer() && !l.shapes.is_empty());
     let begun = font.glyph(name).is_some_and(|g| drawn(g));
     twins.chars().enumerate().filter(|(i, _)| *i < at || (*i > at && !begun)).find_map(|(_, c)| {
-        let glyph = font.glyphs.iter().find(|g| g.unicodes.contains(&u32::from(c)))?;
+        let glyph = font.glyphs.find_by_code(u32::from(c), |_| true)?;
         let twin = suffixed(&glyph.name, suffix);
         let fits = font.glyph(&twin).is_some_and(|g| drawn(g)) && path_to(font, &twin, name).is_none();
         fits.then_some(twin)
@@ -379,7 +379,7 @@ fn names_in(font: &Font, data: &GlyphData, name: &str, composite: &str) -> Vec<S
     let own = code.and_then(|code| {
         let stands = |g: &Glyph| g.unicodes.contains(&code) && g.name != composite && (!mark || is_mark(font, data, &g.name));
         let named = names.iter().find(|n| font.glyph(n).is_some_and(|g| stands(g))).cloned();
-        named.or_else(|| font.glyphs.iter().find(|g| stands(g)).map(|g| g.name.clone()))
+        named.or_else(|| font.glyphs.find_by_code(code, stands).map(|g| g.name.clone()))
     });
     let mut out: Vec<String> = own.into_iter().chain(names).map(|n| suffixed(&n, suffix)).collect();
     // A name the database splits otherwise than the font means it.
