@@ -23,6 +23,8 @@ pub const SEVERAL_SHORT: &str = "Multiple";
 
 /// The height of one more line in a field of several.
 const LINE: f32 = 17.0;
+/// The most letters of a field that has no limit of its own.
+const MOST: usize = 65_535;
 
 /// A wish for the cursor. It is granted once a field has it; until then the field asks again in each frame, because a window
 /// that has just opened doesn't have the keys yet.
@@ -125,7 +127,7 @@ impl<'a> Line<'a> {
 
     /// Several lines.
     pub fn lines(self, lines: usize) -> Self {
-        Line { lines: lines.max(1), most: 65_535, ..self }
+        Line { lines: lines.max(1), most: MOST, ..self }
     }
 
     /// The most letters it takes.
@@ -250,12 +252,21 @@ pub(crate) fn grant(ui: &Ui, cursor: &Cursor, response: &egui::Response) {
 /// A field whose words are read while they are typed, such as what a dialog shows results for. It has the magnifier of a
 /// search, and `gray` stands in it while it is empty. Unlike a search field it leaves Esc to its dialog.
 pub fn finding(ui: &mut Ui, name: &str, words: &mut String, gray: &str, cursor: &Cursor, width: f32) {
-    let field = live(name, words, gray, 65_535).leading(IconSpec::svg(icons::id("search")));
+    let field = live(name, words, gray, MOST).leading(IconSpec::svg(icons::id("search")));
     let out = room(ui, width, size::CONTROL, |ui| field.show(ui));
     grant(ui, cursor, &out.response);
 }
 
-/// The same without the magnifier and for at most `most` letters. The cursor goes into it if there is a wish for it.
+/// A search through a list, with the magnifier and a × while something is typed. Esc empties it first; when it is empty, Esc is
+/// the dialog's.
+pub fn searching(ui: &mut Ui, name: &str, words: &mut String, gray: &str, cursor: &Cursor, width: f32) {
+    let field = TextField::search(name.to_owned(), Bind::bound(words)).sizing(Sizing::FillWidth).limit(MOST);
+    let field = field.placeholder(gray.to_owned()).id_salt(name.to_owned());
+    let out = room(ui, width, size::CONTROL, |ui| field.show(ui));
+    grant(ui, cursor, &out.response);
+}
+
+/// The same as [`finding`] without the magnifier and for at most `most` letters. The cursor goes into it if there is a wish for it.
 pub fn typing(ui: &mut Ui, name: &str, words: &mut String, gray: &str, most: usize, cursor: Option<&Cursor>, width: f32) {
     let field = live(name, words, gray, most);
     let out = room(ui, width, size::CONTROL, |ui| field.show(ui));

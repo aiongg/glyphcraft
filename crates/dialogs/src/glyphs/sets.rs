@@ -98,7 +98,7 @@ fn entries(answer: &Value, new_font: bool) -> Vec<Entry> {
                     many => format!("{many} languages"),
                 };
                 find = format!("{find}\n{}", glyphcraft_kit::engine::language_list::folded(&note));
-                (2, note)
+                (2, if note == name { String::new() } else { note })
             }
             _ => (3, if name.starts_with(&group) { String::new() } else { group.clone() }),
         };

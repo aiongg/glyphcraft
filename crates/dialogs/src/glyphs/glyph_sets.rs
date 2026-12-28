@@ -3,7 +3,7 @@
 
 use glyphcraft_kit::controls::check;
 use glyphcraft_kit::cx::plain;
-use glyphcraft_kit::{Cx, Part, Room, Ui, json};
+use glyphcraft_kit::{Cx, Part, Room, Ui, gap, json};
 use glyphcraft_widgets::asked::settings_changed;
 use glyphcraft_widgets::blocks::GlyphState;
 
@@ -26,8 +26,10 @@ impl Part for GlyphSets {
             self.missing = on;
         }
         let lacks = self.sets.lacks();
-        GlyphState::FromComponents.count(ui, lacks.composed);
-        GlyphState::Empty.count(ui, lacks.empty);
+        for (state, glyphs) in [(GlyphState::FromComponents, lacks.composed), (GlyphState::Empty, lacks.empty)] {
+            ui.add_space(gap::XS);
+            state.count(ui, glyphs);
+        }
     }
 
     fn room(&self) -> Room {
