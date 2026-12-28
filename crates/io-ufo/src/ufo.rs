@@ -3509,17 +3509,19 @@ fn layer_plan<'a>(font: &'a Font, target: &Target<'a>) -> Plan<'a> {
 }
 
 /// Adds a glyph's part to the UFO layer `name`, or, when the glyph already has one there, to the
-/// next free `<name> #<n>` (`dedupe`) or nowhere. The name it went to.
+/// next free `<name> #<n>` (`dedupe`) or nowhere. With `dedupe`, `public.default` counts as taken. The name it went to.
 fn plan_add<'a>(plan: &mut Plan<'a>, name: String, g: &'a Glyph, part: Part<'a>, dedupe: bool) -> Option<String> {
     let has = |plan: &Plan<'a>, n: &str| plan.iter().any(|(p, items)| p == n && items.iter().any(|(h, _)| std::ptr::eq(*h, g)));
     let mut name = name;
-    if has(plan, &name) {
+    // A reader leaves out a layer that has the default layer's name and isn't it.
+    let reserved = dedupe && name == DEFAULT_LAYER;
+    if reserved || has(plan, &name) {
         if !dedupe {
             return None;
         }
         let base = name.clone();
         let mut n = 1;
-        while plan.iter().any(|(p, _)| *p == name) {
+        while name == DEFAULT_LAYER || plan.iter().any(|(p, _)| *p == name) {
             name = format!("{base} #{n}");
             n += 1;
         }

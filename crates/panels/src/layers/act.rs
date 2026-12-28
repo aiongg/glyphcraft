@@ -174,15 +174,22 @@ pub(super) fn click(panel: &mut Layers, cx: &Cx<'_>, here: &Here<'_>, line: &Lin
 
 // ── The eye and the lock ────────────────────────────────────────────────────────────────────────
 
+/// Whether the letter `layer` is the one behind which the open background lies: it is seen as long as that is open.
+fn before_open(here: &Here<'_>, layer: &str) -> bool {
+    layer == here.master && here.layer(here.open).is_some_and(Layer::is_background_layer)
+}
+
 /// Whether a drawing is seen on the canvas: the one that is worked on, or behind it.
 fn layer_seen(cx: &Cx<'_>, here: &Here<'_>, layer: &Layer) -> bool {
-    layer.id == here.open || if layer.is_master_layer() { cx.desk.compared.contains(&layer.id) } else { layer.info.visible }
+    layer.id == here.open
+        || before_open(here, &layer.id)
+        || if layer.is_master_layer() { cx.desk.compared.contains(&layer.id) } else { layer.info.visible }
 }
 
 fn place_seen(cx: &Cx<'_>, here: &Here<'_>, place: &Place) -> bool {
     let current = place.layer == here.open;
     if place.background {
-        current && (here.background || cx.is_on(BACKGROUND))
+        (current && here.background) || ((current || before_open(here, &place.layer)) && cx.is_on(BACKGROUND))
     } else {
         here.layer(&place.layer).is_some_and(|layer| layer_seen(cx, here, layer))
     }
@@ -225,8 +232,13 @@ pub(super) fn column(cx: &Cx<'_>, here: &Here<'_>, line: &Line<'_>, lock: bool) 
             let place = line.place().filter(|place| !place.background && place_seen(cx, here, place));
             place.map(|_| !cx.desk.hidden.contains(&shape.id()))
         }
-        What::Master(_, Some(layer)) | What::Drawing(layer, _) => (layer.id != here.open).then(|| layer_seen(cx, here, layer)),
-        What::Background(layer) => (layer.id == here.open && !here.background).then(|| cx.is_on(BACKGROUND)),
+        What::Master(_, Some(layer)) | What::Drawing(layer, _) => {
+            (layer.id != here.open && !before_open(here, &layer.id)).then(|| layer_seen(cx, here, layer))
+        }
+        What::Background(layer) => {
+            let behind = (layer.id == here.open && !here.background) || before_open(here, &layer.id);
+            behind.then(|| cx.is_on(BACKGROUND))
+        }
         What::Anchors => (line.place() == Some(here.place())).then(|| cx.is_on(ANCHORS)),
         _ => None,
     }
