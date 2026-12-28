@@ -162,7 +162,8 @@ The blocks are in `crates/widgets/src/blocks`. Look here before drawing somethin
 default leaves the other dialogs as they are:
 
 - `Tabs`: segments side by side, across the width or `fitted` to their words, or with `icons` or `letters` of the font in place of
-  words; those that are `off` are gray. ← and → go through them.
+  words; those that are `off` are gray. ← and → go through them. With `or_menu` a menu takes
+  their place where they don't fit.
 - `PickList`: rows to tick, or to take `one`; `searched`, with `tabs`, headings and a count at the end (`71/77`, ✓). A `Fill` puts
   something `beside` the list, or a `picture` in the place of the names. `head` is the name above what stands beside it.
 - `GlyphStrip`: letters side by side, black in the font, gray missing. `show` has small ones that scroll in the room there is,
@@ -176,7 +177,8 @@ default leaves the other dialogs as they are:
   the old one before it. With `ticks` ↑ ↓ and Space go through them, and ⌥ ticks all or none; a side that is `gone` is red and
   crossed out, `same_as` names a group with the same value, `note` stands before the value. `unnamed`, and `bare` for a question.
 - `TextPreview`: letters of the font in a line, before in pale blue and after in black.
-- `CellGrid`: letters in cells to click, each in or left out, under a heading for each `GlyphState`. It keeps what is left out.
+- `CellGrid`: letters in cells to click, each in or left out, under a heading for each `GlyphState`. It keeps what is left out. `drawn` shows the
+  font's own drawings, `fitted` makes it only as high as its lines.
 - `Changes`: old and new names side by side, with the reason in red where one can't be.
 - `BuiltFrom`: a letter as it is drawn, an arrow, and the parts it is built from, each in a box.
 - `GlyphState`: a letter in a box for *From components*, a dashed box for *Empty*, ✓ for *In the font*, a plus for *Add to
@@ -189,6 +191,12 @@ default leaves the other dialogs as they are:
   ↑ ↓ go through them, Return takes one.
 - `dial`: the small dial of an angle. `ringed`: a red ring around a field that lacks its value. `line`: a line between groups.
 - `headline`: the name of what a dialog is about, and how much of it there is at the end of the line, or ✓.
+- `axis_line`: an axis as a line with its numbers at both ends and a dot for each instance or master.
+- `AxisMap`: the numbers inside a font against those users see, as a line in a graph with points to add, drag and remove, by keyboard
+  too. `MapRows`: the same points as pairs of numbers. Both share a `MapHand`, the point in hand.
+- `NameGrid`: names side by side on paper, in so many `columns` when they fit; those already there are gray, with ✓.
+- `ValueTable`: numbers in rows and columns, one that changes as old → new; under them what is `gone`, crossed out.
+- `CodeText`: lines of code to read, six and then it scrolls, with `remarks` under the pointer.
 
 Beside the blocks: `fields::names_page` is a text of glyph names with some of them red, `choose::radios_signed` and
 `choose::symbol` put a picture after the words of a choice, and `rules::Rules::matching` has *Match All, Any or None* first and a

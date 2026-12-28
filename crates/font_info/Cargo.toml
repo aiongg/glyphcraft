@@ -17,6 +17,7 @@ glyphcraft-compile.workspace = true
 glyphcraft-craft-ext.workspace = true
 glyphcraft-interp.workspace = true
 glyphcraft-pathops.workspace = true
+glyphcraft-spacing.workspace = true
 glyphcraft-widgets.workspace = true
 craft = { workspace = true, features = ["ui"] }
 serde_json.workspace = true
