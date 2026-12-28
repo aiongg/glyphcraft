@@ -58,7 +58,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Suggest Name Building Blocks",
             [],
             None,
-            "{counts?: {tag: 1 to 100} (default: 3 on each axis; an axis left out of counts gets none)} building blocks at places spread evenly between the masters, with the usual names of the weights, widths, italics and optical sizes there; where two would get one name, the number stands behind it. Give the answer's axes to font.nameParticles.set → {axes: {tag: [{name, place, elidable?}]}}",
+            "{counts?: {tag: 1 to 100} (default: 3 on each axis; an axis left out of counts gets none), atMasters?: bool = false (one at each place a master has, in place of counts; where no usual name is known it is an elidable Regular)} building blocks at places spread evenly between the masters, with the usual names of the weights, widths, italics and optical sizes there; where two would get one name, the number stands behind it. Give the answer's axes to font.nameParticles.set → {axes: {tag: [{name, place, elidable?}]}}",
             has_doc,
             suggest
         ),
@@ -182,6 +182,7 @@ fn particle(p: &Params, v: &Value, tag: &str, i: usize) -> Result<Particle> {
 fn suggest(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("font.nameParticles.suggest", v)?;
     let font = s.font()?;
+    let at_masters = p.bool_or("atMasters", false)?;
     let mut counts: Vec<(usize, usize)> = Vec::new();
     match p.opt_object("counts")? {
         None => counts.extend((0..font.axes.len()).map(|i| (i, DEFAULT_COUNT))),
@@ -196,7 +197,7 @@ fn suggest(s: &mut Session, v: &Value) -> Result<Value> {
     let mut out = Map::new();
     for (i, count) in counts {
         let Some(axis) = font.axes.get(i) else { continue };
-        let list: Vec<Value> = suggested(font, i, axis, count)
+        let list: Vec<Value> = suggested(font, i, axis, at_masters.then(|| master_places(font, i)), count)
             .into_iter()
             .map(|p| match p.elidable {
                 Some(on) => json!({ "name": p.name, "place": p.place, "elidable": on }),
@@ -208,22 +209,40 @@ fn suggest(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(json!({ "axes": out }))
 }
 
-/// `count` building blocks between the outermost masters on axis `i`, `axis`; one where the masters are at one place.
-fn suggested(font: &Font, i: usize, axis: &Axis, count: usize) -> Vec<Particle> {
+/// The places the masters have on axis `i`, each once, from the low end.
+fn master_places(font: &Font, i: usize) -> Vec<f64> {
+    let mut places: Vec<f64> = font.masters.iter().map(|m| m.location.design(&font.axes, i)).filter(|place| place.is_finite()).collect();
+    places.sort_by(f64::total_cmp);
+    places.dedup_by(|a, b| (*a - *b).abs() <= SAME_PLACE);
+    places.truncate(MAX_PARTICLES);
+    places
+}
+
+/// Building blocks on axis `i`, `axis`: at `places`, or `count` of them between the outermost masters, one where the
+/// masters are at one place.
+fn suggested(font: &Font, i: usize, axis: &Axis, places: Option<Vec<f64>>, count: usize) -> Vec<Particle> {
     let (low, high) = drawn_span(font, i).unwrap_or((0.0, 0.0));
     let map = mapping(font, i);
     let home = origin(font).map(|m| m.location.design(&font.axes, i));
-    let steps = if high - low > SAME_PLACE { count } else { 1 };
+    let steps = match &places {
+        Some(places) => places.len(),
+        None if high - low > SAME_PLACE => count,
+        None => 1,
+    };
     let mut out: Vec<Particle> = Vec::with_capacity(steps);
     let mut used: HashMap<String, usize> = HashMap::new();
     for k in 0..steps {
         let part = if steps > 1 { k as f64 / (steps - 1) as f64 } else { 0.0 };
         // Whole units, but for an axis too short for them.
         let exact = low + (high - low) * part;
-        let place = if high - low >= steps as f64 { exact.round().clamp(low, high) } else { (exact * 1000.0).round() / 1000.0 };
+        let spread = if high - low >= steps as f64 { exact.round().clamp(low, high) } else { (exact * 1000.0).round() / 1000.0 };
+        let place = places.as_ref().and_then(|places| places.get(k)).copied().unwrap_or(spread);
         let user = map.to_user(place);
         let at_home = home.is_some_and(|home| (home - place).abs() <= SAME_PLACE);
-        let (name, elidable) = usual_name(axis, user, at_home);
+        let (mut name, mut elidable) = usual_name(axis, user, at_home);
+        if places.is_some() && !matches!(axis.tag.as_str(), "wght" | "wdth" | "ital" | "slnt" | "opsz") {
+            (name, elidable) = (PLAIN.to_string(), Some(true));
+        }
         *used.entry(name.clone()).or_default() += 1;
         out.push(Particle { name, place, elidable, names: Vec::new() });
     }
