@@ -19,6 +19,10 @@ pub struct Repaired {
     pub drawing: Option<(Arc<BezPath>, f64)>,
     pub before: MarkedDrawing,
     pub after: MarkedDrawing,
+    /// The repair changes no outline: `before` and `after` show nothing new.
+    pub same_outline: bool,
+    /// What it changes then, where that is a code, a name or a width: the value now and the one to come.
+    pub values: Vec<(String, String)>,
 }
 
 /// The glyphs `names` before and after `audit.fix` with `asked`. `report` marks where the problems are.
@@ -31,11 +35,19 @@ pub fn repaired(session: &Session, asked: &Value, names: &[String], report: Opti
 
 fn one(font: &Font, then: &Font, name: &str, report: Option<&Value>, drawn: bool) -> Repaired {
     let mut made = Repaired { name: name.to_owned(), ..Repaired::default() };
-    let (Some(before), Some(after)) = (font.glyph(name).filter(|_| drawn), then.glyph(name)) else { return made };
+    let Some(before) = font.glyph(name).filter(|_| drawn) else { return made };
+    // A renamed glyph keeps its place and its layers.
+    let renamed = || {
+        let there = font.glyphs.position(name).and_then(|at| then.glyphs.iter().nth(at))?;
+        (font.glyph(&there.name).is_none() && there.layers == before.layers).then_some(there)
+    };
+    let Some(after) = then.glyph(name).or_else(renamed) else { return made };
     let masters = || before.layers.iter().filter(|layer| layer.is_master_layer());
     // The first master in which the drawing changes, else the first.
     let changed = |layer: &&Layer| after.layer(&layer.id).is_some_and(|then| then.shapes != layer.shapes);
-    let Some(layer) = masters().find(changed).or_else(|| masters().next()) else { return made };
+    let redrawn = masters().find(changed);
+    made.same_outline = redrawn.is_none();
+    let Some(layer) = redrawn.or_else(|| masters().next()) else { return made };
     let new = after.layer(&layer.id).unwrap_or(layer);
     let (path, nodes) = drawing(font, layer);
     let (then_path, then_nodes) = drawing(then, new);
@@ -47,6 +59,15 @@ fn one(font: &Font, then: &Font, name: &str, report: Option<&Value>, drawn: bool
     made.drawing = Some((Arc::clone(&path), layer.width));
     made.before = MarkedDrawing { path, marks: gone };
     made.after = MarkedDrawing { path: Arc::new(then_path), marks: come };
+    if made.same_outline {
+        let codes = |codes: &[u32]| match codes {
+            [] => "–".to_owned(),
+            codes => codes.iter().map(|code| format!("U+{code:04X}")).collect::<Vec<_>>().join(" "),
+        };
+        let mut both = vec![(name.to_owned(), after.name.clone()), (codes(&before.unicodes), codes(&after.unicodes))];
+        both.push((layer.width.to_string(), new.width.to_string()));
+        made.values = both.into_iter().filter(|(now, then)| now != then).collect();
+    }
     made
 }
 

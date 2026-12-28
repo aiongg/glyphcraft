@@ -4,6 +4,7 @@ use std::collections::{BTreeSet, HashSet};
 
 use egui::{Layout, ScrollArea, Sense, Ui, vec2};
 use glyphcraft_kit::controls::icon_button;
+use glyphcraft_kit::engine::fontinfo::editor::NAMED_WEIGHT_CLASSES;
 use glyphcraft_kit::engine::model::{Font, axes};
 use glyphcraft_kit::{Cx, Look, Part, Room, Value, gap, json, size};
 use glyphcraft_widgets::Asked;
@@ -88,7 +89,7 @@ impl NameParticles {
         let own = |tag: &str| axis_of(tag).and_then(|axis| axis.get("particles")).and_then(Value::as_array).filter(|list| !list.is_empty());
         let lacking = font.axes.iter().any(|axis| own(&axis.tag).is_none());
         let suggested = if lacking {
-            let Some(suggested) = self.suggested.get(ui, cx, "font.nameParticles.suggest", &json!({})) else { return };
+            let Some(suggested) = self.suggested.get(ui, cx, "font.nameParticles.suggest", &json!({"atMasters": true})) else { return };
             Some(suggested)
         } else {
             None
@@ -150,24 +151,40 @@ fn column(ui: &mut Ui, font: &Font, axis: usize, name: &str, places: &mut Vec<Pl
         });
     }
     if add {
-        let map = axes::mapping(font, axis);
-        let next = free_place(places.iter().filter_map(Place::number).collect(), font, axis).map(|place| map.to_user(place));
-        places.push(Place { number: next.map(shown).unwrap_or_default(), ..Place::default() });
+        let next = free_place(places.iter().filter_map(Place::number).collect(), font, axis);
+        let tag = font.axes.get(axis).map_or("", |axis| axis.tag.as_str());
+        let name = next.and_then(|place| known_name(tag, place)).unwrap_or_default();
+        places.push(Place { number: next.map(shown).unwrap_or_default(), name, ..Place::default() });
     }
 }
 
-/// A design coordinate for one more place: the middle of the widest gap between the places and the masters' ends.
-fn free_place(taken: Vec<f64>, font: &Font, axis: usize) -> Option<f64> {
+/// The usual name of a place, where the app knows one: a weight class, or a size in points.
+fn known_name(tag: &str, place: f64) -> Option<String> {
+    match tag {
+        "wght" => NAMED_WEIGHT_CLASSES.iter().find(|(class, _)| (f64::from(*class) - place).abs() < 0.5).map(|(_, name)| (*name).to_owned()),
+        "opsz" => Some(format!("{}pt", shown(place))),
+        _ => None,
+    }
+}
+
+/// One more place, as a whole number: a master's end that has none, else the middle of the widest gap, by ratio for the
+/// optical size and rounded to tens for the weight. `taken` and the answer are the numbers on the axis as it is typed.
+fn free_place(mut taken: Vec<f64>, font: &Font, axis: usize) -> Option<f64> {
     let map = axes::mapping(font, axis);
-    let mut taken: Vec<f64> = taken.into_iter().map(|seen| map.to_design(seen)).collect();
-    let masters: Vec<f64> = font.masters.iter().map(|master| master.location.design(&font.axes, axis)).filter(|place| place.is_finite()).collect();
+    let tag = font.axes.get(axis).map_or("", |axis| axis.tag.as_str());
+    let masters: Vec<f64> =
+        font.masters.iter().map(|master| map.to_user(master.location.design(&font.axes, axis))).filter(|place| place.is_finite()).collect();
     let ends = [masters.iter().copied().reduce(f64::min), masters.iter().copied().reduce(f64::max)];
     if let Some(end) = ends.into_iter().flatten().find(|end| !taken.iter().any(|there| (there - end).abs() < 0.5)) {
-        return Some(end);
+        return Some(end.round());
     }
     taken.sort_by(f64::total_cmp);
-    let widest = taken.windows(2).filter_map(|pair| Some((*pair.first()?, *pair.get(1)?))).max_by(|a, b| (a.1 - a.0).total_cmp(&(b.1 - b.0)));
-    widest.map(|(low, high)| ((low + high) / 2.0).round()).or_else(|| taken.last().map(|last| last + 100.0))
+    let by_ratio = tag == "opsz" && taken.first().is_some_and(|low| *low > 0.0);
+    let gap = |(low, high): (f64, f64)| if by_ratio { high / low } else { high - low };
+    let widest = taken.windows(2).filter_map(|pair| Some((*pair.first()?, *pair.get(1)?))).max_by(|a, b| gap(*a).total_cmp(&gap(*b)));
+    let step = if tag == "wght" { 10.0 } else { 1.0 };
+    let middle = |(low, high): (f64, f64)| if by_ratio { (low * high).sqrt() } else { (low + high) / 2.0 };
+    widest.map(|pair| (middle(pair) / step).round() * step).or_else(|| taken.last().map(|last| (last + 100.0).round()))
 }
 
 impl Part for NameParticles {
