@@ -1,4 +1,10 @@
 [alias]
+# The app, the command line tool and the engine's tests, always with the same packages named: cargo
+# chooses the features of shared libraries by the packages of a command, and with other features it
+# compiles every engine crate again.
+app = "build -p glyphcraft -p glyphcraft-cli --bin glyphcraft"
+cli = "build -p glyphcraft -p glyphcraft-cli --bin glyphcraft-cli"
+engine-test = "test -p glyphcraft -p glyphcraft-cli -p glyphcraft-engine --test engine"
 xtask = "run --quiet --package xtask --"
 features = "run --quiet --package glyphcraft-features-check --bin glyphcraft-features-check --"
 layers = "run --quiet --package glyphcraft-features-check --bin layers --"

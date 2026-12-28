@@ -6,7 +6,9 @@
 cargo check -p glyphcraft-engine-drawing          # while working: the crate you changed, nothing else
 cargo fmt --all                                  # before each commit
 cargo xtask ci                                   # the gate, once before a version (see below)
-cargo test -p glyphcraft-engine --test engine kerning_pairs::   # one module of the crate's integration tests
+cargo app                                        # builds the desktop app: target/debug/glyphcraft
+cargo cli                                        # builds the command line tool: target/debug/glyphcraft-cli
+cargo engine-test kerning_pairs::                # one module of the engine's integration tests
 cargo nextest run -p glyphcraft-engine kerning_pairs::          # the same with nextest (name filter; -E 'test(/regex/)' for more)
 cargo test --profile measure -p glyphcraft-oracle --features oracle --test kern -- --ignored   # speed measures and oracle runs
 cargo run -p glyphcraft                           # the desktop app (docs/ui.md), with a new font
@@ -68,6 +70,10 @@ tools and Visual Studio's have one.
 ## Fast builds
 
 - Check and build with `-p <crate>`. A command without `-p` takes every crate, and with them `crates/ui`, the largest one.
+- Build with `cargo app`, `cargo cli` and `cargo engine-test` (`.cargo/config.toml`). All three name the same
+  packages, so they share every compiled crate. `cargo build -p glyphcraft`, `cargo build -p glyphcraft-cli`
+  and `cargo test -p glyphcraft-engine` each compile about 50 of our crates for themselves.
+- The engine's integration tests are one crate of 125,000 lines. Run them once, when the work is done.
 - Keep your target directory between tasks. A new one costs minutes before the first check is done, and
   far more before the first app runs.
 - Clippy, the wasm build and the whole test suite are part of the gate, not of the daily work.
