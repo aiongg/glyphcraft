@@ -25,8 +25,8 @@
 //!   read. Macintosh English records turn Export Mac Name Table Entries on.
 //! - `OS/2`, `head`, `hhea`, `vhea` and `post` values become the parameters the export reads, the
 //!   vendor ID the `vendorID` property and the `head` created time the font's date. A value equal
-//!   to what the export computes from the opened metrics, units per em and code points is left
-//!   unset; a table that does not read (a truncated `OS/2`) gives no values.
+//!   to what the export computes from the opened metrics, units per em, advance widths and code
+//!   points is left unset; a table that does not read (a truncated `OS/2`) gives no values.
 //! - Style bits (`fsSelection`) other than the ones the style name and italic angle give become the
 //!   default master's Style Flags parameter ([`style_flags`]).
 //! - Limits: at most [`MAX_NAME_RECORDS`] records of the table are looked at and a value is cut at
@@ -39,10 +39,10 @@ use std::sync::Arc;
 use glyphcraft_model::param_names::STYLE_FLAGS;
 use glyphcraft_model::plist::{Array, Number, Str, Value};
 use glyphcraft_model::{DEFAULT_LANGUAGE, Extra, FontInfo, LANGUAGES, Localized, Param, Params, Property, PropertyValue, ranges};
-use skrifa::MetadataProvider;
 use skrifa::raw::tables::name::{Name, NameRecord};
 use skrifa::raw::{FontRef, TableProvider};
 use skrifa::string::LocalizedString;
+use skrifa::{GlyphId, MetadataProvider};
 
 /// Most name records looked at.
 pub const MAX_NAME_RECORDS: usize = 1_000;
@@ -527,6 +527,18 @@ fn head_date(seconds: i64) -> Option<String> {
     Some(format!("{y:04}-{m:02}-{d:02} {:02}:{:02}:{:02} +0000", t / 3_600, t % 3_600 / 60, t % 60))
 }
 
+/// Whether an export of the opened font finds by itself that it is monospaced ([`glyphcraft_spacing::monospace`]).
+fn monospaced(font: &FontRef) -> bool {
+    let (Ok(maxp), Ok(hmtx)) = (font.maxp(), font.hmtx()) else { return false };
+    let long = hmtx.h_metrics();
+    let Some(last) = long.last().map(|m| m.advance()) else { return false };
+    let advances: Vec<u16> = (0..usize::from(maxp.num_glyphs())).map(|i| long.get(i).map_or(last, |m| m.advance())).collect();
+    let chars = font.charmap().mappings().map(|(c, glyph)| (c, glyph.to_u32() as usize));
+    let classes = font.gdef().ok().and_then(|g| g.glyph_class_def()).and_then(Result::ok);
+    let is_mark = |glyph: usize| u32::try_from(glyph).is_ok_and(|g| classes.as_ref().is_some_and(|c| c.get(GlyphId::new(g)) == 3));
+    glyphcraft_spacing::monospace::monospaced(&advances, chars, is_mark) == Some(true)
+}
+
 /// The values of `OS/2`, `head`, `hhea`, `vhea` and `post` that the export would not give by itself,
 /// under the parameter names `glyphcraft_compile::info` reads. A value equal to the export's default
 /// is left unset, so a later edit of the metrics keeps moving it.
@@ -537,6 +549,8 @@ fn read_tables(font: &FontRef, basis: &Basis, info: &mut FontInfo) {
         set_int(params, m.param, m.value, round(export_default(m.param, basis, &earlier)));
         earlier.insert(m.param, m.value);
     }
+    let monospaced = monospaced(font);
+    let fixed_pitch = font.post().map_or(monospaced, |post| post.is_fixed_pitch() != 0);
     if let Ok(os2) = font.os2() {
         set_int(params, "weightClass", i64::from(os2.us_weight_class()), 400);
         set_int(params, "widthClass", i64::from(os2.us_width_class()), 5);
@@ -555,7 +569,9 @@ fn read_tables(font: &FontRef, basis: &Basis, info: &mut FontInfo) {
             params.set("Has WWS Names", int(1));
         }
         let panose = os2.panose_10();
-        if panose.iter().any(|b| *b != 0) {
+        // The export gives the digits of a monospaced font unless the font says that it is none.
+        let default = if monospaced && fixed_pitch { glyphcraft_spacing::monospace::PANOSE } else { [0; 10] };
+        if panose != default {
             params.set("panose", Value::Array(Array { items: panose.iter().map(|b| int(i64::from(*b))).collect(), ..Default::default() }));
         }
         let vendor = vendor_text(font);
@@ -575,9 +591,7 @@ fn read_tables(font: &FontRef, basis: &Basis, info: &mut FontInfo) {
             }
         }
     }
-    if font.post().is_ok_and(|post| post.is_fixed_pitch() != 0) {
-        params.set("postscriptIsFixedPitch", int(1));
-    }
+    set_int(params, "postscriptIsFixedPitch", i64::from(fixed_pitch), i64::from(monospaced));
     if let Ok(head) = font.head() {
         set_int(params, "openTypeHeadLowestRecPPEM", i64::from(head.lowest_rec_ppem()), 6);
         let flags = u32::from(head.flags().bits());

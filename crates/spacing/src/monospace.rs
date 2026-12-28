@@ -1,5 +1,6 @@
 //! Whether a font is monospaced, as its advance widths show it. The checks of the monospace flags and of the spaces, the repair and the
-//! export of a font that doesn't state them ask [`monospaced`].
+//! export of a font that doesn't state them ask [`monospaced`], and so does the opening of a compiled font, which states only what
+//! an export would not find by itself.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -10,6 +11,8 @@ pub const WIDTHS_FROM: usize = 27;
 const MOST: f64 = 0.8;
 /// The printable ASCII characters, the space included.
 const ASCII: std::ops::Range<u32> = 0x20..0x7F;
+/// The PANOSE digits of a monospaced font whose source has none: Latin text, monospaced proportion.
+pub const PANOSE: [u8; 10] = [2, 0, 0, 9, 0, 0, 0, 0, 0, 0];
 /// Characters that are narrow, and wide, in every font that isn't monospaced.
 const NARROW: [char; 4] = ['i', 'I', 'l', '.'];
 const WIDE: [char; 3] = ['m', 'M', 'W'];
