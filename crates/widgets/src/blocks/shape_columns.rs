@@ -72,8 +72,11 @@ impl ShapeColumns<'_> {
         let mut inner = ui.new_child(UiBuilder::new().max_rect(place).id_salt("shapes"));
         let mut area = ScrollArea::both().id_salt("shapes").auto_shrink(false).min_scrolled_height(0.0);
         area = area.max_height(cells);
+        let mut origin = place.min;
         let out = area.show(&mut inner, |ui| {
             let (all, _) = ui.allocate_exact_size(all, Sense::hover());
+            // Where the first cell lies, scrolled or not: the names and numbers follow it.
+            origin = all.min;
             let cell = |column: usize, row: usize| Rect::from_min_size(all.min + vec2(step.x * column as f32, step.y * row as f32), vec2(wide, high));
             if let Some((column, row)) = self.chosen.filter(|_| said.is_some()) {
                 ui.scroll_to_rect(cell(column, row), None);
@@ -140,7 +143,7 @@ impl ShapeColumns<'_> {
                 }
             }
         });
-        let offset = out.state.offset;
+        let offset = place.min - origin;
         let small = FontId::proportional(size::SMALL);
         let heads = ui
             .painter()

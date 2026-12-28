@@ -83,6 +83,21 @@ fn right_edge(l: &Layer) -> f64 {
     }
 }
 
+/// What Reorder Shapes runs: a new order in one master leaves the others as they are, and one Undo brings it back.
+#[test]
+fn a_new_shape_order_in_one_master_is_one_undo_step() {
+    let boxes = || vec![rect(0.0, 100.0), rect(200.0, 50.0), rect(400.0, 20.0)];
+    let mut s = session(&[("thin", 100.0), ("black", 900.0)], vec![layer("thin", "thin", boxes()), layer("black", "black", boxes())]);
+    let before = (e_layer(&s, "thin").shapes, e_layer(&s, "black").shapes);
+    let step = json!({"command": "glyph.setShapeOrder", "params": {"glyph": "e", "layer": "black", "order": [2, 0, 1]}});
+    run(&mut s, "command.batch", json!({"label": "Reorder Shapes", "steps": [step]}));
+    assert_eq!(e_layer(&s, "thin").shapes, before.0);
+    let [first, second, third] = [2, 0, 1].map(|i: usize| before.1[i].clone());
+    assert_eq!(e_layer(&s, "black").shapes, vec![first, second, third]);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!((e_layer(&s, "thin").shapes, e_layer(&s, "black").shapes), before);
+}
+
 #[test]
 fn layers_set_intermediate_and_clear_intermediate() {
     let mut s = two_masters();
