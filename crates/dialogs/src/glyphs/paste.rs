@@ -7,42 +7,34 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use egui::{Align, Align2, Event, FontId, Label, Layout, RichText, Sense, ViewportId, vec2};
-use glyphcraft_kit::controls::{ask_paste, check, fresh, words_in};
+use egui::{Event, ViewportId};
+use glyphcraft_kit::controls::{ask_paste, check, fresh};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::letters::Letters;
 use glyphcraft_kit::part::Room;
-use glyphcraft_kit::{Cx, Front, Look, Part, Ui, Value, gap, json, plain, size};
+use glyphcraft_kit::{Cx, Front, Part, Ui, Value, gap, json, plain};
 use glyphcraft_widgets::acting::{sentence, targets};
-use glyphcraft_widgets::choose::radios;
+use glyphcraft_widgets::blocks::{Drawn, GlyphStrip, Sign, Tabs, warning};
+use glyphcraft_widgets::choose::{radios_signed, symbol};
 use glyphcraft_widgets::{copied_glyphs, form};
 
-use super::{character, names, picture};
+use super::{names, sign};
 
 const COMMAND: &str = "edit.pasteSpecial";
 /// The clipboard has answered after so many frames, or it is empty.
 const FRAMES: u32 = 10;
 /// Where dialogs are no windows of their own, they stay in the font's window after so many frames.
 const MEASURED: u32 = 3;
-/// The height of one glyph of the list.
-const ROW: f32 = 30.0;
 
-/// What can be taken: the label and the engine's word for it. The first is all of them, and stands alone.
-const PARTS: [(&str, &str); 9] = [
-    ("Everything", "all"),
-    ("This Master", "activeLayer"),
-    ("Background", "background"),
-    ("Left", "lsb"),
-    ("Right", "rsb"),
-    ("Width", "width"),
-    ("Links", "metricsKeys"),
-    ("Glyph Properties", "properties"),
-    ("Kerning Groups", "kerningGroups"),
+/// The engine's words for what can be taken. The first is all of them, and stands alone.
+const PARTS: [&str; 9] = ["all", "activeLayer", "background", "lsb", "rsb", "width", "metricsKeys", "properties", "kerningGroups"];
+/// Those that are ticked one by one, in two columns: the place in [`PARTS`], the words and the picture.
+const TICKS: [[(usize, &str, &str); 4]; 2] = [
+    [(1, "This master", ""), (2, "Background", ""), (7, "Properties", ""), (8, "Groups", "")],
+    [(3, "Left", "side-left"), (4, "Right", "side-right"), (5, "Width", "arrows-across"), (6, "Links", "")],
 ];
 /// The most warnings that are shown.
 const WARNINGS: usize = 3;
-/// How many of them stand in a row.
-const COLUMNS: usize = 3;
 
 /// What is chosen.
 #[derive(Clone, Copy, PartialEq)]
@@ -62,20 +54,13 @@ struct Preview {
     /// The copy of the font with the glyphs pasted, for their pictures.
     copy: Option<Session>,
     letters: Letters,
-    rows: Vec<Row>,
+    /// Those that are left out first, then the changed and the new ones.
+    signs: Vec<Sign>,
     changed: usize,
     new: usize,
-    out: usize,
     /// What else the engine says, such as which masters have no partner.
     warnings: Vec<String>,
     problem: Option<String>,
-}
-
-struct Row {
-    name: String,
-    character: Option<char>,
-    note: String,
-    wrong: bool,
 }
 
 pub struct Paste {
@@ -113,40 +98,24 @@ impl Preview {
         let (changed, mut new) = (names(&answer, "glyphs"), names(&answer, "added"));
         // Those the pasted ones are built with come along.
         new.extend(names(&answer, "baseGlyphs"));
-        let row = |name: &String, note: &str| Row { name: name.clone(), character: character(font, name), note: note.to_owned(), wrong: false };
-        let mut rows: Vec<Row> = changed.iter().map(|name| row(name, "")).chain(new.iter().map(|name| row(name, "new"))).collect();
-        let places: HashMap<String, usize> = rows.iter().enumerate().map(|(at, row)| (row.name.clone(), at)).collect();
-        let mut out = 0;
+        // A new one is gray: the font doesn't have it yet.
+        let mut signs: Vec<Sign> = changed.iter().map(|name| sign(font, name, String::new())).collect();
+        signs.extend(new.iter().map(|name| Sign { there: false, ..sign(font, name, "New".to_owned()) }));
+        let places: HashMap<String, usize> = signs.iter().enumerate().map(|(at, sign)| (sign.name.clone(), at)).collect();
         for skipped in answer.get("skipped").and_then(Value::as_array).into_iter().flatten() {
             let said = |key: &str| skipped.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
             let (name, note) = (said("glyph"), said("reason"));
             // One that is pasted can lack a part of it.
-            if let Some(row) = places.get(&name).and_then(|at| rows.get_mut(*at)) {
-                (row.note, row.wrong) = (note, true);
+            if let Some(one) = places.get(&name).and_then(|at| signs.get_mut(*at)) {
+                (one.note, one.bad) = (note, true);
             } else {
-                out += 1;
-                rows.push(Row { character: character(font, &name), name, note, wrong: true });
+                signs.push(Sign { bad: true, there: false, ..sign(font, &name, note) });
             }
         }
-        rows.sort_by_key(|row| !row.wrong);
+        signs.sort_by_key(|sign| !sign.bad);
         let mut warnings: Vec<String> = copied_glyphs::scaled(&answer).into_iter().collect();
         warnings.extend(names(&answer, "warnings").iter().take(WARNINGS).map(|said| sentence(said)));
-        Preview { rows, warnings, changed: changed.len(), new: new.len(), out, copy: Some(copy), ..Preview::default() }
-    }
-
-    fn count(&self) -> String {
-        let mut said = match self.changed {
-            0 if self.new > 0 => Vec::new(),
-            1 => vec!["1 glyph changes".to_owned()],
-            count => vec![format!("{count} glyphs change")],
-        };
-        if self.new > 0 {
-            said.push(format!("{} new", self.new));
-        }
-        if self.out > 0 {
-            said.push(format!("{} left out", self.out));
-        }
-        said.join(", ")
+        Preview { signs, warnings, changed: changed.len(), new: new.len(), copy: Some(copy), ..Preview::default() }
     }
 }
 
@@ -181,7 +150,7 @@ impl Paste {
         let Some(copied) = &self.copied else { return Err("") };
         let Wish { selected, parts, components } = self.wish;
         if selected && targets.is_empty() {
-            return Err("No glyph is selected");
+            return Err("No glyph selected");
         }
         let mode = match (components, selected) {
             (true, _) => "asComponents",
@@ -199,9 +168,9 @@ impl Paste {
         if components {
             map.insert("allMasters".to_owned(), json!(true));
         } else {
-            let parts: Vec<&str> = PARTS.iter().zip(parts).filter(|(_, on)| *on).map(|((_, part), _)| *part).collect();
+            let parts: Vec<&str> = PARTS.iter().zip(parts).filter(|(_, on)| *on).map(|(part, _)| *part).collect();
             if parts.is_empty() {
-                return Err("Choose what to take");
+                return Err("");
             }
             map.insert("parts".to_owned(), json!(parts));
         }
@@ -229,90 +198,105 @@ impl Paste {
         ui.ctx().request_repaint();
     }
 
-    /// A row of ticks in columns.
-    fn ticks(&mut self, ui: &mut Ui, from: usize) {
-        let width = (ui.available_width() / COLUMNS as f32).floor();
-        ui.spacing_mut().item_spacing.x = 0.0;
-        for (at, (label, _)) in PARTS.iter().enumerate().skip(from).take(COLUMNS) {
-            let on = self.wish.parts.get(at).is_some_and(|on| *on);
-            let now = ui.allocate_ui_with_layout(vec2(width, size::CONTROL), Layout::left_to_right(Align::Center), |ui| {
-                ui.set_width(width);
-                check(ui, label, on)
-            });
-            let Some(now) = now.inner else { continue };
-            // Everything holds the others, so it is either that or some of them.
-            for (other, part) in self.wish.parts.iter_mut().enumerate() {
-                if other == at {
-                    *part = now;
-                } else if now && (at == 0 || other == 0) {
-                    *part = false;
-                }
+    /// *Everything*, *Components* or *Parts*.
+    fn what(&mut self, ui: &mut Ui) {
+        let [everything, ..] = self.wish.parts;
+        let now = if self.wish.components { 1 } else { usize::from(!everything) * 2 };
+        let Some(at) = radios_signed(ui, "Paste", now, &["Everything", "Components", "Parts"], &["", "from-parts", ""]) else { return };
+        // A glyph can't be a component of itself.
+        self.wish.components = at == 1;
+        self.wish.selected |= at == 1;
+        if let Some(all) = self.wish.parts.first_mut() {
+            *all = match at {
+                0 => true,
+                2 => false,
+                _ => *all,
+            };
+        }
+        if at == 0 {
+            for part in self.wish.parts.iter_mut().skip(1) {
+                *part = false;
             }
         }
+    }
+
+    /// The parts, under the choice of them.
+    fn ticks(&mut self, ui: &mut Ui) {
+        let takes = !self.wish.components && self.wish.parts.first() == Some(&false);
+        ui.add_enabled_ui(takes, |ui| {
+            ui.horizontal_top(|ui| {
+                ui.add_space(gap::XL);
+                ui.spacing_mut().item_spacing.x = gap::XL;
+                for column in &TICKS {
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing = egui::vec2(gap::XS, 0.0);
+                        for (at, label, icon) in column {
+                            let on = self.wish.parts.get(*at).is_some_and(|on| *on);
+                            ui.horizontal(|ui| {
+                                if let Some(now) = check(ui, label, on)
+                                    && let Some(part) = self.wish.parts.get_mut(*at)
+                                {
+                                    *part = now;
+                                }
+                                symbol(ui, icon);
+                            });
+                        }
+                    });
+                }
+            });
+        });
     }
 }
 
 impl Part for Paste {
     fn room(&self) -> Room {
-        Room::Size([548.0, 440.0])
+        Room::Size([440.0, 520.0])
     }
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         self.read(ui, cx);
-        let look = Look::of(ui);
-        form::row(ui, "Onto", |ui| {
-            if let Some(at) = radios(ui, "Onto", usize::from(self.wish.selected), &["Glyphs of the Same Name", "Selected Glyphs"]) {
+        form::row(ui, "To", |ui| {
+            let now = usize::from(self.wish.selected);
+            if let Some(at) = Tabs::new("To", &["Same names", "Selection"], now).fitted().show(ui) {
                 self.wish.selected = at == 1;
                 // A glyph can't be a component of itself.
                 self.wish.components &= self.wish.selected;
             }
         });
-        let takes = !self.wish.components;
-        for from in (0..PARTS.len()).step_by(COLUMNS) {
-            form::row(ui, if from == 0 { "What" } else { "" }, |ui| ui.add_enabled_ui(takes, |ui| self.ticks(ui, from)));
-        }
-        form::row(ui, "", |ui| {
-            if let Some(now) = check(ui, "As Components", self.wish.components) {
-                self.wish.components = now;
-                self.wish.selected |= now;
-            }
-            ui.label(RichText::new("on top of what is there").size(size::SMALL).color(look.quiet));
-        });
         ui.add_space(gap::S);
+        form::tall_row(ui, "Paste", 3.0 * glyphcraft_kit::size::CONTROL, |ui| self.what(ui));
+        form::row(ui, "", |_| {});
+        self.ticks(ui);
+        ui.add_space(gap::L);
         if self.copied.is_none() {
-            if self.waited > FRAMES {
-                form::warn(ui, "No glyphs are copied. Copy some in the Glyphs view first.");
-            }
+            // Nothing is said while the clipboard may still answer.
+            let said = if self.waited > FRAMES { "No glyphs copied" } else { "" };
+            GlyphStrip::new(&[]).empty(said).show_large(ui, None);
             return;
         }
         self.look(ui, cx);
         let preview = self.preview.borrow();
         if let Some(problem) = &preview.problem {
-            form::warn(ui, problem);
+            GlyphStrip::new(&[]).empty(problem).show_large(ui, None);
             return;
         }
-        ui.label(RichText::new(preview.count()).size(size::SMALL).color(look.quiet));
-        for warning in &preview.warnings {
-            ui.add(Label::new(RichText::new(warning).size(size::SMALL).color(look.warn)).wrap());
-        }
         let drawn = preview.copy.as_ref().and_then(|copy| copy.active()).zip(cx.master());
-        let (list, height) = form::listing(ui, ROW, preview.rows.len());
-        list.show_rows(ui, height, preview.rows.len(), |ui, shown| {
-            for row in preview.rows.get(shown).unwrap_or_default() {
-                let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
-                let (place, rest) = rect.split_left_right_at_x(rect.left() + ROW);
-                if let Some((doc, master)) = drawn {
-                    picture(ui, place, &preview.letters, doc, &row.name, master, row.character);
-                }
-                let (name, note) = rest.split_left_right_at_x(rest.left() + rest.width() * 0.4);
-                words_in(ui, name.shrink2(vec2(gap::S, 0.0)), &row.name, FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
-                let color = if row.wrong { look.warn } else { look.quiet };
-                words_in(ui, note, &row.note, FontId::proportional(size::SMALL), color, Align2::LEFT_CENTER);
-                if row.wrong {
-                    response.on_hover_text(&row.note);
-                }
-            }
-        });
+        let drawn = drawn.map(|(doc, master)| Drawn { letters: &preview.letters, doc, master });
+        GlyphStrip::new(&preview.signs).show_large(ui, drawn);
+    }
+
+    fn options(&mut self, ui: &mut Ui, _: &Cx<'_>) {
+        let preview = self.preview.borrow();
+        if !preview.warnings.is_empty() {
+            warning(ui, &preview.warnings.join("\n"));
+        }
+    }
+
+    /// The button says how many glyphs, when that is more than one.
+    fn label(&self, button: &str, _: &Cx<'_>) -> Option<String> {
+        let preview = self.preview.borrow();
+        let count = preview.changed + preview.new;
+        (button == "Paste" && self.copied.is_some() && count > 1).then(|| format!("Paste {count}"))
     }
 
     fn ready(&self, button: &str, _: &Cx<'_>) -> bool {

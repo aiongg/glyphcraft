@@ -263,10 +263,10 @@ ref = "Glyphs"
 serves = ["10.3.1", "6.1.3", "6.2.8", "5.2.1"]
 buttons = "*Cancel*, **Paste**"
 rows = [
-  { label = "Onto", serves = ["10.3.1"], note = "*Glyphs of the Same Name* or *Selected Glyphs*" },
-  { label = "What", serves = ["10.3.1", "6.1.3"], note = "*Everything*, *This Master*, *Background*, *Left*, *Right*, *Width*, *Links*, *Glyph Properties*" },
-  { label = "Kerning Groups", serves = ["6.2.8", "10.3.1"] },
-  { label = "As Components", serves = ["5.2.1", "10.3.1"], note = "on top of what is there" },
+  { label = "To", serves = ["10.3.1"], note = "*Same names* or *Selection*" },
+  { label = "Paste", serves = ["10.3.1", "5.2.1"], note = "*Everything*, *Components* (on top of what is there) or *Parts*" },
+  { label = "Parts", serves = ["10.3.1", "6.1.3", "6.2.8"], note = "*This master*, *Background*, *Properties*, *Groups*, *Left*, *Right*, *Width*, *Links*" },
+  { label = "Letters", serves = ["10.3.1"], note = "what changes; new ones gray, those left out ringed in red" },
 ]
 
 [[group.f]]
@@ -277,10 +277,10 @@ how = "Glyphs › sidebar › *Filters › + › List Filter*"
 when = "v1"
 ref = "Glyphs"
 serves = ["10.2.3"]
-buttons = "*Cancel*, **Done**"
+buttons = "*Cancel*, **Save**"
 rows = [
   { label = "Name", serves = ["10.2.3"] },
-  { label = "Glyph names", serves = ["10.2.3"], note = "as text; names the font lacks are listed, with *Add*" },
+  { label = "Glyphs", serves = ["10.2.3"], note = "names as text; those the font lacks are red, with *Add missing*" },
 ]
 
 [[group.f]]
@@ -291,10 +291,10 @@ how = "Glyphs › sidebar › *Filters › + › Smart Filter*"
 when = "v1"
 ref = "Glyphs"
 serves = ["10.2.4"]
-buttons = "*Cancel*, **Done**"
+buttons = "*Cancel*, **Save**"
 rows = [
   { label = "Name", serves = ["10.2.4"] },
-  { label = "Rules", serves = ["10.2.4", "10.2.8"], note = "joined with *All*, *Any* or *None*, also in groups; one of them asks for *To Review* or *Reviewed*" },
+  { label = "Match", serves = ["10.2.4", "10.2.8"], note = "joined with *All*, *Any* or *None*, also in groups; one of them asks for *To Review* or *Reviewed*" },
   { label = "Number of glyphs", serves = ["10.2.4"], note = "follows while you choose" },
 ]
 
@@ -325,7 +325,7 @@ ref = "Glyphs"
 serves = ["5.2.1"]
 buttons = "*Cancel*, **Add**"
 rows = [
-  { label = "In All Masters", serves = ["5.2.1"], note = "off" },
+  { label = "All masters", serves = ["5.2.1"], note = "off" },
   { label = "Name field", serves = ["5.2.1", "10.1.2"], note = "the field of 19.1.9, only with glyphs of the font" },
 ]
 

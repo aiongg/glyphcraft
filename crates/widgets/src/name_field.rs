@@ -14,8 +14,8 @@ use glyphcraft_kit::letters::Letters;
 use glyphcraft_kit::{Caret, Cx, Front, Look, Place, Tool, Value, gap, json, plain, size};
 
 use crate::asked::Asked;
+use crate::blocks::{Drawn, GlyphRow, GlyphRows, GlyphState};
 use crate::fields::{self, Cursor};
-use crate::form;
 
 /// The height of a row: two lines of words.
 const ROW: f32 = 38.0;
@@ -25,6 +25,8 @@ const POPOVER: egui::Vec2 = vec2(360.0, 300.0);
 const MOST: usize = 256;
 /// The most rows under a field that takes more than names.
 const SUGGESTED: usize = 3;
+/// The rows a dialog opens with.
+const SEEN: f32 = 5.0;
 /// The words shown before anything is typed.
 const EXAMPLES: &str = "é, eacute, e acute, small a, 00E9";
 
@@ -81,6 +83,18 @@ impl Row {
                 code: String::new(),
                 character: None,
             }),
+        }
+    }
+
+    /// The row as the list of a dialog has it.
+    fn shown(&self) -> GlyphRow {
+        GlyphRow {
+            name: self.name(),
+            code: self.code.clone(),
+            character: self.character,
+            state: self.missing().then_some(GlyphState::Missing),
+            note: self.what.clone(),
+            ..GlyphRow::default()
         }
     }
 
@@ -169,15 +183,17 @@ impl NameField {
 
     /// Draws the field and the list that fills the rest of a dialog; `true` when a row was double-clicked.
     pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) -> bool {
-        fields::finding(ui, "Name field", &mut self.typed, "Find Glyph", &self.cursor, ui.available_width());
+        let gray = if self.in_font { "Find Glyph" } else { EXAMPLES };
+        fields::finding(ui, "Name field", &mut self.typed, gray, &self.cursor, ui.available_width());
         self.read(ui, cx);
-        ui.add_space(gap::S);
-        if !self.has_words(ui) {
-            return false;
-        }
+        ui.add_space(gap::L);
         let moved = self.keys(ui);
-        let (list, height) = form::listing(ui, ROW, self.rows.len());
-        self.list(ui, cx, list, height, moved)
+        let rows: Vec<GlyphRow> = self.rows.iter().map(Row::shown).collect();
+        let none = !self.typed.trim().is_empty() && self.of.is_some();
+        let list = GlyphRows::new(&rows).seen(SEEN).empty(if none { "No glyph found" } else { "" });
+        let Some(picked) = list.pick(ui, Drawn::of(cx), self.chosen, moved) else { return false };
+        self.chosen = picked.at;
+        picked.twice
     }
 
     /// Reads the words of another field, one that takes more than names, and keeps those rows that are no names in it.

@@ -4,16 +4,14 @@
 
 use glyphcraft_kit::engine::model::{Font, MAX_NAME_LEN};
 use glyphcraft_kit::part::Room;
-use glyphcraft_kit::{Cx, Front, Look, Part, Ui, Value, json, plain};
+use glyphcraft_kit::{Cx, Front, Part, Ui, Value, json, plain};
 use glyphcraft_tools::Selection;
 use glyphcraft_widgets::Asked;
+use glyphcraft_widgets::blocks::{GlyphState, headline_quiet, warning};
 use glyphcraft_widgets::fields::{self, Cursor};
 use glyphcraft_widgets::form;
 
 use super::wrong_name;
-
-/// The room for what is said under the field: two lines.
-const NOTES: f32 = 38.0;
 
 #[derive(Default)]
 pub struct NewPart {
@@ -69,9 +67,9 @@ impl Plan {
         if name == self.name {
             None
         } else if font.glyph(name).is_some() {
-            Some(format!("{name} is already in the font"))
+            Some("Already in the font".to_owned())
         } else if !name.starts_with(self.start) || (!self.start.is_empty() && name.len() == self.start.len()) {
-            Some(format!("The name begins with {}", self.start))
+            Some(format!("Begins with {}", self.start))
         } else {
             wrong_name(name, !name.starts_with('_'))
         }
@@ -80,49 +78,21 @@ impl Plan {
 
 /// The question to the engine, or why there is none.
 fn question(cx: &Cx<'_>) -> Result<Value, &'static str> {
-    let tab = cx.tab().ok_or("Open a letter and select a shape in it")?;
-    let (glyph, layer) = tab.open_letter().zip(cx.layer()).ok_or("Open a letter and select a shape in it")?;
+    let tab = cx.tab().ok_or("No shape selected")?;
+    let (glyph, layer) = tab.open_letter().zip(cx.layer()).ok_or("No shape selected")?;
     if cx.in_background() {
-        return Err("Select a shape in the foreground");
+        return Err("Foreground only");
     }
     if Some(layer) != cx.master() {
-        return Err("Select a shape in the drawing of a master");
+        return Err("Masters only");
     }
     if tab.selection.points.is_empty() && tab.selection.shapes.is_empty() {
-        return Err("Select a shape first");
+        return Err("No shape selected");
     }
     Ok(json!({ "glyph": glyph, "layer": layer, "points": tab.selection.points, "shapes": tab.selection.shapes }))
 }
 
 impl NewPart {
-    /// What there is to say about the selection and the name, under the field.
-    fn notes(&self, ui: &mut Ui, cx: &Cx<'_>, refused: Option<String>) {
-        let quiet = Look::of(ui).quiet;
-        let (Some(plan), Some(font)) = (&self.plan, cx.font()) else {
-            if let Some(why) = refused {
-                form::warn(ui, &why);
-            }
-            return;
-        };
-        let typed = self.typed();
-        if let Some(wrong) = Some(typed).filter(|typed| !typed.is_empty()).and_then(|typed| plan.wrong(font, typed)) {
-            form::warn(ui, &wrong);
-            return;
-        }
-        match (typed == plan.name && !plan.created, plan.linked) {
-            (true, _) => form::note(ui, "This glyph draws the same and is used.", quiet),
-            (false, 0) => {}
-            (false, 1) => form::note(ui, "1 equal shape is replaced too.", quiet),
-            (false, count) => form::note(ui, &format!("{count} equal shapes are replaced too."), quiet),
-        }
-        match &*plan.unlike {
-            [] => {}
-            [one] => form::warn(ui, &format!("{one} doesn’t match and stays as it is.")),
-            [one, other] => form::warn(ui, &format!("{one} and {other} don’t match and stay as they are.")),
-            several => form::warn(ui, &format!("{} masters don’t match and stay as they are.", several.len())),
-        }
-    }
-
     fn typed(&self) -> &str {
         self.name.as_deref().unwrap_or_default().trim()
     }
@@ -130,7 +100,7 @@ impl NewPart {
 
 impl Part for NewPart {
     fn room(&self) -> Room {
-        Room::Wide(400.0)
+        Room::Size([372.0, 220.0])
     }
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
@@ -148,11 +118,29 @@ impl Part for NewPart {
         if self.name.is_some() || !words.is_empty() {
             self.name = Some(words);
         }
-        let refused = asked.err().map(str::to_owned).or_else(|| self.asked.refused());
-        // The dialog doesn't grow once it is open.
-        let top = ui.cursor().top();
-        self.notes(ui, cx, refused);
-        ui.add_space((NOTES - (ui.cursor().top() - top)).max(0.0));
+        let typed = Some(self.typed()).filter(|typed| !typed.is_empty());
+        let wrong = match (&self.plan, cx.font()) {
+            (Some(plan), Some(font)) => typed.and_then(|typed| plan.wrong(font, typed)),
+            _ => asked.err().map(str::to_owned).or_else(|| self.asked.refused()),
+        };
+        if let Some(wrong) = wrong {
+            form::warn(ui, &wrong);
+        }
+    }
+
+    /// What comes of it besides the new glyph.
+    fn options(&mut self, ui: &mut Ui, _: &Cx<'_>) {
+        let Some(plan) = &self.plan else { return };
+        // A glyph that draws the same is used as it is.
+        if self.typed() == plan.name && !plan.created {
+            GlyphState::There.show(ui);
+        }
+        if plan.linked > 0 {
+            headline_quiet(ui, &format!("+{} equal", plan.linked));
+        }
+        if !plan.unlike.is_empty() {
+            warning(ui, &format!("Unchanged: {}", plan.unlike.join(", ")));
+        }
     }
 
     fn ready(&self, button: &str, cx: &Cx<'_>) -> bool {

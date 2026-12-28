@@ -7,7 +7,7 @@ use egui::{Align2, FontId, Rect, Role, ScrollArea, Sense, Stroke, StrokeKind, Ui
 use glyphcraft_kit::controls::words_in;
 use glyphcraft_kit::{Look, gap, icons, size};
 
-use super::{Drawn, glyph, lines_seen, rows, shows};
+use super::{Drawn, Paper, glyph, lines_seen, rows, shows};
 
 /// Up to here each letter takes the width it has; more stand in columns, so that no width has to be asked for.
 const FLOWING: usize = 2_000;
@@ -23,15 +23,34 @@ pub struct Sign {
     pub there: bool,
     /// What the pointer finds out under its name.
     pub note: String,
+    /// Something is wrong with it, which the note says: it has a red ring.
+    pub bad: bool,
 }
 
 pub struct GlyphStrip<'a> {
     signs: &'a [Sign],
+    lines: Option<usize>,
+    empty: &'a str,
 }
 
 impl<'a> GlyphStrip<'a> {
     pub fn new(signs: &'a [Sign]) -> GlyphStrip<'a> {
-        GlyphStrip { signs }
+        GlyphStrip { signs, lines: None, empty: "" }
+    }
+
+    /// Paper that is always this many lines of large letters high, for what changes while one types.
+    pub fn lines(self, lines: usize) -> GlyphStrip<'a> {
+        GlyphStrip { lines: Some(lines.max(1)), ..self }
+    }
+
+    /// How high so many lines of large letters are.
+    pub fn height(lines: usize) -> f32 {
+        lines as f32 * (size::LETTER_CELL + gap::XS) + 2.0 * gap::XS
+    }
+
+    /// What stands on the paper of large letters while there are none.
+    pub fn empty(self, words: &'a str) -> GlyphStrip<'a> {
+        GlyphStrip { empty: words, ..self }
     }
 
     /// Small letters to read through, in the font of the window. They take all the room there is and scroll in it.
@@ -66,7 +85,14 @@ impl<'a> GlyphStrip<'a> {
         let step = size::LETTER_CELL + gap::XS;
         let columns = ((ui.available_width() - 2.0 * gap::S + gap::XS) / step).floor().max(1.0) as usize;
         let count = self.signs.len().div_ceil(columns);
-        let height = lines_seen(count) * step + 2.0 * gap::XS;
+        let high = self.lines.map_or_else(|| lines_seen(count), |lines| lines as f32);
+        let height = high * step + 2.0 * gap::XS;
+        if count == 0 && !self.empty.is_empty() {
+            Paper { name: "large letters", height, total: height, step: Some(step), reveal: None }.show(ui, |ui, all, _| {
+                words_in(ui, all, self.empty, FontId::proportional(size::WORDS), Look::of(ui).quiet, Align2::CENTER_CENTER);
+            });
+            return;
+        }
         rows(ui, "large letters", height, gap::XS, step, count, |ui, line, rect| {
             for at in of_line(line, columns, self.signs.len()) {
                 let Some(sign) = self.signs.get(at) else { continue };
@@ -76,6 +102,9 @@ impl<'a> GlyphStrip<'a> {
                     draw(ui, place, sign, size::LETTER_LARGE);
                 } else if !glyph(ui, place, drawn, &sign.name, &sign.letter, Look::of(ui).ink) {
                     icons::paint(ui.painter(), place.center(), "not-drawn", size::ICON, Look::of(ui).quiet);
+                }
+                if sign.bad {
+                    ui.painter().rect_stroke(place, size::RADIUS, Stroke::new(1.0, Look::of(ui).bad), StrokeKind::Inside);
                 }
                 say(ui, place, at, sign);
             }

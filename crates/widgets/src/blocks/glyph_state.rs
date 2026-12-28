@@ -12,6 +12,8 @@ pub enum GlyphState {
     FromComponents,
     Empty,
     There,
+    /// The font doesn't have it yet.
+    Missing,
 }
 
 impl GlyphState {
@@ -20,6 +22,7 @@ impl GlyphState {
             GlyphState::FromComponents => "from-parts",
             GlyphState::Empty => "not-drawn",
             GlyphState::There => "check",
+            GlyphState::Missing => "plus",
         }
     }
 
@@ -29,6 +32,7 @@ impl GlyphState {
             GlyphState::FromComponents => "From components",
             GlyphState::Empty => "Empty",
             GlyphState::There => "In the font",
+            GlyphState::Missing => "Add to Font",
         }
     }
 

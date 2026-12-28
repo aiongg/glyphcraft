@@ -4,10 +4,11 @@ use egui::RichText;
 use glyphcraft_kit::engine::model::{Guide, Master, ShapeId};
 use glyphcraft_kit::{Cx, Look, Part, Room, Ui, json, plain};
 use glyphcraft_tools::GuideScope;
+use glyphcraft_widgets::blocks::headline_quiet;
 use glyphcraft_widgets::form;
 use glyphcraft_widgets::rules::{Lines, Problem, Rules};
 
-use crate::glyphs::filters::{FOUND, Found};
+use crate::glyphs::filters::{Found, found_height};
 
 #[derive(Default)]
 pub struct Scope {
@@ -58,8 +59,13 @@ impl Part for Scope {
         if self.places(cx).iter().any(|(_, locked)| *locked) {
             form::warn(ui, "The guide is locked");
         }
-        self.rules.show(ui, FOUND);
+        self.rules.show(ui, found_height());
         self.found.show(ui, cx, &self.rules);
+    }
+
+    /// How many glyphs the rules find.
+    fn options(&mut self, ui: &mut Ui, _: &Cx<'_>) {
+        headline_quiet(ui, &self.found.count);
     }
 
     fn ready(&self, button: &str, cx: &Cx<'_>) -> bool {

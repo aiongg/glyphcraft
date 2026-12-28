@@ -9,18 +9,17 @@ pub mod smart;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use egui::{Rect, Sense, vec2};
 use glyphcraft_glyphquery::{Filter, Property, Rule, RuleValue, check_filter_name, filter_at};
-use glyphcraft_kit::controls::words;
 use glyphcraft_kit::cx::plain;
+use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::cmd::font_view::{FONT_FILTERS, font_filters, stored_filters};
-use glyphcraft_kit::engine::{DocState, Session};
-use glyphcraft_kit::{Cx, Look, Ui, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Ui, Value, gap, json};
+use glyphcraft_widgets::blocks::{Drawn, GlyphStrip, Sign, grouped};
 use glyphcraft_widgets::fields::{self, Cursor};
 use glyphcraft_widgets::rules::{Line, Problem, Rules, What, sentence};
 use glyphcraft_widgets::{Asked, asked, form};
 
-use super::picture;
+use super::sign;
 
 /// The section of the sidebar with the filters kept on this computer.
 const COMPUTER: &str = "filters";
@@ -154,44 +153,29 @@ impl Named {
     }
 }
 
-/// The character of a glyph of the font, if it is one that shows.
-fn character(doc: &DocState, name: &str) -> Option<char> {
-    let code = doc.font.glyph(name)?.unicodes.first().copied()?;
-    char::from_u32(code).filter(|c| !c.is_control() && !c.is_whitespace())
+/// The glyphs of a filter as large letters.
+fn signs<'a>(cx: &Cx<'_>, names: impl Iterator<Item = &'a str>) -> Vec<Sign> {
+    cx.font().map(|font| names.map(|name| sign(font, name, String::new())).collect()).unwrap_or_default()
 }
 
-/// The side of a letter in [`strip`].
-const LETTER: f32 = 34.0;
-
-/// The letters of the first glyphs of a filter, as many as the width takes.
-fn strip(ui: &mut Ui, cx: &Cx<'_>, glyphs: &[String]) {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), LETTER), Sense::hover());
-    let Some((doc, master)) = cx.doc().zip(cx.master()) else { return };
-    let many = (rect.width() / LETTER).floor().max(0.0) as usize;
-    let seen = glyphs.iter().filter_map(|name| {
-        let character = character(doc, name);
-        // A space shows nothing, and leaves no gap here.
-        let drawn = cx.letters.outline(doc, name, master).is_some_and(|path| !path.elements().is_empty());
-        (drawn || character.is_some()).then_some((name, character))
-    });
-    for (at, (name, character)) in seen.take(many).enumerate() {
-        let place = Rect::from_min_size(rect.min + vec2(at as f32 * LETTER, 0.0), vec2(LETTER, LETTER));
-        picture(ui, place.shrink(2.0), cx.letters, doc, name, master, character);
-    }
+/// The height of the letters of [`Found`] with the distance to what stands above them.
+pub fn found_height() -> f32 {
+    gap::L + GlyphStrip::height(1)
 }
 
-/// The height of [`Found`] with the distance to what stands above it.
-pub const FOUND: f32 = gap::S + size::CONTROL + gap::XS + LETTER + gap::S;
-
-/// The number of glyphs that rules find, and the letters of the first of them.
+/// The letters of the glyphs that rules find, and how many those are.
 #[derive(Default)]
-pub struct Found(Asked);
+pub struct Found {
+    asked: Asked,
+    /// The answer the letters were made of.
+    of: Option<Rc<Value>>,
+    signs: Vec<Sign>,
+    /// `12 of 1,240`, or nothing while it isn't known.
+    pub count: String,
+}
 
 impl Found {
-    pub fn show(&self, ui: &mut Ui, cx: &Cx<'_>, rules: &Rules) {
-        let look = Look::of(ui);
-        let mut said = String::new();
-        let mut first = Vec::new();
+    pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, rules: &Rules) {
         let mut wrong = None;
         match rules.problem() {
             Problem::Wrong(problem) => wrong = Some(problem.clone()),
@@ -209,34 +193,26 @@ impl Found {
                 if let Some(params) = params.as_object_mut().filter(|_| !lines.is_empty()) {
                     params.insert("rules".into(), rules.tree().to_json());
                 }
-                if let Some(answer) = self.0.get(ui, cx, "fontView.queryGlyphs", &params) {
-                    let number = |key: &str| answer.get(key).and_then(Value::as_u64).unwrap_or(0);
-                    said = format!("{} of {}", number("count"), number("total"));
-                    let names = answer.get("glyphs").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
-                    // No window is wider than so many letters.
-                    first = names.take(200).map(str::to_owned).collect();
+                if let Some(answer) = self.asked.get(ui, cx, "fontView.queryGlyphs", &params) {
+                    if !self.of.as_ref().is_some_and(|of| Rc::ptr_eq(of, &answer.value)) {
+                        let number = |key: &str| answer.get(key).and_then(Value::as_u64).unwrap_or(0);
+                        self.count = format!("{} of {}", grouped(number("count")), grouped(number("total")));
+                        let names = answer.get("glyphs").and_then(Value::as_array).into_iter().flatten();
+                        self.signs = signs(cx, names.filter_map(Value::as_str));
+                        self.of = Some(answer.value);
+                    }
                 } else {
-                    wrong = self.0.refused();
+                    wrong = self.asked.refused();
                 }
             }
         }
-        ui.add_space(gap::S);
-        form::row(ui, "Number of glyphs", |ui| {
-            let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
-            match wrong {
-                Some(problem) => {
-                    words(ui, rect, &problem, look.warn);
-                    response.on_hover_text(problem);
-                }
-                None => words(ui, rect, &said, look.text),
+        ui.add_space(gap::L);
+        match wrong {
+            Some(problem) => {
+                self.count.clear();
+                form::refusal(ui, &problem);
             }
-        });
-        ui.add_space(gap::XS);
-        strip(ui, cx, &first);
+            None => GlyphStrip::new(&self.signs).lines(1).show_large(ui, Drawn::of(cx)),
+        }
     }
-}
-
-/// `count` glyphs, in words.
-fn glyphs(count: usize) -> String {
-    if count == 1 { "1 glyph".to_owned() } else { format!("{count} glyphs") }
 }

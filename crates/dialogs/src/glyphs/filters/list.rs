@@ -1,29 +1,23 @@
-//! 23.2.12 List Filter: glyph names as text, in the order the grid shows them.
+//! 23.2.12 List Filter: glyph names as text, and the letters of those the font has. The names it lacks are red in the text.
 
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::rc::Rc;
 
-use egui::{Align, Align2, FontId, Layout, Rect, Sense, pos2, vec2};
 use glyphcraft_glyphquery::{Filter, list_names, name_list_characters};
-use glyphcraft_kit::controls::{button, words_in};
+use glyphcraft_kit::controls::button;
 use glyphcraft_kit::cx::plain;
-use glyphcraft_kit::engine::model::glyphdata::sets::is_mark;
 use glyphcraft_kit::engine::{EngineError, Session};
-use glyphcraft_kit::{Cx, Look, Part, Room, Ui, gap, json, size};
+use glyphcraft_kit::{Cx, Part, Room, Ui, gap, json};
+use glyphcraft_widgets::blocks::{Drawn, GlyphStrip, Sign};
 use glyphcraft_widgets::{fields, form};
 
-use super::super::picture;
-use super::{Named, character, glyphs, sentence};
+use super::super::shown;
+use super::{Named, sentence, signs};
 
 /// The most letters of the text, and the lines of it that are seen.
 const MOST: usize = 200_000;
-const LINES: usize = 5;
-/// The least width of a glyph, the height of its picture and of the name under it.
-const CELL: f32 = 68.0;
-const PICTURE: f32 = 42.0;
-const LINE: f32 = 15.0;
-/// What an accent the font lacks stands on in place of its letter.
-const RING: char = '\u{25CC}';
+const LINES: usize = 4;
 
 #[derive(Default)]
 pub struct List {
@@ -32,6 +26,8 @@ pub struct List {
     /// The font, its state and the text the names were last read for.
     asked: Option<Key>,
     read: Rc<RefCell<Read>>,
+    /// The letters of the names last read.
+    signs: Vec<Sign>,
 }
 
 type Key = (u64, u64, String);
@@ -39,16 +35,14 @@ type Key = (u64, u64, String);
 /// What the text says.
 #[derive(Default)]
 struct Read {
-    /// The glyphs, those the font lacks first.
-    rows: Vec<Row>,
-    lacking: usize,
+    /// The glyphs of the font.
+    there: Vec<String>,
+    /// Those the font lacks, and how each stands in the text if that is as its character.
+    lacking: Vec<String>,
+    as_characters: Vec<String>,
     problem: Option<String>,
-}
-
-struct Row {
-    name: String,
-    /// The character of a glyph the font lacks, an accent on its circle; `None` for one the font has.
-    sign: Option<String>,
+    /// Not yet taken over into the letters.
+    new: bool,
 }
 
 impl Read {
@@ -60,18 +54,14 @@ impl Read {
         let data = session.glyph_data()?;
         let font = session.font()?;
         let names = name_list_characters(names, &data, |name| font.glyph(name).is_some());
-        let row = |name: String| {
-            let sign = font.glyph(&name).is_none().then(|| {
-                let code = data.lookup(&name, &[]).unicode.map(|unicode| unicode.value);
-                let shown = code.and_then(char::from_u32).filter(|c| !c.is_control() && !c.is_whitespace());
-                shown.map_or_else(String::new, |c| if is_mark(&data, c.into()) { format!("{RING}{c}") } else { c.to_string() })
-            });
-            Row { name, sign }
+        let (there, lacking): (Vec<String>, Vec<String>) = names.into_iter().partition(|name| font.glyph(name).is_some());
+        let character = |name: &String| {
+            let code = data.lookup(name, &[]).unicode.map(|unicode| unicode.value);
+            let shown = shown(&data, code.and_then(char::from_u32));
+            shown.chars().last().map(String::from)
         };
-        let mut rows: Vec<Row> = names.into_iter().map(row).collect();
-        rows.sort_by_key(|row| row.sign.is_none());
-        let lacking = rows.iter().filter(|row| row.sign.is_some()).count();
-        Ok(Read { rows, lacking, ..Read::default() })
+        let as_characters = lacking.iter().filter_map(character).filter(|c| !c.is_ascii()).collect();
+        Ok(Read { there, lacking, as_characters, problem: None, new: true })
     }
 }
 
@@ -86,7 +76,7 @@ impl List {
         self.asked = Some(key.clone());
         let read = Rc::clone(&self.read);
         cx.work(move |session, _, _| {
-            let next = Read::new(session, &key.2).unwrap_or_else(|e| Read { problem: Some(plain(&e)), ..Read::default() });
+            let next = Read::new(session, &key.2).unwrap_or_else(|e| Read { problem: Some(plain(&e)), new: true, ..Read::default() });
             *read.borrow_mut() = next;
             None
         });
@@ -98,22 +88,6 @@ impl List {
         let glyphs = cx.font().into_iter().flat_map(|font| font.glyphs.iter());
         glyphs.map(|glyph| glyph.name.as_str()).filter(|name| cx.stand.picked.contains(*name)).collect::<Vec<_>>().join(" ")
     }
-}
-
-/// How many glyphs the text names, and those the font lacks with the button that adds them; `true` when it was pressed.
-fn head(ui: &mut Ui, read: &Read) -> bool {
-    let look = Look::of(ui);
-    ui.allocate_ui_with_layout(vec2(ui.available_width(), size::CONTROL), Layout::left_to_right(Align::Center), |ui| {
-        ui.set_min_height(size::CONTROL);
-        ui.spacing_mut().item_spacing.x = gap::S;
-        ui.label(egui::RichText::new(glyphs(read.rows.len())).size(size::SMALL).color(look.quiet));
-        if read.lacking == 0 {
-            return false;
-        }
-        ui.label(egui::RichText::new(format!("{} not in the font", read.lacking)).size(size::SMALL).color(look.warn));
-        button(ui, "Add")
-    })
-    .inner
 }
 
 /// Adds the glyphs the font lacks. The command reads a `:`, `+` or `=` as more than a name.
@@ -135,27 +109,9 @@ fn add<'a>(cx: &Cx<'_>, names: impl Iterator<Item = &'a str>) {
     });
 }
 
-fn cell(ui: &Ui, cx: &Cx<'_>, row: &Row, rect: Rect) {
-    let look = Look::of(ui);
-    let (place, name) = rect.shrink(1.0).split_top_bottom_at_y(rect.bottom() - LINE);
-    match (&row.sign, cx.doc().zip(cx.master())) {
-        (Some(sign), _) => {
-            let font = FontId::proportional(PICTURE * 0.6);
-            // A computer can have no font for a script; the name stands alone then.
-            if ui.fonts_mut(|fonts| sign.chars().all(|c| fonts.has_glyph(&font, c))) {
-                ui.painter().text(place.center(), Align2::CENTER_CENTER, sign, font, look.pale);
-            }
-        }
-        (None, Some((doc, master))) => picture(ui, place, cx.letters, doc, &row.name, master, character(doc, &row.name)),
-        (None, None) => {}
-    }
-    let color = if row.sign.is_some() { look.warn } else { look.quiet };
-    words_in(ui, name.shrink2(vec2(2.0, 0.0)), &row.name, FontId::proportional(size::SMALL), color, Align2::CENTER_CENTER);
-}
-
 impl Part for List {
     fn room(&self) -> Room {
-        Room::Size([520.0, 400.0])
+        Room::Size([500.0, 420.0])
     }
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
@@ -170,41 +126,41 @@ impl Part for List {
         }
         self.named.row(ui);
         ui.add_space(gap::S);
-        form::tall_row(ui, "Glyph names", fields::page_height(LINES), |ui| {
+        let wrong: HashSet<String> = {
+            let read = self.read.borrow();
+            read.lacking.iter().chain(&read.as_characters).cloned().collect()
+        };
+        form::tall_row(ui, "Glyphs", fields::page_height(LINES), |ui| {
             let width = ui.available_width();
-            fields::page(ui, "Glyph names", &mut self.text, "", MOST, LINES, width);
+            fields::names_page(ui, "Glyphs", &mut self.text, LINES, MOST, wrong, width);
         });
         self.look(ui, cx);
+        let mut read = self.read.borrow_mut();
+        if std::mem::take(&mut read.new) {
+            self.signs = signs(cx, read.there.iter().map(String::as_str));
+        }
+        ui.add_space(gap::L);
+        match &read.problem {
+            Some(problem) => form::refusal(ui, problem),
+            None => GlyphStrip::new(&self.signs).show_large(ui, Drawn::of(cx)),
+        }
+    }
+
+    /// Adds the glyphs whose names are red.
+    fn options(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let read = self.read.borrow();
-        ui.add_space(gap::S);
-        if let Some(problem) = &read.problem {
-            form::warn(ui, problem);
-            return;
+        let lacking = read.lacking.len();
+        if lacking > 0 && button(ui, &format!("Add {lacking} missing")) {
+            add(cx, read.lacking.iter().map(String::as_str));
         }
-        if head(ui, &read) {
-            add(cx, read.rows.iter().take(read.lacking).map(|row| row.name.as_str()));
-        }
-        ui.spacing_mut().item_spacing.y = 0.0;
-        let columns = ((ui.available_width() / CELL).floor() as usize).max(1);
-        let lines = read.rows.len().div_ceil(columns);
-        let (list, height) = form::listing(ui, PICTURE + LINE, lines);
-        list.show_rows(ui, height, lines, |ui, shown| {
-            for line in shown {
-                let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
-                let wide = rect.width() / columns as f32;
-                for (column, row) in read.rows.iter().skip(line.saturating_mul(columns)).take(columns).enumerate() {
-                    cell(ui, cx, row, Rect::from_min_size(pos2(rect.left() + column as f32 * wide, rect.top()), vec2(wide, height)));
-                }
-            }
-        });
     }
 
     fn ready(&self, button: &str, _: &Cx<'_>) -> bool {
-        button != "Done" || self.named.ready() && self.read.borrow().problem.is_none()
+        button != "Save" || self.named.ready() && self.read.borrow().problem.is_none()
     }
 
     fn press(&mut self, button: &str, cx: &Cx<'_>) -> bool {
-        if button != "Done" {
+        if button != "Save" {
             return true;
         }
         if !self.ready(button, cx) {

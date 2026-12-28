@@ -17,6 +17,7 @@ use glyphcraft_kit::engine::model::glyphdata::Category;
 use glyphcraft_kit::{Cx, Look, Ui, Value, gap, json, size};
 
 use crate::acting::path;
+use crate::blocks::Tabs;
 use crate::choose::{Row, choose, menu};
 use crate::fields::{self, Num};
 use crate::form;
@@ -39,6 +40,10 @@ const JOIN: f32 = 72.0;
 /// The most letters of a value.
 const MOST: usize = 1000;
 
+/// The widths of a rule where the join stands first.
+const ASKS_MATCHING: f32 = 150.0;
+const COMPARES_MATCHING: f32 = 104.0;
+
 const JOINS: [GroupKind; 3] = [GroupKind::All, GroupKind::Any, GroupKind::None];
 /// The cases as the engine names them.
 const CASES: [(&str, &str); 6] =
@@ -53,6 +58,8 @@ pub struct Rules {
     checked: Option<(RuleTree, Problem)>,
     /// The line to scroll to, once.
     reveal: Option<usize>,
+    /// The join stands first, as buttons side by side, and each rule has a **+** of its own.
+    matching: bool,
 }
 
 /// Why the engine refuses a name, a text or a rule.
@@ -147,10 +154,16 @@ impl Choices {
 enum Change {
     Rule(Option<usize>),
     Group(Option<usize>),
+    After(usize),
     Remove(usize),
 }
 
 impl Rules {
+    /// Rules of a dialog of their own: *Match All, Any or None* first, and every rule with what adds one after it.
+    pub fn matching() -> Rules {
+        Rules { matching: true, ..Rules::default() }
+    }
+
     /// Starts with `lines`, or with those there are, and reads what the font has to choose from.
     pub fn begin(&mut self, cx: &Cx<'_>, lines: Option<Lines>) {
         if let Some(lines) = lines {
@@ -175,7 +188,8 @@ impl Rules {
     /// The row Rules and the list, which leaves room for something `foot` high under it.
     pub fn show(&mut self, ui: &mut Ui, foot: f32) {
         let (takes_rule, takes_group) = (self.lines.takes_rule(), self.lines.takes_group(None));
-        let mut change = form::row(ui, "Rules", |ui| {
+        let matching = self.matching;
+        let mut change = form::row(ui, if matching { "Match" } else { "Rules" }, |ui| {
             let room = ui.available_rect_before_wrap();
             let mut end = ui.new_child(UiBuilder::new().max_rect(room).layout(Layout::right_to_left(Align::Center)));
             end.spacing_mut().item_spacing.x = gap::XS;
@@ -184,7 +198,15 @@ impl Rules {
             if self.lines.lines.is_empty() {
                 words(ui, rest, "Every letter", Look::of(ui).quiet);
             } else {
-                join(&mut ui.new_child(UiBuilder::new().max_rect(rest).layout(Layout::left_to_right(Align::Center))), &mut self.lines.join);
+                let mut row = ui.new_child(UiBuilder::new().max_rect(rest).layout(Layout::left_to_right(Align::Center)));
+                if matching {
+                    let now = JOINS.iter().position(|one| *one == self.lines.join);
+                    if let Some(join) = Tabs::new("Match", &["All", "Any", "None"], now).fitted().show(&mut row).and_then(|at| JOINS.get(at)) {
+                        self.lines.join = *join;
+                    }
+                } else {
+                    join(&mut row, &mut self.lines.join);
+                }
             }
             ui.advance_cursor_after_rect(room);
             added
@@ -197,6 +219,7 @@ impl Rules {
                 Change::Rule(at) => self.reveal = Some(self.lines.add_rule(at)),
                 Change::Group(at) => self.reveal = Some(self.lines.add_group(at)),
                 Change::Remove(at) => self.lines.remove(at),
+                Change::After(at) => self.reveal = Some(self.lines.add_after(at)),
             }
             ui.ctx().request_repaint();
         }
@@ -239,7 +262,8 @@ impl Rules {
             self.reveal = None;
             list = list.vertical_scroll_offset((line.saturating_add(2) as f32 * height - room).max(0.0));
         }
-        let (takes_rule, offered) = (self.lines.takes_rule(), self.lines.offered);
+        let (takes_rule, offered, matching) = (self.lines.takes_rule(), self.lines.offered, self.matching);
+        let widths = if matching { (ASKS_MATCHING, COMPARES_MATCHING) } else { (ASKS, COMPARES) };
         list.show_rows(ui, height, count, |ui, shown| {
             for at in shown {
                 let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
@@ -256,13 +280,16 @@ impl Rules {
                 row.spacing_mut().item_spacing.x = gap::XS;
                 match &mut line.what {
                     What::Rule(rule) => {
+                        if matching && icon_button(&mut row, "plus", "Add Rule", takes_rule) {
+                            change = Some(Change::After(at));
+                        }
                         if icon_button(&mut row, "minus", "Remove Rule", goes) {
                             change = Some(Change::Remove(at));
                         }
                         let room = row.available_rect_before_wrap();
                         let mut row = row.new_child(UiBuilder::new().max_rect(room).layout(Layout::left_to_right(Align::Center)));
                         row.spacing_mut().item_spacing.x = gap::XS;
-                        rule_row(&mut row, offered, rule, &choices);
+                        rule_row(&mut row, offered, rule, &choices, widths);
                     }
                     What::Group(kind) => {
                         if icon_button(&mut row, "minus", "Remove Group, Keep Its Rules", goes) {
@@ -301,10 +328,10 @@ fn adders(ui: &mut Ui, at: Option<usize>, rule: bool, group: bool) -> Option<Cha
     group.or(rule)
 }
 
-fn rule_row(ui: &mut Ui, offered: &[About], rule: &mut Rule, choices: &Choices) {
+fn rule_row(ui: &mut Ui, offered: &[About], rule: &mut Rule, choices: &Choices, (asks, compare): (f32, f32)) {
     let now = about(offered, rule);
     let names: Vec<String> = offered.iter().map(|about| about.name.to_owned()).collect();
-    let picked = menu(ui, "Property", now, &names, ASKS.min(ui.available_width() * 0.45)).filter(|at| *at != now);
+    let picked = menu(ui, "Property", now, &names, asks.min(ui.available_width() * 0.45)).filter(|at| *at != now);
     if let Some(About { reads, .. }) = picked.and_then(|at| offered.get(at)) {
         *rule = choices.first(*reads);
         return;
@@ -312,7 +339,7 @@ fn rule_row(ui: &mut Ui, offered: &[About], rule: &mut Rule, choices: &Choices) 
     let Some(About { reads, .. }) = offered.get(now) else { return };
     if let Some(answer) = reads.answer(rule) {
         let names = ["Yes", "No"].map(str::to_owned);
-        if let Some(at) = menu(ui, "Value", usize::from(!answer), &names, COMPARES) {
+        if let Some(at) = menu(ui, "Value", usize::from(!answer), &names, compare) {
             *rule = reads.answered(at == 0);
         }
         return;
@@ -324,17 +351,17 @@ fn rule_row(ui: &mut Ui, offered: &[About], rule: &mut Rule, choices: &Choices) 
         }
         return;
     }
-    if let Some(op) = compares(ui, rule.op, rule.property.ops()) {
+    if let Some(op) = compares(ui, rule.op, rule.property.ops(), compare) {
         rule.op = op;
     }
     value(ui, rule, choices);
 }
 
 /// The comparison of a rule; gives another one that was chosen.
-fn compares(ui: &mut Ui, now: RuleOp, ops: &[RuleOp]) -> Option<RuleOp> {
+fn compares(ui: &mut Ui, now: RuleOp, ops: &[RuleOp], width: f32) -> Option<RuleOp> {
     let names: Vec<String> = ops.iter().map(|op| op.label().to_owned()).collect();
     let at = ops.iter().position(|op| *op == now).unwrap_or(0);
-    menu(ui, "Comparison", at, &names, COMPARES).and_then(|at| ops.get(at).copied())
+    menu(ui, "Comparison", at, &names, width).and_then(|at| ops.get(at).copied())
 }
 
 /// Whether the value of the rule is a list of words.

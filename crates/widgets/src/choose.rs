@@ -4,8 +4,8 @@
 use craft::ui::choice::{Radio, RadioGroup};
 use craft::ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _, Sizing};
 use craft::ui::pickers::Select;
-use egui::{Painter, Rect, Ui};
-use glyphcraft_kit::{gap, size};
+use egui::{Painter, Rect, Sense, Ui};
+use glyphcraft_kit::{Look, gap, icons, size};
 
 use crate::fields::room;
 
@@ -33,6 +33,32 @@ pub fn radios_but(ui: &mut Ui, name: &str, now: usize, choices: &[&str], gray: &
             all_of(ui, choices, gray);
         });
     })
+}
+
+/// [`radios_below`] with the picture of a choice after its words; `""` for none.
+pub fn radios_signed(ui: &mut Ui, name: &str, now: usize, choices: &[&str], signs: &[&str]) -> Option<usize> {
+    group(ui, name, now, |ui| {
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            for (at, choice) in choices.iter().enumerate() {
+                let line = egui::vec2(ui.available_width(), size::CONTROL);
+                ui.allocate_ui_with_layout(line, egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.set_min_height(size::CONTROL);
+                    radio(ui, at, choice, &[]);
+                    symbol(ui, signs.get(at).copied().unwrap_or_default());
+                });
+            }
+        });
+    })
+}
+
+/// A picture beside the words of a choice; they say what it is, so it has no name of its own. Nothing for `""`.
+pub fn symbol(ui: &mut Ui, icon: &str) {
+    if icon.is_empty() {
+        return;
+    }
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(size::ICON, size::CONTROL), Sense::hover());
+    icons::paint(ui.painter(), rect.center(), icon, size::ICON, Look::of(ui).quiet);
 }
 
 /// [`radios_but`] with each choice on a line of its own, [`size::CONTROL`] high: for long names.
