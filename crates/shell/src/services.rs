@@ -2,20 +2,21 @@
 //! that another program changes. Two questions come from it: 23.7.1 Recover work at the start, 23.5.12 File changed outside.
 
 use std::ffi::OsString;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use craft::ui::runtime::env::{AgeStyle, Env};
 use egui::{Context, Ui};
 use glyphcraft_host::services::{Host, Notice, Options};
-use glyphcraft_kit::controls::check;
 use glyphcraft_kit::dialog::{Button, Dialog, Given, Role};
-use glyphcraft_kit::engine::Session;
+use glyphcraft_kit::engine::{self, Session};
+use glyphcraft_kit::letters::BezPath;
 use glyphcraft_kit::{Asked, Value, json, plain};
+use glyphcraft_widgets::blocks::{SavedRow, saved_rows};
 
 use crate::app::App;
-use crate::asking::{WIDTH, dialog, list, paragraph};
+use crate::asking::{WIDTH, dialog, list};
 use crate::watch::{EVERY, Watch};
 
 pub struct Services {
@@ -27,8 +28,6 @@ pub struct Services {
     recover: Vec<Unsaved>,
     /// Whether to ask about the report of a crash.
     pub crashed: bool,
-    /// The report was copied, which the dialog says.
-    pub copied: bool,
     /// What changed in the file of a font, while that is asked about.
     changed: Option<Changed>,
 }
@@ -40,6 +39,25 @@ struct Unsaved {
     age: u64,
     /// Whether the buttons are about it.
     ticked: bool,
+    /// The copy, and a letter of its font once it was read.
+    path: PathBuf,
+    letter: Option<Option<Letter>>,
+}
+
+/// An outline, its width and the units per em.
+type Letter = (BezPath, f64, u16);
+
+/// The height of the list of copies.
+const LIST: f32 = 350.0;
+
+/// A letter of the font of a copy; `None` for a copy that can't be read as a font.
+fn letter_of(path: &Path) -> Option<Letter> {
+    let read = || {
+        let (font, _) = engine::io::open(path, None).ok()?;
+        let (outline, width) = crate::recent::letter(&font)?;
+        Some((outline, width, font.units_per_em))
+    };
+    engine::guard::catch_panic(read).ok().flatten()
 }
 
 struct Changed {
@@ -62,11 +80,18 @@ impl Services {
         let ctx = ctx.clone();
         let (host, notices) = Host::open(session, &options, Arc::new(move || ctx.request_repaint()));
         let recover = session.recovery_pending().iter();
-        let recover =
-            recover.map(|copy| Unsaved { key: copy.key.clone(), title: copy.title.clone(), age: copy.age.as_secs(), ticked: true }).collect();
+        let recover = recover
+            .map(|copy| Unsaved {
+                key: copy.key.clone(),
+                title: copy.title.clone(),
+                age: copy.age.as_secs(),
+                ticked: true,
+                path: copy.path.clone(),
+                letter: None,
+            })
+            .collect();
         let crashed = !session.crash_pending().is_empty();
-        let services =
-            Services { host: Some(host), watch: Watch::default(), started: Instant::now(), recover, crashed, copied: false, changed: None };
+        let services = Services { host: Some(host), watch: Watch::default(), started: Instant::now(), recover, crashed, changed: None };
         (services, notices.into_iter().filter_map(words).last().unwrap_or_default())
     }
 }
@@ -204,24 +229,35 @@ pub fn show(ui: &mut Ui, app: &mut App) {
 fn recover(ui: &mut Ui, app: &mut App) {
     let env = Env::of(ui);
     let copies = &mut app.services.recover;
-    let ready = copies.iter().any(|copy| copy.ticked);
-    let buttons = vec![Button::new("Discard", Role::Other).ready(ready), Button::action("Recover").ready(ready)];
-    let several = copies.len() > 1;
+    // One font in a frame, so that the window is there at once.
+    if let Some(copy) = copies.iter_mut().find(|copy| copy.letter.is_none()) {
+        copy.letter = Some(letter_of(&copy.path));
+        ui.ctx().request_repaint();
+    }
+    let ticked = copies.iter().filter(|copy| copy.ticked).count();
+    let buttons = vec![
+        Button::new("Discard", Role::Loses).ready(ticked > 0),
+        Button::new("Later", Role::Cancel),
+        Button::action(format!("Recover {ticked}")).ready(ticked > 0),
+    ];
     let given = dialog(ui, &Dialog::new("recover", "Recover Work", WIDTH, buttons), |ui| {
-        paragraph(ui, "The app ended before these changes were saved:");
-        for copy in copies.iter_mut() {
-            let words = format!("{}  ·  {}", copy.title, env.relative_age(copy.age, AgeStyle::Long));
-            if several {
-                let ticked = ui.push_id(&copy.key, |ui| check(ui, &words, copy.ticked)).inner;
-                copy.ticked = ticked.unwrap_or(copy.ticked);
-            } else {
-                paragraph(ui, &words);
-            }
+        let ages: Vec<String> = copies.iter().map(|copy| env.relative_age(copy.age, AgeStyle::Long)).collect();
+        let rows: Vec<SavedRow<'_>> = copies
+            .iter()
+            .zip(&ages)
+            .map(|(copy, age)| {
+                let letter = copy.letter.as_ref().and_then(Option::as_ref).map(|(path, width, em)| (path, *width, *em));
+                SavedRow { key: &copy.key, name: &copy.title, under: age, letter, ticked: copy.ticked }
+            })
+            .collect();
+        let turned = saved_rows(ui, &rows, LIST);
+        if let Some(copy) = turned.and_then(|at| copies.get_mut(at)) {
+            copy.ticked = !copy.ticked;
         }
     });
     let (answer, answered) = match given {
         Given::Nothing => return,
-        Given::Closed => ("later", std::mem::take(copies)),
+        Given::Closed | Given::Button(1) => ("later", std::mem::take(copies)),
         Given::Button(at) => {
             let (answered, mut left): (Vec<_>, Vec<_>) = std::mem::take(copies).into_iter().partition(|copy| copy.ticked);
             left.iter_mut().for_each(|copy| copy.ticked = true);

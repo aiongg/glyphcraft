@@ -146,6 +146,19 @@ fn keep(doc: &DocState, place: &Path) -> std::io::Result<()> {
     std::fs::write(place, json!({ "opened": now(), "em": doc.saved.units_per_em, "letters": outline }).to_string())
 }
 
+/// One letter in the font's main master, and its width: `a`, else `A`, else the first it has.
+pub(crate) fn letter(font: &Font) -> Option<(BezPath, f64)> {
+    let master = &axes::origin(font).or(font.masters.first())?.id;
+    let drawn = |name: &str| {
+        let outline = font.outline(name, master).ok().filter(|outline| !outline.is_empty())?;
+        let width = font.glyph(name)?.layers.iter().find(|layer| layer.id == *master)?.width;
+        Some((outline, width))
+    };
+    let of = |c: char| font.encoded_glyph(u32::from(c)).and_then(|glyph| drawn(&glyph.name));
+    let encoded = || font.glyphs.iter().filter(|glyph| !glyph.unicodes.is_empty()).find_map(|glyph| drawn(&glyph.name));
+    of('a').or_else(|| of('A')).or_else(encoded)
+}
+
 /// `Aa` in the font's main master, else the first two letters it has.
 fn letters(font: &Font) -> Option<BezPath> {
     let master = &axes::origin(font).or(font.masters.first())?.id;
