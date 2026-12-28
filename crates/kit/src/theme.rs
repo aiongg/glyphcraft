@@ -31,7 +31,8 @@ fn rgba(c: egui::Color32) -> Rgba {
 fn pins(look: &Look) -> Pins {
     use ColorToken as T;
     let pinned = [
-        (T::SurfaceBackground, look.frame),
+        // Craft draws the rows of the panel tabs on it.
+        (T::SurfaceBackground, look.shade),
         (T::SurfaceChrome, look.frame),
         (T::SurfaceTitle, look.frame),
         (T::SurfacePage, look.paper),

@@ -267,8 +267,7 @@ impl Panels<'_, '_> {
         let (row, rest) = rect.split_top_bottom_at_y(rect.top() + size::TABS);
         let lines = self.cx.tab().is_some();
         let light = if lines { self.lit.letter } else { self.lit.glyphs };
-        let under = Look::under(ui, light, lines.then_some(self.lit.page));
-        timed("tabs", || tabs::show(ui, row, self.tabs, &under, self.cx));
+        timed("tabs", || tabs::show(ui, row, self.tabs, self.cx));
         let part = if lines { &mut self.parts.canvas } else { &mut self.parts.glyphs };
         set_apart(ui.ctx(), self.lit.page.map(|page| page.drawn.background));
         theme::page(ui, rest, light, |ui| {

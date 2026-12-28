@@ -1,10 +1,8 @@
 //! Colors, distances and sizes. The colors are those of the app's own theme (`theme`), which craft draws its panels with
 //! too. No part of the window has a color or a distance of its own.
 
-use craft::theme::{ColorToken as T, Mode, Rgba, Tokens, over};
-use craft::ui::contract::ThemeScope;
+use craft::theme::{ColorToken as T, Rgba, Tokens, over};
 use craft::ui::runtime::env::Env;
-use craft::ui::style::StyleCx;
 use egui::{Color32, Stroke, Ui};
 
 /// The colors of the drawing area that a person can choose (12.2.4), and the size of nodes. Only the page has them: a panel's
@@ -38,8 +36,11 @@ pub struct Look {
     pub drawn: Drawn,
     /// The title bar and the feet.
     pub frame: Color32,
-    /// The row of tabs, on which the one in front stands in the color of the page.
+    /// The row of tabs, of the window and of the panels: a step darker than the panels.
     pub shade: Color32,
+    /// The tab in front in the row of the window, and the lines between the tabs and under the row.
+    pub tab: Color32,
+    pub tab_line: Color32,
     /// Panels and the control bar.
     pub pane: Color32,
     /// What letters stand on, and the inside of fields.
@@ -121,6 +122,8 @@ pub const LIGHT: Look = Look {
     },
     frame: rgb(0xe9ebed),
     shade: rgb(0xdddfe3),
+    tab: rgb(0xf5f6f7),
+    tab_line: rgb(0xc9ced3),
     pane: rgb(0xf5f6f7),
     paper: rgb(0xffffff),
     ink: rgb(0x15171a),
@@ -170,7 +173,9 @@ pub const DARK: Look = Look {
         nodes: 1.0,
     },
     frame: rgb(0x26282b),
-    shade: rgb(0x2c2e32),
+    shade: rgb(0x141618),
+    tab: rgb(0x2f3236),
+    tab_line: rgb(0x33373b),
     pane: rgb(0x1f2123),
     paper: rgb(0x17191b),
     ink: rgb(0xe4e6e9),
@@ -209,6 +214,9 @@ pub const DARK: Look = Look {
 
 /// [`LIGHT`] for people who asked for more contrast: words nearly black, lines and edges that stand out.
 pub const LIGHT_HIGH: Look = Look {
+    shade: rgb(0xc9ced3),
+    tab: rgb(0xffffff),
+    tab_line: rgb(0x6d747c),
     text: rgb(0x000000),
     quiet: rgb(0x2f3337),
     icon: rgb(0x15171a),
@@ -228,8 +236,12 @@ pub const LIGHT_HIGH: Look = Look {
 
 /// [`DARK`] for people who asked for more contrast.
 pub const DARK_HIGH: Look = Look {
+    shade: rgb(0x000000),
+    tab: rgb(0x3c4147),
+    tab_line: rgb(0x9aa1a9),
     text: rgb(0xffffff),
-    quiet: rgb(0xd6d9dc),
+    // The least that craft leaves as it is: it makes darker words lighter, and `Look::from_tokens` wouldn't know the theme.
+    quiet: rgb(0xe1e4e7),
     icon: rgb(0xffffff),
     line: rgb(0x858c94),
     split: rgb(0x9aa1a9),
@@ -252,23 +264,12 @@ fn color(c: Rgba) -> Color32 {
 
 impl Look {
     pub fn of(ui: &Ui) -> Look {
-        Look::with_chosen(ui, Env::of(ui).tokens.tokens(), ui.data(|data| data.get_temp::<[Page; 2]>(page_id())))
-    }
-
-    /// The colors of a page that lies beside what `ui` draws: one that stays light in a dark window when `light`, with the
-    /// colors a person chose for it.
-    pub fn under(ui: &Ui, light: bool, page: Option<[Page; 2]>) -> Look {
-        let scope = if light { ThemeScope::new().mode(Mode::Light) } else { ThemeScope::new() };
-        StyleCx::with_scoped(ui, &scope, |style| Look::with_chosen(ui, style.tokens, page))
-    }
-
-    fn with_chosen(ui: &Ui, tokens: &Tokens, page: Option<[Page; 2]>) -> Look {
-        let mut look = Look::from_tokens(tokens);
+        let mut look = Look::from_tokens(Env::of(ui).tokens.tokens());
         if let Some([light, dark]) = ui.data(|data| data.get_temp::<[Color32; 2]>(apart_id())) {
             let chosen = if look.is_dark() { dark } else { light };
             look.apart = readable(chosen, look.is_dark());
         }
-        let Some([light, dark]) = page else { return look };
+        let Some([light, dark]) = ui.data(|data| data.get_temp::<[Page; 2]>(page_id())) else { return look };
         let page = if look.is_dark() { dark } else { light };
         Look { paper: page.paper, side: page.closer, wider: page.wider, drawn: page.drawn, ..look }
     }
@@ -293,7 +294,9 @@ impl Look {
         let dark = u16::from(r) + u16::from(g) + u16::from(b) < 384;
         Look {
             frame: on_pane(T::SurfaceChrome),
-            shade: color(over(tokens.color(T::StateHover), over(tokens.color(T::SurfaceChrome), pane))),
+            shade: on_pane(T::SurfaceBackground),
+            tab: color(pane),
+            tab_line: on_pane(T::LineDivider),
             pane: color(pane),
             text: on_pane(T::TextNormal),
             quiet: on_pane(T::TextMuted),
