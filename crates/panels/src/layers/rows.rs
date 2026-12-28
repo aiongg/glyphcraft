@@ -234,7 +234,7 @@ impl Row<'_, '_> {
         }
         left += ARROW;
         left = self.pictures(ui, left, ink);
-        let right = self.right(panel, ui, id, wrong, selected);
+        let right = self.right(panel, ui, id, left, wrong, selected);
         let room = Rect::from_min_max(pos2(left, rect.top()), pos2(right.max(left), rect.bottom()));
         self.name(panel, ui, room, ink);
         self.pointer(panel, ui, &body, (left, right));
@@ -385,7 +385,7 @@ impl Row<'_, '_> {
     }
 
     /// The square of the selection, the warning and the number or range; gives where the room for the name ends.
-    fn right(&self, panel: &mut Layers, ui: &mut Ui, id: egui::Id, wrong: bool, selected: &[usize]) -> f32 {
+    fn right(&self, panel: &mut Layers, ui: &mut Ui, id: egui::Id, start: f32, wrong: bool, selected: &[usize]) -> f32 {
         let (line, rect) = (self.line, self.rect);
         let look = Look::of(ui);
         let mut right = rect.right() - gap::S;
@@ -409,19 +409,30 @@ impl Row<'_, '_> {
             icons::paint(ui.painter(), pos2(right - size::ICON / 2.0, rect.center().y), "warning", size::ICON, look.warn);
             right -= size::ICON + gap::XS;
         }
-        if !line.note.is_empty() {
+        let mut note = line.note.clone();
+        // A version's date gives way to its name: first the year goes, then the date, which stays on the pointer.
+        if matches!(line.what, What::Drawing(_, Sort::Version)) && !note.is_empty() {
+            let width = |text: &str, font: FontId| ui.painter().layout_no_wrap(text.to_owned(), font, look.quiet).size().x;
+            let room = right - start - width(&line.text, egui::TextStyle::Body.resolve(ui.style())) - gap::S - 1.0;
+            let fits = |text: &str| width(text, FontId::proportional(size::SMALL)) <= room;
+            if !fits(&note) {
+                note = note.rsplit_once(' ').map(|(short, _)| short).filter(|short| fits(short)).unwrap_or_default().to_owned();
+                ui.interact(rect, id.with("date"), Sense::hover()).on_hover_text(&line.note);
+            }
+        }
+        if !note.is_empty() {
             let font = FontId::proportional(size::SMALL);
             // The name keeps half of the row.
             let least = rect.left() + rect.width() * 0.55;
             let color = if line.apart { look.apart } else { look.quiet };
-            let width = ui.painter().layout_no_wrap(line.note.clone(), font.clone(), color).size().x.min(right - least);
+            let width = ui.painter().layout_no_wrap(note.clone(), font.clone(), color).size().x.min(right - least);
             let pill = if matches!(line.what, What::Set(_)) { gap::XS } else { 0.0 };
             let room = Rect::from_min_max(pos2(right - width - 1.0 - pill, rect.top()), pos2(right - pill, rect.bottom()));
             if pill > 0.0 {
                 let ground = Rect::from_center_size(room.center(), vec2(room.width() + 2.0 * pill, size::SMALL + gap::S));
                 ui.painter().rect_filled(ground, ground.height() / 2.0, look.band);
             }
-            words_in(ui, room, &line.note, font, color, Align2::RIGHT_CENTER);
+            words_in(ui, room, &note, font, color, Align2::RIGHT_CENTER);
             right = room.left() - gap::S;
         }
         right

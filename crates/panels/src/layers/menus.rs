@@ -169,6 +169,10 @@ fn drawing(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>, line: 
                     cx.run("layers.addBackupLayer", json!({"glyphs": [glyph], "master": layer.master, "from": layer.id}));
                 }
                 calculate(ui);
+                // The row stands for the master in that shape.
+                if menu_row(ui, "Show in Font Info", true) {
+                    show_master(ui, cx, &layer.master);
+                }
             }
             Sort::Axis => {
                 let part = layer.info.attrs.smart_poles.iter().find_map(|pole| here.glyph.info.parts.iter().find(|p| p.name == pole.property));

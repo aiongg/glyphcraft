@@ -70,6 +70,8 @@ impl Letter<'_> {
         let mut scene = Scene::from_font_side(session.font().ok()?, None, self.glyph, Some(self.layer), self.side)?;
         scene.hide_shapes(&session.hidden_shapes);
         scene.focus = self.alone.map(<[usize]>::to_vec);
+        // Anchors are no part of a path that is open alone.
+        scene.anchors_shown = self.alone.is_none();
         Some(scene)
     }
 
