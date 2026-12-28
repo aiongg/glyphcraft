@@ -54,8 +54,8 @@ For a UI or another host driving the engine: [`docs/engine-api.md`](docs/engine-
 - **List first.** What the app does and shows is in the feature list, `spec/features/*.toml`; what is
   built is in `spec/status.toml`, one line per number ([`spec/README.md`](spec/README.md)). The
   change that builds a feature changes its line; `cargo features` checks both files.
-- **Layering** is enforced by `cargo xtask layers`. Nothing below L6 depends on egui, eframe,
-  winit or rfd. Register a new crate in `xtask/src/layers.rs`.
+- **Layering** is enforced by `cargo layers`. Nothing below L6 depends on egui, eframe,
+  winit or rfd. Register a new crate in `xtask/features/src/layers.rs`.
 - **The UI is thin.** Panels read engine state and act through `app.run(id, params)`. Colours and
   sizes come from `theme::Tokens`.
 - **Rust only**, no handwritten JS/TS, no webview shells. **Never break wasm** (`cargo xtask wasm`).

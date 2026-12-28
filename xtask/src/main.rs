@@ -9,7 +9,6 @@ mod cli_options;
 mod codecs;
 mod commands_doc;
 mod corpus;
-mod dialogs;
 mod glyphdata;
 mod glyphdata_check;
 mod glyphsets;
@@ -17,7 +16,6 @@ mod han_readings;
 mod han_sets;
 mod i18n_report;
 mod ico;
-mod layers;
 mod offset;
 mod overlap;
 mod overlap_check;
@@ -31,6 +29,8 @@ mod testfonts;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
+
+use glyphcraft_features_check::layers;
 
 const USAGE: &str = "\
 usage: cargo xtask <command>
@@ -55,7 +55,8 @@ commands:
                   (--check: fail if the file is out of date)
   assets          check that every asset has a row in ASSETS.md and that no font binary is in the repository
   brands          check that user-visible text names no other vendor's products
-  layers          enforce the crate dependency layering (docs/architecture.md)
+  layers          enforce the crate dependency layering (docs/architecture.md) and dialogs built from
+                  blocks (docs/window.md); `cargo layers` runs the same check without building the engine
   i18n-report [--out DIR] [--dir CRAFT_I18N] [--test-language CODE=FILE]...
                   list every English text of the app as a catalog without translations (default
                   target/i18n-report), what each language lacks in i18n/locales and in the shared
@@ -118,7 +119,7 @@ fn main() -> ExitCode {
         Some("panels") => panels::run(&root(), rest.contains(&"--check")),
         Some("assets") => assets::run(&root()),
         Some("brands") => brands::run(&root()),
-        Some("layers") => cmd_layers(),
+        Some("layers") => layers::run(&root()),
         Some("i18n-report") => {
             i18n_report::run(&root(), &rest);
             Ok(())
@@ -209,34 +210,7 @@ fn run(mut cmd: Command, what: &str) -> Result<(), String> {
 }
 
 pub fn metadata() -> Result<serde_json::Value, String> {
-    let out = cargo().args(["metadata", "--format-version", "1", "--no-deps"]).output().map_err(|e| format!("cargo metadata: {e}"))?;
-    if !out.status.success() {
-        return Err(format!("cargo metadata failed:\n{}", String::from_utf8_lossy(&out.stderr)));
-    }
-    serde_json::from_slice(&out.stdout).map_err(|e| format!("cargo metadata: bad JSON: {e}"))
-}
-
-fn cmd_layers() -> Result<(), String> {
-    let crates = layers::from_metadata(&metadata()?)?;
-    println!("Dependency layering (docs/architecture.md)\n");
-    println!("{:<24} {:<12} workspace dependencies", "crate", "layer");
-    for c in &crates {
-        let deps: Vec<String> =
-            c.deps.iter().filter(|d| d.workspace).map(|d| format!("{}{}", layers::short_name(&d.name), d.kind.suffix())).collect();
-        println!("{:<24} {:<12} {}", c.name, layers::describe(layers::classify(&c.name)), deps.join(", "));
-    }
-    let mut violations: Vec<String> = layers::check(&crates).iter().map(ToString::to_string).collect();
-    violations.extend(dialogs::check(&root())?);
-    println!();
-    if violations.is_empty() {
-        println!("layers: {} crates, no violations", crates.len());
-        Ok(())
-    } else {
-        for v in &violations {
-            println!("  - {v}");
-        }
-        Err(format!("{} layering violation(s)", violations.len()))
-    }
+    layers::metadata(&root())
 }
 
 fn cmd_wasm() -> Result<(), String> {
@@ -294,7 +268,7 @@ fn cmd_ci() -> Result<(), String> {
         ("features", Box::new(|| glyphcraft_features_check::run(&root()))),
         ("assets", Box::new(|| assets::run(&root()))),
         ("brands", Box::new(|| brands::run(&root()))),
-        ("layers", Box::new(cmd_layers)),
+        ("layers", Box::new(|| layers::run(&root()))),
         (
             "i18n-report",
             Box::new(|| {

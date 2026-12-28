@@ -1,3 +1,4 @@
 [alias]
 xtask = "run --quiet --package xtask --"
-features = "run --quiet --package glyphcraft-features-check --"
+features = "run --quiet --package glyphcraft-features-check --bin glyphcraft-features-check --"
+layers = "run --quiet --package glyphcraft-features-check --bin layers --"

@@ -4,6 +4,10 @@
 //! fields of the right kind, a part of the window names features that exist, and every number except those marked
 //! `no` has exactly one status line with valid grades.
 
+pub mod layers;
+
+mod dialogs;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
