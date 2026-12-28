@@ -393,8 +393,15 @@ pub(crate) fn ds_axes(font: &Font) -> Vec<DsAxis> {
 /// range (`GSLayer._bracket_info`: an open end is the axis's end).
 type BoxOf = Vec<(usize, Range)>;
 
-/// A glyph's regions, in order of first appearance, each with its alternate layers (indices).
-type GlyphBoxes = (usize, Vec<(BoxOf, Vec<usize>)>);
+/// A region of a glyph's alternate layers: the number of its bracket glyph and its layers (indices).
+struct Boxed {
+    region: BoxOf,
+    number: usize,
+    layers: Vec<usize>,
+}
+
+/// A glyph's regions, in order of first appearance.
+type GlyphBoxes = (usize, Vec<Boxed>);
 
 /// A glyph and master that need copies of master layers, with the rules of each.
 type Problem<'a> = ((usize, &'a str), Vec<Vec<AxisRule>>);
@@ -552,8 +559,8 @@ const FILE_KEYS: [&str; 7] = ["fileName", "glifName", "unicodes", "unicodesRead"
 
 /// Writes the alternate layers as glyphsLib's `to_designspace_bracket_layers` does: each
 /// alternate layer's region (its rules, an open end at the axis's end) gets a glyph
-/// `<glyph>.BRACKET.varAlt<nn>` (numbered per glyph in order of first appearance) in every
-/// master's UFO, from the master's alternate layer for that region or else its master layer;
+/// `<glyph>.BRACKET.varAlt<nn>` (numbered per glyph in order of first appearance, past the
+/// numbers whose names the font's glyphs have) in every master's UFO, from the master's alternate layer for that region or else its master layer;
 /// components of glyphs that have a bracket glyph for the same region point at it; the new glyphs
 /// join their glyph's kerning groups and pairs; and one rule per alternate layer of an exported
 /// glyph, overlaid, substitutes them. Composites first get the alternate layers of their
@@ -620,22 +627,23 @@ fn lower_plain(font: &Font) -> Result<Lowered<'_>> {
             }
         };
         let Some((_, boxes)) = map.get_mut(at) else { continue };
-        let n = match boxes.iter().position(|(b, _)| *b == bx) {
-            Some(p) => p,
+        let Some(g) = font.glyphs.as_arcs().get(alt.glyph) else { continue };
+        let number = match boxes.iter_mut().find(|b| b.region == bx) {
+            Some(b) => {
+                b.layers.push(k);
+                b.number
+            }
             None => {
-                boxes.push((bx.clone(), Vec::new()));
-                boxes.len() - 1
+                let number = free_number(font, &g.name, boxes.last().map_or(1, |b| b.number.saturating_add(1)));
+                boxes.push(Boxed { region: bx.clone(), number, layers: vec![k] });
+                number
             }
         };
-        if let Some((_, list)) = boxes.get_mut(n) {
-            list.push(k);
-        }
-        let Some(g) = font.glyphs.as_arcs().get(alt.glyph) else { continue };
         if !g.export {
             continue;
         }
         let region = Region(bx.iter().filter_map(|(i, r)| Some((axes.get(*i)?.name.clone(), *r))).collect());
-        subs.push((vec![region], vec![(g.name.clone(), bracket_name(&g.name, n))]));
+        subs.push((vec![region], vec![(g.name.clone(), bracket_name(&g.name, number))]));
     }
     let mut rules = Vec::new();
     for (region, substs) in overlay(subs)? {
@@ -655,21 +663,18 @@ fn lower_plain(font: &Font) -> Result<Lowered<'_>> {
     let renamed = |glyph: &str, bx: &BoxOf| -> Option<String> {
         let gi = font.glyphs.position(glyph)?;
         let (_, boxes) = map.iter().find(|(g, _)| *g == gi)?;
-        boxes.iter().position(|(b, _)| b == bx).map(|n| bracket_name(glyph, n))
+        boxes.iter().find(|b| b.region == *bx).map(|b| bracket_name(glyph, b.number))
     };
     let mut made: Vec<(String, String, Glyph)> = Vec::new();
     let mut boxes_out: Vec<(String, String, BoxOf)> = Vec::new();
     let mut named: Vec<(String, String, String)> = Vec::new();
     for (gi, boxes) in &map {
         let Some(g) = font.glyphs.as_arcs().get(*gi) else { continue };
-        for (n, (bx, ks)) in boxes.iter().enumerate() {
-            let name = bracket_name(&g.name, n);
+        for Boxed { region: bx, number, layers: ks } in boxes {
+            let name = bracket_name(&g.name, *number);
             boxes_out.push((name.clone(), g.name.clone(), bx.clone()));
             for a in ks.iter().filter_map(|k| alts.get(*k)).filter(|a| !a.copy) {
                 named.push((g.name.clone(), a.layer.id.clone(), name.clone()));
-            }
-            if font.glyphs.get(&name).is_some() {
-                return Err(UfoError::Unsupported(format!("the glyph `{name}` exists, and an alternate layer of `{}` needs its name", g.name)));
             }
             let mut layers: Vec<Layer> = Vec::new();
             for m in &masters {
@@ -795,9 +800,16 @@ pub(crate) fn unnamed(rules: &[AxisRule]) -> String {
     }
 }
 
-/// `<glyph>.BRACKET.varAlt<nn>` for the `n`-th region (from 0) of a glyph.
-fn bracket_name(glyph: &str, n: usize) -> String {
-    format!("{glyph}{INFIX}varAlt{:02}", n + 1)
+/// `<glyph>.BRACKET.varAlt<nn>`.
+fn bracket_name(glyph: &str, number: usize) -> String {
+    format!("{glyph}{INFIX}varAlt{number:02}")
+}
+
+/// The first number from `from` on whose bracket glyph of `glyph` the font does not have.
+fn free_number(font: &Font, glyph: &str, from: usize) -> usize {
+    // Each number passed over is a glyph of the font.
+    let last = from.saturating_add(font.glyphs.len());
+    (from..=last).find(|n| font.glyphs.get(&bracket_name(glyph, *n)).is_none()).unwrap_or(last)
 }
 
 /// Gives `name` the pairs of `base`: `(base, x)` → `(name, x)`, `(x, base)` → `(x, name)`, and
@@ -941,7 +953,7 @@ const MAX_CELLS: usize = 100_000;
 /// Most ranges [`recover`] tries for one bracket glyph.
 const MAX_CANDIDATES: usize = 4096;
 /// Most cell checks [`recover`] makes in one step before it settles for the boxes around the
-/// rules' regions.
+/// rules' regions, and most steps of [`out_of_order`].
 const MAX_WORK: usize = 20_000_000;
 
 /// A range on each axis; `None` for an axis the range does not narrow.
@@ -1182,10 +1194,71 @@ fn components(g: &Glyph) -> impl Iterator<Item = &str> {
     })
 }
 
+/// Whether two rules hold at one place. Condition sets include their ends, so ranges that only
+/// touch meet; of several conditions on one axis the last counts.
+fn meet(a: &Rule, b: &Rule) -> bool {
+    let bounds = |c: &Condition| (c.min.unwrap_or(f64::NEG_INFINITY), c.max.unwrap_or(f64::INFINITY));
+    a.sets.iter().any(|s| {
+        b.sets.iter().any(|t| {
+            t.iter().all(|c| {
+                s.iter().rfind(|d| d.name == c.name).is_none_or(|d| {
+                    let ((lo, hi), (min, max)) = (bounds(c), bounds(d));
+                    lo.max(min) <= hi.min(max)
+                })
+            })
+        })
+    })
+}
+
+/// The glyphs of the rules `ours` marks that a rule of another kind, standing before one of
+/// theirs, puts in or takes out where both hold: there the order of the two rules decides the
+/// glyph. Alternate layers apply before the document's own rules in every export, so rules can be
+/// theirs only while this is empty.
+///
+/// Rules of the same substitutions stand where the first of them does, as a variable font has them
+/// as one rule.
+pub(crate) fn out_of_order<'a>(rules: &'a [Rule], ours: &[bool]) -> HashSet<&'a str> {
+    let is_ours = |i: usize| ours.get(i) == Some(&true);
+    // Each glyph the marked rules name: the rule's place and the glyph it substitutes.
+    let mut named: HashMap<&str, Vec<(usize, &'a str)>> = HashMap::new();
+    for (i, r) in rules.iter().enumerate().filter(|(i, _)| is_ours(*i)) {
+        for (base, with) in &r.subs {
+            named.entry(base).or_default().push((i, base));
+            named.entry(with).or_default().push((i, base));
+        }
+    }
+    let mut first: HashMap<Vec<&(String, String)>, usize> = HashMap::new();
+    let mut out = HashSet::new();
+    let mut work = 0usize;
+    for (i, r) in rules.iter().enumerate().filter(|(i, _)| !is_ours(*i)) {
+        let mut subs: Vec<&(String, String)> = r.subs.iter().collect();
+        subs.sort();
+        let place = *first.entry(subs).or_insert(i);
+        let cost = r.sets.iter().fold(1usize, |n, s| n.saturating_add(s.len()).saturating_add(1));
+        for g in r.subs.iter().filter(|(from, to)| from != to).flat_map(|(from, to)| [from, to]) {
+            for (at, base) in named.get(g.as_str()).into_iter().flatten() {
+                work = work.saturating_add(1);
+                if *at > place && !out.contains(base) {
+                    work = work.saturating_add(cost);
+                    if rules.get(*at).is_some_and(|o| meet(r, o)) {
+                        out.insert(*base);
+                    }
+                }
+                if work > MAX_WORK {
+                    // Too many to compare: every glyph counts as one.
+                    return named.values().flatten().map(|(_, base)| *base).collect();
+                }
+            }
+        }
+    }
+    out
+}
+
 /// The glyphs whose bracket glyphs must stay glyphs, so that every rule of theirs stays a rule.
 /// Those are the glyphs
 /// - with a bracket glyph that [`alternates_in`] refuses, that a rule of another form names, or
 ///   that a glyph which is no bracket glyph uses as a component;
+/// - that are [`out_of_order`];
 /// - that share a rule with one of these, as a rule is raised whole or not at all;
 /// - that one of these uses as a component, itself or through its bracket glyphs, as writing the
 ///   component's alternate layers would make bracket glyphs of the same names.
@@ -1202,6 +1275,8 @@ fn held<'a>(
         let named = r.subs.iter().flat_map(|(name, with)| [name.as_str(), with.as_str()]);
         start.extend(named.filter_map(|g| base_of.get(g).copied()));
     }
+    let ours: Vec<bool> = found.iter().map(Option::is_some).collect();
+    start.extend(out_of_order(rules, &ours));
     // What holding a glyph holds.
     let mut then: HashMap<&str, Vec<&str>> = HashMap::new();
     for c in found.iter().flatten() {

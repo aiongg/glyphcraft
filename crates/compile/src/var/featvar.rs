@@ -439,11 +439,7 @@ impl AlternateRules {
         if rules.is_empty() {
             return Ok(None);
         }
-        let reread: Vec<OverlayRule<Substitutions>> = first_overlay(&rules, &precedence)?
-            .into_iter()
-            .map(|r| OverlayRule { boxes: vec![r.region], payload: r.payloads.into_iter().flatten().collect() })
-            .collect();
-        let second = overlay_substitutions(&reread, MAX_OVERLAY_WORK)?;
+        let second = overlay_substitutions(&reread(first_overlay(&rules, &precedence)?), MAX_OVERLAY_WORK)?;
         let records = second
             .into_iter()
             .map(|r| {
@@ -514,6 +510,11 @@ fn first_overlay(rules: &[OverlayRule<Substitutions>], precedence: &Precedence) 
         .collect())
 }
 
+/// The records of an overlay as rules, as a document lists them.
+fn reread(records: Vec<OverlayRecord<Substitutions>>) -> Vec<OverlayRule<Substitutions>> {
+    records.into_iter().map(|r| OverlayRule { boxes: vec![r.region], payload: r.payloads.into_iter().flatten().collect() }).collect()
+}
+
 /// An alternate set of a glyph: its box, the name of its alternate glyph and its precedence among
 /// the glyph's sets.
 struct AlternateBox {
@@ -540,7 +541,10 @@ fn in_force<'a>(sets: &'a [AlternateBox], region: &RegionBox) -> Option<&'a Alte
 /// The overlay's input: one rule per alternate set of every exported glyph, in glyph order then
 /// set order, each substituting the set's alternate glyph for its glyph inside the set's box.
 /// A set is left out when another of its glyph has the same box and takes precedence over it, which
-/// happens when the two differ beyond the ends of an axis only.
+/// happens when the two differ beyond the ends of an axis only. The rules of a designspace source
+/// come after them; the alternate sets' are then overlaid among themselves first, which gives the
+/// rules a saved document lists before its own. Otherwise the overlay would join a rule of the
+/// document to a set with the same box, and an alternate glyph would win over the later rule.
 /// A note on rules read only in part goes to `warnings`.
 pub fn alternate_rules(font: &Font, designspace: &Designspace, warnings: &mut Vec<String>) -> Result<Vec<OverlayRule<Substitutions>>, CompileError> {
     Ok(rules_with_precedence(font, designspace, warnings)?.0)
@@ -563,7 +567,11 @@ fn rules_with_precedence(
             }
         }
     }
-    rules.extend(document_rules(font, designspace, warnings)?);
+    let document = document_rules(font, designspace, warnings)?;
+    if !document.is_empty() && !rules.is_empty() {
+        rules = reread(first_overlay(&rules, &precedence)?);
+    }
+    rules.extend(document);
     Ok((rules, precedence))
 }
 

@@ -4,8 +4,8 @@
 //! Characters that are illegal in file names on some system become `_`; an uppercase character
 //! is followed by `_` so names that differ only in case do not collide on case-insensitive file
 //! systems; a leading `.` becomes `_` (unless there is a prefix); a dot-separated part that is a
-//! reserved device name on Windows gets a leading `_`; the result is cut to 255 characters with
-//! the prefix and suffix; and a name that already exists (compared without case) gets a
+//! reserved device name on Windows gets a leading `_`; the result is cut to 255 bytes of UTF-8, the
+//! most a file system takes (fontTools counts characters), with the prefix and suffix; and a name that already exists (compared without case) gets a
 //! fifteen-digit counter.
 
 use std::collections::HashSet;
@@ -15,6 +15,7 @@ const RESERVED: &[&str] = &[
     "aux", "clock$", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9", "con", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6",
     "lpt7", "lpt8", "lpt9", "nul", "prn",
 ];
+/// Most bytes in a file name.
 const MAX_LEN: usize = 255;
 /// How many counters are tried before giving up on a name.
 const MAX_TRIES: u64 = 1_000_000;
@@ -34,6 +35,12 @@ pub fn escape_reserved(name: &str) -> String {
     name.split('.').map(|part| if is_reserved(part) { format!("_{part}") } else { part.to_string() }).collect::<Vec<_>>().join(".")
 }
 
+/// As much of the start of `name` as fits in `bytes`, in whole characters.
+fn cut(name: &str, bytes: usize) -> &str {
+    let end = name.char_indices().map(|(i, c)| i.saturating_add(c.len_utf8())).take_while(|end| *end <= bytes).last().unwrap_or(0);
+    name.get(..end).unwrap_or_default()
+}
+
 /// The file name for `user_name`, given the names already taken, lowercased.
 pub fn user_name_to_file_name(user_name: &str, existing: &HashSet<String>, prefix: &str, suffix: &str) -> Option<String> {
     let mut name = String::with_capacity(user_name.len() + 8);
@@ -47,16 +54,22 @@ pub fn user_name_to_file_name(user_name: &str, existing: &HashSet<String>, prefi
             }
         }
     }
-    let room = MAX_LEN.saturating_sub(prefix.chars().count() + suffix.chars().count());
-    let name: String = name.chars().take(room).collect();
-    let name = escape_reserved(&name);
+    let room = MAX_LEN.saturating_sub(prefix.len() + suffix.len());
+    // The `_` before a reserved part counts too.
+    let mut keep = room;
+    let name = loop {
+        let escaped = escape_reserved(cut(&name, keep));
+        match escaped.len().saturating_sub(room) {
+            0 => break escaped,
+            over => keep = keep.saturating_sub(over),
+        }
+    };
     let full = format!("{prefix}{name}{suffix}");
     if !existing.contains(&full.to_lowercase()) {
         return Some(full);
     }
     // Make room for the counter, then count.
-    let fixed = prefix.chars().count() + suffix.chars().count() + 15;
-    let stem: String = name.chars().take(MAX_LEN.saturating_sub(fixed)).collect();
+    let stem = cut(&name, room.saturating_sub(15));
     (1..MAX_TRIES).map(|n| format!("{prefix}{stem}{n:015}{suffix}")).find(|f| !existing.contains(&f.to_lowercase()))
 }
 
@@ -126,6 +139,16 @@ mod tests {
         let second = glyph_file_name(&long, &HashSet::from([name])).unwrap();
         assert_eq!(second.chars().count(), 255);
         assert!(second.ends_with("a000000000000001.glif"), "{second}");
+    }
+
+    #[test]
+    fn long_names_are_cut_by_bytes() {
+        for name in ["\u{c4}".repeat(120), "\u{6f22}".repeat(85), "a".repeat(244) + ".con"] {
+            let first = layer_dir_name(&name, &HashSet::new()).unwrap();
+            let second = layer_dir_name(&name, &HashSet::from([first.to_lowercase()])).unwrap();
+            assert!(first.len() <= 255 && first.len() > 250, "{first}");
+            assert!(second.len() <= 255 && second.ends_with("000000000000001") && second != first, "{second}");
+        }
     }
 
     /// From fontTools' `Tests/ufoLib/filenames_test.py` (MIT; see `NOTICE`): every ASCII

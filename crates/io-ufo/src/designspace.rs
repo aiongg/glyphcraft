@@ -2465,8 +2465,10 @@ fn patch_sources(
 
 /// Brings `<rules>` to the model. The rules the reader took as the font's alternate layers
 /// ([`RaisedRules`]) are replaced by those the layers make, each in the place of one of them and
-/// the rest after the last; other kept rules stay as written, and without a replaced one the
-/// model's go after them. An unchanged element stays as written.
+/// the rest after the last. Without such a rule, or when one would stand after another kept rule
+/// that decides a glyph of it ([`rules::out_of_order`]), the layers' rules all go before the first
+/// other kept rule: every export applies the alternate layers first. The other kept rules stay as
+/// written, as an unchanged element does.
 fn patch_rules(root: &mut Element, font: &Font, model: &rules::Rules, unit: &str) -> Result<()> {
     let kept = rules::read_rules(root)?;
     let raised = RaisedRules::of(&font.extra);
@@ -2474,39 +2476,40 @@ fn patch_rules(root: &mut Element, font: &Font, model: &rules::Rules, unit: &str
     let replaced: Vec<bool> =
         root.child("rules").into_iter().flat_map(|el| el.elements().filter(|e| e.name() == "rule")).map(|e| raised.holds(e)).collect();
     let others = replaced.contains(&false);
-    // The model's rules that go into the places of replaced ones, and those that go after.
+    // Where the model's rules go: into the places of replaced ones, and the rest before the kept
+    // rule at `after`.
+    let count = replaced.iter().filter(|r| **r).count();
     let mut new = model.rules.iter();
-    let mut placed: Vec<Option<&rules::Rule>> = Vec::with_capacity(replaced.len());
-    let mut left = replaced.iter().filter(|r| **r).count();
-    for is_replaced in &replaced {
-        if !*is_replaced {
-            placed.push(None);
-            continue;
+    let mut placed: Vec<Option<&rules::Rule>> = replaced.iter().map(|r| if *r { new.next() } else { None }).collect();
+    let mut rest: Vec<&rules::Rule> = new.collect();
+    let mut after = replaced.iter().rposition(|r| *r).map_or(0, |i| i.saturating_add(1));
+    // The rules in that order, each with whether it is one of the layers'.
+    let arranged = |k: &rules::Rules, placed: &[Option<&rules::Rule>], rest: &[&rules::Rule], after: usize| -> (Vec<rules::Rule>, Vec<bool>) {
+        let mut all: Vec<(rules::Rule, bool)> = Vec::new();
+        for (i, rule) in k.rules.iter().enumerate() {
+            if i == after {
+                all.extend(rest.iter().map(|r| ((*r).clone(), true)));
+            }
+            match replaced.get(i) {
+                Some(true) => all.extend(placed.get(i).copied().flatten().map(|r| (r.clone(), true))),
+                _ => all.push((rule.clone(), false)),
+            }
         }
-        left = left.saturating_sub(1);
-        placed.push(new.next());
-        if left == 0 {
-            break;
+        if after >= k.rules.len() {
+            all.extend(rest.iter().map(|r| ((*r).clone(), true)));
         }
-    }
-    let after = replaced.iter().rposition(|r| *r).map_or(replaced.len(), |i| i.saturating_add(1));
-    let rest: Vec<&rules::Rule> = new.collect();
+        all.into_iter().unzip()
+    };
     let want: Option<rules::Rules> = match &kept {
         Some(k) if others => {
-            let mut all = rules::Rules { rules: Vec::new(), last: k.last || model.last && !model.rules.is_empty() };
-            for (i, rule) in k.rules.iter().enumerate() {
-                if i == after {
-                    all.rules.extend(rest.iter().map(|r| (*r).clone()));
-                }
-                match replaced.get(i) {
-                    Some(true) => all.rules.extend(placed.get(i).copied().flatten().cloned()),
-                    _ => all.rules.push(rule.clone()),
-                }
+            let (mut all, ours) = arranged(k, &placed, &rest, after);
+            if count == 0 || !rules::out_of_order(&all, &ours).is_empty() {
+                placed.fill(None);
+                rest = model.rules.iter().collect();
+                after = replaced.iter().position(|r| !*r).unwrap_or(0);
+                all = arranged(k, &placed, &rest, after).0;
             }
-            if after >= k.rules.len() {
-                all.rules.extend(rest.iter().map(|r| (*r).clone()));
-            }
-            Some(all)
+            Some(rules::Rules { rules: all, last: k.last || model.last && !model.rules.is_empty() })
         }
         _ => (!model.rules.is_empty()).then(|| model.clone()),
     };
@@ -2524,25 +2527,22 @@ fn patch_rules(root: &mut Element, font: &Font, model: &rules::Rules, unit: &str
         // Where each kept rule is among the element's children.
         let spots: Vec<usize> = el.elements().enumerate().filter(|(_, e)| e.name() == "rule").map(|(i, _)| i).collect();
         // From the last, so that the places before stay where they are.
-        match spots.get(after) {
-            Some(at) => {
-                for (n, r) in rest.iter().enumerate() {
-                    insert_child(el, at.saturating_add(n), rules::rule_element(r), unit, 1);
-                }
-            }
-            None => {
-                for r in &rest {
-                    append_child(el, rules::rule_element(r), unit, 1);
-                }
+        if after >= spots.len() {
+            for r in &rest {
+                append_child(el, rules::rule_element(r), unit, 1);
             }
         }
         for (i, spot) in spots.iter().enumerate().rev() {
-            if replaced.get(i) != Some(&true) {
-                continue;
+            if replaced.get(i) == Some(&true) {
+                remove_child(el, *spot);
+                if let Some(r) = placed.get(i).copied().flatten() {
+                    insert_child(el, *spot, rules::rule_element(r), unit, 1);
+                }
             }
-            remove_child(el, *spot);
-            if let Some(r) = placed.get(i).copied().flatten() {
-                insert_child(el, *spot, rules::rule_element(r), unit, 1);
+            if i == after {
+                for (n, r) in rest.iter().enumerate() {
+                    insert_child(el, spot.saturating_add(n), rules::rule_element(r), unit, 1);
+                }
             }
         }
         return Ok(());
@@ -4838,6 +4838,19 @@ mod tests {
         let back = read(&out.document, &out.ufos).unwrap();
         assert!(back.glyph("a.BRACKET.varAlt01").is_some());
         assert!(info_losses(&font).iter().any(|l| l.starts_with("the alternate layers of glyphs that are not exported")));
+    }
+
+    #[test]
+    fn a_new_bracket_glyph_takes_a_number_no_glyph_has() {
+        let mut font = alternates();
+        let mut held = Glyph::new("a.BRACKET.varAlt01");
+        held.layers = font.glyph("a").unwrap().layers.iter().filter(|l| l.is_master_layer()).cloned().collect();
+        font.glyphs.push(held);
+        let out = write(&font).unwrap();
+        assert!(out.document.contains("with=\"a.BRACKET.varAlt02\"") && !out.document.contains("a.BRACKET.varAlt01"), "{}", out.document);
+        let back = read(&out.document, &out.ufos).unwrap();
+        assert!(back.glyph("a.BRACKET.varAlt01").is_some() && back.glyph("a.BRACKET.varAlt02").is_none());
+        assert_eq!(write(&back).unwrap().document, out.document);
     }
 
     #[test]
