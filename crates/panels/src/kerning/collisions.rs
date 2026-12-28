@@ -7,6 +7,7 @@ use std::rc::Rc;
 use egui::{Align2, FontId, ScrollArea, Ui, vec2};
 use glyphcraft_kit::controls::{button, button_if, caption, fresh, list_row, number, words, words_in};
 use glyphcraft_kit::engine::Session;
+use glyphcraft_kit::message::sign;
 use glyphcraft_kit::{Cx, Look, Value, gap, json, plain, size};
 use glyphcraft_widgets::fields::trimmed;
 
@@ -55,6 +56,7 @@ impl Collisions {
                 self.threshold = threshold;
             }
             find = button(ui, "Find");
+            sign(ui, "Measures pairs of kerning groups");
         });
         if find && fresh(ui) {
             self.chosen = None;
@@ -66,7 +68,6 @@ impl Collisions {
 
         let found = self.found.borrow();
         let Some(found) = found.as_ref().filter(|found| found.font == doc.id && found.master == master && found.direction == direction) else {
-            ui.label(egui::RichText::new("Measures pairs of kerning groups").color(Look::of(ui).quiet));
             return;
         };
         let stale = found.revision != doc.revision;
