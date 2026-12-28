@@ -137,7 +137,10 @@ pub(crate) fn show(ui: &mut Ui, page: &Page<'_>, held: &Held) -> bool {
             // Tab takes a suggestion.
             .lock_focus(true)
             .char_limit(MOST);
+        ui.visuals_mut().selection.bg_fill = look.soft;
+        ui.visuals_mut().selection.stroke.color = look.text;
         let field = ui.put(place, field);
+        ui.painter().rect_stroke(place, 5.0, egui::Stroke::new(1.0, look.hold), egui::StrokeKind::Inside);
         let mut y = place.bottom() + gap::XS;
         if bad {
             let words = format!("Already has an anchor {}", naming.text.trim());
