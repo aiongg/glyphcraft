@@ -82,14 +82,17 @@ fn generate_builds_missing_letters_from_their_parts() {
     assert_eq!(["eacute", "ecaron", "edieresis", "e_zork"].map(|g| groups(&s, g)), [["e.l", "e.r"], ["e.l", "e.r"], ["e.l", "e.r"], ["", ""]]);
     assert_eq!(s.font().unwrap().glyph("eacute").unwrap().layers[0].shapes.len(), 2);
 
-    // An empty letter that was there: Create Composite adds the part in the same step, and does nothing when one is unknown.
+    // An empty letter that was there: Create Composite adds the part in the same step, and leaves out a letter with an unknown one.
     let added = s.doc().unwrap().font.clone();
     run(&mut s, "glyph.newGlyph", json!({"name": "eogonek"}));
     let out = run(&mut s, "glyph.createComposite", json!({"glyphs": ["eogonek"]}));
     assert_eq!((&out["parts"], groups(&s, "eogonek")), (&json!(["ogonekcomb"]), ["e.l", "e.r"].map(String::from)));
     let built = s.doc().unwrap().font.clone();
-    assert!(s.execute("glyph.createComposite", &json!({"glyphs": ["eogonek", "e_zork"]})).is_err());
+    assert!(s.execute("glyph.createComposite", &json!({"glyphs": ["e_zork"]})).is_err());
     assert!(std::sync::Arc::ptr_eq(&s.doc().unwrap().font, &built));
+    let out = run(&mut s, "glyph.createComposite", json!({"glyphs": ["eogonek", "e_zork"]}));
+    assert_eq!((&out["glyphs"][0]["glyph"], &out["notComposed"][0]["glyph"]), (&json!("eogonek"), &json!("e_zork")), "{out}");
+    run(&mut s, "edit.undo", json!({}));
     run(&mut s, "edit.undo", json!({}));
     run(&mut s, "edit.undo", json!({}));
     assert_eq!(s.font().unwrap().glyphs, added.glyphs, "the part goes with the letter");
