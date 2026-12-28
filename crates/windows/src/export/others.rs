@@ -77,7 +77,7 @@ impl Export {
         }
     }
 
-    pub(super) fn images_page(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
+    pub(super) fn images_page(&mut self, ui: &mut Ui, cx: &Cx<'_>, count: Option<usize>) {
         let Some(font) = cx.font() else { return };
         row(ui, "Glyphs", |ui| {
             if let Some(at) = Tabs::new("Glyphs", &["All", "Selected"], usize::from(self.choices.selected)).fitted().show(ui) {
@@ -87,9 +87,9 @@ impl Export {
         row(ui, "", |ui| {
             if self.choices.selected {
                 let glyphs = selected(cx);
-                GlyphLine::new(glyphs.len()).show(ui, Drawn::of(cx), glyphs.iter().map(String::as_str));
+                GlyphLine::new(count.unwrap_or(glyphs.len())).show(ui, Drawn::of(cx), glyphs.iter().map(String::as_str));
             } else {
-                GlyphLine::new(font.glyphs.len()).show(ui, Drawn::of(cx), font.glyphs.iter().map(|glyph| glyph.name.as_ref()));
+                GlyphLine::new(count.unwrap_or(font.glyphs.len())).show(ui, Drawn::of(cx), font.glyphs.iter().map(|glyph| glyph.name.as_ref()));
             }
         });
         master(ui, cx);
@@ -107,6 +107,8 @@ impl Export {
             });
         }
         row(ui, "", |ui| self.place(ui, cx, false));
+        // The distance to the buttons is that of every page.
+        ui.add_space(-gap::M);
     }
 
     pub(super) fn metrics(&self, cx: &Cx<'_>) -> Value {
@@ -126,5 +128,7 @@ impl Export {
             }
         });
         row(ui, "", |ui| self.place(ui, cx, false));
+        // The distance to the buttons is that of every page.
+        ui.add_space(-gap::M);
     }
 }

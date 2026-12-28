@@ -266,9 +266,9 @@
 "14.1.6" = { engine = "complete", window = "complete", old_window = "mostly" }
 "14.1.7" = { engine = "complete", window = "complete", old_window = "mostly" }
 "14.1.8" = { engine = "mostly", window = "complete", old_window = "partial", missing = "Larger: the metrics file of version 3 can't be read or written, its layout isn't published" }
-"14.2.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "No report after problems, no Show Report; no choice of static fonts or variable font" }
-"14.2.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "No report after problems, no Show Report; no choice of static fonts or variable font" }
-"14.2.3" = { engine = "complete", window = "partial", old_window = "partial", missing = "No report for problems found while writing" }
+"14.2.1" = { engine = "complete", window = "complete", old_window = "mostly" }
+"14.2.2" = { engine = "complete", window = "complete", old_window = "mostly" }
+"14.2.3" = { engine = "complete", window = "mostly", old_window = "partial", missing = "A glyph left out is asked about again at the next export" }
 "14.2.4" = { engine = "complete", window = "complete", old_window = "partial" }
 "14.2.5" = { engine = "complete", window = "complete", old_window = "partial" }
 "14.2.6" = { engine = "complete", window = "partial", old_window = "mostly" }
@@ -370,7 +370,7 @@
 "22.1.3" = { window = "partial", missing = "No Static Fonts and Variable Font for each style, no name particles, no character list" }
 "22.1.4" = { window = "mostly", missing = "No search over the list, no tag of your own" }
 "22.1.5" = { window = "complete" }
-"22.2.1" = { window = "mostly", missing = "Larger: no Color or icon-name choices. No report after problems" }
+"22.2.1" = { window = "mostly", missing = "Typing an icon’s name does not give the icon; no choice of the kind of color" }
 "22.2.2" = { window = "mostly", missing = "Larger: no pages AI Agents or Updates" }
 "22.2.3" = { window = "mostly", missing = "Larger: no Check Family Name Online" }
 "22.2.4" = { window = "mostly", missing = "Larger: features and groups are not compared, no picture of the drawings" }
@@ -385,7 +385,7 @@
 "22.2.13" = { window = "mostly", missing = "Larger: only the name, weight and width class of an instance can be changed; quitting does not ask about unsaved projects" }
 "22.2.14" = { window = "none" }
 "22.2.15" = { window = "none" }
-"22.2.16" = { window = "none" }
+"22.2.16" = { window = "complete" }
 "23.1.1" = { window = "complete" }
 "23.1.2" = { window = "complete" }
 "23.1.3" = { window = "mostly" }

@@ -1,5 +1,6 @@
 //! Carrying an export out: every file of it, or none.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -69,6 +70,13 @@ pub struct Done {
 impl Done {
     pub fn count(&self) -> usize {
         self.written.iter().map(|one| one.files.len()).sum()
+    }
+
+    /// Says which glyphs the person left out.
+    pub fn without(mut self, glyphs: &BTreeSet<String>) -> Done {
+        let left_out = |name: &String| Said { about: String::new(), glyph: Some(name.clone()), words: String::new(), left_out: true };
+        self.said.splice(0..0, glyphs.iter().map(left_out));
+        self
     }
 
     fn say(&mut self, about: &str, words: &str) {

@@ -16,8 +16,10 @@ const MOST: usize = 200;
 /// What the engine says about the export as it is chosen now.
 #[derive(Default)]
 pub struct Checked {
-    /// How many fonts it would write; `None` until that is known.
+    /// How many fonts it would write; `None` while the export as it is chosen now is still being looked at.
     pub files: Option<usize>,
+    /// The engine has answered, about this export or the one chosen before.
+    pub known: bool,
     /// Something in it stops the export.
     pub stops: bool,
     pub color: bool,
@@ -64,6 +66,40 @@ pub fn named<'w>(font: &Font, words: &'w str) -> Option<&'w str> {
     words.split('`').skip(1).step_by(2).find(|name| font.glyph(name).is_some())
 }
 
+/// What the engine says of a glyph that can be drawn between its masters, but not well.
+const FOLDS: &str = "between its masters: ";
+
+/// What a warning of the engine is about where that is no glyph, and what it says in a few words. All of it stands under the
+/// pointer.
+pub fn short(warning: &str) -> (String, String) {
+    let quoted = || warning.split('`').nth(1).unwrap_or_default().to_owned();
+    let told = |name: &str, words: &str| (name.to_owned(), words.to_owned());
+    if warning.contains(FOLDS) {
+        return told("", "Masters don’t match");
+    }
+    if warning.starts_with("no .notdef glyph") {
+        return told(".notdef", "Missing, a box is used");
+    }
+    if warning.contains("two anchors to attach by") {
+        return told("", "Two anchors for one mark");
+    }
+    if warning.contains("lists cannot be interpolated") {
+        return (quoted(), "Masters don’t match".to_owned());
+    }
+    if let Some((_, rest)) = warning.split_once("PostScript hint settings (") {
+        let about = rest.split_once("): ").map_or(rest, |(_, about)| about);
+        let short = if rest.contains("zones.tooTall") { "zone too large".to_owned() } else { head(about) };
+        return (String::new(), format!("Hints: {short}"));
+    }
+    (String::new(), head(warning))
+}
+
+/// The first part of a sentence, up to its reason.
+fn head(words: &str) -> String {
+    let end = [": ", " (", "; ", ", so ", ", because "].iter().filter_map(|sign| words.find(sign)).min().unwrap_or(words.len());
+    sentence(words.get(..end).unwrap_or(words))
+}
+
 /// A row about a glyph, or about `name` where it is about none.
 pub fn row(font: &Font, bad: bool, glyph: Option<&str>, name: &str, words: &str, full: &str) -> ProblemRow {
     ProblemRow {
@@ -105,7 +141,7 @@ fn error(font: &Font, without: &BTreeSet<String>, error: &Value) -> Problem {
         "axis" => word(error, "axis").unwrap_or_default().to_owned(),
         "file" => word(error, "file").unwrap_or_default().to_owned(),
         "features" if code => {
-            let name = error.get("entry").and_then(|entry| word(entry, "name")).unwrap_or_default();
+            let name = error.get("entry").and_then(|entry| word(entry, "name")).filter(|name| !name.is_empty()).unwrap_or("Features");
             error.get("line").and_then(Value::as_u64).map_or_else(|| name.to_owned(), |line| format!("{name}, line {line}"))
         }
         _ => String::new(),
@@ -130,12 +166,15 @@ impl Export {
         let Some(font) = cx.font() else { return Checked::default() };
         let mut out = Checked::default();
         let words = self.changed.words(ui, cx);
+        let mut fresh = false;
         let answer = params.and_then(|params| {
             let asked = params.clone();
             let now =
                 self.checked.get(ui, cx, &params.to_string(), move |session| session.query("file.exportFontsCheck", &asked).map_err(|e| plain(&e)));
+            fresh = now.is_some();
             now.or_else(|| self.checked.last(cx))
         });
+        out.known = answer.is_some();
         match answer.as_deref() {
             None => {}
             Some(Err(words)) => {
@@ -145,7 +184,7 @@ impl Export {
                 out.stops = true;
             }
             Some(Ok(found)) => {
-                out.files = found.get("files").and_then(Value::as_u64).and_then(|files| usize::try_from(files).ok());
+                out.files = found.get("files").filter(|_| fresh).and_then(Value::as_u64).and_then(|files| usize::try_from(files).ok());
                 out.color = found.get("color").and_then(Value::as_bool).unwrap_or(false);
                 out.elsewhere = list(found, "installedElsewhere").filter_map(|path| path.as_str().map(str::to_owned)).collect();
                 out.problems.extend(list(found, "errors").take(MOST).map(|one| error(font, &self.without, one)));
@@ -178,8 +217,20 @@ impl Export {
         if let Some(Ok(found)) = answer.as_deref() {
             for warning in list(found, "warnings").filter_map(Value::as_str).take(MOST) {
                 let glyph = named(font, warning);
-                let words = sentence(warning);
-                out.problems.push(Problem { row: row(font, false, glyph, "", &words, &words), leads: about_glyph(glyph), settles: Settles::Nothing });
+                // The engine looks at the drawings before it takes the left out ones away.
+                if warning.contains(FOLDS) && glyph.is_some_and(|glyph| self.without.contains(glyph)) {
+                    continue;
+                }
+                let (name, words) = short(warning);
+                let mut row = row(font, false, glyph, &name, &words, &sentence(warning));
+                let settles = match glyph.filter(|_| warning.contains(FOLDS)) {
+                    Some(glyph) => {
+                        row.button = Some("Leave Out");
+                        Settles::LeavingOut(glyph.to_owned())
+                    }
+                    None => Settles::Nothing,
+                };
+                out.problems.push(Problem { row, leads: about_glyph(glyph), settles });
             }
         }
         out

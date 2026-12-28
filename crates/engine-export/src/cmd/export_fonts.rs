@@ -16,7 +16,6 @@ use super::export_settings::{self, Tab};
 use super::file_io::same_file_key;
 use super::test_install::{self, Built};
 use super::*;
-use crate::EngineError;
 use crate::params::Params;
 
 /// Most runs of static fonts in one export: one for each outline format.
