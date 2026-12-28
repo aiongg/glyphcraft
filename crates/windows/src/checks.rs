@@ -518,7 +518,6 @@ impl Checks {
                     &format!("{} left as it is.", several(plan.skipped, "problem")).replace("problems left as it is", "problems left as they are"),
                 );
             }
-            quiet(ui, "One Undo takes all of it back.");
         });
         if given == Given::Nothing {
             return;

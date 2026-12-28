@@ -128,9 +128,6 @@ impl Part for Extensions {
             });
         }
         ui.add_space(gap::M);
-        let words = "Extensions add filters, checks, drawing views, file formats and macros.";
-        ui.label(egui::RichText::new(words).size(size::WORDS).color(Look::of(ui).quiet));
-        ui.add_space(gap::S);
         let (told, said) = {
             let view = self.view.borrow();
             (view.told.clone(), view.words.clone())

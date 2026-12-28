@@ -310,3 +310,17 @@ details = [
   "They count at once.",
 ]
 
+[[group.f]]
+id = "12.2.11"
+name = "Accent color"
+what = "Choose the color of buttons, check boxes, the chosen tool and selected letters."
+how = "*Settings › Appearance*"
+when = "v1"
+ref = "ours"
+details = [
+  "*Wine*, which is the start value, *Blue*, *Green*, *Gray*, or *Custom* for a color of your own.",
+  "One color for light and dark: each makes it darker or lighter, so that words stay readable.",
+  "The colors of the drawing are apart from it.",
+  "Counts at once.",
+]
+

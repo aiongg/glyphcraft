@@ -27,7 +27,10 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, glyph: &Glyph, layer: &str, names: &[Strin
     let of = format!("{} {}", glyph.name, names.join(" "));
     section(ui, "Anchor Context", |ui| {
         ui.spacing_mut().item_spacing.y = gap::S;
-        let field = Line::new("Anchor Context", now.as_deref()).lines(LINES).of(&of).tip("A line for each context, such as reh-ar *");
+        let field = Line::new("Anchor Context", now.as_deref())
+            .lines(LINES)
+            .of(&of)
+            .tip("A line for each context, as in feature code, such as reh-ar *. The * is this letter.");
         let width = ui.available_width();
         if let Some(words) = field.show(ui, width) {
             enter(cx, glyph, layer, names, words);
@@ -36,9 +39,8 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, glyph: &Glyph, layer: &str, names: &[Strin
             let glyphs: HashSet<&str> = font.glyphs.iter().map(|glyph| glyph.name.as_str()).collect();
             unknown_in_context(text, &glyphs)
         });
-        match problem {
-            Some(name) => under(ui, 0.0, &format!("The font has no glyph {name}"), Look::of(ui).warn),
-            None => under(ui, 0.0, "The letters beside it, as in feature code. * is this letter.", Look::of(ui).quiet),
+        if let Some(name) = problem {
+            under(ui, 0.0, &format!("The font has no glyph {name}"), Look::of(ui).warn);
         }
     });
 }
