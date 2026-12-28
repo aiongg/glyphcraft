@@ -265,8 +265,7 @@ impl Part for Paste {
         });
         ui.add_space(gap::S);
         form::tall_row(ui, "Paste", 3.0 * glyphcraft_kit::size::CONTROL, |ui| self.what(ui));
-        form::row(ui, "", |_| {});
-        self.ticks(ui);
+        form::tall_row(ui, "", 4.0 * glyphcraft_kit::size::CONTROL, |ui| self.ticks(ui));
         ui.add_space(gap::L);
         if self.copied.is_none() {
             // Nothing is said while the clipboard may still answer.
