@@ -20,7 +20,7 @@ use super::{Drawn, Paper, edge, wide};
 use crate::form::room_for;
 
 /// The most letters laid over each other in one row: more add nothing that is seen.
-const LAID: usize = 24;
+pub(super) const LAID: usize = 24;
 /// The most shapes kept.
 const KEPT: usize = 3_000;
 /// The width of the blue edge and how far from the outermost point it goes on, as parts of the em.
@@ -29,7 +29,7 @@ const REACH: f32 = 0.3;
 /// Where the letters stand in a row, from its top, when there is room for them there.
 const FOOT: f32 = 0.72;
 /// How far inside its room the outermost point of the laid letters is.
-const INSET: f32 = 18.0;
+pub(super) const INSET: f32 = 18.0;
 
 pub struct OverlayCard {
     pub name: String,
@@ -69,7 +69,7 @@ struct Shape {
 }
 
 #[derive(Default)]
-struct Shapes {
+pub(super) struct Shapes {
     /// The font, its state, the master and the density of the screen the shapes are for.
     stamp: (u64, u64, String, u32),
     meshes: HashMap<(String, bool, u32), Option<Arc<Shape>>>,
@@ -78,7 +78,7 @@ struct Shapes {
 }
 
 impl Shapes {
-    fn fit(&mut self, drawn: Drawn<'_>, pixels: f32) {
+    pub(super) fn fit(&mut self, drawn: Drawn<'_>, pixels: f32) {
         let stamp = (drawn.doc.id, drawn.doc.revision, drawn.master.to_owned(), pixels.to_bits());
         if self.stamp != stamp || self.meshes.len() > KEPT {
             self.meshes.clear();
@@ -87,7 +87,7 @@ impl Shapes {
         }
     }
 
-    fn ink(&mut self, drawn: Drawn<'_>, name: &str) -> Option<glyphcraft_geom::Rect> {
+    pub(super) fn ink(&mut self, drawn: Drawn<'_>, name: &str) -> Option<glyphcraft_geom::Rect> {
         if let Some(ink) = self.inks.get(name) {
             return *ink;
         }
@@ -105,7 +105,17 @@ impl Shapes {
 }
 
 #[derive(Clone, Default)]
-struct Kept(Arc<Mutex<Shapes>>);
+pub(super) struct Kept(pub(super) Arc<Mutex<Shapes>>);
+
+/// The shapes that the blocks without a scroll area of their own share.
+pub(super) fn kept(ui: &Ui) -> Kept {
+    ui.data_mut(|data| data.get_temp_mut_or_default::<Kept>(Id::unique("letters with an edge")).clone())
+}
+
+fn on_grid(painter: &egui::Painter, at: f32) -> f32 {
+    let pixels = painter.ctx().pixels_per_point();
+    (at * pixels).round() / pixels
+}
 
 fn shape(drawn: Drawn<'_>, name: &str, right: bool, em: f32, pixels: f32) -> Option<Shape> {
     let path = drawn.letters.outline(drawn.doc, name, drawn.master).filter(|path| !path.elements().is_empty())?;
@@ -169,6 +179,73 @@ fn put(painter: &egui::Painter, mesh: &Mesh, by: Vec2, ink: Color32) {
         vertex.color = ink.gamma_multiply(f32::from(vertex.color.a()) / 255.0);
     }
     painter.add(mesh);
+}
+
+/// One letter, its drawing in the middle of `middle`, on the line at `foot`, with `em` points for the em; `right` is the
+/// edge that meets the neighbor. `false` while the glyph draws nothing.
+#[expect(clippy::too_many_arguments, reason = "a letter, where it stands and its two colors")]
+pub(super) fn letter_with_edge(
+    painter: &egui::Painter,
+    shapes: &mut Shapes,
+    drawn: Drawn<'_>,
+    name: &str,
+    right: bool,
+    em: f32,
+    middle: f32,
+    foot: f32,
+    fill: Color32,
+    strip: Color32,
+) -> bool {
+    let upm = f32::from(drawn.doc.font.units_per_em.max(1));
+    let pixels = painter.ctx().pixels_per_point();
+    let Some(ink) = shapes.ink(drawn, name) else { return false };
+    let Some(shape) = shapes.shape(drawn, name, right, em, pixels) else { return false };
+    let centre = ((ink.x0 + ink.x1) / 2.0) as f32 * em / upm;
+    let by = vec2(on_grid(painter, middle - centre), on_grid(painter, foot));
+    put(painter, &shape.fill, by, fill);
+    put(painter, &shape.strip, by, strip);
+    true
+}
+
+/// Letters laid over each other with their edges at the same place.
+pub(super) struct Over<'a> {
+    pub names: &'a [&'a str],
+    /// The one pointed at: it comes last, over the others.
+    pub front: Option<&'a str>,
+    pub right: bool,
+    /// Where the outermost point of each is, and the line they stand on.
+    pub at: f32,
+    pub foot: f32,
+    pub em: f32,
+    pub strength: f32,
+    /// A letter by itself is drawn in full.
+    pub solid_one: bool,
+}
+
+pub(super) fn laid_over(painter: &egui::Painter, shapes: &mut Shapes, drawn: Drawn<'_>, look: &Look, over: &Over<'_>) {
+    let Over { names, front, right, at, foot, em, strength, solid_one } = *over;
+    let upm = f32::from(drawn.doc.font.units_per_em.max(1));
+    let pixels = painter.ctx().pixels_per_point();
+    let share = match names.len() {
+        1 if solid_one => 1.0,
+        count => (0.62 / (count.max(1) as f32).sqrt()).clamp(0.12, 0.36),
+    };
+    let front = front.filter(|front| names.contains(front));
+    let mut put_over = |name: &str, fill: f32, strip: f32| {
+        let Some(ink) = shapes.ink(drawn, name) else { return };
+        let Some(shape) = shapes.shape(drawn, name, right, em, pixels) else { return };
+        let outermost = if right { ink.x1 } else { ink.x0 } as f32 * em / upm;
+        let by = vec2(on_grid(painter, at - outermost), on_grid(painter, foot));
+        put(painter, &shape.fill, by, look.ink.gamma_multiply(fill * strength));
+        put(painter, &shape.strip, by, look.hand.gamma_multiply(strip * strength));
+    };
+    let faint = if front.is_some() { 0.35 } else { 1.0 };
+    for name in names.iter().filter(|name| Some(**name) != front) {
+        put_over(name, share * faint, (share * 2.0).min(1.0) * faint);
+    }
+    if let Some(name) = front {
+        put_over(name, 1.0, 1.0);
+    }
 }
 
 /// A letter in the line of a row.
@@ -422,11 +499,8 @@ impl Row<'_> {
         words_in(ui, words, &format!("@{}", card.name), FontId::proportional(size::WORDS), look.hold, Align2::LEFT_CENTER);
 
         let right = card.left;
-        let pixels = ui.ctx().pixels_per_point();
-        let on_grid = |at: f32| (at * pixels).round() / pixels;
         let strength = if card.on { 1.0 } else { 0.35 };
         let mut pointed: Option<&str> = None;
-        let upm = drawn.map_or(1000.0, |drawn| f32::from(drawn.doc.font.units_per_em.max(1)));
         let painter = ui.painter().with_clip_rect(place.intersect(ui.clip_rect()));
 
         for chip in &laid.chips {
@@ -448,19 +522,14 @@ impl Row<'_> {
                 pointed = Some(letter.as_str());
                 painter.rect_filled(room, size::RADIUS, look.chosen);
             }
-            if let (Some(drawn), Ok(mut shapes)) = (drawn, shapes.0.lock())
-                && let Some(ink) = shapes.ink(drawn, letter)
-                && let Some(shape) = shapes.shape(drawn, letter, right, laid.small, pixels)
-            {
-                let middle = ((ink.x0 + ink.x1) / 2.0) as f32 * laid.small / upm;
-                let by = vec2(on_grid(room.center().x - middle), on_grid(top + laid.foot));
+            if let (Some(drawn), Ok(mut shapes)) = (drawn, shapes.0.lock()) {
                 let (fill, strip) = match (chip.new, out) {
                     (_, true) => (look.quiet.gamma_multiply(0.3), look.quiet.gamma_multiply(0.3)),
                     (true, false) => (look.ink, look.hand),
                     (false, false) => (look.quiet.gamma_multiply(0.55), look.side),
                 };
-                put(&painter, &shape.fill, by, fill.gamma_multiply(strength));
-                put(&painter, &shape.strip, by, strip.gamma_multiply(strength));
+                let (fill, strip) = (fill.gamma_multiply(strength), strip.gamma_multiply(strength));
+                letter_with_edge(&painter, &mut shapes, drawn, letter, right, laid.small, room.center().x, top + laid.foot, fill, strip);
             }
             if out {
                 let cross = room.shrink2(vec2(2.0, gap::M));
@@ -478,27 +547,11 @@ impl Row<'_> {
 
         if let (Some(drawn), Ok(mut shapes)) = (drawn, shapes.0.lock()) {
             let kept = card.letters.iter().enumerate().filter(|(nth, _)| !card.is_out(*nth)).map(|(_, name)| name);
-            let kept: Vec<&String> = kept.chain(&card.there).take(LAID).collect();
-            let share = (0.62 / (kept.len().max(1) as f32).sqrt()).clamp(0.12, 0.36);
-            // The one pointed at comes last, over the others.
-            let front = pointed.filter(|pointed| kept.iter().any(|name| name.as_str() == *pointed));
+            let kept: Vec<&str> = kept.chain(&card.there).take(LAID).map(String::as_str).collect();
             let room = Rect::from_min_size(pos2(place.left() + laid_from, first.top()), vec2(size::OVERLAID_ROOM, first.height()));
             let at = if right { room.right() - INSET } else { room.left() + INSET };
-            let mut put_over = |name: &str, fill: f32, strip: f32| {
-                let Some(ink) = shapes.ink(drawn, name) else { return };
-                let Some(shape) = shapes.shape(drawn, name, right, laid.large, pixels) else { return };
-                let outermost = if right { ink.x1 } else { ink.x0 } as f32 * laid.large / upm;
-                let by = vec2(on_grid(at - outermost), on_grid(first.top() + laid.foot));
-                put(&painter, &shape.fill, by, look.ink.gamma_multiply(fill * strength));
-                put(&painter, &shape.strip, by, look.hand.gamma_multiply(strip * strength));
-            };
-            let faint = if front.is_some() { 0.35 } else { 1.0 };
-            for name in kept.iter().filter(|name| Some(name.as_str()) != front) {
-                put_over(name, share * faint, (share * 2.0).min(1.0) * faint);
-            }
-            if let Some(name) = front {
-                put_over(name, 1.0, 1.0);
-            }
+            let over = Over { names: &kept, front: pointed, right, at, foot: first.top() + laid.foot, em: laid.large, strength, solid_one: false };
+            laid_over(&painter, &mut shapes, drawn, &look, &over);
         }
         if said.is_none() && whole.clicked() && fresh(ui) {
             said = Some(Overlaid::Card(laid.card));

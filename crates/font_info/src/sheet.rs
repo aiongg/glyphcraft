@@ -182,7 +182,7 @@ impl<'a> Row<'a> {
     }
 
     /// The text of each language.
-    fn languages(self) -> Vec<(&'a str, &'a str)> {
+    pub fn languages(self) -> Vec<(&'a str, &'a str)> {
         let all = self.editor("languages").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
         all.iter().filter_map(|entry| Some((entry.get("language")?.as_str()?, entry.get("value")?.as_str()?))).collect()
     }
@@ -203,6 +203,19 @@ impl<'a> Row<'a> {
     }
 }
 
+/// The text of a name that counts for all languages; `None` when the chosen ones differ.
+pub fn main_text(field: Row<'_>) -> Option<String> {
+    if field.is("mixed") {
+        return None;
+    }
+    Some(match field.value() {
+        Some(_) if field.editor_kind() == "languages" => {
+            field.languages().iter().find(|(tag, _)| *tag == MAIN).map_or("", |(_, text)| *text).to_owned()
+        }
+        value => value.map(plain).unwrap_or_default(),
+    })
+}
+
 /// The sentences under a field. Of many, which come from many chosen masters or exports, the first stands for all.
 pub fn tell<'a>(ui: &mut Ui, sentences: impl Iterator<Item = &'a str>) {
     let all: Vec<&str> = sentences.collect();
@@ -214,7 +227,7 @@ pub fn tell<'a>(ui: &mut Ui, sentences: impl Iterator<Item = &'a str>) {
 }
 
 /// What is wrong with a text that the engine takes as it is.
-fn caution(key: &str, text: &str) -> Option<&'static str> {
+pub fn caution(key: &str, text: &str) -> Option<&'static str> {
     let text = text.trim();
     // A name such as {{{familyName}}} stands for the value of another field.
     if text.is_empty() || text.contains("{{{") {
@@ -247,6 +260,8 @@ fn plain(value: &Value) -> String {
 /// What the open search adds.
 enum Adding {
     Entry,
+    /// A name the font doesn't have yet.
+    Field,
     /// A language of the field `key`; it starts with a copy of `text`.
     Language {
         key: String,
@@ -443,6 +458,29 @@ impl Sheet {
         self.finder.open(ui);
     }
 
+    /// Opens the search for the names the font doesn't have.
+    pub fn add_name(&mut self, ui: &Ui) {
+        self.adding = Some(Adding::Field);
+        self.finder.open(ui);
+    }
+
+    /// No field gets the cursor when the page opens.
+    pub fn without_focus(mut self) -> Sheet {
+        self.focus = None;
+        self
+    }
+
+    /// The field of the value of a rare entry; gives the edits a person made.
+    pub fn value_of(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, entry: Row<'_>) -> Vec<Value> {
+        let cursor = self.cursor(entry.key());
+        if self.values.show(ui, cx, hand, &answer.asked, entry) { Vec::new() } else { value(ui, cx, entry, cursor) }
+    }
+
+    /// Chooses nothing, and copies and pastes for what `about` names.
+    pub fn clipboard(&mut self, ui: &Ui, cx: &Cx<'_>, hand: &Hand, about: &Rc<Value>) {
+        self.keys(ui, cx, hand, about);
+    }
+
     /// A field of one of the properties a name has. `named` is where its other languages are kept, when that is another
     /// property.
     pub fn field(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, label: &str, field: Row<'_>, named: Option<&str>) {
@@ -495,8 +533,14 @@ impl Sheet {
             self.adding = Some(Adding::Language { key: owner.to_owned(), text: text.unwrap_or_default(), taken, about: Rc::clone(about) });
             self.finder.open(ui);
         }
-        let Some(more) = more.filter(|_| !several) else { return };
-        for (tag, text) in spoken.iter().filter(|(tag, _)| *tag != MAIN) {
+        if let Some(more) = more.filter(|_| !several) {
+            self.language_rows(ui, cx, hand, about, more);
+        }
+    }
+
+    /// A row for each further language of the field `more`.
+    pub fn language_rows(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, about: &Rc<Value>, more: Row<'_>) {
+        for (tag, text) in more.languages().iter().filter(|(tag, _)| *tag != MAIN) {
             let name = languages::name(tag);
             let cursor = self.cursor(&format!("{}/{tag}", more.key()));
             let (mut entered, mut remove) = (None, false);
@@ -516,6 +560,38 @@ impl Sheet {
             if remove {
                 self.edit(cx, hand, about, more, &json!({"kind": "removeLanguage", "language": tag}));
             }
+        }
+    }
+
+    /// Opens the search for a language of the field `more`, which starts with a copy of `text`.
+    pub fn add_language(&mut self, ui: &Ui, about: &Rc<Value>, more: Row<'_>, text: String) {
+        let taken = more.languages().iter().map(|(tag, _)| (*tag).to_owned()).collect();
+        self.adding = Some(Adding::Language { key: more.key().to_owned(), text, taken, about: Rc::clone(about) });
+        self.finder.open(ui);
+    }
+
+    /// The field of one name, `width` wide and without its label; gives nothing back, what is entered counts.
+    #[expect(clippy::too_many_arguments, reason = "the answer, the field and how it looks")]
+    pub fn name_line(
+        &mut self,
+        ui: &mut Ui,
+        cx: &Cx<'_>,
+        hand: &Hand,
+        answer: &Answer,
+        field: Row<'_>,
+        width: f32,
+        lines: usize,
+        icon: Option<&str>,
+    ) {
+        let speaks = field.editor_kind() == "languages";
+        let text = main_text(field);
+        let mut line = Line::new(field.label(), text.as_deref()).lines(lines).cursor(self.cursor(field.key()));
+        if let Some(icon) = icon {
+            line = line.icon(icon);
+        }
+        if let Some(text) = line.show(ui, width) {
+            let edit = if speaks { json!({"kind": "value", "language": MAIN, "value": text}) } else { json!({"kind": "value", "value": text}) };
+            self.edit(cx, hand, &answer.asked, field, &edit);
         }
     }
 
@@ -594,6 +670,17 @@ impl Sheet {
     pub fn finder(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, about: &Rc<Value>, switches: &[(&str, &str, &str)]) -> Option<String> {
         self.keys(ui, cx, hand, about);
         match self.adding.take()? {
+            Adding::Field => {
+                let offered = self.offered.get(ui, cx, "font.info.listFields", &json!({"scope": self.scope}));
+                let choices = entries::fields(offered.as_deref());
+                if let Some(key) = self.finder.show(ui, "Add a name", &choices) {
+                    let (_, key) = key.split_once(':')?;
+                    self.focus(key);
+                    hand.run(cx, "font.info.addField", with(about, &[("key", json!(key))]));
+                } else if self.finder.is_open() {
+                    self.adding = Some(Adding::Field);
+                }
+            }
             Adding::Entry => {
                 let offered = self.offered.get(ui, cx, "font.info.listFields", &json!({"scope": self.scope}));
                 let described = self.described.get(ui, cx, "font.customParameters.describe", &json!({"scope": self.scope}));
