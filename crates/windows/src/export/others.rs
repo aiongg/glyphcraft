@@ -1,0 +1,130 @@
+//! The pages Images and Metrics.
+
+use egui::{Align, Layout, Sense, Ui, vec2};
+use glyphcraft_kit::controls::{number, pick, words};
+use glyphcraft_kit::{Cx, Look, Value, gap, json, plain, size};
+use glyphcraft_widgets::blocks::{Drawn, GlyphLine, Tabs};
+
+use super::choices::{METRICS, PICTURES, PNG};
+use super::{Export, set};
+
+/// The column of the names.
+const NAMES: f32 = 86.0;
+const MASTER: f32 = 210.0;
+
+/// A row with its name at the left; without one only its room.
+fn row(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui)) {
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        let (rect, _) = ui.allocate_exact_size(vec2(NAMES, size::CONTROL), Sense::hover());
+        words(ui, rect, name, Look::of(ui).text);
+        ui.allocate_ui_with_layout(vec2(ui.available_width(), size::CONTROL), Layout::top_down(Align::Min), add);
+    });
+    ui.add_space(gap::M);
+}
+
+fn selected(cx: &Cx<'_>) -> Vec<String> {
+    match cx.tab() {
+        Some(tab) => tab.open_letter().map(str::to_owned).into_iter().collect(),
+        None => cx.stand.picked.iter().cloned().collect(),
+    }
+}
+
+/// The master whose glyphs are taken is the one in view.
+fn master(ui: &mut Ui, cx: &Cx<'_>) {
+    let Some(font) = cx.font() else { return };
+    row(ui, "Master", |ui| {
+        let names: Vec<String> = font.masters.iter().map(|master| master.name.clone()).collect();
+        let now = font.masters.iter().position(|master| cx.master() == Some(master.id.as_str())).unwrap_or(0);
+        if let Some(id) = pick(ui, "Master", now, &names, MASTER).and_then(|at| font.masters.get(at)).map(|master| master.id.clone()) {
+            cx.desk(move |desk, stand| desk.show_master(stand, &id));
+        }
+    });
+}
+
+impl Export {
+    /// What the page Images exports, without the folder; `None` while no glyph is selected.
+    pub(super) fn pictures(&self, cx: &Cx<'_>) -> Option<Value> {
+        let font = cx.font()?;
+        let mut params = json!({
+            "format": PICTURES.get(self.choices.picture).map_or("svg", |one| one.1),
+            "pixelsPerEm": self.choices.pixels,
+        });
+        // Without a layer the first master is drawn, in color where a glyph has any.
+        if let Some(master) = cx.master().filter(|master| font.masters.first().is_none_or(|first| first.id != *master)) {
+            set(&mut params, "layer", json!(master));
+        }
+        if self.choices.selected {
+            let glyphs = selected(cx);
+            if glyphs.is_empty() {
+                return None;
+            }
+            set(&mut params, "glyphs", json!(glyphs));
+        }
+        Some(params)
+    }
+
+    /// How many pictures there will be: a glyph without a drawing has none.
+    pub(super) fn picture_count(&self, ui: &Ui, cx: &Cx<'_>, params: &Value) -> Option<usize> {
+        let mut asked = params.clone();
+        set(&mut asked, "check", json!(true));
+        let about = asked.to_string();
+        let now = self.drawn.get(ui, cx, &about, move |session| session.execute("glyph.exportArtwork", &asked).map_err(|e| plain(&e)));
+        let answer = now.or_else(|| self.drawn.last(cx))?;
+        match answer.as_ref() {
+            Ok(found) => found.get("files").and_then(Value::as_array).map(Vec::len),
+            Err(_) => Some(0),
+        }
+    }
+
+    pub(super) fn images_page(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
+        let Some(font) = cx.font() else { return };
+        row(ui, "Glyphs", |ui| {
+            if let Some(at) = Tabs::new("Glyphs", &["All", "Selected"], usize::from(self.choices.selected)).fitted().show(ui) {
+                self.choices.selected = at == 1;
+            }
+        });
+        row(ui, "", |ui| {
+            if self.choices.selected {
+                let glyphs = selected(cx);
+                GlyphLine::new(glyphs.len()).show(ui, Drawn::of(cx), glyphs.iter().map(String::as_str));
+            } else {
+                GlyphLine::new(font.glyphs.len()).show(ui, Drawn::of(cx), font.glyphs.iter().map(|glyph| glyph.name.as_ref()));
+            }
+        });
+        master(ui, cx);
+        row(ui, "Format", |ui| {
+            let names = PICTURES.map(|one| one.0);
+            if let Some(at) = Tabs::new("Format", &names, self.choices.picture).fitted().show(ui) {
+                self.choices.picture = at;
+            }
+        });
+        if self.choices.picture == PNG {
+            row(ui, "Pixels per Em", |ui| {
+                if let Some(pixels) = number(ui, "Pixels per Em", Some(self.choices.pixels), true, size::FIELD) {
+                    self.choices.pixels = pixels.round().clamp(1.0, 16384.0);
+                }
+            });
+        }
+        row(ui, "", |ui| self.place(ui, cx, false));
+    }
+
+    pub(super) fn metrics(&self, cx: &Cx<'_>) -> Value {
+        let mut params = json!({ "format": METRICS.get(self.choices.metrics).map_or("metrics", |one| one.1) });
+        if let Some(master) = cx.master() {
+            set(&mut params, "master", json!(master));
+        }
+        params
+    }
+
+    pub(super) fn metrics_page(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
+        master(ui, cx);
+        row(ui, "Format", |ui| {
+            let names = METRICS.map(|one| one.0);
+            if let Some(at) = Tabs::new("Format", &names, self.choices.metrics).fitted().show(ui) {
+                self.choices.metrics = at;
+            }
+        });
+        row(ui, "", |ui| self.place(ui, cx, false));
+    }
+}

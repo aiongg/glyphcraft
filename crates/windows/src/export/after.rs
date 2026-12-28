@@ -1,0 +1,119 @@
+//! What an export wrote, in the place of the choices; or why it wrote nothing.
+
+use craft::ui::sections::{DialogRole, FooterBar, FooterButton};
+use egui::{Sense, Ui, vec2};
+use glyphcraft_kit::controls::{Face, words_as};
+use glyphcraft_kit::{Cx, Look, gap, icons, sentence, size};
+use glyphcraft_widgets::blocks::{Drawn, ProblemHit, ProblemRow, ProblemRows, StyleRow, StyleRows, folder_path};
+
+use super::carry::Done;
+use super::place::{ends, folders};
+use super::problems::{named, row};
+use super::{Export, ID};
+
+const SHOW: &str = if cfg!(target_os = "macos") { "Show in Finder" } else { "Show in Folder" };
+/// How the engine begins what it could not put back after a failed export.
+const NOT_UNDONE: &str = "could not be put back";
+
+/// What a person did with it.
+pub enum Left {
+    Stays,
+    /// Back to the choices.
+    Back,
+    Closed,
+}
+
+fn size_words(bytes: u64) -> String {
+    match bytes {
+        0..1_000_000 => format!("{} KB", bytes.div_ceil(1000)),
+        _ => format!("{:.1} MB", bytes as f64 / 1_000_000.0),
+    }
+}
+
+/// The first line: a sign, what happened in bold, and the folder at the end.
+fn title(ui: &mut Ui, good: bool, words: &str, folder: &str) {
+    ends(
+        ui,
+        |ui| folder_path(ui, &folders(folder), folder, false, ui.available_width() * 0.6),
+        |ui| {
+            let look = Look::of(ui);
+            let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
+            let (icon, ink) = if good { ("check", look.good) } else { ("error", look.bad) };
+            icons::paint(ui.painter(), rect.left_center() + vec2(size::ICON / 2.0, 0.0), icon, size::ICON, ink);
+            words_as(ui, rect.with_min_x(rect.left() + size::ICON + gap::S), words, Face::Bold, look.text);
+        },
+    );
+    ui.add_space(gap::M);
+}
+
+impl Export {
+    pub(super) fn after(&self, ui: &mut Ui, cx: &Cx<'_>, done: &Done) -> Left {
+        let count = done.count();
+        title(ui, true, &format!("{count} file{}", if count == 1 { "" } else { "s" }), &done.folder);
+        let rows: Vec<StyleRow<'_>> = done
+            .written
+            .iter()
+            .map(|one| StyleRow {
+                name: one.name.clone(),
+                word: one.key.as_ref().and_then(|key| self.words.word(key)),
+                on: None,
+                ends: one.files.iter().map(|(format, size)| [format.clone(), size_words(*size)]).collect(),
+            })
+            .collect();
+        if !rows.is_empty() {
+            StyleRows::new("written", &rows).show(ui);
+        }
+        if let Some(font) = cx.font().filter(|_| !done.said.is_empty()) {
+            ui.add_space(gap::L);
+            let glyph = |at: usize| {
+                let said = done.said.get(at)?;
+                said.glyph.as_deref().filter(|name| font.glyph(name).is_some()).or_else(|| named(font, &said.words))
+            };
+            let said: Vec<ProblemRow> = done
+                .said
+                .iter()
+                .enumerate()
+                .map(|(at, one)| {
+                    let words = sentence(&one.words);
+                    let short = if one.left_out { format!("Left out: {}", one.words.replace('`', "")) } else { words.clone() };
+                    let full = if one.about.is_empty() { words } else { format!("{}: {words}", one.about) };
+                    row(font, false, glyph(at), &one.about, &short, &full)
+                })
+                .collect();
+            if let Some(ProblemHit::Open(at)) = ProblemRows::new(&said).show(ui, Drawn::of(cx))
+                && let Some(name) = glyph(at)
+            {
+                self.opened.glyph(cx, name);
+            }
+        }
+        ui.add_space(gap::L);
+        let buttons = [FooterButton::new("Close", DialogRole::Cancel), FooterButton::new(SHOW, DialogRole::Accept)];
+        match FooterBar::buttons(buttons).show_footer(ui).picked {
+            Some(0) => {
+                cx.close(ID);
+                Left::Closed
+            }
+            Some(_) => {
+                cx.show_in_folder(&done.folder);
+                Left::Stays
+            }
+            None => Left::Stays,
+        }
+    }
+
+    pub(super) fn failed(&self, ui: &mut Ui, cx: &Cx<'_>, why: &str) -> Left {
+        let whole = !why.contains(NOT_UNDONE);
+        title(ui, false, if whole { "No file was changed" } else { "The export failed" }, &self.choices.folder);
+        ui.add(egui::Label::new(egui::RichText::new(why).size(size::WORDS).color(Look::of(ui).text)).wrap());
+        ui.add_space(gap::L);
+        let buttons = [FooterButton::new("Close", DialogRole::Cancel), FooterButton::new("Back", DialogRole::Accept)];
+        match FooterBar::buttons(buttons).show_footer(ui).picked {
+            Some(0) => {
+                cx.close(ID);
+                Left::Closed
+            }
+            Some(_) => Left::Back,
+            None => Left::Stays,
+        }
+    }
+}

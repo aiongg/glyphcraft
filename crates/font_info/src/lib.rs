@@ -34,7 +34,7 @@ mod values;
 
 use egui::{ScrollArea, vec2};
 use glyphcraft_kit::{Cx, Look, Part, PartDef, Ui, gap, list, size};
-use glyphcraft_widgets::code_place::{take_code_place, take_letter, take_master};
+use glyphcraft_widgets::code_place::{take_code_place, take_exports, take_letter, take_master};
 use glyphcraft_widgets::page_tabs::page_tabs;
 
 use sheet::Hand;
@@ -56,6 +56,7 @@ pub const PARTS: &[PartDef] = &[
 /// The pages by their numbers.
 const PAGES: &[&str] = &["22.1.1", "22.1.2", "22.1.3", "22.1.4", "22.1.5"];
 const MASTERS: usize = 1;
+const EXPORTS: usize = 2;
 const FEATURES: usize = 3;
 
 struct FontInfo {
@@ -88,7 +89,7 @@ impl FontInfo {
         match self.page {
             0 => scrolled(ui, |ui| self.font.show(ui, cx, &self.hand)),
             1 => self.masters.show(ui, cx, &self.hand),
-            2 => self.exports.show(ui, cx, &self.hand),
+            EXPORTS => self.exports.show(ui, cx, &self.hand),
             FEATURES => self.features.show(ui, cx, &self.hand),
             _ => self.notes.show(ui, cx, &self.hand),
         }
@@ -118,6 +119,10 @@ impl Part for FontInfo {
             self.features.save(cx, &self.hand);
             self.masters.choose(master);
             self.page = MASTERS;
+        }
+        if take_exports(ui, doc.id) {
+            self.features.save(cx, &self.hand);
+            self.page = EXPORTS;
         }
         let names: Vec<&str> = PAGES.iter().filter_map(|id| Some(list::entry(id)?.name.as_str())).collect();
         let chosen = page_tabs(ui, &names, self.page);
