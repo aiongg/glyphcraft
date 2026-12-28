@@ -8,10 +8,11 @@ use glyphcraft_model::{Font, MAX_GLYPHS};
 use serde_json::{Value, json};
 
 use super::font_view::{Listing, Sources, checked_entries, expected_glyph, visible_scripts};
-use super::new_parts::forecast;
+use super::new_parts::{Forecast, forecast};
 use super::*;
 use crate::language_list::folded;
 use crate::params::Params;
+use crate::settings::Reserved;
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -20,8 +21,8 @@ pub fn specs() -> Vec<CommandSpec> {
             "List Glyph Sets for the Sidebar",
             [],
             None,
-            "{} everything fontView.addGlyphSets can add to the sidebar: the languages by name, the countries by continent, the scripts by name and the character sets by script. `id` is what fontView.addGlyphSets and fontView.setVisibleScripts take (latin/de, countries/TW, latin, latin/latin-core). `group` is the continent of a country and the script of a character set, else empty. `find` holds what a search looks through, one item a line, in small letters without accents: the names, and for a country its other names, its code and the names of its languages; fold the text typed the same way. `listed`: it is in the sidebar already; a language that shows only because its script lists all its languages is not. `needs` and `has` count the characters it needs and those the font has (the glyphs of a character set). A script needs what all its languages need → {entries: [{id, kind: \"language\"|\"country\"|\"script\"|\"set\", name, ownName, group, languages?: [names] (country), languageCount?: number (script), find, listed: bool, needs, has}]}",
-            has_doc,
+            "{newFont?: bool (default false)} everything fontView.addGlyphSets can add to the sidebar: the languages by name, the countries by continent, the scripts by name and the character sets by script. `id` is what fontView.addGlyphSets and fontView.setVisibleScripts take (latin/de, countries/TW, latin, latin/latin-core). `group` is the continent of a country and the script of a character set, else empty. `find` holds what a search looks through, one item a line, in small letters without accents: the names, and for a country its other names, its code and the names of its languages; fold the text typed the same way. `listed`: it is in the sidebar already; a language that shows only because its script lists all its languages is not. `needs` and `has` count the characters it needs and those the font has (the glyphs of a character set). A script needs what all its languages need. `newFont`: for a font that is yet to be made, also while none is open: nothing is listed and nothing is there, and `last` names what the last new font was made of (file.newFromGlyphSets) → {last?: [id], entries: [{id, kind: \"language\"|\"country\"|\"script\"|\"set\", name, ownName, group, languages?: [names] (country), languageCount?: number (script), find, listed: bool, needs, has}]}",
+            always,
             list
         ),
         cmd!(
@@ -29,8 +30,8 @@ pub fn specs() -> Vec<CommandSpec> {
             "Describe Glyph Sets",
             [],
             None,
-            "{entries: [id] (as fontView.listGlyphSets gives them, at most 256), characters?: bool (default true)} what these entries need together, each glyph once: the characters in the order of the entries (`character` is empty for a glyph that stands for none), and how many the font has. Of the missing ones, `composed` are built from components when they are added and `empty` come in empty, to be drawn. `parts` counts the further glyphs that are added because others are built of them, such as accents. `room`: how many more glyphs the font can take; the sets fit when `missing` and `parts` together are at most that. characters: false leaves the list out → {needs, has, missing, composed, empty, parts, room, characters?: [{character, name, there: bool}]}",
-            has_doc,
+            "{entries: [id] (as fontView.listGlyphSets gives them, at most 256), characters?: bool (default true), newFont?: bool (default false)} what these entries need together, each glyph once: the characters in the order of the entries (`character` is empty for a glyph that stands for none), and how many the font has. Of the missing ones, `composed` are built from components when they are added and `empty` come in empty, to be drawn. `parts` counts the further glyphs that are added because others are built of them, such as accents. `room`: how many more glyphs the font can take; the sets fit when `missing` and `parts` together are at most that. characters: false leaves the list out. `newFont`: for a font that is yet to be made, also while none is open; its glyphs all come in empty, and those for the marks, figures and punctuation of the languages come on top (file.newFontGlyphs counts all) → {needs, has, missing, composed, empty, parts, room, characters?: [{character, name, there: bool}]}",
+            always,
             describe
         ),
         cmd!(
@@ -45,9 +46,20 @@ pub fn specs() -> Vec<CommandSpec> {
     ]
 }
 
-/// Runs `with` on the catalog of the sidebar.
+/// A font without glyphs, for what a new one lacks.
+fn new_font() -> Font {
+    let mut font = Font::new("");
+    font.glyphs.retain(|_| false);
+    font
+}
+
+/// Runs `with` on the catalog of the sidebar, for `newFont` on that of a font without glyphs.
 fn with_catalog<T>(s: &mut Session, p: &Params, with: impl FnOnce(&gq::Catalog) -> Result<T>) -> Result<T> {
     let sources = Sources::read(s, false)?;
+    if p.bool_or("newFont", false)? {
+        let (font, data) = (new_font(), s.glyph_data()?);
+        return with(&sources.catalog(Env::new(&font, &data, None).map_err(|e| p.bad(e.to_string()))?)?);
+    }
     let props = s.effective_props()?;
     let data = s.glyph_data()?;
     let env = Env::new(s.font()?, &data, None).map_err(|e| p.bad(e.to_string()))?.with_props(&props);
@@ -75,11 +87,12 @@ fn list(s: &mut Session, v: &Value) -> Result<Value> {
     let languages = s.languages()?;
     let data = s.glyph_data()?;
     let by_id: std::collections::HashMap<&str, &crate::language_list::Entry> = languages.iter().map(|l| (l.id.as_str(), l)).collect();
+    let new_font = p.bool_or("newFont", false)?;
     let find = |words: &[&str]| folded(&words.iter().copied().filter(|word| !word.is_empty()).collect::<Vec<_>>().join("\n"));
     // The place of its kind, what it is sorted by within that, and the row.
     let mut rows: Vec<((u8, String), Value)> = with_catalog(s, &p, |catalog| {
         let row = |entry: gq::Offered| {
-            let (id, listed, needs, has) = (entry.id(), entry.listed, entry.needs, entry.has);
+            let (id, listed, needs, has) = (entry.id(), entry.listed && !new_font, entry.needs, entry.has);
             let mut row = json!({"id": id, "ownName": "", "group": "", "listed": listed, "needs": needs, "has": has});
             let (at, more) = match &entry.kind {
                 OfferedKind::Language(language) => {
@@ -117,7 +130,19 @@ fn list(s: &mut Session, v: &Value) -> Result<Value> {
         Ok(catalog.offered().into_iter().map(row).collect())
     })?;
     rows.sort_by(|a, b| a.0.cmp(&b.0));
-    Ok(json!({ "entries": rows.into_iter().map(|(_, row)| row).collect::<Vec<_>>() }))
+    let mut out = json!({ "entries": rows.into_iter().map(|(_, row)| row).collect::<Vec<_>>() });
+    if new_font && let Some(out) = out.as_object_mut() {
+        out.insert("last".into(), json!(last_entries(s, &p)));
+    }
+    Ok(out)
+}
+
+/// What the last new font was made of, without what there is no longer.
+fn last_entries(s: &mut Session, p: &Params) -> Vec<String> {
+    // A stored choice that cannot be read counts as none.
+    let stored = s.settings().reserved::<Value>(Reserved::NewFont).ok().flatten().unwrap_or_default();
+    let ids: Vec<&str> = stored.get("entries").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
+    ids.into_iter().take(gq::MAX_ENTRIES).filter_map(|id| checked_entries(s, p, "last", vec![id]).ok()).flatten().collect()
 }
 
 fn describe(s: &mut Session, v: &Value) -> Result<Value> {
@@ -125,17 +150,20 @@ fn describe(s: &mut Session, v: &Value) -> Result<Value> {
     let ids = entries(s, &p)?;
     let needed = needed(s, &p, &ids)?;
     let data = s.glyph_data()?;
-    let font = s.font()?;
     let missing: Vec<&str> = needed.iter().filter(|(_, there)| !there).map(|(expected, _)| expected.name.as_str()).collect();
-    let forecast = forecast(font, &data, &missing);
+    // New from Glyph Sets composes nothing.
+    let (Forecast { built, parts }, glyphs) = match p.bool_or("newFont", false)? {
+        true => (Forecast { built: 0, parts: Vec::new() }, 0),
+        false => (forecast(s.font()?, &data, &missing), s.font()?.glyphs.len()),
+    };
     let mut out = json!({
         "needs": needed.len(),
         "has": needed.len().saturating_sub(missing.len()),
         "missing": missing.len(),
-        "composed": forecast.built,
-        "empty": missing.len().saturating_sub(forecast.built),
-        "parts": forecast.parts.len(),
-        "room": MAX_GLYPHS.saturating_sub(font.glyphs.len()),
+        "composed": built,
+        "empty": missing.len().saturating_sub(built),
+        "parts": parts.len(),
+        "room": MAX_GLYPHS.saturating_sub(glyphs),
     });
     if p.bool_or("characters", true)?
         && let Some(out) = out.as_object_mut()
