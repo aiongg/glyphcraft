@@ -15,7 +15,6 @@ use super::{Drawn, Paper};
 
 /// A row, and a line of the letters under an open one.
 const ROW: f32 = 58.0;
-const LINE: f32 = 38.0;
 /// The line of the heading.
 const HEADING: f32 = 25.0;
 /// The em of the laid letters and of those one by one.
@@ -93,13 +92,20 @@ struct Laid<'a> {
     chips: Vec<Chip<'a>>,
     /// Where the count stands, and how many are not in the row.
     more: Option<(f32, usize)>,
-    /// How many lines stand under the row.
-    lines: usize,
+    /// The lines that stand under the row: each as tall as its own letters reach.
+    under: Vec<Band>,
+}
+
+/// A line under a row: its top from the top of the row, its height, and where its letters stand.
+struct Band {
+    top: f32,
+    high: f32,
+    foot: f32,
 }
 
 impl Laid<'_> {
     fn height(&self) -> f32 {
-        if self.lines == 0 { ROW } else { ROW + self.lines as f32 * LINE + gap::S }
+        self.under.last().map_or(ROW, |band| band.top + band.high + gap::S)
     }
 }
 
@@ -149,7 +155,8 @@ fn lay<'a>(ui: &Ui, row: &'a GroupRow, open: bool, width: f32, drawn: Option<Dra
     }
     let hidden = all - fit + row.folded.len();
     let more = (hidden > 0).then_some((x + gap::XS, hidden));
-    let mut lines = 0;
+    // How far each line under the row reaches over and under its foot; a name in place of a letter asks the least.
+    let mut reaches: Vec<(f32, f32)> = Vec::new();
     if open && hidden > 0 {
         let (mut x, mut line) = (0.0, 1);
         for name in row.shown.iter().skip(fit).chain(&row.folded) {
@@ -159,10 +166,22 @@ fn lay<'a>(ui: &Ui, row: &'a GroupRow, open: bool, width: f32, drawn: Option<Dra
             }
             chips.push(Chip { name, x, line, wide });
             x += wide;
+            if reaches.len() < line {
+                reaches.push((small * 0.7, small * 0.2));
+            }
+            if let (Some(reach), Some(ink)) = (reaches.last_mut(), drawn.and_then(|drawn| shapes.ink(drawn, name))) {
+                *reach = (reach.0.max(ink.y1 as f32 * small / upm), reach.1.max(-ink.y0 as f32 * small / upm));
+            }
         }
-        lines = line;
     }
-    Laid { large, small, foot, chips, more, lines }
+    let mut top = ROW;
+    let under = reaches.into_iter().map(|(over, below)| {
+        let band = Band { top: top + gap::XS, high: over + below, foot: top + gap::XS + over };
+        top = band.top + band.high;
+        band
+    });
+    let under = under.collect();
+    Laid { large, small, foot, chips, more, under }
 }
 
 impl GroupRows<'_> {
@@ -301,12 +320,9 @@ impl GroupRows<'_> {
                 let painter = ui.painter().with_clip_rect(place.intersect(ui.clip_rect()));
                 let mut pointed = None;
                 for chip in &laid.chips {
-                    let line_top = if chip.line == 0 { place.top() } else { place.top() + ROW + (chip.line - 1) as f32 * LINE };
-                    let high = if chip.line == 0 { ROW - 2.0 * gap::S } else { LINE };
-                    let room = Rect::from_min_size(
-                        pos2(place.left() + LETTERS + chip.x, line_top + if chip.line == 0 { gap::S } else { 0.0 }),
-                        vec2(chip.wide, high),
-                    );
+                    let band = chip.line.checked_sub(1).and_then(|line| laid.under.get(line));
+                    let (top, high, foot) = band.map_or((gap::S, ROW - 2.0 * gap::S, laid.foot), |band| (band.top, band.high, band.foot));
+                    let room = Rect::from_min_size(pos2(place.left() + LETTERS + chip.x, place.top() + top), vec2(chip.wide, high));
                     let response = ui.interact(room, row_id.with(("letter", chip.name)), Sense::click_and_drag());
                     let picked = self.picked_in == Some(row.name.as_str()) && self.picked.contains(chip.name);
                     response.widget_info(|| WidgetInfo::selected(Role::Button, true, picked, format!("{} in @{}", chip.name, row.name)));
@@ -319,9 +335,19 @@ impl GroupRows<'_> {
                             painter.rect_filled(room, size::RADIUS, look.hover);
                         }
                     }
-                    let foot = if chip.line == 0 { place.top() + laid.foot } else { line_top + LINE * 0.74 };
                     let drew = drawn.is_some_and(|drawn| {
-                        letter_with_edge(&painter, &mut shapes, drawn, chip.name, self.right, laid.small, room.center().x, foot, look.ink, look.hand)
+                        letter_with_edge(
+                            &painter,
+                            &mut shapes,
+                            drawn,
+                            chip.name,
+                            self.right,
+                            laid.small,
+                            room.center().x,
+                            place.top() + foot,
+                            look.ink,
+                            look.hand,
+                        )
                     });
                     if !drew {
                         words_in(ui, room, chip.name, FontId::proportional(size::SMALL), look.quiet, Align2::CENTER_CENTER);

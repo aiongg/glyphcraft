@@ -454,7 +454,7 @@ rows = [
   { label = "Groups", serves = ["6.2.2"], note = "a row each: the name, the letters laid over each other and then one by one, the number of pairs; double-click the name to rename" },
   { label = "Accented letters", level = 1, serves = ["6.2.2"], note = "counted as *+N*, with those that don't fit; *›* or the count shows them under the row" },
   { label = "Context menu", level = 1, serves = ["6.2.2"], note = "*Rename*, *Merge Into*, *Delete Group*" },
-  { label = "No Group or All", serves = ["6.2.2"], note = "the glyphs without a group on this side, or every glyph, with its group under it" },
+  { label = "No Group or All", serves = ["6.2.2"], note = "the glyphs without a group on this side, leaving out combining marks, control characters and glyphs that are not exported; or every glyph, with its group under it" },
   { label = "Glyphs", serves = ["6.2.2"], note = "a grid; drag one or several onto a row" },
   { label = "Letters of a row", serves = ["6.2.2"], note = "drag them onto another row, or to the right to take them out" },
   { label = "New group", serves = ["6.2.2"], note = "*+*, or drop glyphs on the foot of the list, marked *+* while you drag" },
