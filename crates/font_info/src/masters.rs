@@ -3,8 +3,9 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use egui::{Align, Layout, Rect, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2};
+use egui::{Align, Align2, FontId, Layout, Rect, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2};
 use glyphcraft_kit::controls::{Heading, icon_button, words};
+use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::{self, Master, axes};
 use glyphcraft_kit::menu::{menu_button, menu_line, menu_row, submenu};
 use glyphcraft_kit::{Cx, Look, Value, gap, json, size};
@@ -19,7 +20,7 @@ use crate::carry::Came;
 use crate::dimensions::Dimensions;
 use crate::master_parts::{self, part};
 use crate::other_glyphs::{self, Offer};
-use crate::page::{self, Word, field_row};
+use crate::page::{self, Naming, Word, field_row};
 use crate::sheet::{Hand, Mark, Row, Sheet, batch, main_text, row_step, tell, warnings};
 
 const ANGLE: &str = "italic angle";
@@ -49,10 +50,8 @@ pub struct Masters {
     next: Next,
     /// The search for the glyph that is the icon of a master.
     icon: Finder,
-    /// The name is being typed; `true` once its field has had the keys.
-    naming: Option<bool>,
-    /// For how many frames that field has been without the keys.
-    left: u8,
+    /// The name is being typed.
+    naming: Naming,
     /// The masters of the other open fonts, asked for and then on show, each with what the command calls it.
     others: Others,
     other_masters: Vec<Other>,
@@ -79,8 +78,7 @@ impl Masters {
             chosen: Vec::new(),
             next: Next::default(),
             icon: Finder::default(),
-            naming: None,
-            left: 0,
+            naming: Naming::default(),
             others: Others::default(),
             other_masters: Vec::new(),
             before: None,
@@ -96,7 +94,7 @@ impl Masters {
         let Some(font) = cx.font() else { return };
         if let Some(added) = self.next.borrow_mut().take() {
             self.chosen = added;
-            (self.naming, self.left) = (Some(false), 0);
+            self.naming.open();
             self.sheet.focus("name");
         }
         match self.sheet.arrived.take() {
@@ -142,7 +140,7 @@ impl Masters {
         }
         // After the page: a field that is still open belongs to the masters it was opened for.
         if let Some(chosen) = then {
-            (self.chosen, self.naming) = (chosen, None);
+            (self.chosen, self.naming) = (chosen, Naming::default());
         }
     }
 
@@ -163,9 +161,7 @@ impl Masters {
         let at: Vec<usize> = font.masters.iter().enumerate().filter(|(_, master)| self.chosen.contains(&master.id)).map(|(at, _)| at).collect();
         let thumb = |ui: &Ui, at: usize, place: Rect| {
             let Some(master) = font.masters.get(at) else { return };
-            if let Some(letter) = page::letter_for(cx, doc, &master.id, icon_of(font, master)) {
-                cx.letters.paint_in(ui.painter(), doc, letter, &master.id, place, Look::of(ui).text);
-            }
+            small_letter(ui, cx, doc, master, icon_of(font, master), place);
         };
         let mut add: Option<(&'static str, Value)> = None;
         let did = side_list::show(ui, "masters", &items, &at, Some(&thumb), |ui| {
@@ -263,7 +259,7 @@ impl Masters {
         }
         self.sheet.finder(ui, cx, hand, &answer.asked, &[]);
         if let Some(id) = taken {
-            (self.chosen, self.naming) = (vec![id], None);
+            (self.chosen, self.naming) = (vec![id], Naming::default());
         }
     }
 
@@ -285,27 +281,17 @@ impl Masters {
                 framed(ui, place, &response);
                 if !same {
                     words(ui, place.shrink(gap::S), "—", look.quiet);
-                } else if let Some(letter) = page::letter_for(cx, doc, &first.id, icon) {
-                    cx.letters.paint_in(ui.painter(), doc, letter, &first.id, place.shrink(gap::S), look.text);
+                } else {
+                    small_letter(ui, cx, doc, first, icon, place.shrink(gap::S));
                 }
                 open = response.on_hover_text("Choose the glyph of the icon").clicked();
 
                 let width = ui.available_width().max(1.0);
                 let (place, _) = ui.allocate_exact_size(vec2(width, HEAD), Sense::hover());
-                if let Some(had) = self.naming {
+                if self.naming.is_open() {
                     let mut inside = ui.new_child(UiBuilder::new().max_rect(place.shrink2(vec2(0.0, (HEAD - size::CONTROL) / 2.0))));
                     sheet.name_line(&mut inside, cx, hand, answer, field, width, 1, None);
-                    // A frame later, so that the field has given what was typed.
-                    let focused = ui.memory(|memory| memory.focused()).and_then(|id| ui.ctx().read_response(id));
-                    if focused.is_some_and(|field| place.contains(field.rect.center())) {
-                        (self.naming, self.left) = (Some(true), 0);
-                    } else if had {
-                        self.left = self.left.saturating_add(1);
-                        ui.ctx().request_repaint();
-                        if self.left > 1 {
-                            self.naming = None;
-                        }
-                    }
+                    self.naming.after(ui, place, &text);
                 } else {
                     let response = ui.interact(place, ui.scope_id().with("name"), Sense::click());
                     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Name: {text}")));
@@ -322,7 +308,7 @@ impl Masters {
                         words(ui, inside, &text, look.text);
                     }
                     if response.on_hover_cursor(egui::CursorIcon::Text).clicked() {
-                        (self.naming, self.left) = (Some(false), 0);
+                        self.naming.open();
                         sheet.focus("name");
                     }
                 }
@@ -341,6 +327,17 @@ impl Masters {
             if let Some(glyph) = self.icon.show(ui, "Icon", &choices) {
                 hand.run(cx, "font.master.set", json!({"masters": of, "icon": glyph}));
             }
+        }
+    }
+}
+
+/// The letter of a master's icon; in a font without drawings a pale n of the app.
+fn small_letter(ui: &Ui, cx: &Cx<'_>, doc: &DocState, master: &Master, icon: &str, place: Rect) {
+    let look = Look::of(ui);
+    match page::letter_for(cx, doc, &master.id, icon) {
+        Some(letter) => cx.letters.paint_in(ui.painter(), doc, letter, &master.id, place, look.text),
+        None => {
+            ui.painter().text(place.center(), Align2::CENTER_CENTER, "n", FontId::proportional(place.height() * 0.7), look.pale);
         }
     }
 }
