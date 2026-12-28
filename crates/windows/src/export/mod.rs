@@ -140,7 +140,8 @@ impl Export {
         if fixed.is_empty() && variable.is_none() {
             return None;
         }
-        let mut params = if self.install { json!({ "testInstall": true }) } else { json!({ "destination": self.choices.folder }) };
+        // The folder decides nothing about the fonts; whether it is there is looked up apart from this.
+        let mut params = if self.install { json!({ "testInstall": true }) } else { json!({}) };
         if !fixed.is_empty() {
             set(&mut params, "static", json!(fixed));
         }
@@ -184,8 +185,9 @@ impl Export {
     fn start(&self, cx: &Cx<'_>, job: Job) {
         let (outcome, installs) = (Rc::clone(&self.outcome), Rc::clone(&self.installs));
         let install = matches!(job.what, What::Install(_));
+        let without = if self.page == FONTS { self.without.clone() } else { BTreeSet::new() };
         cx.work_then(
-            move |session, _, _| carry_out(session, job),
+            move |session, _, _| carry_out(session, job).map(|done| done.without(&without)),
             move |_, result| {
                 installs.forget();
                 // Installed fonts are counted in the row Test Install.
@@ -239,10 +241,10 @@ impl Export {
         }
         ui.add_space(gap::L);
         let mut checked = Checked::default();
-        let mut count = None;
+        let count;
         match self.page {
             FONTS => {
-                checked = self.check(ui, cx, self.fonts(styles, variable).as_ref());
+                checked = self.check(ui, cx, self.fonts(styles, variable).filter(|_| self.filled).as_ref());
                 count = self.count(&checked, styles, variable);
                 self.fonts_page(ui, cx, &checked, styles, variable);
                 self.problems(ui, cx, &checked);
@@ -251,7 +253,7 @@ impl Export {
             }
             IMAGES => {
                 count = self.pictures(cx).and_then(|params| self.picture_count(ui, cx, &params));
-                self.images_page(ui, cx);
+                self.images_page(ui, cx, count);
             }
             _ => {
                 count = Some(1);
@@ -262,7 +264,9 @@ impl Export {
         let install = self.page == FONTS && self.install;
         let folder = self.choices.folder.clone();
         let there = install || (!folder.is_empty() && self.there.is(ui, &folder));
-        let job = self.job(cx, styles, variable).filter(|_| there && !checked.stops && count.is_some_and(|count| count > 0));
+        let job = self
+            .job(cx, styles, variable)
+            .filter(|_| there && (self.page != FONTS || checked.known) && !checked.stops && count.is_some_and(|count| count > 0));
         let s = if count == Some(1) { "" } else { "s" };
         let label = match count.filter(|count| *count > 0) {
             Some(count) if install => format!("Install {count} Font{s}"),

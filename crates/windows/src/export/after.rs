@@ -8,7 +8,7 @@ use glyphcraft_widgets::blocks::{Drawn, ProblemHit, ProblemRow, ProblemRows, Sty
 
 use super::carry::Done;
 use super::place::{ends, folders};
-use super::problems::{named, row};
+use super::problems::{named, row, short};
 use super::{Export, ID};
 
 const SHOW: &str = if cfg!(target_os = "macos") { "Show in Finder" } else { "Show in Folder" };
@@ -65,23 +65,25 @@ impl Export {
         }
         if let Some(font) = cx.font().filter(|_| !done.said.is_empty()) {
             ui.add_space(gap::L);
-            let glyph = |at: usize| {
-                let said = done.said.get(at)?;
-                said.glyph.as_deref().filter(|name| font.glyph(name).is_some()).or_else(|| named(font, &said.words))
-            };
-            let said: Vec<ProblemRow> = done
-                .said
-                .iter()
-                .enumerate()
-                .map(|(at, one)| {
-                    let words = sentence(&one.words);
-                    let short = if one.left_out { format!("Left out: {}", one.words.replace('`', "")) } else { words.clone() };
-                    let full = if one.about.is_empty() { words } else { format!("{}: {words}", one.about) };
-                    row(font, false, glyph(at), &one.about, &short, &full)
-                })
-                .collect();
+            let mut said: Vec<ProblemRow> = Vec::new();
+            for one in &done.said {
+                let whole = sentence(&one.words);
+                let (name, words) = match one.words.replace('`', "") {
+                    words if !one.left_out => Some(short(&one.words)).filter(|told| !told.1.is_empty()).unwrap_or((String::new(), words)),
+                    words if words.is_empty() => (String::new(), "Left out".to_owned()),
+                    words => (String::new(), format!("Left out: {words}")),
+                };
+                let name = if name.is_empty() { one.about.clone() } else { name };
+                let glyph = one.glyph.as_deref().filter(|name| font.glyph(name).is_some()).or_else(|| named(font, &one.words));
+                let full = if one.about.is_empty() { whole } else { format!("{}: {whole}", one.about) };
+                // The same of several places is one row.
+                match said.iter_mut().find(|row| row.glyph.as_deref() == glyph && row.name == name && row.words == words) {
+                    Some(row) => row.full = format!("{}\n{full}", row.full),
+                    None => said.push(row(font, false, glyph, &name, &words, &full)),
+                }
+            }
             if let Some(ProblemHit::Open(at)) = ProblemRows::new(&said).show(ui, Drawn::of(cx))
-                && let Some(name) = glyph(at)
+                && let Some(name) = said.get(at).and_then(|row| row.glyph.as_deref())
             {
                 self.opened.glyph(cx, name);
             }

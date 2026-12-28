@@ -2,7 +2,8 @@
 
 use std::time::Duration;
 
-use egui::{Frame, Margin, ScrollArea, Ui, ViewportCommand, vec2};
+use craft::ui::runtime::measure;
+use egui::{Frame, Margin, ScrollArea, Ui, ViewportCommand, ViewportId, vec2};
 use glyphcraft_kit::gap;
 
 /// The width the window opens with, and the least height it can be given.
@@ -31,6 +32,11 @@ impl Fit {
     /// Draws the page with the distances around it. It scrolls where the window can't be as high as it.
     pub fn show(&mut self, ui: &mut Ui, draw: impl FnOnce(&mut Ui)) {
         let ctx = ui.ctx().clone();
+        // craft also draws the page unseen to measure it, and at first inside the main window, whose size is none of this.
+        if measure::active(&ctx) || ctx.viewport_id() == ViewportId::ROOT {
+            page(ui, draw);
+            return;
+        }
         let (frame, now) = (ctx.cumulative_frame_nr(), ui.input(|input| input.time));
         if frame < self.frame {
             *self = Fit::default();
@@ -38,16 +44,10 @@ impl Fit {
         self.frame = frame;
         let first = self.asked == 0.0;
         let given = ui.available_height();
-        let page = |ui: &mut Ui| {
-            Frame::new().inner_margin(Margin::same(gap::S as i8)).show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                draw(ui);
-            })
-        };
         let needs = if !first && self.needs > given + 1.0 && now > self.at + TAKES {
-            ScrollArea::vertical().auto_shrink(false).show(ui, page).content_size.y
+            ScrollArea::vertical().auto_shrink(false).show(ui, |ui| page(ui, draw)).content_size.y
         } else {
-            page(ui).response.rect.height()
+            page(ui, draw)
         };
         if (needs - self.needs).abs() > 1.0 {
             (self.needs, self.since) = (needs, now);
@@ -70,4 +70,13 @@ impl Fit {
         ctx.send_viewport_cmd(ViewportCommand::InnerSize(vec2(if first { WIDE } else { window.x }, fits)));
         ctx.request_repaint_after(Duration::from_secs_f64(TAKES));
     }
+}
+
+/// The page with the distances around it. Gives its height.
+fn page(ui: &mut Ui, draw: impl FnOnce(&mut Ui)) -> f32 {
+    let shown = Frame::new().inner_margin(Margin::same(gap::S as i8)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        draw(ui);
+    });
+    shown.response.rect.height()
 }

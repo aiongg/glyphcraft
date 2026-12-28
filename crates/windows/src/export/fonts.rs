@@ -20,6 +20,8 @@ const BESIDE: f32 = 28.0;
 const COLUMN: f32 = 90.0;
 const OPTION: f32 = 32.0;
 const OPTIONS: f32 = 270.0;
+/// The name before the choice of the curves.
+const CURVES: f32 = 56.0;
 
 /// The name of a part with its box and how many fonts it has. Gives the new state of the box.
 fn heading(ui: &mut Ui, name: &str, count: usize, on: Option<bool>, end: impl FnOnce(&mut Ui)) -> Option<bool> {
@@ -193,7 +195,17 @@ impl Export {
     /// How many files there will be, for the button: the fonts of the check, a collection in place of the single ones, and what is
     /// made besides.
     pub(super) fn count(&self, checked: &Checked, styles: &[Style], variable: &[Variable]) -> Option<usize> {
-        let fonts = checked.files?;
+        let ticks = |on: &[bool]| on.iter().filter(|on| **on).count();
+        // Until the check of what was chosen last is there: a file for each style and format.
+        let fonts = checked.files.unwrap_or_else(|| {
+            let [otf, ttf, woff2, woff] = self.choices.formats;
+            let web = !self.install;
+            let fixed = if self.fixed(variable) { self.ticked(styles).len() * ticks(&[otf, ttf, woff2 && web, woff && web]) } else { 0 };
+            let [plain, woff2, woff] = self.choices.variable_formats;
+            let kinds = ticks(&[plain, woff2 && web, woff && web]);
+            let files = variable.iter().filter(|one| !self.choices.variable_out.contains(&one.name)).count() * kinds;
+            fixed + if self.choices.variable { files } else { 0 }
+        });
         if self.install {
             return Some(fonts);
         }
@@ -279,12 +291,12 @@ impl Export {
         let web = !self.install;
         let mut clicked = None;
         let letters = self.words.letters(styles);
-        let (words, choices, open) = (&self.words, &mut self.choices, &mut self.more[1]);
+        let (drawn, choices, open) = (&self.words, &mut self.choices, &mut self.more[1]);
         let rows: Vec<StyleRow<'_>> = variable
             .iter()
             .map(|one| StyleRow {
                 name: one.stem.clone(),
-                word: words.word(&one.key),
+                word: drawn.word(&one.key),
                 on: (variable.len() > 1).then(|| !choices.variable_out.contains(&one.name)),
                 ends: Vec::new(),
             })
@@ -298,13 +310,18 @@ impl Export {
                 let plain = if choices.truetype { "TTF" } else { "OTF" };
                 formats(ui, "screen", [Some((plain, ttf, true)), None]);
                 formats(ui, "language", [Some(("WOFF2", woff2, web)), Some(("WOFF", woff, web))]);
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = gap::M;
-                    ui.label(egui::RichText::new("Curves").size(size::WORDS).color(Look::of(ui).text));
+                ui.add_space(gap::S);
+                let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
+                let mut row = ui.new_child(UiBuilder::new().max_rect(rect).id_salt("curves").layout(Layout::left_to_right(Align::Center)));
+                {
+                    let ui = &mut row;
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    let (rect, _) = ui.allocate_exact_size(vec2(CURVES, size::CONTROL), Sense::hover());
+                    words(ui, rect, "Curves", Look::of(ui).text);
                     if let Some(at) = Tabs::new("Curves", &["TrueType", "PostScript"], usize::from(!choices.truetype)).fitted().show(ui) {
                         choices.truetype = at == 0;
                     }
-                });
+                }
                 more(ui, open, |ui| {
                     if choices.truetype {
                         option(ui, "Autohint", &mut choices.variable_autohint, None);
