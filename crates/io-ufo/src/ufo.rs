@@ -3194,7 +3194,7 @@ pub(crate) fn font_losses(font: &Font, files: FilesFrom, carried: Option<Carried
 /// With `ufo_kept` (saving as one UFO), only the designspace document's parts.
 pub fn kept_data_losses(font: &Font, ufo_kept: bool) -> Vec<String> {
     let document = font.extra.get(Family::Designspace, "document").and_then(Value::as_str);
-    let mut document = document.map(|t| document_data(t, font.extra.get(Family::Designspace, "rules").is_some())).unwrap_or_default();
+    let mut document = document.map(|t| document_data(t, &glyphcraft_model::RaisedRules::of(&font.extra))).unwrap_or_default();
     let traded = font.masters.iter().filter_map(OwnLayer::of).filter(OwnLayer::trades).count();
     if traded > 0 {
         document.push(format!("which UFO layer is the default one, where a source names another layer ({traded})"));
@@ -3247,12 +3247,12 @@ pub fn kept_data_losses(font: &Font, ufo_kept: bool) -> Vec<String> {
 
 /// The parts of a kept designspace document no model field holds: rules that are not alternate
 /// layers, variable fonts' axis subsets, and other top-level elements.
-fn document_data(text: &str, rules_raised: bool) -> Vec<String> {
+fn document_data(text: &str, raised: &glyphcraft_model::RaisedRules<'_>) -> Vec<String> {
     const TYPED: [&str; 6] = ["axes", "sources", "instances", "variable-fonts", "lib", "rules"];
     let Ok(doc) = xml::parse(text) else { return Vec::new() };
     let root = &doc.root;
     let mut out = Vec::new();
-    if !rules_raised && root.child("rules").is_some_and(|r| r.elements().next().is_some()) {
+    if root.child("rules").is_some_and(|r| r.elements().any(|rule| !raised.holds(rule))) {
         out.push("the designspace's rules, which are not alternate layers".to_string());
     }
     let subsets = root

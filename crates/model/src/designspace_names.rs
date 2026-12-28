@@ -21,12 +21,34 @@ use glyphcraft_plist::{Str, Value};
 
 use crate::rename::{free_names, named_before, shown_name};
 use crate::ufo_kept::{names_in_lib, rename_in_lib};
-use crate::{Family, Font, GlyphReference, UserData};
+use crate::{Extra, Family, Font, GlyphReference, UserData};
 
 /// The key of the kept document.
 const DOCUMENT: &str = "document";
-/// The key of the mark that the document's rules became alternate layers.
+/// The key of the mark that rules of the document became alternate layers.
 const RAISED: &str = "rules";
+
+/// The rules of the kept document that the reader made alternate layers, by its `rules` mark: `true` for all of them,
+/// else the bracket glyphs it turned back into layers. Those rules are written and exported from the layers, and every
+/// other rule from the document.
+pub struct RaisedRules<'a> {
+    all: bool,
+    glyphs: HashSet<&'a str>,
+}
+
+impl<'a> RaisedRules<'a> {
+    pub fn of(extra: &'a Extra) -> Self {
+        let mark = extra.get(Family::Designspace, RAISED);
+        let glyphs = mark.and_then(Value::as_array).into_iter().flat_map(|a| &a.items).filter_map(Value::as_str).collect();
+        RaisedRules { all: mark.and_then(Value::as_bool) == Some(true), glyphs }
+    }
+
+    /// Whether the `<rule>` is one of them: it substitutes bracket glyphs that became layers, and no other.
+    pub fn holds(&self, rule: &Element) -> bool {
+        let mut subs = rule.elements().filter(|e| e.name() == "sub").peekable();
+        self.all || subs.peek().is_some() && subs.all(|s| s.attr("with").is_some_and(|w| self.glyphs.contains(w)))
+    }
+}
 
 /// Renames glyphs (old name → new name, all at once) in the kept document and in the lists of its libs, and adds the places to
 /// `out`, each once per name. A document that names no old glyph keeps its text, as one that does not parse does.
@@ -50,13 +72,13 @@ fn rename_document(font: &mut Font, map: &HashMap<&str, &str>, keep_traded: bool
         return;
     }
     let Ok(mut doc) = xml::parse(text) else { return };
-    let raised = font.extra.get(Family::Designspace, RAISED).and_then(Value::as_bool) == Some(true);
+    let raised = RaisedRules::of(&font.extra);
     let free = free_names(map);
     let mut found = Vec::new();
     let mut changed = false;
     for list in doc.root.elements_mut() {
         let item = match list.name() {
-            "rules" if !raised => "rule",
+            "rules" => "rule",
             "sources" => "source",
             "instances" => "instance",
             _ => continue,
@@ -68,6 +90,7 @@ fn rename_document(font: &mut Font, map: &HashMap<&str, &str>, keep_traded: bool
             };
             let mut names = Names { map, free: &free, place, seen: HashSet::new(), found: &mut found, changed: false };
             match item {
+                "rule" if raised.holds(el) => {}
                 "rule" => named(el, "sub").filter(|sub| !(keep_traded && trades(sub, map))).for_each(|sub| names.rename(sub, &["name", "with"])),
                 "source" => named(el, "glyph").for_each(|glyph| names.rename(glyph, &["name"])),
                 _ => {

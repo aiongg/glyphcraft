@@ -2,7 +2,7 @@
 //! read back from the font at user values of its own axes.
 
 use glyphcraft_model::plist::{Dict, Number, Str, Value};
-use glyphcraft_model::{AxisRange, Family, Snippet};
+use glyphcraft_model::{AxisRange, AxisRule, Family, Snippet};
 use skrifa::raw::tables::gpos::{PositionSubtables, SinglePos};
 use skrifa::raw::tables::gsub::{SingleSubst, SubstitutionSubtables};
 use skrifa::raw::tables::layout::{Condition, DeviceOrVariationIndex};
@@ -618,4 +618,76 @@ fn a_value_on_many_axes_can_be_cut_to_a_part() {
         let found = advance(&v, "va01", &coords(&v, axis, user));
         assert!((found - expected).abs() <= 0.5, "{axis} at {user}: {found}, not {expected}");
     }
+}
+
+/// A designspace with a substitution rule of its own beside alternate layers opens with both, and
+/// exports as it did; a glyph whose bracket glyph another rule names stays with its rules.
+#[test]
+fn a_designspace_with_rules_of_its_own_opens_its_alternate_layers_again() {
+    use glyphcraft_io_ufo::designspace::{read, write};
+
+    let mut f = weights(None, &[400.0, 900.0]);
+    let drawn = |w: f64| vec![layer("master1", w, vec![rect(100.0)]), layer("master2", w + 100.0, vec![rect(100.0)])];
+    f.glyphs = GlyphTable::from_glyphs(
+        [("a", 0x61), ("e", 0x65), ("o", 0x6F), ("x", 0x78), ("a.1", 0xE000)].map(|(n, u)| Arc::new(glyph(n, u, drawn(300.0)))).to_vec(),
+    );
+    let own = "<rules>\n    <rule name=\"currency\">\n      <conditionset>\n        \
+               <condition name=\"Weight\" minimum=\"700\" maximum=\"900\"/>\n      </conditionset>\n      \
+               <sub name=\"a\" with=\"a.1\"/>\n    </rule>\n  </rules>\n  <sources>";
+    let plain = write(&f).unwrap();
+    let mut font = read(&plain.document.replace("<sources>", own), &plain.ufos).unwrap();
+    for (name, min, max) in [("a", Some(600.0), None), ("e", Some(600.0), None), ("o", None, Some(500.0))] {
+        let rules = font.axes.at([AxisRule { min, max }]);
+        let mut alternate = layer("alternate", 700.0, vec![rect(50.0)]);
+        alternate.master = "master1".into();
+        alternate.info.name = Some(format!("{name} alternate"));
+        alternate.info.attrs.axis_rules = rules;
+        let mut g = font.glyph_mut(name).unwrap();
+        g.layers.push(alternate);
+        g.info.last_change = Some("2026-01-02 03:04:05 +0000".into());
+    }
+    let alternates = |f: &Font, name: &str| f.glyph(name).unwrap().layers.iter().filter(|l| !l.info.attrs.axis_rules.is_empty()).count();
+    let exported = |f: &Font| {
+        let v = made("rules", f);
+        [420.0, 650.0, 800.0].map(|at| {
+            let mut s = subs(&v, &coords(&v, "wght", at));
+            s.sort();
+            s
+        })
+    };
+    let before = exported(&font);
+    assert!(before.iter().all(|s| !s.is_empty()), "{before:?}");
+
+    let out = write(&font).unwrap();
+    let back = read(&out.document, &out.ufos).unwrap();
+    assert_eq!(["a", "e", "o"].map(|n| alternates(&back, n)), [1, 1, 1], "{}", out.document);
+    assert!(back.glyphs.iter().all(|g| !g.name.contains(".BRACKET.")));
+    assert_eq!(exported(&back), before);
+    let again = write(&back).unwrap();
+    assert_eq!(again.document, out.document);
+    // Saved again, the stand-ins lose the date; such files open alike.
+    let third = read(&again.document, &again.ufos).unwrap();
+    assert_eq!(exported(&third), before);
+    assert!(write(&third).unwrap().ufos == again.ufos);
+
+    // A rule of another's that names the bracket glyph of `o`: `o` keeps it, the others do not.
+    let mine = "<rule name=\"mine\">\n      <conditionset>\n        <condition name=\"Weight\" minimum=\"400\" maximum=\"450\"/>\n      \
+                </conditionset>\n      <sub name=\"x\" with=\"o.BRACKET.varAlt01\"/>\n    </rule>\n  </rules>";
+    let named = out.document.replace("</rules>", mine);
+    let mut held = read(&named, &out.ufos).unwrap();
+    assert_eq!(["a", "e", "o"].map(|n| alternates(&held, n)), [1, 1, 0], "{named}");
+    assert!(held.glyph("o.BRACKET.varAlt01").is_some());
+    assert_eq!(write(&held).unwrap().document, named);
+    // A changed range changes the layers' rules, and no other.
+    let rules = held.axes.at([AxisRule { min: Some(650.0), max: None }]);
+    for name in ["a", "e"] {
+        for l in &mut held.glyph_mut(name).unwrap().layers {
+            if !l.info.attrs.axis_rules.is_empty() {
+                l.info.attrs.axis_rules = rules.clone();
+            }
+        }
+    }
+    let edited = write(&held).unwrap().document;
+    assert!(edited.contains(mine) && edited.contains("name=\"currency\""), "{edited}");
+    assert!(edited.contains("BRACKET.Weight_650_900") && !edited.contains("BRACKET.Weight_600_900"), "{edited}");
 }
