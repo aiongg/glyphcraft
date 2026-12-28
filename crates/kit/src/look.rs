@@ -387,6 +387,8 @@ pub mod size {
     pub const GLYPH_ROW: f32 = 32.0;
     pub const CODE: f32 = 44.0;
     pub const STATE: f32 = 150.0;
+    /// The most height of the filter window: six steps and the longest fields.
+    pub const FILTER_TALL: f32 = 640.0;
     /// A cell to click, with a letter over its name: its height and its least width.
     pub const CELL: f32 = 70.0;
     pub const CELL_LEAST: f32 = 64.0;

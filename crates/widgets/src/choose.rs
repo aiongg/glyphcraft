@@ -93,10 +93,14 @@ fn radio(ui: &mut Ui, at: usize, choice: &str, gray: &[usize]) {
 }
 
 /// A menu of names that shows all of them for which there is room; gives the place of the one taken. For a small dialog, where
-/// the menus of `controls::pick` show two or three.
+/// the menus of `controls::pick` show two or three. Return on the closed menu is the dialog's.
 pub fn menu(ui: &mut Ui, name: &str, now: usize, names: &[String], width: f32) -> Option<usize> {
     let entries: Vec<Entry<usize>> = names.iter().enumerate().map(|(at, name)| Entry::new(at, name.clone())).collect();
-    let select = Select::new(name.to_owned(), Bind::given(now), &entries).lists_every_option().sizing(Sizing::FillWidth).id_salt(name.to_owned());
+    let select = Select::new(name.to_owned(), Bind::given(now), &entries)
+        .lists_every_option()
+        .enter_submits(true)
+        .sizing(Sizing::FillWidth)
+        .id_salt(name.to_owned());
     room(ui, width, size::CONTROL, |ui| select.show(ui)).events.committed().copied()
 }
 
@@ -113,6 +117,7 @@ pub fn choose(
     let entries: Vec<Entry<usize>> = rows.iter().enumerate().map(|(at, row)| Entry::new(at, row.name.clone()).enabled(!row.gray)).collect();
     let mut select = Select::new(name.to_owned(), Bind::given(now), &entries)
         .enabled(enabled)
+        .enter_submits(true)
         .sizing(Sizing::FillWidth)
         .tooltip(name.to_owned())
         .id_salt(name.to_owned())

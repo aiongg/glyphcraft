@@ -1,6 +1,7 @@
 //! The field in which one names a glyph: by a character, a name, plain words or a Unicode number, several names with spaces
 //! between them. Under it stands what fits, each glyph with its picture. The first row is what was typed, where that names
-//! glyphs. The engine reads the words (`glyph.find`).
+//! glyphs; several words that also describe glyphs, such as `e acute`, have those glyphs first. The engine reads the words
+//! (`glyph.find`).
 
 use std::rc::Rc;
 
@@ -154,8 +155,8 @@ pub struct NameField {
     /// The words the rows are for.
     words: String,
     rows: Vec<Row>,
-    /// The first row is what was typed.
-    names: bool,
+    /// The row that is what was typed, where that names glyphs.
+    typed_at: Option<usize>,
     /// The glyphs typed before the word the rows are for.
     before: Vec<Named>,
     chosen: usize,
@@ -206,14 +207,15 @@ impl NameField {
 
     /// The glyph several plain words describe best, such as `small a`; `None` when they are names or describe nothing.
     pub fn described(&self) -> Option<&str> {
-        let plain = !self.names && self.before.is_empty() && self.typed.split_whitespace().nth(1).is_some();
+        let plain = self.typed_at.is_none() && self.before.is_empty() && self.typed.split_whitespace().nth(1).is_some();
         let row = self.rows.first().filter(|_| plain && self.words == self.typed.trim())?;
         row.glyphs.first().map(|glyph| glyph.name.as_str())
     }
 
     /// The first glyphs that fit the words read with [`NameField::follow`], besides those they name.
     pub fn suggestions(&self) -> Vec<Suggestion> {
-        let rows = self.rows.iter().skip(usize::from(self.names || self.described().is_some())).take(SUGGESTED);
+        let others = self.rows.iter().enumerate().filter(|(at, _)| Some(*at) != self.typed_at);
+        let rows = others.skip(usize::from(self.described().is_some())).map(|(_, row)| row).take(SUGGESTED);
         rows.map(|row| Suggestion {
             name: row.name(),
             what: row.what.clone(),
@@ -270,7 +272,7 @@ impl NameField {
             self.words.clear();
             self.rows.clear();
             self.before.clear();
-            self.names = false;
+            self.typed_at = None;
             return;
         }
         // The engine takes bytes, the field letters.
@@ -286,8 +288,12 @@ impl NameField {
         let list = |key: &str| answer.get(key).and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
         self.before = list("before").iter().filter_map(named).collect();
         let typed_row = Row::typed(list("typed"));
-        self.names = typed_row.is_some();
-        self.rows = typed_row.into_iter().chain(list("results").iter().filter_map(Row::of)).collect();
+        self.rows = list("results").iter().filter_map(Row::of).collect();
+        self.typed_at = typed_row.map(|row| {
+            let at = if row.glyphs.len() > 1 { self.rows.len() } else { 0 };
+            self.rows.insert(at, row);
+            at
+        });
         if answer.asked.get("query").and_then(Value::as_str) == Some(query) {
             typed.clone_into(&mut self.words);
         }
