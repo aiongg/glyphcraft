@@ -184,7 +184,7 @@ default leaves the other dialogs as they are:
   bold.
 - `TextPreview`: letters of the font in a line, before in pale blue and after in black.
 - `CellGrid`: letters in cells to click, each in or left out, under a heading for each `GlyphState`. It keeps what is left out. `drawn` shows the
-  font's own drawings, `fitted` makes it only as high as its lines.
+  font's own drawings, `fitted` makes it only as high as its lines, `still` only shows them.
 - `Changes`: old and new names side by side, with the reason in red where one can't be.
 - `BuiltFrom`: a letter as it is drawn, an arrow, and the parts it is built from, each in a box.
 - `GlyphState`: a letter in a box for *From components*, a dashed box for *Empty*, ✓ for *In the font*, a plus for *Add to
@@ -203,6 +203,10 @@ default leaves the other dialogs as they are:
 - `NameGrid`: names side by side on paper, in so many `columns` when they fit; those already there are gray, with ✓.
 - `ValueTable`: numbers in rows and columns, one that changes as old → new; under them what is `gone`, crossed out.
 - `CodeText`: lines of code to read, six and then it scrolls, with `remarks` under the pointer.
+- `signed_rows`: rows with a crossed circle, a half circle or ✓, a few words and a note at the end; `signed_rows_told` has
+  words under the pointer for each.
+- `sides`: things side by side, each under its name, such as what was changed here and in the file.
+- `from_to`: what there is, an arrow and what takes its place.
 
 Beside the blocks: `fields::names_page` is a text of glyph names with some of them red, `choose::radios_signed` and
 `choose::symbol` put a picture after the words of a choice, and `rules::Rules::matching` has *Match All, Any or None* first and a
@@ -228,6 +232,9 @@ What a dialog says about itself, in `Part`:
 
 The buttons come from the list. A dialog that a part opens by itself, such as the one before all shortcuts are replaced, is asked
 for with `cx.dialog` and a `glyphcraft_kit::dialog::Dialog`.
+
+A question the shell asks by itself is drawn from blocks all the same: the shell has no block, so it gets what stands in it
+from `Registry::asked` (`Asked`, `crates/dialogs/src/files/asked.rs`) and keeps the buttons and what they do.
 
 ## A message
 

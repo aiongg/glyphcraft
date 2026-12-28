@@ -374,6 +374,11 @@ pub mod size {
     pub const BESIDE: f32 = 268.0;
     /// A row of such a list that shows a word of a font in place of a name.
     pub const TALL: f32 = 36.0;
+    /// A row with a large word of a font, and the letters in it.
+    pub const SAMPLE: f32 = 44.0;
+    pub const SAMPLE_LETTER: f32 = 30.0;
+    /// The list of dates with much beside it.
+    pub const DATES: f32 = 186.0;
     /// The name above what stands beside a list.
     pub const TITLE: f32 = 14.0;
     /// Letters side by side: small ones to read through, and large ones, each in a cell of its own.

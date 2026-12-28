@@ -9,8 +9,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use craft::ui::sections::{DialogRole, FooterBar, FooterButton};
 use egui::{Align, Layout, ScrollArea, Sense, Ui, vec2};
 use glyphcraft_kit::controls::{Heading, button, button_if, check, number, pick, section, segments, text};
+use glyphcraft_kit::dialog::{Button, Dialog, Given, QUESTION, Role};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::{Cx, Look, Part, Value, gap, icons, json, plain, size};
+use glyphcraft_widgets::blocks::from_to;
 use glyphcraft_widgets::code_place::show_code;
 use glyphcraft_widgets::page_tabs::page_tabs;
 use glyphcraft_widgets::{Asked, Beside, ChangedGlyphs, changed_sign, form};
@@ -45,8 +47,29 @@ struct Outcome {
     refused: Option<String>,
     /// The folder chosen in the file window.
     folder: Option<String>,
-    /// A test install that was looked at: its runs, and the fonts of the family installed from elsewhere.
-    install: Option<(Vec<Run>, Vec<String>)>,
+    /// A test install that was looked at.
+    install: Option<Install>,
+}
+
+#[derive(Clone)]
+struct Install {
+    runs: Vec<Run>,
+    /// The fonts of the family installed from elsewhere, and the version of the first.
+    elsewhere: Vec<String>,
+    version: Option<String>,
+}
+
+/// A version of a font as it is written: `1.004`.
+fn version(major: u16, minor: u16) -> String {
+    format!("{major}.{minor:03}")
+}
+
+/// The version of the installed font at `path`; `None` when it can't be read.
+fn version_of(session: &Session, path: &str) -> Option<String> {
+    let mut copy = Session::from(session.without_documents());
+    copy.execute("file.open", &json!({ "path": path })).ok()?;
+    let font = &copy.documents().first()?.font;
+    Some(version(font.version_major, font.version_minor))
 }
 
 pub struct Export {
@@ -281,29 +304,31 @@ impl Export {
             // A check that fails finds nothing: the install then says what is wrong.
             let found = session.query("file.exportCheck", &asked).ok();
             let paths = found.as_ref().and_then(|found| found.get("installedElsewhere")?.as_array());
-            let paths = paths.into_iter().flatten().filter_map(|path| path.as_str().map(str::to_owned)).collect();
-            outcome.borrow_mut().install = Some((runs, paths));
+            let elsewhere: Vec<String> = paths.into_iter().flatten().filter_map(|path| path.as_str().map(str::to_owned)).collect();
+            let version = elsewhere.first().and_then(|path| version_of(session, path));
+            outcome.borrow_mut().install = Some(Install { runs, elsewhere, version });
             None
         });
     }
 
     /// Installs, or first asks when another font of the family is installed: that one stays as it is.
     fn installed_elsewhere(&self, ui: &mut Ui, cx: &Cx<'_>) {
-        let Some((runs, paths)) = self.outcome.borrow().install.clone() else { return };
-        let mut answer = paths.is_empty().then_some(true);
-        if let Some(first) = paths.first() {
-            let more = paths.len().saturating_sub(1);
-            let more = if more > 0 { format!(" and {more} more") } else { String::new() };
-            let words = format!("This family is already installed: {first}{more}. It stays as it is.");
-            ui.horizontal(|ui| {
-                if button(ui, "Cancel") {
-                    answer = Some(false);
-                }
-                if button(ui, "Install Anyway") {
-                    answer = Some(true);
-                }
-            });
-            ui.add(egui::Label::new(egui::RichText::new(words).color(Look::of(ui).warn)).wrap());
+        let Some(Install { runs, elsewhere, version: installed }) = self.outcome.borrow().install.clone() else { return };
+        let mut answer = elsewhere.is_empty().then_some(true);
+        if let Some(first) = elsewhere.first()
+            && let Some(font) = cx.font()
+        {
+            let buttons = vec![Button::new("Install Anyway", Role::Aside), Button::action("Cancel")];
+            let title = format!("{} is already installed", font.family_name);
+            let from = installed.unwrap_or_else(|| "?".to_owned());
+            let to = format!("{} Test", version(font.version_major, font.version_minor));
+            let more = elsewhere.len().saturating_sub(1);
+            let told = if more > 0 { format!("{first} +{more}") } else { first.clone() };
+            match cx.dialog(ui, &Dialog::question("testInstalled", title, QUESTION, buttons), |ui| from_to(ui, &from, &to, &told)) {
+                Given::Button(at) => answer = Some(at == 0),
+                Given::Closed => answer = Some(false),
+                Given::Nothing => {}
+            }
         }
         if let Some(install) = answer {
             self.outcome.borrow_mut().install = None;

@@ -706,11 +706,11 @@ how = "Before saving in another format, when something new would be lost."
 when = "v1"
 ref = "Glyphs"
 serves = ["14.1.3"]
-buttons = "*Cancel*, **Save in Our Format**, *Save Anyway*"
+buttons = "*Cancel*, **Save as GlyphCraft**, *Save Anyway*"
 kind = "question"
 loses = "Save Anyway"
 rows = [
-  { label = "Lost", serves = ["14.1.3"], note = "a list, with *Draw as Shapes* for smart parts in a UFO" },
+  { label = "Lost", serves = ["14.1.3"], note = "a row for each kind with a crossed or half circle and its number, with *Smart components as shapes* for a UFO" },
 ]
 
 [[group.f]]
@@ -742,24 +742,24 @@ rows = [
 [[group.f]]
 id = "23.5.9"
 name = "Revert"
-what = "Back to the last save."
+what = "Back to the last save, at its time: the glyphs changed since then."
 how = "*File › Revert*"
 when = "v1"
 ref = "ours"
 serves = ["14.1.4"]
-buttons = "**Cancel**, *Revert*"
+buttons = "**Keep**, *Revert*"
 kind = "question"
 loses = "Revert"
 
 [[group.f]]
 id = "23.5.10"
-name = "Files Without a Glyph"
-what = "One question for all of them."
+name = "New Glyphs from Files"
+what = "One question for all of them, with their drawings and names."
 how = "After *File › Import › Outlines…*, when file names have no glyph."
 when = "v1"
 ref = "Glyphs"
 serves = ["14.1.7"]
-buttons = "*Skip*, **Add Glyphs**"
+buttons = "*Skip*, **Add Glyphs** (with their number)"
 
 [[group.f]]
 id = "23.5.11"
@@ -779,19 +779,19 @@ rows = [
 [[group.f]]
 id = "23.5.12"
 name = "File Changed Outside"
-what = "With unsaved changes, it says that reloading loses them."
+what = "The glyphs changed here beside those changed in the file."
 how = "As soon as it happens, or when you come back to the window."
 when = "v1"
 ref = "Glyphs"
 serves = ["14.1.6"]
-buttons = "*Take Both* (when other letters changed), *Reload*, **Keep Mine**"
+buttons = "**Take Both** (when no glyph changed on both sides), *Reload*, *Keep Yours* (the chosen one without *Take Both*)"
 kind = "question"
 loses = "Reload"
 
 [[group.f]]
 id = "23.5.13"
 name = "Test Font Already Installed"
-what = "The other one stays as it is."
+what = "The installed version and the new one. The other one stays as it is."
 how = "*Install for Testing*, when the family is installed from somewhere else."
 when = "v1"
 ref = "Glyphs"
