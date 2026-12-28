@@ -28,9 +28,11 @@ fn over(ui: &Ui, page: &Page<'_>) -> (bool, Option<Pos2>) {
     (at.is_none_or(|at| page.room.contains(at)), at)
 }
 
-/// The letter right under a place.
+/// The letter a font goes to: the one right under the pointer, so that a font dropped beside the letters is opened. Linux
+/// and macOS tell no place while files are dragged; then it is the open letter, as the frame shows.
 fn under<'a>(page: &'a Page<'_>, at: Option<Pos2>) -> Option<(&'a Row, &'a Letter)> {
-    let (x, y) = page.canvas(at?);
+    let Some(at) = at else { return letter_at(page, None) };
+    let (x, y) = page.canvas(at);
     page.plan.letter(page.plan.letter_at(x, y)?)
 }
 
