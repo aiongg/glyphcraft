@@ -170,7 +170,7 @@ Four entry points.
 4. **Sidebar** (`fontView.listMissingGlyphs`, `fontView.generateMissingGlyphs`; panel
    `dialog.missingGlyphs`): entries with a known full set show a grey present/total badge when
    incomplete and a checkmark when complete. The entry's context menu opens the list of missing
-   names; *Generate* adds the selected ones (Cmd+A selects all).
+   names, and says which of them are built from components (`composed`); *Generate* adds the selected ones (Cmd+A selects all).
 
 A combining mark added by the first, third or fourth way has its default anchors in every master, by the names the font
 uses (ours; the reference adds it without). It is 600 wide like other new glyphs, but 0 where more than half of the drawn
