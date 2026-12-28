@@ -100,7 +100,7 @@ pub(super) const CHECKS: &[CheckSpec] = &[
     },
     CheckSpec {
         id: "check.sources.unnecessaryInfoFields",
-        label: "Unnecessary font info",
+        label: "Unneeded font info",
         description: "The font info sets values the compiler generates or that are obsolete: the unique ID, the version string, the PostScript unique ID or the year.",
         severity: Warn,
         fix: Some(FixSpec {

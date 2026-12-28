@@ -5,6 +5,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+use glyphcraft_container::{Kind, sfnt, sniff};
 use glyphcraft_interp::instance::{InterpOptions, interpolate_layer};
 use glyphcraft_interp::{Designspace, GlyphSources};
 use glyphcraft_model::backgrounds::BACKGROUND_SOURCE;
@@ -29,6 +30,8 @@ const MAX_PARTS: usize = 256;
 const MAX_MADE: usize = 10_000;
 /// Most bytes of a layer name.
 const MAX_NAME: usize = 255;
+/// The tables of a compiled font that say which glyph a letter has and how it is drawn.
+const DRAWN_FROM: [&[u8; 4]; 9] = [b"maxp", b"cmap", b"loca", b"glyf", b"CFF ", b"CFF2", b"fvar", b"avar", b"gvar"];
 const PICTURES: [&str; 8] = ["png", "jpg", "jpeg", "tif", "tiff", "psd", "pdf", "svg"];
 
 pub fn specs() -> Vec<CommandSpec> {
@@ -172,6 +175,27 @@ fn open_document<'s>(s: &'s Session, path: &Path) -> Option<&'s Font> {
     s.documents().iter().find(|d| d.path.as_deref().is_some_and(same)).map(|d| &*d.font)
 }
 
+/// Whether member `face` of the font file `bytes` has all of each table in [`DRAWN_FROM`] that it lists. The reader takes a
+/// table that ends past the end of the file for one the font doesn't have, and gives empty glyphs or the wrong style.
+/// Reading a WOFF or WOFF2 file that is cut short fails by itself, and other files have no table directory.
+fn has_its_drawings(bytes: &[u8], face: u32) -> bool {
+    let start = match sniff(bytes) {
+        Some(Kind::TrueType | Kind::Cff) => Some(0),
+        Some(Kind::Collection) => sfnt::collection_header(bytes).ok().and_then(|header| header.offsets.get(face as usize).copied()),
+        _ => return true,
+    };
+    let directory = start.and_then(|at| bytes.get(at..)).and_then(|font| font.split_at_checked(12));
+    let Some(([_, _, _, _, high, low, ..], records)) = directory else { return false };
+    let count = usize::from(u16::from_be_bytes([*high, *low]));
+    let mut records = records.chunks_exact(16).take(count);
+    records.len() == count
+        && records.all(|record| {
+            let [t0, t1, t2, t3, _, _, _, _, o0, o1, o2, o3, l0, l1, l2, l3] = record else { return false };
+            let end = u64::from(u32::from_be_bytes([*o0, *o1, *o2, *o3])) + u64::from(u32::from_be_bytes([*l0, *l1, *l2, *l3]));
+            !DRAWN_FROM.contains(&&[*t0, *t1, *t2, *t3]) || end <= bytes.len() as u64
+        })
+}
+
 /// The font at `path`: as it is in the app when it is open there, else from the file.
 fn load(s: &Session, p: &Params, path: &Path) -> Result<Fonts> {
     let unreadable = || p.bad("This font can't be read");
@@ -179,11 +203,15 @@ fn load(s: &Session, p: &Params, path: &Path) -> Result<Fonts> {
         return Ok(Fonts::of(vec![font.clone()]));
     }
     crate::file_access::check_read(path).map_err(|e| p.bad(e))?;
+    // A source that is a folder has no bytes of its own.
+    let bytes = crate::io::read_file(path).unwrap_or_default();
     let faces = match crate::io::open(path, None) {
+        Ok(_) if !has_its_drawings(&bytes, 0) => return Err(unreadable()),
         Ok((font, _)) => vec![font],
         // A collection opens one member at a time.
         Err(_) => {
-            let faces: Vec<Font> = (0..MAX_FACES).map_while(|face| crate::io::open(path, Some(face)).ok()).map(|(font, _)| font).collect();
+            let members = (0..MAX_FACES).map_while(|face| Some((face, crate::io::open(path, Some(face)).ok()?.0)));
+            let faces: Vec<Font> = members.filter(|(face, _)| has_its_drawings(&bytes, *face)).map(|(_, font)| font).collect();
             if faces.is_empty() {
                 return Err(unreadable());
             }

@@ -1,5 +1,5 @@
-//! A background from a font file (4.2.2): where it came from stays with the file, no export writes it, and a damaged
-//! font file changes nothing.
+//! A background from a font file (4.2.2): where it came from stays with the file, no export writes it, and a font file
+//! without its outlines changes nothing.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::path::Path;
@@ -20,6 +20,13 @@ fn square_font(path: &Path) {
     let mut s = Session::with_document();
     run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(0.0, 0.0, 300.0, 700.0)}));
     run(&mut s, "file.exportStatic", json!({"destination": path, "timestamp": 0}));
+}
+
+/// Where the table `tag` of the font file `bytes` starts and ends.
+fn table(bytes: &[u8], tag: &[u8; 4]) -> (usize, usize) {
+    let record = bytes[12..].chunks_exact(16).find(|r| r.starts_with(tag)).unwrap();
+    let number = |at: usize| u32::from_be_bytes(record[at..at + 4].try_into().unwrap()) as usize;
+    (number(8), number(8) + number(12))
 }
 
 /// Where the backgrounds of `A` came from, one entry per layer that says it.
@@ -62,7 +69,13 @@ fn a_damaged_font_file_is_refused_and_changes_nothing() {
     let bytes = std::fs::read(&whole).unwrap();
     let mut huge_counts = vec![0x00, 0x01, 0x00, 0x00];
     huge_counts.resize(300, 0xff);
-    let damaged = [("cut.ttf", bytes[..bytes.len() / 2].to_vec()), ("counts.ttf", huge_counts), ("empty.ttf", Vec::new())];
+    let (outlines, end) = table(&bytes, b"glyf");
+    let damaged = [
+        ("half.ttf", bytes[..bytes.len() / 2].to_vec()),
+        ("in-outlines.ttf", bytes[..(outlines + end) / 2].to_vec()),
+        ("counts.ttf", huge_counts),
+        ("empty.ttf", Vec::new()),
+    ];
 
     let mut s = Session::with_document();
     let before = snapshot(&s);
@@ -73,4 +86,16 @@ fn a_damaged_font_file_is_refused_and_changes_nothing() {
         assert!(refused.is_err(), "{name}");
     }
     assert_eq!(snapshot(&s), before);
+
+    // Cut behind the outlines, the file still has the whole letter.
+    let path = dir.join("behind-outlines.ttf");
+    std::fs::write(&path, &bytes[..end]).unwrap();
+    for file in [&whole, &path] {
+        run(&mut s, "layers.backgroundFromFile", json!({"files": [file], "glyphs": ["A"]}));
+    }
+    let glyph = s.font().unwrap().glyph("A").unwrap();
+    let drawn: Vec<_> = glyph.layers.iter().filter(|l| l.info.user_data.get(BACKGROUND_SOURCE).is_some()).map(|l| &l.shapes).collect();
+    assert_eq!(drawn.len(), 2);
+    assert!(!drawn[0].is_empty());
+    assert_eq!(drawn[0], drawn[1]);
 }

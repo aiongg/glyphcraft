@@ -98,7 +98,8 @@ fn reported<'a>(report: Option<(&'a Value, &'a Value)>, glyph: &'a str, layer: &
     let listed = move |key: &str, value: Option<&Value>| {
         asked.and_then(|asked| asked.get(key)).and_then(Value::as_array).is_none_or(|list| value.is_some_and(|value| list.contains(value)))
     };
-    let repaired = results.filter(move |result| listed("checks", result.get("check")) && listed("results", result.get("id")));
+    let open = results.filter(|result| result.get("ignored").and_then(Value::as_bool) != Some(true));
+    let repaired = open.filter(move |result| listed("checks", result.get("check")) && listed("results", result.get("id")));
     repaired.filter_map(move |result| {
         let place = result.get("location")?;
         let text = |key: &str| place.get(key).and_then(Value::as_str);

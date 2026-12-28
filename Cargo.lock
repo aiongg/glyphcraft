@@ -3863,6 +3863,7 @@ name = "glyphcraft-engine-layers"
 version = "0.1.0-alpha.1"
 dependencies = [
  "glyphcraft-color",
+ "glyphcraft-container",
  "glyphcraft-engine",
  "glyphcraft-engine-base",
  "glyphcraft-geom",
@@ -4523,6 +4524,7 @@ dependencies = [
  "glyphcraft-model",
  "glyphcraft-textlayout",
  "glyphcraft-widgets",
+ "kurbo",
  "serde_json",
 ]
 
