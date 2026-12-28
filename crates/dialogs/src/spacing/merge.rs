@@ -93,6 +93,12 @@ fn found(session: &mut Session, params: &Value) -> Result<Found, String> {
 }
 
 impl Part for Merge {
+    fn title(&mut self, cx: &Cx<'_>) -> Option<String> {
+        let question = cx.stand.question.as_ref().filter(|question| question.command == COMMAND)?;
+        let word = |key: &str| question.params[key].as_str().unwrap_or_default();
+        Some(format!("Merge {} into {}?", word("from"), word("into")))
+    }
+
     fn room(&self) -> Room {
         Room::Size([560.0, 480.0])
     }
@@ -103,9 +109,6 @@ impl Part for Merge {
         let word = |key: &str| question.params[key].as_str().unwrap_or_default();
         let (into, from) = (word("into"), word("from"));
         let look = Look::of(ui);
-        let head = format!("There is a group {into} already. Merge {from} into it?");
-        ui.add(Label::new(RichText::new(head).color(look.text)).wrap());
-        ui.add_space(gap::XS);
         if let Some(side) = GroupSide::from_name(word("side")) {
             for group in [into, from] {
                 group_line(ui, cx, side, group, &members(&doc.font, side, group));

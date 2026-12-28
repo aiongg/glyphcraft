@@ -5,12 +5,13 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use egui::Ui;
+use glyphcraft_kit::dialog::{Dialog, QUESTION};
 use glyphcraft_kit::engine::save_beside::SaveRun;
 use glyphcraft_kit::{Value, plain};
 
 use crate::app::App;
-use crate::asking::{dialog, paragraph};
 use crate::closing::Then;
+use crate::dialog::given;
 use crate::files::Whose;
 
 /// A font with more drawings than this, glyphs times masters, is saved beside the window. A smaller one takes no time a
@@ -175,7 +176,8 @@ pub fn show(ui: &mut Ui, app: &App) {
         return;
     }
     let names: Vec<String> = app.saves.fonts().into_iter().filter_map(|font| app.doc_of(font).map(|doc| doc.shown_name())).collect();
-    dialog(ui, "Saving", Vec::new(), |ui| paragraph(ui, &format!("“{}” is being saved…", names.join("”, “"))));
+    let words = format!("“{}” is being saved…", names.join("”, “"));
+    given(ui, &Dialog::question("saving", words, QUESTION, Vec::new()), &mut |_| {});
 }
 
 #[cfg(test)]

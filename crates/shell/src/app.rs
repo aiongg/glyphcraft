@@ -29,6 +29,7 @@ use glyphcraft_state::{Desk, Refused, Stand, Tool};
 use crate::asking::Asking;
 use crate::closing::{Closing, Then};
 use crate::control::Control;
+use crate::dialog;
 use crate::files::Files;
 use crate::kept::Kept;
 use crate::recent::Recent;
@@ -227,7 +228,7 @@ impl App {
     /// What a part may read, for a look only: what `with` asks for is not carried out.
     pub(crate) fn read<R>(&self, with: impl FnOnce(&Cx<'_>) -> R) -> R {
         let none = Desk::default();
-        with(&Cx::new(self.doc(), self.desk_now().unwrap_or(&none), &self.window.stand, &self.letters, &std::cell::RefCell::default()))
+        with(&Cx::new(self.doc(), self.desk_now().unwrap_or(&none), &self.window.stand, &self.letters, &std::cell::RefCell::default(), dialog::given))
     }
 
     /// Runs `with` on what a part may read, then carries out what it asked for.
@@ -235,7 +236,7 @@ impl App {
         let asks = std::cell::RefCell::default();
         self.desk();
         let none = Desk::default();
-        let result = with(&Cx::new(self.doc(), self.desk_now().unwrap_or(&none), &self.window.stand, &self.letters, &asks));
+        let result = with(&Cx::new(self.doc(), self.desk_now().unwrap_or(&none), &self.window.stand, &self.letters, &asks, dialog::given));
         self.carry_out(asks.into_inner());
         result
     }
@@ -670,7 +671,7 @@ impl App {
             glyphs: light("appearance.alwaysLightModeFontView"),
             page: page_colors(self.session.settings()),
         };
-        let cx = Cx::new(doc, desk, &stand, &self.letters, &asks);
+        let cx = Cx::new(doc, desk, &stand, &self.letters, &asks, dialog::given);
         let live = self.session.interaction().is_some();
         draw(Split { window: &mut self.window, registry: &self.registry, cx, lit, live });
         self.carry_out(asks.into_inner());

@@ -4,7 +4,45 @@
 //! Nothing below the UI layer may use a UI toolkit. The test kit is a dev-dependency only. The rule
 //! engine works on a small model so it can be unit-tested; [`from_metadata`] builds that model.
 
+use std::path::Path;
+use std::process::Command;
+
 use serde_json::Value;
+
+use crate::dialogs;
+
+/// Prints the table of the crates. Fails on a crate that uses one it may not, and on a dialog that draws by itself.
+pub fn run(root: &Path) -> Result<(), String> {
+    let crates = from_metadata(&metadata(root)?)?;
+    println!("Dependency layering (docs/architecture.md)\n");
+    println!("{:<24} {:<12} workspace dependencies", "crate", "layer");
+    for c in &crates {
+        let deps: Vec<String> = c.deps.iter().filter(|d| d.workspace).map(|d| format!("{}{}", short_name(&d.name), d.kind.suffix())).collect();
+        println!("{:<24} {:<12} {}", c.name, describe(classify(&c.name)), deps.join(", "));
+    }
+    let mut violations: Vec<String> = check(&crates).iter().map(ToString::to_string).collect();
+    violations.extend(dialogs::check(root)?);
+    println!();
+    if violations.is_empty() {
+        println!("layers: {} crates, no violations", crates.len());
+        return Ok(());
+    }
+    for v in &violations {
+        println!("  - {v}");
+    }
+    Err(format!("{} layering violation(s)", violations.len()))
+}
+
+/// What cargo knows of the crates of this workspace.
+pub fn metadata(root: &Path) -> Result<Value, String> {
+    let mut cargo = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
+    cargo.current_dir(root).args(["metadata", "--format-version", "1", "--no-deps"]);
+    let out = cargo.output().map_err(|e| format!("cargo metadata: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("cargo metadata failed:\n{}", String::from_utf8_lossy(&out.stderr)));
+    }
+    serde_json::from_slice(&out.stdout).map_err(|e| format!("cargo metadata: bad JSON: {e}"))
+}
 
 /// Where a workspace crate sits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,7 +57,7 @@ pub enum Class {
 }
 
 /// The layering table. Names are package names without the `glyphcraft-` prefix. **Register every
-/// new crate here** (append; `cargo xtask layers` fails on an unknown crate). Planned crates and
+/// new crate here** (append; `cargo layers` fails on an unknown crate). Planned crates and
 /// their layers are listed in docs/architecture.md.
 pub const TABLE: &[(&str, Class)] = &[
     ("geom", Class::Layer(0)),

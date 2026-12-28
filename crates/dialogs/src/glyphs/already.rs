@@ -1,6 +1,6 @@
 //! 23.2.2 Glyphs already there: one question for all of them.
 
-use egui::{Align2, FontId, Label, RichText, Sense, vec2};
+use egui::{Align2, FontId, Sense, vec2};
 use glyphcraft_kit::controls::words_in;
 use glyphcraft_kit::{Cx, Look, Part, Ui, gap, size};
 use glyphcraft_widgets::copied_glyphs::{COMMAND, Existing, paste_with};
@@ -18,15 +18,16 @@ fn pastes(cx: &Cx<'_>) -> bool {
 }
 
 impl Part for Already {
+    fn title(&mut self, cx: &Cx<'_>) -> Option<String> {
+        Some(match cx.stand.question.as_ref()?.names.len() {
+            1 => "1 glyph already exists".to_owned(),
+            count => format!("{count} glyphs already exist"),
+        })
+    }
+
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let Some(question) = &cx.stand.question else { return };
         let look = Look::of(ui);
-        let head = match question.names.len() {
-            1 => "This glyph is already in the font:".to_owned(),
-            count => format!("These {count} glyphs are already in the font:"),
-        };
-        ui.add(Label::new(RichText::new(head).color(look.text)).wrap());
-        ui.add_space(gap::S);
         let drawn = cx.doc().zip(cx.master());
         let (list, height) = form::listing(ui, ROW, question.names.len());
         list.show_rows(ui, height, question.names.len(), |ui, shown| {

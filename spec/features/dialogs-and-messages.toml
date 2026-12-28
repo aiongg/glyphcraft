@@ -131,6 +131,8 @@ when = "v1"
 ref = "Glyphs"
 serves = ["10.1.3", "5.1.2", "10.3.1"]
 buttons = "*Cancel*, *Replace*, *Add Copy*, **Keep Existing**; *Add Copy* only when pasting"
+kind = "question"
+loses = "Replace"
 details = [
   "**Return:** Keep Existing; when pasting, Add Copy.",
 ]
@@ -189,6 +191,8 @@ when = "v1"
 ref = "Glyphs"
 serves = ["10.1.8", "5.2.1"]
 buttons = "*Cancel*, *Remove*, **Decompose**"
+kind = "question"
+loses = "Remove"
 
 [[group.f]]
 id = "23.2.7"
@@ -423,7 +427,8 @@ how = "A kerning group gets the name of another one."
 when = "v1"
 ref = "Glyphs"
 serves = ["6.2.2"]
-buttons = "**Cancel**, *Merge*"
+buttons = "*Cancel*, **Merge**"
+kind = "question"
 
 [[group.f]]
 id = "23.3.8"
@@ -434,6 +439,8 @@ when = "v1"
 ref = "Glyphs"
 serves = ["6.2.8"]
 buttons = "*Cancel*, *Replace*, **Keep Existing**"
+kind = "question"
+loses = "Replace"
 
 [[group.f]]
 id = "23.3.9"
@@ -665,6 +672,8 @@ when = "v1"
 ref = "Glyphs"
 serves = ["14.1.3"]
 buttons = "*Cancel*, **Save in Our Format**, *Save Anyway*"
+kind = "question"
+loses = "Save Anyway"
 rows = [
   { label = "Lost", serves = ["14.1.3"], note = "a list, with *Draw as Shapes* for smart parts in a UFO" },
 ]
@@ -678,6 +687,8 @@ when = "v1"
 ref = "DesignCraft"
 serves = ["14.1.3", "12.1.4"]
 buttons = "*Don’t Save*, *Cancel*, **Save**"
+kind = "question"
+loses = "Don’t Save"
 
 [[group.f]]
 id = "23.5.8"
@@ -701,7 +712,9 @@ how = "*File › Revert*"
 when = "v1"
 ref = "ours"
 serves = ["14.1.4"]
-buttons = "*Cancel*, **Revert**"
+buttons = "**Cancel**, *Revert*"
+kind = "question"
+loses = "Revert"
 
 [[group.f]]
 id = "23.5.10"
@@ -737,6 +750,8 @@ when = "v1"
 ref = "Glyphs"
 serves = ["14.1.6"]
 buttons = "*Take Both* (when other letters changed), *Reload*, **Keep Mine**"
+kind = "question"
+loses = "Reload"
 
 [[group.f]]
 id = "23.5.13"
@@ -747,6 +762,7 @@ when = "v1"
 ref = "Glyphs"
 serves = ["14.2.4"]
 buttons = "**Cancel**, *Install Anyway*"
+kind = "question"
 
 [[group]]
 number = "23.6"

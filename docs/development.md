@@ -108,7 +108,7 @@ failing tests are repaired or deleted by the rule in [`testing.md`](testing.md) 
 | `features` | `cargo features` | the feature list or `spec/status.toml` breaks a rule of `spec/README.md`: a number twice, an unknown field, a number without a status line |
 | `assets` | `cargo xtask assets` | an asset (an image anywhere in the tree, or any file under `assets/`) has no row in `ASSETS.md`; a row names a file that is gone; a compiled font is in the tree, whatever its extension |
 | `brands` | `cargo xtask brands` | user-visible text names another vendor's product |
-| `layers` | `cargo xtask layers` | a crate depends upward, a UI crate is used below L6, a crate is not registered |
+| `layers` | `cargo layers` | a crate depends upward, a UI crate is used below L6, a crate is not registered, a file of `crates/dialogs` draws by itself |
 | `i18n-report` | `cargo xtask i18n-report` | never: it prints how many texts there are and what the languages lack |
 | `wasm` | `cargo xtask wasm` | a library crate does not build for the browser |
 

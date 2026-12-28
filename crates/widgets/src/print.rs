@@ -9,11 +9,9 @@ use std::sync::mpsc::{Receiver, channel};
 
 use craft::print::ui::{Destination, Discover, Duplex, Feedback, Printer, Settings, State, Submission};
 use craft::print::{Job, Scaling};
-use craft::ui::contract::{Bind, ShowContainer as _};
-use craft::ui::dialog::Dialog;
-use craft::ui::sections::{DialogRole, FooterButton};
 use egui::{RichText, Ui};
-use glyphcraft_kit::{Cx, Look, gap, size};
+use glyphcraft_kit::dialog::{Button, Dialog, Given, Role};
+use glyphcraft_kit::{Cx, Look, size};
 
 /// Room for the names of printers.
 const WIDTH: f32 = 430.0;
@@ -33,18 +31,11 @@ impl Print {
     /// Shows the dialog. `false` once it is closed or the pages are with the printer.
     pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) -> bool {
         let discover: Discover = Box::new(printers);
-        let buttons = vec![
-            FooterButton::new("Cancel", DialogRole::Cancel),
-            FooterButton::new("Open in PDF Viewer", DialogRole::Other),
-            FooterButton::new("Print", DialogRole::Accept).enabled(self.state.ready()),
-        ];
-        let mut open = true;
+        let buttons = vec![Button::cancel(), Button::new("Open in PDF Viewer", Role::Other), Button::action("Print").ready(self.state.ready())];
         let state = &mut self.state;
-        let shown = Dialog::new("Print".to_owned()).opened(Bind::bound(&mut open)).buttons(buttons).show(ui, |ui, _| {
-            ui.set_width(WIDTH);
+        let given = cx.dialog(ui, &Dialog::new("print", "Print", WIDTH, buttons), |ui| {
             state.run(ui, &discover);
             if let Some(said) = said(state.message.as_ref()) {
-                ui.add_space(gap::S);
                 ui.label(RichText::new(said).size(size::WORDS).color(Look::of(ui).quiet));
             }
         });
@@ -52,20 +43,20 @@ impl Print {
             cx.say("The pages are with the printer.");
             return false;
         }
-        match shown.picked {
-            Some(0) => return false,
-            Some(1) => match for_viewer(&self.title, &self.pdf) {
+        match given {
+            Given::Nothing => {}
+            Given::Button(0) | Given::Closed => return false,
+            Given::Button(1) => match for_viewer(&self.title, &self.pdf) {
                 Ok(path) => {
                     cx.open_file(path);
                     return false;
                 }
                 Err(e) => cx.say(format!("The pages can’t be opened: {e}")),
             },
-            Some(_) => {
+            Given::Button(_) => {
                 // A refused job is one more press while the first is on its way.
                 let _ = self.state.begin(submit(Arc::clone(&self.pdf), job(&self.title, &self.state.settings)));
             }
-            None => return shown.closed.is_none(),
         }
         true
     }
