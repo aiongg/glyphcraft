@@ -107,7 +107,7 @@ pub fn run(mut options: Options) -> Result<(), String> {
     }
     let icon = options.icon.clone();
     let places = Arc::clone(&placement);
-    let ran = craft_ext::ui::shell::app::run(spec, icon, move |ctx, adapter| {
+    let ran = craft_ext::ui::shell::app::run(spec, icon, None, move |ctx, adapter| {
         dialogs::windows::keep_places(ctx, places);
         let mut app = open_window(ctx, options);
         app::native_menu::install(&mut app, ctx);

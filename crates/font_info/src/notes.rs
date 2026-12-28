@@ -5,8 +5,8 @@ use std::ops::Range;
 use craft::ui::contract::{Bind, Props as _, Show as _, Sizing};
 use craft::ui::text::TextField;
 use craft_ext::ui::text::{Highlight, HighlightText as _};
-use egui::Ui;
-use glyphcraft_kit::{Cx, Look, json};
+use egui::{FontId, Ui};
+use glyphcraft_kit::{Cx, Look, json, size};
 
 use crate::sheet::Hand;
 
@@ -17,8 +17,7 @@ const MAX_SPANS: usize = 10_000;
 const MOST: usize = 1024 * 1024;
 /// A pause in typing after which the font has the text, in seconds.
 const PAUSE: f64 = 0.7;
-/// The height of a line of the field, and what its edge takes.
-const LINE: f32 = 15.0;
+/// What the edge of the field takes of its height.
 const EDGE: f32 = 10.0;
 
 #[derive(Default)]
@@ -30,7 +29,8 @@ pub struct Notes {
 impl Notes {
     pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand) {
         let Some(font) = cx.font() else { return };
-        let lines = ((ui.available_height() - EDGE) / LINE).floor().max(4.0) as usize;
+        let line = ui.fonts_mut(|fonts| fonts.row_height(&FontId::proportional(size::WORDS))).ceil().max(1.0);
+        let lines = ((ui.available_height() - EDGE) / line).floor().max(4.0) as usize;
         let out = TextField::new("Font Note", Bind::given(font.note.clone()))
             .sizing(Sizing::FillWidth)
             .lines(lines)
