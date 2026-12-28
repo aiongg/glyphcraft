@@ -30,10 +30,14 @@ pub fn repaired(session: &Session, asked: &Value, names: &[String], report: Opti
     let mut copy = Session::from(session.detached().map_err(|e| plain(&e))?.session());
     copy.execute("audit.fix", asked).map_err(|e| plain(&e))?;
     let (font, then) = (session.font().map_err(|e| plain(&e))?, copy.font().map_err(|e| plain(&e))?);
-    Ok(names.iter().enumerate().map(|(at, name)| one(font, then, name, report.filter(|_| at < DRAWN), at < DRAWN)).collect())
+    Ok(names
+        .iter()
+        .enumerate()
+        .map(|(at, name)| one(font, then, name, report.filter(|_| at < DRAWN).map(|report| (report, asked)), at < DRAWN))
+        .collect())
 }
 
-fn one(font: &Font, then: &Font, name: &str, report: Option<&Value>, drawn: bool) -> Repaired {
+fn one(font: &Font, then: &Font, name: &str, report: Option<(&Value, &Value)>, drawn: bool) -> Repaired {
     let mut made = Repaired { name: name.to_owned(), ..Repaired::default() };
     let Some(before) = font.glyph(name).filter(|_| drawn) else { return made };
     // A renamed glyph keeps its place and its layers.
@@ -87,10 +91,15 @@ fn drawing(font: &Font, layer: &Layer) -> (BezPath, Vec<[f64; 2]>) {
     (outline, nodes)
 }
 
-/// The spots the check points at in this layer.
-fn reported<'a>(report: Option<&'a Value>, glyph: &'a str, layer: &'a str) -> impl Iterator<Item = [f64; 2]> + 'a {
-    let results = report.and_then(|report| report.get("results")).and_then(Value::as_array).into_iter().flatten();
-    results.filter_map(move |result| {
+/// The spots in this layer that the repaired checks or results point at; `report` comes with what `audit.fix` was asked.
+fn reported<'a>(report: Option<(&'a Value, &'a Value)>, glyph: &'a str, layer: &'a str) -> impl Iterator<Item = [f64; 2]> + 'a {
+    let asked = report.map(|(_, asked)| asked);
+    let results = report.and_then(|(report, _)| report.get("results")).and_then(Value::as_array).into_iter().flatten();
+    let listed = move |key: &str, value: Option<&Value>| {
+        asked.and_then(|asked| asked.get(key)).and_then(Value::as_array).is_none_or(|list| value.is_some_and(|value| list.contains(value)))
+    };
+    let repaired = results.filter(move |result| listed("checks", result.get("check")) && listed("results", result.get("id")));
+    repaired.filter_map(move |result| {
         let place = result.get("location")?;
         let text = |key: &str| place.get(key).and_then(Value::as_str);
         let point = place.get("point")?;
