@@ -131,7 +131,7 @@ fn head(ui: &mut Ui, cx: &Cx<'_>) {
         }
         return;
     };
-    let square = picture::frame(ui, inner);
+    let square = picture::place(inner);
     cx.letters.paint_in(ui.painter(), doc, &glyph.name, layer, square, look.ink);
     let text = Rect::from_min_max(pos2(square.right() + gap::S, inner.top()), inner.max);
     words(ui, text, &glyph.name, look.text);
