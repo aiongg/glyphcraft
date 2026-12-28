@@ -14,7 +14,7 @@ unsafe_code = "forbid"
 [dependencies]
 serde = { workspace = true }
 serde_json.workspace = true
-toml = "1"
+toml.workspace = true
 # `i18n-report` reads the sources of the app; `span-locations` gives the line of a text.
 proc-macro2 = { version = "1", features = ["span-locations"] }
 quote = "1"

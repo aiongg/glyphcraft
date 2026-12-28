@@ -14,7 +14,7 @@ rust-version = "1.95"
 repository = "https://github.com/aiongg/glyphcraft"
 
 [workspace.dependencies]
-# internal (register every new crate in xtask/src/layers.rs)
+# internal (register every new crate in xtask/features/src/layers.rs)
 glyphcraft-geom = { path = "crates/geom" }
 glyphcraft-plist = { path = "crates/plist" }
 glyphcraft-cff = { path = "crates/cff" }
@@ -113,7 +113,8 @@ log = "0.4"
 base64 = "0.22"
 # TOML, the editable form of the user's feature code snippet files (MIT OR Apache-2.0). Pure Rust,
 # builds for wasm.
-toml = "1"
+# `preserve_order` for everybody: if only the CLI asked for it, a build of the app and one of both would compile the engine anew.
+toml = { version = "1", features = ["preserve_order"] }
 # Curve booleans for overlap removal (MIT OR Apache-2.0). See docs/plans/M3.md › M3.6. The source
 # is the copy in vendor/linesweeper (`[patch.crates-io]` below), with a step limit and two repairs.
 linesweeper = "0.5"
