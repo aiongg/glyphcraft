@@ -385,11 +385,12 @@ pub mod size {
     pub const PART_BOX: f32 = 42.0;
     /// A row of a list of glyphs, with the code and what becomes of the glyph at its end.
     pub const GLYPH_ROW: f32 = 32.0;
-    /// A card of letters laid over each other: its least width, the height of its picture, and the room of each letter
-    /// under it.
-    pub const CARD: f32 = 148.0;
-    pub const OVERLAY: f32 = 104.0;
-    pub const CHIP: f32 = 20.0;
+    /// A row of letters laid over each other and then one by one: its height, the em of the laid ones, the room they have,
+    /// and the em of the others.
+    pub const OVERLAY_ROW: f32 = 74.0;
+    pub const OVERLAID: f32 = 58.0;
+    pub const OVERLAID_ROOM: f32 = 96.0;
+    pub const OVERLAID_LETTER: f32 = 40.0;
     pub const CODE: f32 = 44.0;
     pub const STATE: f32 = 150.0;
     /// The most height of the filter window: six steps and the longest fields.
