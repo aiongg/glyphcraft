@@ -1373,16 +1373,24 @@ fn cff2_blends_manual_hints_that_follow_their_nodes() {
     for (wght, width) in [(100.0, 100), (500.0, 200), (900.0, 300)] {
         assert_eq!(cff2_stems(&v, "a", wght), (vec![(0, 80), (700, 680)], vec![(0, width)], 0), "at {wght}");
     }
-    // The other glyphs' charstrings are those of the unhinted font.
+    // `c` draws `a` 1.5 times as large in Black, `d` moves it by 50: they take its hints where its edges lie in them.
+    for (wght, c, d) in [
+        (100.0, (vec![(0, 80), (700, 680)], vec![(0, 100)], 0), (0, 100)),
+        (500.0, (vec![(0, 100), (875, 855)], vec![(0, 275)], 0), (25, 225)),
+        (900.0, (vec![(0, 120), (1050, 1030)], vec![(0, 450)], 0), (50, 350)),
+    ] {
+        assert_eq!(cff2_stems(&v, "c", wght), c, "`c` at {wght}");
+        assert_eq!(cff2_stems(&v, "d", wght), (vec![(0, 80), (700, 680)], vec![d], 0), "`d` at {wght}");
+    }
+    // The charstrings of the glyphs without `a` are those of the unhinted font.
     let plain = hinted("o", &[]);
     let charstrings = |v: &VariableFont| {
         let font = FontRef::new(&v.compiled.bytes).unwrap();
         let table = font.table_data(skrifa::raw::types::Tag::new(b"CFF2")).unwrap();
         glyphcraft_cff::subr::charstrings_of_table(table.as_bytes(), true).unwrap().charstrings
     };
-    let a = v.compiled.glyph_order.iter().position(|g| g == "a").unwrap();
-    for (gid, (x, y)) in charstrings(&v).iter().zip(charstrings(&plain)).enumerate() {
-        assert_eq!(gid == a, *x != y, "glyph {gid}");
+    for (name, (x, y)) in v.compiled.glyph_order.iter().zip(charstrings(&v).iter().zip(charstrings(&plain))) {
+        assert_eq!(["a", "c", "d"].contains(&name.as_str()), *x != y, "glyph {name}");
     }
 
     // A fixed stem from 150 to 200 overlaps the box's stem only in Black, so Black needs hint
