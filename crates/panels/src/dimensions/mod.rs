@@ -351,8 +351,12 @@ fn paint(ui: &Ui, cx: &Cx<'_>, doc: &DocState, cell: &Cell, shift: egui::Vec2, g
             Some(value) => _ = painter.text(at, Align2::CENTER_CENTER, text(value), bold.clone(), ink),
             None => _ = painter.text(at, Align2::CENTER_CENTER, "–", egui::FontId::proportional(16.0), look.quiet),
         }
-        if targets && let Some(target) = number.cut.target {
-            painter.text(at + vec2(0.0, a::NUMBER_LINE), Align2::CENTER_CENTER, text(target), plain.clone(), look.hold);
+        if targets {
+            let [wide, high] = a::TARGET;
+            let field = Rect::from_center_size(at + vec2(0.0, a::NUMBER_LINE + 1.0), vec2(wide, high));
+            painter.rect(field, size::RADIUS, look.paper, Stroke::new(1.0, look.edge), egui::StrokeKind::Inside);
+            let (words, color) = number.cut.target.map_or_else(|| ("–".to_owned(), look.quiet), |target| (text(target), look.hold));
+            painter.text(field.center(), Align2::CENTER_CENTER, words, plain.clone(), color);
         }
     }
 }
@@ -371,7 +375,8 @@ fn clicks(ui: &mut Ui, cell: &Cell, shift: egui::Vec2, targets: bool, chosen: Op
     for number in &cell.numbers {
         let id = number.cut.id;
         let high = a::NUMBER_LINE * if targets { 2.0 } else { 1.0 };
-        let room = Rect::from_min_size(number.at + shift - vec2(13.0, a::NUMBER_LINE / 2.0), vec2(26.0, high));
+        let across = if targets { a::TARGET[0] } else { 26.0 };
+        let room = Rect::from_min_size(number.at + shift - vec2(across / 2.0, a::NUMBER_LINE / 2.0), vec2(across, high + 2.0));
         let response = ui.interact(room, ui.scope_id().with(("cut", glyph, id)), Sense::click());
         let words = number.cut.thickness.map_or_else(|| "–".to_owned(), text);
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Dimension {words} of {glyph}")));
