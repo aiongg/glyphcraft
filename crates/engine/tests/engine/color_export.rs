@@ -446,3 +446,22 @@ fn a_gradient_on_a_component_is_kept_in_a_designspace() {
     assert_eq!(accent(&back), accent(&s));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn each_color_format_writes_its_tables() {
+    use skrifa::raw::{FontRef, TableProvider as _, types::Tag};
+    let mut s = color_font();
+    let tables = |s: &mut Session, params: Value| {
+        let out = run(s, "file.exportStatic", params);
+        let data = out["fonts"][0]["files"][0]["dataBase64"].as_str().unwrap();
+        let data = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, data).unwrap();
+        let font = FontRef::new(&data).unwrap();
+        [b"COLR", b"SVG ", b"CPAL"].map(|tag| font.data_for_tag(Tag::new(tag)).is_some())
+    };
+    for (format, expected) in
+        [("auto", [true, false, true]), ("colr", [true, false, true]), ("svg", [false, true, true]), ("both", [true, true, true])]
+    {
+        assert_eq!(tables(&mut s, json!({"instances": ["Regular"], "colorFormat": format, "svgPalette": 1})), expected, "{format}");
+    }
+    assert_eq!(tables(&mut s, json!({"instances": ["Regular"], "color": false, "colorFormat": "both"})), [false, false, false]);
+}

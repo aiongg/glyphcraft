@@ -159,7 +159,7 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, hand: &Hand, asked: &Asked) {
         open.side == LayerSide::Foreground && color_paint::paint(painter, cx, open.glyph, &open.layer, open.origin, open.scale as f32, look.ink);
     let tinted = open.side == LayerSide::Foreground && !colored && parts::tinted(&open);
     if open.side == LayerSide::Foreground && !colored {
-        let (scale, pale) = (open.scale as f32, look.ink.gamma_multiply(0.12));
+        let (scale, pale) = (open.scale as f32, look.drawn.fill);
         if tinted {
             parts::fills(painter, &open, &tab.selection, pale);
         } else if !open.hides {

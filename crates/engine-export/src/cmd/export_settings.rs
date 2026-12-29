@@ -141,6 +141,8 @@ enum Choice {
     /// Names, each with a short mark.
     Stamps,
     Pixels,
+    /// The place of an entry, from 0.
+    Place,
     One(&'static [&'static str]),
     Some(&'static [&'static str]),
     Folder,
@@ -150,6 +152,9 @@ const CHOICES: &[(&str, Choice)] = &[
     ("static", Choice::Switch),
     ("variable", Choice::Switch),
     ("color", Choice::Switch),
+    ("colorFormat", Choice::One(&["auto", "colr", "svg", "both"])),
+    ("svgPalette", Choice::Place),
+    ("iconNames", Choice::Switch),
     ("removeOverlap", Choice::Switch),
     ("autohint", Choice::Switch),
     ("webPage", Choice::Switch),
@@ -185,6 +190,7 @@ impl Choice {
                 let short = |(name, stamp): (&String, &Value)| name.len() <= MAX_NAME_BYTES && stamp.as_str().is_some_and(|s| s.len() <= 64);
                 all.len() <= MAX_CHOSEN_NAMES && all.iter().all(short)
             }),
+            Choice::Place => value.as_u64().is_some_and(|at| at <= 0xFFFF),
             Choice::Pixels => value.as_f64().is_some_and(|pixels| (1.0..=16384.0).contains(&pixels)),
             Choice::One(known) => value.as_str().is_some_and(|word| known.contains(&word)),
             Choice::Some(known) => words(&|word| known.contains(&word), known.len()),

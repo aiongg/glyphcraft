@@ -123,6 +123,8 @@ struct Want {
     shown: Option<Shown>,
     color: bool,
     names: bool,
+    codes: bool,
+    widths: bool,
     parts: Option<Parts>,
     text: String,
     glyphs: Vec<String>,
@@ -155,6 +157,9 @@ pub struct Proof {
     color: Option<bool>,
     /// Names under the glyphs of All Glyphs are left out.
     nameless: bool,
+    /// Code points and widths under the glyphs of All Glyphs.
+    codes: bool,
+    widths: bool,
     parts: Parts,
     style: Option<usize>,
     /// The words of Sizes, Text and Side by Side; `None` until the sheet is first shown.
@@ -390,7 +395,7 @@ impl Proof {
         };
         want.shown = Some(Shown { style, name: text("label") });
         match sheet {
-            ALL => want.names = !self.nameless,
+            ALL => (want.names, want.codes, want.widths) = (!self.nameless, self.codes, self.widths),
             SELECTED => {
                 want.parts = Some(self.parts);
                 want.glyphs = Self::selected(cx);
@@ -501,6 +506,8 @@ fn build(cx: &Cx<'_>, want: &Want) -> Result<Value, &'static str> {
             page,
             color: want.color,
             names: want.names,
+            codes: want.codes,
+            widths: want.widths,
         };
         return all_glyphs::request(cx, font, &sheet);
     }
@@ -557,7 +564,7 @@ fn build(cx: &Cx<'_>, want: &Want) -> Result<Value, &'static str> {
 
 /// The styles and sheets that print the line of `set` as the tab shows it: the lines of the engine's text layout on as many
 /// sheets as they need.
-fn set_line(session: &mut Session, set: &Set) -> Result<Value, &'static str> {
+fn set_line(session: &mut Session, set: &Set, one_sheet: bool) -> Result<Value, &'static str> {
     const UNSET: &str = "The line cannot be set.";
     // Code with errors leaves the letters as they were typed.
     let place = PreviewPlace::Master(set.master.clone());
@@ -591,6 +598,7 @@ fn set_line(session: &mut Session, set: &Set) -> Result<Value, &'static str> {
     let first = MARGIN + laid.ascender * scale;
     // At least one line on a sheet, however large it is.
     let room = ((height - MARGIN - FOOT_ROOM - 0.3 * set.size - first) / step).max(0.0) as usize + 1;
+    let room = if one_sheet { laid.lines.len().max(1) } else { room };
     let mut lines: Vec<Vec<(&str, f64, f64, usize)>> = vec![Vec::new(); laid.lines.len()];
     // The masters in use; the line's own is the first.
     let mut styles: Vec<&str> = vec![&set.master];
@@ -653,7 +661,7 @@ fn choose(cx: &Cx<'_>, other: Rc<RefCell<Option<PathBuf>>>) {
 /// Makes the pages, on a thread beside the window. `line` is the one that the request lacks.
 fn make(session: &mut Session, mut request: Arc<Value>, line: Option<Set>) -> Result<Made, String> {
     if let Some(set) = line {
-        let placed = set_line(session, &set)?;
+        let placed = set_line(session, &set, false)?;
         if let Some(map) = Arc::make_mut(&mut request).as_object_mut() {
             map.insert("placed".to_owned(), placed);
         }
@@ -696,12 +704,27 @@ fn several(session: &mut Session, request: &Value, version: u64) -> Result<(Vec<
     Ok((pdf, pages_of(reply.pointer("/proofs/0/pages"))))
 }
 
-fn save(cx: &Cx<'_>, said: Rc<RefCell<String>>, mut request: Value) {
+/// `line` makes an SVG of the current line: all of it on one sheet.
+fn save(cx: &Cx<'_>, said: Rc<RefCell<String>>, mut request: Value, line: Option<Set>) {
+    let kind = if line.is_some() { "svg" } else { "pdf" };
     let pick =
-        FilePick { saves: true, title: "Save Proof".to_owned(), kinds: vec![("PDF".to_owned(), vec!["pdf"])], name: Some("proof.pdf".to_owned()) };
+        FilePick { saves: true, title: "Save Proof".to_owned(), kinds: vec![(kind.to_uppercase(), vec![kind])], name: Some(format!("proof.{kind}")) };
     cx.pick(pick, move |session, path| {
         if let Some(map) = request.as_object_mut() {
             map.insert("output".to_owned(), json!(path));
+        }
+        if let Some(set) = &line {
+            let placed = match set_line(session, set, true) {
+                Ok(placed) => placed,
+                Err(why) => {
+                    *said.borrow_mut() = why.to_owned();
+                    return None;
+                }
+            };
+            if let Some(map) = request.as_object_mut() {
+                map.insert("placed".to_owned(), placed);
+                map.insert("format".to_owned(), json!("svg"));
+            }
         }
         let reply = session.query("font.proof", &request);
         *said.borrow_mut() = reply.err().map(|e| plain(&e)).unwrap_or_default();

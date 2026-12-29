@@ -914,6 +914,10 @@ fn page_colors(settings: &UserSettings) -> [Page; 2] {
                 zone: color("alignmentZones", own.drawn.zone),
                 background: color("backgroundStroke", own.drawn.background),
                 layers: color("otherLayersStroke", own.drawn.layers),
+                fill: color("letterFill", own.drawn.fill),
+                grid: color("grid", own.drawn.grid),
+                guide: color("localGuides", own.drawn.guide),
+                font_guide: color("globalGuides", own.drawn.font_guide),
                 nodes,
             },
         }

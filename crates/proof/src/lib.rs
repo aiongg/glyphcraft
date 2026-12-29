@@ -21,7 +21,8 @@
 //! - `pages`: pages of letters, labels and frames the caller places, as one PDF ([`write_pages`]).
 //! - `html`: the browser specimen with the font embedded (WOFF2 when the input is WOFF2), sample
 //!   text, waterfall, character set, feature switches and axis stops; it carries no script.
-//! - `web_page`: the page beside exported font files that links them ([`WebPage`]), without a script too.
+//! - `web_page`: the page beside exported font files that links them ([`WebPage`]), with a short
+//!   script of its own for the sliders of a variable font.
 //!
 //! - `interp_report`: the illustrated interpolation report ([`write_interpolation_report`]), one
 //!   page per glyph with the compared layers and their halfway interpolation.
@@ -57,7 +58,7 @@ pub use glyph_page::{GlyphDrawing, GlyphPage};
 pub use interp_report::{InterpolationReport, MAX_REPORT_DRAWINGS, MAX_REPORT_PROBLEMS, ReportDrawing, ReportGlyph, write_interpolation_report};
 pub use layouts::{ELEMENTS, MAX_SET_FONTS, Metrics, SETTINGS, Setting, SettingValue};
 pub use page::grid_size_for;
-pub use pages::{PageMark, PlacedLetter, PlacedPages, label_prints, write_pages};
+pub use pages::{PageMark, PlacedLetter, PlacedPages, label_prints, write_page_svg, write_pages};
 pub use select::{GlyphSort, Selection, known_glyphs, select_glyphs};
 pub use vector::{
     MAX_VECTOR_GLYPHS, MAX_VECTOR_MARKS, MAX_VECTOR_SEGMENTS, Mark, Segment, VECTOR_PAGE_SIDE, VectorArt, VectorFormat, VectorGlyph, VectorInk,

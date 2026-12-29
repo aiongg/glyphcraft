@@ -64,20 +64,27 @@ impl Export {
         Some(params)
     }
 
-    /// How many pictures there will be: a glyph without a drawing has none.
-    pub(super) fn picture_count(&self, ui: &Ui, cx: &Cx<'_>, params: &Value) -> Option<usize> {
+    /// How many pictures there will be (a glyph without a drawing has none), and how many of them replace a file of the folder.
+    pub(super) fn picture_count(&self, ui: &Ui, cx: &Cx<'_>, params: &Value) -> Option<(usize, usize)> {
         let mut asked = params.clone();
         set(&mut asked, "check", json!(true));
+        if !self.choices.folder.is_empty() {
+            set(&mut asked, "directory", json!(self.choices.folder));
+        }
         let about = asked.to_string();
         let now = self.drawn.get(ui, cx, &about, move |session| session.execute("glyph.exportArtwork", &asked).map_err(|e| plain(&e)));
         let answer = now.or_else(|| self.drawn.last(cx))?;
         match answer.as_ref() {
-            Ok(found) => found.get("files").and_then(Value::as_array).map(Vec::len),
-            Err(_) => Some(0),
+            Ok(found) => {
+                let replaced = found.get("replaced").and_then(Value::as_u64).and_then(|count| usize::try_from(count).ok());
+                found.get("files").and_then(Value::as_array).map(|files| (files.len(), replaced.unwrap_or(0)))
+            }
+            Err(_) => Some((0, 0)),
         }
     }
 
-    pub(super) fn images_page(&mut self, ui: &mut Ui, cx: &Cx<'_>, count: Option<usize>) {
+    pub(super) fn images_page(&mut self, ui: &mut Ui, cx: &Cx<'_>, counted: Option<(usize, usize)>) {
+        let count = counted.map(|counted| counted.0);
         let Some(font) = cx.font() else { return };
         row(ui, "Glyphs", |ui| {
             if let Some(at) = Tabs::new("Glyphs", &["All", "Selected"], usize::from(self.choices.selected)).fitted().show(ui) {
@@ -107,6 +114,13 @@ impl Export {
             });
         }
         row(ui, "", |ui| self.place(ui, cx, false));
+        if let Some(replaced) = counted.map(|counted| counted.1).filter(|replaced| *replaced > 0) {
+            row(ui, "", |ui| {
+                let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
+                let s = if replaced == 1 { "" } else { "s" };
+                words(ui, rect, &format!("Replaces {replaced} file{s} in this folder"), Look::of(ui).text);
+            });
+        }
         // The distance to the buttons is that of every page.
         ui.add_space(-gap::M);
     }

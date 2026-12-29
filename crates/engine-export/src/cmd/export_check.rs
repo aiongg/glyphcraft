@@ -132,7 +132,7 @@ pub(super) struct Checked {
     pub skipped: Vec<Value>,
     pub warnings: Vec<String>,
     /// Which common apps show letters without their color ([`glyphcraft_color::export::ExportPlan::without_color`]).
-    without_color: BTreeSet<&'static str>,
+    pub without_color: BTreeSet<&'static str>,
     /// How many files a static export would write; of a variable export, how many of the fonts
     /// checked are not skipped.
     pub files: usize,

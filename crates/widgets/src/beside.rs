@@ -31,6 +31,11 @@ impl<T> Default for Beside<T> {
 }
 
 impl<T: Send + 'static> Beside<T> {
+    /// Works it out again the next time, for a result that depends on more than the font: on the files of a folder.
+    pub fn forget(&self) {
+        self.0.borrow_mut().done = None;
+    }
+
     /// The last result for this font, which can be older than the font is now.
     pub fn last(&self, cx: &Cx<'_>) -> Option<Rc<Worked<T>>> {
         let font = cx.doc()?.id;
