@@ -250,20 +250,34 @@ fn remove_metric(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(json!({ "removed": removed, "metrics": count }))
 }
 
-/// Moves the nodes linked to the metric's line to its new height `y`, in each of `masters` that has any.
-fn take_linked_nodes(s: &mut Session, masters: &[usize], metric: usize, y: f64) -> Result<()> {
+/// Moves the nodes linked to the metric's line and to the far edge of its zone to their new heights, in each of `masters`
+/// that has any. A zone that becomes nothing leaves its nodes where they are.
+fn take_linked_nodes(s: &mut Session, masters: &[usize], metric: usize, position: Option<f64>, zone: Option<f64>) -> Result<()> {
+    for (zone, y) in [(false, position), (true, zone.filter(|size| *size != 0.0))] {
+        if let Some(y) = y {
+            take_linked_to(s, masters, MetricLine { metric, zone }, y)?;
+        }
+    }
+    Ok(())
+}
+
+/// `to`: the new height of a metric's line, the new size of its zone.
+fn take_linked_to(s: &mut Session, masters: &[usize], own: MetricLine, to: f64) -> Result<()> {
     let font = s.font()?;
     let linked = |at: &usize| {
         let master = font.masters.get(*at)?;
-        let own = MetricLine { metric, zone: false };
+        let start = if own.zone { guide_data::line_position(font, master, MetricLine { zone: false, ..own })? } else { 0.0 };
+        let y = start + to;
         if guide_data::line_position(font, master, own)? == y {
             return None;
         }
         // The move takes along the nodes of every glyph; it is addressed by one of them.
         let has_layer = |name: &String| font.glyph(name).is_some_and(|glyph| glyph.layers.iter().any(|layer| layer.id == master.id));
-        let links = guide_data::line_links(master).into_iter().filter(|(line, _)| line.metric == metric);
+        let links = guide_data::line_links(master).into_iter().filter(|(line, _)| line.metric == own.metric && (line.zone || !own.zone));
         let glyph = links.filter_map(|(_, link)| link.glyph).find(has_layer)?;
-        Some(json!({ "glyph": glyph, "layer": master.id, "guide": { "scope": "metric", "index": metric }, "y": y }))
+        Some(
+            json!({ "glyph": glyph, "layer": master.id, "guide": { "scope": if own.zone { "zone" } else { "metric" }, "index": own.metric }, "y": y }),
+        )
     };
     let moves: Vec<Value> = masters.iter().filter_map(linked).collect();
     for to in moves {
@@ -300,9 +314,7 @@ fn set_master_metric(s: &mut Session, v: &Value) -> Result<Value> {
         report.push(json!({ "master": m.id, "position": new.pos, "zone": new.over }));
     }
     s.one_step("Set Master Metric", |s| {
-        if let Some(y) = position {
-            take_linked_nodes(s, &masters, index, y)?;
-        }
+        take_linked_nodes(s, &masters, index, position, zone)?;
         s.edit("Set Master Metric", |font| {
             let hints = HintLists::of(font);
             for (i, m) in Arc::make_mut(&mut font.masters).iter_mut().enumerate() {

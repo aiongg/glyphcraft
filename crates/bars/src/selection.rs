@@ -580,7 +580,7 @@ impl Shown<'_> {
         let side = if self.asked.get("side").is_some() { LayerSide::Background } else { LayerSide::Foreground };
         let Some(linked) = Linked::of(font, glyph, layer, side, To::Guide(guide)) else { return };
         if choice_if(ui, "link", "Link Nodes", linked.is_linked(), linked.why) {
-            let (command, params) = linked.turn(glyph.name.as_str(), &layer.id, side, To::Guide(guide));
+            let (command, params) = linked.turn(glyph.name.as_str(), &layer.id, side);
             self.cx.run(command, params);
         }
     }

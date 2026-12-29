@@ -23,10 +23,18 @@ pub enum To {
 pub struct Linked {
     /// The nodes of this letter that are linked, by shape and node.
     pub nodes: Vec<[usize; 2]>,
-    /// Those that lie on the line.
-    on: Vec<[usize; 2]>,
+    /// The guide; of a height its line and the far edge of its zone.
+    lines: Vec<Line>,
     /// Why nothing can be changed.
     pub why: Option<&'static str>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Line {
+    guide: Value,
+    linked: Vec<[usize; 2]>,
+    /// The nodes that lie on it.
+    on: Vec<[usize; 2]>,
 }
 
 /// A guide as it is stored, and as it stands in this letter.
@@ -41,35 +49,47 @@ pub fn guide_at(font: &Font, layer: &Layer, of: GuideRef) -> Option<(Guide, Guid
 impl Linked {
     /// `layer` is the side `side` of a drawing of `glyph`, as `side_view` gives it.
     pub fn of(font: &Font, glyph: &Glyph, layer: &Layer, side: LayerSide, to: To) -> Option<Linked> {
-        let (links, line, locked) = match to {
-            To::Guide(of) => {
-                let (stored, placed) = guide_at(font, layer, of)?;
-                (guide_data::links(&stored), placed, stored.locked)
-            }
-            To::Height(metric) => {
-                let (master, own) = (font.master(&layer.master).ok()?, MetricLine { metric, zone: false });
-                let y = guide_data::line_position(font, master, own)?;
-                let links = guide_data::line_links(master).into_iter().filter(|(line, _)| *line == own).map(|(_, link)| link).collect();
-                (links, Guide { y, ..Guide::default() }, false)
-            }
-        };
         let shared = !matches!(to, To::Guide(GuideRef { scope: GuideScope::Local, .. }));
         let of_master = glyph.layers.iter().any(|own| own.id == layer.id && own.is_master_layer()) && side == LayerSide::Foreground;
         let here = |link: &Link| if shared { of_master && link.glyph.as_deref() == Some(glyph.name.as_str()) } else { link.glyph.is_none() };
-        let nodes: Vec<[usize; 2]> = links.iter().filter(|link| here(link)).map(|link| [link.shape, link.node]).collect();
-        let on = nodes_on(layer, &line);
+        let line = |guide: Value, place: &Guide, links: &[Link]| Line {
+            guide,
+            linked: links.iter().filter(|link| here(link)).map(|link| [link.shape, link.node]).collect(),
+            on: nodes_on(layer, place),
+        };
+        let mut locked = false;
+        let lines: Vec<Line> = match to {
+            To::Guide(of) => {
+                let (stored, placed) = guide_at(font, layer, of)?;
+                locked = stored.locked;
+                vec![line(json!(of), &placed, &guide_data::links(&stored))]
+            }
+            To::Height(metric) => {
+                let master = font.master(&layer.master).ok()?;
+                let links = guide_data::line_links(master);
+                let edge = |zone: bool| {
+                    let own = MetricLine { metric, zone };
+                    let y = guide_data::line_position(font, master, own)?;
+                    let links: Vec<Link> = links.iter().filter(|(line, _)| *line == own).map(|(_, link)| link.clone()).collect();
+                    let guide = json!({ "scope": if zone { "zone" } else { "metric" }, "index": metric });
+                    Some(line(guide, &Guide { y, ..Guide::default() }, &links))
+                };
+                [edge(false)?].into_iter().chain(edge(true)).collect()
+            }
+        };
+        let nodes: Vec<[usize; 2]> = lines.iter().flat_map(|line| line.linked.iter().copied()).collect();
         let why = if glyph.info.locked {
             Some("The letter is locked")
         } else if locked {
             Some("The guide is locked")
         } else if shared && !of_master {
             Some("Works in the drawing of a master")
-        } else if nodes.is_empty() && on.is_empty() {
+        } else if nodes.is_empty() && lines.iter().all(|line| line.on.is_empty()) {
             Some("No node lies on this line")
         } else {
             None
         };
-        Some(Linked { nodes, on, why })
+        Some(Linked { nodes, lines, why })
     }
 
     pub fn is_linked(&self) -> bool {
@@ -77,21 +97,18 @@ impl Linked {
     }
 
     /// The command that links the nodes on the line, or unlinks those of this letter.
-    pub fn turn(&self, glyph: &str, layer: &str, side: LayerSide, to: To) -> (&'static str, Value) {
-        let (command, label, nodes) = if self.is_linked() {
-            ("guide.unlinkPowerGuides", "Unlink Nodes", &self.nodes)
-        } else {
-            ("guide.makePowerGuide", "Link Nodes", &self.on)
+    pub fn turn(&self, glyph: &str, layer: &str, side: LayerSide) -> (&'static str, Value) {
+        let (command, label) = if self.is_linked() { ("guide.unlinkPowerGuides", "Unlink Nodes") } else { ("guide.makePowerGuide", "Link Nodes") };
+        let step = |line: &Line| {
+            let nodes = if self.is_linked() { &line.linked } else { &line.on };
+            let mut params = json!({ "glyph": glyph, "layer": layer, "guides": [line.guide], "nodes": nodes });
+            if let Some(params) = params.as_object_mut().filter(|_| side == LayerSide::Background) {
+                params.insert("side".to_owned(), json!(side.as_str()));
+            }
+            (!nodes.is_empty()).then(|| json!({ "command": command, "params": params }))
         };
-        let guide = match to {
-            To::Guide(of) => json!(of),
-            To::Height(index) => json!({ "scope": "metric", "index": index }),
-        };
-        let mut params = json!({ "glyph": glyph, "layer": layer, "guides": [guide], "nodes": nodes });
-        if let Some(params) = params.as_object_mut().filter(|_| side == LayerSide::Background) {
-            params.insert("side".to_owned(), json!(side.as_str()));
-        }
-        ("command.batch", json!({ "label": label, "steps": [{ "command": command, "params": params }] }))
+        let steps: Vec<Value> = self.lines.iter().filter_map(step).collect();
+        ("command.batch", json!({ "label": label, "steps": steps }))
     }
 }
 
