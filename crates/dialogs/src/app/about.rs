@@ -39,7 +39,7 @@ fn groups() -> Vec<Group> {
         group("GlyphCraft", "MIT, Apache 2.0"),
         group("Glyph data", "BSD, Unicode, Apache 2.0, OGDL"),
         group("Interface fonts", "OFL"),
-        group("Code of others", "MIT, Apache 2.0, BSD"),
+        group("Code of others", "MIT, Apache 2.0, BSD, MPL 2.0"),
     ];
     let mut at = 0;
     for paragraph in paragraphs(NOTICE) {

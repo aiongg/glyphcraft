@@ -27,6 +27,8 @@ pub fn build(root: &Path, args: &[&str]) -> Result<(), String> {
         }
         None => println!("handbook: without CRAFT_FONTS_DIR the pages are in the browser's own face"),
     }
+    let licenses = out.join("LICENSES.txt");
+    std::fs::copy(book.join("LICENSES.txt"), &licenses).map_err(|e| format!("{}: {e}", licenses.display()))?;
     list_headings(&book, &out)?;
     println!("handbook: {}", out.display());
     Ok(())
