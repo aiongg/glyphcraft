@@ -27,7 +27,16 @@
 //! across the lookups, each glyph has one position per anchor name, no glyph is in two classes of
 //! one lookup, every class of one anchor name has the same marks (the writer attaches all marks of
 //! a name to all its bases), a cursive lookup has the direction of its glyphs' code points, and no
-//! language of a script positions marks with other lookups than the rest of the script. [`crate::fea`] leaves those lookups out of the feature code when no
+//! language of a script positions marks with other lookups than the rest of the script. A base that `GDEF` classes
+//! as a ligature, and that no mark-to-ligature lookup names, is read as a ligature of one component (`top_1`), since
+//! the writer puts marks on such a glyph no other way.
+//!
+//! What the writer makes also has to win where the lookup won ([`Found::regenerated`]): when two lookups place one
+//! mark on one glyph, the later one counts, and the writer's lookups are in the order of their names, at the place of
+//! the first one left out. And a glyph is a mark to the writer only with an anchor `_name` of its own, so a
+//! mark-to-mark lookup on glyphs whose own attachment stays feature code stays with it.
+//!
+//! [`crate::fea`] leaves those lookups out of the feature code when no
 //! other feature and no contextual rule uses them, and [`apply`] writes the anchors of exactly
 //! the lookups left out, so nothing is positioned twice. Every other lookup stays feature code,
 //! with a warning naming it.
@@ -54,7 +63,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
-use glyphcraft_features::marks::cursive_left_to_right;
+use glyphcraft_features::marks::{cursive_left_to_right, is_below_mark};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::plist::Value;
 use glyphcraft_model::{Anchor, Axis, Layer, Master, glyph_props};
@@ -73,6 +82,8 @@ use crate::peaks::DeltaWork;
 
 /// Most anchor records (marks, attachment points, cursive records) read from one font.
 pub const MAX_ANCHOR_RULES: usize = 1_000_000;
+/// Most steps spent on comparing the lookups with each other; past them all mark attachment stays feature code.
+const MAX_COMPARED: usize = 10_000_000;
 /// Most anchors written to the layers of one font.
 const MAX_PLACED_ANCHORS: usize = 10_000_000;
 /// The features whose lookups the mark writer generates.
@@ -120,6 +131,16 @@ pub(crate) struct Given {
     /// Glyph id, anchor name and position.
     pub anchors: Vec<(u16, String, Pos)>,
     pub roles: Vec<(u16, Role)>,
+    /// The anchor name of each mark class, in the order of the subtables; `None` for one that positions nothing.
+    names: Vec<Option<String>>,
+}
+
+/// A mark class of a lookup, given back or not.
+struct Placing {
+    lookup: u16,
+    /// Its marks attach to marks.
+    on_marks: bool,
+    name: Option<String>,
 }
 
 /// The mark attachment lookups of a font.
@@ -133,9 +154,105 @@ pub(crate) struct Found<'a> {
     pub approximate: usize,
     /// `GDEF`'s item variation store, which the variation indices point into.
     pub store: Option<ItemVariationStore<'a>>,
+    placings: Vec<Placing>,
+    /// Pairs of `placings` that place one mark on one glyph differently, or one mark on a letter and on a mark: the
+    /// later lookup counts. The one of the earlier lookup is first. `None` when finding them took too much work.
+    rivals: Option<Vec<(usize, usize)>>,
+    /// The mark features that use each lookup, as bits in the order of [`MARK_FEATURES`].
+    tags: HashMap<u16, u8>,
+}
+
+/// Where the lookups the mark writer makes come to stand among those that stay code.
+struct Order<'f> {
+    given: &'f HashSet<u16>,
+    ahead: &'f HashSet<u16>,
+    tags: &'f HashMap<u16, u8>,
+    /// For each mark feature, its first lookup given back and its first that stays code.
+    first: [(Option<u16>, Option<u16>); 5],
+}
+
+impl<'f> Order<'f> {
+    fn new(given: &'f HashSet<u16>, ahead: &'f HashSet<u16>, tags: &'f HashMap<u16, u8>) -> Self {
+        let mut first = [(None, None); 5];
+        for (index, bits) in tags {
+            for (bit, (of_given, of_kept)) in first.iter_mut().enumerate() {
+                if bits & (1 << bit) != 0 {
+                    let slot: &mut Option<u16> = if given.contains(index) { of_given } else { of_kept };
+                    *slot = Some(slot.map_or(*index, |other| other.min(*index)));
+                }
+            }
+        }
+        Order { given, ahead, tags, first }
+    }
+
+    fn bits(&self, lookup: u16) -> u8 {
+        self.tags.get(&lookup).copied().unwrap_or(0)
+    }
+
+    /// Where the writer's lookups go in the features of `lookup`: at their first lookup given back. A feature begins
+    /// with its first lookup in the code, though, wherever other features are.
+    fn place(&self, lookup: u16, within: bool) -> u16 {
+        let bits = self.bits(lookup);
+        let of = self.first.iter().enumerate().filter(|(bit, _)| bits & (1 << bit) != 0);
+        let places = of.filter_map(|(_, (given, kept))| given.map(|given| if within { given } else { given.max(kept.unwrap_or(0)) }));
+        places.min().unwrap_or(lookup)
+    }
+
+    /// The lookup that has to stay code for the later of `a` and `b` (`a` is the earlier one) to be later again.
+    fn turned(&self, a: &Placing, b: &Placing) -> Option<u16> {
+        let within = self.bits(a.lookup) & self.bits(b.lookup) != 0;
+        match (self.given.contains(&a.lookup), self.given.contains(&b.lookup)) {
+            (false, false) => None,
+            (true, false) => (self.ahead.contains(&b.lookup) || !within && self.place(a.lookup, false) > b.lookup).then_some(a.lookup),
+            (false, true) => (a.lookup >= self.place(b.lookup, within)).then_some(b.lookup),
+            (true, true) => {
+                let (Some(first), Some(second)) = (&a.name, &b.name) else { return None };
+                if a.on_marks == b.on_marks && first == second {
+                    return None;
+                }
+                // The writer's `blwm` comes after its `abvm`, whatever the names.
+                let by_name = (a.on_marks, first) < (b.on_marks, second) && (is_below_mark(second) || !is_below_mark(first));
+                let by_place = within || self.place(a.lookup, false) <= self.place(b.lookup, false);
+                (!by_name || !by_place).then_some(b.lookup)
+            }
+        }
+    }
 }
 
 impl Found<'_> {
+    /// Whether lookup `index` puts marks on glyphs.
+    pub fn places_marks(&self, index: u16) -> bool {
+        self.placings.iter().any(|p| p.lookup == index)
+    }
+
+    /// The lookups of `usable` whose attachment the mark writer makes again from their anchors, with the same result
+    /// where another lookup places the same mark. `ahead` are lookups the code has before its features, and so before
+    /// everything the writer makes.
+    pub fn regenerated(&self, usable: HashSet<u16>, ahead: &HashSet<u16>) -> HashSet<u16> {
+        let mut given = usable;
+        let Some(rivals) = &self.rivals else { return HashSet::new() };
+        let mut work = MAX_COMPARED;
+        loop {
+            let before = given.len();
+            let in_use = || self.lookups.iter().filter(|l| given.contains(&l.index));
+            let anchors: usize = in_use().map(|l| l.anchors.len()).fold(0, usize::saturating_add);
+            let Some(left) = work.checked_sub(anchors.saturating_add(rivals.len()).saturating_add(1)) else { return HashSet::new() };
+            work = left;
+            let marks: HashSet<u16> = in_use().flat_map(|l| &l.anchors).filter(|(_, name, _)| !attaching(name)).map(|(g, ..)| *g).collect();
+            let on_marks: HashSet<u16> = self.placings.iter().filter(|p| p.on_marks).map(|p| p.lookup).collect();
+            let mut leaves: HashSet<u16> = in_use()
+                .filter(|l| on_marks.contains(&l.index) && l.anchors.iter().any(|(g, name, _)| attaching(name) && !marks.contains(g)))
+                .map(|l| l.index)
+                .collect();
+            let order = Order::new(&given, ahead, &self.tags);
+            leaves.extend(rivals.iter().filter_map(|(a, b)| order.turned(self.placings.get(*a)?, self.placings.get(*b)?)));
+            given.retain(|index| !leaves.contains(index));
+            if given.len() == before {
+                return given;
+            }
+        }
+    }
+
     /// The lookups anchors can give back.
     pub fn candidates(&self) -> HashSet<u16> {
         self.lookups.iter().map(|l| l.index).collect()
@@ -310,15 +427,13 @@ impl Reader<'_> {
         Ok(self.coverage(Ok(cov))?.into_iter().collect())
     }
 
-    fn lookup(&mut self, lookup: &PositionLookup<'_>) -> Result<Parsed, Stop> {
+    /// The attachment of a lookup, and why anchors can't give it back when that is known from its flags.
+    fn lookup(&mut self, lookup: &PositionLookup<'_>) -> Result<(Parsed, Option<String>), Stop> {
         let flag = lookup.lookup_flag().to_bits();
         let subtables = lookup.subtables().map_err(unreadable)?;
-        let flag_kept = || Stop::Kept(format!("its lookup flag {flag:#06x} is not one the mark writer uses"));
+        let refused = |of_the_writer: bool| (!of_the_writer).then(|| format!("its lookup flag {flag:#06x} is not one the mark writer uses"));
         match subtables {
             PositionSubtables::MarkToBase(list) => {
-                if flag & !RIGHT_TO_LEFT != 0 {
-                    return Err(flag_kept());
-                }
                 let mut subtables = Vec::new();
                 for st in list.iter() {
                     let st = st.map_err(unreadable)?;
@@ -337,12 +452,9 @@ impl Reader<'_> {
                     }
                     subtables.push(classes);
                 }
-                Ok(Parsed::Marks { role: Role::Base, subtables, components: Vec::new(), filter: None })
+                Ok((Parsed::Marks { role: Role::Base, subtables, components: Vec::new(), filter: None }, refused(flag & !RIGHT_TO_LEFT == 0)))
             }
             PositionSubtables::MarkToMark(list) => {
-                if flag & !(RIGHT_TO_LEFT | USE_MARK_FILTERING_SET) != 0 {
-                    return Err(flag_kept());
-                }
                 let filter = match lookup.mark_filtering_set().filter(|_| flag & USE_MARK_FILTERING_SET != 0) {
                     Some(index) => Some(self.filter_set(index)?),
                     None => None,
@@ -365,12 +477,10 @@ impl Reader<'_> {
                     }
                     subtables.push(classes);
                 }
-                Ok(Parsed::Marks { role: Role::Mark, subtables, components: Vec::new(), filter })
+                let of_the_writer = flag & !(RIGHT_TO_LEFT | USE_MARK_FILTERING_SET) == 0;
+                Ok((Parsed::Marks { role: Role::Mark, subtables, components: Vec::new(), filter }, refused(of_the_writer)))
             }
             PositionSubtables::MarkToLig(list) => {
-                if flag & !RIGHT_TO_LEFT != 0 {
-                    return Err(flag_kept());
-                }
                 let mut subtables = Vec::new();
                 let mut components = Vec::new();
                 for st in list.iter() {
@@ -396,11 +506,11 @@ impl Reader<'_> {
                     }
                     subtables.push(classes);
                 }
-                Ok(Parsed::Marks { role: Role::Ligature, subtables, components, filter: None })
+                Ok((Parsed::Marks { role: Role::Ligature, subtables, components, filter: None }, refused(flag & !RIGHT_TO_LEFT == 0)))
             }
             PositionSubtables::Cursive(list) => {
-                if flag & IGNORE_MARKS == 0 || flag & !(RIGHT_TO_LEFT | IGNORE_MARKS) != 0 {
-                    return Err(flag_kept());
+                if let Some(reason) = refused(flag & IGNORE_MARKS != 0 && flag & !(RIGHT_TO_LEFT | IGNORE_MARKS) == 0) {
+                    return Err(Stop::Kept(reason));
                 }
                 let mut records = Vec::new();
                 for st in list.iter() {
@@ -443,7 +553,7 @@ impl Reader<'_> {
                     };
                     return Err(Stop::Kept(format!("it attaches glyph id {g}, {why}")));
                 }
-                Ok(Parsed::Cursive(records))
+                Ok((Parsed::Cursive(records), None))
             }
             PositionSubtables::EmptyExtension => Err(Stop::Kept("it is an extension lookup without subtables".into())),
             _ => Err(Stop::Kept("it is not an attachment lookup".into())),
@@ -496,6 +606,7 @@ impl Names {
         let mut new_named: HashSet<(u16, Pos)> = HashSet::new();
         let mut last = self.last;
         let mut new_marks: HashMap<Vec<(u16, Pos)>, String> = HashMap::new();
+        let mut names: Vec<Option<String>> = Vec::new();
         match parsed {
             Parsed::Marks { role, subtables, components, filter } => {
                 let mut class_of: HashMap<u16, (String, Pos)> = HashMap::new();
@@ -506,6 +617,7 @@ impl Names {
                     glyphs.extend(class.bases.iter().map(|(g, _, _)| *g));
                     // A class nothing attaches to positions nothing.
                     if class.marks.is_empty() || class.bases.is_empty() {
+                        names.push(None);
                         continue;
                     }
                     let members = members(class);
@@ -517,6 +629,7 @@ impl Names {
                         ));
                     }
                     let name = shared.unwrap_or_else(|| Self::fresh(class, x_height, |n| self.used.contains(n) || new_used.contains(n), &mut last));
+                    names.push(Some(name.clone()));
                     new_used.insert(name.clone());
                     new_named.extend(members.iter().copied());
                     new_marks.insert(members, name.clone());
@@ -538,7 +651,8 @@ impl Names {
                             let most = anchored.entry(*g).or_default();
                             *most = (*most).max(*k);
                         }
-                        roles.push((*g, role));
+                        // A base read as a ligature has a component.
+                        roles.push((*g, if *k > 0 { Role::Ligature } else { role }));
                     }
                 }
                 // The mark writer builds a mark-to-mark lookup's filtering set from its glyphs.
@@ -593,7 +707,7 @@ impl Names {
         self.last = last;
         self.anchors.extend(own);
         self.roles.extend(own_roles);
-        Ok(Given { index, anchors: unique, roles: own_roles_list(&roles) })
+        Ok(Given { index, anchors: unique, roles: own_roles_list(&roles), names })
     }
 }
 
@@ -611,24 +725,116 @@ fn own_roles_list(roles: &[(u16, Role)]) -> Vec<(u16, Role)> {
     roles.iter().filter(|(g, _)| seen.insert(*g)).copied().collect()
 }
 
-/// The lookups the mark features use, sorted.
-fn mark_lookups(gpos: &Gpos) -> Vec<u16> {
-    let Ok(features) = gpos.feature_list() else { return Vec::new() };
-    let mut out: Vec<u16> = Vec::new();
+/// The lookups the mark features use, each with the features as bits in the order of [`MARK_FEATURES`].
+fn mark_lookups(gpos: &Gpos) -> BTreeMap<u16, u8> {
+    let mut out = BTreeMap::new();
+    let Ok(features) = gpos.feature_list() else { return out };
+    let mut read = 0usize;
     for rec in features.feature_records() {
-        if !MARK_FEATURES.iter().any(|t| Tag::new(t) == rec.feature_tag()) {
-            continue;
-        }
+        let Some(bit) = MARK_FEATURES.iter().position(|t| Tag::new(t) == rec.feature_tag()) else { continue };
         let Ok(feature) = rec.feature(features.offset_data()) else { continue };
-        out.extend(feature.lookup_list_indices().iter().map(|i| i.get()));
-        // A hostile feature list repeats records; the sort below stays bounded by this.
-        if out.len() > MAX_ANCHOR_RULES {
+        for index in feature.lookup_list_indices() {
+            *out.entry(index.get()).or_insert(0) |= 1 << bit;
+        }
+        // A hostile feature list repeats records.
+        read = read.saturating_add(feature.lookup_list_indices().len()).saturating_add(1);
+        if read > MAX_ANCHOR_RULES {
             break;
         }
     }
-    out.sort_unstable();
-    out.dedup();
     out
+}
+
+/// The glyphs `GDEF` classes as ligatures.
+fn gdef_ligatures(font: &FontRef) -> HashSet<u16> {
+    let Some(Ok(classes)) = font.gdef().ok().and_then(|gdef| gdef.glyph_class_def()) else { return HashSet::new() };
+    classes.iter().take(MAX_ANCHOR_RULES).filter(|(_, class)| *class == LIGATURE_CLASS).map(|(g, _)| g.to_u16()).collect()
+}
+
+/// Reads the bases among `ligatures` as ligatures of one component, unless a mark-to-ligature lookup names them.
+/// Returns whether a base that is a ligature is left.
+fn as_ligatures(parsed: &mut Parsed, ligatures: &HashSet<u16>, by_component: &HashSet<u16>) -> bool {
+    let Parsed::Marks { role: Role::Base, subtables, components, .. } = parsed else { return false };
+    let mut left = false;
+    let mut read = BTreeMap::new();
+    for (g, k, _) in subtables.iter_mut().flatten().flat_map(|class| &mut class.bases).filter(|(g, ..)| ligatures.contains(g)) {
+        if by_component.contains(g) {
+            left = true;
+        } else {
+            *k = 1;
+            read.insert(*g, 1);
+        }
+    }
+    components.extend(read);
+    left
+}
+
+/// Whether two classes put a mark on a glyph in one place: `marks` are the mark's own points in each, `on` the glyph's.
+fn same_place(marks: &(Pos, Pos), on: &(Pos, Pos)) -> bool {
+    let fixed = |p: &Pos| p.dx.is_none() && p.dy.is_none();
+    if [&marks.0, &marks.1, &on.0, &on.1].into_iter().all(fixed) {
+        let apart = |(a, b): &(Pos, Pos)| (i32::from(a.x) - i32::from(b.x), i32::from(a.y) - i32::from(b.y));
+        apart(marks) == apart(on)
+    } else {
+        marks.0 == marks.1 && on.0 == on.1
+    }
+}
+
+/// The pairs of `classes` (lookup, whether on marks, class) of which the later lookup counts; see [`Found::rivals`].
+fn rivals(classes: &[(u16, bool, &Class)]) -> Option<Vec<(usize, usize)>> {
+    let mut work = MAX_COMPARED;
+    let mut spend = |n: usize| {
+        work = work.checked_sub(n.saturating_add(1))?;
+        Some(())
+    };
+    let mut by_mark: HashMap<u16, Vec<(usize, Pos)>> = HashMap::new();
+    let mut by_base: HashMap<(bool, u16, usize), Vec<(usize, Pos)>> = HashMap::new();
+    for (at, (_, on_marks, class)) in classes.iter().enumerate() {
+        for (g, p) in &class.marks {
+            by_mark.entry(*g).or_default().push((at, *p));
+        }
+        for (g, k, p) in &class.bases {
+            by_base.entry((*on_marks, *g, *k)).or_default().push((at, *p));
+        }
+    }
+    let of = |at: usize| classes.get(at).map(|(lookup, on_marks, class)| (*lookup, *on_marks, class.bases.is_empty()));
+    let mut out: HashSet<(usize, usize)> = HashSet::new();
+    // The points of the marks two classes share.
+    let mut shared: HashMap<(usize, usize), HashSet<(Pos, Pos)>> = HashMap::new();
+    for list in by_mark.values() {
+        spend(list.len().saturating_mul(list.len()))?;
+        for (i, (a, p)) in list.iter().enumerate() {
+            for (b, q) in list.iter().skip(i + 1) {
+                let (Some(first), Some(second)) = (of(*a), of(*b)) else { continue };
+                if first.0 == second.0 || first.2 || second.2 {
+                    continue;
+                }
+                if first.1 == second.1 {
+                    shared.entry((*a, *b)).or_default().insert((*p, *q));
+                } else {
+                    out.insert((*a, *b));
+                }
+            }
+        }
+    }
+    for list in by_base.values() {
+        spend(list.len().saturating_mul(list.len()))?;
+        for (i, (a, p)) in list.iter().enumerate() {
+            for (b, q) in list.iter().skip(i + 1) {
+                if out.contains(&(*a, *b)) {
+                    continue;
+                }
+                let Some(marks) = shared.get(&(*a, *b)) else { continue };
+                spend(marks.len())?;
+                if marks.iter().any(|m| !same_place(m, &(*p, *q))) {
+                    out.insert((*a, *b));
+                }
+            }
+        }
+    }
+    let mut out: Vec<(usize, usize)> = out.into_iter().collect();
+    out.sort_unstable();
+    Some(out)
 }
 
 /// The mark feature lookups that some language systems of a script use and others of the same
@@ -690,8 +896,8 @@ pub(crate) fn read<'a>(font: &FontRef<'a>, glyph_count: usize) -> Found<'a> {
 /// [`read`], reading at most `limit` anchor records.
 fn read_capped<'a>(font: &FontRef<'a>, glyph_count: usize, limit: usize) -> Found<'a> {
     let Ok(gpos) = font.gpos() else { return Found::default() };
-    let indices = mark_lookups(&gpos);
-    if indices.is_empty() {
+    let tags = mark_lookups(&gpos);
+    if tags.is_empty() {
         return Found::default();
     }
     let Ok(list) = gpos.lookup_list() else { return Found::default() };
@@ -699,35 +905,83 @@ fn read_capped<'a>(font: &FontRef<'a>, glyph_count: usize, limit: usize) -> Foun
     let upem = font.head().map(|h| f64::from(h.units_per_em())).unwrap_or(1000.0);
     let x_height = font.metrics(Size::unscaled(), LocationRef::default()).x_height.map_or(upem / 2.0, f64::from);
     let mut reader = Reader { font, glyph_count, steps: limit, approximate: 0, encoded: None };
-    let mut names = Names::default();
-    let mut found = Found::default();
-    let mut rest = indices.iter();
+    let mut read: Vec<(u16, Result<(Parsed, Option<String>), String>)> = Vec::new();
+    let mut rest = tags.keys();
+    let mut capped = None;
     for &index in rest.by_ref() {
-        match &by_language {
-            Some(some) if !some.contains(&index) => {}
-            Some(_) => {
-                found.kept.push((index, "only some languages of a script use it".into()));
-                continue;
-            }
-            None => {
-                found.kept.push((index, "the font's language systems cannot be read".into()));
-                continue;
-            }
-        }
         let parsed = match list.lookups().get(usize::from(index)) {
             Ok(lookup) => reader.lookup(&lookup),
             Err(e) => Err(unreadable(e)),
         };
-        match parsed.and_then(|p| names.give(index, p, x_height)) {
-            Ok(given) => found.lookups.push(given),
-            Err(Stop::Kept(reason)) => found.kept.push((index, reason)),
+        let language = match &by_language {
+            Some(some) if !some.contains(&index) => None,
+            Some(_) => Some("only some languages of a script use it"),
+            None => Some("the font's language systems cannot be read"),
+        };
+        match parsed {
+            Ok((parsed, flags)) => read.push((index, Ok((parsed, language.map(str::to_owned).or(flags))))),
+            Err(Stop::Kept(reason)) => read.push((index, Err(language.map_or(reason, str::to_owned)))),
             Err(Stop::Capped) => {
-                found.kept.push((index, format!("the font has more than {limit} anchor records")));
+                capped = Some(index);
                 break;
             }
         }
     }
-    found.kept.extend(rest.map(|&index| (index, format!("the font has more than {limit} anchor records"))));
+    let by_component: HashSet<u16> = read
+        .iter()
+        .filter_map(|(_, parsed)| match parsed {
+            Ok((Parsed::Marks { role: Role::Ligature, components, .. }, _)) => Some(components.iter().map(|(g, _)| *g)),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    let ligatures = gdef_ligatures(font);
+    for (_, parsed) in &mut read {
+        if let Ok((parsed, refused)) = parsed
+            && as_ligatures(parsed, &ligatures, &by_component)
+        {
+            refused.get_or_insert_with(|| "it puts marks on a ligature as on one letter, and another lookup on its parts".into());
+        }
+    }
+    let mut found = Found::default();
+    let mut classes: Vec<(u16, bool, &Class)> = Vec::new();
+    for (index, parsed) in &read {
+        let Ok((Parsed::Marks { role, subtables, .. }, _)) = parsed else { continue };
+        for class in subtables.iter().flatten() {
+            classes.push((*index, *role == Role::Mark, class));
+            found.placings.push(Placing { lookup: *index, on_marks: *role == Role::Mark, name: None });
+        }
+    }
+    found.rivals = rivals(&classes);
+    let mut names = Names::default();
+    let mut placings = found.placings.iter_mut();
+    for (index, parsed) in read {
+        let (parsed, refused) = match parsed {
+            Ok(parsed) => parsed,
+            Err(reason) => {
+                found.kept.push((index, reason));
+                continue;
+            }
+        };
+        let count = match &parsed {
+            Parsed::Marks { subtables, .. } => subtables.iter().map(Vec::len).sum(),
+            Parsed::Cursive(_) => 0,
+        };
+        let own: Vec<&mut Placing> = placings.by_ref().take(count).collect();
+        match refused.map_or_else(|| names.give(index, parsed, x_height), |reason| Err(Stop::Kept(reason))) {
+            Ok(given) => {
+                for (placing, name) in own.into_iter().zip(&given.names) {
+                    placing.name.clone_from(name);
+                }
+                found.lookups.push(given);
+            }
+            Err(Stop::Kept(reason)) => found.kept.push((index, reason)),
+            Err(Stop::Capped) => {}
+        }
+    }
+    let past = capped.into_iter().chain(rest.copied());
+    found.kept.extend(past.map(|index| (index, format!("the font has more than {limit} anchor records"))));
+    found.tags = tags.into_iter().collect();
     found.approximate = reader.approximate;
     if found.lookups.iter().flat_map(|l| &l.anchors).any(|(_, _, p)| p.dx.is_some() || p.dy.is_some()) {
         found.store = font.gdef().ok().and_then(|g| g.item_var_store()).and_then(Result::ok);
@@ -740,13 +994,9 @@ fn read_capped<'a>(font: &FontRef<'a>, glyph_count: usize, limit: usize) -> Foun
 /// about the lookups that stay feature code.
 pub(crate) fn apply(found: &Found, dropped: &HashSet<u16>, d: &mut Decompiled) {
     let mut kept: Vec<String> = found.kept.iter().map(|(i, reason)| format!("lookup {i} ({reason})")).collect();
-    kept.extend(
-        found
-            .lookups
-            .iter()
-            .filter(|l| !dropped.contains(&l.index))
-            .map(|l| format!("lookup {} (another feature or a contextual rule uses it)", l.index)),
-    );
+    kept.extend(found.lookups.iter().filter(|l| !dropped.contains(&l.index)).map(|l| {
+        format!("lookup {} (another feature or a contextual rule uses it, or the place of a mark depends on it and on a lookup that stays)", l.index)
+    }));
     if !kept.is_empty() {
         let more = kept.len().saturating_sub(MAX_LISTED);
         let more = if more > 0 { format!(" and {more} more") } else { String::new() };
@@ -814,6 +1064,11 @@ pub(crate) fn apply(found: &Found, dropped: &HashSet<u16>, d: &mut Decompiled) {
             Role::Mark if !(category == Some("Mark") && matches!(sub, Some("Nonspacing" | "Spacing Combining"))) => {
                 g.info.category = Some("Mark".into());
                 g.info.sub_category = Some("Nonspacing".into());
+            }
+            // The writer puts marks on a base only when it is neither.
+            Role::Base if preliminary(category, sub).is_some() => {
+                g.info.category = Some("Letter".into());
+                g.info.sub_category = Some("Other".into());
             }
             Role::Ligature if sub != Some("Ligature") => {
                 if category.is_none() || category == Some("Mark") {

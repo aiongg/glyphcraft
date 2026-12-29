@@ -7,6 +7,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use egui::Ui;
+use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::engine::prelude::SessionFeaturesExt as _;
 use glyphcraft_kit::engine::preview_shapers::{PreviewPlace, code_differs_by_master, full_shaper};
 use glyphcraft_kit::engine::{DocState, Session, feature_name, language_name, script_name};
@@ -38,6 +39,8 @@ pub(crate) struct Compiled {
     others: HashMap<String, Arc<PreviewShaper>>,
     /// The glyphs that are accents.
     pub marks: HashSet<String>,
+    /// The font as it was compiled, where its code says where accents stand.
+    placed: Option<Arc<Font>>,
     /// The features that replace, space or move letters: tag and name.
     features: Vec<(String, String)>,
     /// Script and language, by their tags.
@@ -50,6 +53,12 @@ impl Compiled {
     /// What the lines in `master` are shaped with.
     pub fn shaper_for(&self, master: &str) -> Option<&PreviewShaper> {
         self.others.get(master).or(self.shaper.as_ref()).map(Arc::as_ref)
+    }
+
+    /// The font whose features say where the accents of `master` stand, those its code places among them.
+    pub fn placed_in(&self, master: &str) -> Option<&Font> {
+        let first = self.placed.as_deref()?;
+        (self.others.contains_key(master) || first.masters.first().is_some_and(|own| own.id == master)).then_some(first)
     }
 }
 
@@ -210,13 +219,16 @@ fn compiled(session: &mut Session, of: u64, before: Compiled) -> Compiled {
     let mut others = HashMap::new();
     // Read here, not when the first line is set.
     let has_distances = shaper.as_ref().is_some_and(|shaper| shaper.has_code_distances());
-    if own.iter().any(|entry| MARKS.contains(&entry.name.as_str())) || has_distances && differs {
+    let says = |line: &str| !line.trim().is_empty() && !line.trim_start().starts_with('#');
+    let places_accents = own.iter().any(|entry| !entry.disabled && MARKS.contains(&entry.name.as_str()) && entry.code.lines().any(says));
+    if places_accents || has_distances && differs {
         for master in masters.iter().filter(|master| master.id != first).take(MOST_MASTERS) {
             others.extend(shaper_of(master.id.clone()).map(|shaper| (master.id.clone(), shaper)));
         }
     }
     let own_name = |tag: &str| own.iter().find(|entry| entry.name == tag).and_then(|entry| entry.labels.first()).map(|label| label.value.clone());
-    let mut made = Compiled { of, shaper, others, marks, wrong, ..Compiled::default() };
+    let placed = session.doc().ok().filter(|_| places_accents).map(|doc| doc.font.clone());
+    let mut made = Compiled { of, shaper, others, marks, placed, wrong, ..Compiled::default() };
     for feature in features.iter().filter(|feature| !LIVE.contains(&feature.tag) && !is_by_script(feature.tag)) {
         let tag = text(feature.tag);
         if tag == "locl" {

@@ -143,7 +143,7 @@ pub(crate) fn import(font: &FontRef, d: &mut Decompiled, alternates: &mut Altern
     let layer_ids: HashSet<u16> = layers.keys().copied().collect();
     let mut leaving = Leaving { alternates, layers: layer_ids.clone(), work: Work::default() };
     let mut kerning = GivenBack::new(font, kerning_read);
-    let mut rebuilt = match rebuild(font, &names, &masters, &mut kerning, false, &candidates, &mut leaving) {
+    let mut rebuilt = match rebuild(font, &names, &masters, &mut kerning, false, &found, &mut leaving) {
         Ok(r) => r,
         Err(e) => {
             crate::anchors::apply(&found, &candidates, d);
@@ -155,7 +155,7 @@ pub(crate) fn import(font: &FontRef, d: &mut Decompiled, alternates: &mut Altern
     // would kern every pair a second time.
     if rebuilt.kerning_as_code && rebuilt.turned_off() && !d.font.kerning.is_empty() {
         leaving.work = Work::default();
-        rebuilt = match rebuild(font, &names, &masters, &mut kerning, true, &candidates, &mut leaving) {
+        rebuilt = match rebuild(font, &names, &masters, &mut kerning, true, &found, &mut leaving) {
             Ok(r) => r,
             Err(e) => {
                 crate::anchors::apply(&found, &candidates, d);
@@ -446,14 +446,14 @@ impl GivenBack {
 /// Lays out the entries. `kerning`: which pair lookups the document's kerning gives back.
 /// `kerning_stays`: the kerning stays whatever those lookups hold,
 /// so they are left out of the code even when the kerning gives them back only in part.
-/// `anchored`: the GPOS lookups anchors can give back; those only mark features use are left out.
+/// `anchored`: the mark attachment; the lookups anchors give back that only mark features use are left out.
 fn rebuild(
     font: &FontRef,
     names: &[String],
     masters: &[Vec<(String, f64)>],
     kerning: &mut GivenBack,
     kerning_stays: bool,
-    anchored: &HashSet<u16>,
+    anchored: &crate::anchors::Found,
     leaving: &mut Leaving,
 ) -> Result<Rebuilt, FeaError> {
     // Each round drops from the plan the feature variations whose substitute glyphs the rest of
@@ -490,7 +490,7 @@ fn rebuild_once(
     masters: &[Vec<(String, f64)>],
     kerning: &mut GivenBack,
     kerning_stays: bool,
-    anchored: &HashSet<u16>,
+    anchored: &crate::anchors::Found,
     leaving: &mut Leaving,
 ) -> Result<Result<Rebuilt, HashSet<u16>>, FeaError> {
     let mut w = Writer::new(names);
@@ -520,31 +520,121 @@ fn rebuild_once(
         .filter(|(tag, _)| !crate::anchors::MARK_FEATURES.contains(tag))
         .flat_map(|(_, systems)| systems.values().flat_map(|(_, ids)| ids.iter().copied()))
         .collect();
-    let mark_dropped: HashSet<Id> =
-        anchored.iter().map(|i| (GPOS, *i)).filter(|id| kinds.contains_key(id) && !callers.contains(id) && !elsewhere.contains(id)).collect();
-    let drops = |tag: T4, id: &Id| (tag == KERN && dropped.contains(id)) || mark_dropped.contains(id);
+    let own = |i: &u16| kinds.contains_key(&(GPOS, *i)) && !callers.contains(&(GPOS, *i)) && !elsewhere.contains(&(GPOS, *i));
+    let usable: HashSet<u16> = anchored.candidates().into_iter().filter(own).collect();
+    // Features whose lookups go into the prefix to keep the lookup list in order.
+    let walks: Vec<(T4, Vec<Step>)> = layout.features.iter().map(|(tag, systems)| (*tag, walk(systems, &layout.systems))).collect();
+    // The mark attachment that stays code ahead of the features, which decides what anchors can give back, and that where
+    // the code goes.
+    let mut ahead: HashSet<u16> = HashSet::new();
+    let (mark_dropped, users, aalt_rules, omitted, positions, plan) = loop {
+        let mark_dropped: HashSet<Id> = anchored.regenerated(usable.clone(), &ahead).into_iter().map(|i| (GPOS, i)).collect();
+        let drops = |tag: T4, id: &Id| (tag == KERN && dropped.contains(id)) || mark_dropped.contains(id);
 
-    // Who uses each lookup.
-    let mut users: HashMap<Id, BTreeSet<T4>> = HashMap::new();
-    for (tag, systems) in &layout.features {
-        for (_, ids) in systems.values() {
-            for id in ids {
-                if drops(*tag, id) {
-                    continue;
+        // Who uses each lookup.
+        let mut users: HashMap<Id, BTreeSet<T4>> = HashMap::new();
+        for (tag, systems) in &layout.features {
+            for (_, ids) in systems.values() {
+                for id in ids {
+                    if drops(*tag, id) {
+                        continue;
+                    }
+                    users.entry(*id).or_default().insert(*tag);
                 }
-                users.entry(*id).or_default().insert(*tag);
             }
         }
-    }
-    let only = |id: &Id| users.get(id).filter(|u| u.len() == 1).and_then(|u| u.iter().next().copied());
-    let aalt_rules: HashSet<Id> = layout
-        .lookups
-        .iter()
-        .filter(|l| l.table == GSUB && matches!(l.kind, 1 | 3) && l.flag.is_none())
-        .map(|l| (l.table, l.index))
-        .filter(|id| only(id) == Some(AALT) && !callers.contains(id))
-        .collect();
-    let omitted: HashSet<Id> = dropped.iter().chain(&mark_dropped).copied().filter(|id| !users.contains_key(id) && !callers.contains(id)).collect();
+        let only = |id: &Id| users.get(id).filter(|u| u.len() == 1).and_then(|u| u.iter().next().copied());
+        let aalt_rules: HashSet<Id> = layout
+            .lookups
+            .iter()
+            .filter(|l| l.table == GSUB && matches!(l.kind, 1 | 3) && l.flag.is_none())
+            .map(|l| (l.table, l.index))
+            .filter(|id| only(id) == Some(AALT) && !callers.contains(id))
+            .collect();
+        let omitted: HashSet<Id> =
+            dropped.iter().chain(&mark_dropped).copied().filter(|id| !users.contains_key(id) && !callers.contains(id)).collect();
+        let base_owner = |id: &Id| -> Option<T4> {
+            if callers.contains(id) {
+                return None;
+            }
+            only(id).filter(|t| *t != AALT && *t != SIZE)
+        };
+
+        let seqs: Vec<Vec<Id>> = [GSUB, GPOS]
+            .iter()
+            .map(|t| {
+                layout
+                    .lookups
+                    .iter()
+                    .filter(|l| l.table == *t)
+                    .map(|l| (l.table, l.index))
+                    .filter(|id| !omitted.contains(id) && !aalt_rules.contains(id))
+                    .collect()
+            })
+            .collect();
+        let positions: HashMap<Id, usize> = seqs.iter().flat_map(|s| s.iter().enumerate().map(|(i, id)| (*id, i))).collect();
+
+        let mut forced: HashSet<T4> = HashSet::new();
+        let plan = loop {
+            if forced.len() > MAX_PLAN_ROUNDS {
+                // Everything in the prefix keeps the order whatever the features do.
+                break Plan { inline: HashMap::new(), seqs: seqs.clone(), splits: seqs.iter().map(Vec::len).collect() };
+            }
+            let owner = |id: &Id| base_owner(id).filter(|t| !forced.contains(t));
+            let mut inline: HashMap<Id, T4> = HashMap::new();
+            let mut splits = Vec::new();
+            for seq in &seqs {
+                let k = split_point(seq, &owner);
+                splits.push(k);
+                for id in seq.iter().skip(k) {
+                    if let Some(t) = owner(id) {
+                        inline.insert(*id, t);
+                    }
+                }
+            }
+            let mut tables: HashMap<T4, BTreeSet<T4>> = HashMap::new();
+            for (id, tag) in &inline {
+                tables.entry(*tag).or_default().insert(id.0);
+            }
+            // A feature with lookups in both tables could need two orders at once.
+            let mut bad: Option<T4> = tables.iter().filter(|(_, t)| t.len() > 1).map(|(tag, _)| *tag).min();
+            if bad.is_none() {
+                for (tag, steps) in &walks {
+                    let mut seen: HashSet<Id> = HashSet::new();
+                    let mut last: Option<usize> = None;
+                    let mut in_order = true;
+                    for step in steps {
+                        let Step::Lookup(id) = step else { continue };
+                        if inline.get(id) != Some(tag) || !seen.insert(*id) {
+                            continue;
+                        }
+                        let p = positions.get(id).copied();
+                        if last.is_some() && p <= last {
+                            in_order = false;
+                            break;
+                        }
+                        last = p;
+                    }
+                    if !in_order {
+                        bad = Some(*tag);
+                        break;
+                    }
+                }
+            }
+            match bad {
+                Some(tag) if forced.insert(tag) => {}
+                _ => break Plan { inline, seqs: seqs.clone(), splits },
+            }
+        };
+
+        let before = ahead.len();
+        let first = plan.seqs.get(1).into_iter().flatten().take(plan.splits.get(1).copied().unwrap_or(0));
+        ahead.extend(first.map(|id| id.1).filter(|i| anchored.places_marks(*i)));
+        if ahead.len() == before || mark_dropped.is_empty() {
+            break (mark_dropped, users, aalt_rules, omitted, positions, plan);
+        }
+    };
+    let drops = |tag: T4, id: &Id| (tag == KERN && dropped.contains(id)) || mark_dropped.contains(id);
     if !going.is_empty() {
         let named = w.glyphs_named(&layout, &going, &omitted);
         if !named.is_empty() {
@@ -552,81 +642,6 @@ fn rebuild_once(
             return Ok(Err(named));
         }
     }
-    let base_owner = |id: &Id| -> Option<T4> {
-        if callers.contains(id) {
-            return None;
-        }
-        only(id).filter(|t| *t != AALT && *t != SIZE)
-    };
-
-    let seqs: Vec<Vec<Id>> = [GSUB, GPOS]
-        .iter()
-        .map(|t| {
-            layout
-                .lookups
-                .iter()
-                .filter(|l| l.table == *t)
-                .map(|l| (l.table, l.index))
-                .filter(|id| !omitted.contains(id) && !aalt_rules.contains(id))
-                .collect()
-        })
-        .collect();
-    let positions: HashMap<Id, usize> = seqs.iter().flat_map(|s| s.iter().enumerate().map(|(i, id)| (*id, i))).collect();
-
-    // Features whose lookups go into the prefix to keep the lookup list in order.
-    let walks: Vec<(T4, Vec<Step>)> = layout.features.iter().map(|(tag, systems)| (*tag, walk(systems, &layout.systems))).collect();
-    let mut forced: HashSet<T4> = HashSet::new();
-    let plan = loop {
-        if forced.len() > MAX_PLAN_ROUNDS {
-            // Everything in the prefix keeps the order whatever the features do.
-            break Plan { inline: HashMap::new(), seqs: seqs.clone(), splits: seqs.iter().map(Vec::len).collect() };
-        }
-        let owner = |id: &Id| base_owner(id).filter(|t| !forced.contains(t));
-        let mut inline: HashMap<Id, T4> = HashMap::new();
-        let mut splits = Vec::new();
-        for seq in &seqs {
-            let k = split_point(seq, &owner);
-            splits.push(k);
-            for id in seq.iter().skip(k) {
-                if let Some(t) = owner(id) {
-                    inline.insert(*id, t);
-                }
-            }
-        }
-        let mut tables: HashMap<T4, BTreeSet<T4>> = HashMap::new();
-        for (id, tag) in &inline {
-            tables.entry(*tag).or_default().insert(id.0);
-        }
-        // A feature with lookups in both tables could need two orders at once.
-        let mut bad: Option<T4> = tables.iter().filter(|(_, t)| t.len() > 1).map(|(tag, _)| *tag).min();
-        if bad.is_none() {
-            for (tag, steps) in &walks {
-                let mut seen: HashSet<Id> = HashSet::new();
-                let mut last: Option<usize> = None;
-                let mut in_order = true;
-                for step in steps {
-                    let Step::Lookup(id) = step else { continue };
-                    if inline.get(id) != Some(tag) || !seen.insert(*id) {
-                        continue;
-                    }
-                    let p = positions.get(id).copied();
-                    if last.is_some() && p <= last {
-                        in_order = false;
-                        break;
-                    }
-                    last = p;
-                }
-                if !in_order {
-                    bad = Some(*tag);
-                    break;
-                }
-            }
-        }
-        match bad {
-            Some(tag) if forced.insert(tag) => {}
-            _ => break Plan { inline, seqs: seqs.clone(), splits },
-        }
-    };
 
     // The lines of each entry.
     let mut lookups: HashMap<Id, LookupOut> = HashMap::new();
@@ -669,6 +684,22 @@ fn rebuild_once(
     let min_dropped = dropped.iter().map(|id| id.1).min();
     let gpos_seq = plan.seqs.get(1).cloned().unwrap_or_default();
     let kern_entry_needed = min_dropped.is_some_and(|m| gpos_seq.iter().any(|id| id.1 > m));
+    // A mark feature with nothing left but what the anchors give back keeps its place before the lookups of the others.
+    let first_dropped = |tag: &T4| -> Option<u16> {
+        let systems = layout.features.get(tag).filter(|_| crate::anchors::MARK_FEATURES.contains(tag))?;
+        let ids = || systems.values().flat_map(|(_, ids)| ids);
+        ids().all(|id| drops(*tag, id)).then(|| ids().map(|id| id.1).min()).flatten()
+    };
+    let some_mark_stays = crate::anchors::MARK_FEATURES
+        .iter()
+        .filter_map(|tag| layout.features.get(tag))
+        .any(|systems| systems.values().flat_map(|(_, ids)| ids).any(|id| !mark_dropped.contains(id)));
+    let mark_places: HashMap<T4, usize> = if some_mark_stays {
+        let place = |first: u16| gpos_seq.iter().position(|id| id.1 > first).unwrap_or(gpos_seq.len());
+        crate::anchors::MARK_FEATURES.iter().filter_map(|tag| Some((*tag, place(first_dropped(tag)?)))).collect()
+    } else {
+        HashMap::new()
+    };
     let mut starts: HashMap<T4, (usize, usize)> = HashMap::new();
     for (id, tag) in &plan.inline {
         let Some(p) = positions.get(id) else { continue };
@@ -683,7 +714,7 @@ fn rebuild_once(
                 let p = min_dropped.and_then(|m| gpos_seq.iter().position(|id| id.1 > m)).unwrap_or(gpos_seq.len());
                 (1, p, 0)
             }
-            None => (2, 0, 1),
+            None => mark_places.get(tag).map_or((2, 0, 1), |p| (1, *p, 0)),
         };
         order.push((key, *tag));
     }
@@ -716,7 +747,7 @@ fn rebuild_once(
             let kept = steps.iter().any(|s| matches!(s, Step::Lookup(id) if !drops(tag, id)));
             let any_dropped = steps.iter().any(|s| matches!(s, Step::Lookup(id) if drops(tag, id)));
             if !kept && (tag == KERN || any_dropped) {
-                if tag == KERN && kern_entry_needed {
+                if tag == KERN && kern_entry_needed || mark_places.contains_key(&tag) {
                     lines.push(Line::text(0, AUTOMATIC_CODE.into()));
                 }
             } else {
