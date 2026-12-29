@@ -1,7 +1,7 @@
 //! The rules at the left: number, picture and name. A row is dragged to another place; a right click has what else can be done.
 
-use egui::{Align2, Color32, FontId, Key as Press, Rect, ScrollArea, Ui, UiBuilder, pos2, vec2};
-use glyphcraft_kit::controls::{Face, Typed, field_in_place, fresh, icon_button, list_row, words_as, words_in};
+use egui::{Align2, Color32, FontId, Key as Press, Modifiers, Rect, ScrollArea, Ui, UiBuilder, pos2, vec2};
+use glyphcraft_kit::controls::{Face, Typed, field_in_place, fresh, icon_button, keys_free, list_row, words_as, words_in};
 use glyphcraft_kit::menu::{context_menu, menu_check, menu_line, menu_row};
 use glyphcraft_kit::{Look, gap, icons, size};
 
@@ -10,6 +10,8 @@ use crate::draw::{Pen, under};
 use crate::model::{END, Member, Rule};
 
 pub const HEAD: f32 = 44.0;
+/// The room of the arrow before the heading.
+const FOLD: f32 = 16.0;
 const ROW: f32 = 62.0;
 const EM: f32 = 28.0;
 
@@ -37,6 +39,10 @@ pub enum Did {
 #[derive(Default)]
 pub struct List {
     renaming: Option<(Key, String)>,
+    /// The rows under the heading are put away.
+    folded: bool,
+    /// The last press was on a row: Delete takes the chosen one out.
+    keys: bool,
     dragged: Option<usize>,
     /// The chosen row is to be seen.
     pub reveal: bool,
@@ -49,9 +55,18 @@ impl List {
         let head = Rect::from_min_size(rect.min, vec2(rect.width(), HEAD));
         under(ui, head);
         let inner = head.shrink2(vec2(gap::M, 0.0));
-        words_as(ui, inner, "Contextual Alternates", Face::Bold, look.text);
+        let words = inner.with_min_x(inner.left() + FOLD);
+        words_as(ui, words, "Contextual Alternates", Face::Bold, look.text);
         let heading = ui.painter().layout_no_wrap("Contextual Alternates".to_owned(), FontId::proportional(size::WORDS), look.text);
-        let count = inner.with_min_x(inner.left() + heading.size().x + gap::M + gap::XS);
+        let count = words.with_min_x(words.left() + heading.size().x + gap::M + gap::XS);
+        let chevron = if self.folded { "chevron-right" } else { "chevron-down" };
+        icons::paint(ui.painter(), pos2(inner.left() + FOLD / 2.0 - gap::XS, inner.center().y), chevron, 10.0, look.icon);
+        let title = head.with_max_x(inner.right() - size::CONTROL - gap::S);
+        let fold = ui.interact(title, ui.scope_id().with("fold"), egui::Sense::click());
+        fold.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Fold Contextual Alternates"));
+        if fold.clicked() && fresh(ui) {
+            self.folded = !self.folded;
+        }
         words_in(ui, count, &rows.len().to_string(), FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
         let plus = Rect::from_center_size(pos2(inner.right() - size::CONTROL / 2.0, inner.center().y), vec2(size::CONTROL, size::CONTROL));
         ui.scope_builder(UiBuilder::new().max_rect(plus), |ui| {
@@ -60,7 +75,20 @@ impl List {
             }
         });
 
+        // A row to be seen opens the list.
+        self.folded &= !self.reveal;
+        if self.folded {
+            return did;
+        }
         let body = rect.with_min_y(head.bottom());
+        if ui.input(|input| input.pointer.any_pressed() && input.pointer.interact_pos().is_some_and(|at| !body.contains(at))) {
+            self.keys = false;
+        }
+        if let Some(key) = chosen.filter(|_| self.keys && self.renaming.is_none() && keys_free(ui))
+            && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Press::Delete) || input.consume_key(Modifiers::NONE, Press::Backspace))
+        {
+            did = Some(Did::Delete(key.clone()));
+        }
         ui.scope_builder(UiBuilder::new().max_rect(body), |ui| {
             ScrollArea::vertical().id_salt("rules").auto_shrink(false).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = gap::XS;
@@ -83,16 +111,13 @@ impl List {
                     }
                     if response.clicked() || response.secondary_clicked() {
                         did = Some(Did::Choose(row.key.clone()));
-                        response.request_focus();
+                        self.keys = true;
                     }
                     if response.double_clicked() {
                         self.renaming = Some((row.key.clone(), title.clone()));
                     }
                     if response.drag_started() {
                         self.dragged = Some(at);
-                    }
-                    if response.has_focus() && ui.input(|input| input.key_pressed(Press::Delete) || input.key_pressed(Press::Backspace)) {
-                        did = Some(Did::Delete(row.key.clone()));
                     }
                     context_menu(ui, &response, "Rule", |ui| {
                         if menu_row(ui, "Rename", true) {

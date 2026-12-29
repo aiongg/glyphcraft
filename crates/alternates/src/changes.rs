@@ -20,6 +20,8 @@ const ROW: f32 = 58.0;
 const PAIR: f32 = 176.0;
 const NAME: f32 = 16.0;
 const CELL: f32 = 40.0;
+/// From one alternate offered to the next, so that their names stay apart.
+const APART: f32 = 56.0;
 const EM: f32 = 30.0;
 
 pub enum Did {
@@ -133,8 +135,8 @@ impl Changes {
         let others = alternates(&pen.doc.font, from);
         let offered = if to.is_none() { others.len().min(3) } else { 0 };
         // The glyph, the arrow, then what it becomes or what it could become, then the button.
-        let cells = 1 + offered.max(1);
-        let width = cells as f32 * CELL + 28.0 + size::CONTROL;
+        let step = if to.is_none() { APART } else { CELL };
+        let width = CELL + offered.max(1) as f32 * step + 28.0 + size::CONTROL;
         let left = place.center().x - width / 2.0;
         let cell = |x: f32| {
             let x = if rtl { 2.0 * place.center().x - x - CELL } else { x };
@@ -166,12 +168,12 @@ impl Changes {
                     ui.painter().rect_filled(spot, size::RADIUS, look.hover);
                 }
                 pen.glyph(ui, spot, name, EM, look.ink);
-                let under = Rect::from_min_size(pos2(spot.left() - 8.0, spot.bottom()), vec2(CELL + 16.0, NAME));
+                let under = Rect::from_center_size(pos2(spot.center().x, spot.bottom() + NAME / 2.0), vec2(APART, NAME));
                 words_in(ui, under, name, FontId::proportional(size::SMALL), look.quiet, Align2::CENTER_CENTER);
                 if response.clicked() {
                     did = Some(Did::Set(at, name.clone()));
                 }
-                x += CELL;
+                x += APART;
             }
             let plus = cell(x);
             let response = ui.interact(plus, id.with("plus"), Sense::click());

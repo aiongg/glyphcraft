@@ -251,6 +251,17 @@ impl Picker {
         ui.scope_builder(UiBuilder::new().max_rect(tick).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
             ui.add_enabled_ui(can, |ui| turned |= check_box(ui, label, on).is_some());
         });
+        // The edge of a word: a line beside the letters, on the side where it stands.
+        if let Some(side) = match key {
+            "start" => Some(-1.0),
+            "end" => Some(1.0),
+            _ => None,
+        } {
+            let middle = pos2(rect.left() + 45.0, rect.center().y);
+            let stroke = egui::Stroke::new(1.5, color);
+            ui.painter().vline(middle.x + side * 7.0, middle.y - 8.0..=middle.y + 6.0, stroke);
+            ui.painter().hline(middle.x - 7.0..=middle.x + 7.0, middle.y + 6.0, stroke);
+        }
         if let Some(sample) = sample {
             pen.glyph(ui, Rect::from_min_size(pos2(rect.left() + 32.0, rect.top()), vec2(26.0, ROW)), sample, 20.0, look.ink);
         }

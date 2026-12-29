@@ -106,9 +106,9 @@ impl Strip {
         let mut em = rect.height() / LINE;
         if alone {
             em = em.min(rect.width() * EM_OF_WIDTH);
-            // A line that is a little too wide gets smaller letters, down to half, so that it shows whole.
+            // A line that is a little too wide gets smaller letters, down to a third, so that it shows whole.
             if self.styled.shows != Shows::All && ends.0 < ends.1 {
-                em = em.min((letters.width() - 2.0 * BEFORE) * units / (ends.1 - ends.0) as f32).max(em / 2.0);
+                em = em.min((letters.width() - 2.0 * BEFORE) * units / (ends.1 - ends.0) as f32).max(em / 3.0);
             }
         }
         let scale = em / units;
