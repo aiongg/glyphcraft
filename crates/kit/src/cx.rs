@@ -14,6 +14,8 @@ use crate::dialog::{Dialog, Given, Show};
 use crate::letters::Letters;
 use crate::part::Live;
 
+/// The row that turns full screen on and off.
+pub const FULL_SCREEN: &str = "view.enter-full-screen";
 /// Why the pair at the cursor can't be kerned.
 pub const TWO_MASTERS: &str = "These letters are in two masters. Kerning belongs to one master.";
 
@@ -328,6 +330,13 @@ impl<'a> Cx<'a> {
     /// Runs a menu row.
     pub fn row(&self, id: &str) {
         self.ask(Ask::Row(id.to_owned()));
+    }
+
+    /// Ends full screen: for Esc, when nothing else had a use for it. A Mac leaves it to its own key and its own button.
+    pub fn leave_full_screen(&self, ui: &egui::Ui) {
+        if !cfg!(target_os = "macos") && ui.input(|input| input.viewport().fullscreen) == Some(true) {
+            self.row(FULL_SCREEN);
+        }
     }
 
     /// Changes tabs, lines or the selection.

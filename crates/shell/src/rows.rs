@@ -1,7 +1,9 @@
 //! The menu rows the shell carries out itself: tabs, workspaces, the window. All others belong to the parts (`RowDef`) or
 //! open a panel, a window or a dialog.
 
-use craft::ui::runtime::windows::WindowHost;
+use craft::host::target::WindowState;
+use craft::ui::runtime::windows::{WindowAction, WindowHost};
+use glyphcraft_kit::cx::FULL_SCREEN;
 use glyphcraft_kit::{Desk, Fit, Front, RowState, Tool, json};
 use glyphcraft_state::{Drawing, Tab};
 
@@ -144,7 +146,8 @@ fn bar(app: &mut App, below: bool) {
 
 /// Whether a row can be used on the start screen.
 pub fn without_font(id: &str) -> bool {
-    const FILE: &[&str] = &["file.new", "file.new-from-languages", "file.new-icon-set", "file.open", "file.close-window", "file.close-tab"];
+    const FILE: &[&str] =
+        &["file.new", "file.new-from-languages", "file.new-icon-set", "file.open", "file.close-window", "file.close-tab", FULL_SCREEN];
     FILE.contains(&id) || ["file.open-recent", "glyphcraft.", "help.", OPEN_PART, OPEN_FONT].iter().any(|start| id.starts_with(start))
 }
 
@@ -253,8 +256,37 @@ static ROWS: &[ShellRow] = &[
     ShellRow { row: BAR_BELOW, state: |app| ticked(app.window.stand.on.contains(BAR_BELOW)), run: |app| bar(app, true) },
     ShellRow { row: "view.previous-master", state: |app| when(several_masters(app)), run: |app| step_master(app, false) },
     ShellRow { row: "view.next-master", state: |app| when(several_masters(app)), run: |app| step_master(app, true) },
+    ShellRow { row: FULL_SCREEN, state: on, run: turn_full_screen },
     ShellRow { row: HIDE_PANELS, state: |app| ticked(app.window.bare), run: |app| app.window.bare = !app.window.bare },
 ];
+
+/// The window of the system that the window in hand is drawn in.
+fn own_window(app: &App) -> egui::ViewportId {
+    app.window.viewport.unwrap_or(egui::ViewportId::ROOT)
+}
+
+pub fn full_screen(app: &App) -> bool {
+    WindowHost::of(&app.ctx).facts(own_window(app)).is_some_and(|facts| facts.state == WindowState::Fullscreen)
+}
+
+/// Into full screen, or back. On Windows the two states never overlap: a maximized window that goes full screen leaves the
+/// taskbar in front of it, black (winit#4756), so it is restored before and maximized again after.
+fn turn_full_screen(app: &mut App) {
+    let (host, window) = (WindowHost::of(&app.ctx), own_window(app));
+    let maximized = host.facts(window).is_some_and(|facts| facts.state == WindowState::Maximized);
+    if full_screen(app) {
+        host.act(window, WindowAction::SetFullscreen(false));
+        if std::mem::take(&mut app.window.was_maximized) {
+            host.act(window, WindowAction::SetMaximized(true));
+        }
+    } else {
+        app.window.was_maximized = cfg!(windows) && maximized;
+        if app.window.was_maximized {
+            host.act(window, WindowAction::SetMaximized(false));
+        }
+        host.act(window, WindowAction::SetFullscreen(true));
+    }
+}
 
 fn can_reopen(app: &App) -> RowState {
     let has = |name: &str| app.doc().is_some_and(|doc| doc.font.glyph(name).is_some());

@@ -6,6 +6,7 @@ use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::state::Camera;
 use glyphcraft_kit::{Cx, Direction, Ui, gap};
 use glyphcraft_widgets::fields::Num;
+use glyphcraft_widgets::pixels;
 use glyphcraft_widgets::styled::Styled;
 
 use crate::features::Shaped;
@@ -14,12 +15,22 @@ use crate::{PREVIEW, Page, camera, strip};
 /// The window that the preview opens in by itself.
 pub(crate) const WINDOW: &str = "22.2.17";
 
-/// What a preview shows, and the ways to look at it: the same below the canvas and in the window of its own.
-pub(crate) fn preview_controls(row: &mut Ui, cx: &Cx<'_>, doc: &DocState, styled: &mut Styled) {
-    styled.choose(row, doc, true, 160.0);
-    styled.choose_size(row, 72.0);
-    styled.looks(row);
-    styled.choose_palette(row, cx, 110.0);
+/// The widths of the menus at the foot where there is room for them.
+const SHOWN: f32 = 160.0;
+const HINTS: f32 = 150.0;
+const PALETTE: f32 = 110.0;
+const FEATURES: f32 = 150.0;
+const DIRECTION: f32 = 120.0;
+/// How far the menus shrink in a narrow window.
+const LEAST: f32 = 0.5;
+
+/// What a preview shows, and the ways to look at it: the same below the canvas and in the window of its own. The menus have
+/// `share` of their width.
+pub(crate) fn preview_controls(row: &mut Ui, cx: &Cx<'_>, doc: &DocState, styled: &mut Styled, share: f32) {
+    styled.choose(row, doc, true, SHOWN * share);
+    styled.choose_size(row, cx, 72.0, HINTS * share);
+    styled.looks(row, cx);
+    styled.choose_palette(row, cx, PALETTE * share);
 }
 
 pub(crate) fn show(ui: &mut Ui, rect: Rect, page: &Page<'_>, features: &mut Shaped, styled: &mut Styled) {
@@ -28,21 +39,32 @@ pub(crate) fn show(ui: &mut Ui, rect: Rect, page: &Page<'_>, features: &mut Shap
     ui.painter().hline(rect.x_range(), rect.top() + 0.5, look.rule());
     let inner = rect.shrink2(vec2(gap::S, 0.0));
     let mut row = ui.new_child(UiBuilder::new().max_rect(inner).layout(Layout::left_to_right(Align::Center)).id_salt("foot"));
+    // What the row takes without its menus, as it was in the last frame.
+    let id = row.id().with("beside the menus");
+    let beside: f32 = ui.data(|data| data.get_temp(id)).unwrap_or(0.0);
+    let in_pixels = cx.is_on(pixels::SWITCH) && !cx.stand.preview_out;
+    let mut menus = FEATURES + DIRECTION;
     if icon_toggle(&mut row, "eye", "Show Preview", cx.is_on(PREVIEW)) {
         cx.row(PREVIEW);
     }
-    if let Some(doc) = cx.doc().filter(|_| cx.is_on(PREVIEW) && !cx.stand.preview_out) {
-        preview_controls(&mut row, cx, doc, styled);
+    let previewed = cx.doc().filter(|_| cx.is_on(PREVIEW) && !cx.stand.preview_out);
+    menus += if previewed.is_some() { SHOWN } else { 0.0 } + if in_pixels { HINTS } else { 0.0 };
+    let share = ((inner.width() - beside) / menus).clamp(LEAST, 1.0);
+    if let Some(doc) = previewed {
+        preview_controls(&mut row, cx, doc, styled, share);
         if icon_toggle(&mut row, "pop-out", "Preview in Its Own Window", false) {
             strip::hand(&row, doc, styled.choices());
             cx.open(WINDOW);
         }
+    } else if in_pixels {
+        styled.grid.choose(&mut row, HINTS * share);
+        pixels::toggle(&mut row, cx);
     }
-    features.show(&mut row, cx);
+    features.show(&mut row, cx, FEATURES * share);
     let ways = [Direction::Automatic, Direction::LeftToRight, Direction::RightToLeft, Direction::TopToBottom];
     let now = cx.tab().and_then(|tab| ways.iter().position(|way| *way == tab.direction)).unwrap_or(0);
     let names = ["Automatic", "Left to Right", "Right to Left", "Top to Bottom"].map(str::to_owned);
-    if let Some(way) = pick(&mut row, "Direction", now, &names, 120.0).and_then(|at| ways.get(at)).copied() {
+    if let Some(way) = pick(&mut row, "Direction", now, &names, DIRECTION * share).and_then(|at| ways.get(at)).copied() {
         cx.change_tab(move |tab| tab.direction = way);
     }
     let mut end = ui.new_child(UiBuilder::new().max_rect(inner).layout(Layout::right_to_left(Align::Center)).id_salt("foot.end"));
@@ -52,6 +74,11 @@ pub(crate) fn show(ui: &mut Ui, rect: Rect, page: &Page<'_>, features: &mut Shap
     if let Some(percent) = zoom.show(&mut end, 64.0).filter(|percent| *percent > 0.0) {
         let zoomed = typed(page, percent / 100.0 / page.camera.scale);
         cx.change_tab(move |tab| tab.camera = Some(zoomed));
+    }
+    let now = row.min_rect().width() - menus * share + gap::M + end.min_rect().width();
+    if (now - beside).abs() > 0.5 {
+        ui.data_mut(|data| data.insert_temp(id, now));
+        ui.ctx().request_repaint();
     }
 }
 

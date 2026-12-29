@@ -189,20 +189,33 @@ pub fn icon_toggle(ui: &mut Ui, icon: &str, tip: &str, on: bool) -> bool {
 
 /// A button with an icon and a word that is one of several, as wide as there is room; the chosen one is gray.
 pub fn choice(ui: &mut Ui, icon: &str, name: &str, on: bool) -> bool {
+    choice_if(ui, icon, name, on, None)
+}
+
+/// As [`choice`]; `why` it can't be used now, which grays it and shows under the pointer.
+pub fn choice_if(ui: &mut Ui, icon: &str, name: &str, on: bool, why: Option<&str>) -> bool {
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::click());
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, name));
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, why.is_none(), on, name));
     let look = Look::of(ui);
-    let (ground, color) = match on {
-        true => (look.chosen, look.text),
-        false if response.hovered() => (look.hover, look.text),
-        false => (egui::Color32::TRANSPARENT, look.text),
+    let ground = match on {
+        true => look.chosen,
+        false if response.hovered() && why.is_none() => look.hover,
+        false => egui::Color32::TRANSPARENT,
+    };
+    let (word, drawing) = match why {
+        Some(_) => (look.quiet.gamma_multiply(0.6), look.quiet.gamma_multiply(0.6)),
+        None => (look.text, if on { look.text } else { look.icon }),
     };
     ui.painter().rect_filled(rect, size::RADIUS, ground);
     let at = egui::pos2(rect.left() + gap::XS + size::ICON / 2.0, rect.center().y);
-    crate::icons::paint(ui.painter(), at, icon, size::ICON, if on { look.text } else { look.icon });
+    crate::icons::paint(ui.painter(), at, icon, size::ICON, drawing);
     let room = Rect::from_min_max(egui::pos2(at.x + size::ICON / 2.0 + gap::XS, rect.top()), rect.max);
-    words(ui, room, name, color);
-    response.clicked()
+    words(ui, room, name, word);
+    let response = match why {
+        Some(why) => response.on_hover_text(why),
+        None => response,
+    };
+    why.is_none() && response.clicked()
 }
 
 /// Room of `width` for a field that fills it.

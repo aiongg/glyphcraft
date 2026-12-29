@@ -222,6 +222,14 @@ fn keys(ui: &Ui, page: &Page<'_>, busy: bool) {
         } else {
             // A background that is a layer of its own, too: there is no other side to turn to.
             let apart = cx.background_open();
+            // The last thing Esc is for: nothing is selected and nothing is open.
+            let idle = cx.tab().is_some_and(|tab| tab.selection.is_empty() && tab.inside().is_empty() && tab.alone().is_none() && !apart)
+                && !cx.stand.picture
+                && cx.stand.width_point.is_none()
+                && glyphcraft_kit::cx::cover(ui).is_none();
+            if idle {
+                cx.leave_full_screen(ui);
+            }
             cx.desk(move |desk, stand| {
                 if let Front::Tab(id) = stand.front
                     && let Some(tab) = desk.tab_mut(id)

@@ -264,6 +264,11 @@ pub(crate) fn store_links(g: &mut Guide, links: Value) {
     put(g, POWER_GUIDE_LINKS, Some(links));
 }
 
+/// Whether a drag moves the guide without turning it: its angle is locked, or it has linked nodes, which would not turn with it.
+pub fn keeps_angle(g: &Guide) -> bool {
+    g.angle_locked || is_power_guide(g)
+}
+
 /// Whether the guide is a power guide: it has at least one link.
 pub fn is_power_guide(g: &Guide) -> bool {
     !links(g).is_empty()
