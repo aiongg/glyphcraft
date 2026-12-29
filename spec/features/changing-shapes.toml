@@ -135,7 +135,7 @@ details = [
   "Control bar: position, width and height of the selection, with a lock for proportions.",
   "*Transform*: move, slant, rotate, scale, flip. Back at 0 and 100 %, the old shape is there again.",
   "Center: a corner or the middle of the selection, a point you click, or a height such as half x-height.",
-  "From the Glyphs view the center is the baseline until one is chosen. *Width too* (off at first) scales the advance widths as well. *(ours)*",
+  "From the Glyphs view the center is the baseline until one is chosen. *Width too* (off at first) scales the advance widths and both sidebearings as well, those of an italic too. *(ours)*",
   "Flipping around half x-height keeps overshoots right.",
   "Nothing selected: the whole letter. Several letters in the Glyphs view: each one.",
   "Components, anchors, guides and pictures transform too. Locked ones stay. *(ours)*",
