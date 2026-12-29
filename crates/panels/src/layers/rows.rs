@@ -23,6 +23,9 @@ const INDENT: f32 = 12.0;
 const ARROW: f32 = 14.0;
 /// The square that stands for the selection.
 const SQUARE: f32 = 8.0;
+/// The warning and the square of a color where two signs stand in the column of the lock.
+const WARNING: f32 = 13.0;
+const LITTLE: f32 = 10.0;
 
 /// What is being dragged.
 #[derive(Clone, Debug)]
@@ -223,6 +226,14 @@ pub(super) fn nodes(what: &What<'_>) -> usize {
     }
 }
 
+/// What stands at the right of a row.
+struct At<'a> {
+    wrong: Option<&'a str>,
+    /// The square of the selection, with what it drags.
+    selected: Option<&'a [usize]>,
+    colors: bool,
+}
+
 struct Row<'r, 'a> {
     cx: &'r Cx<'r>,
     here: &'r Here<'a>,
@@ -251,8 +262,11 @@ impl Row<'_, '_> {
             }
         }
         let column = Rect::from_min_size(rect.min, vec2(COLUMN, ROW));
-        self.column(panel, ui, column, false);
-        self.column(panel, ui, column.translate(vec2(COLUMN, 0.0)), true);
+        self.column(panel, ui, column, false, false);
+        let has = self.holds(selected);
+        let colored = !swatch::of(self.cx, self.here, line, look.ink).is_empty();
+        let marked = matches!(line.what, What::Master(_, Some(_))) && (wrong.is_some() || has || colored);
+        let signs = self.column(panel, ui, column.translate(vec2(COLUMN, 0.0)), true, marked);
 
         let quiet = matches!(line.what, What::Master(_, None)) || self.hidden();
         let ink = if quiet {
@@ -273,7 +287,14 @@ impl Row<'_, '_> {
         }
         left += ARROW;
         left = self.pictures(ui, left, ink);
-        let right = self.right(panel, ui, id, left, wrong, selected);
+        // A master's signs stand in the column of the lock, so that its name keeps the room. Two fit there: the colors of
+        // a master that has the other two as well stay at the right.
+        let colors_move = signs && !(wrong.is_some() && has);
+        if signs {
+            self.signs(panel, ui, id, column.translate(vec2(COLUMN, 0.0)), wrong, has.then_some(selected), colors_move);
+        }
+        let at_right = At { wrong: wrong.filter(|_| !signs), selected: has.then_some(selected).filter(|_| !signs), colors: !colors_move };
+        let right = self.right(panel, ui, id, left, &at_right);
         let room = Rect::from_min_max(pos2(left, rect.top()), pos2(right.max(left), rect.bottom()));
         self.name(panel, ui, room, ink);
         self.pointer(panel, ui, &body, (left, right));
@@ -286,7 +307,8 @@ impl Row<'_, '_> {
     }
 
     /// The eye or the lock of the row.
-    fn column(&self, panel: &mut Layers, ui: &mut Ui, cell: Rect, lock: bool) {
+    /// `true` when the cell of the lock is left to the signs of a master, which `marked` says it has.
+    fn column(&self, panel: &mut Layers, ui: &mut Ui, cell: Rect, lock: bool, marked: bool) -> bool {
         let line = self.line;
         let look = Look::of(ui);
         let is = act::column(self.cx, self.here, line, lock);
@@ -305,7 +327,7 @@ impl Row<'_, '_> {
             if !lock && act::is_seen(self.cx, self.here, line) {
                 icons::paint(ui.painter(), cell.center(), "eye", size::ICON, look.icon);
             }
-            return;
+            return false;
         };
         let press = ui.interact(cell, ui.scope_id().with((&line.key, lock)), Sense::click_and_drag());
         let tip = match (lock, is) {
@@ -332,17 +354,20 @@ impl Row<'_, '_> {
                 shown = sweep.on;
             }
         }
+        // A locked master shows its lock there, and its signs stand at the right.
+        let signs = marked && !shown;
         // What is off shows only under the pointer.
         let hovered = press.hovered();
         let paint = |icon: &str, color: Color32| icons::paint(ui.painter(), cell.center(), icon, size::ICON, color);
         match (lock, shown) {
             (true, true) => paint("lock", look.icon),
-            (true, false) if hovered => paint("lock-open", look.pale),
+            (true, false) if hovered && !signs => paint("lock-open", look.pale),
             (false, true) => paint("eye", look.icon),
             (false, false) if hovered => paint("eye", look.pale),
             _ => {}
         }
         press.on_hover_text(tip);
+        signs
     }
 
     /// The small picture and the sign before the name; gives where the name begins.
@@ -434,34 +459,45 @@ impl Row<'_, '_> {
         left
     }
 
-    /// The square of the selection, the warning and the number or range; gives where the room for the name ends.
-    fn right(&self, panel: &mut Layers, ui: &mut Ui, id: egui::Id, start: f32, wrong: Option<&str>, selected: &[usize]) -> f32 {
-        let (line, rect) = (self.line, self.rect);
-        let look = Look::of(ui);
-        let mut right = rect.right() - gap::S;
-        let current = line.place().is_some_and(|place| place == self.here.place());
-        let has = match &line.key {
+    /// Whether the row has the square that stands for what is selected.
+    fn holds(&self, selected: &[usize]) -> bool {
+        let current = self.line.place().is_some_and(|place| place == self.here.place());
+        match &self.line.key {
             Key::Shape(..) => self.chosen,
             Key::Layer(_) | Key::Background(_) => current && !selected.is_empty(),
             _ => false,
-        };
-        if has {
+        }
+    }
+
+    /// The square of the selection, which drags `selected` to another layer.
+    fn square(&self, panel: &mut Layers, ui: &mut Ui, id: egui::Id, square: Rect, reach: f32, selected: &[usize]) {
+        ui.painter().rect_filled(square, 1.0, Look::of(ui).hold);
+        let grip = ui.interact(square.expand(reach), id.with("square"), Sense::click_and_drag());
+        if grip.drag_started() && fresh(ui) {
+            panel.held = Some(Held::Shapes(self.here.place(), selected.to_vec()));
+        }
+        grip.on_hover_cursor(CursorIcon::Grab).on_hover_text("Selection: drag it to another layer");
+    }
+
+    /// The square of the selection, the warning and the number or range; gives where the room for the name ends.
+    fn right(&self, panel: &mut Layers, ui: &mut Ui, id: egui::Id, start: f32, at: &At<'_>) -> f32 {
+        let (line, rect) = (self.line, self.rect);
+        let look = Look::of(ui);
+        let mut right = rect.right() - gap::S;
+        let has = at.selected.is_some();
+        if let Some(selected) = at.selected {
             let square = Rect::from_center_size(pos2(right - SQUARE / 2.0, rect.center().y), vec2(SQUARE, SQUARE));
-            ui.painter().rect_filled(square, 1.0, look.hold);
-            let grip = ui.interact(square.expand(5.0), id.with("square"), Sense::click_and_drag());
-            if grip.drag_started() && fresh(ui) {
-                panel.held = Some(Held::Shapes(self.here.place(), selected.to_vec()));
-            }
-            grip.on_hover_cursor(CursorIcon::Grab).on_hover_text("Selection: drag it to another layer");
+            self.square(panel, ui, id, square, 5.0, selected);
             right = square.left() - gap::S;
         }
+        let wrong = at.wrong;
         if let Some(wrong) = wrong {
             let sign = pos2(right - size::ICON / 2.0, rect.center().y);
             icons::paint(ui.painter(), sign, "warning", size::ICON, look.warn);
             ui.interact(Rect::from_center_size(sign, vec2(size::ICON, ROW)), id.with("wrong"), Sense::hover()).on_hover_text(wrong);
             right -= size::ICON + gap::XS;
         }
-        let colors = swatch::of(self.cx, self.here, line, look.ink);
+        let colors = if at.colors { swatch::of(self.cx, self.here, line, look.ink) } else { Vec::new() };
         if !colors.is_empty() {
             // Beside the square of the selection the colors stand close, so that the name stays whole.
             if has {
@@ -469,18 +505,7 @@ impl Row<'_, '_> {
             }
             let wide = swatch::SIDE + swatch::STEP * (colors.len() - 1) as f32;
             let room = Rect::from_min_size(pos2(right - wide, rect.center().y - swatch::SIDE / 2.0), vec2(wide, swatch::SIDE));
-            let mut at = room.min;
-            for color in &colors {
-                swatch::paint(ui, Rect::from_min_size(at, vec2(swatch::SIDE, swatch::SIDE)), color);
-                at.x += swatch::STEP;
-            }
-            let press = ui.interact(room.expand(3.0), id.with("color"), Sense::click());
-            press.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Color of {}", line.text)));
-            if press.on_hover_text("Color").clicked() && fresh(ui) {
-                panel.own = true;
-                panel.picked = Some(line.key.clone());
-                act::show_color(panel, self.cx, self.here, line);
-            }
+            self.colors(panel, ui, id, room, room.expand(3.0), &colors);
             right = room.left() - gap::XS;
         }
         let mut note = line.note.clone();
@@ -510,6 +535,51 @@ impl Row<'_, '_> {
             right = room.left() - gap::S;
         }
         right
+    }
+
+    /// The squares of the colors in `room`, over each other when there are several; a press in `takes` shows Color.
+    fn colors(&self, panel: &mut Layers, ui: &mut Ui, id: egui::Id, room: Rect, takes: Rect, colors: &[swatch::Swatch]) {
+        let side = room.height();
+        let step = if colors.len() > 1 { (room.width() - side) / (colors.len() - 1) as f32 } else { 0.0 };
+        let mut at = room.min;
+        for color in colors {
+            swatch::paint(ui, Rect::from_min_size(at, vec2(side, side)), color);
+            at.x += step;
+        }
+        let press = ui.interact(takes, id.with("color"), Sense::click());
+        press.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Color of {}", self.line.text)));
+        if press.on_hover_text("Color").clicked() && fresh(ui) {
+            panel.own = true;
+            panel.picked = Some(self.line.key.clone());
+            act::show_color(panel, self.cx, self.here, self.line);
+        }
+    }
+
+    /// The warning, the square of the selection and the colors in `cell`: one in the middle, two one above the other.
+    #[allow(clippy::too_many_arguments)]
+    fn signs(&self, panel: &mut Layers, ui: &mut Ui, id: egui::Id, cell: Rect, wrong: Option<&str>, selected: Option<&[usize]>, colored: bool) {
+        let look = Look::of(ui);
+        let colors = if colored { swatch::of(self.cx, self.here, self.line, look.ink) } else { Vec::new() };
+        let count = usize::from(wrong.is_some()) + usize::from(selected.is_some()) + usize::from(!colors.is_empty());
+        let both = count > 1;
+        let (above, below) = if both { (cell.center().y - 5.0, cell.center().y + 8.0) } else { (cell.center().y, cell.center().y) };
+        let middle = |y: f32| pos2(cell.center().x, y);
+        if let Some(wrong) = wrong {
+            let side = if both { WARNING } else { size::ICON };
+            icons::paint(ui.painter(), middle(above), "warning", side, look.warn);
+            // It takes clicks and drags, so that the hint under the pointer is its own and not that of the lock.
+            ui.interact(Rect::from_center_size(middle(above), vec2(side, side)), id.with("wrong"), Sense::click_and_drag()).on_hover_text(wrong);
+        }
+        if let Some(selected) = selected {
+            let at = if wrong.is_some() { below } else { above };
+            let square = Rect::from_center_size(middle(at), vec2(SQUARE, SQUARE));
+            self.square(panel, ui, id, square, 2.0, selected);
+        }
+        if !colors.is_empty() {
+            let wide = (LITTLE + 5.0 * (colors.len() - 1) as f32).min(cell.width());
+            let room = Rect::from_center_size(middle(below), vec2(wide, LITTLE));
+            self.colors(panel, ui, id, room, room, &colors);
+        }
     }
 
     fn name(&self, panel: &mut Layers, ui: &mut Ui, room: Rect, ink: Color32) {

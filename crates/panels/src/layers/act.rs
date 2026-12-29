@@ -577,7 +577,12 @@ pub(super) fn deletion(panel: &Layers, cx: &Cx<'_>, here: &Here<'_>) -> Option<V
     match &panel.picked {
         None | Some(Key::Shape(..) | Key::Attached(..) | Key::Anchor(..)) => {
             let open = || here.layer(here.open).filter(|layer| panel.picked.is_none() && !layer.is_master_layer());
-            selected().or_else(|| layers(vec![open()?.id.as_str()]))
+            // The background that is edited, when nothing is selected in it.
+            let background = || {
+                let open = panel.picked.is_none() && here.background;
+                open.then(|| vec![("path.clearBackground", json!({"glyph": glyph, "layer": here.open}))])
+            };
+            selected().or_else(background).or_else(|| layers(vec![open()?.id.as_str()]))
         }
         Some(Key::Layer(id)) => {
             // The drawing of a master goes with its master.
@@ -585,7 +590,7 @@ pub(super) fn deletion(panel: &Layers, cx: &Cx<'_>, here: &Here<'_>) -> Option<V
             selected().filter(|_| *id == here.open).or_else(|| layers(vec![layer?.id.as_str()]))
         }
         Some(Key::Background(id)) => {
-            let layer = here.layer(id).filter(|layer| layer.info.background.is_some())?;
+            let layer = here.layer(id).filter(|layer| layer.info.background.is_some() || (here.background && *id == here.open))?;
             selected().filter(|_| *id == here.open).or_else(|| Some(vec![("path.clearBackground", json!({"glyph": glyph, "layer": layer.id}))]))
         }
         Some(Key::Set(range)) if !range.is_empty() => {
@@ -616,10 +621,28 @@ pub(super) fn deletion(panel: &Layers, cx: &Cx<'_>, here: &Here<'_>) -> Option<V
     }
 }
 
+/// Why [`deletion`] finds nothing to delete, for the hint of the gray button.
+pub(super) fn why_not(panel: &Layers, here: &Here<'_>) -> &'static str {
+    match &panel.picked {
+        Some(Key::Picture(_)) => "This picture is locked",
+        Some(Key::Set(_) | Key::Versions(_) | Key::Anchors(_)) => "Select one of the rows under this heading to delete it",
+        Some(Key::Background(_)) => "There is no background here yet",
+        Some(Key::Layer(id)) if here.layer(id).is_some_and(|layer| layer.is_master_layer()) => {
+            "A master's drawing can't be deleted: it goes with its master"
+        }
+        None if here.layer(here.open).is_some_and(|layer| layer.is_master_layer()) => "A master's drawing can't be deleted: it goes with its master",
+        _ => "Select what to delete",
+    }
+}
+
 pub(super) fn delete(panel: &mut Layers, cx: &Cx<'_>, here: &Here<'_>) {
     let Some(steps) = deletion(panel, cx, here) else { return };
     let selected = steps.iter().any(|(command, _)| *command == "edit.delete");
+    let cleared = steps.iter().any(|(command, params)| *command == "path.clearBackground" && params["layer"] == here.open);
     as_one(cx, "Delete", steps);
+    if cleared {
+        leave_background(cx, here);
+    }
     if selected {
         cx.change_tab(|tab| tab.selection.clear());
     }
@@ -633,10 +656,21 @@ pub(super) fn delete_row(panel: &mut Layers, cx: &Cx<'_>, here: &Here<'_>, line:
         cx.run("layers.delete", json!({"glyphs": [here.glyph.name], "layers": [layer.id]}));
     } else if let What::Background(layer) = &line.what {
         cx.run("path.clearBackground", json!({"glyph": here.glyph.name, "layer": layer.id}));
+        if layer.id == here.open {
+            leave_background(cx, here);
+        }
     } else {
         delete(panel, cx, here);
     }
     panel.picked = None;
+}
+
+/// The background that was edited is gone: the drawing in front of it is edited again.
+fn leave_background(cx: &Cx<'_>, here: &Here<'_>) {
+    if here.background {
+        let (master, place) = (here.master.to_owned(), Place::front(here.open));
+        cx.desk(move |desk, stand| go(desk, stand, &master, &place));
+    }
 }
 
 /// Runs `add`, which is one step of Undo and names the new `layer` in its answer, and opens that drawing of the master in hand.

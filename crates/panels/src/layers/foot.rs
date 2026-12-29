@@ -24,7 +24,8 @@ pub(super) fn show(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: Option<&H
     ui.allocate_ui_with_layout(vec2(ui.available_width(), size::FOOT), Layout::right_to_left(Align::Center), |ui| {
         ui.add_space(gap::XS);
         let deletes = here.is_some_and(|here| act::deletion(panel, cx, here).is_some());
-        if icon_button(ui, "minus", "Delete", deletes)
+        let tip = here.filter(|_| !deletes).map_or("Delete", |here| act::why_not(panel, here));
+        if icon_button(ui, "minus", tip, deletes)
             && let Some(here) = here
         {
             act::delete(panel, cx, here);
