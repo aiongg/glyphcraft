@@ -296,7 +296,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
                     fresh = false;
                 }
                 if taken {
-                    paragraph(ui, "Another workspace has this name.");
+                    paragraph(ui, "This name exists already.");
                 }
             });
             match given {
