@@ -89,8 +89,9 @@ impl Part for AddInstances {
         let stems = self.stems(ui, cx, font);
         for (at, axis) in font.axes.iter().enumerate() {
             ui.push_id(axis.id, |ui| {
-                row(ui, &axis.name, |ui| {
-                    if let Some(count) = Num::new(&axis.name, self.count(font, at) as f64).live(ui, size::FIELD) {
+                let name = axes::shown_name(&axis.tag, &axis.name);
+                row(ui, name, |ui| {
+                    if let Some(count) = Num::new(name, self.count(font, at) as f64).live(ui, size::FIELD) {
                         self.counts.insert(axis.tag.clone(), count.round().clamp(1.0, MOST as f64) as usize);
                         ui.ctx().request_repaint();
                     }
