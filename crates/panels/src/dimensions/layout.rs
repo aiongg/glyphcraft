@@ -168,21 +168,52 @@ fn measured(letter: &Letter, scale: f32, targets: bool) -> Measured {
     Measured { letter: letter.clone(), numbers, left, right }
 }
 
-/// The letters broken into lines of at most `width`.
-fn broken(letters: &[Letter], scale: f32, targets: bool, width: f32) -> Vec<Vec<Measured>> {
-    let mut lines: Vec<Vec<Measured>> = Vec::new();
+/// What a letter takes in every master, so that it keeps its place when the master changes.
+struct Room {
+    wide: f32,
+    /// How far it reaches above and below the baseline.
+    top: f32,
+    bottom: f32,
+    /// A number stands above the line of letters.
+    above: bool,
+}
+
+impl Room {
+    fn add(&mut self, one: &Measured, scale: f32) {
+        self.wide = self.wide.max(one.right - one.left);
+        self.top = self.top.max(one.letter.bounds[3] as f32 * scale);
+        self.bottom = self.bottom.max(-one.letter.bounds[1] as f32 * scale);
+        self.above |= one.numbers.iter().any(|number| number.1);
+    }
+}
+
+/// Each letter as it is shown, with its room.
+fn rooms(letters: &[Letter], others: &[Vec<Letter>], scale: f32, targets: bool) -> Vec<(Measured, Room)> {
+    let room_of = |letter: &Letter| {
+        let shown = measured(letter, scale, targets);
+        let mut room = Room { wide: 0.0, top: 0.0, bottom: 0.0, above: false };
+        room.add(&shown, scale);
+        for other in others.iter().filter_map(|master| master.iter().find(|other| other.glyph == letter.glyph)) {
+            room.add(&measured(other, scale, targets), scale);
+        }
+        (shown, room)
+    };
+    letters.iter().map(room_of).collect()
+}
+
+/// How many letters stand in each line of at most `width`.
+fn broken(rooms: &[(Measured, Room)], width: f32) -> Vec<usize> {
+    let mut lines: Vec<usize> = Vec::new();
     let mut taken = 0.0;
-    for letter in letters {
-        let next = measured(letter, scale, targets);
-        let wide = next.right - next.left;
+    for (_, room) in rooms {
         match lines.last_mut() {
-            Some(line) if taken + GAP_MIN + wide <= width - 2.0 * a::PAD => {
-                taken += GAP_MIN + wide;
-                line.push(next);
+            Some(count) if taken + GAP_MIN + room.wide <= width - 2.0 * a::PAD => {
+                taken += GAP_MIN + room.wide;
+                *count += 1;
             }
             _ => {
-                taken = wide;
-                lines.push(vec![next]);
+                taken = room.wide;
+                lines.push(1);
             }
         }
     }
@@ -191,39 +222,39 @@ fn broken(letters: &[Letter], scale: f32, targets: bool, width: f32) -> Vec<Vec<
 
 const GAP_MIN: f32 = *a::GAP.start();
 
-pub fn layout(letters: &[Letter], of: &Of) -> Layout {
+/// The places of `letters`, those of the master shown. `others` are the same letters in the other masters.
+pub fn layout(letters: &[Letter], others: &[Vec<Letter>], of: &Of) -> Layout {
     let factor = (of.width / a::WIDTH).max(0.1);
-    let scale = a::EM * factor / of.units_per_em.max(1.0) as f32;
+    let em = of.units_per_em.max(1.0) as f32;
+    let scale = a::EM * factor / em;
+    let all = rooms(letters, others, scale, of.targets);
     // A wider panel breaks the lines where the panel of the usual width does.
-    let count: Vec<usize> = if factor > 1.0 {
-        broken(letters, a::EM / of.units_per_em.max(1.0) as f32, of.targets, a::WIDTH).iter().map(Vec::len).collect()
-    } else {
-        broken(letters, scale, of.targets, of.width).iter().map(Vec::len).collect()
-    };
-    let mut rest = letters.iter();
+    let count = if factor > 1.0 { broken(&rooms(letters, others, a::EM / em, of.targets), a::WIDTH) } else { broken(&all, of.width) };
+    let mut rest = all.into_iter();
     let mut out = Layout::default();
     let mut y = a::TOP;
     let below = if of.targets { 2.0 } else { 1.0 } * a::NUMBER_LINE;
     for count in count {
-        let line: Vec<Measured> = rest.by_ref().take(count).map(|letter| measured(letter, scale, of.targets)).collect();
-        let top = line.iter().map(|cell| cell.letter.bounds[3] as f32 * scale).fold(0.0, f32::max);
-        let bottom = line.iter().map(|cell| -cell.letter.bounds[1] as f32 * scale).fold(0.0, f32::max);
-        let up = if line.iter().any(|cell| cell.numbers.iter().any(|number| number.1)) { below + a::LEAD } else { 4.0 };
+        let line: Vec<(Measured, Room)> = rest.by_ref().take(count).collect();
+        let top = line.iter().map(|(_, room)| room.top).fold(0.0, f32::max);
+        let bottom = line.iter().map(|(_, room)| room.bottom).fold(0.0, f32::max);
+        let up = if line.iter().any(|(_, room)| room.above) { below + a::LEAD } else { 4.0 };
         let base = y + up + top;
         let under = base + bottom + a::LEAD;
-        let total: f32 = line.iter().map(|cell| cell.right - cell.left).sum();
+        let total: f32 = line.iter().map(|(_, room)| room.wide).sum();
         let room = of.width - 2.0 * a::PAD - total;
         let gap = (room / (line.len().saturating_sub(1)).max(1) as f32).min(a::GAP.end() * factor.max(1.0)).max(2.0);
         let mut x = a::PAD;
-        let typed_below = line.iter().any(|cell| {
+        let typed_below = line.iter().any(|(cell, _)| {
             cell.numbers
                 .iter()
                 .any(|number| !number.1 && of.typing.as_ref().is_some_and(|(glyph, id)| *glyph == cell.letter.glyph && *id == number.0.id))
         });
-        for cell in line {
-            let wide = cell.right - cell.left;
-            let left = if of.from_right { of.width - x - wide } else { x };
-            x += wide + gap;
+        for (cell, place) in line {
+            let start = if of.from_right { of.width - x - place.wide } else { x };
+            x += place.wide + gap;
+            // A letter narrower than its place stands in the middle of it.
+            let left = start + (place.wide - (cell.right - cell.left)) / 2.0;
             let origin = pos2(left - cell.left, base);
             let numbers = (cell.numbers.into_iter())
                 .filter_map(|(cut, above, mid, at)| {
@@ -242,7 +273,7 @@ pub fn layout(letters: &[Letter], of: &Of) -> Layout {
                     Some(Number { cut, above, at: pos2(x, middle), lead })
                 })
                 .collect();
-            let room = Rect::from_min_max(pos2(left - 4.0, y - 3.0), pos2(left + wide + 4.0, under + below + 4.0));
+            let room = Rect::from_min_max(pos2(start - 4.0, y - 3.0), pos2(start + place.wide + 4.0, under + below + 4.0));
             out.cells.push(Cell { letter: cell.letter, origin, scale, room, numbers });
         }
         y = under + below + a::BETWEEN + if typed_below { 8.0 } else { 0.0 };
