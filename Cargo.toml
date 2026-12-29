@@ -201,6 +201,9 @@ eframe = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f9
 egui_demo_lib = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
 egui_inspection = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
 winit = { git = "https://github.com/storytold/winit.git", rev = "60d49bec0ab21a0f085dd0f89587771d42fdeda4" }
+# On Windows craft-ui builds craft-pdf with its content streams, which need craft-libs' own copy of hayro-syntax. Same rev as
+# the craft crates above.
+hayro-syntax = { git = "https://github.com/storytold/craft-libs", rev = "8f2543c6a62c9be51b87a37b285d5c3b8cb83083" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
