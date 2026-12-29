@@ -400,6 +400,7 @@ against the reference's output.
 | `salt` | Stylistic Alternates | An ss01 feature exists. | A copy of the ss01 rules; Adobe Illustrator and Photoshop read this feature for their OpenType panels. | yes |
 | `swsh` | Swashes | Glyphs ending in `.swsh`. | Single substitutions from base to `.swsh` form †. | yes |
 | `titl` | Titling | Glyphs ending in `.titl`. | Single substitutions from base to `.titl` form †. | yes |
+| `isol` | Isolated Forms | Glyphs ending in `.isol`. | Single substitutions from the base glyph to the `.isol` form † (ours; the reference's documentation does not name it). | yes |
 | `init` | Initial Forms | Glyphs ending in `.init`. | Single substitutions from the base glyph to the `.init` form †. | yes |
 | `medi` | Medial Forms | Glyphs ending in `.medi`. | Single substitutions from the base glyph to the `.medi` form †. | yes |
 | `med2` | Medial Forms 2 | Glyphs ending in `.med2`; Syriac only. | Single substitutions from the base glyph to the `.med2` form †. | yes |
@@ -466,7 +467,7 @@ none of the Indic features apply. The tag order is that of fontTools' `ot_tags_f
 reference's own output for Indic fonts is unconfirmed (a guess).
 
 A joining script needs its tag for the same reason: under `DFLT` alone a shaper gives only Arabic
-its positional forms. So a font with an `.init`, `.medi`, `.med2`, `.fina`, `.fin2` or `.fin3` form
+its positional forms. So a font with an `.isol`, `.init`, `.medi`, `.med2`, `.fina`, `.fin2` or `.fin3` form
 of a letter gets the group of the letter's script, with its `locl` languages: `syrc`, `nko`,
 `mong`, `mand`, `adlm`, `chrs`, `mani`, `ougr`, `phag`, `phlp`, `rohg` or `sogd`. The script is that
 of the letter's code point, else the glyph's effective script, else the one its name spells. These

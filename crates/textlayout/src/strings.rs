@@ -3,13 +3,14 @@
 //!
 //! [`shape_string`] orders the line's runs by UAX #9, splits them by script and shapes them through a preview font.
 //! x runs from the line's left end in either direction. A character the font lacks stands as itself with an advance
-//! of half an em; a joiner or another default-ignorable character the font lacks still reaches the shaper, which
+//! of half an em, and the letters beside it join to it as in the finished font; a joiner or another default-ignorable character the font lacks still reaches the shaper, which
 //! joins the letters beside it and draws nothing.
 //!
 //! [`hold`] tells which glyph holds a mark from the result: the nearest glyph with an anchor of the mark's name that
 //! stands where the mark's own anchor does. That is right for the generated mark attachment and for attachment written
 //! in the feature code at the same anchors.
 
+use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -125,88 +126,68 @@ pub fn shape_string(items: &[Reach], rtl: Option<bool>, look: &Look<'_>) -> Stri
         bidi::paragraph_runs(&text, Some(base)).into_iter().map(|r| (r.range, r.direction)).collect()
     };
     let mut line = StringLine { rtl, ..StringLine::default() };
+    // The letters the font lacks that are in the line.
+    let mut told: HashSet<usize> = HashSet::new();
     for (range, direction) in runs {
-        // The parts of the run in the order they read, then as they stand from left to right.
-        let mut parts = parts(&text, items, &starts, range);
+        // The stretches of one script in the order they read, then as they stand from left to right.
+        let Some(run) = text.get(range.clone()) else { continue };
+        let mut parts = script::itemize(run);
         if direction == Direction::RightToLeft {
             parts.reverse();
         }
         for part in parts {
-            match part {
-                Part::Missing(item, c) => {
+            let part_at = range.start.saturating_add(part.range.start);
+            let Some(slice) = run.get(part.range) else { continue };
+            let request = ShapeRequest {
+                text: slice,
+                direction,
+                script: Some(part.script),
+                language: look.language,
+                features: look.features,
+                advances: Some(look.advance),
+                vertical: None,
+                drop_ignorable: true,
+                by_character: false,
+            };
+            let glyphs = match glyphcraft_shaping::shape(look.shaper.shaping_font(), &request) {
+                Ok(glyphs) => glyphs,
+                Err(e) => {
+                    line.error.get_or_insert_with(|| e.to_string());
+                    continue;
+                }
+            };
+            for g in glyphs {
+                let at = part_at.saturating_add(g.cluster as usize);
+                let item = starts.partition_point(|b| *b <= at).saturating_sub(1);
+                // The shaper joins letters to one the font lacks, and gives the font's own sign for it.
+                if g.glyph == 0
+                    && let Some((lacking, c)) = items.iter().enumerate().skip(item).find_map(|(i, r)| match r {
+                        Reach::Missing(c) if !is_ignorable(*c) && !told.contains(&i) => Some((i, *c)),
+                        _ => None,
+                    })
+                {
+                    told.insert(lacking);
                     let advance = look.units_per_em * MISSING_ADVANCE;
                     if !c.is_control() {
-                        line.glyphs.push(StringGlyph { shown: Shown::Missing(c), item, x: line.length, y: 0.0, advance, on: None });
+                        line.glyphs.push(StringGlyph { shown: Shown::Missing(c), item: lacking, x: line.length, y: 0.0, advance, on: None });
                         line.length += advance;
                     }
+                    continue;
                 }
-                Part::Text(range, script) => {
-                    let Some(slice) = text.get(range.clone()) else { continue };
-                    let request = ShapeRequest {
-                        text: slice,
-                        direction,
-                        script: Some(script),
-                        language: look.language,
-                        features: look.features,
-                        advances: Some(look.advance),
-                        vertical: None,
-                        drop_ignorable: true,
-                    };
-                    match glyphcraft_shaping::shape(look.shaper.shaping_font(), &request) {
-                        Ok(glyphs) => {
-                            for g in glyphs {
-                                let at = range.start.saturating_add(g.cluster as usize);
-                                let item = starts.partition_point(|b| *b <= at).saturating_sub(1);
-                                let Some(name) = look.shaper.glyph_name(g.glyph) else { continue };
-                                line.glyphs.push(StringGlyph {
-                                    shown: Shown::Glyph(Arc::clone(name)),
-                                    item,
-                                    x: line.length + f64::from(g.x_offset),
-                                    y: f64::from(g.y_offset),
-                                    advance: f64::from(g.x_advance),
-                                    on: None,
-                                });
-                                line.length += f64::from(g.x_advance);
-                            }
-                        }
-                        Err(e) => {
-                            line.error.get_or_insert_with(|| e.to_string());
-                        }
-                    }
-                }
+                let Some(name) = look.shaper.glyph_name(g.glyph) else { continue };
+                line.glyphs.push(StringGlyph {
+                    shown: Shown::Glyph(Arc::clone(name)),
+                    item,
+                    x: line.length + f64::from(g.x_offset),
+                    y: f64::from(g.y_offset),
+                    advance: f64::from(g.x_advance),
+                    on: None,
+                });
+                line.length += f64::from(g.x_advance);
             }
         }
     }
     line
-}
-
-enum Part {
-    Text(Range<usize>, glyphcraft_shaping::Tag),
-    Missing(usize, char),
-}
-
-/// The run `range` of `text` in reading order: stretches of one script, and the characters the font lacks.
-fn parts(text: &str, items: &[Reach], starts: &[usize], range: Range<usize>) -> Vec<Part> {
-    let mut out = Vec::new();
-    let mut from = range.start;
-    let stretch = |from: usize, to: usize, out: &mut Vec<Part>| {
-        let Some(slice) = text.get(from..to) else { return };
-        out.extend(script::itemize(slice).into_iter().map(|s| Part::Text(from + s.range.start..from + s.range.end, s.script)));
-    };
-    for (i, (item, start)) in items.iter().zip(starts).enumerate() {
-        if *start < range.start || *start >= range.end {
-            continue;
-        }
-        if let Reach::Missing(c) = item
-            && !is_ignorable(*c)
-        {
-            stretch(from, *start, &mut out);
-            out.push(Part::Missing(i, *c));
-            from = start.saturating_add(c.len_utf8());
-        }
-    }
-    stretch(from, range.end, &mut out);
-    out
 }
 
 /// Finds the glyph that holds each mark of `line`, from the anchors of the glyphs.

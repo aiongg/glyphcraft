@@ -225,7 +225,7 @@
 "11.4" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "The window can't stay open" }
 "11.5" = { engine = "complete", window = "mostly", old_window = "partial", missing = "Larger: /Placeholder in a list of texts, which needs Sample Text first" }
 "11.6" = { engine = "complete", window = "complete", old_window = "partial" }
-"11.7" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Window: a printed line ignores a direction forced at the foot" }
+"11.7" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Larger: in Edit, contextual kerning that an imported font keeps in its code is not in the line; Preview and the finished font have it" }
 "11.8" = { engine = "partial", window = "none", old_window = "none", missing = "Vertical export and column order open" }
 "11.9" = { engine = "n/a", window = "partial", old_window = "none", missing = "Window: texts are not kept in the font" }
 "12.1.1" = { engine = "n/a", window = "complete", old_window = "mostly" }

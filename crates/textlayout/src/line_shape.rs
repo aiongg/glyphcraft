@@ -135,8 +135,9 @@ pub fn shape_line_in(
     for i in range.clone() {
         let c = match items.get(i) {
             Some(Item::Glyph { name, typed }) => shaper.char_of(font, name, *typed),
-            // The letters beside a joiner join across it, whether the font has it or not.
-            Some(Item::Missing(c)) if is_ignorable(*c) => Some(*c),
+            // The letters beside a joiner join across it, whether the font has it or not, and letters join to one the font
+            // lacks.
+            Some(Item::Missing(c)) => Some(*c),
             _ => None,
         };
         let level = level_of(i);
@@ -146,7 +147,12 @@ pub fn shape_line_in(
         }
         if let Some(c) = c {
             run.push(i, c);
-            run.hidden |= matches!(items.get(i), Some(Item::Missing(_)));
+            if let Some(Item::Missing(c)) = items.get(i) {
+                run.hidden |= is_ignorable(*c);
+                if !is_ignorable(*c) {
+                    run.lacking.push(i);
+                }
+            }
         }
     }
     run.shape(shaper, &how, run_level, range.start, &mut cells, &mut error);
@@ -250,6 +256,8 @@ struct Run {
     starts: Vec<(usize, usize)>,
     /// It holds a joiner or another hidden character the font lacks, which shows no glyph.
     hidden: bool,
+    /// The items of the letters the font lacks. Each keeps the room the layout gives it.
+    lacking: Vec<usize>,
 }
 
 impl Run {
@@ -292,6 +300,7 @@ impl Run {
                 advances: Some(&live_advance),
                 vertical: how.vertical.then_some(&live_vertical as &dyn Fn(u16) -> Option<glyphcraft_shaping::VerticalMetrics>),
                 drop_ignorable: self.hidden,
+                by_character: false,
             };
             let glyphs = match glyphcraft_shaping::shape(shaper.shaping_font(), &request) {
                 Ok(g) => g,
@@ -304,11 +313,17 @@ impl Run {
             // to the cluster's first item.
             let span = self.local(script.range.start)..self.local(script.range.end);
             for local in span {
-                if let Some(cell) = self.starts.get(local).and_then(|(_, item)| cells.get_mut(item.wrapping_sub(first))) {
+                if let Some(cell) = self
+                    .starts
+                    .get(local)
+                    .filter(|(_, item)| !self.lacking.contains(item))
+                    .and_then(|(_, item)| cells.get_mut(item.wrapping_sub(first)))
+                {
                     *cell = Cell::default();
                 }
             }
-            for g in glyphs {
+            // The font's own sign for a missing letter is not drawn.
+            for g in glyphs.into_iter().filter(|g| g.glyph != 0 || self.lacking.is_empty()) {
                 let local = self.local(script.range.start + g.cluster as usize);
                 let Some(cell) = self.starts.get(local).and_then(|(_, item)| cells.get_mut(item.wrapping_sub(first))) else { continue };
                 // Along the line: a vertical run's advances point down.
@@ -322,5 +337,6 @@ impl Run {
         self.text.clear();
         self.starts.clear();
         self.hidden = false;
+        self.lacking.clear();
     }
 }

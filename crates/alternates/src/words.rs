@@ -1,5 +1,5 @@
-//! The text under the rule: the person's own, typed there, set with the features of a copy of the font. Where a glyph is
-//! another one than without `calt`, the original stands pale behind it.
+//! The text under the rule: the person's own, typed there, set as a new tab sets it, with the features of a copy of the font.
+//! Where a glyph is another one than without `calt`, the original stands pale behind it.
 
 use std::collections::HashMap;
 
@@ -7,7 +7,8 @@ use egui::{Align2, Color32, Event, FontId, Key, Modifiers, Rect, Sense, Stroke, 
 use glyphcraft_kit::controls::{fresh, icon_toggle, number, words_in};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::prelude::SessionFeaturesExt as _;
-use glyphcraft_kit::engine::preview_shapers::shaper_of;
+use glyphcraft_kit::engine::preview_shapers::{PreviewPlace, full_shaper};
+use glyphcraft_kit::state::Features;
 use glyphcraft_kit::{Cx, Look, gap, icons, json, plain, size};
 use glyphcraft_textlayout::{Direction, Item, Options, Shaping, Text, layout, parse, tag};
 use glyphcraft_widgets::Beside;
@@ -24,7 +25,7 @@ const MOST: usize = 300;
 const SHOWN: usize = 3;
 
 /// One glyph of the line: the letter of the text it is of and where it stands, in font units.
-type Placed = (usize, String, f64);
+type Placed = (usize, String, [f64; 2]);
 
 #[derive(Default)]
 pub struct Set {
@@ -110,7 +111,8 @@ fn shaped(session: &mut Session, master: &str, items: &[Item], rtl: bool) -> Res
     session.execute("font.features.compile", &json!({})).map_err(|e| plain(&e))?;
     let state = session.feature_state();
     let shaper = match state.as_ref().and_then(|state| state.preview.as_ref()) {
-        Some(preview) => Some(shaper_of(preview)?),
+        // With the places of accents, which a compile of the substitutions alone leaves out.
+        Some(_) => Some(full_shaper(session, &PreviewPlace::Master(master.to_owned())).map_err(|e| plain(&e))??),
         None => {
             let wrong = state.as_ref().and_then(|state| state.diagnostics.iter().find(|found| found.diagnostic.is_error()));
             if let Some(wrong) = wrong {
@@ -119,7 +121,10 @@ fn shaped(session: &mut Session, master: &str, items: &[Item], rtl: bool) -> Res
             None
         }
     };
-    let active: Vec<_> = tag(FEATURE).into_iter().collect();
+    let mut active: Vec<_> = Features::default().on.iter().filter_map(|on| tag(on)).collect();
+    if let Some(own) = tag(FEATURE).filter(|own| !active.contains(own)) {
+        active.push(own);
+    }
     let mut text = Text::new();
     text.insert(0, items.to_vec()).map_err(|e| e.to_string())?;
     let options = Options {
@@ -137,8 +142,8 @@ fn shaped(session: &mut Session, master: &str, items: &[Item], rtl: bool) -> Res
         set.from = set.from.min(placed.x);
         set.to = set.to.max(placed.x + placed.advance);
         set.places.push((placed.x, placed.x + placed.advance));
-        set.now.extend(placed.glyph.iter().map(|glyph| (at, glyph.to_string(), placed.x)));
-        set.now.extend(placed.extra.iter().map(|(glyph, x, _)| (at, glyph.to_string(), *x)));
+        set.now.extend(placed.glyph.iter().map(|glyph| (at, glyph.to_string(), [placed.x, placed.y])));
+        set.now.extend(placed.extra.iter().map(|(glyph, x, y)| (at, glyph.to_string(), [*x, *y])));
     }
     if set.from > set.to {
         (set.from, set.to) = (0.0, 0.0);
@@ -210,7 +215,10 @@ impl Words {
         let x = |at: f64| start + (at - set.from) as f32 * scale;
         let line = rect.center().y + scale * upm as f32 * 0.3;
         let painter = ui.painter().with_clip_rect(rect);
-        let draw = |glyph: &str, at: f64, color: Color32| pen.cx.letters.paint(&painter, pen.doc, glyph, pen.master, pos2(x(at), line), scale, color);
+        let draw = |glyph: &str, [along, up]: [f64; 2], color: Color32| {
+            let at = pos2(x(along), line - up as f32 * scale);
+            pen.cx.letters.paint(&painter, pen.doc, glyph, pen.master, at, scale, color);
+        };
         if self.behind {
             let mut originals: HashMap<usize, Vec<&str>> = HashMap::new();
             for (item, glyph, _) in &set.original {
