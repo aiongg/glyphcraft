@@ -78,6 +78,8 @@ pub struct Scene<'a> {
     pub focus: Option<Vec<usize>>,
     /// The shapes, by index, that are hidden from sight ([`Scene::hide_shapes`]): not hit, selected or snapped to.
     pub hidden_shapes: BTreeSet<usize>,
+    /// The hidden paths of the background, which nothing snaps to.
+    pub hidden_behind: HashSet<ShapeId>,
     /// The background and the guides are showing (`view.showBackground`, `view.showGuides`);
     /// a dragged point snaps only to what is showing.
     pub background_shown: bool,
@@ -143,6 +145,7 @@ impl<'a> Scene<'a> {
             locked: false,
             focus: None,
             hidden_shapes: BTreeSet::new(),
+            hidden_behind: HashSet::new(),
             background_shown: true,
             guides_shown: true,
             nodes_shown: true,
@@ -399,7 +402,7 @@ impl<'a> Scene<'a> {
     pub fn background_points(&self, on_curve: bool) -> impl Iterator<Item = Point> + '_ {
         let background = self.layer.info.background.as_ref();
         let paths = background.into_iter().flat_map(|b| &b.shapes).filter_map(|s| match s {
-            Shape::Path(p) => Some(p),
+            Shape::Path(p) if !self.hidden_behind.contains(&s.id()) => Some(p),
             _ => None,
         });
         let nodes = paths.flat_map(move |p| {
@@ -452,6 +455,8 @@ impl<'a> Scene<'a> {
     /// Hides the shapes whose ids are in `hidden`.
     pub fn hide_shapes(&mut self, hidden: &HashSet<ShapeId>) {
         if !hidden.is_empty() {
+            let behind = self.layer.info.background.iter().flat_map(|b| &b.shapes).map(Shape::id);
+            self.hidden_behind = behind.filter(|id| hidden.contains(id)).collect();
             self.hidden_shapes = self.layer.shapes.iter().enumerate().filter(|(_, shape)| hidden.contains(&shape.id())).map(|(i, _)| i).collect();
         }
     }

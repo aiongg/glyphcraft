@@ -120,7 +120,7 @@ fn rest(painter: &egui::Painter, open: &Open<'_>, others: &HashSet<ShapeId>) {
 }
 
 /// `layer` with an empty path in the place of each hidden shape.
-fn without(mut layer: Layer, hidden: &HashSet<ShapeId>) -> Layer {
+pub(crate) fn without(mut layer: Layer, hidden: &HashSet<ShapeId>) -> Layer {
     layer.shapes.iter_mut().filter(|shape| hidden.contains(&shape.id())).for_each(clear);
     layer
 }

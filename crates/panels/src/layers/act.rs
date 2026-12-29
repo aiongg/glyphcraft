@@ -307,7 +307,7 @@ pub(super) fn column(cx: &Cx<'_>, here: &Here<'_>, line: &Line<'_>, lock: bool) 
     }
     match &line.what {
         What::Shape(shape) => {
-            let place = line.place().filter(|place| !place.background && place_seen(cx, here, place));
+            let place = line.place().filter(|place| place_seen(cx, here, place));
             place.map(|_| !cx.desk.hidden.contains(&shape.id()))
         }
         What::Master(_, Some(layer)) | What::Drawing(layer, _) => {

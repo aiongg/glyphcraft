@@ -1,19 +1,21 @@
 //! What lies behind the open letter: the ground of its box, zones and heights, guides, the background and the other drawings
 //! whose eye is open in Layers.
 
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use egui::{Align2, Color32, FontId, Painter, Rect, Stroke, Vec2, pos2, vec2};
 use glyphcraft_kit::engine::cmd::guide::{keep_in_scope, out_of_scope};
+use glyphcraft_kit::engine::cmd::layer_display::canvas_outline;
 use glyphcraft_kit::engine::model::glyphdata::GlyphData;
 use glyphcraft_kit::engine::model::guide_follow::{Holder, placed_x};
 use glyphcraft_kit::engine::model::shown_metrics::{ShownMetric, shown_metrics};
 use glyphcraft_kit::engine::model::{Guide, Layer, LayerSide};
 use glyphcraft_kit::letters::fill;
 use glyphcraft_kit::{gap, icons, size};
-use glyphcraft_tools::{GuideRef, GuideScope, Selection};
+use glyphcraft_tools::{GuideRef, GuideScope, Selection, side_view};
+use kurbo::BezPath;
 
-use crate::open::Open;
+use crate::open::{Open, without};
 use crate::{BACKGROUND, GUIDES, METRICS, editing};
 
 /// What is known of glyphs by their names and characters.
@@ -152,12 +154,12 @@ pub(crate) fn paint(painter: &Painter, open: &Open<'_>, selection: &Selection) {
     // Who works in the background sees the front behind it.
     let other = match open.side {
         LayerSide::Foreground if open.layer.is_background_layer() => cx.letters.outline(open.doc, &open.glyph.name, &open.master.id),
-        LayerSide::Foreground => cx.letters.background(open.doc, &open.glyph.name, &open.layer.id).filter(|_| cx.is_on(BACKGROUND)),
+        LayerSide::Foreground => background(open, &open.layer.id).filter(|_| cx.is_on(BACKGROUND)),
         LayerSide::Background => cx.letters.outline(open.doc, &open.glyph.name, &open.layer.id),
     };
     // Behind a further background lies the one the letter holds itself, too.
     let held = Some(&open.master.id).filter(|_| open.layer.is_background_layer() && cx.is_on(BACKGROUND));
-    let held = held.and_then(|master| cx.letters.background(open.doc, &open.glyph.name, master));
+    let held = held.and_then(|master| background(open, master));
     // Behind a background the letter is a pale surface, so that no line of it is taken for one that is drawn.
     let letter = if cx.background_open() {
         if let Some(path) = &other {
@@ -186,6 +188,18 @@ pub(crate) fn paint(painter: &Painter, open: &Open<'_>, selection: &Selection) {
             painter.extend(open.lines(&path, Stroke::new(1.0, color)));
         }
     }
+}
+
+/// The outline of the background of the drawing `id`, without the shapes that are hidden.
+fn background(open: &Open<'_>, id: &str) -> Option<Arc<BezPath>> {
+    let (cx, hidden) = (open.page.cx, &open.page.cx.desk.hidden);
+    let own = open.glyph.layers.iter().find(|layer| layer.id == id)?;
+    let hides = own.info.background.as_ref().is_some_and(|held| held.shapes.iter().any(|shape| hidden.contains(&shape.id())));
+    if !hides {
+        return cx.letters.background(open.doc, &open.glyph.name, id);
+    }
+    let layer = without(side_view(own, LayerSide::Background).into_owned(), hidden);
+    Some(Arc::new(canvas_outline(&open.doc.font, &layer)))
 }
 
 /// Those of the letter are blue, those of the master red. They end with the line one works in, unless the letter is large.

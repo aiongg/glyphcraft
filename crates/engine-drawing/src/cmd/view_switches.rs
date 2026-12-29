@@ -2,7 +2,7 @@
 //! [`crate::view_state::SWITCH_COMMANDS`]) and `view.getDisplayOptions`, which reports them. They change the session's
 //! view state alone: no document, no undo step, no modified mark, and they run while a drag is under way.
 
-use glyphcraft_model::{MAX_COORDINATE, Shape};
+use glyphcraft_model::{LayerSide, MAX_COORDINATE, Shape};
 use serde_json::{Value, json};
 
 use super::*;
@@ -17,7 +17,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Hide Shape",
             [],
             None,
-            "{glyph: name, layer?: id (default the first master's layer), shapes?: [index] (default all of the layer), hidden?: bool (default true)} hides shapes from sight or shows them again. The font stays as it is: a hidden shape is saved and exported like the others → {hidden: [index] (the hidden shapes of the layer)}",
+            "{glyph: name, layer?: id (default the first master's layer), side?: \"foreground\" | \"background\", shapes?: [index] (default all of the layer), hidden?: bool (default true)} hides shapes from sight or shows them again. The font stays as it is: a hidden shape is saved and exported like the others → {hidden: [index] (the hidden shapes of the layer)}",
             has_doc,
             set_shape_hidden
         ),
@@ -395,7 +395,12 @@ fn set_shape_hidden(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("view.setShapeHidden", v)?;
     let hidden = p.bool_or("hidden", true)?;
     let (_, layer) = crate::cmd::metrics_keys::glyph_layer(&p, s.font()?)?;
-    let ids: Vec<_> = layer.shapes.iter().map(Shape::id).collect();
+    let side = match p.opt_str("side")? {
+        None | Some("foreground") => LayerSide::Foreground,
+        Some("background") => LayerSide::Background,
+        Some(other) => return Err(p.bad(format!("`side` is \"foreground\" or \"background\", not \"{other}\""))),
+    };
+    let ids: Vec<_> = layer.parts(side).shapes.iter().map(Shape::id).collect();
     let chosen: Vec<_> = match p.get("shapes") {
         None => ids.clone(),
         Some(list) => {
