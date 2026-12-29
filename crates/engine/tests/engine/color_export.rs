@@ -265,10 +265,11 @@ fn the_color_of_a_component_is_saved_and_exported() {
         Ok(())
     })
     .unwrap();
-    for (shape, color) in [(0, "#FF0000"), (1, "#0000FF")] {
-        run(&mut s, "attributes.setFillColor", json!({"glyph": "both", "layer": "color", "shapes": [shape], "color": color}));
+    for (at, color) in ["#FF0000", "#0000FF"].into_iter().enumerate() {
+        run(&mut s, "colorPalette.addColor", json!({"color": color}));
+        run(&mut s, "attributes.setFillColor", json!({"glyph": "both", "layer": "color", "shapes": [at], "color": {"palette": at}}));
     }
-    let wanted = [Color::Rgba([1.0, 0.0, 0.0, 1.0]), Color::Rgba([0.0, 0.0, 1.0, 1.0])];
+    let wanted = [0, 1].map(|index| Color::Palette { index, alpha: 1.0 });
     let dir = glyphcraft_testkit::temp_dir("color-of-a-component");
     for file in ["Color.glyphcraft", "Color.glyphs", "Color.ufo"] {
         let path = dir.join(file);
@@ -276,8 +277,13 @@ fn the_color_of_a_component_is_saved_and_exported() {
         let mut back = Session::new();
         run(&mut back, "file.open", json!({"path": path}));
         let glyph = back.font().unwrap().glyph("both").unwrap().clone();
-        let layer = glyph.layers.iter().find(|l| l.info.attrs.full_color).unwrap_or_else(|| panic!("{file}: no color drawing"));
-        let colors = layer.shapes.iter().map(|shape| if let Shape::Component(c) = shape { c.info.attrs.fill_color } else { None });
+        // A UFO has one color drawing for each color.
+        let drawings = glyph.layers.iter().filter(|l| l.info.attrs.full_color);
+        let colors = drawings.flat_map(|l| &l.shapes).map(|shape| match shape {
+            Shape::Component(c) => c.info.attrs.fill_color,
+            Shape::Path(p) => p.info.attrs.fill_color,
+            _ => None,
+        });
         assert_eq!(colors.collect::<Vec<_>>(), wanted.map(Some), "{file}");
     }
     std::fs::remove_dir_all(&dir).unwrap();

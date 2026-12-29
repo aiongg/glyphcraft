@@ -284,7 +284,7 @@
 "15.5" = { engine = "mostly", window = "none", old_window = "partial" }
 "15.6" = { engine = "mostly", window = "none", old_window = "mostly" }
 "16.1.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: marking a palette for light or dark and a master's own palettes not tried" }
-"16.1.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: strokes and dragging a color out of the gradient bar not tried" }
+"16.1.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: strokes and dragging a color out of the gradient bar not tried. Saved to UFO, a drawing in two colors opens as two" }
 "16.1.3" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: a click on the master in Layers goes back to the normal drawing" }
 "16.1.4" = { engine = "complete", window = "mostly", old_window = "mostly" }
 "16.1.5" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No warning for other proportions; a missing picture is reported only at export" }
