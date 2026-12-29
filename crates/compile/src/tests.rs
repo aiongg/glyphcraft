@@ -1298,11 +1298,80 @@ fn vertical_tables_come_with_the_vhea_parameters() {
     assert!(FontRef::new(&compile_sample(&sample()).bytes).unwrap().vhea().is_err(), "none without vertical data");
 }
 
+/// A font made here that is read in columns: its heights, origin, vertical kerning through a group and `.vert` form reach
+/// the exported font without a parameter or feature code of its own.
+#[test]
+fn a_font_read_in_columns_is_exported_with_its_vertical_data() {
+    use skrifa::raw::tables::gsub::{SingleSubst, SubstitutionSubtables};
+    let mut f = Font::new("Column Sans");
+    for (name, cp, y) in [
+        ("uni3042", Some(0x3042), 0.0),
+        ("uni3044", Some(0x3044), 0.0),
+        ("uni3046", Some(0x3046), 0.0),
+        ("uni3001", Some(0x3001), 0.0),
+        ("uni3001.vert", None, 500.0),
+    ] {
+        f.add_glyph(name, cp.into_iter().collect(), 1000.0).unwrap();
+        f.glyph_mut(name).unwrap().layers[0].shapes.push(Shape::Path(Path::rect(100.0, y, 800.0, 700.0)));
+    }
+    f.glyph_mut("uni3044").unwrap().layers[0].info.vert_width = Some(900.0);
+    f.glyph_mut("uni3046").unwrap().layers[0].info.vert_origin = Some(30.0);
+    for name in ["uni3042", "uni3044"] {
+        f.glyph_mut(name).unwrap().info.kern_groups.bottom = Some("a".into());
+    }
+    let table = glyphcraft_spacing::kerning::Direction::Vertical.table_mut(Arc::make_mut(&mut f.kerning));
+    table.set("m01", "@MMK_T_a", "uni3046", -50.0);
+    table.set("m01", "uni3046", "uni3001", -80.0);
+    table.set("m01", "uni3001", "uni3042", -60.0);
+    let out = compile_sample(&f);
+    let font = FontRef::new(&out.bytes).unwrap();
+    assert!(font.vhea().is_ok(), "{:?}", out.warnings);
+    let vmtx = font.vmtx().unwrap();
+    assert_eq!(vmtx.advance(gid_of(&out, "uni3042")), Some(1000));
+    assert_eq!(vmtx.advance(gid_of(&out, "uni3044")), Some(900));
+    assert_eq!(vmtx.advance(gid_of(&out, "uni3001.vert")), Some(1000), "the em, not the width of the letter it replaces");
+    let top = |name: &str| vmtx.side_bearing(gid_of(&out, name)).unwrap();
+    assert_eq!(top("uni3042") - top("uni3046"), 30, "the origin of one stands 30 lower");
+
+    let gpos = font.gpos().unwrap();
+    assert!(gpos.feature_list().unwrap().feature_records().iter().any(|r| r.feature_tag() == skrifa::raw::types::Tag::new(b"vkrn")));
+
+    let gsub = font.gsub().unwrap();
+    let mut forms = Vec::new();
+    for record in gsub.feature_list().unwrap().feature_records() {
+        let feature = record.feature(gsub.feature_list().unwrap().offset_data()).unwrap();
+        for index in feature.lookup_list_indices() {
+            let lookup = gsub.lookup_list().unwrap().lookups().get(usize::from(index.get())).unwrap();
+            let SubstitutionSubtables::Single(subtables) = lookup.subtables().unwrap() else { continue };
+            for sub in subtables.iter() {
+                let pairs: Vec<(u16, u16)> = match sub.unwrap() {
+                    SingleSubst::Format1(sub) => sub
+                        .coverage()
+                        .unwrap()
+                        .iter()
+                        .map(|g| (g.to_u16(), (i32::from(g.to_u16()) + i32::from(sub.delta_glyph_id())) as u16))
+                        .collect(),
+                    SingleSubst::Format2(sub) => {
+                        sub.coverage().unwrap().iter().zip(sub.substitute_glyph_ids()).map(|(g, to)| (g.to_u16(), to.get().to_u16())).collect()
+                    }
+                };
+                forms.extend(pairs.into_iter().map(|(from, to)| {
+                    (record.feature_tag().to_string(), out.glyph_order[usize::from(from)].clone(), out.glyph_order[usize::from(to)].clone())
+                }));
+            }
+        }
+    }
+    for tag in ["vert", "vrt2"] {
+        assert!(forms.contains(&(tag.into(), "uni3001".into(), "uni3001.vert".into())), "{forms:?}");
+    }
+}
+
 /// `fea.table.vmtx`: a glyph a `vrt2` substitution gives, with no vertical advance of its own and
 /// none in the `vmtx` block, takes the horizontal advance of the upright glyph it replaces.
 #[test]
 fn a_vrt2_target_takes_the_horizontal_advance_of_the_glyph_it_replaces() {
     let mut f = sample();
+    f.source.format = glyphcraft_model::SourceFormat::Glyphs;
     f.glyph_mut("O").unwrap().layers[0].info.vert_width = Some(900.0);
     for name in ["A.vert", "O.vert", "B.vert", "x1"] {
         f.add_glyph(name, Vec::new(), 1000.0).unwrap();
