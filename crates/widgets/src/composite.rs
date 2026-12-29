@@ -25,6 +25,11 @@ pub fn build(cx: &Cx<'_>, params: Value) {
             1 => vec!["1 glyph is locked and stays as it is".to_owned()],
             count => vec![format!("{count} glyphs are locked and stay as they are")],
         };
+        match list("kept").len() {
+            0 => {}
+            1 => said.push("1 drawn or reviewed character is unchanged".to_owned()),
+            count => said.push(format!("{count} drawn or reviewed characters are unchanged")),
+        }
         let left: Vec<&str> = list("notComposed").iter().filter_map(|one| one.get("glyph").and_then(Value::as_str)).collect();
         if !left.is_empty() {
             let more = left.len().saturating_sub(NAMED);

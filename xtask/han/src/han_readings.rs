@@ -1,4 +1,4 @@
-//! `cargo xtask han-readings <folder>`: how the ideographs are read in Mandarin, Cantonese, Japanese and Korean, from the
+//! `cargo run -p glyphcraft-han-data -- han-readings <folder>`: how the ideographs are read in Mandarin, Cantonese, Japanese and Korean, from the
 //! Unihan database, into `crates/glyphdata/data/han-readings.bin`. The folder holds the unpacked `Unihan.zip` of the Unicode
 //! Character Database. The layout of the file is described in `crates/glyphdata/src/readings.rs`.
 
@@ -35,7 +35,7 @@ fn push_number(out: &mut Vec<u8>, mut number: u32) {
 }
 
 pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
-    let [folder] = args else { return Err("usage: cargo xtask han-readings <folder with the Unihan files>".into()) };
+    let [folder] = args else { return Err("usage: cargo run -p glyphcraft-han-data -- han-readings <folder with the Unihan files>".into()) };
     let path = Path::new(folder).join(FILE);
     let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut all: BTreeMap<String, BTreeSet<u32>> = BTreeMap::new();

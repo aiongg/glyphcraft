@@ -4070,6 +4070,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "glyphcraft-han-data"
+version = "0.0.0"
+dependencies = [
+ "glyphcraft-container",
+ "glyphcraft-glyphdata",
+ "image",
+ "skrifa 0.48.0",
+]
+
+[[package]]
 name = "glyphcraft-hinting"
 version = "0.1.0-alpha.1"
 dependencies = [

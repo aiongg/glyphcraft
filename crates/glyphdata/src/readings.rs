@@ -1,5 +1,5 @@
 //! The ideographs by how they are read: Mandarin (`yong`), Cantonese (`wing`), Japanese (`ei`, `nagai`) and Korean (`영`),
-//! as the Unihan database lists them (`data/han-readings.bin`, made by `cargo xtask han-readings`).
+//! as the Unihan database lists them (`data/han-readings.bin`, made by `cargo run -p glyphcraft-han-data -- han-readings`).
 //!
 //! The data has one entry per reading, in no order a reader may count on: its length in bytes (one byte), the reading in
 //! small letters without tones, the number of characters, and the characters in rising order, each as the difference from the
