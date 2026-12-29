@@ -45,6 +45,8 @@ struct Row {
     what: String,
     /// The character and its code, or when the font uses the glyph.
     when: String,
+    /// When the font uses it, for a glyph without a code.
+    used: String,
     code: String,
     character: Option<char>,
 }
@@ -53,7 +55,8 @@ struct Row {
 #[derive(Clone, Debug)]
 pub struct Suggestion {
     pub name: String,
-    pub what: String,
+    /// What it is and when the font uses it.
+    pub about: String,
     pub code: String,
     pub character: Option<char>,
     pub in_font: bool,
@@ -70,7 +73,7 @@ impl Row {
             None if code.is_empty() => first_large(&text("when")),
             None => code.clone(),
         };
-        Some(Row { glyphs: vec![named(glyph)?], what: text("what"), when, code, character })
+        Some(Row { glyphs: vec![named(glyph)?], what: text("what"), when, used: text("when"), code, character })
     }
 
     /// What was typed: one glyph as any other row, several in one.
@@ -82,6 +85,7 @@ impl Row {
                 glyphs: several.iter().filter_map(named).collect(),
                 what: format!("{} glyphs", several.len()),
                 when: String::new(),
+                used: String::new(),
                 code: String::new(),
                 character: None,
             }),
@@ -95,9 +99,15 @@ impl Row {
             code: self.code.clone(),
             character: self.character,
             state: self.missing().then_some(GlyphState::Missing),
-            note: self.what.clone(),
+            about: self.about(),
             ..GlyphRow::default()
         }
+    }
+
+    /// What it is, and when the font uses it where no character does: `Small capital a, used by Small Capitals`.
+    fn about(&self) -> String {
+        let when = Some(&self.used).filter(|used| !used.is_empty());
+        Some(&self.what).filter(|what| !what.is_empty()).into_iter().chain(when).map(String::as_str).collect::<Vec<_>>().join(", ")
     }
 
     fn name(&self) -> String {
@@ -233,14 +243,8 @@ impl NameField {
     pub fn suggestions(&self) -> Vec<Suggestion> {
         let others = self.rows.iter().enumerate().filter(|(at, _)| Some(*at) != self.typed_at);
         let rows = others.skip(usize::from(self.described().is_some())).map(|(_, row)| row).take(SUGGESTED);
-        rows.map(|row| Suggestion {
-            name: row.name(),
-            what: row.what.clone(),
-            code: row.code.clone(),
-            character: row.character,
-            in_font: !row.missing(),
-        })
-        .collect()
+        rows.map(|row| Suggestion { name: row.name(), about: row.about(), code: row.code.clone(), character: row.character, in_font: !row.missing() })
+            .collect()
     }
 
     /// The text with the name of a suggestion in the place of the words that found it.
