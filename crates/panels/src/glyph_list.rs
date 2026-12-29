@@ -1,13 +1,16 @@
 //! 20.1.3 Glyphs: find a glyph and put it into the line. A double click writes it at the cursor with the Text tool, and
 //! otherwise puts it in the place of the open letter.
 
+use glyphcraft_glyphquery::closeness;
 use std::rc::Rc;
 
 use egui::{Align2, FontId, Rect, ScrollArea, Sense, pos2, vec2};
 use glyphcraft_kit::controls::{search, words_in};
+use glyphcraft_kit::menu::context_menu;
 use glyphcraft_kit::menu::{menu_button_on, menu_check};
 use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, icons, json, size};
 use glyphcraft_widgets::asked::{Answer, COMPARED};
+use glyphcraft_widgets::glyph_menu;
 use glyphcraft_widgets::name_field::put;
 use glyphcraft_widgets::{Asked, GlyphCell, Marks, Named, Signs};
 
@@ -93,6 +96,7 @@ impl Part for GlyphList {
                     if response.double_clicked() {
                         put(cx, vec![Named { name: name.to_owned(), in_font: true }]);
                     }
+                    context_menu(ui, &response, "Glyph", |ui| glyph_menu::rows(ui, cx, name));
                 }
             }
         });
@@ -172,6 +176,10 @@ impl GlyphList {
         {
             let names = answer["glyphs"].as_array().into_iter().flatten();
             self.names = names.filter_map(Value::as_str).map(str::to_owned).collect();
+            // The exact name first; the others stay in the order of the font.
+            if !self.typed.trim().is_empty() {
+                self.names.sort_by_key(|name| closeness(name, &self.typed).min(2));
+            }
             self.list_from = Some(answer.value);
         }
     }

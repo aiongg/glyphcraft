@@ -274,11 +274,11 @@ impl PickList {
             }
             return lines;
         }
-        // Those whose name begins with it come first in their tab.
-        let mut found: Vec<(usize, bool, usize)> = Vec::new();
+        // In each tab the exact name comes first, then those that begin with it.
+        let mut found: Vec<(usize, u8, usize)> = Vec::new();
         for (at, (entry, name)) in self.entries.iter().zip(&self.names).enumerate() {
             if name.contains(&find) || entry.find.contains(&find) {
-                found.push((entry.tab, !name.starts_with(&find), at));
+                found.push((entry.tab, glyphcraft_glyphquery::closeness(name, &find), at));
             }
         }
         found.sort_unstable();

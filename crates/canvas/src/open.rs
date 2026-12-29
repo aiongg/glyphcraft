@@ -170,11 +170,14 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, hand: &Hand, asked: &Asked) {
     let size = (page.em(open.row), open.small);
     let (heights, bands) = behind::heights(&open);
     painter.extend(nodes::touching(&open.layer, (&heights, &bands), size.0, look, &at, painter.clip_rect()));
-    painter.extend(nodes::shapes(&open.layer, &tab.selection, hand.focus.as_deref(), size, look, &at, painter.clip_rect()));
+    let (marks, chosen) = nodes::shapes(&open.layer, &tab.selection, hand.focus.as_deref(), size, look, &at, painter.clip_rect());
+    painter.extend(marks);
     parts::names(ui, &open, &tab.selection);
     if cx.is_on(ANCHORS) && tab.alone().is_none() {
         parts::anchors(ui, &open, &tab.selection);
     }
+    // What is selected stays in front of the anchors and their names.
+    painter.extend(chosen);
     if cx.is_on(NODE_NUMBERS) && !open.small {
         nodes::numbers(painter, &open.layer, look, &at);
     }

@@ -86,7 +86,8 @@ pub fn opened_by(row: &MenuRow) -> Option<&'static Surface> {
         return None;
     }
     if row.id.starts_with(FILTERS.0) {
-        return list::surface(FILTERS.1);
+        // A filter planned for later has nothing in the window: its row is gray, with the hint of such rows.
+        return (!row.later).then(|| list::surface(FILTERS.1)).flatten();
     }
     list::surfaces().iter().find(|surface| surface.kind != Kind::Panel && surface.name == name)
 }
@@ -396,13 +397,21 @@ fn dialog(ui: &mut Ui, surface: &'static Surface, part: Split<'_>, inside: bool)
     }
     let (labels, buttons): (Vec<_>, Vec<_>) = buttons.into_iter().unzip();
     let part = window.parts.of(surface.id, registry);
+    let aside = part.as_ref().is_some_and(|part| part.stands_aside());
+    let part = window.parts.of(surface.id, registry);
     let (room, title) = part.map_or((Room::Size([440.0, 300.0]), None), |part| {
         // What it is about can decide how wide it is.
         let title = part.title(&cx);
         (part.room(), title)
     });
-    let asked =
-        Dialog { key: surface.id, title: title.unwrap_or_else(|| surface.name.to_owned()), question: surface.kind == Kind::Question, room, buttons };
+    let asked = Dialog {
+        key: surface.id,
+        title: title.unwrap_or_else(|| surface.name.to_owned()),
+        question: surface.kind == Kind::Question,
+        aside,
+        room,
+        buttons,
+    };
     let shared = RefCell::new(&mut *window);
     let mut options = |ui: &mut Ui| {
         if let Ok(mut window) = shared.try_borrow_mut()

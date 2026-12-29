@@ -486,28 +486,46 @@ impl Front {
                 at.and_then(|at| palette.names.get(at)).filter(|name| !name.is_empty()).cloned().or_else(|| shown.map(hex)).unwrap_or_default()
             }
         };
-        ui.horizontal(|ui| {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                // A palette color's own opacity counts too: the field shows and sets the shape's share.
-                let share = color["alpha"].as_f64().map(|alpha| alpha * 100.0);
-                let percent = share.or_else(|| shown.map(|color| f64::from(color[3]) / 2.55)).map(f64::round);
-                if kind.is_some()
-                    && let Some(percent) = Num::shared("Opacity", percent).icon("opacity").decimals(0).between(0.0, 100.0).unit("%").show(ui, PERCENT)
-                {
-                    let share = (percent / 100.0).clamp(0.0, 1.0);
-                    let color = match color["palette"].as_u64() {
-                        Some(index) => json!({"palette": index, "alpha": share}),
-                        None => {
-                            let [r, g, b, _] = shown.unwrap_or([0, 0, 0, 255]);
-                            Value::from(hex([r, g, b, (share * 255.0).round() as u8]))
-                        }
-                    };
-                    cx.run(command, on.on(json!({"color": color})));
-                }
-                let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
-                words_in(ui, rect, &name, egui::FontId::proportional(size::WORDS), Look::of(ui).text, egui::Align2::LEFT_CENTER);
+        // The opacity has its own field: an opaque color's code needs no end.
+        let name = match name.strip_suffix("FF").filter(|short| short.len() == 7 && short.starts_with('#')) {
+            Some(short) => short.to_owned(),
+            None => name,
+        };
+        let words = |ui: &mut Ui| {
+            let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
+            words_in(ui, rect, &name, egui::FontId::proportional(size::WORDS), Look::of(ui).text, egui::Align2::LEFT_CENTER);
+        };
+        let opacity = |ui: &mut Ui| {
+            // A palette color's own opacity counts too: the field shows and sets the shape's share.
+            let share = color["alpha"].as_f64().map(|alpha| alpha * 100.0);
+            let percent = share.or_else(|| shown.map(|color| f64::from(color[3]) / 2.55)).map(f64::round);
+            if kind.is_some()
+                && let Some(percent) = Num::shared("Opacity", percent).icon("opacity").decimals(0).between(0.0, 100.0).unit("%").show(ui, PERCENT)
+            {
+                let share = (percent / 100.0).clamp(0.0, 1.0);
+                let color = match color["palette"].as_u64() {
+                    Some(index) => json!({"palette": index, "alpha": share}),
+                    None => {
+                        let [r, g, b, _] = shown.unwrap_or([0, 0, 0, 255]);
+                        Value::from(hex([r, g, b, (share * 255.0).round() as u8]))
+                    }
+                };
+                cx.run(command, on.on(json!({"color": color})));
+            }
+        };
+        // Where the name or code would be cut beside the field, the field stands below it.
+        let wide = ui.painter().layout_no_wrap(name.clone(), egui::FontId::proportional(size::WORDS), Look::of(ui).text).size().x;
+        if wide + PERCENT + ui.spacing().item_spacing.x > ui.available_width() {
+            ui.horizontal(words);
+            ui.horizontal(opacity);
+        } else {
+            ui.horizontal(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    opacity(ui);
+                    words(ui);
+                });
             });
-        });
+        }
     }
 
     /// The bar with the colors of the gradient, and below it the chosen color, its place and its opacity.

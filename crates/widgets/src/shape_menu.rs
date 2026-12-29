@@ -317,13 +317,14 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
             let locked = right.item("image.unlock").is_some();
             line(row.label, (!locked).then(|| Act::Run("edit.delete", right.of_layer(json!({ "image": true })))))
         }
-        // Two nodes hold a segment; a single one is nothing to copy.
-        "cut" | "copy" if right.number == "21.2.1" && !two(right) => None,
+        // Two nodes hold a segment; a single one is nothing to copy. Beside the drawing nothing is selected.
+        "cut" | "copy" if (right.number == "21.2.1" && !two(right)) || right.number == "21.2.10" => line(row.label, None),
         // The clipboard holds no note.
         "cut" | "copy" if right.number == "21.2.9" => None,
         "cut" => line(row.label, wish("edit.cut").filter(|_| !fixed(right))),
         "copy" => line(row.label, wish("edit.copy")),
         "paste" => line(row.label, wish("edit.paste")),
+        "select-all" => line(row.label, wish("edit.select-all")),
         "delete" if alt && right.number == "21.2.3" => {
             line(format!("{} in All Masters", row.label), (!fixed(right)).then(|| Act::Run("edit.deleteInAllMasters", right.targets(None))))
         }

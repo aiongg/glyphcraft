@@ -92,7 +92,7 @@ pub(crate) fn shapes(
     look: &Look,
     at: &dyn Fn(f64, f64) -> Pos2,
     clip: Rect,
-) -> Vec<Shape> {
+) -> (Vec<Shape>, Vec<Shape>) {
     let marks = Marks { look, half: size(em) * look.drawn.nodes, dots: small && em < DOTS };
     let hidden = if small { hidden_handles(layer, selection) } else { BTreeSet::new() };
     let (mut lines, mut handles, mut nodes, mut chosen) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
@@ -137,8 +137,7 @@ pub(crate) fn shapes(
     }
     lines.extend(handles);
     lines.extend(nodes);
-    lines.extend(chosen);
-    lines
+    (lines, chosen)
 }
 
 impl Marks<'_> {

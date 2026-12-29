@@ -5,7 +5,7 @@ use craft::ui::buttons::ActiveLook;
 use craft::ui::contract::{BodyCx, Gap, ShowContainer as _, Tracked};
 use craft::ui::layout_components::Stack;
 use craft::ui::primitives::IconSpec;
-use craft::ui::rails::{LastUsed, RailTool, ToolRail, ToolSlot};
+use craft::ui::rails::{LastUsed, RailTool, ToolRail, ToolSlot, ToolTips};
 use craft::ui::runtime::commands::{CommandRef, CommandScope, CommandState, CommandStates};
 use egui::{Event, ImeEvent, Key, Modifiers, Ui};
 use glyphcraft_kit::{icons, list};
@@ -127,7 +127,9 @@ impl App {
 fn rail(ui: &mut Ui, app: &mut App) {
     let now = Tool::ALL.iter().position(|tool| *tool == app.window.stand.tool).unwrap_or(0);
     let tools = &app.window.tools;
-    let out = ToolRail::new("Tools", &tools.slots, &now, &tools.last_used).active_look(ActiveLook::Solid).show_rail(ui, |_, _| {});
+    let tips = Keys(&tools.listed);
+    let rail = ToolRail::new("Tools", &tools.slots, &now, &tools.last_used).active_look(ActiveLook::Solid).tips(&tips);
+    let out = rail.show_rail(ui, |_, _| {});
     if let Some(last_used) = out.last_used {
         app.window.tools.last_used = Tracked::new(last_used);
     }
@@ -135,6 +137,29 @@ fn rail(ui: &mut Ui, app: &mut App) {
         choose(app, *tool);
     }
     keys(ui, app);
+}
+
+/// The hints of the tools that have a key: the name, then the key.
+struct Keys<'a>(&'a [ListedTool]);
+
+impl Keys<'_> {
+    fn said(&self, at: usize) -> Option<String> {
+        let tool = *Tool::ALL.get(at)?;
+        let key = self.0.iter().find(|listed| listed.tool == tool)?.key?;
+        Some(format!("{tool:?}  {}", glyphcraft_kit::menu::key_here(key)))
+    }
+}
+
+impl ToolTips<usize> for Keys<'_> {
+    fn has(&self, tool: &usize) -> bool {
+        self.said(*tool).is_some()
+    }
+
+    fn show(&self, tool: &usize, ui: &mut Ui) {
+        if let Some(said) = self.said(*tool) {
+            ui.label(said);
+        }
+    }
 }
 
 /// Whether a tool has something to do: none in the Glyphs view, no drawing tool in a tab without a letter.

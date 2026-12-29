@@ -168,14 +168,17 @@ impl List {
     fn row(&mut self, ui: &mut Ui, place: Rect, at: usize, row: &Row<'_>, title: &str, pen: Pen<'_>) -> Option<Did> {
         let look = Look::of(ui);
         let rule = row.rule;
-        let number = Rect::from_min_size(pos2(place.left(), place.top() + 18.0), vec2(20.0, 16.0));
-        words_in(ui, number, &(at + 1).to_string(), FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
         let left = place.left() + 20.0;
         let picture = Rect::from_min_max(pos2(left, place.top() + 2.0), pos2(place.right() - size::ICON - gap::XS, place.top() + 40.0));
         let (ink, pale) = if rule.active { (look.ink, look.quiet) } else { (look.pale, look.pale) };
         let o = pen.doc.font.glyphs.iter().find(|g| g.unicodes.first() == Some(&u32::from('o'))).map_or("", |g| &*g.name);
-        pen.row(ui, picture, &picture_of(rule, o, rule.is_rtl(&pen.doc.font), ink, pale), EM);
+        let letters = picture_of(rule, o, rule.is_rtl(&pen.doc.font), ink, pale);
         let name = Rect::from_min_max(pos2(left, place.top() + 40.0), pos2(place.right(), place.bottom() - 4.0));
+        // Beside the picture; on the line of the name while there is nothing to picture.
+        let middle = if letters.is_empty() { name.center().y } else { place.top() + 26.0 };
+        let number = Rect::from_center_size(pos2(place.left() + 10.0, middle), vec2(20.0, 16.0));
+        words_in(ui, number, &(at + 1).to_string(), FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
+        pen.row(ui, picture, &letters, EM);
         let mut did = None;
         match &mut self.renaming {
             Some((key, words)) if key == row.key => match field_in_place(ui, name, "Name", words) {

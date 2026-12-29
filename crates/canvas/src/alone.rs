@@ -30,7 +30,7 @@ impl Part for Alone {
         // The Glyphs view has no line: the one of the tab opened last stands in.
         if let Some(tab) = cx.tab().or_else(|| cx.desk.tabs().last()) {
             let compiled = self.features.of_tab(ui, cx);
-            let plan = self.plan.of(doc, tab, UNBROKEN, compiled.as_ref(), false);
+            let plan = self.plan.of(doc, tab, (UNBROKEN, 0.0), compiled.as_ref(), false);
             let page = Page {
                 cx,
                 plan: &plan,

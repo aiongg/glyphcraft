@@ -118,7 +118,12 @@ pub fn last() -> Option<&'static str> {
 
 /// Rerun can be used when there is a last filter and a letter for it.
 pub fn can_rerun(cx: &Cx<'_>) -> RowState {
-    if last().is_none() { RowState::OFF } else { super::state(cx) }
+    let hatches = LAST.with_borrow(|last| last.iter().any(|step| step.kind == Kind::Hatch));
+    match () {
+        () if last().is_none() => RowState::OFF,
+        () if hatches => super::front(cx),
+        () => super::state(cx),
+    }
 }
 
 /// The last filter again, on the letters selected now, in the master one sees. No window opens.

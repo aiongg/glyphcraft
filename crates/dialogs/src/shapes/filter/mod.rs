@@ -16,14 +16,16 @@ use glyphcraft_kit::controls::{button, button_if, check, icon_control, icon_togg
 use glyphcraft_kit::engine::cmd::filter::corners_alike;
 use glyphcraft_kit::engine::cmd::match_masters::compatible;
 use glyphcraft_kit::engine::dialog::filters::first_values;
-use glyphcraft_kit::engine::model::{Font, Glyph, Layer, Shape};
+use glyphcraft_kit::engine::model::{Font, Glyph, Layer, LayerSide, Shape};
 use glyphcraft_kit::engine::{EngineError, Session};
 use glyphcraft_kit::{Cx, Front, Part, Room, RowDef, RowState, Ui, Value, json, plain, size};
 use glyphcraft_tools::Selection;
 use glyphcraft_widgets::acting;
 use glyphcraft_widgets::blocks::{Masters, StepList, Tabs, dial, headline_quiet, line, ringed, step_choices};
+use glyphcraft_widgets::code_place::show_master;
 use glyphcraft_widgets::fields::{Cursor, Num, typing};
 use glyphcraft_widgets::form;
+use glyphcraft_widgets::shape_menu::open as open_letters;
 use serde_json::Map;
 
 use super::at_export::{self, Handed};
@@ -53,6 +55,7 @@ macro_rules! rows {
     ($($row:literal),*) => {
         [RowDef::new("filter.rerun-last-filter", steps::rerun).when(steps::can_rerun).names(|_| steps::last()).needs("Use a filter on a letter first"),
         RowDef::new("filter.trace-image", |cx| open(cx, "filter.trace")).when(can_trace).needs("Open a letter with a picture first"),
+        RowDef::new("filter.hatch", |cx| open(cx, "filter.hatch")).when(front).needs("Open a letter first; Hatch works in the drawing in front"),
         $(RowDef::new($row, |cx| open(cx, $row)).when(state).needs(NEEDS)),*]
     };
 }
@@ -68,7 +71,6 @@ pub const ROWS: [RowDef; 13] = rows![
     "filter.rounded-font",
     "filter.simplify",
     "filter.extrude",
-    "filter.hatch",
     "filter.roughen"
 ];
 
@@ -77,9 +79,14 @@ fn open(cx: &Cx<'_>, row: &'static str) {
     cx.open("23.1.1");
 }
 
-/// A filter changes the drawing in front, so it can't be used while the background is worked on.
+/// A filter changes the letters selected, in the drawing worked on: the one in front, or the background.
 fn state(cx: &Cx<'_>) -> RowState {
-    if !has_letters(cx) || cx.in_background() { RowState::OFF } else { RowState::ON }
+    if has_letters(cx) { RowState::ON } else { RowState::OFF }
+}
+
+/// Hatch copies the drawing to the background before it changes it, and a picture is traced into the drawing in front.
+fn front(cx: &Cx<'_>) -> RowState {
+    if cx.in_background() { RowState::OFF } else { state(cx) }
 }
 
 /// The most letters looked through for a picture.
@@ -92,7 +99,7 @@ fn can_trace(cx: &Cx<'_>) -> RowState {
         let glyph = cx.font().and_then(|font| font.glyph(name));
         glyph.zip(layer).is_some_and(|(glyph, id)| glyph.layer(id).is_some_and(|layer| glyph.picture_layer(layer).is_some()))
     };
-    if state(cx).enabled && acting::chosen(cx).iter().take(LOOKED_AT).any(has) { RowState::ON } else { RowState::OFF }
+    if front(cx).enabled && acting::chosen(cx).iter().take(LOOKED_AT).any(has) { RowState::ON } else { RowState::OFF }
 }
 
 /// What the window changes, as it was when it opened.
@@ -105,6 +112,8 @@ struct About {
     /// The master that layer belongs to, and all of them.
     master: String,
     masters: Vec<String>,
+    /// The background of the open letter is worked on.
+    background: bool,
     /// What was selected in the open letter. It is taken away while the window is open, as its nodes change.
     selection: Selection,
 }
@@ -151,6 +160,8 @@ pub struct FilterWindow {
     measured: Rc<Cell<Option<f64>>>,
     /// The window was left through its menu; it is about to close.
     left: bool,
+    /// Another window has the font; the letters follow again after a click here.
+    away: bool,
     /// The change that was asked for last.
     asked: Option<Value>,
     shown: Rc<RefCell<Shown>>,
@@ -216,6 +227,15 @@ impl FilterWindow {
         }
     }
 
+    /// Takes the change that is shown away while the font is worked on in another window: what is written there must not
+    /// become a part of the change, which Cancel takes back.
+    fn step_aside(&mut self, cx: &Cx<'_>) {
+        self.away = true;
+        self.asked = None;
+        *self.shown.borrow_mut() = Shown::default();
+        cx.work(|session, _, _| session.interaction().is_some().then(|| session.cancel().err().map(|e| plain(&e))).flatten());
+    }
+
     /// The command for the first `most` letters.
     fn change(&self, about: &About, font: &Font, most: usize) -> Value {
         change(&self.steps, about, font, most, self.all)
@@ -228,6 +248,9 @@ impl FilterWindow {
     /// Shows the change in the font, without keeping it.
     fn follow(&mut self, cx: &Cx<'_>) {
         let (Some(about), Some(doc)) = (&self.about, cx.doc()) else { return };
+        if self.away {
+            return;
+        }
         // The places of the selection are those from before the change.
         let before = Arc::clone(self.shown.borrow_mut().before.get_or_insert_with(|| Arc::clone(&doc.font)));
         let change = self.change(about, &before, FOLLOWING);
@@ -465,7 +488,9 @@ impl About {
             .and_then(|name| font.glyph(name))
             .and_then(|glyph| glyph.layer(&layer))
             .and_then(|layer| layer.info.name.as_ref().map(ToString::to_string));
-        let name = font.master(&layer).map(|master| master.name.to_string()).ok().or(named).unwrap_or_default();
+        let name = font.master(&layer).map(|master| master.name.to_string()).ok().or(named.filter(|name| !name.trim().is_empty()));
+        // A color drawing without a name of its own is called as its row in Layers is.
+        let name = name.unwrap_or_else(|| "Color".to_owned());
         let open = cx.tab().filter(|tab| tab.open_letter().is_some());
         Some(About {
             doc: doc.id,
@@ -474,6 +499,7 @@ impl About {
             name,
             master: cx.master().unwrap_or_default().to_owned(),
             masters: font.masters.iter().map(|master| master.id.to_string()).collect(),
+            background: cx.in_background(),
             selection: open.map(|tab| tab.selection.clone()).unwrap_or_default(),
         })
     }
@@ -484,7 +510,9 @@ impl About {
         let [letter] = &*self.letters else { return None };
         let glyph = font.glyph(letter)?;
         let layer = glyph.layer(&self.layer)?;
-        let of = |path: usize| match layer.shapes.get(path) {
+        let side = if self.background { LayerSide::Background } else { LayerSide::Foreground };
+        let shapes = layer.parts(side).shapes;
+        let of = |path: usize| match shapes.get(path) {
             Some(Shape::Path(path)) => path.nodes.len(),
             _ => 0,
         };
@@ -496,7 +524,7 @@ impl About {
                 if nodes.is_empty() {
                     return None;
                 }
-                if alike {
+                if alike && !self.background {
                     let others = glyph.layers.iter().filter(|other| other.id != layer.id && other.is_source_layer());
                     let layers: Vec<&Layer> = [layer].into_iter().chain(others).collect();
                     let corners = corners_alike(&layers, true).into_iter().next().unwrap_or_default();
@@ -520,6 +548,10 @@ fn change(steps: &[Step], about: &About, font: &Font, most: usize, all: bool) ->
     let one = std::slice::from_ref(&about.layer);
     let mut limited = false;
     let mut out = Vec::new();
+    // In a background each step would have to be told so; the two sides are exchanged around the steps instead. Each master
+    // is named then, and a selection counts only for the one that is seen.
+    let background = about.background;
+    let changed: &[String] = if background && all { &about.masters } else { one };
     for (at, step) in steps.iter().enumerate() {
         let (command, mut params) = step.kind.command(&step.values);
         if step.kind == Kind::Trace {
@@ -543,7 +575,11 @@ fn change(steps: &[Step], about: &About, font: &Font, most: usize, all: bool) ->
         }
         // The places of nodes and paths count only before the first step.
         let alike = step.kind == Kind::RoundCorners && step.kind.flag(&step.values, COMPATIBLE);
-        let part = about.part(font, step.kind.takes(), alike).filter(|_| at == 0);
+        // Hatch writes to the background itself.
+        if background && step.kind == Kind::Hatch {
+            continue;
+        }
+        let part = about.part(font, step.kind.takes(), alike).filter(|_| at == 0 && !(background && all));
         match (part, about.letters.first()) {
             (Some((key, places)), Some(letter)) => {
                 limited = true;
@@ -568,7 +604,18 @@ fn change(steps: &[Step], about: &About, font: &Font, most: usize, all: bool) ->
             }
         }
     }
-    let every = match (all, limited) {
+    if background {
+        let swap =
+            |widths: Vec<Value>| json!({"command": "path.swapWithBackground", "params": {"glyphs": letters, "layers": changed, "widths": widths}});
+        // The advance is that of the drawing in front, and stays.
+        let widths = letters.iter().filter_map(|name| Some((name, font.glyph(name)?))).flat_map(|(name, glyph)| {
+            changed.iter().filter_map(|id| Some(json!({"glyph": name, "layer": id, "width": glyph.layer(id)?.width}))).collect::<Vec<_>>()
+        });
+        let widths = widths.collect();
+        out.insert(0, swap(Vec::new()));
+        out.push(swap(widths));
+    }
+    let every = match (all && !background, limited) {
         (false, _) => json!(false),
         (true, true) => json!(true),
         (true, false) => json!("listed"),
@@ -643,6 +690,10 @@ impl Outcome {
             some.insert(why.clone(), partly);
         }
         let some = some.into_iter().filter(|(_, names): &(_, Vec<String>)| !names.is_empty()).collect();
+        // A letter made of components follows the letters it is made of; the window says so for the open one.
+        for names in left.values_mut() {
+            names.retain(|name| now.glyph(name).and_then(|glyph| glyph.layer(layer)).is_none_or(|layer| parts_of(layer).is_empty()));
+        }
         left.retain(|_, names| !names.is_empty());
         let apart = changed.iter().filter(|(_, before, now)| parted(before, now, layer)).map(|(name, ..)| (*name).clone()).collect();
         Outcome { refused: None, changes: Some(!changed.is_empty()), left: left.into_iter().collect(), some, less, apart }
@@ -665,6 +716,27 @@ impl Outcome {
     }
 }
 
+/// The letters a drawing is made of, when it holds components and no path of its own.
+fn parts_of(layer: &Layer) -> Vec<String> {
+    let mut parts = Vec::new();
+    for shape in layer.shapes.iter() {
+        match shape {
+            Shape::Path(_) => return Vec::new(),
+            Shape::Component(part) => parts.push(part.glyph.to_string()),
+            _ => {}
+        }
+    }
+    parts
+}
+
+/// `A and acute`.
+fn listed_parts(parts: &[String]) -> String {
+    match parts.split_last() {
+        Some((last, before)) if !before.is_empty() => format!("{} and {last}", before.join(", ")),
+        _ => parts.join(""),
+    }
+}
+
 /// Whether the drawing `layer` of a glyph matched another master before and doesn't any more.
 fn parted(before: &Glyph, now: &Glyph, layer: &str) -> bool {
     let masters = |glyph: &'_ Glyph| -> Vec<Layer> { glyph.layers.iter().filter(|layer| layer.id == layer.master).cloned().collect() };
@@ -684,11 +756,15 @@ fn field(ui: &mut Ui, kind: Kind, field: &Field, values: &mut Values, stem: Opti
     let mut measure = false;
     let entered = form::row(ui, name, |ui| match field.what {
         What::Number { least, most, unit, signed, dial: turned, .. } => {
-            let value = kind.number(values, field.key);
+            let (least, most) = kind.limits(field.key, values, stem, (least, most));
+            // A number from before the range was narrowed stops at the limit too, and shows it.
+            let typed = kind.number(values, field.key);
+            let value = typed.clamp(least, most);
             let number = Num::new(field.label, value).enabled(used).between(least, most).cursor(cursor);
             let number = if unit.is_empty() { number.icon(ACROSS) } else { number.unit(unit).by_unit() };
             let number = if signed { number.signed() } else { number };
             let entered = number.live(ui, size::FIELD).map(|value| json!(value.clamp(least, most)));
+            let entered = entered.or_else(|| (value != typed).then(|| json!(value)));
             match turned {
                 Some(Dial::Turn) => dial(ui, value),
                 Some(Dial::Lean) => dial(ui, 90.0 - value),
@@ -697,8 +773,10 @@ fn field(ui: &mut Ui, kind: Kind, field: &Field, values: &mut Values, stem: Opti
             entered.map(|value| (field.key, value))
         }
         What::Locked { least, most, lock } => {
+            let (least, most) = kind.limits(field.key, values, stem, (least, most));
             let open = values.contains_key(field.key);
-            let number = Num::new(field.label, kind.number(values, field.key)).enabled(used && open).icon(ACROSS).between(least, most);
+            let number =
+                Num::new(field.label, kind.number(values, field.key).clamp(least, most)).enabled(used && open).icon(ACROSS).between(least, most);
             let entered = number.live(ui, size::FIELD).map(|value| json!(value.clamp(least, most)));
             let (icon, tip) = if open { ("lock-open", "Use the Same Number") } else { ("lock", "Use Its Own Number") };
             if icon_toggle(ui, icon, tip, !open) {
@@ -768,6 +846,11 @@ impl Part for FilterWindow {
         }
     }
 
+    /// The font is being worked on in another window, which this one opened.
+    fn stands_aside(&self) -> bool {
+        self.away
+    }
+
     fn room(&self) -> Room {
         // As high as its content, and higher when steps are added: the frame grows a window of this kind.
         Room::Size([352.0, size::FILTER_TALL])
@@ -788,6 +871,9 @@ impl Part for FilterWindow {
         if self.settling > 0 {
             self.settling -= 1;
             ui.ctx().request_repaint();
+        }
+        if self.away && ui.ui_contains_pointer() && ui.input(|input| input.pointer.any_pressed()) {
+            self.away = false;
         }
         self.list(ui);
         if self.listed_rows(ui, cx) {
@@ -819,13 +905,38 @@ impl Part for FilterWindow {
         // A stem that is missing shows at its field.
         let mut said = if lacking { Vec::new() } else { outcome.outcome.sentences() };
         let refused = outcome.outcome.refused.is_some();
+        let unchanged = outcome.outcome.changes == Some(false);
         drop(outcome);
+        let font = cx.font().filter(|_| unchanged && !about.background);
+        let parts = |name: &String| {
+            let layer = font.and_then(|font| font.glyph(name)).and_then(|glyph| glyph.layer(&about.layer));
+            layer.map(parts_of).unwrap_or_default()
+        };
+        // The open letter is made of others: they are named, and the first can be opened.
+        let mut base = None;
+        if let [letter] = &*about.letters {
+            let parts = parts(letter);
+            if let Some(first) = parts.first() {
+                base = Some((format!("{letter} follows {}.", listed_parts(&parts)), first.clone(), about.master.clone()));
+            }
+        } else if font.is_some() && said.is_empty() && about.letters.iter().take(FOLLOWING).all(|name| !parts(name).is_empty()) {
+            said.push("These letters follow the letters they are made of.".to_owned());
+        }
         let first_takes_part = self.steps.first().is_some_and(|step| step.kind.takes() != Takes::Whole);
         if self.steps.len() > 1 && !about.selection.is_empty() && first_takes_part {
             said.push("The steps after the first change the whole letter.".to_owned());
         }
         let said = said.join(" ");
         let sign = Some(said.as_str()).filter(|said| !said.is_empty());
+        // With a selection, a filter that can't keep to it says what it changes.
+        let step = self.steps.get(at);
+        if !about.selection.is_empty() && step.is_some_and(|step| step.kind == Kind::ChangeWeight) {
+            form::row(ui, "", |ui| headline_quiet(ui, "Whole letter"));
+        }
+        let kept_alike = |step: &Step| step.kind == Kind::RoundCorners && step.kind.flag(&step.values, COMPATIBLE);
+        if !self.all && about.masters.len() > 1 && step.is_some_and(|step| kept_alike(step) && step.kind.number(&step.values, "radius") > 0.0) {
+            form::row(ui, "", |ui| glyphcraft_widgets::blocks::warning(ui, "The other masters won't match."));
+        }
         let mut all = self.all;
         if about.masters.len() > 1 {
             form::row(ui, "Masters", |ui| {
@@ -836,12 +947,21 @@ impl Part for FilterWindow {
         } else if let Some(what) = sign {
             form::row(ui, "", |ui| glyphcraft_widgets::blocks::warning(ui, what));
         }
+        if let Some((follows, name, master)) = base {
+            form::row(ui, "", |ui| glyphcraft_widgets::blocks::warning(ui, &follows));
+            if form::row(ui, "", |ui| button(ui, &format!("Open {name}"))) {
+                cx.close("23.1.1");
+                open_letters(cx, vec![name], master);
+                return;
+            }
+        }
         // A font without a list of stems can't have them measured: they are added on its page.
         let slanting = self.steps.iter().any(|step| step.kind == Kind::Slanter);
         let stems = refused && slanting && cx.font().is_some_and(|font| font.stems.is_empty());
         if stems && form::row(ui, "", |ui| button(ui, "Stem Widths…")) {
-            cx.close("23.1.1");
-            cx.open("22.1");
+            let master = about.master.clone();
+            self.step_aside(cx);
+            show_master(ui, cx, &master);
             return;
         }
         self.all = all;

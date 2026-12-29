@@ -88,6 +88,7 @@ pub(crate) fn paint(painter: &Painter, open: &Open<'_>, selection: &Selection) {
             let band = Rect::from_two_pos(pos2(*sides.start(), open.at(0.0, zone.pos).y), pos2(*sides.end(), open.at(0.0, zone.pos + zone.size).y));
             painter.rect_filled(band, 0.0, look.drawn.zone);
         }
+        let mut written: Vec<Rect> = Vec::new();
         for metric in &heights {
             let y = open.at(0.0, metric.y).y;
             painter.hline(sides.clone(), y, Stroke::new(1.0, look.drawn.height));
@@ -97,7 +98,14 @@ pub(crate) fn paint(painter: &Painter, open: &Open<'_>, selection: &Selection) {
                 // That of the highest one stands below its line: above it is the place of the bar that says what doesn't match.
                 let highest = heights.iter().all(|other| other.y <= metric.y);
                 let (at, side) = if highest { (y + 1.0, Align2::LEFT_TOP) } else { (y - 1.0, Align2::LEFT_BOTTOM) };
-                painter.text(pos2(*sides.start() + gap::XS, at), side, words, FontId::proportional(size::SMALL), look.quiet);
+                let galley = painter.layout_no_wrap(words, FontId::proportional(size::SMALL), look.quiet);
+                let mut place = side.anchor_size(pos2(*sides.start() + gap::XS, at), galley.size());
+                // Where two lines are close, the number moves along its line, past the one that stands there.
+                while let Some(other) = written.iter().find(|other| other.intersects(place)) {
+                    place = place.translate(vec2(other.right() + gap::XS - place.left(), 0.0));
+                }
+                written.push(place);
+                painter.galley(place.min, galley, look.quiet);
             }
         }
     }

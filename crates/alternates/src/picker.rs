@@ -1,5 +1,6 @@
 //! Choosing glyphs for a column: groups that new glyphs join at the left, single glyphs at the right.
 
+use glyphcraft_glyphquery::closeness;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
@@ -152,7 +153,8 @@ impl Picker {
         let about = format!("{target:?} {rtl}");
         let fresh_groups = read.get(ui, cx, &about, move |session| groups(session, target, rtl));
         let buttons = vec![Button::cancel(), Button::action("Add").ready(!self.ticked.is_empty() || !self.chosen.is_empty())];
-        let dialog = Dialog { key: "contextual-glyphs", title: self.title.clone(), question: false, room: Room::Size([760.0, 580.0]), buttons };
+        let dialog =
+            Dialog { key: "contextual-glyphs", title: self.title.clone(), question: false, aside: false, room: Room::Size([760.0, 580.0]), buttons };
         let empty = Rc::new(Ok(Vec::new()));
         let found = fresh_groups.or_else(|| read.last(cx)).unwrap_or(empty);
         let all: &[GroupRow] = found.as_ref().as_ref().map_or(&[], Vec::as_slice);
@@ -315,7 +317,20 @@ pub(crate) fn found<'a>(font: &'a Font, typed: &str) -> Vec<&'a str> {
             || letter.is_some_and(|c| character(font, name) == Some(c))
             || code.is_some_and(|code| unicodes.contains(&code))
     };
-    font.glyphs.iter().filter(|g| g.export && fits(&g.name, &g.unicodes)).map(|g| &*g.name).collect()
+    let mut found: Vec<(u8, &str)> = font
+        .glyphs
+        .iter()
+        .filter(|g| g.export && fits(&g.name, &g.unicodes))
+        // The glyph of the character or code typed is as exact as the name.
+        .map(|g| {
+            let coded = letter.is_some_and(|c| g.unicodes.contains(&u32::from(c))) || code.is_some_and(|code| g.unicodes.contains(&code));
+            (if coded { 0 } else { closeness(&g.name, typed) }, &*g.name)
+        })
+        .collect();
+    if !typed.is_empty() {
+        found.sort_by_key(|(near, _)| *near);
+    }
+    found.into_iter().map(|(_, name)| name).collect()
 }
 
 /// Glyphs as cells that scroll, only the rows in view drawn. Gives the place of the one clicked and where its first
