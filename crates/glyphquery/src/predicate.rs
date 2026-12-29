@@ -177,7 +177,23 @@ pub(crate) fn limited_regex(source: &str, compiled: &str, case_insensitive: bool
         .dfa_size_limit(REGEX_SIZE_LIMIT)
         .nest_limit(MAX_REGEX_NESTING)
         .build()
-        .map_err(|e| QueryError(format!("the regular expression `{}` cannot be used: {e}", short(source))))
+        .map_err(|e| QueryError(mistake(source, &e.to_string())))
+}
+
+/// What is wrong with a regular expression in one sentence, from the `regex` crate's report, which draws the place over
+/// several lines and ends with the reason.
+fn mistake(source: &str, report: &str) -> String {
+    let reason = report.lines().rev().find_map(|line| line.strip_prefix("error: ")).unwrap_or_default();
+    let plain = match reason {
+        "unclosed group" => "the bracket ( isn't closed",
+        "unclosed character class" => "the bracket [ isn't closed",
+        "unclosed counted repetition" => "the bracket { isn't closed",
+        "unopened group" => "there is a ) without its (",
+        "repetition operator missing expression" => "there is nothing before *, + or ? to repeat",
+        "incomplete escape sequence, reached end of pattern prematurely" => "there is nothing after the \\ at the end",
+        _ => return format!("the regular expression `{}` cannot be used: it is too large or has a mistake", short(source)),
+    };
+    plain.to_owned()
 }
 
 impl Pattern {

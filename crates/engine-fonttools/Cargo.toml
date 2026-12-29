@@ -11,6 +11,7 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+glyphcraft-glyphdata.workspace = true
 glyphcraft-engine-base.workspace = true
 glyphcraft-compile.workspace = true
 glyphcraft-container.workspace = true

@@ -9,7 +9,7 @@
 
 use std::collections::HashSet;
 
-use crate::names::{code_point_name, parse_code_point_name, validate};
+use crate::names::{code_point_name, parse_code_point_name, typed_code_point, validate};
 use crate::{Error, GlyphData};
 
 /// Longest Add Glyphs text, in bytes.
@@ -70,16 +70,17 @@ fn item(word: &str) -> Item<'_> {
     if let (Some(c), None) = (chars.next(), chars.next()) {
         return Item::Character(c);
     }
+    // Before the recipes: `U+1E55` has a plus of its own.
+    if let Some(code) = typed_code_point(word) {
+        return Item::CodePointName(word, code);
+    }
     if word.contains(['+', '=']) {
         return Item::Recipe(word);
     }
     if let Some((first, last)) = word.split_once(':') {
         return Item::Range(first, last);
     }
-    match parse_code_point_name(word) {
-        Some(cp) => Item::CodePointName(word, cp),
-        None => Item::Name(word),
-    }
+    Item::Name(word)
 }
 
 /// A glyph the text asks for.
@@ -129,8 +130,9 @@ pub fn resolve(data: &GlyphData, items: &[Item<'_>], keep_names: bool) -> Result
         match item {
             Item::Character(c) => push(&mut out, for_code_point(data, u32::from(*c), keep_names, true))?,
             Item::CodePointName(text, cp) => {
-                let w =
-                    if keep_names { Wanted { name: (*text).to_string(), code_points: vec![*cp] } } else { for_code_point(data, *cp, false, false) };
+                // A name stays as typed; any other spelling of the code gives the name of the code.
+                let typed = || if parse_code_point_name(text).is_some() { (*text).to_string() } else { code_point_name(*cp) };
+                let w = if keep_names { Wanted { name: typed(), code_points: vec![*cp] } } else { for_code_point(data, *cp, false, false) };
                 push(&mut out, w)?;
             }
             Item::Name(text) => match for_name(data, text, keep_names) {
@@ -200,7 +202,7 @@ fn endpoint(data: &GlyphData, text: &str) -> Result<u32, String> {
         (Some(c), None) => return Ok(u32::from(c)),
         _ => {}
     }
-    if let Some(cp) = parse_code_point_name(text) {
+    if let Some(cp) = typed_code_point(text) {
         return Ok(cp);
     }
     if text.len() > MAX_ITEM_NAME_BYTES {
