@@ -11,6 +11,8 @@
 //! | `Lowercase` | letters whose subcategory is `Lowercase` |
 //! | `AllLetters` | every letter |
 //! | `All` | every exporting glyph but `.notdef` and `.null` |
+//! | `WordLetters` | what a word is made of: every letter and the figures, without raised ones and fractions |
+//! | `InsideWord` | the same with the signs that stand between two letters of a word: the apostrophe and the middle dot |
 //! | `ArabicLetters` | the letters of the Arabic script, with their joining forms, other forms and ligatures |
 //! | `DevaFullforms` | Devanagari consonants, nukta forms and conjuncts with their inherent vowel |
 //! | `DevaHalfforms` | the half forms of them |
@@ -19,6 +21,8 @@
 //! | `CombiningMarks` | marks set over, under or through a letter: not the spacing accents |
 //! | `CombiningTopAccents` | those of them above a letter ([`is_top_accent`]) |
 //! | `CombiningNonTopAccents` | the rest of them |
+//!
+//! `WordLetters` and `InsideWord` are ours: rules for the start and end of a word name them ([`crate::rules::words`]).
 //!
 //! All are optional: Update refreshes them when the font has them and never adds them. The
 //! handbook names only `All` as optional; the corpus has capitals and lowercase letters without
@@ -33,6 +37,7 @@ use super::indic::{full_form, parse};
 use super::indic_positional::is_base;
 use super::{AutoContext, AutoEntry, AutoGlyph, Generator, MAX_GENERATED_BYTES};
 use crate::FeatureError;
+use crate::rules::words::{INSIDE, LETTERS};
 use crate::source_map::EntryKind;
 
 struct Class {
@@ -43,6 +48,8 @@ struct Class {
 static UPPERCASE: Class = Class { names: &["Uppercase"], member: |_, g| in_uppercase(g) };
 static LOWERCASE: Class = Class { names: &["Lowercase"], member: |_, g| is_letter(g) && sub_is(g, "Lowercase") };
 static ALL_LETTERS: Class = Class { names: &["AllLetters"], member: |_, g| is_letter(g) };
+static WORD_LETTERS: Class = Class { names: &[LETTERS], member: |_, g| in_word(g) };
+static INSIDE_WORD: Class = Class { names: &[INSIDE], member: |cx, g| in_word(g) || joins_letters(cx, g) };
 static ALL: Class = Class { names: &["All"], member: |_, g| !matches!(g.name.as_str(), ".notdef" | ".null") };
 static ARABIC: Class = Class { names: &["ArabicLetters"], member: |_, g| is_letter(g) && g.script.as_deref() == Some("arabic") };
 static DEVA_FULL: Class = Class { names: &["DevaFullforms"], member: |_, g| is_full_form(g) };
@@ -57,7 +64,7 @@ static TOP_ACCENTS: Class = Class { names: &["CombiningTopAccents"], member: |cx
 static OTHER_ACCENTS: Class = Class { names: &["CombiningNonTopAccents"], member: |cx, g| is_combining(g) && !is_top_accent(cx, g) };
 
 /// In the order they are offered.
-static CLASSES: [&Class; 15] = [
+static CLASSES: [&Class; 17] = [
     &ALL,
     &ALL_LETTERS,
     &UPPERCASE,
@@ -73,6 +80,8 @@ static CLASSES: [&Class; 15] = [
     &MARKS,
     &TOP_ACCENTS,
     &OTHER_ACCENTS,
+    &WORD_LETTERS,
+    &INSIDE_WORD,
 ];
 
 /// This module's generators.
@@ -92,6 +101,23 @@ pub(super) fn in_uppercase(g: &AutoGlyph) -> bool {
 
 fn is_letter(g: &AutoGlyph) -> bool {
     g.category.as_deref() == Some("Letter")
+}
+
+/// Whether `g` is a letter or a figure of a word. The raised figures and fractions have another subcategory.
+fn in_word(g: &AutoGlyph) -> bool {
+    is_letter(g) || g.category.as_deref() == Some("Number") && sub_is(g, "Decimal Digit") && !g.codepoints.iter().any(is_raised)
+}
+
+/// A superscript or subscript: the glyph database counts those it has no entry for as plain figures.
+fn is_raised(cp: &u32) -> bool {
+    matches!(cp, 0xB2 | 0xB3 | 0xB9 | 0x2070..=0x209F)
+}
+
+/// Whether `g` is an apostrophe or a middle dot, or another form of one (`quoteright.case`).
+fn joins_letters(cx: &AutoContext, g: &AutoGlyph) -> bool {
+    let is = |g: &AutoGlyph| g.codepoints.iter().any(|c| matches!(c, 0x27 | 0xB7 | 0x2019));
+    let stem = g.name.split('.').next().unwrap_or_default();
+    is(g) || g.codepoints.is_empty() && !stem.is_empty() && cx.glyph(stem).is_some_and(is)
 }
 
 fn sub_is(g: &AutoGlyph, sub: &str) -> bool {

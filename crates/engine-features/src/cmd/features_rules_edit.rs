@@ -315,6 +315,7 @@ fn add_rule(s: &mut Session, raw: &Value) -> Result<Value> {
         results: letters(&p, "results", font)?.unwrap_or_default(),
         choice: p.bool_or("choice", false)?,
         exception: p.bool_or("exception", false)?,
+        ..Parts::default()
     };
     if !parts.exception && p.get("results").is_none() {
         return Err(p.bad("`results` is required: what the glyphs become ([] takes them away)"));
@@ -386,6 +387,7 @@ fn set_rule(s: &mut Session, raw: &Value) -> Result<Value> {
             Some(_) => Some(p.bool_or("choice", false)?),
             None => None,
         },
+        ..Change::default()
     };
     if change == Change::default() {
         return Err(p.bad("nothing to change: give `before`, `input`, `after`, `results` or `choice`"));
