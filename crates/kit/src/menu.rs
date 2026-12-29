@@ -18,7 +18,10 @@ use crate::look::{Look, gap, size};
 
 /// The menu at a right click on `on`. `salt` tells the menus of the rows of a list apart.
 pub fn context_menu(ui: &mut Ui, on: &Response, name: &str, mut rows: impl FnMut(&mut Ui)) {
-    let _ = Menu::context(name.to_owned(), on).id_salt(on.id).show(ui, |ui, _| rows(ui));
+    // In the colors of the window, also over a page that stays light in a dark one.
+    crate::theme::of_window(ui, |ui| {
+        let _ = Menu::context(name.to_owned(), on).id_salt(on.id).show(ui, |ui, _| rows(ui));
+    });
 }
 
 /// An icon button that opens a menu under it; `tip` names it.
