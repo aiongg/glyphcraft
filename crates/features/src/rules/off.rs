@@ -10,7 +10,7 @@
 //! Only whole rules count: each must begin right behind a mark and end before the next live code. What else stands
 //! behind a mark stays a comment.
 //!
-//! Where live code follows the rule on its line, a line break is put behind the rule, and the first mark is
+//! Where live code or another rule that is off follows the rule on its line, a line break is put behind the rule, and the first mark is
 //! [`OFF_JOINED`]: switching the rule on takes the break out again.
 
 use std::borrow::Cow;
@@ -23,7 +23,7 @@ use crate::glyph_refs::{Kind, Tok, text, tokenize};
 pub(super) const OFF_WORD: &str = "# GlyphCraft off";
 /// The mark before each line of a rule that is off.
 pub const OFF: &str = "# GlyphCraft off:";
-/// The first mark of a rule that shared its line with code behind it.
+/// The first mark of a rule that shared its line with a rule or other code behind it.
 pub const OFF_JOINED: &str = "# GlyphCraft off, joined:";
 
 /// The mark a rule that is off begins behind.

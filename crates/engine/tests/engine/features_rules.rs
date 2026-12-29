@@ -589,3 +589,12 @@ fn a_duplicate_stands_right_below_and_live_classes_do_not_change_beside_others()
     let live = |side: &str| read.iter().any(|r| r[side][0]["members"].as_array().is_some_and(|m| m.iter().any(|m| m["live"] == true)));
     assert!(live("before") && live("after"));
 }
+
+#[test]
+fn an_exception_above_a_rule_for_the_edge_of_a_word_is_named() {
+    let mut s = words_font();
+    add(&mut s, json!({"input": ["f"], "after": ["o"], "exception": true}));
+    let reply = add(&mut s, json!({"input": ["f"], "results": ["f.short"], "before": ["<start>"]}));
+    let want = "the exception `ignore sub f' o;` has no effect on the rule that changes `f` at the start or end of a word";
+    assert_eq!(reply["warnings"], json!([want]));
+}

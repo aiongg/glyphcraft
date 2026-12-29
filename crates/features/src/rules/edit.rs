@@ -617,7 +617,8 @@ pub fn switch(code: &str, rule: &Rule, off: bool) -> Result<Edited, String> {
     let old = code.get(whole.clone()).ok_or(GONE)?;
     if off {
         let rest = code.get(whole.end..line_end(code, whole.end)).unwrap_or_default().trim_start();
-        let joined = !rest.is_empty() && !rest.starts_with('#');
+        // Another rule that is off would lose its mark inside the comment.
+        let joined = !rest.is_empty() && (!rest.starts_with('#') || off::mark_len(rest) > 0);
         let new = off::cover(old, joined);
         let from = whole.start.saturating_add(off::mark_len(&new));
         let end = whole.start.saturating_add(new.len());

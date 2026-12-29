@@ -986,7 +986,7 @@ source too, they are comments:
 ```
 
 The app reads such a rule like the others, with its place, its name and its id, and its letters follow
-a rename. Switching it on takes the marks out, and the code is byte for byte what it was. Where other
+a rename. Switching it on takes the marks out, and the code is byte for byte what it was. Where another rule or other
 code stands behind the rule on its line, the first mark is `# GlyphCraft off, joined:`, and a line
 break is put behind the rule, which goes again with the mark. A rule that is off takes no letters, and
 an exception that is off keeps none.
@@ -1036,6 +1036,8 @@ lookup wordEdge1 {
   from every rule below, therefore the lookup of its own. Rules below it see the text as it left it, and
   rules on its two sides are no longer in one lookup: a new one goes behind the rules an exception
   above it is for, and `warnings` names those that a `below` parts from their exception.
+- **Exceptions** of the shared lookup do not hold for such a rule, and `warnings` names them when they
+  keep a letter it changes.
 - An exception can't have it, and it can't stand in a named lookup.
 
 ### Writing (`font.features.addRule`, `setRule`, `duplicateRule`, `moveRule`, `removeRules`, `holdException`)
