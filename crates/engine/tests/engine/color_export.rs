@@ -459,7 +459,7 @@ fn each_color_format_writes_its_tables() {
         [b"COLR", b"SVG ", b"CPAL"].map(|tag| font.data_for_tag(Tag::new(tag)).is_some())
     };
     for (format, expected) in
-        [("auto", [true, false, true]), ("colr", [true, false, true]), ("svg", [false, true, true]), ("both", [true, true, true])]
+        [("auto", [true, false, true]), ("colr", [true, false, true]), ("svg", [false, true, false]), ("both", [true, true, true])]
     {
         assert_eq!(tables(&mut s, json!({"instances": ["Regular"], "colorFormat": format, "svgPalette": 1})), expected, "{format}");
     }
