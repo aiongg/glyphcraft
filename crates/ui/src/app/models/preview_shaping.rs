@@ -270,7 +270,7 @@ impl<'a> LineColors<'a> {
         let art = self
             .font
             .glyph(name)
-            .filter(|g| has_color(g, &self.mode))
+            .filter(|g| has_color(&self.font, g, &self.mode))
             .and_then(|glyph| {
                 let layer = exact.and_then(|id| glyph.layers.iter().find(|l| l.id == id));
                 content(&self.font, glyph, &self.mode, layer, &mut src)

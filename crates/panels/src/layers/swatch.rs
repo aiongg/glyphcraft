@@ -2,7 +2,7 @@
 
 use egui::{Color32, Rect, Stroke, StrokeKind, vec2};
 use glyphcraft_kit::engine::cmd::layers_rows::ColorEntry;
-use glyphcraft_kit::engine::color::paint::takes_paint;
+use glyphcraft_kit::engine::color::paint::colr_glyph_target;
 use glyphcraft_kit::engine::color::palette;
 use glyphcraft_kit::engine::model::{Color, Layer, Shape};
 use glyphcraft_kit::{Cx, Look, Ui};
@@ -68,7 +68,7 @@ pub(super) fn of(cx: &Cx<'_>, here: &Here<'_>, line: &Line<'_>, ink: Color32) ->
 fn of_shape(cx: &Cx<'_>, here: &Here<'_>, layer: &Layer, shape: &Shape, ink: Color32) -> Vec<Swatch> {
     let attrs = match shape {
         Shape::Path(path) => &path.info.attrs,
-        Shape::Component(own) if takes_paint(here.font, &layer.master, shape) => &own.info.attrs,
+        Shape::Component(own) if !colr_glyph_target(here.font, own, &layer.master) => &own.info.attrs,
         _ => return Vec::new(),
     };
     let palettes = palette::read(here.font, Some(&layer.master)).unwrap_or_default();

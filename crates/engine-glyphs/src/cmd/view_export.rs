@@ -223,7 +223,7 @@ fn export_window(s: &mut Session, v: &Value) -> Result<Value> {
                 })
             } else {
                 let (source, mode) = (cells.0, &cells.1);
-                source.glyph(d.name).filter(|g| has_color(g, mode)).and_then(|g| content(source, g, mode, None, &mut src))
+                source.glyph(d.name).filter(|g| has_color(source, g, mode)).and_then(|g| content(source, g, mode, None, &mut src))
             };
             if let Some(found) = found.filter(|c| !c.is_empty()) {
                 if held.take(&found) {

@@ -95,7 +95,7 @@ pub fn text_colors(session: &glyphcraft_engine::Session, view: &ViewState, files
             break;
         }
         let art = found.entry((name, own)).or_insert_with(|| {
-            let glyph = font.glyph(name).filter(|g| has_color(g, &mode))?;
+            let glyph = font.glyph(name).filter(|g| has_color(font, g, &mode))?;
             let layer = own.and_then(|id| glyph.layers.iter().find(|l| l.id == id));
             content(font, glyph, &mode, layer, &mut src).filter(|c| !c.is_empty()).map(|c| Arc::new(ColorArt::new(c)))
         });
