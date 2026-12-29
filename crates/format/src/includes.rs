@@ -66,7 +66,15 @@ fn statement(mut rest: &[u8]) -> Result<Option<String>, Unended> {
         rest = match rest {
             [b' ' | 0x09..=0x0D, more @ ..] | [b'\\', b'n' | b'r' | b't' | b'f', more @ ..] => more,
             [b'\\', b'u', b'0', b'0', b'0', b'b' | b'B' | b'c' | b'C', more @ ..] => more,
-            [b'#', more @ ..] => more.get(more.iter().position(|&b| b == b'\n' || b == b'\\').ok_or(Unended)?..).ok_or(Unended)?,
+            [b'#', more @ ..] => {
+                // It ends at a line end, or at one that JSON has escaped.
+                let ends = |at: usize| match more.get(at..) {
+                    Some([b'\n' | b'\r', ..]) => true,
+                    Some([b'\\', next, ..]) => matches!(next, b'n' | b'r'),
+                    _ => false,
+                };
+                more.get((0..more.len()).find(|&at| ends(at)).ok_or(Unended)?..).ok_or(Unended)?
+            }
             [b'(', more @ ..] => {
                 let inside = more.get(..more.iter().position(|&b| b == b')').ok_or(Unended)?).ok_or(Unended)?;
                 let path = std::str::from_utf8(inside).ok().map(str::trim);
