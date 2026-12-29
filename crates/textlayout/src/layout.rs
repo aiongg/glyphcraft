@@ -1,8 +1,8 @@
 //! Placing the items of a text: advances, kerning, lines and wrapping, the writing direction,
 //! and hit testing.
 
-use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -80,6 +80,8 @@ pub struct Options<'a> {
     /// Items shown in another master than the text's: the index of the item → master id. It counts for whatever glyph the
     /// features make of the item, and before [`Options::layers`] and the item's own layer.
     pub masters: Option<&'a BTreeMap<usize, String>>,
+    /// With `shaping`: the items the features don't join to the one before them.
+    pub apart: Option<&'a BTreeSet<usize>>,
     /// Horizontal text only: order runs of the other direction by the Unicode Bidirectional
     /// Algorithm ([`crate::bidi`]), so a left-to-right word in right-to-left text keeps its
     /// letters in order. Off, every item follows `direction`.
@@ -117,6 +119,7 @@ impl Default for Options<'_> {
             index: None,
             layers: None,
             masters: None,
+            apart: None,
             bidi: false,
             embeddings: &[],
             shaping: None,
@@ -665,7 +668,7 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
     let mut shaping_error = None;
     if let Some(shaping) = options.shaping.as_ref() {
         let kerned = options.kerning.shows_kerning();
-        let shaped = shape_items(font, text, direction, levels.as_deref(), shaping, kerned);
+        let shaped = shape_items(font, text, (direction, levels.as_deref()), options.apart, shaping, kerned);
         // As the pairs of the table: two neighbours in one master kern in that, any others in the text's.
         let mut in_own: BTreeMap<&str, Arc<_>> = BTreeMap::new();
         if let (Some(masters), Some(shapers), true) = (options.masters, options.shapers, kerned) {
@@ -673,7 +676,8 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
                 if !in_own.contains_key(id)
                     && let Some(shaper) = shapers(id).filter(|own| !std::ptr::eq(*own, shaping.shaper))
                 {
-                    in_own.insert(id, shape_items(font, text, direction, levels.as_deref(), &Shaping { shaper, ..*shaping }, kerned));
+                    in_own
+                        .insert(id, shape_items(font, text, (direction, levels.as_deref()), options.apart, &Shaping { shaper, ..*shaping }, kerned));
                 }
             }
         }

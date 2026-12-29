@@ -56,11 +56,25 @@ struct KeptLine {
     placeholders: BTreeSet<usize>,
     /// Masters of single letters.
     own: BTreeMap<usize, String>,
+    /// The pair a list put into a line of its own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    shows: Option<Vec<String>>,
+    /// Letters the features don't join to the one before.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    apart: BTreeSet<usize>,
 }
 
 impl Default for KeptLine {
     fn default() -> KeptLine {
-        KeptLine { letters: Vec::new(), master: None, size: LINE_SIZE, placeholders: BTreeSet::new(), own: BTreeMap::new() }
+        KeptLine {
+            letters: Vec::new(),
+            master: None,
+            size: LINE_SIZE,
+            placeholders: BTreeSet::new(),
+            own: BTreeMap::new(),
+            shows: None,
+            apart: BTreeSet::new(),
+        }
     }
 }
 
@@ -83,6 +97,8 @@ impl KeptDesk {
                     size: line.size,
                     placeholders: line.placeholders.clone(),
                     own: line.own.clone(),
+                    shows: line.shows.clone(),
+                    apart: line.apart.clone(),
                 })
                 .collect(),
             caret: (tab.caret.line, tab.caret.at),
@@ -125,7 +141,15 @@ impl KeptTab {
         let lines = self.lines.into_iter().take(MAX_LINES).map(|mut line| {
             line.letters.truncate(MAX_LETTERS);
             let size = if SIZES.contains(&line.size) { line.size } else { LINE_SIZE };
-            Line { letters: line.letters, master: line.master, size, placeholders: line.placeholders, own: line.own }
+            Line {
+                letters: line.letters,
+                master: line.master,
+                size,
+                placeholders: line.placeholders,
+                own: line.own,
+                shows: line.shows,
+                apart: line.apart,
+            }
         });
         let mut tab = Tab::new(id, Vec::new());
         tab.lines = lines.collect();
