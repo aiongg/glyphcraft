@@ -72,20 +72,23 @@ impl Part for Scope {
         if guides.iter().any(|guide| guide.locked) {
             form::warn(ui, "The guide is locked");
         }
-        self.rules.show(ui, gap::S + GuidedLetters::LEAST + COUNT);
-        let wrong = self.found.find(ui, cx, &self.rules);
-        ui.spacing_mut().item_spacing.y = 0.0;
-        ui.add_space(gap::S);
-        let height = form::room_for_above(ui, COUNT, GuidedLetters::HEIGHT).max(GuidedLetters::LEAST);
-        let signs = if wrong.is_some() { &[][..] } else { &self.found.signs };
-        GuidedLetters::new(signs, &guides).show(ui, height, Drawn::of(cx));
-        ui.add_space(gap::XS);
-        match (wrong, self.found.number) {
-            (Some(problem), _) => form::refusal(ui, &problem),
-            (None, Some(1)) => headline_quiet(ui, "1 glyph"),
-            (None, Some(number)) => headline_quiet(ui, &format!("{} glyphs", grouped(number))),
-            (None, None) => headline_quiet(ui, ""),
-        }
+        // In a scope: the window measures the dialog with the spacing its place has afterwards.
+        ui.scope(|ui| {
+            self.rules.show(ui, gap::S + GuidedLetters::LEAST + COUNT);
+            let wrong = self.found.find(ui, cx, &self.rules);
+            ui.spacing_mut().item_spacing.y = 0.0;
+            ui.add_space(gap::S);
+            let height = form::room_for_above(ui, COUNT, GuidedLetters::HEIGHT).max(GuidedLetters::LEAST);
+            let signs = if wrong.is_some() { &[][..] } else { &self.found.signs };
+            GuidedLetters::new(signs, &guides).show(ui, height, Drawn::of(cx));
+            ui.add_space(gap::XS);
+            match (wrong, self.found.number) {
+                (Some(problem), _) => form::refusal(ui, &problem),
+                (None, Some(1)) => headline_quiet(ui, "1 glyph"),
+                (None, Some(number)) => headline_quiet(ui, &format!("{} glyphs", grouped(number))),
+                (None, None) => headline_quiet(ui, ""),
+            }
+        });
     }
 
     fn ready(&self, button: &str, cx: &Cx<'_>) -> bool {

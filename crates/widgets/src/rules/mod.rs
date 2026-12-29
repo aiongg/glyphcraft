@@ -44,8 +44,8 @@ const MOST: usize = 1000;
 const ASKS_MATCHING: f32 = 150.0;
 const COMPARES_MATCHING: f32 = 104.0;
 /// The same in a narrow dialog.
-const ASKS_FITTED: f32 = 120.0;
-const COMPARES_FITTED: f32 = 84.0;
+const ASKS_FITTED: f32 = 112.0;
+const COMPARES_FITTED: f32 = 104.0;
 
 const JOINS: [GroupKind; 3] = [GroupKind::All, GroupKind::Any, GroupKind::None];
 /// The cases as the engine names them.
