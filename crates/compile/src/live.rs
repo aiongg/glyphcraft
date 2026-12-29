@@ -430,6 +430,15 @@ pub fn feature_code(font: &Font) -> impl Iterator<Item = &str> {
     }))
 }
 
+/// Whether the feature code can give other values in one master than in another: a value for places on the axes, one read
+/// from the drawings, or a master with code of its own.
+pub fn code_differs_by_master(font: &Font) -> bool {
+    let by_place =
+        |code: &str| code.split('(').skip(1).filter_map(|rest| rest.split(')').next()).any(|value| value.contains('=') && value.contains(':'));
+    feature_code(font).any(|code| code.contains('$') || by_place(code))
+        || font.masters.iter().any(|master| matches!(master_code(font, master), MasterCode::Own(_)))
+}
+
 /// Whether the code or a file it includes holds one of `words` outside comments and the names of included files.
 fn code_has(font: &Font, included: &Included, words: &[&str]) -> bool {
     let written = |line: &str| {

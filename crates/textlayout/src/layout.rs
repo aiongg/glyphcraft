@@ -15,7 +15,7 @@ use crate::bidi::{self, Embedding};
 use crate::cursive::{self, Ends, Meeting};
 use crate::linebreak::{self, Break};
 use crate::measure::{self, Measure};
-use crate::shape::{On, Shaping, shape_items};
+use crate::shape::{Kern, On, PreviewShaper, Shaping, shape_items};
 use crate::text::{Item, Text};
 
 /// The master parameter that sets the distance between lines.
@@ -89,6 +89,9 @@ pub struct Options<'a> {
     /// Edit View: the substitutions of the compiled preview font, applied before the items are
     /// placed ([`crate::shape`]). With `bidi`, each run is shaped in its own direction.
     pub shaping: Option<Shaping<'a>>,
+    /// With `shaping` and `masters`: the shaper of a master, whose kerning in the font's code counts between two items that are
+    /// both shown in it. `None` takes that of `shaping` everywhere.
+    pub shapers: Option<&'a dyn Fn(&str) -> Option<&'a PreviewShaper>>,
     /// Edit View: attach each glyph's `entry` anchor to the `exit` anchor of the glyph before it in
     /// the same run, as the exported font does ([`crate::cursive`]). Not in vertical text.
     pub cursive: bool,
@@ -117,6 +120,7 @@ impl Default for Options<'_> {
             bidi: false,
             embeddings: &[],
             shaping: None,
+            shapers: None,
             cursive: false,
             break_opportunities: false,
             measure: None,
@@ -365,6 +369,8 @@ struct ExtraGlyph {
     width: f64,
     top: f64,
     moved: (f64, f64),
+    /// The part of `advance` and `moved` that attached letters keep.
+    kern: Kern,
     room: bool,
     on: Option<On>,
 }
@@ -384,6 +390,8 @@ struct Metrics {
     /// What features added to the advances, and moved the first glyph by.
     spacing: f64,
     moved: (f64, f64),
+    /// The part of the first glyph's advance and of `moved` that attached letters keep: kerning after cursive attachment.
+    kern: Kern,
     /// Of a shaped first glyph: whether it takes room, and the glyph the compiled font puts it on.
     room: bool,
     on: Option<On>,
@@ -419,6 +427,10 @@ impl Metrics {
     /// What features moved the last glyph by.
     fn last_moved(&self) -> (f64, f64) {
         self.last().map_or(self.moved, |e| e.moved)
+    }
+
+    fn last_kern(&self) -> Kern {
+        self.last().map_or(self.kern, |e| e.kern)
     }
 }
 
@@ -574,6 +586,7 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
             extra: Vec::new(),
             spacing: 0.0,
             moved: (0.0, 0.0),
+            kern: Kern::default(),
             room: false,
             on: None,
             merged: false,
@@ -594,6 +607,7 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
         extra: Vec::new(),
         spacing: 0.0,
         moved: (0.0, 0.0),
+        kern: Kern::default(),
         room: false,
         on: None,
         merged: false,
@@ -631,15 +645,37 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
     // Shaping: an item shows the glyphs the preview font's substitutions give it.
     let mut shaping_error = None;
     if let Some(shaping) = options.shaping.as_ref() {
-        let shaped = shape_items(font, text, direction, levels.as_deref(), shaping);
+        let kerned = options.kerning.shows_kerning();
+        let shaped = shape_items(font, text, direction, levels.as_deref(), shaping, kerned);
+        // As the pairs of the table: two neighbours in one master kern in that, any others in the text's.
+        let mut in_own: BTreeMap<&str, Arc<_>> = BTreeMap::new();
+        if let (Some(masters), Some(shapers), true) = (options.masters, options.shapers, kerned) {
+            for id in masters.values().map(String::as_str) {
+                if !in_own.contains_key(id)
+                    && let Some(shaper) = shapers(id).filter(|own| !std::ptr::eq(*own, shaping.shaper))
+                {
+                    in_own.insert(id, shape_items(font, text, direction, levels.as_deref(), &Shaping { shaper, ..*shaping }, kerned));
+                }
+            }
+        }
+        let own_kern = |at: usize, k: usize, glyph: &str| -> Option<Kern> {
+            let masters = options.masters.filter(|_| !in_own.is_empty())?;
+            let id = masters.get(&at).filter(|id| masters.get(&at.saturating_add(1)) == Some(*id))?;
+            let own = in_own.get(id.as_str())?.0.get(at)?.as_ref()?.get(k)?;
+            (*own.name == *glyph).then_some(own.kern)
+        };
         shaping_error.clone_from(&shaped.1);
         for (at, (m, glyphs)) in items.iter_mut().zip(&shaped.0).enumerate() {
             let Some(glyphs) = glyphs else { continue };
-            let mut found = glyphs.iter().filter_map(|shaped| {
+            let mut found = glyphs.iter().enumerate().filter_map(|(k, shaped)| {
                 let m = metrics_of(shaped.name.clone(), font.glyph(&shaped.name)?, at);
                 // A mark on a letter takes no room.
-                let (advance, spacing) = if shaped.on.is_some() { (0.0, 0.0) } else { (m.advance + shaped.spacing, shaped.spacing) };
-                Some(Metrics { advance, spacing, moved: shaped.moved, room: shaped.room, on: shaped.on, ..m })
+                let kern = own_kern(at, k, &shaped.name).unwrap_or(shaped.kern);
+                let added = shaped.spacing + kern.spacing;
+                let (advance, spacing) = if shaped.on.is_some() { (0.0, 0.0) } else { (m.advance + added, added) };
+                let moved = (shaped.moved.0 + kern.moved.0, shaped.moved.1 + kern.moved.1);
+                let kern = if kern.after_joining { kern } else { Kern::default() };
+                Some(Metrics { advance, spacing, moved, kern, room: shaped.room, on: shaped.on, ..m })
             });
             let Some(mut first) = found.next() else {
                 *m = Metrics { merged: true, ..blank(false, 0.0, false) };
@@ -658,8 +694,8 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
                     }
                 }
                 if let Some(name) = more.glyph {
-                    let (room, on) = (more.room, more.on);
-                    first.extra.push(ExtraGlyph { name, advance: more.advance, width: more.width, top: more.top, moved: more.moved, room, on });
+                    let Metrics { advance, width, top, moved, kern, room, on, .. } = more;
+                    first.extra.push(ExtraGlyph { name, advance, width, top, moved, kern, room, on });
                 }
             }
             *m = first;
@@ -797,9 +833,12 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
         let (Some(first), Some(second)) = (items.get(p), items.get(i)) else { return 0.0 };
         // What lies between the two: marks, and the merged parts of a ligature.
         let between: f64 = (p + 1..i).map(|k| items.get(k).map_or(0.0, |m| m.advance) + used.get(k).map_or(0.0, |u| u.0)).sum();
-        let (exit, entry) = (met.exit.0 + first.last_moved().0, met.entry.0 + second.moved.0);
+        // Where the two would meet without the kerning that comes after.
+        let (before, after) = (first.last_kern(), second.kern);
+        let (exit, entry) = (met.exit.0 + first.last_moved().0 - before.moved.0, met.entry.0 + second.moved.0 - after.moved.0);
+        let (first, second) = (first.last_advance() - before.spacing, second.first_advance() - after.spacing);
         let ltr = bidi::direction_at(direction, levels.and_then(|l| l.get(i).copied())) == Direction::Ltr;
-        finite_or_zero(if ltr { exit - entry - first.last_advance() - between } else { entry - exit - second.first_advance() - between })
+        finite_or_zero(if ltr { exit - entry - first - between } else { entry - exit - second - between })
     };
 
     // Lines: greedy. A line breaks after the last space of a line that overflows, else before the
@@ -953,12 +992,9 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
     let rises: Vec<f64> = (0..n)
         .map(|i| {
             let root = cursive::root(&mut stands_on, i);
-            let drawn = |k: usize| heights.get(k).copied().unwrap_or(0.0) - items.get(k).map_or(0.0, |m| m.moved.1);
-            if root == i {
-                0.0
-            } else {
-                finite_or_zero(heights.get(i).copied().unwrap_or(0.0) - items.get(i).map_or(0.0, |m| m.moved.1) - drawn(root))
-            }
+            let moved = |k: usize| items.get(k).map_or(0.0, |m| m.moved.1 - m.kern.moved.1);
+            let drawn = |k: usize| heights.get(k).copied().unwrap_or(0.0) - moved(k);
+            if root == i { 0.0 } else { finite_or_zero(drawn(i) - drawn(root)) }
         })
         .collect();
     let mut placed: Vec<Placed> = items
