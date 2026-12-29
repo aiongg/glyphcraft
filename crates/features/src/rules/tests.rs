@@ -393,6 +393,8 @@ fn a_rule_switched_off_and_on_gives_the_same_code_to_the_byte() {
         // Live code before and behind it on its line.
         ("sub b by c; sub a' b by c; sub c by d;\n", 1),
         ("script latn; sub a' b by c;", 0),
+        // Another rule that is off behind it on its line.
+        ("sub b' a by c; # GlyphCraft off: sub a' b by c;\n", 0),
         ("# GlyphCraft rule: One\nsub a' b by c;\n", 0),
     ];
     for (code, at) in ways {

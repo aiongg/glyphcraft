@@ -251,17 +251,28 @@ fn unheld(s: &Session, next: &Features, entry: EntryRef, at: usize) -> Result<Ve
     let read = rules::read_all(next);
     let Some((_, rules)) = read.iter().find(|(e, _)| *e == entry) else { return Ok(Vec::new()) };
     let others = with_sets(font, &data, next, &read, |sets| Exceptions::new(entry, code, rules, sets).unheld(at));
-    // A lookup of its own between an exception and the rules it is for parts them.
-    if rules.rules.get(at).is_some_and(|r| r.edges.any() && !r.is_off()) {
-        return Ok(parted(font, &data, next, &read, entry, code, rules, at));
-    }
-    let text = |i: usize| rules.rules.get(i).map(|r| quoted(code.get(r.span.clone()).unwrap_or_default())).unwrap_or_default();
+    let text = |i: usize| rules.rules.get(i).map(|r| called(code, r)).unwrap_or_default();
     let is_exception = rules.rules.get(at).is_some_and(|r| r.kind == RuleKind::Exception);
     let says = |other: usize| {
         let (exception, rule) = if is_exception { (at, other) } else { (other, at) };
-        format!("the exception `{}` has no effect on `{}`", text(exception), text(rule))
+        format!("the exception {} has no effect on {}", text(exception), text(rule))
     };
-    Ok(others.into_iter().take(MAX_UNHELD).map(says).collect())
+    let mut out: Vec<String> = others.into_iter().take(MAX_UNHELD).map(says).collect();
+    // A lookup of its own between an exception and the rules it is for parts them.
+    if rules.rules.get(at).is_some_and(|r| r.edges.any() && !r.is_off()) {
+        out.extend(parted(font, &data, next, &read, entry, code, rules, at));
+        out.truncate(MAX_UNHELD);
+    }
+    Ok(out)
+}
+
+/// A rule as a message names it: its text, or what it is for when that is a whole lookup.
+fn called(code: &str, rule: &Rule) -> String {
+    if rule.edges.any() {
+        let input = rule.pattern.input.first().and_then(|i| code.get(i.span.clone())).unwrap_or_default();
+        return format!("the rule that changes `{}` at the start or end of a word", quoted(input));
+    }
+    format!("`{}`", quoted(code.get(rule.span.clone()).unwrap_or_default()))
 }
 
 /// The rules below the one at `at` that an exception above it no longer reaches, one sentence each.
@@ -278,7 +289,7 @@ fn parted(
 ) -> Vec<String> {
     let above = rules.rules.iter().enumerate().take(at).filter(|(_, r)| r.kind == RuleKind::Exception && !r.is_off());
     let above: Vec<usize> = above.map(|(n, _)| n).collect();
-    let text = |i: usize| rules.rules.get(i).map(|r| quoted(code.get(r.span.clone()).unwrap_or_default())).unwrap_or_default();
+    let text = |i: usize| rules.rules.get(i).map(|r| called(code, r)).unwrap_or_default();
     with_sets(font, data, next, read, |sets| {
         let mut look = Exceptions::new(entry, code, rules, sets);
         let mut out = Vec::new();
@@ -288,7 +299,7 @@ fn parted(
                     return out;
                 }
                 out.push(format!(
-                    "the exception `{}` has no effect on `{}`, below this rule for the start or end of a word",
+                    "the exception {} has no effect on {}, below this rule for the start or end of a word",
                     text(exception),
                     text(other)
                 ));
