@@ -133,6 +133,7 @@ when = "v1"
 ref = "Glyphs"
 details = [
   "⌘D duplicates what is selected in the letter. The whole glyph: *Glyph › Duplicate*.",
+  "The copy of a path called *mark* is called *mark copy*, then *mark copy 2*. *(ours)*",
   "⌘V puts it at the same place, added to what is there.",
   "Only the master you see. The width stays, the sidebearings follow.",
   "⌥⇧ drag copies within the letter. A part of a path becomes an open path.",

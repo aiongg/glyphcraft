@@ -1215,7 +1215,7 @@ impl<'a> Catalog<'a> {
         let mut counts: Vec<CategoryCount> = Vec::new();
         for s in &self.subjects {
             let p = s.props(&self.env);
-            let Some(cat) = p.category.as_deref().filter(|c| Category::parse(c).is_some()) else { continue };
+            let cat = p.category.as_deref().filter(|c| Category::parse(c).is_some()).unwrap_or(Category::Other.as_str());
             let at = match counts.iter().position(|(c, ..)| *c == cat) {
                 Some(at) => at,
                 None => {
