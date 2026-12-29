@@ -523,6 +523,10 @@ fn held_texts(app: &App, fields: &Fields) -> Vec<HeldText> {
     for window in app.all() {
         let document = window.font.unwrap_or(0);
         held.extend(window.parts.held_texts().into_iter().map(|name| HeldText { document, name }));
+        // What an open dialog holds goes with its font, also where the person has left the field.
+        if window.open.iter().any(|part| list::surface(part).is_some_and(|surface| surface.kind.asks())) {
+            held.push(HeldText { document, name: "an open dialog".to_owned() });
+        }
     }
     held
 }

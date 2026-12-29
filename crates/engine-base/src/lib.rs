@@ -837,8 +837,16 @@ pub struct Session {
     held_texts: Vec<held_texts::HeldText>,
     /// The command that runs is a request of an agent in the open window ([`agent_rules`]).
     for_agent: bool,
-    /// What the fonts that steps of an agent's command opened linked to then, by id.
-    opened_links: Vec<(u64, std::collections::HashSet<PathBuf>)>,
+    /// What the fonts and projects that steps of an agent's command opened linked to then.
+    opened_links: agent_rules::Links,
+    /// What was linked before the agent's command that runs.
+    agent_had: Option<Arc<agent_rules::Links>>,
+    /// The parameters of that command, whose `discard` also covers its steps.
+    request_discard: Value,
+    /// The fonts whose steps to redo a step of it gave up with `discard`.
+    redo_given_up: Vec<u64>,
+    /// A step of it was refused: no later step runs, also where a script goes on.
+    agent_refused: bool,
     /// What happened: commands run, documents opened, saved and closed, hosts' failures ([`events`]).
     events: events::EventLog,
     /// The undo memory budget of each document, in bytes; `None` is [`UNDO_BYTES`].
@@ -1807,6 +1815,9 @@ impl Session {
         if self.depth >= MAX_DEPTH {
             return Err(EngineError::Internal(format!("commands nested more than {MAX_DEPTH} deep at `{id}`")));
         }
+        if self.depth == 0 {
+            self.agent_refused = false;
+        }
         if self.for_agent {
             agent_rules::refuse(self, id, params)?;
         }
@@ -1827,16 +1838,27 @@ impl Session {
             // Each step of an agent's gives up work only with its own `discard`.
             // A batch is judged by its steps.
             let work = (self.for_agent && id != "command.batch").then(|| agent_rules::Work::of(self));
-            let fonts: Option<Vec<u64>> = self.for_agent.then(|| self.docs.iter().map(|doc| doc.id).collect());
+            let open: Option<Vec<u64>> = self.for_agent.then(|| self.docs.iter().map(|doc| doc.id).collect());
+            let projects: Vec<u64> = self.projects().iter().map(|p| p.id).collect();
             let r = self.run_spec(spec, params);
             self.depth -= 1;
-            // What a font the step opened links to: the later steps add nothing to it.
-            if let Some(fonts) = fonts {
-                let opened = self.docs.iter().filter(|doc| !fonts.contains(&doc.id));
-                let opened: Vec<_> = opened.map(|doc| (doc.id, agent_rules::links(doc))).collect();
+            // What a font or project the step opened links to: the later steps add nothing to it.
+            if let Some(open) = open {
+                let new = |owner| match owner {
+                    agent_rules::Owner::Font(id) => !open.contains(&id),
+                    agent_rules::Owner::Project(id) => !projects.contains(&id),
+                };
+                let opened = agent_rules::links(self, new);
                 self.opened_links.extend(opened);
             }
-            let r = r.and_then(|v| work.map_or(Ok(()), |work| work.judge(self, id, params)).map(|()| v));
+            // Judged also after a step that failed, which may have done part of its work.
+            let r = match work.map_or(Ok(()), |work| work.judge_step(self, id, params)) {
+                Ok(()) => r,
+                Err(e) => {
+                    self.agent_refused = true;
+                    r.and(Err(e))
+                }
+            };
             // The next step may read what this one wrote.
             if glyphcraft_format::written::mark() != files {
                 self.wrote_files();
@@ -1851,7 +1873,11 @@ impl Session {
         let marked = marked.map(|m| doc_ref::lasting(&self.docs, id, &m).into_owned());
         // Snapshot for rollback. It copies pointers and labels, no glyph data, but it does walk
         // each document's history, so queries (which change nothing) skip it.
+        self.opened_links.clear();
+        self.redo_given_up.clear();
         let judged = self.for_agent.then(|| agent_rules::Before::of(self));
+        self.agent_had = judged.as_ref().map(agent_rules::Before::had);
+        self.request_discard = if self.for_agent { serde_json::json!({ "discard": params.get("discard") }) } else { Value::Null };
         let snapshot = (spec.journal || judged.is_some()).then(|| {
             let view = (self.view_switches, self.tool_state.clone());
             (self.docs.clone(), self.active, self.untitled, self.settings.clone(), self.projects.clone(), view)
@@ -1866,7 +1892,6 @@ impl Session {
         self.stated.clear();
         self.put_back.clear();
         self.dropped_steps.clear();
-        self.opened_links.clear();
         self.elsewhere = false;
         self.note_target(id, params);
         let files = glyphcraft_format::written::mark();

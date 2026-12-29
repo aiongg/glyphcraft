@@ -191,15 +191,16 @@ undo history, or bring a font back to its file without writing it; accepting ext
 (`file.reviewExternalChanges`); `project.revertInstances` on a project with unsaved changes; and closing or quitting over
 undone steps or over text typed in a field the person has not left.
 
-**Links.** An agent adds no link to a file to a font and changes none, by any command: no linked picture, no include in
-feature code, no Import Font or Import Master source. This holds for links inside the folder too, and for a Save As into
-another folder that would make a link lead somewhere else. The person adds links. An agent can't open, import or copy from
-a font whose links lead outside the folder. Nor does it write a file that includes one outside it (an absolute path there,
-or one that climbs with `..`), unless the file at that place already has that include. Files a refused command already
-wrote stay. A screenshot's `path` ends in `.png`.
+**Links.** An agent adds no link to a file to a font or project and changes none, by any command: no linked picture, no include
+in feature code or in a custom parameter that holds code, no Import Font or Import Master source, whether its row is on or
+off. This holds for links inside the folder too, and for a Save As into another folder that would make a link lead
+somewhere else. The person adds links. An agent can't open, import or copy from a font whose links lead outside the
+folder. Nor does it write a file that includes one outside it (an absolute path there, or one that climbs with `..`),
+unless the file at that place already has that include. Files a refused command already wrote stay; a refused batch
+puts its files back.
 
-Links are judged when the request is answered. Somebody who can already put symlinks into the folder can swap a file for
-a link afterwards, and the window follows it.
+Links are judged after every command, and after every step of a batch. Somebody who can already put symlinks into the
+folder can swap a file for a link afterwards, and the window follows it.
 
 **Files.** Requests are confined as under [Confining file access](#confining-file-access), to the folder on the page:
 files are read from it and written to it. It is a whole path; with a part of a path no file is reached. The app's settings

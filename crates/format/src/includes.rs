@@ -18,59 +18,80 @@ const MAX_INCLUDES: usize = 10_000;
 struct Includes {
     carry: Vec<u8>,
     found: BTreeSet<String>,
+    /// A statement did not end within [`MAX_STATEMENT`], so what it names is not known.
+    unended: bool,
+    /// Bytes have come.
+    started: bool,
 }
 
 impl Includes {
     fn feed(&mut self, bytes: &[u8], last: bool) {
         self.carry.extend_from_slice(bytes);
         // A statement that may go on in the next bytes is read then.
-        let until = if last { self.carry.len() } else { self.carry.len().saturating_sub(MAX_STATEMENT) };
+        let until = if last { self.carry.len() } else { self.carry.len().saturating_sub(MAX_STATEMENT + 7) };
         let starts = self.carry.windows(7).take(until).enumerate().filter(|(_, word)| *word == b"include");
         for (at, _) in starts {
             let rest = self.carry.get(at.saturating_add(7)..).unwrap_or_default();
-            if let Some(path) = statement(rest.get(..MAX_STATEMENT).unwrap_or(rest))
-                && self.found.len() <= MAX_INCLUDES
-            {
-                self.found.insert(path);
+            match statement(rest.get(..MAX_STATEMENT).unwrap_or(rest)) {
+                Ok(Some(path)) if self.found.len() <= MAX_INCLUDES => {
+                    self.found.insert(path);
+                }
+                Err(Unended) if rest.len() > MAX_STATEMENT => self.unended = true,
+                _ => {}
             }
         }
         self.carry.drain(..until);
     }
 
-    fn of(bytes: &[u8]) -> BTreeSet<String> {
+    /// The includes of a whole file, compressed or not.
+    fn of(bytes: &[u8]) -> io::Result<Includes> {
         let mut includes = Includes::default();
-        includes.feed(bytes, true);
-        includes.found
+        if crate::gzip::is_gzip(bytes) {
+            let text = crate::gzip::decompress(bytes).map_err(|e| io::Error::new(io::ErrorKind::PermissionDenied, e.to_string()))?;
+            includes.feed(&text, true);
+        } else {
+            includes.feed(bytes, true);
+        }
+        Ok(includes)
     }
 }
 
-/// The path of a statement that begins after its `include`: blanks, comments and the escaped line ends of JSON, then the
-/// path in brackets.
-fn statement(mut rest: &[u8]) -> Option<String> {
+/// A statement that goes on past the bytes looked at.
+struct Unended;
+
+/// The path of a statement that begins after its `include`: blanks, comments and the escaped blanks of JSON, then the path
+/// in brackets. The blanks are those of the compiler.
+fn statement(mut rest: &[u8]) -> Result<Option<String>, Unended> {
     loop {
         rest = match rest {
-            [b' ' | b'\t' | b'\r' | b'\n', more @ ..] | [b'\\', b'n' | b'r' | b't', more @ ..] => more,
-            [b'#', more @ ..] => more.get(more.iter().position(|&b| b == b'\n' || b == b'\\')?..)?,
+            [b' ' | 0x09..=0x0D, more @ ..] | [b'\\', b'n' | b'r' | b't' | b'f', more @ ..] => more,
+            [b'\\', b'u', b'0', b'0', b'0', b'b' | b'B' | b'c' | b'C', more @ ..] => more,
+            [b'#', more @ ..] => more.get(more.iter().position(|&b| b == b'\n' || b == b'\\').ok_or(Unended)?..).ok_or(Unended)?,
             [b'(', more @ ..] => {
-                let inside = more.get(..more.iter().position(|&b| b == b')')?)?;
-                let path = std::str::from_utf8(inside).ok()?.trim();
-                return (!path.is_empty()).then(|| path.to_string());
+                let inside = more.get(..more.iter().position(|&b| b == b')').ok_or(Unended)?).ok_or(Unended)?;
+                let path = std::str::from_utf8(inside).ok().map(str::trim);
+                return Ok(path.filter(|path| !path.is_empty()).map(str::to_string));
             }
-            _ => return None,
+            [] => return Err(Unended),
+            _ => return Ok(None),
         };
     }
 }
 
 /// Refuses `found` when it holds an include that leads out of the folders and that the file at `path` doesn't have.
-fn judge(path: &Path, found: &BTreeSet<String>) -> io::Result<()> {
-    if found.is_empty() {
+fn judge(path: &Path, includes: &Includes) -> io::Result<()> {
+    let found = &includes.found;
+    if found.is_empty() && !includes.unended {
         return Ok(());
     }
     let refused = |why: String| io::Error::new(io::ErrorKind::PermissionDenied, why);
+    if includes.unended {
+        return Err(refused("automation path rejected: an include statement does not end".to_string()));
+    }
     if found.len() > MAX_INCLUDES {
         return Err(refused("automation path rejected: too many includes in one file".to_string()));
     }
-    let there = crate::access::unguarded(|| std::fs::read(path)).map(|bytes| Includes::of(&bytes)).unwrap_or_default();
+    let there = crate::access::unguarded(|| std::fs::read(path)).and_then(|bytes| Includes::of(&bytes)).map(|there| there.found).unwrap_or_default();
     let folder = path.parent().unwrap_or(Path::new("."));
     for include in found.difference(&there) {
         let written = Path::new(include);
@@ -86,7 +107,7 @@ fn judge(path: &Path, found: &BTreeSet<String>) -> io::Result<()> {
 /// May `bytes` be written to `path`? Always, without roots in force.
 pub fn check(path: &Path, bytes: &[u8]) -> io::Result<()> {
     match crate::access::current() {
-        Some(_) => judge(path, &Includes::of(bytes)),
+        Some(_) => judge(path, &Includes::of(bytes)?),
         None => Ok(()),
     }
 }
@@ -95,18 +116,25 @@ pub fn check(path: &Path, bytes: &[u8]) -> io::Result<()> {
 pub(crate) struct Checked<W> {
     out: W,
     includes: Option<Includes>,
+    /// All of a compressed file, which is read once it is complete.
+    packed: Option<Vec<u8>>,
 }
 
 impl<W: Write> Checked<W> {
     pub(crate) fn new(out: W) -> Self {
-        Checked { out, includes: crate::access::current().map(|_| Includes::default()) }
+        Checked { out, includes: crate::access::current().map(|_| Includes::default()), packed: None }
     }
 
     pub(crate) fn finish(mut self, path: &Path) -> io::Result<()> {
         self.out.flush()?;
         let Some(mut includes) = self.includes else { return Ok(()) };
-        includes.feed(&[], true);
-        judge(path, &includes.found)
+        match self.packed {
+            Some(packed) => judge(path, &Includes::of(&packed)?),
+            None => {
+                includes.feed(&[], true);
+                judge(path, &includes)
+            }
+        }
     }
 }
 
@@ -114,7 +142,16 @@ impl<W: Write> Write for Checked<W> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         let written = self.out.write(bytes)?;
         if let Some(includes) = &mut self.includes {
-            includes.feed(bytes.get(..written).unwrap_or_default(), false);
+            let bytes = bytes.get(..written).unwrap_or_default();
+            // The first write holds the header of a compressed file.
+            if self.packed.is_none() && includes.carry.is_empty() && !includes.started && crate::gzip::is_gzip(bytes) {
+                self.packed = Some(Vec::new());
+            }
+            includes.started = true;
+            match &mut self.packed {
+                Some(packed) => packed.extend_from_slice(bytes),
+                None => includes.feed(bytes, false),
+            }
         }
         Ok(written)
     }
