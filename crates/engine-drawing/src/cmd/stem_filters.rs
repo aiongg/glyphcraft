@@ -453,6 +453,8 @@ fn write(
         _ => None,
     };
     let mut claimed = HashSet::new();
+    // A contour without a node of the old ones, such as a new counter, looks like the one before it.
+    let mut like = slots.first().copied();
     let mut paths = Vec::with_capacity(change.contours.len());
     for c in &change.contours {
         let first = c.nodes.iter().find_map(|n| n.tag).and_then(|t| sources.get(t)).map(|(s, _)| *s);
@@ -461,6 +463,12 @@ fn write(
         if let Some(src) = first.filter(|s| claimed.insert(*s)).and_then(|s| old(&layer.shapes, s)) {
             path.info = src.info.clone();
             path.extra = src.extra.clone();
+        }
+        like = first.or(like);
+        if let Some(src) = like.and_then(|s| old(&layer.shapes, s))
+            && src.info.attrs != path.info.attrs
+        {
+            path.info.attrs = src.info.attrs.clone();
         }
         for n in &c.nodes {
             let source = n.tag.and_then(|t| sources.get(t)).and_then(|&(s, i)| match read.unwrap_or(layer).shapes.get(s) {

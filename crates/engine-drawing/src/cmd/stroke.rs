@@ -624,7 +624,7 @@ fn same_point_paths(built: &[Vec<BezPath>], templates: &[&Path], grid: f64, quad
             }
             let mut path = Path::new(true, nodes);
             path.info = template.info.clone();
-            clear_stroke(&mut path.info.attrs);
+            clear_expanded(&mut path.info.attrs);
             path.info.tidy();
             out.push(path);
         }

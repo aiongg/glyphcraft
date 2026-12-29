@@ -23,7 +23,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use glyphcraft_geom::Point;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::super_smooth::resolved_shapes;
-use glyphcraft_model::{Font, Layer, LayerSide, Node, NodeKind, Path, Shape, shown_metrics};
+use glyphcraft_model::{Font, Layer, LayerSide, Node, NodeKind, Path, Shape, ShapeAttrs, shown_metrics};
 use glyphcraft_pathops::filters::round_corners::corner_fit;
 use glyphcraft_pathops::filters::{
     self, Args, Context, Filter, FilterString, Input, MAX_ITEMS, MAX_SCOPE_NAMES, MasterMetrics, Param, ParamKind, Slot, Value as Arg,
@@ -264,39 +264,91 @@ fn filter_layer(
     if contours.is_empty() {
         return Ok(None);
     }
-    let picked = selected.map(|t| selection(layer, t, &slots)).unwrap_or_default();
     // Without a selection a filter changes the whole layer; one that names only handles
     // must not read as none.
-    if picked.is_empty() && selected.is_some_and(Targets::has_lists) {
+    let whole = !selected.is_some_and(Targets::has_lists);
+    if !whole && selected.is_none_or(|t| selection(layer, t, &slots).is_empty()) {
         return Ok(Some("the selection has no corner".into()));
     }
+    let runs = runs_alike(&read, &slots);
+    if runs.len() < 2 {
+        return filter_paths(p, layer, f, args, cx, &read, (contours, slots, sources), (selected, corners), look, &mut false).map(|()| None);
+    }
+    // From the last one on: another number of paths moves only what comes after them.
+    let mut kept = false;
+    for run in runs.iter().rev() {
+        let part = layer_contours(&read, Some(run));
+        if !whole && selected.is_none_or(|t| selection(layer, t, &part.1).is_empty()) {
+            continue;
+        }
+        filter_paths(p, layer, f, args, cx, &read, part, (selected, corners), look, &mut kept)?;
+    }
+    Ok(None)
+}
+
+/// The paths `slots` of `shapes`, taken together where they follow each other and look the same: a layer in color paints such a run
+/// as one shape, and a filter must not make one outline of two colors.
+fn runs_alike(shapes: &[Shape], slots: &[usize]) -> Vec<HashSet<usize>> {
+    // The label is only for the eye of the designer.
+    let look = |slot: usize| path_at(shapes, slot).map(|path| ShapeAttrs { color: None, ..path.info.attrs.clone() });
+    let mut runs: Vec<HashSet<usize>> = Vec::new();
+    let mut before = None;
+    for &slot in slots {
+        let now = look(slot);
+        match runs.last_mut() {
+            Some(run) if before == now => {
+                run.insert(slot);
+            }
+            _ => runs.push(HashSet::from([slot])),
+        }
+        before = now;
+    }
+    runs
+}
+
+/// Runs `f` on the contours of some paths of `layer`, which are painted as one. `kept`: the background has the drawing from before.
+#[allow(clippy::too_many_arguments)]
+fn filter_paths(
+    p: &Params,
+    layer: &mut Layer,
+    f: &dyn Filter,
+    args: &Args,
+    cx: Context,
+    read: &[Shape],
+    (contours, slots, sources): (Vec<Contour>, Vec<usize>, Vec<(usize, usize)>),
+    (selected, corners): (Option<&Targets>, Option<&[(usize, usize)]>),
+    look: bool,
+    kept: &mut bool,
+) -> Result<()> {
+    let picked = selected.map(|t| selection(layer, t, &slots)).unwrap_or_default();
     // With `compatible` the nodes that are named are rounded, whatever they look like here.
     let alike = args.flag("compatible");
     let corners =
         corners.map(|corners| in_contours(corners.iter().copied(), &slots)).or_else(|| (alike && selected.is_some()).then(|| picked.clone()));
     let cx = Context { selection: &picked, corners: corners.as_deref(), ..cx };
     let out = f.apply(&contours, args, &cx).map_err(|e| p.bad(e.to_string()))?;
-    if out != contours {
-        if BACK_UP_FIRST.contains(&f.id()) {
-            // As Selection to Background with nothing selected: the background becomes a copy.
-            super::background::copy_side(layer, LayerSide::Foreground, None, false);
-        }
-        let rounds = look && !picked.is_empty();
-        let sharp: Vec<Option<Path>> = slots.iter().map(|s| path_at(&read, *s).filter(|_| rounds).cloned()).collect();
-        write_back(p, layer, (read.as_slice(), cx.grid), &slots, &sources, out)?;
-        for (c, (slot, sharp)) in slots.iter().zip(sharp).enumerate() {
-            let Some(sharp) = sharp else { continue };
-            let corners: Vec<usize> = picked
-                .iter()
-                .filter(|(contour, node)| *contour == c && (alike || contours.get(c).is_some_and(|contour| corner_fit(contour, *node).is_some())))
-                .map(|(_, node)| *node)
-                .collect();
-            if let Some(Shape::Path(cut)) = layer.shapes.get_mut(*slot) {
-                remember(&sharp, cut, &corners, CornerKind::Round, |corner| fitting(&sharp, corner, CornerKind::Round, args.number("radius")));
-            }
+    if out == contours {
+        return Ok(());
+    }
+    if BACK_UP_FIRST.contains(&f.id()) && !std::mem::replace(kept, true) {
+        // As Selection to Background with nothing selected: the background becomes a copy.
+        super::background::copy_side(layer, LayerSide::Foreground, None, false);
+    }
+    let rounds = look && !picked.is_empty();
+    let sharp: Vec<Option<Path>> = slots.iter().map(|s| path_at(read, *s).filter(|_| rounds).cloned()).collect();
+    write_back(p, layer, (read, cx.grid), &slots, &sources, out)?;
+    for (c, (slot, sharp)) in slots.iter().zip(sharp).enumerate() {
+        let Some(sharp) = sharp else { continue };
+        let corners: Vec<usize> = picked
+            .iter()
+            .filter(|(contour, node)| *contour == c && (alike || contours.get(c).is_some_and(|contour| corner_fit(contour, *node).is_some())))
+            .map(|(_, node)| *node)
+            .collect();
+        if let Some(Shape::Path(cut)) = layer.shapes.get_mut(*slot) {
+            remember(&sharp, cut, &corners, CornerKind::Round, |corner| fitting(&sharp, corner, CornerKind::Round, args.number("radius")));
         }
     }
-    Ok(None)
+    Ok(())
 }
 
 fn path_at(shapes: &[Shape], at: usize) -> Option<&Path> {
@@ -373,9 +425,9 @@ fn corners_of(font: &Font, scope: &Scope) -> HashMap<(String, String), Places> {
 }
 
 /// Replaces the filtered paths of `layer` with `out`, made from `read`, the shapes in the form the filter read, on the grid of `step`. With as many results as inputs, each takes
-/// its input's place; otherwise all of them take the place of the first input. A path keeps the
-/// attributes and identifier of the input its first surviving node came from (the first such
-/// result only), and a surviving node keeps its name and user
+/// its input's place; otherwise all of them take the place of the first input. A path has the
+/// attributes of the input its first surviving node came from, or of the input in its place where none survived: the inputs
+/// look the same ([`runs_alike`]). The first path from an input keeps its identifier, and a surviving node keeps its name and user
 /// data. A path that comes back as it was read is the drawn one, super-smooth nodes included.
 fn write_back(
     p: &Params,
@@ -400,6 +452,10 @@ fn write_back(
         if let Some(src) = first.filter(|s| claimed.insert(*s)).and_then(old) {
             path.info = src.info.clone();
             path.extra = src.extra.clone();
+        } else if let Some(like) = first.or_else(|| slots.get(paths.len()).or(slots.first()).copied()).and_then(old)
+            && !like.info.attrs.is_empty()
+        {
+            path.info.attrs = like.info.attrs.clone();
         }
         for n in &c.nodes {
             let (x, y) = (n.point.x, n.point.y);
