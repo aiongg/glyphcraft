@@ -36,6 +36,10 @@ fn flat(font: &Font) -> bool {
 /// whole.
 fn written_out(font: &Font, kept: &dyn Fn(&str) -> bool, warnings: &mut Vec<String>) -> Option<(Font, HashSet<String>)> {
     let glyphs = font.glyphs.as_arcs();
+    // Nothing to inherit, and no walk through every composite's components to find that out.
+    if !glyphs.iter().any(|g| g.layers.iter().any(|l| export_kind(l).is_some())) {
+        return None;
+    }
     let colored_left_out = || glyphs.iter().any(|g| !kept(&g.name) && font.masters.iter().any(|m| shows_color(font, g, &m.id)));
     let whole = flat(font);
     if !whole && !colored_left_out() {

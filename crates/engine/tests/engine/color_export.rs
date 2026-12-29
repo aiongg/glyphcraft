@@ -407,10 +407,21 @@ fn saving_and_opening_adds_nothing_to_a_composite() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A gradient on a component, and the flat color under it, come back from a designspace.
+/// A gradient on a component, and the flat color under it, come back from a designspace. A drawing of two colors can
+/// come back as two layers, so the component is found by its gradient.
 #[test]
 fn a_gradient_on_a_component_is_kept_in_a_designspace() {
     let mut s = composite_font();
+    // The letter's colors as *Layers › + › Color* makes them.
+    s.edit("no palette layer", |font| {
+        font.glyphs.get_mut("body").unwrap().layers.truncate(1);
+        Ok(())
+    })
+    .unwrap();
+    let master = s.font().unwrap().masters[0].id.clone();
+    run(&mut s, "layer.convertToColor", json!({"glyph": "body", "layer": master, "add": true}));
+    let layer = s.font().unwrap().glyph("body").unwrap().layers[1].id.clone();
+    run(&mut s, "attributes.setFillColor", json!({"glyph": "body", "layer": layer, "color": {"palette": 0}}));
     let master = s.font().unwrap().masters[0].id.clone();
     run(&mut s, "layer.convertToColor", json!({"glyph": "both", "layer": master, "add": true}));
     let layer = s.font().unwrap().glyph("both").unwrap().layers[1].id.clone();
@@ -421,7 +432,7 @@ fn a_gradient_on_a_component_is_kept_in_a_designspace() {
         let drawn = glyph.layers.iter().filter(|l| l.info.attrs.full_color).flat_map(|l| &l.shapes);
         drawn
             .filter_map(|shape| match shape {
-                Shape::Component(c) if c.glyph == "accent" => Some((c.info.attrs.fill_color, c.info.attrs.gradient.clone())),
+                Shape::Component(c) if c.info.attrs.gradient.is_some() => Some((c.info.attrs.fill_color, c.info.attrs.gradient.clone())),
                 _ => None,
             })
             .next()
