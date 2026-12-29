@@ -35,6 +35,7 @@ mod sheet;
 mod sift;
 mod style_letters;
 mod style_page;
+mod suggest;
 mod sync_metrics;
 mod take_in;
 mod values;
