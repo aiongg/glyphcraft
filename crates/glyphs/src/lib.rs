@@ -30,6 +30,11 @@ use glyphcraft_widgets::{Asked, Marks, acting};
 
 pub use rows::ROWS;
 
+/// Hands the menu of a glyph cell to the panels.
+pub fn offer_menu() {
+    glyphcraft_widgets::glyph_menu::offer(menu::one_glyph);
+}
+
 use crate::shown::List;
 
 pub fn part() -> Box<dyn Part> {

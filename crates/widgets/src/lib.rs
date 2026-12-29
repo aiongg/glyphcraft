@@ -57,6 +57,7 @@ pub mod finder;
 pub mod form;
 pub mod forms;
 pub mod glyph_cell;
+pub mod glyph_menu;
 pub mod grip;
 pub mod isolate;
 pub mod kern_pairs;

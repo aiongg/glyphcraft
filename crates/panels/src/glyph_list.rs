@@ -6,9 +6,11 @@ use std::rc::Rc;
 
 use egui::{Align2, FontId, Rect, ScrollArea, Sense, pos2, vec2};
 use glyphcraft_kit::controls::{search, words_in};
+use glyphcraft_kit::menu::context_menu;
 use glyphcraft_kit::menu::{menu_button_on, menu_check};
 use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, icons, json, size};
 use glyphcraft_widgets::asked::{Answer, COMPARED};
+use glyphcraft_widgets::glyph_menu;
 use glyphcraft_widgets::name_field::put;
 use glyphcraft_widgets::{Asked, GlyphCell, Marks, Named, Signs};
 
@@ -94,6 +96,7 @@ impl Part for GlyphList {
                     if response.double_clicked() {
                         put(cx, vec![Named { name: name.to_owned(), in_font: true }]);
                     }
+                    context_menu(ui, &response, "Glyph", |ui| glyph_menu::rows(ui, cx, name));
                 }
             }
         });
