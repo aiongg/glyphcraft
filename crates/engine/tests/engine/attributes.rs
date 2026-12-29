@@ -498,3 +498,20 @@ fn describe_shares_transparency_and_the_pattern_image() {
     let shared = run(&mut s, "attributes.describe", on(&[0, 1], json!({})))["shared"].clone();
     assert_eq!((&shared["fillTransparent"], &shared["patternImage"]), (&json!({"mixed": true}), &json!({"mixed": true})));
 }
+
+#[test]
+fn dragging_a_gradient_shared_by_two_paths_keeps_them_one_shape() {
+    use glyphcraft_tools::handles::{gradient_invocation, gradient_knobs};
+    let mut s = colour_session();
+    let counter = json!([{"x": 25, "y": 50}, {"x": 25, "y": 150}, {"x": 75, "y": 150}, {"x": 75, "y": 50}]);
+    run(&mut s, "path.addPath", json!({"glyph": "A", "layer": "color", "nodes": counter}));
+    run(&mut s, "attributes.addGradient", on(&[1, 2], json!({})));
+    let layer = |s: &Session| s.font().unwrap().glyph("A").unwrap().layers.iter().find(|l| l.id == "color").unwrap().clone();
+    // Shape 0 keeps its gray fill; only the inner path is selected.
+    let knobs = gradient_knobs(&layer(&s), &[2], glyphcraft_engine::model::LayerSide::Foreground);
+    assert_eq!(knobs[0].shapes, [1, 2]);
+    let drag = gradient_invocation("A", "color", &knobs[1], Point::new(50.0, 50.0));
+    run(&mut s, &drag.id, drag.params.clone());
+    assert_eq!(glyphcraft_color::paint::gradient_run(&layer(&s), 1), [1, 2]);
+    assert_eq!(attrs(&s, 1).gradient, attrs(&s, 2).gradient);
+}

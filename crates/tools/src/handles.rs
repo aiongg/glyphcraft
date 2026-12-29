@@ -6,7 +6,7 @@
 //!
 //! | Gesture | Result |
 //! |---|---|
-//! | Select tool press on a gradient knob (nearest within the hit tolerance, at least the knob's radius) | drags it: `attributes.setGradientPosition` on that path, one interaction |
+//! | Select tool press on a gradient knob (nearest within the hit tolerance, at least the knob's radius) | drags it: `attributes.setGradientPosition` or `attributes.setGradientGeometry` on the paths painted with it, one interaction |
 //! | Select tool press on a width point or an edge of its stroke | selects the point and nothing else; a drag changes it ([`crate::width_drag`]) |
 //! | Select tool press on the image where no node, segment, anchor, component or guide lies | selects the image and nothing else; a drag moves it (`image.setTransform`) |
 //! | Select tool press on a knob of the selected image, Show Bounding Box on | scales it about the opposite knob; with `Ctrl+Alt`, crops it (`image.setCrop`) |
@@ -21,7 +21,8 @@
 //! A locked image, or one that is not shown, takes nothing. Every drag starts after the drag threshold and ends as one
 //! undo step; the geometry is [`crate::image`]'s.
 
-use glyphcraft_geom::{Point, Shape as _};
+use glyphcraft_color::paint::gradient_run;
+use glyphcraft_geom::{Point, Rect, Shape as _};
 use glyphcraft_model::{GradientKind, Layer, LayerSide, Shape, ShapeId};
 use serde_json::{Map, Value, json};
 
@@ -39,6 +40,8 @@ use crate::width_drag::{self, Place, WidthDrag};
 pub const GRADIENT_LABEL: &str = "Set Gradient Position";
 /// The command a gradient knob drag runs.
 pub const GRADIENT_COMMAND: &str = "attributes.setGradientPosition";
+/// The command a drag of a gradient's radius or angle knob runs.
+pub const GEOMETRY_COMMAND: &str = "attributes.setGradientGeometry";
 /// A gradient knob's radius in screen points: a press this near takes it even when the hit tolerance is smaller.
 pub const KNOB_RADIUS: f64 = 5.0;
 /// A compatibility line end's radius in screen points.
@@ -103,21 +106,31 @@ pub struct SceneImage {
 /// Which point of a gradient a knob places.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KnobEnd {
-    /// A linear gradient's start, or a radial gradient's origin.
+    /// A linear gradient's start, or the center of a radial or conic gradient.
     Start,
     /// A linear gradient's end.
     End,
+    /// Where a radial gradient ends, on its circle or ellipse.
+    Radius,
+    /// The direction in which a conic gradient starts.
+    Angle,
 }
 
-/// One gradient knob: path `shape` of the edited layer, the point it places, where it is (font units), and the
-/// gradient's start and, for a linear gradient, its end.
+/// One gradient knob: the paths of the edited layer that are painted with its gradient as one (`shapes`, over the
+/// box `bounds`), the point it places and where it is, in font units.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GradientKnob {
-    pub shape: usize,
+    pub shapes: Vec<usize>,
     pub end: KnobEnd,
     pub at: Point,
+    /// The gradient's start, or its center.
     pub start: Point,
+    /// A linear gradient's end.
     pub finish: Option<Point>,
+    /// The point this knob is joined to by a line.
+    pub line: Option<Point>,
+    pub bounds: Rect,
+    pub kind: GradientKind,
 }
 
 /// The paths a selection names: those selected whole or with a selected node or handle.
@@ -128,53 +141,136 @@ pub fn selected_paths(selection: &Selection) -> Vec<usize> {
     paths
 }
 
-/// The knobs of the paths `selected` of `layer`: two for a linear gradient, one for a radial gradient's origin, none
-/// for a conic one. None on the background or on a layer that is not full colour; a path without width or height
-/// has none. Positions come from the path's bounds, curve extremes included, as the command converts them.
+/// The knobs of the gradients of the paths `selected` of `layer`: the two ends of a linear gradient; the center and
+/// the edge of a radial one; the center and the start angle of a conic one. Paths that are painted with one gradient
+/// share one set of knobs, over their common box. None on the background or on a layer that is not full colour; a
+/// box without width or height has none. Positions come from the paths' bounds, curve extremes included, as the
+/// export computes them.
 pub fn gradient_knobs(layer: &Layer, selected: &[usize], side: LayerSide) -> Vec<GradientKnob> {
     if side == LayerSide::Background || !layer.info.attrs.full_color {
         return Vec::new();
     }
     let mut out = Vec::new();
+    let mut done: Vec<usize> = Vec::new();
     for &i in selected {
-        let Some(Shape::Path(path)) = layer.shapes.get(i) else { continue };
-        let Some(gradient) = path.info.attrs.gradient.as_ref() else { continue };
-        let Ok(bez) = path.to_bez() else { continue };
-        let b = bez.bounding_box();
-        if !(b.width() > 0.0 && b.height() > 0.0) {
+        if done.contains(&i) || !matches!(layer.shapes.get(i), Some(Shape::Path(_))) {
             continue;
         }
+        let mut shapes = gradient_run(layer, i);
+        shapes.retain(|&j| matches!(layer.shapes.get(j), Some(Shape::Path(_))));
+        done.extend_from_slice(&shapes);
+        let Some(Shape::Path(first)) = layer.shapes.get(i) else { continue };
+        let Some(gradient) = first.info.attrs.gradient.as_ref() else { continue };
+        let bounds = shapes
+            .iter()
+            .filter_map(|&j| match layer.shapes.get(j) {
+                Some(Shape::Path(p)) => p.to_bez().ok().map(|bez| bez.bounding_box()),
+                _ => None,
+            })
+            .reduce(|a, b| a.union(b));
+        let Some(b) = bounds.filter(|b| b.width() > 0.0 && b.height() > 0.0) else { continue };
         let at = |p: Point| Point::new(b.x0 + b.width() * p.x, b.y0 + b.height() * p.y);
+        let knob = |end, place, start, finish, line| GradientKnob {
+            shapes: shapes.clone(),
+            end,
+            at: place,
+            start,
+            finish,
+            line,
+            bounds: b,
+            kind: gradient.kind,
+        };
         match gradient.kind {
             GradientKind::Linear { start, end } => {
                 let (s, e) = (at(start), at(end));
-                out.push(GradientKnob { shape: i, end: KnobEnd::Start, at: s, start: s, finish: Some(e) });
-                out.push(GradientKnob { shape: i, end: KnobEnd::End, at: e, start: s, finish: Some(e) });
+                out.push(knob(KnobEnd::Start, s, s, Some(e), Some(e)));
+                out.push(knob(KnobEnd::End, e, s, Some(e), None));
             }
-            GradientKind::Radial { start, .. } => {
-                let s = at(start);
-                out.push(GradientKnob { shape: i, end: KnobEnd::Start, at: s, start: s, finish: None });
+            GradientKind::Radial { start, end, start_radius, end_radius, angle, circle } => {
+                let (s, e) = (at(start), at(end));
+                out.push(knob(KnobEnd::Start, s, s, None, None));
+                // Without radii the circle reaches the farthest corner of the box.
+                let (center, reach) = if start_radius == 0.0 && end_radius == 0.0 {
+                    let corners = [(b.x0, b.y0), (b.x1, b.y0), (b.x0, b.y1), (b.x1, b.y1)];
+                    (s, corners.iter().map(|&(x, y)| (x - s.x).hypot(y - s.y)).fold(0.0, f64::max))
+                } else {
+                    (e, (end_radius * b.width()).abs())
+                };
+                let turn = radial_turn(b, angle, circle || (start_radius == 0.0 && end_radius == 0.0));
+                let edge = Point::new(center.x + reach * turn.cos(), center.y + reach * turn.sin());
+                out.push(knob(KnobEnd::Radius, edge, s, None, Some(center)));
             }
-            GradientKind::Conic { .. } => {}
+            GradientKind::Conic { center, start_angle, control_radius, .. } => {
+                let s = at(center);
+                let reach = if control_radius > 0.0 { control_radius } else { 0.5 } * b.width();
+                let turn = start_angle.to_radians();
+                out.push(knob(KnobEnd::Start, s, s, None, None));
+                out.push(knob(KnobEnd::Angle, Point::new(s.x + reach * turn.cos(), s.y + reach * turn.sin()), s, None, Some(s)));
+            }
         }
     }
     out.retain(|k| k.at.x.is_finite() && k.at.y.is_finite());
     out
 }
 
-/// The parameters of `attributes.setGradientPosition` that put `knob` at `to`: a linear knob moves its own end and
-/// keeps the other; the radial knob moves the start circle and the end circle with it.
-pub fn gradient_params(glyph: &str, layer: &str, knob: &GradientKnob, to: Point) -> Value {
-    let (start, end) = match (knob.end, knob.finish) {
-        (KnobEnd::Start, Some(e)) => (to, Some(e)),
-        (KnobEnd::End, _) => (knob.start, Some(to)),
-        (KnobEnd::Start, None) => (to, None),
-    };
-    let mut params = json!({"glyph": glyph, "layer": layer, "shapes": [knob.shape], "start": [start.x, start.y]});
-    if let (Some(e), Value::Object(o)) = (end, &mut params) {
-        o.insert("end".into(), json!([e.x, e.y]));
+/// The turn, in radians, of the ellipses a radial gradient draws in `b`; 0 where it draws circles.
+fn radial_turn(b: Rect, angle: f64, circle: bool) -> f64 {
+    if circle || (b.height() - b.width()).abs() < 1e-9 { 0.0 } else { angle.to_radians() }
+}
+
+/// How far `to` lies from `center` in radii of a radial gradient: the distance with the ellipse of `b` undone.
+fn radial_reach(b: Rect, angle: f64, circle: bool, center: Point, to: Point) -> f64 {
+    let (dx, dy) = (to.x - center.x, to.y - center.y);
+    if circle {
+        return dx.hypot(dy);
     }
-    params
+    let turn = radial_turn(b, angle, circle);
+    let (x, y) = (dx * turn.cos() + dy * turn.sin(), dy * turn.cos() - dx * turn.sin());
+    x.hypot(y * b.width() / b.height())
+}
+
+/// The command that puts `knob` at `to`. A linear knob moves its own end and keeps the other; a center moves the
+/// whole gradient; the radius and the angle knob change the size and the start angle.
+pub fn gradient_invocation(glyph: &str, layer: &str, knob: &GradientKnob, to: Point) -> Invocation {
+    let mut params = json!({"glyph": glyph, "layer": layer, "shapes": knob.shapes});
+    let Value::Object(o) = &mut params else { return Invocation::new(GRADIENT_COMMAND, params) };
+    let b = knob.bounds;
+    match (knob.end, knob.kind) {
+        (KnobEnd::Radius, GradientKind::Radial { start_radius, end_radius, angle, circle, .. }) => {
+            let bare = start_radius == 0.0 && end_radius == 0.0;
+            let center = knob.line.unwrap_or(knob.start);
+            // A radius of 0 beside a start radius of 0 would mean "as far as the box goes".
+            let radius = (radial_reach(b, angle, circle || bare, center, to) / b.width()).clamp(0.001, 100.0);
+            o.insert("endRadius".into(), json!(radius));
+            if bare {
+                o.insert("circle".into(), json!(true));
+            }
+            Invocation::new(GEOMETRY_COMMAND, params)
+        }
+        (KnobEnd::Angle, _) => {
+            let turn = (to.y - knob.start.y).atan2(to.x - knob.start.x).to_degrees();
+            o.insert("startAngle".into(), json!(turn.round()));
+            Invocation::new(GEOMETRY_COMMAND, params)
+        }
+        _ => {
+            let (start, end) = match (knob.end, knob.finish) {
+                (KnobEnd::Start, Some(e)) => (to, Some(e)),
+                (KnobEnd::End, _) => (knob.start, Some(to)),
+                _ => (to, None),
+            };
+            // Several paths share fractions of their common box; font units would be converted path by path.
+            let shared = knob.shapes.len() > 1;
+            let place = |p: Point| if shared { [(p.x - b.x0) / b.width(), (p.y - b.y0) / b.height()] } else { [p.x, p.y] };
+            o.insert("start".into(), json!(place(start)));
+            if let Some(e) = end {
+                o.insert("end".into(), json!(place(e)));
+            }
+            if shared {
+                o.insert("relative".into(), json!(true));
+            }
+            Invocation::new(GRADIENT_COMMAND, params)
+        }
+    }
 }
 
 /// The targets image commands take for the scene's edited side: `glyph`, `layer` and, on the background, `side`.
@@ -506,7 +602,7 @@ impl Handles {
         let step = match &p.grab {
             Grab::Image(d) => d.invocation(ev.pos, ev.mods),
             Grab::Width(d) => d.invocation(ev.pos, ev.mods),
-            Grab::Knob { knob, glyph, layer } => Some(Invocation::new(GRADIENT_COMMAND, gradient_params(glyph, layer, knob, ev.pos))),
+            Grab::Knob { knob, glyph, layer } => Some(gradient_invocation(glyph, layer, knob, ev.pos)),
         };
         if let Some(invocation) = step {
             out.push(Action::Preview { invocation });
