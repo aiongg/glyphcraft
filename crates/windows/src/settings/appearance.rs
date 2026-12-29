@@ -153,6 +153,10 @@ fn accents(ui: &mut Ui, cx: &Cx<'_>, value: &str, colors: &mut Colors) {
     }
     let (rect, response) = dot(ui, "Custom Accent Color", "Choose a Color", ready.is_none() || picking);
     wheel(ui, rect);
+    // One's own color inside the ring of all hues.
+    if ready.is_none() {
+        ui.painter().circle_filled(rect.center(), DOT - 4.0, now);
+    }
     colors.pick_at(ui, cx, ACCENT, value, false, &response);
 }
 
