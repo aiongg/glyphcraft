@@ -125,6 +125,7 @@ impl Add {
             .map(|one| GlyphRow {
                 name: one.name,
                 code: one.code,
+                about: one.about,
                 character: one.character,
                 state: one.in_font.then_some(GlyphState::There),
                 ..GlyphRow::default()

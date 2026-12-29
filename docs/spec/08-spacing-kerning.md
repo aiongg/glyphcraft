@@ -394,7 +394,8 @@ A pair can have a value that counts only beside certain letters (feature 6.2.10;
 - The value stands in the place of the pair's ordinary kerning. It is not added to it.
 - Where several contexts fit, the one that names the most letters counts, then the one whose pair the
   lookup order of § 3.7 tries first, then the one stored first.
-- Contexts apply to left-to-right text. A line break or a missing glyph ends the text around a pair; a
+- A context is for left-to-right or for right-to-left text; its letters are named in reading order. Letters of a run
+  of the other direction are not seen, nor are marks. A line break or a missing glyph ends the text around a pair; a
   line that wraps does not.
 - `kerning.setContext` sets, deletes and changes the reach of a context, `kerning.contexts` lists them. At
   most 2,000 contexts of a font are applied.

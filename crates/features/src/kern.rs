@@ -63,8 +63,9 @@ pub(crate) struct PendingLookup {
 pub(crate) struct Kerns {
     pub(crate) lookups: Vec<PendingLookup>,
     pub(crate) features: BTreeMap<FeatureKey, Vec<usize>>,
-    /// The features the contextual kerning goes into, those without other lookups included.
-    pub(crate) context_keys: Vec<FeatureKey>,
+    /// The features the contextual kerning of left-to-right and of right-to-left text goes into, those without other lookups
+    /// included.
+    pub(crate) context_keys: [Vec<FeatureKey>; 2],
     pub(crate) scripts: Option<KernScripts>,
 }
 
@@ -213,12 +214,13 @@ pub(crate) struct Skipped {
 /// have an advance.
 ///
 /// The scripts of the contextual pairs are kerned scripts like the others, with the pairs that hold in every script.
-/// Contexts go into the features of every script but right-to-left ones: they apply only where their glyphs stand.
+/// Contexts of left-to-right text go into the features of every script but right-to-left ones, those of right-to-left text
+/// into the features of these: they apply only where their glyphs stand.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn finalize_kerning(
     pairs: &[KernPair],
     vertical: &[KernPair],
-    contextual: &[KernPair],
+    contextual: &[Vec<KernPair>; 2],
     code: &KernCode,
     char_map: &HashMap<u32, GlyphId16>,
     marks: HashMap<GlyphId16, MarkSpacing>,
@@ -228,7 +230,7 @@ pub(crate) fn finalize_kerning(
     skipped: &mut Skipped,
     axes: &[Tag],
 ) -> Result<Kerns, FeatureError> {
-    if pairs.is_empty() && vertical.is_empty() && contextual.is_empty() {
+    if pairs.is_empty() && vertical.is_empty() && contextual.iter().all(Vec::is_empty) {
         return Ok(Kerns::default());
     }
     let fea_scripts: Vec<Tag> = code.languages.keys().copied().collect();
@@ -243,25 +245,34 @@ pub(crate) fn finalize_kerning(
         .collect();
     let (mut lookups_by_script, lookups) = split_lookups_by_script(lookups);
     let is_rtl = |script: &ScriptCode| ScriptDirection::for_script(script) == ScriptDirection::RightToLeft;
-    let mut contexts_apply = false;
-    for pair in contextual {
-        for (scripts, _) in split_ctx.partition_by_script(pair, budget, &mut Skipped::default())? {
-            for script in scripts.into_iter().filter(|s| !is_rtl(s)) {
-                contexts_apply = true;
-                lookups_by_script.entry(script).or_default();
+    let mut contexts_apply = [false; 2];
+    for ((pairs, applies), rtl) in contextual.iter().zip(&mut contexts_apply).zip([false, true]) {
+        for pair in pairs {
+            for (scripts, _) in split_ctx.partition_by_script(pair, budget, &mut Skipped::default())? {
+                // Points and spaces belong to every script.
+                let every = scripts.contains(&COMMON_SCRIPT).then_some(&known_scripts).filter(|_| rtl);
+                for script in scripts.iter().chain(every.into_iter().flatten()).filter(|s| is_rtl(s) == rtl) {
+                    *applies = true;
+                    lookups_by_script.entry(*script).or_default();
+                }
             }
         }
     }
+    let only_rtl = !lookups_by_script.keys().any(|script| ScriptDirection::for_script(script) == ScriptDirection::LeftToRight);
     let mut features: BTreeMap<FeatureKey, Vec<usize>> = assign_lookups_to_scripts(lookups_by_script.clone(), KERN, &code.languages)
         .into_iter()
         .chain(assign_lookups_to_scripts(lookups_by_script, DIST, &code.languages))
         .filter(|(key, _)| if key.feature == KERN { tags.kern } else { tags.dist })
         .collect();
     dedupe_lookups(&mut features);
-    let mut context_keys: BTreeSet<FeatureKey> = BTreeSet::new();
-    if contexts_apply {
-        context_keys.extend(features.keys().filter(|key| !crate::is_right_to_left_script(key.script.to_be_bytes())));
-        if tags.kern {
+    let mut context_keys: [BTreeSet<FeatureKey>; 2] = Default::default();
+    for ((context_keys, applies), rtl) in context_keys.iter_mut().zip(contexts_apply).zip([false, true]) {
+        if !applies {
+            continue;
+        }
+        context_keys.extend(features.keys().filter(|key| crate::is_right_to_left_script(key.script.to_be_bytes()) == rtl));
+        // As for the pairs, the default script has the right-to-left kerning only of a font without any other.
+        if tags.kern && (!rtl || only_rtl) {
             let languages = code.languages.get(&DFLT_SCRIPT).map_or(&[DFLT_LANG][..], Vec::as_slice);
             context_keys.extend(languages.iter().map(|language| FeatureKey { feature: KERN, language: *language, script: DFLT_SCRIPT }));
         }
@@ -274,7 +285,7 @@ pub(crate) fn finalize_kerning(
         }
     }
     let (lookups, features) = prune_unreferenced_lookups(lookups, features);
-    let mut kerns = Kerns { lookups, features, context_keys: context_keys.into_iter().collect(), scripts: None };
+    let mut kerns = Kerns { lookups, features, context_keys: context_keys.map(|keys| keys.into_iter().collect()), scripts: None };
     if !vertical.is_empty() {
         let lookup = split_ctx.vertical_lookup(vertical, budget)?;
         homes.push(ScriptLookup { scripts: None, ignore_marks: lookup.ignore_marks, index: Some(kerns.lookups.len()) });

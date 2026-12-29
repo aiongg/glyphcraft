@@ -258,6 +258,11 @@ impl KernIndex {
         Ok(table.lookup(f, s))
     }
 
+    /// The glyph `name` as it was when the index was built.
+    pub fn glyph(&self, name: &str) -> Option<&Glyph> {
+        self.glyphs.get(self.glyph_id(name)?).map(|glyph| &**glyph)
+    }
+
     /// A glyph's id: its position in the font's glyph order when the index was built.
     pub fn glyph_id(&self, name: &str) -> Option<usize> {
         self.glyph_ids.get(name).map(|id| *id as usize)
@@ -306,7 +311,7 @@ impl<'a> Table<'a> {
 
     /// The kerning context that applies between the glyphs with ids `first` and `second`, whose value
     /// then counts in place of the pair's. `before` and `after` give the glyph at a distance from the pair, 0 for the
-    /// one beside it. `None` outside left-to-right text, and where the ordinary kerning counts.
+    /// one beside it. `None` in vertical text, and where the ordinary kerning counts.
     pub fn contextual(
         &self,
         first: usize,
@@ -314,11 +319,11 @@ impl<'a> Table<'a> {
         before: &dyn Fn(usize) -> Option<usize>,
         after: &dyn Fn(usize) -> Option<usize>,
     ) -> Option<Contextual<'a>> {
-        if self.direction != Direction::Ltr || self.index.contexts.is_empty() {
+        if self.direction == Direction::Vertical || self.index.contexts.is_empty() {
             return None;
         }
         let keys = self.steps(first, second)?.into_iter().filter_map(|(a, b, _)| Some((a?, b?)));
-        self.index.contexts.find(self.master, keys, before, after)
+        self.index.contexts.find(self.direction == Direction::Rtl, self.master, keys, before, after)
     }
 
     /// The stored pair that `step` finds between the glyphs with ids `first` and `second`, whether

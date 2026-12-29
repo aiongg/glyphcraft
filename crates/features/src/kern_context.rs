@@ -24,7 +24,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use glyphcraft_fea::{ContextRule, Metric, Region, Value};
 use glyphcraft_model::{KernContext, KernPattern, noun, side_group};
-use glyphcraft_spacing::kerning::{Direction, GroupSide, context_step};
+use glyphcraft_spacing::kerning::{Direction, GroupSide, Position, context_step, direction_of, facing};
 use read_fonts::collections::IntSet;
 use write_fonts::tables::gpos::builders::ValueRecordBuilder;
 use write_fonts::types::{GlyphId16, Tag};
@@ -45,7 +45,7 @@ const MAX_CONTEXT_WORK: usize = 20_000_000;
 const MAX_NAMED: usize = 10;
 const MAX_NAMED_CHARS: usize = 80;
 
-/// The contextual kerning of a font.
+/// The contextual kerning of a font in text of one direction.
 #[derive(Debug, Default)]
 pub(crate) struct Contexts {
     pub(crate) rules: Vec<ContextRule>,
@@ -188,9 +188,14 @@ impl<'a> Ordinary<'a> {
     }
 }
 
-/// The rules of the contexts of `req`'s masters, over the compiled ordinary `pairs`. Contexts past a limit are left out
+/// The rules of the contexts of `req`'s masters, over the compiled ordinary `pairs`: those of left-to-right text and those
+/// of right-to-left text. Contexts past a limit are left out
 /// with a warning.
-pub(crate) fn contexts(req: &KernRequest, pairs: &[KernPair], warnings: &mut Vec<String>) -> Result<Contexts, FeatureError> {
+pub(crate) fn contexts(req: &KernRequest, pairs: &[KernPair], warnings: &mut Vec<String>) -> Result<[Contexts; 2], FeatureError> {
+    Ok([contexts_of(req, Direction::Ltr, pairs, warnings)?, contexts_of(req, Direction::Rtl, pairs, warnings)?])
+}
+
+fn contexts_of(req: &KernRequest, direction: Direction, pairs: &[KernPair], warnings: &mut Vec<String>) -> Result<Contexts, FeatureError> {
     let mut out = Contexts::default();
     if !(req.tags.kern || req.tags.dist) || req.font.kerning.context.is_empty() {
         return Ok(out);
@@ -201,6 +206,7 @@ pub(crate) fn contexts(req: &KernRequest, pairs: &[KernPair], warnings: &mut Vec
         Some(v) => v.masters().iter().map(|m| source(&m.id)).collect::<Result<_, _>>()?,
         None => vec![source(req.master)?],
     };
+    let is_of = |c: &KernContext| KernPattern::parse(&c.context).is_some_and(|pattern| direction_of(&pattern) == direction);
     let is_kerned = |c: &KernContext| c.values.iter().any(|(m, v)| v.is_finite() && sources.contains(m));
     let gids: HashMap<&str, (GlyphId16, bool)> = req
         .glyphs
@@ -226,14 +232,14 @@ pub(crate) fn contexts(req: &KernRequest, pairs: &[KernPair], warnings: &mut Vec
         .font
         .kerning
         .applied_contexts()
-        .filter(|(stored, _)| is_kerned(stored))
+        .filter(|(stored, pattern)| direction_of(pattern) == direction && is_kerned(stored))
         .map(|(stored, pattern)| {
-            let first = firsts.id(pattern.first, |side| members(side, GroupSide::Right));
-            let second = seconds.id(pattern.second, |side| members(side, GroupSide::Left));
+            let first = firsts.id(pattern.first, |side| members(side, facing(direction, Position::First)));
+            let second = seconds.id(pattern.second, |side| members(side, facing(direction, Position::Second)));
             Read { sides: [first, second], stored, pattern }
         })
         .collect();
-    let mut over: Vec<&str> = req.font.kerning.contexts_past_the_limit().filter(|c| is_kerned(c)).map(|c| c.context.as_str()).collect();
+    let mut over: Vec<&str> = req.font.kerning.contexts_past_the_limit().filter(|c| is_kerned(c) && is_of(c)).map(|c| c.context.as_str()).collect();
     if read.is_empty() && over.is_empty() {
         return Ok(out);
     }
@@ -294,7 +300,13 @@ pub(crate) fn contexts(req: &KernRequest, pairs: &[KernPair], warnings: &mut Vec
                         let (kerned, contextual) = value;
                         let given = given.values.get(contextual).map(Vec::as_slice).unwrap_or_default();
                         let ordinary = kerned.and_then(|v| ordinary.values.get(v)).and_then(|v| neutral_value(v, axes).x_advance).unwrap_or_default();
-                        let difference = difference(req, given, &ordinary)?;
+                        let mut difference = difference(req, given, &ordinary)?;
+                        // Right-to-left text goes from the right end of a glyph, so its origin moves with the advance.
+                        if direction == Direction::Rtl
+                            && let Some(value) = &mut difference
+                        {
+                            value.x_placement.clone_from(&value.x_advance);
+                        }
                         values.insert(value, difference.clone());
                         difference
                     }

@@ -145,6 +145,7 @@ fn found(session: &mut Session, question: &Question) -> Result<Found, String> {
             if then != was {
                 let params = json!({
                     "first": one["first"], "second": one["second"], "before": one["before"], "after": one["after"], "value": then, "master": master,
+                    "direction": one["direction"],
                 });
                 // A context the engine can't write any more is said here, not when the button is pressed.
                 session.execute("kerning.setContext", &params).map_err(|e| plain(&e))?;

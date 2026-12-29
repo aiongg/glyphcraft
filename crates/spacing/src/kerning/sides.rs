@@ -63,6 +63,11 @@ pub fn facing(direction: Direction, position: Position) -> GroupSide {
     }
 }
 
+/// The place in the pairs of `direction` that `side` faces; `None` where none does.
+pub(super) fn position_in(direction: Direction, side: GroupSide) -> Option<Position> {
+    [Position::First, Position::Second].into_iter().find(|p| facing(direction, *p) == side)
+}
+
 /// The stored prefix of a group side at `position`: it names where the side stands in the pair
 /// as drawn (`@MMK_L_` on the left, `@MMK_R_` on the right, `@MMK_T_` on top, `@MMK_B_` below).
 pub fn prefix(direction: Direction, position: Position) -> &'static str {

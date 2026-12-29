@@ -27,14 +27,14 @@ pub struct Remark {
 pub struct GlyphRow {
     pub name: String,
     pub code: String,
+    /// What it is and when the font uses it, in gray behind the name.
+    pub about: String,
     /// What stands in the place of its picture while it has none.
     pub character: Option<char>,
     pub state: Option<GlyphState>,
     /// The glyphs it is built from.
     pub parts: Vec<String>,
     pub remark: Option<Remark>,
-    /// What the pointer finds out about it besides its name.
-    pub note: String,
 }
 
 pub struct GlyphRows<'a> {
@@ -195,6 +195,13 @@ fn row(ui: &Ui, at: usize, rect: Rect, one: &GlyphRow, drawn: Option<Drawn<'_>>,
         look.text
     };
     words(ui, name, &one.name, ink);
+    if !one.about.is_empty() {
+        let behind = name.with_min_x(name.left() + wide(ui, &one.name, Face::Plain, size::WORDS) + gap::M);
+        // Less room holds no word of it.
+        if behind.width() > size::GLYPH_ROW {
+            words_in(ui, behind, &one.about, FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
+        }
+    }
     words(ui, code, &one.code, look.quiet);
 
     let mut left = end.left();
@@ -218,9 +225,9 @@ fn row(ui: &Ui, at: usize, rect: Rect, one: &GlyphRow, drawn: Option<Drawn<'_>>,
     let response = ui.interact(name, id.with("name"), Sense::HOVER);
     let said = one.state.map_or("", GlyphState::name);
     let remark = one.remark.as_ref().map_or("", |remark| remark.full.as_str());
-    response.widget_info(|| WidgetInfo::labeled(Role::ListItem, true, format!("{} {} {said} {remark}", one.name, one.code)));
-    if !one.note.is_empty() {
-        response.on_hover_text(format!("{}\n{}", one.name, one.note));
+    response.widget_info(|| WidgetInfo::labeled(Role::ListItem, true, format!("{} {} {} {said} {remark}", one.name, one.about, one.code)));
+    if !one.about.is_empty() {
+        response.on_hover_text(format!("{}\n{}", one.name, one.about));
     } else if wide(ui, &one.name, Face::Plain, size::WORDS) > name.width() {
         response.on_hover_text(&one.name);
     }
