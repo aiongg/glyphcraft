@@ -14,7 +14,7 @@ use glyphcraft_kit::{Cx, Look, Value, gap, json, size};
 use glyphcraft_widgets::fields::page_height;
 use glyphcraft_widgets::print::Print;
 
-use super::{ALL, BESIDE, LINE, LINE_SIZE, LINE_SIZES, Made, PAPERS, Proof, SELECTED, SHEETS, choose, keep, save};
+use super::{ALL, BESIDE, LINE, LINE_SIZE, LINE_SIZES, Made, PAPERS, Proof, SELECTED, SHEETS, SIZES, choose, keep, save};
 
 /// A small page and the cell around it.
 const PAGE: egui::Vec2 = egui::vec2(54.0, 70.0);
@@ -151,6 +151,15 @@ impl Proof {
             }
         });
         self.switches(ui, cx, sheet);
+        if sheet == SIZES
+            && let Some(sizes) = self.sizes.as_mut()
+        {
+            let field = TextField::new("Sizes".to_owned(), Bind::bound(sizes)).sizing(Sizing::FillWidth).limit(400).id_salt("proof sizes");
+            ui.allocate_ui_with_layout(vec2(width, size::CONTROL), Layout::left_to_right(Align::Min), |ui| {
+                ui.set_width(width);
+                field.show(ui);
+            });
+        }
         if let Some(text) = Proof::words_of(sheet).and_then(|(at, _)| self.texts.get_mut(at)?.as_mut()) {
             let field = TextField::new("Text".to_owned(), Bind::bound(text))
                 .sizing(Sizing::FillWidth)
