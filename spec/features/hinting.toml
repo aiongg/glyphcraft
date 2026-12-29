@@ -61,6 +61,7 @@ when = "v1"
 ref = "Glyphs"
 details = [
   "Select two points across a stroke › right-click › *Add Horizontal Hint* or *Add Vertical Hint*.",
+  "A stem hint starts at its lower edge, whichever point you chose first.",
   "A hint shows as a gray band with its place and width, such as `80, 90`. Click the label to select it.",
   "The hint follows its points when you move them.",
   "Edge only, for a flat top or bottom: right-click a hint’s label › *Make Ghost Hint*.",

@@ -107,6 +107,7 @@ fix = "In Glyphs, each master has one background, and none is shared."
 details = [
   "Any number for each master: *Layers › + › Background*. A new one belongs to the master you work in.",
   "Each has a name; double-click it to rename. The eye hides each one.",
+  "Drag a background up or down to change the order of a master’s backgrounds. They all move with its left side bearing.",
   "Drag a background to another master, or onto *All Masters* at the foot of the list: it lies behind every master. With ⌥: a copy.",
   "It works like a layer: all tools draw in it, and what you select can be moved, scaled and deleted.",
   "With the Text tool, what you type goes into it as components, side by side by width and kerning. ⌫ takes the last one out. The line stays as it is. Esc ends it.",

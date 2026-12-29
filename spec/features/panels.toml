@@ -141,6 +141,7 @@ details = [
   "Each row has an eye and a lock at the left, a sign for its layer type, a small picture, its name, and signs at the right. The rows of alternate shapes have no picture.",
   "What is never in the exported font is tinted, with its name in italics: the background, the versions and all in them. The color: *Settings › Colors › Not in Font*.",
   "While you draw in a background, its row and the canvas are purple. *Esc* goes back.",
+  "Pointing at the row of a shape marks it on the canvas. Below the last row: right-click for *Keep Version* and what *+* adds; shapes dropped there go to the back.",
   "Double-click a component or path to edit it on its own; *Esc* goes one step out.",
   "The row of a color layer, and of a shape in it, shows its color as a square; a click selects it and opens *Color*.",
 ]
@@ -273,7 +274,7 @@ details = [
   "Red is only a target that isn’t met. The clicked number has the color of a selection.",
 ]
 rows = [
-  { label = "Letter", serves = ["3.3.3"], note = "click to choose, double-click to open" },
+  { label = "Letter", serves = ["3.3.3"], note = "click to choose, double-click to open, drag to sort" },
   { label = "Number", serves = ["3.3.3"], note = "click to type its target, *Tab* goes to the next; right-click: *Open*, *Move Measurement*, *Set Target…*, *Use … as Target*, *Use All as Targets*, *Delete Measurement*, *Remove*" },
   { heading = "Foot" },
   { label = "Target", serves = ["3.3.3"], note = "shows the targets below the numbers; off at first" },
