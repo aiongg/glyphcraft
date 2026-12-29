@@ -1,6 +1,9 @@
 //! Component from Selection (`glyph.componentFromSelection`): the selected shapes become a glyph of their own and a component
 //! of it stands where they were.
 //!
+//! - **Part of an outline** can be given as `points`: the nodes of one closed path that follow each other. A straight line
+//!   between the two ends cuts them off as a closed path of their own, which becomes the component ([`cut`]). That is done on
+//!   every layer that takes part, and only when every master does.
 //! - **The glyph looks the same afterwards**, and the command proves it ([`keep_look`]): each layer that takes part is compared
 //!   with what it was once the parts are aligned, and where it is more than [`CLOSE`] different anywhere, the command refuses
 //!   and nothing changes. Automatic alignment is turned off on the components it would move, in the glyph and in the new one.
@@ -25,11 +28,13 @@ use glyphcraft_components::default_anchors::{default_anchor_names, font_anchors}
 use glyphcraft_components::first_places::{given_empty, moves_placed_parts};
 use glyphcraft_components::own_names::OwnNames;
 use glyphcraft_components::propagate::{BaseRead, base_read};
-use glyphcraft_geom::{Affine, Point, Rect, Shape as _, round_to_grid};
+use glyphcraft_geom::{Affine, Line, Point, Rect, Shape as _, round_to_grid};
 use glyphcraft_hinting::{RemapMode, RemapReport, Renumbered, Upkeep, remap_layer};
 use glyphcraft_interp::labels::layer_title;
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Alignment, Anchor, Component, Font, Glyph, Layer, LayerSide, MAX_GLYPHS, Shape, insertion_index};
+use glyphcraft_model::{
+    Alignment, Anchor, Component, Font, Glyph, Layer, LayerSide, MAX_GLYPHS, Node, NodeId, NodeKind, Path, Shape, insertion_index,
+};
 use glyphcraft_pathops::Contour;
 use glyphcraft_pathops::matcher::{Match, MatchOptions, match_outline_where};
 use serde_json::{Value, json};
@@ -190,6 +195,138 @@ pub fn is_locked(layer: &Layer, at: usize) -> bool {
 
 fn outlines(layer: &Layer, shapes: &[usize]) -> Vec<Contour> {
     shapes.iter().filter_map(|&i| if let Some(Shape::Path(path)) = layer.shapes.get(i) { Some(contour(path)) } else { None }).collect()
+}
+
+// ── Cutting a drawing off an outline ───────────────────────────────────────────────────────────
+
+/// The paths that `points` name, when each is named with all its on-curve nodes.
+fn whole_paths(layer: &Layer, points: &[(usize, usize)]) -> Option<BTreeSet<usize>> {
+    let shapes: BTreeSet<usize> = points.iter().map(|&(shape, _)| shape).collect();
+    let chosen: HashSet<(usize, usize)> = points.iter().copied().collect();
+    let whole = |&shape: &usize| match layer.shapes.get(shape) {
+        Some(Shape::Path(path)) => {
+            let handles = !path.nodes.iter().any(Node::on_curve);
+            path.nodes.iter().enumerate().all(|(i, n)| chosen.contains(&(shape, i)) || !(handles || n.on_curve()))
+        }
+        _ => false,
+    };
+    shapes.iter().all(whole).then_some(shapes)
+}
+
+/// The on-curve nodes at the two ends of the nodes `chosen` of `path`, in the direction of the path.
+fn ends_of(path: &Path, chosen: &BTreeSet<usize>) -> std::result::Result<(usize, usize), &'static str> {
+    const ONE: &str = "select nodes that follow each other";
+    let on: Vec<(usize, bool)> = path.nodes.iter().enumerate().filter(|(_, n)| n.on_curve()).map(|(i, _)| (i, chosen.contains(&i))).collect();
+    let picked = on.iter().filter(|(_, picked)| *picked).count();
+    if picked < 2 || picked >= on.len() {
+        return Err("select part of the outline, at least two nodes");
+    }
+    let before = |i: usize| if i > 0 { on.get(i - 1) } else { on.last() };
+    let mut starts = on.iter().enumerate().filter(|(i, (_, picked))| *picked && !before(*i).is_some_and(|(_, picked)| *picked));
+    let (Some((at, &(first, _))), None) = (starts.next(), starts.next()) else { return Err(ONE) };
+    let last = on.get(at.saturating_add(picked - 1).checked_rem(on.len()).unwrap_or(0)).ok_or(ONE)?.0;
+    Ok((first, last))
+}
+
+/// `path` cut by a straight line from the node `first` to the node `last`: what is left, and the nodes from `first` to `last`.
+/// Both are closed, and together they fill what `path` filled.
+fn halves(path: &Path, first: usize, last: usize) -> std::result::Result<(Path, Path), &'static str> {
+    const LEAVES: &str = "a straight line between the two ends would leave the drawing";
+    if !path.closed {
+        return Err("the outline is open");
+    }
+    let drawn = path.to_drawn_bez().map_err(|_| "the outline cannot be drawn")?;
+    let whole = path.to_bez().map_err(|_| "the outline cannot be drawn")?;
+    if drawn != whole {
+        return Err("the outline has nodes that place themselves");
+    }
+    let len = path.nodes.len();
+    let around = |from: usize, to: usize| -> Vec<Node> {
+        let count = if to >= from { to - from } else { len.saturating_sub(from).saturating_add(to) };
+        let mut nodes: Vec<Node> = (0..=count).filter_map(|k| path.nodes.get(from.saturating_add(k).checked_rem(len)?)).cloned().collect();
+        // The line that closes it ends at the first node: neither end is a smooth join any more.
+        if let Some(node) = nodes.first_mut() {
+            node.kind = NodeKind::Line;
+            (node.smooth, node.tangent) = (false, false);
+        }
+        if let Some(node) = nodes.last_mut() {
+            (node.smooth, node.tangent) = (false, false);
+        }
+        nodes
+    };
+    let mut rest = path.clone();
+    rest.nodes = around(last, first);
+    let mut part = path.clone();
+    part.nodes = around(first, last);
+    // The two ends stay the nodes they were in what is left.
+    for node in [0, part.nodes.len().saturating_sub(1)] {
+        if let Some(node) = part.nodes.get_mut(node) {
+            node.id = NodeId::default();
+        }
+    }
+    let (Some(a), Some(b)) = (path.nodes.get(first), path.nodes.get(last)) else { return Err(LEAVES) };
+    let line = Line::new(a.point(), b.point());
+    let crossed = whole.segments().any(|s| s.intersect_line(line).iter().any(|hit| hit.line_t > 1e-6 && hit.line_t < 1.0 - 1e-6));
+    let side = whole.area().signum();
+    let fills = |p: &Path| p.to_bez().is_ok_and(|b| b.area() * side > 1.0);
+    if crossed || !fills(&part) || !fills(&rest) {
+        return Err(LEAVES);
+    }
+    Ok((rest, part))
+}
+
+/// The font with the drawing on `t.points` of the edited layer cut off as a path of its own, on every layer built like it,
+/// and the shape index of that path. Every master has to be built like it.
+fn cut(font: &Font, p: &Params, t: &Targets, own: bool, told: &mut Told) -> Result<(Font, usize)> {
+    let r = t.resolve(font)?;
+    let shape = t.points.first().map_or(0, |&(shape, _)| shape);
+    if !t.shapes.is_empty() || t.points.iter().any(|&(other, _)| other != shape) {
+        return Err(p.bad("select nodes of one path, or whole paths"));
+    }
+    let Some(Shape::Path(path)) = r.layer.shapes.get(shape) else { return Err(p.bad(format!("shape {shape} is not a path"))) };
+    let chosen: BTreeSet<usize> = t.points.iter().map(|&(_, node)| node).collect();
+    let (first, last) = ends_of(path, &chosen).map_err(|why| p.bad(why))?;
+    let (take, skipped) = layers(font, r.glyph, r.layer, own);
+    if own || !skipped.is_empty() {
+        let unlike = skipped.iter().filter_map(|s| s.get("name").and_then(Value::as_str)).collect::<Vec<_>>().join(", ");
+        return Err(p.bad(if own { "all masters are cut or none".to_string() } else { format!("built differently: {unlike}") }));
+    }
+    let mut new = Vec::with_capacity(take.len());
+    for layer in take {
+        let title = || layer_title(font, layer);
+        if dressed(layer).contains(&shape) {
+            return Err(p.bad(format!("{}: the outline holds a corner or a cap", title())));
+        }
+        if is_locked(layer, shape) {
+            return Err(p.bad(format!("{}: the path is locked", title())));
+        }
+        let Some(Shape::Path(path)) = layer.shapes.get(shape) else { return Err(p.bad(format!("{}: built differently", title()))) };
+        let (rest, part) = halves(path, first, last).map_err(|why| p.bad(format!("{}: {why}", title())))?;
+        let mut cut = layer.clone();
+        if let Some(slot) = cut.shapes.get_mut(shape) {
+            *slot = Shape::Path(rest);
+        }
+        cut.shapes.insert(shape.saturating_add(1).min(cut.shapes.len()), Shape::Path(part).anew());
+        if !cut.info.hints.is_empty() {
+            let mut report = RemapReport::default();
+            if let Some(renumbered) = remap_layer(layer, &cut, &r.glyph.name, RemapMode::Edit, &mut report) {
+                cut = renumbered;
+            }
+            told.upkeep.add(&r.glyph.name, &cut.id, report);
+        }
+        new.push(cut);
+    }
+    let name = r.glyph.name.clone();
+    let mut next = font.clone();
+    {
+        let mut glyph = next.glyph_mut(&name)?;
+        for layer in new {
+            if let Some(slot) = glyph.layers.iter_mut().find(|l| l.id == layer.id) {
+                *slot = layer;
+            }
+        }
+    }
+    Ok((next, shape.saturating_add(1)))
 }
 
 // ── Equal drawings ──────────────────────────────────────────────────────────────────────────────
@@ -700,6 +837,28 @@ fn picked(p: &Params, t: &Targets, layer: &Layer) -> Result<BTreeSet<usize>> {
 }
 
 pub fn make(font: &mut Font, data: &GlyphData, p: &Params, t: &Targets, own: bool, told: &mut Told) -> Result<Made> {
+    if !t.points.is_empty() {
+        let r = t.resolve(font)?;
+        crate::check_unlocked(r.glyph)?;
+        // Nodes that are all of their paths stand for those paths.
+        if let Some(shapes) = whole_paths(r.layer, &t.points) {
+            let mut whole = t.clone();
+            whole.points = Vec::new();
+            whole.shapes.extend(shapes);
+            whole.shapes.sort_unstable();
+            whole.shapes.dedup();
+            return make(font, data, p, &whole, own, told);
+        }
+        let (next, part) = cut(font, p, t, own, told)?;
+        let mut whole = t.clone();
+        whole.points = Vec::new();
+        whole.shapes = vec![part];
+        // What follows looks the same as the cut font, which fills what the font filled.
+        let mut done = next;
+        let made = make(&mut done, data, p, &whole, own, told)?;
+        *font = done;
+        return Ok(made);
+    }
     let r = t.resolve(font)?;
     crate::check_unlocked(r.glyph)?;
     let id = r.layer.id.clone();

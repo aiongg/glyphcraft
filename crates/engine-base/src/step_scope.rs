@@ -38,6 +38,7 @@ pub struct StepScope {
     told: bool,
     unnoted: bool,
     made_in: Option<String>,
+    through: Vec<String>,
 }
 
 /// The two glyphs differ in more than their names.
@@ -76,9 +77,10 @@ impl DocState {
 
 impl StepScope {
     /// Notes the edit that leads from `before` to `after`.
-    pub(crate) fn add(&mut self, before: &Font, after: &Font, renamed: bool, made_in: Option<&str>) {
+    pub(crate) fn add(&mut self, before: &Font, after: &Font, renamed: bool, made_in: Option<&str>, through: &[String]) {
         self.told = true;
         self.made_in = made_in.map(str::to_string);
+        self.through = through.to_vec();
         if renamed || !same_names(before, after) {
             self.whole = true;
             self.direct.extend(differing(before, after).cloned());
@@ -97,7 +99,7 @@ impl StepScope {
 
     /// The glyphs the step from `before` to `after` changed itself, and whether it changed more than glyphs. A step
     /// no edit was noted for changed more, as far as anybody knows.
-    pub(crate) fn take(&mut self, before: &Font, after: &Font) -> (Arc<[String]>, bool, Option<String>) {
+    pub(crate) fn take(&mut self, before: &Font, after: &Font) -> (Arc<[String]>, bool, Option<String>, Vec<String>) {
         let mut scope = std::mem::take(self);
         // No edit says which glyphs a step like this is about, so it is about all that differ.
         let unnoted = !scope.told || scope.unnoted || !same_names(before, after);
@@ -108,7 +110,7 @@ impl StepScope {
             (Some(a), Some(b)) => !Arc::ptr_eq(a, b) && a != b,
             _ => true,
         };
-        (scope.direct.into_iter().filter(changed).collect(), scope.whole || unnoted, scope.made_in)
+        (scope.direct.into_iter().filter(changed).collect(), scope.whole || unnoted, scope.made_in, scope.through)
     }
 }
 

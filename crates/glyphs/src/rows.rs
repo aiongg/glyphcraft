@@ -120,7 +120,7 @@ fn wish(cx: &Cx<'_>, row: &'static str) {
 fn run_on(cx: &Cx<'_>, command: &'static str) {
     let glyphs = targets(cx);
     // A background has no anchors.
-    if glyphs.is_empty() || (cx.in_background() && matches!(command, "glyph.setAnchors" | "glyph.resetAnchors")) {
+    if glyphs.is_empty() || (cx.in_background() && command == "glyph.setAnchors") {
         return;
     }
     let mut params = json!({ "glyphs": glyphs });
@@ -137,7 +137,7 @@ fn run_on(cx: &Cx<'_>, command: &'static str) {
     // The drawing one sees: in a letter that can be a version or a special layer.
     let layer = if cx.selected_letters().is_empty() { cx.layer().or(cx.master()) } else { cx.master() };
     if let (Some(layer), Some(map)) = (layer, params.as_object_mut())
-        && matches!(command, "glyph.decomposeGlyph" | "glyph.setAnchors" | "glyph.resetAnchors")
+        && matches!(command, "glyph.decomposeGlyph" | "glyph.setAnchors")
     {
         map.insert("layer".into(), json!(layer));
     }
@@ -196,5 +196,4 @@ pub const ROWS: &[RowDef] = &[
     RowDef::new("glyph.create-composite", create_composite).when(in_front),
     RowDef::new("glyph.decompose", |cx| run_on(cx, "glyph.decomposeGlyph")).when(has_targets),
     RowDef::new("glyph.set-anchors", |cx| run_on(cx, "glyph.setAnchors")).when(in_front),
-    RowDef::new("glyph.reset-anchors", |cx| run_on(cx, "glyph.resetAnchors")).when(in_front),
 ];

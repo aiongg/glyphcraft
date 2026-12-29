@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::Font;
+use glyphcraft_kit::engine::model::noun;
 use glyphcraft_kit::state::Question;
 use glyphcraft_kit::{Cx, FilePick, Part, Room, RowDef, RowState, Ui, Value, gap, json, plain};
 use glyphcraft_widgets::blocks::{Count, Entry, Fill, PickList, Rows, Tabs, grouped};
@@ -186,9 +187,9 @@ impl Part for Metrics {
             Some(Ok(counts)) => {
                 let change = |(was, then): (u64, u64)| format!("{} → {}", grouped(was), grouped(then));
                 let holds = counts.holds;
-                let spacing = Count::Words(format!("{} glyphs", grouped(counts.spacing)));
+                let spacing = Count::Words(format!("{} {}", grouped(counts.spacing), noun(counts.spacing, "glyph", "glyphs")));
                 let no_spacing = if holds.font { "Fonts give kerning and groups only" } else { "No spacing in this file" };
-                let kerning = Count::Words(format!("{} pairs", change(counts.pairs)));
+                let kerning = Count::Words(format!("{} {}", change(counts.pairs), noun(counts.pairs.1, "pair", "pairs")));
                 let glyphs = holds.font && (ends(question, "glyphs") || ends(question, "glyphspackage"));
                 let no_kerning = if glyphs { "A .glyphs file gives groups only" } else { "No kerning in this file" };
                 let rows = [

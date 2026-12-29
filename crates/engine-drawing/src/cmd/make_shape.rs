@@ -83,7 +83,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Shape from Selection",
             [],
             None,
-            "{glyph: name, layer?: id (a master layer), points?: [[shape, node]], shapes?: [indices]} what a drawing can be made of and what that gives, without a change to the font. Nodes across the end of a stroke, between two sides that run alike, make a stroke end; other nodes make a corner shape; `shapes`, or all the nodes of one or more paths, make a component. An error with the reason where that command would refuse → {command: the id of the command that makes it, params: what to run it with, kind: corner|cap|component, name: the glyph it gets, created: bool (false: a glyph that draws the same is used), linked: how many equal drawings of the glyph get it too, notLinked, skipped: as in the reply of that command}",
+            "{glyph: name, layer?: id (a master layer), points?: [[shape, node]], shapes?: [indices]} what a drawing can be made of and what that gives, without a change to the font. Nodes across the end of a stroke, between two sides that run alike, make a stroke end; other nodes make a corner shape; `shapes`, or all the nodes of one or more paths, make a component. An error with the reason where that command would refuse → {command: the id of the command that makes it, params: what to run it with, kind: corner|cap|component, name: the glyph it gets, created: bool (false: a glyph that draws the same is used), linked: how many equal drawings of the glyph get it too, notLinked, skipped: as in the reply of that command}. For nodes of one path the answer also has `choices`: these fields for component, cap and corner in this order, or {kind, why} where one is refused; a component is then cut off the outline by a straight line between the two ends",
             has_doc,
             shape_from_selection
         ),
@@ -784,25 +784,52 @@ fn shape_from_selection(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let drawing = drawn_as(r.layer, &t.points.iter().copied().collect(), &t.shapes.iter().copied().collect()).map_err(|why| p.bad(why))?;
     t.layer = Some(r.layer.id.clone());
-    let (kind, word) = match &drawing {
-        Drawing::Component(shapes) => {
-            t.points = Vec::new();
-            t.shapes = shapes.iter().copied().collect();
-            let params = t.to_json();
-            let mut told = super::make_component::trial(font, &data, &t, &params)?;
-            if let Some(o) = told.as_object_mut() {
-                o.extend([("command".into(), json!(drawing.command())), ("params".into(), params), ("kind".into(), json!("component"))]);
-            }
-            return Ok(told);
+    let component = |t: &Targets| {
+        let params = t.to_json();
+        let mut told = super::make_component::trial(font, &data, t, &params)?;
+        if let Some(o) = told.as_object_mut() {
+            o.extend([("command".into(), json!("glyph.componentFromSelection")), ("params".into(), params), ("kind".into(), json!("component"))]);
         }
-        Drawing::Corner => (Kind::Corner, "corner"),
-        Drawing::Cap => (Kind::Cap, "cap"),
+        Ok::<Value, crate::EngineError>(told)
     };
-    let made = plan(&p, &t, font, &data, kind)?;
-    Ok(json!({
-        "command": drawing.command(), "params": t.to_json(), "kind": word, "name": made.name, "created": made.made.is_some(),
-        "linked": made.linked, "notLinked": made.not_linked, "skipped": made.skipped,
-    }))
+    if let Drawing::Component(shapes) = &drawing {
+        t.points = Vec::new();
+        t.shapes = shapes.iter().copied().collect();
+        return component(&t);
+    }
+    let shape = |kind: Kind| {
+        let (drawing, word) = match kind {
+            Kind::Corner => (Drawing::Corner, "corner"),
+            Kind::Cap => (Drawing::Cap, "cap"),
+        };
+        let made = plan(&p, &t, font, &data, kind)?;
+        Ok::<Value, crate::EngineError>(json!({
+            "command": drawing.command(), "params": t.to_json(), "kind": word, "name": made.name, "created": made.made.is_some(),
+            "linked": made.linked, "notLinked": made.not_linked, "skipped": made.skipped,
+        }))
+    };
+    // Nodes of one path: a component cut off by a straight line, or the shape that the fitting hangs on the outline.
+    let made = [("component", component(&t)), ("cap", shape(Kind::Cap)), ("corner", shape(Kind::Corner))];
+    let own = if drawing == Drawing::Cap { 1 } else { 2 };
+    let first = made.iter().enumerate().filter(|(_, (_, made))| made.is_ok()).map(|(i, _)| i).min_by_key(|&i| (i != 0, i != own));
+    let choices: Vec<Value> = made
+        .iter()
+        .map(|(word, made)| match made {
+            Ok(told) => told.clone(),
+            Err(crate::EngineError::BadParams { message, .. }) => json!({"kind": word, "why": message}),
+            Err(e) => json!({"kind": word, "why": e.to_string()}),
+        })
+        .collect();
+    // What the drawing is, as the nodes show it, stays the answer; the choice is in `choices`.
+    let shown = made.iter().enumerate().find(|(i, (_, made))| *i == own && made.is_ok()).map(|(i, _)| i).or(first);
+    let Some(mut answer) = shown.and_then(|i| choices.get(i).cloned()) else {
+        let [_, cap, corner] = made;
+        return if drawing == Drawing::Cap { cap.1 } else { corner.1 };
+    };
+    if let Some(o) = answer.as_object_mut() {
+        o.insert("choices".into(), Value::Array(choices));
+    }
+    Ok(answer)
 }
 
 fn cap_from_selection(s: &mut Session, v: &Value) -> Result<Value> {

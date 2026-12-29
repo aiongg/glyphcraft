@@ -116,11 +116,6 @@ fn is_backup(l: &Layer) -> bool {
     l.is_version()
 }
 
-/// The time of the session's clock as a version is dated.
-fn kept_now(s: &Session) -> Option<String> {
-    s.clock.as_ref().and_then(|clock| clock()).and_then(crate::clock::last_change_text)
-}
-
 /// `glyphs`, all existing, not empty.
 fn glyph_list(p: &Params, font: &Font) -> Result<Vec<String>> {
     let glyphs = p.opt_glyphs("glyphs", font)?.ok_or_else(|| p.bad("`glyphs` is required"))?;
@@ -146,13 +141,6 @@ pub(super) fn layer_name(p: &Params, key: &str) -> Result<Option<String>> {
 }
 
 /// The default name of a new backup layer: the date and time, UTC.
-/// The name of the next version of `master`: one more than the highest number among those the glyph has.
-fn version_name(glyph: &Glyph, master: &str) -> String {
-    let numbers = glyph.layers.iter().filter(|l| l.master == master && !l.is_master_layer());
-    let last = numbers.filter_map(|l| l.info.name.as_deref()?.strip_prefix("Version ")?.parse::<u32>().ok()).max();
-    format!("Version {}", last.unwrap_or(0).saturating_add(1))
-}
-
 /// `secs` after the Unix epoch as `YYYY-MM-DD HH:MM`, UTC.
 pub(super) fn date_time(secs: i64) -> String {
     // Years 1970 to 9999 keep every step below in range.
@@ -320,17 +308,9 @@ fn add_backup_layer(s: &mut Session, p: &Value) -> Result<Value> {
             }
             let mut layer = source.clone();
             copies.place(glyph, [source], &mut layer);
-            layer.id = id.clone();
             let own = name.clone().unwrap_or_else(|| version_name(&g, &layer.master));
             named.get_or_insert_with(|| own.clone());
-            layer.info.name = Some(own);
-            layer.info.attrs = LayerAttrs::default();
-            layer.forget_role();
-            layer.set_own_text(KEPT, now.as_deref());
-            set_inactive(&mut layer, false);
-            layer.info.visible = false;
-            let at = g.layers.iter().rposition(|l| l.master == layer.master).map_or(g.layers.len(), |i| i + 1);
-            g.layers.insert(at, layer);
+            keep_version(&mut g, layer, id.clone(), own, now.as_deref());
         }
         Ok(named)
     })?;

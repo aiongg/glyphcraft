@@ -33,8 +33,8 @@ pub(super) fn component_from_selection(s: &mut Session, value: &Value) -> Result
     if t.side != LayerSide::Foreground {
         return Err(p.bad("works on the foreground of a layer"));
     }
-    if !(t.points.is_empty() && t.segments.is_empty() && t.anchors.is_empty() && t.guides.is_empty() && t.annotations.is_empty()) {
-        return Err(p.bad("takes `shapes` only"));
+    if !(t.segments.is_empty() && t.anchors.is_empty() && t.guides.is_empty() && t.annotations.is_empty()) {
+        return Err(p.bad("takes `shapes` or `points` only"));
     }
     let own = match p.opt_str("masters")? {
         Some("own") => true,
@@ -44,6 +44,7 @@ pub(super) fn component_from_selection(s: &mut Session, value: &Value) -> Result
     let data = s.glyph_data()?;
     let made = s.edit_told("Component from Selection", |font, told| make(font, &data, &p, &t, own, told))?;
     t.layer = Some(made.layer.clone());
+    t.points = Vec::new();
     t.shapes = made.components.iter().take(1).copied().collect();
     Ok(json!({
         "name": made.name,

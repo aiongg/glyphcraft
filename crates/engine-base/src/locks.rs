@@ -56,7 +56,7 @@ pub enum PathRule {
 }
 
 /// The commands that change the drawing begin with one of these.
-const DRAWS: [&str; 18] = [
+const DRAWS: [&str; 19] = [
     "path.",
     "transform.",
     "selection.",
@@ -66,6 +66,7 @@ const DRAWS: [&str; 18] = [
     "edit.cut",
     "edit.delete",
     "edit.copyLayerToLayer",
+    "edit.copyToAllMasters",
     "edit.pasteSpecial",
     "glyph.",
     "guide.sliceContours",

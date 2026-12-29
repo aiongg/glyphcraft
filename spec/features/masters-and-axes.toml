@@ -310,6 +310,7 @@ ref = "ours"
 details = [
   "It replaces the shapes and components of the master you see. ⌘Z brings the old drawing back.",
   "With several letters selected, each takes its own drawing.",
+  "*Copy to All Masters*, in the same menu: the drawing of this master, with its anchors and width, goes into all others. What was there stays as a version; an empty master just gets it. One Undo. *(ours)*",
   "A letter without a drawing in that master is left as it is and named.",
   "Also: replace a drawing with the shape calculated from the other masters, or only its width. For a drawing between masters: 9.2.5.",
 ]

@@ -25,6 +25,7 @@ use super::paste_scale::{self, PasteScale};
 use super::power_guides::node_list;
 use super::*;
 use crate::EngineError;
+use crate::cmd::layers::{MAX_LAYERS, keep_version, kept_now, new_layer_id, version_name};
 use crate::params::{Params, TargetKind, Targets};
 use crate::stated_placement::Copies;
 
@@ -55,6 +56,16 @@ pub fn specs() -> Vec<CommandSpec> {
             "{glyphs?: [names] (default: every glyph), from: layer id | fromName: layer name, to: layer id | toName: layer name, mode?: \"replace\" | \"append\" (default replace), points?: [[shape, node]], whole?: bool} copies the paths and components of layer `from` into layer `to` of each glyph, as one undo step. A name stands for each glyph's first layer of that name that is not a master layer, or for the master layer of the master called so. replace removes the paths and components `to` had (its images and other shapes stay); append adds the copies after them. With `points` and no `mode`, only the places of these points are copied, and whether each is smooth; a glyph whose layers do not have the same points in those shapes is skipped. Without `points`, the advance width comes along with a drawing that goes where nothing is drawn yet (an image does not count); where something is drawn in `to`, its width stays, and a glyph whose two widths differ is listed in `widthKept`. Where nothing is drawn in `from`, the width stays and nothing is said. Anchors, vertical metrics and the background are not copied. With `whole`, which goes neither with `points` nor with append, the layer `to` also gets the width, the anchors and the hints (serifs included) of `from`, and a glyph with nothing drawn in `from` is skipped. A glyph without both layers, and a locked glyph the copy would change, is skipped and listed; when no glyph has both layers the command fails → {copied: [names], skipped: [{glyph, reason}], widthKept?: [names]}",
             has_doc,
             copy_layer_to_layer
+        )
+        .targets(&[TargetKind::Glyphs]),
+        cmd!(
+            "edit.copyToAllMasters",
+            "Copy to All Masters",
+            [],
+            None,
+            "{glyph?: name, glyphs?: [names] (one of the two), from?: master id (default: the first master)} the paths, components, width, anchors and hints of each glyph's layer of master `from` go into its layers of all other masters, as one undo step. What a master had drawn there, or its anchors, stays as a version of that master; a master with neither gets the drawing and no version. Images and the background stay. A master that has it already is left as it is. A glyph with nothing drawn and no anchors in `from` while another master has some, and a locked glyph the copy would change, is skipped and listed → {copied: [names], kept: number of versions made, skipped: [{glyph, reason}]}",
+            has_doc,
+            copy_to_all_masters
         )
         .targets(&[TargetKind::Glyphs]),
         cmd!(
@@ -626,6 +637,102 @@ fn copy_layer_to_layer(s: &mut Session, p: &Value) -> Result<Value> {
         o.insert("widthKept".into(), json!(width_kept));
     }
     Ok(out)
+}
+
+// ── Copy to All Masters ─────────────────────────────────────────────────────────────────────────
+
+/// What one master layer of a glyph gets, with the name of the version that keeps what it had.
+struct Given {
+    layer: String,
+    shapes: Vec<Shape>,
+    keeps: Option<(String, String)>,
+}
+
+fn copy_to_all_masters(s: &mut Session, p: &Value) -> Result<Value> {
+    let p = Params::new("edit.copyToAllMasters", p)?;
+    let font = s.font()?;
+    let names = match (p.get("glyph"), p.get("glyphs")) {
+        (Some(_), None) => vec![p.str("glyph")?.to_string()],
+        (None, Some(_)) => glyph_names(&p, font)?,
+        _ => return Err(p.bad("give `glyph` or `glyphs`")),
+    };
+    let from = match p.opt_str("from")? {
+        Some(id) => font.master(id).map_err(|_| p.bad(format!("there is no master `{id}`")))?.id.clone(),
+        None => font.default_master()?.id.clone(),
+    };
+    if font.masters.len() < 2 {
+        return Err(p.bad("the font has one master"));
+    }
+    let data = s.glyph_data()?;
+    let mut copies = Copies::new(font, font, &data);
+    let mut plan: Vec<(String, f64, Vec<Anchor>, Vec<Hint>, Vec<Given>)> = Vec::new();
+    let (mut skipped, mut kept) = (Vec::new(), 0usize);
+    for name in &names {
+        let g = font.glyph(name).ok_or_else(|| p.bad(format!("there is no glyph `{name}`")))?;
+        let Some(src) = g.layers.iter().find(|l| l.id == from) else {
+            skipped.push(json!({"glyph": name, "reason": "it has no layer of that master"}));
+            continue;
+        };
+        let others = || g.layers.iter().filter(|l| l.is_master_layer() && l.id != from);
+        let has = |l: &Layer| is_drawn(l) || !l.anchors.is_empty();
+        if !has(src) && others().any(has) {
+            skipped.push(json!({"glyph": name, "reason": "nothing is drawn in that master"}));
+            continue;
+        }
+        let mut given = Vec::new();
+        let mut taken: HashSet<String> = g.layers.iter().map(|l| l.id.clone()).collect();
+        for dst in others() {
+            let mut of = src.clone();
+            copies.place(name, [src], &mut of);
+            let mut shapes: Vec<Shape> = dst.shapes.iter().filter(|s| !is_outline(s)).cloned().collect();
+            shapes.extend(of.shapes.into_iter().filter(is_outline));
+            if shapes == dst.shapes && src.width == dst.width && src.anchors == dst.anchors && src.info.hints == dst.info.hints {
+                continue;
+            }
+            let keeps = if has(dst) {
+                let id =
+                    new_layer_id(&format!("{name}|{}", dst.id), |id| taken.contains(id)).ok_or_else(|| p.bad("could not find a free layer id"))?;
+                taken.insert(id.clone());
+                Some((id, version_name(g, &dst.id)))
+            } else {
+                None
+            };
+            given.push(Given { layer: dst.id.clone(), shapes, keeps });
+        }
+        if given.is_empty() {
+            continue;
+        }
+        if g.info.locked {
+            skipped.push(locked_entry(name));
+            continue;
+        }
+        let versions = given.iter().filter(|g| g.keeps.is_some()).count();
+        if g.layers.len().saturating_add(versions) > MAX_LAYERS {
+            return Err(p.bad(format!("glyph `{name}` has {} layers; at most {MAX_LAYERS} are allowed", g.layers.len())));
+        }
+        kept = kept.saturating_add(versions);
+        plan.push((name.clone(), src.width, src.anchors.clone(), src.info.hints.clone(), given));
+    }
+    let copied: Vec<String> = plan.iter().map(|(name, ..)| name.clone()).collect();
+    let now = kept_now(s);
+    s.edit("Copy to All Masters", |font| {
+        for (name, width, anchors, hints, given) in plan {
+            let mut g = font.glyph_mut(&name)?;
+            for Given { layer, shapes, keeps } in given {
+                let at = g.layers.iter().position(|l| l.id == layer);
+                let at = at.ok_or_else(|| EngineError::Internal(format!("layer `{layer}` of `{name}` vanished")))?;
+                let had = keeps.is_some().then(|| g.layers.get(at).cloned()).flatten();
+                if let Some(l) = g.layers.get_mut(at) {
+                    (l.shapes, l.width, l.anchors, l.info.hints) = (shapes, width, anchors.clone(), hints.clone());
+                }
+                if let (Some(had), Some((id, version))) = (had, keeps) {
+                    keep_version(&mut g, had, id, version, now.as_deref());
+                }
+            }
+        }
+        Ok(())
+    })?;
+    Ok(json!({"copied": copied, "kept": kept, "skipped": skipped}))
 }
 
 // ── Paste After ─────────────────────────────────────────────────────────────────────────────────

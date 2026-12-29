@@ -5,7 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use egui::{Align, Layout, Rect, ScrollArea, Sense, Stroke, StrokeKind, vec2};
-use glyphcraft_kit::controls::{fresh, icon_button, icon_toggle};
+use glyphcraft_kit::controls::{check, fresh, icon_button, icon_toggle};
 use glyphcraft_kit::engine::cmd::transform::MetricPoint;
 use glyphcraft_kit::engine::model::{Anchor, Shape};
 use glyphcraft_kit::engine::view_state::TransformSettings;
@@ -86,6 +86,10 @@ pub struct Transform {
     rise: f64,
     /// Whether a change is made in all masters.
     all: bool,
+    /// Whether the center was chosen here; until then the Glyphs view goes about the baseline.
+    chosen: bool,
+    /// Whether a scale in the Glyphs view changes the advance widths as well.
+    wider: bool,
     /// The session's values for this panel, as they were after the last frame.
     settings: Rc<RefCell<TransformSettings>>,
     placing: Option<Placing>,
@@ -93,7 +97,7 @@ pub struct Transform {
 
 impl Default for Transform {
     fn default() -> Self {
-        Transform { step: [STEP, STEP], rise: STEP, all: false, settings: Rc::default(), placing: None }
+        Transform { step: [STEP, STEP], rise: STEP, all: false, chosen: false, wider: false, settings: Rc::default(), placing: None }
     }
 }
 
@@ -111,7 +115,11 @@ impl Part for Transform {
         let target = Target::of(cx);
         let on = target.is_some();
         let settings = self.settings.borrow().clone();
-        let origin = settings.origin_param();
+        // Letters seen side by side stand on the baseline, and stay there.
+        let origin = match target {
+            Some(Target::Glyphs { .. }) if !self.chosen => json!({"mode": "metrics", "metric": "baseline"}),
+            _ => settings.origin_param(),
+        };
         self.placed(cx, settings.point);
         ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
             ui.spacing_mut().item_spacing = vec2(1.0, gap::S);
@@ -318,7 +326,8 @@ impl Transform {
             let larger = icon_button(ui, "scale-up", "Larger", on);
             // The button says which way it goes: 90 % and 110 % are both a size for either of them.
             let larger_by = |percent: f64| if percent > 0.0 && percent < 100.0 { 10_000.0 / percent } else { percent };
-            let asked = json!({"x": larger_by(x), "y": larger_by(if locked { x } else { y })});
+            let whole = matches!(target, Some(Target::Glyphs { .. }));
+            let asked = json!({"x": larger_by(x), "y": larger_by(if locked { x } else { y }), "width": whole && self.wider});
             if smaller {
                 self.turn(ui, cx, target, origin, "transform.reverseScale", asked.clone());
             }
@@ -326,6 +335,13 @@ impl Transform {
                 self.turn(ui, cx, target, origin, "transform.scale", asked);
             }
         });
+        if matches!(target, Some(Target::Glyphs { .. })) {
+            line(ui, high, |ui| {
+                if let Some(wider) = check(ui, "Width too", self.wider) {
+                    self.wider = wider;
+                }
+            });
+        }
     }
 
     /// The narrow button between the two scales.
@@ -363,6 +379,7 @@ impl Transform {
             ui.painter().circle_filled(middle, if on { CHOSEN } else { POINT }, colour);
             if response.clicked() && fresh(ui) {
                 self.placing = None;
+                self.chosen = true;
                 cx.run("transform.setOrigin", json!({"mode": "box", "boxPoint": point}));
             }
             response.on_hover_text(*name);
@@ -422,6 +439,7 @@ impl Transform {
                 }
             }
         });
+        self.chosen |= picked.get().is_some();
         match picked.get() {
             Some(Center::Selection) => {
                 self.placing = None;
