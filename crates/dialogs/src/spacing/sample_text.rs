@@ -386,6 +386,7 @@ impl Part for SampleText {
             // Settings begins with the page these lists are on.
             ui.data_mut(|data| data.insert_temp(egui::Id::unique("22.2.2.page"), "Sample Texts".to_owned()));
             cx.open(SETTINGS);
+            leave(ui, cx);
         }
         self.read(ui, cx);
         let height = form::listing_room(ui, 0.0).max(HEIGHT);
