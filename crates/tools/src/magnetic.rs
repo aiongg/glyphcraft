@@ -1,7 +1,7 @@
 //! Magnetic guides for the whole selection (`guides.magnetic`).
 //!
 //! [`crate::snap::snap`] places the grabbed point. An axis it leaves free takes the nearest match
-//! of everything else the drag moves: its on-curve nodes and the corners and centre of its box,
+//! of everything else the drag moves: its on-curve nodes and, where a box is shown around it, the box's corners and centre,
 //! against the on-curve nodes that stay, those of components, the metric lines and the
 //! sidebearings. Every match at the final place gives a line.
 
