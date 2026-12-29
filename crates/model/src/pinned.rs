@@ -140,7 +140,8 @@ pub(crate) fn draw_as_paths(font: &Font, wanted: impl Fn(&Component, &Layer) -> 
                     let mut paths = Vec::new();
                     // An unpinned component of an intermediate layer is drawn at that layer's place.
                     let own = (!is_redirected(font, c, layer)).then(|| at_layer(font, c, layer)).flatten();
-                    match drawing.component(own.as_ref().unwrap_or(c), &layer.master, 1, &mut paths) {
+                    let drawn_as = own.as_ref().unwrap_or(c);
+                    match drawing.component(drawn_as, drawn_as.outline_pen(), &layer.master, 1, &mut paths) {
                         Ok(()) => {
                             drawn += 1;
                             shapes.extend(paths.into_iter().map(Shape::Path));
@@ -217,8 +218,29 @@ pub(crate) fn located_paths(
 pub fn component_paths(font: &Font, c: &Component, master: &str) -> Result<Vec<Path>, String> {
     let mut out = Vec::new();
     let mut drawing = Drawing { font, nodes_left: MAX_OUTLINE_ELEMENTS, visits_left: MAX_PINNED_VISITS, read: 0 };
-    drawing.component(c, master, 1, &mut out)?;
+    drawing.component(c, c.outline_pen(), master, 1, &mut out)?;
     Ok(out)
+}
+
+/// [`component_paths`], adding to `read` what is read.
+pub(crate) fn component_paths_counted(font: &Font, c: &Component, master: &str, read: &mut usize) -> Result<Vec<Path>, String> {
+    let mut out = Vec::new();
+    let mut drawing = Drawing { font, nodes_left: MAX_OUTLINE_ELEMENTS, visits_left: MAX_PINNED_VISITS, read: 0 };
+    let result = drawing.component(c, c.outline_pen(), master, 1, &mut out);
+    *read = read.saturating_add(drawing.read);
+    result.map(|()| out)
+}
+
+/// Where the shapes of a base glyph go: its transform, and the pens of its strokes and of its outlines.
+#[derive(Clone, Copy)]
+struct Place {
+    affine: Affine,
+    pen: Affine,
+    thick: Affine,
+}
+
+impl Place {
+    const IDENTITY: Self = Self { affine: Affine::IDENTITY, pen: Affine::IDENTITY, thick: Affine::IDENTITY };
 }
 
 /// Turns components into paths, within the limits of one layer.
@@ -236,8 +258,8 @@ impl Drawing<'_> {
     }
 
     /// Appends the paths the component `c` draws on a layer of `master`; `depth` is 1 for a
-    /// component of the layer drawn.
-    fn component(&mut self, c: &Component, master: &str, depth: usize, out: &mut Vec<Path>) -> Result<(), String> {
+    /// component of the layer drawn. `thick` is the pen of the outlines of its glyph, all components around it taken in.
+    fn component(&mut self, c: &Component, thick: Affine, master: &str, depth: usize, out: &mut Vec<Path>) -> Result<(), String> {
         if depth > MAX_COMPONENT_DEPTH {
             return Err(format!("components nest more than {MAX_COMPONENT_DEPTH} deep below `{}`, or a glyph uses itself", c.glyph));
         }
@@ -251,16 +273,15 @@ impl Drawing<'_> {
         // Each smart component drawn counts as a visit. What it draws is reversed already.
         if let Ok(Some(drawn)) = crate::smart::component_shapes_counted(font, c, master, &mut self.visits_left, &mut self.read) {
             for shape in &drawn {
-                self.shape(shape, (Affine::IDENTITY, Affine::IDENTITY), master, depth, out)?;
+                self.shape(shape, Place::IDENTITY, master, depth, out)?;
             }
             return Ok(());
         }
         if let Some(location) = c.location() {
-            for path in self.located(base, &location, master, depth)? {
-                self.shape(&Shape::Path(path), (c.affine(), c.stroke_pen()), master, depth, out)?;
-            }
+            let shapes: Vec<Shape> = self.located(base, &location, master, depth)?.into_iter().map(Shape::Path).collect();
+            self.shapes(&shapes, Place { affine: c.affine(), pen: c.stroke_pen(), thick }, master, depth, out)?;
         } else if let Some(layer) = c.pinned_layer(base).or_else(|| base.layer(master)) {
-            self.layer(layer, (c.affine(), c.stroke_pen()), depth, out)?;
+            self.layer(layer, Place { affine: c.affine(), pen: c.stroke_pen(), thick }, depth, out)?;
         }
         if c.is_reversed() {
             out.iter_mut().skip(start).for_each(turn_stroked);
@@ -277,7 +298,7 @@ impl Drawing<'_> {
         let mut drawn: Vec<Vec<Path>> = Vec::with_capacity(sources.layers.len());
         for layer in &sources.layers {
             let mut paths = Vec::new();
-            self.layer(layer, (Affine::IDENTITY, Affine::IDENTITY), depth, &mut paths)?;
+            self.layer(layer, Place::IDENTITY, depth, &mut paths)?;
             drawn.push(paths);
         }
         let shape = |paths: &[Path]| paths.iter().map(|p| (p.closed, p.from_start().map(|n| n.on_curve()).collect::<Vec<_>>())).collect::<Vec<_>>();
@@ -297,17 +318,22 @@ impl Drawing<'_> {
         Ok(out)
     }
 
-    /// Appends the paths of `layer`, moved by the transform and stroked with the pen of `place`.
-    fn layer(&mut self, layer: &Layer, place: (Affine, Affine), depth: usize, out: &mut Vec<Path>) -> Result<(), String> {
+    /// Appends the paths of `layer`, moved and stroked as `place` says.
+    fn layer(&mut self, layer: &Layer, place: Place, depth: usize, out: &mut Vec<Path>) -> Result<(), String> {
         self.count(crate::attach::fitting_cost(self.font, layer));
         let fitted = fitted(self.font, layer);
-        for shape in fitted.as_deref().unwrap_or(&layer.shapes) {
-            self.shape(shape, place, &layer.master, depth, out)?;
+        self.shapes(fitted.as_deref().unwrap_or(&layer.shapes), place, &layer.master, depth, out)
+    }
+
+    fn shapes(&mut self, shapes: &[Shape], place: Place, master: &str, depth: usize, out: &mut Vec<Path>) -> Result<(), String> {
+        let kept = crate::kept_outline::kept_shapes(self.font, master, shapes, place.affine, place.thick);
+        for shape in kept.as_ref().map_or(shapes, |(kept, _)| kept) {
+            self.shape(shape, place, master, depth, out)?;
         }
         Ok(())
     }
 
-    fn shape(&mut self, shape: &Shape, (affine, pen): (Affine, Affine), master: &str, depth: usize, out: &mut Vec<Path>) -> Result<(), String> {
+    fn shape(&mut self, shape: &Shape, Place { affine, pen, thick }: Place, master: &str, depth: usize, out: &mut Vec<Path>) -> Result<(), String> {
         self.count(1);
         match shape {
             Shape::Path(path) => {
@@ -329,11 +355,12 @@ impl Drawing<'_> {
                 Ok(())
             }
             Shape::Component(inner) => {
+                let thick = thick * inner.outline_pen();
                 let mut inner = inner.clone();
                 if affine != Affine::IDENTITY {
                     inner.take_out_of(affine, pen);
                 }
-                self.component(&inner, master, depth + 1, out)
+                self.component(&inner, thick, master, depth + 1, out)
             }
             Shape::Image(_) | Shape::Raw(_) => Ok(()),
         }

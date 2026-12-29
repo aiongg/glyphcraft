@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 
 use glyphcraft_components::describe::{self, SmartModel};
-use glyphcraft_model::{LayerSide, MAX_LAYER_HINTS, Shape, attach};
+use glyphcraft_model::{LayerSide, MAX_LAYER_HINTS, Shape, attach, kept_outline};
 use serde_json::{Value, json};
 
 use super::*;
@@ -106,10 +106,14 @@ fn describe_components(s: &mut Session, v: &Value) -> Result<Value> {
     shapes.dedup();
     let mut b = to_json(&p, describe::component_box(font, data.as_deref(), &r.glyph.name, layer, &shapes))?;
     if let Some(fields) = b.as_object_mut() {
-        let mut shares =
-            shapes.iter().filter_map(|i| if let Some(Shape::Component(c)) = layer.shapes.get(*i) { Some(c.scale_strokes()) } else { None });
+        let chosen = || shapes.iter().filter_map(|i| if let Some(Shape::Component(c)) = layer.shapes.get(*i) { Some(c) } else { None });
+        let mut shares = chosen().map(|c| super::component::shown_share(font, c));
         let first = shares.next();
         fields.insert("scaleStrokes".into(), json!(first.filter(|first| shares.all(|share| share == *first))));
+        fields.insert("scaleStrokesStated".into(), json!(chosen().any(|c| c.stated_scale_strokes().is_some())));
+        // Where a drawing would cross itself, its strokes follow the scale by more than stated: the largest such share.
+        let got = chosen().filter_map(|c| kept_outline::share_got(font, c, &r.layer.master)).reduce(f64::max);
+        fields.insert("scaleStrokesGot".into(), json!(got.map(f64::round)));
     }
     Ok(json!({"glyph": r.glyph.name, "layer": r.layer.id, "component": b}))
 }

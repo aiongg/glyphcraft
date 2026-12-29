@@ -41,6 +41,7 @@ pub mod hint_place;
 pub mod hoi;
 pub mod ids;
 mod info;
+pub mod kept_outline;
 mod kerning;
 mod layer_info;
 pub mod link;

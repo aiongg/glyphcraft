@@ -1238,7 +1238,19 @@ fn contents_losses(font: &Font, format: SaveFormat) -> Vec<Value> {
     if format.is_ufo() {
         losses.extend(ufo_layer_losses(font, format == SaveFormat::Designspace));
     }
+    if format != SaveFormat::Native {
+        losses.extend(kept_stroke_loss(font));
+    }
     losses
+}
+
+/// Scaled components drawn as outlines whose strokes follow only a share of the scale: the share is saved, but other
+/// programs scale the components as a whole.
+fn kept_stroke_loss(font: &Font) -> Option<Value> {
+    let components = font.glyphs.iter().flat_map(|g| &g.layers).flat_map(|l| &l.shapes);
+    let entries = components.filter(|s| matches!(s, Shape::Component(c) if glyphcraft_model::kept_outline::is_kept(font, c))).count();
+    let what = "scaled components whose strokes other programs scale with them";
+    (entries > 0).then(|| json!({ "family": "glyphcraft", "entries": entries, "what": what }))
 }
 
 /// The files already in the folder `path`; none when a dry run has not created it.

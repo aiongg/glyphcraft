@@ -21,7 +21,7 @@ milestones add. Decisions with alternatives are recorded in [`decisions/`](decis
    L4   tools: pointer and key events → commands (begin / preview / commit)        (4 tools today)
    L3   format · compile · decompile · io-glyphs · io-ufo · io-svg · oracle · render · tables · proof   (skeletons: tables, proof)
    L2   pathops · interp · spacing · textlayout · shaping · components · features · fontinfo · hinting · color · audit · glyphquery · plugins   (skeletons: interp, shaping, fontinfo, hinting, color, plugins)
-   L1   model: Font ─ masters ─ glyphs ─ layers ─ shapes (pure data, Arc-shared)  ·  autohint (skeleton)
+   L1   model: Font ─ masters ─ glyphs ─ layers ─ shapes (pure data, Arc-shared)  ·  medial (strokes kept along the medial axis)  ·  autohint (skeleton)
    L0   geom (kurbo)  ·  standalone crates: plist, cff, ttasm, container, glyphdata, fea, imagery  (skeletons: ttasm, fea, imagery)
 ```
 
