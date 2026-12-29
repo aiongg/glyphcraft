@@ -173,7 +173,7 @@ are in decision 0004 › How commands name their targets. In short:
     a run. When every glyph is locked, the run succeeds, changes nothing and makes no undo step.
   - A change that must reach every glyph to keep the font valid is refused while a glyph it would
     change is locked: masters, axes, units per em, and zone, stem and glyph names other glyphs use.
-  - Unlocking, renaming, re-encoding and removing the glyph stay allowed.
+  - Unlocking, renaming and re-encoding the glyph stay allowed. Removing it does not: `glyph.removeGlyph` skips it.
 - A drag or a dialog preview is one interaction: begin, any number of previews, then commit or
   cancel. While it runs, other editing commands are refused until it ends; queries still run. A
   preview that fails leaves the previous preview in place.
