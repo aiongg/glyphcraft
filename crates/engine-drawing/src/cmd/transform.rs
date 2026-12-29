@@ -887,7 +887,7 @@ fn run_jobs(
     image: Option<Rect>,
     settings: Option<&Transformations>,
     copy: bool,
-    kept: &[strokes::Places],
+    kept: &strokes::Plan,
 ) -> Result<Ran> {
     let step = if settings.is_some_and(|t| t.exact) { 0.0 } else { grid(s.font()?) };
     let keep = p.bool_or("keepAlignment", false)?;
@@ -922,7 +922,7 @@ fn run_jobs(
             if wider.is_some() && !t.has_lists() {
                 o.x = 0.0;
             }
-            let m = Affine::translate(shift) * about(o, lin);
+            let m = Affine::translate(shift) * about(o, kept.scales.get(at).copied().unwrap_or(lin));
             // Components keep fractions, so those alone turn about the exact point. With several glyphs the maps are all on the
             // grid, or a component would take up the difference between its own and that of its base.
             let rounded = several_glyphs
@@ -964,7 +964,7 @@ fn run_jobs(
                 apply(p, l, t.side, &sel, m, step)?;
                 let [.., e, f] = m.as_coeffs();
                 let mut parts = l.parts_mut(t.side);
-                let kept = kept.get(at).into_iter().flatten().map(|&(s, n, to)| (s, n, to + Vec2::new(e, f)));
+                let kept = kept.places.get(at).into_iter().flatten().map(|&(s, n, to)| (s, n, to + Vec2::new(e, f)));
                 for (i, placement) in placements {
                     if let Some(Shape::Component(c)) = parts.shapes.get_mut(i) {
                         c.transform = placement;
@@ -1150,7 +1150,7 @@ fn palette(s: &mut Session, v: &Value, id: &'static str, label: &str, lin: impl 
         if jobs.is_empty() {
             return Ok(result(&jobs, &Ran { origins: Vec::new(), inexact: Vec::new(), freed: Vec::new(), copy: None }, locked));
         }
-        let ran = run_jobs(s, &p, label, &jobs, origin, lin, Vec2::ZERO, image, None, copy, &kept.places)?;
+        let ran = run_jobs(s, &p, label, &jobs, origin, lin, Vec2::ZERO, image, None, copy, &kept)?;
         let mut out = with_matched(result(&jobs, &ran, locked), plan);
         if !kept.thinned.is_empty()
             && let Some(map) = out.as_object_mut()
@@ -1170,7 +1170,7 @@ fn palette(s: &mut Session, v: &Value, id: &'static str, label: &str, lin: impl 
             restore(s, &p, label, &step.jobs, layers, step.image, mirror_attached::mirrors(lin))?;
             Ran { origins, inexact: Vec::new(), freed: Vec::new(), copy: None }
         }
-        None => run_jobs(s, &p, label, &step.jobs, origin, lin, Vec2::ZERO, image, None, false, &[])?,
+        None => run_jobs(s, &p, label, &step.jobs, origin, lin, Vec2::ZERO, image, None, false, &Default::default())?,
     };
     let out = with_matched(result(&step.jobs, &ran, locked), plan);
     let revision = s.doc()?.revision;
@@ -1940,7 +1940,7 @@ fn transformations(s: &mut Session, v: &Value) -> Result<Value> {
         (false, other) => (other, args.linear()),
     };
     let plan = matched_jobs(&p, s.font()?, &mut jobs)?;
-    let ran = run_jobs(s, &p, "Transformations", &jobs, origin, lin, shift, None, Some(&args), false, &[])?;
+    let ran = run_jobs(s, &p, "Transformations", &jobs, origin, lin, shift, None, Some(&args), false, &Default::default())?;
     Ok(with_matched(result(&jobs, &ran, locked), plan))
 }
 

@@ -57,3 +57,8 @@ pub fn blend(contours: &[Contour], second: &Second, scaling: &Scaling) -> Result
 pub fn measured(contours: &[Contour], em: f64, heights: &[f64]) -> Measured {
     plain(contours).map_or_else(|_| Measured::default(), |c| glyphcraft_medial::measured(&c, em, heights))
 }
+
+/// [`glyphcraft_medial::leaning`]; 0 for a drawing that can't be measured.
+pub fn leaning(contours: &[Contour], slant: f64) -> f64 {
+    plain(contours).map_or(0.0, |c| glyphcraft_medial::leaning(&c, slant))
+}
