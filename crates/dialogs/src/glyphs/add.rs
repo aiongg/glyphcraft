@@ -17,6 +17,7 @@ use glyphcraft_kit::state::Question;
 use glyphcraft_kit::{Cx, Part, Room, Ui, Value, json};
 use glyphcraft_widgets::NameField;
 use glyphcraft_widgets::blocks::{Drawn, GlyphRow, GlyphRows, GlyphState, Remark, grouped};
+use glyphcraft_widgets::ending::ending_words;
 use glyphcraft_widgets::fields::{self, Cursor};
 
 use super::{add_glyphs, names};
@@ -215,21 +216,7 @@ fn advice(copy: &mut Session, added: &[String]) -> HashMap<String, (String, Stri
     }
     let found = copy.query("glyph.nameAdvice", &json!({ "names": forms })).unwrap_or_default();
     let list = found.get("names").and_then(Value::as_array).into_iter().flatten();
-    list.filter_map(|one| {
-        let said = |key: &str| one.get(key).and_then(Value::as_str);
-        let full = said("message")?;
-        let why = match said("kind") {
-            Some("order") => "Wrong order",
-            Some("language") => "No such language",
-            _ => "No feature uses it",
-        };
-        let (short, full) = match said("likely") {
-            Some(likely) => (format!("{likely}?"), format!("{why}. Did you mean {likely}?\n{full}")),
-            None => (why.to_owned(), full.to_owned()),
-        };
-        Some((said("glyph")?.to_owned(), (short, full)))
-    })
-    .collect()
+    list.filter_map(|one| Some((one.get("glyph")?.as_str()?.to_owned(), ending_words(one)?))).collect()
 }
 
 impl Part for Add {
