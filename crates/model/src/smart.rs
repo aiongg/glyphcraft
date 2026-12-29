@@ -148,7 +148,7 @@ fn node_difference(base: &Glyph, poles: &[&Layer], coordinates: &[Vec<f64>]) -> 
     });
     let ends = ends.collect::<Vec<_>>().join(", ");
     let name = if ends.is_empty() { layer_label(layer).to_string() } else { ends };
-    format!("`{name}` has {count} nodes, the normal drawing {normal}.")
+    format!("{name} has {count} nodes, the normal drawing {normal}.")
 }
 
 fn layer_label(l: &Layer) -> &str {

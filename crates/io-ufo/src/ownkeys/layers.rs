@@ -33,6 +33,9 @@ pub(super) const LAYER: &str = "com.glyphcraft.layer";
 /// The part of a master layer's entry that says how many shapes each of its fills in the colour
 /// layer list has ([`crate::colorglyphs`]).
 const RUNS: &str = "fullColorRuns";
+/// The part of a master layer's entry that says how many paints each full-colour layer has in the
+/// glyph's entry of the colour layer list ([`crate::colorglyphs`]).
+const ENTRY: &str = "fullColorLayers";
 /// The name a layer without one gets in a UFO.
 const UNNAMED: &str = "unnamed";
 /// The `Glyphs.lastChange` key of glyphsLib, which keeps a date the font asks not to write.
@@ -434,19 +437,29 @@ fn runs_value(runs: &[usize]) -> Option<Value> {
     runs.iter().map(|n| u32::try_from(*n).ok().map(|n| number(f64::from(n)))).collect::<Option<Vec<_>>>().map(list)
 }
 
-/// The numbers of a [`RUNS`] part: whole ones above 0, at most as many as a layer has runs.
+/// The numbers of a [`RUNS`] or [`ENTRY`] part: whole ones above 0, at most as many as a layer has runs.
 fn runs_of(v: &Value) -> Option<Vec<usize>> {
     items_of(v, |n| super::place_of(n).filter(|n| *n > 0)).filter(|r| !r.is_empty() && r.len() <= MAX_RUNS)
 }
 
 /// The [`RUNS`] of the master layer `l` as a file states them, before the layer has taken its entry.
 pub(crate) fn full_color_runs(l: &Layer) -> Option<Vec<usize>> {
-    l.info.user_data.get(LAYER).filter(|_| l.is_master_layer()).and_then(Value::as_dict).and_then(|d| d.get(RUNS)).and_then(runs_of)
+    stated_runs(l, RUNS)
+}
+
+/// The [`ENTRY`] of the master layer `l`, as [`full_color_runs`].
+pub(crate) fn full_color_entry(l: &Layer) -> Option<Vec<usize>> {
+    stated_runs(l, ENTRY)
+}
+
+fn stated_runs(l: &Layer, part: &str) -> Option<Vec<usize>> {
+    l.info.user_data.get(LAYER).filter(|_| l.is_master_layer()).and_then(Value::as_dict).and_then(|d| d.get(part)).and_then(runs_of)
 }
 
 /// The layer's data that its GLIF and glyphsLib's keys do not give back. `written` is the layer as the
-/// files hold it, `runs` the runs of a master layer that the reader finds in the colour layer list.
-fn layer_fields(font: &Font, l: &Layer, written: &Layer, seen: &Seen<'_>, runs: Option<&[usize]>) -> Fields {
+/// files hold it. For a master layer, `runs` are its runs that the reader finds in the colour layer list
+/// and `entry` the numbers of paints of the glyph's layers there.
+fn layer_fields(font: &Font, l: &Layer, written: &Layer, seen: &Seen<'_>, runs: Option<&[usize]>, entry: Option<&[usize]>) -> Fields {
     let i = &*l.info;
     let a = &i.attrs;
     let mut f = Fields::default();
@@ -468,6 +481,7 @@ fn layer_fields(font: &Font, l: &Layer, written: &Layer, seen: &Seen<'_>, runs: 
     // Where the colour layer list paints a master layer, the list says it.
     f.flag("fullColor", a.full_color && !crate::colorglyphs::paints_master(written));
     f.opt(RUNS, runs.and_then(runs_value));
+    f.opt(ENTRY, entry.and_then(runs_value));
     f.opt("guides", guides_value(&i.guides));
     if glyphkeys::own_hints_lost(l) {
         f.opt("hints", hints_value(&i.hints));
@@ -574,7 +588,7 @@ fn set_layer(l: &mut Layer, v: &Value, taken_ids: &HashSet<String>) -> Option<Va
             "extra" => add_extra(&mut l.extra, v),
             "fullColor" => v.as_bool().map(|b| i.attrs.full_color = b).is_some(),
             // The colour layer list was read with it.
-            RUNS if master => runs_of(v).is_some(),
+            RUNS | ENTRY if master => runs_of(v).is_some(),
             "guides" => set_guides(&mut i.guides, v, Some(width)),
             "hints" => {
                 let Some(h) = items_of(v, hint_of) else { return false };
@@ -722,7 +736,7 @@ pub(super) fn stow(font: &Font, out: &mut Font, doc: Doc<'_>) {
             }
         }
         let alternates = if designspace { designspace::alternate_ids(font) } else { Vec::new() };
-        let runs = crate::colorglyphs::master_runs(made);
+        let records = crate::colorglyphs::records(made);
         for (gi, (g, new)) in font.glyphs.iter().zip(made.glyphs.iter()).enumerate() {
             if let Some(li) = data_layer(g, &ids)
                 && let Some(l) = g.layers.get(li)
@@ -748,7 +762,9 @@ pub(super) fn stow(font: &Font, out: &mut Font, doc: Doc<'_>) {
                 let source =
                     designspace && designspace::intermediate_comes_back(made, written) && ufo::ufo_layer_name(made, written).as_deref() == name;
                 let seen = Seen { name: name.filter(|_| !l.is_master_layer()), id, alternate, source };
-                found.push((gi, li, LAYER, layer_fields(font, l, written, &seen, runs.get(&(gi, li)).map(Vec::as_slice))));
+                let runs = records.masters.get(&(gi, li)).map(Vec::as_slice);
+                let entry = records.entries.get(&(gi, l.master.as_str())).filter(|_| l.is_master_layer()).map(Vec::as_slice);
+                found.push((gi, li, LAYER, layer_fields(font, l, written, &seen, runs, entry)));
                 // On the layer of a source the mark of a background would make a reader leave the layer out of it.
                 if (source || l.is_master_layer()) && !l.is_background_layer() && l.info.user_data.get(DRAWING_LAYER).is_some() {
                     marked.push((gi, li));
