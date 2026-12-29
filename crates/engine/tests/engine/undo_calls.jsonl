@@ -730,6 +730,7 @@
 {"run":["settings.resetShortcut",{"command":"edit.undo"}]}
 {"run":["settings.resetTrustedDevices",{}]}
 {"run":["settings.resetWordLists",{"list":"de"}]}
+{"run":["settings.restoreTextLists",{"sampleStrings":null,"wordLists":null}]}
 {"run":["settings.set",{"id":"editing.leverRatio","value":9}]}
 {"run":["settings.setLanguage",{"language":"de","letters":["A","B","C","D","E","F","G","H","I","J","K","L","M","N","O","P","Q","R","S","T","U","V","W","X","Y","Z","a","b","c","d","e","f","g","h","i","j","k","l","m","n","o","p","q","r","s","t","u","v","w","x","y","z","Ä","Ö","Ü","ä","ö","ü","ő"]}]}
 {"run":["settings.setSampleStrings",{"group":"Mine","strings":["x","y"]}],"after":[["settings.addSampleStringGroup",{"name":"Mine","strings":["abc"]}]]}

@@ -224,7 +224,7 @@ fn parts_are_found_by_their_characters() {
     assert_eq!(parts(&font, "i"), names(&["dotlessi", "uni0307"]));
     assert_eq!(parts(&font, "icircumflex"), names(&["dotlessi", "hat"]));
     assert_eq!(parts(&font, "Acircumflexgrave"), names(&["A", "hat", "back"]));
-    font.add_glyph("hat_back", Vec::new(), 0.0).unwrap();
+    draw(&mut font, "hat_back", 0.0, ACCENT, &[]);
     assert_eq!(parts(&font, "Acircumflexgrave"), names(&["A", "hat_back"]));
     // The character comes before the name.
     font.add_glyph("gravecomb", Vec::new(), 0.0).unwrap();

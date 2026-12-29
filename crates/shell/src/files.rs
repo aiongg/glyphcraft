@@ -250,6 +250,8 @@ mod tests {
         app.ask_save(Whose { window, font: Some(font) }, Some(SaveFormat::Native));
         let began = Instant::now();
         while app.files.is_open() && began.elapsed() < Duration::from_secs(10) {
+            // What the app does at the end of each frame: without it no answer arrives.
+            app.files.panels.pump(None::<&eframe::Frame>);
             app.take_picked();
             std::thread::sleep(Duration::from_millis(5));
         }
