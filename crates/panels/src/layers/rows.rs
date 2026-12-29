@@ -6,13 +6,15 @@ use egui::{Align2, Color32, CursorIcon, FontId, Rect, Response, Sense, Stroke, S
 use glyphcraft_kit::controls::{Face, font_as, fresh, list_row, rename_field, words_as, words_in};
 use glyphcraft_kit::engine::model::attach::{is_brush, is_cap, is_segment};
 use glyphcraft_kit::engine::model::{Hint, Layer, Shape};
+use glyphcraft_kit::menu::{context_menu, menu_line, menu_row};
+use glyphcraft_kit::pointed::{self, Pointed};
 use glyphcraft_kit::scrub::row_drag_given_up;
 use glyphcraft_kit::{Cx, Look, Ui, gap, icons, size};
 
 use super::editor::Editor;
 use super::matching;
 use super::tree::{Key, Line, Place, Sort, What, lines};
-use super::{Here, Layers, act, menus, swatch};
+use super::{Here, Layers, act, foot, menus, swatch};
 use crate::picture;
 
 pub(super) const ROW: f32 = picture::ROW;
@@ -101,6 +103,7 @@ pub(super) fn show(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>
     let mut landing = None;
     let mut reason = None;
     let mut toggled = None;
+    let mut under = None;
     for (at, line) in lines.iter().enumerate() {
         let (rect, _) = ui.allocate_exact_size(vec2(width, ROW), Sense::hover());
         if let (Some(reveal), Key::Shape(place, index)) = (reveal, &line.key)
@@ -119,6 +122,12 @@ pub(super) fn show(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>
         if !ui.is_rect_visible(rect) {
             continue;
         }
+        if let Key::Shape(place, shape) = &line.key
+            && panel.held.is_none()
+            && ui.rect_contains_pointer(rect)
+        {
+            under = Some(Pointed { glyph: here.glyph.name.to_string(), layer: place.layer.clone(), background: place.background, shape: *shape });
+        }
         let row = Row { cx, here, line, lines: &lines, rect, chosen: chosen(cx, here, line, panel.picked.as_ref()) };
         let wrong = reasons.get(&line.key);
         if row.chosen
@@ -132,6 +141,7 @@ pub(super) fn show(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>
         let look = Look::of(ui);
         ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, look.line));
     }
+    pointed::set(ui.ctx(), under);
     let bottom = top + ROW * lines.len() as f32;
     let held = match &panel.held {
         Some(Held::Background(from)) => Some(act::carries(here, from, None, ui.input(|input| input.modifiers.alt))),
@@ -142,6 +152,25 @@ pub(super) fn show(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>
         let top = bottom.min(ui.clip_rect().bottom() - ROW);
         Rect::from_x_y_ranges(left + COLUMN * 2.0..=left + width, top..=top + ROW)
     });
+    // Room below the rows: to drop on, to right-click, and to scroll the last row out from under the bar of All Masters.
+    let high = (ui.clip_rect().bottom() - ui.cursor().top()).max(2.0 * ROW);
+    let (_, free) = ui.allocate_exact_size(vec2(width, high), Sense::click());
+    if here.layer(here.master).is_some() {
+        context_menu(ui, &free, menus::MENU, |ui| {
+            if menu_row(ui, "Keep Version", true) {
+                act::keep(cx, here, false);
+            }
+            menu_line(ui);
+            foot::add(panel, ui, cx, here);
+        });
+    }
+    // Shapes dropped there go to the back of their drawing.
+    if let Some(Held::Shapes(from, _)) = &panel.held
+        && landing.is_none()
+        && ui.input(|input| input.pointer.latest_pos()).is_some_and(|at| at.y >= bottom && ui.clip_rect().contains(at))
+    {
+        landing = Some(Landing::Between(from.clone(), 0, bottom));
+    }
     if held.is_some() {
         let at = ui.input(|input| input.pointer.latest_pos()).filter(|at| ui.clip_rect().contains(*at));
         let below = at.is_some_and(|at| at.y >= strip.map_or(bottom, |strip| strip.top()));
@@ -150,8 +179,6 @@ pub(super) fn show(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>
         }
     }
     if let Some(strip) = strip {
-        // Room below the rows, so that the last of them can be scrolled out from under the bar.
-        ui.allocate_space(vec2(width, ROW));
         let look = Look::of(ui);
         let lit = matches!(landing, Some(Landing::Below));
         ui.painter().rect_filled(strip, 0.0, look.paper);

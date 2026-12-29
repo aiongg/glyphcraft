@@ -14,7 +14,7 @@ use super::editor::Editor;
 use super::tree::{Key, Line, Place, Sort, What};
 use super::{Here, Layers, act};
 
-const MENU: &str = "Row in Layers";
+pub(super) const MENU: &str = "Row in Layers";
 
 /// The menu of a master, which is about the selected glyphs when there are several.
 pub(super) fn master(ui: &mut Ui, cx: &Cx<'_>, here: Option<&Here<'_>>, on: &Response, master: &str) {
