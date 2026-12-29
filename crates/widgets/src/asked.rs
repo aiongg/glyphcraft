@@ -158,7 +158,18 @@ impl Asked {
     /// selected: `about` stands for them, and is another text whenever they are others.
     pub fn get_about(&self, ui: &Ui, cx: &Cx<'_>, command: &'static str, about: String, params: impl FnOnce() -> Value) -> Option<Answer> {
         let doc = cx.doc()?;
-        let key = Key { font: doc.id, revision: doc.revision, settings: SETTINGS.get(), command, about };
+        self.ask(ui, cx, (doc.id, doc.revision), command, about, params)
+    }
+
+    /// Like [`Asked::get`], for a query about the app and not about a font, such as its settings: it is answered without an
+    /// open font too.
+    pub fn get_of_app(&self, ui: &Ui, cx: &Cx<'_>, command: &'static str, params: &Value) -> Option<Answer> {
+        self.ask(ui, cx, (0, 0), command, params.to_string(), || params.clone())
+    }
+
+    fn ask(&self, ui: &Ui, cx: &Cx<'_>, of: (u64, u64), command: &'static str, about: String, params: impl FnOnce() -> Value) -> Option<Answer> {
+        let (font, revision) = of;
+        let key = Key { font, revision, settings: SETTINGS.get(), command, about };
         let mut slot = self.0.borrow_mut();
         if slot.again || slot.asked.as_ref() != Some(&key) {
             slot.again = false;
@@ -181,7 +192,7 @@ impl Asked {
             });
             ui.ctx().request_repaint();
         }
-        slot.answered.as_ref().filter(|(key, _)| key.font == doc.id && key.command == command).map(|(_, answer)| answer.clone())
+        slot.answered.as_ref().filter(|(key, _)| key.font == font && key.command == command).map(|(_, answer)| answer.clone())
     }
 
     /// Asks again the next time, for an answer that depends on more than the font: on settings, or on work the engine

@@ -4528,6 +4528,7 @@ dependencies = [
  "kurbo",
  "log",
  "serde_json",
+ "skrifa 0.48.0",
  "sys-locale",
 ]
 

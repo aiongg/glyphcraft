@@ -1,125 +1,398 @@
-//! The page Sample Texts of 22.2.2 Settings: the lists of ready texts, one text per line.
-
-use egui::{ScrollArea, Sense, Ui, vec2};
-use glyphcraft_kit::controls::{button, icon_button, list_row, text, words};
-use glyphcraft_kit::{Cx, Look, Value, gap, json, plain, size};
-use glyphcraft_widgets::{Asked, asked, form};
+//! The page Sample Texts of 22.2.2 Settings: the lists of ready texts and, below them, the words of each language; at the
+//! right one text per row, set in the letters of the font and edited in place.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
-/// The room of the list of lists.
-const LISTS: f32 = 6.0 * size::CONTROL;
+use egui::{Align, Align2, FontId, Layout, Rect, Role, ScrollArea, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
+use glyphcraft_engine_core::sample_strings::as_text;
+use glyphcraft_kit::controls::{Typed, field_in_place, icon_button, words, words_in};
+use glyphcraft_kit::letters::{BezPath, fill};
+use glyphcraft_kit::menu::{context_menu, menu_row};
+use glyphcraft_kit::{Cx, Look, Value, gap, json, plain, size};
+use glyphcraft_textlayout::layout::{Options, layout};
+use glyphcraft_textlayout::{Charmap, LENGTH_RANGE, MAX_ITEMS, Text, parse_with};
+use glyphcraft_widgets::{Asked, asked};
+
+/// The column of the lists, one of its rows, and the foot with + and −.
+const LISTS: f32 = 188.0;
+const NARROW_LISTS: f32 = 150.0;
+const LIST_ROW: f32 = 28.0;
+const FOOT: f32 = 40.0;
+/// A row of the texts, and how large its letters are.
+const ROW: f32 = 41.0;
+const LETTERS: f32 = 26.0;
+/// The most letters of a row that are drawn: more are not seen.
+const DRAWN: usize = 120;
+/// The words of a language that have to be in the font's letters for its list to be offered.
+const PROBED: usize = 60;
+
+/// Which list is shown.
+#[derive(Clone, Default, PartialEq)]
+enum Of {
+    /// A list of ready texts, by its place.
+    #[default]
+    First,
+    Group(usize),
+    /// The words of a language, or a list of words of one's own, by its id.
+    Words(String),
+}
 
 #[derive(Default)]
 struct Told {
     words: String,
     /// The list to show after a list was added or removed.
-    group: Option<usize>,
+    show: Option<usize>,
+}
+
+/// What is known of the font in front: its letters by character, and the word lists it can show.
+struct Known {
+    font: u64,
+    revision: u64,
+    map: Charmap,
+    /// The lists answer the ids were read from, and the ids of the lists the font has letters for.
+    of: Option<Rc<Value>>,
+    covered: Vec<String>,
 }
 
 #[derive(Default)]
 pub struct SampleTexts {
     lists: Asked,
-    group: usize,
-    /// The list that is edited and its text as it is typed, empty lines included.
-    draft: Option<(usize, String)>,
+    words: Asked,
+    stored: Asked,
+    chosen: Of,
+    /// The row that is typed in, and its text.
+    typing: Option<(usize, String)>,
+    /// The list whose name is typed, and the name.
+    naming: Option<(usize, String)>,
+    known: Option<Known>,
     told: Rc<RefCell<Told>>,
 }
 
+/// A list of the left column.
+struct Entry {
+    of: Of,
+    name: String,
+    texts: Vec<String>,
+}
+
 impl SampleTexts {
+    /// Another page is shown.
+    pub fn leave(&mut self) {
+        (self.typing, self.naming) = (None, None);
+        self.told.borrow_mut().words.clear();
+    }
+
+    /// Esc: `true` when a field took it.
+    pub fn escape(&mut self) -> bool {
+        let typed = self.typing.take().is_some();
+        self.naming.take().is_some() || typed
+    }
+
     pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
-        let answer = self.lists.get(ui, cx, "settings.listSampleStrings", &json!({}));
-        if let Some(group) = self.told.borrow_mut().group.take() {
-            self.group = group;
-            self.draft = None;
+        let groups = self.lists.get_of_app(ui, cx, "settings.listSampleStrings", &json!({}));
+        let words = self.words.get_of_app(ui, cx, "settings.listWordLists", &json!({}));
+        let stored = self.stored.get_of_app(ui, cx, "settings.get", &json!({ "id": "sampleStrings.groups" }));
+        // A list that was added is shown once the answer has it: an answer can be one frame older than the command.
+        let count = groups.as_ref().and_then(|groups| groups.get("groups")?.as_array()).map_or(0, Vec::len);
+        let added = self.told.borrow().show.filter(|at| *at < count);
+        if let Some(at) = added {
+            self.told.borrow_mut().show = None;
+            self.chosen = Of::Group(at);
+            self.typing = None;
         }
-        let Some(answer) = answer else { return };
-        let groups: Vec<&Value> = answer.get("groups").and_then(Value::as_array).into_iter().flatten().collect();
-        self.group = self.group.min(groups.len().saturating_sub(1));
+        let (Some(groups), Some(words)) = (groups, words) else { return };
+        self.learn(cx, &words.value);
+        let strings = |list: &Value, key: &str| -> Vec<String> {
+            list.get(key).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()
+        };
+        let name = |list: &Value| list.get("name").and_then(Value::as_str).unwrap_or_default().to_owned();
+        let groups: Vec<&Value> = groups.get("groups").and_then(Value::as_array).into_iter().flatten().collect();
+        let ready: Vec<Entry> =
+            groups.iter().enumerate().map(|(at, group)| Entry { of: Of::Group(at), name: name(group), texts: Vec::new() }).collect();
+        let all_words: Vec<&Value> = words.get("lists").and_then(Value::as_array).into_iter().flatten().collect();
+        let flag = |list: &Value, key: &str| list.get(key).and_then(Value::as_bool) == Some(true);
+        let offered = |list: &&&Value| {
+            let id = list.get("id").and_then(Value::as_str).unwrap_or_default();
+            let covered = self.known.as_ref().is_none_or(|known| known.covered.iter().any(|one| one == id));
+            !flag(list, "removed") && (covered || !flag(list, "builtIn") || flag(list, "changed"))
+        };
+        let languages: Vec<Entry> = all_words
+            .iter()
+            .filter(offered)
+            .map(|list| {
+                let id = list.get("id").and_then(Value::as_str).unwrap_or_default().to_owned();
+                Entry { of: Of::Words(id), name: name(list), texts: Vec::new() }
+            })
+            .collect();
+        // What is chosen is there, else the first list.
+        if !ready.iter().chain(&languages).any(|entry| entry.of == self.chosen) {
+            self.chosen = ready.first().or_else(|| languages.first()).map_or(Of::First, |entry| entry.of.clone());
+        }
+        let texts = match &self.chosen {
+            Of::Group(at) => groups.get(*at).map(|group| strings(group, "strings")),
+            Of::Words(id) => all_words.iter().find(|list| list.get("id").and_then(Value::as_str) == Some(id)).map(|list| strings(list, "words")),
+            Of::First => None,
+        };
+        let changed = stored.is_some_and(|stored| stored.get("value").is_some_and(|value| !value.is_null()))
+            || all_words.iter().any(|list| flag(list, "removed") || flag(list, "changed"));
+
+        let all = ui.max_rect();
+        let wide = if all.width() < 560.0 { NARROW_LISTS } else { LISTS };
+        let left = Rect::from_min_size(all.min, vec2(wide, all.height()));
+        let right = Rect::from_min_max(pos2(left.right(), all.top()), all.max);
+        // The texts first: a field there gives its text back before a click in the lists shows other ones.
+        if let Some(texts) = texts {
+            self.texts(ui, cx, right.shrink2(vec2(20.0, 14.0)), &texts);
+        }
+        self.column(ui, cx, left, (&ready, &languages), changed);
+    }
+
+    /// Reads the letters of the font, and which word lists it can show, when the font or the lists changed.
+    fn learn(&mut self, cx: &Cx<'_>, lists: &Rc<Value>) {
+        let (Some(doc), Some(font)) = (cx.doc(), cx.font()) else {
+            self.known = None;
+            return;
+        };
+        if self.known.as_ref().is_none_or(|known| (known.font, known.revision) != (doc.id, doc.revision)) {
+            self.known = Some(Known { font: doc.id, revision: doc.revision, map: Charmap::new(font), of: None, covered: Vec::new() });
+        }
+        let Some(known) = &mut self.known else { return };
+        if known.of.as_ref().is_some_and(|of| Rc::ptr_eq(of, lists)) {
+            return;
+        }
+        let letters: HashMap<char, ()> =
+            font.glyphs.iter().flat_map(|glyph| glyph.unicodes.iter()).filter_map(|code| char::from_u32(*code)).map(|c| (c, ())).collect();
+        let covered = |list: &&Value| {
+            let words = list.get("words").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
+            words.take(PROBED).flat_map(str::chars).all(|c| letters.contains_key(&c))
+        };
+        let all = lists.get("lists").and_then(Value::as_array).into_iter().flatten();
+        known.covered = all.filter(covered).filter_map(|list| list.get("id")?.as_str().map(str::to_owned)).collect();
+        known.of = Some(Rc::clone(lists));
+    }
+
+    /// The lists, a line, the languages, and + and − at the foot.
+    fn column(&mut self, ui: &mut Ui, cx: &Cx<'_>, rect: Rect, (ready, languages): (&[Entry], &[Entry]), changed: bool) {
         let look = Look::of(ui);
-        let mut chosen = None;
-        ScrollArea::vertical().id_salt("sample lists").max_height(LISTS).min_scrolled_height(LISTS).auto_shrink(false).show(ui, |ui| {
-            for (at, group) in groups.iter().enumerate() {
-                let on = at == self.group;
-                let name = group.get("name").and_then(Value::as_str).unwrap_or_default();
-                let (rect, response) = list_row(ui, ("sample list", at), on, size::CONTROL);
-                response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, name));
-                words(ui, rect, name, look.text);
-                if response.clicked() && !on {
-                    chosen = Some(at);
-                }
+        ui.painter().vline(rect.right() - 0.5, rect.y_range(), look.rule());
+        let above = Rect::from_min_max(rect.min + vec2(gap::S, gap::M), pos2(rect.right() - gap::S, rect.bottom() - FOOT));
+        let mut scrolled = ui.new_child(UiBuilder::new().max_rect(above).id_salt("sample lists"));
+        ScrollArea::vertical().id_salt("sample lists").auto_shrink(false).show(&mut scrolled, |ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            for entry in ready {
+                self.entry(ui, cx, entry);
+            }
+            if !languages.is_empty() {
+                let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 13.0), Sense::hover());
+                ui.painter().hline(line.x_range(), line.center().y, look.rule());
+            }
+            for entry in languages {
+                self.entry(ui, cx, entry);
             }
         });
-        if let Some(at) = chosen {
-            self.group = at;
-            self.draft = None;
-            self.told.borrow_mut().words.clear();
+        let foot = Rect::from_min_max(pos2(above.left(), above.bottom()), pos2(above.right(), rect.bottom()));
+        let mut foot = ui.new_child(UiBuilder::new().max_rect(foot).id_salt("sample foot").layout(Layout::left_to_right(Align::Center)));
+        if icon_button(&mut foot, "plus", "Add a list", true) {
+            self.typing = None;
+            self.run(cx, "settings.addSampleStringGroup", json!({}), true);
         }
-        ui.horizontal(|ui| {
-            if icon_button(ui, "plus", "Add a list", true) {
-                self.run(cx, "settings.addSampleStringGroup", json!({}));
+        let takes = self.chosen != Of::First;
+        if icon_button(&mut foot, "minus", "Remove the list", takes) {
+            self.typing = None;
+            match &self.chosen {
+                Of::Group(at) => self.run(cx, "settings.removeSampleStringGroup", json!({ "group": at }), true),
+                Of::Words(id) => self.run(cx, "settings.removeWordList", json!({ "list": id }), false),
+                Of::First => {}
             }
-            if icon_button(ui, "minus", "Remove the list", !groups.is_empty()) {
-                self.run(cx, "settings.removeSampleStringGroup", json!({ "group": self.group }));
-            }
-            ui.add_space(gap::M);
-            if button(ui, "Reset Lists") {
-                self.run(cx, "settings.resetSampleStrings", json!({}));
-            }
-        });
-        let Some(group) = groups.get(self.group) else { return };
-        ui.add_space(gap::M);
-        let name = group.get("name").and_then(Value::as_str).unwrap_or_default();
-        form::row(ui, "Name", |ui| {
-            if let Some(new) = text(ui, "List name", name, true, 240.0) {
-                self.run(cx, "settings.renameSampleStringGroup", json!({ "group": self.group, "name": new }));
-            }
-        });
-        if self.draft.as_ref().is_none_or(|(at, _)| *at != self.group) {
-            let lines: Vec<&str> = group.get("strings").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
-            self.draft = Some((self.group, lines.join("\n")));
         }
-        let told = self.told.borrow().words.clone();
-        if !told.is_empty() {
-            ui.add(egui::Label::new(egui::RichText::new(told).size(size::WORDS).color(look.warn)).wrap());
-        }
-        ui.label(egui::RichText::new("One text per line").size(size::WORDS).color(look.quiet));
-        let room = vec2(ui.available_width(), form::listing_room(ui, gap::S));
-        let mut changed = None;
-        if let Some((_, draft)) = &mut self.draft {
-            let (rect, _) = ui.allocate_exact_size(room, Sense::hover());
-            let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(rect).id_salt("sample text"));
-            ScrollArea::vertical().id_salt("sample text").auto_shrink(false).show(&mut inside, |ui| {
-                let rows = (rect.height() / ui.text_style_height(&egui::TextStyle::Body)).max(1.0) as usize;
-                let field = egui::TextEdit::multiline(draft)
-                    .font(egui::FontId::proportional(size::WORDS))
-                    .background_color(look.paper)
-                    .text_color(look.text)
-                    .desired_width(f32::INFINITY)
-                    .desired_rows(rows);
-                let field = ui.add(field);
-                field.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Text"));
-                if field.changed() {
-                    changed = Some(draft.lines().filter(|line| !line.trim().is_empty()).map(str::to_owned).collect::<Vec<_>>());
-                }
-            });
-        }
-        if let Some(strings) = changed {
-            self.run(cx, "settings.setSampleStrings", json!({ "group": self.group, "strings": strings }));
+        if changed && icon_button(&mut foot, "reset", "Reset Lists", true) {
+            self.typing = None;
+            self.run(cx, "settings.resetSampleStrings", json!({}), false);
+            self.run(cx, "settings.resetWordLists", json!({}), false);
         }
     }
 
-    fn run(&self, cx: &Cx<'_>, command: &'static str, params: Value) {
+    fn entry(&mut self, ui: &mut Ui, cx: &Cx<'_>, entry: &Entry) {
+        let look = Look::of(ui);
+        let on = entry.of == self.chosen;
+        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), LIST_ROW), Sense::click());
+        response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, &entry.name));
+        if on {
+            ui.painter().rect_filled(rect, size::RADIUS, look.chosen);
+        } else if response.hovered() {
+            ui.painter().rect_filled(rect, size::RADIUS, look.hover);
+        }
+        let room = rect.shrink2(vec2(gap::S, 0.0));
+        if let Of::Group(at) = entry.of
+            && let Some((named, name)) = &mut self.naming
+            && *named == at
+        {
+            let ended = field_in_place(ui, room, "List name", name);
+            match ended {
+                Some(Typed::Left) => self.naming = None,
+                Some(_) => {
+                    let name = name.clone();
+                    self.naming = None;
+                    if !name.trim().is_empty() && name != entry.name {
+                        self.run(cx, "settings.renameSampleStringGroup", json!({ "group": at, "name": name }), false);
+                    }
+                }
+                None => {}
+            }
+            return;
+        }
+        words(ui, room, &entry.name, look.text);
+        if response.clicked() && !on {
+            self.chosen = entry.of.clone();
+            self.typing = None;
+            self.told.borrow_mut().words.clear();
+        }
+        if let Of::Group(at) = entry.of {
+            if response.double_clicked() {
+                self.naming = Some((at, entry.name.clone()));
+            }
+            context_menu(ui, &response, "List", |ui| {
+                if menu_row(ui, "Rename", true) {
+                    self.naming = Some((at, entry.name.clone()));
+                }
+            });
+        }
+    }
+
+    /// One text per row; the row after the last one adds a text.
+    fn texts(&mut self, ui: &mut Ui, cx: &Cx<'_>, rect: Rect, texts: &[String]) {
+        let look = Look::of(ui);
+        let mut top = rect.top();
+        let told = self.told.borrow().words.clone();
+        if !told.is_empty() {
+            let line = Rect::from_min_size(rect.min, vec2(rect.width(), size::CONTROL));
+            words(ui, line, &told, look.warn);
+            top = line.bottom();
+        }
+        let mut inside = ui.new_child(UiBuilder::new().max_rect(Rect::from_min_max(pos2(rect.left(), top), rect.max)).id_salt("sample texts"));
+        inside.spacing_mut().item_spacing.y = 0.0;
+        let salt = match &self.chosen {
+            Of::Group(at) => at.to_string(),
+            Of::Words(id) => id.clone(),
+            Of::First => String::new(),
+        };
+        let count = texts.len().saturating_add(1);
+        let mut entered = None;
+        // The row that was typed in already: a click in this frame shows its field only in the next.
+        let typed_before = self.typing.as_ref().map(|(at, _)| *at);
+        let mut seen_typed = false;
+        ScrollArea::vertical().id_salt(("sample texts", salt)).auto_shrink(false).show_rows(&mut inside, ROW, count, |ui, seen| {
+            for at in seen {
+                let written = texts.get(at).map_or("", String::as_str);
+                let (row, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());
+                ui.painter().hline(row.x_range(), row.bottom() - 0.5, look.rule());
+                let said = if at < texts.len() { written } else { "New text" };
+                response.widget_info(|| WidgetInfo::labeled(Role::Button, true, said));
+                if let Some((typed, words_)) = &mut self.typing
+                    && *typed == at
+                {
+                    seen_typed = true;
+                    let field = Rect::from_center_size(row.center(), vec2(row.width(), size::CONTROL + 4.0));
+                    if let Some(ended) = field_in_place(ui, field, "Text", words_) {
+                        entered = Some((ended, at, words_.clone()));
+                    }
+                    continue;
+                }
+                if at < texts.len() {
+                    self.letters(ui, cx, row, written);
+                } else if response.hovered() {
+                    words_in(ui, row, "New text", FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
+                }
+                if response.clicked() {
+                    self.typing = Some((at, written.to_owned()));
+                }
+            }
+        });
+        // A row that was scrolled away is entered as well.
+        if entered.is_none()
+            && !seen_typed
+            && let Some((at, words_)) = &self.typing
+            && typed_before == Some(*at)
+        {
+            entered = Some((Typed::Away, *at, words_.clone()));
+        }
+        let Some((ended, at, typed)) = entered else { return };
+        // A click on another row has made that one the typed one already.
+        if self.typing.as_ref().is_some_and(|(now, _)| *now == at) {
+            self.typing = None;
+        }
+        if ended == Typed::Left {
+            return;
+        }
+        let mut all = texts.to_vec();
+        match all.get_mut(at) {
+            Some(text) => *text = typed,
+            None => all.push(typed),
+        }
+        all.retain(|text| !text.trim().is_empty());
+        let next = match ended {
+            Typed::Next | Typed::Entered => Some(at.saturating_add(1)),
+            Typed::Previous => at.checked_sub(1),
+            _ => None,
+        };
+        if let Some(next) = next.filter(|next| *next < all.len() || (*next == all.len() && all.len() > texts.len())) {
+            self.typing = Some((next, all.get(next).cloned().unwrap_or_default()));
+        }
+        if all != texts {
+            match &self.chosen {
+                Of::Group(group) => self.run(cx, "settings.setSampleStrings", json!({ "group": group, "strings": all }), false),
+                Of::Words(id) => self.run(cx, "settings.setWordList", json!({ "list": id, "words": all }), false),
+                Of::First => {}
+            }
+        }
+    }
+
+    /// The text in the letters of the font; where the font lacks one of them, in the app's own.
+    fn letters(&self, ui: &Ui, cx: &Cx<'_>, row: Rect, written: &str) {
+        let painter = ui.painter().with_clip_rect(row.intersect(ui.clip_rect()));
+        let ink = Look::of(ui).text;
+        if let Some((em, letters)) = self.set(cx, written) {
+            let scale = LETTERS / f32::from(em.max(1));
+            for (path, x) in letters {
+                fill(&painter, &path, pos2(row.left() + x as f32 * scale, row.top() + ROW * 0.72), scale, ink);
+            }
+            return;
+        }
+        let shown = as_text(written).replace('\n', " ");
+        painter.text(row.left_center(), Align2::LEFT_CENTER, shown, FontId::proportional(20.0), ink);
+    }
+
+    /// The outlines of a text in the master in view and where each begins, with the kerning.
+    fn set(&self, cx: &Cx<'_>, written: &str) -> Option<(u16, Vec<(Arc<BezPath>, f64)>)> {
+        let (doc, font, master, known) = (cx.doc()?, cx.font()?, cx.master()?, self.known.as_ref()?);
+        let mut items = parse_with(&known.map, &as_text(written), MAX_ITEMS).ok()?;
+        items.truncate(DRAWN);
+        let lacks = |item: &glyphcraft_textlayout::Item| matches!(item, glyphcraft_textlayout::Item::Missing(c) if !c.is_whitespace());
+        if items.iter().any(lacks) {
+            return None;
+        }
+        let mut text = Text::new();
+        text.insert(0, items).ok()?;
+        let options = Options { single_line: true, line_width: *LENGTH_RANGE.end(), ..Options::default() };
+        let laid = layout(font, master, &text, &options).ok()?;
+        let letters: Vec<_> =
+            laid.placed.iter().filter_map(|placed| Some((cx.letters.outline(doc, placed.glyph.as_deref()?, master)?, placed.x))).collect();
+        letters.iter().any(|(path, _)| !path.elements().is_empty()).then_some((font.units_per_em, letters))
+    }
+
+    /// Runs a command on the lists; `shows` when the reply names the list to show.
+    fn run(&self, cx: &Cx<'_>, command: &'static str, params: Value, shows: bool) {
         let told = Rc::clone(&self.told);
         cx.work(move |session, _, _| {
             let mut told = told.borrow_mut();
             match session.execute(command, &params) {
                 Ok(reply) => {
                     told.words.clear();
-                    let moves = command != "settings.setSampleStrings" && command != "settings.renameSampleStringGroup";
-                    if moves {
-                        told.group = reply.get("group").and_then(Value::as_u64).and_then(|at| usize::try_from(at).ok());
+                    if shows {
+                        told.show = reply.get("group").and_then(Value::as_u64).and_then(|at| usize::try_from(at).ok());
                     }
                 }
                 Err(e) => told.words = plain(&e),

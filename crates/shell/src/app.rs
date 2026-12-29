@@ -141,6 +141,8 @@ pub struct App {
     pub(crate) changes: u64,
     /// The app was started light or dark: the setting doesn't count.
     fixed_mode: bool,
+    /// What the look at the start found, once it is there: the dialog to open.
+    found: Option<std::sync::mpsc::Receiver<&'static str>>,
     /// With `--times`: whether a drag is going on.
     dragged: Option<bool>,
     pub(crate) trials: crate::faults::Trials,
@@ -165,6 +167,8 @@ impl App {
         session.always_keep_versions();
         session.set_all_window_commands(keys::all());
         registry.begin.iter().for_each(|begin| begin(&session));
+        let wake = ctx.clone();
+        let found = registry.look_out.and_then(|look| look(&mut session, Box::new(move || wake.request_repaint())));
         let mut app = App {
             session,
             window: first,
@@ -196,6 +200,7 @@ impl App {
             dragged: options.times.then_some(false),
             trials: crate::faults::Trials::default(),
             computed: None,
+            found,
         };
         app.window.say = problem;
         app.control = options.control.and_then(|(port, token)| Control::listen(port, token, ctx));
@@ -525,7 +530,11 @@ impl ShellApp for App {
             native.poll(&self.ctx);
         }
         self.take_tools();
-        FrameInput::new(self.root.clone()).commands(self.input.clone())
+        let input = FrameInput::new(self.root.clone());
+        if glyphcraft_kit::part::all_keys_taken() {
+            return input;
+        }
+        input.commands(self.input.clone())
     }
 
     fn output(&mut self, output: FrameOutput) {
@@ -603,6 +612,7 @@ impl App {
         self.take_accent();
         self.take_keys();
         self.take_picked();
+        self.take_found();
         self.end_saves();
         self.reopen_next();
         self.settle();
@@ -611,6 +621,20 @@ impl App {
             self.control = Some(control);
         }
         timed("menu bar of a Mac", || native::update(self, ctx));
+    }
+
+    /// Opens the dialog of what was looked for at the start, once it is found.
+    fn take_found(&mut self) {
+        let Some(found) = &self.found else { return };
+        match found.try_recv() {
+            Ok(id) => {
+                self.window.open(id);
+                self.found = None;
+                self.ctx.request_repaint();
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => self.found = None,
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+        }
     }
 
     /// With `--times`: after a drag, how long its frames took.

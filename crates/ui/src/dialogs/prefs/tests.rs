@@ -232,7 +232,7 @@ fn every_preference_has_a_place_or_is_left_out_by_name() {
         // Left out: the old window's, one slider for all guides, and colours the window with places does not draw.
         "appearance.textViewWidth",
     ];
-    let left_out = ["appearance.guideOpacity.", "appearance.color."];
+    let left_out = ["appearance.guideOpacity.", "appearance.color.", "updates."];
     for def in SCREEN.iter().filter(|def| def.inert.is_none()) {
         let placed = rows.contains(&def.id) || elsewhere.contains(&def.id) || left_out.iter().any(|start| def.id.starts_with(start));
         assert!(placed, "{} has no place", def.id);
