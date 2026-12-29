@@ -614,8 +614,18 @@ fn drag(panel: &mut Layers, ui: &Ui, cx: &Cx<'_>, here: &Here<'_>, landing: Opti
         (Some(Landing::Onto(place)), Held::Version(version, master)) if place.layer == master && !place.background => {
             act::use_as_master(cx, here, &version);
         }
-        (Some(Landing::Onto(to) | Landing::Between(to, ..)), Held::Background(from)) => act::put_background(cx, here, &from, Some(&to), copies),
-        (Some(Landing::Below), Held::Background(from)) => act::put_background(cx, here, &from, None, copies),
+        (Some(Landing::Onto(to) | Landing::Between(to, ..)), Held::Background(from)) => {
+            if let Some(master) = act::put_background(cx, here, &from, Some(&to), copies) {
+                if let Some(touched) = panel.touched.get_mut(&panel.glyph) {
+                    touched.remove(&Key::Layer(master));
+                }
+                panel.picked = None;
+            }
+        }
+        (Some(Landing::Below), Held::Background(from)) => {
+            act::put_background(cx, here, &from, None, copies);
+            panel.picked = None;
+        }
         _ => {}
     }
 }
