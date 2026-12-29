@@ -16,7 +16,7 @@ use glyphcraft_kit::state::{Desk, Stand};
 use glyphcraft_kit::{Caret, Cx, Front, Look, Place, Tool, Value, gap, json, plain, size};
 
 use crate::asked::Asked;
-use crate::blocks::{Drawn, GlyphRow, GlyphRows, GlyphState};
+use crate::blocks::{Drawn, GlyphRow, GlyphRows, GlyphState, whole_glyph};
 use crate::fields::{self, Cursor};
 
 /// The height of a row: two lines of words.
@@ -398,7 +398,7 @@ pub fn picture(ui: &Ui, place: Rect, letters: &Letters, doc: &DocState, glyph: &
                 ui.painter().text(place.center(), Align2::CENTER_CENTER, character, font, look.pale);
             }
         }
-        None => letters.paint_in(ui.painter(), doc, glyph, master, place, look.ink),
+        None => whole_glyph(ui.painter(), Drawn { letters, doc, master }, glyph, place, look.ink),
     }
 }
 

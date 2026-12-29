@@ -62,6 +62,7 @@ pub mod text_preview;
 pub mod then_now;
 pub mod tick_count;
 pub mod value_table;
+mod whole;
 
 pub use app_head::app_head;
 pub use arrangement::{Arranged, PictureColumn, arrangement};
@@ -122,6 +123,7 @@ pub use text_preview::{Letter, Stand, TextPreview};
 pub use then_now::{ThenNow, then_now};
 pub use tick_count::TickCount;
 pub use value_table::{ValueRow, ValueTable, Valued};
+pub use whole::{OneSize, whole_glyph};
 
 use egui::{
     Align2, Color32, EventFilter, FocusDirection, FontId, Id, Key, Painter, Pos2, Rangef, Rect, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder,
@@ -162,7 +164,7 @@ impl<'a> Drawn<'a> {
 /// A glyph as it is drawn, in `ink`, or its letter in gray while it has no drawing. `false` when there is neither.
 fn glyph(ui: &Ui, place: Rect, drawn: Option<Drawn<'_>>, name: &str, letter: &str, ink: Color32) -> bool {
     if let Some(drawn) = drawn.filter(|drawn| drawn.has(name)) {
-        drawn.letters.paint_in(ui.painter(), drawn.doc, name, drawn.master, place, ink);
+        whole_glyph(ui.painter(), drawn, name, place, ink);
         return true;
     }
     if letter.is_empty() || !shows(ui, place, letter) {
