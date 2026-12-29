@@ -471,13 +471,24 @@ ref = "ours"
 fix = "Glyphs doesn’t know the components of a character."
 details = [
   "The components of each character come with the app, including regional forms.",
-  "A form you have drawn for this place is chosen, such as 木 at the left. Otherwise the normal drawing is fitted.",
-  "A form for a place: right-click 木 › *Add Form › For a Place › Left*. If it is missing and the drawing had to shrink a lot, the character says so.",
+  "The normal drawing of each component is fitted into its place.",
   "The result is a proposal, marked *To Review*: move and resize each component.",
   "With a component axis, strokes keep their thickness when a component is narrower.",
   "*Scale Strokes* starts at 30 % for a new component in a Chinese character or a Korean syllable, so that strokes nearly keep their thickness.",
-  "Korean syllables: jamo forms chosen and fitted by the syllable’s shape.",
   "Components not yet drawn are added empty and shown pale.",
   "A character without known components: a message.",
   "What to draw first: Glyphs view › *Glyph Sets › Han › Components*, most useful first.",
+]
+
+[[group.f]]
+id = "5.5.2"
+name = "Build characters more closely"
+what = "Built characters that need few corrections, with a drawing of its own for each place, and Korean syllables."
+when = "later"
+ref = "ours"
+details = [
+  "Parts that surround or cross each other, and tall stacks, find their place without overlapping.",
+  "A form you have drawn for a place is chosen, such as 木 at the left.",
+  "A form for a place: right-click 木 › *Add Form › For a Place › Left*. If it is missing and the drawing had to shrink a lot, the character says so.",
+  "Korean syllables: jamo forms chosen and fitted by the syllable’s shape.",
 ]
