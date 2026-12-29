@@ -886,6 +886,13 @@ fn import_glyph_metrics(
         }
         l.width = width;
         follow_width(l, before, both);
+        if let Err(e) = super::shared::move_color_layers(&mut gm, master, dx, true, both) {
+            drop(gm);
+            restore(font, &original)?;
+            skip(&mut skipped, want.glyph, e);
+            continue;
+        }
+        let Some(l) = gm.layers.iter_mut().find(|l| l.id == master) else { continue };
         if aligned {
             // The imported values hold only with the layer's components placed by hand.
             for shape in &mut l.shapes {

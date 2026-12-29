@@ -190,6 +190,8 @@ fn update_metrics(s: &mut Session, v: &Value) -> Result<Value> {
         Some(id) => id.to_string(),
         None => font.default_master()?.id.clone(),
     };
+    let names = p.opt_glyphs("glyphs", font)?.unwrap_or_default();
+    let layer = names.iter().find_map(|n| super::shared::color_layer_master(font.glyph(n)?, &layer)).map_or(layer.clone(), str::to_owned);
     if let Some(source) = linked_to(font, &layer) {
         return Err(p.bad(linked_message(font, &layer, source)));
     }

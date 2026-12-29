@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 
 use super::common::in_range;
 use super::hold_parts::hold_parts;
-use super::shared::{shift_layer, shift_with_right_edge};
+use super::shared::{color_layer_master, move_color_layers, shift_layer, shift_with_right_edge};
 use super::*;
 use crate::params::Params;
 
@@ -99,6 +99,8 @@ pub fn set_metric(s: &mut Session, v: &Value, id: &'static str, label: &str, fie
                 Field::Right if centres => current - target,
                 _ => 0.0,
             };
+            move_color_layers(g, &layer, moved, !centres, both).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
+            let l = g.layers.iter_mut().find(|l| l.id == layer).ok_or_else(|| p.bad(format!("glyph `{name}` has no layer `{layer}`")))?;
             // A new key counts in all masters at once; one that was there already waits in the others for Update Metrics.
             let mut for_all = false;
             match key {
@@ -367,13 +369,15 @@ fn is_master(font: &Font, id: &str) -> bool {
     font.masters.iter().any(|m| m.id == id)
 }
 
-/// `layer`: a layer id, the first master's by default. A master that shows another master's
+/// `layer`: a layer id, the first master's by default. A color layer of one of `glyphs` stands for its master. A master that shows another master's
 /// metrics is refused, naming that master.
 pub fn layer_id(p: &Params, font: &Font) -> Result<String> {
     let layer = match p.opt_str("layer")? {
         Some(id) => id.to_string(),
         None => font.default_master()?.id.clone(),
     };
+    let names = p.opt_glyphs("glyphs", font)?.unwrap_or_default();
+    let layer = names.iter().find_map(|n| color_layer_master(font.glyph(n)?, &layer)).map_or(layer.clone(), str::to_owned);
     if let Some(source) = spacing::metrics_source(font, &layer)
         && source.id != layer
     {

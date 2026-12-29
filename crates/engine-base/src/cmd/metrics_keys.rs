@@ -61,6 +61,7 @@ pub fn glyph_layer<'f>(p: &Params, font: &'f Font) -> Result<(&'f Glyph, &'f Lay
         Some(id) => id.to_string(),
         None => font.default_master()?.id.clone(),
     };
+    let id = super::shared::color_layer_master(g, &id).map_or(id.clone(), str::to_owned);
     let l = g.layers.iter().find(|l| l.id == id).ok_or_else(|| p.bad(format!("glyph `{name}` has no layer `{id}`")))?;
     Ok((g, l))
 }
@@ -208,6 +209,7 @@ pub fn update_slot(font: &mut Font, data: &GlyphData, slot: &Slot, keep: bool) -
     let mut g = font.glyph_mut(&slot.glyph).map_err(|e| e.to_string())?;
     let layer = g.layers.iter_mut().find(|l| l.id == slot.layer).ok_or_else(|| format!("glyph `{}` has no layer `{}`", slot.glyph, slot.layer))?;
     apply(layer, &change, both)?;
+    super::shared::move_color_layers(&mut g, &slot.layer, moved, matches!(change, Change::Left(_)), both)?;
     drop(g);
     if let Some(before) = before
         && let Err(e) = hold_parts(font, data, &slot.glyph, &slot.layer, moved)

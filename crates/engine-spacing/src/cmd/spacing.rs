@@ -8,7 +8,7 @@ use glyphcraft_spacing::{self as spacing, Field};
 use serde_json::{Map, Value, json};
 
 use super::hold_parts::hold_parts;
-use super::shared::{shift_layer, shift_with_right_edge};
+use super::shared::{move_color_layers, shift_layer, shift_with_right_edge};
 use super::*;
 use crate::params::{Params, TargetKind};
 
@@ -224,6 +224,9 @@ fn nudge(s: &mut Session, v: &Value, id: &'static str, label: &str, edge: Nudge,
             };
             moved.map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
             widths.insert(name.clone(), json!(l.width));
+            if !matches!(edge, Nudge::Right) {
+                move_color_layers(&mut g, &layer, d, matches!(edge, Nudge::Left), both).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
+            }
             moved_glyphs.push(name.clone());
             drop(g);
             if keep && !matches!(edge, Nudge::Right) {

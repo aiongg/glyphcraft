@@ -156,6 +156,12 @@ fn transform_metrics(s: &mut Session, v: &Value) -> Result<Value> {
                 None => Ok(Some("the layer was not measured".into())),
             }
         })?;
+        for (glyph, layers) in &shifts.0 {
+            for (layer, dx) in layers {
+                let mut g = font.glyph_mut(glyph)?;
+                super::shared::move_color_layers(&mut g, layer, *dx, true, both).map_err(|e| p.bad(format!("glyph `{glyph}`: {e}")))?;
+            }
+        }
         if keep_composites {
             for (glyph, layers) in &shifts.0 {
                 for (layer, dx) in layers {

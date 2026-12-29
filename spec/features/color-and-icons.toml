@@ -63,7 +63,7 @@ ref = "Glyphs"
 details = [
   "Apps without color show the normal drawing, in the color of the text.",
   "To see it or change it, click the master in *Layers*.",
-  "Both drawings share one width.",
+  "Both drawings share one width and one spacing. Changed with the color drawing open, the normal drawing gets it, and both move together. *(ours)*",
   "Letters without a color drawing look the same in every app.",
   "An empty normal drawing under a colored letter is reported before export.",
   "⌘E can also make a font with no color at all.",

@@ -200,10 +200,61 @@ fn color_layers_follow_the_master_width_in_the_same_undo_step() {
 
     run(&mut s, "edit.undo", json!({}));
     assert_eq!(font(&s), before, "one undo step takes back the master and its color layers");
+}
 
-    // A width set on a colour layer alone is not pulled back while the master stays.
-    run(&mut s, "spacing.setWidth", json!({"glyphs": ["A"], "layer": "x1", "value": 500}));
-    assert_eq!(layer(&s, "A", "x1").width, 500.0);
+fn left_edge(s: &Session, glyph: &str, id: &str) -> f64 {
+    let Shape::Path(p) = &layer(s, glyph, id).shapes[0] else { panic!("a path") };
+    p.nodes.iter().map(|n| n.x).fold(f64::INFINITY, f64::min)
+}
+
+/// `A` with one path at x = 50 in its master layer and its color layer `x1`, which is `width` wide.
+fn drawn_in_color(width: f64) -> Session {
+    let mut s = session();
+    run(&mut s, "layer.convertToColorPalette", json!({"glyph": "A", "layer": "x1"}));
+    s.edit("setup", |font| {
+        let mut g = font.glyph_mut("A")?;
+        for (id, to) in [("m01", 600.0), ("x1", width)] {
+            let l = g.layer_mut(id).unwrap();
+            l.width = to;
+            l.shapes.push(Shape::Path(Path::rect(50.0, 0.0, 550.0, 500.0)));
+        }
+        Ok(())
+    })
+    .unwrap();
+    s
+}
+
+#[test]
+fn spacing_changed_with_a_color_layer_active_is_the_masters() {
+    let mut s = drawn_in_color(600.0);
+    let before = font(&s);
+    let both = |s: &Session| [("m01"), ("x1")].map(|id| (layer(s, "A", id).width, left_edge(s, "A", id)));
+
+    run(&mut s, "spacing.setWidth", json!({"glyphs": ["A"], "layer": "x1", "value": 700}));
+    assert_eq!(both(&s), [(700.0, 50.0); 2]);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(font(&s), before);
+
+    run(&mut s, "spacing.setLeftSidebearing", json!({"glyphs": ["A"], "layer": "x1", "value": 70}));
+    assert_eq!(both(&s), [(620.0, 70.0); 2]);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(font(&s), before);
+
+    run(&mut s, "spacing.shiftOutlineRight", json!({"glyphs": ["A"], "layer": "x1", "amount": 5}));
+    assert_eq!(both(&s), [(600.0, 55.0); 2]);
+}
+
+#[test]
+fn a_color_layer_of_another_width_keeps_it_through_saving_and_opening() {
+    let mut s = drawn_in_color(500.0);
+    let dir = std::env::temp_dir().join(format!("glyphcraft-color-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("Color.glyphcraft");
+    run(&mut s, "file.saveAs", json!({"path": path.to_str().unwrap()}));
+    let mut back = Session::new();
+    run(&mut back, "file.open", json!({"path": path.to_str().unwrap()}));
+    assert_eq!((layer(&back, "A", "m01").width, layer(&back, "A", "x1").width), (600.0, 500.0));
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
