@@ -4,11 +4,12 @@
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use egui::{Align2, FontId, Rect, ScrollArea, pos2, vec2};
 use glyphcraft_kit::controls::{fresh, list_row, words, words_in};
 use glyphcraft_kit::engine::DocState;
+use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::{Cx, Look, Part, Ui, Value, Whose, gap, icons, json, size};
 use glyphcraft_widgets::Asked;
 
@@ -123,6 +124,8 @@ pub struct History {
     steps: Vec<Step>,
     /// How many of the oldest steps the app gave up to save memory.
     dropped: u64,
+    /// The font in the file when the steps were asked for.
+    saved: Weak<Font>,
 }
 
 impl Part for History {
@@ -181,6 +184,13 @@ impl History {
         // A drag changes the font in each step of the pointer.
         if self.from.is_some() && ui.input(|input| input.pointer.any_down()) {
             return;
+        }
+        // Saving is no new state of the font, but another step has the sign then.
+        if let Some(doc) = cx.doc()
+            && !std::ptr::eq(self.saved.as_ptr(), Arc::as_ptr(&doc.saved))
+        {
+            self.saved = Arc::downgrade(&doc.saved);
+            self.list.forget();
         }
         let letter = cx.letter_with_steps();
         let whose = letter.map_or(Whose::All, |letter| Whose::Letter(letter.to_owned()));
