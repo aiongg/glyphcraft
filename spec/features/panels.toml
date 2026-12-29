@@ -203,20 +203,23 @@ why = "There is one preview, the strip below the page (19.1.8), which also opens
 [[group.f]]
 id = "20.1.9"
 name = "Transform"
-what = "Change the selection by exact numbers, once or again and again."
+what = "Change the selection by exact numbers, letter after letter."
 how = "Icon column, or *Window › Transform*."
 when = "v1"
 ref = "Glyphs"
 serves = ["2.2.1", "5.2.4", "1.3.8"]
 details = [
   "**Nothing selected:** It changes the whole letter; in Glyphs, all selected glyphs.",
+  "Each number says how the drawing differs from how it was when selected: 0, 0° or 100 % at first. 80 and then 86 % is 86 %. Each drag or entry is one Undo.",
+  "A click on a field’s icon does its last number once more.",
 ]
 rows = [
   { label = "Center", serves = ["2.2.1"], note = "nine points of the selection, a point you click, or a height of the master from *Ascender* to *Descender*" },
-  { label = "Move", serves = ["2.2.1"], note = "sideways and up or down, each number between its two buttons" },
-  { label = "Scale", serves = ["2.2.1"], note = "in percent, with a lock; *Larger* and *Smaller*" },
-  { label = "Rotate", serves = ["2.2.1"], note = "degrees; left and right" },
-  { label = "Slant", serves = ["2.2.1", "5.2.4"], note = "degrees; left and right, up and down" },
+  { label = "Move", serves = ["2.2.1"], note = "across and up" },
+  { label = "Slant", serves = ["2.2.1", "5.2.4"], note = "degrees; right and up; below 0 the other way" },
+  { label = "Rotate", serves = ["2.2.1"], note = "degrees to the right" },
+  { label = "Width and Height", serves = ["2.2.1"], note = "in percent, with a lock; in Glyphs, *Width too*" },
+  { label = "Strokes and serifs", serves = ["2.2.4"], note = "how they go with the size, and their thickness, each pair with a lock" },
   { label = "Flip", serves = ["2.2.1"], note = "horizontally, vertically" },
   { label = "All Masters", serves = ["2.2.1"], note = "a button that stays pressed, or ⌥" },
 ]

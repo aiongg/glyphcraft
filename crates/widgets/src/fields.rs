@@ -3,12 +3,14 @@
 use std::cell::Cell;
 use std::collections::HashSet;
 use std::rc::Rc;
+use std::sync::Arc;
 
-use craft::behavior::Mixed;
+use craft::behavior::{Mixed, NumberCodec};
 use craft::ui::contract::{Bind, Entry, FieldLayout, GlyphLabel, LabelKind, Props as _, Show as _, ShowContainer as _, SideLabel, Sizing};
 use craft::ui::form::Field;
 use craft::ui::pickers::ComboBox;
 use craft::ui::primitives::{ColorRange, IconSpec, RangeInk, SubmitKey};
+use craft::ui::runtime::env::Env;
 use craft::ui::runtime::focus::{self, FocusTarget};
 use craft::ui::text::{NumberField, TextField};
 use craft_ext::ui::text::text_focused;
@@ -382,7 +384,12 @@ pub struct Num<'a> {
     cursor: Option<Cursor>,
     tip: Option<&'a str>,
     hands_back: bool,
+    again: Option<&'a Cell<bool>>,
+    words: Option<Words>,
 }
+
+/// Reads typed text that is no number of the field's own, such as a thickness in units.
+type Words = Arc<dyn Fn(&str) -> Option<f64> + Send + Sync>;
 
 impl<'a> Num<'a> {
     pub fn new(name: &'a str, value: f64) -> Num<'a> {
@@ -429,6 +436,8 @@ impl<'a> Num<'a> {
             cursor: None,
             tip: None,
             hands_back: false,
+            again: None,
+            words: None,
         }
     }
 
@@ -541,6 +550,16 @@ impl<'a> Num<'a> {
         Num { tip: Some(tip), ..self }
     }
 
+    /// A click on the icon or the sign sets `clicked`, in place of putting the cursor into the field.
+    pub fn again(self, clicked: &'a Cell<bool>) -> Self {
+        Num { again: Some(clicked), ..self }
+    }
+
+    /// `read` takes the typed text that is no number.
+    pub fn words(self, read: impl Fn(&str) -> Option<f64> + Send + Sync + 'static) -> Self {
+        Num { words: Some(Arc::new(read)), ..self }
+    }
+
     /// What was entered; an emptied field gives nothing and shows its number again.
     pub fn show(self, ui: &mut Ui, width: f32) -> Option<f64> {
         self.entered(ui, width).flatten()
@@ -567,7 +586,10 @@ impl<'a> Num<'a> {
                 Hold::Unit => self.unit_place(ui, inner),
                 Hold::At(sign) => sign,
             };
-            scrub::grip(ui, hold, id, self.tip.unwrap_or(self.name), drag, Some(text));
+            let clicked = scrub::grip(ui, hold, id, self.tip.unwrap_or(self.name), drag, Some(text).filter(|_| self.again.is_none()));
+            if let Some(again) = self.again.filter(|_| clicked) {
+                again.set(true);
+            }
         }
         if !self.plain {
             scrub::arrows(ui, self.frame.get(), id, steps, Count::Multiples, self.relative, Some(text));
@@ -705,6 +727,11 @@ impl<'a> Num<'a> {
         }
         if let Some(tip) = self.tip {
             field = field.tooltip(tip.to_owned());
+        }
+        if let Some(read) = &self.words {
+            let read = Arc::clone(read);
+            let reader = Env::of(ui).units().reader(None);
+            field = field.codec(NumberCodec::new(reader, EXACT).or_parse(move |text| read(text)));
         }
         if let Some(unit) = self.unit {
             field = field.unit(unit.to_owned());

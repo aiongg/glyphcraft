@@ -133,7 +133,7 @@ details = [
   "With two or more nodes selected, a box appears: drag a handle to scale, just outside to rotate.",
   "⇧ keeps the proportions. ⌥ scales or rotates around the center.",
   "Control bar: position, width and height of the selection, with a lock for proportions.",
-  "*Transform*: move, scale, rotate, slant, flip. The opposite button gives back exactly the old shape.",
+  "*Transform*: move, slant, rotate, scale, flip. Back at 0 and 100 %, the old shape is there again.",
   "Center: a corner or the middle of the selection, a point you click, or a height such as half x-height.",
   "From the Glyphs view the center is the baseline until one is chosen. *Width too* (off at first) scales the advance widths as well. *(ours)*",
   "Flipping around half x-height keeps overshoots right.",
@@ -184,13 +184,14 @@ details = [
 id = "2.2.4"
 name = "Scale and keep the strokes"
 what = "Narrower or lower, with strokes as thick as before."
-how = "*Transform* › *Scale* › *Keep strokes*"
+how = "*Transform* › the menu under *Width* and *Height*"
 when = "v1"
 ref = "ours"
 details = [
   "Works on whole paths, a letter or many letters. No node is added or removed. *(ours)*",
-  "*From this drawing*: one master is enough. *With another master*: the two are blended where their drawings match. *(ours)*",
-  "Upright and level strokes each take a share of their thickness before. Serifs take their own length and thickness. *(ours)*",
+  "*Scale Strokes*: they go with the size. *Medial Axis*: one master is enough. *With* a master: the two are blended where their drawings match. *(ours)*",
+  "Upright and level strokes each take a share of their thickness before; `144 u` sets units. Serifs take their own length and thickness. *(ours)*",
+  "At 100 % size, *Medial Axis* changes the strokes alone. The choice and the shares stay for the next letter. *(ours)*",
   "A letter that would cross itself gets thinner strokes, and you are told which and by how much. *(ours)*",
   "Components scale as they are. Anchors and widths go as with plain scaling. *(ours)*",
 ]

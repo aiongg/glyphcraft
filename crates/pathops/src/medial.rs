@@ -380,7 +380,7 @@ fn measure(d: &Drawing, flat: &[&Piece], em: f64) -> (f64, Reach) {
 
 /// The nodes of each foot: a level edge on one of `heights` with, at one end or both, a low tip and a way back to the
 /// stroke, straight or curved.
-fn serifs(d: &Drawing, heights: &[f64], em: f64) -> Vec<BTreeSet<usize>> {
+fn serifs(d: &Drawing, heights: &[f64], em: f64, sizes: &mut Vec<(f64, f64)>) -> Vec<BTreeSet<usize>> {
     let mut out = Vec::new();
     for list in &d.contours {
         let n = list.len();
@@ -414,6 +414,7 @@ fn serifs(d: &Drawing, heights: &[f64], em: f64) -> Vec<BTreeSet<usize>> {
                     && steep
                 {
                     set.extend(end.nodes().chain(flank.nodes()));
+                    sizes.push((reach, height));
                 }
             }
             if !set.is_empty() {
@@ -847,7 +848,7 @@ pub fn keep(contours: &[Contour], scaling: &Scaling) -> Result<Kept, PathOpError
         // Shapes without strokes.
         return Ok(kept(&plain, 1.0));
     }
-    let feet = serifs(&d, &scaling.heights, scaling.em);
+    let feet = serifs(&d, &scaling.heights, scaling.em, &mut Vec::new());
     let shares = scaling.shares;
     untangled(plain, s, Vec2::new(shares.upright, shares.level), |now| {
         let shares = Shares { upright: now.x, level: now.y, ..shares };
@@ -881,6 +882,25 @@ fn thickness(d: &Drawing, other: &[Point], em: f64) -> (Option<(f64, f64)>, Opti
         weighed(a).zip(weighed(b))
     };
     (of(true), of(false))
+}
+
+/// How thick the strokes of a drawing are, and how far its serifs reach and how thick they are, in units.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Measured {
+    pub upright: Option<f64>,
+    pub level: Option<f64>,
+    /// Length and thickness; `None` without serifs at one of the heights.
+    pub serif: Option<(f64, f64)>,
+}
+
+/// [`Measured`] of the closed `contours`, with serifs looked for at `heights`; empty for a drawing that can't be measured.
+pub fn measured(contours: &[Contour], em: f64, heights: &[f64]) -> Measured {
+    let Some(d) = (em.is_finite() && em > 0.0).then(|| drawing(contours).ok()).flatten() else { return Measured::default() };
+    let (upright, level) = thickness(&d, &d.points, em);
+    let mut sizes = Vec::new();
+    serifs(&d, heights, em, &mut sizes);
+    let middle = |of: fn(&(f64, f64)) -> f64| median(sizes.iter().map(of).collect(), 0.5);
+    Measured { upright: upright.map(|s| s.0), level: level.map(|s| s.0), serif: middle(|s| s.0).zip(middle(|s| s.1)) }
 }
 
 /// The other drawing of the same letter, and the letter whose height and strokes set the vertical scale (a capital H)

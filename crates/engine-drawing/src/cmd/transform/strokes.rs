@@ -78,6 +78,21 @@ fn contours(parts: LayerParts, shapes: impl IntoIterator<Item = usize>) -> (Vec<
     (out, at)
 }
 
+/// How thick the strokes of the layer `layer` of `glyph` are, and its serifs.
+pub fn stroke_facts(font: &Font, glyph: &str, layer: &str, side: LayerSide) -> po::medial::Measured {
+    let Some(glyph) = font.glyph(glyph) else { return Default::default() };
+    let Some(layer) = glyph.layer(layer) else { return Default::default() };
+    let Some(master) = font.masters.iter().find(|m| m.id == layer.master) else { return Default::default() };
+    let heights = serif_heights(font, master);
+    po::medial::measured(&outline(layer, side), f64::from(font.units_per_em), &heights)
+}
+
+/// Where serifs stand: the baseline, the x-height and the cap height.
+fn serif_heights(font: &Font, master: &Master) -> Vec<f64> {
+    let height = |kind: &str| font.metric(master, kind).map(|m| m.pos);
+    [Some(0.0), height(metric::X_HEIGHT), height(metric::CAP_HEIGHT)].into_iter().flatten().collect()
+}
+
 /// The whole outline of `layer`.
 fn outline(layer: &Layer, side: LayerSide) -> Vec<po::Contour> {
     let parts = layer.parts(side);
@@ -148,14 +163,7 @@ pub(super) fn plan(p: &Params, font: &Font, jobs: &mut Vec<Targets>, lin: Affine
             kept_jobs.push(t.clone());
             continue;
         }
-        let height = |kind: &str| font.metric(r.master, kind).map(|m| m.pos);
-        let scaling = po::medial::Scaling {
-            x,
-            y,
-            em: f64::from(font.units_per_em),
-            heights: [Some(0.0), height(metric::X_HEIGHT), height(metric::CAP_HEIGHT)].into_iter().flatten().collect(),
-            shares: strokes.shares,
-        };
+        let scaling = po::medial::Scaling { x, y, em: f64::from(font.units_per_em), heights: serif_heights(font, r.master), shares: strokes.shares };
         let kept = match &strokes.blend {
             None => po::medial::keep(&here, &scaling).map_err(|e| e.to_string()),
             Some(wanted) => blended(font, &r, t.side, &shapes, &here, wanted.as_deref(), &scaling),
