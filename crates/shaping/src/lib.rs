@@ -36,9 +36,11 @@
 #![forbid(unsafe_code)]
 
 pub mod bidi;
+mod code;
 mod font;
 pub mod script;
 
+pub use code::CodeDistances;
 pub use font::{Direction, FeatureSetting, MAX_LANGUAGE_BYTES, MAX_LOCATION_AXES, ShapeRequest, ShapedGlyph, ShapingFont, VerticalMetrics, shape};
 pub use read_fonts::types::Tag;
 

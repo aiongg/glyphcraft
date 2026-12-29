@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use egui::Ui;
 use glyphcraft_kit::engine::prelude::SessionFeaturesExt as _;
-use glyphcraft_kit::engine::preview_shapers::{PreviewPlace, full_shaper};
+use glyphcraft_kit::engine::preview_shapers::{PreviewPlace, code_differs_by_master, full_shaper};
 use glyphcraft_kit::engine::{DocState, Session, feature_name, language_name, script_name};
 use glyphcraft_kit::menu::{menu_check, menu_line, menu_row, menu_words};
 use glyphcraft_kit::state::Features;
@@ -23,7 +23,7 @@ const MOST: usize = 128;
 const WIDTH: f32 = 150.0;
 /// The features that put accents on letters.
 const MARKS: [&str; 4] = ["mark", "mkmk", "abvm", "blwm"];
-/// The most masters that are compiled for the places of their accents.
+/// The most masters that are compiled for the places of their accents and the distances in the code.
 const MOST_MASTERS: usize = 6;
 
 /// What a compile of the feature code gave.
@@ -33,7 +33,8 @@ pub(crate) struct Compiled {
     of: u64,
     /// `None` when the font has no features; that of the compile before while the code has an error.
     shaper: Option<Arc<PreviewShaper>>,
-    /// Those of the other masters, where the code itself says where accents stand: each master has places of its own.
+    /// Those of the other masters, where the code itself says where accents stand or how far apart letters are, and says so for
+    /// each master.
     others: HashMap<String, Arc<PreviewShaper>>,
     /// The glyphs that are accents.
     pub marks: HashSet<String>,
@@ -203,10 +204,13 @@ fn compiled(session: &mut Session, of: u64, before: Compiled) -> Compiled {
     };
     let (first, features) = (preview.master.clone(), state.as_ref().map(|state| state.features.clone()).unwrap_or_default());
     let (own, masters) = session.doc().map(|doc| (doc.font.features.features.clone(), Arc::clone(&doc.font.masters))).unwrap_or_default();
+    let differs = masters.len() > 1 && session.doc().is_ok_and(|doc| code_differs_by_master(&doc.font));
     let mut shaper_of = |master: String| full_shaper(session, &PreviewPlace::Master(master)).ok().and_then(Result::ok);
     let shaper = shaper_of(first.clone());
     let mut others = HashMap::new();
-    if own.iter().any(|entry| MARKS.contains(&entry.name.as_str())) {
+    // Read here, not when the first line is set.
+    let has_distances = shaper.as_ref().is_some_and(|shaper| shaper.has_code_distances());
+    if own.iter().any(|entry| MARKS.contains(&entry.name.as_str())) || has_distances && differs {
         for master in masters.iter().filter(|master| master.id != first).take(MOST_MASTERS) {
             others.extend(shaper_of(master.id.clone()).map(|shaper| (master.id.clone(), shaper)));
         }

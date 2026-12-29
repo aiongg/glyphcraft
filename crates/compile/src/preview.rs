@@ -13,7 +13,7 @@ use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use glyphcraft_fea::FeatureSummary;
+use glyphcraft_fea::{FeatureSummary, LookupOrigin};
 use glyphcraft_features::params::apply_instance_params;
 use glyphcraft_features::{EntryDiagnostic, stored_place};
 use glyphcraft_model::{Font, Resolved, ResolvedGlyph, Target};
@@ -60,6 +60,8 @@ pub struct PreviewFont {
     pub private_use: Vec<(u32, u16)>,
     /// The features of its `GSUB` and `GPOS`, for the Features menu.
     pub features: Vec<FeatureSummary>,
+    /// The `GPOS` lookups that come from the kerning table and the cursive anchors, not from the code.
+    pub generated: Vec<u16>,
     /// The compiler's warnings, mapped to the entries.
     pub diagnostics: Vec<EntryDiagnostic>,
 }
@@ -179,7 +181,7 @@ impl<'a> Prepared<'a> {
 
 impl Stages {
     fn run(font: &Font, target: &Target, options: &Options, gpos: bool) -> Result<Self, CompileError> {
-        Self::run_with(font, target, options, LayoutOptions { gpos, ..Default::default() })
+        Self::run_with(font, target, options, LayoutOptions { gpos, debug_lookups: gpos, ..Default::default() })
     }
 
     pub(crate) fn run_with(font: &Font, target: &Target, options: &Options, layout_options: LayoutOptions) -> Result<Self, CompileError> {
@@ -237,6 +239,18 @@ impl Stages {
         Ok(Self { resolved, glyphs, glyph_order, layout, edits, source_filtered, automatic })
     }
 
+    /// [`PreviewFont::generated`]: the lookups of these features without a place in the code.
+    fn generated(&self) -> Vec<u16> {
+        const FEATURES: [&[u8; 4]; 4] = [b"kern", b"dist", b"vkrn", b"curs"];
+        let origins = self.layout.compiled.lookup_debug.as_ref().map_or(&[][..], |debug| debug.gpos.as_slice());
+        let made = |origin: &LookupOrigin| {
+            origin.place.is_none()
+                && origin.name.is_none()
+                && origin.feature.is_some_and(|(_, _, tag)| FEATURES.iter().any(|known| tag.to_be_bytes() == **known))
+        };
+        (0u16..).zip(origins).filter(|(_, origin)| made(origin)).map(|(index, _)| index).collect()
+    }
+
     /// The preview font of `kind`. A `GsubOnly` font lists its `GSUB` features only.
     pub(crate) fn font(&self, master: &str, kind: PreviewKind) -> Result<PreviewFont, CompileError> {
         let (bytes, private_use) = tables(&self.resolved, &self.glyphs, kind, &self.layout)?;
@@ -255,6 +269,7 @@ impl Stages {
             glyph_order: self.glyph_order.clone(),
             private_use,
             features,
+            generated: if kind == PreviewKind::Full { self.generated() } else { Vec::new() },
             diagnostics: self.layout.diagnostics.clone(),
         })
     }

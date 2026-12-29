@@ -74,8 +74,12 @@ type Placed = Vec<(String, i32, i32)>;
 
 /// Glyph, x and y of `text` in a compiled font, from left to right.
 fn in_file(bytes: &[u8], names: &[String], script: &[u8; 4], text: &str) -> Placed {
+    in_file_read(bytes, names, script, Direction::RightToLeft, text)
+}
+
+fn in_file_read(bytes: &[u8], names: &[String], script: &[u8; 4], direction: Direction, text: &str) -> Placed {
     let shaper = ShapingFont::new(Arc::from(bytes), &[]).unwrap();
-    let req = ShapeRequest { script: Some(Tag::new(script)), direction: Direction::RightToLeft, ..ShapeRequest::new(text) };
+    let req = ShapeRequest { script: Some(Tag::new(script)), direction, ..ShapeRequest::new(text) };
     let mut pen = 0;
     shape(&shaper, &req)
         .unwrap()
@@ -90,7 +94,12 @@ fn in_file(bytes: &[u8], names: &[String], script: &[u8; 4], text: &str) -> Plac
 
 /// The same from the lines of a tab, in the order of the names, counted from the leftmost glyph.
 fn in_lines(s: &mut Session, text: &str) -> Placed {
-    run(s, "editView.setWritingDirection", json!({"direction": "rtl", "bidi": true}));
+    in_lines_read(s, Direction::RightToLeft, text)
+}
+
+fn in_lines_read(s: &mut Session, direction: Direction, text: &str) -> Placed {
+    let direction = if direction == Direction::RightToLeft { "rtl" } else { "ltr" };
+    run(s, "editView.setWritingDirection", json!({"direction": direction, "bidi": true}));
     run(s, "editView.setText", json!({"chars": text}));
     let layout = run(s, "editView.layout", json!({}));
     let mut all = Vec::new();
@@ -198,4 +207,46 @@ fn named_forms_join_in_the_lines_as_in_the_export() {
             assert_eq!(in_lines(&mut s, &word), exported, "{tag}: {word:?} in the lines");
         }
     }
+}
+
+/// A pair of the table, more of it from the code before a third letter, and the same from right to left. In the compiled font
+/// the two add up. A line has to show that sum, not the pair twice, and a pair set since at once.
+#[test]
+fn kerning_of_the_code_adds_to_the_pair_in_the_lines_as_in_the_file() {
+    const LETTERS: [(&str, char); 6] =
+        [("A", 'A'), ("V", 'V'), ("T", 'T'), ("alef-hb", '\u{05D0}'), ("bet-hb", '\u{05D1}'), ("gimel-hb", '\u{05D2}')];
+    let mut s = Session::with_document();
+    s.edit("glyphs", |font| {
+        for (at, (name, c)) in LETTERS.iter().enumerate() {
+            if font.glyph(name).is_none() {
+                font.add_glyph(name, vec![(*c).into()], 500.0 + 10.0 * at as f64)?;
+            }
+        }
+        let code = "pos A' 37 V T;\npos alef-hb' <-23 0 -23 0> bet-hb gimel-hb;";
+        Arc::make_mut(&mut font.features).features = vec![entry("kern", code.into())];
+        Ok(())
+    })
+    .unwrap();
+    joining_on(&mut s);
+    run(&mut s, "kerning.setPair", json!({"left": "V", "right": "T", "value": -15}));
+    let mut seen = Vec::new();
+    for value in [-60, -80] {
+        run(&mut s, "kerning.setPair", json!({"left": "A", "right": "V", "value": value}));
+        run(&mut s, "kerning.setPair", json!({"left": "alef-hb", "right": "bet-hb", "value": value, "direction": "rtl"}));
+        let built = compile_ttf(&s.doc().unwrap().font, &Options::default()).unwrap();
+        for (script, direction, word) in [
+            (b"Latn", Direction::LeftToRight, "AVT"),
+            (b"Latn", Direction::LeftToRight, "AVA"),
+            (b"Hebr", Direction::RightToLeft, "\u{05D0}\u{05D1}\u{05D2}"),
+            (b"Hebr", Direction::RightToLeft, "\u{05D0}\u{05D1}\u{05D0}"),
+        ] {
+            let want = from_left(in_file_read(&built.bytes, &built.glyph_order, script, direction, word));
+            assert_eq!(in_lines_read(&mut s, direction, word), want, "{word:?} with the pair at {value}");
+            seen.push(want);
+        }
+    }
+    // The fixture tells all of them apart: with and without the code's part, and with either pair.
+    seen.sort();
+    seen.dedup();
+    assert_eq!(seen.len(), 8, "{seen:?}");
 }
