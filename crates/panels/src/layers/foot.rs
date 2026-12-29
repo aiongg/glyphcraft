@@ -96,7 +96,7 @@ pub(super) fn add(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>)
     if menu_row(ui, "Alternate Shape", axes) {
         panel.editor = Some(Editor::alternate(here, Vec::new()));
     }
-    if here.part() && menu_row(ui, "Axis Layer", true) {
+    if menu_row(ui, "Axis Layer", true) {
         panel.editor = Some(Editor::Axis { axis: None, name: String::new(), min: 0.0, max: 100.0 });
     }
 }

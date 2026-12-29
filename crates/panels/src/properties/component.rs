@@ -6,7 +6,7 @@ use std::cell::Cell;
 use glyphcraft_kit::controls::{Slide, check, slider_in_row, words};
 use glyphcraft_kit::engine::model::{Layer, Shape};
 use glyphcraft_kit::part::Live;
-use glyphcraft_kit::{Ask, Cx, Look, Ui, Value, json, size};
+use glyphcraft_kit::{Ask, Cx, Look, Ui, Value, gap, icons, json, size};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::blocks::line as rule;
 use glyphcraft_widgets::fields::Num;
@@ -87,6 +87,7 @@ impl Components {
                 done.err().map(|error| glyphcraft_kit::plain(&error))
             });
         };
+        let fault = axis["fault"].as_str();
         if axis["toggle"].as_bool() == Some(true) {
             if let Some(on) = check(ui, name, value == Some(max)) {
                 all(if on { max } else { min });
@@ -99,9 +100,17 @@ impl Components {
         let whole = |value: f64| if high - low >= 10.0 { value.round() } else { value };
         let slides = plain_row(ui, size::CONTROL, |ui| {
             let (place, response) = ui.allocate_exact_size(egui::vec2(AXIS, size::CONTROL), egui::Sense::hover());
-            words(ui, place, name, Look::of(ui).text);
-            response.on_hover_text(name);
-            slider_in_row(ui, name, value, low..=high.max(low + 1.0), low < high)
+            let look = Look::of(ui);
+            let mut named = place;
+            if fault.is_some() {
+                // The sign stands before the name; why the slider is off is said under the pointer.
+                let sign = egui::pos2(place.left() + size::ICON / 2.0, place.center().y);
+                icons::paint(ui.painter(), sign, "warning", size::ICON, look.warn);
+                named = named.with_min_x(sign.x + size::ICON / 2.0 + gap::XS);
+            }
+            words(ui, named, name, look.text);
+            response.on_hover_text(fault.unwrap_or(name));
+            slider_in_row(ui, name, value, low..=high.max(low + 1.0), low < high && fault.is_none())
         });
         for slide in slides {
             let slide = if let Slide::To(value) = slide { Slide::To(whole(value)) } else { slide };

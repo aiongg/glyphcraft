@@ -706,7 +706,7 @@ struct Fitted {
 /// The place of a corner that was just fitted into path `shape`: the affine from the units of its glyph to the layer's, and how far
 /// the farthest of its nodes lies from where that puts it. Its closed paths begin at `others` in `shapes`.
 fn place_of(glyph: &Glyph, master: &str, hint: &CornerHint, fitted: &Fitted, shapes: &[Shape], shape: usize, others: usize) -> Option<(Affine, f64)> {
-    let layer = glyph.layer(master)?;
+    let layer = corner_layer(glyph, master)?;
     let origin = anchor_point(layer, "origin").unwrap_or_default();
     // The whole scale of the hint, also where layers for sizes draw a part of it: what they draw otherwise than a stretch is `off`.
     let by = fitted.place * Affine::scale_non_uniform(hint.scale.x, hint.scale.y) * Affine::translate(-origin.to_vec2());
@@ -969,7 +969,7 @@ impl CornerComponent {
     /// The corner glyph's layer for `master`, moved so its origin (the `origin` anchor, or the
     /// layer origin) is at (0, 0), with intermediate layers interpolated for `scale`.
     fn new(glyph: &Glyph, master: &str, scale: Vec2) -> Result<Self, String> {
-        let layer = glyph.layer(master).ok_or_else(|| format!("the corner glyph has no layer for master `{master}`"))?;
+        let layer = corner_layer(glyph, master).ok_or_else(|| format!("the corner glyph has no layer for master `{master}`"))?;
         let mut paths: Vec<Path> = layer_paths(layer).into_iter().map(|p| p.resolved().into_owned()).collect();
         let corner_path = paths.first().ok_or("the corner glyph has no paths")?;
         let (Some(first), Some(second)) = (corner_path.nodes.first(), corner_path.nodes.get(1)) else {
@@ -1172,6 +1172,13 @@ pub fn layer_size(name: &str) -> Option<(f64, f64)> {
         return None;
     }
     Some((w.unwrap_or(100.0), h.unwrap_or(100.0)))
+}
+
+/// The layer of a corner glyph that `master` shows: its own, or that of the first master with a drawing while it has none.
+pub fn corner_layer<'a>(glyph: &'a Glyph, master: &str) -> Option<&'a Layer> {
+    let drawn = |layer: &&Layer| !layer_paths(layer).is_empty();
+    let own = glyph.layer(master);
+    own.filter(drawn).or_else(|| glyph.layers.iter().filter(|layer| layer.is_master_layer()).find(drawn)).or(own)
 }
 
 fn layer_paths(layer: &Layer) -> Vec<&Path> {
