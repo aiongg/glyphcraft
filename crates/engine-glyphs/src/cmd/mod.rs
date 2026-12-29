@@ -59,6 +59,7 @@ pub mod text_preview_fonts;
 pub mod text_preview_lines;
 pub mod text_preview_picture;
 pub mod text_preview_waterfall;
+pub mod thing_clipboard;
 pub mod tokens;
 pub mod view_export;
 

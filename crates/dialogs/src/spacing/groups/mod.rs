@@ -72,6 +72,8 @@ pub struct Groups {
     renaming: Option<(String, String)>,
     /// The group to scroll to.
     reveal: Option<String>,
+    /// For how many frames of the list it was scrolled there.
+    settled: u8,
     /// A new group was asked for: the next list shows it.
     new_asked: bool,
 }
@@ -241,7 +243,15 @@ impl Groups {
                     wanted = Some(Wanted::Delete(name.to_owned()));
                 }
             });
-            self.reveal = None;
+            // A window just opened has no list yet, and then not its height: the wish is kept for some frames that show it.
+            if self.reveal.is_some() && !self.rows.is_empty() {
+                self.settled = self.settled.saturating_add(u8::from(fresh(ui)));
+                if self.settled < 3 {
+                    ui.ctx().request_repaint();
+                } else {
+                    (self.reveal, self.settled) = (None, 0);
+                }
+            }
             if let Some(row) = row.and_then(|at| self.rows.get(at)) {
                 *over = Some(Target::Group(row.name.clone()));
             }

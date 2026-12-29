@@ -58,6 +58,7 @@ mod drawing_fields_tests;
 use glyphcraft_engine_layers::cmd::drawing_layers;
 mod edit;
 mod edit_letter;
+pub use edit_letter::newest_taking_back;
 use glyphcraft_engine_features::cmd::feature_code_edit;
 use glyphcraft_engine_features::cmd::features;
 use glyphcraft_engine_features::cmd::features_changed;

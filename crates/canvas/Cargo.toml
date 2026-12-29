@@ -11,6 +11,7 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+serde_json.workspace = true
 glyphcraft-kit.workspace = true
 glyphcraft-widgets.workspace = true
 glyphcraft-components.workspace = true

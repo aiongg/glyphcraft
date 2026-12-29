@@ -116,8 +116,8 @@ pub fn color_layer_master<'g>(glyph: &'g Glyph, layer: &str) -> Option<&'g str> 
     (color && glyph.layer(&l.master).is_some()).then_some(l.master.as_str())
 }
 
-/// Moves the drawings of the color layers of the master layer `master` by the `dx` its drawing was moved, so that they stay on
-/// top of each other. `right_edge`: the width changed by as much, as for a left sidebearing
+/// Moves the drawings of the color layers of the master layer `master`, and the further backgrounds that lie behind it alone, by
+/// the `dx` its drawing was moved, so that they stay on top of each other. `right_edge`: the width changed by as much, as for a left sidebearing
 /// ([`shift_with_right_edge`]); else the drawing moved inside the width. All of them move, or none.
 pub fn move_color_layers(glyph: &mut Glyph, master: &str, dx: f64, right_edge: bool, both: BothGuides) -> std::result::Result<(), String> {
     if dx == 0.0 {
@@ -125,14 +125,18 @@ pub fn move_color_layers(glyph: &mut Glyph, master: &str, dx: f64, right_edge: b
     }
     let mut moved = Vec::new();
     for (at, layer) in glyph.layers.iter().enumerate() {
-        if layer.master != master || color_layer_master(glyph, &layer.id).is_none() {
+        let color = color_layer_master(glyph, &layer.id).is_some();
+        let behind = layer.is_background_layer() && !layer.is_for_all_masters();
+        if layer.master != master || layer.id == master || !(color || behind) {
             continue;
         }
         let mut layer = layer.clone();
         if right_edge {
             shift_with_right_edge(&mut layer, dx, both)?;
             // The master's own width follows from here (`color_layers_follow_master`).
-            layer.width += dx;
+            if color {
+                layer.width += dx;
+            }
         } else {
             shift_layer(&mut layer, dx, both)?;
         }

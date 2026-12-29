@@ -106,6 +106,7 @@ pub struct Line<'a> {
     sign: Option<&'a str>,
     group: bool,
     indented: bool,
+    own_menu: bool,
 }
 
 impl<'a> Line<'a> {
@@ -126,6 +127,7 @@ impl<'a> Line<'a> {
             sign: None,
             group: false,
             indented: false,
+            own_menu: false,
         }
     }
 
@@ -172,6 +174,11 @@ impl<'a> Line<'a> {
         Line { indented: true, ..self }
     }
 
+    /// The caller hangs a menu of its own on the field, in the place of the one to edit its words.
+    pub fn own_menu(self) -> Self {
+        Line { own_menu: true, ..self }
+    }
+
     /// An icon of the app left of the field.
     pub fn icon(self, icon: &'a str) -> Self {
         Line { icon: Some(icon), ..self }
@@ -193,6 +200,11 @@ impl<'a> Line<'a> {
     }
 
     pub fn show(self, ui: &mut Ui, width: f32) -> Option<String> {
+        self.shown(ui, width).0
+    }
+
+    /// [`Line::show`], with what the field answers to the pointer, for a menu on it.
+    pub fn shown(self, ui: &mut Ui, width: f32) -> (Option<String>, egui::Response) {
         let rest = self.group.then(|| Rest::of(ui, self.name));
         let marked = rest.as_ref().is_some_and(|rest| !rest.edited(ui));
         let shown = |value: &str| if marked && !value.is_empty() { format!("@{value}") } else { value.to_owned() };
@@ -219,6 +231,9 @@ impl<'a> Line<'a> {
         }
         if let Some(sign) = self.sign {
             field = field.prefix(sign.to_owned());
+        }
+        if self.own_menu {
+            field = field.own_context_menu();
         }
         if marked {
             field = field.color_ranges(|text| vec![ColorRange::new(0..text.len(), RangeInk::Accent)]);
@@ -250,7 +265,8 @@ impl<'a> Line<'a> {
             field::kept(ui, &out.response, Holds::Words);
         }
         let entered = out.events.committed().cloned();
-        if self.group { entered.map(|name| name.trim().trim_start_matches('@').to_owned()) } else { entered }
+        let entered = if self.group { entered.map(|name| name.trim().trim_start_matches('@').to_owned()) } else { entered };
+        (entered, out.response)
     }
 }
 
