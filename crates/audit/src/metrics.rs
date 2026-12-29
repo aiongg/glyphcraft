@@ -68,7 +68,7 @@ fn case(glyph: &glyphcraft_model::Glyph) -> Case {
 }
 
 /// Whether the glyph's character stands in a square: the lines of the heights are not meant for it.
-fn in_a_square(input: &LayerInput<'_>) -> bool {
+pub(crate) fn in_a_square(input: &LayerInput<'_>) -> bool {
     glyph_script(input.glyph, crate::data::glyphs::glyph_data()).is_some_and(|script| CJK_SCRIPTS.contains(&script.as_str()))
 }
 
