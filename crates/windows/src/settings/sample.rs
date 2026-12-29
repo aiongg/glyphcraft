@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use egui::{Align2, Color32, FontId, Rect, Shape, Stroke, Ui, pos2};
+use egui::{Align2, Color32, FontId, Rect, Shape, Stroke, StrokeKind, Ui, pos2};
 use glyphcraft_kit::letters::{BezPath, fill};
 use glyphcraft_kit::{Cx, size};
 use glyphcraft_model::{Font, Master, NodeKind, Shape as Drawn};
@@ -27,6 +27,10 @@ pub struct Ink {
     pub apart: Color32,
     pub group: Color32,
     pub exception: Color32,
+    pub fill: Color32,
+    pub grid: Color32,
+    pub guide: Color32,
+    pub font_guide: Color32,
 }
 
 #[derive(Clone, Default)]
@@ -93,6 +97,14 @@ pub fn paint(ui: &Ui, cx: &Cx<'_>, sample: &mut Sample, rect: Rect, ink: &Ink) {
     let left = rect.left() + 18.0;
     stroke(&painter, &letters.other.path, pos2(left - 6.0, base), scale, Stroke::new(1.0, ink.others));
     stroke(&painter, &letters.behind.path, pos2(left + 14.0, base - 5.0), scale, Stroke::new(1.2, ink.background));
+    // The grid behind the letter, a guide of the font across the canvas and one of the letter through its middle.
+    let advance = letters.n.advance as f32 * scale;
+    let body = Rect::from_x_y_ranges(left..=left + advance, high(letters.ascender)..=high(letters.descender));
+    painter.rect_stroke(body, 0.0, Stroke::new(1.0, ink.grid), StrokeKind::Middle);
+    painter.vline(body.center().x, body.y_range(), Stroke::new(1.0, ink.grid));
+    painter.hline(rect.x_range(), high(letters.x_height * 0.62), Stroke::new(1.0, ink.font_guide));
+    painter.line_segment([pos2(left + advance * 0.2, body.bottom()), pos2(left + advance * 0.55, body.top())], Stroke::new(1.0, ink.guide));
+    fill(&painter, &letters.n.path, pos2(left, base), scale, ink.fill);
     stroke(&painter, &letters.n.path, pos2(left, base), scale, Stroke::new(1.2, ink.outline));
     for (point, smooth) in &letters.n.nodes {
         let at = pos2(left + point.x as f32 * scale, base - point.y as f32 * scale);

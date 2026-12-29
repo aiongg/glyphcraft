@@ -6,7 +6,7 @@ use craft::color_ui::ui::{ColorPopover, PickedColor};
 use craft::theme::Srgba;
 use craft::ui::contract::Bind;
 use egui::{Align2, Color32, Event, FontId, Key, Rect, Response, Role, ScrollArea, Sense, StrokeKind, Ui, UiBuilder, WidgetInfo, pos2, vec2};
-use glyphcraft_kit::controls::{Face, icon_button, words, words_as_in, words_in};
+use glyphcraft_kit::controls::{Face, button_if, icon_button, words, words_as_in, words_in};
 use glyphcraft_kit::{Cx, Look, Value, gap, json, size};
 use glyphcraft_widgets::color_pick::{fitted, hex, parse};
 
@@ -15,15 +15,19 @@ use super::{set, text};
 
 const COLOR: &str = "appearance.color.";
 /// The colors in the order of the list, each by its setting and its name here.
-const ORDER: [(&str, &str); 12] = [
+const ORDER: [(&str, &str); 16] = [
     ("cornerNodes", "Corner Nodes"),
     ("smoothNodes", "Smooth Nodes"),
     ("foregroundStroke", "Outline"),
+    ("letterFill", "Fill of a Letter"),
     ("backgroundStroke", "Background"),
     ("otherLayersStroke", "Other Masters"),
     ("canvas", "Canvas"),
     ("metricLines", "Metric Lines"),
     ("alignmentZones", "Zones"),
+    ("grid", "Grid"),
+    ("localGuides", "Guides of a Letter"),
+    ("globalGuides", "Guides of the Font"),
     ("kerningNegative", "Kerning, Closer"),
     ("kerningPositive", "Kerning, Apart"),
     ("kerningGroupText", "Kerning Group"),
@@ -125,6 +129,10 @@ impl Colors {
                 apart: color("kerningPositive"),
                 group: color("kerningGroupText"),
                 exception: color("kerningGlyphText"),
+                fill: color("letterFill"),
+                grid: color("grid"),
+                guide: color("localGuides"),
+                font_guide: color("globalGuides"),
             }
         });
         ScrollArea::vertical().id_salt("colors").auto_shrink(false).show(ui, |ui| {
@@ -141,6 +149,17 @@ impl Colors {
                 let mut list = ui.new_child(UiBuilder::new().max_rect(rect).id_salt(("colors", side)));
                 self.half(&mut list, cx, rect, part, (&colors, &inks));
             }
+            let changed: Vec<String> =
+                colors.iter().filter(|one| one.get("isSet").and_then(Value::as_bool) == Some(true)).map(|one| text(one, "id").to_owned()).collect();
+            ui.add_space(gap::M);
+            ui.horizontal(|ui| {
+                if button_if(ui, "Reset All", !changed.is_empty()) {
+                    self.leave();
+                    for id in changed {
+                        set(cx, id, Value::Null);
+                    }
+                }
+            });
         });
     }
 
