@@ -1,5 +1,6 @@
 //! 21.2.14 The menu of a glyph cell, and the clipboard of the Glyphs view.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 use std::sync::OnceLock;
@@ -126,105 +127,120 @@ impl Glyphs {
         let Some(about) = acting::about(cx) else { return };
         let facts = match &self.menu {
             Some(facts) if facts.about == about => Rc::clone(facts),
-            _ => Rc::clone(self.menu.insert(Rc::new(Facts::of(cx, about)))),
+            _ => Rc::clone(self.menu.insert(Rc::new(Facts::of(cx, about, acting::chosen(cx))))),
         };
-        self.menu_rows(ui, cx, list, &facts, rows());
+        let open_picked = || list.names.iter().filter(|name| cx.stand.picked.contains(*name)).cloned().collect();
+        menu_rows(ui, cx, list, &facts, &open_picked, true);
     }
+}
 
-    fn menu_rows(&mut self, ui: &mut Ui, cx: &Cx<'_>, list: &List, facts: &Facts, rows: &'static [Node]) {
-        let glyphs = facts.glyphs.as_slice();
-        for node in rows {
-            let row = match node {
-                Node::Line => {
-                    menu_line(ui);
-                    continue;
+/// The same menu about one glyph of a panel. Paste is gray where it would go into the drawing of another letter.
+pub(crate) fn one_glyph(ui: &mut Ui, cx: &Cx<'_>, name: &str) {
+    thread_local! {
+        static KEPT: RefCell<Option<(String, Rc<Facts>)>> = const { RefCell::new(None) };
+    }
+    let Some(about) = acting::about(cx) else { return };
+    let facts = KEPT.with_borrow_mut(|kept| match kept {
+        Some((of, facts)) if of == name && facts.about == about => Rc::clone(facts),
+        _ => Rc::clone(&kept.insert((name.to_owned(), Rc::new(Facts::of(cx, about, Rc::new(vec![name.to_owned()]))))).1),
+    });
+    let paste = cx.tab().is_none() || cx.letter() == Some(name);
+    let one = List::new(vec![name.to_owned()]);
+    menu_rows(ui, cx, &one, &facts, &|| vec![name.to_owned()], paste);
+}
+
+fn menu_rows(ui: &mut Ui, cx: &Cx<'_>, list: &List, facts: &Facts, opened: &dyn Fn() -> Vec<String>, paste: bool) {
+    let glyphs = facts.glyphs.as_slice();
+    for node in rows() {
+        let row = match node {
+            Node::Line => {
+                menu_line(ui);
+                continue;
+            }
+            Node::Row(row) => row,
+        };
+        let any = !glyphs.is_empty();
+        match row.id.rsplit('.').next().unwrap_or("") {
+            "cut" => {
+                if menu_row(ui, row.label, any) {
+                    cut(cx, ui.ctx(), glyphs.to_vec());
                 }
-                Node::Row(row) => row,
-            };
-            let any = !glyphs.is_empty();
-            match row.id.rsplit('.').next().unwrap_or("") {
-                "cut" => {
-                    if menu_row(ui, row.label, any) {
-                        cut(cx, ui.ctx(), glyphs.to_vec());
+            }
+            "copy" => {
+                if menu_row(ui, row.label, any) {
+                    copy(cx, ui.ctx(), glyphs);
+                }
+            }
+            "paste" => {
+                if menu_row(ui, row.label, paste) {
+                    ask_paste(ui.ctx());
+                }
+            }
+            "delete-glyph" => {
+                if menu_row(ui, row.label, any) {
+                    delete(cx, glyphs.to_vec());
+                }
+            }
+            "open" => {
+                if menu_row(ui, row.label, any) {
+                    open(opened(), cx);
+                }
+            }
+            "show-all-glyphs-that-use-this" => {
+                if menu_row(ui, row.label, !facts.users.is_empty()) {
+                    open(facts.users.clone(), cx);
+                }
+            }
+            "copy-glyph-names" => submenu(ui, row.label, |ui| {
+                for node in &row.rows {
+                    let Node::Row(one) = node else { continue };
+                    let format = format_of(one.id);
+                    if menu_row(ui, one.label, any && format.is_some()) {
+                        copy_answer(cx, ui.ctx(), "glyph.copyGlyphNames", json!({ "glyphs": glyphs, "format": format }), "text");
                     }
                 }
-                "copy" => {
-                    if menu_row(ui, row.label, any) {
-                        copy(cx, ui.ctx(), glyphs);
-                    }
+            }),
+            "reviewed" => {
+                if menu_row(ui, row.label, any) {
+                    review::reviewed(cx, glyphs.to_vec(), list);
                 }
-                "paste" => {
-                    if menu_row(ui, row.label, true) {
-                        ask_paste(ui.ctx());
-                    }
+            }
+            "to-review" => {
+                if menu_row(ui, row.label, any) {
+                    review::to_review(cx, glyphs.to_vec());
                 }
-                "delete-glyph" => {
-                    if menu_row(ui, row.label, any) {
-                        delete(cx, glyphs.to_vec());
-                    }
+            }
+            "autohint" => {
+                if menu_row(ui, row.label, any) {
+                    cx.run("hint.ps.autohintGlyph", json!({ "glyphs": glyphs, "layer": cx.layer() }));
                 }
-                "open" => {
-                    if menu_row(ui, row.label, any) {
-                        let shown = list.names.iter().filter(|name| cx.stand.picked.contains(*name)).cloned().collect();
-                        open(shown, cx);
-                    }
+            }
+            "remove-hints" => {
+                let layers = if ui.input(|input| input.modifiers.alt) { json!("all") } else { json!([cx.layer()]) };
+                if menu_row(ui, row.label, any) {
+                    cx.run("hint.ps.clearGlyphHints", json!({ "glyphs": glyphs, "layers": layers }));
                 }
-                "show-all-glyphs-that-use-this" => {
-                    if menu_row(ui, row.label, !facts.users.is_empty()) {
-                        open(facts.users.clone(), cx);
-                    }
+            }
+            "export" => {
+                if menu_check(ui, row.label, facts.export) {
+                    cx.run("glyph.setExport", json!({ "glyphs": glyphs, "export": facts.export != Some(true) }));
                 }
-                "copy-glyph-names" => submenu(ui, row.label, |ui| {
-                    for node in &row.rows {
-                        let Node::Row(one) = node else { continue };
-                        let format = format_of(one.id);
-                        if menu_row(ui, one.label, any && format.is_some()) {
-                            copy_answer(cx, ui.ctx(), "glyph.copyGlyphNames", json!({ "glyphs": glyphs, "format": format }), "text");
-                        }
-                    }
-                }),
-                "reviewed" => {
-                    if menu_row(ui, row.label, any) {
-                        review::reviewed(cx, glyphs.to_vec(), list);
-                    }
+            }
+            "lock" => {
+                if menu_check(ui, row.label, facts.locked) {
+                    cx.run("glyph.toggleLocked", json!({ "glyphs": glyphs }));
                 }
-                "to-review" => {
-                    if menu_row(ui, row.label, any) {
-                        review::to_review(cx, glyphs.to_vec());
-                    }
+            }
+            "tags" => submenu(ui, row.label, |ui| tag_rows(ui, cx, facts)),
+            "color-label" => submenu(ui, row.label, |ui| color_rows(ui, cx, facts)),
+            "add-form" => submenu(ui, row.label, |ui| {
+                let Some(font) = cx.font().filter(|_| any) else { return };
+                if let Some(form) = draw(ui, cx, &Right::default(), &forms::rows(font, glyphs, form_rows())) {
+                    add_form(cx, glyphs.to_vec(), form);
                 }
-                "autohint" => {
-                    if menu_row(ui, row.label, any) {
-                        cx.run("hint.ps.autohintGlyph", json!({ "glyphs": glyphs, "layer": cx.layer() }));
-                    }
-                }
-                "remove-hints" => {
-                    let layers = if ui.input(|input| input.modifiers.alt) { json!("all") } else { json!([cx.layer()]) };
-                    if menu_row(ui, row.label, any) {
-                        cx.run("hint.ps.clearGlyphHints", json!({ "glyphs": glyphs, "layers": layers }));
-                    }
-                }
-                "export" => {
-                    if menu_check(ui, row.label, facts.export) {
-                        cx.run("glyph.setExport", json!({ "glyphs": glyphs, "export": facts.export != Some(true) }));
-                    }
-                }
-                "lock" => {
-                    if menu_check(ui, row.label, facts.locked) {
-                        cx.run("glyph.toggleLocked", json!({ "glyphs": glyphs }));
-                    }
-                }
-                "tags" => submenu(ui, row.label, |ui| tag_rows(ui, cx, facts)),
-                "color-label" => submenu(ui, row.label, |ui| color_rows(ui, cx, facts)),
-                "add-form" => submenu(ui, row.label, |ui| {
-                    let Some(font) = cx.font().filter(|_| any) else { return };
-                    if let Some(form) = draw(ui, cx, &Right::default(), &forms::rows(font, glyphs, form_rows())) {
-                        add_form(cx, glyphs.to_vec(), form);
-                    }
-                }),
-                _ => {
-                    menu_row(ui, row.label, false);
-                }
+            }),
+            _ => {
+                menu_row(ui, row.label, false);
             }
         }
     }
@@ -257,8 +273,7 @@ pub(crate) struct Facts {
 }
 
 impl Facts {
-    fn of(cx: &Cx<'_>, about: (u64, u64, u64)) -> Facts {
-        let glyphs = acting::chosen(cx);
+    fn of(cx: &Cx<'_>, about: (u64, u64, u64), glyphs: Rc<Vec<String>>) -> Facts {
         let (mut export, mut locked, mut colors) = (0, 0, [0; COLORS.len()]);
         let mut tags: BTreeMap<&str, usize> = BTreeMap::new();
         let mut users = Vec::new();
