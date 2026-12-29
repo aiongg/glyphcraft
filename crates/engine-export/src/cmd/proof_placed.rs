@@ -43,7 +43,7 @@ const LEAST: f64 = 0.3;
 const HIGH: f64 = 0.6;
 const SIDE: f64 = 0.05;
 /// The parameters that go with the layout; another would have no effect.
-const KEYS: &[&str] = &["document", "layout", "placed", "pageSize", "color", "format", "output", "outputDir", "noClobber"];
+const KEYS: &[&str] = &["document", "layout", "placed", "pageSize", "color", "format", "output", "outputDir", "noClobber", "labelFont"];
 
 enum Style {
     /// The master with this id.
@@ -339,7 +339,7 @@ impl Placed {
         let Making { letters, styles, drawn, .. } = self.letters(p, source, &finished, color)?;
         let em = f64::from(font.units_per_em.max(1));
         let pages = self.sheets.iter().map(|sheet| page(sheet, &drawn, em)).collect();
-        let pages = PlacedPages { title: self.label(font), size: self.size, letters, pages };
+        let pages = PlacedPages { title: self.label(font), size: self.size, letters, pages, label_font: super::proof::label_font(p)? };
         // The colors of one style at a time, with the files and drawings they keep: the letters go by style.
         let mut colors: Option<(usize, Letters)> = None;
         let mut drawing = |letter: usize, pixels_per_unit: f64| {

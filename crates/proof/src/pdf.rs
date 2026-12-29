@@ -128,8 +128,27 @@ pub(crate) fn write_with<'c>(
     pdf.document_info(info).title(TextStr(&doc.title)).producer(TextStr(PRODUCER));
 
     let kerning = face.map(|f| Kerning::new(&f.font).scaled(f.scale[0]));
+    let label_ref = doc.label_font.as_deref().and_then(|bytes| skrifa::FontRef::new(bytes).ok());
+    let label_location = label_ref.as_ref().map(|font| crate::font::location(font, &[])).transpose()?;
+    let own = match (label_ref, &label_location) {
+        (Some(font), Some(location)) => Some(Face::new(font, location)?),
+        _ => None,
+    };
     let glyphs = Glyphs::new(doc);
-    let mut writer = Writer { doc, face, shaper, glyphs, kerning, shaped: HashMap::new(), forms: BTreeMap::new(), colors, letters, next };
+    let mut writer = Writer {
+        own: own.as_ref(),
+        letters_of_labels: BTreeMap::new(),
+        doc,
+        face,
+        shaper,
+        glyphs,
+        kerning,
+        shaped: HashMap::new(),
+        forms: BTreeMap::new(),
+        colors,
+        letters,
+        next,
+    };
     for (page, &page_ref) in doc.pages.iter().zip(&page_refs) {
         let (content, used, links) = writer.page(page)?;
         let content_ref = writer.next.bump();
@@ -156,6 +175,16 @@ pub(crate) fn write_with<'c>(
             annotation.subtype(AnnotationType::Link).rect(rect).border(0.0, 0.0, 0.0, None);
             annotation.action().action_type(ActionType::GoTo).destination().page(target).fit();
         }
+    }
+    for (form, outline) in std::mem::take(&mut writer.letters_of_labels).into_values() {
+        let mut c = Content::new();
+        path(&mut c, &outline.els);
+        c.fill_nonzero();
+        let bytes = c.finish();
+        let [x0, y0, x1, y1] = outline.bounds.unwrap_or_default();
+        let mut object = pdf.form_xobject(form, &bytes);
+        object.bbox(Rect::new(coord(x0), coord(y0), coord(x1), coord(y1)));
+        object.resources();
     }
     for (key, (form, scale)) in std::mem::take(&mut writer.forms) {
         if pdf.len() > most {
@@ -210,6 +239,9 @@ impl<'d> Glyphs<'d> {
 }
 
 struct Writer<'d, 'f, 'c> {
+    /// The font labels are drawn with, and the form of each of its glyphs that was used.
+    own: Option<&'d Face<'d>>,
+    letters_of_labels: BTreeMap<u32, (Ref, Outline)>,
     doc: &'d Document,
     face: Option<&'d Face<'f>>,
     shaper: Option<&'d Shaper>,
@@ -286,6 +318,12 @@ impl Writer<'_, '_, '_> {
                     c.line_to(coord(to[0]), coord(h - to[1]));
                     c.stroke();
                 }
+                Item::Band { x, y, w, h: rh, ink } => {
+                    let (r, g, b) = rgb(ink.rgb());
+                    c.set_fill_rgb(r, g, b);
+                    c.rect(coord(*x), coord(h - y - rh), coord(*w), coord(*rh));
+                    c.fill_nonzero();
+                }
                 Item::Rect { x, y, w, h: rh, ink } => {
                     let (r, g, b) = rgb(ink.rgb());
                     c.set_stroke_rgb(r, g, b);
@@ -306,6 +344,36 @@ impl Writer<'_, '_, '_> {
                     c.set_line_width(width(LINE_WIDTH));
                     circle(&mut c, *x, h - y, POINT_RADIUS);
                     c.fill_nonzero_and_stroke();
+                }
+                Item::Label { x, y, size, text, anchor, ink } if self.own.is_some() => {
+                    let Some(own) = self.own else { continue };
+                    let gids: Vec<u32> = text.chars().map(|ch| own.glyph_for(ch).or_else(|| own.glyph_for('?')).unwrap_or(0)).collect();
+                    for &gid in &gids {
+                        if !self.letters_of_labels.contains_key(&gid) {
+                            let mut budget = crate::font::MAX_TOTAL_ELEMENTS;
+                            let outline = own.outline(gid, &mut budget)?;
+                            let form = self.next.bump();
+                            self.letters_of_labels.insert(gid, (form, outline));
+                        }
+                    }
+                    let k = size / own.upem;
+                    let advance = |gid: &u32| self.letters_of_labels.get(gid).map_or(0.0, |(_, o)| o.advance) * k;
+                    let mut pen = match anchor {
+                        Anchor::Start => *x,
+                        Anchor::End => x - gids.iter().map(advance).sum::<f64>(),
+                    };
+                    let (r, g, b) = rgb(ink.rgb());
+                    for gid in &gids {
+                        let Some((form, _)) = self.letters_of_labels.get(gid) else { continue };
+                        let key = (usize::MAX, *gid);
+                        used.insert(key, *form);
+                        c.save_state();
+                        c.set_fill_rgb(r, g, b);
+                        c.transform([coord(k), 0.0, 0.0, coord(k), coord(pen), coord(h - y)]);
+                        c.x_object(Name(form_name(key).as_bytes()));
+                        c.restore_state();
+                        pen += advance(gid);
+                    }
                 }
                 Item::Label { x, y, size, text, anchor, ink } => {
                     let dx = match anchor {

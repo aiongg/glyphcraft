@@ -121,6 +121,14 @@ pub(crate) enum Item {
         to: [f64; 2],
         ink: Ink,
     },
+    /// A filled rectangle.
+    Band {
+        x: f64,
+        y: f64,
+        w: f64,
+        h: f64,
+        ink: Ink,
+    },
     Rect {
         x: f64,
         y: f64,
@@ -202,6 +210,8 @@ pub(crate) struct Document {
     pub embedded: Option<Embedded>,
     /// SVG drawings that [`Item::Art`] places.
     pub art: Vec<crate::vector::VectorArt>,
+    /// The font the PDF writer draws labels with ([`crate::ProofOptions::label_font`]).
+    pub label_font: Option<Vec<u8>>,
 }
 
 /// The cell of a glyph grid at `size`: width, height, label size.
@@ -278,7 +288,12 @@ fn apply_margins(doc: &mut Document, page: [f64; 2], [t, _, _, l]: [f64; 4]) {
         p.height = page[1];
         for item in &mut p.items {
             match item {
-                Item::Glyph { x, y, .. } | Item::Art { x, y, .. } | Item::Rect { x, y, .. } | Item::Point { x, y, .. } | Item::Link { x, y, .. } => {
+                Item::Glyph { x, y, .. }
+                | Item::Art { x, y, .. }
+                | Item::Rect { x, y, .. }
+                | Item::Band { x, y, .. }
+                | Item::Point { x, y, .. }
+                | Item::Link { x, y, .. } => {
                     *x += dx;
                     *y += dy;
                 }
@@ -371,12 +386,15 @@ pub(crate) fn layout(faces: &[Face<'_>], gids: &[u32], options: &ProofOptions, e
         for page in &mut doc.pages {
             for item in &mut page.items {
                 match item {
-                    Item::Line { ink, .. } | Item::Rect { ink, .. } | Item::Label { ink, .. } | Item::Point { ink, .. } => *ink = ink.black(),
+                    Item::Line { ink, .. } | Item::Rect { ink, .. } | Item::Band { ink, .. } | Item::Label { ink, .. } | Item::Point { ink, .. } => {
+                        *ink = ink.black()
+                    }
                     Item::Glyph { .. } | Item::Art { .. } | Item::Sample { .. } | Item::Link { .. } => {}
                 }
             }
         }
     }
+    doc.label_font = options.label_font.clone();
     if let Some(m) = options.margins {
         apply_margins(&mut doc, options.page_size, m);
     }
@@ -401,8 +419,18 @@ fn layout_sheets(
         return Err(ProofError::BadOptions("there are no glyphs to show".into()));
     }
     // The feature and text sheets draw the glyphs they need as they go.
-    let needs_outlines =
-        options.sheets.iter().any(|s| !matches!(s, Sheet::Waterfall { .. } | Sheet::Compare | Sheet::Features { .. } | Sheet::Text { .. }));
+    let needs_outlines = options.sheets.iter().any(|s| {
+        !matches!(
+            s,
+            Sheet::Waterfall { .. }
+                | Sheet::Compare
+                | Sheet::Features { .. }
+                | Sheet::Text { .. }
+                | Sheet::FeatureSamples { .. }
+                | Sheet::Pair { .. }
+                | Sheet::ZoneGlyphs
+        )
+    });
     let mut glyphs = Vec::with_capacity(gids.len());
     if needs_outlines {
         let mut budget = crate::font::MAX_TOTAL_ELEMENTS;
@@ -416,7 +444,7 @@ fn layout_sheets(
     } else {
         format!("{} {}", face.family, face.style)
     };
-    let mut doc = Document { title, pages: Vec::new(), glyphs, embedded: None, art: Vec::new() };
+    let mut doc = Document { title, pages: Vec::new(), glyphs, embedded: None, art: Vec::new(), label_font: None };
     let mut sheet_names: Vec<&'static str> = Vec::new();
     // A size the caller gave; the tile layouts otherwise fit a number of glyphs per page.
     let given_size = options.sizes.first().copied();
@@ -432,7 +460,7 @@ fn layout_sheets(
                 "outlines"
             }
             Sheet::Waterfall { text } => {
-                waterfall(face, &mut doc, options.page_size, &sizes, text, gids)?;
+                waterfall(face, &mut doc, options.page_size, &sizes, text, gids, options.one_line)?;
                 doc.embedded = embedded.clone();
                 "waterfall"
             }
@@ -459,6 +487,18 @@ fn layout_sheets(
                 let size = given_size.unwrap_or(crate::layouts::compare::DEFAULT_SIZE);
                 crate::layouts::compare::sheet(faces, &mut doc, options, &displays, size)?;
                 "font set"
+            }
+            Sheet::FeatureSamples { names } => {
+                crate::layouts::samples::sheet(face, &mut doc, options, names, given_size.unwrap_or(0.0))?;
+                "features"
+            }
+            Sheet::Pair { text } => {
+                crate::layouts::pair::sheet(faces, &mut doc, options, &options.sizes, text)?;
+                "side by side"
+            }
+            Sheet::ZoneGlyphs => {
+                crate::layouts::zones::sheet(face, &mut doc, options, gids)?;
+                "hints and zones"
             }
             Sheet::Synopsis | Sheet::Cmap | Sheet::Vorg | Sheet::Features { .. } | Sheet::Text { .. } => {
                 use crate::layouts::{features, spot};
@@ -754,7 +794,7 @@ fn points(els: &[El], at: &impl Fn(f64, f64) -> [f64; 2], coordinates: bool, ite
     }
 }
 
-fn waterfall(face: &Face<'_>, doc: &mut Document, page: [f64; 2], sizes: &[f64], text: &str, gids: &[u32]) -> Result<(), ProofError> {
+fn waterfall(face: &Face<'_>, doc: &mut Document, page: [f64; 2], sizes: &[f64], text: &str, gids: &[u32], one_line: bool) -> Result<(), ProofError> {
     let paragraphs: Vec<Vec<char>> = if text.trim().is_empty() {
         let chars: Vec<char> = gids.iter().filter_map(|g| face.unicode(*g)).filter_map(char::from_u32).filter(|c| !c.is_control()).collect();
         if chars.is_empty() {
@@ -778,7 +818,7 @@ fn waterfall(face: &Face<'_>, doc: &mut Document, page: [f64; 2], sizes: &[f64],
         let mut width = 0.0;
         for c in para {
             let a = face.char_advance(c) * per_unit;
-            if !group.is_empty() && width + a > line_w {
+            if !one_line && !group.is_empty() && width + a > line_w {
                 groups.push(std::mem::take(&mut group));
                 width = 0.0;
             }
@@ -810,7 +850,19 @@ fn waterfall(face: &Face<'_>, doc: &mut Document, page: [f64; 2], sizes: &[f64],
             }
             let baseline = y + size;
             items.push(Item::Label { x: x0, y: baseline, size: 7.0, text: crate::text::num(size), anchor: Anchor::Start, ink: Ink::Faint });
-            items.push(Item::Sample { x: x0 + WATERFALL_GUTTER, y: baseline, size, text: group.clone() });
+            let text = if one_line {
+                let mut left = line_w * face.upem / size;
+                group
+                    .chars()
+                    .take_while(|c| {
+                        left -= face.char_advance(*c);
+                        left >= 0.0
+                    })
+                    .collect()
+            } else {
+                group.clone()
+            };
+            items.push(Item::Sample { x: x0 + WATERFALL_GUTTER, y: baseline, size, text });
             y += lh;
         }
         y += 8.0;

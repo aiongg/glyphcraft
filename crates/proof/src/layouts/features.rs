@@ -132,6 +132,43 @@ impl Work {
     }
 }
 
+/// Every feature of the font with the rules of its lookups in both tables.
+pub(super) fn rules_by_tag(face: &Face<'_>) -> Vec<([u8; 4], Vec<Rule>)> {
+    let mut work = Work { left: MAX_WORK, cut: false };
+    let glyph_count = u32::try_from(face.names.len()).unwrap_or(u32::MAX);
+    let mut out: Vec<([u8; 4], Vec<Rule>)> = Vec::new();
+    let mut total = 0usize;
+    let mut add = |tag: [u8; 4], mut rules: Vec<Rule>| {
+        rules.truncate(MAX_RULES.saturating_sub(total));
+        total += rules.len();
+        match out.iter_mut().find(|(t, _)| *t == tag) {
+            Some((_, have)) => have.append(&mut rules),
+            None => out.push((tag, rules)),
+        }
+    };
+    let gsub = face.font.gsub().ok().and_then(|t| Some((t.script_list().ok()?, t.feature_list().ok()?, t.lookup_list().ok()?)));
+    if let Some((scripts, features, list)) = gsub {
+        for (tag, lookups) in features_of(&scripts, &features) {
+            for index in lookups.keys() {
+                if let Ok(lookup) = list.lookups().get(usize::from(*index)) {
+                    add(tag, gsub_rules(&lookup, glyph_count, &mut work).2);
+                }
+            }
+        }
+    }
+    let gpos = face.font.gpos().ok().and_then(|t| Some((t.script_list().ok()?, t.feature_list().ok()?, t.lookup_list().ok()?)));
+    if let Some((scripts, features, list)) = gpos {
+        for (tag, lookups) in features_of(&scripts, &features) {
+            for index in lookups.keys() {
+                if let Ok(lookup) = list.lookups().get(usize::from(*index)) {
+                    add(tag, gpos_rules(&lookup, glyph_count, &mut work).2);
+                }
+            }
+        }
+    }
+    out
+}
+
 pub(crate) fn sheet(
     face: &Face<'_>,
     doc: &mut Document,

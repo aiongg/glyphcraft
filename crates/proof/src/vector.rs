@@ -182,7 +182,14 @@ fn document(page: &VectorPage) -> Result<Document, ProofError> {
             }
         });
     }
-    Ok(Document { title: page.title.clone(), pages: vec![Page { width, height, items }], glyphs, embedded: None, art: page.art.clone() })
+    Ok(Document {
+        title: page.title.clone(),
+        pages: vec![Page { width, height, items }],
+        glyphs,
+        embedded: None,
+        art: page.art.clone(),
+        label_font: None,
+    })
 }
 
 /// The colour of guide lines.
