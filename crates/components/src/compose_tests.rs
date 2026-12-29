@@ -234,7 +234,9 @@ fn a_dotted_arabic_letter_is_its_shape_and_its_dots_in_every_form() {
         all.extend(["", ".fina"].map(|form| format!("{whole}-ar{form}")));
         all.extend(["init", "medi"].iter().filter(|_| !start.is_empty()).map(|form| format!("{start}-ar.{form}")));
     }
-    let font = font_with(&all.iter().map(String::as_str).collect::<Vec<_>>());
+    let mut font = font_with(&all.iter().map(String::as_str).collect::<Vec<_>>());
+    // The dot in the bowl is taken before the dot below once it is drawn.
+    draw(&mut font, "dotcenter-ar", 0.0, ACCENT, &[]);
     for (letter, whole, start, marks, marks_followed) in rows {
         for (form, shape, marks) in [("", whole, marks), (".fina", whole, marks), (".init", start, marks_followed), (".medi", start, marks_followed)]
         {
