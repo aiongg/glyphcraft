@@ -1,4 +1,4 @@
-# Unihan 18.0.0. Unicode License v3 (LICENSE-Unicode.txt). Made by `cargo xtask han-sets`.
+# Unihan 18.0.0. Unicode License v3 (LICENSE-Unicode.txt). Made by `cargo run -p glyphcraft-han-data -- han-sets`.
 @china
 3447 344A 356E 360E 364D 3658 3666 36C3 36DA 36F9 37C3 3807
 3813 3918 3944 39D0-39D1 39DF 3AF0 3B0A 3B0E 3B1A 3B4E 3B55 3BBE

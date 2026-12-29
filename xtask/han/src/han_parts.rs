@@ -1,4 +1,4 @@
-//! `cargo xtask han-parts <folder>`: the components of Han characters, from Taiwan's CNS11643 open data, into
+//! `cargo run -p glyphcraft-han-data -- han-parts <folder>`: the components of Han characters, from Taiwan's CNS11643 open data, into
 //! `crates/glyphdata/data/han-parts.bin`. The folder holds, unpacked from `Properties.zip`, `CNS_component.txt` and
 //! `CNS_component_ref.txt`, the pictures of `CNS_component_word.zip` in `parts/`, and `Unicode/` of `MapingTables.zip`;
 //! and `Jigmo.CJK-Strokes.woff2` of the font Jigmo (CC0), for the pictures of the strokes.
@@ -60,7 +60,7 @@ fn is_character(code: u32) -> bool {
 }
 
 pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
-    let [folder] = args else { return Err("usage: cargo xtask han-parts <folder with the CNS11643 files>".into()) };
+    let [folder] = args else { return Err("usage: cargo run -p glyphcraft-han-data -- han-parts <folder with the CNS11643 files>".into()) };
 
     let mut codes: HashMap<String, u32> = HashMap::new();
     let tables = Path::new(folder).join("Unicode");

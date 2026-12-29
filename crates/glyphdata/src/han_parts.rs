@@ -1,5 +1,5 @@
 //! What Han characters are made of: the components of Taiwan's CNS11643 list, how each looks, and the components of
-//! every character of the list (`data/han-parts.bin`, made by `cargo xtask han-parts`; Open Government Data License,
+//! every character of the list (`data/han-parts.bin`, made by `cargo run -p glyphcraft-han-data -- han-parts`; Open Government Data License,
 //! `data/LICENSE-CNS11643.txt`). The file also holds the pictures of the 38 strokes of Unicode, from Jigmo (CC0).
 
 use std::collections::HashMap;

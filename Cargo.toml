@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "apps/*", "packaging/licenses", "xtask", "xtask/features"]
+members = ["crates/*", "apps/*", "packaging/licenses", "xtask", "xtask/features", "xtask/han"]
 exclude = ["xtask/glyphdata-oracle", "vendor/linesweeper"]
 # What a plain `cargo build` or `cargo check` compiles, with what it needs. The window before this one
 # (`crates/ui`, `apps/glyphcraft-old`) is left out.
@@ -278,6 +278,10 @@ opt-level = 2
 opt-level = 2
 
 [profile.dev.package.glyphcraft-io-sfd]
+opt-level = 2
+
+# Reading the measured font is slow without it.
+[profile.dev.package.glyphcraft-han-data]
 opt-level = 2
 
 [profile.release]
