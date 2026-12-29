@@ -4,7 +4,7 @@
 use egui::{Align2, Color32, FontId, Id, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use glyphcraft_kit::engine::cmd::layers_rows::rows;
 use glyphcraft_kit::state::{Drawing, Tab};
-use glyphcraft_kit::{Cx, Front, Look, Tool, gap, icons, size, theme};
+use glyphcraft_kit::{Cx, Front, Look, gap, icons, size, theme};
 
 use crate::Page;
 
@@ -14,14 +14,6 @@ const BUTTON: f32 = 24.0;
 /// How strong everything else is while a component or the background is open.
 pub(crate) const REST: f32 = 0.3;
 
-/// Whether the drawing that is worked on is a background: the one a drawing holds itself, or a layer of its own.
-pub(crate) fn background(cx: &Cx<'_>) -> bool {
-    cx.in_background()
-        || cx.layer().zip(cx.font()).zip(cx.letter()).is_some_and(|((id, font), letter)| {
-            font.glyph(letter).and_then(|glyph| glyph.layers.iter().find(|layer| layer.id == id)).is_some_and(|layer| layer.is_background_layer())
-        })
-}
-
 /// Whether a component or a path is worked on alone.
 fn isolated(cx: &Cx<'_>) -> bool {
     cx.tab().is_some_and(|tab| !tab.inside().is_empty() || tab.alone().is_some())
@@ -29,12 +21,12 @@ fn isolated(cx: &Cx<'_>) -> bool {
 
 /// Whether a component, a path or a background is open, and everything else is pale.
 pub(crate) fn sets_apart(page: &Page<'_>) -> bool {
-    page.cx.tool() != Tool::Text && (isolated(page.cx) || background(page.cx))
+    !page.cx.types_line() && (isolated(page.cx) || page.cx.background_open())
 }
 
 /// The tint of the page then: that of what is not in the font for a background, green for what is isolated.
 pub(crate) fn ground(page: &Page<'_>) -> Option<Color32> {
-    let tint = if background(page.cx) { page.look.apart_ground() } else { page.look.good.gamma_multiply(0.09) };
+    let tint = if page.cx.background_open() { page.look.apart_ground() } else { page.look.good.gamma_multiply(0.09) };
     sets_apart(page).then_some(tint)
 }
 
@@ -46,10 +38,10 @@ fn version(cx: &Cx<'_>) -> Option<String> {
 }
 
 pub(crate) fn show(ui: &mut Ui, page: &Page<'_>) {
-    let Some(tab) = page.cx.tab().filter(|_| page.cx.tool() != Tool::Text) else { return };
+    let Some(tab) = page.cx.tab().filter(|_| !page.cx.types_line()) else { return };
     let isolated = isolated(page.cx);
     // A background says what it is by its color alone.
-    let version = version(page.cx).filter(|_| !background(page.cx));
+    let version = version(page.cx).filter(|_| !page.cx.background_open());
     if isolated || version.is_some() {
         let rect = Rect::from_min_size(page.room.min, vec2(page.room.width(), HEIGHT));
         theme::as_window(ui, rect, |ui| bar(ui, rect, page.cx, tab, (isolated, version)));

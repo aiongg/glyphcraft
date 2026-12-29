@@ -54,6 +54,9 @@ static ROWS: &[Commanded] = &[
 
 const TO_BACKGROUND: [&str; 2] = ["path.selectionToBackground", "path.addSelectionToBackground"];
 const NOTHING_TO_COPY: &str = "Nothing to copy";
+/// Changes the drawing in front only.
+const IN_FRONT: &str = "glyph.createComposite";
+const NOT_IN_BACKGROUND: &str = "Not in a background";
 
 /// Commands that change the letter in all masters, so that these keep matching. A version, a special layer or the background
 /// is changed alone.
@@ -210,6 +213,9 @@ impl App {
                 refused.entry(command.to_owned()).or_insert_with(|| NOTHING_TO_COPY.to_owned());
             }
         }
+        if about.2.background {
+            refused.entry(IN_FRONT.to_owned()).or_insert_with(|| NOT_IN_BACKGROUND.to_owned());
+        }
         let checked = list("switches").filter_map(|entry| Some((id(entry), entry.get("checked")?.as_bool()?))).collect();
         self.window.offers = Offers { about: Some(about), refused, checked };
     }
@@ -218,7 +224,8 @@ impl App {
     pub(crate) fn run_commanded(&mut self, id: &str) -> bool {
         let (row, held) = id.strip_suffix(HELD).map_or((id, false), |row| (row, true));
         let Some(own) = ROWS.iter().find(|own| own.row == row) else { return false };
-        let command = own.held.filter(|_| held).unwrap_or(own.command);
+        // A background is changed alone, so Option adds nothing there.
+        let command = own.held.filter(|_| held && !self.read(|cx| cx.in_background())).unwrap_or(own.command);
         if !self.work_here() {
             return true;
         }
@@ -242,6 +249,11 @@ impl App {
         if TO_BACKGROUND.contains(&command) && self.nothing_to_copy(&chosen) {
             return Err(NOTHING_TO_COPY.to_owned());
         }
+        if chosen.background && command == IN_FRONT {
+            return Err(NOT_IN_BACKGROUND.to_owned());
+        }
+        // The layer that is cleared is the one worked on.
+        let command = if chosen.background && command == "path.clearLayer" { "path.clearBackground" } else { command };
         let found = self.session.query("commands.resolveTargets", &chosen.targets(command)).map_err(|e| plain(&e))?;
         if let Some(words) = found.get("refused").and_then(Value::as_str) {
             return Err(words.to_owned());

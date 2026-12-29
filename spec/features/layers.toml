@@ -105,9 +105,13 @@ when = "v1"
 ref = "Glyphs"
 fix = "In Glyphs, each master has one background, and none is shared."
 details = [
-  "Any number for each master: *Layers › + › Background*. *Background for All Masters* lies behind every master.",
+  "Any number for each master: *Layers › + › Background*. A new one belongs to the master you work in.",
   "Each has a name; double-click it to rename. The eye hides each one.",
-  "Drag a background to another master, or below all rows for all masters. With ⌥: a copy.",
+  "Drag a background to another master, or onto *All Masters* at the foot of the list: it lies behind every master. With ⌥: a copy.",
+  "It works like a layer: all tools draw in it, and what you select can be moved, scaled and deleted.",
+  "With the Text tool, what you type goes into it as components, side by side by width and kerning. ⌫ takes the last one out. The line stays as it is. Esc ends it.",
+  "A double click on a glyph in *Glyphs* or its search, and *Glyph › Add Component…*, put the glyph into it. So does dragging a glyph onto the canvas, where you let go, on the baseline when close to it.",
+  "Such a glyph is a component, its zero point on that of the letter: it follows its glyph, and *Decompose* makes paths of it. A glyph that would contain itself goes in as paths.",
   "Drag shapes into it or out of it.",
   "⌘J, ⌘B and *Swap with Background* use the first one of the master.",
   "⌘J replaces what was there. ⌥⌘J adds to it.",
@@ -123,7 +127,7 @@ details = [
 id = "4.2.2"
 name = "Background from a file"
 what = "Trace or compare with a letter of another font, or with a picture."
-how = ["Drag a font or a picture onto the letter", "*Layers › + › Background from File…*, or *Path › Background from File…*"]
+how = ["Drag a font or a picture onto the letter", "*Path › Background from File…*"]
 when = "v1"
 ref = "Glyphs"
 details = [

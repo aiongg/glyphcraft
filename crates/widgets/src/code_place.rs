@@ -54,6 +54,8 @@ pub enum RuleAsked {
     At { entry: Value, bytes: (usize, usize) },
     /// A new rule for one of two letters beside each other, the one that was typed first first.
     Between { pair: [String; 2] },
+    /// A new rule in which `letter` changes, with the letter typed after it, else the one before.
+    For { letter: String, next: Option<String>, previous: Option<String> },
 }
 
 fn asked_rule() -> Id {

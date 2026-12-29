@@ -9,7 +9,7 @@ const ID: &str = "23.2.15";
 const COMMAND: &str = "glyph.addComponent";
 
 pub const ROWS: [RowDef; 1] = [RowDef::new("glyph.add-component", |cx| cx.open(ID))
-    .when(|cx| if !acting::any(cx) || cx.in_background() { RowState::OFF } else { RowState::ON })
+    .when(|cx| if !acting::any(cx) { RowState::OFF } else { RowState::ON })
     .needs("Open a letter or select glyphs first")];
 
 pub struct Component {
@@ -62,8 +62,15 @@ impl Part for Component {
             return false;
         }
         let all = self.all_masters;
+        let behind = cx.in_background();
         cx.work(move |session, desk, stand| {
-            let step = |glyph: &str, part: &Named| json!({ "glyph": glyph, "layer": layer, "component": part.name, "allMasters": all });
+            let step = |glyph: &str, part: &Named| {
+                let mut step = json!({ "glyph": glyph, "layer": layer, "component": part.name, "allMasters": all });
+                if let Some(step) = step.as_object_mut().filter(|_| behind) {
+                    step.insert("side".to_owned(), json!("background"));
+                }
+                step
+            };
             let steps: Vec<Value> = glyphs.iter().flat_map(|glyph| parts.iter().map(|part| step(glyph, part)).collect::<Vec<_>>()).collect();
             // One alone is run by itself: what it refuses then doesn't speak of steps.
             let answer = if let [one] = steps.as_slice() {

@@ -28,6 +28,7 @@
 //! | `marks` | what a tool asks to draw |
 //! | `pairs` | group members and the measurement line at the text cursor |
 //! | `typing` | the Text tool |
+//! | `put` | glyphs typed and dragged into the open background |
 //! | `foot` | the foot of the tab |
 //! | `alone` | the preview in a window of its own |
 //! | `features` | the features the lines are set with, and their menu |
@@ -64,6 +65,7 @@ mod open;
 mod pairs;
 mod parts;
 pub mod plan;
+mod put;
 mod squares;
 mod standing;
 mod stems;
@@ -287,7 +289,7 @@ impl Part for Canvas {
         let compiled = self.features.of_tab(ui, cx);
         // From the press to the release the open letter stays where it is: an accent stands by its own anchor, and would
         // move away under the pointer that moves that anchor.
-        let held = cx.tool() != Tool::Text
+        let held = !cx.types_line()
             && tab.open_place().is_some()
             && ui.input(|input| {
                 let arrows = [egui::Key::ArrowLeft, egui::Key::ArrowRight, egui::Key::ArrowUp, egui::Key::ArrowDown];
@@ -304,7 +306,7 @@ impl Part for Canvas {
         if cx.tool() != Tool::Text && tab.placeholders_wait() {
             cx.change_tab(glyphcraft_kit::state::Tab::fill_placeholders);
         }
-        let caret = (cx.tool() == Tool::Text).then(|| (tab.id, tab.caret()));
+        let caret = cx.types_line().then(|| (tab.id, tab.caret()));
         if let Some((x, row)) = plan.caret(tab.caret().line, tab.caret().at).filter(|_| fit.is_none() && caret.is_some() && caret != self.caret) {
             camera = camera::showing(camera, (x, row.top, x, row.bottom));
             // Who types sees the start of the line again as soon as there is room for it.
@@ -400,6 +402,8 @@ impl Part for Canvas {
             size_of_shape(cx, &self.hand);
         }
         drop::paint(&inner, &page);
+        put::cursor(&inner, &page);
+        put::dragged(&inner, &page);
         menu::show(ui, &response, &page, &self.hand);
         editing::show(ui, &page);
         if strip.is_positive() {

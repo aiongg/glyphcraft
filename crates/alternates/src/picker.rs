@@ -3,12 +3,13 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
-use egui::{Align2, FontId, Rect, ScrollArea, Sense, Ui, UiBuilder, pos2, vec2};
+use egui::{Align2, FontId, Key, Modifiers, Rect, ScrollArea, Sense, Ui, UiBuilder, pos2, vec2};
 use glyphcraft_glyphquery::{Filter, feature_classes};
-use glyphcraft_kit::controls::{check_box, fresh, search, words_in};
+use glyphcraft_kit::controls::{button, check_box, fresh, search, words_in};
 use glyphcraft_kit::dialog::{Button, Dialog, Given};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::cmd::font_view::{font_filters, stored_filters};
+use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::{Cx, Look, Room, Value, gap, json, plain, size};
 use glyphcraft_widgets::Beside;
 
@@ -281,55 +282,174 @@ impl Picker {
         ui.scope_builder(UiBuilder::new().max_rect(field), |ui| {
             search(ui, "Find Glyph", &mut self.words, false, rect.width());
         });
-        let words = self.words.trim().to_lowercase();
-        let typed: Option<char> = self.words.trim().chars().next().filter(|_| self.words.trim().chars().count() == 1);
-        let names: Vec<&str> = pen
-            .doc
-            .font
-            .glyphs
-            .iter()
-            .filter(|g| g.export)
-            .filter(|g| {
-                words.is_empty() || g.name.to_lowercase().contains(&words) || typed.is_some_and(|c| character(&pen.doc.font, &g.name) == Some(c))
-            })
-            .map(|g| &*g.name)
-            .collect();
+        let names = found(&pen.doc.font, &self.words);
         let body = rect.with_min_y(field.bottom() + gap::S);
-        let columns = ((body.width() / CELL).floor() as usize).max(1);
-        ui.scope_builder(UiBuilder::new().max_rect(body), |ui| {
-            let rows = names.len().div_ceil(columns);
-            ScrollArea::vertical().id_salt("glyphs").auto_shrink(false).show_rows(ui, CELL, rows, |ui, seen| {
-                ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
-                for row in seen {
-                    let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), CELL), Sense::hover());
-                    for column in 0..columns {
-                        let at = row * columns + column;
-                        let Some(name) = names.get(at) else { break };
-                        let shown = if self.rtl { columns - 1 - column } else { column };
-                        let place = Rect::from_min_size(pos2(line.left() + shown as f32 * CELL, line.top()), vec2(CELL, CELL));
-                        let response = ui.interact(place, ui.scope_id().with(("pick", at)), Sense::click());
-                        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, self.chosen.contains(*name), *name));
-                        if self.chosen.contains(*name) {
-                            ui.painter().rect_filled(place.shrink(1.0), size::RADIUS, look.chosen);
-                        } else if response.hovered() {
-                            ui.painter().rect_filled(place.shrink(1.0), size::RADIUS, look.hover);
-                        }
-                        pen.glyph(ui, place, name, 26.0, look.ink);
-                        if response.clicked() && fresh(ui) {
-                            let shift = ui.input(|input| input.modifiers.shift);
-                            if let Some(last) = self.last.filter(|_| shift) {
-                                let range = names.iter().skip(last.min(at)).take(last.abs_diff(at) + 1);
-                                self.chosen.extend(range.map(|name| (*name).to_owned()));
-                            } else if !self.chosen.remove(*name) {
-                                self.chosen.insert((*name).to_owned());
-                            }
-                            self.last = Some(at);
-                        }
-                        response.on_hover_text(*name);
+        let is = |_: usize, name: &str| self.chosen.contains(name);
+        let (clicked, _) = grid(ui, body, &names, self.rtl, pen, None, is);
+        if let Some(at) = clicked
+            && let Some(name) = names.get(at)
+        {
+            let shift = ui.input(|input| input.modifiers.shift);
+            if let Some(last) = self.last.filter(|_| shift) {
+                let range = names.iter().skip(last.min(at)).take(last.abs_diff(at) + 1);
+                self.chosen.extend(range.map(|name| (*name).to_owned()));
+            } else if !self.chosen.remove(*name) {
+                self.chosen.insert((*name).to_owned());
+            }
+            self.last = Some(at);
+        }
+    }
+}
+
+/// The glyphs of the font that a search finds, in its order: a part of the name, the character itself or its code point.
+pub(crate) fn found<'a>(font: &'a Font, typed: &str) -> Vec<&'a str> {
+    let typed = typed.trim();
+    let words = typed.to_lowercase();
+    let mut letters = typed.chars();
+    let letter = letters.next().filter(|_| letters.next().is_none());
+    let hex = words.strip_prefix("u+").unwrap_or(&words);
+    let code = (4..=6).contains(&hex.len()).then(|| u32::from_str_radix(hex, 16).ok()).flatten();
+    let fits = |name: &str, unicodes: &[u32]| {
+        words.is_empty()
+            || name.to_lowercase().contains(&words)
+            || letter.is_some_and(|c| character(font, name) == Some(c))
+            || code.is_some_and(|code| unicodes.contains(&code))
+    };
+    font.glyphs.iter().filter(|g| g.export && fits(&g.name, &g.unicodes)).map(|g| &*g.name).collect()
+}
+
+/// Glyphs as cells that scroll, only the rows in view drawn. Gives the place of the one clicked and where its first
+/// row in view starts; `scroll` moves it.
+pub(crate) fn grid(
+    ui: &mut Ui,
+    body: Rect,
+    names: &[&str],
+    rtl: bool,
+    pen: Pen<'_>,
+    scroll: Option<f32>,
+    is_chosen: impl Fn(usize, &str) -> bool,
+) -> (Option<usize>, f32) {
+    let look = Look::of(ui);
+    let columns = columns(body.width());
+    let mut clicked = None;
+    let mut offset = 0.0;
+    ui.scope_builder(UiBuilder::new().max_rect(body), |ui| {
+        ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
+        let rows = names.len().div_ceil(columns);
+        let mut area = ScrollArea::vertical().id_salt("glyphs").auto_shrink(false);
+        if let Some(scroll) = scroll {
+            area = area.vertical_scroll_offset(scroll);
+        }
+        area.show_rows(ui, CELL, rows, |ui, seen| {
+            offset = seen.start as f32 * CELL;
+            for row in seen {
+                let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), CELL), Sense::hover());
+                for column in 0..columns {
+                    let at = row * columns + column;
+                    let Some(name) = names.get(at) else { break };
+                    let shown = if rtl { columns - 1 - column } else { column };
+                    let place = Rect::from_min_size(pos2(line.left() + shown as f32 * CELL, line.top()), vec2(CELL, CELL));
+                    let response = ui.interact(place, ui.scope_id().with(("pick", at)), Sense::click());
+                    let on = is_chosen(at, name);
+                    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, *name));
+                    if on {
+                        ui.painter().rect_filled(place.shrink(1.0), size::RADIUS, look.chosen);
+                    } else if response.hovered() {
+                        ui.painter().rect_filled(place.shrink(1.0), size::RADIUS, look.hover);
+                    }
+                    pen.glyph(ui, place, name, 26.0, look.ink);
+                    if response.clicked() && fresh(ui) {
+                        clicked = Some(at);
+                    }
+                    response.on_hover_text(*name);
+                }
+            }
+        });
+    });
+    (clicked, offset)
+}
+
+fn columns(width: f32) -> usize {
+    ((width / CELL).floor() as usize).max(1)
+}
+
+/// What the pop-over of one glyph gave.
+pub(crate) enum Chosen {
+    Glyph(String),
+    New,
+}
+
+const ACROSS: f32 = 8.0;
+const DOWN: f32 = 6.0;
+
+/// One glyph out of the font, with a search field: its own alternates first, then all others.
+#[derive(Default)]
+pub(crate) struct One {
+    words: String,
+    /// The cell the arrow keys stand on; `None` until the first frame has found the glyph chosen before.
+    at: Option<usize>,
+    frames: u8,
+    scrolled: f32,
+}
+
+impl One {
+    pub(crate) fn show(&mut self, ui: &mut Ui, from: &str, to: Option<&str>, own: &[String], rtl: bool, pen: Pen<'_>) -> Option<Chosen> {
+        let font = &pen.doc.font;
+        let width = ACROSS * CELL + gap::M;
+        let high = size::CONTROL + gap::S + DOWN * CELL + gap::S + size::CONTROL;
+        let (rect, _) = ui.allocate_exact_size(vec2(width, high), Sense::hover());
+        let field = Rect::from_min_size(rect.min, vec2(width, size::CONTROL));
+        let body = Rect::from_min_size(pos2(rect.left(), field.bottom() + gap::S), vec2(width, DOWN * CELL));
+        let across = columns(width);
+        // The keys are read before the field, which would use them for its cursor.
+        let mut step = 0isize;
+        let mut enter = false;
+        if fresh(ui) {
+            ui.input_mut(|input| {
+                let (ahead, back) = if rtl { (Key::ArrowLeft, Key::ArrowRight) } else { (Key::ArrowRight, Key::ArrowLeft) };
+                for (key, by) in [(ahead, 1), (back, -1), (Key::ArrowDown, across as isize), (Key::ArrowUp, -(across as isize))] {
+                    if input.consume_key(Modifiers::NONE, key) {
+                        step += by;
                     }
                 }
+                enter = input.consume_key(Modifiers::NONE, Key::Enter);
             });
+        }
+        let before = self.words.clone();
+        let first = self.frames < 2;
+        ui.scope_builder(UiBuilder::new().max_rect(field), |ui| {
+            search(ui, "Find Glyph", &mut self.words, first, width);
         });
+        let all = found(font, &self.words);
+        let is_own = |name: &str| own.iter().any(|o| o == name);
+        let mut names: Vec<&str> = all.iter().copied().filter(|name| is_own(name)).collect();
+        names.extend(all.iter().copied().filter(|name| *name != from && !is_own(name)));
+        // The glyph whose name was typed leads, so that Enter takes it.
+        let wanted = self.words.trim();
+        names.sort_by_key(|name| *name != wanted);
+        let typed = before != self.words;
+        let chosen = to.and_then(|to| names.iter().position(|name| *name == to)).unwrap_or(0);
+        let at = if typed { 0 } else { self.at.unwrap_or(chosen) };
+        let at = at.saturating_add_signed(step).min(names.len().saturating_sub(1));
+        // The cell under the keys stays in view.
+        let top = (at / across) as f32 * CELL;
+        let moved = step != 0 || typed || self.at.is_none();
+        let scroll = moved.then(|| self.scrolled.clamp((top + CELL - body.height()).max(0.0), top));
+        let (clicked, scrolled) = grid(ui, body, &names, rtl, pen, scroll, |cell, _| cell == at);
+        if fresh(ui) {
+            self.frames = self.frames.saturating_add(1);
+            self.at = Some(at);
+            self.scrolled = scrolled;
+        }
+        let foot = Rect::from_min_max(pos2(rect.left(), body.bottom() + gap::S), rect.max);
+        let mut new = false;
+        ui.scope_builder(UiBuilder::new().max_rect(foot).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
+            new = button(ui, "New Alternate") && fresh(ui);
+        });
+        if new {
+            return Some(Chosen::New);
+        }
+        clicked.or(enter.then_some(at)).and_then(|at| names.get(at)).map(|name| Chosen::Glyph((*name).to_owned()))
     }
 }
 

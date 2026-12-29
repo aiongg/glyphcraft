@@ -9,14 +9,14 @@ use craft::ui::contract::{Bind, Entry, FieldLayout, GlyphLabel, LabelKind, Props
 use craft::ui::form::Field;
 use craft::ui::pickers::ComboBox;
 use craft::ui::primitives::{ColorRange, IconSpec, RangeInk, SubmitKey};
-use craft::ui::runtime::env::with_env;
 use craft::ui::runtime::focus::{self, FocusTarget};
-use craft::ui::text::{NumberField, NumberLook, TextField};
+use craft::ui::text::{NumberField, TextField};
 use craft_ext::ui::text::text_focused;
 use egui::{Align, Color32, FontId, Id, Key, Layout, Rect, Response, Ui, vec2};
+use glyphcraft_kit::controls::words_in;
 use glyphcraft_kit::dialog::pass_return;
 use glyphcraft_kit::scrub::{self, Drag};
-use glyphcraft_kit::{gap, icons, size};
+use glyphcraft_kit::{Look, gap, icons, size};
 
 /// What stands in a field whose masters or exports have different values.
 pub const SEVERAL: &str = "Multiple Values";
@@ -609,14 +609,10 @@ impl<'a> Num<'a> {
         if let Some(tip) = self.tip {
             field = field.tooltip(tip.to_owned());
         }
-        // Centred, the unit is part of the number's text: a unit of its own would stand apart at the field's end.
-        if let Some(unit) = self.unit {
-            if self.centred {
-                let unit = unit.to_owned();
-                field = field.format(move |value| format!("{}{unit}", trimmed(value, EXACT)));
-            } else {
-                field = field.unit(unit.to_owned());
-            }
+        // craft centres a number in the face for code alone: a centred field leaves its own text empty at rest, and the
+        // number with its unit is drawn over it below.
+        if let Some(unit) = self.unit.filter(|_| !self.centred) {
+            field = field.unit(unit.to_owned());
         }
         if let Some(of) = self.of {
             field = field.edit_target(of);
@@ -627,8 +623,16 @@ impl<'a> Num<'a> {
         if self.signed {
             field = field.format(|value| if value > 0.0 { format!("+{}", trimmed(value, EXACT)) } else { trimmed(value, EXACT) });
         }
-        let out =
-            if self.centred { with_env(ui, |overrides| _ = overrides.values.set(NumberLook::Centred), |ui| field.show(ui)) } else { field.show(ui) };
+        if self.centred {
+            field = field.format(|_| String::new());
+        }
+        let out = field.show(ui);
+        if let (true, Mixed::Same(Some(value)), false) = (self.centred, &self.value, text_focused(ui.ctx(), out.edit.response.id)) {
+            let text = format!("{}{}", trimmed(*value, EXACT), self.unit.unwrap_or(""));
+            let look = Look::of(ui);
+            let color = if self.enabled { look.text } else { look.pale };
+            words_in(ui, out.edit.response.rect, &text, FontId::proportional(size::WORDS), color, egui::Align2::CENTER_CENTER);
+        }
         rest.keep(ui, &out.edit.response);
         self.text.set(Some((out.edit.response.id, out.edit.response.rect)));
         if let Some(cursor) = &self.cursor {

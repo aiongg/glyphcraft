@@ -45,6 +45,10 @@ pub use cx::{Ask, Cx, FilePick, TWO_MASTERS, plain, sentence};
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DraggedLine(pub TabId, pub usize);
 
+/// The glyphs that are dragged from a list onto kerning or onto the letter.
+#[derive(Clone, Debug)]
+pub struct Dragged(pub Vec<String>);
+
 pub use egui::Ui;
 pub use glyphcraft_engine as engine;
 pub use glyphcraft_state as state;
