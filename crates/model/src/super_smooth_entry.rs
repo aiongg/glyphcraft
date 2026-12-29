@@ -94,13 +94,19 @@ impl Entry {
     /// entry: the node is not at [`Entry::place`], or the outline would not pass it there, because
     /// a handle or a neighbouring segment is another one now.
     pub fn restore(self, path: &mut Path, at: usize) -> bool {
-        let agrees = path.nodes.get(at).is_some_and(|n| near(n.point(), self.place))
-            && match path.effective_place(at) {
-                Ok(effective) => near(effective, self.place),
-                Err(_) => self.place == self.drawn,
-            };
-        let Some(node) = path.nodes.get_mut(at).filter(|_| agrees) else { return false };
+        let Some(node) = path.nodes.get_mut(at).filter(|n| near(n.point(), self.place)) else { return false };
+        // Where the outline passes is worked out from the drawn node, so it goes back there first.
+        let (x, y) = (node.x, node.y);
         (node.x, node.y) = (self.drawn.x, self.drawn.y);
+        let agrees = match path.effective_place(at) {
+            Ok(effective) => near(effective, self.place),
+            Err(_) => self.place == self.drawn,
+        };
+        let Some(node) = path.nodes.get_mut(at) else { return false };
+        if !agrees {
+            (node.x, node.y) = (x, y);
+            return false;
+        }
         node.smooth &= !self.corner;
         node.set_super_smooth(true);
         curves_to_drawn(path, at);

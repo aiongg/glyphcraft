@@ -18,7 +18,7 @@ use glyphcraft_kit::{Caret, Cx, Front, Place, Stand, Tool, Value, json, plain};
 use glyphcraft_tools::bbox::{knob_points, shown_box};
 use glyphcraft_tools::handles::{gradient_knobs, selected_paths};
 use glyphcraft_tools::hint_drag::HintLayout;
-use glyphcraft_tools::hit::{Hit, hit_test_with_corners};
+use glyphcraft_tools::hit::{Hit, hit_test_with_corners, stroke_test};
 use glyphcraft_tools::selection::path_points;
 use glyphcraft_tools::width_drag::WidthDrag;
 use glyphcraft_tools::{Item, Scene, Selection};
@@ -227,7 +227,8 @@ fn under_pointer(
     let Some(mut scene) = seen(font, data.as_deref(), &edited, stand) else { return Ok(false) };
     scene.hide_shapes(&session.hidden_shapes);
     scene.focus.clone_from(&focus);
-    let hit = hit_test_with_corners(&scene, view, at, NEAR);
+    // Anywhere on a stroke's ink is on its path.
+    let hit = hit_test_with_corners(&scene, view, at, NEAR).or_else(|| stroke_test(&scene, at, false));
     // A note is taken like with the Select tool: what lies on the outline comes first.
     let hit = hit.filter(|_| hint.is_none());
     let note = note_at(&scene.layer, view, at, selection).filter(|_| hint.is_none() && hit.is_none() && stand.on.contains(NOTES));
@@ -373,7 +374,7 @@ pub(crate) fn touched(
             || WidthDrag::at(&scene.layer, view, at, NEAR, None, Default::default).is_some()
     };
     let on_note = || stand.on.contains(NOTES) && note_at(&scene.layer, view, at, selection).is_some();
-    if hit_test_with_corners(&scene, view, at, NEAR).is_some() || on_note() || on_knob() {
+    if hit_test_with_corners(&scene, view, at, NEAR).is_some() || stroke_test(&scene, at, false).is_some() || on_note() || on_knob() {
         return Touched::Thing;
     }
     drop(scene);

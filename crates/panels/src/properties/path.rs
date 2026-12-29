@@ -1,13 +1,15 @@
 //! 20.2.3 Path: the stroke and the mask of the selected shapes, and the stroke's width at selected nodes. Each value is one
 //! step of Undo.
 
+use egui::Id;
 use glyphcraft_kit::controls::{check, icon_button};
-use glyphcraft_kit::engine::model::{Dimension, Family, Layer, Path, Shape, ShapeAttrs, node_width};
+use glyphcraft_kit::engine::model::node_width::{self, Pen};
+use glyphcraft_kit::engine::model::{Dimension, Family, Layer, Path, Shape, ShapeAttrs, width_points};
 use glyphcraft_kit::{Cx, Ui, Value, json, size};
 use glyphcraft_widgets::blocks::{Tabs, line as rule};
 use glyphcraft_widgets::fields::{Line, Num};
 
-use super::shared;
+use super::{shared, width};
 use crate::head::{GAP, NUMBER, plain_row, row, sign};
 use crate::target::with;
 
@@ -59,7 +61,10 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>) {
     let paths: Vec<&Path> = chosen.paths.iter().filter_map(|at| path(chosen.shapes, *at)).collect();
     let target = json!({"glyph": chosen.glyph, "layer": chosen.layer.id, "side": chosen.side, "shapes": chosen.paths});
     let set = |command: &'static str, more: Value| cx.run(command, with(target.clone(), more));
-    stroke(ui, &paths, chosen.whole, &set);
+    if !chosen.whole {
+        kinds(ui, cx, chosen);
+    }
+    stroke(ui, &paths, chosen.whole, &set, &|ui| add_point(ui, cx, chosen));
     widths(ui, cx, chosen);
     if !chosen.whole {
         return;
@@ -89,7 +94,50 @@ fn no_stroke(ui: &mut Ui, set: &dyn Fn(&'static str, Value)) {
     });
 }
 
-fn stroke(ui: &mut Ui, paths: &[&Path], whole: bool, set: &dyn Fn(&'static str, Value)) {
+/// The kind of the selected nodes: none is pressed where they differ.
+fn kinds(ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>) {
+    let nodes: Vec<((usize, usize), usize)> = chosen
+        .nodes
+        .iter()
+        .filter_map(|&(shape, node)| {
+            let here = path(chosen.shapes, shape)?.nodes.get(node).filter(|node| node.on_curve())?;
+            let kind = if here.is_super_smooth() { 2 } else { usize::from(here.smooth) };
+            Some(((shape, node), kind))
+        })
+        .collect();
+    if nodes.is_empty() {
+        return;
+    }
+    const KINDS: [&str; 3] = ["Corner", "Smooth", "Super-smooth"];
+    let now = shared(nodes.iter().map(|node| node.1));
+    if let Some(kind) = Tabs::new("Node Type", &KINDS, now).icons(&["node-corner", "node-smooth", "node-star"]).each(SEGMENT).show(ui) {
+        let points: Vec<(usize, usize)> = nodes.iter().map(|node| node.0).collect();
+        let params = json!({"glyph": chosen.glyph, "layer": chosen.layer.id, "side": chosen.side, "points": points,
+            "to": if kind == 0 { "corner" } else { "smooth" }, "superSmooth": kind == 2});
+        cx.run("path.toggleNodeType", params);
+    }
+}
+
+/// The button that puts a width point into the middle of the selected segment, else of the path.
+fn add_point(ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>) {
+    let [shape] = chosen.paths.as_slice() else { return };
+    let Some(path) = path(chosen.shapes, *shape) else { return };
+    if node_width::path_stroke(path).is_none() || !icon_button(ui, "width-add", "Add Width Point", true) {
+        return;
+    }
+    let resolved = path.resolved();
+    let chosen_node = |end: &usize| chosen.nodes.contains(&(*shape, *end));
+    let selected = (!chosen.whole)
+        .then(|| width_points::runs(&resolved))
+        .and_then(|runs| runs.iter().find(|run| chosen_node(&run.start) && chosen_node(&run.end)).map(|run| (run.end, 0.5)));
+    if let Some((end, at)) = selected.or_else(|| width_points::on_path(&resolved, 0.5)) {
+        let params =
+            json!({"glyph": chosen.glyph, "layer": chosen.layer.id, "side": chosen.side, "segment": [shape, end], "t": at, "matchLayers": true});
+        cx.run("path.addPenPoint", params);
+    }
+}
+
+fn stroke(ui: &mut Ui, paths: &[&Path], whole: bool, set: &dyn Fn(&'static str, Value), add: &dyn Fn(&mut Ui)) {
     let number =
         |read: fn(&ShapeAttrs) -> &Option<Dimension>| shared(paths.iter().map(|path| read(&path.info.attrs).as_ref().and_then(Dimension::number)));
     let width = number(|attrs| &attrs.stroke_width);
@@ -107,6 +155,7 @@ fn stroke(ui: &mut Ui, paths: &[&Path], whole: bool, set: &dyn Fn(&'static str, 
         if let Some(new) = field("Stroke Height", height).icon("heights").follows(follows).entered(ui, NUMBER) {
             set("path.setStroke", json!({"height": new}));
         }
+        add(ui);
     });
     // The share of the stroke to the right of the line, from −100 (all left of it) to 100.
     let position = shared(paths.iter().map(|path| path.info.attrs.stroke_pos.as_ref().and_then(Dimension::number).unwrap_or(0.0) * 100.0));
@@ -152,42 +201,46 @@ fn stroke(ui: &mut Ui, paths: &[&Path], whole: bool, set: &dyn Fn(&'static str, 
     }
 }
 
-/// The stroke's width left and right of the selected nodes, for those on a path with a stroke.
+/// The stroke's width, angle and rates at the selected nodes, for those on a path with a stroke.
 fn widths(ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>) {
-    let nodes: Vec<((usize, usize), [f64; 2], bool)> = chosen
+    let nodes: Vec<((usize, usize), [f64; 2], Pen, bool)> = chosen
         .nodes
         .iter()
         .filter_map(|&(shape, node)| {
             let path = path(chosen.shapes, shape)?;
             let (width, position) = node_width::path_stroke(path)?;
-            let node_here = path.nodes.get(node).filter(|node| node.on_curve())?;
-            Some(((shape, node), node_width::resolved(node_here, width, position), node_width::get(node_here).is_some()))
+            let here = path.nodes.get(node).filter(|node| node.on_curve())?;
+            let pen = node_width::pen(here);
+            let own = node_width::get(here).is_some() || pen.is_some();
+            Some(((shape, node), node_width::resolved(here, width, position), pen.unwrap_or_default(), own))
         })
         .collect();
-    let own = nodes.iter().any(|node| node.2);
+    let own = nodes.iter().any(|node| node.3);
     // Of a whole path the widths of its nodes show only where they are not the path's.
     if nodes.is_empty() || (chosen.whole && !own) {
         return;
     }
     rule(ui);
     let points: Vec<(usize, usize)> = nodes.iter().map(|node| node.0).collect();
+    let id = Id::new(("node width sides", chosen.glyph, &points));
     let target = json!({"glyph": chosen.glyph, "layer": chosen.layer.id, "side": chosen.side, "points": points});
     let set = |more: Value| cx.run("path.setNodeWidths", with(target.clone(), more));
-    let value = |side: usize| shared(nodes.iter().filter_map(|node| node.1.get(side).copied()));
-    plain_row(ui, size::CONTROL, |ui| {
-        if let Some((key, new)) = sides(ui, [value(0), value(1)]) {
-            set(json!({ key: new }));
-        }
+    let side = |side: usize| shared(nodes.iter().filter_map(|node| node.1.get(side).copied()));
+    width::width(ui, id, [side(0), side(1)], &set, |ui| {
         if own && icon_button(ui, "reset", "Use the Path’s Width", true) {
             set(json!({"clear": true}));
         }
     });
+    row(ui, "angle", "Angle", |ui| width::angle(ui, shared(nodes.iter().map(|node| node.2.angle)), &set));
+    let rate = |at: usize| shared(nodes.iter().filter_map(|node| node.2.rates.get(at).copied()));
+    width::rates(ui, [rate(0), rate(1)], &set);
 }
 
-/// The width left and right of the line at one place; gives the side that was changed. A button has room after them.
+/// The width left and right of the line at one place; gives the side that was changed. Two buttons have room after them.
 pub(super) fn sides(ui: &mut Ui, now: [Option<f64>; 2]) -> Option<(&'static str, f64)> {
     let mut changed = None;
-    let room = ((ui.available_width() - size::CONTROL - 4.0 * GAP) / 2.0 - size::ICON).clamp(size::CONTROL, NUMBER);
+    // The lock and one more button come after them.
+    let room = ((ui.available_width() - 2.0 * size::CONTROL - 5.0 * GAP) / 2.0 - size::ICON).clamp(size::CONTROL, NUMBER);
     for ((icon, name, key), value) in [("stroke-left", "Left Here", "left"), ("stroke-right", "Right Here", "right")].into_iter().zip(now) {
         let sign = sign(ui, icon, name, size::ICON);
         if let Some(new) = Num::shared(name, value).decimals(1).held(sign).between(0.0, f64::MAX).tip(name).show(ui, room) {

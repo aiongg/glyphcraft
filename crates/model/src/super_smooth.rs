@@ -1,4 +1,5 @@
-//! Super-smooth nodes: on-curve nodes at which the outline has one tangent and one curvature.
+//! Super-smooth nodes: on-curve nodes at which the outline has one tangent and one curvature, or
+//! where a curve runs out of a straight segment without a bump.
 //!
 //! The state is [`crate::NodeInfo::super_smooth`]. It is independent of `smooth`, and a node keeps
 //! it whatever its neighbours become. The node's own coordinates stay the ones the person drew;
@@ -10,8 +11,13 @@
 //!   before or after its transform;
 //! - the nodes stay as many as they are, so masters that match go on matching.
 //!
-//! Only a node between two cubic segments has an effective place ([`Path::effective_place`] says
-//! why another has none). Such a node is drawn where it is, as the ordinary node it is.
+//! Between a straight segment and a cubic one the effective place is on the straight segment, as far
+//! before the drawn node as the node's handle is beyond it: the curve begins there and runs to the
+//! same handle, which by then is twice as long, so its curvature where it leaves the line is a
+//! quarter of what it was.
+//!
+//! Only these nodes have an effective place ([`Path::effective_place`] says why another has none).
+//! Another is drawn where it is, as the ordinary node it is.
 //!
 //! Which place a reader uses:
 //! - Whatever uses the outline goes through [`Path::resolved`] or a function that calls it:
@@ -42,6 +48,10 @@ pub enum NoPlace {
     /// No place on the line between the handles will do: one of the curves is straight at the
     /// node, or so nearly that the node would end up at its handle ([`MIN_SHARE`]).
     NoSolution,
+    /// The handle beside the straight segment doesn't continue it.
+    NotInLine,
+    /// The straight segment is too short for the curve to begin earlier on it.
+    LineTooShort,
 }
 
 /// The least share of the line between the two handles that either side of an effective place
@@ -49,13 +59,31 @@ pub enum NoPlace {
 /// the node onto its handle. A share, unlike a distance, is the same after an affine map.
 pub const MIN_SHARE: f64 = 0.1;
 
+/// The most of a straight segment that a curve takes from one end; half as much when the other end takes some too.
+const LINE_SHARE: f64 = 0.9;
+
+/// How far off the straight segment's line a handle may be and still continue it, in units: what rounding to the grid
+/// leaves on a slanted line.
+const HANDLE_OFF: f64 = 1.5;
+
+/// A node where a straight segment meets a cubic one.
+struct LineEnd {
+    /// The place of the node at the other end of the straight segment, and its index.
+    from: Point,
+    other: usize,
+    /// The node's handle of the curve.
+    handle: Point,
+}
+
 /// How far off the line between its handles a place may be and count as on it, as a share of the line.
 const ON_LINE: f64 = 1e-6;
 
 impl NoPlace {
     pub fn message(self) -> &'static str {
         match self {
-            Self::NotBetweenCurves => "the node is not between two curves",
+            Self::NotBetweenCurves => "the node is not between two curves, or a line and a curve",
+            Self::NotInLine => "the handle does not continue the straight line",
+            Self::LineTooShort => "the straight line is too short",
             Self::NoHandle => "a handle of the node has no length",
             Self::Inflection => "the two curves bend to opposite sides at the node",
             Self::NoSolution => "one curve is straight at the node, or nearly so, and the other is not",
@@ -110,9 +138,67 @@ impl Path {
         })
     }
 
+    /// The straight segment and the cubic one that meet at the node `at`.
+    fn line_end(&self, at: usize) -> Option<LineEnd> {
+        let on = |by| self.beside(at, by).filter(|n| n.on_curve());
+        let handle = |by| self.beside(at, by).filter(|n| !n.on_curve()).map(Node::point);
+        let node = on(0)?;
+        let place = |by: isize| {
+            let len = isize::try_from(self.nodes.len()).ok()?;
+            usize::try_from(isize::try_from(at).ok()?.checked_add(by)?.checked_rem_euclid(len)?).ok()
+        };
+        // The line comes to the node and a curve leaves it.
+        if node.kind == NodeKind::Line
+            && let (Some(from), Some(near), Some(_), Some(next)) = (on(-1), handle(1), handle(2), on(3))
+            && next.kind == NodeKind::Curve
+        {
+            return Some(LineEnd { from: from.point(), other: place(-1)?, handle: near });
+        }
+        // A curve comes to the node and the line leaves it.
+        if node.kind == NodeKind::Curve
+            && let (Some(from), Some(near), Some(_), Some(_)) = (on(1), handle(-1), handle(-2), on(-3))
+            && from.kind == NodeKind::Line
+        {
+            return Some(LineEnd { from: from.point(), other: place(1)?, handle: near });
+        }
+        None
+    }
+
+    /// Whether the node `at` lies between a straight segment and a cubic one.
+    pub fn line_joint(&self, at: usize) -> bool {
+        self.line_end(at).is_some()
+    }
+
+    /// Where the curve begins on the straight segment at the node `at`.
+    fn line_place(&self, at: usize, end: &LineEnd) -> Result<Point, NoPlace> {
+        let node = self.nodes.get(at).ok_or(NoPlace::NotBetweenCurves)?.point();
+        let line = node - end.from;
+        let long = line.hypot();
+        if !(long > 0.0 && long.is_finite()) {
+            return Err(NoPlace::LineTooShort);
+        }
+        let ahead = line / long;
+        let arm = end.handle - node;
+        let reach = arm.dot(ahead);
+        if arm.cross(ahead).abs() > HANDLE_OFF {
+            return Err(NoPlace::NotInLine);
+        }
+        if !(reach > 0.0 && reach.is_finite()) {
+            return Err(NoPlace::NoHandle);
+        }
+        let shared = self.nodes.get(end.other).is_some_and(Node::is_super_smooth) && self.line_end(end.other).is_some();
+        if reach > long * if shared { LINE_SHARE / 2.0 } else { LINE_SHARE } {
+            return Err(NoPlace::LineTooShort);
+        }
+        Ok(node - ahead * reach)
+    }
+
     /// Where the outline passes the node `at` when it is super-smooth, whether it is marked or not.
     pub fn effective_place(&self, at: usize) -> Result<Point, NoPlace> {
-        let joint = self.joint(at).ok_or(NoPlace::NotBetweenCurves)?;
+        let Some(joint) = self.joint(at) else {
+            let end = self.line_end(at).ok_or(NoPlace::NotBetweenCurves)?;
+            return self.line_place(at, &end);
+        };
         let (from, to) = (joint.before.p2, joint.after.p1);
         let line = to - from;
         // The far handles on opposite sides of the line through the near ones.
@@ -156,6 +242,10 @@ impl Path {
         }
         let mut out = self.clone();
         for (at, node) in out.nodes.iter_mut().enumerate().filter(|(_, n)| n.is_super_smooth()) {
+            // A curve's beginning on a line is worked out from the drawn node, so while the mark stays the node does too.
+            if keep_marks && self.line_joint(at) {
+                continue;
+            }
             node.set_super_smooth(keep_marks);
             if let Ok(to) = self.effective_place(at) {
                 node.move_to(to);

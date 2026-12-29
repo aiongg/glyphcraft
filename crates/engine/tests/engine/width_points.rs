@@ -210,3 +210,66 @@ fn every_source_format_keeps_width_points() {
         assert_eq!(points(path(&glyph.layers[0]), 1), [(0.125, 3.0, 40.0), (0.7, 12.5, 0.0)], "{name}");
     }
 }
+
+#[test]
+fn an_angled_point_with_a_sharp_rate_reaches_the_outline_and_both_files() {
+    let dir = temp_dir("width-points-pen");
+    let mut s = session();
+    let outline = |s: &Session| layer_outline(s.font().unwrap(), &layer(s, "m01")).unwrap();
+    run(&mut s, "path.addPenPoint", json!({"glyph": "A", "segment": [0, 1], "t": 0.5, "left": 30, "right": 30}));
+    let straight = outline(&s);
+    run(&mut s, "path.setPenPoint", json!({"glyph": "A", "widthPoint": [0, 1, 0], "angle": 30, "rateBefore": -0.5}));
+    // The sides lie along the turned line: the left edge is at (35, 26) and no longer at (50, 30).
+    let turned = outline(&s);
+    let box_of = |paths: &[glyphcraft_geom::BezPath]| paths.iter().map(|p| p.bounding_box()).reduce(|a, b| a.union(b)).unwrap();
+    assert!((box_of(&turned).max_y() - 30.0 * 30f64.to_radians().cos()).abs() < 1.0, "{:?}", box_of(&turned));
+    assert!((box_of(&straight).max_y() - 30.0).abs() < 0.5);
+
+    for (name, format) in [("a.glyphcraft", SaveFormat::Native), ("a.glyphs", SaveFormat::Glyphs)] {
+        let file = dir.join(name);
+        save(s.font().unwrap(), &file, format).unwrap();
+        let (back, _) = open(&file, None).unwrap();
+        let glyph = back.glyph("A").unwrap();
+        let pen = width_points::get(&path(&glyph.layers[0]).nodes[1])[0].pen;
+        assert_eq!((pen.angle, pen.rates), (30.0, [-0.5, 1.0]), "{name}");
+    }
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(outline(&s), straight);
+}
+
+#[test]
+fn one_point_on_a_closed_path_has_no_step_at_the_start() {
+    let mut s = Session::with_document();
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": [{"x": 0, "y": 0}, {"x": 400, "y": 0}, {"x": 400, "y": 400}, {"x": 0, "y": 400}]}));
+    run(&mut s, "path.setStroke", json!({"glyph": "A", "shapes": [0], "width": 20}));
+    run(&mut s, "path.addPenPoint", json!({"glyph": "A", "segment": [0, 2], "t": 0.5, "left": 40, "right": 40}));
+    let layer = s.font().unwrap().glyph("A").unwrap().layers[0].clone();
+    let runs = width_points::runs(path(&layer));
+    assert!(!runs.is_empty());
+    for (before, after) in runs.iter().zip(runs.iter().cycle().skip(1)) {
+        let (end, start) = (before.sides_at(1.0), after.sides_at(0.0));
+        assert!(close(end[0], start[0]) && close(end[1], start[1]), "{end:?} against {start:?}");
+    }
+}
+
+#[test]
+fn super_smooth_between_a_line_and_a_curve_keeps_the_nodes_of_every_master() {
+    let mut s = Session::with_document();
+    let nodes = json!([{"x": 0, "y": 0}, {"x": 0, "y": 200, "smooth": true}, {"x": 0, "y": 280, "type": "offcurve"},
+        {"x": 120, "y": 400, "type": "offcurve"}, {"x": 200, "y": 400, "type": "curve"}]);
+    run(&mut s, "path.addPath", json!({"glyph": "A", "closed": false, "nodes": nodes}));
+    run(&mut s, "path.toggleNodeType", json!({"glyph": "A", "points": [[0, 1]], "to": "smooth", "superSmooth": true}));
+    let layer = s.font().unwrap().glyph("A").unwrap().layers[0].clone();
+    let drawn = path(&layer);
+    let outline = drawn.resolved();
+    // The curve begins one handle length (80) before the drawn node, with the nodes as many as before.
+    assert_eq!((drawn.nodes[1].x, drawn.nodes[1].y), (0.0, 200.0));
+    assert_eq!((outline.nodes[1].x, outline.nodes[1].y), (0.0, 120.0));
+    assert_eq!(outline.nodes.len(), drawn.nodes.len());
+    run(&mut s, "edit.undo", json!({}));
+    assert!(!path(&s.font().unwrap().glyph("A").unwrap().layers[0]).nodes[1].is_super_smooth());
+
+    // A line shorter than the handle takes nothing.
+    run(&mut s, "selection.setPosition", json!({"glyph": "A", "points": [[0, 0]], "x": 0, "y": 150}));
+    assert!(s.execute("path.toggleSuperSmooth", &json!({"glyph": "A", "points": [[0, 1]], "on": true})).is_err());
+}
