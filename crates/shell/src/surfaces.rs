@@ -283,7 +283,8 @@ fn undo_unfocused(ui: &Ui, cx: &Cx<'_>) {
 
 /// The **?** at the lower left of a window, over what is there: nothing moves for it.
 fn help_corner(ui: &mut Ui, page: &str) {
-    let area = ui.max_rect();
+    // What is seen of it: a window that scrolls has no lower edge of its own.
+    let area = ui.max_rect().intersect(ui.clip_rect());
     let at = egui::Rect::from_min_size(egui::pos2(area.left() + gap::M, area.bottom() - gap::M - size::CONTROL), vec2(size::CONTROL, size::CONTROL));
     let mut corner = ui.new_child(UiBuilder::new().max_rect(at).id_salt("help"));
     if controls::help_button(&mut corner)

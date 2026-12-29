@@ -221,12 +221,13 @@ details = [
 [[group.f]]
 id = "12.2.5"
 name = "Help"
-what = "The handbook, opened at the right page."
-how = "*Help* menu, or **?** in a window"
+what = "The handbook, opened in the browser at the page about what is in front."
+how = "*Help* menu, **?** in a window, or **F1**"
 when = "v1"
 ref = "Glyphs"
 details = [
-  "*Help* also searches the menus and shows where a command is.",
+  "**?** stands at the lower left of every window and dialog that has a page; on a Mac *Help*'s usual shortcut does what **F1** does.",
+  "*Help* also searches: menu rows and the commands of right-click menus, each with its place, and the pages of the handbook. A menu row that is chosen is shown and marked in its menu, not run. On a Mac the search is the system's own.",
   "Resting on a tool or button shows its name and key.",
   "*About GlyphCraft* gives the version and the licenses.",
 ]
