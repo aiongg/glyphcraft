@@ -61,6 +61,15 @@ pub struct Entry {
     pub count: Count,
     /// It is there already: ticked in gray, for good.
     pub fixed: bool,
+    /// Why it can't be ticked: it is gray, and this stands under the pointer. Empty when it can.
+    pub lacks: String,
+}
+
+impl Entry {
+    /// Whether a person ticks it.
+    fn free(&self) -> bool {
+        !self.fixed && self.lacks.is_empty()
+    }
 }
 
 /// How high the rows are.
@@ -211,6 +220,15 @@ impl PickList {
         }
     }
 
+    /// Makes the row `id` gray and unticked, because of `why`.
+    pub fn set_lacking(&mut self, id: &str, why: &str) {
+        if let Some(entry) = self.entries.iter_mut().find(|entry| entry.id == id) {
+            entry.lacks = why.to_owned();
+            entry.count = Count::None;
+            self.ticked.remove(id);
+        }
+    }
+
     /// Without boxes: one row is taken by being in hand.
     pub fn one(self) -> PickList {
         PickList { ticks: false, ..self }
@@ -233,7 +251,7 @@ impl PickList {
     pub fn ticking(mut self, ids: impl IntoIterator<Item = String>) -> PickList {
         let asked: BTreeSet<String> = ids.into_iter().collect();
         self.ticked =
-            self.entries.iter().filter(|entry| !entry.fixed && asked.contains(&entry.id)).map(|entry| entry.id.clone()).take(self.most).collect();
+            self.entries.iter().filter(|entry| entry.free() && asked.contains(&entry.id)).map(|entry| entry.id.clone()).take(self.most).collect();
         self.now = self.entries.iter().position(|entry| self.ticked.contains(&entry.id));
         if let Some(tab) = self.now().map(|entry| entry.tab) {
             self.tab = tab;
@@ -294,7 +312,7 @@ impl PickList {
     }
 
     fn turn(&mut self, at: usize) {
-        let Some(entry) = self.entries.get(at).filter(|entry| self.ticks && !entry.fixed) else { return };
+        let Some(entry) = self.entries.get(at).filter(|entry| self.ticks && entry.free()) else { return };
         if !self.ticked.remove(&entry.id) && self.ticked.len() < self.most {
             self.ticked.insert(entry.id.clone());
         }
@@ -460,16 +478,16 @@ impl PickList {
                 response.widget_info(|| {
                     let role = if self.ticks { Role::CheckBox } else { Role::ListItem };
                     let said = if entry.count.is_complete() { "complete".to_owned() } else { entry.count.words() };
-                    WidgetInfo::selected(role, !entry.fixed, on, format!("{} {said}", entry.name))
+                    WidgetInfo::selected(role, entry.free(), on, format!("{} {said}", entry.name))
                 });
                 if self.now == Some(at) && (keys.ring || !self.by_keys) {
                     ui.painter().rect_filled(rect, size::RADIUS, look.chosen);
-                } else if response.hovered() {
+                } else if response.hovered() && entry.lacks.is_empty() {
                     ui.painter().rect_filled(rect, size::RADIUS, look.hover);
                 }
                 let mut left = inner.left();
                 if self.ticks {
-                    tick(ui, Rect::from_center_size(pos2(left + BOX / 2.0, rect.center().y), vec2(BOX, BOX)), on, entry.fixed);
+                    tick(ui, Rect::from_center_size(pos2(left + BOX / 2.0, rect.center().y), vec2(BOX, BOX)), on, !entry.free());
                     left += BOX + gap::S;
                     if response.clicked() && (self.row_ticks || response.interact_pointer_pos().is_some_and(|pointer| pointer.x < left)) {
                         ticked = Some(at);
@@ -487,7 +505,10 @@ impl PickList {
                         picture(&mut own, entry);
                     }
                     None => {
-                        if name(ui, place, entry) {
+                        let cut = name(ui, place, entry);
+                        if !entry.lacks.is_empty() {
+                            response.on_hover_text(&entry.lacks);
+                        } else if cut {
                             response.on_hover_text(if entry.note.is_empty() {
                                 entry.name.clone()
                             } else {
@@ -520,7 +541,7 @@ fn name(ui: &Ui, place: Rect, entry: &Entry) -> bool {
     let font = FontId::proportional(size::WORDS);
     let wide = |text: &str| ui.painter().layout_no_wrap(text.to_owned(), font.clone(), look.text).size().x;
     let own = wide(&entry.name);
-    words(ui, place, &entry.name, look.text);
+    words(ui, place, &entry.name, if entry.lacks.is_empty() { look.text } else { look.pale });
     let rest = place.with_min_x((place.left() + own + gap::S).min(place.right()));
     if entry.note.is_empty() || !shows(ui, rest, &entry.note) {
         return own > place.width();
@@ -550,11 +571,12 @@ fn end(ui: &Ui, inner: Rect, entry: &Entry, plain: bool) -> f32 {
     place.left()
 }
 
-/// The box to tick.
+/// The box to tick; gray when it is `fixed`.
 pub(super) fn tick(ui: &Ui, place: Rect, on: bool, fixed: bool) {
     let look = Look::of(ui);
     if !on {
-        ui.painter().rect_stroke(place, gap::XS, Stroke::new(1.0, look.quiet), StrokeKind::Inside);
+        let edge = if fixed { look.pale } else { look.quiet };
+        ui.painter().rect_stroke(place, gap::XS, Stroke::new(1.0, edge), StrokeKind::Inside);
         return;
     }
     let ground = if fixed { look.pale } else { look.fill };

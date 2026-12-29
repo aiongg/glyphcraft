@@ -107,7 +107,7 @@ fn entries(answer: &Value, new_font: bool) -> Vec<Entry> {
             _ => Count::Of(has, needs),
         };
         let fixed = !new_font && row.get("listed").and_then(Value::as_bool).unwrap_or(false);
-        Entry { id, name, note, find, tab, group, count, fixed }
+        Entry { id, name, note, find, tab, group, count, fixed, lacks: String::new() }
     };
     list(answer, "entries").map(entry).collect()
 }
