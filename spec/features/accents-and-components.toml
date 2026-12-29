@@ -67,7 +67,7 @@ details = [
   "Ligatures: `top_1`, `top_2`, one for each letter.",
   "A second place such as `top_alt`: click the accent and choose it in *Properties*.",
   "*Font Info › + › Propagate Anchors* off: é no longer takes over anchors.",
-  "While an anchor is selected, *Properties* shows the glyph. Name and place of the anchor are in the control bar.",
+  "Name and place of a selected anchor are in the control bar.",
   "*View › Show Anchors* off: no anchor shows.",
 ]
 # Left out: Anchor marker shapes, aligning anchors to nodes.
@@ -135,7 +135,7 @@ when = "later"
 ref = "Glyphs"
 details = [
   "An anchor whose name starts with `*`, such as `*top`.",
-  "*Properties › Anchor Context*: the neighbors, written as in feature code. `*` stands for this letter.",
+  "*Properties*: the neighbors, written as in feature code. `*` stands for this letter.",
   "Elsewhere the ordinary `top` counts.",
   "Several for one letter: `*top.1`, `*top.2`.",
   "Shown in the line and in the exported font.",

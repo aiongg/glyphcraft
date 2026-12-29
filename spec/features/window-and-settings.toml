@@ -15,7 +15,7 @@ when = "v1"
 ref = "DesignCraft"
 fix = "In Glyphs, the two sides are fixed."
 details = [
-  "At the start: *Glyphs* left, *Properties* and *Layers* right, the other panels as icons.",
+  "At the start: *Glyphs* left, *Glyph Info*, *Properties* and *Layers* right, the other panels as icons.",
   "Drop a panel on another to group them, or at an edge to dock it there.",
   "Drop it elsewhere and it gets its own window.",
   "A click on an icon opens the panel over the page. Another click closes it.",

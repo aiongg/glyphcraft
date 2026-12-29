@@ -584,6 +584,11 @@ impl Hand {
                     let done = match row {
                         "edit.select-all" => Ok(letter.all(session, &now)),
                         "edit.deselect-all" => Ok(Some(Selection::new())),
+                        // The row of the picture in Layers.
+                        "edit.select-picture" => {
+                            self.tools.select_image(session);
+                            continue;
+                        }
                         "edit.duplicate" => letter.duplicate(session, &now),
                         "edit.copy" => letter.copy(session, &now).map(|text| self.keep(text)),
                         "edit.cut" => letter.cut(session, &now).map(|text| self.keep(text)),

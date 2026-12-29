@@ -1,11 +1,14 @@
 //! 20.2.6 Picture: the file of the picture behind the letter and the part of it that is shown.
 
 use egui::{Sense, vec2};
-use glyphcraft_kit::controls::{section, words};
-use glyphcraft_kit::{Cx, Look, Ui, Value, gap, json, size};
+use glyphcraft_kit::controls::words;
+use glyphcraft_kit::{Cx, Look, Ui, Value, json, size};
 use glyphcraft_widgets::Asked;
+use glyphcraft_widgets::blocks::line as rule;
 use glyphcraft_widgets::fields::Num;
-use glyphcraft_widgets::form::row;
+
+use crate::head::{Head, row};
+use crate::target::with;
 
 #[derive(Default)]
 pub struct Images {
@@ -20,33 +23,33 @@ impl Images {
         if image.is_null() {
             return;
         }
-        section(ui, "Picture", |ui| {
-            ui.spacing_mut().item_spacing.y = gap::S;
-            file(ui, image);
-            crop(ui, cx, &question, image);
-        });
+        let path = image["file"].as_str().or_else(|| image["path"].as_str()).unwrap_or("");
+        let at = path.rfind(['/', '\\']);
+        let (folder, name) = at.map_or(("", path), |at| (path.get(..at).unwrap_or(""), path.get(at.saturating_add(1)..).unwrap_or(path)));
+        Head::new(if name.is_empty() { "Picture" } else { name }).show(ui, |ui, paper| super::icon(ui, paper, "picture"));
+        rule(ui);
+        let look = Look::of(ui);
+        if !folder.is_empty() {
+            row(ui, "folder", "Folder", |ui| line(ui, &shortened(folder), folder, look.quiet));
+        }
+        if image["resolved"].as_bool() == Some(false) {
+            row(ui, "warning", "Missing File", |ui| line(ui, "The file is missing", path, look.bad));
+        }
+        crop(ui, cx, &question, image);
     }
 }
 
-/// A line of text that says all of it under the pointer.
-fn line(ui: &mut Ui, text: &str, colour: egui::Color32) {
+/// The last two folders of a path.
+fn shortened(folder: &str) -> String {
+    let parts: Vec<&str> = folder.split(['/', '\\']).filter(|part| !part.is_empty()).collect();
+    parts.get(parts.len().saturating_sub(2)..).unwrap_or_default().join(" › ")
+}
+
+/// A line of text that says `all` under the pointer.
+fn line(ui: &mut Ui, text: &str, all: &str, colour: egui::Color32) {
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
     words(ui, rect, text, colour);
-    response.on_hover_text(text);
-}
-
-fn file(ui: &mut Ui, image: &Value) {
-    let look = Look::of(ui);
-    let path = image["file"].as_str().or_else(|| image["path"].as_str()).unwrap_or("");
-    let at = path.rfind(['/', '\\']);
-    let (folder, name) = at.map_or(("", path), |at| (path.get(..at).unwrap_or(""), path.get(at.saturating_add(1)..).unwrap_or(path)));
-    row(ui, "File", |ui| line(ui, name, look.text));
-    if !folder.is_empty() {
-        row(ui, "", |ui| line(ui, folder, look.quiet));
-    }
-    if image["resolved"].as_bool() == Some(false) {
-        row(ui, "", |ui| line(ui, "The file is missing", look.bad));
-    }
+    response.on_hover_text(all);
 }
 
 /// Left, bottom, width and height of the part shown, in the picture's pixels.
@@ -59,22 +62,19 @@ fn crop(ui: &mut Ui, cx: &Cx<'_>, question: &Value, image: &Value) {
     // Without the file and without a crop there are no numbers to start from.
     let Some(now) = cropped.or(whole) else { return };
     let locked = image["locked"].as_bool() == Some(true);
-    let width = ui.available_width().min(size::CONTROL * 8.0);
-    for (at, label) in ["Crop X", "Crop Y", "Crop Width", "Crop Height"].into_iter().enumerate() {
-        row(ui, label, |ui| {
+    row(ui, "crop", "Crop", |ui| {
+        const BETWEEN: f32 = 3.0;
+        ui.spacing_mut().item_spacing.x = BETWEEN;
+        let width = (ui.available_width() - 3.0 * BETWEEN) / 4.0;
+        for (at, label) in ["Crop X", "Crop Y", "Crop Width", "Crop Height"].into_iter().enumerate() {
             let value = now.get(at).copied().unwrap_or(0.0);
-            let field = Num::new(label, value).decimals(0).enabled(!locked);
-            let Some(new) = field.show(ui, width.min(ui.available_width())) else { return };
+            let Some(new) = Num::new(label, value).decimals(0).tip(label).enabled(!locked).show(ui, width) else { continue };
             let mut rect = now;
             if let Some(changed) = rect.get_mut(at) {
                 // A size of nothing is no crop.
                 *changed = new.max(if at < 2 { 0.0 } else { 1.0 });
             }
-            let mut params = question.clone();
-            if let Some(params) = params.as_object_mut() {
-                params.insert("rect".to_owned(), json!(rect));
-            }
-            cx.run("image.setCrop", params);
-        });
-    }
+            cx.run("image.setCrop", with(question.clone(), json!({"rect": rect})));
+        }
+    });
 }

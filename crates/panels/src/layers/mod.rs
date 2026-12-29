@@ -7,7 +7,6 @@ mod foot;
 mod matching;
 mod menus;
 mod rows;
-mod source;
 mod tree;
 
 use std::collections::HashMap;
@@ -20,6 +19,9 @@ use glyphcraft_widgets::Asked;
 
 use editor::Editor;
 use tree::{Filter, Key, Place, Sort};
+
+pub(crate) use rows::attached_icon;
+pub(crate) use tree::{attached_name, name_of};
 
 /// The letters whose open and closed rows are kept.
 const REMEMBERED: usize = 1000;
@@ -35,7 +37,6 @@ pub struct Layers {
     /// The shape that was clicked last, from which ⇧ selects.
     lead: Option<(Place, usize)>,
     editor: Option<Editor>,
-    source: source::Source,
     filter: Filter,
     held: Option<rows::Held>,
     sweep: Option<rows::Sweep>,

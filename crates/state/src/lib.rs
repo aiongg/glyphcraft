@@ -317,6 +317,8 @@ pub struct Stand {
     pub groups_at: Option<(&'static str, Option<String>)>,
     /// The pairs selected in the panel Kerning, for the dialogs about kerning.
     pub pairs: KernPairs,
+    /// The panel that puts the cursor into its first field when it is drawn next, by its number.
+    pub cursor_in: Option<&'static str>,
     /// The picture behind the open letter is selected.
     pub picture: bool,
     /// The selected width point of a stroke in the open letter: the shape, the node that ends its segment, its number there.
