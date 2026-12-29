@@ -1,8 +1,8 @@
 //! What a request of an agent in the open window may not do, whatever command or batch step it names
-//! ([`Session::set_for_agent`]): reach a file outside its folders through a link it brought into a font, lose unsaved
+//! ([`Session::set_for_agent`]): add or re-aim a link of a font, lose unsaved
 //! work without `discard`, or change what is kept for the person.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -163,12 +163,13 @@ fn given_up(before: &Held, after: &DocState, wrote: bool) -> bool {
 pub(crate) struct Before {
     work: Work,
     settings: UserSettings,
-    links: HashSet<PathBuf>,
+    /// What each open font linked to, by the font's id.
+    links: HashMap<u64, HashSet<PathBuf>>,
 }
 
 impl Before {
     pub(crate) fn of(s: &Session) -> Before {
-        Before { work: Work::of(s), settings: s.settings().clone(), links: links(s) }
+        Before { work: Work::of(s), settings: s.settings().clone(), links: s.docs.iter().map(|doc| (doc.id, links(doc))).collect() }
     }
 
     /// Judges what command `id` did; an error rolls it back.
@@ -180,19 +181,21 @@ impl Before {
         if id != "command.batch" {
             self.work.judge(s, id, params)?;
         }
-        let new: Vec<PathBuf> = links(s).difference(&self.links).cloned().collect();
         let wrote = glyphcraft_format::written::mark() != self.work.files;
-        let allowed = |link: &PathBuf| link.is_absolute() && file_access::check_read(link).is_ok();
-        let all = new.iter().all(allowed);
-        // A file the command wrote stays, and with it what it links to: the window follows none of that outside.
-        if let Some(roots) = file_access::current() {
-            for link in new.iter().filter(|link| link.is_absolute() && (all || wrote)) {
-                file_access::keep_link(link, &roots);
+        for (doc, mut now) in s.docs.iter().map(|doc| (doc.id, links(doc))) {
+            // A font the request opened counts from when it was opened, also inside a batch.
+            let opened = s.opened_links.iter().find(|(id, _)| *id == doc).map(|(_, links)| links);
+            let allowed = |link: &PathBuf| link.is_absolute() && file_access::check_read(link).is_ok();
+            if let Some(had) = self.links.get(&doc).or(opened) {
+                now.retain(|link| !had.contains(link));
+                if !now.is_empty() {
+                    let stays = if wrote { " (files it wrote stay)" } else { "" };
+                    return Err(refused(id, format!("an agent adds no link to a file and changes none: the person does{stays}")));
+                }
             }
-        }
-        if !all {
-            let stays = if wrote { " (files it wrote stay)" } else { "" };
-            return Err(refused(id, format!("a font would link to a file outside the folder agents may read{stays}")));
+            if !self.links.contains_key(&doc) && !opened.unwrap_or(&now).iter().all(allowed) {
+                return Err(refused(id, "a font would link to a file outside the folder agents may read"));
+            }
         }
         Ok(())
     }
@@ -212,33 +215,38 @@ fn choices(settings: &UserSettings) -> BTreeMap<String, Value> {
     stored
 }
 
-/// Every file the open fonts link to, as written and found or not: pictures, Import Font and Import Master sources and
-/// included feature files. They are read later by whoever draws, exports or saves, so what a request brings in is
-/// checked when it comes. A relative link of a font with no file stays relative: it has no folder yet.
-fn links(s: &Session) -> HashSet<PathBuf> {
+/// Every file a font links to, found or not: pictures, Import Font and Import Master sources and included feature files,
+/// each by where it leads, links followed. A relative link of a font with no file stays relative: it has no folder yet.
+pub(crate) fn links(doc: &DocState) -> HashSet<PathBuf> {
+    let path = doc.path.as_deref().and_then(|p| std::path::absolute(p).ok());
+    let folder = path.as_deref().and_then(|p| p.parent());
+    let placed = |written: &std::path::Path| match folder {
+        Some(folder) => folder.join(written),
+        None => written.to_path_buf(),
+    };
     let mut links = HashSet::new();
-    for doc in &s.docs {
-        let path = doc.path.as_deref().and_then(|p| std::path::absolute(p).ok());
-        let folder = path.as_deref().and_then(|p| p.parent());
-        let placed = |written: &std::path::Path| match folder {
-            Some(folder) => folder.join(written),
-            None => written.to_path_buf(),
-        };
-        for glyph in doc.font.glyphs.as_arcs() {
-            for image in glyph.layers.iter().flat_map(crate::assets::images_of) {
-                let Some(stored) = image.path.as_deref().filter(|p| !p.is_empty() && !crate::assets::is_network_or_device(p)) else { continue };
-                links.insert(placed(std::path::Path::new(stored)));
-            }
+    for glyph in doc.font.glyphs.as_arcs() {
+        for image in glyph.layers.iter().flat_map(crate::assets::images_of) {
+            let Some(stored) = image.path.as_deref().filter(|p| !p.is_empty() && !crate::assets::is_network_or_device(p)) else { continue };
+            links.insert(placed(std::path::Path::new(stored)));
         }
-        links.extend(crate::linked::written_links(&doc.font).map(|written| placed(std::path::Path::new(written))));
-        // Read without the folders, so that a file outside them is seen to be linked.
-        let dir = path.as_deref().and_then(crate::cmd::source_feature_dir);
-        let included = file_access::unguarded(|| include_files::included_by(&doc.font, dir.clone(), doc.changed_includes()));
-        links.extend(
-            included
-                .into_iter()
-                .map(|file| file.path.unwrap_or_else(|| dir.as_ref().map_or_else(|| PathBuf::from(&file.name), |dir| dir.join(&file.name)))),
-        );
     }
-    links
+    links.extend(crate::linked::written_links(&doc.font).map(|written| placed(std::path::Path::new(written))));
+    // Read without the folders, so that a file outside them is seen to be linked.
+    let dir = path.as_deref().and_then(crate::cmd::source_feature_dir);
+    let included = file_access::unguarded(|| include_files::included_by(&doc.font, dir.clone(), doc.changed_includes()));
+    links.extend(
+        included
+            .into_iter()
+            .map(|file| file.path.unwrap_or_else(|| dir.as_ref().map_or_else(|| PathBuf::from(&file.name), |dir| dir.join(&file.name)))),
+    );
+    links.into_iter().map(followed).collect()
+}
+
+/// `link` with the links of the file system followed, as far as what it names is there.
+fn followed(link: PathBuf) -> PathBuf {
+    if !link.is_absolute() {
+        return link;
+    }
+    std::fs::canonicalize(&link).ok().or_else(|| Some(std::fs::canonicalize(link.parent()?).ok()?.join(link.file_name()?))).unwrap_or(link)
 }

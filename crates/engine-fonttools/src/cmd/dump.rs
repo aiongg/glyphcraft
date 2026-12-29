@@ -913,6 +913,7 @@ pub(super) mod staged {
             return Ok(path.to_path_buf());
         }
         let cannot = |e: std::io::Error| EngineError::Io(format!("cannot write {}: {e}", path.display()));
+        glyphcraft_format::includes::check(path, bytes).map_err(cannot)?;
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         for _ in 0..TRIES {
             let n = NEXT.fetch_add(1, Ordering::Relaxed);

@@ -74,6 +74,7 @@ fn write_tree(root: &Path, target: &Path, files: &std::collections::BTreeMap<Str
         if let Some(parent) = path.parent() {
             output::create_dir_all(parent).map_err(|e| io(parent, e))?;
         }
+        glyphcraft_format::includes::check(&target.join(rel), bytes).map_err(|e| io(&target.join(rel), e))?;
         std::fs::write(&path, bytes).map_err(|e| io(&path, e))?;
     }
     Ok(())

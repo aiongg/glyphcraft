@@ -1032,6 +1032,7 @@ impl Stage {
         // The names are compared as text above; a folder link on the way can still lead out of
         // the automation write root.
         crate::file_access::check_write(&target).map_err(|e| EngineError::Io(format!("cannot write {}: {e}", target.display())))?;
+        glyphcraft_format::includes::check(&target, bytes).map_err(|e| EngineError::Io(format!("cannot write {}: {e}", target.display())))?;
         let key = super::file_io::same_file_key(&target);
         let earlier = self.by_output.get(&key).copied();
         if let Some((tmp, _)) = earlier.and_then(|i| self.staged.get(i)) {
