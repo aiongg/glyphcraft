@@ -592,6 +592,7 @@ mod tests {
             "b.quartwidth",
             "a.thirdwidth",
             "beh-ar",
+            "beh-ar.isol",
             "beh-ar.init",
             "beh-ar.medi",
             "beh-ar.fina",
@@ -599,7 +600,7 @@ mod tests {
             "beh-ar.fin2",
             "beh-ar.fin3",
         ]);
-        let expect: [(&dyn Generator, &str, &str); 14] = [
+        let expect: [(&dyn Generator, &str, &str); 15] = [
             (&HIST, "hist", "sub a by a.hist;\n"),
             (&SWSH, "swsh", "sub a by a.swsh;\n"),
             (&TITL, "titl", "sub a by a.titl;\n"),
@@ -608,6 +609,7 @@ mod tests {
             (&HOJO, "hojo", "sub a by a.hojo;\n"),
             (&QWID, "qwid", "sub a by a.qartwidth;\nsub b by b.quartwidth;\n"),
             (&TWID, "twid", "sub a by a.thirdwidth;\n"),
+            (&ISOL, "isol", "sub beh-ar by beh-ar.isol;\n"),
             (&INIT, "init", "sub beh-ar by beh-ar.init;\n"),
             (&MEDI, "medi", "sub beh-ar by beh-ar.medi;\n"),
             (&FINA, "fina", "sub beh-ar by beh-ar.fina;\n"),
