@@ -421,13 +421,14 @@ impl Transform {
             if let Some(at) = run.state(font)
                 && let Some((_, values, scaled)) = run.known.get(at)
             {
-                let (mut values, scaled) = (*values, *scaled);
+                let (values, scaled) = (*values, *scaled);
                 if at == 0 {
                     run.base = doc.revision;
                 }
-                // Until a size or a stroke is changed, the shares are those the next change takes.
+                // Until a size or a stroke is changed, the shares are those the next change takes, so Undo brings
+                // back the ones of that time.
                 if !scaled {
-                    values[UPRIGHT..].copy_from_slice(&rest[UPRIGHT..]);
+                    self.shares = Some([values[UPRIGHT], values[LEVEL], values[LENGTH], values[THICKNESS]]);
                 }
                 return (values, run.facts, run.serifs);
             }
