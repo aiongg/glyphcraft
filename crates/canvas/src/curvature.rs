@@ -11,6 +11,8 @@ use crate::open::Open;
 
 /// The spaces between the strokes on one curve.
 const SPACES: u32 = 28;
+/// The steps of the line that joins the ends, from one stroke to the next: at a tight bend the ends lie far apart.
+const STEPS: u32 = 5;
 /// How long a stroke is on the screen, in points, where the radius of the curve is one em: the same at every zoom at which the
 /// em is `FULL` points or larger, and shorter in a smaller letter, which the strokes would cover otherwise.
 const LENGTH: f64 = 3.4;
@@ -35,12 +37,14 @@ pub(crate) fn paint(painter: &Painter, open: &Open<'_>) {
     let curves = paths.flatten().flat_map(|segment| segment.pieces).filter(|piece| !matches!(piece, Piece::Line(_)));
     let mut shapes = Vec::new();
     for piece in curves.take(MOST) {
-        let strokes: Vec<[Pos2; 2]> = (0..=SPACES).filter_map(|at| stroke(open, &piece, f64::from(at) / f64::from(SPACES), length)).collect();
+        let strokes = |many: u32| (0..=many).filter_map(move |at| stroke(open, &piece, f64::from(at) / f64::from(many), length));
+        let line = strokes(SPACES * STEPS).map(|[_, tip]| tip);
+        let strokes: Vec<[Pos2; 2]> = strokes(SPACES).collect();
         if !strokes.iter().any(|[on, tip]| seen.contains(*on) || seen.contains(*tip)) {
             continue;
         }
         shapes.extend(strokes.iter().map(|ends| Shape::line_segment(*ends, fine)));
-        shapes.push(Shape::line(strokes.iter().map(|[_, tip]| *tip).collect(), joined));
+        shapes.push(Shape::line(line.collect(), joined));
     }
     painter.extend(shapes);
 }
