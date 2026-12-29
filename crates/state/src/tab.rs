@@ -241,6 +241,8 @@ pub struct Tab {
     pub(crate) open: Option<Place>,
     /// `None` until the page has shown it: it begins with the first line.
     pub camera: Option<Camera>,
+    /// Undo or Redo brought the camera back together with the lines it was set for. The page takes this away when it has shown them.
+    pub came_back: bool,
     /// What the page brings into the window when it is drawn next; the page takes it away then.
     pub fit: Option<Fit>,
     pub direction: Direction,
@@ -280,6 +282,7 @@ impl Tab {
             from: None,
             open,
             camera: None,
+            came_back: false,
             fit: None,
             direction: Direction::default(),
             mode: Mode::default(),
@@ -375,6 +378,7 @@ impl Tab {
             }
             // One that was never shown has none; then the page stays as it is.
             self.camera = seen.camera.or(self.camera);
+            self.came_back = seen.camera.is_some();
             self.fit = None;
         }
         true
