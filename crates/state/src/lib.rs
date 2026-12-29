@@ -1,5 +1,7 @@
 //! What stands on the desk of one font: its tabs, the lines in each, the open letter, what of the tab is seen and the
-//! way back. No window, no drawing, no font: letters are glyph names, and whoever shows a name asks the font.
+//! way back. No window, no drawing, no font: letters are glyph names, and whoever shows a name asks the font. Whoever changes
+//! the font says which glyphs it has, so that only those count as selected or open ([`Desk::let_go`], [`Desk::look`],
+//! [`Picked::keep`]).
 //!
 //! The windows of a font share its [`Desk`]; which tab a window shows is the window's own ([`Front`]).
 #![forbid(unsafe_code)]
@@ -45,12 +47,27 @@ pub enum Front {
     Tab(TabId),
 }
 
+#[derive(Clone, Debug)]
+struct Closed {
+    /// The place it stood at.
+    at: usize,
+    tab: Tab,
+    /// Its glyphs left the font. It can be reopened once one of them is back.
+    lost: bool,
+}
+
+impl Closed {
+    fn can_reopen(&self, has: impl Fn(&str) -> bool) -> bool {
+        !self.lost || self.tab.has_any(has)
+    }
+}
+
 /// The tabs of one font.
 #[derive(Clone, Debug, Default)]
 pub struct Desk {
     tabs: Vec<Tab>,
-    /// Closed tabs with the place each stood at, the last one closed at the end.
-    closed: Vec<(usize, Tab)>,
+    /// The last one closed at the end.
+    closed: Vec<Closed>,
     next: u64,
     /// The shapes of the letters that are hidden from sight, as the engine has them.
     pub hidden: HashSet<ShapeId>,
@@ -129,7 +146,7 @@ impl Desk {
         if self.closed.len() >= MAX_CLOSED {
             self.closed.remove(0);
         }
-        self.closed.push((at, tab));
+        self.closed.push(Closed { at, tab, lost: false });
         let beside = self.tabs.get(at).or_else(|| self.tabs.last());
         beside.map_or(Front::Glyphs, |tab| Front::Tab(tab.id))
     }
@@ -142,16 +159,58 @@ impl Desk {
         }
     }
 
-    pub fn can_reopen(&self) -> bool {
-        !self.closed.is_empty()
+    /// `has` says which glyphs the font has.
+    pub fn can_reopen(&self, has: impl Fn(&str) -> bool) -> bool {
+        self.closed.iter().any(|closed| closed.can_reopen(&has))
     }
 
-    /// Brings the tab closed last back to its old place.
-    pub fn reopen(&mut self) -> Option<TabId> {
-        let (at, tab) = self.closed.pop()?;
+    /// Brings the tab closed last back to its old place, passing over those whose glyphs are all gone.
+    pub fn reopen(&mut self, has: impl Fn(&str) -> bool) -> Option<TabId> {
+        let last = self.closed.iter().rposition(|closed| closed.can_reopen(&has))?;
+        let Closed { at, tab, .. } = self.closed.remove(last);
         let id = tab.id;
         self.tabs.insert(at.min(self.tabs.len()), tab);
         Some(id)
+    }
+
+    /// Before a change of the font is followed: notes the tabs that have a glyph of it; `had` says which it had.
+    pub fn note_there(&mut self, had: impl Fn(&str) -> bool) {
+        for tab in self.tabs.iter_mut().chain(self.closed.iter_mut().map(|closed| &mut closed.tab)) {
+            tab.there = tab.there || tab.has_any(&had);
+        }
+    }
+
+    /// Closes the tabs that lost their last glyph since [`Desk::note_there`]; `undone`: a step was taken back, which takes the
+    /// letters that came with it out of the lines. Gives each tab that was closed, with what its window shows then.
+    pub fn let_go(&mut self, has: impl Fn(&str) -> bool, undone: bool) -> Vec<(TabId, Front)> {
+        for closed in &mut self.closed {
+            closed.lost |= std::mem::take(&mut closed.tab.there) && !closed.tab.has_any(&has);
+        }
+        let mut lost = Vec::new();
+        for tab in &mut self.tabs {
+            if undone {
+                tab.drop_undone(&has);
+            }
+            if std::mem::take(&mut tab.there) && !tab.is_empty() && !tab.has_any(&has) {
+                lost.push(tab.id);
+            }
+        }
+        // The last first, so that Reopen brings them back in the order of the row.
+        let close = |id: TabId| {
+            let next = self.close(id);
+            if let Some(closed) = self.closed.last_mut() {
+                closed.lost = true;
+            }
+            (id, next)
+        };
+        lost.into_iter().rev().map(close).collect()
+    }
+
+    /// Sees which open letters the font lacks: they don't count as open until it has them.
+    pub fn look(&mut self, has: impl Fn(&str) -> bool) {
+        for tab in &mut self.tabs {
+            tab.look(&has);
+        }
     }
 
     /// Moves a tab so that it stands at `to` among the others.
@@ -203,7 +262,7 @@ impl Desk {
 
     /// Follows a renamed glyph in every line.
     pub fn renamed(&mut self, old: &str, new: &str) {
-        let open = self.tabs.iter_mut().chain(self.closed.iter_mut().map(|(_, tab)| tab));
+        let open = self.tabs.iter_mut().chain(self.closed.iter_mut().map(|closed| &mut closed.tab));
         for letter in open.flat_map(Tab::every_letter) {
             if letter == old {
                 *letter = new.to_owned();
@@ -213,7 +272,7 @@ impl Desk {
 
     /// Follows glyphs that were all renamed at once, in every line; `now` gives a glyph's new name.
     pub fn follow<'a>(&mut self, now: impl Fn(&str) -> Option<&'a str>) {
-        let open = self.tabs.iter_mut().chain(self.closed.iter_mut().map(|(_, tab)| tab));
+        let open = self.tabs.iter_mut().chain(self.closed.iter_mut().map(|closed| &mut closed.tab));
         for letter in open.flat_map(Tab::every_letter) {
             if let Some(name) = now(letter) {
                 *letter = name.to_owned();
@@ -290,7 +349,7 @@ pub struct Stand {
     pub on: std::collections::BTreeSet<&'static str>,
     /// The id of the master the overview shows; the font's first while there is none.
     pub master: Option<String>,
-    /// The glyphs selected in the overview.
+    /// The glyphs selected in the overview, all of which the font has.
     pub picked: Picked,
     /// Which glyphs the overview shows.
     pub overview: Overview,
@@ -379,9 +438,7 @@ pub struct Question {
 impl Stand {
     /// Follows glyphs that were all renamed at once in what is selected.
     pub fn follow<'a>(&mut self, now: impl Fn(&str) -> Option<&'a str>) {
-        if self.picked.iter().any(|name| now(name).is_some_and(|new| new != name)) {
-            self.picked = self.picked.iter().map(|name| now(name).map_or_else(|| name.clone(), str::to_owned)).collect();
-        }
+        self.picked.follow(now);
     }
 }
 

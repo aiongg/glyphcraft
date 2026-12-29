@@ -40,7 +40,7 @@ fn taken(cx: &Cx<'_>) -> RowState {
 }
 
 fn in_letter(cx: &Cx<'_>) -> RowState {
-    let open = !matches!(cx.tool(), Tool::Text | Tool::Hand | Tool::Zoom) && cx.tab().is_some_and(|tab| tab.open_place().is_some());
+    let open = !matches!(cx.tool(), Tool::Text | Tool::Hand | Tool::Zoom) && cx.tab().is_some_and(|tab| tab.open_letter().is_some());
     if open { RowState::ON } else { RowState::OFF }
 }
 

@@ -220,7 +220,7 @@ fn menu(ui: &mut Ui, id: TabId, tabs: &mut Tabs, cx: &Cx<'_>) {
             stand.front = Front::Tab(id);
         });
     }
-    if menu_row(ui, "Reopen Closed Tab", cx.desk.can_reopen()) {
+    if menu_row(ui, "Reopen Closed Tab", cx.desk.can_reopen(|name| cx.font().is_some_and(|font| font.glyph(name).is_some()))) {
         cx.row("view.reopen-closed-tab");
     }
 }

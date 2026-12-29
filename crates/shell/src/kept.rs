@@ -244,8 +244,9 @@ impl Kept {
         }
     }
 
-    /// The desk of the font at `path` ([`place_of`]) as it was left; `stand` gets what its window showed.
-    pub fn desk(&mut self, path: &Path, stand: &mut Stand) -> Option<glyphcraft_state::Desk> {
+    /// The desk of the font at `path` ([`place_of`]) as it was left; `stand` gets what its window showed. `has` says which
+    /// glyphs the font has now.
+    pub fn desk(&mut self, path: &Path, stand: &mut Stand, has: impl Fn(&str) -> bool) -> Option<glyphcraft_state::Desk> {
         let file = match read::<FontFile>(&self.file_of(path)?) {
             Ok(file) => file?,
             Err(version) => {
@@ -254,7 +255,7 @@ impl Kept {
             }
         };
         self.desks.insert(path.to_path_buf(), file.desk.clone());
-        Some(file.desk.again(stand))
+        Some(file.desk.again(stand, has))
     }
 }
 
@@ -319,8 +320,9 @@ impl App {
     pub(crate) fn keep_font(&mut self, font: u64) {
         let window = std::iter::once(&self.window).chain(&self.beside).find(|window| window.font == Some(font));
         let (Some(window), Some(desk)) = (window, self.desks.get(&font)) else { return };
-        let Some(path) = self.doc_of(font).and_then(place_of) else { return };
-        let now = KeptDesk::of(desk, &window.stand);
+        let Some(doc) = self.doc_of(font) else { return };
+        let Some(path) = place_of(doc) else { return };
+        let now = KeptDesk::of(desk, &window.stand, |name| doc.font.glyph(name).is_some());
         if self.kept.desks.get(&path) == Some(&now) {
             return;
         }
@@ -338,9 +340,11 @@ impl App {
         if self.desks.contains_key(&font) {
             return;
         }
-        let Some(path) = self.doc_of(font).and_then(place_of) else { return };
+        let Some(doc) = self.doc_of(font) else { return };
+        let Some(path) = place_of(doc) else { return };
+        let glyphs = std::sync::Arc::clone(&doc.font);
         let Some(window) = std::iter::once(&mut self.window).chain(&mut self.beside).find(|window| window.font == Some(font)) else { return };
-        if let Some(desk) = self.kept.desk(&path, &mut window.stand) {
+        if let Some(desk) = self.kept.desk(&path, &mut window.stand, |name| glyphs.glyph(name).is_some()) {
             self.desks.insert(font, desk);
         }
     }
