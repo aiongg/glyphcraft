@@ -2,6 +2,7 @@
 //! palette is the one the canvas shows. A master with palettes of its own shows and changes those.
 
 mod front;
+pub(crate) use front::{paint_none, paint_ramp};
 mod list;
 
 use egui::{Align, Layout, vec2};

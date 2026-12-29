@@ -7,6 +7,7 @@ mod foot;
 mod matching;
 mod menus;
 mod rows;
+mod swatch;
 mod tree;
 
 use std::collections::HashMap;
