@@ -57,7 +57,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Make Power Guide",
             ["Path", "Guides"],
             None,
-            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", guides: [{scope: \"local\" | \"global\" | \"metric\" | \"zone\", index}…], nodes?: [[shape, node]…]} link nodes to each guide, making it a power guide: the nodes given, else every on-curve node of an unlocked path lying on it (within 0.5 units). `metric` is the metric line of that index and `zone` the far edge of its alignment zone, both of the layer's master. The guides.powerGuideKinds setting limits the kinds. Moving a power guide (guide.movePowerGuide) moves its linked nodes with it. A global guide, metric line or zone links nodes of a master layer's foreground only. A locked guide or a locked glyph refuses it, and so does a guide on which no node lies → {guides: [{scope, index, links, added}]}",
+            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", guides: [{scope: \"local\" | \"global\" | \"metric\" | \"zone\", index}…], nodes?: [[shape, node]…], allGlyphs?: bool} link nodes to each guide, making it a power guide: the nodes given, else every on-curve node of an unlocked path lying on it (within 0.5 units). `metric` is the metric line of that index and `zone` the far edge of its alignment zone, both of the layer's master. The guides.powerGuideKinds setting limits the kinds. Moving a power guide (guide.movePowerGuide) moves its linked nodes with it. A global guide, metric line or zone links nodes of a master layer's foreground only. A locked guide or a locked glyph refuses it, and so does a guide on which no node lies. With `allGlyphs: true` (global guides only, without `nodes`) the on-curve nodes lying on them in every glyph of the layer's master are linked; locked glyphs stay as they are and are named → {guides: [{scope, index, links, added}], skipped?: [{glyph, reason}]}",
             has_doc,
             make_power_guide
         )
@@ -455,9 +455,15 @@ fn make_power_guide(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad("takes `guides` and `nodes` only"));
     }
     let nodes = node_list(&p, "nodes")?;
+    let all = p.bool_or("allGlyphs", false)?;
+    if all && (nodes.is_some() || !lines.is_empty() || t.guides.iter().any(|r| r.scope != GuideScope::Global)) {
+        return Err(p.bad("`allGlyphs` takes global guides only, without `nodes`"));
+    }
     let font = s.font()?;
     let rt = t.resolve(font)?;
-    crate::check_unlocked(rt.glyph)?;
+    if !all {
+        crate::check_unlocked(rt.glyph)?;
+    }
     if let Some(list) = &nodes {
         for &(si, ni) in list {
             if rt.parts.path(si).and_then(|path| path.nodes.get(ni)).is_none() {
@@ -500,6 +506,7 @@ fn make_power_guide(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let master = rt.master.id.clone();
     let mut plan = Vec::with_capacity(t.guides.len());
+    let mut skipped = BTreeMap::new();
     for &r in &t.guides {
         let (g, _) = read_guide(font, &t, r, &p)?;
         if g.locked {
@@ -508,21 +515,42 @@ fn make_power_guide(s: &mut Session, v: &Value) -> Result<Value> {
         if r.scope == GuideScope::Global && !master_layer {
             return Err(p.bad("a global guide links nodes of a master layer's foreground only"));
         }
-        let picked = match &nodes {
-            Some(list) => list.clone(),
-            None => nodes_on(rt.parts.shapes, &placed(&g, r.scope.into(), rt.layer.width)),
+        let picked: Vec<Link> = if all {
+            let mut picked = Vec::new();
+            for glyph in font.glyphs.iter() {
+                let Some(layer) = glyph.layer(&master) else { continue };
+                let on = nodes_on(&layer.shapes, &placed(&g, Holder::Master, layer.width));
+                if glyph.info.locked {
+                    if !on.is_empty() {
+                        skipped.insert(glyph.name.to_string(), "locked");
+                    }
+                    continue;
+                }
+                picked.extend(on.into_iter().map(|(si, ni)| Link::global(glyph.name.as_str(), si, ni)));
+                if picked.len() > guide_data::MAX_POWER_LINKS {
+                    break;
+                }
+            }
+            picked
+        } else {
+            let on = match &nodes {
+                Some(list) => list.clone(),
+                None => nodes_on(rt.parts.shapes, &placed(&g, r.scope.into(), rt.layer.width)),
+            };
+            let link = |(si, ni)| match r.scope {
+                GuideScope::Local => Link::local(si, ni),
+                GuideScope::Global => Link::global(t.glyph.as_str(), si, ni),
+            };
+            on.into_iter().map(link).collect()
         };
         if picked.is_empty() {
-            return Err(p.bad(format!("no node lies on {} guide {}: give `nodes`", r.scope.as_str(), r.index)));
+            let hint = if all { "" } else { ": give `nodes`" };
+            return Err(p.bad(format!("no node lies on {} guide {}{hint}", r.scope.as_str(), r.index)));
         }
         let mut links = guide_data::links(&g);
         let mut held: HashSet<Link> = links.iter().cloned().collect();
         let before = links.len();
-        for (si, ni) in picked {
-            let link = match r.scope {
-                GuideScope::Local => Link::local(si, ni),
-                GuideScope::Global => Link::global(t.glyph.as_str(), si, ni),
-            };
+        for link in picked {
             if held.insert(link.clone()) {
                 links.push(link);
             }
@@ -542,6 +570,10 @@ fn make_power_guide(s: &mut Session, v: &Value) -> Result<Value> {
     let mut out: Vec<Value> =
         plan.iter().map(|(r, links, added)| json!({"scope": r.scope.as_str(), "index": r.index, "links": links.len(), "added": added})).collect();
     out.extend(line_out);
+    if all {
+        let skipped: Vec<Value> = skipped.into_iter().map(|(glyph, reason)| json!({"glyph": glyph, "reason": reason})).collect();
+        return Ok(json!({ "guides": out, "skipped": skipped }));
+    }
     Ok(json!({ "guides": out }))
 }
 
@@ -1327,6 +1359,28 @@ mod tests {
         assert_eq!(r["glyphs"].as_array().map(Vec::len), Some(GLYPHS - 1));
         assert_eq!(r["skipped"].as_array().map(Vec::len), Some(1));
         assert_eq!(guide_data::links(&global_guide(&s, 0)).len(), kept + locked);
+    }
+
+    #[test]
+    fn linking_all_glyphs_to_a_global_guide_is_one_undo_step_and_leaves_locked_glyphs() {
+        let mut s = Session::with_document();
+        for glyph in ["A", "B", "C"] {
+            add_path(&mut s, glyph, &BAR);
+        }
+        run(&mut s, "glyph.toggleLocked", json!({"glyphs": ["C"], "locked": true}));
+        let g = run(&mut s, "guide.addGlobal", json!({"y": 100}))["guide"].clone();
+        let id = s.font().unwrap().default_master().unwrap().id.clone();
+        let linked = |s: &Session| {
+            let links = guide_data::links(&s.font().unwrap().master(&id).unwrap().guides[0]);
+            let mut glyphs: Vec<String> = links.into_iter().filter_map(|link| link.glyph.map(|name| name.to_string())).collect();
+            glyphs.dedup();
+            glyphs
+        };
+        let r = run(&mut s, "guide.makePowerGuide", json!({"glyph": "A", "guides": [g], "allGlyphs": true}));
+        assert_eq!(linked(&s), ["A", "B"], "{r}");
+        assert_eq!(r["skipped"][0]["glyph"], json!("C"), "{r}");
+        s.undo().unwrap();
+        assert!(linked(&s).is_empty());
     }
 
     #[test]

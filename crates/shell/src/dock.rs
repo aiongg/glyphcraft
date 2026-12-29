@@ -20,7 +20,7 @@ use crate::app::{App, Lit};
 use crate::saving::SAVING;
 use crate::tabs::Tabs;
 use crate::window::{Parts, Window};
-use crate::{bar, narrow, surfaces, tabs};
+use crate::{bar, narrow, rows, surfaces, tabs};
 
 /// A panel by its number in the list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, PlainData)]
@@ -96,11 +96,10 @@ pub const COLUMN: f32 = 36.0;
 
 /// The workspaces of the app, by what they are called in the files.
 pub const ESSENTIALS: &str = "essentials";
-pub const NUMBERS: &str = "numbers-at-letter";
 pub const SPACING: &str = "spacing-and-kerning";
 /// Each with its name and its arrangement.
 pub const BUILT_IN: &[(&str, &str, fn() -> Workspace<PanelId>)] =
-    &[(ESSENTIALS, "Essentials", essentials), (NUMBERS, "Numbers at Letter", numbers), (SPACING, "Spacing and Kerning", spacing)];
+    &[(ESSENTIALS, "Essentials", essentials), (SPACING, "Spacing and Kerning", spacing)];
 
 pub fn permissions(panel: &PanelId) -> Permissions {
     if *panel == PAGE { Permissions::PROTECTED } else { Permissions::ALL }
@@ -119,10 +118,6 @@ pub fn for_saved() -> Workspace<PanelId> {
         log::warn!("Glyph Info can't be closed in the usual workspace: {e:?}");
     }
     usual
-}
-
-fn numbers() -> Workspace<PanelId> {
-    arranged(&[GLYPHS], &[PROPERTIES, LAYERS], None)
 }
 
 fn spacing() -> Workspace<PanelId> {
@@ -224,8 +219,8 @@ struct Panels<'a, 'b> {
     registry: &'a Registry,
     cx: &'a Cx<'b>,
     lit: Lit,
-    /// The control bar stands under the large letter.
-    bar_at_letter: bool,
+    /// The control bar floats over the foot of the page.
+    floating: bool,
     /// The panel that is open beside its icon, and where it lies.
     flyout: Option<PanelId>,
     cover: Option<Rect>,
@@ -317,6 +312,14 @@ impl Panels<'_, '_> {
         timed("tabs", || tabs::show(ui, row, self.tabs, self.cx));
         let part = if lines { &mut self.parts.canvas } else { &mut self.parts.glyphs };
         set_apart(ui.ctx(), self.lit.page.map(|page| page.drawn.background));
+        let bar = if self.floating { bar::FLOATING } else { 0.0 };
+        glyphcraft_kit::cx::set_floor(ui, bar);
+        // The Glyphs view keeps the room free: its last row would lie under the bar.
+        let full = rest;
+        let rest = if lines { rest } else { rest.with_max_y(rest.bottom() - bar) };
+        if !lines && self.floating {
+            ui.painter().rect_filled(full.with_min_y(rest.bottom()), 0.0, Look::of(ui).pane);
+        }
         theme::page(ui, rest, light, |ui| {
             ui.painter().rect_filled(rest, 0.0, Look::of(ui).paper);
             let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(rest).id_salt(if lines { "canvas" } else { "glyphs" }));
@@ -329,10 +332,10 @@ impl Panels<'_, '_> {
                 None => surfaces::skeleton(&mut ui, if lines { "18.2" } else { "18.1" }),
             }
         });
-        if lines && self.bar_at_letter {
-            bar::at_letter(ui, rest, self.parts, self.registry, self.cx);
+        if self.floating {
+            bar::floating(ui, full, lines, self.parts, self.registry, self.cx);
         }
-        self.helped |= said(ui, rest, self.say, self.help);
+        self.helped |= said(ui, full.with_max_y(full.bottom() - bar), self.say, self.help);
     }
 }
 
@@ -395,7 +398,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
     let mut auto_collapse = app.workspaces.auto_collapse;
     let (mut helped, mut broken) = (false, false);
     app.draw(|part| {
-        let bar_at_letter = !part.window.bare && bar::is_at_letter(&part.window.workspace_id, &part.cx);
+        let floating = !part.window.bare && part.window.stand.on.contains(rows::BAR_BOTTOM);
         let Window { workspace, flyout, specs, parts, tabs, say, help, bare, places, fields, clips, viewport, .. } = part.window;
         let help = help.as_ref().filter(|help| help.words == *say).map(|help| help.label.as_str());
         places.clear();
@@ -412,7 +415,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
             registry: part.registry,
             cx: &part.cx,
             lit: part.lit,
-            bar_at_letter,
+            floating,
             flyout: *flyout,
             cover: None,
         };

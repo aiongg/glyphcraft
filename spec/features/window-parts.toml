@@ -26,7 +26,7 @@ rows = [
 id = "19.1.2"
 name = "Tabs"
 what = "The overview and your texts. One click switches."
-how = "A row of its own, always there: below the control bar, above the canvas. With the control bar below the page: right under the title bar."
+how = "A row of its own, always there: below the control bar, above the canvas. With the control bar below or at the bottom of the canvas: right under the title bar."
 when = "v1"
 ref = "Glyphs"
 fix = "In Glyphs, two tabs take half the window each, an eleventh replaces the first, and tabs can’t be renamed."
@@ -203,7 +203,7 @@ title = "Control bar"
 id = "19.2.1"
 name = "Fields of the letter"
 what = "The left half: always the same fields."
-how = "Two rows between the title bar and the tabs, or below the page. In every tab."
+how = "Two rows between the title bar and the tabs, below the canvas or over its lower edge. In every tab."
 when = "v1"
 ref = "DesignCraft"
 fix = "In Glyphs, the numbers stand below the letter and move with it."
@@ -224,7 +224,7 @@ rows = [
 id = "19.2.2"
 name = "Fields of the selection"
 what = "The right half: place, size, angle, align."
-how = "Two rows between the title bar and the tabs, or below the page. In every tab."
+how = "Two rows between the title bar and the tabs, below the canvas or over its lower edge. In every tab."
 when = "v1"
 ref = "DesignCraft"
 serves = ["1.3.2", "2.2.1"]
@@ -269,7 +269,6 @@ rows = [
   { heading = "A note", serves = ["4.3.1"], note = "X, Y and width" },
   { heading = "Several letters selected", serves = ["6.1.3", "6.1.5", "6.2.2"], note = "in the line or in Glyphs: left half for all of them, *Multiple Values* where they differ. Right half: gray" },
   { heading = "A locked letter", serves = ["1.3.8"], note = "left and right side, width and the right half are gray; the groups still work" },
-  { heading = "In the workspace Numbers at Letter", serves = ["12.1.2"], note = "the whole bar stands under the open letter; while the letter is too small for it, in its row above the tabs. That row stays, empty, while the bar is at the letter" },
   { heading = "Vertical text", serves = ["11.8"], note = "top, bottom, height and origin in the place of left, width and right; top and bottom group; between two letters the vertical kerning value" },
   { heading = "A guide", serves = ["3.1.1", "3.1.4"], note = "its name, X, Y and angle, and in the place of align:" },
   { label = "Lock Angle", serves = ["3.1.1"] },

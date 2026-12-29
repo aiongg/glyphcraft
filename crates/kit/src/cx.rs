@@ -446,15 +446,35 @@ impl<'a> Cx<'a> {
     }
 }
 
-fn foot_id(ui: &egui::Ui) -> egui::Id {
-    egui::Id::unique("foot of the open letter").with(ui.ctx().viewport_id())
+fn room_id(ui: &egui::Ui) -> egui::Id {
+    egui::Id::unique("the room of the canvas").with(ui.ctx().viewport_id())
 }
 
-/// Where the box of the large letter ends below: written by the page, read by whoever puts something under the letter.
-pub fn set_letter_foot(ui: &egui::Ui, foot: egui::Pos2) {
+/// Where the canvas draws: written by the page, read by the window, which puts the floating control bar over its foot.
+pub fn set_canvas_room(ui: &egui::Ui, room: egui::Rect) {
     // The id asks the context too, which the closure holds locked.
-    let id = foot_id(ui);
-    ui.data_mut(|data| data.insert_temp(id, foot));
+    let id = room_id(ui);
+    ui.data_mut(|data| data.insert_temp(id, room));
+}
+
+pub fn canvas_room(ui: &egui::Ui) -> Option<egui::Rect> {
+    let id = room_id(ui);
+    ui.data(|data| data.get_temp(id))
+}
+
+fn floor_id(ui: &egui::Ui) -> egui::Id {
+    egui::Id::unique("a bar over the foot of the page").with(ui.ctx().viewport_id())
+}
+
+/// The height the floating control bar covers at the foot of the canvas: written by the window, read by the page.
+pub fn set_floor(ui: &egui::Ui, height: f32) {
+    let id = floor_id(ui);
+    ui.data_mut(|data| data.insert_temp(id, height));
+}
+
+pub fn floor(ui: &egui::Ui) -> f32 {
+    let id = floor_id(ui);
+    ui.data(|data| data.get_temp(id)).unwrap_or(0.0)
 }
 
 fn cover_id(ui: &egui::Ui) -> egui::Id {
@@ -475,9 +495,4 @@ pub fn set_cover(ui: &egui::Ui, cover: Option<egui::Rect>) -> bool {
 pub fn cover(ui: &egui::Ui) -> Option<egui::Rect> {
     let id = cover_id(ui);
     ui.data(|data| data.get_temp::<Option<egui::Rect>>(id)).flatten()
-}
-
-pub fn letter_foot(ui: &egui::Ui) -> Option<egui::Pos2> {
-    let id = foot_id(ui);
-    ui.data(|data| data.get_temp(id))
 }
