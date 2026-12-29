@@ -1,5 +1,6 @@
 //! 19.2.2 Fields of the selection: place and size about one of nine points, angle and slant, flip, align, and what only this
-//! kind of thing has. What doesn't apply is gray and keeps its place. With ⌥ a change counts in all masters.
+//! kind of thing has. What doesn't apply is gray and keeps its place. With ⌥ a change counts in all masters, but in a drag on an
+//! icon ⌥ makes the steps finer.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -8,6 +9,7 @@ use glyphcraft_kit::controls::{choice, icon_button, pick};
 use glyphcraft_kit::engine::model::guide_follow::{Holder, placed_x};
 use glyphcraft_kit::engine::model::{Guide, Layer, LayerSide, Shape};
 use glyphcraft_kit::engine::view_state::TransformSettings;
+use glyphcraft_kit::scrub;
 use glyphcraft_kit::{Cx, NoteKind, Part, Tool, Ui, Value, json, plain, size};
 use glyphcraft_tools::{Selection as Chosen, annotate, side_view};
 use glyphcraft_widgets::fields::{Line, Num};
@@ -344,7 +346,7 @@ impl Shown<'_> {
         }
         let now = self.read(key).filter(|_| self.boxed());
         // What is flat can't be scaled in that direction.
-        if let Some(new) = self.number(ui, Num::maybe(name, now).sign(short), "", now.is_some_and(|now| now > 0.0)) {
+        if let Some(new) = self.number(ui, Num::maybe(name, now).sign(short).between(1.0, f64::MAX), "", now.is_some_and(|now| now > 0.0)) {
             self.change("selection.setBoxSize", json!({ key: new, "lock": lock }));
         }
     }
@@ -428,7 +430,8 @@ impl Shown<'_> {
             Some((annotate::Kind::Circle, note)) => ("diameter", Some(annotate::diameter(note))),
             _ => ("width", None),
         };
-        if let Some(new) = self.number(ui, Num::maybe("Width", now).sign("W"), "", self.open && now.is_some()).filter(|new| *new > 0.0)
+        if let Some(new) =
+            self.number(ui, Num::maybe("Width", now).sign("W").between(1.0, f64::MAX), "", self.open && now.is_some()).filter(|new| *new > 0.0)
             && let Some((index, _)) = note
         {
             self.own("annotation.update", json!({ "annotation": index, key: new }));
@@ -515,7 +518,7 @@ impl Shown<'_> {
     /// Changes everything that is selected, in all masters with ⌥.
     fn change(&self, command: &'static str, more: Value) {
         let mut params = self.asked.clone();
-        if let (Some(params), true) = (params.as_object_mut(), self.all) {
+        if let (Some(params), true) = (params.as_object_mut(), self.all && scrub::now().is_none()) {
             params.insert("matchLayers".to_owned(), Value::Bool(true));
         }
         if command != "selection.setPosition"
@@ -544,6 +547,11 @@ impl Shown<'_> {
 fn run(cx: &Cx<'_>, command: &'static str, mut params: Value, more: Value) {
     if let (Some(params), Value::Object(more)) = (params.as_object_mut(), more) {
         params.extend(more);
+    }
+    // What is selected stays while a number is dragged.
+    if scrub::now().is_some() {
+        cx.run(command, params);
+        return;
     }
     cx.work(move |session, desk, stand| {
         let reply = match session.execute(command, &params) {

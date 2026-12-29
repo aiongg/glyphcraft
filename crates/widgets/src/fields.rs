@@ -13,9 +13,10 @@ use craft::ui::runtime::env::with_env;
 use craft::ui::runtime::focus::{self, FocusTarget};
 use craft::ui::text::{NumberField, NumberLook, TextField};
 use craft_ext::ui::text::text_focused;
-use egui::{Align, Id, Key, Layout, Rect, Response, Ui, vec2};
+use egui::{Align, Color32, FontId, Id, Key, Layout, Rect, Response, Ui, vec2};
 use glyphcraft_kit::dialog::pass_return;
-use glyphcraft_kit::{icons, size};
+use glyphcraft_kit::scrub::{self, Drag};
+use glyphcraft_kit::{gap, icons, size};
 
 /// What stands in a field whose masters or exports have different values.
 pub const SEVERAL: &str = "Multiple Values";
@@ -313,7 +314,23 @@ fn live<'a>(name: &str, words: &'a mut String, gray: &str, most: usize) -> TextF
     TextField::new(name.to_owned(), Bind::bound(words)).sizing(Sizing::FillWidth).limit(most).placeholder(gray.to_owned()).id_salt(name.to_owned())
 }
 
-/// A field for a number.
+/// How wide the place of an icon or a sign inside a field is, from the field's edge.
+pub(crate) const HOLD: f32 = size::ICON + gap::S;
+
+/// Where a number is held to drag it.
+#[derive(Clone, Copy)]
+enum Hold {
+    None,
+    /// The icon or the sign inside the field, so wide.
+    Before(f32),
+    /// The unit behind the number.
+    Unit,
+    /// A sign outside the field.
+    At(Rect),
+}
+
+/// A field for a number. One with an icon, a sign or another place to hold is dragged there; over the number there is the text
+/// cursor.
 pub struct Num<'a> {
     name: &'a str,
     value: Mixed<Option<f64>>,
@@ -326,7 +343,13 @@ pub struct Num<'a> {
     unit: Option<&'a str>,
     of: Option<&'a str>,
     before: Option<GlyphLabel>,
-    scrubs: bool,
+    hold: Hold,
+    least: f64,
+    most: f64,
+    grows: bool,
+    empty: Option<f64>,
+    /// The text in the field and its place, once it is drawn.
+    text: Cell<Option<(Id, Rect)>>,
     live: bool,
     signed: bool,
     cursor: Option<Cursor>,
@@ -362,7 +385,12 @@ impl<'a> Num<'a> {
             unit: None,
             of: None,
             before: None,
-            scrubs: false,
+            hold: Hold::None,
+            least: f64::MIN,
+            most: f64::MAX,
+            grows: false,
+            empty: None,
+            text: Cell::new(None),
             live: false,
             signed: false,
             cursor: None,
@@ -378,12 +406,38 @@ impl<'a> Num<'a> {
 
     /// An icon of the app inside the field, before the number. A drag on it changes the number.
     pub fn icon(self, icon: &str) -> Self {
-        Num { before: Some(GlyphLabel::icon(IconSpec::svg(icons::id(icon)))), scrubs: true, ..self }
+        Num { before: Some(GlyphLabel::icon(IconSpec::svg(icons::id(icon)))), hold: Hold::Before(HOLD), ..self }
     }
 
     /// The same with a short word, such as `X`.
     pub fn sign(self, sign: &str) -> Self {
-        Num { before: Some(GlyphLabel::text(sign.to_owned())), scrubs: true, ..self }
+        let wide = gap::S + gap::S + 7.0 * sign.chars().count() as f32;
+        Num { before: Some(GlyphLabel::text(sign.to_owned())), hold: Hold::Before(wide), ..self }
+    }
+
+    /// A drag on its unit changes the number.
+    pub fn by_unit(self) -> Self {
+        Num { hold: Hold::Unit, ..self }
+    }
+
+    /// A drag on what stands at `sign`, outside the field, changes the number: `ui.min_rect()` for the icon a row begins with.
+    pub fn held(self, sign: Rect) -> Self {
+        Num { hold: Hold::At(sign), ..self }
+    }
+
+    /// How far a drag goes.
+    pub fn between(self, least: f64, most: f64) -> Self {
+        Num { least, most, ..self }
+    }
+
+    /// The larger the number, the larger the steps of a drag, as for a zoom; a drag upwards counts as well.
+    pub fn grows(self) -> Self {
+        Num { grows: true, ..self }
+    }
+
+    /// Where a drag begins while the field is empty.
+    pub fn from_empty(self, number: f64) -> Self {
+        Num { empty: Some(number), ..self }
     }
 
     /// The most decimals it shows; it keeps the number whole.
@@ -452,10 +506,57 @@ impl<'a> Num<'a> {
 
     /// What was entered; `Some(None)` when the field was emptied.
     pub fn entered(mut self, ui: &mut Ui, width: f32) -> Option<Option<f64>> {
+        let (id, drag) = (ui.scope_id().with((self.name, "drag")), self.drag());
+        let (shown, dragged) = scrub::moved(ui, id, drag);
+        if shown.is_some() {
+            self.value = Mixed::Same(shown);
+        }
+        let place = Rect::from_min_size(ui.cursor().min, vec2(width, size::CONTROL));
+        let entered = self.shown(ui, width);
+        if let (Some((text, inner)), true) = (self.text.get(), drag.is_some() || shown.is_some()) {
+            // The room of a row can stand lower than where it begins.
+            let place = Rect::from_x_y_ranges(place.left()..=inner.right(), inner.y_range());
+            let hold = match self.hold {
+                Hold::None => Rect::NOTHING,
+                Hold::Before(wide) => place.with_max_x(place.left() + wide),
+                Hold::Unit => self.unit_place(ui, inner),
+                Hold::At(sign) => sign,
+            };
+            scrub::grip(ui, hold, id, self.tip.unwrap_or(self.name), drag, Some(text));
+        }
+        dragged.map(Some).or(entered)
+    }
+
+    /// What a drag may do now; nothing where the numbers differ.
+    fn drag(&self) -> Option<Drag> {
+        let value = match self.value {
+            _ if !self.enabled || matches!(self.hold, Hold::None) => return None,
+            Mixed::Same(value) => value.or(self.empty)?,
+            Mixed::Mixed => return None,
+        };
+        let tenths = self.digits == 0 && self.decimals != Some(0);
+        value.is_finite().then_some(Drag { value, least: self.least, most: self.most, tenths, grows: self.grows })
+    }
+
+    /// Where the unit stands in the field.
+    fn unit_place(&self, ui: &Ui, field: Rect) -> Rect {
+        let unit = self.unit.unwrap_or("");
+        let wide = |text: &str| {
+            let text = ui.fonts_mut(|fonts| fonts.layout_no_wrap(text.to_owned(), FontId::proportional(size::WORDS), Color32::BLACK));
+            text.size().x
+        };
+        let end = match self.value {
+            Mixed::Same(Some(value)) if self.centred => field.center().x + wide(&format!("{}{unit}", trimmed(value, EXACT))) / 2.0,
+            _ => field.right() - gap::XS,
+        };
+        Rect::from_x_y_ranges(end - wide(unit) - gap::XS / 2.0..=(end + gap::XS).min(field.right()), field.y_range())
+    }
+
+    fn shown(&mut self, ui: &mut Ui, width: f32) -> Option<Option<f64>> {
         let Some(before) = self.before.take() else {
             return room(ui, width, size::CONTROL, |ui| self.field(ui));
         };
-        let side = SideLabel::new().kind(LabelKind::Glyph(before)).layout(FieldLayout::Inside).scrub(true);
+        let side = SideLabel::new().kind(LabelKind::Glyph(before)).layout(FieldLayout::Inside);
         room(ui, width, size::CONTROL, |ui| {
             // craft may run the body more than once; only one run reads the input.
             let mut entered = None;
@@ -473,6 +574,7 @@ impl<'a> Num<'a> {
             .automatic(self.auto)
             .derived(self.follows)
             .sizing(Sizing::FillWidth)
+            .label_scrub_only()
             .id_salt(self.name.to_owned());
         let rest = Rest::of(ui, self.name);
         let decimals = if self.rest.is_some() && !rest.edited(ui) { self.rest } else { self.decimals.or(self.rest.map(|_| EXACT)) };
@@ -501,9 +603,6 @@ impl<'a> Num<'a> {
         if let Some(of) = self.of {
             field = field.edit_target(of);
         }
-        if self.scrubs {
-            field = field.scrub_by_label();
-        }
         if digits > 0 {
             field = field.format(move |value| format!("{value:0digits$}"));
         }
@@ -513,6 +612,7 @@ impl<'a> Num<'a> {
         let out =
             if self.centred { with_env(ui, |overrides| _ = overrides.values.set(NumberLook::Centred), |ui| field.show(ui)) } else { field.show(ui) };
         rest.keep(ui, &out.edit.response);
+        self.text.set(Some((out.edit.response.id, out.edit.response.rect)));
         if let Some(cursor) = &self.cursor {
             grant(ui, cursor, &out.edit.response);
         }

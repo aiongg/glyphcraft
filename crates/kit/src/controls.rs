@@ -28,7 +28,7 @@ pub fn fresh(ui: &Ui) -> bool {
 /// Whether Esc was pressed for what lies in the window: not for a field, an open menu or a dialog. A tooltip doesn't count:
 /// one shows over each tool that was just clicked. craft takes the key out of `ui.input`, so nobody finds it there.
 pub fn escape(ui: &Ui) -> bool {
-    !craft::ui::runtime::keys::escape_places(ui.ctx()).is_empty() && keys_free(ui)
+    !craft::ui::runtime::keys::escape_places(ui.ctx()).is_empty() && keys_free(ui) && !crate::scrub::goes_on(ui.ctx())
 }
 
 /// Whether a menu or a dialog lies over what is being drawn. A window of the system beside the first one is itself a layer
@@ -184,7 +184,8 @@ fn wide<R>(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
     .inner
 }
 
-/// A field for a number. `None` as `value` shows an empty field, and a field that can't be used is gray.
+/// A field for a number that one knows; one that is dragged is `Num` of the widgets. `None` as `value` shows an empty field, and a
+/// field that can't be used is gray.
 pub fn number(ui: &mut Ui, name: &str, value: Option<f64>, enabled: bool, width: f32) -> Option<f64> {
     number_or_empty(ui, name, value, enabled, width).flatten()
 }
@@ -192,6 +193,7 @@ pub fn number(ui: &mut Ui, name: &str, value: Option<f64>, enabled: bool, width:
 /// [`number`] for a field that means something when it is empty: `Some(None)` when it was emptied.
 pub fn number_or_empty(ui: &mut Ui, name: &str, value: Option<f64>, enabled: bool, width: f32) -> Option<Option<f64>> {
     let field = NumberField::new(name.to_owned(), Bind::given(value)).enabled(enabled).sizing(Sizing::FillWidth).id_salt(name.to_owned());
+    let field = field.label_scrub_only();
     wide(ui, width, |ui| field.show(ui)).events.committed().copied()
 }
 
@@ -291,7 +293,8 @@ pub fn check_box(ui: &mut Ui, name: &str, on: bool) -> Option<bool> {
 
 /// Whether Esc was pressed, for a field of egui's own that has the keys.
 pub fn field_escape(ui: &Ui) -> bool {
-    !craft::ui::runtime::keys::escape_places(ui.ctx()).is_empty() || ui.input(|input| input.key_pressed(egui::Key::Escape))
+    let pressed = !craft::ui::runtime::keys::escape_places(ui.ctx()).is_empty() || ui.input(|input| input.key_pressed(egui::Key::Escape));
+    pressed && !crate::scrub::goes_on(ui.ctx())
 }
 
 /// How the typing in a field over a text ended.
