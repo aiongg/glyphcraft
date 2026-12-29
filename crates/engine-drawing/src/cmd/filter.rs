@@ -653,6 +653,11 @@ fn apply(s: &mut Session, v: &Value) -> Result<Value> {
         params.insert("glyphs".into(), json!(kept));
     }
     let nothing = params.get("glyphs").and_then(Value::as_array).is_some_and(Vec::is_empty) || (params.contains_key("glyph") && !left_out.is_empty());
+    // A list that names the glyphs names all of them: the glyphs their components show are not added.
+    if matches!(command, "filter.adjustStems" | "filter.changeWeight" | "filter.condenseExtend") && !(fs.include.is_empty() && fs.exclude.is_empty())
+    {
+        params.insert("components".into(), json!(false));
+    }
     if command == "path.removeOverlap" {
         // A filter changes locked paths too.
         params.insert("ignoreLocks".into(), json!(true));
