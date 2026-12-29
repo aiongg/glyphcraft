@@ -10,6 +10,7 @@ use glyphcraft_geom::Point;
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::attach::used_glyph;
 use glyphcraft_kit::engine::model::glyphdata::GlyphData;
+use glyphcraft_kit::engine::model::shown_metrics::shown_metrics;
 use glyphcraft_kit::engine::model::{Font, LayerSide, Shape};
 use glyphcraft_kit::list::{self, Node};
 use glyphcraft_kit::menu::context_menu;
@@ -23,12 +24,13 @@ use glyphcraft_tools::width_drag::WidthDrag;
 use glyphcraft_tools::{Item, Scene, Selection};
 use glyphcraft_widgets::code_place::{RuleAsked, show_rule};
 use glyphcraft_widgets::forms;
+use glyphcraft_widgets::linked::To;
 use glyphcraft_widgets::shape_menu::{self, Act, Line, Right, all_users, draw, line, rows_of, tidy, whole};
 
 use crate::hand::{Held, NEAR, note_at};
 use crate::images::MARK;
 use crate::naming::Naming;
-use crate::{ANCHORS, GUIDES, HINTS, IMAGE, NOTES, Page, SELECTION_BOX, typing};
+use crate::{ANCHORS, GUIDES, HINTS, IMAGE, METRICS, NOTES, Page, SELECTION_BOX, typing};
 
 /// How near to the place between two letters a click means the pair, in points.
 const PAIR: f64 = 6.0;
@@ -278,6 +280,10 @@ fn under_pointer(
             }),
             _ => None,
         };
+        right.line = match hit.hit {
+            Hit::Guide { guide } => Some(To::Guide(guide)),
+            _ => None,
+        };
         right.segment = match hit.hit {
             Hit::Segment { shape, node, .. } => Some([shape, node]),
             _ => None,
@@ -287,6 +293,7 @@ fn under_pointer(
         }
     } else {
         right.number = if picture.is_some() { PICTURE } else { "21.2.10" };
+        right.line = height_at(font, &scene, stand, right, view, at).map(To::Height);
         *selection = Selection::new();
     }
     let object = match (&hint, &hit) {
@@ -318,7 +325,16 @@ fn under_pointer(
     }
     right.ask(session, &whole, object, focus.as_deref())?;
     // A locked picture lies behind the letters beside it, too.
-    Ok(hit.is_some() || hint.is_some() || picture == Some(false))
+    Ok(hit.is_some() || hint.is_some() || right.line.is_some() || picture == Some(false))
+}
+
+/// The height of the letter whose line lies at `at`.
+fn height_at(font: &Font, scene: &Scene<'_>, stand: &Stand, right: &Right, view: &glyphcraft_tools::View, at: Point) -> Option<usize> {
+    let (glyph, master) = (font.glyph(&right.glyph)?, font.master(&right.master).ok()?);
+    let (left, end) = (scene.layer.width.min(0.0), scene.layer.width.max(0.0));
+    let on = |y: f64| view.units(NEAR) >= (y - at.y).abs();
+    let lines = shown_metrics(font, master, glyph, None).into_iter().filter(|_| stand.on.contains(METRICS) && (left..=end).contains(&at.x));
+    lines.filter(|line| on(line.y) && !line.from_param).min_by(|a, b| (a.y - at.y).abs().total_cmp(&(b.y - at.y).abs()))?.index
 }
 
 /// What of the open letter lies under a press.

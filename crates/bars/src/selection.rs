@@ -5,7 +5,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use glyphcraft_kit::controls::{choice, icon_button, pick};
+use glyphcraft_kit::controls::{choice, choice_if, icon_button, pick};
 use glyphcraft_kit::engine::model::guide_follow::{Holder, placed_x};
 use glyphcraft_kit::engine::model::{Guide, Layer, LayerSide, Shape};
 use glyphcraft_kit::engine::view_state::TransformSettings;
@@ -14,6 +14,7 @@ use glyphcraft_kit::{Cx, NoteKind, Part, Tool, Ui, Value, json, plain, size};
 use glyphcraft_tools::{Selection as Chosen, annotate, side_view};
 use glyphcraft_widgets::fields::{Line, Num, above_zero, not_zero};
 use glyphcraft_widgets::handle::Handle;
+use glyphcraft_widgets::linked::{Linked, To};
 use glyphcraft_widgets::nine::{NINE, nine_points};
 use glyphcraft_widgets::{Answer, Asked, NameButton};
 
@@ -45,6 +46,8 @@ enum Field {
     Stays,
     LockAngle,
     Distances,
+    /// Nodes go with the guide.
+    LinkNodes,
     /// What a click with the Note tool adds.
     Note(NoteKind),
     /// The width of a text, or of a circle.
@@ -52,8 +55,8 @@ enum Field {
     Nothing,
 }
 use Field::{
-    Across, Angle, Distances, FlipH, FlipV, GuideName, H, Intersect, Lock, LockAngle, Name, Nine, Note, NoteWidth, Nothing, Slant, Stays, Subtract,
-    Upright, W, X, Y,
+    Across, Angle, Distances, FlipH, FlipV, GuideName, H, Intersect, LinkNodes, Lock, LockAngle, Name, Nine, Note, NoteWidth, Nothing, Slant, Stays,
+    Subtract, Upright, W, X, Y,
 };
 
 const PLACE: &Group<Field> = &[Column::tall(NINE, Nine), Column::two(79.0, X, Y), Column::two(79.0, W, H), Column::tall(24.0, Lock)];
@@ -63,7 +66,8 @@ const ALIGN: &Group<Field> = &[Column::two(82.0, Across, Upright)];
 const SHAPES: [&Group<Field>; 5] = [PLACE, TURN, FLIP, ALIGN, &[Column::two(24.0, Subtract, Intersect)]];
 const NAMED: [&Group<Field>; 5] = [PLACE, TURN, FLIP, ALIGN, &[Column::two(140.0, Name, Nothing)]];
 
-const GUIDE: [&Group<Field>; 4] = [PLACE, TURN, FLIP, &[Column::two(140.0, GuideName, Stays), Column::two(118.0, LockAngle, Distances)]];
+const GUIDE: [&Group<Field>; 4] =
+    [PLACE, TURN, FLIP, &[Column::two(140.0, GuideName, Stays), Column::two(118.0, LockAngle, Distances), Column::two(100.0, Nothing, LinkNodes)]];
 const NOTE: [&Group<Field>; 2] = [
     &[
         Column::two(78.0, Note(NoteKind::Text), Note(NoteKind::Arrow)),
@@ -311,6 +315,7 @@ impl Shown<'_> {
             Stays => self.stays(ui),
             LockAngle => self.guide_choice(ui, "lock", "Lock Angle", "angleLocked", |guide| guide.angle_locked),
             Distances => self.guide_choice(ui, "tool-measure", "Show Distances", "measurement", |guide| guide.show_measurement),
+            LinkNodes => self.link_nodes(ui),
             Note(kind) => self.note_kind(ui, kind),
             NoteWidth => self.note_width(ui),
             Nothing => {}
@@ -565,6 +570,18 @@ impl Shown<'_> {
         let now = on(guide);
         if choice(ui, icon, name, now) {
             self.set_guide(key, Value::from(!now));
+        }
+    }
+
+    fn link_nodes(&self, ui: &mut Ui) {
+        let (Kind::Guide(named), Some(layer), Some(font)) = (&self.kind, self.layer, self.cx.font()) else { return };
+        let Some(guide) = Chosen::from_value(&json!({ "guides": [named] })).ok().and_then(|chosen| chosen.guides.first().copied()) else { return };
+        let Some(glyph) = self.asked.get("glyph").and_then(Value::as_str).and_then(|name| font.glyph(name)) else { return };
+        let side = if self.asked.get("side").is_some() { LayerSide::Background } else { LayerSide::Foreground };
+        let Some(linked) = Linked::of(font, glyph, layer, side, To::Guide(guide)) else { return };
+        if choice_if(ui, "link", "Link Nodes", linked.is_linked(), linked.why) {
+            let (command, params) = linked.turn(glyph.name.as_str(), &layer.id, side, To::Guide(guide));
+            self.cx.run(command, params);
         }
     }
 

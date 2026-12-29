@@ -19,13 +19,14 @@ use glyphcraft_kit::engine::model::node_width::path_stroke;
 use glyphcraft_kit::engine::model::{Font, Layer, LayerSide, Shape};
 use glyphcraft_kit::letters::flatten;
 use glyphcraft_kit::list::{self, Node};
-use glyphcraft_kit::menu::{context_menu, menu_check, menu_drawing, menu_line, menu_row, submenu};
+use glyphcraft_kit::menu::{context_menu, menu_check, menu_drawing, menu_line, menu_row, menu_row_why, submenu};
 use glyphcraft_kit::{Cx, Fit, Front, Tool, Value, json, plain};
-use glyphcraft_tools::Selection;
+use glyphcraft_tools::{Selection, side_view};
 
 use crate::acting::{masters_left_out, users};
 use crate::code_place::show_languages;
 use crate::color_rows::color_rows;
+use crate::linked::{Linked, To};
 
 /// The most rows of corner components, brushes and the like.
 const PARTS: usize = 100;
@@ -63,6 +64,8 @@ pub struct Right {
     pub segment: Option<[usize; 2]>,
     /// The selected segments, each by the node that ends it: a brush goes on these alone.
     pub lines: Vec<[usize; 2]>,
+    /// The guide or the height that was clicked, which nodes can be linked to.
+    pub line: Option<To>,
     /// What the engine says about the rows: [`Right::ask`] fills it in.
     pub items: Value,
 }
@@ -153,10 +156,12 @@ pub struct Line {
     /// `None`: gray.
     pub act: Option<Act>,
     pub checked: Option<bool>,
+    /// Why it is gray.
+    pub why: Option<&'static str>,
 }
 
 pub fn line(label: impl Into<String>, act: Option<Act>) -> Option<Line> {
-    Some(Line { label: label.into(), act, checked: None })
+    Some(Line { label: label.into(), act, checked: None, why: None })
 }
 
 /// Without a line at the start or the end, and never two together.
@@ -267,7 +272,7 @@ fn everywhere(font: &Font, right: &Right, line: Line) -> Line {
         })
         .collect();
     let act = (!locked).then(|| Act::Run("command.batch", json!({ "label": label, "steps": steps })));
-    Line { label, act, checked: None }
+    Line { label, act, checked: None, why: None }
 }
 
 /// The rows of the menu about something in the open letter. `alt`: ⌥ is held.
@@ -355,6 +360,16 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
         // The engine offers it for one selected anchor of a glyph that is not locked.
         "edit-anchor-name" => line(row.label, right.item("anchor.editName").and_then(steps).map(|_| Act::Own("edit-anchor-name"))),
         "add-anchor" => line(row.label, (!is_locked(font, glyph)).then_some(Act::Own("add-anchor"))),
+        "link-nodes" => {
+            let to = right.line?;
+            let own = font.glyph(glyph)?;
+            let layer = side_view(own.layers.iter().find(|layer| layer.id == right.layer)?, right.side);
+            let linked = Linked::of(font, own, &layer, right.side, to)?;
+            let act =
+                linked.why.is_none().then(|| linked.turn(glyph, &right.layer, right.side, to)).map(|(command, params)| Act::Run(command, params));
+            let label = if linked.is_linked() { "Unlink Nodes" } else { row.label };
+            Some(Line { label: label.to_owned(), act, checked: None, why: linked.why })
+        }
         "guide-scope" => {
             // Only a global guide has one.
             right.item("guide.makeLocal").and_then(|_| line(row.label, Some(Act::Dialog("23.1.6"))))
@@ -438,7 +453,7 @@ pub fn whole(font: &Font, names: &[String], label: &str, slug: &str) -> Option<L
         "lock" => (Act::Run("glyph.toggleLocked", json!({ "glyphs": names, "locked": !glyph.info.locked })), Some(glyph.info.locked)),
         _ => (Act::Colors(names.to_vec()), None),
     };
-    Some(Line { label: label.to_owned(), act: Some(act), checked })
+    Some(Line { label: label.to_owned(), act: Some(act), checked, why: None })
 }
 
 /// The submenu of the font's corner components, brushes and so on. The one chosen goes onto every master, and a corner is turned to fit its
@@ -534,7 +549,7 @@ pub fn draw(ui: &mut Ui, cx: &Cx<'_>, right: &Right, lines: &[Option<Line>]) -> 
             act => {
                 let picked = match line.checked {
                     Some(on) => menu_check(ui, &line.label, Some(on)),
-                    None => menu_row(ui, &line.label, act.is_some()),
+                    None => menu_row_why(ui, &line.label, act.is_some(), line.why.unwrap_or_default()),
                 };
                 match act.as_ref().filter(|_| picked) {
                     Some(Act::Own(id)) => own = Some(*id),
