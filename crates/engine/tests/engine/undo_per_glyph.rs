@@ -334,3 +334,30 @@ fn undo_in_a_composite_takes_back_what_was_changed_in_its_component_from_there()
     assert!(s.execute("edit.undo", &json!({"glyph": "nacute"})).is_err());
     assert_eq!(anchors(&s).0, n + 2);
 }
+
+/// A step on two letters, taken back in the Glyphs view and brought back in one of them: that letter has it again, the other
+/// can still bring back its own part, and History shows what can be brought back in both places.
+#[test]
+fn a_step_on_two_letters_taken_back_for_all_comes_back_letter_by_letter() {
+    let mut s = session();
+    let (n, o) = (width(&s, "n"), width(&s, "o"));
+    run(&mut s, "spacing.setWidth", json!({"glyphs": ["n", "o"], "value": 700}));
+    set_width(&mut s, "n", 710.0);
+    run(&mut s, "edit.undo", json!({"steps": 2}));
+    assert_eq!((width(&s, "n"), width(&s, "o")), (n, o));
+    let listed = |s: &mut Session, p: Value| run(s, "edit.history", p)["redo"].as_array().unwrap().len();
+    assert_eq!(listed(&mut s, json!({"glyph": "n"})), 2);
+    assert_eq!(listed(&mut s, json!({"glyph": "o"})), 1);
+
+    run(&mut s, "edit.redo", json!({"glyph": "n"}));
+    assert_eq!((width(&s, "n"), width(&s, "o")), (700.0, o));
+    run(&mut s, "edit.redo", json!({"glyph": "n"}));
+    assert_eq!((width(&s, "n"), width(&s, "o")), (710.0, o));
+    // The Glyphs view still has the other letter's part.
+    assert_eq!(listed(&mut s, json!({})), 1);
+    run(&mut s, "edit.redo", json!({}));
+    assert_eq!((width(&s, "n"), width(&s, "o")), (710.0, 700.0));
+    assert!(s.execute("edit.redo", &json!({"glyph": "o"})).is_err());
+    run(&mut s, "edit.undo", json!({"steps": 2}));
+    assert_eq!((width(&s, "n"), width(&s, "o")), (n, o));
+}

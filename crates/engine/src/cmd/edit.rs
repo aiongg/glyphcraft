@@ -40,7 +40,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Redo",
             ["Edit"],
             Some("Cmd+Shift+Z"),
-            "{document?: id, steps?: 1..1000 = 1, glyph?: name, scope?: \"font\"} → {redone: label | [labels], revision, step?, entry?, filtersStay?: true (as for edit.undo)}. `document` is a document's id, not its position; without it the active document. `steps` redoes that many steps in one call, with one new revision; with fewer steps kept, nothing changes. `redone` is the label for one step, else the labels in the order they were redone. With `glyph` or `scope` the steps last taken back for it are done again; changes of other glyphs leave them, a new change of this one ends them.",
+            "{document?: id, steps?: 1..1000 = 1, glyph?: name, scope?: \"font\"} → {redone: label | [labels], revision, step?, entry?, filtersStay?: true (as for edit.undo)}. `document` is a document's id, not its position; without it the active document. `steps` redoes that many steps in one call, with one new revision; with fewer steps kept, nothing changes. `redone` is the label for one step, else the labels in the order they were redone. With `glyph` or `scope` the steps last taken back for it are done again; changes of other glyphs leave them, a new change of this one ends them. A step taken back for the whole font counts too: with `glyph`, a change of several glyphs comes back for that glyph alone, and the others stay to be done again.",
             can_redo,
             redo
         ),
@@ -350,15 +350,18 @@ fn history(s: &mut Session, p: &Value) -> Result<Value> {
         }
         older = &e.font;
     }
-    // With the redo list empty, Redo takes away the newest entry Undo made.
-    let again = (live.is_some() && doc.history.redo.is_empty()).then(|| edit_letter::newest_taking_back(doc)).flatten();
-    if let Some(e) = again.and_then(|i| undo.get(i)).filter(|_| limit > 0) {
-        redo.push(step_json(doc, e, &doc.font, &e.font));
+    // Past the redo list, Redo takes away the entries Undo made, one after the other.
+    let entries: Vec<&HistoryEntry> = undo.iter().chain(doc.history.redo.iter().rev()).collect();
+    let again = if live.is_some() { edit_letter::taking_back(doc) } else { Vec::new() };
+    for i in again.into_iter().rev().take(limit.saturating_sub(redo.len())) {
+        let Some(e) = entries.get(i) else { continue };
+        // An entry of the undo list keeps the font before it.
+        let without = entries.get(i + 1).filter(|_| i + 1 < undo.len()).map_or(&doc.font, |n| &n.font);
+        redo.push(step_json(doc, e, without, &e.font));
     }
+    let redo_count = if live.is_some() { redo.len() } else { doc.history.redo.len() };
     let listed = undo.iter().rev().filter(|e| e.takes_back.is_none());
     let saved = saved_at(doc, listed, doc.history.redo.iter().rev().filter(own_row));
-    let redo_count =
-        if live.is_some() { doc.history.redo.iter().filter(own_row).count().max(usize::from(again.is_some())) } else { doc.history.redo.len() };
     Ok(json!({
         "document": doc.id,
         "newest": edit_letter::newest_live(doc),
