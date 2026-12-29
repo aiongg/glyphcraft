@@ -326,3 +326,13 @@ fn fix_zones_widens_the_zones_a_coarse_grid_flags() {
     assert_eq!(rules(&mut s).len(), 2);
     assert!(s.execute("hint.ps.fixZones", &json!({"masters": ["nope"]})).is_err());
 }
+
+#[test]
+fn a_stem_hint_runs_from_the_lower_edge_whichever_node_is_given_first() {
+    let mut s = session();
+    run(&mut s, "hint.ps.addVerticalHint", json!({"nodes": [[0, 1], [0, 0]]}));
+    run(&mut s, "hint.ps.addHorizontalHint", json!({"nodes": [[0, 3], [0, 0]]}));
+    let list = hints(&s);
+    assert_eq!((list[0].origin, list[0].other), (node(0, 0), Some(node(0, 1))));
+    assert_eq!((list[1].origin, list[1].other), (node(0, 0), Some(node(0, 3))));
+}
