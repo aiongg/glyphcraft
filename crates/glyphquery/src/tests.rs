@@ -855,3 +855,22 @@ fn a_block_counts_what_it_shows() {
         assert_eq!(catalog.members(&catalog.resolve(&item.path).unwrap()).len(), item.count, "{:?}", item.path);
     }
 }
+
+#[test]
+fn search_finds_a_glyph_by_its_code_or_production_name_whatever_it_is_called() {
+    let mut font = Font::new("Codes");
+    font.add_glyph("verticallineabovecomb", vec![0x30D], 0.0).unwrap();
+    font.add_glyph("face", vec![0x1F600], 600.0).unwrap();
+    font.add_glyph("f_i", vec![], 600.0).unwrap();
+    let data = data();
+    let find = |query: &str| {
+        let made = [("f_i".to_owned(), "uni00660069".to_owned())].into();
+        let m = Matcher::new(&Search { query: query.into(), ..Search::default() }).unwrap().produced(made);
+        select(&font, &data, None, Selection { search: Some(m), ..Selection::default() })
+    };
+    for query in ["030d", "030D", "U+030D", "u+030d", "0x030d", "uni030D"] {
+        assert_eq!(find(query), vec!["verticallineabovecomb"], "{query}");
+    }
+    assert_eq!(find("u1F600"), vec!["face"]);
+    assert_eq!(find("uni00660069"), vec!["f_i"]);
+}

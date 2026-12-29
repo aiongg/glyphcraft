@@ -161,7 +161,7 @@ impl GlyphList {
         if !self.typed.trim().is_empty()
             && let Some(question) = question.as_object_mut()
         {
-            question.insert("search".to_owned(), json!({"query": self.typed.trim(), "fields": ["name"]}));
+            question.insert("search".to_owned(), json!({"query": self.typed.trim()}));
         }
         let answer = self.list.get(ui, cx, "fontView.queryGlyphs", &question);
         if answer.as_ref().is_some_and(Answer::compares_on) {

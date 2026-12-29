@@ -2,14 +2,14 @@
 //!
 //! A term matches a glyph by name, by code point written in hexadecimal, by the character itself,
 //! or by its note. Plain terms match names and notes by substring, ignoring letter case unless
-//! Match Case is on; a hexadecimal term of four to six digits (`00FE`, `U+00FE`) equals a code
-//! point; a one-character term equals a character and also finds that glyph's alternates, the
+//! Match Case is on; //! a hexadecimal term of four to six digits (`00FE`, `U+00FE`, `uni00FE`, `u1F600`) equals a code
+//! point, whatever the glyph is called; a whole production name finds its glyph; a one-character term equals a character and also finds that glyph's alternates, the
 //! glyphs named like it with a suffix (`a` finds `a.ss01`). A plain term holds several parts
 //! split at spaces, and a glyph must match every part. With Regex on, the whole term is one
 //! regular expression that must match a whole field: the name, the note, a code point's
 //! hexadecimal form or a character.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
@@ -49,6 +49,8 @@ pub struct Matcher {
     match_case: bool,
     /// Glyphs that match whatever their fields say.
     also: HashSet<String>,
+    /// The production name of the glyphs that are built under another name.
+    produced: HashMap<String, String>,
 }
 
 enum How {
@@ -82,9 +84,9 @@ fn contains_lower(field: &str, needle: &str) -> bool {
     field.as_bytes().windows(needle.len()).any(|part| part.eq_ignore_ascii_case(needle.as_bytes()))
 }
 
-/// `00FE`, `U+00FE`, `0x00fe`: four to six hexadecimal digits.
-fn hex_code_point(term: &str) -> Option<u32> {
-    let digits = ["U+", "u+", "0x", "0X"].iter().find_map(|p| term.strip_prefix(p)).unwrap_or(term);
+/// `00FE`, `U+00FE`, `0x00fe`, `uni00FE`, `u1F600`: four to six hexadecimal digits.
+pub fn hex_code_point(term: &str) -> Option<u32> {
+    let digits = ["U+", "u+", "0x", "0X", "uni", "u"].iter().find_map(|p| term.strip_prefix(p)).unwrap_or(term);
     if !(4..=6).contains(&digits.len()) || !digits.chars().all(|c| c.is_ascii_hexdigit()) {
         return None;
     }
@@ -125,12 +127,18 @@ impl Matcher {
             note: has(SearchField::Note),
             match_case: search.match_case,
             also: HashSet::new(),
+            produced: HashMap::new(),
         })
     }
 
     /// Lets the glyphs with these names through too, such as those a description in plain words fits.
     pub fn or(self, also: HashSet<String>) -> Matcher {
         Matcher { also, ..self }
+    }
+
+    /// Also finds a glyph by the whole of its production name, given by glyph name, where the name is searched.
+    pub fn produced(self, produced: HashMap<String, String>) -> Matcher {
+        Matcher { produced, ..self }
     }
 
     /// Whether the matcher lets every glyph through.
@@ -159,7 +167,7 @@ impl Matcher {
             How::Everything => true,
             How::Text(parts) => parts.iter().all(|part| self.part_matches(part, glyph, note, font)),
             How::Regex(p) => {
-                (self.name && p.is_match(&glyph.name))
+                (self.name && (p.is_match(&glyph.name) || self.produced.get(glyph.name.as_str()).is_some_and(|made| p.is_match(made))))
                     || (self.note && !note.is_empty() && p.is_match(note))
                     || (self.unicode
                         && glyph.unicodes.iter().any(|&cp| {
@@ -171,7 +179,11 @@ impl Matcher {
 
     fn part_matches(&self, part: &Part, glyph: &Glyph, note: &str, font: Option<&Font>) -> bool {
         let contains = |field: &str| if self.match_case { field.contains(part.needle.as_str()) } else { contains_lower(field, &part.needle) };
-        (self.name && contains(&glyph.name))
+        let made = || {
+            let made = self.produced.get(glyph.name.as_str());
+            made.is_some_and(|made| if self.match_case { *made == part.needle } else { made.to_lowercase() == part.needle })
+        };
+        (self.name && (contains(&glyph.name) || made()))
             || (self.note && !note.is_empty() && contains(note))
             || (self.unicode
                 && (glyph.unicodes.iter().any(|cp| Some(*cp) == part.code_point || Some(*cp) == part.character)

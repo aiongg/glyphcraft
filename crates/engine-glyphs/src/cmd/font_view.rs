@@ -246,7 +246,10 @@ fn opt_search(s: &mut Session, p: &Params) -> Result<Option<Matcher>> {
         Some(Value::String(query)) => Search { query: query.clone(), ..Search::default() },
         Some(v) => serde_json::from_value::<Search>(v.clone()).map_err(|e| p.bad(format!("`search`: {e}")))?,
     };
-    let matcher = Matcher::new(&search).map_err(|e| bad(p, "search", e))?;
+    let mut matcher = Matcher::new(&search).map_err(|e| bad(p, "search", e))?;
+    if !matcher.is_everything() && (search.fields.is_empty() || search.fields.contains(&gq::SearchField::Name)) {
+        matcher = matcher.produced(production_names(s)?);
+    }
     if search.regex || search.match_case || !search.fields.is_empty() {
         return Ok(Some(matcher));
     }
@@ -256,6 +259,14 @@ fn opt_search(s: &mut Session, p: &Params) -> Result<Option<Matcher>> {
     }
     let data = s.glyph_data()?;
     Ok(Some(matcher.or(super::glyph_find::in_font(s.font()?, &data, &search.query))))
+}
+
+/// The production name of every glyph that is built under a name other than its own.
+fn production_names(s: &mut Session) -> Result<HashMap<String, String>> {
+    let font = s.font()?.clone();
+    let props = Props::of(s, &font)?;
+    let made = |glyph: &glyphcraft_model::Glyph| props.get(glyph).production_name.value.clone().filter(|made| *made != glyph.name.as_str());
+    Ok(font.glyphs.iter().filter_map(|glyph| Some((glyph.name.to_string(), made(glyph)?))).collect())
 }
 
 fn filter_name(p: &Params) -> Result<String> {

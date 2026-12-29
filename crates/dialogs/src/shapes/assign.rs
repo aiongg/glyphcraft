@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use egui::{Pos2, Rect, ScrollArea, Sense, Shape, Stroke, pos2, vec2};
+use glyphcraft_glyphquery::hex_code_point;
 use glyphcraft_kit::controls::search;
 use glyphcraft_kit::letters::{BezPath, fill, flatten};
 use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, RowDef, RowState, Ui, Value, gap, json, plain, size};
@@ -85,8 +86,9 @@ impl Source {
     /// Whether `typed` is the character of the glyph at `at`.
     fn is_sign(&self, at: usize, typed: &str) -> bool {
         let code = self.unicodes.get(at).copied().flatten().and_then(char::from_u32);
-        let mut typed = typed.chars();
-        code.is_some() && typed.next() == code && typed.next().is_none()
+        let mut chars = typed.chars();
+        let sign = chars.next() == code && chars.next().is_none();
+        code.is_some_and(|code| sign || hex_code_point(typed) == Some(u32::from(code)))
     }
 }
 
@@ -130,7 +132,7 @@ impl Choose {
         });
     }
 
-    /// The places of the glyphs whose names contain what was typed: the same name first, then those that begin with it.
+    /// The places of the glyphs whose names contain what was typed: the same name or code point first, then those that begin with it.
     fn found(&self) -> Vec<usize> {
         let typed = self.typed.to_lowercase();
         let source = self.source.borrow();
