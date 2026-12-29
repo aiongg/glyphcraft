@@ -11,7 +11,8 @@
 //! The letters of an italic are taken upright first and slanted again afterwards ([`Scaling::slant`]), so that their strokes
 //! are measured along the slant and keep its angle.
 //!
-//! Where the result crosses itself and the drawing did not, both try again with thinner strokes, down to plain scaling.
+//! Where the result crosses itself and the drawing did not, both try again with thinner strokes, down to plain scaling;
+//! [`keep`] also where an edge comes out bent ([`bent`]).
 
 use std::collections::{BTreeSet, VecDeque};
 
@@ -92,6 +93,16 @@ const TOUCH: f64 = 0.5;
 const JOINS_DRAWN: f64 = 0.015;
 const JOINS_SCALED: f64 = 0.01;
 
+/// The most an edge may turn, sideways in parts of its length, and how far its end moves by that at least, in parts of
+/// the em, to show: any edge, and one that is upright or level.
+const EDGE_TURNS: (f64, f64) = (0.12, 0.009);
+const SQUARE_TURNS: (f64, f64) = (0.03, 0.004);
+/// The most a handle may turn.
+const HANDLE_TURNS: f64 = 0.25;
+
+/// How far two handles may be from one line, sideways in parts of their length, for a node that counts as smooth.
+const SMOOTH: f64 = 0.035;
+
 /// Weights of the equations.
 const RIB: f64 = 6.0;
 const TURN: f64 = 12.0;
@@ -111,6 +122,12 @@ const HEIGHT: f64 = 1.0;
 const ROOM: f64 = 0.55;
 /// Most pieces from the edge of a serif to the stroke: a tip, a flank and a bracket, with rounded corners.
 const FOOT_PIECES: usize = 5;
+/// How far a height of the font may be from the letter's own top or bottom, in parts of the em, for what stands on it to stay.
+const EDGES: f64 = 0.05;
+/// The end of a stroke in the ink of another path.
+const INSIDE: f64 = 8.0;
+/// The thickest stroke, in parts of the em, that another one ends in.
+const BURIED: f64 = 0.30;
 /// Most passes of the solver.
 const PASSES: usize = 9;
 
@@ -611,23 +628,19 @@ fn measure(d: &Drawing, flat: &[&Piece], em: f64) -> (f64, Reach) {
 
 /// One side of a foot, from the end of its level edge at the height `level` to the stroke: the nodes, and how far it reaches
 /// and how thick it is. It begins with a low tip, or as a wedge without one, and goes `inward` by a few pieces, straight
-/// or curved, until one goes up more than sideways. `at` is the first piece, and the step to the next.
-fn foot(d: &Drawing, list: &[Piece], at: (usize, usize), (level, inward): (f64, f64), em: f64) -> Option<(BTreeSet<usize>, (f64, f64))> {
+/// or curved, until one goes up more than sideways. `up` is 1 for an edge under its ink, -1 for one over it. `at` is the
+/// first piece, and the step to the next.
+fn foot(d: &Drawing, list: &[Piece], at: (usize, usize), (level, inward, up): (f64, f64, f64), em: f64) -> Option<(BTreeSet<usize>, (f64, f64))> {
     let (first, way) = at;
     let ends = |p: &Piece| (p.end(&d.points, way != 1), p.end(&d.points, way == 1));
     let mut nodes = BTreeSet::new();
     let mut start = None;
     let (mut reach, mut rise, mut tip) = (0.0, 0.0, 0.0);
-    // Up from the edge at the baseline, down from one at the top.
-    let mut up = 0.0;
     for step in 0..=FOOT_PIECES {
         let piece = list.get((first + step * way) % list.len())?;
         let (from, to) = ends(piece);
         let start = *start.get_or_insert(from);
         let (side, height) = ((to.x - from.x) * inward, to.y - from.y);
-        if up == 0.0 {
-            up = height.signum();
-        }
         let steep = height.abs() > side.abs();
         if steep && reach > em * 0.012 {
             let thick = if tip > em * 0.008 { tip } else { rise };
@@ -665,9 +678,11 @@ fn serifs(d: &Drawing, heights: &[f64], em: f64, sizes: &mut Vec<(f64, f64)>) ->
                 continue;
             }
             let mut set: BTreeSet<usize> = BTreeSet::new();
+            // The ink lies left of the edge, or right.
+            let up = (b.x - a.x).signum() * d.side;
             // Backwards from the edge's start, and forwards from its end.
             for (first, way, inward) in [(i + n - 1, n - 1, b.x - a.x), (i + 1, 1, a.x - b.x)] {
-                if let Some((nodes, size)) = foot(d, list, (first, way), (a.y, inward.signum()), em) {
+                if let Some((nodes, size)) = foot(d, list, (first, way), (a.y, inward.signum(), up), em) {
                     set.extend(nodes);
                     sizes.push(size);
                 }
@@ -837,8 +852,75 @@ impl Shape {
     }
 }
 
+/// The ends of strokes that lie in the ink of another path, or of their own where it runs over itself, stay between its edges, as far along as they were: a bar neither
+/// comes out of its stem on the far side nor off it.
+fn buried(d: &Drawing, em: f64) -> Vec<Row> {
+    let mut work = 0usize;
+    let own: Vec<BTreeSet<usize>> = d.contours.iter().map(|list| list.iter().flat_map(Piece::nodes).filter(|i| d.on.contains(i)).collect()).collect();
+    let mut rows = Vec::new();
+    let all: Vec<(Vec<Fine>, &Vec<Piece>)> = d
+        .contours
+        .iter()
+        .map(|list| {
+            let cut = |(k, piece): (usize, &Piece)| {
+                let steps = if piece.c.len() == 2 { 1 } else { FLAT };
+                let place = |i: usize| value(&d.points, &piece.point(i as f64 / steps as f64));
+                let (t, piece) = (|i: usize| i as f64 / steps as f64, k);
+                (0..steps).map(|i| Fine { piece, t0: t(i), t1: t(i + 1), a: place(i), b: place(i + 1) }).collect::<Vec<_>>()
+            };
+            (list.iter().enumerate().flat_map(cut).collect(), list)
+        })
+        .collect();
+    let pairs = d.fused.iter().flat_map(|&(a, b)| [(a, b), (b, a)]).chain((0..d.contours.len()).map(|i| (i, i)));
+    for (inner, outer) in pairs {
+        let (Some(nodes), Some((fine, list))) = (own.get(inner), all.get(outer)) else { continue };
+        work = work.saturating_add(nodes.len().saturating_mul(fine.len()));
+        if work > CROSSING_WORK {
+            return rows;
+        }
+        for &i in nodes {
+            let p = at(&d.points, i);
+            let around = [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)];
+            if !around.into_iter().all(|(x, y)| inked(fine, p + Vec2::new(x, y))) {
+                continue;
+            }
+            // The lines that meet in the node are no walls of it.
+            let own = |f: &Fine| inner == outer && list.get(f.piece).is_some_and(|piece| piece.nodes().any(|j| j == i));
+            for (k, dir) in [(0, Vec2::new(1.0, 0.0)), (1, Vec2::new(0.0, 1.0))] {
+                let wall = |dir: Vec2| {
+                    let hits =
+                        fine.iter().filter(|f| !own(f)).filter_map(|f| hit(p, dir, f.a, f.b).filter(|(l, _)| *l >= 0.0).map(|(l, on)| (l, on, f)));
+                    let (far, on, f) = hits.min_by(|a, b| a.0.total_cmp(&b.0))?;
+                    Some((far, list.get(f.piece)?.point(f.t0 + on * (f.t1 - f.t0))))
+                };
+                let Some(((before, low), (after, high))) = wall(-dir).zip(wall(dir)) else { continue };
+                // Across the stroke it ends in, not along it.
+                if before + after > BURIED * em || before + after < 1.0 {
+                    continue;
+                }
+                let part = before / (before + after);
+                let mut terms = vec![(2 * i + k, 1.0)];
+                terms.extend(low.iter().map(|&(j, w)| (2 * j + k, -w * (1.0 - part))));
+                terms.extend(high.iter().map(|&(j, w)| (2 * j + k, -w * part)));
+                rows.push(row(terms, 0.0, INSIDE));
+            }
+        }
+    }
+    rows
+}
+
 /// The places of the nodes of `d` scaled by `s`, with `shares` of the strokes kept.
-fn settle(d: &Drawing, flat: &[&Piece], found: &Facing, feet: &[BTreeSet<usize>], s: Vec2, short: f64, shares: Shares) -> Result<Vec<Point>, Error> {
+#[allow(clippy::too_many_arguments)]
+fn settle(
+    d: &Drawing,
+    flat: &[&Piece],
+    found: &Facing,
+    feet: &[BTreeSet<usize>],
+    s: Vec2,
+    short: f64,
+    shares: Shares,
+    (heights, em): (&[f64], f64),
+) -> Result<Vec<Point>, Error> {
     let plain: Vec<Point> = d.points.iter().map(|p| Point::new(p.x * s.x, p.y * s.y)).collect();
     let serif = |piece: &Piece| feet.iter().any(|f| piece.nodes().all(|i| f.contains(&i)));
     let is_serif = |k: usize| flat.get(k).is_some_and(|p| serif(p));
@@ -935,6 +1017,14 @@ fn settle(d: &Drawing, flat: &[&Piece], found: &Facing, feet: &[BTreeSet<usize>]
             }
         }
     }
+    // What stands on a height of the font at the letter's top or bottom stays on it, also where a horn or a curve goes beyond.
+    let (bottom, top) = bounds[1];
+    for z in edge_heights(heights, (bottom, top), em) {
+        for &i in d.on.iter().filter(|&&i| (at(&d.points, i).y - z).abs() < 0.5) {
+            rows.push(row(vec![(2 * i + 1, 1.0)], at(&plain, i).y, EDGE));
+        }
+    }
+    rows.extend(buried(d, em));
     let whites: Vec<Row> = found.whites.iter().map(|w| row(across(&w.from, &w.to, w.dir), ROOM * w.length, WHITE)).collect();
     let shape = Shape::new(d.points.len(), rows.iter().chain(&whites).map(|r| r.terms.as_slice()))?;
     let mut held = BTreeSet::new();
@@ -982,6 +1072,130 @@ fn settle(d: &Drawing, flat: &[&Piece], found: &Facing, feet: &[BTreeSet<usize>]
         }
     }
     Ok(x)
+}
+
+/// Those of `heights` that lie at the letter's own bottom or top.
+fn edge_heights(heights: &[f64], (bottom, top): (f64, f64), em: f64) -> Vec<f64> {
+    heights.iter().copied().filter(|z| (z - top).abs() < EDGES * em || (z - bottom).abs() < EDGES * em).collect()
+}
+
+/// Makes the edges that were level or upright exactly so again: their nodes take one height or place, that of `plain` where
+/// one of them is `held` there, with their handles.
+fn square(d: &Drawing, held: impl Fn(usize, usize) -> bool, plain: &[Point], x: &mut [Point]) {
+    let axis = |p: Point, k: usize| if k == 0 { p.x } else { p.y };
+    for k in [0, 1] {
+        // The nodes of edges that go on from one another in one line.
+        let mut lines: Vec<Vec<usize>> = Vec::new();
+        for list in &d.contours {
+            let first = lines.len();
+            for piece in list {
+                let [a, b] = piece.c.as_slice() else { continue };
+                if (axis(at(&d.points, a.a), k) - axis(at(&d.points, b.a), k)).abs() >= 0.5 {
+                    continue;
+                }
+                match lines.get_mut(first..).and_then(|l| l.last_mut()).filter(|line| line.last() == Some(&a.a)) {
+                    Some(line) => line.push(b.a),
+                    None => lines.push(vec![a.a, b.a]),
+                }
+            }
+            // The last edge may go on into the first.
+            if lines.len() > first + 1
+                && let Some(start) = lines.get(first).and_then(|line| line.first()).copied()
+                && lines.last().and_then(|line| line.last()) == Some(&start)
+                && let Some(end) = lines.pop()
+                && let Some(line) = lines.get_mut(first)
+            {
+                line.extend(end);
+            }
+        }
+        let mut moves: Vec<(usize, f64)> = Vec::new();
+        for line in &lines {
+            let fixed = line.iter().find(|&&i| held(i, k)).map(|&i| axis(at(plain, i), k));
+            let to = fixed.unwrap_or_else(|| line.iter().map(|&i| axis(at(x, i), k)).sum::<f64>() / line.len().max(1) as f64);
+            moves.extend(line.iter().map(|&i| (i, to - axis(at(x, i), k))));
+        }
+        moves.sort_by_key(|m| m.0);
+        moves.dedup_by_key(|m| m.0);
+        let by = |i: usize| moves.binary_search_by_key(&i, |m| m.0).ok().and_then(|at| moves.get(at)).map_or(0.0, |m| m.1);
+        let mut shifts = moves.clone();
+        for piece in d.contours.iter().flatten() {
+            if let [a, b, c, e] = piece.c.as_slice() {
+                shifts.extend([(b.a, by(a.a)), (c.a, by(e.a))]);
+            }
+        }
+        for (i, by) in shifts {
+            if let Some(p) = x.get_mut(i) {
+                *(if k == 0 { &mut p.x } else { &mut p.y }) += by;
+            }
+        }
+    }
+}
+
+/// Lays the two handles of each smooth node in one line again, or its one handle in the line it goes on from. Their lengths
+/// stay.
+fn smooth(d: &Drawing, x: &mut [Point]) {
+    // The leg of a piece that begins in its first or last node: the node, the other end, and whether that is a handle.
+    let leg = |piece: &Piece, last: bool| {
+        let n = piece.c.len();
+        let (node, end) = if last { (piece.c.last()?, piece.c.get(n.checked_sub(2)?)?) } else { (piece.c.first()?, piece.c.get(1)?) };
+        // The handle of a quadratic piece belongs to both its nodes.
+        (n != 3).then_some((node.a, end.a, n == 4))
+    };
+    for list in &d.contours {
+        for (before, after) in list.iter().zip(list.iter().cycle().skip(1)) {
+            let Some(((node, a, a_moves), (_, b, b_moves))) = leg(before, true).zip(leg(after, false)) else { continue };
+            let (drawn_in, drawn_out) = (at(&d.points, node) - at(&d.points, a), at(&d.points, b) - at(&d.points, node));
+            let (long_in, long_out) = (drawn_in.hypot(), drawn_out.hypot());
+            if !(a_moves || b_moves) || long_in < 0.5 || long_out < 0.5 || drawn_in.dot(drawn_out) <= 0.0 {
+                continue;
+            }
+            if drawn_in.cross(drawn_out).abs() > SMOOTH * long_in * long_out {
+                continue;
+            }
+            let p = at(x, node);
+            let (now_in, now_out) = (p - at(x, a), at(x, b) - p);
+            let way = match (a_moves, b_moves) {
+                // A level or upright one stays so.
+                (true, true) if drawn_in.y.abs().max(drawn_out.y.abs()) < 0.5 => Vec2::new(drawn_in.x.signum(), 0.0),
+                (true, true) if drawn_in.x.abs().max(drawn_out.x.abs()) < 0.5 => Vec2::new(0.0, drawn_in.y.signum()),
+                (true, true) => now_in + now_out,
+                (true, false) => now_out,
+                _ => now_in,
+            };
+            if way.hypot() < 1e-6 || way.dot(now_in) <= 0.0 || way.dot(now_out) <= 0.0 {
+                continue;
+            }
+            let way = way / way.hypot();
+            for (moves, i, to) in [(a_moves, a, p - way * now_in.hypot()), (b_moves, b, p + way * now_out.hypot())] {
+                if moves && let Some(place) = x.get_mut(i) {
+                    *place = to;
+                }
+            }
+        }
+    }
+}
+
+/// Whether a side of a control polygon turns or runs backwards in `after`, against `d` scaled by `s`: a bump or a kink.
+/// Serifs are drawn anew to their own size and don't count.
+fn bent(d: &Drawing, flat: &[&Piece], feet: &[BTreeSet<usize>], s: Vec2, em: f64, after: &[Point]) -> bool {
+    let place = |points: &[Point], c: &Ctrl| at(points, c.a).lerp(at(points, c.b), c.w);
+    let on: BTreeSet<usize> = d.on.iter().copied().collect();
+    let turned = |a: &Ctrl, b: &Ctrl| {
+        let drawn = place(&d.points, b) - place(&d.points, a);
+        let plain = Vec2::new(drawn.x * s.x, drawn.y * s.y);
+        let now = place(after, b) - place(after, a);
+        let length = plain.hypot();
+        if length < 1e-6 {
+            return false;
+        }
+        let (along, side) = (plain.dot(now) / length, plain.cross(now).abs() / length);
+        let square = drawn.x.abs().min(drawn.y.abs()) < 0.5;
+        let handle = [a, b].iter().any(|c| c.w > 0.0 || !on.contains(&c.a));
+        let (most, seen) = if square { SQUARE_TURNS } else { (if handle { HANDLE_TURNS } else { EDGE_TURNS.0 }, EDGE_TURNS.1) };
+        (side > seen * em && side > most * along) || along < -seen * em
+    };
+    let serif = |piece: &Piece| feet.iter().any(|f| piece.nodes().all(|i| f.contains(&i)));
+    flat.iter().filter(|piece| !serif(piece)).any(|piece| piece.c.windows(2).any(|pair| matches!(pair, [a, b] if turned(a, b))))
 }
 
 // ── What is offered ─────────────────────────────────────────────────────────────────────────────
@@ -1073,37 +1287,39 @@ fn joins(drawn: &Drawing, scaled: &Drawing, em: f64) -> BTreeSet<(usize, usize)>
     out
 }
 
-/// The first of the tries `make(part)`, from all of the asked thickness down, that does not cross itself where the
-/// plainly scaled drawing does not; else the plain one.
+/// The first of the tries `make(part)`, from all of the asked thickness down, that comes out and does not cross itself
+/// where the plainly scaled drawing does not; else the plain one.
 fn untangled(
     plain: Vec<Contour>,
     drawn: &Drawing,
     em: f64,
     plain_share: Vec2,
     asked: Vec2,
-    mut make: impl FnMut(Vec2) -> Result<Vec<Contour>, Error>,
+    mut make: impl FnMut(Vec2) -> Result<Option<Vec<Contour>>, Error>,
 ) -> Result<Kept, Error> {
     let had = crossings(&plain)?;
     // Paths that are one ink, or all but, may run across each other.
     let joins = joins(drawn, &drawing(&plain)?, em);
     let mut part = 1.0;
-    let mut last = None;
+    let mut tried: Vec<Vec2> = Vec::new();
     while part > 0.0 {
-        // Thinner than asked, never thinner than plain scaling.
-        let less = |asked: f64, plain: f64| if asked > plain { (asked * part).max(plain) } else { asked };
-        let now = Vec2::new(less(asked.x, plain_share.x), less(asked.y, plain_share.y));
-        if last == Some(now) {
-            break;
-        }
-        last = Some(now);
-        let after = make(now)?;
-        let new = match (&had, crossings(&after)?) {
-            (Some(had), Some(has)) => has.iter().any(|pair| !had.contains(pair) && !joins.contains(pair)),
-            // Too much to compare: the drawing is taken as it comes out.
-            _ => false,
-        };
-        if !new {
-            return Ok(kept(&after, part));
+        // Thinner than asked, never thinner than plain scaling: the level strokes alone, the upright ones alone, then both.
+        let less = |asked: f64, plain: f64, part: f64| if asked > plain { (asked * part).max(plain) } else { asked };
+        for (upright, level) in [(1.0, part), (part, 1.0), (part, part)] {
+            let now = Vec2::new(less(asked.x, plain_share.x, upright), less(asked.y, plain_share.y, level));
+            if tried.contains(&now) {
+                continue;
+            }
+            tried.push(now);
+            let Some(after) = make(now)? else { continue };
+            let new = match (&had, crossings(&after)?) {
+                (Some(had), Some(has)) => has.iter().any(|pair| !had.contains(pair) && !joins.contains(pair)),
+                // Too much to compare: the drawing is taken as it comes out.
+                _ => false,
+            };
+            if !new {
+                return Ok(kept(&after, part));
+            }
         }
         part -= STEP;
     }
@@ -1170,9 +1386,26 @@ pub fn keep(contours: &[Contour], scaling: &Scaling) -> Result<Kept, Error> {
     }
     let feet = serifs(&d, &scaling.heights, scaling.em, &mut Vec::new());
     let shares = scaling.shares;
+    let (bottom, top) = d.on.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |b, &i| (b.0.min(at(&d.points, i).y), b.1.max(at(&d.points, i).y)));
+    let (left, right) = d.on.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |b, &i| (b.0.min(at(&d.points, i).x), b.1.max(at(&d.points, i).x)));
+    let near = |a: f64, b: f64| (a - b).abs() < 0.5;
+    let held = |i: usize, k: usize| {
+        let p = at(&d.points, i);
+        if k == 0 {
+            return near(p.x, left) || near(p.x, right);
+        }
+        let heights = edge_heights(&scaling.heights, (bottom, top), scaling.em);
+        near(p.y, 0.0) || near(p.y, bottom) || near(p.y, top) || heights.into_iter().any(|z| near(p.y, z))
+    };
     untangled(plain, &d, scaling.em, s, Vec2::new(shares.upright, shares.level), |now| {
         let shares = Shares { upright: now.x, level: now.y, ..shares };
-        Ok(placed(contours, &settle(&d, &flat, &found, &feet, s, short, shares)?))
+        let mut points = settle(&d, &flat, &found, &feet, s, short, shares, (&scaling.heights, scaling.em))?;
+        if bent(&d, &flat, &feet, s, scaling.em, &points) {
+            return Ok(None);
+        }
+        square(&d, held, &plain_points, &mut points);
+        smooth(&d, &mut points);
+        Ok(Some(placed(contours, &points)))
     })
 }
 
@@ -1299,7 +1532,7 @@ pub fn blend(contours: &[Contour], second: &Second, scaling: &Scaling) -> Result
             .zip(&o.points)
             .map(|(p, q)| Point::new(start(l0) + sx * (p.x + tx * (q.x - p.x) - left), sy * (p.y + ty * (q.y - p.y))))
             .collect();
-        Ok(placed(contours, &points))
+        Ok(Some(placed(contours, &points)))
     })
 }
 
@@ -1509,6 +1742,25 @@ mod tests {
         assert_eq!(sizes(wedge), [(60.0, 40.0), (60.0, 40.0)]);
         // Rounded corners of a stem are no feet.
         assert!(sizes("M120 0 L160 0 C171 0 180 9 180 20 L180 600 L100 600 L100 20 C100 9 109 0 120 0 Z").is_empty());
+    }
+
+    #[test]
+    fn a_very_heavy_letter_stays_square_and_its_bars_stay_in_the_stem() {
+        // An E of four paths whose strokes leave little white, its bars begun deep in the stem.
+        let e = drawn(
+            "M0 0 L330 0 L330 700 L0 700 Z M200 510 L600 510 L600 700 L200 700 Z \
+             M200 280 L560 280 L560 430 L200 430 Z M200 0 L600 0 L600 190 L200 190 Z",
+        );
+        let kept = keep(&e, &scaling(0.7, 0.7)).unwrap();
+        for (path, points) in e.iter().zip(&kept.points) {
+            for (i, j) in [(0, 1), (1, 2), (2, 3), (3, 0)] {
+                let (was, now) = (path.nodes[j].point - path.nodes[i].point, points[j] - points[i]);
+                assert!((was.x == 0.0 && now.x.abs() < 0.01) || (was.y == 0.0 && now.y.abs() < 0.01), "{now:?}");
+                assert!(was.dot(now) > 0.0, "an edge runs backwards: {now:?}");
+            }
+        }
+        let (left, right) = (kept.points[0][0].x, kept.points[0][1].x);
+        assert!(kept.points[1..].iter().all(|bar| left < bar[0].x && bar[0].x < right && bar[1].x > right));
     }
 
     #[test]

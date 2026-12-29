@@ -810,7 +810,12 @@ fn left_out(reply: &Value) -> Option<String> {
     }
     let (one, count) = first("thinned")?;
     let share = one.get("share").and_then(Value::as_f64).unwrap_or(0.0);
-    Some(format!("Strokes thinner than asked, or the outline would cross itself: {} got {} %{}", name(one), trimmed(share * 100.0, 0), more(count)))
+    Some(format!(
+        "Strokes thinner than asked, or the outline would bend or cross itself: {} got {} %{}",
+        name(one),
+        trimmed(share * 100.0, 0),
+        more(count)
+    ))
 }
 
 /// Why none of the drawings can be blended with the master `other`.
