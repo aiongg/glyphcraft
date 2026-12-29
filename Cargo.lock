@@ -4522,9 +4522,11 @@ dependencies = [
  "glyphcraft-io-pdf",
  "glyphcraft-kit",
  "glyphcraft-model",
+ "glyphcraft-pathops",
  "glyphcraft-textlayout",
  "glyphcraft-widgets",
  "kurbo",
+ "log",
  "serde_json",
  "sys-locale",
 ]
