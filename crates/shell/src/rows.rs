@@ -300,9 +300,13 @@ pub(crate) fn close_front(app: &mut App) {
     }
 }
 
-/// A new tab is empty and starts with the text cursor.
+/// A new tab is empty, starts with the text cursor and is in the master in hand.
 fn new_tab(app: &mut App) {
+    let master = app.read(|cx| cx.master().map(str::to_owned));
     if let Some(id) = app.desk().add(Vec::new()) {
+        if let Some(line) = app.desk().tab_mut(id).and_then(|tab| tab.line_mut(0)) {
+            line.master = master;
+        }
         app.window.stand.front = Front::Tab(id);
         app.window.stand.tool = glyphcraft_kit::Tool::Text;
     }
