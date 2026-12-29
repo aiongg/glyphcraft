@@ -69,6 +69,8 @@ pub struct Dialog {
     pub title: String,
     /// It has no title bar and hangs in the window it is about.
     pub question: bool,
+    /// The other windows of the app can be used while it is open.
+    pub aside: bool,
     pub room: Room,
     pub buttons: Vec<Button>,
 }
@@ -76,7 +78,7 @@ pub struct Dialog {
 impl Dialog {
     /// A dialog `width` wide and as high as its content.
     pub fn new(key: &'static str, title: impl Into<String>, width: f32, buttons: Vec<Button>) -> Dialog {
-        Dialog { key, title: title.into(), question: false, room: Room::Wide(width), buttons }
+        Dialog { key, title: title.into(), question: false, aside: false, room: Room::Wide(width), buttons }
     }
 
     /// A question `width` wide and as high as its content.
