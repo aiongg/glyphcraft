@@ -200,6 +200,33 @@ impl App {
     }
 }
 
+/// The most messages that wait to be closed.
+const MOST_NOTICES: usize = 8;
+
+impl App {
+    /// Says what failed, until the person closes it.
+    pub(crate) fn notice(&mut self, window: u64, words: String) {
+        if self.notices.len() < MOST_NOTICES && !self.notices.iter().any(|(_, said)| *said == words) {
+            self.notices.push((window, words));
+        }
+        self.ctx.request_repaint();
+    }
+}
+
+/// Shows the first message that waits to be closed, in the window it was about.
+pub fn show_notice(ui: &mut Ui, app: &mut App) {
+    let Some((window, words)) = app.notices.first().cloned() else { return };
+    if window != app.window.id && app.windows.order.contains(&window) {
+        return;
+    }
+    let close = Button::new("OK", Role::Action);
+    let asked = Dialog::question("notice", words, WIDTH, vec![close]);
+    if !matches!(dialog(ui, &asked, |_| {}), Given::Nothing) {
+        app.notices.remove(0);
+        app.ctx.request_repaint();
+    }
+}
+
 /// Shows the first question, in the window that asked; in the one in hand when that is gone.
 pub fn show(ui: &mut Ui, app: &mut App) {
     let Some(window) = app.asking.first().map(|asking| asking.whose.window) else { return };

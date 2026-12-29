@@ -141,7 +141,7 @@ impl App {
                 if self.saves.stay() {
                     self.bring(window);
                 }
-                self.say(window, e);
+                self.notice(window, e);
             }
             return;
         };

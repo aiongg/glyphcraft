@@ -6,7 +6,7 @@ use craft::dialogs::service::{FilePanels, FileService};
 use craft::host::{Files as _, PickId, PickRequest, Picked, Wake};
 use glyphcraft_kit::cx::{FilesAsk, PickAsk};
 use glyphcraft_kit::engine::io::SaveFormat;
-use glyphcraft_kit::{FilePick, json};
+use glyphcraft_kit::{FilePick, Value, json};
 
 use crate::app::App;
 
@@ -43,13 +43,15 @@ pub struct Files {
     pub panels: FilePanels,
     /// The file window that is open.
     asked: Option<(PickId, Whose, For)>,
+    /// The kinds of file Save As offered, in the order of its menu.
+    offered: Vec<SaveFormat>,
 }
 
 impl Files {
     pub fn new(ctx: &egui::Context) -> Files {
         let ctx = ctx.clone();
         let (service, panels) = FileService::new(Wake::new(move || ctx.request_repaint()));
-        Files { service, panels, asked: None }
+        Files { service, panels, asked: None, offered: Vec::new() }
     }
 
     /// Answers the next file window without showing it (the control channel).
@@ -71,6 +73,24 @@ impl Files {
             self.asked = Some((self.service.pick(request), whose, what));
         }
     }
+}
+
+/// What Save As does with the place the system's dialog gave. The format chosen there decides, and the name ends in it.
+/// The dialog has asked about a file that is there already, so that one is replaced; not one whose name was changed here.
+fn saved(path: PathBuf, chosen: Option<SaveFormat>) -> Value {
+    let Some(format) = chosen else { return json!({ "path": path, "force": "path" }) };
+    if SaveFormat::of_path(&path) == Some(format) {
+        return json!({ "path": path, "format": format.name(), "force": "path" });
+    }
+    let named = if SaveFormat::of_path(&path).is_some() {
+        path.with_extension(format.name())
+    } else {
+        let mut name = path.into_os_string();
+        name.push(".");
+        name.push(format.name());
+        PathBuf::from(name)
+    };
+    json!({ "path": named, "format": format.name() })
 }
 
 /// The file window with the title, the kinds of file and the name a part gave.
@@ -112,7 +132,8 @@ impl App {
         let Some(doc) = whose.font.and_then(|font| self.doc_of(font)) else { return };
         let own = format.or_else(|| SaveFormat::of_source(doc.file_format())).unwrap_or(SaveFormat::Native);
         let request = PickRequest::save("document").title("Save As");
-        let request = SaveFormat::offered(own).into_iter().fold(request, |request, format| request.filter(format.label(), &[format.name()]));
+        self.files.offered = SaveFormat::offered(own);
+        let request = self.files.offered.iter().fold(request, |request, format| request.filter(format.label(), &[format.name()]));
         let request = request.file_name(format!("{}.{}", doc.file_name(), own.name())).suggested_extension(own.name());
         self.files.ask(whose, request, For::Font);
     }
@@ -186,7 +207,10 @@ impl App {
                 self.save_given_up();
                 self.say(whose.window, "Finished fonts are made with File › Export…, not with Save.".to_owned());
             }
-            Picked::Saved { path, .. } => self.file_command(whose, "file.saveAs", json!({ "path": path })),
+            Picked::Saved { path, file_type } => {
+                let chosen = file_type.and_then(|at| self.files.offered.get(at)).copied();
+                self.file_command(whose, "file.saveAs", saved(path, chosen));
+            }
             Picked::Failed(e) | Picked::Unavailable(e) => {
                 self.save_given_up();
                 self.say(whose.window, e);
@@ -197,5 +221,40 @@ impl App {
 
     pub(crate) fn open_file(&mut self, file: &Path) {
         self.open_with("file.open", &json!({ "path": file }));
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use super::*;
+
+    /// Replace in the system's dialog replaces the font that is there, in the format chosen in it.
+    #[test]
+    fn save_as_over_a_font_replaces_it() {
+        let folder = std::env::temp_dir().join(format!("glyphcraft-replace-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("Old.glyphcraft");
+        std::fs::write(&path, "not this").unwrap();
+        let mut app = App::for_test();
+        app.session.execute("file.new", &json!({})).unwrap();
+        app.settle();
+        let font = app.session.active().unwrap().id;
+        let window = app.window_of(font).unwrap();
+        assert!(app.turn_to(window));
+
+        app.files.answer(vec![path.clone()], true).unwrap();
+        app.ask_save(Whose { window, font: Some(font) }, Some(SaveFormat::Native));
+        let began = Instant::now();
+        while app.files.is_open() && began.elapsed() < Duration::from_secs(10) {
+            app.take_picked();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(app.notices.is_empty(), "{:?}", app.notices);
+        assert_ne!(std::fs::read(&path).unwrap(), b"not this");
+        assert_eq!(saved(path, Some(SaveFormat::Glyphs))["path"], json!(folder.join("Old.glyphs")));
+        std::fs::remove_dir_all(folder).unwrap();
     }
 }
