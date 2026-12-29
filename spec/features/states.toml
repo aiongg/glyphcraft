@@ -68,7 +68,7 @@ when = "v1"
 ref = "Glyphs"
 serves = ["6.1.1", "4.3.2"]
 rows = [
-  { label = "Properties", serves = ["4.3.2"], note = "the glyph: Unicode, tags, note" },
+  { label = "Glyph Info", serves = ["4.3.2"], note = "the glyph: Unicode, tags, note, its own values" },
   { label = "Transform", serves = ["2.2.1"], note = "works on the whole letter" },
 ]
 
@@ -135,7 +135,7 @@ ref = "ours"
 serves = ["12.1.1", "9.2.1"]
 rows = [
   { label = "First", serves = ["9.2.1"], note = "the master buttons become one menu" },
-  { label = "Then", serves = ["12.1.1"], note = "Glyphs, Layers and Properties become icons" },
+  { label = "Then", serves = ["12.1.1"], note = "Glyphs, Glyph Info, Layers and Properties become icons" },
   { label = "Control Bar", serves = ["12.1.1"], note = "it can be moved sideways; no field disappears" },
   { label = "Tabs", serves = ["11.9"], note = "all get narrower; then the row scrolls, with a menu at its end" },
 ]
@@ -177,7 +177,7 @@ rows = [
   { label = "Kerning", serves = ["6.2.1"], note = "Alt← and Alt→; no key to jump by word" },
   { label = "Move the drawing", serves = ["6.1.1"], note = "no key in a line; the arrows with *Select*" },
   { label = "Create Composite", serves = ["5.1.1"], note = "Ctrl+Shift+K" },
-  { label = "Background from File…", serves = ["4.2.2"], note = "Ctrl+Alt+I" },
+  { label = "Background from File…", serves = ["4.2.2"], note = "Ctrl+Alt+Shift+I" },
   { label = "Swap with Background", serves = ["4.2.1"], note = "Ctrl+Shift+J" },
   { label = "Show Master Compatibility", serves = ["9.2.4"], note = "Ctrl+Alt+Shift+C" },
   { label = "Tension in eight steps", serves = ["1.2.6"], note = "no keys: Ctrl+Alt+1 is that of *Glyphs*" },

@@ -19,17 +19,6 @@ pub(super) fn show(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: Option<&H
     }
     if let Some(here) = here {
         fields(panel, ui, cx, here);
-        if let Some(layer) = here.layer(here.open).filter(|layer| layer.is_background_layer()) {
-            ui.horizontal_top(|ui| {
-                ui.add_space(gap::S);
-                ui.vertical(|ui| {
-                    // The same margin on both sides as the rows above.
-                    ui.set_max_width((ui.available_width() - gap::S).max(0.0));
-                    ui.spacing_mut().item_spacing.y = gap::XS;
-                    panel.source.show(ui, cx, &here.glyph.name, layer);
-                });
-            });
-        }
         message::refused(ui, cx, &editor::field_of(here), gap::S);
     }
     ui.allocate_ui_with_layout(vec2(ui.available_width(), size::FOOT), Layout::right_to_left(Align::Center), |ui| {

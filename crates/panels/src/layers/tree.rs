@@ -494,7 +494,7 @@ fn day(date: &str) -> Option<String> {
     Some(format!("{day} {} {year}", MONTHS.get(month.checked_sub(1)?)?))
 }
 
-fn name_of(at: usize, shape: &Shape) -> String {
+pub(crate) fn name_of(at: usize, shape: &Shape) -> String {
     match shape {
         Shape::Path(path) => path_name(path).map_or_else(|| format!("Path {}", at.saturating_add(1)), str::to_owned),
         Shape::Component(part) => part.glyph.to_string(),
@@ -509,7 +509,7 @@ fn picture_name(image: &Image) -> String {
     file.unwrap_or("Picture").to_owned()
 }
 
-fn attached_name(hint: &Hint) -> String {
+pub(crate) fn attached_name(hint: &Hint) -> String {
     let part = hint.value.as_dict().and_then(|entries| entries.get("name")).and_then(|name| name.as_str()).filter(|name| !name.is_empty());
     let kind = if is_corner(hint) {
         "Corner Component"

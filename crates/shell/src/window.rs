@@ -220,18 +220,32 @@ impl Window {
             Some(Kind::Panel) => {
                 let panel = PanelId(id);
                 if self.workspace.layout().opens_in_flyout(&panel) {
-                    self.flyout = if self.flyout == Some(panel) { None } else { Some(panel) };
+                    let shown = self.flyout == Some(panel);
+                    self.flyout = Some(panel).filter(|_| !shown);
+                    if !shown {
+                        self.put_cursor(panel);
+                    }
                     return;
                 }
                 let shown = self.shows(panel);
                 let _ = Arc::make_mut(&mut self.workspace).set_visible(panel, !shown, None, false, dock::permissions);
                 self.raised = Some(panel).filter(|_| !shown);
+                if !shown {
+                    self.put_cursor(panel);
+                }
             }
             Some(Kind::Window | Kind::Dialog | Kind::Question) => {
                 self.open.retain(|open| *open != id);
                 self.open.push(id);
             }
             None => log::warn!("nothing in the list has the number {id}"),
+        }
+    }
+
+    /// Puts the cursor into Glyph Info when it is drawn next; the other panels leave the keyboard where it is.
+    pub fn put_cursor(&mut self, panel: PanelId) {
+        if panel == dock::GLYPH_INFO {
+            self.stand.cursor_in = Some(panel.0);
         }
     }
 

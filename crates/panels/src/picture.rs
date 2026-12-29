@@ -1,5 +1,5 @@
-//! Small pictures of a letter, for the head of Properties and the rows of Layers: its drawing, or one of its shapes in
-//! ink over the rest of the letter in a pale tone. It stands on the row: a box would look like something to click.
+//! Small pictures of a letter, for the rows of Layers: its drawing, or one of its shapes in
+//! ink over the rest of the letter in a pale tone. It stands on the row, without paper of its own.
 
 use egui::{Color32, Pos2, Rect, Ui, pos2, vec2};
 use glyphcraft_kit::engine::model::{Glyph, Layer};

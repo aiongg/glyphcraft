@@ -170,7 +170,10 @@ pub(super) fn click(panel: &mut Layers, cx: &Cx<'_>, here: &Here<'_>, line: &Lin
                 }
             });
         }
-        (Key::Picture(place), _) => select_in(cx, here, place, Selection::clear),
+        (Key::Picture(place), _) => {
+            select_in(cx, here, place, Selection::clear);
+            cx.desk(|_, stand| stand.wish = Some("edit.select-picture"));
+        }
         _ => {}
     }
 }

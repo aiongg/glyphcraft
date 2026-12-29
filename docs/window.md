@@ -110,6 +110,8 @@ full height at once, because a section is measured before it is shown.
 
 Each of these is a choice with a reason. Whoever changes one changes it here too.
 
+- In the ready workspaces *Properties* and *Glyph Info* are tabs of one group at the top right, *Properties* in front, and
+  *Layers* has the rest of the column below. No tab comes to the front by itself; ⌥⌘I brings *Glyph Info* forward.
 - The row of tabs is a step darker than the panels, in light and in dark, as in the other Craft apps. The tab in front has the
   color of a panel, a little lighter in the dark, and a semibold name in the color of text; the others are clear, with quiet names.
   A tab takes nothing from the page, which can be light in a dark window: a white tab would be the brightest spot there. A thin
@@ -133,7 +135,9 @@ Each of these is a choice with a reason. Whoever changes one changes it here too
 - No window or panel explains itself in a sentence that is always there: one reads it once and looks past it every day after. What has
   to be explained stands behind a sign, `message::sign`, or in the tip of its field. What is wrong, what is missing and what happens to
   one's work is still said in words.
-- A box stands only where one can type or click. A small letter in a row has none.
+- A box stands only where one can type or click. A small letter in a row has none. Only the picture at the head of Glyph Info and
+  Properties lies on paper, `crates/panels/src/head.rs`: it says what the whole panel is about.
+- A panel for what is selected has icons in place of labels, with their names as tips, and no headings.
 - There are two looks for one of several. The pages of a window or a panel are `page_tabs`, or
   `PageMenu` at the left where a window has many; a choice is `Tabs`, or `segments` with a
   given width. A third look would have to mean something else.
@@ -196,7 +200,8 @@ The blocks are in `crates/widgets/src/blocks`. Look here before drawing somethin
 default leaves the other dialogs as they are:
 
 - `Tabs`: segments side by side, across the width or `fitted` to their words, or with `icons` or `letters` of the font in place of
-  words; those that are `off` are gray. ← and → go through them. With `or_menu` a menu takes
+  words; those that are `off` are gray. In a panel `each` gives the segments a width, `drawn` paints them, and
+  `derived` shows in gray a choice that is the app's own; a click on it makes it the person's. ← and → go through them. With `or_menu` a menu takes
   their place where they don't fit.
 - `PickList`: rows to tick, or to take `one`; `searched`, with `tabs`, headings and a count at the end (`71/77`, ✓). A `Fill` puts
   something `beside` the list, or a `picture` in the place of the names. `head` is the name above what stands beside it.

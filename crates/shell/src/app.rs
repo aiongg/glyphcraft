@@ -31,7 +31,6 @@ use glyphcraft_widgets::files_in;
 use crate::asking::Asking;
 use crate::closing::{Closing, Then};
 use crate::control::Control;
-use crate::dialog;
 use crate::files::Files;
 use crate::kept::Kept;
 use crate::recent::Recent;
@@ -39,6 +38,7 @@ use crate::services::Services;
 use crate::window::{Help, Window};
 use crate::windows::Windows;
 use crate::workspaces::Workspaces;
+use crate::{dialog, dock};
 use crate::{folder, keys, menus, native, rows, surfaces, windows};
 
 /// The application id, which a Linux desktop matches with the installed `.desktop` file.
@@ -472,6 +472,16 @@ impl App {
         }
     }
 
+    /// The key of an open Glyph Info puts the cursor into it; its row in the menu closes it. Gives whether it was that key.
+    pub(crate) fn cursor_by_key(&mut self, row: &str) -> bool {
+        let ours = row == rows::GLYPH_INFO && self.window.shows(dock::GLYPH_INFO);
+        if ours {
+            self.window.put_cursor(dock::GLYPH_INFO);
+            self.ctx.request_repaint();
+        }
+        ours
+    }
+
     fn take_fired(&mut self, fired: Vec<Fired>) {
         for fired in fired {
             if self.kept_apart(&fired) {
@@ -499,6 +509,9 @@ impl App {
             // The field has done it already.
             let at = self.apart().or(self.window.viewport);
             if fired.source == FireSource::Key && rows::OF_FIELDS.contains(&row) && at.is_some_and(|at| self.window.fields.contains(&at)) {
+                continue;
+            }
+            if fired.source == FireSource::Key && self.cursor_by_key(row) {
                 continue;
             }
             self.act(row, |app| app.run_row(row));

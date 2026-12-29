@@ -17,6 +17,7 @@ pub struct ShellRow {
 }
 
 /// The control bar stands below the page.
+pub const GLYPH_INFO: &str = "window.glyph-info";
 pub const HIDE_PANELS: &str = "window.hide-panels";
 pub const BAR_BELOW: &str = "window.control-bar.below-the-page";
 /// The row that quits.
