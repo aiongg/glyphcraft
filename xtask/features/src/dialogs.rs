@@ -16,15 +16,8 @@ const DRAWS: &[(&str, &str)] = &[
 const SIZES: &[&str] = &[": f32 =", ": [f32;", ": Vec2 =", ": egui::Vec2 ="];
 
 /// The files that are not built from blocks yet. One that is leaves the list; none is added.
-const NOT_CONVERTED: &[&str] = &[
-    "app/about.rs",
-    "app/version.rs",
-    "shapes/assign.rs",
-    "shapes/reorder.rs",
-    "shapes/size.rs",
-    "spacing/groups/mod.rs",
-    "spacing/sample_text.rs",
-];
+const NOT_CONVERTED: &[&str] =
+    &["app/about.rs", "app/version.rs", "shapes/assign.rs", "shapes/reorder.rs", "shapes/size.rs", "spacing/groups/mod.rs", "spacing/sample_text.rs"];
 
 /// What `line` has that a dialog doesn't.
 fn found(line: &str) -> Option<&'static str> {
