@@ -3,7 +3,7 @@
 //! them drawn, and only then does what was asked.
 
 use craft::ui::runtime::focus;
-use egui::{Context, Key, Response, Sense, Ui, ViewportId};
+use egui::{Context, Key, Modifiers, Response, Sense, Ui, ViewportId};
 
 use crate::app::App;
 use crate::closing::Then;
@@ -42,6 +42,14 @@ pub(crate) fn let_go(ctx: &Context, waits: bool) {
     }
 }
 
+/// Keeps the key that closes a window from the fields, for which it also means "delete the word before". Call it after
+/// the commands had the key and before the content is drawn.
+pub(crate) fn keep_close_key(ui: &Ui) {
+    if ui.ctx().text_edit_focused() || crate::apart::text_field(ui.ctx()) {
+        ui.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::W));
+    }
+}
+
 /// The highest field Return leaves: a higher one holds lines.
 const ONE_LINE: f32 = 44.0;
 
@@ -53,6 +61,7 @@ pub(crate) struct Ground {
 }
 
 pub(crate) fn ground(ui: &Ui) -> Ground {
+    keep_close_key(ui);
     let ctx = ui.ctx();
     let entered = ui.input(|input| input.key_pressed(Key::Enter) && input.modifiers.is_none());
     let one_line = || ctx.memory(|memory| memory.focused()).and_then(|at| ctx.read_response(at)).is_some_and(|at| at.rect.height() <= ONE_LINE);

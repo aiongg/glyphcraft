@@ -428,6 +428,7 @@ impl App {
         }
         apart::hand_over(ui, &mut self.window.clips);
         finishing::let_go(ui.ctx(), self.finishing.is_some());
+        finishing::keep_close_key(ui);
         window::show(ui, self);
         let ctx = ui.ctx();
         // Only a list keeps the arrow keys for itself; a field does too, but takes its own words from the clipboard.
