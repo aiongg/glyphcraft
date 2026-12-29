@@ -350,7 +350,8 @@ fn made(doc: &DocState, lines: &[Line], width: f64, set: &Set<'_>) -> Plan {
             let baseline = top + laid.ascender * scale;
             let mut letters = lettered(doc, (line, master), (&laid, own), set.marks(), (at, start, scale, baseline));
             if let Some(marks) = set.marks() {
-                accents::place(&doc.font, marks, &line.letters, scale, &mut letters);
+                let placed = |master: &str| set.compiled.and_then(|compiled| compiled.placed_in(master));
+                accents::place(&doc.font, placed, marks, &line.letters, scale, &mut letters);
             }
             rows.push(Row {
                 line: at,

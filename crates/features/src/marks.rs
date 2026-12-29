@@ -1127,7 +1127,7 @@ fn script_of(cp: u32) -> Option<ScriptCode> {
 }
 
 /// `abvm` and `blwm` take every name but `bottom…` and `nukta…` above, those below.
-fn is_below_mark(name: &str) -> bool {
+pub fn is_below_mark(name: &str) -> bool {
     name.starts_with("bottom") || name.starts_with("nukta")
 }
 

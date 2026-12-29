@@ -1,5 +1,6 @@
 //! Accents stand on the letter before them, anchor on anchor, as in the finished font: those that were typed, and those the
-//! features took off a letter. One without a fitting anchor stays where the compiled features put it.
+//! features took off a letter. One without a fitting anchor stays where the compiled features put it, and so does one in a
+//! font whose code places accents, unless its anchors or those under it moved after the compile: the code may place it too.
 
 use std::collections::HashSet;
 
@@ -17,6 +18,10 @@ type Spot = (usize, Option<usize>);
 /// Something an accent can stand on: where it is, which part of a ligature it is, and its anchors.
 type Under = (Spot, usize, Vec<EffectiveAnchor>);
 
+fn same(now: &[EffectiveAnchor], then: &[EffectiveAnchor]) -> bool {
+    now.len() == then.len() && now.iter().zip(then).all(|(a, b)| a.name == b.name && a.x == b.x && a.y == b.y)
+}
+
 fn spot(letters: &[Letter], (at, more): Spot) -> Option<(f64, f64)> {
     let letter = letters.get(at)?;
     match more {
@@ -26,22 +31,42 @@ fn spot(letters: &[Letter], (at, more): Spot) -> Option<(f64, f64)> {
 }
 
 /// Puts the accents of a row on the letters before them. They take no room of their own. `marks` names the accents, `typed`
-/// the letters of the line as they were typed.
-pub(crate) fn place(font: &Font, marks: &HashSet<String>, typed: &[String], scale: f64, letters: &mut [Letter]) {
+/// the letters of the line as they were typed; `placed` gives the font as it was compiled, for a master whose accents the
+/// features have placed.
+pub(crate) fn place<'a>(
+    font: &Font,
+    placed: impl Fn(&str) -> Option<&'a Font>,
+    marks: &HashSet<String>,
+    typed: &[String],
+    scale: f64,
+    letters: &mut [Letter],
+) {
     if !letters.iter().any(|letter| marks.contains(&letter.glyph) || letter.more.iter().any(|more| more.mark)) {
         return;
     }
     let anchors = |glyph: &str, master: &str| effective_anchors(font, glyph, master).unwrap_or_default();
+    // Whether the features know the anchors of a glyph as they are now.
+    let known = |glyph: &str, master: &str, now: &[EffectiveAnchor]| {
+        placed(master).is_some_and(|then| effective_anchors(then, glyph, master).is_ok_and(|then| same(now, &then)))
+    };
     let mut under: Vec<Under> = Vec::new();
+    // The features know all of `under`.
+    let mut all_known = false;
     for at in 0..letters.len() {
         let Some(letter) = letters.get(at).cloned() else { return };
         let own = anchors(&letter.glyph, &letter.master);
+        let own_known = known(&letter.glyph, &letter.master, &own);
         if !marks.contains(&letter.glyph) || letter.part_of.is_some() {
             let drawn = letter.part_of.and_then(|first| letters.iter().position(|other| other.at.letter == first)).unwrap_or(at);
-            let own = match letters.get(drawn).filter(|_| drawn != at) {
-                Some(drawn) => anchors(&drawn.glyph, &drawn.master),
-                None => own,
+            let (own, own_known) = match letters.get(drawn).filter(|_| drawn != at) {
+                Some(drawn) => {
+                    let own = anchors(&drawn.glyph, &drawn.master);
+                    let own_known = known(&drawn.glyph, &drawn.master, &own);
+                    (own, own_known)
+                }
+                None => (own, own_known),
             };
+            all_known = own_known;
             under = vec![((drawn, None), at.saturating_sub(drawn), own)];
         } else {
             // A letter that went into a ligature all but its accent: the accent is on that part of it.
@@ -51,7 +76,8 @@ pub(crate) fn place(font: &Font, marks: &HashSet<String>, typed: &[String], scal
                 *part = part.saturating_add(1);
             }
             let edge = at.checked_sub(1).and_then(|before| letters.get(before)).map(|before| before.edges[1]);
-            match found(&under, &own, scale, letters) {
+            all_known &= own_known;
+            match found(&under, &own, scale, letters).filter(|_| !all_known) {
                 Some((x, baseline)) => {
                     // What follows moves up to the letter.
                     let (left, right_to_left) = (letter.x, letter.right_to_left());
@@ -77,11 +103,14 @@ pub(crate) fn place(font: &Font, marks: &HashSet<String>, typed: &[String], scal
         }
         for (index, more) in letter.more.iter().enumerate() {
             let own = anchors(&more.glyph, &letter.master);
+            let own_known = known(&more.glyph, &letter.master, &own);
             if !more.mark {
+                all_known = own_known;
                 under = vec![((at, Some(index)), 0, own)];
                 continue;
             }
-            if let Some((x, baseline)) = found(&under, &own, scale, letters)
+            all_known &= own_known;
+            if let Some((x, baseline)) = found(&under, &own, scale, letters).filter(|_| !all_known)
                 && let Some(more) = letters.get_mut(at).and_then(|letter| letter.more.get_mut(index))
             {
                 (more.x, more.baseline) = (x, baseline);
