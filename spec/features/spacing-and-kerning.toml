@@ -16,7 +16,7 @@ ref = "Glyphs"
 details = [
   "Left side: the drawing moves, and the width changes with it. The right side stays.",
   "Width: the right side takes the difference.",
-  "In a field: ↑ and ↓ change by 1, with ⇧ by 10. Sums such as `50+10` work.",
+  "In a field: ↑ and ↓ change by 1, with ⇧ by 10. Sums such as `50+10` work. The result is rounded to whole units, unless the font has decimals.",
   "Below the line, at the cursor or above the pointer: the right side of one letter, the kerning, the left side of the next. *(ours)*",
   "Dragging: every same letter in the line changes, and the gap stays in its place. ⇧: to the nearest ten. ⌥: both sides of the letter. Esc: as before.",
   "Several letters selected: drag the outer left or right side; each letter changes by the same.",
