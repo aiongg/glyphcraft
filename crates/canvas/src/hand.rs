@@ -405,6 +405,12 @@ impl Hand {
         self.tools.set_selection(session, selection).selection
     }
 
+    /// Selects the width point a command made or moved.
+    pub fn take_width_point(&mut self, session: &mut Session, glyph: &str, place: Place) {
+        self.tools.select_width(session, place);
+        self.width = Some((glyph.to_owned(), place));
+    }
+
     /// Selects the picture at `at`, as a click with the Select tool does.
     pub fn take_picture(&mut self, session: &mut Session, glyph: &str, at: Point) {
         self.give(session, "select", &mut None);
@@ -445,6 +451,9 @@ impl Hand {
                     said = after(&reply, session.font().ok()).or(said);
                     if let Some(selection) = reply.get("selection").and_then(|selection| Selection::from_reply(selection).ok()) {
                         self.tools.set_selection(session, selection);
+                    }
+                    if let Some(place) = width_point_of(&reply) {
+                        self.tools.select_width(session, place);
                     }
                 }
                 Err(e) => {
@@ -836,4 +845,10 @@ fn keys(ui: &Ui, busy: bool, did: &mut Vec<Did>) {
             did.push(Did::Key(key, held_keys(*modifiers)));
         }
     });
+}
+
+/// `widthPoint` of a command's reply: the shape, the node that ends the segment, the point's number there.
+fn width_point_of(reply: &Value) -> Option<Place> {
+    let at = |k: usize| reply.get("widthPoint")?.get(k)?.as_u64().and_then(|n| usize::try_from(n).ok());
+    Some((at(0)?, at(1)?, at(2)?))
 }

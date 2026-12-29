@@ -17,6 +17,7 @@
 //! Hermite pieces through points of the exact edge, split until they lie within
 //! [`STROKE_TOLERANCE`] of it.
 
+use glyphcraft_geom::width_law::{Span, Station};
 use glyphcraft_geom::{BezPath, CubicBez, ParamCurve, PathEl, Point, QuadBez, Shape, Vec2};
 use kurbo::ParamCurveDeriv;
 
@@ -46,6 +47,32 @@ struct Seg {
     c: CubicBez,
     from: Widths,
     to: Widths,
+    /// How the widths and the angle change between the ends, when not evenly and straight across.
+    span: Option<Span>,
+}
+
+impl Seg {
+    /// What the stroke has at `t`.
+    fn station(&self, t: f64) -> Station {
+        if let Some(span) = self.span {
+            return span.at(t);
+        }
+        let ([l0, r0], [l1, r1]) = (self.from, self.to);
+        Station { sides: [l0 + (l1 - l0) * t, r0 + (r1 - r0) * t], angle: 0.0 }
+    }
+
+    fn part(&self, a: f64, b: f64) -> Self {
+        Self { c: self.c.subsegment(a..b), from: self.station(a).sides, to: self.station(b).sides, span: self.span.map(|s| s.part(a, b)) }
+    }
+}
+
+/// `v` turned by `degrees`, counter-clockwise (y up).
+pub(crate) fn turned(v: Vec2, degrees: f64) -> Vec2 {
+    if degrees == 0.0 {
+        return v;
+    }
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    Vec2::new(v.x * cos - v.y * sin, v.x * sin + v.y * cos)
 }
 
 struct Subpath {
@@ -61,9 +88,21 @@ struct Subpath {
 /// widths: `style.width` split by `style.position`. The closing line of a closed subpath ends at
 /// the subpath's first point and takes its widths.
 pub fn stroke_outline_widths(path: &BezPath, style: &StrokeStyle, widths: &[Option<Widths>]) -> Result<Vec<BezPath>, PathOpError> {
+    stroke_outline_spans(path, style, widths, &[])
+}
+
+/// [`stroke_outline_widths`] where entry `k` of `spans` says how the stroke changes over the segment that ends at on-curve point
+/// `k` (the closing line of a closed subpath ends at its first point). Without one it changes evenly from width to width.
+pub fn stroke_outline_spans(
+    path: &BezPath,
+    style: &StrokeStyle,
+    widths: &[Option<Widths>],
+    spans: &[Option<Span>],
+) -> Result<Vec<BezPath>, PathOpError> {
     style.check()?;
+    check_spans(spans)?;
     if let Some((into, back, plain)) = style.without_pen() {
-        return Ok(stroke_outline_widths(&(into * path), &plain, widths)?.into_iter().map(|p| back * p).collect());
+        return Ok(stroke_outline_spans(&(into * path), &plain, widths, spans)?.into_iter().map(|p| back * p).collect());
     }
     let half = style.width / 2.0;
     let p = style.position;
@@ -76,7 +115,7 @@ pub fn stroke_outline_widths(path: &BezPath, style: &StrokeStyle, widths: &[Opti
         }
     }
     let at = |k: usize| widths.get(k).copied().flatten().unwrap_or(default);
-    let subpaths = subpaths(path, &at)?;
+    let subpaths = subpaths(path, &at, spans)?;
     let mut budget = MAX_SEGMENTS;
     let mut pieces = Vec::new();
     for sub in &subpaths {
@@ -94,10 +133,10 @@ pub fn stroke_outline_widths(path: &BezPath, style: &StrokeStyle, widths: &[Opti
             && let (Some(first), Some(last)) = (sub.segs.first(), sub.segs.last())
         {
             if let Some(t) = tangent(&first.c, 0.0) {
-                pieces.extend(cap(first.c.p0, t, -t, first.from, style.cap_start));
+                pieces.extend(cap(first.c.p0, t, -t, first.station(0.0), style.cap_start));
             }
             if let Some(t) = tangent(&last.c, 1.0) {
-                pieces.extend(cap(last.c.p3, t, t, last.to, style.cap_end));
+                pieces.extend(cap(last.c.p3, t, t, last.station(1.0), style.cap_end));
             }
         }
         if sub.closed && style.fill {
@@ -112,11 +151,19 @@ pub fn stroke_outline_widths(path: &BezPath, style: &StrokeStyle, widths: &[Opti
     Ok(without_slivers(union(&pieces)?, widest))
 }
 
+/// Spans come from the same stored values as widths; refuse what would not be finite.
+pub(crate) fn check_spans(spans: &[Option<Span>]) -> Result<(), PathOpError> {
+    let good = |s: &Station| s.angle.is_finite() && s.sides.iter().all(|w| w.is_finite() && (0.0..=MAX_STROKE_WIDTH).contains(w));
+    let fine = |s: &Span| good(&s.from) && good(&s.to) && s.u.iter().chain(&s.rates).all(|v| v.is_finite());
+    if spans.iter().flatten().all(fine) { Ok(()) } else { Err(PathOpError::Invalid("a stroke width, angle or rate is out of range".into())) }
+}
+
 /// The subpaths of `path` as cubics with their end widths, after checking every coordinate and
 /// the segment count. Segments without length are left out.
-fn subpaths(path: &BezPath, at: &dyn Fn(usize) -> Widths) -> Result<Vec<Subpath>, PathOpError> {
+fn subpaths(path: &BezPath, at: &dyn Fn(usize) -> Widths, spans: &[Option<Span>]) -> Result<Vec<Subpath>, PathOpError> {
+    let span = |k: usize| spans.get(k).copied().flatten();
     let mut out = Vec::new();
-    let mut current: Option<(Subpath, Point, Widths)> = None;
+    let mut current: Option<(Subpath, Point, Widths, usize)> = None;
     let mut last = Point::ZERO;
     let mut last_w = [0.0; 2];
     let mut knot = 0usize;
@@ -134,12 +181,13 @@ fn subpaths(path: &BezPath, at: &dyn Fn(usize) -> Widths) -> Result<Vec<Subpath>
         }
         let (c, end) = match *el {
             PathEl::MoveTo(p) => {
-                out.extend(current.take().map(|(sub, _, _)| sub));
+                out.extend(current.take().map(|(sub, ..)| sub));
                 let w = at(knot);
+                let first = knot;
                 knot += 1;
                 let mut outline = BezPath::new();
                 outline.move_to(p);
-                current = Some((Subpath { segs: Vec::new(), closed: false, outline }, p, w));
+                current = Some((Subpath { segs: Vec::new(), closed: false, outline }, p, w, first));
                 last = p;
                 last_w = w;
                 continue;
@@ -148,12 +196,12 @@ fn subpaths(path: &BezPath, at: &dyn Fn(usize) -> Widths) -> Result<Vec<Subpath>
             PathEl::QuadTo(a, p) => (QuadBez::new(last, a, p).raise(), p),
             PathEl::CurveTo(a, b, p) => (CubicBez::new(last, a, b, p), p),
             PathEl::ClosePath => {
-                if let Some((mut sub, start, start_w)) = current.take() {
+                if let Some((mut sub, start, start_w, first)) = current.take() {
                     if last != start {
                         count += 1;
                         let c = line(last, start);
                         if !degenerate(&c) {
-                            sub.segs.push(Seg { c, from: last_w, to: start_w });
+                            sub.segs.push(Seg { c, from: last_w, to: start_w, span: span(first) });
                         }
                     }
                     sub.closed = true;
@@ -170,17 +218,18 @@ fn subpaths(path: &BezPath, at: &dyn Fn(usize) -> Widths) -> Result<Vec<Subpath>
             return Err(PathOpError::TooManySegments(count));
         }
         let w = at(knot);
+        let own = span(knot);
         knot += 1;
-        if let Some((sub, _, _)) = current.as_mut() {
+        if let Some((sub, ..)) = current.as_mut() {
             sub.outline.push(*el);
             if !degenerate(&c) {
-                sub.segs.push(Seg { c, from: last_w, to: w });
+                sub.segs.push(Seg { c, from: last_w, to: w, span: own });
             }
         }
         last = end;
         last_w = w;
     }
-    out.extend(current.map(|(sub, _, _)| sub));
+    out.extend(current.map(|(sub, ..)| sub));
     Ok(out)
 }
 
@@ -217,11 +266,11 @@ fn left(t: Vec2) -> Vec2 {
 
 /// A point of one edge of `seg` at `t`: `side` is 1 for the left edge, −1 for the right.
 fn edge_point(seg: &Seg, side: f64, t: f64) -> Point {
-    let i = if side > 0.0 { 0 } else { 1 };
-    let (a, b) = (seg.from.get(i).copied().unwrap_or(0.0), seg.to.get(i).copied().unwrap_or(0.0));
-    let w = a + (b - a) * t;
+    let station = seg.station(t);
+    let [l, r] = station.sides;
+    let w = if side > 0.0 { l } else { r };
     let n = tangent(&seg.c, t).map_or(Vec2::ZERO, left);
-    seg.c.eval(t) + n * (side * w)
+    seg.c.eval(t) + turned(n, station.angle) * (side * w)
 }
 
 /// The derivative of an edge at `t`, by central differences (one-sided at the ends).
@@ -262,11 +311,9 @@ fn band(seg: &Seg, budget: &mut usize) -> Result<Vec<BezPath>, PathOpError> {
     if ![1.0, -1.0].iter().any(|side| folds(seg, *side)) {
         return Ok(strip(seg, budget)?.into_iter().collect());
     }
-    let ([l0, r0], [l1, r1]) = (seg.from, seg.to);
-    let widths = |t: f64| [l0 + (l1 - l0) * t, r0 + (r1 - r0) * t];
     let mut out = Vec::new();
     for (from, to) in turn_stretches(&seg.c) {
-        let part = Seg { c: seg.c.subsegment(from..to), from: widths(from), to: widths(to) };
+        let part = seg.part(from, to);
         if let Some(p) = strip(&part, budget)?.and_then(oriented) {
             out.extend(union(&[p])?);
         }
@@ -309,12 +356,13 @@ fn join(a: &Seg, b: &Seg, kind: Join) -> Option<BezPath> {
     }
     let k = b.c.p0;
     // A left turn has its outer side on the right.
-    let [left_w, right_w] = b.from;
+    let station = b.station(0.0);
+    let [left_w, right_w] = station.sides;
     let (side, d) = if turn > 0.0 { (-1.0, right_w) } else { (1.0, left_w) };
     if d <= 0.0 {
         return None;
     }
-    let (n_in, n_out) = (left(t_in) * side, left(t_out) * side);
+    let (n_in, n_out) = (turned(left(t_in), station.angle) * side, turned(left(t_out), station.angle) * side);
     let (p, q) = (k + n_in * d, k + n_out * d);
     match kind {
         Join::Bevel => Some(polygon(&[k, p, q])),
@@ -333,13 +381,13 @@ fn join(a: &Seg, b: &Seg, kind: Join) -> Option<BezPath> {
 
 /// The cap at an end point `k` with direction of travel `t`, `out` pointing away from the path,
 /// and the widths there.
-fn cap(k: Point, t: Vec2, out: Vec2, w: Widths, kind: Cap) -> Option<BezPath> {
-    let [l, r] = w;
+fn cap(k: Point, t: Vec2, out: Vec2, station: Station, kind: Cap) -> Option<BezPath> {
+    let [l, r] = station.sides;
     let h = (l + r) / 2.0;
     if h <= 0.0 {
         return None;
     }
-    let n = left(t);
+    let n = turned(left(t), station.angle);
     let (a, b) = (k + n * l, k - n * r);
     match kind {
         Cap::Square => Some(polygon(&[a, a + out * h, b + out * h, b])),

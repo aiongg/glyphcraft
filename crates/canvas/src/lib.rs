@@ -552,6 +552,22 @@ impl Part for Canvas {
             matching::paint(&inner, &page, &self.matching);
             cloud::paint(&inner, &page, &self.accents);
             let selected = self.hand.borrow().image_selected(tab);
+            if let Some(place) = cx.stand.width_point_made
+                && let Some(glyph) = tab.open_letter().map(str::to_owned)
+            {
+                let hand = self.hand.clone();
+                cx.work(move |session, desk, stand| {
+                    stand.width_point_made = None;
+                    stand.width_point = Some(place);
+                    if let glyphcraft_kit::Front::Tab(id) = stand.front
+                        && let Some(tab) = desk.tab_mut(id)
+                    {
+                        tab.selection = Default::default();
+                    }
+                    hand.borrow_mut().take_width_point(session, &glyph, place);
+                    None
+                });
+            }
             let width = self.hand.borrow().width_point(tab);
             if cx.stand.width_point != width {
                 cx.desk(move |_, stand| stand.width_point = width);

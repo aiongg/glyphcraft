@@ -3,8 +3,9 @@
 //! node's user data ([`glyphcraft_model::node_width`]) and the stroke outline reads them
 //! (`glyphcraft_compile::thickness`).
 
-use glyphcraft_model::node_width::{self, MAX_NODE_WIDTH, valid_side};
-use glyphcraft_model::{Node, Path};
+use glyphcraft_model::Path;
+use glyphcraft_model::node_width::{self, MAX_NODE_WIDTH, Pen, valid_angle, valid_rate, valid_side};
+use glyphcraft_model::width_points;
 use serde_json::{Value, json};
 
 use super::stroke::stroke_style;
@@ -18,7 +19,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Node Widths",
             [],
             None,
-            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", points: [[shape, node]] (on-curve nodes of stroked paths), left?: units | [units] (one per point), right?: units | [units], clear?: bool} give each node its own stroke widths: `left` and `right` are the distances from the node to the stroke's left and right edges, looking along the path direction, from 0 to 10000 units. A side not given keeps the width the node is drawn with (its own, else the path's stroke width split by the stroke position). Between nodes the stroke's widths change smoothly; nodes without their own widths take the path's. `clear: true` removes the nodes' own widths and takes no `left` or `right`. A locked glyph refuses it → {glyph, layer, points: [[shape, node]], widths: [[left, right] | null]}",
+            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", points: [[shape, node]] (on-curve nodes of stroked paths), left?: units | [units] (one per point), right?: units | [units], angle?: degrees, rateBefore?: number, rateAfter?: number, clear?: bool} give each node its own stroke widths: `left` and `right` are the distances from the node to the stroke's left and right edges, looking along the path direction, from 0 to 10000 units. A side not given keeps the width the node is drawn with (its own, else the path's stroke width split by the stroke position). `angle` (-180 to 180, counter-clockwise) turns the line across the path at the node, and `rateBefore` and `rateAfter` (-1 to 2) say how the stroke changes on each side of it, as at a width point. From one node or width point with values of its own to the next the stroke changes smoothly, over the nodes between; the ends of an open path without any are as wide as its stroke. `clear: true` removes all the node's own values and takes no other. A locked glyph refuses it → {glyph, layer, points: [[shape, node]], widths: [[left, right] | null]}",
             has_doc,
             set_node_widths
         )
@@ -45,10 +46,20 @@ fn side_values(p: &Params, key: &str, count: usize) -> Result<Option<Vec<f64>>> 
     Ok(Some(values))
 }
 
-/// The `[left, right]` widths `node` of `path` is drawn with, or why it takes none.
-fn drawn_widths(path: &Path, node: &Node) -> std::result::Result<[f64; 2], String> {
-    let style = stroke_style(&path.info.attrs)?.ok_or("the path has no stroke")?;
-    Ok(node_width::resolved(node, style.width, style.position))
+/// The `[left, right]` widths node `at` of `path` is drawn with, or why it takes none.
+fn drawn_widths(path: &Path, at: usize) -> std::result::Result<[f64; 2], String> {
+    stroke_style(&path.info.attrs)?.ok_or("the path has no stroke")?;
+    let runs = width_points::runs(path);
+    let ending = runs.iter().find(|run| run.end == at).map(|run| run.ends[1]);
+    ending.or_else(|| runs.iter().find(|run| run.start == at).map(|run| run.ends[0])).ok_or_else(|| format!("node {at} is on no segment"))
+}
+
+/// `angle`, `rateBefore` or `rateAfter`, within its limits.
+pub(super) fn pen_value(p: &Params, key: &str, fits: fn(f64) -> bool) -> Result<Option<f64>> {
+    match p.opt_f64(key)? {
+        Some(v) if !fits(v) => Err(p.bad(format!("`{key}` is out of range: {v}"))),
+        v => Ok(v),
+    }
 }
 
 fn set_node_widths(s: &mut Session, value: &Value) -> Result<Value> {
@@ -63,11 +74,14 @@ fn set_node_widths(s: &mut Session, value: &Value) -> Result<Value> {
     let clear = p.bool_or("clear", false)?;
     let count = t.points.len();
     let (left, right) = (side_values(&p, "left", count)?, side_values(&p, "right", count)?);
-    if clear && (left.is_some() || right.is_some()) {
-        return Err(p.bad("`clear` takes no `left` or `right`"));
+    let angle = pen_value(&p, "angle", valid_angle)?;
+    let (before, after) = (pen_value(&p, "rateBefore", valid_rate)?, pen_value(&p, "rateAfter", valid_rate)?);
+    let pen = angle.is_some() || before.is_some() || after.is_some();
+    if clear && (left.is_some() || right.is_some() || pen) {
+        return Err(p.bad("`clear` takes no other value"));
     }
-    if !clear && left.is_none() && right.is_none() {
-        return Err(p.bad("give `left`, `right` or both, or `clear: true`"));
+    if !clear && left.is_none() && right.is_none() && !pen {
+        return Err(p.bad("give `left`, `right`, `angle`, `rateBefore` or `rateAfter`, or `clear: true`"));
     }
     let widths = s.edit(if clear { "Clear Node Widths" } else { "Set Node Widths" }, |font| {
         t.edit_layer(font, |layer| {
@@ -81,10 +95,13 @@ fn set_node_widths(s: &mut Session, value: &Value) -> Result<Value> {
                     if !node.on_curve() {
                         return Err(what("is not an on-curve node".into()));
                     }
-                    drawn_widths(path, node).map_err(what)?
+                    drawn_widths(path, ni).map_err(what)?
                 };
+                // Only an angle or a rate leaves the widths as they are.
                 let new = if clear {
                     None
+                } else if left.is_none() && right.is_none() {
+                    path.nodes.get(ni).and_then(node_width::get)
                 } else {
                     let [l, r] = current;
                     let pick = |side: &Option<Vec<f64>>, old: f64| side.as_ref().and_then(|v| v.get(k).copied()).unwrap_or(old);
@@ -92,6 +109,14 @@ fn set_node_widths(s: &mut Session, value: &Value) -> Result<Value> {
                 };
                 let node = path.nodes.get_mut(ni).ok_or_else(|| what("does not resolve".into()))?;
                 node_width::set(node, new).map_err(what)?;
+                let old = node_width::pen(node).unwrap_or_default();
+                let [was_before, was_after] = old.rates;
+                let next = if clear {
+                    Pen::default()
+                } else {
+                    Pen { angle: angle.unwrap_or(old.angle), rates: [before.unwrap_or(was_before), after.unwrap_or(was_after)] }
+                };
+                node_width::set_pen(node, next).map_err(what)?;
                 out.push(new.map_or(Value::Null, |[l, r]| json!([l, r])));
             }
             Ok(out)

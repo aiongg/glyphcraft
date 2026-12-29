@@ -386,6 +386,8 @@ pub struct Stand {
     pub picture: bool,
     /// The selected width point of a stroke in the open letter: the shape, the node that ends its segment, its number there.
     pub width_point: Option<(usize, usize, usize)>,
+    /// The width point a command just made or moved, which the canvas selects when it is drawn next.
+    pub width_point_made: Option<(usize, usize, usize)>,
     /// The preview has a window of its own (22.2.17), so none stands below the canvas.
     pub preview_out: bool,
     /// What the panel Dimensions and the canvas tell each other.

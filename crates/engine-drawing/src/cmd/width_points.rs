@@ -8,7 +8,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use glyphcraft_model::node_width::{MAX_NODE_WIDTH, valid_side};
+use glyphcraft_geom::Vec2;
+use glyphcraft_model::node_width::{MAX_NODE_WIDTH, Pen, valid_angle, valid_rate, valid_side};
 use glyphcraft_model::width_points::{self, MIN_GAP, Run, WidthPoint};
 use glyphcraft_model::{LayerPartsMut, Path, Shape};
 use serde_json::{Value, json};
@@ -26,7 +27,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Width Point",
             [],
             None,
-            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", segment: [shape, node] (the node that ends it, in a stroked path), t?: number between 0 and 1 (default 0.5), near?: [x, y] (the segment's point nearest to it), left?: units, right?: units, matchLayers?: bool} gives the stroke its own widths at a place between two nodes: `left` and `right` are the distances from the path to the stroke's left and right edges, looking along the path direction, from 0 to 10000 units. A side not given keeps the width the stroke has there. From one node through the segment's width points to the next node the widths change evenly. A segment has at most 16 width points, each a little apart from the others and the nodes; `index` counts them along the path from 0. `matchLayers: true` adds one at the same place, as wide as the stroke is there, on every other master, intermediate and alternate layer of the glyph with the same shapes and node types; a master or intermediate layer that differs is left alone and listed in `skipped`, and one with another number of width points on the segment refuses the edit → {widthPoint: [shape, node, index], t, widths: [left, right], matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
+            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", segment: [shape, node] (the node that ends it, in a stroked path), t?: number between 0 and 1 (default 0.5), near?: [x, y] (the segment's point nearest to it), left?: units, right?: units, angle?: degrees, rateBefore?: number, rateAfter?: number, matchLayers?: bool} gives the stroke its own widths at a place between two nodes: `left` and `right` are the distances from the path to the stroke's left and right edges, looking along the path direction, from 0 to 10000 units. A side not given keeps the width the stroke has there. `angle` (-180 to 180, counter-clockwise) turns the line across the path, the two sides lying along it; `rateBefore` and `rateAfter` (-1 to 2) say how the stroke changes on each side: 1 smoothly, -1 keeping the other value and jumping next to the point, more than 1 as 1. From one place with values of its own to the next the stroke changes smoothly. A segment has at most 16 width points, each a little apart from the others and the nodes; `index` counts them along the path from 0. `matchLayers: true` adds one at the same place, as wide as the stroke is there, on every other master, intermediate and alternate layer of the glyph with the same shapes and node types; a master or intermediate layer that differs is left alone and listed in `skipped`, and one with another number of width points on the segment refuses the edit → {widthPoint: [shape, node, index], t, widths: [left, right], matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
             has_doc,
             add
         )
@@ -37,7 +38,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Width Point",
             [],
             None,
-            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", widthPoint: [shape, node, index] (as path.penPoints lists it), t?: number between 0 and 1, near?: [x, y] (the segment's point nearest to it), left?: units, right?: units, matchLayers?: bool} moves a width point along its segment, as far as the points beside it, and sets the distances from the path to the stroke's left and right edges there, from 0 to 10000 units. What is not given stays. `matchLayers: true` moves the point on every other master, intermediate and alternate layer of the glyph with the same shapes and node types too, as far between its neighbours there; the widths are set on the one layer only → {widthPoint: [shape, node, index], t, widths: [left, right], matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
+            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", widthPoint: [shape, node, index] (as path.penPoints lists it), t?: number between 0 and 1, near?: [x, y] (the segment's point nearest to it), along?: number between 0 and 1, left?: units, right?: units, angle?: degrees, rateBefore?: number, rateAfter?: number, matchLayers?: bool} moves a width point along its segment, as far as the points beside it, or with `along` to that share of the whole path's length, on whichever segment that is, and sets the distances from the path to the stroke's left and right edges there, from 0 to 10000 units, its angle and its rates. What is not given stays. `matchLayers: true` moves the point on every other master, intermediate and alternate layer of the glyph with the same shapes and node types too, as far between its neighbours there; the widths are set on the one layer only → {widthPoint: [shape, node, index], t, widths: [left, right], matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
             has_doc,
             set
         )
@@ -57,7 +58,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Width Points",
             [],
             None,
-            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", shapes?: [index] (default: every stroked path)} the width points between the nodes of strokes → {glyph, layer, widthPoints: [{widthPoint: [shape, node, index], t, x, y, left, right, leftEdge: [x, y], rightEdge: [x, y]}]}, `x` and `y` on the path and the edges where the stroke's width there puts them",
+            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", shapes?: [index] (default: every stroked path)} the width points between the nodes of strokes → {glyph, layer, widthPoints: [{widthPoint: [shape, node, index], t, along, angle, rateBefore, rateAfter, x, y, left, right, leftEdge: [x, y], rightEdge: [x, y]}]}, `x` and `y` on the path and the edges where the stroke's width there puts them",
             has_doc,
             list
         )
@@ -109,7 +110,7 @@ fn run_at(path: &Path, end: usize) -> Outcome<Run> {
 fn run_like(path: &Path, end: usize, edited: &[WidthPoint]) -> Outcome<Run> {
     let mut run = run_at(path, end)?;
     if run.points.is_empty() {
-        let points = edited.iter().map(|p| WidthPoint { at: p.at, sides: run.sides_at(p.at) }).collect();
+        let points = edited.iter().map(|p| run.unchanging(p.at)).collect();
         run.points = points;
     }
     if run.points.len() != edited.len() {
@@ -167,6 +168,7 @@ fn add(s: &mut Session, v: &Value) -> Result<Value> {
         let path = r.parts.path(shape).ok_or_else(|| bad(format!("shape {shape} is not a path")))?;
         place(&p, path, end)?.unwrap_or(0.5)
     };
+    let pen = PenGiven::of(&p)?;
     let plan = Plan::of(s.font()?, &p, &t)?;
     let (index, point) = s.edit("Add Width Point", |font| {
         let (index, point, edited) = t.edit_layer(font, |layer| {
@@ -176,8 +178,9 @@ fn add(s: &mut Session, v: &Value) -> Result<Value> {
             let edited = run.points.clone();
             let index = edited.partition_point(|other| other.at < at);
             let at = within(at, room(&edited, index, index)).map_err(bad)?;
-            let [l, r] = run.sides_at(at);
-            let point = WidthPoint { at, sides: [left.unwrap_or(l), right.unwrap_or(r)] };
+            let there = run.unchanging(at);
+            let [l, r] = there.sides;
+            let point = WidthPoint { at, sides: [left.unwrap_or(l), right.unwrap_or(r)], pen: pen.over(there.pen) };
             run.points.insert(index, point);
             store(path, &run).map_err(bad)?;
             Ok((index, point, edited))
@@ -188,8 +191,8 @@ fn add(s: &mut Session, v: &Value) -> Result<Value> {
                 let mut run = run_like(path, end, &edited)?;
                 let there = room(&run.points, index, index);
                 let at = within(carried(point.at, room(&edited, index, index), there), there)?;
-                let sides = run.sides_at(at);
-                run.points.insert(index, WidthPoint { at, sides });
+                let new = run.unchanging(at);
+                run.points.insert(index, WidthPoint { pen: pen.over(new.pen), ..new });
                 store(path, &run)
             })?;
         }
@@ -213,8 +216,23 @@ fn set(s: &mut Session, v: &Value) -> Result<Value> {
         let path = r.parts.path(shape).ok_or_else(|| bad(format!("shape {shape} is not a path")))?;
         place(&p, path, end)?
     };
-    if to.is_none() && left.is_none() && right.is_none() {
-        return Err(p.bad("give `t`, `near`, `left` or `right`"));
+    let pen = PenGiven::of(&p)?;
+    let across = match p.opt_f64("along")? {
+        Some(share) if !(0.0..=1.0).contains(&share) => return Err(p.bad(format!("`along` must be from 0 to 1, got {share}"))),
+        Some(share) => {
+            let r = t.resolve(s.font()?)?;
+            let path = r.parts.path(shape).ok_or_else(|| bad(format!("shape {shape} is not a path")))?;
+            Some(width_points::on_path(&path.resolved(), share).ok_or_else(|| bad("the path has no length".into()))?)
+        }
+        None => None,
+    };
+    // Another segment takes the point over; on its own it moves as with `t`.
+    if let Some((there, at)) = across.filter(|a| a.0 != end) {
+        return carry_over(s, &p, &t, (shape, end, index), (there, at), [left, right], pen);
+    }
+    let to = across.map(|a| a.1).or(to);
+    if to.is_none() && left.is_none() && right.is_none() && !pen.any() {
+        return Err(p.bad("give `t`, `near`, `along`, `left`, `right`, `angle`, `rateBefore` or `rateAfter`"));
     }
     let plan = if to.is_some() { Plan::of(s.font()?, &p, &t)? } else { None };
     let point = s.edit("Set Width Point", |font| {
@@ -229,6 +247,7 @@ fn set(s: &mut Session, v: &Value) -> Result<Value> {
             }
             let [l, r] = point.sides;
             point.sides = [left.unwrap_or(l), right.unwrap_or(r)];
+            point.pen = pen.over(point.pen);
             let point = *point;
             store(path, &run).map_err(bad)?;
             Ok((point, edited))
@@ -248,6 +267,75 @@ fn set(s: &mut Session, v: &Value) -> Result<Value> {
         Ok(point)
     })?;
     Ok(with_matched(reply(shape, end, index, point), plan))
+}
+
+/// The angle and rates a command was given.
+#[derive(Clone, Copy)]
+struct PenGiven {
+    angle: Option<f64>,
+    before: Option<f64>,
+    after: Option<f64>,
+}
+
+impl PenGiven {
+    fn of(p: &Params) -> Result<Self> {
+        let value = |key, fits| super::thickness::pen_value(p, key, fits);
+        Ok(Self { angle: value("angle", valid_angle)?, before: value("rateBefore", valid_rate)?, after: value("rateAfter", valid_rate)? })
+    }
+
+    fn any(&self) -> bool {
+        self.angle.is_some() || self.before.is_some() || self.after.is_some()
+    }
+
+    fn over(&self, old: Pen) -> Pen {
+        let [before, after] = old.rates;
+        Pen { angle: self.angle.unwrap_or(old.angle), rates: [self.before.unwrap_or(before), self.after.unwrap_or(after)] }
+    }
+}
+
+/// [`set`] to a place on another segment: the point leaves the one and is put into the other, on matching layers too.
+fn carry_over(
+    s: &mut Session,
+    p: &Params,
+    t: &Targets,
+    (shape, end, index): (usize, usize, usize),
+    (there, at): (usize, f64),
+    sides: [Option<f64>; 2],
+    pen: PenGiven,
+) -> Result<Value> {
+    let bad = |m: String| p.bad(format!("`widthPoint`: [{shape}, {end}, {index}]: {m}"));
+    let plan = Plan::of(s.font()?, p, t)?;
+    // Takes point `index` off the segment at `end` and puts `change` of it at `at` of the one at `there`.
+    let carry = |path: &mut Path, change: &dyn Fn(WidthPoint) -> WidthPoint| -> Outcome<(usize, WidthPoint)> {
+        let mut from = run_at(path, end)?;
+        if index >= from.points.len() {
+            return Err("there is no such width point".into());
+        }
+        let held = from.points.remove(index);
+        store(path, &from)?;
+        let mut to = run_at(path, there)?;
+        let new = to.points.partition_point(|other| other.at < at);
+        let point = WidthPoint { at: within(at, room(&to.points, new, new))?, ..change(held) };
+        to.points.insert(new, point);
+        store(path, &to)?;
+        Ok((new, point))
+    };
+    let (new, point) = s.edit("Set Width Point", |font| {
+        let out = t.edit_layer(font, |layer| {
+            let mut parts = layer.parts_mut(t.side);
+            let path = path_in(&mut parts, shape).map_err(bad)?;
+            let change = |held: WidthPoint| {
+                let [l, r] = held.sides;
+                WidthPoint { sides: [sides[0].unwrap_or(l), sides[1].unwrap_or(r)], pen: pen.over(held.pen), ..held }
+            };
+            carry(path, &change).map_err(bad)
+        })?;
+        if let Some(plan) = &plan {
+            plan.apply(font, p, |_, parts| carry(path_at(parts, shape)?, &|held| held).map(|_| ()))?;
+        }
+        Ok(out)
+    })?;
+    Ok(with_matched(reply(shape, there, new, point), plan))
 }
 
 fn remove(s: &mut Session, v: &Value) -> Result<Value> {
@@ -323,10 +411,17 @@ fn list(s: &mut Session, v: &Value) -> Result<Value> {
             for (index, point) in run.points.iter().enumerate() {
                 let Some((at, to_left)) = width_points::place(&segment, point.at) else { continue };
                 let [left, right] = point.sides;
-                let (l, r) = (at + to_left * left, at - to_left * right);
+                let turn = point.pen.angle.to_radians();
+                let edge = Vec2::new(to_left.x * turn.cos() - to_left.y * turn.sin(), to_left.x * turn.sin() + to_left.y * turn.cos());
+                let (l, r) = (at + edge * left, at - edge * right);
+                let [before, after] = point.pen.rates;
                 out.push(json!({
                     "widthPoint": [shape, run.end, index],
                     "t": point.at,
+                    "along": width_points::along(&path, run.end, point.at),
+                    "angle": point.pen.angle,
+                    "rateBefore": before,
+                    "rateAfter": after,
                     "x": at.x,
                     "y": at.y,
                     "left": left,

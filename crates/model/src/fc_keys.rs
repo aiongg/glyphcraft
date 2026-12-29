@@ -47,6 +47,8 @@ pub const NODE_WIDTH: &str = "com.glyphcraft.nodeWidth";
 /// `{"at", "left", "right"}`, the segment's parameter from 0 to 1 and widths in font units
 /// (`path.addPenPoint`, `crate::width_points`).
 pub const WIDTH_POINTS: &str = "com.glyphcraft.widthPoints";
+/// The angle and the rates of a node's own stroke width (`crate::node_width`).
+pub const NODE_PEN: &str = "com.glyphcraft.nodePen";
 /// A corner that was cut, on its first node: `{"kind": "round"|"inkTrap"|"open"|"loop", "size": number, "before", "corner",
 /// "after"}`, the last three `[now, was]`, each a flat list of coordinates from that node: the points of the curve before
 /// the corner, of the corner and of the curve after it (`path.setCorner`).
@@ -119,6 +121,7 @@ pub const ALL: &[(&str, Owner)] = &[
     (SERVANT, Owner::Node),
     (NODE_WIDTH, Owner::Node),
     (WIDTH_POINTS, Owner::Node),
+    (NODE_PEN, Owner::Node),
     (CORNER, Owner::Node),
     (GUIDE_THICKNESS, Owner::Guide),
     (GUIDE_MARKERS, Owner::Guide),
