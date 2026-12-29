@@ -20,6 +20,7 @@ details = [
   "Set size and master for the line the cursor is in.",
   "Cursor keys, selection, cut, copy and paste work as in any text. ⌥ arrows jump by word on a Mac.",
   "A pasted `/a.sc` becomes that glyph. Copying a glyph without Unicode gives `/name`.",
+  "A typed `/Aacute` becomes that glyph at the next space or slash; Undo gives the typed text back. A name the font lacks stays text, and so does one letter right behind another, as in `km/h`. *(ours)*",
   "A character the font lacks stays in the line as a pale letter, never dropped. *(ours)*",
   "Kerning and features apply, so the line matches the finished font. *(ours)*",
   "Long lines wrap at a space, and never before they are 14 em long.",

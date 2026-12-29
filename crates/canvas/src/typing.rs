@@ -3,7 +3,7 @@
 use egui::{Align2, Event, FontId, Id, Key, Ui, vec2};
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::state::{Mode, Tab};
-use glyphcraft_kit::{Caret, Cx, Place, clip, gap, json, plain, size};
+use glyphcraft_kit::{Caret, Cx, Front, Place, clip, gap, json, plain, size};
 use glyphcraft_spacing::kerning::KernIndex;
 use glyphcraft_widgets::pair_context::PairContext;
 
@@ -11,6 +11,8 @@ use crate::{Page, accents, behind, put};
 
 /// The most characters taken at once: a longer text is pasted by mistake.
 const MOST: usize = 20_000;
+/// The longest glyph name that is read back from a line.
+const MOST_NAME: usize = 64;
 
 enum Typed {
     Letters(Vec<String>),
@@ -44,11 +46,17 @@ pub(crate) fn take(ui: &Ui, page: &Page<'_>) {
     let left = page.plan.caret(caret.line, caret.at).is_some_and(|(_, row)| row.right_to_left);
     let mut typed = Vec::new();
     let mut missing = String::new();
-    let (mut drawing, mut pasted) = (false, false);
+    let (mut drawing, mut pasted, mut ends) = (false, false, false);
     ui.input(|input| {
         for event in &input.events {
             match event {
-                Event::Text(text) => letters(font, text, false, &mut typed, &mut missing),
+                // A space or a slash ends a name after a slash: each is taken on its own, so that the name before it is read.
+                Event::Text(text) => {
+                    for part in text.split_inclusive([' ', '/']) {
+                        ends |= part.ends_with([' ', '/']);
+                        letters(font, part, false, &mut typed, &mut missing);
+                    }
+                }
                 Event::Paste(text) if clip::is_drawing(text) => drawing = true,
                 Event::Paste(text) => {
                     pasted = true;
@@ -100,18 +108,32 @@ pub(crate) fn take(ui: &Ui, page: &Page<'_>) {
     {
         page.cx.say(words);
     }
-    page.cx.change_tab(move |tab| {
-        if pasted {
-            tab.as_one(|tab| carry_out(tab, typed));
-        } else {
-            carry_out(tab, typed);
-        }
-        tab.leave_text();
-    });
+    if pasted {
+        page.cx.change_tab(move |tab| {
+            tab.as_one(|tab| carry_out(tab, None, typed));
+            tab.leave_text();
+        });
+    } else if ends {
+        page.cx.work(move |session, desk, stand| {
+            if let Front::Tab(id) = stand.front
+                && let Some(tab) = desk.tab_mut(id)
+            {
+                carry_out(tab, session.font().ok(), typed);
+                tab.leave_text();
+            }
+            None
+        });
+    } else {
+        page.cx.change_tab(move |tab| {
+            carry_out(tab, None, typed);
+            tab.leave_text();
+        });
+    }
     ui.ctx().request_repaint();
 }
 
-fn carry_out(tab: &mut Tab, typed: Vec<(Typed, bool)>) {
+/// `font`: the names typed after a slash become their glyphs.
+fn carry_out(tab: &mut Tab, font: Option<&Font>, typed: Vec<(Typed, bool)>) {
     for (typed, shift) in typed {
         let Caret { line, at } = tab.caret();
         let moves = !matches!(typed, Typed::Letters(_) | Typed::Line | Typed::Back | Typed::Forward);
@@ -125,7 +147,12 @@ fn carry_out(tab: &mut Tab, typed: Vec<(Typed, bool)>) {
                 tab.set_caret(held.map_or(Caret { line, at }, |(start, end)| if on { end } else { start }))
             }
             Typed::Forward if held.is_some() => tab.delete_back(),
-            Typed::Letters(letters) => tab.insert(letters),
+            Typed::Letters(letters) => {
+                tab.insert(letters);
+                if let Some(font) = font {
+                    set_named(tab, font);
+                }
+            }
             Typed::Line => tab.new_line(),
             Typed::Back => tab.delete_back(),
             Typed::Forward => tab.as_one(|tab| {
@@ -322,6 +349,7 @@ pub(crate) fn names(font: &Font, text: &str, named: bool, missing: &mut String) 
 fn letters(font: &Font, text: &str, named: bool, typed: &mut Vec<(Typed, bool)>, missing: &mut String) {
     let mut row = Vec::new();
     let mut rest = text;
+    let mut joined = false;
     for _ in 0..MOST {
         let mut characters = rest.chars();
         let Some(character) = characters.next() else { break };
@@ -329,13 +357,16 @@ fn letters(font: &Font, text: &str, named: bool, typed: &mut Vec<(Typed, bool)>,
         if character == '\n' {
             typed.push((Typed::Letters(std::mem::take(&mut row)), false));
             typed.push((Typed::Line, false));
+            joined = false;
             continue;
         }
-        if let Some((name, after)) = (named && character == '/').then(|| by_name(font, rest)).flatten() {
+        if let Some((name, after)) = (named && character == '/').then(|| by_name(font, rest, joined)).flatten() {
             row.push(name);
             rest = after;
+            joined = false;
             continue;
         }
+        joined = character.is_ascii_alphabetic();
         let code = u32::from(character);
         match font.glyphs.iter().find(|glyph| glyph.unicodes.contains(&code)) {
             Some(glyph) => row.push(glyph.name.to_string()),
@@ -354,13 +385,70 @@ fn letters(font: &Font, text: &str, named: bool, typed: &mut Vec<(Typed, bool)>,
     }
 }
 
-/// The glyph a text after a slash names, and what follows it. Only a glyph without a character is meant: elsewhere the slash
-/// is one, as in `km/h`. A space ends the name and is no letter.
-fn by_name<'t>(font: &Font, text: &'t str) -> Option<(String, &'t str)> {
+/// The glyph a text after a slash names, and what follows it. A space ends the name and is no letter. `joined`: a letter
+/// stands right before the slash.
+fn by_name<'t>(font: &Font, text: &'t str, joined: bool) -> Option<(String, &'t str)> {
     let end = text.find(|c: char| !(c.is_alphanumeric() || matches!(c, '.' | '_' | '-'))).unwrap_or(text.len());
     let (name, after) = text.split_at_checked(end)?;
-    let glyph = font.glyph(name).filter(|glyph| glyph.unicodes.is_empty())?;
-    Some((glyph.name.to_string(), after.strip_prefix(' ').unwrap_or(after)))
+    let glyph = named(font, name, joined)?;
+    Some((glyph, after.strip_prefix(' ').unwrap_or(after)))
+}
+
+/// The glyph called `name`, where a slash before it means the name. A glyph of one letter with a character is typed as
+/// it is, so right behind another letter its slash stays a slash, as in `km/h`.
+fn named(font: &Font, name: &str, joined: bool) -> Option<String> {
+    let glyph = font.glyph(name)?;
+    let plain = joined && name.chars().nth(1).is_none() && !glyph.unicodes.is_empty();
+    (!plain).then(|| glyph.name.to_string())
+}
+
+/// After a space or a slash was typed: sets the glyph whose name stands before it behind a slash, as one step of its own,
+/// so that Undo gives the typed text back. An unknown name stays.
+fn set_named(tab: &mut Tab, font: &Font) {
+    let Caret { line, at } = tab.caret();
+    let Some(row) = tab.lines().get(line).map(|row| row.letters.as_slice()) else { return };
+    let character = |place: usize| {
+        let name = row.get(place)?;
+        match font.glyph(name) {
+            Some(glyph) => char::from_u32(*glyph.unicodes.first()?),
+            // A font without them still has the pale letters of a typed space and slash.
+            None => match name.as_str() {
+                "space" => Some(' '),
+                "slash" => Some('/'),
+                _ => None,
+            },
+        }
+    };
+    let Some(end) = at.checked_sub(1) else { return };
+    let ended = character(end);
+    if !matches!(ended, Some(' ' | '/')) {
+        return;
+    }
+    // The letters of the name, the last first, back to its slash.
+    let mut name = String::new();
+    let mut slash = None;
+    for place in (0..end).rev().take(MOST_NAME) {
+        match character(place) {
+            Some('/') => {
+                slash = Some(place);
+                break;
+            }
+            Some(one) if one.is_alphanumeric() || matches!(one, '.' | '_' | '-') => name.insert(0, one),
+            _ => return,
+        }
+    }
+    let Some(slash) = slash else { return };
+    let joined = slash.checked_sub(1).and_then(character).is_some_and(|before| before.is_ascii_alphabetic());
+    let Some(glyph) = named(font, &name, joined) else { return };
+    tab.as_one(|tab| {
+        // A space only ends the name; a slash begins the next one and stays.
+        let to = if ended == Some(' ') { at } else { end };
+        tab.select_text(Caret { line, at: slash }, Caret { line, at: to });
+        tab.insert([glyph]);
+        if ended == Some('/') {
+            tab.step_caret(1);
+        }
+    });
 }
 
 /// The selected letters as text: a glyph without a character as its name after a slash.
@@ -413,4 +501,57 @@ pub(crate) fn word(tab: &Tab, place: Place) -> (Caret, Caret) {
     let start = (0..place.letter).rev().find(|at| space(*at)).map_or(0, |at| at.saturating_add(1));
     let end = (place.letter..letters.len()).find(|at| space(*at)).unwrap_or(letters.len());
     (Caret { line, at: start }, Caret { line, at: end })
+}
+
+#[cfg(test)]
+mod tests {
+    use glyphcraft_kit::Desk;
+    use glyphcraft_kit::engine::model::{Font, Glyph, GlyphTable};
+
+    use super::{carry_out, letters};
+
+    fn typed(tab: &mut glyphcraft_kit::state::Tab, font: &Font, text: &str) {
+        for one in text.chars() {
+            let (mut all, mut missing) = (Vec::new(), String::new());
+            letters(font, &one.to_string(), false, &mut all, &mut missing);
+            carry_out(tab, Some(font), all);
+        }
+    }
+
+    #[test]
+    fn a_name_typed_after_a_slash_becomes_its_glyph_and_undo_gives_the_text_back() {
+        let mut font = Font::new("Test");
+        font.glyphs = GlyphTable::default();
+        let characters = [
+            ("space", ' '),
+            ("slash", '/'),
+            ("A", 'A'),
+            ("Aacute", 'Á'),
+            ("a", 'a'),
+            ("c", 'c'),
+            ("u", 'u'),
+            ("t", 't'),
+            ("e", 'e'),
+            ("k", 'k'),
+            ("m", 'm'),
+            ("h", 'h'),
+        ];
+        for (name, one) in characters {
+            let mut glyph = Glyph::new(name);
+            glyph.unicodes = vec![u32::from(one)];
+            font.glyphs.push(glyph);
+        }
+        let mut desk = Desk::default();
+        let id = desk.open(&[]).unwrap();
+        let tab = desk.tab_mut(id).unwrap();
+        let line = |tab: &glyphcraft_kit::state::Tab| tab.lines()[0].letters.join(" ");
+
+        typed(tab, &font, "/Aacute ");
+        assert_eq!(line(tab), "Aacute");
+        assert!(tab.undo());
+        assert_eq!(line(tab), "slash A a c u t e space");
+
+        typed(tab, &font, "/cute km/h /Aacute/h ");
+        assert_eq!(line(tab), "slash A a c u t e space slash c u t e space k m slash h space Aacute h");
+    }
 }
