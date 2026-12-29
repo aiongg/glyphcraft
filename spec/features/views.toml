@@ -63,7 +63,7 @@ rows = [
   { label = "Curvature strokes", serves = ["1.2.10"] },
   { label = "Path direction", serves = ["2.1.5"], note = "small arrows on the outline, when switched on" },
   { label = "Point paths between masters", serves = ["9.2.9"], when = "later" },
-  { label = "Pixels behind the letter", serves = ["15.6", "15.5"], when = "later" },
+  { label = "Pixels behind the letter", serves = ["15.6", "15.5"] },
   { label = "Pixels to draw", serves = ["1.1.7", "14.2.11"], when = "later" },
 ]
 

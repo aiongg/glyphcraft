@@ -276,7 +276,7 @@ rows = [
   { label = "Show Group Members", serves = ["6.2.2"] },
   { label = "Show Curvature", serves = ["1.2.10"] },
   { label = "Show Path Direction", serves = ["2.1.5"] },
-  { label = "Show Pixels", serves = ["15.6"], when = "later" },
+  { label = "Show Pixels", serves = ["15.6"] },
   { line = true },
   { label = "Show Preview", serves = ["11.6"], note = "the strip below the page" },
   { line = true },

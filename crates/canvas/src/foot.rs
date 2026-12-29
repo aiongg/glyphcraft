@@ -6,6 +6,7 @@ use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::state::Camera;
 use glyphcraft_kit::{Cx, Direction, Ui, gap};
 use glyphcraft_widgets::fields::Num;
+use glyphcraft_widgets::pixels;
 use glyphcraft_widgets::styled::Styled;
 
 use crate::features::Shaped;
@@ -17,8 +18,8 @@ pub(crate) const WINDOW: &str = "22.2.17";
 /// What a preview shows, and the ways to look at it: the same below the canvas and in the window of its own.
 pub(crate) fn preview_controls(row: &mut Ui, cx: &Cx<'_>, doc: &DocState, styled: &mut Styled) {
     styled.choose(row, doc, true, 160.0);
-    styled.choose_size(row, 72.0);
-    styled.looks(row);
+    styled.choose_size(row, cx, 72.0);
+    styled.looks(row, cx);
     styled.choose_palette(row, cx, 110.0);
 }
 
@@ -37,6 +38,9 @@ pub(crate) fn show(ui: &mut Ui, rect: Rect, page: &Page<'_>, features: &mut Shap
             strip::hand(&row, doc, styled.choices());
             cx.open(WINDOW);
         }
+    } else if cx.is_on(pixels::SWITCH) && !cx.stand.preview_out {
+        styled.grid.choose(&mut row);
+        pixels::toggle(&mut row, cx);
     }
     features.show(&mut row, cx);
     let ways = [Direction::Automatic, Direction::LeftToRight, Direction::RightToLeft, Direction::TopToBottom];

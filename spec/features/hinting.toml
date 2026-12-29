@@ -118,7 +118,8 @@ details = [
 id = "15.6"
 name = "Preview pixels"
 what = "See small sizes before the export."
-when = "later"
+how = "View › Show › *Pixels*, or its button at the foot of the tab"
+when = "v1"
 ref = "Glyphs"
 details = [
   "Choose the size in pixels, 12 at the start.",
