@@ -12,7 +12,7 @@ use glyphcraft_kit::{Cx, Look, Ui, gap, icons, size};
 use super::editor::Editor;
 use super::matching;
 use super::tree::{Key, Line, Place, Sort, What, lines};
-use super::{Here, Layers, act, menus};
+use super::{Here, Layers, act, menus, swatch};
 use crate::picture;
 
 pub(super) const ROW: f32 = picture::ROW;
@@ -460,6 +460,24 @@ impl Row<'_, '_> {
             icons::paint(ui.painter(), sign, "warning", size::ICON, look.warn);
             ui.interact(Rect::from_center_size(sign, vec2(size::ICON, ROW)), id.with("wrong"), Sense::hover()).on_hover_text(wrong);
             right -= size::ICON + gap::XS;
+        }
+        let colors = swatch::of(self.cx, self.here, line, look.ink);
+        if !colors.is_empty() {
+            let wide = swatch::SIDE * colors.len() as f32 + gap::XS * (colors.len() - 1) as f32;
+            let room = Rect::from_min_size(pos2(right - wide, rect.center().y - swatch::SIDE / 2.0), vec2(wide, swatch::SIDE));
+            let mut at = room.min;
+            for color in &colors {
+                swatch::paint(ui, Rect::from_min_size(at, vec2(swatch::SIDE, swatch::SIDE)), color);
+                at.x += swatch::SIDE + gap::XS;
+            }
+            let press = ui.interact(room.expand(3.0), id.with("color"), Sense::click());
+            press.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Color of {}", line.text)));
+            if press.on_hover_text("Color").clicked() && fresh(ui) {
+                panel.own = true;
+                panel.picked = Some(line.key.clone());
+                act::show_color(panel, self.cx, self.here, line);
+            }
+            right = room.left() - gap::S;
         }
         let mut note = line.note.clone();
         // A version's date gives way to its name: first the year goes, then the date, which stays on the pointer.
