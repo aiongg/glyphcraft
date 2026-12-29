@@ -54,9 +54,11 @@ pub(crate) fn on_screen(ctx: &Context) {
         (kept.size, kept.until) = (outer.size(), now + SETTLES);
     }
     if now < kept.until {
-        let mut room = monitor.work_points_at(facts.scale.unwrap_or_else(|| ctx.pixels_per_point()));
+        // The facts give the scale of the screen; the window's points are larger by the text size.
+        let scale = facts.scale.map_or_else(|| ctx.pixels_per_point(), |scale| scale * ctx.zoom_factor());
+        let mut room = monitor.work_points_at(scale);
         if monitor.work_px.is_none() {
-            room.max.y -= FOOT;
+            room.max.y -= FOOT / ctx.zoom_factor();
         }
         let size = outer.size().min(room.size());
         let at = outer.min.min(room.max - size).max(room.min);
