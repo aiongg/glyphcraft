@@ -58,6 +58,30 @@ impl Selected {
         (!shapes.is_empty()).then(|| Selected { glyph: glyph.name.clone(), layer: id.to_owned(), shapes })
     }
 
+    /// Every path of the color layer one works in: what a color goes to while nothing is selected.
+    pub(super) fn all(cx: &Cx<'_>) -> Option<Selected> {
+        let tab = cx.tab().filter(|_| cx.tool() != Tool::Text)?;
+        let glyph = cx.font()?.glyph(tab.open_letter()?)?;
+        let id = cx.layer()?;
+        let layer = glyph.layers.iter().find(|layer| layer.id == id).filter(|layer| layer.info.attrs.full_color)?;
+        let shapes: Vec<usize> = layer.shapes.iter().enumerate().filter(|(_, shape)| matches!(shape, Shape::Path(_))).map(|(at, _)| at).collect();
+        (!shapes.is_empty()).then(|| Selected { glyph: glyph.name.clone(), layer: id.to_owned(), shapes })
+    }
+
+    /// Why a color can't go to the shapes that are selected: the drawing one works in is no color layer.
+    pub(super) fn lacks_color_layer(cx: &Cx<'_>) -> Option<&'static str> {
+        let tab = cx.tab().filter(|_| cx.tool() != Tool::Text)?;
+        let glyph = cx.font()?.glyph(tab.open_letter()?)?;
+        let id = cx.layer()?;
+        let layer = glyph.layers.iter().find(|layer| layer.id == id).filter(|layer| !layer.info.attrs.full_color)?;
+        if tab.selection.shapes.is_empty() && tab.selection.points.is_empty() {
+            return None;
+        }
+        let master = if layer.is_master_layer() { layer.id.as_str() } else { cx.master()? };
+        let has = glyph.layers.iter().any(|other| other.info.attrs.full_color && other.master == master);
+        Some(if has { "Colors go on a color layer: choose it in Layers" } else { "Colors need a color layer: add one with + at the foot of Layers" })
+    }
+
     /// `params` with the paths they are about.
     fn on(&self, mut params: Value) -> Value {
         if let Some(map) = params.as_object_mut() {
@@ -637,19 +661,25 @@ impl Front {
             steps.push(on.step("attributes.setStrokeColor", json!({"color": color})));
             cx.run("command.batch", json!({"label": "Set Stroke Color", "steps": steps}));
         } else {
-            // Paths of which only some have a gradient lose it in the same step.
-            let (on, params) = (on.clone(), on.on(json!({})));
-            cx.work(move |session, _, _| {
-                let done = session.one_step("Set Fill Color", |session| {
-                    if session.query("attributes.describe", &params)?["anyGradient"].as_bool() == Some(true) {
-                        session.execute("attributes.removeGradient", &params)?;
-                    }
-                    session.execute("attributes.setFillColor", &on.on(json!({"color": color})))
-                });
-                done.err().map(|error| glyphcraft_kit::plain(&error))
-            });
+            fill(cx, on, row);
         }
     }
+}
+
+/// Fills the paths with the palette's color `row`.
+pub(super) fn fill(cx: &Cx<'_>, on: &Selected, row: usize) {
+    let color = json!({"palette": row});
+    // Paths of which only some have a gradient lose it in the same step.
+    let (on, params) = (on.clone(), on.on(json!({})));
+    cx.work(move |session, _, _| {
+        let done = session.one_step("Set Fill Color", |session| {
+            if session.query("attributes.describe", &params)?["anyGradient"].as_bool() == Some(true) {
+                session.execute("attributes.removeGradient", &params)?;
+            }
+            session.execute("attributes.setFillColor", &on.on(json!({"color": color})))
+        });
+        done.err().map(|error| glyphcraft_kit::plain(&error))
+    });
 }
 
 /// Linear, radial, around a point, and the button that turns the gradient round.
