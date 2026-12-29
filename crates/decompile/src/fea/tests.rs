@@ -750,7 +750,9 @@ fn records_that_name_one_another_take_a_bounded_number_of_rounds() {
         let bytes = write::tests::gsub(&lookups);
         let mut alternates = crate::feature_variations::tests::plan_of(&records);
         let mut leaving = Leaving { alternates: &mut alternates, layers: HashSet::new(), work: Work { units, ..Work::default() } };
-        let made = rebuild(&FontRef::new(&bytes).unwrap(), &names, &[], &mut GivenBack::default(), false, &HashSet::new(), &mut leaving).unwrap();
+        let made =
+            rebuild(&FontRef::new(&bytes).unwrap(), &names, &[], &mut GivenBack::default(), false, &crate::anchors::Found::default(), &mut leaving)
+                .unwrap();
         assert_eq!(alternates.len(), convert, "{chain} records, {units} units");
         // Every lookup is written but that of a record that converts.
         let rules = code(&made.features.prefixes, PREFIX).matches("sub g").count();
