@@ -332,6 +332,7 @@ rows = [
   { label = "Lines", serves = ["12.1.1", "11.1"] },
   { label = "Properties", serves = ["12.1.1", "1.4.1"] },
   { label = "Transform", serves = ["12.1.1", "2.2.1"] },
+  { label = "Used In", serves = ["12.1.1", "5.2.10"] },
   { line = true },
   { label = "Extensions", serves = ["17.1.5"], when = "later" },
   { label = "Scripts", key = "⌥⌘M", serves = ["17.1.2", "17.1.3"], when = "later" },

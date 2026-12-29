@@ -224,6 +224,10 @@ Click the glyph name in the component Info box and choose another glyph
 accent that sat too high: the difference in position, size, slant, angle and axis values.
 `component.sameChangeGlyphs` lists the glyphs that have the component in the same place.
 
+With `members`, the command changes exactly those components, wherever they stand. The panel Used In (20.1.12) calls it
+so while its link is on: the members are fixed when the component is first shown, so a long move loses none of them, and
+its step is folded into the step of Undo that changed the component.
+
 - The font keeps no time at which a glyph was opened. *Before* goes back through Undo: to where the
   component came into the glyph, or to the last step that changed it in another glyph as well. A
   glyph that has had a part of the change through an earlier Same Change gets only what was done

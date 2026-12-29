@@ -12,7 +12,6 @@ pub mod part;
 pub mod paste;
 pub mod rename;
 pub mod replace;
-pub mod same_change;
 pub mod sets;
 
 use glyphcraft_kit::engine::model::glyphdata::sets::is_mark;
