@@ -26,7 +26,7 @@ pub fn lookup_users(read: &[(EntryRef, EntryRules)], features: &Features) -> Has
         if snippet_of(features, *entry).is_none_or(|e| e.disabled) {
             continue;
         }
-        for rule in &rules.rules {
+        for rule in rules.rules.iter().filter(|r| !r.is_off()) {
             let letters = rule.pattern.before.iter().chain(&rule.pattern.input).chain(&rule.pattern.after);
             for name in letters.flat_map(|i| &i.lookups).chain(&rule.runs) {
                 match (&rule.place.feature, &rule.place.lookup) {

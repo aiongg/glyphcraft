@@ -1,6 +1,6 @@
 //! The glyphs behind the letters of a rule: a name, a class, a list with ranges, or a `$[…]` token.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -24,6 +24,19 @@ pub struct GlyphSet {
     pub complete: bool,
 }
 
+/// One part of a letter or set, as it is written: a glyph, a class, a `$[…]` token. A range is given as its glyphs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Member {
+    /// What a rule takes for it: a glyph's name, `@Class` or `$[…]`.
+    pub text: String,
+    /// The class, without its `@`.
+    pub class: Option<String>,
+    pub glyphs: Arc<Vec<String>>,
+    pub complete: bool,
+    /// Glyphs that are added to the font can join it.
+    pub live: bool,
+}
+
 /// A place in the assembled code: classes, prefixes, features; the entry's index; the byte.
 type At = (u8, usize, usize);
 
@@ -32,6 +45,8 @@ struct Definition<'a> {
     /// The members, as written.
     body: &'a str,
     mark: bool,
+    /// Update writes it.
+    automatic: bool,
 }
 
 /// The classes of a font's code, read as rules ask for them.
@@ -67,7 +82,10 @@ impl<'a> Sets<'a> {
         let mut out =
             Self { known, token, definitions: Vec::new(), by_name: HashMap::new(), done: HashMap::new(), names: MAX_NAMES, ranges: MAX_RANGE_NAMES };
         for (index, class) in features.classes.iter().enumerate().filter(|(_, c)| !c.disabled) {
-            out.define(class.name.trim_start_matches('@'), Definition { at: (0, index, 0), body: &class.code, mark: false });
+            out.define(
+                class.name.trim_start_matches('@'),
+                Definition { at: (0, index, 0), body: &class.code, mark: false, automatic: class.automatic },
+            );
         }
         for (entry, rules) in read {
             let group = match entry.kind {
@@ -78,7 +96,8 @@ impl<'a> Sets<'a> {
             let Some(snippet) = group.get(entry.index).filter(|s| !s.disabled) else { continue };
             for class in &rules.classes {
                 let body = snippet.code.get(class.body.clone()).unwrap_or_default();
-                out.define(&class.name, Definition { at: (group_order(*entry), entry.index, class.body.start), body, mark: class.mark });
+                let at = (group_order(*entry), entry.index, class.body.start);
+                out.define(&class.name, Definition { at, body, mark: class.mark, automatic: snippet.automatic });
             }
         }
         out
@@ -96,6 +115,94 @@ impl<'a> Sets<'a> {
             Some(name) => self.class(name, at, 0),
             None => self.written(code, item.span.clone(), at),
         }
+    }
+
+    /// The glyphs of the class `name` as it stands at the end of the code.
+    pub fn named(&mut self, name: &str) -> GlyphSet {
+        self.class(name, (u8::MAX, 0, 0), 0)
+    }
+
+    /// The glyphs of a `$[…]` token.
+    pub fn of_token(&self, token: &str) -> Option<Vec<String>> {
+        (self.token)(token)
+    }
+
+    /// The glyphs of `text`, a letter or set that is not in the code yet.
+    pub fn of_text(&mut self, text: &str) -> GlyphSet {
+        self.members(text, (u8::MAX, 0, 0), 0)
+    }
+
+    /// The first part of `text` whose glyphs can become more when glyphs are added to the font: a class that Update writes,
+    /// a `$[…]` token, or a class with one of them in it.
+    pub fn live_part(&self, text: &str) -> Option<String> {
+        let mut seen: HashSet<String> = HashSet::new();
+        tokenize(text).iter().map(|t| self::text(text, t)).find(|word| self.is_live(word, &mut seen)).map(str::to_string)
+    }
+
+    fn is_live(&self, word: &str, seen: &mut HashSet<String>) -> bool {
+        let mut waiting = vec![word.to_string()];
+        while let Some(word) = waiting.pop() {
+            if word.starts_with("$[") {
+                return true;
+            }
+            let Some(name) = word.strip_prefix('@') else { continue };
+            if !seen.insert(name.to_string()) {
+                continue;
+            }
+            for d in self.by_name.get(name).into_iter().flatten().filter_map(|i| self.definitions.get(*i)) {
+                if d.automatic {
+                    return true;
+                }
+                let toks = tokenize(d.body);
+                waiting.extend(toks.iter().filter(|t| matches!(t.kind, Kind::Class | Kind::Token)).map(|t| text(d.body, t).to_string()));
+            }
+        }
+        false
+    }
+
+    /// The parts of `item` in the order they are written.
+    pub fn parts(&mut self, entry: EntryRef, code: &str, item: &Item) -> Vec<Member> {
+        let at = (group_order(entry), entry.index, item.span.start);
+        let written = code.get(item.span.clone()).unwrap_or_default();
+        let toks = tokenize(written);
+        let mut out: Vec<Member> = Vec::new();
+        let mut i = 0usize;
+        while let Some(t) = toks.get(i) {
+            let word = text(written, t);
+            let mut taken = 1;
+            match t.kind {
+                Kind::Word => {
+                    taken = member(written, &toks, i, self.known, &mut Vec::new()).max(1);
+                    let end = toks.get(i.saturating_add(taken).saturating_sub(1)).map_or(t.end, |t| t.end);
+                    let set = self.members(written.get(t.start..end).unwrap_or_default(), at, 0);
+                    if set.names.is_empty() {
+                        out.push(Member { text: word.to_string(), class: None, glyphs: set.names, complete: false, live: false });
+                    } else {
+                        out.extend(set.names.iter().map(|name| Member {
+                            text: name.clone(),
+                            class: None,
+                            glyphs: Arc::new(vec![name.clone()]),
+                            complete: set.complete,
+                            live: false,
+                        }));
+                    }
+                }
+                Kind::Class => {
+                    let name = word.trim_start_matches('@').to_string();
+                    let GlyphSet { names: glyphs, complete } = self.class(&name, at, 0);
+                    let live = self.live_part(word).is_some();
+                    out.push(Member { text: word.to_string(), class: Some(name), glyphs, complete, live });
+                }
+                Kind::Token => {
+                    let glyphs = (self.token)(word);
+                    let complete = glyphs.is_some();
+                    out.push(Member { text: word.to_string(), class: None, glyphs: Arc::new(glyphs.unwrap_or_default()), complete, live: true });
+                }
+                Kind::Str | Kind::Punct(_) => {}
+            }
+            i = i.saturating_add(taken);
+        }
+        out
     }
 
     fn written(&mut self, code: &str, span: Range<usize>, at: At) -> GlyphSet {
