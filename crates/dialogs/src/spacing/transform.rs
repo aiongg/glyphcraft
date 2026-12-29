@@ -23,7 +23,7 @@ fn state(cx: &Cx<'_>) -> RowState {
 const SIDES: [(&str, &str, &str); 3] = [("Both Sides", "sides", "both"), ("Left", "side-left", "left"), ("Right", "side-right", "right")];
 
 /// The same for a height.
-const ENDS: [(&str, &str, &str); 3] = [("Both Ends", "sides", "both"), ("Top", "side-top", "top"), ("Bottom", "side-bottom", "bottom")];
+const ENDS: [(&str, &str, &str); 3] = [("Both Ends", "ends", "both"), ("Top", "side-top", "top"), ("Bottom", "side-bottom", "bottom")];
 
 /// The columns of the list of what a change in columns does.
 const UPRIGHT: [(&str, &str); 3] = [("side-top", "Top"), ("side-bottom", "Bottom"), ("advance-height", "Height")];
@@ -216,7 +216,8 @@ impl Part for Transform {
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         form::row(ui, "Change", |ui| {
-            if let Some(at) = Tabs::new("Change", &["Sidebearings", "Width"], usize::from(self.wide)).fitted().show(ui) {
+            let advance = if in_columns(cx) { "Height" } else { "Width" };
+            if let Some(at) = Tabs::new("Change", &["Sidebearings", advance], usize::from(self.wide)).fitted().show(ui) {
                 self.wide = at == 1;
                 self.cursor = Cursor::default();
                 ui.ctx().request_repaint();

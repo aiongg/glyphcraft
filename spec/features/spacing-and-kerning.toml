@@ -161,7 +161,7 @@ how = "Type the group name beside the pair in the control bar"
 when = "v1"
 ref = "Glyphs"
 details = [
-  "Every letter has two groups: one for its left side and one for its right.",
+  "Every letter has two groups: one for its left side and one for its right. For columns it also has a top and a bottom group.",
   "Groups count in all masters.",
   "Name: letters, figures, `_`, `.` and `-`. Usually a typical letter, such as `o`.",
   "The field shows `@o` in blue. Without a group it says *Group* in gray.",

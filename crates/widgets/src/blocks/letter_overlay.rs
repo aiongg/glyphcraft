@@ -87,7 +87,7 @@ struct Shape {
 pub(super) struct Shapes {
     /// The font, its state, the master and the density of the screen the shapes are for.
     stamp: (u64, u64, String, u32),
-    meshes: HashMap<(String, bool, u32), Option<Arc<Shape>>>,
+    meshes: HashMap<(String, Edge, u32), Option<Arc<Shape>>>,
     /// What each glyph draws, in font units.
     inks: HashMap<String, Option<glyphcraft_geom::Rect>>,
 }
@@ -112,10 +112,24 @@ impl Shapes {
         ink
     }
 
-    /// `right`: the right edge of the letter meets the neighbor.
-    fn shape(&mut self, drawn: Drawn<'_>, name: &str, right: bool, em: f32, pixels: f32) -> Option<Arc<Shape>> {
-        let made = || shape(drawn, name, right, em, pixels).map(Arc::new);
-        self.meshes.entry((name.to_owned(), right, em.to_bits())).or_insert_with(made).clone()
+    fn shape(&mut self, drawn: Drawn<'_>, name: &str, edge: Edge, em: f32, pixels: f32) -> Option<Arc<Shape>> {
+        let made = || shape(drawn, name, edge, em, pixels).map(Arc::new);
+        self.meshes.entry((name.to_owned(), edge, em.to_bits())).or_insert_with(made).clone()
+    }
+}
+
+/// The edge of a letter that meets the neighbor in a pair: at a side in a line, at the top or the bottom in a column.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Edge {
+    Left,
+    Right,
+    Top,
+    Bottom,
+}
+
+impl Edge {
+    fn down(self) -> bool {
+        matches!(self, Edge::Top | Edge::Bottom)
     }
 }
 
@@ -132,13 +146,24 @@ fn on_grid(painter: &egui::Painter, at: f32) -> f32 {
     (at * pixels).round() / pixels
 }
 
-fn shape(drawn: Drawn<'_>, name: &str, right: bool, em: f32, pixels: f32) -> Option<Shape> {
+fn shape(drawn: Drawn<'_>, name: &str, edge: Edge, em: f32, pixels: f32) -> Option<Shape> {
     let path = drawn.letters.outline(drawn.doc, name, drawn.master).filter(|path| !path.elements().is_empty())?;
     let scale = f64::from(em / f32::from(drawn.doc.font.units_per_em.max(1)));
     let contours = flatten(&path, Affine::new([scale, 0.0, 0.0, -scale, 0.0, 0.0]));
     let clip = Rect::from_center_size(Pos2::ZERO, vec2(8.0 * em, 8.0 * em));
     let fill = nonzero(&contours, clip, Color32::WHITE, pixels)?;
-    let strip = strip(&fill, &contours, right, em, pixels);
+    let far = matches!(edge, Edge::Right | Edge::Bottom);
+    let strip = if edge.down() {
+        // A top or a bottom is a side of the drawing turned on its diagonal; the strip is turned back.
+        let turned: Vec<Vec<Pos2>> = contours.iter().map(|contour| contour.iter().map(|p| pos2(p.y, p.x)).collect()).collect();
+        let mut strip = strip(&nonzero(&turned, clip, Color32::WHITE, pixels)?, &turned, far, em, pixels);
+        for vertex in &mut strip.vertices {
+            vertex.pos = pos2(vertex.pos.y, vertex.pos.x);
+        }
+        strip
+    } else {
+        strip(&fill, &contours, far, em, pixels)
+    };
     Some(Shape { fill, strip })
 }
 
@@ -196,15 +221,15 @@ fn put(painter: &egui::Painter, mesh: &Mesh, by: Vec2, ink: Color32) {
     painter.add(mesh);
 }
 
-/// One letter, its drawing in the middle of `middle`, on the line at `foot`, with `em` points for the em; `right` is the
-/// edge that meets the neighbor. `false` while the glyph draws nothing.
+/// One letter, its drawing in the middle of `middle`, on the line at `foot`, with `em` points for the em; `edge` is the
+/// one that meets the neighbor. `false` while the glyph draws nothing.
 #[expect(clippy::too_many_arguments, reason = "a letter, where it stands and its two colors")]
 pub(super) fn letter_with_edge(
     painter: &egui::Painter,
     shapes: &mut Shapes,
     drawn: Drawn<'_>,
     name: &str,
-    right: bool,
+    edge: Edge,
     em: f32,
     middle: f32,
     foot: f32,
@@ -214,7 +239,7 @@ pub(super) fn letter_with_edge(
     let upm = f32::from(drawn.doc.font.units_per_em.max(1));
     let pixels = painter.ctx().pixels_per_point();
     let Some(ink) = shapes.ink(drawn, name) else { return false };
-    let Some(shape) = shapes.shape(drawn, name, right, em, pixels) else { return false };
+    let Some(shape) = shapes.shape(drawn, name, edge, em, pixels) else { return false };
     let centre = ((ink.x0 + ink.x1) / 2.0) as f32 * em / upm;
     let by = vec2(on_grid(painter, middle - centre), on_grid(painter, foot));
     put(painter, &shape.fill, by, fill);
@@ -227,8 +252,8 @@ pub(super) struct Over<'a> {
     pub names: &'a [&'a str],
     /// The one pointed at: it comes last, over the others.
     pub front: Option<&'a str>,
-    pub right: bool,
-    /// Where the outermost point of each is, and the line they stand on.
+    pub edge: Edge,
+    /// Where the outermost point of each is, or its middle where the edge is a top or a bottom, and the line they stand on.
     pub at: f32,
     pub foot: f32,
     pub em: f32,
@@ -238,7 +263,7 @@ pub(super) struct Over<'a> {
 }
 
 pub(super) fn laid_over(painter: &egui::Painter, shapes: &mut Shapes, drawn: Drawn<'_>, look: &Look, over: &Over<'_>) {
-    let Over { names, front, right, at, foot, em, strength, solid_one } = *over;
+    let Over { names, front, edge, at, foot, em, strength, solid_one } = *over;
     let upm = f32::from(drawn.doc.font.units_per_em.max(1));
     let pixels = painter.ctx().pixels_per_point();
     let share = match names.len() {
@@ -248,8 +273,14 @@ pub(super) fn laid_over(painter: &egui::Painter, shapes: &mut Shapes, drawn: Dra
     let front = front.filter(|front| names.contains(front));
     let mut put_over = |name: &str, fill: f32, strip: f32| {
         let Some(ink) = shapes.ink(drawn, name) else { return };
-        let Some(shape) = shapes.shape(drawn, name, right, em, pixels) else { return };
-        let outermost = if right { ink.x1 } else { ink.x0 } as f32 * em / upm;
+        let Some(shape) = shapes.shape(drawn, name, edge, em, pixels) else { return };
+        let outermost = match edge {
+            Edge::Left => ink.x0,
+            Edge::Right => ink.x1,
+            Edge::Top | Edge::Bottom => (ink.x0 + ink.x1) / 2.0,
+        } as f32
+            * em
+            / upm;
         let by = vec2(on_grid(painter, at - outermost), on_grid(painter, foot));
         put(painter, &shape.fill, by, look.ink.gamma_multiply(fill * strength));
         put(painter, &shape.strip, by, look.hand.gamma_multiply(strip * strength));
@@ -499,6 +530,7 @@ impl Row<'_> {
         words_in(ui, words, &format!("@{}", card.name), FontId::proportional(size::WORDS), look.hold, Align2::LEFT_CENTER);
 
         let right = card.left;
+        let edge = if right { Edge::Right } else { Edge::Left };
         let strength = if card.on { 1.0 } else { 0.35 };
         let mut pointed: Option<&str> = None;
         let painter = ui.painter().with_clip_rect(place.intersect(ui.clip_rect()));
@@ -534,7 +566,7 @@ impl Row<'_> {
                 let (fill, strip) = (fill.gamma_multiply(strength), strip.gamma_multiply(strength));
                 let upm = f32::from(drawn.doc.font.units_per_em.max(1));
                 let em = if columns { em_in(shapes.ink(drawn, letter), laid.small, chip.wide, upm) } else { laid.small };
-                letter_with_edge(&painter, &mut shapes, drawn, letter, right, em, room.center().x, top + laid.foot, fill, strip);
+                letter_with_edge(&painter, &mut shapes, drawn, letter, edge, em, room.center().x, top + laid.foot, fill, strip);
             }
             if out {
                 let cross = room.shrink2(vec2(2.0, gap::M));
@@ -550,7 +582,7 @@ impl Row<'_> {
             let kept: Vec<&str> = kept.chain(&card.there).take(LAID).map(String::as_str).collect();
             let room = Rect::from_min_size(pos2(place.left() + laid_from, first.top()), vec2(size::OVERLAID_ROOM, first.height()));
             let at = if right { room.right() - INSET } else { room.left() + INSET };
-            let over = Over { names: &kept, front: pointed, right, at, foot: first.top() + laid.foot, em: laid.large, strength, solid_one: false };
+            let over = Over { names: &kept, front: pointed, edge, at, foot: first.top() + laid.foot, em: laid.large, strength, solid_one: false };
             laid_over(&painter, &mut shapes, drawn, &look, &over);
         }
         if said.is_none() && whole.clicked() && fresh(ui) {

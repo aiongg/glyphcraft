@@ -152,7 +152,7 @@ details = [
   "Vertical forms, such as `.vert` punctuation, appear by themselves.",
   "The control bar shows top, height and bottom, with a top and a bottom group. Glyph Info shows the vertical origin.",
   "Kern with the cursor between two letters. Vertical kerning has its own groups, pairs and values, also a list of its own in *Kerning*.",
-  "The values go into the exported font.",
+  "The exported font has heights, origins, vertical kerning and vertical forms (`vert`, `vrt2`). *(ours)*",
 ]
 open = [
   ["Do Latin letters stand upright or lie on their side in a column?", "on their side, as in most apps; upright forms through the font’s features."],
