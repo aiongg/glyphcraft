@@ -7,6 +7,7 @@ use std::rc::Rc;
 
 use egui::{Align2, Color32, FontId, Rect, ScrollArea, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 use glyphcraft_kit::controls::words_in;
+use glyphcraft_kit::letters::BezPath;
 use glyphcraft_kit::{Look, Value, gap, size};
 
 use super::asked::Got;
@@ -15,6 +16,9 @@ use super::views::{Looked, color, items, paint, text, width_of};
 /// The height of a chip and the points of an em in it.
 const CHIP: f32 = 50.0;
 const CHIP_EM: f32 = 38.0;
+/// Where the letters stand in a chip, and the least room over and under them.
+const FOOT: f32 = 34.0;
+const INSET: f32 = 3.0;
 /// The room of the names of the features.
 const NAMES: f32 = 150.0;
 /// The room above and under what a row holds.
@@ -220,7 +224,16 @@ impl Rows {
         }
         let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
         let outline = |key: &str| looked.got.glyphs.get(key).or_else(|| self.pages.iter().find_map(|page| page.glyphs.get(key)));
-        let (scale, base) = (CHIP_EM / upm, rect.top() + 34.0);
+        let (mut scale, mut base) = (CHIP_EM / upm, FOOT);
+        // Letters that would leave the chip stand lower or higher in it, and those taller than the chip are smaller.
+        let (top, bottom) = reach(&outline, pic)
+            .chain(pic.get("to").into_iter().flat_map(|to| reach(&outline, to)))
+            .fold((0.0_f32, 0.0_f32), |all, one| (all.0.max(one.0), all.1.min(one.1)));
+        if top - bottom > 0.0 {
+            scale = scale.min((CHIP - 2.0 * INSET) / (top - bottom));
+            base = base.min(CHIP - INSET + bottom * scale).max(INSET + top * scale);
+        }
+        let base = rect.top() + base;
         let x = rect.left() + 8.0;
         paint(ui, &outline, &painter, pic, pos2(x, base), scale);
         if let Some(to) = pic.get("to") {
@@ -229,6 +242,16 @@ impl Rows {
             paint(ui, &outline, &painter, to, pos2(x + 22.0, base), scale);
         }
     }
+}
+
+/// How far each glyph of a picture reaches over its line and under it.
+fn reach<'g>(outline: &impl Fn(&str) -> Option<&'g BezPath>, pic: &Value) -> impl Iterator<Item = (f32, f32)> {
+    let glyphs = pic.get("g").and_then(Value::as_array).into_iter().flatten();
+    glyphs.filter_map(move |glyph| {
+        let ink = outline(glyph.get(0)?.as_str()?)?.control_box();
+        let up = glyph.get(2).and_then(Value::as_f64).unwrap_or(0.0);
+        ink.is_finite().then_some(((ink.y1 + up) as f32, (ink.y0 + up) as f32))
+    })
 }
 
 fn names_room(full: f32) -> f32 {
