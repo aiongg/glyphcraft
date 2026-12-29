@@ -862,7 +862,16 @@ impl App {
     pub(crate) fn after_draw(&mut self, Drawing { asks, step }: Drawing) {
         match step {
             Some(step) => self.carry_out_drag(step, asks),
-            None => self.carry_out(asks),
+            None => {
+                self.carry_out(asks);
+                // A number on the canvas that is dragged shows its change by itself. If the canvas goes away, the change is kept as
+                // that of a field is.
+                if self.session.interaction().is_none() {
+                    self.scrubbed = None;
+                } else if scrub::goes_on(&self.ctx) {
+                    self.scrubbed = self.window.font;
+                }
+            }
         }
         self.after_faults();
     }

@@ -29,6 +29,8 @@
 //! | `marks` | what a tool asks to draw |
 //! | `pairs` | group members and the measurement line at the text cursor |
 //! | `typing` | the Text tool |
+//! | `gaps` | the three numbers under a gap, with the Text tool |
+//! | `change` | what a drag of one of them writes |
 //! | `put` | glyphs typed and dragged into the open background |
 //! | `foot` | the foot of the tab |
 //! | `alone` | the preview in a window of its own |
@@ -39,6 +41,7 @@ mod accents;
 mod alone;
 mod behind;
 mod camera;
+mod change;
 mod cloud;
 mod dimensions;
 mod drop;
@@ -47,6 +50,7 @@ mod editing;
 mod faults;
 mod features;
 mod foot;
+mod gaps;
 mod grips;
 mod hand;
 #[cfg(test)]
@@ -206,6 +210,8 @@ struct Canvas {
     grip: Option<grips::Grip>,
     /// The room between the rows of the last frame.
     apart: Option<f64>,
+    /// The numbers under the gaps, with the Text tool.
+    gaps: gaps::Gaps,
 }
 
 /// The open letter on the screen: its master, and its origin from the upper left of the page.
@@ -224,6 +230,10 @@ pub(crate) struct Page<'a> {
     pub look: Look,
     /// Where the open component stays while a drag goes on.
     pub stays: Option<kurbo::Affine>,
+    /// The kerning of the font.
+    pub kerning: Option<&'a glyphcraft_spacing::kerning::KernIndex>,
+    /// What stands under the gaps of the text.
+    pub gaps: Option<&'a gaps::Out>,
 }
 
 /// Whether the keyboard belongs to this widget. `Response::has_focus` is also false while another window is in front.
@@ -310,16 +320,17 @@ impl Part for Canvas {
                 let arrows = [egui::Key::ArrowLeft, egui::Key::ArrowRight, egui::Key::ArrowUp, egui::Key::ArrowDown];
                 input.pointer.primary_down() || input.pointer.primary_released() || arrows.iter().any(|key| input.key_down(*key))
             });
-        // While the spacing numbers show, the lines stand far enough apart for them, at any zoom.
-        let numbers = cx.is_on(NUMBERS);
-        let under = |scale: f64| if numbers && scale > 0.0 { plan::NUMBERS_ROOM / scale } else { 0.0 };
+        // While numbers stand under the lines, these are far enough apart for them, at any zoom.
+        let numbers = cx.is_on(NUMBERS).then_some(plan::NUMBERS_ROOM);
+        let numbers = numbers.into_iter().chain(cx.types_line().then(|| gaps::needs(cx, tab))).reduce(f64::max);
+        let under = |scale: f64| numbers.filter(|_| scale > 0.0).map_or(0.0, |room| room / scale);
         let width = f64::from(room.width());
         let before = self.plan.last();
         let apart = under(tab.camera.map_or(1.0, |camera| camera.scale));
         let mut plan = self.plan.of(doc, tab, (width, apart), compiled.as_ref(), held);
         see(cx, tab, &plan, &mut self.uses);
         let fit = tab.fit;
-        if let Some(fit) = fit.filter(|_| numbers) {
+        if let Some(fit) = fit.filter(|_| numbers.is_some()) {
             // Once more with the room that belongs to the zoom found.
             let scale = camera::fitted(tab, &plan, cx.font(), fit, room).scale;
             plan = self.plan.of(doc, tab, (width, under(scale)), compiled.as_ref(), held);
@@ -343,7 +354,9 @@ impl Part for Canvas {
         }
         let caret = cx.types_line().then(|| (tab.id, tab.caret()));
         if let Some((x, row)) = plan.caret(tab.caret().line, tab.caret().at).filter(|_| fit.is_none() && caret.is_some() && caret != self.caret) {
-            camera = camera::showing(camera, (x, row.top, x, row.bottom));
+            // With the numbers under the gap.
+            let below = numbers.unwrap_or(0.0).min(gaps::needs(cx, tab)) / 2.0 / camera.scale;
+            camera = camera::showing(camera, (x, row.top, x, row.bottom + below));
             // Who types sees the start of the line again as soon as there is room for it.
             if self.before.upgrade().is_none_or(|before| !std::sync::Arc::ptr_eq(&before, &plan)) {
                 camera = camera::at_start(camera, x);
@@ -371,6 +384,7 @@ impl Part for Canvas {
             camera.x = letter.x - stood.origin.0 / camera.scale;
             camera.y = letter.baseline - stood.origin.1 / camera.scale;
         }
+        self.gaps.stay(cx, &plan, &mut camera);
         self.stood = open.zip(letter).map(|(at, letter)| {
             let origin = ((letter.x - camera.x) * camera.scale, (letter.baseline - camera.y) * camera.scale);
             Stood { at, master: letter.master.clone(), origin }
@@ -378,7 +392,7 @@ impl Part for Canvas {
         self.open = open;
         self.before = std::sync::Arc::downgrade(&plan);
         self.caret = caret;
-        let mut page = Page { cx, plan: &plan, camera, room, look: Look::of(ui), stays: None };
+        let mut page = Page { cx, plan: &plan, camera, room, look: Look::of(ui), stays: None, kerning: self.plan.kerning(), gaps: None };
         // The same for a component that its anchors place in the letter.
         if held {
             page.stays = self.stays;
@@ -415,6 +429,8 @@ impl Part for Canvas {
         if let Some(tint) = editing::ground(&page) {
             inner.painter().rect_filled(room, 0.0, tint);
         }
+        let out = self.gaps.find(&inner, &page);
+        page.gaps = Some(&out);
         letters::paint(&inner, &page, bare);
         pairs::members(&inner, &page);
         self.level.show(&mut inner, &page);
@@ -445,7 +461,11 @@ impl Part for Canvas {
         if let Some(frame) = input::zoom_frame(ui, &page).filter(|_| response.dragged() && !self.pans) {
             inner.painter().rect(frame, 0.0, page.look.hand.gamma_multiply(0.08), egui::Stroke::new(1.0, page.look.hand), egui::StrokeKind::Middle);
         }
-        if self.taken.replace(ui.ctx().cumulative_pass_nr()) != Some(ui.ctx().cumulative_pass_nr()) {
+        let takes = self.taken.replace(ui.ctx().cumulative_pass_nr()) != Some(ui.ctx().cumulative_pass_nr());
+        typing |= self.gaps.busy();
+        self.gaps.show(&mut inner, &page, &out, takes && glyphcraft_kit::controls::fresh(ui));
+        typing |= self.gaps.busy();
+        if takes {
             drop::take(ui, &page);
             input::take(&inner, &response, &page, &self.hand, typing, self.pans);
             size_of_shape(cx, &self.hand);
