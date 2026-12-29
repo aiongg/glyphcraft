@@ -14,6 +14,9 @@ use crate::dock::PanelId;
 use crate::rows::QUIT;
 use crate::{keys, rows, surfaces};
 
+/// Goes to a place: the one row of View that begins with *Show* and switches nothing on.
+const TO_GLYPHS: &str = "view.show-in-glyphs-view";
+const SHOW: &str = "Show ";
 const NOT_BUILT: &str = "Not built yet";
 /// The menu named after the app, which only a Mac has.
 const APP_MENU: &str = "GlyphCraft";
@@ -115,13 +118,15 @@ fn all_later(rows: &[list::Node]) -> bool {
     })
 }
 
-/// The rows that begin with *Show* in one submenu *Show*, at the place of the last of them.
+/// The rows that switch something on begin with *Show*: they lie in one submenu *Show*, at the place of the last of them, and
+/// have that word only outside it.
 fn shows_apart(nodes: Vec<Node>) -> Vec<Node> {
     let (mut rest, mut shows, mut place) = (Vec::new(), Vec::new(), 0);
     for node in nodes {
-        match &node {
-            Node::Item(item) if item.label.starts_with("Show ") => {
-                shows.push(node);
+        match node {
+            Node::Item(mut item) if item.command != keys::command(TO_GLYPHS) && item.label.starts_with(SHOW) => {
+                item.label = item.label.split_off(SHOW.len());
+                shows.push(Node::Item(item));
                 place = rest.len();
             }
             // The lines between them part them in the submenu too.

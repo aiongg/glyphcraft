@@ -174,7 +174,7 @@ impl Strip {
                 let typing = cx.tool() == Tool::Text;
                 // The page goes to the letter, too.
                 let own = page.plan.letter(place).filter(|_| !alone);
-                let to = own.map(|(row, letter)| camera::showing(page.camera, (letter.left(), row.top, letter.left() + letter.advance, row.bottom)));
+                let to = own.map(|(row, letter)| camera::showing(page.camera, (letter.left(), row.head, letter.left() + letter.advance, row.deep)));
                 cx.change_tab(move |tab| {
                     if typing {
                         tab.set_caret(Caret { line: place.line, at: place.letter.saturating_add(1) });

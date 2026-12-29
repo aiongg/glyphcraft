@@ -97,7 +97,7 @@ details = [
   "Open paths and components stay as they are.",
   "To turn a path by hand: *Path › Reverse Contours* (⌃⌥⌘R).",
   "For several letters, select them in the Glyphs view.",
-  "*View › Show Path Direction*: small arrows on the outline.",
+  "*View › Show › Path Direction*: small arrows on the outline.",
 ]
 # Left out: a per-path reverse-at-export switch
 

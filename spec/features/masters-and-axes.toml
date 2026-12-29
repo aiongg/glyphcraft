@@ -234,7 +234,7 @@ open = [
 id = "9.2.4"
 name = "Fix compatibility"
 what = "Bring paths and start nodes into the same order."
-how = ["*View › Show Master Compatibility*", "*Glyph › Reorder Shapes* › drag a shape"]
+how = ["*View › Show › Master Compatibility*", "*Glyph › Reorder Shapes* › drag a shape"]
 when = "v1"
 ref = "Glyphs"
 details = [
@@ -246,7 +246,7 @@ details = [
   "A missing or extra node is yours to add or delete. The app never does that itself.",
   "A node added with ⌥-click on the outline goes into all masters.",
   "A node that is smooth in all masters can make a corner between them. *Checks* finds it. Right-click it › *Smooth Between Masters*.",
-  "*View › Show Node Numbers* numbers the nodes of each path from its start node.",
+  "*View › Show › Node Numbers* numbers the nodes of each path from its start node.",
 ]
 # Left out: dragging the joining lines to swap shapes (Glyphs doesn’t allow it)
 

@@ -1,13 +1,13 @@
 //! Where every letter of a tab stands: its place on the canvas, with kerning and with long lines wrapped. Made again when the
 //! font, the lines, the features or the width change.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::state::{Features, Line, Mode, Tab, TabId};
-use glyphcraft_kit::{Direction as Way, Place};
+use glyphcraft_kit::{Direction as Way, Place, gap, size};
 use glyphcraft_spacing::kerning::KernIndex;
 use glyphcraft_textlayout::layout::{KerningMode, Layout, Line as Laid, Options, layout};
 use glyphcraft_textlayout::shaping::Tag;
@@ -24,6 +24,18 @@ pub const MARGIN: f64 = 40.0;
 pub const NUMBERS_ROOM: f64 = 68.0;
 /// A line wraps at the edge of the window, but never before it is this many em long: a test word of a large line stays whole.
 const LONG: f64 = 14.0;
+/// The space between a line and the next, in em.
+const BETWEEN: f64 = 0.15;
+/// The room over a line for its master and its size, in points at actual size.
+pub const HEADING: f64 = (size::CONTROL + 2.0 * gap::XS) as f64;
+/// The same in em of the smaller of two lines, for large ones: they are mostly seen smaller than their size.
+const HEADING_EM: f64 = 0.35;
+/// How far a glyph pushes the lines apart at most, in em above the ascender and below the foot of its row. A broken glyph
+/// can be much higher.
+const MOST_ROOM: f64 = 1.0;
+
+/// The lowest and the highest point of a glyph in a master, in font units; `None` for one without a drawing.
+pub(crate) type Reach<'a> = &'a dyn Fn(&str, &str) -> Option<(f64, f64)>;
 
 /// A letter on the canvas.
 #[derive(Clone, Debug, PartialEq)]
@@ -75,6 +87,13 @@ impl Letter {
         }
     }
 
+    fn lower(&mut self, by: f64) {
+        self.baseline += by;
+        for more in &mut self.more {
+            more.baseline += by;
+        }
+    }
+
     pub fn right_to_left(&self) -> bool {
         let [into, out] = self.edges;
         into > out
@@ -92,6 +111,9 @@ pub struct Row {
     pub baseline: f64,
     pub top: f64,
     pub bottom: f64,
+    /// Its top and its bottom with what its letters draw beyond them, at most [`MOST_ROOM`] of it.
+    pub head: f64,
+    pub deep: f64,
     /// The first letter of the row in its line.
     pub first: usize,
     pub letters: Vec<Letter>,
@@ -254,7 +276,14 @@ impl Kept {
     /// `compiled` is the last compile of the features; without one the letters stand as they were typed.
     /// `held`: a drag goes on in the open letter, so what it changes in the font moves no letter until it ends.
     /// `under`: the least room between a row and the next, on the canvas.
-    pub(crate) fn of(&mut self, doc: &DocState, tab: &Tab, (width, under): (f64, f64), compiled: Option<&Rc<Compiled>>, held: bool) -> Arc<Plan> {
+    pub(crate) fn of(
+        &mut self,
+        (doc, reach): (&DocState, Reach<'_>),
+        tab: &Tab,
+        (width, under): (f64, f64),
+        compiled: Option<&Rc<Compiled>>,
+        held: bool,
+    ) -> Arc<Plan> {
         let font = (doc.id, doc.revision);
         let kerned = tab.mode != Mode::Spacing;
         let same = |of: &Of| {
@@ -273,8 +302,15 @@ impl Kept {
         let index = self.kerning.as_ref();
         let active: Vec<Tag> = tab.features.on.iter().filter_map(|on| tag(on)).collect();
         let localized = tab.features.language.as_ref().and_then(|(script, language)| Some((tag(script)?, tag(language)?)));
-        let set =
-            Set { direction: tab.direction, index: index.filter(|_| kerned), compiled: compiled.map(Rc::as_ref), active: &active, localized, under };
+        let set = Set {
+            direction: tab.direction,
+            index: index.filter(|_| kerned),
+            compiled: compiled.map(Rc::as_ref),
+            active: &active,
+            localized,
+            under,
+            reach,
+        };
         self.plan = Arc::new(made(doc, tab.lines(), width, &set));
         self.of = Some(Of {
             font,
@@ -299,6 +335,7 @@ struct Set<'a> {
     active: &'a [Tag],
     localized: Option<(Tag, Tag)>,
     under: f64,
+    reach: Reach<'a>,
 }
 
 impl<'a> Set<'a> {
@@ -332,8 +369,10 @@ fn from_right(doc: &DocState, line: &Line, way: Way) -> bool {
 }
 
 fn made(doc: &DocState, lines: &[Line], width: f64, set: &Set<'_>) -> Plan {
-    let mut rows = Vec::new();
-    let mut top = MARGIN;
+    let mut rows: Vec<Row> = Vec::new();
+    // The bottom of the row before, its lowest ink, and the size of its line.
+    let mut last: Option<(f64, f64, f64)> = None;
+    let mut known: HashMap<(String, String), Option<(f64, f64)>> = HashMap::new();
     for (at, line) in lines.iter().enumerate() {
         let scale = line.size / f64::from(doc.font.units_per_em.max(1));
         let first = doc.font.masters.first().map(|master| master.id.as_str());
@@ -352,38 +391,76 @@ fn made(doc: &DocState, lines: &[Line], width: f64, set: &Set<'_>) -> Plan {
         let longest = laid.lines.iter().map(|own| own.length).fold(0.0, f64::max) * scale;
         let start = MARGIN + if right_to_left { longest.max(width - 2.0 * MARGIN) } else { 0.0 };
         for own in &laid.lines {
-            let baseline = top + laid.ascender * scale;
-            let mut letters = lettered(doc, (line, master), (&laid, own), set.marks(), (at, start, scale, baseline));
+            let mut letters = lettered(doc, (line, master), (&laid, own), set.marks(), (at, start, scale));
             if let Some(marks) = set.marks() {
                 let placed = |master: &str| set.compiled.and_then(|compiled| compiled.placed_in(master));
                 accents::place(&doc.font, placed, marks, &line.letters, scale, &mut letters);
             }
+            let (ascent, most) = (laid.ascender * scale, line.size * MOST_ROOM);
+            let (high, low) = inked(&letters, scale, |glyph, master| {
+                *known.entry((glyph.to_owned(), master.to_owned())).or_insert_with(|| (set.reach)(glyph, master))
+            });
+            let over = (high - ascent).min(most).max(0.0);
+            let top = match last {
+                None => MARGIN + over,
+                Some((bottom, ink, size)) => {
+                    // Under every row are its spacing numbers, over the first of a line its master and its size.
+                    let (space, clear) = if rows.last().is_some_and(|row| row.line == at) {
+                        let space = (set.under - size * BETWEEN).max(0.0);
+                        (space, (bottom + space).max(ink))
+                    } else {
+                        (set.under.max(size * BETWEEN), (bottom + set.under).max(ink + HEADING.max(line.size.min(size) * HEADING_EM)))
+                    };
+                    (bottom + space).max(clear + over)
+                }
+            };
+            let (baseline, bottom) = (top + ascent, top + height);
+            for letter in &mut letters {
+                letter.lower(baseline);
+            }
+            let ink = (baseline + low).min(bottom + most);
+            last = Some((bottom, ink, line.size));
             rows.push(Row {
                 line: at,
                 master: master.to_owned(),
                 scale,
                 baseline,
                 top,
-                bottom: top + height,
+                bottom,
+                head: top - over,
+                deep: bottom.max(ink),
                 first: own.items.start,
                 letters,
                 right_to_left,
                 start,
             });
-            top += height + (set.under - line.size * 0.15).max(0.0);
         }
-        top += line.size * 0.15;
     }
     Plan { rows }
 }
 
-/// The letters of a row. `start` is where the line of the layout begins on the canvas.
+/// How far letters on the baseline 0 reach above it and below it.
+fn inked(letters: &[Letter], scale: f64, mut reach: impl FnMut(&str, &str) -> Option<(f64, f64)>) -> (f64, f64) {
+    let (mut high, mut low) = (0.0, 0.0);
+    for letter in letters.iter().filter(|letter| letter.part_of.is_none()) {
+        let more = letter.more.iter().map(|more| (&more.glyph, more.baseline));
+        for (glyph, baseline) in more.chain([(&letter.glyph, letter.baseline)]) {
+            if let Some((lowest, highest)) = reach(glyph, &letter.master) {
+                high = f64::max(high, highest * scale - baseline);
+                low = f64::max(low, baseline - lowest * scale);
+            }
+        }
+    }
+    (high, low)
+}
+
+/// The letters of a row, on the baseline 0. `start` is where the line of the layout begins on the canvas.
 fn lettered(
     doc: &DocState,
     (line, master): (&Line, &str),
     (laid, own): (&Layout, &Laid),
     marks: Option<&HashSet<String>>,
-    (at, start, scale, baseline): (usize, f64, f64, f64),
+    (at, start, scale): (usize, f64, f64),
 ) -> Vec<Letter> {
     let mut letters: Vec<Letter> = Vec::new();
     // The place among `letters` of the last one that is drawn, and how many parts of a ligature follow it.
@@ -395,7 +472,7 @@ fn lettered(
         // A letter the font has and that isn't drawn went into the ligature before it.
         let part = placed.glyph.is_none() && !letters.is_empty() && doc.font.glyph(typed).is_some();
         let advance = (placed.advance - placed.spacing) * scale;
-        let height = |y: f64| baseline - (y - own.baseline) * scale;
+        let height = |y: f64| (own.baseline - y) * scale;
         let more = placed.extra.iter().map(|(name, x, y)| More {
             glyph: name.to_string(),
             x: start + x * scale,

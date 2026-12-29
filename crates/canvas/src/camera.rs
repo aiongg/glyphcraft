@@ -76,9 +76,9 @@ pub fn fitted(tab: &Tab, plan: &Plan, font: Option<&Font>, fit: Fit, room: Rect)
     let from_left = |rows: &[&Row]| {
         let (Some(first), Some(last)) = (rows.first(), rows.last()) else { return start };
         let right = rows.iter().map(|row| row.ends().1).fold(0.0, f64::max);
-        let top = if first.top <= MARGIN { 0.0 } else { first.top - MARGIN / 2.0 };
+        let top = if first.head <= MARGIN { 0.0 } else { first.head - MARGIN / 2.0 };
         let least = READABLE / em(font, first, 1.0).max(1.0);
-        let scale = (height / (last.bottom + MARGIN / 2.0 - top).max(1.0)).max(least).min(width / (right + MARGIN).max(1.0));
+        let scale = (height / (last.deep + MARGIN / 2.0 - top).max(1.0)).max(least).min(width / (right + MARGIN).max(1.0));
         Camera { y: top, scale: scale.clamp(LEAST, 1.0), ..start }
     };
     let (left, right, row, scale) = match (fit, open) {

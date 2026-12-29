@@ -595,7 +595,7 @@ details = [
   "Locked: faded and can’t be clicked. Right-click › *Unlock*.",
   "Crop: right-click › *Set Crop to Layer Bounds*, or ⌃⌥ drag a corner.",
   "The font file stores where the file is, not the picture. A missing file shows a mark.",
-  "*View › Show Image* hides pictures, except in letters with no drawing.",
+  "*View › Show › Image* hides pictures, except in letters with no drawing.",
   "Pictures are not in the exported font.",
 ]
 open = [
