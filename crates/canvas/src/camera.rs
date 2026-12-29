@@ -34,7 +34,7 @@ impl Page<'_> {
 
     /// Whether the open letter is so small that only the handles of selected nodes show.
     pub fn little_room(&self, row: &Row, letter: &Letter) -> bool {
-        !is_large(self.cx.font(), (row, letter), &self.plan.flow.plan_camera(self.camera))
+        !is_large(self.cx.font(), (row, letter), &self.plan.flow.plan_camera(self.camera.beside_panels()))
     }
 
     /// Whether the open letter is large. Then it has the page to itself: nothing marks its line, and guides cross the whole page.
@@ -79,6 +79,19 @@ impl Page<'_> {
         }
     }
 
+    /// The part of the page no panel covers.
+    pub fn free(&self) -> Rect {
+        let [left, right] = self.camera.covered;
+        Rect::from_x_y_ranges(self.room.left() + left as f32..=self.room.right() - right as f32, self.room.y_range())
+    }
+
+    /// The camera that shows this box of the plan.
+    pub fn moved_to(&self, place: (f64, f64, f64, f64)) -> Camera {
+        let flow = &self.plan.flow;
+        let seen = showing(flow.plan_camera(self.camera.beside_panels()), place);
+        flow.canvas_camera(seen).with_covered(self.camera.covered)
+    }
+
     /// A place of the plan in the font units of a letter's glyph, which in a column can stand upright or lie on its side.
     pub fn in_glyph(&self, (x, y): (f64, f64), letter: &Letter, scale: f64) -> (f64, f64) {
         let (x, y) = self.plan.flow.to_canvas(x, y);
@@ -106,7 +119,9 @@ fn is_large(font: Option<&Font>, (row, letter): (&Row, &Letter), camera: &Camera
 
 /// Whether the open letter is large when seen through `camera`.
 pub fn large(tab: Option<&Tab>, plan: &Plan, font: Option<&Font>, camera: &Camera) -> bool {
-    tab.and_then(Tab::open_place).and_then(|place| plan.letter(place)).is_some_and(|letter| is_large(font, letter, &plan.flow.plan_camera(*camera)))
+    tab.and_then(Tab::open_place)
+        .and_then(|place| plan.letter(place))
+        .is_some_and(|letter| is_large(font, letter, &plan.flow.plan_camera(camera.beside_panels())))
 }
 
 /// The camera a tab begins with: at the upper left, or for columns at the side the first one stands at, that line seen
@@ -121,7 +136,7 @@ fn start(plan: &Plan, room: Rect) -> Camera {
     let room = if plan.flow.columns() { [height, width] } else { [width, height] };
     let [along, _] = room;
     let whole = plan.rows.first().map_or(1.0, |row| along / (row.ends().1 + MARGIN).max(1.0));
-    Camera { x: 0.0, y: 0.0, scale: whole.clamp(LEAST, 1.0), room }
+    Camera { x: 0.0, y: 0.0, scale: whole.clamp(LEAST, 1.0), room, covered: [0.0; 2] }
 }
 
 /// The camera that brings `fit` into the window.
@@ -196,16 +211,18 @@ fn filling(row: &Row, across: f64, [width, height]: [f64; 2], share: f64) -> f64
 pub fn zoomed(camera: Camera, by: f64, (x, y): (f64, f64)) -> Camera {
     let scale = (camera.scale * by).clamp(LEAST, MOST);
     let kept = camera.scale / scale;
-    Camera { x: x - (x - camera.x) * kept, y: y - (y - camera.y) * kept, scale, room: camera.room }
+    Camera { x: x - (x - camera.x) * kept, y: y - (y - camera.y) * kept, scale, ..camera }
 }
 
 /// The camera that shows what is inside `frame`, a rectangle on the screen, as large as fits.
 pub fn framed(page: &Page<'_>, frame: Rect) -> Option<Camera> {
-    let (width, height) = (f64::from(page.room.width()), f64::from(page.room.height()));
+    let free = page.camera.beside_panels();
+    let [width, height] = free.room;
     let by = (width / f64::from(frame.width().max(1.0))).min(height / f64::from(frame.height().max(1.0)));
     let (x, y) = page.spot(frame.center());
     let scale = (page.camera.scale * by).clamp(LEAST, MOST);
-    (scale.is_finite() && scale > 0.0).then(|| Camera { x: x - width / scale / 2.0, y: y - height / scale / 2.0, scale, ..page.camera })
+    (scale.is_finite() && scale > 0.0)
+        .then(|| Camera { x: x - width / scale / 2.0, y: y - height / scale / 2.0, scale, ..free }.with_covered(page.camera.covered))
 }
 
 /// The camera after the room changed its size. Around a large letter what stood in the middle stays there; else, and where
@@ -233,6 +250,16 @@ pub fn showing(camera: Camera, (left, top, right, bottom): (f64, f64, f64, f64))
     Camera { x: along(camera.x, width, left, right), y: along(camera.y, height, top, bottom), ..camera }
 }
 
+/// How much of the page `cover` takes away at the left and at the right: from its inner edge to the edge of the page it stands
+/// at. Nothing where hardly any page would be left.
+pub fn covered(room: Rect, cover: Option<Rect>) -> [f64; 2] {
+    const LEFT_OVER: f32 = 80.0;
+    let Some(own) = cover.map(|cover| cover.intersect(room)).filter(|own| own.is_positive()) else { return [0.0; 2] };
+    let (left, right) = (own.right() - room.left(), room.right() - own.left());
+    let sides = if left < right { [f64::from(left), 0.0] } else { [0.0, f64::from(right)] };
+    if left.min(right) + LEFT_OVER > room.width() { [0.0; 2] } else { sides }
+}
+
 /// Goes back to the start of the lines when `x` is seen from there too.
 pub fn at_start(camera: Camera, x: f64) -> Camera {
     let [width, _] = camera.room;
@@ -242,21 +269,21 @@ pub fn at_start(camera: Camera, x: f64) -> Camera {
 /// Zooms around the middle of the window. A page at its beginning keeps its upper left, and zooming out brings no empty canvas
 /// left of the lines or above them where none was seen.
 pub fn zoom_middle(tab: &mut Tab, by: f64) {
-    let Some(camera) = tab.camera else { return };
-    let [width, _] = camera.room;
+    let Some(whole) = tab.camera else { return };
+    let camera = whole.beside_panels();
+    let [width, height] = camera.room;
     // At its beginning: the upper left, or for columns from the right the upper right.
     if camera.y == 0.0 && (camera.x == 0.0 || (camera.x + width / camera.scale).abs() < 1e-6) {
-        tab.camera = Some(zoomed(camera, by, (0.0, 0.0)));
+        tab.camera = Some(zoomed(camera, by, (0.0, 0.0)).with_covered(whole.covered));
         return;
     }
-    let [width, height] = camera.room;
     let middle = (camera.x + width / 2.0 / camera.scale, camera.y + height / 2.0 / camera.scale);
     let mut to = zoomed(camera, by, middle);
     if by < 1.0 {
         let least = |at: f64, to: f64| if at >= 0.0 { to.max(0.0) } else { to };
         (to.x, to.y) = (least(camera.x, to.x), least(camera.y, to.y));
     }
-    tab.camera = Some(to);
+    tab.camera = Some(to.with_covered(whole.covered));
 }
 
 /// One point of the line's size is one point on the screen.

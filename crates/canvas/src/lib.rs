@@ -226,6 +226,8 @@ struct Canvas {
     grip: Option<grips::Grip>,
     /// The handle under the pointer, or the one that is dragged.
     handle: Option<glyphcraft_widgets::gripped::Handle>,
+    /// The panel that lay over the page in the last frame.
+    cover: Option<Option<Rect>>,
     /// The room between the rows of the last frame.
     apart: Option<f64>,
     /// Whether the last frame had lines or columns.
@@ -319,6 +321,7 @@ fn see(cx: &Cx<'_>, tab: &glyphcraft_kit::state::Tab, plan: &Plan, uses: &mut Op
         pair_stands: [stands(before), stands(Some(glyphcraft_kit::Place { line, letter: at }))],
         letters: plan.shown(tab, open.into_iter().chain(beside)),
         right_to_left: plan.reads_left(line, at),
+        columns: plan.flow.columns(),
         behind: open.and_then(|open| Some((open, plan.behind_ligature(open)?))),
         uses: uses.clone(),
         large: tab.shown.large,
@@ -363,25 +366,35 @@ impl Part for Canvas {
         // Turned between lines and columns, the page is another one: the letter or the lines are brought into the window.
         let turned = self.flow.replace((tab.id, plan.flow)).is_some_and(|(id, flow)| id == tab.id && flow != plan.flow);
         let fit = tab.fit.or_else(|| turned.then(|| if upright.is_some() { Fit::Letter } else { Fit::AllLines }));
+        let cover = glyphcraft_kit::cx::cover(ui);
+        let covered = camera::covered(room, cover);
+        let [left, right] = covered;
+        // What no panel covers: only that counts for what is fitted, centered or scrolled into view.
+        let free = Rect::from_x_y_ranges(room.left() + left as f32..=room.right() - right as f32, room.y_range());
         if let Some(fit) = fit.filter(|_| numbers.is_some()) {
             // Once more with the room that belongs to the zoom found.
-            let scale = camera::fitted(tab, &plan, cx.font(), fit, room).scale;
+            let scale = camera::fitted(tab, &plan, cx.font(), fit, free).scale;
             plan = self.plan.of((doc, &reach), tab, (extent, under(scale)), upright, compiled.as_ref(), held);
         }
         let mut camera = match (fit, tab.camera) {
-            (Some(fit), _) => camera::fitted(tab, &plan, cx.font(), fit, room),
+            (Some(fit), _) => camera::fitted(tab, &plan, cx.font(), fit, free),
             (None, Some(before)) => {
                 let large = camera::large(Some(tab), &plan, cx.font(), &before);
-                let [wide, high] = [f64::from(room.width()).max(1.0), f64::from(room.height()).max(1.0)];
-                let across = if plan.flow.columns() { Rect::from_min_size(room.min, egui::vec2(high as f32, wide as f32)) } else { room };
-                plan.flow.canvas_camera(camera::moved_in(plan.flow.plan_camera(before), large, across))
+                if plan.flow.columns() {
+                    // Columns stand beside the panel, and go back when it closes.
+                    let across = Rect::from_min_size(free.min, egui::vec2(free.height().max(1.0), free.width().max(1.0)));
+                    plan.flow.canvas_camera(camera::moved_in(plan.flow.plan_camera(before.beside_panels()), large, across))
+                } else {
+                    let whole = glyphcraft_kit::state::Camera { covered: [0.0; 2], ..before };
+                    glyphcraft_kit::state::Camera { covered, ..camera::moved_in(whole, large, room) }.beside_panels()
+                }
             }
-            (None, None) => camera::beginning(&plan, room),
+            (None, None) => camera::beginning(&plan, free),
         };
         if cx.tool() != Tool::Text && tab.placeholders_wait() {
             cx.change_tab(glyphcraft_kit::state::Tab::fill_placeholders);
         }
-        // As it looks at the plan: `x` along the lines, `y` across them.
+        // As it looks at the plan, and only at the part beside an open panel: `x` along the lines, `y` across them.
         let mut seen = plan.flow.plan_camera(camera);
         // The row in the middle of the window stays where it is when the room between the rows changes.
         let spread = self.apart.replace(apart).is_some_and(|last| last.to_bits() != apart.to_bits());
@@ -406,6 +419,31 @@ impl Part for Canvas {
                 seen = camera::at_start(seen, x);
             }
         }
+        // A panel that opened over the letter in hand, or over the cursor.
+        if self.cover.replace(cover).is_some_and(|before| before != cover)
+            && let Some(cover) = cover.filter(|_| fit.is_none())
+        {
+            let letter = tab.open_place().filter(|_| caret.is_none()).and_then(|place| plan.letter(place));
+            let cursor = caret.and_then(|(_, at)| plan.caret(at.line, at.at));
+            let place = letter
+                .map(|(row, letter)| (letter.left(), row.head, letter.left() + letter.advance, row.deep))
+                .or(cursor.map(|(x, row)| (x, row.head, x, row.bottom)));
+            if let Some(place) = place {
+                let whole = Page {
+                    cx,
+                    plan: &plan,
+                    camera: plan.flow.canvas_camera(seen).with_covered(covered),
+                    room,
+                    look: Look::of(ui),
+                    stays: None,
+                    kerning: None,
+                    gaps: None,
+                };
+                if whole.area((place.0, place.1), (place.2, place.3)).intersects(cover) {
+                    seen = camera::showing(seen, place);
+                }
+            }
+        }
         // A letter that was put into the line, not clicked in it, can stand outside the window.
         let open = tab.open_place().map(|place| (tab.id, place));
         let other_lines = self.before.upgrade().is_none_or(|before| !std::sync::Arc::ptr_eq(&before, &plan));
@@ -427,7 +465,7 @@ impl Part for Canvas {
         {
             seen.y += new.baseline - old.baseline;
         }
-        camera = plan.flow.canvas_camera(seen);
+        camera = plan.flow.canvas_camera(seen).with_covered(covered);
         // Another master gives the letters before it other widths, and so does a letter put in beside it. The open letter
         // stays where it is, the others move.
         let letter = open.and_then(|(_, place)| plan.letter(place)).map(|(_, letter)| letter);

@@ -89,6 +89,8 @@ const PULLED_OUT: f32 = 560.0;
 /// How tall the tabs Properties and Glyph Info stand at the start: what the longest view of Properties needs, and most of
 /// Glyph Info. Layers takes the rest of the column.
 const PROPERTIES_OPEN: f32 = 300.0;
+/// The edge and the shadow of a panel that lies over the page.
+const COVER_EDGE: f32 = 2.0;
 /// The room of the icon column.
 pub const COLUMN: f32 = 36.0;
 
@@ -224,12 +226,20 @@ struct Panels<'a, 'b> {
     lit: Lit,
     /// The control bar stands under the large letter.
     bar_at_letter: bool,
+    /// The panel that is open beside its icon, and where it lies.
+    flyout: Option<PanelId>,
+    cover: Option<Rect>,
 }
 
 impl DockPanels<PanelId> for Panels<'_, '_> {
     fn body(&mut self, panel: &PanelId, ui: &mut Ui, _: &mut BodyCx<'_>) {
         self.places.push((*panel, ui.ctx().viewport_id()));
         let pulled_out = self.home != Some(ui.ctx().viewport_id());
+        if self.flyout == Some(*panel) && !pulled_out && !measure::active(ui.ctx()) {
+            // With its tab above and its edge.
+            let own = ui.max_rect().expand(COVER_EDGE);
+            self.cover = Some(Rect::from_min_max(own.min - vec2(0.0, size::TABS), own.max));
+        }
         if pulled_out {
             apart::hand_over(ui, self.clips);
         }
@@ -403,6 +413,8 @@ pub fn show(ui: &mut Ui, app: &mut App) {
             cx: &part.cx,
             lit: part.lit,
             bar_at_letter,
+            flyout: *flyout,
+            cover: None,
         };
         let config = DockConfig::default().native_windows(cfg!(not(target_arch = "wasm32")));
         let hide = if *bare { HidePanels::All } else { HidePanels::None };
@@ -430,6 +442,9 @@ pub fn show(ui: &mut Ui, app: &mut App) {
             log::warn!("the dock refused a change: {e:?}");
         }
         helped = panels.helped;
+        if !measuring && glyphcraft_kit::cx::set_cover(ui, panels.cover) {
+            ui.ctx().request_repaint();
+        }
         // The other events tell what the dock did itself.
         for _ in out.events.iter().filter(|event| **event == DockEvent::ToggleAutoCollapse) {
             auto_collapse = !auto_collapse;

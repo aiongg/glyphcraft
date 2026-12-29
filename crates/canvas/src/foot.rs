@@ -58,7 +58,7 @@ pub(crate) fn show(ui: &mut Ui, rect: Rect, page: &Page<'_>, features: &mut Shap
 /// The view after a zoom was typed: around the middle, unless the cursor or the open letter would then be out of
 /// sight. It stands in the middle then.
 fn typed(page: &Page<'_>, by: f64) -> Camera {
-    let middle = page.spot(page.room.center());
+    let middle = page.spot(page.free().center());
     let zoomed = camera::zoomed(page.camera, by, middle);
     let tab = page.cx.tab();
     let kept = if page.cx.types_line() {
@@ -69,11 +69,12 @@ fn typed(page: &Page<'_>, by: f64) -> Camera {
     };
     let Some((x, y)) = kept else { return zoomed };
     let flow = page.plan.flow;
-    let seen = flow.plan_camera(zoomed);
+    let seen = flow.plan_camera(zoomed.beside_panels());
     let [width, height] = seen.room;
     let (across, down) = ((x - seen.x) * seen.scale, (y - seen.y) * seen.scale);
     if (0.0..=width).contains(&across) && (0.0..=height).contains(&down) {
         return zoomed;
     }
     flow.canvas_camera(camera::at_start(Camera { x: x - width / seen.scale / 2.0, y: y - height / seen.scale / 2.0, ..seen }, x))
+        .with_covered(zoomed.covered)
 }

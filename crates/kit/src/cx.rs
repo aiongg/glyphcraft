@@ -448,6 +448,26 @@ pub fn set_letter_foot(ui: &egui::Ui, foot: egui::Pos2) {
     ui.data_mut(|data| data.insert_temp(id, foot));
 }
 
+fn cover_id(ui: &egui::Ui) -> egui::Id {
+    egui::Id::unique("a panel over the page").with(ui.ctx().viewport_id())
+}
+
+/// Where a panel opened from the icon column lies over the page: written by the window, read by the page. `true` when it changed.
+pub fn set_cover(ui: &egui::Ui, cover: Option<egui::Rect>) -> bool {
+    let id = cover_id(ui);
+    let before = ui.data_mut(|data| {
+        let before = data.get_temp::<Option<egui::Rect>>(id).flatten();
+        data.insert_temp(id, cover);
+        before
+    });
+    before != cover
+}
+
+pub fn cover(ui: &egui::Ui) -> Option<egui::Rect> {
+    let id = cover_id(ui);
+    ui.data(|data| data.get_temp::<Option<egui::Rect>>(id)).flatten()
+}
+
 pub fn letter_foot(ui: &egui::Ui) -> Option<egui::Pos2> {
     let id = foot_id(ui);
     ui.data(|data| data.get_temp(id))
