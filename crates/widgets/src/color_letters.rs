@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use egui::{Color32, ColorImage, Painter, Pos2, Rect, TextureHandle, TextureOptions, pos2};
 use glyphcraft_geom::Affine;
 use glyphcraft_kit::engine::DocState;
-use glyphcraft_kit::engine::color::MemoryAssets;
+use glyphcraft_kit::engine::color::{ColorLayerKind, MemoryAssets};
 use glyphcraft_kit::engine::color_drawing::raster::rasterise;
 use glyphcraft_kit::engine::color_drawing::{ColorFiles, Content, Mode, Sources, cell_mode, content, has_color};
 use glyphcraft_kit::engine::model::{Font, Glyph};
@@ -16,6 +16,8 @@ use glyphcraft_kit::engine::model::{Font, Glyph};
 const MOST_SIDE: f64 = 2048.0;
 /// The most pictures kept: more than the letters of one line.
 const KEPT: usize = 256;
+/// The most pictures kept for the lines of Edit and the Glyphs view: more than a large window shows of small cells.
+const KEPT_IN_VIEWS: usize = 1024;
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct Key {
@@ -42,10 +44,43 @@ pub struct Way {
     pub upside_down: bool,
 }
 
-#[derive(Default)]
+thread_local! {
+    static VIEWS: ColorLetters = ColorLetters { most: KEPT_IN_VIEWS, pictures: RefCell::default() };
+}
+
+/// Whether the letter has a color drawing in this master. Asked of every letter in sight, so it looks at its layers only.
+fn drawn_in_color(doc: &DocState, glyph: &str, master: &str) -> bool {
+    let layers = Mode::Layers { master: master.to_owned(), kind: ColorLayerKind::FullColor };
+    doc.font.glyph(glyph).is_some_and(|glyph| has_color(glyph, &layers))
+}
+
+/// Paints a letter's color drawing in the colors of the first palette, its origin at `at`. False for a letter without
+/// one, or one that shows nothing: nothing is painted then, and the caller draws the normal drawing.
+pub fn colored(painter: &Painter, doc: &DocState, (glyph, master): (&str, &str), at: Pos2, scale: f32, text: Color32) -> bool {
+    let way = Way { palette: 0, text, upside_down: false };
+    drawn_in_color(doc, glyph, master) && VIEWS.with(|views| views.paint(painter, doc, (glyph, master), scale, &way, &[(at, 1.0)]))
+}
+
+/// [`colored`] with the letter placed in `rect` as the outline of a cell is (`Letters::paint_in`).
+pub fn colored_in(painter: &Painter, doc: &DocState, (glyph, master): (&str, &str), rect: Rect, text: Color32) -> bool {
+    let upm = f32::from(doc.font.units_per_em.max(1));
+    let scale = rect.height() / (upm * 1.5);
+    let width = doc.font.glyph(glyph).and_then(|g| g.layers.iter().find(|layer| layer.id == master)).map_or(0.0, |layer| layer.width);
+    let at = pos2(rect.center().x - width as f32 * scale / 2.0, rect.top() + rect.height() * 0.74);
+    colored(&painter.with_clip_rect(painter.clip_rect().intersect(rect)), doc, (glyph, master), at, scale, text)
+}
+
 pub struct ColorLetters {
+    /// The most pictures kept.
+    most: usize,
     /// With the revision of the font each was made from; `None` for a letter that has nothing to show in color.
     pictures: RefCell<HashMap<Key, (u64, Option<Picture>)>>,
+}
+
+impl Default for ColorLetters {
+    fn default() -> Self {
+        Self { most: KEPT, pictures: RefCell::default() }
+    }
 }
 
 impl ColorLetters {
@@ -63,7 +98,7 @@ impl ColorLetters {
         let key = Key { font: doc.id, glyph: glyph.name.clone(), master: master.to_owned(), palette: way.palette, step, text };
         let mut pictures = self.pictures.borrow_mut();
         if pictures.get(&key).is_none_or(|(revision, _)| *revision != doc.revision) {
-            if pictures.len() >= KEPT {
+            if pictures.len() >= self.most {
                 pictures.clear();
             }
             let made = picture(&doc.font, glyph, &mode, (f64::from(step) / 2.0).exp2(), way.palette, text);

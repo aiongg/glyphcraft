@@ -56,6 +56,14 @@ pub fn menu_row(ui: &mut Ui, label: &str, enabled: bool) -> bool {
     MenuItem::new(label.to_owned()).enabled(enabled).show(ui).ran
 }
 
+/// A row that says `why` under the pointer while it can't be picked; `true` when it was picked.
+pub fn menu_row_why(ui: &mut Ui, label: &str, enabled: bool, why: &str) -> bool {
+    let row = MenuItem::new(label.to_owned());
+    // Giving a reason also grays the row, so only a row that is off gets one.
+    let row = if enabled { row } else { row.disabled_reason(why.to_owned()) };
+    row.show(ui).ran
+}
+
 /// A row with a check mark; `None` is the dash for some of several. `true` when it was picked.
 pub fn menu_check(ui: &mut Ui, label: &str, on: Option<bool>) -> bool {
     let row = MenuItem::new(label.to_owned());

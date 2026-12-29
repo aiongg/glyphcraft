@@ -868,3 +868,4 @@
 {"run":["dimensions.setTarget",{"glyph":"A","cut":1,"value":90}],"after":[["path.addPath",{"glyph":"A","nodes":[{"x":100,"y":0},{"x":200,"y":0},{"x":200,"y":700},{"x":100,"y":700}]}],["dimensions.addCut",{"glyph":"A","from":[-50,350],"to":[600,350]}]]}
 {"run":["dimensions.fillTargets",{}],"after":[["path.addPath",{"glyph":"A","nodes":[{"x":100,"y":0},{"x":200,"y":0},{"x":200,"y":700},{"x":100,"y":700}]}],["dimensions.addCut",{"glyph":"A","from":[-50,350],"to":[600,350]}]]}
 {"run":["dimensions.clearTargets",{}],"after":[["path.addPath",{"glyph":"A","nodes":[{"x":100,"y":0},{"x":200,"y":0},{"x":200,"y":700},{"x":100,"y":700}]}],["dimensions.addCut",{"glyph":"A","from":[-50,350],"to":[600,350]}],["dimensions.fillTargets",{}]]}
+{"run":["colorPalette.moveColor",{"index":1,"to":0}],"after":[["colorPalette.addColor",{"color":"#FF0000"}],["colorPalette.addColor",{"color":"#00FF00"}]]}

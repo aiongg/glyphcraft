@@ -177,6 +177,21 @@ impl Palettes {
         Ok(next)
     }
 
+    /// The colour at `from` moved to `to` in every palette; the rows between move by one.
+    pub fn move_row(&self, from: usize, to: usize) -> Result<Palettes, ColorError> {
+        if from >= self.rows || to >= self.rows {
+            return Err(ColorError::NoSuchRow(from.max(to)));
+        }
+        let mut next = self.clone();
+        for p in &mut next.palettes {
+            if from < p.len() && to < p.len() {
+                let one = p.remove(from);
+                p.insert(to, one);
+            }
+        }
+        Ok(next)
+    }
+
     /// Colour `row` of palette `palette` set to `color`.
     pub fn set(&self, palette: usize, row: usize, color: Rgba) -> Result<Palettes, ColorError> {
         let mut next = self.clone();
@@ -520,6 +535,8 @@ pub enum Change {
     RemovedPalette(usize),
     /// The palette at `from` now stands at `to`; the ones between moved by one.
     MovedPalette { from: usize, to: usize },
+    /// The row at `from` now stands at `to`; the ones between moved by one.
+    MovedRow { from: usize, to: usize },
 }
 
 /// The `Color Palettes` value that stores `palettes`, in the form of `previous` (the value
@@ -555,6 +572,19 @@ fn list_value(palettes: &Palettes, colour: impl Fn(&Rgba) -> Value) -> Value {
 fn unit_number(component: u8) -> Value {
     let v = (f64::from(component) / 255.0 * 10_000.0).round() / 10_000.0;
     Value::Number(Number::float(v).unwrap_or_else(|| Number::int(0)))
+}
+
+/// Where what stood at `at` stands now, after one moved from `from` to `to`.
+pub fn moved_to(at: usize, from: usize, to: usize) -> usize {
+    if at == from {
+        to
+    } else if from < to && at > from && at <= to {
+        at - 1
+    } else if to < from && at >= to && at < from {
+        at + 1
+    } else {
+        at
+    }
 }
 
 /// Where the palette that now stands at `at` was, after one moved from `from` to `to`.
@@ -597,6 +627,16 @@ fn v4_value(previous: Option<&Dict>, palettes: &Palettes, change: Change) -> Val
                     Ok(i) if i == row => {}
                     Ok(i) if i > row => kept.insert((i - 1).to_string(), v.clone()),
                     _ => kept.insert(k.as_str(), v.clone()),
+                }
+            }
+            Some(kept)
+        }
+        (Change::MovedRow { from, to }, Some(Value::Dict(names))) => {
+            let mut kept = Dict::new();
+            for (k, v) in &names.entries {
+                match k.as_str().trim().parse::<usize>() {
+                    Ok(i) => kept.insert(moved_to(i, from, to).to_string(), v.clone()),
+                    Err(_) => kept.insert(k.as_str(), v.clone()),
                 }
             }
             Some(kept)

@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use egui::Modifiers;
 use glyphcraft_kit::engine::Session;
-use glyphcraft_kit::engine::model::{Layer, Shape};
+use glyphcraft_kit::engine::model::{Font, Glyph, Layer, Shape};
 use glyphcraft_kit::state::{Desk, Drawing, Front, Refused, Stand};
 use glyphcraft_kit::{Cx, Tool, Value, json, plain};
 use glyphcraft_tools::Selection;
@@ -462,9 +462,23 @@ pub(super) fn keep(cx: &Cx<'_>, here: &Here<'_>, every: bool) {
     as_one(cx, "Keep Version", steps.collect());
 }
 
+/// One step for each master the letter is drawn in and has no color drawing for, so that the colors are in every weight.
+fn color_steps(font: &Font, glyph: &Glyph) -> Vec<Step> {
+    let lacks = |master: &str| !glyph.layers.iter().any(|own| own.master == master && own.info.attrs.full_color);
+    (font.masters.iter())
+        .filter(|master| glyph.layer(&master.id).is_some() && lacks(&master.id))
+        .map(|master| ("layer.convertToColor", json!({"glyph": glyph.name, "layer": master.id, "add": true})))
+        .collect()
+}
+
 pub(super) fn add_color(cx: &Cx<'_>, here: &Here<'_>) {
-    let params = json!({"glyph": here.glyph.name, "layer": here.master, "add": true});
-    add_and_open(cx, here, move |session| session.execute("layer.convertToColor", &params));
+    let steps = color_steps(here.font, here.glyph);
+    let (glyph, master) = (here.glyph.name.clone(), here.master.to_owned());
+    add_and_open(cx, here, move |session| {
+        session.execute("command.batch", &batch("Add Color Layer", &steps))?;
+        let own = session.font()?.glyph(&glyph).and_then(|g| g.layers.iter().find(|l| l.master == master && l.info.attrs.full_color));
+        Ok(json!({"layer": own.map(|l| l.id.clone())}))
+    });
 }
 
 /// Whether there is nothing in the background that is worked on, so another one would be of no use.
@@ -632,5 +646,34 @@ mod tests {
         let refused = session.execute("command.batch", &batch("Move to Layer", &carry("A", (&front, &[1]), &back, None, false)));
         assert!(refused.is_err(), "a locked shape stays");
         assert_eq!(layer(&session), locked);
+    }
+
+    /// Layers, +, Color gives every master the drawing, as one step of Undo, and until then the export names the letter.
+    #[test]
+    fn the_color_drawing_is_added_in_every_master() {
+        let mut session = Session::new();
+        let run = |session: &mut Session, command: &str, params: Value| session.execute(command, &params).unwrap();
+        run(&mut session, "file.new", json!({"glyphs": "none"}));
+        run(&mut session, "glyph.newGlyph", json!({"name": "A"}));
+        run(&mut session, "font.master.add", json!({"name": "Bold", "axes": {"wght": 700}}));
+        let colored = |session: &Session| {
+            let glyph = session.font().unwrap().glyph("A").unwrap().clone();
+            glyph.layers.iter().filter(|layer| layer.info.attrs.full_color).count()
+        };
+        let named = |session: &mut Session| {
+            let found = session.query("file.exportFontsCheck", &json!({"static": [{}]})).unwrap();
+            found["warnings"].as_array().unwrap().iter().any(|w| w.as_str().unwrap().contains("`A` has a color drawing in some masters only"))
+        };
+        let first = session.font().unwrap().masters.first().unwrap().id.clone();
+        run(&mut session, "layer.convertToColor", json!({"glyph": "A", "layer": first, "add": true}));
+        assert!(named(&mut session));
+        run(&mut session, "edit.undo", json!({}));
+        let font = session.font().unwrap();
+        let steps = color_steps(font, font.glyph("A").unwrap());
+        run(&mut session, "command.batch", batch("Add Color Layer", &steps));
+        assert_eq!(colored(&session), 2);
+        assert!(!named(&mut session));
+        run(&mut session, "edit.undo", json!({}));
+        assert_eq!(colored(&session), 0);
     }
 }
