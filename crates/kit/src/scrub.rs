@@ -170,7 +170,9 @@ pub fn keep_escape(ctx: &Context) -> bool {
 /// Whether the field that was dragged last is gone: its window was drawn without it. A window is drawn part by part, so the
 /// parts before the field say nothing about it.
 pub fn lost(ctx: &Context) -> bool {
-    SEEN.get().is_none_or(|(window, frame)| ctx.cumulative_frame_nr_for(window).saturating_sub(frame) > 1)
+    // A window that is closed has no frames to ask for.
+    let shut = |window: ViewportId| window != ctx.viewport_id() && !ctx.input(|input| input.raw.viewports.contains_key(&window));
+    SEEN.get().is_none_or(|(window, frame)| shut(window) || ctx.cumulative_frame_nr_for(window).saturating_sub(frame) > 1)
 }
 
 impl Drag {
