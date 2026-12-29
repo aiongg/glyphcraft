@@ -8,9 +8,11 @@
 
 pub use glyphcraft_engine_base::cmd::background::*;
 
+use std::collections::HashMap;
+
 use glyphcraft_geom::round_to_grid;
 use glyphcraft_model::super_smooth::resolved_shapes;
-use glyphcraft_model::{Anchor, Background, Font, Layer, LayerSide, Shape, Transform};
+use glyphcraft_model::{Anchor, Background, Font, Layer, LayerSide, MAX_COORDINATE, Shape, Transform};
 use serde_json::{Value, json};
 
 use super::common::{Outcome, Scope, each_layer, grid, scope};
@@ -52,7 +54,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Swap with Background",
             ["Path"],
             Some("Cmd+Ctrl+J"),
-            "{glyph: name | glyphs: [names], layer?: id (default: the first master's layer) | layers?: [ids]} exchange the foreground and the background of each layer: shapes, anchors, guides, hints and annotations (the placed image stays). A background left empty is removed, so swapping twice restores the layer. With one glyph, a locked glyph refuses it → {glyphs: [names], skipped: [{glyph, layer?, reason}], selection?: {glyph, layer} (one glyph: the edited side was replaced)}",
+            "{glyph: name | glyphs: [names], layer?: id (default: the first master's layer) | layers?: [ids], widths?: [{glyph, layer, width}] (set after the exchange, so that a change made to a background leaves the advance)} exchange the foreground and the background of each layer: shapes, anchors, guides, hints and annotations (the placed image stays). A background left empty is removed, so swapping twice restores the layer. With one glyph, a locked glyph refuses it → {glyphs: [names], skipped: [{glyph, layer?, reason}], selection?: {glyph, layer} (one glyph: the edited side was replaced)}",
             has_doc,
             swap_with_background
         )
@@ -166,9 +168,21 @@ fn swap_with_background(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("path.swapWithBackground", p)?;
     no_lists(&p)?;
     let scope = scope(&p, s.font()?)?;
+    let mut widths = HashMap::new();
+    if p.get("widths").is_some() {
+        for one in p.array("widths")? {
+            let text = |key: &str| one.get(key).and_then(Value::as_str).ok_or_else(|| p.bad(format!("`widths`: each needs `{key}`")));
+            let width = one.get("width").and_then(Value::as_f64).filter(|width| width.is_finite() && width.abs() <= MAX_COORDINATE);
+            let width = width.ok_or_else(|| p.bad(format!("`widths`: each needs a `width` within {MAX_COORDINATE}")))?;
+            widths.insert((text("glyph")?.to_owned(), text("layer")?.to_owned()), width);
+        }
+    }
     let out = s.edit("Swap with Background", |font| {
-        each_layer(font, &scope, "path.swapWithBackground", |_, layer| {
+        each_layer(font, &scope, "path.swapWithBackground", |name, layer| {
             swap(layer);
+            if let Some(width) = widths.get(&(name.to_string(), layer.id.to_string())) {
+                layer.width = *width;
+            }
             Ok(None)
         })
     })?;
