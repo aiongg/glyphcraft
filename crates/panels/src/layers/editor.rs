@@ -74,6 +74,7 @@ impl Editor {
                 Key::Layer(_) | Key::Background(_) | Key::Set(_),
                 What::Drawing(_, Sort::Version | Sort::Background) | What::Background(_) | What::Set(_),
             ) => Some(Editor::Name { key: line.key.clone(), name: line.text.clone() }),
+            (Key::Anchor(..), What::Anchor) => Some(Editor::Name { key: line.key.clone(), name: line.text.clone() }),
             (Key::Shape(..), What::Shape(Shape::Path(_))) => Some(Editor::Name { key: line.key.clone(), name: line.text.clone() }),
             (Key::Layer(layer), What::Drawing(_, Sort::Between)) => Some(Editor::between(here, Some(layer))),
             (Key::Axis(name), _) => here.glyph.info.parts.iter().find(|part| part.name == *name).map(Editor::axis),
