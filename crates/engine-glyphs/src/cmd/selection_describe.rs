@@ -83,7 +83,10 @@ fn mark_derived(fields: &mut Map<String, Value>, derived: &Value) {
 }
 
 /// The glyph box of one glyph's layer.
-fn one_glyph_box(s: &mut Session, glyph: &str, layer: &str) -> Result<Option<Value>> {
+fn one_glyph_box(s: &mut Session, glyph: &str, open: &str) -> Result<Option<Value>> {
+    // A color layer shows the spacing of its master.
+    let spaced = s.font()?.glyph(glyph).and_then(|g| super::shared::color_layer_master(g, open)).map(str::to_owned);
+    let layer = spaced.as_deref().unwrap_or(open);
     let query = json!({"glyph": glyph, "layer": layer});
     let reply = match super::metrics_keys::get_metrics(s, &query) {
         Ok(r) => r,
@@ -110,7 +113,7 @@ fn one_glyph_box(s: &mut Session, glyph: &str, layer: &str) -> Result<Option<Val
     let derived = super::spacing::get_derived_metrics(s, &query).unwrap_or(Value::Null);
     let font = s.font()?;
     let Some(g) = font.glyph(glyph) else { return Ok(None) };
-    let layer_color = g.layers.iter().find(|l| l.id == layer).and_then(|l| l.info.color);
+    let layer_color = g.layers.iter().find(|l| l.id == open).and_then(|l| l.info.color);
     let groups = json!({
         "left": g.kern_groups.left.clone().unwrap_or_default(),
         "right": g.kern_groups.right.clone().unwrap_or_default(),
@@ -122,7 +125,7 @@ fn one_glyph_box(s: &mut Session, glyph: &str, layer: &str) -> Result<Option<Val
     Ok(Some(json!({
         "glyph": glyph,
         "unicode": g.unicodes.first().copied(),
-        "layer": layer,
+        "layer": open,
         "linked": linked,
         "fields": fields,
         "groups": groups,

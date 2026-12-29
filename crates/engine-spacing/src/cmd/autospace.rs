@@ -58,7 +58,7 @@ use serde_json::{Map, Value, json};
 
 use super::common::{self, in_range, master_metrics};
 use super::hold_parts::hold_parts;
-use super::shared::{shift_layer, shift_with_right_edge};
+use super::shared::{move_color_layers, shift_layer, shift_with_right_edge};
 use super::*;
 use crate::EngineError;
 use crate::joined_letters::joined_sides;
@@ -831,6 +831,7 @@ fn auto_space(s: &mut Session, v: &Value) -> Result<Value> {
                 shift_with_right_edge(l, plan.shift, both).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
                 l.width = plan.width;
                 follow_width(l, before, both);
+                move_color_layers(&mut gm, id, plan.shift, true, both).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
                 drop(gm);
                 if keep {
                     hold_parts(font, &data, name, id, plan.shift).map_err(|e| p.bad(e))?;
@@ -1123,6 +1124,10 @@ fn copy_metrics(s: &mut Session, v: &Value) -> Result<Value> {
                         What::VerticalAdvance => check_width(*value).map(|()| l.info.vert_width = Some(*value)),
                     };
                     moved.map_err(|e| p.bad(format!("glyph `{name}`, layer `{id}`: {e}")))?;
+                    if *w == What::Lsb {
+                        let d = value - current.unwrap_or(*value);
+                        move_color_layers(g, id, d, true, both).map_err(|e| p.bad(format!("glyph `{name}`, layer `{id}`: {e}")))?;
+                    }
                     touched = true;
                 }
             }

@@ -9,7 +9,7 @@ use glyphcraft_hinting::{Renumbered, Source, Upkeep};
 use glyphcraft_model::drawing::{self, Change, NodeAt, NoteMut, PartAt};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::guide_follow::{self, BothGuides, Reference};
-use glyphcraft_model::{Font, Guide, Hint, HoiCurve, Layer, LayerSide, MAX_COORDINATE, RawShape, Renamed, Shape, Transform, hint_place};
+use glyphcraft_model::{Font, Glyph, Guide, Hint, HoiCurve, Layer, LayerSide, MAX_COORDINATE, RawShape, Renamed, Shape, Transform, hint_place};
 use glyphcraft_spacing::kerning::Direction;
 use glyphcraft_spacing::metrics_source;
 
@@ -58,6 +58,44 @@ pub fn settle_taken(old: &Font, next: &mut Font, source: &Source<'_>, renames: &
 /// and then leaves the layer as it was. `both` says whether guides referenced to both sidebearings move too.
 pub fn shift_layer(layer: &mut Layer, dx: f64, both: BothGuides) -> std::result::Result<(), String> {
     shift(layer, dx, |r| r == Reference::Both && both == BothGuides::Keep)
+}
+
+/// The master whose spacing a color layer of `glyph` shows and changes: a letter has one spacing in each master. `None` for
+/// every other layer, intermediate color layers included, which keep their own.
+pub fn color_layer_master<'g>(glyph: &'g Glyph, layer: &str) -> Option<&'g str> {
+    let l = glyph.layers.iter().find(|l| l.id == layer)?;
+    let color = glyphcraft_color::layers::kind(l).is_some() && !glyphcraft_color::layers::is_intermediate(l);
+    (color && glyph.layer(&l.master).is_some()).then_some(l.master.as_str())
+}
+
+/// Moves the drawings of the color layers of the master layer `master` by the `dx` its drawing was moved, so that they stay on
+/// top of each other. `right_edge`: the width changed by as much, as for a left sidebearing
+/// ([`shift_with_right_edge`]); else the drawing moved inside the width. All of them move, or none.
+pub fn move_color_layers(glyph: &mut Glyph, master: &str, dx: f64, right_edge: bool, both: BothGuides) -> std::result::Result<(), String> {
+    if dx == 0.0 {
+        return Ok(());
+    }
+    let mut moved = Vec::new();
+    for (at, layer) in glyph.layers.iter().enumerate() {
+        if layer.master != master || color_layer_master(glyph, &layer.id).is_none() {
+            continue;
+        }
+        let mut layer = layer.clone();
+        if right_edge {
+            shift_with_right_edge(&mut layer, dx, both)?;
+            // The master's own width follows from here (`color_layers_follow_master`).
+            layer.width += dx;
+        } else {
+            shift_layer(&mut layer, dx, both)?;
+        }
+        moved.push((at, layer));
+    }
+    for (at, layer) in moved {
+        if let Some(own) = glyph.layers.get_mut(at) {
+            *own = layer;
+        }
+    }
+    Ok(())
 }
 
 /// Moves a layer as [`shift_layer`] does for an edit that moves the right edge as well: a guide
