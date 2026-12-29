@@ -6,6 +6,7 @@ use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::Glyph;
 use glyphcraft_kit::{DraggedLine, Tool, gap, icons, size};
 use glyphcraft_widgets::color_paint;
+use glyphcraft_widgets::fields::Num;
 
 use crate::open::Open;
 use crate::plan::{Letter, Row};
@@ -13,6 +14,11 @@ use crate::{NUMBERS, Page, behind, editing, matching};
 
 /// The largest size a letter of the window's own font is drawn in; larger ones are that one, stretched.
 const LARGEST: f32 = 600.0;
+
+/// The width of the field of a line's size.
+const SIZE_FIELD: f32 = 64.0;
+/// The sizes a line can have, in points for one em.
+const SIZES: std::ops::RangeInclusive<f64> = 8.0..=2000.0;
 
 pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
     let (Some(doc), Some(tab)) = (page.cx.doc(), page.cx.tab()) else { return };
@@ -96,15 +102,6 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
             master_names(ui, page, doc, row, bottom);
         }
     }
-    if !large
-        && let Some(row) = page.plan.rows.iter().find(|row| row.line == tab.line_now())
-        && let Some(line) = tab.lines().get(row.line)
-    {
-        let name = doc.font.master(&row.master).map_or("", |master| master.name.as_str());
-        let at = page.screen(0.0, row.top);
-        let words = format!("{name}  {}", line.size.round());
-        painter.text(pos2(page.room.left() + gap::M, at.y - gap::XS), Align2::LEFT_BOTTOM, words, FontId::proportional(size::SMALL), page.look.text);
-    }
     if tab.is_empty()
         && let Some((x, row)) = page.plan.caret(tab.caret().line, 0)
     {
@@ -113,6 +110,35 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
     }
     if typing {
         cursor(ui, page);
+    }
+}
+
+/// Over the line one works in: its master, and its size, which is typed in place or dragged by its sign.
+pub(crate) fn heading(ui: &mut Ui, page: &Page<'_>) {
+    let (Some(doc), Some(tab)) = (page.cx.doc(), page.cx.tab()) else { return };
+    let row = page.plan.rows.iter().find(|row| row.line == tab.line_now());
+    let Some((row, line)) = row.and_then(|row| Some((row, tab.lines().get(row.line)?))).filter(|_| !page.large()) else { return };
+    let name = doc.font.master(&row.master).map_or("", |master| master.name.as_str());
+    let bottom = page.screen(0.0, row.top).y - gap::XS;
+    let top = bottom - size::CONTROL;
+    if top < page.room.top() || bottom > page.room.bottom() {
+        return;
+    }
+    let font = FontId::proportional(size::SMALL);
+    let middle = pos2(page.room.left() + gap::M, bottom - size::CONTROL / 2.0);
+    let words = ui.painter().text(middle, Align2::LEFT_CENTER, name, font, page.look.text);
+    let sign = Rect::from_min_size(pos2(words.right() + gap::M, top), vec2(size::ICON, size::CONTROL));
+    icons::paint(ui.painter(), sign.center(), "font-size", size::ICON, page.look.icon);
+    let room = Rect::from_min_size(pos2(sign.right() + gap::XS, top), vec2(SIZE_FIELD, size::CONTROL));
+    let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(room).id_salt("line size"));
+    let field = Num::new("Line Size", line.size).held(sign).between(*SIZES.start(), *SIZES.end()).unit("pt").tip("Size of the Line");
+    if let Some(new) = field.show(&mut inner, SIZE_FIELD).filter(|new| new.is_finite()) {
+        let (at, new) = (row.line, new.clamp(*SIZES.start(), *SIZES.end()));
+        page.cx.change_tab(move |tab| {
+            if let Some(line) = tab.line_mut(at) {
+                line.size = new;
+            }
+        });
     }
 }
 

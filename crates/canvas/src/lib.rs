@@ -406,6 +406,7 @@ impl Part for Canvas {
         put::dragged(&inner, &page);
         menu::show(ui, &response, &page, &self.hand);
         editing::show(ui, &page);
+        letters::heading(ui, &page);
         if strip.is_positive() {
             self.strip.show(ui, strip, &page, tab, false);
         }
