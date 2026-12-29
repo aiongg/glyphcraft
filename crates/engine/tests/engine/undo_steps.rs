@@ -577,9 +577,7 @@ fn copy_to_all_masters_keeps_the_old_drawings_as_versions_in_one_step() {
     assert_eq!(masters.len(), 3);
     // The second master has a drawing of its own, the third has nothing.
     let other = masters[1].clone();
-    run(&mut s, "path.clearLayer", json!({"glyph": "A", "layer": other}));
     run(&mut s, "path.addPath", json!({"glyph": "A", "layer": other, "nodes": rect(10.0, 0.0, 100.0, 200.0)}));
-    run(&mut s, "path.clearLayer", json!({"glyph": "A", "layer": masters[2]}));
     let before = s.font().unwrap().clone();
     let shapes = |f: &Font, id: &str| f.glyph("A").unwrap().layers.iter().find(|l| l.id == id).unwrap().shapes.clone();
 
