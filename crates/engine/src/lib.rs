@@ -13,6 +13,7 @@ pub mod crash_reports;
 pub mod dialog;
 pub use glyphcraft_engine_base::clock::same_but_last_change;
 pub use glyphcraft_engine_base::dimension_cuts::same_but_cuts;
+pub use glyphcraft_engine_base::{TABS_KEY, TabsForFile};
 pub mod events;
 pub(crate) mod export_steps;
 pub use glyphcraft_engine_automation::extension_index;
