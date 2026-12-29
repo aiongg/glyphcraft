@@ -103,7 +103,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Scale",
             [],
             None,
-            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, image?: bool, x: percent, y?: percent (default x), origin?: origin, matchLayers?: bool, copy?: bool, width?: bool} scales about the origin; 100 changes nothing, a negative value also mirrors, corner and cap components included; at most ±1,000,000. `strokes: {method: \"medialAxis\" | \"master\", master?: id, upright?: share, level?: share, serifLength?: share, serifThickness?: share}` keeps the thickness of the strokes of whole closed paths, a share of 1 (the default) being the thickness before: \"medialAxis\" works from the one drawing, \"master\" blends with another master whose drawing matches (`master`, else the first that serves; serif shares do not apply). No node is added or removed; components and anchors scale plainly; not with `copy`; with `glyphs`, `layers` may name several. A layer that would cross itself gets thinner strokes and is listed in `thinned` with the share it got (0: plain scaling). `width: true` makes the advance widths of whole layers wider or narrower by the same share, and the outline then scales from x = 0, so both sidebearings scale. `copy: true` leaves what is named as it is and transforms a duplicate of it (of a whole layer: of its paths and components), in the same undo step; the reply's `selection` names the duplicate; not with `image`, `corners` or `caps`; Targets, `image`, origin and `inexact` as for transform.mirrorHorizontal; `matchLayers` and `freed` as for transform.mirrorHorizontal → {glyphs: [names], layers: count, origin?: [x, y], freed?, matched?, skipped?, inexact?, thinned?: [{glyph, layer, share}]}",
+            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, image?: bool, x: percent, y?: percent (default x), origin?: origin, matchLayers?: bool, copy?: bool, width?: bool} scales about the origin; 100 changes nothing, a negative value also mirrors, corner and cap components included; at most ±1,000,000. `strokes: {method: \"medialAxis\" | \"master\", master?: id, upright?: share, level?: share, serifLength?: share, serifThickness?: share}` keeps the thickness of the strokes of whole closed paths, a share of 1 (the default) being the thickness before: \"medialAxis\" works from the one drawing, \"master\" blends with another master whose drawing matches (`master`, else the first that serves; serif shares do not apply). No node is added or removed; components and anchors scale plainly, except that all of an italic letter keeps its angle, in a box of the size asked for; not with `copy`; with `glyphs`, `layers` may name several. A layer that would cross itself gets thinner strokes and is listed in `thinned` with the share it got (0: plain scaling). `width: true` makes the advance widths of whole layers wider or narrower by the same share, and the outline then scales from x = 0, so both sidebearings scale. `copy: true` leaves what is named as it is and transforms a duplicate of it (of a whole layer: of its paths and components), in the same undo step; the reply's `selection` names the duplicate; not with `image`, `corners` or `caps`; Targets, `image`, origin and `inexact` as for transform.mirrorHorizontal; `matchLayers` and `freed` as for transform.mirrorHorizontal → {glyphs: [names], layers: count, origin?: [x, y], freed?, matched?, skipped?, inexact?, thinned?: [{glyph, layer, share}]}",
             has_doc,
             scale
         )
@@ -398,26 +398,39 @@ fn check_placement(p: &Params, t: &Transform) -> Result<()> {
 
 /// The maps of whole layers that are transformed together, by glyph and layer id. A component
 /// whose base glyph is among them shows the base as already transformed.
-struct BaseMaps<'t>(HashMap<&'t str, Vec<(String, Affine)>>);
+struct BaseMaps<'t>(HashMap<&'t str, Vec<BaseMap>>);
+
+struct BaseMap {
+    layer: String,
+    map: Affine,
+    /// The middle of the base before, where each layer has a map of its own ([`strokes::Plan`]).
+    middle: Option<Point>,
+}
 
 impl<'t> BaseMaps<'t> {
-    fn of(font: &Font, jobs: &'t [Targets], maps: &[(Point, Affine)]) -> Result<Self> {
-        let mut out: HashMap<&str, Vec<(String, Affine)>> = HashMap::new();
+    fn of(font: &Font, jobs: &'t [Targets], maps: &[(Point, Affine)], middles: &[Point]) -> Result<Self> {
+        let mut out: HashMap<&str, Vec<BaseMap>> = HashMap::new();
         // One layer has no base among the jobs, and a component never shows a background.
         if jobs.len() > 1 {
-            for (t, (_, m)) in jobs.iter().zip(maps).filter(|(t, _)| t.side == LayerSide::Foreground) {
-                out.entry(t.glyph.as_str()).or_default().push((t.layer_id(font)?, *m));
+            for (at, (t, (_, m))) in jobs.iter().zip(maps).enumerate().filter(|(_, (t, _))| t.side == LayerSide::Foreground) {
+                let own = BaseMap { layer: t.layer_id(font)?, map: *m, middle: middles.get(at).copied() };
+                out.entry(t.glyph.as_str()).or_default().push(own);
             }
         }
         Ok(Self(out))
     }
 
-    /// The map of the layer that `c`, in a layer of `master`, shows.
-    fn base(&self, font: &Font, c: &Component, master: &str) -> Option<Affine> {
+    /// The map of the layer that `c`, in a layer of `master` mapped by `m`, shows. A base with a map of its own counts as
+    /// mapped by `m` and moved to where it is, so that the component is not scaled by the difference.
+    fn base(&self, font: &Font, c: &Component, master: &str, m: Affine) -> Option<Affine> {
         let maps = self.0.get(c.glyph.as_str())?;
         let base = font.glyph(&c.glyph)?;
         let id = &c.pinned_layer(base).or_else(|| base.layer(master))?.id;
-        maps.iter().find(|(layer, _)| layer == id).map(|(_, m)| *m)
+        let own = maps.iter().find(|own| own.layer == *id)?;
+        Some(match own.middle {
+            Some(middle) => Affine::translate(own.map * middle - m * middle) * m,
+            None => own.map,
+        })
     }
 
     /// The placements, by shape index, that make the components of `sel` with a transformed base
@@ -430,7 +443,7 @@ impl<'t> BaseMaps<'t> {
         for &i in &sel.shapes {
             let Some(Shape::Component(c)) = r.parts.shapes.get(i) else { continue };
             // A map that flattens the base cannot be taken back.
-            let Some(base) = self.base(font, c, &r.master.id).filter(|b| b.determinant().abs() > 1e-9) else { continue };
+            let Some(base) = self.base(font, c, &r.master.id, m).filter(|b| b.determinant().abs() > 1e-9) else { continue };
             out.push((i, follow_base(p, &c.transform, m, base)?));
         }
         Ok(out)
@@ -922,7 +935,11 @@ fn run_jobs(
             if wider.is_some() && !t.has_lists() {
                 o.x = 0.0;
             }
-            let m = Affine::translate(shift) * about(o, kept.scales.get(at).copied().unwrap_or(lin));
+            let m = match kept.scales.get(at) {
+                // The box of a letter that keeps its angle goes where `lin` puts it.
+                Some(scale) => Affine::translate(shift + o.to_vec2() - (lin * o).to_vec2()) * *scale,
+                None => Affine::translate(shift) * about(o, lin),
+            };
             // Components keep fractions, so those alone turn about the exact point. With several glyphs the maps are all on the
             // grid, or a component would take up the difference between its own and that of its base.
             let rounded = several_glyphs
@@ -932,7 +949,7 @@ fn run_jobs(
                 || !along(r.parts, &sel).is_empty();
             maps.push((o, if rounded { quarter_on_grid(o, m, step) } else { m }));
         }
-        let bases = BaseMaps::of(font, jobs, &maps)?;
+        let bases = BaseMaps::of(font, jobs, &maps, &kept.middles)?;
         let (mut inexact, mut freed) = (Vec::new(), Vec::new());
         let mut relinks = mirror_attached::Relinks::default();
         for (at, (t, &(_, m))) in jobs.iter().zip(&maps).enumerate() {
