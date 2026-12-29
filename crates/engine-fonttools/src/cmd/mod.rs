@@ -20,6 +20,7 @@ pub mod subset;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod subset_source;
 pub mod table_tree;
+pub mod table_view;
 pub mod tables_file;
 pub mod tables_import;
 pub mod transform_file;
