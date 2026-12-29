@@ -8,10 +8,11 @@ use std::rc::Rc;
 use egui::{Align2, FontId, Rect, ScrollArea, vec2};
 use glyphcraft_kit::controls::{fresh, icon_button, words_in};
 use glyphcraft_kit::engine::model::{Font, Glyph};
-use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, json, message, size};
+use glyphcraft_kit::state::Direction;
+use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, json, message, plain, size};
 use glyphcraft_widgets::blocks::{Tabs, line};
 use glyphcraft_widgets::fields::{Combo, Cursor, Line, SEVERAL, SEVERAL_SHORT, page_height};
-use glyphcraft_widgets::{Asked, acting};
+use glyphcraft_widgets::{Asked, Entered, Keyed, acting};
 
 use crate::head::{self, GAP, Head, Letters, SIGN, row, tall_row};
 
@@ -72,6 +73,8 @@ pub struct GlyphInfo {
     /// Why the last code entered was not taken, and for which glyphs.
     refused: Option<(String, String)>,
     similar: similar::Similar,
+    /// What the engine says about the vertical origin of the glyphs.
+    spacing: Asked,
     /// The cursor is on its way into the first field.
     cursor: Option<Cursor>,
     /// What the glyphs differ in and one of them has a value of its own for, as long as they and the font are the same.
@@ -193,11 +196,37 @@ impl GlyphInfo {
         script(ui, &here);
         category(ui, &here);
         case_and_direction(ui, &here);
+        if cx.tab().is_some_and(|tab| tab.direction == Direction::TopToBottom) {
+            self.vertical_origin(ui, font, &here);
+        }
         if one.is_some() {
             name(ui, &here, "export", "Export Name", "productionName", "glyph.setProductionName");
             name(ui, &here, "sort", "Sort Name", "sortName", "glyph.setSortName");
         }
         ui.add_space(gap::XS);
+    }
+
+    /// Where the baseline of a column hangs, under the height: a number of the drawing one works in.
+    fn vertical_origin(&mut self, ui: &mut Ui, font: &Font, here: &Here<'_, '_>) {
+        const SET: &str = "spacing.setVerticalOrigin";
+        let cx = here.cx;
+        let (Some(first), Some(layer)) = (here.names.first(), cx.layer()) else { return };
+        let question = || json!({"glyph": first, "layer": layer, "glyphs": here.names});
+        let Some(answer) = self.spacing.get_about(ui, cx, "selection.describe", format!("{layer} {}", here.of), question) else { return };
+        let glyph_box = answer.get("glyphBox").cloned().unwrap_or_default();
+        let one = <&[String; 1]>::try_from(here.names).ok().and_then(|[name]| font.glyph(name));
+        // One that the layer doesn't store is the master's.
+        let standard = one.and_then(|glyph| glyph.layer(layer)).is_some_and(|layer| layer.info.vert_origin.is_none());
+        let open = !glyph_box.is_null() && !one.is_some_and(|glyph| glyph.info.locked) && glyph_box.get("linked").is_none_or(Value::is_null);
+        row(ui, "advance-height", "Vertical Origin", |ui| {
+            let width = ui.available_width();
+            match Keyed::of(&glyph_box, "vertOrigin").gray(standard).show(ui, "Vertical Origin", here.of, open, width) {
+                Some(Entered::Set(value)) => here.set(SET, json!({"layer": layer, "value": value})),
+                Some(Entered::By(amount)) => add_to_origins(cx, here.names.to_vec(), layer.to_owned(), amount),
+                None => {}
+            }
+        });
+        here.refused(ui, SET);
     }
 
     /// Which values one of several glyphs has of its own, worked out once.
@@ -251,6 +280,24 @@ impl GlyphInfo {
             message::under(ui, SIGN, &text, look.quiet);
         }
     }
+}
+
+/// Sets each glyph to its own vertical origin plus `amount`, as one step.
+fn add_to_origins(cx: &Cx<'_>, names: Vec<String>, layer: String, amount: f64) {
+    cx.work(move |session, _, _| {
+        let steps: Vec<Value> = names
+            .iter()
+            .filter_map(|name| {
+                let answer = session.query("selection.describe", &json!({"glyph": name, "layer": layer, "glyphs": [name]})).ok()?;
+                let now = answer.get("glyphBox")?.get("fields")?.get("vertOrigin")?.get("value")?.as_f64()?;
+                Some(json!({"command": "spacing.setVerticalOrigin", "params": {"glyphs": [name], "layer": layer, "value": now + amount}}))
+            })
+            .collect();
+        if steps.is_empty() {
+            return None;
+        }
+        session.execute("command.batch", &json!({"label": "Vertical Origin", "steps": steps})).err().map(|e| plain(&e))
+    });
 }
 
 /// The letter and its name, or a few of several and their number.
