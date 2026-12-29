@@ -6,6 +6,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use glyphcraft_kit::controls::{choice, choice_if, icon_button, pick};
+use glyphcraft_kit::engine::model::guide_data::keeps_angle;
 use glyphcraft_kit::engine::model::guide_follow::{Holder, placed_x};
 use glyphcraft_kit::engine::model::{Guide, Layer, LayerSide, Shape};
 use glyphcraft_kit::engine::view_state::TransformSettings;
@@ -417,7 +418,7 @@ impl Shown<'_> {
         }
         if let Some((guide, _)) = self.guide() {
             let now = (key == "rotation").then_some(guide.angle);
-            if let Some(new) = self.number(ui, Num::maybe(name, now).icon(icon), "°", now.is_some() && !guide.locked && !guide.angle_locked) {
+            if let Some(new) = self.number(ui, Num::maybe(name, now).icon(icon), "°", now.is_some() && !guide.locked && !keeps_angle(guide)) {
                 self.set_guide("angle", Value::from(new));
             }
             return;

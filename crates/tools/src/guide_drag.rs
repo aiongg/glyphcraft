@@ -17,6 +17,7 @@
 //! guide belongs to the master, so a glyph lock leaves it free.
 
 use glyphcraft_geom::Point;
+use glyphcraft_model::guide_data::{is_power_guide, keeps_angle};
 use glyphcraft_model::{Guide, Layer};
 use serde_json::{Map, Value, json};
 
@@ -114,7 +115,7 @@ pub fn double_click(cx: &Context<'_>, r: GuideRef, pos: Point) -> Option<Invocat
     if !on_knob(cx, r.scope, g, pos) {
         return Some(Invocation::new("dialog.open", json!({"dialog": PROPERTIES_DIALOG, "params": properties(cx.scene, r, g)})));
     }
-    if g.angle_locked || !g.angle.is_finite() {
+    if keeps_angle(g) || !g.angle.is_finite() {
         return None;
     }
     let mut params = target(cx.scene, r);
@@ -163,13 +164,13 @@ impl GuideDrag {
         let across = if knob || cx.settings.rulers.is_none() { None } else { across(g.angle) };
         let (mode, grab) = if knob {
             (Mode::Move, k)
-        } else if g.angle_locked || cx.settings.rulers.is_some() {
+        } else if keeps_angle(g) || cx.settings.rulers.is_some() {
             (Mode::Move, if finite(at) { at } else { pos })
         } else {
             (Mode::Turn, pos)
         };
         // A power guide carries its linked nodes along, which only `guide.movePowerGuide` does.
-        let power = mode == Mode::Move && glyphcraft_model::guide_data::is_power_guide(g);
+        let power = mode == Mode::Move && is_power_guide(g);
         Some(Self {
             guide: r,
             mode,
