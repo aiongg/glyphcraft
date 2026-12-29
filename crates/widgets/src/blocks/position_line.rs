@@ -9,6 +9,8 @@ use super::stop;
 
 const HEIGHT: f32 = 56.0;
 const LINE: f32 = 44.0;
+/// How near the pointer has to be, in points, for a dragged place to catch on a master, a style or a round number.
+const CATCH: f32 = 7.0;
 const SIDE: f32 = 14.0;
 const LETTER: egui::Vec2 = egui::vec2(48.0, 40.0);
 
@@ -47,9 +49,19 @@ impl PositionLine<'_> {
             let part = if span > 0.0 { ((to(value) - low) / span) as f32 } else { 0.0 };
             left + (right - left) * part.clamp(0.0, 1.0)
         };
-        let value_at = |x: f32| {
-            let part = f64::from(((x - left) / (right - left).max(1.0)).clamp(0.0, 1.0));
-            back(low + span * part).round()
+        // ⌘ takes the number under the pointer as it is.
+        let free = ui.input(|input| input.modifiers.command);
+        let value_at = |pointer: f32| {
+            let part = f64::from(((pointer - left) / (right - left).max(1.0)).clamp(0.0, 1.0));
+            let value = back(low + span * part).round();
+            if free {
+                return value;
+            }
+            let near = |other: &f64| (x(*other) - pointer).abs();
+            let held = self.dots.iter().chain(self.ticks).filter(|other| near(other) <= CATCH).min_by(|a, b| near(a).total_cmp(&near(b)));
+            let round = [100.0, 50.0, 10.0].into_iter().map(|step| (value / step).round() * step);
+            let mut round = round.filter(|other| (self.low..=self.high).contains(other) && near(other) <= CATCH / 2.0);
+            held.copied().or_else(|| round.next()).unwrap_or(value)
         };
         let id = ui.scope_id().with(("position", self.name));
         let keys = stop(ui, id, whole);

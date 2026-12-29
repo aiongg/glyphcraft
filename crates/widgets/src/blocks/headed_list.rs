@@ -3,6 +3,7 @@
 
 use egui::{Align2, FontId, Key, Rect, ScrollArea, Sense, Ui, pos2, vec2};
 use glyphcraft_kit::controls::{fresh, words_in};
+use glyphcraft_kit::menu::context_menu;
 use glyphcraft_kit::{Look, gap, size};
 
 use super::stop;
@@ -29,6 +30,8 @@ pub struct HeadedList<'a> {
     pub chosen: &'a [usize],
     /// Draws the picture of a row; `true` for a row that is off.
     pub picture: &'a dyn Fn(&Ui, usize, Rect, bool),
+    /// The rows of the menu at a right click on a row.
+    pub menu: &'a dyn Fn(&mut Ui, usize),
 }
 
 impl HeadedList<'_> {
@@ -94,6 +97,12 @@ impl HeadedList<'_> {
                         keys.take(ui, false);
                         did = Some(Did::Chose(choose(self.chosen, at, ui.input(|input| input.modifiers))));
                     }
+                    // A right click on a row that isn't chosen chooses it alone, and the menu is about what is chosen.
+                    if response.secondary_clicked() && !chosen {
+                        keys.take(ui, false);
+                        did = Some(Did::Chose(vec![at]));
+                    }
+                    context_menu(ui, &response, row.name, |ui| (self.menu)(ui, at));
                     if response.dragged() {
                         dragged = Some(at.saturating_sub(first));
                     }
