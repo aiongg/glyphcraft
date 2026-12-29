@@ -29,15 +29,11 @@ pub fn between_lines(path: &Path, node: usize) -> bool {
     line(segments.iter().find(|g| g.end == node)) && line(segments.iter().find(|g| g.start == node))
 }
 
-/// The command that makes corners of `points` smooth and smooth nodes corners. Corners between straight segments get both
-/// handles at once; one beside a curve gets the direction of its straight segment.
-pub(crate) fn change_type(scene: &Scene, points: &[(usize, usize)], mut params: Map<String, Value>) -> (&'static str, Value) {
+/// The command that makes corners of `points` smooth and smooth nodes corners. A corner beside a curve gets the direction of
+/// its straight segment.
+pub(crate) fn change_type(points: &[(usize, usize)], mut params: Map<String, Value>) -> (&'static str, Value) {
     params.insert("points".into(), json!(points.iter().map(|&(s, n)| [s, n]).collect::<Vec<_>>()));
-    let pulls = !points.is_empty() && points.iter().all(|&(s, n)| scene.path(s).is_some_and(|path| between_lines(path, n)));
-    if pulls {
-        params.insert("to".into(), json!("smooth"));
-    }
-    (if pulls { "path.convertNodes" } else { "path.toggleNodeType" }, Value::Object(params))
+    ("path.toggleNodeType", Value::Object(params))
 }
 
 /// A handle that moves only along the straight segment on the other side of its node.

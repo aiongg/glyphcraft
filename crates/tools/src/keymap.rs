@@ -212,7 +212,13 @@ pub fn edit_view_key(cx: &Context<'_>, ev: &KeyEvent, every: bool) -> Option<Act
             }
             let mut params = scene.target();
             if !m.alt {
-                let (id, params) = crate::node_facts::change_type(scene, &points, params);
+                // A corner between two straight lines stays one: handles would bend both.
+                let straight = |&(s, n): &(usize, usize)| scene.path(s).is_some_and(|path| crate::node_facts::between_lines(path, n));
+                let points: Vec<_> = points.into_iter().filter(|point| !straight(point)).collect();
+                if points.is_empty() {
+                    return None;
+                }
+                let (id, params) = crate::node_facts::change_type(&points, params);
                 return Some(Action::Run { invocation: Invocation::new(id, params) });
             }
             params.insert("points".into(), json!(points.iter().map(|&(s, n)| [s, n]).collect::<Vec<_>>()));
