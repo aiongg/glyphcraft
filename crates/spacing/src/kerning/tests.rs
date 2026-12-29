@@ -270,3 +270,22 @@ fn tidy_keeps_what_applies_between_every_two_glyphs() {
     let gone: Vec<String> = small[0].gone.iter().map(|(p, _)| p.first.command()).collect();
     assert_eq!(gone, ["x"], "the exception o T keeps the value of the group away");
 }
+
+#[test]
+fn a_search_for_two_letters_or_names_finds_their_pair_first() {
+    let f = oracle_font();
+    let found = |term: &str| -> Vec<(&str, &str)> {
+        let options = pairs::Filter { term: term.to_string(), ..pairs::Filter::default() };
+        pairs::list(&f, Direction::Ltr, "m01", &options, None).iter().map(|p| (p.first, p.second)).collect()
+    };
+    // By the glyphs' groups and by the glyphs themselves; every way of writing the two.
+    let av = [("A", "@MMK_R_V"), ("@MMK_L_A", "V"), ("@MMK_L_A", "@MMK_R_V")];
+    for term in ["AV", "A V", "A/V", "Aacute W"] {
+        let expected: &[_] = if term == "Aacute W" { &av[2..] } else { &av };
+        assert_eq!(found(term), expected, "{term}");
+    }
+    assert_eq!(found("@A @V"), [("@MMK_L_A", "@MMK_R_V")]);
+    assert_eq!(found("T o"), [("T", "@MMK_R_o")]);
+    // One letter finds as before.
+    assert!(found("T").len() == 2);
+}
