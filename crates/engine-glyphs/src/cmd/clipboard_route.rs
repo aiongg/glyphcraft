@@ -19,6 +19,8 @@ const FLAVOURS: &[&str] = &[
     "glyphs",
     "corners",
     "attachments",
+    "notes",
+    "picture",
     "attributes",
     "drawing",
     "infoRows",
@@ -38,7 +40,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Classify Clipboard Text",
             [],
             None,
-            "{text: string} → {flavour: \"glyphs\" | \"corners\" | \"attachments\" | \"attributes\" | \"drawing\" | \"infoRows\" | \"featureEntries\" | \"kerningPairs\" | \"glif\" | \"svg\" | \"json\" | \"glyphsDict\" | \"text\"}: what clipboard text holds, tested in that order: copied glyphs (Copy in Font View, or in Edit View with nothing selected in the glyph), copied corner components, copied caps, segment components or brushes, copied attributes, a copied drawing, Font Info rows (ours or the reference app's property list), feature entries, kerning pairs (kerning text), a GLIF document, an SVG document, other JSON, .glyphs text, or plain text",
+            "{text: string} → {flavour: \"glyphs\" | \"corners\" | \"attachments\" | \"notes\" | \"picture\" | \"attributes\" | \"drawing\" | \"infoRows\" | \"featureEntries\" | \"kerningPairs\" | \"glif\" | \"svg\" | \"json\" | \"glyphsDict\" | \"text\"}: what clipboard text holds, tested in that order: copied glyphs (Copy in Font View, or in Edit View with nothing selected in the glyph), copied corner components, copied caps, segment components or brushes, copied notes, a copied picture, copied attributes, a copied drawing, Font Info rows (ours or the reference app's property list), feature entries, kerning pairs (kerning text), a GLIF document, an SVG document, other JSON, .glyphs text, or plain text",
             always,
             classify_clipboard
         ),
@@ -64,6 +66,8 @@ pub(super) fn flavour_of(text: &str) -> &'static str {
         "corners"
     } else if object && t.contains(super::attach_clipboard::ATTACHMENTS_FORMAT) {
         "attachments"
+    } else if let Some(thing) = super::thing_clipboard::holds(t) {
+        thing
     } else if object && t.contains(super::attributes_clipboard::ATTRIBUTES_FORMAT) {
         "attributes"
     } else if glyphcraft_io_svg::clipboard::looks_like_fragment(t) {

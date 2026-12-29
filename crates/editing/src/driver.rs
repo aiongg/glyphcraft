@@ -474,6 +474,11 @@ impl ToolSession {
         Ok((report, handled))
     }
 
+    /// Whether the picture behind the letter is what is selected.
+    pub fn image_selected(&self) -> bool {
+        self.handles.image_selected() && self.kept.selection.is_empty()
+    }
+
     /// Selects the image of the edited layer and nothing else. One that is locked or hidden stays out.
     pub fn select_image(&mut self, session: &mut Session) {
         self.set_selection(session, Selection::new());
