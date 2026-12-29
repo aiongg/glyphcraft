@@ -77,10 +77,12 @@ pub fn kept(ui: &Ui, field: &Response, holds: Holds) {
     }
     if text_focused(ctx, id) {
         walk.focused = Some(id);
+        // craft takes the key from the input of a search field, to empty it, and says so here.
+        let taken = !craft::ui::runtime::keys::escape_places(ctx).is_empty();
         let (enter, escape, double) = ui.input(|input| {
             let double =
                 input.pointer.button_double_clicked(PointerButton::Primary) && input.pointer.interact_pos().is_some_and(|at| field.rect.contains(at));
-            (input.key_pressed(Key::Enter) && input.modifiers.is_none(), input.key_pressed(Key::Escape), double)
+            (input.key_pressed(Key::Enter) && input.modifiers.is_none(), taken || input.key_pressed(Key::Escape), double)
         });
         if walk.again.take() == Some(id) {
             whole(ctx);
