@@ -51,6 +51,7 @@ enum Field {
     LinkNodes,
     /// The same in every glyph, for a global guide.
     LinkAllNodes,
+    UnlinkAllNodes,
     /// What a click with the Note tool adds.
     Note(NoteKind),
     /// The width of a text, or of a circle.
@@ -59,7 +60,7 @@ enum Field {
 }
 use Field::{
     Across, Angle, Distances, FlipH, FlipV, GuideName, H, Intersect, LinkAllNodes, LinkNodes, Lock, LockAngle, Name, Nine, Note, NoteWidth, Nothing,
-    Slant, Stays, Subtract, Upright, W, X, Y,
+    Slant, Stays, Subtract, UnlinkAllNodes, Upright, W, X, Y,
 };
 
 const PLACE: &Group<Field> = &[Column::tall(NINE, Nine), Column::two(79.0, X, Y), Column::two(79.0, W, H), Column::tall(24.0, Lock)];
@@ -73,7 +74,12 @@ const GUIDE: [&Group<Field>; 4] = [
     PLACE,
     TURN,
     FLIP,
-    &[Column::two(140.0, GuideName, Stays), Column::two(118.0, LockAngle, Distances), Column::two(190.0, LinkNodes, LinkAllNodes)],
+    &[
+        Column::two(140.0, GuideName, Stays),
+        Column::two(118.0, LockAngle, Distances),
+        Column::two(110.0, LinkNodes, Nothing),
+        Column::two(170.0, LinkAllNodes, UnlinkAllNodes),
+    ],
 ];
 const NOTE: [&Group<Field>; 2] = [
     &[
@@ -324,6 +330,7 @@ impl Shown<'_> {
             Distances => self.guide_choice(ui, "tool-measure", "Show Distances", "measurement", |guide| guide.show_measurement),
             LinkNodes => self.link_nodes(ui),
             LinkAllNodes => self.link_all_nodes(ui),
+            UnlinkAllNodes => self.unlink_all_nodes(ui),
             Note(kind) => self.note_kind(ui, kind),
             NoteWidth => self.note_width(ui),
             Nothing => {}
@@ -592,9 +599,19 @@ impl Shown<'_> {
     fn link_all_nodes(&self, ui: &mut Ui) {
         let Some((linked, glyph, layer, _)) = self.linked() else { return };
         if let Some(why) = linked.all_glyphs()
-            && choice_if(ui, "link", "Link Nodes in All Glyphs", false, why)
+            && choice_if(ui, "link", "Link in All Glyphs", false, why)
         {
             let (command, params) = linked.link_all(&glyph, &layer);
+            self.cx.run(command, params);
+        }
+    }
+
+    fn unlink_all_nodes(&self, ui: &mut Ui) {
+        let Some((linked, glyph, layer, _)) = self.linked() else { return };
+        if let Some(why) = linked.unlinking_all()
+            && choice_if(ui, "link", "Unlink in All Glyphs", false, why)
+        {
+            let (command, params) = linked.unlink_all(&glyph, &layer);
             self.cx.run(command, params);
         }
     }
