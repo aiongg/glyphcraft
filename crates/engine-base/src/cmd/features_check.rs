@@ -74,7 +74,7 @@ pub fn compile_entries(
         Err(other) => vec![request_diagnostic(other.to_string())],
         Ok(Prepared { map, files, .. }) => match compiler_order(font, &cx.glyph_data) {
             Err(d) => vec![EntryDiagnostic { place: None, diagnostic: d }],
-            Ok(order) => compile_at(&files, &order, values).into_iter().map(|d| map.map(d)).collect(),
+            Ok(order) => map.map_all(compile_at(&files, &order, values)),
         },
     };
     Ok(found.into_iter().map(|d| entries.place(d)).collect())

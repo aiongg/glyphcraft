@@ -210,9 +210,10 @@ pub fn assemble(font: &Font, entries: &Features, target: &Target, values: &dyn T
     }
     let mut map = SourceMap::new();
     for (entry, text, offsets) in pieces {
+        let code = groups.iter().find(|(kind, _)| *kind == entry.kind).and_then(|(_, list)| list.get(entry.index));
         let path = entry_path(entry);
         files.insert(&path, &text).map_err(unusable)?;
-        map.add(path, entry, offsets);
+        map.add(path, entry, offsets, code.map_or("", |entry| entry.code.as_str()));
     }
     Ok(Assembly { files, map, warnings, conditions: syntax.conditions() })
 }

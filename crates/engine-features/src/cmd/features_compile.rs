@@ -468,8 +468,10 @@ fn compile_state(
                                 let mut request = CompileRequest::new(&files, &order);
                                 request.instance = at.as_ref().map(StaticLocation::instance);
                                 let (features, diagnostics): (_, Vec<EntryDiagnostic>) = match glyphcraft_fea::compile(&request) {
-                                    Ok(compiled) => (compiled.features, compiled.warnings.into_iter().map(|d| entries.place(map.map(d))).collect()),
-                                    Err(found) => (Vec::new(), found.into_iter().map(|d| entries.place(map.map(d))).collect()),
+                                    Ok(compiled) => {
+                                        (compiled.features, map.map_all(compiled.warnings).into_iter().map(|d| entries.place(d)).collect())
+                                    }
+                                    Err(found) => (Vec::new(), map.map_all(found).into_iter().map(|d| entries.place(d)).collect()),
                                 };
                                 let errors = diagnostics.iter().any(|d| d.diagnostic.is_error());
                                 let preview = if errors { None } else { build_preview(font, master, &preview_options, &mut preview_message) };

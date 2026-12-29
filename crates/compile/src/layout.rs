@@ -475,7 +475,7 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
     // Errors first, so the summary names one.
     let mapped = |mut found: Vec<Diagnostic>| {
         found.sort_by_key(|d| !d.is_error());
-        CompileError::Features(found.into_iter().map(|d| map.map(d)).collect())
+        CompileError::Features(map.map_all(found))
     };
     let empty_files = glyphcraft_fea::VirtualFiles::new(glyphcraft_features::assemble::ROOT_FILE, "").map_err(|d| mapped(vec![d]))?;
     let mut files = assembly.as_ref().map_or_else(|| empty_files.clone(), |a| a.files.clone());
@@ -693,7 +693,7 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
     {
         compiled.gpos = Some(bytes);
     }
-    let diagnostics: Vec<EntryDiagnostic> = compiled.warnings.iter().map(|d| map.map(d.clone())).collect();
+    let diagnostics: Vec<EntryDiagnostic> = map.map_all(compiled.warnings.clone());
     warnings.extend(diagnostics.iter().map(|d| describe(&entries, d)));
     warnings.extend(rules_left_out(&entries, map, &compiled.left_out));
     let declared = first.features.iter().map(|(tag, _)| *tag).collect();
