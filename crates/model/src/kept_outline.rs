@@ -1,14 +1,14 @@
 //! Scaled components drawn as outlines whose strokes follow only a share of the scale (`20.2.4`, *Scale Strokes*).
 //!
 //! A component that states a share under 100 % ([`Component::stated_scale_strokes`]) is drawn along the medial axis
-//! ([`glyphcraft_pathops::medial`]): no node is added, removed or reordered. One that states none is scaled as a whole.
+//! ([`glyphcraft_medial`]): no node is added, removed or reordered. One that states none is scaled as a whole.
 //! Nested components are drawn once, with the whole scale.
 
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use glyphcraft_geom::{Affine, Point};
-use glyphcraft_pathops::{Contour, Node as OutlineNode, NodeKind as OutlineKind, medial};
+use glyphcraft_medial::{self as medial, Contour, Node as OutlineNode, NodeKind as OutlineKind};
 
 use crate::stroke_scale::{pen_of, same_scale};
 use crate::{Component, Font, NodeKind, Path, Shape, metric};
@@ -53,7 +53,7 @@ fn keep(contours: &[Contour], scaling: &medial::Scaling) -> Option<Drawn> {
     for c in contours {
         key.push(c.nodes.len() as u64);
         for n in &c.nodes {
-            key.extend([n.point.x.to_bits(), n.point.y.to_bits(), n.kind as u64 * 2 + u64::from(n.smooth)]);
+            key.extend([n.point.x.to_bits(), n.point.y.to_bits(), n.kind as u64]);
         }
     }
     {
@@ -81,10 +81,8 @@ fn contour(path: &Path) -> Contour {
             NodeKind::QCurve => OutlineKind::QCurve,
             NodeKind::OffCurve => OutlineKind::OffCurve,
         },
-        smooth: n.smooth,
-        tag: None,
     });
-    Contour::new(true, nodes.collect())
+    Contour { closed: true, nodes: nodes.collect() }
 }
 
 /// The shapes of one layer of a base glyph with the nodes of its outlines moved so that placing them with `affine` gives
@@ -113,7 +111,7 @@ pub(crate) fn kept_shapes(font: &Font, master: &str, shapes: &[Shape], affine: A
         }
         let outline = contour(&path.resolved());
         // A path that makes no outline is scaled only.
-        if outline.to_bez().is_ok() {
+        if path.to_bez().is_ok() {
             contours.push(outline);
             at.push(i);
         }

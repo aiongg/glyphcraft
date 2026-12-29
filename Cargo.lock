@@ -4214,13 +4214,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "glyphcraft-medial"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "glyphcraft-geom",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "glyphcraft-model"
 version = "0.1.0-alpha.1"
 dependencies = [
  "base64 0.22.1",
  "glyphcraft-geom",
  "glyphcraft-glyphdata",
- "glyphcraft-pathops",
+ "glyphcraft-medial",
  "glyphcraft-plist",
  "serde",
  "serde_json",
@@ -4297,6 +4305,7 @@ name = "glyphcraft-pathops"
 version = "0.1.0-alpha.1"
 dependencies = [
  "glyphcraft-geom",
+ "glyphcraft-medial",
  "kurbo",
  "linesweeper",
 ]

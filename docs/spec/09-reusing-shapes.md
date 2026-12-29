@@ -169,7 +169,7 @@ the real switch; the name only sets its default.
   outlines then, with the same nodes, so that they still interpolate; `warnings` name a layer that is left behind. The value is kept in the component's user data
   (`com.glyphcraft.scaleStrokes`), so every source format saves it.
 - Scale Strokes for outlines (ours): a component that states a share under 100 % whose glyph is drawn as closed
-  paths without a stroke is drawn along the medial axis (`pathops::medial`), upright and level strokes following
+  paths without a stroke is drawn along the medial axis (the `medial` crate), upright and level strokes following
   the scale by that share, with the same nodes in the same order. Without a share the outlines are scaled as a
   whole. Nested components are drawn once, with the whole scale. Where the drawing would cross itself, the
   strokes follow the scale further (`scaleStrokesGot` of `component.describe`). Fonts hold such a component as
