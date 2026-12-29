@@ -45,6 +45,14 @@ pub(super) fn show(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: Option<&H
 }
 
 fn fields(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>) {
+    // What was entered in the frame before: the form closes unless it was refused.
+    let now = ui.ctx().cumulative_frame_nr();
+    if panel.entered.is_some_and(|frame| frame < now) {
+        panel.entered = None;
+        if cx.stand.refused.as_ref().is_none_or(|refused| refused.field != editor::field_of(here)) {
+            panel.editor = None;
+        }
+    }
     let Some(editor) = panel.editor.as_mut().filter(|editor| editor.at_foot()) else { return };
     let mut done = None;
     ui.add_space(gap::XS);
@@ -55,10 +63,10 @@ fn fields(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>) {
             done = editor.show(ui, here);
         });
     });
-    if done == Some(true)
-        && let Some(editor) = panel.editor.take()
-    {
-        editor.apply(cx, here);
+    if done == Some(true) && panel.entered.is_none() && glyphcraft_kit::controls::fresh(ui) {
+        editor.clone().apply(cx, here);
+        panel.entered = Some(now);
+        ui.ctx().request_repaint();
     }
     if done == Some(false) {
         panel.editor = None;
