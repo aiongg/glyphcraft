@@ -470,7 +470,9 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
         font.features = Arc::new(per_master::features_of(&code));
         Some(font)
     });
-    if let Some(font) = own_code.as_ref().or(input.font).filter(|f| !f.features.is_empty() || !optical.is_empty()) {
+    // A font made here needs no feature code of its own to get the forms for columns.
+    let columns = resolved.format == SourceFormat::Native && input.order.iter().any(|g| g.name.ends_with(".vert"));
+    if let Some(font) = own_code.as_ref().or(input.font).filter(|f| !f.features.is_empty() || !optical.is_empty() || columns) {
         match input.data {
             Some(data) => {
                 entries = self::entries(input, font, opts, warnings)?;
