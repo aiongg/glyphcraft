@@ -17,9 +17,9 @@
 //!   a drawing gets those of its empty layer, so that it counts as a mark and takes no room beside its letter.
 //! - Nothing is given where that would move a part of another letter which a person or the font placed.
 //! - [`drawn_now`] and [`follow_drawings`] run after a command. A part of a built letter that had no drawing gets its
-//!   default anchors with the first closed outline or component. While it has these and no others, they follow each shape
-//!   that is added, so the second dot of a dieresis moves them to the middle of both. So do those a new mark has from the
-//!   start, whether or not a letter is built with it.
+//!   default anchors with the first closed outline or component. Those a new mark has from the start go where its first
+//!   drawing is, whether or not a letter is built with it. No shape that comes in after that moves an anchor: people draw,
+//!   duplicate and drag shapes around anchors they count on.
 //! - Both act on master layers only. A layer whose drawing cannot be read, such as one with a part the font lacks, is left
 //!   as it is: no command and no letter fails for want of an anchor.
 
@@ -692,8 +692,8 @@ pub fn moves_placed_parts(font: &Font, data: &GlyphData, next: &Font, given: &[S
 /// A master layer that got a shape: the glyph and the id of the layer.
 pub type Drawn = (String, String);
 
-/// The master layers of `new` that hold more whole shapes than in `old`: those whose anchors are the same as there, and those
-/// of a glyph with a suffix, which may be a form of a mark ([`crate::forms`]). This is quick and gives nothing for most
+/// The master layers of `new` that got their first whole shape since `old`, those whose anchors are the same as there; and those
+/// that got any shape of a glyph with a suffix, which may be a form of a mark ([`crate::forms`]). This is quick and gives nothing for most
 /// commands; [`follow_drawings`] looks closer.
 pub fn drawn_now(old: &Font, new: &Font) -> Vec<Drawn> {
     if std::ptr::eq(old.glyphs.as_arcs(), new.glyphs.as_arcs()) || !Arc::ptr_eq(&old.masters, &new.masters) {
@@ -716,8 +716,7 @@ pub fn drawn_now(old: &Font, new: &Font) -> Vec<Drawn> {
 
 /// Whether `layer` of `glyph` may need the default anchors for what was drawn on it since `before`.
 fn begins(glyph: &Glyph, before: &Layer, layer: &Layer) -> bool {
-    let first = whole_shapes(before) == 0;
-    !glyph.info.locked && whole_shapes(layer) > whole_shapes(before) && before.anchors == layer.anchors && (first || !layer.anchors.is_empty())
+    !glyph.info.locked && whole_shapes(before) == 0 && whole_shapes(layer) > 0 && before.anchors == layer.anchors
 }
 
 /// `new` with the default anchors on those of `drawn` ([`drawn_now`]) that had just the default ones of the drawing they had
