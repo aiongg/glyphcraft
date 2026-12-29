@@ -34,7 +34,7 @@ fn letters() -> Font {
 }
 
 fn kern(f: &mut Font, first: &str, second: &str, value: f64) {
-    Arc::make_mut(&mut f.kerning).ltr.apply(&[KernWrite { master: M, first, second, value: Some(value) }]);
+    Arc::make_mut(&mut f.kerning).ltr.apply([KernWrite { master: M, first, second, value: Some(value) }]);
 }
 
 fn after(old: &Font, edit: impl FnOnce(&mut Font)) -> Font {
