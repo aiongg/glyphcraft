@@ -9,7 +9,7 @@ use glyphcraft_kit::controls::{ask_paste, fresh, icon_button, list_row, rename_f
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::menu::{context_menu, menu_button_on, menu_check, menu_line, menu_row};
 use glyphcraft_kit::state::{Front, KernPairs};
-use glyphcraft_kit::{Cx, Look, Value, gap, icons, json, plain, size};
+use glyphcraft_kit::{Cx, Direction as Way, Look, Value, gap, icons, json, plain, size};
 use glyphcraft_spacing::kerning::{Direction, KernIndex, Position, facing};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::blocks::grouped;
@@ -25,8 +25,14 @@ const HEAD: f32 = 20.0;
 const SHOWN: [&str; 4] = ["All Pairs", "Groups Only", "Letters Only", "Selected Glyphs"];
 const MATCHES: [(&str, &str); 4] = [("contains", "Contains"), ("is", "Exactly"), ("beginsWith", "Begins With"), ("endsWith", "Ends With")];
 const DIRECTIONS: [(&str, &str); 3] = [("ltr", "Left to Right"), ("rtl", "Right to Left"), ("vertical", "Vertical")];
+/// The headings of vertical kerning.
+const UPRIGHT: [&str; 3] = ["Top", "Bottom", "Value"];
 /// The room of the arrow that says which column is sorted by.
 const ARROW: f32 = 10.0;
+/// The room of the sign beside a heading.
+const MARK: f32 = 18.0;
+/// The place of vertical in [`DIRECTIONS`].
+const VERTICAL: usize = 2;
 /// The headings and the engine's words for sorting by them.
 const HEADS: [(&str, &str); 3] = [("Left", "left"), ("Right", "right"), ("Value", "value")];
 
@@ -101,9 +107,24 @@ pub struct Pairs {
     editing: Option<Editing>,
     /// The list gets the keys back.
     refocus: bool,
+    /// Whether the tab in front stood in columns when last looked.
+    columns: Option<bool>,
 }
 
 impl Pairs {
+    /// A tab in columns has the vertical pairs listed, a tab in lines the others again.
+    pub fn follow(&mut self, cx: &Cx<'_>) {
+        let Some(now) = cx.tab().map(|tab| tab.direction == Way::TopToBottom) else { return };
+        if self.columns == Some(now) {
+            return;
+        }
+        if now || self.columns == Some(true) {
+            self.direction = if now { VERTICAL } else { 0 };
+            self.chosen.clear();
+        }
+        self.columns = Some(now);
+    }
+
     /// The writing direction whose pairs are listed: the one chosen, where the font has pairs in it.
     pub fn direction(&self, cx: &Cx<'_>) -> &'static str {
         let there = directions(cx);
@@ -117,13 +138,15 @@ impl Pairs {
             ui.label(egui::RichText::new(format!("Kerning follows {master}")).size(size::SMALL).color(Look::of(ui).quiet));
         }
         ui.spacing_mut().item_spacing.y = 0.0;
-        for ((name, head), need) in self.longest.iter().zip(HEADS).zip(&mut self.needs) {
+        let upright = self.direction(cx) == "vertical";
+        for (at, ((name, head), need)) in self.longest.iter().zip(HEADS).zip(&mut self.needs).enumerate() {
             // A column is as wide as its heading at least.
             // The number's column has the arrow of the sorting beside its heading, not over it.
-            let arrow = if head.1 == "value" { ARROW } else { 0.0 };
-            *need = wide(ui, name, size::WORDS).max(wide(ui, head.0, size::SMALL) + arrow) + 2.0;
+            let arrow = if head.1 == "value" { ARROW + if upright { MARK } else { 0.0 } } else { 0.0 };
+            let word = if upright { UPRIGHT.get(at).copied().unwrap_or(head.0) } else { head.0 };
+            *need = wide(ui, name, size::WORDS).max(wide(ui, word, size::SMALL) + arrow) + 2.0;
         }
-        self.headings(ui);
+        self.headings(ui, upright);
 
         let keys = ui.scope_id().with("pair keys");
         let mut acts = Vec::new();
@@ -319,13 +342,13 @@ impl Pairs {
         }
     }
 
-    fn headings(&mut self, ui: &mut Ui) {
+    fn headings(&mut self, ui: &mut Ui, upright: bool) {
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), HEAD), Sense::hover());
         let columns = Columns::of(rect).fit(self.needs);
         let look = Look::of(ui);
         ui.painter().hline(rect.x_range(), rect.top(), Stroke::new(1.0, look.line));
         for (at, cell) in [columns.left, columns.right, columns.value].into_iter().enumerate() {
-            let Some((name, _)) = HEADS.get(at) else { continue };
+            let Some(name) = HEADS.get(at).map(|head| if upright { UPRIGHT.get(at).unwrap_or(&head.0) } else { &head.0 }) else { continue };
             let response = ui.interact(cell, ui.scope_id().with(("head", at)), Sense::click());
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, *name));
             let sorted = self.sort.filter(|sort| sort.0 == at).map(|sort| sort.1);
@@ -339,6 +362,11 @@ impl Pairs {
                 _ => cell,
             };
             words_in(ui, room, name, font.clone(), colour, align);
+            // The sign of vertical kerning, before the heading of its numbers.
+            if upright && at == 2 {
+                let word = ui.painter().layout_no_wrap((*name).to_owned(), font.clone(), colour).size().x;
+                icons::paint(ui.painter(), pos2(room.right() - word - MARK / 2.0, room.center().y), "kerning-vertical", MARK - 2.0, colour);
+            }
             if let Some(descending) = sorted {
                 let wide = ui.painter().layout_no_wrap((*name).to_owned(), font, colour).size().x;
                 let x = if at == 2 { cell.right() - arrow / 2.0 } else { (cell.left() + wide + arrow).min(cell.right()) };
@@ -553,6 +581,9 @@ impl Pairs {
         self.chosen = HashSet::from([pair.sides()]);
         (self.anchor, self.current) = (at, at);
         if let [Some(left), Some(right)] = &pair.glyphs {
+            if self.direction(cx) == "vertical" {
+                cx.change_tab(|tab| tab.direction = Way::TopToBottom);
+            }
             line::show(cx, vec![left.clone(), right.clone()], 1);
         }
     }
@@ -772,7 +803,8 @@ fn all_glyphs(cx: &Cx<'_>, pair: &Pair, direction: &str) {
 fn directions(cx: &Cx<'_>) -> Vec<usize> {
     let Some(font) = cx.font() else { return vec![0] };
     let kerning = &font.kerning;
-    let has = [!kerning.ltr.is_empty(), !kerning.rtl.is_empty(), !kerning.vertical.is_empty()];
+    let columns = cx.tab().is_some_and(|tab| tab.direction == Way::TopToBottom);
+    let has = [!kerning.ltr.is_empty(), !kerning.rtl.is_empty(), !kerning.vertical.is_empty() || columns];
     let there: Vec<usize> = has.into_iter().enumerate().filter_map(|(at, has)| has.then_some(at)).collect();
     if there.is_empty() { vec![0] } else { there }
 }

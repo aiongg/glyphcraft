@@ -1,9 +1,9 @@
 //! 23.3.2 Transform Metrics: other sides or another width for the selected letters. `+20` adds, `20` sets.
 
 use glyphcraft_engine_core::field_text::parse_number;
-use glyphcraft_kit::{Cx, Part, Room, RowDef, RowState, Ui, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Direction, Part, Room, RowDef, RowState, Ui, Value, gap, json, size};
 use glyphcraft_spacing::{Field, WIDTH_RANGE, glyph_metric};
-use glyphcraft_widgets::blocks::{Drawn, Letter, Stand, Tabs, TextPreview, ringed, warning};
+use glyphcraft_widgets::blocks::{Drawn, Letter, MetricRows, Stand, Tabs, TextPreview, ringed, warning};
 use glyphcraft_widgets::fields::{self, Cursor, SEVERAL, trimmed};
 use glyphcraft_widgets::form;
 
@@ -22,6 +22,12 @@ fn state(cx: &Cx<'_>) -> RowState {
 /// Where the difference of a width goes: its name, its picture, and the word of the command.
 const SIDES: [(&str, &str, &str); 3] = [("Both Sides", "sides", "both"), ("Left", "side-left", "left"), ("Right", "side-right", "right")];
 
+/// The same for a height.
+const ENDS: [(&str, &str, &str); 3] = [("Both Ends", "sides", "both"), ("Top", "side-top", "top"), ("Bottom", "side-bottom", "bottom")];
+
+/// The columns of the list of what a change in columns does.
+const UPRIGHT: [(&str, &str); 3] = [("side-top", "Top"), ("side-bottom", "Bottom"), ("advance-height", "Height")];
+
 /// The most that is typed for a number; it can be a sum.
 const MOST: usize = 64;
 /// The most a side can be, and the most letters of the preview.
@@ -36,7 +42,7 @@ pub struct Transform {
     right: String,
     width: String,
     cursor: Cursor,
-    /// The place in [`SIDES`].
+    /// The place in [`SIDES`], and in [`ENDS`] while the tab stands in columns.
     side: usize,
     every_master: bool,
     preview: Preview,
@@ -81,19 +87,24 @@ impl Transform {
             (COMMAND, params)
         };
         let mut steps = Vec::new();
+        let columns = in_columns(cx);
+        // The parameters of the two sidebearings and of the advance.
+        let (first, second, advance) = if columns { ("tsb", "bsb", "height") } else { ("lsb", "rsb", "width") };
         if self.wide {
             if let Some(typed) = Typed::read(&self.width, true)? {
-                self.widths_fit(cx, &names, &masters, typed)?;
-                let side = SIDES.get(self.side).map_or("both", |(.., side)| *side);
-                steps.push(step(&[("width", json!(typed.value)), ("relative", json!(typed.relative)), ("difference", json!(side))]));
+                if !columns {
+                    self.widths_fit(cx, &names, &masters, typed)?;
+                }
+                let side = if columns { &ENDS } else { &SIDES }.get(self.side).map_or("both", |(.., side)| *side);
+                steps.push(step(&[(advance, json!(typed.value)), ("relative", json!(typed.relative)), ("difference", json!(side))]));
             }
         } else {
             match (Typed::read(&self.left, false)?, Typed::read(&self.right, false)?) {
                 (Some(left), Some(right)) if left.relative == right.relative => {
-                    steps.push(step(&[("lsb", json!(left.value)), ("rsb", json!(right.value)), ("relative", json!(left.relative))]));
+                    steps.push(step(&[(first, json!(left.value)), (second, json!(right.value)), ("relative", json!(left.relative))]));
                 }
                 (left, right) => {
-                    for (name, typed) in [("lsb", left), ("rsb", right)] {
+                    for (name, typed) in [(first, left), (second, right)] {
                         if let Some(typed) = typed {
                             steps.push(step(&[(name, json!(typed.value)), ("relative", json!(typed.relative))]));
                         }
@@ -101,7 +112,7 @@ impl Transform {
                 }
             }
         }
-        Ok(Wish { name: "Transform Metrics", steps, masters })
+        Ok(Wish { name: "Transform Metrics", steps, masters, columns })
     }
 
     /// Says which letter would get a width it can't have.
@@ -141,23 +152,34 @@ impl Transform {
     }
 
     fn fields(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
-        let grays = if self.wide { [String::new(), self.gray(cx, Field::Width)] } else { [self.gray(cx, Field::Left), self.gray(cx, Field::Right)] };
+        let columns = in_columns(cx);
+        let (one, two, advance) = if columns { (Field::Top, Field::Bottom, Field::VertWidth) } else { (Field::Left, Field::Right, Field::Width) };
+        let grays = if self.wide { [String::new(), self.gray(cx, advance)] } else { [self.gray(cx, one), self.gray(cx, two)] };
         let [first, second] = &grays;
         let cursor = Some(&self.cursor);
         if self.wide {
-            typed(ui, "arrows-across", "Width", &mut self.width, second, cursor, true);
+            let (icon, name) = if columns { ("advance-height", "Height") } else { ("arrows-across", "Width") };
+            typed(ui, icon, name, &mut self.width, second, cursor, true);
+            let sides = if columns { &ENDS } else { &SIDES };
             form::row(ui, "Add at", |ui| {
-                let names = SIDES.map(|(name, ..)| name);
-                if let Some(side) = Tabs::new("Add at", &names, self.side).icons(&SIDES.map(|(_, icon, _)| icon)).show(ui) {
+                let names = sides.map(|(name, ..)| name);
+                if let Some(side) = Tabs::new("Add at", &names, self.side).icons(&sides.map(|(_, icon, _)| icon)).show(ui) {
                     self.side = side;
                     ui.ctx().request_repaint();
                 }
             });
         } else {
-            typed(ui, "side-left", "Left", &mut self.left, first, cursor, false);
-            typed(ui, "side-right", "Right", &mut self.right, second, None, false);
+            let [(above, one), (below, two)] =
+                if columns { [("side-top", "Top"), ("side-bottom", "Bottom")] } else { [("side-left", "Left"), ("side-right", "Right")] };
+            typed(ui, above, one, &mut self.left, first, cursor, false);
+            typed(ui, below, two, &mut self.right, second, None, false);
         }
     }
+}
+
+/// Whether the tab in front stands in columns: the dialog is then about tops, bottoms and heights.
+fn in_columns(cx: &Cx<'_>) -> bool {
+    cx.tab().is_some_and(|tab| tab.direction == Direction::TopToBottom)
 }
 
 /// A row with a number, with a red ring and the reason while it can't be.
@@ -221,7 +243,13 @@ impl Part for Transform {
         masters_row(ui, cx, &mut self.every_master, &said);
         ui.add_space(gap::S);
         let changes = seen.as_deref().and_then(|seen| seen.as_ref().ok());
-        TextPreview::new(&line(cx, changes)).show(ui, Drawn::of(cx));
+        // A line shows what happens to widths; heights are shown as numbers.
+        if in_columns(cx) {
+            let rows = changes.map_or(&[][..], |changes| changes.rows.as_slice());
+            MetricRows::new(rows, &UPRIGHT).waiting(LETTERS.min(letters(cx).len().max(1))).show(ui, Drawn::of(cx));
+        } else {
+            TextPreview::new(&line(cx, changes)).show(ui, Drawn::of(cx));
+        }
     }
 
     fn ready(&self, button: &str, cx: &Cx<'_>) -> bool {

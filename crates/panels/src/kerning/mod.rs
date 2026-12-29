@@ -42,6 +42,7 @@ impl Part for Kerning {
             return;
         }
         ui.spacing_mut().item_spacing = vec2(gap::XS, gap::S);
+        self.pairs.follow(cx);
         self.head(ui, cx);
         if self.touching {
             let direction = self.pairs.direction(cx);
@@ -68,7 +69,8 @@ impl Kerning {
             let (rect, _) = ui.allocate_exact_size(vec2(RULE, size::CONTROL), Sense::hover());
             ui.painter().vline(rect.center().x, rect.shrink(3.0).y_range(), Stroke::new(1.0, Look::of(ui).line));
             if icon_button(ui, "kern-groups", "Kerning Groups…", true) {
-                glyphcraft_widgets::kern_pairs::open_groups(cx, "left", None);
+                let side = if self.pairs.direction(cx) == "vertical" { "bottom" } else { "left" };
+                glyphcraft_widgets::kern_pairs::open_groups(cx, side, None);
             }
             menu_button(ui, "more", "Kerning Menu", true, |ui| menu(ui, cx));
         });
@@ -188,8 +190,12 @@ fn picture(ui: &Ui, cx: &Cx<'_>, doc: &DocState, master: &str, room: Rect, em: f
         glyph.and_then(|glyph| glyph.layers.iter().find(|layer| layer.id == master)).map_or(0.0, |layer| layer.width)
     };
     let [first, second] = letters.glyphs;
+    if letters.direction == "vertical" {
+        column(ui, cx, doc, master, room, em, letters);
+        return;
+    }
     let (left, right) = if letters.direction == "rtl" { (second, first) } else { (first, second) };
-    let kern = if letters.direction == "vertical" { 0.0 } else { letters.value };
+    let kern = letters.value;
     let total = width(left) + width(right) + kern;
     let units = f64::from(doc.font.units_per_em.max(1));
     let scale = (f64::from(em) / units).min(f64::from(room.width()) / total.max(1.0)) as f32;
@@ -206,5 +212,34 @@ fn picture(ui: &Ui, cx: &Cx<'_>, doc: &DocState, master: &str, room: Rect, em: f
     if let Some(name) = right {
         let at = start + (width(left) + kern) as f32 * scale;
         cx.letters.paint(&painter, doc, name, master, pos2(at, baseline), scale, letters.ink);
+    }
+}
+
+/// The two letters one below the other, as they stand in a column.
+fn column(ui: &Ui, cx: &Cx<'_>, doc: &DocState, master: &str, room: Rect, em: f32, letters: &Letters<'_>) {
+    let Some((top, bottom)) = doc.font.master(master).ok().map(|master| doc.font.column_em(master)) else { return };
+    // Width, height and vertical origin of each.
+    let stand = letters.glyphs.map(|name| {
+        let layer = name.and_then(|name| doc.font.glyph(name)).and_then(|glyph| glyph.layer(master));
+        let width = layer.map_or(0.0, |layer| layer.width);
+        let height = layer.and_then(|layer| layer.info.vert_width).unwrap_or(top - bottom);
+        (width, height, layer.and_then(|layer| layer.info.vert_origin).unwrap_or(0.0))
+    });
+    let total = stand[0].1 + stand[1].1 + letters.value;
+    let units = f64::from(doc.font.units_per_em.max(1));
+    let scale = (f64::from(em) / units).min(f64::from(room.height()) / total.max(1.0)) as f32;
+    if !scale.is_finite() || scale <= 0.0 {
+        return;
+    }
+    let widest = stand[0].0.max(stand[1].0) as f32 * scale;
+    let middle = if letters.middle { room.center().x } else { room.left() + widest / 2.0 };
+    let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(room.expand(2.0)));
+    let mut y = room.center().y - total as f32 * scale / 2.0;
+    for (name, (width, height, origin)) in letters.glyphs.into_iter().zip(stand) {
+        if let Some(name) = name {
+            let at = pos2(middle - width as f32 * scale / 2.0, y + (top - origin) as f32 * scale);
+            cx.letters.paint(&painter, doc, name, master, at, scale, letters.ink);
+        }
+        y += (height + letters.value) as f32 * scale;
     }
 }
