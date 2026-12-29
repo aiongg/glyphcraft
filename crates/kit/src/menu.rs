@@ -24,6 +24,13 @@ pub fn context_menu(ui: &mut Ui, on: &Response, name: &str, mut rows: impl FnMut
     });
 }
 
+/// The menu under something that is drawn and clicked but is no button, such as a note on the canvas.
+pub fn menu_under(ui: &mut Ui, on: &Response, name: &str, mut rows: impl FnMut(&mut Ui)) {
+    crate::theme::of_window(ui, |ui| {
+        let _ = Menu::new(name.to_owned()).opened_by(on, Trigger::Click).show(ui, |ui, _| rows(ui));
+    });
+}
+
 /// An icon button that opens a menu under it; `tip` names it.
 pub fn menu_button(ui: &mut Ui, icon: &str, tip: &str, enabled: bool, mut rows: impl FnMut(&mut Ui)) {
     let button = icon_control(ui, icon, tip, enabled);

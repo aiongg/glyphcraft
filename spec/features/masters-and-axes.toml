@@ -221,6 +221,7 @@ details = [
   "Compared: number and order of shapes, nodes, lines against curves, open or closed, components, anchor names.",
   "A red bar stands over the letter and one sentence below it: `Extra Light has 2 shapes, Regular 1`.",
   "It goes away as soon as the masters match.",
+  "Masters without a drawing: a click on the sentence offers *Copy to Empty Masters*, with anchors and width and as one Undo, and *Go to Next Empty Master*. While only one master is drawn, bar and sentence are gray. *(ours)*",
   "In the Glyphs view, a filter *Incompatible* lists these letters with their number.",
   "Drawings between masters must match too. Alternate shapes only have to match each other.",
   "In a calculated instance such a letter would be empty. The Export window names it first. *(ours)*",
