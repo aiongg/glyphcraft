@@ -13,7 +13,7 @@ use super::act::add_and_open;
 use super::tree::{Key, Line, Sort, What, background_name, path_name, range_of};
 
 /// The width of a field for a number.
-const NUMBER: f32 = 76.0;
+const NUMBER: f32 = 56.0;
 
 #[derive(Clone)]
 pub(super) enum Editor {
