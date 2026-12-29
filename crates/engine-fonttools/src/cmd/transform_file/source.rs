@@ -529,9 +529,13 @@ fn listed_names(entries: &[GlyphTableEntry]) -> BTreeSet<&str> {
 
 /// The font with only the glyphs the table lists, renamed as it says, and what still uses an old name. A listed composite of a
 /// glyph that goes is turned into outlines.
-fn keep_listed(font: Font, entries: &[GlyphTableEntry]) -> Result<(Font, Vec<GlyphReference>)> {
+fn keep_listed(mut font: Font, entries: &[GlyphTableEntry]) -> Result<(Font, Vec<GlyphReference>)> {
     let listed = listed_names(entries);
     let unlisted: Vec<String> = font.glyphs.iter().filter(|g| !listed.contains(g.name.as_str())).map(|g| g.name.clone()).collect();
+    // A lock keeps a glyph from being changed by hand; the list says which ones this file has.
+    for name in &unlisted {
+        font.glyph_mut(name)?.info.locked = false;
+    }
     let settings = font.info.settings.clone();
     let mut session = Session::new();
     session.push_document(crate::cmd::shared::with_stated_positions(font), None);

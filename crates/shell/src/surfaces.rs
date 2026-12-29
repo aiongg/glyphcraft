@@ -11,19 +11,18 @@ use craft::ui::runtime::memory::SaveKey;
 use craft::ui::runtime::overlay::CloseReason;
 use craft::ui::runtime::windows::WindowHost;
 use craft::ui::shell::{ViewportWindow, ViewportWindowKind};
-use egui::{Id, Key, Modifiers, ScrollArea, Sense, Ui, vec2};
+use egui::{Id, Key, Modifiers, ScrollArea, Sense, Ui, UiBuilder, vec2};
 use glyphcraft_kit::controls::list_row;
 use glyphcraft_kit::dialog::{Button, Dialog, Role};
 use glyphcraft_kit::list::{self, Entry, Kind, MenuRow, Surface};
 use glyphcraft_kit::{Ask, Cx, Look, Room, controls, gap, scrub, size, skeleton as skeletons};
 
 use crate::apart;
-use crate::app::{App, Split};
+use crate::app::{App, Drawing, Split};
 use crate::closing::Then;
 use crate::dialog;
 use crate::fit;
 use crate::rows::{REDO, UNDO};
-use crate::undo::Steps;
 
 /// Settings, Handbook, Scripts and Extensions: the same for every font.
 const OF_THE_APP: [&str; 4] = ["22.2.2", "22.2.10", "22.2.11", "22.2.12"];
@@ -144,24 +143,46 @@ pub fn show(ui: &mut Ui, _: &mut BodyCx<'_>, app: &mut App) {
     }
     for id in app.window.open.clone() {
         let Some(surface) = list::surface(id) else { continue };
-        let mut closed = false;
-        app.window.at_work = Some(id);
-        app.draw(|part| {
-            closed = match surface.kind {
-                Kind::Window => window(ui, surface, part),
-                Kind::Dialog | Kind::Question | Kind::Panel => dialog(ui, surface, part),
-            };
-        });
-        app.window.at_work = None;
-        if closed {
-            app.window.close(id);
+        // It is drawn in the window that asked it.
+        if app.window.asker(id).is_some() {
+            continue;
+        }
+        let shown = match surface.kind {
+            Kind::Window => window(ui, surface, app),
+            Kind::Dialog | Kind::Question | Kind::Panel => vec![at_work(app, surface, |part| dialog(ui, surface, part, false))],
+        };
+        // Only now: what a part asks for can draw, too.
+        for Shown { id, drawn, closed } in shown {
+            app.window.at_work = Some(id);
+            app.after_draw(drawn);
+            app.window.at_work = None;
+            if closed {
+                app.close_asked_by(id);
+                app.window.close(id);
+            }
         }
     }
+}
+
+/// A window or dialog as it was drawn, what it asked for, and whether it was closed.
+struct Shown {
+    id: &'static str,
+    drawn: Drawing,
+    closed: bool,
+}
+
+fn at_work(app: &mut App, surface: &'static Surface, draw: impl FnOnce(Split<'_>) -> bool) -> Shown {
+    let mut closed = false;
+    app.window.at_work = Some(surface.id);
+    let drawn = app.only_draw(|part| closed = draw(part));
+    app.window.at_work = None;
+    Shown { id: surface.id, drawn, closed }
 }
 
 impl App {
     /// Closes a panel, window or dialog that is told so first.
     pub(crate) fn close_part(&mut self, id: &'static str) {
+        self.close_asked_by(id);
         let at_work = self.window.at_work.replace(id);
         self.draw(|Split { window, cx, .. }| {
             if let Some(part) = window.parts.made(id).filter(|_| window.open.contains(&id)) {
@@ -170,6 +191,14 @@ impl App {
         });
         self.window.at_work = at_work;
         self.window.close(id);
+    }
+
+    /// Closes the questions that hang in the window `id`.
+    fn close_asked_by(&mut self, id: &str) {
+        let asked: Vec<&'static str> = self.window.open.iter().copied().filter(|part| self.window.asker(part) == Some(id)).collect();
+        for question in asked {
+            self.close_part(question);
+        }
     }
 
     /// Takes back a change that is shown but not confirmed in a font that `then` closes or reverts: its dialog closes, a
@@ -218,16 +247,18 @@ pub fn clicked_or_typed(ui: &Ui) -> bool {
 }
 
 /// Undo and Redo of the font, where craft gives a window the keys: after a text field that has a step of its own.
-/// While a change is being shown (`live`) the keys do nothing: Cancel takes it back.
-fn undo(ui: &Ui, body: &mut BodyCx<'_>, cx: &Cx<'_>, steps: &Steps, live: bool) {
-    let (back, forth) = (steps.next(UNDO).is_some(), steps.next(REDO).is_some());
+/// While a change is being shown (`live`) the keys do nothing: Cancel takes it back. `true` when craft gave a step.
+fn undo(ui: &Ui, body: &mut BodyCx<'_>, cx: &Cx<'_>, (back, forth): (bool, bool), live: bool) -> bool {
+    let mut given = false;
     while let Some(step) = body.take_step(back, forth) {
+        given = true;
         // A plain field has taken its own step back already.
         if live || apart::plain_field(ui.ctx()) {
             continue;
         }
         cx.row(if step == Step::Undo { UNDO } else { REDO });
     }
+    given
 }
 
 /// The same where no text field has the cursor: craft gives Undo only to a control that has the keys and knows this window.
@@ -244,9 +275,10 @@ fn undo_unfocused(ui: &Ui, cx: &Cx<'_>) {
     }
 }
 
-/// `true` when it was closed.
-fn window(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
-    let Split { window, registry, cx, .. } = part;
+/// Draws a window, and in it the questions it asked.
+fn window(ui: &mut Ui, surface: &'static Surface, app: &mut App) -> Vec<Shown> {
+    let asked: Vec<&'static Surface> =
+        app.window.open.iter().filter(|id| app.window.asker(id) == Some(surface.id)).filter_map(|id| list::surface(id)).collect();
     let fits = FITTED.contains(&surface.id);
     let size = match surface.id {
         "22.1" => WINDOW_INFO,
@@ -270,7 +302,8 @@ fn window(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
     };
     let bare = surface.id == PREVIEW || surface.id == ALTERNATES;
     // A window that shows one font names it.
-    let title = match cx.doc() {
+    let font = app.window.font;
+    let title = match app.session.documents().iter().find(|doc| Some(doc.id) == font) {
         Some(doc) if !OF_THE_APP.contains(&surface.id) => format!("{}: {}", surface.name, doc.shown_name()),
         _ => surface.name.to_owned(),
     };
@@ -281,38 +314,56 @@ fn window(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
         let key = if surface.id == PREVIEW { "glyphcraft.window_preview" } else { "glyphcraft.window_alternates" };
         shown = shown.remember(SaveKey::named(key));
     }
+    let mut all = Vec::new();
     // By its number: the title changes with the font's name.
-    let shown = ui
-        .push_id(surface.id, |ui| {
-            shown.show(ui, |ui, _| {
-                window.viewports.insert(surface.id, ui.ctx().viewport_id());
-                fit::on_screen(ui.ctx());
-                if pressed(ui) {
-                    window.part_in_front = Some(surface.id);
+    let mut within = |ui: &mut Ui| {
+        all.push(at_work(app, surface, |Split { window, registry, cx, .. }| {
+            window.viewports.insert(surface.id, ui.ctx().viewport_id());
+            fit::on_screen(ui.ctx());
+            if pressed(ui) {
+                window.part_in_front = Some(surface.id);
+            }
+            if clicked_or_typed(ui) {
+                cx.ask(Ask::Heard);
+            }
+            // The scope makes the window one that can take Undo.
+            let _ = Stack::new().fill().command_scope(CommandScope::APP).show(ui, |ui, body| {
+                apart::hand_over(ui, &mut window.clips);
+                // A question keeps the window behind it still.
+                if asked.is_empty() {
+                    let own = |back| window.parts.held(surface.id).is_some_and(|part| part.has_step(back, &cx));
+                    let steps = (own(true) || window.steps.next(UNDO).is_some(), own(false) || window.steps.next(REDO).is_some());
+                    // craft leaves a key it gave in `ui.input`: one press is one step.
+                    if !undo(ui, body, &cx, steps, false) {
+                        undo_unfocused(ui, &cx);
+                    }
                 }
-                if clicked_or_typed(ui) {
-                    cx.ask(Ask::Heard);
-                }
-                // The scope makes the window one that can take Undo.
-                let _ = Stack::new().fill().command_scope(CommandScope::APP).show(ui, |ui, body| {
-                    apart::hand_over(ui, &mut window.clips);
-                    undo(ui, body, &cx, &window.steps, false);
-                    undo_unfocused(ui, &cx);
-                    egui::Frame::new().fill(Look::of(ui).pane).inner_margin(if bare { 0.0 } else { gap::M }).show(ui, |ui| {
-                        ui.set_min_size(ui.available_size());
-                        fit::hints(&ui.ctx().clone(), || window.parts.show(ui, surface.id, registry, &cx));
-                    });
-                    apart::keep(ui, &mut window.clips);
-                    apart::note_field(ui, &mut window.fields);
+                egui::Frame::new().fill(Look::of(ui).pane).inner_margin(if bare { 0.0 } else { gap::M }).show(ui, |ui| {
+                    ui.set_min_size(ui.available_size());
+                    fit::hints(&ui.ctx().clone(), || window.parts.show(ui, surface.id, registry, &cx));
                 });
-            })
-        })
-        .inner;
-    shown.close_requested.is_some()
+                apart::keep(ui, &mut window.clips);
+                apart::note_field(ui, &mut window.fields);
+            });
+            false
+        }));
+        // In a child of its own: what it would take under the content, which fills the window, had craft lay out every frame twice.
+        let mut over = ui.new_child(UiBuilder::new().max_rect(ui.max_rect()).id_salt("questions"));
+        for question in &asked {
+            all.push(at_work(app, question, |part| dialog(&mut over, question, part, true)));
+        }
+    };
+    let shown = ui.push_id(surface.id, |ui| shown.show(ui, |ui, _| within(ui))).inner;
+    if shown.close_requested.is_some()
+        && let Some(window) = all.first_mut()
+    {
+        window.closed = true;
+    }
+    all
 }
 
-/// `true` when it was closed.
-fn dialog(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
+/// Draws a dialog or a question; `inside` for one that hangs in a window that isn't the font's. `true` when it was closed.
+fn dialog(ui: &mut Ui, surface: &'static Surface, part: Split<'_>, inside: bool) -> bool {
     let Split { window, registry, cx, live, .. } = part;
     let entry = surface.entries.first();
     let loses = entry.and_then(|entry| entry.loses.as_deref());
@@ -353,15 +404,18 @@ fn dialog(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
         let Ok(mut window) = shared.try_borrow_mut() else { return };
         let window = &mut **window;
         let Some(body) = body else { return window.parts.show(ui, surface.id, registry, &cx) };
-        window.viewports.insert(surface.id, ui.ctx().viewport_id());
-        if pressed(ui) {
-            window.part_in_front = Some(surface.id);
+        // The window it hangs in has the keys and closes, not the question.
+        if !inside {
+            window.viewports.insert(surface.id, ui.ctx().viewport_id());
+            if pressed(ui) {
+                window.part_in_front = Some(surface.id);
+            }
         }
         if clicked_or_typed(ui) {
             cx.ask(Ask::Heard);
         }
         apart::hand_over(ui, &mut window.clips);
-        undo(ui, body, &cx, &window.steps, live);
+        undo(ui, body, &cx, (window.steps.next(UNDO).is_some(), window.steps.next(REDO).is_some()), live);
         window.parts.show(ui, surface.id, registry, &cx);
         apart::keep(ui, &mut window.clips);
         apart::note_field(ui, &mut window.fields);

@@ -19,7 +19,7 @@ use glyphcraft_kit::engine::model::glyphdata::sets::is_mark;
 use glyphcraft_kit::engine::model::glyphdata::{GlyphData, NameProblem, validate};
 use glyphcraft_kit::engine::model::{Font, MAX_NAME_LEN};
 use glyphcraft_kit::engine::{EngineError, Session};
-use glyphcraft_kit::{Caret, Cx, Front, Place, Value, json};
+use glyphcraft_kit::{Caret, Cx, Front, Place, Tool, Value, json};
 use glyphcraft_widgets::acting::path;
 use glyphcraft_widgets::blocks::Sign;
 pub use glyphcraft_widgets::name_field::picture;
@@ -56,6 +56,9 @@ fn bring_in(cx: &Cx<'_>, command: &'static str, params: Value) {
                 // Undo takes the glyph out of the font and out of the line.
                 tab.insert_added(Place { line: at.line, letter: at.at }, name);
                 tab.set_caret(Caret { at: at.at.saturating_add(1), ..at });
+            }
+            if stand.tool == Tool::Text {
+                tab.leave_text();
             }
         }
         None

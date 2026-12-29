@@ -205,7 +205,7 @@ impl SampleText {
             if let Some(place) = place {
                 // The letter one edits is then the one in the placeholders, also after the Text tool.
                 if is_placeholder {
-                    tab.set_caret(Caret { line: place.line, at: place.letter });
+                    tab.set_caret(Caret { line: place.line, at: place.letter.saturating_add(1) });
                 }
                 if is_placeholder || stand.tool != Tool::Text {
                     tab.open_at(place);

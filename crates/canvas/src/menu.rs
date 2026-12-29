@@ -132,7 +132,10 @@ fn text_clicked(page: &Page<'_>, held: &Held, x: f64, y: f64) {
         Some(place) => Caret { line: place.line, at: place.letter.saturating_add(1) },
         None => Caret { line, at },
     };
-    page.cx.change_tab(move |tab| tab.set_caret(caret));
+    page.cx.change_tab(move |tab| {
+        tab.set_caret(caret);
+        tab.leave_text();
+    });
     let found = match place.filter(|_| !between) {
         Some(place) => other(page, place),
         None => Some(Clicked { right: Right { number: "21.2.12", ..Right::default() }, place: None, several: Vec::new() }),
@@ -490,6 +493,9 @@ fn add_form(cx: &Cx<'_>, glyphs: Vec<String>, place: Option<Place>, form: &'stat
                     tab.select_text(Caret { line, at: first }, Caret { line, at });
                 } else {
                     tab.set_caret(Caret { line, at });
+                }
+                if stand.tool == Tool::Text {
+                    tab.leave_text();
                 }
             }
         }

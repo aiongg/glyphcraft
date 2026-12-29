@@ -52,6 +52,15 @@ pub trait Part {
     /// it was showing in the font is taken back here.
     fn closed(&mut self, _cx: &Cx<'_>) {}
 
+    /// Whether the next step of Undo (`back`) or Redo in this window is a change that only the part holds, not the font: a rule
+    /// that says too little yet to stand there. The steps of the font are the shell's.
+    fn has_step(&self, _back: bool, _cx: &Cx<'_>) -> bool {
+        false
+    }
+
+    /// Takes that change back, or makes it again.
+    fn step(&mut self, _back: bool, _cx: &Cx<'_>) {}
+
     /// What was typed into the part and is not in the font yet, by name. An agent does not close or quit over it.
     fn held_texts(&self) -> Vec<String> {
         Vec::new()

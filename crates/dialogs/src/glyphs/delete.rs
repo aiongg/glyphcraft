@@ -13,6 +13,8 @@ pub struct Delete {
     of: Option<(u64, u64)>,
     /// The glyphs that go.
     names: Vec<String>,
+    /// These and the locked ones among those selected, which stay.
+    asked: Vec<String>,
     /// Those that stay and lose a part.
     users: Vec<Sign>,
 }
@@ -24,8 +26,9 @@ impl Delete {
             return;
         }
         self.of = of;
-        self.names = targets(cx);
+        self.asked = targets(cx);
         let Some(font) = cx.font() else { return };
+        self.names = self.asked.iter().filter(|name| font.glyph(name).is_some_and(|glyph| !glyph.info.locked)).cloned().collect();
         // Of one glyph the first line has the name.
         let several = self.names.len() > 1;
         let user = |user: glyphcraft_widgets::acting::User<'_>| sign(font, user.glyph, if several { user.of.join(" + ") } else { String::new() });
@@ -63,7 +66,7 @@ impl Part for Delete {
         };
         self.look(cx);
         if !self.names.is_empty() {
-            let params = json!({ "glyphs": self.names, "components": components, "metricsKeys": "dissolve" });
+            let params = json!({ "glyphs": self.asked, "components": components, "metricsKeys": "dissolve" });
             remove(cx, params);
         }
         true
