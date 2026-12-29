@@ -26,7 +26,7 @@ enum On {
     Column(f64),
     /// An upright line between two stems, this far of the way from the left one to the right one.
     Between(f64),
-    /// An upright line through the arm of a crossbar, left of the stem when there is one there.
+    /// An upright line through the arm of a crossbar: right of the stem, or left of it where the right has no level stroke.
     Arm,
 }
 
@@ -118,12 +118,21 @@ fn find(outline: &Outline, bounds: Rect, s: Slot) -> Option<Places> {
         Arm => {
             let (origin, dir) = row(0.3);
             let (from, to) = *outline.spans(origin, dir).first()?;
-            let (from, to) = (origin.x + from, origin.x + to);
-            column(if from - bounds.x0 > (to - from) * 0.15 { (bounds.x0 + from) / 2.0 } else { (to + bounds.x1) / 2.0 })
+            let right = column((origin.x + to + bounds.x1) / 2.0);
+            let left = column((bounds.x0 + origin.x + from) / 2.0);
+            // The slanted top of a t with serifs is no crossbar.
+            let level = |[a, b]: &Places| (b.x - a.x).abs() <= (*b - *a).hypot() * 0.2;
+            let [right, left] = [right, left].map(|(origin, dir)| pick(outline, bounds, origin, dir, s.pick));
+            return right.filter(level).or(left.filter(level)).or(right).or(left);
         }
     };
+    pick(outline, bounds, origin, dir, s.pick)
+}
+
+/// The cut through one stretch of ink on the line through `origin` along `dir`.
+fn pick(outline: &Outline, bounds: Rect, origin: Point, dir: Vec2, pick: Pick) -> Option<Places> {
     let spans = outline.spans(origin, dir);
-    let span = match s.pick {
+    let span = match pick {
         First => spans.first(),
         Last => spans.last(),
         SecondLast => spans.len().checked_sub(2).and_then(|i| spans.get(i)),
