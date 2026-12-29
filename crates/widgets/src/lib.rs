@@ -29,7 +29,6 @@
 //! | [`print`] | the dialog that prints a PDF |
 //! | [`asked`] | what an engine query answers, asked again when the font has changed |
 //! | [`changed_glyphs`] | the triangle for glyphs that changed since the features were updated |
-//! | [`changed_component`] | whether the selected component was changed, and how it was before |
 //! | [`kern_pairs`] | the sides of a kerning pair, the pairs selected in the panel, renamed groups and pasted pairs |
 //! | [`forms`] | the submenu Add Form and the glyphs it makes |
 //! | [`copied_glyphs`] | the glyphs on the clipboard, and pasting those whose names the font has |
@@ -41,7 +40,6 @@ pub mod acting;
 pub mod asked;
 pub mod beside;
 pub mod blocks;
-pub mod changed_component;
 pub mod changed_glyphs;
 pub mod character_square;
 pub mod choose;

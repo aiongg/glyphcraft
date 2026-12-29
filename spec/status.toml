@@ -123,7 +123,7 @@
 "5.2.7" = { engine = "complete", window = "complete", old_window = "mostly" }
 "5.2.8" = { engine = "complete", window = "complete", old_window = "complete" }
 "5.2.9" = { engine = "partial", window = "none", old_window = "partial", missing = "Waits for the engine: a list of the shapes that several letters share, also moved or mirrored, in all masters" }
-"5.2.10" = { engine = "complete", window = "none", old_window = "none", missing = "Window: not offered until after version 1" }
+"5.2.10" = { engine = "complete", window = "complete", old_window = "none" }
 "5.3.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "5.3.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "5.3.3" = { engine = "complete", window = "complete", old_window = "mostly" }
@@ -330,6 +330,7 @@
 "20.1.9" = { window = "complete" }
 "20.1.10" = { window = "complete" }
 "20.1.11" = { window = "complete" }
+"20.1.12" = { window = "complete" }
 "20.2.1" = { window = "complete" }
 "20.2.2" = { window = "complete" }
 "20.2.3" = { window = "mostly", missing = "Larger: A node of a stroke has only left and right width; no angle and no change before and after for a width point" }
@@ -403,7 +404,6 @@
 "23.2.4" = { window = "complete" }
 "23.2.5" = { window = "complete" }
 "23.2.6" = { window = "complete" }
-"23.2.7" = { window = "none", missing = "Not offered until after version 1" }
 "23.2.8" = { window = "complete" }
 "23.2.9" = { window = "complete" }
 "23.2.10" = { window = "complete" }
