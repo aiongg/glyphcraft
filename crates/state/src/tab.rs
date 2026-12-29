@@ -205,18 +205,29 @@ pub struct Camera {
     /// How much of that room an open panel covers at the left and at the right.
     #[serde(default)]
     pub covered: [f64; 2],
+    /// How much of its height the floating control bar covers at the foot.
+    #[serde(default)]
+    pub under: f64,
 }
 
 impl Camera {
     /// The same view as the camera of the part no panel covers.
     pub fn beside_panels(self) -> Camera {
         let [left, right] = self.covered;
-        Camera { x: self.x + left / self.scale, room: [self.room[0] - left - right, self.room[1]], covered: [0.0; 2], ..self }
+        let room = [self.room[0] - left - right, self.room[1] - self.under];
+        Camera { x: self.x + left / self.scale, room, covered: [0.0; 2], under: 0.0, ..self }
     }
 
     /// Back from [`Camera::beside_panels`].
-    pub fn with_covered(self, [left, right]: [f64; 2]) -> Camera {
-        Camera { x: self.x - left / self.scale, room: [self.room[0] + left + right, self.room[1]], covered: [left, right], ..self }
+    pub fn with_covered(self, [left, right, under]: [f64; 3]) -> Camera {
+        let room = [self.room[0] + left + right, self.room[1] + under];
+        Camera { x: self.x - left / self.scale, room, covered: [left, right], under, ..self }
+    }
+
+    /// What is covered at the left, at the right and at the foot, as [`Camera::with_covered`] takes it.
+    pub fn covers(self) -> [f64; 3] {
+        let [left, right] = self.covered;
+        [left, right, self.under]
     }
 }
 

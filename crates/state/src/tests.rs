@@ -113,7 +113,7 @@ fn a_desk_comes_back_as_it_was_left() {
     tab.insert(letters("xyz"));
     tab.line_mut(1).unwrap().master = Some("bold".to_owned());
     tab.open_at(Place { line: 1, letter: 2 });
-    tab.camera = Some(Camera { x: 3.0, y: -4.0, scale: 0.5, room: [900.0, 600.0], covered: [0.0; 2] });
+    tab.camera = Some(Camera { x: 3.0, y: -4.0, scale: 0.5, room: [900.0, 600.0], covered: [0.0; 2], under: 0.0 });
     stand.front = Front::Tab(second);
 
     let kept = KeptDesk::of(&desk, &stand, |_| true);

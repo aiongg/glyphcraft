@@ -34,13 +34,12 @@ how = "*Window › Workspace › New Workspace…*"
 when = "v1"
 ref = "DesignCraft"
 details = [
-  "Three come with the app: *Essentials*, *Spacing and Kerning* (kerning list open) and *Numbers at Letter*.",
-  "*Numbers at Letter* puts the whole control bar under the open letter. While the letter is too small for it, the bar stands in its row above the tabs.",
-  "That row stays, empty, while the bar is at the letter, so the tabs don’t move.",
-  "Kept: which panels are open, their places and sizes, and the control bar at top or bottom.",
-  "*Window › Control Bar*: above the tabs, or below the page.",
+  "Two come with the app: *Essentials* and *Spacing and Kerning* (kerning list open).",
+  "*Window › Control Bar*: *Above the Tabs*, *Below the Canvas* (a row of its own) or *Bottom of Canvas*.",
+  "At the bottom of the canvas the bar floats over its lower edge, whatever the letter, zoom and scrolling. A letter brought into view and the cursor in a line stay above it.",
+  "Kept: which panels are open, their places and sizes, and the place of the control bar.",
   "A workspace remembers what you move. *Reset* brings back its saved arrangement.",
-  "Your own can be deleted. The three from the app stay.",
+  "Your own can be deleted. Those from the app stay.",
   "A workspace holds for all fonts and changes nothing in them.",
 ]
 

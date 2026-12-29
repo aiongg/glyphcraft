@@ -30,8 +30,10 @@ pub struct Arranged {
     /// The columns at each side, from the edge of the window inwards.
     pub start: Vec<PictureColumn>,
     pub end: Vec<PictureColumn>,
-    /// The control bar is below the page.
+    /// The control bar is below the canvas.
     pub bar_below: bool,
+    /// The control bar floats over the foot of the page.
+    pub bar_over: bool,
     /// Panels in windows of their own.
     pub floating: usize,
 }
@@ -79,6 +81,10 @@ pub fn arrangement(ui: &mut Ui, name: &str, arranged: &Arranged, letters: Option
         None => {
             painter.text(page.center(), Align2::CENTER_CENTER, "AV", FontId::proportional(size::LETTER_LARGE), look.pale);
         }
+    }
+    if arranged.bar_over {
+        let bar = Rect::from_min_max(pos2(page.left() + 5.0, page.bottom() - TITLE), pos2(page.right() - 5.0, page.bottom() - 3.0));
+        painter.rect(bar, 2.0, look.band, line, StrokeKind::Inside);
     }
     for at in 0..arranged.floating.min(MOST_COLUMNS) {
         let step = at as f32 * 6.0;

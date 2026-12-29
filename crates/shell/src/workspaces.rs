@@ -1,4 +1,4 @@
-//! The workspaces (12.1.2): the three of the app and those a person saved. Each remembers what is moved in it, until Reset
+//! The workspaces (12.1.2): those of the app and those a person saved. Each remembers what is moved in it, until Reset
 //! brings its saved arrangement back. They belong to the app and hold for every font; a window has the one it shows.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use crate::app::App;
 use crate::asking::{dialog, paragraph};
 use crate::dock::{self, PAGE, PanelId};
-use crate::rows::BAR_BELOW;
+use crate::rows::{BAR_BELOW, BAR_BOTTOM};
 use crate::window::Window;
 
 /// The most workspaces a person can have.
@@ -34,14 +34,47 @@ const LETTERS: [char; 2] = ['A', 'V'];
 
 type Arrangement = Workspace<PanelId>;
 
+/// A workspace of the app in earlier settings: Essentials with the bar at the foot of the canvas.
+const NUMBERS_AT_LETTER: &str = "numbers-at-letter";
+
+/// Where the control bar stands.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase", from = "StoredPlace")]
+pub enum BarPlace {
+    #[default]
+    Above,
+    Below,
+    Bottom,
+}
+
+/// A place as settings have it; earlier ones say whether the bar is below.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum StoredPlace {
+    Below(bool),
+    Named(String),
+}
+
+impl From<StoredPlace> for BarPlace {
+    fn from(stored: StoredPlace) -> BarPlace {
+        match stored {
+            StoredPlace::Below(true) => BarPlace::Below,
+            StoredPlace::Named(name) if name == "below" => BarPlace::Below,
+            StoredPlace::Named(name) if name == "bottom" => BarPlace::Bottom,
+            StoredPlace::Below(false) | StoredPlace::Named(_) => BarPlace::Above,
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(default)]
 pub struct Workspaces {
     set: WorkspaceSet<PanelId>,
-    /// The workspaces left with the control bar elsewhere than they were saved with, and whether it is below the page.
-    bar_moved: BTreeMap<String, bool>,
-    /// Those saved with the control bar below the page.
+    /// The workspaces left with the control bar elsewhere than they were saved with, and where it is.
+    bar_moved: BTreeMap<String, BarPlace>,
+    /// Those saved with the control bar below the canvas, and at the foot of it.
     bar_below: BTreeSet<String>,
+    bar_bottom: BTreeSet<String>,
     /// A panel opened from its icon closes with a click elsewhere (Auto-Collapse in the menu of the column).
     pub auto_collapse: bool,
     #[serde(skip)]
@@ -60,6 +93,7 @@ impl Default for Workspaces {
             set: WorkspaceSet::new(Vec::new()),
             bar_moved: BTreeMap::new(),
             bar_below: BTreeSet::new(),
+            bar_bottom: BTreeSet::new(),
             auto_collapse: false,
             asking: None,
         };
@@ -89,6 +123,10 @@ impl Workspaces {
             moved.reconcile(known, dock::permissions, saved);
             true
         });
+        self.bar_moved.remove(NUMBERS_AT_LETTER);
+        if self.set.current == NUMBERS_AT_LETTER {
+            self.bar_moved.insert(dock::ESSENTIALS.to_owned(), BarPlace::Bottom);
+        }
         if !layouts.contains_key(&self.set.current) {
             dock::ESSENTIALS.clone_into(&mut self.set.current);
         }
@@ -117,24 +155,35 @@ impl Workspaces {
         self.set.saved.get(at).map(|own| own.id.clone())
     }
 
-    /// How a workspace was left, else how it was saved, and whether the control bar is below the page.
-    pub fn shown(&self, id: &str) -> Option<(Arrangement, bool)> {
+    /// Where the control bar stood when the workspace was saved.
+    fn saved_bar(&self, id: &str) -> BarPlace {
+        if self.bar_bottom.contains(id) {
+            BarPlace::Bottom
+        } else if self.bar_below.contains(id) {
+            BarPlace::Below
+        } else {
+            BarPlace::Above
+        }
+    }
+
+    /// How a workspace was left, else how it was saved, and where the control bar is.
+    pub fn shown(&self, id: &str) -> Option<(Arrangement, BarPlace)> {
         let layout = self.set.edited.get(id).or_else(|| self.set.find(id).map(|workspace| &workspace.layout))?;
-        Some((layout.clone(), self.bar_moved.get(id).copied().unwrap_or_else(|| self.bar_below.contains(id))))
+        Some((layout.clone(), self.bar_moved.get(id).copied().unwrap_or_else(|| self.saved_bar(id))))
     }
 
     /// Remembers how a workspace looks now. One that looks as it was saved needs nothing remembered.
-    fn note(&mut self, id: &str, live: &Arrangement, below: bool) {
+    fn note(&mut self, id: &str, live: &Arrangement, bar: BarPlace) {
         let Some(saved) = self.set.find(id) else { return };
         if saved.layout == *live {
             self.set.edited.remove(id);
         } else {
             self.set.edited.insert(id.to_owned(), live.clone());
         }
-        if self.bar_below.contains(id) == below {
+        if self.saved_bar(id) == bar {
             self.bar_moved.remove(id);
         } else {
-            self.bar_moved.insert(id.to_owned(), below);
+            self.bar_moved.insert(id.to_owned(), bar);
         }
         id.clone_into(&mut self.set.current);
     }
@@ -146,20 +195,36 @@ impl Workspaces {
 }
 
 impl Window {
+    pub fn bar_place(&self) -> BarPlace {
+        if self.stand.on.contains(BAR_BOTTOM) {
+            BarPlace::Bottom
+        } else if self.stand.on.contains(BAR_BELOW) {
+            BarPlace::Below
+        } else {
+            BarPlace::Above
+        }
+    }
+
+    pub fn set_bar_place(&mut self, place: BarPlace) {
+        for (row, at) in [(BAR_BELOW, BarPlace::Below), (BAR_BOTTOM, BarPlace::Bottom)] {
+            if place == at {
+                self.stand.on.insert(row);
+            } else {
+                self.stand.on.remove(row);
+            }
+        }
+    }
+
     /// Shows a workspace as it was left.
     pub fn show_workspace(&mut self, workspaces: &Workspaces, id: &str) {
-        let Some((layout, below)) = workspaces.shown(id) else { return };
+        let Some((layout, bar)) = workspaces.shown(id) else { return };
         id.clone_into(&mut self.workspace_id);
         Arc::make_mut(&mut self.workspace).replace(layout);
         self.folded.clear();
         self.flyout = None;
         self.bare = false;
-        if below {
-            self.stand.on.insert(BAR_BELOW);
-        } else {
-            self.stand.on.remove(BAR_BELOW);
-        }
-        self.noted = Some((Arc::clone(&self.workspace), below));
+        self.set_bar_place(bar);
+        self.noted = Some((Arc::clone(&self.workspace), bar));
     }
 
     /// Closes the panels that stand in windows of their own, in a font window that opens beside another: there each would
@@ -181,12 +246,12 @@ impl App {
     pub(crate) fn note_workspaces(&mut self) {
         let workspaces = &mut self.workspaces;
         for window in self.beside.iter_mut().chain(std::iter::once(&mut self.window)) {
-            let below = window.stand.on.contains(BAR_BELOW);
-            if window.noted.as_ref().is_some_and(|(seen, bar)| Arc::ptr_eq(seen, &window.workspace) && *bar == below) {
+            let place = window.bar_place();
+            if window.noted.as_ref().is_some_and(|(seen, bar)| Arc::ptr_eq(seen, &window.workspace) && *bar == place) {
                 continue;
             }
-            workspaces.note(&window.workspace_id, &window.arrangement(), below);
-            window.noted = Some((Arc::clone(&window.workspace), below));
+            workspaces.note(&window.workspace_id, &window.arrangement(), place);
+            window.noted = Some((Arc::clone(&window.workspace), place));
         }
     }
 
@@ -235,12 +300,14 @@ impl App {
 
     fn save_workspace(&mut self, name: &str) {
         self.note_workspaces();
-        let below = self.window.stand.on.contains(BAR_BELOW);
+        let bar = self.window.bar_place();
         let layout = self.window.arrangement();
         match self.workspaces.set.save(name, layout, WorkspaceChrome::default(), WorkspaceKeeps::NONE) {
             Ok(id) => {
-                if below {
-                    self.workspaces.bar_below.insert(id.clone());
+                match bar {
+                    BarPlace::Above => {}
+                    BarPlace::Below => _ = self.workspaces.bar_below.insert(id.clone()),
+                    BarPlace::Bottom => _ = self.workspaces.bar_bottom.insert(id.clone()),
                 }
                 self.window.workspace_id = id;
             }
@@ -255,6 +322,7 @@ impl App {
         workspaces.set.saved.retain(|own| own.id != id);
         workspaces.forget_moves(id);
         workspaces.bar_below.remove(id);
+        workspaces.bar_bottom.remove(id);
         if workspaces.set.current == id {
             dock::ESSENTIALS.clone_into(&mut workspaces.set.current);
         }
@@ -281,7 +349,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
         Question::New { mut name, mut fresh } => {
             let taken = app.workspaces.set.check_name(&name).map_or(!name.trim().is_empty(), |(_, own)| own.is_some());
             let ready = !taken && !name.trim().is_empty();
-            let arranged = pictured(&app.window.arrangement(), app.window.stand.on.contains(BAR_BELOW));
+            let arranged = pictured(&app.window.arrangement(), app.window.bar_place());
             let buttons = vec![Button::cancel(), Button::action("Create").ready(ready)];
             let given = dialog(ui, &Dialog::new("newWorkspace", "New Workspace", NEW, buttons), |ui| {
                 ui.horizontal(|ui| {
@@ -312,7 +380,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
         }
         Question::Delete { id } => {
             let title = format!("Delete “{}”?", app.workspaces.name(&id));
-            let arranged = app.workspaces.shown(&id).map(|(layout, below)| pictured(&layout, below)).unwrap_or_default();
+            let arranged = app.workspaces.shown(&id).map(|(layout, bar)| pictured(&layout, bar)).unwrap_or_default();
             let buttons = vec![Button::new("Delete", Role::Loses), Button::cancel()];
             let given = dialog(ui, &Dialog::question("deleteWorkspace", title, DELETE, buttons), |ui| {
                 arrangement(ui, "Its arrangement", &arranged, letters);
@@ -327,7 +395,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
 }
 
 /// What the small picture of an arrangement shows.
-fn pictured(workspace: &Arrangement, below: bool) -> Arranged {
+fn pictured(workspace: &Arrangement, bar: BarPlace) -> Arranged {
     fn walk(node: &Node<PanelId>, found: &mut Arranged) {
         match node {
             Node::Split { first, second, .. } => {
@@ -345,7 +413,8 @@ fn pictured(workspace: &Arrangement, below: bool) -> Arranged {
         }
     }
     let layout = workspace.layout();
-    let mut found = Arranged { bar_below: below, floating: layout.floating.len(), ..Arranged::default() };
+    let mut found =
+        Arranged { bar_below: bar == BarPlace::Below, bar_over: bar == BarPlace::Bottom, floating: layout.floating.len(), ..Arranged::default() };
     if let Some(root) = &layout.root {
         walk(root, &mut found);
     }
@@ -366,5 +435,23 @@ impl App {
             let letters: Option<Vec<_>> = LETTERS.into_iter().map(letter).collect();
             Some((letters?, doc.font.units_per_em))
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_that_name_numbers_at_letter_open_as_essentials_with_the_bar_at_the_bottom() {
+        let mut read: Workspaces = serde_json::from_value(serde_json::json!({
+            "set": { "saved": [], "edited": {}, "current": "numbers-at-letter" },
+            "bar_moved": { "spacing-and-kerning": true },
+        }))
+        .unwrap();
+        read.fit();
+        assert_eq!(read.current(), dock::ESSENTIALS);
+        assert_eq!(read.shown(dock::ESSENTIALS).unwrap().1, BarPlace::Bottom);
+        assert_eq!(read.shown(dock::SPACING).unwrap().1, BarPlace::Below);
     }
 }
