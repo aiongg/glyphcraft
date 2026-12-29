@@ -227,7 +227,14 @@ impl Transform {
                 if icon_button(ui, "move-left", "Move Left", on) {
                     move_by(cx, target, every, -right, 0.0);
                 }
-                right = Num::new("Move Right", right).sign("X").centred().rest(2).enabled(on).show(ui, field).unwrap_or(right);
+                right = Num::new("Move Right", right)
+                    .sign("X")
+                    .tip("Distance to the side")
+                    .centred()
+                    .rest(2)
+                    .enabled(on)
+                    .show(ui, field)
+                    .unwrap_or(right);
                 if icon_button(ui, "move-right", "Move Right", on) {
                     move_by(cx, target, every, right, 0.0);
                 }
@@ -236,7 +243,7 @@ impl Transform {
                 if icon_button(ui, "move-down", "Move Down", on) {
                     move_by(cx, target, every, 0.0, -up);
                 }
-                up = Num::new("Move Up", up).sign("Y").centred().rest(2).enabled(on).show(ui, field).unwrap_or(up);
+                up = Num::new("Move Up", up).sign("Y").tip("Distance up or down").centred().rest(2).enabled(on).show(ui, field).unwrap_or(up);
                 if icon_button(ui, "move-up", "Move Up", on) {
                     move_by(cx, target, every, 0.0, up);
                 }
