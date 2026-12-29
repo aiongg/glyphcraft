@@ -65,7 +65,7 @@ pub fn install(menu: &MenuBar, ctx: &Context) -> Option<NativeMenu> {
 /// Runs the rows chosen since the last frame, then brings the bar in step with the menus.
 pub fn update(app: &mut App, ctx: &Context) {
     let Some(native) = &mut app.native else { return };
-    native.set_gate(Gate::default().text_editing(WindowHost::of(ctx).typing()));
+    native.set_gate(Gate::default().text_editing(WindowHost::of(ctx).typing() || glyphcraft_kit::part::all_keys_taken()));
     let _ = native.take_opened();
     let clicks = native.take_clicks(ctx);
     let menu = &app.window.menu;

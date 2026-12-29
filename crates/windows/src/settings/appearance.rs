@@ -1,0 +1,183 @@
+//! The page Appearance: each choice as a small picture of what it gives.
+
+use egui::{
+    Align2, Color32, CornerRadius, FontId, Mesh, Rect, Response, Role, ScrollArea, Sense, Shape, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2,
+};
+use glyphcraft_kit::controls::words_in;
+use glyphcraft_kit::look::{DARK, LIGHT};
+use glyphcraft_kit::{Cx, Look, Value, accent, gap, json, size};
+use glyphcraft_widgets::color_pick::{hex, parse};
+
+use super::colors::Colors;
+use super::{row, set, setting, switch, text};
+
+const MODE: &str = "appearance.mode";
+const ACCENT: &str = "appearance.accent";
+const TEXT_SIZE: &str = "appearance.textSize";
+const NODE_SIZE: &str = "appearance.handleSize";
+/// A picture of the window, and the cell around it with its name.
+const PICTURE: egui::Vec2 = egui::vec2(88.0, 56.0);
+const CELL: egui::Vec2 = egui::vec2(104.0, 86.0);
+const DOT: f32 = 12.0;
+
+pub fn show(ui: &mut Ui, cx: &Cx<'_>, all: &[Value], colors: &mut Colors) {
+    let value = |id: &str| setting(all, id).map_or("", |one| text(one, "value"));
+    ScrollArea::vertical().id_salt("appearance").auto_shrink(false).show(ui, |ui| {
+        ui.spacing_mut().item_spacing = vec2(10.0, gap::M);
+        row(ui, "Mode", CELL.y, |ui| {
+            for (name, key) in [("As the Computer", "system"), ("Light", "light"), ("Dark", "dark")] {
+                if mode(ui, name, key, value(MODE) == key).clicked() {
+                    set(cx, MODE, json!(key));
+                }
+            }
+        });
+        row(ui, "In dark mode", size::CONTROL, |ui| {
+            ui.spacing_mut().item_spacing.x = gap::XL;
+            switch(ui, cx, all, "White Canvas", "appearance.alwaysLightModeEditView");
+            switch(ui, cx, all, "White Glyphs View", "appearance.alwaysLightModeFontView");
+        });
+        line(ui);
+        row(ui, "Accent Color", 34.0, |ui| accents(ui, cx, value(ACCENT), colors));
+        row(ui, "Text Size", 34.0, |ui| {
+            ui.spacing_mut().item_spacing.x = gap::XS;
+            for (name, key, high) in [("Normal", "normal", 14.0), ("Large", "large", 17.0), ("Larger", "larger", 20.0)] {
+                let (rect, response) = tile(ui, vec2(44.0, 34.0), &format!("Text Size {name}"), name, value(TEXT_SIZE) == key);
+                words_in(ui, rect, "Aa", FontId::proportional(high), Look::of(ui).text, Align2::CENTER_CENTER);
+                if response.clicked() {
+                    set(cx, TEXT_SIZE, json!(key));
+                }
+            }
+        });
+        row(ui, "Node Size", 34.0, |ui| {
+            ui.spacing_mut().item_spacing.x = gap::XS;
+            for (name, key, half) in [("Small", "small", 2.2), ("Regular", "regular", 3.2), ("Large", "large", 4.6)] {
+                let (rect, response) = tile(ui, vec2(44.0, 34.0), &format!("Node Size {name}"), name, value(NODE_SIZE) == key);
+                nodes(ui, rect, half);
+                if response.clicked() {
+                    set(cx, NODE_SIZE, json!(key));
+                }
+            }
+        });
+        line(ui);
+        row(ui, "", size::CONTROL, |ui| {
+            ui.spacing_mut().item_spacing.x = gap::XL;
+            switch(ui, cx, all, "High Contrast", "appearance.highContrast");
+            switch(ui, cx, all, "Less Motion", "appearance.lessMotion");
+        });
+    });
+}
+
+fn line(ui: &mut Ui) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), gap::S), Sense::hover());
+    ui.painter().hline(rect.x_range(), rect.center().y, Look::of(ui).rule());
+}
+
+/// A choice that is a picture: gray ground while it is the one, its name under the pointer.
+fn tile(ui: &mut Ui, size_: egui::Vec2, name: &str, tip: &str, on: bool) -> (Rect, Response) {
+    let (rect, response) = ui.allocate_exact_size(size_, Sense::click());
+    response.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, name));
+    let look = Look::of(ui);
+    if on {
+        ui.painter().rect_filled(rect, size::RADIUS, look.chosen);
+    } else if response.hovered() {
+        ui.painter().rect_filled(rect, size::RADIUS, look.hover);
+    }
+    (rect, response.on_hover_text(tip))
+}
+
+/// A small window in the light, the dark, or half of each.
+fn mode(ui: &mut Ui, name: &str, key: &str, on: bool) -> Response {
+    let (rect, response) = ui.allocate_exact_size(CELL, Sense::click());
+    response.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, name));
+    let look = Look::of(ui);
+    if on {
+        ui.painter().rect_filled(rect, 8.0, look.chosen);
+    } else if response.hovered() {
+        ui.painter().rect_filled(rect, 8.0, look.hover);
+    }
+    let picture = Rect::from_min_size(pos2(rect.center().x - PICTURE.x / 2.0, rect.top() + 6.0), PICTURE);
+    let middle = picture.center().x;
+    let (first, second) = match key {
+        "light" => (LIGHT, LIGHT),
+        "dark" => (DARK, DARK),
+        _ => (LIGHT, DARK),
+    };
+    for (side, part) in [(first, true), (second, false)] {
+        let half = match part {
+            true => Rect::from_min_max(picture.min, pos2(middle, picture.bottom())),
+            false => Rect::from_min_max(pos2(middle, picture.top()), picture.max),
+        };
+        let painter = ui.painter().with_clip_rect(half.intersect(ui.clip_rect()));
+        painter.rect_filled(picture, 5.0, side.paper);
+        let (top, foot) = (CornerRadius { nw: 5, ne: 5, sw: 0, se: 0 }, |sw, se| CornerRadius { nw: 0, ne: 0, sw, se });
+        painter.rect_filled(Rect::from_min_size(picture.min, vec2(picture.width(), 8.0)), top, side.chosen);
+        let bar = vec2(14.0, picture.height() - 8.0);
+        painter.rect_filled(Rect::from_min_size(picture.left_top() + vec2(0.0, 8.0), bar), foot(5, 0), side.chosen);
+        painter.rect_filled(Rect::from_min_size(picture.right_top() + vec2(-bar.x, 8.0), bar), foot(0, 5), side.chosen);
+        painter.text(picture.center() + vec2(0.0, 4.0), Align2::CENTER_CENTER, "n", FontId::proportional(30.0), side.text);
+    }
+    ui.painter().rect_stroke(picture, 5.0, look.rule(), StrokeKind::Outside);
+    let below = Rect::from_min_max(pos2(rect.left(), picture.bottom() + 3.0), rect.max);
+    words_in(ui, below, name, FontId::proportional(size::WORDS), look.text, Align2::CENTER_CENTER);
+    response
+}
+
+/// A segment with a handle at each end, as large as nodes are drawn.
+fn nodes(ui: &Ui, rect: Rect, half: f32) {
+    let look = Look::of(ui);
+    let (at, ink) = (rect.center(), look.hand);
+    let (left, right) = (at - vec2(15.0, 0.0), at + vec2(15.0, 0.0));
+    let painter = ui.painter();
+    painter.line_segment([left, right], Stroke::new(1.0, ink));
+    painter.rect_filled(Rect::from_center_size(at, vec2(half * 2.0, half * 2.0)), 0.0, ink);
+    for end in [left, right] {
+        painter.circle(end, half * 0.8, look.paper, Stroke::new(1.0, ink));
+    }
+}
+
+/// The ready colors as dots, and one that opens the picker for a color of one's own.
+fn accents(ui: &mut Ui, cx: &Cx<'_>, value: &str, colors: &mut Colors) {
+    ui.spacing_mut().item_spacing.x = 4.0;
+    let [r, g, b, _] = parse(value);
+    let now = Color32::from_rgb(r, g, b);
+    let ready = accent::READY.iter().position(|(_, color)| *color == now);
+    let picking = colors.picks(ACCENT);
+    for (at, (name, color)) in accent::READY.iter().enumerate() {
+        let (rect, response) = dot(ui, &format!("Accent Color {name}"), name, ready == Some(at) && !picking);
+        ui.painter().circle_filled(rect.center(), DOT, *color);
+        if response.clicked() {
+            colors.leave();
+            let [r, g, b, a] = color.to_array();
+            set(cx, ACCENT, json!(hex([r, g, b, a])));
+        }
+    }
+    let (rect, response) = dot(ui, "Custom Accent Color", "Choose a Color", ready.is_none() || picking);
+    wheel(ui, rect);
+    colors.pick_at(ui, cx, ACCENT, value, false, &response);
+}
+
+fn dot(ui: &mut Ui, name: &str, tip: &str, on: bool) -> (Rect, Response) {
+    let (rect, response) = ui.allocate_exact_size(vec2(34.0, 34.0), Sense::click());
+    response.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, name));
+    if on {
+        ui.painter().circle_stroke(rect.center(), DOT + 3.0, Stroke::new(2.0, Look::of(ui).quiet));
+    }
+    (rect, response.on_hover_text(tip))
+}
+
+/// A wheel of all hues.
+fn wheel(ui: &Ui, rect: Rect) {
+    const PARTS: u32 = 48;
+    let mut mesh = Mesh::default();
+    mesh.colored_vertex(rect.center(), Color32::from_gray(200));
+    for part in 0..=PARTS {
+        let turn = part as f32 / PARTS as f32;
+        let (sin, cos) = (turn * std::f32::consts::TAU).sin_cos();
+        let color = Color32::from(egui::ecolor::HsvaGamma { h: turn, s: 0.8, v: 0.85, a: 1.0 });
+        mesh.colored_vertex(rect.center() + vec2(cos, sin) * DOT, color);
+        if part > 0 {
+            mesh.add_triangle(0, part, part + 1);
+        }
+    }
+    ui.painter().add(Shape::mesh(mesh));
+}
