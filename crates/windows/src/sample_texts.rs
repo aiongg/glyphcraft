@@ -6,9 +6,10 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use egui::{Align, Align2, FontId, Layout, Rect, Role, ScrollArea, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
+use egui::{Align, Align2, FontId, Key, Layout, Modifiers, Rect, Role, ScrollArea, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use glyphcraft_engine_core::sample_strings::as_text;
 use glyphcraft_kit::controls::{Typed, field_in_place, icon_button, words, words_in};
+use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::preview_shapers::{PreviewPlace, full_shaper};
 use glyphcraft_kit::letters::{BezPath, fill};
 use glyphcraft_kit::menu::{context_menu, menu_row};
@@ -60,6 +61,25 @@ struct Told {
     words: String,
     /// The list to show after a list was added or removed.
     show: Option<usize>,
+    /// The changes of the lists since the window opened, for Undo, and those taken back, for Redo.
+    back: Vec<Step>,
+    forth: Vec<Step>,
+}
+
+/// The two settings of the lists, the ready texts and the words, as they are stored.
+type Stored = [Value; 2];
+
+/// The lists before a change and after it.
+type Step = (Stored, Stored);
+
+/// The most changes that can be taken back.
+const STEPS: usize = 100;
+
+fn stored(session: &mut Session) -> Stored {
+    ["sampleStrings.groups", "words.lists"].map(|id| {
+        let mut reply = session.execute("settings.get", &json!({ "id": id })).unwrap_or_default();
+        reply.get_mut("value").map(Value::take).unwrap_or_default()
+    })
 }
 
 /// What is known of the font in front: its letters by character, and the word lists it can show.
@@ -76,7 +96,6 @@ struct Known {
 pub struct SampleTexts {
     lists: Asked,
     words: Asked,
-    stored: Asked,
     chosen: Of,
     /// The row that is typed in, and its text.
     typing: Option<(usize, String)>,
@@ -103,6 +122,47 @@ impl SampleTexts {
         self.told.borrow_mut().words.clear();
     }
 
+    /// The window went: what was done in it stays.
+    pub fn closed(&mut self) {
+        self.leave();
+        let mut told = self.told.borrow_mut();
+        told.back.clear();
+        told.forth.clear();
+    }
+
+    pub fn has_step(&self, back: bool) -> bool {
+        let told = self.told.borrow();
+        !if back { &told.back } else { &told.forth }.is_empty()
+    }
+
+    /// Takes the last change of the lists back, or makes it again.
+    pub fn step(&mut self, back: bool, cx: &Cx<'_>) {
+        (self.typing, self.naming) = (None, None);
+        let told = Rc::clone(&self.told);
+        cx.work(move |session, _, _| {
+            let mut told = told.borrow_mut();
+            let (before, after) = if back { told.back.pop() } else { told.forth.pop() }?;
+            let (from, to) = if back { (&after, &before) } else { (&before, &after) };
+            // Changed from elsewhere since: that change is not ours to overwrite.
+            if stored(session) != *from {
+                told.back.clear();
+                told.forth.clear();
+                told.words = "The lists were changed elsewhere. There is nothing to take back.".to_owned();
+                return None;
+            }
+            let [groups, words] = to;
+            match session.execute("settings.restoreTextLists", &json!({ "sampleStrings": groups, "wordLists": words })) {
+                Ok(_) => {
+                    told.words.clear();
+                    if back { &mut told.forth } else { &mut told.back }.push((before, after));
+                }
+                Err(e) => told.words = plain(&e),
+            }
+            asked::settings_changed();
+            None
+        });
+    }
+
     /// Esc: `true` when a field took it.
     pub fn escape(&mut self) -> bool {
         let typed = self.typing.take().is_some();
@@ -112,7 +172,6 @@ impl SampleTexts {
     pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let groups = self.lists.get_of_app(ui, cx, "settings.listSampleStrings", &json!({}));
         let words = self.words.get_of_app(ui, cx, "settings.listWordLists", &json!({}));
-        let stored = self.stored.get_of_app(ui, cx, "settings.get", &json!({ "id": "sampleStrings.groups" }));
         // A list that was added is shown once the answer has it: an answer can be one frame older than the command.
         let count = groups.as_ref().and_then(|groups| groups.get("groups")?.as_array()).map_or(0, Vec::len);
         let added = self.told.borrow().show.filter(|at| *at < count);
@@ -122,6 +181,7 @@ impl SampleTexts {
             self.typing = None;
         }
         let (Some(groups), Some(words)) = (groups, words) else { return };
+        let ready_changed = groups.get("resettable").and_then(Value::as_bool) == Some(true);
         self.learn(cx, &words.value);
         let strings = |list: &Value, key: &str| -> Vec<String> {
             list.get(key).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()
@@ -154,8 +214,7 @@ impl SampleTexts {
             Of::Words(id) => all_words.iter().find(|list| list.get("id").and_then(Value::as_str) == Some(id)).map(|list| strings(list, "words")),
             Of::First => None,
         };
-        let changed = stored.is_some_and(|stored| stored.get("value").is_some_and(|value| !value.is_null()))
-            || all_words.iter().any(|list| flag(list, "removed") || flag(list, "changed"));
+        let changed = ready_changed || all_words.iter().any(|list| flag(list, "removed") || flag(list, "changed"));
 
         let all = ui.max_rect();
         let wide = if all.width() < 560.0 { NARROW_LISTS } else { LISTS };
@@ -228,8 +287,7 @@ impl SampleTexts {
         }
         if changed && icon_button(&mut foot, "reset", "Reset Lists", true) {
             self.typing = None;
-            self.run(cx, "settings.resetSampleStrings", json!({}), false);
-            self.run(cx, "settings.resetWordLists", json!({}), false);
+            self.change(cx, vec![("settings.resetSampleStrings", json!({})), ("settings.resetWordLists", json!({}))], false);
         }
     }
 
@@ -299,6 +357,7 @@ impl SampleTexts {
         };
         let count = texts.len().saturating_add(1);
         let mut entered = None;
+        let mut stepped = None;
         // The row that was typed in already: a click in this frame shows its field only in the next.
         let typed_before = self.typing.as_ref().map(|(at, _)| *at);
         let mut seen_typed = false;
@@ -313,6 +372,15 @@ impl SampleTexts {
                     && *typed == at
                 {
                     seen_typed = true;
+                    // With nothing typed in the field, Undo and Redo are the page's.
+                    if words_.as_str() == written {
+                        let redo = Modifiers::COMMAND.plus(Modifiers::SHIFT);
+                        if ui.input_mut(|input| input.consume_key(redo, Key::Z)) {
+                            stepped = Some(false);
+                        } else if ui.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::Z)) {
+                            stepped = Some(true);
+                        }
+                    }
                     let field = Rect::from_center_size(row.center(), vec2(row.width(), size::CONTROL + 4.0));
                     if let Some(ended) = field_in_place(ui, field, "Text", words_) {
                         entered = Some((ended, at, words_.clone()));
@@ -329,6 +397,10 @@ impl SampleTexts {
                 }
             }
         });
+        if let Some(back) = stepped.filter(|back| self.has_step(*back)) {
+            self.step(back, cx);
+            return;
+        }
         // A row that was scrolled away is entered as well.
         if entered.is_none()
             && !seen_typed
@@ -436,17 +508,36 @@ impl SampleTexts {
 
     /// Runs a command on the lists; `shows` when the reply names the list to show.
     fn run(&self, cx: &Cx<'_>, command: &'static str, params: Value, shows: bool) {
+        self.change(cx, vec![(command, params)], shows);
+    }
+
+    /// Runs commands on the lists as one step of Undo.
+    fn change(&self, cx: &Cx<'_>, commands: Vec<(&'static str, Value)>, shows: bool) {
         let told = Rc::clone(&self.told);
         cx.work(move |session, _, _| {
             let mut told = told.borrow_mut();
-            match session.execute(command, &params) {
-                Ok(reply) => {
-                    told.words.clear();
-                    if shows {
-                        told.show = reply.get("group").and_then(Value::as_u64).and_then(|at| usize::try_from(at).ok());
+            let before = stored(session);
+            for (command, params) in &commands {
+                match session.execute(command, params) {
+                    Ok(reply) => {
+                        told.words.clear();
+                        if shows {
+                            told.show = reply.get("group").and_then(Value::as_u64).and_then(|at| usize::try_from(at).ok());
+                        }
+                    }
+                    Err(e) => {
+                        told.words = plain(&e);
+                        break;
                     }
                 }
-                Err(e) => told.words = plain(&e),
+            }
+            let after = stored(session);
+            if after != before {
+                if told.back.len() >= STEPS {
+                    told.back.remove(0);
+                }
+                told.back.push((before, after));
+                told.forth.clear();
             }
             asked::settings_changed();
             None

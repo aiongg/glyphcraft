@@ -1310,6 +1310,7 @@ commands = [
     "settings.resetShortcut",
     "settings.resetTrustedDevices",
     "settings.resetWordLists",
+    "settings.restoreTextLists",
     "settings.set",
     "settings.setLanguage",
     "settings.setSampleStrings",

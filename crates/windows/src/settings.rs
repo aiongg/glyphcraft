@@ -56,7 +56,16 @@ impl Part for Settings {
 
     fn closed(&mut self, _cx: &Cx<'_>) {
         self.shortcuts.leave();
+        self.samples.closed();
         take_all_keys(false);
+    }
+
+    fn has_step(&self, back: bool, _cx: &Cx<'_>) -> bool {
+        self.page == 3 && self.samples.has_step(back)
+    }
+
+    fn step(&mut self, back: bool, cx: &Cx<'_>) {
+        self.samples.step(back, cx);
     }
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
