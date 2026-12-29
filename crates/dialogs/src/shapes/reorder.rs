@@ -24,7 +24,7 @@ fn state(cx: &Cx<'_>) -> RowState {
     let several =
         |name: &String| cx.font().and_then(|font| font.glyph(name)).is_some_and(|glyph| glyph.layers.iter().any(|layer| layer.shapes.len() > 1));
     let one = acting::chosen(cx).len() < 2;
-    if one && matches!(&*letters(cx), [one] if several(one)) { RowState::ON } else { RowState::OFF }
+    if one && !cx.in_background() && matches!(&*letters(cx), [one] if several(one)) { RowState::ON } else { RowState::OFF }
 }
 
 /// What a shape is known by in another master: its nodes or its component, which way it runs, and where its middle is.
