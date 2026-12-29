@@ -4,6 +4,7 @@
 //!
 //! The file is untrusted: items, rules and the steps of work are capped, and a table that cannot be read gives `error`.
 
+use glyphcraft_glyphdata::typed_code_point;
 use std::cell::{Cell as Flag, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -584,7 +585,8 @@ fn tables_view(_: &mut Session, v: &Value) -> Result<Value> {
     let mut letters = find.chars();
     let letter = match (letters.next(), letters.next()) {
         (Some(one), None) => Some(one),
-        _ => None,
+        // A code in any spelling stands for its character.
+        _ => typed_code_point(find.trim()).and_then(char::from_u32),
     };
 
     // The items of both by their keys: those of the first in its order, then those only the second has.

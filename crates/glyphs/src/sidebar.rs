@@ -7,7 +7,7 @@ use std::rc::Rc;
 use egui::{Align2, Rect, ScrollArea, Sense, pos2, vec2};
 use glyphcraft_kit::controls::{icon_button, keys_free, list_row, search_entered, words, words_in};
 use glyphcraft_kit::engine::cmd::font_view::{FONT_FILTERS, filter_named};
-use glyphcraft_kit::menu::{context_menu, menu_button, menu_check, menu_row};
+use glyphcraft_kit::menu::{context_menu, menu_button, menu_button_on, menu_check, menu_row};
 use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, icons, json, plain, size};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::asked::{Answer, COMPARED, settings_changed};
@@ -472,7 +472,9 @@ fn search_row(ui: &mut Ui, cx: &Cx<'_>) {
     }
     let end = Rect::from_min_max(pos2(field_at.right() + gap::XS, rect.top()), rect.max);
     let mut end = ui.new_child(egui::UiBuilder::new().max_rect(end).layout(egui::Layout::right_to_left(egui::Align::Center)).id_salt("search.end"));
-    menu_button(&mut end, "filter", "Search Options", true, |ui| {
+    // Marked while an option narrows or changes the search.
+    let on = overview.match_case || overview.regex || overview.field.is_some();
+    menu_button_on(&mut end, "filter", "Search Options", on, |ui| {
         for (label, field) in [("Name", "name"), ("Unicode", "unicode"), ("Note", "note")] {
             let on = overview.field == Some(field);
             if menu_check(ui, label, Some(on)) {
