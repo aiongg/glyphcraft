@@ -210,6 +210,14 @@ static ROWS: &[ShellRow] = &[
             });
         },
     },
+    ShellRow {
+        row: "glyph.create-component-from-selection",
+        state: |app| {
+            let part = |tab: &Tab| tab.open_letter().is_some() && !(tab.selection.points.is_empty() && tab.selection.shapes.is_empty());
+            when(tab(app).is_some_and(part))
+        },
+        run: |app| app.window.open("23.2.8"),
+    },
     ShellRow { row: "view.glyphs", state: |app| ticked(app.window.stand.front == Front::Glyphs), run: |app| app.window.stand.front = Front::Glyphs },
     ShellRow { row: "view.new-tab", state: on, run: new_tab },
     ShellRow { row: "view.next-tab", state: on, run: |app| next_tab(app, 1) },
@@ -244,11 +252,13 @@ static ROWS: &[ShellRow] = &[
 ];
 
 fn can_reopen(app: &App) -> RowState {
-    when(app.desk_now().is_some_and(Desk::can_reopen))
+    let has = |name: &str| app.doc().is_some_and(|doc| doc.font.glyph(name).is_some());
+    when(app.desk_now().is_some_and(|desk| desk.can_reopen(has)))
 }
 
 fn reopen_tab(app: &mut App) {
-    front(app, |desk, now| desk.reopen().map_or(now, Front::Tab));
+    let Some(font) = app.doc().map(|doc| std::sync::Arc::clone(&doc.font)) else { return };
+    front(app, |desk, now| desk.reopen(|name| font.glyph(name).is_some()).map_or(now, Front::Tab));
 }
 
 /// Why a row of the shell is gray when it is.
@@ -257,7 +267,7 @@ pub fn needs(id: &str) -> Option<&'static str> {
         "edit.undo" => "There is nothing to undo",
         "edit.redo" => "There is nothing to redo",
         "file.revert" => "The font has no changes since the last save",
-        "view.reopen-closed-tab" | "window.reopen-closed-tab" => "No tab was closed",
+        "view.reopen-closed-tab" | "window.reopen-closed-tab" => "There is no closed tab to reopen",
         CLEAR_RECENT => "No font was opened yet",
         "path.edit-background" => "Open a letter first",
         "edit.new-line" => "Open a tab first",
@@ -268,6 +278,7 @@ pub fn needs(id: &str) -> Option<&'static str> {
         "edit.paste" | "edit.delete" | "edit.paste-after" | "edit.add-placeholder" => "Open a letter first",
         "view.zoom-to-selection" => "Select something in the open letter first",
         "view.zoom-in" | "view.zoom-out" | "view.zoom-to-letter" | "view.zoom-to-all-lines" | "view.actual-size" => "Open a tab first",
+        "glyph.create-component-from-selection" => "Select shapes or nodes in the open letter first",
         "glyph.delete-glyph" => "Select glyphs in the Glyphs view first",
         "glyph.duplicate"
         | "glyph.update-glyph-info"

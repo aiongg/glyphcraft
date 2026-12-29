@@ -158,7 +158,7 @@ fix = "In Glyphs, Undo doesn’t bring it back."
 details = [
   "If others use it, they are named: *Decompose* keeps their outlines, *Remove* takes the component out too.",
   "*Cancel* changes nothing at all. *(ours)*",
-  "⌘Z brings the glyph back, with everything that was removed with it. *(ours)*",
+  "⌘Z brings the glyph back, with everything that was removed with it. It is selected again, unless you selected something else since. *(ours)*",
   "Own feature code that names it stays, and the app says where. *(ours)*",
   "All masters go with it.",
 ]

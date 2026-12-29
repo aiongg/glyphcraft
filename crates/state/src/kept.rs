@@ -43,6 +43,8 @@ struct KeptTab {
     direction: Direction,
     mode: Mode,
     features: Features,
+    /// The font had one of its glyphs. A tab that had none is a text the font is still to get letters for.
+    there: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -68,8 +70,8 @@ fn sound(camera: &Camera) -> bool {
 }
 
 impl KeptDesk {
-    /// What is worth keeping of a font's desk, and of the window that shows it.
-    pub fn of(desk: &Desk, stand: &Stand) -> KeptDesk {
+    /// What is worth keeping of a font's desk, and of the window that shows it; `has` says which glyphs the font has.
+    pub fn of(desk: &Desk, stand: &Stand, has: impl Fn(&str) -> bool) -> KeptDesk {
         let tabs = desk.tabs.iter().map(|tab| KeptTab {
             name: tab.name.clone(),
             lines: tab
@@ -90,6 +92,7 @@ impl KeptDesk {
             direction: tab.direction,
             mode: tab.mode,
             features: tab.features.clone(),
+            there: tab.has_any(&has),
         });
         let front = match stand.front {
             Front::Glyphs => None,
@@ -98,8 +101,8 @@ impl KeptDesk {
         KeptDesk { tabs: tabs.collect(), front, master: stand.master.clone(), compared: desk.compared.clone() }
     }
 
-    /// The desk again, and in `stand` what the window shows of it.
-    pub fn again(self, stand: &mut Stand) -> Desk {
+    /// The desk again, and in `stand` what the window shows of it. Tabs whose glyphs all left the font since are closed.
+    pub fn again(self, stand: &mut Stand, has: impl Fn(&str) -> bool) -> Desk {
         let mut desk = Desk { compared: self.compared, ..Desk::default() };
         for tab in self.tabs.into_iter().take(MAX_TABS) {
             desk.next = desk.next.saturating_add(1);
@@ -107,6 +110,12 @@ impl KeptDesk {
         }
         stand.front = self.front.and_then(|at| desk.tabs.get(at)).map_or(Front::Glyphs, |tab| Front::Tab(tab.id));
         stand.master = self.master;
+        for (id, next) in desk.let_go(&has, false) {
+            if stand.front == Front::Tab(id) {
+                stand.front = next;
+            }
+        }
+        desk.look(has);
         desk
     }
 }
@@ -133,6 +142,7 @@ impl KeptTab {
             tab.camera = self.camera.filter(sound);
         }
         (tab.direction, tab.mode, tab.features) = (self.direction, self.mode, self.features);
+        tab.there = self.there;
         tab
     }
 }

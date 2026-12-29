@@ -24,7 +24,7 @@ use glyphcraft_kit::look::{DARK, Drawn, LIGHT, Page};
 use glyphcraft_kit::part::Live;
 use glyphcraft_kit::times::{self, computed, note, timed};
 use glyphcraft_kit::{Ask, Cx, Registry, RowDef, Value, engine, json, list, plain, scrub, theme};
-use glyphcraft_state::{Desk, Refused, Stand, Tool};
+use glyphcraft_state::{Desk, Front, Refused, Stand, Tool};
 
 use glyphcraft_widgets::files_in;
 
@@ -91,6 +91,23 @@ pub fn run(mut options: Options, registry: Registry) -> Result<(), String> {
         App::open(ctx, options, registry, Windows::new(rootless, size.into()), kept)
     })
     .map_err(|e| e.to_string())
+}
+
+/// A font that has other glyphs than before, or other names for them.
+struct Others {
+    font: Arc<engine::model::Font>,
+    /// A step was taken back.
+    undone: bool,
+    /// Steps were taken back or made again: a glyph that is new now may be one that was there before.
+    back: bool,
+    /// The new names of renamed glyphs.
+    renamed: std::collections::HashSet<String>,
+}
+
+impl Others {
+    fn of(font: &Arc<engine::model::Font>) -> Others {
+        Others { font: Arc::clone(font), undone: false, back: false, renamed: std::collections::HashSet::default() }
+    }
 }
 
 /// What an earlier run left.
@@ -272,14 +289,26 @@ impl App {
         result
     }
 
-    /// What the engine made of the fonts since the last call: tabs and selections follow renamed glyphs.
+    /// What the engine made of the fonts since the last call: tabs and selections follow renamed glyphs, and let go of those
+    /// that left the font.
     pub(crate) fn follow_changes(&mut self) {
+        let mut others: HashMap<u64, Others> = HashMap::new();
         for change in self.session.take_font_changes() {
             if matches!(change.kind, ChangeKind::Preview | ChangeKind::Cancel) {
                 continue;
             }
             self.changes = self.changes.wrapping_add(1);
             self.window.stand.refused = None;
+            if !Arc::ptr_eq(change.before.glyphs.names(), change.after.glyphs.names()) {
+                if let Some(desk) = self.desks.get_mut(&change.document) {
+                    desk.note_there(|name| change.before.glyph(name).is_some());
+                }
+                let other = others.entry(change.document).or_insert_with(|| Others::of(&change.after));
+                other.font = Arc::clone(&change.after);
+                other.undone |= change.kind == ChangeKind::Undo;
+                other.back |= matches!(change.kind, ChangeKind::Undo | ChangeKind::Redo);
+                other.renamed.extend(change.renames.iter().map(|renamed| renamed.to.to_string()));
+            }
             if change.renames.is_empty() {
                 continue;
             }
@@ -291,6 +320,45 @@ impl App {
             for window in std::iter::once(&mut self.window).chain(&mut self.beside).filter(|window| window.font == Some(change.document)) {
                 window.stand.follow(now);
             }
+        }
+        // Only after every change: a glyph that one takes away can come back with the next.
+        for (font, other) in others {
+            self.let_go(font, &other);
+        }
+        self.look_at_open();
+    }
+
+    /// Closes the tabs of `font` whose glyphs are all gone, and lets every window of it select only glyphs the font has.
+    fn let_go(&mut self, font: u64, other: &Others) {
+        let has = |name: &str| other.font.glyph(name).is_some();
+        // A glyph that got the name of one that is gone is not that one.
+        let back = |name: &str| other.back && has(name) && !other.renamed.contains(name);
+        let closed = self.desks.get_mut(&font).map(|desk| desk.let_go(has, other.undone)).unwrap_or_default();
+        if let Some(desk) = self.desks.get_mut(&font) {
+            desk.look(has);
+        }
+        for window in std::iter::once(&mut self.window).chain(&mut self.beside).filter(|window| window.font == Some(font)) {
+            for (id, next) in &closed {
+                if window.stand.front == Front::Tab(*id) {
+                    window.stand.front = *next;
+                }
+            }
+            window.stand.picked.keep(has, back);
+        }
+        if !closed.is_empty() {
+            self.ctx.request_repaint();
+        }
+    }
+
+    /// Another letter can be open, and other glyphs selected, without a change of the font.
+    fn look_at_open(&mut self) {
+        let Some(doc) = self.session.documents().iter().find(|doc| Some(doc.id) == self.window.font) else { return };
+        let has = |name: &str| doc.font.glyph(name).is_some();
+        if let Some(desk) = self.desks.get_mut(&doc.id) {
+            desk.look(has);
+        }
+        if !self.window.stand.picked.is_checked() {
+            self.window.stand.picked.keep(has, |_| false);
         }
     }
 

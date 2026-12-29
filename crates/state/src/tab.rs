@@ -262,6 +262,10 @@ pub struct Tab {
     pub(crate) font_step: u64,
     /// A change of the lines is being made, which is one step as a whole.
     changing: bool,
+    /// The font had one of its glyphs before the change that is being followed.
+    pub(crate) there: bool,
+    /// The glyph of the open letter, where the font lacks it: nothing can be worked on there.
+    lacks: Option<String>,
 }
 
 impl Tab {
@@ -289,6 +293,8 @@ impl Tab {
             past: Past::default(),
             font_step: 0,
             changing: false,
+            there: false,
+            lacks: None,
         }
     }
 
@@ -471,6 +477,24 @@ impl Tab {
         self.lines.iter().all(|line| line.letters.is_empty())
     }
 
+    /// Whether the font has a glyph of the lines; `has` says which it has.
+    pub(crate) fn has_any(&self, has: impl Fn(&str) -> bool) -> bool {
+        self.lines.iter().flat_map(|line| &line.letters).any(|letter| has(letter))
+    }
+
+    /// Notes whether the font lacks the open letter, and leaves a component whose glyph is gone.
+    pub(crate) fn look(&mut self, has: impl Fn(&str) -> bool) {
+        let lacks = self.open.and_then(|open| self.shown_letter(open)).filter(|letter| !has(letter)).map(str::to_owned);
+        if self.lacks != lacks {
+            self.lacks = lacks;
+        }
+        if let Some(at) = self.inside().iter().position(|inside| !has(&inside.glyph)) {
+            self.go_outside(at);
+            // The shape it was may have gone with the glyph.
+            self.selection = Selection::new();
+        }
+    }
+
     pub fn letter(&self, place: Place) -> Option<&str> {
         self.lines.get(place.line)?.letters.get(place.letter).map(String::as_str)
     }
@@ -559,14 +583,15 @@ impl Tab {
         letters.filter_map(|letter| self.shown_letter(Place { line, letter }).map(str::to_owned)).collect()
     }
 
-    /// The glyph that is edited: the open letter as it is seen, or the component that is open in it.
+    /// The glyph that is edited: the open letter as it is seen, or the component that is open in it. `None` where the font
+    /// lacks the open letter ([`Desk::look`](crate::Desk::look)).
     pub fn open_letter(&self) -> Option<&str> {
         self.inside().last().map(|inside| inside.glyph.as_str()).or_else(|| self.outer_letter())
     }
 
-    /// The open letter as it is seen, also while a component is open in it.
+    /// The open letter as it is seen, also while a component is open in it. `None` as for [`Tab::open_letter`].
     pub fn outer_letter(&self) -> Option<&str> {
-        self.shown_letter(self.open?)
+        self.shown_letter(self.open?).filter(|letter| self.lacks.as_deref() != Some(*letter))
     }
 
     /// The components opened in the open letter, each in the one before.

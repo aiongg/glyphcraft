@@ -74,11 +74,11 @@ fn closed_tabs_come_back_where_they_stood() {
     let ids: Vec<TabId> = ["a", "b", "c", "d"].iter().map(|t| desk.add(letters(t)).unwrap()).collect();
     let order = |desk: &Desk| desk.tabs().iter().map(|tab| tab.id).collect::<Vec<_>>();
     assert_eq!(desk.close(ids[1]), Front::Tab(ids[2]));
-    assert_eq!(desk.reopen(), Some(ids[1]));
+    assert_eq!(desk.reopen(|_| true), Some(ids[1]));
     assert_eq!(order(&desk), ids);
     desk.close_others(ids[2]);
     assert_eq!(order(&desk), [ids[2]]);
-    while desk.reopen().is_some() {}
+    while desk.reopen(|_| true).is_some() {}
     assert_eq!(order(&desk), ids);
 }
 
@@ -116,11 +116,11 @@ fn a_desk_comes_back_as_it_was_left() {
     tab.camera = Some(Camera { x: 3.0, y: -4.0, scale: 0.5, room: [900.0, 600.0] });
     stand.front = Front::Tab(second);
 
-    let kept = KeptDesk::of(&desk, &stand);
+    let kept = KeptDesk::of(&desk, &stand, |_| true);
     let read: KeptDesk = serde_json::from_str(&serde_json::to_string(&kept).unwrap()).unwrap();
     let mut shown = Stand::default();
-    let again = read.again(&mut shown);
-    assert_eq!(KeptDesk::of(&again, &shown), kept);
+    let again = read.again(&mut shown, |_| true);
+    assert_eq!(KeptDesk::of(&again, &shown, |_| true), kept);
     let tab = again.front(shown.front).unwrap();
     assert_eq!((tab.own_name(), tab.open_letter()), (Some("Pairs"), tab.letter(Place { line: 1, letter: 2 })));
     assert!(tab.camera.is_some());
@@ -130,14 +130,14 @@ fn a_desk_comes_back_as_it_was_left() {
         let kept = format!(
             r#"{{"tabs": [{{"lines": [{{"letters": ["a"]}}], "view": "{view}", "camera": {{"x": 0, "y": 0, "scale": 2, "room": [9, 9]}}}}]}}"#
         );
-        let desk = serde_json::from_str::<KeptDesk>(&kept).unwrap().again(&mut Stand::default());
+        let desk = serde_json::from_str::<KeptDesk>(&kept).unwrap().again(&mut Stand::default(), |_| true);
         desk.tabs()[0].camera.is_some()
     };
     assert_eq!(["allLines", "line", "letter"].map(seen), [true, false, false]);
 
     let damaged = r#"{"front": 9, "tabs": [{"lines": [{"letters": ["a"], "size": -5}], "caret": [7, 7], "open": [3, 3],
         "camera": {"x": 0, "y": 0, "scale": 0, "room": [1, 1]}}, {"lines": []}]}"#;
-    let again = serde_json::from_str::<KeptDesk>(damaged).unwrap().again(&mut shown);
+    let again = serde_json::from_str::<KeptDesk>(damaged).unwrap().again(&mut shown, |_| true);
     assert_eq!(shown.front, Front::Glyphs);
     let [first, empty] = again.tabs() else { panic!("two tabs") };
     assert_eq!((first.open_letter(), first.caret(), first.camera), (Some("a"), Caret { line: 0, at: 1 }, None));
