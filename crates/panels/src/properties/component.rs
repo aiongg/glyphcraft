@@ -87,6 +87,10 @@ impl Components {
                 done.err().map(|error| glyphcraft_kit::plain(&error))
             });
         };
+        let fault = axis["fault"].as_str();
+        if let Some(fault) = fault {
+            ui.add(egui::Label::new(egui::RichText::new(fault).color(Look::of(ui).bad)).wrap());
+        }
         if axis["toggle"].as_bool() == Some(true) {
             if let Some(on) = check(ui, name, value == Some(max)) {
                 all(if on { max } else { min });
@@ -101,7 +105,7 @@ impl Components {
             let (place, response) = ui.allocate_exact_size(egui::vec2(AXIS, size::CONTROL), egui::Sense::hover());
             words(ui, place, name, Look::of(ui).text);
             response.on_hover_text(name);
-            slider_in_row(ui, name, value, low..=high.max(low + 1.0), low < high)
+            slider_in_row(ui, name, value, low..=high.max(low + 1.0), low < high && fault.is_none())
         });
         for slide in slides {
             let slide = if let Slide::To(value) = slide { Slide::To(whole(value)) } else { slide };
