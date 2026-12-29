@@ -12,7 +12,7 @@ use crate::window::Window;
 const LEAST_PAGE: f32 = 480.0;
 
 /// The columns at the edges of the window. Columns that float are not among them.
-fn columns(root: Option<&Node<PanelId>>) -> Vec<&Column<PanelId>> {
+pub(crate) fn columns(root: Option<&Node<PanelId>>) -> Vec<&Column<PanelId>> {
     let (mut nodes, mut found): (Vec<_>, Vec<_>) = (root.into_iter().collect(), Vec::new());
     while let Some(node) = nodes.pop() {
         match node {
@@ -24,7 +24,7 @@ fn columns(root: Option<&Node<PanelId>>) -> Vec<&Column<PanelId>> {
     found
 }
 
-fn panels(column: &Column<PanelId>) -> impl Iterator<Item = &PanelId> {
+pub(crate) fn panels(column: &Column<PanelId>) -> impl Iterator<Item = &PanelId> {
     column.groups.iter().flat_map(|group| &group.panels)
 }
 

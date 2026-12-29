@@ -3,7 +3,7 @@
 
 use craft::behavior::Axis;
 use craft::behavior::dock::{Column, DockEdge, Group, Layout, Node, Permissions, SplitSize, Workspace};
-use craft::ui::contract::{Bind, BodyCx, PlainData, Tracked};
+use craft::ui::contract::{Bind, BodyCx, PlainData, SizeLimits, Tracked};
 use craft::ui::docking::{DockConfig, DockEvent, DockHeights, DockPanels, FlyoutHeight, GroupAt, HidePanels, PanelSpec, PanelSpecs};
 use craft::ui::patterns::dock::DockArea;
 use craft::ui::primitives::IconSpec;
@@ -20,7 +20,7 @@ use crate::app::{App, Lit};
 use crate::saving::SAVING;
 use crate::tabs::Tabs;
 use crate::window::{Parts, Window};
-use crate::{bar, surfaces, tabs};
+use crate::{bar, narrow, surfaces, tabs};
 
 /// A panel by its number in the list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, PlainData)]
@@ -158,11 +158,18 @@ pub fn all() -> impl Iterator<Item = PanelId> {
 pub struct Specs {
     /// The panels that stand as icons now.
     icons: Vec<PanelId>,
+    /// The panels that stand in no column: pulled out, or closed.
+    apart: Vec<PanelId>,
 }
 
 impl Specs {
     fn of(workspace: &Workspace<PanelId>) -> Specs {
-        Specs { icons: all().filter(|panel| workspace.layout().opens_in_flyout(panel)).collect() }
+        let columns = narrow::columns(workspace.layout().root.as_ref());
+        let docked: Vec<PanelId> = columns.into_iter().flat_map(narrow::panels).copied().collect();
+        Specs {
+            icons: all().filter(|panel| workspace.layout().opens_in_flyout(panel)).collect(),
+            apart: all().filter(|panel| !docked.contains(panel)).collect(),
+        }
     }
 }
 
@@ -180,6 +187,8 @@ impl PanelSpecs<PanelId> for Specs {
                 let spec = spec.icon(IconSpec::svg(icons::id(icon))).float_size(vec2(size::RIGHT, height.min(PULLED_OUT)));
                 // Panels that stand open under each other share the column. With a height each they would not.
                 let beside_icon = self.icons.contains(panel) && !FITTED.contains(panel);
+                // A window of its own is as wide as a column, in the points of the text size, so that it grows with it.
+                let spec = if self.apart.contains(panel) { spec.limits(SizeLimits::at_least(vec2(size::RIGHT, 0.0))) } else { spec };
                 if beside_icon { spec.heights(DockHeights::new(*height)) } else { spec }
             }
             None => spec,
