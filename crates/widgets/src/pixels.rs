@@ -76,7 +76,7 @@ fn group<T: Copy + PartialEq>(ui: &mut Ui, choices: &[(T, &str)], now: &mut T) {
 
 impl Grid {
     /// The size, and beside it the hints, the display mode and the enlargement.
-    pub fn choose(&mut self, ui: &mut Ui) {
+    pub fn choose(&mut self, ui: &mut Ui, width: f32) {
         let field = Num::new("Pixels per Em", f64::from(self.size)).decimals(0).between(f64::from(LEAST), f64::from(MOST)).unit("px");
         if let Some(size) = field.tip("Pixels per Em").hands_back().show(ui, 72.0) {
             self.size = (size.round() as u16).clamp(LEAST, MOST);
@@ -85,7 +85,7 @@ impl Grid {
             choices.iter().find(|(choice, _)| choice == now).map_or("", |(_, name)| name)
         }
         let words = format!("{}, {}", name(&HINTS, &self.hints), name(&WAYS, &self.way));
-        menu_words(ui, "Hints and Display Mode", &words, 150.0, |ui| {
+        menu_words(ui, "Hints and Display Mode", &words, width, |ui| {
             group(ui, &HINTS, &mut self.hints);
             menu_line(ui);
             group(ui, &WAYS, &mut self.way);

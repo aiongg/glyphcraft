@@ -188,10 +188,10 @@ impl Styled {
         }
     }
 
-    /// How large the letters are: in pixels, or fitted to the room, or a number of points that is typed or picked.
-    pub fn choose_size(&mut self, ui: &mut Ui, cx: &Cx<'_>, width: f32) {
+    /// How large the letters are: in pixels, with the hints in a menu `hints` wide, or fitted to the room, or a number of points that is typed or picked.
+    pub fn choose_size(&mut self, ui: &mut Ui, cx: &Cx<'_>, width: f32, hints: f32) {
         if cx.is_on(pixels::SWITCH) {
-            self.grid.choose(ui);
+            self.grid.choose(ui, hints);
             return;
         }
         let now = self.size.map_or_else(|| FIT.to_owned(), |size| format!("{size} pt"));

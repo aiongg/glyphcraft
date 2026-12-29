@@ -300,6 +300,8 @@ impl Strip {
         let mut mesh = Mesh::with_texture(texture.id());
         let mut clicked = None;
         let click = response.interact_pointer_pos().filter(|_| response.clicked() && self.styled.shows != Shows::All && cx.tab().is_some());
+        // Lighter on black, where the blue of the nodes is hard to read.
+        let chosen = if self.styled.swapped { look.drawn.smooth.lerp_to_gamma(Color32::WHITE, 0.5) } else { look.drawn.smooth };
         let mut top = room.top() + gap::M;
         for (size, places) in &lines {
             let size = *size;
@@ -313,7 +315,7 @@ impl Strip {
                 None => numbers + gap::S - low * pixel + self.along,
             };
             let turned = |x: f32| if self.styled.turned { low + high - x } else { x };
-            let color = if size == grid.size { look.drawn.smooth } else { look.quiet };
+            let color = if size == grid.size { chosen } else { look.quiet };
             painter.text(pos2(numbers - gap::L, top + above(size)), Align2::RIGHT_BOTTOM, size.to_string(), FontId::proportional(NUMBER), color);
             for (((place, item, ..), style), (left, right, up)) in line.iter().zip(&styles).zip(places) {
                 let up = if self.styled.turned { -up } else { *up };
