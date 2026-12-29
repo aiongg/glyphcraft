@@ -4,6 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use egui::{Align2, FontId, Rect, ScrollArea, pos2, vec2};
 use glyphcraft_kit::controls::{fresh, list_row, words, words_in};
@@ -236,7 +237,14 @@ impl History {
         self.dropped = if done.len() < MOST { answer["dropped"].as_u64().unwrap_or(0) } else { 0 };
         if done.len() < MOST && self.dropped == 0 {
             let (of_font, of_letter) = away(live.len());
-            self.steps.push(Step { label: "Opened".to_owned(), of_font, of_letter, ..Step::default() });
+            // The row stands for all that the font has been until the first step of this letter.
+            let undo = &doc.history.undo;
+            let until = match done.last() {
+                None => undo.len(),
+                Some(first) => undo.iter().position(|entry| Some(entry.step) == first["step"].as_u64()).map_or(0, |at| at + 1),
+            };
+            let saved = done.is_empty() && !doc.font_modified() || undo.iter().take(until).any(|entry| Arc::ptr_eq(&entry.font, &doc.saved));
+            self.steps.push(Step { label: "Opened".to_owned(), of_font, of_letter, saved, ..Step::default() });
         }
     }
 
