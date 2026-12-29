@@ -30,8 +30,15 @@ impl Part for Alone {
         // The Glyphs view has no line: the one of the tab opened last stands in.
         if let Some(tab) = cx.tab().or_else(|| cx.desk.tabs().last()) {
             let compiled = self.features.of_tab(ui, cx);
-            let plan = self.plan.of(doc, tab, UNBROKEN, compiled.as_ref());
-            let page = Page { cx, plan: &plan, camera: tab.camera.unwrap_or(Camera { x: 0.0, y: 0.0, scale: 1.0, room: [0.0, 0.0] }), room, look };
+            let plan = self.plan.of(doc, tab, UNBROKEN, compiled.as_ref(), false);
+            let page = Page {
+                cx,
+                plan: &plan,
+                camera: tab.camera.unwrap_or(Camera { x: 0.0, y: 0.0, scale: 1.0, room: [0.0, 0.0] }),
+                room,
+                look,
+                stays: None,
+            };
             self.strip.show(ui, room, &page, tab, true);
         }
         glyphcraft_kit::theme::as_window(ui, foot, |ui| {

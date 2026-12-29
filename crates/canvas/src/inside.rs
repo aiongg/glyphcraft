@@ -29,6 +29,12 @@ pub(crate) struct Way<'a> {
     place: Affine,
 }
 
+impl Way<'_> {
+    pub fn place(&self) -> Affine {
+        self.place
+    }
+}
+
 /// What one works on: the open letter, or a component opened in it.
 pub(crate) struct Worked<'a> {
     pub row: &'a Row,
@@ -82,7 +88,10 @@ impl<'a> Page<'a> {
     pub fn worked(&self) -> Option<Worked<'a>> {
         let (doc, tab) = (self.cx.doc()?, self.cx.tab()?);
         let (row, letter) = self.plan.letter(tab.open_place()?)?;
-        let way = way(&doc.font, tab, &letter.glyph, &letter.master);
+        let mut way = way(&doc.font, tab, &letter.glyph, &letter.master);
+        if let (Some(way), Some(place)) = (way.as_mut(), self.stays) {
+            way.place = place;
+        }
         let glyph = way.as_ref().and_then(|_| tab.open_letter()).unwrap_or(&letter.glyph).to_owned();
         Some(Worked { row, letter, glyph, way })
     }
