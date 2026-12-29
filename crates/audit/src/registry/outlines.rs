@@ -127,7 +127,7 @@ pub(super) const CHECKS: &[CheckSpec] = &[
     CheckSpec {
         id: "check.outlines.alignmentMiss",
         label: "Points near metric lines",
-        description: "An on-curve point lies close to, but not on, the baseline, x-height (lowercase), cap height (uppercase), ascender or descender.",
+        description: "An on-curve point lies close to, but not on, the baseline, x-height (lowercase), cap height (uppercase), ascender or descender. Not for Han, kana, Hangul and Bopomofo.",
         family: Some(MetricsAndGrid),
         severity: Warn,
         profile: Outlines,
@@ -435,7 +435,7 @@ pub(super) const CHECKS: &[CheckSpec] = &[
     CheckSpec {
         id: "check.outlines.nearAlignmentZone",
         label: "Points near alignment zones",
-        description: "An extreme on-curve point lies just outside an alignment zone, within `margin` units of its edge.",
+        description: "An extreme on-curve point lies just outside an alignment zone, within `margin` units of its edge. Not for Han, kana, Hangul and Bopomofo.",
         family: Some(MetricsAndGrid),
         severity: Warn,
         profile: Outlines,
