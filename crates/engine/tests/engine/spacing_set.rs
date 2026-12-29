@@ -376,3 +376,23 @@ fn a_metric_whose_composites_cannot_follow_is_skipped_whole() {
     }
     assert_eq!((lrw(&s, "n").0, lrw(&s, "o").0), (50.0, 30.0));
 }
+
+/// A sum or a fraction typed into a metric field gives whole units; a font with decimals keeps them.
+#[test]
+fn a_typed_fraction_is_rounded_unless_the_font_has_decimals() {
+    let mut s = glyphcraft_engine::Session::with_document();
+    if s.font().unwrap().glyph("n").is_none() {
+        s.execute("glyph.newGlyph", &serde_json::json!({"name": "n"})).unwrap();
+    }
+    let width = |s: &mut glyphcraft_engine::Session, value: f64| {
+        s.execute("spacing.setWidth", &serde_json::json!({"glyphs": ["n"], "value": value})).unwrap();
+        s.font().unwrap().glyph("n").unwrap().layers[0].width
+    };
+    assert_eq!(width(&mut s, 1192.6), 1193.0);
+    s.edit("decimals", |font| {
+        std::sync::Arc::make_mut(&mut font.info).settings.grid_sub_division = Some(10.0);
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(width(&mut s, 1192.6), 1192.6);
+}
