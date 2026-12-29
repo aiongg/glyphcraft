@@ -459,7 +459,13 @@ impl App {
             Ask::Pick(pick, then) => self.pick_for_part(pick, then),
             Ask::PickFiles(pick, then) => self.pick_files_for_part(pick, then),
             Ask::PickFolder(title, then) => self.pick_folder_for_part(title, then),
-            Ask::Open(id) => self.window.open(id),
+            Ask::Open(id) => {
+                // A window that is open already comes forward.
+                if let Some(at) = self.window.viewports.get(id).filter(|_| self.window.open.contains(&id)) {
+                    self.ctx.send_viewport_cmd_to(*at, egui::ViewportCommand::Focus);
+                }
+                self.window.open(id);
+            }
             Ask::Close(id) => self.close_part(id),
             Ask::Say(words) => self.window.say = words,
             Ask::SayWith(words, label, then) => {
