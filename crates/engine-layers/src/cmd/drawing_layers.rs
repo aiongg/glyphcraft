@@ -92,18 +92,36 @@ pub(super) fn width_in(p: &Params, held: &Glyph, master: &str) -> Result<f64> {
     Ok(held.layer(master).ok_or_else(|| p.bad(format!("glyph `{}` has no drawing for master `{master}`", held.name)))?.width)
 }
 
+/// The names of the backgrounds of `master`, or of all masters without one.
+fn names_behind<'g>(glyph: &'g Glyph, master: Option<&'g str>) -> impl Iterator<Item = &'g str> {
+    let beside =
+        move |l: &&Layer| l.is_background_layer() && if l.is_for_all_masters() { master.is_none() } else { master == Some(l.master.as_str()) };
+    let further = glyph.layers.iter().filter(beside).filter_map(|l| l.info.name.as_deref());
+    let held = move |l: &&Layer| master == Some(l.master.as_str()) && l.info.background.as_ref().is_some_and(|b| !b.is_empty());
+    further.chain(glyph.layers.iter().filter(held).map(|l| l.own_text(BACKGROUND_NAME).unwrap_or("Background")))
+}
+
+/// What a copy of the background `name` is called where one of that name lies already: Sketch 2 and so on.
+fn copy_name(glyph: &Glyph, master: Option<&str>, name: &str) -> String {
+    let taken: std::collections::HashSet<&str> = names_behind(glyph, master).collect();
+    if !taken.contains(name) {
+        return name.to_owned();
+    }
+    let number = name.rsplit_once(' ').and_then(|(stem, digits)| Some((stem, digits.parse::<u32>().ok()?)));
+    let (stem, from) = number.unwrap_or((name, 1));
+    let next =
+        (from.saturating_add(1)..).take(taken.len().saturating_add(1)).map(|at| format!("{stem} {at}")).find(|new| !taken.contains(new.as_str()));
+    next.unwrap_or_else(|| name.to_owned())
+}
+
 /// The next name nobody gave among the backgrounds of `master`, or of all masters without one: Background, then Background 2
 /// and so on. The background a layer holds itself goes by the first.
 fn next_name(glyph: &Glyph, master: Option<&str>) -> String {
-    let beside = |l: &&Layer| l.is_background_layer() && if l.is_for_all_masters() { master.is_none() } else { master == Some(l.master.as_str()) };
-    let further = glyph.layers.iter().filter(beside).filter_map(|l| l.info.name.as_deref());
-    let held = |l: &&Layer| master == Some(l.master.as_str()) && l.info.background.as_ref().is_some_and(|b| !b.is_empty());
-    let own = glyph.layers.iter().filter(held);
     let number = |name: &str| match name.strip_prefix("Background")? {
         "" => Some(1),
         rest => rest.strip_prefix(' ')?.parse::<u32>().ok(),
     };
-    let last = further.chain(own.map(|l| l.own_text(BACKGROUND_NAME).unwrap_or("Background"))).filter_map(number).max();
+    let last = names_behind(glyph, master).filter_map(number).max();
     last.map_or_else(|| "Background".to_owned(), |last| format!("Background {}", last.saturating_add(1)))
 }
 
@@ -167,9 +185,11 @@ fn place(s: &mut Session, v: &Value) -> Result<Value> {
     } else if !source.is_background_layer() {
         return Err(p.bad(format!("layer `{from}` of glyph `{glyph}` is not a background")));
     }
+    let behind = (!for_all).then_some(master.as_str());
     let name = match source.info.name.as_deref().filter(|_| !own).or_else(|| source.own_text(BACKGROUND_NAME).filter(|_| own)) {
+        Some(name) if copies => copy_name(held, behind, name),
         Some(name) => name.to_owned(),
-        None => next_name(held, (!for_all).then_some(master.as_str())),
+        None => next_name(held, behind),
     };
     let id = if own || copies {
         has_room(&p, held)?;

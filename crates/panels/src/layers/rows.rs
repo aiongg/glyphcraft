@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use egui::{Align2, Color32, CursorIcon, FontId, Rect, Response, Sense, Stroke, StrokeKind, pos2, vec2};
-use glyphcraft_kit::controls::{Face, fresh, list_row, rename_field, words_as, words_in};
+use glyphcraft_kit::controls::{Face, font_as, fresh, list_row, rename_field, words_as, words_in};
 use glyphcraft_kit::engine::model::attach::{is_brush, is_cap, is_segment};
 use glyphcraft_kit::engine::model::{Hint, Layer, Shape};
 use glyphcraft_kit::scrub::row_drag_given_up;
@@ -485,7 +485,13 @@ impl Row<'_, '_> {
     fn name(&self, panel: &mut Layers, ui: &mut Ui, room: Rect, ink: Color32) {
         let renamed = |editor: &Editor| matches!(editor, Editor::Name { key, .. } if *key == self.line.key);
         if !panel.editor.as_ref().is_some_and(renamed) {
-            return words_as(ui, room, &self.line.text, self.line.face, ink);
+            words_as(ui, room, &self.line.text, self.line.face, ink);
+            let font = font_as(ui, self.line.face, size::WORDS);
+            // A name that is cut shows whole under the pointer.
+            if ui.painter().layout_no_wrap(self.line.text.clone(), font, ink).size().x > room.width() {
+                ui.interact(room, ui.scope_id().with((&self.line.key, "name")), Sense::hover()).on_hover_text(&self.line.text);
+            }
+            return;
         }
         if let Some(Editor::Name { name, .. }) = &mut panel.editor
             && let Some(keep) = rename_field(ui, room, name)
