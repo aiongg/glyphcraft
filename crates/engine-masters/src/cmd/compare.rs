@@ -154,7 +154,7 @@ fn giving(s: &Session, p: &Params, key: &str) -> Result<Giving> {
         return Err(p.bad(format!("give `file` or `{key}.document`, not both")));
     }
     let path = Path::new(file);
-    let font = crate::project::read_font(path)?.0;
+    let font = crate::project::read_font_as_opened(s, path)?;
     let master = master_of(p, key, &font, field(obj, "master"))?;
     let folder = (!glyphcraft_model::is_ufo_family(font.source.format)).then(|| std::path::absolute(path).ok()?.parent().map(Path::to_path_buf));
     Ok(Giving { font: Arc::new(font), master, folder: folder.flatten() })
