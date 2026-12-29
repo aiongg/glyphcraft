@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use glyphcraft_geom::{Line, NodePoint, NodeType, ParamCurve as _, PathEl, PathSeg, Piece, Point, Rect, Segment, Vec2, segments};
+use glyphcraft_geom::{Affine, Line, NodePoint, NodeType, ParamCurve as _, PathEl, PathSeg, Piece, Point, Rect, Segment, Vec2, segments};
 use glyphcraft_hinting::{Renumbered, changed_from};
 use glyphcraft_model::plist::{Array, Dict, Number, Str, Value as PValue};
 use glyphcraft_model::{Font, Glyph, Kept, Layer, LayerSide, MAX_COORDINATE, NodeKind, Shape};
@@ -104,9 +104,15 @@ impl Outline {
         self.edges.is_empty()
     }
 
-    /// The box around the drawing.
-    pub fn bounds(&self) -> Option<Rect> {
-        self.edges.iter().flat_map(|e| e.seg.pieces.iter().filter_map(Piece::bounds)).reduce(|a, b| a.union(b))
+    /// The box around the drawing set upright, when it leans `lean` sideways for one unit up.
+    pub fn upright_bounds(&self, lean: f64) -> Option<Rect> {
+        let upright = Affine::new([1.0, 0.0, -lean, 1.0, 0.0, 0.0]);
+        let set = |piece: &Piece| match *piece {
+            Piece::Line(l) => Piece::Line(upright * l),
+            Piece::Quad(q) => Piece::Quad(upright * q),
+            Piece::Cubic(c) => Piece::Cubic(upright * c),
+        };
+        self.edges.iter().flat_map(|e| e.seg.pieces.iter().filter_map(|p| set(p).bounds())).reduce(|a, b| a.union(b))
     }
 
     /// The stretches of the endless line through `origin` along the unit vector `dir` that are inside the drawing, overlaps
