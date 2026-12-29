@@ -78,12 +78,13 @@ impl FindHere {
                 for (at, choice) in fit.iter().enumerate() {
                     // At most two lines on what it does, under the name.
                     let mut job = LayoutJob::simple_singleline(sentence(&choice.what), FontId::proportional(size::SMALL), look.quiet);
-                    job.wrap =
-                        TextWrapping { max_width: (ui.available_width() - PICTURE - 2.0 * gap::S).max(1.0), max_rows: 2, ..Default::default() };
+                    job.wrap = TextWrapping { max_width: (ui.available_width() - 2.0 * gap::S).max(1.0), max_rows: 2, ..Default::default() };
                     let about = (!choice.what.is_empty()).then(|| ui.fonts_mut(|fonts| fonts.layout_job(job)));
                     let height = about.as_ref().map_or(ROW, |about| ROW.max(size::CONTROL + about.size().y + gap::XS));
                     let (rect, response) = list_row(ui, &choice.key, at == *chosen, height);
+                    // The sample stands beside the name, clear of the sentence below.
                     let name = rect.with_max_x(rect.right() - PICTURE);
+                    let beside = if about.is_some() { rect.with_max_y(rect.top() + size::CONTROL) } else { rect };
                     match about {
                         Some(about) => {
                             words(ui, name.with_max_y(rect.top() + size::CONTROL), &choice.name, look.text);
@@ -92,7 +93,7 @@ impl FindHere {
                         None => words(ui, name, &choice.name, look.text),
                     }
                     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &choice.name));
-                    picture(ui, &choice.key, rect.with_min_x(rect.right() - PICTURE));
+                    picture(ui, &choice.key, beside.with_min_x(rect.right() - PICTURE));
                     if response.clicked() {
                         taken = Some(choice.key.clone());
                     }
