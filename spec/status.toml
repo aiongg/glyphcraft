@@ -107,7 +107,7 @@
 "4.2.3" = { engine = "complete", window = "none", old_window = "mostly" }
 "4.3.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "4.3.2" = { engine = "complete", window = "complete", old_window = "mostly" }
-"5.1.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "A letter whose base is not drawn yet (alphatonos) shows only the accent in its cell, no pale shape for the missing part" }
+"5.1.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "5.1.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "5.1.3" = { engine = "complete", window = "complete", old_window = "mostly" }
 "5.1.4" = { engine = "complete", window = "complete", old_window = "mostly" }
@@ -157,7 +157,7 @@
 "7.1.6" = { engine = "partial", window = "none", old_window = "partial", missing = "No Alternates in Turn; rules must be written by hand" }
 "7.1.7" = { engine = "complete", window = "complete", old_window = "mostly" }
 "7.1.8" = { engine = "complete", window = "complete", old_window = "partial" }
-"7.2.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "No warning triangle beside Update after reopening a font saved with a new .ss07 glyph, although Update then adds ss07; before saving the triangle was there" }
+"7.2.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "7.2.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "7.2.3" = { engine = "complete", window = "complete", old_window = "mostly" }
 "7.2.4" = { engine = "complete", window = "complete", old_window = "mostly" }
@@ -228,14 +228,14 @@
 "11.6" = { engine = "complete", window = "complete", old_window = "partial" }
 "11.7" = { engine = "complete", window = "complete", old_window = "mostly" }
 "11.8" = { engine = "partial", window = "none", old_window = "none", missing = "Larger: The direction menu at the foot has only Automatic, Left to Right and Right to Left; no Top to Bottom, so no vertical text at all" }
-"11.9" = { engine = "n/a", window = "partial", old_window = "none", missing = "Larger: A tab renamed by double-click and saved is gone when the saved font is opened again; tabs and texts are not kept with the font" }
+"11.9" = { engine = "n/a", window = "complete", old_window = "none" }
 "12.1.1" = { engine = "n/a", window = "complete", old_window = "mostly" }
 "12.1.2" = { engine = "n/a", window = "complete", old_window = "mostly" }
 "12.1.3" = { engine = "n/a", window = "complete", old_window = "complete" }
 "12.1.4" = { engine = "n/a", window = "complete", old_window = "partial" }
 "12.1.5" = { engine = "n/a", window = "complete", old_window = "mostly" }
 "12.1.6" = { engine = "n/a", window = "complete", old_window = "partial" }
-"12.1.7" = { engine = "mostly", window = "complete", old_window = "partial" }
+"12.1.7" = { engine = "complete", window = "complete", old_window = "partial" }
 "12.1.8" = { engine = "n/a", window = "none", old_window = "none", missing = "Tools can't be moved, added or removed" }
 "12.2.1" = { engine = "complete", window = "complete", old_window = "partial" }
 "12.2.2" = { engine = "complete", window = "complete", old_window = "mostly" }
@@ -303,7 +303,7 @@
 "17.2.2" = { engine = "complete", window = "n/a", old_window = "n/a" }
 "17.2.3" = { engine = "complete", window = "complete", old_window = "mostly" }
 "18.1" = { window = "mostly", missing = "Larger: No columns, as there is no vertical text yet" }
-"18.2" = { window = "partial", missing = "Headings, the named filters and search by Japanese reading (ichi) work; only the place is lost while zooming" }
+"18.2" = { window = "complete" }
 "19.1.1" = { window = "mostly", missing = "Never tried on Windows" }
 "19.1.2" = { window = "complete" }
 "19.1.4" = { window = "complete" }
@@ -378,7 +378,7 @@
 "22.2.1" = { window = "complete" }
 "22.2.2" = { window = "complete" }
 "22.2.3" = { window = "complete" }
-"22.2.4" = { window = "mostly", missing = "In Compare, a double click on a glyph of the other open font (left side) does not open that glyph in its window, which keeps what it showed; tried on two open fonts" }
+"22.2.4" = { window = "complete" }
 "22.2.6" = { window = "mostly", missing = "The SVG of the current line has no nodes and no guides" }
 "22.2.7" = { window = "complete" }
 "22.2.8" = { window = "mostly", missing = "Tried only on Linux and once on a Mac; a tab pulled out of the row only on Linux, and on Wayland it cannot be dragged back" }
@@ -456,7 +456,7 @@
 "23.7.8" = { window = "complete" }
 "23.8.1" = { window = "mostly", missing = "Missing node in a master and missing form not tried" }
 "23.8.2" = { window = "complete" }
-"23.8.3" = { window = "mostly", missing = "Removing the only axis in Font Info gives no message about what it left out; a component inside itself and deleting a color in use do say why they are refused (both seen)" }
+"23.8.3" = { window = "complete" }
 "23.8.4" = { window = "complete" }
 "24.1" = { window = "complete" }
 "24.2" = { window = "complete" }
