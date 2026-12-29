@@ -27,7 +27,7 @@ const BUILT_IN_UNITS: f64 = 1000.0;
 const CJK_LAYER_WIDTH: f64 = 1000.0;
 
 /// The scripts whose glyphs get [`CJK_LAYER_WIDTH`].
-pub const CJK_SCRIPTS: [&str; 4] = ["han", "hangul", "kana", "bopomofo"];
+pub use glyphcraft_model::shown_metrics::CJK_SCRIPTS;
 
 /// Most suffixes of a name that are left out in turn to find the character it stands for.
 const MAX_SUFFIXES: usize = 8;

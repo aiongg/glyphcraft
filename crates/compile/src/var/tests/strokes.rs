@@ -336,7 +336,7 @@ fn a_scaled_component_takes_its_share_of_the_scale_for_its_outlines() {
     };
     let two = |width| vec![stem(0.0, width), stem(500.0 - width, width)];
     let font = |share: Option<f64>| {
-        let mut f = with_s(two(100.0), two(160.0));
+        let mut f = with_s(two(60.0), two(90.0));
         let mut c = Component::new("s", 0.0, 0.0);
         c.transform = Transform::Decomposed { pos: (0.0, 0.0), scale: (0.6, 0.6), angle: 0.0, slant: (0.0, 0.0) };
         if let Some(share) = share {
@@ -348,7 +348,7 @@ fn a_scaled_component_takes_its_share_of_the_scale_for_its_outlines() {
     };
     for (share, part) in [(Some(0.0), 1.0), (Some(100.0), 0.6), (None, 0.6)] {
         let (f, c) = font(share);
-        for (master, wght, width) in [("thin", 100.0, 100.0), ("black", 900.0, 160.0)] {
+        for (master, wght, width) in [("thin", 100.0, 60.0), ("black", 900.0, 90.0)] {
             let drawn = f.component_outline(&c, master).unwrap();
             assert_eq!(drawn.elements().len(), f.outline("s", master).unwrap().elements().len(), "{share:?}");
             let stem = drawn.elements().iter().take_while(|e| !matches!(e, glyphcraft_geom::PathEl::ClosePath));
