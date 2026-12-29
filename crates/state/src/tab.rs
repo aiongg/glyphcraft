@@ -132,8 +132,9 @@ pub struct Features {
     pub language: Option<(String, String)>,
 }
 
-/// The features apps switch on by themselves. `ccmp` isn't among them: it can take a letter apart that is to be edited.
-const USUAL: [&str; 10] = ["rlig", "calt", "clig", "liga", "isol", "init", "medi", "med2", "fina", "fin2"];
+/// The features apps switch on by themselves. `ccmp` isn't among them: it can take a letter apart that is to be edited. Where a
+/// script needs it to be read, as where only the letters without their dots join, the shaper uses it without being asked.
+const USUAL: [&str; 12] = ["rlig", "rclt", "calt", "clig", "liga", "isol", "init", "medi", "med2", "fina", "fin2", "fin3"];
 
 impl Default for Features {
     fn default() -> Features {

@@ -60,8 +60,8 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
             if at.x > page.room.right() + (bottom - top) || at.x + advance < page.room.left() - (bottom - top) {
                 continue;
             }
-            for (glyph, x) in &letter.more {
-                page.cx.letters.paint(painter, doc, glyph, &letter.master, page.screen(*x, letter.baseline), scale, ink);
+            for more in &letter.more {
+                page.cx.letters.paint(painter, doc, &more.glyph, &letter.master, page.screen(more.x, more.baseline), scale, ink);
             }
             if Some(letter.at) == open {
                 continue;

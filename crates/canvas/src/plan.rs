@@ -35,8 +35,8 @@ pub struct Letter {
     pub advance: f64,
     /// What kerning put between the letter before and this one.
     pub kern: f64,
-    /// The further glyphs the features made of this letter, each with its origin.
-    pub more: Vec<(String, f64)>,
+    /// The further glyphs the features made of this letter.
+    pub more: Vec<More>,
     /// Where one reads into it and out of it: its left and its right edge, in a line from right to left the other way round.
     /// The parts of a ligature share its width.
     pub edges: [f64; 2],
@@ -44,17 +44,31 @@ pub struct Letter {
     pub part_of: Option<usize>,
 }
 
+/// A further glyph of a letter, with its origin.
+#[derive(Clone, Debug, PartialEq)]
+pub struct More {
+    pub glyph: String,
+    pub x: f64,
+    pub baseline: f64,
+    /// An accent, which takes no room.
+    pub mark: bool,
+}
+
+/// The left edge of a letter at `x`, also when further glyphs stand left of its own.
+fn left_of(x: f64, more: &[More]) -> f64 {
+    more.iter().filter(|more| !more.mark).map(|more| more.x).fold(x, f64::min)
+}
+
 impl Letter {
-    /// Its left edge, also when further glyphs stand left of its own.
     pub fn left(&self) -> f64 {
-        self.more.iter().map(|(_, x)| *x).fold(self.x, f64::min)
+        left_of(self.x, &self.more)
     }
 
     pub(crate) fn shift(&mut self, by: f64) {
         self.x += by;
         self.edges = self.edges.map(|edge| edge + by);
-        for (_, x) in &mut self.more {
-            *x += by;
+        for more in &mut self.more {
+            more.x += by;
         }
     }
 
@@ -202,13 +216,13 @@ struct Of {
     kerned: bool,
     direction: Way,
     features: Features,
-    shaper: Option<Arc<PreviewShaper>>,
+    compiled: Option<Rc<Compiled>>,
 }
 
 impl Of {
-    fn shaper_is(&self, other: Option<&Arc<PreviewShaper>>) -> bool {
-        match (&self.shaper, other) {
-            (Some(own), Some(other)) => Arc::ptr_eq(own, other),
+    fn compiled_is(&self, other: Option<&Rc<Compiled>>) -> bool {
+        match (&self.compiled, other) {
+            (Some(own), Some(other)) => Rc::ptr_eq(own, other),
             (own, other) => own.is_none() && other.is_none(),
         }
     }
@@ -225,13 +239,12 @@ pub struct Kept {
 impl Kept {
     /// `compiled` is the last compile of the features; without one the letters stand as they were typed.
     pub(crate) fn of(&mut self, doc: &DocState, tab: &Tab, width: f64, compiled: Option<&Rc<Compiled>>) -> Arc<Plan> {
-        let shaper = compiled.and_then(|compiled| compiled.shaper.as_ref());
         let font = (doc.id, doc.revision);
         let kerned = tab.mode != Mode::Spacing;
         let same = |of: &Of| {
             (of.font, of.tab, of.width, of.kerned) == (font, tab.id, width.to_bits(), kerned)
                 && of.direction == tab.direction
-                && of.shaper_is(shaper)
+                && of.compiled_is(compiled)
                 && of.features == tab.features
                 && of.lines == tab.lines()
         };
@@ -244,12 +257,7 @@ impl Kept {
         let index = self.kerning.as_ref();
         let active: Vec<Tag> = tab.features.on.iter().filter_map(|on| tag(on)).collect();
         let localized = tab.features.language.as_ref().and_then(|(script, language)| Some((tag(script)?, tag(language)?)));
-        let set = Set {
-            direction: tab.direction,
-            index: index.filter(|_| kerned),
-            marks: compiled.map(|compiled| &compiled.marks),
-            shaping: shaper.map(|shaper| Shaping { shaper: shaper.as_ref(), active: &active, localized }),
-        };
+        let set = Set { direction: tab.direction, index: index.filter(|_| kerned), compiled: compiled.map(Rc::as_ref), active: &active, localized };
         self.plan = Arc::new(made(doc, tab.lines(), width, &set));
         self.of = Some(Of {
             font,
@@ -259,7 +267,7 @@ impl Kept {
             kerned,
             direction: tab.direction,
             features: tab.features.clone(),
-            shaper: shaper.cloned(),
+            compiled: compiled.cloned(),
         });
         Arc::clone(&self.plan)
     }
@@ -269,9 +277,21 @@ impl Kept {
 struct Set<'a> {
     direction: Way,
     index: Option<&'a KernIndex>,
-    shaping: Option<Shaping<'a>>,
+    compiled: Option<&'a Compiled>,
+    active: &'a [Tag],
+    localized: Option<(Tag, Tag)>,
+}
+
+impl<'a> Set<'a> {
     /// The names of the accents, which stand on the letter before them.
-    marks: Option<&'a HashSet<String>>,
+    fn marks(&self) -> Option<&'a HashSet<String>> {
+        self.compiled.map(|compiled| &compiled.marks)
+    }
+
+    fn shaping(&self, master: &str) -> Option<Shaping<'a>> {
+        let shaper: &'a PreviewShaper = self.compiled?.shaper_for(master)?;
+        Some(Shaping { shaper, active: self.active, localized: self.localized })
+    }
 }
 
 /// A letter of a line. One the font lacks takes its character, and with it its direction, from the glyph data.
@@ -314,9 +334,9 @@ fn made(doc: &DocState, lines: &[Line], width: f64, set: &Set<'_>) -> Plan {
         let start = MARGIN + if right_to_left { longest.max(width - 2.0 * MARGIN) } else { 0.0 };
         for own in &laid.lines {
             let baseline = top + laid.ascender * scale;
-            let mut letters = lettered(doc, (line, master), &laid, own, (at, start, scale, baseline));
-            if let Some(marks) = set.marks {
-                accents::place(&doc.font, marks, scale, &mut letters);
+            let mut letters = lettered(doc, (line, master), (&laid, own), set.marks(), (at, start, scale, baseline));
+            if let Some(marks) = set.marks() {
+                accents::place(&doc.font, marks, &line.letters, scale, &mut letters);
             }
             rows.push(Row {
                 line: at,
@@ -341,8 +361,8 @@ fn made(doc: &DocState, lines: &[Line], width: f64, set: &Set<'_>) -> Plan {
 fn lettered(
     doc: &DocState,
     (line, master): (&Line, &str),
-    laid: &Layout,
-    own: &Laid,
+    (laid, own): (&Layout, &Laid),
+    marks: Option<&HashSet<String>>,
     (at, start, scale, baseline): (usize, f64, f64, f64),
 ) -> Vec<Letter> {
     let mut letters: Vec<Letter> = Vec::new();
@@ -355,15 +375,22 @@ fn lettered(
         // A letter the font has and that isn't drawn went into the ligature before it.
         let part = placed.glyph.is_none() && !letters.is_empty() && doc.font.glyph(typed).is_some();
         let advance = (placed.advance - placed.spacing) * scale;
-        let more: Vec<(String, f64)> = placed.extra.iter().map(|(name, x, _)| (name.to_string(), start + x * scale)).collect();
-        let left = more.iter().map(|(_, x)| *x).fold(x, f64::min);
+        let height = |y: f64| baseline - (y - own.baseline) * scale;
+        let more = placed.extra.iter().map(|(name, x, y)| More {
+            glyph: name.to_string(),
+            x: start + x * scale,
+            baseline: height(*y),
+            mark: marks.is_some_and(|marks| marks.contains(&**name)),
+        });
+        let more: Vec<More> = more.collect();
+        let left = left_of(x, &more);
         let edges = if laid.run_direction(item) == Direction::Rtl { [left + advance, left] } else { [left, left + advance] };
         letters.push(Letter {
             at: Place { line: at, letter: item },
             glyph: placed.glyph.as_ref().map_or_else(|| typed.clone(), |glyph| glyph.to_string()),
             master: line.own.get(&item).filter(|id| doc.font.master(id).is_ok()).map_or(master, String::as_str).to_owned(),
             x,
-            baseline: baseline - (placed.y - own.baseline) * scale,
+            baseline: height(placed.y),
             advance,
             kern: if placed.cursive { 0.0 } else { placed.kern * scale },
             more,
@@ -402,7 +429,7 @@ fn laid_out(doc: &DocState, line: &Line, master: &str, room: f64, set: &Set<'_>,
         direction: if right_to_left { Direction::Rtl } else { Direction::Ltr },
         bidi: set.direction == Way::Automatic,
         cursive: true,
-        shaping: set.shaping,
+        shaping: set.shaping(master),
         kerning,
         line_width: room,
         single_line: false,

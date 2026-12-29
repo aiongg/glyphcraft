@@ -1,7 +1,7 @@
 //! The scripts whose letters join, for the positional features and the ligatures of their
 //! forms.
 //!
-//! Rows: `autoFeature.languageSystems`, `init`, `medi`, `med2`, `fina`, `fin2`, `fin3`.
+//! Rows: `autoFeature.languageSystems`, `isol`, `init`, `medi`, `med2`, `fina`, `fin2`, `fin3`.
 //!
 //! These are the scripts a shaper gives an initial, medial or final form by the neighbours of
 //! each letter (HarfBuzz's list of scripts with joining data). For all but Arabic it does so only
@@ -17,7 +17,7 @@ use super::{AutoContext, AutoGlyph};
 use crate::properties::{ScriptCode, sc};
 
 /// The name suffixes of the positional forms Update writes a feature for.
-pub const POSITIONAL_SUFFIXES: [&str; 6] = ["init", "medi", "med2", "fina", "fin2", "fin3"];
+pub const POSITIONAL_SUFFIXES: [&str; 7] = ["isol", "init", "medi", "med2", "fina", "fin2", "fin3"];
 
 /// The Syriac alaph, whose form depends on the letter before it.
 const ALAPH: u32 = 0x0710;

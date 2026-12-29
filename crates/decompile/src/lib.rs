@@ -177,6 +177,7 @@ pub fn decompile(bytes: &[u8], face: Option<u32>) -> Result<Decompiled, Decompil
     fea::import(&font, &mut d, &mut alternates, &mut layer_glyphs);
     feature_variations::apply(alternates, &mut d);
     color::remove_layer_glyphs(&mut d.font, &layer_glyphs);
+    anchors::keep_mark_widths(&mut d.font);
     Ok(d)
 }
 

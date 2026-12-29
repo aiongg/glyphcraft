@@ -1,4 +1,5 @@
-//! Accents typed after a letter stand on it, anchor on anchor, as in the finished font.
+//! Accents stand on the letter before them, anchor on anchor, as in the finished font: those that were typed, and those the
+//! features took off a letter. One without a fitting anchor stays where the compiled features put it.
 
 use std::collections::HashSet;
 
@@ -10,47 +11,100 @@ use crate::plan::Letter;
 /// The most accents that are placed on one letter.
 const MOST: usize = 32;
 
-/// Puts the accents of a row on the letters before them. They take no room of their own. `marks` names the accents.
-pub(crate) fn place(font: &Font, marks: &HashSet<String>, scale: f64, letters: &mut [Letter]) {
-    if !letters.iter().any(|letter| marks.contains(&letter.glyph)) {
+/// A glyph of a row: its letter, and which of the further glyphs of that letter it is; `None` for the letter's own.
+type Spot = (usize, Option<usize>);
+
+/// Something an accent can stand on: where it is, which part of a ligature it is, and its anchors.
+type Under = (Spot, usize, Vec<EffectiveAnchor>);
+
+fn spot(letters: &[Letter], (at, more): Spot) -> Option<(f64, f64)> {
+    let letter = letters.get(at)?;
+    match more {
+        None => Some((letter.x, letter.baseline)),
+        Some(more) => letter.more.get(more).map(|more| (more.x, more.baseline)),
+    }
+}
+
+/// Puts the accents of a row on the letters before them. They take no room of their own. `marks` names the accents, `typed`
+/// the letters of the line as they were typed.
+pub(crate) fn place(font: &Font, marks: &HashSet<String>, typed: &[String], scale: f64, letters: &mut [Letter]) {
+    if !letters.iter().any(|letter| marks.contains(&letter.glyph) || letter.more.iter().any(|more| more.mark)) {
         return;
     }
-    let anchors = |letter: &Letter| effective_anchors(font, &letter.glyph, &letter.master).unwrap_or_default();
-    // What an accent can stand on: its place among `letters`, which part of a ligature it is, and its anchors.
-    let mut under: Vec<(usize, usize, Vec<EffectiveAnchor>)> = Vec::new();
+    let anchors = |glyph: &str, master: &str| effective_anchors(font, glyph, master).unwrap_or_default();
+    let mut under: Vec<Under> = Vec::new();
     for at in 0..letters.len() {
         let Some(letter) = letters.get(at).cloned() else { return };
-        let own = anchors(&letter);
+        let own = anchors(&letter.glyph, &letter.master);
         if !marks.contains(&letter.glyph) || letter.part_of.is_some() {
             let drawn = letter.part_of.and_then(|first| letters.iter().position(|other| other.at.letter == first)).unwrap_or(at);
-            let own = if drawn == at { own } else { letters.get(drawn).map(&anchors).unwrap_or_default() };
-            under = vec![(drawn, at.saturating_sub(drawn), own)];
-            continue;
+            let own = match letters.get(drawn).filter(|_| drawn != at) {
+                Some(drawn) => anchors(&drawn.glyph, &drawn.master),
+                None => own,
+            };
+            under = vec![((drawn, None), at.saturating_sub(drawn), own)];
+        } else {
+            // A letter that went into a ligature all but its accent: the accent is on that part of it.
+            if let Some((_, part, _)) = under.first_mut()
+                && typed.get(letter.at.letter).is_some_and(|typed| !marks.contains(typed))
+            {
+                *part = part.saturating_add(1);
+            }
+            let edge = at.checked_sub(1).and_then(|before| letters.get(before)).map(|before| before.edges[1]);
+            match found(&under, &own, scale, letters) {
+                Some((x, baseline)) => {
+                    // What follows moves up to the letter.
+                    let (left, right_to_left) = (letter.x, letter.right_to_left());
+                    for other in letters.iter_mut().filter(|other| if right_to_left { other.x < left } else { other.x > left }) {
+                        other.shift(if right_to_left { letter.advance } else { -letter.advance });
+                    }
+                    if let Some(mark) = letters.get_mut(at) {
+                        let edge = edge.unwrap_or(left);
+                        (mark.x, mark.baseline, mark.advance, mark.kern, mark.edges) = (x, baseline, 0.0, 0.0, [edge, edge]);
+                    }
+                }
+                // The features placed it.
+                None if letter.advance == 0.0 => {
+                    if let (Some(mark), Some(edge)) = (letters.get_mut(at), edge) {
+                        mark.edges = [edge, edge];
+                    }
+                }
+                None => {}
+            }
+            if under.len() < MOST {
+                under.push(((at, None), 0, own));
+            }
         }
-        // The accent before it is nearer than the letter.
-        let found = under.iter().rev().find_map(|(on, part, theirs)| {
-            own.iter().find_map(|mark| {
-                let name = mark.name.strip_prefix('_')?;
-                let numbered = format!("{name}_{}", part.saturating_add(1));
-                let on_it = theirs.iter().find(|anchor| anchor.name == numbered).or_else(|| theirs.iter().find(|anchor| anchor.name == name))?;
-                Some((*on, (on_it.x - mark.x) * scale, (on_it.y - mark.y) * scale))
-            })
-        });
-        let Some((on, x, y)) = found else { continue };
-        let Some((base_x, base_line)) = letters.get(on).map(|base| (base.x, base.baseline)) else { continue };
-        // What follows moves up to the letter.
-        let (left, right_to_left) = (letter.x, letter.right_to_left());
-        for other in letters.iter_mut().filter(|other| if right_to_left { other.x < left } else { other.x > left }) {
-            other.shift(if right_to_left { letter.advance } else { -letter.advance });
-        }
-        let edge = at.checked_sub(1).and_then(|before| letters.get(before)).map_or(left, |before| before.edges[1]);
-        if let Some(mark) = letters.get_mut(at) {
-            (mark.x, mark.baseline, mark.advance, mark.kern, mark.edges) = (base_x + x, base_line - y, 0.0, 0.0, [edge, edge]);
-        }
-        if under.len() < MOST {
-            under.push((at, 0, own));
+        for (index, more) in letter.more.iter().enumerate() {
+            let own = anchors(&more.glyph, &letter.master);
+            if !more.mark {
+                under = vec![((at, Some(index)), 0, own)];
+                continue;
+            }
+            if let Some((x, baseline)) = found(&under, &own, scale, letters)
+                && let Some(more) = letters.get_mut(at).and_then(|letter| letter.more.get_mut(index))
+            {
+                (more.x, more.baseline) = (x, baseline);
+            }
+            if under.len() < MOST {
+                under.push(((at, Some(index)), 0, own));
+            }
         }
     }
+}
+
+/// Where an accent with the anchors `own` stands: on the accent before it rather than on the letter.
+fn found(under: &[Under], own: &[EffectiveAnchor], scale: f64, letters: &[Letter]) -> Option<(f64, f64)> {
+    let (on, x, y) = under.iter().rev().find_map(|(on, part, theirs)| {
+        own.iter().find_map(|mark| {
+            let name = mark.name.strip_prefix('_')?;
+            let numbered = format!("{name}_{}", part.saturating_add(1));
+            let on_it = theirs.iter().find(|anchor| anchor.name == numbered).or_else(|| theirs.iter().find(|anchor| anchor.name == name))?;
+            Some((*on, (on_it.x - mark.x) * scale, (on_it.y - mark.y) * scale))
+        })
+    })?;
+    let (base_x, baseline) = spot(letters, on)?;
+    Some((base_x + x, baseline - y))
 }
 
 /// Why an accent typed after the letters `before` can't stand on them: a sentence that names the letter and the anchor it

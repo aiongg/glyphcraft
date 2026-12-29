@@ -9,12 +9,15 @@ use std::sync::Arc;
 use egui::{Align, Align2, FontId, Layout, Rect, Role, ScrollArea, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use glyphcraft_engine_core::sample_strings::as_text;
 use glyphcraft_kit::controls::{Typed, field_in_place, icon_button, words, words_in};
+use glyphcraft_kit::engine::preview_shapers::{PreviewPlace, full_shaper};
 use glyphcraft_kit::letters::{BezPath, fill};
 use glyphcraft_kit::menu::{context_menu, menu_row};
+use glyphcraft_kit::state::Features;
 use glyphcraft_kit::{Cx, Look, Value, gap, json, plain, size};
 use glyphcraft_textlayout::layout::{Options, layout};
-use glyphcraft_textlayout::{Charmap, LENGTH_RANGE, MAX_ITEMS, Text, parse_with};
-use glyphcraft_widgets::{Asked, asked};
+use glyphcraft_textlayout::preview::base_is_rtl;
+use glyphcraft_textlayout::{Charmap, Direction, LENGTH_RANGE, MAX_ITEMS, PreviewShaper, Shaping, Text, parse_with, tag};
+use glyphcraft_widgets::{Asked, Beside, asked};
 
 /// The column of the lists, one of its rows, and the foot with + and −.
 const LISTS: f32 = 188.0;
@@ -28,6 +31,8 @@ const LETTERS: f32 = 26.0;
 const DRAWN: usize = 120;
 /// The words of a language that have to be in the font's letters for its list to be offered.
 const PROBED: usize = 60;
+/// The most rows that are kept as they were set.
+const KEPT: usize = 400;
 
 /// Which list is shown.
 #[derive(Clone, Default, PartialEq)]
@@ -38,6 +43,16 @@ enum Of {
     Group(usize),
     /// The words of a language, or a list of words of one's own, by its id.
     Words(String),
+}
+
+/// A row in the letters of the font: its em, and each outline with its place in font units.
+type Letters = (u16, Vec<(Arc<BezPath>, [f64; 2])>);
+
+/// The rows that were set, and the font, its revision and the master they were set in.
+#[derive(Default)]
+struct Rows {
+    of: Option<(u64, u64, String, bool)>,
+    rows: HashMap<String, Option<Rc<Letters>>>,
 }
 
 #[derive(Default)]
@@ -68,6 +83,9 @@ pub struct SampleTexts {
     /// The list whose name is typed, and the name.
     naming: Option<(usize, String)>,
     known: Option<Known>,
+    /// What the rows are shaped with; `None` for a font whose features can't be compiled.
+    shaper: Beside<Option<Arc<PreviewShaper>>>,
+    rows: Rows,
     told: Rc<RefCell<Told>>,
 }
 
@@ -351,13 +369,13 @@ impl SampleTexts {
     }
 
     /// The text in the letters of the font; where the font lacks one of them, in the app's own.
-    fn letters(&self, ui: &Ui, cx: &Cx<'_>, row: Rect, written: &str) {
+    fn letters(&mut self, ui: &Ui, cx: &Cx<'_>, row: Rect, written: &str) {
         let painter = ui.painter().with_clip_rect(row.intersect(ui.clip_rect()));
         let ink = Look::of(ui).text;
-        if let Some((em, letters)) = self.set(cx, written) {
-            let scale = LETTERS / f32::from(em.max(1));
-            for (path, x) in letters {
-                fill(&painter, &path, pos2(row.left() + x as f32 * scale, row.top() + ROW * 0.72), scale, ink);
+        if let Some(set) = self.kept(ui, cx, written) {
+            let scale = LETTERS / f32::from(set.0.max(1));
+            for (path, [x, y]) in &set.1 {
+                fill(&painter, path, pos2(row.left() + *x as f32 * scale, row.top() + ROW * 0.72 - *y as f32 * scale), scale, ink);
             }
             return;
         }
@@ -365,8 +383,26 @@ impl SampleTexts {
         painter.text(row.left_center(), Align2::LEFT_CENTER, shown, FontId::proportional(20.0), ink);
     }
 
-    /// The outlines of a text in the master in view and where each begins, with the kerning.
-    fn set(&self, cx: &Cx<'_>, written: &str) -> Option<(u16, Vec<(Arc<BezPath>, f64)>)> {
+    /// The row as it was set, or set now.
+    fn kept(&mut self, ui: &Ui, cx: &Cx<'_>, written: &str) -> Option<Rc<Letters>> {
+        let (doc, master) = (cx.doc()?, cx.master()?.to_owned());
+        let place = PreviewPlace::Master(master.clone());
+        let shaper = self.shaper.get(ui, cx, &master, move |session| full_shaper(session, &place).map(Result::ok).map_err(|e| plain(&e)));
+        let shaper = shaper.as_deref().and_then(|shaper| shaper.as_ref().ok()).and_then(Option::as_ref);
+        let of = (doc.id, doc.revision, master, shaper.is_some());
+        if self.rows.of.as_ref() != Some(&of) || self.rows.rows.len() >= KEPT {
+            self.rows = Rows { of: Some(of), rows: HashMap::new() };
+        }
+        if let Some(row) = self.rows.rows.get(written) {
+            return row.clone();
+        }
+        let row = self.set(cx, written, shaper.map(Arc::as_ref)).map(Rc::new);
+        self.rows.rows.insert(written.to_owned(), row.clone());
+        row
+    }
+
+    /// The outlines of a text in the master in view and where each stands, as a new tab shows it.
+    fn set(&self, cx: &Cx<'_>, written: &str, shaper: Option<&PreviewShaper>) -> Option<Letters> {
         let (doc, font, master, known) = (cx.doc()?, cx.font()?, cx.master()?, self.known.as_ref()?);
         let mut items = parse_with(&known.map, &as_text(written), MAX_ITEMS).ok()?;
         items.truncate(DRAWN);
@@ -376,10 +412,25 @@ impl SampleTexts {
         }
         let mut text = Text::new();
         text.insert(0, items).ok()?;
-        let options = Options { single_line: true, line_width: *LENGTH_RANGE.end(), ..Options::default() };
+        let active: Vec<_> = Features::default().on.iter().filter_map(|on| tag(on)).collect();
+        let rtl = base_is_rtl(written, None);
+        let options = Options {
+            direction: if rtl { Direction::Rtl } else { Direction::Ltr },
+            bidi: true,
+            cursive: true,
+            shaping: shaper.map(|shaper| Shaping { shaper, active: &active, localized: None }),
+            single_line: true,
+            line_width: *LENGTH_RANGE.end(),
+            ..Options::default()
+        };
         let laid = layout(font, master, &text, &options).ok()?;
-        let letters: Vec<_> =
-            laid.placed.iter().filter_map(|placed| Some((cx.letters.outline(doc, placed.glyph.as_deref()?, master)?, placed.x))).collect();
+        // A line from right to left ends at 0.
+        let start = if rtl { laid.lines.first().map_or(0.0, |line| line.length) } else { 0.0 };
+        let glyphs = laid.placed.iter().flat_map(|placed| {
+            let more = placed.extra.iter().map(|(glyph, x, y)| (glyph, *x, *y));
+            placed.glyph.iter().map(|glyph| (glyph, placed.x, placed.y)).chain(more)
+        });
+        let letters: Vec<_> = glyphs.filter_map(|(glyph, x, y)| Some((cx.letters.outline(doc, glyph, master)?, [x + start, y]))).collect();
         letters.iter().any(|(path, _)| !path.elements().is_empty()).then_some((font.units_per_em, letters))
     }
 

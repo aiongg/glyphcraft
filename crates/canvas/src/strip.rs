@@ -4,8 +4,8 @@
 use egui::{CursorIcon, Id, Rect, ScrollArea, Sense, Stroke, Ui, UiBuilder, pos2, vec2};
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::state::Tab;
-use glyphcraft_kit::{Caret, Place, TabId, Tool, gap};
-use glyphcraft_widgets::styled::{Choices, Item, Shows, Styled};
+use glyphcraft_kit::{Caret, Direction, Place, TabId, Tool, gap};
+use glyphcraft_widgets::styled::{Choices, Item, Shows, Styled, Text};
 
 use crate::{Page, camera};
 
@@ -88,7 +88,14 @@ impl Strip {
         if !self.styled.of_master() {
             let names: Vec<&str> = line.iter().map(|(_, item, ..)| item.glyph.as_str()).collect();
             let current = line.iter().find(|(place, ..)| Some(*place) == at_work).or(line.first()).map(|(_, item, ..)| item.glyph.as_str());
-            let items = self.styled.line(ui, cx, doc, &row.master, (&names, row.right_to_left), current).unwrap_or_default();
+            let text = Text {
+                shown: &names,
+                typed: tab.lines().get(tab.line_now()).map_or(&[], |line| line.letters.as_slice()),
+                features: &tab.features,
+                right_to_left: row.right_to_left,
+                mixed: tab.direction == Direction::Automatic,
+            };
+            let items = self.styled.line(ui, cx, doc, &row.master, &text, current).unwrap_or_default();
             line = if self.styled.shows == Shows::All {
                 items.into_iter().map(|item| (Place::default(), item, true, row.master.as_str())).collect()
             } else {
@@ -139,7 +146,7 @@ impl Strip {
         }
         let baseline = rect.center().y + em * (BASELINE - LINE / 2.0);
         for (_, item, whole, master) in &line {
-            let mut at = pos2(letters.center().x + (item.x - center) as f32 * scale, baseline);
+            let mut at = pos2(letters.center().x + (item.x - center) as f32 * scale, baseline - item.y as f32 * scale);
             if self.styled.turned {
                 at = pos2(2.0 * letters.center().x - at.x, 2.0 * letters.center().y - at.y);
             }
@@ -208,17 +215,13 @@ fn in_one_line<'a>(page: &Page<'a>, line: usize) -> Vec<Placed<'a>> {
         let start = if row.right_to_left { end - width } else { end };
         end = if row.right_to_left { start } else { end + width };
         for letter in row.letters.iter().filter(|letter| letter.part_of.is_none()) {
-            let mut put = |glyph: &str, x: f64, advance: f64| {
-                out.push((
-                    letter.at,
-                    Item::of_master(glyph.to_owned(), start + (x - left) / row.scale, advance / row.scale),
-                    true,
-                    letter.master.as_str(),
-                ));
+            let mut put = |glyph: &str, (x, baseline): (f64, f64), advance: f64| {
+                let at = (start + (x - left) / row.scale, (row.baseline - baseline) / row.scale);
+                out.push((letter.at, Item::of_master(glyph.to_owned(), at, advance / row.scale), true, letter.master.as_str()));
             };
-            put(&letter.glyph, letter.x, letter.advance);
-            for (glyph, x) in &letter.more {
-                put(glyph, *x, 0.0);
+            put(&letter.glyph, (letter.x, letter.baseline), letter.advance);
+            for more in &letter.more {
+                put(&more.glyph, (more.x, more.baseline), 0.0);
             }
         }
     }
