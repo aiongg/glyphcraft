@@ -17,6 +17,9 @@ pub struct Entry {
     pub name: String,
     #[serde(default)]
     pub what: String,
+    /// How one gets to it; the first way, when the list names several.
+    #[serde(default, deserialize_with = "first")]
+    pub how: String,
     #[serde(default)]
     pub key: Option<String>,
     /// The buttons of a dialog: `*Cancel*, **Add**`; the bold one is on Return.
@@ -137,6 +140,19 @@ struct Group {
     f: Vec<Entry>,
 }
 
+fn first<'de, D: serde::Deserializer<'de>>(how: D) -> Result<String, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum How {
+        One(String),
+        Several(Vec<String>),
+    }
+    Ok(match How::deserialize(how)? {
+        How::One(way) => way,
+        How::Several(ways) => ways.into_iter().next().unwrap_or_default(),
+    })
+}
+
 fn is_later<'de, D: serde::Deserializer<'de>>(when: D) -> Result<bool, D::Error> {
     Ok(String::deserialize(when)? == "later")
 }
@@ -168,8 +184,8 @@ pub fn entry(id: &str) -> Option<&'static Entry> {
 pub fn surfaces() -> &'static [Surface] {
     static SURFACES: OnceLock<Vec<Surface>> = OnceLock::new();
     SURFACES.get_or_init(|| {
-        /// Entries that say how a window behaves and are no window of their own: the second window, a panel pulled out.
-        const NOT_OPENED: &[&str] = &["22.2.8", "22.2.9"];
+        /// Entries that are no window of their own: the second window, a panel pulled out, the handbook (pages in the browser).
+        const NOT_OPENED: &[&str] = &["22.2.8", "22.2.9", "22.2.10"];
         let mut surfaces: Vec<Surface> = Vec::new();
         for entry in entries().iter().filter(|entry| !NOT_OPENED.contains(&entry.id.as_str())) {
             let (kind, joined) = match entry.id.split('.').next() {

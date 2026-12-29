@@ -20,8 +20,8 @@ use craft::ui::runtime::overlay::CloseReason;
 use craft::ui::runtime::windows::WindowSpec;
 use craft::ui::sections::{DialogRole, FooterButton};
 use egui::{Align2, Context, Event, Frame, Key, Margin, Rect, ScrollArea, Style, Ui, UiBuilder, ViewportCommand, pos2, vec2};
-use glyphcraft_kit::Room;
 use glyphcraft_kit::dialog::{Button, Dialog, GROUPS, Given, Labels, ROWS, Role, passed_on};
+use glyphcraft_kit::{Room, handbook};
 
 use crate::fit;
 
@@ -203,6 +203,12 @@ fn framed(ui: &mut Ui, dialog: &Dialog, options: &mut dyn FnMut(&mut Ui), body: 
         shown
     } else {
         shown.buttons(footer.into_iter().map(|(_, button)| at_foot(button))).close_on_enter(returns).footer(|ui, foot| {
+            if let Some(page) = handbook::of(dialog.key)
+                && glyphcraft_kit::controls::help_button(ui)
+                && let Err(e) = handbook::open(page)
+            {
+                log::warn!("{e}");
+            }
             for (at, button) in &losing {
                 let look = CraftButton::new(button.words.clone()).enabled(button.ready).least_width(LeastWidth::DialogButton);
                 let look = if button.role == Role::Loses { look.variant(LOSES) } else { look };

@@ -55,6 +55,8 @@ commands:
   brands          check that user-visible text names no other vendor's products
   layers          enforce the crate dependency layering (docs/architecture.md) and dialogs built from
                   blocks (docs/window.md); `cargo layers` runs the same check without building the engine
+  handbook DIR    build the handbook (docs/handbook) with mdBook into DIR/handbook, beside the app;
+                  `cargo handbook DIR` does the same without building the engine
   i18n-report [--out DIR] [--dir CRAFT_I18N] [--test-language CODE=FILE]...
                   list every English text of the app as a catalog without translations (default
                   target/i18n-report), what each language lacks in i18n/locales and in the shared
@@ -118,6 +120,7 @@ fn main() -> ExitCode {
         Some("assets") => assets::run(&root()),
         Some("brands") => brands::run(&root()),
         Some("layers") => layers::run(&root()),
+        Some("handbook") => glyphcraft_features_check::handbook::build(&root(), &rest),
         Some("i18n-report") => {
             i18n_report::run(&root(), &rest);
             Ok(())

@@ -358,6 +358,17 @@ pub fn bare_slider(ui: &mut Ui, name: &str, value: f64, range: std::ops::RangeIn
     (now != value).then_some(now)
 }
 
+/// The round **?** at the lower left of a window or dialog with a page in the handbook; `true` when it was pressed.
+pub fn help_button(ui: &mut Ui) -> bool {
+    let (rect, button) = ui.allocate_exact_size(vec2(size::CONTROL, size::CONTROL), Sense::click());
+    button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Help"));
+    let look = Look::of(ui);
+    let ground = if button.hovered() { look.hover } else { look.paper };
+    ui.painter().circle(rect.center(), size::CONTROL / 2.0 - 1.0, ground, egui::Stroke::new(1.0, look.edge));
+    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, "?", egui::FontId::proportional(size::WORDS), look.text);
+    button.on_hover_text("Help").clicked()
+}
+
 /// A field for words.
 pub fn text(ui: &mut Ui, name: &str, value: &str, enabled: bool, width: f32) -> Option<String> {
     let field = TextField::new(name.to_owned(), Bind::given(value.to_owned())).enabled(enabled).sizing(Sizing::FillWidth).id_salt(name.to_owned());

@@ -4,6 +4,7 @@
 //! fields of the right kind, a part of the window names features that exist, and every number except those marked
 //! `no` has exactly one status line with valid grades.
 
+pub mod handbook;
 pub mod layers;
 
 mod dialogs;
@@ -248,6 +249,20 @@ fn check(files: &[(String, String)], status: &str) -> Result<(usize, usize), Vec
     if errors.is_empty() { Ok((entries.len() - parts, parts)) } else { Err(errors) }
 }
 
+/// The numbers of every entry and sub-group (Font Info is one, `22.1`).
+fn numbers(files: &[(String, String)]) -> BTreeSet<String> {
+    let mut numbers = BTreeSet::new();
+    for (_, content) in files {
+        let groups = content.parse::<Table>().ok().and_then(|area| area.get("group").and_then(Value::as_array).cloned());
+        for group in groups.unwrap_or_default() {
+            numbers.extend(group.get("number").and_then(Value::as_str).map(str::to_owned));
+            let entries = group.get("f").and_then(Value::as_array).cloned().unwrap_or_default();
+            numbers.extend(entries.iter().filter_map(|entry| entry.get("id").and_then(Value::as_str).map(str::to_owned)));
+        }
+    }
+    numbers
+}
+
 pub fn run(root: &Path) -> Result<(), String> {
     let read = |path: &Path| std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()));
     let dir = root.join("spec/features");
@@ -261,6 +276,15 @@ pub fn run(root: &Path) -> Result<(), String> {
     match check(&files, &read(&root.join("spec/status.toml"))?) {
         Ok((features, parts)) => {
             println!("features: {features} features and {parts} parts of the window in {} areas, each with its status", files.len());
+            match handbook::check(root, &numbers(&files)) {
+                Ok(named) => println!("handbook: the {named} pages that are named exist"),
+                Err(wrong) => {
+                    for line in &wrong {
+                        eprintln!("  {line}");
+                    }
+                    return Err(format!("{} problem(s) in docs/handbook/pages.toml", wrong.len()));
+                }
+            }
             Ok(())
         }
         Err(errors) => {
