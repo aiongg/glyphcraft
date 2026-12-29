@@ -17,8 +17,9 @@ pub struct Tabs {
     naming: Option<(TabId, String)>,
     dragged: Option<TabId>,
     scroll: f32,
-    /// The tab seen last, to scroll to a new one once.
+    /// The tab seen last and the room and width of the tabs then, to scroll to it once when one of them changes.
     front: Front,
+    seen: (f32, f32),
 }
 
 /// The width of each of `count` tabs in `room`, and whether the row scrolls.
@@ -43,8 +44,8 @@ pub fn show(ui: &mut Ui, rect: Rect, tabs: &mut Tabs, cx: &Cx<'_>) {
     if ui.rect_contains_pointer(room) {
         tabs.scroll -= ui.input(|input| input.smooth_scroll_delta().x + input.smooth_scroll_delta().y);
     }
-    if tabs.front != front {
-        tabs.front = front;
+    if tabs.front != front || tabs.seen != (room.width(), each) {
+        (tabs.front, tabs.seen) = (front, (room.width(), each));
         let left = place_of(front) as f32 * each;
         tabs.scroll = tabs.scroll.clamp(left + each - room.width(), left.max(left + each - room.width()));
     }
