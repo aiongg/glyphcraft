@@ -300,7 +300,7 @@
 "17.1.5" = { engine = "partial", window = "none", old_window = "partial", missing = "No extensions come with the app and there is no public list" }
 "17.2.1" = { engine = "complete", window = "none", old_window = "mostly" }
 "17.2.2" = { engine = "complete", window = "n/a", old_window = "n/a" }
-"17.2.3" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Larger: Tables does not compare two font files" }
+"17.2.3" = { engine = "complete", window = "complete", old_window = "mostly" }
 "18.1" = { window = "mostly", missing = "No node numbers or columns" }
 "18.2" = { window = "partial", missing = "Larger: no search by a Chinese or Japanese reading. No headings, no filters Exported, Paths Only, Paths and Components; the place is lost while zooming" }
 "19.1.1" = { window = "mostly", missing = "Never tried on Windows" }

@@ -37,8 +37,14 @@ impl Rules {
         }
         self.total = self.total.saturating_add(1);
         if self.pics.len() < self.most {
-            let mut pic = face.row(&from);
-            pic.to = Some(Box::new(face.row(&to)));
+            let mut pic = face.seen(&from);
+            // Glyphs that become one stand apart, or they read as the ligature itself.
+            let apart = f64::from(face.upm) * 0.12;
+            for (at, placed) in pic.glyphs.iter_mut().enumerate() {
+                placed.x += at as f64 * apart;
+            }
+            pic.width += pic.glyphs.len().saturating_sub(1) as f64 * apart;
+            pic.to = Some(Box::new(face.seen(&to)));
             self.pics.push(pic);
         }
     }
@@ -492,11 +498,22 @@ fn one_of_each(face: &Face<'_>, array: &skrifa::raw::tables::gpos::MarkArray<'_>
     out
 }
 
-/// The pairs of the old `kern` table, as `tables.show` reads them: records with `left`, `right` and `value`.
+/// The glyphs and the value of one record of `kern`: "hyphen (16) A (36) -45", or "16 36 -45" without names.
+fn kern_pair(said: &str) -> Option<(u32, u32, i16)> {
+    let (glyphs, value) = said.rsplit_once(' ')?;
+    let numbered = glyphs.contains('(');
+    let mut gids = glyphs.split(' ').filter_map(|word| {
+        let word = if numbered { word.strip_prefix('(')?.strip_suffix(')')? } else { word };
+        word.parse().ok()
+    });
+    Some((gids.next()?, gids.next()?, value.parse().ok()?))
+}
+
+/// The pairs of the old `kern` table, as `tables.show` reads them: each of `kernPairs` says the two glyphs, with
+/// their numbers in parentheses after names, and the value.
 pub(super) fn kern(face: &Face<'_>) -> std::result::Result<View, String> {
     let root = face.shown("kern", 6)?;
     let mut view = View::new("tiles");
-    let names: HashMap<String, u32> = (0..face.glyphs).map(|gid| (face.name(gid), gid)).collect();
     let mut seen = HashSet::new();
     let mut stack = vec![&root];
     while let Some(node) = stack.pop() {
@@ -504,9 +521,13 @@ pub(super) fn kern(face: &Face<'_>) -> std::result::Result<View, String> {
             view.capped = true;
             break;
         }
-        let of = |name: &str| node.children.iter().find(|child| child.name == name).and_then(|child| child.value.as_deref());
-        if let (Some(left), Some(right), Some(value)) = (of("left"), of("right"), of("value")) {
-            if let (Some(&left), Some(&right), Ok(value)) = (names.get(left), names.get(right), value.parse::<i16>()) {
+        if node.name == "kernPairs" {
+            for said in node.children.iter().filter_map(|pair| pair.value.as_deref()) {
+                let Some((left, right, value)) = kern_pair(said) else { continue };
+                if !face.spend(1) {
+                    view.capped = true;
+                    break;
+                }
                 push_pair(&mut view, face, &mut seen, left, right, value, "");
             }
             continue;
@@ -536,7 +557,7 @@ pub(super) fn classes(face: &Face<'_>) -> std::result::Result<View, String> {
             continue;
         }
         let most = if face.open.contains(name) { LONG } else { SHORT };
-        let pics: Vec<Pic> = list.iter().take(most).map(|gid| face.row(&[*gid])).collect();
+        let pics: Vec<Pic> = list.iter().take(most).map(|gid| face.seen(&[*gid])).collect();
         let more = list.len().saturating_sub(pics.len());
         view.push(name, name, "", Entry { pics, more, ..Entry::default() });
     }

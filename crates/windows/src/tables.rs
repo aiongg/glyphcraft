@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use egui::{Align, Align2, FontId, Layout, Rect, RichText, ScrollArea, Ui, UiBuilder, pos2, vec2};
-use glyphcraft_kit::controls::{button, icon_button, icon_toggle, list_row, search, words_in};
+use glyphcraft_kit::controls::{Face, button, icon_button, icon_toggle, list_row, search, words_as_in, words_in};
 use glyphcraft_kit::menu::{menu_line, menu_row, menu_words};
 use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, Value, gap, json, size};
 
@@ -116,6 +116,10 @@ impl Part for Tables {
                 return;
             }
             let kind = answer.get("view").and_then(Value::as_str).unwrap_or_default();
+            // A table that could not be read has its message and nothing else, unless every value is asked for.
+            if !self.raw && kind == "raw" && answer.get("error").is_some() {
+                return;
+            }
             if self.raw || kind == "raw" {
                 let asked = self.tree_asked(&first, second.as_ref());
                 let rows = self.tree.get(ui, cx, "tables.tree", &asked);
@@ -181,17 +185,22 @@ impl Tables {
                     let name = names::plain(tag);
                     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, chosen, if name.is_empty() { tag } else { name }));
                     let inner = rect.shrink2(vec2(gap::S, 0.0));
-                    let tag_at = inner.right() - 92.0;
+                    // A narrow list leaves the sizes out, for the names to be whole.
+                    let sized = rect.width() > LIST_NARROW;
+                    let tag_at = inner.right() - if sized { 92.0 } else { 36.0 };
                     let font = FontId::proportional(size::WORDS);
                     let named = Rect::from_min_max(inner.min, pos2(tag_at - gap::XS, inner.bottom()));
                     let tagged = Rect::from_min_max(pos2(tag_at, inner.top()), inner.max);
+                    let face = if chosen { Face::Bold } else { Face::Plain };
                     if name.is_empty() {
-                        words_in(ui, named, tag, font, look.text, Align2::LEFT_CENTER);
+                        words_as_in(ui, named, tag, face, size::WORDS, look.text, Align2::LEFT_CENTER);
                     } else {
-                        words_in(ui, named, name, font.clone(), look.text, Align2::LEFT_CENTER);
+                        words_as_in(ui, named, name, face, size::WORDS, look.text, Align2::LEFT_CENTER);
                         words_in(ui, tagged, tag, font, look.quiet, Align2::LEFT_CENTER);
                     }
-                    words_in(ui, inner, &bytes(length), FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
+                    if sized {
+                        words_in(ui, inner, &bytes(length), FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
+                    }
                     if response.clicked() {
                         self.choose_table(tag);
                     }
