@@ -148,6 +148,25 @@ pub const GUIDE_OPACITY_KINDS: [(&str, &str); 5] = [
 /// separated by commas.
 pub const POWER_GUIDE_KINDS: &str = "guides.powerGuideKinds";
 
+/// Whether the app looks for a new version when it starts.
+pub const CHECK_AUTOMATICALLY: &str = "updates.checkAutomatically";
+/// Whether test versions count as new versions. A test version counts them from the start.
+pub const TEST_VERSIONS: &str = "updates.testVersions";
+/// When the app last looked by itself, in seconds since 1970.
+pub const LAST_CHECK: &str = "updates.lastCheck";
+
+/// Whether `version` names a test version: `1.0.0-beta.2`.
+const fn is_test_version(version: &str) -> bool {
+    let mut rest = version.as_bytes();
+    while let [first, after @ ..] = rest {
+        if *first == b'-' {
+            return true;
+        }
+        rest = after;
+    }
+    false
+}
+
 /// A live setting: its id, kind and default.
 #[derive(Clone, Copy, Debug)]
 pub struct SettingDef {
@@ -238,6 +257,9 @@ pub const SETTINGS: &[SettingDef] = &[
     SettingDef { id: "start.showAtLaunch", kind: Kind::Bool, default: DefaultValue::Bool(true) },
     SettingDef { id: "user.disableAutomaticAlignmentForImportedFiles", kind: Kind::Bool, default: DefaultValue::Bool(false) },
     SettingDef { id: POWER_GUIDE_KINDS, kind: Kind::Text, default: DefaultValue::Text("local, global, metric, zone") },
+    SettingDef { id: CHECK_AUTOMATICALLY, kind: Kind::Bool, default: DefaultValue::Bool(true) },
+    SettingDef { id: LAST_CHECK, kind: Kind::Number { min: 0.0, max: 1e12 }, default: DefaultValue::Number(0.0) },
+    SettingDef { id: TEST_VERSIONS, kind: Kind::Bool, default: DefaultValue::Bool(is_test_version(env!("CARGO_PKG_VERSION"))) },
     SettingDef { id: "user.crashReportEmail", kind: Kind::Text, default: DefaultValue::Text("") },
     SettingDef { id: "user.crashReportName", kind: Kind::Text, default: DefaultValue::Text("") },
     SettingDef { id: "user.language", kind: Kind::Text, default: DefaultValue::Text("system") },
@@ -258,7 +280,7 @@ pub struct SectionDef {
 
 /// The sections in the order a settings screen lists them.
 pub const SECTIONS: &[SectionDef] = &[
-    SectionDef { id: "updates", label: "Updates", unbuilt: Some("GlyphCraft does not look for new versions by itself.") },
+    SectionDef { id: "updates", label: "Updates", unbuilt: Some("This window does not look for new versions by itself.") },
     SectionDef { id: "userSettings", label: "General", unbuilt: None },
     SectionDef { id: "appearance", label: "Appearance", unbuilt: None },
     SectionDef { id: "editing", label: "Editing", unbuilt: None },
@@ -350,6 +372,9 @@ pub const SCREEN: &[ScreenDef] = &[
         .inert("GlyphCraft sends no crash reports."),
     screen("user.crashReportEmail", "Email", "The address sent with a crash report.", "Crash Reports", "userSettings")
         .inert("GlyphCraft sends no crash reports."),
+    screen(CHECK_AUTOMATICALLY, "Check Automatically", "At the start of the app, at most once a day.", "Updates", "updates"),
+    screen(TEST_VERSIONS, "Include Test Versions", "Alpha, beta and release candidates count as new versions.", "Updates", "updates"),
+    screen(LAST_CHECK, "Last Check", "When the app last looked for a new version by itself.", "Updates", "updates"),
     screen("appearance.mode", "Mode", "Light, dark, or as the computer is set.", "Window", "appearance"),
     screen("appearance.accent", "Accent Color", "The color of buttons and of what is chosen in the window.", "Window", "appearance"),
     screen(
