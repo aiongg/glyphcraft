@@ -183,18 +183,13 @@ impl Shown {
     fn group(&self, ui: &mut Ui, cx: &Cx<'_>, name: &str, side: &'static str, command: &'static str) {
         let group = self.glyph_box.get("groups").and_then(|groups| groups.get(side)).and_then(Value::as_str).unwrap_or("");
         let mixed = self.glyph_box.get("mixedGroups").and_then(Value::as_array).is_some_and(|sides| sides.iter().any(|name| name == side));
-        let mut line = Line::new(name, Some(group)).group().indented().enabled(self.any()).of(&self.of).tip(name);
+        let mut line = Line::new(name, Some(group)).group().own_menu().indented().enabled(self.any()).of(&self.of).tip(name);
         if mixed {
             line = line.gray(SEVERAL_SHORT);
         }
         let width = ui.available_width();
         let (entered, field) = line.shown(ui, width);
-        context_menu(ui, &field, "Group field", |ui| {
-            if menu_row(ui, "Kerning Groups…", true) {
-                let chosen = (!group.is_empty() && !mixed).then(|| group.to_owned());
-                open_groups(cx, side, chosen);
-            }
-        });
+        group_menu(ui, cx, &field, side, (!group.is_empty() && !mixed).then_some(group));
         if let Some(new) = entered.filter(|new| new.trim() != group) {
             cx.enter(format!("{name} of {}", self.of), command, json!({ "glyphs": self.names(), "group": new.trim() }));
         }
@@ -216,6 +211,15 @@ impl Shown {
         }
         message::refused_at(ui, cx, &format!("unicode of {}", self.one), ui.min_rect());
     }
+}
+
+/// The menu of a group field: the window Kerning Groups at that side of the letters, with the group in view.
+pub(crate) fn group_menu(ui: &mut Ui, cx: &Cx<'_>, field: &egui::Response, side: &'static str, group: Option<&str>) {
+    context_menu(ui, field, "Group field", |ui| {
+        if menu_row(ui, "Kerning Groups…", true) {
+            open_groups(cx, side, group.map(str::to_owned));
+        }
+    });
 }
 
 /// The master of the line, or of the Glyphs view, each with its small n.

@@ -106,6 +106,7 @@ pub struct Line<'a> {
     sign: Option<&'a str>,
     group: bool,
     indented: bool,
+    own_menu: bool,
 }
 
 impl<'a> Line<'a> {
@@ -126,6 +127,7 @@ impl<'a> Line<'a> {
             sign: None,
             group: false,
             indented: false,
+            own_menu: false,
         }
     }
 
@@ -170,6 +172,11 @@ impl<'a> Line<'a> {
     /// Begins where a field with an icon before it does, in a column with such fields.
     pub fn indented(self) -> Self {
         Line { indented: true, ..self }
+    }
+
+    /// The caller hangs a menu of its own on the field, in the place of the one to edit its words.
+    pub fn own_menu(self) -> Self {
+        Line { own_menu: true, ..self }
     }
 
     /// An icon of the app left of the field.
@@ -225,8 +232,7 @@ impl<'a> Line<'a> {
         if let Some(sign) = self.sign {
             field = field.prefix(sign.to_owned());
         }
-        // The caller's menu takes the place of the edit menu on the group field.
-        if self.group {
+        if self.own_menu {
             field = field.own_context_menu();
         }
         if marked {

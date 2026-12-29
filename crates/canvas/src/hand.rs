@@ -585,7 +585,8 @@ impl Hand {
                         match event.kind {
                             PointerKind::Down => (self.knife_from, self.cut_locked) = (Some(event.pos), None),
                             PointerKind::Up => {
-                                self.cut_locked = self.knife_from.take().and_then(|from| cut_across(session, (&glyph, &layer, side), (from, event.pos)));
+                                self.cut_locked =
+                                    self.knife_from.take().and_then(|from| cut_across(session, (&glyph, &layer, side), (from, event.pos)));
                             }
                             _ => {}
                         }
