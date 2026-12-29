@@ -27,6 +27,8 @@ enum Way {
 struct Next {
     step: u64,
     way: Way,
+    /// The step's name, where it was made in a component opened from the open letter: the menu says which glyph changes.
+    elsewhere: Option<String>,
 }
 
 /// What Undo and Redo come to in a window, and what that was about: the font, the count of changes, and whose steps.
@@ -42,6 +44,11 @@ pub struct Steps {
 impl Steps {
     fn of(&self, row: &str) -> Option<&Next> {
         if row == UNDO { self.back.as_ref() } else { self.forth.as_ref() }
+    }
+
+    /// What `row` takes back or does again, where that is a change of a component opened from the open letter.
+    pub fn elsewhere(&self, row: &str) -> Option<&str> {
+        self.of(row).and_then(|next| next.elsewhere.as_deref())
     }
 
     /// The number of the font's step that `row` comes to.
@@ -74,6 +81,15 @@ impl App {
             Whose::FontInfo | Whose::All => None,
         };
         self.session.work_in(letter.as_deref());
+        // In a component opened in a letter, the letters come through have the step too.
+        let through = self.read(|cx| {
+            let Some(tab) = cx.tab() else { return Vec::new() };
+            let Some((_, before)) = tab.inside().split_last() else { return Vec::new() };
+            tab.outer_letter().into_iter().chain(before.iter().map(|inside| inside.glyph.as_str())).map(str::to_owned).collect()
+        });
+        if letter.is_some() && !through.is_empty() {
+            self.session.work_through(&through);
+        }
     }
 
     /// The number of the font's newest step that is not taken back, 0 for none: what is typed now comes after it.
@@ -97,7 +113,10 @@ impl App {
             log::error!("what Undo comes to: {e}");
             Value::Null
         });
-        let own = |step: &Value| Some(Next { step: step.get("step")?.as_u64()?, way: Way::Own });
+        let own = |step: &Value| {
+            let elsewhere = step.get("in").and_then(Value::as_str).and(step.get("label").and_then(Value::as_str)).map(str::to_owned);
+            Some(Next { step: step.get("step")?.as_u64()?, way: Way::Own, elsewhere })
+        };
         let mut back = answer.get("next").and_then(|next| {
             let mut back = own(next)?;
             // Only with the changes of other letters.
@@ -115,7 +134,7 @@ impl App {
         {
             back.way = Way::Font;
         }
-        let font_redo = about.2.font_redo(doc).first().map(|entry| Next { step: entry.step, way: Way::Font });
+        let font_redo = about.2.font_redo(doc).first().map(|entry| Next { step: entry.step, way: Way::Font, elsewhere: None });
         let forth = font_redo.or_else(|| answer.get("redo").and_then(|redo| own(redo.get(0)?)));
         let newest = answer.get("newest").map_or_else(|| newest(doc), |step| step.as_u64().unwrap_or(0));
         self.window.steps = Steps { about: Some(about), back, forth, newest };
