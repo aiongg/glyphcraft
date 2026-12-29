@@ -65,6 +65,8 @@ pub struct Window {
     pub parts: Parts,
     /// The windows and dialogs that are open, the last one opened at the end.
     pub open: Vec<&'static str>,
+    /// The window that asked each open question, which hangs in it.
+    askers: HashMap<&'static str, &'static str>,
     /// The window of the system each open one was last drawn in.
     pub viewports: HashMap<&'static str, egui::ViewportId>,
     /// The one of them that is in front of this window: Close closes it.
@@ -200,6 +202,7 @@ impl Window {
                 glyphs: registry.glyphs.map(|make| Held::new("glyphs", "The Glyphs view", make)),
             },
             open: Vec::new(),
+            askers: HashMap::new(),
             viewports: HashMap::new(),
             part_in_front: None,
             at_work: None,
@@ -239,12 +242,29 @@ impl Window {
                     self.put_cursor(panel);
                 }
             }
-            Some(Kind::Window | Kind::Dialog | Kind::Question) => {
+            Some(kind @ (Kind::Window | Kind::Dialog | Kind::Question)) => {
+                self.askers.remove(id);
+                if kind == Kind::Question
+                    && let Some(asker) = self.at_work.and_then(|part| self.window_of(part))
+                {
+                    self.askers.insert(id, asker);
+                }
                 self.open.retain(|open| *open != id);
                 self.open.push(id);
             }
             None => log::warn!("nothing in the list has the number {id}"),
         }
+    }
+
+    /// The window, such as Kerning Groups, in which an open question hangs; `None` for the font's own.
+    pub fn asker(&self, id: &str) -> Option<&'static str> {
+        self.askers.get(id).copied().filter(|asker| self.open.contains(asker))
+    }
+
+    /// The window `part` is or hangs in, when that isn't the font's.
+    pub fn window_of(&self, part: &'static str) -> Option<&'static str> {
+        let is_window = |id: &&'static str| list::surface(id).is_some_and(|surface| surface.kind == Kind::Window);
+        self.asker(part).or(Some(part)).filter(is_window)
     }
 
     /// Puts the cursor into Glyph Info when it is drawn next; the other panels leave the keyboard where it is.
@@ -274,6 +294,7 @@ impl Window {
 
     pub fn close(&mut self, id: &str) {
         self.open.retain(|open| *open != id);
+        self.askers.remove(id);
         self.part_in_front = self.part_in_front.filter(|part| *part != id);
         self.parts.forget(id);
     }

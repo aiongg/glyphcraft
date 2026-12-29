@@ -6,6 +6,7 @@ use std::rc::Rc;
 use glyphcraft_kit::{Cx, Value, json, plain};
 
 use crate::model::Rule;
+use crate::past::newest;
 
 pub const FEATURE: &str = "calt";
 
@@ -19,7 +20,7 @@ pub enum Key {
 }
 
 /// A rule that doesn't say enough to stand in the font.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Draft {
     pub at: u64,
     pub rule: Rule,
@@ -35,6 +36,8 @@ pub enum Came {
     Rule(Key, String),
     /// The change was refused: a rule that was only in the window stays there.
     Refused(Option<Draft>),
+    /// It is over: the number of the font's step it made, `None` when the font is as it was.
+    Over(Option<u64>),
 }
 
 pub type Coming = Rc<RefCell<Vec<Came>>>;
@@ -50,7 +53,10 @@ pub fn run(cx: &Cx<'_>, coming: &Coming, key: Key, label: &'static str, mut step
             let step = steps.pop()?;
             (step.get("command")?.as_str()?.to_owned(), step.get("params")?.clone())
         };
-        match session.execute(&command, &params) {
+        let before = session.active().map(newest);
+        let done = session.execute(&command, &params);
+        let made = session.active().map(newest).filter(|made| before != Some(*made));
+        let said = match done {
             Ok(reply) => {
                 let own = if several { reply.get("results").and_then(Value::as_array).and_then(|all| all.last()).cloned() } else { Some(reply) };
                 let own = own.unwrap_or_default();
@@ -64,7 +70,9 @@ pub fn run(cx: &Cx<'_>, coming: &Coming, key: Key, label: &'static str, mut step
                 coming.borrow_mut().push(Came::Refused(restore));
                 Some(plain(&e))
             }
-        }
+        };
+        coming.borrow_mut().push(Came::Over(made));
+        said
     });
 }
 
