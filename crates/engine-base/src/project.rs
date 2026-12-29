@@ -456,7 +456,7 @@ pub fn read_font(path: &Path) -> Result<(Font, Vec<String>)> {
 /// The font at `path` as opening it would give it: composites of an imported source keep their place, so that comparing
 /// an open font with its own unchanged file finds nothing.
 pub fn read_font_as_opened(s: &crate::Session, path: &Path) -> Result<Font> {
-    crate::file_access::check_read(path)?;
+    crate::file_access::check_read(path).map_err(|e| EngineError::Input(format!("cannot read {}: {e}", path.display())))?;
     let mut native = false;
     let (font, mut warnings) = crate::io::open_source(path, None, &mut native)?;
     let data = glyph_data_for(&s.user_glyph_data, &font, path, &mut Vec::new())?;

@@ -597,6 +597,7 @@ fn duplicate(s: &mut Session, v: &Value) -> Result<Value> {
             let mut copy = font.instances.get(k).cloned().ok_or_else(|| p.bad(format!("there is no instance #{k}")))?;
             // An id names one entry.
             copy.id = None;
+            copy.style_id = Default::default();
             let name = copy_name(target::instance_name(&copy), MAX_FIELD_BYTES, &mut taken, &mut numbers);
             glyphcraft_io_glyphs::name_copy(&mut copy, &name);
             unlink_copy(&mut copy);
