@@ -144,6 +144,17 @@ pub fn as_window(ui: &mut Ui, rect: Rect, show: impl FnOnce(&mut Ui)) {
     crate::look::off_page(ui, |ui| in_mode(ui, rect, own, show));
 }
 
+/// Draws what takes no room in `ui`, such as a menu, light or dark as the window is, where `ui` is on a page that is not.
+pub(crate) fn of_window(ui: &mut Ui, show: impl FnOnce(&mut Ui)) {
+    let here = StyleCx::with_scoped(ui, &ThemeScope::new(), |style| style.mode());
+    let own = ui.data(|data| data.get_temp(mode_of_window())).unwrap_or(here);
+    if here == own {
+        show(ui);
+    } else {
+        as_window(ui, ui.clip_rect(), show);
+    }
+}
+
 /// What egui draws by itself: tips that look like craft's, light or dark as the app is, and scroll bars that stand back
 /// behind the content, thin and pale beside the pointer, darker and wider under it, none otherwise.
 pub fn egui_style(ctx: &egui::Context) {

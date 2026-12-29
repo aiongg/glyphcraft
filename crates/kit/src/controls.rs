@@ -343,6 +343,9 @@ pub fn rename_field(ui: &mut Ui, rect: Rect, name: &mut String) -> Option<bool> 
     field_in_place(ui, rect, "Name", name).map(|typed| typed != Typed::Left)
 }
 
+/// The most rows of a list that is shown whole.
+pub const SHORT: usize = 12;
+
 /// A menu of choices; gives the place of the one picked.
 pub fn pick(ui: &mut Ui, name: &str, now: usize, choices: &[String], width: f32) -> Option<usize> {
     pick_parted(ui, name, now, choices, &[], width)
@@ -358,6 +361,8 @@ pub fn pick_parted(ui: &mut Ui, name: &str, now: usize, choices: &[String], line
         entries.push(Entry::new(at, label.clone()));
     }
     let select = Select::new(name.to_owned(), Bind::given(now), &entries).sizing(Sizing::FillWidth).id_salt(name.to_owned());
+    // A short list shows all of it, without a scroll bar.
+    let select = if entries.len() <= SHORT { select.lists_every_option() } else { select };
     wide(ui, width, |ui| select.show(ui)).events.committed().copied()
 }
 
