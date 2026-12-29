@@ -64,7 +64,13 @@ pub struct Parameters {
 
 impl Parameters {
     pub fn new() -> Parameters {
-        Parameters { sheet: Sheet::new("font").without_focus(), settings: Asked::default(), described: Asked::default(), find: FindHere::default(), added: None }
+        Parameters {
+            sheet: Sheet::new("font").without_focus(),
+            settings: Asked::default(),
+            described: Asked::default(),
+            find: FindHere::default(),
+            added: None,
+        }
     }
 
     pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand) {

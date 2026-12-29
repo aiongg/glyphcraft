@@ -5,8 +5,8 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::{Arc, Mutex};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use egui::{Rect, Ui, UiBuilder, pos2, vec2};
@@ -245,7 +245,13 @@ impl Compare {
             if !same {
                 *docs.borrow_mut() = open
                     .iter()
-                    .map(|doc| Doc { id: doc.id, revision: doc.revision, title: doc.title.clone(), path: doc.path.clone(), font: Arc::clone(&doc.font) })
+                    .map(|doc| Doc {
+                        id: doc.id,
+                        revision: doc.revision,
+                        title: doc.title.clone(),
+                        path: doc.path.clone(),
+                        font: Arc::clone(&doc.font),
+                    })
                     .collect();
                 ctx.request_repaint_of(viewport);
             }
@@ -584,8 +590,7 @@ mod tests {
     #[test]
     fn a_font_and_its_own_file_show_no_difference() -> Result<(), Box<dyn std::error::Error>> {
         let folder = std::env::temp_dir().join(format!("glyphcraft-compare-{}.ufo", std::process::id()));
-        let plist =
-            |body: &str| format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>{body}</dict></plist>\n");
+        let plist = |body: &str| format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>{body}</dict></plist>\n");
         let glif = |name: &str, body: &str| {
             format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<glyph name=\"{name}\" format=\"2\"><advance width=\"600\"/>{body}</glyph>\n")
         };
@@ -596,11 +601,16 @@ mod tests {
             ("fontinfo.plist", plist("<key>familyName</key><string>Test</string><key>unitsPerEm</key><integer>1000</integer>")),
             (
                 "glyphs/contents.plist",
-                plist("<key>A</key><string>A_.glif</string><key>acutecomb</key><string>acutecomb.glif</string><key>Aacute</key><string>A_acute.glif</string>"),
+                plist(
+                    "<key>A</key><string>A_.glif</string><key>acutecomb</key><string>acutecomb.glif</string><key>Aacute</key><string>A_acute.glif</string>",
+                ),
             ),
             ("glyphs/A_.glif", glif("A", &format!("<anchor x=\"300\" y=\"700\" name=\"top\"/><outline>{square}</outline>"))),
             ("glyphs/acutecomb.glif", glif("acutecomb", &format!("<anchor x=\"50\" y=\"600\" name=\"_top\"/><outline>{square}</outline>"))),
-            ("glyphs/A_acute.glif", glif("Aacute", "<outline><component base=\"A\"/><component base=\"acutecomb\" xOffset=\"17\" yOffset=\"31\"/></outline>")),
+            (
+                "glyphs/A_acute.glif",
+                glif("Aacute", "<outline><component base=\"A\"/><component base=\"acutecomb\" xOffset=\"17\" yOffset=\"31\"/></outline>"),
+            ),
         ];
         for (name, text) in files {
             std::fs::write(folder.join(name), text)?;

@@ -2,10 +2,10 @@
 //! names with their values. Only what is seen is drawn.
 
 use egui::{Align2, Color32, FontId, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
-use kurbo::Shape as _;
 use glyphcraft_kit::controls::words_in;
 use glyphcraft_kit::letters::{BezPath, fill};
 use glyphcraft_kit::{Look, Value, gap, size};
+use kurbo::Shape as _;
 
 use super::asked::Got;
 use super::rows::Rows;
