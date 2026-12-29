@@ -22,6 +22,7 @@ use glyphcraft_kit::{Cx, Front, Part, Room, RowDef, RowState, Ui, Value, json, p
 use glyphcraft_tools::Selection;
 use glyphcraft_widgets::acting;
 use glyphcraft_widgets::blocks::{Masters, StepList, Tabs, dial, headline_quiet, line, ringed, step_choices};
+use glyphcraft_widgets::code_place::show_master;
 use glyphcraft_widgets::fields::{Cursor, Num, typing};
 use glyphcraft_widgets::form;
 use glyphcraft_widgets::shape_menu::open as open_letters;
@@ -159,6 +160,8 @@ pub struct FilterWindow {
     measured: Rc<Cell<Option<f64>>>,
     /// The window was left through its menu; it is about to close.
     left: bool,
+    /// Another window has the font; the letters follow again after a click here.
+    away: bool,
     /// The change that was asked for last.
     asked: Option<Value>,
     shown: Rc<RefCell<Shown>>,
@@ -224,6 +227,15 @@ impl FilterWindow {
         }
     }
 
+    /// Takes the change that is shown away while the font is worked on in another window: what is written there must not
+    /// become a part of the change, which Cancel takes back.
+    fn step_aside(&mut self, cx: &Cx<'_>) {
+        self.away = true;
+        self.asked = None;
+        *self.shown.borrow_mut() = Shown::default();
+        cx.work(|session, _, _| session.interaction().is_some().then(|| session.cancel().err().map(|e| plain(&e))).flatten());
+    }
+
     /// The command for the first `most` letters.
     fn change(&self, about: &About, font: &Font, most: usize) -> Value {
         change(&self.steps, about, font, most, self.all)
@@ -236,6 +248,9 @@ impl FilterWindow {
     /// Shows the change in the font, without keeping it.
     fn follow(&mut self, cx: &Cx<'_>) {
         let (Some(about), Some(doc)) = (&self.about, cx.doc()) else { return };
+        if self.away {
+            return;
+        }
         // The places of the selection are those from before the change.
         let before = Arc::clone(self.shown.borrow_mut().before.get_or_insert_with(|| Arc::clone(&doc.font)));
         let change = self.change(about, &before, FOLLOWING);
@@ -852,6 +867,9 @@ impl Part for FilterWindow {
             self.settling -= 1;
             ui.ctx().request_repaint();
         }
+        if self.away && ui.ui_contains_pointer() && ui.input(|input| input.pointer.any_pressed()) {
+            self.away = false;
+        }
         self.list(ui);
         if self.listed_rows(ui, cx) {
             self.follow(cx);
@@ -936,8 +954,9 @@ impl Part for FilterWindow {
         let slanting = self.steps.iter().any(|step| step.kind == Kind::Slanter);
         let stems = refused && slanting && cx.font().is_some_and(|font| font.stems.is_empty());
         if stems && form::row(ui, "", |ui| button(ui, "Stem Widths…")) {
-            cx.close("23.1.1");
-            cx.open("22.1");
+            let master = about.master.clone();
+            self.step_aside(cx);
+            show_master(ui, cx, &master);
             return;
         }
         self.all = all;
