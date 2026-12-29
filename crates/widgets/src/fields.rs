@@ -510,7 +510,7 @@ impl<'a> Num<'a> {
             field = field.format(|_| String::new());
         }
         let out = field.show(ui);
-        if let (true, Mixed::Same(Some(value)), false) = (self.centred, &self.value, out.edit.response.has_focus()) {
+        if let (true, Mixed::Same(Some(value)), false) = (self.centred, &self.value, text_focused(ui.ctx(), out.edit.response.id)) {
             let text = format!("{}{}", trimmed(*value, EXACT), self.unit.unwrap_or(""));
             let look = Look::of(ui);
             let color = if self.enabled { look.text } else { look.pale };
