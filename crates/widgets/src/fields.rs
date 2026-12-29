@@ -225,6 +225,10 @@ impl<'a> Line<'a> {
         if let Some(sign) = self.sign {
             field = field.prefix(sign.to_owned());
         }
+        // The caller's menu takes the place of the edit menu on the group field.
+        if self.group {
+            field = field.own_context_menu();
+        }
         if marked {
             field = field.color_ranges(|text| vec![ColorRange::new(0..text.len(), RangeInk::Accent)]);
         }
