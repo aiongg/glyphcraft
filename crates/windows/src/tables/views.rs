@@ -2,6 +2,7 @@
 //! names with their values. Only what is seen is drawn.
 
 use egui::{Align2, Color32, FontId, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use kurbo::Shape as _;
 use glyphcraft_kit::controls::words_in;
 use glyphcraft_kit::letters::{BezPath, fill};
 use glyphcraft_kit::{Look, Value, gap, size};
@@ -157,7 +158,13 @@ fn tile(ui: &Ui, looked: &Looked<'_>, rect: Rect, item: &Value, sides: bool) {
         };
         if let Some(pic) = cell.get("pics").and_then(|pics| pics.get(0)) {
             let wide = width_of(pic);
-            let scale = (EM / looked.upm(side)).min((half.width() - 10.0) / wide.max(1.0));
+            // A tall glyph is drawn smaller: its accents stay inside the tile.
+            let top = pic.get("g").and_then(Value::as_array).into_iter().flatten().filter_map(|glyph| {
+                let path = got.glyphs.get(glyph.get(0)?.as_str()?)?;
+                (!path.elements().is_empty()).then(|| number(glyph.get(2)) + path.bounding_box().y1 as f32)
+            });
+            let top = top.fold(1.0_f32, f32::max);
+            let scale = (EM / looked.upm(side)).min((half.width() - 10.0) / wide.max(1.0)).min(52.0 / top);
             let at = pos2(half.center().x - wide * scale / 2.0, half.top() + 56.0);
             let painter = ui.painter().with_clip_rect(half.intersect(ui.clip_rect()));
             if sides {
