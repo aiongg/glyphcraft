@@ -1108,6 +1108,19 @@ impl UserSettings {
         &self.values
     }
 
+    /// Gives the entry `id` the value it has in `before`, or none when it has none there.
+    pub fn put_back(&mut self, id: &str, before: &UserSettings) {
+        if self.values.get(id) == before.values.get(id) {
+            return;
+        }
+        let values = Arc::make_mut(&mut self.values);
+        match before.values.get(id) {
+            Some(value) => values.insert(id.to_string(), value.clone()),
+            None => values.remove(id),
+        };
+        self.revision = self.revision.saturating_add(1);
+    }
+
     /// The settings file: `{"version": 1, "settings": {id: value…}}`, ids sorted.
     pub fn to_json(&self) -> Vec<u8> {
         let file = json!({ "version": FILE_VERSION, "settings": self.values.as_ref() });

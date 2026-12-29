@@ -102,6 +102,33 @@ fn an_agent_gives_up_no_work_without_discard() {
 }
 
 #[test]
+fn every_project_command_says_what_it_does_with_unsaved_work() {
+    let listed: Vec<&str> = engine::agent_rules::PROJECT_REPLACES.iter().chain(engine::agent_rules::PROJECT_KEEPS).copied().collect();
+    for spec in engine::command_specs().iter().filter(|spec| spec.id.starts_with("project.")) {
+        assert!(listed.contains(&spec.id), "{}: add it to a table of agent_rules.rs", spec.id);
+    }
+}
+
+#[test]
+fn what_an_agent_linked_stays_in_its_folder_for_the_window() {
+    let (inside, outside) = (folder("kept-inside"), folder("kept-outside"));
+    let roots = AutomationRoots::for_agents(Some(&inside), Some(&inside), None).unwrap();
+    let link = inside.join("later.fea");
+    let mut app = App::for_test();
+    execute(&mut app, &roots, "file.new", json!({})).unwrap();
+    execute(&mut app, &roots, "file.saveAs", json!({"path": inside.join("a.glyphcraft")})).unwrap();
+    execute(&mut app, &roots, "font.features.addPrefix", json!({"name": "later", "code": "include(later.fea);"})).unwrap();
+    std::fs::write(outside.join("secret.fea"), "# secret\n").unwrap();
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(outside.join("secret.fea"), &link).unwrap();
+        file_access::check_read(&link).unwrap_err();
+    }
+    std::fs::remove_dir_all(inside).unwrap();
+    std::fs::remove_dir_all(outside).unwrap();
+}
+
+#[test]
 fn an_agent_brings_no_link_that_leaves_its_folder() {
     let (inside, outside) = (folder("link-inside"), folder("link-outside"));
     let roots = AutomationRoots::for_agents(Some(&inside), Some(&inside), None).unwrap();

@@ -15,12 +15,12 @@ mod calls;
 #[cfg(test)]
 mod tests;
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use craft::automation::agents::{AgentLink, AgentSwitch, LinkProblem, WhenAppClosed};
@@ -71,6 +71,44 @@ fn reply(result: Result<Value, String>) -> Value {
         Ok(result) => json!({"ok": true, "result": result}),
         Err(error) => json!({"ok": false, "error": error}),
     }
+}
+
+/// By window, the field typed in and whether the person has just left it.
+type Fields = Arc<Mutex<HashMap<ViewportId, (egui::Id, bool)>>>;
+
+/// Keeps, for every text field of the app, that something was typed in it until the person leaves it: what a field holds
+/// may not be in the font before that. One pass longer, in which the field gives its text over.
+fn watch_fields(ctx: &Context, fields: Fields) {
+    ctx.on_end_pass(
+        "agents-typed",
+        Arc::new(move |ui| {
+            let ctx = ui.ctx();
+            let window = ctx.viewport_id();
+            let focused = ctx.memory(|memory| memory.focused());
+            let typed = ctx.input(|input| input.events.iter().any(changes_text));
+            let mut fields = fields.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some((id, left)) = fields.get_mut(&window)
+                && focused != Some(*id)
+            {
+                if std::mem::replace(left, true) {
+                    fields.remove(&window);
+                } else {
+                    ctx.request_repaint();
+                }
+            }
+            if typed
+                && let Some(id) = focused
+                && egui::TextEdit::load_state(ctx, id).is_some()
+            {
+                fields.insert(window, (id, false));
+            }
+        }),
+    );
+}
+
+fn changes_text(event: &Event) -> bool {
+    use egui::Key::{Backspace, Delete};
+    matches!(event, Event::Text(_) | Event::Paste(_) | Event::Cut | Event::Ime(_) | Event::Key { key: Backspace | Delete, pressed: true, .. })
 }
 
 /// What cancels a request's command and takes its progress.
@@ -178,7 +216,9 @@ pub struct Agents {
     server: Option<Server>,
     /// When the person last typed, and the time of the last input seen in each window.
     typed: Option<Instant>,
-    seen: std::collections::HashMap<ViewportId, f64>,
+    seen: HashMap<ViewportId, f64>,
+    /// The text field of each window that holds typed text the person has not left.
+    fields: Fields,
     /// An agent's quit: when it was asked, and whether unsaved work may go.
     quit: Option<(Instant, bool)>,
 }
@@ -191,6 +231,8 @@ impl Agents {
             Some(_) => AgentSwitch::watch(agents::LAUNCHER_ID, move || wake.request_repaint()),
             None => AgentSwitch::fixed(false, false),
         };
+        let fields = Fields::default();
+        watch_fields(ctx, Arc::clone(&fields));
         let version = format!("{} {}", agents::APP_NAME, env!("CARGO_PKG_VERSION"));
         Agents {
             link: AgentLink::new(dir.clone(), version),
@@ -206,6 +248,7 @@ impl Agents {
             server: None,
             typed: None,
             seen: Default::default(),
+            fields,
             quit: None,
         }
     }
@@ -407,7 +450,7 @@ impl Agents {
                     }
                 } else {
                     let typing = self.typed.is_some_and(|at| at.elapsed() < TYPING);
-                    let ask = Ask { roots, work: Some(incoming.work()), typing };
+                    let ask = Ask { roots, work: Some(incoming.work()), typing, fields: Arc::clone(&self.fields) };
                     ask.run(app, &request.method, &request.params, &mut self.quit)
                 }
             } else {
@@ -435,7 +478,7 @@ impl Agents {
             let typing = self.typed.is_some_and(|at| at.elapsed() < TYPING);
             // The quit under way is not itself in the way of it.
             let ending = std::mem::take(&mut app.gone);
-            if typing || may_quit(app, discard).is_err() {
+            if typing || may_quit(app, &self.fields, discard).is_err() {
                 self.quit = None;
             } else {
                 app.gone = true;
@@ -457,16 +500,20 @@ fn unsaved(app: &App) -> Vec<String> {
 }
 
 /// What is typed in the windows' fields and not in its font yet.
-fn held_texts(app: &App) -> Vec<HeldText> {
-    let held = |window: &crate::window::Window| {
+fn held_texts(app: &App, fields: &Fields) -> Vec<HeldText> {
+    let fields = fields.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut held = Vec::new();
+    for window in app.all() {
         let document = window.font.unwrap_or(0);
-        window.parts.held_texts().into_iter().map(move |name| HeldText { document, name })
-    };
-    app.all().flat_map(held).collect()
+        let own = std::iter::once(window.viewport.unwrap_or(ViewportId::ROOT)).chain(window.viewports.values().copied());
+        let typed = own.filter(|viewport| fields.contains_key(viewport)).map(|_| "text in a field".to_owned());
+        held.extend(window.parts.held_texts().into_iter().chain(typed).map(|name| HeldText { document, name }));
+    }
+    held
 }
 
 /// Whether an agent may end the app now: the names of the fonts whose unsaved work goes with it.
-fn may_quit(app: &App, discard: bool) -> Result<Vec<String>, String> {
+fn may_quit(app: &App, fields: &Fields, discard: bool) -> Result<Vec<String>, String> {
     let asks = |part: &&str| *part == SETTINGS || list::surface(part).is_some_and(|surface| surface.kind.asks());
     if app.waits() || app.all().any(|window| window.open.iter().any(asks)) {
         return Err("app.quit: Settings, a dialog or a question is open, and only the person closes it".to_owned());
@@ -476,7 +523,7 @@ fn may_quit(app: &App, discard: bool) -> Result<Vec<String>, String> {
         return Err("app.quit: a font is being saved: try again in a moment".to_owned());
     }
     let mut unsaved = unsaved(app);
-    unsaved.extend(held_texts(app).into_iter().map(|text| format!("typed {}", text.name)));
+    unsaved.extend(held_texts(app, fields).into_iter().map(|text| format!("typed {}", text.name)));
     if !discard && !unsaved.is_empty() {
         return Err(format!("app.quit: unsaved work in {}: save it, or pass `discard` to lose it", unsaved.join(", ")));
     }
@@ -508,6 +555,7 @@ struct Ask {
     roots: Arc<AutomationRoots>,
     work: Option<Work>,
     typing: bool,
+    fields: Fields,
 }
 
 impl Ask {
@@ -554,7 +602,7 @@ impl Ask {
         }
         if command == "app.quit" {
             let discard = params.get("discard").and_then(Value::as_bool) == Some(true);
-            let lost = may_quit(app, discard)?;
+            let lost = may_quit(app, &self.fields, discard)?;
             *quit = Some((Instant::now(), discard));
             app.ctx.request_repaint();
             return Ok(json!({"quitting": true, "discarded": lost}));
@@ -564,7 +612,7 @@ impl Ask {
             return Err(WAITS.to_owned());
         }
         let mut done = Err(format!("internal error (please report it): `{command}` was stopped"));
-        let held = held_texts(app);
+        let held = held_texts(app, &self.fields);
         app.session.hold_texts(held);
         app.step(command, |app| {
             // A step of an agent's is made in no letter the person works in.

@@ -182,11 +182,20 @@ window, a save beside the window or a drag is open, and for two seconds after th
 while Settings or a dialog is open. Without `discard` it is refused while a font has unsaved work; `file.close` is as well.
 A quit that the app has not followed after two seconds is off.
 
-**What an agent does not change.** Nothing kept in Settings, and nothing that is installed. Unsaved work is not given up
-without `discard`: `file.revertTo`, `file.revertToSaved`, `edit.clearHistory` and `file.reviewExternalChanges` with `accept`
-need it, and so does anything that would throw away undone steps, or close or quit over them or over text typed in a
-window. A command that would leave a font linking to a file outside the folder (a picture, an Import Font or Import
-Master source, an included feature file) is refused, also opening such a font. A screenshot's `path` ends in `.png`.
+**What an agent does not change.** Nothing kept in Settings, and nothing that is installed. The exceptions: the list of
+recent fonts is kept; where the person turned on test installs from automation, `testInstall` and `file.removeTestInstalls`
+work. What the app records of an agent's own command (the choices it exported with, say) is put back afterwards.
+
+**Unsaved work** is not given up without `discard`. This covers anything that would throw away undone steps, clear the
+undo history, or bring a font back to its file without writing it; accepting external changes
+(`file.reviewExternalChanges`); `project.revertInstances` on a project with unsaved changes; and closing or quitting over
+undone steps or over text typed in a field the person has not left.
+
+**Links.** A command that would leave a font linking to a file outside the folder (a picture, an Import Font or Import
+Master source, an included feature file) is refused, also opening such a font, and so is a relative link in a font that
+has no file yet. Files the command already wrote stay. What an agent linked is read inside the folder for as long as the
+app runs, by whoever reads it: the window does not follow such a link once it leads outside. A screenshot's `path` ends in
+`.png`.
 
 **Files.** Requests are confined as under [Confining file access](#confining-file-access), to the folder on the page:
 files are read from it and written to it. It is a whole path; with a part of a path no file is reached. The app's settings
