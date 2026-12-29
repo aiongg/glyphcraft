@@ -151,6 +151,7 @@ pub fn shape_string(items: &[Reach], rtl: Option<bool>, look: &Look<'_>) -> Stri
                         advances: Some(look.advance),
                         vertical: None,
                         drop_ignorable: true,
+                        by_character: false,
                     };
                     match glyphcraft_shaping::shape(look.shaper.shaping_font(), &request) {
                         Ok(glyphs) => {

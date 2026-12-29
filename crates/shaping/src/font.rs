@@ -6,6 +6,7 @@
 //! advances from the request's live function when it gives one, and turns a stopped or failed
 //! run into a [`ShapeError`].
 
+use std::collections::HashSet;
 use std::fmt;
 use std::ops::Range;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -164,6 +165,15 @@ impl ShapingFont {
         Some(without)
     }
 
+    /// The glyphs the font's `GDEF` calls marks.
+    pub fn marks(&self) -> HashSet<u16> {
+        const MARK: u16 = 3;
+        let font = read_fonts::FontRef::new(&self.bytes).ok();
+        let classes = font.as_ref().and_then(|f| f.gdef().ok()?.glyph_class_def()?.ok());
+        let marks = classes.iter().flat_map(|classes| classes.iter()).filter(|(_, class)| *class == MARK);
+        marks.map(|(glyph, _)| glyph.to_u16()).collect()
+    }
+
     /// The glyph a private-use code point stands for.
     pub fn private_use_glyph(&self, code_point: u32) -> Option<u16> {
         private_use_lookup(&self.private_use, code_point)
@@ -299,6 +309,9 @@ pub struct ShapeRequest<'a> {
     /// Leaves the glyphs of default-ignorable characters (joiners, variation selectors) out of the
     /// result; `false` gives a blank glyph without an advance for each.
     pub drop_ignorable: bool,
+    /// [`ShapedGlyph::cluster`] names the character itself for a mark and a joiner too; `false` gives them the cluster of
+    /// the letter they belong to.
+    pub by_character: bool,
 }
 
 /// A glyph's vertical metrics, font units.
@@ -323,6 +336,7 @@ impl<'a> ShapeRequest<'a> {
             advances: None,
             vertical: None,
             drop_ignorable: false,
+            by_character: false,
         }
     }
 }
@@ -415,6 +429,9 @@ pub fn shape(font: &ShapingFont, req: &ShapeRequest) -> Result<Vec<ShapedGlyph>,
     buffer.set_direction(direction);
     buffer.set_script(req.script.and_then(harfrust::Script::from_iso15924_tag));
     buffer.set_language(language);
+    if req.by_character {
+        buffer.set_cluster_level(harfrust::ClusterLevel::MonotoneCharacters);
+    }
     if req.drop_ignorable {
         // Hidden glyphs lose their advance and take this id, which no font has; they go below.
         buffer.set_invisible_glyph(Some(HIDDEN_GLYPH));

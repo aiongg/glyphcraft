@@ -292,6 +292,7 @@ impl Run {
                 advances: Some(&live_advance),
                 vertical: how.vertical.then_some(&live_vertical as &dyn Fn(u16) -> Option<glyphcraft_shaping::VerticalMetrics>),
                 drop_ignorable: self.hidden,
+                by_character: false,
             };
             let glyphs = match glyphcraft_shaping::shape(shaper.shaping_font(), &request) {
                 Ok(g) => g,

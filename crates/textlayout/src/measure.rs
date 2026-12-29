@@ -242,6 +242,7 @@ fn shape_segment(with: &With<'_>, text: &str, direction: ShapeDirection) -> Resu
             advances: Some(&live_advance),
             vertical: vertical.then_some(&live_vertical as &dyn Fn(u16) -> Option<VerticalMetrics>),
             drop_ignorable: false,
+            by_character: false,
         };
         let glyphs = glyphcraft_shaping::shape(with.shaper.shaping_font(), &request).map_err(|e| e.to_string())?;
         for g in glyphs {
