@@ -8,7 +8,7 @@ use glyphcraft_kit::controls::{fresh, words_in};
 use glyphcraft_kit::menu::context_menu;
 use glyphcraft_kit::{Look, gap, size};
 
-use super::letter_overlay::{kept, letter_with_edge};
+use super::letter_overlay::{Edge, kept, letter_with_edge};
 use super::{Drawn, Paper};
 
 const COLUMNS: usize = 6;
@@ -33,8 +33,8 @@ pub struct LetterGrid<'a> {
     pub picked: &'a BTreeSet<String>,
     /// Whether `picked` means these letters.
     pub here: bool,
-    /// The letters are for the left glyph of a pair.
-    pub right: bool,
+    /// The edge of the letters that meets the neighbor.
+    pub edge: Edge,
 }
 
 impl LetterGrid<'_> {
@@ -104,7 +104,7 @@ impl LetterGrid<'_> {
                     // All stand on one line, but one that would leave its cell is moved into it.
                     let (top, bottom) = ink.map_or((0.0, 0.0), |ink| (ink.y1 as f32 * EM / upm, ink.y0 as f32 * EM / upm));
                     let foot = (high * 0.7).min(high - 2.0 + bottom).max(2.0 + top);
-                    letter_with_edge(&painter, &mut shapes, drawn, name, self.right, EM, cell.center().x, cell.top() + foot, look.ink, look.hand)
+                    letter_with_edge(&painter, &mut shapes, drawn, name, self.edge, EM, cell.center().x, cell.top() + foot, look.ink, look.hand)
                 });
                 if !drew {
                     words_in(

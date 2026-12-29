@@ -230,6 +230,8 @@ impl Row {
 pub struct Plan {
     pub flow: Flow,
     pub rows: Vec<Row>,
+    /// Columns only: the same text set as lines, for what shows it side by side.
+    pub level: Vec<Row>,
 }
 
 impl Plan {
@@ -530,7 +532,7 @@ fn made(doc: &DocState, lines: &[Line], width: f64, set: &Set<'_>) -> Plan {
             });
         }
     }
-    Plan { flow: Flow::Lines, rows }
+    Plan { flow: Flow::Lines, rows, level: Vec::new() }
 }
 
 /// Whether the text is written in columns that follow one another to the right: by its first letter with a direction.
@@ -638,7 +640,8 @@ fn columned(doc: &DocState, lines: &[Line], height: f64, upright: Option<Place>,
             });
         }
     }
-    Plan { flow, rows }
+    let level = made(doc, lines, *LENGTH_RANGE.end(), &Set { direction: Way::LeftToRight, ..*set }).rows;
+    Plan { flow, rows, level }
 }
 
 /// How far letters on the baseline 0 reach above it and below it.
