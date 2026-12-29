@@ -118,14 +118,14 @@
 "5.2.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "5.2.3" = { engine = "complete", window = "complete", old_window = "partial" }
 "5.2.4" = { engine = "complete", window = "complete", old_window = "complete" }
-"5.2.5" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Slider, side handle and anchor handle (marked only on hover) work, but with an extra node in the wide drawing the slider still moves, the shape stays and no message shows; Layers + offers 'Axis Layer' only for glyph names starting with _" }
+"5.2.5" = { engine = "complete", window = "complete", old_window = "mostly" }
 "5.2.6" = { engine = "complete", window = "complete", old_window = "partial" }
 "5.2.7" = { engine = "complete", window = "complete", old_window = "mostly" }
 "5.2.8" = { engine = "complete", window = "complete", old_window = "complete" }
 "5.2.9" = { engine = "partial", window = "none", old_window = "partial", missing = "Waits for the engine: a list of the shapes that several letters share, also moved or mirrored, in all masters" }
 "5.2.10" = { engine = "complete", window = "none", old_window = "none", missing = "Window: not offered until after version 1" }
 "5.3.1" = { engine = "complete", window = "complete", old_window = "mostly" }
-"5.3.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "The corner is stored in every master, but Bold, where _corner.serif has no drawing, shows the plain stem instead of the first master's serif (and its Properties reads -100% where Light reads 100%)" }
+"5.3.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "5.3.3" = { engine = "complete", window = "complete", old_window = "mostly" }
 "5.3.4" = { engine = "complete", window = "complete", old_window = "partial" }
 "5.3.5" = { engine = "complete", window = "complete", old_window = "mostly" }
