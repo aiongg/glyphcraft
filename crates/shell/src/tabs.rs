@@ -152,7 +152,13 @@ fn one(ui: &mut Ui, rect: Rect, id: TabId, front: bool, tabs: &mut Tabs, cx: &Cx
         });
     }
     context_menu(ui, &response, "Tab", |ui| menu(ui, id, tabs, cx));
-    response.on_hover_text(name);
+    // One letter alone looks like others that are similar: the glyph's name tells them apart.
+    let glyph = tab.only_letter().filter(|glyph| *glyph != name);
+    response.on_hover_text(match glyph {
+        Some(glyph) if tab.own_name().is_some() => format!("{name} ({glyph})"),
+        Some(glyph) => glyph.to_owned(),
+        None => name,
+    });
 }
 
 /// 21.2.13 The menu of a tab, about this tab also when another one is in front.
@@ -241,7 +247,10 @@ fn all_tabs(ui: &mut Ui, rect: Rect, cx: &Cx<'_>) {
     let front = cx.tab().map(|tab| tab.id);
     let glyphs = craft::ui::contract::Entry::new(0, "Glyphs").checked(front.is_none());
     let texts = cx.desk.tabs().iter().enumerate().map(|(at, tab)| {
-        let title = tab.title(|letter| written(cx.font(), letter)).unwrap_or_else(|| "New Tab".to_owned());
+        let mut title = tab.title(|letter| written(cx.font(), letter)).unwrap_or_else(|| "New Tab".to_owned());
+        if let Some(glyph) = tab.only_letter().filter(|glyph| *glyph != title) {
+            title = format!("{title}   {glyph}");
+        }
         craft::ui::contract::Entry::new(at.saturating_add(1), title).checked(front == Some(tab.id))
     });
     let entries: Vec<craft::ui::contract::Entry<usize>> = std::iter::once(glyphs).chain(texts).collect();

@@ -450,6 +450,17 @@ impl Tab {
         Some(first.letters.iter().take(ENOUGH).map(|letter| show(letter)).collect())
     }
 
+    /// The glyph of a tab that holds one letter and nothing else.
+    pub fn only_letter(&self) -> Option<&str> {
+        match self.lines.as_slice() {
+            [line] => match line.letters.as_slice() {
+                [one] => Some(one),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
     /// Whether the tab holds this one letter and nothing else.
     pub fn holds_only(&self, letter: &str) -> bool {
         matches!(self.lines.as_slice(), [line] if matches!(line.letters.as_slice(), [one] if one == letter))
