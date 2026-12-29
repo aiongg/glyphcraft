@@ -217,6 +217,35 @@ fn gradients(painter: &egui::Painter, open: &Open<'_>, selection: &Selection) {
     }
 }
 
+/// A drawing as it was at one time: the document, the glyph, the layer, its side, and the revision of the font.
+pub(crate) type Drawing = (u64, String, String, LayerSide, u64);
+
+/// Leaves only that selected which the open drawing has: another master may have fewer nodes, shapes and anchors than the one
+/// before. `seen` is the drawing the selection was last compared with.
+pub(crate) fn keep_selected(page: &Page<'_>, seen: &mut Option<Drawing>) {
+    let (Some(tab), Some(doc)) = (page.cx.tab().filter(|tab| !tab.selection.is_empty()), page.cx.doc()) else { return };
+    let Some(worked) = page.worked() else { return };
+    let (layer, side) = page.drawing(worked.letter);
+    let now = (doc.id, worked.glyph, layer, side, doc.revision);
+    if seen.as_ref() == Some(&now) {
+        return;
+    }
+    let mut left = tab.selection.clone();
+    match Scene::from_font_side(&doc.font, None, &now.1, Some(&now.2), side) {
+        Some(scene) => left.retain_valid(&scene),
+        None => left = Selection::default(),
+    }
+    if left != tab.selection {
+        let before = tab.selection.clone();
+        page.cx.change_tab(move |tab| {
+            if tab.selection == before {
+                tab.selection = left;
+            }
+        });
+    }
+    *seen = Some(now);
+}
+
 /// Where the selection is on the screen, with room around it; a single node is seen from near.
 pub(crate) fn selected_place(page: &Page<'_>) -> Option<Rect> {
     let (open, tab) = (Open::of(page)?, page.cx.tab()?);
