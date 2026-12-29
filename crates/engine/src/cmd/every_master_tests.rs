@@ -149,6 +149,22 @@ fn a_change_stays_in_its_set_of_layers() {
     assert_eq!(every(&mut s, "path.reverseContours", alone).0, ["m01"], "kept to its layer");
 }
 
+#[test]
+fn a_path_locked_in_one_master_is_swapped_in_none() {
+    let mut s = font(3);
+    s.edit("lock", |f| {
+        let mut glyph = f.glyph_mut("n")?;
+        let Some(Shape::Path(path)) = glyph.layers.iter_mut().find(|l| l.id == "m02").and_then(|l| l.shapes.first_mut()) else { return Ok(()) };
+        path.info.locked = true;
+        Ok(())
+    })
+    .unwrap();
+    let before = s.font().unwrap().clone();
+    let steps = json!([{"command": "path.swapWithBackground", "params": {"glyph": "n", "layer": "m01"}}]);
+    let _ = s.execute("command.batch", &json!({"label": "Swap", "steps": steps, "everyMaster": true}));
+    assert!(s.font().unwrap().same_as(&before));
+}
+
 /// Who deletes all there is draws this weight anew: the other masters keep their drawings.
 #[test]
 fn deleting_everything_empties_one_master() {
