@@ -21,7 +21,7 @@ use glyphcraft_widgets::Asked;
 use editor::Editor;
 use tree::{Filter, Key, Place, Sort};
 
-pub(crate) use act::{color_steps, show_drawing};
+pub(crate) use act::{batch, color_steps, show_drawing};
 pub(crate) use rows::attached_icon;
 pub(crate) use tree::{attached_name, name_of};
 
