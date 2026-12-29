@@ -15,7 +15,14 @@ use glyphcraft_kit::{Cx, Value, json};
 
 use crate::Asked;
 use crate::color_letters::{ColorLetters, Way};
+use crate::fields::Combo;
 
+/// The size that is as large as fits.
+const FIT: &str = "Fit";
+const SIZES_OFFERED: [u16; 8] = [12, 18, 24, 36, 48, 72, 144, 288];
+/// The least and the most points of a size.
+const SMALLEST: f32 = 6.0;
+const LARGEST: f32 = 2000.0;
 /// The most instances shown side by side.
 const MOST: usize = 64;
 /// How far a blurred letter spreads, as a share of the em.
@@ -93,6 +100,7 @@ pub struct Choices {
     turned: bool,
     blurred: bool,
     palette: usize,
+    size: Option<f32>,
 }
 
 #[derive(Default)]
@@ -103,6 +111,8 @@ pub struct Styled {
     pub swapped: bool,
     pub turned: bool,
     pub blurred: bool,
+    /// The size of one em in points; none: as large as fits the room.
+    pub size: Option<f32>,
     line: Asked,
     styles: Vec<Style>,
     /// The palette of the color letters.
@@ -123,13 +133,14 @@ fn located(doc: &DocState, values: &[f64]) -> Value {
 
 impl Styled {
     pub fn choices(&self) -> Choices {
-        let Styled { shows, ref sliders, swapped, turned, blurred, palette, .. } = *self;
-        Choices { shows, sliders: sliders.clone(), swapped, turned, blurred, palette }
+        let Styled { shows, ref sliders, swapped, turned, blurred, palette, size, .. } = *self;
+        Choices { shows, sliders: sliders.clone(), swapped, turned, blurred, palette, size }
     }
 
     pub fn begin_with(&mut self, choices: Choices) {
-        let Choices { shows, sliders, swapped, turned, blurred, palette } = choices;
+        let Choices { shows, sliders, swapped, turned, blurred, palette, size } = choices;
         (self.shows, self.sliders, self.swapped, self.turned, self.blurred, self.palette) = (shows, sliders, swapped, turned, blurred, palette);
+        self.size = size;
     }
 
     /// The list of what can be shown; `all`: also one letter in every instance.
@@ -169,6 +180,21 @@ impl Styled {
             && let Some(palette) = pick(ui, "Palette", self.palette, &names, width)
         {
             self.palette = palette;
+        }
+    }
+
+    /// How large the letters are: fitted to the room, or a number of points that is typed or picked.
+    pub fn choose_size(&mut self, ui: &mut Ui, width: f32) {
+        let now = self.size.map_or_else(|| FIT.to_owned(), |size| format!("{size} pt"));
+        let usual: Vec<String> = std::iter::once(FIT.to_owned()).chain(SIZES_OFFERED.iter().map(|size| format!("{size} pt"))).collect();
+        let Some(typed) = Combo::new("Preview Size", Some(&now), &usual).show(ui, width) else { return };
+        let typed = typed.trim();
+        if typed.is_empty() || typed.eq_ignore_ascii_case(FIT) {
+            self.size = None;
+        } else if let Ok(size) = typed.trim_end_matches("pt").trim().replace(',', ".").parse::<f32>()
+            && size.is_finite()
+        {
+            self.size = Some(size.clamp(SMALLEST, LARGEST));
         }
     }
 
