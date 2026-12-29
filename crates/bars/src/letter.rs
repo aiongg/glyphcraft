@@ -5,10 +5,11 @@ use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::rc::Rc;
 
 use glyphcraft_kit::engine::model::Font;
-use glyphcraft_kit::message;
+use glyphcraft_kit::message::{self, Tone};
 use glyphcraft_kit::{Cx, Part, Tool, Ui, Value, json, plain};
 use glyphcraft_widgets::acting::{self, chosen};
 use glyphcraft_widgets::choose::{Row, choose};
+use glyphcraft_widgets::ending::ending_note;
 use glyphcraft_widgets::fields::{Line, SEVERAL, SEVERAL_SHORT};
 use glyphcraft_widgets::{Answer, Asked, Entered, Keyed};
 
@@ -49,6 +50,8 @@ pub struct Letter {
     /// The question answered last, and a short text that stands for it.
     known: Option<(Rc<Value>, String)>,
     more: bool,
+    /// The name last typed into the field of the name, and what there is to say about its ending.
+    renamed: (String, Asked),
 }
 
 /// The letters the bar is about: those selected in the text or in the Glyphs view, else the one in hand.
@@ -104,7 +107,7 @@ impl Part for Letter {
         let shown = Shown::of(cx, answer.as_ref(), self.of(answer.as_ref()));
         let fit = Fit { extra: if ui.available_width() < ROOMY { 0.0 } else { EXTRA } };
         grid::show(ui, &[COLUMNS], fit, &mut self.more, |ui, field| match field {
-            Name => shown.name(ui, cx),
+            Name => shown.name(ui, cx, &mut self.renamed),
             Master => master(ui, cx),
             Field::Left => shown.metric(ui, cx, LEFT),
             Width => shown.metric(ui, cx, WIDTH),
@@ -155,14 +158,22 @@ impl Shown {
         !self.glyph_box.is_null()
     }
 
-    fn name(&self, ui: &mut Ui, cx: &Cx<'_>) {
+    fn name(&self, ui: &mut Ui, cx: &Cx<'_>, (renamed, ending): &mut (String, Asked)) {
         let width = ui.available_width();
         if self.several {
             let _ = Line::new("Name", Some("")).gray(SEVERAL).enabled(false).show(ui, width);
         } else if let Some(new) = Line::new("Name", Some(&self.one)).enabled(self.any() && !self.locked).of(&self.of).tip("Name").show(ui, width) {
+            new.trim().clone_into(renamed);
             cx.enter(format!("name of {}", self.one), "glyph.rename", json!({ "glyph": self.one, "newName": new.trim() }));
         }
         message::refused_at(ui, cx, &format!("name of {}", self.one), ui.min_rect());
+        // While the renamed letter is in hand.
+        if !self.several && *renamed == self.one && self.one.contains('.') {
+            let answer = ending.get(ui, cx, "glyph.nameAdvice", &json!({ "names": [self.one] }));
+            if let Some(said) = answer.and_then(|answer| ending_note(&answer)) {
+                message::card_under(ui, egui::Id::unique("name ending"), ui.min_rect(), Tone::Warn, &said);
+            }
+        }
     }
 
     fn metric(&self, ui: &mut Ui, cx: &Cx<'_>, (icon, name, word, to, by): Metric) {
