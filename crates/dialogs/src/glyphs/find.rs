@@ -3,7 +3,7 @@
 use glyphcraft_kit::controls::icon_toggle;
 use glyphcraft_kit::{Cx, Look, Part, Room, RowDef, RowState, Ui};
 use glyphcraft_widgets::NameField;
-use glyphcraft_widgets::name_field::put;
+use glyphcraft_widgets::name_field::{put, put_next};
 
 const ID: &str = "23.2.14";
 
@@ -15,6 +15,8 @@ pub struct Find {
     field: NameField,
     /// It stays open beside the line, and *Insert* doesn't close it.
     pinned: bool,
+    /// Something went in since it was pinned: the next goes behind it.
+    went: bool,
 }
 
 impl Part for Find {
@@ -29,10 +31,11 @@ impl Part for Find {
     }
 
     fn options(&mut self, ui: &mut Ui, _: &Cx<'_>) {
-        if icon_toggle(ui, "pin", "Keep Open", self.pinned) {
-            self.pinned = !self.pinned;
+        let pin = icon_toggle(ui, "pin", "Keep Open", self.pinned);
+        let words = egui::Label::new(egui::RichText::new("Keep Open").color(Look::of(ui).text)).selectable(false).sense(egui::Sense::click());
+        if ui.add(words).clicked() || pin {
+            (self.pinned, self.went) = (!self.pinned, false);
         }
-        ui.label(egui::RichText::new("Keep Open").color(Look::of(ui).text));
     }
 
     fn stands_aside(&self) -> bool {
@@ -55,8 +58,13 @@ impl Part for Find {
         if named.is_empty() {
             return false;
         }
-        put(cx, named);
+        if self.went {
+            put_next(cx, named);
+        } else {
+            put(cx, named);
+        }
         if self.pinned {
+            self.went = true;
             self.field.again();
         }
         !self.pinned
