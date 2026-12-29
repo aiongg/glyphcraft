@@ -136,6 +136,9 @@ struct Axis {
     tag: String,
     name: String,
     default: f64,
+    /// The ends of the axis in the font.
+    min: f64,
+    max: f64,
     steps: Vec<f64>,
 }
 
@@ -249,6 +252,8 @@ impl WebFont {
                     name: name_of(&font, axis.name_id()).unwrap_or_else(|| tag.trim_end().to_string()),
                     tag: format!("{tag:<4}"),
                     default,
+                    min,
+                    max,
                     steps: steps(min, default, max, instances.iter().filter_map(|one| one.places.get(nth)).copied()),
                 })
             })
