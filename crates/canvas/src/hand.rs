@@ -43,6 +43,8 @@ pub(crate) struct Hand {
     tools: ToolSession,
     /// The tool the session was last given.
     given: Option<&'static str>,
+    /// The font and revision the tool was last asked about.
+    seen: Option<(u64, u64)>,
     /// What the tool asks to draw, in units of the open letter.
     pub overlays: Vec<Overlay>,
     /// The only shapes whose nodes show, while *Focus on Selected Paths* is on.
@@ -253,7 +255,10 @@ pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>, held: &Held, d
         cx.say_with(words, "Turn Off Alignment", move |cx| cx.run("component.disableAutomaticAlignment", params));
     }
     let fresh = held.borrow().given.is_none_or(|given| given != tool && given != NOTE_SELECT);
-    if did.is_empty() && !fresh {
+    // An undo changes the font while the pointer rests.
+    let font = cx.doc().map(|doc| (doc.id, doc.revision));
+    let changed = held.borrow().seen != font;
+    if did.is_empty() && !fresh && !changed {
         return;
     }
     let (drawing, side) = page.drawing(letter);
@@ -269,6 +274,7 @@ pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>, held: &Held, d
     ui.ctx().request_repaint();
     cx.work(move |session, desk, stand| {
         let mut hand = held.borrow_mut();
+        hand.seen = font;
         let said = hand.work(session, desk, stand, tool, target, (view, size, small), (under, clicked), did);
         if let Some(text) = hand.copied.take() {
             ctx.copy_text(text);

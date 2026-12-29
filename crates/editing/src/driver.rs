@@ -349,7 +349,8 @@ impl ToolSession {
     /// cleared.
     pub fn report(&mut self, session: &mut Session, errors: Vec<String>) -> Report {
         self.sync(session);
-        if !(self.toolbox.hoi_picks().is_empty() && self.handles.instructions().is_empty()) {
+        let drawing = self.toolbox.active_id() == "draw" && !self.toolbox.busy();
+        if drawing || !(self.toolbox.hoi_picks().is_empty() && self.handles.instructions().is_empty()) {
             // Where no glyph is edited, there is nothing to find them in.
             let _ = self.run_tool(session, |toolbox, handles, cx| {
                 toolbox.follow(cx.scene);
