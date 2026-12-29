@@ -73,7 +73,8 @@ impl Exports {
         });
         if let Some(more) = more {
             if speak {
-                self.sheet.add_language(ui, &answer.asked, more, first.name.clone());
+                let taken = more.languages().iter().map(|(tag, _)| (*tag).to_owned()).collect();
+                self.sheet.add_language(ui, &answer.asked, more.key(), taken, first.name.clone());
             }
             self.sheet.language_rows(ui, cx, hand, &answer.asked, more);
         }
