@@ -23,6 +23,8 @@ pub struct Choices {
     pub remove_overlap: bool,
     pub autohint: bool,
     pub color: bool,
+    /// One more font for each color palette.
+    pub each_palette: bool,
     pub web_page: bool,
     pub name_list: bool,
     /// One file for all styles of a format.
@@ -33,6 +35,7 @@ pub struct Choices {
     pub truetype: bool,
     pub variable_autohint: bool,
     pub variable_color: bool,
+    pub variable_each_palette: bool,
     pub variable_web_page: bool,
     pub selected: bool,
     pub picture: usize,
@@ -52,6 +55,7 @@ impl Default for Choices {
             remove_overlap: true,
             autohint: true,
             color: true,
+            each_palette: false,
             web_page: false,
             name_list: false,
             collection: false,
@@ -59,6 +63,7 @@ impl Default for Choices {
             truetype: true,
             variable_autohint: false,
             variable_color: true,
+            variable_each_palette: false,
             variable_web_page: false,
             selected: false,
             picture: 0,
@@ -90,18 +95,20 @@ fn place(all: &[(&str, &str)], kept: &Value) -> usize {
 
 impl Choices {
     /// The switches by the names they are kept under.
-    fn switches(&mut self) -> [(&'static str, &mut bool); 12] {
+    fn switches(&mut self) -> [(&'static str, &mut bool); 14] {
         [
             ("static", &mut self.fixed),
             ("variable", &mut self.variable),
             ("removeOverlap", &mut self.remove_overlap),
             ("autohint", &mut self.autohint),
             ("color", &mut self.color),
+            ("eachPalette", &mut self.each_palette),
             ("webPage", &mut self.web_page),
             ("nameList", &mut self.name_list),
             ("collection", &mut self.collection),
             ("variableAutohint", &mut self.variable_autohint),
             ("variableColor", &mut self.variable_color),
+            ("variableEachPalette", &mut self.variable_each_palette),
             ("variableWebPage", &mut self.variable_web_page),
             ("selected", &mut self.selected),
         ]

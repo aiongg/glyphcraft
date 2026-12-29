@@ -96,6 +96,11 @@ impl Done {
                 let at = font.get("instanceIndex").and_then(Value::as_u64).and_then(|at| usize::try_from(at).ok());
                 (at.and_then(|at| names.get(at)).cloned().unwrap_or_else(stem), key_of(at))
             };
+            // The font of one palette is a row of its own.
+            let name = match word(font, "palette") {
+                Some(palette) => format!("{name} {palette}"),
+                None => name,
+            };
             for warning in list(font, "warnings").filter_map(Value::as_str) {
                 self.say(&name, warning);
             }
@@ -103,7 +108,7 @@ impl Done {
                 continue;
             }
             // A style in OTF and in TTF is one row.
-            match self.written.iter_mut().find(|one| one.key.as_ref() == Some(&key)) {
+            match self.written.iter_mut().find(|one| one.key.as_ref() == Some(&key) && one.name == name) {
                 Some(one) => one.files.extend(own),
                 None => self.written.push(Written { name, key: Some(key), files: own }),
             }
