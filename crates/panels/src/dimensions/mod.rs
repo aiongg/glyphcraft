@@ -14,6 +14,7 @@ use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::{Font, Glyph};
 use glyphcraft_kit::letters::flatten;
 use glyphcraft_kit::menu::{context_menu, menu_line, menu_row};
+use glyphcraft_kit::scrub::row_drag_given_up;
 use glyphcraft_kit::{Cx, Fit, Front, Look, Part, Place, Tool, Ui, Value, gap, json, size};
 use glyphcraft_widgets::NameButton;
 use glyphcraft_widgets::asked::{Answer, Asked, settings_changed};
@@ -39,6 +40,8 @@ pub struct Dimensions {
     /// The letter, or the cut of a letter, that *−* removes.
     chosen: Option<(String, Option<u32>)>,
     typing: Option<Typing>,
+    /// The letter that is dragged to another place.
+    held: Option<String>,
     adding: NameButton,
 }
 
@@ -52,6 +55,7 @@ struct Typing {
 /// What the person did with a letter or a number.
 enum Did {
     Choose(String, Option<u32>),
+    Drag(String),
     Type(String, u32),
     Open(String),
     Move(String, u32),
@@ -183,6 +187,10 @@ impl Dimensions {
                 self.enter(cx, master);
                 self.chosen = Some((glyph, cut));
             }
+            Did::Drag(glyph) => {
+                self.enter(cx, master);
+                self.held = Some(glyph);
+            }
             Did::Type(glyph, cut) => {
                 self.enter(cx, master);
                 self.type_in(cells, &glyph, cut);
@@ -213,6 +221,54 @@ impl Dimensions {
                 cx.run("dimensions.removeGlyph", json!({ "glyph": glyph, "script": self.script }));
                 self.chosen = None;
             }
+        }
+    }
+
+    /// Shows where the held letter would go, and puts it there when the pointer lets go.
+    fn drag(&mut self, ui: &Ui, cx: &Cx<'_>, answer: &Value, cells: &[Cell], shift: egui::Vec2, from_right: bool) {
+        if self.held.is_none() {
+            return;
+        }
+        let (released, down, at) = ui.input(|input| (input.pointer.primary_released(), input.pointer.primary_down(), input.pointer.latest_pos()));
+        if row_drag_given_up(ui) || (!released && !down) {
+            self.held = None;
+            return;
+        }
+        let seen = ui.clip_rect();
+        let landing = at.filter(|at| seen.x_range().contains(at.x)).and_then(|at| lands(cells, at - shift, from_right));
+        if !released {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+            // The list goes on where the pointer is held at its edge.
+            if let Some(at) = at {
+                let by = if at.y < seen.top() + a::NUMBER_LINE {
+                    6.0
+                } else if at.y > seen.bottom() - a::NUMBER_LINE {
+                    -6.0
+                } else {
+                    0.0
+                };
+                if by != 0.0 {
+                    ui.scroll_with_delta(vec2(0.0, by));
+                    ui.ctx().request_repaint();
+                }
+            }
+            if let Some(landing) = &landing {
+                let room = landing.line.translate(shift);
+                ui.painter().vline(room.center().x, room.y_range(), Stroke::new(2.0, Look::of(ui).hold));
+            }
+            return;
+        }
+        if !glyphcraft_kit::controls::fresh(ui) {
+            return;
+        }
+        let (Some(held), Some(landing)) = (self.held.take(), landing) else { return };
+        let names: Vec<&str> = list(answer, "glyphs").iter().filter_map(|entry| entry["glyph"].as_str()).collect();
+        let Some(from) = names.iter().position(|name| *name == held) else { return };
+        let before = cells.get(landing.gap).and_then(|cell| names.iter().position(|name| *name == cell.letter.glyph)).unwrap_or(names.len());
+        // The place is counted with the letter taken out.
+        let to = if before > from { before - 1 } else { before };
+        if to != from {
+            cx.run("dimensions.moveGlyph", json!({ "glyph": held, "index": to, "script": self.script }));
         }
     }
 
@@ -342,6 +398,27 @@ fn open(cx: &Cx<'_>, glyph: String) {
     }
 }
 
+/// Where a letter that is held would go: before the cell `gap`, marked by `line`.
+struct Landing {
+    gap: usize,
+    line: Rect,
+}
+
+/// The place in the lines of letters that is nearest to the pointer.
+fn lands(cells: &[Cell], at: Pos2, from_right: bool) -> Option<Landing> {
+    // The letters of a line share their baseline.
+    let low = |cell: &Cell| cells.iter().filter(|other| other.origin.y == cell.origin.y).map(|other| other.room.bottom()).fold(f32::MIN, f32::max);
+    let baseline = cells.iter().find(|cell| at.y <= low(cell)).or_else(|| cells.last())?.origin.y;
+    let line: Vec<(usize, &Cell)> = cells.iter().enumerate().filter(|(_, cell)| cell.origin.y == baseline).collect();
+    let past = |cell: &Cell| if from_right { at.x > cell.room.center().x } else { at.x < cell.room.center().x };
+    let (gap, cell, before) = match line.iter().find(|(_, cell)| past(cell)) {
+        Some(&(index, cell)) => (index, cell, true),
+        None => line.last().map(|&(index, cell)| (index + 1, cell, false))?,
+    };
+    let x = if before != from_right { cell.room.left() - 3.0 } else { cell.room.right() + 3.0 };
+    Some(Landing { gap, line: Rect::from_x_y_ranges(x..=x, cell.room.y_range()) })
+}
+
 /// The letter of a cell, its cuts and numbers, moved by `shift`.
 fn paint(ui: &Ui, cx: &Cx<'_>, doc: &DocState, cell: &Cell, shift: egui::Vec2, ground: Option<Color32>, targets: bool, chosen: Option<u32>) {
     let (painter, look) = (ui.painter(), Look::of(ui));
@@ -406,9 +483,11 @@ fn paint(ui: &Ui, cx: &Cx<'_>, doc: &DocState, cell: &Cell, shift: egui::Vec2, g
 fn clicks(ui: &mut Ui, cell: &Cell, shift: egui::Vec2, targets: bool, chosen: Option<u32>) -> Option<Did> {
     let mut did = None;
     let glyph = &cell.letter.glyph;
-    let letter = ui.interact(cell.room.translate(shift), ui.scope_id().with(("letter", glyph)), Sense::click());
+    let letter = ui.interact(cell.room.translate(shift), ui.scope_id().with(("letter", glyph)), Sense::click_and_drag());
     letter.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Letter {glyph}")));
-    if letter.double_clicked() {
+    if letter.drag_started_by(egui::PointerButton::Primary) {
+        did = Some(Did::Drag(glyph.clone()));
+    } else if letter.double_clicked() {
         did = Some(Did::Open(glyph.clone()));
     } else if letter.clicked() || letter.secondary_clicked() {
         did = Some(Did::Choose(glyph.clone(), None));
@@ -526,6 +605,7 @@ impl Part for Dimensions {
                 self.carry_out(cx, did, master, &layout.cells, targets);
             }
             self.field(ui, cx, master, &layout.cells, shift);
+            self.drag(ui, cx, &answer, &layout.cells, shift, of.from_right);
         });
         self.foot(ui, cx, targets);
     }

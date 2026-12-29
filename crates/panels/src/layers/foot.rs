@@ -79,7 +79,7 @@ fn fields(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>) {
     }
 }
 
-fn add(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>) {
+pub(super) fn add(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>) {
     let axes = !here.font.axes.is_empty();
     if menu_row(ui, "Background", !act::in_empty_background(here)) {
         act::add_background(cx, here);

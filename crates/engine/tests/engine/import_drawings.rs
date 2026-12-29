@@ -407,7 +407,7 @@ fn typing_the_name_of_an_icon_gives_the_icon() {
     let data = out["fonts"][0]["files"][0]["dataBase64"].as_str().unwrap();
     let data = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, data).unwrap();
     let order: Vec<String> = serde_json::from_value(out["glyphOrder"].clone()).unwrap();
-    let shaper = glyphcraft_shaping::ShapingFont::new(std::sync::Arc::from(data.as_slice()), &Default::default()).unwrap();
+    let shaper = glyphcraft_shaping::ShapingFont::new(std::sync::Arc::from(data.as_slice()), &[]).unwrap();
     for (typed, icon) in [("home", "home"), ("home-outline", "home-outline"), ("by", "by")] {
         let glyphs = glyphcraft_shaping::shape(&shaper, &glyphcraft_shaping::ShapeRequest::new(typed)).unwrap();
         let names: Vec<&str> = glyphs.iter().map(|g| order[usize::from(g.glyph)].as_str()).collect();
