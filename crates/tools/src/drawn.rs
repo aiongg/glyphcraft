@@ -11,9 +11,14 @@ use glyphcraft_pathops::{self as po, ExtremesOptions, add_extremes};
 
 use crate::geometry::dist;
 use crate::pencil::{MIN_SAMPLE, ends_cleared, nodes_of};
+use crate::spaced::spaced;
 
 /// Most smoothings whose nodes are kept to tell the line by.
 const MAX_MADE: usize = 128;
+/// How many times the accuracy of the smoothing the line may stray from the hand, so that its tremor gets no nodes.
+const CALM: f64 = 2.5;
+/// The nearest two nodes are set, in screen points. Corners stay where the hand turned.
+const APART: f64 = 14.0;
 /// How far a node may lie from where it was put, in units.
 const SAME: f64 = 1e-3;
 /// How far before and after a position, along the line and in screen points, its two directions are read. Shorter, and the
@@ -63,12 +68,13 @@ impl Drawn {
 
     fn fit(&self, smoothing: f64) -> Option<Vec<Node>> {
         let accuracy = smoothing_accuracy(smoothing);
+        let within = self.unit * accuracy * CALM;
         let near = self.unit * accuracy.max(MIN_SAMPLE);
         let way = if self.closed { without_overshoot(&self.way, self.unit * CORNER_ARM) } else { &self.way };
         let corners = corners(way, self.closed, self.unit * CORNER_ARM, accuracy);
         let fitted = match corners.first() {
-            None if self.closed => fit_polyline(way, self.unit * accuracy, true),
-            None => fit_polyline(&ends_cleared(way, near), self.unit * accuracy, false),
+            None if self.closed => fit_polyline(way, within, true),
+            None => fit_polyline(&ends_cleared(way, near), within, false),
             Some(&first) => {
                 // A closed line is fitted from its first corner round to the same corner.
                 let (way, cuts): (Vec<Point>, Vec<usize>) = if self.closed {
@@ -81,14 +87,14 @@ impl Drawn {
                 for pair in cuts.windows(2) {
                     let &[from, to] = pair else { continue };
                     let run = ends_cleared(way.get(from..=to).unwrap_or_default(), near);
-                    let run = fit_polyline(&run, self.unit * accuracy, false);
+                    let run = fit_polyline(&run, within, false);
                     let goes_on = !out.is_empty();
                     out.extend(run.elements().iter().filter(|el| !(goes_on && matches!(el, PathEl::MoveTo(_)))).copied());
                 }
                 out
             }
         };
-        let nodes = with_extremes(nodes_of(&fitted, self.closed), self.closed);
+        let nodes = spaced(with_extremes(nodes_of(&fitted, self.closed), self.closed), self.closed, way, self.unit * APART);
         let least = if self.closed { 1 } else { 2 };
         (nodes.len() >= 2 && nodes.iter().filter(|n| n.on_curve()).count() >= least).then_some(nodes)
     }

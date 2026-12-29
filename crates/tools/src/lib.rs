@@ -84,6 +84,7 @@ pub mod select;
 pub mod selection;
 pub mod snap;
 pub mod snap_guides;
+mod spaced;
 pub mod spiro;
 pub mod stroked;
 pub mod suggestions;
