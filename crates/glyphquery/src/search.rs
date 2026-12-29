@@ -93,6 +93,38 @@ pub fn hex_code_point(term: &str) -> Option<u32> {
     u32::from_str_radix(digits, 16).ok().filter(|&cp| cp <= 0x10FFFF)
 }
 
+/// How near `name` is to what was typed, less being nearer: the name itself, the name in other letter case, a name that
+/// begins with it, any other. Lists one chooses from sort by it, so that the exact name comes first.
+pub fn closeness(name: &str, typed: &str) -> u8 {
+    let typed = typed.trim();
+    if name == typed {
+        return 0;
+    }
+    let (name, typed) = (name.to_lowercase(), typed.to_lowercase());
+    match () {
+        () if name == typed => 1,
+        () if name.starts_with(&typed) => 2,
+        () => 3,
+    }
+}
+
+/// The glyph among `names` that is exactly the one asked for: by its name, by its name in other letter case, or by its
+/// character or code point.
+pub fn exact_glyph<'a>(font: &Font, names: &'a [String], typed: &str) -> Option<&'a str> {
+    let typed = typed.trim();
+    if typed.is_empty() {
+        return None;
+    }
+    let by_name = names.iter().map(|name| (closeness(name, typed), name)).filter(|(near, _)| *near < 2).min_by_key(|(near, _)| *near);
+    if let Some((_, name)) = by_name {
+        return Some(name);
+    }
+    let mut letters = typed.chars();
+    let character = letters.next().filter(|_| letters.next().is_none()).map(u32::from);
+    let code = character.or_else(|| hex_code_point(typed))?;
+    names.iter().find(|name| font.glyph(name).is_some_and(|glyph| glyph.unicodes.contains(&code))).map(String::as_str)
+}
+
 impl Matcher {
     pub fn new(search: &Search) -> Result<Matcher, QueryError> {
         if search.query.len() > MAX_SEARCH_BYTES {

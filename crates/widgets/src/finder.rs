@@ -85,17 +85,18 @@ impl Finder {
     }
 }
 
-/// The choices that fit `query`: those whose name begins with it, those whose name has it, then those it is said of.
+/// The choices that fit `query`: the one with that name, those whose name begins with it, those whose name has it, then those it is said of.
 pub(crate) fn found<'a>(choices: &'a [Choice], query: &str) -> Vec<&'a Choice> {
-    let query = query.trim().to_lowercase();
+    let typed = query.trim();
+    let query = typed.to_lowercase();
     let rank = |choice: &Choice| {
         let name = choice.name.to_lowercase();
         if name.starts_with(&query) {
-            Some(0)
+            Some(glyphcraft_glyphquery::closeness(&choice.name, typed))
         } else if name.contains(&query) || choice.also.to_lowercase().contains(&query) {
-            Some(1)
+            Some(3)
         } else if choice.what.to_lowercase().contains(&query) {
-            Some(2)
+            Some(4)
         } else {
             None
         }

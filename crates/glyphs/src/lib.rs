@@ -22,6 +22,7 @@ mod zoom;
 use std::rc::Rc;
 
 use egui::Rect;
+use glyphcraft_glyphquery::exact_glyph;
 use glyphcraft_kit::controls::{Typed, ask_paste, field_in_place, words_in};
 use glyphcraft_kit::state::Picked;
 use glyphcraft_kit::{Cx, Fit, Front, Look, Part, Ui, size};
@@ -64,6 +65,8 @@ struct Glyphs {
     cursor: Option<String>,
     /// While cells are dragged over: what was selected before.
     dragged: Option<Picked>,
+    /// The search whose exact glyph was selected.
+    searched: String,
     /// The glyph to scroll to at the next frame.
     reveal: Option<String>,
     /// The glyph that was selected alone at the last frame.
@@ -96,6 +99,7 @@ impl Part for Glyphs {
             list = self.table.sorted(ui, cx, list);
         }
         self.follow(cx);
+        self.found(cx, &list);
         self.keys(ui, cx, &list);
         self.carry_out(ui, cx, &list);
         match self.show {
@@ -144,6 +148,19 @@ impl Glyphs {
         }
     }
 
+    /// Selects the glyph that was searched for by its own name, once the list answers the search.
+    fn found(&mut self, cx: &Cx<'_>, list: &List) {
+        let typed = &cx.stand.overview.search;
+        if !self.lister.current || *typed == self.searched {
+            return;
+        }
+        self.searched.clone_from(typed);
+        if let Some(name) = cx.font().and_then(|font| exact_glyph(font, &list.names, typed)) {
+            self.reveal = Some(name.to_owned());
+            self.pick_one(name, cx);
+        }
+    }
+
     /// Where the glyph to scroll to stands. The list is a frame or more behind the font, so the wish stays until the glyph
     /// is in it, or is no longer selected.
     fn place_to_reveal(&mut self, cx: &Cx<'_>, list: &List) -> Option<usize> {
@@ -181,6 +198,14 @@ impl Glyphs {
                 self.reveal.clone_from(&self.cursor);
             }
             "edit.paste" => ask_paste(ui.ctx()),
+            sidebar::OPEN_FOUND => {
+                // The exact glyph, else the first that was found.
+                let exact = cx.font().and_then(|font| exact_glyph(font, &list.names, &cx.stand.overview.search));
+                if let Some(name) = exact.or_else(|| list.names.first().map(String::as_str)) {
+                    self.pick_one(name, cx);
+                    self.open(name, cx, list);
+                }
+            }
             review::REVIEWED => review::reviewed(cx, acting::targets(cx), list),
             "edit.select-all" => {
                 let names = list.names.iter().cloned().collect();

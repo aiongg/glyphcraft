@@ -292,6 +292,11 @@ pub fn text(ui: &mut Ui, name: &str, value: &str, enabled: bool, width: f32) -> 
 /// A search field: `name` says what it finds and stands in it while it is empty, what is typed stands in `words` at once, and Esc empties it. `focus` puts the cursor in it. `true`
 /// when the words changed.
 pub fn search(ui: &mut Ui, name: &str, words: &mut String, focus: bool, width: f32) -> bool {
+    search_entered(ui, name, words, focus, width).0
+}
+
+/// [`search`], and whether Return was pressed in the field.
+pub fn search_entered(ui: &mut Ui, name: &str, words: &mut String, focus: bool, width: f32) -> (bool, bool) {
     let before = words.clone();
     let mut field = TextField::search(name.to_owned(), Bind::bound(&mut *words))
         .placeholder(name.to_owned())
@@ -301,8 +306,8 @@ pub fn search(ui: &mut Ui, name: &str, words: &mut String, focus: bool, width: f
     if focus {
         field = field.request_focus(FocusRequest::Take);
     }
-    wide(ui, width, |ui| field.show(ui));
-    *words != before
+    let entered = wide(ui, width, |ui| field.show(ui).submitted);
+    (*words != before, entered)
 }
 
 pub fn check(ui: &mut Ui, label: &str, on: bool) -> Option<bool> {

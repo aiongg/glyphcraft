@@ -874,3 +874,10 @@ fn search_finds_a_glyph_by_its_code_or_production_name_whatever_it_is_called() {
     assert_eq!(find("u1F600"), vec!["face"]);
     assert_eq!(find("uni00660069"), vec!["f_i"]);
 }
+
+#[test]
+fn the_exact_name_is_nearest() {
+    let mut names = vec!["nine", "N", "ene", "n"];
+    names.sort_by_key(|name| crate::closeness(name, "n"));
+    assert_eq!(names, ["n", "N", "nine", "ene"]);
+}
