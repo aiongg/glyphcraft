@@ -8,4 +8,4 @@ engine-test = "test -p glyphcraft -p glyphcraft-cli -p glyphcraft-engine --test 
 xtask = "run --quiet --package xtask --"
 features = "run --quiet --package glyphcraft-features-check --bin glyphcraft-features-check --"
 layers = "run --quiet --package glyphcraft-features-check --bin layers --"
-handbook = "run --quiet --package glyphcraft-features-check --bin handbook --"
+handbook = "run --quiet --package glyphcraft-features-check --bin build-handbook --"

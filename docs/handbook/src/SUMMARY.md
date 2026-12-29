@@ -21,7 +21,6 @@
   - [Clean Up Kerning](clean-up-kerning.md)
   - [Pairs Already There](pairs-already-there.md)
   - [Merge Groups](merge-groups.md)
-- [Layers](layers.md)
 - [Lines](panel-lines.md)
 - [Preview](panel-preview.md)
 - [Properties](panel-properties.md)

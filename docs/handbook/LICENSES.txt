@@ -1,0 +1,11 @@
+The handbook's pages are built with mdBook, and these files of it come with the app:
+
+- mdBook's scripts and style sheets, Mozilla Public License 2.0. Their source: https://github.com/rust-lang/mdBook
+  The licence: https://www.mozilla.org/MPL/2.0/
+- highlight.js, BSD-3-Clause, Copyright (c) 2006 Ivan Sagalaev: https://github.com/highlightjs/highlight.js
+- clipboard.js, MIT, Copyright (c) Zeno Rocha: https://github.com/zenorocha/clipboard.js
+- mark.js, MIT, Copyright (c) 2014-2018 Julian Kühnel: https://github.com/julkue/mark.js
+- elasticlunr.js, MIT, Copyright (c) 2017 Wei Song: https://github.com/weixsong/elasticlunr.js
+- Icons of Font Awesome Free 6.2.0, CC BY 4.0, Copyright 2022 Fonticons, Inc.: https://fontawesome.com/license/free
+
+The text is in Source Sans 3, Copyright 2010-2024 Adobe, SIL Open Font License 1.1.

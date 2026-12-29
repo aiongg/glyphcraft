@@ -38,6 +38,7 @@ modules:
       - install -Dm644 share/metainfo/ai.storyteller.glyphcraft.metainfo.xml /app/share/metainfo/ai.storyteller.glyphcraft.metainfo.xml
       # With the licences.
       - mkdir -p /app/share/icons /app/share/doc && cp -R share/icons/hicolor /app/share/icons/ && cp -R share/doc/glyphcraft /app/share/doc/
+      - if [ -d share/glyphcraft ]; then cp -R share/glyphcraft /app/share/; fi
     sources:
       - type: dir
         path: stage
