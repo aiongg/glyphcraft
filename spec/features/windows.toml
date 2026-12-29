@@ -397,8 +397,12 @@ when = "v1"
 ref = "AFDKO"
 serves = ["17.2.3"]
 rows = [
-  { label = "Choose File…", serves = ["17.2.3"], note = "one font, or two to compare" },
-  { label = "Tables", serves = ["17.2.3"], note = "every value as a tree" },
+  { label = "Choose File…", serves = ["17.2.3"], note = "or a recent file, or a file dropped on the window; + puts a second one beside it" },
+  { label = "Tables", serves = ["17.2.3"], note = "each by its plain name, its name in the file and its size" },
+  { label = "Views", serves = ["17.2.3"], note = "heights on letters, glyphs, pairs, what turns into what, names and values" },
+  { label = "Every value", serves = ["17.2.3"], note = "as it stands in the file, as a tree" },
+  { label = "Find", serves = ["17.2.3"] },
+  { label = "Only what differs", serves = ["17.2.3"], note = "with two files" },
 ]
 
 [[group.f]]

@@ -243,6 +243,7 @@ use glyphcraft_engine_fonttools::cmd::outlines_file;
 use glyphcraft_engine_fonttools::cmd::sources;
 use glyphcraft_engine_fonttools::cmd::subset;
 use glyphcraft_engine_fonttools::cmd::table_tree;
+use glyphcraft_engine_fonttools::cmd::table_view;
 use glyphcraft_engine_fonttools::cmd::tables_file;
 use glyphcraft_engine_fonttools::cmd::tables_import;
 use glyphcraft_engine_fonttools::cmd::transform_file;
@@ -569,6 +570,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     color_export::specs,
     tables_file::specs,
     table_tree::specs,
+    table_view::specs,
     tables_import::specs,
     dump::specs,
     collection::specs,
