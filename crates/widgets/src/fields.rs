@@ -193,6 +193,11 @@ impl<'a> Line<'a> {
     }
 
     pub fn show(self, ui: &mut Ui, width: f32) -> Option<String> {
+        self.shown(ui, width).0
+    }
+
+    /// [`Line::show`], with what the field answers to the pointer, for a menu on it.
+    pub fn shown(self, ui: &mut Ui, width: f32) -> (Option<String>, egui::Response) {
         let rest = self.group.then(|| Rest::of(ui, self.name));
         let marked = rest.as_ref().is_some_and(|rest| !rest.edited(ui));
         let shown = |value: &str| if marked && !value.is_empty() { format!("@{value}") } else { value.to_owned() };
@@ -250,7 +255,8 @@ impl<'a> Line<'a> {
             field::kept(ui, &out.response, Holds::Words);
         }
         let entered = out.events.committed().cloned();
-        if self.group { entered.map(|name| name.trim().trim_start_matches('@').to_owned()) } else { entered }
+        let entered = if self.group { entered.map(|name| name.trim().trim_start_matches('@').to_owned()) } else { entered };
+        (entered, out.response)
     }
 }
 
