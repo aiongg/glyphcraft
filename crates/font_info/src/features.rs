@@ -196,6 +196,11 @@ pub struct Features {
 }
 
 impl Features {
+    /// Whether code or a new name was typed that the font doesn't have yet.
+    pub fn is_typing(&self) -> bool {
+        self.code.is_typing() || self.naming.as_ref().is_some_and(|(key, typed)| *typed != key.name)
+    }
+
     pub fn new() -> Features {
         Features {
             chosen: None,
