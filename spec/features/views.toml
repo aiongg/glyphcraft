@@ -16,6 +16,7 @@ ref = "Glyphs"
 serves = ["11.1", "11.2", "11.9", "12.1.5", "1.1.6"]
 details = [
   "One canvas holds all lines of the tab, at every zoom.",
+  "A letter without a width, as most accents are: the lines of the heights go a little to both sides of the origin, and a thin upright line stands at 0. The gray sample letter stands at the anchors of the accent.",
 ]
 rows = [
   { heading = "In every line", note = "one click opens a letter, a double click zooms to it" },
@@ -77,6 +78,7 @@ serves = ["10.1.1", "10.1.2", "10.1.3", "2.5.1"]
 rows = [
   { heading = "Sidebar", note = "where the panel Glyphs stands in the other tabs" },
   { label = "Search", key = "⌘F", at = "glyphs", serves = ["10.1.2", "4.3.2"], note = "name, character, Unicode, reading or note; options: *Name*, *Unicode*, *Note*, *Match Case*, *Regular Expression*" },
+  { label = "Glyph the font lacks", level = 1, serves = ["10.1.3"], note = "when the search finds nothing: up to five glyphs known by what was typed, each with *Add*; *Add Glyphs…* for the rest. *(ours)*" },
   { label = "All", serves = ["10.1.1"] },
   { label = "Categories", serves = ["10.1.1"], note = "letters, figures, punctuation, symbols, marks, with their groups" },
   { label = "Glyph Sets", serves = ["10.1.5"], note = "scripts, languages, character sets and blocks, each with *have/of*; **+** opens Add Glyph Sets. *(ours: the list holds more than languages)*" },

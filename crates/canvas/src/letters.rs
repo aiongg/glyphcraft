@@ -3,7 +3,7 @@
 
 use egui::{Align2, FontId, Rect, Stroke, Ui, pos2, vec2};
 use glyphcraft_kit::engine::DocState;
-use glyphcraft_kit::engine::model::Glyph;
+use glyphcraft_kit::engine::model::{Glyph, Layer};
 use glyphcraft_kit::{DraggedLine, Tool, gap, icons, size};
 use glyphcraft_widgets::fields::Num;
 use glyphcraft_widgets::{color_letters, color_paint};
@@ -166,13 +166,72 @@ fn pale(ui: &Ui, page: &Page<'_>, doc: &DocState, (glyph, master): (&Glyph, &str
         return false;
     }
     let character = glyph.unicodes.first().and_then(|code| char::from_u32(*code)).filter(|c| !c.is_control() && !c.is_whitespace());
+    let Some(character) = character else { return false };
+    let units = f64::from(doc.font.units_per_em);
+    let em = scale * units as f32;
+    let layer = glyph.layer(master);
+    if let Some(mark) = layer.and_then(|layer| Mark::of(layer, units)) {
+        return in_window_font(ui, page, &format!("{ALONE}{character}"), at, em, Stands::At(mark, scale));
+    }
+    let width = layer.map_or(0.0, |layer| layer.width as f32 * scale);
+    let combines = behind::data().is_some_and(|data| data.canonical_combining_class(u32::from(character)) > 0);
+    if combines || width.abs() < 1.0 {
+        return in_window_font(ui, page, &format!("{ALONE}{character}"), at, em, Stands::Around(width / 2.0));
+    }
     // In the middle of its box, whose width was set without looking at this face.
-    let width = glyph.layer(master).map_or(0.0, |layer| layer.width as f32 * scale);
-    character.is_some_and(|character| in_window_font(ui, page, &character.to_string(), at, (scale * f32::from(doc.font.units_per_em), width)))
+    in_window_font(ui, page, &character.to_string(), at, em, Stands::Within(width))
 }
 
-/// Characters in the window's own font, pale, on the baseline at `at` and in the middle of `width`.
-fn in_window_font(ui: &Ui, page: &Page<'_>, characters: &str, at: egui::Pos2, (em, width): (f32, f32)) -> bool {
+/// Before an accent: without a letter it would be drawn with a dotted circle.
+const ALONE: char = '\u{00A0}';
+
+/// Where an accent belongs by the anchor it hangs on.
+#[derive(Clone, Copy)]
+struct Mark {
+    x: f64,
+    y: f64,
+    /// Which part of its ink is at that height.
+    part: Edge,
+}
+
+#[derive(Clone, Copy)]
+enum Edge {
+    Top,
+    Middle,
+    Bottom,
+}
+
+impl Mark {
+    /// Between its own anchor and the one for the next accent; with its own anchor alone a little past that.
+    fn of(layer: &Layer, units: f64) -> Option<Mark> {
+        /// How far from its anchor an accent begins, in parts of the em.
+        const PAST: f64 = 0.05;
+        let own = |begins: &str| layer.anchors.iter().find(|anchor| anchor.name.starts_with(begins));
+        let anchor = own("_top").or_else(|| own("_bottom")).or_else(|| own("_"))?;
+        let next = anchor.name.strip_prefix('_').and_then(|name| layer.anchors.iter().find(|other| other.name == name));
+        let (y, part) = match next.filter(|next| next.y != anchor.y) {
+            Some(next) => ((anchor.y + next.y) / 2.0, Edge::Middle),
+            None if anchor.name.starts_with("_top") => (anchor.y + PAST * units, Edge::Bottom),
+            None if anchor.name.starts_with("_bottom") => (anchor.y - PAST * units, Edge::Top),
+            None => (anchor.y, Edge::Middle),
+        };
+        (anchor.x.is_finite() && y.is_finite()).then_some(Mark { x: anchor.x, y, part })
+    }
+}
+
+/// Where the ink of a sample letter stands, from its origin on.
+#[derive(Clone, Copy)]
+enum Stands {
+    /// In the middle of a box this wide, and made smaller where it is wider.
+    Within(f32),
+    /// To both sides of this place.
+    Around(f32),
+    /// At the anchor of an accent; the second value is the scale.
+    At(Mark, f32),
+}
+
+/// Characters in the window's own font, pale, on the baseline at `at` or where `stands` says.
+fn in_window_font(ui: &Ui, page: &Page<'_>, characters: &str, at: egui::Pos2, em: f32, stands: Stands) -> bool {
     if !(em > 4.0 && em.is_finite()) {
         return false;
     }
@@ -183,13 +242,30 @@ fn in_window_font(ui: &Ui, page: &Page<'_>, characters: &str, at: egui::Pos2, (e
     let mut letter = egui::Shape::galley(egui::Pos2::ZERO - vec2(0.0, ascent), galley, page.look.pale);
     let ink = letter.visual_bounding_rect();
     let drawn = ink.width() * em / points;
-    // A wide character is made smaller, so that it doesn't reach over its neighbours. An accent has no width of its own.
-    if width > 0.0 && drawn > width {
+    // A wide character is made smaller, so that it doesn't reach over its neighbours.
+    if let Stands::Within(width) = stands
+        && width > 0.0
+        && drawn > width
+    {
         em *= width / drawn;
     }
     // The ink stands in the middle of its place, wherever the window's font has it in its own.
-    let beside = if width > 0.0 { (width - drawn.min(width)) / 2.0 - ink.left() * em / points } else { 0.0 };
-    letter.transform(egui::emath::TSTransform::new(at.to_vec2() + vec2(if beside.is_finite() { beside } else { 0.0 }, 0.0), em / points));
+    let by = em / points;
+    let (middle, up) = match stands {
+        Stands::Within(width) => (width / 2.0, 0.0),
+        Stands::Around(middle) => (middle, 0.0),
+        Stands::At(mark, scale) => {
+            let part = match mark.part {
+                Edge::Top => ink.top(),
+                Edge::Middle => ink.center().y,
+                Edge::Bottom => ink.bottom(),
+            };
+            (mark.x as f32 * scale, mark.y as f32 * scale + part * by)
+        }
+    };
+    let place = vec2(middle - ink.center().x * by, -up);
+    let place = if place.x.is_finite() && place.y.is_finite() { place } else { egui::Vec2::ZERO };
+    letter.transform(egui::emath::TSTransform::new(at.to_vec2() + place, by));
     ui.painter().add(letter);
     true
 }
@@ -333,7 +409,7 @@ fn numbers(ui: &Ui, page: &Page<'_>, doc: &DocState, row: &Row, bottom: f32) -> 
 fn missing(ui: &Ui, page: &Page<'_>, rect: Rect, (name, baseline, em): (&str, f32, f32)) {
     let own = behind::character(name).map(String::from);
     let text = own.or_else(|| behind::data().map(|data| data.name_to_text(name))).filter(|text| !text.is_empty() && !text.contains(char::is_control));
-    if text.is_some_and(|text| in_window_font(ui, page, &text, pos2(rect.left(), baseline), (em, rect.width()))) {
+    if text.is_some_and(|text| in_window_font(ui, page, &text, pos2(rect.left(), baseline), em, Stands::Within(rect.width()))) {
         return;
     }
     let rect = rect.shrink2(vec2(2.0, rect.height() * 0.2));
