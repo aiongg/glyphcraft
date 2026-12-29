@@ -328,7 +328,7 @@ rows = [
   { label = "Google Fonts", level = 1, serves = ["13.1.6"], when = "later" },
   { label = "Glyphs", serves = ["13.1.1"], note = "two icons: *All Glyphs* or *Selected Glyphs*" },
   { label = "Check Again", serves = ["13.1.1"], note = "an icon, with a dot once the font changed; while it checks a ring that fills, and a click stops it" },
-  { label = "Check Family Name Online", serves = ["13.1.1"], note = "only when you click it" },
+  { label = "Check Family Name Online", serves = ["13.1.1"], note = "only when you click it", when = "later" },
   { label = "Counts", serves = ["13.1.1", "13.1.4"], note = "*Errors*, *Warnings*, *Hints* and *Ignored*, each a switch; the last two are off at the start" },
   { label = "Problems", serves = ["13.1.1", "13.1.3"], note = "at the left a row for each kind, errors first" },
   { label = "Places", serves = ["13.1.3"], note = "at the right a picture of each place with a ring around it; a click opens the letter in its master, always in the same tab, and the arrow keys go from one to the next" },

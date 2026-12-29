@@ -247,7 +247,7 @@
 "12.2.9" = { engine = "n/a", window = "none", old_window = "none" }
 "12.2.10" = { engine = "complete", window = "complete" }
 "12.2.11" = { engine = "complete", window = "complete" }
-"13.1.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Font > Check lists errors, warnings and hints, but nothing offers the online check whether the family name is taken" }
+"13.1.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "13.1.2" = { engine = "complete", window = "partial", old_window = "partial", missing = "Window: a click on a mark selects nothing; repaired, not tried; an open end the Pen just made is marked too" }
 "13.1.3" = { engine = "complete", window = "complete", old_window = "mostly" }
 "13.1.4" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Right-click Ignore works on one picture or a whole kind; Shift-click does not pick several pictures (the stale ignored mark was not tried)" }
@@ -265,7 +265,7 @@
 "14.1.5" = { engine = "complete", window = "complete", old_window = "mostly" }
 "14.1.6" = { engine = "complete", window = "complete", old_window = "mostly" }
 "14.1.7" = { engine = "complete", window = "complete", old_window = "mostly" }
-"14.1.8" = { engine = "mostly", window = "complete", old_window = "partial", missing = "Larger: Export and import of spacing and kerning use our own text layout only; the metrics files of other font editors are not read or written" }
+"14.1.8" = { engine = "complete", window = "complete", old_window = "partial" }
 "14.2.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "14.2.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "14.2.3" = { engine = "complete", window = "mostly", old_window = "partial", missing = "Export lists problems with Leave Out; at the next export the left-out glyph exclamdown is asked about again" }
@@ -298,7 +298,7 @@
 "17.1.3" = { engine = "complete", window = "none", old_window = "mostly" }
 "17.1.4" = { engine = "none", window = "none", old_window = "none", missing = "Python scripts do not run" }
 "17.1.5" = { engine = "partial", window = "none", old_window = "partial", missing = "No extensions come with the app and there is no public list" }
-"17.2.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Agents work by commands: they can't click, type or read the window's elements" }
+"17.2.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "17.2.2" = { engine = "complete", window = "n/a", old_window = "n/a" }
 "17.2.3" = { engine = "complete", window = "complete", old_window = "mostly" }
 "18.1" = { window = "mostly", missing = "No node numbers or columns" }
@@ -376,7 +376,7 @@
 "22.1.7" = { window = "mostly", missing = "TTFStems and TTFZones show only their raw value" }
 "22.2.1" = { window = "mostly", missing = "Larger: Export of an icon set offers no Typing an Icon's Name Gives the Icon (only Web Page and List of Names and Codes); kind of color not judged, Export would not open again on a color icon set" }
 "22.2.2" = { window = "complete" }
-"22.2.3" = { window = "mostly", missing = "Larger: No Check Family Name Online in the Checks window" }
+"22.2.3" = { window = "complete" }
 "22.2.4" = { window = "mostly", missing = "Larger: a double click on a glyph of another open font only brings its window to the front" }
 "22.2.6" = { window = "mostly", missing = "Current Line saves as PDF only; no SVG" }
 "22.2.7" = { window = "complete" }
@@ -446,7 +446,7 @@
 "23.6.2" = { window = "complete" }
 "23.7.1" = { window = "complete" }
 "23.7.2" = { window = "complete" }
-"23.7.3" = { window = "mostly", missing = "Larger: the button opens the download page, the app doesn't install the new version itself" }
+"23.7.3" = { window = "complete" }
 "23.7.4" = { window = "complete" }
 "23.7.5" = { window = "complete" }
 "23.7.6" = { window = "complete" }
