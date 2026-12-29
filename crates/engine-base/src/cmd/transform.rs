@@ -28,7 +28,7 @@ const MAX_FILTER_STRING: usize = 1 << 20;
 
 // ── Origins ─────────────────────────────────────────────────────────────────────────────────────
 
-/// A height taken from the master's metrics. The order is the export string's `Origin` code.
+/// A height taken from the master's metrics. The order of the first five is the export string's `Origin` code.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MetricPoint {
     CapHeight,
@@ -36,15 +36,22 @@ pub enum MetricPoint {
     XHeight,
     HalfXHeight,
     Baseline,
+    Ascender,
+    Descender,
 }
 
+/// How many of the heights the export string can name.
+const CODES: u8 = 5;
+
 impl MetricPoint {
-    const ALL: [(&'static str, MetricPoint); 5] = [
+    const ALL: [(&'static str, MetricPoint); 7] = [
         ("capHeight", MetricPoint::CapHeight),
         ("halfCapHeight", MetricPoint::HalfCapHeight),
         ("xHeight", MetricPoint::XHeight),
         ("halfXHeight", MetricPoint::HalfXHeight),
         ("baseline", MetricPoint::Baseline),
+        ("ascender", MetricPoint::Ascender),
+        ("descender", MetricPoint::Descender),
     ];
 
     pub fn parse(s: &str) -> Option<Self> {
@@ -55,19 +62,18 @@ impl MetricPoint {
         Self::ALL.iter().find(|(_, m)| *m == self).map_or("baseline", |(n, _)| n)
     }
 
-    /// The export string's `Origin` value: 0 cap height … 4 baseline.
-    pub fn code(self) -> u8 {
-        match self {
-            MetricPoint::CapHeight => 0,
-            MetricPoint::HalfCapHeight => 1,
-            MetricPoint::XHeight => 2,
-            MetricPoint::HalfXHeight => 3,
-            MetricPoint::Baseline => 4,
-        }
+    /// The export string's `Origin` value: 0 cap height … 4 baseline; none for the ascender and the descender.
+    pub fn code(self) -> Option<u8> {
+        (0..CODES).find(|code| Self::from_code(*code) == Some(self))
     }
 
     pub fn from_code(code: u8) -> Option<Self> {
-        Self::ALL.get(usize::from(code)).map(|(_, m)| *m)
+        Self::ALL.get(usize::from(code)).filter(|_| code < CODES).map(|(_, m)| *m)
+    }
+
+    /// Where this height is in `master`, in font units.
+    pub fn height(self, font: &Font, master: &Master) -> f64 {
+        self.y(&master_metrics(font, master), font.metric_pos(master, metric::BASELINE, 0.0))
     }
 
     fn y(self, m: &Metrics, baseline: f64) -> f64 {
@@ -77,6 +83,8 @@ impl MetricPoint {
             MetricPoint::XHeight => m.x_height,
             MetricPoint::HalfXHeight => m.x_height / 2.0,
             MetricPoint::Baseline => baseline,
+            MetricPoint::Ascender => m.ascender,
+            MetricPoint::Descender => m.descender,
         }
     }
 }
@@ -100,9 +108,9 @@ pub enum Origin {
 pub fn parse_origin(p: &Params, default: Origin) -> Result<Origin> {
     let Some(v) = p.get("origin") else { return Ok(default) };
     match v {
-        Value::String(s) => MetricPoint::parse(s)
-            .map(Origin::Metric)
-            .ok_or_else(|| p.bad(format!("`origin`: \"{s}\" is not capHeight, halfCapHeight, xHeight, halfXHeight or baseline"))),
+        Value::String(s) => MetricPoint::parse(s).map(Origin::Metric).ok_or_else(|| {
+            p.bad(format!("`origin`: \"{s}\" is not ascender, capHeight, halfCapHeight, xHeight, halfXHeight, baseline or descender"))
+        }),
         Value::Array(_) => point(p, "origin", v).map(Origin::Reference),
         Value::Object(o) => {
             let field = |key: &str| o.get(key).filter(|v| !v.is_null());
@@ -126,9 +134,11 @@ pub fn parse_origin(p: &Params, default: Origin) -> Result<Origin> {
                 }
                 "metrics" => match text("metric")? {
                     None => Ok(Origin::Metric(MetricPoint::Baseline)),
-                    Some(s) => MetricPoint::parse(s)
-                        .map(Origin::Metric)
-                        .ok_or_else(|| p.bad(format!("`origin.metric`: \"{s}\" is not baseline, halfXHeight, xHeight, halfCapHeight or capHeight"))),
+                    Some(s) => MetricPoint::parse(s).map(Origin::Metric).ok_or_else(|| {
+                        p.bad(format!(
+                            "`origin.metric`: \"{s}\" is not ascender, capHeight, halfCapHeight, xHeight, halfXHeight, baseline or descender"
+                        ))
+                    }),
                 },
                 "layer" => Ok(Origin::Layer),
                 other => Err(p.bad(format!("`origin.mode` must be box, reference, metrics or layer, got \"{other}\""))),
@@ -165,8 +175,8 @@ pub fn origin_point(origin: Origin, bounds: Option<Rect>, font: &Font, master: &
     match origin {
         Origin::Box(b) => bounds.map_or(Point::ZERO, |r| b.point_in(r)),
         Origin::Reference(p) => p,
-        Origin::Metric(m) => Point::new(width / 2.0, m.y(&master_metrics(font, master), font.metric_pos(master, metric::BASELINE, 0.0))),
-        Origin::MetricLeft(m) => Point::new(0.0, m.y(&master_metrics(font, master), font.metric_pos(master, metric::BASELINE, 0.0))),
+        Origin::Metric(m) => Point::new(width / 2.0, m.height(font, master)),
+        Origin::MetricLeft(m) => Point::new(0.0, m.height(font, master)),
         Origin::Layer => {
             let m = master_metrics(font, master);
             Point::new(width / 2.0, (m.ascender + m.descender) / 2.0)
@@ -590,8 +600,12 @@ pub fn parse_transformations(text: &str) -> std::result::Result<Transformations,
 /// every item, settings at their neutral value left out, the origin always written. Only a
 /// metric origin can be written.
 pub fn write_transformations(t: &Transformations) -> std::result::Result<String, String> {
-    let Origin::Metric(origin) = t.origin else {
-        return Err("the export string holds only a metric origin: capHeight, halfCapHeight, xHeight, halfXHeight or baseline".into());
+    let code = match t.origin {
+        Origin::Metric(height) => height.code(),
+        _ => None,
+    };
+    let Some(code) = code else {
+        return Err("the export string holds only one of these origins: capHeight, halfCapHeight, xHeight, halfXHeight or baseline".into());
     };
     let mut out = String::from("Transformations;");
     let mut item = |key: &str, value: &dyn std::fmt::Display| {
@@ -620,7 +634,7 @@ pub fn write_transformations(t: &Transformations) -> std::result::Result<String,
     if t.translate.1 != 0.0 {
         item("OffsetY", &t.translate.1);
     }
-    item("Origin", &origin.code());
+    item("Origin", &code);
     if !t.include.is_empty() {
         item("include", &t.include.join(","));
     }

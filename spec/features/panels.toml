@@ -44,9 +44,9 @@ details = [
   "**Nothing selected:** Everything is gray.",
 ]
 rows = [
-  { label = "Tension", serves = ["1.2.6"], note = "1 to 100 %, to drag or type; both values when the handles differ" },
-  { label = "Steps", serves = ["1.2.6"], note = "eight small pictures from round to square" },
-  { label = "Balance Handles", serves = ["1.2.6"], note = "a button" },
+  { label = "Handles", serves = ["1.2.6"], note = "a field for each of the two, 1 to 100 %; several curves: from–to, and a number typed counts for all" },
+  { label = "Balance Handles", serves = ["1.2.6"], note = "the button between the fields" },
+  { label = "Steps", serves = ["1.2.6"], note = "eight small pictures from round to square, with a mark below where the handles are" },
 ]
 
 [[group.f]]
@@ -213,12 +213,13 @@ details = [
   "**Nothing selected:** It changes the whole letter; in Glyphs, all selected glyphs.",
 ]
 rows = [
-  { label = "Center", serves = ["2.2.1"], note = "nine points of the selection, a point you click, or a height such as *Half x-Height*" },
-  { label = "Move", serves = ["2.2.1"], note = "right and up, with a button for each direction" },
+  { label = "Center", serves = ["2.2.1"], note = "nine points of the selection, a point you click, or a height of the master from *Ascender* to *Descender*" },
+  { label = "Move", serves = ["2.2.1"], note = "sideways and up or down, each number between its two buttons" },
   { label = "Scale", serves = ["2.2.1"], note = "in percent, with a lock; *Larger* and *Smaller*" },
   { label = "Rotate", serves = ["2.2.1"], note = "degrees; left and right" },
-  { label = "Slant", serves = ["2.2.1", "5.2.4"], note = "degrees; left and right" },
+  { label = "Slant", serves = ["2.2.1", "5.2.4"], note = "degrees; left and right, up and down" },
   { label = "Flip", serves = ["2.2.1"], note = "horizontally, vertically" },
+  { label = "All Masters", serves = ["2.2.1"], note = "a button that stays pressed, or ⌥" },
 ]
 
 [[group.f]]

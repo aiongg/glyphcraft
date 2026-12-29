@@ -1,25 +1,37 @@
 //! 20.1.9 Transform: change the selection by exact numbers. With nothing selected the whole letter is changed, in the
 //! Glyphs view every selected glyph. Each press of a button is one step of Undo.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use egui::{Align, Layout, ScrollArea, Sense, vec2};
-use glyphcraft_kit::controls::{fresh, icon_button, pick, words};
+use egui::{Align, Layout, Rect, ScrollArea, Sense, Stroke, StrokeKind, vec2};
+use glyphcraft_kit::controls::{fresh, icon_button, icon_toggle};
+use glyphcraft_kit::engine::cmd::transform::MetricPoint;
 use glyphcraft_kit::engine::model::{Anchor, Shape};
 use glyphcraft_kit::engine::view_state::TransformSettings;
+use glyphcraft_kit::menu::{menu_line, menu_valued, menu_words};
 use glyphcraft_kit::{Cx, Front, Look, Part, Tool, Ui, Value, gap, json, size};
 
-use glyphcraft_widgets::fields::Num;
+use glyphcraft_widgets::fields::{Num, trimmed};
 
 use crate::target::{Target, with};
 
-/// The column of the names, and a field for a number.
-const NAMES: f32 = 48.0;
-const FIELD: f32 = 64.0;
-/// The square of the nine points, and how far the direction buttons move in a new window.
-const NINE: f32 = 36.0;
+/// How far the direction buttons move in a new window, and how far they slant up or down, in degrees.
 const STEP: f64 = 10.0;
+/// The square around the nine points and the side of what they lie in; a point and the chosen one.
+const NINE: f32 = 58.0;
+const APART: f32 = 22.0;
+const POINT: f32 = 3.6;
+const CHOSEN: f32 = 5.5;
+/// The room at both sides, between the two columns, and the narrowest field.
+const EDGE: f32 = 12.0;
+const BETWEEN: f32 = 10.0;
+const FIELD: f32 = 36.0;
+/// The widest field of one column, and the width of the lock between the two scales.
+const WIDEST: f32 = 96.0;
+const LOCK: f32 = 18.0;
+/// The narrowest menu of centers that still has the button for another click beside it.
+const MENU: f32 = 140.0;
 
 const POINTS: [(&str, &str); 9] = [
     ("topLeft", "Top Left"),
@@ -33,16 +45,18 @@ const POINTS: [(&str, &str); 9] = [
     ("bottomRight", "Bottom Right"),
 ];
 
-/// The other centers: the mode, the height for the mode `metrics`, and the name.
-const CENTERS: [(&str, &str, &str); 7] = [
-    ("box", "", "Selection"),
-    ("metrics", "baseline", "Baseline"),
-    ("metrics", "halfXHeight", "Half x-Height"),
-    ("metrics", "xHeight", "x-Height"),
-    ("metrics", "halfCapHeight", "Half Cap Height"),
-    ("metrics", "capHeight", "Cap Height"),
-    (CLICKED, "", "Clicked Point"),
+/// The heights of the font that can stay in place, from the top.
+const HEIGHTS: [(MetricPoint, &str); 7] = [
+    (MetricPoint::Ascender, "Ascender"),
+    (MetricPoint::CapHeight, "Cap Height"),
+    (MetricPoint::XHeight, "x-Height"),
+    (MetricPoint::HalfCapHeight, "Half Cap Height"),
+    (MetricPoint::HalfXHeight, "Half x-Height"),
+    (MetricPoint::Baseline, "Baseline"),
+    (MetricPoint::Descender, "Descender"),
 ];
+const SELECTION: &str = "Selection";
+const CLICKED_NAME: &str = "Clicked Point";
 const CLICKED: &str = "reference";
 /// The tool whose click in the letter sets the center.
 const PLACES: Tool = Tool::Rotate;
@@ -57,9 +71,21 @@ struct Placing {
     held: bool,
 }
 
+/// What a row of the menu of centers stands for.
+#[derive(Clone, Copy)]
+enum Center {
+    Selection,
+    Clicked,
+    Height(MetricPoint),
+}
+
 pub struct Transform {
     /// How far the direction buttons move, right and up.
     step: [f64; 2],
+    /// The angle of the buttons that slant up and down.
+    rise: f64,
+    /// Whether a change is made in all masters.
+    all: bool,
     /// The session's values for this panel, as they were after the last frame.
     settings: Rc<RefCell<TransformSettings>>,
     placing: Option<Placing>,
@@ -67,7 +93,7 @@ pub struct Transform {
 
 impl Default for Transform {
     fn default() -> Self {
-        Transform { step: [STEP, STEP], settings: Rc::default(), placing: None }
+        Transform { step: [STEP, STEP], rise: STEP, all: false, settings: Rc::default(), placing: None }
     }
 }
 
@@ -87,109 +113,24 @@ impl Part for Transform {
         let settings = self.settings.borrow().clone();
         let origin = settings.origin_param();
         self.placed(cx, settings.point);
-        // Runs a command of the engine on the target, about the chosen center; with ⌥ in every master.
-        let every = ui.input(|input| input.modifiers.alt);
-        let turn = |command: &'static str, more: Value| {
-            if let Some(target) = &target {
-                let more = if every { with(more, json!({"matchLayers": true})) } else { more };
-                // An aligned component stays on its anchor.
-                let more = with(more, json!({"origin": origin, "keepAlignment": only_components(cx, target)}));
-                cx.run(command, with(target.params(cx), more));
-            }
-        };
         ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
-            ui.add_space(gap::S);
-            ui.spacing_mut().item_spacing = vec2(gap::XS, gap::S);
-            row(ui, "Center", NINE, |ui| {
-                nine_points(ui, cx, &origin);
-                ui.add_space(gap::XS);
-                self.center_menu(ui, cx, &origin, settings.point);
+            ui.spacing_mut().item_spacing = vec2(1.0, gap::S);
+            let wide = (ui.available_width() - 2.0 * EDGE).max(0.0);
+            ui.add_space(EDGE - gap::S);
+            line(ui, NINE, |ui| {
+                self.nine_points(ui, cx, &origin);
+                ui.add_space(EDGE);
+                ui.vertical(|ui| {
+                    ui.set_width((wide - NINE - EDGE).max(FIELD));
+                    self.above(ui, cx, &origin, settings.point, on);
+                });
             });
-
-            row(ui, "Right", size::CONTROL, |ui| {
-                self.step[0] = Num::new("Move Right", self.step[0]).enabled(on).show(ui, FIELD).unwrap_or(self.step[0]);
-                if icon_button(ui, "move-left", "Move Left", on) {
-                    move_by(cx, target.as_ref(), every, -self.step[0], 0.0);
-                }
-                if icon_button(ui, "move-right", "Move Right", on) {
-                    move_by(cx, target.as_ref(), every, self.step[0], 0.0);
-                }
+            line(ui, 1.0 + gap::S, |ui| {
+                let (rect, _) = ui.allocate_exact_size(vec2(wide, 1.0), Sense::hover());
+                ui.painter().rect_filled(rect, 0.0, Look::of(ui).edge);
             });
-            row(ui, "Up", size::CONTROL, |ui| {
-                self.step[1] = Num::new("Move Up", self.step[1]).enabled(on).show(ui, FIELD).unwrap_or(self.step[1]);
-                if icon_button(ui, "move-down", "Move Down", on) {
-                    move_by(cx, target.as_ref(), every, 0.0, -self.step[1]);
-                }
-                if icon_button(ui, "move-up", "Move Up", on) {
-                    move_by(cx, target.as_ref(), every, 0.0, self.step[1]);
-                }
-            });
-
-            let [mut x, mut y] = settings.scale;
-            let locked = settings.scale_locked;
-            row(ui, "Scale", size::CONTROL, |ui| {
-                if let Some(value) = Num::new("Scale Width", x).unit("%").enabled(on).show(ui, FIELD).filter(|value| *value != 0.0) {
-                    x = value;
-                    cx.run("transform.setSettings", json!({"scaleX": value}));
-                }
-                let (icon, tip) = if locked { ("lock", "Unlock Height") } else { ("lock-open", "Lock Height to Width") };
-                if icon_button(ui, icon, tip, on) {
-                    cx.run("transform.setScaleLock", json!({"locked": !locked}));
-                }
-                if let Some(value) = Num::new("Scale Height", if locked { x } else { y })
-                    .unit("%")
-                    .enabled(on && !locked)
-                    .show(ui, FIELD)
-                    .filter(|value| *value != 0.0)
-                {
-                    y = value;
-                    cx.run("transform.setSettings", json!({"scaleY": value}));
-                }
-            });
-            row(ui, "", size::CONTROL, |ui| {
-                let y = if locked { x } else { y };
-                if icon_button(ui, "scale-down", "Smaller", on) {
-                    turn("transform.reverseScale", json!({"x": x, "y": y}));
-                }
-                if icon_button(ui, "scale-up", "Larger", on) {
-                    turn("transform.scale", json!({"x": x, "y": y}));
-                }
-            });
-
-            row(ui, "Rotate", size::CONTROL, |ui| {
-                let mut angle = settings.rotate_angle;
-                if let Some(value) = Num::new("Rotate Angle", angle).unit("°").enabled(on).show(ui, FIELD) {
-                    angle = value;
-                    cx.run("transform.setSettings", json!({"rotate": value}));
-                }
-                if icon_button(ui, "rotate-ccw", "Rotate Left", on) {
-                    turn("transform.rotateCounterclockwise", json!({"angle": angle}));
-                }
-                if icon_button(ui, "rotate-cw", "Rotate Right", on) {
-                    turn("transform.rotateClockwise", json!({"angle": angle}));
-                }
-            });
-            row(ui, "Slant", size::CONTROL, |ui| {
-                let mut angle = settings.slant_angle;
-                if let Some(value) = Num::new("Slant Angle", angle).unit("°").enabled(on).show(ui, FIELD) {
-                    angle = value;
-                    cx.run("transform.setSettings", json!({"slant": value}));
-                }
-                if icon_button(ui, "slant-left", "Slant Left", on) {
-                    turn("transform.slantLeft", json!({"angle": angle}));
-                }
-                if icon_button(ui, "slant-right", "Slant Right", on) {
-                    turn("transform.slantRight", json!({"angle": angle}));
-                }
-            });
-            row(ui, "Flip", size::CONTROL, |ui| {
-                if icon_button(ui, "flip-horizontal", "Flip Horizontally", on) {
-                    turn("transform.mirrorHorizontal", json!({}));
-                }
-                if icon_button(ui, "flip-vertical", "Flip Vertically", on) {
-                    turn("transform.mirrorVertical", json!({}));
-                }
-            });
+            self.rows(ui, cx, &settings, &origin, target.as_ref(), wide);
+            ui.add_space(EDGE);
         });
         // Read after what was asked above, so a value entered now is seen in the next frame.
         let (seen, ctx) = (Rc::clone(&self.settings), ui.ctx().clone());
@@ -205,6 +146,217 @@ impl Part for Transform {
 }
 
 impl Transform {
+    /// Whether what is pressed now changes all masters: the button, or ⌥.
+    fn every(&self, ui: &Ui) -> bool {
+        self.all || ui.input(|input| input.modifiers.alt)
+    }
+
+    /// Runs a command of the engine on the target, about the chosen center.
+    fn turn(&self, ui: &Ui, cx: &Cx<'_>, target: Option<&Target<'_>>, origin: &Value, command: &'static str, more: Value) {
+        let Some(target) = target else { return };
+        let more = if self.every(ui) { with(more, json!({"matchLayers": true})) } else { more };
+        // An aligned component stays on its anchor.
+        let more = with(more, json!({"origin": origin, "keepAlignment": only_components(cx, target)}));
+        cx.run(command, with(target.params(cx), more));
+    }
+
+    /// Right of the nine points: the menu of what stays in place, the two flips and the button for all masters.
+    fn above(&mut self, ui: &mut Ui, cx: &Cx<'_>, origin: &Value, point: Option<[f64; 2]>, on: bool) {
+        ui.spacing_mut().item_spacing = vec2(gap::XS, gap::XS);
+        let clickable = cx.tab().is_some_and(|tab| tab.open_letter().is_some());
+        let again = clickable && (self.placing.is_some() || origin["mode"] == CLICKED);
+        let beside = ui.available_width() >= MENU + size::CONTROL;
+        ui.horizontal(|ui| {
+            self.center_menu(ui, cx, origin, point, again && beside);
+            if again && beside {
+                self.again(ui, cx, point);
+            }
+        });
+        ui.horizontal(|ui| {
+            let target = Target::of(cx);
+            if icon_button(ui, "flip-horizontal", "Flip Horizontally", on) {
+                self.turn(ui, cx, target.as_ref(), origin, "transform.mirrorHorizontal", json!({}));
+            }
+            if icon_button(ui, "flip-vertical", "Flip Vertically", on) {
+                self.turn(ui, cx, target.as_ref(), origin, "transform.mirrorVertical", json!({}));
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if icon_toggle(ui, "weights", "All Masters", self.all) {
+                    self.all = !self.all;
+                }
+                if again && !beside {
+                    self.again(ui, cx, point);
+                }
+            });
+        });
+    }
+
+    /// Move, slant, rotate and scale: each number between its two direction buttons.
+    fn rows(&mut self, ui: &mut Ui, cx: &Cx<'_>, settings: &TransformSettings, origin: &Value, target: Option<&Target<'_>>, wide: f32) {
+        let on = target.is_some();
+        let buttons = 2.0 * (size::CONTROL + 1.0);
+        // Two columns where both have room for a number, else one below the other.
+        let two = wide >= 2.0 * (buttons + FIELD) + BETWEEN;
+        let column = if two { (wide - BETWEEN) / 2.0 } else { wide };
+        let field = (column - buttons).clamp(FIELD, WIDEST);
+        let high = size::CONTROL;
+        let pair = |ui: &mut Ui, one: &mut dyn FnMut(&mut Ui), other: &mut dyn FnMut(&mut Ui)| {
+            let side = |ui: &mut Ui, add: &mut dyn FnMut(&mut Ui)| {
+                ui.allocate_ui_with_layout(vec2(column, high), Layout::left_to_right(Align::Center), |ui| {
+                    ui.set_min_width(column);
+                    add(ui);
+                });
+            };
+            if two {
+                line(ui, high, |ui| {
+                    side(ui, one);
+                    ui.add_space(BETWEEN - 1.0);
+                    side(ui, other);
+                });
+            } else {
+                line(ui, high, |ui| side(ui, one));
+                line(ui, high, |ui| side(ui, other));
+            }
+        };
+
+        let [mut right, mut up] = self.step;
+        let every = self.every(ui);
+        pair(
+            ui,
+            &mut |ui| {
+                if icon_button(ui, "move-left", "Move Left", on) {
+                    move_by(cx, target, every, -right, 0.0);
+                }
+                right = Num::new("Move Right", right).enabled(on).show(ui, field).unwrap_or(right);
+                if icon_button(ui, "move-right", "Move Right", on) {
+                    move_by(cx, target, every, right, 0.0);
+                }
+            },
+            &mut |ui| {
+                if icon_button(ui, "move-down", "Move Down", on) {
+                    move_by(cx, target, every, 0.0, -up);
+                }
+                up = Num::new("Move Up", up).enabled(on).show(ui, field).unwrap_or(up);
+                if icon_button(ui, "move-up", "Move Up", on) {
+                    move_by(cx, target, every, 0.0, up);
+                }
+            },
+        );
+        self.step = [right, up];
+
+        let mut slant = settings.slant_angle;
+        let mut rise = self.rise;
+        pair(
+            ui,
+            &mut |ui| {
+                if icon_button(ui, "slant-left", "Slant Left", on) {
+                    self.turn(ui, cx, target, origin, "transform.slantLeft", json!({"angle": slant}));
+                }
+                if let Some(value) = Num::new("Slant Angle", slant).unit("°").enabled(on).show(ui, field) {
+                    slant = value;
+                    cx.run("transform.setSettings", json!({"slant": value}));
+                }
+                if icon_button(ui, "slant-right", "Slant Right", on) {
+                    self.turn(ui, cx, target, origin, "transform.slantRight", json!({"angle": slant}));
+                }
+            },
+            &mut |ui| {
+                if icon_button(ui, "slant-down", "Slant Down", on) {
+                    self.turn(ui, cx, target, origin, "transform.slantDown", json!({"angle": rise}));
+                }
+                rise = Num::new("Slant Up Angle", rise).unit("°").enabled(on).show(ui, field).unwrap_or(rise);
+                if icon_button(ui, "slant-up", "Slant Up", on) {
+                    self.turn(ui, cx, target, origin, "transform.slantUp", json!({"angle": rise}));
+                }
+            },
+        );
+        self.rise = rise;
+
+        line(ui, high, |ui| {
+            let mut angle = settings.rotate_angle;
+            if icon_button(ui, "rotate-ccw", "Rotate Left", on) {
+                self.turn(ui, cx, target, origin, "transform.rotateCounterclockwise", json!({"angle": angle}));
+            }
+            if let Some(value) = Num::new("Rotate Angle", angle).unit("°").enabled(on).show(ui, field) {
+                angle = value;
+                cx.run("transform.setSettings", json!({"rotate": value}));
+            }
+            if icon_button(ui, "rotate-cw", "Rotate Right", on) {
+                self.turn(ui, cx, target, origin, "transform.rotateClockwise", json!({"angle": angle}));
+            }
+        });
+
+        let [mut x, mut y] = settings.scale;
+        let locked = settings.scale_locked;
+        let field = ((wide - buttons - LOCK - 3.0) / 2.0).max(FIELD);
+        line(ui, high, |ui| {
+            let smaller = icon_button(ui, "scale-down", "Smaller", on);
+            if let Some(value) = Num::new("Scale Width", x).unit("\u{2009}%").enabled(on).show(ui, field).filter(|value| *value != 0.0) {
+                x = value;
+                cx.run("transform.setSettings", json!({"scaleX": value}));
+            }
+            self.lock(ui, cx, locked, on);
+            if let Some(value) = Num::new("Scale Height", if locked { x } else { y })
+                .unit("\u{2009}%")
+                .enabled(on && !locked)
+                .show(ui, field)
+                .filter(|value| *value != 0.0)
+            {
+                y = value;
+                cx.run("transform.setSettings", json!({"scaleY": value}));
+            }
+            let larger = icon_button(ui, "scale-up", "Larger", on);
+            let asked = json!({"x": x, "y": if locked { x } else { y }});
+            if smaller {
+                self.turn(ui, cx, target, origin, "transform.reverseScale", asked.clone());
+            }
+            if larger {
+                self.turn(ui, cx, target, origin, "transform.scale", asked);
+            }
+        });
+    }
+
+    /// The narrow button between the two scales.
+    fn lock(&self, ui: &mut Ui, cx: &Cx<'_>, locked: bool, on: bool) {
+        let (icon, tip) = if locked { ("lock", "Unlock Height") } else { ("lock-open", "Lock Height to Width") };
+        let (rect, response) = ui.allocate_exact_size(vec2(LOCK, size::CONTROL), if on { Sense::click() } else { Sense::hover() });
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, on, tip));
+        let look = Look::of(ui);
+        if on && response.hovered() {
+            ui.painter().rect_filled(rect, size::RADIUS, look.hover);
+        }
+        glyphcraft_kit::icons::paint(ui.painter(), rect.center(), icon, size::ICON, if on { look.icon } else { look.edge });
+        if on && response.clicked() && fresh(ui) {
+            cx.run("transform.setScaleLock", json!({"locked": !locked}));
+        }
+        response.on_hover_text(tip);
+    }
+
+    /// The nine points of the selection's box. The one that stays in place is filled; all are pale while something else
+    /// does.
+    fn nine_points(&mut self, ui: &mut Ui, cx: &Cx<'_>, origin: &Value) {
+        let (square, _) = ui.allocate_exact_size(vec2(NINE, NINE), Sense::hover());
+        let look = Look::of(ui);
+        let used = origin["mode"] == "box" && self.placing.is_none();
+        let pale = |colour: egui::Color32| if used { colour } else { colour.gamma_multiply(0.35) };
+        let frame = Rect::from_center_size(square.center(), vec2(2.0 * APART, 2.0 * APART));
+        ui.painter().rect_stroke(frame, 0.0, Stroke::new(1.0, pale(look.quiet)), StrokeKind::Middle);
+        let chosen = origin["boxPoint"].as_str().filter(|_| used);
+        for (at, (point, name)) in POINTS.iter().enumerate() {
+            let middle = square.center() + vec2((at % 3) as f32 - 1.0, (at / 3) as f32 - 1.0) * APART;
+            let response = ui.interact(Rect::from_center_size(middle, vec2(APART, APART)), ui.scope_id().with(point), Sense::click());
+            let on = chosen == Some(*point);
+            response.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, *name));
+            let colour = if on || response.hovered() { look.text } else { pale(look.quiet) };
+            ui.painter().circle_filled(middle, if on { CHOSEN } else { POINT }, colour);
+            if response.clicked() && fresh(ui) {
+                self.placing = None;
+                cx.run("transform.setOrigin", json!({"mode": "box", "boxPoint": point}));
+            }
+            response.on_hover_text(*name);
+        }
+    }
+
     /// Once the center is clicked, the tool one had before comes back; picking another tool gives the click up.
     fn placed(&mut self, cx: &Cx<'_>, point: Option<[f64; 2]>) {
         let Some(placing) = &mut self.placing else { return };
@@ -220,28 +372,56 @@ impl Transform {
         }
     }
 
-    fn center_menu(&mut self, ui: &mut Ui, cx: &Cx<'_>, origin: &Value, point: Option<[f64; 2]>) {
-        let clickable = cx.tab().is_some_and(|tab| tab.open_letter().is_some());
-        // Without a letter to click in, only a point clicked before can be the center.
-        let centers = if point.is_some() || clickable { &CENTERS[..] } else { CENTERS.split_last().map_or(&CENTERS[..], |(_, rest)| rest) };
-        let mode = origin["mode"].as_str().unwrap_or("box");
-        let metric = origin["metric"].as_str().unwrap_or("");
-        let now = centers.iter().position(|(m, h, _)| *m == mode && (mode != "metrics" || *h == metric)).unwrap_or(0);
-        let mut names: Vec<String> = centers.iter().map(|(_, _, name)| (*name).to_owned()).collect();
-        if clickable && mode == CLICKED {
-            names.push("Click Another Point".to_owned());
+    /// The button that lets one click another point.
+    fn again(&mut self, ui: &mut Ui, cx: &Cx<'_>, point: Option<[f64; 2]>) {
+        if icon_toggle(ui, "origin-point", "Click Another Point", self.placing.is_some()) {
+            self.place(cx, point);
         }
-        let width = (ui.available_width() - gap::S).clamp(FIELD, 140.0);
-        let Some(picked) = pick(ui, "Center", now, &names, width) else { return };
-        match centers.get(picked) {
-            Some((mode, metric, _)) if *mode != CLICKED || point.is_some() => {
-                let mut params = json!({"mode": mode});
-                if *mode == "metrics" {
-                    params = with(params, json!({"metric": metric}));
-                }
-                cx.run("transform.setOrigin", params);
+    }
+
+    /// The menu of what stays in place, with the heights of the master and their values; `room` leaves room for a button
+    /// beside it.
+    fn center_menu(&mut self, ui: &mut Ui, cx: &Cx<'_>, origin: &Value, point: Option<[f64; 2]>, room: bool) {
+        let clickable = cx.tab().is_some_and(|tab| tab.open_letter().is_some());
+        let mode = if self.placing.is_some() { CLICKED } else { origin["mode"].as_str().unwrap_or("box") };
+        let height = MetricPoint::parse(origin["metric"].as_str().unwrap_or("")).filter(|_| mode == "metrics");
+        let shown = match height {
+            Some(height) => HEIGHTS.iter().find(|(h, _)| *h == height).map_or(SELECTION, |(_, name)| *name),
+            None if mode == CLICKED => CLICKED_NAME,
+            None => SELECTION,
+        };
+        let width = ui.available_width() - if room { size::CONTROL + gap::XS } else { 0.0 };
+        let master = cx.font().zip(cx.master()).and_then(|(font, id)| Some((font, font.masters.iter().find(|m| m.id == id)?)));
+        let picked = Cell::new(None);
+        menu_words(ui, "Center", shown, width.max(FIELD), |ui| {
+            let selection = mode != CLICKED && height.is_none();
+            if menu_valued(ui, SELECTION, selection, "") {
+                picked.set(Some(Center::Selection));
             }
-            _ => self.place(cx, point),
+            // Without a letter to click in, only a point clicked before can be the center.
+            if (point.is_some() || clickable) && menu_valued(ui, CLICKED_NAME, mode == CLICKED, "") {
+                picked.set(Some(Center::Clicked));
+            }
+            menu_line(ui);
+            for (metric, name) in HEIGHTS {
+                let value = master.map(|(font, master)| trimmed(metric.height(font, master), 1).replace('-', "−")).unwrap_or_default();
+                if menu_valued(ui, name, height == Some(metric), &value) {
+                    picked.set(Some(Center::Height(metric)));
+                }
+            }
+        });
+        match picked.get() {
+            Some(Center::Selection) => {
+                self.placing = None;
+                cx.run("transform.setOrigin", json!({"mode": "box"}));
+            }
+            Some(Center::Height(metric)) => {
+                self.placing = None;
+                cx.run("transform.setOrigin", json!({"mode": "metrics", "metric": metric.name()}));
+            }
+            Some(Center::Clicked) if point.is_some() => cx.run("transform.setOrigin", json!({"mode": CLICKED})),
+            Some(Center::Clicked) => self.place(cx, point),
+            None => {}
         }
     }
 
@@ -267,43 +447,13 @@ impl Transform {
     }
 }
 
-/// A row `height` high with its name at the left.
-fn row(ui: &mut Ui, name: &str, height: f32, add: impl FnOnce(&mut Ui)) {
+/// A row `height` high, in from the left edge.
+fn line(ui: &mut Ui, height: f32, add: impl FnOnce(&mut Ui)) {
     ui.allocate_ui_with_layout(vec2(ui.available_width(), height), Layout::left_to_right(Align::Center), |ui| {
         ui.set_min_height(height);
-        ui.add_space(gap::S);
-        let (rect, _) = ui.allocate_exact_size(vec2(NAMES, size::CONTROL), Sense::hover());
-        words(ui, rect, name, Look::of(ui).quiet);
+        ui.add_space(EDGE);
         add(ui);
     });
-}
-
-/// The nine points of the selection's box; the one that is the center is filled.
-fn nine_points(ui: &mut Ui, cx: &Cx<'_>, origin: &Value) {
-    let (square, _) = ui.allocate_exact_size(vec2(NINE, NINE), Sense::hover());
-    let look = Look::of(ui);
-    let cell = square.width() / 3.0;
-    ui.painter().rect_stroke(square.shrink(cell / 2.0), 0.0, egui::Stroke::new(1.0, look.edge), egui::StrokeKind::Middle);
-    let chosen = if origin["mode"] == "box" { origin["boxPoint"].as_str() } else { None };
-    for (at, (point, name)) in POINTS.iter().enumerate() {
-        let corner = square.min + vec2((at % 3) as f32, (at / 3) as f32) * cell;
-        let rect = egui::Rect::from_min_size(corner, vec2(cell, cell));
-        let response = ui.interact(rect, ui.scope_id().with(point), Sense::click());
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, *name));
-        let on = chosen == Some(*point);
-        let colour = if on {
-            look.hold
-        } else if response.hovered() {
-            look.text
-        } else {
-            look.quiet
-        };
-        ui.painter().circle_filled(rect.center(), if on { 4.0 } else { 2.5 }, colour);
-        if response.clicked() && fresh(ui) {
-            cx.run("transform.setOrigin", json!({"mode": "box", "boxPoint": point}));
-        }
-        response.on_hover_text(*name);
-    }
 }
 
 /// Moves the selection, the whole letter or every selected glyph; with `every` in all masters that match.
