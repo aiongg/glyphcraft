@@ -3,8 +3,8 @@
 use craft::ui::menu::Menu;
 use egui::{FontId, Id, Key, Rect, Sense, Stroke, Ui, pos2, vec2};
 use glyphcraft_kit::controls::{Face, words_as};
-use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::menu::{context_menu, menu_line, menu_row};
+use glyphcraft_kit::spell::written;
 use glyphcraft_kit::{Cx, DraggedLine, Look, gap, icons, size};
 use glyphcraft_state::{Front, TabId};
 
@@ -19,12 +19,6 @@ pub struct Tabs {
     scroll: f32,
     /// The tab seen last, to scroll to a new one once.
     front: Front,
-}
-
-/// How a letter is written in a tab: its character, else its name.
-pub fn written(font: Option<&Font>, letter: &str) -> String {
-    let character = font.and_then(|font| font.glyph(letter)).and_then(|glyph| glyph.unicodes.first()).and_then(|code| char::from_u32(*code));
-    character.filter(|c| !c.is_control()).map_or_else(|| format!("/{letter} "), String::from)
 }
 
 /// The width of each of `count` tabs in `room`, and whether the row scrolls.

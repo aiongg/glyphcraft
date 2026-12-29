@@ -227,7 +227,7 @@ impl<'a> Scene<'a> {
         // An accent at a height of its own, too, moves only where somebody means it: by the arrow keys or its field.
         let hangs: HashSet<usize> = if modes.values().any(|mode| *mode == AlignMode::Horizontal) {
             let all = scene.standing(g, layer).unwrap_or_default();
-            all.into_iter().filter(|(_, why)| matches!(why, Standing::Held(_))).map(|(at, _)| at).collect()
+            all.into_iter().filter(|(_, why)| matches!(why, Standing::Held(_) | Standing::Carries(_))).map(|(at, _)| at).collect()
         } else {
             HashSet::new()
         };

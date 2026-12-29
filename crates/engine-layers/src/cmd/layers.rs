@@ -9,7 +9,8 @@ use std::collections::HashSet;
 
 use glyphcraft_interp::sources::{is_inactive, set_inactive};
 use glyphcraft_model::backgrounds::{BACKGROUND_NAME, KEPT, SHAPE_NAME};
-use glyphcraft_model::{Font, Glyph, Layer, LayerAttrs};
+use glyphcraft_model::plist::{Number, Value as PValue};
+use glyphcraft_model::{Font, Glyph, HELD_KEY, Layer, LayerAttrs, Shape};
 use serde_json::{Value, json};
 
 use super::common::skip_locked;
@@ -33,6 +34,16 @@ pub fn specs() -> Vec<CommandSpec> {
             "{glyph: name} the glyph's layers in palette order: by master in master order, each master layer first, then that master's other layers → {glyph, layers: [{id, name, kind: \"master\" | \"backup\" | \"background\" | \"intermediate\" | \"alternate\" | \"color\" | \"other\", master, visible}]} (a master layer's name is its master's; another layer without a name has null)",
             has_doc,
             list
+        )
+        .targets(&[TargetKind::Layer]),
+        cmd!(
+            "layers.setLocked",
+            "Lock / Unlock Layer",
+            [],
+            None,
+            "{glyph: name, layer: id, locked: bool} lock the layer as a whole, or unlock it: its paths, components and anchors are locked one by one, and while all of them are, its width, drawing and anchors stay under every command but those for the whole font or a master; a command that names the glyph is refused, one over several glyphs lists it in `skipped` → {glyph, layer, locked}",
+            has_doc,
+            set_locked
         )
         .targets(&[TargetKind::Layer]),
         cmd!(
@@ -223,6 +234,35 @@ fn list(s: &mut Session, p: &Value) -> Result<Value> {
         })
         .collect();
     Ok(json!({"glyph": g.name, "layers": rows}))
+}
+
+fn set_locked(s: &mut Session, p: &Value) -> Result<Value> {
+    let p = Params::new("layers.setLocked", p)?;
+    let name = p.str("glyph")?.to_string();
+    let id = p.str("layer")?.to_string();
+    let locked = p.bool_or("locked", true)?;
+    s.edit(if locked { "Lock" } else { "Unlock" }, |font| {
+        let mut g = font.glyph_mut(&name)?;
+        crate::check_unlocked(&g)?;
+        let layer = g.layers.iter_mut().find(|l| l.id == id).ok_or_else(|| no_layer(&p, &name, &id))?;
+        for shape in &mut layer.shapes {
+            match shape {
+                Shape::Path(path) => path.info.locked = locked,
+                Shape::Component(part) => part.info.locked = locked,
+                _ => {}
+            }
+        }
+        for anchor in &mut layer.anchors {
+            anchor.info.locked = locked;
+        }
+        if locked {
+            layer.info.user_data.0.insert(HELD_KEY, PValue::Number(Number::int(1)));
+        } else {
+            layer.info.user_data.0.retain(|key, _| key != HELD_KEY);
+        }
+        Ok(())
+    })?;
+    Ok(json!({"glyph": name, "layer": id, "locked": locked}))
 }
 
 fn toggle_visibility(s: &mut Session, p: &Value) -> Result<Value> {

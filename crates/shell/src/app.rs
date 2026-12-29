@@ -612,8 +612,9 @@ impl ShellApp for App {
             native.poll(&self.ctx);
         }
         self.take_tools();
-        // The name of the field would lie over the numbers while its icon is dragged.
-        let input = FrameInput::new(self.root.clone().tooltips(!scrub::goes_on(&self.ctx)));
+        // The name of the field would lie over the numbers while its icon is dragged, and a hint over a message.
+        let hints = !scrub::goes_on(&self.ctx) && !glyphcraft_kit::message::shows(&self.ctx);
+        let input = FrameInput::new(self.root.clone().tooltips(hints));
         if glyphcraft_kit::part::all_keys_taken() {
             return input;
         }
@@ -750,6 +751,10 @@ impl App {
 }
 
 impl WindowApp for App {
+    fn raw_input(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        glyphcraft_kit::field::tab(ctx, raw);
+    }
+
     fn frame_ended(&mut self, window: &eframe::Frame) {
         // The thread's own time from the end of one frame to the end of the next: everything the app does for a frame.
         let now = computed();

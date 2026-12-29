@@ -90,7 +90,7 @@ pub use font::{
     Instance, LangName, LocationLabel, MAX_LOCATION_LABELS, Master, MetricDef, MetricValue, NameParts, NumberDef, Settings, Source, SourceFormat,
     StemDef, StyleClass, StyleMapStated, metric, read_glyphs,
 };
-pub use glyph::{Anchor, Component, Glyph, Layer, Node, NodeKind, Path, RawShape, Shape, Transform};
+pub use glyph::{Anchor, Component, Glyph, HELD_KEY, Layer, Node, NodeKind, Path, RawShape, Shape, Transform};
 pub use glyph_info::{ColorLabel, GlyphInfo, GlyphInfoBox, MetricsKeys, PartProperty};
 pub use glyph_props::{GlyphProps, Prop, PropSource, data_props, glyph_props};
 pub use glyphcraft_glyphdata as glyphdata;

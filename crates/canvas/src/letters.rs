@@ -161,12 +161,14 @@ fn in_window_font(ui: &Ui, page: &Page<'_>, characters: &str, at: egui::Pos2, (e
     let galley = ui.painter().layout_no_wrap(characters.to_owned(), FontId::proportional(points), page.look.pale);
     let ascent = galley.rows.first().and_then(|row| row.glyphs.first()).map_or(points * 0.8, |glyph| glyph.pos.y);
     let mut letter = egui::Shape::galley(egui::Pos2::ZERO - vec2(0.0, ascent), galley, page.look.pale);
-    let drawn = letter.visual_bounding_rect().width() * em / points;
+    let ink = letter.visual_bounding_rect();
+    let drawn = ink.width() * em / points;
     // A wide character is made smaller, so that it doesn't reach over its neighbours. An accent has no width of its own.
     if width > 0.0 && drawn > width {
         em *= width / drawn;
     }
-    let beside = (width - drawn.min(if width > 0.0 { width } else { drawn })) / 2.0;
+    // The ink stands in the middle of its place, wherever the window's font has it in its own.
+    let beside = if width > 0.0 { (width - drawn.min(width)) / 2.0 - ink.left() * em / points } else { 0.0 };
     letter.transform(egui::emath::TSTransform::new(at.to_vec2() + vec2(if beside.is_finite() { beside } else { 0.0 }, 0.0), em / points));
     ui.painter().add(letter);
     true

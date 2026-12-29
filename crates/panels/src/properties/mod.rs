@@ -155,6 +155,9 @@ fn path_head(ui: &mut Ui, chosen: &path::Chosen<'_>) {
     let name = match (chosen.whole, chosen.paths.as_slice()) {
         (true, [at]) => chosen.shapes.get(*at).map_or_else(String::new, |shape| name_of(*at, shape)),
         (true, paths) => count(paths.len(), "path"),
+        (false, _) if on_curve > 0 && on_curve < nodes.len() => {
+            format!("{}, {}", count(on_curve, "node"), count(nodes.len().saturating_sub(on_curve), "handle"))
+        }
         (false, _) if on_curve > 0 => count(on_curve, "node"),
         (false, _) => count(nodes.len(), "handle"),
     };
