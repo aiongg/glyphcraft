@@ -79,6 +79,8 @@ pub enum Shows {
     Words {
         master: Option<String>,
         style: String,
+        /// It is about the space between lines of text.
+        metrics: bool,
         words: String,
     },
 }
@@ -310,7 +312,7 @@ pub fn kinds(report: &Value, labels: &HashMap<&str, &str>, font: &Font, ignored:
                 let masters = entry.get("master").and_then(Value::as_str).map(str::to_owned).into_iter().collect();
                 Shows::Glyph(Spot { glyph: glyph.clone(), masters, ..Spot::default() })
             }
-            None => Shows::Words { master: None, style: String::new(), words: "Whole font".to_owned() },
+            None => Shows::Words { master: None, style: String::new(), metrics: false, words: "Whole font".to_owned() },
         };
         let why = Why { reason: word(entry, "reason").to_owned(), date: word(entry, "date").to_owned(), glyph: glyph.clone() };
         let at = of_check(&mut kinds, check);
@@ -440,7 +442,11 @@ fn one(result: &Value, styles: &Styles<'_>, told: &str) -> One {
         _ => short(told),
     };
     let key = format!("{} {} {words}", master.as_deref().unwrap_or_default(), style.as_deref().unwrap_or_default());
-    made(key, Shows::Words { master, style: style.clone().unwrap_or_default(), words })
+    let metrics = field.is_some_and(|field| {
+        let field = field.to_ascii_lowercase();
+        ["ascen", "descen", "linegap"].iter().any(|part| field.contains(part))
+    });
+    made(key, Shows::Words { master, style: style.clone().unwrap_or_default(), metrics, words })
 }
 
 /// A message without the engine's ids and the marks around its names: masters by their names, kerning groups as groups.

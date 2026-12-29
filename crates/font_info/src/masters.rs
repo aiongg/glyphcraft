@@ -44,6 +44,7 @@ type Other = (Choice, Offer);
 type Others = Rc<RefCell<Vec<Other>>>;
 
 pub struct Masters {
+    pub(crate) to_metrics: bool,
     pub sheet: Sheet,
     chosen: Vec<String>,
     next: Next,
@@ -64,6 +65,11 @@ pub struct Masters {
 }
 
 impl Masters {
+    /// Scrolls to the vertical metrics when the page is next drawn.
+    pub fn show_metrics(&mut self) {
+        self.to_metrics = true;
+    }
+
     /// Shows the values of the master `id`.
     pub fn choose(&mut self, id: String) {
         self.chosen = vec![id];
@@ -72,6 +78,7 @@ impl Masters {
 
     pub fn new() -> Masters {
         Masters {
+            to_metrics: false,
             sheet: Sheet::new("master").without_focus(),
             chosen: Vec::new(),
             next: Next::default(),

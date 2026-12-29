@@ -129,6 +129,51 @@ pub fn take_exports(ui: &Ui, font: u64) -> bool {
     })
 }
 
+fn asked_metrics() -> Id {
+    Id::unique("glyphcraft.metricsInFontInfo")
+}
+
+/// Opens Font Info at the vertical metrics, of the master `id` when one is named.
+pub fn show_metrics(ui: &Ui, cx: &Cx<'_>, id: Option<&str>) {
+    if let Some(doc) = cx.doc() {
+        ui.data_mut(|data| data.insert_temp(asked_metrics(), (doc.id, id.map(str::to_owned))));
+        ui.ctx().request_repaint();
+    }
+    cx.open("22.1");
+}
+
+/// Whether the vertical metrics were asked for in the font `font`, and of which master; once.
+pub fn take_metrics(ui: &Ui, font: u64) -> Option<Option<String>> {
+    ui.data_mut(|data| {
+        let here = data.get_temp::<(u64, Option<String>)>(asked_metrics()).is_some_and(|asked| asked.0 == font);
+        if here { data.remove_temp::<(u64, Option<String>)>(asked_metrics()).map(|asked| asked.1) } else { None }
+    })
+}
+
+fn asked_names() -> Id {
+    Id::unique("glyphcraft.namesInFontInfo")
+}
+
+/// Opens Font Info on its page Font, not on the page used last.
+pub fn show_names(ui: &Ui, cx: &Cx<'_>) {
+    if let Some(doc) = cx.doc() {
+        ui.data_mut(|data| data.insert_temp(asked_names(), doc.id));
+        ui.ctx().request_repaint();
+    }
+    cx.open("22.1");
+}
+
+/// Whether the page Font was asked for in the font `font`, once.
+pub fn take_names(ui: &Ui, font: u64) -> bool {
+    ui.data_mut(|data| {
+        let here = data.get_temp::<u64>(asked_names()) == Some(font);
+        if here {
+            data.remove_temp::<u64>(asked_names());
+        }
+        here
+    })
+}
+
 /// Opens Font Info with the forms `letter` has for languages, where one for another language is added.
 pub fn show_languages(ui: &Ui, cx: &Cx<'_>, letter: &str) {
     if let Some(doc) = cx.doc() {
