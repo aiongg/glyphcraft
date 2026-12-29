@@ -11,6 +11,9 @@ use super::{Here, Layers};
 
 pub(super) type Reasons = HashMap<Key, String>;
 
+/// The most reasons one row says.
+const REASONS: usize = 4;
+
 /// The reasons by row: a shape's, or the drawing's where no single shape is to blame.
 pub(super) fn reasons(panel: &Layers, ui: &Ui, cx: &Cx<'_>, here: &Here<'_>) -> Reasons {
     let mut found = Reasons::new();
@@ -42,7 +45,14 @@ pub(super) fn reasons(panel: &Layers, ui: &Ui, cx: &Cx<'_>, here: &Here<'_>) -> 
             let shape = wrong.get("shape").and_then(Value::as_u64).and_then(|at| usize::try_from(at).ok()).and_then(|at| counted(own, at));
             let words = words(wrong, shape, &title(here, other), counts);
             let key = shape.map_or_else(|| Key::Layer(own.id.clone()), |at| Key::Shape(Place::front(&own.id), at));
-            found.entry(key).or_insert(words);
+            let all: &mut String = found.entry(key).or_default();
+            // Each reason once; a drawing can differ from many others, so the list ends at a few.
+            if !all.lines().any(|line| line == words) && all.lines().count() < REASONS {
+                if !all.is_empty() {
+                    all.push('\n');
+                }
+                all.push_str(&words);
+            }
         }
     }
     found

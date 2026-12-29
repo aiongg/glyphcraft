@@ -227,7 +227,14 @@ impl Transform {
                 if icon_button(ui, "move-left", "Move Left", on) {
                     move_by(cx, target, every, -right, 0.0);
                 }
-                right = Num::new("Move Right", right).sign("X").centred().enabled(on).show(ui, field).unwrap_or(right);
+                right = Num::new("Move Right", right)
+                    .sign("X")
+                    .tip("Distance to the side")
+                    .centred()
+                    .rest(2)
+                    .enabled(on)
+                    .show(ui, field)
+                    .unwrap_or(right);
                 if icon_button(ui, "move-right", "Move Right", on) {
                     move_by(cx, target, every, right, 0.0);
                 }
@@ -236,7 +243,7 @@ impl Transform {
                 if icon_button(ui, "move-down", "Move Down", on) {
                     move_by(cx, target, every, 0.0, -up);
                 }
-                up = Num::new("Move Up", up).sign("Y").centred().enabled(on).show(ui, field).unwrap_or(up);
+                up = Num::new("Move Up", up).sign("Y").tip("Distance up or down").centred().rest(2).enabled(on).show(ui, field).unwrap_or(up);
                 if icon_button(ui, "move-up", "Move Up", on) {
                     move_by(cx, target, every, 0.0, up);
                 }
@@ -309,7 +316,9 @@ impl Transform {
                 cx.run("transform.setSettings", json!({"scaleY": value}));
             }
             let larger = icon_button(ui, "scale-up", "Larger", on);
-            let asked = json!({"x": x, "y": if locked { x } else { y }});
+            // The button says which way it goes: 90 % and 110 % are both a size for either of them.
+            let larger_by = |percent: f64| if percent > 0.0 && percent < 100.0 { 10_000.0 / percent } else { percent };
+            let asked = json!({"x": larger_by(x), "y": larger_by(if locked { x } else { y })});
             if smaller {
                 self.turn(ui, cx, target, origin, "transform.reverseScale", asked.clone());
             }

@@ -116,7 +116,7 @@ impl Line<'_> {
 }
 
 /// What the panel lists.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Filter {
     pub shapes: bool,
     pub anchors: bool,
@@ -212,7 +212,7 @@ impl<'a> Tree<'_, 'a> {
     fn for_all_masters(&mut self) {
         let here = self.here;
         for layer in here.drawings(Sort::Background).filter(|layer| layer.is_for_all_masters()) {
-            if self.filter.apart && !self.hides(layer) {
+            if (self.filter.apart || layer.id == self.here.open) && !self.hides(layer) {
                 self.drawing(layer, Sort::Background, here.name_of(layer), 0, true);
             }
         }
@@ -248,7 +248,7 @@ impl<'a> Tree<'_, 'a> {
             }
             self.between(&between, &master.id, false, depth);
             let layer = self.here.layer(&master.id);
-            if layer.is_none_or(|layer| !self.hides(layer)) {
+            if master.id == self.here.master || layer.is_none_or(|layer| !self.hides(layer)) {
                 self.master(&master.id, &master.name, layer, depth);
             }
             self.between(&between, &master.id, true, depth);
@@ -326,18 +326,23 @@ impl<'a> Tree<'_, 'a> {
                 }
             }
         }
-        if self.filter.apart {
-            more |= self.background(layer, inside, is_open);
+        {
+            // The row that is edited shows whatever the filter says.
+            if self.lists_background(layer) {
+                more |= self.background(layer, inside, is_open);
+            }
             let here = self.here;
+            let apart = self.filter.apart;
             for other in here.drawings(Sort::Background).filter(|other| other.master == id && !other.is_for_all_masters()) {
-                if !self.hides(other) {
+                if (apart || other.id == here.open) && !self.hides(other) {
                     more = true;
                     if is_open {
                         self.drawing(other, Sort::Background, here.name_of(other), inside, true);
                     }
                 }
             }
-            let mut versions: Vec<&'a Layer> = self.here.drawings(Sort::Version).filter(|other| other.master == id).collect();
+            let listed = |other: &&Layer| other.master == id && (apart || other.id == here.open);
+            let mut versions: Vec<&'a Layer> = here.drawings(Sort::Version).filter(listed).collect();
             // The newest comes last in the font.
             versions.reverse();
             if !versions.is_empty() {
@@ -376,8 +381,12 @@ impl<'a> Tree<'_, 'a> {
         self.lines.push(Line { key, what: What::Drawing(layer, sort), depth, open: Some(is_open), apart, text, face, note });
         let inside = depth.saturating_add(1);
         let has = self.side(layer, false, inside, apart, is_open);
-        let behind = self.filter.apart && self.background(layer, inside, is_open);
+        let behind = self.lists_background(layer) && self.background(layer, inside, is_open);
         self.close(head, has || behind);
+    }
+
+    fn lists_background(&self, layer: &Layer) -> bool {
+        self.filter.apart || (self.here.background && self.here.open == layer.id)
     }
 
     /// The background of a drawing, if there is one or it is worked on. Tells whether there is.

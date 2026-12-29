@@ -26,6 +26,14 @@ pub fn path(tab: &mut Tab, shapes: &[Shape], index: usize) -> bool {
     true
 }
 
+/// In the drawing of another master: opens the path with the name `called` alone, else the one at `index`. Where neither
+/// is there, nothing is open alone.
+pub fn again(tab: &mut Tab, shapes: &[Shape], called: &str, index: usize) {
+    tab.leave_alone();
+    let named = shapes.iter().enumerate().position(|(at, shape)| name(at, shape) == called);
+    path(tab, shapes, named.unwrap_or(index));
+}
+
 /// The places, among `shapes`, of what is open alone: the path, and what was drawn since.
 pub fn own(alone: &Alone, shapes: &[Shape]) -> Vec<usize> {
     shapes.iter().enumerate().filter(|(_, shape)| !alone.others.contains(&shape.id())).map(|(at, _)| at).collect()

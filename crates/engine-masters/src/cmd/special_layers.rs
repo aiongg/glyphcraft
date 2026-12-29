@@ -370,7 +370,7 @@ fn set_intermediate(s: &mut Session, value: &Value) -> Result<Value> {
         let i = font_axis(&p, font, "coordinates", tag)?;
         let value = opt_coordinate(&p, &what, Some(v))?;
         if let (Some(x), Some(d)) = (value, designspace_axis(&designspace, i)) {
-            within_masters(&p, &designspace, d, &what, x)?;
+            within_masters(&p, &designspace, d, font.axes.get(i).map_or(tag.as_str(), |axis| &axis.name), x)?;
         }
         if let Some(slot) = coords.get_mut(i) {
             *slot = value;
@@ -443,12 +443,12 @@ fn intermediates_of_masters(
 }
 
 /// Refuses a coordinate `x` on designspace axis `d` beyond the masters and virtual masters.
-fn within_masters(p: &Params, designspace: &Designspace, d: usize, what: &str, x: f64) -> Result<()> {
+fn within_masters(p: &Params, designspace: &Designspace, d: usize, axis: &str, x: f64) -> Result<()> {
     let values = designspace.masters().iter().map(|m| &m.location).chain(designspace.virtual_masters().iter().map(|v| &v.location));
     let (lo, hi) = values.filter_map(|l| l.0.get(d).copied()).fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)));
     let slack = RANGE_SLACK * (1.0 + x.abs());
     if lo <= hi && (x < lo - slack || x > hi + slack) {
-        return Err(p.bad(format!("`{what}` is {x}, outside the range of the masters on that axis ({lo} to {hi})")));
+        return Err(p.bad(format!("{axis} is {x}, outside the range of the masters ({lo} to {hi})")));
     }
     Ok(())
 }
@@ -472,7 +472,8 @@ fn add_intermediate(s: &mut Session, value: &Value) -> Result<Value> {
     let given = location_overrides(&p, font, &designspace)?;
     for &(d, x) in &given {
         let tag = designspace.axes().get(d).map_or("", |a| a.tag.as_str());
-        within_masters(&p, &designspace, d, &format!("location.{tag}"), x)?;
+        let name = font.axes.iter().find(|axis| axis.tag == tag).map_or(tag, |axis| &axis.name);
+        within_masters(&p, &designspace, d, name, x)?;
     }
     let at = |base: &Location| {
         let mut location = base.clone();

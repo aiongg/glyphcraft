@@ -7,7 +7,8 @@ mod layout;
 
 use std::collections::HashMap;
 
-use egui::{Align, Align2, Color32, Layout as Row, Pos2, Rect, ScrollArea, Sense, Shape, Stroke, vec2};
+use craft::behavior::{Codec, NumberCodec};
+use egui::{Align, Align2, Color32, Key, Layout as Row, Pos2, Rect, ScrollArea, Sense, Shape, Stroke, vec2};
 use glyphcraft_kit::controls::{Face, Typed, field_in_place, font_as, icon_button, words_in};
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::{Font, Glyph};
@@ -169,8 +170,8 @@ impl Dimensions {
         if words == typed.before {
             return;
         }
-        let value = match words.parse::<f64>() {
-            Ok(value) if value.is_finite() => json!(value),
+        let value = match reckoned(&words) {
+            Some(value) => json!(value),
             _ if words.is_empty() => Value::Null,
             _ => return cx.say("A target is a number"),
         };
@@ -235,6 +236,15 @@ impl Dimensions {
         let [wide, high] = a::FIELD;
         let room = Rect::from_center_size(number.at + shift + vec2(0.0, a::NUMBER_LINE + 1.0), vec2(wide, high));
         let name = format!("Target of {} {}", typed.glyph, typed.cut);
+        // The arrow keys step the number, by ten with ⇧, as in every number field.
+        let (up, down, far) = ui.input(|input| (input.num_presses(Key::ArrowUp), input.num_presses(Key::ArrowDown), input.modifiers.shift));
+        if up != down && glyphcraft_kit::controls::fresh(ui) {
+            let now = if typed.words.trim().is_empty() { Some(0.0) } else { reckoned(&typed.words.replace(',', ".").replace('−', "-")) };
+            if let Some(now) = now {
+                let by = if far { 10.0 } else { 1.0 };
+                typed.words = glyphcraft_widgets::fields::trimmed(now + (up as f64 - down as f64) * by, 2);
+            }
+        }
         let Some(ended) = field_in_place(ui, room, &name, &mut typed.words) else { return };
         let next = match ended {
             Typed::Next => Some(at + 1),
@@ -282,6 +292,11 @@ impl Dimensions {
             });
         });
     }
+}
+
+/// The number that `words` stand for: a number or a sum such as `70+5`.
+fn reckoned(words: &str) -> Option<f64> {
+    NumberCodec::default().parse(words.trim(), &None).ok().flatten().filter(|value| value.is_finite())
 }
 
 fn show_targets(cx: &Cx<'_>, now: bool, on: bool) {
@@ -351,8 +366,12 @@ fn paint(ui: &Ui, cx: &Cx<'_>, doc: &DocState, cell: &Cell, shift: egui::Vec2, g
             Some(value) => _ = painter.text(at, Align2::CENTER_CENTER, text(value), bold.clone(), ink),
             None => _ = painter.text(at, Align2::CENTER_CENTER, "–", egui::FontId::proportional(16.0), look.quiet),
         }
-        if targets && let Some(target) = number.cut.target {
-            painter.text(at + vec2(0.0, a::NUMBER_LINE), Align2::CENTER_CENTER, text(target), plain.clone(), look.hold);
+        if targets {
+            let [wide, high] = a::TARGET;
+            let field = Rect::from_center_size(at + vec2(0.0, a::NUMBER_LINE + 1.0), vec2(wide, high));
+            painter.rect(field, size::RADIUS, look.paper, Stroke::new(1.0, look.edge), egui::StrokeKind::Inside);
+            let (words, color) = number.cut.target.map_or_else(|| ("–".to_owned(), look.quiet), |target| (text(target), look.hold));
+            painter.text(field.center(), Align2::CENTER_CENTER, words, plain.clone(), color);
         }
     }
 }
@@ -371,7 +390,8 @@ fn clicks(ui: &mut Ui, cell: &Cell, shift: egui::Vec2, targets: bool, chosen: Op
     for number in &cell.numbers {
         let id = number.cut.id;
         let high = a::NUMBER_LINE * if targets { 2.0 } else { 1.0 };
-        let room = Rect::from_min_size(number.at + shift - vec2(13.0, a::NUMBER_LINE / 2.0), vec2(26.0, high));
+        let across = if targets { a::TARGET[0] } else { 26.0 };
+        let room = Rect::from_min_size(number.at + shift - vec2(across / 2.0, a::NUMBER_LINE / 2.0), vec2(across, high + 2.0));
         let response = ui.interact(room, ui.scope_id().with(("cut", glyph, id)), Sense::click());
         let words = number.cut.thickness.map_or_else(|| "–".to_owned(), text);
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Dimension {words} of {glyph}")));
@@ -381,6 +401,11 @@ fn clicks(ui: &mut Ui, cell: &Cell, shift: egui::Vec2, targets: bool, chosen: Op
             did = Some(Did::Choose(glyph.clone(), Some(id)));
         }
     }
+    let letter = if cell.numbers.is_empty() {
+        letter.on_hover_text("No number yet: measure a stroke with the tool Measure, then press + beside the number")
+    } else {
+        letter
+    };
     // One menu for the letter and its numbers: a right click on a number is inside the letter's room.
     let number = chosen.and_then(|id| cell.numbers.iter().find(|number| number.cut.id == id));
     context_menu(ui, &letter, "Dimensions Letter", |ui| {

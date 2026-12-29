@@ -2,11 +2,11 @@
 
 use egui::{Align, Layout, vec2};
 use glyphcraft_kit::controls::icon_button;
-use glyphcraft_kit::menu::{menu_button, menu_check, menu_line, menu_row};
+use glyphcraft_kit::menu::{menu_button, menu_button_on, menu_check, menu_line, menu_row};
 use glyphcraft_kit::{Cx, Look, Ui, gap, message, size};
 
 use super::editor::{self, Editor};
-use super::tree::Sort;
+use super::tree::{Filter, Sort};
 use super::{Here, Layers, act};
 
 pub(super) fn show(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: Option<&Here<'_>>) {
@@ -40,11 +40,24 @@ pub(super) fn show(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: Option<&H
         {
             act::keep(cx, here, ui.input(|input| input.modifiers.alt));
         }
-        menu_button(ui, "filter", "Filter", here.is_some(), |ui| filter(panel, ui));
+        if here.is_some() {
+            let hides = panel.filter != Filter::default();
+            menu_button_on(ui, "filter", "Filter", hides, |ui| filter(panel, ui));
+        } else {
+            menu_button(ui, "filter", "Filter", false, |_| {});
+        }
     });
 }
 
 fn fields(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>) {
+    // What was entered in the frame before: the form closes unless it was refused.
+    let now = ui.ctx().cumulative_frame_nr();
+    if panel.entered.is_some_and(|frame| frame < now) {
+        panel.entered = None;
+        if cx.stand.refused.as_ref().is_none_or(|refused| refused.field != editor::field_of(here)) {
+            panel.editor = None;
+        }
+    }
     let Some(editor) = panel.editor.as_mut().filter(|editor| editor.at_foot()) else { return };
     let mut done = None;
     ui.add_space(gap::XS);
@@ -55,10 +68,10 @@ fn fields(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>) {
             done = editor.show(ui, here);
         });
     });
-    if done == Some(true)
-        && let Some(editor) = panel.editor.take()
-    {
-        editor.apply(cx, here);
+    if done == Some(true) && panel.entered.is_none() && glyphcraft_kit::controls::fresh(ui) {
+        editor.clone().apply(cx, here);
+        panel.entered = Some(now);
+        ui.ctx().request_repaint();
     }
     if done == Some(false) {
         panel.editor = None;

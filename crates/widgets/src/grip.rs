@@ -1,6 +1,7 @@
 //! Rows of a form that are dragged to another place by a grip at their left.
 
 use egui::{CursorIcon, Rect, Sense, Ui, vec2};
+use glyphcraft_kit::scrub::row_drag_given_up;
 use glyphcraft_kit::{Look, icons, size};
 
 /// The room of a grip.
@@ -34,6 +35,9 @@ impl Grips {
     /// Where a dropped row goes: the row that is moved, and the one it goes to stand before.
     pub fn end(self, ui: &Ui) -> Option<(usize, usize)> {
         let from = self.from?;
+        if row_drag_given_up(ui) {
+            return None;
+        }
         let pointer = ui.input(|input| input.pointer.latest_pos())?;
         let to = self.rows.iter().filter(|row| row.center().y < pointer.y).count();
         if to == from || to == from.saturating_add(1) {

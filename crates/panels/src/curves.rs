@@ -59,6 +59,7 @@ impl Part for Curves {
             ui.add_space(EDGE);
             let wide = (ui.available_width() - 2.0 * EDGE).max(0.0);
             let of = target.as_ref().map(Value::to_string).unwrap_or_default();
+            let top = ui.cursor().top();
             line(ui, size::CONTROL, |ui| {
                 ui.spacing_mut().item_spacing.x = gap::XS;
                 let field = ((wide - size::CONTROL - 2.0 * gap::XS) / 2.0).max(FIELD);
@@ -70,6 +71,11 @@ impl Part for Curves {
                 }
                 handle_field(ui, cx, target.as_ref(), &percents, 1, &of, field);
             });
+            if !on {
+                let fields = egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=ui.cursor().top());
+                let over = ui.interact(fields, ui.scope_id().with("nothing to fit"), Sense::hover());
+                over.on_hover_text("Select a handle, or the nodes at both ends of a curve");
+            }
             ui.add_space(8.0);
             // The eight shapes spread over the width, in rows of four where eight have no room.
             let per_row: u8 = if wide >= 8.0 * NARROWEST { 8 } else { 4 };

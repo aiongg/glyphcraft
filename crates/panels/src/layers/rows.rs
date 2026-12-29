@@ -3,9 +3,10 @@
 use std::sync::Arc;
 
 use egui::{Align2, Color32, CursorIcon, FontId, Rect, Response, Sense, Stroke, StrokeKind, pos2, vec2};
-use glyphcraft_kit::controls::{Face, fresh, list_row, rename_field, words_as, words_in};
+use glyphcraft_kit::controls::{Face, font_as, fresh, list_row, rename_field, words_as, words_in};
 use glyphcraft_kit::engine::model::attach::{is_brush, is_cap, is_segment};
 use glyphcraft_kit::engine::model::{Hint, Layer, Shape};
+use glyphcraft_kit::scrub::row_drag_given_up;
 use glyphcraft_kit::{Cx, Look, Ui, gap, icons, size};
 
 use super::editor::Editor;
@@ -117,7 +118,7 @@ pub(super) fn show(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>
         {
             reason.get_or_insert_with(|| wrong.clone());
         }
-        if row.show(panel, ui, wrong.is_some(), &selected) {
+        if row.show(panel, ui, wrong.map(String::as_str), &selected) {
             toggled = Some(at);
         }
         let look = Look::of(ui);
@@ -141,6 +142,8 @@ pub(super) fn show(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>
         }
     }
     if let Some(strip) = strip {
+        // Room below the rows, so that the last of them can be scrolled out from under the bar.
+        ui.allocate_space(vec2(width, ROW));
         let look = Look::of(ui);
         let lit = matches!(landing, Some(Landing::Below));
         ui.painter().rect_filled(strip, 0.0, look.paper);
@@ -231,18 +234,13 @@ struct Row<'r, 'a> {
 
 impl Row<'_, '_> {
     /// Draws the row; tells whether its arrow was clicked.
-    fn show(&self, panel: &mut Layers, ui: &mut Ui, wrong: bool, selected: &[usize]) -> bool {
+    fn show(&self, panel: &mut Layers, ui: &mut Ui, wrong: Option<&str>, selected: &[usize]) -> bool {
         let (line, rect) = (self.line, self.rect);
         let look = Look::of(ui);
         let id = ui.scope_id().with(&line.key);
         let body = ui.interact(rect.with_min_x(rect.left() + COLUMN * 2.0), id, Sense::click_and_drag());
         body.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, self.chosen, &line.text));
-        let drawn_in = self.chosen && matches!(line.what, What::Background(_) | What::Drawing(_, Sort::Background));
-        if drawn_in {
-            // Twice the tint of the rows around it: what one draws in is not in the font either.
-            ui.painter().rect_filled(rect, 0.0, look.apart_ground());
-            ui.painter().rect_filled(rect, 0.0, look.apart_ground());
-        } else if self.chosen {
+        if self.chosen {
             ui.painter().rect_filled(rect, 0.0, look.chosen);
         } else {
             if line.apart {
@@ -293,6 +291,17 @@ impl Row<'_, '_> {
         let look = Look::of(ui);
         let is = act::column(self.cx, self.here, line, lock);
         let Some(is) = is else {
+            // The drawing whose anchors give way: that of the built-in background, or the master under a background layer.
+            let under = if self.here.background {
+                Some(self.here.open)
+            } else {
+                self.here.layer(self.here.open).filter(|layer| layer.is_background_layer()).map(|_| self.here.master)
+            };
+            if !lock && matches!(line.what, What::Anchors) && under.is_some_and(|id| line.place() == Some(Place::front(id))) {
+                icons::paint(ui.painter(), cell.center(), "eye", size::ICON, look.pale);
+                let over = ui.interact(cell, ui.scope_id().with((&line.key, lock)), Sense::hover());
+                over.on_hover_text("Anchors aren't drawn while a background is edited");
+            }
             if !lock && act::is_seen(self.cx, self.here, line) {
                 icons::paint(ui.painter(), cell.center(), "eye", size::ICON, look.icon);
             }
@@ -426,7 +435,7 @@ impl Row<'_, '_> {
     }
 
     /// The square of the selection, the warning and the number or range; gives where the room for the name ends.
-    fn right(&self, panel: &mut Layers, ui: &mut Ui, id: egui::Id, start: f32, wrong: bool, selected: &[usize]) -> f32 {
+    fn right(&self, panel: &mut Layers, ui: &mut Ui, id: egui::Id, start: f32, wrong: Option<&str>, selected: &[usize]) -> f32 {
         let (line, rect) = (self.line, self.rect);
         let look = Look::of(ui);
         let mut right = rect.right() - gap::S;
@@ -446,8 +455,10 @@ impl Row<'_, '_> {
             grip.on_hover_cursor(CursorIcon::Grab).on_hover_text("Selection: drag it to another layer");
             right = square.left() - gap::S;
         }
-        if wrong {
-            icons::paint(ui.painter(), pos2(right - size::ICON / 2.0, rect.center().y), "warning", size::ICON, look.warn);
+        if let Some(wrong) = wrong {
+            let sign = pos2(right - size::ICON / 2.0, rect.center().y);
+            icons::paint(ui.painter(), sign, "warning", size::ICON, look.warn);
+            ui.interact(Rect::from_center_size(sign, vec2(size::ICON, ROW)), id.with("wrong"), Sense::hover()).on_hover_text(wrong);
             right -= size::ICON + gap::XS;
         }
         let mut note = line.note.clone();
@@ -482,7 +493,13 @@ impl Row<'_, '_> {
     fn name(&self, panel: &mut Layers, ui: &mut Ui, room: Rect, ink: Color32) {
         let renamed = |editor: &Editor| matches!(editor, Editor::Name { key, .. } if *key == self.line.key);
         if !panel.editor.as_ref().is_some_and(renamed) {
-            return words_as(ui, room, &self.line.text, self.line.face, ink);
+            words_as(ui, room, &self.line.text, self.line.face, ink);
+            let font = font_as(ui, self.line.face, size::WORDS);
+            // A name that is cut shows whole under the pointer.
+            if ui.painter().layout_no_wrap(self.line.text.clone(), font, ink).size().x > room.width() {
+                ui.interact(room, ui.scope_id().with((&self.line.key, "name")), Sense::hover()).on_hover_text(&self.line.text);
+            }
+            return;
         }
         if let Some(Editor::Name { name, .. }) = &mut panel.editor
             && let Some(keep) = rename_field(ui, room, name)
@@ -569,7 +586,7 @@ fn lands(ui: &Ui, here: &Here<'_>, line: &Line<'_>, rect: Rect) -> Option<Landin
 fn drag(panel: &mut Layers, ui: &Ui, cx: &Cx<'_>, here: &Here<'_>, landing: Option<Landing>, across: egui::Rangef) {
     let Some(held) = &panel.held else { return };
     let (released, down, copies) = ui.input(|input| (input.pointer.primary_released(), input.pointer.primary_down(), input.modifiers.alt));
-    if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+    if row_drag_given_up(ui) {
         panel.held = None;
         return;
     }
@@ -613,8 +630,18 @@ fn drag(panel: &mut Layers, ui: &Ui, cx: &Cx<'_>, here: &Here<'_>, landing: Opti
         (Some(Landing::Onto(place)), Held::Version(version, master)) if place.layer == master && !place.background => {
             act::use_as_master(cx, here, &version);
         }
-        (Some(Landing::Onto(to) | Landing::Between(to, ..)), Held::Background(from)) => act::put_background(cx, here, &from, Some(&to), copies),
-        (Some(Landing::Below), Held::Background(from)) => act::put_background(cx, here, &from, None, copies),
+        (Some(Landing::Onto(to) | Landing::Between(to, ..)), Held::Background(from)) => {
+            if let Some(master) = act::put_background(cx, here, &from, Some(&to), copies) {
+                if let Some(touched) = panel.touched.get_mut(&panel.glyph) {
+                    touched.remove(&Key::Layer(master));
+                }
+                panel.picked = None;
+            }
+        }
+        (Some(Landing::Below), Held::Background(from)) => {
+            act::put_background(cx, here, &from, None, copies);
+            panel.picked = None;
+        }
         _ => {}
     }
 }

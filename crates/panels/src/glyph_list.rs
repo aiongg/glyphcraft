@@ -8,6 +8,7 @@ use egui::{Align2, FontId, Rect, ScrollArea, Sense, pos2, vec2};
 use glyphcraft_kit::controls::{search, words_in};
 use glyphcraft_kit::menu::context_menu;
 use glyphcraft_kit::menu::{menu_button_on, menu_check};
+use glyphcraft_kit::scrub::row_drag_given_up;
 use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, icons, json, size};
 use glyphcraft_widgets::asked::{Answer, COMPARED};
 use glyphcraft_widgets::glyph_menu;
@@ -98,6 +99,9 @@ impl Part for GlyphList {
                     }
                     context_menu(ui, &response, "Glyph", |ui| glyph_menu::rows(ui, cx, name));
                 }
+            }
+            if egui::DragAndDrop::has_payload_of_type::<Dragged>(ui.ctx()) {
+                row_drag_given_up(ui);
             }
         });
     }
