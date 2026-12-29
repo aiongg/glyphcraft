@@ -394,7 +394,7 @@ fn made(doc: &DocState, lines: &[Line], width: f64, set: &Set<'_>) -> Plan {
             let mut letters = lettered(doc, (line, master), (&laid, own), set.marks(), (at, start, scale));
             if let Some(marks) = set.marks() {
                 let placed = |master: &str| set.compiled.and_then(|compiled| compiled.placed_in(master));
-                accents::place(&doc.font, placed, marks, &line.letters, scale, &mut letters);
+                accents::place(&doc.font, placed, marks, (&line.letters, &line.apart), scale, &mut letters);
             }
             let (ascent, most) = (laid.ascender * scale, line.size * MOST_ROOM);
             let (high, low) = inked(&letters, scale, |glyph, master| {
@@ -534,6 +534,7 @@ fn laid_out(doc: &DocState, line: &Line, master: &str, room: f64, set: &Set<'_>,
         single_line: false,
         index: set.index,
         masters: Some(&line.own),
+        apart: Some(&line.apart),
         ..Options::default()
     };
     layout(&doc.font, master, &text, &options).map_err(|e| e.to_string())

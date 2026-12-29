@@ -222,15 +222,13 @@ details = [
   "It shows the master you see. Groups have an `@` in front and another color.",
   "Click a heading to sort, for example by value.",
   "↓ goes to the next pair and shows it in the line.",
+  "A clicked pair stands in a line of its own below the one you work in, in its master and size, the cursor in the gap. The next pair takes its place there while nothing was typed in it. *(ours)*",
   "Search: contains, exactly, begins with, ends with. Only groups, only letters, or only selected glyphs.",
   "Double-click a value to change it. For several rows, `+10` changes each. *(ours)*",
   "Delete: − at the foot. With ⌥ in all masters.",
   "*Show All Glyphs*: every pair that a group row covers.",
   "Right-to-left and vertical text have their own lists.",
   "It is the panel *Kerning*. Pulled out, it is a window like any other panel.",
-]
-open = [
-  ["Where does a clicked pair appear?", "in place of the pair at the cursor, otherwise in a new line."],
 ]
 # Left out: separate window Kerning Pairs Preview
 

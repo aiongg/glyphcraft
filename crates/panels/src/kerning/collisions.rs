@@ -15,7 +15,7 @@ use glyphcraft_spacing::kerning::pairs::PairTerm;
 use glyphcraft_widgets::blocks::grouped;
 use kurbo::Affine;
 
-use super::line::InLine;
+use super::line;
 use super::number;
 
 /// The height of a row, the room of its picture and the letters' size in it.
@@ -48,7 +48,6 @@ pub struct Collisions {
     /// What was last searched for, so that a search that failed isn't made again in every frame.
     asked: Option<(u64, String, &'static str, u64)>,
     chosen: Option<(String, String)>,
-    line: InLine,
 }
 
 impl Collisions {
@@ -141,7 +140,7 @@ impl Collisions {
             },
         );
         if let Some(pair) = clicked {
-            self.line.show(cx, vec![pair.0.clone(), pair.1.clone()], 1);
+            line::show(cx, vec![pair.0.clone(), pair.1.clone()], 1);
             self.chosen = Some(pair);
         }
         let line = ui.cursor().top() + gap::XS;

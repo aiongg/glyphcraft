@@ -394,12 +394,12 @@ impl Part for Canvas {
         {
             camera.y += new.baseline - old.baseline;
         }
-        // Another master gives the letters before it other widths. The open letter stays where it is, the others move.
+        // Another master gives the letters before it other widths, and so does a letter put in beside it. The open letter
+        // stays where it is, the others move.
         let letter = open.and_then(|(_, place)| plan.letter(place)).map(|(_, letter)| letter);
         if fit.is_none()
             && let Some((stood, letter)) = self.stood.as_ref().zip(letter)
-            && Some(stood.at) == open
-            && stood.master != letter.master
+            && (Some(stood.at) == open && stood.master != letter.master || tab.holds_open && stood.at.0 == tab.id)
         {
             camera.x = letter.x - stood.origin.0 / camera.scale;
             camera.y = letter.baseline - stood.origin.1 / camera.scale;
@@ -514,7 +514,7 @@ impl Part for Canvas {
             glyphcraft_kit::cx::set_letter_foot(ui, page.screen(letter.x + letter.advance / 2.0, row.bottom));
         }
         let before = tab.camera;
-        if before != Some(camera) || fit.is_some() || tab.came_back {
+        if before != Some(camera) || fit.is_some() || tab.came_back || tab.holds_open {
             // What a click did to the camera in this frame counts more.
             cx.change_tab(move |tab| {
                 if tab.camera == before {
@@ -524,6 +524,7 @@ impl Part for Canvas {
                     tab.fit = None;
                 }
                 tab.came_back = false;
+                tab.holds_open = false;
             });
         }
     }

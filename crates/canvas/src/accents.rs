@@ -2,7 +2,7 @@
 //! features took off a letter. One without a fitting anchor stays where the compiled features put it, and so does one in a
 //! font whose code places accents, unless its anchors or those under it moved after the compile: the code may place it too.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use glyphcraft_components::propagate::{EffectiveAnchor, effective_anchors};
 use glyphcraft_kit::engine::model::Font;
@@ -31,13 +31,13 @@ fn spot(letters: &[Letter], (at, more): Spot) -> Option<(f64, f64)> {
 }
 
 /// Puts the accents of a row on the letters before them. They take no room of their own. `marks` names the accents, `typed`
-/// the letters of the line as they were typed; `placed` gives the font as it was compiled, for a master whose accents the
+/// the letters of the line as they were typed, and `apart` the places the features don't join; `placed` gives the font as it was compiled, for a master whose accents the
 /// features have placed.
 pub(crate) fn place<'a>(
     font: &Font,
     placed: impl Fn(&str) -> Option<&'a Font>,
     marks: &HashSet<String>,
-    typed: &[String],
+    (typed, apart): (&[String], &BTreeSet<usize>),
     scale: f64,
     letters: &mut [Letter],
 ) {
@@ -76,7 +76,8 @@ pub(crate) fn place<'a>(
                 *part = part.saturating_add(1);
             }
             let edge = at.checked_sub(1).and_then(|before| letters.get(before)).map(|before| before.edges[1]);
-            all_known &= own_known;
+            // The features don't see what stands under an accent that was added apart from it.
+            all_known &= own_known && !apart.contains(&letter.at.letter);
             match found(&under, &own, scale, letters).filter(|_| !all_known) {
                 Some((x, baseline)) => {
                     // What follows moves up to the letter.
