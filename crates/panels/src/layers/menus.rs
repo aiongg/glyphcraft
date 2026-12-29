@@ -31,6 +31,9 @@ pub(super) fn master(ui: &mut Ui, cx: &Cx<'_>, here: Option<&Here<'_>>, on: &Res
             cx.run(command, params);
         }
         if font.masters.len() > 1 {
+            if menu_row(ui, "Copy to All Masters", true) {
+                cx.run("edit.copyToAllMasters", json!({"glyphs": glyphs, "from": master}));
+            }
             // What was there stays as a version: one step with what replaces it.
             submenu(ui, "Replace Drawing With", |ui| {
                 for other in font.masters.iter().filter(|other| other.id != master) {
