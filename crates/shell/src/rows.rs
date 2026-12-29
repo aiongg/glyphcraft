@@ -256,7 +256,7 @@ static ROWS: &[ShellRow] = &[
     ShellRow { row: BAR_BELOW, state: |app| ticked(app.window.stand.on.contains(BAR_BELOW)), run: |app| bar(app, true) },
     ShellRow { row: "view.previous-master", state: |app| when(several_masters(app)), run: |app| step_master(app, false) },
     ShellRow { row: "view.next-master", state: |app| when(several_masters(app)), run: |app| step_master(app, true) },
-    ShellRow { row: FULL_SCREEN, state: |app| ticked(full_screen(app)), run: turn_full_screen },
+    ShellRow { row: FULL_SCREEN, state: on, run: turn_full_screen },
     ShellRow { row: HIDE_PANELS, state: |app| ticked(app.window.bare), run: |app| app.window.bare = !app.window.bare },
 ];
 
