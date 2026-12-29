@@ -36,6 +36,9 @@ pub struct Picker {
     /// The color during a drag. The font's answer is a frame behind and rounded to bytes, and the picker would take either
     /// for a change from elsewhere and give the drag up.
     dragged: Option<PickedColor>,
+    /// The last color picked, with the values it was picked in. The font holds four bytes, from which hue and saturation
+    /// would come back a little off; these stay while the font's color is still this one.
+    kept: Option<PickedColor>,
 }
 
 impl Picker {
@@ -60,7 +63,8 @@ impl Picker {
         name: Option<Name<'_>>,
     ) {
         let [r, g, b, a] = color.map(|part| f32::from(part) / 255.0);
-        let now = self.dragged.unwrap_or_else(|| PickedColor::rgb(Srgba::new(r, g, b, a)));
+        let kept = self.kept.filter(|kept| bytes(kept) == color);
+        let now = self.dragged.or(kept).unwrap_or_else(|| PickedColor::rgb(Srgba::new(r, g, b, a)));
         // From what the window system sent: a field of the picker takes the key out of the events.
         let entered = ui.input(|input| input.raw.events.iter().any(|event| matches!(event, Event::Key { key: Key::Enter, pressed: true, .. })));
         let mut popover = ColorPopover::new("Change Color", Bind::given(now)).picker(|picker| picker.alpha(true)).anchor(swatch, Bind::bound(open));
@@ -78,6 +82,7 @@ impl Picker {
         let shown = popover.show(ui);
         for event in shown.events.iter() {
             let color = event.value().map(bytes);
+            self.kept = event.value().copied().or(self.kept);
             let live = |live| cx.ask(Ask::Live(live));
             let preview = |color| {
                 let (command, params) = set(color);
@@ -108,6 +113,9 @@ impl Picker {
             if entered {
                 *open = false;
             }
+        }
+        if !*open {
+            self.kept = None;
         }
     }
 }
