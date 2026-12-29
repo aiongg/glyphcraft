@@ -474,7 +474,31 @@ pub(super) fn put_background(cx: &Cx<'_>, here: &Here<'_>, from: &Place, onto: O
         };
     }
     let to = behind(here, onto).map(str::to_owned);
-    let (master, field) = (to.clone().unwrap_or_else(|| here.master.to_owned()), editor::field_of(here));
+    send_background(cx, here, params, to.clone().unwrap_or_else(|| here.master.to_owned()));
+    to
+}
+
+/// The backgrounds of `master` as they are listed, the one it holds itself first.
+pub(super) fn backgrounds_of(here: &Here<'_>, master: &str) -> Vec<Place> {
+    let holds = here.layer(master).is_some_and(|layer| layer.info.background.as_ref().is_some_and(|held| !held.is_empty()));
+    let held = holds.then(|| Place { layer: master.to_owned(), background: true });
+    let further = here.drawings(Sort::Background).filter(|layer| layer.master == master && !layer.is_for_all_masters());
+    held.into_iter().chain(further.map(|layer| Place::front(&layer.id))).collect()
+}
+
+/// Moves the background `from` to the place `at` among those of its master, and opens it there.
+pub(super) fn order_background(cx: &Cx<'_>, here: &Here<'_>, from: &Place, master: &str, at: usize) {
+    let mut params = json!({"glyph": here.glyph.name, "layer": from.layer, "master": master, "at": at});
+    if from.background
+        && let Some(map) = params.as_object_mut()
+    {
+        map.insert("side".to_owned(), json!("background"));
+    }
+    send_background(cx, here, params, master.to_owned());
+}
+
+fn send_background(cx: &Cx<'_>, here: &Here<'_>, params: Value, master: String) {
+    let field = editor::field_of(here);
     cx.work(move |session, desk, stand| {
         match session.execute("layers.moveBackground", &params) {
             Ok(done) => {
@@ -487,7 +511,6 @@ pub(super) fn put_background(cx: &Cx<'_>, here: &Here<'_>, from: &Place, onto: O
         }
         None
     });
-    to
 }
 
 pub(super) fn use_as_master(cx: &Cx<'_>, here: &Here<'_>, layer: &str) {

@@ -49,6 +49,8 @@ enum Landing {
     /// Before the shape with this place, counted from the back; with the edge of the row that shows it.
     Between(Place, usize, f32),
     Onto(Place),
+    /// Among the backgrounds of one master: the master, the place in their list, and the edge of the row that shows it.
+    Order(String, usize, f32),
     /// Below all rows, where the backgrounds of all masters are.
     Below,
 }
@@ -109,7 +111,10 @@ pub(super) fn show(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>
         }
         // What the pointer holds reads the places of all rows; the rest is for those that are seen.
         if panel.held.is_some() && landing.is_none() {
-            landing = lands(ui, here, line, rect);
+            landing = match &panel.held {
+                Some(Held::Background(from)) => orders(ui, here, from, line, rect).or_else(|| lands(ui, here, line, rect)),
+                _ => lands(ui, here, line, rect),
+            };
         }
         if !ui.is_rect_visible(rect) {
             continue;
@@ -657,6 +662,22 @@ pub(crate) fn attached_icon(hint: &Hint) -> &'static str {
     }
 }
 
+/// The place among the backgrounds of its own master that the row `line` offers to the background `from`.
+fn orders(ui: &Ui, here: &Here<'_>, from: &Place, line: &Line<'_>, rect: Rect) -> Option<Landing> {
+    let at = ui.input(|input| input.pointer.latest_pos())?;
+    if !rect.contains(at) || !ui.clip_rect().contains(at) || !matches!(line.what, What::Background(_) | What::Drawing(_, Sort::Background)) {
+        return None;
+    }
+    let master = here.layer(&from.layer)?.master.clone();
+    let list = act::backgrounds_of(here, &master);
+    let place = |place: &Place| list.iter().position(|other| other == place);
+    let (was, onto) = (place(from)?, place(&line.place()?)?);
+    let below = at.y >= rect.center().y;
+    let gap = onto + usize::from(below);
+    let now = if gap > was { gap - 1 } else { gap };
+    Some(if now == was { Landing::Onto(from.clone()) } else { Landing::Order(master, now, if below { rect.bottom() } else { rect.top() }) })
+}
+
 /// Where in the row `line` the pointer is, for what it holds.
 fn lands(ui: &Ui, here: &Here<'_>, line: &Line<'_>, rect: Rect) -> Option<Landing> {
     let at = ui.input(|input| input.pointer.latest_pos())?;
@@ -699,7 +720,7 @@ fn drag(panel: &mut Layers, ui: &Ui, cx: &Cx<'_>, here: &Here<'_>, landing: Opti
             }
         };
         match (&landing, held) {
-            (Some(Landing::Between(_, _, y)), Held::Shapes(..)) => {
+            (Some(Landing::Between(_, _, y)), Held::Shapes(..)) | (Some(Landing::Order(_, _, y)), Held::Background(_)) if !copies => {
                 ui.painter().hline(across, *y, line);
             }
             (Some(Landing::Onto(place)), Held::Shapes(from, _)) if place != from || copies => onto(ui),
@@ -729,6 +750,13 @@ fn drag(panel: &mut Layers, ui: &Ui, cx: &Cx<'_>, here: &Here<'_>, landing: Opti
                 }
                 panel.picked = None;
             }
+        }
+        (Some(Landing::Order(master, at, _)), Held::Background(from)) if !copies => {
+            act::order_background(cx, here, &from, &master, at);
+            panel.picked = None;
+        }
+        (Some(Landing::Order(master, ..)), Held::Background(from)) => {
+            act::put_background(cx, here, &from, Some(&Place::front(&master)), copies);
         }
         (Some(Landing::Below), Held::Background(from)) => {
             act::put_background(cx, here, &from, None, copies);

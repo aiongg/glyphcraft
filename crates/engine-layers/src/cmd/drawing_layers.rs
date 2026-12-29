@@ -43,7 +43,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Move Background",
             [],
             None,
-            "{glyph: name, layer: id, side?: \"background\" (the background the layer holds itself; left out: `layer` is a background), master?: id | allMasters?: true, copy?: bool (default: false)} put a background behind the drawings of another master or behind those of all masters, or a copy of it there. The background of `side` becomes a layer of its own → {glyph, layer: id of the background, name}",
+            "{glyph: name, layer: id, side?: \"background\" (the background the layer holds itself; left out: `layer` is a background), master?: id | allMasters?: true, copy?: bool (default: false), at?: number (with `master`: its place among the backgrounds of that master as they are listed, 0 the topmost, where the one the layer holds itself is the first; left out: the last)} put a background behind the drawings of another master or behind those of all masters, or a copy of it there. The background of `side` becomes a layer of its own → {glyph, layer: id of the background, name}",
             has_doc,
             place
         )
@@ -185,6 +185,20 @@ fn place(s: &mut Session, v: &Value) -> Result<Value> {
     } else if !source.is_background_layer() {
         return Err(p.bad(format!("layer `{from}` of glyph `{glyph}` is not a background")));
     }
+    let at_place = p.opt_int("at", 0, i64::try_from(MAX_LAYERS).unwrap_or(i64::MAX))?.and_then(|n| usize::try_from(n).ok());
+    if at_place.is_some() && (for_all || copies) {
+        return Err(p.bad("`at` goes with `master`, without `copy`"));
+    }
+    // The background the master holds itself is listed first. It becomes a layer of its own too when another goes above it.
+    let holds = held.layers.iter().any(|l| l.id == master && l.info.background.as_ref().is_some_and(|b| !b.is_empty()));
+    let under = (at_place == Some(0) && holds && !(own && from == master)).then(|| {
+        has_room(&p, held)?;
+        let id = new_layer_id(&format!("{glyph}|{master}|held|{}", held.layers.len()), |id| held.layers.iter().any(|l| l.id == id))
+            .ok_or_else(|| p.bad("could not find a free layer id"))?;
+        let own = held.layers.iter().find(|l| l.id == master).and_then(|l| l.own_text(BACKGROUND_NAME));
+        Ok::<_, crate::EngineError>((id, own.map_or_else(|| "Background".to_owned(), str::to_owned)))
+    });
+    let under = under.transpose()?;
     let behind = (!for_all).then_some(master.as_str());
     let name = match source.info.name.as_deref().filter(|_| !own).or_else(|| source.own_text(BACKGROUND_NAME).filter(|_| own)) {
         Some(name) if copies => copy_name(held, behind, name),
@@ -225,7 +239,44 @@ fn place(s: &mut Session, v: &Value) -> Result<Value> {
         (layer.id, layer.master, layer.width) = (id.clone(), master.clone(), width);
         layer.info.name = Some(name.clone());
         layer.make_background(for_all);
-        append(&mut g, layer);
+        let Some(place) = at_place else {
+            append(&mut g, layer);
+            return Ok(());
+        };
+        let further = |g: &Glyph, n: usize| {
+            let beside = g.layers.iter().enumerate().filter(|(_, l)| l.master == master && l.is_background_layer() && !l.is_for_all_masters());
+            beside.map(|(at, _)| at).nth(n)
+        };
+        let still_held = g.layers.iter().any(|l| l.id == master && l.info.background.as_ref().is_some_and(|b| !b.is_empty()));
+        let below = match &under {
+            Some((new, name)) => {
+                let source = g.layers.iter_mut().find(|l| l.id == master).ok_or_else(missing)?;
+                let background = source.info.background.take().ok_or_else(empty)?;
+                source.set_own_text(BACKGROUND_NAME, None);
+                let mut moved = glyphcraft_io_ufo::ufo::background_on_its_own(background, &master);
+                (moved.id, moved.width, moved.info.visible) = (new.clone(), width, true);
+                moved.info.name = Some(name.clone());
+                moved.make_background(false);
+                Some(moved)
+            }
+            None => None,
+        };
+        let index = if still_held && under.is_none() { place.saturating_sub(1) } else { place };
+        let to = further(&g, index);
+        match to {
+            Some(to) => {
+                g.layers.insert(to, layer);
+                if let Some(below) = below {
+                    g.layers.insert(to.saturating_add(1), below);
+                }
+            }
+            None => {
+                append(&mut g, layer);
+                if let Some(below) = below {
+                    append(&mut g, below);
+                }
+            }
+        }
         Ok(())
     })?;
     Ok(json!({"glyph": glyph, "layer": id, "name": name}))
