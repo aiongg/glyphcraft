@@ -69,7 +69,7 @@ details = [
   "A second place such as `top_alt`: click the accent and choose it in *Properties*.",
   "*Font Info › + › Propagate Anchors* off: é no longer takes over anchors.",
   "Name and place of a selected anchor are in the control bar.",
-  "*View › Show Anchors* off: no anchor shows.",
+  "*View › Show › Anchors* off: no anchor shows.",
 ]
 # Left out: Anchor marker shapes, aligning anchors to nodes.
 

@@ -27,7 +27,7 @@ details = [
   "Changes count in the master you see.",
   "Left and right are the sides of the drawing, also in Arabic and Hebrew.",
   "Vertical text: top and bottom instead of left and right.",
-  "All three numbers under every letter: *View › Show Spacing Numbers*.",
+  "All three numbers under every letter: *View › Show › Spacing Numbers*.",
 ]
 # Left out: Space Center (the line does the same), metrics beam (the measurement line does the same), Center in Width (=| does it)
 
@@ -168,7 +168,7 @@ details = [
   "For many letters: select them in the Glyphs view › type the name once.",
   "All groups with their glyphs: *Edit › Kerning Groups…*, a row each. Drag one or several glyphs onto a row.",
   "The same window shows the glyphs that have no group on this side.",
-  "*View › Show Group Members*: the other letters, pale over the pair.",
+  "*View › Show › Group Members*: the other letters, pale over the pair.",
   "Rename: double-click the name in the window *Kerning Groups*. It changes everywhere. *(ours)*",
   "In feature code: `@MMK_L_T` for the first letter of a pair, `@MMK_R_o` for the second.",
 ]

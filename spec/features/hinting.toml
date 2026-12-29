@@ -45,7 +45,7 @@ details = [
   "Instances get widths in between, matched by the stem’s name.",
   "A stem can be limited to some letters, such as figures.",
   "Autohint and some filters, such as round ends, use these widths.",
-  "To measure strokes: *Measure* or *View › Show Stems*.",
+  "To measure strokes: *Measure* or *View › Show › Stems*.",
   "**Fine settings for OTF** (*Font Info › Font › +*): *blueScale*, *blueShift*, *blueFuzz* and *Family Alignment Zones*, which keep all weights at the same heights.",
 ]
 open = [
@@ -70,7 +70,7 @@ details = [
   "A hint added in another master gets a message: it won’t be exported. *(ours)*",
   "Hinted points must match between masters, so that the hints work in the styles in between.",
   "TTF exports don’t use these hints.",
-  "Show or hide: *View › Show Hints*.",
+  "Show or hide: *View › Show › Hints*.",
 ]
 # Left out: Fallback to another master's hints when the first has none; separate review dialog for hints; flex, which the export adds by itself.
 

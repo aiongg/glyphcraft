@@ -110,7 +110,7 @@ when = "v1"
 ref = "Glyphs"
 details = [
   "Held Space: filled letters, without nodes and lines. With the Text tool, Space types a space.",
-  "Also *View › Show Preview*.",
+  "Also *View › Show › Preview*.",
   "The strip shows one line with the current letter in the middle. Drag its top edge for the size.",
   "Choose the master you edit, one instance, or the current letter in all instances.",
   "A slider per axis shows styles between the masters. *(ours)*",
