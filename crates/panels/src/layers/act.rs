@@ -83,6 +83,16 @@ fn go(desk: &mut Desk, stand: &mut Stand, master: &str, place: &Place) {
     }
 }
 
+/// Opens the drawing `layer` of the letter in `master`, with `shapes` of it selected.
+pub(crate) fn show_drawing(desk: &mut Desk, stand: &mut Stand, master: &str, layer: &str, shapes: &[usize]) {
+    go(desk, stand, master, &Place::front(layer));
+    if let Front::Tab(id) = stand.front
+        && let Some(tab) = desk.tab_mut(id)
+    {
+        tab.selection.shapes.extend(shapes);
+    }
+}
+
 /// Changes the selection in `place`, which is opened first.
 pub(super) fn select_in(cx: &Cx<'_>, here: &Here<'_>, place: &Place, change: impl FnOnce(&mut Selection) + 'static) {
     if *place == here.place() {
@@ -494,7 +504,7 @@ pub(super) fn keep(cx: &Cx<'_>, here: &Here<'_>, every: bool) {
 }
 
 /// One step for each master the letter is drawn in and has no color drawing for, so that the colors are in every weight.
-fn color_steps(font: &Font, glyph: &Glyph) -> Vec<Step> {
+pub(crate) fn color_steps(font: &Font, glyph: &Glyph) -> Vec<Step> {
     let lacks = |master: &str| !glyph.layers.iter().any(|own| own.master == master && own.info.attrs.full_color);
     (font.masters.iter())
         .filter(|master| glyph.layer(&master.id).is_some() && lacks(&master.id))

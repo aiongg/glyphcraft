@@ -1,4 +1,4 @@
-//! 20.1.1 Color: the fill and the stroke of the selected shapes (`front`), and the palettes of the font (`list`). The chosen
+//! 20.1.1 Color: the fill and the stroke of the shapes of a color drawing (`front`), and the palettes of the font (`list`). The chosen
 //! palette is the one the canvas shows. A master with palettes of its own shows and changes those.
 
 mod front;
@@ -11,7 +11,7 @@ use glyphcraft_kit::{Cx, Look, Part, Value, gap, json, size};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::color_pick::{Rgba, hex, parse};
 
-use front::{Front, Selected};
+use front::{Front, Goes, Selected};
 use list::List;
 
 #[derive(Default)]
@@ -69,35 +69,33 @@ impl Part for Color {
         }
 
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-        let selected = Selected::of(cx);
+        let goes = Goes::of(cx);
         let held = front::Palette { colors: &self.held, names: &palettes.names, master: own };
-        let used = self.front.show(ui, cx, selected.as_ref(), &held);
+        let used = self.front.show(ui, cx, &goes, &held);
         rule(ui);
         let foot = size::FOOT + 1.0;
         let room = (ui.available_height() - foot).max(size::CONTROL * 3.0);
-        let chosen = self.list.show(ui, cx, &palettes, (selected.as_ref(), used), room);
+        let chosen = self.list.show(ui, cx, &palettes, (goes.selected(), used), room);
         if let Some(at) = chosen.used {
-            if let Some(selected) = &selected {
-                self.front.use_color(cx, selected, at);
-            } else if let Some(all) = Selected::all(cx) {
-                front::fill(cx, &all, at);
-            } else if let Some(why) = Selected::lacks_color_layer(cx) {
-                cx.say(why);
+            match &goes {
+                Goes::To(selected) => self.front.use_color(cx, selected, at, None),
+                Goes::Lacks(lacking) => lacking.fill(cx, at),
+                Goes::No(why) => cx.say(why.as_str()),
             }
         }
         if let Some((pointer, row)) = chosen.dropped
-            && let Some(selected) = &selected
+            && let Some(selected) = goes.selected()
             && let Some(offset) = self.front.on_bar(pointer)
         {
             self.front.drop_color(cx, selected, offset, row);
         }
-        self.foot(ui, cx, &palettes, used);
+        self.foot(ui, cx, &palettes, used, goes.selected());
     }
 }
 
 impl Color {
     /// List or grid, a new color, and the chosen one away.
-    fn foot(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>, palettes: &Palettes<'_>, used: Option<usize>) {
+    fn foot(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>, palettes: &Palettes<'_>, used: Option<usize>, selected: Option<&Selected>) {
         rule(ui);
         ui.allocate_ui_with_layout(vec2(ui.available_width(), size::FOOT), Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
@@ -111,7 +109,14 @@ impl Color {
             }
             if icon_button(ui, "plus", "Add Color", true) {
                 // Black would show nothing on a letter: a color the palette hasn't got, with its picker open.
-                cx.run("colorPalette.addColor", palettes.to(json!({"color": hex(unused(&self.held))})));
+                let params = palettes.to(json!({"color": hex(unused(&self.held))}));
+                match selected {
+                    Some(selected) => {
+                        let add = json!({"command": "colorPalette.addColor", "params": params});
+                        self.front.use_color(cx, selected, self.held.len(), Some(add));
+                    }
+                    None => cx.run("colorPalette.addColor", params),
+                }
                 self.list.add(palettes.at, self.held.len());
             }
             ui.add_space(gap::S);

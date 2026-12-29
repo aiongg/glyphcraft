@@ -348,6 +348,16 @@ pub fn colr_glyph_target(font: &Font, c: &Component, master: &str) -> bool {
     a.fill_color.is_none() && a.gradient.is_none() && font.glyph(&c.glyph).is_some_and(|g| has_vector_color(g, master))
 }
 
+/// Whether shape `shape` of a full-colour layer of `master` can have a fill or a gradient of its own: a path, and a component
+/// whose glyph has no colours of its own there.
+pub fn takes_paint(font: &Font, master: &str, shape: &Shape) -> bool {
+    match shape {
+        Shape::Path(_) => true,
+        Shape::Component(c) => !colr_glyph_target(font, c, master),
+        Shape::Image(_) | Shape::Raw(_) => false,
+    }
+}
+
 fn has_vector_color(g: &Glyph, master: &str) -> bool {
     g.layers.iter().any(|l| {
         l.master == master

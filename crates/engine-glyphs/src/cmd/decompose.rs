@@ -219,8 +219,29 @@ impl<'f, 'b> Expander<'f, 'b> {
     }
 
     /// Appends to `out` the shapes the component `c` of `layer` draws, in `layer`'s coordinates.
-    /// `depth` is 1 for a component of the layer being decomposed.
+    /// `depth` is 1 for a component of the layer being decomposed. A component painted as a whole on a color layer leaves
+    /// each of the shapes that paint.
     fn component(&mut self, c: &Component, layer: &Layer, depth: usize, out: &mut Vec<Shape>) -> std::result::Result<(), String> {
+        let first = out.len();
+        self.shapes_of(c, layer, depth, out)?;
+        let paint = &c.info.attrs;
+        if paint.fill_color.is_some() || paint.gradient.is_some() {
+            for shape in out.iter_mut().skip(first) {
+                let attrs = match shape {
+                    Shape::Path(path) => &mut path.info.attrs,
+                    Shape::Component(inner) => &mut inner.info.attrs,
+                    Shape::Image(_) | Shape::Raw(_) => continue,
+                };
+                (attrs.fill_color, attrs.gradient) = (paint.fill_color, paint.gradient.clone());
+                if attrs.stroke_width.is_some() {
+                    attrs.stroke_color = paint.fill_color;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn shapes_of(&mut self, c: &Component, layer: &Layer, depth: usize, out: &mut Vec<Shape>) -> std::result::Result<(), String> {
         if depth > MAX_COMPONENT_DEPTH {
             return Err(format!("components nest more than {MAX_COMPONENT_DEPTH} deep below `{}`, or a glyph uses itself", c.glyph));
         }
