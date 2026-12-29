@@ -246,6 +246,8 @@ fn nodes(app: &App, cx: &Cx<'_>, rows: &[list::Node], mac: bool) -> Vec<Node> {
 fn item(app: &App, cx: &Cx<'_>, row: &list::MenuRow) -> Node {
     // `Rerun: *last filter*` names what stands there once there is something.
     let label = match row.id {
+        rows::UNDO if rows::of_text(app, row.id) && rows::of_exchange(app, row.id) => "Undo Replace Letter",
+        rows::REDO if rows::of_text(app, row.id) && rows::of_exchange(app, row.id) => "Redo Replace Letter",
         rows::UNDO if rows::of_text(app, row.id) => "Undo Typing",
         rows::REDO if rows::of_text(app, row.id) => "Redo Typing",
         _ => row.label.split(": *").next().unwrap_or(row.label),

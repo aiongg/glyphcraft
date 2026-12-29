@@ -64,10 +64,10 @@ fn ticked(checked: bool) -> RowState {
     RowState { enabled: true, checked: Some(checked) }
 }
 
-/// Whether Undo or Redo is about what was typed: the cursor stands in a line, and the step of the font that comes next here is
-/// older (for Redo: newer).
+/// Whether Undo or Redo is about the lines, and the step of the font that comes next here is older (for Redo: newer): what
+/// was typed counts while the cursor stands in a line, a letter that took the place of another with every tool.
 pub fn of_text(app: &App, row: &str) -> bool {
-    app.window.stand.tool == Tool::Text
+    (app.window.stand.tool == Tool::Text || of_exchange(app, row))
         && app.apart().is_none()
         && app.window.at_work.is_none()
         && tab(app).is_some_and(|tab| match row {
@@ -75,6 +75,11 @@ pub fn of_text(app: &App, row: &str) -> bool {
             REDO => tab.can_redo(app.window.steps.next(REDO)),
             _ => false,
         })
+}
+
+/// Whether the change of the lines that Undo or Redo comes to put a letter in the place of another.
+pub fn of_exchange(app: &App, row: &str) -> bool {
+    tab(app).is_some_and(|tab| tab.exchanged(row == UNDO))
 }
 
 /// Whether Undo or Redo has a step to come to.
