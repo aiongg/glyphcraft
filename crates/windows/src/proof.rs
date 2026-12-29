@@ -51,6 +51,8 @@ const LINE_SIZES: [f64; 6] = [18.0, 24.0, 36.0, 48.0, 72.0, 144.0];
 const LINE_SIZE: usize = 4;
 /// The room around the current line on its sheet, in points.
 const MARGIN: f64 = 36.0;
+/// The room of the line at the foot of a page.
+const FOOT_ROOM: f64 = 24.0;
 /// The sizes of the sheet of sizes, in points.
 const LADDER: [f64; 12] = [72.0, 60.0, 48.0, 36.0, 30.0, 24.0, 18.0, 14.0, 12.0, 10.0, 8.0, 6.0];
 /// The size of the examples of features, and the sizes of the two fonts side by side, in points.
@@ -325,8 +327,11 @@ impl Proof {
         match want {
             Ok(want) => {
                 let request = build(cx, &want).map(|mut request| {
-                    if let (Some(map), Some(Some(face))) = (request.as_object_mut(), &self.face) {
-                        map.insert("labelFont".to_owned(), json!(face));
+                    if let Some(map) = request.as_object_mut() {
+                        map.insert("foot".to_owned(), json!(foot(cx, &want)));
+                        if let Some(Some(face)) = &self.face {
+                            map.insert("labelFont".to_owned(), json!(face));
+                        }
                     }
                     Arc::new(request)
                 });
@@ -435,6 +440,16 @@ fn first_paper() -> usize {
     usize::from(!region.is_some_and(|region| LETTER_REGIONS.iter().any(|one| one.eq_ignore_ascii_case(region))))
 }
 
+/// The text of the line at the foot of the pages: the font and its style. Side by Side names its fonts in its columns.
+fn foot(cx: &Cx<'_>, want: &Want) -> String {
+    let (Some(font), None) = (cx.font(), &want.other) else { return String::new() };
+    let style = match &want.line {
+        Some(set) => font.master(&set.master).ok().map(|master| master.name.as_str()),
+        None => want.shown.as_ref().map(|shown| shown.name.as_str()),
+    };
+    format!("{} {}", font.family_name, style.unwrap_or_default()).trim().to_owned()
+}
+
 /// The request for `font.proof` that prints what is wanted.
 fn build(cx: &Cx<'_>, want: &Want) -> Result<Value, &'static str> {
     let layout = SHEETS.get(want.sheet).map_or("palette", |sheet| sheet.1);
@@ -535,7 +550,7 @@ fn set_line(font: &Font, set: &Set) -> Result<Value, &'static str> {
     let step = (laid.line_height * scale).max(1.0);
     let first = MARGIN + laid.ascender * scale;
     // At least one line on a sheet, however large it is.
-    let room = ((height - MARGIN - first) / step).max(0.0) as usize + 1;
+    let room = ((height - MARGIN - FOOT_ROOM - 0.3 * set.size - first) / step).max(0.0) as usize + 1;
     let mut lines: Vec<Vec<(&str, f64, f64, f64, usize)>> = vec![Vec::new(); laid.lines.len()];
     // The masters in use; the line's own is the first.
     let mut styles: Vec<&str> = vec![&set.master];

@@ -13,6 +13,9 @@ pub(crate) const MARGIN: f64 = 36.0;
 pub(crate) const HEADER: f64 = 24.0;
 /// Title text size.
 pub(crate) const TITLE_SIZE: f64 = 9.0;
+const FOOT_SIZE: f64 = 8.0;
+/// The name of the sheet with one glyph on each page.
+const ONE_GLYPH: &str = "outlines";
 /// Most point sizes in one proof.
 pub(crate) const MAX_SIZES: usize = 64;
 /// Smallest and largest page side, in points (one inch to 200 inches, the PDF limit).
@@ -282,34 +285,48 @@ fn margin_page(page: [f64; 2], margins: [f64; 4]) -> Result<[f64; 2], ProofError
 
 /// Moves what a layout drew with the default margins to the page's own margins.
 fn apply_margins(doc: &mut Document, page: [f64; 2], [t, _, _, l]: [f64; 4]) {
-    let (dx, dy) = (l - MARGIN, t - MARGIN);
     for p in &mut doc.pages {
         p.width = page[0];
         p.height = page[1];
-        for item in &mut p.items {
-            match item {
-                Item::Glyph { x, y, .. }
-                | Item::Art { x, y, .. }
-                | Item::Rect { x, y, .. }
-                | Item::Band { x, y, .. }
-                | Item::Point { x, y, .. }
-                | Item::Link { x, y, .. } => {
-                    *x += dx;
-                    *y += dy;
-                }
-                Item::Label { x, y, .. } | Item::Sample { x, y, .. } => {
-                    *x += dx;
-                    *y += dy;
-                }
-                Item::Line { from, to, .. } => {
-                    from[0] += dx;
-                    from[1] += dy;
-                    to[0] += dx;
-                    to[1] += dy;
-                }
+        shift(p, l - MARGIN, t - MARGIN);
+    }
+}
+
+/// Moves everything on the page.
+fn shift(p: &mut Page, dx: f64, dy: f64) {
+    for item in &mut p.items {
+        match item {
+            Item::Glyph { x, y, .. }
+            | Item::Art { x, y, .. }
+            | Item::Rect { x, y, .. }
+            | Item::Band { x, y, .. }
+            | Item::Point { x, y, .. }
+            | Item::Link { x, y, .. } => {
+                *x += dx;
+                *y += dy;
+            }
+            Item::Label { x, y, .. } | Item::Sample { x, y, .. } => {
+                *x += dx;
+                *y += dy;
+            }
+            Item::Line { from, to, .. } => {
+                from[0] += dx;
+                from[1] += dy;
+                to[0] += dx;
+                to[1] += dy;
             }
         }
     }
+}
+
+/// The line at the foot of a page: `text` at the left and the page number at the right.
+pub(crate) fn foot(page: &mut Page, text: String, number: usize) {
+    let y = page.height - MARGIN;
+    let right = page.width - MARGIN;
+    if !text.is_empty() {
+        page.items.push(Item::Label { x: MARGIN, y, size: FOOT_SIZE, text, anchor: Anchor::Start, ink: Ink::Faint });
+    }
+    page.items.push(Item::Label { x: right, y, size: FOOT_SIZE, text: number.to_string(), anchor: Anchor::End, ink: Ink::Faint });
 }
 
 /// Adds `other`'s pages and glyphs to `doc`, with the glyph and page numbers its items use moved.
@@ -374,7 +391,24 @@ pub(crate) fn layout(faces: &[Face<'_>], gids: &[u32], options: &ProofOptions, e
         (doc, names)
     };
     let header = crate::layouts::Display::for_title(options)?;
-    if header.page_title && options.header {
+    if let Some(text) = &options.foot {
+        for (i, (page, sheet)) in doc.pages.iter_mut().zip(names).enumerate() {
+            // The room of the title line goes to the foot.
+            shift(page, 0.0, -HEADER);
+            let mut text = text.clone();
+            let glyph = page.items.iter().find_map(|item| match item {
+                Item::Glyph { glyph, primary: true, .. } if sheet == ONE_GLYPH => doc.glyphs.get(*glyph),
+                _ => None,
+            });
+            if let Some(g) = glyph {
+                text = format!("{text} \u{b7} {}", g.name);
+                if let Some(cp) = g.unicode {
+                    text = format!("{text} \u{b7} {}", crate::text::code_point(cp));
+                }
+            }
+            foot(page, text, i + 1);
+        }
+    } else if header.page_title && options.header {
         let total = doc.pages.len();
         let size = header.page_title_size;
         for (i, (page, sheet)) in doc.pages.iter_mut().zip(names).enumerate() {
@@ -456,8 +490,9 @@ fn layout_sheets(
                 "glyphs"
             }
             Sheet::GlyphPerPage => {
-                outline_pages(face, &mut doc, options.page_size, options.fit_bbox, options.glyph_page, &options.drawings)?;
-                "outlines"
+                let short = options.foot.is_some();
+                outline_pages(face, &mut doc, options.page_size, options.fit_bbox, options.glyph_page, &options.drawings, short)?;
+                ONE_GLYPH
             }
             Sheet::Waterfall { text } => {
                 waterfall(face, &mut doc, options.page_size, &sizes, text, gids, options.one_line)?;
@@ -637,12 +672,17 @@ pub(crate) fn outline_pages(
     fit: Option<[f64; 4]>,
     parts: GlyphPage,
     drawings: &[GlyphDrawing],
+    short: bool,
 ) -> Result<(), ProofError> {
     if doc.pages.len().saturating_add(doc.glyphs.len()) > MAX_PAGES {
         return Err(ProofError::BadOptions(format!("the proof would have more than {MAX_PAGES} pages: select fewer glyphs")));
     }
     let [x0, y0, w, h] = content(page);
-    let info = if parts.names { 44.0 } else { 0.0 };
+    let info = match (parts.names, short) {
+        (false, _) => 0.0,
+        (true, true) => 16.0,
+        (true, false) => 44.0,
+    };
     let draw_h = (h - info).max(1.0);
     let mut pages = Vec::with_capacity(doc.glyphs.len());
     let drawings: HashMap<&str, &GlyphDrawing> = drawings.iter().map(|drawing| (drawing.glyph.as_str(), drawing)).collect();
@@ -706,6 +746,17 @@ pub(crate) fn outline_pages(
             crate::glyph_page::anchors(drawing, &at, &mut items);
         }
         if !parts.names {
+            pages.push(items);
+            continue;
+        }
+        if short {
+            // The name and the code point stand in the line at the foot.
+            let n = crate::text::num;
+            let text = match g.outline.bounds {
+                Some([a, _, c, _]) => format!("width {}   left {}   right {}", n(adv), n(a), n(adv - c)),
+                None => format!("width {}", n(adv)),
+            };
+            items.push(Item::Label { x: x0, y: y0 + draw_h + 12.0, size: FOOT_SIZE, text, anchor: Anchor::Start, ink: Ink::Faint });
             pages.push(items);
             continue;
         }
