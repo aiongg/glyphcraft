@@ -129,10 +129,16 @@ pub fn left_behind(answer: &Value) -> Option<String> {
 }
 
 /// Removes glyphs with the parameters of `glyph.removeGlyph`. Where a person's own feature code still names one of them, the app
-/// says so.
+/// says so, and which glyphs stay because they are locked.
 pub fn remove(cx: &Cx<'_>, params: Value) {
     cx.work(move |session, _, _| match session.execute("glyph.removeGlyph", &params) {
-        Ok(answer) => warned(&answer),
+        Ok(answer) => {
+            let locked: Vec<&str> =
+                answer.get("skipped").and_then(Value::as_array).into_iter().flatten().filter_map(|one| one.get("glyph")?.as_str()).collect();
+            let stays = (!locked.is_empty()).then(|| format!("Locked, not deleted: {}", some_of(&locked)));
+            let said: Vec<String> = stays.into_iter().chain(warned(&answer)).collect();
+            (!said.is_empty()).then(|| said.join("\n"))
+        }
         Err(e) => Some(plain(&e)),
     });
 }
