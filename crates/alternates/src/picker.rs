@@ -246,9 +246,9 @@ impl Picker {
             ui.painter().rect_filled(rect, size::RADIUS, look.hover);
         }
         let color = if can { look.text } else { look.pale };
-        let tick = Rect::from_min_size(pos2(rect.left() + gap::XS, rect.center().y - 8.0), vec2(size::CONTROL, 16.0));
+        let tick = Rect::from_center_size(pos2(rect.left() + gap::XS + size::CONTROL / 2.0, rect.center().y), vec2(size::CONTROL, size::CONTROL));
         let mut turned = can && response.clicked();
-        ui.scope_builder(UiBuilder::new().max_rect(tick), |ui| {
+        ui.scope_builder(UiBuilder::new().max_rect(tick).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
             ui.add_enabled_ui(can, |ui| turned |= check_box(ui, label, on).is_some());
         });
         if let Some(sample) = sample {

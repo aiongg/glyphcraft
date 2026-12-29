@@ -3,18 +3,18 @@
 
 use std::collections::HashMap;
 
-use egui::{Color32, Event, EventFilter, Key, Modifiers, Rect, Sense, Stroke, Ui, UiBuilder, pos2, vec2};
-use glyphcraft_kit::controls::{fresh, icon_toggle, number};
+use egui::{Align2, Color32, Event, FontId, Key, Modifiers, Rect, Sense, Stroke, Ui, UiBuilder, pos2, vec2};
+use glyphcraft_kit::controls::{fresh, icon_toggle, number, words_in};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::prelude::SessionFeaturesExt as _;
 use glyphcraft_kit::engine::preview_shapers::shaper_of;
-use glyphcraft_kit::{Cx, Look, gap, json, plain, size};
+use glyphcraft_kit::{Cx, Look, gap, icons, json, plain, size};
 use glyphcraft_textlayout::{Direction, Item, Options, Shaping, Text, layout, parse, tag};
 use glyphcraft_widgets::Beside;
 
 use crate::change::FEATURE;
 use crate::draw::Pen;
-use crate::model::{END, Member, Rule};
+use crate::model::{END, Member, Rule, character};
 
 pub const HIGH: f32 = 92.0;
 pub const FOOT: f32 = 34.0;
@@ -42,18 +42,31 @@ pub struct Words {
     /// In characters.
     caret: usize,
     behind: bool,
+    /// The keys type into the text. It is not egui's focus: the shell takes that from all but its fields.
+    focused: bool,
     points: f64,
     set: Beside<Set>,
 }
 
 impl Default for Words {
     fn default() -> Words {
-        Words { typed: None, caret: 0, behind: true, points: 44.0, set: Beside::default() }
+        Words { typed: None, caret: 0, behind: true, focused: false, points: 44.0, set: Beside::default() }
     }
 }
 
-/// A glyph as it is typed: its character, or `/name `.
+/// A glyph as it is typed: its character, or `/name `. An initial or medial form is typed as its letter, joined so that it
+/// takes the form.
 fn written(pen: Pen<'_>, name: &str) -> String {
+    let joined = if name.ends_with(".init") {
+        2
+    } else if name.ends_with(".medi") {
+        3
+    } else {
+        0
+    };
+    if let Some(c) = character(&pen.doc.font, name).filter(|_| joined > 0) {
+        return std::iter::repeat_n(c, joined).collect();
+    }
     let code = pen.doc.font.glyph(name).and_then(|glyph| glyph.unicodes.first().copied()).and_then(char::from_u32);
     match code {
         Some('/') => "//".to_owned(),
@@ -138,8 +151,9 @@ fn both(session: &mut Session, master: &str, typed: &str, rtl: bool) -> Result<S
     let items = parse(session.font().map_err(|e| plain(&e))?, typed, MOST * 4).map_err(|e| e.to_string())?;
     let mut set = shaped(session, master, &items, rtl)?;
     let features = &session.font().map_err(|e| plain(&e))?.features.features;
-    let count = features.iter().filter(|snippet| snippet.name == FEATURE).count();
-    for index in 0..count {
+    let own = features.iter().enumerate().filter(|(_, snippet)| snippet.name == FEATURE);
+    let own: Vec<usize> = own.map(|(index, _)| index).collect();
+    for index in own {
         let entries = json!({"entries": [{"kind": "feature", "name": FEATURE, "index": index}], "disabled": true});
         session.execute("font.features.setDisabled", &entries).map_err(|e| plain(&e))?;
     }
@@ -163,26 +177,32 @@ impl Words {
         let response = ui.interact(rect, id, Sense::click());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Text"));
         if response.clicked() {
-            response.request_focus();
+            self.focused = true;
         }
-        let focused = response.has_focus();
-        glyphcraft_kit::part::take_all_keys(focused);
+        let pressed_away = ui.input(|input| input.pointer.any_pressed() && input.pointer.interact_pos().is_some_and(|at| !rect.contains(at)));
+        if pressed_away || ui.memory(|memory| memory.focused().is_some_and(|other| other != id)) {
+            self.focused = false;
+        }
+        let focused = self.focused;
+        glyphcraft_kit::part::take_all_keys(focused && ui.input(|input| input.focused));
         let mut length = words.chars().count();
         self.caret = self.caret.min(length);
-        if focused {
-            let filter = EventFilter { tab: false, horizontal_arrows: true, vertical_arrows: true, escape: false };
-            ui.memory_mut(|memory| memory.set_focus_lock_filter(id, filter));
-            if fresh(ui) {
-                length = self.keys(ui, &mut words, rtl);
-            }
+        if focused && fresh(ui) {
+            length = self.keys(ui, &mut words, rtl);
         }
 
         let about = format!("{rtl} {} {words}", pen.master);
         let (master, typed) = (pen.master.to_owned(), words.clone());
         let found = self.set.get(ui, cx, &about, move |session| both(session, &master, &typed, rtl)).or_else(|| self.set.last(cx));
-        let Some(Ok(set)) = found.as_deref() else { return };
-
         let room = rect.shrink2(vec2(gap::L + gap::XS, 0.0));
+        let set = match found.as_deref() {
+            Some(Ok(set)) => set,
+            Some(Err(problem)) => {
+                words_in(ui, room, problem, FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
+                return;
+            }
+            None => return,
+        };
         let upm = f64::from(pen.doc.font.units_per_em.max(1));
         let wide = (set.to - set.from).max(0.0);
         let scale = (self.points / upm).min(f64::from(room.width()) / wide.max(1.0)) as f32;
@@ -295,6 +315,9 @@ impl Words {
                 if icon_toggle(ui, "letter-behind", "Show Original", self.behind) && fresh(ui) {
                     self.behind = !self.behind;
                 }
+                let (sign, _) = ui.allocate_exact_size(vec2(size::ICON, size::CONTROL), Sense::hover());
+                icons::paint(ui.painter(), sign.center(), "font-size", size::ICON, look.icon);
+                ui.spacing_mut().item_spacing.x = gap::XS;
                 if let Some(points) = number(ui, "Size", Some(self.points), true, 72.0) {
                     self.points = points.clamp(8.0, 300.0);
                 }

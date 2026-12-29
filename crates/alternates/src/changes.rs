@@ -3,7 +3,9 @@
 
 use std::collections::BTreeSet;
 
-use egui::{Align2, FontId, Key, Modifiers, Popup, PopupCloseBehavior, Rect, ScrollArea, Sense, Ui, UiBuilder, pos2, vec2};
+use craft::ui::contract::{Bind, Props as _, ShowContainer as _};
+use craft::ui::popover::Popover;
+use egui::{Align2, FontId, Key, Modifiers, Rect, ScrollArea, Sense, Ui, UiBuilder, pos2, vec2};
 use glyphcraft_kit::controls::{button, fresh, words_in};
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::menu::{context_menu, menu_row};
@@ -40,6 +42,8 @@ pub fn alternates(font: &Font, glyph: &str) -> Vec<String> {
 #[derive(Default)]
 pub struct Changes {
     chosen: BTreeSet<usize>,
+    /// The row whose alternates are listed.
+    listed: Option<usize>,
     /// The row whose field for a new alternate is open, and the name typed there.
     naming: Option<(usize, String)>,
     cursor: Cursor,
@@ -49,6 +53,7 @@ impl Changes {
     pub fn clear(&mut self) {
         self.chosen.clear();
         self.naming = None;
+        self.listed = None;
     }
 
     pub fn show(&mut self, ui: &mut Ui, rect: Rect, changes: &[(String, Option<String>)], rtl: bool, pen: Pen<'_>) -> Option<Did> {
@@ -180,9 +185,17 @@ impl Changes {
         let anchor = anchor?;
         if anchor.clicked() {
             self.naming = to.is_none().then(|| (at, format!("{from}.alt")));
+            self.listed = Some(at);
             self.cursor = Cursor::default();
         }
-        Popup::from_toggle_button_response(&anchor).close_behavior(PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+        if self.listed != Some(at) {
+            return did;
+        }
+        let mut open = true;
+        let mut done = false;
+        let under_it = anchor.rect.left_bottom() + vec2(0.0, gap::XS);
+        let popover = Popover::new("Alternates".to_owned(), Bind::bound(&mut open)).at_point(under_it).id_salt(("alternates", at));
+        let _ = popover.show(ui, |ui, _| {
             let naming = self.naming.as_ref().is_some_and(|(row, _)| *row == at);
             if !naming {
                 ui.horizontal(|ui| {
@@ -195,15 +208,16 @@ impl Changes {
                         let top = Rect::from_min_size(spot.min + vec2(0.0, gap::XS), vec2(spot.width(), CELL));
                         pen.glyph(ui, top, name, EM, look.ink);
                         let under = Rect::from_min_size(pos2(spot.left(), top.bottom()), vec2(spot.width(), NAME));
-                        words_in(ui, under, name, FontId::proportional(size::SMALL), if is { look.text } else { look.quiet }, Align2::CENTER_CENTER);
+                        let color = if is { look.text } else { look.quiet };
+                        words_in(ui, under, name, FontId::proportional(size::SMALL), color, Align2::CENTER_CENTER);
                         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, is, name));
                         if response.clicked() {
                             did = Some(Did::Set(at, name.clone()));
-                            ui.close();
+                            done = true;
                         }
                     }
                     let (spot, response) = ui.allocate_exact_size(vec2(CELL, CELL + NAME + gap::S), Sense::click());
-                    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Add Alternate"));
+                    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "New Alternate"));
                     icons::paint(ui.painter(), spot.center(), "plus", size::ICON, look.icon);
                     if response.clicked() {
                         self.naming = Some((at, format!("{from}.alt")));
@@ -220,11 +234,14 @@ impl Changes {
                 let name = name.trim().to_owned();
                 if add && !name.is_empty() {
                     did = Some(Did::Make(at, name));
-                    self.naming = None;
-                    ui.close();
+                    done = true;
                 }
             }
         });
+        if done || !open {
+            self.listed = None;
+            self.naming = None;
+        }
         did
     }
 }

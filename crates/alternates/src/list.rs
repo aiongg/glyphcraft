@@ -7,7 +7,7 @@ use glyphcraft_kit::{Look, gap, icons, size};
 
 use crate::change::Key;
 use crate::draw::{Pen, under};
-use crate::model::{Member, Rule};
+use crate::model::{END, Member, Rule};
 
 pub const HEAD: f32 = 44.0;
 const ROW: f32 = 62.0;
@@ -148,7 +148,8 @@ impl List {
         let left = place.left() + 20.0;
         let picture = Rect::from_min_max(pos2(left, place.top() + 2.0), pos2(place.right() - size::ICON - gap::XS, place.top() + 40.0));
         let (ink, pale) = if rule.active { (look.ink, look.quiet) } else { (look.pale, look.pale) };
-        pen.row(ui, picture, &picture_of(rule, rule.is_rtl(&pen.doc.font), ink, pale), EM);
+        let o = pen.doc.font.glyphs.iter().find(|g| g.unicodes.first() == Some(&u32::from('o'))).map_or("", |g| &*g.name);
+        pen.row(ui, picture, &picture_of(rule, o, rule.is_rtl(&pen.doc.font), ink, pale), EM);
         let name = Rect::from_min_max(pos2(left, place.top() + 40.0), pos2(place.right(), place.bottom() - 4.0));
         let mut did = None;
         match &mut self.renaming {
@@ -178,7 +179,7 @@ impl List {
 }
 
 /// The letters of a rule's small picture: what changes in ink, what stands beside it pale.
-fn picture_of<'r>(rule: &'r Rule, rtl: bool, ink: Color32, pale: Color32) -> Vec<(&'r str, Color32)> {
+fn picture_of<'r>(rule: &'r Rule, o: &'r str, rtl: bool, ink: Color32, pale: Color32) -> Vec<(&'r str, Color32)> {
     let first = |members: &'r [Member]| members.iter().find_map(|m| m.glyphs.first()).map(|glyph| (glyph.as_str(), pale));
     let mut out: Vec<(&str, Color32)> = Vec::new();
     if rule.fits {
@@ -186,6 +187,10 @@ fn picture_of<'r>(rule: &'r Rule, rtl: bool, ink: Color32, pale: Color32) -> Vec
             out.extend(first(&rule.before));
         }
         out.extend(rule.changes.first().map(|(from, to)| (to.as_deref().unwrap_or(from), ink)));
+        // The end of a word has no glyph: a letter before shows that the word goes on to the left.
+        if rule.before.is_empty() && rule.after.iter().any(|m| m.text == END) && !o.is_empty() {
+            out.insert(0, (o, pale));
+        }
         if rule.form.has_after() {
             out.extend(first(&rule.after));
         }

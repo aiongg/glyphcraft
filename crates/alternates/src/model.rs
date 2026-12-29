@@ -296,8 +296,17 @@ impl Rule {
             Form::After => ("after", &self.before),
             Form::Before => ("before", &self.after),
         };
-        if self.form == Form::Between && self.after.iter().any(|m| m.text == END) && self.before.is_empty() {
+        if self.form != Form::After && self.after.iter().any(|m| m.text == END) && self.before.is_empty() {
             return format!("{changes} at End of Word");
+        }
+        // A new rule has one side filled before the other.
+        let (side, members) = match (self.form, self.before.is_empty(), self.after.is_empty()) {
+            (Form::Between, true, false) => ("before", &self.after),
+            (Form::Between, false, true) => ("after", &self.before),
+            _ => (side, members),
+        };
+        if members.is_empty() {
+            return changes;
         }
         format!("{changes} {side} {}", context(members))
     }
