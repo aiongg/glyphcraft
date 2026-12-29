@@ -674,6 +674,9 @@ fn parted(before: &Glyph, now: &Glyph, layer: &str) -> bool {
     masters(before).iter().filter(matched).any(|other| now.iter().find(|layer| layer.id == other.id).is_some_and(|other| !compatible(new, other)))
 }
 
+/// The icon a number without a unit is dragged by.
+const ACROSS: &str = "arrows-across";
+
 /// The row of a field. `stem` is the stem of the master. `true` when the stem is to be measured.
 fn field(ui: &mut Ui, kind: Kind, field: &Field, values: &mut Values, stem: Option<f64>, cursor: Option<Cursor>) -> bool {
     let used = (field.used)(kind, values);
@@ -682,7 +685,8 @@ fn field(ui: &mut Ui, kind: Kind, field: &Field, values: &mut Values, stem: Opti
     let entered = form::row(ui, name, |ui| match field.what {
         What::Number { least, most, unit, signed, dial: turned, .. } => {
             let value = kind.number(values, field.key);
-            let number = Num::new(field.label, value).enabled(used).unit(unit).cursor(cursor);
+            let number = Num::new(field.label, value).enabled(used).between(least, most).cursor(cursor);
+            let number = if unit.is_empty() { number.icon(ACROSS) } else { number.unit(unit).by_unit() };
             let number = if signed { number.signed() } else { number };
             let entered = number.live(ui, size::FIELD).map(|value| json!(value.clamp(least, most)));
             match turned {
@@ -694,7 +698,7 @@ fn field(ui: &mut Ui, kind: Kind, field: &Field, values: &mut Values, stem: Opti
         }
         What::Locked { least, most, lock } => {
             let open = values.contains_key(field.key);
-            let number = Num::new(field.label, kind.number(values, field.key)).enabled(used && open);
+            let number = Num::new(field.label, kind.number(values, field.key)).enabled(used && open).icon(ACROSS).between(least, most);
             let entered = number.live(ui, size::FIELD).map(|value| json!(value.clamp(least, most)));
             let (icon, tip) = if open { ("lock-open", "Use the Same Number") } else { ("lock", "Use Its Own Number") };
             if icon_toggle(ui, icon, tip, !open) {
@@ -709,10 +713,8 @@ fn field(ui: &mut Ui, kind: Kind, field: &Field, values: &mut Values, stem: Opti
                 if key == second && !between.is_empty() {
                     headline_quiet(ui, between);
                 }
-                if !sign.is_empty() {
-                    headline_quiet(ui, sign);
-                }
-                let number = Num::new(name, kind.number(values, key)).enabled(used).cursor(cursor);
+                let number = Num::new(name, kind.number(values, key)).enabled(used).between(least, most).cursor(cursor);
+                let number = if sign.is_empty() { number.icon(ACROSS) } else { number.sign(sign) };
                 if let Some(value) = number.live(ui, size::FIELD) {
                     entered = Some((key, json!(value.clamp(least, most))));
                 }
@@ -738,7 +740,9 @@ fn field(ui: &mut Ui, kind: Kind, field: &Field, values: &mut Values, stem: Opti
         }
         What::Stem => {
             let value = values.get(field.key).and_then(Value::as_f64).or(stem);
-            let typed = ringed(ui, value.is_none(), |ui| Num::maybe(field.label, value).cursor(cursor).live(ui, size::FIELD));
+            let typed = ringed(ui, value.is_none(), |ui| {
+                Num::maybe(field.label, value).icon(ACROSS).between(1.0, f64::MAX).cursor(cursor).live(ui, size::FIELD)
+            });
             measure = value.is_none() && button(ui, "Measure");
             typed.map(|value| (field.key, if value > 0.0 { json!(value) } else { Value::Null }))
         }

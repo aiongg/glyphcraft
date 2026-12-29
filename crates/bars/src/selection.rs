@@ -317,13 +317,13 @@ impl Shown<'_> {
     fn place(&self, ui: &mut Ui, name: &str, key: &str) {
         if let Some((guide, x)) = self.guide() {
             let now = if key == "x" { x } else { guide.y };
-            if let Some(new) = self.number(ui, Num::new(name, now).sign(name), "", !guide.locked) {
+            if let Some(new) = self.number(ui, Num::new(name, now).sign(name).keeps_fraction(), "", !guide.locked) {
                 self.set_guide(key, Value::from(new));
             }
             return;
         }
         let now = self.read(key);
-        if let Some(new) = self.number(ui, Num::maybe(name, now).sign(name), "", self.open && now.is_some()) {
+        if let Some(new) = self.number(ui, Num::maybe(name, now).sign(name).keeps_fraction(), "", self.open && now.is_some()) {
             self.change("selection.setPosition", json!({ key: new }));
         }
     }

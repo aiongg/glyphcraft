@@ -5,7 +5,6 @@ use craft::behavior::{EditEvent, Mixed};
 use craft::ui::buttons::{Button, ButtonOutput, IconButton};
 use craft::ui::choice::Checkbox;
 use craft::ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _, Sizing};
-use craft::ui::form::{SliderField, SliderFieldLayout};
 use craft::ui::pickers::Select;
 use craft::ui::runtime::focus::{self, FocusRequest, FocusTarget};
 use craft::ui::sections::Section;
@@ -207,32 +206,28 @@ pub enum Slide {
     Set(f64),
 }
 
-/// A slider with its number; `label` stands above it. `None` as `value` shows an empty field: the things it stands for have
-/// different ones. While it is dragged it keeps its own value: `value`, read from the
-/// font, lags a frame behind the drag, and the slider would take that for a change from elsewhere and give the drag up.
-pub fn slider(ui: &mut Ui, label: &str, value: impl Into<Option<f64>>, range: std::ops::RangeInclusive<f64>, enabled: bool) -> Vec<Slide> {
-    slider_as(ui, label, value.into(), range, enabled, SliderFieldLayout::Stacked)
-}
+/// The number behind a slider.
+const SLIDER_NUMBER: f32 = 52.0;
 
-/// [`slider`] with its number behind it, for a row that has its name already.
+/// A slider with its number behind it, for a row that has its name already. `None` as `value` shows an empty field: the things it
+/// stands for have different ones. While it is dragged it keeps its own value: `value`, read from the font, lags a frame behind the
+/// drag, and the slider would take that for a change from elsewhere and give the drag up. Only the slider is dragged: over the
+/// number there is the text cursor.
 pub fn slider_in_row(ui: &mut Ui, label: &str, value: Option<f64>, range: std::ops::RangeInclusive<f64>, enabled: bool) -> Vec<Slide> {
-    slider_as(ui, label, value, range, enabled, SliderFieldLayout::Inline)
-}
-
-fn slider_as(
-    ui: &mut Ui,
-    label: &str,
-    value: Option<f64>,
-    range: std::ops::RangeInclusive<f64>,
-    enabled: bool,
-    layout: SliderFieldLayout,
-) -> Vec<Slide> {
     let id = ui.scope_id().with((label, "dragged"));
     let dragged = ui.data(|data| data.get_temp::<f64>(id));
-    let value = dragged.or(value).map_or(Mixed::Mixed, Mixed::Same);
-    let field = SliderField::new(label.to_owned(), Bind::given(value), range).layout(layout).enabled(enabled).id_salt(label.to_owned());
-    let mut asks = Vec::new();
-    for event in field.show(ui).edit.events.iter() {
+    let (value, number) = match dragged.or(value) {
+        Some(value) => (Mixed::Same(value), Mixed::Same(Some(value))),
+        None => (Mixed::Mixed, Mixed::Mixed),
+    };
+    let length = (ui.available_width() - SLIDER_NUMBER - ui.spacing().item_spacing.x).max(size::CONTROL);
+    let slider = Slider::new(Bind::given(value), range.clone()).sizing(Sizing::FillWidth).enabled(enabled);
+    let slid = wide(ui, length, |ui| slider.tooltip(label.to_owned()).id_salt(label.to_owned()).show(ui));
+    let field = NumberField::new(label.to_owned(), Bind::given(number)).range(range).enabled(enabled).sizing(Sizing::FillWidth);
+    let field = field.label_scrub_only().display_max_decimals(2).id_salt((label, "number"));
+    let typed = wide(ui, SLIDER_NUMBER, |ui| field.show(ui)).edit.events.committed().copied().flatten();
+    let mut asks: Vec<Slide> = typed.map(Slide::Set).into_iter().collect();
+    for event in slid.events.iter() {
         match event {
             EditEvent::Begin { .. } => asks.push(Slide::Begin),
             EditEvent::Update { value, .. } => {

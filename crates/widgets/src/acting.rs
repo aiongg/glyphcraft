@@ -7,7 +7,7 @@ use std::rc::Rc;
 use glyphcraft_kit::engine::model::attach::used_glyph;
 use glyphcraft_kit::engine::model::{Font, Glyph, Shape};
 use glyphcraft_kit::message::some_of;
-use glyphcraft_kit::{Cx, Value, plain};
+use glyphcraft_kit::{Cx, Value, plain, scrub};
 
 /// The most warnings that are shown.
 const SAID: usize = 3;
@@ -101,7 +101,12 @@ pub fn masters_left_out(font: &Font, answer: &Value) -> Option<String> {
 }
 
 /// Runs an edit of a drawing, on every master when `all`. The masters it left as they were are named at the foot of the window.
+/// While the icon of a number field is dragged it is an edit of this master: ⌥ makes the steps finer then.
 pub fn run_in_masters(cx: &Cx<'_>, all: bool, command: &'static str, mut params: Value) {
+    if scrub::now().is_some() {
+        cx.run(command, params);
+        return;
+    }
     if let (Some(params), true) = (params.as_object_mut(), all) {
         params.insert("matchLayers".to_owned(), Value::Bool(true));
     }

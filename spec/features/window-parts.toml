@@ -342,6 +342,7 @@ rows = [
   { label = "Comment out", key = "⌘/", at = "code", serves = ["7.2.3"] },
   { label = "Show the glyph", key = "⌥Click", at = "code", serves = ["7.2.3", "7.2.6"] },
   { heading = "In every field with a number" },
+  { label = "Drag the number", key = "Drag its icon or sign", at = "field", serves = ["6.1.1"], note = "where one looks at the drawing meanwhile; 1 for every 2 points, with ⇧ 10, with ⌥ 0.1; Esc gives it up. The pointer is a hand with two arrows" },
   { label = "Change by 1", key = "↑ or ↓", at = "field", serves = ["6.1.1"], note = "with ⇧ 10" },
   { label = "Calculate", serves = ["1.3.2", "6.1.1"], note = "sums such as `300+50`" },
   { label = "Next field", key = "Tab", at = "field", system = true },

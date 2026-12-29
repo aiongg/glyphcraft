@@ -132,7 +132,8 @@ fn scaled(ui: &mut Ui, cx: &Cx<'_>, glyph: &str, layer: &str, kind: Kind, part: 
         let width = ((ui.available_width() - flips - 2.0 * GAP) / 2.0).min(NUMBER);
         for (at, label, key) in [(0, "Width", "scaleX"), (1, "Height", "scaleY")] {
             // With *Fit to Stem* on the stem gives the width.
-            let field = Num::shared(label, part["scale"][at].as_f64()).decimals(0).unit("%").tip(label).enabled(at == 1 || fit != Some(true));
+            let field =
+                Num::shared(label, part["scale"][at].as_f64()).decimals(0).unit("%").by_unit().tip(label).enabled(at == 1 || fit != Some(true));
             if let Some(value) = field.show(ui, width).filter(|value| *value != 0.0) {
                 set(kind.scale, key, json!(value.clamp(-10_000.0, 10_000.0)));
             }
@@ -160,8 +161,8 @@ fn scaled(ui: &mut Ui, cx: &Cx<'_>, glyph: &str, layer: &str, kind: Kind, part: 
             set("capComponent.setFit", "fit", json!(on));
         }
         ui.add_space((ui.available_width() - NUMBER - size::ICON - GAP).max(0.0));
-        sign(ui, "from-left", "Place", size::ICON);
-        let field = Num::shared("Place", part["place"].as_f64()).tip("Out of the stem, or into it below 0");
+        let sign = sign(ui, "from-left", "Place", size::ICON);
+        let field = Num::shared("Place", part["place"].as_f64()).held(sign).tip("Out of the stem, or into it below 0");
         if let Some(place) = field.show(ui, NUMBER) {
             set("capComponent.setPlace", "place", json!(place.clamp(-10_000.0, 10_000.0)));
         }

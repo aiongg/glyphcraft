@@ -30,6 +30,8 @@ pub struct Drag {
     pub most: f64,
     /// The field shows decimals: with ⌥ a step is a tenth.
     pub tenths: bool,
+    /// A fraction stays: 665.5 goes to 666.5. Without it a step gives a whole number.
+    pub fraction: bool,
     /// A step is a share of the number, as for a zoom, and a drag upwards counts as one to the right.
     pub grows: bool,
 }
@@ -75,8 +77,14 @@ pub fn now() -> Option<Step> {
 }
 
 /// Whether a drag goes on in this window: Esc is for it alone then.
-pub(crate) fn goes_on(ctx: &Context) -> bool {
+pub fn goes_on(ctx: &Context) -> bool {
     SEEN.get().is_some_and(|(window, frame)| window == ctx.viewport_id() && ctx.cumulative_frame_nr().saturating_sub(frame) <= 1)
+}
+
+/// Whether the field that was dragged last is gone: its window was drawn without it. A window is drawn part by part, so the
+/// parts before the field say nothing about it.
+pub fn lost(ctx: &Context) -> bool {
+    SEEN.get().is_none_or(|(window, frame)| ctx.cumulative_frame_nr_for(window).saturating_sub(frame) > 1)
 }
 
 impl Drag {
@@ -105,7 +113,11 @@ impl Held {
                 return self.base;
             }
             let new = self.base + steps * self.size;
-            if self.size < 1.0 { (new * 10.0).round() / 10.0 } else { new.round() }
+            match self.size {
+                size if size < 1.0 => (new * 10.0).round() / 10.0,
+                _ if self.drag.fraction => new,
+                _ => new.round(),
+            }
         };
         let start = self.drag.value;
         if self.drag.grows && new == start.round() {
@@ -115,6 +127,11 @@ impl Held {
         let new = new.clamp(self.drag.least.min(start), self.drag.most.max(start));
         if new.is_finite() { new + 0.0 } else { self.now }
     }
+}
+
+/// Whether the field `id` shows the number of a drag.
+pub fn holds(ui: &Ui, id: Id) -> bool {
+    ui.data(|data| data.get_temp::<Held>(id)).is_some()
 }
 
 /// Goes on with the drag of the field `id`: the number to show in it, and the number it gives, once for each change. `drag`
@@ -251,4 +268,31 @@ fn drawing(at: Pos2) -> Vec<Shape> {
     }
     shapes.extend(FOLDS.map(|x| Shape::line_segment([place([x, 9.0]), place([x, 12.0])], Stroke::new(0.5, Color32::WHITE))));
     shapes
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A drag gives whole numbers also from a fraction, tenths with ⌥, and its start again where it was pressed.
+    #[test]
+    fn a_drag_goes_in_whole_steps() {
+        let drag = Drag { value: 123.46, least: 0.0, most: 200.0, tenths: true, fraction: false, grows: false };
+        let held = |drag: Drag, size: f64| Held {
+            drag,
+            base: drag.value,
+            from: Pos2::ZERO,
+            last: Pos2::ZERO,
+            size,
+            now: drag.value,
+            moved: false,
+            over: None,
+        };
+        let to = |held: Held, x: f32| held.number(pos2(x, 0.0));
+        assert_eq!([0.0, 1.9, 2.0, 5.0, -40.0, 300.0].map(|x| to(held(drag, 1.0), x)), [123.46, 123.46, 124.0, 125.0, 103.0, 200.0]);
+        assert_eq!(to(held(drag, 0.1), 5.0), 123.7);
+        assert_eq!(to(held(Drag { value: 665.5, most: 9999.0, fraction: true, ..drag }, 1.0), 5.0), 667.5);
+        let zoom = Drag { value: 30.574, least: 1.0, most: 6400.0, tenths: false, fraction: false, grows: true };
+        assert_eq!([0.0, 1.0, 100.0, -100.0].map(|x| to(held(zoom, 1.0), x)), [30.574, 30.574, 61.0, 15.0]);
+    }
 }

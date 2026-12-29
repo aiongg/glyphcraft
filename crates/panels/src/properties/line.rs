@@ -24,7 +24,8 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>) {
     Head { wide: sample.paper(), ..Head::new(&name) }.show(ui, |ui, paper| sample.paint(ui, cx, paper, Look::of(ui).ink));
     rule(ui);
     row(ui, "font-size", "Size and Master", |ui| {
-        if let Some(new) = Num::new("Size", line.size).unit("pt").tip("Size").show(ui, NUMBER)
+        if let Some(new) =
+            Num::new("Size", line.size).held(ui.min_rect()).between(*SIZES.start(), *SIZES.end()).unit("pt").tip("Size").show(ui, NUMBER)
             && new.is_finite()
         {
             let new = new.clamp(*SIZES.start(), *SIZES.end());

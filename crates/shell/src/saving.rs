@@ -183,7 +183,7 @@ pub fn show(ui: &mut Ui, app: &App) {
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
-    use glyphcraft_kit::json;
+    use glyphcraft_kit::{Ask, json, scrub};
 
     use super::*;
 
@@ -216,5 +216,31 @@ mod tests {
         assert!(app.saves.is_empty(), "the save never ended");
         assert!(app.gone, "the app stayed");
         std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    /// A drag on the icon of a number field shows each number at once, and is one step of Undo; back at its start it is none.
+    #[test]
+    fn a_drag_on_a_number_is_one_step_of_undo() {
+        let mut app = App::for_test();
+        app.session.execute("file.new", &json!({})).unwrap();
+        app.settle();
+        let font = app.session.active().unwrap().id;
+        let window = app.window_of(font).unwrap();
+        assert!(app.turn_to(window));
+        app.session.execute("glyph.addGlyphs", &json!({"text": "drag.me"})).unwrap();
+        let layer = app.session.font().unwrap().masters.first().unwrap().id.clone();
+        let width = |app: &App| app.session.font().unwrap().glyph("drag.me").unwrap().layers.first().unwrap().width;
+        let to = |width: f64| vec![Ask::Run("spacing.setWidth", json!({"glyphs": ["drag.me"], "layer": layer, "value": width}))];
+        let (steps, before) = (app.session.undo_len(), width(&app));
+
+        app.carry_out_drag(scrub::Step { back: false, over: false }, to(before + 1.0));
+        app.carry_out_drag(scrub::Step { back: false, over: false }, to(before + 40.0));
+        assert_eq!(width(&app), before + 40.0);
+        app.carry_out_drag(scrub::Step { back: false, over: true }, Vec::new());
+        assert_eq!((width(&app), app.session.undo_len()), (before + 40.0, steps + 1));
+
+        app.carry_out_drag(scrub::Step { back: false, over: false }, to(before));
+        app.carry_out_drag(scrub::Step { back: true, over: true }, to(before + 40.0));
+        assert_eq!((width(&app), app.session.undo_len()), (before + 40.0, steps + 1));
     }
 }

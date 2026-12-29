@@ -88,7 +88,7 @@ impl<'a> Letters<'a> {
     }
 }
 
-/// A row one control high with `icon` before it; `name` is the icon's tip.
+/// A row one control high with `icon` before it; `name` is the icon's tip. Where `add` begins, `ui.min_rect()` is the icon.
 pub fn row<R>(ui: &mut Ui, icon: &str, name: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
     tall_row(ui, icon, name, size::CONTROL, add)
 }
@@ -114,9 +114,10 @@ pub fn plain_row<R>(ui: &mut Ui, height: f32, add: impl FnOnce(&mut Ui) -> R) ->
     .inner
 }
 
-/// An icon that stands for a name, at the left of `wide` points.
-pub fn sign(ui: &mut Ui, icon: &str, name: &str, wide: f32) {
+/// An icon that stands for a name, at the left of `wide` points, and its place.
+pub fn sign(ui: &mut Ui, icon: &str, name: &str, wide: f32) -> Rect {
     let (place, response) = ui.allocate_exact_size(vec2(wide, size::CONTROL), Sense::hover());
     icons::paint(ui.painter(), pos2(place.left() + size::ICON / 2.0, place.center().y), icon, size::ICON, Look::of(ui).icon);
     response.on_hover_text(name);
+    place
 }

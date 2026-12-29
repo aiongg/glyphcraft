@@ -30,9 +30,9 @@ const SEGMENT: egui::Vec2 = egui::Vec2::new(28.0, 22.0);
 /// The square of the chosen color of a gradient, its place and its opacity.
 const STOP: f32 = 24.0;
 const PLACE: f32 = 48.0;
-const PERCENT: f32 = 52.0;
+const PERCENT: f32 = 66.0;
 /// The stroke's width, which shares its row with two segments.
-const WIDTH: f32 = 46.0;
+const WIDTH: f32 = 62.0;
 /// How far the ends of the bar lie inside the room of the gradient editor.
 const BAR_INSET: f32 = 7.0;
 
@@ -392,10 +392,9 @@ impl Front {
             {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let width = told.shared["strokeWidth"].as_f64().or(Some(0.0).filter(|_| told.thin()));
-                    if let Some(width) = Num::shared("Stroke Width", width).show(ui, WIDTH) {
+                    if let Some(width) = Num::shared("Stroke Width", width).icon("stroke-width").between(0.0, 10_000.0).show(ui, WIDTH) {
                         cx.run("attributes.setStrokeWidth", on.on(json!({"width": width.clamp(0.0, 10_000.0)})));
                     }
-                    sign(ui, "stroke-width");
                 });
             }
         });
@@ -469,7 +468,7 @@ impl Front {
                 let share = color["alpha"].as_f64().map(|alpha| alpha * 100.0);
                 let percent = share.or_else(|| shown.map(|color| f64::from(color[3]) / 2.55)).map(f64::round);
                 if kind.is_some()
-                    && let Some(percent) = Num::shared("Opacity", percent).unit("%").show(ui, PERCENT)
+                    && let Some(percent) = Num::shared("Opacity", percent).icon("opacity").decimals(0).between(0.0, 100.0).unit("%").show(ui, PERCENT)
                 {
                     let share = (percent / 100.0).clamp(0.0, 1.0);
                     let color = match color["palette"].as_u64() {
@@ -480,9 +479,6 @@ impl Front {
                         }
                     };
                     cx.run(command, on.on(json!({"color": color})));
-                }
-                if kind.is_some() {
-                    sign(ui, "opacity");
                 }
                 let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
                 words_in(ui, rect, &name, egui::FontId::proportional(size::WORDS), Look::of(ui).text, egui::Align2::LEFT_CENTER);
@@ -567,13 +563,20 @@ impl Front {
                 }
             }
             ui.add_space(gap::XS);
-            sign(ui, "arrows-across");
-            if let Some(place) = Num::new("Place", (offset * 100.0).round()).unit("%").show(ui, PLACE) {
+            // Up to its neighbors: beyond them it would be another color of the list.
+            let near = |at: Option<usize>, end: f64| {
+                at.and_then(|at| stops.get(at)).and_then(|stop| stop["offset"].as_f64()).map_or(end, |offset| (offset * 100.0).round())
+            };
+            let (least, most) = (near(at.checked_sub(1), 0.0), near(at.checked_add(1), 100.0));
+            let place = sign(ui, "arrows-across");
+            let field = Num::new("Place", (offset * 100.0).round()).held(place).between(least, most.max(least));
+            if let Some(place) = field.decimals(0).unit("%").show(ui, PLACE) {
                 run(changed(&|stop| stop["offset"] = json!((place / 100.0).clamp(0.0, 1.0))));
             }
-            sign(ui, "opacity");
+            let opacity = sign(ui, "opacity");
             let share = stop["color"]["alpha"].as_f64().unwrap_or_else(|| f64::from(color[3]) / 255.0);
-            if let Some(percent) = Num::new("Opacity of the Color", (share * 100.0).round()).unit("%").show(ui, PLACE) {
+            let field = Num::new("Opacity of the Color", (share * 100.0).round()).held(opacity).between(0.0, 100.0);
+            if let Some(percent) = field.decimals(0).unit("%").show(ui, PLACE) {
                 let share = (percent / 100.0).clamp(0.0, 1.0);
                 run(changed(&|stop| match stop["color"]["palette"].as_u64() {
                     Some(index) => stop["color"] = json!({"palette": index, "alpha": share}),
@@ -707,10 +710,11 @@ fn segments(ui: &mut Ui, names: &[&str], now: Option<usize>, enabled: bool, pain
     picked
 }
 
-/// An icon before a field.
-fn sign(ui: &mut Ui, icon: &str) {
+/// An icon before a field, and its place.
+fn sign(ui: &mut Ui, icon: &str) -> Rect {
     let (rect, _) = ui.allocate_exact_size(vec2(size::ICON, size::CONTROL), Sense::hover());
     icons::paint(ui.painter(), rect.center(), icon, size::ICON, Look::of(ui).icon);
+    rect
 }
 
 /// No color: white with a red stroke through it.
