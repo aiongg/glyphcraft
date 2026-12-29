@@ -485,6 +485,7 @@ ref = "Glyphs"
 details = [
   "Each letter has its own steps. ⇧⌘Z redoes.",
   "After *Edit Component*, ⌘Z in the letter also takes back what was changed in its components from there, in the order it was done. The menu and History name the letter that changed. *(ours)*",
+  "A letter that another took the place of in a line comes back with ⌘Z, with its place and zoom. The font isn’t changed by it. *(ours)*",
   "One change to many letters: ⌘Z in one letter takes back only its part.",
   "On the Glyphs view, ⌘Z takes it back for all of them.",
   "Font Info changes have their own Undo there.",
