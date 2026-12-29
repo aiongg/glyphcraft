@@ -75,6 +75,7 @@ icon_set![
     "distribute-h",
     "distribute-v",
     "empty",
+    "ends",
     "error",
     "exception",
     "expand",

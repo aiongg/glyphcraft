@@ -10,7 +10,7 @@ use glyphcraft_kit::controls::{fresh, rename_field, words_in};
 use glyphcraft_kit::menu::context_menu;
 use glyphcraft_kit::{Look, gap, size};
 
-use super::letter_overlay::{FLOWING, INSET, LAID, Over, Shapes, column, em_in, kept, laid_over, letter_with_edge};
+use super::letter_overlay::{Edge, FLOWING, INSET, LAID, Over, Shapes, column, em_in, kept, laid_over, letter_with_edge};
 use super::{Drawn, Paper};
 
 /// A row, and a line of the letters under an open one.
@@ -61,8 +61,8 @@ pub struct GroupRows<'a> {
     pub rows: &'a [GroupRow],
     /// The heading over the numbers.
     pub heading: &'a str,
-    /// The letters are for the left glyph of a pair: their right edge meets the neighbor.
-    pub right: bool,
+    /// The edge of the letters that meets the neighbor.
+    pub edge: Edge,
     /// The rows that a person folded.
     pub closed: &'a BTreeSet<String>,
     pub chosen: Option<&'a str>,
@@ -368,7 +368,7 @@ impl GroupRows<'_> {
                             &mut shapes,
                             drawn,
                             chip.name,
-                            self.right,
+                            self.edge,
                             em,
                             room.center().x,
                             place.top() + band.foot,
@@ -403,11 +403,16 @@ impl GroupRows<'_> {
                 }
                 if let Some(drawn) = drawn {
                     let names: Vec<&str> = row.shown.iter().take(LAID).map(String::as_str).collect();
-                    let at = if self.right { place.left() + LAID_TO - 13.0 } else { place.left() + LAID_FROM + 13.0 };
+                    let at = place.left()
+                        + match self.edge {
+                            Edge::Right => LAID_TO - 13.0,
+                            Edge::Left => LAID_FROM + 13.0,
+                            Edge::Top | Edge::Bottom => (LAID_FROM + LAID_TO) / 2.0,
+                        };
                     let over = Over {
                         names: &names,
                         front: pointed,
-                        right: self.right,
+                        edge: self.edge,
                         at,
                         foot: place.top() + foot,
                         em: laid.large,
