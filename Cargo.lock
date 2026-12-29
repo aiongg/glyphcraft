@@ -3272,6 +3272,7 @@ name = "glyphcraft"
 version = "0.1.0-alpha.1"
 dependencies = [
  "eframe",
+ "glyphcraft-alternates",
  "glyphcraft-bars",
  "glyphcraft-canvas",
  "glyphcraft-dialogs",
@@ -3282,6 +3283,19 @@ dependencies = [
  "glyphcraft-shell",
  "glyphcraft-windows",
  "winresource",
+]
+
+[[package]]
+name = "glyphcraft-alternates"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "craft",
+ "egui",
+ "glyphcraft-glyphquery",
+ "glyphcraft-kit",
+ "glyphcraft-textlayout",
+ "glyphcraft-widgets",
+ "serde_json",
 ]
 
 [[package]]

@@ -408,7 +408,10 @@ impl Alternates {
             if rule.fits {
                 show = icon_button(ui, "code", "Show in Features", rule.id.is_some()) && fresh(ui);
             }
-            active = check(ui, "Active", rule.active).filter(|_| fresh(ui));
+            // A box takes all the room it is given.
+            let words = ui.painter().layout_no_wrap("Active".to_owned(), FontId::proportional(size::WORDS), look.text).size().x.ceil();
+            let room = vec2(words + size::ICON + 2.0 * gap::S, size::CONTROL);
+            active = ui.allocate_ui(room, |ui| check(ui, "Active", rule.active)).inner.filter(|_| fresh(ui));
             if rule.fits {
                 let now = Form::ALL.iter().position(|f| *f == rule.form).unwrap_or(0);
                 let picked = segments(ui, "Form", now, &["Between", "After", "Before"], 200.0);
