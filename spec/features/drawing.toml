@@ -298,7 +298,8 @@ open = [
 id = "1.2.10"
 name = "Show curvature"
 what = "Make small bumps in a curve visible."
-when = "later"
+how = "View > Show > Curvature."
+when = "v1"
 ref = "Glyphs plug-ins"
 details = [
   "Short strokes along each curve: the longer, the tighter the curve.",

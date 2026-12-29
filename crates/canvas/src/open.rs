@@ -21,7 +21,9 @@ use kurbo::Affine;
 use crate::hand::Hand;
 use crate::inside::{self, Way};
 use crate::plan::Row;
-use crate::{ANCHORS, NODE_NUMBERS, Page, SELECTION_BOX, behind, editing, grips, hints, marks, nodes, notes, parts, widths};
+use crate::{
+    ANCHORS, CURVATURE, NODE_NUMBERS, Page, SELECTION_BOX, behind, curvature, editing, grips, hints, marks, nodes, notes, parts, widths,
+};
 
 /// The width of the outline, of a small letter and of a large one.
 const OUTLINE: (f32, f32) = (1.0, 1.3);
@@ -169,6 +171,9 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, hand: &Hand, asked: &Asked) {
         }
     }
     parts::outlines(painter, &open, &tab.selection, colored, tinted);
+    if cx.is_on(CURVATURE) {
+        curvature::paint(painter, &open);
+    }
     let pointed = pointed::get(ui.ctx()).filter(|pointed| pointed.glyph == open.glyph.name.as_str());
     if let Some(pointed) = &pointed {
         mark(painter, &open, pointed);

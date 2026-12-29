@@ -13,6 +13,7 @@
 //! | `strip` | the finished letters at the foot |
 //! | `parts` | its outline, components and anchors |
 //! | `cloud` | the accents on a selected anchor |
+//! | `curvature` | how tight its curves are, as strokes on them |
 //! | `nodes` | its nodes and handles |
 //! | `input` | clicks and keys that move the view or open a letter |
 //! | `grips` | what a drag of a guide would do |
@@ -43,6 +44,7 @@ mod behind;
 mod camera;
 mod change;
 mod cloud;
+mod curvature;
 mod dimensions;
 mod drop;
 pub mod edit;
@@ -93,7 +95,7 @@ pub fn part() -> Box<dyn Part> {
 pub const PARTS: [PartDef; 1] = [PartDef::new(foot::WINDOW, || Box::new(alone::Alone::default()))];
 
 /// The menu rows the canvas carries out.
-pub const ROWS: [RowDef; 30] = [
+pub const ROWS: [RowDef; 31] = [
     RowDef::new("view.zoom-in", |cx| cx.change_tab(|tab| camera::zoom_middle(tab, 1.25))).when(in_tab),
     RowDef::new("view.zoom-out", |cx| cx.change_tab(|tab| camera::zoom_middle(tab, 0.8))).when(in_tab),
     RowDef::new("view.zoom-to-letter", |cx| cx.change_tab(|tab| tab.fit = Some(Fit::Letter))).when(in_tab),
@@ -130,6 +132,7 @@ pub const ROWS: [RowDef; 30] = [
     RowDef::new(NOTES, |cx| cx.switch(NOTES, !cx.is_on(NOTES))).when(|cx| ticked(cx, NOTES)),
     RowDef::new(BACKGROUND, |cx| cx.switch(BACKGROUND, !cx.is_on(BACKGROUND))).when(|cx| ticked(cx, BACKGROUND)),
     RowDef::new(DIRECTION, |cx| cx.switch(DIRECTION, !cx.is_on(DIRECTION))).when(|cx| ticked(cx, DIRECTION)),
+    RowDef::new(CURVATURE, |cx| cx.switch(CURVATURE, !cx.is_on(CURVATURE))).when(|cx| ticked(cx, CURVATURE)),
     RowDef::new(COMPATIBILITY, |cx| cx.switch(COMPATIBILITY, !cx.is_on(COMPATIBILITY))).when(|cx| ticked(cx, COMPATIBILITY)),
     RowDef::new(MISTAKES, |cx| cx.switch(MISTAKES, !cx.is_on(MISTAKES))).when(|cx| ticked(cx, MISTAKES)),
     RowDef::new(HINTS, |cx| cx.switch(HINTS, !cx.is_on(HINTS))).when(|cx| ticked(cx, HINTS)),
@@ -156,6 +159,7 @@ pub const IMAGE: &str = "view.show-image";
 pub(crate) const NOTES: &str = "view.show-notes";
 pub(crate) const BACKGROUND: &str = "view.show-background";
 pub(crate) const DIRECTION: &str = "view.show-path-direction";
+pub(crate) const CURVATURE: &str = "view.show-curvature";
 pub(crate) const COMPATIBILITY: &str = "view.show-master-compatibility";
 pub(crate) const MISTAKES: &str = "view.show-mistakes";
 pub(crate) const HINTS: &str = "view.show-hints";
