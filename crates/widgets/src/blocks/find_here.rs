@@ -1,17 +1,18 @@
-//! The search behind a **+** that opens under it: a field and the names that fit, each with a picture of what it does where
-//! there is one. A click or Return takes one.
+//! The search behind a **+** that opens under it: a field and the names that fit, each with a line on what it does and a
+//! picture of it where there is one. A click or Return takes one.
 
 use craft::ui::contract::{Bind, Props as _, Show as _, ShowContainer as _, Sizing};
 use craft::ui::popover::Popover;
 use craft::ui::text::TextField;
-use egui::{Key, Pos2, Rect, ScrollArea, Ui, vec2};
+use egui::text::{LayoutJob, TextWrapping};
+use egui::{FontId, Key, Pos2, Rect, ScrollArea, Ui, vec2};
 use glyphcraft_kit::controls::{fresh, list_row, words};
 use glyphcraft_kit::{Look, gap, size};
 
 use crate::finder::{Choice, found};
 
-const WIDTH: f32 = 280.0;
-const HEIGHT: f32 = 300.0;
+const WIDTH: f32 = 360.0;
+const HEIGHT: f32 = 380.0;
 const ROW: f32 = 36.0;
 const PICTURE: f32 = 56.0;
 
@@ -75,9 +76,22 @@ impl FindHere {
                     words(ui, rect, "Nothing found", look.quiet);
                 }
                 for (at, choice) in fit.iter().enumerate() {
-                    let (rect, response) = list_row(ui, &choice.key, at == *chosen, ROW);
+                    // At most two lines on what it does, under the name.
+                    let mut job = LayoutJob::simple_singleline(sentence(&choice.what), FontId::proportional(size::SMALL), look.quiet);
+                    job.wrap =
+                        TextWrapping { max_width: (ui.available_width() - PICTURE - 2.0 * gap::S).max(1.0), max_rows: 2, ..Default::default() };
+                    let about = (!choice.what.is_empty()).then(|| ui.fonts_mut(|fonts| fonts.layout_job(job)));
+                    let height = about.as_ref().map_or(ROW, |about| ROW.max(size::CONTROL + about.size().y + gap::XS));
+                    let (rect, response) = list_row(ui, &choice.key, at == *chosen, height);
+                    let name = rect.with_max_x(rect.right() - PICTURE);
+                    match about {
+                        Some(about) => {
+                            words(ui, name.with_max_y(rect.top() + size::CONTROL), &choice.name, look.text);
+                            ui.painter().galley(egui::pos2(rect.left(), rect.top() + size::CONTROL - gap::XS), about, look.quiet);
+                        }
+                        None => words(ui, name, &choice.name, look.text),
+                    }
                     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &choice.name));
-                    words(ui, rect.with_max_x(rect.right() - PICTURE), &choice.name, look.text);
                     picture(ui, &choice.key, rect.with_min_x(rect.right() - PICTURE));
                     if response.clicked() {
                         taken = Some(choice.key.clone());
@@ -95,5 +109,14 @@ impl FindHere {
             self.open = None;
         }
         taken
+    }
+}
+
+/// The first sentence of an explanation, without the marks around names in code.
+fn sentence(what: &str) -> String {
+    let what = what.replace('`', "");
+    match what.split_once(". ") {
+        Some((first, _)) => format!("{first}."),
+        None => what,
     }
 }

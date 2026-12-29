@@ -49,6 +49,16 @@ const GROUPS: &[Group] = &[
     ),
 ];
 
+fn group_says(name: &str) -> &'static str {
+    match name {
+        "Underline" => "The line under underlined text: where it lies and how thick it is.",
+        "Strikeout" => "The line through struck-out text: where it lies and how thick it is.",
+        "Superscript" => "Size and place of raised letters that a program makes from the usual ones.",
+        "Subscript" => "Size and place of lowered letters that a program makes from the usual ones.",
+        _ => "",
+    }
+}
+
 fn group_of(key: &str) -> Option<&'static Group> {
     GROUPS.iter().find(|(_, members)| members.iter().any(|(member, ..)| *member == key))
 }
@@ -194,7 +204,7 @@ impl Parameters {
         for &(name, members) in GROUPS {
             if members.iter().any(|(key, ..)| !entries.iter().any(|row| row.key() == *key)) {
                 let also: Vec<&str> = members.iter().map(|(key, ..)| *key).collect();
-                choices.push(Choice { key: format!("group:{name}"), name: name.to_owned(), also: also.join(" "), what: String::new() });
+                choices.push(Choice { key: format!("group:{name}"), name: name.to_owned(), also: also.join(" "), what: group_says(name).to_owned() });
             }
         }
         choices.extend(SWITCHES.iter().filter(|(key, ..)| !on(key)).map(|(key, name, what)| Choice {
