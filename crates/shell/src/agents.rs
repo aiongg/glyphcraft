@@ -506,13 +506,19 @@ fn held_texts(app: &App, fields: &Fields) -> Vec<HeldText> {
     // A field of a window that is closed holds nothing any more.
     fields.retain(|viewport, _| crate::windows::is_there(&app.ctx, *viewport));
     let mut held = Vec::new();
-    // Every window of the system with a typed field, also a panel pulled out; one that no font's window owns counts
-    // for a quit.
+    // Every window of the system with a typed field, also a font's information and a panel pulled out. One that no font's
+    // window is known for counts for every open font.
     for viewport in fields.keys() {
-        let owner = app.owner(&app.ctx, *viewport);
-        let window = app.all().find(|window| Some(window.id) == owner || window.viewport.unwrap_or(ViewportId::ROOT) == *viewport);
-        let document = window.and_then(|window| window.font).unwrap_or(0);
-        held.push(HeldText { document, name: "text in a field".to_owned() });
+        let window = app
+            .all()
+            .find(|window| window.viewport.unwrap_or(ViewportId::ROOT) == *viewport || window.viewports.values().any(|at| at == viewport))
+            .or_else(|| app.owner(&app.ctx, *viewport).and_then(|owner| app.all().find(|window| window.id == owner)));
+        let documents = match window.and_then(|window| window.font) {
+            Some(document) => vec![document],
+            None if app.session.documents().is_empty() => vec![0],
+            None => app.session.documents().iter().map(|doc| doc.id).collect(),
+        };
+        held.extend(documents.into_iter().map(|document| HeldText { document, name: "text in a field".to_owned() }));
     }
     for window in app.all() {
         let document = window.font.unwrap_or(0);
