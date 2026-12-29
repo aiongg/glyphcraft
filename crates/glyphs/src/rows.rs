@@ -2,7 +2,7 @@
 
 use glyphcraft_kit::engine::model::{Font, Shape};
 use glyphcraft_kit::state::Question;
-use glyphcraft_kit::{Cx, Front, RowDef, RowState, json, plain};
+use glyphcraft_kit::{Caret, Cx, Front, Place, RowDef, RowState, Tool, json, plain};
 use glyphcraft_widgets::acting::{self, other_users, targets};
 use glyphcraft_widgets::{composite, copied_glyphs};
 
@@ -63,19 +63,33 @@ pub(crate) fn make(cx: &Cx<'_>, command: &'static str, glyphs: Vec<String>) {
     });
 }
 
-/// Adds one blank glyph and selects it.
+/// Adds one blank glyph, selects it and opens it: in the line of the tab in front, behind the open letter, else in a tab.
 fn new_glyph(cx: &Cx<'_>) {
-    cx.work(|session, _, stand| {
-        let answer = match session.execute("glyph.newGlyph", &json!({})) {
-            Ok(answer) => answer,
-            Err(e) => return Some(e.to_string()),
-        };
-        if let Some(name) = answer.get("name").and_then(|name| name.as_str()) {
+    cx.work_then(
+        |session, desk, stand| {
+            let answer = session.execute("glyph.newGlyph", &json!({})).map_err(|e| e.to_string())?;
+            let Some(name) = answer.get("name").and_then(|name| name.as_str()).map(str::to_owned) else { return Ok(None) };
             stand.picked.clear();
-            stand.picked.insert(name.to_owned());
-        }
-        None
-    });
+            stand.picked.insert(name.clone());
+            let Front::Tab(id) = stand.front else { return Ok(Some(name)) };
+            if let Some(tab) = desk.tab_mut(id) {
+                let caret = tab.caret();
+                // With a drawing tool the cursor need not be where one works.
+                let open = tab.open_place().filter(|_| stand.tool != Tool::Text);
+                let place = open.map_or(Place { line: caret.line, letter: caret.at }, |open| Place { letter: open.letter.saturating_add(1), ..open });
+                // Undo takes the glyph out of the font and out of the line.
+                tab.insert_added(place, name);
+                tab.set_caret(Caret { line: place.line, at: place.letter.saturating_add(1) });
+                tab.open_at(place);
+            }
+            Ok(None)
+        },
+        |cx, made: Result<Option<String>, String>| match made {
+            Ok(Some(name)) => crate::open(vec![name], cx),
+            Ok(None) => {}
+            Err(e) => cx.say(e),
+        },
+    );
 }
 
 fn has_font(cx: &Cx<'_>) -> RowState {
