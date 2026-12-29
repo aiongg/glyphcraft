@@ -71,7 +71,18 @@ pub fn listing_above(ui: &Ui, foot: f32, row: f32, count: usize) -> (ScrollArea,
 /// The height for contents that are `height` high and scroll in the end of a dialog: the dialog opens high enough for all of
 /// them, up to the height its `Room` allows, and then gives them what is left of it.
 pub fn room_for(ui: &Ui, height: f32) -> f32 {
-    if measure::active(ui.ctx()) { height.ceil().min(ui.available_height()).max(0.0) } else { listing_room(ui, 0.0) }
+    room_for_above(ui, 0.0, height)
+}
+
+/// The same with something `foot` high under them.
+pub fn room_for_above(ui: &Ui, foot: f32, height: f32) -> f32 {
+    if measure::active(ui.ctx()) { height.ceil().min(ui.available_height() - foot).max(0.0) } else { listing_room(ui, foot) }
+}
+
+/// The height for contents that are `height` high above something at least `foot` high: all of them, or what is left.
+pub fn room_above(ui: &Ui, foot: f32, height: f32) -> f32 {
+    let room = if measure::active(ui.ctx()) { ui.available_height() - foot } else { listing_room(ui, foot) };
+    height.min(room).max(0.0)
 }
 
 /// The height of the list with something `foot` high under it; none while craft measures the dialog.

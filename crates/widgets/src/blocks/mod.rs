@@ -23,6 +23,7 @@ pub mod glyph_rows;
 pub mod glyph_state;
 pub mod glyph_strip;
 pub mod group_rows;
+pub mod guided_letters;
 pub mod headed_list;
 pub mod height_lines;
 pub mod joined;

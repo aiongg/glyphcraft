@@ -1,14 +1,13 @@
 //! The views of a table: heights on letters, a tile for each glyph or pair, a row for each feature or class, and plain
 //! names with their values. Only what is seen is drawn.
 
-use std::collections::BTreeSet;
-
 use egui::{Align2, Color32, FontId, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use glyphcraft_kit::controls::words_in;
-use glyphcraft_kit::letters::fill;
+use glyphcraft_kit::letters::{BezPath, fill};
 use glyphcraft_kit::{Look, Value, gap, size};
 
 use super::asked::Got;
+use super::rows::Rows;
 
 pub struct Looked<'a> {
     pub got: &'a Got,
@@ -16,41 +15,44 @@ pub struct Looked<'a> {
     pub table: &'a str,
 }
 
+impl Looked<'_> {
+    /// The units per em of one of the files.
+    pub fn upm(&self, side: usize) -> f32 {
+        self.got.answer.as_ref().ok().map_or(1000.0, |answer| number(answer.get("upm").and_then(|upm| upm.get(side))).max(1.0))
+    }
+}
+
 /// A tile of a glyph, and one that holds those of two files.
 const TILE: egui::Vec2 = vec2(82.0, 104.0);
 const TILE_TWO: f32 = 164.0;
-/// The points of an em in a tile and in a chip.
+/// The points of an em in a tile.
 const EM: f32 = 60.0;
-const CHIP_EM: f32 = 38.0;
-const CHIP: f32 = 50.0;
 const CHART: f32 = 270.0;
-/// The room of the names of the features.
-const NAMES: f32 = 150.0;
 /// The color the engine gives the layers that take the color of the text.
 const FOREGROUND: [u8; 4] = [0x1d, 0x1f, 0x22, 0xff];
 
-fn items(got: &Got) -> Vec<&Value> {
+pub fn items(got: &Got) -> Vec<&Value> {
     got.answer.as_ref().ok().and_then(|answer| answer.get("items")?.as_array()).into_iter().flatten().collect()
 }
 
-fn text<'v>(value: &'v Value, key: &str) -> &'v str {
+pub fn text<'v>(value: &'v Value, key: &str) -> &'v str {
     value.get(key).and_then(Value::as_str).unwrap_or_default()
 }
 
-fn number(value: Option<&Value>) -> f32 {
+pub fn number(value: Option<&Value>) -> f32 {
     value.and_then(Value::as_f64).filter(|v| v.is_finite()).unwrap_or(0.0).clamp(-1.0e6, 1.0e6) as f32
 }
 
-fn color(value: &Value) -> Option<Color32> {
+pub fn color(value: &Value) -> Option<Color32> {
     let part = |at: usize| value.get(at).and_then(Value::as_u64).map(|v| v.min(255) as u8);
     Some(Color32::from_rgba_unmultiplied(part(0)?, part(1)?, part(2)?, part(3)?))
 }
 
-/// Draws the glyphs of a picture with their origin at `at`.
-fn paint(ui: &Ui, got: &Got, painter: &egui::Painter, pic: &Value, at: egui::Pos2, scale: f32) {
+/// Draws the glyphs of a picture with their origin at `at`; `outline` has those that are there.
+pub fn paint<'g>(ui: &Ui, outline: &impl Fn(&str) -> Option<&'g BezPath>, painter: &egui::Painter, pic: &Value, at: egui::Pos2, scale: f32) {
     let ink = Look::of(ui).ink;
     for glyph in pic.get("g").and_then(Value::as_array).into_iter().flatten() {
-        let Some(path) = glyph.get(0).and_then(Value::as_str).and_then(|key| got.glyphs.get(key)) else { continue };
+        let Some(path) = glyph.get(0).and_then(Value::as_str).and_then(outline) else { continue };
         let origin = at + vec2(number(glyph.get(1)) * scale, -number(glyph.get(2)) * scale);
         let layer = glyph.get(3);
         let foreground =
@@ -60,12 +62,12 @@ fn paint(ui: &Ui, got: &Got, painter: &egui::Painter, pic: &Value, at: egui::Pos
     }
 }
 
-fn width_of(pic: &Value) -> f32 {
+pub fn width_of(pic: &Value) -> f32 {
     number(pic.get("w")).max(0.0)
 }
 
 /// Gives the first item that is to be had, when the view is one that comes a page at a time.
-pub fn show(ui: &mut Ui, looked: &Looked<'_>, wide: &mut BTreeSet<String>) -> Option<usize> {
+pub fn show(ui: &mut Ui, looked: &Looked<'_>, listed: &mut Rows) -> Option<usize> {
     let Ok(answer) = &looked.got.answer else { return None };
     let total = answer.get("total").and_then(Value::as_u64).unwrap_or(0) as usize;
     let kind = text(answer, "view");
@@ -84,7 +86,7 @@ pub fn show(ui: &mut Ui, looked: &Looked<'_>, wide: &mut BTreeSet<String>) -> Op
     match kind {
         "chart" => chart(ui, looked),
         "tiles" => from = Some(tiles(ui, looked, total)),
-        "rows" => rows(ui, looked, wide),
+        "rows" => listed.show(ui, looked),
         "fields" => fields(ui, looked),
         _ => {}
     }
@@ -145,7 +147,6 @@ fn tile(ui: &Ui, looked: &Looked<'_>, rect: Rect, item: &Value, sides: bool) {
     if differs {
         ui.painter().rect_stroke(rect, size::RADIUS, Stroke::new(1.5, look.bad), StrokeKind::Inside);
     }
-    let upm = |side: usize| got.answer.as_ref().ok().map_or(1000.0, |answer| number(answer.get("upm").and_then(|upm| upm.get(side))).max(1.0));
     let halves: &[(usize, &str)] = if looked.two { &[(0, "a"), (1, "b")] } else { &[(0, "a")] };
     let each = rect.width() / halves.len() as f32;
     for &(side, key) in halves {
@@ -156,7 +157,7 @@ fn tile(ui: &Ui, looked: &Looked<'_>, rect: Rect, item: &Value, sides: bool) {
         };
         if let Some(pic) = cell.get("pics").and_then(|pics| pics.get(0)) {
             let wide = width_of(pic);
-            let scale = (EM / upm(side)).min((half.width() - 10.0) / wide.max(1.0));
+            let scale = (EM / looked.upm(side)).min((half.width() - 10.0) / wide.max(1.0));
             let at = pos2(half.center().x - wide * scale / 2.0, half.top() + 56.0);
             let painter = ui.painter().with_clip_rect(half.intersect(ui.clip_rect()));
             if sides {
@@ -164,7 +165,7 @@ fn tile(ui: &Ui, looked: &Looked<'_>, rect: Rect, item: &Value, sides: bool) {
                     painter.vline(x, (half.top() + 8.0)..=(half.top() + 70.0), Stroke::new(1.0, look.level));
                 }
             }
-            paint(ui, got, &painter, pic, at, scale);
+            paint(ui, &|key| got.glyphs.get(key), &painter, pic, at, scale);
         }
         let (value, sub) = (text(cell, "text"), text(cell, "sub"));
         let below = [value, sub].into_iter().filter(|words| !words.is_empty()).collect::<Vec<_>>().join(" · ");
@@ -175,141 +176,6 @@ fn tile(ui: &Ui, looked: &Looked<'_>, rect: Rect, item: &Value, sides: bool) {
     if !matches!(looked.table, "GPOS" | "kern") {
         let line = Rect::from_min_size(pos2(rect.left() + 3.0, rect.bottom() - 32.0), vec2(rect.width() - 6.0, 15.0));
         words_in(ui, line, text(item, "label"), FontId::proportional(size::WORDS), look.text, Align2::CENTER_CENTER);
-    }
-}
-
-/// One chip: what a picture shows, and what it turns into. Gives its width.
-fn chip_width(pic: &Value, upm: f32) -> f32 {
-    let scale = CHIP_EM / upm;
-    let part = |pic: &Value| (width_of(pic) * scale).clamp(8.0, 260.0);
-    let to = pic.get("to").map_or(0.0, |to| part(to) + 22.0);
-    part(pic) + to + 16.0
-}
-
-fn chip(ui: &Ui, looked: &Looked<'_>, rect: Rect, pic: &Value, upm: f32) {
-    let look = Look::of(ui);
-    ui.painter().rect_filled(rect, size::RADIUS, look.paper);
-    if pic.get("differs").and_then(Value::as_bool) == Some(true) {
-        ui.painter().rect_stroke(rect, size::RADIUS, Stroke::new(1.5, look.bad), StrokeKind::Inside);
-    }
-    let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
-    let scale = CHIP_EM / upm;
-    let base = rect.top() + 34.0;
-    let mut x = rect.left() + 8.0;
-    paint(ui, looked.got, &painter, pic, pos2(x, base), scale);
-    x += (width_of(pic) * scale).clamp(8.0, 260.0);
-    if let Some(to) = pic.get("to") {
-        painter.text(pos2(x + 11.0, rect.center().y), Align2::CENTER_CENTER, "→", FontId::proportional(size::WORDS), look.quiet);
-        paint(ui, looked.got, &painter, to, pos2(x + 22.0, base), scale);
-    }
-}
-
-fn rows(ui: &mut Ui, looked: &Looked<'_>, wide: &mut BTreeSet<String>) {
-    let got = looked.got;
-    let Ok(answer) = &got.answer else { return };
-    let items = items(got);
-    ui.spacing_mut().item_spacing.y = 0.0;
-    ScrollArea::vertical().id_salt(("rows", looked.table)).auto_shrink(false).show(ui, |ui| {
-        for item in items {
-            let look = Look::of(ui);
-            let key = text(item, "key");
-            let open = wide.contains(key);
-            let full = ui.available_width() - 10.0;
-            let names = if full < 480.0 { 112.0 } else { NAMES };
-            let columns: &[(usize, &str)] = if looked.two { &[(0, "a"), (1, "b")] } else { &[(0, "a")] };
-            let room = (full - names - gap::S * columns.len() as f32) / columns.len() as f32;
-            // The places of the chips of each file, in lines.
-            let mut placed = Vec::new();
-            let mut high = CHIP;
-            for &(side, name) in columns {
-                let upm = number(answer.get("upm").and_then(|upm| upm.get(side))).max(1.0);
-                let left = names + side as f32 * (room + gap::S);
-                let Some(cell) = item.get(name) else { continue };
-                let pics: Vec<&Value> = cell.get("pics").and_then(Value::as_array).into_iter().flatten().collect();
-                let (mut x, mut y, mut drawn) = (0.0, 0.0, 0);
-                // Room for what follows the chips: "+8", and the count of the rules no chip says.
-                let after_chips = if text(cell, "text").is_empty() { 44.0 } else { 44.0 + 140.0_f32.min(room / 2.0) };
-                for pic in &pics {
-                    let chip = chip_width(pic, upm).min(room);
-                    // A row that is not opened keeps to one line, with room for what follows.
-                    if x + chip > room - if open { 0.0 } else { after_chips } && x > 0.0 {
-                        if !open {
-                            break;
-                        }
-                        (x, y) = (0.0, y + CHIP + gap::S);
-                    }
-                    placed.push((vec2(left + x, y), chip, *pic, upm));
-                    x += chip + gap::S;
-                    drawn += 1;
-                }
-                let more = pics.len() - drawn + cell.get("more").and_then(Value::as_u64).unwrap_or(0) as usize;
-                let colors: Vec<Color32> = cell.get("colors").and_then(Value::as_array).into_iter().flatten().filter_map(color).collect();
-                high = f32::max(high, y + CHIP);
-                let after = (vec2(left + x, y), more, text(cell, "text"), colors, left + room);
-                placed_after(ui, &mut high, after, &mut |ui, at, after| draw_after(ui, at, after, key, open, wide));
-            }
-            let (rect, _) = ui.allocate_exact_size(vec2(full, high + 12.0), Sense::hover());
-            if !ui.is_rect_visible(rect) {
-                continue;
-            }
-            ui.painter().hline(rect.x_range(), rect.bottom(), look.rule());
-            let top = rect.top() + 6.0;
-            let label = Rect::from_min_size(pos2(rect.left(), top), vec2(names - gap::S, CHIP));
-            let painter = ui.painter().with_clip_rect(label.intersect(ui.clip_rect()));
-            let galley = painter.layout(text(item, "label").to_owned(), FontId::proportional(size::WORDS), look.text, label.width());
-            let tag = text(item, "tag");
-            let tagged = if tag.is_empty() { 0.0 } else { 14.0 };
-            let above = label.center().y - (galley.size().y + tagged) / 2.0;
-            let below = above + galley.size().y;
-            painter.galley(pos2(label.left(), above), galley, look.text);
-            painter.text(pos2(label.left(), below), Align2::LEFT_TOP, tag, FontId::proportional(size::SMALL), look.quiet);
-            for (at, width, pic, upm) in placed {
-                chip(ui, looked, Rect::from_min_size(pos2(rect.left(), top) + at, vec2(width, CHIP)), pic, upm);
-            }
-        }
-    });
-}
-
-type After<'a> = (egui::Vec2, usize, &'a str, Vec<Color32>, f32);
-
-/// What follows the chips of a cell is drawn after the row has its height; this keeps the room for it.
-fn placed_after<'a>(ui: &mut Ui, high: &mut f32, after: After<'a>, draw: &mut dyn FnMut(&mut Ui, egui::Pos2, After<'a>)) {
-    let at = ui.cursor().min + after.0 + vec2(0.0, 6.0);
-    if !after.3.is_empty() {
-        let across = (((after.4 - after.0.x) / 28.0).floor() as usize).max(1);
-        *high = f32::max(*high, after.0.y + after.3.len().div_ceil(across) as f32 * 28.0);
-    }
-    draw(ui, at, after);
-}
-
-fn draw_after(ui: &mut Ui, at: egui::Pos2, after: After<'_>, key: &str, open: bool, wide: &mut BTreeSet<String>) {
-    let look = Look::of(ui);
-    let (place, more, said, colors, right) = after;
-    let edge = at.x + (right - place.x);
-    let mut x = at.x;
-    if more > 0 || open {
-        let words = if more > 0 { format!("+{more}") } else { "Less".to_owned() };
-        let rect = Rect::from_min_size(pos2(x, at.y + 15.0), vec2(40.0, 20.0));
-        let response = ui.interact(rect, ui.id().with(("more", key, place.x.to_bits())), Sense::click());
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &words));
-        words_in(ui, rect, &words, FontId::proportional(size::WORDS), look.hold, Align2::LEFT_CENTER);
-        if response.clicked() {
-            if !wide.remove(key) {
-                wide.insert(key.to_owned());
-            }
-            ui.ctx().request_repaint();
-        }
-        x += 40.0 + gap::S;
-    }
-    if !said.is_empty() {
-        let rect = Rect::from_min_max(pos2(x, at.y + 15.0), pos2(edge.max(x), at.y + 35.0));
-        words_in(ui, rect, said, FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
-    }
-    let across = (((right - place.x) / 28.0).floor() as usize).max(1);
-    for (number, color) in colors.into_iter().enumerate() {
-        let corner = pos2(at.x + (number % across) as f32 * 28.0, at.y + 14.0 + (number / across) as f32 * 28.0);
-        let square = Rect::from_min_size(corner, vec2(22.0, 22.0));
-        ui.painter().rect(square, 3.0, color, Stroke::new(1.0, look.edge), StrokeKind::Inside);
     }
 }
 
@@ -435,7 +301,7 @@ fn heights(ui: &Ui, got: &Got, rect: Rect, cell: &Value, upm: f32) {
         let room = (rect.width() - 160.0).max(40.0);
         let letters = scale.min(room / width_of(pic).max(1.0));
         let x = rect.left() + 118.0 + (room - width_of(pic) * letters).max(0.0) / 2.0;
-        paint(ui, got, &painter, pic, pos2(x, base), letters);
+        paint(ui, &|key| got.glyphs.get(key), &painter, pic, pos2(x, base), letters);
     }
     // Each name stands above its line; those that would lie on each other move down.
     let mut order = lines.clone();

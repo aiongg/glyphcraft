@@ -33,7 +33,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Table View",
             [],
             None,
-            "{font: path, face?: number, other?: path, otherFace?: number, table?: tag, find?: string, differing?: bool, expanded?: [key], from?: number, count?: number} one table of a finished font as a person reads it: view \"chart\" (heights on letters), \"tiles\" (a glyph or a pair each), \"rows\" (features or classes with their glyphs), \"fields\" (plain names and values) or \"raw\" (only tables.tree shows it). Without `table` only the tables of the file are listed. With `other` each item has the cells `a` and `b` and `differs`; `differing` keeps those. `find` keeps the items whose words or glyph names contain it; a row in `expanded` has all of its glyphs; from and count (default 0 and 200, at most 2000) pick a window of the items; nothing is written → {files: [{size, faces: [name]}], tables: [{tag, a, b}], view, sides, upm: [number], total, capped, items: [{key, label, tag, differs, a?, b?}], glyphs: {ref: {name, d, adv}}, error?}",
+            "{font: path, face?: number, other?: path, otherFace?: number, table?: tag, find?: string, differing?: bool, from?: number, count?: number, outlines?: [ref]} one table of a finished font as a person reads it: view \"chart\" (heights on letters), \"tiles\" (a glyph or a pair each), \"rows\" (features or classes with their glyphs), \"fields\" (plain names and values) or \"raw\" (only tables.tree shows it). Without `table` only the tables of the file are listed. With `other` each item has the cells `a` and `b` and `differs`; `differing` keeps those. `find` keeps the items whose words or glyph names contain it; a row has all of its glyphs, and `glyphs` the outlines of the first of them; `outlines` asks for those of up to 1000 others by their refs, and then only {glyphs} is returned; from and count (default 0 and 200, at most 2000) pick a window of the items; nothing is written → {files: [{size, faces: [name]}], tables: [{tag, a, b}], view, sides, upm: [number], total, capped, items: [{key, label, tag, differs, a?, b?}], glyphs: {ref: {name, d, adv}}, error?}",
             always,
             tables_view
         ).files(const { &[FileParam::read("font"), FileParam::read("other")] }),
@@ -47,9 +47,11 @@ const MOST_WORK: usize = 4_000_000;
 /// The most items one call returns.
 const MOST_ROWS: i64 = 2_000;
 const DEFAULT_ROWS: i64 = 200;
-/// The glyphs of a row that is not opened, and of one that is.
-const SHORT: usize = 40;
-const LONG: usize = 600;
+/// The most pictures in the rows of one table.
+const MOST_PICS: usize = 65_536;
+/// The outlines that come with rows; the others are asked for by `outlines`, at most so many at once.
+const FIRST_OUTLINES: usize = 1_500;
+const MOST_OUTLINES: usize = 1_000;
 /// The most commands kept of one outline.
 const MOST_SEGMENTS: usize = 20_000;
 /// The most bytes of outlines one call returns.
@@ -85,8 +87,6 @@ struct Entry {
     text: String,
     sub: String,
     pics: Vec<Pic>,
-    /// The pictures left out.
-    more: usize,
     colors: Vec<[u8; 4]>,
     /// The heights of a chart, each with its name.
     lines: Vec<(String, f64)>,
@@ -131,8 +131,9 @@ struct Face<'a> {
     upm: u16,
     /// The outline of a glyph and a number that stands for it.
     drawn: RefCell<HashMap<u32, Drawing>>,
+    /// The hashes of outlines that were only compared.
+    hashes: RefCell<HashMap<u32, u64>>,
     work: Flag<usize>,
-    open: &'a HashSet<String>,
 }
 
 /// The path of a glyph, its hash, and its leftmost, rightmost and highest point.
@@ -190,12 +191,12 @@ impl OutlinePen for SvgPen {
 }
 
 impl<'a> Face<'a> {
-    fn new(sfnt: &'a SfntFont, bytes: &'a [u8], open: &'a HashSet<String>) -> Option<Face<'a>> {
+    fn new(sfnt: &'a SfntFont, bytes: &'a [u8]) -> Option<Face<'a>> {
         let font = FontRef::new(bytes).ok()?;
         let glyphs = font.maxp().map(|maxp| u32::from(maxp.num_glyphs())).unwrap_or(0);
         let upm = font.head().map(|head| head.units_per_em()).unwrap_or(1000).max(1);
         let names = GlyphNames::new(&font);
-        Some(Face { sfnt, font, names, glyphs, upm, drawn: RefCell::default(), work: Flag::new(0), open })
+        Some(Face { sfnt, font, names, glyphs, upm, drawn: RefCell::default(), hashes: RefCell::default(), work: Flag::new(0) })
     }
 
     /// Takes `steps` of the work allowed; `false` once there is none left.
@@ -221,6 +222,20 @@ impl<'a> Face<'a> {
         if let Some(found) = self.drawn.borrow().get(&gid) {
             return found.clone();
         }
+        let made = self.draw(gid);
+        self.drawn.borrow_mut().insert(gid, made.clone());
+        made
+    }
+
+    /// The hash of an outline, without keeping the outline: a comparison goes through every glyph of the font.
+    fn hash_of(&self, gid: u32) -> u64 {
+        if let Some(found) = self.drawn.borrow().get(&gid) {
+            return found.1;
+        }
+        *self.hashes.borrow_mut().entry(gid).or_insert_with(|| self.draw(gid).1)
+    }
+
+    fn draw(&self, gid: u32) -> Drawing {
         let mut pen = SvgPen::default();
         if let Some(outline) = self.font.outline_glyphs().get(GlyphId::new(gid)) {
             let settings = DrawSettings::unhinted(Size::unscaled(), LocationRef::default());
@@ -231,9 +246,7 @@ impl<'a> Face<'a> {
         let mut hasher = DefaultHasher::new();
         pen.out.hash(&mut hasher);
         let (left, right) = pen.across.unwrap_or_default();
-        let made = (Rc::<str>::from(pen.out), hasher.finish(), left, right, pen.top);
-        self.drawn.borrow_mut().insert(gid, made.clone());
-        made
+        (Rc::<str>::from(pen.out), hasher.finish(), left, right, pen.top)
     }
 
     /// Glyphs in a row, each after the width of the one before.
@@ -250,11 +263,17 @@ impl<'a> Face<'a> {
     fn seen(&self, gids: &[u32]) -> Pic {
         let mut pic = Pic::default();
         for &gid in gids.iter().take(64) {
-            let (advance, drawing) = (self.advance(gid), self.drawn(gid));
-            let (left, right) = (f64::from(drawing.2), f64::from(drawing.3));
-            let (x, width) = if advance == 0.0 && right > left { (pic.width - left, right - left) } else { (pic.width, advance) };
-            // A mark drawn above the capitals comes down to where a capital ends.
-            let y = if advance == 0.0 { (f64::from(self.upm) * 0.75 - f64::from(drawing.4)).min(0.0) } else { 0.0 };
+            let advance = self.advance(gid);
+            let (mut x, mut y, mut width) = (pic.width, 0.0, advance);
+            // Only a mark is measured: a table can name every glyph of a large font.
+            if advance == 0.0 {
+                let (_, _, left, right, top) = self.drawn(gid);
+                if right > left {
+                    (x, width) = (pic.width - f64::from(left), f64::from(right - left));
+                }
+                // A mark drawn above the capitals comes down to where a capital ends.
+                y = (f64::from(self.upm) * 0.75 - f64::from(top)).min(0.0);
+            }
             pic.glyphs.push(Placed { gid, x, y, ..Placed::default() });
             pic.width += width;
         }
@@ -332,7 +351,6 @@ fn found(face: &Face<'_>, item: &mut Item, needle: &str, letter: Option<u32>, ro
     };
     if rows {
         item.entry.pics.retain(matches);
-        item.entry.more = 0;
         !item.entry.pics.is_empty()
     } else {
         item.entry.pics.iter().any(matches)
@@ -345,7 +363,7 @@ fn pic_sign(face: &Face<'_>, pic: &Pic, out: &mut String) {
         out.push_str(&face.name(placed.gid));
         let shape = match &placed.paint {
             Some((color, path)) => format!("{color:?}{path}"),
-            None => face.drawn(placed.gid).1.to_string(),
+            None => face.hash_of(placed.gid).to_string(),
         };
         out.push_str(&format!(" {shape} {} {};", placed.x.round(), placed.y.round()));
     }
@@ -358,7 +376,7 @@ fn pic_sign(face: &Face<'_>, pic: &Pic, out: &mut String) {
 }
 
 fn sign(face: &Face<'_>, entry: &Entry) -> String {
-    let mut out = format!("{}\n{}\n{:?}{:?}{}", entry.text, entry.sub, entry.colors, entry.lines, entry.more);
+    let mut out = format!("{}\n{}\n{:?}{:?}", entry.text, entry.sub, entry.colors, entry.lines);
     for pic in &entry.pics {
         out.push('\n');
         pic_sign(face, pic, &mut out);
@@ -371,11 +389,17 @@ fn sign(face: &Face<'_>, entry: &Entry) -> String {
 struct Outlines {
     glyphs: Map<String, Value>,
     bytes: usize,
+    /// The most outlines, where the others are asked for later.
+    most: Option<usize>,
 }
 
 impl Outlines {
+    fn wants(&self, key: &str) -> bool {
+        !self.glyphs.contains_key(key) && self.bytes <= MOST_PATHS && self.most.is_none_or(|most| self.glyphs.len() < most)
+    }
+
     fn add(&mut self, key: &str, face: &Face<'_>, gid: u32, path: &str) {
-        if self.glyphs.contains_key(key) || self.bytes > MOST_PATHS {
+        if !self.wants(key) {
             return;
         }
         self.bytes = self.bytes.saturating_add(path.len());
@@ -396,7 +420,9 @@ impl Outlines {
                 }
                 None => {
                     let key = format!("{side}{}", placed.gid);
-                    self.add(&key, face, placed.gid, &face.drawn(placed.gid).0);
+                    if self.wants(&key) {
+                        self.add(&key, face, placed.gid, &face.drawn(placed.gid).0);
+                    }
                     json!([key, placed.x, placed.y])
                 }
             })
@@ -430,7 +456,7 @@ impl Outlines {
                 out
             })
             .collect();
-        json!({ "text": entry.text, "sub": entry.sub, "pics": pics, "more": entry.more, "colors": entry.colors, "lines": entry.lines })
+        json!({ "text": entry.text, "sub": entry.sub, "pics": pics, "colors": entry.colors, "lines": entry.lines })
     }
 }
 
@@ -481,6 +507,22 @@ fn has(sfnt: &SfntFont, tag: &str) -> bool {
     parse_tag(tag).is_ok_and(|tag| sfnt.tables.contains_key(&tag))
 }
 
+/// The outlines of glyphs by their refs: `a` or `b` for the file, and the number of the glyph. One that is in neither file is
+/// left out.
+fn outlines_of(sides: &[Side], wanted: &[&str]) -> Value {
+    let mut outlines = Outlines::default();
+    for (side, prefix) in sides.iter().zip(["a", "b"]) {
+        let Some(face) = Face::new(&side.font, &side.bytes) else { continue };
+        for key in wanted {
+            let gid = key.strip_prefix(prefix).and_then(|number| number.parse::<u32>().ok()).filter(|gid| *gid < face.glyphs);
+            if let Some(gid) = gid {
+                outlines.add(key, &face, gid, &face.draw(gid).0);
+            }
+        }
+    }
+    json!({ "glyphs": outlines.glyphs })
+}
+
 fn tables_view(_: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("tables.view", v)?;
     let table = p.opt_str("table")?.unwrap_or_default().trim_end().to_owned();
@@ -489,13 +531,19 @@ fn tables_view(_: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad(format!("`find` is longer than {MOST_FIND} bytes")));
     }
     let differing = p.bool_or("differing", false)?;
-    let open: HashSet<String> = p.opt_strings("expanded")?.unwrap_or_default().into_iter().map(str::to_owned).collect();
+    let wanted = p.opt_strings("outlines")?;
+    if wanted.as_ref().is_some_and(|wanted| wanted.len() > MOST_OUTLINES) {
+        return Err(p.bad(format!("`outlines` asks for more than {MOST_OUTLINES} glyphs")));
+    }
     let from = usize::try_from(p.opt_int("from", 0, i64::from(u32::MAX))?.unwrap_or(0)).unwrap_or(0);
     let count = usize::try_from(p.opt_int("count", 0, MOST_ROWS)?.unwrap_or(DEFAULT_ROWS)).unwrap_or(0);
 
     let mut sides = vec![read_side(&p, "font", "face")?];
     if p.get("other").is_some() {
         sides.push(read_side(&p, "other", "otherFace")?);
+    }
+    if let Some(wanted) = wanted {
+        return Ok(outlines_of(&sides, &wanted));
     }
     let files: Vec<Value> =
         sides.iter().zip(["font", "other"]).map(|(side, key)| json!({ "size": side.size, "faces": face_names(&p, key) })).collect();
@@ -515,7 +563,7 @@ fn tables_view(_: &mut Session, v: &Value) -> Result<Value> {
         return Ok(out);
     }
 
-    let faces: Vec<Option<Face<'_>>> = sides.iter().map(|side| Face::new(&side.font, &side.bytes, &open)).collect();
+    let faces: Vec<Option<Face<'_>>> = sides.iter().map(|side| Face::new(&side.font, &side.bytes)).collect();
     let mut error = None;
     let mut views: Vec<Option<View>> = Vec::new();
     for face in &faces {
@@ -581,7 +629,7 @@ fn tables_view(_: &mut Session, v: &Value) -> Result<Value> {
     }
 
     let total = kept.len();
-    let mut outlines = Outlines::default();
+    let mut outlines = Outlines { most: (kind == "rows").then_some(FIRST_OUTLINES), ..Outlines::default() };
     let mut items = Vec::new();
     for (pair, known) in kept.into_iter().skip(from).take(count) {
         let differs = known.unwrap_or_else(|| differs(&pair));

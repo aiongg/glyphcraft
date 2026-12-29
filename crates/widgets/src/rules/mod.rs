@@ -43,6 +43,9 @@ const MOST: usize = 1000;
 /// The widths of a rule where the join stands first.
 const ASKS_MATCHING: f32 = 150.0;
 const COMPARES_MATCHING: f32 = 104.0;
+/// The same in a narrow dialog.
+const ASKS_FITTED: f32 = 120.0;
+const COMPARES_FITTED: f32 = 84.0;
 
 const JOINS: [GroupKind; 3] = [GroupKind::All, GroupKind::Any, GroupKind::None];
 /// The cases as the engine names them.
@@ -60,6 +63,8 @@ pub struct Rules {
     reveal: Option<usize>,
     /// The join stands first, as buttons side by side, and each rule has a **+** of its own.
     matching: bool,
+    /// The list is as high as its rules, and what stands under it gets the rest of the room.
+    fitted: bool,
 }
 
 /// Why the engine refuses a name, a text or a rule.
@@ -164,6 +169,11 @@ impl Rules {
         Rules { matching: true, ..Rules::default() }
     }
 
+    /// The list as high as its rules, where the room of the dialog belongs to what stands under it.
+    pub fn fitted(self) -> Rules {
+        Rules { fitted: true, ..self }
+    }
+
     /// Starts with `lines`, or with those there are, and reads what the font has to choose from.
     pub fn begin(&mut self, cx: &Cx<'_>, lines: Option<Lines>) {
         if let Some(lines) = lines {
@@ -255,15 +265,24 @@ impl Rules {
         let count = self.lines.lines.len();
         let mut change = None;
         ui.spacing_mut().item_spacing.y = 0.0;
-        let (mut list, height) = form::listing_above(ui, foot, RULE, count.max(LEAST));
-        let room = form::listing_room(ui, foot);
+        let (mut list, height, room) = if self.fitted {
+            let room = form::room_above(ui, foot, count as f32 * RULE);
+            (egui::ScrollArea::vertical().auto_shrink(false).max_height(room).min_scrolled_height(0.0), RULE, room)
+        } else {
+            let (list, height) = form::listing_above(ui, foot, RULE, count.max(LEAST));
+            (list, height, form::listing_room(ui, foot))
+        };
         // There is no room yet while craft measures the dialog.
         if let Some(line) = self.reveal.filter(|_| room > 0.0) {
             self.reveal = None;
             list = list.vertical_scroll_offset((line.saturating_add(2) as f32 * height - room).max(0.0));
         }
         let (takes_rule, offered, matching) = (self.lines.takes_rule(), self.lines.offered, self.matching);
-        let widths = if matching { (ASKS_MATCHING, COMPARES_MATCHING) } else { (ASKS, COMPARES) };
+        let widths = match (self.fitted, matching) {
+            (true, _) => (ASKS_FITTED, COMPARES_FITTED),
+            (_, true) => (ASKS_MATCHING, COMPARES_MATCHING),
+            _ => (ASKS, COMPARES),
+        };
         list.show_rows(ui, height, count, |ui, shown| {
             for at in shown {
                 let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
