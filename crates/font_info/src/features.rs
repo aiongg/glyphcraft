@@ -46,8 +46,6 @@ const AROUND: f32 = 20.0;
 const TITLE: f32 = 19.0;
 /// The room for the note under the code.
 const NOTE_LINES: usize = 4;
-/// The classes the app can write, by name.
-const CLASSES: &[&str] = &["All", "AllLetters", "Uppercase", "Lowercase"];
 /// What stands for the name of an entry that has none, such as the code of a font that had it in one piece.
 const NAMELESS: &str = "No Name";
 
@@ -191,6 +189,8 @@ pub struct Features {
     /// The table of the languages stands in the place of the code.
     table: bool,
     snippets: Asked,
+    /// The ready-made classes and how many glyphs each would hold.
+    ready: Asked,
     examples: Examples,
     /// The entry whose examples are all shown.
     all_examples: Option<Key>,
@@ -222,6 +222,7 @@ impl Features {
             forms: Forms::default(),
             table: false,
             snippets: Asked::default(),
+            ready: Asked::default(),
             examples: Examples::default(),
             all_examples: None,
         }
@@ -407,9 +408,16 @@ impl Features {
                         class = Some(None);
                     }
                     menu_line(ui);
-                    for name in CLASSES {
-                        if menu_row(ui, name, !all.classes.iter().any(|class| class.name == *name)) {
-                            class = Some(Some(*name));
+                    // Those the app can write that have glyphs in this font.
+                    let available = self.ready.get(ui, cx, "font.features.listAvailable", &json!({}));
+                    let list = available.as_deref().and_then(|all| all.get("classes")).and_then(Value::as_array);
+                    for ready in list.into_iter().flatten() {
+                        let Some(name) = ready.get("name").and_then(Value::as_str) else { continue };
+                        if ready.get("glyphs").and_then(Value::as_u64).unwrap_or(0) == 0 {
+                            continue;
+                        }
+                        if menu_row(ui, name, !all.classes.iter().any(|class| class.name == name)) {
+                            class = Some(Some(name.to_owned()));
                         }
                     }
                 });

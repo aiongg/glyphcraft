@@ -11,6 +11,10 @@
 //! | `Lowercase` | letters whose subcategory is `Lowercase` |
 //! | `AllLetters` | every letter |
 //! | `All` | every exporting glyph but `.notdef` and `.null` |
+//! | `SmallCaps` | letters drawn as small capitals |
+//! | `Figures` | the figures in all their forms, without raised ones and fractions |
+//! | `Punctuation` | punctuation marks |
+//! | `LatinLetters`, `GreekLetters`, `CyrillicLetters`, `HebrewLetters`, … | the letters of one script |
 //! | `WordLetters` | what a word is made of: every letter and the figures, without raised ones and fractions |
 //! | `InsideWord` | the same with the signs that stand between two letters of a word: the apostrophe and the middle dot |
 //! | `ArabicLetters` | the letters of the Arabic script, with their joining forms, other forms and ligatures |
@@ -51,6 +55,19 @@ static ALL_LETTERS: Class = Class { names: &["AllLetters"], member: |_, g| is_le
 static WORD_LETTERS: Class = Class { names: &[LETTERS], member: |_, g| in_word(g) };
 static INSIDE_WORD: Class = Class { names: &[INSIDE], member: |cx, g| in_word(g) || joins_letters(cx, g) };
 static ALL: Class = Class { names: &["All"], member: |_, g| !matches!(g.name.as_str(), ".notdef" | ".null") };
+static FIGURES: Class = Class { names: &["Figures"], member: |_, g| is_figure(g) };
+static PUNCTUATION: Class = Class { names: &["Punctuation"], member: |_, g| g.category.as_deref() == Some("Punctuation") };
+static SMALL_CAPS: Class = Class { names: &["SmallCaps"], member: |_, g| is_small_cap(g) };
+static LATIN: Class = Class { names: &["LatinLetters"], member: |_, g| is_letter_of(g, "latin") };
+static GREEK: Class = Class { names: &["GreekLetters"], member: |_, g| is_letter_of(g, "greek") };
+static CYRILLIC: Class = Class { names: &["CyrillicLetters"], member: |_, g| is_letter_of(g, "cyrillic") };
+static ARMENIAN: Class = Class { names: &["ArmenianLetters"], member: |_, g| is_letter_of(g, "armenian") };
+static GEORGIAN: Class = Class { names: &["GeorgianLetters"], member: |_, g| is_letter_of(g, "georgian") };
+static HEBREW: Class = Class { names: &["HebrewLetters"], member: |_, g| is_letter_of(g, "hebrew") };
+static DEVANAGARI_LETTERS: Class = Class { names: &["DevanagariLetters"], member: |_, g| is_letter_of(g, "devanagari") };
+static BENGALI: Class = Class { names: &["BengaliLetters"], member: |_, g| is_letter_of(g, "bengali") };
+static TAMIL: Class = Class { names: &["TamilLetters"], member: |_, g| is_letter_of(g, "tamil") };
+static THAI: Class = Class { names: &["ThaiLetters"], member: |_, g| is_letter_of(g, "thai") };
 static ARABIC: Class = Class { names: &["ArabicLetters"], member: |_, g| is_letter(g) && g.script.as_deref() == Some("arabic") };
 static DEVA_FULL: Class = Class { names: &["DevaFullforms"], member: |_, g| is_full_form(g) };
 static DEVA_HALF: Class = Class { names: &["DevaHalfforms"], member: is_half_form };
@@ -64,12 +81,25 @@ static TOP_ACCENTS: Class = Class { names: &["CombiningTopAccents"], member: |cx
 static OTHER_ACCENTS: Class = Class { names: &["CombiningNonTopAccents"], member: |cx, g| is_combining(g) && !is_top_accent(cx, g) };
 
 /// In the order they are offered.
-static CLASSES: [&Class; 17] = [
+static CLASSES: [&Class; 30] = [
     &ALL,
     &ALL_LETTERS,
     &UPPERCASE,
     &LOWERCASE,
+    &SMALL_CAPS,
+    &FIGURES,
+    &PUNCTUATION,
+    &LATIN,
+    &GREEK,
+    &CYRILLIC,
+    &ARMENIAN,
+    &GEORGIAN,
+    &HEBREW,
     &ARABIC,
+    &DEVANAGARI_LETTERS,
+    &BENGALI,
+    &TAMIL,
+    &THAI,
     &DEVA_FULL,
     &DEVA_HALF,
     &I_MATRAS,
@@ -103,9 +133,22 @@ fn is_letter(g: &AutoGlyph) -> bool {
     g.category.as_deref() == Some("Letter")
 }
 
-/// Whether `g` is a letter or a figure of a word. The raised figures and fractions have another subcategory.
+/// Whether `g` is a letter or a figure of a word.
 fn in_word(g: &AutoGlyph) -> bool {
-    is_letter(g) || g.category.as_deref() == Some("Number") && sub_is(g, "Decimal Digit") && !g.codepoints.iter().any(is_raised)
+    is_letter(g) || is_figure(g)
+}
+
+/// A figure in any of its forms. The raised figures and fractions have another subcategory.
+fn is_figure(g: &AutoGlyph) -> bool {
+    g.category.as_deref() == Some("Number") && sub_is(g, "Decimal Digit") && !g.codepoints.iter().any(is_raised)
+}
+
+fn is_small_cap(g: &AutoGlyph) -> bool {
+    is_letter(g) && (sub_is(g, "Smallcaps") || g.name.split('.').skip(1).any(|ending| matches!(ending, "sc" | "smcp" | "c2sc" | "small")))
+}
+
+fn is_letter_of(g: &AutoGlyph, script: &str) -> bool {
+    is_letter(g) && g.script.as_deref() == Some(script)
 }
 
 /// A superscript or subscript: the glyph database counts those it has no entry for as plain figures.
