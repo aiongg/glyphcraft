@@ -6,9 +6,10 @@ use craft::ui::text::TextField;
 use craft_ext::ui::text::{ArrowSteps, StepKeys as _};
 use egui::Ui;
 use glyphcraft_engine_core::field_text::{KeyedValue, commit_key_or_number, parse_number};
+use glyphcraft_kit::scrub::{self, Drag};
 use glyphcraft_kit::{Value, icons, size};
 
-use crate::fields::{EXACT, Rest, SEVERAL, SEVERAL_SHORT, room, trimmed};
+use crate::fields::{EXACT, HOLD, Rest, SEVERAL, SEVERAL_SHORT, room, trimmed};
 
 /// The most letters of a link.
 const MOST: usize = 256;
@@ -70,14 +71,24 @@ impl Keyed {
         (link, whole)
     }
 
-    /// The field. ↑ and ↓ change a number by 1, with ⇧ by 10. `of` names the letters it is about: what was typed for them
+    /// What a drag on the icon starts from. A link stays: a drag would take it away unasked.
+    fn drag(&self, enabled: bool) -> Option<Drag> {
+        let value = self.now.value.filter(|value| enabled && !self.mixed && self.icon.is_some() && self.now.key.is_none() && value.is_finite())?;
+        Some(Drag { value, least: f64::MIN, most: f64::MAX, tenths: true, grows: false })
+    }
+
+    /// The field. ↑ and ↓ change a number by 1, with ⇧ by 10, and a drag on the icon by as much as it is long. `of` names the letters it is about: what was typed for them
     /// is given before others are shown.
     pub fn show(&self, ui: &mut Ui, name: &str, of: &str, enabled: bool, width: f32) -> Option<Entered> {
         let holds = self.mixed || self.now.value.is_some() || self.now.key.is_some() || self.now.derived;
         let (link, exact) = self.shown(EXACT);
         let (_, short) = self.shown(1);
         let rest = Rest::of(ui, name);
-        let shown = if rest.edited(ui) { &exact } else { &short };
+        let (id, drag) = (ui.scope_id().with((name, "drag")), self.drag(enabled));
+        let (held, dragged) = scrub::moved(ui, id, drag);
+        let held = held.map(|number| trimmed(number, 1));
+        let shown = held.as_ref().unwrap_or(if rest.edited(ui) { &exact } else { &short });
+        let left = ui.cursor().left();
         let tip = match &self.message {
             Some(message) => format!("{name}: {message}"),
             None if self.mixed => format!("{name}: {SEVERAL}"),
@@ -90,7 +101,7 @@ impl Keyed {
             .select_on_focus()
             .limit(MOST)
             .edit_target(of)
-            .tooltip(tip)
+            .tooltip(tip.clone())
             .id_salt(name.to_owned());
         if let Some(icon) = self.icon {
             field = field.leading(IconSpec::svg(icons::id(icon)));
@@ -100,6 +111,11 @@ impl Keyed {
         }
         let edit = room(ui, width, size::CONTROL, |ui| field.show(ui));
         rest.keep(ui, &edit.response);
+        let icon = egui::Rect::from_x_y_ranges(left..=left + HOLD, edit.response.rect.y_range());
+        scrub::grip(ui, icon, id, &tip, drag, Some(edit.response.id));
+        if let Some(number) = dragged {
+            return Some(Entered::Set(Value::from(number)));
+        }
         if let Some(text) = edit.events.committed()
             && *text != short
             && *text != exact

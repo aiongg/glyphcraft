@@ -9,8 +9,8 @@ use crate::Page;
 use crate::plan::{Letter, MARGIN, Plan, Row};
 
 /// The smallest and largest zoom.
-const LEAST: f64 = 0.02;
-const MOST: f64 = 400.0;
+pub(crate) const LEAST: f64 = 0.02;
+pub(crate) const MOST: f64 = 400.0;
 /// How much of the window the open letter and a single line take.
 const LETTER: f64 = 0.62;
 const LINE: f64 = 0.7;

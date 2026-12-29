@@ -1,9 +1,10 @@
 //! 19.1.6 Foot of a tab: the preview, the features, the direction and the zoom.
 
 use egui::{Align, Layout, Rect, UiBuilder, vec2};
-use glyphcraft_kit::controls::{icon_toggle, number, pick};
+use glyphcraft_kit::controls::{icon_toggle, pick};
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::{Cx, Direction, Ui, gap};
+use glyphcraft_widgets::fields::Num;
 use glyphcraft_widgets::styled::Styled;
 
 use crate::features::Shaped;
@@ -44,8 +45,9 @@ pub(crate) fn show(ui: &mut Ui, rect: Rect, page: &Page<'_>, features: &mut Shap
     }
     let mut end = ui.new_child(UiBuilder::new().max_rect(inner).layout(Layout::right_to_left(Align::Center)).id_salt("foot.end"));
     glyphcraft_kit::controls::caption(&mut end, "%");
-    let percent = (page.camera.scale * 100.0).round();
-    if let Some(percent) = number(&mut end, "Zoom", Some(percent), true, 64.0).filter(|percent| *percent > 0.0) {
+    let sign = end.min_rect();
+    let zoom = Num::new("Zoom", page.camera.scale * 100.0).decimals(0).held(sign).between(camera::LEAST * 100.0, camera::MOST * 100.0).grows();
+    if let Some(percent) = zoom.show(&mut end, 64.0).filter(|percent| *percent > 0.0) {
         let middle = page.canvas(page.room.center());
         let zoomed = camera::zoomed(page.camera, percent / 100.0 / page.camera.scale, middle);
         cx.change_tab(move |tab| tab.camera = Some(zoomed));

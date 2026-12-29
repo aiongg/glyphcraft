@@ -194,7 +194,7 @@ impl Found {
                 None if self.apart => TWO_MASTERS,
                 None => "Needs a pair with a letter beside it, in a line read from the left",
             };
-            let field = Num::maybe("Kerning", context.and_then(|context| context.value)).icon("kerning").rest(1);
+            let field = Num::maybe("Kerning", context.and_then(|context| context.value)).icon("kerning").from_empty(0.0).rest(1);
             let entered = field.enabled(context.is_some()).tip(tip).of(&self.of).entered(ui, VALUE);
             if let (Some(value), Some(context)) = (entered, context)
                 && (value.is_some() || context.stored)
@@ -204,7 +204,12 @@ impl Found {
             message::refused_at(ui, cx, &self.kerning_field(), ui.min_rect());
             return;
         }
-        let entered = Num::maybe("Kerning", self.value).icon("kerning").rest(1).enabled(self.writes.is_some() && mode != Mode::Spacing).of(&self.of);
+        let entered = Num::maybe("Kerning", self.value)
+            .icon("kerning")
+            .from_empty(0.0)
+            .rest(1)
+            .enabled(self.writes.is_some() && mode != Mode::Spacing)
+            .of(&self.of);
         let entered = if self.apart { entered.tip(TWO_MASTERS) } else { entered };
         match (entered.entered(ui, VALUE), &self.writes, &self.counts) {
             (Some(Some(value)), Some((left, right)), _) => self.run(cx, "kerning.setPair", (left, right), json!({ "value": value })),

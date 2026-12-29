@@ -23,7 +23,7 @@ use glyphcraft_kit::letters::Letters;
 use glyphcraft_kit::look::{DARK, Drawn, LIGHT, Page};
 use glyphcraft_kit::part::Live;
 use glyphcraft_kit::times::{self, computed, note, timed};
-use glyphcraft_kit::{Ask, Cx, Registry, RowDef, Value, json, list, plain, theme};
+use glyphcraft_kit::{Ask, Cx, Registry, RowDef, Value, engine, json, list, plain, scrub, theme};
 use glyphcraft_state::{Desk, Refused, Stand, Tool};
 
 use glyphcraft_widgets::files_in;
@@ -146,6 +146,8 @@ pub struct App {
     fixed_mode: bool,
     /// What the look at the start found, once it is there: the dialog to open.
     found: Option<std::sync::mpsc::Receiver<&'static str>>,
+    /// The font a drag on the icon of a number field changes, while the change is shown and not kept yet.
+    scrubbed: Option<u64>,
     /// With `--times`: whether a drag is going on.
     dragged: Option<bool>,
     pub(crate) trials: crate::faults::Trials,
@@ -202,6 +204,7 @@ impl App {
             kept,
             changes: 0,
             fixed_mode,
+            scrubbed: None,
             dragged: options.times.then_some(false),
             trials: crate::faults::Trials::default(),
             computed: None,
@@ -353,6 +356,59 @@ impl App {
         if self.desk_now().is_some_and(|desk| desk.hidden != self.session.hidden_shapes) {
             self.desk();
             self.ctx.request_repaint();
+        }
+    }
+
+    /// Carries out what was asked for while the icon of a number field is dragged: the changes of the font are shown as previews,
+    /// each in place of the one before, and are one step of Undo at the end. A number that is back at its start changes nothing.
+    fn carry_out_drag(&mut self, step: scrub::Step, asks: Vec<Ask>) {
+        let edits = |command: &str| engine::find_command(command).is_some_and(|spec| spec.journal) && !engine::view_state::is_view_command(command);
+        let mut others = Vec::new();
+        for ask in asks {
+            let (field, command, params) = match ask {
+                Ask::Run(command, params) if edits(command) => (None, command, params),
+                Ask::Enter(field, command, params) if edits(command) => (Some(field), command, params),
+                other => {
+                    others.push(other);
+                    continue;
+                }
+            };
+            if !step.back {
+                self.act(command, |app| app.show_dragged(field, command, &params));
+            }
+        }
+        self.carry_out(others);
+        if (step.back || step.over) && self.scrubbed.take().is_some() && self.session.interaction().is_some() {
+            self.act("the end of a drag on a number", |app| {
+                let done = if step.back { app.session.cancel() } else { app.session.commit().map(|_| ()) };
+                if let Err(e) = done {
+                    app.window.say = plain(&e);
+                }
+            });
+        }
+    }
+
+    fn show_dragged(&mut self, field: Option<String>, command: &str, params: &Value) {
+        if !self.work_here() {
+            return;
+        }
+        let begun = match self.scrubbed {
+            Some(_) => Ok(()),
+            None => self.session.begin(engine::find_command(command).map_or(command, |spec| spec.label)),
+        };
+        let shown = begun.and_then(|()| {
+            self.scrubbed = self.window.font;
+            timed("engine: the change", || self.session.preview(command, params))
+        });
+        match (shown, field) {
+            (Ok(answer), field) => {
+                self.say_after(&answer);
+                if field.is_some() {
+                    self.window.stand.refused = None;
+                }
+            }
+            (Err(e), Some(field)) => self.window.stand.refused = Some(Refused { field, words: plain(&e) }),
+            (Err(e), None) => self.window.say = plain(&e),
         }
     }
 
@@ -753,7 +809,13 @@ impl App {
         let cx = Cx::new(doc, desk, &stand, &self.letters, &asks, dialog::given);
         let live = self.session.interaction().is_some();
         draw(Split { window: &mut self.window, registry: &self.registry, cx, lit, live });
-        self.carry_out(asks.into_inner());
+        let asks = asks.into_inner();
+        // A field that went away while it was dragged leaves its change: it is kept once the button is let go.
+        let left = || self.scrubbed.is_some() && self.scrubbed == font && !self.ctx.input(|input| input.pointer.any_down());
+        match scrub::take().or_else(|| left().then_some(scrub::Step { back: false, over: true })) {
+            Some(step) => self.carry_out_drag(step, asks),
+            None => self.carry_out(asks),
+        }
         self.after_faults();
     }
 }
