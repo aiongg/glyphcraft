@@ -166,6 +166,9 @@ impl App {
         if matches!(command, "file.save" | "file.saveAs") && font.is_some_and(|font| self.saves.fonts().contains(&font)) {
             return Err(BEING_SAVED.to_owned());
         }
+        if command.starts_with("file.") {
+            self.hand_tabs();
+        }
         let done = self.session.execute(command, params).map_err(|e| plain(&e));
         self.note_opened(font);
         done
