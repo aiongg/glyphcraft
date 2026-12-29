@@ -322,9 +322,10 @@ fn key(points: &[Point]) -> SegKey {
 }
 
 /// Two segments of the layer with the same end points and the same handles, in either
-/// direction: one edge drawn twice.
+/// direction: one edge drawn twice. A straight edge that two paths run along in opposite directions is where two shapes lie
+/// side by side, as the halves of a cut do: the finding says so (`sideBySide`).
 pub(crate) fn overlapping_segments(input: &LayerInput<'_>, _: &Params<'_>, sink: &mut Sink) {
-    let mut seen: HashMap<SegKey, [usize; 2]> = HashMap::new();
+    let mut seen: HashMap<SegKey, ([usize; 2], bool)> = HashMap::new();
     for c in input.finite() {
         for seg in c.segs.iter().filter(|s| s.is_valid()) {
             let pts = seg.points();
@@ -335,33 +336,34 @@ pub(crate) fn overlapping_segments(input: &LayerInput<'_>, _: &Params<'_>, sink:
             let mut rev = pts.clone();
             rev.reverse();
             let backward = key(&rev);
-            let k = if forward <= backward { forward } else { backward };
+            let ahead = forward <= backward;
+            let k = if ahead { forward } else { backward };
             let here = [c.shape, seg.end];
             match seen.get(&k) {
-                Some(&first) => {
+                Some(&(first, first_ahead)) => {
                     let [first_shape, first_node] = first;
                     let mut shapes = vec![first_shape];
                     if c.shape != first_shape {
                         shapes.push(c.shape);
                     }
-                    sink.push(
-                        Hit::new(
-                            "overlapping-segments",
-                            format!(
-                                "The segment ending at node {} of path {} repeats the one ending at node {} of path {}.",
-                                Nth(seg.end),
-                                Nth(c.shape),
-                                Nth(first_node),
-                                Nth(first_shape)
-                            ),
-                        )
-                        .shapes(shapes)
-                        .segments(vec![first, here])
-                        .at(seg.p0.midpoint(seg.p1)),
-                    );
+                    let beside = c.shape != first_shape && pts.len() == 2 && ahead != first_ahead;
+                    let hit = Hit::new(
+                        "overlapping-segments",
+                        format!(
+                            "The segment ending at node {} of path {} repeats the one ending at node {} of path {}.",
+                            Nth(seg.end),
+                            Nth(c.shape),
+                            Nth(first_node),
+                            Nth(first_shape)
+                        ),
+                    )
+                    .shapes(shapes)
+                    .segments(vec![first, here])
+                    .at(seg.p0.midpoint(seg.p1));
+                    sink.push(if beside { hit.data("sideBySide", 1.0) } else { hit });
                 }
                 None => {
-                    seen.insert(k, here);
+                    seen.insert(k, (here, ahead));
                 }
             }
         }

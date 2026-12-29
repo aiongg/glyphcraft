@@ -118,6 +118,10 @@ impl Faults {
             let Some(place) = found.get("location").filter(|place| place.get("layer").and_then(Value::as_str) == Some(open.layer.id.as_str())) else {
                 continue;
             };
+            // Two shapes side by side, as the halves of a cut, are no mistake while drawing.
+            if found.pointer("/data/sideBySide").is_some() {
+                continue;
+            }
             // A path that is being drawn is open until it is closed.
             if cx.tool() == Tool::Pen && found.get("check").and_then(Value::as_str) == Some(OPEN_PATH) {
                 continue;
