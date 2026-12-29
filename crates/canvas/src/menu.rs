@@ -76,8 +76,14 @@ pub(crate) fn show(ui: &mut Ui, response: &Response, page: &Page<'_>, held: &Hel
             }
             Some("make-ligature") => make_ligature(cx, several.clone()),
             Some("set-contextual-alternate") => {
-                if let Some(pair) = at_cursor(cx) {
-                    show_rule(ui, cx, RuleAsked::Between { pair });
+                // Between two letters it is about the pair, else about the one letter that was clicked or is open.
+                let asked = if right.number == "21.2.12" {
+                    at_cursor(cx).map(|pair| RuleAsked::Between { pair })
+                } else {
+                    place.or_else(|| cx.tab()?.open_place()).and_then(|place| of_letter(cx, place))
+                };
+                if let Some(asked) = asked {
+                    show_rule(ui, cx, asked);
                 }
             }
             Some(clip @ ("cut" | "copy" | "paste" | "delete")) if !several.is_empty() => typing::edit(&ctx, cx, &format!("edit.{clip}")),
@@ -98,6 +104,14 @@ fn at_cursor(cx: &Cx<'_>) -> Option<[String; 2]> {
     let Caret { line, at } = tab.caret();
     let letter = |letter| tab.letter(Place { line, letter }).map(str::to_owned);
     Some([letter(at.checked_sub(1)?)?, letter(at)?])
+}
+
+/// The letter at `place` as the one that changes, with its neighbors as they were typed.
+fn of_letter(cx: &Cx<'_>, place: Place) -> Option<RuleAsked> {
+    let tab = cx.tab()?;
+    let typed = |letter| tab.letter(Place { line: place.line, letter }).map(str::to_owned);
+    let next = place.letter.checked_add(1).and_then(typed);
+    Some(RuleAsked::For { letter: typed(place.letter)?, next, previous: place.letter.checked_sub(1).and_then(typed) })
 }
 
 /// With the Text tool: the pair at the cursor, or the letter under the pointer.
@@ -397,7 +411,10 @@ fn text_row(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow) -> Option<L
         "autohint" => line(row.label, Some(Act::Run("hint.ps.autohintGlyph", json!({ "glyphs": [glyph], "layer": right.layer })))),
         "remove-hints" => line(row.label, Some(Act::Run("hint.ps.clearGlyphHints", json!({ "glyphs": [glyph], "layers": [right.layer] })))),
         "export" | "lock" | "color-label" => whole(font, std::slice::from_ref(glyph), row.label, slug),
-        "set-contextual-alternate" => line(row.label, at_cursor(cx).map(|_| Act::Own("set-contextual-alternate"))),
+        "set-contextual-alternate" => {
+            let can = right.number != "21.2.12" || at_cursor(cx).is_some();
+            line(row.label, can.then_some(Act::Own("set-contextual-alternate")))
+        }
         // Make Ligature needs several letters.
         _ => None,
     }
