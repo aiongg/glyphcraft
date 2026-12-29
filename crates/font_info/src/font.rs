@@ -283,12 +283,12 @@ fn version(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer) {
     let field = |key: &str| Row::find(answer, "general", key);
     let fixed = field("versionString").and_then(Row::value).and_then(Value::as_str).is_some_and(|text| !text.is_empty() && !text.contains('%'));
     field_row(ui, "Version", size::CONTROL, |ui| {
-        if let Some(major) = Num::new("Version, before the point", number(answer, "versionMajor")).show(ui, 44.0) {
+        if let Some(major) = Num::new("Version, before the point", number(answer, "versionMajor")).plain().show(ui, 44.0) {
             set(cx, hand, "versionMajor", json!(major.round() as i64));
         }
         let (place, _) = ui.allocate_exact_size(vec2(4.0, size::CONTROL), Sense::hover());
         words(ui, place, ".", Look::of(ui).text);
-        if let Some(minor) = Num::new("Version, after the point", number(answer, "versionMinor")).digits(3).show(ui, 54.0) {
+        if let Some(minor) = Num::new("Version, after the point", number(answer, "versionMinor")).plain().digits(3).show(ui, 54.0) {
             set(cx, hand, "versionMinor", json!(minor.round() as i64));
         }
         let (both, _) = ui.allocate_exact_size(vec2(size::CONTROL, size::CONTROL), Sense::hover());

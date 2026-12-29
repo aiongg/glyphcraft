@@ -674,7 +674,7 @@ impl Gaps {
         let room = Rect::from_min_size(pos2(place.left() + INSET + ICON + gap::XS, place.top()), vec2(FIELD, HIGH));
         let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(room).id_salt("gap number"));
         let name = cell.name.clone();
-        let field = Num::maybe(&name, cell.value).rest(1).of(&name).cursor(Some(typing.cursor.clone())).hands_back();
+        let field = Num::maybe(&name, cell.value).plain().rest(1).of(&name).cursor(Some(typing.cursor.clone())).hands_back();
         let entered = field.entered(&mut inner, FIELD);
         let focused = ui.ctx().memory(|memory| memory.focused());
         if typing.cursor.granted() && typing.field.is_none() {
