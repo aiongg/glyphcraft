@@ -811,8 +811,20 @@ pub(super) fn redo_newest(s: &mut Session, at: usize, renamed: &mut GlyphRenames
     let (includes, put) = (source.includes.clone(), source.filters.clone());
     let renames: Arc<[Renamed]> = glyph_renames::reversed(&source.renames).into();
     let before = was(doc, index)?;
+    // Letters that brought back their own part of a step taken back for all: only the others are still to come.
+    let (away, names) = cancelled(doc.history.undo.iter());
+    let split = t.glyph.is_none() && !away.contains(&(t.step, None));
+    let left: Vec<&str> = away.iter().filter(|key| split && key.0 == t.step).filter_map(|key| key.1.as_deref()).map(|g| names.now(g)).collect();
     // The way the step was taken back: a glyph's drawing alone, or all of it.
     let restored = match t.glyph.as_deref().filter(|_| !t.whole) {
+        None if !left.is_empty() => {
+            let mut restored = Font::clone(&doc.font);
+            let since = renames_from(doc, index);
+            for glyph in left {
+                with_glyph_of(&mut restored, glyph, &before, &since)?;
+            }
+            Some(restored)
+        }
         Some(glyph) => {
             let mut restored = Font::clone(&doc.font);
             with_glyph_of(&mut restored, glyph, &before, &renames_from(doc, index))?;

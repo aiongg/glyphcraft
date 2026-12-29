@@ -37,6 +37,7 @@ pub mod look;
 pub mod menu;
 pub mod message;
 pub mod part;
+pub mod pointed;
 pub mod scrub;
 pub mod skeleton;
 pub mod spell;

@@ -11,6 +11,7 @@ use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::cmd::layer_display::canvas_outline;
 use glyphcraft_kit::engine::model::{self, Glyph, Layer, LayerSide, Master};
 use glyphcraft_kit::letters::{BezPath, fill, flatten};
+use glyphcraft_kit::pointed::{self, Pointed};
 use glyphcraft_tools::bbox::{drawn_box, knob_points, shown_box};
 use glyphcraft_tools::handles::{gradient_knobs, selected_paths};
 use glyphcraft_tools::{Scene, Selection, ShapeId, side_view};
@@ -119,6 +120,15 @@ fn rest(painter: &egui::Painter, open: &Open<'_>, others: &HashSet<ShapeId>) {
     fill(painter, &outline, open.origin, open.scale as f32, open.page.look.ink.gamma_multiply(editing::REST));
 }
 
+/// The shape whose row the pointer is on in Layers, outlined where it stands.
+fn mark(painter: &egui::Painter, open: &Open<'_>, pointed: &Pointed) {
+    let Some(own) = open.glyph.layers.iter().find(|layer| layer.id == pointed.layer) else { return };
+    let mut layer = side_view(own, if pointed.background { LayerSide::Background } else { LayerSide::Foreground }).into_owned();
+    layer.shapes.iter_mut().enumerate().filter(|(at, _)| *at != pointed.shape).for_each(|(_, shape)| clear(shape));
+    let outline = canvas_outline(&open.doc.font, &layer);
+    painter.extend(open.lines(&outline, Stroke::new(3.0, open.page.look.hold)));
+}
+
 /// `layer` with an empty path in the place of each hidden shape.
 pub(crate) fn without(mut layer: Layer, hidden: &HashSet<ShapeId>) -> Layer {
     layer.shapes.iter_mut().filter(|shape| hidden.contains(&shape.id())).for_each(clear);
@@ -159,6 +169,10 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, hand: &Hand, asked: &Asked) {
         }
     }
     parts::outlines(painter, &open, &tab.selection, colored, tinted);
+    let pointed = pointed::get(ui.ctx()).filter(|pointed| pointed.glyph == open.glyph.name.as_str());
+    if let Some(pointed) = &pointed {
+        mark(painter, &open, pointed);
+    }
     for shape in &open.layer.shapes {
         if let model::Shape::Path(path) = shape
             && let Some(drawn) = nodes::drawn_way(path)
@@ -174,7 +188,9 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, hand: &Hand, asked: &Asked) {
     let (marks, chosen) =
         nodes::shapes(&open.layer, (&gripped.selection, &gripped.shown), hand.focus.as_deref(), size, look, &at, painter.clip_rect());
     painter.extend(marks);
-    parts::names(ui, &open, &tab.selection);
+    let side = open.side == LayerSide::Background;
+    let row = pointed.filter(|pointed| pointed.layer == open.layer.id && pointed.background == side).map(|pointed| pointed.shape);
+    parts::names(ui, &open, &tab.selection, row);
     if cx.is_on(ANCHORS) && tab.alone().is_none() {
         parts::anchors(ui, &open, &tab.selection);
     }

@@ -86,8 +86,9 @@ pub(crate) fn fills(painter: &Painter, open: &Open<'_>, selection: &Selection, p
     }
 }
 
-/// The names of the selected components and of the one under the pointer, each above its shape.
-pub(crate) fn names(ui: &Ui, open: &Open<'_>, selection: &Selection) {
+/// The names of the selected components, of the one under the pointer and of that of the `row` pointed at in Layers,
+/// each above its shape.
+pub(crate) fn names(ui: &Ui, open: &Open<'_>, selection: &Selection, row: Option<usize>) {
     let (painter, look, room) = (ui.painter(), &open.page.look, ui.clip_rect());
     let points = matches!(open.page.cx.tool(), Tool::Select | Tool::Lasso) && !drags(ui) && ui.rect_contains_pointer(room);
     let pointer = ui.ctx().pointer_hover_pos().filter(|_| points && open.scale > 0.0);
@@ -97,7 +98,7 @@ pub(crate) fn names(ui: &Ui, open: &Open<'_>, selection: &Selection) {
     // The front one first: only it is pointed at.
     for (at, own) in components(open).rev().take(MOST) {
         let chosen = selection.shapes.contains(&at);
-        if !chosen && under.is_none() {
+        if !chosen && under.is_none() && row != Some(at) {
             continue;
         }
         let Some(path) = drawn(open, at, own).filter(|path| !path.elements().is_empty()) else { continue };
@@ -105,7 +106,7 @@ pub(crate) fn names(ui: &Ui, open: &Open<'_>, selection: &Selection) {
         if pointed {
             under = None;
         }
-        if !chosen && !pointed {
+        if !chosen && !pointed && row != Some(at) {
             continue;
         }
         let bounds = kurbo::Shape::bounding_box(&path);

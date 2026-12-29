@@ -95,14 +95,14 @@
 "3.2.5" = { engine = "mostly", window = "complete", old_window = "mostly", missing = "The square and the center lines are not there at the start, and the center lines look like the rest of the grid" }
 "3.3.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "3.3.2" = { engine = "complete", window = "complete", old_window = "mostly" }
-"3.3.3" = { engine = "complete", window = "mostly", old_window = "partial", missing = "Window › Dimensions works, but dragging does not reorder the reference letters (Han could not be tried: no Han drawing)" }
+"3.3.3" = { engine = "complete", window = "complete", old_window = "partial" }
 "3.3.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "A typed position takes linked nodes along; the rest not tried again" }
 "4.1.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "4.1.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "4.1.3" = { engine = "complete", window = "complete", old_window = "mostly" }
-"4.1.4" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Background shapes show an eye each, but clicking it does not hide the shape (the eye of a master shape works)" }
+"4.1.4" = { engine = "complete", window = "complete", old_window = "mostly" }
 "4.1.5" = { engine = "complete", window = "complete" }
-"4.2.1" = { engine = "complete", window = "mostly", old_window = "complete", missing = "Dragging a background still does not change the order among one master's backgrounds, and Background 2 stays put when the left side bearing changes while the first moves; no empty row remained after a drag behind all masters" }
+"4.2.1" = { engine = "complete", window = "complete", old_window = "complete" }
 "4.2.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "4.2.3" = { engine = "complete", window = "none", old_window = "mostly" }
 "4.3.1" = { engine = "complete", window = "complete", old_window = "mostly" }
@@ -235,7 +235,7 @@
 "12.1.4" = { engine = "n/a", window = "complete", old_window = "partial" }
 "12.1.5" = { engine = "n/a", window = "complete", old_window = "mostly" }
 "12.1.6" = { engine = "n/a", window = "complete", old_window = "partial" }
-"12.1.7" = { engine = "mostly", window = "complete", old_window = "partial", missing = "The jump-over did not happen, but after Undo of a several-letter step in the Glyphs view, the letter's Redo is off and History there hides the later steps until Redo in the Glyphs view" }
+"12.1.7" = { engine = "mostly", window = "complete", old_window = "partial" }
 "12.1.8" = { engine = "n/a", window = "none", old_window = "none", missing = "Tools can't be moved, added or removed" }
 "12.2.1" = { engine = "complete", window = "complete", old_window = "partial" }
 "12.2.2" = { engine = "complete", window = "complete", old_window = "mostly" }
@@ -280,7 +280,7 @@
 "14.2.11" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Bitmaps inside TTF open" }
 "15.1" = { engine = "complete", window = "complete", old_window = "partial" }
 "15.2" = { engine = "complete", window = "complete", old_window = "mostly" }
-"15.3" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Typing, Make Ghost Hint and Add Vertical Hint work, but on o's left stem the added hint reads 196, -80 where Autohint reads 116, 80" }
+"15.3" = { engine = "complete", window = "complete", old_window = "mostly" }
 "15.4" = { engine = "complete", window = "complete", old_window = "mostly" }
 "15.5" = { engine = "mostly", window = "none", old_window = "partial" }
 "15.6" = { engine = "mostly", window = "none", old_window = "mostly" }
@@ -323,9 +323,9 @@
 "20.1.1" = { window = "complete" }
 "20.1.2" = { window = "complete" }
 "20.1.3" = { window = "complete" }
-"20.1.4" = { window = "mostly", missing = "With a font step and a letter step both taken back, the list in the Glyphs view shows only the font step until Redo brings it back" }
+"20.1.4" = { window = "complete" }
 "20.1.5" = { window = "complete" }
-"20.1.6" = { window = "mostly", missing = "Pointing at a row lights nothing on the canvas, and at the end of a long list there is no free room below the last row" }
+"20.1.6" = { window = "complete" }
 "20.1.7" = { window = "complete" }
 "20.1.9" = { window = "complete" }
 "20.1.10" = { window = "complete" }

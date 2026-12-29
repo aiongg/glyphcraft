@@ -126,7 +126,7 @@ when = "v1"
 ref = "DesignCraft"
 details = [
   "Newest step on top, each with its name and the glyph it changed.",
-  "Later steps stay, pale, until you make a new change.",
+  "Later steps stay, pale, until you make a new change. Every step that can be brought back is listed, in a letter and in *Glyphs*.",
   "The last saved state is marked.",
   "⌘Z goes back one step, ⇧⌘Z forward.",
   "Steps last while the font is open. For earlier saved states: *File › Browse Versions…*",
