@@ -1,16 +1,18 @@
 //! 20.1.3 Glyphs: find a glyph and put it into the line. A double click writes it at the cursor with the Text tool, and
-//! otherwise puts it in the place of the open letter.
+//! otherwise puts it in the place of the open letter. With ⌥ the double click adds it to the line beside the open letter.
 
+use glyphcraft_components::compose::is_mark;
 use glyphcraft_glyphquery::closeness;
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use egui::{Align, Align2, FontId, Layout, Rect, ScrollArea, Sense, UiBuilder, pos2, vec2};
+use egui::{Align, Align2, Color32, CursorIcon, FontId, Layout, Rect, ScrollArea, Sense, UiBuilder, pos2, vec2};
 use glyphcraft_kit::controls::{icon_button, search, words_in};
 use glyphcraft_kit::menu::context_menu;
-use glyphcraft_kit::menu::{menu_button_on, menu_check};
+use glyphcraft_kit::menu::{menu_button_on, menu_check, menu_line, menu_row};
 use glyphcraft_kit::scrub::row_drag_given_up;
-use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, icons, json, size};
+use glyphcraft_kit::{Cx, Front, Look, Part, Tool, Ui, Value, gap, icons, json, size};
 use glyphcraft_widgets::asked::{Answer, COMPARED};
 use glyphcraft_widgets::glyph_menu;
 use glyphcraft_widgets::name_field::put;
@@ -50,6 +52,10 @@ pub struct GlyphList {
     offer: Offer,
     /// The glyph that was added from here last, or that was to be shown: marked until another letter is opened.
     added: Rc<RefCell<Option<String>>>,
+    /// The glyphs chosen with ⌘ or ⇧ clicks, to be added to the line together.
+    selected: BTreeSet<String>,
+    /// Where a range that ⇧ makes begins.
+    anchor: Option<String>,
 }
 
 impl Part for GlyphList {
@@ -100,6 +106,13 @@ impl GlyphList {
             }
         }
         let added = self.added.borrow().clone();
+        // Only with a letter open is there something to add beside.
+        let beside = cx.tab().is_some_and(|tab| tab.open_place().is_some()) && cx.tool() != Tool::Text;
+        let mac = ui.ctx().os().is_mac();
+        let hint = format!("{} and double-click: add to the line", if mac { "⌥" } else { "Alt" });
+        let mut clicked = None;
+        let mut add = None;
+        let mut over = false;
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
         scroll.show_rows(ui, side, rows, |ui, seen| {
             let from = seen.start.saturating_mul(columns);
@@ -112,20 +125,77 @@ impl GlyphList {
                     let rect = Rect::from_min_size(pos2(place.left() + column as f32 * side, place.top()), vec2(side, side));
                     let chosen = added.as_deref().or(open) == Some(name);
                     let signs = Signs::of(doc, glyph, master).with(marks.get(name));
-                    let cell = GlyphCell { glyph, chosen, current: false, named: false, more: &[], nameless: false, signs };
-                    let response = cell.show(ui, rect, cx, master);
+                    let selected = self.selected.contains(name);
+                    let cell = GlyphCell { glyph, chosen: chosen || selected, current: selected, named: false, more: &[], nameless: false, signs };
+                    let mut response = cell.show(ui, rect, cx, master);
+                    if beside {
+                        over |= response.hovered();
+                        response = response.on_hover_text(&hint);
+                    }
+                    // As the click had them: ⌥ may be up again by the time the frame is drawn.
+                    let keys = ui.input(|input| {
+                        let clicks = input.events.iter().filter_map(|event| match event {
+                            egui::Event::PointerButton { modifiers, .. } => Some(*modifiers),
+                            _ => None,
+                        });
+                        clicks.fold(input.modifiers, |all, more| all | more)
+                    });
                     // Onto a group of the panel Kerning.
                     response.dnd_set_drag_payload(Dragged(vec![name.to_owned()]));
-                    if response.double_clicked() {
+                    if response.double_clicked() && beside && keys.alt {
+                        add = Some(name);
+                    } else if response.double_clicked() {
                         put(cx, vec![Named { name: name.to_owned(), in_font: true }]);
+                    } else if response.clicked() && !keys.alt {
+                        clicked = Some((name.to_owned(), keys.command, keys.shift));
                     }
-                    context_menu(ui, &response, "Glyph", |ui| glyph_menu::rows(ui, cx, name));
+                    context_menu(ui, &response, "Glyph", |ui| {
+                        if menu_row(ui, "Add to Line", beside) {
+                            add = Some(name);
+                        }
+                        menu_line(ui);
+                        glyph_menu::rows(ui, cx, name);
+                    });
                 }
             }
             if egui::DragAndDrop::has_payload_of_type::<Dragged>(ui.ctx()) {
                 row_drag_given_up(ui);
             }
+            if let Some(name) = add {
+                // All that are selected, in the order of the list, where it is one of them.
+                let many = self.selected.contains(name);
+                let names = self.names.iter().filter(|one| if many { self.selected.contains(*one) } else { *one == name });
+                add_to_line(cx, names.cloned().collect());
+            }
         });
+        if let Some((name, command, shift)) = clicked {
+            self.select(name, command, shift);
+        }
+        // The pointer says what ⌥ does, as soon as the key is down.
+        if over && ui.input(|input| input.modifiers.alt) {
+            ui.ctx().set_cursor_icon(CursorIcon::Copy);
+            // Windows has no such pointer: a plus is painted beside the arrow.
+            if ui.ctx().os() == egui::os::OperatingSystem::Windows {
+                plus_at_pointer(ui);
+            }
+        }
+    }
+
+    fn select(&mut self, name: String, command: bool, shift: bool) {
+        let place = |wanted: &str| self.names.iter().position(|one| one == wanted);
+        if shift && let Some((from, to)) = self.anchor.as_deref().and_then(place).zip(place(&name)) {
+            let range = self.names.iter().skip(from.min(to)).take(from.abs_diff(to).saturating_add(1));
+            self.selected = range.cloned().collect();
+            return;
+        }
+        if command {
+            if !self.selected.remove(&name) {
+                self.selected.insert(name.clone());
+            }
+        } else {
+            self.selected.clear();
+        }
+        self.anchor = Some(name);
     }
 
     /// In the place of the cells when there are none: the glyphs known by what was typed.
@@ -233,6 +303,31 @@ impl GlyphList {
             self.list_from = Some(answer.value);
         }
     }
+}
+
+/// Puts glyphs of the font into the line of the open letter: behind it, and in front of it where it is a mark, so that
+/// the mark stands on them.
+fn add_to_line(cx: &Cx<'_>, names: Vec<String>) {
+    cx.work(move |session, desk, stand| {
+        let Front::Tab(id) = stand.front else { return None };
+        let tab = desk.tab_mut(id)?;
+        let open = tab.open_place().and_then(|open| tab.shown_letter(open));
+        let mark = session.active().and_then(|doc| Some((doc, session.glyph_data_of(doc).ok()?))).zip(open);
+        let mark = mark.is_some_and(|((doc, data), open)| is_mark(&doc.font, &data, open));
+        tab.add_beside(names, mark);
+        None
+    });
+}
+
+/// A small plus below and right of the arrow.
+fn plus_at_pointer(ui: &Ui) {
+    let Some(at) = ui.input(|input| input.pointer.hover_pos()) else { return };
+    let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Debug, egui::Id::unique("add.plus")));
+    let middle = at + vec2(14.0, 18.0);
+    painter.circle_filled(middle, 6.0, Color32::from_rgb(40, 160, 60));
+    let stroke = egui::Stroke::new(1.5, Color32::WHITE);
+    painter.line_segment([middle - vec2(3.5, 0.0), middle + vec2(3.5, 0.0)], stroke);
+    painter.line_segment([middle - vec2(0.0, 3.5), middle + vec2(0.0, 3.5)], stroke);
 }
 
 /// The entries of the sidebar as rows of a menu: path and label, a child set in under its parent. The languages of a script are

@@ -24,11 +24,17 @@ pub struct Line {
     pub placeholders: BTreeSet<usize>,
     /// The letters that are shown in another master than the line: their places, each with the id of the master.
     pub own: BTreeMap<usize, String>,
+    /// The letters a list of pairs put here, in a line of its own. While they are still its letters, the next pair takes
+    /// their place.
+    pub shows: Option<Vec<String>>,
+    /// The places whose letter the features don't join to the one before: a letter that was added beside another stays
+    /// a letter of its own, and both can be opened.
+    pub apart: BTreeSet<usize>,
 }
 
 impl Line {
     pub fn new(letters: Vec<String>) -> Line {
-        Line { letters, master: None, size: LINE_SIZE, placeholders: BTreeSet::new(), own: BTreeMap::new() }
+        Line { letters, master: None, size: LINE_SIZE, placeholders: BTreeSet::new(), own: BTreeMap::new(), shows: None, apart: BTreeSet::new() }
     }
 
     /// The id of the master the letter at `at` is shown in; `None` for the font's first.
@@ -68,6 +74,7 @@ impl Line {
 
     fn renumber(&mut self, to: impl Fn(usize) -> Option<usize>) {
         self.placeholders = std::mem::take(&mut self.placeholders).into_iter().filter_map(&to).collect();
+        self.apart = std::mem::take(&mut self.apart).into_iter().filter_map(&to).collect();
         self.own = std::mem::take(&mut self.own).into_iter().filter_map(|(place, master)| Some((to(place)?, master))).collect();
     }
 }
@@ -250,6 +257,8 @@ pub struct Tab {
     pub features: Features,
     /// Written by the page.
     pub shown: Shown,
+    /// Letters were put beside the open one: the page keeps it where it stands, and takes this away then.
+    pub holds_open: bool,
     /// Letters that came into a line together with their glyph: they go again when Undo takes the glyph away.
     came: Vec<Came>,
     /// What is selected in the open letter.
@@ -288,6 +297,7 @@ impl Tab {
             mode: Mode::default(),
             features: Features::default(),
             shown: Shown::default(),
+            holds_open: false,
             came: Vec::new(),
             selection: Selection::new(),
             drawing: None,
@@ -367,6 +377,8 @@ impl Tab {
 
     fn stand_as(&mut self, stood: Option<Stood>) -> bool {
         let Some(Stood { caret, from, seen }) = stood else { return false };
+        // What is worked on in the open letter stays, where the same letter is open again.
+        let was = seen.and_then(|_| Some((self.letter(self.open?)?.to_owned(), self.selection.clone(), self.drawing.clone(), self.inside.clone())));
         match from {
             Some(from) => self.select_text(from, caret),
             None => self.set_caret(caret),
@@ -381,12 +393,17 @@ impl Tab {
             self.came_back = seen.camera.is_some();
             self.fit = None;
         }
+        if let Some((letter, selection, drawing, inside)) = was
+            && self.open.and_then(|open| self.letter(open)) == Some(letter.as_str())
+        {
+            (self.selection, self.drawing, self.inside) = (selection, drawing, inside);
+        }
         true
     }
 
     /// Every letter of the lines, and of the steps of Undo.
     pub(crate) fn every_letter(&mut self) -> impl Iterator<Item = &mut String> {
-        self.lines.iter_mut().flat_map(|line| &mut line.letters).chain(self.past.letters())
+        self.lines.iter_mut().flat_map(|line| line.letters.iter_mut().chain(line.shows.iter_mut().flatten())).chain(self.past.letters())
     }
 
     pub fn lines(&self) -> &[Line] {
@@ -556,6 +573,66 @@ impl Tab {
     /// The letter that shows its outline and that the tools draw in.
     pub fn open_place(&self) -> Option<Place> {
         self.open
+    }
+
+    /// Puts letters into the line of the open one without opening any: behind it, or in front of it with `before`, as for
+    /// a mark, which then stands on the last of them. What is worked on stays. One step, which Undo takes back with every
+    /// tool.
+    pub fn add_beside(&mut self, letters: Vec<String>, before: bool) {
+        self.exchange(|tab| tab.put_beside(letters, before));
+    }
+
+    fn put_beside(&mut self, letters: Vec<String>, before: bool) {
+        let Some(open) = self.open else { return };
+        let behind = self.shown.behind.filter(|(place, _)| *place == open).map(|(_, behind)| behind);
+        let at = if before { open.letter } else { behind.unwrap_or(open.letter.saturating_add(1)) };
+        let Some(row) = self.lines.get_mut(open.line) else { return };
+        let at = at.min(row.letters.len());
+        let mut put = 0;
+        for letter in letters {
+            if row.letters.len() >= MAX_LETTERS {
+                break;
+            }
+            row.insert(at.saturating_add(put), letter);
+            put = put.saturating_add(1);
+        }
+        if put > 0 {
+            row.apart.insert(if before { at.saturating_add(put) } else { at });
+        }
+        if before {
+            self.open = Some(Place { letter: open.letter.saturating_add(put), ..open });
+        }
+        if self.caret.line == open.line && self.caret.at > at {
+            self.caret.at = self.caret.at.saturating_add(put);
+        }
+        self.holds_open = put > 0;
+    }
+
+    /// Shows `letters` in a line of their own below the one in hand, with its master and size. The line made so before is
+    /// taken again while its letters are still the ones put there, and an empty line in hand is filled. Gives the line.
+    pub fn show_apart(&mut self, letters: Vec<String>) -> Option<usize> {
+        let now = self.line_now();
+        let own = self.lines.get(now)?;
+        let line = Line { master: own.master.clone(), size: own.size, shows: Some(letters.clone()), ..Line::new(letters) };
+        let empty = own.letters.is_empty();
+        let ours = self.lines.iter().position(|line| line.shows.as_ref() == Some(&line.letters));
+        let at = ours.or(empty.then_some(now));
+        let at = match at {
+            Some(at) => {
+                *self.lines.get_mut(at)? = line;
+                at
+            }
+            None if self.lines.len() < MAX_LINES => {
+                let at = now.saturating_add(1).min(self.lines.len());
+                self.lines.insert(at, line);
+                at
+            }
+            None => return None,
+        };
+        self.came.clear();
+        // Another letter may stand at the old place.
+        self.open = None;
+        Some(at)
     }
 
     /// Puts a letter in whose glyph was added with it.
@@ -952,6 +1029,7 @@ impl Tab {
             letters: rest,
             placeholders: row.placeholders.split_off(&at).into_iter().map(|place| place.saturating_sub(at)).collect(),
             own: row.own.split_off(&at).into_iter().map(|(place, master)| (place.saturating_sub(at), master)).collect(),
+            apart: row.apart.split_off(&at).into_iter().map(|place| place.saturating_sub(at)).collect(),
             ..row.clone()
         };
         self.lines.insert(line.saturating_add(1), new);
@@ -1026,6 +1104,7 @@ impl Tab {
                 before.letters.extend(row.letters);
                 before.placeholders.extend(row.placeholders.into_iter().map(|place| place.saturating_add(length)));
                 before.own.extend(row.own.into_iter().map(|(place, master)| (place.saturating_add(length), master)));
+                before.apart.extend(row.apart.into_iter().map(|place| place.saturating_add(length)));
             }
         }
     }

@@ -69,7 +69,7 @@ details = [
 rows = [
   { label = "Search", serves = ["10.1.2"], note = "the name field; when it finds nothing, the glyphs known by what was typed, each with *Add*. *(ours)*" },
   { label = "Which glyphs", serves = ["10.1.1", "10.2.3"], note = "the funnel right of the search: *All*, a category, a script, a filter, the chosen one as a chip below the search until it is taken off; the languages of a script are in the Glyphs view" },
-  { label = "Small cells", serves = ["10.1.1", "11.4", "10.2.7"], note = "with the same signs as the Glyphs view; double-click puts the glyph at the cursor, or in place of the open letter; ⌘Z brings that letter back" },
+  { label = "Small cells", serves = ["10.1.1", "11.4", "10.2.7"], note = "with the same signs as the Glyphs view; double-click puts the glyph at the cursor, or in place of the open letter; ⌘Z brings that letter back. With ⌥ it is added to the line behind the open letter, before it where that is a mark, and the open letter stays (*Add to Line* in the right-click menu, also for several glyphs chosen with ⌘ or ⇧ clicks)" },
   { label = "Add Glyphs…", serves = ["10.1.3"], note = "**+** at the foot" },
 ]
 
