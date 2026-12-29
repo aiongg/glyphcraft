@@ -514,7 +514,9 @@ impl EveryMaster {
         };
         let parts: Vec<Part> = place.glyphs.iter().map(|glyph| Part::of(&font, glyph, &place.layer, lists, goes == Goes::EachWay)).collect();
         let merges = MERGES.contains(&id) && alone.get("ignoreLocks") != Some(&Value::Bool(true));
-        let lent = Lent::to(s, shared_lock(id, &alone).filter(|_| lists.is_some()), &parts)?;
+        // Swapping moves the paths, so a path locked in one master holds all of them back.
+        let lock = shared_lock(id, &alone).filter(|_| lists.is_some() || id == "path.swapWithBackground");
+        let lent = Lent::to(s, lock, &parts)?;
         // What the step is compared with has the lent locks too.
         let was = Arc::clone(&s.doc()?.font);
         let marks = Marks::put(s, id, &alone, &parts)?;
