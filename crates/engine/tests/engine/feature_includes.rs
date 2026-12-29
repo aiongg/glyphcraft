@@ -987,7 +987,7 @@ fn the_code_of_an_entry_goes_to_the_document_it_names() {
 /// Every way to build a static font reads the changed text, not the file.
 #[test]
 fn static_exports_have_the_changed_text() {
-    let (mut s, dir) = including("includes-export", "rules.fea");
+    let (mut s, dir) = including("includes-export-alone", "rules.fea");
     let out = dir.join("out");
     let font = |s: &mut Session| run(s, "file.exportStatic", json!({"timestamp": 0}))["dataBase64"].clone();
     let builds = [

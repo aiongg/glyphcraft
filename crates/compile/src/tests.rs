@@ -1317,7 +1317,7 @@ fn a_font_read_in_columns_is_exported_with_its_vertical_data() {
     f.glyph_mut("uni3044").unwrap().layers[0].info.vert_width = Some(900.0);
     f.glyph_mut("uni3046").unwrap().layers[0].info.vert_origin = Some(30.0);
     for name in ["uni3042", "uni3044"] {
-        f.glyph_mut(name).unwrap().info.kern_groups.bottom = Some("a".into());
+        f.glyph_mut(name).unwrap().kern_groups.bottom = Some("a".into());
     }
     let table = glyphcraft_spacing::kerning::Direction::Vertical.table_mut(Arc::make_mut(&mut f.kerning));
     table.set("m01", "@MMK_T_a", "uni3046", -50.0);
