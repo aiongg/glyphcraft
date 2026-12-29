@@ -1,9 +1,9 @@
 //! Typing with the Text tool: letters, Return, Backspace and the arrows, at the text cursor.
 
-use egui::{Event, Key, Ui};
+use egui::{Align2, Event, FontId, Id, Key, Ui, vec2};
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::state::{Mode, Tab};
-use glyphcraft_kit::{Caret, Cx, Place, clip, json, plain};
+use glyphcraft_kit::{Caret, Cx, Place, clip, gap, json, plain, size};
 use glyphcraft_spacing::kerning::KernIndex;
 use glyphcraft_widgets::pair_context::PairContext;
 
@@ -157,6 +157,78 @@ fn carry_out(tab: &mut Tab, typed: Vec<(Typed, bool)>) {
     }
 }
 
+/// What a key has just changed at a letter, for the number that shows there for a moment.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Changed {
+    Left,
+    Right,
+    Both,
+    Kerning,
+}
+
+#[derive(Clone, Copy)]
+struct Flash {
+    since: f64,
+    tab: glyphcraft_kit::TabId,
+    at: Place,
+    changed: Changed,
+}
+
+/// How long the number stays, in seconds.
+const FLASH: f64 = 1.5;
+
+fn flash_id() -> Id {
+    Id::new("canvas-spaced")
+}
+
+fn flash(ui: &Ui, page: &Page<'_>, at: Place, changed: Changed) {
+    let Some(tab) = page.cx.tab() else { return };
+    let since = ui.input(|input| input.time);
+    ui.ctx().data_mut(|data| data.insert_temp(flash_id(), Flash { since, tab: tab.id, at, changed }));
+}
+
+/// The new sidebearing or kerning under the letter whose key has just changed it.
+pub(crate) fn changed(ui: &Ui, page: &Page<'_>) {
+    let Some(flash) = ui.ctx().data(|data| data.get_temp::<Flash>(flash_id())) else { return };
+    let left = FLASH - (ui.input(|input| input.time) - flash.since);
+    let (Some(tab), Some(doc)) = (page.cx.tab(), page.cx.doc()) else { return };
+    let Some((row, letter)) = page.plan.letter(flash.at).filter(|_| left > 0.0 && tab.id == flash.tab) else { return };
+    if row.scale <= 0.0 {
+        return;
+    }
+    let sides = || {
+        let path = page.cx.letters.outline(doc, &letter.glyph, &letter.master).filter(|path| !path.elements().is_empty())?;
+        let bounds = kurbo::Shape::bounding_box(&*path);
+        Some((bounds.x0.round(), (letter.advance / row.scale - bounds.x1).round()))
+    };
+    let (x, words) = match flash.changed {
+        Changed::Kerning => (letter.edges[0], sides_words("Kerning", (letter.kern / row.scale).round())),
+        Changed::Left => match sides() {
+            Some((value, _)) => (letter.x, sides_words("Left", value)),
+            None => return,
+        },
+        Changed::Right => match sides() {
+            Some((_, value)) => (letter.x + letter.advance, sides_words("Right", value)),
+            None => return,
+        },
+        Changed::Both => match sides() {
+            Some((a, b)) => (letter.x + letter.advance / 2.0, format!("{}  ·  {}", sides_words("Left", a), sides_words("Right", b))),
+            None => return,
+        },
+    };
+    let spot = page.screen(x, letter.baseline) + vec2(0.0, gap::L);
+    let painter = ui.painter().with_clip_rect(page.room);
+    let galley = painter.layout_no_wrap(words, FontId::proportional(size::WORDS), page.look.paper);
+    let pill = Align2::CENTER_TOP.anchor_size(spot, galley.size()).expand2(vec2(gap::S, gap::XS));
+    painter.rect_filled(pill, size::RADIUS, page.look.hand);
+    painter.galley(pill.min + vec2(gap::S, gap::XS), galley, page.look.paper);
+    ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(left));
+}
+
+fn sides_words(name: &str, value: f64) -> String {
+    format!("{name} {value}")
+}
+
 /// ← and → with ⌘ change the right side of the letter at the cursor, with ⌥⌘ its left side, with ⌃⌘ they move its
 /// drawing, and with ⌃⌥ they kern the pair at the cursor; off a Mac that is Alt alone. ⇧ takes 10. `true` when one was pressed.
 fn spaced(ui: &Ui, page: &Page<'_>) -> bool {
@@ -180,6 +252,7 @@ fn spaced(ui: &Ui, page: &Page<'_>) -> bool {
         } else if let Some(master) = master
             && let (Some(left), Some(right)) = (letter(at.checked_sub(1)), letter(Some(at)))
         {
+            flash(ui, page, Place { line, letter: at }, Changed::Kerning);
             if tab.mode == Mode::Context {
                 context(page, &tab.shown_line(line), at, master, if wider { by } else { -by });
                 return true;
@@ -204,9 +277,15 @@ fn spaced(ui: &Ui, page: &Page<'_>) -> bool {
     };
     if tab.mode == Mode::Kerning {
         page.cx.say("Spacing is locked in the mode Kerning".to_owned());
-    } else if let (Some(name), Some(master)) =
-        (own.and_then(|own| tab.shown_letter(own)).map(str::to_owned), own.and_then(|own| page.cx.master_at(own)).map(str::to_owned))
+    } else if let (Some(own), Some(name), Some(master)) =
+        (own, own.and_then(|own| tab.shown_letter(own)).map(str::to_owned), own.and_then(|own| page.cx.master_at(own)).map(str::to_owned))
     {
+        let changed = match (mac && held.ctrl, held.alt) {
+            (true, _) => Changed::Both,
+            (false, true) => Changed::Left,
+            (false, false) => Changed::Right,
+        };
+        flash(ui, page, own, changed);
         page.cx.work(move |session, _, _| match session.execute(command, &json!({ "glyphs": [name], "layer": master, "amount": by })) {
             Ok(reply) if reply.get("skipped").and_then(|skipped| skipped.as_array()).is_some_and(|skipped| !skipped.is_empty()) => {
                 Some(format!("{name} keeps its sides: it is locked, or its components set them"))

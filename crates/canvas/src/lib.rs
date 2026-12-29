@@ -450,6 +450,7 @@ impl Part for Canvas {
             input::take(&inner, &response, &page, &self.hand, typing, self.pans);
             size_of_shape(cx, &self.hand);
         }
+        typing::changed(&inner, &page);
         grips::show(&inner, &page, response.hovered() || response.is_pointer_button_down_on(), &mut self.grip);
         drop::paint(&inner, &page);
         put::cursor(&inner, &page);
