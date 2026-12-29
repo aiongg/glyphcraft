@@ -1,0 +1,200 @@
+//! The right of the window Proof: all pages below each other. Only those in view are drawn, on a thread beside the window,
+//! and the pictures drawn last are kept.
+
+use std::cell::RefCell;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::time::Duration;
+
+use egui::{Align2, Color32, ColorImage, FontId, Rect, ScrollArea, Sense, TextureHandle, TextureOptions, Ui, UiBuilder, pos2, vec2};
+use glyphcraft_kit::{Look, Value, size};
+
+use super::Made;
+
+/// The most pixels of the picture of a page.
+const PIXELS: u64 = 1 << 22;
+/// The fewest pictures kept.
+const KEPT: usize = 8;
+/// Above the first page, between two, and at the sides.
+const TOP: f32 = 18.0;
+const BETWEEN: f32 = 16.0;
+const SIDE: f32 = 18.0;
+
+/// Which picture: of which pages, which page, how many pixels wide.
+type Key = (u64, usize, u32);
+
+struct Kept {
+    key: Key,
+    texture: Result<TextureHandle, String>,
+    used: u64,
+}
+
+#[derive(Default)]
+pub struct Pages {
+    kept: Vec<Kept>,
+    drawing: RefCell<Option<(Key, Receiver<Result<ColorImage, String>>)>>,
+    frame: u64,
+}
+
+impl Pages {
+    /// The pages of `made`, paler while they are older than what is wanted; `why` says why there are none.
+    pub fn show(&mut self, ui: &mut Ui, rect: Rect, sheet: usize, made: Option<&Made>, stale: bool, why: &str) {
+        let look = Look::of(ui);
+        ui.painter().rect_filled(rect, 0.0, look.shade);
+        self.arrive(ui);
+        self.frame = self.frame.wrapping_add(1);
+        let Some(made) = made.filter(|made| made.pages > 0) else {
+            if !why.is_empty() {
+                let wide = (rect.width() - 2.0 * SIDE).max(1.0);
+                let mut job = egui::text::LayoutJob::simple(why.to_owned(), FontId::proportional(size::WORDS), look.quiet, wide);
+                job.halign = egui::Align::Center;
+                let galley = ui.painter().layout_job(job);
+                ui.painter().galley(pos2(rect.center().x, rect.center().y - galley.size().y / 2.0), galley, look.quiet);
+            }
+            return;
+        };
+        let number =
+            |at: usize, or: f64| made.asked.pointer(&format!("/pageSize/{at}")).and_then(Value::as_f64).filter(|side| *side >= 1.0).unwrap_or(or);
+        let (wide, high) = (number(0, 612.0) as f32, number(1, 792.0) as f32);
+        // A page and the top of the next are seen, and no page is larger than on paper.
+        let scale = ((rect.width() - 2.0 * SIDE) / wide).min((rect.height() - 65.0) / high).clamp(0.05, 1.0);
+        let page = vec2(wide * scale, high * scale);
+        let step = page.y + BETWEEN;
+        let count = made.pages;
+        let ppp = ui.ctx().pixels_per_point();
+        let pixels = (page.x * ppp).round().clamp(1.0, 4096.0) as u32;
+        let density = f64::from(pixels) / f64::from(wide);
+        let mut in_view = 0;
+        let mut missing = None;
+        let mut child = ui.new_child(UiBuilder::new().max_rect(rect).id_salt("scroll"));
+        ScrollArea::vertical().id_salt(("proof pages", sheet)).auto_shrink(false).max_height(rect.height()).show_viewport(&mut child, |ui, seen| {
+            ui.set_height(TOP + count as f32 * step);
+            let all = ui.max_rect();
+            let first = (((seen.min.y - TOP) / step).floor().max(0.0) as usize).min(count - 1);
+            let last = (((seen.max.y - TOP) / step).floor().max(0.0) as usize).min(count - 1);
+            in_view = (((seen.center().y - TOP) / step).floor().max(0.0) as usize).min(count - 1);
+            for at in first..=last {
+                let corner = pos2(rect.center().x - page.x / 2.0, all.top() + TOP + at as f32 * step);
+                let place = Rect::from_min_size(corner, page);
+                let response = ui.interact(place, ui.scope_id().with(("page", at)), Sense::hover());
+                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, format!("Page {}", at + 1)));
+                let shadow = egui::epaint::Shadow { offset: [0, 1], blur: 5, spread: 0, color: Color32::from_black_alpha(50) };
+                ui.painter().add(shadow.as_shape(place, 0.0));
+                // Paper is white in every appearance.
+                ui.painter().rect_filled(place, 0.0, Color32::WHITE);
+                let key = (made.version, at, pixels);
+                if !self.kept.iter().any(|kept| kept.key == key) {
+                    missing.get_or_insert(key);
+                }
+                // Until it is drawn: the page at another size, or as it was before.
+                let best =
+                    self.kept.iter_mut().filter(|kept| kept.key.1 == at).max_by_key(|kept| (kept.key == key, kept.key.0 == made.version, kept.key.0));
+                if let Some(kept) = best {
+                    kept.used = self.frame;
+                    match &kept.texture {
+                        Ok(texture) => {
+                            ui.painter().image(texture.id(), place, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                            if kept.key.0 == made.version {
+                                labels(ui, &made.asked, at, place);
+                            }
+                        }
+                        Err(why) => {
+                            ui.painter().text(place.center(), Align2::CENTER_CENTER, why, FontId::proportional(size::WORDS), Color32::DARK_GRAY);
+                        }
+                    }
+                }
+                if stale {
+                    ui.painter().rect_filled(place, 0.0, Color32::from_white_alpha(110));
+                }
+            }
+        });
+        if let Some(key) = missing {
+            self.draw(ui, key, Arc::clone(&made.pdf), density);
+        }
+        let words = format!("{} / {count}", in_view + 1);
+        let galley = ui.painter().layout_no_wrap(words, FontId::proportional(13.0), Color32::WHITE);
+        let size = galley.size() + vec2(18.0, 6.0);
+        let badge = Rect::from_min_size(rect.right_bottom() - vec2(18.0, 14.0) - size, size);
+        ui.painter().rect_filled(badge, glyphcraft_kit::size::RADIUS, Color32::from_rgb(0x3b, 0x40, 0x46));
+        ui.painter().galley(badge.min + vec2(9.0, 3.0), galley, Color32::WHITE);
+    }
+
+    /// Starts drawing a page, unless one is being drawn.
+    fn draw(&mut self, ui: &Ui, key: Key, pdf: Arc<Vec<u8>>, density: f64) {
+        let mut drawing = self.drawing.borrow_mut();
+        if drawing.is_some() {
+            return;
+        }
+        let (send, receive) = channel();
+        *drawing = Some((key, receive));
+        let (ctx, asking) = (ui.ctx().clone(), ui.ctx().viewport_id());
+        let work = move || {
+            let _ = send.send(picture(&pdf, key.1, density));
+            ctx.request_repaint_of(asking);
+        };
+        // The browser has no threads.
+        if cfg!(target_arch = "wasm32") {
+            work();
+        } else {
+            // Without a thread the sender is gone with the work, and the page says that it cannot be shown.
+            let _ = std::thread::Builder::new().name("proof page".to_owned()).spawn(work);
+        }
+    }
+
+    /// Takes over the page that was drawn.
+    fn arrive(&mut self, ui: &Ui) {
+        let mut drawing = self.drawing.borrow_mut();
+        let Some((key, receive)) = drawing.as_ref() else { return };
+        let key = *key;
+        let image = match receive.try_recv() {
+            Ok(image) => image,
+            Err(TryRecvError::Empty) => {
+                ui.ctx().request_repaint_after(Duration::from_millis(50));
+                return;
+            }
+            Err(TryRecvError::Disconnected) => Err("The page cannot be shown.".to_owned()),
+        };
+        *drawing = None;
+        let texture = image.map(|image| ui.ctx().load_texture("proof", image, TextureOptions::LINEAR));
+        self.kept.retain(|kept| kept.key != key);
+        while self.kept.len() >= KEPT {
+            let Some(at) = (0..self.kept.len()).min_by_key(|at| self.kept.get(*at).map_or(0, |kept| kept.used)) else { break };
+            self.kept.swap_remove(at);
+        }
+        self.kept.push(Kept { key, texture, used: self.frame });
+        ui.ctx().request_repaint();
+    }
+}
+
+fn picture(pdf: &[u8], page: usize, density: f64) -> Result<ColorImage, String> {
+    let drawn = glyphcraft_io_pdf::render_pdf_page(pdf, page, density, PIXELS).map_err(|e| format!("The page cannot be shown: {e}"))?;
+    let side = [drawn.image.width as usize, drawn.image.height as usize];
+    if side.iter().product::<usize>().checked_mul(4) != Some(drawn.image.pixels.len()) {
+        return Err("The page cannot be shown: its picture is incomplete.".to_owned());
+    }
+    Ok(ColorImage::from_rgba_unmultiplied(side, &drawn.image.pixels))
+}
+
+/// The labels of a sheet of set lines, over its picture: the picture leaves out text in the fonts every PDF viewer has.
+fn labels(ui: &Ui, request: &Value, at: usize, page: Rect) {
+    let Some(wide) = request.pointer("/pageSize/0").and_then(Value::as_f64).filter(|wide| *wide > 0.0) else { return };
+    let Some(all) = request.pointer(&format!("/placed/sheets/{at}/labels")).and_then(Value::as_array) else { return };
+    let scale = f64::from(page.width()) / wide;
+    for one in all {
+        let number = |pointer: &str| one.pointer(pointer).and_then(Value::as_f64);
+        let (Some(words), Some(high), Some(x), Some(y)) =
+            (one.get("text").and_then(Value::as_str), number("/size"), number("/at/0"), number("/at/1"))
+        else {
+            continue;
+        };
+        let high = (high * scale) as f32;
+        // While the window is measured the page has no size, and text of no size ends the app.
+        if !(1.0..=200.0).contains(&high) {
+            continue;
+        }
+        // The place is on the baseline, about a fifth of the size above the bottom of the words.
+        let place = page.min + vec2((x * scale) as f32, (y * scale) as f32 + high * 0.2);
+        let align = if one.get("middle").and_then(Value::as_bool) == Some(true) { egui::Align2::CENTER_BOTTOM } else { egui::Align2::LEFT_BOTTOM };
+        ui.painter().text(place, align, words, egui::FontId::proportional(high), Color32::from_gray(100));
+    }
+}
