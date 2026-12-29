@@ -22,6 +22,7 @@ pub mod backgrounds;
 mod by_master;
 pub mod cid;
 pub mod corner;
+mod corner_fit;
 mod corner_join;
 pub mod curve_type;
 mod designspace_names;

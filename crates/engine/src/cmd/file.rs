@@ -917,7 +917,10 @@ pub(super) fn smart_choice(font: &Font, outlines: bool) -> Result<SmartChoice> {
         }
     }
     if !done.attachments.notes.is_empty() {
-        choice.losses.push(listed(&done.attachments.notes, "brush glyphs drawn from their first closed path alone"));
+        choice.losses.push(listed(
+            &done.attachments.notes,
+            "brush glyphs drawn from their first closed path alone, and nodes with several corners drawn with the first",
+        ));
     }
     if done.attachments.missing > 0 {
         let what = "corners, caps, segments or brushes left out because their glyph does not exist".to_string();
