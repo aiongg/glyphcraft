@@ -9,7 +9,7 @@
 use craft::ui::runtime::focus::{self, FocusTarget};
 use craft_ext::ui::text::text_focused;
 use egui::text::{CCursor, CCursorRange};
-use egui::{Context, Event, Id, Key, Order, PointerButton, RawInput, Response, Ui, ViewportId};
+use egui::{Context, Event, Id, Key, Modifiers, Order, PointerButton, RawInput, Response, Ui, ViewportId};
 
 /// What a field holds.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -103,17 +103,49 @@ pub fn kept(ui: &Ui, field: &Response, holds: Holds) {
     ctx.data_mut(|data| data.insert_temp(key, walk));
 }
 
-/// Tab and Shift+Tab while a field has the cursor: takes the key out of `raw` and notes the field to go to.
+fn page_id(viewport: ViewportId) -> Id {
+    Id::unique(("glyphcraft.page-takes-tab", viewport))
+}
+
+fn tabs_id(viewport: ViewportId) -> Id {
+    Id::unique(("glyphcraft.tabs-for-the-page", viewport))
+}
+
+fn is_tab(event: &Event) -> Option<Modifiers> {
+    match event {
+        Event::Key { key: Key::Tab, pressed: true, modifiers, .. } if !(modifiers.alt || modifiers.ctrl || modifiers.command) => Some(*modifiers),
+        _ => None,
+    }
+}
+
+/// Called in each frame in which the page reads the keys: Tab is then the page's, which goes from node to node with it.
+pub fn page_reads_keys(ctx: &Context) {
+    let pass = ctx.cumulative_frame_nr();
+    ctx.data_mut(|data| data.insert_temp(page_id(ctx.viewport_id()), pass));
+}
+
+/// The Tabs kept for the page since the last call, with the keys held with them.
+pub fn page_tabs(ctx: &Context) -> Vec<Modifiers> {
+    ctx.data_mut(|data| data.remove_temp(tabs_id(ctx.viewport_id()))).unwrap_or_default()
+}
+
+/// Tab and Shift+Tab, before anything else reads them. While the page reads the keys and nothing has them, the key is kept
+/// for the page ([`page_tabs`]). While a field has the cursor it notes the field to go to.
 pub fn tab(ctx: &Context, raw: &mut RawInput) {
+    let tabs: Vec<Modifiers> = raw.events.iter().filter_map(is_tab).collect();
+    if tabs.is_empty() {
+        return;
+    }
+    let read = ctx.data(|data| data.get_temp::<u64>(page_id(raw.viewport_id)));
+    if read.is_some_and(|pass| pass.saturating_add(1) >= ctx.cumulative_frame_nr()) && ctx.memory(|memory| memory.focused()).is_none() {
+        raw.events.retain(|event| !matches!(event, Event::Key { key: Key::Tab, .. }));
+        ctx.data_mut(|data| data.insert_temp(tabs_id(raw.viewport_id), tabs));
+        ctx.request_repaint();
+        return;
+    }
     let key = walk_id(raw.viewport_id);
     let Some(mut walk) = ctx.data(|data| data.get_temp::<Walk>(key)) else { return };
-    let back = raw.events.iter().find_map(|event| match event {
-        Event::Key { key: Key::Tab, pressed: true, modifiers, .. } if !(modifiers.alt || modifiers.ctrl || modifiers.command) => {
-            Some(modifiers.shift)
-        }
-        _ => None,
-    });
-    let Some(back) = back else { return };
+    let Some(back) = tabs.first().map(|modifiers| modifiers.shift) else { return };
     // The fields of the last frame that was drawn whole.
     let order = if walk.now.len() >= walk.last.len() { &walk.now } else { &walk.last };
     let Some(at) = walk.focused.and_then(|focused| order.iter().position(|id| *id == focused)) else { return };
