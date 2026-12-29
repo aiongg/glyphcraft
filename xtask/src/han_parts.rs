@@ -1,12 +1,16 @@
 //! `cargo xtask han-parts <folder>`: the components of Han characters, from Taiwan's CNS11643 open data, into
 //! `crates/glyphdata/data/han-parts.bin`. The folder holds, unpacked from `Properties.zip`, `CNS_component.txt` and
-//! `CNS_component_ref.txt`, the pictures of `CNS_component_word.zip` in `parts/`, and `Unicode/` of `MapingTables.zip`.
+//! `CNS_component_ref.txt`, the pictures of `CNS_component_word.zip` in `parts/`, and `Unicode/` of `MapingTables.zip`;
+//! and `Jigmo.CJK-Strokes.woff2` of the font Jigmo (CC0), for the pictures of the strokes.
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap};
 use std::path::Path;
 
-use glyphcraft_glyphdata::han_parts::{self, Character, Component, Kind};
+use glyphcraft_glyphdata::han_parts::{self, Character, Component, Kind, Picture};
+use skrifa::instance::{LocationRef, Size};
+use skrifa::outline::{DrawSettings, OutlinePen};
+use skrifa::{FontRef, MetadataProvider};
 
 const OUT: &str = "crates/glyphdata/data/han-parts.bin";
 
@@ -138,13 +142,102 @@ pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
             parts: parts.iter().filter_map(|n| places.get(n).copied()).collect(),
         })
         .collect();
-    let data = han_parts::write(&components, used, &characters);
+    let data = han_parts::write(&components, used, &characters, &strokes(folder)?);
     let list = han_parts::read(&data).ok_or("what was written doesn't read back")?;
     println!("{used} components of {} common characters; {} characters, {} KB", list.common(), characters.len(), data.len() / 1024);
     for n in [50, 100, 200, 300, 400, used] {
         println!("  {n} are enough for {}", list.enough_for(|at| at < n));
     }
     std::fs::write(root.join(OUT), data).map_err(|e| format!("{OUT}: {e}"))
+}
+
+/// The pen that takes an outline of a font into the square of a picture, its curves as short lines.
+struct Flat {
+    /// How many units of the font one of the picture is.
+    unit: f32,
+    top: f32,
+    outlines: Picture,
+    outline: Vec<[u8; 2]>,
+    at: (f32, f32),
+}
+
+impl Flat {
+    const PIECES: u8 = 6;
+
+    fn put(&mut self, x: f32, y: f32) {
+        self.at = (x, y);
+        let byte = |v: f32| (v / self.unit).round().clamp(0.0, 255.0) as u8;
+        let point = [byte(x), byte(self.top - y)];
+        if self.outline.last() != Some(&point) {
+            self.outline.push(point);
+        }
+    }
+
+    fn end(&mut self) {
+        let outline = std::mem::take(&mut self.outline);
+        if outline.len() >= 3 {
+            self.outlines.push(outline);
+        }
+    }
+
+    fn curve(&mut self, at: impl Fn(f32, (f32, f32)) -> (f32, f32)) {
+        let from = self.at;
+        for i in 1..=Self::PIECES {
+            let (x, y) = at(f32::from(i) / f32::from(Self::PIECES), from);
+            self.put(x, y);
+        }
+    }
+}
+
+impl OutlinePen for Flat {
+    fn move_to(&mut self, x: f32, y: f32) {
+        self.end();
+        self.put(x, y);
+    }
+
+    fn line_to(&mut self, x: f32, y: f32) {
+        self.put(x, y);
+    }
+
+    fn quad_to(&mut self, cx: f32, cy: f32, x: f32, y: f32) {
+        self.curve(|t, from| {
+            let s = 1.0 - t;
+            (s * s * from.0 + 2.0 * s * t * cx + t * t * x, s * s * from.1 + 2.0 * s * t * cy + t * t * y)
+        });
+    }
+
+    fn curve_to(&mut self, ax: f32, ay: f32, bx: f32, by: f32, x: f32, y: f32) {
+        self.curve(|t, from| {
+            let s = 1.0 - t;
+            let (a, b, c, d) = (s * s * s, 3.0 * s * s * t, 3.0 * s * t * t, t * t * t);
+            (a * from.0 + b * ax + c * bx + d * x, a * from.1 + b * ay + c * by + d * y)
+        });
+    }
+
+    fn close(&mut self) {
+        self.end();
+    }
+}
+
+/// The pictures of the 38 strokes, each in the square of the em, whose baseline is 0.88 from its top.
+fn strokes(folder: &str) -> Result<Vec<Picture>, String> {
+    let name = "Jigmo.CJK-Strokes.woff2";
+    let packed = std::fs::read(Path::new(folder).join(name)).map_err(|e| format!("{name}: {e}"))?;
+    let unwrapped = glyphcraft_container::woff2::decode(&packed).map_err(|e| format!("{name}: {e}"))?;
+    let font = FontRef::new(&unwrapped.sfnt).map_err(|e| format!("{name}: {e}"))?;
+    let em = f32::from(font.metrics(Size::unscaled(), LocationRef::default()).units_per_em);
+    let outlines = font.outline_glyphs();
+    (han_parts::FIRST_STROKE..)
+        .take(han_parts::STROKES)
+        .map(|code| {
+            let missing = || format!("{name} has no U+{code:04X}");
+            let glyph = font.charmap().map(code).and_then(|id| outlines.get(id)).ok_or_else(missing)?;
+            let mut pen = Flat { unit: em / han_parts::PICTURE, top: 0.88 * em, outlines: Vec::new(), outline: Vec::new(), at: (0.0, 0.0) };
+            glyph.draw(DrawSettings::unhinted(Size::unscaled(), LocationRef::default()), &mut pen).map_err(|e| format!("U+{code:04X}: {e}"))?;
+            pen.end();
+            if pen.outlines.is_empty() { Err(missing()) } else { Ok(pen.outlines) }
+        })
+        .collect()
 }
 
 /// The order in which to draw: next is the component that brings the most characters closest to complete, a character

@@ -19,6 +19,7 @@ mod sidebar;
 mod table;
 mod zoom;
 
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use egui::Rect;
@@ -69,6 +70,10 @@ struct Glyphs {
     /// Where a selection with Shift or a drag begins, and the glyph the keys act on.
     anchor: Option<String>,
     cursor: Option<String>,
+    /// The selected cells of glyphs the font lacks. The window keeps only glyphs that are there, so the view holds
+    /// these, for as long as the window's selection stays the one they were chosen with.
+    pale: BTreeSet<String>,
+    pale_with: Picked,
     /// While cells are dragged over: what was selected before.
     dragged: Option<Picked>,
     /// The search whose exact glyph was selected.
@@ -161,6 +166,11 @@ impl Glyphs {
 
     /// Scrolls to a glyph that was selected from outside the view, such as a new one.
     fn follow(&mut self, cx: &Cx<'_>, list: &List) {
+        if cx.stand.picked != self.pale_with {
+            self.pale.clear();
+        } else if let Some(font) = cx.font() {
+            self.pale.retain(|name| font.glyph(name).is_none());
+        }
         let gone = |name: &String| !list.set.missing.contains_key(name) && cx.font().is_some_and(|font| font.glyph(name).is_none());
         if self.cursor.as_ref().is_some_and(gone) {
             // Renamed with others, or removed: the first of the selected ones takes its place.
@@ -251,15 +261,32 @@ impl Glyphs {
         }
     }
 
+    fn is_picked(&self, cx: &Cx<'_>, name: &str) -> bool {
+        cx.stand.picked.contains(name) || self.pale.contains(name)
+    }
+
+    /// Everything selected, the pale cells with it.
+    fn all_picked(&self, cx: &Cx<'_>) -> Picked {
+        let mut all = cx.stand.picked.clone();
+        if !self.pale.is_empty() {
+            all.extend(self.pale.iter().cloned());
+        }
+        all
+    }
+
+    fn select(&mut self, cx: &Cx<'_>, names: Picked) {
+        let lacks = |name: &String| cx.font().is_some_and(|font| font.glyph(name).is_none());
+        self.pale = names.iter().filter(|name| lacks(name)).cloned().collect();
+        let there = if self.pale.is_empty() { names } else { names.iter().filter(|name| !lacks(name)).cloned().collect() };
+        self.pale_with = there.clone();
+        cx.desk(move |_, stand| stand.picked = there);
+    }
+
     /// Selects one glyph alone and makes it the one the keys act on.
     fn pick_one(&mut self, name: &str, cx: &Cx<'_>) {
         self.anchor = Some(name.to_owned());
         self.cursor = Some(name.to_owned());
-        let name = name.to_owned();
-        cx.desk(move |_, stand| {
-            stand.picked.clear();
-            stand.picked.insert(name);
-        });
+        self.select(cx, Picked::from_iter([name.to_owned()]));
     }
 
     /// A click selects one glyph; with ⌘ it adds or takes away, with ⇧ it selects up to it.
@@ -268,18 +295,18 @@ impl Glyphs {
         if keys.shift
             && let Some((from, to)) = self.anchor.as_deref().and_then(|anchor| list.place(anchor)).zip(list.place(name))
         {
-            let names: Vec<String> = list.between(from, to).cloned().collect();
+            let mut names = self.all_picked(cx);
+            names.extend(list.between(from, to).cloned());
             self.cursor = Some(name.to_owned());
-            cx.desk(move |_, stand| stand.picked.extend(names));
+            self.select(cx, names);
         } else if keys.command {
             self.anchor = Some(name.to_owned());
             self.cursor = Some(name.to_owned());
-            let name = name.to_owned();
-            cx.desk(move |_, stand| {
-                if !stand.picked.remove(&name) {
-                    stand.picked.insert(name);
-                }
-            });
+            let mut names = self.all_picked(cx);
+            if !names.remove(name) {
+                names.insert(name.to_owned());
+            }
+            self.select(cx, names);
         } else {
             self.pick_one(name, cx);
         }
@@ -287,7 +314,7 @@ impl Glyphs {
 
     /// Opens the glyph, or all that are selected when it is one of them. One letter stands large, several in one line.
     fn open(&mut self, name: &str, cx: &Cx<'_>, list: &List) {
-        let picked = &cx.stand.picked;
+        let picked = self.all_picked(cx);
         let names = if picked.len() > 1 && picked.contains(name) {
             list.names.iter().filter(|name| picked.contains(*name)).cloned().collect()
         } else {

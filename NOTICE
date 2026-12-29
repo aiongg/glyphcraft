@@ -73,6 +73,9 @@ The licence text of each bundled third-party file sits next to it, and the file 
   (Ministry of Digital Affairs, 2026, CNS11643 Chinese Standard Interchange Code. This open data is released to the
   public under the Open Government Data License, version 1.0, and may be used by those who keep its terms.)
 
+  The same file holds outlines of the 38 strokes of Han characters, U+31C0 to U+31E5, cut from the font Jigmo, which
+  is made from GlyphWiki data and released under CC0 1.0.
+
   A release embeds the interface face Source Sans 3 (Regular, Semibold), Copyright 2010-2022 Adobe (http://www.adobe.com/),
   with Reserved Font Name 'Source', from https://github.com/storytold/craft-fonts at the commit in craft-fonts.rev.
   SIL Open Font License 1.1 (crates/shell/licenses/OFL-Source-Sans-3.txt).

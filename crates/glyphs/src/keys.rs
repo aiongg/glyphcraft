@@ -15,7 +15,8 @@ const WORD: usize = 100;
 
 impl Glyphs {
     pub(crate) fn keys(&mut self, ui: &Ui, cx: &Cx<'_>, list: &List) {
-        if escape(ui) && !cx.stand.picked.is_empty() {
+        if escape(ui) && !(cx.stand.picked.is_empty() && self.pale.is_empty()) {
+            self.pale.clear();
             cx.desk(|_, stand| stand.picked.clear());
         }
         if !keys_free(ui) || self.renaming.is_some() {
@@ -36,8 +37,9 @@ impl Glyphs {
 
     /// The place the keys start from: the glyph clicked or moved to last, else the first selected one.
     fn place(&self, cx: &Cx<'_>, list: &List) -> Option<usize> {
-        let cursor = self.cursor.as_deref().filter(|name| cx.stand.picked.contains(*name));
-        cursor.and_then(|name| list.place(name)).or_else(|| cx.stand.picked.iter().filter_map(|name| list.place(name)).min())
+        let cursor = self.cursor.as_deref().filter(|name| self.is_picked(cx, name));
+        let first = || cx.stand.picked.iter().chain(&self.pale).filter_map(|name| list.place(name)).min();
+        cursor.and_then(|name| list.place(name)).or_else(first)
     }
 
     fn key(&mut self, key: Key, modifiers: Modifiers, cx: &Cx<'_>, list: &List) {
@@ -74,7 +76,7 @@ impl Glyphs {
             Some((from, to)) => {
                 let names = list.between(from, to).cloned().collect();
                 self.cursor = Some(name.clone());
-                cx.desk(move |_, stand| stand.picked = names);
+                self.select(cx, names);
             }
             None => self.pick_one(name, cx),
         }
