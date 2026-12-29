@@ -299,7 +299,11 @@ pub fn moved(ui: &Ui, id: Id, drag: Option<Drag>) -> (Option<f64>, Option<f64>) 
     held.now = if escaped { start } else { held.number(held.last) };
     held.moved |= held.now != start;
     let over = escaped || !down;
-    GOING.set(Some(Step { back: held.now == start, over }));
+    // A press on the icon that never moved is a click, and what it asks for is no part of a drag.
+    let click = over && !held.moved && held.press.is_none() && !escaped;
+    if !click {
+        GOING.set(Some(Step { back: held.now == start, over }));
+    }
     SEEN.set(Some((ui.ctx().viewport_id(), ui.ctx().cumulative_frame_nr())));
     let shown = held.moved.then_some(held.now);
     if over && !held.moved {
@@ -316,15 +320,15 @@ pub fn moved(ui: &Ui, id: Id, drag: Option<Drag>) -> (Option<f64>, Option<f64>) 
 
 /// The place `rect` where the number of the field `id` is held, over its icon or sign. A click there puts the cursor into the
 /// field, `text`. Without a `drag` it is no such place.
-pub fn grip(ui: &Ui, rect: Rect, id: Id, tip: &str, drag: Option<Drag>, text: Option<Id>) {
+pub fn grip(ui: &Ui, rect: Rect, id: Id, tip: &str, drag: Option<Drag>, text: Option<Id>) -> bool {
     let held = ui.data(|data| data.get_temp::<Held>(id));
     let going = held.is_some_and(|held| held.over.is_none());
     if drag.is_none() && !going {
         ui.interact(rect, id.with("hint"), Sense::hover()).on_hover_text(tip);
-        return;
+        return false;
     }
     if held.is_some_and(|held| held.over.is_none() && held.press.is_some()) {
-        return;
+        return false;
     }
     let response = ui.interact(rect, id.with("grip"), Sense::click_and_drag());
     let (pressed, down, at, modifiers) =
@@ -335,10 +339,8 @@ pub fn grip(ui: &Ui, rect: Rect, id: Id, tip: &str, drag: Option<Drag>, text: Op
         ESCAPED.set(false);
         ui.data_mut(|data| data.insert_temp(id, held));
     }
-    if response.clicked()
-        && held.is_none()
-        && let Some(text) = text
-    {
+    let clicked = response.clicked() && held.is_none();
+    if clicked && let Some(text) = text {
         let _ = focus::request(ui.ctx(), FocusTarget::Id(text));
     }
     if going || response.is_pointer_button_down_on() {
@@ -347,6 +349,7 @@ pub fn grip(ui: &Ui, rect: Rect, id: Id, tip: &str, drag: Option<Drag>, text: Op
         hand(ui, CursorPriority::Part);
         response.on_hover_text(tip);
     }
+    clicked
 }
 
 /// The sign or the icon that stands left of a field, on its middle line, and the gap after it. With neither, the room of

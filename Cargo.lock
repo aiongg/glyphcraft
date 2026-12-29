@@ -4280,6 +4280,7 @@ dependencies = [
  "craft",
  "egui",
  "glyphcraft-components",
+ "glyphcraft-engine-core",
  "glyphcraft-features",
  "glyphcraft-glyphquery",
  "glyphcraft-kit",
