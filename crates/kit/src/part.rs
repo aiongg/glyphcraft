@@ -185,6 +185,9 @@ pub struct Registry {
     pub rows: Vec<RowDef>,
     /// The rows with a check mark that are on in a new window.
     pub on_at_start: Vec<&'static str>,
+    /// Run after every frame that is drawn, for what the window does by itself after a change, such as taking it to other
+    /// glyphs. It gives what the window says, if anything.
+    pub follow: Option<Follow>,
     /// Run once when the app starts, after the settings are read. A menu row's state can't ask for them.
     pub begin: Vec<fn(&Session)>,
     /// Looks for something in the background when the app starts, after the settings are read. What it sends is the number
@@ -208,6 +211,9 @@ pub trait FontsInFile {
     /// The places of the ticked ones among the fonts, in their order.
     fn taken(&self) -> Vec<usize>;
 }
+
+/// [`Registry::follow`].
+pub type Follow = fn(&mut Session, &glyphcraft_state::Desk, &mut glyphcraft_state::Stand) -> Option<String>;
 
 /// [`Registry::look_out`].
 pub type LookOut = fn(&mut Session, Box<dyn Fn() + Send>) -> Option<std::sync::mpsc::Receiver<&'static str>>;

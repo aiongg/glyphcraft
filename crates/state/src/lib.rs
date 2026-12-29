@@ -390,6 +390,8 @@ pub struct Stand {
     pub preview_out: bool,
     /// What the panel Dimensions and the canvas tell each other.
     pub dimensions: Dimensions,
+    /// What the panel Used In, the canvas and the link between them share.
+    pub used_in: UsedIn,
     /// The panels that were drawn in the last frame, by their numbers.
     pub panels: Vec<&'static str>,
 }
@@ -401,6 +403,35 @@ pub struct Dimensions {
     pub script: String,
     /// The cut that the next line of Measure moves: the glyph and the cut.
     pub moving: Option<(String, u32)>,
+}
+
+/// What the panel Used In (20.1.12) holds beside what it shows.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct UsedIn {
+    /// While it is there, what is done to one component is done to the same one in other glyphs.
+    pub link: Option<Link>,
+    /// What `out` is about: the letter, the component's glyph and the master.
+    pub about: Option<(String, String, String)>,
+    /// The glyphs the link leaves out.
+    pub out: BTreeSet<String>,
+    /// The link changes every master.
+    pub all_masters: bool,
+    /// A change is shown in the font and not made yet, as while something is dragged.
+    pub held: bool,
+}
+
+/// The link from the component of one letter to the same one in other glyphs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Link {
+    pub letter: String,
+    /// The glyph the component shows.
+    pub base: String,
+    pub master: String,
+    pub component: ShapeId,
+    /// The other glyphs with the component in the same place, each with its place among their shapes.
+    pub members: Vec<(String, usize)>,
+    /// Steps of Undo after this number have not been taken to the others; 0 until the link is first looked after.
+    pub seen: u64,
 }
 
 /// Kerning pairs of a font, each side as the commands spell it: a glyph's name or `@group`.

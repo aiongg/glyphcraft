@@ -21,6 +21,7 @@ pub fn registry() -> Registry {
     glyphcraft_glyphs::offer_menu();
     let mut registry = Registry {
         on_at_start: ON_AT_START.to_vec(),
+        follow: Some(glyphcraft_panels::follow),
         letter_bar: Some(glyphcraft_bars::letter),
         canvas: Some(glyphcraft_canvas::part),
         glyphs: Some(glyphcraft_glyphs::part),

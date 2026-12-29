@@ -237,7 +237,8 @@ fn every_letter_has_the_places_it_should() {
     // On both corners it is too large for the light stem, on one it fits.
     assert_eq!(told(&mut s, "I", "_corner.large", "baseline", json!({})).0, "short");
     assert_eq!(told(&mut s, "I", "_corner.large", "baseline", json!({"side": "left"})).0, "included");
-    assert_eq!(told(&mut s, "I", "_corner.gone", "baseline", json!({})).0, "noShape");
+    // Drawn in the light master alone: the bold one takes that drawing.
+    assert_eq!(told(&mut s, "I", "_corner.gone", "baseline", json!({})).0, "included");
     // A cap takes a whole end with nothing in between.
     assert_eq!(told(&mut s, "I", "_cap.flat", "baseline", json!({})), ("included".into(), vec![(0, "both".into(), false, "free".into())]));
     assert_eq!(told(&mut s, "I", "_cap.flat", "capHeight", json!({})), ("included".into(), vec![(2, "both".into(), false, "free".into())]));
@@ -475,7 +476,7 @@ fn large_components_that_touch_nothing_are_too_complex() {
     assert_eq!(told, ["tooComplex", "tooComplex", "included"]);
     // A filter that measures the stems with the components leaves the glyph as it is, also where a single one is too large to be
     // drawn, and goes on with the next one.
-    let r = run(&mut s, "filter.changeWeight", json!({"glyphs": ["A", "C", "I"], "amount": 10}));
+    let r = run(&mut s, "filter.changeWeight", json!({"glyphs": ["A", "C", "I"], "amount": 10, "components": false}));
     assert_eq!(r["glyphs"], json!(["I"]), "{r}");
     for (skipped, glyph) in r["skipped"].as_array().unwrap().iter().zip(["A", "C"]) {
         assert_eq!(skipped["glyph"], glyph, "{r}");

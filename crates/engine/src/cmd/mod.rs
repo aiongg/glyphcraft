@@ -253,7 +253,7 @@ use glyphcraft_engine_fonttools::cmd::variations_file;
 use glyphcraft_engine_glyphs::cmd::component_describe;
 use glyphcraft_engine_glyphs::cmd::component_instance;
 use glyphcraft_engine_glyphs::cmd::glyph_data_file;
-use glyphcraft_engine_glyphs::cmd::same_change;
+pub use glyphcraft_engine_glyphs::cmd::same_change;
 use glyphcraft_engine_masters::cmd::variation_sequences;
 pub use glyphcraft_engine_masters::cmd::variation_tools;
 use glyphcraft_engine_spacing::cmd::autokern;

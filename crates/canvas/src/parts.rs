@@ -98,7 +98,8 @@ pub(crate) fn names(ui: &Ui, open: &Open<'_>, selection: &Selection, row: Option
     // The front one first: only it is pointed at.
     for (at, own) in components(open).rev().take(MOST) {
         let chosen = selection.shapes.contains(&at);
-        if !chosen && under.is_none() && row != Some(at) {
+        let linked = linked_to(open, own).filter(|_| chosen);
+        if !chosen && under.is_none() && row != Some(at) && linked.is_none() {
             continue;
         }
         let Some(path) = drawn(open, at, own).filter(|path| !path.elements().is_empty()) else { continue };
@@ -106,7 +107,7 @@ pub(crate) fn names(ui: &Ui, open: &Open<'_>, selection: &Selection, row: Option
         if pointed {
             under = None;
         }
-        if !chosen && !pointed && row != Some(at) {
+        if !chosen && !pointed && row != Some(at) && linked.is_none() {
             continue;
         }
         let bounds = kurbo::Shape::bounding_box(&path);
@@ -117,8 +118,11 @@ pub(crate) fn names(ui: &Ui, open: &Open<'_>, selection: &Selection, row: Option
         }
         let color = if chosen { look.hand } else { look.text };
         let galley = painter.layout_no_wrap(own.glyph.chars().take(60).collect(), FontId::proportional(size::SMALL), color);
+        // With the link on: its sign, and in how many other glyphs a change is made too.
+        let more = linked.map(|count| painter.layout_no_wrap(format!("in {count} more"), FontId::proportional(size::SMALL), color));
+        let sign = more.as_ref().map_or(0.0, |more| more.size().x + size::ICON + gap::S);
         // Above the handles of the box around it, and in sight while the shape is.
-        let place = Align2::RIGHT_BOTTOM.anchor_size(corner - vec2(0.0, 12.0), galley.size());
+        let place = Align2::RIGHT_BOTTOM.anchor_size(corner - vec2(0.0, 12.0), galley.size() + vec2(sign, 0.0));
         let low = room.top() + gap::S;
         let place = if place.top() < low { place.translate(vec2(0.0, low - place.top())) } else { place };
         if taken.iter().any(|other| other.intersects(place)) {
@@ -126,8 +130,27 @@ pub(crate) fn names(ui: &Ui, open: &Open<'_>, selection: &Selection, row: Option
         }
         taken.push(place);
         painter.rect_filled(place.expand2(vec2(3.0, 1.0)), 3.0, look.paper.gamma_multiply(0.85));
+        let after = place.min + vec2(galley.size().x + gap::XS, 0.0);
         painter.galley(place.min, galley, color);
+        if let Some(more) = more {
+            let middle = after + vec2(size::ICON / 2.0, place.height() / 2.0);
+            glyphcraft_kit::icons::paint(painter, middle, "link", size::ICON, color);
+            painter.galley(after + vec2(size::ICON + gap::XS, 0.0), more, color);
+        }
     }
+}
+
+/// How many other glyphs the link of the panel Used In changes along with this component, while it is on for it.
+fn linked_to(open: &Open<'_>, own: &Component) -> Option<usize> {
+    let used = &open.page.cx.stand.used_in;
+    let link = used.link.as_ref().filter(|link| link.letter == open.glyph.name && link.component == own.id)?;
+    let locked = |name: &str, at: usize| {
+        open.doc.font.glyph(name).is_none_or(|glyph| {
+            let part = glyph.layer(&link.master).and_then(|layer| layer.shapes.get(at));
+            glyph.info.locked || matches!(part, Some(Part::Component(own)) if own.info.locked)
+        })
+    };
+    Some(link.members.iter().filter(|(name, at)| !used.out.contains(name) && !locked(name, *at)).count())
 }
 
 pub(crate) fn outlines(painter: &Painter, open: &Open<'_>, selection: &Selection, colored: bool, tinted: bool) {

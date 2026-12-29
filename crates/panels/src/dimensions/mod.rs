@@ -371,7 +371,7 @@ fn heading(ui: &mut Ui, name: &str) {
 }
 
 /// Opens a glyph: where the tab in front has it, else in a tab of its own. No line of text changes.
-fn open(cx: &Cx<'_>, glyph: String) {
+pub(crate) fn open(cx: &Cx<'_>, glyph: String) {
     let here = cx.tab().and_then(|tab| {
         let places = tab.lines().iter().enumerate().flat_map(|(line, words)| (0..words.letters.len()).map(move |letter| Place { line, letter }));
         { places }.find(|place| tab.letter(*place) == Some(glyph.as_str()))

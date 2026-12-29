@@ -318,19 +318,19 @@ details = [
 [[group.f]]
 id = "5.2.10"
 name = "Same change in other glyphs"
-what = "Correct a component once, and take the change to the others."
-how = ["Correct the component in one glyph", "Right-click it › *Same Change in Other Glyphs…* › *Change*"]
-when = "later"
+what = "Correct a component in one glyph and have it corrected in all that use it."
+how = ["Select the component", "Panel *Used In* › the link", "Change the component with any tool"]
+when = "v1"
 ref = "ours"
 fix = "In Glyphs, you repeat the change in each glyph."
 details = [
   "For any component: an accent that sits too high, a serif, or 亻 at the left.",
-  "The change is what you did since you opened the glyph: position, width, height, slant, axis values.",
-  "The window shows all glyphs that have the component in the same place, as they will look.",
-  "Glyphs marked *Reviewed* are not checked. Tick them if you want them too.",
-  "Changed glyphs are marked *To Review*.",
-  "The master you see, with ⌥ all masters. One Undo takes back everything.",
-  "The command `component.sameChange` does it today; no menu or panel offers it yet.",
+  "While the link is on, what you do to the component is done to all: dragging, its box, arrow keys, number fields, axis sliders.",
+  "Each glyph changes from its own numbers: a move by the same distance, a size by the same factor. Widths that differ on purpose stay different.",
+  "One drag is one Undo for all glyphs. Changed glyphs are marked *To Review*.",
+  "Only glyphs that have the component in the same place. A glyph is left out with its own link; locked ones always, those marked *Reviewed* until you put them in.",
+  "The master you see, or all masters.",
+  "The link goes off when you select another component, open another letter or change to another master.",
 ]
 
 [[group]]

@@ -4302,6 +4302,7 @@ dependencies = [
  "glyphcraft-components",
  "glyphcraft-engine-core",
  "glyphcraft-features",
+ "glyphcraft-geom",
  "glyphcraft-glyphquery",
  "glyphcraft-kit",
  "glyphcraft-spacing",
