@@ -91,7 +91,7 @@ impl Part for AddInstances {
             ui.push_id(axis.id, |ui| {
                 let name = crate::axes::shown_name(&axis.tag, &axis.name);
                 row(ui, name, |ui| {
-                    if let Some(count) = Num::new(name, self.count(font, at) as f64).live(ui, size::FIELD) {
+                    if let Some(count) = Num::new(name, self.count(font, at) as f64).show(ui, size::FIELD) {
                         self.counts.insert(axis.tag.clone(), count.round().clamp(1.0, MOST as f64) as usize);
                         ui.ctx().request_repaint();
                     }
