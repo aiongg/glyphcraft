@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use egui::{Align, Align2, FontId, Layout, Rect, RichText, ScrollArea, Ui, UiBuilder, pos2, vec2};
 use glyphcraft_kit::controls::{Face, button, icon_button, icon_toggle, list_row, search, words_as_in, words_in};
-use glyphcraft_kit::engine::cmd::text_preview_fonts::LastExport;
+use glyphcraft_kit::engine::LastExport;
 use glyphcraft_kit::menu::{menu_line, menu_row, menu_words};
 use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, Value, gap, json, size};
 

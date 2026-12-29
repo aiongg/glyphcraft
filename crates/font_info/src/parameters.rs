@@ -93,9 +93,9 @@ impl Parameters {
         // The default master is chosen on the page of a variable font, while the font has one.
         let varies = cx.font().is_some_and(|font| font.instances.iter().any(|one| !is_static(one)));
         let elsewhere = |entry: &Row<'_>| varies && entry.key() == axes::ORIGIN;
-        let wide = name_width(ui, entries.iter().map(Row::label));
+        let wide = name_width(ui, entries.iter().copied().map(Row::label));
         for &entry in entries.iter().filter(|entry| !elsewhere(entry)) {
-            let added = self.added.as_ref().is_some_and(|(key, before)| entry.key() == key && entry.occurrence() == *before);
+            let added = self.added.as_ref().is_some_and(|(key, before)| entry.key() == key && entry.occurrence() == *before as u64);
             let top = ui.cursor().top();
             match group_of(entry.key()).filter(|_| entry.occurrence() == 0) {
                 Some(&(name, members)) => {
