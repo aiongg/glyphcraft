@@ -125,6 +125,11 @@ fn next_name(glyph: &Glyph, master: Option<&str>) -> String {
     last.map_or_else(|| "Background".to_owned(), |last| format!("Background {}", last.saturating_add(1)))
 }
 
+/// Whether `layer` is a background of `master` that was given the first name.
+fn named_first(layer: &Layer, master: &str) -> bool {
+    layer.master == master && layer.is_background_layer() && !layer.is_for_all_masters() && layer.info.name.as_deref() == Some("Background")
+}
+
 /// Puts `layer` after the others of its master.
 pub(super) fn append(glyph: &mut Glyph, layer: Layer) {
     let at = glyph.layers.iter().rposition(|l| l.master == layer.master).map_or(glyph.layers.len(), |i| i.saturating_add(1));
@@ -203,6 +208,8 @@ fn place(s: &mut Session, v: &Value) -> Result<Value> {
     let name = match source.info.name.as_deref().filter(|_| !own).or_else(|| source.own_text(BACKGROUND_NAME).filter(|_| own)) {
         Some(name) if copies => copy_name(held, behind, name),
         Some(name) => name.to_owned(),
+        // The unnamed one a master holds keeps its name when it changes its place behind that master.
+        None if own && !copies && behind == Some(from.as_str()) && !held.layers.iter().any(|l| named_first(l, &from)) => "Background".to_owned(),
         None => next_name(held, behind),
     };
     let id = if own || copies {
