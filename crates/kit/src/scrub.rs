@@ -1,6 +1,9 @@
 //! A drag on the icon or the sign of a number field changes its number. The number depends on where the pointer is against
 //! where it was pressed, so the same place always gives the same number; the pointer is never held in place.
 //!
+//! The two arrows inside the field at its left edge ([`arrows`]) change it by one step, again and again while held down.
+//! To the shell a held arrow is a drag: all of it is one step of Undo, and Esc gives it back.
+//!
 //! The field calls [`moved`] before it is drawn, for the number to show, and [`grip`] after it, over its icon. While the drag
 //! goes on the field gives each new number as if it had been typed. The shell reads [`take`] after the window is drawn: it
 //! shows the commands of a drag as previews and makes them one step of Undo at its end.
@@ -11,9 +14,20 @@ use craft::behavior::{Cursor, CursorIcon, CursorPriority};
 use craft::ui::runtime::cursor;
 use craft::ui::runtime::focus::{self, FocusTarget};
 use craft::ui::runtime::keys::escape_places;
-use egui::{Color32, Context, Id, LayerId, Modifiers, Order, Pos2, Rect, Sense, Shape, Stroke, Ui, ViewportId, pos2, vec2};
+use egui::{Align2, Color32, Context, FontId, Id, LayerId, Modifiers, Order, Pos2, Rect, Sense, Shape, Stroke, Ui, ViewportId, pos2, vec2};
 
 use crate::controls::fresh;
+use crate::{Look, gap, icons, size};
+
+/// What a number field writes before its number, to leave the arrows their room, and what a field of words does: craft
+/// puts a wider gap behind the former.
+pub const ROOM: &str = "\u{2007}";
+pub const ROOM_WORDS: &str = "\u{2007}\u{2007}";
+/// How far the arrows reach into a field from its left edge.
+pub const ARROWS: f32 = 16.0;
+/// How long an arrow is held before it repeats, and how often it does then, in seconds.
+const DELAY: f64 = 0.4;
+const EVERY: f64 = 0.06;
 
 /// How far the pointer goes for one step.
 const STEP: f64 = 2.0;
@@ -34,6 +48,25 @@ pub struct Drag {
     pub fraction: bool,
     /// A step is a share of the number, as for a zoom, and a drag upwards counts as one to the right.
     pub grows: bool,
+}
+
+/// How a press of an arrow counts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Count {
+    /// To the next multiple of the step, as the arrow keys of a number field do.
+    Multiples,
+    /// The number and one step, as the arrow keys of a field with links do.
+    Adds,
+}
+
+#[derive(Clone, Copy)]
+struct Press {
+    /// 1 for the arrow up, -1 for the one down.
+    way: f64,
+    count: Count,
+    /// The steps taken since `base`, and when the next one comes.
+    times: f64,
+    next: f64,
 }
 
 /// How far a drag is that went on in the frame just drawn.
@@ -58,6 +91,10 @@ struct Held {
     moved: bool,
     /// When the drag ended.
     over: Option<f64>,
+    /// An arrow is held, not the icon.
+    press: Option<Press>,
+    /// It began at the number of the press before, which the field doesn't show yet.
+    carried: bool,
 }
 
 thread_local! {
@@ -149,6 +186,9 @@ impl Drag {
 
 impl Held {
     fn number(&self, at: Pos2) -> f64 {
+        if let Some(press) = self.press {
+            return self.stepped(press);
+        }
         let (right, up) = (f64::from(at.x - self.from.x), f64::from(self.from.y - at.y));
         let new = if self.drag.grows {
             let along = right + up;
@@ -172,7 +212,35 @@ impl Held {
         if self.drag.grows && new == start.round() {
             return start;
         }
-        // A number outside the limits stays until it is dragged inwards.
+        self.within(new)
+    }
+
+    fn stepped(&self, press: Press) -> f64 {
+        if press.times == 0.0 {
+            return self.base;
+        }
+        let by = press.way * press.times;
+        let new = match press.count {
+            Count::Adds => self.base + by * self.size,
+            Count::Multiples => {
+                let at = self.base / self.size;
+                let near = at.round();
+                let multiple = if (at - near).abs() < 1e-6 {
+                    near + by
+                } else if by > 0.0 {
+                    at.ceil() + by - 1.0
+                } else {
+                    at.floor() + by + 1.0
+                };
+                multiple * self.size
+            }
+        };
+        self.within((new * 10_000.0).round() / 10_000.0)
+    }
+
+    /// A number outside the limits stays until it is changed inwards.
+    fn within(&self, new: f64) -> f64 {
+        let start = self.drag.value;
         let new = new.clamp(self.drag.least.min(start), self.drag.most.max(start));
         if new.is_finite() { new + 0.0 } else { self.now }
     }
@@ -201,7 +269,7 @@ pub fn moved(ui: &Ui, id: Id, drag: Option<Drag>) -> (Option<f64>, Option<f64>) 
         return (held.moved.then_some(held.now), None);
     }
     // What was typed before the press is entered by it, a frame later.
-    if let Some(drag) = drag.filter(|_| !held.moved) {
+    if let Some(drag) = drag.filter(|_| !held.moved && !held.carried) {
         (held.drag, held.base, held.now) = (drag, drag.value, drag.value);
     }
     let (before, start) = (held.now, held.drag.value);
@@ -209,6 +277,20 @@ pub fn moved(ui: &Ui, id: Id, drag: Option<Drag>) -> (Option<f64>, Option<f64>) 
     if size != held.size {
         // Another step from here on: what was dragged so far stays.
         (held.size, held.base, held.from) = (size, held.now, held.last);
+        if let Some(press) = &mut held.press {
+            press.times = 0.0;
+        }
+    }
+    if let Some(press) = &mut held.press {
+        if down && time >= press.next {
+            press.next = time + if press.times == 0.0 { DELAY } else { EVERY };
+            press.times += 1.0;
+        } else if !down && press.times == 0.0 && !held.moved {
+            press.times = 1.0;
+        }
+        if down {
+            ui.ctx().request_repaint();
+        }
     }
     held.last = at.unwrap_or(held.last);
     let escaped = ESCAPED.take() || !escape_places(ui.ctx()).is_empty();
@@ -236,6 +318,10 @@ pub fn grip(ui: &Ui, rect: Rect, id: Id, tip: &str, drag: Option<Drag>, text: Op
     let held = ui.data(|data| data.get_temp::<Held>(id));
     let going = held.is_some_and(|held| held.over.is_none());
     if drag.is_none() && !going {
+        ui.interact(rect, id.with("hint"), Sense::hover()).on_hover_text(tip);
+        return;
+    }
+    if held.is_some_and(|held| held.over.is_none() && held.press.is_some()) {
         return;
     }
     let response = ui.interact(rect, id.with("grip"), Sense::click_and_drag());
@@ -243,7 +329,7 @@ pub fn grip(ui: &Ui, rect: Rect, id: Id, tip: &str, drag: Option<Drag>, text: Op
         ui.input(|input| (input.pointer.primary_pressed(), input.pointer.any_down(), input.pointer.interact_pos(), input.modifiers));
     if let (Some(drag), Some(at), true) = (drag, at, pressed && !going && response.is_pointer_button_down_on() && fresh(ui)) {
         let size = drag.size(modifiers);
-        let held = Held { drag, base: drag.value, from: at, last: at, size, now: drag.value, moved: false, over: None };
+        let held = Held { drag, base: drag.value, from: at, last: at, size, now: drag.value, moved: false, over: None, press: None, carried: false };
         ESCAPED.set(false);
         ui.data_mut(|data| data.insert_temp(id, held));
     }
@@ -258,6 +344,85 @@ pub fn grip(ui: &Ui, rect: Rect, id: Id, tip: &str, drag: Option<Drag>, text: Op
     } else if response.hovered() && !down {
         hand(ui, CursorPriority::Part);
         response.on_hover_text(tip);
+    }
+}
+
+/// The sign or the icon that stands left of a field, on its middle line, and the gap after it. With neither, the room of
+/// an icon stays empty, so that the field begins where the one above it does. Gives the place it takes.
+pub fn mark(ui: &mut Ui, icon: Option<&str>, words: Option<&str>, enabled: bool) -> Rect {
+    let look = Look::of(ui);
+    let font = FontId::proportional(size::WORDS);
+    let wide = words.map_or(size::ICON, |words| {
+        let text = ui.fonts_mut(|fonts| fonts.layout_no_wrap(words.to_owned(), font.clone(), look.quiet));
+        text.size().x.max(size::ICON)
+    });
+    let (rect, _) = ui.allocate_exact_size(vec2(wide + gap::XS, size::CONTROL), Sense::hover());
+    let middle = pos2(rect.left() + wide / 2.0, rect.center().y);
+    if let Some(icon) = icon {
+        icons::paint(ui.painter(), middle, icon, size::ICON, if enabled { look.icon } else { look.pale });
+    } else if let Some(words) = words {
+        ui.painter().text(middle, Align2::CENTER_CENTER, words, font, if enabled { look.quiet } else { look.pale });
+    }
+    rect
+}
+
+/// The two arrows inside the field that fills `frame`, at its left edge. `drag` is what the field holds; `None` when its
+/// number can't be stepped, and both are pale then. A `relative` field shows 0 again after each change. `text` is the text
+/// inside the field. The number of a press comes from [`moved`] of the same `id`.
+pub fn arrows(ui: &Ui, frame: Rect, id: Id, drag: Option<Drag>, count: Count, relative: bool, text: Option<Id>) {
+    let look = Look::of(ui);
+    let held = ui.data(|data| data.get_temp::<Held>(id));
+    let going = held.filter(|held| held.over.is_none() && held.press.is_some());
+    let now = held.map(|held| held.now).or(drag.map(|drag| drag.value));
+    let across = frame.left()..=frame.left() + ARROWS;
+    let middle = frame.center().y;
+    for (way, high) in [(1.0, frame.top()..=middle), (-1.0, middle..=frame.bottom())] {
+        let half = Rect::from_x_y_ranges(across.clone(), high);
+        let can = drag.zip(now).is_some_and(|(drag, now)| if way > 0.0 { now < drag.most } else { now > drag.least });
+        let mut color = if can { look.quiet } else { look.pale };
+        if let Some(drag) = drag {
+            let response = ui.interact(half, id.with(("arrow", way > 0.0)), Sense::CLICK | Sense::DRAG);
+            let held_down = going.and_then(|held| held.press).is_some_and(|press| press.way == way);
+            if response.hovered() || response.is_pointer_button_down_on() {
+                cursor::request(ui.ctx(), Cursor::System(CursorIcon::Default), CursorPriority::Part);
+            }
+            if can && (response.hovered() || held_down) {
+                color = look.text;
+            }
+            let (pressed, at, modifiers, time) =
+                ui.input(|input| (input.pointer.primary_pressed(), input.pointer.interact_pos(), input.modifiers, input.time));
+            // A press and its release can come in one frame.
+            let begins = pressed && (response.is_pointer_button_down_on() || response.clicked());
+            if let (true, Some(at), true, true) = (begins && fresh(ui), at, can, going.is_none()) {
+                // The number of a press that just ended is newer than what the field shows.
+                let before = held.filter(|held| held.over.is_some() && held.press.is_some() && !relative);
+                let base = before.map_or(drag.value, |held| held.now);
+                // What was typed into the field is entered by this press, and is there a moment later.
+                let typed = text.is_some_and(|text| ui.memory(|memory| memory.focused()) == Some(text));
+                let drag = Drag { value: base, grows: false, ..drag };
+                let press = Press { way, count, times: 0.0, next: if typed { time + 0.1 } else { time } };
+                let held = Held {
+                    drag,
+                    base,
+                    from: at,
+                    last: at,
+                    size: drag.size(modifiers),
+                    now: base,
+                    moved: false,
+                    over: None,
+                    press: Some(press),
+                    carried: before.is_some(),
+                };
+                ESCAPED.set(false);
+                SEEN.set(Some((ui.ctx().viewport_id(), ui.ctx().cumulative_frame_nr())));
+                ui.data_mut(|data| data.insert_temp(id, held));
+                ui.ctx().request_repaint();
+            }
+        }
+        // A chevron near the middle of the field, its point away from it.
+        let at = pos2(frame.left() + 9.0, middle - way as f32 * 4.5);
+        let points = [vec2(-3.0, 1.5 * way as f32), vec2(0.0, -1.5 * way as f32), vec2(3.0, 1.5 * way as f32)];
+        ui.painter().add(Shape::line(points.map(|point| at + point).to_vec(), Stroke::new(1.1, color)));
     }
 }
 
@@ -347,6 +512,8 @@ mod tests {
             now: drag.value,
             moved: false,
             over: None,
+            press: None,
+            carried: false,
         };
         let to = |held: Held, x: f32| held.number(pos2(x, 0.0));
         assert_eq!([0.0, 1.9, 2.0, 5.0, -40.0, 300.0].map(|x| to(held(drag, 1.0), x)), [123.46, 123.46, 124.0, 125.0, 103.0, 200.0]);

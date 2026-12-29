@@ -85,12 +85,10 @@ ref = "Glyphs"
 details = [
   "Paths come in as SVG or PDF. Curves stay curves.",
   "They are added to the drawing, selected, and rounded to whole units.",
+  "One point is one unit: nothing is scaled. *(ours)*",
   "Pasted far outside the letter: a message with a button moves them into it.",
   "Text, pictures and effects don’t come along. A message says so. *(ours)*",
   "Into a drawing app: ⌘C, then paste there.",
-]
-open = [
-  ["How large is a pasted shape?", "One point is one unit, and nothing is scaled. Glyphs scaled our test SVG to the letter height."],
 ]
 
 [[group.f]]

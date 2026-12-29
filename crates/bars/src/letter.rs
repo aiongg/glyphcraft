@@ -181,7 +181,7 @@ impl Shown {
     fn group(&self, ui: &mut Ui, cx: &Cx<'_>, name: &str, side: &str, command: &'static str) {
         let group = self.glyph_box.get("groups").and_then(|groups| groups.get(side)).and_then(Value::as_str).unwrap_or("");
         let mixed = self.glyph_box.get("mixedGroups").and_then(Value::as_array).is_some_and(|sides| sides.iter().any(|name| name == side));
-        let mut line = Line::new(name, Some(group)).group().enabled(self.any()).of(&self.of).tip(name);
+        let mut line = Line::new(name, Some(group)).group().indented().enabled(self.any()).of(&self.of).tip(name);
         if mixed {
             line = line.gray(SEVERAL_SHORT);
         }
@@ -197,7 +197,8 @@ impl Shown {
         let codes: Vec<String> = codes.iter().map(|code| format!("{code:04X}")).collect();
         let shown = if self.several { String::new() } else { codes.join(" ") };
         let tip = if codes.len() > 1 && !self.several { format!("Unicode: {shown}") } else { "Unicode".to_owned() };
-        let line = Line::new("Unicode", Some(&shown)).sign("U+").enabled(self.any() && !self.several && !self.locked).of(&self.of).tip(&tip);
+        let line =
+            Line::new("Unicode", Some(&shown)).sign("U+").indented().enabled(self.any() && !self.several && !self.locked).of(&self.of).tip(&tip);
         let line = if self.several { line.gray(SEVERAL_SHORT) } else { line };
         let width = ui.available_width();
         if let Some(new) = line.show(ui, width).filter(|new| *new != shown) {

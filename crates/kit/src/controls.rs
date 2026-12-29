@@ -2,10 +2,12 @@
 //! A field gives what was entered, once it is entered; it never changes anything itself.
 
 use crate::field::{self, Holds};
+use crate::scrub::{self, Count, Drag};
 use craft::behavior::{EditEvent, Mixed};
 use craft::ui::buttons::{Button, ButtonOutput, IconButton};
 use craft::ui::choice::Checkbox;
-use craft::ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _, Sizing};
+use craft::ui::contract::{Bind, Entry, FieldLayout, GlyphLabel, LabelKind, Props as _, Show as _, ShowContainer as _, SideLabel, Sizing};
+use craft::ui::form::Field;
 use craft::ui::pickers::Select;
 use craft::ui::runtime::focus::{self, FocusRequest, FocusTarget};
 use craft::ui::sections::Section;
@@ -220,13 +222,35 @@ pub fn number(ui: &mut Ui, name: &str, value: Option<f64>, enabled: bool, width:
 
 /// [`number`] for a field that means something when it is empty: `Some(None)` when it was emptied.
 pub fn number_or_empty(ui: &mut Ui, name: &str, value: Option<f64>, enabled: bool, width: f32) -> Option<Option<f64>> {
-    let field = NumberField::new(name.to_owned(), Bind::given(value)).enabled(enabled).sizing(Sizing::FillWidth).id_salt(name.to_owned());
+    let id = ui.scope_id().with((name, "step"));
+    let (least, most) = (f64::MIN, f64::MAX);
+    let steps = enabled.then(|| Drag { value: value.unwrap_or(0.0), least, most, tenths: true, fraction: false, grows: false });
+    let (held, stepped) = scrub::moved(ui, id, steps);
+    let field = NumberField::new(name.to_owned(), Bind::given(held.or(value))).enabled(enabled).sizing(Sizing::FillWidth).id_salt(name.to_owned());
     let field = field.label_scrub_only();
-    let out = wide(ui, width, |ui| field.show(ui));
+    let (frame, out) = wide(ui, width, |ui| {
+        let frame = Rect::from_min_size(ui.max_rect().min, vec2(width, size::CONTROL));
+        (frame, roomy(ui, name, enabled, |ui| field.show(ui)))
+    });
+    let Some(out) = out else { return stepped.map(Some) };
     if enabled {
         field::kept(ui, &out.response, Holds::Number);
     }
-    out.events.committed().copied()
+    scrub::arrows(ui, frame, id, steps, Count::Multiples, false, Some(out.response.id));
+    stepped.map(Some).or_else(|| out.events.committed().copied())
+}
+
+/// A field with room for the arrows before its number.
+fn roomy<R>(ui: &mut Ui, name: &str, enabled: bool, add: impl FnOnce(&mut Ui) -> R) -> Option<R> {
+    let side = SideLabel::new().kind(LabelKind::Glyph(GlyphLabel::text(scrub::ROOM.to_owned()))).layout(FieldLayout::Inside);
+    // craft may run the body more than once; only one run shows the field.
+    let (mut add, mut out) = (Some(add), None);
+    let _ = Field::new(name.to_owned())
+        .side(side)
+        .id_salt(name.to_owned())
+        .enabled(enabled)
+        .show(ui, |ui, _| out = add.take().map(|add| add(ui)).or(out.take()));
+    out
 }
 
 /// What a drag on a slider asks for. From `Begin` to `End` it is one step of Undo.
@@ -240,7 +264,7 @@ pub enum Slide {
 }
 
 /// The number behind a slider.
-const SLIDER_NUMBER: f32 = 52.0;
+const SLIDER_NUMBER: f32 = 60.0;
 
 /// A slider with its number behind it, for a row that has its name already. `None` as `value` shows an empty field: the things it
 /// stands for have different ones. While it is dragged it keeps its own value: `value`, read from the font, lags a frame behind the
@@ -249,20 +273,43 @@ const SLIDER_NUMBER: f32 = 52.0;
 pub fn slider_in_row(ui: &mut Ui, label: &str, value: Option<f64>, range: std::ops::RangeInclusive<f64>, enabled: bool) -> Vec<Slide> {
     let id = ui.scope_id().with((label, "dragged"));
     let dragged = ui.data(|data| data.get_temp::<f64>(id));
-    let (value, number) = match dragged.or(value) {
+    let value_now = dragged.or(value);
+    let (least, most) = (*range.start(), *range.end());
+    let (value, number) = match value_now {
         Some(value) => (Mixed::Same(value), Mixed::Same(Some(value))),
         None => (Mixed::Mixed, Mixed::Mixed),
     };
     let length = (ui.available_width() - SLIDER_NUMBER - ui.spacing().item_spacing.x).max(size::CONTROL);
     let slider = Slider::new(Bind::given(value), range.clone()).sizing(Sizing::FillWidth).enabled(enabled);
     let slid = wide(ui, length, |ui| slider.tooltip(label.to_owned()).id_salt(label.to_owned()).show(ui));
+    // Different numbers have no number to step: the field then only takes one for all of them.
+    let mixed = value_now.is_none();
     let field = NumberField::new(label.to_owned(), Bind::given(number)).range(range).enabled(enabled).sizing(Sizing::FillWidth);
     let field = field.label_scrub_only().display_max_decimals(2).id_salt((label, "number"));
-    let out = wide(ui, SLIDER_NUMBER, |ui| field.show(ui));
-    if enabled {
-        field::kept(ui, &out.edit.response, Holds::Number);
-    }
-    let typed = out.edit.events.committed().copied().flatten();
+    let by_arrow = ui.scope_id().with((label, "step"));
+    let steps = value_now.filter(|_| enabled).map(|value| Drag { value, least, most, tenths: true, fraction: false, grows: false });
+    let (_, stepped) = scrub::moved(ui, by_arrow, steps);
+    let typed = if mixed {
+        let field = TextField::new(label.to_owned(), Bind::given(String::new())).enabled(enabled).sizing(Sizing::FillWidth);
+        let out = wide(ui, SLIDER_NUMBER, |ui| field.placeholder("\u{2014}".to_owned()).id_salt((label, "number")).show(ui));
+        if enabled {
+            field::kept(ui, &out.response, Holds::Number);
+        }
+        out.events.committed().and_then(|typed| typed.trim().replace(',', ".").parse::<f64>().ok()).filter(|typed| typed.is_finite())
+    } else {
+        let (frame, out) = wide(ui, SLIDER_NUMBER, |ui| {
+            let frame = Rect::from_min_size(ui.max_rect().min, vec2(SLIDER_NUMBER, size::CONTROL));
+            (frame, roomy(ui, label, enabled, |ui| field.show(ui)))
+        });
+        out.and_then(|out| {
+            if enabled {
+                field::kept(ui, &out.edit.response, Holds::Number);
+            }
+            scrub::arrows(ui, frame, by_arrow, steps, Count::Multiples, false, Some(out.edit.response.id));
+            out.edit.events.committed().copied().flatten()
+        })
+    };
+    let typed = stepped.or(typed);
     let mut asks: Vec<Slide> = typed.map(Slide::Set).into_iter().collect();
     for event in slid.events.iter() {
         match event {

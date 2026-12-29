@@ -376,7 +376,8 @@ impl Shown<'_> {
             return;
         }
         let boxed = self.boxed();
-        if let Some(angle) = self.number(ui, Num::maybe(name, boxed.then_some(0.0)).icon(icon), "°", boxed).filter(|angle| *angle != 0.0) {
+        if let Some(angle) = self.number(ui, Num::maybe(name, boxed.then_some(0.0)).relative().icon(icon), "°", boxed).filter(|angle| *angle != 0.0)
+        {
             self.change(command, json!({ "angle": angle, "origin": self.origin }));
         }
     }
