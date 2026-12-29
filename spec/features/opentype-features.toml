@@ -100,6 +100,11 @@ details = [
   "It becomes normal code in `calt`, which apps have on by default. You can edit it.",
   "The line shows the result at once, everywhere these letters meet.",
   "⌘Z takes the rule back.",
+  "A rule can have a name and be turned off without losing its place. *(ours)*",
+  "It can hold for the start or end of a word, alone or together with letters. *(ours)*",
+  "Figures belong to a word, a hyphen ends it, an apostrophe between two letters does not.",
+  "A rule that earlier rules leave nothing of is marked as never used. *(ours)*",
+  "A kerning group, a filter or a category can stand for its letters, and letters added later join.",
 ]
 
 [[group.f]]

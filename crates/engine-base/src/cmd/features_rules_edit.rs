@@ -212,7 +212,7 @@ pub(super) fn join_all(s: &mut Session, p: &Params, label: &str, maker: &str, ne
         let (Some(input), Some(result)) = (join.input.iter().map(spelled).collect::<Option<Vec<_>>>(), edit::letter(&join.glyph)) else {
             return Err(p.bad(format!("feature code can't write the names of `{}` and its letters", join.glyph)));
         };
-        let parts = Parts { before: Vec::new(), input, after: Vec::new(), results: vec![result], choice: false, exception: false };
+        let parts = Parts { input, results: vec![result], ..Parts::default() };
         let read = rules::read(entry, snippet, "", MAX_RULES);
         let everywhere = Target::Language { script: None, language: None };
         let edited = edit::add(&snippet.code, &read, &parts, &everywhere, maker).map_err(|e| p.bad(e))?;

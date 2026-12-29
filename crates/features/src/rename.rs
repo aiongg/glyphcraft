@@ -12,7 +12,8 @@
 //! | a prefix | the lookup of its name, when its code defines one: `lookup Name { … } Name;`, `lookup Name;`, `a' lookup Name` |
 //! | a number value | `$name` and the expressions of `${…}` |
 //!
-//! The code is read as tokens. Comments, quoted text and anonymous blocks stay as they are.
+//! The code is read as tokens. Rules that are switched off ([`crate::rules::off`]) follow like the others; other comments,
+//! quoted text and anonymous blocks stay as they are.
 //! Included files belong to whoever wrote them: they are only reported ([`glyphs_in_files`]). Two places beside the entries hold feature code:
 //!
 //! - A UFO master's own `features.fea` ([`crate::per_master`]) follows like an entry while it
@@ -465,6 +466,8 @@ impl Label<'_> {
             let still_used = if mentioned(code) { vec![self.from.to_string()] } else { Vec::new() };
             return Rewritten { still_used, too_large: true, ..Rewritten::default() };
         }
+        let (stored, shown) = (code, crate::rules::off::shown(code));
+        let code = shown.as_ref();
         // Each place, and whether the new name can stand there.
         let mut places: Vec<(Range<usize>, bool)> = Vec::new();
         let mut unread = false;
@@ -515,7 +518,7 @@ impl Label<'_> {
         if unread {
             still_used.push(self.from.to_string());
         }
-        Rewritten::from_edits(code, edits, renamed, still_used)
+        Rewritten::from_edits(stored, edits, renamed, still_used)
     }
 
     /// The instance parameters that use the old name: the entry they replace or leave out and,

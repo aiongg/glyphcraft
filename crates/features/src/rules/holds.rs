@@ -21,7 +21,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use super::edit::{self, Beside, put_beside};
+use super::edit::{self, Beside, Body, put_beside};
 use super::sets::Sets;
 use super::{Build, EntryRules, Item, MAX_RULES, Position, Rule, RuleKind, read};
 use crate::source_map::EntryRef;
@@ -114,22 +114,23 @@ struct Run {
 }
 
 /// Whether the rule stands in a contextual lookup, and whether in one that moves letters.
-fn chained(rule: &Rule) -> Option<bool> {
+pub(super) fn chained(rule: &Rule) -> Option<bool> {
     let moves = rule.position.is_some();
     let is = rule.position == Some(Position::Contextual) || (!moves && matches!(rule.kind, RuleKind::Exception | RuleKind::Contextual));
-    (is && !rule.reverse).then_some(moves)
+    // One for the start or end of a word is alone in its lookup.
+    (is && !rule.reverse && !rule.edges.any()).then_some(moves)
 }
 
 /// Whether the rule is an exception to substitutions.
 fn keeps(rule: &Rule) -> bool {
-    rule.kind == RuleKind::Exception && chained(rule) == Some(false)
+    rule.kind == RuleKind::Exception && !rule.is_off() && chained(rule) == Some(false)
 }
 
 /// What a replacement does that is marked and looks at no neighbor: `sub t' by t.fina;`.
 pub(super) fn marked(rule: &Rule) -> Option<RuleKind> {
     let bare = rule.kind == RuleKind::Contextual && rule.pattern.before.is_empty() && rule.pattern.after.is_empty();
     let runs = rule.pattern.input.iter().any(|i| !i.lookups.is_empty());
-    rule.change.filter(|_| bare && !runs && !rule.reverse && rule.position.is_none())
+    rule.change.filter(|_| bare && !runs && !rule.reverse && !rule.edges.any() && rule.position.is_none())
 }
 
 fn is_replacement(kind: RuleKind) -> bool {
@@ -137,7 +138,7 @@ fn is_replacement(kind: RuleKind) -> bool {
 }
 
 /// Whether both hold for the same feature, lookup, language, flags and condition.
-fn together(a: &Rule, b: &Rule) -> bool {
+pub(super) fn together(a: &Rule, b: &Rule) -> bool {
     let (p, q) = (&a.place, &b.place);
     a.section == b.section
         && (Arc::ptr_eq(p, q)
@@ -151,11 +152,11 @@ fn together(a: &Rule, b: &Rule) -> bool {
 
 /// Whether no build has both.
 fn apart(a: &Rule, b: &Rule) -> bool {
-    matches!((a.place.build, b.place.build), (Build::Variable, Build::Static) | (Build::Static, Build::Variable))
+    a.is_off() || b.is_off() || matches!((a.place.build, b.place.build), (Build::Variable, Build::Static) | (Build::Static, Build::Variable))
 }
 
 /// Whether the compiler puts plain rules of the two kinds into one lookup when they stand side by side.
-fn one_lookup(a: RuleKind, b: RuleKind) -> bool {
+pub(super) fn one_lookup(a: RuleKind, b: RuleKind) -> bool {
     use RuleKind::{Delete, Ligature, Multiple, Single};
     a == b
         || matches!((a, b), (Single, Ligature | Multiple | Delete) | (Ligature | Multiple | Delete, Single) | (Multiple, Delete) | (Delete, Multiple))
@@ -253,7 +254,7 @@ impl<'r, 's, 'a> Exceptions<'r, 's, 'a> {
     /// Whether the exception at `at` keeps no letter from any rule; `None` when it does, when that can't be told, and for
     /// a rule that is no exception.
     pub fn idle(&mut self, at: usize) -> Option<Idle> {
-        let head = self.rule(at).filter(|r| r.kind == RuleKind::Exception)?;
+        let head = self.rule(at).filter(|r| r.kind == RuleKind::Exception && !r.is_off())?;
         let kind = chained(head)?;
         let mine = self.letters(at);
         for (other, rule) in self.rules.rules.iter().enumerate().skip(at.saturating_add(1)) {
@@ -354,7 +355,9 @@ impl<'r, 's, 'a> Exceptions<'r, 's, 'a> {
         let free: Vec<usize> = place
             .iter()
             .copied()
-            .filter(|at| self.rule(*at).is_some_and(|r| (r.maker.is_some() || by_hand(r)) && (self.is_plain(r) || marked(r).is_some())))
+            .filter(|at| {
+                self.rule(*at).is_some_and(|r| !r.is_off() && (r.maker.is_some() || by_hand(r)) && (self.is_plain(r) || marked(r).is_some()))
+            })
             .collect();
         if free.is_empty() {
             return None;
@@ -487,7 +490,8 @@ impl<'r, 's, 'a> Exceptions<'r, 's, 'a> {
         let left = read(self.entry, &Snippet { code: code.clone(), ..Snippet::default() }, "", MAX_RULES);
         // Between the marks around the rule above it, so that no other rule comes between the two.
         let maker = left.made.iter().find(|m| m.rules.contains(&last)).map(|m| m.maker.as_str()).or(rule.maker.as_deref());
-        let done = put_beside(&code, &left, Beside::Below(last), &statement, maker).ok()?;
+        let body = Body { statement, name: rule.name.as_ref().map(|n| n.text.clone()) };
+        let done = put_beside(&code, &left, Beside::Below(last), &body, maker).ok()?;
         Some(Settled { code: done.code, moved: Some((from, last.saturating_add(1))) })
     }
 
