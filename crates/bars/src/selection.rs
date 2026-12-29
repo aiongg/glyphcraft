@@ -13,6 +13,7 @@ use glyphcraft_kit::scrub;
 use glyphcraft_kit::{Cx, NoteKind, Part, Tool, Ui, Value, json, plain, size};
 use glyphcraft_tools::{Selection as Chosen, annotate, side_view};
 use glyphcraft_widgets::fields::{Line, Num, above_zero, not_zero};
+use glyphcraft_widgets::handle::Handle;
 use glyphcraft_widgets::nine::{NINE, nine_points};
 use glyphcraft_widgets::{Answer, Asked, NameButton};
 
@@ -330,8 +331,45 @@ impl Shown<'_> {
         }
     }
 
+    /// Moves the one selected handle to `to`.
+    fn move_handle(&self, to: [f64; 2]) {
+        self.change("selection.setPosition", json!({ "x": to[0], "y": to[1] }));
+    }
+
+    /// The handle's distance from its node, sideways or up, where other things have a width and a height.
+    fn handle_part(&self, ui: &mut Ui, handle: Handle, key: &str) {
+        let (short, name, now) = match key {
+            "width" => ("ΔX", "Sideways from the Node", handle.dx),
+            _ => ("ΔY", "Up from the Node", handle.dy),
+        };
+        if let Some(new) = self.number(ui, Num::new(name, now).sign(short).keeps_fraction(), "", self.open) {
+            self.move_handle(if key == "width" { handle.moved(new, handle.dy) } else { handle.moved(handle.dx, new) });
+        }
+    }
+
+    /// The angle of the handle, or its length where other things have their slant.
+    fn handle_turn(&self, ui: &mut Ui, handle: Handle, key: &str) {
+        if key == "rotation" {
+            let now = handle.angle();
+            let field = Num::maybe("Angle of the Handle", now).icon("angle").decimals(1);
+            if let Some(new) = self.number(ui, field, "°", self.open && now.is_some()) {
+                self.move_handle(handle.with_angle(new));
+            }
+            return;
+        }
+        let field = Num::new("Length of the Handle", handle.length()).icon("tool-measure").decimals(1);
+        let entered = self.number(ui, field, "", self.open && handle.length() > 0.0);
+        if let Some(to) = above_zero(self.cx, "Length", entered).and_then(|new| handle.with_length(new)) {
+            self.move_handle(to);
+        }
+    }
+
     /// The size, that of a component in percent of its glyph.
     fn size(&self, ui: &mut Ui, short: &str, name: &str, key: &str, scale: &str, lock: bool) {
+        if let Some(handle) = Handle::of(self.shown) {
+            self.handle_part(ui, handle, key);
+            return;
+        }
         if let Kind::Components(shapes) = &self.kind {
             let now = self.component.get(scale).and_then(Value::as_f64);
             let entered = self.number(ui, Num::maybe(name, now).sign(short), "%", self.editable());
@@ -361,6 +399,10 @@ impl Shown<'_> {
 
     /// Turns or slants the selection by what is typed. A component keeps its angle, so it shows that.
     fn turn(&self, ui: &mut Ui, icon: &str, name: &str, key: &str, command: &'static str) {
+        if let Some(handle) = Handle::of(self.shown) {
+            self.handle_turn(ui, handle, key);
+            return;
+        }
         if let Kind::Components(shapes) = &self.kind {
             let now = self.component.get(key).and_then(Value::as_f64);
             if let Some(new) = self.number(ui, Num::maybe(name, now).icon(icon), "°", self.editable()) {

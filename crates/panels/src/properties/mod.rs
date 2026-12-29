@@ -5,6 +5,7 @@ mod anchor;
 mod attached;
 mod background;
 mod component;
+mod handle;
 mod image;
 mod line;
 mod path;
@@ -36,6 +37,7 @@ pub struct Properties {
     attached: attached::Attached,
     image: image::Images,
     background: background::Source,
+    handle: handle::Handles,
     /// How high it was when it was drawn last.
     high: f32,
 }
@@ -100,6 +102,7 @@ impl Properties {
             About::Nothing | About::Line => {}
             About::Path(chosen) => {
                 path_head(ui, chosen);
+                self.handle.show(ui, cx, chosen);
                 path::show(ui, cx, chosen);
                 if chosen.side == "foreground" {
                     self.attached.show(ui, cx, (glyph, layer), &[], &chosen.nodes, true);

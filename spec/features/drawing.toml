@@ -363,7 +363,7 @@ details = [
   "Handles move with their node. Dragged with ⌥, only what is selected moves.",
   "⌥← and ⌥→, or a drag with ⌥, slide a smooth node between its handles, which stay.",
   "⌥ drag on a handle changes only its length.",
-  "One handle selected: the control bar shows its position, its distance from the node, sideways and up, and its length.",
+  "One handle selected: the control bar shows its position, its distance from the node, sideways and up, its length and its angle; each can be typed.",
   "With several things selected, a typed position or size applies to the group.",
   "Two nodes selected show the distance. Type a new one to change it.",
   "Fields take sums such as `300+50`.",
