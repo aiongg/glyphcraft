@@ -187,6 +187,9 @@ fn shared_in_run(warning: &str) -> Option<&str> {
     warning.strip_prefix("two fonts get the file name ")?.split_once(": the export keeps").map(|(name, _)| name)
 }
 
+/// The most glyphs that are named one by one for having colour in some masters only.
+const MAX_PARTLY: usize = 100;
+
 fn check(s: &mut Session, v: &Value) -> Result<Value> {
     let s: &Session = s;
     let p = Params::new("file.exportFontsCheck", v)?;
@@ -265,6 +268,13 @@ fn check(s: &mut Session, v: &Value) -> Result<Value> {
     }
     for name in shared {
         found.add("file", same_name(&name), None, json!({ "file": name }));
+    }
+    if list.iter().any(|(_, params)| params.get("color").and_then(Value::as_bool) != Some(false)) {
+        let partly = glyphcraft_color::export::partly_colored(&doc.font);
+        warnings.extend(partly.iter().take(MAX_PARTLY).map(|name| format!("`{name}` has a color drawing in some masters only")));
+        if partly.len() > MAX_PARTLY {
+            warnings.push(format!("{} more glyphs have a color drawing in some masters only", partly.len() - MAX_PARTLY));
+        }
     }
     let mut out = found.json();
     out.insert("skipped".into(), json!(skipped));
