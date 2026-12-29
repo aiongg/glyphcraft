@@ -426,6 +426,7 @@ fn text_row(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow) -> Option<L
         // The clipboard goes to the cursor, which only the Text tool has.
         "paste" => line(row.label, (cx.tool() == Tool::Text).then_some(Act::Own("paste"))),
         "add-form" => line(row.label, Some(Act::Rows(forms::rows(font, std::slice::from_ref(glyph), &row.rows)))),
+        "add-guides-on-all-stems" => stem_guides(font, right, std::slice::from_ref(glyph), row.label),
         "open-in-new-tab" => line(row.label, Some(Act::Open(vec![glyph.clone()]))),
         "show-in-glyphs-view" => line(row.label, Some(Act::Show(vec![glyph.clone()]))),
         "show-all-glyphs-that-use-this" => {
@@ -460,6 +461,7 @@ fn several_row(cx: &Cx<'_>, right: &Right, several: &[String], row: &'static lis
             line(row.label, (one_line && (2..=JOINED).contains(&several.len())).then_some(Act::Own("make-ligature")))
         }
         "add-form" => line(row.label, Some(Act::Rows(forms::rows(cx.font()?, several, &row.rows)))),
+        "add-guides-on-all-stems" => stem_guides(cx.font()?, right, several, row.label),
         slug @ ("export" | "lock" | "color-label") => whole(cx.font()?, several, row.label, slug),
         "open-in-new-tab" => line(row.label, Some(Act::Open(several.to_vec()))),
         "show-in-glyphs-view" => line(row.label, Some(Act::Show(several.to_vec()))),
@@ -467,6 +469,18 @@ fn several_row(cx: &Cx<'_>, right: &Right, several: &[String], row: &'static lis
         "remove-hints" => line(row.label, Some(Act::Run("hint.ps.clearGlyphHints", json!({ "glyphs": several, "layers": [right.layer] })))),
         _ => None,
     }
+}
+
+/// Guides on the stems of the letters, in the master of the line. Gray when none of them can get one: all are locked or
+/// have no closed path.
+fn stem_guides(font: &Font, right: &Right, glyphs: &[String], label: &str) -> Option<Line> {
+    let can = |name: &String| {
+        let glyph = font.glyph(name).filter(|glyph| !glyph.info.locked);
+        let layer = glyph.and_then(|glyph| glyph.layers.iter().find(|layer| layer.id == right.layer));
+        layer.is_some_and(|layer| layer.shapes.iter().any(|shape| matches!(shape, Shape::Path(path) if path.closed && !path.info.locked)))
+    };
+    let params = json!({ "glyphs": glyphs, "layers": [right.layer] });
+    line(label, glyphs.iter().any(can).then_some(Act::Run("guide.addPowerGuides", params)))
 }
 
 /// Makes one glyph of the letters. Its feature is switched on in the tab: who makes a ligature expects to see it.

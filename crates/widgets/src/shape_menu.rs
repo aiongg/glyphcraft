@@ -369,6 +369,19 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
             let label = if linked.is_linked() { "Unlink Nodes" } else { row.label };
             Some(Line { label: label.to_owned(), act, checked: None, why: linked.why })
         }
+        "link-nodes-in-all-glyphs" => {
+            let to = right.line?;
+            let own = font.glyph(glyph)?;
+            let layer = side_view(own.layers.iter().find(|layer| layer.id == right.layer)?, right.side);
+            let linked = Linked::of(font, own, &layer, right.side, to)?;
+            let why = linked.all_glyphs()?;
+            let act = why.is_none().then(|| linked.link_all(glyph, &right.layer)).map(|(command, params)| Act::Run(command, params));
+            Some(Line { label: row.label.to_owned(), act, checked: None, why })
+        }
+        "add-guides-on-all-stems" => {
+            let act = has_stems_to_guide(font, right).then(|| Act::Run("guide.addPowerGuides", json!({ "glyph": glyph, "layer": right.layer })));
+            line(row.label, act)
+        }
         "guide-scope" => {
             // Only a global guide has one.
             right.item("guide.makeLocal").and_then(|_| line(row.label, Some(Act::Dialog("23.1.6"))))
@@ -422,6 +435,13 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
         // The engine has no command for it, or the row belongs to a thing that isn't there.
         _ => None,
     }
+}
+
+/// Whether the letter has a drawing whose stems can get guides: a closed path that isn't locked, in front.
+fn has_stems_to_guide(font: &Font, right: &Right) -> bool {
+    let glyph = font.glyph(&right.glyph).filter(|glyph| !glyph.info.locked && right.side == LayerSide::Foreground);
+    let layer = glyph.and_then(|glyph| glyph.layers.iter().find(|layer| layer.id == right.layer));
+    layer.is_some_and(|layer| layer.shapes.iter().any(|shape| matches!(shape, Shape::Path(path) if path.closed && !path.info.locked)))
 }
 
 /// Whether a selected path has a stroke.
