@@ -8,15 +8,18 @@ use std::rc::Rc;
 use egui::{Event, PointerButton, Pos2, Response, Ui};
 use glyphcraft_components::align::{Standing, standing};
 use glyphcraft_editing::ToolSession;
+use glyphcraft_editing::marks::ps_marks;
 use glyphcraft_editing::target::EditTarget;
 use glyphcraft_geom::Point;
 use glyphcraft_kit::controls::escape;
 use glyphcraft_kit::engine::Session;
+use glyphcraft_kit::engine::model::attach::used_glyph;
 use glyphcraft_kit::engine::model::{Layer, LayerSide, Shape};
 use glyphcraft_kit::message::after;
 use glyphcraft_kit::state::Tab;
 use glyphcraft_kit::{Desk, Front, NoteKind, Place as At, Stand, Tool, Value, json, plain, sentence};
 use glyphcraft_tools::annotate::{handle, hits};
+use glyphcraft_tools::hint_drag::HintLayout;
 use glyphcraft_tools::hit::{Hit, hit_test};
 use glyphcraft_tools::width_drag::Place;
 use glyphcraft_tools::{Item, Key, KeyEvent, Modifiers, Overlay, PointerEvent, PointerKind, Scene, Selection, View, side_view};
@@ -482,6 +485,8 @@ impl Hand {
             self.tools.set_selection(session, tab.selection.clone());
         }
         let mut opens = None;
+        // A glyph that a tool asked to have opened in a tab of its own.
+        let mut part = None;
         for did in did {
             match &did {
                 Did::Pointer(event) if event.kind == PointerKind::Down => {
@@ -620,6 +625,11 @@ impl Hand {
             };
             match report {
                 Ok(report) => {
+                    if let Some((command, params)) =
+                        report.dialog.as_ref().and_then(|asked| Some((asked.get("window")?.as_str()?, asked.get("params")?)))
+                    {
+                        part = self.windowed(session, (&glyph, &master, &layer, side), command, params, &mut said).or(part);
+                    }
                     self.asks = report.dialog.filter(|dialog| dialog.get("command").is_some()).or(self.asks.take());
                     said = report.status.or_else(|| report.errors.into_iter().next()).or(said);
                 }
@@ -636,7 +646,58 @@ impl Hand {
             self.opened = Some(place);
             (self.overlays, self.busy, self.image, self.width) = (Vec::new(), false, None, None);
         }
+        if let Some(name) = part
+            && let Some(id) = desk.open(std::slice::from_ref(&name))
+        {
+            stand.front = Front::Tab(id);
+        }
         said.map(|said| in_words(&said))
+    }
+
+    /// Carries out a command of a tool that acts on the window; a glyph to open is returned.
+    fn windowed(
+        &mut self,
+        session: &mut Session,
+        (glyph, master, layer, side): (&str, &str, &str, LayerSide),
+        command: &str,
+        params: &Value,
+        said: &mut Option<String>,
+    ) -> Option<String> {
+        let font = session.font().ok()?;
+        let drawing = side_view(font.glyph(glyph)?.layers.iter().find(|own| own.id == layer)?, side);
+        let at = |key: &str| params.get(key).and_then(Value::as_u64).and_then(|at| usize::try_from(at).ok());
+        let part = match command {
+            "anchor.editName" => {
+                let name = params.get("anchor").and_then(Value::as_str)?;
+                self.naming = Naming::of(font, glyph, (layer, side), name);
+                return None;
+            }
+            "hint.ps.selectNextHint" | "hint.ps.selectPreviousHint" => {
+                let edited =
+                    EditTarget { glyph: Some(glyph.to_owned()), layer: Some(layer.to_owned()), master: Some(master.to_owned()), side, focus: None };
+                let marks = ps_marks(session, &edited, true, HintLayout::default());
+                let selected = marks.selected(self.tools.selection());
+                let forward = command == "hint.ps.selectNextHint";
+                let from = *if forward { selected.last() } else { selected.first() }?;
+                let count = marks.hints.len();
+                let next = if forward { from.saturating_add(1) } else { from.checked_add(count.saturating_sub(1))? }.checked_rem(count)?;
+                self.tools.set_selection(session, Selection::from_items([Item::Hint(next)]));
+                return None;
+            }
+            "component.editBaseGlyph" => match drawing.shapes.get(at("component")?) {
+                Some(Shape::Component(component)) => component.glyph.to_string(),
+                _ => return None,
+            },
+            _ => {
+                let hint = at("corner").or_else(|| at("segmentComponent")).or_else(|| at("brush"))?;
+                used_glyph(drawing.info.hints.get(hint)?)?.1.to_owned()
+            }
+        };
+        if font.glyph(&part).is_none() {
+            *said = Some(format!("The font has no glyph {part}"));
+            return None;
+        }
+        Some(part)
     }
 
     /// The selected width point of the open letter.

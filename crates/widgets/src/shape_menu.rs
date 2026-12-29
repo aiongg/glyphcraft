@@ -217,7 +217,7 @@ const LOCKS: [(&str, &[(&str, &str)]); 4] = [
 const CORNER: &str = "cornerComponent.add";
 
 /// The rows that mean the spot that was clicked.
-const AT_SPOT: [&str; 4] = ["add-width-point", "add-segment", "add-anchor", "add-guide"];
+const AT_SPOT: [&str; 5] = ["add-width-point", "add-segment", "add-anchor", "add-guide", "edit-anchor-name"];
 
 fn steps(item: &Value) -> Option<Act> {
     let enabled = item.get("enabled").and_then(Value::as_bool) == Some(true);
@@ -348,6 +348,8 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
         "add-cap-component" => parts(right, row.label, "capComponent.add", "_cap.", "cap"),
         "add-segment" => parts(right, row.label, "segmentComponent.add", "_segment.", "segmentGlyph"),
         "add-brush" => parts(right, row.label, "brush.add", "_brush.", "brush"),
+        // The engine offers it for one selected anchor of a glyph that is not locked.
+        "edit-anchor-name" => line(row.label, right.item("anchor.editName").and_then(steps).map(|_| Act::Own("edit-anchor-name"))),
         "add-anchor" => line(row.label, (!is_locked(font, glyph)).then_some(Act::Own("add-anchor"))),
         "guide-scope" => {
             // Only a global guide has one.

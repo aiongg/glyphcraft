@@ -16,6 +16,7 @@ use std::rc::Rc;
 
 use craft::ui::sections::{DialogRole, FooterBar, FooterButton};
 use egui::Ui;
+use glyphcraft_kit::controls::or_return;
 use glyphcraft_kit::dialog::{Button, Dialog, Given, QUESTION, Role};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::{Cx, Part, Value, gap, json};
@@ -275,7 +276,8 @@ impl Export {
             None => "Export".to_owned(),
         };
         let buttons = [FooterButton::new("Cancel", DialogRole::Cancel), FooterButton::new(label, DialogRole::Accept).enabled(job.is_some())];
-        match FooterBar::buttons(buttons).show_footer(ui).picked {
+        let picked = FooterBar::buttons(buttons).show_footer(ui).picked;
+        match or_return(ui, picked, job.is_some().then_some(1)) {
             Some(0) => cx.close(ID),
             Some(_) => {
                 if let Some(job) = job {

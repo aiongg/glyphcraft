@@ -7,8 +7,9 @@ use egui::{Align2, FontId, Key, Rect, Sense, Ui, pos2, vec2};
 use glyphcraft_geom::{BezPath, Point, Shape as _};
 use glyphcraft_kit::controls::{field_escape, fresh};
 use glyphcraft_kit::engine::DocState;
-use glyphcraft_kit::engine::model::LayerSide;
+use glyphcraft_kit::engine::model::{Font, LayerSide};
 use glyphcraft_kit::{gap, json, size};
+use glyphcraft_tools::side_view;
 
 use crate::hand::Held;
 use crate::open::Open;
@@ -72,6 +73,14 @@ impl Naming {
 
     pub fn rename(glyph: &str, layer: (&str, LayerSide), at: Point, name: String) -> Naming {
         Naming { was: Some(name.clone()), text: name.clone(), first: name, ..Naming::add(glyph, layer, at) }
+    }
+
+    /// The field at the anchor `name` of this drawing; `None` when it has no such anchor.
+    pub fn of(font: &Font, glyph: &str, (layer, side): (&str, LayerSide), name: &str) -> Option<Naming> {
+        let own = font.glyph(glyph)?.layers.iter().find(|own| own.id == layer)?;
+        let drawing = side_view(own, side);
+        let anchor = drawing.anchors.iter().find(|anchor| anchor.name == name)?;
+        Some(Naming::rename(glyph, (layer, side), Point::new(anchor.x, anchor.y), name.to_owned()))
     }
 }
 

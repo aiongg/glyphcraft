@@ -72,6 +72,17 @@ const HIT_TOLERANCE: f64 = 6.0;
 const SNAP_DISTANCE: f64 = 4.0;
 const DRAG_THRESHOLD: f64 = 3.0;
 
+/// Commands of the tools that act on a window: [`Report::dialog`] hands them to the caller as `{window: id, params}`.
+const WINDOW_COMMANDS: [&str; 7] = [
+    "anchor.editName",
+    "hint.ps.selectNextHint",
+    "hint.ps.selectPreviousHint",
+    "component.editBaseGlyph",
+    "cornerComponent.editGlyph",
+    "segmentComponent.editGlyph",
+    "brush.editGlyph",
+];
+
 /// What a request did: the tools' state afterwards and the errors of the commands that failed.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Report {
@@ -109,7 +120,7 @@ pub struct Report {
     pub status: Option<String>,
     /// A dialog a tool opened, as `dialog.open` answers it, or one it asked for: `{id, command, params, defaults}`; the
     /// caller asks for the values and runs `command`
-    /// with `params` and them.
+    /// with `params` and them. Or `{window, params}`: a command of [`WINDOW_COMMANDS`] for the caller to carry out.
     pub dialog: Option<Value>,
     pub errors: Vec<String>,
 }
@@ -736,6 +747,11 @@ impl ToolSession {
                 Some(e) => Err(e),
                 None => Ok(()),
             };
+        }
+        // What only a window can do goes back to the caller.
+        if WINDOW_COMMANDS.contains(&invocation.id.as_str()) {
+            self.dialog = Some(json!({ "window": invocation.id, "params": invocation.params }));
+            return Ok(());
         }
         if commands::IDS.contains(&invocation.id.as_str()) {
             return self.selection_command(session, &invocation.id, &invocation.params).map_err(|e| format!("{}: {e}", invocation.id));
