@@ -2,7 +2,7 @@
 //! aside) first, and gets lower only where the screen is lower than it; its lists scroll then.
 
 use craft::ui::runtime::windows::WindowHost;
-use egui::{Context, Id, Rect, ViewportId, vec2};
+use egui::{Context, Id, Rect, ViewportId, pos2, vec2};
 
 /// The bar of the system at the foot of the screen, where the system doesn't tell which area is free.
 const FOOT: f32 = 48.0;
@@ -11,6 +11,8 @@ const HINT_ROOM: f32 = 32.0;
 /// How long, in seconds, after a window opened or changed its size it is put right: the system places it a little later.
 /// After that a person can drag it wherever they like.
 const SETTLES: f64 = 1.0;
+/// The most the title bar of the system takes.
+const TITLE: f32 = 40.0;
 
 #[derive(Clone, Copy)]
 struct Kept {
@@ -62,4 +64,20 @@ pub(crate) fn on_screen(ctx: &Context) {
         ctx.request_repaint_after(std::time::Duration::from_millis(200));
     }
     ctx.data_mut(|data| data.insert_temp(id, kept));
+}
+
+/// A window that lies over the middle of `opener`, where the frame puts one that has no remembered place, goes to the
+/// opener's top right instead, `aside` from its edge and `down` from its top. True once it has been asked for.
+pub(crate) fn beside(ctx: &Context, opener: ViewportId, aside: f32, down: f32) -> bool {
+    let viewport = ctx.viewport_id();
+    let host = WindowHost::of(ctx);
+    let (Some(window), Some(owner)) = (host.facts(viewport), host.facts(opener)) else { return false };
+    let outer = window.outer.unwrap_or(window.inner);
+    // The system decorates a window a little after it appears: the middle is off by the height of a title bar at most.
+    if (outer.center() - owner.inner.center()).abs().max_elem() > TITLE {
+        return false;
+    }
+    let at = pos2(owner.inner.right() - aside - outer.width(), owner.inner.top() + down);
+    host.set_outer(viewport, Rect::from_min_size(at, outer.size()));
+    true
 }

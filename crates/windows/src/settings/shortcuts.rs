@@ -4,6 +4,8 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
+use craft::keymap::{Chord, Key as FrameKey, Mods};
+use craft::ui::runtime::keys;
 use egui::{Align, Align2, Event, FontId, Key, Layout, Rect, Role, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{icon_button, search, words, words_in};
 use glyphcraft_kit::dialog::{Button, Dialog, Given, QUESTION};
@@ -262,6 +264,18 @@ impl Shortcuts {
             return;
         }
         // From what the window system sent: a key the window has a use of its own for, such as F6, gets the same answer.
+        // The frame moves between panes and onto the menu bar with these, and takes them before anything sees them: they are
+        // claimed while a command waits.
+        let owner = egui::Id::new("recording keys");
+        let mut claimed = None;
+        for (mods, function, name) in [(Mods::NONE, FrameKey::F6, "F6"), (Mods::SHIFT, FrameKey::F6, "Shift+F6"), (Mods::NONE, FrameKey::F10, "F10")]
+        {
+            let chord = Chord::new(mods, function);
+            keys::capture(ui.ctx(), owner, chord);
+            if keys::take_claimed(ui.ctx(), owner, chord) {
+                claimed = Some(name.to_owned());
+            }
+        }
         let pressed = ui.input(|input| {
             input.raw.events.iter().find_map(|event| match event {
                 // A key that only modifies others is not one to give a command.
@@ -270,7 +284,7 @@ impl Shortcuts {
             })
         });
         ui.input_mut(|input| input.events.retain(|event| !matches!(event, Event::Key { .. } | Event::Text(_) | Event::Copy | Event::Cut)));
-        let Some(shortcut) = pressed else { return };
+        let Some(shortcut) = claimed.or(pressed) else { return };
         self.recording = None;
         let Some((command, params)) = key.split_once(' ') else { return };
         let params = serde_json::from_str(params).unwrap_or(Value::Null);
