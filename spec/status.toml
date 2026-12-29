@@ -385,7 +385,7 @@
 "22.2.7" = { window = "complete" }
 "22.2.8" = { window = "mostly", missing = "Tried only on Linux and once on a Mac; a tab pulled out of the row only on Linux, and on Wayland it cannot be dragged back" }
 "22.2.9" = { window = "complete" }
-"22.2.10" = { window = "mostly", missing = "No Layers, Tasks or Shortcuts pages; untried on Mac and Windows" }
+"22.2.10" = { window = "partial", missing = "Larger: most pages and pictures show the earlier window; no Layers, Tasks or Shortcuts pages; untried on Mac and Windows" }
 "22.2.11" = { window = "none" }
 "22.2.12" = { window = "mostly", missing = "Larger: no pictures, no downloads from online lists" }
 "22.2.13" = { window = "mostly", missing = "Larger: only the name, weight and width class of an instance can be changed; quitting does not ask about unsaved projects" }
