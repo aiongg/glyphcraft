@@ -314,7 +314,7 @@ ref = "Glyphs"
 serves = ["10.1.2", "11.4"]
 buttons = "*Cancel*, **Insert** (**Add to Font** for a glyph the font doesn’t have yet)"
 details = [
-  "Pinned, it stays open beside your work, and *Insert* doesn’t close it.",
+  "Pinned, it stays open beside your work, and *Insert* doesn’t close it; each further glyph goes in behind the last one.",
 ]
 rows = [
   { label = "Pin", serves = ["11.4"], note = "off at the start" },
