@@ -87,6 +87,8 @@ impl Pages {
         let mut in_view = 0;
         let mut missing = None;
         let mut child = ui.new_child(UiBuilder::new().max_rect(rect).id_salt("scroll"));
+        // Letters are judged on these pages: no edge of them fades into the ground.
+        child.spacing_mut().scroll.fade.strength = 0.0;
         let mut scroll = ScrollArea::both().id_salt(("proof pages", sheet)).auto_shrink(false).max_height(rect.height());
         if let Some(to) = moved {
             scroll = scroll.scroll_offset(to);
