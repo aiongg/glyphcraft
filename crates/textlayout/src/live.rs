@@ -28,9 +28,7 @@ impl<'a> Live<'a> {
     pub(crate) fn new(font: &'a Font, master: &'a str, shaper: &'a PreviewShaper) -> Self {
         let upm = f64::from(font.units_per_em);
         let source = metrics_source(font, master).or_else(|| font.masters.iter().find(|m| m.id == master));
-        let (ascender, descender) = source.map_or((upm * 0.8, -upm * 0.2), |m| {
-            (font.metric_pos(m, metric::ASCENDER, upm * 0.8), font.metric_pos(m, metric::DESCENDER, -upm * 0.2))
-        });
+        let (ascender, descender) = source.map_or((upm * 0.8, -upm * 0.2), |m| font.column_em(m));
         let source = source.map_or(master, |m| m.id.as_str());
         Self { font, shaper, master, source, ascender, descender }
     }

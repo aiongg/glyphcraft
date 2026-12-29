@@ -565,7 +565,7 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
     };
     let missing = check("missingAdvance", options.missing_advance.unwrap_or(upm * 0.5), &MISSING_ADVANCE_RANGE)?;
     let direction = options.direction;
-    let (asc, desc) = (font.metric_pos(source, metric::ASCENDER, upm * 0.8), font.metric_pos(source, metric::DESCENDER, -upm * 0.2));
+    let (asc, desc) = font.column_em(source);
 
     let built;
     let index = match (options.kerning.shows_kerning(), options.index) {

@@ -10,14 +10,17 @@ use egui::{Align, Align2, DragAndDrop, FontId, Id, Key, LayerId, Layout, Modifie
 use glyphcraft_kit::controls::{button, field_escape, fresh, icon_button, search, words_in};
 use glyphcraft_kit::menu::{menu_row, submenu};
 use glyphcraft_kit::scrub::row_drag_given_up;
-use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Direction, Look, Part, Ui, Value, gap, json, size};
 use glyphcraft_widgets::blocks::{Drawn, GridSaid, GroupRow, GroupRows, LetterGrid, RowSaid, segments, side_switch, whole_glyph};
 use glyphcraft_widgets::{Asked, kern_pairs};
 
 use read::Group;
 
-/// The side of a letter in the engine's word: for the left glyph of a pair it is its right one, and the other way round.
-const SIDES: [&str; 2] = ["right", "left"];
+/// The side of a letter in the engine's word, in the order of the switch: for the first glyph of a pair it is its right one
+/// in a line and its bottom in a column, and the other way round.
+const SIDES: [&str; 4] = ["right", "left", "bottom", "top"];
+/// The first of the sides in [`SIDES`] that are of columns.
+const COLUMNS: usize = 2;
 /// The row at the top, the foot, the row over the glyphs at the right, and how wide the right part is.
 const TOP: f32 = 46.0;
 const FOOT: f32 = 34.0;
@@ -147,8 +150,8 @@ impl Groups {
     fn top(&mut self, ui: &mut Ui, cx: &Cx<'_>, rect: Rect) {
         let mut row = ui.new_child(UiBuilder::new().max_rect(rect).layout(Layout::left_to_right(Align::Center)).id_salt("top"));
         row.spacing_mut().item_spacing.x = gap::XS;
-        if let Some(second) = side_switch(&mut row, self.side == 1) {
-            self.turn(usize::from(second));
+        if let Some(side) = side_switch(&mut row, self.side, self.side >= COLUMNS || has_columns(cx)) {
+            self.turn(side);
         }
         row.add_space(gap::M);
         let width = (row.available_width() - 180.0).clamp(80.0, 230.0);
@@ -156,7 +159,8 @@ impl Groups {
             self.stale = true;
         }
         row.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if button(ui, "Suggest Groups…") {
+            // Groups are suggested for the sides of a line.
+            if self.side < COLUMNS && button(ui, "Suggest Groups…") {
                 cx.open("23.3.4");
             }
         });
@@ -198,7 +202,7 @@ impl Groups {
             let line = Rect::from_center_size(list.center(), vec2(160.0, size::CONTROL));
             if self.groups.is_empty() && self.from.is_some() {
                 let mut middle = ui.new_child(UiBuilder::new().max_rect(line).layout(Layout::top_down(Align::Center)).id_salt("none"));
-                if button(&mut middle, "Suggest Groups…") {
+                if self.side < COLUMNS && button(&mut middle, "Suggest Groups…") {
                     cx.open("23.3.4");
                 }
             } else if !self.groups.is_empty() {
@@ -265,7 +269,7 @@ impl Groups {
                 }
                 Some(Wanted::Rename(name)) => self.renaming = Some((name.clone(), name)),
                 // The name of another group asks whether to merge the two.
-                Some(Wanted::Merge(from, into)) => kern_pairs::rename_group(cx, "ltr", side != "left", &from, &into),
+                Some(Wanted::Merge(from, into)) => kern_pairs::rename_group(cx, direction(side), first(side), &from, &into),
                 Some(Wanted::Delete(name)) => cx.run("kerning.deleteGroup", json!({ "side": side, "group": name })),
                 None => {}
             }
@@ -330,7 +334,7 @@ impl Groups {
                 let to = to.trim().trim_start_matches('@');
                 if keep && !to.is_empty() && to != from {
                     // The left side of a letter faces the pair where it is the second one.
-                    kern_pairs::rename_group(cx, "ltr", side != "left", &from, to);
+                    kern_pairs::rename_group(cx, direction(side), first(side), &from, to);
                     self.chosen = Some(to.to_owned());
                 }
             }
@@ -559,5 +563,28 @@ fn preview(ui: &Ui, cx: &Cx<'_>, dragged: &Dragged) {
 
 /// The command that puts glyphs into a group of `side`, or takes them out.
 fn setter(side: &str) -> &'static str {
-    if side == "left" { "kerning.setLeftGroup" } else { "kerning.setRightGroup" }
+    match side {
+        "left" => "kerning.setLeftGroup",
+        "right" => "kerning.setRightGroup",
+        "top" => "kerning.setTopGroup",
+        _ => "kerning.setBottomGroup",
+    }
+}
+
+/// The writing direction whose pairs the groups of `side` are for.
+fn direction(side: &str) -> &'static str {
+    if matches!(side, "top" | "bottom") { "vertical" } else { "ltr" }
+}
+
+/// Whether `side` is the one of the first glyph of a pair.
+fn first(side: &str) -> bool {
+    matches!(side, "right" | "bottom")
+}
+
+/// Whether columns are at hand: the tab stands in them, or the font has kerning or groups for them.
+fn has_columns(cx: &Cx<'_>) -> bool {
+    cx.tab().is_some_and(|tab| tab.direction == Direction::TopToBottom)
+        || cx.font().is_some_and(|font| {
+            !font.kerning.vertical.is_empty() || font.glyphs.iter().any(|g| g.kern_groups.top.is_some() || g.kern_groups.bottom.is_some())
+        })
 }

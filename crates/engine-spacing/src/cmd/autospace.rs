@@ -989,8 +989,8 @@ fn what_list(p: &Params) -> Result<Vec<What>> {
 fn vertical_advance(font: &Font, l: &Layer) -> f64 {
     l.info.vert_width.unwrap_or_else(|| match font.masters.iter().find(|m| m.id == l.master) {
         Some(m) => {
-            let metrics = master_metrics(font, m);
-            metrics.ascender - metrics.descender
+            let (top, bottom) = font.column_em(m);
+            top - bottom
         }
         None => f64::from(font.units_per_em),
     })

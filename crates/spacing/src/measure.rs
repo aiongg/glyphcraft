@@ -218,7 +218,7 @@ fn path_bounds(path: &BezPath) -> Result<Option<Rect>, EvalError> {
 fn vertical_box(font: &Font, layer: &Layer) -> (f64, f64) {
     let upm = f64::from(font.units_per_em);
     let (asc, desc) = match font.masters.iter().find(|m| m.id == layer.master) {
-        Some(m) => (font.metric_pos(m, metric::ASCENDER, upm * 0.8), font.metric_pos(m, metric::DESCENDER, -upm * 0.2)),
+        Some(m) => font.column_em(m),
         None => (upm * 0.8, -upm * 0.2),
     };
     let top = asc - layer.info.vert_origin.unwrap_or(0.0);

@@ -91,7 +91,7 @@ fn width(font: &Font, glyph: &str, master: &str) -> f64 {
 /// The top of a glyph's vertical advance and its length, as `master` has them.
 fn vertical_box(font: &Font, glyph: &str, master: &str) -> (f64, f64) {
     let upm = f64::from(font.units_per_em);
-    let (ascender, descender) = ascender_descender(font, master);
+    let (ascender, descender) = font.master(master).map_or((upm * 0.8, -upm * 0.2), |m| font.column_em(m));
     let layer = font.glyph(glyph).and_then(|g| g.layer(master));
     let origin = layer.and_then(|l| l.info.vert_origin).filter(|v| v.is_finite()).unwrap_or(0.0);
     let height = layer.and_then(|l| l.info.vert_width).filter(|v| v.is_finite()).unwrap_or(ascender - descender);

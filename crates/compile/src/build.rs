@@ -21,7 +21,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use glyphcraft_geom::{Affine, Point, Rect};
-use glyphcraft_model::{MAX_OUTLINE_ELEMENTS, ModelError, Resolved, ResolvedGlyph};
+use glyphcraft_model::{MAX_OUTLINE_ELEMENTS, ModelError, Resolved, ResolvedGlyph, SourceFormat};
 use read_fonts::tables::gdef::Gdef;
 use read_fonts::{FontData, FontRead};
 use write_fonts::FontBuilder;
@@ -983,7 +983,11 @@ pub fn assemble(
         builder.add_table(&gasp).map_err(table("gasp"))?;
     }
     if info.vertical {
-        let vrt2 = crate::layout_tables::vrt2_sources(blocks.gsub.as_deref());
+        // In a font made here a form for columns is as high as the editor shows it, not as wide as the letter it replaces.
+        let vrt2 = match font.format {
+            SourceFormat::Native => BTreeMap::new(),
+            _ => crate::layout_tables::vrt2_sources(blocks.gsub.as_deref()),
+        };
         let (mut vhea, vmtx) = vertical(order, &boxes, &info, &blocks.vmtx, &vrt2);
         crate::layout_tables::apply_vhea(&blocks.vhea, &mut vhea);
         builder.add_table(&vhea).map_err(table("vhea"))?;

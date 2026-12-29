@@ -62,7 +62,7 @@ impl AutoSpace {
         if let Some(params) = params.as_object_mut().filter(|_| !chosen.is_empty()) {
             params.insert("glyphs".into(), json!(chosen));
         }
-        Ok(Wish { name: "Auto Space", steps: vec![("spacing.autoSpace", params)], masters })
+        Ok(Wish { name: "Auto Space", steps: vec![("spacing.autoSpace", params)], masters, columns: false })
     }
 }
 
