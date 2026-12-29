@@ -320,6 +320,10 @@ fn filter_paths(
     look: bool,
     kept: &mut bool,
 ) -> Result<()> {
+    // A radius of 0 rounds nothing. The registry would still add the nodes of a rounding, of no length.
+    if f.id() == "filter.roundCorners" && args.number("radius") <= 0.0 {
+        return Ok(());
+    }
     let picked = selected.map(|t| selection(layer, t, &slots)).unwrap_or_default();
     // With `compatible` the nodes that are named are rounded, whatever they look like here.
     let alike = args.flag("compatible");
