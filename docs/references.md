@@ -61,8 +61,8 @@ outputs observed as a black box, and its specification is the M6 propagation mea
 glyphsLib's `propagate_all_anchors` on every corpus glyph). Nobody working on GlyphCraft reads the
 two files. fontc's kerning writer (`fontbe/src/features/kern.rs`), its mark writer
 (`fontbe/src/features/marks.rs`), its corner components (`glyphs-reader/src/corner_components.rs`,
-based on glyphsLib's `filters/cornerComponents.py`) and glyphsLib's `cornerComponents.py` carry no
-such note in their headers.
+based on an earlier version of glyphsLib's `filters/cornerComponents.py`) and glyphsLib's
+`cornerComponents.py` carry no such note in their headers.
 
 ## Format specifications
 

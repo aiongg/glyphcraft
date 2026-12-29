@@ -1,32 +1,28 @@
 //! Corner components fitted into outlines.
 //!
-//! Ported from fontc `glyphs-reader/src/corner_components.rs` (Apache-2.0, commit 4504578),
-//! which is itself based on glyphsLib `filters/cornerComponents.py` (Apache-2.0); see `NOTICE`.
+//! The fitting (`corner_fit`) is ported from glyphsLib `filters/cornerComponents.py` (Apache-2.0,
+//! commit a8ceb23), whose rules follow the output of the reference app's version 3.5. The way corners
+//! are spliced into a node list is based on fontc `glyphs-reader/src/corner_components.rs`
+//! (Apache-2.0, commit 4504578); see `NOTICE`.
 //!
 //! A corner component is a `Corner` hint on a layer: it names a corner glyph (`_corner.serif`)
 //! and the node of a path it sits on, with a scale and an alignment. The corner glyph's first
-//! path, an open path drawn around the layer origin (or its `origin` anchor), is scaled, rotated
+//! path, an open path drawn around the layer origin (or its `origin` anchor), is scaled, turned
 //! to the host path's strokes by the alignment, and spliced into the host path in place of the
-//! node: the incoming stroke is cut where the corner starts and the outgoing one where it ends.
-//! The corner glyph's other paths are added to the layer as they are fitted. Inserted nodes are
-//! rounded to whole units, as both reference compilers round them.
+//! node: the incoming stroke is cut where the corner starts and the outgoing one where it ends, a
+//! curve as far along it as the corner's end is from the corner's origin. A `left` anchor in the
+//! corner glyph stands in for the start of its path when the corner is turned and slid onto the
+//! strokes, a `right` anchor for the end; a corner mirrored by its scale exchanges the two. The
+//! corner glyph's other paths are added to the layer as they are fitted. Inserted nodes are rounded
+//! to whole units, as both reference compilers round them. Corners are fitted in the order of their
+//! hints, and of several on one node the first that fits is drawn.
 //!
-//! Beyond the port, where the reference compilers do nothing:
-//! - The entry anchor (`left`, or `right` for a corner whose path faces right) moves the fitted
-//!   corner along its own baseline until the anchor lies on the incoming stroke.
-//! - The exit anchor (`right`, or `left` for a right-facing corner) stands in for the path's end
-//!   node when the corner is rotated and when the outgoing stroke is cut; the end node itself
-//!   stays where it was drawn.
-//! - On a mirrored corner (one negative scale) the path runs the other way round, so the two anchors
-//!   change ends: the entry anchor is put on the outgoing stroke, and the exit anchor stands in for
-//!   the end node at the incoming one. A corner without anchors is fitted as the port fits it.
-//! - A stroke of no length beside the node (two nodes in the same place) is read as running
-//!   straight up. The node is not cut there: on the incoming side it moves to the corner's start,
-//!   on the outgoing side the corner's end stays where it was fitted.
+//! Beyond the port:
 //! - Off-curve nodes before a line node are read past: the outline drops them.
+//! - A quadratic stroke is measured as the cubic it equals and keeps its one handle.
 //! - Intermediate layers of the corner glyph named with a width and height in percent
 //!   (`Width 150 Height 100`) are interpolated for the hint's scale on each axis they vary, their
-//!   `origin`, entry and exit anchors with their nodes; an axis without such a layer is stretched. A
+//!   `origin`, `left` and `right` anchors with their nodes; an axis without such a layer is stretched. A
 //!   layer that varies both (`Width 150 Height 150`) corrects what the two axes give together.
 //! - A corner on an extra node (an intersection of two closed paths) is fitted on the outline the
 //!   two paths have with their overlap removed (`corner_join`), which replaces them. Corners on
@@ -35,10 +31,11 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use glyphcraft_geom::{Affine, CubicBez, Line, ParamCurve, ParamCurveArclen, ParamCurveNearest, PathSeg, Point, QuadBez, Vec2};
+use glyphcraft_geom::{Affine, CubicBez, Line, ParamCurve, ParamCurveArclen, PathSeg, Point, QuadBez, Vec2};
 use glyphcraft_plist::{Array, Dict, Layout, Num, Number, Str, Value};
 
 use crate::attach::{Placed, Unfitted, farthest};
+use crate::corner_fit::{CornerShape, Stroke};
 use crate::corner_join::Joined;
 use crate::fitted_marks::Marks;
 use crate::super_smooth::resolved_shapes;
@@ -79,15 +76,18 @@ pub fn overreaching(font: &Font, layer: &Layer) -> Vec<(usize, usize)> {
             continue;
         }
         let at = if path.closed { (node + 1) % len } else { node };
+        // Of several corners on one node the first is drawn.
+        if reaches.contains_key(&(shape, at)) {
+            continue;
+        }
         let Some(glyph) = font.glyph(&hint.name) else { continue };
         if charge(&mut work, reading_cost(glyph)).is_err() {
             break;
         }
-        let Ok(mut component) = CornerComponent::new(glyph, &layer.master, hint.scale) else { continue };
-        component.apply_transform(Affine::scale_non_uniform(component.scale.x, component.scale.y));
-        let (start, end) = (component.first_point(), component.end_point());
-        let (on, back) = if hint.is_flipped() { (start.y, end.x) } else { (end.x, start.y) };
-        reaches.insert((shape, at), (back.abs(), on.abs()));
+        let Ok(corner) = read_corner(glyph, &layer.master, hint.scale) else { continue };
+        if let Some(reach) = reach_of(corner, hint.alignment, &path.nodes, at) {
+            reaches.insert((shape, at), reach);
+        }
     }
     let mut out: Vec<(usize, usize)> = reaches
         .iter()
@@ -116,19 +116,33 @@ pub fn overreaching(font: &Font, layer: &Layer) -> Vec<(usize, usize)> {
     out
 }
 
+/// How far `corner`, fitted to node `at` of a path, reaches back along the side that arrives there and on along the side that
+/// leaves: on a curve the distance at which it is cut, on a line how far along it the corner's end lies.
+fn reach_of(mut corner: CornerShape, alignment: CornerAlignment, nodes: &[Node], at: usize) -> Option<(f64, f64)> {
+    let node = nodes.get(at).filter(|n| n.on_curve())?.point();
+    let (back, on) = (previous_segment(nodes, at)?.reverse(), next_segment(nodes, at)?);
+    let (cuts, _) = corner.place(alignment, node, (Stroke::new(back), Stroke::new(on)));
+    let reach = |side: PathSeg, cut: f64, end: Point| match side {
+        PathSeg::Line(l) if l.p0 != l.p1 => (end - node).dot((l.p1 - l.p0).normalize()).max(0.0),
+        _ => cut,
+    };
+    Some((reach(back, cuts.distances.0, corner.first()), reach(on, cuts.distances.1, corner.last())))
+}
+
 /// How a corner follows a diagonal stem (the hint's `options`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CornerAlignment {
-    /// The start follows the diagonal; rotated to the outgoing stroke (`options` 0).
+    /// The start follows the diagonal; turned to the outgoing stroke (`options` 0).
     #[default]
     Left,
-    /// The end follows the diagonal; rotated to the incoming stroke (1).
+    /// The end follows the diagonal; turned to the incoming stroke (1).
     Right,
-    /// Rotated to the mean of both strokes' angles (2).
+    /// Turned to the mean of both strokes' angles (2).
     Both,
-    /// A value the reference stores and the fitting treats as unaligned (3).
+    /// A value the reference stores (3): not turned, but mirrored to fit an inside corner as the
+    /// turned ones are.
     Unused,
-    /// Not rotated (4).
+    /// Neither turned nor mirrored to fit (4).
     Unaligned,
 }
 
@@ -282,20 +296,26 @@ fn numbers(v: &Value) -> Option<Vec<f64>> {
 
 /// The shapes of `layer` with every corner component fitted in; `Ok(None)` when the layer has
 /// no corner hint, `Err` naming the first that cannot be fitted ([`fit_corners`] fits the
-/// others all the same). A corner whose glyph does not exist is left out, and so is one on an extra
-/// node that is no longer a crossing.
+/// others all the same). A corner whose glyph does not exist is left out, and so are one on an extra
+/// node that is no longer a crossing and one on a node that already has a corner.
 pub fn insert_corners(font: &Font, layer: &Layer) -> Result<Option<Vec<Shape>>, CornerError> {
     match fit_corners(font, layer, None)? {
         None => Ok(None),
-        Some((shapes, failed)) => match failed.into_iter().next() {
+        Some(fitted) => match fitted.failed.into_iter().next() {
             Some(f) => Err(CornerError { corner: f.glyph, message: f.message }),
-            None => Ok(Some(shapes)),
+            None => Ok(Some(fitted.shapes)),
         },
     }
 }
 
-/// A layer's shapes with its corners fitted in, and the corners left out.
-type FittedCorners = (Vec<Shape>, Vec<Unfitted>);
+/// A layer's shapes with its corners fitted in, and the corners left out, each list in the order of
+/// the hints.
+pub(crate) struct FittedCorners {
+    pub(crate) shapes: Vec<Shape>,
+    pub(crate) failed: Vec<Unfitted>,
+    /// Those on a node that already has a corner.
+    pub(crate) repeated: Vec<Unfitted>,
+}
 
 /// As [`insert_corners`], each corner fitted on its own: one that cannot be fitted, or whose keys
 /// cannot be read, is left out, the nodes under it stay as they were, and it is listed with its
@@ -326,13 +346,12 @@ pub(crate) fn fit_corners(font: &Font, layer: &Layer, notes: Option<&mut Vec<Pla
     if let Some(notes) = notes {
         notes.extend(applied.placed.into_iter().filter_map(|p| Some(Placed { hint: *positions.get(p.hint)?, ..p })));
     }
-    for (k, message) in applied.failed {
-        if let (Some(&hint), Some(c)) = (positions.get(k), hints.get(k)) {
-            failed.push(Unfitted { hint, kind: "corner", glyph: c.name.clone(), message });
-        }
-    }
+    let unfitted =
+        |(k, message): (usize, String)| Some(Unfitted { hint: *positions.get(k)?, kind: "corner", glyph: hints.get(k)?.name.clone(), message });
+    failed.extend(applied.failed.into_iter().filter_map(unfitted));
     failed.sort_by_key(|f| f.hint);
-    Ok(Some((shapes, failed)))
+    let repeated = applied.repeated.into_iter().map(|k| (k, "an earlier corner is on the same node".to_string()));
+    Ok(Some(FittedCorners { shapes, failed, repeated: repeated.filter_map(unfitted).collect() }))
 }
 
 /// [`apply`] that refuses when any corner cannot be fitted.
@@ -361,7 +380,9 @@ fn changed_paths(font: &Font, corners: &[CornerHint]) -> BTreeSet<usize> {
 /// the nodes they sat on, or at the segments they sat on. Hint node indices count in file order, with a closed
 /// path's start node last ([`CornerHint::new`]). A corner on an extra node is refused: there is no
 /// node to put it on while the paths overlap. A super-smooth node of such a path stays one where the
-/// corners left its two curves alone.
+/// corners left its two curves alone. The outline stays as it was drawn: a corner that is not
+/// drawn, for an earlier one on its node, is removed without being fitted when it is chosen, and
+/// goes with the earlier one when that is.
 pub fn decompose_corners(font: &Font, layer: &Layer, indices: &[usize]) -> Result<Layer, CornerError> {
     let bad = |corner: &str, message: String| CornerError { corner: corner.to_string(), message };
     let mut chosen = Vec::new();
@@ -375,14 +396,14 @@ pub fn decompose_corners(font: &Font, layer: &Layer, indices: &[usize]) -> Resul
             chosen.push((i, corner));
         }
     }
-    let hints: Vec<CornerHint> = chosen.iter().map(|(_, c)| c.clone()).collect();
+    chosen.sort_by_key(|(i, _)| *i);
+    let (hints, removed) = drawn_and_removed(font, layer, &chosen);
     let mut out = layer.clone();
     let lengths: Vec<usize> = layer.shapes.iter().map(|s| if let Shape::Path(p) = s { p.nodes.len() } else { 0 }).collect();
     let marks = Marks::take(&mut out, changed_paths(font, &hints));
     let inserted = apply_all(font, &layer.master, &mut out.shapes, &hints)?.inserted;
     let own: Vec<usize> = (0..layer.shapes.len()).collect();
     marks.put_back(&mut out.shapes, &own);
-    let removed: Vec<usize> = chosen.iter().map(|(i, _)| *i).collect();
     let kept: Vec<Hint> = layer
         .info
         .hints
@@ -390,13 +411,10 @@ pub fn decompose_corners(font: &Font, layer: &Layer, indices: &[usize]) -> Resul
         .enumerate()
         .filter(|(i, _)| !removed.contains(i))
         .map(|(_, h)| {
-            // A corner inserted after node `p` moves every later node; one inserted after the
-            // last node of a closed contour lands at its front and moves them all.
             let moved = |shape: usize, node: usize| {
                 let len = lengths.get(shape).copied().unwrap_or(0);
                 let Some(n) = node.checked_rem(len) else { return node };
-                let shift: usize =
-                    inserted.iter().filter(|ins| ins.shape == shape && (ins.vertex < n || ins.vertex + 1 == len)).map(|ins| ins.added).sum();
+                let shift = shift_of(&inserted, shape, n);
                 if shift == 0 { node } else { n.saturating_add(shift) }
             };
             match corner_hint(h) {
@@ -424,16 +442,12 @@ pub fn decompose_corners(font: &Font, layer: &Layer, indices: &[usize]) -> Resul
 /// longer a crossing, or whose paths cannot be joined, is refused.
 pub fn decompose_joined_corners(font: &Font, layer: &Layer, indices: &[usize]) -> Result<Layer, CornerError> {
     let bad = |corner: &str, message: String| CornerError { corner: corner.to_string(), message };
-    let mut chosen: Vec<CornerHint> = Vec::new();
-    let mut removed: Vec<usize> = Vec::new();
-    for &i in indices {
-        if removed.contains(&i) {
-            continue;
-        }
+    let mut chosen: Vec<(usize, CornerHint)> = Vec::new();
+    for i in indices.iter().copied().collect::<BTreeSet<usize>>() {
         let hint = layer.info.hints.get(i).ok_or_else(|| bad("", format!("the layer has no hint {i}")))?;
-        chosen.push(corner_hint(hint).map_err(|m| bad("", m))?.ok_or_else(|| bad("", format!("hint {i} is not a corner component")))?);
-        removed.push(i);
+        chosen.push((i, corner_hint(hint).map_err(|m| bad("", m))?.ok_or_else(|| bad("", format!("hint {i} is not a corner component")))?));
     }
+    let (chosen, removed) = drawn_and_removed(font, layer, &chosen);
     let fitted = fit_extra_corners(font, &layer.master, &layer.shapes, &chosen);
     for (c, fitted) in chosen.iter().zip(&fitted) {
         if fitted.is_none() && matches!(c.target, CornerTarget::Intersection { .. }) {
@@ -448,6 +462,21 @@ pub fn decompose_joined_corners(font: &Font, layer: &Layer, indices: &[usize]) -
     let kept = layer.info.hints.iter().enumerate().filter(|(i, _)| !removed.contains(i)).map(|(_, h)| h.clone());
     out.info.hints = kept.collect();
     Ok(out)
+}
+
+/// Of the corners `chosen` for decomposing (positions in the layer's hints and corners), those the
+/// outline draws, and the positions of all that go: the chosen ones, and those left undrawn because
+/// a chosen one is on their node.
+fn drawn_and_removed(font: &Font, layer: &Layer, chosen: &[(usize, CornerHint)]) -> (Vec<CornerHint>, BTreeSet<usize>) {
+    let repeated = fit_corners(font, layer, None).ok().flatten().map(|f| f.repeated).unwrap_or_default();
+    let undrawn: BTreeSet<usize> = repeated.iter().map(|f| f.hint).collect();
+    let drawn: Vec<CornerHint> = chosen.iter().filter(|(i, _)| !undrawn.contains(i)).map(|(_, c)| c.clone()).collect();
+    let mut removed: BTreeSet<usize> = chosen.iter().map(|(i, _)| *i).collect();
+    removed.extend(undrawn.into_iter().filter(|&i| {
+        let corner = layer.info.hints.get(i).and_then(|h| corner_hint(h).ok().flatten());
+        corner.is_some_and(|corner| drawn.iter().any(|c| c.target == corner.target))
+    }));
+    (drawn, removed)
 }
 
 /// `hint` with the nodes of its origin, each `(old, new)`, on the same paths.
@@ -481,6 +510,14 @@ struct Inserted {
     shape: usize,
     vertex: usize,
     added: usize,
+    /// The nodes went to the front of the list, as those after a closed path's last node do.
+    front: bool,
+}
+
+/// How far the nodes added by `inserted` move node `vertex` of path `shape` in the node list: a
+/// corner moves every node after its own, and one whose nodes went to the front moves them all.
+fn shift_of(inserted: &[Inserted], shape: usize, vertex: usize) -> usize {
+    inserted.iter().filter(|ins| ins.shape == shape && (ins.front || ins.vertex < vertex)).map(|ins| ins.added).sum()
 }
 
 /// What [`apply`] did: where each corner went, and the positions in its `hints` of those it
@@ -489,6 +526,8 @@ struct Inserted {
 struct Applied {
     inserted: Vec<Inserted>,
     failed: Vec<(usize, String)>,
+    /// The positions of those on a node that already has a corner.
+    repeated: Vec<usize>,
     emptied: Vec<usize>,
     /// The places of the corners when they were asked for, each with its position in `hints`.
     placed: Vec<Placed>,
@@ -498,7 +537,7 @@ struct Applied {
 /// fitted, so that a corner left out leaves its two paths unjoined.
 const MAX_JOIN_ROUNDS: usize = 4;
 
-/// Fits `hints` into `shapes`, earlier paths and nodes first, and says where each went; the paths
+/// Fits `hints` into `shapes` in their order, and says where each went; the paths
 /// that cross at a corner's extra node are joined first. A hint counts a closed path's nodes as the reference's format
 /// stores them, with the start node last (glyphsLib keeps that numbering in a UFO's hints), while
 /// the model keeps the start node first; the paths are turned to the format's order for the
@@ -534,7 +573,7 @@ fn apply(font: &Font, master: &str, shapes: &mut Vec<Shape>, hints: &[CornerHint
         let rejoin = applied.failed.iter().any(|(k, _)| matches!(hints.get(*k).map(|h| h.target), Some(CornerTarget::Intersection { .. })));
         failed.append(&mut applied.failed);
         if !rejoin {
-            return Ok(Applied { inserted: applied.inserted, failed, emptied: applied.emptied, placed: applied.placed });
+            return Ok(Applied { failed, ..applied });
         }
     }
     Err(CornerError { corner: String::new(), message: "the corners on extra nodes keep failing as others are left out".into() })
@@ -600,36 +639,27 @@ fn apply_in_format_order(
     skip: &BTreeSet<usize>,
     note: bool,
 ) -> Result<Applied, CornerError> {
-    let mut targets: Vec<(usize, usize, usize, &CornerHint)> = hints
-        .iter()
-        .enumerate()
-        .filter(|(k, _)| !skip.contains(k))
-        .filter_map(|(k, h)| {
-            let (shape, node) = match h.target {
-                CornerTarget::Node { shape, node } => joined.node(shape, node)?,
-                CornerTarget::Intersection { shape, node, other_shape, other_node } => joined.extra([shape, node, other_shape, other_node])?,
-            };
-            Some((shape, node, k, h))
-        })
-        .collect();
-    targets.sort_by_key(|&(shape, node, ..)| (shape, node));
-    // Each corner moves the nodes after it, so later corners on the same path add what the
-    // earlier ones inserted to their node index (fontc's bookkeeping).
-    let lengths: Vec<usize> = shapes.iter().map(|s| if let Shape::Path(p) = s { p.nodes.len() } else { 0 }).collect();
-    let mut inserted = Vec::new();
-    let mut failed = Vec::new();
-    let mut placed = Vec::new();
-    let mut delta = 0usize;
-    let mut current = None;
+    // Whether each path is closed, and its nodes before any corner is added.
+    let paths: Vec<(bool, usize)> = shapes.iter().map(|s| if let Shape::Path(p) = s { (p.closed, p.nodes.len()) } else { (false, 0) }).collect();
+    let mut applied = Applied { inserted: Vec::new(), failed: Vec::new(), repeated: Vec::new(), emptied: joined.emptied.clone(), placed: Vec::new() };
+    let mut taken: BTreeSet<(usize, usize)> = BTreeSet::new();
     let mut work = 0usize;
-    for (shape, node, k, hint) in targets {
-        if current != Some(shape) {
-            current = Some(shape);
-            delta = 0;
-        }
+    // The order matters where a corner cuts a curve that ends at another corner's node.
+    for (k, hint) in hints.iter().enumerate().filter(|(k, _)| !skip.contains(k)) {
+        let target = match hint.target {
+            CornerTarget::Node { shape, node } => joined.node(shape, node),
+            CornerTarget::Intersection { shape, node, other_shape, other_node } => joined.extra([shape, node, other_shape, other_node]),
+        };
+        let Some((shape, node)) = target else { continue };
         let Some(glyph) = font.glyph(&hint.name) else { continue };
+        let (closed, len) = paths.get(shape).copied().unwrap_or_default();
+        let vertex = node.checked_rem(len).unwrap_or(node);
+        if taken.contains(&(shape, vertex)) {
+            applied.repeated.push(k);
+            continue;
+        }
         let limit = |message: String| CornerError { corner: hint.name.clone(), message };
-        charge(&mut work, reading_cost(glyph)).map_err(limit)?;
+        charge(&mut work, reading_cost(glyph).saturating_add(applied.inserted.len())).map_err(limit)?;
         // A fit changes its path as it goes: a copy puts it back when the corner is left out.
         let before = match shapes.get(shape) {
             Some(Shape::Path(p)) => {
@@ -639,18 +669,16 @@ fn apply_in_format_order(
             _ => None,
         };
         let count = shapes.len();
-        let result = CornerComponent::new(glyph, master, hint.scale)
-            .map_err(Stop::Corner)
-            .and_then(|component| fit(shapes, component, hint, shape, node, delta, &mut work));
+        let at = vertex.saturating_add(shift_of(&applied.inserted, shape, vertex));
+        let result =
+            read_corner(glyph, master, hint.scale).map_err(Stop::Corner).and_then(|corner| fit(shapes, corner, hint.alignment, shape, at, &mut work));
         match result {
             Ok(fitted) => {
                 if note && let Some((by, off)) = place_of(glyph, master, hint, &fitted, shapes, shape, count) {
-                    placed.push(Placed { hint: k, by, off });
+                    applied.placed.push(Placed { hint: k, by, off });
                 }
-                let added = fitted.added;
-                let vertex = lengths.get(shape).and_then(|&len| node.checked_rem(len)).unwrap_or(node);
-                inserted.push(Inserted { shape, vertex, added });
-                delta = delta.saturating_add(added);
+                taken.insert((shape, vertex));
+                applied.inserted.push(Inserted { shape, vertex, added: fitted.added, front: closed && vertex + 1 == len });
             }
             Err(Stop::Layer(message)) => return Err(limit(message)),
             Err(Stop::Corner(message)) => {
@@ -658,11 +686,11 @@ fn apply_in_format_order(
                 if let (Some(before), Some(Shape::Path(p))) = (before, shapes.get_mut(shape)) {
                     *p = before;
                 }
-                failed.push((k, message));
+                applied.failed.push((k, message));
             }
         }
     }
-    Ok(Applied { inserted, failed, emptied: joined.emptied.clone(), placed })
+    Ok(applied)
 }
 
 /// Why [`fit`] stopped: this corner cannot be fitted, or the layer passes a limit.
@@ -710,13 +738,19 @@ fn place_of(glyph: &Glyph, master: &str, hint: &CornerHint, fitted: &Fitted, sha
     let origin = anchor_point(layer, "origin").unwrap_or_default();
     // The whole scale of the hint, also where layers for sizes draw a part of it: what they draw otherwise than a stretch is `off`.
     let by = fitted.place * Affine::scale_non_uniform(hint.scale.x, hint.scale.y) * Affine::translate(-origin.to_vec2());
-    let drawn: Vec<Path> = layer_paths(layer).into_iter().map(|p| p.resolved().into_owned()).collect();
-    let (corner, closed) = drawn.split_first()?;
+    let mut drawn: Vec<Path> = layer_paths(layer).into_iter().map(|p| p.resolved().into_owned()).collect();
+    if drawn.is_empty() {
+        return None;
+    }
+    let mut corner = CornerShape::new(drawn.remove(0), drawn, None, None);
+    if hint.is_flipped() {
+        // A mirrored corner runs the other way round.
+        corner.reverse();
+    }
     let Some(Shape::Path(host)) = shapes.get(shape) else { return None };
     let copy = host.nodes.get(fitted.start).into_iter().chain(host.nodes.iter().skip(fitted.first).take(fitted.added));
-    // A mirrored corner runs the other way round.
-    let mut off = if hint.is_flipped() { farthest(by, corner.nodes.iter().rev().zip(copy)) } else { farthest(by, corner.nodes.iter().zip(copy)) };
-    for (path, copy) in closed.iter().zip(shapes.iter().skip(others)) {
+    let mut off = farthest(by, corner.path.nodes.iter().zip(copy));
+    for (path, copy) in corner.others.iter().zip(shapes.iter().skip(others)) {
         if let Shape::Path(copy) = copy {
             off = off.max(farthest(by, path.nodes.iter().zip(&copy.nodes)));
         }
@@ -724,17 +758,15 @@ fn place_of(glyph: &Glyph, master: &str, hint: &CornerHint, fitted: &Fitted, sha
     Some((by, off))
 }
 
-/// Splices one corner into path `shape` at node `node + delta`.
+/// Splices one corner into path `shape` at its node `at`, a closed path's start node last.
 fn fit(
     shapes: &mut Vec<Shape>,
-    mut component: CornerComponent,
-    hint: &CornerHint,
+    mut corner: CornerShape,
+    alignment: CornerAlignment,
     shape: usize,
-    node: usize,
-    delta: usize,
+    at: usize,
     work: &mut usize,
 ) -> Result<Fitted, Stop> {
-    let flipped = hint.is_flipped();
     let Some(Shape::Path(path)) = shapes.get_mut(shape) else {
         return Err(format!("there is no path at shape index {shape}").into());
     };
@@ -742,76 +774,95 @@ fn fit(
     if len < 2 {
         return Err(format!("the path at shape index {shape} has fewer than two nodes").into());
     }
-    let point_idx = node.checked_add(delta).ok_or("the node index is too large")? % len;
-    if path.nodes.get(point_idx).is_some_and(|n| !n.on_curve()) {
+    let node = path.nodes.get(at).ok_or("the node index is out of range")?;
+    if !node.on_curve() {
         return Err("the corner sits on an off-curve node".into());
     }
-    component.apply_transform(Affine::scale_non_uniform(component.scale.x, component.scale.y));
-    let state = component.align_to_main_path(&path.nodes, hint, point_idx)?;
-    let mut instroke_pt = state.instroke_pt;
-    // The exit anchor of a mirrored corner: the incoming stroke is cut at the anchor and the
-    // corner's end node, now its first, stays where it was drawn.
-    let exit_on_instroke = if flipped { component.exit } else { None };
-    let original_outstroke = next_segment(&path.nodes, point_idx).ok_or("the node has no outgoing segment")?;
-    if let Some(exit) = exit_on_instroke {
-        instroke_pt = exit;
-    } else if hint.alignment != CornerAlignment::Right && state.correction {
-        instroke_pt = component.recompute_instroke_intersection_point(&path.nodes, point_idx).unwrap_or(instroke_pt);
-        if !matches!(next_segment(&component.corner_path.nodes, 0), Some(PathSeg::Line(_))) {
-            component.stretch_first_seg_to_fit(instroke_pt);
+    let node = node.point();
+    let instroke = previous_segment(&path.nodes, at).ok_or("the node has no incoming segment")?;
+    let outstroke = next_segment(&path.nodes, at).ok_or("the node has no outgoing segment")?;
+    let (incoming, outgoing) = (Stroke::new(instroke.reverse()), Stroke::new(outstroke));
+    let (cuts, place) = corner.place(alignment, node, (incoming, outgoing));
+
+    // The corner's first node takes the place of the path's node.
+    let handle = prev_idx(len, at);
+    match instroke {
+        PathSeg::Line(_) => set_point(&mut path.nodes, at, corner.first()),
+        // The corner starts beyond the curve's far end. The stroke then runs straight, and keeps its
+        // handles so that the masters stay compatible.
+        curve if cuts.past.0 => {
+            let (start, end) = (curve.start(), rounded(corner.first()));
+            let along = |f: f64| start + (end - start) * f;
+            if matches!(curve, PathSeg::Quad(_)) {
+                set_point(&mut path.nodes, handle, along(0.5));
+            } else {
+                set_point(&mut path.nodes, prev_idx(len, handle), along(1.0 / 3.0));
+                set_point(&mut path.nodes, handle, along(2.0 / 3.0));
+            }
+            set_point(&mut path.nodes, at, end);
+        }
+        PathSeg::Quad(q) => {
+            let part = q.subsegment(0.0..1.0 - incoming.t_at(cuts.distances.0));
+            set_point(&mut path.nodes, handle, part.p1);
+            set_point(&mut path.nodes, at, part.p2);
+        }
+        PathSeg::Cubic(_) => {
+            if let Some([h1, h2, end]) = Stroke::new(instroke).part(0.0, 1.0 - incoming.t_at(cuts.distances.0)) {
+                set_point(&mut path.nodes, prev_idx(len, handle), h1);
+                set_point(&mut path.nodes, handle, h2);
+                set_point(&mut path.nodes, at, end);
+            }
         }
     }
-    if !state.empty_instroke {
-        split_instroke(&mut path.nodes, point_idx, instroke_pt).ok_or("the node has no incoming segment")?;
-    }
-    if exit_on_instroke.is_some() || state.empty_instroke {
-        set_point(&mut path.nodes, point_idx, component.first_point());
-    }
 
-    let new_nodes: Vec<Node> = component.corner_path.nodes.iter().skip(1).cloned().map(|node| round_node(node).anew()).collect();
+    let new_nodes: Vec<Node> = corner.path.nodes.iter().skip(1).cloned().map(|node| round_node(node).anew()).collect();
     let added = new_nodes.len();
     if len.saturating_add(added) > MAX_OUTLINE_ELEMENTS {
         return Err(Stop::Layer(format!("the path with its corners has more than {MAX_OUTLINE_ELEMENTS} nodes")));
     }
-    let others: usize = component.other_paths.iter().map(|p| p.nodes.len()).sum();
+    let others: usize = corner.others.iter().map(|p| p.nodes.len()).sum();
     charge(work, len.saturating_add(added.saturating_add(others).saturating_mul(ADDED_NODE_COST))).map_err(Stop::Layer)?;
-    let insert_pt = next_idx(len, point_idx);
-    if insert_pt > path.nodes.len() {
-        return Err("the node index is out of range".into());
-    }
-    path.nodes.splice(insert_pt..insert_pt, new_nodes);
-    // The last inserted node starts the outgoing stroke.
-    let new_outstroke_idx = prev_idx(path.nodes.len(), insert_pt + added);
-    if !state.empty_outstroke
-        && let Some(p) = component.recompute_outstroke_intersection_point(original_outstroke, flipped)
-    {
-        fixup_outstroke(&mut path.nodes, original_outstroke, p, new_outstroke_idx);
-        // With an exit anchor the outgoing stroke is cut at the anchor and the end node stays.
-        if !flipped
-            && component.exit.is_some()
-            && let (Some(end), Some(n)) = (component.corner_path.nodes.last(), path.nodes.get_mut(new_outstroke_idx))
-        {
-            (n.x, n.y) = (ot_round(end.x), ot_round(end.y));
+    // After a closed path's last node, its start node, comes its first.
+    let insert_at = if path.closed { next_idx(len, at) } else { at + 1 };
+    path.nodes.splice(insert_at..insert_at, new_nodes);
+    // The last inserted node starts the outgoing stroke, which keeps the handles of what is left of it.
+    if !cuts.past.1 {
+        let handle = next_idx(path.nodes.len(), (insert_at + added).saturating_sub(1));
+        let t = outgoing.t_at(cuts.distances.1);
+        match outstroke {
+            PathSeg::Line(_) => {}
+            PathSeg::Quad(q) => set_point(&mut path.nodes, handle, q.subsegment(t..1.0).p1),
+            PathSeg::Cubic(_) => {
+                if let Some([h1, h2, _]) = outgoing.part(t, 1.0) {
+                    let second = next_idx(path.nodes.len(), handle);
+                    set_point(&mut path.nodes, handle, h1);
+                    set_point(&mut path.nodes, second, h2);
+                }
+            }
         }
     }
     if !path.nodes.iter().all(|n| in_range(n.x) && in_range(n.y)) {
         return Err("the fitted corner is not a number or lies beyond the coordinate limit".into());
     }
-    for mut other in component.other_paths {
+    for mut other in corner.others {
         other.nodes = other.nodes.into_iter().map(round_node).collect();
         if !other.nodes.iter().all(|n| in_range(n.x) && in_range(n.y)) {
             return Err("a closed path of the corner lies beyond the coordinate limit".into());
         }
         shapes.push(Shape::Path(other));
     }
-    // Behind the last node of the path the corner is at the front, and moves the host node.
-    let start = if insert_pt <= point_idx { point_idx + added } else { point_idx };
-    Ok(Fitted { added, start, first: insert_pt, place: state.place })
+    // Behind the last node of a closed path the corner is at the front, and moves the host node.
+    let start = if insert_at <= at { at.saturating_add(added) } else { at };
+    Ok(Fitted { added, start, first: insert_at, place })
 }
 
 /// Rounds half up, as fontc's `OtRound` does.
 fn ot_round(v: f64) -> f64 {
     (v + 0.5).floor()
+}
+
+fn rounded(p: Point) -> Point {
+    Point::new(ot_round(p.x), ot_round(p.y))
 }
 
 fn round_node(mut n: Node) -> Node {
@@ -907,250 +958,42 @@ fn degenerate(seg: PathSeg) -> bool {
 
 fn set_point(nodes: &mut [Node], idx: usize, p: Point) {
     if let Some(n) = nodes.get_mut(idx) {
-        (n.x, n.y) = (ot_round(p.x), ot_round(p.y));
+        let p = rounded(p);
+        (n.x, n.y) = (p.x, p.y);
     }
 }
 
-/// Cuts the segment ending at `point_idx` where it is nearest to `intersection`.
-fn split_instroke(nodes: &mut [Node], point_idx: usize, intersection: Point) -> Option<()> {
-    let len = nodes.len();
-    let instroke = previous_segment(nodes, point_idx)?;
-    let t = instroke.nearest(intersection, 1e-6).t;
-    match instroke.subsegment(0.0..t) {
-        PathSeg::Line(l) => set_point(nodes, point_idx, l.p1),
-        PathSeg::Quad(q) => {
-            set_point(nodes, point_idx, q.p2);
-            set_point(nodes, prev_idx(len, point_idx), q.p1);
-        }
-        PathSeg::Cubic(c) => {
-            set_point(nodes, point_idx, c.p3);
-            let i = prev_idx(len, point_idx);
-            set_point(nodes, i, c.p2);
-            set_point(nodes, prev_idx(len, i), c.p1);
-        }
+/// The corner glyph's layer for `master`, moved so its origin (the `origin` anchor, or the layer
+/// origin) is at (0, 0) and scaled by `scale`, for which its intermediate layers are interpolated.
+fn read_corner(glyph: &Glyph, master: &str, scale: Vec2) -> Result<CornerShape, String> {
+    let layer = corner_layer(glyph, master).ok_or_else(|| format!("the corner glyph has no layer for master `{master}`"))?;
+    let mut paths: Vec<Path> = layer_paths(layer).into_iter().map(|p| p.resolved().into_owned()).collect();
+    if paths.is_empty() {
+        return Err("the corner glyph has no paths".into());
     }
-    Some(())
-}
-
-/// Makes the outgoing segment start at `point_idx` with the part of `original` beyond the point
-/// nearest to `intersection`.
-fn fixup_outstroke(nodes: &mut [Node], original: PathSeg, intersection: Point, point_idx: usize) {
-    let len = nodes.len();
-    let t = original.nearest(intersection, 1e-6).t;
-    match original.subsegment(t..1.0) {
-        PathSeg::Line(l) => set_point(nodes, point_idx, l.p0),
-        PathSeg::Quad(q) => {
-            set_point(nodes, point_idx, q.p0);
-            set_point(nodes, next_idx(len, point_idx), q.p1);
-        }
-        PathSeg::Cubic(c) => {
-            set_point(nodes, point_idx, c.p0);
-            let i = next_idx(len, point_idx);
-            set_point(nodes, i, c.p1);
-            set_point(nodes, next_idx(len, i), c.p2);
-        }
+    let anchors = CornerAnchors {
+        origin: anchor_point(layer, "origin").unwrap_or_default(),
+        left: anchor_point(layer, "left"),
+        right: anchor_point(layer, "right"),
+    };
+    let (points, scale) = sized_points(glyph, layer, &anchors, scale);
+    // A curve cut at no number would draw such a corner without its first node.
+    if !points.iter().all(|p| p.is_finite()) {
+        return Err("the corner glyph has a coordinate that is not a finite number".into());
     }
-}
-
-/// The corner glyph's paths for one fitting.
-struct CornerComponent {
-    /// The open path spliced into the host path.
-    corner_path: Path,
-    /// The other paths, added to the layer.
-    other_paths: Vec<Path>,
-    /// The entry and exit anchors, moved with the paths.
-    entry: Option<Point>,
-    exit: Option<Point>,
-    /// The scale left to apply geometrically after intermediate layers took their share.
-    scale: Vec2,
-}
-
-impl CornerComponent {
-    /// The corner glyph's layer for `master`, moved so its origin (the `origin` anchor, or the
-    /// layer origin) is at (0, 0), with intermediate layers interpolated for `scale`.
-    fn new(glyph: &Glyph, master: &str, scale: Vec2) -> Result<Self, String> {
-        let layer = corner_layer(glyph, master).ok_or_else(|| format!("the corner glyph has no layer for master `{master}`"))?;
-        let mut paths: Vec<Path> = layer_paths(layer).into_iter().map(|p| p.resolved().into_owned()).collect();
-        let corner_path = paths.first().ok_or("the corner glyph has no paths")?;
-        let (Some(first), Some(second)) = (corner_path.nodes.first(), corner_path.nodes.get(1)) else {
-            return Err("the corner glyph's path has fewer than two nodes".into());
-        };
-        // The path faces right when it leaves its start node to the right; the anchor names swap.
-        let (entry_name, exit_name) = if second.x > first.x { ("right", "left") } else { ("left", "right") };
-        let anchors = CornerAnchors {
-            origin: anchor_point(layer, "origin").unwrap_or_default(),
-            entry: anchor_point(layer, entry_name).map(|p| (entry_name, p)),
-            exit: anchor_point(layer, exit_name).map(|p| (exit_name, p)),
-        };
-        let (points, scale) = sized_points(glyph, layer, &anchors, scale);
-        let mut points = points.into_iter();
-        for (n, p) in paths.iter_mut().flat_map(Path::from_start_mut).zip(points.by_ref()) {
-            (n.x, n.y) = (p.x, p.y);
-        }
-        let entry = anchors.entry.and_then(|_| points.next());
-        let exit = anchors.exit.and_then(|_| points.next());
-        let corner_path = paths.remove(0);
-        Ok(Self { corner_path, other_paths: paths, entry, exit, scale })
+    let mut points = points.into_iter();
+    for (n, p) in paths.iter_mut().flat_map(Path::from_start_mut).zip(points.by_ref()) {
+        (n.x, n.y) = (p.x, p.y);
     }
-
-    fn apply_transform(&mut self, transform: Affine) {
-        for node in self.corner_path.nodes.iter_mut().chain(self.other_paths.iter_mut().flat_map(|p| p.nodes.iter_mut())) {
-            let p = transform * node.point();
-            (node.x, node.y) = (p.x, p.y);
-        }
-        self.entry = self.entry.map(|p| transform * p);
-        self.exit = self.exit.map(|p| transform * p);
+    let left = anchors.left.and_then(|_| points.next());
+    let right = anchors.right.and_then(|_| points.next());
+    let path = paths.remove(0);
+    let mut corner = CornerShape::new(path, paths, left, right);
+    if corner.path.nodes.len() < 2 {
+        return Err("the corner glyph's path has fewer than two nodes".into());
     }
-
-    fn first_point(&self) -> Point {
-        self.corner_path.nodes.first().map(Node::point).unwrap_or_default()
-    }
-
-    fn last_point(&self) -> Point {
-        self.corner_path.nodes.last().map(Node::point).unwrap_or_default()
-    }
-
-    /// Where the corner ends: its exit anchor, or the end node.
-    fn end_point(&self) -> Point {
-        self.exit.unwrap_or_else(|| self.last_point())
-    }
-
-    /// Reverses the corner path. Each on-curve node takes the kind of the segment that now ends
-    /// at it.
-    fn reverse_corner_path(&mut self) {
-        let nodes = &mut self.corner_path.nodes;
-        nodes.reverse();
-        let mut prev_off = false;
-        for (i, n) in nodes.iter_mut().enumerate() {
-            if n.kind != NodeKind::OffCurve && i > 0 {
-                n.kind = match (prev_off, n.kind) {
-                    (true, NodeKind::Line) => NodeKind::Curve,
-                    (false, NodeKind::Curve | NodeKind::QCurve) => NodeKind::Line,
-                    (_, kind) => kind,
-                };
-            }
-            prev_off = n.kind == NodeKind::OffCurve;
-        }
-    }
-
-    /// Rotates the corner by the hint's alignment and places its origin on the node; with an
-    /// entry anchor, then slides it along its baseline until the anchor is on the stroke the
-    /// corner's start node belongs to: the incoming one, or the outgoing one of a mirrored corner.
-    fn align_to_main_path(&mut self, nodes: &[Node], hint: &CornerHint, point_idx: usize) -> Result<AlignmentState, String> {
-        let flipped = hint.is_flipped();
-        let (start, end) = (self.first_point(), self.end_point());
-        let mut angle = (-end.y).atan2(end.x);
-        if flipped {
-            angle += std::f64::consts::FRAC_PI_2;
-            self.reverse_corner_path();
-        }
-        let instroke = previous_segment(nodes, point_idx).ok_or("the node has no incoming segment")?;
-        let outstroke = next_segment(nodes, point_idx).ok_or("the node has no outgoing segment")?;
-        let (empty_instroke, empty_outstroke) = (degenerate(instroke), degenerate(outstroke));
-        // The direction a stroke of no length is read to have.
-        let up = std::f64::consts::FRAC_PI_2;
-        let target = point_at(nodes, point_idx).ok_or("the node does not exist")?;
-
-        // How far the corner reaches along each stroke.
-        let (out_reach, in_reach) = if flipped { (start.y, end.x) } else { (end.x, start.y) };
-        let outstroke_angle = if empty_outstroke { up } else { (outstroke.eval(outstroke.inv_arclen(out_reach.abs(), 1e-6)) - target).angle() };
-
-        let (mut instroke_pt, instroke_angle, correction) = if empty_instroke {
-            (target, up + std::f64::consts::FRAC_PI_2, false)
-        } else {
-            let t = instroke.inv_arclen(in_reach.abs(), 1e-6);
-            let at = instroke.reverse().eval(t);
-            let angle = (target - at).angle() + std::f64::consts::FRAC_PI_2;
-            (at, angle, !(py_is_close(t, 0.0) || py_is_close(t, 1.0)))
-        };
-        angle += match hint.alignment {
-            CornerAlignment::Left => outstroke_angle,
-            CornerAlignment::Right => instroke_angle,
-            CornerAlignment::Both => (instroke_angle + outstroke_angle) / 2.0,
-            CornerAlignment::Unused | CornerAlignment::Unaligned => 0.0,
-        };
-        let mut place = Affine::translate(target.to_vec2()).pre_rotate(angle);
-        self.apply_transform(place);
-
-        if let Some(entry) = self.entry {
-            let along = Vec2::from_angle(angle);
-            // Read towards the node, as the incoming stroke is.
-            let stroke = if flipped { outstroke.reverse() } else { instroke };
-            if let Some(hit) = unbounded_seg_seg_intersection(PathSeg::Line(Line::new(entry, entry + along)), stroke) {
-                let shift = along * (hit - entry).dot(along);
-                if shift.x.is_finite() && shift.y.is_finite() {
-                    self.apply_transform(Affine::translate(shift));
-                    place = Affine::translate(shift) * place;
-                    if flipped {
-                        // The baseline of a mirrored corner lies along the incoming stroke, so the
-                        // slide moves the place where that stroke is cut.
-                        instroke_pt += shift;
-                    }
-                }
-            }
-        }
-        Ok(AlignmentState { instroke_pt, correction, empty_instroke, empty_outstroke, place })
-    }
-
-    /// Where the corner's first segment, taken as a line, crosses the incoming stroke.
-    fn recompute_instroke_intersection_point(&self, nodes: &[Node], point_idx: usize) -> Option<Point> {
-        let (a, b) = (self.corner_path.nodes.first()?, self.corner_path.nodes.get(1)?);
-        let instroke = previous_segment(nodes, point_idx)?;
-        unbounded_seg_seg_intersection(PathSeg::Line(Line::new(a.point(), b.point())), instroke)
-    }
-
-    /// Where the outgoing stroke starts again after the corner.
-    fn recompute_outstroke_intersection_point(&self, original_outstroke: PathSeg, flipped: bool) -> Option<Point> {
-        if flipped {
-            let last = self.corner_path.nodes.len().checked_sub(1)?;
-            unbounded_seg_seg_intersection(previous_segment(&self.corner_path.nodes, last)?, original_outstroke)
-        } else {
-            let nearest = original_outstroke.nearest(self.end_point(), 1e-6);
-            Some(original_outstroke.eval(nearest.t))
-        }
-    }
-
-    /// Moves the first off-curve node by what the start node would move to reach the stroke.
-    fn stretch_first_seg_to_fit(&mut self, intersection: Point) {
-        let delta = intersection - self.first_point();
-        if let Some(n) = self.corner_path.nodes.get_mut(1) {
-            (n.x, n.y) = (n.x + delta.x, n.y + delta.y);
-        }
-    }
-}
-
-struct AlignmentState {
-    instroke_pt: Point,
-    correction: bool,
-    /// The incoming or outgoing stroke of the host node has no length.
-    empty_instroke: bool,
-    empty_outstroke: bool,
-    /// The turn, the move and the slide that put the corner there.
-    place: Affine,
-}
-
-/// Where two segments meet when lines among them are taken as unbounded.
-fn unbounded_seg_seg_intersection(seg1: PathSeg, seg2: PathSeg) -> Option<Point> {
-    match (seg1, seg2) {
-        (PathSeg::Line(one), PathSeg::Line(two)) => one.crossing_point(two),
-        (seg, PathSeg::Line(line)) | (PathSeg::Line(line), seg) => {
-            // Far enough for any outline within the coordinate limit.
-            const LITERALLY_UNBOUNDED: f64 = 1e9;
-            if line.p0 == line.p1 {
-                return None;
-            }
-            let direction = (line.p1 - line.p0).normalize();
-            let extended = Line::new(line.p0 - direction * LITERALLY_UNBOUNDED, line.p1 + direction * LITERALLY_UNBOUNDED);
-            seg.intersect_line(extended).first().map(|hit| seg.eval(hit.segment_t))
-        }
-        _ => None,
-    }
-}
-
-/// Python's `math.isclose` with its default tolerances.
-fn py_is_close(a: f64, b: f64) -> bool {
-    const REL_TOL: f64 = 1e-09;
-    (a - b).abs() <= REL_TOL * a.abs().max(b.abs())
+    corner.scale(scale);
+    Ok(corner)
 }
 
 /// The width and height in percent an intermediate corner layer's name gives
@@ -1190,16 +1033,16 @@ fn anchor_point(layer: &Layer, name: &str) -> Option<Point> {
 }
 
 /// The anchors of the corner glyph's master layer that the fitting reads: the place of `origin`
-/// (the layer origin without one), and the entry and exit anchors with their names.
+/// (the layer origin without one), `left` and `right`.
 struct CornerAnchors {
     origin: Point,
-    entry: Option<(&'static str, Point)>,
-    exit: Option<(&'static str, Point)>,
+    left: Option<Point>,
+    right: Option<Point>,
 }
 
 impl CornerAnchors {
     /// What is fitted of `layer`, a layer of the corner glyph: every node of its paths, each path
-    /// from its start node on, then the entry and the exit anchor where the master layer has them,
+    /// from its start node on, then the `left` and the `right` anchor where the master layer has them,
     /// all measured from the origin. An anchor `layer` lacks is at the master layer's offset.
     fn points(&self, layer: &Layer) -> Vec<Point> {
         let origin = anchor_point(layer, "origin").unwrap_or(self.origin).to_vec2();
@@ -1207,8 +1050,10 @@ impl CornerAnchors {
         for path in layer_paths(layer) {
             out.extend(path.resolved().from_start().map(|n| n.point() - origin));
         }
-        for &(name, master) in [&self.entry, &self.exit].into_iter().flatten() {
-            out.push(anchor_point(layer, name).map_or(master - self.origin.to_vec2(), |p| p - origin));
+        for (name, master) in [("left", self.left), ("right", self.right)] {
+            if let Some(master) = master {
+                out.push(anchor_point(layer, name).map_or(master - self.origin.to_vec2(), |p| p - origin));
+            }
         }
         out
     }
