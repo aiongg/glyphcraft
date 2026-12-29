@@ -49,6 +49,26 @@ enum Landing {
     Below,
 }
 
+/// The first row while a component or a path is open alone: what is open, and the way back.
+fn way_out(ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>) {
+    let Some(tab) = cx.tab().filter(|tab| !tab.inside().is_empty() || tab.alone().is_some()) else { return };
+    let glyph = &here.glyph.name;
+    let words = tab.alone().map_or_else(|| glyph.to_string(), |alone| format!("{glyph} › {}", alone.name));
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Leave {words}")));
+    let look = Look::of(ui);
+    ui.painter().rect_filled(rect, 0.0, if response.hovered() { look.hover } else { look.band });
+    let arrow = pos2(rect.left() + gap::S + size::ICON / 2.0, rect.center().y);
+    icons::paint(ui.painter(), arrow, "move-left", size::ICON, look.icon);
+    words_as(ui, rect.with_min_x(arrow.x + size::ICON / 2.0), &words, Face::Bold, look.text);
+    ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, look.line));
+    if response.on_hover_text("Back (Esc)").clicked() {
+        cx.change_tab(|tab| {
+            tab.go_out();
+        });
+    }
+}
+
 /// The masters alone, while no letter is open.
 pub(super) fn masters_only(ui: &mut Ui, cx: &Cx<'_>) {
     let Some(font) = cx.font() else { return };
@@ -70,6 +90,7 @@ pub(super) fn show(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>
     let lines = lines(here, panel.touched.get(&panel.glyph).unwrap_or(&nothing), panel.filter);
     let reasons = matching::reasons(panel, ui, cx, here);
     let selected = act::selected_shapes(cx, here);
+    way_out(ui, cx, here);
     let (left, width, top) = (ui.max_rect().left(), ui.available_width(), ui.cursor().top());
     let mut landing = None;
     let mut reason = None;
