@@ -154,6 +154,7 @@ const CHOICES: &[(&str, Choice)] = &[
     ("color", Choice::Switch),
     ("colorFormat", Choice::One(&["auto", "colr", "svg", "both"])),
     ("svgPalette", Choice::Place),
+    ("iconNames", Choice::Switch),
     ("removeOverlap", Choice::Switch),
     ("autohint", Choice::Switch),
     ("webPage", Choice::Switch),

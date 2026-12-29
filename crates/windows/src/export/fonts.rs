@@ -8,6 +8,7 @@ use glyphcraft_kit::controls::{Face, check, check_box, pick, words, words_as};
 use glyphcraft_kit::{Cx, Look, Value, gap, icons, json, size};
 use glyphcraft_widgets::blocks::{OptionPicture, StyleRow, StyleRows, Tabs};
 use glyphcraft_widgets::code_place::show_exports;
+use glyphcraft_widgets::files_in::is_icon_set;
 
 use super::Export;
 use super::choices::COLOR_FORMATS;
@@ -25,6 +26,7 @@ const OPTIONS: f32 = 270.0;
 const CURVES: f32 = 56.0;
 /// The names before the choices of the color tables.
 const NAMED: f32 = 96.0;
+const ICON_NAMES: &str = "Typing an Icon’s Name Gives the Icon";
 
 /// The name of a part with its box and how many fonts it has. Gives the new state of the box.
 fn heading(ui: &mut Ui, name: &str, count: usize, on: Option<bool>, end: impl FnOnce(&mut Ui)) -> Option<bool> {
@@ -224,6 +226,9 @@ impl Export {
         if !self.without.is_empty() {
             super::set(params, "removeGlyphs", json!(self.without));
         }
+        if self.choices.icon_names {
+            super::set(params, "iconNames", json!(true));
+        }
         if !color {
             super::set(params, "color", json!(false));
         } else if each_palette {
@@ -274,7 +279,7 @@ impl Export {
         if let Some(on) = heading(ui, "Static", styles.len(), several.then_some(on), edit) {
             self.choices.fixed = on;
         }
-        ui.push_id("static", |ui| self.fixed_part(ui, on, checked, styles));
+        ui.push_id("static", |ui| self.fixed_part(ui, cx, on, checked, styles));
         if !several {
             return;
         }
@@ -286,11 +291,12 @@ impl Export {
         if let Some(on) = heading(ui, "Variable", variable.len(), Some(on), |_| {}) {
             self.choices.variable = on;
         }
-        ui.push_id("variable", |ui| self.variable_part(ui, on, checked, styles, variable));
+        ui.push_id("variable", |ui| self.variable_part(ui, cx, on, checked, styles, variable));
     }
 
-    fn fixed_part(&mut self, ui: &mut Ui, on: bool, checked: &Checked, styles: &[Style]) {
+    fn fixed_part(&mut self, ui: &mut Ui, cx: &Cx<'_>, on: bool, checked: &Checked, styles: &[Style]) {
         let web = !self.install;
+        let icons = cx.font().is_some_and(is_icon_set);
         let together = self.ticked(styles).len() > 1 && !self.choices.formats[2] && !self.choices.formats[3];
         let mut clicked = None;
         let (words, choices, open) = (&self.words, &mut self.choices, &mut self.more[0]);
@@ -317,6 +323,9 @@ impl Export {
                 more(ui, open, |ui| {
                     option(ui, "Web Page", &mut choices.web_page, None);
                     option(ui, "List of Names and Codes", &mut choices.name_list, None);
+                    if icons {
+                        option(ui, ICON_NAMES, &mut choices.icon_names, None);
+                    }
                     if together {
                         option(ui, "Font Collection", &mut choices.collection, None);
                     }
@@ -339,8 +348,9 @@ impl Export {
         }
     }
 
-    fn variable_part(&mut self, ui: &mut Ui, on: bool, checked: &Checked, styles: &[Style], variable: &[Variable]) {
+    fn variable_part(&mut self, ui: &mut Ui, cx: &Cx<'_>, on: bool, checked: &Checked, styles: &[Style], variable: &[Variable]) {
         let web = !self.install;
+        let icons = cx.font().is_some_and(is_icon_set);
         let mut clicked = None;
         let letters = self.words.letters(styles);
         let (drawn, choices, open) = (&self.words, &mut self.choices, &mut self.more[1]);
@@ -379,6 +389,9 @@ impl Export {
                         option(ui, "Autohint", &mut choices.variable_autohint, None);
                     }
                     option(ui, "Web Page", &mut choices.variable_web_page, None);
+                    if icons {
+                        option(ui, ICON_NAMES, &mut choices.icon_names, None);
+                    }
                     if checked.color {
                         option(ui, "Color", &mut choices.variable_color, None);
                         if checked.palettes > 1 && choices.variable_color {

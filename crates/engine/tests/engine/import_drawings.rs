@@ -393,3 +393,25 @@ fn names_in_use_get_one_choice_for_all() {
     assert_eq!(done(&settings), (None, names(["", "h.1", "k.1", "new"])));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// With `iconNames`, typing the name of an icon gives the icon, the longest name first; a name with a character that
+/// cannot be typed stays out.
+#[test]
+fn typing_the_name_of_an_icon_gives_the_icon() {
+    let dir = temp_dir("icon-names");
+    let mut s = Session::with_document();
+    let files = ["home", "home-outline", "by"].map(|name| svg(&dir, &format!("{name}.svg"), ARTBOARD, "M0 0H24V24H0Z"));
+    run(&mut s, "file.importOutlines", json!({ "files": files, "as": "icons" }));
+    let glyphs = s.font().unwrap().glyphs.len();
+    let out = run(&mut s, "file.exportStatic", json!({ "iconNames": true }));
+    let data = out["fonts"][0]["files"][0]["dataBase64"].as_str().unwrap();
+    let data = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, data).unwrap();
+    let order: Vec<String> = serde_json::from_value(out["glyphOrder"].clone()).unwrap();
+    let shaper = glyphcraft_shaping::ShapingFont::new(std::sync::Arc::from(data.as_slice()), &Default::default()).unwrap();
+    for (typed, icon) in [("home", "home"), ("home-outline", "home-outline"), ("by", "by")] {
+        let glyphs = glyphcraft_shaping::shape(&shaper, &glyphcraft_shaping::ShapeRequest::new(typed)).unwrap();
+        let names: Vec<&str> = glyphs.iter().map(|g| order[usize::from(g.glyph)].as_str()).collect();
+        assert_eq!(names, [icon], "{typed}");
+    }
+    assert_eq!(s.font().unwrap().glyphs.len(), glyphs, "the font itself stays as it is");
+}

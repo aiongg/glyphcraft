@@ -16,6 +16,7 @@ use super::export_check::{self, Build};
 use super::export_fonts::{self, Together};
 use super::export_palettes;
 use super::export_settings::{self, Tab};
+use super::icon_names;
 use super::test_install::{self, Built};
 use super::*;
 use crate::EngineError;
@@ -29,7 +30,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Export Static Fonts",
             [],
             None,
-            "{instances?: [string], keepGlyphs?: [names], removeGlyphs?: [names], outlines?: \"truetype\"|\"cff\", containers?: [\"plain\"|\"woff\"|\"woff2\"], destination?: string, removeOverlap?: bool, autohint?: bool, color?: bool, colorFormat?: \"auto\"|\"colr\"|\"svg\"|\"both\", svgPalette?: number, eachPalette?: bool, cbdt?: bool, timestamp?: number|\"now\", versionStamp?: bool, strict?: bool, useDestination?: bool, testInstall?: bool} compile the active document's exportable instances (or the named ones; a font without instances exports its first master) to static fonts with TrueType (.ttf) or CFF (.otf) outlines, in each container asked for (default plain; WOFF and WOFF2 are .woff and .woff2). An instance between masters is built from the font interpolated at it. keepGlyphs: only these glyphs of the ones that export, with .notdef and space; removeGlyphs: all but these. The parts that a kept glyph is drawn with are built into it, and the document stays as it is. strict (default true): an instance to export whose glyphs have incompatible layers stops the export, naming the glyphs, and nothing is written; false skips and lists it and exports the others. A designspace without axes is refused when it states a location, or when it has two or more sources and instances to build. destination: a folder, created when missing, where each file is named by the instance's fileName parameter, else its PostScript name (with `Unnamed font` standing in for a missing family name in a .glyphs source, and the document's file name in any other), in the sub-folder an instance's Export Folder parameter names (`..` climbs out of the destination); or one file path ending in .ttf, .otf, .woff or .woff2, which sets the outlines and container when they are not given and receives the first instance that can be built (with strict, an incompatible one before it stops the export); without it the fonts are returned as dataBase64. Existing files are replaced; a failing export writes nothing. removeOverlap: merge overlapping contours in every glyph, and turn a composite whose components overlap into one outline unless the parameter Keep Overlapping Components is on (default true; a glyph whose overlaps cannot be removed keeps them, with a warning; a TrueType composite that keeps overlapping components is marked as overlapping). autohint: with CFF outlines, run the PostScript autohinter on every glyph without manual PostScript hints, except those the Disable autohinting for glyphs parameter lists; with TrueType outlines, run the TrueType autohinter on every glyph with the instance's TTFAutohint options and control instructions, in place of the manual TrueType instructions, and then, when the TTFAutohint binary path parameter names a program (desktop only), that program on the finished font (if it fails, the built-in result is written with a warning) (an instance's Autohint parameter overrides this option; default false). color: false leaves out every color table, whatever the font and its instances state, so the font has the normal drawings only (default true). colorFormat: with color, which color tables are written: auto (default) as the font and its instances state, colr COLR without SVG, svg the SVG table without COLR (a variable font has no SVG table), both. svgPalette: the palette, from 0, whose colors the SVG table holds. eachPalette: with color, write besides these fonts one more of each for every palette when there are two or more, holding that palette only, as its first; the family name gets the palette's name (`Palette 2` by its place without one), as do the PostScript, unique, typographic and WWS names and the file names; a master without that palette gives its first. Each such entry of `fonts` has palette: that name (default false). cbdt: also write CBDT and CBLC bitmap tables from the iColor layers (default false). timestamp: seconds since the Unix epoch for the head table (default SOURCE_DATE_EPOCH, else now). versionStamp: append `;GlyphCraft <version>` to the version string (name ID 5) unless the font states its own (default true). A successful export to a destination keeps its outline format, containers, removeOverlap, autohint, cbdt and destination folder for the document as the Export dialog's OTF settings (file.exportSettings), which file.exportAll reuses; useDestination: whether the dialog's Export Destination box was ticked, kept with them (default true) → {fonts: [{instance, source, format, outlines, glyphs, warnings, files: [{name, container, bytes, path? | dataBase64?}]}], skipped: [{instance, source, reason, error? (true: two of its glyphs have one code point, so it is not written, and the other fonts are), codepoints?: [{codepoint, glyphs: [name, name]}], files?: [{name, container}]}], warnings}; with one file also {path? | dataBase64?, bytes, glyphs, glyphOrder}",
+            "{instances?: [string], keepGlyphs?: [names], removeGlyphs?: [names], outlines?: \"truetype\"|\"cff\", containers?: [\"plain\"|\"woff\"|\"woff2\"], destination?: string, removeOverlap?: bool, autohint?: bool, color?: bool, colorFormat?: \"auto\"|\"colr\"|\"svg\"|\"both\", svgPalette?: number, iconNames?: bool, eachPalette?: bool, cbdt?: bool, timestamp?: number|\"now\", versionStamp?: bool, strict?: bool, useDestination?: bool, testInstall?: bool} compile the active document's exportable instances (or the named ones; a font without instances exports its first master) to static fonts with TrueType (.ttf) or CFF (.otf) outlines, in each container asked for (default plain; WOFF and WOFF2 are .woff and .woff2). An instance between masters is built from the font interpolated at it. keepGlyphs: only these glyphs of the ones that export, with .notdef and space; removeGlyphs: all but these. The parts that a kept glyph is drawn with are built into it, and the document stays as it is. strict (default true): an instance to export whose glyphs have incompatible layers stops the export, naming the glyphs, and nothing is written; false skips and lists it and exports the others. A designspace without axes is refused when it states a location, or when it has two or more sources and instances to build. destination: a folder, created when missing, where each file is named by the instance's fileName parameter, else its PostScript name (with `Unnamed font` standing in for a missing family name in a .glyphs source, and the document's file name in any other), in the sub-folder an instance's Export Folder parameter names (`..` climbs out of the destination); or one file path ending in .ttf, .otf, .woff or .woff2, which sets the outlines and container when they are not given and receives the first instance that can be built (with strict, an incompatible one before it stops the export); without it the fonts are returned as dataBase64. Existing files are replaced; a failing export writes nothing. removeOverlap: merge overlapping contours in every glyph, and turn a composite whose components overlap into one outline unless the parameter Keep Overlapping Components is on (default true; a glyph whose overlaps cannot be removed keeps them, with a warning; a TrueType composite that keeps overlapping components is marked as overlapping). autohint: with CFF outlines, run the PostScript autohinter on every glyph without manual PostScript hints, except those the Disable autohinting for glyphs parameter lists; with TrueType outlines, run the TrueType autohinter on every glyph with the instance's TTFAutohint options and control instructions, in place of the manual TrueType instructions, and then, when the TTFAutohint binary path parameter names a program (desktop only), that program on the finished font (if it fails, the built-in result is written with a warning) (an instance's Autohint parameter overrides this option; default false). color: false leaves out every color table, whatever the font and its instances state, so the font has the normal drawings only (default true). colorFormat: with color, which color tables are written: auto (default) as the font and its instances state, colr COLR without SVG, svg the SVG table without COLR (a variable font has no SVG table), both. svgPalette: the palette, from 0, whose colors the SVG table holds. iconNames: typing the name of an icon (a glyph with codes of the private area only, and a name of two or more of a-z, A-Z, 0-9, hyphen, underscore and period) gives the icon, by the feature liga and blank glyphs for the characters the font lacks (default false). eachPalette: with color, write besides these fonts one more of each for every palette when there are two or more, holding that palette only, as its first; the family name gets the palette's name (`Palette 2` by its place without one), as do the PostScript, unique, typographic and WWS names and the file names; a master without that palette gives its first. Each such entry of `fonts` has palette: that name (default false). cbdt: also write CBDT and CBLC bitmap tables from the iColor layers (default false). timestamp: seconds since the Unix epoch for the head table (default SOURCE_DATE_EPOCH, else now). versionStamp: append `;GlyphCraft <version>` to the version string (name ID 5) unless the font states its own (default true). A successful export to a destination keeps its outline format, containers, removeOverlap, autohint, cbdt and destination folder for the document as the Export dialog's OTF settings (file.exportSettings), which file.exportAll reuses; useDestination: whether the dialog's Export Destination box was ticked, kept with them (default true) → {fonts: [{instance, source, format, outlines, glyphs, warnings, files: [{name, container, bytes, path? | dataBase64?}]}], skipped: [{instance, source, reason, error? (true: two of its glyphs have one code point, so it is not written, and the other fonts are), codepoints?: [{codepoint, glyphs: [name, name]}], files?: [{name, container}]}], warnings}; with one file also {path? | dataBase64?, bytes, glyphs, glyphOrder}",
             has_doc,
             export_static
         ).files(const { &[FileParam::write("destination")] }).writes_files(),
@@ -124,35 +125,34 @@ pub(super) fn static_plan(s: &Session, p: &Params, font: &glyphcraft_model::Font
 const ALWAYS_KEPT: [&str; 2] = [".notdef", "space"];
 
 /// `font` with the glyphs that `keepGlyphs` leaves out and those `removeGlyphs` names not exported, with a space when it has
-/// none ([`with_space`]) and the color tables that `color`, `colorFormat` and `svgPalette` ask for; `None` when nothing of
-/// that changes it. Parts that a kept glyph is drawn with are built into it, as those of any glyph that does not export.
+/// none ([`with_space`]), the color tables that `color`, `colorFormat` and `svgPalette` ask for, and with `iconNames` the
+/// ligatures of the icons’ names; `None` when nothing of that changes it. Parts that a kept glyph is drawn with are built into it, as those of any glyph that does not export.
 pub(super) fn subset(p: &Params, font: &Font) -> Result<Option<Font>> {
-    let chosen = chosen_glyphs(p, font)?;
+    let mut chosen = chosen_glyphs(p, font)?;
     let format = color_format(p)?;
     let palette = p.opt_int("svgPalette", 0, 0xFFFF)?;
-    let color = p.bool_or("color", true)?;
-    if color && format.is_none() && palette.is_none() {
-        return Ok(chosen);
-    }
-    let mut out = chosen.unwrap_or_else(|| font.clone());
-    if !color {
-        without_color(&mut out);
-        return Ok(Some(out));
-    }
-    if let Some((colr, svg)) = format {
-        use glyphcraft_color::export::{COLOR_LAYERS_TO_SVG, EXPORT_COLR_TABLE, EXPORT_SVG_TABLE, switch_everywhere};
-        switch_everywhere(&mut out, EXPORT_COLR_TABLE, colr);
-        switch_everywhere(&mut out, EXPORT_SVG_TABLE, svg);
-        if svg {
-            switch_everywhere(&mut out, COLOR_LAYERS_TO_SVG, true);
+    if !p.bool_or("color", true)? {
+        without_color(chosen.get_or_insert_with(|| font.clone()));
+    } else if format.is_some() || palette.is_some() {
+        let out = chosen.get_or_insert_with(|| font.clone());
+        if let Some((colr, svg)) = format {
+            use glyphcraft_color::export::{COLOR_LAYERS_TO_SVG, EXPORT_COLR_TABLE, EXPORT_SVG_TABLE, switch_everywhere};
+            switch_everywhere(out, EXPORT_COLR_TABLE, colr);
+            switch_everywhere(out, EXPORT_SVG_TABLE, svg);
+            if svg {
+                switch_everywhere(out, COLOR_LAYERS_TO_SVG, true);
+            }
+        }
+        if let Some(palette) = palette {
+            use glyphcraft_color::export::{COLOR_PALETTE_FOR_SVG, set_everywhere};
+            use glyphcraft_model::plist;
+            set_everywhere(out, COLOR_PALETTE_FOR_SVG, plist::Value::String(plist::Str::new(palette.to_string().as_str())));
         }
     }
-    if let Some(palette) = palette {
-        use glyphcraft_color::export::{COLOR_PALETTE_FOR_SVG, set_everywhere};
-        use glyphcraft_model::plist;
-        set_everywhere(&mut out, COLOR_PALETTE_FOR_SVG, plist::Value::String(plist::Str::new(palette.to_string().as_str())));
+    if p.bool_or("iconNames", false)? {
+        icon_names::add(chosen.get_or_insert_with(|| font.clone()))?;
     }
-    Ok(Some(out))
+    Ok(chosen)
 }
 
 /// Whether `colorFormat` asks for the `COLR` table and for the `SVG ` table; `None` leaves them as the font states them.
