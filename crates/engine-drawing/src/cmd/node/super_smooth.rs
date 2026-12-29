@@ -1,5 +1,5 @@
-//! `path.toggleSuperSmooth` (`docs/spec/03a` § 8, Super-smooth nodes): marks nodes between two curves
-//! so that the outline passes them with one curvature on both sides
+//! `path.toggleSuperSmooth` (`docs/spec/03a` § 8, Super-smooth nodes): marks nodes between two curves,
+//! or a line and a curve, so that the outline passes them without a bump
 //! (`glyphcraft_model::super_smooth`). No point moves: the place the outline takes is worked out
 //! wherever the outline is used.
 
@@ -14,7 +14,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Toggle Super Smooth",
             [],
             Some("Alt+Shift+Return"),
-            "{glyph: name, layer?: id, side?, points: [[shape, node]], on?: bool (default: the other state, per node), matchLayers?: bool} marks the on-curve nodes among the points that lie between two curves as super-smooth, or takes the mark away. The outline then passes such a node where the curvature on both sides is equal, on the line between its two handles; no point moves, and the font gets ordinary points. `matchLayers` makes the changes of this layer on the layers that match; a node that is in the asked state here stays as it is on them too. Every other node stays as it is and is listed in `refused` with the reason; it is an error when there is nothing else. `ordinary` lists marked nodes that are drawn as ordinary ones, because no place on that line gives both curves the same curvature → {selection, refused?: [{point, why}], ordinary?: [{point, why}]}",
+            "{glyph: name, layer?: id, side?, points: [[shape, node]], on?: bool (default: the other state, per node), matchLayers?: bool} marks the on-curve nodes among the points that lie between two curves, or between a straight line and a curve, as super-smooth, or takes the mark away. Between two curves the outline then passes such a node where the curvature on both sides is equal, on the line between its two handles; beside a line the curve begins earlier on the line, by the length of the node's handle, which must continue the line. No point moves, and the font gets ordinary points. `matchLayers` makes the changes of this layer on the layers that match; a node that is in the asked state here stays as it is on them too. Every other node stays as it is and is listed in `refused` with the reason; it is an error when there is nothing else. `ordinary` lists marked nodes that are drawn as ordinary ones, because there is no place for them → {selection, refused?: [{point, why}], ordinary?: [{point, why}]}",
             has_doc,
             toggle
         )
@@ -26,13 +26,13 @@ pub(super) fn specs() -> Vec<CommandSpec> {
 
 /// What the command does to one path.
 #[derive(Default)]
-struct Marks {
+pub(super) struct Marks {
     /// The new state of each node that changes.
-    new: BTreeMap<usize, bool>,
-    refused: Vec<(usize, NoPlace)>,
+    pub(super) new: BTreeMap<usize, bool>,
+    pub(super) refused: Vec<(usize, NoPlace)>,
 }
 
-fn marks(path: &Path, nodes: &BTreeSet<usize>, on: Option<bool>) -> Marks {
+pub(super) fn marks(path: &Path, nodes: &BTreeSet<usize>, on: Option<bool>) -> Marks {
     let mut out = Marks::default();
     for &i in nodes {
         let Some(node) = path.nodes.get(i).filter(|n| n.on_curve()) else { continue };
@@ -41,8 +41,16 @@ fn marks(path: &Path, nodes: &BTreeSet<usize>, on: Option<bool>) -> Marks {
         if wanted == now {
             continue;
         }
-        if wanted && path.joint(i).is_none() {
-            out.refused.push((i, NoPlace::NotBetweenCurves));
+        // Between a line and a curve the outline changes only where the line has room, so nothing is marked without.
+        let why = if !wanted || path.joint(i).is_some() {
+            None
+        } else if !path.line_joint(i) {
+            Some(NoPlace::NotBetweenCurves)
+        } else {
+            path.effective_place(i).err()
+        };
+        if let Some(why) = why {
+            out.refused.push((i, why));
         } else {
             out.new.insert(i, wanted);
         }
@@ -50,7 +58,7 @@ fn marks(path: &Path, nodes: &BTreeSet<usize>, on: Option<bool>) -> Marks {
     out
 }
 
-fn set(path: &mut Path, new: &BTreeMap<usize, bool>) {
+pub(super) fn set(path: &mut Path, new: &BTreeMap<usize, bool>) {
     for (&i, &on) in new {
         if let Some(node) = path.nodes.get_mut(i) {
             node.set_super_smooth(on);
@@ -94,8 +102,10 @@ fn toggle(s: &mut Session, v: &Value) -> Result<Value> {
     if !nodes {
         return Err(p.bad("none of `points` is an on-curve node"));
     }
-    if new.is_empty() && !refused.is_empty() {
-        return Err(p.bad("only a node between two curves can be super-smooth; a node beside a straight line cannot"));
+    if new.is_empty()
+        && let Some((_, why)) = refused.first()
+    {
+        return Err(p.bad(why.message()));
     }
     let plan = Plan::of(s.font()?, &p, &t)?;
     let label = undo_label(&p, "Toggle Super Smooth");

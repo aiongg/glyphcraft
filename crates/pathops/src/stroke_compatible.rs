@@ -24,7 +24,9 @@ use crate::stroke::{
     straighten,
 };
 use crate::stroker::{Bez, cut_normal, fit, miter_tip, tangent, to_cut};
-use crate::thickness::Widths;
+use glyphcraft_geom::width_law::Span;
+
+use crate::thickness::{Widths, check_spans, turned};
 use crate::{MAX_SEGMENTS, PathOpError, check};
 
 /// Most sources one stroke is built for at once.
@@ -48,6 +50,8 @@ pub struct StrokeSource<'a> {
     /// The nodes' own widths, as [`crate::thickness::stroke_outline_widths`] takes them; empty
     /// for a path without any.
     pub widths: &'a [Option<Widths>],
+    /// How the stroke changes over each segment, as [`crate::thickness::stroke_outline_spans`] takes it; empty without.
+    pub spans: &'a [Option<Span>],
 }
 
 /// The stroke of every source as contours with the same elements: entry `i` belongs to
@@ -68,8 +72,11 @@ pub fn stroke_outlines_compatible(sources: &[StrokeSource<'_>]) -> Result<Vec<Ve
             let (into, back, style) = source.style.without_pen().unwrap_or((Affine::IDENTITY, Affine::IDENTITY, source.style));
             moved.push((into * source.path, back, style));
         }
-        let plain: Vec<StrokeSource<'_>> =
-            moved.iter().zip(sources).map(|((path, _, style), source)| StrokeSource { path, style: *style, widths: source.widths }).collect();
+        let plain: Vec<StrokeSource<'_>> = moved
+            .iter()
+            .zip(sources)
+            .map(|((path, _, style), source)| StrokeSource { path, style: *style, widths: source.widths, spans: source.spans })
+            .collect();
         let drawn = stroke_outlines_compatible(&plain)?;
         return Ok(drawn.into_iter().zip(&moved).map(|(paths, (_, back, _))| paths.into_iter().map(|p| *back * p).collect()).collect());
     }
@@ -78,6 +85,7 @@ pub fn stroke_outlines_compatible(sources: &[StrokeSource<'_>]) -> Result<Vec<Ve
     let mut total = 0usize;
     for source in sources {
         source.style.check()?;
+        check_spans(source.spans)?;
         let (a, b) = (&source.style, &first.style);
         if a.join != b.join {
             return Err(invalid("the stroke joins differ between the sources"));
@@ -242,6 +250,22 @@ struct Seg {
     /// The band's edges at the two ends, as distances to the right of the path.
     from: [f64; 2],
     to: [f64; 2],
+    /// The degrees the line across the path is turned by at the two ends.
+    angle: [f64; 2],
+    span: Option<Span>,
+}
+
+impl Seg {
+    /// The distance of the edge `side` at `t`, to the right of the path, and the angle there.
+    fn edge(&self, side: usize, t: f64) -> (f64, f64) {
+        if let Some(span) = self.span {
+            let station = span.at(t);
+            let [l, r] = station.sides;
+            return (if side == 0 { -l } else { r }, station.angle);
+        }
+        let (a, b) = (self.from.get(side).copied().unwrap_or(0.0), self.to.get(side).copied().unwrap_or(0.0));
+        (a + (b - a) * t, 0.0)
+    }
 }
 
 /// One source's pen and segments.
@@ -390,7 +414,7 @@ fn prepare(source: &StrokeSource<'_>, raw: &[(PathSeg, usize, usize)], kept: &[u
             [Bez::Cubic(c)] => (*c, false),
             _ => (line_cubic(seg.start(), seg.end()), true),
         };
-        curves.push((c, line, edges(a), edges(b)));
+        curves.push((c, line, edges(a), edges(b), source.spans.get(b).copied().flatten()));
     }
 
     // The part of each segment that is left after the ends are shortened.
@@ -399,8 +423,8 @@ fn prepare(source: &StrokeSource<'_>, raw: &[(PathSeg, usize, usize)], kept: &[u
     let (mut lo, mut hi) = (0.0, total);
     let mut cuts = [None, None];
     if !closed && !variable && total > 0.0 {
-        let first = curves.iter().find_map(|(c, _, from, _)| Some((c.p0, tangent(c, 0.0)?, *from)));
-        let last = curves.iter().rev().find_map(|(c, _, _, to)| Some((c.p3, tangent(c, 1.0)?, *to)));
+        let first = curves.iter().find_map(|(c, _, from, ..)| Some((c.p0, tangent(c, 0.0)?, *from)));
+        let last = curves.iter().rev().find_map(|(c, _, _, to, _)| Some((c.p3, tangent(c, 1.0)?, *to)));
         let mut trims = [0.0; 2];
         for (((trim, cut), cap), end) in trims.iter_mut().zip(cuts.iter_mut()).zip([style.cap_start, style.cap_end]).zip([first, last]) {
             *trim = match cap {
@@ -463,7 +487,7 @@ fn prepare(source: &StrokeSource<'_>, raw: &[(PathSeg, usize, usize)], kept: &[u
     let segs = curves
         .iter()
         .enumerate()
-        .map(|(i, &(c, line, from, to))| {
+        .map(|(i, &(c, line, from, to, span))| {
             let near = || {
                 ends.get(..i)
                     .and_then(|v| v.iter().rev().find_map(|t| *t))
@@ -474,7 +498,9 @@ fn prepare(source: &StrokeSource<'_>, raw: &[(PathSeg, usize, usize)], kept: &[u
             let t1 = ends.get(i).copied().flatten().unwrap_or_else(near);
             // A subpath without length in this source draws nothing there.
             let (from, to) = if total > 0.0 { (from, to) } else { ([0.0; 2], [0.0; 2]) };
-            Seg { c, line, t0, t1, from, to }
+            let span = span.filter(|_| total > 0.0);
+            let angle = span.map_or([0.0; 2], |s| [s.at(0.0).angle, s.at(1.0).angle]);
+            Seg { c, line, t0, t1, from, to, angle, span }
         })
         .collect();
     Ok(Source { back, tolerance, segs, cuts })
@@ -493,9 +519,9 @@ fn slant(t: Vec2, style: &StrokeStyle) -> Option<(Vec2, f64)> {
     (slant <= MAX_CAP_SLANT).then_some((normal, slant))
 }
 
-/// The point of the edge `side` (0 or 1) of the part `c` of a segment at `u`, where the edge's
-/// distance goes from `a` to `b`. `ends` are the directions at the part's ends.
-fn edge_point(c: &CubicBez, ends: (Vec2, Vec2), a: f64, b: f64, u: f64) -> Point {
+/// The point of an edge of the part `c` of a segment at `u`, where `edge` gives the edge's distance and angle. `ends` are the
+/// directions at the part's ends.
+fn edge_point(c: &CubicBez, ends: (Vec2, Vec2), edge: &dyn Fn(f64) -> (f64, f64), u: f64) -> Point {
     let t = if u <= 0.0 {
         ends.0
     } else if u >= 1.0 {
@@ -503,31 +529,34 @@ fn edge_point(c: &CubicBez, ends: (Vec2, Vec2), a: f64, b: f64, u: f64) -> Point
     } else {
         tangent(c, u).unwrap_or(ends.0)
     };
-    c.eval(u) + right(t) * (a + (b - a) * u)
+    let (distance, angle) = edge(u);
+    c.eval(u) + turned(right(t), angle) * distance
 }
 
-/// Part `j` of `parts` of segment `g`, on edge `side`, as one cubic.
-fn edge_part(g: &Seg, side: usize, j: usize, parts: usize) -> (CubicBez, CubicBez, (Vec2, Vec2), f64, f64) {
+/// Part `j` of `parts` of segment `g`, on edge `side`, as one cubic, with the part of the path, its directions and the share of
+/// the segment it is.
+fn edge_part(g: &Seg, side: usize, j: usize, parts: usize) -> (CubicBez, CubicBez, (Vec2, Vec2), [f64; 2]) {
     let (u0, u1) = (j as f64 / parts as f64, (j + 1) as f64 / parts as f64);
     let c = if parts == 1 { g.c } else { g.c.subsegment(u0..u1) };
     let t0 = if j == 0 { g.t0 } else { tangent(&c, 0.0).unwrap_or(g.t0) };
     let t1 = if j + 1 == parts { g.t1 } else { tangent(&c, 1.0).unwrap_or(g.t1) };
-    let (from, to) = (g.from.get(side).copied().unwrap_or(0.0), g.to.get(side).copied().unwrap_or(0.0));
-    let (a, b) = (from + (to - from) * u0, from + (to - from) * u1);
-    let (p0, p3) = (edge_point(&c, (t0, t1), a, b, 0.0), edge_point(&c, (t0, t1), a, b, 1.0));
+    let edge = |u: f64| g.edge(side, u0 + (u1 - u0) * u);
+    let (p0, p3) = (edge_point(&c, (t0, t1), &edge, 0.0), edge_point(&c, (t0, t1), &edge, 1.0));
+    let (a, b) = (edge(0.0), edge(1.0));
+    let even = g.span.is_none() && g.angle == [0.0; 2];
     let fitted = if point_like(&g.c) {
         line_cubic(p0, p3)
-    } else if a == b {
-        if a == 0.0 { c } else { fit(&c, p0, p3, Vec2::new(1.0, 1.0), -a, [false, false]) }
+    } else if even && a == b {
+        if a.0 == 0.0 { c } else { fit(&c, p0, p3, Vec2::new(1.0, 1.0), -a.0, [false, false]) }
     } else {
         // Hermite, through central differences of the true edge.
         let deriv = |u: f64| {
             let (x, y) = ((u - DERIV_STEP).max(0.0), (u + DERIV_STEP).min(1.0));
-            (edge_point(&c, (t0, t1), a, b, y) - edge_point(&c, (t0, t1), a, b, x)) / (y - x)
+            (edge_point(&c, (t0, t1), &edge, y) - edge_point(&c, (t0, t1), &edge, x)) / (y - x)
         };
         CubicBez::new(p0, p0 + deriv(0.0) / 3.0, p3 - deriv(1.0) / 3.0, p3)
     };
-    (fitted, c, (t0, t1), a, b)
+    (fitted, c, (t0, t1), [u0, u1])
 }
 
 /// The number of parts segment `i` needs in the source that needs the most.
@@ -546,9 +575,10 @@ fn splits(list: &[Source], i: usize) -> usize {
 fn follows(g: &Seg, parts: usize, tolerance: f64) -> bool {
     (0..2).all(|side| {
         (0..parts).all(|j| {
-            let (fitted, c, ends, a, b) = edge_part(g, side, j, parts);
+            let (fitted, c, ends, [u0, u1]) = edge_part(g, side, j, parts);
+            let edge = |u: f64| g.edge(side, u0 + (u1 - u0) * u);
             (0..SAMPLES).all(|k| {
-                let p = edge_point(&c, ends, a, b, (k as f64 + 0.5) / SAMPLES as f64);
+                let p = edge_point(&c, ends, &edge, (k as f64 + 0.5) / SAMPLES as f64);
                 fitted.nearest(p, 1e-6).distance_sq <= tolerance * tolerance
             })
         })
@@ -612,6 +642,8 @@ struct Corner {
     t1: Vec2,
     turn: f64,
     edges: [f64; 2],
+    /// Degrees the line across the path is turned by at the corner.
+    angle: f64,
     bends: bool,
     back_on_itself: bool,
 }
@@ -628,7 +660,7 @@ fn join(list: &[Source], i: usize, next: usize, kind: Join, variable: bool, back
             let turn = t0.cross(t1).atan2(t0.dot(t1));
             let [d1, d2] = b.from;
             let bends = turn.abs() * d2.max(-d1) > JOIN_GAP;
-            Some(Corner { p: a.c.p3, t0, t1, turn, edges: b.from, bends, back_on_itself: PI - turn.abs() <= 1e-9 })
+            Some(Corner { p: a.c.p3, t0, t1, turn, edges: b.from, angle: b.angle[0], bends, back_on_itself: PI - turn.abs() <= 1e-9 })
         })
         .collect();
     let round = matches!(kind, Join::Round | Join::RoundFull);
@@ -646,14 +678,14 @@ fn join(list: &[Source], i: usize, next: usize, kind: Join, variable: bool, back
                 let r = if side > 0.0 { d2 } else { -d1 }.max(0.0);
                 let r = if active(c, side) { r } else { 0.0 };
                 if c.back_on_itself {
-                    let n = right(c.t0);
+                    let n = turned(right(c.t0), c.angle);
                     return match kind {
                         Join::Miter => polygon([c.p; 4]),
                         Join::Bevel => polygon([c.p; 3]),
                         Join::Round | Join::RoundFull => wedge(c.p, two_arcs(c.p, n * r, PI)),
                     };
                 }
-                let (n0, n1) = (right(c.t0) * side, right(c.t1) * side);
+                let (n0, n1) = (turned(right(c.t0), c.angle) * side, turned(right(c.t1), c.angle) * side);
                 let (a0, a1) = (c.p + n0 * r, c.p + n1 * r);
                 // Counter-clockwise: from the incoming edge on the right side, from the outgoing
                 // one on the left.
@@ -705,9 +737,9 @@ fn fillet(c: &Corner, side: f64, active: bool) -> Vec<Bez> {
 
 /// The cap at one end of an open path.
 fn cap_piece(g: &Seg, at_end: bool, cap: Cap, cut: Option<(Point, Vec2)>) -> Vec<Bez> {
-    let (p, t, [d1, d2]) = if at_end { (g.c.p3, g.t1, g.to) } else { (g.c.p0, g.t0, g.from) };
+    let (p, t, [d1, d2], angle) = if at_end { (g.c.p3, g.t1, g.to, g.angle[1]) } else { (g.c.p0, g.t0, g.from, g.angle[0]) };
     let out = if at_end { t } else { -t };
-    let n = right(t);
+    let n = turned(right(t), angle);
     let (a, b) = (p + n * d1, p + n * d2);
     // Counter-clockwise: the start cap runs from the left edge to the right one, the end cap back.
     let (s, e) = if at_end { (b, a) } else { (a, b) };
@@ -743,7 +775,8 @@ mod tests {
     }
 
     fn build(paths: &[&BezPath], styles: &[StrokeStyle]) -> Vec<Vec<BezPath>> {
-        let sources: Vec<StrokeSource> = paths.iter().zip(styles).map(|(p, s)| StrokeSource { path: p, style: *s, widths: &[] }).collect();
+        let sources: Vec<StrokeSource> =
+            paths.iter().zip(styles).map(|(p, s)| StrokeSource { path: p, style: *s, widths: &[], spans: &[] }).collect();
         stroke_outlines_compatible(&sources).unwrap()
     }
 
@@ -856,14 +889,14 @@ mod tests {
         let p = path("M0,0 C50,100 150,100 200,0");
         let style = StrokeStyle::new(20.0);
         let wide = [None, Some([30.0, 30.0])];
-        let sources = [StrokeSource { path: &p, style, widths: &[] }, StrokeSource { path: &p, style, widths: &wide }];
+        let sources = [StrokeSource { path: &p, style, widths: &[], spans: &[] }, StrokeSource { path: &p, style, widths: &wide, spans: &[] }];
         let out = stroke_outlines_compatible(&sources).unwrap();
         assert_eq!(structure(&out[0]), structure(&out[1]));
         assert_covers(&out[0], &stroke_outline(&p, &style).unwrap(), "plain");
         assert_covers(&out[1], &crate::thickness::stroke_outline_widths(&p, &style, &wide).unwrap(), "widths");
         // A source without node widths cannot borrow an elliptical pen from the uniform stroker.
         let ellipse = StrokeStyle { height: 10.0, ..style };
-        let mixed = [StrokeSource { path: &p, style: ellipse, widths: &[] }, sources[1]];
+        let mixed = [StrokeSource { path: &p, style: ellipse, widths: &[], spans: &[] }, sources[1]];
         assert!(stroke_outlines_compatible(&mixed).is_err());
     }
 
@@ -871,7 +904,7 @@ mod tests {
     fn differing_structures_styles_and_budgets_are_errors() {
         let (a, b) = (path("M0,0 L100,0"), path("M0,0 L100,0 L100,100"));
         let style = StrokeStyle::new(20.0);
-        let source = |p, style| StrokeSource { path: p, style, widths: &[] };
+        let source = |p, style| StrokeSource { path: p, style, widths: &[], spans: &[] };
         for bad in [
             [source(&a, style), source(&b, style)],
             [source(&a, style), source(&a, StrokeStyle { join: Join::Bevel, ..style })],

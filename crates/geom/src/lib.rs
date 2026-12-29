@@ -25,6 +25,7 @@ pub mod segment;
 pub mod spiro;
 pub mod stop;
 pub mod variation;
+pub mod width_law;
 
 pub use carried_cut::{CutAxis, CutPlace, carry_cut};
 pub use cu2qu_multi::cubics_to_quadratic_splines;
