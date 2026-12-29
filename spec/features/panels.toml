@@ -361,7 +361,7 @@ rows = [
   { heading = "A width point", serves = ["1.4.2"] },
   { label = "Width", serves = ["1.4.2"] },
   { label = "Angle", serves = ["1.4.2"] },
-  { label = "Position across", serves = ["1.4.2"] },
+  { label = "Place along the path", serves = ["1.4.2"], note = "in percent" },
   { label = "Change before and after", serves = ["1.4.2"], note = "two numbers" },
 ]
 
