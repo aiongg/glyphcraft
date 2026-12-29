@@ -8,6 +8,8 @@
 //! | [`form`] | rows with a name at the left, sections with a **+** in their heading, a sentence under a field, the list of a dialog |
 //! | [`fields`] | fields for words and numbers that can show a value from elsewhere in gray, or several values |
 //! | [`glyph_cell`] | the cell of one glyph: its drawing, its name and its signs |
+//! | [`missing_cell`] | the pale cell of a glyph of a set that the font lacks |
+//! | [`part_picture`] | the pictures of the components of Han characters |
 //! | [`name_field`] | the field in which one names a glyph, with the list of what fits, and putting glyphs into the line |
 //! | [`finder`] | the search behind a **+**: names at the left, what the chosen one does at the right |
 //! | [`grip`] | rows of a form that are dragged to another place |
@@ -65,11 +67,13 @@ pub mod handle;
 pub mod isolate;
 pub mod kern_pairs;
 pub mod keyed;
+pub mod missing_cell;
 pub mod name_field;
 pub mod nine;
 pub mod offer;
 pub mod page_tabs;
 pub mod pair_context;
+pub mod part_picture;
 pub mod print;
 pub mod rules;
 pub mod sample_word;

@@ -245,12 +245,14 @@ mod tests {
     #[test]
     fn every_item_kind_resolves() {
         let d = data();
-        let r = resolve(&d, &parse("Ccedilla ä uni00E4 dotlessi uni0218:uni021B myGlyph x+y=z 1abc").unwrap(), false).unwrap();
-        assert_eq!(names(&r), ["Ccedilla", "adieresis", "idotless", "Scommaaccent", "scommaaccent", "Tcommaaccent", "tcommaaccent", "myGlyph"]);
+        let r = resolve(&d, &parse("Ccedilla ä uni00E4 dotlessi uni0218:uni021B myGlyph x+y=z 1abc 1xyz").unwrap(), false).unwrap();
+        let found =
+            ["Ccedilla", "adieresis", "idotless", "Scommaaccent", "scommaaccent", "Tcommaaccent", "tcommaaccent", "myGlyph", "doubleparentabovecomb"];
+        assert_eq!(names(&r), found);
         assert_eq!(r.glyphs.first().map(|w| w.code_points.clone()), Some(vec![0xC7]));
         assert!(r.glyphs.iter().any(|w| w.name == "myGlyph" && w.code_points.is_empty()));
         let reasons: Vec<&str> = r.skipped.iter().map(|s| s.item.as_str()).collect();
-        assert_eq!(reasons, ["x+y=z", "1abc"]);
+        assert_eq!(reasons, ["x+y=z", "1xyz"]);
         // Named endpoints: the code points between alpha and omega, unassigned ones left out.
         let greek = resolve(&d, &parse("alpha:omega").unwrap(), false).unwrap();
         assert_eq!(greek.glyphs.first().map(|w| w.name.as_str()), Some("alpha"));

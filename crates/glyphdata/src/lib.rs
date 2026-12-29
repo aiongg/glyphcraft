@@ -31,6 +31,8 @@ pub mod countries;
 pub mod custom;
 mod data;
 mod han;
+pub mod han_parts;
+pub use han::{COMPONENTS_SET, STROKES_SET};
 pub mod items;
 mod names;
 mod order;

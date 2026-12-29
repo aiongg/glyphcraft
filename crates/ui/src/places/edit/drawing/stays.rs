@@ -46,7 +46,7 @@ fn keeper(font: &Font, data: &GlyphData, glyph: &Glyph, layer: &Layer, shape: us
         return None;
     }
     match standing(font, data, glyph, layer).ok()?.into_iter().find(|(i, _)| *i == shape)?.1 {
-        Standing::Held(name) => Some(Some(name)),
+        Standing::Held(name) | Standing::Carries(name) => Some(Some(name)),
         Standing::Alone => Some(None),
         Standing::Beside => None,
     }
