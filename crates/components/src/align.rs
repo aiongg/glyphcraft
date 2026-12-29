@@ -368,14 +368,19 @@ pub fn standing(font: &Font, data: &GlyphData, glyph: &Glyph, layer: &Layer) -> 
 }
 
 /// The one letter of a built glyph is held too, where an accent hangs on it: of several letters side by side each can still be
-/// dragged off its place. A letter that joins the one before it at `exit` is not held by that.
+/// dragged off its place. An accent hangs on the last part before it that has the anchor, which may be a letter that was freed.
+/// A letter that joins the one before it at `exit` is not held by that.
 fn carrier(font: &Font, layer: &Layer, letters: &[usize], all: &mut Vec<(usize, Standing)>) {
     let &[letter] = letters else { return };
-    let Some(Shape::Component(part)) = layer.shapes.get(letter) else { return };
-    let own = font.glyph(&part.glyph).and_then(|glyph| glyph.layers.iter().find(|own| own.id == layer.master));
-    let Some(own) = own else { return };
+    let offers = |shape: &Shape, anchor: &str| {
+        let Shape::Component(part) = shape else { return false };
+        let own = font.glyph(&part.glyph).and_then(|glyph| glyph.layers.iter().find(|own| own.id == layer.master));
+        own.is_some_and(|own| own.anchors.iter().any(|own| *own.name == *anchor))
+    };
     let hung = all.iter().find_map(|(at, how)| match how {
-        Standing::Held(anchor) if *at > letter && anchor != "exit" && own.anchors.iter().any(|own| *own.name == **anchor) => Some(anchor.clone()),
+        Standing::Held(anchor) if anchor != "exit" && layer.shapes.iter().take(*at).rposition(|shape| offers(shape, anchor)) == Some(letter) => {
+            Some(anchor.clone())
+        }
         _ => None,
     });
     let Some(anchor) = hung else { return };
