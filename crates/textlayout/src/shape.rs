@@ -252,7 +252,7 @@ impl Shaping<'_> {
     /// What the shaping of `text` depends on.
     fn key(&self, font: &Font, text: &Text, direction: Direction, levels: Option<&[u8]>) -> ShapeKey {
         let current = text.current_glyph();
-        // The letters beside a joiner join across it, whether the font has it or not.
+        // The letters beside a joiner join across it, whether the font has it or not, and letters join to one the font lacks.
         let hidden = |c: &char| is_ignorable(*c);
         let chars = text
             .items()
@@ -260,7 +260,7 @@ impl Shaping<'_> {
             .map(|item| match item {
                 Item::Glyph { name, typed } => self.shaper.char_of(font, name, *typed).or(typed.filter(hidden)),
                 Item::Placeholder => current.and_then(|n| self.shaper.char_of(font, n, None)),
-                Item::Missing(c) => Some(*c).filter(hidden),
+                Item::Missing(c) => Some(*c),
                 Item::LineBreak => None,
             })
             .collect();
@@ -384,6 +384,8 @@ pub(crate) fn shape_items(font: &Font, text: &Text, direction: Direction, levels
                 Item::Glyph { name, .. } if font.glyph(name).is_some() => None,
                 _ => Some(Vec::new()),
             };
+        } else if matches!(item, Item::Missing(_)) {
+            *slot = None;
         }
     }
     let shaped = Arc::new((out, error));

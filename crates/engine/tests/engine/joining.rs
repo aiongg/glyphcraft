@@ -11,9 +11,12 @@ use glyphcraft_engine::model::{Font, Snippet};
 use glyphcraft_shaping::{Direction, ShapeRequest, ShapingFont, Tag, shape};
 use serde_json::{Value, json};
 
-/// Script tag of the shaper and of the code, a dual-joining letter, a mark.
-const SCRIPTS: [(&[u8; 4], &str, char, char); 3] =
-    [(b"Arab", "arab", '\u{0628}', '\u{064E}'), (b"Nkoo", "nko ", '\u{07DE}', '\u{07EB}'), (b"Adlm", "adlm", '\u{1E926}', '\u{1E944}')];
+/// Script tag of the shaper and of the code, a dual-joining letter, a mark, a dual-joining letter the fonts lack.
+const SCRIPTS: [(&[u8; 4], &str, char, char, char); 3] = [
+    (b"Arab", "arab", '\u{0628}', '\u{064E}', '\u{062A}'),
+    (b"Nkoo", "nko ", '\u{07DE}', '\u{07EB}', '\u{07D3}'),
+    (b"Adlm", "adlm", '\u{1E926}', '\u{1E944}', '\u{1E927}'),
+];
 
 /// The features of a new tab that these fonts have.
 const TAB: [&str; 4] = ["isol", "init", "medi", "fina"];
@@ -26,18 +29,24 @@ fn entry(name: &str, code: String) -> Snippet {
     Snippet { name: name.into(), code, ..Default::default() }
 }
 
+/// The name an export gives the glyph of a character, so that the file opens with the same names.
+fn coded(c: char) -> String {
+    let code = u32::from(c);
+    if code > 0xFFFF { format!("u{code:X}") } else { format!("uni{code:04X}") }
+}
+
 /// A font as many finished ones are built: `ccmp` takes the letter apart into its body and its dot, and only the body has
 /// joining forms. Dot and vowel sign are placed by code, not by anchors.
 fn taken_apart(tag: &str, letter: char, sign: char) -> Font {
     let mut f = Font::new("Joining");
     for (name, cp, width) in [
-        ("letter", Some(letter), 500.0),
+        (coded(letter).as_str(), Some(letter), 500.0),
         ("body", None, 505.0),
         ("body.init", None, 310.0),
         ("body.medi", None, 320.0),
         ("body.fina", None, 530.0),
         ("dot", None, 0.0),
-        ("sign", Some(sign), 0.0),
+        (coded(sign).as_str(), Some(sign), 0.0),
     ] {
         f.add_glyph(name, cp.map(u32::from).into_iter().collect(), width).unwrap();
         if width == 0.0 {
@@ -48,8 +57,8 @@ fn taken_apart(tag: &str, letter: char, sign: char) -> Font {
     }
     let features = Arc::make_mut(&mut f.features);
     features.prefixes.push(entry("Languagesystems", format!("languagesystem DFLT dflt;\nlanguagesystem {tag} dflt;")));
-    features.prefixes.push(entry("marks", "markClass dot <anchor 10 -20> @BELOW;\nmarkClass sign <anchor 30 510> @ABOVE;".into()));
-    features.features.push(entry("ccmp", "sub letter by body dot;".into()));
+    features.prefixes.push(entry("marks", format!("markClass dot <anchor 10 -20> @BELOW;\nmarkClass {} <anchor 30 510> @ABOVE;", coded(sign))));
+    features.features.push(entry("ccmp", format!("sub {} by body dot;", coded(letter))));
     for form in ["init", "medi", "fina"] {
         features.features.push(entry(form, format!("sub body by body.{form};")));
     }
@@ -117,7 +126,7 @@ fn joining_on(s: &mut Session) {
 /// that are placed by code stay at the pen.
 #[test]
 fn a_finished_font_joins_in_the_lines_and_when_exported_again() {
-    for (script, tag, letter, sign) in SCRIPTS {
+    for (script, tag, letter, sign, lacking) in SCRIPTS {
         let built = compile_ttf(&taken_apart(tag, letter, sign), &Options::default()).unwrap();
         let path = std::env::temp_dir().join(format!("glyphcraft-joining-{}-{}.ttf", tag.trim(), std::process::id()));
         std::fs::write(&path, &built.bytes).unwrap();
@@ -134,13 +143,31 @@ fn a_finished_font_joins_in_the_lines_and_when_exported_again() {
             // Joiners the font has no glyph for: a joined form on its own, and two that don't join.
             format!("{letter}\u{200D}"),
             format!("{letter}{letter}\u{200C}{letter}"),
+            // A joining letter the font lacks: its neighbours join to it all the same.
+            format!("{letter}{lacking}{letter}"),
         ];
         let wanted: Vec<Placed> = words.iter().map(|w| in_file(&built.bytes, &built.glyph_order, script, w)).collect();
         let forms = |p: &Placed| p.iter().filter(|g| g.0.starts_with("body")).map(|g| g.0.clone()).collect::<Vec<_>>();
         assert_eq!(forms(&wanted[0]), ["body.fina", "body.medi", "body.init"], "{tag}: the fixture joins");
-        for (word, want) in words.iter().zip(&wanted) {
+        let preview = run(&mut s, "textPreview.layout", json!({ "lines": words }));
+        for ((word, want), line) in words.iter().zip(&wanted).zip(preview["lines"].as_array().unwrap()) {
             let shown = |p: &Placed| from_left(p.iter().filter(|g| g.0 != ".notdef" && g.0 != "space").cloned().collect());
-            assert_eq!(shown(&in_lines(&mut s, word)), shown(want), "{tag}: {word:?} in the lines");
+            let near = |g: &Value, key: &str| g[key].as_f64().unwrap().round() as i32;
+            let previewed: Placed = line["glyphs"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(|g| Some((g["name"].as_str()?.to_string(), near(g, "x"), near(g, "y"))))
+                .collect();
+            let lines = in_lines(&mut s, word);
+            if word.contains(lacking) {
+                // The window gives a missing letter a room of its own.
+                assert_eq!(names(&shown(&lines)), names(&shown(want)), "{tag}: {word:?} in the lines");
+                assert_eq!(names(&shown(&previewed)), names(&shown(want)), "{tag}: {word:?} in the preview");
+            } else {
+                assert_eq!(shown(&lines), shown(want), "{tag}: {word:?} in the lines");
+                assert_eq!(shown(&previewed), shown(want), "{tag}: {word:?} in the preview");
+            }
             let exported = in_file(&again.bytes, &again.glyph_order, script, word);
             assert_eq!(shown(&exported), shown(want), "{tag}: {word:?} exported again");
         }
@@ -150,7 +177,7 @@ fn a_finished_font_joins_in_the_lines_and_when_exported_again() {
 /// A font without any code: the endings of the names are enough, in the lines and in the export.
 #[test]
 fn named_forms_join_in_the_lines_as_in_the_export() {
-    for (script, tag, letter, _) in SCRIPTS {
+    for (script, tag, letter, ..) in SCRIPTS {
         let mut s = Session::with_document();
         s.edit("glyphs", |font| {
             font.add_glyph("letter", vec![letter.into()], 500.0)?;
