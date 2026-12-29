@@ -52,7 +52,7 @@ use glyphcraft_features::{
 };
 use glyphcraft_model::cid::CidFont;
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Features, Font, Params, Resolved, ResolvedGlyph, SourceFormat, is_ufo_family, param_flag};
+use glyphcraft_model::{Features, Font, Params, Resolved, ResolvedGlyph, Snippet, SourceFormat, is_ufo_family, param_flag};
 use glyphcraft_spacing::kerning::{Direction, KernIndex};
 
 use crate::CompileError;
@@ -261,11 +261,43 @@ fn entries(input: &LayoutInput, font: &Font, opts: &LayoutOptions, warnings: &mu
             Err(e) => warnings.push(format!("the automatic feature code was compiled as stored: it could not be regenerated: {e}")),
         }
     }
+    if resolved.format == SourceFormat::Native
+        && updates_features(&resolved.params)
+        && let Some(data) = input.data
+        && let Err(e) = add_vertical_forms(&mut entries, font, data, input.order)
+    {
+        warnings.push(format!("the forms for columns were left out of the font: {e}"));
+    }
     let entries = glyphcraft_features::params::apply_instance_params(&entries, &resolved.params).map_err(|e| request_error(e.to_string()))?;
     if let Some((cx, data)) = &anew {
         crate::lost_rules::warn(font, data, resolved, &entries, cx, warnings);
     }
     Ok(entries)
+}
+
+/// The editor puts a glyph ending in `.vert` into a column by itself. An export does the same with the `vert` and `vrt2` that
+/// Update would write, for a font that has neither in any form, switched off and in its own code included.
+fn add_vertical_forms(
+    entries: &mut Features,
+    font: &Font,
+    data: &GlyphData,
+    order: &[ResolvedGlyph],
+) -> Result<(), glyphcraft_features::FeatureError> {
+    const TAGS: [&str; 2] = ["vert", "vrt2"];
+    let has = entries.features.iter().any(|f| TAGS.contains(&f.name.as_str()))
+        || entries.prefixes.iter().chain(&entries.features).any(|f| TAGS.iter().any(|tag| f.code.contains(&format!("feature {tag}"))));
+    if has || !order.iter().any(|g| g.name.ends_with(".vert")) {
+        return Ok(());
+    }
+    let names: Vec<String> = order.iter().map(|g| g.name.clone()).collect();
+    let cx = glyphcraft_features::auto::AutoContext::from_font(font, data, Some(&names))?;
+    for tag in TAGS {
+        if let Some(code) = glyphcraft_features::auto::generated_code(&cx, EntryKind::Feature, tag)? {
+            let at = glyphcraft_features::auto::place_of(&entries.features, EntryKind::Feature, tag);
+            entries.features.insert(at, Snippet { name: tag.to_owned(), code, automatic: true, ..Snippet::default() });
+        }
+    }
+    Ok(())
 }
 
 /// A tag's four bytes, padded with spaces.
@@ -438,7 +470,9 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
         font.features = Arc::new(per_master::features_of(&code));
         Some(font)
     });
-    if let Some(font) = own_code.as_ref().or(input.font).filter(|f| !f.features.is_empty() || !optical.is_empty()) {
+    // A font made here needs no feature code of its own to get the forms for columns.
+    let columns = resolved.format == SourceFormat::Native && input.order.iter().any(|g| g.name.ends_with(".vert"));
+    if let Some(font) = own_code.as_ref().or(input.font).filter(|f| !f.features.is_empty() || !optical.is_empty() || columns) {
         match input.data {
             Some(data) => {
                 entries = self::entries(input, font, opts, warnings)?;

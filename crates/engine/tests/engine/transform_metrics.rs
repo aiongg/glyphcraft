@@ -186,3 +186,19 @@ fn glyph_transform_metrics_skips_a_locked_glyph_whose_width_would_be_refused() {
     assert_eq!((&r["glyphs"], &r["skipped"][0]["glyph"]), (&json!(["B"]), &json!("A")));
     assert_eq!((layer(&s, "A").width, layer(&s, "B").width), (10.0, 580.0));
 }
+
+/// The default em in a column is 1000 (800 above the baseline to 200 below); the square reaches from 0 to 700.
+#[test]
+fn glyph_transform_metrics_sets_the_height_and_the_sidebearings_of_columns() {
+    let mut s = session();
+    let r = run(&mut s, "glyph.transformMetrics", json!({"glyph": "A", "tsb": 40, "bsb": 100}));
+    assert_eq!(r["mode"], "verticalSidebearings");
+    let l = layer(&s, "A");
+    assert_eq!((l.info.vert_origin, l.info.vert_width), (Some(60.0), Some(840.0)), "100 over the square becomes 40, 200 under it 100");
+    assert_eq!(xs(&l), xs(&layer(&s, "B")), "the drawing stays");
+
+    let r = run(&mut s, "glyph.transformMetrics", json!({"glyph": "B", "height": 900}));
+    assert_eq!(r["mode"], "height");
+    let l = layer(&s, "B");
+    assert_eq!((l.info.vert_origin, l.info.vert_width), (None, Some(900.0)), "the change goes under the letter");
+}
