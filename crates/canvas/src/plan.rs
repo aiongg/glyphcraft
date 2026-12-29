@@ -224,14 +224,15 @@ pub struct Kept {
 
 impl Kept {
     /// `compiled` is the last compile of the features; without one the letters stand as they were typed.
-    pub(crate) fn of(&mut self, doc: &DocState, tab: &Tab, width: f64, compiled: Option<&Rc<Compiled>>) -> Arc<Plan> {
+    /// `held`: a drag goes on in the open letter, so what it changes in the font moves no letter until it ends.
+    pub(crate) fn of(&mut self, doc: &DocState, tab: &Tab, width: f64, compiled: Option<&Rc<Compiled>>, held: bool) -> Arc<Plan> {
         let shaper = compiled.and_then(|compiled| compiled.shaper.as_ref());
         let font = (doc.id, doc.revision);
         let kerned = tab.mode != Mode::Spacing;
         let same = |of: &Of| {
-            (of.font, of.tab, of.width, of.kerned) == (font, tab.id, width.to_bits(), kerned)
+            (of.font.0, of.tab, of.width, of.kerned) == (font.0, tab.id, width.to_bits(), kerned)
+                && (held || of.font.1 == font.1 && of.shaper_is(shaper))
                 && of.direction == tab.direction
-                && of.shaper_is(shaper)
                 && of.features == tab.features
                 && of.lines == tab.lines()
         };

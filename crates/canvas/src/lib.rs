@@ -46,6 +46,8 @@ mod faults;
 mod features;
 mod foot;
 mod hand;
+#[cfg(test)]
+mod held_tests;
 mod hints;
 mod images;
 mod input;
@@ -190,6 +192,8 @@ struct Canvas {
     before: std::sync::Weak<Plan>,
     /// The press that is down moves the page.
     pans: bool,
+    /// Where the open component stood in its letter before the press.
+    stays: Option<kurbo::Affine>,
     /// The pass whose keys and clicks were taken: the dock may draw the page several times in one.
     taken: Option<u64>,
 }
@@ -201,6 +205,8 @@ pub(crate) struct Page<'a> {
     pub camera: glyphcraft_kit::state::Camera,
     pub room: Rect,
     pub look: Look,
+    /// Where the open component stays while a drag goes on.
+    pub stays: Option<kurbo::Affine>,
 }
 
 /// Whether the keyboard belongs to this widget. `Response::has_focus` is also false while another window is in front.
@@ -279,7 +285,15 @@ impl Part for Canvas {
         let strip = if cx.is_on(PREVIEW) && !cx.stand.preview_out { self.strip.height(rest.height()) } else { 0.0 };
         let (room, strip) = rest.split_top_bottom_at_y(rest.bottom() - strip);
         let compiled = self.features.of_tab(ui, cx);
-        let plan = self.plan.of(doc, tab, f64::from(room.width()), compiled.as_ref());
+        // From the press to the release the open letter stays where it is: an accent stands by its own anchor, and would
+        // move away under the pointer that moves that anchor.
+        let held = cx.tool() != Tool::Text
+            && tab.open_place().is_some()
+            && ui.input(|input| {
+                let arrows = [egui::Key::ArrowLeft, egui::Key::ArrowRight, egui::Key::ArrowUp, egui::Key::ArrowDown];
+                input.pointer.primary_down() || input.pointer.primary_released() || arrows.iter().any(|key| input.key_down(*key))
+            });
+        let plan = self.plan.of(doc, tab, f64::from(room.width()), compiled.as_ref(), held);
         see(cx, tab, &plan, &mut self.uses);
         let fit = tab.fit;
         let mut camera = match (fit, tab.camera) {
@@ -313,7 +327,13 @@ impl Part for Canvas {
         self.open = open;
         self.before = std::sync::Arc::downgrade(&plan);
         self.caret = caret;
-        let page = Page { cx, plan: &plan, camera, room, look: Look::of(ui) };
+        let mut page = Page { cx, plan: &plan, camera, room, look: Look::of(ui), stays: None };
+        // The same for a component that its anchors place in the letter.
+        if held {
+            page.stays = self.stays;
+        } else {
+            self.stays = page.worked().and_then(|worked| worked.way).map(|way| way.place());
+        }
         inside::keep(&page);
         let large = page.large();
         if tab.shown.large != large {
