@@ -106,14 +106,19 @@ pub fn resolve(font: &Font, path: Option<&Path>, data: &GlyphData, warnings: &mu
     Ok(Some(out))
 }
 
+/// The links of Import Font and Import Master as the font writes them.
+pub(crate) fn written_links(font: &Font) -> impl Iterator<Item = &str> {
+    let fonts = font.info.params.all(IMPORT_FONT).take(MAX_IMPORT_FONT).filter_map(font_path);
+    let masters = font.info.params.all(IMPORT_MASTER).take(MAX_IMPORT_MASTER).filter_map(|v| master_ref(v).map(|(p, _)| p));
+    fonts.chain(masters)
+}
+
 /// The files [`resolve`] reads for `font` whose document file is `host`: the paths of the first
 /// Import Font and Import Master parameters, relative ones joined to the document's folder (left
 /// out without a document file, as [`resolve`] reads nothing for them), each once.
 pub(crate) fn linked_paths(font: &Font, host: Option<&Path>) -> Vec<std::path::PathBuf> {
-    let fonts = font.info.params.all(IMPORT_FONT).take(MAX_IMPORT_FONT).filter_map(font_path);
-    let masters = font.info.params.all(IMPORT_MASTER).take(MAX_IMPORT_MASTER).filter_map(|v| master_ref(v).map(|(p, _)| p));
     let mut out: Vec<std::path::PathBuf> = Vec::new();
-    for rel in fonts.chain(masters) {
+    for rel in written_links(font) {
         let written = Path::new(rel);
         let full = if glyphcraft_format::output::is_absolute(written) {
             written.to_path_buf()
@@ -246,7 +251,9 @@ fn load(param: &str, rel: &str, host: Option<&Path>, warnings: &mut Vec<String>)
         warnings.push(format!("{param} `{rel}`: names the document itself"));
         return None;
     }
-    match crate::io::open(&full, None) {
+    // A source an agent linked may name further files (a designspace its fonts): they are read inside its folders too.
+    let kept = crate::file_access::kept_link(&full);
+    match crate::file_access::confine(kept.as_ref(), || crate::io::open(&full, None)) {
         Ok((font, read_warnings)) => {
             warnings.extend(read_warnings.into_iter().map(|w| format!("{param} `{rel}`: {w}")));
             if font.info.params.get(IMPORT_FONT).is_some() || font.info.params.get(IMPORT_MASTER).is_some() {

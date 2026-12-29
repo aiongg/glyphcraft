@@ -32,6 +32,7 @@ mod tests;
 pub use reader::{PerReader, Reader};
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
@@ -276,6 +277,47 @@ pub fn unguarded<T>(f: impl FnOnce() -> T) -> T {
     Scope { roots: None, ..scope() }.run(f)
 }
 
+/// The links agents brought into fonts, with the folders each is read inside, for as long as the app runs.
+static KEPT: std::sync::RwLock<BTreeMap<PathBuf, Arc<AutomationRoots>>> = std::sync::RwLock::new(BTreeMap::new());
+
+/// `path` absolute with `.` dropped and `..` applied to the text.
+fn lexical(path: &Path) -> Option<PathBuf> {
+    let mut out = PathBuf::new();
+    for part in std::path::absolute(path).ok()?.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            part => out.push(part),
+        }
+    }
+    Some(out)
+}
+
+/// From now on the link `path` is read only inside `roots`, links followed when it is read.
+pub fn keep_link(path: &Path, roots: &Arc<AutomationRoots>) {
+    let names = [lexical(path), std::fs::canonicalize(path).ok()];
+    let mut kept = KEPT.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+    for name in names.into_iter().flatten() {
+        kept.insert(name, Arc::clone(roots));
+    }
+}
+
+/// The folders the link `path` is read inside, when an agent brought it.
+pub fn kept_link(path: &Path) -> Option<Arc<AutomationRoots>> {
+    let kept = KEPT.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if kept.is_empty() {
+        return None;
+    }
+    lexical(path).and_then(|name| kept.get(&name).cloned())
+}
+
+/// Whether any agent brought a link.
+pub fn keeps_links() -> bool {
+    !KEPT.read().unwrap_or_else(std::sync::PoisonError::into_inner).is_empty()
+}
+
 /// May `path` be read here? Always, without roots in force.
 pub fn check_read(path: &Path) -> Result<(), String> {
     check(path, Access::Read)
@@ -294,7 +336,9 @@ pub fn may_name(path: &Path) -> bool {
 }
 
 fn check(path: &Path, access: Access) -> Result<(), String> {
-    let Some(roots) = current() else { return Ok(()) };
+    // A link an agent brought into a font is read inside its folders, also by the person's window.
+    let roots = current().or_else(|| (access == Access::Read).then(|| kept_link(path)).flatten());
+    let Some(roots) = roots else { return Ok(()) };
     let text = path.to_str().ok_or_else(|| format!("automation path rejected: not a UTF-8 path: {}", path.display()))?;
     roots.check(text, access)
 }

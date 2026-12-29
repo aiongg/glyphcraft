@@ -26,8 +26,8 @@ mod opens;
 pub mod told;
 
 pub use glyphcraft_format::access::{
-    Access, AutomationRoots, PerReader, Reader, Scope, check_read, check_write, confine, current, is_refusal, may_name, open, read, read_dir,
-    read_to_string, scope, unguarded,
+    Access, AutomationRoots, PerReader, Reader, Scope, check_read, check_write, confine, current, is_refusal, keep_link, keeps_links, kept_link,
+    may_name, open, read, read_dir, read_to_string, scope, unguarded,
 };
 pub use told::{ELSEWHERE, TO_THE_PERSON, as_told, may_tell, names_outside, tell, told, told_error};
 
@@ -41,10 +41,22 @@ pub fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
 }
 
 /// The check for the files feature code includes: each must pass [`check_read`] against the
-/// roots in force now. `None` without roots.
+/// roots in force now. Without roots, only what an agent linked is checked: from the first such file on, every file
+/// read must be inside its folders. `None` when nothing is checked.
 pub fn include_check() -> Option<glyphcraft_fea::IncludeCheck> {
-    let roots = current()?;
+    let roots = current();
+    if roots.is_none() && !keeps_links() {
+        return None;
+    }
+    let linked = std::sync::OnceLock::new();
     Some(glyphcraft_fea::IncludeCheck(Arc::new(move |path: &Path| {
+        if roots.is_none()
+            && let Some(kept) = kept_link(path)
+        {
+            // The files it includes are the agent's too.
+            let _ = linked.set(kept);
+        }
+        let Some(roots) = roots.as_ref().or_else(|| linked.get()) else { return Ok(()) };
         let text = path.to_str().ok_or_else(|| format!("automation path rejected: not a UTF-8 path: {}", path.display()))?;
         roots.check(text, Access::Read)
     })))

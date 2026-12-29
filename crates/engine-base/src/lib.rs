@@ -24,7 +24,7 @@
 //! without history, and the commit makes one undo step and one journal entry.
 #![forbid(unsafe_code)]
 
-mod agent_rules;
+pub mod agent_rules;
 pub mod assets;
 pub mod astray;
 pub mod base_groups;
@@ -1822,8 +1822,11 @@ impl Session {
             let _modules = extensions::ModuleScope::enter(&self.extensions);
             self.depth += 1;
             let files = glyphcraft_format::written::mark();
+            // Each step of an agent's gives up work only with its own `discard`.
+            let work = self.for_agent.then(|| agent_rules::Work::of(self));
             let r = self.run_spec(spec, params);
             self.depth -= 1;
+            let r = r.and_then(|v| work.map_or(Ok(()), |work| work.judge(self, id, params)).map(|()| v));
             // The next step may read what this one wrote.
             if glyphcraft_format::written::mark() != files {
                 self.wrote_files();
@@ -1912,6 +1915,9 @@ impl Session {
         let dropped = std::mem::take(&mut self.dropped_steps);
         match result {
             Ok(value) => {
+                if let Some(before) = &judged {
+                    before.put_back(self);
+                }
                 for message in dropped {
                     self.events.error(&message);
                 }

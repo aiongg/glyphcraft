@@ -4,6 +4,9 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
+use std::sync::Arc;
+
+use crate::settings::UserSettings;
 
 use serde_json::Value;
 
@@ -12,8 +15,28 @@ use crate::{DocState, EngineError, Result, Session, file_access, include_files};
 /// Commands that change what is installed for the person.
 const INSTALLS: &[&str] =
     &["plugin.installFromFile", "plugin.setEnabled", "pluginManager.install", "pluginManager.remove", "pluginManager.reloadIndexes"];
-/// Commands that give up work no later Undo may bring back.
-const GIVES_UP: &[&str] = &["file.revertTo", "file.revertToSaved", "edit.clearHistory"];
+/// Commands that replace a project's unsaved work, which has no Undo. Every other `project.` command is in
+/// [`PROJECT_KEEPS`]; a test holds the two tables against the command list.
+pub const PROJECT_REPLACES: &[&str] = &["project.revertInstances"];
+/// Commands of projects that edit what they are told to, write files, or ask for `discard` themselves.
+pub const PROJECT_KEEPS: &[&str] = &[
+    "project.addInstance",
+    "project.close",
+    "project.describe",
+    "project.duplicateInstances",
+    "project.editInstance",
+    "project.editRow",
+    "project.export",
+    "project.linkFont",
+    "project.list",
+    "project.moveInstances",
+    "project.open",
+    "project.openRecovered",
+    "project.removeInstances",
+    "project.save",
+    "project.setExportDestination",
+    "project.vtp",
+];
 /// The entries of the settings store that are the app's own record of what was done, not choices of the person.
 const RECORDS: &[&str] = &["file.recentDocuments", "export.keptSettings", "start.chooserPicks", "start.newFont", "filter.last", "filter.lastSteps"];
 
@@ -21,10 +44,10 @@ fn refused(id: &str, message: impl Into<String>) -> EngineError {
     EngineError::BadParams { command: id.to_string(), message: message.into() }
 }
 
-fn discards(params: &Value, document: u64) -> bool {
+fn discards(params: &Value, id: u64) -> bool {
     match params.get("discard") {
         Some(Value::Bool(yes)) => *yes,
-        Some(Value::Array(ids)) => ids.iter().any(|v| v.as_u64() == Some(document)),
+        Some(Value::Array(ids)) => ids.iter().any(|v| v.as_u64() == Some(id)),
         _ => false,
     }
 }
@@ -35,87 +58,151 @@ pub(crate) fn refuse(s: &Session, id: &str, params: &Value) -> Result<()> {
         return Err(refused(id, "only the person changes what is installed"));
     }
     let accepts = id == "file.reviewExternalChanges" && params.get("accept").is_some_and(|a| !a.is_null() && a.as_str() != Some("none"));
-    let document = s.active().map_or(0, |doc| doc.id);
-    if (accepts || GIVES_UP.contains(&id)) && !discards(params, document) {
+    // The font a review names, else the active one.
+    let named = params.get("font").and_then(|font| crate::doc_ref::find(s, font).ok());
+    let document = named.or_else(|| s.active().map(|doc| doc.id)).unwrap_or(0);
+    let replaces = PROJECT_REPLACES.contains(&id) && s.projects().iter().any(|p| p.modified() && !discards(params, p.id));
+    if (accepts && !discards(params, document)) || replaces {
         return Err(refused(id, "this can give up unsaved work: pass discard: true to do it"));
     }
     Ok(())
 }
 
-/// What stood before a command.
-pub(crate) struct Before {
+/// The work that stood before a command, or before one step of it.
+pub(crate) struct Work {
     docs: Vec<DocState>,
-    settings: BTreeMap<String, Value>,
-    links: HashSet<PathBuf>,
+    projects: Vec<u64>,
+    files: u64,
 }
 
-impl Before {
-    pub(crate) fn of(s: &Session) -> Before {
-        Before { docs: s.docs.clone(), settings: choices(s), links: links(s) }
+impl Work {
+    pub(crate) fn of(s: &Session) -> Work {
+        let projects = s.projects().iter().filter(|p| p.modified()).map(|p| p.id).collect();
+        Work { docs: s.docs.clone(), projects, files: glyphcraft_format::written::mark() }
     }
 
-    /// Judges what command `id` did; an error rolls it back.
+    /// Refuses what left unsaved work nowhere: judged by what is gone, whatever the command.
     pub(crate) fn judge(&self, s: &Session, id: &str, params: &Value) -> Result<()> {
-        if choices(s) != self.settings {
-            return Err(refused(id, "Settings belong to the person: an agent changes nothing that is kept there"));
-        }
+        let wrote = glyphcraft_format::written::mark() != self.files;
         for before in &self.docs {
             if discards(params, before.id) {
                 continue;
             }
-            // Work that was undone and not brought back is in no file.
             let lost = match s.docs.iter().find(|doc| doc.id == before.id) {
-                None => !before.history.redo.is_empty(),
-                Some(after) => {
-                    before.history.redo.iter().any(|step| !after.history.undo.iter().chain(&after.history.redo).any(|kept| kept.step == step.step))
-                }
+                None => !before.history.redo.is_empty() || (before.modified() && !wrote),
+                Some(after) => given_up(before, after, wrote),
             };
             if lost {
-                return Err(refused(id, format!("`{}` has undone work that this would throw away: pass discard: true", before.title)));
+                return Err(refused(id, format!("this would throw away unsaved or undone work of `{}`: pass discard: true", before.title)));
             }
         }
-        for link in links(s).difference(&self.links) {
-            if file_access::check_read(link).is_err() {
-                return Err(refused(id, "a font would link to a file outside the folder agents may read"));
-            }
+        if self.projects.iter().any(|&project| !discards(params, project) && !s.projects().iter().any(|p| p.id == project)) && !wrote {
+            return Err(refused(id, "this would throw away the unsaved work of a project: pass discard: true"));
         }
         Ok(())
     }
 }
 
-fn choices(s: &Session) -> BTreeMap<String, Value> {
-    let mut stored = s.settings().stored().clone();
+fn given_up(before: &DocState, after: &DocState, wrote: bool) -> bool {
+    let kept = |step| after.history.undo.iter().chain(&after.history.redo).any(|kept| kept.step == step);
+    // What was undone is in no file.
+    if before.history.redo.iter().any(|step| !kept(step.step)) {
+        return true;
+    }
+    // The oldest steps make room for new ones, which `dropped` counts.
+    if after.history.dropped <= before.history.dropped && before.history.undo.iter().any(|step| !kept(step.step)) {
+        return true;
+    }
+    // Back at what the file holds with nothing written: a close asks nothing of such a font. An Undo leaves the work
+    // among the steps to redo, which a close does ask about.
+    let font = before.font_modified()
+        && !after.font_modified()
+        && !Arc::ptr_eq(&after.font, &before.font)
+        && !after.history.redo.iter().any(|step| Arc::ptr_eq(&step.font, &before.font));
+    let includes = !before.changed_includes().is_empty() && after.changed_includes().is_empty();
+    !wrote && (font || includes)
+}
+
+/// What stood before a request's command.
+pub(crate) struct Before {
+    work: Work,
+    settings: UserSettings,
+    links: HashSet<PathBuf>,
+}
+
+impl Before {
+    pub(crate) fn of(s: &Session) -> Before {
+        Before { work: Work::of(s), settings: s.settings().clone(), links: links(s) }
+    }
+
+    /// Judges what command `id` did; an error rolls it back.
+    pub(crate) fn judge(&self, s: &Session, id: &str, params: &Value) -> Result<()> {
+        if choices(s.settings()) != choices(&self.settings) {
+            return Err(refused(id, "Settings belong to the person: an agent changes nothing that is kept there"));
+        }
+        // The steps of a batch were judged one by one, each with its own `discard`.
+        if id != "command.batch" {
+            self.work.judge(s, id, params)?;
+        }
+        let new: Vec<PathBuf> = links(s).difference(&self.links).cloned().collect();
+        let wrote = glyphcraft_format::written::mark() != self.work.files;
+        let allowed = |link: &PathBuf| link.is_absolute() && file_access::check_read(link).is_ok();
+        let all = new.iter().all(allowed);
+        // A file the command wrote stays, and with it what it links to: the window follows none of that outside.
+        if let Some(roots) = file_access::current() {
+            for link in new.iter().filter(|link| link.is_absolute() && (all || wrote)) {
+                file_access::keep_link(link, &roots);
+            }
+        }
+        if !all {
+            let stays = if wrote { " (files it wrote stay)" } else { "" };
+            return Err(refused(id, format!("a font would link to a file outside the folder agents may read{stays}")));
+        }
+        Ok(())
+    }
+
+    /// Puts back the app's records that hold choices of the person, after a command that passed: what an agent exports
+    /// with is not what the person's dialog proposes next.
+    pub(crate) fn put_back(&self, s: &mut Session) {
+        for &record in RECORDS.iter().filter(|&&record| record != "file.recentDocuments") {
+            s.settings_mut().put_back(record, &self.settings);
+        }
+    }
+}
+
+fn choices(settings: &UserSettings) -> BTreeMap<String, Value> {
+    let mut stored = settings.stored().clone();
     stored.retain(|id, _| !RECORDS.contains(&id.as_str()));
     stored
 }
 
-/// Every file the open fonts link to: pictures, Import Font and Import Master sources and included feature files. They
-/// are read later by whoever draws, exports or saves, so what a request brings in is checked when it comes.
+/// Every file the open fonts link to, as written and found or not: pictures, Import Font and Import Master sources and
+/// included feature files. They are read later by whoever draws, exports or saves, so what a request brings in is
+/// checked when it comes. A relative link of a font with no file stays relative: it has no folder yet.
 fn links(s: &Session) -> HashSet<PathBuf> {
     let mut links = HashSet::new();
     for doc in &s.docs {
         let path = doc.path.as_deref().and_then(|p| std::path::absolute(p).ok());
         let folder = path.as_deref().and_then(|p| p.parent());
+        let placed = |written: &std::path::Path| match folder {
+            Some(folder) => folder.join(written),
+            None => written.to_path_buf(),
+        };
         for glyph in doc.font.glyphs.as_arcs() {
             for image in glyph.layers.iter().flat_map(crate::assets::images_of) {
                 let Some(stored) = image.path.as_deref().filter(|p| !p.is_empty() && !crate::assets::is_network_or_device(p)) else { continue };
-                let written = std::path::Path::new(stored);
-                if written.is_absolute() {
-                    links.insert(written.to_path_buf());
-                } else if let Some(folder) = folder {
-                    links.insert(folder.join(written));
-                }
+                links.insert(placed(std::path::Path::new(stored)));
             }
         }
-        links.extend(crate::linked::linked_paths(&doc.font, path.as_deref()));
+        links.extend(crate::linked::written_links(&doc.font).map(|written| placed(std::path::Path::new(written))));
         // Read without the folders, so that a file outside them is seen to be linked.
-        let included = file_access::unguarded(|| {
-            let dir = path.as_deref().and_then(crate::cmd::source_feature_dir);
-            include_files::included_by(&doc.font, dir, doc.changed_includes())
-        });
-        // A whole path counts also while nothing reads it, as for a font that has no file yet.
-        let named = |file: glyphcraft_fea::IncludedFile| file.path.or_else(|| Some(PathBuf::from(file.name)).filter(|name| name.is_absolute()));
-        links.extend(included.into_iter().filter_map(named));
+        let dir = path.as_deref().and_then(crate::cmd::source_feature_dir);
+        let included = file_access::unguarded(|| include_files::included_by(&doc.font, dir.clone(), doc.changed_includes()));
+        links.extend(
+            included
+                .into_iter()
+                .map(|file| file.path.unwrap_or_else(|| dir.as_ref().map_or_else(|| PathBuf::from(&file.name), |dir| dir.join(&file.name)))),
+        );
     }
     links
 }
