@@ -1,0 +1,433 @@
+//! The palettes as columns with their names above, the named colors as rows, or one palette as a grid. A click uses a
+//! color, a double click changes it, and a drag takes it to the bar of a gradient.
+
+use egui::{Align2, FontId, Pos2, Rect, Response, ScrollArea, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use glyphcraft_kit::controls::{Typed, field_in_place, fresh, icon_button, words_in};
+use glyphcraft_kit::menu::{context_menu, menu_check, menu_line, menu_row, menu_words};
+use glyphcraft_kit::{Cx, Look, gap, json, size};
+use glyphcraft_widgets::color_pick::{Name, Picker, Rgba, hex, paint_swatch};
+
+use super::Palettes;
+use super::front::Selected;
+
+/// The row of the palettes' names, and a row of the list.
+const HEAD: f32 = 34.0;
+const ROW: f32 = 28.0;
+/// The side of a swatch in the list, and in the grid the least of it and the space between two.
+const SWATCH: f32 = 22.0;
+const SMALL: f32 = 18.0;
+const BETWEEN: f32 = 3.0;
+/// The narrowest and widest column of a palette, and the room the names of the colors keep.
+const COLUMN: f32 = 34.0;
+const WIDEST: f32 = 110.0;
+const NAMES: f32 = 62.0;
+/// The most colors shown.
+const MOST: usize = 500;
+const BACKGROUNDS: [(&str, &str); 3] = [("any", "For Any Background"), ("light", "For Light Backgrounds"), ("dark", "For Dark Backgrounds")];
+
+#[derive(Default)]
+pub(super) struct List {
+    pub grid: bool,
+    /// The row that was clicked last.
+    pub chosen: Option<usize>,
+    /// The palette and row whose picker is open.
+    picking: Option<(usize, usize)>,
+    picker: Picker,
+    /// The palette whose name is being typed.
+    renaming: Option<(usize, String)>,
+    /// How far the columns are moved to the left, where they don't all fit.
+    across: f32,
+    /// The palette that showed when the panel was drawn last, to bring a newly chosen one into view.
+    showed: Option<usize>,
+    /// The row that is dragged.
+    dragged: Option<usize>,
+}
+
+/// What a person did that reaches beyond the list.
+#[derive(Default)]
+pub(super) struct Done {
+    /// A color that was clicked.
+    pub used: Option<usize>,
+    /// A color that was let go, and where.
+    pub dropped: Option<(Pos2, usize)>,
+}
+
+/// Where the columns lie.
+struct Columns {
+    /// Left edge and width of each, from the left of the list, not moved.
+    places: Vec<(f32, f32)>,
+    /// The room they are seen in.
+    seen: f32,
+}
+
+impl List {
+    /// Draws the names of the palettes and the colors in `room` points of height. `used` is the color in front.
+    pub(super) fn show(
+        &mut self,
+        ui: &mut Ui,
+        cx: &Cx<'_>,
+        palettes: &Palettes<'_>,
+        (selected, used): (Option<&Selected>, Option<usize>),
+        room: f32,
+    ) -> Done {
+        let mut done = Done::default();
+        let top = ui.cursor().top();
+        let marked = if selected.is_some() { used } else { self.chosen };
+        if palettes.all.is_empty() {
+            self.head_of_one(ui, cx, palettes);
+        } else if self.grid {
+            self.head_of_one(ui, cx, palettes);
+            self.cells(ui, cx, palettes, marked, (top + room - ui.cursor().top()).max(0.0), &mut done);
+        } else {
+            let columns = self.columns(ui, palettes);
+            self.heads(ui, cx, palettes, &columns);
+            self.rows(ui, cx, palettes, marked, &columns, (top + room - ui.cursor().top()).max(0.0), &mut done);
+        }
+        // The foot stays at the bottom.
+        ui.add_space((top + room - ui.cursor().top()).max(0.0));
+        self.showed = Some(palettes.at);
+        self.drag(ui, palettes, &mut done);
+        done
+    }
+
+    fn columns(&mut self, ui: &Ui, palettes: &Palettes<'_>) -> Columns {
+        let font = FontId::proportional(size::WORDS);
+        let mut left = gap::S;
+        let places: Vec<(f32, f32)> = palettes
+            .all
+            .iter()
+            .map(|palette| {
+                let words = ui.fonts_mut(|fonts| fonts.layout_no_wrap(palette.name.clone(), font.clone(), egui::Color32::WHITE)).size().x;
+                let width = (words + 2.0 * gap::S).clamp(COLUMN, WIDEST);
+                let place = (left, width);
+                left += width + 2.0;
+                place
+            })
+            .collect();
+        // The button at the end of the head keeps its room.
+        let seen = left.min(ui.available_width() - NAMES.max(size::CONTROL + gap::S)).max(COLUMN);
+        if self.showed != Some(palettes.at)
+            && let Some((at, width)) = places.get(palettes.at)
+        {
+            self.across = self.across.clamp(at + width - seen, (at - gap::S).max(at + width - seen));
+        }
+        self.across = self.across.clamp(0.0, (left - seen).max(0.0));
+        Columns { places, seen }
+    }
+
+    /// Moves the columns with the wheel while the pointer is over them.
+    fn wheel(&mut self, ui: &Ui, area: Rect, columns: &Columns) {
+        let whole = columns.places.last().map_or(0.0, |(at, width)| at + width + 2.0);
+        if whole > columns.seen && ui.rect_contains_pointer(area) {
+            let by = ui.input(|input| input.smooth_scroll_delta().x);
+            self.across = (self.across - by).clamp(0.0, whole - columns.seen);
+        }
+    }
+
+    fn heads(&mut self, ui: &mut Ui, cx: &Cx<'_>, palettes: &Palettes<'_>, columns: &Columns) {
+        let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), HEAD), Sense::hover());
+        self.wheel(ui, area, columns);
+        let look = Look::of(ui);
+        let view = Rect::from_min_size(area.min, vec2(columns.seen, HEAD));
+        let outer = ui.clip_rect();
+        for (at, (palette, (left, width))) in palettes.all.iter().zip(&columns.places).enumerate() {
+            let rect =
+                Rect::from_min_size(pos2(area.left() + left - self.across, area.center().y - size::CONTROL / 2.0), vec2(*width, size::CONTROL));
+            if !rect.intersects(view) {
+                continue;
+            }
+            if let Some((renamed, words)) = &mut self.renaming
+                && *renamed == at
+            {
+                let place = Rect::from_min_size(rect.min, vec2(width.max(90.0), rect.height()));
+                match field_in_place(ui, place, "Name of the Palette", words) {
+                    Some(Typed::Left) => self.renaming = None,
+                    Some(_) => {
+                        cx.run("colorPalette.setPalette", palettes.to(json!({"palette": at, "name": words.trim()})));
+                        self.renaming = None;
+                    }
+                    None => {}
+                }
+                continue;
+            }
+            ui.set_clip_rect(view.intersect(outer));
+            let response = ui.interact(rect.intersect(view), ui.scope_id().with(("palette", at)), Sense::click());
+            let on = at == palettes.at;
+            response.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, &palette.name));
+            if on {
+                ui.painter().rect_filled(rect, size::RADIUS, look.chosen);
+            } else if response.hovered() {
+                ui.painter().rect_filled(rect, size::RADIUS, look.hover);
+            }
+            let color = if on { look.text } else { look.quiet };
+            words_in(ui, rect.shrink2(vec2(gap::XS, 0.0)), &palette.name, FontId::proportional(size::WORDS), color, Align2::CENTER_CENTER);
+            ui.set_clip_rect(outer);
+            self.head_acts(ui, cx, palettes, at, &response);
+        }
+        // Over the columns: the button keeps its place.
+        let end = Rect::from_min_size(
+            pos2(area.right() - size::CONTROL - gap::XS, area.center().y - size::CONTROL / 2.0),
+            vec2(size::CONTROL, size::CONTROL),
+        );
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(end));
+        if icon_button(&mut child, "plus", "Add Palette", true) {
+            self.add_palette(cx, palettes);
+        }
+    }
+
+    /// The head over the grid, and over no palette: the name of the one that shows, which opens the list of them.
+    fn head_of_one(&mut self, ui: &mut Ui, cx: &Cx<'_>, palettes: &Palettes<'_>) {
+        ui.allocate_ui_with_layout(vec2(ui.available_width(), HEAD), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            ui.add_space(gap::S);
+            if let Some(shown) = palettes.all.get(palettes.at) {
+                if let Some((at, words)) = &mut self.renaming {
+                    let (rect, _) = ui.allocate_exact_size(vec2(120.0, size::CONTROL), Sense::hover());
+                    match field_in_place(ui, rect, "Name of the Palette", words) {
+                        Some(Typed::Left) => self.renaming = None,
+                        Some(_) => {
+                            cx.run("colorPalette.setPalette", palettes.to(json!({"palette": at, "name": words.trim()})));
+                            self.renaming = None;
+                        }
+                        None => {}
+                    }
+                } else {
+                    let width = (ui.available_width() - size::CONTROL - gap::M).min(140.0);
+                    menu_words(ui, "Palette", &shown.name, width, |ui| {
+                        for (at, palette) in palettes.all.iter().enumerate() {
+                            if menu_check(ui, &palette.name, Some(at == palettes.at)) {
+                                self.choose(cx, at);
+                            }
+                        }
+                        menu_line(ui);
+                        self.menu(ui, cx, palettes, palettes.at);
+                    });
+                }
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add_space(gap::XS);
+                if icon_button(ui, "plus", "Add Palette", true) {
+                    self.add_palette(cx, palettes);
+                }
+            });
+        });
+    }
+
+    fn choose(&mut self, cx: &Cx<'_>, at: usize) {
+        self.picking = None;
+        cx.desk(move |_, stand| stand.color_palette = at);
+    }
+
+    fn add_palette(&mut self, cx: &Cx<'_>, palettes: &Palettes<'_>) {
+        // With no palette yet there is none to copy.
+        let params = if palettes.all.is_empty() { json!({}) } else { json!({"copyFrom": palettes.at}) };
+        cx.run("colorPalette.addPalette", palettes.to(params));
+        self.choose(cx, palettes.all.len());
+    }
+
+    /// A click chooses a palette, a double click renames it, the other button shows all it can do.
+    fn head_acts(&mut self, ui: &mut Ui, cx: &Cx<'_>, palettes: &Palettes<'_>, at: usize, response: &Response) {
+        if response.double_clicked() && fresh(ui) {
+            self.renaming = palettes.all.get(at).map(|palette| (at, palette.name.clone()));
+        } else if response.clicked() && fresh(ui) {
+            self.choose(cx, at);
+        }
+        context_menu(ui, response, "Palette", |ui| self.menu(ui, cx, palettes, at));
+    }
+
+    fn menu(&mut self, ui: &mut Ui, cx: &Cx<'_>, palettes: &Palettes<'_>, at: usize) {
+        let count = palettes.all.len();
+        let Some(palette) = palettes.all.get(at) else { return };
+        let moved =
+            |from: usize, to: usize| json!({"command": "colorPalette.movePalette", "params": palettes.to(json!({"palette": from, "to": to}))});
+        // The palette that shows stays the one that shows.
+        let follow = |from: usize, to: usize| {
+            let shown = palettes.at;
+            let now = if shown == from {
+                to
+            } else if shown == to {
+                from
+            } else {
+                shown
+            };
+            cx.desk(move |_, stand| stand.color_palette = now);
+        };
+        if menu_row(ui, "Rename", true) {
+            self.renaming = Some((at, palette.name.clone()));
+        }
+        if menu_row(ui, "Duplicate", true) {
+            let add = json!({"command": "colorPalette.addPalette", "params": palettes.to(json!({"copyFrom": at}))});
+            let mut steps = vec![add];
+            if at + 1 < count {
+                steps.push(moved(count, at + 1));
+            }
+            cx.run("command.batch", json!({"label": "Duplicate Palette", "steps": steps}));
+            self.choose(cx, at + 1);
+        }
+        for (label, to) in [("Move Left", at.checked_sub(1)), ("Move Right", Some(at + 1).filter(|to| *to < count))] {
+            if menu_row(ui, label, to.is_some())
+                && let Some(to) = to
+            {
+                cx.run("colorPalette.movePalette", palettes.to(json!({"palette": at, "to": to})));
+                follow(at, to);
+                self.picking = None;
+            }
+        }
+        if menu_row(ui, "Delete", count > 1) {
+            cx.run("colorPalette.removePalette", palettes.to(json!({"palette": at})));
+            let shown = palettes.at;
+            self.choose(cx, if shown > at { shown - 1 } else { shown.min(count.saturating_sub(2)) });
+        }
+        menu_line(ui);
+        let now = match (palette.light, palette.dark) {
+            (true, false) => "light",
+            (false, true) => "dark",
+            (false, false) => "any",
+            (true, true) => "",
+        };
+        for (value, label) in BACKGROUNDS {
+            if menu_check(ui, label, Some(value == now)) {
+                cx.run("colorPalette.setPalette", palettes.to(json!({"palette": at, "background": value})));
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn rows(&mut self, ui: &mut Ui, cx: &Cx<'_>, palettes: &Palettes<'_>, marked: Option<usize>, columns: &Columns, height: f32, done: &mut Done) {
+        let count = palettes.all.first().map_or(0, |palette| palette.colors.len()).min(MOST);
+        ScrollArea::vertical().id_salt("colors").max_height(height).auto_shrink([false, true]).show_rows(ui, ROW, count, |ui, range| {
+            for row in range {
+                let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
+                self.wheel(ui, area, columns);
+                let look = Look::of(ui);
+                let name = palettes.names.get(row).map(String::as_str).unwrap_or_default();
+                let words = Rect::from_min_max(pos2(area.left() + columns.seen + gap::S, area.top()), pos2(area.right() - gap::XS, area.bottom()));
+                let label = if name.is_empty() { format!("Color {}", row + 1) } else { name.to_owned() };
+                let response = ui.interact(words, ui.scope_id().with(("name", row)), Sense::click_and_drag());
+                response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, marked == Some(row), &label));
+                if marked == Some(row) {
+                    ui.painter().rect_filled(area, 0.0, look.chosen);
+                }
+                words_in(ui, words, name, FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
+                // The picker opens at the swatch.
+                self.color_acts(ui, cx, palettes, (palettes.at, row), &response, false, done);
+                let view = Rect::from_min_size(area.min, vec2(columns.seen, ROW));
+                let outer = ui.clip_rect();
+                for (at, (palette, (left, width))) in palettes.all.iter().zip(&columns.places).enumerate() {
+                    let middle = pos2(area.left() + left - self.across + width / 2.0, area.center().y);
+                    let rect = Rect::from_center_size(middle, vec2(SWATCH, SWATCH));
+                    let Some(color) = palette.colors.get(row).copied().filter(|_| rect.intersects(view)) else { continue };
+                    ui.set_clip_rect(view.intersect(outer));
+                    let response = ui.interact(rect.intersect(view), ui.scope_id().with(("swatch", at, row)), Sense::click_and_drag());
+                    self.swatch(ui, rect, (at, row), color, false);
+                    ui.set_clip_rect(outer);
+                    let response = response.on_hover_text(format!("{}, {}", palette.name, hex(color)));
+                    self.color_acts(ui, cx, palettes, (at, row), &response, true, done);
+                }
+            }
+        });
+    }
+
+    /// One palette as squares.
+    fn cells(&mut self, ui: &mut Ui, cx: &Cx<'_>, palettes: &Palettes<'_>, marked: Option<usize>, height: f32, done: &mut Done) {
+        let Some(palette) = palettes.all.get(palettes.at) else { return };
+        let count = palette.colors.len().min(MOST);
+        ScrollArea::vertical().id_salt("grid").max_height(height).auto_shrink([false, true]).show(ui, |ui| {
+            let width = ui.available_width() - 2.0 * gap::M;
+            let across = ((width + BETWEEN) / (SMALL + BETWEEN)).floor().max(1.0);
+            let side = (width - (across - 1.0) * BETWEEN) / across;
+            let (across, step) = (across as usize, side + BETWEEN);
+            let lines = count.div_ceil(across);
+            let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), lines as f32 * step + BETWEEN), Sense::hover());
+            for (row, color) in palette.colors.iter().take(count).enumerate() {
+                let min = area.min + vec2(gap::M + (row % across) as f32 * step, BETWEEN + (row / across) as f32 * step);
+                let rect = Rect::from_min_size(min, vec2(side, side));
+                if !ui.is_rect_visible(rect) {
+                    continue;
+                }
+                let response = ui.interact(rect, ui.scope_id().with(("cell", row)), Sense::click_and_drag());
+                let name = palettes.names.get(row).map(String::as_str).unwrap_or_default();
+                let label = if name.is_empty() { format!("Color {}", row + 1) } else { name.to_owned() };
+                response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, marked == Some(row), &label));
+                self.swatch(ui, rect, (palettes.at, row), *color, marked == Some(row));
+                let tip = if name.is_empty() { hex(*color) } else { format!("{name}, {}", hex(*color)) };
+                let response = response.on_hover_text(tip);
+                self.color_acts(ui, cx, palettes, (palettes.at, row), &response, true, done);
+            }
+        });
+    }
+
+    fn swatch(&self, ui: &Ui, rect: Rect, at: (usize, usize), color: Rgba, marked: bool) {
+        let look = Look::of(ui);
+        let color = if self.picking == Some(at) { self.picker.painted(color) } else { color };
+        paint_swatch(ui, rect, color);
+        let (edge, kind) = if marked {
+            (Stroke::new(2.0, look.text), StrokeKind::Outside)
+        } else {
+            (Stroke::new(1.0, look.quiet.gamma_multiply(0.4)), StrokeKind::Inside)
+        };
+        ui.painter().rect_stroke(rect, size::RADIUS / 2.0, edge, kind);
+    }
+
+    /// A click uses the color, a double click changes it, a drag takes it along.
+    #[allow(clippy::too_many_arguments)]
+    fn color_acts(
+        &mut self,
+        ui: &mut Ui,
+        cx: &Cx<'_>,
+        palettes: &Palettes<'_>,
+        (at, row): (usize, usize),
+        response: &Response,
+        picks: bool,
+        done: &mut Done,
+    ) {
+        if response.double_clicked() && fresh(ui) {
+            self.picking = Some((at, row));
+        } else if response.clicked() && fresh(ui) {
+            self.chosen = Some(row);
+            done.used = Some(row);
+        }
+        if response.drag_started() {
+            self.dragged = Some(row);
+        }
+        context_menu(ui, response, "Color", |ui| {
+            if menu_row(ui, "Change", true) {
+                (self.chosen, self.picking) = (Some(row), Some((at, row)));
+            }
+            if menu_row(ui, "Delete", true) {
+                cx.run("colorPalette.removeColor", palettes.to(json!({"index": row})));
+                (self.chosen, self.picking) = (None, None);
+            }
+        });
+        if !picks || self.picking != Some((at, row)) {
+            return;
+        }
+        let Some(color) = palettes.all.get(at).and_then(|palette| palette.colors.get(row)).copied() else { return };
+        let name = palettes.names.get(row).map(String::as_str).unwrap_or_default();
+        let set = |color: Rgba| ("colorPalette.setColor", palettes.to(json!({"palette": at, "index": row, "color": hex(color)})));
+        let rename = |name: &str| ("colorPalette.setColor", palettes.to(json!({"index": row, "name": name})));
+        let mut open = true;
+        self.picker.show_named(ui, cx, (response, &mut open), color, &set, Some(Name { now: name, set: &rename }));
+        if !open {
+            self.picking = None;
+        }
+    }
+
+    /// The color under the pointer while it is dragged, and where it is let go.
+    fn drag(&mut self, ui: &Ui, palettes: &Palettes<'_>, done: &mut Done) {
+        let Some(row) = self.dragged else { return };
+        let (pointer, down) = ui.input(|input| (input.pointer.latest_pos(), input.pointer.any_down()));
+        if let Some(pointer) = pointer {
+            if !down {
+                done.dropped = Some((pointer, row));
+            } else if let Some(color) = palettes.all.get(palettes.at).and_then(|palette| palette.colors.get(row)) {
+                let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("dragged color")));
+                let [r, g, b, a] = *color;
+                let rect = Rect::from_center_size(pointer + vec2(10.0, 10.0), vec2(SWATCH, SWATCH));
+                painter.rect_filled(rect, size::RADIUS / 2.0, egui::Color32::from_rgba_unmultiplied(r, g, b, a));
+            }
+        }
+        if !down {
+            self.dragged = None;
+        }
+    }
+}

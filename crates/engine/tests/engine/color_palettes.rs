@@ -326,3 +326,36 @@ fn a_color_keeps_its_name_when_colors_before_it_go_and_the_font_stores_it() {
     refused(&mut s, "colorPalette.setColor", json!({"index": 0}), "give `color`");
     refused(&mut s, "colorPalette.setColor", json!({"index": 9, "name": "x"}), "9");
 }
+
+#[test]
+fn a_moved_palette_takes_its_name_and_its_export_place_with_it_in_one_undo_step() {
+    let mut s = palette_font();
+    run(&mut s, "colorPalette.setColor", json!({"palette": 1, "index": 0, "color": "#111111"}));
+    run(&mut s, "colorPalette.addPalette", json!({}));
+    run(&mut s, "colorPalette.setColor", json!({"palette": 2, "index": 0, "color": "#222222"}));
+    run(&mut s, "colorPalette.setPalette", json!({"palette": 2, "name": "Night", "background": "dark"}));
+    s.edit("instance", |font| {
+        let mut instance = glyphcraft_model::Instance::default();
+        instance.params.set("Color Palette for CPAL", glyphcraft_model::plist::Value::Number(glyphcraft_model::plist::Number::int(2)));
+        Arc::make_mut(&mut font.instances).push(instance);
+        Ok(())
+    })
+    .unwrap();
+    let before = Arc::clone(&s.doc().unwrap().font);
+
+    let r = run(&mut s, "colorPalette.movePalette", json!({"palette": 2, "to": 0}));
+    assert_eq!(r, json!({"palette": 0, "palettes": 3}));
+    let listed = palettes(&mut s, json!({}));
+    let firsts: Vec<&Value> = listed["palettes"].as_array().unwrap().iter().map(|p| &p[0]).collect();
+    assert_eq!(firsts, ["#222222FF", "#FF0000FF", "#111111FF"]);
+    assert_eq!(listed["info"][0], json!({"name": "Night", "light": false, "dark": true}));
+    let font = &s.doc().unwrap().font;
+    let param = font.instances[0].params.get("Color Palette for CPAL").and_then(glyphcraft_color::export::palette_number);
+    assert_eq!(param, Some(0), "the instance keeps its palette");
+    let layers = |font: &glyphcraft_model::Font| font.glyphs.iter().map(|g| g.layers.clone()).collect::<Vec<_>>();
+    assert_eq!(layers(font), layers(&before), "layers name colors, which stay where they are");
+
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(*s.doc().unwrap().font, *before);
+    refused(&mut s, "colorPalette.movePalette", json!({"palette": 0, "to": 3}), "no palette 3");
+}
