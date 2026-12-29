@@ -2,15 +2,17 @@
 
 use std::rc::Rc;
 
-use egui::{Align, Layout, Pos2, Rect, Sense, Ui, UiBuilder, pos2, vec2};
+use egui::{Align, CursorIcon, Layout, Pos2, Rect, Sense, Ui, UiBuilder, pos2, vec2};
 use glyphcraft_compile::info::GlobalMetrics;
-use glyphcraft_kit::controls::{button, icon_button, words};
+use glyphcraft_kit::controls::{button, fresh, icon_button, words};
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::Master;
 use glyphcraft_kit::menu::{menu_button, menu_check, menu_line, menu_row};
-use glyphcraft_kit::{Cx, Look, Value, gap, json, size};
+use glyphcraft_kit::part::Live;
+use glyphcraft_kit::scrub::{own_drag_begins, row_drag_given_up};
+use glyphcraft_kit::{Ask, Cx, Look, Value, gap, json, size};
 use glyphcraft_widgets::Answer;
-use glyphcraft_widgets::blocks::{Height, Spacing, height_lines, line_pair, stem_marks};
+use glyphcraft_widgets::blocks::{Fit, Height, Placed, Spacing, height_lines, line_pair, stem_marks};
 use glyphcraft_widgets::fields::{Line, Num};
 use glyphcraft_widgets::finder::Choice;
 use kurbo::Shape as _;
@@ -117,6 +119,66 @@ fn paint(painter: &egui::Painter, cx: &Cx<'_>, doc: &DocState, master: &str, set
     }
 }
 
+/// A drag of a line in the picture of the heights: all of it is one step of Undo.
+pub struct LineDrag {
+    /// The place of the line in the font's list.
+    line: usize,
+    /// The pointer's height at the press.
+    from: f32,
+    start: f64,
+    now: f64,
+    fit: Fit,
+    /// The rows as they stood at the press: lines that pass each other keep their rows.
+    order: Vec<usize>,
+}
+
+/// How near the pointer takes a line.
+const GRIP: f32 = 4.0;
+
+/// Goes on with the drag, and begins one where a line that can be typed is taken. `lines` are those of the picture, each
+/// with its place in the list, its height if it can be dragged and its name.
+fn drag_lines(page: &mut Masters, ui: &mut Ui, cx: &Cx<'_>, of: &Value, drawn: &Placed, lines: &[(usize, Option<f64>, &str)]) {
+    let live = |live| cx.ask(Ask::Live(live));
+    if let Some(mut drag) = page.line_drag.take() {
+        ui.ctx().set_cursor_icon(CursorIcon::ResizeVertical);
+        // Esc keeps the window open and takes the line back.
+        if row_drag_given_up(ui) {
+            return live(Live::Cancel);
+        }
+        let (down, at) = ui.input(|input| (input.pointer.primary_down(), input.pointer.latest_pos()));
+        if let Some(at) = at {
+            let value = (drag.start + f64::from((drag.from - at.y) / drag.fit.scale.max(f32::EPSILON))).round();
+            if value.is_finite() && value != drag.now {
+                drag.now = value;
+                let params = json!({"masters": of, "metric": drag.line, "position": value});
+                live(Live::Preview("font.master.setMetric".to_owned(), params));
+            }
+        }
+        if down {
+            page.line_drag = Some(drag);
+        } else {
+            // A line that is back where it was changes nothing.
+            live(if drag.now == drag.start { Live::Cancel } else { Live::Commit });
+        }
+        return;
+    }
+    for (&(line, value, name), &y) in lines.iter().zip(&drawn.at) {
+        let Some(value) = value else { continue };
+        let room = Rect::from_x_y_ranges(drawn.across, y - GRIP..=y + GRIP);
+        let response = ui.interact(room, ui.scope_id().with(("height", line)), Sense::click_and_drag());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Slider, true, format!("{name} line")));
+        let response = response.on_hover_and_drag_cursor(CursorIcon::ResizeVertical);
+        let pressed = ui.input(|input| input.pointer.primary_pressed());
+        if page.line_drag.is_none() && pressed && response.is_pointer_button_down_on() && fresh(ui) {
+            let Some(from) = response.interact_pointer_pos() else { continue };
+            own_drag_begins();
+            let order = lines.iter().map(|line| line.0).collect();
+            page.line_drag = Some(LineDrag { line, from: from.y, start: value, now: value, fit: drawn.fit, order });
+            live(Live::Begin(format!("Move {name}")));
+        }
+    }
+}
+
 pub fn metrics(page: &mut Masters, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, of: &Value, first: &Master) {
     let (Some(doc), Some(font)) = (cx.doc(), cx.font()) else { return };
     let mut lines: Vec<(Row<'_>, f64, f64)> = Row::all(answer, "metrics")
@@ -130,6 +192,9 @@ pub fn metrics(page: &mut Masters, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer
         .collect();
     // From the top of the letters down.
     lines.sort_by(|a, b| b.1.total_cmp(&a.1));
+    if let Some(drag) = &page.line_drag {
+        lines.sort_by_key(|line| drag.order.iter().position(|at| line.0.number("index") == Some(*at as f64)));
+    }
     let count = lines.len();
     let mut add: Option<Value> = None;
     part(ui, "Metrics", |ui| {
@@ -155,6 +220,7 @@ pub fn metrics(page: &mut Masters, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer
     let beside = width >= ONE_COLUMN;
     let from = ui.cursor().min;
     let mut drawn: Vec<Height> = Vec::new();
+    let mut draggable = Vec::new();
     let rows = Rect::from_min_size(from, vec2(ROWS.min(width), DRAWING));
     let mut side = ui.new_child(UiBuilder::new().id_salt("lines").max_rect(rows).layout(Layout::top_down(Align::Min)));
     side.spacing_mut().item_spacing.y = gap::S;
@@ -162,8 +228,12 @@ pub fn metrics(page: &mut Masters, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer
         let at = line.number("index").unwrap_or(0.0) as usize;
         let label = line.label();
         let row = page::next_row(&side, ROW);
-        let hot = side.rect_contains_pointer(row);
+        let taken = page.line_drag.as_ref().is_some_and(|drag| drag.line == at);
+        let hot = taken || page.line_drag.is_none() && side.rect_contains_pointer(row);
         drawn.push(Height { at: position, zone, row: beside.then(|| row.top() + size::CONTROL / 2.0), hot });
+        // The baseline stays at 0, and masters that differ have no one line to move.
+        let typed = line.text("kind") != "baseline";
+        draggable.push((at, line.number("position").filter(|_| typed), label));
         side.push_id(at, |ui| {
             let own = line.text("kind").is_empty();
             // The buttons at the end of the name take their own clicks.
@@ -223,7 +293,10 @@ pub fn metrics(page: &mut Masters, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer
     };
     let ink = Look::of(ui).ink;
     let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(place));
-    height_lines(ui, place, &drawn, word.reach, word.width, &|at, scale| paint(&painter, cx, doc, &first.id, &word, at, scale, ink));
+    let held = page.line_drag.as_ref().map(|drag| drag.fit);
+    let word_in = |at, scale| paint(&painter, cx, doc, &first.id, &word, at, scale, ink);
+    let shown = height_lines(ui, place, &drawn, word.reach, word.width, held, &word_in);
+    drag_lines(page, ui, cx, of, &shown, &draggable);
     ui.allocate_rect(Rect::from_min_max(from, pos2(from.x + width, place.bottom().max(from.y + tall))), Sense::hover());
 }
 

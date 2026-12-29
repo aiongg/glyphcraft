@@ -771,7 +771,7 @@ fn sign(ui: &mut Ui, icon: &str) -> Rect {
 }
 
 /// No color: white with a red stroke through it.
-fn paint_none(ui: &Ui, rect: Rect) {
+pub(crate) fn paint_none(ui: &Ui, rect: Rect) {
     ui.painter().rect(rect, 3.0, Color32::WHITE, Stroke::new(1.0, Look::of(ui).edge), StrokeKind::Inside);
     let inner = rect.shrink(1.5);
     let width = (rect.width() / 10.0).max(1.5);
@@ -779,7 +779,7 @@ fn paint_none(ui: &Ui, rect: Rect) {
 }
 
 /// A ramp from left to right through `stops`, whose ends are held to the sides, with round corners.
-fn paint_ramp(painter: &egui::Painter, rect: Rect, radius: f32, stops: &[(f32, Color32)]) {
+pub(crate) fn paint_ramp(painter: &egui::Painter, rect: Rect, radius: f32, stops: &[(f32, Color32)]) {
     let (Some(first), Some(last)) = (stops.first(), stops.last()) else { return };
     let marks = std::iter::once((0.0, first.1)).chain(stops.iter().copied()).chain(std::iter::once((1.0, last.1)));
     // Where the mesh needs a step for the corners to be round, as shares of the width.

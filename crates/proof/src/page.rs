@@ -901,18 +901,7 @@ fn waterfall(face: &Face<'_>, doc: &mut Document, page: [f64; 2], sizes: &[f64],
             }
             let baseline = y + size;
             items.push(Item::Label { x: x0, y: baseline, size: 7.0, text: crate::text::num(size), anchor: Anchor::Start, ink: Ink::Faint });
-            let text = if one_line {
-                let mut left = line_w * face.upem / size;
-                group
-                    .chars()
-                    .take_while(|c| {
-                        left -= face.char_advance(*c);
-                        left >= 0.0
-                    })
-                    .collect()
-            } else {
-                group.clone()
-            };
+            let text = if one_line { fitting(face, group, line_w * face.upem / size) } else { group.clone() };
             items.push(Item::Sample { x: x0 + WATERFALL_GUTTER, y: baseline, size, text });
             y += lh;
         }
@@ -922,6 +911,20 @@ fn waterfall(face: &Face<'_>, doc: &mut Document, page: [f64; 2], sizes: &[f64],
         new_page(doc, page)?.items = items;
     }
     Ok(())
+}
+
+/// The start of `line` that is no wider than `room` font units: up to the last word that fits, and where the first word
+/// alone is too wide, the letters of it that fit.
+fn fitting(face: &Face<'_>, line: &str, room: f64) -> String {
+    let mut left = room;
+    let over = line.char_indices().find(|(_, c)| {
+        left -= face.char_advance(*c);
+        left < 0.0
+    });
+    let Some((end, next)) = over else { return line.to_owned() };
+    let head = line.get(..end).unwrap_or_default();
+    let words = if next.is_whitespace() { Some(head) } else { head.rsplit_once(char::is_whitespace).map(|(words, _)| words) };
+    words.map(str::trim_end).filter(|words| !words.is_empty()).unwrap_or(head).to_owned()
 }
 
 #[cfg(test)]

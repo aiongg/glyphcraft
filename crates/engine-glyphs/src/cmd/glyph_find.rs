@@ -264,6 +264,10 @@ impl Search {
                 _ => 1,
             };
         }
+        // `ligature fi` says all there is to say of f_i, as much as the description of the glyph fi does.
+        let joined = small_name.replace('_', "");
+        let spelled = small_name.contains('_') && !small_name.starts_with('_') && self.terms.iter().any(|term| term.word == "ligature");
+        let spelled = spelled && self.terms.iter().any(|term| term.word == joined);
         for (term, found) in self.terms.iter().zip(&mut found).filter(|(_, found)| !**found) {
             let other = match term.word.as_str() {
                 // The forms a font has beside the usual one.
@@ -278,7 +282,7 @@ impl Search {
                 return None;
             }
             *found = true;
-            left += 1;
+            left += u32::from(!(spelled && (term.word == "ligature" || term.word == joined)));
         }
         if !when.is_empty() && !self.terms.iter().any(|term| matches!(term.word.as_str(), "alternate" | "alternative" | "variant" | "ligature")) {
             left += 1;

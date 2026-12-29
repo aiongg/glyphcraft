@@ -20,9 +20,27 @@ pub struct Height {
     pub hot: bool,
 }
 
+/// How heights lie in the drawing: the points for one unit, and the height at its top edge.
+#[derive(Clone, Copy, Debug)]
+pub struct Fit {
+    pub scale: f32,
+    pub high: f64,
+}
+
+/// Where the lines were drawn, for a drag on them.
+pub struct Placed {
+    pub fit: Fit,
+    /// From where to where each line runs level.
+    pub across: egui::Rangef,
+    /// The height on the screen of each of `lines`.
+    pub at: Vec<f32>,
+}
+
+/// `held` keeps the fit of the frame a drag began in, so that the drawing stands still under the pointer.
+///
 /// `word` fills the word, given where its baseline begins and the points for one unit; `reach` is how far up and down it
 /// goes, and `width` how wide it is, in units.
-pub fn height_lines(ui: &Ui, place: Rect, lines: &[Height], reach: (f64, f64), width: f64, word: &dyn Fn(Pos2, f32)) {
+pub fn height_lines(ui: &Ui, place: Rect, lines: &[Height], reach: (f64, f64), width: f64, held: Option<Fit>, word: &dyn Fn(Pos2, f32)) -> Placed {
     let finite = |value: f64| value.is_finite().then_some(value);
     let ends = lines.iter().flat_map(|line| [Some(line.at), Some(line.at + line.zone)]).flatten().chain([reach.0, reach.1, 0.0]);
     let (low, high) = ends.filter_map(finite).fold((0.0_f64, 0.0_f64), |(low, high), value| (low.min(value), high.max(value)));
@@ -34,6 +52,7 @@ pub fn height_lines(ui: &Ui, place: Rect, lines: &[Height], reach: (f64, f64), w
     if width > 0.0 {
         scale = scale.min(room / width as f32);
     }
+    let Fit { scale, high } = held.unwrap_or(Fit { scale, high });
     let y = |value: f64| place.top() + EDGE + (high - value) as f32 * scale;
     let look = Look::of(ui);
     let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(place));
@@ -62,6 +81,7 @@ pub fn height_lines(ui: &Ui, place: Rect, lines: &[Height], reach: (f64, f64), w
             painter.hline(start..=end, at, stroke);
         }
     }
+    Placed { fit: Fit { scale, high }, across: egui::Rangef::new(start, end), at: lines.iter().map(|line| y(line.at)).collect() }
 }
 
 fn fade(colour: Color32, part: f32) -> Color32 {
