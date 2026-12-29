@@ -646,10 +646,15 @@ impl<'a> Num<'a> {
             give_back(ui, out.edit.response.id, out.edit.events.committed().is_some());
         }
         if let (true, Mixed::Same(Some(value)), false) = (self.centred, &self.value, text_focused(ui.ctx(), out.edit.response.id)) {
-            let text = format!("{}{}", trimmed(*value, EXACT), self.unit.unwrap_or(""));
+            let text = format!("{}{}", trimmed(*value, self.rest.unwrap_or(EXACT)), self.unit.unwrap_or(""));
             let look = Look::of(ui);
             let color = if self.enabled { look.text } else { look.pale };
-            words_in(ui, out.edit.response.rect, &text, FontId::proportional(size::WORDS), color, egui::Align2::CENTER_CENTER);
+            // A long number is cut short of the sign, never drawn over it.
+            let mut room = out.edit.response.rect;
+            if let Hold::Before(wide) = self.hold {
+                room.min.x = room.min.x.max(self.left.get() + wide);
+            }
+            words_in(ui, room, &text, FontId::proportional(size::WORDS), color, egui::Align2::CENTER_CENTER);
         }
         rest.keep(ui, &out.edit.response);
         self.text.set(Some((out.edit.response.id, out.edit.response.rect)));
