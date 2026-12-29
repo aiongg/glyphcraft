@@ -85,7 +85,8 @@ pub fn opened_by(row: &MenuRow) -> Option<&'static Surface> {
         return None;
     }
     if row.id.starts_with(FILTERS.0) {
-        return list::surface(FILTERS.1);
+        // A filter planned for later has nothing in the window: its row is gray, with the hint of such rows.
+        return (!row.later).then(|| list::surface(FILTERS.1)).flatten();
     }
     list::surfaces().iter().find(|surface| surface.kind != Kind::Panel && surface.name == name)
 }
