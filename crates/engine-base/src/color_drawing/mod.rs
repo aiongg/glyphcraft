@@ -14,6 +14,7 @@ pub mod raster;
 pub use self::files::{Bitmap, ColorFiles, next_serial};
 
 use glyphcraft_color::layers::{self as kinds, ColorLayerKind};
+use glyphcraft_color::paint::inherits_color;
 use glyphcraft_color::{AssetStore, export};
 use glyphcraft_geom::{Affine, BezPath};
 use glyphcraft_model::{Font, Glyph, Layer, Master, Shape, ShapeAttrs};
@@ -75,9 +76,11 @@ pub fn cell_mode(font: &Font, master: &str, dark: bool) -> Mode {
 }
 
 /// Whether `glyph` has something to draw in `mode`.
-pub fn has_color(glyph: &Glyph, mode: &Mode) -> bool {
+pub fn has_color(font: &Font, glyph: &Glyph, mode: &Mode) -> bool {
     match mode {
-        Mode::Layers { master, .. } => glyph.layers.iter().any(|l| l.master == *master && kinds::export_kind(l).is_some()),
+        Mode::Layers { master, .. } => {
+            glyph.layers.iter().any(|l| l.master == *master && kinds::export_kind(l).is_some()) || inherits_color(font, glyph, master)
+        }
         Mode::Layered { .. } => true,
     }
 }

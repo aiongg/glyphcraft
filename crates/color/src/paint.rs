@@ -150,6 +150,8 @@ pub struct StrokeSpec {
 pub const DEFAULT_FILL: Color = Color::Rgba([0.5, 0.5, 0.5, 1.0]);
 /// The colour of a stroke with a width and no stroke colour.
 pub const DEFAULT_STROKE: Color = Color::Rgba([0.0, 0.0, 0.0, 1.0]);
+/// The text colour as a shape's fill.
+pub const TEXT_COLOR: Color = Color::Palette { index: FOREGROUND_INDEX, alpha: 1.0 };
 
 /// The paint graph of `glyph` for `master_id`, colours resolved against `palettes` where a
 /// writer needs them baked in. `None` when the glyph has no vector colour layers for the master.
@@ -236,7 +238,36 @@ impl Refs<'_> {
                 return Err(ColorError::LimitExceeded { what: "layer glyphs in one color glyph", limit: MAX_LAYER_GLYPHS });
             }
         }
+        if layers.is_empty()
+            && let Some(layer) = inheriting_layer(glyph, master_id)
+            && inherits_color(self.font, glyph, master_id)
+        {
+            let worn = self.worn(glyph, layer, warnings, depth);
+            self.full_color_paints(glyph, &worn, &mut layers, warnings, depth)?;
+        }
         Ok((!layers.is_empty()).then_some(Paint::Layers(layers)))
+    }
+
+    /// The master layer of a glyph that takes its components' colours, as the full-colour layer it
+    /// paints like: a component of a colour glyph has no paint of its own, and everything else is
+    /// in the text colour. The id and the shape indices are the master layer's, so a [`ShapeRef`]
+    /// into it draws that layer's outlines.
+    fn worn(&mut self, glyph: &Glyph, layer: &Layer, warnings: &mut Vec<String>, depth: usize) -> Layer {
+        let text = ShapeAttrs { fill_color: Some(TEXT_COLOR), ..ShapeAttrs::default() };
+        let mut out = layer.clone();
+        for shape in &mut out.shapes {
+            match shape {
+                Shape::Path(p) => p.info.attrs = text.clone(),
+                Shape::Component(c) => {
+                    c.info.attrs = ShapeAttrs::default();
+                    if !self.target(glyph, c, warnings, depth) {
+                        c.info.attrs = text.clone();
+                    }
+                }
+                Shape::Image(_) | Shape::Raw(_) => {}
+            }
+        }
+        out
     }
 
     /// The paints of the full-colour `layer`, appended to `out` bottom first.
@@ -345,17 +376,67 @@ enum Run {
 /// layer does not count). The component's transform moves the referenced paint.
 pub fn colr_glyph_target(font: &Font, c: &Component, master: &str) -> bool {
     let a = &c.info.attrs;
-    a.fill_color.is_none() && a.gradient.is_none() && font.glyph(&c.glyph).is_some_and(|g| has_vector_color(g, master))
+    a.fill_color.is_none() && a.gradient.is_none() && font.glyph(&c.glyph).is_some_and(|g| shows_color(font, g, master))
 }
 
-/// Whether shape `shape` of a full-colour layer of `master` can have a fill or a gradient of its own: a path, and a component
-/// whose glyph has no colours of its own there.
-pub fn takes_paint(font: &Font, master: &str, shape: &Shape) -> bool {
-    match shape {
-        Shape::Path(_) => true,
-        Shape::Component(c) => !colr_glyph_target(font, c, master),
-        Shape::Image(_) | Shape::Raw(_) => false,
+/// Whether `glyph` draws in colour in `master`: it has a vector colour drawing there, or takes
+/// its components' colours ([`inherits_color`]).
+pub fn shows_color(font: &Font, glyph: &Glyph, master: &str) -> bool {
+    has_vector_color(glyph, master) || inherits_color(font, glyph, master)
+}
+
+/// For a glyph built of components that show colours in `master`: its master layer with the
+/// paint each shape has there while the glyph takes its components' colours ([`inherits_color`]),
+/// which is also what a new colour drawing of it starts with.
+pub fn worn_layer(font: &Font, glyph: &Glyph, master: &str, warnings: &mut Vec<String>) -> Option<Layer> {
+    let layer = glyph.layers.iter().find(|l| l.id == master && l.master == master).filter(|l| colored_components(font, l, master))?;
+    let mut refs = Refs { font, master, painted: HashMap::new(), reach: Reach::default() };
+    Some(refs.worn(glyph, layer, warnings, 0))
+}
+
+/// The master layer a glyph without a colour drawing of its own, in any master, takes its
+/// components' colours in.
+fn inheriting_layer<'a>(glyph: &'a Glyph, master: &str) -> Option<&'a Layer> {
+    if glyph.layers.iter().any(|l| export_kind(l).is_some()) {
+        return None;
     }
+    let layer = glyph.layers.iter().find(|l| l.id == master && l.master == master)?;
+    layer.shapes.iter().any(|s| matches!(s, Shape::Component(_))).then_some(layer)
+}
+
+/// Whether `glyph` has no colour drawing of its own and shows the colours of a glyph its
+/// components lead to in `master`. Nothing is stored in it for this: it follows that glyph.
+/// The walk goes [`crate::MAX_PAINT_DEPTH`] deep and visits each glyph once.
+pub fn inherits_color(font: &Font, glyph: &Glyph, master: &str) -> bool {
+    inheriting_layer(glyph, master).is_some_and(|layer| colored_components(font, layer, master))
+}
+
+/// Whether a component of `layer` leads to a glyph with a colour drawing in `master`.
+fn colored_components<'a>(font: &'a Font, layer: &'a Layer, master: &str) -> bool {
+    let mut seen: HashSet<&str> = HashSet::new();
+    let mut next: Vec<&Layer> = vec![layer];
+    for _ in 0..crate::MAX_PAINT_DEPTH {
+        let mut deeper = Vec::new();
+        for shape in next.iter().flat_map(|l| l.shapes.iter()) {
+            let Shape::Component(c) = shape else { continue };
+            let Some(base) = font.glyph(&c.glyph).filter(|_| seen.insert(c.glyph.as_str())) else { continue };
+            if has_vector_color(base, master) {
+                return true;
+            }
+            deeper.extend(inheriting_layer(base, master));
+        }
+        if deeper.is_empty() {
+            break;
+        }
+        next = deeper;
+    }
+    false
+}
+
+/// Whether shape `shape` of a full-colour layer can have a fill or a gradient of its own: a path
+/// or a component.
+pub fn takes_paint(shape: &Shape) -> bool {
+    matches!(shape, Shape::Path(_) | Shape::Component(_))
 }
 
 fn has_vector_color(g: &Glyph, master: &str) -> bool {
@@ -467,7 +548,8 @@ impl Reach {
         let layers = g
             .layers
             .iter()
-            .filter(|l| l.master == master && l.info.attrs.coordinates.is_empty() && export_kind(l) == Some(ColorLayerKind::FullColor));
+            .filter(|l| l.master == master && l.info.attrs.coordinates.is_empty() && export_kind(l) == Some(ColorLayerKind::FullColor))
+            .chain(inheriting_layer(g, master));
         for l in layers {
             for s in &l.shapes {
                 if let Shape::Component(c) = s

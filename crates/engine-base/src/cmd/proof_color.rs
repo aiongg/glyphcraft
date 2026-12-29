@@ -103,7 +103,7 @@ impl Colors for Letters {
     fn has(&self, name: &str) -> bool {
         let Some(glyph) = self.own(name).and_then(|own| self.font.glyph(&own)) else { return false };
         match &self.place {
-            Place::Master(mode) => has_color(glyph, mode),
+            Place::Master(mode) => has_color(&self.font, glyph, mode),
             Place::Instance(_) | Place::Location(_) => glyph_color(glyph) != GlyphColor::None,
         }
     }

@@ -23,7 +23,7 @@ use glyphcraft_color::MAX_COLOR_LAYERS;
 use glyphcraft_color::export::{ColrPlan, Problem, ProblemKind, Switches, has_color_layers, plan_master};
 use glyphcraft_color::layers::{ColorLayerKind, kind, with_kind};
 use glyphcraft_color::paint::{
-    MasterPaints, Paint, PaintVariation, ShapeRef, interpolate_paint_attrs, numbered_shape_refs, same_structure, shape_refs,
+    MasterPaints, Paint, PaintVariation, ShapeRef, inherits_color, interpolate_paint_attrs, numbered_shape_refs, same_structure, shape_refs,
 };
 use glyphcraft_interp::instance::{InterpOptions, interpolate_layer_in, master_weights};
 use glyphcraft_interp::labels::layer_title;
@@ -376,7 +376,8 @@ pub fn variation(font: &Font, colr: &ColrPlan, origin: &str, others: &[(String, 
                 p
             })
             .collect();
-        if !missing.is_empty() {
+        // A composite that takes its components' colours differs where their glyphs do, which are named themselves.
+        if !missing.is_empty() && !inherits_color(font, source, origin) {
             problems.push(Problem {
                 kind: ProblemKind::Warning,
                 glyph: Some(cg.glyph.clone()),
