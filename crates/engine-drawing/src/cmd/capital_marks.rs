@@ -90,7 +90,7 @@ fn add_form_for_capitals(s: &mut Session, v: &Value) -> Result<Value> {
     let mut capitals: Vec<String> = built.map(|g| g.name.clone()).collect();
     let skipped = skip_locked(&font, &mut capitals);
     s.edit(LABEL, |f| {
-        put_copies(f, &made)?;
+        put_copies(f, &data, &made)?;
         hand_over(f, &capitals, &forms)
     })?;
     let forms: Vec<&str> = made.iter().map(|(_, form)| form.as_str()).collect();

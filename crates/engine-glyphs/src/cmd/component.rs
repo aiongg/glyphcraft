@@ -455,6 +455,9 @@ fn run_create_composite(s: &mut Session, v: &Value, id: &'static str, all: Optio
         }
         for (name, _, composite) in &built {
             let mut g = f.glyph_mut(name)?;
+            if g.info != composite.info {
+                g.info.clone_from(&composite.info);
+            }
             if all_masters {
                 for new in composite.layers.iter().filter(|l| l.is_master_layer()) {
                     match g.layers.iter_mut().find(|l| l.id == new.id) {

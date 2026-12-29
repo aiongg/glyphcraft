@@ -1021,3 +1021,42 @@ fn paste_can_keep_the_glyphs_the_font_has() {
     run(&mut s, "edit.undo", json!({}));
     assert_eq!(names(&s), before);
 }
+
+/// A glyph with a name nobody knows is of the kind of the letter it is built of, so that it stands with the letters, and one
+/// nothing is known of is found under Other.
+#[test]
+fn a_built_glyph_with_an_unknown_name_is_of_the_kind_of_its_base() {
+    let mut s = Session::with_document();
+    let r = run(&mut s, "glyph.addGlyphs", json!({"text": "acutecomb verticallineabovecomb A+verticallineabovecomb=Avlineabove"}));
+    assert_eq!(strings(&r["added"]), ["acutecomb", "verticallineabovecomb", "Avlineabove"], "{r}");
+    let under = |s: &mut Session, entry: &str| strings(&run(s, "fontView.queryGlyphs", json!({"entries": [entry]}))["glyphs"]);
+    let upper = |s: &mut Session, name: &str| under(s, "categories/Letter/Uppercase").contains(&name.to_string());
+    let latin = |s: &Session, name: &str| glyph(s, name).info.script.as_deref() == Some("latin");
+    assert!(upper(&mut s, "Avlineabove") && latin(&s, "Avlineabove"));
+
+    // A copy keeps it, also one that loses the character that told it.
+    run(&mut s, "glyph.duplicateGlyph", json!({"glyphs": ["Avlineabove"]}));
+    assert!(upper(&mut s, "Avlineabove.001"));
+    s.edit("coded", |font| {
+        let mut coded = Glyph::clone(font.glyph("A").unwrap());
+        (coded.name, coded.unicodes) = ("mine".into(), vec![0x0041]);
+        font.glyph_mut("A")?.unicodes.clear();
+        font.glyphs.push(coded);
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "glyph.duplicateGlyph", json!({"glyphs": ["mine"]}));
+    assert!(upper(&mut s, "mine.001") && latin(&s, "mine.001"));
+
+    let made = run(&mut s, "glyph.makeLigature", json!({"letters": ["Avlineabove", "mine"]}));
+    let ligature = glyph(&s, made["glyph"].as_str().unwrap());
+    assert_eq!((ligature.info.category.as_deref(), ligature.info.sub_category.as_deref()), (Some("Letter"), Some("Ligature")), "{made}");
+
+    // What a person said stays, and Other has what nothing is known of.
+    assert!(under(&mut s, "categories/Other").is_empty());
+    run(&mut s, "glyph.addGlyphs", json!({"text": "nobodyknows"}));
+    run(&mut s, "glyph.setCategory", json!({"glyphs": ["Avlineabove"], "category": "Symbol"}));
+    run(&mut s, "glyph.duplicateGlyph", json!({"glyphs": ["Avlineabove"]}));
+    assert_eq!(glyph(&s, "Avlineabove.002").info.category.as_deref(), Some("Symbol"));
+    assert_eq!(under(&mut s, "categories/Other"), ["nobodyknows"]);
+}

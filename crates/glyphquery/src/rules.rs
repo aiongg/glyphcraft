@@ -700,13 +700,20 @@ pub(crate) fn child_expr(label: &str) -> Result<Expr, QueryError> {
     }
 }
 
-/// `Letter` or `Letter/Uppercase`.
+/// `Letter` or `Letter/Uppercase`. `Other` is also every glyph whose category nobody knows.
 pub(crate) fn category_expr(value: &str) -> Result<Expr, QueryError> {
     let (cat, sub) = match value.split_once('/') {
         Some((c, s)) => (c, Some(s)),
         None => (value, None),
     };
-    let mut parts = vec![test(Attr::Category, Op::Eq, Literal::Str(cat.to_string()))?];
+    let is = |cat: &str| test(Attr::Category, Op::Eq, Literal::Str(cat.to_string()));
+    let mut parts = if cat == Category::Other.as_str() {
+        let others = Category::ALL.iter().filter(|c| **c != Category::Other);
+        let known = others.map(|c| is(c.as_str())).collect::<Result<Vec<_>, _>>()?;
+        vec![not(Expr::Any(known))]
+    } else {
+        vec![is(cat)?]
+    };
     if let Some(sub) = sub {
         parts.push(child_expr(sub)?);
     }

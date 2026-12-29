@@ -64,6 +64,8 @@ details = [
   "A Cyrillic or Greek letter that looks like a Latin one arrives built from it.",
   "Han characters, kana and Hangul arrive as wide as the em, with sidebearings 0. Other empty glyphs are 600 wide.",
   "Already there: *Keep*, *Replace* with an empty glyph, or *Cancel*. *Keep* is preselected. *(ours)*",
+  "An unknown name built from parts has the category, script and case of its base: `A+verticallineabovecomb=Avlineabove` stands with the capitals. *(ours)*",
+  "What nothing is known of stands under *Other* in the sidebar, as long as there is such a glyph. *(ours)*",
   "An unknown name is added without Unicode, and the app says so. A name with forbidden characters is refused. *(ours)*",
   "New glyphs are selected. One Undo removes them all.",
   "Added from a tab with lines, they also appear in the line.",
