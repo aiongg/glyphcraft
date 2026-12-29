@@ -64,11 +64,7 @@ impl Picker {
         // From what the window system sent: a field of the picker takes the key out of the events.
         let entered = ui.input(|input| input.raw.events.iter().any(|event| matches!(event, Event::Key { key: Key::Enter, pressed: true, .. })));
         let mut popover = ColorPopover::new("Change Color", Bind::given(now)).picker(|picker| picker.alpha(true)).anchor(swatch, Bind::bound(open));
-        // Hanging, it is cut off where neither under nor over the swatch has its height; as a window it stands beside.
-        let around = ui.ctx().content_rect();
-        if (around.bottom() - swatch.rect.bottom()).max(swatch.rect.top() - around.top()) < PICKER {
-            popover = popover.kind(ColorPopoverKind::Window);
-        }
+        popover = fitted(ui, swatch, popover);
         if let Some(name) = name {
             popover = popover.below(move |ui| {
                 // The picker is measured with the whole window as its room.
@@ -114,6 +110,14 @@ impl Picker {
             }
         }
     }
+}
+
+/// The picker at `swatch`, where all of it can be seen. Hanging, it is cut off where neither under nor over the swatch
+/// has its height; as a window it stands beside.
+pub fn fitted<'a>(ui: &Ui, swatch: &Response, popover: ColorPopover<'a>) -> ColorPopover<'a> {
+    let around = ui.ctx().content_rect();
+    let room = (around.bottom() - swatch.rect.bottom()).max(swatch.rect.top() - around.top());
+    if room < PICKER { popover.kind(ColorPopoverKind::Window) } else { popover }
 }
 
 fn bytes(picked: &PickedColor) -> Rgba {
