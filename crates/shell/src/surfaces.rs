@@ -21,6 +21,7 @@ use crate::apart;
 use crate::app::{App, Drawing, Split};
 use crate::closing::Then;
 use crate::dialog;
+use crate::finishing;
 use crate::fit;
 use crate::rows::{REDO, UNDO};
 
@@ -156,7 +157,9 @@ pub fn show(ui: &mut Ui, _: &mut BodyCx<'_>, app: &mut App) {
             app.window.at_work = Some(id);
             app.after_draw(drawn);
             app.window.at_work = None;
-            if closed {
+            if closed && surface.kind == Kind::Window {
+                app.close_part(id);
+            } else if closed {
                 app.close_asked_by(id);
                 app.window.close(id);
             }
@@ -182,6 +185,9 @@ fn at_work(app: &mut App, surface: &'static Surface, draw: impl FnOnce(Split<'_>
 impl App {
     /// Closes a panel, window or dialog that is told so first.
     pub(crate) fn close_part(&mut self, id: &'static str) {
+        if self.finish_first(crate::finishing::After::ClosePart(id)) {
+            return;
+        }
         self.close_asked_by(id);
         let at_work = self.window.at_work.replace(id);
         self.draw(|Split { window, cx, .. }| {
@@ -316,7 +322,9 @@ fn window(ui: &mut Ui, surface: &'static Surface, app: &mut App) -> Vec<Shown> {
     }
     let mut all = Vec::new();
     // By its number: the title changes with the font's name.
+    let waits = app.finishing.is_some();
     let mut within = |ui: &mut Ui| {
+        finishing::let_go(ui.ctx(), waits);
         all.push(at_work(app, surface, |Split { window, registry, cx, .. }| {
             window.viewports.insert(surface.id, ui.ctx().viewport_id());
             fit::on_screen(ui.ctx());
@@ -344,6 +352,7 @@ fn window(ui: &mut Ui, surface: &'static Surface, app: &mut App) -> Vec<Shown> {
                 });
                 apart::keep(ui, &mut window.clips);
                 apart::note_field(ui, &mut window.fields);
+                finishing::note(ui.ctx(), &mut window.typing);
             });
             false
         }));

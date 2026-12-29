@@ -141,7 +141,7 @@ static ROWS: &[ShellRow] = &[
     ShellRow { row: CLEAR_RECENT, state: |app| when(!app.recent.files.is_empty()), run: App::clear_recent },
     ShellRow { row: "file.save", state: |app| when(app.doc().is_some()), run: |app| app.save(app.whose()) },
     ShellRow { row: "file.save-as", state: |app| when(app.doc().is_some()), run: |app| app.ask_save(app.whose(), None) },
-    ShellRow { row: "file.close-tab", state: on, run: close_tab },
+    ShellRow { row: "file.close-tab", state: on, run: close_front },
     ShellRow { row: "file.close-window", state: on, run: |app| app.leave(Then::Close(app.window.id)) },
     ShellRow { row: QUIT, state: on, run: |app| app.leave(Then::Quit) },
     ShellRow {
@@ -276,7 +276,10 @@ fn step_master(app: &mut App, on: bool) {
 }
 
 /// Closes the window such as Font Info or a pulled-out panel that is in front, else the tab, or with the tab Glyphs in front the window.
-fn close_tab(app: &mut App) {
+pub(crate) fn close_front(app: &mut App) {
+    if app.finish_first(crate::finishing::After::CloseFront) {
+        return;
+    }
     if let Some(part) = app.window.part_in_front.take() {
         return app.close_part(part);
     }

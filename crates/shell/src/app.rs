@@ -133,6 +133,9 @@ pub struct App {
     pub(crate) saves: crate::saving::Saves,
     /// Every question is answered: the app may end.
     pub(crate) gone: bool,
+    /// What waits until the typed fields have given their text (`finishing`), and whether it is being done.
+    pub(crate) finishing: Option<crate::finishing::Finishing>,
+    pub(crate) finished: bool,
     /// The app was started with a control channel.
     pub(crate) tried: bool,
     /// The fonts opened last.
@@ -198,6 +201,8 @@ impl App {
             closing: None,
             saves: crate::saving::Saves::default(),
             gone: false,
+            finishing: None,
+            finished: false,
             recent: Recent::new(folder.as_deref(), view),
             services,
             workspaces,
@@ -618,6 +623,7 @@ impl ShellApp for App {
         self.whole("drawing the window", |app| {
             app.fail_whole();
             timed("frame", || app.show_windows(ui));
+            app.finish_fields();
         });
         self.log_times(&ctx);
         if let Some(control) = &mut self.control {

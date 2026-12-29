@@ -40,6 +40,7 @@ mod dock;
 mod faces;
 mod faults;
 mod files;
+mod finishing;
 mod fit;
 mod folder;
 mod kept;
