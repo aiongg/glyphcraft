@@ -15,15 +15,18 @@ use egui::{Id, Key, Modifiers, ScrollArea, Sense, Ui, vec2};
 use glyphcraft_kit::controls::list_row;
 use glyphcraft_kit::dialog::{Button, Dialog, Role};
 use glyphcraft_kit::list::{self, Entry, Kind, MenuRow, Surface};
-use glyphcraft_kit::{Cx, Look, Room, controls, gap, scrub, size, skeleton as skeletons};
+use glyphcraft_kit::{Ask, Cx, Look, Room, controls, gap, scrub, size, skeleton as skeletons};
 
 use crate::apart;
 use crate::app::{App, Split};
 use crate::closing::Then;
 use crate::dialog;
+use crate::fit;
 use crate::rows::{REDO, UNDO};
 use crate::undo::Steps;
 
+/// Settings, Handbook, Scripts and Extensions: the same for every font.
+const OF_THE_APP: [&str; 4] = ["22.2.2", "22.2.10", "22.2.11", "22.2.12"];
 /// Contextual Alternates (22.2.18): the list of the rules beside their columns. Its size is kept, and it reaches to its edges.
 const ALTERNATES: &str = "22.2.18";
 const WINDOW_ALTERNATES: egui::Vec2 = vec2(1180.0, 660.0);
@@ -209,6 +212,11 @@ pub fn pressed(ui: &Ui) -> bool {
     ui.input(|input| input.pointer.any_pressed() || input.events.iter().any(|event| matches!(event, egui::Event::Key { .. })))
 }
 
+/// Whether the window being drawn got a click or a key in this frame: the press alone, not the release that follows it.
+pub fn clicked_or_typed(ui: &Ui) -> bool {
+    ui.input(|input| input.pointer.any_pressed() || input.events.iter().any(|event| matches!(event, egui::Event::Key { pressed: true, .. })))
+}
+
 /// Undo and Redo of the font, where craft gives a window the keys: after a text field that has a step of its own.
 /// While a change is being shown (`live`) the keys do nothing: Cancel takes it back.
 fn undo(ui: &Ui, body: &mut BodyCx<'_>, cx: &Cx<'_>, steps: &Steps, live: bool) {
@@ -261,31 +269,45 @@ fn window(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
         _ => WINDOW_LEAST,
     };
     let bare = surface.id == PREVIEW || surface.id == ALTERNATES;
-    let mut shown = ViewportWindow::new(surface.name)
+    // A window that shows one font names it.
+    let title = match cx.doc() {
+        Some(doc) if !OF_THE_APP.contains(&surface.id) => format!("{}: {}", surface.name, doc.shown_name()),
+        _ => surface.name.to_owned(),
+    };
+    let mut shown = ViewportWindow::new(title)
         .kind(ViewportWindowKind::App)
         .overlay(move |overlay| overlay.size(size).min_size(least).body_scroll(!fits && !bare));
     if bare {
         let key = if surface.id == PREVIEW { "glyphcraft.window_preview" } else { "glyphcraft.window_alternates" };
         shown = shown.remember(SaveKey::named(key));
     }
-    let shown = shown.show(ui, |ui, _| {
-        window.viewports.insert(surface.id, ui.ctx().viewport_id());
-        if pressed(ui) {
-            window.part_in_front = Some(surface.id);
-        }
-        // The scope makes the window one that can take Undo.
-        let _ = Stack::new().fill().command_scope(CommandScope::APP).show(ui, |ui, body| {
-            apart::hand_over(ui, &mut window.clips);
-            undo(ui, body, &cx, &window.steps, false);
-            undo_unfocused(ui, &cx);
-            egui::Frame::new().fill(Look::of(ui).pane).inner_margin(if bare { 0.0 } else { gap::M }).show(ui, |ui| {
-                ui.set_min_size(ui.available_size());
-                window.parts.show(ui, surface.id, registry, &cx);
-            });
-            apart::keep(ui, &mut window.clips);
-            apart::note_field(ui, &mut window.fields);
-        });
-    });
+    // By its number: the title changes with the font's name.
+    let shown = ui
+        .push_id(surface.id, |ui| {
+            shown.show(ui, |ui, _| {
+                window.viewports.insert(surface.id, ui.ctx().viewport_id());
+                fit::on_screen(ui.ctx());
+                if pressed(ui) {
+                    window.part_in_front = Some(surface.id);
+                }
+                if clicked_or_typed(ui) {
+                    cx.ask(Ask::Heard);
+                }
+                // The scope makes the window one that can take Undo.
+                let _ = Stack::new().fill().command_scope(CommandScope::APP).show(ui, |ui, body| {
+                    apart::hand_over(ui, &mut window.clips);
+                    undo(ui, body, &cx, &window.steps, false);
+                    undo_unfocused(ui, &cx);
+                    egui::Frame::new().fill(Look::of(ui).pane).inner_margin(if bare { 0.0 } else { gap::M }).show(ui, |ui| {
+                        ui.set_min_size(ui.available_size());
+                        fit::hints(&ui.ctx().clone(), || window.parts.show(ui, surface.id, registry, &cx));
+                    });
+                    apart::keep(ui, &mut window.clips);
+                    apart::note_field(ui, &mut window.fields);
+                });
+            })
+        })
+        .inner;
     shown.close_requested.is_some()
 }
 
@@ -334,6 +356,9 @@ fn dialog(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
         window.viewports.insert(surface.id, ui.ctx().viewport_id());
         if pressed(ui) {
             window.part_in_front = Some(surface.id);
+        }
+        if clicked_or_typed(ui) {
+            cx.ask(Ask::Heard);
         }
         apart::hand_over(ui, &mut window.clips);
         undo(ui, body, &cx, &window.steps, live);

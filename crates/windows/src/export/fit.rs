@@ -3,8 +3,9 @@
 use std::time::Duration;
 
 use craft::ui::runtime::measure;
-use egui::{Frame, Margin, ScrollArea, Ui, ViewportCommand, ViewportId, vec2};
+use egui::{Frame, Margin, Rect, ScrollArea, Ui, UiBuilder, ViewportCommand, ViewportId, pos2, vec2};
 use glyphcraft_kit::gap;
+use glyphcraft_kit::{Look, size};
 
 /// The width the window opens with, and the least height it can be given.
 const WIDE: f32 = 670.0;
@@ -79,4 +80,19 @@ fn page(ui: &mut Ui, draw: impl FnOnce(&mut Ui)) -> f32 {
         draw(ui);
     });
     shown.response.rect.height()
+}
+
+/// Draws the buttons under the page. Where the window is lower than the page, they stay at its foot, over what scrolls.
+pub fn foot<R>(ui: &mut Ui, draw: impl FnOnce(&mut Ui) -> R) -> R {
+    let here = ui.cursor().top();
+    let lowest = ui.clip_rect().bottom() - gap::M - size::CONTROL;
+    let top = if measure::active(ui.ctx()) { here } else { here.min(lowest) };
+    let place = Rect::from_min_size(pos2(ui.cursor().left(), top), vec2(ui.available_width(), size::CONTROL));
+    if top < here {
+        let ground = Rect::from_min_max(pos2(ui.clip_rect().left(), top - gap::S), ui.clip_rect().max);
+        ui.painter().rect_filled(ground, 0.0, Look::of(ui).pane);
+    }
+    let out = draw(&mut ui.new_child(UiBuilder::new().max_rect(place).id_salt("foot")));
+    ui.allocate_space(place.size());
+    out
 }

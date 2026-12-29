@@ -22,6 +22,8 @@ pub enum Ask {
     /// An engine command.
     Run(&'static str, Value),
     Live(Live),
+    /// Somebody clicked or pressed a key: a message at a field has been seen.
+    Heard,
     /// A menu row, by its id.
     Row(String),
     /// Changes tabs, lines, the tool or the selection.
@@ -81,19 +83,55 @@ type WorkAsk = Box<dyn FnOnce(&mut Session, &mut Desk, &mut Stand) -> Option<Str
 /// Why the engine refused something, in words for the person at the window: without the names of the command and of its
 /// parameter.
 pub fn plain(error: &glyphcraft_engine::EngineError) -> String {
-    let words = match error {
-        glyphcraft_engine::EngineError::BadParams { message, .. } => message.clone(),
-        other => other.to_string(),
+    let (command, words) = match error {
+        glyphcraft_engine::EngineError::BadParams { command, message } => (command.clone(), message.clone()),
+        other => (String::new(), other.to_string()),
     };
     // A step of several is refused as "step 0 (`its.command`) failed: its.command: why".
     let step = words.strip_prefix("step ").and_then(|rest| rest.split_once(" (`")?.1.split_once("`) failed: "));
+    let command = step.map_or(&*command, |(command, _)| command);
     let own = step.map_or(&*words, |(command, why)| why.strip_prefix(command).and_then(|why| why.strip_prefix(": ")).unwrap_or(why));
     let own = own
         .strip_prefix('`')
         .and_then(|rest| rest.split_once("`: "))
         .filter(|(name, _)| !name.contains(' ') || name.contains("` in glyph `"))
         .map_or(own, |(_, own)| own);
-    sentence(own)
+    sentence(&as_in_window(command, own))
+}
+
+/// The one place where the engine's names of parameters become the names the window has for their fields.
+fn as_in_window(command: &str, words: &str) -> String {
+    if words.starts_with("`unicodes` must hold code points") {
+        return "A code is something like 0041".to_owned();
+    }
+    let value = match command {
+        "spacing.setLeftSidebearing" => "Left",
+        "spacing.setRightSidebearing" => "Right",
+        "spacing.setWidth" => "Width",
+        _ if command.starts_with("kerning.") => "Kerning",
+        _ => "The number",
+    };
+    let (wide, high) = if command.starts_with("selection.") { ("W", "H") } else { ("Width", "Height") };
+    let names = [
+        ("value", value),
+        ("width", wide),
+        ("height", high),
+        ("x", "X"),
+        ("y", "Y"),
+        ("lsb", "Left"),
+        ("rsb", "Right"),
+        ("unicodes", "Unicode"),
+        ("newName", "Name"),
+        ("name", "Name"),
+        ("group", "Group"),
+        ("amount", "The step"),
+        ("angle", "Angle"),
+        ("size", "Size"),
+        ("radius", "Radius"),
+        ("position", "Position"),
+        ("tolerance", "Tolerance"),
+    ];
+    names.iter().fold(words.to_owned(), |words, (name, window)| words.replace(&format!("`{name}`"), window))
 }
 
 /// A sentence of the engine as the window shows it: with a capital at the start and names in quotation marks.
