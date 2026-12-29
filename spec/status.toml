@@ -235,7 +235,7 @@
 "12.1.4" = { engine = "n/a", window = "complete", old_window = "partial" }
 "12.1.5" = { engine = "n/a", window = "complete", old_window = "mostly" }
 "12.1.6" = { engine = "n/a", window = "complete", old_window = "partial" }
-"12.1.7" = { engine = "mostly", window = "complete", old_window = "partial" }
+"12.1.7" = { engine = "complete", window = "complete", old_window = "partial" }
 "12.1.8" = { engine = "n/a", window = "none", old_window = "none", missing = "Tools can't be moved, added or removed" }
 "12.2.1" = { engine = "complete", window = "complete", old_window = "partial" }
 "12.2.2" = { engine = "complete", window = "complete", old_window = "mostly" }
@@ -303,7 +303,7 @@
 "17.2.2" = { engine = "complete", window = "n/a", old_window = "n/a" }
 "17.2.3" = { engine = "complete", window = "complete", old_window = "mostly" }
 "18.1" = { window = "mostly", missing = "Larger: No columns, as there is no vertical text yet" }
-"18.2" = { window = "partial", missing = "Headings, the named filters and search by Japanese reading (ichi) work; only the place is lost while zooming" }
+"18.2" = { window = "complete" }
 "19.1.1" = { window = "mostly", missing = "Never tried on Windows" }
 "19.1.2" = { window = "complete" }
 "19.1.4" = { window = "complete" }
