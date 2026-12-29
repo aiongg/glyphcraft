@@ -16,6 +16,7 @@ use glyphcraft_kit::engine::model::backgrounds::BACKGROUND_SOURCE;
 use glyphcraft_kit::engine::model::{Layer, Shape, node_width, width_points};
 use glyphcraft_kit::letters::{BezPath, fit};
 use glyphcraft_kit::{Cx, Look, Part, Tool, Ui, gap, icons, size};
+use glyphcraft_widgets::acting;
 use glyphcraft_widgets::blocks::line as rule;
 use glyphcraft_widgets::fields::SEVERAL;
 
@@ -63,7 +64,14 @@ impl Part for Properties {
         }
         let about = applies(cx);
         if matches!(about, About::Nothing) {
-            ui.label(egui::RichText::new("Nothing selected").color(Look::of(ui).quiet));
+            // In the Glyphs view, what is selected is whole glyphs.
+            let glyphs = if cx.tab().is_none() { acting::chosen(cx).len() } else { 0 };
+            let words = match glyphs {
+                0 => "Nothing selected".to_owned(),
+                1 => "1 glyph".to_owned(),
+                count => format!("{count} glyphs"),
+            };
+            ui.label(egui::RichText::new(words).color(Look::of(ui).quiet));
             return;
         }
         let room = ui.available_height();
