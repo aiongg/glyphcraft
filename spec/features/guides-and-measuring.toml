@@ -142,13 +142,14 @@ details = [
 [[group.f]]
 id = "3.2.5"
 name = "Character square"
-what = "A square and an even grid behind the drawing, for characters such as 永."
-how = "Font Info › *Masters › +* › *Square Guide* or *Square Grid*"
+what = "The square, its face box, a grid and the two center lines behind Han, kana and Hangul characters such as 永, there from the start."
+how = "*View › Show › Character Square*; set in Font Info › *Masters › Character Square*."
 when = "v1"
 ref = "Glyphs"
 details = [
-  "The square’s side is a percentage of the em, such as 80. Several squares are possible.",
-  "The grid has as many rows and columns as you choose, at the start 8.",
+  "The square is as wide as the glyph and reaches from the descender to the ascender; its size can be set.",
+  "The face box is 92 % of the square and the grid 8 × 8; a grid of 0 leaves only the center lines.",
+  "Parameters of the reference app (*CJK Guide*, *CJK Grid*, *Square Guide*) are shown in the same fields.",
   "It counts per master and is never exported.",
 ]
 

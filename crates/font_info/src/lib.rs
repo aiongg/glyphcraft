@@ -33,6 +33,7 @@ mod regional;
 mod scale;
 mod sheet;
 mod sift;
+mod square_part;
 mod style_letters;
 mod style_page;
 mod suggest;

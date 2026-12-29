@@ -20,6 +20,8 @@ pub struct Drawn {
     /// The inside of the open letter, the grid behind a character, and the guides of a letter and of the font.
     pub fill: Color32,
     pub grid: Color32,
+    /// The center lines of the square behind a character; its edge and face box are paler.
+    pub square: Color32,
     pub guide: Color32,
     pub font_guide: Color32,
     /// How large nodes, handles and anchors are; 1 is normal.
@@ -126,6 +128,7 @@ pub const LIGHT: Look = Look {
         nodes: 1.0,
         fill: Color32::from_rgba_premultiplied(3, 3, 3, 31),
         grid: rgb(0xd5e2f7),
+        square: rgb(0x2a6fc4),
         guide: rgb(0x1a5fd6),
         font_guide: rgb(0xc0271b),
     },
@@ -182,6 +185,7 @@ pub const DARK: Look = Look {
         nodes: 1.0,
         fill: Color32::from_rgba_premultiplied(27, 28, 28, 31),
         grid: rgb(0x273244),
+        square: rgb(0x5b93ee),
         guide: rgb(0x6ea3ff),
         font_guide: rgb(0xff7266),
     },

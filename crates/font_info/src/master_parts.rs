@@ -21,6 +21,7 @@ use crate::masters::{LOCATION, Masters, ONE_COLUMN};
 use crate::page::{self, field_row};
 use crate::parameters::{entry_line, name_width};
 use crate::sheet::{Hand, Mark, Row, Sheet, as_number, tell};
+use crate::square_part;
 
 /// The lines a letter stands on, by the name the font has for them, in the order the menu offers them.
 const LINES: &[(&str, &str)] = &[
@@ -460,8 +461,9 @@ pub fn spacing(page: &mut Masters, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer
 }
 
 /// The entries of the master that have no place of their own, by the rows of the page Parameters.
-pub fn parameters(sheet: &mut Sheet, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer) {
-    let has_a_place = |key: &str| key == LOCATION || SPACING.iter().any(|(_, keys)| keys.contains(&key));
+pub fn parameters(sheet: &mut Sheet, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, first: &Master) {
+    let square = |key: &str| cx.font().is_some_and(|font| square_part::takes(font, first, key));
+    let has_a_place = |key: &str| key == LOCATION || SPACING.iter().any(|(_, keys)| keys.contains(&key)) || square(key);
     let mut add = false;
     part(ui, "Parameters", |ui| add = icon_button(ui, "plus", "Add a parameter", true));
     let own: Vec<Row<'_>> = Row::all(answer, "params").into_iter().filter(|entry| !has_a_place(entry.key())).collect();

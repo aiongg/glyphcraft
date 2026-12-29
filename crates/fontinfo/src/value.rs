@@ -32,6 +32,8 @@ const PER_SCRIPT: &[&str] = &[
     "CJK Grid",
     "CJK Grid Horizontal",
     "CJK Grid Vertical",
+    "CJK Square Height",
+    "CJK Square Width",
 ];
 
 /// The language a plain text of a localized value is given.
