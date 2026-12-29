@@ -21,7 +21,7 @@ use glyphcraft_model::smart::{component_anchors, pole_layers};
 use glyphcraft_model::{Component, Font, Glyph, Hint, Layer, LayerSide, MAX_PART_PROPERTIES, PartProperty, Path, Shape, SmartValue, Transform};
 use serde::Serialize;
 
-use crate::align::{AlignMode, aligned_components_with, placed_anchor_name};
+use crate::align::{AlignMode, aligned_components_with, placed_anchor_name, plain_side};
 use crate::propagate::{base_layer, effective_anchors_with};
 
 /// Most components before the described one whose anchors the anchor menu reads.
@@ -281,7 +281,12 @@ pub fn values(t: &Transform) -> Option<ComponentValues> {
 fn placed_names(font: &Font, data: Option<&GlyphData>, layer: &Layer, c: &Component) -> Vec<String> {
     let from = font.glyph(&c.glyph).and_then(|g| base_layer(font, g, layer, c));
     let anchors = from.and_then(|l| effective_anchors_with(font, data, &c.glyph, &l.id).ok()).unwrap_or_default();
-    anchors.iter().map(|a| placed_anchor_name(c, &a.name)).collect()
+    let mut names: Vec<String> = anchors.iter().map(|a| placed_anchor_name(c, &a.name)).collect();
+    if c.affine().as_coeffs()[3] < 0.0 {
+        let plain: Vec<String> = names.iter().filter_map(|name| plain_side(name).map(str::to_string)).collect();
+        names.extend(plain);
+    }
+    names
 }
 
 /// The anchors the component at `index` of `layer` can attach to: the anchors of the components before it named `X`
