@@ -136,67 +136,19 @@ mod tests;
 pub use contexts::{Contextual, MAX_CONTEXTS, context_step, direction_of, same_context};
 pub use groups::{GroupNameError, MAX_GROUP_NAME_LEN, check_group_name, group_list, members};
 pub use locks::{Close, Edit, Lock, Locks, Which, close_locks, locked_pair, locks, open_locks, shortcut_edit};
-pub use lookup::{Applied, KernError, KernIndex, Step, StoredPair, Table, stored_pair};
+pub use lookup::{Applied, KernError, KernIndex, StoredPair, Table, stored_pair};
 pub use maintain::{
     Absorbed, CompressReport, Kept, KeptWhy, Lift, MAX_COMPRESS_RUNS, MaintainError, Obsolete, Pair, Removed, RenameReport, RenameScope, Shadowed,
     check_editable, compress, compress_while, group_exists, obsolete_pairs, rename_group,
 };
 pub use regroup::{MAX_REGROUPED_PAIRS, Regrouped, SideGroups, regrouped};
-pub use sides::{GroupSide, Side, SideError, facing, prefix};
+pub use sides::{Side, SideError, prefix};
 pub use tidy::{Tidied, Tidy, Why, tidy};
 
 use std::collections::HashSet;
 
-use glyphcraft_model::{Font, KernTable, Kerning};
-
-/// A kerning direction: each has its own pairs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum Direction {
-    Ltr,
-    Rtl,
-    Vertical,
-}
-
-impl Direction {
-    pub const ALL: [Direction; 3] = [Direction::Ltr, Direction::Rtl, Direction::Vertical];
-
-    /// The name used in command parameters: `ltr`, `rtl`, `vertical`.
-    pub fn name(self) -> &'static str {
-        match self {
-            Direction::Ltr => "ltr",
-            Direction::Rtl => "rtl",
-            Direction::Vertical => "vertical",
-        }
-    }
-
-    pub fn from_name(name: &str) -> Option<Direction> {
-        Direction::ALL.into_iter().find(|d| d.name() == name)
-    }
-
-    /// This direction's pairs.
-    pub fn table(self, kerning: &Kerning) -> &KernTable {
-        match self {
-            Direction::Ltr => &kerning.ltr,
-            Direction::Rtl => &kerning.rtl,
-            Direction::Vertical => &kerning.vertical,
-        }
-    }
-
-    pub fn table_mut(self, kerning: &mut Kerning) -> &mut KernTable {
-        match self {
-            Direction::Ltr => &mut kerning.ltr,
-            Direction::Rtl => &mut kerning.rtl,
-            Direction::Vertical => &mut kerning.vertical,
-        }
-    }
-}
-
-/// A side's place in a pair, in logical order (the `left` and `right` of a command).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Position {
-    First,
-    Second,
-}
+use glyphcraft_model::Font;
+pub use glyphcraft_model::pair_kerning::{Direction, GroupSide, Position, Step, facing, pair_value};
 
 /// A stored pair, in the spelling of the file.
 #[derive(Clone, Debug, PartialEq)]

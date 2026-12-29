@@ -215,7 +215,7 @@ fn an_attachment_opens_in_place_where_its_place_alone_puts_it_there() {
         ("corner with sizes, at its own", stem(), vec![corner("_corner.wide", 3, plain)], 0, InPlace),
         ("corner with sizes, at another", stem(), vec![corner("_corner.wide", 3, (1.5, 1.0))], 0, Alone),
         ("corner, on a crossing", cross(), vec![crossing("_corner.inner")], 0, InPlace),
-        ("corner, on a crossing it isn't drawn for", cross(), vec![crossing(one)], 0, Alone),
+        ("corner, on a crossing where it is mirrored to fit", cross(), vec![crossing(one)], 0, InPlace),
         ("corner, beside a cap", stem(), vec![cap("_cap.wide", 1, plain, Both, true), corner(one, 3, plain)], 1, InPlace),
         ("corner, beside a cap that pulls the stem", stem(), vec![cap("_cap.wide", 1, plain, Both, false), corner(one, 3, plain)], 1, Alone),
         ("corner, on no node", stem(), vec![CornerHint::new(one, 7, 0).to_hint()], 0, Alone),

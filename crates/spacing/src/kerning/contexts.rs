@@ -12,9 +12,8 @@ use std::collections::HashMap;
 pub use glyphcraft_model::MAX_KERN_CONTEXTS as MAX_CONTEXTS;
 use glyphcraft_model::{Font, KernPattern, side_group};
 
-use super::Direction;
-use super::lookup::Step;
 use super::sides::Side;
+use super::{Direction, Step};
 
 /// The context that applies to a pair.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -27,12 +26,7 @@ pub struct Contextual<'a> {
 
 /// The step an ordinary lookup finds the pair of a context in.
 pub fn context_step(pattern: &KernPattern<'_>) -> Step {
-    match (side_group(pattern.first).is_some(), side_group(pattern.second).is_some()) {
-        (false, false) => Step::GlyphGlyph,
-        (false, true) => Step::GlyphGroup,
-        (true, false) => Step::GroupGlyph,
-        (true, true) => Step::GroupGroup,
-    }
+    Step::of(side_group(pattern.first).is_some(), side_group(pattern.second).is_some())
 }
 
 /// The direction of the text a context is for.

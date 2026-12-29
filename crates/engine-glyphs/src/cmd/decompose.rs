@@ -274,7 +274,7 @@ impl<'f, 'b> Expander<'f, 'b> {
         let from = base_layer(font, base, layer, c).ok_or_else(|| format!("glyph `{}` has no layer for master `{}`", c.glyph, layer.master))?;
         let cornered = match glyphcraft_model::attach::fit_layer(font, from) {
             Ok(Some(fit)) => {
-                for f in fit.failed {
+                for f in fit.failed.into_iter().chain(fit.repeated) {
                     self.warnings.push(format!("glyph `{}` was decomposed without its {f}", c.glyph));
                 }
                 Some(fit.shapes)

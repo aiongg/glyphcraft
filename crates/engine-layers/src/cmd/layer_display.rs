@@ -360,9 +360,11 @@ fn layer_display(s: &mut Session, v: &Value) -> Result<Value> {
 /// or node limit has none of them, which is one entry without a hint.
 fn unfitted(font: &Font, layer: &Layer) -> Vec<Value> {
     match fit_layer(font, layer) {
-        Ok(fit) => {
-            fit.into_iter().flat_map(|f| f.failed).map(|f| json!({"hint": f.hint, "kind": f.kind, "glyph": f.glyph, "message": f.message})).collect()
-        }
+        Ok(fit) => fit
+            .into_iter()
+            .flat_map(|f| f.failed.into_iter().chain(f.repeated))
+            .map(|f| json!({"hint": f.hint, "kind": f.kind, "glyph": f.glyph, "message": f.message}))
+            .collect(),
         Err(e) => vec![json!({"hint": null, "kind": null, "glyph": e.glyph, "message": e.message})],
     }
 }

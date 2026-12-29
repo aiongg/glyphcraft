@@ -8,6 +8,7 @@
 //! | [`index`] | M6.1 | glyph → glyphs that use it, dependency order, cycles |
 //! | [`propagate`] | M6.1 | the effective anchors of a layer, the Propagate Anchors flag, a cache |
 //! | [`align`] | M6.2 | which components are aligned and where they go |
+//! | `row_kerning` | ALIGN.4 | the kerning between the letters that stand in a row, and the layers that follow a change of it |
 //! | [`metrics`] | M6.2 | derived width and sidebearings, `=+N` / `=-N`, the engine's re-alignment hook |
 //! | [`compose`] | M6.3 | the parts of a glyph name, a new composite glyph |
 //! | [`recipe`] | M6.3 | recipe parsing and part roles |
@@ -48,6 +49,7 @@ pub mod own_names;
 pub mod placed;
 pub mod propagate;
 pub mod recipe;
+mod row_kerning;
 
 pub use align::{PIXEL_GLYPH, ROUND_PIXEL_GLYPH, is_painted_pixel, is_pixel_glyph};
 pub use error::{
@@ -72,8 +74,6 @@ mod construction_tests;
 #[cfg(test)]
 mod first_places_tests;
 #[cfg(test)]
-mod gap_tests;
-#[cfg(test)]
 mod index_tests;
 #[cfg(test)]
 mod metrics_tests;
@@ -85,6 +85,8 @@ mod placed_tests;
 mod propagate_tests;
 #[cfg(test)]
 mod recipe_tests;
+#[cfg(test)]
+mod row_kerning_tests;
 
 #[cfg(test)]
 mod tests {
