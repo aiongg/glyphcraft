@@ -265,6 +265,7 @@ ref = "ours"
 serves = ["3.3.3"]
 details = [
   "**Nothing selected:** It doesn’t depend on the selection.",
+  "The name of the master shown stands at the top. Each letter has as much room as its widest drawing in any master needs, so it stays in place when the master changes.",
   "The letters stand in lines on common baselines, gray, each cut a dark bar with a line to its number above or below. Right-to-left scripts run that way.",
   "The letters follow the script of the open glyph. A wider panel has larger letters; more letters make more lines, then it scrolls.",
   "The open letter has a gray ground; its cuts are marked on the canvas while the panel is open.",

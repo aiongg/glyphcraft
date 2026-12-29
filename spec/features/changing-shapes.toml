@@ -213,10 +213,11 @@ details = [
   "Baseline, x-height, cap height and overshoots stay. No node is added.",
   "The sidebearings stay, so the width changes. *Keep width* holds it instead.",
   "*Keep counters* keeps the insides open and widens the letter.",
-  "Anchors move with their stems; components follow their own glyph.",
+  "Anchors move with their stems.",
+  "In a letter made of components, the letters they show change (not marks), and the letter follows. The window lists what changes unselected.",
   "Too much for a thin part: that letter stays as it was, and is named.",
   "*Masters*: the one you see, or all.",
-  "*Filter › Adjust Stems*: only stems within a width range, to one value. Diagonals stay.",
+  "*Filter › Adjust Stems*: only stems within a width range, to one value. Diagonals stay. Components as above.",
 ]
 # Left out: choice of method (Latin or CJK), serif height and zone fields
 
@@ -249,6 +250,7 @@ details = [
   "Upright stems keep their thickness, and heights stay.",
   "Arms and serifs outside the stems scale with the letter.",
   "A slanted master is handled along its italic angle.",
+  "é: the e changes once and é follows; the accent keeps its width. The window lists what changes unselected.",
   "The width follows. Linked sides keep their links. Kerning stays.",
   "*Masters*: the one you see, or all.",
 ]

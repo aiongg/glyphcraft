@@ -138,7 +138,7 @@ pub fn rerun(cx: &Cx<'_>) {
     }
     cx.work(move |session, _, _| match session.execute("command.batch", &change) {
         Ok(answer) => {
-            let outcome = Outcome::read(&answer, &*before?, session.font().ok()?, &about.letters, &about.layer);
+            let outcome = Outcome::read(&answer, &*before?, session.font().ok()?, &about.letters, &about.letters, &about.layer);
             let words = outcome.sentences().join(" ");
             (!words.is_empty()).then_some(words)
         }

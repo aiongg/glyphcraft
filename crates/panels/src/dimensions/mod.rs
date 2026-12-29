@@ -305,6 +305,15 @@ fn show_targets(cx: &Cx<'_>, now: bool, on: bool) {
     }
 }
 
+/// The name of the master shown, at the top of the panel.
+fn heading(ui: &mut Ui, name: &str) {
+    let look = Look::of(ui);
+    let (room, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
+    let font = font_as(ui, Face::Bold, size::WORDS);
+    words_in(ui, room.shrink2(vec2(a::PAD, 0.0)), name, font, look.text, Align2::LEFT_CENTER);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, name));
+}
+
 /// Opens a glyph: where the tab in front has it, else in a tab of its own. No line of text changes.
 fn open(cx: &Cx<'_>, glyph: String) {
     let here = cx.tab().and_then(|tab| {
@@ -478,6 +487,18 @@ impl Part for Dimensions {
         let setting = self.setting.get_of_app(ui, cx, "settings.get", &json!({ "id": TARGETS }));
         let targets = setting.is_some_and(|setting| setting["value"] == true);
         let letters = self.letters(ui, cx, doc, master, &answer);
+        // The same letters in the other masters, for the room each takes.
+        let mut others = Vec::new();
+        for other in doc.font.masters.iter().filter(|other| other.id != master) {
+            let params = json!({ "master": other.id, "script": answer["script"] });
+            let there = self.others.entry(other.id.to_string()).or_default().get(ui, cx, "dimensions.getCuts", &params);
+            if let Some(there) = there {
+                others.push(self.letters(ui, cx, doc, &other.id, &there));
+            }
+        }
+        if let Ok(shown) = doc.font.master(master) {
+            heading(ui, &shown.name);
+        }
         let foot = size::CONTROL + gap::S + ui.spacing().item_spacing.y * 2.0;
         let opened = cx.tab().and_then(|tab| tab.open_letter());
         let mut did = None;
@@ -489,7 +510,7 @@ impl Part for Dimensions {
                 from_right: a::FROM_RIGHT.contains(&self.script.as_str()),
                 typing: self.typing.as_ref().map(|typed| (typed.glyph.clone(), typed.cut)),
             };
-            let layout = layout(&letters, &of);
+            let layout = layout(&letters, &others, &of);
             let (room, _) = ui.allocate_exact_size(vec2(of.width, layout.height), Sense::hover());
             let shift = room.min.to_vec2();
             let look = Look::of(ui);
