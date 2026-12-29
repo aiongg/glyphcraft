@@ -7,6 +7,7 @@ use std::sync::Arc;
 use read_fonts::TableProvider as _;
 use read_fonts::collections::IntSet;
 use read_fonts::tables::gpos::{PositionLookupList, PositionSubtables};
+use read_fonts::types::GlyphId;
 
 use crate::{ShapingFont, Tag};
 
@@ -52,11 +53,12 @@ fn attaches(lookups: &PositionLookupList<'_>, index: u16) -> bool {
     lookup.and_then(|lookup| lookup.subtables()).is_ok_and(|tables| matches!(tables, PositionSubtables::Cursive(_)))
 }
 
-/// Whether one of `from`, or a lookup their rules call, attaches letters.
-fn reaches_attachment(lookups: &PositionLookupList<'_>, from: impl IntoIterator<Item = u16>) -> bool {
+/// Whether one of `from`, or a lookup their rules call, attaches letters. `glyphs`: those of the font; the time grows with the
+/// size of this set.
+fn reaches_attachment(lookups: &PositionLookupList<'_>, glyphs: &IntSet<GlyphId>, from: impl IntoIterator<Item = u16>) -> bool {
     let mut reached: IntSet<u16> = from.into_iter().collect();
     // A damaged lookup counts as one that does.
-    lookups.closure_lookups(&IntSet::all(), &mut reached).is_err() || reached.iter().any(|index| attaches(lookups, index))
+    lookups.closure_lookups(glyphs, &mut reached).is_err() || reached.iter().any(|index| attaches(lookups, index))
 }
 
 fn without(bytes: &[u8], generated: &[u16]) -> Option<Found> {
@@ -76,8 +78,10 @@ fn without(bytes: &[u8], generated: &[u16]) -> Option<Found> {
     }
     let all: HashSet<u16> = found.iter().flat_map(|(.., indices)| indices.iter().copied()).collect();
     let mut own: HashSet<u16> = all.iter().copied().filter(|index| !generated.contains(index) && !attaches(&lookups, *index)).collect();
-    if reaches_attachment(&lookups, own.iter().copied()) {
-        own.retain(|index| !reaches_attachment(&lookups, [*index]));
+    let mut glyphs = IntSet::empty();
+    glyphs.insert_range(GlyphId::new(0)..=GlyphId::new(u32::from(font.maxp().ok()?.num_glyphs())));
+    if reaches_attachment(&lookups, &glyphs, own.iter().copied()) {
+        own.retain(|index| !reaches_attachment(&lookups, &glyphs, [*index]));
     }
 
     let mut out = bytes.to_vec();
