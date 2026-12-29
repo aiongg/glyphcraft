@@ -277,7 +277,6 @@ fn the_color_of_a_component_is_saved_and_exported() {
         let mut back = Session::new();
         run(&mut back, "file.open", json!({"path": path}));
         let glyph = back.font().unwrap().glyph("both").unwrap().clone();
-        // A UFO has one color drawing for each color.
         let drawings = glyph.layers.iter().filter(|l| l.info.attrs.full_color);
         let colors = drawings.flat_map(|l| &l.shapes).map(|shape| match shape {
             Shape::Component(c) => c.info.attrs.fill_color,

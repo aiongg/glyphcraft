@@ -581,8 +581,8 @@ fn with_geometry(font: &Font, master: &str, c: &Component, kind: GradientKind, o
 
 /// Turns the entries of each master's list into colour layers, where the writer gives the entry
 /// back; the other entries stay user data. Warnings when some entries stayed user data because
-/// their boxes were past the budget, and for what [`GRADIENTS`] and the records of painted master
-/// layers ([`crate::colorglyphs::fold`]) keep that does not fit.
+/// their boxes were past the budget, and for what [`GRADIENTS`] and the records of layers of several
+/// paints ([`crate::colorglyphs::fold`]) keep that does not fit.
 pub(crate) fn read(font: &mut Font) -> Vec<String> {
     // Adding colour layers leaves the master layers, and so the outlines, as they are.
     let _boxes = Scope::enter();

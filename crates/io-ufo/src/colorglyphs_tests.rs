@@ -410,6 +410,7 @@ const MASTER_LOSS: &str = "the full color of master layers";
 /// The start of its line for other full-colour layers that open as several.
 const SPLIT_LOSS: &str = "full-color layers of several fills";
 const RECORD_DROPPED: &str = "no longer fits the color layer list or the outlines";
+const LAYERS_DROPPED: &str = "record of the full-color layers with several fills no longer fits";
 
 fn palette_fill(index: u16) -> ShapeAttrs {
     fill(Color::Palette { index, alpha: 1.0 })
@@ -489,7 +490,7 @@ fn a_master_layer_of_several_fills_comes_back() {
             }
             let losses = crate::ufo::info_losses(&font);
             assert!(!losses.iter().any(|l| l.contains(MASTER_LOSS)), "{what}: {losses:?}");
-            assert_eq!(losses.iter().any(|l| l.starts_with(SPLIT_LOSS)), more, "{what}: {losses:?}");
+            assert!(!losses.iter().any(|l| l.starts_with(SPLIT_LOSS)), "{what}: {losses:?}");
 
             let mut files = crate::ufo::write(&font).unwrap();
             let plain = crate::ufo::read_plain(&files).unwrap().0;
@@ -512,10 +513,9 @@ fn a_master_layer_of_several_fills_comes_back() {
             let (back, warnings) = crate::ufo::read_reporting(&files).unwrap();
             assert_eq!(warnings, Vec::<String>::new(), "{what}");
             assert_eq!(back.glyphs.len(), 3, "{what}: the made glyphs are gone");
-            // Only a master layer has a record of its fills: each fill of the other layer opens as a layer.
             let mut want = vec![comparable(&shapes)];
             if more {
-                want.extend([comparable(&row(140.0, &[1])), comparable(&row(240.0, &[0]))]);
+                want.push(comparable(&row(140.0, &[1, 0])));
             }
             assert_eq!(painted(&back, "A").iter().map(|l| comparable(&l.shapes)).collect::<Vec<_>>(), want, "{what}");
             assert!(back.glyph("A").unwrap().layers[0].info.attrs.full_color, "{what}");
@@ -535,23 +535,24 @@ fn full_colour_layers_that_open_as_several_are_reported() {
     };
     let plain = ShapeAttrs::default;
     let orange = || fill(Color::Rgba([1.0, 0.5, 0.0, 1.0]));
-    // The layers of `A`, how many of them open as several, and how many have a colour the palettes lack.
-    // `B` is a colour glyph and `C` is not.
-    let cases: [(&str, Vec<Vec<Shape>>, usize, usize); 7] = [
-        ("one fill of several shapes", vec![row(100.0, &[1, 1])], 0, 0),
-        ("two fills and three", vec![row(100.0, &[0, 1]), row(120.0, &[1]), row(140.0, &[0, 1, 0])], 2, 0),
-        ("a colour glyph alone", vec![vec![component("B", plain())]], 0, 0),
-        ("a fill and a colour glyph", vec![vec![rect(100.0, 0.0, 180.0, 700.0, palette_fill(0)), component("B", plain())]], 1, 0),
-        ("two color glyphs", vec![vec![component("B", plain()), component("B", plain())]], 1, 0),
-        ("a glyph without colours, in the default grey", vec![vec![component("C", plain())]], 0, 1),
-        ("a colour glyph with a fill of its own", vec![vec![component("B", orange())]], 0, 1),
+    // The layers of `A` and their width, how many of them open as several, and how many have a colour the
+    // palettes lack. `A` is 600 wide, `B` is a colour glyph and `C` is not.
+    let cases: [(&str, Vec<Vec<Shape>>, f64, usize, usize); 8] = [
+        ("one fill of several shapes", vec![row(100.0, &[1, 1])], 600.0, 0, 0),
+        ("two fills and three", vec![row(100.0, &[0, 1]), row(120.0, &[1]), row(140.0, &[0, 1, 0])], 600.0, 0, 0),
+        ("two fills in a width of their own", vec![row(100.0, &[0, 1])], 500.0, 1, 0),
+        ("a colour glyph alone", vec![vec![component("B", plain())]], 600.0, 0, 0),
+        ("a fill and a colour glyph", vec![vec![rect(100.0, 0.0, 180.0, 700.0, palette_fill(0)), component("B", plain())]], 600.0, 0, 0),
+        ("two color glyphs", vec![vec![component("B", plain()), component("B", plain())]], 600.0, 0, 0),
+        ("a glyph without colours, in the default grey", vec![vec![component("C", plain())]], 600.0, 0, 1),
+        ("a colour glyph with a fill of its own", vec![vec![component("B", orange())]], 600.0, 0, 1),
     ];
-    for (what, layers, split, added) in cases {
+    for (what, layers, width, split, added) in cases {
         let mut font = crate::ufo::read(&ufo(PALETTES)).unwrap();
         let m = font.masters[0].id.clone();
         paint_master(&mut font, "B", &m, row(120.0, &[1]));
         let count = layers.len();
-        let layers = layers.into_iter().enumerate().map(|(k, shapes)| full_color(&m, &format!("L{k}"), shapes));
+        let layers = layers.into_iter().enumerate().map(|(k, shapes)| Layer { width, ..full_color(&m, &format!("L{k}"), shapes) });
         font.glyph_mut("A").unwrap().layers.extend(layers);
         let losses = crate::ufo::info_losses(&font);
         let number = |start: &str| {
@@ -573,7 +574,7 @@ fn full_colour_layers_that_open_as_several_are_reported() {
 /// Each source of a designspace has a list of its own, so a glyph may be painted in place in one and
 /// in runs in another.
 #[test]
-fn master_layers_with_fills_of_their_own_come_back_from_a_designspace() {
+fn layers_with_fills_of_their_own_come_back_from_a_designspace() {
     let cases: [(&[u16], &[u16], bool); 4] =
         [(&[0, 0, 1], &[0, 1, 0], true), (&[0, 0], &[1, 0], true), (&[1, 0], &[0], true), (&[0], &[0, 1], false)];
     for (light, dark, dark_master) in cases {
@@ -599,11 +600,11 @@ fn master_layers_with_fills_of_their_own_come_back_from_a_designspace() {
             a.layers.push(full_color("m02", "L1", row(110.0, dark)));
         }
         let losses = crate::designspace::info_losses(&font);
-        assert!(!losses.iter().any(|l| l.contains(MASTER_LOSS)), "{what}: {losses:?}");
+        assert!(!losses.iter().any(|l| l.contains(MASTER_LOSS) || l.starts_with(SPLIT_LOSS)), "{what}: {losses:?}");
 
         let out = crate::designspace::write(&font).unwrap();
         let (back, warnings) = crate::designspace::read_reporting(&out.document, &out.ufos).unwrap();
-        assert!(!warnings.iter().any(|w| w.contains(RECORD_DROPPED)), "{what}: {warnings:?}");
+        assert!(!warnings.iter().any(|w| w.contains(RECORD_DROPPED) || w.contains(LAYERS_DROPPED)), "{what}: {warnings:?}");
         assert_eq!(back.glyphs.len(), font.glyphs.len(), "{what}: the made glyphs are gone");
         let layers = |font: &Font| -> Vec<(String, bool, Vec<Shape>)> {
             let mut out: Vec<_> = font
@@ -616,13 +617,7 @@ fn master_layers_with_fills_of_their_own_come_back_from_a_designspace() {
             out.sort_by(|a, b| a.0.cmp(&b.0));
             out
         };
-        let mut want = layers(&font);
-        if !dark_master {
-            // Only a master layer has a record of its fills: each fill of the other layer opens as a layer.
-            want.retain(|(key, ..)| key != "m02 false");
-            want.splice(1..1, [row(110.0, &[0]), row(210.0, &[1])].map(|shapes| ("m02 false".to_string(), true, shapes)));
-        }
-        assert_eq!(layers(&back), want, "{what}");
+        assert_eq!(layers(&back), layers(&font), "{what}");
     }
 }
 
@@ -748,4 +743,65 @@ fn a_record_of_fills_that_does_not_fit_leaves_every_drawing_in_a_layer() {
     let (back, warnings) = crate::ufo::read_reporting(&crate::ufo::write_plain(&font).unwrap()).unwrap();
     assert_eq!(warnings, Vec::<String>::new());
     assert_eq!((back.glyph("A").unwrap().layers[0].info.attrs.full_color, painted(&back, "A").len()), (false, 2));
+}
+
+/// The list has a paint for each fill, and the record beside it says which paints are one layer. Where
+/// another tool changed the paints, each opens as a layer, and no drawing is lost.
+#[test]
+fn full_colour_layers_of_several_fills_come_back_while_their_record_fits() {
+    let mut font = crate::ufo::read(&ufo(PALETTES)).unwrap();
+    let m = font.masters[0].id.clone();
+    paint_master(&mut font, "B", &m, row(120.0, &[1]));
+    let mut mixed = row(140.0, &[1, 0]);
+    mixed.insert(1, Shape::Component(Component::new("B", 300.0, 0.0)));
+    let layers = [row(100.0, &[0, 0, 1]), row(120.0, &[1]), mixed];
+    font.glyph_mut("A").unwrap().layers.extend(layers.iter().enumerate().map(|(k, shapes)| full_color(&m, &format!("L{k}"), shapes.clone())));
+
+    let files = crate::ufo::write(&font).unwrap();
+    let plain = crate::ufo::read_plain(&files).unwrap().0;
+    assert_eq!(full_color_entry(&plain.glyph("A").unwrap().layers[0]), Some(vec![2, 1, 3]));
+    let (back, warnings) = crate::ufo::read_reporting(&files).unwrap();
+    assert_eq!((warnings, back.glyphs.len()), (Vec::new(), 3));
+    let shapes = |font: &Font| painted(font, "A").iter().map(|l| comparable(&l.shapes)).collect::<Vec<_>>();
+    assert_eq!(shapes(&back), layers.iter().map(|l| comparable(l)).collect::<Vec<_>>());
+    assert_eq!(crate::ufo::write(&back).unwrap(), files, "written again the same");
+
+    let (a, run) = (glif_of(&files, "A"), glif_of(&files, "A.color1"));
+    let swap = |files: &mut Files| {
+        for (from, to) in [("A.color0", "A.swap"), ("A.color1", "A.color0"), ("A.swap", "A.color1")] {
+            edit(files, "lib.plist", COLOR_LAYERS, &format!("<string>{from}</string>"), &format!("<string>{to}</string>"));
+        }
+    };
+    let cases: [(&str, usize, bool, Edit<'_>); 6] = [
+        ("an outline changed", 3, true, &|f| edit(f, &run, "", "x=\"300\"", "x=\"290\"")),
+        ("the paints in another order", 4, false, &swap),
+        ("two paints with one fill", 4, false, &|f| {
+            edit(f, "lib.plist", "<string>A.color1</string>", "<integer>1</integer>", "<integer>0</integer>")
+        }),
+        ("a made glyph in use", 4, false, &|f| {
+            f.insert("features.fea".into(), b"feature ss01 {\n    sub A by A.color1;\n} ss01;\n".to_vec());
+        }),
+        ("numbers that do not add up", 6, false, &|f| edit(f, &a, "fullColorLayers", "<integer>2</integer>", "<integer>3</integer>")),
+        ("numbers past every count", 6, false, &|f| edit(f, &a, "fullColorLayers", "<integer>2</integer>", "<integer>999999999</integer>")),
+    ];
+    for (what, count, fits, change) in cases {
+        let mut files = files.clone();
+        change(&mut files);
+        let (back, warnings) = crate::ufo::read_reporting(&files).unwrap();
+        if fits {
+            assert_eq!(warnings, Vec::<String>::new(), "{what}");
+        } else {
+            assert!(matches!(warnings.as_slice(), [w] if w.contains(LAYERS_DROPPED) && w.ends_with(": A")), "{what}: {warnings:?}");
+        }
+        let layers = painted(&back, "A");
+        assert_eq!(layers.len(), count, "{what}");
+        // A made glyph that stays in the font has the shapes its layer names.
+        let drawn = |s: &Shape| match s {
+            Shape::Component(c) if c.glyph != "B" => back.glyph(&c.glyph).unwrap().layers[0].shapes.len(),
+            _ => 1,
+        };
+        assert_eq!(layers.iter().flat_map(|l| &l.shapes).map(drawn).sum::<usize>(), 7, "{what}");
+        let again = crate::ufo::read_reporting(&crate::ufo::write(&back).unwrap()).unwrap().1;
+        assert_eq!(again, Vec::<String>::new(), "{what}: written again, the record fits");
+    }
 }
