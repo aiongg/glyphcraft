@@ -265,6 +265,7 @@ fix = "Glyphs names some only afterwards."
 details = [
   "No file is written with an error in feature code, a forbidden glyph name, two glyphs with the same character.",
   "A letter whose masters don’t match: go to it, or export without it.",
+  "A letter left out of an export stays out at the next one, until its drawing or the settings change.",
   "Also named: components without their glyph, and settings that do nothing in this export.",
   "A click opens the letter, or the line of code. All letters open in the same tab, as in *Checks*.",
   "All problems are listed at once, for the formats and instances you ticked.",
@@ -342,6 +343,7 @@ ref = "Glyphs"
 details = [
   "Each instance in *Exports* can have its own family name, names, letters and features.",
   "A setting on an instance wins over the master’s and the font’s.",
+  "A weight or width class given to an instance is written into its static font.",
   "A removed letter used as a component stays drawn inside the letters that use it.",
   "Kerning and generated features are made for the letters that remain.",
   "An error in added code is named at the setting.",

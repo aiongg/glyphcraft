@@ -160,10 +160,10 @@
 "7.2.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "No warning triangle beside Update after reopening a font saved with a new .ss07 glyph, although Update then adds ss07; before saving the triangle was there" }
 "7.2.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "7.2.3" = { engine = "complete", window = "complete", old_window = "mostly" }
-"7.2.4" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Messages and the export stop name feature and line, but the unfinished last line has no red underline and one mistake gives four errors" }
+"7.2.4" = { engine = "complete", window = "complete", old_window = "mostly" }
 "7.2.5" = { engine = "complete", window = "complete", old_window = "mostly" }
-"7.2.6" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "A rule matching nothing is marked at its line; ready-made lists are only All, AllLetters, Uppercase, Lowercase, no combining accents" }
-"7.2.7" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Right-click › Import/Export work, but the open Features page stays unchanged after Import until a click, and no message says what came in" }
+"7.2.6" = { engine = "complete", window = "complete", old_window = "mostly" }
+"7.2.7" = { engine = "complete", window = "complete", old_window = "mostly" }
 "7.2.8" = { engine = "complete", window = "none", old_window = "complete" }
 "7.2.9" = { engine = "none", window = "none", old_window = "none", missing = "Nothing lists which features and rules changed a letter" }
 "7.2.10" = { engine = "complete", window = "complete", old_window = "complete" }
@@ -173,8 +173,8 @@
 "7.2.14" = { engine = "complete", window = "none", old_window = "mostly" }
 "7.2.15" = { engine = "complete", window = "none", old_window = "complete" }
 "8.1" = { engine = "complete", window = "complete", old_window = "mostly" }
-"8.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Search finds entries by other names (fsType, openTypeOS2WinAscent), but the search list on Parameters showed only the name, no explanation" }
-"8.3" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Languages can be added only on an export's Family Names entry; the Font tab's name, designer and copyright fields have no button for it" }
+"8.2" = { engine = "complete", window = "complete", old_window = "mostly" }
+"8.3" = { engine = "complete", window = "complete", old_window = "mostly" }
 "8.4" = { engine = "complete", window = "complete", old_window = "complete" }
 "8.5" = { engine = "complete", window = "complete", old_window = "mostly" }
 "8.6" = { engine = "complete", window = "complete", old_window = "mostly" }
@@ -269,11 +269,11 @@
 "14.1.8" = { engine = "complete", window = "complete", old_window = "partial" }
 "14.2.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "14.2.2" = { engine = "complete", window = "complete", old_window = "mostly" }
-"14.2.3" = { engine = "complete", window = "mostly", old_window = "partial", missing = "Export lists problems with Leave Out; at the next export the left-out glyph exclamdown is asked about again" }
+"14.2.3" = { engine = "complete", window = "complete", old_window = "partial" }
 "14.2.4" = { engine = "complete", window = "complete", old_window = "partial" }
 "14.2.5" = { engine = "complete", window = "complete", old_window = "partial" }
 "14.2.6" = { engine = "complete", window = "complete", old_window = "mostly" }
-"14.2.7" = { engine = "complete", window = "none", old_window = "mostly", missing = "A list of characters to leave out of one style has no effect on the exported font" }
+"14.2.7" = { engine = "complete", window = "complete", old_window = "mostly" }
 "14.2.8" = { engine = "complete", window = "complete", old_window = "none" }
 "14.2.9" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Larger: only the name, weight and width class of an instance can be changed; quitting does not ask about unsaved projects" }
 "14.2.10" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Larger: Exports + offers no Character List; no built-in Japanese, Chinese or Korean lists (CMap route not tried)" }
@@ -374,7 +374,7 @@
 "22.1.4" = { window = "complete" }
 "22.1.5" = { window = "complete" }
 "22.1.6" = { window = "complete" }
-"22.1.7" = { window = "mostly", missing = "TTFStems and TTFZones show only their raw value" }
+"22.1.7" = { window = "complete" }
 "22.2.1" = { window = "mostly", missing = "Larger: Export of an icon set offers no Typing an Icon's Name Gives the Icon (only Web Page and List of Names and Codes); kind of color not judged, Export would not open again on a color icon set" }
 "22.2.2" = { window = "complete" }
 "22.2.3" = { window = "complete" }
@@ -454,7 +454,7 @@
 "23.7.7" = { window = "complete" }
 "23.7.8" = { window = "complete" }
 "23.8.1" = { window = "mostly", missing = "A serif that cannot fit now has its sentence; a knife cut across a locked shape says nothing; missing node in a master and missing form not tried" }
-"23.8.2" = { window = "mostly", missing = "Renaming a letter to an ending that no feature uses says nothing" }
+"23.8.2" = { window = "complete" }
 "23.8.3" = { window = "mostly", missing = "Removing the only axis in Font Info gives no message about what it left out; a component inside itself and deleting a color in use do say why they are refused (both seen)" }
 "23.8.4" = { window = "complete" }
 "24.1" = { window = "complete" }
