@@ -20,7 +20,7 @@ milestones add. Decisions with alternatives are recorded in [`decisions/`](decis
               │
    L4   tools: pointer and key events → commands (begin / preview / commit)        (4 tools today)
    L3   format · compile · decompile · io-glyphs · io-ufo · io-svg · oracle · render · tables · proof   (skeletons: tables, proof)
-   L2   pathops · interp · spacing · textlayout · shaping · components · features · fontinfo · hinting · color · audit · glyphquery · plugins   (skeletons: interp, shaping, fontinfo, hinting, color, plugins)
+   L2   interp · spacing · textlayout · shaping · components · features · fontinfo · hinting · color · audit · glyphquery · plugins   (skeletons: interp, shaping, fontinfo, hinting, color, plugins)
    L1   model: Font ─ masters ─ glyphs ─ layers ─ shapes (pure data, Arc-shared)  ·  autohint (skeleton)
    L0   geom (kurbo)  ·  standalone crates: plist, cff, ttasm, container, glyphdata, fea, imagery  (skeletons: ttasm, fea, imagery)
 ```
@@ -47,7 +47,7 @@ Nothing below L6 may depend on a UI toolkit. Everything from L0 to L6 builds for
 | L0 alone | `ttinstr` | M10 | TrueType instruction assembler and disassembler |
 | L1 | `model` | today (M0 subset) | the font source model, pure data |
 | L1 | `autohint` | M10 (skeleton M10.1, port M10.8 to M10.13) | the PostScript autohinter, ported from AFDKO's otfautohint: pure functions from cubic contours and a validated zone-and-stem set to stem hints, hint masks, counter masks and flex, one master or several compatible ones; stem and zone reports; override sets. Depends on `geom` only; overlap-free contours come from the caller |
-| L2 | `pathops` | M3 | overlap removal, booleans, offset, corner operations, clean-up (on linesweeper) |
+| L1 | `pathops` | M3 | overlap removal, booleans, offset, corner operations, clean-up (on linesweeper) |
 | L2 | `interp` | M9 (created by M9.1) | the designspace (axes, internal and external coordinates, Axis Location and Axis Mappings, virtual masters, the origin), glyph sources with intermediate and alternate layers, compatibility checks, static instances with extrapolation, and the alternate-layer region overlay. Depends on `model` and `geom` (whose `VariationModel` it builds on) |
 | L2 | `spacing` | metrics keys and sidebearings built (M5.1); kerning by M5.2 | metrics keys, sidebearings, kerning lookup, groups, locks, Clean Up and Compress, the kerning-text and AFM formats. Depends on `model`, `geom` and `components`, which says whether a layer gets its width from alignment |
 | L2 | `shaping` | M8 (created by M8.1) | text shaping with harfrust on a layout-only preview font, UAX #9 ordering with unicode-bidi, and script itemisation from `icu_properties`. Glyphs typed by name reach the shaper as private-use code points; advances come live from the model. `textlayout` uses it (a same-layer order `shaping` → `textlayout`) ([decision 0007](decisions/0007-feature-compiler-and-shaper.md)) |

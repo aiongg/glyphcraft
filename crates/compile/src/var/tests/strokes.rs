@@ -325,3 +325,40 @@ fn a_component_in_a_backup_layer_brings_no_stroked_glyph_into_the_build() {
     font.glyph_mut("a").unwrap().layers.push(backup);
     assert!(build(&font, None).compiled.bytes == without);
 }
+
+/// Two stems drawn as outlines, in a component at 60 %: they keep their thickness at share 0 and take the whole scale at
+/// 100 or without a share, with the same nodes; the fonts hold what is drawn.
+#[test]
+fn a_scaled_component_takes_its_share_of_the_scale_for_its_outlines() {
+    let stem = |x: f64, width: f64| {
+        let corners = [(x, 0.0), (x + width, 0.0), (x + width, 700.0), (x, 700.0)];
+        Shape::Path(Path::new(true, corners.map(|(x, y)| n(x, y, NodeKind::Line)).to_vec()))
+    };
+    let two = |width| vec![stem(0.0, width), stem(500.0 - width, width)];
+    let font = |share: Option<f64>| {
+        let mut f = with_s(two(100.0), two(160.0));
+        let mut c = Component::new("s", 0.0, 0.0);
+        c.transform = Transform::Decomposed { pos: (0.0, 0.0), scale: (0.6, 0.6), angle: 0.0, slant: (0.0, 0.0) };
+        if let Some(share) = share {
+            c.state_scale_strokes(share);
+        }
+        let layers = ["thin", "black"].map(|m| layer(m, 800.0, vec![Shape::Component(c.clone())]));
+        f.glyphs.push(glyph("t", 0x74, layers.into()));
+        (f, c)
+    };
+    for (share, part) in [(Some(0.0), 1.0), (Some(100.0), 0.6), (None, 0.6)] {
+        let (f, c) = font(share);
+        for (master, wght, width) in [("thin", 100.0, 100.0), ("black", 900.0, 160.0)] {
+            let drawn = f.component_outline(&c, master).unwrap();
+            assert_eq!(drawn.elements().len(), f.outline("s", master).unwrap().elements().len(), "{share:?}");
+            let stem = drawn.elements().iter().take_while(|e| !matches!(e, glyphcraft_geom::PathEl::ClosePath));
+            let xs: Vec<f64> = stem.filter_map(|e| e.end_point()).map(|p| p.x).collect();
+            let across = xs.iter().copied().fold(f64::NEG_INFINITY, f64::max) - xs.iter().copied().fold(f64::INFINITY, f64::min);
+            assert!((across - width * part).abs() <= 2.0, "{share:?} {master}: {across}");
+            let exported = outline(&build(&f, None), "t", wght as f32);
+            assert!((area(&exported) - area(&drawn)).abs() < 1000.0, "{share:?} {master}");
+        }
+    }
+    let bytes = |share| crate::compile_ttf(&font(share).0, &Options::default()).unwrap().bytes;
+    assert_eq!(bytes(None), bytes(Some(100.0)));
+}

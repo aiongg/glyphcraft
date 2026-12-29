@@ -263,6 +263,14 @@ impl<'f, 'b> Expander<'f, 'b> {
             // The editor draws such a component from its base layer; decomposing follows it.
             Err(reason) => self.warnings.push(format!("the smart component `{}` was decomposed from its base layer: {reason}", c.glyph)),
         }
+        // Strokes kept along the medial axis: the outlines as they are drawn, nested ones included.
+        if glyphcraft_model::kept_outline::is_kept(font, c) {
+            for path in glyphcraft_model::pinned::component_paths(font, c, &layer.master)? {
+                self.charge(path.nodes.len())?;
+                out.push(Shape::Path(path));
+            }
+            return Ok(());
+        }
         let from = base_layer(font, base, layer, c).ok_or_else(|| format!("glyph `{}` has no layer for master `{}`", c.glyph, layer.master))?;
         let cornered = match glyphcraft_model::attach::fit_layer(font, from) {
             Ok(Some(fit)) => {

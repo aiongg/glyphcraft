@@ -4220,6 +4220,7 @@ dependencies = [
  "base64 0.22.1",
  "glyphcraft-geom",
  "glyphcraft-glyphdata",
+ "glyphcraft-pathops",
  "glyphcraft-plist",
  "serde",
  "serde_json",

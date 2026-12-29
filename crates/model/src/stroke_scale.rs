@@ -42,6 +42,18 @@ impl Component {
         if stored.is_finite() { stored.clamp(0.0, 100.0) } else { 0.0 }
     }
 
+    /// The share the component states, if it states one. Strokes take 0 without one, outlines 100.
+    pub fn stated_scale_strokes(&self) -> Option<f64> {
+        self.info.user_data.get(KEY).and_then(Value::as_num).map(|n| n.as_f64()).filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 100.0))
+    }
+
+    /// States [`Component::stated_scale_strokes`], 0 included.
+    pub fn state_scale_strokes(&mut self, percent: f64) {
+        if let Some(number) = Number::float(percent.clamp(0.0, 100.0)) {
+            self.info.user_data.0.insert(KEY, Value::Number(number));
+        }
+    }
+
     /// Sets [`Component::scale_strokes`]; 0 takes the value away.
     pub fn set_scale_strokes(&mut self, percent: f64) {
         match Number::float(percent.clamp(0.0, 100.0)).filter(|_| percent > 0.0) {
@@ -119,6 +131,11 @@ pub fn pen_of(transform: Affine, percent: f64) -> Affine {
 fn linear(transform: Affine) -> Affine {
     let [a, b, c, d, ..] = transform.as_coeffs();
     Affine::new([a, b, c, d, 0.0, 0.0])
+}
+
+/// Whether pens `a` and the linear part of `b` are the same.
+pub(crate) fn same_scale(a: Affine, b: Affine) -> bool {
+    close(a, linear(b))
 }
 
 fn close(a: Affine, b: Affine) -> bool {
@@ -253,7 +270,12 @@ fn swap_sides(path: &mut Path) {
 /// Whether the strokes that `c` draws have to be drawn by themselves: its base glyph, or a part of
 /// it, has some on any layer, and placing their outlines would not give the thickness wanted.
 pub fn is_restroked(font: &Font, c: &Component) -> bool {
-    c.keeps_strokes() && has_strokes(font, &c.glyph)
+    (c.keeps_strokes() && has_strokes(font, &c.glyph)) || crate::kept_outline::is_kept(font, c)
+}
+
+/// Whether `glyph` or a part of it has a closed path without a stroke on any layer.
+pub fn has_outlines(font: &Font, glyph: &str) -> bool {
+    holds(font, glyph, |shape| matches!(shape, Shape::Path(p) if crate::kept_outline::is_outline(p)))
 }
 
 /// Whether `glyph` or a part of it has a stroked path on any layer.
@@ -298,7 +320,8 @@ fn holds(font: &Font, glyph: &str, wanted: fn(&Shape) -> bool) -> bool {
 /// pinned ones; borrowed when there are none. A mask and a component with one in it stay, for a
 /// mask cuts only what is beside it in its own glyph.
 pub fn draw_restroked_components(font: &Font) -> (Cow<'_, Font>, PinnedOutlines) {
-    if !font.glyphs.iter().any(|g| g.layers.iter().any(|l| l.shapes.iter().any(is_stroked))) {
+    let wants = |s: &Shape| is_stroked(s) || matches!(s, Shape::Component(c) if c.keeps_outlines());
+    if !font.glyphs.iter().any(|g| g.layers.iter().any(|l| l.shapes.iter().any(wants))) {
         return (Cow::Borrowed(font), PinnedOutlines::default());
     }
     draw_as_paths(font, |c, _| is_restroked(font, c) && !c.info.attrs.mask.is_some_and(|m| m != 0) && !holds(font, &c.glyph, is_mask))
