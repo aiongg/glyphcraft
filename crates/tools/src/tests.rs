@@ -849,15 +849,26 @@ fn components_are_hit_inside_their_outline_and_move_as_shapes() {
 #[test]
 fn a_drag_to_the_side_leaves_the_letter_an_accent_hangs_on_at_its_height() {
     let mut font = Font::new("Test");
-    let letter = font.glyph_mut("a").unwrap().layer_mut("m01").unwrap();
-    letter.shapes.push(Shape::Path(Path::rect(0.0, 0.0, 100.0, 100.0)));
-    letter.anchors.push(Anchor::new("top", 50.0, 100.0));
-    let mark = font.glyph_mut("acutecomb").unwrap().layer_mut("m01").unwrap();
-    mark.shapes.push(Shape::Path(Path::rect(200.0, 120.0, 20.0, 20.0)));
-    mark.anchors.push(Anchor::new("_top", 210.0, 100.0));
-    let both = font.glyph_mut("aacute").unwrap().layer_mut("m01").unwrap();
-    both.shapes.push(Shape::Component(Component::new("a", 0.0, 0.0)));
-    both.shapes.push(Shape::Component(Component::new("acutecomb", -160.0, 0.0)));
+    font.add_glyph("acutecomb", Vec::new(), 600.0).unwrap();
+    font.add_glyph("aacute", vec![0xE1], 600.0).unwrap();
+    {
+        let mut a = font.glyph_mut("a").unwrap();
+        let letter = a.layer_mut("m01").unwrap();
+        letter.shapes.push(Shape::Path(Path::rect(0.0, 0.0, 100.0, 100.0)));
+        letter.anchors.push(Anchor::new("top", 50.0, 100.0));
+    }
+    {
+        let mut acute = font.glyph_mut("acutecomb").unwrap();
+        let mark = acute.layer_mut("m01").unwrap();
+        mark.shapes.push(Shape::Path(Path::rect(200.0, 120.0, 20.0, 20.0)));
+        mark.anchors.push(Anchor::new("_top", 210.0, 100.0));
+    }
+    {
+        let mut aacute = font.glyph_mut("aacute").unwrap();
+        let both = aacute.layer_mut("m01").unwrap();
+        both.shapes.push(Shape::Component(Component::new("a", 0.0, 0.0)));
+        both.shapes.push(Shape::Component(Component::new("acutecomb", -160.0, 0.0)));
+    }
     let scene = Scene::from_font(&font, "aacute", None).unwrap();
     let selection = Selection::from_items([Item::Shape(0)]);
     let cx = Context { scene: &scene, view: View::default(), selection: &selection, settings: ToolSettings::default() };
