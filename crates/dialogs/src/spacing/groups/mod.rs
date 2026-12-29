@@ -11,7 +11,7 @@ use glyphcraft_kit::controls::{button, field_escape, fresh, icon_button, search,
 use glyphcraft_kit::menu::{menu_row, submenu};
 use glyphcraft_kit::scrub::row_drag_given_up;
 use glyphcraft_kit::{Cx, Direction, Look, Part, Ui, Value, gap, json, size};
-use glyphcraft_widgets::blocks::{Drawn, GridSaid, GroupRow, GroupRows, LetterGrid, RowSaid, segments, side_switch, whole_glyph};
+use glyphcraft_widgets::blocks::{Drawn, Edge, GridSaid, GroupRow, GroupRows, LetterGrid, RowSaid, segments, side_switch, whole_glyph};
 use glyphcraft_widgets::{Asked, kern_pairs};
 
 use read::Group;
@@ -213,7 +213,7 @@ impl Groups {
             let block = GroupRows {
                 rows: &self.rows,
                 heading: "Pairs",
-                right: side == "right",
+                edge: edge(side),
                 closed: &self.closed,
                 chosen: self.chosen.as_deref(),
                 picked: &self.picked,
@@ -398,7 +398,7 @@ impl Groups {
         ui.painter().hline(head.x_range(), head.bottom(), Stroke::new(1.0, look.line));
 
         let here = self.picked_in.is_none();
-        let block = LetterGrid { names: &self.grid, tags: &self.tags, picked: &self.picked, here, right: side == "right" };
+        let block = LetterGrid { names: &self.grid, tags: &self.tags, picked: &self.picked, here, edge: edge(side) };
         let (picked, tags) = (&self.picked, &self.tags);
         let mut wanted = None;
         let said = block.show(ui, grid.with_min_y(head.bottom() + 1.0), Drawn::of(cx), |ui| {
@@ -572,6 +572,16 @@ fn setter(side: &str) -> &'static str {
 }
 
 /// The writing direction whose pairs the groups of `side` are for.
+/// The edge of a letter that meets the neighbor, for a side in the engine's word.
+fn edge(side: &str) -> Edge {
+    match side {
+        "right" => Edge::Right,
+        "bottom" => Edge::Bottom,
+        "top" => Edge::Top,
+        _ => Edge::Left,
+    }
+}
+
 fn direction(side: &str) -> &'static str {
     if matches!(side, "top" | "bottom") { "vertical" } else { "ltr" }
 }

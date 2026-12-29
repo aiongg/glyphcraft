@@ -139,7 +139,7 @@
 "6.1.5" = { engine = "complete", window = "complete", old_window = "complete" }
 "6.1.6" = { engine = "complete", window = "complete", old_window = "partial" }
 "6.2.1" = { engine = "complete", window = "complete", old_window = "mostly" }
-"6.2.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Kerning Groups has only the two sides for horizontal text, no view of vertical groups (font has none to show)" }
+"6.2.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Suggest Groups makes no top or bottom groups" }
 "6.2.3" = { engine = "complete", window = "complete", old_window = "mostly" }
 "6.2.4" = { engine = "complete", window = "complete", old_window = "complete" }
 "6.2.5" = { engine = "complete", window = "complete", old_window = "mostly" }
@@ -228,7 +228,7 @@
 "11.5" = { engine = "complete", window = "complete", old_window = "partial" }
 "11.6" = { engine = "complete", window = "complete", old_window = "partial" }
 "11.7" = { engine = "complete", window = "complete", old_window = "mostly" }
-"11.8" = { engine = "partial", window = "partial", old_window = "none", missing = "Larger: Vertical kerning has no groups or list in the window (Kerning Groups, Kerning); the exported font is not checked for it" }
+"11.8" = { engine = "mostly", window = "mostly", old_window = "none", missing = "Auto Space, Paste Special, Suggest Groups, Auto Kern, Letters That Touch and contextual kerning work on lines only; a font from UFO or .glyphs sources is given no vert or vrt2 at export" }
 "11.9" = { engine = "n/a", window = "complete", old_window = "none" }
 "12.1.1" = { engine = "n/a", window = "complete", old_window = "mostly" }
 "12.1.2" = { engine = "n/a", window = "complete", old_window = "mostly" }
@@ -389,7 +389,7 @@
 "22.2.11" = { window = "none" }
 "22.2.12" = { window = "mostly", missing = "Larger: no pictures, no downloads from online lists" }
 "22.2.13" = { window = "mostly", missing = "Larger: only the name, weight and width class of an instance can be changed; quitting does not ask about unsaved projects" }
-"22.2.14" = { window = "mostly", missing = "The window has only the left and right side groups, no Top and Bottom for vertical text" }
+"22.2.14" = { window = "mostly", missing = "Suggest Groups is for the left and right sides only" }
 "22.2.16" = { window = "complete" }
 "22.2.17" = { window = "complete" }
 "22.2.18" = { window = "complete" }

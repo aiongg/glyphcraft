@@ -178,6 +178,8 @@ pub struct Shown {
     pub letters: Vec<(Place, String, String)>,
     /// The letters at the cursor are read from right to left.
     pub right_to_left: bool,
+    /// The lines are columns.
+    pub columns: bool,
     /// The open letter, when it is a ligature, and the place of the cursor behind all of it.
     pub behind: Option<(Place, usize)>,
     /// The component that is open, and how many glyphs use it.
@@ -200,6 +202,22 @@ pub struct Camera {
     pub scale: f64,
     /// The width and height of the room it was made for, in points.
     pub room: [f64; 2],
+    /// How much of that room an open panel covers at the left and at the right.
+    #[serde(default)]
+    pub covered: [f64; 2],
+}
+
+impl Camera {
+    /// The same view as the camera of the part no panel covers.
+    pub fn beside_panels(self) -> Camera {
+        let [left, right] = self.covered;
+        Camera { x: self.x + left / self.scale, room: [self.room[0] - left - right, self.room[1]], covered: [0.0; 2], ..self }
+    }
+
+    /// Back from [`Camera::beside_panels`].
+    pub fn with_covered(self, [left, right]: [f64; 2]) -> Camera {
+        Camera { x: self.x - left / self.scale, room: [self.room[0] + left + right, self.room[1]], covered: [left, right], ..self }
+    }
 }
 
 /// What of the open letter is worked on, when it is more than the drawing of the line's master.

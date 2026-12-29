@@ -488,7 +488,7 @@ details = [
   "From the control bar it opens on that side, with that group in view.",
 ]
 rows = [
-  { label = "AV", serves = ["6.2.2"], note = "two signs, the counted letter bold: the groups for the left or the right glyph of a pair" },
+  { label = "AV", serves = ["6.2.2"], note = "two signs, the counted letter bold: the groups for the left or the right glyph of a pair; in columns, or in a font with vertical kerning or groups, two more for the top and the bottom glyph" },
   { label = "Search", serves = ["6.2.2"], note = "rows whose name or glyphs match, and glyphs at the right" },
   { label = "Groups", serves = ["6.2.2"], note = "a row each: the name, the letters laid over each other and then one by one, the number of pairs; double-click the name to rename" },
   { label = "Accented letters", level = 1, serves = ["6.2.2"], note = "with the others, on as many lines as they need; *⌄* folds the row to one line, where they are counted as *+N*, and *›* or the count shows them again" },

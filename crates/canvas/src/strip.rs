@@ -174,7 +174,7 @@ impl Strip {
                 let typing = cx.tool() == Tool::Text;
                 // The page goes to the letter, too.
                 let own = page.plan.letter(place).filter(|_| !alone);
-                let to = own.map(|(row, letter)| camera::showing(page.camera, (letter.left(), row.head, letter.left() + letter.advance, row.deep)));
+                let to = own.map(|(row, letter)| page.moved_to((letter.left(), row.head, letter.left() + letter.advance, row.deep)));
                 cx.change_tab(move |tab| {
                     if typing {
                         tab.set_caret(Caret { line: place.line, at: place.letter.saturating_add(1) });
@@ -210,22 +210,14 @@ fn at_work(tab: &Tab, tool: Tool) -> Option<Place> {
 fn in_one_line<'a>(page: &Page<'a>, line: usize) -> Vec<Placed<'a>> {
     let mut out = Vec::new();
     let mut end = 0.0;
-    for row in page.plan.rows.iter().filter(|row| row.line == line && row.scale > 0.0) {
+    let rows = if page.plan.flow.columns() { &page.plan.level } else { &page.plan.rows };
+    for row in rows.iter().filter(|row| row.line == line && row.scale > 0.0) {
         let (left, right) = row.ends();
-        // A column has no places side by side: its letters follow one another by their widths.
-        let columns = page.plan.flow.columns();
-        let width = if columns { 0.0 } else { (right - left) / row.scale };
+        let width = (right - left) / row.scale;
         // A line that is read from the right goes on at the left.
         let start = if row.right_to_left { end - width } else { end };
         end = if row.right_to_left { start } else { end + width };
         for letter in row.letters.iter().filter(|letter| letter.part_of.is_none()) {
-            if columns {
-                let own = page.cx.doc().and_then(|doc| doc.font.glyph(&letter.glyph)).and_then(|glyph| glyph.layer(&letter.master));
-                let advance = own.map_or(0.0, |layer| layer.width);
-                out.push((letter.at, Item::of_master(letter.glyph.to_owned(), (end, 0.0), advance), true, letter.master.as_str()));
-                end += advance;
-                continue;
-            }
             let mut put = |glyph: &str, (x, baseline): (f64, f64), advance: f64| {
                 let at = (start + (x - left) / row.scale, (row.baseline - baseline) / row.scale);
                 out.push((letter.at, Item::of_master(glyph.to_owned(), at, advance / row.scale), true, letter.master.as_str()));

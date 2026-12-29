@@ -52,6 +52,8 @@ pub struct Pair {
 /// at the right.
 struct Found {
     direction: Direction,
+    /// The lines of the tab are columns.
+    columns: bool,
     /// The two letters are shown in different masters.
     apart: bool,
     first: Option<String>,
@@ -85,7 +87,8 @@ impl Pair {
             first = caret.at.checked_sub(1).and_then(letter);
             second = letter(caret.at);
             direction = match tab.shown.pair_stands {
-                [Some(true), Some(true)] => Direction::Vertical,
+                [Some(true), Some(true) | None] | [None, Some(true)] => Direction::Vertical,
+                [None, None] if tab.shown.columns => Direction::Vertical,
                 _ if tab.shown.right_to_left => Direction::Rtl,
                 _ => Direction::Ltr,
             };
@@ -109,6 +112,7 @@ impl Pair {
         let mut found = Found {
             of: format!("{first:?} {second:?} {master:?} {direction:?}"),
             direction,
+            columns: cx.tab().is_some_and(|tab| tab.shown.columns),
             apart,
             first,
             second,
@@ -190,6 +194,12 @@ impl Found {
         format!("kerning of {}", self.of)
     }
 
+    fn icon(&self) -> &'static str {
+        // Where there is no pair, the way of the lines counts.
+        let pair = self.first.is_some() && self.second.is_some();
+        if self.direction == Direction::Vertical || self.columns && !pair { "kerning-vertical" } else { "kerning" }
+    }
+
     /// Runs a kerning command about a pair in this master.
     fn run(&self, cx: &Cx<'_>, command: &'static str, (left, right): (&str, &str), more: Value) {
         let mut params = json!({ "left": left, "right": right, "master": self.master, "direction": self.direction.name() });
@@ -209,7 +219,7 @@ impl Found {
                 None if self.apart => TWO_MASTERS,
                 None => "Needs a pair with a letter beside it",
             };
-            let field = Num::maybe("Kerning", context.and_then(|context| context.value)).icon("kerning").from_empty(0.0).rest(1);
+            let field = Num::maybe("Kerning", context.and_then(|context| context.value)).icon(self.icon()).from_empty(0.0).rest(1);
             let entered = field.enabled(context.is_some()).tip(tip).of(&self.of).entered(ui, VALUE);
             if let (Some(value), Some(context)) = (entered, context)
                 && (value.is_some() || context.stored)
@@ -220,7 +230,7 @@ impl Found {
             return;
         }
         let entered = Num::maybe("Kerning", self.value)
-            .icon(if self.direction == Direction::Vertical { "kerning-vertical" } else { "kerning" })
+            .icon(self.icon())
             .from_empty(0.0)
             .rest(1)
             .enabled(self.writes.is_some() && mode != Mode::Spacing)

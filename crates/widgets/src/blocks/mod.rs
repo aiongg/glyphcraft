@@ -89,7 +89,7 @@ pub use headed_list::{HeadedGroup, HeadedList, HeadedRow};
 pub use height_lines::{Fit, Height, Placed, height_lines};
 pub use joined::Joined;
 pub use letter_grid::{GridSaid, LetterGrid};
-pub use letter_overlay::{LetterOverlay, Overlaid, OverlayCard};
+pub use letter_overlay::{Edge, LetterOverlay, Overlaid, OverlayCard};
 pub use line_pair::{Spacing, line_pair};
 pub use master_map::{MapCell, master_map};
 pub use masters::Masters;
