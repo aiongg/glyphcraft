@@ -216,7 +216,7 @@ rows = [
 
 [[group.f]]
 id = "23.2.8"
-name = "Component Name"
+name = "Create Component"
 what = "The name of the new glyph."
 how = "*Create Component from Selection…*, or *Make Corner Component from Selection…*"
 when = "v1"
