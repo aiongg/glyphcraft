@@ -944,6 +944,13 @@ fn run_jobs(
                 }
                 _ => Affine::translate(shift) * about(o, scale),
             };
+            let m = match wider.filter(|_| !t.has_lists()) {
+                Some(_) => {
+                    let leaning = kept.sides.get(at).is_some_and(Option::is_some);
+                    Affine::translate(Vec2::new(italic_shift(font, &r, o.y, scale, leaning), 0.0)) * m
+                }
+                None => m,
+            };
             // Components keep fractions, so those alone turn about the exact point. With several glyphs the maps are all on the
             // grid, or a component would take up the difference between its own and that of its base.
             let rounded = several_glyphs
@@ -1070,6 +1077,16 @@ fn width_factor(p: &Params, lin: Affine) -> Result<Option<f64>> {
     let [x, b, c, ..] = lin.as_coeffs();
     let scales = b == 0.0 && c == 0.0 && x.is_finite() && x > 0.0 && (x - 1.0).abs() > 1e-9;
     Ok((p.bool_or("width", false)? && scales).then_some(x))
+}
+
+/// How far sideways a letter goes so that its scale about (0, `y`), together with its advance width, scales both sidebearings
+/// alike: those of an italic are measured along its slant from half the x-height, not from `y`. 0 in an upright master. With
+/// `leaning` the scale keeps the angle of the letter.
+fn italic_shift(font: &Font, r: &ResolvedTargets<'_>, y: f64, scale: Affine, leaning: bool) -> f64 {
+    let [across, _, _, up, ..] = scale.as_coeffs();
+    let share = if leaning { 1.0 - across } else { across * (1.0 - up) / up };
+    let by = glyphcraft_spacing::measure::slant_at(font, r.glyph, r.layer, y) * share;
+    if by.is_finite() { by } else { 0.0 }
 }
 
 /// Multiplies the advance height that `layer` states by `by`.
