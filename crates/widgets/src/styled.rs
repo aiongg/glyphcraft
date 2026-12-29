@@ -1,5 +1,6 @@
 //! What a preview shows: letters at the master of their line, at an instance, in every instance, or where axis sliders
-//! stand; with black and white swapped, upside down, or blurred. What is chosen changes the preview alone, never the font.
+//! stand; with black and white swapped, upside down, blurred, or in
+//! pixels. What is chosen changes the preview alone, never the font.
 
 use std::collections::{BTreeSet, HashMap};
 use std::f32::consts::TAU;
@@ -16,6 +17,7 @@ use glyphcraft_kit::{Cx, Value, json};
 use crate::Asked;
 use crate::color_letters::{ColorLetters, Way};
 use crate::fields::Combo;
+use crate::pixels::{self, Grid, Of};
 
 /// The size that is as large as fits.
 const FIT: &str = "Fit";
@@ -101,6 +103,7 @@ pub struct Choices {
     blurred: bool,
     palette: usize,
     size: Option<f32>,
+    grid: Grid,
 }
 
 #[derive(Default)]
@@ -113,6 +116,8 @@ pub struct Styled {
     pub blurred: bool,
     /// The size of one em in points; none: as large as fits the room.
     pub size: Option<f32>,
+    /// How letters are shown in pixels.
+    pub grid: Grid,
     line: Asked,
     styles: Vec<Style>,
     /// The palette of the color letters.
@@ -133,14 +138,14 @@ fn located(doc: &DocState, values: &[f64]) -> Value {
 
 impl Styled {
     pub fn choices(&self) -> Choices {
-        let Styled { shows, ref sliders, swapped, turned, blurred, palette, size, .. } = *self;
-        Choices { shows, sliders: sliders.clone(), swapped, turned, blurred, palette, size }
+        let Styled { shows, ref sliders, swapped, turned, blurred, palette, size, grid, .. } = *self;
+        Choices { shows, sliders: sliders.clone(), swapped, turned, blurred, palette, size, grid }
     }
 
     pub fn begin_with(&mut self, choices: Choices) {
-        let Choices { shows, sliders, swapped, turned, blurred, palette, size } = choices;
+        let Choices { shows, sliders, swapped, turned, blurred, palette, size, grid } = choices;
         (self.shows, self.sliders, self.swapped, self.turned, self.blurred, self.palette) = (shows, sliders, swapped, turned, blurred, palette);
-        self.size = size;
+        (self.size, self.grid) = (size, grid);
     }
 
     /// The list of what can be shown; `all`: also one letter in every instance.
@@ -183,8 +188,12 @@ impl Styled {
         }
     }
 
-    /// How large the letters are: fitted to the room, or a number of points that is typed or picked.
-    pub fn choose_size(&mut self, ui: &mut Ui, width: f32) {
+    /// How large the letters are: in pixels, with the hints in a menu `hints` wide, or fitted to the room, or a number of points that is typed or picked.
+    pub fn choose_size(&mut self, ui: &mut Ui, cx: &Cx<'_>, width: f32, hints: f32) {
+        if cx.is_on(pixels::SWITCH) {
+            self.grid.choose(ui, hints);
+            return;
+        }
         let now = self.size.map_or_else(|| FIT.to_owned(), |size| format!("{size} pt"));
         let usual: Vec<String> = std::iter::once(FIT.to_owned()).chain(SIZES_OFFERED.iter().map(|size| format!("{size} pt"))).collect();
         let Some(typed) = Combo::new("Preview Size", Some(&now), &usual).hands_back().show(ui, width) else { return };
@@ -198,8 +207,8 @@ impl Styled {
         }
     }
 
-    /// The three ways to look at the letters.
-    pub fn looks(&mut self, ui: &mut Ui) {
+    /// The ways to look at the letters.
+    pub fn looks(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         for (icon, name, on) in [
             ("swap", "Black and White Swapped", &mut self.swapped),
             ("upside-down", "Upside Down", &mut self.turned),
@@ -209,6 +218,31 @@ impl Styled {
                 *on = !*on;
             }
         }
+        pixels::toggle(ui, cx);
+    }
+
+    /// The style of a letter of the line; `master` is that of its line.
+    pub fn style_of(&self, doc: &DocState, master: &str, item: &Item) -> Of {
+        match self.shows {
+            Shows::Master => Of::Master(master.to_owned(), None),
+            Shows::Instance(at) => Of::Instance(at),
+            Shows::All => Of::Instance(instances(doc).nth(item.style).map_or(usize::MAX, |(at, _)| at)),
+            Shows::Sliders => Of::Place(self.sliders.clone()),
+        }
+    }
+
+    /// Where a letter is painted, and how much each copy covers: a blurred one is made of faint copies around its place, so
+    /// that its edges run out.
+    pub fn copies(&self, at: Pos2, em: f32) -> Vec<(Pos2, f32)> {
+        if !self.blurred {
+            return vec![(at, 1.0)];
+        }
+        let around = |step: usize| {
+            let angle = TAU * step as f32 / 12.0;
+            let far = em * BLUR * if step.is_multiple_of(2) { 1.0 } else { 0.5 };
+            (at + vec2(angle.cos(), angle.sin()) * far, FAINT)
+        };
+        std::iter::once((at, FAINT)).chain((0..12).map(around)).collect()
     }
 
     /// A slider for each axis, from the smallest to the largest value of the masters. They begin where `master` stands.
@@ -311,16 +345,7 @@ impl Styled {
     #[allow(clippy::too_many_arguments)]
     pub fn paint(&self, painter: &Painter, cx: &Cx<'_>, doc: &DocState, master: &str, item: &Item, at: Pos2, scale: f32, ink: Color32) {
         let em = f32::from(doc.font.units_per_em.max(1)) * scale;
-        // A blurred letter is made of faint copies around its place, so that its edges run out.
-        let mut copies = vec![(at, 1.0)];
-        if self.blurred {
-            let around = |step: usize| {
-                let angle = TAU * step as f32 / 12.0;
-                let far = em * BLUR * if step.is_multiple_of(2) { 1.0 } else { 0.5 };
-                (at + vec2(angle.cos(), angle.sin()) * far, FAINT)
-            };
-            copies = std::iter::once((at, FAINT)).chain((0..12).map(around)).collect();
-        }
+        let copies = self.copies(at, em);
         let own = self.of_master();
         let way = Way { palette: self.palette, text: ink, upside_down: self.turned };
         if own && self.colors.paint(painter, doc, (&item.glyph, master), scale, &way, &copies) {

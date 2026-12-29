@@ -47,6 +47,8 @@ pub struct Window {
     /// A new window opens a step beside this one.
     pub after: Option<egui::Rect>,
     pub cascade: f32,
+    /// It was maximized before it went full screen, on Windows.
+    pub was_maximized: bool,
     /// It comes to the front when it is drawn next.
     pub raise: bool,
     /// The places in the tabs while another window is in hand.
@@ -196,6 +198,7 @@ impl Window {
             place: None,
             after: None,
             cascade: 24.0,
+            was_maximized: false,
             raise: false,
             cameras: Vec::new(),
             stand,

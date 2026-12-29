@@ -218,7 +218,8 @@ details = [
 id = "3.3.4"
 name = "Linked guides"
 what = "Move a guide, and the letters change with it."
-when = "later"
+how = "Select a guide, then *Link Nodes* in the control bar, or right-click the guide or the line of a height."
+when = "v1"
 ref = "FontLab"
 details = [
   "You link nodes to a guide or a metric line; they move with it.",

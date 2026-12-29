@@ -21,7 +21,6 @@ use glyphcraft_widgets::{Beside, ChangedGlyphs, changed_sign};
 
 /// The most rows of features and of languages in the menu.
 const MOST: usize = 128;
-const WIDTH: f32 = 150.0;
 /// The features that put accents on letters.
 const MARKS: [&str; 4] = ["mark", "mkmk", "abvm", "blwm"];
 /// The most masters that are compiled for the places of their accents and the distances in the code.
@@ -130,14 +129,14 @@ impl Shaped {
     }
 
     /// *Features* at the foot: what is on, a triangle when glyphs changed since the last update, and a red sign for an error.
-    pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
+    pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, width: f32) {
         let Some(on) = cx.tab().map(|tab| &tab.features) else { return };
         let compiled = self.now(cx);
         let known = compiled.as_ref().map(|compiled| compiled.features.as_slice()).unwrap_or_default();
         let mut words: Vec<&str> = known.iter().map(|(tag, _)| tag.as_str()).filter(|tag| on.on.iter().any(|on| on == tag)).collect();
         words.extend(on.language.as_ref().map(|(_, language)| language_name(language).unwrap_or(language)));
         let words = if words.is_empty() { "Features".to_owned() } else { words.join(", ") };
-        menu_words(ui, "Features", &words, WIDTH, |ui| rows(ui, cx, on, compiled.as_deref()));
+        menu_words(ui, "Features", &words, width, |ui| rows(ui, cx, on, compiled.as_deref()));
         if let Some(words) = self.changed.words(ui, cx) {
             changed_sign(ui, &words);
         }

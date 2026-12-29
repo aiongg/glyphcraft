@@ -19,6 +19,7 @@ use std::sync::Arc;
 
 use glyphcraft_fontinfo::target::{self, TargetRef};
 use glyphcraft_fontinfo::{MAX_METRIC_DEFS, MAX_STEM_DEFS};
+use glyphcraft_model::guide_data::{self, MetricLine};
 use glyphcraft_model::{Font, MAX_NAME_LEN, Master, MetricDef, MetricValue, StemDef, metric};
 use serde_json::{Map, Value, json};
 
@@ -86,7 +87,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Master Metric",
             [],
             None,
-            "{masters: [id|name|index], metric: index|name, position?: number, zone?: number} set the masters' value for one metric: the position is the offset from the baseline, the zone the size of the alignment zone from that position (negative for a zone below it). At least one of position and zone. The baseline stays at 0; Italic Angle takes a position from -89 to 89 degrees clockwise and no zone. All masters change in one undo step → {metric: index, masters: [{master, position, zone}]}",
+            "{masters: [id|name|index], metric: index|name, position?: number, zone?: number} set the masters' value for one metric: the position is the offset from the baseline, the zone the size of the alignment zone from that position (negative for a zone below it). At least one of position and zone. Nodes linked to the metric's line (guide.makePowerGuide) move with it. The baseline stays at 0; Italic Angle takes a position from -89 to 89 degrees clockwise and no zone. All masters change in one undo step → {metric: index, masters: [{master, position, zone}]}",
             has_doc,
             set_master_metric
         ),
@@ -249,6 +250,42 @@ fn remove_metric(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(json!({ "removed": removed, "metrics": count }))
 }
 
+/// Moves the nodes linked to the metric's line and to the far edge of its zone to their new heights, in each of `masters`
+/// that has any. A zone that becomes nothing leaves its nodes where they are.
+fn take_linked_nodes(s: &mut Session, masters: &[usize], metric: usize, position: Option<f64>, zone: Option<f64>) -> Result<()> {
+    for (zone, y) in [(false, position), (true, zone.filter(|size| *size != 0.0))] {
+        if let Some(y) = y {
+            take_linked_to(s, masters, MetricLine { metric, zone }, y)?;
+        }
+    }
+    Ok(())
+}
+
+/// `to`: the new height of a metric's line, the new size of its zone.
+fn take_linked_to(s: &mut Session, masters: &[usize], own: MetricLine, to: f64) -> Result<()> {
+    let font = s.font()?;
+    let linked = |at: &usize| {
+        let master = font.masters.get(*at)?;
+        let start = if own.zone { guide_data::line_position(font, master, MetricLine { zone: false, ..own })? } else { 0.0 };
+        let y = start + to;
+        if guide_data::line_position(font, master, own)? == y {
+            return None;
+        }
+        // The move takes along the nodes of every glyph; it is addressed by one of them.
+        let has_layer = |name: &String| font.glyph(name).is_some_and(|glyph| glyph.layers.iter().any(|layer| layer.id == master.id));
+        let links = guide_data::line_links(master).into_iter().filter(|(line, _)| line.metric == own.metric && (line.zone || !own.zone));
+        let glyph = links.filter_map(|(_, link)| link.glyph).find(has_layer)?;
+        Some(
+            json!({ "glyph": glyph, "layer": master.id, "guide": { "scope": if own.zone { "zone" } else { "metric" }, "index": own.metric }, "y": y }),
+        )
+    };
+    let moves: Vec<Value> = masters.iter().filter_map(linked).collect();
+    for to in moves {
+        s.execute("guide.movePowerGuide", &to)?;
+    }
+    Ok(())
+}
+
 fn set_master_metric(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("font.master.setMetric", v)?;
     let position = p.opt_f64("position")?;
@@ -276,22 +313,25 @@ fn set_master_metric(s: &mut Session, v: &Value) -> Result<Value> {
         let new = MetricValue { pos: position.unwrap_or(old.pos), over: zone.unwrap_or(old.over) };
         report.push(json!({ "master": m.id, "position": new.pos, "zone": new.over }));
     }
-    s.edit("Set Master Metric", |font| {
-        let hints = HintLists::of(font);
-        for (i, m) in Arc::make_mut(&mut font.masters).iter_mut().enumerate() {
-            if !masters.contains(&i) {
-                continue;
-            }
-            if let Some(value) = m.metric_values.entry(&font.metrics, id) {
-                if let Some(pos) = position {
-                    value.pos = pos;
+    s.one_step("Set Master Metric", |s| {
+        take_linked_nodes(s, &masters, index, position, zone)?;
+        s.edit("Set Master Metric", |font| {
+            let hints = HintLists::of(font);
+            for (i, m) in Arc::make_mut(&mut font.masters).iter_mut().enumerate() {
+                if !masters.contains(&i) {
+                    continue;
                 }
-                if let Some(over) = zone {
-                    value.over = over;
+                if let Some(value) = m.metric_values.entry(&font.metrics, id) {
+                    if let Some(pos) = position {
+                        value.pos = pos;
+                    }
+                    if let Some(over) = zone {
+                        value.over = over;
+                    }
                 }
             }
-        }
-        hints.follow(&p, font)
+            hints.follow(&p, font)
+        })
     })?;
     Ok(json!({ "metric": index, "masters": report }))
 }
