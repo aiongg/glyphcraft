@@ -9,8 +9,9 @@ use craft::ui::contract::{Bind, Entry, FieldLayout, GlyphLabel, LabelKind, Props
 use craft::ui::form::Field;
 use craft::ui::pickers::ComboBox;
 use craft::ui::primitives::{ColorRange, IconSpec, RangeInk, SubmitKey};
+use craft::ui::runtime::env::with_env;
 use craft::ui::runtime::focus::{self, FocusTarget};
-use craft::ui::text::{NumberField, TextField};
+use craft::ui::text::{NumberField, NumberLook, TextField};
 use craft_ext::ui::text::text_focused;
 use egui::{Align, Id, Key, Layout, Rect, Response, Ui, vec2};
 use glyphcraft_kit::dialog::pass_return;
@@ -330,6 +331,7 @@ pub struct Num<'a> {
     signed: bool,
     cursor: Option<Cursor>,
     tip: Option<&'a str>,
+    centred: bool,
 }
 
 impl<'a> Num<'a> {
@@ -365,6 +367,7 @@ impl<'a> Num<'a> {
             signed: false,
             cursor: None,
             tip: None,
+            centred: false,
         }
     }
 
@@ -427,6 +430,11 @@ impl<'a> Num<'a> {
         Num { enabled, ..self }
     }
 
+    /// The number and its unit stand in the middle of the field, as between two buttons.
+    pub fn centred(self) -> Self {
+        Num { centred: true, ..self }
+    }
+
     /// What the pointer over the field tells, in place of its name.
     pub fn tip(self, tip: &'a str) -> Self {
         Num { tip: Some(tip), ..self }
@@ -481,8 +489,14 @@ impl<'a> Num<'a> {
         if let Some(tip) = self.tip {
             field = field.tooltip(tip.to_owned());
         }
+        // Centred, the unit is part of the number's text: a unit of its own would stand apart at the field's end.
         if let Some(unit) = self.unit {
-            field = field.unit(unit.to_owned());
+            if self.centred {
+                let unit = unit.to_owned();
+                field = field.format(move |value| format!("{}{unit}", trimmed(value, EXACT)));
+            } else {
+                field = field.unit(unit.to_owned());
+            }
         }
         if let Some(of) = self.of {
             field = field.edit_target(of);
@@ -496,7 +510,8 @@ impl<'a> Num<'a> {
         if self.signed {
             field = field.format(|value| if value > 0.0 { format!("+{}", trimmed(value, EXACT)) } else { trimmed(value, EXACT) });
         }
-        let out = field.show(ui);
+        let out =
+            if self.centred { with_env(ui, |overrides| _ = overrides.values.set(NumberLook::Centred), |ui| field.show(ui)) } else { field.show(ui) };
         rest.keep(ui, &out.edit.response);
         if let Some(cursor) = &self.cursor {
             grant(ui, cursor, &out.edit.response);
