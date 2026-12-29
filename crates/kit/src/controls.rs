@@ -44,22 +44,43 @@ pub fn keys_free(ui: &Ui) -> bool {
     fresh(ui) && !ui.ctx().egui_wants_keyboard_input() && !under_another(ui.ctx())
 }
 
+fn idle_key(ui: &Ui) -> Id {
+    Id::unique(("glyphcraft.idle-keys", ui.ctx().viewport_id()))
+}
+
+/// Says that `id` has the keys and Return does nothing there, as on the tab of the page that is shown. A window that has
+/// just opened puts the keys on such a tab. Call it in each frame, before [`or_return`].
+pub fn idle_keys(ui: &Ui, id: Id) {
+    if fresh(ui) {
+        let key = idle_key(ui);
+        ui.data_mut(|data| data.insert_temp(key, id));
+    }
+}
+
 /// What the footer of a window `picked`, else its `main` button after a Return that nothing took. craft's footer hears Return
 /// only while the keyboard is somewhere in it, or in a dialog, so a window that was just opened would not. Call it in each
-/// frame, after the footer: a field that had the keys a frame ago took this Return itself.
+/// frame, after the footer: a button or field that had the keys a frame ago took this Return itself.
 pub fn or_return(ui: &Ui, picked: Option<usize>, main: Option<usize>) -> Option<usize> {
     if !fresh(ui) {
         return picked;
     }
     let held = Id::unique(("glyphcraft.footer-keys", ui.ctx().viewport_id()));
-    let now = ui.memory(|memory| memory.focused()).is_some();
+    // A part of the page may hold the keys without doing anything with Return.
+    let key = idle_key(ui);
+    let idle = ui.data_mut(|data| {
+        let idle = data.get_temp::<Id>(key);
+        data.remove::<Id>(key);
+        idle
+    });
+    let now = ui.memory(|memory| memory.focused()).is_some_and(|focused| Some(focused) != idle)
+        && focus::focused_rec(ui.ctx()).is_none_or(|rec| rec.stop.text || rec.stop.keys.takes_enter());
     let before = ui.data_mut(|data| {
         let before = data.get_temp::<bool>(held).unwrap_or_default();
         data.insert_temp(held, now);
         before
     });
     let enter = ui.input(|input| input.key_pressed(egui::Key::Enter) && input.modifiers.is_none());
-    picked.or_else(|| main.filter(|_| enter && !now && !before && keys_free(ui)))
+    picked.or_else(|| main.filter(|_| enter && !now && !before && !under_another(ui.ctx())))
 }
 
 /// Asks for the text of the clipboard, as a menu row Paste does: the window gets it as `Event::Paste` in its next frame.

@@ -214,7 +214,7 @@ impl<'a> Line<'a> {
         }
         // What is typed takes the place of the text, as in a field reached with Tab.
         if self.cursor.is_some() && self.lines == 1 {
-            field = field.select_on_focus();
+            field = field.select_on_focus().select_all(true);
         }
         let out = room(ui, width, height, |ui| field.show(ui));
         if let Some(rest) = &rest {
