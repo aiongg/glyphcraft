@@ -58,7 +58,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Create Composite",
             ["Glyph"],
             Some("Cmd+Ctrl+C"),
-            "{glyphs: [names] | glyph: name, layer?: id (default the first master's layer), allMasters?: bool = false} replaces every path and component on the layer with the components the glyph database names for the glyph, in its order (allMasters: on every master layer). Anchors and metrics keys stay, and so do the kerning groups; a glyph that had nothing drawn and no group joins those of its parts, but not on a side where an accent reaches past its letter. When the first master changes, every bitmap strike that has all the parts gives the glyph a bitmap referring to theirs, unless it has lit pixels of its own (listed in `warnings`, as is a scaled or turned component). A letter without parts takes the drawn letter of the same shape in another script (o for the Cyrillic and the Greek o). What the font lacks for an accented letter, such as the accent or the dotless i, is added empty, as glyph.addGlyphs adds it. A Han character is built of the components of Taiwan's list, in every master, each where such fonts have it, fitted and with 30 % of the scale on its strokes: the drawing made for that side (uni6728.left) if there is one, else the normal one; a component not drawn yet is added empty. Only an empty character, or one still To Review that holds components alone, is built; others are listed in `kept`. A glyph without known parts, or with another one the font lacks, stays as it is and is listed in `notComposed`; when none can be built, the command is refused and nothing changes. A locked `glyph` is refused, one in `glyphs` skipped → {glyphs: [{glyph, components: [names]}], notComposed: [{glyph, reason}], skipped: [{glyph, reason}], kept: [names], parts: [names added], warnings?: [string]}",
+            "{glyphs: [names] | glyph: name, layer?: id (default the first master's layer), allMasters?: bool = false} replaces every path and component on the layer with the components the glyph database names for the glyph, in its order (allMasters: on every master layer). Anchors and metrics keys stay, and so do the kerning groups; a glyph that had nothing drawn and no group joins those of its parts, but not on a side where an accent reaches past its letter. When the first master changes, every bitmap strike that has all the parts gives the glyph a bitmap referring to theirs, unless it has lit pixels of its own (listed in `warnings`, as is a scaled or turned component). A letter without parts takes the drawn letter of the same shape in another script (o for the Cyrillic and the Greek o). What the font lacks for an accented letter, such as the accent or the dotless i, is added empty, as glyph.addGlyphs adds it. A Han character is built of the components of Taiwan's list, in every master, each where such fonts have it, fitted and with 30 % of the scale on its strokes: the drawing made for that side (uni6728.left) if there is one, else the normal one; a component not drawn yet is added empty. Only an empty character, or one still To Review that holds components alone, is built; the others, and drawn components selected along with them, are listed in `kept`. A glyph without known parts, or with another one the font lacks, stays as it is and is listed in `notComposed`; when none can be built, the command is refused and nothing changes. A locked `glyph` is refused, one in `glyphs` skipped → {glyphs: [{glyph, components: [names]}], notComposed: [{glyph, reason}], skipped: [{glyph, reason}], kept: [names], parts: [names added], warnings?: [string]}",
             has_doc,
             create_composite
         )
@@ -428,7 +428,7 @@ fn run_create_composite(s: &mut Session, v: &Value, id: &'static str, all: Optio
     let mut added = add_missing_parts(&mut ready, &data, &names)?;
     auto_compose(&mut ready, &data, &added)?;
     crate::work::plan(names.len().saturating_add(characters.len()));
-    let han = compose_characters(&font, &mut ready, &data, &characters, &mut left_out)?;
+    let mut han = compose_characters(&font, &mut ready, &data, &characters, &mut left_out)?;
     added.extend(han.added);
     for name in &names {
         crate::work::check()?;
@@ -440,6 +440,13 @@ fn run_create_composite(s: &mut Session, v: &Value, id: &'static str, all: Optio
         }
         match composite_of(&font, &mut ready, &data, name) {
             Ok((parts, composite)) => built.push((name.clone(), parts, composite)),
+            // A drawn component of characters, selected along with them, stays as it is.
+            Err(_)
+                if g.layers.iter().any(|l| l.is_master_layer() && !l.shapes.is_empty())
+                    && glyphcraft_model::glyphdata::han_places::is_kept(&g.name, g.unicodes.first().copied()) =>
+            {
+                han.kept.push(name.clone());
+            }
             Err(reason) => left_out.push((name.clone(), reason)),
         }
     }

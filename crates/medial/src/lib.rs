@@ -79,6 +79,13 @@ const CROSSING_WORK: usize = 20_000_000;
 const SCALES: (f64, f64) = (0.05, 20.0);
 /// The part of the asked thickness that each further try gives up.
 const STEP: f64 = 0.05;
+/// How near two paths lie to count as touching, in font units.
+const TOUCH: f64 = 0.5;
+/// The widest gap between two paths, in parts of the em, that may close when strokes are kept: as drawn, and as plain
+/// scaling leaves it. A dot that stops just short of its bar is within both; a stencil bridge or an inline is wider as
+/// drawn.
+const JOINS_DRAWN: f64 = 0.015;
+const JOINS_SCALED: f64 = 0.01;
 
 /// Weights of the equations.
 const RIB: f64 = 6.0;
@@ -223,6 +230,10 @@ struct Drawing {
     joined: Vec<(usize, usize)>,
     /// +1 when the ink lies left of the outer contours.
     side: f64,
+    /// The pairs of contours of one direction that touch or overlap: one ink, and each a stroke of its own.
+    fused: BTreeSet<(usize, usize)>,
+    /// The pairs that stop just short of one another and may join: no white between them is held.
+    loose: BTreeSet<(usize, usize)>,
 }
 
 /// The pieces of a closed contour whose first node is number `base`.
@@ -269,7 +280,15 @@ fn drawing(contours: &[Contour]) -> Result<Drawing, Error> {
     if count > MAX_MEDIAL_NODES {
         return Err(Error::TooManyNodes(count));
     }
-    let mut d = Drawing { points: Vec::with_capacity(count), contours: Vec::new(), on: Vec::new(), joined: Vec::new(), side: 1.0 };
+    let mut d = Drawing {
+        points: Vec::with_capacity(count),
+        contours: Vec::new(),
+        on: Vec::new(),
+        joined: Vec::new(),
+        side: 1.0,
+        fused: BTreeSet::new(),
+        loose: BTreeSet::new(),
+    };
     let mut widest = 0.0f64;
     for contour in contours {
         let base = d.points.len();
@@ -300,7 +319,73 @@ fn drawing(contours: &[Contour]) -> Result<Drawing, Error> {
         }
         d.contours.push(list);
     }
+    d.fused = fused(&d, TOUCH);
     Ok(d)
+}
+
+/// The lines of a contour, with each curve cut in [`FLAT`].
+fn flattened(d: &Drawing, list: &[Piece]) -> Vec<(Point, Point)> {
+    let mut lines = Vec::new();
+    for piece in list {
+        let steps = if piece.c.len() == 2 { 1 } else { FLAT };
+        let mut last = value(&d.points, &piece.point(0.0));
+        for i in 1..=steps {
+            let next = value(&d.points, &piece.point(i as f64 / steps as f64));
+            lines.push((last, next));
+            last = next;
+        }
+    }
+    lines
+}
+
+fn area(lines: &[(Point, Point)]) -> f64 {
+    lines.iter().map(|(a, b)| a.x * b.y - b.x * a.y).sum::<f64>() / 2.0
+}
+
+fn bounds_of(lines: &[(Point, Point)]) -> [f64; 4] {
+    let start = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+    lines.iter().fold(start, |r, (a, _)| [r[0].min(a.x), r[1].min(a.y), r[2].max(a.x), r[3].max(a.y)])
+}
+
+/// Whether two lines cross or come within `within` of one another.
+fn touching((a, b): (Point, Point), (c, d): (Point, Point), within: f64) -> bool {
+    let side = |a: Point, b: Point, c: Point| (b - a).cross(c - a);
+    let near = |p: Point, a: Point, b: Point| {
+        let e = b - a;
+        let t = ((p - a).dot(e) / e.hypot2().max(1e-12)).clamp(0.0, 1.0);
+        p.distance(a + e * t) <= within
+    };
+    (side(a, b, c) * side(a, b, d) < 0.0 && side(c, d, a) * side(c, d, b) < 0.0) || near(c, a, b) || near(d, a, b) || near(a, c, d) || near(b, c, d)
+}
+
+/// The pairs of contours of one direction that come within `within` of one another or overlap. Pairs beyond [`CROSSING_WORK`] compared lines are left out.
+fn fused(d: &Drawing, within: f64) -> BTreeSet<(usize, usize)> {
+    let all: Vec<Vec<(Point, Point)>> = d.contours.iter().map(|list| flattened(d, list)).collect();
+    let boxes: Vec<[f64; 4]> = all.iter().map(|l| bounds_of(l)).collect();
+    let areas: Vec<f64> = all.iter().map(|l| area(l)).collect();
+    let mut out = BTreeSet::new();
+    let mut work = 0usize;
+    for (i, (a, (at_a, area_a))) in all.iter().zip(boxes.iter().zip(&areas)).enumerate() {
+        for (j, (b, (at_b, area_b))) in all.iter().zip(boxes.iter().zip(&areas)).enumerate().skip(i + 1) {
+            let apart = at_a[0] > at_b[2] + within || at_b[0] > at_a[2] + within || at_a[1] > at_b[3] + within || at_b[1] > at_a[3] + within;
+            work = work.saturating_add(if apart { 1 } else { a.len().saturating_mul(b.len()) });
+            if work > CROSSING_WORK {
+                return out;
+            }
+            if apart || area_a * area_b <= 0.0 {
+                continue;
+            }
+            // One wholly inside the other lies over it too.
+            let inside = |from: &[(Point, Point)], of: &[(Point, Point)]| {
+                let lines: Vec<Fine> = of.iter().map(|&(a, b)| Fine { piece: 0, t0: 0.0, t1: 0.0, a, b }).collect();
+                from.first().is_some_and(|(p, _)| inked(&lines, *p))
+            };
+            if a.iter().any(|&p| b.iter().any(|&q| touching(p, q, within))) || inside(a, b) || inside(b, a) {
+                out.insert((i, j));
+            }
+        }
+    }
+    out
 }
 
 // ── Ribs ────────────────────────────────────────────────────────────────────────────────────────
@@ -380,6 +465,16 @@ fn facing(d: &Drawing, flat: &[&Piece], s: Vec2, reach: &Reach, whites: bool) ->
         }
     }
     let scaled = |v: Vec2| Vec2::new(v.x * s.x, v.y * s.y);
+    // The contour of each piece.
+    let contour: Vec<usize> = d.contours.iter().enumerate().flat_map(|(i, list)| list.iter().map(move |_| i)).collect();
+    let other_stroke = |k: usize, f: &Fine| {
+        let (a, b) = (contour.get(k).copied().unwrap_or(0), contour.get(f.piece).copied().unwrap_or(0));
+        d.fused.contains(&(a.min(b), a.max(b)))
+    };
+    let no_white = |k: usize, f: &Fine| {
+        let (a, b) = (contour.get(k).copied().unwrap_or(0), contour.get(f.piece).copied().unwrap_or(0));
+        d.loose.contains(&(a.min(b), a.max(b)))
+    };
     // How far the line faces against `n`: -1 squarely.
     let opposed = |f: &Fine, n: Vec2| {
         let e = f.b - f.a;
@@ -407,9 +502,13 @@ fn facing(d: &Drawing, flat: &[&Piece], s: Vec2, reach: &Reach, whites: bool) ->
                 found.min_by(|a, b| a.0.total_cmp(&b.0))
             };
             let other = |f: &Fine, on: f64| flat.get(f.piece).map(|q| q.point(f.t0 + on * (f.t1 - f.t0)));
+            // A point under another path has no white before it.
+            let buried = !d.fused.is_empty() && inked(&fine, p - n);
             if whites
+                && !buried
                 && let Some((_, on, f)) = nearest(-n, reach.least * 0.3, reach.most * 1.6)
                 && opposed(f, n) <= -0.6
+                && !no_white(k, f)
                 && let Some(to) = other(f, on)
             {
                 let dir = Vec2::new(-n.x / s.x, -n.y / s.y).normalize();
@@ -418,7 +517,7 @@ fn facing(d: &Drawing, flat: &[&Piece], s: Vec2, reach: &Reach, whites: bool) ->
             }
             let found = fine
                 .iter()
-                .filter(|f| opposed(f, n) <= -0.88)
+                .filter(|f| opposed(f, n) <= -0.88 && !other_stroke(k, f))
                 .filter_map(|f| hit(p, n, f.a, f.b).filter(|(l, _)| *l > reach.least && *l <= reach.most).map(|(l, on)| (l, on, f)))
                 .min_by(|a, b| a.0.total_cmp(&b.0));
             if let Some((length, on, f)) = found
@@ -429,7 +528,7 @@ fn facing(d: &Drawing, flat: &[&Piece], s: Vec2, reach: &Reach, whites: bool) ->
                 let white = |from: &Sum, way: Vec2| {
                     let start = value(&d.points, from);
                     let (far, on, f) = nearest_from(start, way, reach.least * 0.3)?;
-                    if opposed(f, -way) > -0.6 || [1.0, far / 2.0, far - 1.0].into_iter().any(|at| inked(&fine, start + way * at)) {
+                    if opposed(f, -way) > -0.6 || no_white(k, f) || [1.0, far / 2.0, far - 1.0].into_iter().any(|at| inked(&fine, start + way * at)) {
                         return None;
                     }
                     let to = other(f, on)?;
@@ -855,7 +954,7 @@ fn check_scaling(s: &Scaling) -> Result<(), Error> {
     Ok(())
 }
 
-/// The pairs of contours (or one with itself) whose outlines run across each other; `None` when there is too much to
+/// The pairs of closed contours (or one with itself) whose outlines run across each other; `None` when there is too much to
 /// compare.
 fn crossings(contours: &[Contour]) -> Result<Option<BTreeSet<(usize, usize)>>, Error> {
     struct Line {
@@ -899,10 +998,27 @@ fn crossings(contours: &[Contour]) -> Result<Option<BTreeSet<(usize, usize)>>, E
     Ok(Some(out))
 }
 
+/// The pairs of paths that are one ink, or all but: see [`JOINS_DRAWN`].
+fn joins(drawn: &Drawing, scaled: &Drawing, em: f64) -> BTreeSet<(usize, usize)> {
+    let mut out = fused(drawn, JOINS_DRAWN * em);
+    let near = fused(scaled, JOINS_SCALED * em);
+    out.retain(|pair| near.contains(pair));
+    out
+}
+
 /// The first of the tries `make(part)`, from all of the asked thickness down, that does not cross itself where the
 /// plainly scaled drawing does not; else the plain one.
-fn untangled(plain: Vec<Contour>, plain_share: Vec2, asked: Vec2, mut make: impl FnMut(Vec2) -> Result<Vec<Contour>, Error>) -> Result<Kept, Error> {
+fn untangled(
+    plain: Vec<Contour>,
+    drawn: &Drawing,
+    em: f64,
+    plain_share: Vec2,
+    asked: Vec2,
+    mut make: impl FnMut(Vec2) -> Result<Vec<Contour>, Error>,
+) -> Result<Kept, Error> {
     let had = crossings(&plain)?;
+    // Paths that are one ink, or all but, may run across each other.
+    let joins = joins(drawn, &drawing(&plain)?, em);
     let mut part = 1.0;
     let mut last = None;
     while part > 0.0 {
@@ -915,7 +1031,7 @@ fn untangled(plain: Vec<Contour>, plain_share: Vec2, asked: Vec2, mut make: impl
         last = Some(now);
         let after = make(now)?;
         let new = match (&had, crossings(&after)?) {
-            (Some(had), Some(has)) => !has.is_subset(had),
+            (Some(had), Some(has)) => has.iter().any(|pair| !had.contains(pair) && !joins.contains(pair)),
             // Too much to compare: the drawing is taken as it comes out.
             _ => false,
         };
@@ -930,10 +1046,13 @@ fn untangled(plain: Vec<Contour>, plain_share: Vec2, asked: Vec2, mut make: impl
 /// `contours` scaled about (0, 0) with their strokes kept, along the medial axis.
 pub fn keep(contours: &[Contour], scaling: &Scaling) -> Result<Kept, Error> {
     check_scaling(scaling)?;
-    let d = drawing(contours)?;
+    let mut d = drawing(contours)?;
     let s = Vec2::new(scaling.x, scaling.y);
     let plain_points: Vec<Point> = d.points.iter().map(|p| Point::new(p.x * s.x, p.y * s.y)).collect();
     let plain = placed(contours, &plain_points);
+    let mut loose = joins(&d, &drawing(&plain)?, scaling.em);
+    loose.retain(|pair| !d.fused.contains(pair));
+    d.loose = loose;
     let flat: Vec<&Piece> = d.contours.iter().flatten().collect();
     let (short, reach) = measure(&d, &flat, scaling.em);
     let found = facing(&d, &flat, s, &reach, true);
@@ -943,7 +1062,7 @@ pub fn keep(contours: &[Contour], scaling: &Scaling) -> Result<Kept, Error> {
     }
     let feet = serifs(&d, &scaling.heights, scaling.em, &mut Vec::new());
     let shares = scaling.shares;
-    untangled(plain, s, Vec2::new(shares.upright, shares.level), |now| {
+    untangled(plain, &d, scaling.em, s, Vec2::new(shares.upright, shares.level), |now| {
         let shares = Shares { upright: now.x, level: now.y, ..shares };
         Ok(placed(contours, &settle(&d, &flat, &found, &feet, s, short, shares)?))
     })
@@ -1055,7 +1174,7 @@ pub fn blend(contours: &[Contour], second: &Second, scaling: &Scaling) -> Result
     let start = |x: f64| s.x * x;
     let plain_points: Vec<Point> = d.points.iter().map(|p| Point::new(p.x * s.x, p.y * s.y)).collect();
     let asked = Vec2::new(scaling.shares.upright, scaling.shares.level);
-    untangled(placed(contours, &plain_points), s, asked, |now| {
+    untangled(placed(contours, &plain_points), &d, scaling.em, s, asked, |now| {
         let (Some((tx, sx)), Some((ty, sy))) = (fit(widths, upright, s.x, now.x), fit(heights, level, s.y, now.y)) else {
             return Err(no("the strokes of the two masters are too much alike for this size"));
         };
@@ -1219,6 +1338,28 @@ mod tests {
                 assert!((was - now).abs() <= 2.0, "{was} {now} at {share}");
             }
         }
+    }
+
+    #[test]
+    fn a_t_of_two_rectangles_keeps_its_bar() {
+        let t = drawn("M200 0 L290 0 L290 650 L200 650 Z M100 440 L450 440 L450 500 L100 500 Z");
+        let kept = keep(&t, &scaling(0.8, 0.6)).unwrap();
+        assert_eq!(kept.share, 1.0);
+        let bar = &kept.points[1];
+        assert!((bar[2].y - bar[1].y - 60.0).abs() <= 2.0, "{bar:?}");
+        assert!((0.5 * (bar[1].y + bar[2].y) - 0.6 * 470.0).abs() <= 2.0, "{bar:?}");
+    }
+
+    #[test]
+    fn a_tree_of_four_paths_keeps_its_stem() {
+        // The stem, the bar across it and the two legs that start on it.
+        let tree = drawn(
+            "M430 0 L510 0 L510 840 L430 840 Z M80 560 L900 560 L900 630 L80 630 Z M440 600 L470 560 C390 390 230 230 90 140 L60 190 C190 280 350 450 440 600 Z M500 600 L470 560 C560 390 720 230 870 140 L900 190 C760 280 600 450 500 600 Z",
+        );
+        let kept = keep(&tree, &scaling(0.68, 1.0)).unwrap();
+        assert_eq!(kept.share, 1.0);
+        let stem = &kept.points[0];
+        assert!((stem[1].x - stem[0].x - 80.0).abs() <= 2.0, "{stem:?}");
     }
 
     #[test]
