@@ -117,7 +117,7 @@
 "5.2.1" = { engine = "complete", window = "complete", old_window = "complete" }
 "5.2.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "5.2.3" = { engine = "complete", window = "complete", old_window = "partial" }
-"5.2.4" = { engine = "complete", window = "mostly", old_window = "complete", missing = "Both flip buttons now keep Automatic Alignment, but a top accent mirrored top to bottom stays above the A instead of attaching below (and its anchor menu disappears)" }
+"5.2.4" = { engine = "complete", window = "complete", old_window = "complete" }
 "5.2.5" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Slider, side handle and anchor handle (marked only on hover) work, but with an extra node in the wide drawing the slider still moves, the shape stays and no message shows; Layers + offers 'Axis Layer' only for glyph names starting with _" }
 "5.2.6" = { engine = "complete", window = "complete", old_window = "partial" }
 "5.2.7" = { engine = "complete", window = "complete", old_window = "mostly" }
