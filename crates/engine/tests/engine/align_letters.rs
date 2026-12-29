@@ -179,6 +179,23 @@ fn a_width_typed_over_the_key_of_a_figure_stays() {
     assert_eq!(placed(&s, "six.wide"), (600.0, vec![(9.0, 0.0)]), "it is placed by hand");
 }
 
+/// An offset typed over the key that keeps a figure from being aligned takes the key's place: the width is that of the figure
+/// and the offset.
+#[test]
+fn an_offset_typed_over_the_key_of_a_figure_aligns_it() {
+    let mut s = session();
+    add(&mut s, "six.wide", &[("six", 9.0, 0.0, Alignment::Default)]);
+    s.edit("key", |f| {
+        f.glyph_mut("six.wide")?.info.metrics_keys.right = Some("=n".into());
+        Ok(())
+    })
+    .unwrap();
+    let six = s.doc().unwrap().font.glyph("six").unwrap().layers[0].width;
+    run(&mut s, "spacing.setRightSidebearing", json!({"glyphs": ["six.wide"], "value": "=+10"}));
+    assert_eq!(placed(&s, "six.wide"), (six + 10.0, vec![(0.0, 0.0)]));
+    assert_eq!(s.doc().unwrap().font.glyph("six.wide").unwrap().info.metrics_keys.right.as_deref(), Some("=+10"));
+}
+
 /// An offset beside a component that keeps its place is refused, and changes nothing.
 #[test]
 fn an_offset_has_nothing_to_add_to_beside_punctuation() {
