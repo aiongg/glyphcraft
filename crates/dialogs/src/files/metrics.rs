@@ -7,6 +7,7 @@ use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::state::Question;
 use glyphcraft_kit::{Cx, FilePick, Part, Room, RowDef, RowState, Ui, Value, gap, json, plain};
 use glyphcraft_widgets::blocks::{Count, Entry, Fill, PickList, Rows, Tabs, grouped};
+use glyphcraft_widgets::files_in::FONTS;
 use glyphcraft_widgets::{Beside, form};
 
 const COMMAND: &str = "file.importMetrics";
@@ -24,7 +25,8 @@ const NAMED: usize = 4;
 pub const ROW: RowDef = RowDef::new("file.import.metrics", choose).when(|cx| if cx.font().is_some() { RowState::ON } else { RowState::OFF });
 
 fn choose(cx: &Cx<'_>) {
-    let kinds = vec![("Spacing and kerning".to_owned(), vec!["txt", "afm"])];
+    // The first is what Export writes.
+    let kinds = vec![("Spacing and kerning".to_owned(), ["tsv", "txt", "afm"].into_iter().chain(FONTS).collect())];
     cx.pick_files(FilePick { title: "Import Metrics".to_owned(), kinds, ..FilePick::default() }, |cx, files| {
         let Some(file) = files.into_iter().next() else { return };
         let names: Vec<String> = match cx.tab() {
@@ -43,10 +45,25 @@ pub struct Metrics {
     from: usize,
     only: bool,
     counts: Beside<Counts>,
+    /// The list shows what the file has.
+    sorted: bool,
+    /// There is something to import, as far as is known.
+    can: bool,
+}
+
+/// What an import can take from the file.
+#[derive(Clone, Copy)]
+struct Holds {
+    spacing: bool,
+    kerning: bool,
+    groups: bool,
+    /// It is a font, not a file of spacing and kerning.
+    font: bool,
 }
 
 /// What the import would do, tried on a copy of the font.
 struct Counts {
+    holds: Holds,
     spacing: u64,
     /// The pairs of the master, and its groups, before and after.
     pairs: (u64, u64),
@@ -57,10 +74,29 @@ fn question<'a>(cx: &Cx<'a>) -> Option<&'a Question> {
     cx.stand.question.as_ref().filter(|question| question.command == COMMAND)
 }
 
+/// Whether the name of the file ends in `end`.
+fn ends(question: &Question, end: &str) -> bool {
+    let file = question.params.get("file").and_then(Value::as_str).unwrap_or_default();
+    std::path::Path::new(file).extension().is_some_and(|own| own.eq_ignore_ascii_case(end))
+}
+
 /// Whether the file can hold kerning groups.
 fn has_groups(question: &Question) -> bool {
-    let file = question.params.get("file").and_then(Value::as_str).unwrap_or_default();
-    !std::path::Path::new(file).extension().is_some_and(|end| end.eq_ignore_ascii_case("afm"))
+    !ends(question, "afm")
+}
+
+/// Why the file can't be read, for the person who chose it.
+fn unread(why: &str) -> String {
+    if why.starts_with("Cannot open ") {
+        return "This file can’t be opened".to_owned();
+    }
+    let line = why.split_once("): line ").map(|(_, rest)| rest.chars().take_while(char::is_ascii_digit).collect::<String>());
+    match line.as_deref() {
+        // A file that is about something else is refused at its beginning.
+        None if !why.contains("not a font source") => why.to_owned(),
+        None | Some("1") => "No spacing or kerning in this file".to_owned(),
+        Some(line) => format!("Line {line} can’t be read"),
+    }
 }
 
 fn pairs(font: &Font, master: &str) -> u64 {
@@ -88,11 +124,26 @@ fn tried(session: &mut Session, params: &Value) -> Result<Counts, String> {
         Ok((pairs(font, id.unwrap_or_default()), groups(font)))
     };
     let (pairs_before, groups_before) = master(session)?;
-    let reply = session.execute(COMMAND, params).map_err(|e| plain(&e))?;
+    // Without a word about the spacing and the kerning every file is taken: the answer says what it has.
+    let (mut first, mut second) = (params.clone(), params.clone());
+    if let Some(first) = first.as_object_mut() {
+        first.retain(|key, _| key != "importMetrics" && key != "importKerning");
+    }
+    let reply = session.execute(COMMAND, &first).map_err(|e| unread(&plain(&e)))?;
+    let has = |key: &str| reply.get("holds").and_then(|holds| holds.get(key)).and_then(Value::as_bool) == Some(true);
+    let font = reply.get("source").and_then(Value::as_str) == Some("font");
+    let holds = Holds { spacing: has("metrics"), kerning: has("kerning"), groups: has("groups"), font };
     let (pairs_after, groups_after) = master(session)?;
-    let spacing = reply.get("metrics").and_then(|metrics| metrics.get("glyphs"));
-    let spacing = spacing.and_then(|glyphs| glyphs.as_u64().or_else(|| Some(glyphs.as_array()?.len() as u64))).unwrap_or(0);
-    Ok(Counts { spacing, pairs: (pairs_before, pairs_after), groups: (groups_before, groups_after) })
+    let mut spacing = 0;
+    if holds.spacing {
+        if let Some(second) = second.as_object_mut() {
+            second.extend(["importKerning", "importKerningGroups"].map(|key| (key.to_owned(), json!(false))));
+        }
+        let reply = session.execute(COMMAND, &second).map_err(|e| plain(&e))?;
+        let glyphs = reply.get("metrics").and_then(|metrics| metrics.get("glyphs"));
+        spacing = glyphs.and_then(|glyphs| glyphs.as_u64().or_else(|| Some(glyphs.as_array()?.len() as u64))).unwrap_or(0);
+    }
+    Ok(Counts { holds, spacing, pairs: (pairs_before, pairs_after), groups: (groups_before, groups_after) })
 }
 
 impl Metrics {
@@ -131,11 +182,36 @@ impl Part for Metrics {
             let ticked = names.map(|(id, _)| (*id).to_owned());
             PickList::new(entries.collect()).rows(Rows::Tall).row_ticks().marked_by_keys().leaving(0.0).ticking(ticked)
         });
-        if let Some(Ok(counts)) = worked.as_deref() {
-            let change = |(was, then): (u64, u64)| format!("{} → {}", grouped(was), grouped(then));
-            list.set_count("spacing", Count::Words(format!("{} glyphs", grouped(counts.spacing))));
-            list.set_count("kerning", Count::Words(format!("{} pairs", change(counts.pairs))));
-            list.set_count("groups", Count::Words(change(counts.groups)));
+        match worked.as_deref() {
+            Some(Ok(counts)) => {
+                let change = |(was, then): (u64, u64)| format!("{} → {}", grouped(was), grouped(then));
+                let holds = counts.holds;
+                let spacing = Count::Words(format!("{} glyphs", grouped(counts.spacing)));
+                let no_spacing = if holds.font { "Fonts give kerning and groups only" } else { "No spacing in this file" };
+                let kerning = Count::Words(format!("{} pairs", change(counts.pairs)));
+                let glyphs = holds.font && (ends(question, "glyphs") || ends(question, "glyphspackage"));
+                let no_kerning = if glyphs { "A .glyphs file gives groups only" } else { "No kerning in this file" };
+                let rows = [
+                    ("spacing", holds.spacing, spacing, no_spacing),
+                    ("kerning", holds.kerning, kerning, no_kerning),
+                    ("groups", holds.groups, Count::Words(change(counts.groups)), "No groups in this file"),
+                ];
+                for (id, has, count, why) in rows {
+                    if has {
+                        list.set_count(id, count);
+                    } else if !self.sorted {
+                        list.set_lacking(id, why);
+                    }
+                }
+            }
+            Some(Err(problem)) if !self.sorted => ["spacing", "kerning", "groups"].iter().for_each(|id| list.set_lacking(id, problem)),
+            _ => {}
+        }
+        let can = worked.as_deref().map_or(self.sorted && self.can, Result::is_ok);
+        if (can, worked.is_some() || self.sorted) != (self.can, self.sorted) {
+            (self.can, self.sorted) = (can, worked.is_some() || self.sorted);
+            // The buttons were asked for before.
+            ui.ctx().request_repaint();
         }
         list.show(ui, Fill::default());
         let spacing = self.ticked("spacing");
@@ -166,7 +242,7 @@ impl Part for Metrics {
     }
 
     fn ready(&self, button: &str, _: &Cx<'_>) -> bool {
-        button != "Import" || self.list.as_ref().is_some_and(|list| !list.ticked().is_empty())
+        button != "Import" || self.can && self.list.as_ref().is_some_and(|list| !list.ticked().is_empty())
     }
 
     fn press(&mut self, button: &str, cx: &Cx<'_>) -> bool {

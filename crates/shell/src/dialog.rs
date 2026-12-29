@@ -135,6 +135,7 @@ fn framed(ui: &mut Ui, dialog: &Dialog, options: &mut dyn FnMut(&mut Ui), body: 
     }
     let first = kept.is_none();
     let mut state = kept.take().unwrap_or_default();
+    let high = state.high;
     state.frame = now;
     if first && dialog.key == FILTER {
         state.looks = LOOKS;
@@ -280,6 +281,11 @@ fn framed(ui: &mut Ui, dialog: &Dialog, options: &mut dyn FnMut(&mut Ui), body: 
     let action = || dialog.buttons.iter().position(|button| button.role == Role::Action && button.ready).filter(|_| key == Some(Key::Enter));
     let picked = lost.or_else(|| shown.picked.and_then(|at| places.get(at)).copied()).or_else(action);
     let closed = shown.closed.or_else(|| (key == Some(Key::Escape)).then_some(CloseReason::Escape));
+    // craft measures a content again only when it sees a change, and an answer that came late is none to it: a message would
+    // stand across the buttons. The frame is laid out once more, and measured with it.
+    if high > 0.0 && (state.high - high).abs() > 1.0 && matches!(dialog.room, Room::Wide(_)) {
+        ctx.request_discard("what a dialog shows has another height");
+    }
     ctx.data_mut(|data| data.insert_temp(id, state));
     // What was measured first is only known now.
     if first {

@@ -772,7 +772,7 @@ ref = "Glyphs"
 serves = ["14.1.8"]
 buttons = "*Cancel*, **Import**"
 rows = [
-  { label = "What", serves = ["14.1.8"], note = "*Spacing*, *Kerning*, *Groups*" },
+  { label = "What", serves = ["14.1.8"], note = "*Spacing*, *Kerning*, *Groups*; gray where the file has none" },
   { label = "Spacing from", serves = ["14.1.8"], note = "*Left and Width*, *Right and Width*, *Both Sides*, *Width, Centered*" },
   { label = "Glyphs", serves = ["14.1.8"], note = "*All* or *Selection*" },
 ]
