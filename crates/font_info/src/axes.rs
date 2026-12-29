@@ -84,7 +84,7 @@ fn left_out(font: &Font) -> Vec<(&'static str, usize)> {
     let Some(axis) = font.axes.first() else { return Vec::new() };
     let layers = font.glyphs.iter().flat_map(|glyph| glyph.layers.iter());
     let between = layers.filter(|layer| layer.info.attrs.coordinates.on(axis.id).is_some_and(Option::is_some)).count();
-    let counts = [("Masters at one place", font.masters.len()), ("Intermediate layers", between), ("Styles", font.instances.len())];
+    let counts = [("Masters", font.masters.len()), ("Intermediate layers", between), ("Styles", font.instances.len())];
     counts.into_iter().filter(|(_, count)| *count > 0).collect()
 }
 
