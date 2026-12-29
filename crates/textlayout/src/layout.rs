@@ -675,6 +675,8 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
         is_break,
         is_space,
     };
+    // In a column, a character the font lacks that stands upright takes the height of a letter.
+    let lacking = |at: usize| if columns && stands.get(at) != Some(&Orientation::Sideways) { asc - desc } else { missing };
     let mut items: Vec<Metrics> = text
         .items()
         .iter()
@@ -686,15 +688,15 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
                     m.is_space |= typed.is_some_and(char::is_whitespace);
                     m
                 }
-                None => blank(false, missing, false),
+                None => blank(false, lacking(at), false),
             },
             Item::Placeholder => match &current {
                 Some((name, g)) => metrics_of(name.clone(), g, at),
-                None => blank(false, missing, false),
+                None => blank(false, lacking(at), false),
             },
             // The carriage return of a `\r\n` in Text Preview.
             Item::Missing('\r') => blank(false, 0.0, true),
-            Item::Missing(c) => blank(false, missing, c.is_whitespace()),
+            Item::Missing(c) => blank(false, lacking(at), c.is_whitespace()),
             Item::LineBreak => blank(true, 0.0, false),
         })
         .collect();

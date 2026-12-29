@@ -83,7 +83,10 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
                 continue;
             }
             let Some(glyph) = doc.font.glyph(&letter.glyph) else {
-                missing(ui, page, room, (&letter.glyph, at.y, scale * f32::from(doc.font.units_per_em)));
+                let em = scale * f32::from(doc.font.units_per_em);
+                // In a column the letter stands in the middle of its height.
+                let baseline = if page.plan.flow.columns() { room.center().y + 0.38 * em } else { at.y };
+                missing(ui, page, room, (&letter.glyph, baseline, em));
                 continue;
             };
             if letter.lies() {

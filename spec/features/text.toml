@@ -144,19 +144,20 @@ details = [
 id = "11.8"
 name = "Vertical text"
 what = "For Chinese and Japanese, with kerning of its own."
-how = "Direction at the foot › *Top to Bottom*"
+how = "Direction at the foot, or *View* › *Direction* › *Top to Bottom*"
 when = "v1"
 ref = "Glyphs"
 details = [
   "*Top to Bottom* at the foot, for the whole tab. Columns run from right to left; for Mongolian, from left to right.",
   "Vertical forms, such as `.vert` punctuation, appear by themselves.",
-  "The control bar shows top, bottom, height and origin, with a top and a bottom group.",
+  "The control bar shows top, height and bottom, with a top and a bottom group. Glyph Info shows the vertical origin.",
   "Kern with the cursor between two letters. Vertical kerning has its own groups, pairs and values, also a list of its own in *Kerning*.",
   "The values go into the exported font.",
 ]
 open = [
   ["Do Latin letters stand upright or lie on their side in a column?", "on their side, as in most apps; upright forms through the font’s features."],
   ["Which keys space and kern in a column?", "the same as in a line, with ↑ and ↓ in the place of ← and →."],
+  ["How does a run that lies on its side space and kern?", "as in a line; no pair kerns between an upright and a sideways letter."],
 ]
 # Left out: Making vertical kerning from horizontal kerning.
 

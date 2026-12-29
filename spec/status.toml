@@ -227,7 +227,7 @@
 "11.5" = { engine = "complete", window = "complete", old_window = "partial" }
 "11.6" = { engine = "complete", window = "complete", old_window = "partial" }
 "11.7" = { engine = "complete", window = "complete", old_window = "mostly" }
-"11.8" = { engine = "partial", window = "none", old_window = "none", missing = "Larger: The direction menu at the foot has only Automatic, Left to Right and Right to Left; no Top to Bottom, so no vertical text at all" }
+"11.8" = { engine = "partial", window = "partial", old_window = "none", missing = "Larger: Vertical kerning has no groups or list in the window (Kerning Groups, Kerning); the exported font is not checked for it" }
 "11.9" = { engine = "n/a", window = "complete", old_window = "none" }
 "12.1.1" = { engine = "n/a", window = "complete", old_window = "mostly" }
 "12.1.2" = { engine = "n/a", window = "complete", old_window = "mostly" }
@@ -308,7 +308,7 @@
 "19.1.2" = { window = "complete" }
 "19.1.4" = { window = "complete" }
 "19.1.5" = { window = "complete" }
-"19.1.6" = { window = "mostly", missing = "Larger: The Direction menu has Automatic, Left to Right and Right to Left, no Top to Bottom (vertical text)" }
+"19.1.6" = { window = "complete" }
 "19.1.7" = { window = "complete" }
 "19.1.8" = { window = "complete" }
 "19.1.9" = { window = "mostly", missing = "Larger: Results show picture, name and code only: nothing says what a glyph is or when the font uses it, neither from the features nor the name" }
