@@ -18,6 +18,7 @@
 //! | [`scrub`] | the drag on the icon of a number field |
 //! | [`skeleton`] | what a part shows until it is built |
 //! | [`spell`] | a letter of a line as text |
+//! | [`updates`] | the look for a new version, for a page that shows the answer |
 #![forbid(unsafe_code)]
 
 pub mod accent;
@@ -41,6 +42,7 @@ pub mod skeleton;
 pub mod spell;
 pub mod theme;
 pub mod times;
+pub mod updates;
 pub mod whose;
 
 pub use cx::{Ask, Cx, FilePick, TWO_MASTERS, plain, sentence};
