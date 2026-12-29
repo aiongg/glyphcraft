@@ -22,8 +22,8 @@ use crate::dock::{self, PanelId};
 use crate::faults::Held;
 use crate::tabs::Tabs;
 use crate::undo::Steps;
-use crate::workspaces::{self, Workspaces};
-use crate::{asking, bar, closing, menus, rows, saving, services, start, surfaces, title, tools};
+use crate::workspaces::{self, BarPlace, Workspaces};
+use crate::{asking, bar, closing, menus, saving, services, start, surfaces, title, tools};
 
 /// The place and zoom of each tab, as one window has them.
 pub type Cameras = Vec<(TabId, Option<Camera>)>;
@@ -66,8 +66,8 @@ pub struct Window {
     pub specs: Tracked<dock::Specs>,
     /// The workspace it shows (`workspaces`).
     pub workspace_id: String,
-    /// The panels and the control bar below the page as the workspace remembers them.
-    pub noted: Option<(Arc<Workspace<PanelId>>, bool)>,
+    /// The panels and the place of the control bar as the workspace remembers them.
+    pub noted: Option<(Arc<Workspace<PanelId>>, BarPlace)>,
     /// All panels are hidden (Hide Panels).
     pub bare: bool,
     pub parts: Parts,
@@ -325,14 +325,15 @@ pub fn show(ui: &mut Ui, app: &mut App) {
     timed("menus", || menus::refresh(app));
     let font = app.window.font.is_some();
     let shown = font && !app.window.bare;
-    let below = app.window.stand.on.contains(rows::BAR_BELOW);
+    let place = app.window.bar_place();
+    let (above, below) = (shown && place == BarPlace::Above, shown && place == BarPlace::Below);
     timed("the shell with all in it", || {
         AppShell::new(WindowKey::new(format!("font-{}", app.window.id)))
             .title_bar(every_pass, |ui, cx, app| timed("title", || title::show(ui, cx, app)))
-            .top(Slot::new("glyphcraft.bar").size(SlotSize::OptionsBar).visible(shown && !below), every_pass, |ui, cx, app| {
+            .top(Slot::new("glyphcraft.bar").size(SlotSize::OptionsBar).visible(above), every_pass, |ui, cx, app| {
                 timed("control bar", || bar::show(ui, cx, app))
             })
-            .bottom(Slot::new("glyphcraft.bar.below").size(SlotSize::OptionsBar).visible(shown && below), every_pass, |ui, cx, app| {
+            .bottom(Slot::new("glyphcraft.bar.below").size(SlotSize::OptionsBar).visible(below), every_pass, |ui, cx, app| {
                 timed("control bar", || bar::show(ui, cx, app))
             })
             .start(Slot::new("glyphcraft.tools").size(SlotSize::RailWidth).visible(shown), every_pass, |ui, cx, app| {

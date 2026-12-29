@@ -9,6 +9,7 @@ use glyphcraft_state::{Drawing, Tab};
 
 use crate::app::App;
 use crate::closing::Then;
+use crate::workspaces::BarPlace;
 use crate::{dock, tools};
 
 /// A row the shell carries out.
@@ -18,10 +19,12 @@ pub struct ShellRow {
     pub run: fn(&mut App),
 }
 
-/// The control bar stands below the page.
 pub const GLYPH_INFO: &str = "window.glyph-info";
 pub const HIDE_PANELS: &str = "window.hide-panels";
-pub const BAR_BELOW: &str = "window.control-bar.below-the-page";
+/// The control bar stands in a row below the canvas.
+pub const BAR_BELOW: &str = "window.control-bar.below-the-canvas";
+/// The control bar floats over the foot of the canvas.
+pub const BAR_BOTTOM: &str = "window.control-bar.bottom-of-canvas";
 /// The row that quits.
 pub const QUIT: &str = "glyphcraft.quit-glyphcraft";
 pub const UNDO: &str = "edit.undo";
@@ -136,14 +139,6 @@ fn change_tab(app: &mut App, change: impl FnOnce(&mut Tab)) {
     }
 }
 
-fn bar(app: &mut App, below: bool) {
-    if below {
-        app.window.stand.on.insert(BAR_BELOW)
-    } else {
-        app.window.stand.on.remove(BAR_BELOW)
-    };
-}
-
 /// Whether a row can be used on the start screen.
 pub fn without_font(id: &str) -> bool {
     const FILE: &[&str] =
@@ -239,11 +234,6 @@ static ROWS: &[ShellRow] = &[
         run: |app| app.choose_workspace(dock::ESSENTIALS),
     },
     ShellRow {
-        row: "window.workspace.numbers-at-letter",
-        state: |app| ticked(app.window.workspace_id == dock::NUMBERS),
-        run: |app| app.choose_workspace(dock::NUMBERS),
-    },
-    ShellRow {
         row: "window.workspace.spacing-and-kerning",
         state: |app| ticked(app.window.workspace_id == dock::SPACING),
         run: |app| app.choose_workspace(dock::SPACING),
@@ -252,8 +242,17 @@ static ROWS: &[ShellRow] = &[
     ShellRow { row: "window.workspace.new-workspace", state: App::new_workspace_state, run: App::ask_new_workspace },
     // Gray until there is one of one's own; then a submenu.
     ShellRow { row: DELETE_WORKSPACE, state: |_| when(false), run: |_| {} },
-    ShellRow { row: "window.control-bar.above-the-tabs", state: |app| ticked(!app.window.stand.on.contains(BAR_BELOW)), run: |app| bar(app, false) },
-    ShellRow { row: BAR_BELOW, state: |app| ticked(app.window.stand.on.contains(BAR_BELOW)), run: |app| bar(app, true) },
+    ShellRow {
+        row: "window.control-bar.above-the-tabs",
+        state: |app| ticked(app.window.bar_place() == BarPlace::Above),
+        run: |app| app.window.set_bar_place(BarPlace::Above),
+    },
+    ShellRow { row: BAR_BELOW, state: |app| ticked(app.window.bar_place() == BarPlace::Below), run: |app| app.window.set_bar_place(BarPlace::Below) },
+    ShellRow {
+        row: BAR_BOTTOM,
+        state: |app| ticked(app.window.bar_place() == BarPlace::Bottom),
+        run: |app| app.window.set_bar_place(BarPlace::Bottom),
+    },
     ShellRow { row: "view.previous-master", state: |app| when(several_masters(app)), run: |app| step_master(app, false) },
     ShellRow { row: "view.next-master", state: |app| when(several_masters(app)), run: |app| step_master(app, true) },
     ShellRow { row: FULL_SCREEN, state: on, run: turn_full_screen },

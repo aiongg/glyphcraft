@@ -49,6 +49,8 @@ enum Field {
     Distances,
     /// Nodes go with the guide.
     LinkNodes,
+    /// The same in every glyph, for a global guide.
+    LinkAllNodes,
     /// What a click with the Note tool adds.
     Note(NoteKind),
     /// The width of a text, or of a circle.
@@ -56,8 +58,8 @@ enum Field {
     Nothing,
 }
 use Field::{
-    Across, Angle, Distances, FlipH, FlipV, GuideName, H, Intersect, LinkNodes, Lock, LockAngle, Name, Nine, Note, NoteWidth, Nothing, Slant, Stays,
-    Subtract, Upright, W, X, Y,
+    Across, Angle, Distances, FlipH, FlipV, GuideName, H, Intersect, LinkAllNodes, LinkNodes, Lock, LockAngle, Name, Nine, Note, NoteWidth, Nothing,
+    Slant, Stays, Subtract, Upright, W, X, Y,
 };
 
 const PLACE: &Group<Field> = &[Column::tall(NINE, Nine), Column::two(79.0, X, Y), Column::two(79.0, W, H), Column::tall(24.0, Lock)];
@@ -67,8 +69,12 @@ const ALIGN: &Group<Field> = &[Column::two(82.0, Across, Upright)];
 const SHAPES: [&Group<Field>; 5] = [PLACE, TURN, FLIP, ALIGN, &[Column::two(24.0, Subtract, Intersect)]];
 const NAMED: [&Group<Field>; 5] = [PLACE, TURN, FLIP, ALIGN, &[Column::two(140.0, Name, Nothing)]];
 
-const GUIDE: [&Group<Field>; 4] =
-    [PLACE, TURN, FLIP, &[Column::two(140.0, GuideName, Stays), Column::two(118.0, LockAngle, Distances), Column::two(100.0, Nothing, LinkNodes)]];
+const GUIDE: [&Group<Field>; 4] = [
+    PLACE,
+    TURN,
+    FLIP,
+    &[Column::two(140.0, GuideName, Stays), Column::two(118.0, LockAngle, Distances), Column::two(190.0, LinkNodes, LinkAllNodes)],
+];
 const NOTE: [&Group<Field>; 2] = [
     &[
         Column::two(78.0, Note(NoteKind::Text), Note(NoteKind::Arrow)),
@@ -317,6 +323,7 @@ impl Shown<'_> {
             LockAngle => self.guide_choice(ui, "lock", "Lock Angle", "angleLocked", |guide| guide.angle_locked),
             Distances => self.guide_choice(ui, "tool-measure", "Show Distances", "measurement", |guide| guide.show_measurement),
             LinkNodes => self.link_nodes(ui),
+            LinkAllNodes => self.link_all_nodes(ui),
             Note(kind) => self.note_kind(ui, kind),
             NoteWidth => self.note_width(ui),
             Nothing => {}
@@ -575,15 +582,31 @@ impl Shown<'_> {
     }
 
     fn link_nodes(&self, ui: &mut Ui) {
-        let (Kind::Guide(named), Some(layer), Some(font)) = (&self.kind, self.layer, self.cx.font()) else { return };
-        let Some(guide) = Chosen::from_value(&json!({ "guides": [named] })).ok().and_then(|chosen| chosen.guides.first().copied()) else { return };
-        let Some(glyph) = self.asked.get("glyph").and_then(Value::as_str).and_then(|name| font.glyph(name)) else { return };
-        let side = if self.asked.get("side").is_some() { LayerSide::Background } else { LayerSide::Foreground };
-        let Some(linked) = Linked::of(font, glyph, layer, side, To::Guide(guide)) else { return };
+        let Some((linked, glyph, layer, side)) = self.linked() else { return };
         if choice_if(ui, "link", "Link Nodes", linked.is_linked(), linked.why) {
-            let (command, params) = linked.turn(glyph.name.as_str(), &layer.id, side);
+            let (command, params) = linked.turn(&glyph, &layer, side);
             self.cx.run(command, params);
         }
+    }
+
+    fn link_all_nodes(&self, ui: &mut Ui) {
+        let Some((linked, glyph, layer, _)) = self.linked() else { return };
+        if let Some(why) = linked.all_glyphs()
+            && choice_if(ui, "link", "Link Nodes in All Glyphs", false, why)
+        {
+            let (command, params) = linked.link_all(&glyph, &layer);
+            self.cx.run(command, params);
+        }
+    }
+
+    /// How the open letter stands to the selected guide, with the names of the letter and its drawing.
+    fn linked(&self) -> Option<(Linked, String, String, LayerSide)> {
+        let (Kind::Guide(named), Some(layer), Some(font)) = (&self.kind, self.layer, self.cx.font()) else { return None };
+        let guide = Chosen::from_value(&json!({ "guides": [named] })).ok()?.guides.first().copied()?;
+        let glyph = font.glyph(self.asked.get("glyph").and_then(Value::as_str)?)?;
+        let side = if self.asked.get("side").is_some() { LayerSide::Background } else { LayerSide::Foreground };
+        let linked = Linked::of(font, glyph, layer, side, To::Guide(guide))?;
+        Some((linked, glyph.name.to_string(), layer.id.clone(), side))
     }
 
     /// Changes everything that is selected, in all masters with ⌥.

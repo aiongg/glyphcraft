@@ -103,5 +103,5 @@ fn typed(page: &Page<'_>, by: f64) -> Camera {
         return zoomed;
     }
     flow.canvas_camera(camera::at_start(Camera { x: x - width / seen.scale / 2.0, y: y - height / seen.scale / 2.0, ..seen }, x))
-        .with_covered(zoomed.covered)
+        .with_covered(zoomed.covers())
 }
