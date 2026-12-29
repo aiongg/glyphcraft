@@ -11,9 +11,9 @@ use egui::{Align2, FontId, Rect, ScrollArea, Sense, UiBuilder, pos2, vec2};
 use glyphcraft_kit::controls::{Typed, field_in_place, pick, words_in};
 use glyphcraft_kit::menu::{context_menu, menu_check};
 use glyphcraft_kit::{Cx, Look, Ui, Value, gap, icons, json, size};
-use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::acting;
 use glyphcraft_widgets::glyph_cell::review_ring;
+use glyphcraft_widgets::{Asked, color_letters};
 
 use crate::shown::{List, capital, query};
 use crate::{Glyphs, review};
@@ -375,7 +375,9 @@ impl Glyphs {
             }
             if column.id == "char" {
                 picture = own;
-                cx.letters.paint_in(ui.painter(), doc, name, master, own.shrink(1.0), look.ink);
+                if !color_letters::colored_in(ui.painter(), doc, (name, master), own.shrink(1.0), look.ink) {
+                    cx.letters.paint_in(ui.painter(), doc, name, master, own.shrink(1.0), look.ink);
+                }
                 if to_review {
                     review_ring(ui.painter(), own.right_bottom() + vec2(-6.0, -6.0), &look);
                 }
