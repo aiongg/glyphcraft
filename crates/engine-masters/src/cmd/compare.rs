@@ -51,19 +51,21 @@ pub fn specs() -> Vec<CommandSpec> {
             "Use Left",
             [],
             None,
-            "{left?: {document?: index|title|path|reference, master?: id|name}, right?: {document?, master?}, row: {category: fontInfo|masterMetrics|glyph|kerning|kerningGroup|feature|instance, key: string, first?: string, second?: string} | rows: [row] (at most 100,000)} write the value of the row, or of each of `rows`, from the left master to the right one, as one undo step in the right document; of several rows, one that can't be written is left out and listed in skipped; a locked glyph is not written; `key` is the row key compareFonts.diff returns, and a kerning row's `first` and `second`, when given, name the pair. A glyph row copies the master layer's width, shapes, anchors, metrics keys and guides, the glyph's code points (those no other glyph of the receiving font maps), category, subcategory, export flag and metrics keys, and replaces the master's special layers by copies of the giving master's, with the smart-glyph properties they name that the receiving glyph lacks (adding the glyph when the right font lacks it; special layers tied to axis locations are refused when the fonts' axes differ; image paths are rewritten for the receiving document's folder; a copied intermediate layer that would stand where another source of the glyph does is left out of interpolation, as glyph.setSourceActive does it, with a warning); a row the left side has no value for removes the value on the right for font info and kerning, and is refused for metrics and glyphs → {changed, document, master, category and key (of `row`) | written: count and skipped: [{category, key, reason}] (of `rows`), warnings?: [string]}",
+            "{left?: {document?: index|title|path|reference, master?: id|name}, right?: {document?, master?}, row: {category: fontInfo|masterMetrics|glyph|kerning|kerningGroup|feature|instance, key: string, first?: string, second?: string} | rows: [row] (at most 100,000), file?: path (the left side is this font file, which stays closed; `left.master` names its master)} write the value of the row, or of each of `rows`, from the left master to the right one, as one undo step in the right document; of several rows, one that can't be written is left out and listed in skipped; a locked glyph is not written; `key` is the row key compareFonts.diff returns, and a kerning row's `first` and `second`, when given, name the pair. A glyph row copies the master layer's width, shapes, anchors, metrics keys and guides, the glyph's code points (those no other glyph of the receiving font maps), category, subcategory, export flag and metrics keys, and replaces the master's special layers by copies of the giving master's, with the smart-glyph properties they name that the receiving glyph lacks (adding the glyph when the right font lacks it; special layers tied to axis locations are refused when the fonts' axes differ; image paths are rewritten for the receiving document's folder; a copied intermediate layer that would stand where another source of the glyph does is left out of interpolation, as glyph.setSourceActive does it, with a warning); a row the left side has no value for removes the value on the right for font info and kerning, and is refused for metrics and glyphs → {changed, document, master, category and key (of `row`) | written: count and skipped: [{category, key, reason}] (of `rows`), warnings?: [string]}",
             has_doc,
             use_left
-        ),
+        )
+        .files(const { &[FileParam::read("file")] }),
         cmd!(
             "compareFonts.useRight",
             "Use Right",
             [],
             None,
-            "{left?: {document?: index|title|path|reference, master?: id|name}, right?: {document?, master?}, row: {category: fontInfo|masterMetrics|glyph|kerning|kerningGroup|feature|instance, key: string, first?: string, second?: string} | rows: [row]} write the value of the row, or of each of `rows`, from the right master to the left one, as one undo step in the left document (see compareFonts.useLeft) → {changed, document, master, category and key (of `row`) | written: count and skipped: [{category, key, reason}] (of `rows`), warnings?: [string]}",
+            "{left?: {document?: index|title|path|reference, master?: id|name}, right?: {document?, master?}, row: {category: fontInfo|masterMetrics|glyph|kerning|kerningGroup|feature|instance, key: string, first?: string, second?: string} | rows: [row], file?: path (the right side is this font file, which stays closed)} write the value of the row, or of each of `rows`, from the right master to the left one, as one undo step in the left document (see compareFonts.useLeft) → {changed, document, master, category and key (of `row`) | written: count and skipped: [{category, key, reason}] (of `rows`), warnings?: [string]}",
             has_doc,
             use_right
-        ),
+        )
+        .files(const { &[FileParam::read("file")] }),
         cmd!(
             query "compareFonts.diff",
             "Diff Two Masters",
@@ -99,28 +101,63 @@ fn active_index(s: &Session) -> Result<usize> {
 }
 
 fn side(s: &Session, p: &Params, key: &str) -> Result<Side> {
-    let obj = p.opt_object(key)?;
-    if let Some(k) = obj.and_then(|o| o.keys().find(|k| !matches!(k.as_str(), "document" | "master"))) {
-        return Err(p.bad(format!("`{key}` takes `document` and `master`, not `{k}`")));
-    }
-    let field = |name: &str| obj.and_then(|o| o.get(name)).filter(|v| !v.is_null());
-    let index = match field("document") {
+    let (obj, field) = side_fields(p, key)?;
+    let index = match field(obj, "document") {
         Some(v) => document_index(s, p, &format!("{key}.document"), v)?,
         None => active_index(s)?,
     };
     let font = &s.documents().get(index).ok_or(EngineError::NoDocument)?.font;
-    let master = match field("master") {
-        None => font.masters.first().map(|m| m.id.clone()).ok_or_else(|| p.bad(format!("`{key}`: the document has no master")))?,
+    Ok(Side { index, master: master_of(p, key, font, field(obj, "master"))? })
+}
+
+type Fields<'a> = Option<&'a Map<String, Value>>;
+
+/// The object of one side and how a field of it is read: one that is null is one that isn't given.
+fn side_fields<'a>(p: &Params<'a>, key: &str) -> Result<(Fields<'a>, fn(Fields<'a>, &str) -> Option<&'a Value>)> {
+    let obj = p.opt_object(key)?;
+    if let Some(k) = obj.and_then(|o| o.keys().find(|k| !matches!(k.as_str(), "document" | "master"))) {
+        return Err(p.bad(format!("`{key}` takes `document` and `master`, not `{k}`")));
+    }
+    Ok((obj, |obj, name| obj.and_then(|o| o.get(name)).filter(|v| !v.is_null())))
+}
+
+/// The id of the master `want` names in `font`, by its id or name; the first one when it names none.
+fn master_of(p: &Params, key: &str, font: &Font, want: Option<&Value>) -> Result<String> {
+    match want {
+        None => font.masters.first().map(|m| m.id.clone()).ok_or_else(|| p.bad(format!("`{key}`: the document has no master"))),
         Some(Value::String(want)) => font
             .masters
             .iter()
             .find(|m| m.id == *want)
             .or_else(|| font.masters.iter().find(|m| m.name == *want))
             .map(|m| m.id.clone())
-            .ok_or_else(|| p.bad(format!("`{key}.master`: the document has no master `{want}`")))?,
-        Some(_) => return Err(p.bad(format!("`{key}.master` must be a master id or name"))),
+            .ok_or_else(|| p.bad(format!("`{key}.master`: the document has no master `{want}`"))),
+        Some(_) => Err(p.bad(format!("`{key}.master` must be a master id or name"))),
+    }
+}
+
+/// The side that gives its values: an open document's master, or one of the font file at `file`.
+struct Giving {
+    font: Arc<Font>,
+    master: String,
+    /// What the paths of its images are relative to.
+    folder: Option<PathBuf>,
+}
+
+fn giving(s: &Session, p: &Params, key: &str) -> Result<Giving> {
+    let Some(file) = p.opt_str("file")? else {
+        let side = side(s, p, key)?;
+        return Ok(Giving { font: font_at(s, side.index)?, folder: image_folder(s, side.index), master: side.master });
     };
-    Ok(Side { index, master })
+    let (obj, field) = side_fields(p, key)?;
+    if field(obj, "document").is_some() {
+        return Err(p.bad(format!("give `file` or `{key}.document`, not both")));
+    }
+    let path = Path::new(file);
+    let font = crate::project::read_font(path)?.0;
+    let master = master_of(p, key, &font, field(obj, "master"))?;
+    let folder = (!glyphcraft_model::is_ufo_family(font.source.format)).then(|| std::path::absolute(path).ok()?.parent().map(Path::to_path_buf));
+    Ok(Giving { font: Arc::new(font), master, folder: folder.flatten() })
 }
 
 fn side_json(s: &Session, side: &Side) -> Value {
@@ -628,8 +665,9 @@ fn use_right(s: &mut Session, p: &Value) -> Result<Value> {
 
 fn use_side(s: &mut Session, p: &Value, command: &'static str, from_left: bool) -> Result<Value> {
     let p = Params::new(command, p)?;
-    let left = side(s, &p, "left")?;
-    let right = side(s, &p, "right")?;
+    let (from_key, to_key) = if from_left { ("left", "right") } else { ("right", "left") };
+    let from = giving(s, &p, from_key)?;
+    let to = side(s, &p, to_key)?;
     let rows = match (p.opt_object("row")?, p.opt_array("rows")?) {
         (Some(row), None) => vec![Row::read(&p, "row", row)?],
         (None, Some(rows)) => {
@@ -646,8 +684,7 @@ fn use_side(s: &mut Session, p: &Value, command: &'static str, from_left: bool) 
     };
     let one = p.get("row").is_some();
     let any_glyph = rows.iter().any(|row| row.category == Category::Glyph);
-    let (from, to) = if from_left { (left, right) } else { (right, left) };
-    let mut source = font_at(s, from.index)?;
+    let mut source = from.font;
     if any_glyph {
         let receiving = font_at(s, to.index)?;
         if super::paste_scale::mask_version(&source) != super::paste_scale::mask_version(&receiving) {
@@ -658,7 +695,7 @@ fn use_side(s: &mut Session, p: &Value, command: &'static str, from_left: bool) 
             source = Arc::new(numbered);
         }
     }
-    let (giving_folder, folder) = (image_folder(s, from.index), image_folder(s, to.index));
+    let (giving_folder, folder) = (from.folder, image_folder(s, to.index));
     if any_glyph
         && !s.documents().get(to.index).is_some_and(|d| glyphcraft_model::is_ufo_family(d.font.source.format))
         && let Some(giving_folder) = giving_folder.filter(|g| Some(g) != folder.as_ref())
@@ -674,7 +711,7 @@ fn use_side(s: &mut Session, p: &Value, command: &'static str, from_left: bool) 
     }
     let before = s.documents().get(to.index).map(|d| d.revision);
     let label = if from_left { "Use Left" } else { "Use Right" };
-    let names = if from_left { ("left", "right") } else { ("right", "left") };
+    let names = (from_key, to_key);
     let (warnings, skipped) = edit_document(s, to.index, label, |font, told| {
         let copy = Transfer { p: &p, source: &source, from: &from.master, to: &to.master, names };
         let (mut warnings, mut skipped) = (Vec::new(), Vec::new());
@@ -776,12 +813,12 @@ impl Transfer<'_> {
             Category::MasterMetrics => self.master_metric(font, key).map(|()| Vec::new()),
             Category::Glyph => {
                 locked()?;
-                let warning = self.glyph(font, key)?;
+                let warnings = self.glyph(font, key)?;
                 // The special layers come whole. A copy of one can have the id of the copy it replaces.
                 if let Some(glyph) = font.glyph(key) {
                     special_layers(glyph, self.to).for_each(|layer| told.done.put_back(key, &layer.id));
                 }
-                Ok(warning.into_iter().collect())
+                Ok(warnings)
             }
             Category::Kerning => self.kerning(font, key, row.sides.clone()).map(|()| Vec::new()),
             Category::KerningGroup => {
@@ -927,8 +964,8 @@ impl Transfer<'_> {
         Arc::make_mut(&mut font.masters).iter_mut().find(|m| m.id == to).ok_or_else(|| self.p.bad(format!("the receiving font has no master `{to}`")))
     }
 
-    /// → what to tell the user about its special layers.
-    fn glyph(&self, font: &mut Font, name: &str) -> Result<Option<String>> {
+    /// → what to tell the user about its code points and special layers.
+    fn glyph(&self, font: &mut Font, name: &str) -> Result<Vec<String>> {
         let (giver, _) = self.names;
         let src_glyph = self
             .source
@@ -965,19 +1002,20 @@ impl Transfer<'_> {
             g.info.metrics_keys.clone_from(&src_glyph.info.metrics_keys);
         }
         drop(g);
-        self.unicodes(font, src_glyph, name)?;
-        self.special_layers(font, src_glyph, name)
+        let codes = self.unicodes(font, src_glyph, name)?;
+        Ok(codes.into_iter().chain(self.special_layers(font, src_glyph, name)?).collect())
     }
 
     /// Gives glyph `name` the giving glyph's code points, leaving out those another glyph of
     /// `font` maps.
-    fn unicodes(&self, font: &mut Font, src_glyph: &Glyph, name: &str) -> Result<()> {
+    fn unicodes(&self, font: &mut Font, src_glyph: &Glyph, name: &str) -> Result<Option<String>> {
         let used: HashSet<u32> = font.glyphs.iter().filter(|g| g.name != name).flat_map(|g| g.unicodes.iter().copied()).collect();
         let unicodes: Vec<u32> = src_glyph.unicodes.iter().copied().filter(|u| !used.contains(u)).collect();
         if font.glyph(name).is_some_and(|g| g.unicodes != unicodes) {
             font.glyph_mut(name)?.unicodes = unicodes;
         }
-        Ok(())
+        let taken: Vec<String> = src_glyph.unicodes.iter().filter(|u| used.contains(u)).map(|u| format!("U+{u:04X}")).collect();
+        Ok((!taken.is_empty()).then(|| format!("`{name}` came without {}: another glyph has it", taken.join(", "))))
     }
 
     /// Replaces the receiving master's special layers of glyph `name` by copies of the giving

@@ -364,3 +364,26 @@ fn several_rows_are_taken_over_at_once_and_what_cannot_be_is_named() {
     assert_eq!(run(&mut s, "compareFonts.diff", sides.clone())["rows"], json!([]));
     assert_eq!(s.documents()[1].history.undo.len(), 1, "one step");
 }
+
+/// A font file that isn't open gives its values without being opened.
+#[test]
+fn compare_fonts_takes_from_a_file_that_is_not_open_as_one_undo_step() {
+    let mut s = two_documents();
+    let dir = std::env::temp_dir().join(format!("glyphcraft-compare-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("Giver.glyphcraft");
+    run(&mut s, "file.saveAs", json!({"path": file}));
+    let given = font_of(&s, 0);
+    run(&mut s, "document.activate", json!({"index": 1}));
+    let before = font_of(&s, 1);
+    let out = run(&mut s, "compareFonts.useLeft", json!({"file": file, "right": {"document": 1}, "rows": [{"category": "kerning", "key": "A V"}]}));
+    assert_eq!(out["written"], 1, "{out}");
+    assert_eq!(s.documents().len(), 2, "the file is not opened");
+    let after = font_of(&s, 1);
+    assert_eq!(after.kerning.ltr.get("m01", "A", "V"), given.kerning.ltr.get("m01", "A", "V"));
+    assert_eq!(after.glyphs, before.glyphs, "nothing else changes");
+    assert_eq!(s.documents()[1].history.undo.len(), 1);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(font_of(&s, 1), before);
+    std::fs::remove_dir_all(&dir).ok();
+}
