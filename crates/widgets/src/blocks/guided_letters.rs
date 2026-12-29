@@ -37,6 +37,8 @@ impl<'a> GuidedLetters<'a> {
     /// The height the block asks for, and the least it is of use with.
     pub const HEIGHT: f32 = FIRST * ROW + gap::XS;
     pub const LEAST: f32 = ROW + gap::XS;
+    /// The room under it for how many letters it has.
+    pub const COUNT: f32 = gap::XS + size::CONTROL;
 
     pub fn show(self, ui: &mut Ui, height: f32, drawn: Option<Drawn<'_>>) {
         let width = ui.available_width();

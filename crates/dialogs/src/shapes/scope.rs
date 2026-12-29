@@ -3,7 +3,7 @@
 
 use egui::RichText;
 use glyphcraft_kit::engine::model::{Guide, Master, ShapeId};
-use glyphcraft_kit::{Cx, Look, Part, Room, Ui, gap, json, plain, size};
+use glyphcraft_kit::{Cx, Look, Part, Room, Ui, gap, json, plain};
 use glyphcraft_tools::GuideScope;
 use glyphcraft_widgets::blocks::guided_letters::GuidedLetters;
 use glyphcraft_widgets::blocks::{Drawn, grouped, headline_quiet};
@@ -14,8 +14,6 @@ use crate::glyphs::filters::Found;
 
 /// The button that keeps the rules.
 const SET: &str = "Set Scope";
-/// Under the letters: how many they are.
-const COUNT: f32 = gap::XS + size::CONTROL;
 
 pub struct Scope {
     /// The font, the master and its guides the dialog is about: those that were selected when it opened.
@@ -74,11 +72,11 @@ impl Part for Scope {
         }
         // In a scope: the window measures the dialog with the spacing its place has afterwards.
         ui.scope(|ui| {
-            self.rules.show(ui, gap::S + GuidedLetters::LEAST + COUNT);
+            self.rules.show(ui, gap::S + GuidedLetters::LEAST + GuidedLetters::COUNT);
             let wrong = self.found.find(ui, cx, &self.rules);
             ui.spacing_mut().item_spacing.y = 0.0;
             ui.add_space(gap::S);
-            let height = form::room_for_above(ui, COUNT, GuidedLetters::HEIGHT).max(GuidedLetters::LEAST);
+            let height = form::room_for_above(ui, GuidedLetters::COUNT, GuidedLetters::HEIGHT).max(GuidedLetters::LEAST);
             let signs = if wrong.is_some() { &[][..] } else { &self.found.signs };
             GuidedLetters::new(signs, &guides).show(ui, height, Drawn::of(cx));
             ui.add_space(gap::XS);
