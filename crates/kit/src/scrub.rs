@@ -90,6 +90,16 @@ pub fn hear_escape(ctx: &Context) {
     }
 }
 
+/// Whether the Esc that a dialog was closed with is for a drag in it, which then ends. A dialog can be a window of its own, so `ctx`
+/// may be at another one.
+pub fn keep_escape(ctx: &Context) -> bool {
+    let kept = !lost(ctx);
+    if kept {
+        ESCAPED.set(true);
+    }
+    kept
+}
+
 /// Whether the field that was dragged last is gone: its window was drawn without it. A window is drawn part by part, so the
 /// parts before the field say nothing about it.
 pub fn lost(ctx: &Context) -> bool {
