@@ -92,7 +92,7 @@
 "3.2.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "3.2.3" = { engine = "complete", window = "complete", old_window = "partial" }
 "3.2.4" = { engine = "complete", window = "complete", old_window = "complete" }
-"3.2.5" = { engine = "mostly", window = "complete", old_window = "mostly", missing = "The square and the center lines are not there at the start, and the center lines look like the rest of the grid" }
+"3.2.5" = { engine = "mostly", window = "complete", old_window = "mostly" }
 "3.3.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "3.3.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "3.3.3" = { engine = "complete", window = "complete", old_window = "partial" }

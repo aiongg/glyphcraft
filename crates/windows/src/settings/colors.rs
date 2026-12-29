@@ -15,7 +15,7 @@ use super::{set, text};
 
 const COLOR: &str = "appearance.color.";
 /// The colors in the order of the list, each by its setting and its name here.
-const ORDER: [(&str, &str); 16] = [
+const ORDER: [(&str, &str); 17] = [
     ("cornerNodes", "Corner Nodes"),
     ("smoothNodes", "Smooth Nodes"),
     ("foregroundStroke", "Outline"),
@@ -26,6 +26,7 @@ const ORDER: [(&str, &str); 16] = [
     ("metricLines", "Metric Lines"),
     ("alignmentZones", "Zones"),
     ("grid", "Grid"),
+    ("characterSquare", "Character Square"),
     ("localGuides", "Guides of a Letter"),
     ("globalGuides", "Guides of the Font"),
     ("kerningNegative", "Kerning, Closer"),
