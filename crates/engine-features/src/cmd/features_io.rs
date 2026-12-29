@@ -335,7 +335,7 @@ fn unread(s: &Session, text: &str, new: &Features, stretches: &[Stretch]) -> Res
             let mut request = CompileRequest::new(&assembly.files, &order);
             request.instance = at.as_ref().map(StaticLocation::instance);
             let found = glyphcraft_fea::unreadable(&request);
-            found.into_iter().map(|one| assembly.map.map(one)).collect()
+            assembly.map.map_all(found)
         }
         Err(FeatureError::Code(found)) => found,
         // Code past a limit of the compiler. It says so when the font is compiled.

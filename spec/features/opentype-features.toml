@@ -274,7 +274,7 @@ when = "v1"
 ref = "Glyphs"
 details = [
   "Type glyph names with spaces. Names are completed. In code: `@name`.",
-  "Ready-made: all glyphs, letters, capitals, small letters, combining accents, Arabic and Devanagari sets.",
+  "Ready-made: all glyphs, letters, capitals, small letters, small capitals, figures, punctuation, combining accents, the letters of each script, Arabic and Devanagari sets. Only those that have glyphs in the font are offered.",
   "A rule such as `$[name endswith \".sc\"]` follows the font: new glyphs join by themselves.",
   "**Rules can ask for:** name, script, category, capital or small, direction, color, tags, note, width, anchors",
   "**Joined with:** `AND`, `OR`, `NOT`, brackets; rules and typed names can be mixed",
@@ -295,6 +295,7 @@ details = [
   "Import reads `.fea` files. Features, classes and the rest arrive as your own code.",
   "If a name exists already: *Replace*, *Keep Both* or *Cancel*. *(ours)*",
   "What could not be read is listed. *(ours)*",
+  "The page shows the new code at once, with a message saying what came in. *(ours)*",
   "Files named in `include(…)` are looked for beside the font file.",
   "Export writes all features that are on, with their classes, for the master you see.",
   "Kerning can be written to the file too.",

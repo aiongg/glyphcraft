@@ -21,6 +21,8 @@ const WIDTH: f32 = 420.0;
 const HEIGHT: f32 = 320.0;
 const EDIT: f32 = 72.0;
 const NUMBER: f32 = 76.0;
+/// A name in a table with more columns.
+const NARROW: f32 = 120.0;
 /// The sizes a new row of `gasp Table` starts with: the first that isn't there yet.
 const SIZES: [u32; 6] = [65535, 8, 16, 20, 50, 100];
 const LABEL: f32 = 130.0;
@@ -43,7 +45,7 @@ fn kind_of(entry: Row<'_>, about: &Value) -> Option<Kind> {
     Some(match entry.editor("dialog")?.as_str()? {
         "os2Bits" => Kind::Bits,
         "panose" => Kind::Panose,
-        "records" => Kind::Records,
+        "records" | "ttfStems" | "ttfZones" => Kind::Records,
         "virtualMaster" => Kind::Place,
         "axisMappings" if about.get("scope").and_then(Value::as_str) == Some("font") => Kind::Mappings,
         "axisMappings" => Kind::Mapping,
@@ -168,6 +170,9 @@ fn in_words(kind: Kind, font: &Font, value: &Value, editor: Option<&Value>) -> S
         (Kind::Records, Some(editor)) if text(editor, "table") == "gasp" => {
             items(editor, "rows").map(|row| format!("Up to {}", cell(row, "size"))).collect()
         }
+        (Kind::Records, Some(editor)) if matches!(text(editor, "table"), "stems" | "zones") => {
+            items(editor, "rows").map(|row| cell(row, "name")).collect()
+        }
         (Kind::Records, Some(editor)) => items(editor, "rows").map(|row| format!("{}: {}", cell(row, "tag"), cell(row, "data"))).collect(),
         (Kind::Place, _) => places(value).into_iter().map(|(axis, number)| format!("{axis} {number}")).collect(),
         (Kind::Mapping | Kind::Mappings, _) => {
@@ -242,7 +247,8 @@ fn table(ui: &mut Ui, editor: &Value) -> Option<Value> {
                             Num::new(label, now.parse().unwrap_or(0.0)).show(ui, NUMBER).map(|number| json!(number.round() as i64))
                         }
                         _ => {
-                            let width = (ui.available_width() - size::CONTROL - gap::S).max(80.0);
+                            let narrow = column.get("narrow").and_then(Value::as_bool) == Some(true);
+                            let width = if narrow { NARROW } else { (ui.available_width() - size::CONTROL - gap::S).max(80.0) };
                             Line::new(label, Some(&now)).gray(label).show(ui, width).map(|text| json!(text))
                         }
                     };
@@ -268,7 +274,7 @@ fn table(ui: &mut Ui, editor: &Value) -> Option<Value> {
     }
     if icon_button(ui, "plus", "Add", true) {
         let mut blank = editor.get("blank").cloned().unwrap_or_default();
-        if let Some(row) = blank.as_object_mut().filter(|row| row.contains_key("size")) {
+        if let Some(row) = blank.as_object_mut().filter(|_| text(editor, "table") == "gasp") {
             let free = SIZES.iter().map(u32::to_string).find(|size| !rows.iter().any(|row| cell(row, "size") == *size));
             row.insert("size".to_owned(), json!(free.unwrap_or_default()));
         }

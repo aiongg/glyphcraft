@@ -94,10 +94,7 @@ impl Font {
                     self.sheet.focus("familyName");
                 }
             }
-            if let Some(more) = more {
-                let shown = page::in_hand(ui, place.with_max_x(place.right() + SLOT + gap::S));
-                self.globe(ui, answer, more, &text, shown);
-            }
+            self.globe(ui, answer, (FAMILY_NAMES, "Family Name"), more, &text);
         });
         tell(ui, field.sentences());
         if let Some(more) = more.filter(|_| self.spoken.iter().any(|key| key == FAMILY_NAMES)) {
@@ -105,16 +102,15 @@ impl Font {
         }
     }
 
-    /// The globe of a name: with the number of its other languages, which it shows, or under the pointer to add the first.
-    fn globe(&mut self, ui: &mut Ui, answer: &Answer, more: Row<'_>, text: &str, shown: bool) {
-        let count = more.languages().iter().filter(|(tag, _)| *tag != "dflt").count();
+    /// The globe of a name: with the number of its other languages, which it shows, or to add the first. `more` is the row
+    /// that keeps them, which the font may not have yet.
+    fn globe(&mut self, ui: &mut Ui, answer: &Answer, (key, label): (&str, &str), more: Option<Row<'_>>, text: &str) {
+        let languages = more.map(Row::languages).unwrap_or_default();
+        let count = languages.iter().filter(|(tag, _)| *tag != "dflt").count();
         let (place, _) = ui.allocate_exact_size(vec2(SLOT, size::CONTROL), Sense::hover());
-        if count == 0 && !shown {
-            return;
-        }
-        let response = ui.interact(place, ui.scope_id().with(("globe", more.key())), Sense::click());
+        let response = ui.interact(place, ui.scope_id().with(("globe", key)), Sense::click());
         let tip = if count == 0 { "Add a language" } else { "Other languages" };
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{tip}: {}", more.label())));
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{tip}: {label}")));
         let look = Look::of(ui);
         if response.hovered() || response.has_focus() {
             ui.painter().rect_filled(place, size::RADIUS, look.hover);
@@ -126,16 +122,17 @@ impl Font {
             words(ui, place.with_min_x(at.x + size::ICON / 2.0 + 2.0), &count.to_string(), ink);
         }
         if response.on_hover_text(tip).clicked() {
-            let open = self.spoken.iter().position(|key| key == more.key());
+            let open = self.spoken.iter().position(|spoken| spoken == key);
             match (count, open) {
                 (0, _) => {
-                    self.spoken.push(more.key().to_owned());
-                    self.sheet.add_language(ui, &answer.asked, more, text.to_owned());
+                    self.spoken.push(key.to_owned());
+                    let taken = languages.iter().map(|(tag, _)| (*tag).to_owned()).collect();
+                    self.sheet.add_language(ui, &answer.asked, key, taken, text.to_owned());
                 }
                 (_, Some(at)) => {
                     self.spoken.remove(at);
                 }
-                (_, None) => self.spoken.push(more.key().to_owned()),
+                (_, None) => self.spoken.push(key.to_owned()),
             }
         }
     }
@@ -205,7 +202,7 @@ impl Font {
                 ui.new_child(egui::UiBuilder::new().id_salt("end").max_rect(place).layout(egui::Layout::left_to_right(egui::Align::Center)));
             end.spacing_mut().item_spacing.x = gap::S;
             if name.editor_kind() == "languages" {
-                self.globe(&mut end, answer, name, text.as_deref().unwrap_or_default(), shown);
+                self.globe(&mut end, answer, (name.key(), name.label()), Some(name), text.as_deref().unwrap_or_default());
             } else {
                 end.allocate_exact_size(vec2(SLOT, size::CONTROL), Sense::hover());
             }

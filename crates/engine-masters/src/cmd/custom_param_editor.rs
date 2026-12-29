@@ -58,7 +58,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Describe Custom Parameter Editor",
             [],
             None,
-            "{name: string, value?: any, scope?: 'font'|'master'|'instance', target?: id|name|index, index?: integer} the editor of the parameter `name` over `value`, or over the stored value of the `index`th row called `name` (from 0, in any spelling of it, as font.customParameters.list counts) of the font, master or export `scope` and `target` name, or over no value. bits (fsType, codePageRanges, unicodeRanges): {kind, entries: [{value, label, checked, bit?}], kept: [values no box shows], exclusive?: [values of which one at most is checked]}; code pages are listed by page with their bit. panose: {kind, digits: [{label, value, choices: [{value, label}]}]}, the names following the family kind. records (gasp Table, meta Table, Name Table Entry): {kind, table: gasp|meta|nameEntry, columns: [{key, label, kind: number|text|flag|menu, choices?}], rows: [object by column key], blank: row, single: bool (one record, no adding or removing)}; a gasp row also holds `bits`, every flag bit, and a meta row `kept`, its other entries. choice (a catalog parameter with values): {kind, entries: [{value, label, checked}]}. plain: {kind, value} → the editor",
+            "{name: string, value?: any, scope?: 'font'|'master'|'instance', target?: id|name|index, index?: integer} the editor of the parameter `name` over `value`, or over the stored value of the `index`th row called `name` (from 0, in any spelling of it, as font.customParameters.list counts) of the font, master or export `scope` and `target` name, or over no value. bits (fsType, codePageRanges, unicodeRanges): {kind, entries: [{value, label, checked, bit?}], kept: [values no box shows], exclusive?: [values of which one at most is checked]}; code pages are listed by page with their bit. panose: {kind, digits: [{label, value, choices: [{value, label}]}]}, the names following the family kind. records (gasp Table, meta Table, Name Table Entry, TTFStems, TTFZones): {kind, table: gasp|meta|nameEntry|stems|zones, columns: [{key, label, kind: number|text|flag|menu, choices?}], rows: [object by column key], blank: row, single: bool (one record, no adding or removing)}; a gasp row also holds `bits`, every flag bit, and a meta, stem or zone row `kept`, its other entries. choice (a catalog parameter with values): {kind, entries: [{value, label, checked}]}. plain: {kind, value} → the editor",
             always,
             editor_query
         ).own_text(const { &["entries", "kept", "rows", "value"] }),
@@ -82,6 +82,8 @@ enum Kind {
     UnicodeRanges,
     Panose,
     Gasp,
+    TtStems,
+    TtZones,
     Meta,
     NameEntry,
     Choice(&'static [&'static str]),
@@ -98,6 +100,8 @@ fn kind_of(name: &str) -> Kind {
         "gasp Table" => Kind::Gasp,
         "meta Table" => Kind::Meta,
         "Name Table Entry" => Kind::NameEntry,
+        "TTFStems" => Kind::TtStems,
+        "TTFZones" => Kind::TtZones,
         _ => catalog::lookup(name).filter(|s| !s.choices.is_empty()).map_or(Kind::Plain, |s| Kind::Choice(s.choices)),
     }
 }
@@ -120,6 +124,7 @@ fn editor_query(s: &mut Session, v: &Value) -> Result<Value> {
         }
         Kind::Panose => panose_editor(&value),
         kind @ (Kind::Gasp | Kind::Meta | Kind::NameEntry) => records_editor(&p, kind, &value)?,
+        kind @ (Kind::TtStems | Kind::TtZones) => tt_editor(&p, kind, &value)?,
         Kind::Choice(choices) => {
             let entries: Vec<Value> = choices
                 .iter()
@@ -385,6 +390,91 @@ fn records_editor(p: &Params, kind: Kind, value: &Value) -> Result<Value> {
     Ok(json!({"kind": "records", "table": table, "columns": columns, "rows": rows, "blank": blank, "single": single}))
 }
 
+/// The table of TrueType stems or zones. A row's `kept` holds what the table does not show, such as deltas and filters.
+fn tt_editor(p: &Params, kind: Kind, value: &Value) -> Result<Value> {
+    let list = value.as_array().map(Vec::as_slice).unwrap_or_default();
+    if list.len() > MAX_RECORDS {
+        return Err(p.bad(format!("the value holds {} records; the table shows at most {MAX_RECORDS}", list.len())));
+    }
+    let column = |key: &str, label: &str, kind: &str| json!({"key": key, "label": label, "kind": kind, "narrow": true});
+    let (table, columns, blank): (_, _, Value) = if kind == Kind::TtStems {
+        let columns = vec![column("name", "Name", "text"), column("horizontal", "Horizontal", "flag"), column("width", "Width", "number")];
+        ("stems", columns, json!({"name": "", "horizontal": false, "width": 0, "kept": {}}))
+    } else {
+        let columns = vec![
+            column("name", "Name", "text"),
+            column("position", "Position", "number"),
+            column("size", "Size", "number"),
+            column("align", "Align to", "text"),
+        ];
+        ("zones", columns, json!({"name": "", "position": 0, "size": 0, "align": "", "kept": {}}))
+    };
+    let rows: Vec<Value> = list
+        .iter()
+        .map(|item| {
+            let map = item.as_object().cloned().unwrap_or_default();
+            let number = |keys: [&str; 2]| {
+                let found = keys.iter().find_map(|key| map.get(*key));
+                found.and_then(|n| n.as_f64().or_else(|| n.as_str()?.trim().parse().ok())).unwrap_or(0.0)
+            };
+            let text = |key: &str| map.get(key).map(plain_text).unwrap_or_default();
+            if kind == Kind::TtStems {
+                // A property list keeps a flag as 1 or 0.
+                let horizontal = matches!(text("horizontal").as_str(), "1" | "true" | "YES");
+                json!({"name": text("name"), "horizontal": horizontal, "width": number(["width", "size"]), "kept": map})
+            } else {
+                json!({"name": text("name"), "position": number(["position", "pos"]), "size": number(["size", "size"]), "align": text("align"), "kept": map})
+            }
+        })
+        .collect();
+    Ok(json!({"kind": "records", "table": table, "columns": columns, "rows": rows, "blank": blank, "single": false}))
+}
+
+fn encode_tt(p: &Params, kind: Kind) -> Result<std::result::Result<Value, String>> {
+    let rows = p.array("rows")?;
+    if rows.len() > MAX_RECORDS {
+        return Ok(Err(format!("a table holds at most {MAX_RECORDS} records")));
+    }
+    let numbers: &[&str] = if kind == Kind::TtStems { &["width"] } else { &["position", "size"] };
+    let mut names = BTreeSet::new();
+    let mut out = Vec::with_capacity(rows.len());
+    for (at, row) in rows.iter().enumerate() {
+        let mut map = row.get("kept").and_then(Value::as_object).cloned().unwrap_or_default();
+        // A new row gets the first free name.
+        let mut name = cell(row, "name").trim().to_string();
+        if name.is_empty() {
+            let what = if kind == Kind::TtStems { "stem" } else { "zone" };
+            let taken = |name: &str| rows.iter().any(|row| cell(row, "name").trim() == name) || names.contains(name);
+            name = (at.saturating_add(1)..).map(|n| format!("{what} {n}")).find(|name| !taken(name)).unwrap_or_default();
+        }
+        if !names.insert(name.clone()) {
+            return Ok(Err(format!("each name stands once; `{name}` stands twice")));
+        }
+        map.insert("name".into(), json!(name));
+        for key in numbers {
+            let given = row.get(*key).and_then(|n| n.as_f64().or_else(|| n.as_str()?.trim().parse().ok()));
+            let Some(given) = given.filter(|n| n.is_finite()) else { return Ok(Err(format!("`{name}`: {key} is a number"))) };
+            let whole = given.fract() == 0.0 && given.abs() < 1e9;
+            map.insert((*key).into(), if whole { json!(given as i64) } else { json!(given) });
+        }
+        if kind == Kind::TtStems {
+            map.remove("size");
+            let horizontal = row.get("horizontal").and_then(Value::as_bool).unwrap_or(false);
+            map.insert("horizontal".into(), json!(i32::from(horizontal)));
+        } else {
+            map.remove("pos");
+            let align = cell(row, "align").trim();
+            if align.is_empty() {
+                map.remove("align");
+            } else {
+                map.insert("align".into(), json!(align));
+            }
+        }
+        out.push(Value::Object(map));
+    }
+    Ok(Ok(Value::Array(out)))
+}
+
 /// A gasp row: its size, a flag per column and every bit.
 fn gasp_row(size: &str, bits: i64) -> Value {
     let mut row = Map::new();
@@ -497,6 +587,7 @@ fn encode_query(_: &mut Session, v: &Value) -> Result<Value> {
         }),
         Kind::Panose => encode_panose(&p)?,
         kind @ (Kind::Gasp | Kind::Meta | Kind::NameEntry) => encode_records(&p, kind)?,
+        kind @ (Kind::TtStems | Kind::TtZones) => encode_tt(&p, kind)?,
         Kind::Choice(_) | Kind::Plain => {
             let value = p.get("value").ok_or_else(|| p.bad("`value` is required"))?;
             Ok(match (kind_of(name), value) {

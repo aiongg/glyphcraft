@@ -63,6 +63,7 @@ pub fn first_value(key: &str) -> Option<Value> {
     match key {
         SQUARE_GRID => Some(json!(8)),
         "Square Guide" => Some(json!("80")),
+        "TTFStems" | "TTFZones" => Some(json!([])),
         _ => None,
     }
 }

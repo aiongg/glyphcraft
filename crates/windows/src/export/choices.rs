@@ -1,8 +1,10 @@
 //! What was chosen in the window, as it is kept for each font (`file.keepExportChoices`).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 use glyphcraft_kit::engine::Session;
+use glyphcraft_kit::engine::model::{Font, Shape};
 use glyphcraft_kit::{Value, json};
 
 pub const FORMATS: [&str; 4] = ["otf", "ttf", "woff2", "woff"];
@@ -18,6 +20,8 @@ pub struct Choices {
     /// The styles and the variable fonts not to be written, by name.
     pub left_out: BTreeSet<String>,
     pub variable_out: BTreeSet<String>,
+    /// The glyphs left out of the fonts, each with the [`stamp`] it had then.
+    pub without: BTreeMap<String, String>,
     /// OTF, TTF, WOFF2, WOFF of the static fonts.
     pub formats: [bool; 4],
     pub remove_overlap: bool,
@@ -51,6 +55,7 @@ impl Default for Choices {
             variable: true,
             left_out: BTreeSet::new(),
             variable_out: BTreeSet::new(),
+            without: BTreeMap::new(),
             formats: [true, false, false, false],
             remove_overlap: true,
             autohint: true,
@@ -72,6 +77,24 @@ impl Default for Choices {
             folder: String::new(),
         }
     }
+}
+
+/// What a glyph was like when it was left out: its codes, its drawing and those it is built of, and the settings of the export
+/// that decide what a drawing may be. While they stay, the glyph is left out again without being asked about.
+pub fn stamp(font: &Font, glyph: &str, choices: &Choices) -> String {
+    let mut hasher = DefaultHasher::new();
+    (choices.fixed, choices.variable, choices.formats, choices.variable_formats, choices.truetype, choices.remove_overlap).hash(&mut hasher);
+    let (mut seen, mut next) = (BTreeSet::new(), vec![glyph.to_owned()]);
+    while let Some(name) = next.pop() {
+        let Some(glyph) = font.glyph(&name).filter(|_| seen.insert(name.clone())) else { continue };
+        glyph.unicodes.hash(&mut hasher);
+        serde_json::to_string(&glyph.layers).unwrap_or_default().hash(&mut hasher);
+        next.extend(glyph.layers.iter().flat_map(|layer| &layer.shapes).filter_map(|shape| match shape {
+            Shape::Component(component) => Some(component.glyph.clone()),
+            _ => None,
+        }));
+    }
+    format!("{:016x}", hasher.finish())
 }
 
 fn ticked<'n>(names: &[&'n str], on: &[bool]) -> Vec<&'n str> {
@@ -125,6 +148,8 @@ impl Choices {
             let get = |key: &str| window.get(key).unwrap_or(&Value::Null);
             out.left_out = names(get("leftOut"));
             out.variable_out = names(get("variableOut"));
+            let marks = get("without").as_object().into_iter().flatten();
+            out.without = marks.filter_map(|(name, mark)| Some((name.clone(), mark.as_str()?.to_owned()))).collect();
             tick(&FORMATS, &mut out.formats, get("formats"));
             tick(&["ttf", "woff2", "woff"], &mut out.variable_formats, get("variableFormats"));
             out.truetype = get("curves") != "cff2";
@@ -157,6 +182,7 @@ impl Choices {
         let mut out = json!({
             "leftOut": self.left_out,
             "variableOut": self.variable_out,
+            "without": self.without,
             "formats": ticked(&FORMATS, &self.formats),
             "variableFormats": ticked(&["ttf", "woff2", "woff"], &self.variable_formats),
             "curves": if self.truetype { "truetype" } else { "cff2" },

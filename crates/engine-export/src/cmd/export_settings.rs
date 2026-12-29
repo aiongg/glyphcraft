@@ -138,6 +138,8 @@ fn check_set(tab: Tab, set: &Map<String, Value>) -> std::result::Result<Map<Stri
 enum Choice {
     Switch,
     Names,
+    /// Names, each with a short mark.
+    Stamps,
     Pixels,
     One(&'static [&'static str]),
     Some(&'static [&'static str]),
@@ -161,6 +163,7 @@ const CHOICES: &[(&str, Choice)] = &[
     ("selected", Choice::Switch),
     ("leftOut", Choice::Names),
     ("variableOut", Choice::Names),
+    ("without", Choice::Stamps),
     ("formats", Choice::Some(&["otf", "ttf", "woff2", "woff"])),
     ("variableFormats", Choice::Some(&["ttf", "woff2", "woff"])),
     ("curves", Choice::One(&["truetype", "cff2"])),
@@ -178,6 +181,10 @@ impl Choice {
         match self {
             Choice::Switch => value.is_boolean(),
             Choice::Names => words(&|name| name.len() <= MAX_NAME_BYTES, MAX_CHOSEN_NAMES),
+            Choice::Stamps => value.as_object().is_some_and(|all| {
+                let short = |(name, stamp): (&String, &Value)| name.len() <= MAX_NAME_BYTES && stamp.as_str().is_some_and(|s| s.len() <= 64);
+                all.len() <= MAX_CHOSEN_NAMES && all.iter().all(short)
+            }),
             Choice::Pixels => value.as_f64().is_some_and(|pixels| (1.0..=16384.0).contains(&pixels)),
             Choice::One(known) => value.as_str().is_some_and(|word| known.contains(&word)),
             Choice::Some(known) => words(&|word| known.contains(&word), known.len()),

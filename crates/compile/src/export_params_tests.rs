@@ -4,7 +4,9 @@ use std::sync::Arc;
 
 use glyphcraft_features::evaluate::PairEvaluator;
 use glyphcraft_model::plist::{Array, Number, Value};
-use glyphcraft_model::{Component, Font, NodeKind, NumberDef, Param, Path, Shape, Snippet, SourceFormat};
+use glyphcraft_model::{
+    Axis, Component, Font, Instance, NodeKind, NumberDef, Param, Path, PerAxis, Shape, Snippet, SourceFormat, StyleClass, Target,
+};
 use skrifa::instance::{LocationRef, Size};
 use skrifa::raw::TableProvider;
 use skrifa::raw::tables::glyf::Glyph as RawGlyph;
@@ -715,4 +717,29 @@ fn a_code_font_is_marked_as_one_without_a_parameter() {
     f.glyph_mut("Aacute").unwrap().layers[0].width = 600.0;
     set(&mut f, "isFixedPitch", Value::Bool(false));
     assert_eq!(marks(&f).0, 0, "what the source says wins");
+}
+
+#[test]
+fn a_style_leaves_out_what_both_its_lists_name_and_gets_the_classes_it_states() {
+    let mut f = font();
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
+    Arc::make_mut(&mut f.masters)[0].location = PerAxis::as_read(vec![700.0]);
+    let mut bold = Instance { name: "Bold".into(), location: PerAxis::as_read(vec![700.0]), ..Instance::default() };
+    // A file can hold the list twice, the first one empty.
+    bold.params.0.push(Param::new("Remove Glyphs", list(&[])));
+    bold.params.0.push(Param::new("Remove Glyphs", list(&["a"])));
+    f.instances = vec![bold].into();
+    let export = |f: &Font| crate::compile(f, &Target::Instance(0), Flavour::TrueType, &Options::default()).unwrap();
+    let class = |out: &Compiled| {
+        let os2 = FontRef::new(&out.bytes).unwrap().os2().unwrap();
+        (os2.us_weight_class(), os2.us_width_class())
+    };
+    let out = export(&f);
+    assert!(!has(&out, "a") && has(&out, "A"), "{:?}", out.glyph_order);
+    // A source like a UFO, with no class of its own.
+    assert_eq!(class(&out), (400, 5));
+    let bold = &mut Arc::make_mut(&mut f.instances)[0];
+    bold.weight_class = Some(StyleClass::Number(800.0));
+    bold.width_class = Some(StyleClass::Number(3.0));
+    assert_eq!(class(&export(&f)), (800, 3));
 }
