@@ -736,7 +736,8 @@ fn a_style_leaves_out_what_both_its_lists_name_and_gets_the_classes_it_states() 
     };
     let out = export(&f);
     assert!(!has(&out, "a") && has(&out, "A"), "{:?}", out.glyph_order);
-    assert_eq!(class(&out), (700, 5));
+    // A source like a UFO, with no class of its own.
+    assert_eq!(class(&out), (400, 5));
     let bold = &mut Arc::make_mut(&mut f.instances)[0];
     bold.weight_class = Some(StyleClass::Number(800.0));
     bold.width_class = Some(StyleClass::Number(3.0));
