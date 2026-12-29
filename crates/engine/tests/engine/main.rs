@@ -396,6 +396,7 @@ mod variation_sequences;
 mod variation_tools;
 mod variations_file;
 mod versions;
+mod vertical_edit;
 mod vertical_metrics;
 mod view_export;
 mod view_switches;
