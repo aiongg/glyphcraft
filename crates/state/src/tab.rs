@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use glyphcraft_tools::{Selection, ShapeId};
 use serde::{Deserialize, Serialize};
 
-use crate::past::{Kind, Past};
+use crate::past::{Kind, Past, Seen, Stood};
 use crate::{MAX_LETTERS, MAX_LINES, TabId};
 
 /// The size a new line has, in points for one em.
@@ -303,11 +303,27 @@ impl Tab {
         self.noted(Kind::Other, change)
     }
 
+    /// The same where another letter takes the place of the open one: Undo takes it back with every tool, and what was seen
+    /// comes back with it.
+    pub fn exchange<R>(&mut self, change: impl FnOnce(&mut Tab) -> R) -> R {
+        self.noted(Kind::Exchanged, change)
+    }
+
+    /// Whether the change of the lines that Undo or Redo comes to exchanged a letter.
+    pub fn exchanged(&self, undo: bool) -> bool {
+        self.past.exchanged(undo)
+    }
+
+    fn seen(&self) -> Seen {
+        Seen { open: self.open, camera: self.camera }
+    }
+
     fn noted<R>(&mut self, kind: Kind, change: impl FnOnce(&mut Tab) -> R) -> R {
         if self.changing {
             return change(self);
         }
-        let (old, before) = (self.lines.clone(), (self.caret, self.text_selection().and(self.from)));
+        let old = self.lines.clone();
+        let before = Stood { caret: self.caret, from: self.text_selection().and(self.from), seen: (kind == Kind::Exchanged).then(|| self.seen()) };
         self.changing = true;
         let result = change(self);
         self.changing = false;
@@ -319,7 +335,7 @@ impl Tab {
     pub(crate) fn stamp(&mut self, font_step: u64) {
         if self.font_step != font_step {
             self.font_step = font_step;
-            self.past.rest();
+            self.past.font_changed(font_step);
         }
     }
 
@@ -335,7 +351,8 @@ impl Tab {
 
     /// Takes the last change of the lines back. `false` when the lines were changed otherwise since.
     pub fn undo(&mut self) -> bool {
-        let stood = self.past.undo(&mut self.lines);
+        let seen = self.seen();
+        let stood = self.past.undo(&mut self.lines, seen);
         self.stand_as(stood)
     }
 
@@ -345,13 +362,21 @@ impl Tab {
         self.stand_as(stood)
     }
 
-    fn stand_as(&mut self, stood: Option<(Caret, Option<Caret>)>) -> bool {
-        let Some((caret, from)) = stood else { return false };
+    fn stand_as(&mut self, stood: Option<Stood>) -> bool {
+        let Some(Stood { caret, from, seen }) = stood else { return false };
         match from {
             Some(from) => self.select_text(from, caret),
             None => self.set_caret(caret),
         }
         self.keep_open();
+        if let Some(seen) = seen {
+            if let Some(open) = seen.open {
+                self.open_at(open);
+            }
+            // One that was never shown has none; then the page stays as it is.
+            self.camera = seen.camera.or(self.camera);
+            self.fit = None;
+        }
         true
     }
 
@@ -518,7 +543,7 @@ impl Tab {
             // Undo of the font takes it back with its glyph.
             self.put_over(place, letter, added);
         } else {
-            self.as_one(|tab| tab.put_over(place, letter, added));
+            self.exchange(|tab| tab.put_over(place, letter, added));
         }
     }
 

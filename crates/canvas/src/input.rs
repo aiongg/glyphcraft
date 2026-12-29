@@ -282,10 +282,5 @@ fn other_glyph(page: &Page<'_>, next: bool) {
     let Some(at) = font.glyphs.iter().position(|glyph| glyph.name == name) else { return };
     let to = if next { at.checked_add(1) } else { at.checked_sub(1) };
     let Some(name) = to.and_then(|to| font.glyphs.iter().nth(to)).map(|glyph| glyph.name.to_string()) else { return };
-    page.cx.change_tab(move |tab| {
-        if let Some(letter) = tab.line_mut(place.line).and_then(|line| line.letters.get_mut(place.letter)) {
-            *letter = name;
-            tab.selection = glyphcraft_tools::Selection::new();
-        }
-    });
+    page.cx.change_tab(move |tab| tab.replace(place, name, false));
 }

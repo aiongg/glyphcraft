@@ -193,8 +193,11 @@ impl App {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
+#[allow(clippy::unwrap_used, clippy::indexing_slicing)]
 mod tests {
+    use glyphcraft_kit::Place;
+    use glyphcraft_kit::state::Camera;
+
     use super::*;
 
     /// With the window Kerning Groups in front, Undo takes back what was done in it, not an older change of the letter that is
@@ -225,5 +228,43 @@ mod tests {
         app.act(REDO, |app| app.run_row(REDO));
         app.act(REDO, |app| app.run_row(REDO));
         assert_eq!((of(&app, "one").as_deref(), of(&app, "two").as_deref()), (Some("first"), Some("second")));
+    }
+
+    /// A letter that took the place of the open one goes again with Undo, with any tool, and the font isn't touched.
+    #[test]
+    fn undo_brings_back_the_letter_that_another_took_the_place_of_and_leaves_the_font() {
+        let mut app = App::for_test();
+        app.session.execute("file.new", &json!({})).unwrap();
+        app.session.execute("glyph.addGlyphs", &json!({ "text": "one two", "keepNames": true })).unwrap();
+        app.settle();
+        let tab = app.desk().add(vec!["two".to_owned(), "one".to_owned()]).unwrap();
+        app.window.stand.front = Front::Tab(tab);
+        let place = Place { line: 0, letter: 1 };
+        let near = Camera { x: 40.0, y: 7.0, scale: 3.0, room: [800.0, 600.0] };
+        let now = app.desk().tab_mut(tab).unwrap();
+        now.open_at(place);
+        now.camera = Some(near);
+        app.settle();
+        let (font, before) = (app.doc().unwrap().font.clone(), app.doc().unwrap().history.undo.len());
+
+        app.act("the panel", |app| app.desk().tab_mut(tab).unwrap().replace(place, "two".to_owned(), false));
+        app.desk().tab_mut(tab).unwrap().camera = Some(Camera { scale: 1.0, ..near });
+        let seen = |app: &mut App| {
+            let tab = app.desk().tab(tab).unwrap();
+            (tab.lines()[0].letters.concat(), tab.open_place(), tab.camera.unwrap().scale)
+        };
+        assert_eq!(seen(&mut app), ("twotwo".to_owned(), Some(place), 1.0));
+        app.act(UNDO, |app| app.run_row(UNDO));
+        assert_eq!(seen(&mut app), ("twoone".to_owned(), Some(place), 3.0));
+        app.act(REDO, |app| app.run_row(REDO));
+        assert_eq!(seen(&mut app), ("twotwo".to_owned(), Some(place), 1.0));
+        app.act(UNDO, |app| app.run_row(UNDO));
+
+        assert!(app.doc().unwrap().font.same_as(&font));
+        assert_eq!(app.doc().unwrap().history.undo.len(), before);
+        // Drawing in the letter that came back ends what Redo would do.
+        app.act("the letter", |app| drop(app.execute("spacing.setWidth", &json!({ "glyphs": ["one"], "value": 321 })).unwrap()));
+        app.act(REDO, |app| app.run_row(REDO));
+        assert_eq!(seen(&mut app).0, "twoone");
     }
 }
