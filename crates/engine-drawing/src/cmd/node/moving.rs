@@ -789,6 +789,7 @@ fn duplicate_in(parts: &mut LayerPartsMut, t: &Targets, points: &BTreeMap<usize,
             }
         }
     }
+    crate::cmd::shared::name_copies(parts.shapes, &mut new_shapes);
     let mut copies = Copies { points: Vec::new(), shapes: Vec::new(), anchors: Vec::new(), guides: Vec::new(), annotations: Vec::new(), made };
     for (k, mut shape) in new_shapes.into_iter().enumerate() {
         translate_shape(&mut shape, d, step);

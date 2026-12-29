@@ -810,8 +810,9 @@ fn keep_masks(shapes: &mut [FragmentShape], from: u32, font: &Font) {
 }
 
 /// Adds pasted things to a layer, an anchor in the place of one of the same name. Returns the index of the first shape.
-fn add(parts: &mut LayerPartsMut, shapes: Vec<Shape>, anchors: Vec<Anchor>) -> usize {
+fn add(parts: &mut LayerPartsMut, mut shapes: Vec<Shape>, anchors: Vec<Anchor>) -> usize {
     let first = parts.shapes.len();
+    super::shared::name_copies(parts.shapes, &mut shapes);
     parts.shapes.extend(shapes);
     for a in anchors {
         match parts.anchors.iter_mut().rfind(|x| x.name == a.name) {

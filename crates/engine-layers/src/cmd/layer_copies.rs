@@ -143,7 +143,7 @@ fn copy_shapes(s: &mut Session, v: &Value) -> Result<Value> {
     }
     // Within one layer and side the originals stay: a copy gives up the identifier, which names one thing there.
     let beside = source.layer.id == to && t.side == to_side;
-    let shapes: Vec<Shape> = picked
+    let mut shapes: Vec<Shape> = picked
         .iter()
         .filter_map(|&i| source.parts.shapes.get(i))
         .map(|shape| {
@@ -159,6 +159,7 @@ fn copy_shapes(s: &mut Session, v: &Value) -> Result<Value> {
             copy
         })
         .collect();
+    super::shared::name_copies(target.parts(to_side).shapes, &mut shapes);
     let places: HashMap<usize, usize> = picked.iter().enumerate().map(|(n, &from)| (from, at + n)).collect();
     let hints: &[Hint] = match t.side {
         LayerSide::Foreground => &source.layer.info.hints,
