@@ -5,19 +5,23 @@
 //! from the document's drawings, at its masters and between them, as the window shows them; nothing is compiled. A drawing that
 //! is left out of the interpolation is not printed: its glyph looks as in a style there ([`crate::finished`]).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_compile::drawing::shown_outline;
-use glyphcraft_geom::{BezPath, PathEl};
-use glyphcraft_model::Font;
+use glyphcraft_geom::{BezPath, PathEl, Shape as _};
 use glyphcraft_model::alternates::switches_at;
-use glyphcraft_proof::{Colors as _, MAX_VECTOR_GLYPHS, MAX_VECTOR_SEGMENTS, PageMark, PlacedLetter, PlacedPages, ProofOptions};
+use glyphcraft_model::guide_follow::{Holder, placed};
+use glyphcraft_model::{Font, Glyph, Layer, metric};
+use glyphcraft_proof::{
+    Colors as _, MAX_VECTOR_GLYPHS, MAX_VECTOR_MARKS, MAX_VECTOR_SEGMENTS, Mark, PageMark, PlacedLetter, PlacedPages, ProofOptions, VectorInk,
+};
 use serde_json::{Map, Value};
 
 use super::Result;
 use super::proof::Source;
 use super::proof_color::{Letters, Place};
+use super::view_export::{guide_line, key_of, nodes, segments};
 use crate::EngineError;
 use crate::interp_cache::{InterpCache, ViewError, unblended};
 use crate::params::Params;
@@ -42,6 +46,8 @@ const BATCH: usize = 400;
 const LEAST: f64 = 0.3;
 const HIGH: f64 = 0.6;
 const SIDE: f64 = 0.05;
+/// How far guides go beyond a letter's heights, in ems.
+const BEYOND: f64 = 0.1;
 /// The parameters that go with the layout; another would have no effect.
 const KEYS: &[&str] = &["document", "layout", "placed", "pageSize", "color", "format", "output", "outputDir", "noClobber", "labelFont", "foot"];
 
@@ -77,9 +83,21 @@ struct Used {
     glyph: String,
 }
 
+/// What the letters of the pages show.
+#[derive(Clone, Copy)]
+struct Parts {
+    /// Their shapes are filled; otherwise they have a light fill and a thin contour.
+    filled: bool,
+    /// The nodes and handles of their paths.
+    nodes: bool,
+    /// Their own guides and those of their master, in the room of each letter.
+    guides: bool,
+}
+
 /// The pages as they were given, for one font.
 pub(super) struct Placed {
     size: [f64; 2],
+    parts: Parts,
     styles: Vec<Style>,
     sheets: Vec<Sheet>,
     used: Vec<Used>,
@@ -166,7 +184,12 @@ pub(super) fn read(p: &Params<'_>, raw: &Value, font: &Font) -> Result<Placed> {
         given => numbers(p, given, "pageSize")?,
     };
     let given = p.get("placed").ok_or_else(|| p.bad(format!("the layout {LAYOUT} needs `placed`")))?;
-    let map = object(p, given, "`placed`", &["styles", "sheets"])?;
+    let map = object(p, given, "`placed`", &["styles", "sheets", "filled", "nodes", "guides"])?;
+    let parts = Parts {
+        filled: map.get("filled").is_none_or(Value::is_null) || flag(p, map, "filled")?,
+        nodes: flag(p, map, "nodes")?,
+        guides: flag(p, map, "guides")?,
+    };
     let styles = list(p, map, "styles")?;
     let sheets = list(p, map, "sheets")?;
     if styles.len() > MAX_STYLES {
@@ -179,7 +202,7 @@ pub(super) fn read(p: &Params<'_>, raw: &Value, font: &Font) -> Result<Placed> {
     let mut reader = Reader { p, font, styles: styles.len(), left: MAX_PLACED, known: HashMap::new(), used: Vec::new() };
     let sheets = sheets.iter().map(|value| reader.sheet(value)).collect::<Result<Vec<_>>>()?;
     let used = reader.used;
-    Ok(Placed { size, styles, sheets, used })
+    Ok(Placed { size, parts, styles, sheets, used })
 }
 
 struct Reader<'a, 'p> {
@@ -279,9 +302,11 @@ struct Drawn {
     letter: Option<usize>,
     /// Its advance, in font units.
     width: f64,
+    /// Its nodes and handles, and its guides, in font units with y up from its origin.
+    nodes: Vec<Mark>,
+    guides: Vec<Mark>,
 }
 
-/// The letters of the pages as they are made.
 /// The closed contours of `outline`: an open path is not ink, so a filled page leaves it out.
 fn closed_only(outline: &BezPath) -> BezPath {
     let mut kept = Vec::new();
@@ -298,34 +323,97 @@ fn closed_only(outline: &BezPath) -> BezPath {
     BezPath::from_vec(kept)
 }
 
-struct Making {
+/// The letters of the pages as they are made.
+struct Making<'a> {
+    parts: Parts,
+    source: &'a Source,
     letters: Vec<PlacedLetter>,
     /// The style of each letter.
     styles: Vec<usize>,
     drawn: Vec<Drawn>,
-    /// How many segments the outlines may still have.
+    /// How many segments the outlines may still have, and how many nodes, handles and guides the letters.
     left: usize,
+    marks_left: usize,
 }
 
-impl Making {
-    /// Draws the glyph `nth` of `used` as the font `from` has it at its master `master`.
-    fn draw(&mut self, p: &Params<'_>, (nth, used): (usize, &Used), (from, master): (&Font, &str), colors: Option<&Letters>) -> Result<()> {
+/// Where a letter is drawn from: the font, its master, and the font whose drawing has the nodes.
+struct From<'a> {
+    font: &'a Font,
+    master: &'a str,
+    nodes: &'a Font,
+}
+
+impl Making<'_> {
+    /// Draws the glyph `nth` of `used`.
+    fn draw(&mut self, p: &Params<'_>, (nth, used): (usize, &Used), at: &From<'_>, colors: Option<&Letters>) -> Result<()> {
+        let From { font: from, master, .. } = *at;
         let Some(glyph) = from.glyph(&used.glyph) else { return Ok(()) };
         let Some(layer) = glyph.layer(master) else { return Ok(()) };
-        let segments = super::view_export::segments(&closed_only(&shown_outline(from, glyph, master).unwrap_or_default()));
+        let outline = shown_outline(from, glyph, master).unwrap_or_default();
+        let segments = segments(&closed_only(&outline));
         let left = self.left.checked_sub(segments.len());
         self.left = left.ok_or_else(|| p.bad(format!("the outlines have more than {MAX_VECTOR_SEGMENTS} segments: print fewer glyphs")))?;
         if self.letters.len() >= MAX_VECTOR_GLYPHS {
             return Err(p.bad(format!("the pages use more than {MAX_VECTOR_GLYPHS} different letters: print fewer glyphs")));
         }
         let color = colors.is_some_and(|colors| colors.has(&used.glyph));
+        let width = if layer.width.is_finite() { layer.width } else { 0.0 };
+        let drawing = at.nodes.glyph(&used.glyph).and_then(|glyph| Some((&**glyph, glyph.layer(master)?))).unwrap_or((&**glyph, layer));
+        let nodes = if self.parts.nodes { self.nodes(p, drawing.1)? } else { Vec::new() };
+        let guides = if self.parts.guides { self.guides(p, at.nodes, drawing, master, &outline)? } else { Vec::new() };
         if let Some(drawn) = self.drawn.get_mut(nth) {
-            *drawn = Drawn { letter: Some(self.letters.len()), width: if layer.width.is_finite() { layer.width } else { 0.0 } };
+            *drawn = Drawn { letter: Some(self.letters.len()), width, nodes, guides };
             self.letters.push(PlacedLetter { name: used.glyph.clone(), segments, color });
             self.styles.push(used.style);
         }
         Ok(())
     }
+
+    fn count(&mut self, p: &Params<'_>) -> Result<()> {
+        self.marks_left = self.marks_left.checked_sub(1).ok_or_else(|| too_many(p))?;
+        Ok(())
+    }
+
+    fn nodes(&mut self, p: &Params<'_>, layer: &Layer) -> Result<Vec<Mark>> {
+        let mut marks = Vec::new();
+        nodes(layer, |x, y| [x, y], &mut |mark| {
+            self.count(p)?;
+            marks.push(mark);
+            Ok::<(), EngineError>(())
+        })?;
+        Ok(marks)
+    }
+
+    /// The guides of `layer` and those of its master that are for `glyph`, as far as the letter goes: its advance and the
+    /// heights of the font, and more where the outline does.
+    fn guides(&mut self, p: &Params<'_>, font: &Font, (glyph, layer): (&Glyph, &Layer), master: &str, outline: &BezPath) -> Result<Vec<Mark>> {
+        let em = f64::from(font.units_per_em.max(1));
+        let Ok(master) = font.master(master) else { return Ok(Vec::new()) };
+        let width = if layer.width.is_finite() { layer.width } else { 0.0 };
+        let mut room =
+            [0.0, font.metric_pos(master, metric::DESCENDER, -0.2 * em), width.max(0.0), font.metric_pos(master, metric::ASCENDER, 0.8 * em)];
+        let bounds = outline.bounding_box();
+        if !outline.elements().is_empty() && [bounds.x0, bounds.y0, bounds.x1, bounds.y1].iter().all(|v| v.is_finite()) {
+            room = [room[0].min(bounds.x0), room[1].min(bounds.y0), room[2].max(bounds.x1), room[3].max(bounds.y1)];
+        }
+        let room = [room[0], -room[3] - BEYOND * em, room[2], -room[1] + BEYOND * em];
+        let hidden = super::guide::out_of_scope(font, &self.source.glyph_data, glyph, master);
+        let own = layer.info.guides.iter().map(|guide| placed(guide, Holder::Layer, layer.width));
+        let shared =
+            master.guides.iter().enumerate().filter(|(at, _)| !hidden.contains(at)).map(|(_, guide)| placed(guide, Holder::Master, layer.width));
+        let mut marks = Vec::new();
+        for guide in own.chain(shared) {
+            if let Some((from, to)) = guide_line(&guide, |x, y| [x, -y], room) {
+                self.count(p)?;
+                marks.push(Mark::Line { from: [from[0], -from[1]], to: [to[0], -to[1]], ink: VectorInk::Guide });
+            }
+        }
+        Ok(marks)
+    }
+}
+
+fn too_many(p: &Params<'_>) -> EngineError {
+    p.bad(format!("the letters show more than {MAX_VECTOR_MARKS} nodes, handles and guides: print fewer glyphs"))
 }
 
 impl Placed {
@@ -349,11 +437,13 @@ impl Placed {
         let finished = crate::finished::finished(font, Some(&source.glyph_data)).unwrap_or_else(|| Arc::clone(font));
         let Making { letters, styles, drawn, .. } = self.letters(p, source, &finished, color)?;
         let em = f64::from(font.units_per_em.max(1));
-        let pages = self.sheets.iter().map(|sheet| page(sheet, &drawn, em)).collect();
+        let mut left = MAX_VECTOR_MARKS;
+        let pages = self.sheets.iter().map(|sheet| page(sheet, &drawn, em, &mut left).ok_or_else(|| too_many(p))).collect::<Result<_>>()?;
         let pages = PlacedPages {
             title: self.label(font),
             foot: super::proof::foot_line(p)?,
             size: self.size,
+            outlined: !self.parts.filled,
             letters,
             pages,
             label_font: super::proof::label_font(p)?,
@@ -384,10 +474,18 @@ impl Placed {
     }
 
     /// The letters of every style: at a master as `finished` has them ([`crate::finished::finished`]).
-    fn letters(&self, p: &Params<'_>, source: &Source, finished: &Arc<Font>, color: bool) -> Result<Making> {
+    fn letters<'s>(&self, p: &Params<'_>, source: &'s Source, finished: &Arc<Font>, color: bool) -> Result<Making<'s>> {
         let font = &source.font;
         let drawn = self.used.iter().map(|_| Drawn::default()).collect();
-        let mut making = Making { letters: Vec::new(), styles: Vec::new(), drawn, left: MAX_VECTOR_SEGMENTS };
+        let mut making = Making {
+            parts: self.parts,
+            source,
+            letters: Vec::new(),
+            styles: Vec::new(),
+            drawn,
+            left: MAX_VECTOR_SEGMENTS,
+            marks_left: MAX_VECTOR_MARKS,
+        };
         let mut blends = InterpCache::new();
         for (nth, style) in self.styles.iter().enumerate() {
             let used: Vec<(usize, &Used)> = self.used.iter().enumerate().filter(|(_, used)| used.style == nth).collect();
@@ -405,7 +503,7 @@ impl Placed {
             let (made, drawn): (Vec<_>, Vec<_>) = used.into_iter().partition(|(_, used)| own.is_none() || switches(used));
             for one in drawn {
                 if let Some(id) = own {
-                    making.draw(p, one, (finished, id), colors.as_ref())?;
+                    making.draw(p, one, &From { font: finished, master: id, nodes: font }, colors.as_ref())?;
                 }
             }
             for batch in made.chunks(BATCH) {
@@ -420,10 +518,13 @@ impl Placed {
                 };
                 for one in batch {
                     let whole = unblended(font, view.as_deref(), &one.1.glyph.as_str().into()).is_none();
-                    let there = view.as_deref().filter(|_| whole).and_then(|view| Some((view, view.masters.first()?.id.as_str())));
+                    let there = view
+                        .as_deref()
+                        .filter(|_| whole)
+                        .and_then(|view| Some(From { font: view, master: view.masters.first()?.id.as_str(), nodes: view }));
                     // A glyph with a part that does not blend is not drawn without that part: a master has its own drawing.
-                    if let Some(from) = there.or_else(|| own.map(|id| (&**finished, id))) {
-                        making.draw(p, *one, from, colors.as_ref())?;
+                    if let Some(from) = there.or_else(|| own.map(|id| From { font: finished, master: id, nodes: font })) {
+                        making.draw(p, *one, &from, colors.as_ref())?;
                     }
                 }
             }
@@ -432,8 +533,9 @@ impl Placed {
     }
 }
 
-/// What stands on a sheet; `em` is the font's units per em.
-fn page(sheet: &Sheet, drawn: &[Drawn], em: f64) -> Vec<PageMark> {
+/// What stands on a sheet, the guides over the letters and the nodes over both; `em` is the font's units per em and `left`
+/// how many more nodes, handles and guides the pages take. `None` when that is too few.
+fn page(sheet: &Sheet, drawn: &[Drawn], em: f64, left: &mut usize) -> Option<Vec<PageMark>> {
     let mut marks = sheet.marks.clone();
     for (mark, line) in &sheet.widths {
         let first = sheet.lines.get(*line).and_then(|line| line.glyphs.first()).and_then(|(nth, ..)| drawn.get(*nth));
@@ -441,14 +543,17 @@ fn page(sheet: &Sheet, drawn: &[Drawn], em: f64) -> Vec<PageMark> {
             *text = format!("{}", first.width.round());
         }
     }
+    let (mut guides, mut nodes) = (Vec::new(), Vec::new());
+    // A guide of the master is in one place for all marks on a letter.
+    let mut seen = HashSet::new();
     for line in &sheet.lines {
         let scale = line.size / em;
         let last = line.glyphs.last().and_then(|(nth, x, _)| Some(x + drawn.get(*nth)?.width));
         let shift = last.filter(|_| line.middle).map_or(0.0, |end| end / 2.0);
-        let [left, baseline] = line.at;
+        let [start, baseline] = line.at;
         for (nth, x, y) in &line.glyphs {
             let Some(glyph) = drawn.get(*nth) else { continue };
-            let (x, y) = (left + (x - shift) * scale, baseline - y * scale);
+            let (x, y) = (start + (x - shift) * scale, baseline - y * scale);
             marks.push(match glyph.letter {
                 Some(letter) => PageMark::Letter { letter, at: [x, y], scale },
                 None => {
@@ -456,7 +561,20 @@ fn page(sheet: &Sheet, drawn: &[Drawn], em: f64) -> Vec<PageMark> {
                     PageMark::Frame([x + SIDE * line.size, y - HIGH * line.size, wide, HIGH * line.size])
                 }
             });
+            *left = left.checked_sub(glyph.guides.len().saturating_add(glyph.nodes.len()))?;
+            let at = |[px, py]: [f64; 2]| [x + px * scale, y - py * scale];
+            let moved = |mark: &Mark| match *mark {
+                Mark::Line { from, to, ink } => Mark::Line { from: at(from), to: at(to), ink },
+                Mark::Node { at: place, on_curve } => Mark::Node { at: at(place), on_curve },
+                other => other,
+            };
+            guides.extend(glyph.guides.iter().map(moved).filter(|mark| match mark {
+                Mark::Line { from, to, .. } => seen.insert(key_of(*from, *to)),
+                _ => true,
+            }));
+            nodes.extend(glyph.nodes.iter().map(moved));
         }
     }
-    marks
+    marks.extend(guides.into_iter().chain(nodes).map(PageMark::Drawing));
+    Some(marks)
 }
