@@ -496,3 +496,17 @@ fn an_arrow_slides_only_one_unlocked_on_curve_node() {
     p.nodes[6].locked = true;
     assert!(slide_key(&Scene::new("n", "m01", &layer), &one(6), 1.0).is_none(), "a locked node");
 }
+
+#[test]
+fn alt_dragging_a_smooth_node_slides_it_between_its_handles() {
+    let alt = Modifiers { alt: true, ..NONE };
+    // Across the line: only the share along it counts, and both handles stay.
+    let mut h = Harness::new(nudge_layer());
+    h.drag((120.0, 120.0), (140.0, 120.0), alt);
+    assert_moves(&h, &[((0, 3), (10.0, 10.0))]);
+
+    // Far past a handle: the node stops on it.
+    let mut h = Harness::new(nudge_layer());
+    h.drag((120.0, 120.0), (400.0, 400.0), alt);
+    assert_moves(&h, &[((0, 3), (40.0, 40.0))]);
+}
