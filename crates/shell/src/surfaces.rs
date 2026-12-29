@@ -33,9 +33,12 @@ const WINDOW_GROUPS: egui::Vec2 = vec2(980.0, 640.0);
 /// The window Checks has the list of its problems beside their pictures, two in a row at least.
 const WINDOW_CHECKS: egui::Vec2 = vec2(980.0, 600.0);
 const WINDOW_CHECKS_LEAST: egui::Vec2 = vec2(640.0, 420.0);
+/// The window Proof has the sheets and their switches beside the pages.
+const WINDOW_PROOF: egui::Vec2 = vec2(980.0, 690.0);
+const WINDOW_PROOF_LEAST: egui::Vec2 = vec2(640.0, 480.0);
 /// The windows that take the height of their page and scroll it themselves: craft keeps the height it measured first, and would
 /// scroll a page that got lower.
-const FITTED: [&str; 2] = ["22.2.1", "22.2.3"];
+const FITTED: [&str; 3] = ["22.2.1", "22.2.3", "22.2.6"];
 const PAGES: f32 = 130.0;
 
 /// The rows that open a part with another name than theirs.
@@ -226,9 +229,14 @@ fn window(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
         "22.1" => WINDOW_INFO,
         "22.2.14" => WINDOW_GROUPS,
         "22.2.3" => WINDOW_CHECKS,
+        "22.2.6" => WINDOW_PROOF,
         _ => WINDOW,
     };
-    let least = if surface.id == "22.2.3" { WINDOW_CHECKS_LEAST } else { WINDOW_LEAST };
+    let least = match surface.id {
+        "22.2.3" => WINDOW_CHECKS_LEAST,
+        "22.2.6" => WINDOW_PROOF_LEAST,
+        _ => WINDOW_LEAST,
+    };
     let shown = ViewportWindow::new(surface.name)
         .kind(ViewportWindowKind::App)
         .overlay(move |overlay| overlay.size(size).min_size(least).body_scroll(!fits))

@@ -33,6 +33,8 @@ pub struct Sheet {
     pub style_name: String,
     pub page: [f64; 2],
     pub color: bool,
+    /// A name under each glyph.
+    pub names: bool,
 }
 
 /// A glyph with the box of its drawing (left, bottom, right, top; `None` without one) and its advance, in font units.
@@ -131,7 +133,9 @@ pub fn request(cx: &Cx<'_>, font: &Font, sheet: &Sheet) -> Result<Value, &'stati
                     true => one.glyph.name.chars().take(most.saturating_sub(1)).chain(['…']).collect(),
                     false => one.glyph.name.clone(),
                 };
-                names.push(json!({ "text": name, "size": NAME_SIZE, "at": [middle, upper + cell[1] - 4.0], "middle": true }));
+                if sheet.names {
+                    names.push(json!({ "text": name, "size": NAME_SIZE, "at": [middle, upper + cell[1] - 4.0], "middle": true }));
+                }
             }
             let foot = format!("{title}    {} / {pages}", page + 1);
             names.push(json!({ "text": foot, "size": FOOT_SIZE, "at": [MARGIN, height - MARGIN] }));

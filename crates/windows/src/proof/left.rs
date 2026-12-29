@@ -1,0 +1,257 @@
+//! The left of the window Proof: the sheets as small pages, what the chosen one can show, and the foot.
+
+use std::rc::Rc;
+
+use craft::theme::Variant;
+use craft::ui::buttons::Button;
+use craft::ui::contract::{Bind, Props as _, Show as _, Sizing};
+use craft::ui::text::TextField;
+use egui::{Align, FontId, Layout, Rect, Role, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, pos2, vec2};
+use glyphcraft_kit::controls::{button, icon_toggle, pick};
+use glyphcraft_kit::letters::{BezPath, fill};
+use glyphcraft_kit::menu::{menu_letter, menu_words};
+use glyphcraft_kit::{Cx, Look, Value, gap, json, size};
+use glyphcraft_widgets::fields::page_height;
+use glyphcraft_widgets::print::Print;
+
+use super::{ALL, BESIDE, LINE, LINE_SIZE, LINE_SIZES, Made, PAPERS, Proof, SELECTED, SHEETS, SIZES, TEXT, choose, keep, save};
+
+/// A small page and the cell around it.
+const PAGE: egui::Vec2 = egui::vec2(54.0, 70.0);
+const CELL: f32 = 114.0;
+const EDGE: f32 = 12.0;
+const BETWEEN: f32 = 4.0;
+const FOOT: f32 = 52.0;
+/// The most letters of the text field.
+const MOST: usize = 10_000;
+
+impl Proof {
+    /// `ready` are the pages that can be saved and printed.
+    pub(super) fn left(&mut self, ui: &mut Ui, cx: &Cx<'_>, rect: Rect, styles: &[Value], ready: Option<&Made>) {
+        let look = Look::of(ui);
+        ui.painter().rect_filled(rect, 0.0, look.pane);
+        ui.painter().vline(rect.right() - 0.5, rect.y_range(), look.rule());
+        let low = (rect.bottom() - FOOT).max(rect.top());
+        let above = Rect::from_min_max(rect.min, pos2(rect.right() - 1.0, low));
+        let mut scrolled = ui.new_child(UiBuilder::new().max_rect(above).id_salt("choices"));
+        ScrollArea::vertical().auto_shrink(false).max_height(above.height()).show(&mut scrolled, |ui| {
+            self.sheets(ui, cx);
+            let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+            ui.painter().hline(line.x_range(), line.center().y, look.rule());
+            ui.add_space(14.0);
+            ui.horizontal_top(|ui| {
+                ui.add_space(gap::L);
+                let width = rect.width() - 2.0 * gap::L;
+                ui.vertical(|ui| {
+                    ui.set_width(width);
+                    ui.spacing_mut().item_spacing.y = 10.0;
+                    self.options(ui, cx, styles, width);
+                });
+            });
+            ui.add_space(gap::M);
+        });
+
+        ui.painter().hline(rect.x_range(), low, look.rule());
+        let foot = Rect::from_min_max(pos2(rect.left() + gap::L, low), pos2(rect.right() - gap::L, rect.bottom()));
+        let mut foot = ui.new_child(UiBuilder::new().max_rect(foot).id_salt("foot").layout(Layout::right_to_left(Align::Center)));
+        foot.spacing_mut().item_spacing.x = 10.0;
+        let can = ready.is_some();
+        if Button::new("Print…".to_owned()).variant(Variant::PRIMARY).enabled(can).show(&mut foot).clicked()
+            && let Some(made) = ready
+        {
+            let family = cx.font().map(|font| font.family_name.clone()).unwrap_or_default();
+            self.print = Some(Print::new(format!("{family} Proof"), made.pdf.to_vec()));
+        }
+        if Button::new("Save PDF…".to_owned()).enabled(can).show(&mut foot).clicked()
+            && let Some(made) = ready
+        {
+            save(cx, Rc::clone(&self.said), (*made.asked).clone());
+        }
+    }
+
+    fn sheets(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
+        let look = Look::of(ui);
+        let rows = SHEETS.len().div_ceil(4);
+        let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), EDGE + rows as f32 * (CELL + BETWEEN) + 6.0), Sense::hover());
+        let wide = (area.width() - 2.0 * EDGE - 3.0 * BETWEEN) / 4.0;
+        let chosen = self.sheet.unwrap_or(ALL);
+        self.thumbs.read(cx);
+        for (at, (name, _)) in SHEETS.iter().enumerate() {
+            let corner = area.min + vec2(EDGE + (at % 4) as f32 * (wide + BETWEEN), EDGE + (at / 4) as f32 * (CELL + BETWEEN));
+            let cell = Rect::from_min_size(corner, vec2(wide, CELL));
+            let why = Self::unavailable(cx, at);
+            let response = ui.interact(cell, ui.scope_id().with(("sheet", at)), if why.is_none() { Sense::click() } else { Sense::hover() });
+            response.widget_info(|| WidgetInfo::selected(Role::RadioButton, why.is_none(), at == chosen, *name));
+            if at == chosen {
+                ui.painter().rect_filled(cell, 7.0, look.chosen);
+            } else if why.is_none() && response.hovered() {
+                ui.painter().rect_filled(cell, 7.0, look.hover);
+            }
+            if response.has_focus() {
+                ui.painter().rect_stroke(cell, 7.0, Stroke::new(2.0, look.hold), StrokeKind::Inside);
+            }
+            let page = Rect::from_min_size(pos2(cell.center().x - PAGE.x / 2.0, cell.top() + 7.0), PAGE);
+            self.thumbs.paint(ui, cx, at, page);
+            if why.is_some() {
+                ui.painter().rect_filled(page.expand(1.0), 0.0, look.pane.gamma_multiply(0.65));
+            }
+            let color = if why.is_some() { look.pale } else { look.text };
+            let mut job = egui::text::LayoutJob::simple((*name).to_owned(), FontId::proportional(size::WORDS), color, wide - 2.0);
+            job.halign = Align::Center;
+            for section in &mut job.sections {
+                section.format.line_height = Some(13.0);
+            }
+            let galley = ui.painter().layout_job(job);
+            ui.painter().galley(pos2(cell.center().x, page.bottom() + 5.0), galley, color);
+            if let Some(why) = why {
+                response.on_hover_text(why);
+            } else if response.clicked() && at != chosen {
+                self.sheet = Some(at);
+                keep(cx, json!({ "sheet": name }));
+            }
+        }
+    }
+
+    fn options(&mut self, ui: &mut Ui, cx: &Cx<'_>, styles: &[Value], width: f32) {
+        let sheet = self.sheet.unwrap_or(ALL);
+        if sheet != BESIDE && sheet != LINE {
+            self.style_menu(ui, cx, styles, width);
+        }
+        if sheet == LINE {
+            let sizes: Vec<String> = LINE_SIZES.iter().map(|size| format!("{size} pt")).collect();
+            if let Some(at) = pick(ui, "Size", self.line_size.unwrap_or(LINE_SIZE), &sizes, width) {
+                self.line_size = Some(at);
+            }
+        }
+        if sheet == BESIDE {
+            if button(ui, "Choose Font…") {
+                choose(cx, Rc::clone(&self.other));
+            }
+            let name = self.other.borrow().as_ref().and_then(|path| path.file_name()).map(|name| name.to_string_lossy().into_owned());
+            if let Some(name) = name {
+                ui.add(egui::Label::new(egui::RichText::new(name).size(size::WORDS).color(Look::of(ui).text)).truncate());
+            }
+        }
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = gap::XS;
+            let papers: Vec<String> = PAPERS.iter().map(|one| one.0.to_owned()).collect();
+            let field = width - 2.0 * (size::CONTROL + gap::XS) - gap::XS;
+            if let Some(at) = pick(ui, "Paper", self.paper, &papers, field) {
+                self.paper = at;
+                if let Some(paper) = PAPERS.get(at) {
+                    keep(cx, json!({ "paper": paper.1 }));
+                }
+            }
+            ui.add_space(gap::XS);
+            if icon_toggle(ui, "page-upright", "Upright", !self.landscape) {
+                self.landscape = false;
+            }
+            if icon_toggle(ui, "page-across", "Across", self.landscape) {
+                self.landscape = true;
+            }
+        });
+        self.switches(ui, cx, sheet);
+        if sheet == SIZES || sheet == TEXT {
+            let field = TextField::new("Text".to_owned(), Bind::bound(&mut self.text))
+                .sizing(Sizing::FillWidth)
+                .limit(MOST)
+                .lines(3)
+                .max_lines(6)
+                .id_salt("proof text");
+            ui.allocate_ui_with_layout(vec2(width, page_height(3)), Layout::left_to_right(Align::Min), |ui| {
+                ui.set_width(width);
+                field.show(ui);
+            });
+        }
+        let said = self.said.borrow().clone();
+        if !said.is_empty() {
+            ui.add(egui::Label::new(egui::RichText::new(said).size(size::WORDS).color(Look::of(ui).warn)).wrap());
+        }
+    }
+
+    /// The icons that switch parts of the chosen sheet.
+    fn switches(&mut self, ui: &mut Ui, cx: &Cx<'_>, sheet: usize) {
+        // On a sheet of letters color does nothing for a font without it.
+        let color = sheet != BESIDE && (sheet == ALL || sheet == SELECTED || self.colored(cx));
+        if !color && sheet != ALL && sheet != SELECTED {
+            return;
+        }
+        let on = self.color(cx);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = gap::XS;
+            if sheet == SELECTED {
+                let parts = &mut self.parts;
+                for (icon, tip, on) in [
+                    ("fill", "Filled", &mut parts.filled),
+                    ("handle", "Nodes", &mut parts.nodes),
+                    ("anchor", "Anchors", &mut parts.anchors),
+                    ("heights", "Metrics", &mut parts.metrics),
+                    ("tool-type", "Names", &mut parts.names),
+                ] {
+                    if icon_toggle(ui, icon, tip, *on) {
+                        *on = !*on;
+                    }
+                }
+            }
+            if sheet == ALL && icon_toggle(ui, "tool-type", "Names", !self.nameless) {
+                self.nameless = !self.nameless;
+            }
+            if color && icon_toggle(ui, "palette", "Color", on) {
+                self.color = Some(!on);
+            }
+        });
+    }
+
+    /// The master or style, with the letter n as it looks there before each name.
+    fn style_menu(&mut self, ui: &mut Ui, cx: &Cx<'_>, styles: &[Value], width: f32) {
+        let (Some(font), Some(doc)) = (cx.font(), cx.doc()) else { return };
+        let Some(n) = font.encoded_glyph(u32::from('n')).map(|glyph| glyph.name.to_string()) else {
+            let names: Vec<String> = styles.iter().filter_map(|one| one.get("label").and_then(Value::as_str).map(str::to_owned)).collect();
+            if let Some(at) = pick(ui, "Style", self.style.unwrap_or(0), &names, width) {
+                self.style = Some(at);
+            }
+            return;
+        };
+        let mut letters: Vec<Option<std::sync::Arc<BezPath>>> = Vec::new();
+        for style in styles {
+            let instance = style.get("index").and_then(Value::as_u64).and_then(|at| usize::try_from(at).ok());
+            letters.push(match instance {
+                Some(at) => {
+                    let key = at.to_string();
+                    if let Some(instance) = font.instances.get(at) {
+                        let location: serde_json::Map<String, Value> = font
+                            .axes
+                            .iter()
+                            .map(|axis| axis.tag.clone())
+                            .zip(instance.location.in_order(&font.axes).iter().map(|place| json!(place)))
+                            .collect();
+                        self.words.ask(ui, cx, font, &key, "n", &Value::Object(location));
+                    }
+                    self.words.word(&key).and_then(|word| word.letters.first()).map(|letter| letter.1.clone())
+                }
+                None => style.get("id").and_then(Value::as_str).and_then(|id| cx.letters.outline(doc, &n, id)),
+            });
+        }
+        let now = self.style.unwrap_or(0);
+        let label = |style: &Value| style.get("label").and_then(Value::as_str).unwrap_or_default().to_owned();
+        let shown = styles.get(now).map(label).unwrap_or_default();
+        let em = f32::from(font.units_per_em.max(1));
+        let at = ui.cursor().min;
+        let mut taken = None;
+        // The room before the name is for the letter.
+        menu_words(ui, "Style", &format!("      {shown}"), width, |ui| {
+            for (place, (style, letter)) in styles.iter().zip(&letters).enumerate() {
+                if menu_letter(ui, &label(style), place == now, letter.clone(), em) {
+                    taken = Some(place);
+                }
+            }
+        });
+        if let Some(Some(letter)) = letters.get(now) {
+            let origin = pos2(at.x + gap::S, at.y + size::CONTROL - 7.0);
+            fill(ui.painter(), letter, origin, 19.0 / em, Look::of(ui).text);
+        }
+        if let Some(taken) = taken {
+            self.style = Some(taken);
+        }
+    }
+}

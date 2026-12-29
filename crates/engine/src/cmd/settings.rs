@@ -159,6 +159,7 @@ fn writers(r: crate::settings::Reserved) -> &'static [&'static str] {
         Reserved::TrustedDevices => &["sharing.answerDevice", "settings.resetTrustedDevices"],
         Reserved::ShownReporters => &["view.showReporter"],
         Reserved::ExportSettings => &["file.exportStatic", "file.exportVariable"],
+        Reserved::ProofChoices => &["font.setProofChoices"],
         Reserved::Shortcuts => &["settings.setShortcut", "settings.removeShortcut", "settings.resetShortcut", "settings.importShortcuts"],
         Reserved::ScriptCommands => &["script.allowCommands"],
         Reserved::OwnTheme => &["app.appearance", "app.settings"],

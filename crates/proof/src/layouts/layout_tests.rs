@@ -10,7 +10,8 @@ use glyphcraft_model::{Font, Path, Shape, Snippet};
 
 use crate::font::{self, Face};
 use crate::page::{self, Document, Ink, Item};
-use crate::{ProofFormat, ProofOptions, Sheet, proof};
+use crate::vector::Segment;
+use crate::{GlyphDrawing, GlyphPage, ProofFormat, ProofOptions, Sheet, proof};
 
 /// A font with `.notdef` and the given glyphs, each a rectangle `x0..x1` by `0..700`.
 fn model(family: &str, glyphs: &[(&str, u32, f64, f64)]) -> Font {
@@ -647,4 +648,27 @@ fn a_cid_keyed_font_keeps_its_baseline_on_a_sheet_without_hints() {
     };
     assert_ne!(boxes(Some(-120.0)), boxes(Some(0.0)));
     assert_eq!(boxes(None), boxes(Some(-120.0)));
+}
+
+/// Every glyph asked for gets its page, with its drawing on it, whatever parts are left out; a drawing that is given takes
+/// the place of the compiled outline.
+#[test]
+fn a_page_of_one_glyph_keeps_its_glyph_whatever_is_left_out() {
+    let font = [ttf("Parts", ABC)];
+    let drawing = GlyphDrawing {
+        glyph: "A".into(),
+        outline: vec![Segment::Move([0.0, 0.0]), Segment::Line([300.0, 0.0]), Segment::Line([300.0, 300.0]), Segment::Close],
+        anchors: vec![("top".into(), [150.0, 700.0])],
+    };
+    let bare = GlyphPage { filled: true, nodes: false, coordinates: false, anchors: false, metrics: false, names: false };
+    for parts in [GlyphPage::default(), bare] {
+        let options =
+            ProofOptions { glyphs: vec!["A".into(), "B".into()], glyph_page: parts, drawings: vec![drawing.clone()], ..sheet(Sheet::GlyphPerPage) };
+        let doc = layout(&font, &options);
+        assert_eq!(doc.pages.len(), 2, "{parts:?}");
+        assert_eq!((primary(&doc, 0), primary(&doc, 1)), (vec!["A".to_owned()], vec!["B".to_owned()]), "{parts:?}");
+        assert_eq!(doc.glyphs[0].outline.els.len(), 4, "the drawing of A");
+        assert_eq!(doc.glyphs[1].outline.els.len(), 5, "the compiled outline of B");
+        assert_eq!(labels(&doc, 0).iter().any(|label| label == "top"), parts.anchors, "{parts:?}");
+    }
 }

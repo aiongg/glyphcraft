@@ -36,6 +36,7 @@
 
 mod color;
 mod font;
+mod glyph_page;
 mod helvetica;
 mod html;
 mod interp_report;
@@ -52,6 +53,7 @@ mod vector;
 mod web_page;
 
 pub use color::{ColorDrawing, ColorFill, ColorPicture, Colors};
+pub use glyph_page::{GlyphDrawing, GlyphPage};
 pub use interp_report::{InterpolationReport, MAX_REPORT_DRAWINGS, MAX_REPORT_PROBLEMS, ReportDrawing, ReportGlyph, write_interpolation_report};
 pub use layouts::{ELEMENTS, MAX_SET_FONTS, Metrics, SETTINGS, Setting, SettingValue};
 pub use page::grid_size_for;
@@ -237,6 +239,10 @@ pub struct ProofOptions {
     /// Decimal places of the path data in an SVG proof, at most [`MAX_PRECISION`]; `None` is
     /// three. The other formats do not read it.
     pub precision: Option<u8>,
+    /// What the pages with one glyph each show.
+    pub glyph_page: GlyphPage,
+    /// Drawings those pages show in place of the compiled outlines.
+    pub drawings: Vec<GlyphDrawing>,
 }
 
 impl Default for ProofOptions {
@@ -274,6 +280,8 @@ impl Default for ProofOptions {
             run_fonts: Vec::new(),
             page_groups: Vec::new(),
             precision: None,
+            glyph_page: GlyphPage::default(),
+            drawings: Vec::new(),
         }
     }
 }

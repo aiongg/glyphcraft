@@ -173,6 +173,8 @@ wat = "1.228"
 
 # ui: egui and eframe are the craft fork (`[patch.crates-io]` below).
 egui = { version = "0.37", default-features = false }
+# The language and region of the computer.
+sys-locale = "0.3"
 eframe = { version = "0.37", default-features = false }
 # HTTPS for the desktop app's network extension indexes (MIT OR Apache-2.0). rustls with the ring
 # provider and the bundled Mozilla root certificates: no OpenSSL. Never in a crate that builds for wasm.

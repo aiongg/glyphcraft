@@ -10,6 +10,12 @@ use serde_json::{Map, Value, json};
 
 use super::*;
 use crate::params::Params;
+use crate::settings::Reserved;
+
+/// The longest name of a sheet that is kept.
+const MAX_SHEET_NAME: usize = 64;
+/// The names of the paper sizes.
+const PAPER_NAMES: [&str; 3] = ["letter", "a4", "a3"];
 
 /// Longest text the preset takes, in bytes.
 const MAX_TEXT: usize = 16 << 10;
@@ -43,15 +49,63 @@ const KEYS: &[&str] = &[
 ];
 
 pub fn specs() -> Vec<CommandSpec> {
-    vec![cmd!(
-        query "font.proofStyles",
-        "List Masters and Instances for Proofs",
-        [],
-        None,
-        "{} the masters and static instances of the active document that `font.proof` with `document` can show → {styles: [{kind: \"master\"|\"instance\", id?: master id (masters), index?: position in the font's instances (instances), label: name (`#n` for an unnamed instance, which is also what `instance` takes), default: bool (the default master)}]}",
-        has_doc,
-        styles
-    )]
+    vec![
+        cmd!(
+            query "font.proofStyles",
+            "List Masters and Instances for Proofs",
+            [],
+            None,
+            "{} the masters and static instances of the active document that `font.proof` with `document` can show → {styles: [{kind: \"master\"|\"instance\", id?: master id (masters), index?: position in the font's instances (instances), label: name (`#n` for an unnamed instance, which is also what `instance` takes), default: bool (the default master)}]}",
+            has_doc,
+            styles
+        ),
+        cmd!(
+            query "font.proofChoices",
+            "Read Proof Choices",
+            [],
+            None,
+            "{} the sheet and the paper the window Proof used last → {sheet?: string, paper?: \"letter\"|\"a4\"|\"a3\"}, without a key that was never set",
+            always,
+            choices
+        ),
+        cmd!(
+            "font.setProofChoices",
+            "Keep Proof Choices",
+            [],
+            None,
+            "{sheet?: string (at most 64 bytes), paper?: \"letter\"|\"a4\"|\"a3\"} keeps them for the next time the window Proof opens; a key left out stays → {sheet?, paper?}",
+            always,
+            set_choices
+        ),
+    ]
+}
+
+fn kept(s: &Session) -> Map<String, Value> {
+    s.settings().reserved::<Map<String, Value>>(Reserved::ProofChoices).ok().flatten().unwrap_or_default()
+}
+
+fn choices(s: &mut Session, raw: &Value) -> Result<Value> {
+    Params::new("font.proofChoices", raw)?;
+    Ok(Value::Object(kept(s)))
+}
+
+fn set_choices(s: &mut Session, raw: &Value) -> Result<Value> {
+    let p = Params::new("font.setProofChoices", raw)?;
+    let mut all = kept(s);
+    if let Some(sheet) = p.opt_str("sheet")? {
+        if sheet.len() > MAX_SHEET_NAME {
+            return Err(p.bad(format!("`sheet` is at most {MAX_SHEET_NAME} bytes")));
+        }
+        all.insert("sheet".into(), json!(sheet));
+    }
+    if let Some(paper) = p.opt_str("paper")? {
+        if !PAPER_NAMES.contains(&paper) {
+            return Err(p.bad("`paper` is letter, a4 or a3"));
+        }
+        all.insert("paper".into(), json!(paper));
+    }
+    s.settings_mut().set_reserved(Reserved::ProofChoices, &all).map_err(|e| p.bad(e.to_string()))?;
+    Ok(Value::Object(all))
 }
 
 fn styles(s: &mut Session, raw: &Value) -> Result<Value> {

@@ -379,7 +379,7 @@
 "22.2.3" = { window = "mostly", missing = "Larger: no Check Family Name Online" }
 "22.2.4" = { window = "mostly", missing = "Larger: features and groups are not compared, no picture of the drawings" }
 "22.2.5" = { window = "mostly", missing = "Larger: no drawing or width comparison, a double-click does not open the glyph" }
-"22.2.6" = { window = "mostly", missing = "Larger: no options Filled, Nodes, Anchors, Metrics, Names" }
+"22.2.6" = { window = "mostly", missing = "The current line is not saved as SVG; the preview leaves out names and headings on most sheets, which the PDF has" }
 "22.2.7" = { window = "complete" }
 "22.2.8" = { window = "mostly", missing = "Tried only on Linux and once on a Mac" }
 "22.2.9" = { window = "mostly", missing = "Tried only with Layers, on Linux; where it stood is not remembered" }

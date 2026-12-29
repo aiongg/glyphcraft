@@ -2,6 +2,7 @@
 //! [`menu_row`] that answers `true` when it is picked, with a [`menu_line`] between groups.
 
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+use std::sync::Arc;
 
 use craft::theme::Srgba;
 use craft::ui::contract::{Props as _, Show as _, ShowContainer as _, Trigger};
@@ -10,6 +11,7 @@ use craft::ui::list::ThumbAspect;
 use craft::ui::menu::{Menu, MenuItem};
 use craft::ui::primitives::FacePaint;
 use egui::{Align2, Color32, FontId, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use kurbo::{BezPath, Shape as _};
 
 use crate::controls::icon_control;
 use crate::look::{Look, gap, size};
@@ -59,6 +61,21 @@ pub fn menu_check(ui: &mut Ui, label: &str, on: Option<bool>) -> bool {
 pub fn menu_color(ui: &mut Ui, label: &str, colour: Color32, on: bool) -> bool {
     let [r, g, b, _] = colour.to_array().map(|part| f32::from(part) / 255.0);
     MenuItem::new(label.to_owned()).swatch(Srgba::rgb(r, g, b)).check(on).show(ui).ran
+}
+
+/// A row with a filled letter before its name, such as an n in the style the row stands for, and a check mark when `on`.
+/// The outline is in font units, `em` of them to the em; a row without one has no letter. `true` when it was picked.
+pub fn menu_letter(ui: &mut Ui, label: &str, on: bool, outline: Option<Arc<BezPath>>, em: f32) -> bool {
+    let row = MenuItem::new(label.to_owned()).check(on);
+    let Some(outline) = outline else { return row.show(ui).ran };
+    let face = FacePaint::new(Arc::as_ptr(&outline) as u64, move |cx, room| {
+        let scale = room.height() * 1.2 / em.max(1.0);
+        let bounds = outline.bounding_box();
+        let middle = ((bounds.x0 + bounds.x1) / 2.0) as f32;
+        let at = pos2(room.center().x - middle * scale, room.bottom() - room.height() * 0.2);
+        crate::letters::fill(&cx.painter, &outline, at, scale, cx.ink());
+    });
+    row.sample(ThumbAspect::SQUARE, face).show(ui).ran
 }
 
 /// A row with a small drawing after its name: lines in a square whose sides go from 0 to 1. `true` when it was picked.

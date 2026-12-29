@@ -2,8 +2,10 @@
 //! the origin at the top left and y growing downwards. The SVG and PDF writers draw these items;
 //! nothing here knows a file format.
 
+use std::collections::HashMap;
+
 use crate::font::{Container, El, Face, Outline};
-use crate::{MAX_PAGES, ProofError, ProofOptions, Sheet};
+use crate::{GlyphDrawing, GlyphPage, MAX_PAGES, ProofError, ProofOptions, Sheet};
 
 /// Page margin on every side, in points.
 pub(crate) const MARGIN: f64 = 36.0;
@@ -426,7 +428,7 @@ fn layout_sheets(
                 "glyphs"
             }
             Sheet::GlyphPerPage => {
-                outline_pages(face, &mut doc, options.page_size, options.fit_bbox)?;
+                outline_pages(face, &mut doc, options.page_size, options.fit_bbox, options.glyph_page, &options.drawings)?;
                 "outlines"
             }
             Sheet::Waterfall { text } => {
@@ -588,15 +590,32 @@ pub(crate) fn grid(face: &Face<'_>, doc: &mut Document, page: [f64; 2], size: f6
     Ok(())
 }
 
-pub(crate) fn outline_pages(face: &Face<'_>, doc: &mut Document, page: [f64; 2], fit: Option<[f64; 4]>) -> Result<(), ProofError> {
+pub(crate) fn outline_pages(
+    face: &Face<'_>,
+    doc: &mut Document,
+    page: [f64; 2],
+    fit: Option<[f64; 4]>,
+    parts: GlyphPage,
+    drawings: &[GlyphDrawing],
+) -> Result<(), ProofError> {
     if doc.pages.len().saturating_add(doc.glyphs.len()) > MAX_PAGES {
         return Err(ProofError::BadOptions(format!("the proof would have more than {MAX_PAGES} pages: select fewer glyphs")));
     }
     let [x0, y0, w, h] = content(page);
-    let info = 44.0;
+    let info = if parts.names { 44.0 } else { 0.0 };
     let draw_h = (h - info).max(1.0);
     let mut pages = Vec::with_capacity(doc.glyphs.len());
-    for (index, g) in doc.glyphs.iter().enumerate() {
+    let drawings: HashMap<&str, &GlyphDrawing> = drawings.iter().map(|drawing| (drawing.glyph.as_str(), drawing)).collect();
+    let mut elements = 0usize;
+    for (index, g) in doc.glyphs.iter_mut().enumerate() {
+        let drawing = drawings.get(g.name.as_str()).copied();
+        if let Some(drawing) = drawing {
+            elements = elements.saturating_add(drawing.outline.len());
+            if elements > crate::font::MAX_TOTAL_ELEMENTS {
+                return Err(ProofError::BadOptions("the drawings have too many segments: select fewer glyphs".into()));
+            }
+            g.outline = crate::glyph_page::outline(drawing, g.outline.advance);
+        }
         let adv = g.outline.advance;
         let [bx0, by0, bx1, by1] = g.outline.bounds.unwrap_or([0.0, 0.0, adv, 0.0]);
         let (xmin, xmax, ymin, ymax) = match fit {
@@ -617,27 +636,39 @@ pub(crate) fn outline_pages(face: &Face<'_>, doc: &mut Document, page: [f64; 2],
         let oy = y0 + (draw_h - (ymax - ymin) * scale) / 2.0 + ymax * scale;
         let at = |fx: f64, fy: f64| [ox + fx * scale, oy - fy * scale];
         let mut items = Vec::new();
-        let metric = |name: &str, value: f64, items: &mut Vec<Item>| {
-            let (from, to) = (at(xmin, value), at(xmax, value));
-            items.push(Item::Line { from, to, ink: Ink::Guide });
-            let text = format!("{name} {}", crate::text::num(value));
-            items.push(Item::Label { x: from[0] + 2.0, y: from[1] - 2.0, size: 6.0, text, anchor: Anchor::Start, ink: Ink::Faint });
-        };
-        metric("ascender", face.ascender, &mut items);
-        if let Some(v) = face.cap_height.filter(|v| *v != 0.0) {
-            metric("cap height", v, &mut items);
-        }
-        if let Some(v) = face.x_height.filter(|v| *v != 0.0) {
-            metric("x-height", v, &mut items);
-        }
-        metric("baseline", 0.0, &mut items);
-        metric("descender", face.descender, &mut items);
-        for x in [0.0, adv] {
-            items.push(Item::Line { from: at(x, ymin), to: at(x, ymax), ink: Ink::Guide });
+        if parts.metrics {
+            let metric = |name: &str, value: f64, items: &mut Vec<Item>| {
+                let (from, to) = (at(xmin, value), at(xmax, value));
+                items.push(Item::Line { from, to, ink: Ink::Guide });
+                let text = format!("{name} {}", crate::text::num(value));
+                items.push(Item::Label { x: from[0] + 2.0, y: from[1] - 2.0, size: 6.0, text, anchor: Anchor::Start, ink: Ink::Faint });
+            };
+            metric("ascender", face.ascender, &mut items);
+            if let Some(v) = face.cap_height.filter(|v| *v != 0.0) {
+                metric("cap height", v, &mut items);
+            }
+            if let Some(v) = face.x_height.filter(|v| *v != 0.0) {
+                metric("x-height", v, &mut items);
+            }
+            metric("baseline", 0.0, &mut items);
+            metric("descender", face.descender, &mut items);
+            for x in [0.0, adv] {
+                items.push(Item::Line { from: at(x, ymin), to: at(x, ymax), ink: Ink::Guide });
+            }
         }
         let [gx, gy] = at(0.0, 0.0);
-        items.push(Item::Glyph { glyph: index, x: gx, y: gy, scale, style: GlyphStyle::Outlined, primary: true });
-        points(&g.outline.els, &at, &mut items);
+        let style = if parts.filled { GlyphStyle::Filled } else { GlyphStyle::Outlined };
+        items.push(Item::Glyph { glyph: index, x: gx, y: gy, scale, style, primary: true });
+        if parts.nodes {
+            points(&g.outline.els, &at, parts.coordinates, &mut items);
+        }
+        if let Some(drawing) = drawing.filter(|_| parts.anchors) {
+            crate::glyph_page::anchors(drawing, &at, &mut items);
+        }
+        if !parts.names {
+            pages.push(items);
+            continue;
+        }
         // The information block: name, code point, metrics, and a small filled preview.
         let base = y0 + draw_h + 14.0;
         let mut head = format!("{}   glyph {}", g.name, g.gid);
@@ -681,9 +712,9 @@ pub(crate) fn outline_pages(face: &Face<'_>, doc: &mut Document, page: [f64; 2],
 }
 
 /// Point markers, handle lines and, for small glyphs, the coordinates of on-curve points.
-fn points(els: &[El], at: &impl Fn(f64, f64) -> [f64; 2], items: &mut Vec<Item>) {
+fn points(els: &[El], at: &impl Fn(f64, f64) -> [f64; 2], coordinates: bool, items: &mut Vec<Item>) {
     let on_curve = els.iter().filter(|e| !matches!(e, El::Close)).count();
-    let labels = on_curve <= MAX_POINT_LABELS;
+    let labels = coordinates && on_curve <= MAX_POINT_LABELS;
     let mut cur: Option<(f64, f64)> = None;
     let on = |x: f32, y: f32, items: &mut Vec<Item>| {
         let (fx, fy) = (f64::from(x), f64::from(y));
