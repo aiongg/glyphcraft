@@ -4,6 +4,7 @@
 use egui::{Align2, Color32, FontId, Id, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use glyphcraft_kit::controls::name_in;
 use glyphcraft_kit::engine::cmd::layers_rows::{ColorEntry, rows};
+use glyphcraft_kit::engine::model::backgrounds::SHAPE_NAME;
 use glyphcraft_kit::state::{Drawing, Tab};
 use glyphcraft_kit::{Cx, Front, Look, gap, icons, size, theme};
 
@@ -44,13 +45,25 @@ fn version(cx: &Cx<'_>) -> Option<(String, Option<String>)> {
         Some(ColorEntry::Full { .. }) => ("Color".to_owned(), None),
         Some(ColorEntry::Svg { .. }) => ("SVG".to_owned(), None),
         Some(ColorEntry::Palette { label, .. } | ColorEntry::IColor { label, .. }) => (label, None),
-        None => (row.name, row.brace.or(row.bracket)),
+        // A drawing of an alternate shape goes by the name a person gave the shape, else by its range alone.
+        None => match row.brace.or(row.bracket) {
+            Some(range) => (shape_name(cx, id).unwrap_or_default(), Some(range)),
+            None => (row.name, None),
+        },
     };
     let range = range.filter(|range| !range.is_empty() && *range != name);
     match (name.is_empty(), range) {
         (false, range) => Some((name, range)),
         (true, range) => range.map(|range| (range, None)),
     }
+}
+
+/// The name of the alternate shape the drawing `id` belongs to: any of the drawings with its range can hold it.
+fn shape_name(cx: &Cx<'_>, id: &str) -> Option<String> {
+    let glyph = cx.font()?.glyph(cx.tab()?.open_letter()?)?;
+    let rules = &glyph.layer(id)?.info.attrs.axis_rules;
+    let mut shape = glyph.layers.iter().filter(|layer| layer.info.attrs.axis_rules == *rules);
+    shape.find_map(|layer| layer.own_text(SHAPE_NAME)).map(str::to_owned)
 }
 
 /// A path that is open alone stays open after a change of master: the same path of the new master.
