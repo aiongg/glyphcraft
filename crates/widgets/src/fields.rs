@@ -731,7 +731,7 @@ impl<'a> Num<'a> {
         if let Some(read) = &self.words {
             let read = Arc::clone(read);
             let reader = Env::of(ui).units().reader(None);
-            field = field.codec(NumberCodec::new(reader, EXACT).or_parse(move |text| read(text)));
+            field = field.codec(NumberCodec::new(reader, self.decimals.unwrap_or(EXACT)).or_parse(move |text| read(text)));
         }
         if let Some(unit) = self.unit {
             field = field.unit(unit.to_owned());
