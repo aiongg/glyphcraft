@@ -216,7 +216,7 @@ rows = [
   { label = "Right", serves = ["6.1.1", "6.1.2"] },
   { label = "Left group", serves = ["6.2.2"], note = "below the left side; `@o` in blue, empty: *Group* in gray; no icon" },
   { label = "Right group", serves = ["6.2.2"], note = "below the right side; the same" },
-  { label = "Button in each group field", level = 1, serves = ["6.2.2"], note = "opens the window Kerning Groups on this side, with this group in view" },
+  { label = "Kerning Groups…", level = 1, serves = ["6.2.2"], note = "in the right-click menu of a group field; opens the window Kerning Groups on this side, with this group in view" },
   { label = "Unicode", serves = ["10.1.9"], note = "below the width; several with a space" },
 ]
 

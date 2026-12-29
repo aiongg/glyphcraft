@@ -5,11 +5,13 @@ use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::rc::Rc;
 
 use glyphcraft_kit::engine::model::Font;
+use glyphcraft_kit::menu::{context_menu, menu_row};
 use glyphcraft_kit::message;
 use glyphcraft_kit::{Cx, Part, Tool, Ui, Value, json, plain};
 use glyphcraft_widgets::acting::{self, chosen};
 use glyphcraft_widgets::choose::{Row, choose};
 use glyphcraft_widgets::fields::{Line, SEVERAL, SEVERAL_SHORT};
+use glyphcraft_widgets::kern_pairs::open_groups;
 use glyphcraft_widgets::{Answer, Asked, Entered, Keyed};
 
 use crate::grid::{self, Column, Fit, Group};
@@ -178,7 +180,7 @@ impl Shown {
         message::refused_at(ui, cx, &format!("{name} of {}", self.of), ui.min_rect());
     }
 
-    fn group(&self, ui: &mut Ui, cx: &Cx<'_>, name: &str, side: &str, command: &'static str) {
+    fn group(&self, ui: &mut Ui, cx: &Cx<'_>, name: &str, side: &'static str, command: &'static str) {
         let group = self.glyph_box.get("groups").and_then(|groups| groups.get(side)).and_then(Value::as_str).unwrap_or("");
         let mixed = self.glyph_box.get("mixedGroups").and_then(Value::as_array).is_some_and(|sides| sides.iter().any(|name| name == side));
         let mut line = Line::new(name, Some(group)).group().indented().enabled(self.any()).of(&self.of).tip(name);
@@ -186,7 +188,14 @@ impl Shown {
             line = line.gray(SEVERAL_SHORT);
         }
         let width = ui.available_width();
-        if let Some(new) = line.show(ui, width).filter(|new| new.trim() != group) {
+        let (entered, field) = line.shown(ui, width);
+        context_menu(ui, &field, "Group field", |ui| {
+            if menu_row(ui, "Kerning Groups…", true) {
+                let chosen = (!group.is_empty() && !mixed).then(|| group.to_owned());
+                open_groups(cx, side, chosen);
+            }
+        });
+        if let Some(new) = entered.filter(|new| new.trim() != group) {
             cx.enter(format!("{name} of {}", self.of), command, json!({ "glyphs": self.names(), "group": new.trim() }));
         }
         message::refused_at(ui, cx, &format!("{name} of {}", self.of), ui.min_rect());
