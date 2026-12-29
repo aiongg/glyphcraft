@@ -303,6 +303,7 @@ rows = [
   { label = "Zoom", system = true },
   { line = true },
   { label = "New Window", serves = ["12.1.4"] },
+  { label = "Reopen Closed Tab", serves = ["11.9"], note = "the same as in View, which has the key" },
   { label = "Workspace", serves = ["12.1.2"] },
   { label = "Essentials", level = 1, serves = ["12.1.2"] },
   { label = "Numbers at Letter", level = 1, serves = ["12.1.2"] },

@@ -197,11 +197,8 @@ static ROWS: &[ShellRow] = &[
     ShellRow { row: "view.new-tab", state: on, run: new_tab },
     ShellRow { row: "view.next-tab", state: on, run: |app| front(app, |desk, now| desk.step(now, 1)) },
     ShellRow { row: "view.previous-tab", state: on, run: |app| front(app, |desk, now| desk.step(now, -1)) },
-    ShellRow {
-        row: "view.reopen-closed-tab",
-        state: |app| when(app.desk_now().is_some_and(Desk::can_reopen)),
-        run: |app| front(app, |desk, now| desk.reopen().map_or(now, Front::Tab)),
-    },
+    ShellRow { row: "view.reopen-closed-tab", state: can_reopen, run: reopen_tab },
+    ShellRow { row: "window.reopen-closed-tab", state: can_reopen, run: reopen_tab },
     ShellRow { row: "window.new-window", state: on, run: App::new_window },
     ShellRow {
         row: "window.workspace.essentials",
@@ -229,13 +226,21 @@ static ROWS: &[ShellRow] = &[
     ShellRow { row: HIDE_PANELS, state: |app| ticked(app.window.bare), run: |app| app.window.bare = !app.window.bare },
 ];
 
+fn can_reopen(app: &App) -> RowState {
+    when(app.desk_now().is_some_and(Desk::can_reopen))
+}
+
+fn reopen_tab(app: &mut App) {
+    front(app, |desk, now| desk.reopen().map_or(now, Front::Tab));
+}
+
 /// Why a row of the shell is gray when it is.
 pub fn needs(id: &str) -> Option<&'static str> {
     Some(match id {
         "edit.undo" => "There is nothing to undo",
         "edit.redo" => "There is nothing to redo",
         "file.revert" => "The font has no changes since the last save",
-        "view.reopen-closed-tab" => "No tab was closed",
+        "view.reopen-closed-tab" | "window.reopen-closed-tab" => "No tab was closed",
         CLEAR_RECENT => "No font was opened yet",
         "path.edit-background" => "Open a letter first",
         "edit.new-line" => "Open a tab first",
