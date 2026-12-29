@@ -1,7 +1,7 @@
 //! The features of the font the lines are set with, and their menu at the foot of the tab. The lines are shaped with a compile
 //! of the feature code that is made beside the window: again when the code or the names of the glyphs have changed.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -14,13 +14,17 @@ use glyphcraft_kit::menu::{menu_check, menu_line, menu_row, menu_words};
 use glyphcraft_kit::state::Features;
 use glyphcraft_kit::{Cx, Look, icons, json, plain, size};
 use glyphcraft_textlayout::PreviewShaper;
-use glyphcraft_textlayout::shape::LIVE;
+use glyphcraft_textlayout::shape::{LIVE, is_by_script};
 use glyphcraft_textlayout::shaping::Tag;
 use glyphcraft_widgets::{Beside, ChangedGlyphs, changed_sign};
 
 /// The most rows of features and of languages in the menu.
 const MOST: usize = 128;
 const WIDTH: f32 = 150.0;
+/// The features that put accents on letters.
+const MARKS: [&str; 4] = ["mark", "mkmk", "abvm", "blwm"];
+/// The most masters that are compiled for the places of their accents.
+const MOST_MASTERS: usize = 6;
 
 /// What a compile of the feature code gave.
 #[derive(Clone, Default)]
@@ -28,7 +32,9 @@ pub(crate) struct Compiled {
     /// The state of the font it read ([`Shaped::state`]).
     of: u64,
     /// `None` when the font has no features; that of the compile before while the code has an error.
-    pub shaper: Option<Arc<PreviewShaper>>,
+    shaper: Option<Arc<PreviewShaper>>,
+    /// Those of the other masters, where the code itself says where accents stand: each master has places of its own.
+    others: HashMap<String, Arc<PreviewShaper>>,
     /// The glyphs that are accents.
     pub marks: HashSet<String>,
     /// The features that replace, space or move letters: tag and name.
@@ -37,6 +43,13 @@ pub(crate) struct Compiled {
     languages: Vec<(String, String)>,
     /// What is wrong with the code.
     wrong: Option<String>,
+}
+
+impl Compiled {
+    /// What the lines in `master` are shaped with.
+    pub fn shaper_for(&self, master: &str) -> Option<&PreviewShaper> {
+        self.others.get(master).or(self.shaper.as_ref()).map(Arc::as_ref)
+    }
 }
 
 #[derive(Default)]
@@ -83,7 +96,8 @@ impl Shaped {
         }
     }
 
-    /// A number for what a compile reads: the code, and the names and characters of the glyphs. Drawing doesn't change it.
+    /// A number for what a compile reads: the code, and the names, characters and anchors of the glyphs. Drawing doesn't
+    /// change it, nor does moving an anchor.
     fn state(&mut self, doc: &DocState) -> u64 {
         let now = (doc.id, doc.revision);
         if let Some((_, state)) = self.seen.filter(|(seen, _)| *seen == now) {
@@ -92,6 +106,9 @@ impl Shaped {
         let mut hasher = DefaultHasher::new();
         for glyph in doc.font.glyphs.iter() {
             (&*glyph.name, &glyph.unicodes, glyph.export).hash(&mut hasher);
+            for anchor in glyph.layers.first().into_iter().flat_map(|layer| &layer.anchors) {
+                anchor.name.hash(&mut hasher);
+            }
         }
         let features = &doc.font.features;
         for entry in features.prefixes.iter().chain(&features.classes).chain(&features.features) {
@@ -184,12 +201,19 @@ fn compiled(session: &mut Session, of: u64, before: Compiled) -> Compiled {
         // The lines and the menu stay as they are when someone is writing code.
         return if wrong.is_some() { Compiled { of, marks, wrong, ..before } } else { Compiled { of, marks, ..Compiled::default() } };
     };
-    let (master, features) = (preview.master.clone(), state.as_ref().map(|state| state.features.clone()).unwrap_or_default());
-    let shaper = full_shaper(session, &PreviewPlace::Master(master)).ok().and_then(Result::ok);
-    let own = session.doc().map(|doc| doc.font.features.features.clone()).unwrap_or_default();
+    let (first, features) = (preview.master.clone(), state.as_ref().map(|state| state.features.clone()).unwrap_or_default());
+    let (own, masters) = session.doc().map(|doc| (doc.font.features.features.clone(), Arc::clone(&doc.font.masters))).unwrap_or_default();
+    let mut shaper_of = |master: String| full_shaper(session, &PreviewPlace::Master(master)).ok().and_then(Result::ok);
+    let shaper = shaper_of(first.clone());
+    let mut others = HashMap::new();
+    if own.iter().any(|entry| MARKS.contains(&entry.name.as_str())) {
+        for master in masters.iter().filter(|master| master.id != first).take(MOST_MASTERS) {
+            others.extend(shaper_of(master.id.clone()).map(|shaper| (master.id.clone(), shaper)));
+        }
+    }
     let own_name = |tag: &str| own.iter().find(|entry| entry.name == tag).and_then(|entry| entry.labels.first()).map(|label| label.value.clone());
-    let mut made = Compiled { of, shaper, marks, wrong, ..Compiled::default() };
-    for feature in features.iter().filter(|feature| !LIVE.contains(&feature.tag)) {
+    let mut made = Compiled { of, shaper, others, marks, wrong, ..Compiled::default() };
+    for feature in features.iter().filter(|feature| !LIVE.contains(&feature.tag) && !is_by_script(feature.tag)) {
         let tag = text(feature.tag);
         if tag == "locl" {
             for (script, language) in &feature.language_systems {

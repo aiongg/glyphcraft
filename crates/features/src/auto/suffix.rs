@@ -1,7 +1,7 @@
 //! Features that substitute glyphs by their name suffix (M8.10; `docs/spec/12-feature-code.md`
 //! § 8).
 //!
-//! Rows: `autoFeature.smcp`, `c2sc`, `pcap`, `c2pc`, `sups`, `subs`, `sinf`, `numr`, `dnom`, `case`, `hist`, `swsh`, `titl`, `init`, `medi`, `med2`, `fina`, `fin2`, `fin3`, `fwid`, `hwid`, `pwid`, `qwid`, `twid`, `hkna`, `vkna`, `pkna`, `hojo`, `ital`, `ruby`, `vert`, `vrt2`, `cvXX`, `ssXX`, `salt`, `zero`, `glyphName.chainedSuffixes`.
+//! Rows: `autoFeature.smcp`, `c2sc`, `pcap`, `c2pc`, `sups`, `subs`, `sinf`, `numr`, `dnom`, `case`, `hist`, `swsh`, `titl`, `isol`, `init`, `medi`, `med2`, `fina`, `fin2`, `fin3`, `fwid`, `hwid`, `pwid`, `qwid`, `twid`, `hkna`, `vkna`, `pkna`, `hojo`, `ital`, `ruby`, `vert`, `vrt2`, `cvXX`, `ssXX`, `salt`, `zero`, `glyphName.chainedSuffixes`.
 //!
 //! Each feature writes one `sub base by base.suffix;` line per suffixed glyph whose base (the
 //! name without its last suffix) is an exporting glyph, in the glyph order of the suffixed
@@ -338,6 +338,7 @@ static CASE: Suffixes = Suffixes { extra: Extra::LiningFigures, ..plain(&["case"
 static SALT: Suffixes = plain(&["salt"], &["ss01"]);
 static SWSH: Suffixes = plain(&["swsh"], &["swsh"]);
 static TITL: Suffixes = plain(&["titl"], &["titl"]);
+static ISOL: Suffixes = plain(&["isol"], &["isol"]);
 static INIT: Suffixes = plain(&["init"], &["init"]);
 static MEDI: Suffixes = plain(&["medi"], &["medi"]);
 static MED2: Suffixes = plain(&["med2"], &["med2"]);
@@ -367,8 +368,8 @@ static SS: Numbered = Numbered { names: &SS_TAGS };
 pub(super) fn suffix_features() -> impl Iterator<Item = (&'static str, &'static [&'static str])> {
     let capitals = [&SMCP, &C2SC, &PCAP, &C2PC].into_iter().map(|f| (f.names, f.suffixes));
     let plain = [
-        &SUPS, &SUBS, &SINF, &DNOM, &NUMR, &HIST, &CASE, &SWSH, &TITL, &INIT, &MEDI, &MED2, &FINA, &FIN2, &FIN3, &FWID, &HKNA, &HOJO, &HWID, &ITAL,
-        &PWID, &QWID, &RUBY, &TWID, &VERT,
+        &SUPS, &SUBS, &SINF, &DNOM, &NUMR, &HIST, &CASE, &SWSH, &TITL, &ISOL, &INIT, &MEDI, &MED2, &FINA, &FIN2, &FIN3, &FWID, &HKNA, &HOJO, &HWID,
+        &ITAL, &PWID, &QWID, &RUBY, &TWID, &VERT,
     ];
     let plain = plain.into_iter().map(|f| (f.names, f.suffixes));
     let numbered = SS_TAGS.iter().chain(&CV_TAGS).map(|tag| (*tag, std::slice::from_ref(tag)));
@@ -378,8 +379,8 @@ pub(super) fn suffix_features() -> impl Iterator<Item = (&'static str, &'static 
 /// This module's generators, in the order of the handbook's table.
 pub(super) fn generators() -> Vec<&'static dyn Generator> {
     vec![
-        &C2SC, &SMCP, &C2PC, &PCAP, &SUPS, &SUBS, &SINF, &DNOM, &NUMR, &HIST, &CASE, &CV, &SS, &SALT, &SWSH, &TITL, &INIT, &MEDI, &MED2, &FINA,
-        &FIN2, &FIN3, &FWID, &HKNA, &HOJO, &HWID, &ITAL, &PKNA, &PWID, &QWID, &RUBY, &TWID, &VKNA, &VERT, &VRT2, &ZERO,
+        &C2SC, &SMCP, &C2PC, &PCAP, &SUPS, &SUBS, &SINF, &DNOM, &NUMR, &HIST, &CASE, &CV, &SS, &SALT, &SWSH, &TITL, &ISOL, &INIT, &MEDI, &MED2,
+        &FINA, &FIN2, &FIN3, &FWID, &HKNA, &HOJO, &HWID, &ITAL, &PKNA, &PWID, &QWID, &RUBY, &TWID, &VKNA, &VERT, &VRT2, &ZERO,
     ]
 }
 

@@ -10,6 +10,7 @@ use glyphcraft_geom::Affine;
 use glyphcraft_kit::controls::{Slide, field_row, icon_toggle, pick, pick_parted, slider_in_row};
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::letters::{BezPath, fill};
+use glyphcraft_kit::state::Features;
 use glyphcraft_kit::{Cx, Value, json};
 
 use crate::Asked;
@@ -38,9 +39,23 @@ pub enum Shows {
 pub struct Item {
     pub glyph: String,
     pub x: f64,
+    /// How far above the baseline it stands.
+    pub y: f64,
     pub advance: f64,
     /// Which of the styles it is drawn in: only *All Styles* has more than one.
     style: usize,
+}
+
+/// A line of text that a preview shows.
+pub struct Text<'a> {
+    /// The glyphs that are seen.
+    pub shown: &'a [&'a str],
+    /// The glyphs that were typed, and the features they are set with.
+    pub typed: &'a [String],
+    pub features: &'a Features,
+    pub right_to_left: bool,
+    /// Figures and words of the other direction keep their order.
+    pub mixed: bool,
 }
 
 /// The outlines of some letters at one location.
@@ -209,15 +224,7 @@ impl Styled {
 
     /// The letters with their places between the masters; `current` is the one that *All Styles* is about. `None`
     /// until the engine has answered.
-    pub fn line(
-        &mut self,
-        ui: &Ui,
-        cx: &Cx<'_>,
-        doc: &DocState,
-        master: &str,
-        (letters, right_to_left): (&[&str], bool),
-        current: Option<&str>,
-    ) -> Option<Vec<Item>> {
+    pub fn line(&mut self, ui: &Ui, cx: &Cx<'_>, doc: &DocState, master: &str, text: &Text<'_>, current: Option<&str>) -> Option<Vec<Item>> {
         self.fit(doc, master);
         let places: Vec<Vec<f64>> = match self.shows {
             Shows::Master => return None,
@@ -226,7 +233,7 @@ impl Styled {
             Shows::All => instances(doc).take(MOST).map(|(_, instance)| instance.location.in_order(&doc.font.axes).into_owned()).collect(),
         };
         self.styles.resize_with(places.len(), Style::default);
-        let names: BTreeSet<&str> = if self.shows == Shows::All { current.into_iter().collect() } else { letters.iter().copied().collect() };
+        let names: BTreeSet<&str> = if self.shows == Shows::All { current.into_iter().collect() } else { text.shown.iter().copied().collect() };
         if names.is_empty() {
             return None;
         }
@@ -238,17 +245,26 @@ impl Styled {
             let mut items = Vec::with_capacity(places.len());
             for (at, style) in self.styles.iter().enumerate() {
                 let Some((advance, _)) = current.and_then(|current| style.paths.get(current)) else { continue };
-                items.push(Item { glyph: current?.to_owned(), x, advance: *advance, style: at });
+                items.push(Item { glyph: current?.to_owned(), x, y: 0.0, advance: *advance, style: at });
                 x += advance;
             }
             return Some(items);
         }
-        // The letters are those the features made; nothing is put in place of them once more.
-        let question = json!({ "glyphs": letters, "target": "location", "location": located(doc, places.first()?), "features": [],
-            "direction": if right_to_left { "rtl" } else { "ltr" } });
+        let (script, language) = text.features.language.clone().unzip();
+        let mut question = json!({ "glyphs": text.typed, "features": text.features.on, "script": script, "language": language,
+            "direction": if text.right_to_left { "rtl" } else { "ltr" }, "bidi": text.mixed });
+        // An instance has accents and features of its own.
+        let place = match self.shows {
+            Shows::Instance(at) => ("instance", json!(at)),
+            _ => ("location", located(doc, places.first()?)),
+        };
+        if let Some(question) = question.as_object_mut() {
+            question.insert(place.0.to_owned(), place.1);
+        }
         let answer = self.line.get(ui, cx, "preview.line", &question)?;
         let item = |item: &Value| {
-            Some(Item { glyph: item["glyph"].as_str()?.to_owned(), x: item["x"].as_f64()?, advance: item["advance"].as_f64()?, style: 0 })
+            let of = |key: &str| item[key].as_f64();
+            Some(Item { glyph: item["glyph"].as_str()?.to_owned(), x: of("x")?, y: of("y").unwrap_or(0.0), advance: of("advance")?, style: 0 })
         };
         Some(answer["items"].as_array()?.iter().filter_map(item).collect())
     }
@@ -306,7 +322,7 @@ impl Styled {
 
 impl Item {
     /// A letter of the master, at a place the caller knows.
-    pub fn of_master(glyph: String, x: f64, advance: f64) -> Item {
-        Item { glyph, x, advance, style: 0 }
+    pub fn of_master(glyph: String, (x, y): (f64, f64), advance: f64) -> Item {
+        Item { glyph, x, y, advance, style: 0 }
     }
 }
