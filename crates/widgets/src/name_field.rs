@@ -106,8 +106,7 @@ impl Row {
 
     /// What it is, and when the font uses it where no character does: `Small capital a, used by Small Capitals`.
     fn about(&self) -> String {
-        let when = Some(&self.used).filter(|used| !used.is_empty());
-        Some(&self.what).filter(|what| !what.is_empty()).into_iter().chain(when).map(String::as_str).collect::<Vec<_>>().join(", ")
+        about(&self.what, &self.used)
     }
 
     fn name(&self) -> String {
@@ -141,6 +140,16 @@ impl Row {
             words_in(ui, second, "Add to Font", small, look.hold, Align2::RIGHT_CENTER);
         }
     }
+}
+
+fn about(what: &str, used: &str) -> String {
+    [what, used].into_iter().filter(|words| !words.is_empty()).collect::<Vec<_>>().join(", ")
+}
+
+/// The gray words behind the name of a glyph, as `glyph.find` and `glyph.describe` answer it.
+pub fn about_glyph(glyph: &Value) -> String {
+    let text = |key: &str| glyph.get(key).and_then(Value::as_str).unwrap_or_default();
+    about(text("what"), text("when"))
 }
 
 fn named(glyph: &Value) -> Option<Named> {
