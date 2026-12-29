@@ -90,8 +90,10 @@ const TINY: f64 = 8.0;
 const HANDLE: f64 = 1.5;
 const SERIF: f64 = 8.0;
 const WHITE: f64 = 14.0;
+/// The whites on the two sides of a stroke shrink by the same factor.
+const EVEN: f64 = 3.0;
 const SHORT: f64 = 10.0;
-/// A level stroke stays at its height.
+/// A level stroke without white on both sides stays at its height.
 const HEIGHT: f64 = 1.0;
 /// The part of the white of plain scaling that stays at least.
 const ROOM: f64 = 0.55;
@@ -328,6 +330,8 @@ struct Fine {
 struct Facing {
     ribs: Vec<Pair>,
     whites: Vec<Pair>,
+    /// The whites on the two sides of an upright or level stroke, at one place of it.
+    between: Vec<(Pair, Pair)>,
 }
 
 /// Where the ray from `p` along `dir` meets the line `a`–`b`: the distance and the place on the line.
@@ -344,6 +348,19 @@ fn hit(p: Point, dir: Vec2, a: Point, b: Point) -> Option<(f64, f64)> {
 struct Reach {
     most: f64,
     least: f64,
+}
+
+/// Whether `p` lies in the ink.
+fn inked(fine: &[Fine], p: Point) -> bool {
+    let turns = fine.iter().filter(|f| (f.a.y > p.y) != (f.b.y > p.y)).fold(0i32, |turns, f| {
+        let x = f.a.x + (p.y - f.a.y) / (f.b.y - f.a.y) * (f.b.x - f.a.x);
+        match (x > p.x, f.b.y > f.a.y) {
+            (false, _) => turns,
+            (true, true) => turns + 1,
+            (true, false) => turns - 1,
+        }
+    });
+    turns != 0
 }
 
 fn facing(d: &Drawing, flat: &[&Piece], s: Vec2, reach: &Reach, whites: bool) -> Facing {
@@ -368,7 +385,7 @@ fn facing(d: &Drawing, flat: &[&Piece], s: Vec2, reach: &Reach, whites: bool) ->
         let e = f.b - f.a;
         n.dot(Vec2::new(-e.y, e.x)) * d.side / e.hypot().max(1e-9)
     };
-    let mut out = Facing { ribs: Vec::new(), whites: Vec::new() };
+    let mut out = Facing { ribs: Vec::new(), whites: Vec::new(), between: Vec::new() };
     for (k, piece) in flat.iter().enumerate() {
         let spots: &[f64] =
             if piece.c.len() == 2 { &[0.03, 0.2, 0.4, 0.6, 0.8, 0.97] } else { &[0.02, 0.14, 0.26, 0.38, 0.5, 0.62, 0.74, 0.86, 0.98] };
@@ -381,6 +398,10 @@ fn facing(d: &Drawing, flat: &[&Piece], s: Vec2, reach: &Reach, whites: bool) ->
                 continue;
             }
             let n = Vec2::new(-tangent.y, tangent.x) * (d.side / length);
+            let nearest_from = |p: Point, dir: Vec2, over: f64| {
+                let found = fine.iter().filter_map(|f| hit(p, dir, f.a, f.b).filter(|(l, _)| *l > over).map(|(l, on)| (l, on, f)));
+                found.min_by(|a, b| a.0.total_cmp(&b.0))
+            };
             let nearest = |dir: Vec2, over: f64, to: f64| {
                 let found = fine.iter().filter_map(|f| hit(p, dir, f.a, f.b).filter(|(l, _)| *l > over && *l <= to).map(|(l, on)| (l, on, f)));
                 found.min_by(|a, b| a.0.total_cmp(&b.0))
@@ -404,6 +425,27 @@ fn facing(d: &Drawing, flat: &[&Piece], s: Vec2, reach: &Reach, whites: bool) ->
                 && let Some(to) = other(f, on)
             {
                 let dir = Vec2::new(n.x / s.x, n.y / s.y).normalize();
+                // The white that begins at `from` and goes `way`, up to the next stroke, however far that is.
+                let white = |from: &Sum, way: Vec2| {
+                    let start = value(&d.points, from);
+                    let (far, on, f) = nearest_from(start, way, reach.least * 0.3)?;
+                    if opposed(f, -way) > -0.6 || [1.0, far / 2.0, far - 1.0].into_iter().any(|at| inked(&fine, start + way * at)) {
+                        return None;
+                    }
+                    let to = other(f, on)?;
+                    let dir = Vec2::new(way.x / s.x, way.y / s.y).normalize();
+                    let gap = dir.dot(scaled(value(&d.points, &to) - start));
+                    (gap > reach.least).then(|| Pair { piece: k, from: from.clone(), to, dir, normal: n, length: gap, other: f.piece })
+                };
+                if whites
+                    && (n.x.abs() > 0.9 || n.y.abs() > 0.9)
+                    && let Some(mut before) = white(&from, -n)
+                    && let Some(after) = white(&to, n)
+                {
+                    // The pieces of the stroke itself.
+                    (before.piece, before.other) = (k, f.piece);
+                    out.between.push((before, after));
+                }
                 out.ribs.push(Pair { piece: k, from, to, dir, normal: n, length, other: f.piece });
             }
         }
@@ -638,6 +680,8 @@ fn settle(d: &Drawing, flat: &[&Piece], found: &Facing, feet: &[BTreeSet<usize>]
     let serif = |piece: &Piece| feet.iter().any(|f| piece.nodes().all(|i| f.contains(&i)));
     let is_serif = |k: usize| flat.get(k).is_some_and(|p| serif(p));
     let mut rows = Vec::new();
+    // The pieces of the strokes that have white on both sides: their height follows from the whites.
+    let between: BTreeSet<usize> = found.between.iter().flat_map(|(stroke, _)| [stroke.piece, stroke.other]).collect();
     for r in &found.ribs {
         let mut k = shares.upright * r.normal.x * r.normal.x + shares.level * r.normal.y * r.normal.y;
         let foot = is_serif(r.piece) || is_serif(r.other);
@@ -648,10 +692,22 @@ fn settle(d: &Drawing, flat: &[&Piece], found: &Facing, feet: &[BTreeSet<usize>]
             k = shares.serif_thickness;
         }
         rows.push(row(across(&r.from, &r.to, r.dir), k * r.length, RIB));
-        if !foot && r.normal.y.abs() > 0.9 {
+        if !foot && r.normal.y.abs() > 0.9 && !between.contains(&r.piece) && !between.contains(&r.other) {
             let terms = r.from.iter().chain(&r.to).map(|&(i, k)| (2 * i + 1, 0.5 * k)).collect();
             rows.push(row(terms, 0.5 * s.y * (value(&d.points, &r.from).y + value(&d.points, &r.to).y), HEIGHT));
         }
+    }
+    // below' / below = above' / above, in units of the mean of the two.
+    for (before, after) in &found.between {
+        if is_serif(before.piece) || is_serif(before.other) {
+            continue;
+        }
+        let mean = 0.5 * (before.length + after.length);
+        let mut terms = Vec::new();
+        for (white, sign) in [(before, 1.0), (after, -1.0)] {
+            terms.extend(across(&white.from, &white.to, white.dir).into_iter().map(|(i, k)| (i, sign * mean / white.length * k)));
+        }
+        rows.push(row(terms, 0.0, EVEN));
     }
     // The legs of every control polygon keep their direction, and their length less firmly.
     let mut legs = Vec::new();
@@ -1104,6 +1160,65 @@ mod tests {
         let before: Vec<Point> = s[0].nodes.iter().map(|n| n.point).collect();
         let (was, now) = (spine(&before), spine(&kept.points[0]));
         assert!((was - now).abs() <= 2.0, "{was} {now}");
+    }
+
+    #[test]
+    fn whites_shrink_alike_and_a_single_bar_keeps_its_height() {
+        let rects = |list: &[[f64; 4]]| {
+            let one = |[x0, y0, x1, y1]: &[f64; 4]| format!("M{x0} {y0} L{x1} {y0} L{x1} {y1} L{x0} {y1} Z ");
+            drawn(&list.iter().map(one).collect::<String>())
+        };
+        // Each letter, and its whites as pairs of nodes (4 to a rectangle) on one axis.
+        let sun: &[[f64; 4]] =
+            &[[100., 0., 180., 900.], [620., 0., 700., 900.], [180., 820., 620., 900.], [180., 500., 620., 560.], [180., 100., 620., 160.]];
+        let eye: &[[f64; 4]] = &[
+            [100., 0., 180., 900.],
+            [620., 0., 700., 900.],
+            [180., 820., 620., 900.],
+            [180., 600., 620., 660.],
+            [180., 360., 620., 420.],
+            [180., 100., 620., 160.],
+        ];
+        let field: &[[f64; 4]] = &[
+            [50., 0., 130., 800.],
+            [350., 0., 430., 800.],
+            [750., 0., 830., 800.],
+            [50., 720., 830., 800.],
+            [50., 450., 830., 510.],
+            [50., 0., 830., 80.],
+        ];
+        let e: &[[f64; 4]] = &[[0., 0., 100., 700.], [100., 640., 500., 700.], [100., 420., 450., 480.], [100., 0., 500., 60.]];
+        let m: &[[f64; 4]] = &[[0., 0., 90., 500.], [300., 0., 390., 500.], [700., 0., 790., 500.], [90., 440., 700., 500.]];
+        // (lower or left edge, upper or right edge) of each white.
+        let cases: &[(&str, &[[f64; 4]], usize, &[(usize, usize)])] = &[
+            ("日", sun, 1, &[(18, 12), (14, 8)]),
+            ("目", eye, 1, &[(22, 16), (18, 12), (14, 8)]),
+            ("田 upright", field, 0, &[(1, 4), (5, 8)]),
+            ("田 level", field, 1, &[(22, 16), (18, 12)]),
+            ("E", e, 1, &[(14, 8), (10, 4)]),
+            ("m", m, 0, &[(1, 4), (5, 8)]),
+        ];
+        for share in [0.6, 0.45] {
+            for &(name, list, axis, whites) in cases {
+                let letter = rects(list);
+                let s = if axis == 0 { scaling(share, 1.0) } else { scaling(1.0, share) };
+                let kept = keep(&letter, &s).unwrap();
+                let get = |p: Point| if axis == 0 { p.x } else { p.y };
+                let node = |i: usize| (letter[i / 4].nodes[i % 4].point, kept.points[i / 4][i % 4]);
+                let gaps: Vec<(f64, f64)> = whites.iter().map(|&(a, b)| (get(node(b).0) - get(node(a).0), get(node(b).1) - get(node(a).1))).collect();
+                let factor = gaps.iter().map(|g| g.1).sum::<f64>() / gaps.iter().map(|g| g.0).sum::<f64>();
+                assert!(gaps.iter().all(|g| (g.1 - factor * g.0).abs() <= 2.0), "{name} at {share}: {gaps:?}");
+            }
+            // H and t as one outline each, with the nodes at the two ends of one side of the bar.
+            let h = drawn("M0 0 L100 0 L100 320 L500 320 L500 0 L600 0 L600 700 L500 700 L500 390 L100 390 L100 700 L0 700 Z");
+            let t = drawn("M200 0 L290 0 L290 440 L450 440 L450 500 L290 500 L290 650 L200 650 L200 500 L100 500 L100 440 L200 440 Z");
+            for (letter, below, above) in [(h, 3, 8), (t, 3, 4)] {
+                let kept = keep(&letter, &scaling(1.0, share)).unwrap();
+                let was = share * 0.5 * (letter[0].nodes[below].point.y + letter[0].nodes[above].point.y);
+                let now = 0.5 * (kept.points[0][below].y + kept.points[0][above].y);
+                assert!((was - now).abs() <= 2.0, "{was} {now} at {share}");
+            }
+        }
     }
 
     #[test]

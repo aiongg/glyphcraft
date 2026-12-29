@@ -14,6 +14,8 @@ const SIZES: std::ops::RangeInclusive<f64> = 1.0..=10_000.0;
 /// The zoom of a page, and how far its corner can be from where it starts.
 const SCALES: std::ops::RangeInclusive<f64> = 1e-6..=1e6;
 const FARTHEST: f64 = 1e9;
+/// The longest text of tabs a font carries, or is read from one.
+const MAX_TEXT: usize = 1 << 20;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -115,6 +117,28 @@ impl KeptDesk {
             Front::Tab(id) => desk.place_of(id),
         };
         KeptDesk { tabs: tabs.collect(), front, master: stand.master.clone(), compared: desk.compared.clone() }
+    }
+
+    /// The tabs as the font carries them (11.9): names, texts and order, without the cursor, the zoom and the place, which
+    /// would change the file with every look at it. `None` without tabs.
+    pub fn for_font(&self) -> Option<String> {
+        let tabs = self.tabs.iter().map(|tab| KeptTab {
+            name: tab.name.clone(),
+            lines: tab.lines.clone(),
+            direction: tab.direction,
+            mode: tab.mode,
+            features: tab.features.clone(),
+            ..KeptTab::default()
+        });
+        let desk = KeptDesk { tabs: tabs.collect(), ..KeptDesk::default() };
+        let text = (!desk.tabs.is_empty()).then(|| serde_json::to_string(&desk).ok()).flatten();
+        text.filter(|text| text.len() <= MAX_TEXT)
+    }
+
+    /// The tabs a font carries. `None` for a text that is damaged or holds none.
+    pub fn from_font(text: &str) -> Option<KeptDesk> {
+        let desk: KeptDesk = serde_json::from_str((text.len() <= MAX_TEXT).then_some(text)?).ok()?;
+        (!desk.tabs.is_empty()).then_some(desk)
     }
 
     /// The desk again, and in `stand` what the window shows of it. Tabs whose glyphs all left the font since are closed.

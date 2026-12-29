@@ -504,6 +504,7 @@ impl Compare {
             self.opened.spot(cx, Spotted { glyph, master, ..Spotted::default() });
             return;
         }
+        crate::opened::in_font(cx, id, glyph, side.master.clone());
         // Its window comes to the front.
         cx.work(move |session, _, _| {
             let index = session.position_of(id)?;

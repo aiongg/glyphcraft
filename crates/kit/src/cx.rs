@@ -28,6 +28,8 @@ pub enum Ask {
     Row(String),
     /// Changes tabs, lines, the tool or the selection.
     Desk(DeskAsk),
+    /// Changes the tabs of another open font, in its window.
+    DeskOf(u64, DeskAsk),
     /// Works with the session itself, for what is more than one command: the pointer tools. Gives what to say, if anything.
     Work(WorkAsk),
     /// Ask for a file, then do something with it on the session, with this window's font in front.
@@ -331,6 +333,10 @@ impl<'a> Cx<'a> {
     /// Changes tabs, lines or the selection.
     pub fn desk(&self, change: impl FnOnce(&mut Desk, &mut Stand) + 'static) {
         self.ask(Ask::Desk(Box::new(change)));
+    }
+
+    pub fn desk_of(&self, font: u64, change: impl FnOnce(&mut Desk, &mut Stand) + 'static) {
+        self.ask(Ask::DeskOf(font, Box::new(change)));
     }
 
     /// Works with the session, the tabs and the window together.

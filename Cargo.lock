@@ -4384,6 +4384,7 @@ dependencies = [
  "glyphcraft-craft-ext",
  "glyphcraft-host",
  "glyphcraft-kit",
+ "glyphcraft-model",
  "glyphcraft-render",
  "glyphcraft-state",
  "glyphcraft-tools",
