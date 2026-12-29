@@ -11,7 +11,11 @@ use glyphcraft_kit::{Cx, Look, gap, icons, size};
 use super::{NAMES, row};
 
 const SWITCH: &str = "Let AI Agents Use This Window";
+/// The widest the folder's frame and the list are; both give way in a narrow window.
 const FOLDER: f32 = 255.0;
+const LIST: f32 = 190.0;
+/// The room the folder's frame needs with Choose… beside it.
+const BESIDE: f32 = FOLDER + 90.0;
 const CLOSED: [(&str, Closed); 3] = [("Start It", Closed::Start), ("Work Without a Window", Closed::Headless), ("Report an Error", Closed::Error)];
 
 pub fn show(ui: &mut Ui, cx: &Cx<'_>) {
@@ -25,17 +29,27 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>) {
             agents::post(&ctx, Change::Allow(on));
         }
     });
-    row(ui, "Folder", size::CONTROL, |ui| {
-        folder(ui, &shown);
+    // Choose… stands below the folder where both don't fit on one line.
+    let beside = ui.available_width() >= NAMES + BESIDE;
+    let choose = |ui: &mut Ui| {
         if button(ui, "Choose…") {
             let ctx = ctx.clone();
             cx.pick_folder_then("Folder for AI Agents", move |_, path| agents::post(&ctx, Change::Folder(path)));
         }
+    };
+    row(ui, "Folder", size::CONTROL, |ui| {
+        folder(ui, &shown);
+        if beside {
+            choose(ui);
+        }
     });
+    if !beside {
+        row(ui, "", size::CONTROL, choose);
+    }
     row(ui, "App Closed", size::CONTROL, |ui| {
         let now = CLOSED.iter().position(|(_, choice)| *choice == shown.closed).unwrap_or(0);
         let names = CLOSED.map(|(name, _)| name.to_owned());
-        if let Some((_, choice)) = pick(ui, "App Closed", now, &names, 190.0).and_then(|at| CLOSED.get(at)) {
+        if let Some((_, choice)) = pick(ui, "App Closed", now, &names, ui.available_width().min(LIST)).and_then(|at| CLOSED.get(at)) {
             agents::post(&ctx, Change::Closed(*choice));
         }
     });
@@ -50,7 +64,7 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>) {
 /// The folder in a frame, from the home folder on; the whole path under the pointer.
 fn folder(ui: &mut Ui, shown: &Shown) {
     let look = Look::of(ui);
-    let (rect, response) = ui.allocate_exact_size(vec2(FOLDER, size::CONTROL), Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width().min(FOLDER), size::CONTROL), Sense::hover());
     let name = shown.folder.as_deref().map(short).unwrap_or_else(|| "None".to_owned());
     response.widget_info(|| WidgetInfo::labeled(egui::Role::Label, true, format!("Folder {name}")));
     ui.painter().rect_stroke(rect, CornerRadius::from(size::RADIUS), look.rule(), StrokeKind::Inside);
