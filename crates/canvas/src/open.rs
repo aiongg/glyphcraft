@@ -54,7 +54,7 @@ pub(crate) struct Open<'a> {
 impl<'a> Open<'a> {
     /// `None` while there is none, as with the Text tool.
     pub fn of(page: &'a Page<'a>) -> Option<Open<'a>> {
-        let doc = page.cx.doc().filter(|_| page.cx.tool() != Tool::Text)?;
+        let doc = page.cx.doc().filter(|_| !page.cx.types_line())?;
         let worked = page.worked()?;
         let (row, letter) = (worked.row, worked.letter);
         let glyph = doc.font.glyph(&worked.glyph)?;

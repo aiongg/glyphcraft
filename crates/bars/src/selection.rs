@@ -199,9 +199,11 @@ impl Part for Selection {
         let attached = hint::attached(cx).map(|(index, kind, name)| Kind::Attached(index, kind, name.to_owned()));
         let kind = attached.unwrap_or_else(|| Kind::of(asked, layer));
         let component = match &kind {
-            // The commands about one component know the front only.
-            Kind::Components(shapes) if !behind => {
-                let question = json!({ "glyph": asked.get("glyph"), "layer": asked.get("layer"), "shapes": shapes });
+            Kind::Components(shapes) => {
+                let mut question = json!({ "glyph": asked.get("glyph"), "layer": asked.get("layer"), "shapes": shapes });
+                if let Some(question) = question.as_object_mut().filter(|_| behind) {
+                    question.insert("side".to_owned(), json!("background"));
+                }
                 self.component.get(ui, cx, "component.describe", &question).filter(|answer| *answer.asked == question)
             }
             _ => None,
@@ -531,9 +533,6 @@ impl Shown<'_> {
     fn own(&self, command: &'static str, more: Value) {
         let mut of = json!({ "glyph": self.asked.get("glyph"), "layer": self.asked.get("layer") });
         if let (Some(side), Some(of)) = (self.asked.get("side"), of.as_object_mut()) {
-            if command.starts_with("component.") {
-                return;
-            }
             of.insert("side".to_owned(), side.clone());
         }
         run(self.cx, command, of, more);

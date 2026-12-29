@@ -4,6 +4,7 @@
 //! [`Targets`] reads the target object of decision 0004 (what an editing command acts on inside
 //! one layer) and resolves it against a font: one resolver for every command.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::hash::Hash;
 
@@ -12,6 +13,16 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use crate::{EngineError, Result};
+
+/// `layer` with the shapes of `side` as its shapes, to read what a command on that side names.
+pub fn on_side(layer: &Layer, side: LayerSide) -> Cow<'_, Layer> {
+    if side == LayerSide::Foreground {
+        return Cow::Borrowed(layer);
+    }
+    let mut view = layer.clone();
+    view.shapes = layer.info.background.as_ref().map(|behind| behind.shapes.clone()).unwrap_or_default();
+    Cow::Owned(view)
+}
 
 /// The parameters of one command call. `null` and a missing value count as `{}`.
 pub struct Params<'a> {
@@ -376,6 +387,21 @@ impl Targets {
         let mut glyph = font.glyph_mut(&self.glyph)?;
         let layer = glyph.layers.iter_mut().find(|l| l.id == id).ok_or_else(|| self.bad(format!("glyph `{}` has no layer `{id}`", self.glyph)))?;
         f(layer)
+    }
+
+    /// [`Targets::edit_layer`] on the addressed side: for the background its shapes are those of the layer while `f` runs.
+    pub fn edit_side<T>(&self, font: &mut Font, f: impl FnOnce(&mut Layer) -> Result<T>) -> Result<T> {
+        if self.side == LayerSide::Foreground {
+            return self.edit_layer(font, f);
+        }
+        self.edit_layer(font, |layer| {
+            let mut behind = layer.info.background.take().unwrap_or_default();
+            std::mem::swap(&mut layer.shapes, &mut behind.shapes);
+            let out = f(layer);
+            std::mem::swap(&mut layer.shapes, &mut behind.shapes);
+            layer.info.background = (!behind.is_empty()).then_some(behind);
+            out
+        })
     }
 
     /// The target object as JSON: `glyph`, `layer`, `side` when it is the background, and each

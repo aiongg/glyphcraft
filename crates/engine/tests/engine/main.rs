@@ -59,6 +59,7 @@ mod axis_points;
 mod axis_range;
 mod background_from_file;
 mod background_layers;
+mod background_letters;
 mod base;
 mod batch_cancel;
 mod bitmap_edit;

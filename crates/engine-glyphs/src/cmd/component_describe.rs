@@ -19,7 +19,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Describe Components",
             [],
             None,
-            "{glyph: name, layer?: id, shapes?: [indices] (default: every shape of the layer; shapes that are not components are skipped)} the component part of the Info box for the listed components of the foreground: a field holds the value they all share and is null where they differ → {glyph, layer, component: null (no component listed) | {glyph, layer, components: [indices], base, x, y, scaleX, scaleY (percent), slant, rotation (degrees; null also for a matrix with slant), xFree, yFree (X, Y can be edited on at least one: not when aligned automatically, only Y when aligned horizontally, neither when locked), editable (scale, slant and rotation on at least one), smart: [indices of components of smart glyphs], anchors: [names all of them can attach to], anchor, scaleStrokes (percent; how much of the scale strokes take)}}",
+            "{glyph: name, layer?: id, shapes?: [indices] (default: every shape of the layer; shapes that are not components are skipped), side?: \"foreground\" | \"background\"} the component part of the Info box for the listed components of the foreground: a field holds the value they all share and is null where they differ → {glyph, layer, component: null (no component listed) | {glyph, layer, components: [indices], base, x, y, scaleX, scaleY (percent), slant, rotation (degrees; null also for a matrix with slant), xFree, yFree (X, Y can be edited on at least one: not when aligned automatically, only Y when aligned horizontally, neither when locked), editable (scale, slant and rotation on at least one), smart: [indices of components of smart glyphs], anchors: [names all of them can attach to], anchor, scaleStrokes (percent; how much of the scale strokes take)}}",
             has_doc,
             describe_components
         )
@@ -95,17 +95,19 @@ fn to_json<T: serde::Serialize>(p: &Params, v: Option<T>) -> Result<Value> {
 
 fn describe_components(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("component.describe", v)?;
-    let t = parse_targets(&p, true, false)?;
+    let t = parse_targets(&p, false, false)?;
     let data = s.glyph_data().ok();
     let font = s.font()?;
     let r = t.resolve(font)?;
-    let mut shapes: Vec<usize> = if t.shapes.is_empty() { (0..r.layer.shapes.len()).collect() } else { t.shapes.clone() };
+    let seen = crate::params::on_side(r.layer, t.side);
+    let layer = &*seen;
+    let mut shapes: Vec<usize> = if t.shapes.is_empty() { (0..layer.shapes.len()).collect() } else { t.shapes.clone() };
     shapes.sort_unstable();
     shapes.dedup();
-    let mut b = to_json(&p, describe::component_box(font, data.as_deref(), &r.glyph.name, r.layer, &shapes))?;
+    let mut b = to_json(&p, describe::component_box(font, data.as_deref(), &r.glyph.name, layer, &shapes))?;
     if let Some(fields) = b.as_object_mut() {
         let mut shares =
-            shapes.iter().filter_map(|i| if let Some(Shape::Component(c)) = r.layer.shapes.get(*i) { Some(c.scale_strokes()) } else { None });
+            shapes.iter().filter_map(|i| if let Some(Shape::Component(c)) = layer.shapes.get(*i) { Some(c.scale_strokes()) } else { None });
         let first = shares.next();
         fields.insert("scaleStrokes".into(), json!(first.filter(|first| shares.all(|share| share == *first))));
     }

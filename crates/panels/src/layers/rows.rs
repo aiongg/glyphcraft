@@ -103,9 +103,29 @@ pub(super) fn show(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>
         ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, look.line));
     }
     let bottom = top + ROW * lines.len() as f32;
-    if matches!(panel.held, Some(Held::Background(_))) && landing.is_none() {
-        let at = ui.input(|input| input.pointer.latest_pos());
-        landing = at.filter(|at| at.y >= bottom && ui.clip_rect().contains(*at)).map(|_| Landing::Below);
+    let held = match &panel.held {
+        Some(Held::Background(from)) => Some(act::carries(here, from, None, ui.input(|input| input.modifiers.alt))),
+        _ => None,
+    };
+    // Where a background goes behind all masters: under the rows, and in a list that scrolls at the foot of what is seen.
+    let strip = held.filter(|carries| *carries).map(|_| {
+        let top = bottom.min(ui.clip_rect().bottom() - ROW);
+        Rect::from_x_y_ranges(left + COLUMN * 2.0..=left + width, top..=top + ROW)
+    });
+    if held.is_some() {
+        let at = ui.input(|input| input.pointer.latest_pos()).filter(|at| ui.clip_rect().contains(*at));
+        let below = at.is_some_and(|at| at.y >= strip.map_or(bottom, |strip| strip.top()));
+        if below {
+            landing = Some(Landing::Below);
+        }
+    }
+    if let Some(strip) = strip {
+        let look = Look::of(ui);
+        let lit = matches!(landing, Some(Landing::Below));
+        ui.painter().rect_filled(strip, 0.0, look.paper);
+        ui.painter().rect_stroke(strip, 0.0, Stroke::new(if lit { 2.0 } else { 1.0 }, if lit { look.hold } else { look.line }), StrokeKind::Inside);
+        let words = if lit { look.text } else { look.quiet };
+        ui.painter().text(strip.center(), egui::Align2::CENTER_CENTER, "All Masters", egui::FontId::proportional(size::SMALL), words);
     }
     for column in 1..=2_u8 {
         let x = left + COLUMN * f32::from(column) - 0.5;
@@ -557,7 +577,6 @@ fn drag(panel: &mut Layers, ui: &Ui, cx: &Cx<'_>, here: &Here<'_>, landing: Opti
             (Some(Landing::Onto(place) | Landing::Between(place, ..)), Held::Background(from)) if act::carries(here, from, Some(place), copies) => {
                 onto(ui);
             }
-            (Some(Landing::Below), Held::Background(from)) if act::carries(here, from, None, copies) => onto(ui),
             _ => {}
         }
         return;

@@ -114,7 +114,7 @@ pub(crate) fn paint(painter: &Painter, open: &Open<'_>, selection: &Selection) {
     let held = Some(&open.master.id).filter(|_| open.layer.is_background_layer() && cx.is_on(BACKGROUND));
     let held = held.and_then(|master| cx.letters.background(open.doc, &open.glyph.name, master));
     // Behind a background the letter is a pale surface, so that no line of it is taken for one that is drawn.
-    let letter = if editing::background(cx) {
+    let letter = if cx.background_open() {
         if let Some(path) = &other {
             fill(painter, path, open.origin, open.scale as f32, look.ink.gamma_multiply(0.12));
         }

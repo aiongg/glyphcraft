@@ -50,7 +50,7 @@ pub(crate) fn show(ui: &mut Ui, response: &Response, page: &Page<'_>, held: &Hel
     if let Some(at) = pressed.filter(|at| response.contains_pointer() && page.room.contains(*at)) {
         held.borrow_mut().right = None;
         let (x, y) = page.canvas(at);
-        if cx.tool() == Tool::Text {
+        if cx.types_line() {
             text_clicked(page, held, x, y);
         } else {
             letter_clicked(page, held, (x, y), at);
@@ -100,7 +100,7 @@ pub(crate) fn show(ui: &mut Ui, response: &Response, page: &Page<'_>, held: &Hel
 
 /// The two letters at the cursor of the Text tool, as they were typed.
 fn at_cursor(cx: &Cx<'_>) -> Option<[String; 2]> {
-    let tab = cx.tab().filter(|_| cx.tool() == Tool::Text)?;
+    let tab = cx.tab().filter(|_| cx.types_line())?;
     let Caret { line, at } = tab.caret();
     let letter = |letter| tab.letter(Place { line, letter }).map(str::to_owned);
     Some([letter(at.checked_sub(1)?)?, letter(at)?])

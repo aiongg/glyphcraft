@@ -17,7 +17,7 @@ const LARGEST: f32 = 600.0;
 pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
     let (Some(doc), Some(tab)) = (page.cx.doc(), page.cx.tab()) else { return };
     let painter = ui.painter();
-    let typing = page.cx.tool() == Tool::Text;
+    let typing = page.cx.types_line();
     let open = tab.open_place().filter(|_| !typing && !bare);
     let (large, inside) = (page.large(), editing::sets_apart(page));
     // Beside an open component or background only that is worked on, and all else is pale.
@@ -175,7 +175,7 @@ fn master_names(ui: &Ui, page: &Page<'_>, doc: &DocState, row: &Row, bottom: f32
     /// The least space between two names.
     const APART: f32 = 8.0;
     // Below the numbers, or the value of the kerning; a letter that is larger than the page has it at the foot.
-    let typing = page.cx.tool() == Tool::Text;
+    let typing = page.cx.types_line();
     let below = match (page.cx.is_on(NUMBERS), typing) {
         (true, _) => 27.0,
         (false, true) => 14.0,
