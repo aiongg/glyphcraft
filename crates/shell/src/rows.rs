@@ -74,11 +74,16 @@ pub fn of_text(app: &App, row: &str) -> bool {
         })
 }
 
-/// One step of the text, else one of the font.
+/// Whether Undo or Redo has a step to come to.
+fn has_step(app: &App, row: &str) -> RowState {
+    when(app.is_step_of_window(row) || of_text(app, row) || app.window.steps.next(row).is_some())
+}
+
+/// One step of the window with the keys or of the text, else one of the font.
 fn step(app: &mut App, row: &str, of_tab: fn(&mut Tab) -> bool) {
     app.note_steps();
-    let mut done = false;
-    if of_text(app, row) {
+    let mut done = app.step_of_window(row);
+    if !done && of_text(app, row) {
         change_tab(app, |tab| done = of_tab(tab));
     }
     if !done {
@@ -148,8 +153,8 @@ static ROWS: &[ShellRow] = &[
             }
         },
     },
-    ShellRow { row: UNDO, state: |app| when(of_text(app, UNDO) || app.window.steps.next(UNDO).is_some()), run: |app| step(app, UNDO, Tab::undo) },
-    ShellRow { row: REDO, state: |app| when(of_text(app, REDO) || app.window.steps.next(REDO).is_some()), run: |app| step(app, REDO, Tab::redo) },
+    ShellRow { row: UNDO, state: |app| has_step(app, UNDO), run: |app| step(app, UNDO, Tab::undo) },
+    ShellRow { row: REDO, state: |app| has_step(app, REDO), run: |app| step(app, REDO, Tab::redo) },
     ShellRow {
         row: "edit.new-line",
         state: |app| when(tab(app).is_some()),

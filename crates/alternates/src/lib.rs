@@ -8,6 +8,7 @@ mod column;
 mod draw;
 mod list;
 mod model;
+mod past;
 mod picker;
 mod window;
 mod words;
