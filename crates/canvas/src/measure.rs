@@ -3,12 +3,14 @@
 //! numbers, for the open letter.
 
 use egui::{Align2, FontId, Pos2, Rect, Ui, Vec2, vec2};
+use glyphcraft_geom::Point;
 use glyphcraft_kit::{Tool, Value, gap, json, size};
 use glyphcraft_tools::{Overlay, OverlayKind};
 use glyphcraft_widgets::fields::trimmed;
 use glyphcraft_widgets::{Answer, Asked};
 
 use crate::Page;
+use crate::dimensions::Stretch;
 use crate::open::Open;
 
 /// The most letters a line is measured across: what the engine takes.
@@ -50,7 +52,9 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, asked: &Asked, overlays: &[Overlay
     } else if angle <= -90.0 {
         angle += 180.0;
     }
-    numbers(ui, &open, &answer, along, Some((ends[1] + along * gap::L, format!("{}  {}°", trimmed(dx.hypot(dy), 1), trimmed(angle, 1)))));
+    let stretches =
+        numbers(ui, &open, &answer, along, Some((ends[1] + along * gap::L, format!("{}  {}°", trimmed(dx.hypot(dy), 1), trimmed(angle, 1)))));
+    crate::dimensions::add_buttons(ui, page, &stretches);
 }
 
 /// The most guides whose distances show at once.
@@ -76,7 +80,7 @@ pub(crate) fn guides(ui: &Ui, page: &Page<'_>, asked: &mut Vec<Asked>) {
 
 /// The crossings of an answer of `measure.ruler` and the distances between them, beside a line that runs `along`. `end` is
 /// what stands at its end.
-fn numbers(ui: &Ui, open: &Open<'_>, answer: &Answer, along: Vec2, end: Option<(Pos2, String)>) {
+fn numbers(ui: &Ui, open: &Open<'_>, answer: &Answer, along: Vec2, end: Option<(Pos2, String)>) -> Vec<Stretch> {
     // The numbers stand above the line, or at its right.
     let aside = if along.x.abs() > 0.3 { along.rot90() * -along.x.signum() } else { along.rot90() * -along.y.signum() };
     let aside = if aside.y > 0.0 && along.x.abs() > 0.3 { -aside } else { aside };
@@ -88,6 +92,7 @@ fn numbers(ui: &Ui, open: &Open<'_>, answer: &Answer, along: Vec2, end: Option<(
         painter.circle_filled(*at, 2.5, look.hand);
     }
     let mut taken: Vec<Rect> = Vec::new();
+    let mut stretches = Vec::new();
     let mut write = |at: Pos2, words: String, strong: bool, aside: Vec2| {
         let ink = if strong { look.text } else { look.quiet };
         let galley = painter.layout_no_wrap(words, FontId::proportional(size::SMALL), ink);
@@ -105,14 +110,24 @@ fn numbers(ui: &Ui, open: &Open<'_>, answer: &Answer, along: Vec2, end: Option<(
         taken.push(place);
         painter.rect_filled(place, size::RADIUS, look.paper.gamma_multiply(0.9));
         painter.galley(Align2::CENTER_CENTER.anchor_size(center, galley.size()).min, galley, ink);
+        place
     };
     for gap in list("gaps").iter().take(NUMBERS) {
         let end = |key: &str| gap.get(key).and_then(Value::as_u64).and_then(|at| usize::try_from(at).ok()).and_then(|at| crossings.get(at));
         let (Some(from), Some(to), Some(distance)) = (end("from"), end("to"), number(gap, "distance")) else { continue };
         let inside = gap.get("inside").and_then(Value::as_bool).unwrap_or(false);
-        write(*from + (*to - *from) / 2.0, trimmed(distance, 1), inside, aside);
+        let place = write(*from + (*to - *from) / 2.0, trimmed(distance, 1), inside, aside);
+        let glyph = |key: &str| {
+            let at = gap.get(key).and_then(Value::as_u64).and_then(|at| usize::try_from(at).ok())?;
+            let crossing = list("crossings").get(at)?;
+            Some(Point::new(number(crossing, "x")?, number(crossing, "y")?))
+        };
+        if inside && let (Some(from), Some(to)) = (glyph("from"), glyph("to")) {
+            stretches.push(Stretch { place, from, to });
+        }
     }
     if let Some((at, words)) = end {
         write(at, words, false, along);
     }
+    stretches
 }

@@ -351,7 +351,12 @@ pub struct NameButton {
 impl NameButton {
     /// Draws the button, and the popover while it is open; gives the name that was taken.
     pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, enabled: bool) -> Option<String> {
-        let button = icon_control(ui, "search", "Find Glyph", enabled);
+        self.show_as(ui, cx, "search", "Find Glyph", enabled)
+    }
+
+    /// The same behind another button, such as **+**.
+    pub fn show_as(&mut self, ui: &mut Ui, cx: &Cx<'_>, icon: &str, tip: &str, enabled: bool) -> Option<String> {
+        let button = icon_control(ui, icon, tip, enabled);
         if button.clicked() {
             self.open = Some((button.rect.left_bottom() + vec2(0.0, gap::XS), NameField::in_font()));
         }

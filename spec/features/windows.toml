@@ -118,7 +118,6 @@ rows = [
   { label = "Stems", serves = ["15.2"], note = "name, direction, width; **+** adds one" },
   { label = "Propose Stems", level = 1, serves = ["15.2"], note = "a list of the most frequent widths, to tick" },
   { label = "Number Values", serves = ["7.2.8"], when = "later" },
-  { label = "Dimensions", serves = ["3.3.3"], note = "how thick the strokes of typical letters should be, upright and level; *Fill from the Drawings*" },
   { label = "Preview Color", serves = ["16.1.7"], when = "later" },
   { label = "+ (entries of the master)", serves = ["8.2"] },
   { label = "Square Guide", level = 1, serves = ["3.2.5"] },
