@@ -1,6 +1,7 @@
-//! The Dimensions notepad: measurements a designer notes per master (stems, bowls…). Nothing
+//! The numbers of the reference app's Dimensions: what a designer notes per master (stems, bowls…). Nothing
 //! else reads them (`dimensions.noEffectOnFont`). They live in the font's user data under the key
-//! the reference's files use, as one dictionary of field key → number per master id.
+//! the reference's files use, as one dictionary of field key → number per master id. They are the targets of the
+//! cuts that have a field ([`super::dimension_cuts`]).
 
 use std::sync::Arc;
 
@@ -13,7 +14,7 @@ use super::*;
 use crate::params::Params;
 
 /// The font user-data key that holds the values, as `.glyphs` files store them.
-const KEY: &str = "GSDimensionPlugin.Dimensions";
+pub(super) const KEY: &str = "GSDimensionPlugin.Dimensions";
 
 /// The fields the Dimensions section shows per script. The reference does not document them;
 /// these are the keys found in the corpus files.
@@ -51,7 +52,7 @@ pub fn specs() -> Vec<CommandSpec> {
     ]
 }
 
-fn master_id(p: &Params, font: &Font) -> Result<String> {
+pub(super) fn master_id(p: &Params, font: &Font) -> Result<String> {
     Ok(match p.opt_str("master")? {
         Some(m) => font.master(m)?.id.clone(),
         None => font.default_master()?.id.clone(),
@@ -77,7 +78,7 @@ fn encode(p: &Params, v: f64, as_text: bool) -> Result<PValue> {
     Number::float(v).map(PValue::Number).ok_or_else(|| p.bad(format!("`value` {v} cannot be stored")))
 }
 
-fn decode(v: &PValue) -> Option<f64> {
+pub(super) fn decode(v: &PValue) -> Option<f64> {
     let n = match v {
         PValue::Number(n) => n.value().as_f64(),
         PValue::String(s) => s.as_str().trim().parse::<f64>().ok()?,
@@ -96,7 +97,7 @@ fn sub_dict(p: &Params, d: &Dict, key: &str, what: &str) -> Result<Dict> {
 }
 
 /// Writes, or with `None` clears, fields of one master, dropping the dictionaries that become empty.
-fn write_values(p: &Params, font: &mut Font, master: &str, fields: &[(&str, Option<f64>)]) -> Result<()> {
+pub(super) fn write_values(p: &Params, font: &mut Font, master: &str, fields: &[(&str, Option<f64>)]) -> Result<()> {
     let root = &mut Arc::make_mut(&mut font.info).user_data.0;
     let mut all = sub_dict(p, root, KEY, &format!("`{KEY}`"))?;
     let mut values = sub_dict(p, &all, master, &format!("the entry of master `{master}`"))?;
