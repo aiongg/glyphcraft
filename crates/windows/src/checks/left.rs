@@ -235,7 +235,7 @@ fn menu(ui: &mut Ui, kind: &Kind, deeds: &mut Vec<Deed>) {
         deeds.push(Deed::Select(glyphs));
     }
     if menu_row(ui, "Ignore…", kind.open() > 0) {
-        deeds.push(Deed::Ignore(kind.check.clone(), kind.label.clone(), None));
+        deeds.push(Deed::Ignore(kind.check.clone(), kind.label.clone(), Vec::new()));
     }
 }
 
