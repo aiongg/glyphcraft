@@ -412,9 +412,11 @@ pub(super) fn carries(here: &Here<'_>, from: &Place, onto: Option<&Place>, copie
     copies || now != behind(here, onto)
 }
 
-pub(super) fn put_background(cx: &Cx<'_>, here: &Here<'_>, from: &Place, onto: Option<&Place>, copies: bool) {
+/// Moves or copies a background and opens it where it lands, so that it is seen and marked. Gives the master it went
+/// to, whose row is to be open.
+pub(super) fn put_background(cx: &Cx<'_>, here: &Here<'_>, from: &Place, onto: Option<&Place>, copies: bool) -> Option<String> {
     if !carries(here, from, onto, copies) {
-        return;
+        return None;
     }
     let mut params = json!({"glyph": here.glyph.name, "layer": from.layer, "copy": copies});
     if let Some(map) = params.as_object_mut() {
@@ -426,7 +428,21 @@ pub(super) fn put_background(cx: &Cx<'_>, here: &Here<'_>, from: &Place, onto: O
             None => map.insert("allMasters".to_owned(), json!(true)),
         };
     }
-    cx.run("layers.moveBackground", params);
+    let to = behind(here, onto).map(str::to_owned);
+    let (master, field) = (to.clone().unwrap_or_else(|| here.master.to_owned()), editor::field_of(here));
+    cx.work(move |session, desk, stand| {
+        match session.execute("layers.moveBackground", &params) {
+            Ok(done) => {
+                stand.refused = None;
+                if let Some(layer) = done.get("layer").and_then(Value::as_str) {
+                    go(desk, stand, &master, &Place::front(layer));
+                }
+            }
+            Err(error) => stand.refused = Some(Refused { field, words: plain(&error) }),
+        }
+        None
+    });
+    to
 }
 
 pub(super) fn use_as_master(cx: &Cx<'_>, here: &Here<'_>, layer: &str) {
