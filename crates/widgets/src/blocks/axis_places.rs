@@ -32,7 +32,7 @@ pub fn axis_places(ui: &mut Ui, places: &[AxisPlace], ticks: &[f32], letter: &dy
     for (at, place) in places.iter().enumerate() {
         let middle = x(place.at);
         letter(ui.painter(), at, Rect::from_min_size(pos2(middle - LETTER.x / 2.0, whole.top()), LETTER));
-        ui.painter().circle_filled(pos2(middle, line), 5.5, look.hand);
+        ui.painter().circle_filled(pos2(middle, line), 5.5, look.hold);
         let below = pos2(middle, line + gap::M);
         ui.painter().text(below, Align2::CENTER_TOP, &place.number, FontId::proportional(size::WORDS), look.quiet);
     }
