@@ -4,6 +4,7 @@
 
 mod color;
 mod curves;
+mod dimensions;
 mod glyph_info;
 mod glyph_list;
 mod head;
@@ -29,5 +30,6 @@ pub const PARTS: &[PartDef] = &[
     PartDef::new("20.1.7", || Box::new(lines::Lines::default())),
     PartDef::new("20.1.9", || Box::new(transform::Transform::default())),
     PartDef::new("20.1.10", || Box::new(glyph_info::GlyphInfo::default())),
+    PartDef::new("20.1.11", || Box::new(dimensions::Dimensions::default())),
     PartDef::new("20.2", || Box::new(properties::Properties::default())),
 ];

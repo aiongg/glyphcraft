@@ -246,6 +246,30 @@ rows = [
   { label = "Sort Name", serves = ["10.1.12", "10.2.5"], note = "one glyph only" },
 ]
 
+[[group.f]]
+id = "20.1.11"
+name = "Dimensions"
+what = "Reference letters of your font, each with the thickness of its strokes, in the master you work in."
+how = "Icon column, or *Window › Dimensions*. *+* beside a number of *Measure* adds the cut."
+when = "v1"
+ref = "ours"
+serves = ["3.3.3"]
+details = [
+  "**Nothing selected:** It doesn’t depend on the selection.",
+  "The letters stand in lines on common baselines, gray, each cut a dark bar with a line to its number above or below. Right-to-left scripts run that way.",
+  "The letters follow the script of the open glyph. A wider panel has larger letters; more letters make more lines, then it scrolls.",
+  "The open letter has a gray ground; its cuts are marked on the canvas while the panel is open.",
+  "Not drawn in this master: a thin outline from the nearest master, and a dash. A deleted stroke: a ring and a dash.",
+]
+rows = [
+  { label = "Letter", serves = ["3.3.3"], note = "click to choose, double-click to open" },
+  { label = "Number", serves = ["3.3.3"], note = "click to type its target, *Tab* goes to the next; right-click: *Open*, *Move Measurement*, *Set Target…*, *Use … as Target*, *Use All as Targets*, *Delete Measurement*, *Remove*" },
+  { heading = "Foot" },
+  { label = "Target", serves = ["3.3.3"], note = "shows the targets below the numbers; off at first" },
+  { label = "+", serves = ["3.3.3"], note = "adds a letter by its name" },
+  { label = "−", serves = ["3.3.3"], note = "removes the chosen letter or cut" },
+]
+
 [[group]]
 number = "20.2"
 title = "Properties"

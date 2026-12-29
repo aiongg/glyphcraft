@@ -51,6 +51,7 @@ use glyphcraft_engine_masters::cmd::custom_params;
 use glyphcraft_engine_masters::cmd::custom_params_effective;
 use glyphcraft_engine_masters::cmd::designspace_layout;
 pub(crate) mod dialog;
+use glyphcraft_engine_layers::cmd::dimension_cuts;
 use glyphcraft_engine_layers::cmd::dimensions;
 #[cfg(test)]
 mod drawing_fields_tests;
@@ -444,6 +445,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     text_preview_waterfall::specs,
     bitmap_view::specs,
     dimensions::specs,
+    dimension_cuts::specs,
     node::specs,
     segment_reshape::specs,
     fit_curve::specs,
