@@ -6,7 +6,7 @@ use egui::Modifiers;
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::{Layer, Shape};
 use glyphcraft_kit::state::{Desk, Drawing, Front, Refused, Stand};
-use glyphcraft_kit::{Cx, Value, json, plain};
+use glyphcraft_kit::{Cx, Tool, Value, json, plain};
 use glyphcraft_tools::Selection;
 
 use super::tree::{Key, Line, Place, Sort, What};
@@ -180,6 +180,17 @@ pub(super) fn isolate(cx: &Cx<'_>, here: &Here<'_>, line: &Line<'_>) {
     let (Key::Shape(place, index), What::Shape(shape)) = (&line.key, &line.what) else { return };
     let Some(layer) = here.layer(&place.layer) else { return };
     let index = *index;
+    // What is opened alone is to be edited: the Text tool can't.
+    if cx.tool() == Tool::Text {
+        cx.desk(|desk, stand| {
+            stand.tool = Tool::Select;
+            if let Front::Tab(id) = stand.front
+                && let Some(tab) = desk.tab_mut(id)
+            {
+                tab.leave_text();
+            }
+        });
+    }
     // Its drawing is opened first.
     select_in(cx, here, place, Selection::clear);
     match shape {
