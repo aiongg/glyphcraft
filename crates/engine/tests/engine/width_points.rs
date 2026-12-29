@@ -93,10 +93,10 @@ fn an_edit_of_the_path_keeps_the_look_of_the_stroke() {
     let mut s = session();
     run(&mut s, "path.addPenPoint", json!({"glyph": "A", "segment": [0, 1], "t": 0.5, "left": 30, "right": 40}));
     let drawn = area(&s, "m01");
-    // A node before the point takes the widths there, and the point goes with its part.
+    // The stroke passes through a node before the point as it did, so the node gets no widths, and the point goes with its part.
     run(&mut s, "path.insertNode", json!({"glyph": "A", "segment": [0, 1], "t": 0.2}));
     let l = layer(&s, "m01");
-    assert_eq!(node_width::get(&path(&l).nodes[1]), Some([18.0, 22.0]));
+    assert_eq!(node_width::get(&path(&l).nodes[1]), None);
     assert_eq!((points(path(&l), 1), points(path(&l), 2)), (vec![], vec![(0.375, 30.0, 40.0)]));
     assert!(close(area(&s, "m01"), drawn), "{} against {drawn}", area(&s, "m01"));
     // Without the node the point is where it was.
