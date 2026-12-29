@@ -357,7 +357,13 @@ impl Exports {
         let speaks = self.regional.show(ui, cx, hand, of, font, &chosen) || speaks;
         let entries = Row::all(answer, "params");
         let kept = entries.iter().find(|entry| entry.key() == KEEP).or_else(|| entries.iter().find(|entry| entry.key() == REMOVE)).copied();
-        self.glyphs(ui, cx, hand, of, font, kept);
+        // Every entry of the kind that is shown: a file can hold two, and both count.
+        let listed = kept.map(|kept| {
+            entries.iter().filter(|entry| entry.key() == kept.key()).filter_map(|entry| entry.value()).flat_map(names_of).collect::<Vec<_>>()
+        });
+        let named = listed.as_ref().is_some_and(|names| names.iter().any(|name| !regional::is_left_out(name)));
+        let kept_key = kept.map(|kept| kept.key().to_owned());
+        self.glyphs(ui, cx, hand, of, font, kept_key.as_deref(), listed);
         filters::show(ui, cx, hand, &self.sheet, answer, of, &mut self.narrow);
         let color = self.colors.show(ui, cx, hand, of, font, &chosen);
         let has_a_place = |entry: &Row<'_>| match entry.key() {
@@ -366,7 +372,8 @@ impl Exports {
             RENAME => speaks,
             REMOVE if speaks && entry.value().is_some_and(|value| names_of(value).iter().all(|name| regional::is_left_out(name))) => true,
             key if color.contains(&key) => true,
-            _ => kept.is_some_and(|kept| std::ptr::eq(kept.0, entry.0)),
+            // A list that names no glyph is an entry to fill in.
+            key => named && kept_key.as_deref() == Some(key),
         };
         let rare: Vec<&Row<'_>> = entries.iter().filter(|entry| !has_a_place(entry)).collect();
         let mut add = false;
@@ -424,12 +431,10 @@ impl Exports {
     }
 
     /// Which glyphs the export has: all, or those one of the two entries names.
-    fn glyphs(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, of: &Value, font: &Font, kept: Option<Row<'_>>) {
-        let which = kept.map_or(0, |kept| if kept.key() == KEEP { 1 } else { 2 });
-        let names = match kept {
-            Some(kept) => kept.value().map(names_of),
-            None => Some(Vec::new()),
-        };
+    #[expect(clippy::too_many_arguments, reason = "the answer and the entries of the list")]
+    fn glyphs(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, of: &Value, font: &Font, kept: Option<&str>, listed: Option<Vec<String>>) {
+        let which = kept.map_or(0, |key| if key == KEEP { 1 } else { 2 });
+        let names = Some(listed.unwrap_or_default());
         // What an export for one language leaves out is said by its language.
         let names = names.map(|names| names.into_iter().filter(|name| !regional::is_left_out(name)).collect::<Vec<_>>());
         let which = if which == 2 && names.as_ref().is_some_and(Vec::is_empty) { 0 } else { which };
@@ -440,7 +445,8 @@ impl Exports {
             let font = session.font().map_err(|e| glyphcraft_kit::plain(&e))?;
             let mut steps = Vec::new();
             for (at, export) in of.iter().filter_map(|at| Some((json!(at), font.instances.get(*at)?))) {
-                let there = [KEEP, REMOVE].into_iter().filter(|key| export.params.0.iter().any(|param| param.name == *key));
+                // Once for each entry: a step removes the first one.
+                let there = export.params.0.iter().filter_map(|param| [KEEP, REMOVE].into_iter().find(|key| param.name == *key));
                 steps.extend(there.map(|key| row_step("instance", &at, key, json!({"kind": "remove"}))));
                 let names = if which == 1 { names.clone() } else { names.iter().cloned().chain(regional::left_out(&export.params)).collect() };
                 if !names.is_empty() {

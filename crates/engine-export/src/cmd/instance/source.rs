@@ -685,7 +685,8 @@ fn finish(
     // instance's own class when the masters state none.
     let class = |tag: &str, param: &str, known: bool| {
         inst.params.get(param).cloned().or_else(|| {
-            let value = glyphcraft_model::location_class(font, &inst.location.in_order(&font.axes), tag).or_else(|| {
+            let stated = glyphcraft_model::stated_class(font, inst, tag);
+            let value = stated.or_else(|| glyphcraft_model::location_class(font, &inst.location.in_order(&font.axes), tag)).or_else(|| {
                 let own = if tag == "wght" { inst.weight_class.is_some() } else { inst.width_class.is_some() };
                 (own && !known).then(|| glyphcraft_model::user_class(tag, glyphcraft_model::axes::instance_class_value(inst, tag))).flatten()
             });
