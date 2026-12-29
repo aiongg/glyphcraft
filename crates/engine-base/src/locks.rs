@@ -19,7 +19,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_geom::{BezPath, PathEl, Point};
-use glyphcraft_model::{Font, Glyph, Layer, LayerSide, Node, Path, Renamed, Shape, ShapeId, Transform, with_renamed_references};
+use glyphcraft_model::{Font, Glyph, HELD_KEY, Layer, LayerSide, Node, Path, Renamed, Shape, ShapeId, Transform, with_renamed_references};
 use serde_json::{Value, json};
 
 use crate::cmd::node::differs_from;
@@ -178,15 +178,55 @@ fn drawn_alike(a: &Path, b: &Path) -> bool {
     a.closed == b.closed && a.nodes.len() == b.nodes.len() && a.nodes.iter().zip(&b.nodes).all(|(a, b)| drawn(a) == drawn(b) && a.info == b.info)
 }
 
+/// Why a command leaves a glyph alone: a layer that is locked as a whole (`layers.setLocked`) would change.
+pub const LOCKED_LAYER: &str = "the master is locked: unlock it first";
+
+/// Whether the command `id` with `params` passes over layer locks: what is done to the whole font or a whole master.
+pub fn passes_layer_locks(id: &str, params: &Value) -> bool {
+    id.starts_with("font.") || id.starts_with("master.") || params.get("ignoreLocks") == Some(&Value::Bool(true))
+}
+
+/// The layers, by glyph and id, that are locked as a whole in `before`, stay locked in `next` and have another width, path,
+/// component or anchor there.
+pub fn changed_held(next: &Font, before: &Font) -> Vec<(String, String)> {
+    if std::ptr::eq(next.glyphs.as_arcs(), before.glyphs.as_arcs()) {
+        return Vec::new();
+    }
+    let mut changed = Vec::new();
+    for now in next.glyphs.as_arcs() {
+        let Some(was) = before.glyph(&now.name).filter(|was| !Arc::ptr_eq(was, now)) else { continue };
+        for was in was.layers.iter().filter(|layer| layer.is_held()) {
+            let Some(layer) = now.layers.iter().find(|layer| layer.id == was.id) else { continue };
+            // Without its mark it was unlocked.
+            if layer.info.user_data.get(HELD_KEY).is_some() && !same_drawing(was, layer) {
+                changed.push((now.name.clone(), was.id.clone()));
+            }
+        }
+    }
+    changed
+}
+
+fn same_drawing(a: &Layer, b: &Layer) -> bool {
+    a.width == b.width
+        && a.anchors.len() == b.anchors.len()
+        && a.anchors.iter().zip(&b.anchors).all(|(a, b)| a.name == b.name && a.x == b.x && a.y == b.y)
+        && a.shapes.len() == b.shapes.len()
+        && a.shapes.iter().zip(&b.shapes).all(|pair| match pair {
+            (Shape::Path(a), Shape::Path(b)) => drawn_alike(a, b),
+            (Shape::Component(a), Shape::Component(b)) => a.glyph == b.glyph && a.transform == b.transform,
+            (a, b) => a == b,
+        })
+}
+
 /// The `reply` of a command over several glyphs that left the glyphs `held` alone for a locked path: they are taken out of
 /// `glyphs` and listed in `skipped`.
-pub fn list_held(mut reply: Value, held: &[String]) -> Value {
+pub fn list_held(mut reply: Value, held: &[String], reason: &str) -> Value {
     let Some(map) = reply.as_object_mut().filter(|_| !held.is_empty()) else { return reply };
     if let Some(glyphs) = map.get_mut("glyphs").and_then(Value::as_array_mut) {
         glyphs.retain(|name| !name.as_str().is_some_and(|name| held.iter().any(|held| held == name)));
     }
     if let Some(skipped) = map.entry("skipped").or_insert_with(|| json!([])).as_array_mut() {
-        skipped.extend(held.iter().map(|name| json!({"glyph": name, "reason": LOCKED_PATH})));
+        skipped.extend(held.iter().map(|name| json!({"glyph": name, "reason": reason})));
     }
     reply
 }
