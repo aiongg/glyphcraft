@@ -66,7 +66,7 @@ mod tests {
     /// Whatever color somebody chooses, the words of the window stay readable.
     #[test]
     fn words_stay_readable_in_any_accent() {
-        let steps = [0_u8, 51, 102, 153, 204, 255];
+        let steps = &[0_u8, 51, 102, 153, 204, 255];
         let any = steps.iter().flat_map(|r| steps.iter().flat_map(move |g| steps.iter().map(move |b| rgb(*r, *g, *b))));
         for chosen in any.chain(READY.map(|ready| ready.1)) {
             for (at, look) in looks(chosen).iter().enumerate() {
