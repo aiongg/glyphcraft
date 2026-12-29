@@ -106,6 +106,27 @@ pub(crate) struct Table {
     side: f32,
 }
 
+/// The columns that stay at the left while the table scrolls sideways: the picture and the name of the row.
+const KEPT: [&str; 2] = ["char", "name"];
+
+/// Where each column begins when the first would begin at `left` and `edge` is the left edge of what is seen. Those that
+/// stay come last, so that they are drawn over the others.
+fn placed(columns: &[&'static Column], mut left: f32, mut edge: f32) -> Vec<(&'static Column, f32, bool)> {
+    let (mut moving, mut kept) = (Vec::new(), Vec::new());
+    for column in columns {
+        if KEPT.contains(&column.id) {
+            let at = left.max(edge);
+            edge = at + column.width;
+            kept.push((*column, at, at > left));
+        } else {
+            moving.push((*column, left, false));
+        }
+        left += column.width;
+    }
+    moving.append(&mut kept);
+    moving
+}
+
 impl Table {
     fn shows(&self, column: &Column) -> bool {
         column.first != self.switched.contains(&column.id)
@@ -219,9 +240,13 @@ impl Table {
         let clip = ui.clip_rect().intersect(rect);
         let mut inner = ui.new_child(UiBuilder::new().max_rect(rect).id_salt("headings"));
         inner.set_clip_rect(clip);
-        for column in self.shown().collect::<Vec<_>>() {
-            let own = Rect::from_min_size(pos2(left, rect.top()), vec2(column.width, rect.height()));
-            left += column.width;
+        let columns: Vec<&'static Column> = self.shown().collect();
+        left += columns.iter().map(|column| column.width).sum::<f32>();
+        for (column, at, over) in placed(&columns, rect.left() - self.side, rect.left()) {
+            let own = Rect::from_min_size(pos2(at, rect.top()), vec2(column.width, rect.height()));
+            if over {
+                inner.painter().rect_filled(own, 0.0, look.frame);
+            }
             let response = inner.interact(own.intersect(rect), inner.scope_id().with(column.id), Sense::click_and_drag());
             if response.drag_started_by(egui::PointerButton::Primary) {
                 self.dragged = Some(column.id);
@@ -333,11 +358,18 @@ impl Glyphs {
         let pointer = response.interact_pointer_pos();
         let mut under = None;
         let mut picture = Rect::NOTHING;
-        let mut left = rect.left();
         let columns: Vec<&'static Column> = self.table.shown().collect();
-        for column in columns {
-            let own = Rect::from_min_size(pos2(left, rect.top()), vec2(column.width, rect.height()));
-            left += column.width;
+        for (column, at, over) in placed(&columns, rect.left(), ui.clip_rect().left()) {
+            let own = Rect::from_min_size(pos2(at, rect.top()), vec2(column.width, rect.height()));
+            // It covers what has scrolled under it.
+            if over {
+                ui.painter().rect_filled(own, 0.0, look.paper);
+                if chosen {
+                    ui.painter().rect_filled(own, 0.0, look.chosen);
+                } else if response.hovered() {
+                    ui.painter().rect_filled(own, 0.0, look.hover);
+                }
+            }
             if pointer.is_some_and(|at| own.contains(at)) {
                 under = Some(column.id);
             }
