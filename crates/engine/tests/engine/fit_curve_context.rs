@@ -305,7 +305,8 @@ fn a_dragged_length_changes_its_own_handles_and_one_undo_takes_it_back() {
         s.preview("fitCurve.setHandleLength", &params).unwrap();
     }
     s.commit().unwrap();
-    assert_eq!(heights(&s), [[180.0, 150.0], [200.0, 150.0]]);
+    // The curve, the rectangle and the curve of another length.
+    assert_eq!(heights(&s), [[180.0, 150.0], [0.0, 100.0], [200.0, 150.0]]);
     run(&mut s, "edit.undo", json!({}));
     assert_eq!(font_json(&s), before);
 }
