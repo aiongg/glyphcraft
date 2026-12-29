@@ -123,10 +123,22 @@ pub(crate) fn shapes(
                 lines.push(Shape::line_segment([*place - across, *place + across], Stroke::new(2.0, look.hand)));
             }
             let passed = if node.is_super_smooth() { path.effective_place(index).ok() } else { None };
-            if let Some(passed) = passed {
-                handles.push(Shape::circle_filled(at(passed.x, passed.y), marks.half * HANDLE, look.between));
-            }
+            let on_line = passed.is_some() && path.line_joint(index);
             let begins = if Some(index) == first { heading(path, &places, index, true) } else { None };
+            if let Some(passed) = passed {
+                let passed = at(passed.x, passed.y);
+                if on_line {
+                    // A mark on the line where the curve begins; the node is a tall drop toward the curve.
+                    let along = (*place - passed).normalized();
+                    lines.push(Shape::line_segment([passed, passed + along.rot90() * marks.half * 2.6], Stroke::new(1.5, look.hand)));
+                    let (inside, edge) = marks.colours(look.drawn.smooth, full);
+                    let drop = Shape::convex_polygon(start_at(*place, along, true, marks.half(full), LONG_DROP), inside, edge);
+                    if full { &mut chosen } else { &mut nodes }.push(drop);
+                    continue;
+                } else {
+                    handles.push(Shape::circle_filled(passed, marks.half * HANDLE, look.between));
+                }
+            }
             if full { &mut chosen } else { &mut nodes }.push(marks.node(*place, node.smooth, passed.is_some(), begins, full));
         }
         if !small {
@@ -172,7 +184,7 @@ impl Marks<'_> {
         let half = self.half(full);
         match begins {
             _ if star => star_at(at, half, inside, edge),
-            Some(along) => Shape::convex_polygon(start_at(at, along, smooth, half), inside, edge),
+            Some(along) => Shape::convex_polygon(start_at(at, along, smooth, half, DROP), inside, edge),
             None if smooth => ring(at, half * 1.14, inside, edge),
             None => {
                 Shape::Rect(egui::epaint::RectShape::new(Rect::from_center_size(at, Vec2::splat(half * 2.0)), 0.0, inside, edge, StrokeKind::Middle))
@@ -181,13 +193,17 @@ impl Marks<'_> {
     }
 }
 
+/// How far the point of a drop reaches, in halves of a mark: at the start of a path, and at a curve that begins on a line.
+const DROP: f32 = 1.86;
+const LONG_DROP: f32 = 2.8;
+
 /// The start of a path, along the unit vector `along`: a triangle, for a smooth node a drop.
-fn start_at(at: Pos2, along: Vec2, smooth: bool, half: f32) -> Vec<Pos2> {
+fn start_at(at: Pos2, along: Vec2, smooth: bool, half: f32, tip: f32) -> Vec<Pos2> {
     let to = |ahead: f32, aside: f32| at + (along * ahead + along.rot90() * aside) * half;
-    let mut out = vec![to(1.86, 0.0)];
+    let mut out = vec![to(tip, 0.0)];
     if smooth {
         // The sides of the drop touch its round back.
-        let from = (1.26f32 / 1.86).acos();
+        let from = (1.26 / tip).acos();
         let step = (std::f32::consts::TAU - 2.0 * from) / 16.0;
         out.extend((0..=16u8).map(|n| from + step * f32::from(n)).map(|angle| to(1.26 * angle.cos(), 1.26 * angle.sin())));
     } else {

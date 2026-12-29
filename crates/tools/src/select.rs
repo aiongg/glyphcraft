@@ -45,7 +45,7 @@ use crate::free_parts::Freed;
 use crate::geometry::{dist, finite, rect_corners};
 use crate::guide_drag::GuideDrag;
 use crate::hint_drag::HintDrag;
-use crate::hit::{Hit, HitResult, hit_test_with_corners, pick_test};
+use crate::hit::{Hit, HitResult, hit_test_with_corners, pick_test, stroke_test};
 use crate::magnetic::Magnetic;
 use crate::node_facts::{between_lines, change_type, locked_handle, on_lock, owner};
 use crate::output::{Action, Invocation, Output, Overlay, OverlayKind, offset_badge};
@@ -340,7 +340,7 @@ impl SmartDrag {
 
 /// What a press at `pos` selects.
 fn pick(cx: &Context<'_>, pos: Point) -> Option<HitResult> {
-    pick_test(cx.scene, &cx.view, pos, cx.settings.hit_tolerance, true)
+    pick_test(cx.scene, &cx.view, pos, cx.settings.hit_tolerance, true).or_else(|| stroke_test(cx.scene, pos, true))
 }
 
 /// The locked component at `pos`. Nothing picks it, and a double click still opens it: the lock holds the copy in its

@@ -367,9 +367,15 @@ fn join(a: &Seg, b: &Seg, kind: Join) -> Option<BezPath> {
     match kind {
         Join::Bevel => Some(polygon(&[k, p, q])),
         Join::Miter => {
-            let denom = t_in.cross(t_out);
-            let u = if denom.abs() > STRAIGHT { (q - p).cross(t_out) / denom } else { f64::NAN };
-            let tip = p + t_in * u;
+            // With the line across turned, an edge of a curve doesn't run the way the path does: the edges' own directions meet.
+            let along = |seg: &Seg, t: f64, path: Vec2| {
+                let edge = edge_deriv(seg, side, t);
+                if station.angle != 0.0 && edge.hypot() > TANGENT_EPSILON && edge.hypot().is_finite() { edge / edge.hypot() } else { path }
+            };
+            let (e_in, e_out) = (along(a, 1.0, t_in), along(b, 0.0, t_out));
+            let denom = e_in.cross(e_out);
+            let u = if denom.abs() > STRAIGHT { (q - p).cross(e_out) / denom } else { f64::NAN };
+            let tip = p + e_in * u;
             if u.is_finite() && u >= 0.0 && (tip - k).hypot() <= MITER_LIMIT * d { Some(polygon(&[k, p, tip, q])) } else { Some(polygon(&[k, p, q])) }
         }
         Join::Round | Join::RoundFull => {

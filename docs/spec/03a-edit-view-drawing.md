@@ -487,11 +487,13 @@ A per-node state whose effect depends on the neighbouring segments:
   A node for which there is no such place is drawn as the ordinary node it is, with a gray star
   outline behind it; Properties says why. It keeps its state and works again once the handles
   allow it.
-- **Line–curve** (half square / half circle icon, `nodes.superSmoothBetweenLineAndCurve`): a
-  curvature-continuous blend from the straight into the curve. Consumes part of the straight
-  segment, so that segment must be long enough; grey dots on the line show the consumed length,
-  grey dots near the curve show the points that export will create. Not built (open question 12);
-  the command refuses such a node.
+- **Line–curve** (half square / half circle icon, `nodes.superSmoothBetweenLineAndCurve`): the
+  curve begins earlier on the straight segment and runs to the same handle. Built, by our own
+  construction: it begins as far before the drawn node as the handle is beyond it, which makes the
+  curvature there a quarter of the drawn one (not zero). The handle must continue the line, and the
+  line must be long enough (at most 0.9 of it, or 0.45 when a curve begins on it from both ends);
+  otherwise the command refuses the node. The canvas draws the node as a drop, the drawn course
+  pale and a mark on the line where the curve begins.
 - The exported font contains ordinary points (`nodes.superSmoothResolvedAtExport`).
 
 ## 9. Scaling and rotating
@@ -841,14 +843,16 @@ How GlyphCraft does it (`crates/model/src/width_points.rs`; the choices are ours
 how the reference works them out):
 
 - A point has a width on each side of the path, as a node has (`path.setNodeWidths`): together its
-  width and its position across. It has no height, angle or progression yet.
+  width and its position across. Both have an angle of the line across the path and a rate before
+  and after (`angle`, `rateBefore`, `rateAfter`). There is no height yet.
 - It stands at a parameter of its segment and moves along with the segment. `path.addPenPoint`
   puts it there, `path.setPenPoint` moves it as far as its neighbours and sets its widths,
   `path.removePenPoints` removes it, and the query `path.penPoints` lists the points with their
   places and the edges of the stroke there.
-- From a node through the points to the next node the widths change evenly with the parameter. A
-  node without widths of its own keeps the path's, on a closed path too, so one point changes only
-  its own segment.
+- From one place with values of its own to the next (a width point, a node with widths, angle or
+  rates, an end of an open path) the stroke changes smoothly, over the nodes between and round the
+  start of a closed path (`crates/geom/src/width_law.rs`). A rate of 1 is smooth; toward -1 the
+  stroke keeps the other value and jumps next to the place; above 1 counts as 1.
 - Up to 16 points on a segment, at least 0.001 of its parameter apart and away from the nodes.
 - For the stroke outline the path is cut at its points. The drawing, Expand Outline, Decompose and
   every export read the same cut path (`crates/compile/src/thickness.rs`). As with node widths, the
@@ -1167,8 +1171,8 @@ Question 31 stays open and blocks only `path.sharpenCorner`.
     description, equal tangent and equal curvature at the join. That the reference, too, slides the
     node between handles that stay put is a guess; `nodes.superSmoothBetweenCurves` has the step
     that would settle it. Export emits the same points with the node at that place.
-    **Open for a node between a line and a curve:** without the construction, a guess would change
-    exported outlines.
+    **Between a line and a curve (our construction, 2026-12-29):** section 8; how far the reference
+    lets the curve begin earlier is not known.
 13. **Align Selection**: the tie-break when width equals height; how the transformation origin
     maps to the target coordinate; which point moves when handles of smooth nodes are involved.
     **Answered for M3 (our decision, 2026-10-09):** when width equals height, the selection aligns

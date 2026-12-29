@@ -669,6 +669,11 @@ fn run_steps(session: &mut Session, desk: &mut glyphcraft_kit::Desk, stand: &mut
                 {
                     tab.selection = selection;
                 }
+                // The canvas selects the width point that was made.
+                let at = |k: usize| reply.get("widthPoint")?.get(k)?.as_u64().and_then(|n| usize::try_from(n).ok());
+                if let (Some(shape), Some(node), Some(index)) = (at(0), at(1), at(2)) {
+                    stand.width_point_made = Some((shape, node, index));
+                }
             }
             Err(e) => return Some(plain(&e)),
         }
