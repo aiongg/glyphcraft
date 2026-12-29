@@ -1,5 +1,6 @@
 //! The rows of the menu bar that act on the Glyphs view and its selected glyphs.
 
+use glyphcraft_kit::engine::model::glyphdata::han_places;
 use glyphcraft_kit::engine::model::{Font, Shape};
 use glyphcraft_kit::state::Question;
 use glyphcraft_kit::{Caret, Cx, Front, Place, RowDef, RowState, Tool, json, plain};
@@ -27,6 +28,10 @@ pub(crate) fn delete(cx: &Cx<'_>, names: Vec<String>) {
 /// Whether a person drew in `layer` of the glyph: it holds more than components, and it can be changed.
 fn is_drawn(font: &Font, name: &str, layer: &str) -> bool {
     let Some(glyph) = font.glyph(name).filter(|glyph| !glyph.info.locked) else { return false };
+    // Nothing drawn in a Chinese character or a component of one is ever replaced.
+    if han_places::is_kept(name, glyph.unicodes.first().copied()) {
+        return false;
+    }
     let layer = glyph.layers.iter().find(|own| own.id == layer);
     layer.is_some_and(|layer| layer.shapes.iter().any(|shape| !matches!(shape, Shape::Component(_))))
 }

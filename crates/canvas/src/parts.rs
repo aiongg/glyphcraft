@@ -98,7 +98,7 @@ pub(crate) fn names(ui: &Ui, open: &Open<'_>, selection: &Selection, row: Option
     // The front one first: only it is pointed at.
     for (at, own) in components(open).rev().take(MOST) {
         let chosen = selection.shapes.contains(&at);
-        let linked = linked_to(open, own);
+        let linked = linked_to(open, own).filter(|_| chosen);
         if !chosen && under.is_none() && row != Some(at) && linked.is_none() {
             continue;
         }

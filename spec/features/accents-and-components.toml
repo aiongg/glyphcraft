@@ -475,7 +475,7 @@ details = [
   "A form for a place: right-click 木 › *Add Form › For a Place › Left*. If it is missing and the drawing had to shrink a lot, the character says so.",
   "The result is a proposal, marked *To Review*: move and resize each component.",
   "With a component axis, strokes keep their thickness when a component is narrower.",
-  "*Scale Strokes* starts at 0 here too. About 30 matches the fonts we measured.",
+  "*Scale Strokes* starts at 30 % for a new component in a Chinese character or a Korean syllable, so that strokes nearly keep their thickness.",
   "Korean syllables: jamo forms chosen and fitted by the syllable’s shape.",
   "Components not yet drawn are added empty and shown pale.",
   "A character without known components: a message.",

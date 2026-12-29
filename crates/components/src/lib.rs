@@ -40,6 +40,7 @@ pub mod expressions;
 mod figures;
 pub mod first_places;
 pub mod forms;
+pub mod han;
 pub mod index;
 pub mod marks;
 pub mod metrics;

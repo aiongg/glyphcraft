@@ -86,7 +86,8 @@ fn change(session: &Session, stand: &Stand, at: usize, seen: u64) -> Option<(Val
     let own = |font: &glyphcraft_kit::engine::model::Font| component(font.glyph(&link.letter)?.layer(&link.master)?, link).cloned();
     let (was, is) = (own(&steps.last()?.font)?, own(&doc.font)?);
     // Only what the other glyphs can be given counts: not a lock, or the accent set free.
-    if was.transform == is.transform && was.info.smart_values == is.info.smart_values && was.location() == is.location() {
+    let same_shape = was.transform == is.transform && was.info.smart_values == is.info.smart_values && was.location() == is.location();
+    if same_shape && was.stated_scale_strokes() == is.stated_scale_strokes() {
         return None;
     }
     let font = &doc.font;

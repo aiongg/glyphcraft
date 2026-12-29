@@ -1,5 +1,5 @@
 //! The character sets for China, Hong Kong, Japan and Taiwan: the Han characters of each, as the Unihan database lists them
-//! (`data/han-sets.txt`, made by `cargo xtask han-sets`), with the punctuation, the full-width forms and the phonetic letters
+//! (`data/han-sets.txt`, made by `cargo run -p glyphcraft-han-data -- han-sets`), with the punctuation, the full-width forms and the phonetic letters
 //! texts there are written with. They stand among the sets of Han, under the ids `han-china` and so on.
 
 use crate::code_point_name;

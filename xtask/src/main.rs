@@ -12,9 +12,6 @@ mod corpus;
 mod glyphdata;
 mod glyphdata_check;
 mod glyphsets;
-mod han_parts;
-mod han_readings;
-mod han_sets;
 mod i18n_report;
 mod ico;
 mod offset;
@@ -129,9 +126,6 @@ fn main() -> ExitCode {
         Some("corpus") => corpus::run(&root(), rest.contains(&"--fetch")),
         Some("glyphdata") => glyphdata::run(&root(), &rest),
         Some("glyphsets") => glyphsets::run(&root(), &rest),
-        Some("han-readings") => han_readings::run(&root(), &rest),
-        Some("han-parts") => han_parts::run(&root(), &rest),
-        Some("han-sets") => han_sets::run(&root(), &rest),
         Some("roundtrip") => roundtrip::run(&root(), &rest),
         Some("audit") => audit::run(&root(), &rest),
         Some("offset") => offset::run(&root(), &rest),
