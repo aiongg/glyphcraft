@@ -185,6 +185,8 @@ details = [
   "⌘W closes the tab without a question and goes to the one on its left. *View › Reopen Closed Tab* (⌥⇧⌘W) brings it back.",
   "When a tab’s glyphs are all deleted, or Undo takes them away, the tab closes and the one beside it comes to the front. *Reopen Closed Tab* brings it back once the font has one of its glyphs again. A line that still has other letters stays, with a sign for the missing glyph. *(ours)*",
   "Right-click a tab: *Rename*, *Close Tab*, *Close Other Tabs*. The tab *Glyphs* always stays. *(ours)*",
+  "A middle click on a tab closes it.",
+  "Lines copied from one tab to another keep their master and size; other programs get plain text. *(ours)*",
   "With the tab *Glyphs* in front, ⌘W closes the window, as in Glyphs. ⇧⌘W does so from any tab.",
   "The direction at the foot holds for the whole tab.",
   "Tabs, their names, order and lines are kept with the font.",

@@ -164,7 +164,7 @@ fn one(ui: &mut Ui, rect: Rect, id: TabId, front: bool, tabs: &mut Tabs, cx: &Cx
     let close = Rect::from_center_size(pos2(rect.right() - 14.0, rect.center().y), vec2(20.0, 20.0));
     let words = rect.with_min_x(rect.left() + gap::M).with_max_x(if hovered { close.left() } else { rect.right() - gap::S });
     title(ui, words, &name, front);
-    if hovered && square(ui, close, "close", "Close Tab") {
+    if hovered && square(ui, close, "close", "Close Tab") || response.middle_clicked() {
         close_tab(cx, id);
         return;
     }

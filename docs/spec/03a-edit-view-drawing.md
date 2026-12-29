@@ -200,8 +200,7 @@ Headless: `path.addPath`, `path.insertNode` (inferred).
 
 ### Pencil (`pencil`, `B`)
 
-Freehand drag converted to a Bézier path. Output is deliberately faithful and node-heavy; follow
-with Tidy up Paths or manual cleanup. Works with tablets and styluses.
+Freehand drag converted to a Bézier path with few nodes. Works with tablets and styluses.
 
 In GlyphCraft the options bar has Smoothing and a stroke thickness. While the line drawn last is the
 one path selected and nobody has touched its nodes, Smoothing changes it, fitted anew to the
@@ -272,9 +271,12 @@ follow the handbook.
 - **Closing on the start node by a drag** shapes the start node's handles as a drag shapes a new
   node's: the closing segment's handle mirrors the pointer, the start node's existing outgoing
   handle follows it.
-- **Pencil.** The stroke is fitted with cubic curves within one screen point (a quadratic spline
-  through the samples, simplified with kurbo). Turns of 60° or more, read 8 screen points before and
-  after, stay corners, and curves get nodes at their extremes by the rules of Add Extremes. A stroke that ends on
+- **Pencil.** The hand's positions are averaged along the line (10 screen points to either side) and
+  fitted with cubic curves within 2.5 screen points (a quadratic spline through the samples,
+  simplified with kurbo); a piece that stays that close to its chord is a straight line. Turns of 60°
+  or more, read 8 screen points before and after, stay corners, and curves get nodes at their extremes
+  by the rules of Add Extremes. Of two nodes nearer than 14 screen points one goes, unless both are
+  corners. Smoothing scales the fit and the averaging. A stroke that ends on
   its start, within the hit tolerance, gives a closed path. One stroke is one undo step.
 - **Primitives.** The press and the pointer snap like dragged points (`Ctrl` suspends it). A click
   asks for `dialog.primitiveMeasurements` with the click's position.
