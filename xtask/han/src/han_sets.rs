@@ -1,4 +1,4 @@
-//! `cargo xtask han-sets <folder>`: the characters of the sets for China, Hong Kong, Japan and Taiwan, from the Unihan
+//! `cargo run -p glyphcraft-han-data -- han-sets <folder>`: the characters of the sets for China, Hong Kong, Japan and Taiwan, from the Unihan
 //! database, into `crates/glyphdata/data/han-sets.txt`. The folder holds the unpacked `Unihan.zip` of the Unicode Character
 //! Database.
 
@@ -39,7 +39,7 @@ const ADDED: &[(&str, u32)] = &[("taiwan", 0x5F5E)];
 const FILES: &[&str] = &["Unihan_OtherMappings.txt", "Unihan_DictionaryLikeData.txt"];
 
 pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
-    let [folder] = args else { return Err("usage: cargo xtask han-sets <folder with the Unihan files>".into()) };
+    let [folder] = args else { return Err("usage: cargo run -p glyphcraft-han-data -- han-sets <folder with the Unihan files>".into()) };
     let mut sets: Vec<BTreeSet<u32>> = SETS.iter().map(|_| BTreeSet::new()).collect();
     for ((id, _), set) in SETS.iter().zip(&mut sets) {
         set.extend(ADDED.iter().filter(|(to, _)| to == id).map(|(_, code)| *code));
@@ -63,7 +63,7 @@ pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
             }
         }
     }
-    let mut out = format!("# Unihan {version}. Unicode License v3 (LICENSE-Unicode.txt). Made by `cargo xtask han-sets`.\n");
+    let mut out = format!("# Unihan {version}. Unicode License v3 (LICENSE-Unicode.txt). Made by `cargo run -p glyphcraft-han-data -- han-sets`.\n");
     for ((id, _), set) in SETS.iter().zip(&sets) {
         if set.is_empty() {
             return Err(format!("no character for `{id}`: is this the Unihan folder?"));
