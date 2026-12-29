@@ -14,7 +14,7 @@ use glyphcraft_kit::{Cx, Look, Value, gap, json, size};
 use glyphcraft_widgets::fields::page_height;
 use glyphcraft_widgets::print::Print;
 
-use super::{ALL, BESIDE, LINE, LINE_SIZE, LINE_SIZES, Made, PAPERS, Proof, SELECTED, SHEETS, SIZES, TEXT, choose, keep, save};
+use super::{ALL, BESIDE, LINE, LINE_SIZE, LINE_SIZES, Made, PAPERS, Proof, SELECTED, SHEETS, choose, keep, save};
 
 /// A small page and the cell around it.
 const PAGE: egui::Vec2 = egui::vec2(54.0, 70.0);
@@ -79,7 +79,7 @@ impl Proof {
         for (at, (name, _)) in SHEETS.iter().enumerate() {
             let corner = area.min + vec2(EDGE + (at % 4) as f32 * (wide + BETWEEN), EDGE + (at / 4) as f32 * (CELL + BETWEEN));
             let cell = Rect::from_min_size(corner, vec2(wide, CELL));
-            let why = Self::unavailable(cx, at);
+            let why = self.unavailable(cx, at);
             let response = ui.interact(cell, ui.scope_id().with(("sheet", at)), if why.is_none() { Sense::click() } else { Sense::hover() });
             response.widget_info(|| WidgetInfo::selected(Role::RadioButton, why.is_none(), at == chosen, *name));
             if at == chosen {
@@ -151,8 +151,8 @@ impl Proof {
             }
         });
         self.switches(ui, cx, sheet);
-        if sheet == SIZES || sheet == TEXT {
-            let field = TextField::new("Text".to_owned(), Bind::bound(&mut self.text))
+        if let Some(text) = Proof::words_of(sheet).and_then(|(at, _)| self.texts.get_mut(at)?.as_mut()) {
+            let field = TextField::new("Text".to_owned(), Bind::bound(text))
                 .sizing(Sizing::FillWidth)
                 .limit(MOST)
                 .lines(3)

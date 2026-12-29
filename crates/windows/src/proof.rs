@@ -6,7 +6,7 @@ mod pages;
 mod thumbs;
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -33,15 +33,17 @@ const SHEETS: [(&str, &str); 8] = [
     ("Selected Glyphs", "outline"),
     ("Sizes", "waterfall"),
     ("Text", "text"),
-    ("Features", "features"),
-    ("Hints and Zones", "hints"),
-    ("Side by Side", "compare"),
+    ("Features", "feature-samples"),
+    ("Hints and Zones", "zones"),
+    ("Side by Side", "pair"),
     ("Current Line", "placed"),
 ];
 const ALL: usize = 0;
 const SELECTED: usize = 1;
 const SIZES: usize = 2;
 const TEXT: usize = 3;
+const FEATURES: usize = 4;
+const HINTS: usize = 5;
 const BESIDE: usize = 6;
 const LINE: usize = 7;
 /// The sizes the current line is printed in, in points.
@@ -50,7 +52,16 @@ const LINE_SIZE: usize = 4;
 /// The room around the current line on its sheet, in points.
 const MARGIN: f64 = 36.0;
 /// The sizes of the sheet of sizes, in points.
-const LADDER: [f64; 15] = [72.0, 60.0, 48.0, 36.0, 30.0, 24.0, 18.0, 14.0, 12.0, 10.0, 9.0, 8.0, 7.0, 6.0, 4.0];
+const LADDER: [f64; 12] = [72.0, 60.0, 48.0, 36.0, 30.0, 24.0, 18.0, 14.0, 12.0, 10.0, 8.0, 6.0];
+/// The size of the examples of features, and the sizes of the two fonts side by side, in points.
+const FEATURE_SIZE: f64 = 24.0;
+const PAIR_SIZES: [f64; 7] = [36.0, 28.0, 22.0, 18.0, 14.0, 11.0, 9.0];
+/// The words a sheet starts with when the font has their letters.
+const SIZES_WORDS: &str = "The quick brown fox jumps over the lazy dog";
+const TEXT_WORDS: &str = "Typography is the work of arranging letters so that written words can be read with ease. A page of text shows what single letters hide: an even gray, or spots that are too dark, a gap that opens in the middle of a word, a letter that leans.";
+const PAIR_WORDS: &str = "Hamburg";
+/// The longest text that is set in several sizes and columns.
+const LONGEST_REPEATED: usize = 1500;
 /// The papers: the name shown, the name kept, the width and height.
 const PAPERS: [(&str, &str, [f64; 2]); 3] =
     [("US Letter", "letter", [612.0, 792.0]), ("A4", "a4", [595.276, 841.89]), ("A3", "a3", [841.89, 1190.551])];
@@ -137,7 +148,8 @@ pub struct Proof {
     nameless: bool,
     parts: Parts,
     style: Option<usize>,
-    text: String,
+    /// The words of Sizes, Text and Side by Side; `None` until the sheet is first shown.
+    texts: [Option<String>; 3],
     /// The chosen size of the current line, `None` for the usual one.
     line_size: Option<usize>,
     styles: Asked,
@@ -156,6 +168,10 @@ pub struct Proof {
     print: Option<Print>,
     /// Whether any glyph has color, and the state of the font that was looked at.
     colored: Option<(u64, bool)>,
+    /// Whether the font has hints or zones, and the state of the font that was looked at.
+    hinted: Option<(u64, bool)>,
+    /// The face of the window in base64, which the labels on the pages are drawn with.
+    face: Option<Option<String>>,
 }
 
 impl Part for Proof {
@@ -165,13 +181,13 @@ impl Part for Proof {
 
     /// The next opening chooses its sheet anew.
     fn closed(&mut self, _cx: &Cx<'_>) {
-        *self = Proof { text: std::mem::take(&mut self.text), line_size: self.line_size, ..Proof::default() };
+        *self = Proof { of: self.of, texts: std::mem::take(&mut self.texts), line_size: self.line_size, ..Proof::default() };
     }
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let Some(doc) = cx.doc() else { return };
         if self.of != Some(doc.id) {
-            *self = Proof { of: Some(doc.id), text: std::mem::take(&mut self.text), line_size: self.line_size, ..Proof::default() };
+            *self = Proof { of: Some(doc.id), line_size: self.line_size, ..Proof::default() };
         }
         let styles = self.styles.get(ui, cx, "font.proofStyles", &json!({}));
         let styles: Vec<Value> = styles.as_ref().and_then(|answer| answer.get("styles")?.as_array()).cloned().unwrap_or_default();
@@ -198,6 +214,8 @@ impl Part for Proof {
         let left = Rect::from_min_size(all.min, vec2(LEFT.min(all.width()), all.height()));
         let right = Rect::from_min_max(pos2(left.right(), all.top()), all.max);
 
+        self.face.get_or_insert_with(|| face(ui));
+        self.fill_text(cx);
         self.ask(cx, &styles);
         let (made, stale, why) = self.made(ui, cx);
         ui.push_id(doc.id, |ui| {
@@ -239,6 +257,39 @@ impl Proof {
         }
     }
 
+    fn hinted(&mut self, cx: &Cx<'_>) -> bool {
+        let revision = cx.doc().map_or(0, |doc| doc.revision);
+        if let Some((_, hinted)) = self.hinted.filter(|(at, _)| *at == revision) {
+            return hinted;
+        }
+        let hinted = cx.font().is_some_and(|font| {
+            font.masters.iter().any(|master| !master.zones.is_empty())
+                || font.glyphs.iter().flat_map(|glyph| &glyph.layers).any(|layer| layer.info.hints.iter().any(|hint| hint.is_postscript()))
+        });
+        self.hinted = Some((revision, hinted));
+        hinted
+    }
+
+    /// Where the words of a sheet are kept.
+    fn words_of(sheet: usize) -> Option<(usize, &'static str)> {
+        match sheet {
+            SIZES => Some((0, SIZES_WORDS)),
+            TEXT => Some((1, TEXT_WORDS)),
+            BESIDE => Some((2, PAIR_WORDS)),
+            _ => None,
+        }
+    }
+
+    /// Puts the words a sheet starts with into its field: none for a font that lacks some of their letters.
+    fn fill_text(&mut self, cx: &Cx<'_>) {
+        let Some((at, words)) = Self::words_of(self.sheet.unwrap_or(ALL)) else { return };
+        let Some(font) = cx.font() else { return };
+        let Some(text) = self.texts.get_mut(at).filter(|text| text.is_none()) else { return };
+        let has: HashSet<u32> = font.glyphs.iter().flat_map(|glyph| glyph.unicodes.iter().copied()).collect();
+        let covered = words.chars().filter(|c| c.is_alphabetic()).all(|c| has.contains(&u32::from(c)));
+        *text = Some(if covered { words.to_owned() } else { String::new() });
+    }
+
     /// The glyphs the sheet of selected glyphs shows.
     fn selected(cx: &Cx<'_>) -> Vec<String> {
         match cx.stand.picked.is_empty() {
@@ -248,8 +299,9 @@ impl Proof {
     }
 
     /// Why a sheet can't be made now.
-    fn unavailable(cx: &Cx<'_>, sheet: usize) -> Option<&'static str> {
+    fn unavailable(&mut self, cx: &Cx<'_>, sheet: usize) -> Option<&'static str> {
         match sheet {
+            HINTS => (!self.hinted(cx)).then_some("No hints or alignment zones."),
             SELECTED => (cx.stand.picked.is_empty() && cx.tab().and_then(|tab| tab.open_letter()).is_none()).then_some("No glyph is selected."),
             BESIDE => cx.doc().and_then(|doc| doc.path.as_ref()).is_none().then_some("Save the font first."),
             LINE => match cx.tab().map(|tab| tab.lines().get(tab.line_now()).is_some_and(|line| !line.letters.is_empty())) {
@@ -272,7 +324,12 @@ impl Proof {
         let number = self.want.as_ref().map_or(0, |kept| kept.2).wrapping_add(1);
         match want {
             Ok(want) => {
-                let request = build(cx, &want).map(Arc::new);
+                let request = build(cx, &want).map(|mut request| {
+                    if let (Some(map), Some(Some(face))) = (request.as_object_mut(), &self.face) {
+                        map.insert("labelFont".to_owned(), json!(face));
+                    }
+                    Arc::new(request)
+                });
                 self.said.borrow_mut().clear();
                 self.want = Some((want, request, number));
             }
@@ -282,13 +339,16 @@ impl Proof {
 
     fn wanted(&mut self, cx: &Cx<'_>, styles: &[Value]) -> Result<Want, &'static str> {
         let sheet = self.sheet.unwrap_or(ALL);
-        if let Some(why) = Self::unavailable(cx, sheet) {
+        if let Some(why) = self.unavailable(cx, sheet) {
             return Err(why);
         }
         let [short, long] = PAPERS.get(self.paper).map_or([612.0, 792.0], |paper| paper.2);
         let page = if self.landscape { [long, short] } else { [short, long] };
         let revision = cx.doc().map_or(0, |doc| doc.revision);
         let mut want = Want { sheet, revision, page, ..Want::default() };
+        if let Some((at, _)) = Self::words_of(sheet) {
+            want.text = self.texts.get(at).cloned().flatten().filter(|text| !text.trim().is_empty()).unwrap_or_default();
+        }
         if sheet == BESIDE {
             want.other = Some(self.other.borrow().clone().ok_or("Choose the other font.")?);
             return Ok(want);
@@ -311,13 +371,10 @@ impl Proof {
                 want.parts = Some(self.parts);
                 want.glyphs = Self::selected(cx);
             }
-            SIZES | TEXT => {
-                if !self.text.trim().is_empty() {
-                    want.text = self.text.clone();
-                } else if sheet == SIZES {
-                    let code = |name: &String| cx.font()?.glyph(name)?.unicodes.first().copied().and_then(char::from_u32).filter(|c| !c.is_control());
-                    want.text = Self::selected(cx).iter().take(200).filter_map(code).collect();
-                }
+            // An empty field: the letters of the selected glyphs.
+            SIZES if want.text.is_empty() => {
+                let code = |name: &String| cx.font()?.glyph(name)?.unicodes.first().copied().and_then(char::from_u32).filter(|c| !c.is_control());
+                want.text = Self::selected(cx).iter().take(200).filter_map(code).collect();
             }
             _ => {}
         }
@@ -361,6 +418,15 @@ impl Proof {
     }
 }
 
+/// The regular face the window is written in.
+fn face(ui: &Ui) -> Option<String> {
+    ui.ctx().fonts(|fonts| {
+        let all = fonts.definitions();
+        let name = all.families.get(&egui::FontFamily::Proportional)?.first()?;
+        Some(base64::engine::general_purpose::STANDARD.encode(all.font_data.get(name)?.font.as_ref()))
+    })
+}
+
 /// The paper of the computer's region, for the first use.
 fn first_paper() -> usize {
     let own = ["LC_ALL", "LC_PAPER"].iter().find_map(|name| std::env::var(name).ok().filter(|value| !value.is_empty()));
@@ -375,7 +441,8 @@ fn build(cx: &Cx<'_>, want: &Want) -> Result<Value, &'static str> {
     let page = want.page;
     if let Some(other) = &want.other {
         let own = cx.doc().and_then(|doc| doc.path.clone()).ok_or("Save the font first.")?;
-        return Ok(json!({ "layout": layout, "format": "pdf", "pageSize": page, "fonts": [own, other] }));
+        let words = if want.text.is_empty() { PAIR_WORDS } else { &want.text };
+        return Ok(json!({ "layout": layout, "format": "pdf", "pageSize": page, "fonts": [own, other], "text": words, "sizes": PAIR_SIZES }));
     }
     let font = cx.font().ok_or("No font is open.")?;
     if let Some(set) = &want.line {
@@ -420,8 +487,25 @@ fn build(cx: &Cx<'_>, want: &Want) -> Result<Value, &'static str> {
     }
     if want.sheet == SIZES {
         put("sizes", json!(LADDER));
+        put("oneLine", json!(true));
     }
-    if !want.text.is_empty() {
+    if want.sheet == FEATURES {
+        put("size", json!(FEATURE_SIZE));
+    }
+    if want.sheet == TEXT && !want.text.is_empty() && want.text.chars().count() <= LONGEST_REPEATED {
+        // One text in several sizes, in one column and in several.
+        let again = |times: usize| vec![want.text.as_str(); times].join(" ");
+        put(
+            "runs",
+            json!([
+                { "text": want.text, "size": 14 },
+                { "text": format!("\n\n{}", want.text), "size": 11 },
+                { "text": again(3), "size": 9, "columns": 2 },
+                { "text": want.text, "size": 11 },
+                { "text": again(4), "size": 7.5, "columns": 3 },
+            ]),
+        );
+    } else if !want.text.is_empty() {
         put("text", json!(want.text));
     }
     Ok(asked)

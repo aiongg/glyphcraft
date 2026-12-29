@@ -366,7 +366,7 @@ ref = "Glyphs"
 serves = ["13.3.1"]
 rows = [
   { label = "Sheet", serves = ["13.3.1"], note = "*All Glyphs*, *Selected Glyphs*, *Sizes*, *Text*, *Features*, *Hints and Zones*, *Side by Side*, *Current Line*, each a small page" },
-  { label = "Text", serves = ["13.3.1"], note = "your own, or a sample text" },
+  { label = "Text", serves = ["13.3.1"], note = "your own, or a sample text that stands in the field: *Sizes*, *Text* in several sizes and columns, *Side by Side*" },
   { label = "Master or instance", serves = ["13.3.1"] },
   { label = "Options", serves = ["13.3.1"], note = "icons: *Filled*, *Nodes*, *Anchors*, *Metrics*, *Names*, *Color*, those the sheet can use" },
   { label = "Paper", serves = ["13.3.1"], note = "Letter or A4 by the region of the computer at first, then as used last; upright or across" },
