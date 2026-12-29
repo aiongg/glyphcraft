@@ -247,9 +247,14 @@ pub fn gradient_invocation(glyph: &str, layer: &str, knob: &GradientKnob, to: Po
             }
             Invocation::new(GEOMETRY_COMMAND, params)
         }
-        (KnobEnd::Angle, _) => {
-            let turn = (to.y - knob.start.y).atan2(to.x - knob.start.x).to_degrees();
-            o.insert("startAngle".into(), json!(turn.round()));
+        (KnobEnd::Angle, GradientKind::Conic { start_angle, angle, .. }) => {
+            let turn = (to.y - knob.start.y).atan2(to.x - knob.start.x).to_degrees().round().rem_euclid(360.0);
+            // A font shows a sweep within one turn from 0°: what goes past it is lost. A sweep that ends with the turn
+            // keeps ending there, so every color stays; a shorter one keeps its size as far as it fits.
+            let room = 360.0 - turn;
+            let sweep = if (start_angle + angle - 360.0).abs() < 0.5 { room } else { angle.clamp(-360.0, room) };
+            o.insert("startAngle".into(), json!(turn));
+            o.insert("sweep".into(), json!(sweep));
             Invocation::new(GEOMETRY_COMMAND, params)
         }
         _ => {
