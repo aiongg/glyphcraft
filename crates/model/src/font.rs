@@ -1155,6 +1155,20 @@ impl Font {
         self.metric(master, kind).map_or(default, |v| v.pos)
     }
 
+    /// The top and the bottom a letter without a height or origin of its own takes in a column: the typographic ascender
+    /// and descender of `master`, as an exported font states them, else its ascender and descender.
+    pub fn column_em(&self, master: &Master) -> (f64, f64) {
+        let upm = f64::from(self.units_per_em);
+        let stated = |name: &str| {
+            let value = master.params.get(name).or_else(|| self.info.params.get(name))?;
+            value.as_num().map(|n| n.as_f64()).filter(|n| n.is_finite())
+        };
+        (
+            stated("typoAscender").unwrap_or_else(|| self.metric_pos(master, crate::metric::ASCENDER, upm * 0.8)),
+            stated("typoDescender").unwrap_or_else(|| self.metric_pos(master, crate::metric::DESCENDER, -upm * 0.2)),
+        )
+    }
+
     /// Sets the position of the plain metric `kind` for `master`, adding the definition (with a
     /// zero value for the other masters) when the font has none.
     pub fn set_metric_pos(&mut self, master_id: &str, kind: &str, pos: f64) -> Result<(), ModelError> {

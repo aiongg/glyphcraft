@@ -213,10 +213,7 @@ impl Shown {
         }
         let width = ui.available_width();
         let (entered, field) = line.shown(ui, width);
-        // The window Kerning Groups has the sides of a line.
-        if matches!(side, "left" | "right") {
-            group_menu(ui, cx, &field, side, (!group.is_empty() && !mixed).then_some(group));
-        }
+        group_menu(ui, cx, &field, side, (!group.is_empty() && !mixed).then_some(group));
         if let Some(new) = entered.filter(|new| new.trim() != group) {
             cx.enter(format!("{name} of {}", self.of), command, json!({ "glyphs": self.names(), "group": new.trim() }));
         }

@@ -46,11 +46,11 @@ const RULES: &[(&str, &str)] = &[
     ("category == \"Symbol\"", "Symbols"),
 ];
 
-/// The three sets of numbers for the space between lines of text.
-const SPACING: &[(&str, [&str; 3])] = &[
-    ("Ascender", ["typoAscender", "hheaAscender", "winAscent"]),
-    ("Descender", ["typoDescender", "hheaDescender", "winDescent"]),
-    ("Line Gap", ["typoLineGap", "hheaLineGap", ""]),
+/// The sets of numbers for the space between lines of text, and in the last one between columns.
+const SPACING: &[(&str, [&str; 4])] = &[
+    ("Ascender", ["typoAscender", "hheaAscender", "winAscent", "vheaVertAscender"]),
+    ("Descender", ["typoDescender", "hheaDescender", "winDescent", "vheaVertDescender"]),
+    ("Line Gap", ["typoLineGap", "hheaLineGap", "", "vheaVertLineGap"]),
 ];
 
 /// The columns of a line: its name, its height, its overshoot.
@@ -405,7 +405,7 @@ pub fn spacing(page: &mut Masters, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer
     let rows = ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = gap::S;
         field_row(ui, "", size::SMALL, |ui| {
-            for name in ["Typo", "Hhea", "Win"] {
+            for name in ["Typo", "Hhea", "Win", "Vhea"] {
                 let (place, _) = ui.allocate_exact_size(vec2(STEM_WIDTH, size::SMALL), Sense::hover());
                 words(ui, place, name, Look::of(ui).quiet);
             }
@@ -415,7 +415,12 @@ pub fn spacing(page: &mut Masters, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer
             ui.push_id(name, |ui| {
                 page.sheet.markable_as(ui, &marks, name, Some(0.0..NAME), |_, ui| {
                     field_row(ui, name, size::CONTROL, |ui| {
-                        for key in keys.iter().filter(|key| !key.is_empty()) {
+                        for key in keys {
+                            // A column without a number here keeps its room.
+                            if key.is_empty() {
+                                ui.allocate_exact_size(vec2(STEM_WIDTH, size::CONTROL), Sense::hover());
+                                continue;
+                            }
                             let now = entry(key);
                             let field = match now {
                                 Some(entry) => Num::shared(key, entry.value().and_then(as_number)),

@@ -17,6 +17,8 @@ pub struct Wish {
     pub name: &'static str,
     pub steps: Vec<(&'static str, Value)>,
     pub masters: Vec<String>,
+    /// Top, bottom and height are shown, in place of left, right and width.
+    pub columns: bool,
 }
 
 impl Wish {
@@ -34,8 +36,14 @@ struct Metrics {
 }
 
 impl Metrics {
-    fn of(font: &Font, glyph: &Glyph, layer: &Layer) -> Metrics {
+    /// In columns `left` is the top, `right` the bottom and `width` the height.
+    fn of(font: &Font, glyph: &Glyph, layer: &Layer, columns: bool) -> Metrics {
         let side = |field| glyph_metric(font, glyph, layer, field).ok().flatten();
+        if columns {
+            let em = font.masters.iter().find(|m| m.id == layer.master).map(|m| font.column_em(m));
+            let height = layer.info.vert_width.unwrap_or_else(|| em.map_or(f64::from(font.units_per_em), |(top, bottom)| top - bottom));
+            return Metrics { left: side(Field::Top), right: side(Field::Bottom), width: height };
+        }
         Metrics { left: side(Field::Left), right: side(Field::Right), width: layer.width }
     }
 
@@ -98,7 +106,7 @@ fn changes(session: &mut Session, wish: &Wish) -> Result<Changes, String> {
         }
         for master in before.masters.iter() {
             let Some((old, new)) = was.layer(&master.id).zip(then.layer(&master.id)) else { continue };
-            let (old, new) = (Metrics::of(&before, was, old), Metrics::of(after, then, new));
+            let (old, new) = (Metrics::of(&before, was, old, wish.columns), Metrics::of(after, then, new, wish.columns));
             if old == new {
                 continue;
             }

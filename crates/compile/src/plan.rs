@@ -205,7 +205,7 @@ pub fn with_expanded_names<'a>(font: Option<&Font>, resolved: &'a Resolved) -> C
         instance_classes: resolved.instance_classes,
         stated_classes: resolved.stated_classes,
         production_names: resolved.production_names,
-        vertical_layers: resolved.vertical_layers,
+        vertical_data: resolved.vertical_data,
         glyphs: Vec::new(),
         notes: Vec::new(),
     };

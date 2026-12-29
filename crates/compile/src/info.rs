@@ -784,7 +784,7 @@ pub(crate) fn derive_with_family(font: &Resolved, family: &str, style: &str, war
 
     let metrics = metrics(font, italic_angle, ufo);
     let vhea_stated = ["vheaVertAscender", "vheaVertDescender", "vheaVertLineGap"].iter().all(|n| params.get(n).and_then(float).is_some());
-    let stated_vertical = vhea_stated || (!ufo && font.vertical_layers);
+    let stated_vertical = vhea_stated || (!ufo && font.vertical_data);
     let vertical = crate::export_params::vertical_table(params).unwrap_or(stated_vertical);
 
     Info {

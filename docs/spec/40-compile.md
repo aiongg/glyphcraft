@@ -243,6 +243,13 @@ of scripts (rules with marks in lookups of their own), and assigned to `kern`, o
 the Indic and Universal Shaping Engine scripts, Khmer and Myanmar. Glyph pairs come before class
 pairs in each lookup; write-fonts splits subtables and moves lookups to extension lookups when
 offsets overflow. Each feature lists each of its lookups once, in order, as fea-rs leaves them.
+A native source compiles as the editor shows its columns. These rules are for native sources only; imported formats compile as
+the reference compilers do.
+
+- With vertical kerning, a glyph ending in `.vert`, or a height or origin of its own, `vhea`, `vmtx` (and `VORG`) are written.
+- With a glyph ending in `.vert` and neither `vert` nor `vrt2` in any form, both are generated as Update writes them.
+- A glyph a `vrt2` substitution gives keeps the default vertical advance, not the width of the glyph it replaces.
+
 Vertical kerning becomes one `vkrn` lookup of y advances (`kerning.verticalGroups`, 08 question 22).
 Neither reference compiler writes `vkrn`, so the `GPOS` of a font with vertical pairs differs from
 theirs by that lookup and feature: the reference app exports vertical kerning, and its release notes

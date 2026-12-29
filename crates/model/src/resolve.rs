@@ -92,8 +92,9 @@ pub struct Resolved {
     /// The font's enabled parameters, with the master's and then the instance's of the same name
     /// in their place, each under the name [`param_names::canonical_params`] gives it.
     pub params: Params,
-    /// Some layer of the font has a vertical width or origin of its own.
-    pub vertical_layers: bool,
+    /// The font calls for vertical metrics: some layer has a vertical width or origin of its own, or a font made here has
+    /// vertical kerning or a glyph ending in `.vert`.
+    pub vertical_data: bool,
     /// The font's creation date, as the source states it.
     pub date: Option<String>,
     /// Style linking of the instance (none for a master).
@@ -604,7 +605,9 @@ impl Font {
             stems_v: self.stem_widths(master, false),
             properties,
             params,
-            vertical_layers: self.glyphs.iter().flat_map(|g| &g.layers).any(|l| l.info.vert_width.is_some() || l.info.vert_origin.is_some()),
+            vertical_data: self.glyphs.iter().flat_map(|g| &g.layers).any(|l| l.info.vert_width.is_some() || l.info.vert_origin.is_some())
+                || (self.source.format == SourceFormat::Native
+                    && (!self.kerning.vertical.is_empty() || self.glyphs.iter().any(|g| g.export && g.name.ends_with(".vert")))),
             date: self.info.date.clone(),
             style: instance.map(|i| StyleLinking { is_bold: i.is_bold, is_italic: i.is_italic, link_style: i.link_style.clone() }),
             instance: match target {
