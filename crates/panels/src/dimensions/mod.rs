@@ -401,6 +401,11 @@ fn clicks(ui: &mut Ui, cell: &Cell, shift: egui::Vec2, targets: bool, chosen: Op
             did = Some(Did::Choose(glyph.clone(), Some(id)));
         }
     }
+    let letter = if cell.numbers.is_empty() {
+        letter.on_hover_text("No number yet: measure a stroke with the tool Measure, then press + beside the number")
+    } else {
+        letter
+    };
     // One menu for the letter and its numbers: a right click on a number is inside the letter's room.
     let number = chosen.and_then(|id| cell.numbers.iter().find(|number| number.cut.id == id));
     context_menu(ui, &letter, "Dimensions Letter", |ui| {
