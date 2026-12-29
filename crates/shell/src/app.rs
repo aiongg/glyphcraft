@@ -434,6 +434,7 @@ impl App {
                     self.window.say = plain(&e);
                 }
             }
+            Ask::Heard => self.window.stand.refused = None,
             Ask::Row(row) => self.run_row(&row),
             Ask::Desk(change) => {
                 let mut stand = self.window.stand.clone();

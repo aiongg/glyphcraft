@@ -287,16 +287,21 @@ pub fn show(ui: &mut Ui, app: &mut App) {
                 ui.horizontal(|ui| {
                     arrangement(ui, "The arrangement now", &arranged, letters);
                     ui.add_space(gap::M);
-                    let field =
-                        TextField::new("Name".to_owned(), Bind::bound(&mut name)).sizing(Sizing::FillWidth).limit(MAX_NAME).id_salt("workspace name");
-                    let field = if fresh { field.request_focus(FocusRequest::Take) } else { field };
-                    field.show(ui);
+                    // The sentence stands under the field, beside the picture: the window has the room for it there.
+                    ui.vertical(|ui| {
+                        let field = TextField::new("Name".to_owned(), Bind::bound(&mut name))
+                            .sizing(Sizing::FillWidth)
+                            .limit(MAX_NAME)
+                            .id_salt("workspace name");
+                        let field = if fresh { field.request_focus(FocusRequest::Take) } else { field };
+                        field.show(ui);
+                        if taken {
+                            paragraph(ui, "This name exists already.");
+                        }
+                    });
                 });
                 if ui.is_enabled() {
                     fresh = false;
-                }
-                if taken {
-                    paragraph(ui, "Another workspace has this name.");
                 }
             });
             match given {

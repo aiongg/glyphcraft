@@ -276,7 +276,7 @@ impl Export {
             None => "Export".to_owned(),
         };
         let buttons = [FooterButton::new("Cancel", DialogRole::Cancel), FooterButton::new(label, DialogRole::Accept).enabled(job.is_some())];
-        let picked = FooterBar::buttons(buttons).show_footer(ui).picked;
+        let picked = fit::foot(ui, |ui| FooterBar::buttons(buttons).show_footer(ui).picked);
         match or_return(ui, picked, job.is_some().then_some(1)) {
             Some(0) => cx.close(ID),
             Some(_) => {

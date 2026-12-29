@@ -125,6 +125,9 @@ pub fn choose(
             Some(row) => line.detail(row.key.clone()).detail_after(),
             None => line,
         });
+    if rows.len() <= glyphcraft_kit::controls::SHORT {
+        select = select.lists_every_option();
+    }
     if let Some(paint) = paint {
         select = select.picture(move |at: &usize, cx, rect| paint(&cx.painter, *at, rect));
     }
