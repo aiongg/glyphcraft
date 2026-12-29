@@ -1,0 +1,1045 @@
+//! Scaling that keeps the strokes.
+//!
+//! [`keep`], along the medial axis: points that face each other across the ink are the ribs of the strokes' centre line.
+//! The drawing is scaled, each rib is given its own length again, square to its stroke, and all nodes settle where that
+//! disturbs the drawing least (linear least squares). The white between two strokes keeps a part of what plain scaling
+//! leaves. No node is added, removed or reordered.
+//!
+//! [`blend`], with a second drawing of the same letter: the two are blended and scaled so that upright and level strokes
+//! both come out right.
+//!
+//! Where the result crosses itself and the drawing did not, both try again with thinner strokes, down to plain scaling.
+
+use std::collections::{BTreeSet, VecDeque};
+
+use glyphcraft_geom::{Point, Vec2};
+
+use crate::PathOpError;
+use crate::contour::{Contour, NodeKind};
+
+/// Most nodes of one drawing.
+pub const MAX_MEDIAL_NODES: usize = 3000;
+/// Most multiplications of one factorization.
+const MAX_FACTOR_WORK: u64 = 1_500_000_000;
+/// Lines a curved piece counts as when crossings are looked for.
+const FLAT: usize = 8;
+/// Most pairs of lines one crossing test compares.
+const CROSSING_WORK: usize = 20_000_000;
+/// The least and the most a drawing is scaled by.
+const SCALES: (f64, f64) = (0.05, 20.0);
+/// The part of the asked thickness that each further try gives up.
+const STEP: f64 = 0.05;
+
+/// Weights of the equations.
+const RIB: f64 = 6.0;
+const TURN: f64 = 12.0;
+const ALONG: f64 = 0.12;
+const REST: f64 = 0.25;
+const EDGE: f64 = 60.0;
+const TINY: f64 = 8.0;
+const HANDLE: f64 = 1.5;
+const SERIF: f64 = 8.0;
+const WHITE: f64 = 14.0;
+const SHORT: f64 = 10.0;
+/// A level stroke stays at its height.
+const HEIGHT: f64 = 1.0;
+/// The part of the white of plain scaling that stays at least.
+const ROOM: f64 = 0.55;
+/// Most passes of the solver.
+const PASSES: usize = 9;
+
+/// Shares of the thickness and length before: 1 keeps them.
+#[derive(Clone, Copy, Debug)]
+pub struct Shares {
+    pub upright: f64,
+    pub level: f64,
+    pub serif_length: f64,
+    pub serif_thickness: f64,
+}
+
+/// What a scaling is told.
+#[derive(Clone, Debug)]
+pub struct Scaling {
+    pub x: f64,
+    pub y: f64,
+    pub em: f64,
+    /// The heights serifs stand on or hang from: the baseline, x-height and cap height.
+    pub heights: Vec<f64>,
+    pub shares: Shares,
+}
+
+/// A drawing scaled, as if about (0, 0).
+#[derive(Clone, Debug)]
+pub struct Kept {
+    /// A place for each node, in the order given.
+    pub points: Vec<Vec<Point>>,
+    /// The part of the asked thickness the strokes got: 1 all of it, 0 none, which is plain scaling.
+    pub share: f64,
+}
+
+// ── The drawing ─────────────────────────────────────────────────────────────────────────────────
+
+/// A control point: between two nodes, `w` of the way (an implied point of a quadratic spline), or one node.
+#[derive(Clone, Copy)]
+struct Ctrl {
+    a: usize,
+    b: usize,
+    w: f64,
+}
+
+impl Ctrl {
+    fn node(a: usize) -> Self {
+        Self { a, b: a, w: 0.0 }
+    }
+
+    fn halfway(a: usize, b: usize) -> Self {
+        Self { a, b, w: 0.5 }
+    }
+}
+
+/// A Bézier piece: 2, 3 or 4 control points.
+#[derive(Clone)]
+struct Piece {
+    c: Vec<Ctrl>,
+}
+
+/// A point as a sum of nodes.
+type Sum = Vec<(usize, f64)>;
+
+fn at(points: &[Point], i: usize) -> Point {
+    points.get(i).copied().unwrap_or(Point::ZERO)
+}
+
+fn value(points: &[Point], sum: &Sum) -> Point {
+    sum.iter().fold(Point::ZERO, |p, &(i, k)| p + at(points, i).to_vec2() * k)
+}
+
+fn bernstein(n: usize, t: f64) -> [f64; 4] {
+    let u = 1.0 - t;
+    match n {
+        2 => [u, t, 0.0, 0.0],
+        3 => [u * u, 2.0 * u * t, t * t, 0.0],
+        _ => [u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t],
+    }
+}
+
+fn derivative(n: usize, t: f64) -> [f64; 4] {
+    let u = 1.0 - t;
+    match n {
+        2 => [-1.0, 1.0, 0.0, 0.0],
+        3 => [-2.0 * u, 2.0 * u - 2.0 * t, 2.0 * t, 0.0],
+        _ => [-3.0 * u * u, 3.0 * u * u - 6.0 * u * t, 6.0 * u * t - 3.0 * t * t, 3.0 * t * t],
+    }
+}
+
+impl Piece {
+    fn sum(&self, weights: [f64; 4]) -> Sum {
+        let mut out = Sum::with_capacity(4);
+        for (c, k) in self.c.iter().zip(weights) {
+            for (i, k) in [(c.a, k * (1.0 - c.w)), (c.b, k * c.w)] {
+                match out.iter_mut().find(|(j, _)| *j == i) {
+                    Some((_, sum)) => *sum += k,
+                    None if k != 0.0 => out.push((i, k)),
+                    None => {}
+                }
+            }
+        }
+        out
+    }
+
+    fn point(&self, t: f64) -> Sum {
+        self.sum(bernstein(self.c.len(), t))
+    }
+
+    fn nodes(&self) -> impl Iterator<Item = usize> + '_ {
+        self.c.iter().flat_map(|c| [c.a, c.b])
+    }
+
+    fn end(&self, points: &[Point], last: bool) -> Point {
+        let c = if last { self.c.last() } else { self.c.first() };
+        c.map_or(Point::ZERO, |c| at(points, c.a).lerp(at(points, c.b), c.w))
+    }
+}
+
+struct Drawing {
+    points: Vec<Point>,
+    /// The pieces of each closed contour.
+    contours: Vec<Vec<Piece>>,
+    /// Nodes that are on the outline.
+    on: Vec<usize>,
+    /// Nodes that lie on one another and stay so.
+    joined: Vec<(usize, usize)>,
+    /// +1 when the ink lies left of the outer contours.
+    side: f64,
+}
+
+/// The pieces of a closed contour whose first node is number `base`.
+fn pieces(contour: &Contour, base: usize) -> Vec<Piece> {
+    let n = contour.nodes.len();
+    let on: Vec<usize> = contour.nodes.iter().enumerate().filter(|(_, k)| k.on_curve()).map(|(i, _)| i).collect();
+    let mut out = Vec::new();
+    if on.is_empty() {
+        // A quadratic ring of off-curve nodes only.
+        for i in 0..n {
+            let (a, b, c) = (base + i, base + (i + 1) % n.max(1), base + (i + 2) % n.max(1));
+            out.push(Piece { c: vec![Ctrl::halfway(a, b), Ctrl::node(b), Ctrl::halfway(b, c)] });
+        }
+        return out;
+    }
+    for (k, &from) in on.iter().enumerate() {
+        let to = on.get((k + 1) % on.len()).copied().unwrap_or(from);
+        let mut off = Vec::new();
+        let mut i = (from + 1) % n;
+        while i != to && off.len() < n {
+            off.push(base + i);
+            i = (i + 1) % n;
+        }
+        let (start, end) = (Ctrl::node(base + from), Ctrl::node(base + to));
+        let quad = contour.nodes.get(to).is_some_and(|k| k.kind == NodeKind::QCurve);
+        match off.as_slice() {
+            [] => out.push(Piece { c: vec![start, end] }),
+            [a, b] if !quad => out.push(Piece { c: vec![start, Ctrl::node(*a), Ctrl::node(*b), end] }),
+            _ => {
+                let mut start = start;
+                for (j, &c) in off.iter().enumerate() {
+                    let stop = off.get(j + 1).map_or(end, |&next| Ctrl::halfway(c, next));
+                    out.push(Piece { c: vec![start, Ctrl::node(c), stop] });
+                    start = stop;
+                }
+            }
+        }
+    }
+    out
+}
+
+fn drawing(contours: &[Contour]) -> Result<Drawing, PathOpError> {
+    let count = contours.iter().map(|c| c.nodes.len()).fold(0, usize::saturating_add);
+    if count > MAX_MEDIAL_NODES {
+        return Err(PathOpError::TooManyNodes(count));
+    }
+    let mut d = Drawing { points: Vec::with_capacity(count), contours: Vec::new(), on: Vec::new(), joined: Vec::new(), side: 1.0 };
+    let mut widest = 0.0f64;
+    for contour in contours {
+        let base = d.points.len();
+        for (i, node) in contour.nodes.iter().enumerate() {
+            crate::check(node.point.x)?;
+            crate::check(node.point.y)?;
+            d.points.push(node.point);
+            if contour.closed && node.on_curve() {
+                d.on.push(base + i);
+            }
+        }
+        // Open paths are drawn with no ink of their own: they scale plainly.
+        if !contour.closed || contour.nodes.len() < 2 {
+            continue;
+        }
+        let mut list = pieces(contour, base);
+        list.retain(|piece| {
+            let still = piece.c.len() == 2 && piece.end(&d.points, false).distance(piece.end(&d.points, true)) <= 0.01;
+            if still && let [a, b] = piece.c.as_slice() {
+                d.joined.push((a.a, b.a));
+            }
+            !still
+        });
+        let ends: Vec<Point> = list.iter().map(|p| p.end(&d.points, false)).collect();
+        let area: f64 = ends.iter().zip(ends.iter().cycle().skip(1)).map(|(a, b)| a.x * b.y - b.x * a.y).sum();
+        if area.abs() > widest {
+            (widest, d.side) = (area.abs(), if area > 0.0 { 1.0 } else { -1.0 });
+        }
+        d.contours.push(list);
+    }
+    Ok(d)
+}
+
+// ── Ribs ────────────────────────────────────────────────────────────────────────────────────────
+
+/// Two points that face each other: across ink (a rib) or across white.
+struct Pair {
+    piece: usize,
+    from: Sum,
+    to: Sum,
+    /// The direction the distance is measured in, in the scaled drawing.
+    dir: Vec2,
+    /// The stroke's normal before scaling.
+    normal: Vec2,
+    /// The distance before: of the rib as drawn, of the white as plainly scaled.
+    length: f64,
+    other: usize,
+}
+
+struct Fine {
+    piece: usize,
+    t0: f64,
+    t1: f64,
+    a: Point,
+    b: Point,
+}
+
+struct Facing {
+    ribs: Vec<Pair>,
+    whites: Vec<Pair>,
+}
+
+/// Where the ray from `p` along `dir` meets the line `a`–`b`: the distance and the place on the line.
+fn hit(p: Point, dir: Vec2, a: Point, b: Point) -> Option<(f64, f64)> {
+    let (e, w) = (b - a, a - p);
+    let den = dir.cross(e);
+    if den.abs() <= 1e-9 {
+        return None;
+    }
+    let (along, on) = (w.cross(e) / den, w.cross(dir) / den);
+    (-1e-6..=1.000_001).contains(&on).then_some((along, on))
+}
+
+struct Reach {
+    most: f64,
+    least: f64,
+}
+
+fn facing(d: &Drawing, flat: &[&Piece], s: Vec2, reach: &Reach, whites: bool) -> Facing {
+    let mut fine = Vec::new();
+    for (k, piece) in flat.iter().enumerate() {
+        let steps: usize = match piece.c.len() {
+            2 => 1,
+            3 => 16,
+            _ => 24,
+        };
+        let mut last = value(&d.points, &piece.point(0.0));
+        for i in 0..steps {
+            let (t0, t1) = (i as f64 / steps as f64, (i + 1) as f64 / steps as f64);
+            let next = value(&d.points, &piece.point(t1));
+            fine.push(Fine { piece: k, t0, t1, a: last, b: next });
+            last = next;
+        }
+    }
+    let scaled = |v: Vec2| Vec2::new(v.x * s.x, v.y * s.y);
+    // How far the line faces against `n`: -1 squarely.
+    let opposed = |f: &Fine, n: Vec2| {
+        let e = f.b - f.a;
+        n.dot(Vec2::new(-e.y, e.x)) * d.side / e.hypot().max(1e-9)
+    };
+    let mut out = Facing { ribs: Vec::new(), whites: Vec::new() };
+    for (k, piece) in flat.iter().enumerate() {
+        let spots: &[f64] =
+            if piece.c.len() == 2 { &[0.03, 0.2, 0.4, 0.6, 0.8, 0.97] } else { &[0.02, 0.14, 0.26, 0.38, 0.5, 0.62, 0.74, 0.86, 0.98] };
+        for &t in spots {
+            let from = piece.point(t);
+            let p = value(&d.points, &from);
+            let tangent = value(&d.points, &piece.sum(derivative(piece.c.len(), t))).to_vec2();
+            let length = tangent.hypot();
+            if length < 1e-6 {
+                continue;
+            }
+            let n = Vec2::new(-tangent.y, tangent.x) * (d.side / length);
+            let nearest = |dir: Vec2, over: f64, to: f64| {
+                let found = fine.iter().filter_map(|f| hit(p, dir, f.a, f.b).filter(|(l, _)| *l > over && *l <= to).map(|(l, on)| (l, on, f)));
+                found.min_by(|a, b| a.0.total_cmp(&b.0))
+            };
+            let other = |f: &Fine, on: f64| flat.get(f.piece).map(|q| q.point(f.t0 + on * (f.t1 - f.t0)));
+            if whites
+                && let Some((_, on, f)) = nearest(-n, reach.least * 0.3, reach.most * 1.6)
+                && opposed(f, n) <= -0.6
+                && let Some(to) = other(f, on)
+            {
+                let dir = Vec2::new(-n.x / s.x, -n.y / s.y).normalize();
+                let gap = dir.dot(scaled(value(&d.points, &to) - p));
+                out.whites.push(Pair { piece: k, from: from.clone(), to, dir, normal: n, length: gap, other: f.piece });
+            }
+            let found = fine
+                .iter()
+                .filter(|f| opposed(f, n) <= -0.88)
+                .filter_map(|f| hit(p, n, f.a, f.b).filter(|(l, _)| *l > reach.least && *l <= reach.most).map(|(l, on)| (l, on, f)))
+                .min_by(|a, b| a.0.total_cmp(&b.0));
+            if let Some((length, on, f)) = found
+                && let Some(to) = other(f, on)
+            {
+                let dir = Vec2::new(n.x / s.x, n.y / s.y).normalize();
+                out.ribs.push(Pair { piece: k, from, to, dir, normal: n, length, other: f.piece });
+            }
+        }
+    }
+    out
+}
+
+fn median(mut v: Vec<f64>, at_share: f64) -> Option<f64> {
+    v.sort_by(f64::total_cmp);
+    let k = ((v.len().saturating_sub(1)) as f64 * at_share).round() as usize;
+    v.get(k).copied()
+}
+
+/// How thick the strokes of this drawing are (the middle one and a heavy one), and so how far a rib may reach.
+fn measure(d: &Drawing, flat: &[&Piece], em: f64) -> (f64, Reach) {
+    let wide = Reach { most: em * 0.30, least: em * 0.004 };
+    let lengths: Vec<f64> = facing(d, flat, Vec2::new(1.0, 1.0), &wide, false).ribs.iter().map(|r| r.length).collect();
+    let middle = median(lengths.clone(), 0.5).unwrap_or(em * 0.08);
+    let heavy = median(lengths, 0.9).unwrap_or(em * 0.1);
+    (middle, Reach { most: (heavy * 1.5).min(em * 0.30), least: wide.least })
+}
+
+// ── Serifs ──────────────────────────────────────────────────────────────────────────────────────
+
+/// The nodes of each foot: a level edge on one of `heights` with, at one end or both, a low tip and a way back to the
+/// stroke, straight or curved.
+fn serifs(d: &Drawing, heights: &[f64], em: f64) -> Vec<BTreeSet<usize>> {
+    let mut out = Vec::new();
+    for list in &d.contours {
+        let n = list.len();
+        if n < 5 {
+            continue;
+        }
+        let piece = |i: usize| list.get(i % n);
+        for i in 0..n {
+            let Some(edge) = piece(i).filter(|p| p.c.len() == 2) else { continue };
+            let (a, b) = (edge.end(&d.points, false), edge.end(&d.points, true));
+            let level = (a.y - b.y).abs() < em * 0.002 && heights.iter().any(|z| (a.y - z).abs() < em * 0.004);
+            if !level || (a.x - b.x).abs() > em * 0.7 {
+                continue;
+            }
+            let mut set: BTreeSet<usize> = BTreeSet::new();
+            // Backwards from the edge's start, and forwards from its end.
+            for (tip, way, inward) in [(i + n - 1, n - 1, b.x - a.x), (i + 1, 1, a.x - b.x)] {
+                let (Some(end), Some(flank), Some(stem)) = (piece(tip), piece(tip + way), piece(tip + way + way)) else { continue };
+                let far = |p: &Piece| (p.end(&d.points, way == 1), p.end(&d.points, way != 1));
+                let ((corner, _), (joint, from), (top, _)) = (far(end), far(flank), far(stem));
+                let height = (corner.y - a.y).abs();
+                let reach = (joint.x - from.x) * inward.signum();
+                let rise = (joint.y - a.y).abs();
+                let steep = (top.y - joint.y).abs() > (top.x - joint.x).abs() && (top.y - a.y).abs() > rise;
+                if height > em * 0.008
+                    && height < em * 0.07
+                    && reach > em * 0.012
+                    && reach < em * 0.2
+                    && rise >= height * 0.9
+                    && rise < em * 0.16
+                    && steep
+                {
+                    set.extend(end.nodes().chain(flank.nodes()));
+                }
+            }
+            if !set.is_empty() {
+                set.extend(edge.nodes());
+                out.push(set);
+            }
+        }
+    }
+    out
+}
+
+// ── Solving ─────────────────────────────────────────────────────────────────────────────────────
+
+/// One equation, already weighted: the sum of `terms` should be `rhs`. A term's unknown is `2 * node + axis`.
+struct Row {
+    terms: Vec<(usize, f64)>,
+    rhs: f64,
+}
+
+fn row(terms: Vec<(usize, f64)>, rhs: f64, weight: f64) -> Row {
+    Row { terms: terms.into_iter().map(|(i, k)| (i, k * weight)).collect(), rhs: rhs * weight }
+}
+
+fn across(from: &Sum, to: &Sum, dir: Vec2) -> Vec<(usize, f64)> {
+    let mut out = Vec::with_capacity((from.len() + to.len()) * 2);
+    for (sum, sign) in [(from, -1.0), (to, 1.0)] {
+        for &(i, k) in sum {
+            out.push((2 * i, sign * dir.x * k));
+            out.push((2 * i + 1, sign * dir.y * k));
+        }
+    }
+    out
+}
+
+/// The order of the nodes that keeps those of one equation near one another (reverse Cuthill-McKee).
+fn order(links: &[BTreeSet<usize>]) -> Vec<usize> {
+    let degree = |i: usize| links.get(i).map_or(0, BTreeSet::len);
+    let mut starts: Vec<usize> = (0..links.len()).collect();
+    starts.sort_by_key(|&i| degree(i));
+    let mut seen = vec![false; links.len()];
+    let mut out = Vec::with_capacity(links.len());
+    let mut queue = VecDeque::new();
+    let visit = |seen: &mut Vec<bool>, i: usize| seen.get_mut(i).is_some_and(|s| !std::mem::replace(s, true));
+    for start in starts {
+        if visit(&mut seen, start) {
+            queue.push_back(start);
+        }
+        while let Some(i) = queue.pop_front() {
+            out.push(i);
+            let mut next: Vec<usize> = links.get(i).into_iter().flatten().copied().filter(|&j| visit(&mut seen, j)).collect();
+            next.sort_by_key(|&j| degree(j));
+            queue.extend(next);
+        }
+    }
+    out.reverse();
+    out
+}
+
+/// The shape of the normal equations: where each unknown goes, and the first column of each line of the matrix.
+struct Shape {
+    place: Vec<usize>,
+    first: Vec<usize>,
+}
+
+impl Shape {
+    fn new<'a>(nodes: usize, couplings: impl Iterator<Item = &'a [(usize, f64)]>) -> Result<Self, PathOpError> {
+        let couplings: Vec<Vec<usize>> = couplings
+            .map(|terms| {
+                let mut v: Vec<usize> = terms.iter().map(|(i, _)| i / 2).collect();
+                v.sort_unstable();
+                v.dedup();
+                v
+            })
+            .collect();
+        let mut links = vec![BTreeSet::new(); nodes];
+        for c in &couplings {
+            for &i in c {
+                if let Some(l) = links.get_mut(i) {
+                    l.extend(c.iter().copied().filter(|&j| j != i));
+                }
+            }
+        }
+        let mut place = vec![0; nodes];
+        for (at, node) in order(&links).into_iter().enumerate() {
+            if let Some(p) = place.get_mut(node) {
+                *p = at;
+            }
+        }
+        let mut first: Vec<usize> = (0..nodes * 2).map(|i| i - i % 2).collect();
+        for c in &couplings {
+            let low = c.iter().filter_map(|&i| place.get(i)).min().copied().unwrap_or(0) * 2;
+            for &i in c {
+                let at = place.get(i).copied().unwrap_or(0) * 2;
+                for line in [at, at + 1] {
+                    if let Some(f) = first.get_mut(line) {
+                        *f = (*f).min(low);
+                    }
+                }
+            }
+        }
+        let work = first.iter().enumerate().map(|(i, f)| ((i - (*f).min(i)) as u64).pow(2)).sum::<u64>();
+        if work > MAX_FACTOR_WORK {
+            return Err(PathOpError::TooManyNodes(nodes));
+        }
+        Ok(Self { place, first })
+    }
+
+    fn unknown(&self, i: usize) -> usize {
+        self.place.get(i / 2).map_or(0, |p| p * 2 + i % 2)
+    }
+
+    /// The least-squares solution of `rows` (Cholesky on the lines of the matrix from their first column).
+    fn solve<'a>(&self, rows: impl Iterator<Item = &'a Row>) -> Option<Vec<Point>> {
+        let mut m: Vec<Vec<f64>> = self.first.iter().enumerate().map(|(i, &f)| vec![0.0; i + 1 - f.min(i)]).collect();
+        let mut x = vec![0.0; self.first.len()];
+        for r in rows {
+            let terms: Vec<(usize, f64)> = r.terms.iter().filter(|t| t.1 != 0.0).map(|&(i, k)| (self.unknown(i), k)).collect();
+            for &(i, a) in &terms {
+                if let Some(v) = x.get_mut(i) {
+                    *v += a * r.rhs;
+                }
+                let low = self.first.get(i).copied().unwrap_or(0);
+                for &(j, b) in &terms {
+                    if j <= i
+                        && let Some(v) = j.checked_sub(low).and_then(|j| m.get_mut(i)?.get_mut(j))
+                    {
+                        *v += a * b;
+                    }
+                }
+            }
+        }
+        for i in 0..m.len() {
+            let (done, rest) = m.split_at_mut(i);
+            let line = rest.first_mut()?;
+            let low = self.first.get(i).copied()?.min(i);
+            for j in low..=i {
+                let other_low = self.first.get(j).copied()?.min(j);
+                let from = low.max(other_low);
+                let (head, tail) = line.split_at_mut(j - low);
+                let cell = tail.first_mut()?;
+                let mine = head.get(from - low..)?;
+                if j == i {
+                    let square = *cell + 1e-9 - mine.iter().map(|v| v * v).sum::<f64>();
+                    *cell = square.max(1e-12).sqrt();
+                } else {
+                    let other = done.get(j)?;
+                    let dot: f64 = mine.iter().zip(other.get(from - other_low..)?).map(|(a, b)| a * b).sum();
+                    *cell = (*cell - dot) / other.last()?;
+                }
+            }
+            let sum: f64 = line.iter().zip(x.get(low..i)?).map(|(a, b)| a * b).sum();
+            let v = x.get_mut(i)?;
+            *v = (*v - sum) / line.last()?;
+        }
+        for i in (0..m.len()).rev() {
+            let line = m.get(i)?;
+            let low = self.first.get(i).copied()?.min(i);
+            let value = *x.get(i)? / line.last()?;
+            *x.get_mut(i)? = value;
+            for (v, a) in x.get_mut(low..i)?.iter_mut().zip(line) {
+                *v -= a * value;
+            }
+        }
+        self.place.iter().map(|&p| Some(Point::new(*x.get(p * 2)?, *x.get(p * 2 + 1)?)).filter(|p| p.x.is_finite() && p.y.is_finite())).collect()
+    }
+}
+
+/// The places of the nodes of `d` scaled by `s`, with `shares` of the strokes kept.
+fn settle(
+    d: &Drawing,
+    flat: &[&Piece],
+    found: &Facing,
+    feet: &[BTreeSet<usize>],
+    s: Vec2,
+    short: f64,
+    shares: Shares,
+) -> Result<Vec<Point>, PathOpError> {
+    let plain: Vec<Point> = d.points.iter().map(|p| Point::new(p.x * s.x, p.y * s.y)).collect();
+    let serif = |piece: &Piece| feet.iter().any(|f| piece.nodes().all(|i| f.contains(&i)));
+    let is_serif = |k: usize| flat.get(k).is_some_and(|p| serif(p));
+    let mut rows = Vec::new();
+    for r in &found.ribs {
+        let mut k = shares.upright * r.normal.x * r.normal.x + shares.level * r.normal.y * r.normal.y;
+        let foot = is_serif(r.piece) || is_serif(r.other);
+        if foot {
+            if r.normal.y.abs() <= 0.7 {
+                continue;
+            }
+            k = shares.serif_thickness;
+        }
+        rows.push(row(across(&r.from, &r.to, r.dir), k * r.length, RIB));
+        if !foot && r.normal.y.abs() > 0.9 {
+            let terms = r.from.iter().chain(&r.to).map(|&(i, k)| (2 * i + 1, 0.5 * k)).collect();
+            rows.push(row(terms, 0.5 * s.y * (value(&d.points, &r.from).y + value(&d.points, &r.to).y), HEIGHT));
+        }
+    }
+    // The legs of every control polygon keep their direction, and their length less firmly.
+    let mut legs = Vec::new();
+    for piece in flat {
+        let cubic = piece.c.len() == 4;
+        for (k, pair) in piece.c.windows(2).enumerate() {
+            let [a, b] = pair else { continue };
+            let (from, to): (Sum, Sum) = (Piece { c: vec![*a] }.sum([1.0, 0.0, 0.0, 0.0]), Piece { c: vec![*b] }.sum([1.0, 0.0, 0.0, 0.0]));
+            let e = value(&d.points, &to) - value(&d.points, &from);
+            let f = Vec2::new(e.x * s.x, e.y * s.y);
+            let length = f.hypot();
+            if length < 1e-6 {
+                continue;
+            }
+            if serif(piece) {
+                if e.y.abs() < 1.0 && piece.c.len() == 2 {
+                    rows.push(row(across(&from, &to, Vec2::new(0.0, 1.0)), 0.0, SERIF));
+                } else {
+                    rows.push(row(across(&from, &to, Vec2::new(1.0, 0.0)), e.x * shares.serif_length, SERIF));
+                    rows.push(row(across(&from, &to, Vec2::new(0.0, 1.0)), e.y * shares.serif_thickness, SERIF));
+                }
+                continue;
+            }
+            let u = f / length;
+            rows.push(row(across(&from, &to, Vec2::new(-u.y, u.x)), 0.0, TURN));
+            let weight = match piece.c.len() {
+                2 if e.hypot() > 0.5 * short => ALONG,
+                2 => TINY,
+                _ if cubic && k == 1 => ALONG,
+                _ => HANDLE,
+            };
+            rows.push(row(across(&from, &to, u), length, weight));
+            legs.push((from, to, u, length));
+        }
+    }
+    for &(a, b) in &d.joined {
+        let (a, b) = (vec![(a, 1.0)], vec![(b, 1.0)]);
+        rows.push(row(across(&a, &b, Vec2::new(1.0, 0.0)), 0.0, EDGE));
+        rows.push(row(across(&a, &b, Vec2::new(0.0, 1.0)), 0.0, EDGE));
+    }
+    for (i, p) in plain.iter().enumerate() {
+        rows.push(row(vec![(2 * i, 1.0)], p.x, REST));
+        rows.push(row(vec![(2 * i + 1, 1.0)], p.y, REST));
+    }
+    // The outline's box stays where plain scaling puts it.
+    let axis = |p: Point, k: usize| if k == 0 { p.x } else { p.y };
+    let mut bounds = [(f64::INFINITY, f64::NEG_INFINITY); 2];
+    for (k, b) in bounds.iter_mut().enumerate() {
+        for &i in &d.on {
+            let v = axis(at(&d.points, i), k);
+            *b = (b.0.min(v), b.1.max(v));
+        }
+    }
+    for (k, (low, high)) in bounds.iter().enumerate() {
+        for &i in &d.on {
+            let v = axis(at(&d.points, i), k);
+            if v - low < 0.5 || high - v < 0.5 {
+                rows.push(row(vec![(2 * i + k, 1.0)], axis(at(&plain, i), k), EDGE));
+            }
+            if k == 1 && v.abs() < 1.0 {
+                rows.push(row(vec![(2 * i + 1, 1.0)], 0.0, EDGE));
+            }
+        }
+    }
+    let whites: Vec<Row> = found.whites.iter().map(|w| row(across(&w.from, &w.to, w.dir), ROOM * w.length, WHITE)).collect();
+    let shape = Shape::new(d.points.len(), rows.iter().chain(&whites).map(|r| r.terms.as_slice()))?;
+    let mut held = BTreeSet::new();
+    let mut short_legs = BTreeSet::new();
+    let mut outside = BTreeSet::new();
+    let mut x = plain.clone();
+    for _ in 0..PASSES {
+        let held_rows = held.iter().filter_map(|&i: &usize| whites.get(i));
+        let kept: Vec<Row> = short_legs
+            .iter()
+            .filter_map(|&i: &usize| legs.get(i))
+            .map(|(from, to, u, length)| row(across(from, to, *u), 0.6 * length, SHORT))
+            .chain(outside.iter().filter_map(|&(i, k, high): &(usize, usize, bool)| {
+                let (low, top) = bounds.get(k)?;
+                let scale = if k == 0 { s.x } else { s.y };
+                Some(row(vec![(2 * i + k, 1.0)], scale * if high { *top } else { *low }, EDGE))
+            }))
+            .collect();
+        x = shape.solve(rows.iter().chain(held_rows).chain(&kept)).ok_or_else(|| PathOpError::Invalid("the strokes cannot be solved".into()))?;
+        let before = (held.len(), short_legs.len(), outside.len());
+        for (i, w) in found.whites.iter().enumerate() {
+            if w.length > 0.0 && w.dir.dot(value(&x, &w.to) - value(&x, &w.from)) < ROOM * w.length * 0.98 {
+                held.insert(i);
+            }
+        }
+        for (i, (from, to, u, length)) in legs.iter().enumerate() {
+            if u.dot(value(&x, to) - value(&x, from)) < 0.3 * length {
+                short_legs.insert(i);
+            }
+        }
+        for (k, (low, high)) in bounds.iter().enumerate() {
+            let scale = if k == 0 { s.x } else { s.y };
+            for &i in &d.on {
+                let v = axis(at(&x, i), k);
+                if v < low * scale - 1.0 {
+                    outside.insert((i, k, false));
+                }
+                if v > high * scale + 1.0 {
+                    outside.insert((i, k, true));
+                }
+            }
+        }
+        if before == (held.len(), short_legs.len(), outside.len()) {
+            break;
+        }
+    }
+    Ok(x)
+}
+
+// ── What is offered ─────────────────────────────────────────────────────────────────────────────
+
+fn placed(contours: &[Contour], points: &[Point]) -> Vec<Contour> {
+    let mut next = points.iter();
+    contours
+        .iter()
+        .map(|c| {
+            let mut c = c.clone();
+            for node in &mut c.nodes {
+                if let Some(p) = next.next() {
+                    node.point = *p;
+                }
+            }
+            c
+        })
+        .collect()
+}
+
+fn kept(contours: &[Contour], share: f64) -> Kept {
+    Kept { points: contours.iter().map(|c| c.nodes.iter().map(|n| n.point).collect()).collect(), share }
+}
+
+fn check_scaling(s: &Scaling) -> Result<(), PathOpError> {
+    let ok = |v: f64| v.is_finite() && (SCALES.0..=SCALES.1).contains(&v);
+    let h = s.shares;
+    if !(ok(s.x) && ok(s.y) && s.em.is_finite() && s.em > 0.0) {
+        return Err(PathOpError::Invalid(format!("strokes are kept at scales from {} to {} times", SCALES.0, SCALES.1)));
+    }
+    if ![h.upright, h.level, h.serif_length, h.serif_thickness].into_iter().all(ok) {
+        return Err(PathOpError::Invalid(format!("a share is from {} to {}", SCALES.0, SCALES.1)));
+    }
+    Ok(())
+}
+
+/// The pairs of contours (or one with itself) whose outlines run across each other; `None` when there is too much to
+/// compare.
+fn crossings(contours: &[Contour]) -> Result<Option<BTreeSet<(usize, usize)>>, PathOpError> {
+    struct Line {
+        contour: usize,
+        a: Point,
+        b: Point,
+    }
+    let d = drawing(contours)?;
+    let mut lines = Vec::new();
+    for (contour, list) in d.contours.iter().enumerate() {
+        for piece in list {
+            let steps = if piece.c.len() == 2 { 1 } else { FLAT };
+            let mut last = value(&d.points, &piece.point(0.0));
+            for i in 1..=steps {
+                let next = value(&d.points, &piece.point(i as f64 / steps as f64));
+                lines.push(Line { contour, a: last, b: next });
+                last = next;
+            }
+        }
+    }
+    lines.sort_by(|a, b| a.a.x.min(a.b.x).total_cmp(&b.a.x.min(b.b.x)));
+    // Ends that only meet do not cross.
+    let cross = |p: &Line, q: &Line| {
+        let side = |a: Point, b: Point, c: Point| (b - a).cross(c - a);
+        side(p.a, p.b, q.a) * side(p.a, p.b, q.b) < -1e-6 && side(q.a, q.b, p.a) * side(q.a, q.b, p.b) < -1e-6
+    };
+    let mut out = BTreeSet::new();
+    let mut work = 0usize;
+    for (i, p) in lines.iter().enumerate() {
+        let right = p.a.x.max(p.b.x);
+        for q in lines.iter().skip(i + 1).take_while(|q| q.a.x.min(q.b.x) <= right) {
+            work += 1;
+            if work > CROSSING_WORK {
+                return Ok(None);
+            }
+            if cross(p, q) {
+                out.insert((p.contour.min(q.contour), p.contour.max(q.contour)));
+            }
+        }
+    }
+    Ok(Some(out))
+}
+
+/// The first of the tries `make(part)`, from all of the asked thickness down, that does not cross itself where the
+/// plainly scaled drawing does not; else the plain one.
+fn untangled(
+    plain: Vec<Contour>,
+    plain_share: Vec2,
+    asked: Vec2,
+    mut make: impl FnMut(Vec2) -> Result<Vec<Contour>, PathOpError>,
+) -> Result<Kept, PathOpError> {
+    let had = crossings(&plain)?;
+    let mut part = 1.0;
+    let mut last = None;
+    while part > 0.0 {
+        // Thinner than asked, never thinner than plain scaling.
+        let less = |asked: f64, plain: f64| if asked > plain { (asked * part).max(plain) } else { asked };
+        let now = Vec2::new(less(asked.x, plain_share.x), less(asked.y, plain_share.y));
+        if last == Some(now) {
+            break;
+        }
+        last = Some(now);
+        let after = make(now)?;
+        let new = match (&had, crossings(&after)?) {
+            (Some(had), Some(has)) => !has.is_subset(had),
+            // Too much to compare: the drawing is taken as it comes out.
+            _ => false,
+        };
+        if !new {
+            return Ok(kept(&after, part));
+        }
+        part -= STEP;
+    }
+    Ok(kept(&plain, 0.0))
+}
+
+/// `contours` scaled about (0, 0) with their strokes kept, along the medial axis.
+pub fn keep(contours: &[Contour], scaling: &Scaling) -> Result<Kept, PathOpError> {
+    check_scaling(scaling)?;
+    let d = drawing(contours)?;
+    let s = Vec2::new(scaling.x, scaling.y);
+    let plain_points: Vec<Point> = d.points.iter().map(|p| Point::new(p.x * s.x, p.y * s.y)).collect();
+    let plain = placed(contours, &plain_points);
+    let flat: Vec<&Piece> = d.contours.iter().flatten().collect();
+    let (short, reach) = measure(&d, &flat, scaling.em);
+    let found = facing(&d, &flat, s, &reach, true);
+    if found.ribs.is_empty() {
+        // Shapes without strokes.
+        return Ok(kept(&plain, 1.0));
+    }
+    let feet = serifs(&d, &scaling.heights, scaling.em);
+    let shares = scaling.shares;
+    untangled(plain, s, Vec2::new(shares.upright, shares.level), |now| {
+        let shares = Shares { upright: now.x, level: now.y, ..shares };
+        Ok(placed(contours, &settle(&d, &flat, &found, &feet, s, short, shares)?))
+    })
+}
+
+/// The middle one of `values`, each counted as long as its `weight`.
+fn weighed(mut values: Vec<(f64, f64)>) -> Option<f64> {
+    values.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let half = values.iter().map(|v| v.1).sum::<f64>() / 2.0;
+    let mut sum = 0.0;
+    let middle = values.iter().find(|v| {
+        sum += v.1;
+        sum >= half
+    });
+    middle.map(|v| v.0)
+}
+
+/// How thick the upright and level strokes of `d` are, and of `other`, between the same points. A stroke counts by the
+/// length of its edges, so that the many short ends of serifs do not pass for strokes.
+fn thickness(d: &Drawing, other: &[Point], em: f64) -> (Option<(f64, f64)>, Option<(f64, f64)>) {
+    let flat: Vec<&Piece> = d.contours.iter().flatten().collect();
+    let (_, reach) = measure(d, &flat, em);
+    let found = facing(d, &flat, Vec2::new(1.0, 1.0), &reach, false);
+    let long = |k: usize| flat.get(k).map_or(0.0, |p| p.end(&d.points, false).distance(p.end(&d.points, true)));
+    let of = |upright: bool| {
+        let ribs = found.ribs.iter().filter(|r| if upright { r.normal.x.abs() > 0.9 } else { r.normal.y.abs() > 0.9 });
+        let (a, b): (Vec<_>, Vec<_>) =
+            ribs.map(|r| ((r.length, long(r.piece)), (r.normal.dot(value(other, &r.to) - value(other, &r.from)), long(r.piece)))).unzip();
+        weighed(a).zip(weighed(b))
+    };
+    (of(true), of(false))
+}
+
+/// The other drawing of the same letter, and the letter whose height and strokes set the vertical scale (a capital H)
+/// in both drawings.
+pub struct Second<'a> {
+    pub drawing: &'a [Contour],
+    pub height: Option<(&'a [Contour], &'a [Contour])>,
+}
+
+fn same_nodes(a: &[Contour], b: &[Contour]) -> bool {
+    a.len() == b.len()
+        && a.iter()
+            .zip(b)
+            .all(|(a, b)| a.closed == b.closed && a.nodes.len() == b.nodes.len() && a.nodes.iter().zip(&b.nodes).all(|(a, b)| a.kind == b.kind))
+}
+
+/// The part of the way to the other drawing, and the scale, that give the size `size * scale` and the stroke
+/// `stroke * share`.
+fn fit(size: (f64, f64), stroke: (f64, f64), scale: f64, share: f64) -> Option<(f64, f64)> {
+    let q = share * stroke.0 / (scale * size.0);
+    let den = (stroke.1 - stroke.0) - q * (size.1 - size.0);
+    if (stroke.1 - stroke.0).abs() < 0.02 * stroke.0.abs() || den.abs() < 1e-9 {
+        return None;
+    }
+    let t = (q * size.0 - stroke.0) / den;
+    let blended = size.0 + t * (size.1 - size.0);
+    (t.is_finite() && (-1.5..=1.5).contains(&t) && blended > 1e-6).then(|| (t, scale * size.0 / blended))
+}
+
+/// `contours` blended with a second drawing and scaled about (0, 0), so that the strokes are `scaling.shares` of what
+/// they were. The serif shares do not apply: serifs go as the two drawings have them.
+pub fn blend(contours: &[Contour], second: &Second, scaling: &Scaling) -> Result<Kept, PathOpError> {
+    check_scaling(scaling)?;
+    let no = |why: &str| PathOpError::Invalid(why.into());
+    if !same_nodes(contours, second.drawing) {
+        return Err(no("the drawings of the two masters do not match"));
+    }
+    let (d, o) = (drawing(contours)?, drawing(second.drawing)?);
+    // Without a reference letter, this one sets its own height.
+    let (cap, cap_other) = match second.height {
+        Some((a, b)) if same_nodes(a, b) => (drawing(a)?, drawing(b)?),
+        _ => (drawing(contours)?, drawing(second.drawing)?),
+    };
+    let left = |d: &Drawing| d.on.iter().map(|&i| at(&d.points, i).x).fold(f64::INFINITY, f64::min);
+    let right = |d: &Drawing| d.on.iter().map(|&i| at(&d.points, i).x).fold(f64::NEG_INFINITY, f64::max);
+    let top = |d: &Drawing| d.on.iter().map(|&i| at(&d.points, i).y).fold(f64::NEG_INFINITY, f64::max);
+    let (l0, l1) = (left(&d), left(&o));
+    let widths = (right(&d) - l0, right(&o) - l1);
+    let heights = (top(&cap), top(&cap_other));
+    if !(widths.0 > 0.0 && widths.1 > 0.0 && heights.0 > 0.0 && heights.1 > 0.0) {
+        return Err(no("there is no letter to measure"));
+    }
+    let (mut upright, mut level) = thickness(&d, &o.points, scaling.em);
+    let (cap_upright, cap_level) = thickness(&cap, &cap_other.points, scaling.em);
+    upright = upright.or(cap_upright).or(level).or(cap_level);
+    level = cap_level.or(level).or(upright);
+    let (Some(upright), Some(level)) = (upright, level) else { return Err(no("there is no stroke to measure")) };
+    let s = Vec2::new(scaling.x, scaling.y);
+    let start = |x: f64| s.x * x;
+    let plain_points: Vec<Point> = d.points.iter().map(|p| Point::new(p.x * s.x, p.y * s.y)).collect();
+    let asked = Vec2::new(scaling.shares.upright, scaling.shares.level);
+    untangled(placed(contours, &plain_points), s, asked, |now| {
+        let (Some((tx, sx)), Some((ty, sy))) = (fit(widths, upright, s.x, now.x), fit(heights, level, s.y, now.y)) else {
+            return Err(no("the strokes of the two masters are too much alike for this size"));
+        };
+        let left = l0 + tx * (l1 - l0);
+        let points: Vec<Point> = d
+            .points
+            .iter()
+            .zip(&o.points)
+            .map(|(p, q)| Point::new(start(l0) + sx * (p.x + tx * (q.x - p.x) - left), sy * (p.y + ty * (q.y - p.y))))
+            .collect();
+        Ok(placed(contours, &points))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::contour::contours_from_bez;
+    use glyphcraft_geom::BezPath;
+
+    fn scaling(x: f64, y: f64) -> Scaling {
+        let shares = Shares { upright: 1.0, level: 1.0, serif_length: 1.0, serif_thickness: 1.0 };
+        Scaling { x, y, em: 1000.0, heights: vec![0.0, 700.0], shares }
+    }
+
+    fn drawn(svg: &str) -> Vec<Contour> {
+        contours_from_bez(&BezPath::from_svg(svg).unwrap())
+    }
+
+    /// The thickness square to the stroke whose edges are the lines from node `a` and from node `b`.
+    fn between(c: &[Point], a: (usize, usize), b: usize) -> f64 {
+        let e = (at(c, a.1) - at(c, a.0)).normalize();
+        e.cross(at(c, b) - at(c, a.0)).abs()
+    }
+
+    #[test]
+    fn the_diagonal_of_an_a_keeps_its_thickness() {
+        // Left leg 0→1→2, inner edge 6→5; the counter and the crossbar.
+        let a = drawn("M0 0 L250 700 L350 700 L600 0 L500 0 L440 180 L160 180 L100 0 Z M195 280 L405 280 L300 580 Z");
+        let kept = keep(&a, &scaling(0.8, 0.75)).unwrap();
+        assert_eq!(kept.share, 1.0);
+        assert_eq!(kept.points[0].len(), a[0].nodes.len());
+        let before: Vec<Point> = a[0].nodes.iter().map(|n| n.point).collect();
+        // The outer left edge 0→1 and the counter's left corner.
+        let was = between(&before, (0, 1), 7);
+        let now = between(&kept.points[0], (0, 1), 7);
+        assert!((was - now).abs() <= 2.0, "{was} {now}");
+    }
+
+    #[test]
+    fn the_middle_of_an_s_keeps_its_thickness() {
+        let s = drawn(
+            "M50 100 C100 40 170 0 260 0 C400 0 470 80 470 190 C470 320 360 360 270 390 C190 415 160 440 160 500 C160 560 210 610 280 610 C340 610 390 590 430 550 L470 620 C420 670 350 700 270 700 C140 700 60 620 60 510 C60 390 150 350 250 320 C330 295 370 260 370 190 C370 130 330 90 260 90 C190 90 130 120 90 170 Z",
+        );
+        let kept = keep(&s, &scaling(0.8, 0.75)).unwrap();
+        assert_eq!(kept.points[0].len(), s[0].nodes.len());
+        // Across the spine: the node at (270, 390) faces the lower curve.
+        let spine = |p: &[Point]| {
+            let d = drawing(&placed(&s, p)).unwrap();
+            let flat: Vec<&Piece> = d.contours.iter().flatten().collect();
+            let spot = flat.iter().find(|piece| piece.end(&d.points, false) == at(p, 9)).unwrap();
+            let p0 = value(&d.points, &spot.point(0.02));
+            let t = value(&d.points, &spot.sum(derivative(spot.c.len(), 0.02))).to_vec2().normalize();
+            let n = Vec2::new(-t.y, t.x) * d.side;
+            let mut best = f64::INFINITY;
+            for piece in &flat {
+                for i in 0..32 {
+                    let a = value(&d.points, &piece.point(i as f64 / 32.0));
+                    let b = value(&d.points, &piece.point((i + 1) as f64 / 32.0));
+                    if let Some((l, _)) = hit(p0, n, a, b)
+                        && l > 5.0
+                    {
+                        best = best.min(l);
+                    }
+                }
+            }
+            best
+        };
+        let before: Vec<Point> = s[0].nodes.iter().map(|n| n.point).collect();
+        let (was, now) = (spine(&before), spine(&kept.points[0]));
+        assert!((was - now).abs() <= 2.0, "{was} {now}");
+    }
+
+    #[test]
+    fn hostile_drawings_give_an_error_or_stay() {
+        let mut nan = drawn("M0 0 L100 0 L100 700 L0 700 Z");
+        nan[0].nodes[0].point.x = f64::NAN;
+        assert!(keep(&nan, &scaling(0.8, 0.8)).is_err());
+        assert!(keep(&drawn("M0 0 L100 0 L100 700 Z"), &scaling(0.0, 1.0)).is_err());
+        let many = vec![Contour::new(true, vec![crate::contour::Node::new(Point::ZERO, NodeKind::Line); MAX_MEDIAL_NODES + 1])];
+        assert!(keep(&many, &scaling(0.8, 0.8)).is_err());
+        for svg in ["M0 0 L100 0", "M5 5 L5 5 L5 5 Z", "M0 0 L300 300 L300 0 L0 300 Z"] {
+            let c = drawn(svg);
+            let kept = keep(&c, &scaling(0.8, 0.8)).unwrap();
+            assert_eq!(kept.points[0].len(), c[0].nodes.len(), "{svg}");
+            assert!(kept.points[0].iter().all(|p| p.x.is_finite() && p.y.is_finite()), "{svg}");
+        }
+        assert!(keep(&[], &scaling(0.8, 0.8)).unwrap().points.is_empty());
+    }
+}

@@ -180,6 +180,21 @@ details = [
   "Afterwards, *Path › Add Extremes* puts nodes at the new outermost points.",
 ]
 
+[[group.f]]
+id = "2.2.4"
+name = "Scale and keep the strokes"
+what = "Narrower or lower, with strokes as thick as before."
+how = "*Transform* › *Scale* › *Keep strokes*"
+when = "v1"
+ref = "ours"
+details = [
+  "Works on whole paths, a letter or many letters. No node is added or removed. *(ours)*",
+  "*From this drawing*: one master is enough. *With another master*: the two are blended where their drawings match. *(ours)*",
+  "Upright and level strokes each take a share of their thickness before. Serifs take their own length and thickness. *(ours)*",
+  "A letter that would cross itself gets thinner strokes, and you are told which and by how much. *(ours)*",
+  "Components scale as they are. Anchors and widths go as with plain scaling. *(ours)*",
+]
+
 [[group]]
 number = "2.3"
 title = "Weight and width"
