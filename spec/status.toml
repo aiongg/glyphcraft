@@ -288,7 +288,7 @@
 "16.1.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "16.1.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "16.1.3" = { engine = "complete", window = "complete", old_window = "mostly" }
-"16.1.4" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "No choice of color format per export entry in Font Info" }
+"16.1.4" = { engine = "complete", window = "complete", old_window = "mostly" }
 "16.1.5" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No warning for other proportions; a missing picture is reported only at export" }
 "16.1.6" = { engine = "complete", window = "none", old_window = "complete" }
 "16.1.7" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Mismatch warnings can't be switched off" }
