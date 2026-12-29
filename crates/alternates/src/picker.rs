@@ -1,0 +1,350 @@
+//! Choosing glyphs for a column: groups that new glyphs join at the left, single glyphs at the right.
+
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::rc::Rc;
+
+use egui::{Align2, FontId, Rect, ScrollArea, Sense, Ui, UiBuilder, pos2, vec2};
+use glyphcraft_glyphquery::{Filter, feature_classes};
+use glyphcraft_kit::controls::{check_box, fresh, search, words_in};
+use glyphcraft_kit::dialog::{Button, Dialog, Given};
+use glyphcraft_kit::engine::Session;
+use glyphcraft_kit::engine::cmd::font_view::{font_filters, stored_filters};
+use glyphcraft_kit::{Cx, Look, Room, Value, gap, json, plain, size};
+use glyphcraft_widgets::Beside;
+
+use crate::draw::{Pen, under};
+use crate::model::{END, Member, START, character};
+
+const LEFT: f32 = 236.0;
+const ROW: f32 = 28.0;
+const CELL: f32 = 40.0;
+const HIGH: f32 = 470.0;
+/// The classes that only the rules for the start and end of a word need.
+const OWN_CLASSES: [&str; 2] = ["WordLetters", "InsideWord"];
+
+/// The column the glyphs go into.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Target {
+    Before,
+    After,
+    Changes,
+}
+
+#[derive(Clone)]
+struct Group {
+    section: &'static str,
+    member: Member,
+}
+
+pub struct Picker {
+    pub target: Target,
+    title: String,
+    rtl: bool,
+    ticked: BTreeSet<String>,
+    chosen: BTreeSet<String>,
+    words: String,
+    last: Option<usize>,
+}
+
+/// The groups of a font, as [`groups`] reads them.
+pub type Groups = Beside<Vec<GroupRow>>;
+
+pub struct GroupRow(Group);
+
+/// Reads every group with its glyphs on a copy of the font: a class it lacks is added there first.
+fn groups(session: &mut Session, target: Target, rtl: bool) -> Result<Vec<GroupRow>, String> {
+    let ready = [
+        ("Uppercase", json!({"name": "Uppercase", "automatic": true})),
+        ("Lowercase", json!({"name": "Lowercase", "automatic": true})),
+        ("Figures", json!({"name": "Figures", "rules": {"all": [{"property": "category", "op": "is", "value": "Number"}]}})),
+        ("Punctuation", json!({"name": "Punctuation", "rules": {"all": [{"property": "category", "op": "is", "value": "Punctuation"}]}})),
+    ];
+    let mut wanted: Vec<(&'static str, String, Option<Value>)> = Vec::new();
+    let classes: Vec<String> =
+        session.font().map_err(|e| plain(&e))?.features.classes.iter().filter(|c| !c.disabled).map(|c| c.name.clone()).collect();
+    for (name, params) in ready {
+        let there = classes.iter().any(|class| class == name);
+        if !there && session.execute("font.features.addClass", &params).is_err() {
+            continue;
+        }
+        wanted.push(("Glyphs", name.to_owned(), (!there).then_some(params)));
+    }
+    let own = |name: &str| OWN_CLASSES.contains(&name) || wanted.iter().any(|(_, of, _)| of == name);
+    let others: Vec<String> = classes.iter().filter(|name| !own(name)).cloned().collect();
+    wanted.extend(others.into_iter().map(|name| ("Classes", name, None)));
+    let mut filters = stored_filters(session).unwrap_or_default();
+    filters.extend(session.font().map(font_filters).unwrap_or_default());
+    let mut lists = Vec::new();
+    let mut left = filters;
+    while let Some(filter) = left.pop() {
+        match filter {
+            Filter::Folder { children, .. } => left.extend(children),
+            Filter::List { name, glyphs } => lists.push((name, glyphs)),
+            Filter::Smart { name, rules } => {
+                let class: String = name.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').take(60).collect();
+                let params = json!({"name": class, "rules": rules.to_json()});
+                if class.is_empty() || wanted.iter().any(|(_, of, _)| *of == class) || classes.contains(&class) {
+                    continue;
+                }
+                if session.execute("font.features.addClass", &params).is_ok() {
+                    wanted.push(("Filters", class, Some(params)));
+                }
+            }
+        }
+    }
+
+    let data = session.glyph_data().map_err(|e| plain(&e))?;
+    let font = session.font().map_err(|e| plain(&e))?;
+    let in_order = |set: &HashSet<String>| -> Vec<String> {
+        font.glyphs.iter().filter(|g| g.export && set.contains(&*g.name)).map(|g| g.name.to_string()).collect()
+    };
+    let mut out = Vec::new();
+    for (section, name, make) in wanted {
+        let Ok(members) = feature_classes(font, &data, None, Some(&[name.as_str()])) else { continue };
+        let glyphs = members.get(&name).map(|set| in_order(set)).unwrap_or_default();
+        if glyphs.is_empty() {
+            continue;
+        }
+        let member = Member { text: format!("@{name}"), group: name, count: glyphs.len(), glyphs, make };
+        out.push(GroupRow(Group { section, member }));
+    }
+
+    // The side of the letter that faces the one that changes.
+    let right_side = (target == Target::Before) != rtl;
+    let key = if right_side { "rightKerningGroup" } else { "leftKerningGroup" };
+    let mut kerning: HashMap<String, Vec<String>> = HashMap::new();
+    for glyph in font.glyphs.iter().filter(|g| g.export) {
+        let group = if right_side { &glyph.right_kerning_group } else { &glyph.left_kerning_group };
+        if let Some(group) = group.as_deref().filter(|group| !group.contains('"')) {
+            kerning.entry(group.to_string()).or_default().push(glyph.name.to_string());
+        }
+    }
+    let mut kerning: Vec<(String, Vec<String>)> = kerning.into_iter().collect();
+    kerning.sort();
+    for (name, glyphs) in kerning {
+        let member = Member { text: format!("$[{key} == \"{name}\"]"), group: format!("@{name}"), count: glyphs.len(), glyphs, make: None };
+        out.push(GroupRow(Group { section: "Kerning Groups", member }));
+    }
+    for (name, glyphs) in lists {
+        let glyphs: Vec<String> = glyphs.into_iter().filter(|g| font.glyph(g).is_some()).collect();
+        // Its names are what it is: they go in as single glyphs.
+        let member = Member { text: String::new(), group: name, count: glyphs.len(), glyphs, make: None };
+        out.push(GroupRow(Group { section: "Filters", member }));
+    }
+    Ok(out)
+}
+
+impl Picker {
+    pub fn new(target: Target, rtl: bool) -> Picker {
+        let left = (target == Target::Before) != rtl;
+        let title = match target {
+            Target::Changes => "Add Glyphs that Change".to_owned(),
+            _ if left => "Add Glyphs on the Left".to_owned(),
+            _ => "Add Glyphs on the Right".to_owned(),
+        };
+        Picker { target, title, rtl, ticked: BTreeSet::new(), chosen: BTreeSet::new(), words: String::new(), last: None }
+    }
+
+    /// `Some(Some(members))` once they are added, `Some(None)` once it is closed.
+    pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, read: &Groups) -> Option<Option<Vec<Member>>> {
+        let (target, rtl) = (self.target, self.rtl);
+        let about = format!("{target:?} {rtl}");
+        let fresh_groups = read.get(ui, cx, &about, move |session| groups(session, target, rtl));
+        let buttons = vec![Button::cancel(), Button::action("Add").ready(!self.ticked.is_empty() || !self.chosen.is_empty())];
+        let dialog = Dialog { key: "contextual-glyphs", title: self.title.clone(), question: false, room: Room::Size([760.0, 580.0]), buttons };
+        let empty = Rc::new(Ok(Vec::new()));
+        let found = fresh_groups.or_else(|| read.last(cx)).unwrap_or(empty);
+        let all: &[GroupRow] = found.as_ref().as_ref().map_or(&[], Vec::as_slice);
+        let given = cx.dialog(ui, &dialog, |ui| self.body(ui, cx, all));
+        match given {
+            Given::Nothing => None,
+            Given::Button(1) => Some(Some(self.picked(cx, all))),
+            _ => Some(None),
+        }
+    }
+
+    fn picked(&self, cx: &Cx<'_>, all: &[GroupRow]) -> Vec<Member> {
+        let mut out = Vec::new();
+        for (key, edge, name) in [("start", START, "Start of Word"), ("end", END, "End of Word")] {
+            if self.ticked.contains(key) {
+                out.push(Member { text: edge.to_owned(), group: name.to_owned(), ..Member::default() });
+            }
+        }
+        let mut singles: Vec<&str> = Vec::new();
+        for GroupRow(group) in all.iter().filter(|GroupRow(g)| self.ticked.contains(&key_of(g))) {
+            if group.member.text.is_empty() {
+                singles.extend(group.member.glyphs.iter().map(String::as_str));
+            } else {
+                out.push(group.member.clone());
+            }
+        }
+        if let Some(font) = cx.font() {
+            let names = font.glyphs.iter().map(|g| &*g.name).filter(|name| self.chosen.contains(*name));
+            singles.extend(names);
+        }
+        let mut seen = HashSet::new();
+        out.extend(singles.into_iter().filter(|name| seen.insert(*name)).map(Member::glyph));
+        out
+    }
+
+    fn body(&mut self, ui: &mut Ui, cx: &Cx<'_>, all: &[GroupRow]) {
+        let Some(pen) = Pen::of(cx) else { return };
+        let look = Look::of(ui);
+        let high = HIGH.min(ui.available_height().max(240.0));
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), high + ROW), Sense::hover());
+        let left = Rect::from_min_size(rect.min, vec2(LEFT.min(rect.width() / 2.0), high));
+        let right = Rect::from_min_max(pos2(left.right() + gap::M, rect.top()), pos2(rect.right(), left.bottom()));
+        if self.target == Target::Changes {
+            self.glyphs(ui, left.union(right), pen);
+        } else {
+            ui.painter().vline(left.right() + gap::S, left.y_range(), look.rule());
+            ui.scope_builder(UiBuilder::new().max_rect(left), |ui| self.groups_at_left(ui, all, pen));
+            self.glyphs(ui, right, pen);
+        }
+        let foot = Rect::from_min_max(pos2(rect.left(), left.bottom() + gap::S), rect.max);
+        under(ui, Rect::from_min_max(rect.min, pos2(rect.right(), left.bottom() + gap::XS)));
+        let count = self.picked(cx, all);
+        let glyphs: usize = count.iter().filter(|m| !m.is_edge()).map(|m| m.count).sum();
+        let edges = count.iter().filter(|m| m.is_edge()).map(|m| format!(", {}", m.group)).collect::<String>();
+        words_in(ui, foot, &format!("{glyphs} glyphs{edges}"), FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
+    }
+
+    fn groups_at_left(&mut self, ui: &mut Ui, all: &[GroupRow], pen: Pen<'_>) {
+        let look = Look::of(ui);
+        ScrollArea::vertical().id_salt("groups").auto_shrink(false).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let mut section = "";
+            // The start of a word stands before the letter in the code, the end behind it.
+            let words = [("start", "Start of Word", self.target == Target::Before), ("end", "End of Word", self.target == Target::After)];
+            let glyphs_of = |name: &str| all.iter().filter(move |GroupRow(g)| g.section == name);
+            for name in ["Glyphs", "Word", "Kerning Groups", "Classes", "Filters"] {
+                if name == "Word" {
+                    heading(ui, name);
+                    for (key, label, can) in words {
+                        self.group_row(ui, key, label, None, can, None, pen);
+                    }
+                    continue;
+                }
+                for GroupRow(group) in glyphs_of(name) {
+                    if section != group.section {
+                        section = group.section;
+                        heading(ui, section);
+                    }
+                    let key = key_of(group);
+                    let sample = group.member.glyphs.first().map(String::as_str);
+                    let sample = sample_of(&group.member.group, pen).or(sample);
+                    self.group_row(ui, &key, &group.member.group, Some(group.member.count), true, sample, pen);
+                }
+            }
+            let _ = look;
+        });
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn group_row(&mut self, ui: &mut Ui, key: &str, label: &str, count: Option<usize>, can: bool, sample: Option<&str>, pen: Pen<'_>) {
+        let look = Look::of(ui);
+        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());
+        let on = self.ticked.contains(key);
+        if can && response.hovered() {
+            ui.painter().rect_filled(rect, size::RADIUS, look.hover);
+        }
+        let color = if can { look.text } else { look.pale };
+        let tick = Rect::from_min_size(pos2(rect.left() + gap::XS, rect.center().y - 8.0), vec2(size::CONTROL, 16.0));
+        let mut turned = can && response.clicked();
+        ui.scope_builder(UiBuilder::new().max_rect(tick), |ui| {
+            ui.add_enabled_ui(can, |ui| turned |= check_box(ui, label, on).is_some());
+        });
+        if let Some(sample) = sample {
+            pen.glyph(ui, Rect::from_min_size(pos2(rect.left() + 32.0, rect.top()), vec2(26.0, ROW)), sample, 20.0, look.ink);
+        }
+        let name = Rect::from_min_max(pos2(rect.left() + 64.0, rect.top()), pos2(rect.right() - 36.0, rect.bottom()));
+        words_in(ui, name, label, FontId::proportional(size::WORDS), color, Align2::LEFT_CENTER);
+        if let Some(count) = count {
+            words_in(ui, rect.shrink2(vec2(gap::S, 0.0)), &count.to_string(), FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
+        }
+        if turned && fresh(ui) && !self.ticked.remove(key) {
+            self.ticked.insert(key.to_owned());
+        }
+    }
+
+    fn glyphs(&mut self, ui: &mut Ui, rect: Rect, pen: Pen<'_>) {
+        let look = Look::of(ui);
+        let field = Rect::from_min_size(rect.min, vec2(rect.width(), size::CONTROL));
+        ui.scope_builder(UiBuilder::new().max_rect(field), |ui| {
+            search(ui, "Find Glyph", &mut self.words, false, rect.width());
+        });
+        let words = self.words.trim().to_lowercase();
+        let typed: Option<char> = self.words.trim().chars().next().filter(|_| self.words.trim().chars().count() == 1);
+        let names: Vec<&str> = pen
+            .doc
+            .font
+            .glyphs
+            .iter()
+            .filter(|g| g.export)
+            .filter(|g| {
+                words.is_empty()
+                    || g.name.to_lowercase().contains(&words)
+                    || typed.is_some_and(|c| character(&pen.doc.font, &g.name) == Some(c))
+            })
+            .map(|g| &*g.name)
+            .collect();
+        let body = rect.with_min_y(field.bottom() + gap::S);
+        let columns = ((body.width() / CELL).floor() as usize).max(1);
+        ui.scope_builder(UiBuilder::new().max_rect(body), |ui| {
+            let rows = names.len().div_ceil(columns);
+            ScrollArea::vertical().id_salt("glyphs").auto_shrink(false).show_rows(ui, CELL, rows, |ui, seen| {
+                ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
+                for row in seen {
+                    let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), CELL), Sense::hover());
+                    for column in 0..columns {
+                        let at = row * columns + column;
+                        let Some(name) = names.get(at) else { break };
+                        let shown = if self.rtl { columns - 1 - column } else { column };
+                        let place = Rect::from_min_size(pos2(line.left() + shown as f32 * CELL, line.top()), vec2(CELL, CELL));
+                        let response = ui.interact(place, ui.scope_id().with(("pick", at)), Sense::click());
+                        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, self.chosen.contains(*name), *name));
+                        if self.chosen.contains(*name) {
+                            ui.painter().rect_filled(place.shrink(1.0), size::RADIUS, look.chosen);
+                        } else if response.hovered() {
+                            ui.painter().rect_filled(place.shrink(1.0), size::RADIUS, look.hover);
+                        }
+                        pen.glyph(ui, place, name, 26.0, look.ink);
+                        if response.clicked() && fresh(ui) {
+                            let shift = ui.input(|input| input.modifiers.shift);
+                            if let Some(last) = self.last.filter(|_| shift) {
+                                let range = names.iter().skip(last.min(at)).take(last.abs_diff(at) + 1);
+                                self.chosen.extend(range.map(|name| (*name).to_owned()));
+                            } else if !self.chosen.remove(*name) {
+                                self.chosen.insert((*name).to_owned());
+                            }
+                            self.last = Some(at);
+                        }
+                        response.on_hover_text(*name);
+                    }
+                }
+            });
+        });
+    }
+}
+
+fn heading(ui: &mut Ui, name: &str) {
+    let color = Look::of(ui).text;
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
+    words_in(ui, rect.shrink2(vec2(gap::XS, 0.0)), name, FontId::proportional(size::SMALL), color, Align2::LEFT_CENTER);
+}
+
+fn key_of(group: &Group) -> String {
+    format!("{}/{}", group.section, group.member.group)
+}
+
+/// The letter that stands for a group in its row.
+fn sample_of<'a>(group: &str, pen: Pen<'a>) -> Option<&'a str> {
+    let wanted = match group {
+        "Uppercase" => 'H',
+        "Lowercase" => 'n',
+        "Figures" => '1',
+        "Punctuation" => '!',
+        _ => return None,
+    };
+    pen.doc.font.glyphs.iter().find(|g| g.unicodes.first() == Some(&u32::from(wanted))).map(|g| &*g.name)
+}
