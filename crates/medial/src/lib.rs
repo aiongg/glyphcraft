@@ -391,6 +391,7 @@ fn fused(d: &Drawing, within: f64) -> BTreeSet<(usize, usize)> {
 // ── Ribs ────────────────────────────────────────────────────────────────────────────────────────
 
 /// Two points that face each other: across ink (a rib) or across white.
+#[derive(Clone)]
 struct Pair {
     piece: usize,
     from: Sum,
@@ -481,6 +482,8 @@ fn facing(d: &Drawing, flat: &[&Piece], s: Vec2, reach: &Reach, whites: bool) ->
         n.dot(Vec2::new(-e.y, e.x)) * d.side / e.hypot().max(1e-9)
     };
     let mut out = Facing { ribs: Vec::new(), whites: Vec::new(), between: Vec::new() };
+    // The edges on the two sides of each white of `out.between`.
+    let mut sides = Vec::new();
     for (k, piece) in flat.iter().enumerate() {
         let spots: &[f64] =
             if piece.c.len() == 2 { &[0.03, 0.2, 0.4, 0.6, 0.8, 0.97] } else { &[0.02, 0.14, 0.26, 0.38, 0.5, 0.62, 0.74, 0.86, 0.98] };
@@ -541,6 +544,7 @@ fn facing(d: &Drawing, flat: &[&Piece], s: Vec2, reach: &Reach, whites: bool) ->
                     && let Some(mut before) = white(&from, -n)
                     && let Some(after) = white(&to, n)
                 {
+                    sides.push((edges(k, before.other), edges(f.piece, after.other)));
                     // The pieces of the stroke itself.
                     (before.piece, before.other) = (k, f.piece);
                     out.between.push((before, after));
@@ -549,7 +553,34 @@ fn facing(d: &Drawing, flat: &[&Piece], s: Vec2, reach: &Reach, whites: bool) ->
             }
         }
     }
+    // Where the white on one side of a stroke is held, the one on its other side is too, however wide, and so on along
+    // the row: held alone, a narrow counter would take the room of a wide one.
+    let near: BTreeSet<(usize, usize)> = out.whites.iter().map(|w| edges(w.piece, w.other)).collect();
+    let mut held = near.clone();
+    loop {
+        let count = held.len();
+        for &(before, after) in &sides {
+            if held.contains(&before) || held.contains(&after) {
+                held.extend([before, after]);
+            }
+        }
+        if held.len() == count {
+            break;
+        }
+    }
+    for ((before, after), (at_before, at_after)) in out.between.iter().zip(&sides) {
+        for (white, at) in [(before, at_before), (after, at_after)] {
+            if held.contains(at) && !near.contains(at) {
+                out.whites.push(white.clone());
+            }
+        }
+    }
     out
+}
+
+/// Two pieces, whichever comes first.
+fn edges(a: usize, b: usize) -> (usize, usize) {
+    (a.min(b), a.max(b))
 }
 
 fn median(mut v: Vec<f64>, at_share: f64) -> Option<f64> {
