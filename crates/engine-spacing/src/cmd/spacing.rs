@@ -3,7 +3,7 @@
 pub use glyphcraft_engine_base::cmd::spacing::*;
 
 use glyphcraft_model::Glyph;
-use glyphcraft_model::guide_follow::{BothGuides, follow_width};
+use glyphcraft_model::guide_follow::follow_width;
 use glyphcraft_spacing::{self as spacing, Field};
 use serde_json::{Map, Value, json};
 
@@ -187,7 +187,6 @@ fn nudge(s: &mut Session, v: &Value, id: &'static str, label: &str, edge: Nudge,
     let mut skipped = take_locked(font, &mut names);
     let data = s.glyph_data()?;
     s.edit(label, |font| {
-        let both = BothGuides::of(font);
         for name in &names {
             if vertical {
                 let (g, l) = find_layer(&p, font, name, &layer)?;
@@ -195,10 +194,10 @@ fn nudge(s: &mut Session, v: &Value, id: &'static str, label: &str, edge: Nudge,
                 let mut g = font.glyph_mut(name)?;
                 let l = g.layers.iter_mut().find(|l| l.id == layer).ok_or_else(|| p.bad(format!("glyph `{name}` has no layer `{layer}`")))?;
                 let moved = match edge {
-                    Nudge::Left => apply(l, Field::Top, d, height, both),
-                    Nudge::Right => apply(l, Field::Bottom, d, height, both),
+                    Nudge::Left => apply(l, Field::Top, d, height),
+                    Nudge::Right => apply(l, Field::Bottom, d, height),
                     // Moving the box up moves the outline down inside it.
-                    Nudge::Shift => apply(l, Field::VertOrigin, -d, height, both),
+                    Nudge::Shift => apply(l, Field::VertOrigin, -d, height),
                 };
                 moved.map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
                 widths.insert(name.clone(), json!(l.width));
@@ -215,17 +214,17 @@ fn nudge(s: &mut Session, v: &Value, id: &'static str, label: &str, edge: Nudge,
             let mut g = font.glyph_mut(name)?;
             let l = g.layers.iter_mut().find(|l| l.id == layer).ok_or_else(|| p.bad(format!("glyph `{name}` has no layer `{layer}`")))?;
             let moved = match edge {
-                Nudge::Left => shift_with_right_edge(l, d, both).and_then(|()| set_layer_width(l, l.width + d)),
+                Nudge::Left => shift_with_right_edge(l, d).and_then(|()| set_layer_width(l, l.width + d)),
                 Nudge::Right => {
                     let before = l.width;
-                    set_layer_width(l, l.width + d).map(|()| follow_width(l, before, both))
+                    set_layer_width(l, l.width + d).map(|()| follow_width(l, before))
                 }
-                Nudge::Shift => shift_layer(l, d, both),
+                Nudge::Shift => shift_layer(l, d),
             };
             moved.map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
             widths.insert(name.clone(), json!(l.width));
             if !matches!(edge, Nudge::Right) {
-                move_color_layers(&mut g, &layer, d, matches!(edge, Nudge::Left), both).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
+                move_color_layers(&mut g, &layer, d, matches!(edge, Nudge::Left)).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
             }
             moved_glyphs.push(name.clone());
             drop(g);

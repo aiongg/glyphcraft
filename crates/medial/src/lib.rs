@@ -8,6 +8,9 @@
 //! [`blend`], with a second drawing of the same letter: the two are blended and scaled so that upright and level strokes
 //! both come out right.
 //!
+//! The letters of an italic are taken upright first and slanted again afterwards ([`Scaling::slant`]), so that their strokes
+//! are measured along the slant and keep its angle.
+//!
 //! Where the result crosses itself and the drawing did not, both try again with thinner strokes, down to plain scaling.
 
 use std::collections::{BTreeSet, VecDeque};
@@ -76,9 +79,11 @@ const FLAT: usize = 8;
 /// Most pairs of lines one crossing test compares.
 const CROSSING_WORK: usize = 20_000_000;
 /// The least and the most a drawing is scaled by.
-const SCALES: (f64, f64) = (0.05, 20.0);
+pub const SCALES: (f64, f64) = (0.05, 20.0);
 /// The part of the asked thickness that each further try gives up.
 const STEP: f64 = 0.05;
+/// The most a letter leans to the side for one unit up.
+const STEEPEST: f64 = 2.0;
 /// How near two paths lie to count as touching, in font units.
 const TOUCH: f64 = 0.5;
 /// The widest gap between two paths, in parts of the em, that may close when strokes are kept: as drawn, and as plain
@@ -104,6 +109,8 @@ const SHORT: f64 = 10.0;
 const HEIGHT: f64 = 1.0;
 /// The part of the white of plain scaling that stays at least.
 const ROOM: f64 = 0.55;
+/// Most pieces from the edge of a serif to the stroke: a tip, a flank and a bracket, with rounded corners.
+const FOOT_PIECES: usize = 5;
 /// Most passes of the solver.
 const PASSES: usize = 9;
 
@@ -125,6 +132,8 @@ pub struct Scaling {
     /// The heights serifs stand on or hang from: the baseline, x-height and cap height.
     pub heights: Vec<f64>,
     pub shares: Shares,
+    /// How far the letter leans to the side for one unit up ([`leaning`]); it leans as much afterwards.
+    pub slant: f64,
 }
 
 /// A drawing scaled, as if about (0, 0).
@@ -600,8 +609,46 @@ fn measure(d: &Drawing, flat: &[&Piece], em: f64) -> (f64, Reach) {
 
 // ── Serifs ──────────────────────────────────────────────────────────────────────────────────────
 
-/// The nodes of each foot: a level edge on one of `heights` with, at one end or both, a low tip and a way back to the
-/// stroke, straight or curved.
+/// One side of a foot, from the end of its level edge at the height `level` to the stroke: the nodes, and how far it reaches
+/// and how thick it is. It begins with a low tip, or as a wedge without one, and goes `inward` by a few pieces, straight
+/// or curved, until one goes up more than sideways. `at` is the first piece, and the step to the next.
+fn foot(d: &Drawing, list: &[Piece], at: (usize, usize), (level, inward): (f64, f64), em: f64) -> Option<(BTreeSet<usize>, (f64, f64))> {
+    let (first, way) = at;
+    let ends = |p: &Piece| (p.end(&d.points, way != 1), p.end(&d.points, way == 1));
+    let mut nodes = BTreeSet::new();
+    let mut start = None;
+    let (mut reach, mut rise, mut tip) = (0.0, 0.0, 0.0);
+    // Up from the edge at the baseline, down from one at the top.
+    let mut up = 0.0;
+    for step in 0..=FOOT_PIECES {
+        let piece = list.get((first + step * way) % list.len())?;
+        let (from, to) = ends(piece);
+        let start = *start.get_or_insert(from);
+        let (side, height) = ((to.x - from.x) * inward, to.y - from.y);
+        if up == 0.0 {
+            up = height.signum();
+        }
+        let steep = height.abs() > side.abs();
+        if steep && reach > em * 0.012 {
+            let thick = if tip > em * 0.008 { tip } else { rise };
+            let fits = thick > em * 0.008 && reach < em * 0.2 && rise >= tip * 0.9 && height * up > 0.0;
+            return fits.then_some((nodes, (reach, thick)));
+        }
+        if step == 0 && steep {
+            tip = height.abs();
+        }
+        nodes.extend(piece.nodes());
+        reach = (to.x - start.x) * inward;
+        rise = (to.y - level) * up;
+        // Outward by no more than the rounding of a tip.
+        if tip >= em * 0.07 || rise >= em * 0.16 || side < -0.02 * em || height * up < -0.02 * em {
+            return None;
+        }
+    }
+    None
+}
+
+/// The nodes of each foot: a level edge on one of `heights` with, at one end or both, a way back to the stroke ([`foot`]).
 fn serifs(d: &Drawing, heights: &[f64], em: f64, sizes: &mut Vec<(f64, f64)>) -> Vec<BTreeSet<usize>> {
     let mut out = Vec::new();
     for list in &d.contours {
@@ -619,24 +666,10 @@ fn serifs(d: &Drawing, heights: &[f64], em: f64, sizes: &mut Vec<(f64, f64)>) ->
             }
             let mut set: BTreeSet<usize> = BTreeSet::new();
             // Backwards from the edge's start, and forwards from its end.
-            for (tip, way, inward) in [(i + n - 1, n - 1, b.x - a.x), (i + 1, 1, a.x - b.x)] {
-                let (Some(end), Some(flank), Some(stem)) = (piece(tip), piece(tip + way), piece(tip + way + way)) else { continue };
-                let far = |p: &Piece| (p.end(&d.points, way == 1), p.end(&d.points, way != 1));
-                let ((corner, _), (joint, from), (top, _)) = (far(end), far(flank), far(stem));
-                let height = (corner.y - a.y).abs();
-                let reach = (joint.x - from.x) * inward.signum();
-                let rise = (joint.y - a.y).abs();
-                let steep = (top.y - joint.y).abs() > (top.x - joint.x).abs() && (top.y - a.y).abs() > rise;
-                if height > em * 0.008
-                    && height < em * 0.07
-                    && reach > em * 0.012
-                    && reach < em * 0.2
-                    && rise >= height * 0.9
-                    && rise < em * 0.16
-                    && steep
-                {
-                    set.extend(end.nodes().chain(flank.nodes()));
-                    sizes.push((reach, height));
+            for (first, way, inward) in [(i + n - 1, n - 1, b.x - a.x), (i + 1, 1, a.x - b.x)] {
+                if let Some((nodes, size)) = foot(d, list, (first, way), (a.y, inward.signum()), em) {
+                    set.extend(nodes);
+                    sizes.push(size);
                 }
             }
             if !set.is_empty() {
@@ -979,6 +1012,9 @@ fn check_scaling(s: &Scaling) -> Result<(), Error> {
     if !(ok(s.x) && ok(s.y) && s.em.is_finite() && s.em > 0.0) {
         return Err(Error::Invalid(format!("strokes are kept at scales from {} to {} times", SCALES.0, SCALES.1)));
     }
+    if !(s.slant.is_finite() && s.slant.abs() <= STEEPEST) {
+        return Err(Error::Invalid("the slant is too large".into()));
+    }
     if ![h.upright, h.level, h.serif_length, h.serif_thickness].into_iter().all(ok) {
         return Err(Error::Invalid(format!("a share is from {} to {}", SCALES.0, SCALES.1)));
     }
@@ -1074,9 +1110,50 @@ fn untangled(
     Ok(kept(&plain, 0.0))
 }
 
+/// `contours` with every point moved sideways by `slant` of its height.
+fn slanted(contours: &[Contour], slant: f64) -> Vec<Contour> {
+    let mut out = contours.to_vec();
+    out.iter_mut().flat_map(|c| &mut c.nodes).for_each(|n| n.point.x += slant * n.point.y);
+    out
+}
+
+/// How much of the slant of its font the drawing has: all of it, or none where its straight strokes are upright.
+pub fn leaning(contours: &[Contour], slant: f64) -> f64 {
+    if slant == 0.0 || !slant.is_finite() || slant.abs() > STEEPEST {
+        return 0.0;
+    }
+    let (mut upright, mut leaning) = (0.0, 0.0);
+    for c in contours {
+        let before = c.nodes.iter().cycle().skip(c.nodes.len().saturating_sub(1));
+        for (from, to) in before.zip(&c.nodes) {
+            let way = to.point - from.point;
+            if to.kind != NodeKind::Line || !from.on_curve() || way.y == 0.0 {
+                continue;
+            }
+            let side = way.x / way.y;
+            if side.abs() < 0.01 {
+                upright += way.y.abs();
+            } else if (side - slant).abs() < 0.25 * slant.abs() {
+                leaning += way.y.abs();
+            }
+        }
+    }
+    if upright > leaning { 0.0 } else { slant }
+}
+
+/// What `make` gives for the upright form of the drawings, slanted again.
+fn upright(scaling: &Scaling, make: impl FnOnce(&Scaling) -> Result<Kept, Error>) -> Result<Kept, Error> {
+    let mut kept = make(&Scaling { slant: 0.0, ..scaling.clone() })?;
+    kept.points.iter_mut().flatten().for_each(|p| p.x += scaling.slant * p.y);
+    Ok(kept)
+}
+
 /// `contours` scaled about (0, 0) with their strokes kept, along the medial axis.
 pub fn keep(contours: &[Contour], scaling: &Scaling) -> Result<Kept, Error> {
     check_scaling(scaling)?;
+    if scaling.slant != 0.0 {
+        return upright(scaling, |plain| keep(&slanted(contours, -scaling.slant), plain));
+    }
     let mut d = drawing(contours)?;
     let s = Vec2::new(scaling.x, scaling.y);
     let plain_points: Vec<Point> = d.points.iter().map(|p| Point::new(p.x * s.x, p.y * s.y)).collect();
@@ -1177,6 +1254,12 @@ fn fit(size: (f64, f64), stroke: (f64, f64), scale: f64, share: f64) -> Option<(
 /// they were. The serif shares do not apply: serifs go as the two drawings have them.
 pub fn blend(contours: &[Contour], second: &Second, scaling: &Scaling) -> Result<Kept, Error> {
     check_scaling(scaling)?;
+    if scaling.slant != 0.0 {
+        let back = |c: &[Contour]| slanted(c, -scaling.slant);
+        let (other, height) = (back(second.drawing), second.height.map(|(a, b)| (back(a), back(b))));
+        let height = height.as_ref().map(|(a, b)| (a.as_slice(), b.as_slice()));
+        return upright(scaling, |plain| blend(&back(contours), &Second { drawing: &other, height }, plain));
+    }
     let no = |why: &str| Error::Invalid(why.into());
     if !same_nodes(contours, second.drawing) {
         return Err(no("the drawings of the two masters do not match"));
@@ -1227,7 +1310,7 @@ mod tests {
 
     fn scaling(x: f64, y: f64) -> Scaling {
         let shares = Shares { upright: 1.0, level: 1.0, serif_length: 1.0, serif_thickness: 1.0 };
-        Scaling { x, y, em: 1000.0, heights: vec![0.0, 700.0], shares }
+        Scaling { x, y, em: 1000.0, heights: vec![0.0, 700.0], shares, slant: 0.0 }
     }
 
     fn drawn(svg: &str) -> Vec<Contour> {
@@ -1391,6 +1474,41 @@ mod tests {
         assert_eq!(kept.share, 1.0);
         let stem = &kept.points[0];
         assert!((stem[1].x - stem[0].x - 80.0).abs() <= 2.0, "{stem:?}");
+    }
+
+    #[test]
+    fn an_italic_stem_keeps_its_thickness_and_its_angle() {
+        // An H of 80-unit stems that leans 12 degrees.
+        let slant = 12f64.to_radians().tan();
+        let h = drawn("M0 0 L80 0 L80 320 L420 320 L420 0 L500 0 L500 700 L420 700 L420 390 L80 390 L80 700 L0 700 Z");
+        let italic = slanted(&h, slant);
+        assert_eq!((leaning(&italic, slant), leaning(&h, slant)), (slant, 0.0));
+        let kept = keep(&italic, &Scaling { slant, ..scaling(0.7, 0.8) }).unwrap();
+        assert_eq!((kept.share, kept.points[0].len()), (1.0, h[0].nodes.len()));
+        let points = &kept.points[0];
+        // The left edge of the left stem 0→11, and its foot's other end 1.
+        let thick = between(points, (0, 11), 1);
+        assert!((thick - 80.0 * 12f64.to_radians().cos()).abs() <= 2.0, "{thick}");
+        let edge = at(points, 11) - at(points, 0);
+        assert!((edge.x / edge.y - slant).abs() < 0.01 && (edge.y - 560.0).abs() < 1.0, "{edge:?}");
+    }
+
+    #[test]
+    fn a_foot_is_a_slab_a_bracket_or_a_wedge() {
+        let sizes = |svg: &str| {
+            let mut sizes = Vec::new();
+            serifs(&drawing(&drawn(svg)).unwrap(), &[0.0, 700.0], 1000.0, &mut sizes);
+            sizes.iter().map(|(a, b)| (a.round(), b.round())).collect::<Vec<_>>()
+        };
+        // An I without a head: its stem from 100 to 180.
+        let slab = "M40 0 L240 0 L240 30 L180 30 L180 600 L100 600 L100 30 L40 30 Z";
+        assert_eq!(sizes(slab), [(60.0, 30.0), (60.0, 30.0)]);
+        let bracket = "M40 0 L240 0 L240 20 L220 22 C200 24 180 30 180 60 L180 600 L100 600 L100 60 C100 30 80 24 60 22 L40 20 Z";
+        assert_eq!(sizes(bracket).len(), 2);
+        let wedge = "M40 0 L240 0 L180 40 L180 600 L100 600 L100 40 Z";
+        assert_eq!(sizes(wedge), [(60.0, 40.0), (60.0, 40.0)]);
+        // Rounded corners of a stem are no feet.
+        assert!(sizes("M120 0 L160 0 C171 0 180 9 180 20 L180 600 L100 600 L100 20 C100 9 109 0 120 0 Z").is_empty());
     }
 
     #[test]

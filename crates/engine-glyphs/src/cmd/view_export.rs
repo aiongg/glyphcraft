@@ -28,7 +28,7 @@ use base64::Engine as _;
 use glyphcraft_fontinfo::target;
 use glyphcraft_geom::{BezPath, Rect, Shape as _};
 use glyphcraft_model::guide_follow::{Holder, placed};
-use glyphcraft_model::{Font, Guide, Layer, Master, NodeKind, Shape, metric};
+use glyphcraft_model::{Font, Layer, Master, metric};
 use glyphcraft_proof::{Mark, VectorArt, VectorFormat, VectorGlyph, VectorInk, VectorPage};
 use glyphcraft_textlayout::{Direction, KerningMode, LENGTH_RANGE, Options, Shaping, Text};
 use serde_json::{Value, json};
@@ -349,7 +349,7 @@ fn export_window(s: &mut Session, v: &Value) -> Result<Value> {
         for d in drawn.iter().filter(|d| edited.as_ref().is_none_or(|e| e.contains(&d.item))) {
             let local = d.layer.info.guides.iter().map(|g| (Holder::Layer, g));
             for (holder, g) in local.chain(master.guides.iter().map(|g| (Holder::Master, g))) {
-                if let Some((from, to)) = guide_line(&placed(g, holder, d.layer.width), |x, y| to_page(d.x + x, d.y + y), [page_w, page_h])
+                if let Some((from, to)) = guide_line(&placed(g, holder, d.layer.width), |x, y| to_page(d.x + x, d.y + y), [0.0, 0.0, page_w, page_h])
                     && seen.insert(key_of(from, to))
                 {
                     marks.push(Mark::Line { from, to, ink: VectorInk::Guide })?;
@@ -357,7 +357,7 @@ fn export_window(s: &mut Session, v: &Value) -> Result<Value> {
             }
         }
         for d in drawn.iter().filter(|d| edited.as_ref().is_none_or(|e| e.contains(&d.item))) {
-            nodes(d.layer, |x, y| to_page(d.x + x, d.y + y), &mut marks)?;
+            nodes(d.layer, |x, y| to_page(d.x + x, d.y + y), &mut |mark| marks.push(mark))?;
         }
     }
 
@@ -575,131 +575,5 @@ impl Marks {
         }
         self.0.push(mark);
         Ok(())
-    }
-}
-
-/// The nodes and handles of the layer's paths, where the outline has them; `at` turns font units around the glyph's origin
-/// into page points. A handle joins a control point to the on-curve point next to it, and two
-/// control points of a quadratic run to each other.
-fn nodes(layer: &Layer, at: impl Fn(f64, f64) -> [f64; 2], marks: &mut Marks) -> Result<()> {
-    for shape in &layer.shapes {
-        let Shape::Path(path) = shape else { continue };
-        let path = path.resolved();
-        let ns = &path.nodes;
-        let count = ns.len();
-        let off = |i: usize| ns.get(i).is_some_and(|n| n.kind == NodeKind::OffCurve);
-        // The first on-curve kind at or after each node, going round the path once.
-        let mut run_ends: Vec<Option<NodeKind>> = vec![None; count];
-        let mut end = None;
-        for k in (0..count).rev().chain((0..count).rev()) {
-            if let Some(n) = ns.get(k).filter(|n| n.kind != NodeKind::OffCurve) {
-                end = Some(n.kind);
-            }
-            if let Some(slot) = run_ends.get_mut(k) {
-                *slot = end;
-            }
-        }
-        for (i, n) in ns.iter().enumerate() {
-            let next = if i + 1 < count {
-                Some(i + 1)
-            } else if path.closed && count > 1 {
-                Some(0)
-            } else {
-                None
-            };
-            let Some(j) = next else { continue };
-            let Some(m) = ns.get(j) else { continue };
-            let handle = match (off(i), off(j)) {
-                (true, false) | (false, true) => true,
-                // Two control points in a row: a handle only in a quadratic run (whose segment
-                // ends in a qcurve node, or which has no on-curve node at all).
-                (true, true) => run_ends.get(j).copied().flatten().is_none_or(|kind| kind == NodeKind::QCurve),
-                (false, false) => false,
-            };
-            if handle {
-                marks.push(Mark::Line { from: at(n.x, n.y), to: at(m.x, m.y), ink: VectorInk::Handle })?;
-            }
-        }
-        for n in ns {
-            marks.push(Mark::Node { at: at(n.x, n.y), on_curve: n.kind != NodeKind::OffCurve })?;
-        }
-    }
-    Ok(())
-}
-
-/// The part of guide `g`, placed in its layer, inside a page of `size` points; `at` turns font units around the
-/// glyph's origin into page points.
-fn guide_line(g: &Guide, at: impl Fn(f64, f64) -> [f64; 2], size: [f64; 2]) -> Option<([f64; 2], [f64; 2])> {
-    if ![g.x, g.y, g.angle].iter().all(|v| v.is_finite()) {
-        return None;
-    }
-    let [px, py] = at(g.x, g.y);
-    let rad = g.angle.to_radians();
-    // Page y grows downwards, so the counter-clockwise angle turns the other way.
-    let (dx, dy) = (rad.cos(), -rad.sin());
-    let [w, h] = size;
-    let (mut t0, mut t1) = (f64::NEG_INFINITY, f64::INFINITY);
-    for (start, d, max) in [(px, dx, w), (py, dy, h)] {
-        if d.abs() < 1e-12 {
-            if !(0.0..=max).contains(&start) {
-                return None;
-            }
-            continue;
-        }
-        let (a, b) = (-start / d, (max - start) / d);
-        t0 = t0.max(a.min(b));
-        t1 = t1.min(a.max(b));
-    }
-    if !(t0.is_finite() && t1.is_finite()) || t0 >= t1 {
-        return None;
-    }
-    Some(([px + t0 * dx, py + t0 * dy], [px + t1 * dx, py + t1 * dy]))
-}
-
-/// A line rounded to a thousandth of a point, so a guide shown at the same place by several
-/// glyphs is drawn once.
-fn key_of(from: [f64; 2], to: [f64; 2]) -> [i64; 4] {
-    let r = |v: f64| (v * 1000.0).round() as i64;
-    let [a, b] = from;
-    let [c, d] = to;
-    [r(a), r(b), r(c), r(d)]
-}
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
-
-    use super::*;
-
-    fn guide(x: f64, y: f64, angle: f64) -> Guide {
-        Guide { x, y, angle, ..Default::default() }
-    }
-
-    #[test]
-    fn handles_of_a_long_contour_without_on_curve_points_take_linear_time() {
-        use glyphcraft_model::{Node, Path};
-        let nodes_in = (0..100_000i32).map(|i| Node::new(f64::from(i), 0.0, NodeKind::OffCurve)).collect();
-        let mut layer = Layer::new("m01", 600.0);
-        layer.shapes.push(Shape::Path(Path::new(true, nodes_in)));
-        let mut marks = Marks::default();
-        let start = std::time::Instant::now();
-        nodes(&layer, |x, y| [x, y], &mut marks).unwrap();
-        // A search round the contour for every point takes far longer.
-        assert!(start.elapsed() < std::time::Duration::from_secs(10));
-        assert_eq!(marks.0.len(), 200_000, "a handle and a node for every point");
-    }
-
-    #[test]
-    fn guides_cross_the_whole_page() {
-        let id = |x: f64, y: f64| [x, 100.0 - y];
-        // A horizontal guide at y = 40 runs from edge to edge.
-        assert_eq!(guide_line(&guide(30.0, 40.0, 0.0), id, [200.0, 100.0]), Some(([0.0, 60.0], [200.0, 60.0])));
-        // A vertical one, outside the page, is dropped.
-        assert_eq!(guide_line(&guide(300.0, 0.0, 90.0), id, [200.0, 100.0]), None);
-        // A diagonal through the page's centre meets two edges.
-        let (from, to) = guide_line(&guide(100.0, 50.0, 45.0), id, [200.0, 100.0]).unwrap();
-        assert!((from[0] - 50.0).abs() < 1e-9 && (from[1] - 100.0).abs() < 1e-9, "{from:?}");
-        assert!((to[0] - 150.0).abs() < 1e-9 && to[1].abs() < 1e-9, "{to:?}");
-        assert_eq!(guide_line(&guide(f64::NAN, 0.0, 0.0), id, [200.0, 100.0]), None);
     }
 }
