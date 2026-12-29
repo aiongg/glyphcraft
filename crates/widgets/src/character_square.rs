@@ -158,15 +158,15 @@ mod tests {
     fn the_parameters_of_another_apps_file_are_read() {
         let mut font = Font::new("Test");
         let text = |text: &str| Value::String(text.into());
-        font.info.params.set(SQUARES, text("80, 92"));
+        std::sync::Arc::make_mut(&mut font.info).params.set(SQUARES, text("80, 92"));
         let read = |font: &Font| {
             let master = font.masters.iter().next().map(|master| Square::read(font, master, Some("han")));
             master.map(|square| (square.face(), square.face_is_a_side(), square.columns, square.rows))
         };
         assert_eq!(read(&font), Some((80.0, true, GRID, GRID)));
-        font.info.params.set(INSET, text("han:6"));
-        font.info.params.set(BOTH, text("han: 3"));
-        font.info.params.set(ROWS, text("0"));
+        std::sync::Arc::make_mut(&mut font.info).params.set(INSET, text("han:6"));
+        std::sync::Arc::make_mut(&mut font.info).params.set(BOTH, text("han: 3"));
+        std::sync::Arc::make_mut(&mut font.info).params.set(ROWS, text("0"));
         assert_eq!(read(&font), Some((88.0, false, 3, 0)));
     }
 }

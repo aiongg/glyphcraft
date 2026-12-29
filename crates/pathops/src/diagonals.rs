@@ -197,7 +197,7 @@ mod tests {
 
     #[test]
     fn a_narrowed_v_keeps_the_thickness_of_its_arms() {
-        // Flat ends on top and at the bottom; the arms are about 93 units thick.
+        // Flat ends on top and at the bottom; the arms widen downwards, so they are measured half way up.
         let upright = contours_from_bez(&BezPath::from_svg("M0,700 L200,0 L400,0 L600,700 L500,700 L300,100 L100,700 Z").unwrap());
         let mut narrow = upright.clone();
         for n in narrow.iter_mut().flat_map(|c| &mut c.nodes) {
@@ -205,7 +205,7 @@ mod tests {
         }
         let thick = |c: &[Contour]| {
             let p = |k: usize| c[0].nodes[k].point;
-            (off(p(6), p(0), p(1)), off(p(4), p(2), p(3)))
+            (off(p(0).midpoint(p(1)), p(5), p(6)), off(p(2).midpoint(p(3)), p(4), p(5)))
         };
         let was = thick(&upright);
         assert!(was.0 - thick(&narrow).0 > 20.0, "scaling alone makes the arms thinner");

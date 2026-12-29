@@ -17,6 +17,9 @@ use crate::param_names::{ITALIC_ANGLE, catalogue_name};
 use crate::plist::Value;
 use crate::{Font, Glyph, Layer, MAX_COORDINATE, Master, Params, metric};
 
+/// The scripts whose characters stand in a square, not on the lines of the heights.
+pub const CJK_SCRIPTS: [&str; 4] = ["han", "hangul", "kana", "bopomofo"];
+
 /// The kind of the line a `shoulderHeight` parameter puts in place of the x-height.
 pub const SHOULDER_HEIGHT: &str = "shoulder height";
 

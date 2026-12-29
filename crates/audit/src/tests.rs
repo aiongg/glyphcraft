@@ -275,6 +275,9 @@ fn near_misses_are_not_reported() {
     // Points on a metric line, or far from one, are fine.
     assert!(run(&o(vec![rect(0.0, 0.0, 100.0, 500.0)]), "check.outlines.alignmentMiss").findings.is_empty());
     assert!(run(&o(vec![rect(0.0, 10.0, 100.0, 400.0)]), "check.outlines.alignmentMiss").findings.is_empty());
+    // A Chinese character does not stand on these lines.
+    let east = glyph("uni6771", Some(0x6771), vec![rect(0.0, 1.0, 100.0, 300.0)]);
+    assert!(run(&east, "check.outlines.alignmentMiss").findings.is_empty());
 }
 
 /// A super-smooth node is checked where the outline passes it; only the grid is a matter of the drawn place.
