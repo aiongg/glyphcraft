@@ -44,7 +44,7 @@ const SPAN_TAG: Name<'static> = Name(b"Span");
 /// The document information's producer.
 const PRODUCER: &str = "GlyphCraft";
 /// Contour width of an outlined glyph, in points.
-const OUTLINE_WIDTH: f64 = 0.6;
+pub(crate) const OUTLINE_WIDTH: f64 = 0.6;
 /// Handle length of a quarter circle drawn with one cubic curve, as a fraction of the radius.
 const KAPPA: f64 = 0.552_284_75;
 /// Pixels per inch of a color glyph that is a picture, at the largest size it has in the document.

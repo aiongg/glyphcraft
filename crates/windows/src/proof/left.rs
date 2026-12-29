@@ -189,7 +189,7 @@ impl Proof {
     fn switches(&mut self, ui: &mut Ui, cx: &Cx<'_>, sheet: usize) {
         // On a sheet of letters color does nothing for a font without it.
         let color = sheet != BESIDE && (sheet == ALL || sheet == SELECTED || self.colored(cx));
-        if !color && sheet != ALL && sheet != SELECTED {
+        if !color && ![ALL, SELECTED, LINE].contains(&sheet) {
             return;
         }
         let on = self.color(cx);
@@ -204,6 +204,16 @@ impl Proof {
                     ("heights", "Metrics", &mut parts.metrics),
                     ("tool-type", "Names", &mut parts.names),
                 ] {
+                    if icon_toggle(ui, icon, tip, *on) {
+                        *on = !*on;
+                    }
+                }
+            }
+            if sheet == LINE {
+                let parts = &mut self.line_parts;
+                for (icon, tip, on) in
+                    [("fill", "Filled", &mut parts.filled), ("handle", "Nodes", &mut parts.nodes), ("guide", "Guides", &mut parts.guides)]
+                {
                     if icon_toggle(ui, icon, tip, *on) {
                         *on = !*on;
                     }

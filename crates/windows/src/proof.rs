@@ -89,6 +89,21 @@ struct Set {
     page: [f64; 2],
     size: f64,
     color: bool,
+    parts: LineParts,
+}
+
+/// What the letters of the current line show.
+#[derive(Clone, Copy, PartialEq)]
+struct LineParts {
+    filled: bool,
+    nodes: bool,
+    guides: bool,
+}
+
+impl Default for LineParts {
+    fn default() -> LineParts {
+        LineParts { filled: true, nodes: false, guides: false }
+    }
 }
 
 /// The master or instance the sheet shows.
@@ -161,6 +176,7 @@ pub struct Proof {
     codes: bool,
     widths: bool,
     parts: Parts,
+    line_parts: LineParts,
     style: Option<usize>,
     /// The words of Sizes, Text and Side by Side; `None` until the sheet is first shown.
     texts: [Option<String>; 3],
@@ -426,6 +442,7 @@ impl Proof {
             page,
             size: LINE_SIZES.get(self.line_size.unwrap_or(LINE_SIZE)).copied().unwrap_or(72.0),
             color,
+            parts: self.line_parts,
         })
     }
 
@@ -646,7 +663,13 @@ fn set_line(session: &mut Session, set: &Set, one_sheet: bool) -> Result<Value, 
             json!({ "lines": lines })
         })
         .collect();
-    Ok(json!({ "styles": styles.iter().map(|master| json!({ "master": master })).collect::<Vec<_>>(), "sheets": sheets }))
+    Ok(json!({
+        "styles": styles.iter().map(|master| json!({ "master": master })).collect::<Vec<_>>(),
+        "sheets": sheets,
+        "filled": set.parts.filled,
+        "nodes": set.parts.nodes,
+        "guides": set.parts.guides,
+    }))
 }
 
 fn choose(cx: &Cx<'_>, other: Rc<RefCell<Option<PathBuf>>>) {

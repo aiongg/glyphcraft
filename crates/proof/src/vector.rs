@@ -168,18 +168,7 @@ fn document(page: &VectorPage) -> Result<Document, ProofError> {
                 }
                 Item::Art { art, x: finite(x), y: finite(y), scale: page.scale }
             }
-            Mark::Line { from, to, ink } => {
-                let ink = match ink {
-                    VectorInk::Guide => Ink::Rgb(GUIDE),
-                    VectorInk::Handle => Ink::Handle,
-                    VectorInk::Metric => Ink::Guide,
-                };
-                Item::Line { from: point(from), to: point(to), ink }
-            }
-            Mark::Node { at, on_curve } => {
-                let [x, y] = point(at);
-                Item::Point { x, y, on_curve, ink: if on_curve { Ink::Point } else { Ink::Handle } }
-            }
+            Mark::Line { .. } | Mark::Node { .. } => small(mark).ok_or_else(|| bad("a mark cannot be drawn"))?,
         });
     }
     Ok(Document {
@@ -190,6 +179,25 @@ fn document(page: &VectorPage) -> Result<Document, ProofError> {
         art: page.art.clone(),
         label_font: None,
     })
+}
+
+/// A line or a node as the writers draw it; `None` for a glyph and a drawing.
+pub(crate) fn small(mark: &Mark) -> Option<Item> {
+    match *mark {
+        Mark::Line { from, to, ink } => {
+            let ink = match ink {
+                VectorInk::Guide => Ink::Rgb(GUIDE),
+                VectorInk::Handle => Ink::Handle,
+                VectorInk::Metric => Ink::Guide,
+            };
+            Some(Item::Line { from: point(from), to: point(to), ink })
+        }
+        Mark::Node { at, on_curve } => {
+            let [x, y] = point(at);
+            Some(Item::Point { x, y, on_curve, ink: if on_curve { Ink::Point } else { Ink::Handle } })
+        }
+        Mark::Glyph { .. } | Mark::Art { .. } => None,
+    }
 }
 
 /// The colour of guide lines.

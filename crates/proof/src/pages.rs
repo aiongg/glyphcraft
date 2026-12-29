@@ -5,9 +5,9 @@
 //! is marked with its name (`/Glyph`), and one that stands more than once is written once.
 
 use crate::color::ColorDrawing;
-use crate::page::{Anchor, Document, GlyphStyle, Ink, Item, Page, ShownGlyph};
-use crate::pdf::{LetterColors, MAX_FILE_BYTES};
-use crate::vector::{MAX_VECTOR_GLYPHS, MAX_VECTOR_MARKS, MAX_VECTOR_SEGMENTS, Segment, VECTOR_PAGE_SIDE, outline};
+use crate::page::{Anchor, Document, GlyphStyle, Ink, Item, LINE_WIDTH, OUTLINED_FILL, POINT_RADIUS, Page, ShownGlyph};
+use crate::pdf::{LetterColors, MAX_FILE_BYTES, OUTLINE_WIDTH};
+use crate::vector::{MAX_VECTOR_GLYPHS, MAX_VECTOR_MARKS, MAX_VECTOR_SEGMENTS, Mark, Segment, VECTOR_PAGE_SIDE, outline};
 use crate::{MAX_PAGES, ProofError};
 
 /// A letter the pages place.
@@ -28,6 +28,8 @@ pub enum PageMark {
     Label { text: String, at: [f64; 2], size: f64, middle: bool },
     /// The gray lines around `[x, y, width, height]`.
     Frame([f64; 4]),
+    /// A node, a handle or a guide of a letter.
+    Drawing(Mark),
 }
 
 /// The pages.
@@ -40,6 +42,8 @@ pub struct PlacedPages {
     pub foot: Option<String>,
     /// `[width, height]` in points, each within [`VECTOR_PAGE_SIDE`].
     pub size: [f64; 2],
+    /// Black letters have a light fill and a thin contour.
+    pub outlined: bool,
     pub letters: Vec<PlacedLetter>,
     pub pages: Vec<Vec<PageMark>>,
 }
@@ -71,7 +75,7 @@ fn write_up_to(pages: &PlacedPages, drawing: &mut dyn FnMut(usize, f64) -> Optio
         return Err(bad(format!("the pages use more than {MAX_VECTOR_GLYPHS} different letters")));
     }
     if pages.pages.iter().fold(0usize, |n, page| n.saturating_add(page.len())) > MAX_VECTOR_MARKS {
-        return Err(bad(format!("the pages place more than {MAX_VECTOR_MARKS} letters, labels and frames")));
+        return Err(bad(format!("the pages place more than {MAX_VECTOR_MARKS} letters, nodes, guides, labels and frames")));
     }
     if pages.letters.iter().fold(0usize, |n, letter| n.saturating_add(letter.segments.len())) > MAX_VECTOR_SEGMENTS {
         return Err(bad(format!("the outlines have more than {MAX_VECTOR_SEGMENTS} segments")));
@@ -90,7 +94,7 @@ fn write_up_to(pages: &PlacedPages, drawing: &mut dyn FnMut(usize, f64) -> Optio
         label_font: pages.label_font.clone(),
     };
     for page in &pages.pages {
-        let items = page.iter().map(|mark| item(mark, pages.letters.len())).collect::<Result<Vec<Item>, ProofError>>()?;
+        let items = page.iter().map(|mark| item(mark, pages)).collect::<Result<Vec<Item>, ProofError>>()?;
         let mut page = Page { width, height, items };
         if let Some(text) = &pages.foot {
             crate::page::foot(&mut page, text.clone(), document.pages.len() + 1);
@@ -101,55 +105,79 @@ fn write_up_to(pages: &PlacedPages, drawing: &mut dyn FnMut(usize, f64) -> Optio
     crate::pdf::write_with(&document, None, None, None, Some(letters), most)
 }
 
+/// What an SVG file is cropped to: `[left, top, right, bottom]`.
+struct Drawn([f64; 4]);
+
+impl Drawn {
+    /// Takes in what reaches `by` around a point.
+    fn take(&mut self, [x, y]: [f64; 2], by: f64) {
+        let [left, top, right, bottom] = &mut self.0;
+        if x.is_finite() && y.is_finite() {
+            (*left, *top) = (left.min(x - by), top.min(y - by));
+            (*right, *bottom) = (right.max(x + by), bottom.max(y + by));
+        }
+    }
+}
+
+/// `segments` as the data of an SVG path; `at` places a point.
+fn path_data(segments: &[Segment], mut at: impl FnMut([f64; 2]) -> [f64; 2]) -> String {
+    let mut data = String::new();
+    let mut add = |sign: char, points: &[[f64; 2]]| {
+        data.push(sign);
+        for point in points {
+            let [x, y] = at(*point);
+            data.push_str(&format!("{} {} ", short(x), short(y)));
+        }
+    };
+    for segment in segments {
+        match segment {
+            Segment::Move(to) => add('M', &[*to]),
+            Segment::Line(to) => add('L', &[*to]),
+            Segment::Quad(by, to) => add('Q', &[*by, *to]),
+            Segment::Cubic(first, second, to) => add('C', &[*first, *second, *to]),
+            Segment::Close => add('Z', &[]),
+        }
+    }
+    data.truncate(data.trim_end().len());
+    data
+}
+
 /// Writes the marks of page `page` as one SVG file, cropped to what is drawn: the letters as paths in points, in the fills
-/// that `drawing` gives for a letter in color and black otherwise (also where the color is a picture). No foot line and no
-/// labels: the file is artwork.
+/// that `drawing` gives for a letter in color and black otherwise (also where the color is a picture), and their nodes,
+/// handles and guides. No foot line and no labels: the file is artwork.
 pub fn write_page_svg(pages: &PlacedPages, page: usize, drawing: &mut dyn FnMut(usize, f64) -> Option<ColorDrawing>) -> Result<String, ProofError> {
-    let marks = pages.pages.get(page).ok_or_else(|| ProofError::BadOptions("there is no such page".into()))?;
-    let mut bounds = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+    let bad = |what: String| ProofError::BadOptions(what);
+    let marks = pages.pages.get(page).ok_or_else(|| bad("there is no such page".into()))?;
+    let mut drawn = Drawn([f64::MAX, f64::MAX, f64::MIN, f64::MIN]);
     let mut body = String::new();
     let mut segments_left = MAX_VECTOR_SEGMENTS;
     for mark in marks {
-        let PageMark::Letter { letter, at: [x, y], scale } = mark else { continue };
-        let Some(found) = pages.letters.get(*letter) else { return Err(ProofError::BadOptions(format!("there is no letter {letter}"))) };
-        let mut path = |segments: &[Segment], fill: &str| {
+        let (letter, [x, y], scale) = match mark {
+            PageMark::Letter { letter, at, scale } => (letter, at, scale),
+            PageMark::Drawing(mark) => {
+                let item = crate::vector::small(mark).ok_or_else(|| bad("a letter is placed by its number".into()))?;
+                match &item {
+                    Item::Line { from, to, .. } => [from, to].into_iter().for_each(|end| drawn.take(*end, LINE_WIDTH / 2.0)),
+                    Item::Point { x, y, .. } => drawn.take([*x, *y], POINT_RADIUS + LINE_WIDTH / 2.0),
+                    _ => {}
+                }
+                crate::svg::small(&mut body, &item);
+                continue;
+            }
+            PageMark::Label { .. } | PageMark::Frame(_) => continue,
+        };
+        let found = pages.letters.get(*letter).ok_or_else(|| bad(format!("there is no letter {letter}")))?;
+        let mut path = |segments: &[Segment], paint: &str, by: f64| {
             segments_left = segments_left
                 .checked_sub(segments.len())
-                .ok_or_else(|| ProofError::BadOptions(format!("the outlines have more than {MAX_VECTOR_SEGMENTS} segments")))?;
-            let mut data = String::new();
-            let mut point = |data: &mut String, [px, py]: [f64; 2]| {
-                let (px, py) = (x + px * scale, y - py * scale);
-                if px.is_finite() && py.is_finite() {
-                    bounds = [bounds[0].min(px), bounds[1].min(py), bounds[2].max(px), bounds[3].max(py)];
-                }
-                data.push_str(&format!("{} {} ", short(px), short(py)));
-            };
-            for segment in segments {
-                match segment {
-                    Segment::Move(to) => {
-                        data.push('M');
-                        point(&mut data, *to);
-                    }
-                    Segment::Line(to) => {
-                        data.push('L');
-                        point(&mut data, *to);
-                    }
-                    Segment::Quad(by, to) => {
-                        data.push('Q');
-                        point(&mut data, *by);
-                        point(&mut data, *to);
-                    }
-                    Segment::Cubic(first, second, to) => {
-                        data.push('C');
-                        point(&mut data, *first);
-                        point(&mut data, *second);
-                        point(&mut data, *to);
-                    }
-                    Segment::Close => data.push('Z'),
-                }
-            }
+                .ok_or_else(|| bad(format!("the outlines have more than {MAX_VECTOR_SEGMENTS} segments")))?;
+            let data = path_data(segments, |[px, py]| {
+                let at = [x + px * scale, y - py * scale];
+                drawn.take(at, by);
+                at
+            });
             if !data.is_empty() {
-                body.push_str(&format!("<path fill=\"{fill}\" d=\"{}\"/>\n", data.trim_end()));
+                body.push_str(&format!("<path {paint} d=\"{data}\"/>\n"));
             }
             Ok::<(), ProofError>(())
         };
@@ -157,13 +185,18 @@ pub fn write_page_svg(pages: &PlacedPages, page: usize, drawing: &mut dyn FnMut(
             Some(ColorDrawing::Fills(fills)) => {
                 for one in &fills {
                     let [r, g, b] = one.color.map(|part| (part.clamp(0.0, 1.0) * 255.0).round() as u8);
-                    path(&one.segments, &format!("#{r:02x}{g:02x}{b:02x}"))?;
+                    path(&one.segments, &format!("fill=\"#{r:02x}{g:02x}{b:02x}\""), 0.0)?;
                 }
             }
-            _ => path(&found.segments, "#000000")?,
+            _ if pages.outlined => {
+                let [r, g, b] = OUTLINED_FILL;
+                let paint = format!("fill=\"#{r:02x}{g:02x}{b:02x}\" stroke=\"#000000\" stroke-width=\"{OUTLINE_WIDTH}\"");
+                path(&found.segments, &paint, OUTLINE_WIDTH / 2.0)?;
+            }
+            _ => path(&found.segments, "fill=\"#000000\"", 0.0)?,
         }
     }
-    let [left, top, right, bottom] = if bounds[0] <= bounds[2] { bounds } else { [0.0, 0.0, 1.0, 1.0] };
+    let [left, top, right, bottom] = if drawn.0[0] <= drawn.0[2] { drawn.0 } else { [0.0, 0.0, 1.0, 1.0] };
     let (width, height) = (short(right - left), short(bottom - top));
     Ok(format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}pt\" height=\"{height}pt\" viewBox=\"{} {} {width} {height}\">\n{body}</svg>\n",
@@ -178,17 +211,18 @@ fn short(value: f64) -> f64 {
     if rounded == 0.0 { 0.0 } else { rounded }
 }
 
-fn item(mark: &PageMark, letters: usize) -> Result<Item, ProofError> {
+fn item(mark: &PageMark, pages: &PlacedPages) -> Result<Item, ProofError> {
     let numbers = |list: &[f64]| {
         if list.iter().all(|v| v.is_finite()) { Ok(()) } else { Err(ProofError::BadOptions("a place on a page is not a finite number".into())) }
     };
     Ok(match mark {
         PageMark::Letter { letter, at: [x, y], scale } => {
             numbers(&[*x, *y, *scale])?;
-            if *letter >= letters || *scale <= 0.0 {
+            if *letter >= pages.letters.len() || *scale <= 0.0 {
                 return Err(ProofError::BadOptions(format!("letter {letter} cannot be placed at the scale {scale}")));
             }
-            Item::Glyph { glyph: *letter, x: *x, y: *y, scale: *scale, style: GlyphStyle::Filled, primary: true }
+            let style = if pages.outlined { GlyphStyle::Outlined } else { GlyphStyle::Filled };
+            Item::Glyph { glyph: *letter, x: *x, y: *y, scale: *scale, style, primary: true }
         }
         PageMark::Label { text, at: [x, y], size, middle } => {
             numbers(&[*x, *y, *size])?;
@@ -199,6 +233,7 @@ fn item(mark: &PageMark, letters: usize) -> Result<Item, ProofError> {
             numbers(&[*x, *y, *w, *h])?;
             Item::Rect { x: *x, y: *y, w: *w, h: *h, ink: Ink::Guide }
         }
+        PageMark::Drawing(mark) => crate::vector::small(mark).ok_or_else(|| ProofError::BadOptions("a letter is placed by its number".into()))?,
     })
 }
 
@@ -225,6 +260,7 @@ mod tests {
             title: "Page".into(),
             foot: None,
             size: [200.0, 100.0],
+            outlined: false,
             letters: vec![letter("A", false), letter("B", true)],
             pages: vec![page, Vec::new()],
         };
@@ -261,7 +297,15 @@ mod tests {
         // The first letter stands twice and is drawn once, for its larger size.
         let twice = PageMark::Letter { letter: 0, at: [50.0, 50.0], scale: 0.04 };
         let marks = (0..100).map(|letter| PageMark::Letter { letter, at: [20.0, 30.0], scale: 0.02 }).chain([twice]).collect();
-        let mut pages = PlacedPages { label_font: None, title: "Pictures".into(), foot: None, size: [200.0, 100.0], letters, pages: vec![marks] };
+        let mut pages = PlacedPages {
+            label_font: None,
+            title: "Pictures".into(),
+            foot: None,
+            size: [200.0, 100.0],
+            outlined: false,
+            letters,
+            pages: vec![marks],
+        };
         let mut asked = Vec::new();
         let pdf = write_pages(&pages, &mut |letter, pixels| {
             asked.push((letter, pixels));
