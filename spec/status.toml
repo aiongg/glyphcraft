@@ -231,7 +231,7 @@
 "11.8" = { engine = "mostly", window = "mostly", old_window = "none", missing = "Auto Space, Paste Special, Suggest Groups, Auto Kern, Letters That Touch and contextual kerning work on lines only; a font from UFO or .glyphs sources is given no vert or vrt2 at export" }
 "11.9" = { engine = "n/a", window = "complete", old_window = "none" }
 "12.1.1" = { engine = "n/a", window = "complete", old_window = "mostly" }
-"12.1.2" = { engine = "n/a", window = "complete", old_window = "mostly" }
+"12.1.2" = { engine = "n/a", window = "mostly", old_window = "mostly", missing = "Three places for the control bar in Window › Control Bar, instead of the workspace Numbers at Letter" }
 "12.1.3" = { engine = "n/a", window = "complete", old_window = "complete" }
 "12.1.4" = { engine = "n/a", window = "complete", old_window = "partial" }
 "12.1.5" = { engine = "n/a", window = "complete", old_window = "mostly" }
@@ -242,7 +242,7 @@
 "12.2.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "12.2.3" = { engine = "n/a", window = "none", old_window = "none", missing = "Larger: Settings has no Language section and no menu offers a language; the app is English only" }
 "12.2.4" = { engine = "complete", window = "complete", old_window = "partial" }
-"12.2.5" = { engine = "n/a", window = "none", old_window = "partial", missing = "Larger: Help holds only Check for Updates and About; no handbook, menu search or ? in windows" }
+"12.2.5" = { engine = "n/a", window = "mostly", old_window = "partial", missing = "Pulled-out panels have no ?; on a Mac the search finds no handbook pages or right-click commands, and nothing is tried there" }
 "12.2.6" = { engine = "n/a", window = "mostly", old_window = "none", missing = "Opens the download page. Not tried with a newer version, as there is none yet" }
 "12.2.7" = { engine = "n/a", window = "complete", old_window = "none" }
 "12.2.8" = { engine = "complete", window = "none", old_window = "mostly" }
@@ -349,7 +349,7 @@
 "21.1.8" = { window = "complete" }
 "21.1.9" = { window = "none" }
 "21.1.10" = { window = "complete" }
-"21.1.11" = { window = "none", missing = "Larger: Help has only Check for Updates and About; no handbook and no search" }
+"21.1.11" = { window = "mostly", missing = "On a Mac only the system's search, untried; the submenu of a marked row does not open by itself" }
 "21.2.1" = { window = "complete" }
 "21.2.2" = { window = "complete" }
 "21.2.3" = { window = "complete" }
@@ -385,7 +385,7 @@
 "22.2.7" = { window = "complete" }
 "22.2.8" = { window = "mostly", missing = "Tried only on Linux and once on a Mac; a tab pulled out of the row only on Linux, and on Wayland it cannot be dragged back" }
 "22.2.9" = { window = "complete" }
-"22.2.10" = { window = "none", missing = "Larger: No handbook: Help has no GlyphCraft Help row" }
+"22.2.10" = { window = "partial", missing = "Larger: most pages and pictures show the earlier window; no Layers, Tasks or Shortcuts pages; untried on Mac and Windows" }
 "22.2.11" = { window = "none" }
 "22.2.12" = { window = "mostly", missing = "Larger: no pictures, no downloads from online lists" }
 "22.2.13" = { window = "mostly", missing = "Larger: only the name, weight and width class of an instance can be changed; quitting does not ask about unsaved projects" }

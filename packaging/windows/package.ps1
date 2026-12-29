@@ -102,6 +102,18 @@ try {
 }
 finally { Pop-Location }
 
+# The handbook, in handbook\ beside the programs. Without mdBook the packages are made without it, and the app shows no way
+# into it.
+if (Get-Command mdbook -ErrorAction SilentlyContinue) {
+  Push-Location $Root
+  try {
+    Invoke-Native 'handbook' { cargo run --quiet --locked -p glyphcraft-features-check --bin build-handbook -- $Stage }
+  }
+  finally { Pop-Location }
+} else {
+  Write-Warning 'mdbook is not installed: the packages are without the handbook'
+}
+
 & (Join-Path $PSScriptRoot 'sign.ps1') (Join-Path $Stage 'glyphcraft.exe') (Join-Path $Stage 'glyphcraft-cli.exe')
 
 # ---- MSI ---------------------------------------------------------------------------------------
@@ -123,7 +135,7 @@ Remove-Item -Force -ErrorAction SilentlyContinue ([IO.Path]::ChangeExtension($Ms
 $Portable = Join-Path $TargetDir "windows-package\glyphcraft-$Version-windows-$Arch-portable"
 Remove-Item -Recurse -Force $Portable -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $Portable | Out-Null
-Copy-Item (Join-Path $Stage '*') $Portable
+Copy-Item (Join-Path $Stage '*') $Portable -Recurse
 Copy-Item (Join-Path $Root 'README.md') $Portable
 Copy-Item (Join-Path $PSScriptRoot 'portable.txt') $Portable
 $Zip = Join-Path $Dist "glyphcraft-$Version-windows-$Arch-portable.zip"

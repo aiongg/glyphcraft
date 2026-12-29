@@ -19,12 +19,14 @@ use crate::commanded::held_rows;
 use crate::workspaces::MAX_OWN;
 use crate::{menus, rows, tools};
 
-/// Off the Mac Cmd and Ctrl are one key, so a row with both there would have the key of another row.
+/// Off the Mac Cmd and Ctrl are one key, so a row with both there would have the key of another row. **F11** is the usual
+/// key of full screen there.
 const OFF_MAC: &[(&str, &str)] = &[
     ("glyph.create-composite", "Cmd+Shift+K"),
     ("path.background-from-file", "Cmd+Alt+Shift+I"),
     ("path.swap-with-background", "Cmd+Shift+J"),
     ("view.show-master-compatibility", "Cmd+Alt+Shift+C"),
+    ("view.enter-full-screen", "F11"),
 ];
 /// The keys every text field has as well: nobody can change them.
 const OF_FIELDS: &[&str] = &["edit.undo", "edit.redo", rows::CUT, rows::COPY, rows::PASTE, "edit.delete", rows::SELECT_ALL];
@@ -37,6 +39,8 @@ pub struct Own(Option<Value>);
 
 /// The second key of Hide Panels, for keyboards that have no key for the backslash, and what it is called in Settings.
 const HIDE_TOO: (&str, &str) = ("Cmd+.", "window.hide-panels.second");
+/// The key every Mac app has for its help, beside **F1**.
+const HELP_ON_MAC: &str = "Cmd+Shift+/";
 
 /// The key a row has at the start, as text: `Cmd+Shift+Z`.
 fn at_start(row: &MenuRow) -> Option<String> {
@@ -101,6 +105,12 @@ pub fn input() -> CommandInput {
         }
         if *id == rows::HIDE_PANELS
             && let Some(binding) = binding(HIDE_TOO.0.to_owned())
+        {
+            def = def.with_default(binding);
+        }
+        if *id == crate::help::ROW
+            && cfg!(target_os = "macos")
+            && let Some(binding) = binding(HELP_ON_MAC.to_owned())
         {
             def = def.with_default(binding);
         }

@@ -1,7 +1,6 @@
 //! The title bar: the font in the middle, Font Info and the workspace at the end. The menus stand at its start, but not on
 //! a Mac.
 
-use craft::menu::MenuBarUi;
 use craft::ui::contract::{BodyCx, ShowContainer as _, Trigger};
 use craft::ui::menu::Menu;
 use craft::ui::shell::{Title, TitleBar};
@@ -35,7 +34,7 @@ pub fn show(ui: &mut Ui, _: &mut BodyCx<'_>, app: &mut App) {
             |ui, _| {
                 from = ui.max_rect().left();
                 if !cfg!(target_os = "macos") {
-                    from = timed("title: the menus", || MenuBarUi::new(&menu).show(ui)).titles.right();
+                    from = timed("title: the menus", || crate::help::menu_bar(ui, &menu));
                 }
             },
             |ui, body| {

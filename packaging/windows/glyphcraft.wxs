@@ -153,6 +153,9 @@
       <Component Id="GlyphcraftNotice">
         <File Id="GlyphcraftNoticeFile" Source="$(var.BinDir)\NOTICE" KeyPath="yes" />
       </Component>
+
+      <!-- The handbook, when the packaging made it: its folders as they are. -->
+      <Files Include="$(var.BinDir)\handbook\**" Directory="INSTALLFOLDER" Subdirectory="handbook" />
     </ComponentGroup>
   </Fragment>
 </Wix>
