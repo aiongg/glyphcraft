@@ -461,6 +461,12 @@ impl Shown<'_> {
             return;
         };
         match &self.kind {
+            // With ⌥, as in the fields of numbers: in every master.
+            Kind::Components(shapes) if self.all => {
+                let params = json!({ "glyph": self.asked.get("glyph"), "layer": self.asked.get("layer"), "components": shapes, "base": new });
+                let steps = json!([{ "command": "component.setBaseGlyph", "params": params }]);
+                run(self.cx, "command.batch", json!({ "label": "Change Component Glyph", "everyMaster": true }), json!({ "steps": steps }));
+            }
             Kind::Components(shapes) => self.own("component.setBaseGlyph", json!({ "components": shapes, "base": new })),
             Kind::Anchor(anchor) => self.own("anchor.rename", json!({ "anchor": anchor, "name": new })),
             Kind::Attached(index, kind, _) => {
