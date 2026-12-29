@@ -19,6 +19,9 @@ use crate::{accents, behind};
 
 /// The canvas beside and above the lines, in points.
 pub const MARGIN: f64 = 40.0;
+/// The room under a row, in points on the screen, while the spacing numbers stand there: three rows of them and the
+/// name of the next line's master.
+pub const NUMBERS_ROOM: f64 = 68.0;
 /// A line wraps at the edge of the window, but never before it is this many em long: a test word of a large line stays whole.
 const LONG: f64 = 14.0;
 
@@ -213,6 +216,7 @@ struct Of {
     tab: TabId,
     lines: Vec<Line>,
     width: u64,
+    under: u64,
     kerned: bool,
     direction: Way,
     features: Features,
@@ -237,13 +241,19 @@ pub struct Kept {
 }
 
 impl Kept {
+    /// The plan made last; an empty one before the first.
+    pub(crate) fn last(&self) -> Arc<Plan> {
+        Arc::clone(&self.plan)
+    }
+
     /// `compiled` is the last compile of the features; without one the letters stand as they were typed.
     /// `held`: a drag goes on in the open letter, so what it changes in the font moves no letter until it ends.
-    pub(crate) fn of(&mut self, doc: &DocState, tab: &Tab, width: f64, compiled: Option<&Rc<Compiled>>, held: bool) -> Arc<Plan> {
+    /// `under`: the least room between a row and the next, on the canvas.
+    pub(crate) fn of(&mut self, doc: &DocState, tab: &Tab, (width, under): (f64, f64), compiled: Option<&Rc<Compiled>>, held: bool) -> Arc<Plan> {
         let font = (doc.id, doc.revision);
         let kerned = tab.mode != Mode::Spacing;
         let same = |of: &Of| {
-            (of.font.0, of.tab, of.width, of.kerned) == (font.0, tab.id, width.to_bits(), kerned)
+            (of.font.0, of.tab, of.width, of.under, of.kerned) == (font.0, tab.id, width.to_bits(), under.to_bits(), kerned)
                 && (held || of.font.1 == font.1 && of.compiled_is(compiled))
                 && of.direction == tab.direction
                 && of.features == tab.features
@@ -258,13 +268,15 @@ impl Kept {
         let index = self.kerning.as_ref();
         let active: Vec<Tag> = tab.features.on.iter().filter_map(|on| tag(on)).collect();
         let localized = tab.features.language.as_ref().and_then(|(script, language)| Some((tag(script)?, tag(language)?)));
-        let set = Set { direction: tab.direction, index: index.filter(|_| kerned), compiled: compiled.map(Rc::as_ref), active: &active, localized };
+        let set =
+            Set { direction: tab.direction, index: index.filter(|_| kerned), compiled: compiled.map(Rc::as_ref), active: &active, localized, under };
         self.plan = Arc::new(made(doc, tab.lines(), width, &set));
         self.of = Some(Of {
             font,
             tab: tab.id,
             lines: tab.lines().to_vec(),
             width: width.to_bits(),
+            under: under.to_bits(),
             kerned,
             direction: tab.direction,
             features: tab.features.clone(),
@@ -281,6 +293,7 @@ struct Set<'a> {
     compiled: Option<&'a Compiled>,
     active: &'a [Tag],
     localized: Option<(Tag, Tag)>,
+    under: f64,
 }
 
 impl<'a> Set<'a> {
@@ -351,7 +364,7 @@ fn made(doc: &DocState, lines: &[Line], width: f64, set: &Set<'_>) -> Plan {
                 right_to_left,
                 start,
             });
-            top += height;
+            top += height + (set.under - line.size * 0.15).max(0.0);
         }
         top += line.size * 0.15;
     }

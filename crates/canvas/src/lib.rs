@@ -200,6 +200,10 @@ struct Canvas {
     taken: Option<u64>,
 }
 
+    /// What a drag of the guide under the pointer would do.
+    grip: Option<grips::Grip>,
+    /// The room between the rows of the last frame.
+    apart: Option<f64>,
 /// What the parts of the canvas draw with.
 pub(crate) struct Page<'a> {
     pub cx: &'a Cx<'a>,
@@ -295,11 +299,22 @@ impl Part for Canvas {
                 let arrows = [egui::Key::ArrowLeft, egui::Key::ArrowRight, egui::Key::ArrowUp, egui::Key::ArrowDown];
                 input.pointer.primary_down() || input.pointer.primary_released() || arrows.iter().any(|key| input.key_down(*key))
             });
-        let plan = self.plan.of(doc, tab, f64::from(room.width()), compiled.as_ref(), held);
+        // While the spacing numbers show, the lines stand far enough apart for them, at any zoom.
+        let numbers = cx.is_on(NUMBERS);
+        let under = |scale: f64| if numbers && scale > 0.0 { plan::NUMBERS_ROOM / scale } else { 0.0 };
+        let width = f64::from(room.width());
+        let before = self.plan.last();
+        let apart = under(tab.camera.map_or(1.0, |camera| camera.scale));
+        let mut plan = self.plan.of(doc, tab, (width, apart), compiled.as_ref(), held);
         see(cx, tab, &plan, &mut self.uses);
         let fit = tab.fit;
         let mut camera = match (fit, tab.camera) {
             (Some(fit), _) => camera::fitted(tab, &plan, cx.font(), fit, room),
+        if let Some(fit) = fit.filter(|_| numbers) {
+            // Once more with the room that belongs to the zoom found.
+            let scale = camera::fitted(tab, &plan, cx.font(), fit, room).scale;
+            plan = self.plan.of(doc, tab, (width, under(scale)), compiled.as_ref(), held);
+        }
             (None, Some(before)) => camera::moved_in(before, camera::large(Some(tab), &plan, cx.font(), &before), room),
             (None, None) => camera::beginning(&plan, room),
         };
@@ -308,6 +323,15 @@ impl Part for Canvas {
         }
         let caret = cx.types_line().then(|| (tab.id, tab.caret()));
         if let Some((x, row)) = plan.caret(tab.caret().line, tab.caret().at).filter(|_| fit.is_none() && caret.is_some() && caret != self.caret) {
+        // The row in the middle of the window stays where it is when the room between the rows changes.
+        let spread = self.apart.replace(apart).is_some_and(|last| last.to_bits() != apart.to_bits());
+        if spread && fit.is_none() && camera.y != 0.0 {
+            let middle = camera.y + f64::from(room.height()) / 2.0 / camera.scale;
+            let at = before.rows.iter().position(|row| row.bottom >= middle);
+            if let Some((old, new)) = at.and_then(|at| before.rows.get(at).zip(plan.rows.get(at))) {
+                camera.y += new.top - old.top;
+            }
+        }
             camera = camera::showing(camera, (x, row.top, x, row.bottom));
             // Who types sees the start of the line again as soon as there is room for it.
             if self.before.upgrade().is_none_or(|before| !std::sync::Arc::ptr_eq(&before, &plan)) {
