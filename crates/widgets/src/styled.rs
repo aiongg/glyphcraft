@@ -187,7 +187,7 @@ impl Styled {
     pub fn choose_size(&mut self, ui: &mut Ui, width: f32) {
         let now = self.size.map_or_else(|| FIT.to_owned(), |size| format!("{size} pt"));
         let usual: Vec<String> = std::iter::once(FIT.to_owned()).chain(SIZES_OFFERED.iter().map(|size| format!("{size} pt"))).collect();
-        let Some(typed) = Combo::new("Preview Size", Some(&now), &usual).show(ui, width) else { return };
+        let Some(typed) = Combo::new("Preview Size", Some(&now), &usual).hands_back().show(ui, width) else { return };
         let typed = typed.trim();
         if typed.is_empty() || typed.eq_ignore_ascii_case(FIT) {
             self.size = None;

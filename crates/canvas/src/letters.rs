@@ -131,7 +131,7 @@ pub(crate) fn heading(ui: &mut Ui, page: &Page<'_>) {
     icons::paint(ui.painter(), sign.center(), "font-size", size::ICON, page.look.icon);
     let room = Rect::from_min_size(pos2(sign.right() + gap::XS, top), vec2(SIZE_FIELD, size::CONTROL));
     let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(room).id_salt("line size"));
-    let field = Num::new("Line Size", line.size).held(sign).between(*SIZES.start(), *SIZES.end()).unit("pt").tip("Size of the Line");
+    let field = Num::new("Line Size", line.size).held(sign).between(*SIZES.start(), *SIZES.end()).unit("pt").tip("Size of the Line").hands_back();
     if let Some(new) = field.show(&mut inner, SIZE_FIELD).filter(|new| new.is_finite()) {
         let (at, new) = (row.line, new.clamp(*SIZES.start(), *SIZES.end()));
         page.cx.change_tab(move |tab| {
