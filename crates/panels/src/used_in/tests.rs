@@ -93,3 +93,27 @@ fn without_the_link_a_drag_changes_the_open_glyph_alone() {
     drag(&mut session, &desk, &mut stand);
     assert_eq!(places(&session, &master), [[30.0, 80.0], [10.0, 90.0], [20.0, 80.0]]);
 }
+
+#[test]
+fn a_linked_share_for_strokes_reaches_the_others_in_the_same_step_of_undo() {
+    let (mut session, desk, mut stand, master) = session();
+    stand.used_in.link = Some(Link {
+        letter: "one".to_owned(),
+        base: "part".to_owned(),
+        master: master.clone(),
+        component: part(&session, "one", &master).id,
+        members: vec![("two".to_owned(), 0), ("three".to_owned(), 0)],
+        seen: 0,
+    });
+    stand.used_in.out.insert("three".to_owned());
+    follow(&mut session, &desk, &mut stand);
+    let steps = session.doc().unwrap().history.undo.len();
+
+    session.execute("component.setTransform", &json!({ "glyph": "one", "component": 0, "scaleStrokes": 40 })).unwrap();
+    assert_eq!(follow(&mut session, &desk, &mut stand), None);
+    let shares = |session: &Session| NAMES.map(|name| part(session, name, &master).stated_scale_strokes());
+    assert_eq!(shares(&session), [Some(40.0), Some(40.0), None]);
+    assert_eq!(session.doc().unwrap().history.undo.len(), steps + 1);
+    session.execute("edit.undo", &json!({})).unwrap();
+    assert_eq!(shares(&session), [None, None, None]);
+}

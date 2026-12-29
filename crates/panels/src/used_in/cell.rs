@@ -6,6 +6,7 @@ use egui::{Rect, Sense, Stroke, StrokeKind, pos2, vec2};
 use glyphcraft_geom::BezPath;
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::cmd::same_change::Shown;
+use glyphcraft_kit::engine::model::review::Review;
 use glyphcraft_kit::engine::model::{Component, Font, Layer, Shape, metric};
 use glyphcraft_kit::letters::fill;
 use glyphcraft_kit::{Cx, Look, Ui, size};
@@ -160,7 +161,18 @@ impl Cell {
         }
         let on_sign = turns && response.interact_pointer_pos().is_some_and(|pointer| corner.expand(3.0).contains(pointer));
         let character = glyph.unicodes.first().copied().and_then(char::from_u32).filter(|c| !c.is_control() && !c.is_whitespace());
-        let hint = character.map_or_else(|| self.name.clone(), |c| format!("{}  {c}", self.name));
+        let mut hint = character.map_or_else(|| self.name.clone(), |c| format!("{}  {c}", self.name));
+        // Why the link leaves it as it is.
+        let why = if locked {
+            Some("Locked")
+        } else if out && glyph.info.review() == Some(Review::Reviewed) {
+            Some("Reviewed")
+        } else {
+            out.then_some("Left Out")
+        };
+        if let Some(why) = why {
+            hint = format!("{hint}  {why}");
+        }
         let did = if response.clicked() && on_sign {
             Some(Did::Turn(self.name.clone()))
         } else if response.double_clicked() && !self.open {
