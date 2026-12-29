@@ -11,7 +11,7 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
 }
 
 fn info(s: &Session, glyph: &str) -> LayerInfo {
-    s.font().unwrap().glyph(glyph).unwrap().layers[0].info.clone()
+    (*s.font().unwrap().glyph(glyph).unwrap().layers[0].info).clone()
 }
 
 #[test]

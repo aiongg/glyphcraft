@@ -178,7 +178,7 @@ fn a_variable_font_has_the_places_of_its_styles_as_steps_and_even_ones_on_an_axi
     assert_eq!(steps(1), ["60", "70", "80", "90", "100"]);
     assert!(html.contains("--axes:\"wght\" var(--a0-0),\"wdth\" var(--a0-1)"), "{html}");
     assert!(html.contains("<em><bdi>Weight</bdi></em>") && html.contains("<em><bdi>Width</bdi></em>"));
-    assert!(!html.contains("type=\"range\""));
+    assert!(html.contains("type=\"range\""));
     // Its styles are the rows, since there is no file for each.
     assert!(html.contains("<bdi>Regular</bdi> 400</small>") && html.contains("&quot;wght&quot; 400,&quot;wdth&quot; 100"), "{html}");
     assert!(html.contains("font-weight: 100 700;") && html.contains("font-stretch: 60% 100%;"), "{html}");
