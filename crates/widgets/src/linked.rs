@@ -29,6 +29,8 @@ pub struct Linked {
     pub why: Option<&'static str>,
     /// Of a global guide: why its nodes in all glyphs can't be linked. `None` of any other line.
     all: Option<Option<&'static str>>,
+    /// Of a global guide: why its links in all glyphs can't be removed. `None` of any other line.
+    all_off: Option<Option<&'static str>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -60,11 +62,15 @@ impl Linked {
             on: nodes_on(layer, place),
         };
         let mut locked = false;
+        // Whether a glyph that isn't locked has a node on the global guide.
+        let mut anywhere = false;
         let lines: Vec<Line> = match to {
             To::Guide(of) => {
                 let (stored, placed) = guide_at(font, layer, of)?;
                 locked = stored.locked;
-                vec![line(json!(of), &placed, &guide_data::links(&stored))]
+                let links = guide_data::links(&stored);
+                anywhere = links.iter().filter_map(|link| link.glyph.as_deref()).any(|name| font.glyph(name).is_none_or(|g| !g.info.locked));
+                vec![line(json!(of), &placed, &links)]
             }
             To::Height(metric) => {
                 let master = font.master(&layer.master).ok()?;
@@ -97,12 +103,25 @@ impl Linked {
             () if !of_master => Some("Works in the drawing of a master"),
             () => None,
         });
-        Some(Linked { nodes, lines, why, all })
+        // Removing takes what linking takes, and a link to remove.
+        let all_off = all.map(|why| why.or((!anywhere).then_some("No node is linked to this guide")));
+        Some(Linked { nodes, lines, why, all, all_off })
     }
 
     /// For a global guide: why the nodes on it can't be linked in all glyphs, when they can't.
     pub fn all_glyphs(&self) -> Option<Option<&'static str>> {
         self.all
+    }
+
+    /// For a global guide: why its links in all glyphs can't be removed, when they can't.
+    pub fn unlinking_all(&self) -> Option<Option<&'static str>> {
+        self.all_off
+    }
+
+    /// The command that removes the links of the guide in every glyph of the master of `layer`.
+    pub fn unlink_all(&self, glyph: &str, layer: &str) -> (&'static str, Value) {
+        let guides: Vec<&Value> = self.lines.iter().map(|line| &line.guide).collect();
+        ("guide.unlinkPowerGuides", json!({ "glyph": glyph, "layer": layer, "guides": guides, "allGlyphs": true }))
     }
 
     /// The command that links the nodes on the guide in every glyph of the master of `layer`.

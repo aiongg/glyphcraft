@@ -96,7 +96,7 @@ pub fn bar(app: &App, cx: &Cx<'_>, mac: bool) -> MenuBar {
         }
         menus.push(Menu::new(menu.name, tidy(nodes)));
     }
-    if app.tried {
+    if app.tried && std::env::var_os("GLYPHCRAFT_PARTS").is_some_and(|value| value == "1") {
         menus.push(parts(app));
     }
     let mut bar = MenuBar::new(menus);
