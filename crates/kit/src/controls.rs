@@ -44,6 +44,24 @@ pub fn keys_free(ui: &Ui) -> bool {
     fresh(ui) && !ui.ctx().egui_wants_keyboard_input() && !under_another(ui.ctx())
 }
 
+/// What the footer of a window `picked`, else its `main` button after a Return that nothing took. craft's footer hears Return
+/// only while the keyboard is somewhere in it, or in a dialog, so a window that was just opened would not. Call it in each
+/// frame, after the footer: a field that had the keys a frame ago took this Return itself.
+pub fn or_return(ui: &Ui, picked: Option<usize>, main: Option<usize>) -> Option<usize> {
+    if !fresh(ui) {
+        return picked;
+    }
+    let held = Id::unique(("glyphcraft.footer-keys", ui.ctx().viewport_id()));
+    let now = ui.memory(|memory| memory.focused()).is_some();
+    let before = ui.data_mut(|data| {
+        let before = data.get_temp::<bool>(held).unwrap_or_default();
+        data.insert_temp(held, now);
+        before
+    });
+    let enter = ui.input(|input| input.key_pressed(egui::Key::Enter) && input.modifiers.is_none());
+    picked.or_else(|| main.filter(|_| enter && !now && !before && keys_free(ui)))
+}
+
 /// Asks for the text of the clipboard, as a menu row Paste does: the window gets it as `Event::Paste` in its next frame.
 /// `ViewportCommand::RequestPaste` is answered in the first window of the app only.
 pub fn ask_paste(ctx: &Context) {
@@ -425,6 +443,33 @@ pub fn words_in(ui: &Ui, rect: Rect, text: &str, font: FontId, colour: egui::Col
     let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, colour);
     job.wrap = egui::text::TextWrapping::truncate_at_width(rect.width().max(1.0));
     let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+    let at = align.align_size_within_rect(galley.size(), rect).min;
+    ui.painter().galley(at, galley, colour);
+}
+
+/// A name in `rect`, cut with … in its middle where it doesn't fit: names of glyphs often differ only at their ends.
+pub fn name_in(ui: &Ui, rect: Rect, name: &str, font: FontId, colour: egui::Color32, align: Align2) {
+    let laid = |text: String| ui.fonts_mut(|fonts| fonts.layout_no_wrap(text, font.clone(), colour));
+    let mut galley = laid(name.to_owned());
+    if galley.size().x > rect.width() {
+        let letters: Vec<char> = name.chars().collect();
+        // The most letters that fit beside the …, half of them from each end.
+        let cut = |kept: usize| {
+            let start = letters.iter().take(kept.div_ceil(2));
+            let end = letters.iter().skip(letters.len().saturating_sub(kept / 2));
+            start.chain([&'\u{2026}']).chain(end).collect::<String>()
+        };
+        let (mut fits, mut over) = (0, letters.len());
+        while over.saturating_sub(fits) > 1 {
+            let kept = fits.midpoint(over);
+            if laid(cut(kept)).size().x > rect.width() {
+                over = kept;
+            } else {
+                fits = kept;
+            }
+        }
+        galley = laid(cut(fits));
+    }
     let at = align.align_size_within_rect(galley.size(), rect).min;
     ui.painter().galley(at, galley, colour);
 }
