@@ -248,6 +248,19 @@ impl<'a> Cx<'a> {
         self.tab().and_then(|tab| tab.drawing()).is_some_and(|drawing| drawing.background)
     }
 
+    /// Whether the drawing that is worked on is a background: the one a drawing holds itself, or a layer of its own.
+    pub fn background_open(&self) -> bool {
+        self.in_background()
+            || self.layer().zip(self.font()).zip(self.letter()).is_some_and(|((id, font), letter)| {
+                font.glyph(letter).and_then(|glyph| glyph.layers.iter().find(|layer| layer.id == id)).is_some_and(|layer| layer.is_background_layer())
+            })
+    }
+
+    /// Whether the Text tool types into the line. While a background is open it types into that.
+    pub fn types_line(&self) -> bool {
+        self.tool() == Tool::Text && !(self.tab().is_some_and(|tab| tab.open_place().is_some()) && self.background_open())
+    }
+
     pub fn tool(&self) -> Tool {
         self.stand.tool
     }

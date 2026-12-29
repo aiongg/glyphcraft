@@ -38,7 +38,7 @@ pub struct Components {
 
 impl Components {
     pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>) {
-        let question = json!({"glyph": chosen.glyph, "layer": chosen.layer.id, "shapes": chosen.parts});
+        let question = json!({"glyph": chosen.glyph, "layer": chosen.layer.id, "side": chosen.side, "shapes": chosen.parts});
         let axes = self.axes.get(ui, cx, "smart.describe", &question).filter(|answer| *answer.asked == question);
         let axes = axes.as_deref().and_then(|answer| answer["rows"].as_array()).filter(|axes| !axes.is_empty());
         if let Some(axes) = axes {
@@ -51,8 +51,11 @@ impl Components {
         let about = answer.as_deref().map_or(&Value::Null, |answer| &answer["component"]);
         if !about.is_null() {
             rule(ui);
-            alignment(ui, cx, chosen, about);
-            anchor(ui, cx, chosen, about);
+            // Nothing in a background is aligned or attached to an anchor.
+            if chosen.side == "foreground" {
+                alignment(ui, cx, chosen, about);
+                anchor(ui, cx, chosen, about);
+            }
             strokes(ui, cx, chosen, about);
         }
     }
@@ -62,8 +65,10 @@ impl Components {
         let (Some(name), Some(min), Some(max)) = (axis["name"].as_str(), axis["min"].as_f64(), axis["max"].as_f64()) else { return };
         let parts: Vec<usize> = axis["components"].as_array().into_iter().flatten().filter_map(|at| usize::try_from(at.as_u64()?).ok()).collect();
         let value = axis["value"].as_f64();
-        let params: Vec<Value> =
-            parts.iter().map(|part| json!({"glyph": chosen.glyph, "layer": chosen.layer.id, "component": part, "property": name})).collect();
+        let params: Vec<Value> = parts
+            .iter()
+            .map(|part| json!({"glyph": chosen.glyph, "layer": chosen.layer.id, "side": chosen.side, "component": part, "property": name}))
+            .collect();
         let filled = |value: f64| {
             params.iter().cloned().map(move |mut params| {
                 if let Some(params) = params.as_object_mut() {
@@ -122,7 +127,7 @@ fn alignment(ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>, about: &Value) {
     let on = about["xFree"].as_bool() == Some(false);
     if let Some(on) = check(ui, "Automatic Alignment", on) {
         let command = if on { "component.enableAutomaticAlignment" } else { "component.disableAutomaticAlignment" };
-        cx.run(command, json!({"glyph": chosen.glyph, "layer": chosen.layer.id, "components": chosen.parts}));
+        cx.run(command, json!({"glyph": chosen.glyph, "layer": chosen.layer.id, "side": chosen.side, "components": chosen.parts}));
     }
 }
 
@@ -139,7 +144,7 @@ fn strokes(ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>, about: &Value) {
             let share = new.clamp(0.0, 100.0);
             cx.run(
                 "component.setTransform",
-                json!({"glyph": chosen.glyph, "layer": chosen.layer.id, "components": chosen.parts, "scaleStrokes": share}),
+                json!({"glyph": chosen.glyph, "layer": chosen.layer.id, "side": chosen.side, "components": chosen.parts, "scaleStrokes": share}),
             );
         }
     });
@@ -159,7 +164,10 @@ fn anchor(ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>, about: &Value) {
     row(ui, "anchor", "Anchor", |ui| {
         if let Some(picked) = choice(ui, "Anchor", Some(at), &names) {
             let anchor = if picked == 0 { "" } else { names.get(picked).copied().unwrap_or("") };
-            cx.run("component.setAnchor", json!({"glyph": chosen.glyph, "layer": chosen.layer.id, "components": chosen.parts, "anchor": anchor}));
+            cx.run(
+                "component.setAnchor",
+                json!({"glyph": chosen.glyph, "layer": chosen.layer.id, "side": chosen.side, "components": chosen.parts, "anchor": anchor}),
+            );
         }
     });
 }

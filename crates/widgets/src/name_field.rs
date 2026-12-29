@@ -10,8 +10,9 @@ use craft::ui::popover::Popover;
 use craft::ui::text::TextField;
 use egui::{Align, Align2, FontId, Key, Layout, Pos2, Rect, ScrollArea, Sense, Ui, UiBuilder, vec2};
 use glyphcraft_kit::controls::{fresh, icon_control, list_row, words, words_in};
-use glyphcraft_kit::engine::DocState;
+use glyphcraft_kit::engine::{DocState, Session};
 use glyphcraft_kit::letters::Letters;
+use glyphcraft_kit::state::{Desk, Stand};
 use glyphcraft_kit::{Caret, Cx, Front, Look, Place, Tool, Value, gap, json, plain, size};
 
 use crate::asked::Asked;
@@ -388,9 +389,73 @@ pub fn picture(ui: &Ui, place: Rect, letters: &Letters, doc: &DocState, glyph: &
     }
 }
 
+/// Adds `glyphs`, the names of glyphs of the font, to the drawing of the open background: the zero point of the first at `at`,
+/// the others beside it, `after` being the glyph before them. They are selected then. The reply of the command.
+pub fn add_behind(
+    session: &mut Session,
+    desk: &mut Desk,
+    stand: &Stand,
+    into: &Behind,
+    glyphs: &[String],
+    at: [f64; 2],
+    after: Option<&str>,
+) -> Result<Value, String> {
+    let mut params = json!({ "glyph": into.glyph, "layer": into.layer, "components": glyphs, "at": at, "after": after });
+    into.side(&mut params);
+    let reply = session.execute("glyph.addComponent", &params).map_err(|e| plain(&e))?;
+    if let Front::Tab(id) = stand.front
+        && let Some(tab) = desk.tab_mut(id)
+    {
+        tab.selection.clear();
+        let shapes = reply.get("shapes").and_then(Value::as_array).into_iter().flatten();
+        tab.selection.shapes.extend(shapes.filter_map(Value::as_u64).filter_map(|at| usize::try_from(at).ok()));
+    }
+    Ok(reply)
+}
+
+/// The background that is open: whose letter, which layer, and whether it is the one the layer holds.
+pub struct Behind {
+    pub glyph: String,
+    pub layer: String,
+    pub held: bool,
+}
+
+impl Behind {
+    pub fn open(cx: &Cx<'_>) -> Option<Behind> {
+        cx.tab()?.open_place()?;
+        cx.background_open().then(|| Some(Behind { glyph: cx.letter()?.to_owned(), layer: cx.layer()?.to_owned(), held: cx.in_background() }))?
+    }
+
+    /// Says in the parameters of a command which side it is about.
+    pub fn side(&self, params: &mut Value) {
+        if let Some(map) = params.as_object_mut().filter(|_| self.held) {
+            map.insert("side".to_owned(), json!("background"));
+        }
+    }
+}
+
+/// Puts glyphs into the open background, those the font lacks into the font first. `at` is where the first one's zero point goes.
+pub fn put_behind(cx: &Cx<'_>, glyphs: Vec<Named>, at: [f64; 2]) {
+    let Some(into) = Behind::open(cx) else { return };
+    cx.work(move |session, desk, stand| {
+        let missing: Vec<&str> = glyphs.iter().filter(|glyph| !glyph.in_font).map(|glyph| glyph.name.as_str()).collect();
+        if !missing.is_empty()
+            && let Err(e) = session.execute("glyph.addGlyphs", &json!({ "text": missing.join(" "), "onExisting": "keep" }))
+        {
+            return Some(plain(&e));
+        }
+        let names: Vec<String> = glyphs.into_iter().map(|glyph| glyph.name).collect();
+        add_behind(session, desk, stand, &into, &names, at, None).err()
+    });
+}
+
 /// Puts glyphs into the line: at the cursor while one types, else the first in the place of the open letter and the others
 /// after it. Those the font lacks are added to it first.
 pub fn put(cx: &Cx<'_>, glyphs: Vec<Named>) {
+    if cx.tab().is_some_and(|tab| tab.open_place().is_some()) && cx.background_open() {
+        put_behind(cx, glyphs, [0.0, 0.0]);
+        return;
+    }
     let typing = cx.tool() == Tool::Text;
     cx.work(move |session, desk, stand| {
         let missing: Vec<&str> = glyphs.iter().filter(|glyph| !glyph.in_font).map(|glyph| glyph.name.as_str()).collect();

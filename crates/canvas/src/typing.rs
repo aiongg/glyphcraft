@@ -7,7 +7,7 @@ use glyphcraft_kit::{Caret, Cx, Place, clip, json, plain};
 use glyphcraft_spacing::kerning::KernIndex;
 use glyphcraft_widgets::pair_context::PairContext;
 
-use crate::{Page, accents, behind};
+use crate::{Page, accents, behind, put};
 
 /// The most characters taken at once: a longer text is pasted by mistake.
 const MOST: usize = 20_000;
@@ -31,6 +31,10 @@ enum Typed {
 pub(crate) fn take(ui: &Ui, page: &Page<'_>) {
     let Some(font) = page.cx.font() else { return };
     if ui.ctx().egui_wants_keyboard_input() {
+        return;
+    }
+    if !page.cx.types_line() {
+        put::typed(ui, page);
         return;
     }
     if spaced(ui, page) {
@@ -226,6 +230,13 @@ fn context(page: &Page<'_>, letters: &[String], at: usize, master: &str, by: i32
         Some(found) => cx.run("kerning.setContext", found.set(Some(found.value.unwrap_or(0.0) + f64::from(by)))),
         None => cx.say("Context Kerning needs a letter beside the pair, in a line read from the left".to_owned()),
     }
+}
+
+/// The names of the glyphs that `text` types, and the characters the font has none for.
+pub(crate) fn names(font: &Font, text: &str, named: bool, missing: &mut String) -> Vec<String> {
+    let mut typed = Vec::new();
+    letters(font, text, named, &mut typed, missing);
+    typed.into_iter().filter_map(|(one, _)| if let Typed::Letters(row) = one { Some(row) } else { None }).flatten().collect()
 }
 
 /// The glyphs of a text, and the characters the font has none for. `named`: `/a.sc` means the glyph of that name.

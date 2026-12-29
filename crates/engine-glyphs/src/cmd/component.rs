@@ -26,17 +26,19 @@ use glyphcraft_components::{AttachmentIndex, ComponentIndex, MAX_ANCHOR_NAME_LEN
 use glyphcraft_components::{compose, first_places};
 use glyphcraft_geom::round_to_grid;
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Alignment, Component, Font, Glyph, Layer, MAX_COORDINATE, Shape, Transform, insert_by_sort_key};
+use glyphcraft_model::{Alignment, Component, Font, Glyph, Layer, LayerSide, MAX_COORDINATE, Shape, Transform, insert_by_sort_key};
+use glyphcraft_spacing::kerning::{Direction, KernIndex};
 use serde_json::{Value, json};
 
 use super::common::{grid, in_range};
+use super::decompose::decompose_with_pens;
 use super::glyph_set::auto_compose;
 use super::metrics_io::realigned_since;
 use super::new_parts::add_missing_parts;
 use super::node::{Plan, with_matched};
 use super::*;
 use crate::base_groups::{blank, join};
-use crate::params::{MAX_TARGETS, Params, TargetKind as K, Targets, codepoint, kind};
+use crate::params::{MAX_TARGETS, Params, TargetKind as K, Targets, codepoint, kind, on_side};
 
 /// Largest scale the Info box accepts, in percent.
 const MAX_SCALE_PERCENT: f64 = 10_000.0;
@@ -74,7 +76,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Component",
             ["Glyph"],
             Some("Cmd+Shift+C"),
-            "{glyph: name, layer?: id (default the first master's layer), component: name | unicode (a code point as a number or \"U+00C1\"), allMasters?: bool = false} appends a component of that glyph, aligned when the layer allows it, and at offset zero otherwise. A mark whose underscore anchor has its counterpart on the layer or on a component before it goes on that anchor. One that alignment leaves in its place, such as a period, joins the row with a forced alignment where alignment gives the layer its width; elsewhere it begins where the layer ends and widens it, unless something is drawn or placed by hand there; allMasters adds it on every master layer. A component that would make a glyph contain itself is refused → {glyph, base, layers: [ids], shape: index on the addressed layer}",
+            "{glyph: name, layer?: id (default the first master's layer), component: name | unicode (a code point as a number or \"U+00C1\"), allMasters?: bool = false, side?: \"foreground\" | \"background\", components?: [names], at?: [x, y], after?: name} In a background (`side`, or a layer that is one) the glyphs stand with their zero point at `at`, each further one beside the one before by width and kerning (`after`: the glyph before the first); nothing aligns them, and one that would contain itself goes in as paths → {glyph, base, layers, shape, shapes: [indices], end: x behind the last, placed: [[shapes, end]] for each glyph}. Elsewhere it appends a component of that glyph, aligned when the layer allows it, and at offset zero otherwise. A mark whose underscore anchor has its counterpart on the layer or on a component before it goes on that anchor. One that alignment leaves in its place, such as a period, joins the row with a forced alignment where alignment gives the layer its width; elsewhere it begins where the layer ends and widens it, unless something is drawn or placed by hand there; allMasters adds it on every master layer. A component that would make a glyph contain itself is refused → {glyph, base, layers: [ids], shape: index on the addressed layer}",
             has_doc,
             add_component
         )
@@ -95,7 +97,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Component Transform",
             [],
             None,
-            "{glyph: name, layer?: id, component?: index (default the layer's only component) | components?: [index], x?: number, y?: number, scaleX?: percent, scaleY?: percent, slant?: degrees (rightward, within ±89), rotation?: degrees (counterclockwise, within ±360), scaleStrokes?: percent (0 to 100), matchLayers?: bool} sets the values the component Info box shows; scales are not 0 and within ±10,000 %. `scaleStrokes` is how much of the scale the strokes of the glyph take: at 0, as at the start, they keep their thickness, at 100 they are scaled with the component. An aligned component is placed again after a scale, slant or rotation edit, and `x` and `y` in the reply are where it then stands. Position edits are refused on an aligned component (only y when it is aligned horizontally) and every edit on a locked one; with `components` such members are left alone and listed in `skipped`, and the edit is refused when none can take it. `matchLayers: true` makes the same edit, in the same undo step, on every other master, intermediate and alternate layer of the glyph with the same shapes and node types: the same scales, slant, rotation and share for strokes, and a position moved by the same distance; a master or intermediate layer that differs, or whose components cannot take the edit, is left alone and listed in `skipped` → {glyph, layer, component, x, y, scaleX, scaleY, slant, rotation, scaleStrokes, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]} | {glyph, layer, components: [index], matched?, skipped: [{component, base, reason} | {glyph, layer, reason}]}",
+            "{glyph: name, layer?: id, component?: index (default the layer's only component) | components?: [index], x?: number, y?: number, scaleX?: percent, scaleY?: percent, slant?: degrees (rightward, within ±89), rotation?: degrees (counterclockwise, within ±360), scaleStrokes?: percent (0 to 100), matchLayers?: bool, side?: \"foreground\" | \"background\"} sets the values the component Info box shows; scales are not 0 and within ±10,000 %. `scaleStrokes` is how much of the scale the strokes of the glyph take: at 0, as at the start, they keep their thickness, at 100 they are scaled with the component. An aligned component is placed again after a scale, slant or rotation edit, and `x` and `y` in the reply are where it then stands. Position edits are refused on an aligned component (only y when it is aligned horizontally) and every edit on a locked one; with `components` such members are left alone and listed in `skipped`, and the edit is refused when none can take it. `matchLayers: true` makes the same edit, in the same undo step, on every other master, intermediate and alternate layer of the glyph with the same shapes and node types: the same scales, slant, rotation and share for strokes, and a position moved by the same distance; a master or intermediate layer that differs, or whose components cannot take the edit, is left alone and listed in `skipped` → {glyph, layer, component, x, y, scaleX, scaleY, slant, rotation, scaleStrokes, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]} | {glyph, layer, components: [index], matched?, skipped: [{component, base, reason} | {glyph, layer, reason}]}",
             has_doc,
             set_transform
         )
@@ -105,7 +107,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Change Component Glyph",
             [],
             None,
-            "{glyph: name, layer?: id, component?: index (default the layer's only component) | components?: [index], base: name} points the component, or every component of the list, at another glyph; the slots in the shape order, transforms, alignment settings and attachment anchors stay. A base that would make a glyph contain itself is refused → {glyph, layer, component: index | components: [index], base}",
+            "{glyph: name, layer?: id, component?: index (default the layer's only component) | components?: [index], base: name, side?: \"foreground\" | \"background\"} points the component, or every component of the list, at another glyph; the slots in the shape order, transforms, alignment settings and attachment anchors stay. A base that would make a glyph contain itself is refused → {glyph, layer, component: index | components: [index], base}",
             has_doc,
             set_base_glyph
         )
@@ -116,7 +118,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Move Component",
             [],
             None,
-            "{glyph: name, layer?: id, components?: [index] (default every component of the layer), dx?: number = 0, dy?: number = 0} moves the components, rounded to the grid; the arrow keys send 1, 10 with Shift and 100 with Cmd. A locked or aligned component refuses the move; one aligned horizontally only takes dy → {glyph, layer, moved: [index]}",
+            "{glyph: name, layer?: id, components?: [index] (default every component of the layer), dx?: number = 0, dy?: number = 0, side?: \"foreground\" | \"background\"} moves the components, rounded to the grid; the arrow keys send 1, 10 with Shift and 100 with Cmd. A locked or aligned component refuses the move; one aligned horizontally only takes dy → {glyph, layer, moved: [index]}",
             has_doc,
             move_components
         )
@@ -159,7 +161,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Lock Component",
             [],
             None,
-            "{glyph: name, layer?: id, components?: [index] (default every component of the layer)} locks the components so nothing moves them; an aligned component is refused (disable its alignment first), and one that is not aligned although its alignment is on, such as a period or a letter beside a component placed by hand, has it turned off. The flag is the one path.lockPath sets → {glyph, layer, components: [index]}",
+            "{glyph: name, layer?: id, components?: [index] (default every component of the layer), side?: \"foreground\" | \"background\"} locks the components so nothing moves them; an aligned component is refused (disable its alignment first), and one that is not aligned although its alignment is on, such as a period or a letter beside a component placed by hand, has it turned off. The flag is the one path.lockPath sets → {glyph, layer, components: [index]}",
             has_doc,
             lock
         )
@@ -170,7 +172,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Unlock Component",
             [],
             None,
-            "{glyph: name, layer?: id, components?: [index] (default every component of the layer)} unlocks the components → {glyph, layer, components: [index]}",
+            "{glyph: name, layer?: id, components?: [index] (default every component of the layer), side?: \"foreground\" | \"background\"} unlocks the components → {glyph, layer, components: [index]}",
             has_doc,
             unlock
         )
@@ -203,6 +205,23 @@ pub fn specs() -> Vec<CommandSpec> {
 /// The addressed layer: `glyph` and `layer?` (the first master's layer by default).
 fn layer_target(p: &Params) -> Result<Targets> {
     Ok(Targets::new(p.command(), p.str("glyph")?, p.opt_str("layer")?.map(str::to_string)))
+}
+
+/// [`layer_target`] of a command that works in a background as well: `side?` names it.
+fn side_target(p: &Params) -> Result<Targets> {
+    let mut t = layer_target(p)?;
+    if let Some(side) = p.opt_str("side")? {
+        t.side = LayerSide::parse(side).ok_or_else(|| p.bad(format!("`side` must be \"foreground\" or \"background\", got \"{side}\"")))?;
+    }
+    Ok(t)
+}
+
+/// Refuses a command about alignment in a background.
+fn aligns_in_front(p: &Params) -> Result<()> {
+    if side_target(p)?.side == LayerSide::Background {
+        return Err(p.bad("components in a background are not aligned"));
+    }
+    Ok(())
 }
 
 /// One shape index from `key`.
@@ -508,6 +527,11 @@ fn run_add_component(s: &mut Session, v: &Value, id: &'static str, all: Option<b
         None => p.bool_or("allMasters", false)?,
     };
     let font = s.doc()?.font.clone();
+    let mut behind = side_target(&p)?;
+    if behind.side == LayerSide::Background || behind.resolve(&font)?.layer.is_background_layer() {
+        behind.layer = Some(behind.resolve(&font)?.layer.id.clone());
+        return add_behind(s, &p, &font, &behind, all_masters);
+    }
     let base = base_glyph(&p, &font, "component")?;
     check_no_cycle(&p, &ComponentIndex::new(&font), &t.glyph, &base)?;
     let addressed = t.resolve(&font)?.layer.id.clone();
@@ -544,6 +568,112 @@ fn run_add_component(s: &mut Session, v: &Value, id: &'static str, all: Option<b
         Ok((changed, shape))
     })?;
     Ok(json!({ "glyph": t.glyph, "base": base, "layers": layers, "shape": shape }))
+}
+
+/// Puts glyphs into a background, or into a layer that is one: the first with its zero point at `at`, each further one beside
+/// the one before by its width and the kerning, and nothing aligns them. A glyph that would contain itself goes in as paths.
+fn add_behind(s: &mut Session, p: &Params, font: &Font, t: &Targets, all_masters: bool) -> Result<Value> {
+    let bases: Vec<String> = match p.opt_array("components")? {
+        Some(list) if list.len() > MAX_TARGETS => return Err(p.bad(format!("`components` holds at most {MAX_TARGETS} glyphs"))),
+        Some(list) => list
+            .iter()
+            .map(|one| one.as_str().filter(|name| font.glyph(name).is_some()).map(str::to_owned))
+            .collect::<Option<_>>()
+            .ok_or_else(|| p.bad("`components` must hold names of glyphs of the font"))?,
+        None => vec![base_glyph(p, font, "component")?],
+    };
+    if bases.is_empty() {
+        return Err(p.bad("`components` is empty"));
+    }
+    let at = match p.opt_array("at")? {
+        Some(at) => match (at.first().and_then(Value::as_f64), at.get(1).and_then(Value::as_f64)) {
+            (Some(x), Some(y)) if in_range(x) && in_range(y) => (x, y),
+            _ => return Err(p.bad(format!("`at` must be [x, y] within ±{MAX_COORDINATE}"))),
+        },
+        None => (0.0, 0.0),
+    };
+    let after = p.opt_str("after")?.map(str::to_owned);
+    let resolved = t.resolve(font)?;
+    let addressed = resolved.layer;
+    let drawings: Vec<&Layer> = if all_masters { resolved.glyph.layers.iter().filter(|l| l.is_master_layer()).collect() } else { vec![addressed] };
+    let index = ComponentIndex::new(font);
+    let within: HashSet<String> = index.dependents([t.glyph.as_str()]).into_iter().collect();
+    let kerning = KernIndex::new(font);
+    let mut added: Vec<(String, Vec<Shape>)> = Vec::new();
+    let mut end = at.0;
+    // Of each glyph on the addressed layer: how many shapes it is, and where the next would stand.
+    let mut placed: Vec<(usize, f64)> = Vec::new();
+    let mut held = 0usize;
+    for layer in drawings {
+        let (mut x, mut before, mut shapes) = (at.0, after.as_deref(), Vec::new());
+        for base in &bases {
+            let from = shapes.len();
+            let glyph = font.glyph(base).ok_or_else(|| p.bad(format!("there is no glyph `{base}`")))?;
+            let drawn = glyph.layers.iter().find(|l| l.id == layer.master).or_else(|| glyph.layers.first());
+            let Some(drawn) = drawn else { return Err(p.bad(format!("glyph `{base}` has no drawing"))) };
+            if let Some(before) = before
+                && let Ok(Some(pair)) = kerning.lookup(Direction::Ltr, &layer.master, before, base)
+            {
+                x += pair.value;
+            }
+            if !in_range(x) {
+                return Err(p.bad(format!("the glyphs would reach beyond ±{MAX_COORDINATE}")));
+            }
+            if *base == t.glyph || within.contains(base) {
+                let paths = decompose_with_pens(font, drawn, &drawn.shapes, |_| true).map_err(|m| p.bad(m))?;
+                for mut shape in paths {
+                    if let Shape::Path(path) = &mut shape {
+                        for node in &mut path.nodes {
+                            node.x += x;
+                            node.y += at.1;
+                        }
+                    }
+                    shapes.push(shape);
+                }
+            } else {
+                let mut part = Component::new(base, x, at.1);
+                part.info.alignment = Alignment::Disabled;
+                shapes.push(Shape::Component(part));
+            }
+            held = held.saturating_add(shapes.len().saturating_sub(from));
+            if held > MAX_TARGETS {
+                return Err(p.bad(format!("that is more than {MAX_TARGETS} shapes")));
+            }
+            x += drawn.width;
+            before = Some(base);
+            if layer.id == addressed.id {
+                placed.push((shapes.len().saturating_sub(from), x));
+            }
+        }
+        if layer.id == addressed.id {
+            end = x;
+        }
+        added.push((layer.id.clone(), shapes));
+    }
+    let (layers, numbers) = s.edit("Add Component", |f| {
+        let mut changed = Vec::new();
+        let mut numbers = Vec::new();
+        for (id, shapes) in &added {
+            let mut one = t.clone();
+            one.layer = Some(id.clone());
+            one.edit_side(f, |layer| {
+                let from = layer.shapes.len();
+                if from.saturating_add(shapes.len()) > MAX_LAYER_COMPONENTS {
+                    return Err(p.bad(format!("layer `{id}` would hold more than {MAX_LAYER_COMPONENTS} shapes")));
+                }
+                layer.shapes.extend(shapes.iter().cloned());
+                if t.layer.as_ref() == Some(id) {
+                    numbers = (from..layer.shapes.len()).collect();
+                }
+                Ok(())
+            })?;
+            changed.push(id.clone());
+        }
+        Ok((changed, numbers))
+    })?;
+    Ok(
+        json!({ "glyph": t.glyph, "base": bases.first(), "layers": layers, "shape": numbers.first(), "shapes": numbers, "end": end, "placed": placed }),
+    )
 }
 
 /// Appends a component of `base` at offset zero; its shape index.
@@ -763,18 +893,23 @@ impl TransformEdit {
 
 fn set_transform(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("component.setTransform", v)?;
-    let t = layer_target(&p)?;
+    let t = side_target(&p)?;
     let font = s.doc()?.font.clone();
     let r = t.resolve(&font)?;
-    let (list, many) = component_or_list(&p, r.layer)?;
+    let seen = on_side(r.layer, t.side);
+    let (list, many) = component_or_list(&p, &seen)?;
     let edit = TransformEdit::read(&p)?;
     let step = grid(&font);
     let data = s.glyph_data()?;
-    let modes: HashMap<usize, AlignMode> = align::aligned_components(&font, &data, r.glyph, r.layer).into_iter().collect();
+    let modes: HashMap<usize, AlignMode> = if t.side == LayerSide::Foreground {
+        align::aligned_components(&font, &data, r.glyph, r.layer).into_iter().collect()
+    } else {
+        HashMap::new()
+    };
     let mut skipped = Skipped::new();
     let mut next: HashMap<usize, Transform> = HashMap::new();
     for &i in &list {
-        let Some(c) = component_at(r.layer, i) else { continue };
+        let Some(c) = component_at(&seen, i) else { continue };
         match edit.apply(c, modes.get(&i).copied(), step) {
             Ok(t) if within(&t) => {
                 next.insert(i, t);
@@ -786,8 +921,8 @@ fn set_transform(s: &mut Session, v: &Value) -> Result<Value> {
     if next.is_empty() {
         return Err(none_taken(&p, &skipped));
     }
-    let mut plan = Plan::of(&font, &p, &t)?;
-    let on_layer = |layer: &Layer| matching_transforms(&font, &data, r.glyph, r.layer, layer, &edit, &next, step);
+    let mut plan = if t.side == LayerSide::Foreground { Plan::of(&font, &p, &t)? } else { None };
+    let on_layer = |layer: &Layer| matching_transforms(&font, &data, r.glyph, &seen, layer, &edit, &next, step);
     if let Some(plan) = &mut plan {
         plan.leave_out(&font, |layer| on_layer(layer).err());
     }
@@ -798,7 +933,7 @@ fn set_transform(s: &mut Session, v: &Value) -> Result<Value> {
         .collect();
     s.edit("Set Component Transform", |f| {
         for (at, transforms) in std::iter::once((&t, &next)).chain(others.iter().map(|(at, transforms)| (at, transforms))) {
-            at.edit_layer(f, |layer| {
+            at.edit_side(f, |layer| {
                 for (&i, transform) in transforms {
                     let Some(c) = component_at_mut(layer, i) else { continue };
                     if c.transform != *transform {
@@ -815,7 +950,7 @@ fn set_transform(s: &mut Session, v: &Value) -> Result<Value> {
     })?;
     if many {
         let changed: Vec<usize> = list.iter().copied().filter(|i| next.contains_key(i)).collect();
-        let mut left = skipped_json(r.layer, &skipped);
+        let mut left = skipped_json(&seen, &skipped);
         let mut out = with_matched(json!({"glyph": t.glyph, "layer": r.layer.id, "components": changed}), plan);
         if let Some(out) = out.as_object_mut() {
             if let (Some(list), Some(Value::Array(layers))) = (left.as_array_mut(), out.remove("skipped")) {
@@ -890,10 +1025,10 @@ fn matching_transforms(
 
 fn set_base_glyph(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("component.setBaseGlyph", v)?;
-    let t = layer_target(&p)?;
+    let t = side_target(&p)?;
     let font = s.doc()?.font.clone();
     let r = t.resolve(&font)?;
-    let (list, many) = component_or_list(&p, r.layer)?;
+    let (list, many) = component_or_list(&p, &*on_side(r.layer, t.side))?;
     let base = p.str("base")?;
     if font.glyph(base).is_none() {
         return Err(p.bad(format!("`base`: there is no glyph `{base}`")));
@@ -901,7 +1036,7 @@ fn set_base_glyph(s: &mut Session, v: &Value) -> Result<Value> {
     check_no_cycle(&p, &ComponentIndex::new(&font), &t.glyph, base)?;
     let layer_id = r.layer.id.clone();
     s.edit("Change Component Glyph", |f| {
-        t.edit_layer(f, |layer| {
+        t.edit_side(f, |layer| {
             for &i in &list {
                 if let Some(c) = component_at_mut(layer, i)
                     && c.glyph != base
@@ -922,7 +1057,7 @@ fn set_base_glyph(s: &mut Session, v: &Value) -> Result<Value> {
 
 fn move_components(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("component.move", v)?;
-    let t = layer_target(&p)?;
+    let t = side_target(&p)?;
     let dx = p.opt_f64("dx")?.unwrap_or(0.0);
     let dy = p.opt_f64("dy")?.unwrap_or(0.0);
     if !in_range(dx) || !in_range(dy) {
@@ -930,14 +1065,19 @@ fn move_components(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let font = s.doc()?.font.clone();
     let r = t.resolve(&font)?;
-    let list = component_indices(&p, r.layer)?;
+    let seen = on_side(r.layer, t.side);
+    let list = component_indices(&p, &seen)?;
     let data = s.glyph_data()?;
     // Read once for the layer: a layer may hold tens of thousands of components.
-    let modes: HashMap<usize, AlignMode> = align::aligned_components(&font, &data, r.glyph, r.layer).into_iter().collect();
+    let modes: HashMap<usize, AlignMode> = if t.side == LayerSide::Foreground {
+        align::aligned_components(&font, &data, r.glyph, r.layer).into_iter().collect()
+    } else {
+        HashMap::new()
+    };
     // (index, dx, dy) for each component, after the lock and alignment rules.
     let mut moves = Vec::with_capacity(list.len());
     for &i in &list {
-        if component_at(r.layer, i).is_some_and(|c| c.info.locked) {
+        if component_at(&seen, i).is_some_and(|c| c.info.locked) {
             return Err(p.bad(format!("component {i} is locked: unlock it to move it")));
         }
         match modes.get(&i) {
@@ -956,7 +1096,7 @@ fn move_components(s: &mut Session, v: &Value) -> Result<Value> {
     let step = grid(&font);
     let layer_id = r.layer.id.clone();
     s.edit("Move Component", |f| {
-        t.edit_layer(f, |layer| {
+        t.edit_side(f, |layer| {
             for &(i, dx, dy) in &moves {
                 let Some(c) = component_at_mut(layer, i) else { continue };
                 let (x, y) = match &mut c.transform {
@@ -1000,6 +1140,7 @@ pub(super) fn anchor_refusal(p: &Params, font: &Font, data: &GlyphData, layer: &
 
 fn set_anchor(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("component.setAnchor", v)?;
+    aligns_in_front(&p)?;
     let t = layer_target(&p)?;
     let font = s.doc()?.font.clone();
     let r = t.resolve(&font)?;
@@ -1076,12 +1217,20 @@ enum Flag {
 
 fn set_flags(s: &mut Session, v: &Value, id: &'static str, label: &str, flag: Flag) -> Result<Value> {
     let p = Params::new(id, v)?;
-    let t = layer_target(&p)?;
+    let t = side_target(&p)?;
+    if let Flag::Align(_) = flag {
+        aligns_in_front(&p)?;
+    }
     let font = s.doc()?.font.clone();
     let r = t.resolve(&font)?;
-    let list = component_indices(&p, r.layer)?;
+    let seen = on_side(r.layer, t.side);
+    let list = component_indices(&p, &seen)?;
     let data = s.glyph_data()?;
-    let aligned: HashSet<usize> = align::aligned_components(&font, &data, r.glyph, r.layer).into_iter().map(|(i, _)| i).collect();
+    let aligned: HashSet<usize> = if t.side == LayerSide::Foreground {
+        align::aligned_components(&font, &data, r.glyph, r.layer).into_iter().map(|(i, _)| i).collect()
+    } else {
+        HashSet::new()
+    };
     if let Flag::Lock(true) = flag
         && let Some(i) = list.iter().copied().find(|i| aligned.contains(i))
     {
@@ -1116,7 +1265,7 @@ fn set_flags(s: &mut Session, v: &Value, id: &'static str, label: &str, flag: Fl
     let enabled = |i: usize| if forced || left.contains(&i) { Alignment::Forced } else { Alignment::Default };
     let layer_id = r.layer.id.clone();
     s.edit(label, |f| {
-        t.edit_layer(f, |layer| {
+        t.edit_side(f, |layer| {
             if let Flag::Align(_) = flag {
                 crate::stated_placement::alignment_chosen(layer);
             }

@@ -104,10 +104,7 @@ impl Properties {
             }
             About::Component(chosen) => {
                 component_head(ui, cx, chosen);
-                // The engine's commands for components are for the foreground.
-                if chosen.side == "foreground" {
-                    self.component.show(ui, cx, chosen);
-                }
+                self.component.show(ui, cx, chosen);
             }
             About::Attached(own) => {
                 let hints: Vec<usize> = selection.hints.iter().copied().collect();

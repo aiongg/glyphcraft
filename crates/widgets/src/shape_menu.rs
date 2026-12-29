@@ -309,6 +309,8 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
     // The open letter carries them out, which has the tools; with the Text tool there is none.
     let wish = |row: &'static str| (cx.tool() != Tool::Text).then_some(Act::Wish(row));
     match slug {
+        // About the letter in the line, so only where the canvas was clicked.
+        "set-contextual-alternate" => right.at.and_then(|_| line(row.label, Some(Act::Own("set-contextual-alternate")))),
         // The clipboard holds no picture.
         "cut" | "copy" | "paste" if right.number == "21.2.8" => None,
         "delete" if right.number == "21.2.8" => {

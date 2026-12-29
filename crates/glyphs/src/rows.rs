@@ -104,10 +104,21 @@ fn wish(cx: &Cx<'_>, row: &'static str) {
 
 fn run_on(cx: &Cx<'_>, command: &'static str) {
     let glyphs = targets(cx);
-    if glyphs.is_empty() {
+    // A background has no anchors.
+    if glyphs.is_empty() || (cx.in_background() && matches!(command, "glyph.setAnchors" | "glyph.resetAnchors")) {
         return;
     }
     let mut params = json!({ "glyphs": glyphs });
+    if cx.in_background()
+        && command == "glyph.decomposeGlyph"
+        && let Some(map) = params.as_object_mut()
+    {
+        // The command takes a side only with one glyph, the open letter.
+        if let Some(open) = map.remove("glyphs").and_then(|glyphs| glyphs.get(0).cloned()) {
+            map.insert("glyph".into(), open);
+        }
+        map.insert("side".into(), json!("background"));
+    }
     // The drawing one sees: in a letter that can be a version or a special layer.
     let layer = if cx.selected_letters().is_empty() { cx.layer().or(cx.master()) } else { cx.master() };
     if let (Some(layer), Some(map)) = (layer, params.as_object_mut())
@@ -141,6 +152,11 @@ fn show_in_glyphs(cx: &Cx<'_>) {
     });
 }
 
+/// A row that changes the drawing in front, so it can't be used while the background is worked on.
+fn in_front(cx: &Cx<'_>) -> RowState {
+    if cx.in_background() { RowState::OFF } else { has_targets(cx) }
+}
+
 fn in_a_tab(cx: &Cx<'_>) -> RowState {
     enabled(cx.tab().is_some() && acting::any(cx))
 }
@@ -162,8 +178,8 @@ pub const ROWS: &[RowDef] = &[
     RowDef::new("glyph.update-glyph-info", |cx| run_on(cx, "glyph.updateGlyphInfo")).when(has_targets),
     RowDef::new(review::REVIEWED, reviewed).when(has_targets),
     RowDef::new("glyph.to-review", |cx| review::to_review(cx, targets(cx))).when(has_targets),
-    RowDef::new("glyph.create-composite", create_composite).when(has_targets),
+    RowDef::new("glyph.create-composite", create_composite).when(in_front),
     RowDef::new("glyph.decompose", |cx| run_on(cx, "glyph.decomposeGlyph")).when(has_targets),
-    RowDef::new("glyph.set-anchors", |cx| run_on(cx, "glyph.setAnchors")).when(has_targets),
-    RowDef::new("glyph.reset-anchors", |cx| run_on(cx, "glyph.resetAnchors")).when(has_targets),
+    RowDef::new("glyph.set-anchors", |cx| run_on(cx, "glyph.setAnchors")).when(in_front),
+    RowDef::new("glyph.reset-anchors", |cx| run_on(cx, "glyph.resetAnchors")).when(in_front),
 ];
