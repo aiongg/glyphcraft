@@ -291,8 +291,13 @@ impl Row<'_, '_> {
         let look = Look::of(ui);
         let is = act::column(self.cx, self.here, line, lock);
         let Some(is) = is else {
-            let front = self.here.background && line.place() == Some(Place::front(self.here.open));
-            if !lock && front && matches!(line.what, What::Anchors) {
+            // The drawing whose anchors give way: that of the built-in background, or the master under a background layer.
+            let under = if self.here.background {
+                Some(self.here.open)
+            } else {
+                self.here.layer(self.here.open).filter(|layer| layer.is_background_layer()).map(|_| self.here.master)
+            };
+            if !lock && matches!(line.what, What::Anchors) && under.is_some_and(|id| line.place() == Some(Place::front(id))) {
                 icons::paint(ui.painter(), cell.center(), "eye", size::ICON, look.pale);
                 let over = ui.interact(cell, ui.scope_id().with((&line.key, lock)), Sense::hover());
                 over.on_hover_text("Anchors aren't drawn while a background is edited");
