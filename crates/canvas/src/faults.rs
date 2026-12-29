@@ -4,7 +4,7 @@
 use egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
 use glyphcraft_kit::engine::interp::labels::{layer_title, special_label};
 use glyphcraft_kit::engine::model::{Layer, LayerSide, Path, Shape as Part, width_points};
-use glyphcraft_kit::menu::{context_menu, menu_row};
+use glyphcraft_kit::menu::{context_menu, menu_row, menu_row_why, menu_under};
 use glyphcraft_kit::{Look, Tool, Value, gap, json, size};
 use glyphcraft_tools::{Item, Selection};
 use glyphcraft_widgets::Asked;
@@ -57,10 +57,21 @@ pub(crate) struct Faults {
 struct Unlike {
     glyph: String,
     words: String,
-    /// The master a click on the words opens.
-    go: Option<String>,
+    /// What a click on the words offers where masters are empty.
+    empty: Option<Empty>,
     /// Nothing can be calculated between the masters. Else the shapes only change places on the way.
     stops: bool,
+}
+
+/// The masters of a glyph that have nothing drawn.
+struct Empty {
+    masters: Vec<String>,
+    /// The next one after the open master, in the order of the font.
+    next: Option<String>,
+    /// The master whose drawing the empty ones can get: the open one, or the only one that has a drawing.
+    from: Option<String>,
+    /// One master is drawn: the letter was begun, and nothing is wrong yet.
+    begun: bool,
 }
 
 fn pairs(place: &Value, key: &str) -> Vec<(usize, usize)> {
@@ -94,7 +105,9 @@ impl Faults {
                 self.compare(ui, &open);
             }
             if let Some(unlike) = self.unlike.as_ref().filter(|unlike| *unlike.glyph == *open.glyph.name) {
-                bar(ui, &open, unlike, if unlike.stops { page.look.bad } else { page.look.unsaved });
+                let begun = unlike.empty.as_ref().is_some_and(|empty| empty.begun);
+                let (bad, look) = (if unlike.stops { page.look.bad } else { page.look.unsaved }, &page.look);
+                bar(ui, &open, unlike, if begun { (look.quiet, look.quiet) } else { (bad, look.bad) });
             }
         }
         // The check reads the front only.
@@ -200,21 +213,51 @@ impl Faults {
         let widths = || uneven_widths(open).map(|words| ((words, None), true));
         let order = || causes().find(|cause| cause.get("cause").and_then(Value::as_str) == Some("order")).map(|cause| (said(cause), false));
         let unlike = stops.or_else(widths).or_else(order);
-        self.unlike = unlike.map(|((words, go), stops)| Unlike { glyph: open.glyph.name.to_string(), words, go, stops });
+        self.unlike = unlike.map(|((words, empty), stops)| Unlike { glyph: open.glyph.name.to_string(), words, empty, stops });
     }
 }
 
-/// How many masters have nothing drawn, and the first of them to go to. `None` when every master has its drawing: the
-/// empty one is another drawing then.
-fn empty_masters(open: &Open<'_>) -> Option<(String, Option<String>)> {
+/// How many masters have nothing drawn, and what can be done about them. `None` when every master has its drawing: the empty
+/// one is another drawing then.
+fn empty_masters(open: &Open<'_>) -> Option<(String, Option<Empty>)> {
+    let masters = &open.doc.font.masters;
     let drawn = |id: &str| open.glyph.layers.iter().any(|layer| layer.id == id && !layer.shapes.is_empty());
-    let empty: Vec<_> = open.doc.font.masters.iter().filter(|master| !drawn(&master.id)).collect();
-    let first = empty.iter().find(|master| master.id != open.layer.id).or_else(|| empty.first())?;
+    let empty: Vec<_> = masters.iter().filter(|master| !drawn(&master.id)).collect();
     let words = match empty.as_slice() {
+        [] => return None,
         [one] => format!("{} is empty", one.name),
         several => format!("{} masters are empty", several.len()),
     };
-    Some((words, Some(first.id.clone()).filter(|id| *id != open.layer.id)))
+    let here = masters.iter().position(|master| master.id == open.master.id).unwrap_or(0);
+    let around = masters.iter().skip(here.saturating_add(1)).chain(masters.iter().take(here));
+    let next = around.map(|master| &master.id).find(|id| !drawn(id)).cloned();
+    let begun = masters.len() - empty.len() == 1;
+    let from = Some(&open.master.id).filter(|id| drawn(id)).or_else(|| masters.iter().map(|master| &master.id).find(|id| begun && drawn(id)));
+    let masters = empty.iter().map(|master| master.id.clone()).collect();
+    Some((words, Some(Empty { masters, next, from: from.cloned(), begun })))
+}
+
+impl Empty {
+    fn menu(&self, ui: &mut Ui, open: &Open<'_>) {
+        let cx = open.page.cx;
+        let why = if open.glyph.info.locked { "The letter is locked" } else { "Open a master that has a drawing first" };
+        let from = self.from.as_ref().filter(|_| !open.glyph.info.locked);
+        if menu_row_why(ui, "Copy to Empty Masters", from.is_some(), why)
+            && let Some(from) = from
+        {
+            let copy = |to: &String| {
+                let params = json!({ "glyphs": [open.glyph.name], "from": from, "to": to, "whole": true });
+                json!({ "command": "edit.copyLayerToLayer", "params": params })
+            };
+            let steps: Vec<Value> = self.masters.iter().map(copy).collect();
+            cx.run("command.batch", json!({ "label": "Copy to Empty Masters", "steps": steps }));
+        }
+        if menu_row_why(ui, "Go to Next Empty Master", self.next.is_some(), "No other master is empty")
+            && let Some(master) = self.next.clone()
+        {
+            cx.desk(move |desk, stand| desk.show_letter_master(stand, &master));
+        }
+    }
 }
 
 /// A stroke with another number of width points on a segment than in another master. One without any there is no mistake: it
@@ -238,12 +281,13 @@ fn uneven_widths(open: &Open<'_>) -> Option<String> {
     None
 }
 
-/// The bar over the letter, red where nothing can be calculated between the masters, with the reason above it where the
+/// The bar over the letter, red where nothing can be calculated between the masters and gray while only one is drawn, with the reason above it where the
 /// letter is large, else under the pointer. Both stand above everything that is drawn and stay inside the page.
-fn bar(ui: &mut Ui, open: &Open<'_>, unlike: &Unlike, color: Color32) {
+fn bar(ui: &mut Ui, open: &Open<'_>, unlike: &Unlike, (color, ink): (Color32, Color32)) {
     let (look, room) = (&open.page.look, open.page.room);
-    let (left, right) = (open.origin.x, open.at(open.layer.width, 0.0).x);
-    let galley = ui.painter().layout_no_wrap(unlike.words.clone(), FontId::proportional(size::SMALL), look.bad);
+    let (left, right) = crate::behind::sides(open);
+    let (left, right) = (open.at(left, 0.0).x, open.at(right, 0.0).x);
+    let galley = ui.painter().layout_no_wrap(unlike.words.clone(), FontId::proportional(size::SMALL), ink);
     let said = open.page.em(open.row) >= ROOMY && galley.size().x + 2.0 * gap::S < room.width();
     // The highest of the letter's heights, its drawing and its anchors.
     let drawn = open.outline().map_or(f64::MIN, |path| kurbo::Shape::bounding_box(&*path).y1);
@@ -261,16 +305,15 @@ fn bar(ui: &mut Ui, open: &Open<'_>, unlike: &Unlike, color: Color32) {
         let aside = (room.left() + gap::S - place.left()).max(0.0) - (place.right() - room.right() + gap::S).max(0.0);
         let place = place.translate(vec2(aside, 0.0));
         painter.rect_filled(place.expand(2.0), 2.0, look.paper);
-        painter.galley(place.min, galley, look.bad);
-        let Some(master) = unlike.go.clone() else { return };
+        painter.galley(place.min, galley, ink);
+        let Some(empty) = &unlike.empty else { return };
         let response = ui.interact(place.expand(2.0), ui.scope_id().with("unlike.go"), Sense::click());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &unlike.words));
         if response.hovered() {
-            ui.painter().hline(place.x_range(), place.bottom(), Stroke::new(1.0, look.bad));
+            ui.painter().hline(place.x_range(), place.bottom(), Stroke::new(1.0, ink));
         }
-        if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-            open.page.cx.desk(move |desk, stand| desk.show_letter_master(stand, &master));
-        }
+        let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+        menu_under(ui, &response, "Empty Masters", |ui| empty.menu(ui, open));
         return;
     }
     let near = Rect::from_x_y_ranges(bar.x_range(), bar.top() - BAR..=bar.bottom() + BAR).intersect(room);
