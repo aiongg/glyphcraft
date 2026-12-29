@@ -29,6 +29,8 @@ impl Part for Component {
     }
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
+        let targets = targets(cx);
+        self.field.leave_out(targets.first().filter(|_| targets.len() == 1).cloned());
         if self.field.show(ui, cx) && self.press("Add", cx) {
             cx.close(ID);
         }

@@ -19,6 +19,9 @@ const ANCHOR: (f32, f32) = (4.0, 5.5);
 const NEAR: f32 = 8.0;
 /// With more anchors than this their names stand where they fall.
 const MOST_NAMES: usize = 200;
+/// The room a node keeps free of names, and the most nodes asked.
+const NODE: f32 = 12.0;
+const MOST_NODES: usize = 1_000;
 
 /// The line that was drawn, inside its stroke.
 fn middle_lines(painter: &Painter, open: &Open<'_>) {
@@ -233,8 +236,13 @@ pub(crate) fn anchors(ui: &Ui, open: &Open<'_>, selection: &Selection) {
     let red = look.marks.get(1).copied().unwrap_or(look.bad);
     let near = painter.clip_rect().expand(16.0);
     let seen: Vec<_> = open.layer.anchors.iter().map(|anchor| (anchor, open.at(anchor.x, anchor.y))).filter(|(_, at)| near.contains(*at)).collect();
-    // The names written so far, and the anchors themselves: a name goes where it covers none of them.
+    // The names written so far, the anchors and the nodes: a name goes where it covers none of them.
     let mut taken: Vec<Rect> = seen.iter().map(|(_, at)| Rect::from_center_size(*at, Vec2::splat(2.0 * half))).collect();
+    let anchors = taken.len();
+    let paths = open.layer.shapes.iter().filter_map(|shape| if let Part::Path(path) = shape { Some(path) } else { None });
+    let nodes = paths.flat_map(|path| &path.nodes).map(|node| open.at(node.x, node.y)).filter(|at| near.contains(*at));
+    taken.extend(nodes.take(MOST_NODES).map(|at| Rect::from_center_size(at, Vec2::splat(NODE))));
+    let mut written = anchors;
     for (anchor, at) in seen {
         let chosen = selection.anchors.contains(&anchor.name);
         let (inside, edge) = if chosen { (look.hand, look.hand) } else { (look.paper, red) };
@@ -245,14 +253,21 @@ pub(crate) fn anchors(ui: &Ui, open: &Open<'_>, selection: &Selection) {
             let color = if chosen { look.hand } else { look.quiet };
             let galley = painter.layout_no_wrap(name, FontId::proportional(size::SMALL), color);
             let away = half + gap::XS;
-            let places = [
-                (Align2::LEFT_CENTER, vec2(away, 0.0)),
-                (Align2::RIGHT_CENTER, vec2(-away, 0.0)),
-                (Align2::CENTER_BOTTOM, vec2(0.0, -away)),
-                (Align2::CENTER_TOP, vec2(0.0, away)),
-            ]
-            .map(|(align, by)| align.anchor_size(at + by, galley.size()));
-            let free = places.iter().copied().find(|words| taken.len() > MOST_NAMES || !taken.iter().any(|other| other.intersects(*words)));
+            // Beside its anchor, else further out.
+            let around = |away: f32| {
+                [
+                    (Align2::LEFT_CENTER, vec2(away, 0.0)),
+                    (Align2::RIGHT_CENTER, vec2(-away, 0.0)),
+                    (Align2::CENTER_BOTTOM, vec2(0.0, -away)),
+                    (Align2::CENTER_TOP, vec2(0.0, away)),
+                ]
+                .map(|(align, by)| align.anchor_size(at + by, galley.size()))
+            };
+            let places = around(away);
+            let many = written > MOST_NAMES;
+            let free = places.iter().copied().chain(around(away + NODE * 1.5));
+            let free = free.into_iter().find(|words| many || !taken.iter().any(|other| other.intersects(*words)));
+            written = written.saturating_add(1);
             let [right, ..] = places;
             let words = free.unwrap_or(right);
             taken.push(words);

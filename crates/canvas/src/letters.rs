@@ -95,11 +95,9 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
                 icons::paint(painter, pos2(at.x + (letter.advance * page.camera.scale) as f32 / 2.0, top + 9.0), "lock", 12.0, page.look.quiet);
             }
         }
-        if page.cx.is_on(NUMBERS) {
-            numbers(ui, page, doc, row, bottom);
-        }
+        let deep = if page.cx.is_on(NUMBERS) { Some(numbers(ui, page, doc, row, bottom)) } else { None };
         if !alone {
-            master_names(ui, page, doc, row, bottom);
+            master_names(ui, page, doc, row, (bottom, deep));
         }
     }
     if tab.is_empty()
@@ -194,7 +192,7 @@ fn kerning(ui: &Ui, page: &Page<'_>, row: &Row, (top, bottom): (f32, f32)) {
 
 /// The names of the masters under the letters that are shown in another one than their line. A name that has no room is cut;
 /// that of the open letter and the one under the pointer stand whole, and the names they reach over are left out.
-fn master_names(ui: &Ui, page: &Page<'_>, doc: &DocState, row: &Row, bottom: f32) {
+fn master_names(ui: &Ui, page: &Page<'_>, doc: &DocState, row: &Row, (bottom, deep): (f32, Option<f32>)) {
     const HEIGHT: f32 = 16.0;
     /// The room for the name of a narrow letter that has no named one beside it.
     const LEAST: f32 = 40.0;
@@ -202,11 +200,7 @@ fn master_names(ui: &Ui, page: &Page<'_>, doc: &DocState, row: &Row, bottom: f32
     const APART: f32 = 8.0;
     // Below the numbers, or the value of the kerning; a letter that is larger than the page has it at the foot.
     let typing = page.cx.types_line();
-    let below = match (page.cx.is_on(NUMBERS), typing) {
-        (true, _) => 27.0,
-        (false, true) => 14.0,
-        (false, false) => 1.0,
-    };
+    let below = deep.unwrap_or(if typing { 14.0 } else { 1.0 });
     let top = (bottom + below).min(page.room.bottom() - HEIGHT);
     let named = |letter: &&Letter| letter.part_of.is_none() && letter.master != row.master;
     let mut cells: Vec<(Rect, &Letter)> = Vec::new();
@@ -248,31 +242,65 @@ fn master_names(ui: &Ui, page: &Page<'_>, doc: &DocState, row: &Row, bottom: f32
     }
 }
 
-/// Left side, width and right side under each letter that has room for them.
-fn numbers(ui: &Ui, page: &Page<'_>, doc: &DocState, row: &Row, bottom: f32) {
+/// Left side, width and right side under each letter that has room for them. A number that would reach into another
+/// one stands a row further down. Returns how far below the row they reach.
+fn numbers(ui: &Ui, page: &Page<'_>, doc: &DocState, row: &Row, bottom: f32) -> f32 {
+    /// The height of a row of numbers, the rows there are, and the least space between two numbers.
+    const LINE: f32 = 13.0;
+    const ROWS: u8 = 3;
+    const APART: f32 = 5.0;
     let small = FontId::proportional(size::SMALL);
     let place = |letter: &Letter| {
         let left = page.screen(letter.left(), row.bottom).x;
         (left, left + (letter.advance * page.camera.scale) as f32)
     };
-    for letter in row.letters.iter().filter(|letter| letter.part_of.is_none()) {
+    // The value of the kerning at the cursor has its place already.
+    let caret = page.cx.tab().filter(|tab| tab.text_selection().is_none()).map(|tab| tab.caret()).filter(|caret| caret.line == row.line);
+    let kerned = row.letters.iter().find(|letter| letter.kern != 0.0 && caret.is_some_and(|caret| caret.at == letter.at.letter));
+    let mut taken: Vec<Rect> = kerned
+        .map(|letter| {
+            let ([edge, _], back) = (letter.edges, if letter.right_to_left() { -letter.kern } else { letter.kern });
+            let middle = (page.screen(edge - back, row.top).x + page.screen(edge, row.top).x) / 2.0;
+            Rect::from_min_size(pos2(middle - 14.0, bottom + 2.0), vec2(28.0, LINE - 1.0))
+        })
+        .into_iter()
+        .collect();
+    let mut deep = LINE + 1.0;
+    let mut words = |number: f64, side: Align2, x: f32, first: u8, color| {
+        let galley = ui.painter().layout_no_wrap(format!("{}", number.round()), small.clone(), color);
+        let at = |line: u8| side.anchor_size(pos2(x, bottom + 1.0 + LINE * f32::from(line)), galley.size());
+        let free = |place: &Rect| !taken.iter().any(|other| other.expand2(vec2(APART, -2.0)).intersects(place.shrink2(vec2(0.0, 2.0))));
+        let line = (first..ROWS).find(|line| free(&at(*line))).unwrap_or(ROWS - 1);
+        let place = at(line);
+        deep = deep.max(1.0 + LINE * f32::from(line + 1));
+        taken.push(place);
+        ui.painter().galley(place.min, galley, color);
+    };
+    let shown = || {
+        row.letters.iter().filter(|letter| letter.part_of.is_none()).filter(|letter| {
+            let (left, right) = place(letter);
+            right >= page.room.left() && left <= page.room.right()
+        })
+    };
+    let bounds = |letter: &Letter| {
+        let path = page.cx.letters.outline(doc, &letter.glyph, &letter.master).filter(|path| !path.elements().is_empty());
+        path.map(|path| kurbo::Shape::bounding_box(&*path))
+    };
+    // The sides first: they stand at the edges of their letters. The widths fill in below.
+    for letter in shown() {
         let (left, right) = place(letter);
-        if right < page.room.left() || left > page.room.right() {
-            continue;
-        }
-        let width = letter.advance / row.scale;
-        let bounds = page.cx.letters.outline(doc, &letter.glyph, &letter.master).filter(|path| !path.elements().is_empty());
-        let bounds = bounds.map(|path| kurbo::Shape::bounding_box(&*path));
-        let words =
-            |number: f64, at: Align2, x: f32, y: f32, color| ui.painter().text(pos2(x, y), at, format!("{}", number.round()), small.clone(), color);
-        if right - left > 26.0 {
-            words(width, Align2::CENTER_TOP, (left + right) / 2.0, bottom + 14.0, page.look.quiet);
-        }
-        if let Some(bounds) = bounds.filter(|_| right - left > 40.0) {
-            words(bounds.x0, Align2::LEFT_TOP, left + 2.0, bottom + 1.0, page.look.text);
-            words(width - bounds.x1, Align2::RIGHT_TOP, right - 2.0, bottom + 1.0, page.look.text);
+        if let Some(bounds) = bounds(letter).filter(|_| right - left > 40.0) {
+            words(bounds.x0, Align2::LEFT_TOP, left + 2.0, 0, page.look.text);
+            words(letter.advance / row.scale - bounds.x1, Align2::RIGHT_TOP, right - 2.0, 0, page.look.text);
         }
     }
+    for letter in shown() {
+        let (left, right) = place(letter);
+        if right - left > 26.0 {
+            words(letter.advance / row.scale, Align2::CENTER_TOP, (left + right) / 2.0, 1, page.look.quiet);
+        }
+    }
+    deep
 }
 
 /// A glyph the font doesn't have: its character, pale, or its name in an empty box.

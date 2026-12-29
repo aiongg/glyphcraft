@@ -27,6 +27,11 @@ pub trait Part {
         Room::Size([440.0, 300.0])
     }
 
+    /// Whether a dialog lets the other windows of the app be used for now; otherwise they wait until it is closed.
+    fn stands_aside(&self) -> bool {
+        false
+    }
+
     /// Whether a button at the foot of a dialog can be pressed; otherwise it is gray, and Return does nothing.
     fn ready(&self, _button: &str, _cx: &Cx<'_>) -> bool {
         true

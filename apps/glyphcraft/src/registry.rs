@@ -17,6 +17,7 @@ const ON_AT_START: &[&str] = &[
 ];
 
 pub fn registry() -> Registry {
+    glyphcraft_glyphs::offer_menu();
     let mut registry = Registry {
         on_at_start: ON_AT_START.to_vec(),
         letter_bar: Some(glyphcraft_bars::letter),

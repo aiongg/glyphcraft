@@ -25,6 +25,8 @@ const HEAD: f32 = 20.0;
 const SHOWN: [&str; 4] = ["All Pairs", "Groups Only", "Letters Only", "Selected Glyphs"];
 const MATCHES: [(&str, &str); 4] = [("contains", "Contains"), ("is", "Exactly"), ("beginsWith", "Begins With"), ("endsWith", "Ends With")];
 const DIRECTIONS: [(&str, &str); 3] = [("ltr", "Left to Right"), ("rtl", "Right to Left"), ("vertical", "Vertical")];
+/// The room of the arrow that says which column is sorted by.
+const ARROW: f32 = 10.0;
 /// The headings and the engine's words for sorting by them.
 const HEADS: [(&str, &str); 3] = [("Left", "left"), ("Right", "right"), ("Value", "value")];
 
@@ -118,7 +120,9 @@ impl Pairs {
         ui.spacing_mut().item_spacing.y = 0.0;
         for ((name, head), need) in self.longest.iter().zip(HEADS).zip(&mut self.needs) {
             // A column is as wide as its heading at least.
-            *need = wide(ui, name, size::WORDS).max(wide(ui, head.0, size::SMALL)) + 2.0;
+            // The number's column has the arrow of the sorting beside its heading, not over it.
+            let arrow = if head.1 == "value" { ARROW } else { 0.0 };
+            *need = wide(ui, name, size::WORDS).max(wide(ui, head.0, size::SMALL) + arrow) + 2.0;
         }
         self.headings(ui);
 
@@ -330,7 +334,7 @@ impl Pairs {
             let font = FontId::proportional(size::SMALL);
             let align = if at == 2 { Align2::RIGHT_CENTER } else { Align2::LEFT_CENTER };
             // The arrow stands beside the word, on the side that has room.
-            let arrow = 10.0;
+            let arrow = ARROW;
             let room = match sorted {
                 Some(_) if at == 2 => cell.with_max_x(cell.right() - arrow),
                 _ => cell,

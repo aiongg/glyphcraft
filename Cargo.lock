@@ -3801,6 +3801,7 @@ dependencies = [
  "glyphcraft-fontinfo",
  "glyphcraft-format",
  "glyphcraft-geom",
+ "glyphcraft-glyphdata",
  "glyphcraft-glyphquery",
  "glyphcraft-hinting",
  "glyphcraft-io-svg",
@@ -4062,6 +4063,7 @@ name = "glyphcraft-glyphs"
 version = "0.1.0-alpha.1"
 dependencies = [
  "egui",
+ "glyphcraft-glyphquery",
  "glyphcraft-kit",
  "glyphcraft-widgets",
 ]
@@ -4278,6 +4280,7 @@ dependencies = [
  "craft",
  "egui",
  "glyphcraft-features",
+ "glyphcraft-glyphquery",
  "glyphcraft-kit",
  "glyphcraft-spacing",
  "glyphcraft-tools",

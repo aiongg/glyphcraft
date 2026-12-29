@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use glyphcraft_kit::engine::Session;
+use glyphcraft_kit::engine::model::glyphdata::GlyphData;
 use glyphcraft_kit::engine::model::{Font, glyph_props};
 use glyphcraft_kit::{Value, json, plain};
 use glyphcraft_spacing::kerning::{Direction, KernIndex, Position};
@@ -105,20 +106,31 @@ impl Found {
 }
 
 /// The pairs of a text. Letters with a space between them are none.
-fn beside(font: &Font, text: &str, notes: &mut Vec<String>) -> Result<Vec<(String, String)>, String> {
+fn beside(font: &Font, data: &GlyphData, text: &str, notes: &mut Vec<String>) -> Result<Vec<(String, String)>, String> {
     let items = parse(font, text, MOST_LETTERS).map_err(|e| e.to_string())?;
     let (mut pairs, mut last) = (Vec::new(), None::<String>);
-    let mut missing = String::new();
+    let mut missing: Vec<String> = Vec::new();
+    let mut lacked = |named: String| {
+        if !missing.contains(&named) && missing.len() < NAMED {
+            missing.push(named);
+        }
+    };
     for item in items {
         last = match item {
             Item::Glyph { typed: Some(typed), .. } if typed.is_whitespace() => None,
+            // A name the font has no glyph for, as the tab holds a letter it lacks.
+            Item::Glyph { name, .. } if font.glyph(&name).is_none() => {
+                let character = data.record(&name).and_then(|record| record.unicode).and_then(char::from_u32);
+                lacked(character.map_or_else(|| name.to_string(), String::from));
+                None
+            }
             Item::Glyph { name, .. } => {
                 pairs.extend(last.map(|last| (last, name.to_string())));
                 Some(name.to_string())
             }
             Item::Missing(character) => {
-                if !character.is_whitespace() && !missing.contains(character) && missing.chars().count() < NAMED {
-                    missing.push(character);
+                if !character.is_whitespace() {
+                    lacked(character.to_string());
                 }
                 None
             }
@@ -126,8 +138,7 @@ fn beside(font: &Font, text: &str, notes: &mut Vec<String>) -> Result<Vec<(Strin
         };
     }
     if !missing.is_empty() {
-        let named: Vec<String> = missing.chars().map(String::from).collect();
-        notes.push(format!("The font has no {}", named.join(", ")));
+        notes.push(format!("The font has no {}", missing.join(", ")));
     }
     let mut seen = HashSet::new();
     pairs.retain(|pair| seen.insert(pair.clone()));
@@ -165,7 +176,7 @@ pub fn found(session: &mut Session, question: &Question) -> Result<Found, String
             if reads_left(&mut names.iter()) { "rtl" } else { "ltr" }
         }
         Pairs::Text(text) => {
-            let pairs = beside(&font, text, &mut notes)?;
+            let pairs = beside(&font, &data, text, &mut notes)?;
             if pairs.is_empty() {
                 return Ok(Found::none(notes, params));
             }

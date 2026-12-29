@@ -181,6 +181,7 @@ fn framed(ui: &mut Ui, dialog: &Dialog, options: &mut dyn FnMut(&mut Ui), body: 
             overlay.size_limits(most).window_from_content().body_scroll(false)
         };
         let shown = shown.resizable(matches!(dialog.room, Room::Size(_))).overlay(limits);
+        let shown = if dialog.aside { shown.overlay(Overlay::modeless) } else { shown };
         // A filter changes the letters while it is open: its window opens beside them, and again where it was left.
         let shown = if dialog.key == FILTER {
             let here = ctx.content_rect();

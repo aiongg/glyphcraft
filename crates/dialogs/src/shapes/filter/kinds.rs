@@ -359,6 +359,16 @@ impl Kind {
         })
     }
 
+    /// The range of a number of a field as far as the other values and the master's vertical stem narrow it: a stroke has
+    /// no width below 0, and stems stop thinning at about half their width.
+    pub fn limits(self, key: &str, values: &Values, stem: Option<f64>, (least, most): (f64, f64)) -> (f64, f64) {
+        match (self, key) {
+            (Kind::OffsetCurve, "horizontal" | "vertical") if self.flag(values, "makeStroke") => (0.0, most),
+            (Kind::ChangeWeight, "amount") => (stem.map_or(least, |stem| (-(stem / 2.0).floor()).max(least)), most),
+            _ => (least, most),
+        }
+    }
+
     pub fn flag(self, values: &Values, key: &str) -> bool {
         values.get(key).and_then(Value::as_bool).unwrap_or_else(|| matches!(self.field(key).map(|field| field.what), Some(What::Check(true))))
     }
@@ -439,8 +449,9 @@ impl Kind {
             Kind::Slanter => ("path.transformations", json!({"slant": number("slant"), "cursivy": flag("cursivy"), "origin": "halfXHeight"})),
             Kind::OffsetCurve => {
                 let stroke = self.flag(values, "makeStroke");
+                let stroked = |key| json!(self.number(values, key).max(self.limits(key, values, None, (-LONG, LONG)).0));
                 let mut params = json!({
-                    "horizontal": number("horizontal"), "vertical": number("vertical"), "makeStroke": stroke,
+                    "horizontal": stroked("horizontal"), "vertical": stroked("vertical"), "makeStroke": stroke,
                     "keepCompatible": flag("keepCompatible"),
                 });
                 if let Some(params) = params.as_object_mut().filter(|_| stroke) {

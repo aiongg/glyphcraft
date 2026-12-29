@@ -86,6 +86,7 @@ pub(crate) fn show(ui: &mut Ui, response: &Response, page: &Page<'_>, held: &Hel
                     show_rule(ui, cx, asked);
                 }
             }
+            Some("select-all") => typing::edit(&ctx, cx, "edit.select-all"),
             Some(clip @ ("cut" | "copy" | "paste" | "delete")) if !several.is_empty() => typing::edit(&ctx, cx, &format!("edit.{clip}")),
             Some(clip @ ("cut" | "copy" | "paste" | "delete")) => letters(&ctx, cx, &right.glyph, place, clip),
             Some(form) if !several.is_empty() => {
@@ -400,8 +401,11 @@ fn text_row(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow) -> Option<L
     let font = cx.font()?;
     let glyph = &right.glyph;
     match slug {
+        // Between two letters no letter is meant.
+        "cut" | "copy" if right.number == "21.2.12" => line(row.label, None),
         "cut" => line(row.label, Some(Act::Own("cut"))),
         "copy" => line(row.label, Some(Act::Own("copy"))),
+        "select-all" => line(row.label, Some(Act::Own("select-all"))),
         "delete" => line(row.label, Some(Act::Own("delete"))),
         // The clipboard goes to the cursor, which only the Text tool has.
         "paste" => line(row.label, (cx.tool() == Tool::Text).then_some(Act::Own("paste"))),
@@ -433,6 +437,7 @@ fn several_row(cx: &Cx<'_>, right: &Right, several: &[String], row: &'static lis
         "copy" => own("copy"),
         "paste" => own("paste"),
         "delete" => own("delete"),
+        "select-all" => own("select-all"),
         "make-ligature" => {
             let one_line = cx.tab()?.selected_letters().len() == 1;
             line(row.label, (one_line && (2..=JOINED).contains(&several.len())).then_some(Act::Own("make-ligature")))

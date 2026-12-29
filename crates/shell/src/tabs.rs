@@ -242,21 +242,18 @@ fn all_tabs(ui: &mut Ui, rect: Rect, cx: &Cx<'_>) {
     let response = ui.interact(rect, Id::unique("tabs.all"), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "List of Tabs"));
     icons::paint(ui.painter(), rect.center(), "chevron-down", 12.0, look.quiet);
-    let entries: Vec<craft::ui::contract::Entry<usize>> = cx
-        .desk
-        .tabs()
-        .iter()
-        .enumerate()
-        .map(|(at, tab)| {
-            let title = tab.title(|letter| written(cx.font(), letter)).unwrap_or_else(|| "New Tab".to_owned());
-            craft::ui::contract::Entry::new(at, title)
-        })
-        .collect();
+    // Glyphs is first, as in the row, and the tab in front has a check mark.
+    let front = cx.tab().map(|tab| tab.id);
+    let glyphs = craft::ui::contract::Entry::new(0, "Glyphs").checked(front.is_none());
+    let texts = cx.desk.tabs().iter().enumerate().map(|(at, tab)| {
+        let title = tab.title(|letter| written(cx.font(), letter)).unwrap_or_else(|| "New Tab".to_owned());
+        craft::ui::contract::Entry::new(at.saturating_add(1), title).checked(front == Some(tab.id))
+    });
+    let entries: Vec<craft::ui::contract::Entry<usize>> = std::iter::once(glyphs).chain(texts).collect();
     let picked = Menu::new("List of Tabs").opened_by(&response, craft::ui::contract::Trigger::Click).pick(ui, &entries).picked;
-    if let Some(tab) = picked.and_then(|at| cx.desk.tabs().get(at)) {
-        let id = tab.id;
-        cx.desk(move |_, stand| stand.front = Front::Tab(id));
-    }
+    let Some(picked) = picked else { return };
+    let to = picked.checked_sub(1).and_then(|at| cx.desk.tabs().get(at)).map_or(Front::Glyphs, |tab| Front::Tab(tab.id));
+    cx.desk(move |_, stand| stand.front = to);
 }
 
 #[cfg(test)]
