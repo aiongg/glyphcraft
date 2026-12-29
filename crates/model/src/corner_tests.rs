@@ -5,7 +5,7 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
 use super::*;
-use crate::{Anchor, Font, Layer, LayerInfo, LayerInfoBox, Node, NodeKind, Path, Shape};
+use crate::{Anchor, Font, Glyph, Layer, LayerInfo, LayerInfoBox, Node, NodeKind, Path, Shape};
 
 /// A test glyph: name, corner hints (glyph, path, node, scale x, scale y, options), paths, and
 /// the paths the reference app draws.
@@ -282,6 +282,16 @@ fn corner_components_fit_as_the_reference_draws_them() {
 
 /// A `left` anchor above the origin on a slanted stem: the corner slides along its baseline until
 /// the anchor is on the stem, as the reference app draws `av_left_anchoroffpath`.
+#[test]
+fn a_master_without_a_corner_drawing_shows_the_first_masters() {
+    let mut glyph = Glyph::new("_corner.a");
+    let mut drawn = Layer::new("m01".to_string(), 0.0);
+    drawn.shapes = vec![Shape::Path(path("o:(0,0,l),(20,0,l)"))];
+    glyph.layers = vec![drawn, Layer::new("m02".to_string(), 0.0)];
+    assert_eq!(corner_layer(&glyph, "m02").map(|layer| layer.master.as_str()), Some("m01"));
+    assert_eq!(corner_layer(&glyph, "m01").map(|layer| layer.master.as_str()), Some("m01"));
+}
+
 #[test]
 fn the_entry_anchor_moves_the_corner_onto_the_stem() {
     let case = CASES.iter().find(|c| c.0 == "av_left_anchoroffpath").unwrap();
