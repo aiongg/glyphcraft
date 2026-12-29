@@ -71,6 +71,14 @@ pub fn bar(app: &App, cx: &Cx<'_>, mac: bool) -> MenuBar {
                 _ => {}
             }
         }
+        // Every open font, the front one ticked.
+        if menu.name == "Window" {
+            nodes.push(Node::Separator);
+            nodes.extend(app.session.documents().iter().take(rows::MOST_FONTS).enumerate().map(|(at, doc)| {
+                let item = Item::new(CommandRef::new(format!("{}{at}", rows::OPEN_FONT)), doc.shown_name()).platforms(Platforms::ALL);
+                Node::Item(item.check(app.window.font == Some(doc.id)))
+            }));
+        }
         menus.push(Menu::new(menu.name, tidy(nodes)));
     }
     if app.tried {

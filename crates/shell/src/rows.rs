@@ -36,6 +36,9 @@ pub const CLIP: [&str; 3] = [CUT, COPY, PASTE];
 pub const OPEN_PART: &str = "parts.";
 /// The masters ⌘1 to ⌘9 show, each with its number after it.
 pub const MASTER: &str = "view.master-";
+/// The rows of the open fonts in the Window menu, each with its place after it, and how many get one.
+pub const OPEN_FONT: &str = "window.font-";
+pub const MOST_FONTS: usize = 64;
 /// The rows of the fonts opened last, each with its place after it.
 pub const OPEN_RECENT: &str = "file.open-recent.at-";
 /// The row of the list that stands for them, and the one that empties the list.
@@ -120,7 +123,7 @@ fn bar(app: &mut App, below: bool) {
 /// Whether a row can be used on the start screen.
 pub fn without_font(id: &str) -> bool {
     const FILE: &[&str] = &["file.new", "file.new-from-languages", "file.new-icon-set", "file.open", "file.close-window", "file.close-tab"];
-    FILE.contains(&id) || ["file.open-recent", "glyphcraft.", "help.", OPEN_PART].iter().any(|start| id.starts_with(start))
+    FILE.contains(&id) || ["file.open-recent", "glyphcraft.", "help.", OPEN_PART, OPEN_FONT].iter().any(|start| id.starts_with(start))
 }
 
 /// Whether the key of a row works while a window such as Font Info has the keys. Those that change the open letter don't.

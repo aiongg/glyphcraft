@@ -517,6 +517,11 @@ impl App {
             if let Some(path) = self.recent.files.get(at).map(|file| file.path.clone()) {
                 self.open_recent(&path);
             }
+        } else if let Some(at) = id.strip_prefix(rows::OPEN_FONT).and_then(|at| at.parse::<usize>().ok()) {
+            let font = self.session.documents().get(at).map(|doc| doc.id);
+            if let Some(window) = font.and_then(|font| self.window_of(font)) {
+                self.bring(window);
+            }
         } else if let Some(at) = id.strip_prefix(rows::OWN_WORKSPACE).and_then(|at| at.parse().ok()) {
             self.choose_own_workspace(at);
         } else if let Some(at) = id.strip_prefix(rows::DELETE_OWN).and_then(|at| at.parse().ok()) {
