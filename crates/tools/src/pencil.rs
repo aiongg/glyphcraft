@@ -1,8 +1,8 @@
 //! The Pencil tool (`B`): a freehand stroke becomes a path (`[[tool]] pencil`, `docs/spec/03a`
 //! § 5).
 //!
-//! The stroke's samples are fitted with cubic curves, within one screen point unless the options bar says smoother or closer
-//! ([`Drawn`]): sharp turns stay corners, and the extremes get nodes. A stroke that ends where it began, within the hit tolerance, gives a closed path. On
+//! The stroke's samples are evened out and fitted with cubic curves, as closely as the options bar says
+//! ([`Drawn`]): sharp turns stay corners, the extremes get nodes, and no two nodes are close together. A stroke that ends where it began, within the hit tolerance, gives a closed path. On
 //! release one `path.addPath` adds the path: one undo step.
 //!
 //! A stroke that begins on the end of an open path continues that path: the new piece is joined to it with
