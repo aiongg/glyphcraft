@@ -154,6 +154,9 @@ pub struct Registry {
     pub on_at_start: Vec<&'static str>,
     /// Run once when the app starts, after the settings are read. A menu row's state can't ask for them.
     pub begin: Vec<fn(&Session)>,
+    /// Looks for something in the background when the app starts, after the settings are read. What it sends is the number
+    /// of a dialog to open; it calls `wake` after it sent one.
+    pub look_out: Option<LookOut>,
     /// The left half of the control bar: the letter.
     pub letter_bar: Option<fn() -> Box<dyn Part>>,
     /// A tab with lines, and the Glyphs view.
@@ -172,6 +175,9 @@ pub trait FontsInFile {
     /// The places of the ticked ones among the fonts, in their order.
     fn taken(&self) -> Vec<usize>;
 }
+
+/// [`Registry::look_out`].
+pub type LookOut = fn(&mut Session, Box<dyn Fn() + Send>) -> Option<std::sync::mpsc::Receiver<&'static str>>;
 
 impl Registry {
     /// Whether the panel, window or dialog with this number is built.
