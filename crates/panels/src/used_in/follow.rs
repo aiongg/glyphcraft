@@ -30,7 +30,8 @@ pub fn follow(session: &mut Session, desk: &Desk, stand: &mut Stand) -> Option<S
     let reply = session.execute("component.sameChange", &params);
     let said = match reply {
         Ok(reply) if reply["glyphs"].as_array().is_some_and(|changed| !changed.is_empty()) => {
-            session.fold_newest_undo_steps(count).err().map(|e| plain(&e))
+            let folded = session.fold_newest_undo_steps(count).and_then(|()| session.newest_undo_step_is_whole());
+            folded.err().map(|e| plain(&e))
         }
         Ok(_) => None,
         Err(e) => Some(plain(&e)),
@@ -84,7 +85,8 @@ fn change(session: &Session, stand: &Stand, at: usize, seen: u64) -> Option<(Val
     }
     let own = |font: &glyphcraft_kit::engine::model::Font| component(font.glyph(&link.letter)?.layer(&link.master)?, link).cloned();
     let (was, is) = (own(&steps.last()?.font)?, own(&doc.font)?);
-    if was == is {
+    // Only what the other glyphs can be given counts: not a lock, or the accent set free.
+    if was.transform == is.transform && was.info.smart_values == is.info.smart_values && was.location() == is.location() {
         return None;
     }
     let font = &doc.font;

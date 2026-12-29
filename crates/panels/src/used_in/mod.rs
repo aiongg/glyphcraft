@@ -36,6 +36,8 @@ pub struct UsedIn {
     order: Asked,
     /// The font before what is being dragged.
     rest: Option<(u64, Arc<Font>)>,
+    /// How far up and down the cells reach, as it was before the drag.
+    reach: (f64, f64),
 }
 
 /// What the panel is about.
@@ -172,7 +174,10 @@ impl UsedIn {
         // While something is dragged the other glyphs are not changed yet: what they will be is worked out for those seen.
         let shown =
             self.rest.as_ref().filter(|_| used.held && on).and_then(|(_, rest)| Shown::of(rest, &doc.font, glyph_data()?, letter, master, at));
-        let draws = Draws { master: master.to_owned(), rest: self.before(cx), shown, held: used.held };
+        if !used.held {
+            self.reach = cell::reach(cx, doc, &[letter, base], master);
+        }
+        let draws = Draws { master: master.to_owned(), rest: self.before(cx), shown, held: used.held, reach: self.reach };
         list(ui, cx, &draws, &cells, &elsewhere);
     }
 
@@ -193,7 +198,10 @@ impl UsedIn {
             .map(|(name, _)| Cell { parts: parts_of(font, &name, base, master), open: Some(name.as_str()) == open, linked: false, name })
             .collect();
         let held = cx.stand.used_in.held;
-        let draws = Draws { master: master.to_owned(), rest: self.before(cx), shown: None, held };
+        if let Some(doc) = cx.doc().filter(|_| !held) {
+            self.reach = cell::reach(cx, doc, &[open.unwrap_or(base), base], master);
+        }
+        let draws = Draws { master: master.to_owned(), rest: self.before(cx), shown: None, held, reach: self.reach };
         list(ui, cx, &draws, &cells, &[]);
     }
 
@@ -225,7 +233,9 @@ impl UsedIn {
             right = place.left() - gap::XS;
         }
         let count = count.to_string();
-        let number = Rect::from_min_max(pos2(right - 36.0, rect.top()), pos2(right, rect.bottom()));
+        // As wide as its digits: the rest is for the name.
+        let wide = ui.painter().layout_no_wrap(count.clone(), FontId::proportional(size::SMALL), look.quiet).size().x;
+        let number = Rect::from_min_max(pos2(right - wide - gap::XS, rect.top()), pos2(right, rect.bottom()));
         words_in(ui, number, &count, FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
         let name = Rect::from_min_max(pos2(picture.right() + gap::S, rect.top()), pos2(number.left(), rect.bottom()));
         words_in(ui, name, base, FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
