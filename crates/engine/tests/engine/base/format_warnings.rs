@@ -188,10 +188,10 @@ fn a_glyph_order_lost_while_the_glyph_count_changes_is_named() {
     warns_of(&before, &after, "glyph order of a master");
 }
 
-/// A glyph with the name a bracket glyph needs undoes the alternate layers of the whole font, so their
-/// losses come back when it goes.
+/// A bracket glyph is numbered past the names the font's glyphs have, so a glyph with such a name takes no alternate layer
+/// away: their losses are named when the layer comes, and not again when that glyph goes.
 #[test]
-fn alternate_layers_lost_when_a_bracket_glyphs_name_becomes_free_are_named() {
+fn alternate_layers_are_lost_also_while_a_bracket_glyphs_name_is_taken() {
     let mut after = large();
     after.source.format = SourceFormat::Designspace;
     let range = glyphcraft_model::AxisRange { minimum: 400.0, default: 400.0, maximum: 700.0 };
@@ -207,9 +207,18 @@ fn alternate_layers_lost_when_a_bracket_glyphs_name_becomes_free_are_named() {
     g.export = false;
     g.layers.push(alternate);
     drop(g);
-    let mut before = after.clone();
-    before.add_glyph("g0500.BRACKET.varAlt01", Vec::new(), 500.0).unwrap();
-    warns_of(&before, &after, "alternate layers of glyphs that are not exported");
+    let part = "alternate layers of glyphs that are not exported";
+    let mut taken = after.clone();
+    taken.add_glyph("g0500.BRACKET.varAlt01", Vec::new(), 500.0).unwrap();
+    let mut without = taken.clone();
+    without.glyph_mut("g0500").unwrap().layers.retain(|l| l.id != "alternate");
+    warns_of(&without, &taken, part);
+
+    let whole = new_losses(&taken, &after);
+    assert!(!whole.iter().any(|w| w.contains(part)), "{whole:?}");
+    let mut all = new_features(&taken, &after);
+    all.extend(whole);
+    assert_eq!(edit_warnings(&taken, &after), all);
 }
 
 /// An edit is compared on what uses the edited glyph, at any depth, and what those use, not on the

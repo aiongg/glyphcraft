@@ -164,7 +164,8 @@ fn the_master_the_font_starts_from_can_go_too() {
     assert_eq!(ends(&s, 0).1, 400.0, "Regular");
     let r = run(&mut s, "font.master.remove", json!({"masters": ["regular"]}));
     assert_eq!(ends(&s, 0), (200.0, 200.0, 700.0));
-    assert_eq!((&r["start"], &r["warnings"]), (&json!("light"), &json!(["The font now starts from ExtraLight."])));
+    let gone = "the font's parameter `Variable Font Origin` names the deleted master `Regular`";
+    assert_eq!((&r["start"], &r["warnings"]), (&json!("light"), &json!([gone, "The font now starts from ExtraLight."])));
     assert_eq!(exported(&s).len(), 6);
 }
 
@@ -308,6 +309,8 @@ fn an_end_typed_switches_off_what_it_leaves_out_whatever_the_map_is() {
 #[test]
 fn an_end_past_the_last_master_is_brought_back_to_it() {
     let mut font = family();
+    // It names no master to start from.
+    Arc::make_mut(&mut font.info).params.remove(axes::ORIGIN);
     Arc::make_mut(&mut font.masters).pop();
     let mut i = (**font.glyphs.as_arcs().first().unwrap()).clone();
     i.layers.pop();

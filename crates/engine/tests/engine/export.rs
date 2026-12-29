@@ -1005,11 +1005,12 @@ fn an_export_has_the_glyphs_that_were_chosen_for_it() {
         run(&mut s, "glyph.addComponent", json!({"glyph": name, "component": base, "allMasters": true}));
     }
     let before = s.font().unwrap().clone();
+    // The font has no space, so each export adds one.
     for (command, file) in [("file.exportStatic", "Static.ttf"), ("file.exportVariable", "Variable.ttf")] {
         for (keep, remove, expected) in [
-            (json!(["Alpha", "Beta"]), json!(null), vec![".notdef", "Alpha", "Beta"]),
-            (json!(["Alpha", "Beta"]), json!(["Beta"]), vec![".notdef", "Alpha"]),
-            (json!(null), json!(["A"]), vec![".notdef", "Alpha", "Beta"]),
+            (json!(["Alpha", "Beta"]), json!(null), vec![".notdef", "Alpha", "Beta", "space"]),
+            (json!(["Alpha", "Beta"]), json!(["Beta"]), vec![".notdef", "Alpha", "space"]),
+            (json!(null), json!(["A"]), vec![".notdef", "Alpha", "Beta", "space"]),
         ] {
             let path = dir.join(file);
             run(&mut s, command, json!({"keepGlyphs": keep, "removeGlyphs": remove, "destination": path, "timestamp": 0}));

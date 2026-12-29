@@ -881,7 +881,8 @@ fn round_corners_keeps_the_masters_alike_where_corners_meet() {
             glyph.layers.iter().map(kinds).collect()
         };
         let mut made = Vec::new();
-        for (radius, visual) in [(0.0, false), (3.0, true), (40.0, false), (40.0, true), (1000.0, false)] {
+        // 0 is not among them: it changes nothing.
+        for (radius, visual) in [(3.0, true), (40.0, false), (40.0, true), (1000.0, false)] {
             let mut params = json!({"glyph": "H", "layers": ["thin", "black", "h500"], "radius": radius, "visualCorrections": visual});
             if radius == 40.0 {
                 run(&mut s, "filter.roundCorners", params.clone());

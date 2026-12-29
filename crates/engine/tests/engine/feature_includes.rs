@@ -457,12 +457,14 @@ fn a_save_elsewhere_does_not_tell_of_a_folder_outside() {
             std::fs::create_dir_all(dir.parent().unwrap().join("away")).unwrap();
         }
         let roots = AutomationRoots::new(Some(&dir), Some(&dir)).unwrap().unwrap();
-        let reply = confine(Some(&roots), || run(&mut s, "file.saveAs", json!({"path": dir.join("next/Font.glyphcraft")})));
+        // The new file would include one by a path that climbs, which an agent does not write.
+        let reply = confine(Some(&roots), || s.execute("file.saveAs", &json!({"path": dir.join("next/Font.glyphcraft")})));
+        assert!(!dir.join("next/Font.glyphcraft").exists());
         std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
-        reply
+        reply.unwrap_err().to_string()
     };
     let without = saved(false);
-    assert!(without["includedFilesLeft"].is_null(), "{without}");
+    assert!(without.contains("include one outside the folder"), "{without}");
     assert_eq!(saved(true), without);
 }
 
@@ -491,13 +493,15 @@ fn a_save_elsewhere_does_not_tell_what_became_of_the_folder_the_font_was_in() {
         let reply = confine(Some(&roots), || {
             let params = json!({"path": to.join("a/Font.glyphcraft")});
             let asked = run(&mut s, "file.questions", json!({"command": "file.saveAs", "params": params}));
-            (asked, run(&mut s, "file.saveAs", params))
+            let refused = s.execute("file.saveAs", &params).unwrap_err().to_string();
+            assert!(!to.join("a/Font.glyphcraft").exists(), "{state}");
+            (asked, refused)
         });
         std::fs::remove_dir_all(&base).unwrap();
         reply
     };
     let before = saved("folder");
-    assert_eq!(before.1["includedFilesLeft"][0]["include"], "../moved/rules.fea", "{before:?}");
+    assert!(before.1.contains("include one outside the folder: ../moved/rules.fea"), "{before:?}");
     for state in ["nothing", "file", "link", "link to nothing"] {
         assert_eq!(saved(state), before, "{state}");
     }

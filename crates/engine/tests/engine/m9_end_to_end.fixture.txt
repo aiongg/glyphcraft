@@ -24,7 +24,8 @@
         "min": 600.0
       }
     },
-    "skipped": []
+    "skipped": [],
+    "warnings": []
   },
   "intermediate": {
     "coordinates": {

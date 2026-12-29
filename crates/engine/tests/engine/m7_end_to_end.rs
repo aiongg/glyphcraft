@@ -185,7 +185,10 @@ fn check_fixture(text: &str) {
 /// The font as the commands left it: Font Info of each scope, parameters, and the glyphs' widths.
 fn describe_font(out: &mut String, s: &mut Session) {
     let ids: Vec<String> = s.font().unwrap().masters.iter().map(|m| m.id.clone()).collect();
-    let font_info = run(s, "font.info.get", json!({}));
+    let mut font_info = run(s, "font.info.get", json!({}));
+    // A new font says when it was made.
+    assert!(font_info["date"].is_string(), "{font_info}");
+    font_info["date"] = Value::Null;
     writeln!(out, "font {}", serde_json::to_string(&font_info).unwrap()).unwrap();
     for id in &ids {
         let m = run(s, "font.info.get", json!({"scope": "master", "target": id}));

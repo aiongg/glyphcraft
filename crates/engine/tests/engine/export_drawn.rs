@@ -182,6 +182,9 @@ fn an_export_names_what_it_leaves_out() {
     // Regular's stem end has no length, so the cap fails there; and a corner whose glyph does not exist.
     let flat = lines(true, &[(100.0, 0.0), (220.0, 0.0), (100.0, 700.0), (100.0, 700.0)]);
     source.glyph_mut("cap_host").unwrap().layer_mut("m01").unwrap().shapes = vec![flat];
+    // At the end itself: placed out along the two sides, as the other master's is, the end would have a width.
+    let at_the_end = Attachment::Cap(CapHint::new("_cap.flag", 0, 1)).to_hint();
+    source.glyph_mut("cap_host").unwrap().layer_mut("m01").unwrap().info.hints = vec![at_the_end];
     let missing = CornerHint::new("_corner.gone", 0, 2).to_hint();
     source.glyph_mut("corner_host").unwrap().layer_mut("m01").unwrap().info.hints.push(missing);
     let mut s = Session::new();
