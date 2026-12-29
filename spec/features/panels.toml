@@ -188,18 +188,11 @@ rows = [
 [[group.f]]
 id = "20.1.8"
 name = "Preview"
-what = "The same as the preview strip, at the side or in a window of its own."
-how = "Icon column, or *Window › Preview*."
-when = "v1"
+what = "The preview at the side."
+when = "no"
 ref = "Glyphs"
 serves = ["9.2.2", "11.6"]
-details = [
-  "**Nothing selected:** The line you worked in last.",
-]
-rows = [
-  { label = "As in the preview strip", serves = ["11.6", "9.2.2"], note = "letters, master or instance, axis sliders, black and white swapped, upside down, blur, palette" },
-  { label = "Pixels", serves = ["15.6"], note = "size, display mode, enlarged", when = "later" },
-]
+why = "There is one preview, the strip below the page (19.1.8), which also opens in a window of its own (22.2.17)."
 
 [[group.f]]
 id = "20.1.9"

@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use glyphcraft_container::{Kind, sfnt, sniff};
+use glyphcraft_geom::BezPath;
 use glyphcraft_interp::instance::{InterpOptions, interpolate_layer};
 use glyphcraft_interp::{Designspace, GlyphSources};
 use glyphcraft_model::backgrounds::BACKGROUND_SOURCE;
@@ -28,6 +29,8 @@ const MAX_FACES: u32 = 64;
 const MAX_PARTS: usize = 256;
 /// Most backgrounds one call makes.
 const MAX_MADE: usize = 10_000;
+/// Most glyphs of a font file that are drawn for a choice.
+const MAX_OUTLINED: usize = 70_000;
 /// Most bytes of a layer name.
 const MAX_NAME: usize = 255;
 /// The tables of a compiled font that say which glyph a letter has and how it is drawn.
@@ -52,7 +55,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Background Source",
             [],
             None,
-            "{file: path} or {glyph: name, layer: id} the styles and glyphs of a font file, or of the one a background came from → {file, sourceGlyph, style, missing, styles: [names], glyphs: [names]}; {file: null} for a background that came from no font file",
+            "{file: path, outlines?: bool, master?: id (with `outlines`: the style named like it)} or {glyph: name, layer: id} the styles and glyphs of a font file, or of the one a background came from → {file, sourceGlyph, style, missing, styles: [names], glyphs: [names]}; {file: null} for a background that came from no font file. With `outlines` also {unitsPerEm, outlines: [SVG path], unicodes: [code | null]}, one for each of `glyphs`; the paths in font units of the file, empty where there is no drawing",
             has_doc,
             source_of
         ),
@@ -226,6 +229,44 @@ fn load(s: &Session, p: &Params, path: &Path) -> Result<Fonts> {
         return Err(p.bad(format!("`{}`: the font has no style", path.display())));
     }
     Ok(fonts)
+}
+
+/// The outline of each glyph of `font` in `style`, as a background gets it; empty where there is none.
+fn all_outlines(p: &Params, font: &Font, style: &Style) -> Result<Vec<String>> {
+    let fail = |why: String| p.bad(format!("the font file: {why}"));
+    let worked_out;
+    let (from, master) = match &style.at {
+        At::Master(id) => (font, id.clone()),
+        At::Instance(at) => {
+            let space = Designspace::new(font).map_err(|e| fail(e.to_string()))?;
+            let location = space.instance_location(font, *at).map_err(|e| fail(e.to_string()))?;
+            let origin = space.origin().map(|m| m.id.clone()).ok_or_else(|| fail("the font has no master".into()))?;
+            let mut there = font.clone();
+            for glyph in font.glyphs.iter().take(MAX_OUTLINED) {
+                // A glyph that can't be interpolated keeps the drawing of the origin.
+                let Ok(sources) = GlyphSources::of(font, &space, &glyph.name) else { continue };
+                let Ok(layer) = interpolate_layer(font, &sources, &location, &InterpOptions::default()) else { continue };
+                if let Some(held) = there.glyph_mut(&glyph.name)?.layer_mut(&origin) {
+                    held.shapes = layer.shapes;
+                }
+            }
+            worked_out = there;
+            (&worked_out, origin.to_string())
+        }
+    };
+    let outline = |glyph: &Glyph| {
+        let shapes = glyph.layer(&master).and_then(|layer| crate::export_steps::as_paths(from, &layer.shapes, &master).ok());
+        let mut all = BezPath::new();
+        for shape in shapes.iter().flatten() {
+            if let Shape::Path(path) = shape
+                && let Ok(drawn) = path.to_bez()
+            {
+                all.extend(drawn.elements().iter().copied());
+            }
+        }
+        all.to_svg()
+    };
+    Ok(from.glyphs.iter().take(MAX_OUTLINED).map(|glyph| outline(glyph)).collect())
 }
 
 /// The glyph `name` and every glyph its components lead to.
@@ -473,7 +514,28 @@ fn source_of(s: &mut Session, v: &Value) -> Result<Value> {
         f.faces.get(f.styles.get(at)?.face)
     });
     let glyphs: Vec<&str> = face.iter().flat_map(|f| f.glyphs.iter()).map(|g| g.name.as_str()).collect();
-    Ok(json!({"file": path, "sourceGlyph": glyph, "style": style, "missing": fonts.is_none(), "styles": styles, "glyphs": glyphs}))
+    let mut reply = json!({"file": path, "sourceGlyph": glyph, "style": style, "missing": fonts.is_none(), "styles": styles, "glyphs": glyphs});
+    if p.bool_or("outlines", false)?
+        && let Some(fonts) = &fonts
+        && let Some(map) = reply.as_object_mut()
+    {
+        let here = s.font()?;
+        let master = match p.opt_str("master")? {
+            Some(id) => id.to_string(),
+            None => here.default_master()?.id.to_string(),
+        };
+        let master = here.master(&master).map_err(|_| p.bad(format!("there is no master `{master}`")))?;
+        if let Some(style) = fonts.styles.get(fonts.preferred(here.master_name(master), None))
+            && let Some(face) = fonts.faces.get(style.face)
+        {
+            // The same face as the names: the one of the preferred style.
+            map.insert("glyphs".to_owned(), json!(face.glyphs.iter().take(MAX_OUTLINED).map(|g| g.name.as_str()).collect::<Vec<_>>()));
+            map.insert("outlines".to_owned(), json!(all_outlines(&p, face, style)?));
+            map.insert("unicodes".to_owned(), json!(face.glyphs.iter().take(MAX_OUTLINED).map(|g| g.unicodes.first()).collect::<Vec<_>>()));
+            map.insert("unitsPerEm".to_owned(), json!(face.units_per_em));
+        }
+    }
+    Ok(reply)
 }
 
 fn set_source(s: &mut Session, v: &Value) -> Result<Value> {
