@@ -78,7 +78,7 @@ pub fn stamp_changed(next: &mut Font, before: &Font, stamp: &str) {
             };
             match was {
                 Some(b) if Arc::ptr_eq(b, g) => false,
-                Some(b) => !same_but_last_change(g, b),
+                Some(b) => !(same_but_last_change(g, b) || same_but_cuts(g, b)),
                 None => true,
             }
         })
@@ -91,6 +91,25 @@ pub fn stamp_changed(next: &mut Font, before: &Font, stamp: &str) {
             g.info.last_change = Some(stamp.to_string());
         }
     }
+}
+
+/// The glyph's user data that says where Dimensions measures it.
+pub const CUTS_KEY: &str = "com.glyphcraft.dimensionCuts";
+
+/// Whether the two are the same letter apart from their cuts, which say where it is measured and change nothing in it.
+pub fn same_but_cuts(a: &Glyph, b: &Glyph) -> bool {
+    if a == b {
+        return true;
+    }
+    if a.info.user_data.get(CUTS_KEY) == b.info.user_data.get(CUTS_KEY) {
+        return false;
+    }
+    let without = |glyph: &Glyph| {
+        let mut glyph = glyph.clone();
+        glyph.info.user_data.0.entries.retain(|(key, _)| key.as_str() != CUTS_KEY);
+        glyph
+    };
+    without(a) == without(b)
 }
 
 /// Whether two glyphs are equal apart from their last-change times.
