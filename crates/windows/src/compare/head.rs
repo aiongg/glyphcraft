@@ -69,7 +69,10 @@ fn names(compare: &Compare, side: &Side) -> (String, String) {
     let docs = compare.docs.borrow();
     let files = compare.files.borrow();
     let (font, file) = match &side.from {
-        From::Open(id) => (docs.iter().find(|doc| doc.id == *id).map(|doc| &doc.font), None),
+        From::Open(id) => {
+            let doc = docs.iter().find(|doc| doc.id == *id);
+            (doc.map(|doc| &doc.font), doc.and_then(|doc| doc.path.as_ref()?.file_name()))
+        }
         From::File(path) => (files.get(path), path.file_name()),
     };
     let Some(font) = font else { return Default::default() };
@@ -138,7 +141,7 @@ fn font_field(ui: &mut Ui, rect: Rect, compare: &Compare, at: usize, dot: Option
     }
     let room = Rect::from_min_max(pos2(left, rect.top()), pos2(rect.right() - 24.0, rect.bottom()));
     let font = FontId::proportional(size::WORDS);
-    // A column of a family is told by its master or its version.
+    // A column of a family is told by its file and master.
     let name = match dot {
         Some(_) => name,
         None => {
@@ -147,9 +150,14 @@ fn font_field(ui: &mut Ui, rect: Rect, compare: &Compare, at: usize, dot: Option
         }
     };
     let mut wide = ui.painter().layout_no_wrap(name.clone(), font.clone(), look.text).size().x;
-    // Where a column of a family is too narrow for both, the master alone tells the columns apart.
+    // Where a column of a family is too narrow for both, the master tells the masters of one font apart, the file
+    // different fonts.
     let mut name = name;
-    if dot.is_none() && wide > room.width() {
+    let one = compare.sides.iter().all(|other| other.from == side.from);
+    if dot.is_none() && wide > room.width() && !one {
+        name = names(compare, side).0;
+    }
+    if dot.is_none() && wide > room.width() && one {
         if let Some((_, master)) = detail.split_once(" · ").filter(|parts| !parts.1.is_empty()) {
             name = master.to_owned();
             wide = ui.painter().layout_no_wrap(name.clone(), font.clone(), look.text).size().x;
