@@ -435,7 +435,7 @@ the ranking by speakers are the owner's decision; keep them.
   final, only a final one for a letter such as reh, none for hamza. It holds for typed letters, languages and lists of one's
   own, in every joining script; a ready-made set names its forms itself. Names are of the kind most letters of that script
   have in the font: `uni067E` beside `uni0628` (`glyphs/joins.rs`). Dotted Arabic letters are built from the font's letter
-  without dots and its dots, by a list of our own, because Unicode has no decomposition for them; what lacks a part is to be
+  without dots and its dots, by a list of our own (`glyphcraft_components::dotted`), because Unicode has no decomposition for them; what lacks a part is to be
   drawn. The features `init`, `medi`, `fina` lead to the new forms in the same undo step (`joins` of `glyph.addGlyphs`).
 - **A letter the font's rules put together** (`ccmp` replaces it by a letter without dots and the dots) comes alone, under the
   name and with the parts of the rule: forms of its own would never be reached.

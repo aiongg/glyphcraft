@@ -31,10 +31,12 @@
 //! | horn (U+031B) | `_topright` at the outline's left, on the line it was drawn over |
 //! | `caroncomb.alt` | `_topright` at the outline's top left |
 //! | overlay (class 1) | `_center` at half the x-height |
+//! | Arabic mark in the bowl of a letter (`dotcenter-ar`) | `_center` at the middle of the outline |
 //! | ligature (subcategory Ligature, or a name of parts joined by `_`) | `caret_1` … `caret_(n-1)` on the baseline, dividing the width equally |
 //! | letter, except Han, Hangul, Kana, Yi and Bopomofo | `top` (x-height, ascender or cap height by case and outline; the outline's top without a case), `bottom` (baseline; the outline's bottom without a case) |
 //! | A E I O U a e i idotless o u | also `ogonek` on the baseline at the outline's right |
 //! | D H L O T d h l o t | also `center` at half the top's height |
+//! | Arabic hah and ain, alone or at the end of a word | also `center` at the middle of the outline |
 //! | L O U d l o t u | also `topright` at the outline's right, at the top's height |
 //!
 //! The line a mark was drawn over is the cap height for a `.case` mark and for one drawn wholly above the cap height, else
@@ -47,6 +49,7 @@ use glyphcraft_glyphdata::{Case, Category, Direction, GlyphData, SubCategory};
 use glyphcraft_model::{Anchor, Font, Glyph, Layer, Shape, metric, shown_metrics};
 
 use crate::compose::{case_of, category_of};
+use crate::dotted;
 use crate::own_names::{Named, On, OwnNames};
 use crate::propagate::upright_anchors;
 use crate::{ComponentsError, MAX_ANCHOR_NAME_LEN, MAX_LAYER_ANCHORS};
@@ -123,7 +126,14 @@ pub fn default_anchor_names(font: &Font, data: &GlyphData, glyph: &str) -> Vec<S
     if glyph.is_empty() || glyph.len() > glyphcraft_model::MAX_NAME_LEN {
         return Vec::new();
     }
-    custom_names(data, glyph).unwrap_or_else(|| table_names(role(font, data, glyph), data.split_suffix(glyph).0))
+    custom_names(data, glyph).unwrap_or_else(|| {
+        let (role, (base, suffix)) = (role(font, data, glyph), data.split_suffix(glyph));
+        let mut names = table_names(role, base);
+        if role == Role::Letter && data.lookup(base, &[]).unicode.is_some_and(|u| dotted::has_bowl(u.value, suffix)) {
+            names.push("center".into());
+        }
+        names
+    })
 }
 
 /// The names a custom glyph data file lists for `glyph`, or for it without its suffix.
@@ -305,10 +315,12 @@ fn in_script(cp: u32, class: u8) -> Option<Role> {
     }
 }
 
-/// A nonspacing mark without a combining class we know: below when its name says so.
+/// A nonspacing mark without a combining class we know: below or in the middle when its name says so.
 fn mark_by_name(base: &str, sub_category: Option<SubCategory>) -> Role {
     if base.contains("below") || base.contains("cedilla") {
         Role::MarkBelow
+    } else if base.contains("center") {
+        Role::MarkOverlay
     } else if base.contains("aboveright") {
         Role::MarkAboveRight
     } else if base.contains("ogonek") {
@@ -360,6 +372,8 @@ struct Placer {
     case: Option<Case>,
     case_mark: bool,
     rtl: bool,
+    /// An Arabic glyph: what stands in the middle of it stands in the middle of its outline.
+    arabic: bool,
     /// The first and last on-curve node of the layer's first open path.
     open_ends: Option<((f64, f64), (f64, f64))>,
 }
@@ -381,6 +395,7 @@ impl Placer {
             Some(outline.bounding_box()).filter(|r| r.x0.is_finite() && r.y0.is_finite() && r.x1.is_finite() && r.y1.is_finite())
         };
         let (_, suffix) = data.split_suffix(&glyph.name);
+        let info = data.lookup(&glyph.name, &glyph.unicodes);
         let open_ends = layer.shapes.iter().find_map(|s| match s {
             Shape::Path(p) if !p.closed => {
                 let mut on = p.nodes.iter().filter(|n| n.on_curve());
@@ -401,7 +416,8 @@ impl Placer {
             slope,
             case: case_of(font, data, &glyph.name),
             case_mark: suffix.is_some_and(|s| s.split('.').any(|p| p == "case")),
-            rtl: data.lookup(&glyph.name, &glyph.unicodes).direction.value == Direction::Rtl,
+            rtl: info.direction.value == Direction::Rtl,
+            arabic: info.script.is_some_and(|s| s.value == "arabic"),
             open_ends,
         })
     }
@@ -498,6 +514,7 @@ impl Placer {
             ("bottom", _) if self.is_mark() => centred(self.bounds.map_or(-EMPTY_MARK * self.em, |b| b.y0)),
             ("bottom", _) => centred(self.letter_bottom()),
             ("ogonek" | "_ogonek", _) => (self.slant(r.x1, 0.0), 0.0),
+            ("_center" | "center", _) if self.arabic && self.bounds.is_some() => centred((r.y0 + r.y1) / 2.0),
             ("_center", _) => centred(self.mark_line() / 2.0),
             ("center", _) => centred(self.letter_top().min(if self.case == Some(Case::Upper) { self.cap_height } else { self.x_height }) / 2.0),
             ("_topright", Role::MarkCaronAlt) => (r.x0, r.y1),

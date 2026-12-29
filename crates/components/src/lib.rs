@@ -34,6 +34,7 @@ pub mod compose;
 pub mod construction;
 pub mod default_anchors;
 pub mod describe;
+pub mod dotted;
 pub mod error;
 pub mod expressions;
 mod figures;

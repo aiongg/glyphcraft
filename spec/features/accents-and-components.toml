@@ -17,6 +17,7 @@ fix = "Glyphs doesn’t add a missing accent and shows no message."
 details = [
   "Width and sidebearings come from e and read *auto*.",
   "Missing parts are added too, such as the dotless i for í. *(ours)*",
+  "Arabic letters with dots, in every form: the final beh is the final `behDotless-ar` and `dotbelow-ar`. Persian, Urdu and other languages too.",
   "Cell in the overview: parts not yet drawn are pale. *(ours)*",
   "i and j lose their dot under an accent above. A narrow accent such as `gravecomb.narrow` is preferred there.",
   "Two accents, as in ấ: a joined pair such as `circumflexcomb_acutecomb` is used if drawn.",
