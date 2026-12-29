@@ -174,7 +174,10 @@ impl Source {
         };
         super::compile::source_includes(&mut options, self.path.as_deref(), &self.include_texts);
         let job = super::compile::Job { label: name.clone(), source: "proof", target };
-        let compiled = crate::export_steps::compile_exported(&self.font, &job, Flavour::TrueType, &options, &self.glyph_data)?;
+        // As an export does: text in the proof has its space.
+        let spaced = crate::export_steps::with_space(&self.font)?;
+        let font = spaced.as_ref().unwrap_or(&self.font);
+        let compiled = crate::export_steps::compile_exported(font, &job, Flavour::TrueType, &options, &self.glyph_data)?;
         let named = glyphcraft_proof::select_glyphs(&compiled.bytes, 0, &Selection::default())?;
         let names = compiled.glyph_order.into_iter().zip(named).collect();
         let label = format!("{} {name}", self.font.family_name).trim().to_string();

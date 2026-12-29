@@ -159,6 +159,7 @@ fn steps(rng: &mut Rng, id: &str, hand: &Layer) -> Option<Vec<(String, Value)>> 
         "path.replaceWithCorner" => json!({"segments": [node(0)?]}),
         "path.reverseContours" => whole(rng),
         "path.setCorner" => json!({"points": [node(0)?], "kind": rng.pick(&["round", "inkTrap", "open", "loop"])?, "size": 8}),
+        "path.selectionToBackground" | "path.addSelectionToBackground" | "path.swapWithBackground" => json!({}),
         "path.setNodes" => {
             json!({"shapes": [at?], "nodes": [{"x": 0, "y": 0}, {"x": 100, "y": 0}, {"x": 100, "y": 100}, {"x": 20, "y": 90}]})
         }

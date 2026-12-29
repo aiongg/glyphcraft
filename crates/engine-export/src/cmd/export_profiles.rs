@@ -736,7 +736,7 @@ fn export_with_profiles(s: &mut Session, v: &Value) -> Result<Value> {
                 let doc = docs.get(i).ok_or(EngineError::NoDocument)?;
                 let doc_jobs = jobs.get(k).ok_or(EngineError::NoDocument)?;
                 let mut report = Report { skipped: dropped.get(k).cloned().unwrap_or_default(), ..Report::default() };
-                let spaced = super::compile_export::with_space(&doc.font)?;
+                let spaced = crate::export_steps::with_space(&doc.font)?;
                 let font = spaced.as_ref().unwrap_or(&doc.font);
                 compile::build(font, FontSource::of(doc), s.glyph_data_of(doc)?, doc_jobs, &req, &mut sink, &mut report).map_err(|e| {
                     match export_check::subject(s, doc, Build::Static { jobs: doc_jobs, req: &req }) {

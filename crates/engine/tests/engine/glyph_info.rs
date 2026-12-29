@@ -253,9 +253,12 @@ fn find_and_replace_with_a_regular_expression_uses_numbered_groups() {
     let r = run(&mut s, "edit.findAndReplace", json!({"glyphs": ["x.ss30"], "find": "[0-9]", "replace": "\\0\\0", "regex": true}));
     assert_eq!(r["renamed"], json!([{"from": "x.ss30", "to": "x.ss3300"}]));
 
-    for (find, replace, needle) in
-        [("(", "x", "`(`"), ("a(b)", "\\2", "group \\2"), ("(?:a{1000}){1000}", "x", "cannot be used"), ("^", ".", "nothing was renamed")]
-    {
+    for (find, replace, needle) in [
+        ("(", "x", "the bracket ( isn't closed"),
+        ("a(b)", "\\2", "group \\2"),
+        ("(?:a{1000}){1000}", "x", "cannot be used"),
+        ("^", ".", "nothing was renamed"),
+    ] {
         let e = refused(&mut s, "edit.findAndReplace", json!({"glyphs": ["a", "b"], "find": find, "replace": replace, "regex": true}));
         assert!(e.contains(needle), "{find} → {replace}: {e}");
     }

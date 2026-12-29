@@ -55,7 +55,7 @@ fn font_info_get_and_set_reach_every_scope() {
     let r = run(&mut s, "font.info.set", json!({"values": {"familyName": "Café & Co", "unitsPerEm": 4500, "designers": "Ana"}}));
     let warnings: Vec<&str> = r["warnings"].as_array().unwrap().iter().map(|w| w.as_str().unwrap()).collect();
     assert_eq!(warnings.len(), 3, "{warnings:?}");
-    assert!(warnings[0].contains("ASCII letters"));
+    assert!(warnings[0].contains("signs other than A–Z"));
     let font = run(&mut s, "font.info.get", json!({}));
     assert_eq!((font["familyName"].as_str(), font["unitsPerEm"].as_u64()), (Some("Café & Co"), Some(4500)));
     assert_eq!(font["fields"][0]["key"], "designers");
