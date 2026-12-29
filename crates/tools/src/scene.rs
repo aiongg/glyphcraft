@@ -24,9 +24,10 @@ const LEVEL: f64 = 1e-9;
 pub struct ComponentGeom {
     /// The component's index among the layer's shapes.
     pub shape: usize,
-    /// The component is locked (`components.lockedCannotMove`) or aligned automatically in both
-    /// directions (`components.autoAlignedCannotMove`): it cannot be dragged, unless the drag frees
-    /// it ([`crate::free_parts`]). A component aligned only horizontally can be dragged; `selection.move` keeps its x.
+    /// The component is locked (`components.lockedCannotMove`), aligned automatically in both
+    /// directions, or held by an anchor (`components.autoAlignedCannotMove`): it cannot be dragged, unless the drag frees
+    /// it ([`crate::free_parts`]). One that is aligned only horizontally and hangs on no anchor can be dragged;
+    /// `selection.move` keeps its x.
     pub locked: bool,
     /// The component is aligned horizontally: a drag moves it up and down only.
     pub x_fixed: bool,
@@ -223,12 +224,20 @@ impl<'a> Scene<'a> {
         // Alignment reads the foreground layer; background components are not aligned.
         let modes: HashMap<usize, AlignMode> =
             if side == LayerSide::Foreground { aligned_components_with(font, data, &g.name, layer).into_iter().collect() } else { HashMap::new() };
+        // An accent at a height of its own, too, moves only where somebody means it: by the arrow keys or its field.
+        let hangs: HashSet<usize> = if modes.values().any(|mode| *mode == AlignMode::Horizontal) {
+            let all = scene.standing(g, layer).unwrap_or_default();
+            all.into_iter().filter(|(_, why)| matches!(why, Standing::Held(_))).map(|(at, _)| at).collect()
+        } else {
+            HashSet::new()
+        };
         for (i, shape) in scene.layer.shapes.iter().enumerate() {
             let Shape::Component(c) = shape else { continue };
             let outline = font.component_outline(c, &layer.master).ok().filter(|o| !o.elements().is_empty());
             let drawn = outline.ok_or_else(|| placeholder_box(font, c, &layer.master));
             let aligned = modes.get(&i).copied();
-            components.push((i, drawn, c.info.locked || aligned == Some(AlignMode::Full), aligned == Some(AlignMode::Horizontal)));
+            let stays = c.info.locked || aligned == Some(AlignMode::Full) || hangs.contains(&i);
+            components.push((i, drawn, stays, aligned == Some(AlignMode::Horizontal)));
         }
         for (i, drawn, locked, x_fixed) in components {
             match drawn {
