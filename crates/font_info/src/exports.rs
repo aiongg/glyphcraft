@@ -470,7 +470,11 @@ fn none(ui: &mut Ui, cx: &Cx<'_>, font: &Font) {
     let word = Word::set(font, &master.id, &font.family_name);
     let em = f32::from(font.units_per_em.max(1));
     let scale = (44.0 / em).min(place.width() / word.width.max(1.0) as f32);
-    word.paint(ui.painter(), cx, doc, &master.id, pos2(place.left(), place.top() + 46.0), scale, Look::of(ui).text);
+    if Word::complete(cx, doc, &master.id, &font.family_name) {
+        word.paint(ui.painter(), cx, doc, &master.id, pos2(place.left(), place.top() + 46.0), scale, Look::of(ui).text);
+    } else {
+        words_in(ui, place, &font.family_name, FontId::proportional(28.0), Look::of(ui).text, Align2::LEFT_CENTER);
+    }
     let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
     let words = format!("1 file from the master {}", font.master_name(master));
     words_in(ui, line, &words, FontId::proportional(size::WORDS), Look::of(ui).quiet, Align2::LEFT_CENTER);

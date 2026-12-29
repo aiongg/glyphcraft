@@ -86,6 +86,14 @@ impl Word {
         Word { glyphs, width }
     }
 
+    /// Whether the font draws every letter of `text`; where it doesn't, the name is written in the app's own font.
+    pub fn complete(cx: &Cx<'_>, doc: &DocState, master: &str, text: &str) -> bool {
+        text.chars().filter(|letter| !letter.is_whitespace()).all(|letter| {
+            let glyph = doc.font.encoded_glyph(u32::from(letter));
+            glyph.and_then(|glyph| cx.letters.outline(doc, &glyph.name, master)).is_some_and(|path| !path.elements().is_empty())
+        })
+    }
+
     /// Fills the word from `at` on its baseline, `scale` points for a font unit.
     pub fn paint(&self, painter: &egui::Painter, cx: &Cx<'_>, doc: &DocState, master: &str, at: egui::Pos2, scale: f32, ink: egui::Color32) {
         for (name, x) in &self.glyphs {
