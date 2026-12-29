@@ -1,0 +1,196 @@
+//! The list of the parts at the left and the menus of the fonts at the top.
+
+use egui::{Align, Align2, FontId, Layout, Rect, Role, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
+use glyphcraft_kit::controls::{icon_button, words_in};
+use glyphcraft_kit::menu::{menu_button, menu_check, menu_line, menu_row, menu_words, submenu};
+use glyphcraft_kit::{Look, gap, icons, size};
+
+use super::data::{From, GLYPHS, Made, SECTIONS};
+use super::draw::{BLUE, ORANGE};
+use super::{Compare, Deed, Side};
+
+/// The height of a row of the list and of the menus of the fonts.
+const ROW: f32 = 30.0;
+/// What stays free at the sides of the right part, and the height of its head.
+pub const SIDE: f32 = 16.0;
+const HEAD: f32 = 52.0;
+/// The room of the glyph's name before the columns of a family.
+pub fn label_width(width: f32) -> f32 {
+    (width * 0.13).clamp(72.0, 100.0)
+}
+
+pub fn list(ui: &mut Ui, rect: Rect, compare: &Compare, made: Option<&Made>, deeds: &mut Vec<Deed>) {
+    let look = Look::of(ui);
+    ui.painter().rect_filled(rect, 0.0, look.band);
+    ui.painter().vline(rect.right() - 0.5, rect.y_range(), look.rule());
+    for (at, (name, icon)) in SECTIONS.into_iter().enumerate() {
+        let row = Rect::from_min_size(rect.min + vec2(gap::S, 10.0 + at as f32 * ROW), vec2(rect.width() - 2.0 * gap::S, ROW));
+        let response = ui.interact(row, ui.scope_id().with(("section", at)), Sense::click());
+        let on = compare.section == at;
+        response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, name));
+        if on {
+            ui.painter().rect_filled(row, size::RADIUS, look.ink.gamma_multiply(0.12));
+        } else if response.hovered() {
+            ui.painter().rect_filled(row, size::RADIUS, look.hover);
+        }
+        if response.has_focus() {
+            ring(ui, row);
+        }
+        let middle = pos2(row.left() + 9.0 + size::ICON / 2.0, row.center().y);
+        icons::paint(ui.painter(), middle, icon, size::ICON, if on { look.text } else { look.icon });
+        let room = Rect::from_min_max(pos2(row.left() + 9.0 + size::ICON + 9.0, row.top()), pos2(row.right() - 9.0, row.bottom()));
+        words_in(ui, room, name, FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
+        if let Some(made) = made {
+            let count = count(compare, made, at);
+            words_in(ui, room, &count, FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
+        }
+        if response.clicked() {
+            deeds.push(Deed::Section(at));
+        }
+    }
+}
+
+fn count(compare: &Compare, made: &Made, section: usize) -> String {
+    let count = match section {
+        GLYPHS if made.columns.len() > 2 => made.glyphs.iter().filter(|glyph| glyph.missing() || glyph.differs(compare.value)).count(),
+        GLYPHS => made.glyphs.iter().filter(|glyph| glyph.listed(compare.on)).count(),
+        section => made.rows.get(section).map_or(0, Vec::len),
+    };
+    format!("{count}{}", if made.more { "+" } else { "" })
+}
+
+/// The ring around what Tab went to.
+pub fn ring(ui: &Ui, rect: Rect) {
+    ui.painter().rect_stroke(rect, size::RADIUS, egui::Stroke::new(2.0, Look::of(ui).hold), egui::StrokeKind::Inside);
+}
+
+/// What a column is called: the family, and the version with the master.
+fn names(compare: &Compare, side: &Side) -> (String, String) {
+    let docs = compare.docs.borrow();
+    let files = compare.files.borrow();
+    let (font, file) = match &side.from {
+        From::Open(id) => (docs.iter().find(|doc| doc.id == *id).map(|doc| &doc.font), None),
+        From::File(path) => (files.get(path), path.file_name()),
+    };
+    let Some(font) = font else { return Default::default() };
+    let master = font.masters.iter().find(|master| master.id.as_str() == side.master).map(|master| master.name.to_string());
+    let name = file.map_or_else(|| font.family_name.clone(), |file| file.to_string_lossy().into_owned());
+    (name, format!("{}.{:03} · {}", font.version_major, font.version_minor, master.unwrap_or_default()))
+}
+
+/// The open fonts and the files with their masters, and Choose File. `now` is the column the menu is of.
+fn fonts_menu(ui: &mut Ui, compare: &Compare, now: Option<&Side>, column: Option<usize>, deeds: &mut Vec<Deed>) {
+    let docs = compare.docs.borrow();
+    let files = compare.files.borrow();
+    let mut all: Vec<(From, String, Vec<(String, String)>)> = Vec::new();
+    let masters = |font: &glyphcraft_kit::engine::model::Font| {
+        font.masters.iter().map(|master| (master.id.to_string(), master.name.to_string())).collect::<Vec<_>>()
+    };
+    for doc in docs.iter() {
+        let version = format!("{}.{:03}", doc.font.version_major, doc.font.version_minor);
+        all.push((From::Open(doc.id), format!("{} {version}", doc.title), masters(&doc.font)));
+    }
+    let mut paths: Vec<_> = files.iter().collect();
+    paths.sort_by(|a, b| a.0.cmp(b.0));
+    for (path, font) in paths {
+        let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        all.push((From::File(path.clone()), name, masters(font)));
+    }
+    let mut put = None;
+    for (from, name, masters) in &all {
+        let here = now.filter(|side| side.from == *from).map(|side| side.master.as_str());
+        match masters.as_slice() {
+            [(id, _)] => {
+                if menu_check(ui, name, Some(here.is_some())) {
+                    put = Some(Side { from: from.clone(), master: id.clone() });
+                }
+            }
+            masters => submenu(ui, name, |ui| {
+                for (id, master) in masters {
+                    if menu_check(ui, master, Some(here == Some(id.as_str()))) {
+                        put = Some(Side { from: from.clone(), master: id.clone() });
+                    }
+                }
+            }),
+        }
+    }
+    menu_line(ui);
+    if menu_row(ui, "Choose File…", true) {
+        deeds.push(Deed::Choose(column));
+    }
+    if let Some(side) = put {
+        deeds.push(column.map_or_else(|| Deed::Add(side.clone()), |at| Deed::Put(at, side.clone())));
+    }
+}
+
+/// The menu of one column in `rect`. With two fonts it has the dot of its color.
+fn font_field(ui: &mut Ui, rect: Rect, compare: &Compare, at: usize, dot: Option<egui::Color32>, deeds: &mut Vec<Deed>) {
+    let Some(side) = compare.sides.get(at) else { return };
+    let (name, detail) = names(compare, side);
+    let tip = format!("{name}  {detail}");
+    let mut inner = ui.new_child(UiBuilder::new().max_rect(rect).id_salt(("font", at)).layout(Layout::left_to_right(Align::Center)));
+    menu_words(&mut inner, &tip, "", rect.width(), |ui| fonts_menu(ui, compare, Some(side), Some(at), deeds));
+    let look = Look::of(ui);
+    let mut left = rect.left() + gap::S;
+    if let Some(dot) = dot {
+        ui.painter().circle_filled(pos2(left + 4.0, rect.center().y), 4.5, dot);
+        left += 9.0 + gap::S;
+    }
+    let room = Rect::from_min_max(pos2(left, rect.top()), pos2(rect.right() - 24.0, rect.bottom()));
+    let font = FontId::proportional(size::WORDS);
+    // A column of a family is told by its master or its version.
+    let name = match dot {
+        Some(_) => name,
+        None => {
+            let master = detail.split_once(" · ").map_or("", |parts| parts.1);
+            format!("{name} {master}")
+        }
+    };
+    let wide = ui.painter().layout_no_wrap(name.clone(), font.clone(), look.text).size().x;
+    words_in(ui, room, &name, font, look.text, Align2::LEFT_CENTER);
+    if dot.is_some() && wide + gap::S < room.width() {
+        let after = room.with_min_x(room.left() + wide + gap::S);
+        words_in(ui, after, &detail, FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
+    }
+}
+
+/// The menus at the top of the right part; gives where it ends.
+pub fn fonts(ui: &mut Ui, main: Rect, compare: &Compare, deeds: &mut Vec<Deed>) -> f32 {
+    let row = Rect::from_min_size(main.min + vec2(SIDE, gap::M), vec2((main.width() - 2.0 * SIDE).max(0.0), ROW));
+    let button = |x: f32| Rect::from_center_size(pos2(x, row.center().y), vec2(size::CONTROL, size::CONTROL));
+    let child = |ui: &mut Ui, rect: Rect, salt: &str| ui.new_child(UiBuilder::new().max_rect(rect).id_salt(salt));
+    if compare.sides.len() == 2 {
+        let plus = button(row.right() - size::CONTROL / 2.0);
+        let room = plus.left() - gap::S - row.left();
+        let swap_room = size::CONTROL + 2.0 * gap::S;
+        let wide = ((room - swap_room) / 2.0).max(0.0);
+        let first = Rect::from_min_size(row.min, vec2(wide, ROW));
+        let second = Rect::from_min_size(pos2(first.right() + swap_room, row.top()), vec2(wide, ROW));
+        font_field(ui, first, compare, 0, Some(BLUE), deeds);
+        font_field(ui, second, compare, 1, Some(ORANGE), deeds);
+        let mut swap = child(ui, button(first.right() + swap_room / 2.0), "swap");
+        if icon_button(&mut swap, "swap", "Swap Sides", true) {
+            deeds.push(Deed::Swap);
+        }
+        let mut add = child(ui, plus, "add");
+        menu_button(&mut add, "plus", "Add Font", true, |ui| fonts_menu(ui, compare, None, None, deeds));
+    } else {
+        let label = label_width(main.width() - 2.0 * SIDE);
+        let mut add = child(ui, button(row.left() + label / 2.0), "add");
+        menu_button(&mut add, "plus", "Add Font", compare.sides.len() < super::MOST_COLUMNS, |ui| fonts_menu(ui, compare, None, None, deeds));
+        let wide = (row.width() - label).max(0.0) / compare.sides.len().max(1) as f32;
+        for at in 0..compare.sides.len() {
+            let field = Rect::from_min_size(pos2(row.left() + label + at as f32 * wide, row.top()), vec2((wide - gap::S).max(0.0), ROW));
+            font_field(ui, field, compare, at, None, deeds);
+            if ui.rect_contains_pointer(field) {
+                let place = Rect::from_min_size(pos2(field.right() - 48.0, field.top() + 3.0), vec2(size::CONTROL, size::CONTROL));
+                ui.painter().rect_filled(place, size::RADIUS, Look::of(ui).paper);
+                let mut remove = ui.new_child(UiBuilder::new().max_rect(place).id_salt(("remove", at)));
+                if icon_button(&mut remove, "minus", "Remove Column", true) {
+                    deeds.push(Deed::Remove(at));
+                }
+            }
+        }
+    }
+    main.top() + HEAD
+}

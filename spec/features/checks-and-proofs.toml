@@ -174,7 +174,7 @@ title = "Compare"
 id = "13.2.1"
 name = "Compare fonts"
 what = "What differs between two versions. Take over one side."
-how = "*Font › Compare Fonts…*"
+how = "*Font › Compare…*"
 when = "v1"
 ref = "Glyphs"
 fix = "In Glyphs, the pictures were cut off."
@@ -198,7 +198,7 @@ open = [
 id = "13.2.2"
 name = "Compare family"
 what = "One value across all fonts of a family."
-how = "*Font › Compare Family…*"
+how = "*Font › Compare…*, with three fonts or more"
 when = "v1"
 ref = "Glyphs"
 details = [
@@ -209,7 +209,6 @@ details = [
   "A double-click opens the glyph in that font.",
   "The table follows your changes, without an update button. *(ours)*",
   "Also font values side by side: menu names, vertical metrics, weight, vendor, features per language. *(ours)*",
-  "The window can stay on top.",
   "*Check font* reports these family faults:",
   "**Family, names:** more than four styles per name, two styles alike, family name or version differs, name entries differ, Regular, Bold, Italic linking, copyright differs, Mac menu names",
   "**Family, values:** vertical metrics, also between sister families, underline, units per em, axes, width class, PANOSE, WWS bit, embedding",

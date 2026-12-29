@@ -338,34 +338,21 @@ rows = [
 
 [[group.f]]
 id = "22.2.4"
-name = "Compare Fonts"
-what = "What differs between two versions, and which side to keep."
-how = "*Font › Compare Fonts…*"
+name = "Compare"
+what = "What differs between two versions, two masters or the fonts of a family, and which side to keep."
+how = "*Font › Compare…*"
 when = "v1"
 ref = "Glyphs"
-serves = ["13.2.1"]
+serves = ["13.2.1", "13.2.2"]
 rows = [
-  { label = "Left and right", serves = ["13.2.1"], note = "font and master on each side; *Choose File…* for one that isn’t open" },
-  { label = "What", serves = ["13.2.1"], note = "*Font Info*, *Masters*, *Glyphs*, *Kerning*, *Features*" },
-  { label = "Differences", serves = ["13.2.1"], note = "a list" },
-  { label = "Picture", serves = ["13.2.1"], note = "both outlines on top of each other, in two colors" },
-  { label = "Use Left", serves = ["13.2.1"] },
-  { label = "Use Right", serves = ["13.2.1"] },
-]
-
-[[group.f]]
-id = "22.2.5"
-name = "Compare Family"
-what = "One value across all open fonts of a family."
-how = "*Font › Compare Family…*"
-when = "v1"
-ref = "Glyphs"
-serves = ["13.2.2"]
-rows = [
-  { label = "Value", serves = ["13.2.2"], note = "components, anchors, groups, drawing, width, sides, nodes; or values of the font" },
+  { label = "Fonts", serves = ["13.2.1", "13.2.2"], note = "a menu for each with its version and master; *Choose File…* for one that isn’t open; arrows swap two sides, **+** adds a font" },
+  { label = "What", serves = ["13.2.1"], note = "at the left *Font Info*, *Masters*, *Glyphs*, *Kerning*, *Features*, each with its number of differences" },
+  { label = "Glyphs", serves = ["13.2.1"], note = "two fonts: both outlines on top of each other, what they share dark, the rest in two colors" },
+  { label = "Switches", serves = ["13.2.1"], note = "icons: *Outline*, *Width*, *Sides*, *Components*, *Anchors*, *Groups*; one at a time for a family" },
+  { label = "Values", serves = ["13.2.1"], note = "a row for each; a kerning pair is set as its font sets it" },
+  { label = "Use Left, Use Right", serves = ["13.2.1"], note = "arrows on what is under the pointer; all that is selected at once" },
+  { label = "Family", serves = ["13.2.2"], note = "three fonts or more: a column each, red what differs from most, double-click opens the glyph there" },
   { label = "Show", serves = ["13.2.2"], note = "*Differences*, *All* or *Missing*" },
-  { label = "Table", serves = ["13.2.2"], note = "a column for each font, a row for each glyph; double-click opens the glyph there" },
-  { label = "Keep on Top", serves = ["13.2.2"] },
 ]
 
 [[group.f]]
