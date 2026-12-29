@@ -364,11 +364,14 @@ fn measured<T>(
     candidates.iter().filter_map(|c| cps.get(&u32::from(*c))).find_map(|name| wanted(&strokes_of(font, name, master, heights)?))
 }
 
-/// How thick the strokes of the glyph `name` are; `None` when it is not drawn.
+/// How thick the strokes of the glyph `name` are, of an italic as it stands upright; `None` when it is not drawn.
 fn strokes_of(font: &Font, name: &str, master: &str, heights: &[f64]) -> Option<Measured> {
-    let layer = font.glyph(name)?.layer(master)?;
-    let (mut shapes, _) = contours(&layer.resolved());
+    let glyph = font.glyph(name)?;
+    let (mut shapes, _) = contours(&glyph.layer(master)?.resolved());
     shapes.retain(|c| c.closed && c.to_bez().is_ok());
+    let slant = font.master(master).map_or(0.0, |found| shown_metrics::glyph_slant(font, found, Some(glyph), None));
+    let slant = medial::leaning(&shapes, slant);
+    shapes.iter_mut().flat_map(|c| &mut c.nodes).for_each(|n| n.point.x -= slant * n.point.y);
     (!shapes.is_empty()).then(|| medial::measured(&shapes, f64::from(font.units_per_em), heights))
 }
 
@@ -1285,7 +1288,8 @@ fn add_small_caps(s: &mut Session, v: &Value) -> Result<Value> {
         let v = upright.unwrap_or(scale);
         let level = ratio_h.or(own.level);
         // One share asked for counts for both.
-        let level = level.or_else(|| if ratio_v.is_some() { None } else { ratio(&['H', 'E'], &['e', 'z', 't'], |s| s.level) });
+        // The bowl of a letter without a bar, such as an italic e, is thicker or thinner than its bars would be.
+        let level = level.or_else(|| if ratio_v.is_some() { None } else { ratio(&['H', 'E'], &['e', 'z', 't', 'f'], |s| s.bar) });
         let h = level.unwrap_or(v);
         let serif = own.serif.or_else(|| {
             let of = |letters: &[char]| measured(font, &rules.cps, at, letters, |s| s.serif);

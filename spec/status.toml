@@ -72,7 +72,7 @@
 "2.2.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "2.2.2" = { engine = "complete", window = "complete", old_window = "complete" }
 "2.2.3" = { engine = "complete", window = "complete", old_window = "partial" }
-"2.2.4" = { engine = "mostly", window = "mostly", old_window = "none", missing = "Dense or very heavy letters lose some thickness" }
+"2.2.4" = { engine = "mostly", window = "mostly", old_window = "none", missing = "At half the width or less, dense or very heavy letters lose thickness; a narrow italic letter such as i does so earlier" }
 "2.3.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "2.3.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "2.3.3" = { engine = "complete", window = "complete", old_window = "mostly" }
