@@ -243,9 +243,9 @@ impl Groups {
                     wanted = Some(Wanted::Delete(name.to_owned()));
                 }
             });
-            // A window just opened has no list yet, and then not its height: the wish is kept for some frames of the list.
+            // A window just opened has no list yet, and then not its height: the wish is kept for some frames that show it.
             if self.reveal.is_some() && !self.rows.is_empty() {
-                self.settled = self.settled.saturating_add(1);
+                self.settled = self.settled.saturating_add(u8::from(fresh(ui)));
                 if self.settled < 3 {
                     ui.ctx().request_repaint();
                 } else {
