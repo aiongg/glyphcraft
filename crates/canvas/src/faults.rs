@@ -107,7 +107,7 @@ impl Faults {
             if let Some(unlike) = self.unlike.as_ref().filter(|unlike| *unlike.glyph == *open.glyph.name) {
                 let begun = unlike.empty.as_ref().is_some_and(|empty| empty.begun);
                 let (bad, look) = (if unlike.stops { page.look.bad } else { page.look.unsaved }, &page.look);
-                bar(ui, &open, unlike, if begun { (look.quiet, look.quiet) } else { (bad, look.bad) });
+                bar(ui, &open, unlike, if begun { (look.pale, look.quiet) } else { (bad, look.bad) });
             }
         }
         // The check reads the front only.
@@ -307,7 +307,8 @@ fn bar(ui: &mut Ui, open: &Open<'_>, unlike: &Unlike, (color, ink): (Color32, Co
         painter.rect_filled(place.expand(2.0), 2.0, look.paper);
         painter.galley(place.min, galley, ink);
         let Some(empty) = &unlike.empty else { return };
-        let response = ui.interact(place.expand(2.0), ui.scope_id().with("unlike.go"), Sense::click());
+        // With drags: else the press would also begin one on the canvas below.
+        let response = ui.interact(place.expand(2.0), ui.scope_id().with("unlike.go"), Sense::click_and_drag());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &unlike.words));
         if response.hovered() {
             ui.painter().hline(place.x_range(), place.bottom(), Stroke::new(1.0, ink));
