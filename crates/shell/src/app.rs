@@ -530,7 +530,11 @@ impl ShellApp for App {
             native.poll(&self.ctx);
         }
         self.take_tools();
-        FrameInput::new(self.root.clone()).commands(self.input.clone())
+        let input = FrameInput::new(self.root.clone());
+        if glyphcraft_kit::part::all_keys_taken() {
+            return input;
+        }
+        input.commands(self.input.clone())
     }
 
     fn output(&mut self, output: FrameOutput) {

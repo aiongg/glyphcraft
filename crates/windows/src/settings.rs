@@ -9,6 +9,7 @@ mod updates;
 
 use egui::{Align, Layout, Rect, Role, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::words;
+use glyphcraft_kit::part::take_all_keys;
 use glyphcraft_kit::{Cx, Look, Part, Room, Value, gap, icons, json, plain, size};
 use glyphcraft_widgets::{Asked, asked};
 
@@ -44,6 +45,11 @@ impl Part for Settings {
 
     fn escape(&mut self) -> bool {
         self.shortcuts.escape() || self.samples.escape()
+    }
+
+    fn closed(&mut self, _cx: &Cx<'_>) {
+        self.shortcuts.leave();
+        take_all_keys(false);
     }
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
@@ -86,13 +92,14 @@ impl Part for Settings {
             }
         }
         self.shortcuts.ask(ui, cx);
+        take_all_keys(self.shortcuts.recording());
     }
 }
 
 impl Settings {
     /// Every setting with its value.
     fn all(&self, ui: &Ui, cx: &Cx<'_>) -> Option<Vec<Value>> {
-        let answer = self.values.get(ui, cx, "settings.schema", &json!({}))?;
+        let answer = self.values.get_of_app(ui, cx, "settings.schema", &json!({}))?;
         Some(answer.get("settings").and_then(Value::as_array)?.clone())
     }
 

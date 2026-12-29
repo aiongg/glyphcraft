@@ -13,7 +13,7 @@ use glyphcraft_kit::letters::{BezPath, fill};
 use glyphcraft_kit::menu::{context_menu, menu_row};
 use glyphcraft_kit::{Cx, Look, Value, gap, json, plain, size};
 use glyphcraft_textlayout::layout::{Options, layout};
-use glyphcraft_textlayout::{Charmap, MAX_ITEMS, Text, parse_with};
+use glyphcraft_textlayout::{Charmap, LENGTH_RANGE, MAX_ITEMS, Text, parse_with};
 use glyphcraft_widgets::{Asked, asked};
 
 /// The column of the lists, one of its rows, and the foot with + and −.
@@ -92,10 +92,14 @@ impl SampleTexts {
     }
 
     pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
-        let groups = self.lists.get(ui, cx, "settings.listSampleStrings", &json!({}));
-        let words = self.words.get(ui, cx, "settings.listWordLists", &json!({}));
-        let stored = self.stored.get(ui, cx, "settings.get", &json!({ "id": "sampleStrings.groups" }));
-        if let Some(at) = self.told.borrow_mut().show.take() {
+        let groups = self.lists.get_of_app(ui, cx, "settings.listSampleStrings", &json!({}));
+        let words = self.words.get_of_app(ui, cx, "settings.listWordLists", &json!({}));
+        let stored = self.stored.get_of_app(ui, cx, "settings.get", &json!({ "id": "sampleStrings.groups" }));
+        // A list that was added is shown once the answer has it: an answer can be one frame older than the command.
+        let count = groups.as_ref().and_then(|groups| groups.get("groups")?.as_array()).map_or(0, Vec::len);
+        let added = self.told.borrow().show.filter(|at| *at < count);
+        if let Some(at) = added {
+            self.told.borrow_mut().show = None;
             self.chosen = Of::Group(at);
             self.typing = None;
         }
@@ -277,6 +281,8 @@ impl SampleTexts {
         };
         let count = texts.len().saturating_add(1);
         let mut entered = None;
+        // The row that was typed in already: a click in this frame shows its field only in the next.
+        let typed_before = self.typing.as_ref().map(|(at, _)| *at);
         let mut seen_typed = false;
         ScrollArea::vertical().id_salt(("sample texts", salt)).auto_shrink(false).show_rows(&mut inside, ROW, count, |ui, seen| {
             for at in seen {
@@ -309,6 +315,7 @@ impl SampleTexts {
         if entered.is_none()
             && !seen_typed
             && let Some((at, words_)) = &self.typing
+            && typed_before == Some(*at)
         {
             entered = Some((Typed::Away, *at, words_.clone()));
         }
@@ -369,7 +376,7 @@ impl SampleTexts {
         }
         let mut text = Text::new();
         text.insert(0, items).ok()?;
-        let options = Options { single_line: true, line_width: f64::from(font.units_per_em) * 1000.0, ..Options::default() };
+        let options = Options { single_line: true, line_width: *LENGTH_RANGE.end(), ..Options::default() };
         let laid = layout(font, master, &text, &options).ok()?;
         let letters: Vec<_> =
             laid.placed.iter().filter_map(|placed| Some((cx.letters.outline(doc, placed.glyph.as_deref()?, master)?, placed.x))).collect();

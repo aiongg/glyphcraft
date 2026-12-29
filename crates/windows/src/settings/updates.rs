@@ -13,8 +13,8 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, all: &[Value]) {
     ui.spacing_mut().item_spacing = vec2(10.0, gap::M);
     row(ui, "GlyphCraft", size::CONTROL, |ui| {
         let version = env!("CARGO_PKG_VERSION");
-        let font = egui::FontId::proportional(size::WORDS);
-        let wide = ui.fonts_mut(|fonts| fonts.layout_no_wrap(version.to_owned(), font, Look::of(ui).text).size().x);
+        let (font, ink) = (egui::FontId::proportional(size::WORDS), Look::of(ui).text);
+        let wide = ui.fonts_mut(|fonts| fonts.layout_no_wrap(version.to_owned(), font, ink).size().x);
         let (rect, response) = ui.allocate_exact_size(vec2(wide.ceil() + gap::M, size::CONTROL), egui::Sense::hover());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, version));
         words(ui, rect, version, Look::of(ui).text);

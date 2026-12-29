@@ -90,6 +90,11 @@ impl Shortcuts {
         self.told.borrow_mut().words.clear();
     }
 
+    /// Whether a command waits for its keys.
+    pub fn recording(&self) -> bool {
+        self.recording.is_some()
+    }
+
     /// Esc: `true` when a command that waited for its keys keeps the old ones.
     pub fn escape(&mut self) -> bool {
         self.recording.take().is_some()
@@ -104,8 +109,8 @@ impl Shortcuts {
     pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         self.record(ui, cx);
         let look = Look::of(ui);
-        let all = self.all.get(ui, cx, "settings.listShortcuts", &json!({ "search": "" }));
-        let answer = self.list.get(ui, cx, "settings.listShortcuts", &json!({ "search": self.find }));
+        let all = self.all.get_of_app(ui, cx, "settings.listShortcuts", &json!({ "search": "" }));
+        let answer = self.list.get_of_app(ui, cx, "settings.listShortcuts", &json!({ "search": self.find }));
         let all: &[Value] = all.as_ref().and_then(|all| all.get("shortcuts")?.as_array()).map_or(&[], Vec::as_slice);
         let clashing: HashSet<String> = shown(all, 2).into_iter().map(key_of).collect();
         self.head(ui, cx, all, clashing.len());

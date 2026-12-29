@@ -1,6 +1,8 @@
 //! The page Appearance: each choice as a small picture of what it gives.
 
-use egui::{Align2, Color32, FontId, Mesh, Rect, Response, Role, ScrollArea, Sense, Shape, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
+use egui::{
+    Align2, Color32, CornerRadius, FontId, Mesh, Rect, Response, Role, ScrollArea, Sense, Shape, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2,
+};
 use glyphcraft_kit::controls::words_in;
 use glyphcraft_kit::look::{DARK, LIGHT};
 use glyphcraft_kit::{Cx, Look, Value, accent, gap, json, size};
@@ -107,10 +109,11 @@ fn mode(ui: &mut Ui, name: &str, key: &str, on: bool) -> Response {
         };
         let painter = ui.painter().with_clip_rect(half.intersect(ui.clip_rect()));
         painter.rect_filled(picture, 5.0, side.paper);
-        painter.rect_filled(Rect::from_min_size(picture.min, vec2(picture.width(), 8.0)), 0.0, side.chosen);
+        let (top, foot) = (CornerRadius { nw: 5, ne: 5, sw: 0, se: 0 }, |sw, se| CornerRadius { nw: 0, ne: 0, sw, se });
+        painter.rect_filled(Rect::from_min_size(picture.min, vec2(picture.width(), 8.0)), top, side.chosen);
         let bar = vec2(14.0, picture.height() - 8.0);
-        painter.rect_filled(Rect::from_min_size(picture.left_top() + vec2(0.0, 8.0), bar), 0.0, side.chosen);
-        painter.rect_filled(Rect::from_min_size(picture.right_top() + vec2(-bar.x, 8.0), bar), 0.0, side.chosen);
+        painter.rect_filled(Rect::from_min_size(picture.left_top() + vec2(0.0, 8.0), bar), foot(5, 0), side.chosen);
+        painter.rect_filled(Rect::from_min_size(picture.right_top() + vec2(-bar.x, 8.0), bar), foot(0, 5), side.chosen);
         painter.text(picture.center() + vec2(0.0, 4.0), Align2::CENTER_CENTER, "n", FontId::proportional(30.0), side.text);
     }
     ui.painter().rect_stroke(picture, 5.0, look.rule(), StrokeKind::Outside);
@@ -170,7 +173,7 @@ fn wheel(ui: &Ui, rect: Rect) {
     for part in 0..=PARTS {
         let turn = part as f32 / PARTS as f32;
         let (sin, cos) = (turn * std::f32::consts::TAU).sin_cos();
-        let color = Color32::from(egui::ecolor::Hsva::new(turn, 0.75, 0.75, 1.0));
+        let color = Color32::from(egui::ecolor::HsvaGamma { h: turn, s: 0.8, v: 0.85, a: 1.0 });
         mesh.colored_vertex(rect.center() + vec2(cos, sin) * DOT, color);
         if part > 0 {
             mesh.add_triangle(0, part, part + 1);
