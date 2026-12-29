@@ -6,6 +6,7 @@ use std::borrow::Cow;
 use egui::{CursorIcon, Ui, vec2};
 use glyphcraft_editing::target::EditTarget;
 use glyphcraft_geom::Point;
+use glyphcraft_kit::engine::model::guide_data::keeps_angle;
 use glyphcraft_kit::engine::model::{Layer, Shape};
 use glyphcraft_kit::{Look, Tool, icons};
 use glyphcraft_tools::guide_drag::{editable, guide, lies};
@@ -66,7 +67,7 @@ fn under(page: &Page<'_>, at: egui::Pos2) -> Option<Grip> {
     let here = view.to_screen(at);
     if (knob.x - here.x).hypot(knob.y - here.y) <= NEAR {
         Some(Grip::Move(CursorIcon::Move))
-    } else if own.angle_locked {
+    } else if keeps_angle(own) {
         let upright = !lies(own.angle);
         let straight = own.angle.rem_euclid(90.0) == 0.0;
         Some(Grip::Move(match (straight, upright) {
