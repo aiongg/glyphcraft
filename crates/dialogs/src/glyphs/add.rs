@@ -15,10 +15,10 @@ use glyphcraft_kit::engine::{DocState, Session};
 use glyphcraft_kit::letters::Letters;
 use glyphcraft_kit::state::Question;
 use glyphcraft_kit::{Cx, Part, Room, Ui, Value, json};
-use glyphcraft_widgets::NameField;
 use glyphcraft_widgets::blocks::{Drawn, GlyphRow, GlyphRows, GlyphState, Remark, grouped};
 use glyphcraft_widgets::ending::ending_words;
 use glyphcraft_widgets::fields::{self, Cursor};
+use glyphcraft_widgets::{NameField, about_glyph};
 
 use super::{add_glyphs, names};
 
@@ -156,6 +156,10 @@ fn rows(copy: &mut Session, master: Option<&str>, answer: &Value, added: &[Strin
     let unbuilt: HashMap<String, String> = list("notComposed").map(|one| (said(one, "glyph"), said(one, "reason"))).collect();
     let composed: HashSet<String> = names(answer, "composed").into_iter().collect();
     let advice = advice(copy, added);
+    let all: Vec<&String> = added.iter().chain(there).collect();
+    let described = copy.query("glyph.describe", &json!({ "glyphs": all })).unwrap_or_default();
+    let described = described.get("glyphs").and_then(Value::as_array).into_iter().flatten();
+    let mut about: HashMap<String, String> = described.map(|glyph| (said(glyph, "name"), about_glyph(glyph))).collect();
     let Ok(data) = copy.glyph_data() else { return rows };
     let mut nameless = Vec::new();
     for (name, is_new) in added.iter().map(|name| (name, true)).chain(there.iter().map(|name| (name, false))) {
@@ -164,6 +168,7 @@ fn rows(copy: &mut Session, master: Option<&str>, answer: &Value, added: &[Strin
         let code = glyph.unicodes.first().copied();
         let mut row = GlyphRow {
             name: name.clone(),
+            about: about.remove(name).unwrap_or_default(),
             code: code.map(|code| format!("{code:04X}")).unwrap_or_default(),
             character: character(doc, &data, name, code),
             state: Some(if !is_new {
