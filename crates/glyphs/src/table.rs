@@ -12,7 +12,7 @@ use glyphcraft_kit::controls::{Typed, field_in_place, pick, words_in};
 use glyphcraft_kit::menu::{context_menu, menu_check};
 use glyphcraft_kit::{Cx, Look, Ui, Value, gap, icons, json, size};
 use glyphcraft_widgets::acting;
-use glyphcraft_widgets::glyph_cell::review_ring;
+use glyphcraft_widgets::glyph_cell::{TO_REVIEW, review_ring};
 use glyphcraft_widgets::{Asked, color_letters};
 
 use crate::shown::{List, capital, query};
@@ -358,6 +358,7 @@ impl Glyphs {
         let pointer = response.interact_pointer_pos();
         let mut under = None;
         let mut picture = Rect::NOTHING;
+        let mut on_ring = false;
         let columns: Vec<&'static Column> = self.table.shown().collect();
         for (column, at, over) in placed(&columns, rect.left(), ui.clip_rect().left()) {
             let own = Rect::from_min_size(pos2(at, rect.top()), vec2(column.width, rect.height()));
@@ -379,7 +380,9 @@ impl Glyphs {
                     cx.letters.paint_in(ui.painter(), doc, name, master, own.shrink(1.0), look.ink);
                 }
                 if to_review {
-                    review_ring(ui.painter(), own.right_bottom() + vec2(-6.0, -6.0), &look);
+                    let at = own.right_bottom() + vec2(-6.0, -6.0);
+                    review_ring(ui.painter(), at, &look);
+                    on_ring = ui.rect_contains_pointer(Rect::from_center_size(at, vec2(12.0, 12.0)));
                 }
                 continue;
             }
@@ -397,6 +400,7 @@ impl Glyphs {
             let color = if derived { look.quiet } else { look.text };
             words_in(ui, own.shrink2(vec2(gap::XS, 0.0)), &text, FontId::proportional(size::WORDS), color, align);
         }
+        let response = if on_ring { response.on_hover_text(TO_REVIEW) } else { response };
         if response.double_clicked() && pointer.is_some_and(|at| picture.contains(at)) {
             self.table.edit = None;
             self.open(name, cx, list);

@@ -134,10 +134,7 @@ impl Glyphs {
             nameless: renaming,
             signs,
         };
-        let mut response = cell.show(ui, rect, cx, master);
-        if let Some(reason) = mark.and_then(|mark| mark.get("reason")).and_then(Value::as_str) {
-            response = response.on_hover_text(reason);
-        }
+        let response = cell.show(ui, rect, cx, master);
         let name_at = GlyphCell::name_rect(rect, more);
         if renaming {
             self.rename_field(ui, name_at, cx);
