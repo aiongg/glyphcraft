@@ -459,7 +459,7 @@ mod tests {
 
     fn names(app: &App, font: u64) -> Vec<String> {
         let tabs = app.desks.get(&font).map(|desk| desk.tabs().to_vec()).unwrap_or_default();
-        tabs.iter().map(|tab| format!("{}:{}", tab.name.clone().unwrap_or_default(), tab.lines[0].letters.join(" "))).collect()
+        tabs.iter().map(|tab| format!("{}:{}", tab.title(str::to_owned).unwrap_or_default(), tab.lines()[0].letters.join(" "))).collect()
     }
 
     #[test]
