@@ -17,7 +17,7 @@ use kurbo::Shape as _;
 
 use crate::masters::{LOCATION, Masters, ONE_COLUMN};
 use crate::page::{self, field_row};
-use crate::parameters::entry_line;
+use crate::parameters::{entry_line, name_width};
 use crate::sheet::{Hand, Mark, Row, Sheet, as_number, tell};
 
 /// The lines a letter stands on, by the name the font has for them, in the order the menu offers them.
@@ -317,6 +317,9 @@ pub fn spacing(page: &mut Masters, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer
     let Some(doc) = cx.doc() else { return };
     let entries = Row::all(answer, "params");
     let entry = |key: &str| entries.iter().find(|entry| entry.key() == key);
+    if std::mem::take(&mut page.to_metrics) {
+        ui.scroll_to_cursor(Some(egui::Align::Min));
+    }
     part(ui, "Vertical Metrics", |ui| {
         if button(ui, "Sync…") {
             cx.open("23.4.5");
@@ -388,10 +391,12 @@ pub fn parameters(sheet: &mut Sheet, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answ
     let has_a_place = |key: &str| key == LOCATION || SPACING.iter().any(|(_, keys)| keys.contains(&key));
     let mut add = false;
     part(ui, "Parameters", |ui| add = icon_button(ui, "plus", "Add a parameter", true));
-    for entry in Row::all(answer, "params").into_iter().filter(|entry| !has_a_place(entry.key())) {
+    let own: Vec<Row<'_>> = Row::all(answer, "params").into_iter().filter(|entry| !has_a_place(entry.key())).collect();
+    let wide = name_width(ui, own.iter().copied().map(Row::label));
+    for entry in own {
         let name = size::CONTROL + gap::S;
-        sheet.markable_as(ui, &[Mark::of(entry)], entry.label(), Some(name..name + 150.0), |sheet, ui| {
-            entry_line(sheet, ui, cx, hand, answer, entry);
+        sheet.markable_as(ui, &[Mark::of(entry)], entry.label(), Some(name..name + wide - 20.0), |sheet, ui| {
+            entry_line(sheet, ui, cx, hand, answer, entry, wide);
         });
     }
     if add {

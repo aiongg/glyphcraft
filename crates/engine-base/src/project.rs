@@ -453,6 +453,17 @@ pub fn read_font(path: &Path) -> Result<(Font, Vec<String>)> {
     Ok((font, warnings))
 }
 
+/// The font at `path` as opening it would give it: composites of an imported source keep their place, so that comparing
+/// an open font with its own unchanged file finds nothing.
+pub fn read_font_as_opened(s: &crate::Session, path: &Path) -> Result<Font> {
+    crate::file_access::check_read(path).map_err(|e| EngineError::Input(format!("cannot read {}: {e}", path.display())))?;
+    let mut native = false;
+    let (font, mut warnings) = crate::io::open_source(path, None, &mut native)?;
+    let data = glyph_data_for(&s.user_glyph_data, &font, path, &mut Vec::new())?;
+    let font = crate::linked::resolve(&font, Some(path), &data, &mut warnings)?.unwrap_or(font);
+    Ok(if native { font } else { crate::cmd::shared::keep_placement(s, &data, font).0 })
+}
+
 /// The linked font the project file at `path` names, resolved against the project's folder as
 /// `project.open` resolves it; `None` when it names none. For surfaces that check the files a
 /// command reads before running it.

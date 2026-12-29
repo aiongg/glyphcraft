@@ -262,7 +262,7 @@ fn drawn_name(ui: &Ui, cx: &Cx<'_>, place: egui::Rect, name: &str) {
         let master = page::main_master(&doc.font)?.id.as_str();
         Some((doc, master, page::Word::set(&doc.font, master, name)))
     });
-    let Some((doc, master, word)) = drawn.filter(|(_, _, word)| word.width > 0.0) else {
+    let Some((doc, master, word)) = drawn.filter(|(doc, master, word)| word.width > 0.0 && page::Word::complete(cx, doc, master, name)) else {
         words(ui, place, name, Look::of(ui).text);
         return;
     };

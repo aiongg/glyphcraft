@@ -35,6 +35,7 @@ mod sheet;
 mod sift;
 mod style_letters;
 mod style_page;
+mod suggest;
 mod sync_metrics;
 mod take_in;
 mod values;
@@ -43,7 +44,7 @@ mod variable_page;
 use egui::{Id, Rect, ScrollArea, UiBuilder, pos2, vec2};
 use glyphcraft_kit::{Cx, Look, Part, PartDef, Ui, gap, list, size};
 use glyphcraft_widgets::blocks::PageMenu;
-use glyphcraft_widgets::code_place::{take_code_place, take_exports, take_letter, take_master};
+use glyphcraft_widgets::code_place::{take_code_place, take_exports, take_letter, take_master, take_metrics, take_names};
 
 use sheet::Hand;
 
@@ -88,7 +89,11 @@ struct FontInfo {
     /// The font the pages remember something of.
     of: Option<u64>,
     page: usize,
+    /// The page chosen in the menu, which shows from the next frame.
+    going: Option<usize>,
     hand: Hand,
+    /// What stands at the foot, and the font as it was when it came: it goes with the next change.
+    told: (String, u64),
     font: font::Font,
     parameters: parameters::Parameters,
     masters: masters::Masters,
@@ -107,7 +112,9 @@ impl FontInfo {
         FontInfo {
             of: None,
             page: FONT,
+            going: None,
             hand: Hand::default(),
+            told: (String::new(), 0),
             font: font::Font::new(),
             parameters: parameters::Parameters::new(),
             masters: masters::Masters::new(),
@@ -115,6 +122,12 @@ impl FontInfo {
             features: features::Features::new(),
             notes: notes::Notes::default(),
         }
+    }
+
+    /// Gives the font what the pages still hold.
+    fn save(&mut self, cx: &Cx<'_>) {
+        self.features.save(cx, &self.hand);
+        self.notes.save(cx, &self.hand);
     }
 
     fn page(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
@@ -130,7 +143,7 @@ impl FontInfo {
     }
 
     /// The menu at the left, on the ground of the window's frame and out to its edges; gives the rest of the window.
-    fn menu(&mut self, ui: &mut Ui, cx: &Cx<'_>) -> Rect {
+    fn menu(&mut self, ui: &mut Ui) -> Rect {
         let all = ui.available_rect_before_wrap();
         let whole = all.expand(gap::M);
         let width = if whole.width() < NARROW { MENU_ICONS } else { MENU };
@@ -143,9 +156,9 @@ impl FontInfo {
         let mut side = ui.new_child(UiBuilder::new().id_salt("menu").max_rect(inside));
         side.spacing_mut().item_spacing.y = 0.0;
         if let Some(page) = (PageMenu { pages: &names }).show(&mut side, self.page) {
-            self.features.save(cx, &self.hand);
-            self.page = page;
-            self.hand.clear();
+            // Next frame: the fields of the page that goes are drawn once more, without the keys.
+            self.going = Some(page);
+            ui.ctx().request_repaint();
         }
         Rect::from_min_max(pos2(menu.right(), all.top()), all.max)
     }
@@ -159,6 +172,10 @@ impl Part for FontInfo {
         let held =
             [(self.features.is_typing(), "feature code"), (self.notes.is_typing(), "the note"), (self.exports.is_typing(), "a field in Exports")];
         held.into_iter().filter(|(typing, _)| *typing).map(|(_, name)| name.to_owned()).collect()
+    }
+
+    fn closed(&mut self, cx: &Cx<'_>) {
+        self.save(cx);
     }
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
@@ -182,18 +199,41 @@ impl Part for FontInfo {
             self.masters.choose(master);
             self.page = MASTERS;
         }
+        if let Some(master) = take_metrics(ui, doc.id) {
+            self.features.save(cx, &self.hand);
+            if let Some(master) = master {
+                self.masters.choose(master);
+            }
+            self.masters.show_metrics();
+            self.page = MASTERS;
+        }
+        if take_names(ui, doc.id) {
+            self.features.save(cx, &self.hand);
+            self.page = FONT;
+        }
         if take_exports(ui, doc.id) {
             self.features.save(cx, &self.hand);
             self.page = EXPORTS;
         }
-        let rest = self.menu(ui, cx);
+        if let Some(page) = self.going.take() {
+            self.save(cx);
+            self.page = page;
+            self.hand.clear();
+        }
+        let rest = self.menu(ui);
         ui.data_mut(|data| data.insert_temp(used(), self.page));
         // The new pages have more room around them than those with a list of their own.
         let around = if self.page <= PARAMETERS { vec2(page::AROUND - gap::M, page::AROUND - gap::M) } else { vec2(0.0, 0.0) };
         let content = Rect::from_min_max(rest.min + vec2(gap::M, 0.0) + around, rest.max - around);
         let mut ui = ui.new_child(UiBuilder::new().id_salt("content").max_rect(content));
         let ui = &mut ui;
-        let said = self.hand.said();
+        let mut said = self.hand.said();
+        if said.words != self.told.0 {
+            self.told = (said.words.clone(), doc.revision);
+        } else if !said.words.is_empty() && self.told.1 != doc.revision {
+            self.hand.clear();
+            said = self.hand.said();
+        }
         let ink = if said.done { Look::of(ui).warn } else { Look::of(ui).bad };
         let foot = egui::WidgetText::from(egui::RichText::new(&said.words).size(size::WORDS).color(ink));
         let foot =

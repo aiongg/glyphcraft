@@ -17,6 +17,7 @@ use glyphcraft_kit::{Desk, Value, json, plain};
 use crate::app::App;
 use crate::closing::Then;
 use crate::files::is_finished;
+use crate::finishing;
 use crate::saving::BEING_SAVED;
 use crate::window::{self, Window};
 use crate::{apart, surfaces};
@@ -59,6 +60,18 @@ impl Windows {
     fn in_root(&self, id: u64) -> bool {
         !self.rootless && self.order.first() == Some(&id)
     }
+}
+
+/// Why the file at `path` did not open, with its name and without the words of the reader.
+fn unopened(path: &str, why: &str) -> String {
+    let path = std::path::Path::new(path);
+    let name = path.file_name().map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned());
+    let not_one = ["not a font source", "neither a designspace nor"].iter().any(|told| why.contains(told));
+    let why = match path.extension().map(|ending| ending.to_string_lossy().to_lowercase()) {
+        Some(ending) if not_one => format!("it isn’t a {ending} file."),
+        _ => why.replace(&path.display().to_string(), &name),
+    };
+    format!("“{name}” can’t be opened: {why}")
 }
 
 impl App {
@@ -198,7 +211,10 @@ impl App {
                 let new = now.filter(|now| command == "file.open" && !open.contains(now));
                 self.windows.lacks = new.filter(|new| self.lacks(*new));
             }
-            Err(e) => self.window.say = plain(&e),
+            Err(e) => {
+                let words = params.get("path").and_then(Value::as_str).map_or_else(|| plain(&e), |path| unopened(path, &plain(&e)));
+                self.notice(self.window.id, words);
+            }
         }
         self.ctx.request_repaint();
     }
@@ -411,12 +427,15 @@ impl App {
             self.window.stand.refused = None;
         }
         apart::hand_over(ui, &mut self.window.clips);
+        finishing::let_go(ui.ctx(), self.finishing.is_some());
+        finishing::keep_close_key(ui);
         window::show(ui, self);
         let ctx = ui.ctx();
         // Only a list keeps the arrow keys for itself; a field does too, but takes its own words from the clipboard.
         let list = ctx.memory(|memory| memory.focused().is_some() && memory.focus_lock_filter().is_some_and(|filter| filter.vertical_arrows));
         self.window.list_has_keys = list && !ctx.text_edit_focused();
         apart::note_field(ui, &mut self.window.fields);
+        finishing::note(ctx, &mut self.window.typing);
         pressed
     }
 

@@ -1,20 +1,15 @@
 //! The editor for feature code: a monospaced field with colors, line numbers, completion, and what is wrong at its line.
 
-use std::cell::RefCell;
 use std::ops::Range;
-use std::rc::Rc;
 
 use craft::keymap::{Chord, Key as Pressed, Mods};
 use craft::theme::Srgba;
 use craft::ui::contract::{Bind, Props as _, Show as _, Sizing};
-use craft::ui::primitives::Completion;
 use craft::ui::runtime::env::Env;
 use craft::ui::runtime::focus::{self, FocusTarget};
 use craft::ui::runtime::keys;
 use craft::ui::text::TextField;
-use craft_ext::ui::text::{
-    AsyncCompleter, CompletionAnswer, CompletionQuery, FieldSelection as _, Highlight, HighlightText as _, TextSelection, field_layout, text_focused,
-};
+use craft_ext::ui::text::{FieldSelection as _, Highlight, HighlightText as _, TextSelection, field_layout, text_focused};
 use egui::text::CCursor;
 use egui::{Align2, Color32, FontId, Galley, Rect, Response, ScrollArea, Sense, TextStyle, Ui, pos2, vec2};
 use glyphcraft_kit::controls::fresh;
@@ -24,6 +19,7 @@ use glyphcraft_kit::{Cx, Look, Value, gap, icons, json, size};
 use crate::features::Key;
 use crate::peek::Peek;
 use crate::sheet::Hand;
+use crate::suggest::{Suggest, Taken};
 
 /// A pause in typing after which the font has the code, in seconds.
 const PAUSE: f64 = 0.6;
@@ -91,8 +87,12 @@ struct Go {
 pub struct Code {
     typed: Option<Typed>,
     change: Option<Change>,
-    /// The names that fit at the cursor, once the engine has given them.
-    names: Rc<RefCell<Option<(CompletionQuery, CompletionAnswer)>>>,
+    /// The list of names that fit at the cursor.
+    suggest: Suggest,
+    /// Where the repair buttons were drawn. A press on one is not a new place for the cursor.
+    repairs: Vec<Rect>,
+    /// The code and the selection before a repair, which leaves the cursor where it was.
+    kept: Option<(String, TextSelection)>,
     /// The code whose colors are kept, with them.
     colored: Option<(String, Vec<(Range<usize>, HighlightKind)>)>,
     /// Bytes to select and to show.
@@ -100,6 +100,8 @@ pub struct Code {
     seen: Option<TextSelection>,
     /// ⌘F was pressed.
     find: bool,
+    /// A name of the list is being put in.
+    taken: bool,
     /// The height of a line of the field, learnt from how it is drawn.
     line: Option<f32>,
     /// What the name stands for that was clicked with ⌥.
@@ -152,10 +154,6 @@ impl Code {
         let line = self.line.unwrap_or_else(|| 1.5 * ui.ctx().fonts_mut(|fonts| fonts.row_height(&font))).max(1.0);
         let lines = ((height - 2.0) / line).floor().clamp(3.0, 500.0) as usize;
         let numbers = numbers_width(ui, shown.code, &font);
-        let completer = AsyncCompleter::kept(ui.ctx(), ui.scope_id().with(("names", shown.key)));
-        if let Some((query, answer)) = self.names.borrow_mut().take() {
-            completer.answer(query, answer);
-        }
         let change = self.change.take().filter(|_| !shown.automatic);
         let mut field = TextField::new("Feature Code", Bind::given(shown.code.to_owned()))
             .mono()
@@ -165,9 +163,6 @@ impl Code {
             .escape_keeps()
             .read_only(shown.automatic)
             .id_salt(("code", shown.key));
-        if !shown.automatic {
-            field = field.complete(completer.clone()).complete_on_enter();
-        }
         if let Some(change) = &change {
             field = field.replace_selection(change.insert.clone());
         }
@@ -181,7 +176,6 @@ impl Code {
         if let Some(change) = &change {
             out.select(ui.ctx(), change.select);
         }
-        self.ask_names(ui, cx, shown, &completer);
 
         let now = ui.input(|input| input.time);
         if let Some(text) = out.events.value().filter(|_| !shown.automatic) {
@@ -203,6 +197,7 @@ impl Code {
         let focused = text_focused(ui.ctx(), out.response.id);
         let look = Look::of(ui);
         let caret = out.selection(ui.ctx()).filter(|at| focused && at.is_empty()).map(|at| at.caret);
+        let typed = out.events.value().filter(|_| !shown.automatic);
         let inks = Inks::of(ui);
         let seen = self.seen;
         let mut drawn: Option<String> = None;
@@ -237,10 +232,27 @@ impl Code {
             keys::claim(ui.ctx(), out.response.id, find);
             self.find |= keys::take_claimed(ui.ctx(), out.response.id, find);
         }
-        if focused && !shown.automatic {
+        if let Some((_, at)) = self.kept.take_if(|(code, _)| *code != shown.code).map(|(code, at)| (at, moved(&code, shown.code, at))) {
+            out.response.select(ui.ctx(), at);
+        }
+        let byte = caret.map(|at| byte_of(&text, at));
+        if let Some(value) = typed.filter(|_| !std::mem::take(&mut self.taken)) {
+            match byte.filter(|byte| *value == text && begins_a_name(&text, *byte)) {
+                Some(byte) => self.suggest.ask(cx, ui.ctx(), shown.key, &text, byte),
+                None => self.suggest.close(),
+            }
+        }
+        let mut taken = self.suggest.keys(ui, out.response.id, &text, byte);
+        if let Some((pos, galley)) = field_layout(ui, &out.response) {
+            let at = caret.or_else(|| self.seen.map(|seen| seen.caret)).unwrap_or(0);
+            taken = taken.or(self.suggest.show(ui, &out.response, Suggest::cursor(pos, &galley, at)));
+        }
+        if let Some(name) = taken {
+            self.take_name(ui, &out.response, &text, name);
+        } else if focused && !shown.automatic {
             self.editing_keys(ui, &out.response, &text);
         }
-        self.follow(ui, &out.response, &text, shown);
+        self.follow(ui, &out.response, &text);
         if let Some(at) = ui.input(|input| input.pointer.interact_pos().filter(|_| input.modifiers.alt && input.pointer.primary_clicked()))
             && ui.clip_rect().intersect(out.response.rect).contains(at)
             && fresh(ui)
@@ -256,26 +268,23 @@ impl Code {
         self.margin(ui, &out.response, numbers, &font, fix, lines)
     }
 
-    /// Asks the engine for the names that fit at the cursor.
-    fn ask_names(&self, ui: &Ui, cx: &Cx<'_>, shown: &Shown<'_>, completer: &AsyncCompleter) {
-        let Some(query) = completer.take_query() else { return };
-        if !begins_a_name(&query.text, query.caret) {
-            return;
+    /// Puts a name of the list in place of what was typed of it.
+    fn take_name(&mut self, ui: &Ui, field: &Response, text: &str, taken: Taken) {
+        let (from, to) = (letters_before(text, taken.replace.start), letters_before(text, taken.replace.end));
+        let after = from.saturating_add(taken.name.chars().count());
+        let replace = TextSelection::new(from, to);
+        if taken.clicked {
+            let _ = focus::request(ui.ctx(), FocusTarget::Id(field.id));
         }
-        let names = Rc::clone(&self.names);
-        let params = shown.key.with(&[("code", json!(query.text)), ("position", json!(query.caret))]);
-        let ctx = ui.ctx().clone();
-        cx.work(move |session, _, _| {
-            let answer = session.query("font.features.complete", &params).ok()?;
-            let list = answer.get("completions")?.as_array()?;
-            let text = |name: &Value| name.get("label").and_then(Value::as_str).unwrap_or_default().to_owned();
-            let items = list.iter().map(|name| Completion::new(text(name), text(name))).collect();
-            let place = |at: usize| list.first()?.get("replace")?.get(at)?.as_u64().and_then(|at| usize::try_from(at).ok());
-            let range = place(0).zip(place(1)).map_or(query.caret..query.caret, |(from, to)| from..to);
-            *names.borrow_mut() = Some((query, CompletionAnswer { range, items }));
-            ctx.request_repaint();
-            None
-        });
+        field.select(ui.ctx(), replace);
+        self.change = Some(Change { replace, insert: taken.name, select: TextSelection::caret_at(after) });
+        self.taken = true;
+        ui.ctx().request_repaint();
+    }
+
+    /// Keeps the cursor where it is while the code is changed for the person, as by a repair.
+    pub fn keep_cursor(&mut self, code: &str) {
+        self.kept = self.seen.map(|at| (code.to_owned(), at));
     }
 
     /// ⌘/ comments lines out, ⌘] and ⌘[ or Tab move them in and out, Return keeps the indentation.
@@ -304,7 +313,7 @@ impl Code {
     }
 
     /// Keeps the cursor in view, and goes to a place that was asked for.
-    fn follow(&mut self, ui: &mut Ui, field: &Response, text: &str, shown: &Shown<'_>) {
+    fn follow(&mut self, ui: &mut Ui, field: &Response, text: &str) {
         let Some((pos, galley)) = field_layout(ui, field) else {
             if self.go.is_some() {
                 ui.ctx().request_repaint();
@@ -324,6 +333,10 @@ impl Code {
                 ui.ctx().request_repaint();
             }
         }
+        let pointer = ui.input(|input| input.pointer.latest_pos());
+        if pointer.is_some_and(|at| self.repairs.iter().any(|button| button.contains(at))) {
+            return;
+        }
         let now = field.last_selection(ui.ctx());
         if let Some(at) = now.filter(|now| self.seen.is_some_and(|seen| seen != *now)) {
             ui.scroll_to_rect(place(at.caret), None);
@@ -333,6 +346,7 @@ impl Code {
 
     /// The numbers of the lines, a sign at each faulty one, and behind its text what is wrong.
     fn margin(&mut self, ui: &mut Ui, field: &Response, width: f32, font: &FontId, faults: &[&Fault], lines: usize) -> Option<Fault> {
+        self.repairs.clear();
         let (pos, galley) = field_layout(ui, field)?;
         if galley.rows.len() < lines {
             let line = field.rect.height() / lines as f32;
@@ -388,6 +402,7 @@ impl Code {
                     pos2(inside.right() - words.size().x - 2.0 * gap::S, room.top() + 1.0),
                     pos2(inside.right(), room.bottom() - 1.0),
                 );
+                self.repairs.push(place);
                 let button = ui.interact(place, field.id.with(("fix", row.line)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
                 button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Fix"));
                 ui.painter().rect(
@@ -471,6 +486,15 @@ fn numbers_width(ui: &Ui, text: &str, font: &FontId) -> f32 {
     let lines = text.bytes().filter(|byte| *byte == b'\n').count().saturating_add(1);
     let digits = lines.to_string().len().max(2);
     size::ICON + gap::S + ui.ctx().fonts_mut(|fonts| fonts.glyph_width(font, '0')) * digits as f32 + gap::S
+}
+
+/// Where the selection `at` of `before` is in `after`, which differs in one place or more.
+fn moved(before: &str, after: &str, at: TextSelection) -> TextSelection {
+    let same = before.chars().zip(after.chars()).take_while(|(a, b)| a == b).count();
+    let (old, new) = (before.chars().count(), after.chars().count());
+    let shift = |letter: usize| if letter <= same { letter } else { letter.saturating_add(new).saturating_sub(old).max(same) };
+    let range = at.range();
+    TextSelection::new(shift(range.start), shift(range.end))
 }
 
 /// Whether the letter before byte `at` can belong to a name.

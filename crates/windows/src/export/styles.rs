@@ -122,7 +122,8 @@ impl Word {
         }
         let read = |names: &[String]| Some(sample_word::read(names, font.units_per_em, &answer)).filter(|word| !word.letters.is_empty());
         // A name with a letter that can't be drawn in this style would lack it.
-        self.word = read(&self.names).filter(|word| word.letters.len() == self.names.len());
+        let drawn = |(name, (_, path)): (&String, &(f64, std::sync::Arc<_>))| name == "space" || !kurbo::BezPath::elements(path).is_empty();
+        self.word = read(&self.names).filter(|word| word.letters.len() == self.names.len() && self.names.iter().zip(&word.letters).all(drawn));
         self.sign = self.letter.as_ref().and_then(|letter| read(std::slice::from_ref(letter)));
         self.from = Some(answer.value);
     }

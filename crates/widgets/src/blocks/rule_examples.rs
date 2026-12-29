@@ -55,6 +55,9 @@ pub struct Looked {
 }
 
 impl RuleExamples<'_> {
+    /// The height of one line of cards.
+    pub const HIGH: f32 = HIGH;
+
     fn scale(&self) -> f32 {
         if self.em > 0.0 { (f64::from(EM) / self.em) as f32 } else { 0.0 }
     }

@@ -42,8 +42,12 @@ impl Letters {
     pub fn word(&self, font: &Font, at: usize, text: &str) -> Vec<(&BezPath, f64)> {
         let Some(style) = self.styles.get(&at) else { return Vec::new() };
         let glyph = |letter: char| style.glyphs.get(font.encoded_glyph(u32::from(letter))?.name.as_str());
-        let word: Vec<(&BezPath, f64)> = text.chars().take(MOST_LETTERS).filter_map(glyph).map(|(path, advance)| (path, *advance)).collect();
-        if word.iter().all(|(path, _)| path.elements().is_empty()) { Vec::new() } else { word }
+        // A letter the style doesn't draw: nothing, and the caller writes the name in the app's own font.
+        let letters = || text.chars().take(MOST_LETTERS);
+        if letters().any(|letter| !letter.is_whitespace() && glyph(letter).is_none_or(|(path, _)| path.elements().is_empty())) {
+            return Vec::new();
+        }
+        letters().filter_map(glyph).map(|(path, advance)| (path, *advance)).collect()
     }
 }
 

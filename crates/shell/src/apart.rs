@@ -35,6 +35,11 @@ pub fn plain_field(ctx: &Context) -> bool {
     focused_rec(ctx).is_some_and(|at| at.stop.host && at.stop.text)
 }
 
+/// Whether a text field of any kind has the keys of this window.
+pub fn text_field(ctx: &Context) -> bool {
+    focused_rec(ctx).is_some_and(|at| at.stop.text)
+}
+
 /// Notes whether a plain field has the keys of this window, after its content is drawn.
 pub fn note_field(ui: &Ui, fields: &mut Vec<ViewportId>) {
     let here = ui.ctx().viewport_id();

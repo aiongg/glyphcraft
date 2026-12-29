@@ -120,6 +120,7 @@ pub fn input() -> CommandInput {
     }));
     let numbered = [
         (rows::OPEN_RECENT, "Open Recent", MAX_RECENT_DOCUMENTS),
+        (rows::OPEN_FONT, "Show Font", rows::MOST_FONTS),
         (rows::OWN_WORKSPACE, "Workspace", MAX_OWN),
         (rows::DELETE_OWN, "Delete Workspace", MAX_OWN),
     ];

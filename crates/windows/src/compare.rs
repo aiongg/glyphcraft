@@ -2,11 +2,11 @@
 //! of a font with their differences, at the top a menu for each font. Two fonts take values from each other.
 
 use std::cell::RefCell;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use egui::{Rect, Ui, UiBuilder, pos2, vec2};
@@ -33,6 +33,7 @@ struct Doc {
     id: u64,
     revision: u64,
     title: String,
+    path: Option<PathBuf>,
     font: Arc<Font>,
 }
 
@@ -84,6 +85,21 @@ impl Chosen {
     }
 }
 
+/// The file each font was last compared with, by the font's own file, for as long as the app runs.
+static LAST: Mutex<BTreeMap<PathBuf, PathBuf>> = Mutex::new(BTreeMap::new());
+
+fn last_of(font: &PathBuf) -> Option<PathBuf> {
+    LAST.lock().ok()?.get(font).cloned()
+}
+
+fn keep_last(font: &PathBuf, file: Option<&PathBuf>) {
+    let Ok(mut last) = LAST.lock() else { return };
+    match file {
+        Some(file) => last.insert(font.clone(), file.clone()),
+        None => last.remove(font),
+    };
+}
+
 /// What the person did.
 enum Deed {
     Section(usize),
@@ -124,6 +140,9 @@ pub struct Compare {
     chosen: Chosen,
     words: Rc<RefCell<String>>,
     opened: Opened,
+    /// The file of the font in front, and whether its last file was asked for.
+    front: Option<PathBuf>,
+    recalled: bool,
 }
 
 impl Default for Compare {
@@ -143,6 +162,8 @@ impl Default for Compare {
             chosen: Chosen::default(),
             words: Rc::default(),
             opened: Opened::default(),
+            front: None,
+            recalled: false,
         }
     }
 }
@@ -185,6 +206,7 @@ impl Part for Compare {
         if !self.settle(front) {
             return;
         }
+        self.recall(ui, cx, front);
         self.compare(ui);
 
         let all = ui.available_rect_before_wrap().expand(gap::M);
@@ -223,7 +245,13 @@ impl Compare {
             if !same {
                 *docs.borrow_mut() = open
                     .iter()
-                    .map(|doc| Doc { id: doc.id, revision: doc.revision, title: doc.title.clone(), font: Arc::clone(&doc.font) })
+                    .map(|doc| Doc {
+                        id: doc.id,
+                        revision: doc.revision,
+                        title: doc.title.clone(),
+                        path: doc.path.clone(),
+                        font: Arc::clone(&doc.font),
+                    })
                     .collect();
                 ctx.request_repaint_of(viewport);
             }
@@ -239,11 +267,15 @@ impl Compare {
             return false;
         }
         let files = self.files.borrow();
-        if let Some((column, path)) = self.picked.borrow_mut().take()
+        if self.sides.len() >= 2
+            && let Some((column, path)) = self.picked.borrow_mut().take()
             && let Some(font) = files.get(&path)
         {
             let first = self.sides.first().and_then(|side| docs.iter().find(|doc| side.from == From::Open(doc.id)));
             let name = first.and_then(|doc| doc.font.masters.first()).map(|master| master.name.to_string()).unwrap_or_default();
+            if let Some(own) = &self.front {
+                keep_last(own, Some(&path));
+            }
             let side = Side { master: master_like(font, &name), from: From::File(path) };
             let at = column.filter(|at| *at < self.sides.len());
             if let Some(slot) = at.and_then(|at| self.sides.get_mut(at)) {
@@ -269,11 +301,40 @@ impl Compare {
         self.sides.len() >= 2
     }
 
+    /// Puts the file this font was last compared with in the second column, once.
+    fn recall(&mut self, ui: &Ui, cx: &Cx<'_>, front: u64) {
+        if std::mem::replace(&mut self.recalled, true) {
+            return;
+        }
+        self.front = self.docs.borrow().iter().find(|doc| doc.id == front).and_then(|doc| doc.path.clone());
+        if let Some(path) = self.front.as_ref().and_then(last_of) {
+            self.read(ui, cx, Some(1), path);
+        }
+    }
+
+    /// Reads a file for a column.
+    fn read(&self, ui: &Ui, cx: &Cx<'_>, column: Option<usize>, path: PathBuf) {
+        let (files, picked, words) = (Rc::clone(&self.files), Rc::clone(&self.picked), Rc::clone(&self.words));
+        let (ctx, viewport) = (ui.ctx().clone(), ui.ctx().viewport_id());
+        cx.work(move |session, _, _| {
+            read_into(session, column, &path, &files, &picked, &words);
+            ctx.request_repaint_of(viewport);
+            None
+        });
+    }
+
     /// Takes a finished comparison, and starts one when the columns or their fonts are not those of the last.
     fn compare(&mut self, ui: &Ui) {
         if let Some(pending) = self.pending.take() {
             match pending.answer.try_recv() {
-                Ok(Ok(made)) => self.made = Some((pending.key, Rc::new(made))),
+                Ok(Ok(made)) => {
+                    // A family starts with the first kind of difference there is.
+                    let differs = |kind: usize| made.glyphs.iter().any(|glyph| glyph.differs(kind));
+                    if made.columns.len() > 2 && !differs(self.value) {
+                        self.value = (0..data::KINDS.len()).find(|kind| differs(*kind)).unwrap_or(self.value);
+                    }
+                    self.made = Some((pending.key, Rc::new(made)));
+                }
                 Ok(Err(words)) => {
                     // Kept with its key, so that the same isn't asked again and again.
                     *self.words.borrow_mut() = words;
@@ -339,6 +400,9 @@ impl Compare {
             }
             Deed::Put(at, side) => {
                 if let Some(slot) = self.sides.get_mut(at) {
+                    if let (From::File(_), From::Open(_), Some(own)) = (&slot.from, &side.from, &self.front) {
+                        keep_last(own, None);
+                    }
                     *slot = side;
                     self.fresh();
                 }
@@ -386,15 +450,8 @@ impl Compare {
             name: None,
         };
         let (files, picked, words) = (Rc::clone(&self.files), Rc::clone(&self.picked), Rc::clone(&self.words));
-        cx.pick(pick, move |_, path| {
-            match glyphcraft_kit::engine::project::read_font(path) {
-                Ok((font, _)) => {
-                    files.borrow_mut().insert(path.to_path_buf(), Arc::new(font));
-                    *picked.borrow_mut() = Some((column, path.to_path_buf()));
-                    words.borrow_mut().clear();
-                }
-                Err(e) => *words.borrow_mut() = plain(&e),
-            }
+        cx.pick(pick, move |session, path| {
+            read_into(session, column, path, &files, &picked, &words);
             None
         });
     }
@@ -455,6 +512,24 @@ impl Compare {
     }
 }
 
+fn read_into(
+    session: &Session,
+    column: Option<usize>,
+    path: &std::path::Path,
+    files: &RefCell<HashMap<PathBuf, Arc<Font>>>,
+    picked: &RefCell<Option<(Option<usize>, PathBuf)>>,
+    words: &RefCell<String>,
+) {
+    match glyphcraft_kit::engine::project::read_font_as_opened(session, path) {
+        Ok(font) => {
+            files.borrow_mut().insert(path.to_path_buf(), Arc::new(font));
+            *picked.borrow_mut() = Some((column, path.to_path_buf()));
+            words.borrow_mut().clear();
+        }
+        Err(e) => *words.borrow_mut() = plain(&e),
+    }
+}
+
 /// Runs Use Left or Use Right; gives what there is to say about it.
 fn write(
     session: &mut Session,
@@ -505,4 +580,50 @@ fn make(columns: Vec<data::Column>, done: impl FnOnce(Result<Made, String>) + Se
 #[cfg(target_arch = "wasm32")]
 fn make(columns: Vec<data::Column>, done: impl FnOnce(Result<Made, String>)) {
     done(data::make(columns));
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+
+    /// An accent that stands elsewhere than its anchors would put it is what opening adjusts.
+    #[test]
+    fn a_font_and_its_own_file_show_no_difference() -> Result<(), Box<dyn std::error::Error>> {
+        let folder = std::env::temp_dir().join(format!("glyphcraft-compare-{}.ufo", std::process::id()));
+        let plist = |body: &str| format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>{body}</dict></plist>\n");
+        let glif = |name: &str, body: &str| {
+            format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<glyph name=\"{name}\" format=\"2\"><advance width=\"600\"/>{body}</glyph>\n")
+        };
+        let square = "<contour><point x=\"0\" y=\"0\" type=\"line\"/><point x=\"100\" y=\"0\" type=\"line\"/><point x=\"100\" y=\"100\" type=\"line\"/></contour>";
+        std::fs::create_dir_all(folder.join("glyphs"))?;
+        let files = [
+            ("metainfo.plist", plist("<key>creator</key><string>test</string><key>formatVersion</key><integer>3</integer>")),
+            ("fontinfo.plist", plist("<key>familyName</key><string>Test</string><key>unitsPerEm</key><integer>1000</integer>")),
+            (
+                "glyphs/contents.plist",
+                plist(
+                    "<key>A</key><string>A_.glif</string><key>acutecomb</key><string>acutecomb.glif</string><key>Aacute</key><string>A_acute.glif</string>",
+                ),
+            ),
+            ("glyphs/A_.glif", glif("A", &format!("<anchor x=\"300\" y=\"700\" name=\"top\"/><outline>{square}</outline>"))),
+            ("glyphs/acutecomb.glif", glif("acutecomb", &format!("<anchor x=\"50\" y=\"600\" name=\"_top\"/><outline>{square}</outline>"))),
+            (
+                "glyphs/A_acute.glif",
+                glif("Aacute", "<outline><component base=\"A\"/><component base=\"acutecomb\" xOffset=\"17\" yOffset=\"31\"/></outline>"),
+            ),
+        ];
+        for (name, text) in files {
+            std::fs::write(folder.join(name), text)?;
+        }
+        let mut session = Session::new();
+        session.execute("file.open", &json!({ "path": folder }))?;
+        let open = session.documents().first().map(|doc| Arc::clone(&doc.font)).ok_or("nothing opened")?;
+        let read = Arc::new(glyphcraft_kit::engine::project::read_font_as_opened(&session, &folder)?);
+        std::fs::remove_dir_all(&folder)?;
+        let column = |font: Arc<Font>, from: From| data::Column { from, master: master_like(&font, ""), font };
+        let made = data::make(vec![column(open, From::Open(1)), column(read, From::File(folder.clone()))])?;
+        let listed: Vec<&str> = made.glyphs.iter().filter(|glyph| glyph.listed([true; 6])).map(|glyph| glyph.name.as_str()).collect();
+        assert!(listed.is_empty(), "{listed:?}");
+        Ok(())
+    }
 }

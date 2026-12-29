@@ -75,7 +75,8 @@ impl StyleWords {
         let Some(answer) = own.asked.get(ui, cx, "font.glyphOutlines", &json!({ "glyphs": glyphs, "location": location })) else { return };
         if !own.from.as_ref().is_some_and(|from| Rc::ptr_eq(from, &answer.value)) {
             let word = read(&glyphs, font.units_per_em, &answer);
-            own.word = word.letters.iter().any(|(_, path)| !path.elements().is_empty()).then_some(word);
+            let drawn = |(glyph, (_, path)): (&String, &(f64, Arc<BezPath>))| glyph == "space" || !path.elements().is_empty();
+            own.word = (word.letters.len() == glyphs.len() && glyphs.iter().zip(&word.letters).all(drawn)).then_some(word);
             own.from = Some(answer.value);
         }
     }
