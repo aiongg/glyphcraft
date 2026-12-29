@@ -23,7 +23,7 @@ details = [
   "It can have a name, shown on the line.",
   "When the width changes, it stays with the left side, the right side or the middle, as you choose.",
   "A button in the control bar shows the distances between the outlines along the guide.",
-  "*View › Show Guides* (⇧⌘L) hides all guides.",
+  "*View › Show › Guides* (⇧⌘L) hides all guides.",
 ]
 # Left out: turning the measure line into a guide by a key chord; own color, snap strength and second edge per guide; rulers at the edge of the page (guides and Measure do it)
 
@@ -84,7 +84,7 @@ details = [
   "Moving a line doesn’t change any drawing.",
   "An italic angle slants the letter box; sidebearings are measured along the slant.",
   "A node exactly on a line gets a diamond.",
-  "*View › Show Metrics* (⇧⌘M) hides the lines and bands.",
+  "*View › Show › Metrics* (⇧⌘M) hides the lines and bands.",
   "The font file gets x-height and cap height. Line spacing is set under *Vertical metrics*.",
 ]
 
@@ -173,7 +173,7 @@ details = [
   "It measures any letter without opening it, also across several letters.",
   "Overlapping shapes are measured as one; components count.",
   "Without the tool: select a node on each side of a stem; the control bar shows the width.",
-  "With text, *View › Show Measurement Line* (⌃⌘L) shows the space to each side at one height.",
+  "With text, *View › Show › Measurement Line* (⌃⌘L) shows the space to each side at one height.",
 ]
 # Left out: distances on hover; angles at corners; ruler turned into a guide
 
@@ -181,7 +181,7 @@ details = [
 id = "3.3.2"
 name = "Show stems"
 what = "The thickness of all stems at once."
-how = ["*View › Show Stems*", "Change a stem: click its number › type"]
+how = ["*View › Show › Stems*", "Change a stem: click its number › type"]
 when = "v1"
 ref = "ours"
 fix = "In Glyphs, you see a thickness only where you measure."
@@ -191,7 +191,7 @@ details = [
   "Type a number, or use ↑ and ↓. Both edges move; an edge on a metric line stays.",
   "Stems that match *Font Info › Masters › Stems* have one color, near misses another.",
   "A change counts in the master you see. One Undo takes it back.",
-  "*View › Show Counters* shows the white between stems too.",
+  "*View › Show › Counters* shows the white between stems too.",
 ]
 open = [
   ["Does the advance width change when you type a wider stem?", "no, the width stays and the white gets smaller."],

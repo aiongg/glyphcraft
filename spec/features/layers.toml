@@ -174,7 +174,7 @@ details = [
   "Saved in the font file, never in the exported font.",
 ]
 open = [
-  ["Do notes show while you use other tools?", "Yes, until you turn off *View › Show Notes*."],
+  ["Do notes show while you use other tools?", "Yes, until you turn off *View › Show › Notes*."],
 ]
 
 [[group.f]]
