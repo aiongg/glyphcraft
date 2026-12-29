@@ -411,6 +411,7 @@ fn text_row(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow) -> Option<L
         "paste" => line(row.label, (cx.tool() == Tool::Text).then_some(Act::Own("paste"))),
         "add-form" => line(row.label, Some(Act::Rows(forms::rows(font, std::slice::from_ref(glyph), &row.rows)))),
         "open-in-new-tab" => line(row.label, Some(Act::Open(vec![glyph.clone()]))),
+        "show-in-glyphs-view" => line(row.label, Some(Act::Show(vec![glyph.clone()]))),
         "show-all-glyphs-that-use-this" => {
             let found = all_users(font, glyph);
             line(row.label, (!found.is_empty()).then_some(Act::Open(found)))
@@ -445,6 +446,7 @@ fn several_row(cx: &Cx<'_>, right: &Right, several: &[String], row: &'static lis
         "add-form" => line(row.label, Some(Act::Rows(forms::rows(cx.font()?, several, &row.rows)))),
         slug @ ("export" | "lock" | "color-label") => whole(cx.font()?, several, row.label, slug),
         "open-in-new-tab" => line(row.label, Some(Act::Open(several.to_vec()))),
+        "show-in-glyphs-view" => line(row.label, Some(Act::Show(several.to_vec()))),
         "autohint" => line(row.label, Some(Act::Run("hint.ps.autohintGlyph", json!({ "glyphs": several, "layer": right.layer })))),
         "remove-hints" => line(row.label, Some(Act::Run("hint.ps.clearGlyphHints", json!({ "glyphs": several, "layers": [right.layer] })))),
         _ => None,
