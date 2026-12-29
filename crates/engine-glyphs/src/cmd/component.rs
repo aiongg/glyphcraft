@@ -26,6 +26,7 @@ use glyphcraft_components::{AttachmentIndex, ComponentIndex, MAX_ANCHOR_NAME_LEN
 use glyphcraft_components::{compose, first_places};
 use glyphcraft_geom::round_to_grid;
 use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::stroke_scale::{has_outlines, has_strokes};
 use glyphcraft_model::{Alignment, Component, Font, Glyph, Layer, LayerSide, MAX_COORDINATE, Shape, Transform, insert_by_sort_key};
 use glyphcraft_spacing::kerning::{Direction, KernIndex};
 use serde_json::{Value, json};
@@ -942,8 +943,14 @@ fn set_transform(s: &mut Session, v: &Value) -> Result<Value> {
                     if c.transform != *transform {
                         c.transform = *transform;
                     }
-                    if let Some(percent) = edit.scale_strokes.filter(|percent| *percent != c.scale_strokes()) {
-                        c.set_scale_strokes(percent);
+                    if let Some(percent) = edit.scale_strokes.filter(|percent| *percent != shown_share(&font, c)) {
+                        // Without a value strokes take 0 and outlines 100: it is stored where either would differ.
+                        let (strokes, outlines) = (has_strokes(&font, &c.glyph), has_outlines(&font, &c.glyph));
+                        if (percent == 0.0 && !outlines) || (percent == 100.0 && !strokes) {
+                            c.set_scale_strokes(0.0);
+                        } else {
+                            c.state_scale_strokes(percent);
+                        }
                     }
                 }
                 Ok(())
@@ -967,7 +974,7 @@ fn set_transform(s: &mut Session, v: &Value) -> Result<Value> {
     // The engine places an aligned component again when the command is over: reply with that place, the gaps of its row
     // included. A layer that cannot be aligned is left as the edit made it, and the edit stands.
     let edited = s.doc()?.font.clone();
-    let scale_strokes = t.resolve(&edited)?.layer.shapes.get(i).map(|s| if let Shape::Component(c) = s { c.scale_strokes() } else { 0.0 });
+    let scale_strokes = t.resolve(&edited)?.layer.shapes.get(i).map(|s| if let Shape::Component(c) = s { shown_share(&edited, c) } else { 0.0 });
     if !std::sync::Arc::ptr_eq(&font, &edited)
         && let Some(layer) = realigned_since(&font, &edited, &data, &t.glyph, &r.layer.id)
         && let Some(Shape::Component(c)) = layer.shapes.get(i)
@@ -988,6 +995,12 @@ fn set_transform(s: &mut Session, v: &Value) -> Result<Value> {
         "scaleStrokes": scale_strokes,
     });
     Ok(with_matched(reply, plan))
+}
+
+/// The share of its scale the field of `c` shows: the stated one, else what its drawing takes.
+pub(super) fn shown_share(font: &Font, c: &Component) -> f64 {
+    let unstated = if !has_strokes(font, &c.glyph) && has_outlines(font, &c.glyph) { 100.0 } else { 0.0 };
+    c.stated_scale_strokes().unwrap_or(unstated)
 }
 
 /// Whether every number of a placement is in range.

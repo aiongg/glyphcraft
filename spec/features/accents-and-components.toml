@@ -244,7 +244,7 @@ details = [
   "Each component has its own value. A typed number may go beyond the range.",
   "Letters that already use the glyph keep their shape and get the axis.",
   "Side handles of the component change *Width* and *Height*.",
-  "*Scale Strokes* in *Properties*, in percent: at 0, as at the start, strokes keep their thickness; at 100 they are scaled with the component. *(ours)*",
+  "*Scale Strokes* in *Properties*, in percent: at 0 strokes keep their thickness; at 100 they are scaled with the component. Strokes of open paths start at 0; a component drawn as outlines starts at 100 and keeps its thickness along the medial axis, with the same nodes. *(ours)*",
   "An anchor with the axis’s name becomes a handle in the letter.",
   "Pasted components keep their value and are drawn with it. *(ours)*",
   "Exported letters have ordinary outlines. The font gets no axis from it.",
