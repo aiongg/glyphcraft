@@ -3,6 +3,18 @@
 use glyphcraft_kit::Cx;
 use glyphcraft_kit::state::{Drawing, Front, Place, TabId};
 
+/// Opens the glyph in the window of another open font.
+pub fn in_font(cx: &Cx<'_>, font: u64, name: String, master: String) {
+    cx.desk_of(font, move |desk, stand| {
+        let Some(id) = desk.open(std::slice::from_ref(&name)) else { return };
+        if let Some(tab) = desk.tab_mut(id) {
+            tab.set_line_master(&master);
+            tab.open_at(Place::default());
+        }
+        stand.front = Front::Tab(id);
+    });
+}
+
 /// Where in the font a glyph is opened, and what is selected in it.
 #[derive(Clone, Debug, Default)]
 pub struct Spotted {
