@@ -944,16 +944,16 @@ pub fn base_read<'g>(font: &Font, base: &'g Glyph, layer: &Layer, c: &Component)
     if let Some(l) = same_place {
         return Some(BaseRead::Layer(l));
     }
-    let location = layer
-        .info
-        .attrs
-        .coordinates
-        .in_order(&font.axes)
-        .iter()
-        .zip(font.axes.iter())
-        .filter_map(|(v, axis)| v.filter(|v| v.is_finite()).map(|v| (axis.tag.clone(), v)))
-        .collect();
+    let location = layer_location(font, layer).unwrap_or_default();
     Some(BaseRead::Located { location, master: layer.master.clone(), fallback })
+}
+
+/// The location that the intermediate layer `layer` states, by axis tag; `None` for any other layer. An axis that is not in it
+/// takes the value of the layer's master.
+pub(crate) fn layer_location(font: &Font, layer: &Layer) -> Option<BTreeMap<String, f64>> {
+    intermediate_location(font, layer)?;
+    let stated = layer.info.attrs.coordinates.in_order(&font.axes);
+    Some(stated.iter().zip(font.axes.iter()).filter_map(|(v, axis)| v.filter(|v| v.is_finite()).map(|v| (axis.tag.clone(), v))).collect())
 }
 
 /// The one layer of `base` that the component `c` on `layer` reads ([`base_read`]); for a base
@@ -965,7 +965,7 @@ pub fn base_layer<'g>(font: &Font, base: &'g Glyph, layer: &Layer, c: &Component
 /// The layers `base` is interpolated from at `location`; `None` when it cannot be interpolated there, where it is read
 /// at its master layer. A base with more sources than are read is an error: its master layer is not a stand-in for a
 /// drawing that interpolates.
-fn location_sources<'g>(
+pub(crate) fn location_sources<'g>(
     font: &Font,
     base: &'g Glyph,
     location: &BTreeMap<String, f64>,

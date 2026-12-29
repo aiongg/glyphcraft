@@ -1,7 +1,9 @@
 //! Composites a font file places otherwise than automatic alignment would
 //! (`open.alignsCompositeMetrics`).
 //!
-//! Opening a file moves nothing. A composite alignment agrees with follows its bases from then on.
+//! Opening a file moves nothing. A composite alignment agrees with follows its bases from then on. Letters in a row that stand
+//! at their advances agree with it too, whatever the kerning between them: they stay there until one of them or the kerning of
+//! the pair is edited, and get the kerning then.
 //! On a layer it would change, the components that follow the usual rules are aligned horizontally
 //! only where that keeps the layer as drawn (an accent at a height of its own still follows the
 //! width of its letter), and not at all elsewhere; where a forced one beside them would still give
@@ -15,7 +17,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use glyphcraft_components::align::{align_layer_cached, aligned_components, derives_width};
+use glyphcraft_components::align::{align_layer_cached, align_layer_unkerned, aligned_components, derives_width};
 use glyphcraft_components::{AnchorCache, ComponentsError};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::plist::{Array, Str, Value};
@@ -89,14 +91,18 @@ type Limits = Vec<(usize, Alignment)>;
 
 /// The alignment that keeps `layer` as drawn, for its components that follow the usual rules, and where that is not enough
 /// for all of them; `None` when alignment changes nothing. With `stated`, components whose own alignment is set are kept in
-/// place too on a layer that has no others: a copy looks like its layer, while a file means what it states.
+/// place too on a layer that has no others, and so are letters that stand in a row without the kerning between them: a copy
+/// looks like its layer, while a file means what it states.
 fn worked_out(font: &Font, glyph: &Glyph, layer: &Layer, stated: bool, cache: &mut AnchorCache) -> Option<Limits> {
     let having = |wanted: fn(Alignment) -> bool| -> Vec<usize> {
         let is = |s: &Shape| matches!(s, Shape::Component(c) if wanted(c.info.alignment));
         layer.shapes.iter().enumerate().filter(|(_, s)| is(s)).map(|(i, _)| i).collect()
     };
     let usual = having(|a| a == Alignment::Default);
-    if (usual.is_empty() && !stated) || !would_change(font, glyph, layer, cache) {
+    let changes = |layer: &Layer, cache: &mut AnchorCache| {
+        would_change(font, glyph, layer, true, cache) && (stated || would_change(font, glyph, layer, false, cache))
+    };
+    if (usual.is_empty() && !stated) || !changes(layer, cache) {
         return None;
     }
     // A letter that a component placed by hand keeps out of the row would come into it, and give the layer its width.
@@ -106,7 +112,7 @@ fn worked_out(font: &Font, glyph: &Glyph, layer: &Layer, stated: bool, cache: &m
     let mut keeps = |limits: &[(usize, Alignment)]| {
         let mut limited = layer.clone();
         limit(&mut limited, limits);
-        !would_change(font, glyph, &limited, cache)
+        !changes(&limited, cache)
     };
     if keeps(&level) {
         return Some(level);
@@ -117,10 +123,12 @@ fn worked_out(font: &Font, glyph: &Glyph, layer: &Layer, stated: bool, cache: &m
     Some(having(|a| a != Alignment::Disabled).into_iter().map(|i| (i, Alignment::Disabled)).collect())
 }
 
-/// Whether alignment moves a component of `layer` or changes its width. A layer it cannot lay out
+/// Whether alignment, with the kerning between the letters of a row or without (`kerned`), moves a component of `layer` or
+/// changes its width. A layer it cannot lay out
 /// for what the font lacks (a base glyph, a layer of one) is left alone, as edits leave it.
-fn would_change(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut AnchorCache) -> bool {
-    match align_layer_cached(font, glyph, layer, cache) {
+fn would_change(font: &Font, glyph: &Glyph, layer: &Layer, kerned: bool, cache: &mut AnchorCache) -> bool {
+    let align = if kerned { align_layer_cached } else { align_layer_unkerned };
+    match align(font, glyph, layer, cache) {
         Ok(None) => false,
         Ok(Some(aligned)) => {
             let near = |a: f64, b: f64, by: f64| (a - b).abs() < by;

@@ -12,8 +12,8 @@ use glyphcraft_model::{Font, KernContext, KernPattern};
 use super::contexts::{MAX_CONTEXTS, direction_of};
 use super::groups::members;
 use super::lookup::{KernIndex, Table};
-use super::sides::{GroupSide, Side, facing, position_in};
-use super::{Direction, Position};
+use super::sides::{Side, position_in};
+use super::{Direction, GroupSide, Position, facing};
 
 /// Most contexts one change looks at, counted again for each glyph, master and set of letters.
 const MAX_STEPS: usize = 20_000_000;

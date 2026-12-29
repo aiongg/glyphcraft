@@ -1,8 +1,8 @@
 //! Kerning locks: derived from the pair that applies, never stored.
 
-use super::lookup::{Applied, KernError, KernIndex, Step};
-use super::sides::{Side, facing};
-use super::{Direction, Position};
+use super::lookup::{Applied, KernError, KernIndex};
+use super::sides::Side;
+use super::{Direction, Position, Step, facing};
 
 /// The lock of one side of a pair.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

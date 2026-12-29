@@ -7,37 +7,9 @@ use std::sync::Arc;
 use glyphcraft_model::{Font, Glyph, Kerning, Master, side_group};
 
 use super::contexts::{Contexts, Contextual};
-use super::sides::{GroupSide, Side, facing};
-use super::{Direction, Position};
+use super::sides::Side;
+use super::{Direction, GroupSide, Position, Step, facing};
 use crate::link::metrics_source;
-
-/// The kind of stored pair that supplied a value, in lookup order.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Step {
-    GlyphGlyph,
-    GlyphGroup,
-    GroupGlyph,
-    GroupGroup,
-}
-
-impl Step {
-    /// `glyphGlyph`, `glyphGroup`, `groupGlyph`, `groupGroup`.
-    pub fn name(self) -> &'static str {
-        match self {
-            Step::GlyphGlyph => "glyphGlyph",
-            Step::GlyphGroup => "glyphGroup",
-            Step::GroupGlyph => "groupGlyph",
-            Step::GroupGroup => "groupGroup",
-        }
-    }
-
-    pub(crate) fn names_glyph(self, position: Position) -> bool {
-        match position {
-            Position::First => matches!(self, Step::GlyphGlyph | Step::GlyphGroup),
-            Position::Second => matches!(self, Step::GlyphGlyph | Step::GroupGlyph),
-        }
-    }
-}
 
 /// The stored pair that applies: its value, the step that found it, its sides as stored and the
 /// master whose table holds it (for a linked master, the master it follows).
