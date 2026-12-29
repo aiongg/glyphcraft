@@ -26,6 +26,7 @@ use glyphcraft_glyphquery::exact_glyph;
 use glyphcraft_kit::controls::{Typed, ask_paste, field_in_place, words_in};
 use glyphcraft_kit::state::Picked;
 use glyphcraft_kit::{Cx, Fit, Front, Look, Part, Ui, size};
+use glyphcraft_widgets::ending::ending_note;
 use glyphcraft_widgets::{Asked, Marks, Offer, acting, offer};
 
 pub use rows::ROWS;
@@ -86,6 +87,8 @@ struct Glyphs {
     typed: (String, f64),
     /// The glyph whose name is being typed over, and what stands in the field.
     renaming: Option<(String, String)>,
+    /// What there is to say about the ending of the name being typed.
+    ending: Asked,
     table: table::Table,
     /// The glyphs to add when the search finds none.
     offer: Offer,
@@ -297,14 +300,20 @@ impl Glyphs {
         let Some((old, new)) = &mut self.renaming else { return };
         let taken = new != old && cx.font().is_some_and(|font| font.glyph(new).is_some());
         let ended = field_in_place(ui, rect.expand2(egui::vec2(0.0, 2.0)), "Name", new);
-        if taken {
+        let ending = (!taken && new != old && new.contains('.'))
+            .then(|| self.ending.get(ui, cx, "glyph.nameAdvice", &glyphcraft_kit::json!({ "names": [new.trim()] })))
+            .flatten()
+            .filter(|answer| answer.asked.get("names").and_then(|names| names.get(0)).and_then(|name| name.as_str()) == Some(new.trim()))
+            .and_then(|answer| ending_note(&answer));
+        if let Some(said) = if taken { Some("This name is taken".to_owned()) } else { ending } {
             let look = Look::of(ui);
+            let ink = if taken { look.bad } else { look.warn };
             let under = rect.translate(egui::vec2(0.0, rect.height() + 3.0));
             let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("glyph.rename.taken")));
-            let galley = painter.layout_no_wrap("This name is taken".to_owned(), egui::FontId::proportional(size::SMALL), look.bad);
+            let galley = painter.layout(said, egui::FontId::proportional(size::SMALL), ink, 260.0);
             let at = egui::Align2::CENTER_TOP.anchor_size(under.center_top(), galley.size());
             painter.rect_filled(at.expand(3.0), size::RADIUS, look.pane);
-            painter.galley(at.min, galley, look.bad);
+            painter.galley(at.min, galley, ink);
         }
         // Return on a name that is taken leaves the field open, to change it.
         let Some(ended) = ended.filter(|ended| !(taken && *ended == Typed::Entered)) else { return };
