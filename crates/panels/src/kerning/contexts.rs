@@ -14,7 +14,7 @@ use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::fields::trimmed;
 use glyphcraft_widgets::kern_pairs::{self, pairs_of};
 
-use super::line::InLine;
+use super::line;
 use super::{Columns, Letters, Shown, number, picture};
 
 /// The height of a row: the pair, and the letters beside it.
@@ -73,7 +73,6 @@ pub struct Contexts {
     editing: Option<Editing>,
     /// The list gets the keys back.
     refocus: bool,
-    line: InLine,
 }
 
 impl Contexts {
@@ -225,7 +224,7 @@ impl Contexts {
         if let [Some(first), Some(second)] = &row.glyphs {
             let (before, after) = (&row.context.before, &row.context.after);
             let names = before.iter().chain([first, second]).chain(after).cloned().collect();
-            self.line.show(cx, names, before.len().saturating_add(1));
+            line::show(cx, names, before.len().saturating_add(1));
         }
     }
 
