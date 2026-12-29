@@ -69,7 +69,8 @@ fn shared_run(a: Point, b: Point, c: Point, d: Point) -> Option<Point> {
 /// of each on one line (two bars of one height). A contour inside another that crosses nothing is
 /// no overlap: when both run the same way, [`path_direction`] reports it. Components take part as
 /// their outlines; their own contours are not compared with each other. A decoded variable TrueType font is skipped: it
-/// keeps its overlaps on purpose, as merged contours would not interpolate.
+/// keeps its overlaps on purpose, as merged contours would not interpolate. In a character that stands in a square
+/// ([`crate::metrics::in_a_square`]) only a path that crosses itself counts.
 pub(crate) fn overlap(input: &LayerInput<'_>, _: &Params<'_>, sink: &mut Sink) {
     if input.ctx.glyf_outlines && input.ctx.variable {
         sink.skip("a variable TrueType font keeps its overlaps");
@@ -144,7 +145,9 @@ pub(crate) fn overlap(input: &LayerInput<'_>, _: &Params<'_>, sink: &mut Sink) {
             }
         }
     }
-    for ((a, b), (x, crosses)) in crossings {
+    // The strokes of a Chinese character, kana, Hangul or bopomofo cross on purpose.
+    let strokes = crate::metrics::in_a_square(input);
+    for ((a, b), (x, crosses)) in crossings.into_iter().filter(|((a, b), _)| !strokes || a == b) {
         let (message, shapes) = if a == b {
             (format!("Path {a} crosses itself.", a = Nth(a)), vec![a])
         } else if crosses {

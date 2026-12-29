@@ -11,6 +11,9 @@
 use glyphcraft_geom::Point;
 use serde::Serialize;
 
+use glyphcraft_model::node_width::path_stroke;
+use glyphcraft_model::width_points;
+
 use crate::geometry::{dist, finite, line_distance, near_box};
 use crate::scene::Scene;
 use crate::segment::segments;
@@ -136,6 +139,38 @@ fn nearest_segment(scene: &Scene, pos: Point, tol: f64, free: bool) -> Option<(f
         }
     }
     nearest
+}
+
+/// The segment whose stroke, as wide as it is drawn, covers `pos`; the nearest of several. `free` leaves out locked paths.
+pub fn stroke_test(scene: &Scene, pos: Point, free: bool) -> Option<HitResult> {
+    if !finite(pos) {
+        return None;
+    }
+    let mut nearest: Option<(f64, HitResult)> = None;
+    for (shape, path) in scene.shown_paths() {
+        if path_stroke(path).is_none() || (free && path.info.locked) {
+            continue;
+        }
+        let locked = scene.locked || path.info.locked;
+        let resolved = path.resolved();
+        let runs = width_points::runs(&resolved);
+        for seg in segments(shape, path) {
+            let Some(run) = runs.iter().find(|run| run.end == seg.end) else { continue };
+            let widest = run.ends.iter().copied().chain(run.points.iter().map(|point| point.sides)).flatten().fold(0.0, f64::max);
+            if !near_box(pos, seg.bounds, widest) {
+                continue;
+            }
+            let Some((d, t, at)) = seg.nearest(pos) else { continue };
+            let Some((_, left)) = resolved.segment_ending_at(seg.end).and_then(|s| width_points::place(&s, t)) else { continue };
+            let [to_left, to_right] = run.sides_at(t);
+            let reach = if left.dot(pos - at) >= 0.0 { to_left } else { to_right };
+            if d <= reach && nearest.as_ref().is_none_or(|(best, _)| d < *best) {
+                let hit = Hit::Segment { shape, node: seg.end, start: seg.start, t, line: seg.is_line() };
+                nearest = Some((d, HitResult { hit, at, locked }));
+            }
+        }
+    }
+    nearest.map(|(_, hit)| hit)
 }
 
 /// The segment under `pos`, also where a handle or an anchor lies over it.

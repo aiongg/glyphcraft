@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AnchorInfoBox, ComponentInfoBox, Extra, Family, GlyphInfoBox, Hoi, Image, KernGroups, LayerInfoBox, MAX_COORDINATE, NodeId, NodeInfo,
-    NodeInfoBox, Orientation, PathInfoBox, ShapeId, UserData, in_range, width_points,
+    NodeInfoBox, Orientation, PathInfoBox, ShapeId, UserData, in_range, node_width, width_points,
 };
 use glyphcraft_plist::Value;
 
@@ -684,6 +684,13 @@ impl Path {
         let before = if self.closed { kinds.last() } else { kinds.first() };
         for (n, kind) in on.iter_mut().zip(before.into_iter().chain(&kinds)) {
             n.kind = *kind;
+        }
+        for n in on.iter_mut() {
+            if let Some(pen) = node_width::pen(n) {
+                let [before, after] = pen.rates;
+                // What is read is taken back.
+                let _ = node_width::set_pen(n, node_width::Pen { rates: [after, before], ..pen });
+            }
         }
         if on.iter().any(|n| width_points::stated(n)) {
             let points: Vec<_> = on.iter().map(|n| width_points::turned(&width_points::get(n))).collect();

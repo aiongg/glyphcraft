@@ -545,15 +545,21 @@ fn compatible_outlines(
         let mut beziers = Vec::with_capacity(paths.len());
         let mut styles = Vec::with_capacity(paths.len());
         let mut widths = Vec::with_capacity(paths.len());
+        let mut spans = Vec::with_capacity(paths.len());
         let labels: Vec<&str> = shapes.iter().map(|(l, _)| l.id.as_str()).collect();
         let knots = glyphcraft_compile::thickness::matched_knots(&paths, &labels).map_err(|e| format!("shape {i}: {e}"))?;
-        for (path, (bez, own)) in paths.iter().zip(knots) {
-            beziers.push(bez);
+        for (path, knots) in paths.iter().zip(knots) {
+            beziers.push(knots.bez);
             styles.push(stroke_style(&path.info.attrs)?.ok_or_else(|| format!("shape {i} has no stroke"))?);
-            widths.push(own);
+            widths.push(knots.widths);
+            spans.push(knots.spans);
         }
-        let sources: Vec<StrokeSource> =
-            beziers.iter().zip(&styles).zip(&widths).map(|((path, style), widths)| StrokeSource { path, style: *style, widths }).collect();
+        let sources: Vec<StrokeSource> = beziers
+            .iter()
+            .zip(&styles)
+            .zip(widths.iter().zip(&spans))
+            .map(|((path, style), (widths, spans))| StrokeSource { path, style: *style, widths, spans })
+            .collect();
         let built = stroke_outlines_compatible(&sources).map_err(|e| format!("shape {i}: {e}"))?;
         let expanded = same_point_paths(&built, &paths, grid, quadratic);
         for ((layer, _), paths) in shapes.iter().zip(expanded) {

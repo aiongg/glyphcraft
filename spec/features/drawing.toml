@@ -539,14 +539,14 @@ details = [
   "Two more numbers set how quickly it changes before and after.",
   "On a node, the two sides can differ.",
   "Open path: the ends keep the basic width unless they have their own.",
-  "Closed path: one width point changes the whole path, so use two or more.",
+  "Closed path: one width point changes the whole path; four points give the contrast of an o.",
   "Remove: select the point › ⌫. On a node, clear its values.",
   "Width points must be in every master. A message names those missing.",
 ]
 open = [
   ["What if a master has no width points on a line?", "its stroke is used as it is there, and the letter interpolates. Only different numbers of points, in masters that have some, stop the export."],
   ["What happens to a width point when the path is edited?", "it moves with its line. When a node is added or removed it stays at its place, and an added node gets the width there."],
-  ["How does the width change between two points?", "evenly along the line."],
+  ["How does the width change between two points?", "smoothly; a rate before or after makes it change suddenly near the point."],
 ]
 
 [[group.f]]

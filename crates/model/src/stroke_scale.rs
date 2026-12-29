@@ -202,6 +202,7 @@ pub fn place_stroke(path: &mut Path, pen: Affine) {
         // The same pen, seen from the other side of the path.
         pen *= Affine::scale_non_uniform(-1.0, 1.0);
         swap_sides(path);
+        mirror_angles(path);
     }
     let own = node_width::has_any(path);
     let attrs = &mut path.info.attrs;
@@ -251,6 +252,17 @@ pub fn turn_stroked(path: &mut Path) {
         std::mem::swap(&mut attrs.line_cap_start, &mut attrs.line_cap_end);
     }
     swap_sides(path);
+}
+
+/// A mirrored drawing turns every angle the other way.
+fn mirror_angles(path: &mut Path) {
+    for node in &mut path.nodes {
+        if let Some(pen) = node_width::pen(node) {
+            // The mirrored angle is within the limits too.
+            let _ = node_width::set_pen(node, node_width::Pen { angle: -pen.angle, ..pen });
+        }
+        width_points::change_angles(node, |angle| -angle);
+    }
 }
 
 /// Puts what the stroke has on the left of the path on the right.

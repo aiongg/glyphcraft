@@ -328,8 +328,8 @@ fn paste(s: &mut Session, v: &Value) -> Result<Value> {
             if let Some(node) = &clip.node {
                 for &(i, k) in &t.points {
                     let Some(path) = parts.path_mut(i) else { continue };
-                    // Only a node between two curves can be super-smooth.
-                    let super_smooth = node.super_smooth && path.joint(k).is_some();
+                    // Only a node between two curves, or a line and a curve, can be super-smooth.
+                    let super_smooth = node.super_smooth && (path.joint(k).is_some() || path.line_joint(k));
                     let Some(n) = path.nodes.get_mut(k).filter(|n| n.on_curve()) else { continue };
                     n.set_super_smooth(super_smooth);
                     n.smooth = node.smooth;

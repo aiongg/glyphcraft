@@ -78,7 +78,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Toggle Node Type",
             [],
             Some("Return"),
-            "{glyph: name, layer?: id, side?, points: [[shape, node]], to?: \"smooth\" | \"corner\" (default: the other type, per node), keepOutline?: bool} switches the on-curve nodes among the points between smooth and corner. A straight side stays straight. At a node turning smooth two handles are turned onto the bisector of their directions and a handle beside a straight side onto its line, keeping their lengths; keepOutline changes only the type → {selection}",
+            "{glyph: name, layer?: id, side?, points: [[shape, node]], to?: \"smooth\" | \"corner\" (default: the other type, per node), keepOutline?: bool, superSmooth?: bool (marks the nodes super-smooth, or takes the mark away, in the same step; an error when none can be marked)} switches the on-curve nodes among the points between smooth and corner. A straight side stays straight. At a node turning smooth two handles are turned onto the bisector of their directions and a handle beside a straight side onto its line, keeping their lengths; keepOutline changes only the type → {selection}",
             has_doc,
             toggle_node_type
         )
@@ -485,16 +485,20 @@ fn toggle(s: &mut Session, v: &Value, command: &'static str, keep_outline: bool)
     if t.points.is_empty() {
         return Err(p.bad("give `points`: the nodes to switch"));
     }
+    let mark = if p.get("superSmooth").is_some_and(|v| !v.is_null()) { Some(p.bool_or("superSmooth", false)?) } else { None };
     let step = grid(s.font()?);
     let plan = Plan::of(s.font()?, &p, &t)?;
     let label = undo_label(&p, "Toggle Node Type");
     let points = s.edit(&label, |font| {
         // The new type of each node that changes, by shape.
         let mut types: BTreeMap<usize, BTreeMap<usize, bool>> = BTreeMap::new();
+        let mut marked: BTreeMap<usize, BTreeMap<usize, bool>> = BTreeMap::new();
         let points = t.edit_layer(font, |layer| {
             let mut parts = layer.parts_mut(t.side);
             let mut out = Vec::new();
             let mut any = false;
+            // Why no node could be made super-smooth, and whether one is.
+            let (mut refused, mut done) = (None, false);
             for (shape, set) in group(&t.points) {
                 let Some(path) = parts.path_mut(shape) else { continue };
                 let on = |i: usize| path.nodes.get(i).filter(|n| n.on_curve());
@@ -508,11 +512,21 @@ fn toggle(s: &mut Session, v: &Value, command: &'static str, keep_outline: bool)
                     })
                     .collect();
                 *path = ops::toggle(path, &new, keep, step);
+                if let Some(on) = mark {
+                    let marks = super_smooth::marks(path, &set, Some(on));
+                    refused = refused.or_else(|| marks.refused.first().map(|(_, why)| *why));
+                    super_smooth::set(path, &marks.new);
+                    done |= set.iter().any(|&i| path.nodes.get(i).is_some_and(Node::is_super_smooth));
+                    marked.insert(shape, marks.new);
+                }
                 out.extend(set.iter().filter(|&&i| i < path.nodes.len()).map(|&i| (shape, i)));
                 types.insert(shape, new);
             }
             if !any {
                 return Err(p.bad("none of `points` is an on-curve node"));
+            }
+            if let Some(why) = refused.filter(|_| !done) {
+                return Err(p.bad(why.message()));
             }
             Ok(out)
         })?;
@@ -521,6 +535,9 @@ fn toggle(s: &mut Session, v: &Value, command: &'static str, keep_outline: bool)
                 for (&shape, new) in &types {
                     let path = matching::path_at(parts, shape)?;
                     *path = ops::toggle(path, new, keep, step);
+                    if let Some(new) = marked.get(&shape) {
+                        super_smooth::set(path, new);
+                    }
                 }
                 Ok(())
             })?;

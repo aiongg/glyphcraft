@@ -4,8 +4,8 @@
 //! The on-curve node that ends a segment holds the segment's points under
 //! [`crate::fc_keys::WIDTH_POINTS`] in its user data. A point stands at a parameter of the segment,
 //! so it goes along when a node or a handle moves, and has a width on each side as a node has.
-//! Along the segment the stroke's widths change evenly with the parameter from the node before it
-//! through each point to the node that ends it. A segment of several quadratic curves is one
+//! Each point also has an angle and a rate before and after it ([`Pen`]). How the width changes
+//! from one stated place to the next is in [`runs`]. A segment of several quadratic curves is one
 //! segment, each curve an equal share of the parameter.
 //!
 //! Masters interpolate when a segment has the same number of points in each. One without any there
@@ -13,11 +13,12 @@
 
 use std::iter::once;
 
+use glyphcraft_geom::width_law::{Span, Station};
 use glyphcraft_geom::{Point, Segment, Vec2};
 use glyphcraft_plist::{Array, Dict, Number, Value};
 
 use crate::fc_keys::WIDTH_POINTS;
-use crate::node_width::{self, path_stroke, resolved, valid_side};
+use crate::node_width::{self, Pen, path_stroke, resolved, valid_side};
 use crate::{Node, Path};
 
 /// Most width points on one segment.
@@ -41,6 +42,13 @@ pub struct WidthPoint {
     /// Where on the segment, from 0 at its start to 1 at its end.
     pub at: f64,
     pub sides: Sides,
+    pub pen: Pen,
+}
+
+impl WidthPoint {
+    pub fn new(at: f64, sides: Sides) -> Self {
+        Self { at, sides, pen: Pen::default() }
+    }
 }
 
 /// Whether anything is stored as the node's width points.
@@ -53,7 +61,7 @@ fn read(value: &Value) -> Option<WidthPoint> {
     let number = |key: &str| dict.get(key)?.as_num().map(|n| n.as_f64());
     let (at, left, right) = (number("at")?, number("left")?, number("right")?);
     let inside = (LEAST_GAP..=1.0 - LEAST_GAP).contains(&at);
-    (inside && valid_side(left) && valid_side(right)).then_some(WidthPoint { at, sides: [left, right] })
+    (inside && valid_side(left) && valid_side(right)).then_some(WidthPoint { at, sides: [left, right], pen: node_width::pen_of(dict) })
 }
 
 /// The width points on the segment that `node` ends, in its direction. What is stored and is no
@@ -103,6 +111,7 @@ pub fn set(node: &mut Node, points: &[WidthPoint]) -> Result<(), String> {
         dict.insert("at", num(p.at)?);
         dict.insert("left", num(left)?);
         dict.insert("right", num(right)?);
+        node_width::pen_into(&mut dict, p.pen)?;
         items.push(Value::Dict(dict));
     }
     node.info.user_data.0.insert(WIDTH_POINTS, Value::Array(Array { items, ..Array::default() }));
@@ -119,11 +128,24 @@ pub fn change_sides(node: &mut Node, mut change: impl FnMut(Sides) -> Sides) {
     }
 }
 
+/// Changes the angle of the points on the segment that `node` ends.
+pub fn change_angles(node: &mut Node, mut change: impl FnMut(f64) -> f64) {
+    let old = get(node);
+    let new: Vec<WidthPoint> = old.iter().map(|p| WidthPoint { pen: Pen { angle: change(p.pen.angle), ..p.pen }, ..*p }).collect();
+    if new != old {
+        let _ = set(node, &new);
+    }
+}
+
 /// The points of a segment for the opposite direction. Left and right stay as they are, as the
 /// widths of nodes do ([`Path::reverse`]).
 pub fn turned(points: &[WidthPoint]) -> Vec<WidthPoint> {
     // Rounded, so that turning twice gives the points back.
-    let mut out: Vec<WidthPoint> = points.iter().rev().map(|p| WidthPoint { at: ((1.0 - p.at) * 1e9).round() / 1e9, ..*p }).collect();
+    let turn = |p: &WidthPoint| {
+        let [before, after] = p.pen.rates;
+        WidthPoint { at: ((1.0 - p.at) * 1e9).round() / 1e9, pen: Pen { rates: [after, before], ..p.pen }, ..*p }
+    };
+    let mut out: Vec<WidthPoint> = points.iter().rev().map(turn).collect();
     if !apart(&out) {
         keep_order(&mut out);
     }
@@ -151,46 +173,167 @@ pub struct Run {
     /// The on-curve nodes the segment starts and ends at.
     pub start: usize,
     pub end: usize,
-    /// The widths the stroke has at them.
+    /// The widths the stroke is drawn with at them.
     pub ends: [Sides; 2],
     pub points: Vec<WidthPoint>,
+    /// The segment from one width point to the next, each with how the stroke changes over it.
+    pub spans: Vec<([f64; 2], Span)>,
 }
 
 impl Run {
-    /// The widths at `at`, from 0 to 1.
-    pub fn sides_at(&self, at: f64) -> Sides {
-        let [start, end] = self.ends;
-        let mut from = (0.0, start);
-        for to in self.points.iter().map(|p| (p.at, p.sides)).chain(once((1.0, end))) {
-            if at <= to.0 {
-                let share = if to.0 > from.0 { ((at - from.0) / (to.0 - from.0)).clamp(0.0, 1.0) } else { 1.0 };
-                let mix = |a: f64, b: f64| a + (b - a) * share;
-                let ([l0, r0], [l1, r1]) = (from.1, to.1);
-                return [mix(l0, l1), mix(r0, r1)];
-            }
-            from = to;
-        }
-        end
+    /// How the stroke changes from `a` to `b` of the segment, which no width point lies between.
+    pub fn span(&self, a: f64, b: f64) -> Option<Span> {
+        let middle = (a + b) / 2.0;
+        let ([from, to], span) = self.spans.iter().find(|(range, _)| middle <= range[1]).or_else(|| self.spans.last())?;
+        let whole = to - from;
+        let local = |t: f64| if whole > 0.0 { (t - from) / whole } else { 0.0 };
+        Some(span.part(local(a), local(b)))
     }
+
+    /// What the stroke has at `at`, from 0 to 1.
+    pub fn station(&self, at: f64) -> Station {
+        self.span(at, at).map_or_else(|| Station { sides: self.ends[1], angle: 0.0 }, |span| span.at(0.0))
+    }
+
+    pub fn sides_at(&self, at: f64) -> Sides {
+        self.station(at).sides
+    }
+
+    /// A width point at `at` with what the stroke has there.
+    pub fn unchanging(&self, at: f64) -> WidthPoint {
+        let station = self.station(at);
+        WidthPoint { at, sides: station.sides, pen: Pen { angle: station.angle, ..Pen::default() } }
+    }
+}
+
+/// A place where the stroke's width is stated, `way` along the path.
+#[derive(Clone, Copy)]
+struct Stated {
+    way: f64,
+    station: Station,
+    rates: [f64; 2],
+}
+
+/// The length of `segment`, near enough to share the way between two stated places.
+fn length(segment: &Segment) -> f64 {
+    let points: Vec<Point> = (0..=8).filter_map(|i| segment.eval(f64::from(i) / 8.0)).collect();
+    let sum: f64 = points.iter().zip(points.iter().skip(1)).map(|(a, b)| a.distance(*b)).sum();
+    if sum.is_finite() { sum } else { 0.0 }
 }
 
 /// The segments of `path` with the widths of its stroke, from the start node on; a path without a
 /// stroke has the width 0 everywhere and no width points.
+///
+/// The width is stated at the width points, at the nodes with values of their own and at the ends
+/// of an open path. From one such place to the next it changes smoothly, over the nodes between;
+/// round a closed path also over its start.
 pub fn runs(path: &Path) -> Vec<Run> {
     let stroke = path_stroke(path);
-    let sides = |i: usize| match (stroke, path.nodes.get(i)) {
-        (Some((width, position)), Some(node)) => resolved(node, width, position),
-        _ => [0.0; 2],
+    let base = |i: usize| match (stroke, path.nodes.get(i)) {
+        (Some((width, position)), Some(node)) => {
+            Station { sides: resolved(node, width, position), angle: node_width::pen(node).unwrap_or_default().angle }
+        }
+        _ => Station::default(),
     };
     let on: Vec<usize> = path.indices_from_start().filter(|&i| path.nodes.get(i).is_some_and(Node::on_curve)).collect();
     let before = on.last().copied().filter(|_| path.closed);
     let starts = once(before).chain(on.iter().copied().map(Some));
-    let run = |(start, &end): (Option<usize>, &usize)| {
-        let start = start?;
-        let points = path.nodes.get(end).filter(|_| stroke.is_some()).map(get).unwrap_or_default();
-        Some(Run { start, end, ends: [sides(start), sides(end)], points })
+    let segments: Vec<(usize, usize, Vec<WidthPoint>, f64)> = starts
+        .zip(&on)
+        .filter_map(|(start, &end)| {
+            let start = start?;
+            let points = path.nodes.get(end).filter(|_| stroke.is_some()).map(get).unwrap_or_default();
+            let long = path.segment_ending_at(end).map_or(0.0, |s| length(&s)).max(1e-6);
+            Some((start, end, points, long))
+        })
+        .collect();
+    let own = |i: usize| stroke.is_some() && path.nodes.get(i).is_some_and(|n| node_width::get(n).is_some() || node_width::pen(n).is_some());
+    let at_node = |i: usize, way: f64| Stated { way, station: base(i), rates: path.nodes.get(i).and_then(node_width::pen).unwrap_or_default().rates };
+
+    let mut stated: Vec<Stated> = Vec::new();
+    let mut way = 0.0;
+    for (start, end, points, long) in &segments {
+        if !path.closed && stated.is_empty() {
+            stated.push(at_node(*start, 0.0));
+        }
+        stated.extend(points.iter().map(|p| Stated {
+            way: way + p.at * long,
+            station: Station { sides: p.sides, angle: p.pen.angle },
+            rates: p.pen.rates,
+        }));
+        way += long;
+        if own(*end) || (!path.closed && Some(*end) == on.last().copied()) {
+            stated.push(at_node(*end, way));
+        }
+    }
+    let total = way;
+    // Round a closed path the first place follows the last one.
+    if path.closed
+        && let (Some(&first), Some(&last)) = (stated.first(), stated.last())
+    {
+        stated.insert(0, Stated { way: last.way - total, ..last });
+        stated.push(Stated { way: first.way + total, ..first });
+    }
+
+    let span = |from: f64, to: f64, start: usize| {
+        let middle = (from + to) / 2.0;
+        let next = stated.partition_point(|s| s.way < middle);
+        match (next.checked_sub(1).and_then(|i| stated.get(i)), stated.get(next)) {
+            (Some(a), Some(b)) => {
+                let gap = b.way - a.way;
+                let u = |w: f64| if gap > 0.0 { ((w - a.way) / gap).clamp(0.0, 1.0) } else { 1.0 };
+                Span { from: a.station, to: b.station, rates: [a.rates[1], b.rates[0]], u: [u(from), u(to)] }
+            }
+            _ => {
+                let only = base(start);
+                Span { from: only, to: only, rates: [1.0; 2], u: [0.0, 1.0] }
+            }
+        }
     };
-    starts.zip(&on).filter_map(run).collect()
+    let mut way = 0.0;
+    let mut out = Vec::with_capacity(segments.len());
+    for (start, end, points, long) in segments {
+        let cuts: Vec<f64> = once(0.0).chain(points.iter().map(|p| p.at)).chain(once(1.0)).collect();
+        let spans: Vec<([f64; 2], Span)> =
+            cuts.iter().zip(cuts.iter().skip(1)).map(|(&a, &b)| ([a, b], span(way + a * long, way + b * long, start))).collect();
+        let ends = [
+            spans.first().map_or_else(|| base(start).sides, |s| s.1.at(0.0).sides),
+            spans.last().map_or_else(|| base(end).sides, |s| s.1.at(1.0).sides),
+        ];
+        out.push(Run { start, end, ends, points, spans });
+        way += long;
+    }
+    out
+}
+
+/// The segments of `path` from the start node on, each by the node that ends it, with its length.
+fn lengths(path: &Path) -> Vec<(usize, f64)> {
+    runs(path).iter().map(|run| (run.end, path.segment_ending_at(run.end).map_or(0.0, |s| length(&s)))).collect()
+}
+
+/// How far along the whole path the place `at` of the segment that ends at node `end` is, from 0 to 1.
+pub fn along(path: &Path, end: usize, at: f64) -> Option<f64> {
+    let list = lengths(path);
+    let total: f64 = list.iter().map(|s| s.1).sum();
+    let here = list.iter().position(|s| s.0 == end)?;
+    let before: f64 = list.iter().take(here).map(|s| s.1).sum();
+    let long = list.get(here)?.1;
+    (total > 0.0).then(|| ((before + at * long) / total).clamp(0.0, 1.0))
+}
+
+/// The segment, by the node that ends it, and the place there that is `share` of the way along the whole path.
+pub fn on_path(path: &Path, share: f64) -> Option<(usize, f64)> {
+    let list = lengths(path);
+    let total: f64 = list.iter().map(|s| s.1).sum();
+    let mut way = share.clamp(0.0, 1.0) * total;
+    let last = list.iter().rposition(|s| s.1 > 0.0)?;
+    for (i, &(end, long)) in list.iter().enumerate() {
+        if long > 0.0 && (way <= long || i == last) {
+            return Some((end, (way / long).clamp(0.0, 1.0)));
+        }
+        way -= long;
+    }
+    None
 }
 
 /// A segment whose width points do not correspond: the node that ends it in the first path, and
@@ -222,7 +365,7 @@ pub fn matched(paths: &[&Path]) -> Result<Option<Vec<Path>>, Unmatched> {
             return Err(Unmatched { end, counts: here.iter().map(|r| r.points.len()).collect() });
         }
         for (i, run) in here.iter().enumerate().filter(|(_, r)| r.points.is_empty()) {
-            let points: Vec<WidthPoint> = lead.points.iter().map(|p| WidthPoint { at: p.at, sides: run.sides_at(p.at) }).collect();
+            let points: Vec<WidthPoint> = lead.points.iter().map(|p| run.unchanging(p.at)).collect();
             let list = out.get_or_insert_with(|| paths.iter().map(|p| Path::clone(p)).collect());
             if let Some(node) = list.get_mut(i).and_then(|p| p.nodes.get_mut(run.end)) {
                 // Points of another path at widths between valid ones are always taken.
@@ -285,7 +428,7 @@ fn filled(run: &Run, lead: &[WidthPoint]) -> Option<Vec<WidthPoint>> {
                 *at = from + step * (i + 1) as f64;
             }
         }
-        out.extend(more.into_iter().map(|at| WidthPoint { at, sides: run.sides_at(at) }));
+        out.extend(more.into_iter().map(|at| run.unchanging(at)));
         if let Some((point, _)) = own.next() {
             out.push(*point);
             rest.next();
@@ -330,7 +473,7 @@ mod tests {
     use crate::{Dimension, NodeKind};
 
     fn point(at: f64, left: f64, right: f64) -> WidthPoint {
-        WidthPoint { at, sides: [left, right] }
+        WidthPoint::new(at, [left, right])
     }
 
     /// An open path of two lines with a centred stroke of 20.

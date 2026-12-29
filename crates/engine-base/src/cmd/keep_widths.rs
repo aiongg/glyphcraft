@@ -183,6 +183,7 @@ impl Widths {
     fn finish(&self, from: &MadeFrom, path: &mut Path, mut draft: Draft, near: f64, work: &mut usize) {
         let stroked = path.info.attrs.stroke_width.is_some();
         let there: HashSet<Place> = path.nodes.iter().filter(|n| n.on_curve()).map(|n| place(n.point())).collect();
+        let mut wanted = Vec::new();
         for (i, node) in path.nodes.iter_mut().enumerate() {
             let mut list = draft.points.remove(&i).unwrap_or_default();
             list.sort_by(|a, b| a.at.total_cmp(&b.at));
@@ -204,8 +205,19 @@ impl Widths {
                 continue;
             }
             let sides = old.run.sides_at(t).map(|v| (v * 1000.0).round() / 1000.0);
-            // Between widths that were stored before: always taken.
-            let _ = node_width::set(node, Some(sides));
+            wanted.push((i, sides));
+        }
+        if wanted.is_empty() {
+            return;
+        }
+        // The stroke passes through a node without widths of its own: it gets some only where that would not draw what was there.
+        let drawn: HashMap<usize, [f64; 2]> = width_points::runs(path).into_iter().map(|run| (run.end, run.ends[1])).collect();
+        for (i, sides) in wanted {
+            let kept = drawn.get(&i).is_some_and(|d| (d[0] - sides[0]).abs() < 0.5 && (d[1] - sides[1]).abs() < 0.5);
+            if let Some(node) = path.nodes.get_mut(i).filter(|_| !kept) {
+                // Between widths that were stored before: always taken.
+                let _ = node_width::set(node, Some(sides));
+            }
         }
     }
 }
