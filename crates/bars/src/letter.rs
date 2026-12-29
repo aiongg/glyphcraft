@@ -24,8 +24,6 @@ enum Field {
     Left,
     Width,
     Right,
-    Origin,
-    Nothing,
     LeftGroup,
     RightGroup,
     Unicode,
@@ -37,14 +35,6 @@ const COLUMNS: &Group<Field> = &[
     Column::two(92.0, Field::Left, LeftGroup).grows(),
     Column::two(92.0, Width, Unicode).grows(),
     Column::two(92.0, Right, RightGroup).grows(),
-];
-/// In a column the fields go from top to bottom, and the vertical origin stands beside the character.
-const IN_COLUMN: &Group<Field> = &[
-    Column::two(150.0, Name, Master),
-    Column::two(92.0, Field::Left, LeftGroup).grows(),
-    Column::two(92.0, Width, Unicode).grows(),
-    Column::two(92.0, Right, RightGroup).grows(),
-    Column::two(92.0, Field::Origin, Field::Nothing),
 ];
 /// From this width of the bar on the fields for sides have room for a long link.
 const ROOMY: f32 = 1250.0;
@@ -59,8 +49,6 @@ const RIGHT: Metric = ("side-right", "Right", "right", "spacing.setRightSidebear
 const TOP: Metric = ("side-top", "Top", "top", "spacing.setTopSidebearing", "");
 const HEIGHT: Metric = ("advance-height", "Height", "vertWidth", "spacing.setVerticalWidth", "");
 const BOTTOM: Metric = ("side-bottom", "Bottom", "bottom", "spacing.setBottomSidebearing", "");
-/// Where the baseline of a column hangs, under the height.
-const ORIGIN: Metric = ("advance-height", "Vertical Origin", "vertOrigin", "spacing.setVerticalOrigin", "");
 
 #[derive(Default)]
 pub struct Letter {
@@ -126,15 +114,12 @@ impl Part for Letter {
         let fit = Fit { extra: if ui.available_width() < ROOMY { 0.0 } else { EXTRA } };
         let stands = cx.tab().is_some_and(|tab| tab.shown.stands);
         let [first, middle, last] = if stands { [TOP, HEIGHT, BOTTOM] } else { [LEFT, WIDTH, RIGHT] };
-        let columns = if stands { IN_COLUMN } else { COLUMNS };
-        grid::show(ui, &[columns], fit, &mut self.more, |ui, field| match field {
+        grid::show(ui, &[COLUMNS], fit, &mut self.more, |ui, field| match field {
             Name => shown.name(ui, cx, &mut self.renamed),
             Master => master(ui, cx),
             Field::Left => shown.metric(ui, cx, first),
             Width => shown.metric(ui, cx, middle),
             Right => shown.metric(ui, cx, last),
-            Field::Origin => shown.metric(ui, cx, ORIGIN),
-            Field::Nothing => {}
             LeftGroup if stands => shown.group(ui, cx, "Top Group", "top", "kerning.setTopGroup"),
             RightGroup if stands => shown.group(ui, cx, "Bottom Group", "bottom", "kerning.setBottomGroup"),
             LeftGroup => shown.group(ui, cx, "Left Group", "left", "kerning.setLeftGroup"),
@@ -204,15 +189,10 @@ impl Shown {
     fn metric(&self, ui: &mut Ui, cx: &Cx<'_>, (icon, name, word, to, by): Metric) {
         let open = self.any() && !self.locked && self.glyph_box.get("linked").is_none_or(Value::is_null);
         let width = ui.available_width();
-        // A height and a vertical origin that the layer doesn't store are the master's.
+        // A height that the layer doesn't store is the master's.
         let layer = self.layer();
         let own = cx.font().and_then(|font| font.glyph(&self.one)).and_then(|glyph| layer.as_str().and_then(|layer| glyph.layer(layer)));
-        let standard = !self.several
-            && own.is_some_and(|layer| match word {
-                "vertWidth" => layer.info.vert_width.is_none(),
-                "vertOrigin" => layer.info.vert_origin.is_none(),
-                _ => false,
-            });
+        let standard = !self.several && word == "vertWidth" && own.is_some_and(|layer| layer.info.vert_width.is_none());
         match Keyed::of(&self.glyph_box, word).icon(icon).gray(standard).show(ui, name, &self.of, open, width) {
             Some(Entered::Set(value)) => {
                 cx.enter(format!("{name} of {}", self.of), to, json!({ "glyphs": self.names(), "layer": self.layer(), "value": value }));
