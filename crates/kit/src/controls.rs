@@ -233,7 +233,7 @@ pub fn number_or_empty(ui: &mut Ui, name: &str, value: Option<f64>, enabled: boo
             let field = NumberField::new(name.to_owned(), Bind::given(held.or(value))).enabled(enabled).sizing(Sizing::FillWidth);
             let out = field.id_salt(name.to_owned()).label_scrub_only().show(ui);
             entered = out.events.committed().copied().or(entered);
-            response = Some(out.response);
+            response = Some(out.response.clone());
         });
         frame
     });
