@@ -58,7 +58,8 @@ pub fn specs() -> Vec<CommandSpec> {
             "{file: path, outlines?: bool, master?: id (with `outlines`: the style named like it)} or {glyph: name, layer: id} the styles and glyphs of a font file, or of the one a background came from → {file, sourceGlyph, style, missing, styles: [names], glyphs: [names]}; {file: null} for a background that came from no font file. With `outlines` also {unitsPerEm, outlines: [SVG path], unicodes: [code | null]}, one for each of `glyphs`; the paths in font units of the file, empty where there is no drawing",
             has_doc,
             source_of
-        ),
+        )
+        .files(const { &[FileParam::read("file").from_document()] }),
         cmd!(
             "layers.setBackgroundSource",
             "Change Background",

@@ -25,7 +25,8 @@ fn refused(s: &mut Session, id: &str, p: Value) -> String {
 
 fn session(family: &str) -> Session {
     let mut s = Session::new();
-    run(&mut s, "file.new", json!({"familyName": family}));
+    // Letters only: .notdef, space and A-Z, a-z.
+    run(&mut s, "file.new", json!({"familyName": family, "glyphs": "letters"}));
     s
 }
 
@@ -293,7 +294,7 @@ fn a_font_with_other_units_per_em_is_not_inserted_as_a_subfont() {
         Ok(())
     })
     .unwrap();
-    run(&mut s, "file.new", json!({"familyName": "Cid Sans"}));
+    run(&mut s, "file.new", json!({"familyName": "Cid Sans", "glyphs": "letters"}));
     run(&mut s, "cid.convertToCid", json!({"registry": "Test", "ordering": "Identity", "supplement": 0}));
     let title = s.documents()[0].title.clone();
     let why = refused(&mut s, "cid.editSubfonts", json!({"insert": title}));

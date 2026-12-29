@@ -324,7 +324,8 @@ fn add_variation_keeps_every_advance_width_where_asked() {
         run(&mut s, "edit.undo", json!({}));
         run(&mut s, "font.addVariation", params(true));
         assert_eq!(widths(&s, 0), widths(&s, 1), "{amount}");
-        assert_eq!((left(&s, "H"), left(&s, "o")), (40.0 - f64::from(amount) / 2.0, 40.0 - f64::from(amount) / 2.0), "{amount}: o follows H");
+        // Change Weight keeps the sidebearings, and o takes the one of H by its key.
+        assert_eq!((left(&s, "H"), left(&s, "o")), (40.0, 40.0), "{amount}: o follows H");
         assert_eq!(s.doc().unwrap().history.undo.len(), undo + 1);
     }
 }
