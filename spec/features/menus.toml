@@ -326,7 +326,6 @@ rows = [
   { label = "Kerning", key = "⌥⌘K", serves = ["12.1.1", "6.2.5"] },
   { label = "Layers", serves = ["12.1.1", "4.1.4"] },
   { label = "Lines", serves = ["12.1.1", "11.1"] },
-  { label = "Preview", serves = ["12.1.1", "9.2.2"] },
   { label = "Properties", serves = ["12.1.1", "1.4.1"] },
   { label = "Transform", serves = ["12.1.1", "2.2.1"] },
   { line = true },

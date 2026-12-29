@@ -347,7 +347,18 @@ pub fn rename_field(ui: &mut Ui, rect: Rect, name: &mut String) -> Option<bool> 
 
 /// A menu of choices; gives the place of the one picked.
 pub fn pick(ui: &mut Ui, name: &str, now: usize, choices: &[String], width: f32) -> Option<usize> {
-    let entries: Vec<Entry<usize>> = choices.iter().enumerate().map(|(at, label)| Entry::new(at, label.clone())).collect();
+    pick_parted(ui, name, now, choices, &[], width)
+}
+
+/// [`pick`] with a line before each of the choices at `lines`.
+pub fn pick_parted(ui: &mut Ui, name: &str, now: usize, choices: &[String], lines: &[usize], width: f32) -> Option<usize> {
+    let mut entries: Vec<Entry<usize>> = Vec::with_capacity(choices.len() + lines.len());
+    for (at, label) in choices.iter().enumerate() {
+        if lines.contains(&at) {
+            entries.push(Entry::separator());
+        }
+        entries.push(Entry::new(at, label.clone()));
+    }
     let select = Select::new(name.to_owned(), Bind::given(now), &entries).sizing(Sizing::FillWidth).id_salt(name.to_owned());
     wide(ui, width, |ui| select.show(ui)).events.committed().copied()
 }

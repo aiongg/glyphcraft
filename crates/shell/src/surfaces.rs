@@ -7,6 +7,7 @@ use craft::behavior::edit_history::Step;
 use craft::ui::contract::{BodyCx, ShowContainer as _};
 use craft::ui::layout_components::Stack;
 use craft::ui::runtime::commands::{CommandScope, Commands as _};
+use craft::ui::runtime::memory::SaveKey;
 use craft::ui::runtime::overlay::CloseReason;
 use craft::ui::runtime::windows::WindowHost;
 use craft::ui::shell::{ViewportWindow, ViewportWindowKind};
@@ -42,6 +43,10 @@ const WINDOW_PROOF_LEAST: egui::Vec2 = vec2(640.0, 480.0);
 /// The window Tables has the list of the tables beside the chosen one.
 const WINDOW_TABLES: egui::Vec2 = vec2(980.0, 560.0);
 const WINDOW_TABLES_LEAST: egui::Vec2 = vec2(640.0, 420.0);
+/// The preview in a window of its own (22.2.17): the letters go to its edges, and its place is kept.
+pub const PREVIEW: &str = "22.2.17";
+const WINDOW_PREVIEW: egui::Vec2 = vec2(860.0, 420.0);
+const WINDOW_PREVIEW_LEAST: egui::Vec2 = vec2(320.0, 160.0);
 /// The windows that take the height of their page and scroll it themselves: craft keeps the height it measured first, and would
 /// scroll a page that got lower.
 const FITTED: [&str; 5] = ["22.2.1", "22.2.3", "22.2.4", "22.2.6", "22.2.7"];
@@ -238,6 +243,7 @@ fn window(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
         "22.2.4" => WINDOW_COMPARE,
         "22.2.6" => WINDOW_PROOF,
         "22.2.7" => WINDOW_TABLES,
+        PREVIEW => WINDOW_PREVIEW,
         _ => WINDOW,
     };
     let least = match surface.id {
@@ -245,29 +251,34 @@ fn window(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
         "22.2.4" => WINDOW_COMPARE_LEAST,
         "22.2.6" => WINDOW_PROOF_LEAST,
         "22.2.7" => WINDOW_TABLES_LEAST,
+        PREVIEW => WINDOW_PREVIEW_LEAST,
         _ => WINDOW_LEAST,
     };
-    let shown = ViewportWindow::new(surface.name)
+    let bare = surface.id == PREVIEW;
+    let mut shown = ViewportWindow::new(surface.name)
         .kind(ViewportWindowKind::App)
-        .overlay(move |overlay| overlay.size(size).min_size(least).body_scroll(!fits))
-        .show(ui, |ui, _| {
-            window.viewports.insert(surface.id, ui.ctx().viewport_id());
-            if pressed(ui) {
-                window.part_in_front = Some(surface.id);
-            }
-            // The scope makes the window one that can take Undo.
-            let _ = Stack::new().fill().command_scope(CommandScope::APP).show(ui, |ui, body| {
-                apart::hand_over(ui, &mut window.clips);
-                undo(ui, body, &cx, &window.steps, false);
-                undo_unfocused(ui, &cx);
-                egui::Frame::new().fill(Look::of(ui).pane).inner_margin(gap::M).show(ui, |ui| {
-                    ui.set_min_size(ui.available_size());
-                    window.parts.show(ui, surface.id, registry, &cx);
-                });
-                apart::keep(ui, &mut window.clips);
-                apart::note_field(ui, &mut window.fields);
+        .overlay(move |overlay| overlay.size(size).min_size(least).body_scroll(!fits && !bare));
+    if bare {
+        shown = shown.remember(SaveKey::named("glyphcraft.window_preview"));
+    }
+    let shown = shown.show(ui, |ui, _| {
+        window.viewports.insert(surface.id, ui.ctx().viewport_id());
+        if pressed(ui) {
+            window.part_in_front = Some(surface.id);
+        }
+        // The scope makes the window one that can take Undo.
+        let _ = Stack::new().fill().command_scope(CommandScope::APP).show(ui, |ui, body| {
+            apart::hand_over(ui, &mut window.clips);
+            undo(ui, body, &cx, &window.steps, false);
+            undo_unfocused(ui, &cx);
+            egui::Frame::new().fill(Look::of(ui).pane).inner_margin(if bare { 0.0 } else { gap::M }).show(ui, |ui| {
+                ui.set_min_size(ui.available_size());
+                window.parts.show(ui, surface.id, registry, &cx);
             });
+            apart::keep(ui, &mut window.clips);
+            apart::note_field(ui, &mut window.fields);
         });
+    });
     shown.close_requested.is_some()
 }
 

@@ -2,13 +2,24 @@
 
 use egui::{Align, Layout, Rect, UiBuilder, vec2};
 use glyphcraft_kit::controls::{icon_toggle, number, pick};
-use glyphcraft_kit::{Direction, Ui, gap};
+use glyphcraft_kit::engine::DocState;
+use glyphcraft_kit::{Cx, Direction, Ui, gap};
 use glyphcraft_widgets::styled::Styled;
 
 use crate::features::Shaped;
-use crate::{PREVIEW, Page, camera};
+use crate::{PREVIEW, Page, camera, strip};
 
-pub(crate) fn show(ui: &mut Ui, rect: Rect, page: &Page<'_>, features: &mut Shaped, strip: &mut Styled) {
+/// The window that the preview opens in by itself.
+pub(crate) const WINDOW: &str = "22.2.17";
+
+/// What a preview shows, and the ways to look at it: the same below the canvas and in the window of its own.
+pub(crate) fn preview_controls(row: &mut Ui, cx: &Cx<'_>, doc: &DocState, styled: &mut Styled) {
+    styled.choose(row, doc, true, 160.0);
+    styled.looks(row);
+    styled.choose_palette(row, cx, 110.0);
+}
+
+pub(crate) fn show(ui: &mut Ui, rect: Rect, page: &Page<'_>, features: &mut Shaped, styled: &mut Styled) {
     let (cx, look) = (page.cx, &page.look);
     ui.painter().rect_filled(rect, 0.0, look.frame);
     ui.painter().hline(rect.x_range(), rect.top() + 0.5, look.rule());
@@ -17,10 +28,12 @@ pub(crate) fn show(ui: &mut Ui, rect: Rect, page: &Page<'_>, features: &mut Shap
     if icon_toggle(&mut row, "eye", "Show Preview", cx.is_on(PREVIEW)) {
         cx.row(PREVIEW);
     }
-    if let Some(doc) = cx.doc().filter(|_| cx.is_on(PREVIEW)) {
-        strip.choose(&mut row, doc, true, 160.0);
-        strip.looks(&mut row);
-        strip.choose_palette(&mut row, cx, 110.0);
+    if let Some(doc) = cx.doc().filter(|_| cx.is_on(PREVIEW) && !cx.stand.preview_out) {
+        preview_controls(&mut row, cx, doc, styled);
+        if icon_toggle(&mut row, "pop-out", "Preview in Its Own Window", false) {
+            strip::hand(&row, doc, styled.choices());
+            cx.open(WINDOW);
+        }
     }
     features.show(&mut row, cx);
     let ways = [Direction::Automatic, Direction::LeftToRight, Direction::RightToLeft];

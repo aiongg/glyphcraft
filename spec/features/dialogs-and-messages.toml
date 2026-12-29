@@ -86,9 +86,10 @@ how = "*Background from File…* with a font that lacks the letter."
 when = "v1"
 ref = "ours"
 serves = ["4.2.2"]
-buttons = "*Cancel*, **Add**"
+buttons = "*Cancel*, **Choose**"
 rows = [
-  { label = "Glyph", serves = ["4.2.2"], note = "a search field and the glyphs of the font" },
+  { label = "Letter", serves = ["4.2.2"], note = "the letter as an outline in front of the chosen glyph" },
+  { label = "Glyph", serves = ["4.2.2"], note = "a search field and the glyphs of the font, drawn; chosen at first: the base letter of the missing one" },
 ]
 
 [[group.f]]

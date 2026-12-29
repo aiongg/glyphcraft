@@ -1,10 +1,11 @@
-//! 19.1.8 Preview strip: the finished letters of the line, filled, at the foot of a tab. The letter one works in stands in
-//! the middle; a drag moves along the line.
+//! 19.1.8 Preview strip: the finished letters of the line, filled, at the foot of a tab or in a window of its own. The
+//! letter one works in stands in the middle; a drag or the wheel moves along the line.
 
-use egui::{CursorIcon, Rect, ScrollArea, Sense, Stroke, Ui, UiBuilder, pos2, vec2};
+use egui::{CursorIcon, Id, Rect, ScrollArea, Sense, Stroke, Ui, UiBuilder, pos2, vec2};
+use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::state::Tab;
 use glyphcraft_kit::{Caret, Place, TabId, Tool, gap};
-use glyphcraft_widgets::styled::{Item, Shows, Styled};
+use glyphcraft_widgets::styled::{Choices, Item, Shows, Styled};
 
 use crate::{Page, camera};
 
@@ -15,10 +16,33 @@ const SHARE: f32 = 0.6;
 /// The room of the edge that is dragged for the size.
 const EDGE: f32 = 6.0;
 /// The column of the axis sliders.
-const SLIDERS: f32 = 200.0;
+const SLIDERS: f32 = 290.0;
 /// The height of a line and the place of its baseline, as shares of the em.
 const LINE: f32 = 1.35;
 const BASELINE: f32 = 1.0;
+/// In a window of its own the em is at most this share of the width, so that letters show whole in a tall window.
+const EM_OF_WIDTH: f32 = 0.6;
+/// The room before the first style when all of them don't fit.
+const BEFORE: f32 = 16.0;
+
+fn handed_key(doc: &DocState) -> Id {
+    Id::unique(("preview choices", doc.id))
+}
+
+/// Leaves the choices of the strip for the window of its own.
+pub(crate) fn hand(ui: &Ui, doc: &DocState, choices: Choices) {
+    let key = handed_key(doc);
+    ui.data_mut(|data| data.insert_temp(key, choices));
+}
+
+pub(crate) fn handed(ui: &Ui, doc: &DocState) -> Option<Choices> {
+    let key = handed_key(doc);
+    ui.data_mut(|data| {
+        let choices = data.get_temp::<Choices>(key);
+        data.remove::<Choices>(key);
+        choices
+    })
+}
 
 #[derive(Default)]
 pub(crate) struct Strip {
@@ -37,13 +61,18 @@ impl Strip {
         self.height.unwrap_or(HEIGHT).clamp(LEAST, (page * SHARE).max(LEAST))
     }
 
-    pub fn show(&mut self, ui: &mut Ui, rect: Rect, page: &Page<'_>) {
+    /// `alone`: in a window of its own, which has no edge to drag.
+    pub fn show(&mut self, ui: &mut Ui, rect: Rect, page: &Page<'_>, tab: &Tab, alone: bool) {
         let (cx, look) = (page.cx, &page.look);
-        let (Some(tab), Some(doc)) = (cx.tab(), cx.doc()) else { return };
-        let Some(row) = page.plan.rows.iter().find(|row| row.line == tab.line_now()) else { return };
+        let Some(doc) = cx.doc() else { return };
         let (ground, ink) = self.styled.colors(look.paper, look.ink);
         let sliders = self.styled.shows == Shows::Sliders;
-        let (letters, side) = rect.split_left_right_at_x(if sliders { (rect.right() - SLIDERS).max(rect.left()) } else { rect.right() });
+        let column = if sliders { SLIDERS.min(rect.width() / 2.0) } else { 0.0 };
+        let (side, letters) = rect.split_left_right_at_x(rect.left() + column);
+        let Some(row) = page.plan.rows.iter().find(|row| row.line == tab.line_now()) else {
+            ui.painter().rect_filled(rect, 0.0, ground);
+            return;
+        };
         let painter = ui.painter().with_clip_rect(letters);
         painter.rect_filled(letters, 0.0, ground);
         if sliders {
@@ -71,11 +100,14 @@ impl Strip {
         if middle != self.middle {
             (self.middle, self.along) = (middle, 0.0);
         }
-        let em = rect.height() / LINE;
+        let em = if alone { (rect.height() / LINE).min(rect.width() * EM_OF_WIDTH) } else { rect.height() / LINE };
         let scale = em / f32::from(doc.font.units_per_em.max(1));
         let ends =
             line.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), (_, item, ..)| (low.min(item.x), high.max(item.x + item.advance)));
+        // Styles that don't all fit are shown from the first one on.
+        let many = self.styled.shows == Shows::All && (ends.1 - ends.0) as f32 * scale > letters.width() - 2.0 * BEFORE;
         let center = match line.iter().find(|(place, ..)| Some(*place) == at_work && self.styled.shows != Shows::All) {
+            _ if many => ends.0 + f64::from((letters.width() / 2.0 - BEFORE) / scale),
             Some((_, item, ..)) => item.x + item.advance / 2.0,
             None if ends.0 < ends.1 => (ends.0 + ends.1) / 2.0,
             None => 0.0,
@@ -85,12 +117,16 @@ impl Strip {
         if response.dragged() {
             self.along += response.drag_delta().x;
         }
+        if response.hovered() {
+            let wheel = ui.input_mut(|input| std::mem::take(&mut input.smooth_scroll_delta));
+            self.along += wheel.x + wheel.y;
+        }
         // The line can't be dragged out of sight.
         if ends.0 < ends.1 {
             let (left, right) = (((ends.0 - center) as f32) * scale, ((ends.1 - center) as f32) * scale);
             self.along = if self.styled.turned { self.along.clamp(left, right) } else { self.along.clamp(-right, -left) };
         }
-        let baseline = rect.top() + em * BASELINE;
+        let baseline = rect.center().y + em * (BASELINE - LINE / 2.0);
         for (_, item, whole, master) in &line {
             let mut at = pos2(letters.center().x + (item.x - center) as f32 * scale, baseline);
             if self.styled.turned {
@@ -109,14 +145,15 @@ impl Strip {
             }
         }
 
-        if let Some(at) = response.interact_pointer_pos().filter(|_| response.clicked() && self.styled.shows != Shows::All) {
+        let clicked = response.clicked() && self.styled.shows != Shows::All && cx.tab().is_some();
+        if let Some(at) = response.interact_pointer_pos().filter(|_| clicked) {
             let from = if self.styled.turned { -1.0 } else { 1.0 };
             let x = center + f64::from((at.x - self.along - letters.center().x) * from / scale);
             let hit = line.iter().find(|(_, item, ..)| (item.x..item.x + item.advance).contains(&x)).map(|(place, ..)| *place);
             if let Some(place) = hit {
                 let typing = cx.tool() == Tool::Text;
                 // The page goes to the letter, too.
-                let own = page.plan.letter(place);
+                let own = page.plan.letter(place).filter(|_| !alone);
                 let to = own.map(|(row, letter)| camera::showing(page.camera, (letter.left(), row.top, letter.left() + letter.advance, row.bottom)));
                 cx.change_tab(move |tab| {
                     if typing {
@@ -129,6 +166,9 @@ impl Strip {
             }
         }
 
+        if alone {
+            return;
+        }
         let edge = Rect::from_x_y_ranges(rect.x_range(), rect.top() - EDGE / 2.0..=rect.top() + EDGE / 2.0);
         let grip = ui.interact(edge, ui.scope_id().with("strip.edge"), Sense::drag()).on_hover_cursor(CursorIcon::ResizeVertical);
         if let Some(at) = grip.interact_pointer_pos().filter(|_| grip.dragged()) {
