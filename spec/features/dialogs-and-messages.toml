@@ -738,7 +738,7 @@ serves = ["14.1.4"]
 buttons = "*Cancel*, **Restore**"
 rows = [
   { label = "Versions", serves = ["14.1.4"], note = "by day: time and how many glyphs differ" },
-  { label = "Glyphs", serves = ["14.1.4"], note = "those that differ, as they were and as they are; where the sidebearings differ, lines at both sides and under the letter the old and the new width" },
+  { label = "Glyphs", serves = ["14.1.4"], note = "those that differ, as they were and as they are, whole and all in one size; where the sidebearings differ, lines at both sides and under the letter the old and the new width" },
 ]
 
 [[group.f]]

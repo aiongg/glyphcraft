@@ -11,7 +11,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use craft::i18n::{DateTime, TimeZone};
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::{Cx, Look, Part, Room, Ui, Value, json, plain};
-use glyphcraft_widgets::blocks::{Count, Entry, Fill, PickList, ThenNow, headline_quiet, then_now};
+use glyphcraft_widgets::blocks::{Count, Entry, Fill, OneSize, PickList, ThenNow, headline_quiet, then_now};
 
 /// The most letters shown of a version, and the most versions counted.
 const MOST: usize = 2_000;
@@ -20,7 +20,7 @@ const COUNTED: usize = 200;
 /// What a version holds that differs from the font as it is now.
 struct Seen {
     letters: Vec<ThenNow>,
-    em: f64,
+    size: OneSize,
     /// All that differ, also those that aren't shown.
     differ: usize,
 }
@@ -73,11 +73,11 @@ fn read(file: &Path, now: &Font, master: Option<&str>) -> Result<Seen, String> {
     let Some(past) = then.masters.iter().find(|past| past.name == own.name).or_else(|| then.masters.first()) else {
         return Err("This version has no master.".to_owned());
     };
-    let mut seen = Seen { letters: Vec::new(), em: f64::from(then.units_per_em.max(1)), differ: 0 };
+    let (mut letters, mut differ) = (Vec::new(), 0usize);
     let mut keep = |letter: ThenNow| {
-        seen.differ = seen.differ.saturating_add(1);
-        if seen.letters.len() < MOST {
-            seen.letters.push(letter);
+        differ = differ.saturating_add(1);
+        if letters.len() < MOST {
+            letters.push(letter);
         }
     };
     let drawing = |font: &Font, glyph: &str, master: &str| {
@@ -95,7 +95,8 @@ fn read(file: &Path, now: &Font, master: Option<&str>) -> Result<Seen, String> {
     for glyph in now.glyphs.iter().filter(|glyph| then.glyph(&glyph.name).is_none()) {
         keep(ThenNow { name: glyph.name.to_string(), then: None, now: drawing(now, &glyph.name, &own.id) });
     }
-    Ok(seen)
+    let size = ThenNow::size_of(&letters, f64::from(then.units_per_em.max(1)));
+    Ok(Seen { letters, size, differ })
 }
 
 impl Versions {
@@ -192,7 +193,7 @@ impl Part for Versions {
         let (seen, of) = (&self.seen, self.of);
         let mut beside = |ui: &mut Ui, entry: &Entry| match seen.as_ref().filter(|_| of == entry.id.parse().ok()) {
             Some(Ok(seen)) if seen.letters.is_empty() => headline_quiet(ui, "Same as now"),
-            Some(Ok(seen)) => then_now(ui, &seen.letters, seen.em),
+            Some(Ok(seen)) => then_now(ui, &seen.letters, seen.size),
             Some(Err(problem)) => glyphcraft_kit::message::under(ui, 0.0, problem, Look::of(ui).bad),
             None => headline_quiet(ui, "Reading…"),
         };

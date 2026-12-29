@@ -9,6 +9,7 @@ use glyphcraft_kit::letters::{BezPath, fill};
 use glyphcraft_kit::{Look, gap, size};
 
 use super::stop;
+use super::whole::unclipped;
 
 const HIGH: f32 = 176.0;
 const ARROW: f32 = 28.0;
@@ -123,7 +124,8 @@ pub fn glyph_choice(ui: &mut Ui, glyphs: &[PickedGlyph], now: usize, em: f64) ->
                 match glyph.drawing.as_ref().filter(|(path, _)| !path.elements().is_empty()) {
                     Some((path, advance)) => {
                         let scale = (f64::from(high) * 0.72 / em.max(1.0)).min(f64::from(wide) / advance.max(1.0)) as f32;
-                        let at = pos2(cell.center().x - *advance as f32 * scale / 2.0, cell.top() + high * 0.72);
+                        let (scale, line) = unclipped(path, cell, scale, cell.top() + high * 0.72);
+                        let at = pos2(cell.center().x - *advance as f32 * scale / 2.0, line);
                         fill(&ui.painter().with_clip_rect(cell.intersect(ui.clip_rect())), path, at, scale, look.ink);
                     }
                     None => words_in(ui, cell, &glyph.name, FontId::proportional(size::SMALL), look.quiet, Align2::CENTER_CENTER),

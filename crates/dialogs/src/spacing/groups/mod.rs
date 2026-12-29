@@ -11,7 +11,7 @@ use glyphcraft_kit::controls::{button, field_escape, fresh, icon_button, search,
 use glyphcraft_kit::menu::{menu_row, submenu};
 use glyphcraft_kit::scrub::row_drag_given_up;
 use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, json, size};
-use glyphcraft_widgets::blocks::{Drawn, GridSaid, GroupRow, GroupRows, LetterGrid, RowSaid, segments, side_switch};
+use glyphcraft_widgets::blocks::{Drawn, GridSaid, GroupRow, GroupRows, LetterGrid, RowSaid, segments, side_switch, whole_glyph};
 use glyphcraft_widgets::{Asked, kern_pairs};
 
 use read::Group;
@@ -537,7 +537,7 @@ fn preview(ui: &Ui, cx: &Cx<'_>, dragged: &Dragged) {
     let look = Look::of(ui);
     let painter = ui.ctx().layer_painter(LayerId::new(Order::Tooltip, Id::unique("kerning groups drag")));
     let room = Rect::from_center_size(at - vec2(14.0, 8.0), vec2(52.0, 56.0));
-    cx.letters.paint_in(&painter, doc, first, master, room, look.ink);
+    whole_glyph(&painter, Drawn { letters: cx.letters, doc, master }, first, room, look.ink);
     if dragged.glyphs.len() > 1 {
         let words = format!("+{}", dragged.glyphs.len() - 1);
         let galley = painter.layout_no_wrap(words, FontId::proportional(size::SMALL), look.on_hold);

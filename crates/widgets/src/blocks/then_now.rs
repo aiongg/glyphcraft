@@ -8,10 +8,7 @@ use glyphcraft_kit::letters::{BezPath, fill};
 use glyphcraft_kit::{Look, Ui, gap, size};
 use kurbo::Shape as _;
 
-/// Where the letters stand in their cell, from its top.
-const FOOT: f32 = 0.74;
-/// The em against the height of a cell.
-const EM: f64 = 0.78;
+use super::OneSize;
 
 /// A letter of one state: its drawing and its width in font units.
 pub type Drawing = (Arc<BezPath>, f64);
@@ -25,8 +22,16 @@ pub struct ThenNow {
     pub now: Option<Drawing>,
 }
 
-/// Cells across all the room there is; `em` is that of the font.
-pub fn then_now(ui: &mut Ui, letters: &[ThenNow], em: f64) {
+impl ThenNow {
+    /// The size in which all of `letters` are seen whole; `em` is that of the font.
+    pub fn size_of(letters: &[ThenNow], em: f64) -> OneSize {
+        let drawings = letters.iter().flat_map(|letter| letter.then.iter().chain(&letter.now));
+        OneSize::of(drawings.map(|(path, width)| (path.as_ref(), *width)), em)
+    }
+}
+
+/// Cells across all the room there is, with the letters in the size [`ThenNow::size_of`] gives.
+pub fn then_now(ui: &mut Ui, letters: &[ThenNow], one: OneSize) {
     let look = Look::of(ui);
     let columns = ((ui.available_width() / size::THEN_NOW).floor() as usize).max(1);
     // Under the letter a line for its two widths.
@@ -38,18 +43,19 @@ pub fn then_now(ui: &mut Ui, letters: &[ThenNow], em: f64) {
         for row in shown {
             let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
             let wide = line.width() / columns as f32;
+            let (scale, foot) = one.stand(wide - gap::S, room);
             for (column, letter) in letters.iter().skip(row.saturating_mul(columns)).take(columns).enumerate() {
                 let cell = Rect::from_min_size(pos2(line.left() + column as f32 * wide, line.top()), vec2(wide, height));
                 let width = letter.then.iter().chain(&letter.now).map(|drawing| drawing.1).fold(1.0, f64::max);
-                // A wide letter is made smaller.
-                let scale = (f64::from(room) * EM / em.max(1.0)).min(f64::from(wide - gap::S) / width) as f32;
-                let at = pos2(cell.center().x - width as f32 * scale / 2.0, cell.top() + room * FOOT);
+                let at = pos2(cell.center().x - width as f32 * scale / 2.0, cell.top() + foot);
                 let painter = ui.painter().with_clip_rect(cell.intersect(ui.clip_rect()));
+                // A letter that is cut leaves the line for the widths free.
+                let picture = painter.with_clip_rect(painter.clip_rect().intersect(cell.with_max_y(cell.top() + room)));
                 if let Some((path, _)) = &letter.now {
-                    fill(&painter, path, at, scale, look.side);
+                    fill(&picture, path, at, scale, look.side);
                 }
                 if let Some((path, _)) = &letter.then {
-                    fill(&painter, path, at, scale, look.ink);
+                    fill(&picture, path, at, scale, look.ink);
                 }
                 if let (Some((was, then)), Some((is, now))) = (&letter.then, &letter.now) {
                     // Where the drawing starts says the left sidebearing, the width the right one.
