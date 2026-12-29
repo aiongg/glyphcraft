@@ -7,7 +7,8 @@ mod layout;
 
 use std::collections::HashMap;
 
-use egui::{Align, Align2, Color32, Layout as Row, Pos2, Rect, ScrollArea, Sense, Shape, Stroke, vec2};
+use craft::behavior::{Codec, NumberCodec};
+use egui::{Align, Align2, Color32, Key, Layout as Row, Pos2, Rect, ScrollArea, Sense, Shape, Stroke, vec2};
 use glyphcraft_kit::controls::{Face, Typed, field_in_place, font_as, icon_button, words_in};
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::{Font, Glyph};
@@ -169,8 +170,8 @@ impl Dimensions {
         if words == typed.before {
             return;
         }
-        let value = match words.parse::<f64>() {
-            Ok(value) if value.is_finite() => json!(value),
+        let value = match reckoned(&words) {
+            Some(value) => json!(value),
             _ if words.is_empty() => Value::Null,
             _ => return cx.say("A target is a number"),
         };
@@ -235,6 +236,15 @@ impl Dimensions {
         let [wide, high] = a::FIELD;
         let room = Rect::from_center_size(number.at + shift + vec2(0.0, a::NUMBER_LINE + 1.0), vec2(wide, high));
         let name = format!("Target of {} {}", typed.glyph, typed.cut);
+        // The arrow keys step the number, by ten with ⇧, as in every number field.
+        let (up, down, far) = ui.input(|input| (input.num_presses(Key::ArrowUp), input.num_presses(Key::ArrowDown), input.modifiers.shift));
+        if up != down && glyphcraft_kit::controls::fresh(ui) {
+            let now = if typed.words.trim().is_empty() { Some(0.0) } else { reckoned(&typed.words.replace(',', ".").replace('−', "-")) };
+            if let Some(now) = now {
+                let by = if far { 10.0 } else { 1.0 };
+                typed.words = glyphcraft_widgets::fields::trimmed(now + (up as f64 - down as f64) * by, 2);
+            }
+        }
         let Some(ended) = field_in_place(ui, room, &name, &mut typed.words) else { return };
         let next = match ended {
             Typed::Next => Some(at + 1),
@@ -282,6 +292,11 @@ impl Dimensions {
             });
         });
     }
+}
+
+/// The number that `words` stand for: a number or a sum such as `70+5`.
+fn reckoned(words: &str) -> Option<f64> {
+    NumberCodec::default().parse(words.trim(), &None).ok().flatten().filter(|value| value.is_finite())
 }
 
 fn show_targets(cx: &Cx<'_>, now: bool, on: bool) {
