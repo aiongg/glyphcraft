@@ -540,3 +540,18 @@ pub fn font_as(ui: &Ui, face: Face, high: f32) -> FontId {
     let has = face == Face::Bold && ui.ctx().fonts(|fonts| fonts.definitions().families.contains_key(&bold));
     FontId::new(high, if has { bold } else { egui::FontFamily::Proportional })
 }
+
+/// Says for this frame that Return has a use of its own in the field that has the keys, such as *Find Next*: the window
+/// does not leave the field.
+pub fn keep_return(ctx: &Context) {
+    ctx.data_mut(|data| data.insert_temp(keeps_return(ctx), true));
+}
+
+/// Whether [`keep_return`] was called in this window of the system since the last call.
+pub fn take_keeps_return(ctx: &Context) -> bool {
+    ctx.data_mut(|data| data.remove_temp::<bool>(keeps_return(ctx))).is_some()
+}
+
+fn keeps_return(ctx: &Context) -> Id {
+    Id::unique(("glyphcraft.keeps-return", ctx.viewport_id()))
+}

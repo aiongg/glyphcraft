@@ -348,7 +348,9 @@ fn window(ui: &mut Ui, surface: &'static Surface, app: &mut App) -> Vec<Shown> {
                 }
                 egui::Frame::new().fill(Look::of(ui).pane).inner_margin(if bare { 0.0 } else { gap::M }).show(ui, |ui| {
                     ui.set_min_size(ui.available_size());
+                    let ground = finishing::ground(ui);
                     fit::hints(&ui.ctx().clone(), || window.parts.show(ui, surface.id, registry, &cx));
+                    finishing::beside(ui.ctx(), ground);
                 });
                 apart::keep(ui, &mut window.clips);
                 apart::note_field(ui, &mut window.fields);

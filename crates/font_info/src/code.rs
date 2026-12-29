@@ -250,7 +250,7 @@ impl Code {
         } else if focused && !shown.automatic {
             self.editing_keys(ui, &out.response, &text);
         }
-        self.follow(ui, &out.response, &text, shown);
+        self.follow(ui, &out.response, &text);
         if let Some(at) = ui.input(|input| input.pointer.interact_pos().filter(|_| input.modifiers.alt && input.pointer.primary_clicked()))
             && ui.clip_rect().intersect(out.response.rect).contains(at)
             && fresh(ui)
@@ -311,7 +311,7 @@ impl Code {
     }
 
     /// Keeps the cursor in view, and goes to a place that was asked for.
-    fn follow(&mut self, ui: &mut Ui, field: &Response, text: &str, shown: &Shown<'_>) {
+    fn follow(&mut self, ui: &mut Ui, field: &Response, text: &str) {
         let Some((pos, galley)) = field_layout(ui, field) else {
             if self.go.is_some() {
                 ui.ctx().request_repaint();

@@ -3,7 +3,7 @@
 //! them drawn, and only then does what was asked.
 
 use craft::ui::runtime::focus;
-use egui::{Context, ViewportId};
+use egui::{Context, Key, Response, Sense, Ui, ViewportId};
 
 use crate::app::App;
 use crate::closing::Then;
@@ -38,6 +38,33 @@ pub(crate) fn note(ctx: &Context, typing: &mut Vec<ViewportId>) {
 /// Lets the field of this window of the system go, before its content is drawn.
 pub(crate) fn let_go(ctx: &Context, waits: bool) {
     if waits {
+        focus::release_keyboard(ctx);
+    }
+}
+
+/// The highest field Return leaves: a higher one holds lines.
+const ONE_LINE: f32 = 44.0;
+
+/// The ground of a window and whether Return leaves its field, read before the content is drawn. Give it to [`beside`]
+/// after it.
+pub(crate) struct Ground {
+    ground: Response,
+    returns: bool,
+}
+
+pub(crate) fn ground(ui: &Ui) -> Ground {
+    let ctx = ui.ctx();
+    let entered = ui.input(|input| input.key_pressed(Key::Enter) && input.modifiers.is_none());
+    let one_line = || ctx.memory(|memory| memory.focused()).and_then(|at| ctx.read_response(at)).is_some_and(|at| at.rect.height() <= ONE_LINE);
+    let returns = entered && (ctx.text_edit_focused() || crate::apart::text_field(ctx)) && one_line();
+    // Under all the content, so that a click on any control is that control's.
+    Ground { ground: ui.interact(ui.max_rect(), ui.id().with("ground"), Sense::click()), returns }
+}
+
+/// A click beside the fields and Return finish the one that has the keys.
+pub(crate) fn beside(ctx: &Context, Ground { ground, returns }: Ground) {
+    let keeps = glyphcraft_kit::controls::take_keeps_return(ctx);
+    if ground.clicked() || (returns && !keeps) {
         focus::release_keyboard(ctx);
     }
 }
