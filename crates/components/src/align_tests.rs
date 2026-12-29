@@ -136,6 +136,16 @@ fn a_vertically_flipped_mark_attaches_through_its_swapped_anchor() {
     }
 }
 
+#[test]
+fn a_flipped_mark_hangs_at_the_plain_anchor_where_no_base_has_its_longer_name() {
+    let acute = drawn("acutecomb.case", 0.0, (-30.0, 720.0, 30.0, 900.0), &[("_UCtop", 0.0, 700.0)]);
+    let base = drawn("A", 600.0, (0.0, 0.0, 600.0, 700.0), &[("UCtop", 300.0, 700.0), ("bottom", 320.0, 0.0)]);
+    let f = font(vec![base, acute, composite("Abelow", vec![part("A"), scaled("acutecomb.case", 0.0, 0.0, 1.0, -1.0)])]);
+    assert_eq!(pos(&aligned(&f, "Abelow"), 1), (320.0, 700.0), "flipped `_UCtop` (0, -700) meets bottom (320, 0)");
+    let l = f.glyph("Abelow").unwrap().layers[0].clone();
+    assert_eq!(crate::describe::anchor_choices(&f, None, &l, 1), ["bottom"]);
+}
+
 /// The anchor menu names anchors as the flips leave them: the flipped comma offers the places
 /// above the letter, which alignment then takes.
 #[test]
