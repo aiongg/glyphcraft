@@ -77,6 +77,8 @@ pub struct Window {
     pub list_has_keys: bool,
     /// The windows of the system in which a field has the keys that isn't craft's ([`crate::apart::plain_field`]).
     pub fields: Vec<egui::ViewportId>,
+    /// The windows of the system in which something is typed, in any field (`finishing`).
+    pub typing: Vec<egui::ViewportId>,
     /// The window of the system each panel was last drawn in: one that was pulled out has its own.
     pub places: Vec<(PanelId, egui::ViewportId)>,
     pub tools: tools::Tools,
@@ -208,6 +210,7 @@ impl Window {
             at_work: None,
             list_has_keys: false,
             fields: Vec::new(),
+            typing: Vec::new(),
             places: Vec::new(),
             tools: tools::Tools::new(),
             tabs: Tabs::default(),
@@ -332,6 +335,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
                 timed("windows and dialogs", || {
                     surfaces::show(ui, cx, app);
                     asking::show(ui, app);
+                    asking::show_notice(ui, app);
                     saving::show(ui, app);
                     closing::show(ui, app);
                     services::show(ui, app);

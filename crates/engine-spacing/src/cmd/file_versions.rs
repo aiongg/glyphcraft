@@ -31,7 +31,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Revert To Version",
             ["File"],
             None,
-            "{version: string} put the version file.listVersions named in place of the active document's font, as one undo step. The document then has unsaved changes; its file is not touched until it is saved. A version that cannot be read or fails the model's checks, or that has a locked glyph drawn otherwise, is refused and the document stays as it was → {version, glyphs, warnings}",
+            "{version: string} put the version file.listVersions named in place of the active document's font, as one undo step. The document then has unsaved changes; its file is not touched until it is saved. A version that cannot be read or fails the model's checks, or that has a locked glyph drawn otherwise, is refused and the document stays as it was → {version, glyphs, warnings, changed: false when it is the same as now and nothing was done}",
             has_doc,
             revert_to
         ),
@@ -98,18 +98,30 @@ fn revert_to(s: &mut Session, v: &Value) -> Result<Value> {
     let (font, names) = glyphcraft_io_glyphs::names_in(&font, &before);
     let warnings: Vec<String> = warnings.into_iter().chain(names.into_iter().map(|line| line.text)).collect();
     let renamed = renames_to(s.doc()?, &font);
+    // A version is read back from a file, which notes some things otherwise than the open font has them: a glyph that
+    // is the same as now stays as it is, so it isn't marked as changed, and a version that is all the same changes nothing.
+    let data = s.glyph_data()?;
+    let read = |font: &Font| crate::stated_placement::comparable(font, &data).as_file().into_owned();
+    let (now, then) = (read(&before), read(&font.with_ids_of(&[&before])));
+    if now.as_file().same_as(&then) {
+        return Ok(json!({"version": id, "glyphs": glyphs, "warnings": warnings, "changed": false}));
+    }
+    let found = crate::glyph_changes::glyph_changes(&Arc::new(now), &Arc::new(then), &data);
+    let differ: std::collections::HashSet<String> = found.changed.into_iter().chain(found.following).collect();
     s.edit_told("Revert To Version", |f, told| {
         (told.renames, told.stands, told.lock) = (renamed, true, Lock::MayOpen);
         // The document keeps the format its file has.
         let format = f.source.clone();
         *f = font.with_ids_of(&[f]).into_owned();
         f.source = format;
+        let stays = |glyph: &Arc<Glyph>| before.glyph(&glyph.name).filter(|_| !differ.contains(&glyph.name)).unwrap_or(glyph).clone();
+        f.glyphs = glyphcraft_model::GlyphTable::from_glyphs(f.glyphs.as_arcs().iter().map(stays).collect());
         Ok(())
     })?;
     s.replaced_the_font(&before);
     let (doc, after) = (s.doc()?.id, Arc::clone(&s.doc()?.font));
     s.note_file(doc, before, after);
-    Ok(json!({"version": id, "glyphs": glyphs, "warnings": warnings}))
+    Ok(json!({"version": id, "glyphs": glyphs, "warnings": warnings, "changed": true}))
 }
 
 /// The browser has no versions folder, so every document there has none.

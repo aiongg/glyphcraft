@@ -49,6 +49,8 @@ pub use cmd::{command_specs, find_command};
 /// The session inside [`Session`]: what [`Session::one_step`] and its like hand to their closures. A function that takes
 /// `&mut BaseSession` can be called with either.
 pub use glyphcraft_engine_base::Session as BaseSession;
+/// The font files the last export of the session wrote.
+pub use glyphcraft_engine_base::cmd::text_preview_fonts::LastExport;
 pub use glyphcraft_engine_base::*;
 pub use session::Session;
 

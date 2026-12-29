@@ -9,13 +9,13 @@ use glyphcraft_kit::menu::{menu_button, menu_check};
 use glyphcraft_kit::{Look, gap, icons, size};
 use glyphcraft_widgets::blocks::groups_toggle;
 
-use super::data::{ANCHORS, From, GLYPHS, GROUPS, GlyphRow, KERNING, KINDS, Made, Row, most, number, shown};
-use super::draw::{self, ARROW};
+use super::data::{ANCHORS, From, GLYPHS, GROUPS, GlyphRow, KERNING, KINDS, Made, Row, SIDES, WIDTH, bearings, most, number, shown};
+use super::draw::{self, ARROW, BLUE, ORANGE};
 use super::head::{SIDE, label_width, ring};
 use super::{Chosen, Compare, Deed};
 
 const TOOLS: f32 = 36.0;
-const TILE: [f32; 2] = [112.0, 142.0];
+const TILE: [f32; 2] = [112.0, 170.0];
 const GAP: f32 = 9.0;
 /// The heights of a row of a value, of a kerning pair and of a glyph of a family.
 const VALUE: f32 = 32.0;
@@ -155,8 +155,19 @@ fn tile(ui: &mut Ui, rect: Rect, compare: &mut Compare, made: &Made, glyph: &Gly
     ui.painter().rect_filled(rect, 7.0, ground);
     let anchors = compare.on.get(ANCHORS) == Some(&true);
     draw::overlay(ui.painter(), &look, made, glyph, rect, anchors);
-    let words = Rect::from_min_max(pos2(rect.left() + 4.0, rect.bottom() - 22.0), pos2(rect.right() - 4.0, rect.bottom() - 4.0));
-    words_in(ui, words, name, FontId::proportional(size::SMALL), look.text, Align2::CENTER_CENTER);
+    let line = |from_bottom: f32| {
+        Rect::from_min_max(pos2(rect.left() + 4.0, rect.bottom() - from_bottom - 15.0), pos2(rect.right() - 4.0, rect.bottom() - from_bottom))
+    };
+    words_in(ui, line(33.0), name, FontId::proportional(size::SMALL), look.text, Align2::CENTER_CENTER);
+    // Where the widths or sides differ: left side, width and right side of each font, in its colour.
+    if glyph.differs(WIDTH) || glyph.differs(SIDES) {
+        for (at, (color, from_bottom)) in [(BLUE, 18.0), (ORANGE, 3.0)].into_iter().enumerate() {
+            let Some((of, (found, layer))) = made.columns.get(at).and_then(|of| Some((of, of.layer(name)?))) else { continue };
+            let width = number(layer.width);
+            let said = bearings(of, found, layer).map_or_else(|| width.clone(), |(l, r)| format!("{} · {width} · {}", number(l), number(r)));
+            words_in(ui, line(from_bottom), &said, FontId::proportional(size::SMALL), color, Align2::CENTER_CENTER);
+        }
+    }
     let in_hand = in_hand(ui, rect, &response, name);
     if in_hand {
         ui.painter().rect_stroke(rect, 7.0, egui::Stroke::new(2.0, look.edge), egui::StrokeKind::Inside);

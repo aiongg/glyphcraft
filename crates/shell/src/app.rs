@@ -133,6 +133,11 @@ pub struct App {
     pub(crate) saves: crate::saving::Saves,
     /// Every question is answered: the app may end.
     pub(crate) gone: bool,
+    /// What waits until the typed fields have given their text (`finishing`), and whether it is being done.
+    pub(crate) finishing: Option<crate::finishing::Finishing>,
+    pub(crate) finished: bool,
+    /// What failed and stays on the screen until it is closed, and the window it was in.
+    pub(crate) notices: Vec<(u64, String)>,
     /// The app was started with a control channel.
     pub(crate) tried: bool,
     /// The fonts opened last.
@@ -198,6 +203,9 @@ impl App {
             closing: None,
             saves: crate::saving::Saves::default(),
             gone: false,
+            finishing: None,
+            finished: false,
+            notices: Vec::new(),
             recent: Recent::new(folder.as_deref(), view),
             services,
             workspaces,
@@ -451,7 +459,13 @@ impl App {
             Ask::Pick(pick, then) => self.pick_for_part(pick, then),
             Ask::PickFiles(pick, then) => self.pick_files_for_part(pick, then),
             Ask::PickFolder(title, then) => self.pick_folder_for_part(title, then),
-            Ask::Open(id) => self.window.open(id),
+            Ask::Open(id) => {
+                // A window that is open already comes forward.
+                if let Some(at) = self.window.viewports.get(id).filter(|_| self.window.open.contains(&id)) {
+                    self.ctx.send_viewport_cmd_to(*at, egui::ViewportCommand::Focus);
+                }
+                self.window.open(id);
+            }
             Ask::Close(id) => self.close_part(id),
             Ask::Say(words) => self.window.say = words,
             Ask::SayWith(words, label, then) => {
@@ -508,6 +522,11 @@ impl App {
         } else if let Some(at) = id.strip_prefix(rows::OPEN_RECENT).and_then(|at| at.parse::<usize>().ok()) {
             if let Some(path) = self.recent.files.get(at).map(|file| file.path.clone()) {
                 self.open_recent(&path);
+            }
+        } else if let Some(at) = id.strip_prefix(rows::OPEN_FONT).and_then(|at| at.parse::<usize>().ok()) {
+            let font = self.session.documents().get(at).map(|doc| doc.id);
+            if let Some(window) = font.and_then(|font| self.window_of(font)) {
+                self.bring(window);
             }
         } else if let Some(at) = id.strip_prefix(rows::OWN_WORKSPACE).and_then(|at| at.parse().ok()) {
             self.choose_own_workspace(at);
@@ -618,6 +637,7 @@ impl ShellApp for App {
         self.whole("drawing the window", |app| {
             app.fail_whole();
             timed("frame", || app.show_windows(ui));
+            app.finish_fields();
         });
         self.log_times(&ctx);
         if let Some(control) = &mut self.control {

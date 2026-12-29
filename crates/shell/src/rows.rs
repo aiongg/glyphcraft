@@ -36,6 +36,9 @@ pub const CLIP: [&str; 3] = [CUT, COPY, PASTE];
 pub const OPEN_PART: &str = "parts.";
 /// The masters ⌘1 to ⌘9 show, each with its number after it.
 pub const MASTER: &str = "view.master-";
+/// The rows of the open fonts in the Window menu, each with its place after it, and how many get one.
+pub const OPEN_FONT: &str = "window.font-";
+pub const MOST_FONTS: usize = 64;
 /// The rows of the fonts opened last, each with its place after it.
 pub const OPEN_RECENT: &str = "file.open-recent.at-";
 /// The row of the list that stands for them, and the one that empties the list.
@@ -120,7 +123,7 @@ fn bar(app: &mut App, below: bool) {
 /// Whether a row can be used on the start screen.
 pub fn without_font(id: &str) -> bool {
     const FILE: &[&str] = &["file.new", "file.new-from-languages", "file.new-icon-set", "file.open", "file.close-window", "file.close-tab"];
-    FILE.contains(&id) || ["file.open-recent", "glyphcraft.", "help.", OPEN_PART].iter().any(|start| id.starts_with(start))
+    FILE.contains(&id) || ["file.open-recent", "glyphcraft.", "help.", OPEN_PART, OPEN_FONT].iter().any(|start| id.starts_with(start))
 }
 
 /// Whether the key of a row works while a window such as Font Info has the keys. Those that change the open letter don't.
@@ -141,7 +144,7 @@ static ROWS: &[ShellRow] = &[
     ShellRow { row: CLEAR_RECENT, state: |app| when(!app.recent.files.is_empty()), run: App::clear_recent },
     ShellRow { row: "file.save", state: |app| when(app.doc().is_some()), run: |app| app.save(app.whose()) },
     ShellRow { row: "file.save-as", state: |app| when(app.doc().is_some()), run: |app| app.ask_save(app.whose(), None) },
-    ShellRow { row: "file.close-tab", state: on, run: close_tab },
+    ShellRow { row: "file.close-tab", state: on, run: close_front },
     ShellRow { row: "file.close-window", state: on, run: |app| app.leave(Then::Close(app.window.id)) },
     ShellRow { row: QUIT, state: on, run: |app| app.leave(Then::Quit) },
     ShellRow {
@@ -276,7 +279,10 @@ fn step_master(app: &mut App, on: bool) {
 }
 
 /// Closes the window such as Font Info or a pulled-out panel that is in front, else the tab, or with the tab Glyphs in front the window.
-fn close_tab(app: &mut App) {
+pub(crate) fn close_front(app: &mut App) {
+    if app.finish_first(crate::finishing::After::CloseFront) {
+        return;
+    }
     if let Some(part) = app.window.part_in_front.take() {
         return app.close_part(part);
     }

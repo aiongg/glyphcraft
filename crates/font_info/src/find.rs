@@ -87,6 +87,7 @@ impl Find {
         let look = Look::of(ui);
         ui.horizontal(|ui| {
             let (typed, submitted) = field(ui, "Find", &mut self.query, std::mem::take(&mut self.focus));
+            glyphcraft_kit::controls::keep_return(ui.ctx());
             if typed {
                 ui.ctx().request_repaint();
             }

@@ -58,11 +58,19 @@ pub struct Parameters {
     settings: Asked,
     described: Asked,
     find: FindHere,
+    /// The entry just added, and how many of its name there were: the list scrolls to it once it is there.
+    added: Option<(String, usize)>,
 }
 
 impl Parameters {
     pub fn new() -> Parameters {
-        Parameters { sheet: Sheet::new("font").without_focus(), settings: Asked::default(), described: Asked::default(), find: FindHere::default() }
+        Parameters {
+            sheet: Sheet::new("font").without_focus(),
+            settings: Asked::default(),
+            described: Asked::default(),
+            find: FindHere::default(),
+            added: None,
+        }
     }
 
     pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand) {
@@ -85,7 +93,10 @@ impl Parameters {
         // The default master is chosen on the page of a variable font, while the font has one.
         let varies = cx.font().is_some_and(|font| font.instances.iter().any(|one| !is_static(one)));
         let elsewhere = |entry: &Row<'_>| varies && entry.key() == axes::ORIGIN;
+        let wide = name_width(ui, entries.iter().copied().map(Row::label));
         for &entry in entries.iter().filter(|entry| !elsewhere(entry)) {
+            let added = self.added.as_ref().is_some_and(|(key, before)| entry.key() == key && entry.occurrence() == *before as u64);
+            let top = ui.cursor().top();
             match group_of(entry.key()).filter(|_| entry.occurrence() == 0) {
                 Some(&(name, members)) => {
                     if !drawn.contains(&name) {
@@ -93,7 +104,12 @@ impl Parameters {
                         self.group(ui, cx, hand, &answer, name, members, &entries);
                     }
                 }
-                None => entry_line(&mut self.sheet, ui, cx, hand, &answer, entry),
+                None => entry_line(&mut self.sheet, ui, cx, hand, &answer, entry, wide),
+            }
+            if added {
+                let rows = Rect::from_min_max(pos2(ui.min_rect().left(), top), pos2(ui.min_rect().right(), ui.cursor().top()));
+                ui.scroll_to_rect(rows, Some(egui::Align::Center));
+                self.added = None;
             }
         }
         for &(key, name, what) in SWITCHES.iter().filter(|(key, ..)| on(key)) {
@@ -211,12 +227,14 @@ impl Parameters {
                         ("font.customParameters.add", with(&answer.asked, &[("name", json!(key)), ("value", json!((part * upm).round() as i64))]))
                     })
                     .collect();
+                self.added = members.first().map(|(key, ..)| ((*key).to_owned(), 0));
                 let label = format!("Add {name}");
                 hand.work(cx, move |session| batch(session, &label, steps));
             }
             _ => {
                 let mut more = vec![("name", json!(key))];
                 more.extend(entries::first_value(key).map(|value| ("value", value)));
+                self.added = Some((key.to_owned(), entries.iter().filter(|row| row.key() == key).count()));
                 self.sheet.focus(key);
                 hand.run(cx, "font.customParameters.add", with(&answer.asked, &more));
             }
@@ -300,8 +318,16 @@ fn picture(ui: &Ui, cx: &Cx<'_>, group: &str, number: &dyn Fn(&str) -> Option<f6
     }
 }
 
+/// The column of the names: as wide as the longest of them, while more than half stays for the values.
+pub fn name_width<'a>(ui: &Ui, names: impl Iterator<Item = &'a str>) -> f32 {
+    let font = egui::FontId::proportional(size::WORDS);
+    let wide = names.map(|name| ui.painter().layout_no_wrap(name.to_owned(), font.clone(), Look::of(ui).text).size().x.ceil());
+    let longest = wide.fold(0.0_f32, f32::max) + size::CONTROL;
+    longest.clamp(NAME, (ui.available_width() * 0.48).max(NAME))
+}
+
 /// An entry in a row of its own: a box, its name, its value and −. The page Masters shows the entries of a master so.
-pub fn entry_line(sheet: &mut Sheet, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, entry: Row<'_>) {
+pub fn entry_line(sheet: &mut Sheet, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, entry: Row<'_>, name: f32) {
     let on = entry.is("enabled");
     let mut edits: Vec<Value> = Vec::new();
     ui.push_id((entry.key(), entry.occurrence()), |ui| {
@@ -309,7 +335,7 @@ pub fn entry_line(sheet: &mut Sheet, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answ
             if let Some(now) = check_box(ui, &format!("Use {}", entry.label()), on) {
                 edits.push(json!({"kind": "enabled", "value": now}));
             }
-            let (place, response) = ui.allocate_exact_size(vec2(NAME, size::CONTROL), Sense::hover());
+            let (place, response) = ui.allocate_exact_size(vec2(name, size::CONTROL), Sense::hover());
             let known = !entry.is("unknown");
             let mut named = place;
             if !known {

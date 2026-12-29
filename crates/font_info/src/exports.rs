@@ -1,6 +1,7 @@
 //! 22.1.3 Exports: the styles and variable fonts in a list at the left; at the right the page of the chosen ones. The
 //! page of a style is in `style_page.rs`, that of a variable font in `variable_page.rs`.
 
+use std::cell::Cell;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -82,9 +83,31 @@ pub struct Exports {
     pub letters: StyleLetters,
     /// The name that is typed in the large box, while it is.
     pub typed: Option<(String, String)>,
+    /// **Rename** was picked: the large box opens for typing.
+    renaming: bool,
     narrow: Narrow,
     colors: Colors,
     regional: Regional,
+}
+
+/// A row of the menu of a style.
+#[derive(Clone, Copy)]
+enum Want {
+    Duplicate,
+    Rename,
+    Delete,
+}
+
+/// What **New Style** does: a copy of the chosen style, which gets a free name, else a plain style with a free one.
+fn new_style(font: &Font, chosen: &[usize]) -> (&'static str, Value) {
+    let style = chosen.iter().find(|at| font.instances.get(**at).is_some_and(is_static));
+    if let Some(at) = style {
+        return ("font.instance.duplicate", json!({"instances": [at]}));
+    }
+    let taken = |name: &str| font.instances.iter().any(|instance| instance.name == name);
+    let numbered = (2..=font.instances.len().saturating_add(2)).map(|n| format!("Regular {n}"));
+    let name = std::iter::once("Regular".to_owned()).chain(numbered).find(|name| !taken(name));
+    ("font.instance.add", json!({"styleName": name.unwrap_or_default()}))
 }
 
 /// The name of a chosen export that another one of the same family has.
@@ -116,6 +139,7 @@ impl Exports {
             settings: Asked::default(),
             letters: StyleLetters::default(),
             typed: None,
+            renaming: false,
             narrow: Narrow::default(),
             colors: Colors::default(),
             regional: Regional::default(),
@@ -228,13 +252,36 @@ impl Exports {
             }
         };
         let height = (ui.available_height() - size::CONTROL - gap::S).max(size::CONTROL);
-        let did = HeadedList { groups: &groups, chosen: &picked, picture: &picture }.show(ui, height);
+        let wanted = Cell::new(None);
+        let menu = |ui: &mut Ui, row: usize| {
+            for (label, want) in [("Duplicate", Want::Duplicate), ("Rename", Want::Rename), ("Delete", Want::Delete)] {
+                // A variable font made by the export itself is no entry.
+                if menu_row(ui, label, row < order.len()) {
+                    wanted.set(Some((row, want)));
+                }
+            }
+        };
+        let did = HeadedList { groups: &groups, chosen: &picked, picture: &picture, menu: &menu }.show(ui, height);
+        if let Some((row, want)) = wanted.get()
+            && let Some(at) = order.get(row).copied()
+        {
+            // All that is chosen, when the row is part of it.
+            let these = if chosen.contains(&at) { chosen.to_vec() } else { vec![at] };
+            match want {
+                Want::Duplicate => self.add(cx, hand, "font.instance.duplicate", json!({"instances": these})),
+                Want::Delete => hand.run(cx, "font.instance.remove", json!({"instances": these})),
+                Want::Rename => {
+                    self.renaming = true;
+                    return Some((vec![at], None));
+                }
+            }
+        }
         ui.add_space(gap::XS);
         let mut add: Option<(&'static str, Value)> = None;
         ui.horizontal(|ui| {
             menu_button(ui, "plus", "Add", true, |ui| {
                 if menu_row(ui, "New Style", true) {
-                    add = Some(("font.instance.add", json!({})));
+                    add = Some(new_style(font, &chosen));
                 }
                 let free = without_instance(font);
                 if menu_row(ui, "One for Each Master", !free.is_empty()) {
@@ -359,7 +406,7 @@ impl Exports {
         let of = of.to_string();
         let Some((_, mut typed)) = self.typed.take().filter(|(for_these, _)| *for_these == of) else {
             draw(ui, inside);
-            if response.clicked() {
+            if response.clicked() || std::mem::take(&mut self.renaming) {
                 self.typed = Some((of, text.to_owned()));
             }
             return None;
@@ -423,7 +470,11 @@ fn none(ui: &mut Ui, cx: &Cx<'_>, font: &Font) {
     let word = Word::set(font, &master.id, &font.family_name);
     let em = f32::from(font.units_per_em.max(1));
     let scale = (44.0 / em).min(place.width() / word.width.max(1.0) as f32);
-    word.paint(ui.painter(), cx, doc, &master.id, pos2(place.left(), place.top() + 46.0), scale, Look::of(ui).text);
+    if Word::complete(cx, doc, &master.id, &font.family_name) {
+        word.paint(ui.painter(), cx, doc, &master.id, pos2(place.left(), place.top() + 46.0), scale, Look::of(ui).text);
+    } else {
+        words_in(ui, place, &font.family_name, FontId::proportional(28.0), Look::of(ui).text, Align2::LEFT_CENTER);
+    }
     let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
     let words = format!("1 file from the master {}", font.master_name(master));
     words_in(ui, line, &words, FontId::proportional(size::WORDS), Look::of(ui).quiet, Align2::LEFT_CENTER);

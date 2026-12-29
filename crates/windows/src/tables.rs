@@ -9,6 +9,7 @@ use std::rc::Rc;
 
 use egui::{Align, Align2, FontId, Layout, Rect, RichText, ScrollArea, Ui, UiBuilder, pos2, vec2};
 use glyphcraft_kit::controls::{Face, button, icon_button, icon_toggle, list_row, search, words_as_in, words_in};
+use glyphcraft_kit::engine::LastExport;
 use glyphcraft_kit::menu::{menu_line, menu_row, menu_words};
 use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, Value, gap, json, size};
 
@@ -61,6 +62,8 @@ pub struct Tables {
     from: usize,
     view: Ask,
     tree: Ask,
+    /// The font file of the last export, asked for while no file is shown.
+    exported: Rc<RefCell<Option<PathBuf>>>,
 }
 
 impl Part for Tables {
@@ -77,10 +80,25 @@ impl Part for Tables {
             (files.first.clone(), files.second.clone())
         };
         let Some(first) = first else {
-            let middle = Rect::from_center_size(all.center(), vec2(160.0, size::CONTROL));
+            let exported = Rc::clone(&self.exported);
+            cx.work(move |session, _, _| {
+                let last = session.slot::<LastExport>().and_then(|last| last.files.first().cloned());
+                *exported.borrow_mut() = last;
+                None
+            });
+            let middle = Rect::from_center_size(all.center(), vec2(420.0_f32.min(all.width()), 90.0));
             ui.scope_builder(UiBuilder::new().max_rect(middle).layout(Layout::top_down(Align::Center)), |ui| {
+                ui.label(RichText::new("Choose a font file (.ttf, .otf, .woff2)").size(size::WORDS).color(look.quiet));
                 if button(ui, "Choose File…") {
                     choose(cx, Rc::clone(&self.files), false);
+                }
+                let last = self.exported.borrow().clone();
+                if let Some(last) = last {
+                    let name = last.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+                    if button(ui, &format!("Show {name}, Exported Last")) {
+                        set(&self.files, false, &last);
+                        ui.ctx().request_repaint();
+                    }
                 }
             });
             return;

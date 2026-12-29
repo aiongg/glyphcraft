@@ -33,6 +33,13 @@ impl Notes {
         self.typed.is_some()
     }
 
+    /// Gives the font what was typed, before the page or the window goes.
+    pub fn save(&mut self, cx: &Cx<'_>, hand: &Hand) {
+        if let Some((text, _)) = self.typed.take().filter(|(text, _)| cx.font().is_some_and(|font| *text != font.note)) {
+            hand.run(cx, "font.note.set", json!({"text": text}));
+        }
+    }
+
     pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand) {
         let Some(font) = cx.font() else { return };
         // The field alone, with the room of a page around it.

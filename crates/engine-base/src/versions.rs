@@ -20,7 +20,7 @@ const MAX_ENTRIES: usize = 10_000;
 pub struct Version {
     /// Names the version to `file.revertTo`.
     pub id: String,
-    /// When it was kept, in seconds since 1970.
+    /// When its content was saved, in seconds since 1970.
     pub saved: u64,
     pub bytes: u64,
 }
@@ -56,7 +56,9 @@ pub fn list_key(folder: &Path, key: &str) -> Vec<Version> {
         let Some(ms) = stem_millis(stem) else { continue };
         let Ok(meta) = std::fs::symlink_metadata(e.path()) else { continue };
         if meta.is_file() {
-            out.push((stem.to_owned(), Version { id: format!("{key}/{stem}"), saved: ms / 1000, bytes: meta.len() }));
+            let written = meta.modified().ok().and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok());
+            let saved = written.map_or(ms / 1000, |since| since.as_secs().min(ms / 1000));
+            out.push((stem.to_owned(), Version { id: format!("{key}/{stem}"), saved, bytes: meta.len() }));
         }
     }
     out.sort_by(|a, b| b.0.cmp(&a.0));
