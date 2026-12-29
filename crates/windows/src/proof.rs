@@ -598,7 +598,7 @@ fn set_line(session: &mut Session, set: &Set, one_sheet: bool) -> Result<Value, 
     let first = MARGIN + laid.ascender * scale;
     // At least one line on a sheet, however large it is.
     let room = ((height - MARGIN - FOOT_ROOM - 0.3 * set.size - first) / step).max(0.0) as usize + 1;
-    let room = if one_sheet { lines.len().max(1) } else { room };
+    let room = if one_sheet { laid.lines.len().max(1) } else { room };
     let mut lines: Vec<Vec<(&str, f64, f64, usize)>> = vec![Vec::new(); laid.lines.len()];
     // The masters in use; the line's own is the first.
     let mut styles: Vec<&str> = vec![&set.master];
