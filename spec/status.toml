@@ -193,7 +193,7 @@
 "9.2.3" = { engine = "complete", window = "complete", old_window = "mostly" }
 "9.2.4" = { engine = "complete", window = "complete", old_window = "mostly" }
 "9.2.5" = { engine = "complete", window = "complete", old_window = "mostly" }
-"9.2.6" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "A long name of a shape is cut off beside its range in the bar over the canvas" }
+"9.2.6" = { engine = "complete", window = "complete", old_window = "mostly" }
 "9.2.7" = { engine = "complete", window = "complete", old_window = "mostly" }
 "9.2.8" = { engine = "complete", window = "complete", old_window = "partial" }
 "9.2.9" = { engine = "complete", window = "none", old_window = "none" }
