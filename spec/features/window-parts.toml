@@ -210,7 +210,7 @@ serves = ["6.1.1", "9.2.1", "12.1.2"]
 rows = [
   { label = "Name", serves = ["10.1.6"], note = "upper row; click to rename" },
   { label = "Master", key = "⌘1 to ⌘9", serves = ["9.2.1"], note = "below the name; a menu, each master with its small n" },
-  { label = "Left", serves = ["6.1.1", "6.1.2"], note = "number or link, shown as `=n (80)`; *auto* in an accented letter" },
+  { label = "Left", serves = ["6.1.1", "6.1.2"], note = "number or link, shown as `=n (80)`; in the warning color while it waits for *Update Metrics*; *auto* in an accented letter" },
   { label = "Width", serves = ["6.1.1", "6.1.2", "6.1.5"] },
   { label = "Right", serves = ["6.1.1", "6.1.2"] },
   { label = "Left group", serves = ["6.2.2"], note = "below the left side; `@o` in blue, empty: *Group* in gray; no icon" },

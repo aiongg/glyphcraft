@@ -61,7 +61,6 @@ pub mod interp_cache;
 pub mod io;
 pub mod joined_letters;
 pub mod kept_files;
-mod link_follow;
 pub mod linked;
 pub mod locks;
 pub mod log;
@@ -154,9 +153,9 @@ type PutBack = std::collections::HashSet<(u64, String)>;
 
 /// `new` with the automatic layers, anchor expressions and composites that follow its changes
 /// since `old` brought up to date (`glyphcraft_components::expressions::follow_changes`, which
-/// ends in `glyphcraft_components::metrics::realign`), then the linked metrics that follow ([`link_follow`], with `links` the
-/// document's cache of them and `stated` its number and the layers that keep their metrics) and the marks of letters that were spaced ([`spaced`]), checked as every edit is; `None` when
-/// nothing changes. `what` names the command or interaction in the error; `data` is the document's glyph data. The glyphs
+/// ends in `glyphcraft_components::metrics::realign`), then the marks of letters that were spaced ([`spaced`]), checked as every
+/// edit is; `None` when nothing changes. `what` names the command or interaction in the error; `doc` is the document's number and
+/// `data` its glyph data. Linked metrics wait for Update Metrics, whatever happens to what they are linked to. The glyphs
 /// that follow get `stamp` as their last change, as edited glyphs do, and what is made anew in them its numbers from `ids`.
 /// What names nodes follows them ([`follow_nodes`]). `put_back` is the glyphs the command put back as they were saved, whose
 /// marks are the saved ones; `None` when all of `new` is an earlier state.
@@ -165,7 +164,7 @@ fn realigned(
     old: &Arc<Font>,
     new: &Arc<Font>,
     data: &GlyphData,
-    (links, stated): (&mut glyphcraft_spacing::SyncCache, (u64, &link_follow::Stated)),
+    doc: u64,
     ids: &mut glyphcraft_model::Ids,
     stamp: Option<&str>,
     upkeep: &mut Upkeep,
@@ -175,11 +174,10 @@ fn realigned(
         return Ok(None);
     }
     let mut next = glyphcraft_components::expressions::follow_changes(old, Font::clone(new), data)
-        .and_then(|next| link_follow::followed(links, old, next, data, stated))
         .map_err(|e| EngineError::Disabled(what.to_string(), format!("the composites that follow this change cannot be aligned: {e}")))?;
     // Taking a step back sets no sides: which letters were spaced is what the history holds.
     if let Some(put_back) = put_back {
-        spaced::mark(old, &mut next, data, &|glyph| put_back.contains(&(stated.0, glyph.to_string())));
+        spaced::mark(old, &mut next, data, &|glyph| put_back.contains(&(doc, glyph.to_string())));
     }
     if next.same_as(new) {
         return Ok(None);
@@ -207,8 +205,7 @@ fn with_first_anchors(old: &Font, new: &Font, data: &GlyphData) -> Option<Font> 
 }
 
 /// What the session makes of `new`, the font a command leaves of `old`: for commands that decide by what follows from their
-/// change ([`Session::realign_after`] does the same). [`Session::edit`] also has color layers follow their master layer, and
-/// the session has linked metrics follow what they are linked to ([`link_follow`]).
+/// change ([`Session::realign_after`] does the same). [`Session::edit`] also has color layers follow their master layer.
 pub fn followed(old: &Font, new: &Font, data: &GlyphData) -> std::result::Result<Font, glyphcraft_components::ComponentsError> {
     let new = with_first_anchors(old, new, data).unwrap_or_else(|| new.clone());
     glyphcraft_components::expressions::follow_changes(old, new, data)
@@ -780,8 +777,6 @@ pub struct Session {
     saves: Vec<SavedFont>,
     /// The glyph the person works in ([`Session::work_in`]).
     working: Option<String>,
-    /// The layers whose metrics the running command, or the last preview, read from a file ([`Session::note_metrics`]).
-    stated: link_follow::Stated,
     /// The glyphs the running command, or the last preview, put back as they were saved ([`Session::note_put_back`]).
     put_back: PutBack,
     untitled: u32,
@@ -1936,7 +1931,6 @@ impl Session {
         self.upkeep = Upkeep::default();
         self.hold = None;
         self.saves.clear();
-        self.stated.clear();
         self.put_back.clear();
         self.dropped_steps.clear();
         self.elsewhere = false;
@@ -2051,7 +2045,7 @@ impl Session {
         }
     }
 
-    /// Re-aligns the composites and sets the linked metrics that follow what command `id` changed in each open document,
+    /// Re-aligns the composites that follow what command `id` changed in each open document,
     /// in place, as part of the command's own undo step. `before` is the documents as they were
     /// (`None` for a query). Undo and redo put back fonts as they were and are left alone; a
     /// document the command opened has no `before` and is not aligned. Previews run through
@@ -2069,24 +2063,11 @@ impl Session {
         self.follow_first_drawings(before);
         let stamp = self.stamp();
         let data = self.docs.iter().map(|doc| self.glyph_data_of(doc)).collect::<Result<Vec<_>>>()?;
-        let ids: Vec<u64> = self.docs.iter().map(|doc| doc.id).collect();
-        let kept = self.slot_mut::<spacing_state::SpacingState>();
-        let mut links: Vec<_> = ids.iter().map(|id| kept.take_links(*id)).collect();
         let mut outcome = Ok(());
-        for ((doc, data), links) in self.docs.iter_mut().zip(&data).zip(&mut links) {
+        for (doc, data) in self.docs.iter_mut().zip(&data) {
             let Some(old) = before.iter().find(|d| d.id == doc.id) else { continue };
             let from = since_saves(&old.font, doc.id, &saves);
-            match realigned(
-                id,
-                &from,
-                &doc.font,
-                data,
-                (links, (doc.id, &self.stated)),
-                &mut doc.ids,
-                stamp.as_deref(),
-                &mut upkeep,
-                Some(&self.put_back),
-            ) {
+            match realigned(id, &from, &doc.font, data, doc.id, &mut doc.ids, stamp.as_deref(), &mut upkeep, Some(&self.put_back)) {
                 Ok(Some(font)) => doc.font = font,
                 Ok(None) => {}
                 Err(e) => {
@@ -2094,10 +2075,6 @@ impl Session {
                     break;
                 }
             }
-        }
-        let kept = self.slot_mut::<spacing_state::SpacingState>();
-        for (id, links) in ids.into_iter().zip(links) {
-            kept.keep_links(id, links);
         }
         outcome.map(|()| upkeep.total())
     }
@@ -2126,14 +2103,6 @@ impl Session {
     /// was `before` until then and is `after` as that file reads.
     pub fn note_file(&mut self, doc: u64, before: Arc<Font>, after: Arc<Font>) {
         self.saves.push(SavedFont { doc, before, after });
-    }
-
-    /// Tells the session that the running command read the metrics of `glyphs` on `layer` of the active document from a file:
-    /// they stay as the file states them, also where a metrics key says otherwise.
-    pub fn note_metrics(&mut self, layer: &str, glyphs: impl IntoIterator<Item = String>) -> Result<()> {
-        let doc = self.doc()?.id;
-        self.stated.extend(glyphs.into_iter().map(|glyph| (doc, glyph, layer.to_string())));
-        Ok(())
     }
 
     /// Tells the session that the running command put `glyphs` of the active document back as they were saved: that sets no
@@ -2406,20 +2375,8 @@ impl Session {
         // other means meanwhile. A failure ends the interaction as a cancel would.
         // What it would unlink has nobody to be told to: the reply of the preview is out.
         let mut upkeep = Upkeep::default();
-        let mut links = self.slot_mut::<spacing_state::SpacingState>().take_links(it.doc);
         let doc = self.docs.get_mut(i).ok_or(EngineError::NoDocument)?;
-        let aligned = realigned(
-            &it.label,
-            &it.before,
-            &doc.font,
-            &data,
-            (&mut links, (it.doc, &self.stated)),
-            &mut doc.ids,
-            stamp.as_deref(),
-            &mut upkeep,
-            Some(&self.put_back),
-        );
-        self.slot_mut::<spacing_state::SpacingState>().keep_links(it.doc, links);
+        let aligned = realigned(&it.label, &it.before, &doc.font, &data, it.doc, &mut doc.ids, stamp.as_deref(), &mut upkeep, Some(&self.put_back));
         let doc = self.docs.get_mut(i).ok_or(EngineError::NoDocument)?;
         match aligned {
             Ok(Some(font)) => {

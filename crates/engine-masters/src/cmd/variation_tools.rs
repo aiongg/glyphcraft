@@ -806,7 +806,7 @@ fn add_variation(s: &mut Session, v: &Value) -> Result<Value> {
             results.push(value);
         }
         let mut warnings: Vec<Value> = copy.get("warnings").and_then(Value::as_array).cloned().unwrap_or_default();
-        // The commands may have moved a side without those that follow it.
+        // The commands may have moved a side without those linked to it.
         warnings.extend(super::metrics_keys::settle_new(s, &id)?.into_iter().map(Value::from));
         if keep_widths {
             keep_advance_widths(s, &id, &from_id)?;

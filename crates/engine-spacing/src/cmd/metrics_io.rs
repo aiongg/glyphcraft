@@ -519,14 +519,6 @@ fn import_metrics(s: &mut Session, v: &Value) -> Result<Value> {
         }
         Ok(out)
     })?;
-    if mode.is_some() {
-        let stated: Vec<String> = match &source {
-            Source::Text(doc) => doc.metrics.iter().map(|m| m.glyph.clone()).chain(doc.vertical_metrics.iter().map(|m| m.glyph.clone())).collect(),
-            Source::Afm(doc) => doc.chars.iter().map(|c| c.name.clone()).collect(),
-            Source::Font { .. } => Vec::new(),
-        };
-        s.note_metrics(&master, stated.into_iter().filter(|name| in_scope(scope.as_ref(), name)))?;
-    }
     Ok(Value::Object(out))
 }
 

@@ -1,6 +1,6 @@
 //! What an undo step changed itself, and the steps that take another one back, for Undo per glyph.
 //!
-//! An edit is noted before the composites, linked metrics and spaced marks follow it, so a glyph that only followed
+//! An edit is noted before the composites and spaced marks follow it, so a glyph that only followed
 //! is not among a step's own.
 
 use std::collections::BTreeSet;
@@ -11,7 +11,6 @@ use glyphcraft_model::{Font, Glyph, GlyphTable, Renamed};
 use crate::clock::same_but_last_change;
 use crate::filter_steps::FilterChange;
 use crate::include_files::IncludeTexts;
-use crate::spacing_state::SpacingState;
 use crate::{DocState, EngineError, Result, Session};
 
 /// An entry of the undo list that takes an older step back for one glyph or as a whole, or does that again.
@@ -148,26 +147,14 @@ impl Session {
     pub fn push_take_back(&mut self, at: usize, step: TakeBackStep, restored: Font, before_step: &Arc<Font>) -> Result<u64> {
         let data = self.glyph_data_of(self.documents().get(at).ok_or(EngineError::NoDocument)?)?;
         let (doc_id, current) = self.documents().get(at).map(|d| (d.id, Arc::clone(&d.font))).ok_or(EngineError::NoDocument)?;
-        let mut links = self.slot_mut::<SpacingState>().take_links(doc_id);
-        let restored = crate::link_follow::kept_in_line(&mut links, &current, before_step, restored, &data)
-            .map_err(|e| EngineError::Disabled("edit.undo".into(), format!("the metrics keys cannot be followed: {e}")));
-        let restored = restored.and_then(|font| Ok(font.check_changed(&current).map(|()| Arc::new(font))?));
-        let restored = match restored {
-            Ok(font) => font,
-            Err(e) => {
-                self.slot_mut::<SpacingState>().keep_links(doc_id, links);
-                return Err(e);
-            }
-        };
+        restored.check_changed(&current)?;
+        let restored = Arc::new(restored);
         let mut upkeep = std::mem::take(&mut self.upkeep);
         let followed = match self.docs.get_mut(at) {
-            Some(doc) => {
-                super::realigned(&step.label, &current, &restored, &data, (&mut links, (doc_id, &self.stated)), &mut doc.ids, None, &mut upkeep, None)
-            }
+            Some(doc) => super::realigned(&step.label, &current, &restored, &data, doc_id, &mut doc.ids, None, &mut upkeep, None),
             None => Err(EngineError::NoDocument),
         };
         self.upkeep = upkeep;
-        self.slot_mut::<SpacingState>().keep_links(doc_id, links);
         let next = with_dates_of(before_step, &current, followed?.unwrap_or(restored));
         self.record_take_back(at, step, next, before_step)
     }

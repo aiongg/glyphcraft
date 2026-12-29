@@ -472,7 +472,7 @@ details = [
   "Unlock in the same menu. Locks are saved in the file.",
 ]
 open = [
-  ["Does a locked letter still follow its components and linked sidebearings?", "Yes. A lock only stops your own changes to this letter."],
+  ["Does a locked letter still follow its components and links?", "Its components, yes. Update Metrics leaves it as it is and says so."],
 ]
 
 [[group.f]]

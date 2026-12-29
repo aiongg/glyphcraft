@@ -16,18 +16,6 @@ pub struct SpacingState {
     kern_index: HashMap<u64, Arc<KernIndex>>,
 }
 
-impl SpacingState {
-    /// The metrics keys of document `id`, taken out for an edit to follow ([`crate::link_follow`]); an empty cache when none
-    /// is kept. [`SpacingState::keep_links`] puts it back.
-    pub(crate) fn take_links(&mut self, id: u64) -> SyncCache {
-        self.metrics_sync.remove(&id).unwrap_or_default()
-    }
-
-    pub(crate) fn keep_links(&mut self, id: u64, links: SyncCache) {
-        self.metrics_sync.insert(id, links);
-    }
-}
-
 /// The spacing caches of the active document.
 pub trait SessionSpacingExt {
     /// The active document's metrics keys that are out of sync, unlinked or in error, up to

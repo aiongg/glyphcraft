@@ -34,6 +34,7 @@ const fn or(row: &'static str, command: &'static str, held: &'static str) -> Com
 static ROWS: &[Commanded] = &[
     on("glyph.revert-glyph", "file.revertGlyph"),
     or("glyph.create-composite", "glyph.createComposite", "glyph.createCompositeAllMasters"),
+    or("glyph.update-metrics", "glyph.updateMetrics", "glyph.updateMetricsForAllMasters"),
     or("path.correct-path-direction", "path.correctPathDirection", "path.correctPathDirectionForAllMasters"),
     or("path.reverse-contours", "path.reverseContours", "path.reverseContoursForAllMasters"),
     or("path.remove-overlap", "path.removeOverlap", "path.removeOverlapForAllMasters"),

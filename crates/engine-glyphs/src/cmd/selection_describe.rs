@@ -3,8 +3,11 @@
 //! automatic alignment derives, the shared values of several glyphs), the selection box and the paths' stroke values.
 //! Behaviour notes: `docs/spec/03b` "Info box".
 
+use std::collections::HashMap;
+
 use glyphcraft_geom::{Point, Rect};
 use glyphcraft_model::{Dimension, Path, Shape};
+use glyphcraft_spacing::Problem;
 use glyphcraft_tools::bbox::{BoxPoint, FixedPoint, shown_box};
 use glyphcraft_tools::{Scene, Selection};
 use serde_json::{Map, Value, json};
@@ -13,6 +16,7 @@ use super::stroke::stroke_style;
 use super::transform::{Origin, fixed_point, parse_origin};
 use super::*;
 use crate::params::{Params, Targets};
+use crate::spacing_state::SessionSpacingExt as _;
 
 /// The metric fields of a glyph box, in the order the box lists them.
 const FIELDS: [&str; 7] = ["left", "right", "width", "top", "bottom", "vertOrigin", "vertWidth"];
@@ -56,11 +60,7 @@ fn keyed(reply: &Value, field: &str) -> Value {
     let target = entry.get("value").and_then(Value::as_f64);
     let (state, message) = match (entry.get("inSync").and_then(Value::as_bool), entry.get("error").and_then(Value::as_str)) {
         (_, Some(e)) => ("error", Some(e.to_string())),
-        (Some(false), None) => {
-            let target = target.map_or_else(String::new, number_text);
-            let actual = value.map_or_else(String::new, number_text);
-            ("outOfSync", Some(format!("Out of sync: the key gives {target}, the metric is {actual}")))
-        }
+        (Some(false), None) => ("outOfSync", Some(format!("{} is {}", key.unwrap_or_default(), target.map_or_else(String::new, number_text)))),
         _ => ("inSync", target.map(|t| format!("= {}", number_text(t)))),
     };
     json!({"value": value, "key": key, "state": state, "message": message})
@@ -133,6 +133,18 @@ fn one_glyph_box(s: &mut Session, glyph: &str, layer: &str) -> Result<Option<Val
     })))
 }
 
+/// The values that the keys of `glyphs` in `master` give where the metric is another one, by field.
+fn waiting(s: &mut Session, master: &str, glyphs: &[&str]) -> Result<HashMap<&'static str, Vec<f64>>> {
+    let sync = s.metrics_sync()?;
+    let mut out: HashMap<&'static str, Vec<f64>> = HashMap::new();
+    for finding in glyphs.iter().flat_map(|name| sync.glyph(name)).filter(|finding| finding.layer == master) {
+        if let Problem::OutOfSync { value, .. } = finding.problem {
+            out.entry(finding.field.name()).or_default().push(value);
+        }
+    }
+    Ok(out)
+}
+
 /// The glyph box for several glyphs, from `spacing.getSharedMetrics` on the edited layer's master.
 fn shared_glyph_box(s: &mut Session, glyph: &str, layer: &str, glyphs: &[String]) -> Result<Option<Value>> {
     let font = s.font()?;
@@ -141,6 +153,7 @@ fn shared_glyph_box(s: &mut Session, glyph: &str, layer: &str, glyphs: &[String]
     };
     let Ok(reply) = super::spacing_shared::get_shared_fields(s, &json!({"glyphs": glyphs, "layer": master})) else { return Ok(None) };
     let read: Vec<&str> = reply.get("glyphs").and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+    let waiting = waiting(s, &master, &read)?;
     let mut mixed = Vec::new();
     let mut fields = Map::new();
     for name in FIELDS {
@@ -152,8 +165,15 @@ fn shared_glyph_box(s: &mut Session, glyph: &str, layer: &str, glyphs: &[String]
         }
         let key = entry.and_then(|e| e.get("key")).and_then(Value::as_str);
         let value = entry.and_then(|e| e.get("value")).and_then(Value::as_f64).filter(|v| v.is_finite());
-        let state = if key.is_some() { "inSync" } else { "number" };
-        fields.insert(name.into(), json!({"value": value, "key": key, "state": state, "message": null}));
+        let (state, message) = match (key, waiting.get(name).map(Vec::as_slice)) {
+            (None, _) => ("number", None),
+            (Some(_), None | Some([])) => ("inSync", None),
+            (Some(key), Some([first, rest @ ..])) if rest.iter().all(|other| other == first) => {
+                ("outOfSync", Some(format!("{key} is {}", number_text(*first))))
+            }
+            (Some(_), Some(several)) => ("outOfSync", Some(format!("{} letters are out of date", several.len()))),
+        };
+        fields.insert(name.into(), json!({"value": value, "key": key, "state": state, "message": message}));
     }
     let mut groups = Map::new();
     let mut mixed_groups = Vec::new();

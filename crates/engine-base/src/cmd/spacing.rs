@@ -96,6 +96,8 @@ pub fn set_metric(s: &mut Session, v: &Value, id: &'static str, label: &str, fie
                 Field::Right if centres => current - target,
                 _ => 0.0,
             };
+            // A new key counts in all masters at once; one that was there already waits in the others for Update Metrics.
+            let mut for_all = false;
             match key {
                 // A number replaces the key the field shows, wherever it is stored.
                 None => match shown {
@@ -105,18 +107,23 @@ pub fn set_metric(s: &mut Session, v: &Value, id: &'static str, label: &str, fie
                 },
                 Some(k) => match k.scope {
                     Scope::Local => *slot(&mut l.info.metrics_keys, field) = Some(k.stored()),
+                    Scope::Glyph if shown == Some(Scope::Glyph) && slot(&mut g.info.metrics_keys, field).as_ref() == Some(&k.stored()) => {}
                     Scope::Glyph => {
                         // The layer's own key would hide the new one on this layer.
                         if shown == Some(Scope::Local) {
                             *slot(&mut l.info.metrics_keys, field) = None;
                         }
                         *slot(&mut g.info.metrics_keys, field) = Some(k.stored());
+                        for_all = true;
                     }
                 },
             }
             drop(gm);
             if keep {
                 hold_parts(font, &data, name, &layer, moved).map_err(|e| p.bad(e))?;
+            }
+            if for_all {
+                super::metrics_keys::set_in_others(font, &data, name, &layer, field, keep);
             }
             values.insert(name.clone(), json!(target));
             changed.push(name.clone());

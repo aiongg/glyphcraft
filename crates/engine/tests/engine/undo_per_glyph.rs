@@ -198,19 +198,12 @@ fn codes_once(s: &Session, turn: usize) {
     }
 }
 
-fn holds(s: &mut Session, turn: usize) {
-    codes_once(s, turn);
-    let out = run(s, "spacing.listOutOfSyncMetrics", json!({}));
-    assert_eq!(out["count"], json!(0), "turn {turn}: {out}");
-}
-
 fn has(s: &Session, glyph: &str) -> bool {
     s.font().unwrap().glyph(glyph).is_some()
 }
 
-/// Sides that other glyphs follow, a code point that moves and glyphs that are added, in a mixed order with Undo and Redo
-/// in one glyph: whatever a step taken back restores, code points stay single, linked metrics in line and Redo brings back
-/// what Undo took.
+/// A side that another glyph is linked to, a code point that moves and glyphs that are added, in a mixed order with Undo and Redo
+/// in one glyph: whatever a step taken back restores, code points stay single and Redo brings back what Undo took.
 #[test]
 fn random_order_keeps_codes_keys_and_glyphs() {
     let mut s = session();
@@ -227,12 +220,12 @@ fn random_order_keeps_codes_keys_and_glyphs() {
         let name = ["n", "o", "key.test"][pick(3) as usize];
         s.work_in(Some(name));
         match pick(6) {
-            // Where the followers of `n` move with it.
+            // The glyph linked to `n` stays as it is.
             0 => {
                 let value = 20 + pick(80);
                 run(&mut s, "spacing.setLeftSidebearing", json!({"glyphs": ["n"], "value": value}));
             }
-            // A change of the follower that leaves its sides alone.
+            // A change of the linked glyph that leaves its sides alone.
             1 => {
                 let x = pick(400);
                 run(&mut s, "anchor.add", json!({"glyph": "key.test", "name": format!("a{turn}"), "x": x, "y": 500}));
@@ -262,7 +255,7 @@ fn random_order_keeps_codes_keys_and_glyphs() {
             4 => {
                 let before = font(&s);
                 if s.execute("edit.undo", &json!({"glyph": name})).is_ok() {
-                    holds(&mut s, turn);
+                    codes_once(&mut s, turn);
                     run(&mut s, "edit.redo", json!({"glyph": name}));
                     assert_eq!(font(&s), before, "turn {turn}");
                     if pick(2) == 0 {
@@ -275,7 +268,7 @@ fn random_order_keeps_codes_keys_and_glyphs() {
             }
         }
         assert!(has(&s, "key.test") && has(&s, "n") && has(&s, "o"), "turn {turn}");
-        holds(&mut s, turn);
+        codes_once(&mut s, turn);
     }
 }
 
