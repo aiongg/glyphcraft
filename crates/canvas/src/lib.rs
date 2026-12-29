@@ -228,6 +228,8 @@ struct Canvas {
     handle: Option<glyphcraft_widgets::gripped::Handle>,
     /// The room between the rows of the last frame.
     apart: Option<f64>,
+    /// Whether the last frame had lines or columns.
+    flow: Option<(glyphcraft_kit::TabId, plan::Flow)>,
     /// The numbers under the gaps, with the Text tool.
     gaps: gaps::Gaps,
 }
@@ -358,7 +360,9 @@ impl Part for Canvas {
         let apart = under(tab.camera.map_or(1.0, |camera| camera.scale));
         let mut plan = self.plan.of((doc, &reach), tab, (extent, apart), upright, compiled.as_ref(), held);
         see(cx, tab, &plan, &mut self.uses);
-        let fit = tab.fit;
+        // Turned between lines and columns, the page is another one: the letter or the lines are brought into the window.
+        let turned = self.flow.replace((tab.id, plan.flow)).is_some_and(|(id, flow)| id == tab.id && flow != plan.flow);
+        let fit = tab.fit.or_else(|| turned.then(|| if upright.is_some() { Fit::Letter } else { Fit::AllLines }));
         if let Some(fit) = fit.filter(|_| numbers.is_some()) {
             // Once more with the room that belongs to the zoom found.
             let scale = camera::fitted(tab, &plan, cx.font(), fit, room).scale;
@@ -394,7 +398,9 @@ impl Part for Canvas {
             let below = numbers.unwrap_or(0.0).min(gaps::needs(cx, tab)) / 2.0 / camera.scale;
             // With what stands over the line: `showing` leaves half the margin itself.
             let over = (plan::HEADING - plan::MARGIN / 2.0) / camera.scale;
-            seen = camera::showing(seen, (x, row.head - over, x, row.bottom + below));
+            // It stands above a column, and beside nothing.
+            let (before_it, above) = if plan.flow.columns() { (over, 0.0) } else { (0.0, over) };
+            seen = camera::showing(seen, (x - before_it, row.head - above, x, row.bottom + below));
             // Who types sees the start of the line again as soon as there is room for it.
             if self.before.upgrade().is_none_or(|before| !std::sync::Arc::ptr_eq(&before, &plan)) {
                 seen = camera::at_start(seen, x);
