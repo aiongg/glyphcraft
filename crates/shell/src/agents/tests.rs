@@ -15,7 +15,7 @@ fn folder(name: &str) -> PathBuf {
 }
 
 fn ask(app: &mut App, roots: &Arc<AutomationRoots>, method: &str, params: Value) -> Result<Value, String> {
-    Ask { roots: Arc::clone(roots), work: None, typing: false }.run(app, method, &params, &mut None)
+    Ask { roots: Arc::clone(roots), work: None, typing: false, fields: Fields::default() }.run(app, method, &params, &mut None)
 }
 
 fn execute(app: &mut App, roots: &Arc<AutomationRoots>, command: &str, params: Value) -> Result<Value, String> {
