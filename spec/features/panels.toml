@@ -1,6 +1,6 @@
 number = 20
 area = "Panels"
-intro = "In alphabetical order. At the start: *Glyphs* at the left, *Properties* and *Layers* at the right, the others as icons."
+intro = "In alphabetical order. At the start: *Glyphs* at the left; at the right the tabs *Properties* and *Glyph Info* with *Layers* below; the others as icons."
 
 [[group]]
 number = "20.1"
@@ -123,7 +123,7 @@ rows = [
 id = "20.1.6"
 name = "Layers"
 what = "What the letter is made of and which drawings of it there are, in one tree."
-how = "At the right from the start, below Properties. *Window › Layers*."
+how = "At the right from the start, below the tabs of Properties and Glyph Info. *Window › Layers*."
 when = "v1"
 ref = "DesignCraft"
 serves = ["4.1.1", "4.1.2", "4.1.3", "4.1.4", "9.2.5", "9.2.6", "16.1.2"]
@@ -224,7 +224,7 @@ rows = [
 id = "20.1.10"
 name = "Glyph Info"
 what = "What the font knows about a glyph, and your own values."
-how = "At the right from the start. ⌥⌘I, or *Window › Glyph Info*."
+how = "A tab behind *Properties*, at the top right. ⌥⌘I, or *Window › Glyph Info*."
 key = "⌥⌘I"
 when = "v1"
 ref = "Glyphs"
@@ -234,7 +234,7 @@ details = [
   "Gray: the app’s value, from the glyph name. Black: your own, with an arrow that takes it back.",
   "**Several glyphs:** *Multiple Values* where they differ. An entry counts for all of them.",
   "**No glyph:** *No glyph selected*.",
-  "⌥⌘I puts the cursor into the panel, also when it is open.",
+  "⌥⌘I brings the tab to the front and puts the cursor into the panel. No tab comes to the front by itself.",
 ]
 rows = [
   { label = "The letter and its name", serves = ["4.3.2"], note = "several: their number" },
@@ -259,7 +259,7 @@ title = "Properties"
 id = "20.2.1"
 name = "Anchor"
 what = "A selected anchor, and where it counts."
-how = "At the right from the start. *Window › Properties*."
+how = "At the top right from the start, in front of *Glyph Info*. *Window › Properties*."
 when = "v1"
 ref = "Glyphs"
 serves = ["5.1.7"]

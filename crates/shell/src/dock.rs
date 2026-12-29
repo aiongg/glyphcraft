@@ -84,9 +84,9 @@ const LIST: f32 = 480.0;
 const TALLEST: f32 = 4000.0;
 /// The tallest a panel is when it is pulled out.
 const PULLED_OUT: f32 = 560.0;
-/// How tall Glyph Info stands at the start, which is what one glyph needs, and Properties under it. Layers takes the rest.
-const GLYPH_INFO_OPEN: f32 = 354.0;
-const PROPERTIES_OPEN: f32 = 200.0;
+/// How tall the tabs Properties and Glyph Info stand at the start: what the longest view of Properties needs, and most of
+/// Glyph Info. Layers takes the rest of the column.
+const PROPERTIES_OPEN: f32 = 300.0;
 /// The room of the icon column.
 pub const COLUMN: f32 = 36.0;
 
@@ -102,9 +102,10 @@ pub fn permissions(panel: &PanelId) -> Permissions {
     if *panel == PAGE { Permissions::PROTECTED } else { Permissions::ALL }
 }
 
-/// The workspace the app starts with: Glyphs at the left; at the right the icons, then Glyph Info over Properties over Layers.
+/// The workspace the app starts with: Glyphs at the left; at the right the icons, then the tabs Properties and Glyph
+/// Info over Layers.
 pub fn essentials() -> Workspace<PanelId> {
-    arranged(&[GLYPHS], &[GLYPH_INFO, PROPERTIES, LAYERS], None)
+    arranged(&[GLYPHS], &[PROPERTIES, LAYERS], None)
 }
 
 /// The same for a workspace a person saved before there was Glyph Info: it stays closed there.
@@ -125,19 +126,19 @@ fn spacing() -> Workspace<PanelId> {
 }
 
 fn arranged(left: &[PanelId], right: &[PanelId], without: Option<PanelId>) -> Workspace<PanelId> {
+    // Glyph Info is a tab behind Properties, wherever that stands open.
+    let tabbed = right.contains(&PROPERTIES);
     // Every panel can become an icon, also those that stand open at the start.
     let group = |panel: &PanelId| {
-        let mut group = Group::new(vec![*panel], 0);
-        group.height = match *panel {
-            GLYPH_INFO if right.contains(&LAYERS) => Some(GLYPH_INFO_OPEN),
-            PROPERTIES if right.contains(&LAYERS) => Some(PROPERTIES_OPEN),
-            _ => None,
-        };
+        let tabs = if tabbed && *panel == PROPERTIES { vec![PROPERTIES, GLYPH_INFO] } else { vec![*panel] };
+        let mut group = Group::new(tabs, 0);
+        group.height = (*panel == PROPERTIES && right.contains(&LAYERS)).then_some(PROPERTIES_OPEN);
         group
     };
     let left = Column::new(left.iter().map(group).collect()).with_width(size::LEFT);
     let open = Column::new(right.iter().map(group).collect()).with_width(size::RIGHT);
-    let icons = ICONS.iter().take(IN_COLUMN).filter(|(panel, ..)| Some(*panel) != without && !right.contains(panel));
+    let open_already = |panel: &PanelId| right.contains(panel) || (tabbed && *panel == GLYPH_INFO);
+    let icons = ICONS.iter().take(IN_COLUMN).filter(|(panel, ..)| Some(*panel) != without && !open_already(panel));
     let icons = icons.map(|(panel, ..)| group(panel));
     let icons = Column::new(icons.collect()).with_width(size::RIGHT).with_iconic(true);
     // Columns are named from the edge of the window inwards.
