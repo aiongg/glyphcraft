@@ -4,8 +4,8 @@ use egui::{Color32, Rect, Stroke, StrokeKind, vec2};
 use glyphcraft_kit::engine::cmd::layers_rows::ColorEntry;
 use glyphcraft_kit::engine::color::palette;
 use glyphcraft_kit::engine::model::{Color, Layer, Shape};
-use glyphcraft_kit::{Cx, Look, Ui, size};
-use glyphcraft_widgets::color_pick::{Rgba, paint_swatch};
+use glyphcraft_kit::{Cx, Look, Ui};
+use glyphcraft_widgets::color_pick::{Rgba, paint_swatch_cornered};
 
 use super::Here;
 use super::tree::{Line, Sort, What};
@@ -13,6 +13,10 @@ use crate::color::{paint_none, paint_ramp};
 
 /// The side of a square.
 pub(super) const SIDE: f32 = 14.0;
+/// Its corners: nearly sharp, or so small a square reads as a disk.
+const CORNER: f32 = 2.0;
+/// From one square of a layer's row to the next: they lie over each other, so that the name keeps its room.
+pub(super) const STEP: f32 = 8.0;
 /// The most colors one layer's row shows.
 const MOST: usize = 3;
 /// The palette row that stands for the color of the text.
@@ -98,13 +102,13 @@ pub(super) fn paint(ui: &Ui, rect: Rect, swatch: &Swatch) {
     let look = Look::of(ui);
     match swatch {
         Swatch::None => paint_none(ui, rect),
-        Swatch::One(color) => paint_swatch(ui, rect, *color),
-        Swatch::Ramp(stops) => paint_ramp(ui.painter(), rect.shrink(1.0), size::RADIUS - 1.0, stops),
+        Swatch::One(color) => paint_swatch_cornered(ui, rect, CORNER, *color),
+        Swatch::Ramp(stops) => paint_ramp(ui.painter(), rect.shrink(1.0), CORNER - 1.0, stops),
         Swatch::Stroke(color) => {
-            paint_swatch(ui, rect, *color);
+            paint_swatch_cornered(ui, rect, CORNER, *color);
             let hole = Rect::from_center_size(rect.center(), rect.size() - vec2(8.0, 8.0));
             ui.painter().rect(hole, 1.0, look.pane, Stroke::new(1.0, look.edge), StrokeKind::Inside);
         }
     }
-    ui.painter().rect_stroke(rect, size::RADIUS, Stroke::new(1.0, look.quiet.gamma_multiply(0.5)), StrokeKind::Inside);
+    ui.painter().rect_stroke(rect, CORNER, Stroke::new(1.0, look.quiet.gamma_multiply(0.5)), StrokeKind::Inside);
 }

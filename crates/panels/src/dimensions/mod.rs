@@ -14,7 +14,7 @@ use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::{Font, Glyph};
 use glyphcraft_kit::letters::flatten;
 use glyphcraft_kit::menu::{context_menu, menu_line, menu_row};
-use glyphcraft_kit::{Cx, Front, Look, Part, Place, Tool, Ui, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Fit, Front, Look, Part, Place, Tool, Ui, Value, gap, json, size};
 use glyphcraft_widgets::NameButton;
 use glyphcraft_widgets::asked::{Answer, Asked, settings_changed};
 use kurbo::{Affine, Shape as _};
@@ -313,11 +313,23 @@ fn open(cx: &Cx<'_>, glyph: String) {
     });
     match here {
         Some(place) => cx.change_tab(move |tab| tab.open_at(place)),
-        None => cx.desk(move |desk, stand| {
-            if let Some(tab) = desk.open(&[glyph]) {
-                stand.front = Front::Tab(tab);
-            }
-        }),
+        None => {
+            let master = cx.master().map(str::to_owned);
+            cx.desk(move |desk, stand| {
+                let before = desk.tabs().len();
+                let Some(id) = desk.open(&[glyph]) else { return };
+                stand.front = Front::Tab(id);
+                // A new tab shows the letter large, in the master it was looked at in.
+                if desk.tabs().len() > before
+                    && let Some(tab) = desk.tab_mut(id)
+                {
+                    if let Some(line) = tab.line_mut(0) {
+                        line.master = master;
+                    }
+                    tab.fit = Some(Fit::Letter);
+                }
+            });
+        }
     }
 }
 
