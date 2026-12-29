@@ -21,7 +21,7 @@ fn components(s: &Session, glyph: &str) -> Vec<(String, f64, [f64; 4])> {
             let drawn = font.glyph(&c.glyph).unwrap().layers.first().unwrap().shapes.len();
             assert!(drawn > 0, "{} is not drawn", c.glyph);
             // The box of the drawing, scaled and moved as the component is.
-            let ink = c.affine().transform_rect_bbox(glyphcraft_engine::geom::Shape::bounding_box(&font.outline(&c.glyph, &layer.master).unwrap()));
+            let ink = c.affine().transform_rect_bbox(glyphcraft_geom::Shape::bounding_box(&font.outline(&c.glyph, &layer.master).unwrap()));
             (c.glyph.to_string(), c.scale_strokes(), [ink.x0, ink.y0, ink.x1, ink.y1])
         })
         .collect()
@@ -47,10 +47,10 @@ fn a_grove_is_built_of_two_trees_and_a_reviewed_one_stays() {
     assert!(grove[0].2[0] < grove[1].2[0] && grove[0].2[2] < grove[1].2[2]);
     assert_eq!(s.font().unwrap().glyph("uni6797").unwrap().info.review(), Some(Review::ToReview));
     // One undo takes back every character.
-    s.undo().unwrap();
+    run(&mut s, "edit.undo", json!({}));
     assert_eq!(s.font().unwrap().glyphs.len(), before.glyphs.len());
     assert!(["uni6797", "uni68EE"].iter().all(|name| s.font().unwrap().glyph(name).unwrap().layers[0].shapes.is_empty()));
-    s.redo().unwrap();
+    run(&mut s, "edit.redo", json!({}));
 
     s.edit("reviewed", |f| {
         f.glyph_mut("uni6797")?.info.set_review(Some(Review::Reviewed));
