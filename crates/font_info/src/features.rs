@@ -358,7 +358,7 @@ impl Features {
     fn file_rows(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, any: bool) {
         if menu_row(ui, "Import…", true) {
             self.code.save(cx, hand);
-            self.take_in.import(cx, hand);
+            self.take_in.import(cx, hand, (ui.ctx().clone(), ui.ctx().viewport_id()));
         }
         if menu_row(ui, "Export…", any) {
             self.code.save(cx, hand);
