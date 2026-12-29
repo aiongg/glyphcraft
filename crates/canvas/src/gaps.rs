@@ -8,15 +8,16 @@ use std::rc::Rc;
 use egui::{Align2, Color32, CursorIcon, Event, FontId, Id, Key, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use glyphcraft_kit::controls::{Face, font_as};
 use glyphcraft_kit::engine::DocState;
+use glyphcraft_kit::engine::model::link::with_linked_metrics;
 use glyphcraft_kit::state::{Camera, Mode, Tab};
 use glyphcraft_kit::{Caret, Cx, Place, TWO_MASTERS, TabId, gap, icons, json, scrub, size, spell};
 use glyphcraft_spacing::kerning::{Direction, KernIndex, Lock, Locks, Side as OfKerning, locked_pair, locks};
-use glyphcraft_spacing::{Field, Scope, derives_metrics_with, effective_key, in_sync_with, outline_sidebearings};
+use glyphcraft_spacing::{Field, Scope, derives_metrics_with, effective_key, glyph_metric, in_sync_with, outline_sidebearings};
 use glyphcraft_widgets::fields::{Cursor, Num, trimmed};
 use glyphcraft_widgets::pair_context::PairContext;
 
 use crate::change::{Live, OfLetter, OfPair, OfSeveral, Target, Way};
-use crate::plan::{Letter, Plan, Row};
+use crate::plan::{Flow, Letter, Plan, Row};
 use crate::{NUMBERS, Page, behind};
 
 /// The space between a row and the numbers under it, and below them to the next row.
@@ -35,6 +36,8 @@ const FIELD: f32 = 56.0;
 const STARTS: f32 = 3.0;
 /// At most this share of the em is one point of the pointer's way.
 const FINE: f64 = 1000.0;
+/// The room beside a column that its numbers stand in, one over the other.
+const BESIDE: f32 = 66.0;
 
 /// What a cell is about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -78,9 +81,12 @@ struct Pill {
     caret: Caret,
     cells: Vec<Cell>,
     right_to_left: bool,
-    /// The middle and the top, on the screen.
+    /// The middle along the line, and the edge across it that is nearest to the letters, on the screen: under a line the
+    /// x of their middle and their top; beside a column the y of their middle and the x of their side.
     middle: f32,
     top: f32,
+    /// The column they stand beside, and whether the next one is at its right. `None` under a line.
+    beside: Option<bool>,
     /// The foot of the row they belong to, and its baseline.
     foot: f32,
     baseline: f32,
@@ -101,7 +107,11 @@ pub(crate) struct Out {
 impl Out {
     /// Whether the numbers of this gap show, or lie where its value would stand.
     pub fn covers(&self, caret: Option<Caret>, value: Rect) -> bool {
-        self.pills.iter().any(|pill| Some(pill.caret) == caret || (pill.top < value.bottom() && (pill.middle - value.center().x).abs() < 90.0))
+        let near = |pill: &Pill| match pill.beside {
+            None => pill.top < value.bottom() && (pill.middle - value.center().x).abs() < 90.0,
+            Some(_) => (pill.middle - value.center().y).abs() < 60.0 && (pill.top - value.center().x).abs() < 90.0,
+        };
+        self.pills.iter().any(|pill| Some(pill.caret) == caret || near(pill))
     }
 
     /// The room of the side that is held, behind the letters.
@@ -177,7 +187,13 @@ pub(crate) fn below(cx: &Cx<'_>) -> f32 {
 /// The room a row needs below it, on the screen, so that the numbers never lie on the next.
 pub(crate) fn needs(cx: &Cx<'_>, tab: &Tab) -> f64 {
     let named = tab.lines().iter().any(|line| !line.own.is_empty());
-    f64::from(begins(cx) + HIGH + APART + if named { NAME } else { 0.0 })
+    let deep = if tab.direction == glyphcraft_kit::Direction::TopToBottom { BESIDE } else { HIGH + if named { NAME } else { 0.0 } };
+    f64::from(begins(cx) + deep + APART)
+}
+
+/// A side of a kerning pair as it is shown, with its color: a group, or a letter.
+fn named(page: &Page<'_>, name: &str) -> (String, Color32) {
+    if name.starts_with('@') { (name.to_owned(), page.look.hold) } else { (spell::written(page.cx.font(), name).trim().to_owned(), page.look.text) }
 }
 
 /// Where the pair of two letters is written to: as the locks say, and for the two letters alone.
@@ -200,24 +216,41 @@ fn drawn<'a>(row: &'a Row, letter: &'a Letter) -> &'a Letter {
     letter.part_of.and_then(|first| row.letters.iter().find(|letter| letter.at.letter == first)).unwrap_or(letter)
 }
 
-/// Both sides of a letter in units; `None` for one without a drawing.
-fn sides(cx: &Cx<'_>, doc: &DocState, letter: &Letter) -> Option<(f64, f64)> {
+/// The space before a letter and after it in units: its left and right side, or for one that stands in a column its top and
+/// bottom. `None` for one without a drawing.
+pub(crate) fn sides(cx: &Cx<'_>, doc: &DocState, letter: &Letter) -> Option<(f64, f64)> {
     let glyph = doc.font.glyph(&letter.glyph)?;
     let layer = glyph.layer(&letter.master)?;
     let path = cx.letters.outline(doc, &letter.glyph, &letter.master).filter(|path| !path.elements().is_empty())?;
+    if letter.stands() {
+        let value = |field| glyph_metric(&doc.font, glyph, &with_linked_metrics(&doc.font, glyph, layer), field).ok().flatten();
+        return value(Field::Top).zip(value(Field::Bottom));
+    }
     outline_sidebearings(&doc.font, glyph, layer, &path).ok().flatten()
 }
 
 /// The side of a letter where one reads out of it, or into it.
 fn facing(letter: &Letter, out: bool) -> Field {
-    if out == letter.right_to_left() { Field::Left } else { Field::Right }
+    match (letter.stands(), out) {
+        (true, true) => Field::Bottom,
+        (true, false) => Field::Top,
+        _ if out == letter.right_to_left() => Field::Left,
+        _ => Field::Right,
+    }
+}
+
+/// The side at the start of a letter along its line, and the one at its end.
+fn ends(letter: &Letter) -> [Field; 2] {
+    if letter.stands() { [Field::Top, Field::Bottom] } else { [Field::Left, Field::Right] }
 }
 
 /// What sets a side other than a number: the words before the number, what to say about it, and whether it waits.
 fn set_by(doc: &DocState, letter: &Letter, field: Field) -> Option<(Option<String>, String, bool)> {
     let glyph = doc.font.glyph(&letter.glyph)?;
     let layer = glyph.layer(&letter.master)?;
-    if derives_metrics_with(&doc.font, behind::data(), glyph, layer) {
+    let width = if letter.stands() { Field::VertWidth } else { Field::Width };
+    // Components set the sides and the width of a line, not those of a column.
+    if !letter.stands() && derives_metrics_with(&doc.font, behind::data(), glyph, layer) {
         return Some((Some("auto".to_owned()), "Its components set its sides".to_owned(), false));
     }
     let key = |field: Field| {
@@ -230,15 +263,26 @@ fn set_by(doc: &DocState, letter: &Letter, field: Field) -> Option<(Option<Strin
         let words = if waits { format!("Linked: {key}. It waits for Update Metrics") } else { format!("Linked: {key}") };
         return Some((Some(key), words, waits));
     }
-    key(Field::Width).map(|key| (None, format!("Its width is linked: {key}"), false))
+    let name = if letter.stands() { "height" } else { "width" };
+    key(width).map(|key| (None, format!("Its {name} is linked: {key}"), false))
 }
 
 fn icon_of(field: Field) -> &'static str {
-    if field == Field::Left { "side-left" } else { "side-right" }
+    match field {
+        Field::Left => "side-left",
+        Field::Top => "side-top",
+        Field::Bottom => "side-bottom",
+        _ => "side-right",
+    }
 }
 
 fn name_of(field: Field) -> &'static str {
-    if field == Field::Left { "Left Side" } else { "Right Side" }
+    match field {
+        Field::Left => "Left Side",
+        Field::Top => "Top Side",
+        Field::Bottom => "Bottom Side",
+        _ => "Right Side",
+    }
 }
 
 fn side_cell(page: &Page<'_>, doc: &DocState, letter: &Letter, part: Part) -> Option<Cell> {
@@ -249,11 +293,12 @@ fn side_cell(page: &Page<'_>, doc: &DocState, letter: &Letter, part: Part) -> Op
     }
     let (left, right) = sides(page.cx, doc, letter)?;
     let free = |of: Field| set_by(doc, letter, of).is_none();
+    let [start, end] = ends(letter);
     let set = set_by(doc, letter, field);
     let (link, hold) = match set {
         Some((link, words, waits)) => (link, Hold::Set(words, waits)),
         None => {
-            let sides = [Some(left).filter(|_| free(Field::Left)), Some(right).filter(|_| free(Field::Right))];
+            let sides = [Some(left).filter(|_| free(start)), Some(right).filter(|_| free(end))];
             (None, Hold::Free(Target::Letter(OfLetter { glyph: letter.glyph.clone(), master: letter.master.clone(), field, sides })))
         }
     };
@@ -261,7 +306,7 @@ fn side_cell(page: &Page<'_>, doc: &DocState, letter: &Letter, part: Part) -> Op
         part,
         icon: icon_of(field),
         link,
-        value: Some(if field == Field::Left { left } else { right }),
+        value: Some(if field == start { left } else { right }),
         hold,
         name: format!("{} of {}", name_of(field), letter.glyph),
         of: Some(letter.at),
@@ -271,9 +316,13 @@ fn side_cell(page: &Page<'_>, doc: &DocState, letter: &Letter, part: Part) -> Op
 
 fn kerning_cell(page: &Page<'_>, tab: &Tab, (before, after): (&Letter, &Letter), caret: Caret, right_to_left: bool) -> Option<Cell> {
     let index = page.kerning?;
+    // Between a letter that stands and one that lies on its side no pair counts.
+    if before.stands() != after.stands() {
+        return None;
+    }
     let mut cell = Cell {
         part: Part::Kerning,
-        icon: "kerning",
+        icon: if before.stands() { "kerning-vertical" } else { "kerning" },
         link: None,
         value: None,
         hold: Hold::Off(TWO_MASTERS),
@@ -284,11 +333,15 @@ fn kerning_cell(page: &Page<'_>, tab: &Tab, (before, after): (&Letter, &Letter),
     if before.master != after.master {
         return Some(cell);
     }
-    let direction = if right_to_left { Direction::Rtl } else { Direction::Ltr };
+    let direction = match (before.stands(), right_to_left) {
+        (true, _) => Direction::Vertical,
+        (false, true) => Direction::Rtl,
+        (false, false) => Direction::Ltr,
+    };
     let (master, first, second) = (before.master.as_str(), before.glyph.as_str(), after.glyph.as_str());
     let ways = pair_ways(index, direction, master, (first, second))?;
     if tab.mode == Mode::Context {
-        let found = if right_to_left { None } else { PairContext::at(index, master, &tab.shown_line(caret.line), caret.at) };
+        let found = if direction == Direction::Ltr { PairContext::at(index, master, &tab.shown_line(caret.line), caret.at) } else { None };
         let Some(context) = found else {
             cell.hold = Hold::Off("Needs a pair with a letter beside it, in a line read from the left");
             return Some(cell);
@@ -325,6 +378,7 @@ impl Gaps {
     pub fn stay(&self, cx: &Cx<'_>, plan: &Plan, camera: &mut Camera) {
         let (Some((stays, stood)), Some(doc)) = (self.drag.as_ref().and_then(|drag| drag.stays), cx.doc()) else { return };
         let Some((x, y)) = stays.at(plan, |letter| sides(cx, doc, letter)).filter(|_| camera.scale > 0.0) else { return };
+        let (x, y) = plan.flow.to_canvas(x, y);
         camera.x = x - f64::from(stood.x) / camera.scale;
         camera.y = y - f64::from(stood.y) / camera.scale;
     }
@@ -364,21 +418,31 @@ impl Gaps {
         }
         let begins = begins(page.cx);
         let deep = begins + HIGH + APART;
+        let columns = page.plan.flow.columns();
+        let deep = if columns { begins + BESIDE + APART } else { deep };
         let below = |at: &Pos2| {
             page.plan.rows.iter().find(|row| {
-                let foot = page.screen(0.0, row.bottom).y;
-                at.y >= foot && at.y < foot + deep && foot + begins + HIGH <= page.room.bottom()
+                let foot = page.screen(0.0, row.bottom);
+                match page.plan.flow {
+                    Flow::Lines => at.y >= foot.y && at.y < foot.y + deep && foot.y + begins + HIGH <= page.room.bottom(),
+                    Flow::Columns { rightward } => {
+                        let past = if rightward { at.x - foot.x } else { foot.x - at.x };
+                        past >= 0.0 && past < deep
+                    }
+                }
             })
         };
         let chosen = at.filter(|at| ui.rect_contains_pointer(page.room) && page.room.contains(*at)).and_then(|at| {
             let row = below(&at)?;
             // On the way from the letters down to the numbers these stay, also where other gaps are nearer.
             let shown = own.unwrap_or(tab.caret());
-            let near = self.room.is_some_and(|room| room.x_range().expand(gap::S).contains(at.x));
+            let along =
+                |room: Rect| if columns { room.y_range().expand(gap::S).contains(at.y) } else { room.x_range().expand(gap::S).contains(at.x) };
+            let near = self.room.is_some_and(along);
             if near && page.plan.caret(shown.line, shown.at).is_some_and(|(_, own)| std::ptr::eq(own, row)) {
                 return Some(shown);
             }
-            nearest(page, row, at.x)
+            nearest(page, row, if columns { at.y } else { at.x })
         });
         self.chosen = chosen.map(|caret| (tab.id, caret));
         chosen.unwrap_or(tab.caret())
@@ -473,29 +537,45 @@ impl Gaps {
                 Drawn { text, more, width: width.ceil() }
             })
             .collect();
-        let whole: f32 = drawn.iter().map(|drawn| drawn.width).sum();
-        // Inside the page, and beside the master and the size of the line below, which stand over it at the left.
-        let heading = crate::letters::heading_end(ui, page, pill.foot, pill.top + HIGH).unwrap_or(page.room.left());
-        let least = heading.min(page.room.right() - whole - gap::XS) + gap::XS;
-        let left = (pill.middle - whole / 2.0).min(page.room.right() - whole - gap::XS).max(least).round();
-        let rect = Rect::from_min_size(pos2(left, pill.top.round()), vec2(whole, HIGH));
+        // Under a line side by side; beside a column one over the other, all as wide as the widest.
+        let widest = drawn.iter().map(|drawn| drawn.width).fold(0.0, f32::max);
+        let high = HIGH * pill.cells.len() as f32;
+        let rect = match pill.beside {
+            None => {
+                let whole: f32 = drawn.iter().map(|drawn| drawn.width).sum();
+                // Inside the page, and beside the master and the size of the line below, which stand over it at the left.
+                let heading = crate::letters::heading_end(ui, page, pill.foot, pill.top + HIGH).unwrap_or(page.room.left());
+                let least = heading.min(page.room.right() - whole - gap::XS) + gap::XS;
+                let left = (pill.middle - whole / 2.0).min(page.room.right() - whole - gap::XS).max(least).round();
+                Rect::from_min_size(pos2(left, pill.top.round()), vec2(whole, HIGH))
+            }
+            Some(rightward) => {
+                let left = if rightward { pill.top } else { pill.top - widest };
+                let left = left.min(page.room.right() - widest - gap::XS).max(page.room.left() + gap::XS).round();
+                let top = (pill.middle - high / 2.0).min(page.room.bottom() - high - gap::XS).max(page.room.top() + gap::XS).round();
+                Rect::from_min_size(pos2(left, top), vec2(widest, high))
+            }
+        };
         self.room = Some(self.room.map_or(rect, |room| room.union(rect)));
         // Between the cells the press is not one on the line below.
         let id = ui.scope_id().with(("gap", index));
         ui.interact(rect, id, Sense::click_and_drag()).on_hover_cursor(CursorIcon::Default);
         ui.painter().rect(rect, size::RADIUS, look.paper, Stroke::new(1.0, look.edge), StrokeKind::Outside);
-        let mut x = rect.left();
+        let mut next = rect.min;
         for (at, (cell, drawn)) in pill.cells.iter().zip(&drawn).enumerate() {
-            let place = Rect::from_min_size(pos2(x, rect.top()), vec2(drawn.width, HIGH));
-            x += drawn.width;
-            if at > 0 {
+            let place = Rect::from_min_size(next, vec2(if pill.beside.is_some() { widest } else { drawn.width }, HIGH));
+            next = if pill.beside.is_some() { place.left_bottom() } else { place.right_top() };
+            if at > 0 && pill.beside.is_some() {
+                ui.painter().hline(rect.left() + APART..=rect.right() - APART, place.top(), Stroke::new(1.0, look.line));
+            } else if at > 0 {
                 ui.painter().vline(place.left(), rect.top() + APART..=rect.bottom() - APART, Stroke::new(1.0, look.line));
             }
             let is_held = held.is_some_and(|(part, ..)| part == cell.part);
             let free = matches!(cell.hold, Hold::Free(_));
             let response = ui.interact(place, id.with(cell.part), Sense::click_and_drag());
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, free, &cell.name));
-            let response = response.on_hover_cursor(if free { CursorIcon::ResizeHorizontal } else { CursorIcon::Default });
+            let resize = if pill.beside.is_some() { CursorIcon::ResizeVertical } else { CursorIcon::ResizeHorizontal };
+            let response = response.on_hover_cursor(if free { resize } else { CursorIcon::Default });
             let response = match &cell.hold {
                 Hold::Set(words, _) => response.on_hover_text(words),
                 Hold::Off(words) => response.on_hover_text(*words),
@@ -559,17 +639,21 @@ impl Gaps {
         let font = font_as(ui, Face::Bold, size::WORDS);
         let [left, right] = pill.gap;
         // At the foot of the row where the letters leave room, else beside the numbers.
+        if pill.beside.is_some() {
+            let at = [numbers.center_top() - vec2(0.0, gap::XS), numbers.center_bottom() + vec2(0.0, gap::XS)];
+            for ((name, at), align) in names.iter().zip(at).zip([Align2::CENTER_BOTTOM, Align2::CENTER_TOP]) {
+                let (words, color) = named(page, name);
+                ui.painter().text(at, align, words, font.clone(), color);
+            }
+            return;
+        }
         let at = if pill.foot - pill.baseline >= 24.0 && pill.top > pill.foot {
             [pos2(left - gap::S, pill.foot - gap::M), pos2(right + gap::S, pill.foot - gap::M)]
         } else {
             [pos2(numbers.left() - gap::S, numbers.center().y), pos2(numbers.right() + gap::S, numbers.center().y)]
         };
         for ((name, at), align) in names.iter().zip(at).zip([Align2::RIGHT_CENTER, Align2::LEFT_CENTER]) {
-            let (words, color) = if name.starts_with('@') {
-                (name.clone(), page.look.hold)
-            } else {
-                (spell::written(page.cx.font(), name).trim().to_owned(), page.look.text)
-            };
+            let (words, color) = named(page, name);
             ui.painter().text(at, align, words, font.clone(), color);
         }
     }
@@ -636,7 +720,8 @@ impl Gaps {
             page.cx.work(move |session, _, _| live.borrow_mut().take_back(session));
         }
         if let Some(at) = at.filter(|_| here && !drag.over) {
-            let way = f64::from(at.x - drag.from.x);
+            // Along the line: to the right, or down a column.
+            let way = f64::from(if page.plan.flow.columns() { at.y - drag.from.y } else { at.x - drag.from.x });
             drag.moved |= way.abs() >= f64::from(STARTS);
             drag.wide = keys.alt;
             let to = value(drag.base, way * drag.by, keys.shift);
@@ -742,7 +827,7 @@ impl Stays {
             Stays::Drawing(place, field) => {
                 let (row, letter) = plan.letter(place)?;
                 let (left, right) = sides(letter)?;
-                let x = if field == Field::Left { letter.x + left * row.scale } else { letter.x + letter.advance - right * row.scale };
+                let x = if field == ends(letter)[0] { letter.x + left * row.scale } else { letter.x + letter.advance - right * row.scale };
                 Some((x, row.baseline))
             }
         }
@@ -750,12 +835,18 @@ impl Stays {
 }
 
 /// The gap of a row nearest to a place on the screen. Inside a ligature is none.
-fn nearest(page: &Page<'_>, row: &Row, x: f32) -> Option<Caret> {
+fn nearest(page: &Page<'_>, row: &Row, place: f32) -> Option<Caret> {
     let open = |at: &usize| row.letters.get(*at).is_none_or(|letter| letter.part_of.is_none());
-    let away = |at: usize| (page.screen(row.gap(at), 0.0).x - x).abs();
+    let away = |at: usize| (along(page, row.gap(at)) - place).abs();
     // Of several at one place the last, as for the cursor.
     let at = (0..=row.letters.len()).rev().filter(open).min_by(|a, b| away(*a).total_cmp(&away(*b)))?;
     Some(Caret { line: row.line, at: row.first.saturating_add(at) })
+}
+
+/// Where `x` along the lines is on the screen: its x, or in columns its y.
+fn along(page: &Page<'_>, x: f64) -> f32 {
+    let at = page.screen(x, 0.0);
+    if page.plan.flow.columns() { at.y } else { at.x }
 }
 
 /// The letters beside a gap that are drawn; one of them can stand in another row where a line wraps.
@@ -771,22 +862,35 @@ fn placed(page: &Page<'_>, caret: Caret, cells: Vec<Cell>, several: bool) -> Opt
     // The bar of the kerning, else the gap.
     let from = kerned.map_or(x, |letter| letter.edges[0] - if letter.right_to_left() { -letter.kern } else { letter.kern });
     let to = kerned.map_or(x, |letter| letter.edges[0]);
-    let [from, to] = [from, to].map(|x| page.screen(x, row.bottom).x);
-    let (head, foot) = (page.screen(0.0, row.top).y, page.screen(0.0, row.bottom).y);
+    let [from, to] = [from, to].map(|x| along(page, x));
     let room = page.room;
     let middle = (from + to) / 2.0;
-    if cells.is_empty() || !room.x_range().contains(middle) || foot < room.top() || head > room.bottom() - HIGH {
-        return None;
-    }
     let right_to_left = page.plan.reads_left(caret.line, caret.at);
     let mut cells = cells;
     if right_to_left {
         cells.reverse();
     }
-    // Under a line that is higher than the page they stand at its foot.
-    let top = (foot + begins(page.cx)).min(room.bottom() - HIGH - gap::XS);
-    let baseline = page.screen(0.0, row.baseline).y;
-    Some(Pill { caret, cells, right_to_left, middle, top, foot, baseline, gap: [from.min(to), from.max(to)], several })
+    let (head, foot, baseline) = (page.screen(0.0, row.top), page.screen(0.0, row.bottom), page.screen(0.0, row.baseline));
+    let gap = [from.min(to), from.max(to)];
+    let pill = match page.plan.flow {
+        Flow::Lines => {
+            if !room.x_range().contains(middle) || foot.y < room.top() || head.y > room.bottom() - HIGH {
+                return None;
+            }
+            // Under a line that is higher than the page they stand at its foot.
+            let top = (foot.y + begins(page.cx)).min(room.bottom() - HIGH - gap::XS);
+            Pill { caret, cells, right_to_left, middle, top, beside: None, foot: foot.y, baseline: baseline.y, gap, several }
+        }
+        Flow::Columns { rightward } => {
+            let out = !page.band(row.head, row.deep).intersects(room);
+            if !room.y_range().contains(middle) || out {
+                return None;
+            }
+            let top = foot.x + if rightward { begins(page.cx) } else { -begins(page.cx) };
+            Pill { caret, cells, right_to_left, middle, top, beside: Some(rightward), foot: foot.x, baseline: baseline.x, gap, several }
+        }
+    };
+    (!pill.cells.is_empty()).then_some(pill)
 }
 
 fn pill(page: &Page<'_>, doc: &DocState, tab: &Tab, caret: Caret) -> Option<Pill> {
@@ -833,7 +937,8 @@ fn selected(page: &Page<'_>, doc: &DocState, tab: &Tab) -> Vec<Pill> {
         }
         let field = facing(letter, part == Part::Before);
         let (mut by_master, mut linked): (Vec<(String, Vec<String>)>, Vec<&str>) = (Vec::new(), Vec::new());
-        for letter in letters.iter().filter(|letter| sides(page.cx, doc, letter).is_some()) {
+        let standing = letter.stands();
+        for letter in letters.iter().filter(|letter| letter.stands() == standing && sides(page.cx, doc, letter).is_some()) {
             // One that its components set is left out by the engine, which says so.
             if set_by(doc, letter, field).is_some_and(|(link, ..)| link.as_deref() != Some("auto")) {
                 if !linked.contains(&letter.glyph.as_str()) {
@@ -848,7 +953,19 @@ fn selected(page: &Page<'_>, doc: &DocState, tab: &Tab) -> Vec<Pill> {
                 None => by_master.push((letter.master.clone(), vec![letter.glyph.clone()])),
             }
         }
-        let several = OfSeveral { letters: by_master, field, linked: linked.len() };
+        // The commands that add to a side are those of a line: in a column each letter gets its own number.
+        let mut stand: Vec<(String, String, [f64; 2])> = Vec::new();
+        if standing {
+            for (master, glyphs) in &by_master {
+                for name in glyphs {
+                    let of = letters.iter().find(|letter| &letter.glyph == name && &letter.master == master);
+                    if let Some((top, bottom)) = of.and_then(|letter| sides(page.cx, doc, letter)) {
+                        stand.push((master.clone(), name.clone(), [top, bottom]));
+                    }
+                }
+            }
+        }
+        let several = OfSeveral { letters: by_master, field, linked: linked.len(), stand };
         (!several.letters.is_empty()).then(|| Cell {
             part,
             icon: icon_of(field),
@@ -867,7 +984,13 @@ fn selected(page: &Page<'_>, doc: &DocState, tab: &Tab) -> Vec<Pill> {
         .collect();
     // In small text the two would lie on each other.
     if let [one, other] = pills.as_mut_slice() {
-        let least = if several { 60.0 } else { 76.0 };
+        let least = if one.beside.is_some() {
+            HIGH + 4.0
+        } else if several {
+            60.0
+        } else {
+            76.0
+        };
         let (left, right) = if one.middle <= other.middle { (one, other) } else { (other, one) };
         let missing = least - (right.middle - left.middle);
         if left.top == right.top && missing > 0.0 {
@@ -886,18 +1009,17 @@ fn rooms(page: &Page<'_>, doc: &DocState, drag: &Drag) -> Vec<(Rect, bool)> {
     let changes = |letter: &Letter| of.glyph == letter.glyph && of.master == letter.master;
     let mut rooms = Vec::new();
     for row in &page.plan.rows {
-        let (top, bottom) = (page.screen(0.0, row.top).y, page.screen(0.0, row.bottom).y);
-        if bottom < page.room.top() || top > page.room.bottom() {
+        if !page.band(row.top, row.bottom).intersects(page.room) {
             continue;
         }
         for letter in row.letters.iter().filter(|letter| letter.part_of.is_none() && changes(letter)) {
             let Some((left, right)) = sides(page.cx, doc, letter) else { continue };
             let end = letter.x + letter.advance;
-            let at_left = (field == Field::Left || drag.wide).then_some((letter.x, letter.x + left * row.scale));
-            let at_right = (field == Field::Right || drag.wide).then_some((end - right * row.scale, end));
-            for (from, to) in [at_left, at_right].into_iter().flatten() {
-                let (from, to) = (page.screen(from, 0.0).x, page.screen(to, 0.0).x);
-                rooms.push((Rect::from_x_y_ranges(from.min(to)..=from.max(to), top..=bottom), drag.of == Some(letter.at)));
+            let [start, _] = ends(letter);
+            let at_start = (field == start || drag.wide).then_some((letter.x, letter.x + left * row.scale));
+            let at_end = (field != start || drag.wide).then_some((end - right * row.scale, end));
+            for (from, to) in [at_start, at_end].into_iter().flatten() {
+                rooms.push((page.area((from, row.top), (to, row.bottom)), drag.of == Some(letter.at)));
             }
         }
     }

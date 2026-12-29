@@ -81,7 +81,7 @@ mod widths;
 
 use egui::Rect;
 use glyphcraft_kit::engine::model::LayerSide;
-use glyphcraft_kit::{Cx, Fit, Look, Part, PartDef, RowDef, RowState, Tool, Ui, Value, size};
+use glyphcraft_kit::{Cx, Direction, Fit, Look, Part, PartDef, RowDef, RowState, Tool, Ui, Value, size};
 
 use plan::Plan;
 
@@ -93,7 +93,7 @@ pub fn part() -> Box<dyn Part> {
 pub const PARTS: [PartDef; 1] = [PartDef::new(foot::WINDOW, || Box::new(alone::Alone::default()))];
 
 /// The menu rows the canvas carries out.
-pub const ROWS: [RowDef; 26] = [
+pub const ROWS: [RowDef; 30] = [
     RowDef::new("view.zoom-in", |cx| cx.change_tab(|tab| camera::zoom_middle(tab, 1.25))).when(in_tab),
     RowDef::new("view.zoom-out", |cx| cx.change_tab(|tab| camera::zoom_middle(tab, 0.8))).when(in_tab),
     RowDef::new("view.zoom-to-letter", |cx| cx.change_tab(|tab| tab.fit = Some(Fit::Letter))).when(in_tab),
@@ -115,6 +115,10 @@ pub const ROWS: [RowDef; 26] = [
     })
     .when(|cx| if cx.letter().is_some() { in_tab(cx) } else { RowState::OFF }),
     RowDef::new("view.actual-size", |cx| cx.change_tab(camera::actual_size)).when(in_tab),
+    RowDef::new("view.direction.automatic", |cx| turn(cx, Direction::Automatic)).when(|cx| turned(cx, Direction::Automatic)),
+    RowDef::new("view.direction.left-to-right", |cx| turn(cx, Direction::LeftToRight)).when(|cx| turned(cx, Direction::LeftToRight)),
+    RowDef::new("view.direction.right-to-left", |cx| turn(cx, Direction::RightToLeft)).when(|cx| turned(cx, Direction::RightToLeft)),
+    RowDef::new("view.direction.top-to-bottom", |cx| turn(cx, Direction::TopToBottom)).when(|cx| turned(cx, Direction::TopToBottom)),
     RowDef::new(METRICS, |cx| cx.switch(METRICS, !cx.is_on(METRICS))).when(|cx| ticked(cx, METRICS)),
     RowDef::new(CHARACTER_SQUARE, |cx| cx.switch(CHARACTER_SQUARE, !cx.is_on(CHARACTER_SQUARE))).when(|cx| ticked(cx, CHARACTER_SQUARE)),
     RowDef::new(NUMBERS, |cx| cx.switch(NUMBERS, !cx.is_on(NUMBERS))).when(|cx| ticked(cx, NUMBERS)),
@@ -160,6 +164,15 @@ pub(crate) const COUNTERS: &str = "view.show-counters";
 pub(crate) const MEASUREMENT_LINE: &str = "view.show-measurement-line";
 pub(crate) const GROUP_MEMBERS: &str = "view.show-group-members";
 pub(crate) const PREVIEW: &str = "view.show-preview";
+
+/// The direction of the text in the tab in front.
+fn turn(cx: &Cx<'_>, way: Direction) {
+    cx.change_tab(move |tab| tab.direction = way);
+}
+
+fn turned(cx: &Cx<'_>, way: Direction) -> RowState {
+    cx.tab().map_or(RowState::OFF, |tab| RowState { enabled: true, checked: Some(tab.direction == way) })
+}
 
 fn in_tab(cx: &Cx<'_>) -> RowState {
     if cx.tab().is_some() { RowState::ON } else { RowState::OFF }
@@ -297,7 +310,11 @@ fn see(cx: &Cx<'_>, tab: &glyphcraft_kit::state::Tab, plan: &Plan, uses: &mut Op
     }
     let glyphcraft_kit::Caret { line, at } = tab.caret();
     let beside = [at.checked_sub(1), Some(at)].into_iter().flatten().map(|letter| glyphcraft_kit::Place { line, letter });
+    let stands = |place: Option<glyphcraft_kit::Place>| Some(plan.letter(place?)?.1.stands());
+    let before = at.checked_sub(1).map(|letter| glyphcraft_kit::Place { line, letter });
     let shown = glyphcraft_kit::state::Shown {
+        stands: stands(open.or_else(|| tab.letter_at_cursor())) == Some(true),
+        pair_stands: [stands(before), stands(Some(glyphcraft_kit::Place { line, letter: at }))],
         letters: plan.shown(tab, open.into_iter().chain(beside)),
         right_to_left: plan.reads_left(line, at),
         behind: open.and_then(|open| Some((open, plan.behind_ligature(open)?))),

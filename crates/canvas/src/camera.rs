@@ -79,6 +79,15 @@ impl Page<'_> {
         }
     }
 
+    /// A place of the plan in the font units of a letter's glyph, which in a column can stand upright or lie on its side.
+    pub fn in_glyph(&self, (x, y): (f64, f64), letter: &Letter, scale: f64) -> (f64, f64) {
+        let (x, y) = self.plan.flow.to_canvas(x, y);
+        let (from_x, from_y) = letter.origin();
+        let (from_x, from_y) = self.plan.flow.to_canvas(from_x, from_y);
+        let (right, down) = ((x - from_x) / scale, (y - from_y) / scale);
+        if letter.lies() { (down, right) } else { (right, -down) }
+    }
+
     /// The point of the canvas under a point of the screen, as the camera counts it.
     pub fn spot(&self, at: Pos2) -> (f64, f64) {
         let (x, y) = (f64::from(at.x - self.room.left()), f64::from(at.y - self.room.top()));

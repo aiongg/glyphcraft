@@ -11,7 +11,8 @@ pub(crate) struct OfLetter {
     pub glyph: String,
     pub master: String,
     pub field: Field,
-    /// Both sides at the press, left and right. `None` for one that a link sets.
+    /// Both sides at the press: left and right, or top and bottom of a letter that stands in a column. `None` for one that
+    /// a link sets.
     pub sides: [Option<f64>; 2],
 }
 
@@ -23,6 +24,8 @@ pub(crate) struct OfSeveral {
     pub field: Field,
     /// How many letters have a side that is linked. They are not among `letters`.
     pub linked: usize,
+    /// Letters that stand in a column: the master, the glyph, and its top and bottom at the press.
+    pub stand: Vec<(String, String, [f64; 2])>,
 }
 
 /// One way to write the kerning of a pair: a command without its value, and the names of what it is written to.
@@ -60,6 +63,22 @@ const LEFT: &str = "spacing.setLeftSidebearing";
 const RIGHT: &str = "spacing.setRightSidebearing";
 const WIDER_LEFT: &str = "spacing.increaseLeftSidebearing";
 const WIDER_RIGHT: &str = "spacing.increaseRightSidebearing";
+const TOP: &str = "spacing.setTopSidebearing";
+const BOTTOM: &str = "spacing.setBottomSidebearing";
+
+/// Whether this is the side at the start of a letter along its line.
+fn first(field: Field) -> bool {
+    matches!(field, Field::Left | Field::Top)
+}
+
+fn side_name(field: Field) -> &'static str {
+    match field {
+        Field::Left => "Left Side",
+        Field::Top => "Top Side",
+        Field::Bottom => "Bottom Side",
+        _ => "Right Side",
+    }
+}
 
 fn batch(label: String, mut steps: Vec<(&'static str, Value)>, glyphs: usize) -> Option<Order> {
     if steps.len() == 1 {
@@ -77,41 +96,37 @@ impl Target {
             Target::Letter(OfLetter { glyph, master, field, sides: [left, right] }) => {
                 let set = |command: &'static str, value: f64| (command, json!({ "glyphs": [glyph], "layer": master, "value": value }));
                 let by = to - base;
-                let is_left = *field == Field::Left;
+                let is_first = first(*field);
+                let [start, end] = if matches!(field, Field::Top | Field::Bottom) { [TOP, BOTTOM] } else { [LEFT, RIGHT] };
                 let mut steps = Vec::new();
-                if let Some(value) = left.filter(|_| is_left || wide) {
-                    steps.push(set(LEFT, if is_left { to } else { value + by }));
+                if let Some(value) = left.filter(|_| is_first || wide) {
+                    steps.push(set(start, if is_first { to } else { value + by }));
                 }
-                if let Some(value) = right.filter(|_| !is_left || wide) {
-                    steps.push(set(RIGHT, if is_left { value + by } else { to }));
+                if let Some(value) = right.filter(|_| !is_first || wide) {
+                    steps.push(set(end, if is_first { value + by } else { to }));
                 }
-                let side = if wide {
-                    "Sides"
-                } else if is_left {
-                    "Left Side"
-                } else {
-                    "Right Side"
-                };
+                let side = if wide { "Sides" } else { side_name(*field) };
                 batch(format!("{side} of {glyph}"), steps, 1)
             }
-            Target::Several(OfSeveral { letters, field, .. }) => {
-                let is_left = *field == Field::Left;
+            Target::Several(OfSeveral { letters, field, stand, .. }) => {
+                let is_first = first(*field);
                 let mut steps = Vec::new();
-                for (master, glyphs) in letters {
-                    for (command, on) in [(WIDER_LEFT, is_left || wide), (WIDER_RIGHT, !is_left || wide)] {
+                for (master, glyph, [top, bottom]) in stand {
+                    for (command, value, on) in [(TOP, top, is_first || wide), (BOTTOM, bottom, !is_first || wide)] {
+                        if on {
+                            steps.push((command, json!({ "glyphs": [glyph], "layer": master, "value": value + to - base })));
+                        }
+                    }
+                }
+                for (master, glyphs) in letters.iter().filter(|_| stand.is_empty()) {
+                    for (command, on) in [(WIDER_LEFT, is_first || wide), (WIDER_RIGHT, !is_first || wide)] {
                         if on {
                             steps.push((command, json!({ "glyphs": glyphs, "layer": master, "amount": to - base })));
                         }
                     }
                 }
                 let count = letters.iter().map(|(_, glyphs)| glyphs.len()).sum();
-                let side = if wide {
-                    "Sides"
-                } else if is_left {
-                    "Left Sides"
-                } else {
-                    "Right Sides"
-                };
+                let side = if wide { "Sides".to_owned() } else { format!("{}s", side_name(*field)) };
                 batch(format!("{side} of {count} Letters"), steps, count)
             }
             Target::Pair(OfPair { locks, alone }) => {

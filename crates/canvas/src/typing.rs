@@ -9,7 +9,8 @@ use glyphcraft_kit::{Caret, Cx, Front, Place, clip, gap, json, plain, size};
 use glyphcraft_spacing::kerning::KernIndex;
 use glyphcraft_widgets::pair_context::PairContext;
 
-use crate::{Page, accents, behind, put};
+use crate::plan::Flow;
+use crate::{Page, accents, behind, gaps, put};
 
 /// The most characters taken at once: a longer text is pasted by mistake.
 const MOST: usize = 20_000;
@@ -50,6 +51,7 @@ pub(crate) fn take(ui: &Ui, page: &Page<'_>) {
     let mut missing = String::new();
     let (mut drawing, mut pasted, mut ends) = (false, false, false);
     let mut words = None;
+    let flow = page.plan.flow;
     ui.input(|input| {
         for event in &input.events {
             match event {
@@ -67,14 +69,14 @@ pub(crate) fn take(ui: &Ui, page: &Page<'_>) {
                     letters(font, text, true, &mut typed, &mut missing);
                 }
                 Event::Key { key, pressed: true, modifiers, .. } if !modifiers.command && !modifiers.ctrl => typed.extend(
-                    match key {
+                    match along_line(flow, *key) {
                         Key::Enter => Some(Typed::Line),
                         Key::Backspace => Some(Typed::Back),
                         Key::Delete => Some(Typed::Forward),
                         Key::ArrowLeft if modifiers.alt => Some(Typed::Word(left)),
                         Key::ArrowRight if modifiers.alt => Some(Typed::Word(!left)),
                         Key::ArrowLeft | Key::ArrowRight => {
-                            let right = *key == Key::ArrowRight;
+                            let right = along_line(flow, *key) == Key::ArrowRight;
                             Some(match page.plan.beside(caret.line, caret.at, right) {
                                 Some(at) => {
                                     caret.at = at;
@@ -143,6 +145,20 @@ pub(crate) fn take(ui: &Ui, page: &Page<'_>) {
     ui.ctx().request_repaint();
 }
 
+/// The key that does the same in a line: in columns ↑ and ↓ go along the column, and ← and → from column to column.
+fn along_line(flow: Flow, key: Key) -> Key {
+    let Flow::Columns { rightward } = flow else { return key };
+    match key {
+        Key::ArrowUp => Key::ArrowLeft,
+        Key::ArrowDown => Key::ArrowRight,
+        Key::ArrowLeft if rightward => Key::ArrowUp,
+        Key::ArrowLeft => Key::ArrowDown,
+        Key::ArrowRight if rightward => Key::ArrowDown,
+        Key::ArrowRight => Key::ArrowUp,
+        other => other,
+    }
+}
+
 /// `font`: the names typed after a slash become their glyphs.
 fn carry_out(tab: &mut Tab, font: Option<&Font>, typed: Vec<(Typed, bool)>) {
     for (typed, shift) in typed {
@@ -198,7 +214,9 @@ fn carry_out(tab: &mut Tab, font: Option<&Font>, typed: Vec<(Typed, bool)>) {
 /// What a key has just changed at a letter, for the number that shows there for a moment.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Changed {
+    /// The left side, or the top of a letter that stands in a column.
     Left,
+    /// The right side, or the bottom.
     Right,
     Both,
     Kerning,
@@ -234,30 +252,28 @@ pub(crate) fn changed(ui: &Ui, page: &Page<'_>) {
     if row.scale <= 0.0 {
         return;
     }
-    let sides = || {
-        let path = page.cx.letters.outline(doc, &letter.glyph, &letter.master).filter(|path| !path.elements().is_empty())?;
-        let bounds = kurbo::Shape::bounding_box(&*path);
-        Some((bounds.x0.round(), (letter.advance / row.scale - bounds.x1).round()))
-    };
+    let sides = || gaps::sides(page.cx, doc, letter).map(|(a, b)| (a.round(), b.round()));
+    let [start, end] = if letter.stands() { ["Top", "Bottom"] } else { ["Left", "Right"] };
     let (x, words) = match flash.changed {
         Changed::Kerning => (letter.edges[0], sides_words("Kerning", (letter.kern / row.scale).round())),
         Changed::Left => match sides() {
-            Some((value, _)) => (letter.x, sides_words("Left", value)),
+            Some((value, _)) => (letter.x, sides_words(start, value)),
             None => return,
         },
         Changed::Right => match sides() {
-            Some((_, value)) => (letter.x + letter.advance, sides_words("Right", value)),
+            Some((_, value)) => (letter.x + letter.advance, sides_words(end, value)),
             None => return,
         },
         Changed::Both => match sides() {
-            Some((a, b)) => (letter.x + letter.advance / 2.0, format!("{}  ·  {}", sides_words("Left", a), sides_words("Right", b))),
+            Some((a, b)) => (letter.x + letter.advance / 2.0, format!("{}  ·  {}", sides_words(start, a), sides_words(end, b))),
             None => return,
         },
     };
-    let spot = page.screen(x, letter.baseline) + vec2(0.0, gap::L);
+    let (spot, align) =
+        if page.plan.flow.columns() { page.under(x, row, gap::L) } else { (page.screen(x, letter.baseline) + vec2(0.0, gap::L), Align2::CENTER_TOP) };
     let painter = ui.painter().with_clip_rect(page.room);
     let galley = painter.layout_no_wrap(words, FontId::proportional(size::WORDS), page.look.paper);
-    let pill = Align2::CENTER_TOP.anchor_size(spot, galley.size()).expand2(vec2(gap::S, gap::XS));
+    let pill = align.anchor_size(spot, galley.size()).expand2(vec2(gap::S, gap::XS));
     painter.rect_filled(pill, size::RADIUS, page.look.hand);
     painter.galley(pill.min + vec2(gap::S, gap::XS), galley, page.look.paper);
     ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(left));
@@ -267,13 +283,17 @@ fn sides_words(name: &str, value: f64) -> String {
     format!("{name} {value}")
 }
 
+/// In columns these are ↑ and ↓, the sides are top and bottom, and an upright pair takes the vertical kerning.
+///
 /// ← and → with ⌘ change the right side of the letter at the cursor, with ⌥⌘ its left side, with ⌃⌘ they move its
 /// drawing, and with ⌃⌥ they kern the pair at the cursor; off a Mac that is Alt alone. ⇧ takes 10. `true` when one was pressed.
 fn spaced(ui: &Ui, page: &Page<'_>) -> bool {
     let mac = cfg!(target_os = "macos");
+    let columns = page.plan.flow.columns();
+    let (back, on) = if columns { (Key::ArrowUp, Key::ArrowDown) } else { (Key::ArrowLeft, Key::ArrowRight) };
     let pressed = ui.input(|input| {
         input.events.iter().find_map(|event| match event {
-            Event::Key { key: key @ (Key::ArrowLeft | Key::ArrowRight), pressed: true, modifiers, .. } => Some((*key == Key::ArrowRight, *modifiers)),
+            Event::Key { key, pressed: true, modifiers, .. } if *key == back || *key == on => Some((*key == on, *modifiers)),
             _ => None,
         })
     });
@@ -281,6 +301,7 @@ fn spaced(ui: &Ui, page: &Page<'_>) -> bool {
     let kerns = if mac { held.ctrl && held.alt && !held.command } else { held.alt && !held.ctrl };
     let (Caret { line, at }, by) = (tab.caret(), if held.shift { 10 } else { 1 });
     let letter = |at: Option<usize>| at.and_then(|letter| tab.shown_letter(Place { line, letter })).map(str::to_owned);
+    let stands = |at: Option<usize>| at.and_then(|letter| page.plan.letter(Place { line, letter })).is_some_and(|(_, letter)| letter.stands());
     if kerns {
         let master = page.cx.master_beside(tab.caret());
         if tab.mode == Mode::Spacing {
@@ -290,13 +311,22 @@ fn spaced(ui: &Ui, page: &Page<'_>) -> bool {
         } else if let Some(master) = master
             && let (Some(left), Some(right)) = (letter(at.checked_sub(1)), letter(Some(at)))
         {
+            let upright = stands(Some(at));
+            if stands(at.checked_sub(1)) != upright {
+                page.cx.say("No kerning counts between an upright letter and one on its side".to_owned());
+                return true;
+            }
             flash(ui, page, Place { line, letter: at }, Changed::Kerning);
-            if tab.mode == Mode::Context {
+            if tab.mode == Mode::Context && !upright {
                 context(page, &tab.shown_line(line), at, master, if wider { by } else { -by });
                 return true;
             }
             let command = if wider { "kerning.increaseLeft" } else { "kerning.decreaseLeft" };
-            let direction = if page.plan.reads_left(line, at) { "rtl" } else { "ltr" };
+            let direction = match (upright, page.plan.reads_left(line, at)) {
+                (true, _) => "vertical",
+                (false, true) => "rtl",
+                (false, false) => "ltr",
+            };
             page.cx.run(command, json!({ "left": left, "right": right, "master": master, "direction": direction, "amount": by }));
         }
         return true;
@@ -324,7 +354,23 @@ fn spaced(ui: &Ui, page: &Page<'_>) -> bool {
             (false, false) => Changed::Right,
         };
         flash(ui, page, own, changed);
-        page.cx.work(move |session, _, _| match session.execute(command, &json!({ "glyphs": [name], "layer": master, "amount": by })) {
+        let mut order = (command, json!({ "glyphs": [name], "layer": master, "amount": by }));
+        // A letter that stands in a column has a top and a bottom, which are set to numbers.
+        if let Some((_, letter)) = page.plan.letter(own).filter(|(_, letter)| letter.stands()) {
+            let Some((top, bottom)) = page.cx.doc().and_then(|doc| gaps::sides(page.cx, doc, letter)) else { return true };
+            let by = f64::from(if wider { by } else { -by });
+            let set = |command: &str, value: f64| json!({ "command": command, "params": { "glyphs": [name], "layer": master, "value": value } });
+            let (label, steps) = match changed {
+                Changed::Both => {
+                    ("Shift Outline", vec![set("spacing.setTopSidebearing", top + by), set("spacing.setBottomSidebearing", bottom - by)])
+                }
+                Changed::Left => ("Top Side", vec![set("spacing.setTopSidebearing", top + by)]),
+                _ => ("Bottom Side", vec![set("spacing.setBottomSidebearing", bottom + by)]),
+            };
+            order = ("command.batch", json!({ "label": format!("{label} of {name}"), "steps": steps }));
+        }
+        let (command, params) = order;
+        page.cx.work(move |session, _, _| match session.execute(command, &params) {
             Ok(reply) if reply.get("skipped").and_then(|skipped| skipped.as_array()).is_some_and(|skipped| !skipped.is_empty()) => {
                 Some(format!("{name} keeps its sides: it is locked, or its components set them"))
             }

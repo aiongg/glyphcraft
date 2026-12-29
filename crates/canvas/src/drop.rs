@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use egui::{Pos2, Rect, Stroke, StrokeKind, Ui, pos2};
+use egui::{Pos2, Stroke, StrokeKind, Ui};
 use glyphcraft_widgets::{cursor, files_in};
 
 use crate::Page;
@@ -58,8 +58,7 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>) {
     }
     let found = if fonts { under(page, at) } else { letter_at(page, at).filter(|_| count == 1) };
     let Some((row, letter)) = found.filter(|_| here) else { return };
-    let (from, to) = (page.screen(letter.left(), row.top), page.screen(letter.left() + letter.advance, row.bottom));
-    let rect = Rect::from_two_pos(pos2(from.x, from.y), pos2(to.x, to.y));
+    let rect = page.area((letter.left(), row.top), (letter.left() + letter.advance, row.bottom));
     ui.painter().rect(rect, 2.0, page.look.hold.gamma_multiply(0.08), Stroke::new(2.0, page.look.hold), StrokeKind::Inside);
 }
 

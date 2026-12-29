@@ -24,6 +24,8 @@ enum Field {
     Left,
     Width,
     Right,
+    Origin,
+    Nothing,
     LeftGroup,
     RightGroup,
     Unicode,
@@ -36,6 +38,14 @@ const COLUMNS: &Group<Field> = &[
     Column::two(92.0, Width, Unicode).grows(),
     Column::two(92.0, Right, RightGroup).grows(),
 ];
+/// In a column the fields go from top to bottom, and the vertical origin stands beside the character.
+const IN_COLUMN: &Group<Field> = &[
+    Column::two(150.0, Name, Master),
+    Column::two(92.0, Field::Left, LeftGroup).grows(),
+    Column::two(92.0, Width, Unicode).grows(),
+    Column::two(92.0, Right, RightGroup).grows(),
+    Column::two(92.0, Field::Origin, Field::Nothing),
+];
 /// From this width of the bar on the fields for sides have room for a long link.
 const ROOMY: f32 = 1250.0;
 const EXTRA: f32 = 20.0;
@@ -45,6 +55,12 @@ type Metric = (&'static str, &'static str, &'static str, &'static str, &'static 
 const LEFT: Metric = ("side-left", "Left", "left", "spacing.setLeftSidebearing", "spacing.increaseLeftSidebearing");
 const WIDTH: Metric = ("advance", "Width", "width", "spacing.setWidth", "spacing.increaseRightSidebearing");
 const RIGHT: Metric = ("side-right", "Right", "right", "spacing.setRightSidebearing", "spacing.increaseRightSidebearing");
+// Of a letter that stands in a column. No command adds to these: a step sets the number.
+const TOP: Metric = ("side-top", "Top", "top", "spacing.setTopSidebearing", "");
+const HEIGHT: Metric = ("advance-height", "Height", "vertWidth", "spacing.setVerticalWidth", "");
+const BOTTOM: Metric = ("side-bottom", "Bottom", "bottom", "spacing.setBottomSidebearing", "");
+/// Where the baseline of a column hangs, under the height.
+const ORIGIN: Metric = ("advance-height", "Vertical Origin", "vertOrigin", "spacing.setVerticalOrigin", "");
 
 #[derive(Default)]
 pub struct Letter {
@@ -108,12 +124,19 @@ impl Part for Letter {
         let answer = self.answer(ui, cx);
         let shown = Shown::of(cx, answer.as_ref(), self.of(answer.as_ref()));
         let fit = Fit { extra: if ui.available_width() < ROOMY { 0.0 } else { EXTRA } };
-        grid::show(ui, &[COLUMNS], fit, &mut self.more, |ui, field| match field {
+        let stands = cx.tab().is_some_and(|tab| tab.shown.stands);
+        let [first, middle, last] = if stands { [TOP, HEIGHT, BOTTOM] } else { [LEFT, WIDTH, RIGHT] };
+        let columns = if stands { IN_COLUMN } else { COLUMNS };
+        grid::show(ui, &[columns], fit, &mut self.more, |ui, field| match field {
             Name => shown.name(ui, cx, &mut self.renamed),
             Master => master(ui, cx),
-            Field::Left => shown.metric(ui, cx, LEFT),
-            Width => shown.metric(ui, cx, WIDTH),
-            Right => shown.metric(ui, cx, RIGHT),
+            Field::Left => shown.metric(ui, cx, first),
+            Width => shown.metric(ui, cx, middle),
+            Right => shown.metric(ui, cx, last),
+            Field::Origin => shown.metric(ui, cx, ORIGIN),
+            Field::Nothing => {}
+            LeftGroup if stands => shown.group(ui, cx, "Top Group", "top", "kerning.setTopGroup"),
+            RightGroup if stands => shown.group(ui, cx, "Bottom Group", "bottom", "kerning.setBottomGroup"),
             LeftGroup => shown.group(ui, cx, "Left Group", "left", "kerning.setLeftGroup"),
             RightGroup => shown.group(ui, cx, "Right Group", "right", "kerning.setRightGroup"),
             Unicode => shown.unicode(ui, cx),
@@ -181,10 +204,20 @@ impl Shown {
     fn metric(&self, ui: &mut Ui, cx: &Cx<'_>, (icon, name, word, to, by): Metric) {
         let open = self.any() && !self.locked && self.glyph_box.get("linked").is_none_or(Value::is_null);
         let width = ui.available_width();
-        match Keyed::of(&self.glyph_box, word).icon(icon).show(ui, name, &self.of, open, width) {
+        // A height and a vertical origin that the layer doesn't store are the master's.
+        let layer = self.layer();
+        let own = cx.font().and_then(|font| font.glyph(&self.one)).and_then(|glyph| layer.as_str().and_then(|layer| glyph.layer(layer)));
+        let standard = !self.several
+            && own.is_some_and(|layer| match word {
+                "vertWidth" => layer.info.vert_width.is_none(),
+                "vertOrigin" => layer.info.vert_origin.is_none(),
+                _ => false,
+            });
+        match Keyed::of(&self.glyph_box, word).icon(icon).gray(standard).show(ui, name, &self.of, open, width) {
             Some(Entered::Set(value)) => {
                 cx.enter(format!("{name} of {}", self.of), to, json!({ "glyphs": self.names(), "layer": self.layer(), "value": value }));
             }
+            Some(Entered::By(amount)) if by.is_empty() => add(cx, (word, to), self.names(), self.layer(), amount),
             Some(Entered::By(amount)) => step(cx, (word, by), self.names(), self.layer(), amount),
             None => {}
         }
@@ -200,7 +233,10 @@ impl Shown {
         }
         let width = ui.available_width();
         let (entered, field) = line.shown(ui, width);
-        group_menu(ui, cx, &field, side, (!group.is_empty() && !mixed).then_some(group));
+        // The window Kerning Groups has the sides of a line.
+        if matches!(side, "left" | "right") {
+            group_menu(ui, cx, &field, side, (!group.is_empty() && !mixed).then_some(group));
+        }
         if let Some(new) = entered.filter(|new| new.trim() != group) {
             cx.enter(format!("{name} of {}", self.of), command, json!({ "glyphs": self.names(), "group": new.trim() }));
         }
@@ -279,6 +315,31 @@ fn step(cx: &Cx<'_>, (word, command): (&'static str, &'static str), names: Value
             many => format!("{many} letters were left out: their spacing is linked to other letters"),
         };
         Some(left_out(skipped).map_or(follow.clone(), |words| format!("{follow}. {words}")))
+    });
+}
+
+/// Adds `amount` to a number that only has a command that sets it: each letter is set to its own number plus that, as one
+/// step. A letter whose number follows a link keeps it.
+fn add(cx: &Cx<'_>, (word, command): (&'static str, &'static str), names: Value, layer: Value, amount: f64) {
+    cx.work(move |session, _, _| {
+        let names = names.as_array().cloned().unwrap_or_default();
+        let mut read = |name: &Value| {
+            let answer = session.query("selection.describe", &json!({ "glyph": name, "layer": layer, "glyphs": [name] })).ok()?;
+            let read = answer.get("glyphBox")?.get("fields")?.get(word)?;
+            let value = read.get("value").and_then(Value::as_f64)?;
+            read.get("key").is_none_or(Value::is_null).then_some(value)
+        };
+        let steps: Vec<Value> = names
+            .iter()
+            .filter_map(|name| Some((name, read(name)?)))
+            .map(|(name, value)| json!({ "command": command, "params": { "glyphs": [name], "layer": layer, "value": value + amount } }))
+            .collect();
+        if steps.is_empty() {
+            return Some("Nothing to change: the number is linked, or the glyph has no drawing".to_owned());
+        }
+        let label =
+            format!("{} of {} {}", command.trim_start_matches("spacing.set"), steps.len(), if steps.len() == 1 { "Letter" } else { "Letters" });
+        session.execute("command.batch", &json!({ "label": label, "steps": steps })).err().map(|e| plain(&e))
     });
 }
 
