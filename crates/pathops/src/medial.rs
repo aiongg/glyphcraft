@@ -16,14 +16,15 @@ use glyphcraft_geom::{Point, Vec2};
 
 use crate::PathOpError;
 use crate::contour::{Contour, NodeKind};
-use crate::weight::{self, Flaw};
 
 /// Most nodes of one drawing.
 pub const MAX_MEDIAL_NODES: usize = 3000;
 /// Most multiplications of one factorization.
 const MAX_FACTOR_WORK: u64 = 1_500_000_000;
-/// Segment visits of one crossing test.
-const FLAW_WORK: usize = 4_000_000;
+/// Lines a curved piece counts as when crossings are looked for.
+const FLAT: usize = 8;
+/// Most pairs of lines one crossing test compares.
+const CROSSING_WORK: usize = 20_000_000;
 /// The least and the most a drawing is scaled by.
 const SCALES: (f64, f64) = (0.05, 20.0);
 /// The part of the asked thickness that each further try gives up.
@@ -690,7 +691,7 @@ fn settle(
                 Some(row(vec![(2 * i + k, 1.0)], scale * if high { *top } else { *low }, EDGE))
             }))
             .collect();
-        x = shape.solve(rows.iter().chain(held_rows).chain(&kept)).ok_or_else(|| PathOpError::Malformed("the strokes cannot be solved".into()))?;
+        x = shape.solve(rows.iter().chain(held_rows).chain(&kept)).ok_or_else(|| PathOpError::Invalid("the strokes cannot be solved".into()))?;
         let before = (held.len(), short_legs.len(), outside.len());
         for (i, w) in found.whites.iter().enumerate() {
             if w.length > 0.0 && w.dir.dot(value(&x, &w.to) - value(&x, &w.from)) < ROOM * w.length * 0.98 {
@@ -747,23 +748,67 @@ fn check_scaling(s: &Scaling) -> Result<(), PathOpError> {
     let ok = |v: f64| v.is_finite() && (SCALES.0..=SCALES.1).contains(&v);
     let h = s.shares;
     if !(ok(s.x) && ok(s.y) && s.em.is_finite() && s.em > 0.0) {
-        return Err(PathOpError::Malformed(format!("strokes are kept at scales from {} to {} times", SCALES.0, SCALES.1)));
+        return Err(PathOpError::Invalid(format!("strokes are kept at scales from {} to {} times", SCALES.0, SCALES.1)));
     }
     if ![h.upright, h.level, h.serif_length, h.serif_thickness].into_iter().all(ok) {
-        return Err(PathOpError::Malformed(format!("a share is from {} to {}", SCALES.0, SCALES.1)));
+        return Err(PathOpError::Invalid(format!("a share is from {} to {}", SCALES.0, SCALES.1)));
     }
     Ok(())
+}
+
+/// The pairs of contours (or one with itself) whose outlines run across each other; `None` when there is too much to
+/// compare.
+fn crossings(contours: &[Contour]) -> Result<Option<BTreeSet<(usize, usize)>>, PathOpError> {
+    struct Line {
+        contour: usize,
+        a: Point,
+        b: Point,
+    }
+    let d = drawing(contours)?;
+    let mut lines = Vec::new();
+    for (contour, list) in d.contours.iter().enumerate() {
+        for piece in list {
+            let steps = if piece.c.len() == 2 { 1 } else { FLAT };
+            let mut last = value(&d.points, &piece.point(0.0));
+            for i in 1..=steps {
+                let next = value(&d.points, &piece.point(i as f64 / steps as f64));
+                lines.push(Line { contour, a: last, b: next });
+                last = next;
+            }
+        }
+    }
+    lines.sort_by(|a, b| a.a.x.min(a.b.x).total_cmp(&b.a.x.min(b.b.x)));
+    // Ends that only meet do not cross.
+    let cross = |p: &Line, q: &Line| {
+        let side = |a: Point, b: Point, c: Point| (b - a).cross(c - a);
+        side(p.a, p.b, q.a) * side(p.a, p.b, q.b) < -1e-6 && side(q.a, q.b, p.a) * side(q.a, q.b, p.b) < -1e-6
+    };
+    let mut out = BTreeSet::new();
+    let mut work = 0usize;
+    for (i, p) in lines.iter().enumerate() {
+        let right = p.a.x.max(p.b.x);
+        for q in lines.iter().skip(i + 1).take_while(|q| q.a.x.min(q.b.x) <= right) {
+            work += 1;
+            if work > CROSSING_WORK {
+                return Ok(None);
+            }
+            if cross(p, q) {
+                out.insert((p.contour.min(q.contour), p.contour.max(q.contour)));
+            }
+        }
+    }
+    Ok(Some(out))
 }
 
 /// The first of the tries `make(part)`, from all of the asked thickness down, that does not cross itself where the
 /// plainly scaled drawing does not; else the plain one.
 fn untangled(
     plain: Vec<Contour>,
-    em: f64,
     plain_share: Vec2,
     asked: Vec2,
     mut make: impl FnMut(Vec2) -> Result<Vec<Contour>, PathOpError>,
 ) -> Result<Kept, PathOpError> {
+    let had = crossings(&plain)?;
     let mut part = 1.0;
     let mut last = None;
     while part > 0.0 {
@@ -775,8 +820,12 @@ fn untangled(
         }
         last = Some(now);
         let after = make(now)?;
-        let mut work = FLAW_WORK;
-        if !weight::flaws(&plain, &after, em, &mut work)?.iter().any(|f| matches!(f, Flaw::Crosses(_))) {
+        let new = match (&had, crossings(&after)?) {
+            (Some(had), Some(has)) => !has.is_subset(had),
+            // Too much to compare: the drawing is taken as it comes out.
+            _ => false,
+        };
+        if !new {
             return Ok(kept(&after, part));
         }
         part -= STEP;
@@ -800,21 +849,36 @@ pub fn keep(contours: &[Contour], scaling: &Scaling) -> Result<Kept, PathOpError
     }
     let feet = serifs(&d, &scaling.heights, scaling.em);
     let shares = scaling.shares;
-    untangled(plain, scaling.em, s, Vec2::new(shares.upright, shares.level), |now| {
+    untangled(plain, s, Vec2::new(shares.upright, shares.level), |now| {
         let shares = Shares { upright: now.x, level: now.y, ..shares };
         Ok(placed(contours, &settle(&d, &flat, &found, &feet, s, short, shares)?))
     })
 }
 
-/// How thick the upright and level strokes of `d` are, and of `other`, between the same points.
+/// The middle one of `values`, each counted as long as its `weight`.
+fn weighed(mut values: Vec<(f64, f64)>) -> Option<f64> {
+    values.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let half = values.iter().map(|v| v.1).sum::<f64>() / 2.0;
+    let mut sum = 0.0;
+    let middle = values.iter().find(|v| {
+        sum += v.1;
+        sum >= half
+    });
+    middle.map(|v| v.0)
+}
+
+/// How thick the upright and level strokes of `d` are, and of `other`, between the same points. A stroke counts by the
+/// length of its edges, so that the many short ends of serifs do not pass for strokes.
 fn thickness(d: &Drawing, other: &[Point], em: f64) -> (Option<(f64, f64)>, Option<(f64, f64)>) {
     let flat: Vec<&Piece> = d.contours.iter().flatten().collect();
     let (_, reach) = measure(d, &flat, em);
     let found = facing(d, &flat, Vec2::new(1.0, 1.0), &reach, false);
+    let long = |k: usize| flat.get(k).map_or(0.0, |p| p.end(&d.points, false).distance(p.end(&d.points, true)));
     let of = |upright: bool| {
         let ribs = found.ribs.iter().filter(|r| if upright { r.normal.x.abs() > 0.9 } else { r.normal.y.abs() > 0.9 });
-        let (a, b): (Vec<f64>, Vec<f64>) = ribs.map(|r| (r.length, r.normal.dot(value(other, &r.to) - value(other, &r.from)))).unzip();
-        median(a, 0.5).zip(median(b, 0.5))
+        let (a, b): (Vec<_>, Vec<_>) =
+            ribs.map(|r| ((r.length, long(r.piece)), (r.normal.dot(value(other, &r.to) - value(other, &r.from)), long(r.piece)))).unzip();
+        weighed(a).zip(weighed(b))
     };
     (of(true), of(false))
 }
@@ -850,7 +914,7 @@ fn fit(size: (f64, f64), stroke: (f64, f64), scale: f64, share: f64) -> Option<(
 /// they were. The serif shares do not apply: serifs go as the two drawings have them.
 pub fn blend(contours: &[Contour], second: &Second, scaling: &Scaling) -> Result<Kept, PathOpError> {
     check_scaling(scaling)?;
-    let no = |why: &str| PathOpError::Malformed(why.into());
+    let no = |why: &str| PathOpError::Invalid(why.into());
     if !same_nodes(contours, second.drawing) {
         return Err(no("the drawings of the two masters do not match"));
     }
@@ -878,7 +942,7 @@ pub fn blend(contours: &[Contour], second: &Second, scaling: &Scaling) -> Result
     let start = |x: f64| s.x * x;
     let plain_points: Vec<Point> = d.points.iter().map(|p| Point::new(p.x * s.x, p.y * s.y)).collect();
     let asked = Vec2::new(scaling.shares.upright, scaling.shares.level);
-    untangled(placed(contours, &plain_points), scaling.em, s, asked, |now| {
+    untangled(placed(contours, &plain_points), s, asked, |now| {
         let (Some((tx, sx)), Some((ty, sy))) = (fit(widths, upright, s.x, now.x), fit(heights, level, s.y, now.y)) else {
             return Err(no("the strokes of the two masters are too much alike for this size"));
         };
