@@ -475,7 +475,7 @@ impl Part for Canvas {
             open::paint(&inner, &page, &self.hand.borrow(), &self.hints);
             typing = notes::write(&mut inner, &page, &self.hand) | naming::show(&mut inner, &page, &self.hand) | self.stems.show(&mut inner, &page);
             self.faults.show(&mut inner, &page, &self.hand);
-            standing::show(&mut inner, &page);
+            standing::show(&mut inner, &page, self.hand.borrow().cut_locked.as_ref());
             measure::guides(&inner, &page, &mut self.guides);
             dimensions::marks(&inner, &page, &self.cuts);
             dimensions::moves(&inner, &page, &mut self.moving, &self.hand.borrow().overlays);

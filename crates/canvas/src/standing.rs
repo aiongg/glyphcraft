@@ -13,13 +13,14 @@ use glyphcraft_kit::engine::model::{Component, LayerSide, Shape};
 use glyphcraft_kit::message::{Tone, at};
 use glyphcraft_kit::{Tool, json};
 
+use crate::hand::LockedCut;
 use crate::open::{Open, selected_place};
 use crate::{HINTS, Page};
 
 /// How far from the letter something lies far outside, in parts of the em.
 const FAR: f64 = 1.0;
 
-pub(crate) fn show(ui: &mut Ui, page: &Page<'_>) {
+pub(crate) fn show(ui: &mut Ui, page: &Page<'_>, cut: Option<&LockedCut>) {
     let Some(open) = Open::of(page) else { return };
     let (cx, room) = (page.cx, page.room);
     let foot = open.at(open.layer.width, crate::behind::bottom(&open));
@@ -32,6 +33,12 @@ pub(crate) fn show(ui: &mut Ui, page: &Page<'_>) {
         if at(ui, letter, room, Tone::Plain, "This is a version. It is not in the font.", Some("Show Master")) {
             let master = open.master.id.clone();
             cx.desk(move |desk, stand| desk.show_letter_master(stand, &master));
+        }
+    } else if let Some(cut) = cut.filter(|cut| still_locked(page, &open, cut)) {
+        let words = if cut.shapes.len() == 1 { "This shape is locked" } else { "These shapes are locked" };
+        if at(ui, letter, room, Tone::Plain, words, Some("Unlock")) {
+            let side = if cut.side == LayerSide::Background { "background" } else { "foreground" };
+            cx.run("path.unlockPath", json!({ "glyph": cut.glyph, "layer": cut.layer, "side": side, "shapes": cut.shapes }));
         }
     } else if let Some(words) = overlap(&open) {
         at(ui, letter, room, Tone::Warn, &words, None);
@@ -52,6 +59,16 @@ fn overlap(open: &Open<'_>) -> Option<String> {
     let others = open.glyph.layers.iter().filter(|layer| layer.master == open.layer.master && !layer.info.attrs.axis_rules.is_empty());
     let other = others.into_iter().find(|layer| !own.is_empty() && partly_overlap(&own, &layer.info.attrs.axis_rules.in_order(&font.axes)))?;
     Some(format!("The ranges {} and {} overlap", bracket_label(font, &open.layer)?, bracket_label(font, other)?))
+}
+
+/// Whether the Knife is still at the drawing its line went across, and a shape it crossed is still locked.
+fn still_locked(page: &Page<'_>, open: &Open<'_>, cut: &LockedCut) -> bool {
+    let locked = |shape: &Shape| matches!(shape, Shape::Path(path) if path.info.locked);
+    page.cx.tool() == Tool::Knife
+        && open.glyph.name.as_str() == cut.glyph
+        && open.layer.id == cut.layer
+        && open.side == cut.side
+        && cut.shapes.iter().any(|&at| open.layer.shapes.get(at).is_some_and(locked))
 }
 
 /// The master whose hints are exported, id and name, while the open drawing of another one has hints by hand.
