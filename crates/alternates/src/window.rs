@@ -250,6 +250,21 @@ impl Alternates {
                 self.choose(key);
                 self.list.reveal = true;
             }
+            Some(RuleAsked::For { letter, next, previous }) => {
+                let mut rule = Rule::new();
+                // The person picks Between, After or Before there.
+                if let Some(next) = next {
+                    rule.form = Form::Before;
+                    rule.after = vec![Member::glyph(&next)];
+                } else if let Some(previous) = previous {
+                    rule.form = Form::After;
+                    rule.before = vec![Member::glyph(&previous)];
+                }
+                rule.changes = vec![(letter, None)];
+                let key = self.draft(rule, None, None);
+                self.choose(key);
+                self.list.reveal = true;
+            }
             None => {}
         }
     }
