@@ -365,7 +365,10 @@ fn remove_color(s: &mut Session, raw: &Value) -> Result<Value> {
         } else {
             String::new()
         };
-        return Err(p.bad(format!("color {row} is used by {named}{more}: give those layers another color first")));
+        // The swatches have no numbers: the color is said by its code.
+        let code = palettes.get(0, row).map_or_else(|| row.to_string(), |color| color.hex());
+        let code = code.strip_suffix("FF").filter(|short| short.len() == 7).unwrap_or(&code);
+        return Err(p.bad(format!("color {code} is used by {named}{more}: give those layers another color first")));
     }
     let later: Vec<String> =
         font.glyphs.iter().filter(|g| g.layers.iter().any(|l| scope.covers(l) && indices(l).any(|i| i > row16))).map(|g| g.name.clone()).collect();
