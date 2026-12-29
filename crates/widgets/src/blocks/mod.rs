@@ -85,7 +85,7 @@ pub use glyph_state::GlyphState;
 pub use glyph_strip::{GlyphStrip, Sign};
 pub use group_rows::{GroupRow, GroupRows, RowSaid};
 pub use headed_list::{HeadedGroup, HeadedList, HeadedRow};
-pub use height_lines::{Height, height_lines};
+pub use height_lines::{Fit, Height, Placed, height_lines};
 pub use joined::Joined;
 pub use letter_grid::{GridSaid, LetterGrid};
 pub use letter_overlay::{LetterOverlay, Overlaid, OverlayCard};
