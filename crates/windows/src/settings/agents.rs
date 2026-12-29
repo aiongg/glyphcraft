@@ -1,0 +1,74 @@
+//! The page AI Agents: whether agents may use this window, in which folder, and what the command line tool does while the
+//! app is closed. The window carries each change out and says what stands (`glyphcraft_kit::agents`).
+
+use std::path::Path;
+
+use egui::{CornerRadius, RichText, Sense, StrokeKind, Ui, WidgetInfo, pos2, vec2};
+use glyphcraft_kit::agents::{self, Change, Closed, Shown};
+use glyphcraft_kit::controls::{button, check, pick, words};
+use glyphcraft_kit::{Cx, Look, gap, icons, size};
+
+use super::{NAMES, row};
+
+const SWITCH: &str = "Let AI Agents Use This Window";
+const FOLDER: f32 = 255.0;
+const CLOSED: [(&str, Closed); 3] = [("Start It", Closed::Start), ("Work Without a Window", Closed::Headless), ("Report an Error", Closed::Error)];
+
+pub fn show(ui: &mut Ui, cx: &Cx<'_>) {
+    ui.spacing_mut().item_spacing = vec2(10.0, gap::M);
+    let Some(shown) = agents::shown(ui.ctx()) else { return };
+    let ctx = ui.ctx().clone();
+    row(ui, "", size::CONTROL, |ui| {
+        if shown.launcher_decides {
+            ui.label(RichText::new("The ArtCraft Launcher decides whether AI agents may use the apps.").size(size::WORDS));
+        } else if let Some(on) = check(ui, SWITCH, shown.on) {
+            agents::post(&ctx, Change::Allow(on));
+        }
+    });
+    row(ui, "Folder", size::CONTROL, |ui| {
+        folder(ui, &shown);
+        if button(ui, "Choose…") {
+            let ctx = ctx.clone();
+            cx.pick_folder_then("Folder for AI Agents", move |_, path| agents::post(&ctx, Change::Folder(path)));
+        }
+    });
+    row(ui, "App Closed", size::CONTROL, |ui| {
+        let now = CLOSED.iter().position(|(_, choice)| *choice == shown.closed).unwrap_or(0);
+        let names = CLOSED.map(|(name, _)| name.to_owned());
+        if let Some((_, choice)) = pick(ui, "App Closed", now, &names, 190.0).and_then(|at| CLOSED.get(at)) {
+            agents::post(&ctx, Change::Closed(*choice));
+        }
+    });
+    if let Some(problem) = &shown.problem {
+        ui.horizontal_top(|ui| {
+            ui.allocate_exact_size(vec2(NAMES, size::CONTROL), Sense::hover());
+            ui.add(egui::Label::new(RichText::new(problem).size(size::WORDS).color(Look::of(ui).bad)).wrap());
+        });
+    }
+}
+
+/// The folder in a frame, from the home folder on; the whole path under the pointer.
+fn folder(ui: &mut Ui, shown: &Shown) {
+    let look = Look::of(ui);
+    let (rect, response) = ui.allocate_exact_size(vec2(FOLDER, size::CONTROL), Sense::hover());
+    let name = shown.folder.as_deref().map(short).unwrap_or_else(|| "None".to_owned());
+    response.widget_info(|| WidgetInfo::labeled(egui::Role::Label, true, format!("Folder {name}")));
+    ui.painter().rect_stroke(rect, CornerRadius::from(size::RADIUS), look.rule(), StrokeKind::Inside);
+    let mark = pos2(rect.left() + gap::S + size::ICON / 2.0, rect.center().y);
+    icons::paint(ui.painter(), mark, "folder", size::ICON, look.icon);
+    let room = egui::Rect::from_min_max(pos2(mark.x + size::ICON / 2.0 + gap::S, rect.top()), pos2(rect.right() - gap::S, rect.bottom()));
+    words(ui, room, &name, look.text);
+    if let Some(path) = &shown.folder {
+        response.on_hover_text(path.display().to_string());
+    }
+}
+
+/// `Documents › Fonts` for a folder under the home folder, else the whole path.
+fn short(path: &Path) -> String {
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
+    let under = home.and_then(|home| path.strip_prefix(home).ok()).filter(|rest| !rest.as_os_str().is_empty());
+    match under {
+        Some(rest) => rest.iter().map(|part| part.to_string_lossy()).collect::<Vec<_>>().join(" › "),
+        None => path.display().to_string(),
+    }
+}

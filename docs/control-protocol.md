@@ -150,33 +150,42 @@ is checked for.
 
 ## Agents in the open window
 
-An app that was started without `--control` takes requests too once the person turns on Settings › AI Agents › Let AI
-agents use this window. The page is in the window with places (`window.newWindow`); the window with
-panels takes no agents. The methods and replies are the same; who may connect, what files they reach and how long calls
-are made differ. `glyphcraft-cli mcp` ([`mcp.md`](mcp.md)) and `glyphcraft-cli run --connect` do all of this by themselves.
-Started with `--control`, the app keeps that channel, and the page says so.
+The desktop app takes requests from agents once the person turns on Settings › AI Agents › Let AI Agents Use This
+Window; it is off at the start. `glyphcraft-cli mcp` ([`mcp.md`](mcp.md)) and `glyphcraft-cli run --connect` do all of
+what follows by themselves. A `--control` port the app was started with works beside it and is another thing.
 
-**Connecting.** The app listens on `127.0.0.1`, on the port chosen on the page or any free one. In its settings folder it writes
-`agent-connection.json` (the port) and `agent-control.token` (a secret only the person's account can read). A client signs in by
-a challenge, in which each side proves that it holds the token without sending it. Until then no request is read. A file that
-a crashed window left is recognized, since nothing there can prove it. The protocol is the suite's: use
-`craft_automation::client::ControlClient::connect_challenged`. A port that is taken is shown on the page and tried again every
-five seconds. Turning the switch off, or closing the window, ends every connection. The switch is one for all windows that
-share the settings folder: another one stops within a second, or at the next request when nothing
-moves in it. The settings are in `agents.json` there.
+**Connecting.** The app listens on `127.0.0.1`, on any free port, or on the one `agents.json` names. In its settings folder
+it writes `agent-connection.json` (the port) and `agent-control.token` (a secret only the person's account can read). A
+client signs in by a challenge, in which each side proves that it holds the token without sending it. Until then no request
+is read. A file that a crashed window left is recognized, since nothing there can prove it. The protocol is the suite's: use
+`craft_automation::client::ControlClient::connect_challenged`. A port that is taken is shown on the page and tried again
+every five seconds. Turning the switch off, or closing the app, ends every connection. The switch is one for all apps that
+share the settings folder: another one stops within a second, or at the next request when nothing moves in it. The settings
+are in `agents.json` there. No command and no request changes them.
 
-**Files.** Requests are confined as under [Confining file access](#confining-file-access), to the two folders on the page:
-files are read from both and written to the second. Each is a whole path; with a part of a path no file is reached.
-The app's settings folder is never written to, also when it lies inside. The folders go on holding for what a request began
-after the switch is off. `agent.folders` gives them.
+**Methods.** Agents work by commands.
 
-**What a request can't do.** No command changes these settings. No request runs or installs a macro, or stores a shortcut for one
-that is not installed. While Settings are open in the window with places, and until the
-window was drawn without them, every method that presses, types or chooses in the window (`ui.click`, `ui.text`, `ui.set`,
-`ui.menu.invoke`…) is refused, and input that is still on its way is dropped: only the person uses Settings. Pictures and lists of the
-window still work, and so do commands; `settings.set` changes the other settings. A request can open Settings, and close them with
-`app.settings` and `{"open": false}` as long as the person has done nothing since. Settings that the person opened or used are
-theirs: `app.settings` and `window.newWindow` are refused until they close them. The same holds under `--automation-read-root` and `--automation-write-root`.
+| Method | Params | Result |
+|---|---|---|
+| `engine.execute` | `{command, params?}` | the command's own result, run on the font of the window in front. `app.quit` `{discard?}` ends the app |
+| `engine.commands` | | every engine command with its params |
+| `document.inspect` | | the open fonts |
+| `agent.folders` | | `{read_folder, write_folder}` |
+| `control.methods` | | these names |
+| `ui.screenshot` | `{path?, window?}` | a picture of a window; `path` is inside the folder |
+
+No agent clicks, types or reads the elements of the window: every other `ui.` and `app.` method is refused. Refused too
+are the `dialog.` commands and a command that leaves a preview open.
+
+**The person comes first.** A command that changes something is refused while a question about unsaved changes, a file
+window, a save beside the window or a drag is open, and for two seconds after the person typed. `app.quit` is also refused
+while Settings or a dialog is open. Without `discard` it is refused while a font has unsaved work; `file.close` is as well.
+A quit that the app has not followed after two seconds is off.
+
+**Files.** Requests are confined as under [Confining file access](#confining-file-access), to the folder on the page:
+files are read from it and written to it. It is a whole path; with a part of a path no file is reached. The app's settings
+folder is never written to, also when it lies inside. `agent.folders` gives it. What the app itself does with an open font
+after a request (copies of unsaved work, the list of recent fonts, watching its files) is the app's own.
 
 **Long calls.** A request gets one reply, within a minute, and `cancelKey` and `progress` are not read. For a command that may
 take longer:

@@ -4345,6 +4345,7 @@ dependencies = [
  "arboard",
  "craft",
  "craft-atomic",
+ "craft-automation",
  "eframe",
  "egui",
  "glyphcraft-craft-ext",

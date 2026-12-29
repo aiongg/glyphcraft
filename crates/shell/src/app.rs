@@ -28,6 +28,7 @@ use glyphcraft_state::{Desk, Refused, Stand, Tool};
 
 use glyphcraft_widgets::files_in;
 
+use crate::agents::Agents;
 use crate::asking::Asking;
 use crate::closing::{Closing, Then};
 use crate::control::Control;
@@ -118,6 +119,8 @@ pub struct App {
     pub(crate) tools_work: Option<[bool; Tool::ALL.len()]>,
     pub(crate) own_keys: keys::Own,
     control: Option<Control>,
+    /// Agents the person lets into the window; `None` in tests.
+    pub(crate) agents: Option<Agents>,
     /// The menu bar of a Mac, and the context whose keys it hands back.
     pub(crate) native: Option<craft::menu::NativeMenu>,
     pub(crate) ctx: egui::Context,
@@ -164,6 +167,7 @@ impl App {
         let mut session = Session::new();
         session.report_font_changes();
         let (services, problem) = Services::open(&mut session, folder.as_deref(), ctx);
+        let agents_folder = folder.clone();
         session.always_keep_versions();
         session.set_all_window_commands(keys::all());
         registry.begin.iter().for_each(|begin| begin(&session));
@@ -183,6 +187,7 @@ impl App {
             tools_work: None,
             own_keys: keys::Own::default(),
             control: None,
+            agents: None,
             native: None,
             ctx: ctx.clone(),
             tried: options.control.is_some(),
@@ -203,6 +208,7 @@ impl App {
             found,
         };
         app.window.say = problem;
+        app.agents = Some(Agents::new(agents_folder, ctx));
         app.control = options.control.and_then(|(port, token)| Control::listen(port, token, ctx));
         if let Some(file) = options.file {
             app.open_file(&file);
@@ -559,6 +565,9 @@ impl ShellApp for App {
         if let Some(control) = &mut self.control {
             control.after_ui(&ctx);
         }
+        if let Some(agents) = &mut self.agents {
+            agents.after_ui(&ctx);
+        }
     }
 
     fn close_requested(&mut self) -> CloseDecision {
@@ -619,6 +628,10 @@ impl App {
         if let Some(mut control) = self.control.take() {
             control.answer(self, ctx);
             self.control = Some(control);
+        }
+        if let Some(mut agents) = self.agents.take() {
+            agents.serve(self, ctx);
+            self.agents = Some(agents);
         }
         timed("menu bar of a Mac", || native::update(self, ctx));
     }
