@@ -739,7 +739,7 @@ impl App {
         let asks = std::cell::RefCell::default();
         let mut stand = self.window.stand.clone();
         stand.preview_out = self.window.open.contains(&surfaces::PREVIEW);
-        stand.panels = self.window.places.iter().map(|(panel, _)| panel.0).collect();
+        stand.panels = [dock::DIMENSIONS].into_iter().filter(|panel| self.window.shows(*panel)).map(|panel| panel.0).collect();
         let stand: Arc<Stand> = Arc::new(stand);
         let font = self.window.font;
         let desk = self.desks.entry(font.unwrap_or(0)).or_default();

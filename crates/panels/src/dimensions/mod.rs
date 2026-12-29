@@ -357,8 +357,8 @@ fn paint(ui: &Ui, cx: &Cx<'_>, doc: &DocState, cell: &Cell, shift: egui::Vec2, g
     }
 }
 
-/// The clicks on a cell and its menus.
-fn clicks(ui: &mut Ui, cell: &Cell, shift: egui::Vec2, targets: bool) -> Option<Did> {
+/// The clicks on a cell, and its menu: that of the cut in hand, else that of the letter.
+fn clicks(ui: &mut Ui, cell: &Cell, shift: egui::Vec2, targets: bool, chosen: Option<u32>) -> Option<Did> {
     let mut did = None;
     let glyph = &cell.letter.glyph;
     let letter = ui.interact(cell.room.translate(shift), ui.scope_id().with(("letter", glyph)), Sense::click());
@@ -368,19 +368,6 @@ fn clicks(ui: &mut Ui, cell: &Cell, shift: egui::Vec2, targets: bool) -> Option<
     } else if letter.clicked() || letter.secondary_clicked() {
         did = Some(Did::Choose(glyph.clone(), None));
     }
-    context_menu(ui, &letter, "Dimensions Letter", |ui| {
-        if menu_row(ui, &format!("Open {glyph}"), true) {
-            did = Some(Did::Open(glyph.clone()));
-        }
-        menu_line(ui);
-        if menu_row(ui, "Use All as Targets", true) {
-            did = Some(Did::Fill(None));
-        }
-        menu_line(ui);
-        if menu_row(ui, &format!("Remove {glyph}"), true) {
-            did = Some(Did::Remove(glyph.clone()));
-        }
-    });
     for number in &cell.numbers {
         let id = number.cut.id;
         let high = a::NUMBER_LINE * if targets { 2.0 } else { 1.0 };
@@ -393,10 +380,15 @@ fn clicks(ui: &mut Ui, cell: &Cell, shift: egui::Vec2, targets: bool) -> Option<
         } else if response.secondary_clicked() {
             did = Some(Did::Choose(glyph.clone(), Some(id)));
         }
-        context_menu(ui, &response, "Dimension", |ui| {
-            if menu_row(ui, &format!("Open {glyph}"), true) {
-                did = Some(Did::Open(glyph.clone()));
-            }
+    }
+    // One menu for the letter and its numbers: a right click on a number is inside the letter's room.
+    let number = chosen.and_then(|id| cell.numbers.iter().find(|number| number.cut.id == id));
+    context_menu(ui, &letter, "Dimensions Letter", |ui| {
+        if menu_row(ui, &format!("Open {glyph}"), true) {
+            did = Some(Did::Open(glyph.clone()));
+        }
+        if let Some(number) = number {
+            let id = number.cut.id;
             if menu_row(ui, "Move Measurement", cell.letter.drawn) {
                 did = Some(Did::Move(glyph.clone(), id));
             }
@@ -404,23 +396,27 @@ fn clicks(ui: &mut Ui, cell: &Cell, shift: egui::Vec2, targets: bool) -> Option<
             if menu_row(ui, "Set Target…", true) {
                 did = Some(Did::Type(glyph.clone(), id));
             }
-            let measured = number.cut.thickness.is_some();
-            let label = if measured { format!("Use {words} as Target") } else { "Use as Target".to_owned() };
-            if menu_row(ui, &label, measured) {
+            let measured = number.cut.thickness;
+            let label = measured.map_or_else(|| "Use as Target".to_owned(), |value| format!("Use {} as Target", text(value)));
+            if menu_row(ui, &label, measured.is_some()) {
                 did = Some(Did::Fill(Some((glyph.clone(), id))));
             }
-            if menu_row(ui, "Use All as Targets", true) {
-                did = Some(Did::Fill(None));
-            }
+        } else {
             menu_line(ui);
-            if menu_row(ui, "Delete Measurement", true) {
-                did = Some(Did::Delete(glyph.clone(), id));
-            }
-            if menu_row(ui, &format!("Remove {glyph}"), true) {
-                did = Some(Did::Remove(glyph.clone()));
-            }
-        });
-    }
+        }
+        if menu_row(ui, "Use All as Targets", true) {
+            did = Some(Did::Fill(None));
+        }
+        menu_line(ui);
+        if let Some(number) = number
+            && menu_row(ui, "Delete Measurement", true)
+        {
+            did = Some(Did::Delete(glyph.clone(), number.cut.id));
+        }
+        if menu_row(ui, &format!("Remove {glyph}"), true) {
+            did = Some(Did::Remove(glyph.clone()));
+        }
+    });
     did
 }
 
@@ -461,7 +457,7 @@ impl Part for Dimensions {
                 let chosen = self.chosen.as_ref().filter(|(name, _)| name == glyph);
                 let ground = if opened == Some(glyph) { Some(look.chosen) } else { chosen.filter(|c| c.1.is_none()).map(|_| look.soft) };
                 paint(ui, cx, doc, cell, shift, ground, targets, chosen.and_then(|c| c.1));
-                did = clicks(ui, cell, shift, targets).or(did.take());
+                did = clicks(ui, cell, shift, targets, chosen.and_then(|c| c.1)).or(did.take());
             }
             if let Some(did) = did.take() {
                 self.carry_out(cx, did, master, &layout.cells, targets);

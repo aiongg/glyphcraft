@@ -161,7 +161,8 @@ fn measured(letter: &Letter, scale: f32, targets: bool) -> Measured {
             numbers.push((cut.clone(), up, mid, at));
         }
     }
-    numbers.sort_by_key(|number| number.0.id);
+    // The order of Tab: from left to right.
+    numbers.sort_by(|x, y| x.3.total_cmp(&y.3));
     Measured { letter: letter.clone(), numbers, left, right }
 }
 
