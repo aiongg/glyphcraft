@@ -100,13 +100,24 @@ impl Strip {
         if middle != self.middle {
             (self.middle, self.along) = (middle, 0.0);
         }
-        let em = if alone { (rect.height() / LINE).min(rect.width() * EM_OF_WIDTH) } else { rect.height() / LINE };
-        let scale = em / f32::from(doc.font.units_per_em.max(1));
         let ends =
             line.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), (_, item, ..)| (low.min(item.x), high.max(item.x + item.advance)));
+        let units = f32::from(doc.font.units_per_em.max(1));
+        let mut em = rect.height() / LINE;
+        if alone {
+            em = em.min(rect.width() * EM_OF_WIDTH);
+            // A line that is a little too wide gets smaller letters, down to half, so that it shows whole.
+            if self.styled.shows != Shows::All && ends.0 < ends.1 {
+                em = em.min((letters.width() - 2.0 * BEFORE) * units / (ends.1 - ends.0) as f32).max(em / 2.0);
+            }
+        }
+        let scale = em / units;
         // Styles that don't all fit are shown from the first one on.
         let many = self.styled.shows == Shows::All && (ends.1 - ends.0) as f32 * scale > letters.width() - 2.0 * BEFORE;
+        // A window of its own shows the whole line in its middle as long as it fits.
+        let whole = alone && ends.0 < ends.1 && (ends.1 - ends.0) as f32 * scale <= letters.width() - 2.0 * BEFORE + 1.0;
         let center = match line.iter().find(|(place, ..)| Some(*place) == at_work && self.styled.shows != Shows::All) {
+            _ if whole => (ends.0 + ends.1) / 2.0,
             _ if many => ends.0 + f64::from((letters.width() / 2.0 - BEFORE) / scale),
             Some((_, item, ..)) => item.x + item.advance / 2.0,
             None if ends.0 < ends.1 => (ends.0 + ends.1) / 2.0,
