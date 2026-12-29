@@ -22,6 +22,17 @@ pub fn clear_stroke(attrs: &mut ShapeAttrs) {
     attrs.extra.remove(Family::Native, CAP_AXIS_KEY);
 }
 
+/// [`clear_stroke`] of a stroke that became an outline: where only the stroke was painted, its color is that of the outline.
+pub fn clear_expanded(attrs: &mut ShapeAttrs) {
+    if !attrs.fill
+        && let Some(color) = attrs.stroke_color.take()
+    {
+        attrs.fill_color = Some(color);
+        attrs.gradient = None;
+    }
+    clear_stroke(attrs);
+}
+
 fn node_kind(k: glyphcraft_pathops::NodeKind) -> NodeKind {
     match k {
         glyphcraft_pathops::NodeKind::Line => NodeKind::Line,
@@ -31,12 +42,12 @@ fn node_kind(k: glyphcraft_pathops::NodeKind) -> NodeKind {
     }
 }
 
-/// Stroke outlines as model paths with `template`'s attributes minus the stroke, their cubics
+/// Stroke outlines as model paths with `template`'s attributes minus the stroke, in its color, their cubics
 /// rewritten as quadratic splines when `quadratic`. Points are rounded to `grid`; a line node
 /// that lands on the node before it goes, and so does a contour left with fewer than three nodes.
 pub fn to_paths(outline: &[BezPath], template: &Path, grid: f64, quadratic: bool) -> std::result::Result<Vec<Path>, PathOpError> {
     let mut info = template.info.clone();
-    clear_stroke(&mut info.attrs);
+    clear_expanded(&mut info.attrs);
     info.tidy();
     let mut contours: Vec<_> = outline.iter().flat_map(contours_from_bez).collect();
     if quadratic {

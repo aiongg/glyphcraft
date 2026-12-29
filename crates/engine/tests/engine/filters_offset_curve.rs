@@ -209,3 +209,29 @@ fn offset_curve_changes_only_the_paths_it_is_told() {
     assert!(s.execute("filter.offsetCurve", &json!({"glyph": "B", "shapes": [9], "horizontal": 10})).is_err());
     assert!(s.execute("filter.roundCorners", &json!({"glyph": "B", "shapes": [1], "radius": 10})).is_err(), "this one takes nodes");
 }
+
+/// Red when the outline of a filter loses the color of the path it was made from, or two colors become one shape.
+#[test]
+fn overlapping_paths_of_two_colors_keep_them() {
+    use glyphcraft_engine::model::Color;
+    let mut s = Session::with_document();
+    run(&mut s, "path.addPath", json!({"glyph": "B", "nodes": rect(0.0, 0.0, 300.0, 300.0)}));
+    run(&mut s, "path.addPath", json!({"glyph": "B", "nodes": rect(200.0, 200.0, 500.0, 500.0)}));
+    let colors = [Color::Rgba([1.0, 0.0, 0.0, 1.0]), Color::Rgba([0.0, 0.0, 1.0, 1.0])];
+    s.edit("Color", |font| {
+        for (shape, color) in font.glyph_mut("B").unwrap().layers[0].shapes.iter_mut().zip(colors) {
+            let Shape::Path(path) = shape else { panic!("a path") };
+            path.info.attrs.fill_color = Some(color);
+        }
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "filter.offsetCurve", json!({"glyph": "B", "horizontal": 10, "vertical": 10}));
+    let font = s.font().unwrap();
+    let made: Vec<_> = font.glyph("B").unwrap().layers[0]
+        .shapes
+        .iter()
+        .map(|shape| if let Shape::Path(path) = shape { path.info.attrs.fill_color } else { None })
+        .collect();
+    assert_eq!(made, colors.map(Some));
+}
