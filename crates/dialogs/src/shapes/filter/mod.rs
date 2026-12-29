@@ -846,6 +846,11 @@ impl Part for FilterWindow {
         }
     }
 
+    /// The font is being worked on in another window, which this one opened.
+    fn stands_aside(&self) -> bool {
+        self.away
+    }
+
     fn room(&self) -> Room {
         // As high as its content, and higher when steps are added: the frame grows a window of this kind.
         Room::Size([352.0, size::FILTER_TALL])

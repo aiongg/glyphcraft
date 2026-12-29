@@ -153,6 +153,10 @@ impl Held {
         self.asked("room", |part| part.room()).unwrap_or(Room::Size([440.0, 300.0]))
     }
 
+    pub fn stands_aside(&self) -> bool {
+        self.asked("stands aside", |part| part.stands_aside()).unwrap_or(false)
+    }
+
     pub fn ready(&self, button: &str, cx: &Cx<'_>) -> bool {
         self.asked("ready", |part| part.ready(button, cx)).unwrap_or(false)
     }

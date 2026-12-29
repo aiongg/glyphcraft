@@ -153,7 +153,8 @@ impl Picker {
         let about = format!("{target:?} {rtl}");
         let fresh_groups = read.get(ui, cx, &about, move |session| groups(session, target, rtl));
         let buttons = vec![Button::cancel(), Button::action("Add").ready(!self.ticked.is_empty() || !self.chosen.is_empty())];
-        let dialog = Dialog { key: "contextual-glyphs", title: self.title.clone(), question: false, room: Room::Size([760.0, 580.0]), buttons };
+        let dialog =
+            Dialog { key: "contextual-glyphs", title: self.title.clone(), question: false, aside: false, room: Room::Size([760.0, 580.0]), buttons };
         let empty = Rc::new(Ok(Vec::new()));
         let found = fresh_groups.or_else(|| read.last(cx)).unwrap_or(empty);
         let all: &[GroupRow] = found.as_ref().as_ref().map_or(&[], Vec::as_slice);
