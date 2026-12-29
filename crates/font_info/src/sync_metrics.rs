@@ -73,7 +73,7 @@ impl Part for SyncMetrics {
         }
         let value = |entry: Option<usize>| plan?.values.get(entry?).copied();
         let rows: Vec<ValueRow<'_>> = ROWS.iter().map(|(name, entries)| (*name, entries.iter().map(|entry| value(*entry)).collect())).collect();
-        ValueTable::new(&COLUMNS, &rows).gone(plan.map_or(&[], |plan| &plan.exports)).show(ui);
+        ValueTable::new(&COLUMNS, &rows).waiting(plan.is_none()).gone(plan.map_or(&[], |plan| &plan.exports)).show(ui);
     }
 
     fn options(&mut self, ui: &mut Ui, _: &Cx<'_>) {
