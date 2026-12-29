@@ -111,7 +111,9 @@ impl Strip {
             line.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), (_, item, ..)| (low.min(item.x), high.max(item.x + item.advance)));
         let units = f32::from(doc.font.units_per_em.max(1));
         let mut em = rect.height() / LINE;
-        if alone {
+        if let Some(size) = self.styled.size {
+            em = size;
+        } else if alone {
             em = em.min(rect.width() * EM_OF_WIDTH);
             // A line that is a little too wide gets smaller letters, down to a third, so that it shows whole.
             if self.styled.shows != Shows::All && ends.0 < ends.1 {

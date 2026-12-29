@@ -16,6 +16,7 @@ pub(crate) const WINDOW: &str = "22.2.17";
 /// What a preview shows, and the ways to look at it: the same below the canvas and in the window of its own.
 pub(crate) fn preview_controls(row: &mut Ui, cx: &Cx<'_>, doc: &DocState, styled: &mut Styled) {
     styled.choose(row, doc, true, 160.0);
+    styled.choose_size(row, 72.0);
     styled.looks(row);
     styled.choose_palette(row, cx, 110.0);
 }
