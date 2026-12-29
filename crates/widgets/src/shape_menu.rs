@@ -365,8 +365,7 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
             let own = font.glyph(glyph)?;
             let layer = side_view(own.layers.iter().find(|layer| layer.id == right.layer)?, right.side);
             let linked = Linked::of(font, own, &layer, right.side, to)?;
-            let act =
-                linked.why.is_none().then(|| linked.turn(glyph, &right.layer, right.side, to)).map(|(command, params)| Act::Run(command, params));
+            let act = linked.why.is_none().then(|| linked.turn(glyph, &right.layer, right.side)).map(|(command, params)| Act::Run(command, params));
             let label = if linked.is_linked() { "Unlink Nodes" } else { row.label };
             Some(Line { label: label.to_owned(), act, checked: None, why: linked.why })
         }

@@ -782,3 +782,57 @@ fn line_links_follow_their_metrics_into_another_metric_list() {
     run(&mut s, "font.mergeFontsToMasters", json!({"fonts": ["Untitled", "Untitled 2"]}));
     assert_eq!(of_kind(s.font().unwrap(), 1), want);
 }
+
+fn ys_of(s: &Session, glyph: &str, master: &str) -> Vec<f64> {
+    match &s.font().unwrap().glyph(glyph).unwrap().layer(master).unwrap().shapes[0] {
+        Shape::Path(p) => p.nodes.iter().map(|n| n.y).collect(),
+        other => panic!("not a path: {other:?}"),
+    }
+}
+
+#[test]
+fn nodes_linked_to_global_guides_follow_them_in_every_glyph_of_their_master_also_after_saving() {
+    let mut s = Session::with_document();
+    let light = s.font().unwrap().default_master().unwrap().id.clone();
+    for glyph in ["A", "B", "C"] {
+        add_path(&mut s, glyph, &STEM);
+    }
+    let bold = run(&mut s, "font.master.add", json!({"name": "Bold"}))["master"]["id"].as_str().unwrap().to_owned();
+    for master in [&light, &bold] {
+        let g = run(&mut s, "guide.addGlobal", json!({"glyph": "A", "layer": master, "y": 500}))["guide"].clone();
+        for glyph in ["A", "B"] {
+            run(&mut s, "guide.makePowerGuide", json!({"glyph": glyph, "layer": master, "guides": [g]}));
+        }
+    }
+    let dir = glyphcraft_testkit::temp_dir("global-power-guides");
+    let path = dir.join("guides.glyphcraft").to_string_lossy().into_owned();
+    run(&mut s, "file.saveAs", json!({ "path": path }));
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": path }));
+
+    let before: Vec<f64> = STEM.iter().map(|p| p.1).collect();
+    let guide = json!({"scope": "global", "index": 0});
+    let tops = |s: &Session, glyph: &str, master: &str| ys_of(s, glyph, master).into_iter().fold(0.0, f64::max);
+    one_step(&mut s, "guide.movePowerGuide", json!({"glyph": "A", "layer": light, "guide": guide, "y": 520}));
+    for glyph in ["A", "B"] {
+        assert_eq!(tops(&s, glyph, &light), 520.0, "{glyph}");
+        assert_eq!(ys_of(&s, glyph, &bold), before, "{glyph}: the other master has a guide of its own");
+    }
+    assert_eq!(ys_of(&s, "C", &light), before, "nothing is linked there");
+    one_step(&mut s, "guide.movePowerGuide", json!({"glyph": "B", "layer": bold, "guide": guide, "y": 480}));
+    for glyph in ["A", "B"] {
+        assert_eq!((tops(&s, glyph, &light), tops(&s, glyph, &bold)), (520.0, 480.0), "{glyph}");
+    }
+}
+
+#[test]
+fn a_height_set_in_font_info_takes_the_nodes_linked_to_it_and_to_its_zone_along() {
+    let mut s = session_with_line_links();
+    one_step(&mut s, "font.master.setMetric", json!({"metric": X_HEIGHT, "position": 520}));
+    assert_eq!(ys(&s, "A"), vec![0.0, 130.0, 260.0, 390.0, 520.0, 520.0, 0.0]);
+    assert_eq!(ys(&s, "B"), vec![0.0, 536.0, 520.0, 0.0]);
+    one_step(&mut s, "font.master.setMetric", json!({"metric": X_HEIGHT, "zone": 30}));
+    assert_eq!((x_height(&s), ys(&s, "B")), ((520.0, 30.0), vec![0.0, 550.0, 520.0, 0.0]));
+    one_step(&mut s, "font.master.setMetric", json!({"metric": X_HEIGHT, "zone": 0}));
+    assert_eq!(ys(&s, "B"), vec![0.0, 550.0, 520.0, 0.0], "a zone of nothing leaves its nodes");
+}
