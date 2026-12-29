@@ -4,8 +4,10 @@
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::LayerSide;
 use glyphcraft_kit::{Cx, RowDef, RowState, Tool, Value, clip, json, plain};
+use glyphcraft_tools::attachment::{AttachmentKind, copied_kind};
 use glyphcraft_tools::selection::select_all;
 use glyphcraft_tools::{Scene, Selection};
+use serde_json::Map;
 
 pub const ROWS: [RowDef; 8] = [
     RowDef::new("edit.cut", |cx| wish(cx, "edit.cut")).when(taken),
@@ -45,7 +47,7 @@ fn in_letter(cx: &Cx<'_>) -> RowState {
 }
 
 fn selected(cx: &Cx<'_>) -> RowState {
-    if cx.tab().is_some_and(|tab| !tab.selection.is_empty()) { in_letter(cx) } else { RowState::OFF }
+    if cx.stand.picture || cx.tab().is_some_and(|tab| !tab.selection.is_empty()) { in_letter(cx) } else { RowState::OFF }
 }
 
 /// The copy as the engine reads it, inside a drawing for other apps.
@@ -80,15 +82,43 @@ impl Letter<'_> {
         Some(select_all(&self.scene(session)?, now))
     }
 
+    /// What Cut and Copy are about: the picture, the selected corner components and the like, else what is selected.
+    fn taken(&self, session: &Session, now: &Selection, picture: bool) -> Option<Map<String, Value>> {
+        let scene = self.scene(session)?;
+        if picture {
+            let mut targets = scene.target();
+            targets.insert("image".to_owned(), json!(true));
+            return Some(targets);
+        }
+        // Corner components, caps and brushes hang on the drawing and are copied without it, one kind at a time.
+        let attached = now.points.is_empty() && now.shapes.is_empty();
+        if let Some((kind, hints)) = copied_kind(&scene, now).filter(|_| attached) {
+            let mut targets = scene.target();
+            targets.remove("side");
+            targets.insert(kind.list_key().to_owned(), json!(hints));
+            return Some(targets);
+        }
+        Some(now.targets(&scene))
+    }
+
     /// What the clipboard gets. With nothing selected it is the whole drawing.
-    pub fn copy(&self, session: &mut Session, now: &Selection) -> Result<Option<String>, String> {
-        let Some(targets) = self.scene(session).map(|scene| now.targets(&scene)) else { return Ok(None) };
+    pub fn copy(&self, session: &mut Session, now: &Selection, picture: bool) -> Result<Option<String>, String> {
+        let Some(targets) = self.taken(session, now, picture) else { return Ok(None) };
         let answer = session.query("edit.copy", &Value::Object(targets)).map_err(|e| plain(&e))?;
         Ok(for_clipboard(&answer))
     }
 
-    pub fn cut(&self, session: &mut Session, now: &Selection) -> Result<Option<String>, String> {
-        let Some(targets) = self.scene(session).map(|scene| now.targets(&scene)) else { return Ok(None) };
+    pub fn cut(&self, session: &mut Session, now: &Selection, picture: bool) -> Result<Option<String>, String> {
+        let Some(mut targets) = self.taken(session, now, picture) else { return Ok(None) };
+        // The engine cuts no corner component: it is copied, then deleted.
+        if let Some(key) = AttachmentKind::ALL.iter().map(|kind| kind.list_key()).find(|key| targets.contains_key(*key)) {
+            let answer = session.query("edit.copy", &Value::Object(targets.clone())).map_err(|e| plain(&e))?;
+            if let Some(hints) = targets.remove(key) {
+                targets.insert("hints".to_owned(), hints);
+            }
+            session.execute("edit.delete", &Value::Object(targets)).map_err(|e| plain(&e))?;
+            return Ok(for_clipboard(&answer));
+        }
         let answer = session.execute("edit.cut", &Value::Object(targets)).map_err(|e| plain(&e))?;
         Ok(for_clipboard(&answer))
     }

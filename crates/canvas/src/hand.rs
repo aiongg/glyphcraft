@@ -597,8 +597,15 @@ impl Hand {
                             continue;
                         }
                         "edit.duplicate" => letter.duplicate(session, &now),
-                        "edit.copy" => letter.copy(session, &now).map(|text| self.keep(text)),
-                        "edit.cut" => letter.cut(session, &now).map(|text| self.keep(text)),
+                        // The picture is selected in the tools, not in the selection.
+                        "edit.copy" | "edit.copy-picture" => {
+                            let picture = row == "edit.copy-picture" || self.tools.image_selected();
+                            letter.copy(session, &now, picture).map(|text| self.keep(text))
+                        }
+                        "edit.cut" | "edit.cut-picture" => {
+                            let picture = row == "edit.cut-picture" || self.tools.image_selected();
+                            letter.cut(session, &now, picture).map(|text| self.keep(text))
+                        }
                         _ => Ok(None),
                     };
                     match done {

@@ -313,16 +313,15 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
     match slug {
         // About the letter in the line, so only where the canvas was clicked.
         "set-contextual-alternate" => right.at.and_then(|_| line(row.label, Some(Act::Own("set-contextual-alternate")))),
-        // The clipboard holds no picture.
-        "cut" | "copy" | "paste" if right.number == "21.2.8" => None,
+        // The picture is no part of the selection, and a row of *Layers* hasn't selected it.
+        "cut" if right.number == "21.2.8" => line(row.label, wish("edit.cut-picture").filter(|_| right.item("image.unlock").is_none())),
+        "copy" if right.number == "21.2.8" => line(row.label, wish("edit.copy-picture")),
         "delete" if right.number == "21.2.8" => {
             let locked = right.item("image.unlock").is_some();
             line(row.label, (!locked).then(|| Act::Run("edit.delete", right.of_layer(json!({ "image": true })))))
         }
         // Two nodes hold a segment; a single one is nothing to copy. Beside the drawing nothing is selected.
         "cut" | "copy" if (right.number == "21.2.1" && !two(right)) || right.number == "21.2.10" => line(row.label, None),
-        // The clipboard holds no note.
-        "cut" | "copy" if right.number == "21.2.9" => None,
         "cut" => line(row.label, wish("edit.cut").filter(|_| !fixed(right))),
         "copy" => line(row.label, wish("edit.copy")),
         "paste" => line(row.label, wish("edit.paste")),
