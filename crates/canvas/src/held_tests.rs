@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use glyphcraft_kit::engine::Session;
-use glyphcraft_kit::engine::model::{Anchor, Font, Glyph, Layer};
+use glyphcraft_kit::engine::model::{Anchor, Font, Glyph, GlyphTable, Layer};
 use glyphcraft_kit::{Desk, Place};
 
 use crate::features::Compiled;
@@ -12,6 +12,7 @@ use crate::plan::Kept;
 #[test]
 fn a_drag_of_the_anchor_of_an_accent_keeps_the_accent_in_its_place() {
     let mut font = Font::new("Test");
+    font.glyphs = GlyphTable::default();
     let master = font.masters.first().map(|master| master.id.clone()).unwrap_or_default();
     for (name, anchors) in [("a", vec![("top", 300.0, 500.0)]), ("acutecomb", vec![("_top", 100.0, 500.0)])] {
         let mut glyph = Glyph::new(name);

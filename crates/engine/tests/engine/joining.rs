@@ -50,7 +50,7 @@ fn taken_apart(tag: &str, letter: char, sign: char) -> Font {
     ] {
         f.add_glyph(name, cp.map(u32::from).into_iter().collect(), width).unwrap();
         if width == 0.0 {
-            let g = f.glyph_mut(name).unwrap();
+            let mut g = f.glyph_mut(name).unwrap();
             g.info.category = Some("Mark".into());
             g.info.sub_category = Some("Nonspacing".into());
         }
