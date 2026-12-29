@@ -136,6 +136,8 @@ pub struct App {
     /// What waits until the typed fields have given their text (`finishing`), and whether it is being done.
     pub(crate) finishing: Option<crate::finishing::Finishing>,
     pub(crate) finished: bool,
+    /// What failed and stays on the screen until it is closed, and the window it was in.
+    pub(crate) notices: Vec<(u64, String)>,
     /// The app was started with a control channel.
     pub(crate) tried: bool,
     /// The fonts opened last.
@@ -203,6 +205,7 @@ impl App {
             gone: false,
             finishing: None,
             finished: false,
+            notices: Vec::new(),
             recent: Recent::new(folder.as_deref(), view),
             services,
             workspaces,

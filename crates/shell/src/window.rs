@@ -335,6 +335,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
                 timed("windows and dialogs", || {
                     surfaces::show(ui, cx, app);
                     asking::show(ui, app);
+                    asking::show_notice(ui, app);
                     saving::show(ui, app);
                     closing::show(ui, app);
                     services::show(ui, app);
