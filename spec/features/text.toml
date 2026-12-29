@@ -18,6 +18,7 @@ details = [
   "Return starts a new line, with the same size and master.",
   "*Edit › New Line* starts one from anywhere.",
   "Set size and master for the line the cursor is in.",
+  "Both stand over the line and can always be read: a line with high accents has more room above, one with deep letters more below. *(ours)*",
   "Cursor keys, selection, cut, copy and paste work as in any text. ⌥ arrows jump by word on a Mac.",
   "A pasted `/a.sc` becomes that glyph. Copying a glyph without Unicode gives `/name`.",
   "A typed `/Aacute` becomes that glyph at the next space or slash; Undo gives the typed text back. A name the font lacks stays text, and so does one letter right behind another, as in `km/h`. *(ours)*",
