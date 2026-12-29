@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use egui::{Align2, Rect, ScrollArea, Sense, pos2, vec2};
-use glyphcraft_kit::controls::{icon_button, keys_free, list_row, search, words, words_in};
+use glyphcraft_kit::controls::{icon_button, keys_free, list_row, search_entered, words, words_in};
 use glyphcraft_kit::engine::cmd::font_view::{FONT_FILTERS, filter_named};
 use glyphcraft_kit::menu::{context_menu, menu_button, menu_check, menu_row};
 use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, icons, json, plain, size};
@@ -16,6 +16,8 @@ use crate::filing::Filing;
 use crate::{other_filters, own_filters, parts};
 
 const FIND: &str = "edit.find-glyph";
+/// Return in the search field: the view opens the glyph that was found.
+pub(crate) const OPEN_FOUND: &str = "find.open";
 const INDENT: f32 = 12.0;
 
 /// One entry, as the query answers it.
@@ -458,8 +460,12 @@ fn search_row(ui: &mut Ui, cx: &Cx<'_>) {
     let mut words = overview.search.clone();
     let find = overview.wish == Some(FIND);
     let mut field = ui.new_child(egui::UiBuilder::new().max_rect(field_at).id_salt("search.field"));
-    if search(&mut field, "Find Glyph", &mut words, find, field_at.width()) {
+    let (changed, entered) = search_entered(&mut field, "Find Glyph", &mut words, find, field_at.width());
+    if changed {
         cx.desk(move |_, stand| stand.overview.search = words);
+    }
+    if entered {
+        cx.desk(|_, stand| stand.overview.wish = Some(OPEN_FOUND));
     }
     if find {
         cx.desk(|_, stand| stand.overview.wish = None);

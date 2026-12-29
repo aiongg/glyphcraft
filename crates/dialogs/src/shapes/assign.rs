@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use egui::{Pos2, Rect, ScrollArea, Sense, Shape, Stroke, pos2, vec2};
-use glyphcraft_glyphquery::hex_code_point;
+use glyphcraft_glyphquery::{closeness, hex_code_point};
 use glyphcraft_kit::controls::search;
 use glyphcraft_kit::letters::{BezPath, fill, flatten};
 use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, RowDef, RowState, Ui, Value, gap, json, plain, size};
@@ -144,12 +144,10 @@ impl Choose {
                 let low = name.to_lowercase();
                 let rank = if typed.is_empty() {
                     0
-                } else if *name == self.typed || source.is_sign(at, &self.typed) {
+                } else if source.is_sign(at, &self.typed) {
                     0
-                } else if low.starts_with(&typed) {
-                    1
                 } else {
-                    2
+                    closeness(name, &self.typed)
                 };
                 (low.contains(&typed) || rank == 0).then_some((rank, at))
             })

@@ -1,5 +1,6 @@
 //! Choosing glyphs for a column: groups that new glyphs join at the left, single glyphs at the right.
 
+use glyphcraft_glyphquery::closeness;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
@@ -315,7 +316,20 @@ pub(crate) fn found<'a>(font: &'a Font, typed: &str) -> Vec<&'a str> {
             || letter.is_some_and(|c| character(font, name) == Some(c))
             || code.is_some_and(|code| unicodes.contains(&code))
     };
-    font.glyphs.iter().filter(|g| g.export && fits(&g.name, &g.unicodes)).map(|g| &*g.name).collect()
+    let mut found: Vec<(u8, &str)> = font
+        .glyphs
+        .iter()
+        .filter(|g| g.export && fits(&g.name, &g.unicodes))
+        // The glyph of the character or code typed is as exact as the name.
+        .map(|g| {
+            let coded = letter.is_some_and(|c| g.unicodes.contains(&u32::from(c))) || code.is_some_and(|code| g.unicodes.contains(&code));
+            (if coded { 0 } else { closeness(&g.name, typed) }, &*g.name)
+        })
+        .collect();
+    if !typed.is_empty() {
+        found.sort_by_key(|(near, _)| *near);
+    }
+    found.into_iter().map(|(_, name)| name).collect()
 }
 
 /// Glyphs as cells that scroll, only the rows in view drawn. Gives the place of the one clicked and where its first
