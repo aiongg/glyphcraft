@@ -175,11 +175,16 @@ Four entry points.
 A combining mark added by the first, third or fourth way has its default anchors in every master, by the names the font
 uses (ours; the reference adds it without). It is 600 wide like other new glyphs, but 0 where more than half of the drawn
 combining marks of that master have no width, unless the font states a *Default Layer Width*. **Guess:** the reference
-always takes 600. On export its advance is 0 either way. The anchors follow its drawing until one is moved. An accent with a
+always takes 600. On export its advance is 0 either way. The anchors go to its first
+drawing; no shape added later moves them. An accent with a
 width of its own (U+00B4) gets none.
 
 A new glyph receives its Unicode values, category, subcategory, script and default composition from
-the database record of its name (§4).
+the database record of its name (§4). When the name has no category there and the glyph is built of components, by a
+recipe, Create Composite or Make Ligature, it stores the category, subcategory, script, case and direction of its base,
+the first component that is no mark (ours). A ligature stores the subcategory `Ligature`, and a case only when all its
+letters have the same. The sidebar files what has no category under `categories/Other`, a row that is there while the
+font has such glyphs (ours).
 
 ### 3.2 Duplicating
 

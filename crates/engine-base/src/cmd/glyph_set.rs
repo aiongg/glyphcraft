@@ -3,8 +3,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use glyphcraft_components::compose::take_class;
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Font, Glyph, GlyphTable, MAX_GLYPHS, ModelError};
+use glyphcraft_model::{Font, Glyph, GlyphTable, MAX_GLYPHS, ModelError, Shape, glyph_props};
 
 use super::widths::new_glyph_layers;
 use super::*;
@@ -20,13 +21,15 @@ pub fn fresh_glyph(font: &Font, data: &GlyphData, name: &str, code_points: &[u32
 }
 
 /// Puts a copy of each glyph of `made`, an original and the free name of its copy, right after the original in the
-/// glyph order, with everything but the code points. Each original is named once.
+/// glyph order, with everything but the code points. Each original is named once. A copy whose name says nothing has
+/// the category and script of its original, or of what that is built of.
 pub fn insert_copies(s: &mut Session, label: &str, made: &[(String, String)]) -> Result<()> {
-    s.edit(label, |font| put_copies(font, made))
+    let data = s.glyph_data()?;
+    s.edit(label, |font| put_copies(font, &data, made))
 }
 
 /// [`insert_copies`] as a part of an edit.
-pub fn put_copies(font: &mut Font, made: &[(String, String)]) -> Result<()> {
+pub fn put_copies(font: &mut Font, data: &GlyphData, made: &[(String, String)]) -> Result<()> {
     if font.glyphs.len().saturating_add(made.len()) > MAX_GLYPHS {
         return Err(ModelError::TooManyGlyphs.into());
     }
@@ -39,10 +42,21 @@ pub fn put_copies(font: &mut Font, made: &[(String, String)]) -> Result<()> {
             copy.name = (*name).to_string();
             copy.unicodes.clear();
             copy.file_name = None;
+            let parts = match glyph_props(g, data, false).category.value {
+                Some(_) => vec![g.name.clone()],
+                None => parts_of(g),
+            };
+            take_class(font, data, &mut copy, &parts);
             out.push(Arc::new(copy));
         }
     }
     font.glyphs = GlyphTable::from_glyphs(out);
     glyphcraft_model::ufo_kept::copy_glyphs(font, made);
     Ok(())
+}
+
+/// The glyphs of the components on the first layer of `glyph`.
+fn parts_of(glyph: &Glyph) -> Vec<String> {
+    let shapes = glyph.layers.first().into_iter().flat_map(|layer| &layer.shapes);
+    shapes.filter_map(|shape| if let Shape::Component(c) = shape { Some(c.glyph.to_string()) } else { None }).collect()
 }

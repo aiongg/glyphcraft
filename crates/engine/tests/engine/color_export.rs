@@ -234,3 +234,60 @@ fn a_filter_parameter_reaches_the_color_layers_of_the_exported_font() {
         assert_ne!(blue.palette_index(), 0xFFFF, "{filter}");
     }
 }
+
+/// A component on a color drawing has a color of its own, which every file format keeps and the font shows: an accented
+/// letter is a letter in one color with an accent in another.
+#[test]
+fn the_color_of_a_component_is_saved_and_exported() {
+    use glyphcraft_model::{Color, Component};
+    use skrifa::raw::TableProvider;
+
+    let mut s = Session::with_document();
+    s.edit("glyphs", |font| {
+        let master = font.masters[0].id.clone();
+        let glyph = |name: &str, shapes: Vec<Shape>| {
+            let mut glyph = Glyph::new(name);
+            let mut layer = Layer::new(master.as_str(), 500.0);
+            layer.shapes = shapes;
+            glyph.layers.push(layer);
+            glyph
+        };
+        let part = |name: &str| Shape::Component(Component::new(name, 0.0, 0.0));
+        font.glyphs.push(glyph("body", vec![Shape::Path(Path::rect(0.0, 0.0, 400.0, 400.0))]));
+        font.glyphs.push(glyph("dot", vec![Shape::Path(Path::rect(100.0, 500.0, 200.0, 600.0))]));
+        let mut both = glyph("both", vec![part("body"), part("dot")]);
+        let mut color = both.layers[0].clone();
+        color.id = "color".into();
+        color.info.attrs.full_color = true;
+        both.layers.push(color);
+        font.glyphs.push(both);
+        Arc::make_mut(&mut font.instances).push(Instance { name: "Regular".into(), exports: true, ..Instance::default() });
+        Ok(())
+    })
+    .unwrap();
+    for (shape, color) in [(0, "#FF0000"), (1, "#0000FF")] {
+        run(&mut s, "attributes.setFillColor", json!({"glyph": "both", "layer": "color", "shapes": [shape], "color": color}));
+    }
+    let wanted = [Color::Rgba([1.0, 0.0, 0.0, 1.0]), Color::Rgba([0.0, 0.0, 1.0, 1.0])];
+    let dir = glyphcraft_testkit::temp_dir("color-of-a-component");
+    for file in ["Color.glyphcraft", "Color.glyphs", "Color.ufo"] {
+        let path = dir.join(file);
+        run(&mut s, "file.saveAs", json!({"path": path}));
+        let mut back = Session::new();
+        run(&mut back, "file.open", json!({"path": path}));
+        let glyph = back.font().unwrap().glyph("both").unwrap().clone();
+        let layer = glyph.layers.iter().find(|l| l.info.attrs.full_color).unwrap_or_else(|| panic!("{file}: no color drawing"));
+        let colors = layer.shapes.iter().map(|shape| if let Shape::Component(c) = shape { c.info.attrs.fill_color } else { None });
+        assert_eq!(colors.collect::<Vec<_>>(), wanted.map(Some), "{file}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    let out = run(&mut s, "file.exportStatic", json!({"instances": ["Regular"], "format": "ttf"}));
+    let data = out["fonts"][0]["files"][0]["dataBase64"].as_str().unwrap();
+    let bytes = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, data).unwrap();
+    let font = skrifa::raw::FontRef::new(&bytes).unwrap();
+    let layers = font.colr().unwrap().layer_records().unwrap().unwrap();
+    let palette = font.cpal().unwrap().color_records_array().unwrap().unwrap();
+    let shown = layers.iter().map(|l| palette[usize::from(l.palette_index())]).map(|c| (c.red(), c.green(), c.blue()));
+    assert_eq!(shown.collect::<Vec<_>>(), [(255, 0, 0), (0, 0, 255)], "{out}");
+}

@@ -59,7 +59,7 @@ when = "v1"
 ref = "Glyphs"
 details = [
   "e has `top`, the accent has `_top`. The app lays one on the other.",
-  "A new accent already has its anchors. *(ours)*",
+  "A new accent already has its anchors. They go to its first drawing; no shape added later moves them. *(ours)*",
   "While an anchor is selected, all accents that fit it show pale.",
   "Arrow keys move it by 1, with ⇧ by 10. Each master has its own anchors.",
   "Add: right-click › *Add Anchor*. Double-click renames, ⌫ deletes. Two can’t have the same name.",
