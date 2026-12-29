@@ -438,7 +438,7 @@ fn query_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
         out.insert("showMissing".into(), json!(on));
         let strokes = entry.last().is_some_and(|id| id == STROKES_SET);
         if strokes {
-            let drawn = listed.iter().flat_map(|(_, own)| own).filter(|name| font.glyph(name).is_some()).count();
+            let drawn = listed.iter().flat_map(|(_, own)| own).filter(|name| has_shapes(font, name)).count();
             out.insert("strokes".into(), json!({ "drawn": drawn, "total": han_parts::STROKES }));
         }
         // Strokes and components stand in their order whether or not the missing ones are listed.
@@ -488,6 +488,10 @@ fn in_order(listed: &[(Expected, Vec<String>)], shown: &[String], missing: bool,
     names
 }
 
+fn has_shapes(font: &Font, name: &str) -> bool {
+    font.glyph(name).is_some_and(|glyph| glyph.layers.iter().any(|layer| !layer.shapes.is_empty()))
+}
+
 /// For the set Components: how many are drawn, for how many characters those are enough, and how many characters each
 /// is in.
 fn component_counts(font: &Font, listed: &[(Expected, Vec<String>)], out: &mut Map<String, Value>) {
@@ -496,9 +500,8 @@ fn component_counts(font: &Font, listed: &[(Expected, Vec<String>)], out: &mut M
     let mut uses = Map::new();
     for (expected, own) in listed {
         let Some(at) = list.of(&expected.name, expected.code_point) else { continue };
-        let has_shapes = |name: &String| font.glyph(name).is_some_and(|g| g.layers.iter().any(|layer| !layer.shapes.is_empty()));
         if let Some(drawn) = drawn.get_mut(at) {
-            *drawn = own.iter().any(has_shapes);
+            *drawn = own.iter().any(|name| has_shapes(font, name));
         }
         let count = list.uses.get(at).copied().unwrap_or(0);
         for name in own.iter().chain(own.is_empty().then_some(&expected.name)) {
