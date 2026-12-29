@@ -425,8 +425,8 @@ name = "Handbook"
 what = "Web pages that come with the app and open in the system's browser, without internet."
 how = "*Help › GlyphCraft Help*, **?** in a window, or **F1**."
 details = [
-  "The same pages serve the app and the web, built from `docs/handbook/`; contents and search are the pages' own.",
-  "A whole page for each panel, window and dialog that has one (`docs/handbook/pages.toml`).",
+  "The same pages serve the app and the web; contents and search are the pages' own.",
+  "A whole page for each panel, window and dialog that has one.",
   "Without the pages beside the program the app starts, and shows no **?** and no *GlyphCraft Help*.",
 ]
 when = "v1"
