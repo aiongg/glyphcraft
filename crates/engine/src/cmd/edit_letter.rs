@@ -41,6 +41,9 @@ struct Seen {
     before: String,
     /// The entry is one of the steps asked for.
     changed: bool,
+    /// The glyph the entry changed, where it is one of the steps asked for only because it was made in a component opened
+    /// from this letter.
+    inside: Option<String>,
 }
 
 /// What the history says of a glyph or of Font Info.
@@ -90,16 +93,28 @@ impl Own {
                     }
                     Of::Glyph(_) => e.direct.contains(&name),
                 };
-            seen.push(Seen { before: before.clone(), changed });
+            // Made in a component opened in this letter: the step is the component's, and this letter's too.
+            let inside = match of {
+                Of::Glyph(_) if !changed && e.takes_back.is_none() && doc.history.through.get(&e.step).is_some_and(|t| t.contains(&before)) => {
+                    e.made_in.clone().filter(|made| *made != before && (is_whole(e) || e.direct.contains(made)))
+                }
+                _ => None,
+            };
+            let changed = changed || inside.is_some();
+            seen.push(Seen { before: before.clone(), changed, inside });
             name = before;
         }
         seen.reverse();
         let mut taken = HashSet::new();
         let mut redo: Vec<(u64, usize)> = Vec::new();
         let mut own = HashSet::new();
+        let mut inside: HashMap<u64, &str> = HashMap::new();
         for (i, (e, s)) in undo.iter().zip(&seen).enumerate() {
             if s.changed {
                 own.insert(e.step);
+            }
+            if let Some(glyph) = &s.inside {
+                inside.insert(e.step, glyph);
             }
             let Some(t) = &e.takes_back else {
                 // A new change ends the Redo.
@@ -109,7 +124,7 @@ impl Own {
                 continue;
             };
             let about = match (&t.glyph, of) {
-                (Some(glyph), Of::Glyph(_)) => *glyph == s.before,
+                (Some(glyph), Of::Glyph(_)) => inside.get(&t.step).map_or(*glyph == s.before, |other| glyph == other),
                 (Some(_), Of::Font) => false,
                 (None, Of::Glyph(_)) => true,
                 (None, Of::Font) => own.contains(&t.step),
@@ -129,6 +144,11 @@ impl Own {
             }
         }
         Self { seen, taken, redo }
+    }
+
+    /// The glyph a step is taken back in when it is this letter's only by way of a component opened here.
+    fn inside_of(&self, index: usize) -> Option<&str> {
+        self.seen.get(index).and_then(|s| s.inside.as_deref())
     }
 
     /// The newest of the steps that is not taken back.
@@ -409,6 +429,17 @@ fn one(s: &mut Session, at: usize, of: Of, redoing: bool) -> Result<(Arc<str>, u
         let index = own.next_undo(doc).ok_or_else(|| refuse(format!("nothing to undo in {place}")))?;
         (doc.history.undo.get(index).ok_or_else(gone)?.step, index)
     };
+    // A step made in a component from here is taken back in the component's glyph.
+    let other = taken_in(doc, &own, step);
+    if let Some(other) = &other
+        && changed_since(doc, other, step, &own)
+    {
+        return Err(refuse(format!("`{other}` was changed since. Undo it in `{other}`.")));
+    }
+    let (of, own) = match &other {
+        Some(other) => (Of::Glyph(other), Own::of(doc, Of::Glyph(other))),
+        None => (of, own),
+    };
     let source = doc.history.undo.get(index).ok_or_else(gone)?;
     let (label, before_step) = (source.label.clone(), was(doc, index)?);
     let (includes, filters) = (source.includes.clone(), source.filters.clone());
@@ -439,6 +470,25 @@ fn one(s: &mut Session, at: usize, of: Of, redoing: bool) -> Result<(Arc<str>, u
         None => true,
     };
     Ok((label, step, entry, put))
+}
+
+/// The glyph the step `step` is taken back in, when `own` has it only by way of a component.
+fn taken_in(doc: &DocState, own: &Own, step: u64) -> Option<String> {
+    let at = doc.history.undo.iter().position(|e| e.step == step && e.takes_back.is_none())?;
+    let mut name = own.inside_of(at)?.to_string();
+    for e in doc.history.undo.iter().skip(at) {
+        if let Some(renamed) = e.renames.iter().find(|r| r.from == name) {
+            name.clone_from(&renamed.to);
+        }
+    }
+    Some(name)
+}
+
+/// Whether `glyph` has a change newer than `step` that is none of `own`: putting back the older drawing would take it along.
+fn changed_since(doc: &DocState, glyph: &str, step: u64, own: &Own) -> bool {
+    let of_glyph = Own::of(doc, Of::Glyph(glyph));
+    let entries = doc.history.undo.iter().zip(of_glyph.seen.iter().zip(&own.seen));
+    entries.filter(|(e, (theirs, mine))| e.step > step && theirs.changed && !mine.changed).any(|(e, _)| !of_glyph.taken.contains(&e.step))
 }
 
 /// `edit.undo` and `edit.redo` with `glyph` or `scope`: `n` steps, all or none.
@@ -501,9 +551,12 @@ pub(super) fn history(doc: &DocState, of: Of, limit: usize) -> Value {
         .rev()
         .filter(|(_, s)| s.changed)
         .take(limit)
-        .map(|(e, _)| {
-            let mut step = json!({"step": e.step, "label": e.label.as_ref(), "takenBack": own.taken.contains(&e.step), "whole": is_whole(e)});
+        .map(|(e, s)| {
+            let mut step = json!({"step": e.step, "label": named(doc, &own, e), "takenBack": own.taken.contains(&e.step), "whole": is_whole(e)});
             if let Some(step) = step.as_object_mut() {
+                if s.inside.is_some() {
+                    step.insert("in".into(), json!(taken_in(doc, &own, e.step)));
+                }
                 if doc.history.outside.contains(&e.step) {
                     step.insert("byScript".into(), json!(true));
                 }
@@ -515,24 +568,51 @@ pub(super) fn history(doc: &DocState, of: Of, limit: usize) -> Value {
         })
         .collect();
     let redo = own.redo.iter().rev().take(limit);
-    let redo: Vec<Value> =
-        redo.map(|(step, _)| json!({"step": step, "label": labels.get(step), "byScript": doc.history.outside.contains(step)})).collect();
+    let redo: Vec<Value> = redo
+        .map(|(step, _)| {
+            let mut json = json!({"step": step, "label": labels.get(step), "byScript": doc.history.outside.contains(step)});
+            if let (Some(other), Some(label), Some(json)) = (taken_in(doc, &own, *step), labels.get(step), json.as_object_mut()) {
+                json.insert("label".into(), json!(format!("{label} in {other}")));
+                json.insert("in".into(), json!(other));
+            }
+            json
+        })
+        .collect();
     let index = own.next_undo(doc);
     let next = index.and_then(|i| doc.history.undo.get(i));
-    let possible = index.is_some_and(
-        |i| matches!(restored(doc, of, &own, i), Ok(Some(font)) if was(doc, i).is_ok_and(|want| holds(&doc.font, &want, &font).is_ok())),
-    );
+    let other = next.and_then(|e| taken_in(doc, &own, e.step));
+    let possible = index.zip(next).is_some_and(|(i, e)| {
+        let theirs = other.as_deref().map(|other| (other, Own::of(doc, Of::Glyph(other))));
+        let free = theirs.as_ref().is_none_or(|(other, _)| !changed_since(doc, other, e.step, &own));
+        let (of, own) = theirs.as_ref().map_or((of, &own), |(other, theirs)| (Of::Glyph(other), theirs));
+        free && matches!(restored(doc, of, own, i), Ok(Some(font)) if was(doc, i).is_ok_and(|want| holds(&doc.font, &want, &font).is_ok()))
+    });
     json!({
         "document": doc.id,
         "steps": steps,
         "redo": redo,
         "newest": newest_live(doc),
-        "next": next.map(|e| next_json(e, newest_live(doc))),
+        "next": next.map(|e| {
+            let mut json = next_json(e, newest_live(doc));
+            if let (Some(other), Some(json)) = (&other, json.as_object_mut()) {
+                json.insert("label".into(), json!(named(doc, &own, e)));
+                json.insert("in".into(), json!(other));
+            }
+            json
+        }),
         "canUndo": possible,
         "canRedo": !own.redo.is_empty(),
         "blocked": next.filter(|_| !possible).map(|e| json!({"step": e.step, "label": e.label.as_ref()})),
         "dropped": doc.history.dropped,
     })
+}
+
+/// The step's name in a letter's own list: a step made in a component says in which glyph.
+fn named(doc: &DocState, own: &Own, e: &HistoryEntry) -> String {
+    match taken_in(doc, own, e.step) {
+        Some(other) => format!("{} in {other}", e.label),
+        None => e.label.to_string(),
+    }
 }
 
 /// Whether the font as the step `step` left it is the one in the file.

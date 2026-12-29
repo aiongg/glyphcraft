@@ -292,3 +292,45 @@ fn undo_of_all_takes_the_right_step_when_the_history_is_full() {
     run(&mut s, "edit.undo", json!({}));
     assert_eq!(width(&s, "o"), o);
 }
+
+/// `n` changed in the component of `nacute`: Undo in `nacute` takes both letters' steps back in the order they were made, and
+/// leaves a change made in `n` alone to `n`.
+#[test]
+fn undo_in_a_composite_takes_back_what_was_changed_in_its_component_from_there() {
+    let mut s = session();
+    let note = |s: &mut Session, glyph: &str, name: &str| run(s, "anchor.add", json!({"glyph": glyph, "name": name, "x": 10.0, "y": 0.0}));
+    let anchors = |s: &Session| {
+        let of = |glyph: &str| s.font().unwrap().glyph(glyph).unwrap().layers[0].anchors.len();
+        (of("n"), of("nacute"))
+    };
+    let (n, nacute) = anchors(&s);
+    let undo = |s: &mut Session| run(s, "edit.undo", json!({"glyph": "nacute"}));
+    let next_in = |s: &mut Session| run(s, "edit.history", json!({"glyph": "nacute"}))["next"]["in"].clone();
+
+    s.work_in(Some("nacute"));
+    note(&mut s, "nacute", "one");
+    s.work_in(Some("n"));
+    s.work_through(&["nacute".to_string()]);
+    note(&mut s, "n", "two");
+    s.work_in(Some("nacute"));
+    note(&mut s, "nacute", "three");
+
+    assert!(next_in(&mut s).is_null());
+    undo(&mut s);
+    assert_eq!(next_in(&mut s), json!("n"));
+    undo(&mut s);
+    assert_eq!(anchors(&s), (n, nacute + 1));
+    undo(&mut s);
+    assert_eq!(anchors(&s), (n, nacute));
+    for _ in 0..3 {
+        run(&mut s, "edit.redo", json!({"glyph": "nacute"}));
+    }
+    assert_eq!(anchors(&s), (n + 1, nacute + 2));
+
+    // A later change made in `n` alone is not taken along.
+    s.work_in(Some("n"));
+    note(&mut s, "n", "four");
+    undo(&mut s);
+    assert!(s.execute("edit.undo", &json!({"glyph": "nacute"})).is_err());
+    assert_eq!(anchors(&s).0, n + 2);
+}

@@ -208,8 +208,11 @@ fn item(app: &App, cx: &Cx<'_>, row: &list::MenuRow) -> Node {
         _ => row.label.split(": *").next().unwrap_or(row.label),
     };
     let state = state(app, cx, row);
+    // A step made in a component opened from the open letter says so.
+    let elsewhere = [rows::UNDO, rows::REDO].contains(&row.id).then(|| app.window.steps.elsewhere(row.id)).flatten();
+    let label = elsewhere.map_or_else(|| label.to_owned(), |step| format!("{label} {step}"));
     let named = app.registry.rows.iter().filter(|def| def.row == row.id).find_map(|def| (def.names)(cx));
-    let label = named.map_or_else(|| label.to_owned(), |name| format!("{label}: {name}"));
+    let label = named.map_or_else(|| label.clone(), |name| format!("{label}: {name}"));
     let mut item = Item::new(keys::command(row.id), label).enabled(state.is_some_and(|state| state.enabled));
     if let Some(checked) = state.and_then(|state| state.checked) {
         item = item.check(checked);
