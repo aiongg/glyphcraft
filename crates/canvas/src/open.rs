@@ -20,7 +20,7 @@ use kurbo::Affine;
 use crate::hand::Hand;
 use crate::inside::{self, Way};
 use crate::plan::Row;
-use crate::{ANCHORS, NODE_NUMBERS, Page, SELECTION_BOX, behind, editing, hints, marks, nodes, notes, parts, widths};
+use crate::{ANCHORS, NODE_NUMBERS, Page, SELECTION_BOX, behind, editing, grips, hints, marks, nodes, notes, parts, widths};
 
 /// The width of the outline, of a small letter and of a large one.
 const OUTLINE: (f32, f32) = (1.0, 1.3);
@@ -170,7 +170,9 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, hand: &Hand, asked: &Asked) {
     let size = (page.em(open.row), open.small);
     let (heights, bands) = behind::heights(&open);
     painter.extend(nodes::touching(&open.layer, (&heights, &bands), size.0, look, &at, painter.clip_rect()));
-    let (marks, chosen) = nodes::shapes(&open.layer, &tab.selection, hand.focus.as_deref(), size, look, &at, painter.clip_rect());
+    let gripped = grips::Gripped::of(ui, &open, &tab.selection, &hand.overlays);
+    let (marks, chosen) =
+        nodes::shapes(&open.layer, (&gripped.selection, &gripped.shown), hand.focus.as_deref(), size, look, &at, painter.clip_rect());
     painter.extend(marks);
     parts::names(ui, &open, &tab.selection);
     if cx.is_on(ANCHORS) && tab.alone().is_none() {
@@ -192,7 +194,7 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, hand: &Hand, asked: &Asked) {
         widths::paint(painter, &open, hand.width_point(tab));
     }
     notes::paint(ui, &open, &tab.selection, hand.writing.as_ref());
-    marks::paint(ui, page, &hand.overlays, &at);
+    marks::paint(ui, page, &gripped.overlays, &at);
 }
 
 /// The handles of the gradients of the selected shapes, joined by lines; the Select tool drags them.

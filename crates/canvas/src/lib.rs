@@ -208,6 +208,8 @@ struct Canvas {
     taken: Option<u64>,
     /// What a drag of the guide under the pointer would do.
     grip: Option<grips::Grip>,
+    /// The handle under the pointer, or the one that is dragged.
+    handle: Option<glyphcraft_widgets::gripped::Handle>,
     /// The room between the rows of the last frame.
     apart: Option<f64>,
     /// The numbers under the gaps, with the Text tool.
@@ -472,6 +474,7 @@ impl Part for Canvas {
         }
         typing::changed(&inner, &page);
         grips::show(&inner, &page, response.hovered() || response.is_pointer_button_down_on(), &mut self.grip);
+        grips::tell(&inner, &page, response.hovered(), &self.hand.borrow().overlays, &mut self.handle);
         drop::paint(&inner, &page);
         put::cursor(&inner, &page);
         put::dragged(&inner, &page);

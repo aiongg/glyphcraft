@@ -42,11 +42,15 @@ ref = "Glyphs"
 serves = ["1.2.6"]
 details = [
   "**Nothing selected:** Everything is gray.",
+  "**Pointer on a line:** Its handles in the letter look as they do under the pointer, and while the line is dragged as they do in a drag of their own. A handle under the pointer in the letter makes its line strong.",
+  "**Beyond the eight pictures:** The line stands at the edge and can be dragged back in.",
+  "**Locked:** The lines of a locked letter or path are gray and stay.",
 ]
 rows = [
   { label = "Handles", serves = ["1.2.6"], note = "a field for each of the two, 1 to 100 %; several curves: from–to, and a number typed counts for all" },
   { label = "Balance Handles", serves = ["1.2.6"], note = "the button between the fields" },
-  { label = "Steps", serves = ["1.2.6"], note = "eight small pictures from round to square, with a mark below where the handles are" },
+  { label = "Steps", serves = ["1.2.6"], note = "eight small pictures from round to square" },
+  { label = "Lengths", serves = ["1.2.6"], note = "below the pictures a row for the first handles and one for the second, with a line for each length; drag a line to change every handle of that length, to the right is longer; ⌥ both handles, ⇧ to the nearest picture, Esc takes it back" },
 ]
 
 [[group.f]]

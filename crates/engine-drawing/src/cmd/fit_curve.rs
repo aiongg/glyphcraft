@@ -3,8 +3,9 @@
 //!
 //! A handle's percentage is its length over the distance from its node to the point where the
 //! two handles' lines cross; when they do not cross ahead of both nodes (parallel handles), or
-//! cross more than [`MAX_CROSSING_CHORDS`] chords from one of them (nearly parallel ones), over
-//! the chord. A segment counts as named when one of its handles is among the points, when both
+//! cross more than [`MAX_CROSSING_CHORDS`] chords from one of them (nearly parallel ones) or almost
+//! in one of them, over the chord. A handle of length zero points along the line or handle at the
+//! other side of its node when that is smooth, else along the chord. A segment counts as named when one of its handles is among the points, when both
 //! its end nodes are, or when it is in `segments`; both handles change together. Only cubic
 //! segments have handles to fit. The eight steps spread evenly between the lower and upper
 //! percentage of the range: the `Fit Curve Panel Settings` parameter, else 48 and 74, unless
@@ -30,6 +31,8 @@ const RANGE_PARAMETER: &str = "Fit Curve Panel Settings";
 const STEP_TOLERANCE: f64 = 0.5;
 /// The farthest from either node, in chords, that the handles' lines may cross for the crossing to count as 100 %.
 const MAX_CROSSING_CHORDS: f64 = 3.0;
+/// The nearest to either node, in chords, that they may cross: a handle on the chord crosses the other's line in the other's node.
+const MIN_CROSSING_CHORDS: f64 = 0.02;
 
 pub fn specs() -> Vec<CommandSpec> {
     const TARGETS: &[K] = &[K::Layer, K::Points, K::Segments];
@@ -129,14 +132,15 @@ fn unit(v: Vec2) -> Option<Vec2> {
 }
 
 impl Frame {
-    fn new(p0: Point, h1: Point, h2: Point, p3: Point) -> Option<Self> {
+    /// `before` and `after`: the directions in which smooth nodes at the start and at the end go on.
+    fn new([p0, h1, h2, p3]: [Point; 4], before: Option<Vec2>, after: Option<Vec2>) -> Option<Self> {
         let chord = p3 - p0;
-        let u1 = unit(h1 - p0).or_else(|| unit(chord))?;
-        let u2 = unit(h2 - p3).or_else(|| unit(-chord))?;
+        let u1 = unit(h1 - p0).or(before).or_else(|| unit(chord))?;
+        let u2 = unit(h2 - p3).or(after).or_else(|| unit(-chord))?;
         let cross = u1.cross(u2);
         let (s, r) = if cross.abs() > 1e-9 { (chord.cross(u2) / cross, -u1.cross(chord) / cross) } else { (-1.0, -1.0) };
         let len = chord.hypot();
-        let reach = EPS..=len * MAX_CROSSING_CHORDS;
+        let reach = len * MIN_CROSSING_CHORDS..=len * MAX_CROSSING_CHORDS;
         let (full1, full2) = if reach.contains(&s) && reach.contains(&r) { (s, r) } else { (len, len) };
         (full1 > EPS && full2 > EPS).then_some(Frame { p0, p3, u1, u2, full1, full2, h1, h2 })
     }
@@ -163,7 +167,14 @@ struct Named {
 /// The geometry of the cubic segment from the node `start` to the node `end` of `path`, as the outline has it.
 fn frame(path: &Path, start: usize, handles: (usize, usize), end: usize) -> Option<Frame> {
     let at = |i: usize| outline_place(path, i);
-    Frame::new(at(start)?, at(handles.0)?, at(handles.1)?, at(end)?)
+    let last = path.nodes.len().checked_sub(1)?;
+    let previous = start.checked_sub(1).or(path.closed.then_some(last));
+    let next = if end < last { Some(end + 1) } else { path.closed.then_some(0) };
+    let goes_on = |node: usize, from: Option<usize>| {
+        let smooth = path.nodes.get(node).is_some_and(|node| node.smooth);
+        from.filter(|_| smooth).and_then(|from| unit(at(node)? - at(from)?))
+    };
+    Frame::new([at(start)?, at(handles.0)?, at(handles.1)?, at(end)?], goes_on(start, previous), goes_on(end, next))
 }
 
 /// Why [`named`] finds nothing: `t` names quadratic segments, or no curve.

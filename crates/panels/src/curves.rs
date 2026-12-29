@@ -1,10 +1,12 @@
 //! 20.1.2 Curves: how round or square the selected curves are. Two fields for the two handles, the button that makes
-//! them even, eight shapes, and marks where the handles are.
+//! them even, eight shapes, and below them a line for each length, which can be dragged (`rows`).
+
+mod rows;
 
 use std::collections::HashMap;
 
 use egui::epaint::CubicBezierShape;
-use egui::{Align, Color32, Layout, Rect, ScrollArea, Sense, Stroke, pos2, vec2};
+use egui::{Align, Color32, Layout, Rect, ScrollArea, Sense, Stroke, StrokeKind, pos2, vec2};
 use glyphcraft_kit::controls::{fresh, icon_button};
 use glyphcraft_kit::engine::cmd::fit_curve::{DEFAULT_RANGE, font_range};
 use glyphcraft_kit::engine::model::{Font, Path, Shape};
@@ -13,16 +15,21 @@ use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::fields::{Line, Num};
 
 use crate::target::{side, with};
+use rows::{Rows, Track};
 
 /// The room at both sides.
 const EDGE: f32 = 12.0;
 /// The side of one of the eight pictures, its cell, and how far the handles reach in the first and the last of them.
 const PICTURE: f32 = 26.0;
 /// The narrowest cell that lets all eight stand in one row.
-const NARROWEST: f32 = 22.0;
+const NARROWEST: f32 = 20.0;
 const CELL: f32 = 34.0;
 const ROUND: f32 = 0.4;
 const SQUARE: f32 = 0.95;
+/// From the sign of a row to its lines.
+const SIGN: f32 = size::ICON + 6.0;
+/// The first and the second handle: how the commands call them, the icon and the name of the row.
+const SIGNS: [(&str, &str, &str); 2] = [("first", "handle-in", "First Handles"), ("second", "handle-out", "Second Handles")];
 /// The narrowest field.
 const FIELD: f32 = 54.0;
 /// Percentages closer than this count as the same.
@@ -31,16 +38,32 @@ const SAME: f64 = 0.5;
 const ROUNDING: f64 = 0.71;
 
 /// A handle of a selected curve.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct Handle {
     percent: f64,
-    /// From its node to the handle.
-    length: f64,
+    /// How far the grid can have moved it from the length it was given, in percent.
+    rounding: f64,
+}
+
+/// A selected curve.
+#[derive(Clone, Debug, PartialEq)]
+struct Curve {
+    /// Its path and the node it ends at, as the commands name it.
+    end: [usize; 2],
+    /// The numbers of its two handles in the path, and where they are.
+    nodes: [usize; 2],
+    places: [[f64; 2]; 2],
+    handles: [Handle; 2],
+    /// One of its handles, its path or the letter is locked.
+    locked: bool,
 }
 
 #[derive(Default)]
 pub struct Curves {
     lengths: Asked,
+    rows: Rows,
+    /// The curves of the last answer, until there is one about what is selected now.
+    last: Vec<Curve>,
 }
 
 impl Part for Curves {
@@ -51,8 +74,13 @@ impl Part for Curves {
         let on = !percents.is_empty();
         // An answer can be older than the selection; its places would name other nodes then.
         let fresh_answer = answer.as_ref().filter(|answer| target.as_ref() == Some(&*answer.asked));
-        let handles = fresh_answer.map(|answer| handles(cx, &answer.value)).unwrap_or_default();
-        let step_now = cx.font().and_then(|font| step_of(font, &handles));
+        let now = fresh_answer.is_some();
+        match fresh_answer {
+            Some(answer) => self.last = curves(cx, &answer.value),
+            None if !on => self.last.clear(),
+            None => {}
+        }
+        let step_now = cx.font().filter(|_| now).and_then(|font| step_of(font, &self.last));
         let range = cx.font().and_then(font_range).unwrap_or(DEFAULT_RANGE);
         ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
@@ -60,16 +88,21 @@ impl Part for Curves {
             let wide = (ui.available_width() - 2.0 * EDGE).max(0.0);
             let of = target.as_ref().map(Value::to_string).unwrap_or_default();
             let top = ui.cursor().top();
+            // The shapes and the lines below them begin beside the signs of the rows.
+            let room = (wide - SIGN).max(0.0);
+            let track = Track { left: ui.cursor().left() + EDGE + SIGN, cell: room / 8.0, range };
+            self.rows.go_on(ui, cx, target.as_ref(), track, self.lengths.is_current());
+            let step_now = self.rows.step().or(step_now);
             line(ui, size::CONTROL, |ui| {
                 ui.spacing_mut().item_spacing.x = gap::XS;
                 let field = ((wide - size::CONTROL - 2.0 * gap::XS) / 2.0).max(FIELD);
-                handle_field(ui, cx, target.as_ref(), &percents, 0, &of, field);
+                handle_field(ui, cx, target.as_ref(), &percents, 0, &of, field, self.rows.drags(0));
                 if icon_button(ui, "compare", "Balance Handles", on)
                     && let Some(target) = &target
                 {
                     cx.run("fitCurve.balanceHandles", target.clone());
                 }
-                handle_field(ui, cx, target.as_ref(), &percents, 1, &of, field);
+                handle_field(ui, cx, target.as_ref(), &percents, 1, &of, field, self.rows.drags(1));
             });
             if !on {
                 let fields = egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=ui.cursor().top());
@@ -78,10 +111,11 @@ impl Part for Curves {
             }
             ui.add_space(8.0);
             // The eight shapes spread over the width, in rows of four where eight have no room.
-            let per_row: u8 = if wide >= 8.0 * NARROWEST { 8 } else { 4 };
-            let cell = (wide / f32::from(per_row)).max(NARROWEST);
+            let per_row: u8 = if room >= 8.0 * NARROWEST { 8 } else { 4 };
+            let cell = room / f32::from(per_row);
             for first in (1..=8_u8).step_by(usize::from(per_row)) {
                 line(ui, CELL, |ui| {
+                    ui.add_space(SIGN);
                     for step in first..first.saturating_add(per_row) {
                         if picture(ui, step, cell, on, step_now == Some(step))
                             && let Some(target) = &target
@@ -91,7 +125,7 @@ impl Part for Curves {
                     }
                 });
             }
-            marks(ui, &percents, range, if per_row == 8 { cell } else { wide / 8.0 });
+            self.rows.show(ui, target.as_ref(), &self.last, track, now);
             ui.add_space(EDGE - 4.0);
         });
     }
@@ -126,9 +160,12 @@ fn typed(words: &str) -> Option<f64> {
 }
 
 /// The field for the first or the second handle of every selected curve: a number, or the shortest and the longest where they
-/// differ.
-fn handle_field(ui: &mut Ui, cx: &Cx<'_>, target: Option<&Value>, percents: &[[f64; 2]], which: usize, of: &str, width: f32) {
-    let (name, handle, icon) = if which == 0 { ("First Handle", "first", "handle-in") } else { ("Second Handle", "second", "handle-out") };
+/// differ. `lit`: a line of it is being dragged.
+#[allow(clippy::too_many_arguments)]
+fn handle_field(ui: &mut Ui, cx: &Cx<'_>, target: Option<&Value>, percents: &[[f64; 2]], which: usize, of: &str, width: f32, lit: bool) {
+    let name = if which == 0 { "First Handle" } else { "Second Handle" };
+    let Some((handle, icon, _)) = SIGNS.get(which).copied() else { return };
+    let place = Rect::from_min_size(pos2(ui.cursor().left(), ui.max_rect().center().y - size::CONTROL / 2.0), vec2(width, size::CONTROL));
     let ends = ends(percents, which);
     // The grid can part handles that are dragged together: the field stays the same one until the button is let go.
     let entered = match ends {
@@ -142,6 +179,9 @@ fn handle_field(ui: &mut Ui, cx: &Cx<'_>, target: Option<&Value>, percents: &[[f
             field.decimals(0).unit("%").enabled(ends.is_some()).of(of).show(ui, width)
         }
     };
+    if lit {
+        ui.painter().rect_stroke(place, size::RADIUS, Stroke::new(1.0, Look::of(ui).hold), StrokeKind::Inside);
+    }
     if let Some((percent, target)) = entered.zip(target) {
         cx.run("fitCurve.setHandleLength", with(target.clone(), json!({"percent": percent.clamp(1.0, 100.0), "handle": handle})));
     }
@@ -159,13 +199,14 @@ fn line(ui: &mut Ui, height: f32, add: impl FnOnce(&mut Ui)) {
 /// Where each curve of a path begins, and its handles, by the node it ends at.
 type Ends = HashMap<usize, (usize, Vec<usize>)>;
 
-/// The two handles of each curve of the answer.
-fn handles(cx: &Cx<'_>, answer: &Value) -> Vec<[Handle; 2]> {
+/// The curves of the answer.
+fn curves(cx: &Cx<'_>, answer: &Value) -> Vec<Curve> {
     let open = || {
-        let id = cx.layer()?;
-        cx.font()?.glyph(cx.tab()?.open_letter()?)?.layers.iter().find(|layer| layer.id == id)
+        let (id, font) = (cx.layer()?, cx.font()?);
+        let glyph = font.glyph(cx.tab()?.open_letter()?)?;
+        Some((glyph.info.locked, glyph.layers.iter().find(|layer| layer.id == id)?, grid(font)))
     };
-    let Some(layer) = open() else { return Vec::new() };
+    let Some((locked, layer, grid)) = open() else { return Vec::new() };
     let shapes = match &layer.info.background {
         Some(back) if cx.in_background() => &back.shapes,
         None if cx.in_background() => return Vec::new(),
@@ -183,44 +224,39 @@ fn handles(cx: &Cx<'_>, answer: &Value) -> Vec<[Handle; 2]> {
         let (start, between) = ends.get(&end)?;
         let &[first, second] = between.as_slice() else { return None };
         let place = |node: usize| path.nodes.get(node).map(|node| node.point());
-        let handle =
-            |node: usize, percent: &Value, own: usize| Some(Handle { percent: percent.as_f64()?, length: (place(node)? - place(own)?).hypot() });
+        let handle = |node: usize, percent: &Value, own: usize| {
+            let (percent, length) = (percent.as_f64()?, (place(node)? - place(own)?).hypot());
+            let rounding = if length > 0.0 { ROUNDING * grid * percent / length } else { 0.0 };
+            Some(Handle { percent, rounding })
+        };
         let percents = &segment["percents"];
-        Some([handle(first, &percents[0], *start)?, handle(second, &percents[1], end)?])
+        let fixed = |node: usize| path.nodes.get(node).is_some_and(|node| node.locked);
+        Some(Curve {
+            end: [shape, end],
+            nodes: [first, second],
+            places: [first, second].map(|node| place(node).map_or([0.0; 2], |at| [at.x, at.y])),
+            handles: [handle(first, &percents[0], *start)?, handle(second, &percents[1], end)?],
+            locked: locked || path.info.locked || fixed(first) || fixed(second),
+        })
     };
     answer["segments"].as_array().into_iter().flatten().filter_map(&mut one).collect()
 }
 
+/// The step of the grid that nodes are rounded to.
+fn grid(font: &Font) -> f64 {
+    let settings = &font.info.settings;
+    settings.grid_length.unwrap_or(1.0) / settings.grid_sub_division.unwrap_or(1.0).max(1.0)
+}
+
 /// Which of the eight steps every one of the handles is on, but for the rounding to the grid.
-fn step_of(font: &Font, handles: &[[Handle; 2]]) -> Option<u8> {
-    let all = || handles.iter().flatten();
-    let mean = all().map(|handle| handle.percent).sum::<f64>() / (2 * handles.len()) as f64;
+fn step_of(font: &Font, curves: &[Curve]) -> Option<u8> {
+    let all = || curves.iter().flat_map(|curve| &curve.handles);
+    let mean = all().map(|handle| handle.percent).sum::<f64>() / (2 * curves.len()) as f64;
     let (low, high) = font_range(font).unwrap_or(DEFAULT_RANGE);
     let percent = |step: u8| low + (high - low) * f64::from(step.saturating_sub(1)) / 7.0;
     let nearest = (1..=8_u8).min_by(|a, b| (percent(*a) - mean).abs().total_cmp(&(percent(*b) - mean).abs()))?;
-    let settings = &font.info.settings;
-    let grid = settings.grid_length.unwrap_or(1.0) / settings.grid_sub_division.unwrap_or(1.0).max(1.0);
-    let on = |handle: &Handle| {
-        let rounding = if handle.length > 0.0 { ROUNDING * grid * handle.percent / handle.length } else { 0.0 };
-        (handle.percent - percent(nearest)).abs() <= rounding.max(SAME)
-    };
-    (!handles.is_empty() && all().all(on)).then_some(nearest)
-}
-
-/// The blue marks below the shapes: a handle of the length of a shape stands below that shape, others between two shapes
-/// or beyond the first and the last, as far as the eight reach.
-fn marks(ui: &mut Ui, percents: &[[f64; 2]], (low, high): (f64, f64), cell: f32) {
-    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 10.0), Sense::hover());
-    let colour = Look::of(ui).hand;
-    let mut all: Vec<f64> = percents.iter().flatten().copied().collect();
-    all.sort_by(f64::total_cmp);
-    all.dedup_by(|a, b| (*a - *b).abs() < SAME);
-    let span = (high - low).max(SAME);
-    for percent in all {
-        let at = (0.5 + ((percent - low) / span) as f32 * 7.0).clamp(0.0, 8.0);
-        let mark = Rect::from_center_size(pos2(row.left() + EDGE + at * cell, row.center().y), vec2(2.0, 9.0));
-        ui.painter().rect_filled(mark, 1.0, colour);
-    }
+    let on = |handle: &Handle| (handle.percent - percent(nearest)).abs() <= handle.rounding.max(SAME);
+    (!curves.is_empty() && all().all(on)).then_some(nearest)
 }
 
 /// One of the eight pictures in a cell `width` wide: a quarter curve, the rounder the lower its step; `on` for the one
