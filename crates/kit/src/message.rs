@@ -138,18 +138,22 @@ pub fn refused(ui: &mut Ui, cx: &Cx<'_>, field: &str, indent: f32) -> bool {
 /// The same at a field with nothing but other fields below it, as in the control bar: a card under `place`, over the page.
 pub fn refused_at(ui: &Ui, cx: &Cx<'_>, field: &str, place: Rect) {
     let Some(refused) = cx.stand.refused.as_ref().filter(|refused| refused.field == field) else { return };
+    card_under(ui, egui::Id::unique("refused").with(field), place, Tone::Bad, &refused.words);
+}
+
+/// A sentence in a card under the field at `place`, over the page.
+pub fn card_under(ui: &Ui, id: egui::Id, place: Rect, tone: Tone, said: &str) {
     let look = Look::of(ui);
     card_shown(ui.ctx());
-    let id = egui::Id::unique("refused").with(field);
     // Over the tip of the field, which comes at the same place.
     egui::Area::new(id).order(egui::Order::Debug).interactable(false).fixed_pos(place.left_bottom() + vec2(0.0, gap::XS)).show(ui.ctx(), |ui| {
-        let words = words_of(ui, &crate::cx::quoted(&refused.words), CARD);
+        let words = words_of(ui, &crate::cx::quoted(said), CARD);
         let beside = size::ICON + gap::S;
         let (card, response) = ui.allocate_exact_size(words.size() + vec2(beside, 0.0) + egui::Vec2::splat(2.0 * gap::S), Sense::hover());
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &refused.words));
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, said));
         ui.painter().rect(card, size::RADIUS, look.paper, Stroke::new(1.0, look.edge), StrokeKind::Inside);
         let inner = card.shrink(gap::S);
-        icons::paint(ui.painter(), inner.min + egui::Vec2::splat(size::ICON / 2.0), Tone::Bad.icon(), size::ICON, look.bad);
+        icons::paint(ui.painter(), inner.min + egui::Vec2::splat(size::ICON / 2.0), tone.icon(), size::ICON, tone.color(&look));
         ui.painter().galley(inner.min + vec2(beside, 0.0), words, look.text);
     });
 }
