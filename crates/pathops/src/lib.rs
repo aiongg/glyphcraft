@@ -23,6 +23,7 @@
 //! | Invisible open corners erased, open corners found | [`erase_invisible_corners`], [`erase_invisible_corners_in`], [`find_open_corners`] |
 //! | Cut with Line (the Knife) | [`cut_with_line`] |
 //! | Cursivy: the optical correction of a slanted outline | [`cursivy`] |
+//! | Scaling that keeps the strokes | [`medial::keep`], [`medial::blend`] |
 //! | Coverage comparison | [`coverage_difference`] |
 //! | Stroke outlines | [`stroke_outline`] |
 //! | Cubic segments as quadratic splines | [`make_quadratic`] |
@@ -56,6 +57,7 @@ mod inflections;
 mod limit;
 mod mask;
 pub mod matcher;
+pub mod medial;
 mod open_corners;
 mod quadratic;
 #[cfg(test)]

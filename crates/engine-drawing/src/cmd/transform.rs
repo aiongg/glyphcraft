@@ -11,6 +11,7 @@
 //! origin then includes the image's shown part.
 
 pub mod each;
+mod strokes;
 
 pub use glyphcraft_engine_base::cmd::transform::*;
 
@@ -91,7 +92,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Scale",
             [],
             None,
-            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, image?: bool, x: percent, y?: percent (default x), origin?: origin, matchLayers?: bool, copy?: bool, width?: bool} scales about the origin; 100 changes nothing, a negative value also mirrors, corner and cap components included; at most ±1,000,000. `width: true` makes the advance widths of whole layers wider or narrower by the same share, and the outline then scales from x = 0, so both sidebearings scale. `copy: true` leaves what is named as it is and transforms a duplicate of it (of a whole layer: of its paths and components), in the same undo step; the reply's `selection` names the duplicate; not with `image`, `corners` or `caps`; Targets, `image`, origin and `inexact` as for transform.mirrorHorizontal; `matchLayers` and `freed` as for transform.mirrorHorizontal → {glyphs: [names], layers: count, origin?: [x, y], freed?, matched?, skipped?, inexact?}",
+            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, image?: bool, x: percent, y?: percent (default x), origin?: origin, matchLayers?: bool, copy?: bool, width?: bool} scales about the origin; 100 changes nothing, a negative value also mirrors, corner and cap components included; at most ±1,000,000. `strokes: {method: \"medialAxis\" | \"master\", master?: id, upright?: share, level?: share, serifLength?: share, serifThickness?: share}` keeps the thickness of the strokes of whole closed paths, a share of 1 (the default) being the thickness before: \"medialAxis\" works from the one drawing, \"master\" blends with another master whose drawing matches (`master`, else the first that serves; serif shares do not apply). No node is added or removed; components and anchors scale plainly; not with `copy`; with `glyphs`, `layers` may name several. A layer that would cross itself gets thinner strokes and is listed in `thinned` with the share it got (0: plain scaling). `width: true` makes the advance widths of whole layers wider or narrower by the same share, and the outline then scales from x = 0, so both sidebearings scale. `copy: true` leaves what is named as it is and transforms a duplicate of it (of a whole layer: of its paths and components), in the same undo step; the reply's `selection` names the duplicate; not with `image`, `corners` or `caps`; Targets, `image`, origin and `inexact` as for transform.mirrorHorizontal; `matchLayers` and `freed` as for transform.mirrorHorizontal → {glyphs: [names], layers: count, origin?: [x, y], freed?, matched?, skipped?, inexact?, thinned?: [{glyph, layer, share}]}",
             has_doc,
             scale
         )
@@ -875,6 +876,7 @@ fn run_jobs(
     image: Option<Rect>,
     settings: Option<&Transformations>,
     copy: bool,
+    kept: &[strokes::Places],
 ) -> Result<Ran> {
     let step = if settings.is_some_and(|t| t.exact) { 0.0 } else { grid(s.font()?) };
     let keep = p.bool_or("keepAlignment", false)?;
@@ -949,13 +951,15 @@ fn run_jobs(
                     None => Vec::new(),
                 };
                 apply(p, l, t.side, &sel, m, step)?;
+                let [.., e, f] = m.as_coeffs();
                 let mut parts = l.parts_mut(t.side);
+                let kept = kept.get(at).into_iter().flatten().map(|&(s, n, to)| (s, n, to + Vec2::new(e, f)));
                 for (i, placement) in placements {
                     if let Some(Shape::Component(c)) = parts.shapes.get_mut(i) {
                         c.transform = placement;
                     }
                 }
-                for (s, n, at) in corrected {
+                for (s, n, at) in corrected.into_iter().chain(kept) {
                     let node = parts.node_mut(s, n).ok_or_else(|| p.bad(format!("point [{s}, {n}] does not resolve")))?;
                     let q = map_point(p, Affine::IDENTITY, at, step)?;
                     (node.x, node.y) = (q.x, q.y);
@@ -1106,10 +1110,14 @@ fn palette(s: &mut Session, v: &Value, id: &'static str, label: &str, lin: impl 
     let p = Params::new(id, v)?;
     let lin = lin(&p)?;
     let origin = parse_origin(&p, Origin::Box(BoxPoint::Center))?;
-    let mut jobs = jobs(&p, s.font()?, false, false)?;
+    let strokes = if id == "transform.scale" { strokes::Strokes::parse(&p)? } else { None };
+    let mut jobs = jobs(&p, s.font()?, strokes.is_some(), false)?;
     let image = image_bounds(s, &p, &jobs)?;
     let locked = skip_locked_jobs(&p, s.font()?, &mut jobs);
     let copy = p.bool_or("copy", false)?;
+    if copy && strokes.is_some() {
+        return Err(p.bad("`strokes` changes what is there: leave out `copy` or `strokes`"));
+    }
     if copy && (image.is_some() || p.get("corners").is_some() || p.get("caps").is_some()) {
         return Err(p.bad("a placed image, `corners` and `caps` are not copied: leave out `copy` or them"));
     }
@@ -1120,9 +1128,25 @@ fn palette(s: &mut Session, v: &Value, id: &'static str, label: &str, lin: impl 
     let plan = matched_jobs(&p, s.font()?, &mut jobs)?;
     // A drag with the Rotate or Scale tool previews from the interaction's start: no memory. Nor for a copy, which
     // the opposite button does not take away.
-    if copy || s.interaction().is_some() {
+    if copy || s.interaction().is_some() || strokes.is_some() {
+        let mut kept = match &strokes {
+            Some(strokes) => strokes::plan(&p, s.font()?, &mut jobs, lin, strokes)?,
+            None => Default::default(),
+        };
         s.slot_mut::<LastPalette>().0 = None;
-        return run_jobs(s, &p, label, &jobs, origin, lin, Vec2::ZERO, image, None, copy).map(|ran| with_matched(result(&jobs, &ran, locked), plan));
+        let mut locked = locked;
+        locked.append(&mut kept.skipped);
+        if jobs.is_empty() {
+            return Ok(result(&jobs, &Ran { origins: Vec::new(), inexact: Vec::new(), freed: Vec::new(), copy: None }, locked));
+        }
+        let ran = run_jobs(s, &p, label, &jobs, origin, lin, Vec2::ZERO, image, None, copy, &kept.places)?;
+        let mut out = with_matched(result(&jobs, &ran, locked), plan);
+        if !kept.thinned.is_empty()
+            && let Some(map) = out.as_object_mut()
+        {
+            map.insert("thinned".into(), json!(kept.thinned));
+        }
+        return Ok(out);
     }
     let (doc, before) = {
         let d = s.doc()?;
@@ -1135,7 +1159,7 @@ fn palette(s: &mut Session, v: &Value, id: &'static str, label: &str, lin: impl 
             restore(s, &p, label, &step.jobs, layers, step.image, mirror_attached::mirrors(lin))?;
             Ran { origins, inexact: Vec::new(), freed: Vec::new(), copy: None }
         }
-        None => run_jobs(s, &p, label, &step.jobs, origin, lin, Vec2::ZERO, image, None, false)?,
+        None => run_jobs(s, &p, label, &step.jobs, origin, lin, Vec2::ZERO, image, None, false, &[])?,
     };
     let out = with_matched(result(&step.jobs, &ran, locked), plan);
     let revision = s.doc()?.revision;
@@ -1157,7 +1181,7 @@ const TURNS: [&str; 10] = [
     "transform.slantUp",
 ];
 /// What they are told beside their targets.
-const TOLD: [&str; 6] = ["angle", "x", "y", "origin", "copy", "width"];
+const TOLD: [&str; 7] = ["angle", "x", "y", "origin", "copy", "width", "strokes"];
 /// How many commands back Transform Again looks: a window asks whether there is one at each change.
 const MOST_BACK: usize = 1_000;
 
@@ -1883,7 +1907,7 @@ fn transformations(s: &mut Session, v: &Value) -> Result<Value> {
         (false, other) => (other, args.linear()),
     };
     let plan = matched_jobs(&p, s.font()?, &mut jobs)?;
-    let ran = run_jobs(s, &p, "Transformations", &jobs, origin, lin, shift, None, Some(&args), false)?;
+    let ran = run_jobs(s, &p, "Transformations", &jobs, origin, lin, shift, None, Some(&args), false, &[])?;
     Ok(with_matched(result(&jobs, &ran, locked), plan))
 }
 
