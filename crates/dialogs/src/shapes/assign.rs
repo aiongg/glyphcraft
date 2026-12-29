@@ -77,6 +77,8 @@ pub struct Choose {
     paths: HashMap<usize, BezPath>,
     typed: String,
     chosen: Option<String>,
+    /// The glyph the grid scrolls to on its own, and for how many frames it has done so.
+    shown: (Option<usize>, u8),
 }
 
 impl Source {
@@ -209,7 +211,21 @@ impl Choose {
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
         let rows = found.len().div_ceil(columns);
         let height = ui.available_height();
-        ScrollArea::vertical().id_salt("glyphs").auto_shrink(false).max_height(height).show_rows(ui, CELL, rows, |ui, seen| {
+        let mut area = ScrollArea::vertical().id_salt("glyphs").auto_shrink(false).max_height(height);
+        // A glyph that was not clicked may be far down: it is brought to the middle. Passes that only measure the dialog drop
+        // the scroll, so only the others count.
+        if self.shown.0 != taken {
+            self.shown = (taken, 0);
+        }
+        if self.chosen.is_none()
+            && self.shown.1 < 3
+            && let Some(place) = found.iter().position(|at| Some(*at) == taken)
+        {
+            self.shown.1 += u8::from(!ui.is_sizing_pass());
+            area = area.vertical_scroll_offset(((place / columns) as f32 * CELL - (height - CELL) / 2.0).max(0.0));
+            ui.ctx().request_repaint();
+        }
+        area.show_rows(ui, CELL, rows, |ui, seen| {
             let look = Look::of(ui);
             for row in seen {
                 ui.horizontal(|ui| {

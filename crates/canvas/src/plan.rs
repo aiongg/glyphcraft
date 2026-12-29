@@ -12,7 +12,7 @@ use glyphcraft_spacing::kerning::KernIndex;
 use glyphcraft_textlayout::layout::{KerningMode, Layout, Line as Laid, Options, layout};
 use glyphcraft_textlayout::shaping::Tag;
 use glyphcraft_textlayout::text::{Item, Text};
-use glyphcraft_textlayout::{Direction, PreviewShaper, Shaping, bidi, tag};
+use glyphcraft_textlayout::{Direction, LENGTH_RANGE, PreviewShaper, Shaping, bidi, tag};
 
 use crate::features::Compiled;
 use crate::{accents, behind};
@@ -299,7 +299,7 @@ fn made(doc: &DocState, lines: &[Line], width: f64, set: &Set<'_>) -> Plan {
         let scale = line.size / f64::from(doc.font.units_per_em.max(1));
         let first = doc.font.masters.first().map(|master| master.id.as_str());
         let Some(master) = line.master.as_deref().filter(|id| doc.font.master(id).is_ok()).or(first) else { continue };
-        let room = (width - 2.0 * MARGIN).max(line.size * LONG) / scale;
+        let room = ((width - 2.0 * MARGIN).max(line.size * LONG) / scale).min(*LENGTH_RANGE.end());
         let right_to_left = from_right(doc, line, set.direction);
         let laid = match laid_out(doc, line, master, room, set, right_to_left) {
             Ok(laid) => laid,

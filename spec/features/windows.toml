@@ -537,5 +537,5 @@ when = "v1"
 ref = "ours"
 serves = ["11.6", "9.2.2"]
 rows = [
-  { label = "Letters", serves = ["11.6"], note = "the line of the tab the window of the font shows, with what the menu and the three switches of the strip choose" },
+  { label = "Letters", serves = ["11.6"], note = "the line of the tab the window of the font shows, with what the menu and the three switches of the strip choose; a short line shows whole" },
 ]
