@@ -131,10 +131,11 @@ impl App {
     pub(crate) fn ask_save(&mut self, whose: Whose, format: Option<SaveFormat>) {
         let Some(doc) = whose.font.and_then(|font| self.doc_of(font)) else { return };
         let own = format.or_else(|| SaveFormat::of_source(doc.file_format())).unwrap_or(SaveFormat::Native);
+        let name = format!("{}.{}", doc.file_name(), own.name());
         let request = PickRequest::save("document").title("Save As");
         self.files.offered = SaveFormat::offered(own);
         let request = self.files.offered.iter().fold(request, |request, format| request.filter(format.label(), &[format.name()]));
-        let request = request.file_name(format!("{}.{}", doc.file_name(), own.name())).suggested_extension(own.name());
+        let request = request.file_name(name).suggested_extension(own.name());
         self.files.ask(whose, request, For::Font);
     }
 
