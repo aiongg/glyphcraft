@@ -8,7 +8,7 @@ use craft::ui::contract::Bind;
 use egui::{Align2, Color32, Event, FontId, Key, Rect, Response, Role, ScrollArea, Sense, StrokeKind, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{Face, icon_button, words, words_as_in, words_in};
 use glyphcraft_kit::{Cx, Look, Value, gap, json, size};
-use glyphcraft_widgets::color_pick::{hex, parse};
+use glyphcraft_widgets::color_pick::{fitted, hex, parse};
 
 use super::sample::{self, Ink, Sample};
 use super::{set, text};
@@ -74,8 +74,8 @@ impl Colors {
         // Return closes it. From what the window system sent: a field of the picker takes the key out of the events.
         let entered = ui.input(|input| input.raw.events.iter().any(|event| matches!(event, Event::Key { key: Key::Enter, pressed: true, .. })));
         let mut open = true;
-        let shown =
-            ColorPopover::new("Change Color", Bind::given(now)).picker(|picker| picker.alpha(clear)).anchor(swatch, Bind::bound(&mut open)).show(ui);
+        let popover = ColorPopover::new("Change Color", Bind::given(now)).picker(|picker| picker.alpha(clear)).anchor(swatch, Bind::bound(&mut open));
+        let shown = fitted(ui, swatch, popover).show(ui);
         for event in shown.events.iter() {
             let Some(picked) = event.value().copied() else { continue };
             self.dragged = Some(picked);
