@@ -178,7 +178,8 @@ these strings for insertion (see the Edit View text notes).
 - The window with places names the shown group in a field above its strings
   (`settings.renameSampleStringGroup`).
 - The text field shows the selected group, one string per line (`settings.setSampleStrings` headless).
-- Default (`settings.resetSampleStrings`) restores the built-in strings and deletes custom groups.
+- Default (`settings.resetSampleStrings`) restores the built-in strings and keeps custom groups.
+- Undo and Redo on the page take back and repeat what was done to the lists since the window opened.
 
 String syntax:
 

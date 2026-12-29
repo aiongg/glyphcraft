@@ -3,12 +3,14 @@
 //! ones while none are stored), checks the limits, and stores the whole list or nothing. They answer with the groups
 //! after the change and `group`, the index the Settings window shows next.
 
+use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::*;
 use crate::params::Params;
-use crate::sample_strings::{Group, MAX_GROUPS, MAX_NAME_CHARS, MAX_STRING_BYTES, MAX_STRINGS, NEW_GROUP, groups};
+use crate::sample_strings::{Group, MAX_GROUPS, MAX_NAME_CHARS, MAX_STRING_BYTES, MAX_STRINGS, NEW_GROUP, default_groups, groups};
 use crate::settings::Reserved;
+use crate::word_lists::{Changes, MAX_OWN_LISTS, MAX_WORDS, is_name, is_word};
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -17,7 +19,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "List Sample Strings",
             [],
             None,
-            "{} the groups of sample strings, the built-in ones while none are stored → {groups: [{name, strings}], builtIn: bool}",
+            "{} the groups of sample strings, the built-in ones while none are stored → {groups: [{name, strings}], builtIn: bool, resettable: whether settings.resetSampleStrings would change them}",
             always,
             list
         ),
@@ -58,6 +60,15 @@ pub fn specs() -> Vec<CommandSpec> {
             set
         ),
         cmd!(
+            "settings.restoreTextLists",
+            "Restore Text Lists",
+            [],
+            None,
+            "{sampleStrings?: [{name, strings}] | null, wordLists?: object | null} put back the groups of sample strings and the word lists as settings.get read sampleStrings.groups and words.lists before (null: the built-in ones): how the Settings window takes a change back → {}",
+            always,
+            restore
+        ),
+        cmd!(
             "settings.resetSampleStrings",
             "Default",
             [],
@@ -80,6 +91,50 @@ fn answer(groups: &[Group], group: usize) -> Value {
 fn store(s: &mut Session, p: &Params, groups: &[Group]) -> Result<()> {
     let list: Vec<Value> = groups.iter().map(|g| json!({"name": g.name, "strings": g.strings})).collect();
     s.settings_mut().set_reserved(Reserved::SampleStrings, &list).map_err(|e| p.bad(e.to_string()))
+}
+
+/// Stores both lists as they were read before, within the limits of the commands that write them.
+fn restore(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("settings.restoreTextLists", v)?;
+    let groups = v.get("sampleStrings").map(|value| (value, checked_stored_groups(value)));
+    let words = v.get("wordLists").map(|value| (value, checked_stored_words(value)));
+    if groups.as_ref().is_some_and(|(_, fits)| !fits) || words.as_ref().is_some_and(|(_, fits)| !fits) {
+        return Err(p.bad("these are not lists as the settings keep them"));
+    }
+    let mut after = s.settings().clone();
+    for (r, value) in [(Reserved::SampleStrings, groups), (Reserved::WordLists, words)] {
+        match value {
+            Some((Value::Null, _)) => after.clear_reserved(r),
+            Some((value, _)) => after.set_reserved(r, value).map_err(|e| p.bad(e.to_string()))?,
+            None => {}
+        }
+    }
+    *s.settings_mut() = after;
+    Ok(json!({}))
+}
+
+fn checked_stored_groups(value: &Value) -> bool {
+    let Some(groups) = value.as_array() else { return value.is_null() };
+    let mut count = 0usize;
+    let fits = |group: &Value| {
+        let name = group.get("name").and_then(Value::as_str);
+        let Some(strings) = group.get("strings").and_then(Value::as_array) else { return false };
+        count = count.saturating_add(strings.len());
+        name.is_some_and(|name| name.chars().count() <= MAX_NAME_CHARS)
+            && strings.iter().all(|one| one.as_str().is_some_and(|one| one.len() <= MAX_STRING_BYTES))
+    };
+    groups.len() <= MAX_GROUPS && groups.iter().all(fits) && count <= MAX_STRINGS
+}
+
+fn checked_stored_words(value: &Value) -> bool {
+    if value.is_null() {
+        return true;
+    }
+    let Ok(changes) = Changes::deserialize(value) else { return false };
+    let words = |list: &Vec<String>| list.len() <= MAX_WORDS && list.iter().all(|word| is_word(word));
+    changes.own.len() <= MAX_OWN_LISTS
+        && changes.own.iter().all(|own| !own.id.is_empty() && is_name(&own.name) && words(&own.words))
+        && changes.words.values().all(words)
 }
 
 /// The strings at `key`, within the limits; `left` is how many strings the other groups leave room for.
@@ -120,7 +175,9 @@ fn group_index(p: &Params, groups: &[Group]) -> Result<usize> {
 fn list(s: &mut Session, v: &Value) -> Result<Value> {
     Params::new("settings.listSampleStrings", v)?;
     let built_in = !matches!(s.settings().reserved::<Value>(Reserved::SampleStrings), Ok(Some(Value::Array(_))));
-    Ok(json!({ "groups": groups_json(&groups(s.settings())), "builtIn": built_in }))
+    let all = groups(s.settings());
+    let resettable = !built_in && with_built_in(&all) != all;
+    Ok(json!({ "groups": groups_json(&all), "builtIn": built_in, "resettable": resettable }))
 }
 
 fn add(s: &mut Session, v: &Value) -> Result<Value> {
@@ -204,17 +261,45 @@ fn set(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(answer(&all, at))
 }
 
+/// The built-in groups as they come with the app, and after them the groups of `all` that have none of their names.
+fn with_built_in(all: &[Group]) -> Vec<Group> {
+    let mut kept = default_groups();
+    let own: Vec<Group> = all.iter().filter(|g| kept.iter().all(|b| b.name != g.name)).cloned().collect();
+    kept.extend(own);
+    kept
+}
+
 fn reset(s: &mut Session, v: &Value) -> Result<Value> {
-    Params::new("settings.resetSampleStrings", v)?;
-    s.settings_mut().clear_reserved(Reserved::SampleStrings);
-    Ok(answer(&groups(s.settings()), 0))
+    let p = Params::new("settings.resetSampleStrings", v)?;
+    let all = with_built_in(&groups(s.settings()));
+    if all == default_groups() {
+        s.settings_mut().clear_reserved(Reserved::SampleStrings);
+    } else {
+        if all.len() > MAX_GROUPS || all.iter().map(|g| g.strings.len()).sum::<usize>() > MAX_STRINGS {
+            return Err(p.bad("there is no room for the built-in groups beside your own; remove one of yours first"));
+        }
+        store(s, &p, &all)?;
+    }
+    Ok(answer(&all, 0))
 }
 
 #[cfg(test)]
 mod tests {
     use serde_json::json;
 
-    use super::{Group, Params, group_index};
+    use super::{Group, Params, default_groups, group_index, with_built_in};
+
+    #[test]
+    fn a_reset_keeps_the_groups_of_ones_own() {
+        let mut all = default_groups();
+        all.remove(0);
+        all.iter_mut().for_each(|g| g.strings.clear());
+        let own = Group { name: "Mine".into(), strings: vec!["abc".into()] };
+        all.insert(1, own.clone());
+        let mut expected = default_groups();
+        expected.push(own);
+        assert_eq!(with_built_in(&all), expected);
+    }
 
     #[test]
     fn a_name_that_several_groups_have_picks_none_of_them() {

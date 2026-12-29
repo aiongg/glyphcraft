@@ -151,8 +151,11 @@ fn writers(r: crate::settings::Reserved) -> &'static [&'static str] {
             "settings.renameSampleStringGroup",
             "settings.setSampleStrings",
             "settings.resetSampleStrings",
+            "settings.restoreTextLists",
         ],
-        Reserved::WordLists => &["settings.addWordList", "settings.setWordList", "settings.removeWordList", "settings.resetWordLists"],
+        Reserved::WordLists => {
+            &["settings.addWordList", "settings.setWordList", "settings.removeWordList", "settings.resetWordLists", "settings.restoreTextLists"]
+        }
         Reserved::Languages => &["settings.addLanguage", "settings.setLanguage", "settings.removeLanguage", "settings.resetLanguages"],
         Reserved::AuditProfiles => &["audit.profile.save", "audit.profile.delete", "audit.profile.setDefault"],
         Reserved::ExportProfiles => &["file.saveExportProfile", "file.removeExportProfile"],
