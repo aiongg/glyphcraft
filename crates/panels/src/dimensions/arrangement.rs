@@ -26,6 +26,8 @@ pub const NUMBER: f32 = 12.5;
 /// The bar of a cut, and from which height of the em it is thicker.
 pub const BAR: f32 = 2.6;
 pub const LARGE_BAR: (f32, f32) = (140.0, 3.2);
+/// The empty or filled field of a target, below its number.
+pub const TARGET: [f32; 2] = [34.0, 14.0];
 /// The field in which a target is typed.
 pub const FIELD: [f32; 2] = [46.0, 20.0];
 /// From which height in the letter, as a share of it, the number of a level stroke stands above.
