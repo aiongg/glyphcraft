@@ -3469,8 +3469,10 @@ dependencies = [
  "glyphcraft-textlayout",
  "glyphcraft-tools",
  "glyphcraft-widgets",
+ "kurbo",
  "log",
  "serde_json",
+ "unicode-normalization",
 ]
 
 [[package]]
