@@ -750,6 +750,7 @@
 "colorPalette.setColor" = "Changes one color in one palette, or the name the color has in every palette."
 "colorPalette.addPalette" = "Adds a new palette that starts as a copy of an existing one."
 "colorPalette.removePalette" = "Deletes one color palette. The last palette cannot be removed."
+"colorPalette.moveColor" = "Moves a color to another place in every palette. The letters keep their colors."
 "colorPalette.setPalette" = "Names a color palette and says whether it is for light or dark backgrounds."
 "path.setNodes" = "Gives a path other nodes and leaves its stroke and colors."
 "path.simplify" = "Draws curves again with fewer nodes. Corners and straight lines stay."

@@ -46,6 +46,8 @@ pub(super) struct List {
     showed: Option<usize>,
     /// The row that is dragged.
     dragged: Option<usize>,
+    /// Where each row lies, where a dragged one can be let go.
+    spots: Vec<(Rect, usize)>,
     /// A row just added, to bring into view once the font has it.
     reveal: Option<usize>,
 }
@@ -85,6 +87,7 @@ impl List {
         let mut done = Done::default();
         let top = ui.cursor().top();
         let marked = if selected.is_some() { used } else { self.chosen };
+        self.spots.clear();
         if palettes.all.is_empty() {
             self.head_of_one(ui, cx, palettes);
         } else if self.grid {
@@ -98,7 +101,7 @@ impl List {
         // The foot stays at the bottom.
         ui.add_space((top + room - ui.cursor().top()).max(0.0));
         self.showed = Some(palettes.at);
-        self.drag(ui, palettes, &mut done);
+        self.drag(ui, cx, palettes, &mut done);
         done
     }
 
@@ -315,6 +318,7 @@ impl List {
             for row in range {
                 let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
                 self.wheel(ui, area, columns);
+                self.spots.push((area.intersect(ui.clip_rect()), row));
                 let look = Look::of(ui);
                 let name = palettes.names.get(row).map(String::as_str).unwrap_or_default();
                 let words = Rect::from_min_max(pos2(area.left() + columns.seen + gap::S, area.top()), pos2(area.right() - gap::XS, area.bottom()));
@@ -325,6 +329,7 @@ impl List {
                     ui.painter().rect_filled(area, 0.0, look.chosen);
                 }
                 words_in(ui, words, name, FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
+                let response = if name.is_empty() { response } else { response.on_hover_text(name) };
                 // The picker opens at the swatch.
                 self.color_acts(ui, cx, palettes, (palettes.at, row), &response, false, done);
                 let view = Rect::from_min_size(area.min, vec2(columns.seen, ROW));
@@ -365,6 +370,7 @@ impl List {
                 if !ui.is_rect_visible(rect) {
                     continue;
                 }
+                self.spots.push((rect.expand(BETWEEN / 2.0).intersect(ui.clip_rect()), row));
                 let response = ui.interact(rect, ui.scope_id().with(("cell", row)), Sense::click_and_drag());
                 let name = palettes.names.get(row).map(String::as_str).unwrap_or_default();
                 let label = if name.is_empty() { format!("Color {}", row + 1) } else { name.to_owned() };
@@ -434,7 +440,7 @@ impl List {
     }
 
     /// The color under the pointer while it is dragged, and where it is let go.
-    fn drag(&mut self, ui: &Ui, palettes: &Palettes<'_>, done: &mut Done) {
+    fn drag(&mut self, ui: &Ui, cx: &Cx<'_>, palettes: &Palettes<'_>, done: &mut Done) {
         let Some(row) = self.dragged else { return };
         if row_drag_given_up(ui) {
             self.dragged = None;
@@ -442,8 +448,18 @@ impl List {
         }
         let (pointer, down) = ui.input(|input| (input.pointer.latest_pos(), input.pointer.any_down()));
         if let Some(pointer) = pointer {
+            let over = self.spots.iter().find(|(spot, _)| spot.contains(pointer)).copied();
+            if let Some((spot, to)) = over.filter(|&(_, to)| to != row) {
+                // On another color of the list: it goes there.
+                if down {
+                    ui.painter().rect_stroke(spot, size::RADIUS, Stroke::new(2.0, Look::of(ui).hold), StrokeKind::Inside);
+                } else {
+                    cx.run("colorPalette.moveColor", palettes.to(json!({"index": row, "to": to})));
+                    (self.chosen, self.picking) = (Some(to), None);
+                }
+            }
             if !down {
-                done.dropped = Some((pointer, row));
+                done.dropped = over.is_none().then_some((pointer, row));
             } else if let Some(color) = palettes.all.get(palettes.at).and_then(|palette| palette.colors.get(row)) {
                 let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("dragged color")));
                 let [r, g, b, a] = *color;
