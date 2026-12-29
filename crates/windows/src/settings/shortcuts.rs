@@ -113,7 +113,12 @@ impl Shortcuts {
         let answer = self.list.get_of_app(ui, cx, "settings.listShortcuts", &json!({ "search": self.find }));
         let all: &[Value] = all.as_ref().and_then(|all| all.get("shortcuts")?.as_array()).map_or(&[], Vec::as_slice);
         let clashing: HashSet<String> = shown(all, 2).into_iter().map(key_of).collect();
+        let looked = (self.find.clone(), self.shown);
         self.head(ui, cx, all, clashing.len());
+        // A note belongs to the list it was given at.
+        if looked != (self.find.clone(), self.shown) {
+            self.told.borrow_mut().words.clear();
+        }
         ui.add_space(gap::S);
         let told = self.told.borrow().words.clone();
         if !told.is_empty() {
@@ -256,20 +261,15 @@ impl Shortcuts {
             self.recording = None;
             return;
         }
-        let pressed = ui.input_mut(|input| {
-            let mut found = None;
-            input.events.retain(|event| match event {
+        // From what the window system sent: a key the window has a use of its own for, such as F6, gets the same answer.
+        let pressed = ui.input(|input| {
+            input.raw.events.iter().find_map(|event| match event {
                 // A key that only modifies others is not one to give a command.
-                Event::Key { key, .. } if modifier(*key) => false,
-                Event::Key { key, pressed: true, modifiers, .. } if *key != Key::Escape => {
-                    found.get_or_insert_with(|| chord(*key, *modifiers));
-                    false
-                }
-                Event::Text(_) | Event::Copy | Event::Cut => false,
-                _ => true,
-            });
-            found
+                Event::Key { key, pressed: true, modifiers, .. } if *key != Key::Escape && !modifier(*key) => Some(chord(*key, *modifiers)),
+                _ => None,
+            })
         });
+        ui.input_mut(|input| input.events.retain(|event| !matches!(event, Event::Key { .. } | Event::Text(_) | Event::Copy | Event::Cut)));
         let Some(shortcut) = pressed else { return };
         self.recording = None;
         let Some((command, params)) = key.split_once(' ') else { return };
