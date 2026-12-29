@@ -240,12 +240,7 @@ impl Row<'_, '_> {
         let id = ui.scope_id().with(&line.key);
         let body = ui.interact(rect.with_min_x(rect.left() + COLUMN * 2.0), id, Sense::click_and_drag());
         body.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, self.chosen, &line.text));
-        let drawn_in = self.chosen && matches!(line.what, What::Background(_) | What::Drawing(_, Sort::Background));
-        if drawn_in {
-            // Twice the tint of the rows around it: what one draws in is not in the font either.
-            ui.painter().rect_filled(rect, 0.0, look.apart_ground());
-            ui.painter().rect_filled(rect, 0.0, look.apart_ground());
-        } else if self.chosen {
+        if self.chosen {
             ui.painter().rect_filled(rect, 0.0, look.chosen);
         } else {
             if line.apart {
