@@ -55,6 +55,10 @@ pub fn keep_at(dir: &Path, path: &Path, font: &Font, limits: &Limits, now: u64) 
     let n = NUMBER.fetch_add(1, Ordering::Relaxed) % 1_000_000;
     let file = folder.join(format!("{now:013}-{n:06}.{EXTENSION}"));
     glyphcraft_format::stage(&file, |out| glyphcraft_format::write_to(font, out)).map_err(|e| format!("cannot write {}: {e}", file.display()))?;
+    // The version is listed by the time its content was saved, not the time it was replaced.
+    if let Ok(was) = std::fs::metadata(path).and_then(|meta| meta.modified()) {
+        let _ = std::fs::File::options().write(true).open(&file).and_then(|kept| kept.set_modified(was));
+    }
     prune(&folder, limits, now);
     Ok(())
 }
@@ -67,7 +71,9 @@ fn prune(folder: &Path, limits: &Limits, now: u64) {
     let mut total = 0u64;
     for (at, v) in versions.iter().enumerate() {
         total = total.saturating_add(v.bytes);
-        let too_old = now / 1000 > v.saved && now / 1000 - v.saved > limits.age;
+        // By the time it was kept: a file saved long ago still gets its full days.
+        let kept = v.id.rsplit_once('/').and_then(|(_, stem)| stem_millis(stem)).map_or(v.saved, |ms| ms / 1000);
+        let too_old = now / 1000 > kept && now / 1000 - kept > limits.age;
         if at > 0 && (too_old || at >= limits.count || total > limits.bytes) {
             let _ = std::fs::remove_file(file_of(folder, &v.id));
         }
