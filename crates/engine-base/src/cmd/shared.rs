@@ -4,18 +4,66 @@
 
 pub use glyphcraft_hinting::shape_refs::{hint_shapes, move_hint_shapes as remap_hint};
 
+use std::collections::{HashMap, HashSet};
+
 use glyphcraft_geom::Affine;
 use glyphcraft_hinting::{Renumbered, Source, Upkeep};
 use glyphcraft_model::drawing::{self, Change, NodeAt, NoteMut, PartAt};
+use glyphcraft_model::fc_keys::CONTOUR_NAME;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::guide_follow::{self, BothGuides, Reference};
-use glyphcraft_model::{Font, Glyph, Guide, Hint, HoiCurve, Layer, LayerSide, MAX_COORDINATE, RawShape, Renamed, Shape, Transform, hint_place};
+use glyphcraft_model::plist::{Str as PlistStr, Value as PlistValue};
+use glyphcraft_model::{
+    Family, Font, Glyph, Guide, Hint, HoiCurve, Layer, LayerSide, MAX_COORDINATE, MAX_NAME_LEN, RawShape, Renamed, Shape, Transform, hint_place,
+};
 use glyphcraft_spacing::kerning::Direction;
 use glyphcraft_spacing::metrics_source;
 
 use super::common::in_range;
 use crate::params::Params;
 use crate::{Result, Session};
+
+// ── Names of paths ──────────────────────────────────────────────────────────────────────────────
+
+/// Names paths that come to those of `there`: one with the name of a path that is there, or that comes before it, is called
+/// `mark copy`, the next one `mark copy 2`. A path without a name has none; its row says its place.
+pub fn name_copies(there: &[Shape], new: &mut [Shape]) {
+    fn name(shape: &Shape) -> Option<&str> {
+        let Shape::Path(path) = shape else { return None };
+        path.extra.get(Family::Native, CONTOUR_NAME).and_then(PlistValue::as_str).filter(|name| !name.trim().is_empty())
+    }
+    let named = |shape: &Shape| name(shape).is_some();
+    if !new.iter().any(named) {
+        return;
+    }
+    let mut used: HashSet<String> = there.iter().filter_map(name).map(str::to_owned).collect();
+    // The number the next copy of each name starts from.
+    let mut next: HashMap<String, usize> = HashMap::new();
+    for shape in new {
+        let Some(own) = name(shape).map(str::to_owned) else { continue };
+        let mut fresh = own.clone();
+        if used.contains(&own) {
+            // The copy of `mark copy 2` is one more copy of `mark`.
+            let plain = own.trim_end_matches(|c: char| c.is_ascii_digit()).trim_end();
+            let base = plain.strip_suffix(" copy").or_else(|| own.strip_suffix(" copy")).unwrap_or(&own);
+            let at = next.entry(base.to_owned()).or_insert(1);
+            loop {
+                fresh = if *at == 1 { format!("{base} copy") } else { format!("{base} copy {at}") };
+                *at = at.saturating_add(1);
+                if !used.contains(&fresh) || *at == usize::MAX {
+                    break;
+                }
+            }
+            if fresh.len() > MAX_NAME_LEN {
+                fresh = own;
+            }
+            if let Shape::Path(path) = shape {
+                path.extra.insert(Family::Native, CONTOUR_NAME, PlistValue::String(PlistStr::from(fresh.as_str())));
+            }
+        }
+        used.insert(fresh);
+    }
+}
 
 // ── Hints ────────────────────────────────────────────────────────────────────────────────────
 
