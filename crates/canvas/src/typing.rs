@@ -311,10 +311,14 @@ pub(crate) fn edit(ctx: &egui::Context, cx: &Cx<'_>, row: &str) {
         "edit.cut" | "edit.delete" => cx.change_tab(|tab| {
             tab.delete_selected();
         }),
-        "edit.select-all" => cx.change_tab(|tab| tab.select_text(Caret::default(), Caret { line: usize::MAX, at: usize::MAX })),
+        "edit.select-all" => cx.change_tab(|tab| {
+            tab.select_text(Caret::default(), Caret { line: usize::MAX, at: usize::MAX });
+            tab.leave_text();
+        }),
         "edit.deselect-all" => cx.change_tab(|tab| {
             let caret = tab.caret();
             tab.set_caret(caret);
+            tab.leave_text();
         }),
         _ => {}
     }

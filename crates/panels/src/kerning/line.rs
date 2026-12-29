@@ -4,8 +4,8 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use glyphcraft_kit::Cx;
 use glyphcraft_kit::state::{Caret, Front, Place, Tab, TabId};
+use glyphcraft_kit::{Cx, Tool};
 
 /// Where the pair shown last was put.
 #[derive(Clone)]
@@ -33,6 +33,9 @@ impl InLine {
             let Some(tab) = desk.tab_mut(id) else { return };
             let before = cell.borrow_mut().take();
             *cell.borrow_mut() = put(tab, id, before, names, cursor);
+            if stand.tool == Tool::Text {
+                tab.leave_text();
+            }
         });
     }
 }
