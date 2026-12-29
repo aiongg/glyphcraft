@@ -15,9 +15,13 @@ const WORD: usize = 100;
 
 impl Glyphs {
     pub(crate) fn keys(&mut self, ui: &Ui, cx: &Cx<'_>, list: &List) {
-        if escape(ui) && !(cx.stand.picked.is_empty() && self.pale.is_empty()) {
-            self.pale.clear();
-            cx.desk(|_, stand| stand.picked.clear());
+        if escape(ui) {
+            if cx.stand.picked.is_empty() && self.pale.is_empty() {
+                cx.leave_full_screen(ui);
+            } else {
+                self.pale.clear();
+                cx.desk(|_, stand| stand.picked.clear());
+            }
         }
         if !keys_free(ui) || self.renaming.is_some() {
             return;
