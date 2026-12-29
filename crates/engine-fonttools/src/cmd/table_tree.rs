@@ -25,10 +25,10 @@ pub fn specs() -> Vec<CommandSpec> {
             "Table Tree",
             [],
             None,
-            "{font?: path, face?: number|name, document?: bool, master?: id|name, instance?: name, table: tag, expanded?: [string], search?: string, from?: number, count?: number, glyphNames?: bool} the rows a table tree shows: the table's fields, and below each expanded record (a path as tables.show writes it, cmap.encodingRecords[0]) its children; with search only the records whose name or value contains the text, ignoring case, and the records above them, which open by themselves. document true reads the active document compiled in memory (its default master, or master or instance) instead of a font file. from and count (default 0 and 1000, at most 10000) pick a window of the visible rows; a path that names no record is skipped; nothing is written → {table, length, decoded, error?, rows: [{path, depth, name, type, value, hasChildren, open, hit, offset?}], total, capped}",
+            "{font?: path, face?: number|name, document?: bool, master?: id|name, instance?: name, other?: path, otherFace?: number|name, differing?: bool, table: tag, expanded?: [string], search?: string, from?: number, count?: number, glyphNames?: bool} the rows a table tree shows: the table's fields, and below each expanded record (a path as tables.show writes it, cmap.encodingRecords[0]) its children; with search only the records whose name or value contains the text, ignoring case, and the records above them, which open by themselves. document true reads the active document compiled in memory (its default master, or master or instance) instead of a font file. from and count (default 0 and 1000, at most 10000) pick a window of the visible rows; with other the same table of a second file stands beside it: each row then has `other` (null where that file lacks the record) and `differs`, which is true for a record with a difference anywhere below it, and differing keeps only those; a path that names no record is skipped; nothing is written → {table, length, decoded, error?, rows: [{path, depth, name, type, value, hasChildren, open, hit, offset?}], total, capped}",
             always,
             tables_tree
-        ).own_text(const { &["value"] }).files(const { &[FileParam::read("font")] }),
+        ).own_text(const { &["value"] }).files(const { &[FileParam::read("font"), FileParam::read("other")] }),
         cmd!(
             query "tables.byteRange",
             "Table Record Bytes",
@@ -267,6 +267,13 @@ fn tables_tree(s: &mut Session, v: &Value) -> Result<Value> {
     let count = usize::try_from(p.opt_int("count", 0, MAX_ROWS)?.unwrap_or(DEFAULT_ROWS)).unwrap_or(0);
     let glyph_names = p.bool_or("glyphNames", true)?;
     let font = read_font(s, &p)?;
+    if p.get("other").is_some() {
+        let second = super::tables_file::load(&p, "other", "otherFace")?.font;
+        let differing = p.bool_or("differing", false)?;
+        let one = read_side(&font, tag, glyph_names)?;
+        let two = read_side(&second, tag, glyph_names)?;
+        return Ok(compared(&one, &two, &expanded, &search.to_lowercase(), differing, from, count));
+    }
 
     let deepest = parsed.iter().map(|names| names.len().saturating_sub(1)).max().unwrap_or(0);
     let depth = if search.is_empty() { Some(deepest.saturating_add(TREE_DEPTH)) } else { None };
@@ -341,6 +348,137 @@ fn tables_tree(s: &mut Session, v: &Value) -> Result<Value> {
         obj.insert("error".into(), json!(error));
     }
     Ok(out)
+}
+
+/// The whole table of one of two files; a file that lacks it has no records.
+fn read_side(font: &SfntFont, tag: glyphcraft_tables::Tag, glyph_names: bool) -> Result<TableRead> {
+    if !font.tables.contains_key(&tag) {
+        let tag_text = tag_str(tag).trim_end().to_string();
+        return Ok(TableRead { tree: Tree { nodes: Vec::new(), capped: false }, tag_text, length: 0, decoded: false, error: None, truncated: false });
+    }
+    read_table(font, tag, None, glyph_names)
+}
+
+/// A record of either file, matched by name below a matched record.
+struct Both {
+    one: Option<u32>,
+    two: Option<u32>,
+    children: Vec<usize>,
+    level: u16,
+    differs: bool,
+}
+
+/// The record `id` of a read table, when the file has it.
+fn at(read: &TableRead, id: Option<u32>) -> Option<(u32, &Node)> {
+    id.and_then(|id| read.tree.nodes.get(id as usize).map(|node| (id, node)))
+}
+
+/// The rows of one table of two files side by side.
+fn compared(one: &TableRead, two: &TableRead, expanded: &[&str], needle: &str, differing: bool, from: usize, count: usize) -> Value {
+    let root = |read: &TableRead| (!read.tree.nodes.is_empty()).then_some(0u32);
+    let mut all = vec![Both { one: root(one), two: root(two), children: Vec::new(), level: 0, differs: false }];
+    let mut next = 0;
+    while let Some(both) = all.get(next) {
+        let (a, b, level) = (at(one, both.one), at(two, both.two), both.level.saturating_add(1));
+        // The second file's children by name, the first of each name taken first.
+        let mut theirs: HashMap<&str, Vec<u32>> = HashMap::new();
+        for &id in b.map(|(_, node)| node.children.as_slice()).unwrap_or_default().iter().rev() {
+            if let Some(node) = two.tree.nodes.get(id as usize) {
+                theirs.entry(node.name.as_str()).or_default().push(id);
+            }
+        }
+        let mut kids = Vec::new();
+        for &id in a.map(|(_, node)| node.children.as_slice()).unwrap_or_default() {
+            let Some(node) = one.tree.nodes.get(id as usize) else { continue };
+            let matched = theirs.get_mut(node.name.as_str()).and_then(Vec::pop);
+            kids.push((Some(id), matched));
+        }
+        let mut left: Vec<u32> = theirs.into_values().flatten().collect();
+        left.sort_unstable();
+        kids.extend(left.into_iter().map(|id| (None, Some(id))));
+        for (one, two) in kids {
+            let place = all.len();
+            all.push(Both { one, two, children: Vec::new(), level, differs: false });
+            if let Some(parent) = all.get_mut(next) {
+                parent.children.push(place);
+            }
+        }
+        next += 1;
+    }
+    // Children come after their parents, so a walk from the end knows them first.
+    let mut hit = vec![false; all.len()];
+    let mut own_hit = vec![false; all.len()];
+    for i in (0..all.len()).rev() {
+        let Some(both) = all.get(i) else { continue };
+        let (a, b) = (at(one, both.one), at(two, both.two));
+        let own = match (a, b) {
+            (Some((_, a)), Some((_, b))) => a.value != b.value,
+            _ => true,
+        };
+        let differs = own || both.children.iter().any(|c| all.get(*c).is_some_and(|c| c.differs));
+        let matches = [a.map(|a| a.1), b.map(|b| b.1)]
+            .into_iter()
+            .flatten()
+            .any(|n| !needle.is_empty() && (contains_ci(&n.name, needle) || n.value.as_deref().is_some_and(|v| contains_ci(v, needle))));
+        let below = both.children.iter().any(|c| hit.get(*c).copied().unwrap_or(false));
+        if let Some(slot) = own_hit.get_mut(i) {
+            *slot = matches;
+        }
+        if let Some(slot) = hit.get_mut(i) {
+            *slot = matches || below;
+        }
+        if let Some(both) = all.get_mut(i) {
+            both.differs = differs;
+        }
+    }
+    let shown = |i: usize| all.get(i).is_some_and(|b| !differing || b.differs) && (needle.is_empty() || hit.get(i).copied().unwrap_or(false));
+    let open: BTreeSet<&str> = expanded.iter().copied().collect();
+    let mut rows = Vec::new();
+    let mut total = 0usize;
+    let mut stack: Vec<usize> = all.first().map(|r| r.children.iter().rev().copied().collect()).unwrap_or_default();
+    while let Some(i) = stack.pop() {
+        let Some(both) = all.get(i) else { continue };
+        if !shown(i) {
+            continue;
+        }
+        let (a, b) = (at(one, both.one), at(two, both.two));
+        let Some((path, node)) = a.map(|(id, node)| (path_of(&one.tree, id), node)).or_else(|| b.map(|(id, node)| (path_of(&two.tree, id), node)))
+        else {
+            continue;
+        };
+        let has_children = !both.children.is_empty();
+        let is_open = has_children && (open.contains(path.as_str()) || (!needle.is_empty() && both.children.iter().any(|c| shown(*c))));
+        if is_open {
+            stack.extend(both.children.iter().rev().copied());
+        }
+        if total >= from && rows.len() < count {
+            rows.push(json!({
+                "path": path,
+                "depth": both.level.saturating_sub(1),
+                "name": node.name,
+                "type": node.kind,
+                "value": a.and_then(|a| a.1.value.as_deref()),
+                "other": b.and_then(|b| b.1.value.as_deref()),
+                "differs": both.differs,
+                "hasChildren": has_children,
+                "open": is_open,
+                "hit": own_hit.get(i).copied().unwrap_or(false),
+            }));
+        }
+        total = total.saturating_add(1);
+    }
+    let mut out = json!({
+        "table": one.tag_text,
+        "length": one.length,
+        "decoded": one.decoded || two.decoded,
+        "rows": rows,
+        "total": total,
+        "capped": one.tree.capped || two.tree.capped || one.truncated || two.truncated,
+    });
+    if let (Some(error), Some(obj)) = (one.error.as_ref().or(two.error.as_ref()), out.as_object_mut()) {
+        obj.insert("error".into(), json!(error));
+    }
+    out
 }
 
 /// The bytes of node `id` in the table: from its offset, or its nearest ancestor's, to the next sibling's offset or

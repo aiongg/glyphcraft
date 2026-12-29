@@ -36,9 +36,12 @@ const WINDOW_CHECKS_LEAST: egui::Vec2 = vec2(640.0, 420.0);
 /// The window Proof has the sheets and their switches beside the pages.
 const WINDOW_PROOF: egui::Vec2 = vec2(980.0, 690.0);
 const WINDOW_PROOF_LEAST: egui::Vec2 = vec2(640.0, 480.0);
+/// The window Tables has the list of the tables beside the chosen one.
+const WINDOW_TABLES: egui::Vec2 = vec2(980.0, 560.0);
+const WINDOW_TABLES_LEAST: egui::Vec2 = vec2(640.0, 420.0);
 /// The windows that take the height of their page and scroll it themselves: craft keeps the height it measured first, and would
 /// scroll a page that got lower.
-const FITTED: [&str; 3] = ["22.2.1", "22.2.3", "22.2.6"];
+const FITTED: [&str; 4] = ["22.2.1", "22.2.3", "22.2.6", "22.2.7"];
 const PAGES: f32 = 130.0;
 
 /// The rows that open a part with another name than theirs.
@@ -230,11 +233,13 @@ fn window(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
         "22.2.14" => WINDOW_GROUPS,
         "22.2.3" => WINDOW_CHECKS,
         "22.2.6" => WINDOW_PROOF,
+        "22.2.7" => WINDOW_TABLES,
         _ => WINDOW,
     };
     let least = match surface.id {
         "22.2.3" => WINDOW_CHECKS_LEAST,
         "22.2.6" => WINDOW_PROOF_LEAST,
+        "22.2.7" => WINDOW_TABLES_LEAST,
         _ => WINDOW_LEAST,
     };
     let shown = ViewportWindow::new(surface.name)
