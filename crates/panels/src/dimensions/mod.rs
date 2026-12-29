@@ -14,10 +14,9 @@ use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::{Font, Glyph};
 use glyphcraft_kit::letters::flatten;
 use glyphcraft_kit::menu::{context_menu, menu_line, menu_row};
-use glyphcraft_kit::{Cx, Front, Look, Part, Tool, Ui, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Front, Look, Part, Place, Tool, Ui, Value, gap, json, size};
 use glyphcraft_widgets::NameButton;
 use glyphcraft_widgets::asked::{Answer, Asked, settings_changed};
-use glyphcraft_widgets::name_field::{Named, put};
 use kurbo::{Affine, Shape as _};
 
 use arrangement as a;
@@ -306,16 +305,19 @@ fn show_targets(cx: &Cx<'_>, now: bool, on: bool) {
     }
 }
 
-/// Opens a glyph: in the place of the open letter, or from Glyphs in a tab.
+/// Opens a glyph: where the tab in front has it, else in a tab of its own. No line of text changes.
 fn open(cx: &Cx<'_>, glyph: String) {
-    if cx.tab().is_some() {
-        put(cx, vec![Named { name: glyph, in_font: true }]);
-    } else {
-        cx.desk(move |desk, stand| {
+    let here = cx.tab().and_then(|tab| {
+        let places = tab.lines().iter().enumerate().flat_map(|(line, words)| (0..words.letters.len()).map(move |letter| Place { line, letter }));
+        { places }.find(|place| tab.letter(*place) == Some(glyph.as_str()))
+    });
+    match here {
+        Some(place) => cx.change_tab(move |tab| tab.open_at(place)),
+        None => cx.desk(move |desk, stand| {
             if let Some(tab) = desk.open(&[glyph]) {
                 stand.front = Front::Tab(tab);
             }
-        });
+        }),
     }
 }
 
