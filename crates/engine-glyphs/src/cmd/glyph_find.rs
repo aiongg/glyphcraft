@@ -202,14 +202,26 @@ fn used_by(features: &[String]) -> Option<String> {
     })
 }
 
+/// Whether nobody can type the glyph: it has no code point, or private ones alone, which say nothing about it.
+fn unwritten(codes: &[u32]) -> bool {
+    codes.iter().all(|code| matches!(code, 0xE000..=0xF8FF | 0xF_0000..=0x10_FFFF))
+}
+
+/// The description of a character, whatever the glyph is called; of a glyph without one, that of its name.
+fn description(data: &GlyphData, name: &str, codes: &[u32]) -> Option<String> {
+    let of_code = if unwritten(codes) { None } else { data.lookup("", codes).description };
+    let words = of_code.filter(|words| !words.value.is_empty()).or_else(|| data.lookup(name, codes).description);
+    words.map(|words| words.value).filter(|words| !words.is_empty())
+}
+
 /// What a glyph is, for one that may have no description of its own.
 fn what(data: &GlyphData, name: &str, codes: &[u32]) -> String {
     if let Some((_, what, _)) = ON_NODES.iter().find(|(start, ..)| name.starts_with(start)) {
         return (*what).to_owned();
     }
     let info = data.lookup(name, codes);
-    if let Some(description) = info.description.filter(|words| !words.value.is_empty()) {
-        return plainly(&description.value);
+    if let Some(description) = description(data, name, codes) {
+        return plainly(&description);
     }
     let (base, endings) = data.split_suffix(name);
     if endings.is_some() && !base.is_empty() && base != name {
@@ -475,7 +487,7 @@ impl<'f> Fonts<'f> {
 
     /// The rows of `list`, each with when the font uses it: as its features say, else as its name does.
     fn rows(&self, list: &[Named]) -> Vec<Value> {
-        let no_code = |one: &&Named| self.font.glyph(&one.name).is_some_and(|glyph| glyph.unicodes.is_empty());
+        let no_code = |one: &&Named| self.font.glyph(&one.name).is_some_and(|glyph| unwritten(&glyph.unicodes));
         let wanted: HashSet<&str> = list.iter().filter(no_code).map(|one| one.name.as_str()).collect();
         let features = features_with(self.font, self.data, &wanted);
         list.iter().map(|one| self.row(one, features.get(&one.name).map_or(&[], Vec::as_slice))).collect()
@@ -488,7 +500,7 @@ impl<'f> Fonts<'f> {
             "name": named.name,
             "unicode": codes.first().map(|code| hex(*code)),
             "what": what(self.data, &named.name, &codes),
-            "when": if codes.is_empty() { used_by(features).unwrap_or_else(|| when(self.data, &named.name)) } else { String::new() },
+            "when": if unwritten(&codes) { used_by(features).unwrap_or_else(|| when(self.data, &named.name)) } else { String::new() },
             "inFont": glyph.is_some(),
         })
     }
@@ -504,7 +516,7 @@ impl<'f> Fonts<'f> {
             // An ideograph has no words of its own, and a font can have tens of thousands.
             let plain = parse_code_point_name(&glyph.name).is_some();
             let said = if plain { String::new() } else { described(self.data, &glyph.name, &glyph.unicodes) };
-            let when = if plain || !glyph.unicodes.is_empty() { String::new() } else { when(self.data, &glyph.name) };
+            let when = if plain || !unwritten(&glyph.unicodes) { String::new() } else { when(self.data, &glyph.name) };
             if let Some((group, left)) = search.fit(&glyph.name, &said, &when, &glyph.unicodes) {
                 let code = glyph.unicodes.first().copied();
                 found.push((group, false, left, glyph.name.len(), Named { name: glyph.name.to_string(), code }));
@@ -539,12 +551,12 @@ impl<'f> Fonts<'f> {
 
 /// The description that is searched: that of the glyph, or of the one it is a form of.
 fn described(data: &GlyphData, name: &str, codes: &[u32]) -> String {
-    let own = data.lookup(name, codes).description.map(|words| words.value);
-    own.or_else(|| {
-        let (base, endings) = data.split_suffix(name);
-        endings.and_then(|endings| data.lookup(base, &[]).description.map(|words| of_form(&words.value, endings)))
-    })
-    .unwrap_or_default()
+    description(data, name, codes)
+        .or_else(|| {
+            let (base, endings) = data.split_suffix(name);
+            endings.and_then(|endings| data.lookup(base, &[]).description.map(|words| of_form(&words.value, endings)))
+        })
+        .unwrap_or_default()
 }
 
 /// The names of the font's ideographs that are read as `word`. A single letter stands for itself only, except a Korean one,
