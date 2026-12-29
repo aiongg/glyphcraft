@@ -45,6 +45,8 @@ pub(super) struct List {
     showed: Option<usize>,
     /// The row that is dragged.
     dragged: Option<usize>,
+    /// A row just added, to bring into view once the font has it.
+    reveal: Option<usize>,
 }
 
 /// What a person did that reaches beyond the list.
@@ -65,6 +67,11 @@ struct Columns {
 }
 
 impl List {
+    /// A color was added as `row`: it is chosen, seen, and its picker open in palette `at`.
+    pub(super) fn add(&mut self, at: usize, row: usize) {
+        (self.chosen, self.picking, self.reveal) = (Some(row), Some((at, row)), Some(row));
+    }
+
     /// Draws the names of the palettes and the colors in `room` points of height. `used` is the color in front.
     pub(super) fn show(
         &mut self,
@@ -298,7 +305,12 @@ impl List {
     #[allow(clippy::too_many_arguments)]
     fn rows(&mut self, ui: &mut Ui, cx: &Cx<'_>, palettes: &Palettes<'_>, marked: Option<usize>, columns: &Columns, height: f32, done: &mut Done) {
         let count = palettes.all.first().map_or(0, |palette| palette.colors.len()).min(MOST);
-        ScrollArea::vertical().id_salt("colors").max_height(height).auto_shrink([false, true]).show_rows(ui, ROW, count, |ui, range| {
+        let mut scroll = ScrollArea::vertical().id_salt("colors").max_height(height).auto_shrink([false, true]);
+        if let Some(row) = self.reveal.filter(|row| *row < count) {
+            scroll = scroll.vertical_scroll_offset((ROW * (row as f32 + 1.0) - height).max(0.0));
+            self.reveal = None;
+        }
+        scroll.show_rows(ui, ROW, count, |ui, range| {
             for row in range {
                 let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
                 self.wheel(ui, area, columns);
@@ -345,6 +357,10 @@ impl List {
             for (row, color) in palette.colors.iter().take(count).enumerate() {
                 let min = area.min + vec2(gap::M + (row % across) as f32 * step, BETWEEN + (row / across) as f32 * step);
                 let rect = Rect::from_min_size(min, vec2(side, side));
+                if self.reveal == Some(row) {
+                    ui.scroll_to_rect(rect, None);
+                    self.reveal = None;
+                }
                 if !ui.is_rect_visible(rect) {
                     continue;
                 }

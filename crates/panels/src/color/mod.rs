@@ -8,7 +8,7 @@ use egui::{Align, Layout, vec2};
 use glyphcraft_kit::controls::{icon_button, icon_toggle};
 use glyphcraft_kit::{Cx, Look, Part, Value, gap, json, size};
 use glyphcraft_widgets::Asked;
-use glyphcraft_widgets::color_pick::{Rgba, parse};
+use glyphcraft_widgets::color_pick::{Rgba, hex, parse};
 
 use front::{Front, Selected};
 use list::List;
@@ -75,10 +75,14 @@ impl Part for Color {
         let foot = size::FOOT + 1.0;
         let room = (ui.available_height() - foot).max(size::CONTROL * 3.0);
         let chosen = self.list.show(ui, cx, &palettes, (selected.as_ref(), used), room);
-        if let Some(at) = chosen.used
-            && let Some(selected) = &selected
-        {
-            self.front.use_color(cx, selected, at);
+        if let Some(at) = chosen.used {
+            if let Some(selected) = &selected {
+                self.front.use_color(cx, selected, at);
+            } else if let Some(all) = Selected::all(cx) {
+                front::fill(cx, &all, at);
+            } else if let Some(why) = Selected::lacks_color_layer(cx) {
+                cx.say(why);
+            }
         }
         if let Some((pointer, row)) = chosen.dropped
             && let Some(selected) = &selected
@@ -105,8 +109,9 @@ impl Color {
                 self.list.chosen = None;
             }
             if icon_button(ui, "plus", "Add Color", true) {
-                cx.run("colorPalette.addColor", palettes.to(json!({})));
-                self.list.chosen = Some(self.held.len());
+                // Black would show nothing on a letter: a color the palette hasn't got, with its picker open.
+                cx.run("colorPalette.addColor", palettes.to(json!({"color": hex(unused(&self.held))})));
+                self.list.add(palettes.at, self.held.len());
             }
             ui.add_space(gap::S);
             if icon_toggle(ui, "view-grid", "Grid", self.list.grid) {
@@ -117,6 +122,26 @@ impl Color {
             }
         });
     }
+}
+
+/// A color that is none of `colors`.
+fn unused(colors: &[Rgba]) -> Rgba {
+    const FIRST: [Rgba; 8] = [
+        [230, 57, 70, 255],
+        [29, 122, 243, 255],
+        [46, 160, 67, 255],
+        [245, 166, 35, 255],
+        [142, 68, 173, 255],
+        [0, 150, 167, 255],
+        [233, 30, 140, 255],
+        [141, 90, 60, 255],
+    ];
+    // Past the usual ones, shades that step through the range; one of any `colors.len() + 1` of them is free.
+    let shade = |at: usize| {
+        let [_, _, high, low] = u32::try_from(at).unwrap_or(0).wrapping_mul(0x9E37_79B9).to_be_bytes();
+        [high, low, 160, 255]
+    };
+    FIRST.into_iter().chain((1..=colors.len().saturating_add(1)).map(shade)).find(|color| !colors.contains(color)).unwrap_or(FIRST[0])
 }
 
 /// A line across the panel.
