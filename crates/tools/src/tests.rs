@@ -846,6 +846,30 @@ fn components_are_hit_inside_their_outline_and_move_as_shapes() {
     assert_eq!(last.params, json!({"glyph": "A", "layer": "m01", "shapes": [0], "dx": 10.0, "dy": 20.0}));
 }
 
+#[test]
+fn a_drag_to_the_side_leaves_the_letter_an_accent_hangs_on_at_its_height() {
+    let mut font = Font::new("Test");
+    let letter = font.glyph_mut("a").unwrap().layer_mut("m01").unwrap();
+    letter.shapes.push(Shape::Path(Path::rect(0.0, 0.0, 100.0, 100.0)));
+    letter.anchors.push(Anchor::new("top", 50.0, 100.0));
+    let mark = font.glyph_mut("acutecomb").unwrap().layer_mut("m01").unwrap();
+    mark.shapes.push(Shape::Path(Path::rect(200.0, 120.0, 20.0, 20.0)));
+    mark.anchors.push(Anchor::new("_top", 210.0, 100.0));
+    let both = font.glyph_mut("aacute").unwrap().layer_mut("m01").unwrap();
+    both.shapes.push(Shape::Component(Component::new("a", 0.0, 0.0)));
+    both.shapes.push(Shape::Component(Component::new("acutecomb", -160.0, 0.0)));
+    let scene = Scene::from_font(&font, "aacute", None).unwrap();
+    let selection = Selection::from_items([Item::Shape(0)]);
+    let cx = Context { scene: &scene, view: View::default(), selection: &selection, settings: ToolSettings::default() };
+    let mut t = SelectTool::default();
+    let mut actions = Vec::new();
+    for e in [ev(Down, 10.0, 10.0, NONE), ev(Drag, 50.0, 12.0, NONE), ev(Up, 50.0, 12.0, NONE)] {
+        actions.extend(t.pointer(&cx, &e).actions);
+    }
+    let moved = |a: &Action| matches!(a, Action::Begin { .. } | Action::Preview { .. } | Action::Run { .. });
+    assert!(!actions.iter().any(moved), "{actions:?}");
+}
+
 /// Drags a component of glyph `A` from inside its outline and returns the actions.
 fn drag_component(scene: &Scene) -> Vec<Action> {
     let selection = Selection::from_items([Item::Shape(0)]);

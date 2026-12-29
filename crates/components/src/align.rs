@@ -341,6 +341,8 @@ pub enum Standing {
     Alone,
     /// An anchor of what stands before it holds it: the anchor's name, without the `#` of `#exit`.
     Held(String),
+    /// An accent hangs on this anchor of it: the letter is held like the accent.
+    Carries(String),
 }
 
 /// Why each component of `layer` that is aligned in both directions, hangs on an anchor or is all there is on it, stands
@@ -349,7 +351,7 @@ pub fn standing(font: &Font, data: &GlyphData, glyph: &Glyph, layer: &Layer) -> 
     let Some(plan) = plan_layer(font, glyph, layer, &mut AnchorCache::new(data))? else { return Ok(Vec::new()) };
     let alone = layer.shapes.iter().filter(|s| !matches!(s, Shape::Component(c) if is_painted_pixel(c))).count() < 2;
     let told = plan.parts.into_iter().filter(|p| p.aligned && (alone || p.held.is_some() || p.mode == Some(AlignMode::Full)));
-    Ok(told
+    let mut all: Vec<(usize, Standing)> = told
         .map(|p| {
             let standing = match p.held {
                 Some(held) => Standing::Held(held.anchor),
@@ -358,7 +360,32 @@ pub fn standing(font: &Font, data: &GlyphData, glyph: &Glyph, layer: &Layer) -> 
             };
             (p.shape, standing)
         })
-        .collect())
+        .collect();
+    carriers(font, layer, &mut all);
+    Ok(all)
+}
+
+/// The letter an accent hangs on is held too: of what stands before the accent, the last with the anchor it hangs on. A letter
+/// that joins the one before it at `exit` is not held by that.
+fn carriers(font: &Font, layer: &Layer, all: &mut [(usize, Standing)]) {
+    let hung: Vec<(usize, String)> = all
+        .iter()
+        .filter_map(|(at, how)| match how {
+            Standing::Held(anchor) if anchor != "exit" => Some((*at, anchor.clone())),
+            _ => None,
+        })
+        .collect();
+    for (at, anchor) in hung {
+        let offers = |shape: &Shape| {
+            let Shape::Component(part) = shape else { return false };
+            let own = font.glyph(&part.glyph).and_then(|glyph| glyph.layers.iter().find(|own| own.id == layer.master));
+            own.is_some_and(|own| own.anchors.iter().any(|own| *own.name == *anchor))
+        };
+        let Some(letter) = layer.shapes.iter().take(at).rposition(offers) else { continue };
+        if let Some((_, how)) = all.iter_mut().find(|(shape, how)| *shape == letter && *how == Standing::Beside) {
+            *how = Standing::Carries(anchor);
+        }
+    }
 }
 
 /// The anchor a component stands on, and what offers it.
