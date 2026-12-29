@@ -268,7 +268,10 @@ fn a_capital_with_two_accents_has_the_glyphs_of_the_file_in_the_lines() {
         ("circumflexcomb.case", None, 0.0),
         ("acutecomb.case", None, 0.0),
     ] {
-        f.add_glyph(name, c.into_iter().map(u32::from).collect(), width).unwrap();
+        // A new font has some letters already.
+        if f.glyph(name).is_none() {
+            f.add_glyph(name, c.into_iter().map(u32::from).collect(), width).unwrap();
+        }
     }
     let features = Arc::make_mut(&mut f.features);
     let classes = "markClass [circumflexcomb acutecomb] <anchor 10 500> @TOP;\nmarkClass [circumflexcomb.case acutecomb.case] <anchor 20 710> @TOP;";
