@@ -35,6 +35,9 @@ const AROUND: f32 = 90.0;
 const ASKED: f32 = 34.0;
 /// The height of a screen the system doesn't tell.
 const SCREEN: f32 = 800.0;
+/// How often a new window of the filters is looked at before it is left where it is, and how long between two looks.
+const LOOKS: u8 = 30;
+const LOOK: Duration = Duration::from_millis(30);
 /// How many frames a new window is told which buttons its title bar has: the first can come before the window is there.
 const TOLD: u64 = 3;
 /// How long, in seconds, what a dialog shows stays as low as it became, and since the last key, before its window gets lower:
@@ -66,6 +69,8 @@ struct Open {
     high: f32,
     /// What its content is drawn with, to measure it from outside.
     style: Option<Arc<Style>>,
+    /// How often a new window of the filters is still looked at, to put it beside the drawing.
+    looks: u8,
 }
 
 /// How the window of a dialog follows the height of its content.
@@ -109,7 +114,10 @@ pub(crate) fn given(ui: &mut Ui, dialog: &Dialog, body: &mut dyn FnMut(&mut Ui))
 /// Shows a dialog for one frame. `options` stands at the left in the row of its buttons.
 pub(crate) fn show(ui: &mut Ui, dialog: &Dialog, options: &mut dyn FnMut(&mut Ui), body: &mut Body<'_>) -> Shown {
     // By its key: craft counts dialogs, and one that follows another would get the window and the size of that one.
-    ui.push_id(("dialog", dialog.key), |ui| framed(ui, dialog, options, body)).inner
+    // It takes no room where it is asked from: the little a scope takes is too much in a window that is full, which the frame
+    // then lays out again and again.
+    let mut at = ui.new_child(UiBuilder::new().id_salt(("dialog", dialog.key)));
+    framed(&mut at, dialog, options, body)
 }
 
 /// The height of the screen this window is on, without the bars of the system.
@@ -128,6 +136,9 @@ fn framed(ui: &mut Ui, dialog: &Dialog, options: &mut dyn FnMut(&mut Ui), body: 
     let first = kept.is_none();
     let mut state = kept.take().unwrap_or_default();
     state.frame = now;
+    if first && dialog.key == FILTER {
+        state.looks = LOOKS;
+    }
 
     let labels = state.labels.clone();
     let body = &mut |ui: &mut Ui, inner: Option<&mut BodyCx<'_>>| {
@@ -206,6 +217,11 @@ fn framed(ui: &mut Ui, dialog: &Dialog, options: &mut dyn FnMut(&mut Ui), body: 
         let apart = ui.ctx().viewport_id() != opener;
         if apart && !measuring {
             fit::on_screen(ui.ctx());
+            // The frame knows a "first place" only for what hangs in a window: its own window is moved there.
+            if state.looks > 0 {
+                state.looks = if fit::beside(ui.ctx(), opener, GROUPS, BARS) { 0 } else { state.looks - 1 };
+                ui.ctx().request_repaint_after(LOOK);
+            }
         }
         if apart && !measuring && ui.ctx().cumulative_pass_nr() < TOLD {
             ui.ctx().send_viewport_cmd(ViewportCommand::EnableButtons { close: true, minimized: false, maximize: false });
