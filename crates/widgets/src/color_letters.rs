@@ -48,10 +48,10 @@ thread_local! {
     static VIEWS: ColorLetters = ColorLetters { most: KEPT_IN_VIEWS, pictures: RefCell::default() };
 }
 
-/// Whether the letter has a color drawing in this master. Asked of every letter in sight, so it looks at its layers only.
+/// Whether the letter has a color drawing in this master. Asked of every letter in sight, so it looks at its layers and its components only.
 fn drawn_in_color(doc: &DocState, glyph: &str, master: &str) -> bool {
     let layers = Mode::Layers { master: master.to_owned(), kind: ColorLayerKind::FullColor };
-    doc.font.glyph(glyph).is_some_and(|glyph| has_color(glyph, &layers))
+    doc.font.glyph(glyph).is_some_and(|glyph| has_color(&doc.font, glyph, &layers))
 }
 
 /// Paints a letter's color drawing in the colors of the first palette, its origin at `at`. False for a letter without
@@ -90,7 +90,7 @@ impl ColorLetters {
         let Some(glyph) = doc.font.glyph(glyph) else { return false };
         // A light text stands on a dark ground, for which a master can have a color of its own.
         let mode = cell_mode(&doc.font, master, way.text.intensity() > 0.5);
-        if !(scale.is_finite() && scale > 0.0 && has_color(glyph, &mode)) {
+        if !(scale.is_finite() && scale > 0.0 && has_color(&doc.font, glyph, &mode)) {
             return false;
         }
         let step = (f64::from(scale * painter.ctx().pixels_per_point()).log2() * 2.0).ceil() as i32;

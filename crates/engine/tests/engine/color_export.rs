@@ -297,3 +297,141 @@ fn the_color_of_a_component_is_saved_and_exported() {
     let shown = layers.iter().map(|l| palette[usize::from(l.palette_index())]).map(|c| (c.red(), c.green(), c.blue()));
     assert_eq!(shown.collect::<Vec<_>>(), [(255, 0, 0), (0, 0, 255)], "{out}");
 }
+
+/// `A` with a color drawing in red, `accent` without one, and `Aacute` built of the two, its `A` moved and scaled.
+/// Nothing is stored in `Aacute`.
+fn composite_font() -> Session {
+    use glyphcraft_model::{Component, Transform};
+
+    let mut s = Session::with_document();
+    run(&mut s, "colorPalette.addColor", json!({"color": "#FF0000"}));
+    run(&mut s, "colorPalette.addColor", json!({"color": "#0000FF"}));
+    s.edit("glyphs", |font| {
+        let master = font.masters[0].id.clone();
+        let glyph = |name: &str, shapes: Vec<Shape>| {
+            let mut glyph = Glyph::new(name);
+            let mut layer = Layer::new(master.as_str(), 500.0);
+            layer.shapes = shapes;
+            glyph.layers.push(layer);
+            glyph
+        };
+        let mut a = glyph("body", vec![Shape::Path(Path::rect(0.0, 0.0, 400.0, 400.0))]);
+        let mut red = a.layers[0].clone();
+        red.id = "red".into();
+        red.info.attrs.color_palette = Some(PaletteEntry::Index(0));
+        a.layers.push(red);
+        font.glyphs.push(a);
+        font.glyphs.push(glyph("accent", vec![Shape::Path(Path::rect(100.0, 500.0, 200.0, 600.0))]));
+        let mut body = Component::new("body", 0.0, 0.0);
+        body.transform = Transform::Matrix([0.5, 0.0, 0.0, 0.5, 30.0, 20.0]);
+        font.glyphs.push(glyph("both", vec![Shape::Component(body), Shape::Component(Component::new("accent", 0.0, 0.0))]));
+        Arc::make_mut(&mut font.instances).push(Instance { name: "Regular".into(), exports: true, ..Instance::default() });
+        Ok(())
+    })
+    .unwrap();
+    s
+}
+
+fn exported(s: &mut Session) -> Vec<u8> {
+    let out = run(s, "file.exportStatic", json!({"instances": ["Regular"], "format": "ttf"}));
+    let data = out["fonts"][0]["files"][0]["dataBase64"].as_str().unwrap();
+    base64::Engine::decode(&base64::engine::general_purpose::STANDARD, data).unwrap()
+}
+
+/// A composite without a color drawing shows its component's colors in the font: by the layers of version 0 while every
+/// drawing is flat color, and by a reference to the component's glyph once the font is version 1.
+#[test]
+fn a_composite_is_exported_in_the_colors_of_its_components() {
+    use skrifa::raw::TableProvider;
+
+    let mut s = composite_font();
+    let bytes = exported(&mut s);
+    let font = skrifa::raw::FontRef::new(&bytes).unwrap();
+    let colr = font.colr().unwrap();
+    assert_eq!(colr.version(), 0);
+    // `body` and `both`, each with its red part; `both` also with its accent in the text color.
+    let shown: Vec<u16> = colr.layer_records().unwrap().unwrap().iter().map(|l| l.palette_index()).collect();
+    assert_eq!(shown, [0, 0, 0xFFFF]);
+
+    // A gradient anywhere makes the font version 1.
+    let master = s.font().unwrap().masters[0].id.clone();
+    run(&mut s, "layer.convertToColor", json!({"glyph": "accent", "layer": master, "add": true}));
+    let layer = s.font().unwrap().glyph("accent").unwrap().layers[1].id.clone();
+    run(&mut s, "attributes.addGradient", json!({"glyph": "accent", "layer": layer}));
+    let bytes = exported(&mut s);
+    let font = skrifa::raw::FontRef::new(&bytes).unwrap();
+    let colr = font.colr().unwrap();
+    assert_eq!(colr.version(), 1);
+    assert_eq!(colr.base_glyph_list().unwrap().unwrap().num_base_glyph_paint_records(), 3);
+}
+
+/// A color of its own in the composite changes the composite and nothing else.
+#[test]
+fn an_own_color_in_a_composite_changes_only_the_composite() {
+    use glyphcraft_model::Color;
+
+    let mut s = composite_font();
+    let before = s.font().unwrap().glyph("body").unwrap().clone();
+    let master = s.font().unwrap().masters[0].id.clone();
+    run(&mut s, "layer.convertToColor", json!({"glyph": "both", "layer": master, "add": true}));
+    let layer = s.font().unwrap().glyph("both").unwrap().layers[1].id.clone();
+    run(&mut s, "attributes.setFillColor", json!({"glyph": "both", "layer": layer, "shapes": [0], "color": {"palette": 1}}));
+    let font = s.font().unwrap();
+    assert_eq!(*font.glyph("body").unwrap(), before);
+    let fills: Vec<_> = font.glyph("both").unwrap().layers[1]
+        .shapes
+        .iter()
+        .map(|shape| match shape {
+            Shape::Component(c) => c.info.attrs.fill_color,
+            _ => None,
+        })
+        .collect();
+    // The accent, which shows no color of its own glyph, starts in the text color.
+    assert_eq!(fills, [1, 0xFFFF].map(|index| Some(Color::Palette { index, alpha: 1.0 })));
+}
+
+/// The colors of a composite are worked out, so saving and opening writes nothing into it.
+#[test]
+fn saving_and_opening_adds_nothing_to_a_composite() {
+    let mut s = composite_font();
+    let dir = glyphcraft_testkit::temp_dir("composite-adds-nothing");
+    for file in ["Color.glyphs", "Color.ufo"] {
+        let path = dir.join(file);
+        run(&mut s, "file.saveAs", json!({"path": path}));
+        let mut back = Session::new();
+        run(&mut back, "file.open", json!({"path": path}));
+        let layers = &back.font().unwrap().glyph("both").unwrap().layers;
+        assert_eq!(layers.len(), 1, "{file}");
+        assert!(!layers[0].info.attrs.full_color, "{file}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A gradient on a component, and the flat color under it, come back from a designspace.
+#[test]
+fn a_gradient_on_a_component_is_kept_in_a_designspace() {
+    let mut s = composite_font();
+    let master = s.font().unwrap().masters[0].id.clone();
+    run(&mut s, "layer.convertToColor", json!({"glyph": "both", "layer": master, "add": true}));
+    let layer = s.font().unwrap().glyph("both").unwrap().layers[1].id.clone();
+    run(&mut s, "attributes.setFillColor", json!({"glyph": "both", "layer": layer, "shapes": [1], "color": {"palette": 1}}));
+    run(&mut s, "attributes.addGradient", json!({"glyph": "both", "layer": layer, "shapes": [1]}));
+    let accent = |s: &Session| {
+        let glyph = s.font().unwrap().glyph("both").unwrap();
+        let drawn = glyph.layers.iter().filter(|l| l.info.attrs.full_color).flat_map(|l| &l.shapes);
+        drawn
+            .filter_map(|shape| match shape {
+                Shape::Component(c) if c.glyph == "accent" => Some((c.info.attrs.fill_color, c.info.attrs.gradient.clone())),
+                _ => None,
+            })
+            .next()
+            .unwrap()
+    };
+    let dir = glyphcraft_testkit::temp_dir("gradient-on-a-component");
+    let path = dir.join("Color.designspace");
+    run(&mut s, "file.saveAs", json!({"path": path}));
+    let mut back = Session::new();
+    run(&mut back, "file.open", json!({"path": path}));
+    assert_eq!(accent(&back), accent(&s));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

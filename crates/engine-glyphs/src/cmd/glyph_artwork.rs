@@ -196,7 +196,7 @@ fn glyph_artwork(s: &mut Session, v: &Value) -> Result<Value> {
                 Some((edited, id)) if edited == name && matches!(mode, Mode::Layers { .. }) => glyph.layers.iter().find(|l| l.id == *id),
                 _ => None,
             };
-            if exact.is_some() || has_color(glyph, mode) {
+            if exact.is_some() || has_color(src, glyph, mode) {
                 let mut sources = Sources { assets: assets.as_ref(), files: &mut files, text, palette };
                 drawing = content_from(src, glyph, mode, exact, &mut sources).filter(|(_, c)| !c.is_empty());
                 if drawing.is_none() && matches!(mode, Mode::Layers { .. }) {

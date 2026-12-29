@@ -1061,8 +1061,7 @@ pub fn ufo_info_losses(font: &Font, files: FilesFrom) -> Option<Value> {
     let designspace = files == FilesFrom::Designspace;
     let items = if designspace { glyphcraft_io_ufo::designspace::info_losses(font) } else { glyphcraft_io_ufo::ufo::info_losses_for(font, files) };
     let family = if font.source.format == SourceFormat::Glyphs { "glyphs" } else { "glyphcraft" };
-    let what =
-        if designspace { "font information a designspace and its UFOs have no place for yet" } else { "font information a UFO has no place for yet" };
+    let what = if designspace { "what a designspace can't hold" } else { "what a UFO can't hold" };
     (!items.is_empty()).then(|| json!({ "family": family, "entries": items.len(), "what": what, "items": items }))
 }
 

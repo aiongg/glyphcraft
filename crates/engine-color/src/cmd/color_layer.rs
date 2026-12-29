@@ -16,6 +16,7 @@ use std::path::Path as FilePath;
 
 use glyphcraft_color::MAX_PALETTE_ROWS;
 use glyphcraft_color::layers::{self, ColorLayerKind, DEFAULT_ICOLOR_SIZE, ICOLOR_SIZES};
+use glyphcraft_color::paint::worn_layer;
 use glyphcraft_geom::{Point, Rect, Shape as _};
 use glyphcraft_model::{Font, Image, Layer, LayerAttrs, MAX_COORDINATE, NodeKind, PaletteEntry, Shape, Transform, metric};
 use serde_json::{Value, json};
@@ -352,7 +353,20 @@ fn set_svg_image(s: &mut Session, v: &Value) -> Result<Value> {
 fn convert_to_color(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("layer.convertToColor", v)?;
     if p.bool_or("add", false)? {
-        return add_layer(s, &p, ColorLayerKind::FullColor, |_, _| Ok(()));
+        // A composite's new drawing starts with the colours it shows: its components keep those of their glyphs, and
+        // the rest is in the text colour.
+        let font = s.font()?;
+        let worn = font.glyph(p.str("glyph")?).zip(Some(p.str("layer")?)).and_then(|(g, from)| worn_layer(font, g, from, &mut Vec::new()));
+        return add_layer(s, &p, ColorLayerKind::FullColor, |layer, _| {
+            for (shape, worn) in layer.shapes.iter_mut().zip(worn.iter().flat_map(|w| &w.shapes)) {
+                match (shape, worn) {
+                    (Shape::Path(new), Shape::Path(old)) => new.info.attrs.fill_color = old.info.attrs.fill_color,
+                    (Shape::Component(new), Shape::Component(old)) => new.info.attrs.fill_color = old.info.attrs.fill_color,
+                    _ => {}
+                }
+            }
+            Ok(())
+        });
     }
     edit_color_layer(s, &p, "Color", |layer, master| {
         convert(layer, master, ColorLayerKind::FullColor);
