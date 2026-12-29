@@ -83,7 +83,7 @@ details = [
 ]
 rows = [
   { label = "Steps", serves = ["12.1.7", "17.2.1"], note = "newest on top; in front, in the font: the glyph, a kerning group or *Aa* for the whole font or many glyphs; steps of a script or an agent are marked" },
-  { label = "Saved", serves = ["12.1.7"], note = "a mark at the last saved state" },
+  { label = "Saved", serves = ["12.1.7"], note = "a mark at the last saved state, also while it is taken back; in a letter, at the state of the letter that was saved" },
 ]
 
 [[group.f]]

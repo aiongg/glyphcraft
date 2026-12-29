@@ -2,6 +2,8 @@
 //! it was after that step. In an open letter it lists the steps of that letter, and a click leaves all other letters alone.
 //! Each step has in front, drawn in the font, what it was about: a glyph, a kerning group, or `Aa` for more than that.
 
+mod saved_row;
+
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::{Arc, Weak};
@@ -12,6 +14,7 @@ use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::{Cx, Look, Part, Ui, Value, Whose, gap, icons, json, size};
 use glyphcraft_widgets::Asked;
+use saved_row::Listed;
 
 const ROW: f32 = 28.0;
 /// The width of the picture in front of a step.
@@ -42,7 +45,7 @@ struct Step {
     of_font: usize,
     of_letter: usize,
     taken_back: bool,
-    /// The font is as this row leaves it in the file.
+    /// The file has the font, or the letter whose steps these are, as this row leaves it.
     saved: bool,
     by_script: bool,
 }
@@ -221,6 +224,19 @@ impl History {
         let about = |step: &Value| step.get("in").map_or_else(|| own.clone(), |other| json!({ "about": other }));
         self.steps.clear();
         let font_redo = Whose::Letter(letter.clone()).font_redo(doc);
+        let done = list("steps");
+        let live: Vec<&Value> = done.iter().filter(|step| !is(step, "takenBack")).collect();
+        let number = |step: &Value| step["step"].as_u64();
+        let again = font_redo.iter().map(|entry| entry.step).chain(list("redo").iter().filter_map(number));
+        let listed = Listed {
+            letter: &letter,
+            own: done.iter().filter_map(|step| Some((number(step)?, step["in"].as_str()))).collect(),
+            rows: live.iter().rev().filter_map(|step| number(step)).chain(again).collect(),
+            done: live.len(),
+        };
+        let saved = listed.saved(doc);
+        // How many rows there are below one that Redo brings back.
+        let below = |at: usize| live.len() + at;
         for (at, step) in list("redo").iter().enumerate().rev() {
             let (of_font, of_letter) = (font_redo.len(), at + 1);
             let by_script = is(step, "byScript");
@@ -230,7 +246,7 @@ impl History {
                 of_font,
                 of_letter,
                 taken_back: true,
-                saved: false,
+                saved: saved == Some(below(of_font + of_letter)),
                 by_script,
             });
         }
@@ -238,33 +254,26 @@ impl History {
             let whole = entry.whole && entry.made_in.is_none();
             let picture = pictures.of(if whole { &Value::Null } else { &own });
             let by_script = doc.history.outside.contains(&entry.step);
-            self.steps.push(Step { label: entry.label.to_string(), picture, of_font: at + 1, taken_back: true, by_script, ..Step::default() });
+            let saved = saved == Some(below(at + 1));
+            self.steps.push(Step { label: entry.label.to_string(), picture, of_font: at + 1, of_letter: 0, taken_back: true, saved, by_script });
         }
         // Such as a kerning value: a change of the font that belongs to this letter.
         let made_here: HashSet<u64> = doc.history.undo.iter().filter(|entry| entry.made_in.is_some()).map(|entry| entry.step).collect();
         // The newest step of the font goes as a whole when it can't go for this letter alone.
         let whole_first = usize::from(answer["blocked"].is_object() && is(&answer["next"], "newest"));
-        let done = list("steps");
-        let live: Vec<&Value> = done.iter().filter(|step| !is(step, "takenBack")).collect();
         let away = |at: usize| (at.min(whole_first), at.saturating_sub(whole_first));
         for (at, step) in live.iter().enumerate() {
             let whole = is(step, "whole") && !step["step"].as_u64().is_some_and(|step| made_here.contains(&step));
             let picture = pictures.of(&if whole && step["in"].is_null() { Value::Null } else { about(step) });
             let (of_font, of_letter) = away(at);
-            let (saved, by_script) = (is(step, "saved"), is(step, "byScript"));
+            let (saved, by_script) = (saved == Some(live.len() - at), is(step, "byScript"));
             self.steps.push(Step { label: label(step), picture, of_font, of_letter, taken_back: false, saved, by_script });
         }
         self.dropped = if done.len() < MOST { answer["dropped"].as_u64().unwrap_or(0) } else { 0 };
         if done.len() < MOST && self.dropped == 0 {
             let (of_font, of_letter) = away(live.len());
             // The row stands for all that the font has been until the first step of this letter.
-            let undo = &doc.history.undo;
-            let until = match done.last() {
-                None => undo.len(),
-                Some(first) => undo.iter().position(|entry| Some(entry.step) == first["step"].as_u64()).map_or(0, |at| at + 1),
-            };
-            let saved = done.is_empty() && !doc.font_modified() || undo.iter().take(until).any(|entry| Arc::ptr_eq(&entry.font, &doc.saved));
-            self.steps.push(Step { label: "Opened".to_owned(), of_font, of_letter, saved, ..Step::default() });
+            self.steps.push(Step { label: "Opened".to_owned(), of_font, of_letter, saved: saved == Some(0), ..Step::default() });
         }
     }
 
@@ -274,10 +283,11 @@ impl History {
         let (done, taken_back) = (list("steps"), list("redo"));
         let gone = |step: &Value| step["takenBack"].as_bool() == Some(true);
         // Where the saved font is: `current`, or the step that keeps it. A row is no state the font has been in once a letter
-        // took back a step below it.
+        // took back a step below it, but for those above the place where it did so.
         let saved = answer["savedAt"].as_str().unwrap_or_default();
-        let in_turn = !done.iter().any(gone);
-        let kept = |key: &str| saved.strip_prefix(key).filter(|_| in_turn).and_then(|at| at.parse::<usize>().ok());
+        let mut since = doc.history.undo.iter().rev().take_while(|entry| entry.takes_back.is_some() || !Arc::ptr_eq(&entry.font, &doc.saved));
+        let in_turn = !done.iter().any(gone) || since.all(|entry| entry.takes_back.is_none());
+        let kept = saved.strip_prefix("undo:").filter(|_| in_turn).and_then(|at| at.parse::<usize>().ok());
         let mut pictures = Pictures::new(doc);
         let mut row = |step: &Value, of_font, taken_back, saved| {
             let label = step["label"].as_str().unwrap_or_default().to_owned();
@@ -286,13 +296,17 @@ impl History {
         };
         self.steps.clear();
         for (at, step) in taken_back.iter().enumerate().rev() {
-            self.steps.push(row(step, at + 1, true, kept("redo:") == Some(at)));
+            // Redo leads to the very font its step keeps.
+            self.steps.push(row(step, at + 1, true, saved != "current" && step["saved"].as_bool() == Some(true)));
         }
         // The row of a step stands for the font after it. An undo step keeps the font before it, so a saved one marks the
         // row below.
-        let marked = |at: usize| if at == 0 { saved == "current" } else { kept("undo:") == Some(at - 1) };
-        let live: Vec<&Value> = done.iter().filter(|step| !gone(step)).collect();
-        for (at, step) in live.iter().enumerate() {
+        let live: Vec<(usize, &Value)> = done.iter().enumerate().filter(|(_, step)| !gone(step)).collect();
+        let marked = |at: usize| match at.checked_sub(1) {
+            None => saved == "current",
+            Some(above) => kept.is_some() && live.get(above).map(|(place, _)| *place) == kept,
+        };
+        for (at, (_, step)) in live.iter().enumerate() {
             self.steps.push(row(step, at, false, marked(at)));
         }
         // The font before the first step, where all of them are listed.
