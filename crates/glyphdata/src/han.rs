@@ -47,15 +47,20 @@ pub(crate) fn common_first(codes: &mut [u32]) {
     codes.sort_by_cached_key(|code| std::cmp::Reverse(sets.iter().filter(|set| within(set, *code)).count()));
 }
 
-/// The 38 strokes of Unicode.
-const STROKES: std::ops::RangeInclusive<u32> = 0x31C0..=0x31E5;
+/// The 38 strokes of Unicode in the order to draw them: 橫 豎 撇 點 捺 提, then 豎鉤 橫折鉤 斜鉤 豎彎鉤 橫撇 橫折, then
+/// the others from common to rare, and the circle last.
+const STROKES: [u32; 38] = [
+    0x31D0, 0x31D1, 0x31D2, 0x31D4, 0x31CF, 0x31C0, 0x31DA, 0x31C6, 0x31C2, 0x31DF, 0x31C7, 0x31D5, 0x31D6, 0x31D7, 0x31DC, 0x31DB, 0x31D9, 0x31C1,
+    0x31D3, 0x31C4, 0x31E2, 0x31C8, 0x31CC, 0x31CA, 0x31DE, 0x31C9, 0x31E0, 0x31E1, 0x31CB, 0x31CD, 0x31C5, 0x31CE, 0x31DD, 0x31C3, 0x31D8, 0x31E4,
+    0x31E5, 0x31E3,
+];
 
 /// The set of the strokes and that of the components, in the order to draw them. They stand before the sets of the regions.
 pub const STROKES_SET: &str = "han-strokes";
 pub const COMPONENTS_SET: &str = "han-components";
 
 fn add_parts(sets: &mut Sets) {
-    let strokes = STROKES.map(|code| SetGlyph { name: code_point_name(code), code_point: Some(code) }).collect();
+    let strokes = STROKES.into_iter().map(|code| SetGlyph { name: code_point_name(code), code_point: Some(code) }).collect();
     let used = crate::han_parts::parts();
     let glyph = |part: &crate::han_parts::Component| SetGlyph { name: part.name(), code_point: part.code_point() };
     let components: Vec<SetGlyph> = used.components.iter().take(used.used).map(glyph).collect();

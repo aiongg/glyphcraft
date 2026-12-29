@@ -49,6 +49,8 @@ pub(crate) struct Set {
     pub missing: HashMap<String, Option<u32>>,
     /// Of the set Components.
     pub components: Option<Components>,
+    /// Of the set Strokes, whose cells say what each stroke is called: how many are drawn, and how many there are.
+    pub strokes: Option<(u64, u64)>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -77,7 +79,11 @@ fn set_of(answer: &Value) -> Set {
             uses: uses.filter_map(|(name, count)| Some((name.clone(), count.as_u64()?))).collect(),
         }
     });
-    Set { missing: missing.collect(), components }
+    let strokes = answer.get("strokes").map(|of| {
+        let number = |key| of.get(key).and_then(Value::as_u64).unwrap_or(0);
+        (number("drawn"), number("total"))
+    });
+    Set { missing: missing.collect(), components, strokes }
 }
 
 /// The name of a script: the glyph data writes it in small letters.

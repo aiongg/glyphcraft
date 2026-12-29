@@ -436,8 +436,13 @@ fn query_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
         let on = show_missing_of(kept, &entry);
         let components = entry.last().is_some_and(|id| id == COMPONENTS_SET);
         out.insert("showMissing".into(), json!(on));
-        // The components stand in their order whether or not the missing ones are listed.
-        if on || components {
+        let strokes = entry.last().is_some_and(|id| id == STROKES_SET);
+        if strokes {
+            let drawn = listed.iter().flat_map(|(_, own)| own).filter(|name| font.glyph(name).is_some()).count();
+            out.insert("strokes".into(), json!({ "drawn": drawn, "total": han_parts::STROKES }));
+        }
+        // Strokes and components stand in their order whether or not the missing ones are listed.
+        if on || components || strokes {
             in_set_order = true;
             glyphs = in_order(&listed, &glyphs, on, &mut out);
         }

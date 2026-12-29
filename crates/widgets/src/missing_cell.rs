@@ -38,7 +38,10 @@ impl MissingCell<'_> {
         let pale = look.pale.gamma_multiply(0.6);
         let list = self.component.then(han_parts::parts);
         let part = list.and_then(|list| list.of(self.name, self.code_point).and_then(|at| list.components.get(at)));
-        if !part.is_some_and(|part| crate::part_picture::paint_of(ui.painter(), part, letter, pale)) {
+        // A component's picture fills its square: smaller, it stands like the drawn letters beside it.
+        let picture = part.map(|part| &part.picture).or_else(|| self.code_point.and_then(han_parts::stroke_picture));
+        let room = if part.is_some() { letter.shrink(letter.height() * 0.1) } else { letter };
+        if !picture.is_some_and(|picture| crate::part_picture::paint_of(ui.painter(), picture, room, pale)) {
             match self.code_point.and_then(char::from_u32).filter(|c| !c.is_control() && !c.is_whitespace()) {
                 Some(character) => {
                     ui.painter().text(letter.center(), Align2::CENTER_CENTER, character, FontId::proportional(letter.height() * 0.75), pale);
@@ -50,7 +53,8 @@ impl MissingCell<'_> {
         }
         if let Some(words) = self.words {
             let line = Rect::from_min_size(below.min + vec2(3.0, 0.0), vec2(below.width() - 6.0, LINE));
-            let color = if self.chosen { look.hold } else { look.quiet };
+            // Paler than under a glyph the font has.
+            let color = if self.chosen { look.hold } else { look.quiet.gamma_multiply(0.6) };
             words_in(ui, line, words, FontId::proportional(size::SMALL), color, Align2::CENTER_CENTER);
         }
         response.on_hover_text(self.name)

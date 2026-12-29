@@ -237,11 +237,13 @@ impl GlyphCell<'_> {
         let empty = cx.letters.outline(doc, name, master).is_none_or(|path| path.elements().is_empty());
         let character = self.glyph.unicodes.first().and_then(|code| char::from_u32(*code)).filter(|c| !c.is_control() && !c.is_whitespace());
         if color_letters::colored_in(ui.painter(), doc, (name, master), letter.shrink(3.0), look.ink) {
+        } else if empty
+            && crate::part_picture::paint(ui.painter(), name, self.glyph.unicodes.first().copied(), letter.shrink(3.0), look.pale.gamma_multiply(0.6))
+        {
+            // A stroke or component nobody drew yet.
         } else if let Some(character) = character.filter(|_| empty) {
             let font = FontId::proportional(letter.height() * 0.6);
             ui.painter().text(letter.center(), Align2::CENTER_CENTER, character, font, look.pale);
-        } else if empty && crate::part_picture::paint(ui.painter(), name, letter.shrink(3.0), look.pale.gamma_multiply(0.6)) {
-            // A component nobody drew yet, which no character stands for.
         } else {
             cx.letters.paint_in(ui.painter(), doc, name, master, letter.shrink(3.0), look.ink);
             paint_undrawn(ui.painter(), cx, doc, (name, master), letter.shrink(3.0), look.pale);
@@ -298,7 +300,8 @@ impl GlyphCell<'_> {
                 at.x += SIGN + 2.0;
             }
         }
-        if let Some(code) = signs.code.as_deref().filter(|_| self.named) {
+        // A set that says something of its own under the cell has no room for the code.
+        if let Some(code) = signs.code.as_deref().filter(|_| self.named && !self.nameless) {
             let at = drawing.left_bottom() + vec2(5.0, -6.0);
             if code.is_empty() {
                 painter.circle_filled(at, 1.5, look.quiet);
