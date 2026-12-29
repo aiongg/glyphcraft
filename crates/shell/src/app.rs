@@ -546,6 +546,12 @@ impl App {
                 change(self.desk(), &mut stand);
                 self.window.stand = stand;
             }
+            Ask::DeskOf(font, change) => {
+                let mut windows = std::iter::once(&mut self.window).chain(&mut self.beside);
+                if let Some(window) = windows.find(|window| window.font == Some(font)) {
+                    change(self.desks.entry(font).or_default(), &mut window.stand);
+                }
+            }
             Ask::Work(work) => {
                 let desk = self.desks.entry(self.window.font.unwrap_or(0)).or_default();
                 if let Some(words) = work(&mut self.session, desk, &mut self.window.stand) {

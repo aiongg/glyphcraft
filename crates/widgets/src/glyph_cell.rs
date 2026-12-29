@@ -4,6 +4,7 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, pos2, vec2};
+use glyphcraft_geom::{Affine, Point};
 use glyphcraft_kit::controls::words_in;
 use glyphcraft_kit::engine::model::{ColorLabel, Font, Glyph, Shape as Drawn};
 use glyphcraft_kit::engine::{DocState, same_but_cuts, same_but_last_change};
@@ -19,6 +20,9 @@ const NOTE: usize = 300;
 pub const TO_REVIEW: &str = "To review";
 /// The side of a sign, as large as the icon of a button.
 const SIGN: f32 = 16.0;
+/// How deep components are followed to find those without a drawing, and how many of these a cell shows.
+const DEEP: usize = 8;
+const PARTS: usize = 32;
 
 /// What a cell says about its glyph besides the drawing. [`Signs::of`] reads what the font itself tells; the rest
 /// comes from the query `glyphs.cellMarks`, by [`Signs::with`].
@@ -113,6 +117,64 @@ impl Marks {
     }
 }
 
+/// A pale sign for each component without a drawing, where it stands in the letter [`glyphcraft_kit::Letters::paint_in`]
+/// fills `rect` with: its character, or a box when it has none.
+fn paint_undrawn(painter: &Painter, cx: &Cx<'_>, doc: &DocState, (name, master): (&str, &str), rect: Rect, color: Color32) {
+    let font = &doc.font;
+    let Some(width) = font.glyph(name).and_then(|glyph| glyph.layer(master)).map(|layer| layer.width) else { return };
+    let mut undrawn = Vec::new();
+    find_undrawn(cx, doc, (name, master), Affine::IDENTITY, 0, &mut undrawn);
+    if undrawn.is_empty() {
+        return;
+    }
+    let upm = f64::from(font.units_per_em.max(1));
+    let scale = f64::from(rect.height()) / (upm * 1.5);
+    let origin = pos2(rect.center().x - (width * scale / 2.0) as f32, rect.top() + rect.height() * 0.74);
+    let painter = painter.with_clip_rect(painter.clip_rect().intersect(rect));
+    let on_screen = |at: Point| pos2(origin.x + (at.x * scale) as f32, origin.y - (at.y * scale) as f32);
+    for (part, placed) in undrawn {
+        let glyph = font.glyph(&part);
+        // A part without a width, as an accent not drawn yet, stands about the point it is placed at.
+        let wide = glyph.and_then(|glyph| glyph.layer(master)).map_or(0.0, |layer| layer.width);
+        let base = on_screen(placed * Point::new(wide / 2.0, 0.0));
+        if !(base.x.is_finite() && base.y.is_finite()) {
+            continue;
+        }
+        let code = glyph.and_then(|glyph| glyph.unicodes.first());
+        match code.and_then(|code| char::from_u32(*code)).filter(|c| !c.is_control() && !c.is_whitespace()) {
+            Some(character) => {
+                let size = (upm * scale) as f32;
+                let galley = painter.layout_no_wrap(character.to_string(), FontId::proportional(size), color);
+                let line = galley.rows.first().and_then(|row| row.glyphs.first().map(|g| row.pos.y + g.pos.y));
+                let left = base.x - galley.mesh_bounds.center().x;
+                painter.galley(pos2(left, base.y - line.unwrap_or(size * 0.8)), galley, color);
+            }
+            None => {
+                let side = (upm * scale * 0.3) as f32;
+                let part = Rect::from_min_size(pos2(base.x - side / 2.0, base.y - side), vec2(side, side));
+                painter.rect_stroke(part, 1.0, Stroke::new(1.0, color), egui::StrokeKind::Inside);
+            }
+        }
+    }
+}
+
+/// The components of a glyph, and of those, that draw nothing in `master`: each with the way it is placed.
+fn find_undrawn(cx: &Cx<'_>, doc: &DocState, (name, master): (&str, &str), placed: Affine, deep: usize, found: &mut Vec<(String, Affine)>) {
+    let Some(layer) = doc.font.glyph(name).and_then(|glyph| glyph.layer(master)) else { return };
+    for shape in &layer.shapes {
+        let Drawn::Component(part) = shape else { continue };
+        if found.len() >= PARTS {
+            return;
+        }
+        let here = placed * part.affine();
+        if cx.letters.outline(doc, &part.glyph, master).is_none_or(|path| path.elements().is_empty()) {
+            found.push((part.glyph.clone(), here));
+        } else if deep < DEEP {
+            find_undrawn(cx, doc, (&part.glyph, master), here, deep + 1, found);
+        }
+    }
+}
+
 /// One cell, to draw.
 pub struct GlyphCell<'a> {
     pub glyph: &'a Glyph,
@@ -180,6 +242,7 @@ impl GlyphCell<'_> {
             ui.painter().text(letter.center(), Align2::CENTER_CENTER, character, font, look.pale);
         } else {
             cx.letters.paint_in(ui.painter(), doc, name, master, letter.shrink(3.0), look.ink);
+            paint_undrawn(ui.painter(), cx, doc, (name, master), letter.shrink(3.0), look.pale);
         }
         let small = FontId::proportional(size::SMALL);
         let name_color = if self.chosen { look.hold } else { look.quiet };

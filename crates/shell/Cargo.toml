@@ -30,4 +30,5 @@ serde_json.workspace = true
 log.workspace = true
 
 [dev-dependencies]
+glyphcraft-model.workspace = true
 craft-automation.workspace = true

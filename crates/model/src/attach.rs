@@ -636,7 +636,7 @@ pub fn fitting_cost(font: &Font, layer: &Layer) -> usize {
     let nodes = |l: &Layer| l.shapes.iter().fold(0usize, |n, s| n.saturating_add(if let Shape::Path(p) = s { p.nodes.len() } else { 0 }));
     let (mut count, mut read, mut added) = (0usize, 0usize, 0usize);
     for (h, glyph) in layer.info.hints.iter().filter_map(|h| Some((h, font.glyph(used_glyph(h)?.1)?))) {
-        let own = glyph.layer(&layer.master).map_or(0, nodes);
+        let own = crate::corner::corner_layer(glyph, &layer.master).map_or(0, nodes);
         // The copies of a brush are paths of their own, which no other fit goes over.
         let copies = segment_hint(h).ok().flatten().and_then(|b| b.copies).unwrap_or(1);
         count = count.saturating_add(1);

@@ -141,6 +141,9 @@ impl App {
         if !opens && !whose.font.is_some_and(|font| self.in_front(font)) {
             return self.after_save(whose.window, Err("The font can’t be saved now.".to_owned()));
         }
+        if !opens {
+            self.hand_tabs();
+        }
         if !opens && self.save_beside(whose, command, &params) {
             return;
         }

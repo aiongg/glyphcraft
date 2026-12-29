@@ -1103,8 +1103,12 @@ fn lay_out(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut AnchorCache, a
             return Err(ComponentsError::LimitExceeded { what: "alignment steps on one layer", limit: MAX_ALIGN_WORK });
         }
         let (flip_x, flip_y) = (a < 0.0, d < 0.0);
-        let local: Vec<(String, Point)> =
+        let mut local: Vec<(String, Point)> =
             anchors.iter().map(|an| (swap_names(&an.name, flip_x, flip_y), Point::new(a * an.x + cc * an.y, b * an.x + d * an.y))).collect();
+        if flip_y {
+            let plain: Vec<(String, Point)> = local.iter().filter_map(|(name, at)| Some((plain_side(name)?.to_string(), *at))).collect();
+            local.extend(plain);
+        }
 
         let painted = is_painted_pixel(c);
         let attach = if painted { None } else { find_target(&local, c.info.anchor.as_deref(), &clusters, drawn) };
@@ -1288,6 +1292,13 @@ fn ligature_part(attr: &str, plain: &str) -> Option<usize> {
         return None;
     }
     digits.parse::<usize>().ok()?.checked_sub(1)
+}
+
+/// `_top` or `_bottom` for an attaching anchor whose longer name holds that word. A mark flipped from `_UCtop` hangs at
+/// `bottom` on a base without `UCbottom`; its swapped name, listed first, still wins.
+pub(crate) fn plain_side(name: &str) -> Option<&'static str> {
+    let rest = name.strip_prefix('_')?;
+    [("top", "_top"), ("bottom", "_bottom")].into_iter().find(|(word, _)| rest != *word && rest.contains(word)).map(|(_, plain)| plain)
 }
 
 /// `name` with the side words swapped that a flip exchanges: `top`/`bottom` for a vertical one,
