@@ -1,0 +1,473 @@
+//! 20.1.11 Dimensions: reference letters of the font in lines, each stroke that is measured cut through with a dark bar
+//! and a line to its number. A click on a number types its target; a right click on a number or a letter has the rest.
+//! Sizes and order are in [`arrangement`].
+
+mod arrangement;
+mod layout;
+
+use std::collections::HashMap;
+
+use egui::{Align, Align2, Color32, Layout as Row, Pos2, Rect, ScrollArea, Sense, Shape, Stroke, vec2};
+use glyphcraft_kit::controls::{Face, Typed, field_in_place, font_as, icon_button, words_in};
+use glyphcraft_kit::engine::DocState;
+use glyphcraft_kit::engine::model::{Font, Glyph};
+use glyphcraft_kit::letters::flatten;
+use glyphcraft_kit::menu::{context_menu, menu_line, menu_row};
+use glyphcraft_kit::{Cx, Front, Look, Part, Tool, Ui, Value, gap, json, size};
+use glyphcraft_widgets::NameButton;
+use glyphcraft_widgets::asked::{Answer, Asked, settings_changed};
+use glyphcraft_widgets::name_field::{Named, put};
+use kurbo::{Affine, Shape as _};
+
+use arrangement as a;
+use layout::{Cell, Cut, Letter, Number, Of, layout, place, text};
+
+/// The setting that shows the targets.
+const TARGETS: &str = "appearance.dimensionTargets";
+
+#[derive(Default)]
+pub struct Dimensions {
+    /// The letters of the open glyph's script, and those of the script before when it has none.
+    list: Asked,
+    before: Asked,
+    /// The cuts in other masters, for letters the master doesn't draw.
+    others: HashMap<String, Asked>,
+    setting: Asked,
+    script: String,
+    /// The ends of each cut where it was last measured, by master, glyph and cut.
+    seen: HashMap<(String, String, u32), [(f64, f64); 2]>,
+    /// The letter, or the cut of a letter, that *−* removes.
+    chosen: Option<(String, Option<u32>)>,
+    typing: Option<Typing>,
+    adding: NameButton,
+}
+
+struct Typing {
+    glyph: String,
+    cut: u32,
+    words: String,
+    before: String,
+}
+
+/// What the person did with a letter or a number.
+enum Did {
+    Choose(String, Option<u32>),
+    Type(String, u32),
+    Open(String),
+    Move(String, u32),
+    Fill(Option<(String, u32)>),
+    Delete(String, u32),
+    Remove(String),
+}
+
+/// The script a font shows by its letters.
+fn guess(font: &Font) -> &'static str {
+    a::SCRIPTS.iter().find(|(c, _)| font.encoded_glyph(u32::from(*c)).is_some()).map_or("latin", |(_, script)| script)
+}
+
+fn draws(cx: &Cx<'_>, doc: &DocState, glyph: &str, layer: &str) -> bool {
+    cx.letters.outline(doc, glyph, layer).is_some_and(|path| !path.elements().is_empty())
+}
+
+/// The master nearest to `master` in the designspace that draws `glyph`.
+fn nearest(cx: &Cx<'_>, doc: &DocState, glyph: &Glyph, master: &str) -> Option<String> {
+    let font = &doc.font;
+    let here = font.masters.iter().find(|m| m.id == master)?;
+    let away = |there: &glyphcraft_kit::engine::model::Master| {
+        (0..font.axes.len()).map(|at| (there.location.design(&font.axes, at) - here.location.design(&font.axes, at)).abs()).sum::<f64>()
+    };
+    let others = font.masters.iter().filter(|m| m.id != master && draws(cx, doc, &glyph.name, &m.id));
+    others.min_by(|x, y| away(x).total_cmp(&away(y))).map(|m| m.id.clone())
+}
+
+fn list<'v>(value: &'v Value, key: &str) -> &'v [Value] {
+    value.get(key).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default()
+}
+
+fn ends(cut: &Value) -> Option<[(f64, f64); 2]> {
+    let point = |key: &str| Some((cut.get(key)?.get(0)?.as_f64()?, cut.get(key)?.get(1)?.as_f64()?));
+    Some([point("from")?, point("to")?])
+}
+
+/// The ends of a cut in the answer for another master.
+fn there(answer: &Value, glyph: &str, id: u32) -> Option<[(f64, f64); 2]> {
+    let glyph = list(answer, "glyphs").iter().find(|g| g["glyph"] == glyph)?;
+    let cut = list(glyph, "cuts").iter().find(|c| c["id"] == id && c.get("thickness").is_some())?;
+    ends(cut)
+}
+
+impl Dimensions {
+    /// The reference glyphs as they are listed for the open letter.
+    fn asked(&mut self, ui: &Ui, cx: &Cx<'_>, font: &Font, master: &str) -> Option<Answer> {
+        let remembered = if self.script.is_empty() { guess(font).to_owned() } else { self.script.clone() };
+        let open = cx.letter();
+        let params = match open {
+            Some(glyph) => json!({ "master": master, "glyph": glyph }),
+            None => json!({ "master": master, "script": remembered }),
+        };
+        let answer = self.list.get(ui, cx, "dimensions.getCuts", &params)?;
+        // A digit or a sign of a script without reference letters leaves those there were.
+        if open.is_some() && list(&answer, "glyphs").is_empty() && answer["stored"] == false && answer["script"] != remembered.as_str() {
+            return self.before.get(ui, cx, "dimensions.getCuts", &json!({ "master": master, "script": remembered }));
+        }
+        Some(answer)
+    }
+
+    fn letters(&mut self, ui: &Ui, cx: &Cx<'_>, doc: &DocState, master: &str, answer: &Value) -> Vec<Letter> {
+        let mut letters = Vec::new();
+        for entry in list(answer, "glyphs") {
+            let Some(glyph) = entry["glyph"].as_str().and_then(|name| doc.font.glyph(name)) else { continue };
+            let name = glyph.name.to_string();
+            let drawn = draws(cx, doc, &name, master);
+            let cuts = list(entry, "cuts");
+            let lost = !drawn || cuts.iter().any(|cut| cut.get("thickness").is_none() && cut.get("from").is_none());
+            let near = lost.then(|| nearest(cx, doc, glyph, master)).flatten();
+            let other = near.as_deref().and_then(|near| {
+                let params = json!({ "master": near, "script": answer["script"] });
+                self.others.entry(near.to_owned()).or_default().get(ui, cx, "dimensions.getCuts", &params)
+            });
+            let cuts = (cuts.iter())
+                .filter_map(|cut| {
+                    let id = u32::try_from(cut["id"].as_u64()?).ok()?;
+                    let thickness = cut.get("thickness").and_then(Value::as_f64).filter(|_| drawn);
+                    let key = (master.to_owned(), name.clone(), id);
+                    let elsewhere = || other.as_ref().and_then(|other| there(other, &name, id));
+                    let ends = if thickness.is_some() {
+                        let ends = ends(cut);
+                        if let Some(ends) = ends {
+                            self.seen.insert(key, ends);
+                        }
+                        ends
+                    } else if drawn {
+                        ends(cut).or_else(|| self.seen.get(&key).copied()).or_else(elsewhere)
+                    } else {
+                        elsewhere().or_else(|| ends(cut))
+                    };
+                    Some(Cut { id, ends, thickness, target: cut.get("target").and_then(Value::as_f64) })
+                })
+                .collect();
+            let layer = near.filter(|_| !drawn).unwrap_or_else(|| master.to_owned());
+            let bounds = match cx.letters.outline(doc, &name, &layer).filter(|path| !path.elements().is_empty()) {
+                Some(path) => {
+                    let b = path.bounding_box();
+                    [b.x0, b.y0, b.x1, b.y1]
+                }
+                None => {
+                    let width = glyph.layer(&layer).map_or(0.0, |layer| layer.width);
+                    [0.0, 0.0, width, f64::from(doc.font.units_per_em) / 2.0]
+                }
+            };
+            letters.push(Letter { glyph: name, cuts, layer, drawn, bounds });
+        }
+        letters
+    }
+
+    /// Enters what was typed, if anything changed.
+    fn enter(&mut self, cx: &Cx<'_>, master: &str) {
+        let Some(typed) = self.typing.take() else { return };
+        let words = typed.words.trim().replace(',', ".").replace('−', "-");
+        if words == typed.before {
+            return;
+        }
+        let value = match words.parse::<f64>() {
+            Ok(value) if value.is_finite() => json!(value),
+            _ if words.is_empty() => Value::Null,
+            _ => return cx.say("A target is a number"),
+        };
+        cx.run("dimensions.setTarget", json!({ "glyph": typed.glyph, "cut": typed.cut, "value": value, "master": master, "script": self.script }));
+    }
+
+    fn carry_out(&mut self, cx: &Cx<'_>, did: Did, master: &str, cells: &[Cell], targets: bool) {
+        match did {
+            Did::Choose(glyph, cut) => {
+                self.enter(cx, master);
+                self.chosen = Some((glyph, cut));
+            }
+            Did::Type(glyph, cut) => {
+                self.enter(cx, master);
+                self.type_in(cells, &glyph, cut);
+                show_targets(cx, targets, true);
+            }
+            Did::Open(glyph) => open(cx, glyph),
+            Did::Move(glyph, cut) => {
+                open(cx, glyph.clone());
+                cx.desk(move |_, stand| {
+                    stand.tool = Tool::Measure;
+                    stand.dimensions.moving = Some((glyph, cut));
+                });
+            }
+            Did::Fill(one) => {
+                let mut params = json!({ "master": master, "script": self.script });
+                if let (Some((glyph, cut)), Some(params)) = (one, params.as_object_mut()) {
+                    params.insert("glyph".to_owned(), glyph.into());
+                    params.insert("cut".to_owned(), cut.into());
+                }
+                cx.run("dimensions.fillTargets", params);
+                show_targets(cx, targets, true);
+            }
+            Did::Delete(glyph, cut) => {
+                cx.run("dimensions.deleteCut", json!({ "glyph": glyph, "cut": cut, "script": self.script }));
+                self.chosen = None;
+            }
+            Did::Remove(glyph) => {
+                cx.run("dimensions.removeGlyph", json!({ "glyph": glyph, "script": self.script }));
+                self.chosen = None;
+            }
+        }
+    }
+
+    fn type_in(&mut self, cells: &[Cell], glyph: &str, cut: u32) {
+        let number = cells.iter().filter(|cell| cell.letter.glyph == glyph).flat_map(|cell| &cell.numbers).find(|number| number.cut.id == cut);
+        let before = number.and_then(|number| number.cut.target).map(|target| glyphcraft_widgets::fields::trimmed(target, 2)).unwrap_or_default();
+        self.chosen = Some((glyph.to_owned(), Some(cut)));
+        self.typing = Some(Typing { glyph: glyph.to_owned(), cut, words: before.clone(), before });
+    }
+
+    /// The field below the number whose target is typed.
+    fn field(&mut self, ui: &mut Ui, cx: &Cx<'_>, master: &str, cells: &[Cell], shift: egui::Vec2) {
+        let Some(typed) = &mut self.typing else { return };
+        let order: Vec<(&str, &Number)> = cells.iter().flat_map(|cell| cell.numbers.iter().map(|n| (cell.letter.glyph.as_str(), n))).collect();
+        let Some(at) = order.iter().position(|(glyph, number)| *glyph == typed.glyph && number.cut.id == typed.cut) else {
+            self.typing = None;
+            return;
+        };
+        let Some((_, number)) = order.get(at) else { return };
+        let [wide, high] = a::FIELD;
+        let room = Rect::from_center_size(number.at + shift + vec2(0.0, a::NUMBER_LINE + 1.0), vec2(wide, high));
+        let name = format!("Target of {} {}", typed.glyph, typed.cut);
+        let Some(ended) = field_in_place(ui, room, &name, &mut typed.words) else { return };
+        let next = match ended {
+            Typed::Next => Some(at + 1),
+            Typed::Previous => at.checked_sub(1),
+            _ => None,
+        };
+        if ended == Typed::Left {
+            self.typing = None;
+            return;
+        }
+        self.enter(cx, master);
+        if let Some((glyph, number)) = next.and_then(|next| order.get(next)) {
+            self.type_in(cells, glyph, number.cut.id);
+        }
+    }
+
+    fn foot(&mut self, ui: &mut Ui, cx: &Cx<'_>, targets: bool) {
+        let look = Look::of(ui);
+        ui.painter().hline(ui.max_rect().x_range(), ui.cursor().top(), Stroke::new(1.0, look.line));
+        ui.add_space(gap::S);
+        ui.horizontal(|ui| {
+            let font = egui::FontId::proportional(size::SMALL);
+            let wide = ui.painter().layout_no_wrap("Target".to_owned(), font.clone(), look.text).size().x + 2.0 * gap::M;
+            let (room, response) = ui.allocate_exact_size(vec2(wide, size::CONTROL), Sense::click());
+            response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, targets, "Target"));
+            if targets || response.hovered() {
+                ui.painter().rect_filled(room, size::RADIUS, if targets { look.chosen } else { look.hover });
+            }
+            words_in(ui, room, "Target", font, if targets { look.hold } else { look.quiet }, Align2::CENTER_CENTER);
+            if response.clicked() {
+                show_targets(cx, targets, !targets);
+            }
+            ui.with_layout(Row::right_to_left(Align::Center), |ui| {
+                if icon_button(ui, "minus", "Remove", self.chosen.is_some())
+                    && let Some((glyph, cut)) = self.chosen.take()
+                {
+                    match cut {
+                        Some(cut) => cx.run("dimensions.deleteCut", json!({ "glyph": glyph, "cut": cut, "script": self.script })),
+                        None => cx.run("dimensions.removeGlyph", json!({ "glyph": glyph, "script": self.script })),
+                    }
+                }
+                if let Some(glyph) = self.adding.show_as(ui, cx, "plus", "Add Letter", true) {
+                    cx.run("dimensions.addGlyph", json!({ "glyph": glyph, "script": self.script }));
+                }
+            });
+        });
+    }
+}
+
+fn show_targets(cx: &Cx<'_>, now: bool, on: bool) {
+    if now != on {
+        cx.run("settings.set", json!({ "id": TARGETS, "value": on }));
+        settings_changed();
+    }
+}
+
+/// Opens a glyph: in the place of the open letter, or from Glyphs in a tab.
+fn open(cx: &Cx<'_>, glyph: String) {
+    if cx.tab().is_some() {
+        put(cx, vec![Named { name: glyph, in_font: true }]);
+    } else {
+        cx.desk(move |desk, stand| {
+            if let Some(tab) = desk.open(&[glyph]) {
+                stand.front = Front::Tab(tab);
+            }
+        });
+    }
+}
+
+/// The letter of a cell, its cuts and numbers, moved by `shift`.
+fn paint(ui: &Ui, cx: &Cx<'_>, doc: &DocState, cell: &Cell, shift: egui::Vec2, ground: Option<Color32>, targets: bool, chosen: Option<u32>) {
+    let (painter, look) = (ui.painter(), Look::of(ui));
+    let room = cell.room.translate(shift);
+    if let Some(ground) = ground {
+        painter.rect_filled(room, 6.0, ground);
+    }
+    let origin = cell.origin + shift;
+    if cell.letter.drawn {
+        let ink = look.pale.gamma_multiply(if ground.is_some() { 0.85 } else { 0.65 });
+        cx.letters.paint(painter, doc, &cell.letter.glyph, &cell.letter.layer, origin, cell.scale, ink);
+    } else if let Some(path) = cx.letters.outline(doc, &cell.letter.glyph, &cell.letter.layer) {
+        let scale = f64::from(cell.scale);
+        let affine = Affine::new([scale, 0.0, 0.0, -scale, f64::from(origin.x), f64::from(origin.y)]);
+        for contour in flatten(&path, affine) {
+            painter.line(contour, Stroke::new(1.0, look.pale));
+        }
+    }
+    let bold = font_as(ui, Face::Bold, a::NUMBER);
+    let plain = egui::FontId::proportional(a::NUMBER);
+    let em = cell.scale * f32::from(doc.font.units_per_em);
+    let bar = if em >= a::LARGE_BAR.0 { a::LARGE_BAR.1 } else { a::BAR };
+    for number in &cell.numbers {
+        let on = chosen == Some(number.cut.id);
+        let ink = if on { look.hold } else { look.text };
+        let line = Stroke::new(0.9, if on { look.hold } else { look.quiet });
+        let lead: Vec<Pos2> = number.lead.iter().map(|at| *at + shift).collect();
+        let gone = cell.letter.drawn && number.cut.thickness.is_none();
+        if gone {
+            painter.extend(Shape::dashed_line(&lead, line, 2.0, 2.5));
+        } else {
+            painter.line(lead.clone(), line);
+        }
+        if let Some(mid) = lead.first() {
+            if gone {
+                painter.circle(*mid, 3.2, look.pane, Stroke::new(1.1, look.quiet));
+            } else if !cell.letter.drawn {
+                painter.circle_filled(*mid, 1.7, look.quiet);
+            } else if let Some([from, to]) = number.cut.ends {
+                painter.line_segment([place(cell, from) + shift, place(cell, to) + shift], Stroke::new(bar, ink));
+            }
+        }
+        let at = number.at + shift;
+        match number.cut.thickness {
+            Some(value) => _ = painter.text(at, Align2::CENTER_CENTER, text(value), bold.clone(), ink),
+            None => _ = painter.text(at, Align2::CENTER_CENTER, "–", egui::FontId::proportional(16.0), look.quiet),
+        }
+        if targets && let Some(target) = number.cut.target {
+            painter.text(at + vec2(0.0, a::NUMBER_LINE), Align2::CENTER_CENTER, text(target), plain.clone(), look.hold);
+        }
+    }
+}
+
+/// The clicks on a cell and its menus.
+fn clicks(ui: &mut Ui, cell: &Cell, shift: egui::Vec2, targets: bool) -> Option<Did> {
+    let mut did = None;
+    let glyph = &cell.letter.glyph;
+    let letter = ui.interact(cell.room.translate(shift), ui.scope_id().with(("letter", glyph)), Sense::click());
+    letter.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Letter {glyph}")));
+    if letter.double_clicked() {
+        did = Some(Did::Open(glyph.clone()));
+    } else if letter.clicked() || letter.secondary_clicked() {
+        did = Some(Did::Choose(glyph.clone(), None));
+    }
+    context_menu(ui, &letter, "Dimensions Letter", |ui| {
+        if menu_row(ui, &format!("Open {glyph}"), true) {
+            did = Some(Did::Open(glyph.clone()));
+        }
+        menu_line(ui);
+        if menu_row(ui, "Use All as Targets", true) {
+            did = Some(Did::Fill(None));
+        }
+        menu_line(ui);
+        if menu_row(ui, &format!("Remove {glyph}"), true) {
+            did = Some(Did::Remove(glyph.clone()));
+        }
+    });
+    for number in &cell.numbers {
+        let id = number.cut.id;
+        let high = a::NUMBER_LINE * if targets { 2.0 } else { 1.0 };
+        let room = Rect::from_min_size(number.at + shift - vec2(13.0, a::NUMBER_LINE / 2.0), vec2(26.0, high));
+        let response = ui.interact(room, ui.scope_id().with(("cut", glyph, id)), Sense::click());
+        let words = number.cut.thickness.map_or_else(|| "–".to_owned(), text);
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Dimension {words} of {glyph}")));
+        if response.clicked() {
+            did = Some(Did::Type(glyph.clone(), id));
+        } else if response.secondary_clicked() {
+            did = Some(Did::Choose(glyph.clone(), Some(id)));
+        }
+        context_menu(ui, &response, "Dimension", |ui| {
+            if menu_row(ui, &format!("Open {glyph}"), true) {
+                did = Some(Did::Open(glyph.clone()));
+            }
+            if menu_row(ui, "Move Measurement", cell.letter.drawn) {
+                did = Some(Did::Move(glyph.clone(), id));
+            }
+            menu_line(ui);
+            if menu_row(ui, "Set Target…", true) {
+                did = Some(Did::Type(glyph.clone(), id));
+            }
+            let measured = number.cut.thickness.is_some();
+            let label = if measured { format!("Use {words} as Target") } else { "Use as Target".to_owned() };
+            if menu_row(ui, &label, measured) {
+                did = Some(Did::Fill(Some((glyph.clone(), id))));
+            }
+            if menu_row(ui, "Use All as Targets", true) {
+                did = Some(Did::Fill(None));
+            }
+            menu_line(ui);
+            if menu_row(ui, "Delete Measurement", true) {
+                did = Some(Did::Delete(glyph.clone(), id));
+            }
+            if menu_row(ui, &format!("Remove {glyph}"), true) {
+                did = Some(Did::Remove(glyph.clone()));
+            }
+        });
+    }
+    did
+}
+
+impl Part for Dimensions {
+    fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
+        let (Some(doc), Some(master)) = (cx.doc(), cx.master()) else { return };
+        let Some(answer) = self.asked(ui, cx, &doc.font, master) else { return };
+        if let Some(script) = answer["script"].as_str()
+            && !list(&answer, "glyphs").is_empty()
+        {
+            script.clone_into(&mut self.script);
+        }
+        if cx.stand.dimensions.script != self.script {
+            let script = self.script.clone();
+            cx.desk(move |_, stand| stand.dimensions.script = script);
+        }
+        let setting = self.setting.get_of_app(ui, cx, "settings.get", &json!({ "id": TARGETS }));
+        let targets = setting.is_some_and(|setting| setting["value"] == true);
+        let letters = self.letters(ui, cx, doc, master, &answer);
+        let foot = size::CONTROL + gap::S + ui.spacing().item_spacing.y * 2.0;
+        let opened = cx.tab().and_then(|tab| tab.open_letter());
+        let mut did = None;
+        ScrollArea::vertical().max_height((ui.available_height() - foot).max(a::EM)).auto_shrink([false, true]).show(ui, |ui| {
+            let of = Of {
+                width: ui.available_width(),
+                units_per_em: f64::from(doc.font.units_per_em),
+                targets,
+                from_right: a::FROM_RIGHT.contains(&self.script.as_str()),
+                typing: self.typing.as_ref().map(|typed| (typed.glyph.clone(), typed.cut)),
+            };
+            let layout = layout(&letters, &of);
+            let (room, _) = ui.allocate_exact_size(vec2(of.width, layout.height), Sense::hover());
+            let shift = room.min.to_vec2();
+            let look = Look::of(ui);
+            let seen = ui.clip_rect();
+            for cell in layout.cells.iter().filter(|cell| seen.intersects(cell.room.translate(shift))) {
+                let glyph = cell.letter.glyph.as_str();
+                let chosen = self.chosen.as_ref().filter(|(name, _)| name == glyph);
+                let ground = if opened == Some(glyph) { Some(look.chosen) } else { chosen.filter(|c| c.1.is_none()).map(|_| look.soft) };
+                paint(ui, cx, doc, cell, shift, ground, targets, chosen.and_then(|c| c.1));
+                did = clicks(ui, cell, shift, targets).or(did.take());
+            }
+            if let Some(did) = did.take() {
+                self.carry_out(cx, did, master, &layout.cells, targets);
+            }
+            self.field(ui, cx, master, &layout.cells, shift);
+        });
+        self.foot(ui, cx, targets);
+    }
+}

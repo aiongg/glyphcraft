@@ -86,6 +86,7 @@ beta builds should work on copies of their files.
 | Text View Width | `appearance.textViewWidth` | number | wrap width of Edit View text in 1/1000 em, independent of UPM |
 | Handle size | `appearance.handleSize` | choice | drawn size of nodes, handles and anchors |
 | Names of labels | `appearance.labelName.orange`, `.red`, `.green`, `.blue`, `.purple` | string, at most 40 characters | what the window with places calls the five color labels of glyphs; empty: To check, To redraw, Done, Blue, Purple in the language of the window. The font keeps the number of the color |
+| Dimension Targets | `appearance.dimensionTargets` | bool | the panel Dimensions shows the targets below the measured numbers; off at first |
 | Display Mark Cloud | `appearance.displayMarkCloud` | bool | overlay of all attaching combining marks while an anchor is selected |
 
 Mark cloud: shown on every glyph as soon as an anchor is selected; which marks are shown per glyph

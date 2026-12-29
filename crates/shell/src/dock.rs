@@ -54,6 +54,7 @@ const HISTORY: PanelId = PanelId("20.1.4");
 const KERNING: PanelId = PanelId("20.1.5");
 const LAYERS: PanelId = PanelId("20.1.6");
 const LINES: PanelId = PanelId("20.1.7");
+const DIMENSIONS: PanelId = PanelId("20.1.11");
 const TRANSFORM: PanelId = PanelId("20.1.9");
 pub const GLYPH_INFO: PanelId = PanelId("20.1.10");
 const PROPERTIES: PanelId = PanelId("20.2");
@@ -66,6 +67,7 @@ const ICONS: &[(PanelId, &str, f32)] = &[
     (KERNING, "kerning", TALLEST),
     (COLOR, "panel-swatches", LIST),
     (HISTORY, "panel-history", LIST),
+    (DIMENSIONS, "panel-dimensions", LIST),
     (GLYPH_INFO, "panel-glyph-info", FLYOUT),
     (PROPERTIES, "panel-properties", TALLEST),
     (LAYERS, "panel-layers", LIST),
@@ -74,7 +76,7 @@ const ICONS: &[(PanelId, &str, f32)] = &[
 /// Panels that open beside their icon only as tall as what they show.
 const FITTED: &[PanelId] = &[TRANSFORM, CURVES, COLOR, GLYPH_INFO];
 /// How many of them stand in the column at the start.
-const IN_COLUMN: usize = 7;
+const IN_COLUMN: usize = 8;
 /// How tall a panel opens beside its icon: one with fields, one with a list, and one with so much in it that it takes all
 /// the room there is below its icon.
 const FLYOUT: f32 = 360.0;

@@ -327,6 +327,19 @@ pub struct Stand {
     pub width_point: Option<(usize, usize, usize)>,
     /// The preview has a window of its own (22.2.17), so none stands below the canvas.
     pub preview_out: bool,
+    /// What the panel Dimensions and the canvas tell each other.
+    pub dimensions: Dimensions,
+    /// The panels that were drawn in the last frame, by their numbers.
+    pub panels: Vec<&'static str>,
+}
+
+/// What the panel Dimensions (20.1.11) and the canvas tell each other.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Dimensions {
+    /// The script whose reference glyphs the panel lists.
+    pub script: String,
+    /// The cut that the next line of Measure moves: the glyph and the cut.
+    pub moving: Option<(String, u32)>,
 }
 
 /// Kerning pairs of a font, each side as the commands spell it: a glyph's name or `@group`.

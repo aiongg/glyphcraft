@@ -38,6 +38,7 @@ mod alone;
 mod behind;
 mod camera;
 mod cloud;
+mod dimensions;
 mod drop;
 pub mod edit;
 mod editing;
@@ -161,6 +162,9 @@ struct Canvas {
     hand: hand::Held,
     /// What the line of the Measure tool crosses.
     measured: glyphcraft_widgets::Asked,
+    /// The cuts of the open letter.
+    cuts: glyphcraft_widgets::Asked,
+    moving: dimensions::Moving,
     /// The accents that fit the selected anchors.
     accents: glyphcraft_widgets::Asked,
     faults: faults::Faults,
@@ -363,6 +367,8 @@ impl Part for Canvas {
             self.faults.show(&mut inner, &page, &self.hand);
             standing::show(&mut inner, &page);
             measure::guides(&inner, &page, &mut self.guides);
+            dimensions::marks(&inner, &page, &self.cuts);
+            dimensions::moves(&inner, &page, &mut self.moving, &self.hand.borrow().overlays);
             measure::paint(&inner, &page, &self.measured, &self.hand.borrow().overlays);
         }
         if let Some(frame) = input::zoom_frame(ui, &page).filter(|_| response.dragged() && !self.pans) {
