@@ -210,7 +210,7 @@ details = [
   "A mark stays on its stroke while the letter changes, and is found again in every master whose drawing pairs up. A deleted stroke shows no number and keeps its target.",
   "Each master has its own targets. Type one, or fill one or all from the drawings.",
   "Marks can be added, moved and deleted, letters added, removed and put in order.",
-  "They change nothing in the letters or the font. Numbers of the reference app's Dimensions are its targets and are saved as it saves them.",
+  "They change nothing in the letters or the font. Dimensions numbers already in a file are shown as targets and saved in the same form.",
 ]
 
 [[group.f]]
