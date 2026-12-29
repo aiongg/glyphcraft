@@ -683,7 +683,8 @@ impl Front {
             true => (told.stroke(), &told.shared["strokeColor"], "attributes.setStrokeColor"),
             false => (told.fill(), &told.shared["fill"], "attributes.setFillColor"),
         };
-        if kind == Some(Kind::None) {
+        // Components that show their glyph's colors have no fill to name.
+        if kind == Some(Kind::None) || (told.inherited && !self.stroke) {
             return;
         }
         let shown = Self::shown(ui, palette, color);
