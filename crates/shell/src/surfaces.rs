@@ -11,7 +11,7 @@ use craft::ui::runtime::memory::SaveKey;
 use craft::ui::runtime::overlay::CloseReason;
 use craft::ui::runtime::windows::WindowHost;
 use craft::ui::shell::{ViewportWindow, ViewportWindowKind};
-use egui::{Id, Key, Modifiers, ScrollArea, Sense, Ui, vec2};
+use egui::{Id, Key, Modifiers, ScrollArea, Sense, Ui, UiBuilder, vec2};
 use glyphcraft_kit::controls::list_row;
 use glyphcraft_kit::dialog::{Button, Dialog, Role};
 use glyphcraft_kit::list::{self, Entry, Kind, MenuRow, Surface};
@@ -239,15 +239,18 @@ pub fn pressed(ui: &Ui) -> bool {
 }
 
 /// Undo and Redo of the font, where craft gives a window the keys: after a text field that has a step of its own.
-/// While a change is being shown (`live`) the keys do nothing: Cancel takes it back.
-fn undo(ui: &Ui, body: &mut BodyCx<'_>, cx: &Cx<'_>, (back, forth): (bool, bool), live: bool) {
+/// While a change is being shown (`live`) the keys do nothing: Cancel takes it back. `true` when craft gave a step.
+fn undo(ui: &Ui, body: &mut BodyCx<'_>, cx: &Cx<'_>, (back, forth): (bool, bool), live: bool) -> bool {
+    let mut given = false;
     while let Some(step) = body.take_step(back, forth) {
+        given = true;
         // A plain field has taken its own step back already.
         if live || apart::plain_field(ui.ctx()) {
             continue;
         }
         cx.row(if step == Step::Undo { UNDO } else { REDO });
     }
+    given
 }
 
 /// The same where no text field has the cursor: craft gives Undo only to a control that has the keys and knows this window.
@@ -311,8 +314,10 @@ fn window(ui: &mut Ui, surface: &'static Surface, app: &mut App) -> Vec<Shown> {
                 if asked.is_empty() {
                     let own = |back| window.parts.held(surface.id).is_some_and(|part| part.has_step(back, &cx));
                     let steps = (own(true) || window.steps.next(UNDO).is_some(), own(false) || window.steps.next(REDO).is_some());
-                    undo(ui, body, &cx, steps, false);
-                    undo_unfocused(ui, &cx);
+                    // craft leaves a key it gave in `ui.input`: one press is one step.
+                    if !undo(ui, body, &cx, steps, false) {
+                        undo_unfocused(ui, &cx);
+                    }
                 }
                 egui::Frame::new().fill(Look::of(ui).pane).inner_margin(if bare { 0.0 } else { gap::M }).show(ui, |ui| {
                     ui.set_min_size(ui.available_size());
@@ -323,8 +328,10 @@ fn window(ui: &mut Ui, surface: &'static Surface, app: &mut App) -> Vec<Shown> {
             });
             false
         }));
+        // In a child of its own: what it would take under the content, which fills the window, had craft lay out every frame twice.
+        let mut over = ui.new_child(UiBuilder::new().max_rect(ui.max_rect()).id_salt("questions"));
         for question in &asked {
-            all.push(at_work(app, question, |part| dialog(ui, question, part, true)));
+            all.push(at_work(app, question, |part| dialog(&mut over, question, part, true)));
         }
     });
     if shown.close_requested.is_some()
