@@ -16,7 +16,7 @@ use glyphcraft_widgets::blocks::grouped;
 use glyphcraft_widgets::fields::trimmed;
 use glyphcraft_widgets::kern_pairs::{self, pairs_of};
 
-use super::line::InLine;
+use super::line;
 use super::spread::{Covered, Row, Said, Spread};
 use super::{Columns, Dragged, Letters, ROW, Shown, number, picture};
 
@@ -101,7 +101,6 @@ pub struct Pairs {
     editing: Option<Editing>,
     /// The list gets the keys back.
     refocus: bool,
-    line: InLine,
 }
 
 impl Pairs {
@@ -554,7 +553,7 @@ impl Pairs {
         self.chosen = HashSet::from([pair.sides()]);
         (self.anchor, self.current) = (at, at);
         if let [Some(left), Some(right)] = &pair.glyphs {
-            self.line.show(cx, vec![left.clone(), right.clone()], 1);
+            line::show(cx, vec![left.clone(), right.clone()], 1);
         }
     }
 
