@@ -69,6 +69,13 @@ blocks A and B), with their suffixed variants.
   recipe, a ligature's name) is the glyph of that name when the font has it (ours).
 - i and j themselves compose as `idotless` / `jdotless` plus `dotaccentcomb`
   (`components.ijBuiltFromDotless`).
+- An Arabic letter with dots is composed from the letter without them and the dots, in each form: `beh-ar.fina` is
+  `behDotless-ar.fina` and `dotbelow-ar`. Unicode has no decomposition for these letters, so they are a list of our own
+  (`glyphcraft_components::dotted`), checked against Unicode's joining groups. The shape differs by the form: noon, yeh and qaf stand on
+  the shapes of beh and feh where another letter follows. A dot below hah and ain is `dotcenter-ar` in the bowl of the form
+  that ends a word when the font has it, else `dotbelow-ar`. A letter drawn with its dots is not taken for the shape of
+  another; the missing shape is named and added empty, as the dotless i is. Letters with a hamza, a small tah and other small signs
+  are on the list; those whose sign is joined to the letter, such as kaf with a ring, are not.
 
 - Circled numbers (0 to 50) and ready fractions are composed from the figures, which Unicode decomposes only for
   compatibility (`components.figureComposites`, ours). `onehalf` is `one.numr`, `fraction`, `two.dnom`;

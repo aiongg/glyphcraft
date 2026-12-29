@@ -194,6 +194,65 @@ fn a_yeh_with_hamza_is_built_from_the_yeh_without_dots_in_every_form() {
     assert_eq!(components_for(&dotted, &data(), name), Err(missing(name, &["behDotless-ar.init"])));
 }
 
+/// Unicode has no decomposition for these. The letters of a word stand on other shapes than the one that ends it: noon, yeh and
+/// qaf share theirs with beh and feh there.
+#[test]
+fn a_dotted_arabic_letter_is_its_shape_and_its_dots_in_every_form() {
+    // The letter; its shape alone and at the end, and where another letter follows (none: it has no such form); its marks alone
+    // and at the end, and where another letter follows.
+    const DOT: [&str; 2] = ["dotabove-ar", "dotbelow-ar"];
+    const TWO: [&str; 2] = ["twodotshorizontalabove-ar", "twodotshorizontalbelow-ar"];
+    const THREE: [&str; 2] = ["threedotsupabove-ar", "threedotsdownbelow-ar"];
+    const TAH: &str = "tahabove-ar";
+    type Row<'a> = (&'a str, &'a str, &'a str, &'a [&'a str], &'a [&'a str]);
+    let rows: &[Row] = &[
+        ("beh", "behDotless", "behDotless", &[DOT[1]], &[DOT[1]]),
+        ("teh", "behDotless", "behDotless", &[TWO[0]], &[TWO[0]]),
+        ("theh", "behDotless", "behDotless", &[THREE[0]], &[THREE[0]]),
+        ("peh", "behDotless", "behDotless", &[THREE[1]], &[THREE[1]]),
+        ("tteh", "behDotless", "behDotless", &[TAH], &[TAH]),
+        ("noon", "noonghunna", "behDotless", &[DOT[0]], &[DOT[0]]),
+        ("yeh", "alefMaksura", "behDotless", &[TWO[1]], &[TWO[1]]),
+        ("yehFarsi", "alefMaksura", "behDotless", &[], &[TWO[1]]),
+        ("jeem", "hah", "hah", &["dotcenter-ar"], &[DOT[1]]),
+        ("tcheh", "hah", "hah", &[THREE[1]], &[THREE[1]]),
+        ("khah", "hah", "hah", &[DOT[0]], &[DOT[0]]),
+        ("ddal", "dal", "", &[TAH], &[]),
+        ("jeh", "reh", "", &[THREE[0]], &[]),
+        ("sheen", "seen", "seen", &[THREE[0]], &[THREE[0]]),
+        ("dad", "sad", "sad", &[DOT[0]], &[DOT[0]]),
+        ("ghain", "ain", "ain", &[DOT[0]], &[DOT[0]]),
+        ("feh", "fehDotless", "fehDotless", &[DOT[0]], &[DOT[0]]),
+        ("qaf", "qafDotless", "fehDotless", &[TWO[0]], &[TWO[0]]),
+        ("kehehThreedotsabove", "keheh", "keheh", &[THREE[0]], &[THREE[0]]),
+        ("rehTwodotshorizontalaboveTahabove", "reh", "", &[TWO[0], TAH], &[]),
+        ("tehMarbuta", "heh", "", &[TWO[0]], &[]),
+        ("alefWasla", "alef", "", &["wasla-ar"], &[]),
+    ];
+    let mut all: Vec<String> = [&DOT[..], &TWO, &THREE, &[TAH, "dotcenter-ar", "wasla-ar"]].concat().iter().map(|n| n.to_string()).collect();
+    for (_, whole, start, ..) in rows {
+        all.extend(["", ".fina"].map(|form| format!("{whole}-ar{form}")));
+        all.extend(["init", "medi"].iter().filter(|_| !start.is_empty()).map(|form| format!("{start}-ar.{form}")));
+    }
+    let font = font_with(&all.iter().map(String::as_str).collect::<Vec<_>>());
+    for (letter, whole, start, marks, marks_followed) in rows {
+        for (form, shape, marks) in [("", whole, marks), (".fina", whole, marks), (".init", start, marks_followed), (".medi", start, marks_followed)]
+        {
+            let made = components_for(&font, &data(), &format!("{letter}-ar{form}")).unwrap();
+            let parts = [&[format!("{shape}-ar{form}")], &names(marks)[..]].concat();
+            assert_eq!(made, (!shape.is_empty()).then_some(parts), "{letter}{form}");
+        }
+    }
+    // Other names, and what a font lacks: a sister that is drawn with its dot stands for no shape.
+    let own = font_with(&["uni066E.fina", "dotbelow-ar", "behDotless-ar", "beh-ar.init", "dotabove-ar"]);
+    assert_eq!(parts(&own, "uni0628.fina"), names(&["uni066E.fina", "dotbelow-ar"]));
+    assert_eq!(parts(&own, "beh-ar.isol"), names(&["behDotless-ar", "dotbelow-ar"]));
+    let lacks = |name: &str, parts: &[&str]| assert_eq!(components_for(&own, &data(), name), Err(missing(name, parts)));
+    lacks("teh-ar.init", &["behDotless-ar.init", TWO[0]]);
+    lacks("qaf-ar.medi", &["fehDotless-ar.medi", TWO[0]]);
+    lacks("jeem-ar", &["hah-ar"]);
+}
+
 #[test]
 fn two_marks_become_their_mark_ligature_when_the_font_has_it() {
     let mut font = font_with(&["circumflexcomb", "gravecomb"]);

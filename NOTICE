@@ -23,7 +23,9 @@ The licence text of each bundled third-party file sits next to it, and the file 
     Copyright 2002-2019 Adobe (LICENSE-AGL.txt).
   - The Unicode Character Database 17.0.0 (https://www.unicode.org/Public/17.0.0/ucd/):
     UnicodeData.txt, Scripts.txt and extracted/DerivedBidiClass.txt, and Blocks.txt
-    (crates/glyphdata/src/blocks.rs). Unicode License v3,
+    (crates/glyphdata/src/blocks.rs). The list of dotted Arabic letters
+    (crates/components/src/dotted.rs) is written after the shapes and joining groups of
+    ArabicShaping.txt 18.0.0. Unicode License v3,
     Copyright (c) 1991-2026 Unicode, Inc. (LICENSE-Unicode.txt).
 
   crates/glyphdata/data/sets.bin, the built-in language and glyph-set data, is compiled from three

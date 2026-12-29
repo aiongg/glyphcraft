@@ -8,8 +8,8 @@
 //! - [`components_for`] maps a name to its parts: the glyph database's decomposition (a custom
 //!   glyph data file first, then the Unicode canonical decomposition,
 //!   [`glyphcraft_glyphdata::GlyphData::canonical_decomposition`]) turned into glyph names, the
-//!   name's suffix carried to the parts, the preferred-mark rules, and our own table for what
-//!   Unicode does not decompose (i, j, ligatures by name parts).
+//!   name's suffix carried to the parts, the preferred-mark rules, and our own tables for what
+//!   Unicode does not decompose (i, j, the Arabic letters with dots, ligatures by name parts).
 //! - All or nothing: when a part is missing from the font the result is
 //!   [`ComponentsError::MissingParts`] naming every missing part, and nothing is built.
 //!   `Ok(None)` means no rule decomposes the name.
@@ -21,7 +21,8 @@
 //! 1. A custom glyph data record for the exact name with a `decompose` list is taken as written.
 //! 2. The name splits into base and suffix (`agrave.sc` → `agrave`, `sc`). A custom record for
 //!    the base, then our table (i and j), then the base's Unicode canonical decomposition, then
-//!    the base's ligature parts (`f_f_l` → f, f, l) give the parts without the suffix.
+//!    our list of Arabic letters with dots ([`crate::dotted`]: the letter without dots differs by the form the suffix names),
+//!    then the base's ligature parts (`f_f_l` → f, f, l) give the parts without the suffix.
 //! 3. The Unicode decomposition is expanded fully (U+01FA → A, ringcomb, acutecomb), except that
 //!    a letter with a horn (U+01A0 Ohorn) stays whole when the font has it.
 //! 4. Our exceptions: a name with `commaaccent` takes commaaccentcomb where Unicode has the
@@ -34,7 +35,8 @@
 //!    names, so a font that calls U+0307 `uni0307` gives that glyph for dotaccentcomb and
 //!    `uni0307.case` for dotaccentcomb.case. A name a person wrote (a glyph data file, a ligature's
 //!    name, a recipe) is that glyph when the font has it. A base of a decomposition takes the suffix
-//!    (`agrave.sc` needs `a.sc`); a part of a ligature takes it when the font has that glyph. A
+//!    (`agrave.sc` needs `a.sc`); a part of a ligature takes it when the font has that glyph, and so does the base of a
+//!    letter that stands alone (`beh-ar.isol`). A
 //!    mark tries, in order: the suffixed mark, the `.case` mark for an uppercase composite, the
 //!    `.i` and `.narrow` marks on a dotless i or j, the plain mark. A form that is not drawn yet is passed over for one
 //!    that comes after it ([`crate::forms`]). Two marks in a row become their mark ligature
@@ -48,7 +50,7 @@ use std::collections::HashSet;
 use glyphcraft_glyphdata::{Case, Category, GlyphData, MAX_DECOMPOSITION_DEPTH, code_point_name};
 use glyphcraft_model::{Component, Font, Glyph, Layer, MAX_NAME_LEN, Shape};
 
-use crate::{ComponentsError, MAX_COMPONENT_DEPTH, MAX_RECIPE_PARTS, align, figures, first_places, forms};
+use crate::{ComponentsError, MAX_COMPONENT_DEPTH, MAX_RECIPE_PARTS, align, dotted, figures, first_places, forms};
 
 /// The combining class of the horn (U+031B): a letter that carries it stays a base.
 const CCC_ATTACHED_ABOVE_RIGHT: u8 = 216;
@@ -57,6 +59,9 @@ const CCC_ABOVE: u8 = 230;
 
 /// The yeh with hamza above, which has no dots though Unicode builds it on the yeh that has them.
 const YEH_HAMZA: u32 = 0x0626;
+
+/// The ending of the form an Arabic letter has when it stands alone, which is also that of the plain letter.
+const ALONE: &str = "isol";
 
 /// Letters of several scripts that have the same shape in nearly every design, the one the others are made from first.
 /// Pairs that are often drawn apart (K and К, v and ν, u and υ) are not here.
@@ -82,6 +87,8 @@ struct Slot {
     mark: bool,
     /// A person wrote the names (a glyph data file, a ligature's name).
     written: bool,
+    /// The one of `names` that a font without any of them lacks, where that is said.
+    asked: Option<String>,
 }
 
 /// The glyph names `name` is composed of, base first; see the module doc.
@@ -406,8 +413,9 @@ fn mark_code_point(data: &GlyphData, name: &str) -> Option<u32> {
 
 /// The parts before resolution, or `None` when no rule decomposes the name.
 fn raw_slots(font: &Font, data: &GlyphData, name: &str, base: &str, suffix: Option<&str>) -> Result<Option<(Kind, Vec<Slot>)>, ComponentsError> {
-    let slots =
-        |names: Vec<String>, written: bool| -> Vec<Slot> { names.into_iter().map(|n| Slot { names: vec![n], mark: false, written }).collect() };
+    let slots = |names: Vec<String>, written: bool| -> Vec<Slot> {
+        names.into_iter().map(|n| Slot { names: vec![n], mark: false, written, asked: None }).collect()
+    };
     if suffix.is_some()
         && let Some(parts) = custom_decomposition(data, base)?
     {
@@ -426,12 +434,21 @@ fn raw_slots(font: &Font, data: &GlyphData, name: &str, base: &str, suffix: Opti
         return Ok(None);
     }
     let own: Vec<u32> = if suffix.is_none() { font.glyph(name).map(|g| g.unicodes.clone()).unwrap_or_default() } else { Vec::new() };
-    if let Some(cp) = data.lookup(base, &own).unicode.map(|u| u.value)
+    let code = data.lookup(base, &own).unicode.map(|u| u.value);
+    if let Some(cp) = code
         && let Some(cps) = expand(font, data, cp, (name, suffix), 0)
     {
         let mut parts = slots(cps.iter().map(|c| data.nice_name(*c)).collect(), false);
         exceptions(cp, (base, suffix), &mut parts);
         return Ok(Some((Kind::Decomposition, parts)));
+    }
+    if let Some(parts) = code.and_then(|cp| dotted::letter_and_marks(cp, suffix)) {
+        let slot = |part: dotted::Part| {
+            // A glyph that is no mark would stand beside the letter instead of on it.
+            let other = dotted::other_name(&part.asked).filter(|n| is_mark(font, data, n)).map(String::from);
+            Slot { names: part.names.into_iter().chain(other).collect(), mark: false, written: false, asked: Some(part.asked) }
+        };
+        return Ok(Some((Kind::Decomposition, parts.into_iter().map(slot).collect())));
     }
     if base.contains('_')
         && !base.starts_with('_')
@@ -478,8 +495,7 @@ fn exceptions(cp: u32, (base, suffix): (&str, Option<&str>), slots: &mut [Slot])
     if cp == YEH_HAMZA
         && let Some(yeh) = slots.first_mut()
     {
-        let followed = suffix.is_some_and(|s| s.split('.').any(|form| matches!(form, "init" | "medi")));
-        let undotted = if followed { ["behDotless-ar", "alefMaksura-ar"] } else { ["alefMaksura-ar", "yehFarsi-ar"] };
+        let undotted = if dotted::followed(suffix) { ["behDotless-ar", "alefMaksura-ar"] } else { ["alefMaksura-ar", "yehFarsi-ar"] };
         yeh.names = undotted.map(String::from).to_vec();
     }
     for slot in slots.iter_mut().skip(1) {
@@ -505,7 +521,7 @@ fn resolve(
     lenient: bool,
 ) -> Result<Vec<String>, ComponentsError> {
     for (i, slot) in slots.iter_mut().enumerate() {
-        let plain = slot.names.last().map(String::as_str).unwrap_or_default();
+        let plain = slot.asked.as_ref().or(slot.names.last()).map(String::as_str).unwrap_or_default();
         slot.mark = !(kind == Kind::Decomposition && i == 0) && is_mark(font, data, plain);
     }
     // Rule 5: the dot of i and j gives way to a mark above.
@@ -576,13 +592,13 @@ fn resolve(
         }
         let (candidates, report) = if slot.mark {
             let c = mark_candidates(&slot.names);
-            let report = slot.names.last().cloned().unwrap_or_default();
+            let report = slot.asked.as_ref().or(slot.names.last()).cloned().unwrap_or_default();
             (c, report)
         } else {
             let mut c: Vec<String> = Vec::new();
             for n in &slot.names {
                 c.push(suffixed(n, suffix));
-                if kind == Kind::Ligature && suffix.is_some() {
+                if (kind == Kind::Ligature && suffix.is_some()) || suffix == Some(ALONE) {
                     c.push(n.clone());
                 }
             }
@@ -592,13 +608,17 @@ fn resolve(
             {
                 c.push(suffixed(dotted, suffix));
             }
-            let report = c.first().cloned().unwrap_or_default();
+            let report = match &slot.asked {
+                Some(asked) => suffixed(asked, suffix.filter(|s| *s != ALONE)),
+                None => c.first().cloned().unwrap_or_default(),
+            };
             (dedup(c), report)
         };
         match pick(slot, &candidates) {
             Some(found) => parts.push(found),
             // A mark's first name is the preferred one (caroncomb.alt); its last is what to report.
-            None if lenient => parts.push(if slot.mark { slot.names.first().cloned().unwrap_or(report) } else { report }),
+            None if lenient && slot.mark && slot.asked.is_none() => parts.push(slot.names.first().cloned().unwrap_or(report)),
+            None if lenient => parts.push(report),
             None => missing.push(report),
         }
         i += 1;
