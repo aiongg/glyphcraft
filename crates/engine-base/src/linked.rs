@@ -251,9 +251,7 @@ fn load(param: &str, rel: &str, host: Option<&Path>, warnings: &mut Vec<String>)
         warnings.push(format!("{param} `{rel}`: names the document itself"));
         return None;
     }
-    // A source an agent linked may name further files (a designspace its fonts): they are read inside its folders too.
-    let kept = crate::file_access::kept_link(&full);
-    match crate::file_access::confine(kept.as_ref(), || crate::io::open(&full, None)) {
+    match crate::io::open(&full, None) {
         Ok((font, read_warnings)) => {
             warnings.extend(read_warnings.into_iter().map(|w| format!("{param} `{rel}`: {w}")));
             if font.info.params.get(IMPORT_FONT).is_some() || font.info.params.get(IMPORT_MASTER).is_some() {

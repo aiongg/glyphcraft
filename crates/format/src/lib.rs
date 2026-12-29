@@ -24,6 +24,7 @@ mod atomic;
 mod batch;
 mod glyph_parts;
 mod gzip;
+pub mod includes;
 mod layout;
 pub mod output;
 pub mod project;

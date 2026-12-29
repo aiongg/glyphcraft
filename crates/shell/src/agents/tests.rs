@@ -110,20 +110,20 @@ fn every_project_command_says_what_it_does_with_unsaved_work() {
 }
 
 #[test]
-fn what_an_agent_linked_stays_in_its_folder_for_the_window() {
+fn an_agent_adds_no_link_and_writes_no_include_that_leads_out() {
     let (inside, outside) = (folder("kept-inside"), folder("kept-outside"));
     let roots = AutomationRoots::for_agents(Some(&inside), Some(&inside), None).unwrap();
-    let link = inside.join("later.fea");
     let mut app = App::for_test();
     execute(&mut app, &roots, "file.new", json!({})).unwrap();
     execute(&mut app, &roots, "file.saveAs", json!({"path": inside.join("a.glyphcraft")})).unwrap();
-    execute(&mut app, &roots, "font.features.addPrefix", json!({"name": "later", "code": "include(later.fea);"})).unwrap();
-    std::fs::write(outside.join("secret.fea"), "# secret\n").unwrap();
-    #[cfg(unix)]
-    {
-        std::os::unix::fs::symlink(outside.join("secret.fea"), &link).unwrap();
-        file_access::check_read(&link).unwrap_err();
-    }
+    std::fs::write(inside.join("near.fea"), "# near\n").unwrap();
+    execute(&mut app, &roots, "font.features.addPrefix", json!({"name": "near", "code": "include(near.fea);"})).unwrap_err();
+    let text = format!("include({});", outside.join("secret.fea").display());
+    Scope::request(Some(Arc::clone(&roots))).run(|| {
+        file_access::write(&inside.join("near.fea"), text.as_bytes()).unwrap_err();
+        file_access::write(&inside.join("near.fea"), b"include(../secret.fea);").unwrap_err();
+        file_access::write(&inside.join("near.fea"), b"include(more.fea);").unwrap();
+    });
     std::fs::remove_dir_all(inside).unwrap();
     std::fs::remove_dir_all(outside).unwrap();
 }

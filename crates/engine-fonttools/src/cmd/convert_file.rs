@@ -1056,6 +1056,7 @@ fn stage(out: &Path, bytes: &[u8], n: usize) -> Result<(PathBuf, PathBuf)> {
         output::plan_write(&target, bytes)?;
         return Ok((temp, target));
     }
+    glyphcraft_format::includes::check(&target, bytes).map_err(|e| io(&target, e))?;
     let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&temp).map_err(|e| io(&temp, e))?;
     if let Err(e) = file.write_all(bytes).and_then(|()| file.sync_all()) {
         let _ = std::fs::remove_file(&temp);
@@ -1088,6 +1089,7 @@ fn stage_folder(out: &Path, files: &glyphcraft_io_ufo::Files, n: usize) -> Resul
         let relative_path = Path::new(relative);
         let written = if relative_path.components().all(|c| matches!(c, std::path::Component::Normal(_))) {
             let path = temp.join(relative_path);
+            glyphcraft_format::includes::check(&target.join(relative_path), bytes).map_err(|e| io(&target, e))?;
             path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&path, bytes)).map_err(|e| io(&target, e))
         } else {
             Err(EngineError::Io(format!("cannot write {}: the UFO writer named a file `{relative}`", target.display())))

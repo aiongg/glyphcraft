@@ -837,6 +837,8 @@ pub struct Session {
     held_texts: Vec<held_texts::HeldText>,
     /// The command that runs is a request of an agent in the open window ([`agent_rules`]).
     for_agent: bool,
+    /// What the fonts that steps of an agent's command opened linked to then, by id.
+    opened_links: Vec<(u64, std::collections::HashSet<PathBuf>)>,
     /// What happened: commands run, documents opened, saved and closed, hosts' failures ([`events`]).
     events: events::EventLog,
     /// The undo memory budget of each document, in bytes; `None` is [`UNDO_BYTES`].
@@ -1825,8 +1827,15 @@ impl Session {
             // Each step of an agent's gives up work only with its own `discard`.
             // A batch is judged by its steps.
             let work = (self.for_agent && id != "command.batch").then(|| agent_rules::Work::of(self));
+            let fonts: Option<Vec<u64>> = self.for_agent.then(|| self.docs.iter().map(|doc| doc.id).collect());
             let r = self.run_spec(spec, params);
             self.depth -= 1;
+            // What a font the step opened links to: the later steps add nothing to it.
+            if let Some(fonts) = fonts {
+                let opened = self.docs.iter().filter(|doc| !fonts.contains(&doc.id));
+                let opened: Vec<_> = opened.map(|doc| (doc.id, agent_rules::links(doc))).collect();
+                self.opened_links.extend(opened);
+            }
             let r = r.and_then(|v| work.map_or(Ok(()), |work| work.judge(self, id, params)).map(|()| v));
             // The next step may read what this one wrote.
             if glyphcraft_format::written::mark() != files {
@@ -1857,6 +1866,7 @@ impl Session {
         self.stated.clear();
         self.put_back.clear();
         self.dropped_steps.clear();
+        self.opened_links.clear();
         self.elsewhere = false;
         self.note_target(id, params);
         let files = glyphcraft_format::written::mark();
