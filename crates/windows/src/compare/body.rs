@@ -8,7 +8,7 @@ use glyphcraft_kit::controls::{icon_toggle, search, words_in};
 use glyphcraft_kit::menu::{menu_button, menu_check};
 use glyphcraft_kit::{Look, gap, icons, size};
 
-use super::data::{ANCHORS, COMPONENTS, From, GLYPHS, GROUPS, GlyphRow, KERNING, KINDS, Made, OUTLINE, Row, SIDES, WIDTH, bearings, most, number};
+use super::data::{ANCHORS, From, GLYPHS, GlyphRow, KERNING, KINDS, Made, Row, most, number, shown};
 use super::draw::{self, ARROW};
 use super::head::{SIDE, label_width, ring};
 use super::{Chosen, Compare, Deed};
@@ -323,7 +323,7 @@ fn columns(ui: &mut Ui, rect: Rect, compare: &mut Compare, made: &Made, rows: &[
             }
             draw::letter(ui.painter(), made, column, name, drawn, 40.0, look.text);
             let odd = same.and_then(|same| same.get(column)).copied() != common;
-            let said = said(made, column, name, value);
+            let said = made.columns.get(column).map_or_else(String::new, |of| shown(of, name, value));
             draw::line(ui, words, &said, if odd { look.bad } else { look.text });
             if response.double_clicked() {
                 deeds.push(Deed::Open(column, glyph.name.clone()));
@@ -331,42 +331,4 @@ fn columns(ui: &mut Ui, rect: Rect, compare: &mut Compare, made: &Made, rows: &[
             response.on_hover_text(said);
         }
     });
-}
-
-/// The chosen value of a glyph in the font of a column.
-fn said(made: &Made, column: usize, name: &str, value: usize) -> String {
-    let Some(of) = made.columns.get(column) else { return String::new() };
-    let Some((glyph, layer)) = of.layer(name) else { return String::new() };
-    let paths = || super::data::paths(layer).count();
-    let parts = || {
-        let names = super::data::parts(layer).filter_map(|shape| match shape {
-            glyphcraft_kit::engine::model::Shape::Component(part) => Some(part.glyph.to_string()),
-            _ => None,
-        });
-        names.take(20).collect::<Vec<_>>().join(", ")
-    };
-    let words = match value {
-        OUTLINE => match paths() {
-            0 => String::new(),
-            1 => "1 path".to_owned(),
-            count => format!("{count} paths"),
-        },
-        WIDTH => number(layer.width),
-        SIDES => bearings(of, glyph, layer).map_or_else(String::new, |(left, right)| format!("{} · {}", number(left), number(right))),
-        COMPONENTS => match parts() {
-            parts if parts.is_empty() && paths() > 0 => "Paths".to_owned(),
-            parts => parts,
-        },
-        ANCHORS => super::data::anchors_of(layer).iter().map(|anchor| anchor.0).collect::<Vec<_>>().join(", "),
-        GROUPS => {
-            let group = |group: &Option<_>| group.as_ref().map_or_else(|| "–".to_owned(), ToString::to_string);
-            if glyph.kern_groups.left.is_none() && glyph.kern_groups.right.is_none() {
-                String::new()
-            } else {
-                format!("{} · {}", group(&glyph.kern_groups.left), group(&glyph.kern_groups.right))
-            }
-        }
-        _ => String::new(),
-    };
-    if words.is_empty() { "–".to_owned() } else { words }
 }

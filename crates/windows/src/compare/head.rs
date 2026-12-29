@@ -146,7 +146,15 @@ fn font_field(ui: &mut Ui, rect: Rect, compare: &Compare, at: usize, dot: Option
             format!("{name} {master}")
         }
     };
-    let wide = ui.painter().layout_no_wrap(name.clone(), font.clone(), look.text).size().x;
+    let mut wide = ui.painter().layout_no_wrap(name.clone(), font.clone(), look.text).size().x;
+    // Where a column of a family is too narrow for both, the master alone tells the columns apart.
+    let mut name = name;
+    if dot.is_none() && wide > room.width() {
+        if let Some((_, master)) = detail.split_once(" · ").filter(|parts| !parts.1.is_empty()) {
+            name = master.to_owned();
+            wide = ui.painter().layout_no_wrap(name.clone(), font.clone(), look.text).size().x;
+        }
+    }
     words_in(ui, room, &name, font, look.text, Align2::LEFT_CENTER);
     if dot.is_some() && wide + gap::S < room.width() {
         let after = room.with_min_x(room.left() + wide + gap::S);
