@@ -37,15 +37,26 @@ pub struct Draws {
     /// What the drag does to the other glyphs, before it is made.
     pub shown: Option<Shown>,
     pub held: bool,
+    /// How low and how high the open letter and the component go: tall accents are in sight in every cell.
+    pub reach: (f64, f64),
 }
 
-/// The letters of the font, all at one size and on one line: the height from descender to ascender, and where the baseline
-/// lies in `room`.
-fn frame(font: &Font, master: &str, room: Rect) -> (f32, f32) {
+/// The lowest and the highest point of the glyphs `names`.
+pub fn reach(cx: &Cx<'_>, doc: &DocState, names: &[&str], master: &str) -> (f64, f64) {
+    let outlines = names.iter().filter_map(|name| cx.letters.outline(doc, name, master)).filter(|path| !path.elements().is_empty());
+    outlines.fold((0.0, 0.0), |(low, high), path| {
+        let bounds = glyphcraft_geom::Shape::bounding_box(&*path);
+        (bounds.y0.min(low), bounds.y1.max(high))
+    })
+}
+
+/// The letters of the font, all at one size and on one line: the height from descender to ascender, or further as `reach`
+/// goes, and where the baseline lies in `room`.
+fn frame(font: &Font, master: &str, room: Rect, reach: (f64, f64)) -> (f32, f32) {
     let em = f64::from(font.units_per_em);
     let found = font.master(master).ok();
     let at = |kind, usual: f64| found.and_then(|m| font.metric(m, kind)).map_or(usual, |value| value.pos);
-    let (top, bottom) = (at(metric::ASCENDER, em * 0.8), at(metric::DESCENDER, -em * 0.2));
+    let (top, bottom) = (at(metric::ASCENDER, em * 0.8).max(reach.1), at(metric::DESCENDER, -em * 0.2).min(reach.0));
     let high = (top - bottom).max(em * 0.5) as f32;
     let scale = room.height() / high;
     (scale, room.bottom() + bottom as f32 * scale)
@@ -55,10 +66,17 @@ fn frame(font: &Font, master: &str, room: Rect) -> (f32, f32) {
 pub fn alone(ui: &Ui, cx: &Cx<'_>, doc: &DocState, name: &str, master: &str, room: Rect) {
     let Some(path) = cx.letters.outline(doc, name, master) else { return };
     let width = doc.font.glyph(name).and_then(|glyph| glyph.layer(master)).map_or(0.0, |layer| layer.width);
-    let (scale, baseline) = frame(&doc.font, master, room);
-    // A mark has no width: it stands where its drawing is.
-    let middle = if width > 0.0 { width / 2.0 } else { glyphcraft_geom::Shape::bounding_box(&*path).center().x };
-    let at = pos2(room.center().x - middle as f32 * scale, baseline);
+    let (mut scale, baseline) = frame(&doc.font, master, room, (0.0, 0.0));
+    let bounds = glyphcraft_geom::Shape::bounding_box(&*path);
+    let mut at = pos2(room.center().x - width as f32 * scale / 2.0, baseline);
+    // A mark has no width or stands above the letters: its drawing is put in the middle.
+    if width <= 0.0 || at.y - bounds.y1 as f32 * scale < room.top() || at.y - bounds.y0 as f32 * scale > room.bottom() {
+        let fits = (room.width() / bounds.width() as f32).min(room.height() / bounds.height() as f32);
+        if fits.is_finite() {
+            scale = scale.min(fits);
+        }
+        at = pos2(room.center().x - bounds.center().x as f32 * scale, room.center().y + bounds.center().y as f32 * scale);
+    }
     fill(&ui.painter().with_clip_rect(room), &path, at, scale, Look::of(ui).ink);
 }
 
@@ -94,7 +112,7 @@ impl Cell {
         ui.painter().rect(rect, size::RADIUS, ground, Stroke::new(1.0, look.line), StrokeKind::Inside);
 
         let room = rect.shrink2(vec2(2.0, rect.height() * 0.12));
-        let (scale, baseline) = frame(&doc.font, &draws.master, room);
+        let (scale, baseline) = frame(&doc.font, &draws.master, room, draws.reach);
         let at = pos2(room.center().x - layer.width as f32 * scale / 2.0, baseline);
         let painter = ui.painter().with_clip_rect(rect.shrink(1.0).intersect(ui.clip_rect()));
 

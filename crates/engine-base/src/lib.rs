@@ -1403,6 +1403,15 @@ impl Session {
         Ok(())
     }
 
+    /// Makes the newest undo step one of the whole font: Undo in a letter takes it back with all it changed, not the
+    /// letter's part alone.
+    pub fn newest_undo_step_is_whole(&mut self) -> Result<()> {
+        if let Some(step) = self.doc_mut()?.history.undo.last_mut() {
+            step.whole = true;
+        }
+        Ok(())
+    }
+
     /// No `command.batch` is running (for tests and the command sweep).
     pub fn batch_is_idle(&self) -> bool {
         self.batch.is_none()

@@ -144,8 +144,13 @@ pub(crate) fn names(ui: &Ui, open: &Open<'_>, selection: &Selection, row: Option
 fn linked_to(open: &Open<'_>, own: &Component) -> Option<usize> {
     let used = &open.page.cx.stand.used_in;
     let link = used.link.as_ref().filter(|link| link.letter == open.glyph.name && link.component == own.id)?;
-    let locked = |name: &str| open.doc.font.glyph(name).is_none_or(|glyph| glyph.info.locked);
-    Some(link.members.iter().filter(|(name, _)| !used.out.contains(name) && !locked(name)).count())
+    let locked = |name: &str, at: usize| {
+        open.doc.font.glyph(name).is_none_or(|glyph| {
+            let part = glyph.layer(&link.master).and_then(|layer| layer.shapes.get(at));
+            glyph.info.locked || matches!(part, Some(Part::Component(own)) if own.info.locked)
+        })
+    };
+    Some(link.members.iter().filter(|(name, at)| !used.out.contains(name) && !locked(name, *at)).count())
 }
 
 pub(crate) fn outlines(painter: &Painter, open: &Open<'_>, selection: &Selection, colored: bool, tinted: bool) {
