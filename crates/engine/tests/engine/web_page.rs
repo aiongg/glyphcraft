@@ -84,8 +84,8 @@ fn compile(s: &mut Session, dir: &Path, format: &str, containers: &[&str]) -> Ve
     files.map(|file| file["path"].as_str().unwrap().to_string()).collect()
 }
 
-/// Runs the command and gives its reply with the page, after checks that hold for every page: no script, no handler and no
-/// element but its own.
+/// Runs the command and gives its reply with the page, after checks that hold for every page: no handler, no element but
+/// its own, and no script but the one for the axes, once, in a page that has them.
 fn page(s: &mut Session, mut params: Value) -> (Value, String) {
     if let Some(params) = params.as_object_mut() {
         params.entry("embed").or_insert(json!(false));
@@ -93,7 +93,14 @@ fn page(s: &mut Session, mut params: Value) -> (Value, String) {
     let out = run(s, PAGE, params);
     let html = std::fs::read_to_string(out["path"].as_str().unwrap()).unwrap();
     assert_eq!(out["bytes"], html.len());
-    for tag in html.split('<').skip(1) {
+    let (before, script) = html.split_once("<script>\n").map_or((html.as_str(), None), |(before, rest)| (before, Some(rest)));
+    let after = script.map(|rest| {
+        let (body, after) = rest.split_once("</script>\n").unwrap();
+        assert!(body.starts_with("for (const axis of document.querySelectorAll('nav .axis'))"), "{body}");
+        after
+    });
+    assert_eq!(script.is_some(), html.contains("class=\"axis "), "a script only for axes");
+    for tag in [before, after.unwrap_or_default()].iter().flat_map(|part| part.split('<').skip(1)) {
         let tag = tag.split('>').next().unwrap();
         let name = tag.trim_start_matches('/').split([' ', '\n']).next().unwrap();
         assert!(ELEMENTS.contains(&name), "<{tag}>");
