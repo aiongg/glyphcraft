@@ -1,7 +1,7 @@
 //! Part of `cmd::metrics_io`: what more than one area uses of it.
 
 use glyphcraft_components::AnchorCache;
-use glyphcraft_components::align::{Before, align_layer_after};
+use glyphcraft_components::align::align_layer_cached;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Font, Layer};
 
@@ -16,10 +16,9 @@ pub fn write_text(path: &std::path::Path, text: &str) -> Result<()> {
     Ok(())
 }
 
-/// The layer of `glyph` with the id `layer` as alignment leaves it, with the gaps between its bases that it had in `before`;
-/// `None` when nothing would change or it cannot be aligned.
-pub fn realigned_since(before: &Font, font: &Font, data: &GlyphData, glyph: &str, layer: &str) -> Option<Layer> {
+/// The layer of `glyph` with the id `layer` as alignment leaves it; `None` when nothing would change or it cannot be aligned.
+pub fn realigned(font: &Font, data: &GlyphData, glyph: &str, layer: &str) -> Option<Layer> {
     let glyph = font.glyph(glyph)?;
     let layer = glyph.layers.iter().find(|l| l.id == layer)?;
-    align_layer_after(&mut Before::new(before), font, glyph, layer, &mut AnchorCache::new(data)).ok().flatten()
+    align_layer_cached(font, glyph, layer, &mut AnchorCache::new(data)).ok().flatten()
 }

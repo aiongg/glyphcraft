@@ -46,7 +46,6 @@ pub fn set_metric(s: &mut Session, v: &Value, id: &'static str, label: &str, fie
     skipped.extend(take_locked(font, &mut order));
     let data = s.glyph_data()?;
     s.edit(label, |font| {
-        let before = Font::clone(font);
         for name in &order {
             // The width field of a glyph without this master's layer gives it one.
             if field == Field::Width && is_master(font, &layer) && font.glyph(name).is_some_and(|g| !g.layers.iter().any(|l| l.id == layer)) {
@@ -55,7 +54,7 @@ pub fn set_metric(s: &mut Session, v: &Value, id: &'static str, label: &str, fie
             let (glyph, l) = find_layer(&p, font, name, &layer)?;
             if spacing::derived_field(font, &data, glyph, l, field) {
                 set_offset(&p, font, name, &layer, field, &entry)?;
-                let value = derived_value(&before, font, &data, name, &layer, field);
+                let value = derived_value(font, &data, name, &layer, field);
                 values.insert(name.clone(), json!(value));
                 changed.push(name.clone());
                 continue;
@@ -188,10 +187,9 @@ fn set_offset(p: &Params, font: &mut Font, name: &str, layer: &str, field: Field
     Ok(())
 }
 
-/// The value alignment gives `field` of `name`'s layer `layer` when a command that has brought the font from `before` to
-/// `font` ends; `None` when the components cannot be aligned.
-fn derived_value(before: &Font, font: &Font, data: &GlyphData, name: &str, layer: &str, field: Field) -> Option<f64> {
-    let derived = glyphcraft_components::metrics::derived_metrics_since(before, font, data, name, layer).ok().flatten()?;
+/// The value alignment gives `field` of `name`'s layer `layer`; `None` when the components cannot be aligned.
+fn derived_value(font: &Font, data: &GlyphData, name: &str, layer: &str, field: Field) -> Option<f64> {
+    let derived = glyphcraft_components::metrics::derived_metrics(font, data, name, layer).ok().flatten()?;
     match field {
         Field::Left => derived.lsb,
         Field::Right => derived.rsb,

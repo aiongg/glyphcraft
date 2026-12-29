@@ -9,9 +9,9 @@ use glyphcraft_model::{Font, KernContext, KernFirst, KernGroups, KernPattern, Ma
 
 use super::contexts::direction_of;
 use super::groups::{GroupNameError, check_group_name};
+use super::sides::Side;
 use super::sides::position_in;
-use super::sides::{GroupSide, Side, facing};
-use super::{Direction, NamedPair, Position};
+use super::{Direction, GroupSide, NamedPair, Position, facing};
 use crate::link::metrics_source;
 
 /// Most Compress runs one call makes.

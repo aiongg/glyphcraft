@@ -10,8 +10,8 @@ use std::collections::{HashMap, HashSet};
 
 use glyphcraft_model::{Font, KernFirst, KernTable, MasterKerning, side_group};
 
-use super::sides::{GroupSide, Side, facing};
-use super::{Direction, Position};
+use super::sides::Side;
+use super::{Direction, GroupSide, Position, facing};
 
 /// How the search term is compared with an entry.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

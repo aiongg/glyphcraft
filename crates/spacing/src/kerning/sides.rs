@@ -1,67 +1,9 @@
 //! Kerning sides: the command spelling (`A`, `@X`) and the stored spelling (`A`, `@MMK_L_X`).
 
-use glyphcraft_model::{KernGroups, MAX_NAME_LEN, side_group};
+use glyphcraft_model::{MAX_NAME_LEN, side_group};
 
 use super::groups::{GroupNameError, check_group_name};
-use super::{Direction, Position};
-
-/// A glyph's side, as far as kerning groups go.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum GroupSide {
-    Left,
-    Right,
-    Top,
-    Bottom,
-}
-
-impl GroupSide {
-    pub const ALL: [GroupSide; 4] = [GroupSide::Left, GroupSide::Right, GroupSide::Top, GroupSide::Bottom];
-
-    /// `left`, `right`, `top`, `bottom`.
-    pub fn name(self) -> &'static str {
-        match self {
-            GroupSide::Left => "left",
-            GroupSide::Right => "right",
-            GroupSide::Top => "top",
-            GroupSide::Bottom => "bottom",
-        }
-    }
-
-    pub fn from_name(name: &str) -> Option<GroupSide> {
-        GroupSide::ALL.into_iter().find(|s| s.name() == name)
-    }
-
-    /// The glyph's group on this side.
-    pub fn of(self, groups: &KernGroups) -> Option<&str> {
-        match self {
-            GroupSide::Left => groups.left.as_deref(),
-            GroupSide::Right => groups.right.as_deref(),
-            GroupSide::Top => groups.top.as_deref(),
-            GroupSide::Bottom => groups.bottom.as_deref(),
-        }
-    }
-
-    pub(crate) fn slot(self) -> usize {
-        match self {
-            GroupSide::Left => 0,
-            GroupSide::Right => 1,
-            GroupSide::Top => 2,
-            GroupSide::Bottom => 3,
-        }
-    }
-}
-
-/// The side of a glyph that faces the pair when the glyph is at `position`. Right-to-left pairs
-/// are in logical order, so their first glyph stands on the right and faces the pair with its
-/// left side.
-pub fn facing(direction: Direction, position: Position) -> GroupSide {
-    match (direction, position) {
-        (Direction::Ltr, Position::First) | (Direction::Rtl, Position::Second) => GroupSide::Right,
-        (Direction::Ltr, Position::Second) | (Direction::Rtl, Position::First) => GroupSide::Left,
-        (Direction::Vertical, Position::First) => GroupSide::Bottom,
-        (Direction::Vertical, Position::Second) => GroupSide::Top,
-    }
-}
+use super::{Direction, GroupSide, Position, facing};
 
 /// The place in the pairs of `direction` that `side` faces; `None` where none does.
 pub(super) fn position_in(direction: Direction, side: GroupSide) -> Option<Position> {

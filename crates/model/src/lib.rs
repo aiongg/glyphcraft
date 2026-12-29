@@ -51,6 +51,7 @@ pub mod node_width;
 mod noun;
 mod order;
 pub mod paint;
+pub mod pair_kerning;
 pub mod param_names;
 pub mod param_tables;
 pub mod particles;

@@ -854,9 +854,13 @@ Alignment and anchors
   `bottom` swaps under a negative vertical scale; left/right and entry/exit swap under a negative
   horizontal scale; a 180° rotation does both (`components.verticalFlipSwapsTopBottomAnchors`).
 - **Q-5** "As if typed". **Answered (ours, corpus):** each base at the sum of the advances before
-  it, width the sum, shape order for right-to-left glyphs. The reference app adds the kerning of each
-  pair (596 of 601 pairs in public sources). GlyphCraft looks up no kerning, and leaves a gap that is
-  already between two bases as it is when a base is edited (`components.multipleBasesSetSideBySide`).
+  it plus the kerning of each pair, width the end of the last, shape order for right-to-left glyphs
+  (596 of 601 kerned pairs in public sources stand so; group pairs, pairs of a glyph and a group, and
+  pairs of value 0 among them). An edit of the kerning, of a kerning group or of the linked master moves
+  the parts in the same undo step. On a layer between masters the kerning is interpolated. A mirrored or
+  turned part has no kerning, and contexts don't count (guesses: no public source shows either). An
+  opened UFO whose parts stand without the kerning keeps them until a part or that pair is edited
+  (`components.multipleBasesSetSideBySide`).
 - **Q-6** `exit` / `entry` against `#exit` / `#entry`. **Answered (oracle, ours):** only the `#`
   names connect components; both oracles copy `#` anchors into composites and their mark writers
   ignore them, so they never reach `curs` (`components.exitEntryAnchorsConnectBases`).
