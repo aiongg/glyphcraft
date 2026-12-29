@@ -45,7 +45,7 @@
 "1.2.7" = { engine = "complete", window = "complete", old_window = "complete" }
 "1.2.8" = { engine = "complete", window = "complete", old_window = "mostly" }
 "1.2.9" = { engine = "complete", window = "complete", old_window = "complete" }
-"1.2.10" = { engine = "n/a", window = "none", old_window = "complete" }
+"1.2.10" = { engine = "n/a", window = "complete", old_window = "complete" }
 "1.2.12" = { engine = "complete", window = "complete", old_window = "complete" }
 "1.3.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "1.3.2" = { engine = "complete", window = "complete", old_window = "mostly" }
@@ -96,7 +96,7 @@
 "3.3.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "3.3.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "3.3.3" = { engine = "complete", window = "complete", old_window = "partial" }
-"3.3.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "A typed position takes linked nodes along; the rest not tried again" }
+"3.3.4" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Guides on all stems of a letter at once: only as a command" }
 "4.1.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "4.1.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "4.1.3" = { engine = "complete", window = "complete", old_window = "mostly" }
@@ -284,7 +284,7 @@
 "15.3" = { engine = "complete", window = "complete", old_window = "mostly" }
 "15.4" = { engine = "complete", window = "complete", old_window = "mostly" }
 "15.5" = { engine = "mostly", window = "none", old_window = "partial" }
-"15.6" = { engine = "mostly", window = "none", old_window = "mostly" }
+"15.6" = { engine = "mostly", window = "complete", old_window = "mostly", missing = "As commands only the size and the display mode, for TTF hints" }
 "16.1.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "16.1.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "16.1.3" = { engine = "complete", window = "complete", old_window = "mostly" }
@@ -346,7 +346,7 @@
 "21.1.5" = { window = "complete" }
 "21.1.6" = { window = "complete" }
 "21.1.7" = { window = "complete" }
-"21.1.8" = { window = "mostly", missing = "Larger: View > Show > Curvature and Pixels and View > Enter Full Screen are greyed out" }
+"21.1.8" = { window = "complete" }
 "21.1.9" = { window = "none" }
 "21.1.10" = { window = "complete" }
 "21.1.11" = { window = "none", missing = "Larger: Help has only Check for Updates and About; no handbook and no search" }
@@ -355,7 +355,7 @@
 "21.2.3" = { window = "complete" }
 "21.2.4" = { window = "complete" }
 "21.2.5" = { window = "complete" }
-"21.2.6" = { window = "mostly", missing = "Larger: The guide menu has no Link Nodes (the function that ties a guide to nodes is not built)" }
+"21.2.6" = { window = "complete" }
 "21.2.7" = { window = "complete" }
 "21.2.8" = { window = "complete" }
 "21.2.9" = { window = "complete" }
