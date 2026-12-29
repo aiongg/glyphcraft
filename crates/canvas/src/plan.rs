@@ -246,6 +246,11 @@ impl Kept {
         Arc::clone(&self.plan)
     }
 
+    /// The kerning the plan was made with.
+    pub(crate) fn kerning(&self) -> Option<&KernIndex> {
+        self.kerning.as_ref()
+    }
+
     /// `compiled` is the last compile of the features; without one the letters stand as they were typed.
     /// `held`: a drag goes on in the open letter, so what it changes in the font moves no letter until it ends.
     /// `under`: the least room between a row and the next, on the canvas.

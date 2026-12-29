@@ -38,6 +38,8 @@ impl Part for Alone {
                 room,
                 look,
                 stays: None,
+                kerning: None,
+                gaps: None,
             };
             self.strip.show(ui, room, &page, tab, true);
         }

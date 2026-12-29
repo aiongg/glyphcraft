@@ -10,7 +10,7 @@ use glyphcraft_widgets::{color_letters, color_paint};
 
 use crate::open::Open;
 use crate::plan::{Letter, Row};
-use crate::{NUMBERS, Page, behind, editing, matching};
+use crate::{NUMBERS, Page, behind, editing, gaps, matching};
 
 /// The largest size a letter of the window's own font is drawn in; larger ones are that one, stretched.
 const LARGEST: f32 = 600.0;
@@ -40,6 +40,9 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
     }
     if typing {
         selected(ui, page);
+        if let Some(gaps) = page.gaps {
+            gaps.rooms(ui, page);
+        }
     }
     if let Some(open) = Open::of(page).filter(|_| !bare) {
         behind::ground(painter, &open);
@@ -113,6 +116,19 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
     if typing {
         cursor(ui, page);
     }
+}
+
+/// Where the words over the line one works in end, when they stand between the heights `top` and `bottom` of the screen.
+pub(crate) fn heading_end(ui: &Ui, page: &Page<'_>, top: f32, bottom: f32) -> Option<f32> {
+    let (doc, tab) = (page.cx.doc()?, page.cx.tab()?);
+    let row = page.plan.rows.iter().find(|row| row.line == tab.line_now())?;
+    let foot = page.screen(0.0, row.top).y - gap::XS;
+    if page.large() || foot - size::CONTROL >= bottom || foot <= top {
+        return None;
+    }
+    let name = doc.font.master(&row.master).map_or("", |master| master.name.as_str());
+    let words = ui.fonts_mut(|fonts| fonts.layout_no_wrap(name.to_owned(), FontId::proportional(size::SMALL), page.look.text)).size().x;
+    Some(page.room.left() + gap::M + words + gap::M + size::ICON + gap::XS + SIZE_FIELD)
 }
 
 /// Over the line one works in: its master, and its size, which is typed in place or dragged by its sign.
@@ -191,7 +207,11 @@ fn kerning(ui: &Ui, page: &Page<'_>, row: &Row, (top, bottom): (f32, f32)) {
         ui.painter().rect_filled(bar, 0.0, if here { color } else { color.gamma_multiply(0.45) });
         if here && row.scale > 0.0 && page.cx.tab().is_some_and(|tab| tab.text_selection().is_none()) {
             let words = format!("{}", (letter.kern / row.scale).round());
-            ui.painter().text(pos2(bar.center().x, bottom + 2.0), Align2::CENTER_TOP, words, FontId::proportional(size::SMALL), page.look.hand);
+            // Where the three numbers of the gap stand, this one is among them.
+            let place = Rect::from_center_size(pos2(bar.center().x, bottom + 9.0), vec2(28.0, 14.0));
+            if !page.gaps.is_some_and(|gaps| gaps.covers(caret, place)) {
+                ui.painter().text(pos2(bar.center().x, bottom + 2.0), Align2::CENTER_TOP, words, FontId::proportional(size::SMALL), page.look.hand);
+            }
         }
     }
 }
@@ -204,9 +224,9 @@ fn master_names(ui: &Ui, page: &Page<'_>, doc: &DocState, row: &Row, (bottom, de
     const LEAST: f32 = 40.0;
     /// The least space between two names.
     const APART: f32 = 8.0;
-    // Below the numbers, or the value of the kerning; a letter that is larger than the page has it at the foot.
+    // Below the numbers; a letter that is larger than the page has it at the foot.
     let typing = page.cx.types_line();
-    let below = deep.unwrap_or(if typing { 14.0 } else { 1.0 });
+    let below = if typing { gaps::below(page.cx) } else { deep.unwrap_or(1.0) };
     let top = (bottom + below).min(page.room.bottom() - HEIGHT);
     let named = |letter: &&Letter| letter.part_of.is_none() && letter.master != row.master;
     let mut cells: Vec<(Rect, &Letter)> = Vec::new();

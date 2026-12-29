@@ -71,7 +71,9 @@ pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>, held: &Held, t
     }
     moved(ui, response, page, pans);
     if cx.tool() == Tool::Text {
-        typing::take(ui, page);
+        if !typing {
+            typing::take(ui, page);
+        }
         // After the keys: a key that is also that of a row counts once.
         if let Some(row) = cx.stand.wish.filter(|wish| wish.starts_with("edit.")) {
             cx.desk(|_, stand| stand.wish = None);
@@ -178,7 +180,10 @@ fn text_pointed(ui: &Ui, response: &Response, page: &Page<'_>, at: (f64, f64)) {
 /// The wheel and the hand move, a pinch and the wheel with ⌘ zoom at the pointer.
 fn moved(ui: &Ui, response: &Response, page: &Page<'_>, pans: bool) {
     let mut camera = page.camera;
-    if let Some(at) = response.hover_pos() {
+    // The numbers under a gap lie on the canvas, and the wheel moves it there too.
+    let over = || ui.input(|input| input.pointer.latest_pos().filter(|_| !input.pointer.any_down()));
+    let over = || over().filter(|_| page.cx.tool() == Tool::Text && response.contains_pointer());
+    if let Some(at) = response.hover_pos().or_else(over) {
         let (scroll, zoom, alt) = ui.input(|input| (input.smooth_scroll_delta(), f64::from(input.zoom_delta()), input.modifiers.alt));
         let wheel = f64::from(scroll.x + scroll.y);
         let zoom = if alt && wheel != 0.0 { (wheel / WHEEL).exp() } else { zoom };
