@@ -15,7 +15,7 @@ use egui::{Id, Key, Modifiers, ScrollArea, Sense, Ui, vec2};
 use glyphcraft_kit::controls::list_row;
 use glyphcraft_kit::dialog::{Button, Dialog, Role};
 use glyphcraft_kit::list::{self, Entry, Kind, MenuRow, Surface};
-use glyphcraft_kit::{Cx, Look, Room, controls, gap, size, skeleton as skeletons};
+use glyphcraft_kit::{Cx, Look, Room, controls, gap, scrub, size, skeleton as skeletons};
 
 use crate::apart;
 use crate::app::{App, Split};
@@ -345,6 +345,10 @@ fn dialog(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
         return window.parts.of(surface.id, registry).is_none_or(|part| part.press(label, &cx));
     }
     let escaped = matches!(shown.closed, Some(CloseReason::Escape));
+    // An Esc in a drag on a number is for the drag alone.
+    if escaped && scrub::keep_escape(ui.ctx()) {
+        return false;
+    }
     if escaped && window.parts.made(surface.id).is_some_and(|part| part.escape()) {
         ui.ctx().request_repaint();
         return false;

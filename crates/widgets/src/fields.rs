@@ -23,6 +23,8 @@ pub const SEVERAL: &str = "Multiple Values";
 /// The same in a field too short for it.
 pub const SEVERAL_SHORT: &str = "Multiple";
 
+/// From the edge of craft's field to its text.
+const INSET: f32 = 6.0;
 /// The height of one more line in a field of several.
 const LINE: f32 = 17.0;
 /// The most letters of a field that has no limit of its own.
@@ -562,8 +564,12 @@ impl<'a> Num<'a> {
             let text = ui.fonts_mut(|fonts| fonts.layout_no_wrap(text.to_owned(), FontId::proportional(size::WORDS), Color32::BLACK));
             text.size().x
         };
+        let decimals = self.decimals.filter(|_| !self.centred).unwrap_or(EXACT);
+        let number = |value: f64| format!("{}{unit}", trimmed(value, decimals));
         let end = match self.value {
-            Mixed::Same(Some(value)) if self.centred => field.center().x + wide(&format!("{}{unit}", trimmed(value, EXACT))) / 2.0,
+            Mixed::Same(Some(value)) if self.centred => field.center().x + wide(&number(value)) / 2.0,
+            // craft writes the unit right behind the number, from the start of the field.
+            Mixed::Same(Some(value)) => field.left() + INSET + wide(&number(value)),
             _ => field.right() - gap::XS,
         };
         Rect::from_x_y_ranges(end - wide(unit) - gap::XS / 2.0..=(end + gap::XS).min(field.right()), field.y_range())
