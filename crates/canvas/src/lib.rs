@@ -15,6 +15,7 @@
 //! | `cloud` | the accents on a selected anchor |
 //! | `nodes` | its nodes and handles |
 //! | `input` | clicks and keys that move the view or open a letter |
+//! | `grips` | what a drag of a guide would do |
 //! | `hand` | the drawing tools |
 //! | `editing` | the bar over the page while a component, a background or another drawing is open |
 //! | `drop` | files dragged onto the page |
@@ -46,6 +47,7 @@ mod editing;
 mod faults;
 mod features;
 mod foot;
+mod grips;
 mod hand;
 #[cfg(test)]
 mod held_tests;
@@ -198,12 +200,12 @@ struct Canvas {
     stays: Option<kurbo::Affine>,
     /// The pass whose keys and clicks were taken: the dock may draw the page several times in one.
     taken: Option<u64>,
-}
-
     /// What a drag of the guide under the pointer would do.
     grip: Option<grips::Grip>,
     /// The room between the rows of the last frame.
     apart: Option<f64>,
+}
+
 /// What the parts of the canvas draw with.
 pub(crate) struct Page<'a> {
     pub cx: &'a Cx<'a>,
@@ -308,21 +310,19 @@ impl Part for Canvas {
         let mut plan = self.plan.of(doc, tab, (width, apart), compiled.as_ref(), held);
         see(cx, tab, &plan, &mut self.uses);
         let fit = tab.fit;
-        let mut camera = match (fit, tab.camera) {
-            (Some(fit), _) => camera::fitted(tab, &plan, cx.font(), fit, room),
         if let Some(fit) = fit.filter(|_| numbers) {
             // Once more with the room that belongs to the zoom found.
             let scale = camera::fitted(tab, &plan, cx.font(), fit, room).scale;
             plan = self.plan.of(doc, tab, (width, under(scale)), compiled.as_ref(), held);
         }
+        let mut camera = match (fit, tab.camera) {
+            (Some(fit), _) => camera::fitted(tab, &plan, cx.font(), fit, room),
             (None, Some(before)) => camera::moved_in(before, camera::large(Some(tab), &plan, cx.font(), &before), room),
             (None, None) => camera::beginning(&plan, room),
         };
         if cx.tool() != Tool::Text && tab.placeholders_wait() {
             cx.change_tab(glyphcraft_kit::state::Tab::fill_placeholders);
         }
-        let caret = cx.types_line().then(|| (tab.id, tab.caret()));
-        if let Some((x, row)) = plan.caret(tab.caret().line, tab.caret().at).filter(|_| fit.is_none() && caret.is_some() && caret != self.caret) {
         // The row in the middle of the window stays where it is when the room between the rows changes.
         let spread = self.apart.replace(apart).is_some_and(|last| last.to_bits() != apart.to_bits());
         if spread && fit.is_none() && camera.y != 0.0 {
@@ -332,6 +332,8 @@ impl Part for Canvas {
                 camera.y += new.top - old.top;
             }
         }
+        let caret = cx.types_line().then(|| (tab.id, tab.caret()));
+        if let Some((x, row)) = plan.caret(tab.caret().line, tab.caret().at).filter(|_| fit.is_none() && caret.is_some() && caret != self.caret) {
             camera = camera::showing(camera, (x, row.top, x, row.bottom));
             // Who types sees the start of the line again as soon as there is room for it.
             if self.before.upgrade().is_none_or(|before| !std::sync::Arc::ptr_eq(&before, &plan)) {
@@ -425,6 +427,7 @@ impl Part for Canvas {
             input::take(&inner, &response, &page, &self.hand, typing, self.pans);
             size_of_shape(cx, &self.hand);
         }
+        grips::show(&inner, &page, response.hovered() || response.is_pointer_button_down_on(), &mut self.grip);
         drop::paint(&inner, &page);
         put::cursor(&inner, &page);
         put::dragged(&inner, &page);
