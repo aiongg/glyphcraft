@@ -7,10 +7,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::settings::UserSettings;
+use glyphcraft_model::Font;
 
 use serde_json::Value;
 
-use crate::{DocState, EngineError, Result, Session, file_access, include_files};
+use crate::{DocState, EngineError, HistoryEntry, Result, Session, file_access, include_files};
 
 /// Commands that change what is installed for the person.
 const INSTALLS: &[&str] =
@@ -68,17 +69,46 @@ pub(crate) fn refuse(s: &Session, id: &str, params: &Value) -> Result<()> {
     Ok(())
 }
 
-/// The work that stood before a command, or before one step of it.
+/// The work that stood before a command, or before one step of it: of each font what tells it apart, not its history.
 pub(crate) struct Work {
-    docs: Vec<DocState>,
+    docs: Vec<Held>,
     projects: Vec<u64>,
     files: u64,
 }
 
+/// One font's unsaved and undone work.
+struct Held {
+    id: u64,
+    title: String,
+    font: Arc<Font>,
+    modified: bool,
+    font_modified: bool,
+    changed_includes: bool,
+    /// The numbers of the steps of its history.
+    undo: Vec<u64>,
+    redo: Vec<u64>,
+    dropped: usize,
+}
+
+fn numbers(steps: &[HistoryEntry]) -> Vec<u64> {
+    steps.iter().map(|step| step.step).collect()
+}
+
 impl Work {
     pub(crate) fn of(s: &Session) -> Work {
+        let held = |doc: &DocState| Held {
+            id: doc.id,
+            title: doc.title.clone(),
+            font: Arc::clone(&doc.font),
+            modified: doc.modified(),
+            font_modified: doc.font_modified(),
+            changed_includes: !doc.changed_includes().is_empty(),
+            undo: numbers(&doc.history.undo),
+            redo: numbers(&doc.history.redo),
+            dropped: doc.history.dropped,
+        };
         let projects = s.projects().iter().filter(|p| p.modified()).map(|p| p.id).collect();
-        Work { docs: s.docs.clone(), projects, files: glyphcraft_format::written::mark() }
+        Work { docs: s.docs.iter().map(held).collect(), projects, files: glyphcraft_format::written::mark() }
     }
 
     /// Refuses what left unsaved work nowhere: judged by what is gone, whatever the command.
@@ -89,7 +119,7 @@ impl Work {
                 continue;
             }
             let lost = match s.docs.iter().find(|doc| doc.id == before.id) {
-                None => !before.history.redo.is_empty() || (before.modified() && !wrote),
+                None => !before.redo.is_empty() || (before.modified && !wrote),
                 Some(after) => given_up(before, after, wrote),
             };
             if lost {
@@ -103,23 +133,29 @@ impl Work {
     }
 }
 
-fn given_up(before: &DocState, after: &DocState, wrote: bool) -> bool {
-    let kept = |step| after.history.undo.iter().chain(&after.history.redo).any(|kept| kept.step == step);
-    // What was undone is in no file.
-    if before.history.redo.iter().any(|step| !kept(step.step)) {
-        return true;
+/// Whether a step of the history `before` is gone from the one `after`, in one pass over both.
+fn steps_lost(before: &Held, after: &DocState) -> bool {
+    let same = |held: &[u64], now: &[HistoryEntry]| held.iter().copied().eq(now.iter().map(|step| step.step));
+    if same(&before.undo, &after.history.undo) && same(&before.redo, &after.history.redo) {
+        return false;
     }
-    // The oldest steps make room for new ones, which `dropped` counts.
-    if after.history.dropped <= before.history.dropped && before.history.undo.iter().any(|step| !kept(step.step)) {
+    let kept: HashSet<u64> = after.history.undo.iter().chain(&after.history.redo).map(|step| step.step).collect();
+    let gone = |held: &[u64]| held.iter().any(|step| !kept.contains(step));
+    // What was undone is in no file. The oldest steps make room for new ones, which `dropped` counts.
+    gone(&before.redo) || (after.history.dropped <= before.dropped && gone(&before.undo))
+}
+
+fn given_up(before: &Held, after: &DocState, wrote: bool) -> bool {
+    if steps_lost(before, after) {
         return true;
     }
     // Back at what the file holds with nothing written: a close asks nothing of such a font. An Undo leaves the work
     // among the steps to redo, which a close does ask about.
-    let font = before.font_modified()
+    let font = before.font_modified
         && !after.font_modified()
         && !Arc::ptr_eq(&after.font, &before.font)
         && !after.history.redo.iter().any(|step| Arc::ptr_eq(&step.font, &before.font));
-    let includes = !before.changed_includes().is_empty() && after.changed_includes().is_empty();
+    let includes = before.changed_includes && after.changed_includes().is_empty();
     !wrote && (font || includes)
 }
 
