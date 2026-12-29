@@ -2,8 +2,12 @@
 //! ([`po::medial`]). All places are found from the font as it is, before any layer changes.
 
 use glyphcraft_engine_base::cmd::match_masters::compatible;
+use glyphcraft_model::shown_metrics;
 
 use super::*;
+
+/// How deep components are followed to the letter they draw.
+const MOST_NESTED: usize = 16;
 
 /// How the strokes are kept.
 pub(super) struct Strokes {
@@ -19,6 +23,8 @@ pub(super) type Places = Vec<(usize, usize, Point)>;
 pub(super) struct Plan {
     /// By job.
     pub places: Vec<Places>,
+    /// By job: the scale of everything else. An italic keeps its angle.
+    pub scales: Vec<Affine>,
     /// `{glyph, layer, share}` of each layer whose strokes are thinner than asked, or it would cross itself.
     pub thinned: Vec<Value>,
     /// `{glyph, reason}` of each layer of a run over `glyphs` that was left alone.
@@ -143,6 +149,26 @@ fn blended(
     Err(why)
 }
 
+/// How far the letter leans to the side for one unit up: as its font does, unless its strokes are upright. One of
+/// components alone leans as the first of them.
+fn lean(font: &Font, r: &ResolvedTargets<'_>, here: &[po::Contour], side: LayerSide) -> f64 {
+    let slant = shown_metrics::glyph_slant(font, r.master, Some(r.glyph), None);
+    if slant == 0.0 || !here.is_empty() {
+        return po::medial::leaning(here, slant);
+    }
+    let mut parts = r.parts;
+    for _ in 0..MOST_NESTED {
+        let base = parts.shapes.iter().find_map(|shape| if let Shape::Component(c) = shape { font.glyph(&c.glyph) } else { None });
+        let Some(layer) = base.and_then(|base| base.layer(&r.master.id)) else { break };
+        let own = outline(layer, side);
+        if !own.is_empty() {
+            return po::medial::leaning(&own, slant);
+        }
+        parts = layer.parts(side);
+    }
+    slant
+}
+
 /// Where every job of a scaling by `lin` puts the nodes of its paths. A layer of a run over `glyphs` for which no master
 /// can be blended is taken out of `jobs`.
 pub(super) fn plan(p: &Params, font: &Font, jobs: &mut Vec<Targets>, lin: Affine, strokes: &Strokes) -> Result<Plan> {
@@ -158,12 +184,15 @@ pub(super) fn plan(p: &Params, font: &Font, jobs: &mut Vec<Targets>, lin: Affine
         crate::check_unlocked(r.glyph)?;
         let sel = movable(t, r.parts, r.master)?;
         let (here, shapes) = contours(r.parts, chosen_paths(p, r.parts, &sel)?);
+        let slant = lean(font, &r, &here, t.side);
+        out.scales.push(Affine::new([x, 0.0, (y - x) * slant, y, 0.0, 0.0]));
         if here.is_empty() {
             out.places.push(Vec::new());
             kept_jobs.push(t.clone());
             continue;
         }
-        let scaling = po::medial::Scaling { x, y, em: f64::from(font.units_per_em), heights: serif_heights(font, r.master), shares: strokes.shares };
+        let em = f64::from(font.units_per_em);
+        let scaling = po::medial::Scaling { x, y, em, heights: serif_heights(font, r.master), shares: strokes.shares, slant };
         let kept = match &strokes.blend {
             None => po::medial::keep(&here, &scaling).map_err(|e| e.to_string()),
             Some(wanted) => blended(font, &r, t.side, &shapes, &here, wanted.as_deref(), &scaling),
@@ -171,6 +200,7 @@ pub(super) fn plan(p: &Params, font: &Font, jobs: &mut Vec<Targets>, lin: Affine
         let kept = match kept {
             Ok(kept) => kept,
             Err(why) if many => {
+                out.scales.pop();
                 out.skipped.push(json!({"glyph": t.glyph, "layer": r.layer.id, "reason": why}));
                 continue;
             }
