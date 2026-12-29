@@ -536,18 +536,8 @@ mod tests {
     /// The names a query gives: what was typed, and the first of what was found.
     fn asked(query: &str) -> (Vec<String>, Vec<String>) {
         let mut font = Font::new("Test");
-        for (name, code) in [
-            ("A", Some(0x41)),
-            ("E", Some(0x45)),
-            ("a", Some(0x61)),
-            ("e", Some(0x65)),
-            ("g", Some(0x67)),
-            ("eacute", Some(0xE9)),
-            ("acute", Some(0xB4)),
-            ("a.sc", None),
-            ("g.ss01", None),
-            ("f_i", None),
-        ] {
+        // A new font has the basic Latin letters already.
+        for (name, code) in [("eacute", Some(0xE9)), ("acute", Some(0xB4)), ("a.sc", None), ("g.ss01", None), ("f_i", None)] {
             font.add_glyph(name, code.into_iter().collect(), 500.0).unwrap();
         }
         let mut s = Session::new();
