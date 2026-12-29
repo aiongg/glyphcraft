@@ -166,7 +166,14 @@ fn pale(ui: &Ui, page: &Page<'_>, doc: &DocState, (glyph, master): (&Glyph, &str
         return false;
     }
     let character = glyph.unicodes.first().and_then(|code| char::from_u32(*code)).filter(|c| !c.is_control() && !c.is_whitespace());
-    let Some(character) = character else { return false };
+    let code = glyph.unicodes.first().copied();
+    let stroke = code.and_then(glyphcraft_kit::engine::model::glyphdata::han_parts::stroke_picture).is_some();
+    let Some(character) = character.filter(|_| !stroke) else {
+        // A stroke, or a component no character stands for: its picture, in the square of the em.
+        let side = scale * f32::from(doc.font.units_per_em);
+        let square = egui::Rect::from_min_size(egui::pos2(at.x, at.y - side * 0.88), vec2(side, side));
+        return glyphcraft_widgets::part_picture::paint(ui.painter(), &glyph.name, code, square, page.look.pale.gamma_multiply(0.6));
+    };
     let units = f64::from(doc.font.units_per_em);
     let em = scale * units as f32;
     let layer = glyph.layer(master);

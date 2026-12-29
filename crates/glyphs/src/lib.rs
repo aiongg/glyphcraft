@@ -19,13 +19,14 @@ mod sidebar;
 mod table;
 mod zoom;
 
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use egui::Rect;
 use glyphcraft_glyphquery::exact_glyph;
 use glyphcraft_kit::controls::{Typed, ask_paste, field_in_place, words_in};
 use glyphcraft_kit::state::Picked;
-use glyphcraft_kit::{Cx, Fit, Front, Look, Part, Ui, size};
+use glyphcraft_kit::{Cx, Desk, Fit, Front, Look, Part, Stand, Ui, json, plain, size};
 use glyphcraft_widgets::ending::ending_note;
 use glyphcraft_widgets::{Asked, Marks, Offer, acting, offer};
 
@@ -69,6 +70,10 @@ struct Glyphs {
     /// Where a selection with Shift or a drag begins, and the glyph the keys act on.
     anchor: Option<String>,
     cursor: Option<String>,
+    /// The selected cells of glyphs the font lacks. The window keeps only glyphs that are there, so the view holds
+    /// these, for as long as the window's selection stays the one they were chosen with.
+    pale: BTreeSet<String>,
+    pale_with: Picked,
     /// While cells are dragged over: what was selected before.
     dragged: Option<Picked>,
     /// The search whose exact glyph was selected.
@@ -100,6 +105,7 @@ impl Part for Glyphs {
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let room = ui.max_rect();
         let (page, foot) = room.split_top_bottom_at_y(room.bottom() - size::FOOT);
+        self.lister.with_missing = self.show != Show::Table;
         let mut list = self.lister.list(ui, cx);
         // *Show in Glyphs View* lets go of the filter instead, when it hides what is selected.
         if self.lister.current && cx.stand.overview.wish != Some(rows::SHOW) && glyphcraft_kit::controls::fresh(ui) {
@@ -108,7 +114,7 @@ impl Part for Glyphs {
         if self.show == Show::Table {
             list = self.table.sorted(ui, cx, list);
         }
-        self.follow(cx);
+        self.follow(cx, &list);
         self.found(cx, &list);
         self.keys(ui, cx, &list);
         self.carry_out(ui, cx, &list);
@@ -159,8 +165,13 @@ impl Glyphs {
     }
 
     /// Scrolls to a glyph that was selected from outside the view, such as a new one.
-    fn follow(&mut self, cx: &Cx<'_>) {
-        let gone = |name: &String| cx.font().is_some_and(|font| font.glyph(name).is_none());
+    fn follow(&mut self, cx: &Cx<'_>, list: &List) {
+        if cx.stand.picked != self.pale_with {
+            self.pale.clear();
+        } else if let Some(font) = cx.font() {
+            self.pale.retain(|name| font.glyph(name).is_none());
+        }
+        let gone = |name: &String| !list.set.missing.contains_key(name) && cx.font().is_some_and(|font| font.glyph(name).is_none());
         if self.cursor.as_ref().is_some_and(gone) {
             // Renamed with others, or removed: the first of the selected ones takes its place.
             self.cursor = cx.stand.picked.iter().find(|name| !gone(name)).cloned();
@@ -250,15 +261,32 @@ impl Glyphs {
         }
     }
 
+    fn is_picked(&self, cx: &Cx<'_>, name: &str) -> bool {
+        cx.stand.picked.contains(name) || self.pale.contains(name)
+    }
+
+    /// Everything selected, the pale cells with it.
+    fn all_picked(&self, cx: &Cx<'_>) -> Picked {
+        let mut all = cx.stand.picked.clone();
+        if !self.pale.is_empty() {
+            all.extend(self.pale.iter().cloned());
+        }
+        all
+    }
+
+    fn select(&mut self, cx: &Cx<'_>, names: Picked) {
+        let lacks = |name: &String| cx.font().is_some_and(|font| font.glyph(name).is_none());
+        self.pale = names.iter().filter(|name| lacks(name)).cloned().collect();
+        let there = if self.pale.is_empty() { names } else { names.iter().filter(|name| !lacks(name)).cloned().collect() };
+        self.pale_with = there.clone();
+        cx.desk(move |_, stand| stand.picked = there);
+    }
+
     /// Selects one glyph alone and makes it the one the keys act on.
     fn pick_one(&mut self, name: &str, cx: &Cx<'_>) {
         self.anchor = Some(name.to_owned());
         self.cursor = Some(name.to_owned());
-        let name = name.to_owned();
-        cx.desk(move |_, stand| {
-            stand.picked.clear();
-            stand.picked.insert(name);
-        });
+        self.select(cx, Picked::from_iter([name.to_owned()]));
     }
 
     /// A click selects one glyph; with ⌘ it adds or takes away, with ⇧ it selects up to it.
@@ -267,18 +295,18 @@ impl Glyphs {
         if keys.shift
             && let Some((from, to)) = self.anchor.as_deref().and_then(|anchor| list.place(anchor)).zip(list.place(name))
         {
-            let names: Vec<String> = list.between(from, to).cloned().collect();
+            let mut names = self.all_picked(cx);
+            names.extend(list.between(from, to).cloned());
             self.cursor = Some(name.to_owned());
-            cx.desk(move |_, stand| stand.picked.extend(names));
+            self.select(cx, names);
         } else if keys.command {
             self.anchor = Some(name.to_owned());
             self.cursor = Some(name.to_owned());
-            let name = name.to_owned();
-            cx.desk(move |_, stand| {
-                if !stand.picked.remove(&name) {
-                    stand.picked.insert(name);
-                }
-            });
+            let mut names = self.all_picked(cx);
+            if !names.remove(name) {
+                names.insert(name.to_owned());
+            }
+            self.select(cx, names);
         } else {
             self.pick_one(name, cx);
         }
@@ -286,13 +314,18 @@ impl Glyphs {
 
     /// Opens the glyph, or all that are selected when it is one of them. One letter stands large, several in one line.
     fn open(&mut self, name: &str, cx: &Cx<'_>, list: &List) {
-        let picked = &cx.stand.picked;
+        let picked = self.all_picked(cx);
         let names = if picked.len() > 1 && picked.contains(name) {
             list.names.iter().filter(|name| picked.contains(*name)).cloned().collect()
         } else {
             vec![name.to_owned()]
         };
-        open(names, cx);
+        let lacking: Vec<String> = names.iter().filter(|name| list.set.missing.contains_key(*name)).cloned().collect();
+        if lacking.is_empty() {
+            open(names, cx);
+        } else {
+            add_missing(lacking, Some(names), cx);
+        }
     }
 
     /// The field in the place of a name. Return takes it, Esc leaves the name as it was.
@@ -301,7 +334,7 @@ impl Glyphs {
         let taken = new != old && cx.font().is_some_and(|font| font.glyph(new).is_some());
         let ended = field_in_place(ui, rect.expand2(egui::vec2(0.0, 2.0)), "Name", new);
         let ending = (!taken && new != old && new.contains('.'))
-            .then(|| self.ending.get(ui, cx, "glyph.nameAdvice", &glyphcraft_kit::json!({ "names": [new.trim()] })))
+            .then(|| self.ending.get(ui, cx, "glyph.nameAdvice", &json!({ "names": [new.trim()] })))
             .flatten()
             .filter(|answer| answer.asked.get("names").and_then(|names| names.get(0)).and_then(|name| name.as_str()) == Some(new.trim()))
             .and_then(|answer| ending_note(&answer));
@@ -323,7 +356,7 @@ impl Glyphs {
             return;
         }
         cx.work(move |session, desk, stand| {
-            let answer = match session.execute("glyph.rename", &glyphcraft_kit::json!({ "glyph": old, "newName": new, "updateFeatureCode": true })) {
+            let answer = match session.execute("glyph.rename", &json!({ "glyph": old, "newName": new, "updateFeatureCode": true })) {
                 Ok(answer) => answer,
                 Err(e) => return Some(e.to_string()),
             };
@@ -352,21 +385,39 @@ fn add(name: String, cx: &Cx<'_>) {
     });
 }
 
+/// Adds glyphs of the set that is shown which the font lacks, in one step of Undo, and opens `then`.
+fn add_missing(names: Vec<String>, then: Option<Vec<String>>, cx: &Cx<'_>) {
+    let [entry] = cx.stand.overview.entries.as_slice() else { return };
+    let params = json!({ "entry": entry, "glyphs": names });
+    let master = cx.master().map(str::to_owned);
+    cx.work(move |session, desk, stand| {
+        if let Err(e) = session.execute("fontView.generateMissingGlyphs", &params) {
+            return Some(plain(&e));
+        }
+        if let Some(names) = then {
+            open_in(desk, stand, master, names);
+        }
+        None
+    });
+}
+
 /// Opens glyphs in a tab: one in its own, large; several in one line.
 fn open(names: Vec<String>, cx: &Cx<'_>) {
     let master = cx.master().map(str::to_owned);
-    cx.desk(move |desk, stand| {
-        let before = desk.tabs().len();
-        let Some(id) = desk.open(&names) else { return };
-        stand.front = Front::Tab(id);
-        if desk.tabs().len() == before {
-            return;
+    cx.desk(move |desk, stand| open_in(desk, stand, master, names));
+}
+
+fn open_in(desk: &mut Desk, stand: &mut Stand, master: Option<String>, names: Vec<String>) {
+    let before = desk.tabs().len();
+    let Some(id) = desk.open(&names) else { return };
+    stand.front = Front::Tab(id);
+    if desk.tabs().len() == before {
+        return;
+    }
+    if let Some(tab) = desk.tab_mut(id) {
+        if let Some(line) = tab.line_mut(0) {
+            line.master = master;
         }
-        if let Some(tab) = desk.tab_mut(id) {
-            if let Some(line) = tab.line_mut(0) {
-                line.master = master;
-            }
-            tab.fit = Some(if names.len() == 1 { Fit::Letter } else { Fit::Line });
-        }
-    });
+        tab.fit = Some(if names.len() == 1 { Fit::Letter } else { Fit::Line });
+    }
 }

@@ -77,11 +77,13 @@ ref = "Glyphs"
 serves = ["10.1.1", "10.1.2", "10.1.3", "2.5.1"]
 rows = [
   { heading = "Sidebar", note = "where the panel Glyphs stands in the other tabs" },
-  { label = "Search", key = "⌘F", at = "glyphs", serves = ["10.1.2", "4.3.2"], note = "name, character, Unicode, reading or note; options: *Name*, *Unicode*, *Note*, *Match Case*, *Regular Expression*" },
+  { label = "Search", key = "⌘F", at = "glyphs", serves = ["10.1.2", "4.3.2"], note = "name, character, Unicode, reading or note; options: *Name*, *Unicode*, *Note*, *Match Case*, *Regular Expression*, and *Show Missing* for one set, language or block: what the font lacks stands there pale, a double click or Return adds and opens it, the menu adds all selected. On at the start for *Strokes* and *Components*" },
   { label = "Glyph the font lacks", level = 1, serves = ["10.1.3"], note = "when the search finds nothing: up to five glyphs known by what was typed, each with *Add*; *Add Glyphs…* for the rest. *(ours)*" },
   { label = "All", serves = ["10.1.1"] },
   { label = "Categories", serves = ["10.1.1"], note = "letters, figures, punctuation, symbols, marks, with their groups" },
   { label = "Glyph Sets", serves = ["10.1.5"], note = "scripts, languages, character sets and blocks, each with *have/of*; **+** opens Add Glyph Sets. *(ours: the list holds more than languages)*" },
+  { label = "Han › Strokes", level = 1, serves = ["5.5.1"], note = "the 38 strokes of Unicode, first under Han. *(ours)*" },
+  { label = "Han › Components", level = 1, serves = ["5.5.1"], note = "what Han characters are made of (Taiwan’s list), in the order in which each next one makes the most characters possible; under each, how many characters it is in; above, how many are drawn and for how many characters they are enough. *(ours)*" },
   { label = "Components", serves = ["5.2.6"], note = "shapes, corner components, cap components, brushes; parts of characters" },
   { label = "Order", level = 1, serves = ["5.2.6"], note = "*Most Useful First* or *Name*; the first counts the glyphs that need the component, drawn or not" },
   { label = "Filters", serves = ["10.2.3", "10.2.4", "6.1.6", "9.2.3", "10.2.8"], note = "from the app: *Exported*, *Paths Only*, *Paths and Components*, *Changed*, and *Unspaced*, *Incompatible* and *To Review* with the number of glyphs; below them your own" },
