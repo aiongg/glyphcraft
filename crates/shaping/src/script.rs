@@ -6,14 +6,19 @@
 
 use std::ops::Range;
 
-use icu_properties::PropertyNamesShort;
-use icu_properties::props::Script;
+use icu_properties::props::{GeneralCategory, GeneralCategoryGroup, Script};
 use icu_properties::script::ScriptWithExtensions;
+use icu_properties::{CodePointMapData, PropertyNamesShort};
 
 use crate::Tag;
 
 /// The ISO 15924 tag of the Common script, for text without a script of its own.
 pub const COMMON: Tag = Tag::new(b"Zyyy");
+
+/// Whether the character is a mark, by its general category: it belongs to the letter before it.
+pub fn is_mark(c: char) -> bool {
+    GeneralCategoryGroup::Mark.contains(CodePointMapData::<GeneralCategory>::new().get(c))
+}
 
 /// One run of one script.
 #[derive(Clone, Debug, PartialEq, Eq)]
