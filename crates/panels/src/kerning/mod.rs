@@ -22,7 +22,7 @@ pub struct Dragged(pub Vec<String>);
 
 /// The height of a row with a pair, the room of its picture and of its number.
 const ROW: f32 = 32.0;
-const PICTURE: f32 = 58.0;
+const PICTURE: f32 = 46.0;
 const VALUE: f32 = 46.0;
 /// The room of the line between the search's buttons and the window of the groups.
 const RULE: f32 = 5.0;
@@ -108,6 +108,24 @@ impl Columns {
         let left = Rect::from_min_size(pos2(from, row.top()), vec2(width, row.height()));
         let right = left.translate(vec2(width + gap::XS, 0.0));
         Columns { picture, left, right, value }
+    }
+
+    /// The number as wide as it needs, and the room of the two sides shared by what their names need: what one side
+    /// leaves free the other has.
+    fn fit(mut self, needs: [f32; 3]) -> Columns {
+        let [left, right, value] = needs;
+        self.value.min.x = self.value.right() - value;
+        let both = (self.value.left() - self.left.left() - 2.0 * gap::XS).max(0.0);
+        let width = if left + right <= both || left <= both / 2.0 {
+            left
+        } else if right <= both / 2.0 {
+            both - right
+        } else {
+            both / 2.0
+        };
+        self.left.set_width(width);
+        self.right.min.x = self.left.right() + gap::XS;
+        self
     }
 }
 
