@@ -912,8 +912,7 @@ impl Part for FilterWindow {
         if let [letter] = &*about.letters {
             let parts = parts(letter);
             if let Some(first) = parts.first() {
-                said.push(format!("{letter} follows {}.", listed_parts(&parts)));
-                base = Some((first.clone(), about.master.clone()));
+                base = Some((format!("{letter} follows {}.", listed_parts(&parts)), first.clone(), about.master.clone()));
             }
         } else if font.is_some() && said.is_empty() && about.letters.iter().take(FOLLOWING).all(|name| !parts(name).is_empty()) {
             said.push("These letters follow the letters they are made of.".to_owned());
@@ -943,12 +942,13 @@ impl Part for FilterWindow {
         } else if let Some(what) = sign {
             form::row(ui, "", |ui| glyphcraft_widgets::blocks::warning(ui, what));
         }
-        if let Some((name, master)) = base
-            && form::row(ui, "", |ui| button(ui, &format!("Open {name}")))
-        {
-            cx.close("23.1.1");
-            open_letters(cx, vec![name], master);
-            return;
+        if let Some((follows, name, master)) = base {
+            form::row(ui, "", |ui| glyphcraft_widgets::blocks::warning(ui, &follows));
+            if form::row(ui, "", |ui| button(ui, &format!("Open {name}"))) {
+                cx.close("23.1.1");
+                open_letters(cx, vec![name], master);
+                return;
+            }
         }
         // A font without a list of stems can't have them measured: they are added on its page.
         let slanting = self.steps.iter().any(|step| step.kind == Kind::Slanter);
