@@ -79,6 +79,9 @@ pub fn short(warning: &str) -> (String, String) {
     if warning.contains(FOLDS) {
         return told("", "Masters don’t match");
     }
+    if warning.contains("in some masters only") {
+        return told("", "Color in some masters only");
+    }
     if warning.starts_with("no .notdef glyph") {
         return told(".notdef", "Missing, a box is used");
     }

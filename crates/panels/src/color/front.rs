@@ -307,7 +307,7 @@ impl Front {
                 ui.painter().rect(hole, 2.0, look.pane, Stroke::new(1.0, look.edge), StrokeKind::Inside);
             }
             ui.painter().rect_stroke(rect, size::RADIUS, Stroke::new(1.0, look.quiet.gamma_multiply(0.5)), StrokeKind::Inside);
-            let response = response.on_hover_text(name);
+            let response = response.on_hover_text(hint(name, selection.is_some()));
             if self.stroke == is_stroke {
                 front = Some(response);
             } else if response.clicked() && fresh(ui) {
@@ -728,6 +728,11 @@ fn gradient_kinds(ui: &mut Ui, cx: &Cx<'_>, on: &Selected, told: &Told) {
     });
 }
 
+/// The name of a button of the fill and the stroke, and what to do first while it can't be used.
+fn hint(name: &str, usable: bool) -> String {
+    if usable { name.to_owned() } else { format!("{name}. Select a shape.") }
+}
+
 /// A row of choices with a drawing each, on a gray track; gives the one that was clicked. `now` is none when the things it
 /// stands for differ.
 fn segments(ui: &mut Ui, names: &[&str], now: Option<usize>, enabled: bool, paint: impl Fn(&Ui, usize, Rect)) -> Option<usize> {
@@ -751,7 +756,7 @@ fn segments(ui: &mut Ui, names: &[&str], now: Option<usize>, enabled: bool, pain
         if !enabled {
             ui.painter().rect_filled(rect, size::RADIUS, look.pane.gamma_multiply(0.6));
         }
-        if response.on_hover_text(*name).clicked() && enabled && fresh(ui) {
+        if response.on_hover_text(hint(name, enabled)).clicked() && enabled && fresh(ui) {
             picked = Some(at);
         }
     }

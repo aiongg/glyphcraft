@@ -12,7 +12,7 @@ use glyphcraft_kit::engine::cmd::layer_display::canvas_outline;
 use glyphcraft_kit::engine::model::{self, Glyph, Layer, LayerSide, Master};
 use glyphcraft_kit::letters::{BezPath, fill, flatten};
 use glyphcraft_tools::bbox::{drawn_box, knob_points, shown_box};
-use glyphcraft_tools::handles::{KnobEnd, gradient_knobs, selected_paths};
+use glyphcraft_tools::handles::{gradient_knobs, selected_paths};
 use glyphcraft_tools::{Scene, Selection, ShapeId, side_view};
 use glyphcraft_widgets::{Asked, color_paint};
 use kurbo::Affine;
@@ -195,19 +195,20 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, hand: &Hand, asked: &Asked) {
     marks::paint(ui, page, &hand.overlays, &at);
 }
 
-/// The start and the end of the gradients of the selected shapes, joined by a line; the Select tool drags them.
+/// The handles of the gradients of the selected shapes, joined by lines; the Select tool drags them.
 fn gradients(painter: &egui::Painter, open: &Open<'_>, selection: &Selection) {
     let look = &open.page.look;
     let seen = |at: Pos2| at.x.abs() < 1e6 && at.y.abs() < 1e6;
-    for knob in gradient_knobs(&open.layer, &selected_paths(selection), open.side) {
-        let (at, start) = (open.at(knob.at.x, knob.at.y), open.at(knob.start.x, knob.start.y));
-        if let Some(finish) = knob.finish.map(|finish| open.at(finish.x, finish.y)).filter(|_| knob.end == KnobEnd::Start)
-            && seen(start)
-            && seen(finish)
-        {
-            painter.line_segment([start, finish], Stroke::new(3.0, look.paper));
-            painter.line_segment([start, finish], Stroke::new(1.0, look.text));
+    let knobs = gradient_knobs(&open.layer, &selected_paths(selection), open.side);
+    for knob in &knobs {
+        let at = open.at(knob.at.x, knob.at.y);
+        if let Some(other) = knob.line.map(|p| open.at(p.x, p.y)).filter(|&other| seen(at) && seen(other)) {
+            painter.line_segment([at, other], Stroke::new(3.0, look.paper));
+            painter.line_segment([at, other], Stroke::new(1.0, look.text));
         }
+    }
+    for knob in &knobs {
+        let at = open.at(knob.at.x, knob.at.y);
         if seen(at) {
             painter.circle(at, if open.small { STOP.0 } else { STOP.1 }, look.paper, Stroke::new(1.5, look.hand));
         }

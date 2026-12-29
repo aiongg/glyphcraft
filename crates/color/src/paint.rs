@@ -666,6 +666,25 @@ fn ellipse(c0: Point, angle: f64, bounds: Rect) -> Option<Affine> {
     Some(Affine::translate(pivot) * Affine::rotate(angle.to_radians()) * Affine::scale_non_uniform(1.0, squash) * Affine::translate(-pivot))
 }
 
+/// The shapes of a full-colour layer that share the gradient of `shape` and are painted with it as
+/// one, over one box: the run of equal paint it lies in. `shape` alone when it
+/// has no gradient.
+pub fn gradient_run(layer: &Layer, shape: usize) -> Vec<usize> {
+    let own = |i: usize| layer.shapes.get(i).and_then(|s| look(s).ok()).filter(|l| matches!(l.fill, Some(Fill::Gradient(_))));
+    let Some(wanted) = own(shape) else { return vec![shape] };
+    let mut run = Vec::new();
+    for i in drawn_shapes(&layer.shapes) {
+        if own(i).as_ref() == Some(&wanted) {
+            run.push(i);
+        } else if run.contains(&shape) {
+            break;
+        } else {
+            run.clear();
+        }
+    }
+    run
+}
+
 /// The indices of the shapes in `shapes` that have an outline: paths and components.
 pub fn drawn_shapes(shapes: &[Shape]) -> Vec<usize> {
     shapes.iter().enumerate().filter(|(_, s)| matches!(s, Shape::Path(_) | Shape::Component(_))).map(|(i, _)| i).collect()

@@ -9,7 +9,7 @@ use glyphcraft_kit::engine::model::{ColorLabel, Font, Glyph, Shape as Drawn};
 use glyphcraft_kit::engine::{DocState, same_but_cuts, same_but_last_change};
 use glyphcraft_kit::{Cx, Look, Ui, Value, icons, json, size};
 
-use crate::Asked;
+use crate::{Asked, color_letters};
 
 /// The height of one line of words under the drawing.
 pub const LINE: f32 = 16.0;
@@ -166,7 +166,8 @@ impl GlyphCell<'_> {
         let letter = drawing.with_min_y(drawing.top() + Self::signs_height(self.named));
         let empty = cx.letters.outline(doc, name, master).is_none_or(|path| path.elements().is_empty());
         let character = self.glyph.unicodes.first().and_then(|code| char::from_u32(*code)).filter(|c| !c.is_control() && !c.is_whitespace());
-        if let Some(character) = character.filter(|_| empty) {
+        if color_letters::colored_in(ui.painter(), doc, (name, master), letter.shrink(3.0), look.ink) {
+        } else if let Some(character) = character.filter(|_| empty) {
             let font = FontId::proportional(letter.height() * 0.6);
             ui.painter().text(letter.center(), Align2::CENTER_CENTER, character, font, look.pale);
         } else {

@@ -2,7 +2,7 @@
 
 use egui::{Align, Layout, vec2};
 use glyphcraft_kit::controls::icon_button;
-use glyphcraft_kit::menu::{menu_button, menu_button_on, menu_check, menu_line, menu_row};
+use glyphcraft_kit::menu::{menu_button, menu_button_on, menu_check, menu_line, menu_row, menu_row_why};
 use glyphcraft_kit::{Cx, Look, Ui, gap, message, size};
 
 use super::editor::{self, Editor};
@@ -85,7 +85,7 @@ fn add(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>) {
     }
     // A master has one color drawing: each shape in it has its own color.
     let colored = here.drawings(Sort::Color).any(|layer| layer.master == here.master && layer.info.attrs.full_color);
-    if menu_row(ui, "Color", !colored) {
+    if menu_row_why(ui, "Color", !colored, "This master has its color drawing. Give each shape its own color.") {
         act::add_color(cx, here);
     }
     menu_line(ui);

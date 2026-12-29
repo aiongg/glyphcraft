@@ -4,7 +4,8 @@
 //!
 //! Package M11.2 (`docs/plans/M11.md` § 4 › M11.2) fills [`specs`]; rows: `colorPalette.list`,
 //! `colorPalette.addColor`, `colorPalette.removeColor`, `colorPalette.setColor`,
-//! `colorPalette.addPalette`, `colorPalette.removePalette`, `colorPalette.movePalette`.
+//! `colorPalette.addPalette`, `colorPalette.removePalette`, `colorPalette.movePalette`,
+//! `colorPalette.moveColor`.
 //!
 //! Every command takes an optional `master`: without it the font's `Color Palettes` is read and
 //! edited; with it, that master's own, which an edit creates from the font's palettes when the
@@ -93,6 +94,15 @@ pub fn specs() -> Vec<CommandSpec> {
             "{palette: number, to: number, master?: id} move one palette to another place; the ones between move by one. The first palette is the one apps show that offer no choice. Colors, names and backgrounds go with their palette, and instances whose `Color Palette for CPAL` or `for SVG` names a palette keep naming the same one → {palette: its new number, palettes: count}",
             has_doc,
             move_palette
+        ),
+        cmd!(
+            "colorPalette.moveColor",
+            "Move Color",
+            [],
+            None,
+            "{index: number, to: number, master?: id} move one color to another place in every palette; the ones between move by one. Layers, fills, strokes and gradients keep their colors → {index: its new number, colors: count, renumbered: [names of glyphs whose color numbers changed]}",
+            has_doc,
+            move_color
         ),
     ]
 }
@@ -302,17 +312,7 @@ fn move_palette(s: &mut Session, raw: &Value) -> Result<Value> {
 
 /// Gives the parameters that name a palette by its number the number it has now.
 fn follow(font: &mut Font, from: usize, to: usize) {
-    let now = |at: usize| {
-        if at == from {
-            to
-        } else if from < to && at > from && at <= to {
-            at - 1
-        } else if to < from && at >= to && at < from {
-            at + 1
-        } else {
-            at
-        }
-    };
+    let now = |at: usize| palette::moved_to(at, from, to);
     let renumbered = |params: &FontParams| -> Vec<(&'static str, usize)> {
         [COLOR_PALETTE_FOR_CPAL, COLOR_PALETTE_FOR_SVG]
             .into_iter()
@@ -343,6 +343,32 @@ fn follow(font: &mut Font, from: usize, to: usize) {
             set(&mut i.params, changes);
         }
     }
+}
+
+fn move_color(s: &mut Session, raw: &Value) -> Result<Value> {
+    let p = Params::new("colorPalette.moveColor", raw)?;
+    let font = s.font()?;
+    let master = owner(&p, font)?;
+    let (_, palettes) = current(&p, font, master.as_deref())?;
+    let (from, to) = (required(&p, "index")?, required(&p, "to")?);
+    let next = palettes.move_row(from, to).map_err(|e| p.bad(e.to_string()))?;
+    // Rows stop below 65,535, so a row that exists fits a palette index.
+    let now = move |i: u16| u16::try_from(palette::moved_to(usize::from(i), from, to)).unwrap_or(i);
+    let scope = Scope::new(font, master.as_deref());
+    let changed: Vec<String> =
+        font.glyphs.iter().filter(|g| g.layers.iter().any(|l| scope.covers(l) && indices(l).any(|i| now(i) != i))).map(|g| g.name.clone()).collect();
+    if from != to {
+        save(s, "Move Color", master.as_deref(), &next, Change::MovedRow { from, to }, |font| {
+            for name in &changed {
+                let mut g = font.glyph_mut(name)?;
+                for layer in g.layers.iter_mut().filter(|l| scope.covers(l)) {
+                    renumber(layer, &now);
+                }
+            }
+            Ok(())
+        })?;
+    }
+    Ok(json!({"index": to, "colors": next.rows(), "renumbered": changed}))
 }
 
 fn remove_color(s: &mut Session, raw: &Value) -> Result<Value> {
@@ -376,7 +402,7 @@ fn remove_color(s: &mut Session, raw: &Value) -> Result<Value> {
         for name in &later {
             let mut g = font.glyph_mut(name)?;
             for layer in g.layers.iter_mut().filter(|l| scope.covers(l)) {
-                renumber(layer, row16);
+                renumber(layer, &|i| if i > row16 { i - 1 } else { i });
             }
         }
         Ok(())
@@ -459,41 +485,40 @@ fn indices(layer: &Layer) -> impl Iterator<Item = u16> + '_ {
     entry.into_iter().chain(layer.shapes.iter().chain(background).filter_map(shape_attrs).flat_map(colours).filter_map(palette_row))
 }
 
-/// Moves every row after `removed` that `layer` uses down by one.
-fn renumber(layer: &mut Layer, removed: u16) {
+/// Gives every palette row that `layer` uses the number `now` names for it.
+fn renumber(layer: &mut Layer, now: &dyn Fn(u16) -> u16) {
     if let Some(PaletteEntry::Index(i)) = layer.info.attrs.color_palette
-        && i > removed
         && i != FOREGROUND_INDEX
+        && now(i) != i
     {
-        layer.info.attrs.color_palette = Some(PaletteEntry::Index(i - 1));
+        layer.info.attrs.color_palette = Some(PaletteEntry::Index(now(i)));
     }
-    renumber_shapes(&mut layer.shapes, removed);
+    renumber_shapes(&mut layer.shapes, now);
     // The layer's info is only written to when its background changes.
-    if layer.info.background.as_ref().is_some_and(|b| b.shapes.iter().any(|s| uses_later(s, removed)))
+    if layer.info.background.as_ref().is_some_and(|b| b.shapes.iter().any(|s| changes(s, now)))
         && let Some(b) = layer.info.background.as_mut()
     {
-        renumber_shapes(&mut b.shapes, removed);
+        renumber_shapes(&mut b.shapes, now);
     }
 }
 
-/// Whether `shape` uses a row after `removed`.
-fn uses_later(shape: &Shape, removed: u16) -> bool {
-    shape_attrs(shape).is_some_and(|a| colours(a).filter_map(palette_row).any(|i| i > removed))
+/// Whether `shape` uses a row that gets another number.
+fn changes(shape: &Shape, now: &dyn Fn(u16) -> u16) -> bool {
+    shape_attrs(shape).is_some_and(|a| colours(a).filter_map(palette_row).any(|i| now(i) != i))
 }
 
-fn renumber_shapes(shapes: &mut [Shape], removed: u16) {
+fn renumber_shapes(shapes: &mut [Shape], now: &dyn Fn(u16) -> u16) {
     for shape in shapes {
         // Only shapes that change are touched, so the others keep their shared storage.
-        if !uses_later(shape, removed) {
+        if !changes(shape, now) {
             continue;
         }
         let Some(attrs) = shape_attrs_mut(shape) else { continue };
         for c in colours_mut(attrs) {
             if let Color::Palette { index, .. } = c
-                && *index > removed
                 && *index != FOREGROUND_INDEX
             {
-                *index -= 1;
+                *index = now(*index);
             }
         }
     }
