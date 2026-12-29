@@ -104,7 +104,7 @@ pub fn data_key(content: &Content) -> String {
 
 /// A Font View cell's colour drawing of `glyph` in `mode` (see [`cell_mode`]); `None` when it has none.
 pub fn cell_color(font: &Font, glyph: &Glyph, mode: &Mode, src: &mut Sources<'_>) -> Option<Arc<ColorArt>> {
-    if !has_color(glyph, mode) {
+    if !has_color(font, glyph, mode) {
         return None;
     }
     content(font, glyph, mode, None, src).filter(|c| !c.is_empty()).map(|c| Arc::new(ColorArt::new(c)))

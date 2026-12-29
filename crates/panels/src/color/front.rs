@@ -9,14 +9,15 @@ use craft::ui::contract::Bind;
 use egui::{Color32, CornerRadius, Mesh, Pos2, Rect, Sense, Shape as Paint, Stroke, StrokeKind, Ui, pos2, vec2};
 use glyphcraft_kit::controls::{fresh, icon_button, words_in};
 use glyphcraft_kit::engine::color::layers::{ColorLayerKind, kind};
-use glyphcraft_kit::engine::color::paint::takes_paint;
+use glyphcraft_kit::engine::color::paint::{colr_glyph_target, inherits_color, shows_color, takes_paint};
 use glyphcraft_kit::engine::color::palette;
-use glyphcraft_kit::engine::model::Shape;
+use glyphcraft_kit::engine::model::{Font, Layer, Shape};
 use glyphcraft_kit::part::Live;
 use glyphcraft_kit::{Ask, Cx, Look, Tool, Value, gap, icons, json, size};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::color_pick::{Picker, Rgba, hex, paint_swatch, parse};
 use glyphcraft_widgets::fields::Num;
+use glyphcraft_widgets::shape_menu;
 
 use crate::layers::{batch, color_steps, show_drawing};
 
@@ -49,6 +50,49 @@ pub(super) struct Selected {
     shapes: Vec<usize>,
     /// The paths among them: a component has no stroke of its own.
     paths: Vec<usize>,
+    colors: Colors,
+}
+
+/// Where the colors of the components among some shapes come from.
+#[derive(Clone, Default)]
+struct Colors {
+    /// The glyphs whose colors components show.
+    from: Vec<String>,
+    /// Every one of the shapes is such a component: there is no fill of theirs to show.
+    all: bool,
+    /// The components with a color of their own over their glyph's, and those glyphs.
+    own: Vec<usize>,
+    over: Vec<String>,
+}
+
+impl Colors {
+    /// `drawn`: the layer is a color drawing, else the normal one, whose components keep nothing of their own.
+    fn of(font: &Font, layer: &Layer, master: &str, shapes: &[usize], drawn: bool) -> Colors {
+        let mut colors = Colors { all: !shapes.is_empty(), ..Colors::default() };
+        for &at in shapes {
+            let base = match layer.shapes.get(at) {
+                Some(Shape::Component(part)) => {
+                    font.glyph(&part.glyph).filter(|base| shows_color(font, base, master)).map(|base| (part, base.name.clone()))
+                }
+                _ => None,
+            };
+            let Some((part, name)) = base else {
+                colors.all = false;
+                continue;
+            };
+            let names = if !drawn || colr_glyph_target(font, part, master) {
+                &mut colors.from
+            } else {
+                colors.all = false;
+                colors.own.push(at);
+                &mut colors.over
+            };
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        colors
+    }
 }
 
 /// A color drawing the letter hasn't got yet, which the first color makes.
@@ -56,6 +100,8 @@ pub(super) struct Lacking {
     glyph: String,
     /// The shapes selected in the normal drawing; none for all.
     shapes: Vec<usize>,
+    /// The glyphs whose colors the letter shows as it is.
+    from: Vec<String>,
 }
 
 /// Where a color goes.
@@ -98,29 +144,20 @@ impl Goes {
         if whole {
             picked = (0..layer.shapes.len()).collect();
         }
-        let mut keeps = None;
-        let shapes: Vec<usize> = (picked.into_iter())
-            .filter(|at| {
-                let Some(shape) = layer.shapes.get(*at) else { return false };
-                let takes = takes_paint(font, &layer.master, shape);
-                if let (false, Shape::Component(own)) = (takes, shape) {
-                    keeps = Some(own.glyph.as_str());
-                }
-                takes
-            })
-            .collect();
+        let shapes: Vec<usize> = picked.into_iter().filter(|at| layer.shapes.get(*at).is_some_and(takes_paint)).collect();
         if shapes.is_empty() {
-            return match keeps {
-                Some(name) => Goes::No(format!("“{name}” keeps the colors of its own color drawing")),
-                None if whole => no("Draw something first"),
-                None => no("Select a shape"),
-            };
+            return no(if whole { "Draw something first" } else { "Select a shape" });
         }
         if kind(layer).is_none() {
-            return Goes::Lacks(Lacking { glyph: glyph.name.clone(), shapes: if whole { Vec::new() } else { shapes } });
+            let from = match inherits_color(font, glyph, &layer.master) {
+                true => Colors::of(font, layer, &layer.master, &shapes, false).from,
+                false => Vec::new(),
+            };
+            return Goes::Lacks(Lacking { glyph: glyph.name.clone(), shapes: if whole { Vec::new() } else { shapes }, from });
         }
         let paths = shapes.iter().copied().filter(|at| matches!(layer.shapes.get(*at), Some(Shape::Path(_)))).collect();
-        Goes::To(Selected { glyph: glyph.name.clone(), layer: id.to_owned(), shapes, paths })
+        let colors = Colors::of(font, layer, &layer.master, &shapes, true);
+        Goes::To(Selected { glyph: glyph.name.clone(), layer: id.to_owned(), shapes, paths, colors })
     }
 
     pub(super) fn selected(&self) -> Option<&Selected> {
@@ -150,7 +187,7 @@ impl Lacking {
         // Another master can be empty, drawn otherwise or have fewer colors: its drawing gets no color.
         let takes_color = |id: &str| {
             let Some(layer) = glyph.layer(id) else { return false };
-            let takes = |shape: &Shape| takes_paint(font, id, shape);
+            let takes = |shape: &Shape| takes_paint(shape);
             let shapes = match self.shapes.as_slice() {
                 [] => layer.shapes.iter().any(takes),
                 picked => picked.iter().all(|at| layer.shapes.get(*at).is_some_and(takes)),
@@ -247,6 +284,8 @@ impl Palette<'_> {
 
 /// What the answer says about the selection.
 struct Told {
+    /// Every shape is a component that shows its glyph's colors.
+    inherited: bool,
     any_gradient: bool,
     shared: Value,
 }
@@ -263,6 +302,9 @@ enum Kind {
 impl Told {
     /// `None` for shapes that differ.
     fn fill(&self) -> Option<Kind> {
+        if self.inherited {
+            return None;
+        }
         if self.any_gradient {
             return self.shared["gradientType"].as_str().map(|_| Kind::Gradient);
         }
@@ -341,13 +383,43 @@ pub(super) struct Front {
     widthless: bool,
 }
 
+/// "From A", a click on a name going to that glyph, and for components with a color of their own the way back.
+fn sources(ui: &mut Ui, cx: &Cx<'_>, goes: &Goes) {
+    let (from, own) = match goes {
+        Goes::To(on) => (&on.colors.from, Some(on)),
+        Goes::Lacks(lacking) => (&lacking.from, None),
+        Goes::No(_) => return,
+    };
+    if !from.is_empty() {
+        ui.horizontal_wrapped(|ui| {
+            ui.label("From");
+            for name in from {
+                if ui.link(name.as_str()).on_hover_text(format!("Open “{name}”")).clicked()
+                    && fresh(ui)
+                    && let Some(master) = cx.master()
+                {
+                    shape_menu::open(cx, vec![name.clone()], master.to_owned());
+                }
+            }
+        });
+    }
+    let Some(on) = own.filter(|on| !on.colors.own.is_empty()) else { return };
+    if ui.button(format!("Use Colors of {}", on.colors.over.join(", "))).clicked() && fresh(ui) {
+        let params = json!({"attribute": "color"});
+        cx.run("attributes.removeAttribute", on.about(params, &on.colors.own));
+    }
+}
+
 impl Front {
     /// Draws the top of the panel. Gives the place in the palette of the color in front.
     pub(super) fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, goes: &Goes, palette: &Palette<'_>) -> Option<usize> {
         let on = goes.selected();
         let answer = on.and_then(|on| self.asked.get(ui, cx, "attributes.describe", &on.on(json!({}))));
-        let told =
-            answer.map(|answer| Told { any_gradient: answer.value["anyGradient"].as_bool() == Some(true), shared: answer.value["shared"].clone() });
+        let told = answer.map(|answer| Told {
+            inherited: on.is_some_and(|on| on.colors.all),
+            any_gradient: answer.value["anyGradient"].as_bool() == Some(true),
+            shared: answer.value["shared"].clone(),
+        });
         self.bar_place = None;
         self.any_gradient = told.as_ref().is_some_and(|told| told.any_gradient);
         self.stops = told.as_ref().and_then(|told| told.stops().cloned());
@@ -372,6 +444,7 @@ impl Front {
                     }
                 });
             });
+            sources(ui, cx, goes);
             if let Some((on, told)) = selection
                 && !self.stroke
                 && told.any_gradient
@@ -506,6 +579,9 @@ impl Front {
                     let color = if stroke == self.stroke && self.open == Open::Front { self.picker.painted(color) } else { color };
                     paint_swatch(ui, rect, color);
                 }
+            }
+            None if told.inherited && !stroke => {
+                ui.painter().rect_filled(rect, size::RADIUS, Look::of(ui).band);
             }
             None => {
                 ui.painter().rect_filled(rect, size::RADIUS, Look::of(ui).band);

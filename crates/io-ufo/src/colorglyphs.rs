@@ -1191,9 +1191,7 @@ pub(crate) fn losses(font: &Font) -> Vec<String> {
     }
     let mut out = Vec::new();
     if attrs > 0 {
-        out.push(format!(
-            "the paint attributes of shapes on full-color layers other than a fill color or gradient, which the color layer list does not hold ({attrs})"
-        ));
+        out.push(format!("extra paint settings of shapes in color drawings ({attrs})"));
     }
     if layers > 0 {
         out.push(format!("the names, widths and other layer data of full-color layers in the color layer list ({layers})"));

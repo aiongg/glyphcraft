@@ -159,7 +159,7 @@ impl Art {
         let turn = self.turn;
         let files = &mut self.files;
         let Some(weight) = self.weights.get_mut(master) else { return };
-        let Some(glyph) = font.glyph(name).filter(|glyph| has_color(glyph, &weight.mode)) else {
+        let Some(glyph) = font.glyph(name).filter(|glyph| has_color(&font, glyph, &weight.mode)) else {
             weight.letters.0.remove(name);
             return;
         };
@@ -276,7 +276,7 @@ impl Art {
         let on = kinds::kind(layer);
         let mode = on.map_or_else(|| weight.mode.clone(), |kind| Mode::Layers { master: master.to_string(), kind });
         let mut art = None;
-        if has_color(glyph, &mode) {
+        if has_color(&font, glyph, &mode) {
             let mut shown = Glyph::clone(glyph);
             shown.layers.retain(|l| !hidden.contains(&l.id));
             let mut sources = Sources { assets, files: &mut self.files, text: swatch::text(setting.ink), palette: weight.palette };

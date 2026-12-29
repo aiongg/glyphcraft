@@ -5,8 +5,9 @@
 //! and the paths as a target object (`glyph`, `layer?`, `side?`, `shapes?`); without `shapes` it
 //! acts on every path of the layer. A command that a single listed path refuses changes nothing.
 //!
-//! A component takes a fill or a gradient as a whole, and no stroke, shadow or pattern: an export writes none for it. One
-//! whose glyph has a color drawing for the master keeps the colors of that ([`takes_paint`]).
+//! A component takes a fill or a gradient as a whole, and no stroke, shadow or pattern: an export writes none for it.
+//! Without a fill or a gradient of its own it shows the colors of its glyph, when that has any; removing the attribute
+//! "color" gets those back.
 //!
 //! A colour parameter is `"#RRGGBB"`, `"#RRGGBBAA"` or the palette form `{palette, alpha?}` the
 //! commands report, whose index must be a row of the palettes of the layer's master (65535, the
@@ -209,7 +210,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Remove Attribute",
             [],
             None,
-            "{glyph: name, layer: id (a full-color layer), side?, shapes?: [index] (paths, and for a gradient components too; default: every one), attribute: \"gradient\" | \"shadow\" | \"innerShadow\" | \"patternImage\"} remove one added style from the paths; without its gradient a path shows its fill color again. Refused when none of the paths has that attribute → {glyph, layer, shapes, attributes} (as `attributes.setStrokeWidth`)",
+            "{glyph: name, layer: id (a full-color layer), side?, shapes?: [index] (paths, and for a gradient components too; default: every one), attribute: \"gradient\" | \"shadow\" | \"innerShadow\" | \"patternImage\" | \"color\" (components only: their own fill and gradient, so that they show their glyph's colors)} remove one added style from the paths; without its gradient a path shows its fill color again. Refused when none of the paths has that attribute → {glyph, layer, shapes, attributes} (as `attributes.setStrokeWidth`)",
             has_doc,
             remove_attribute
         ),
@@ -415,7 +416,7 @@ fn find_targets(p: &Params, s: &Session, components: bool) -> Result<Targets> {
             r.layer.id, t.glyph
         )));
     }
-    let takes = |shape: &Shape| matches!(shape, Shape::Path(_)) || components && takes_paint(font, &r.layer.master, shape);
+    let takes = |shape: &Shape| matches!(shape, Shape::Path(_)) || components && takes_paint(shape);
     let shapes: Vec<usize> = if t.shapes.is_empty() {
         let all: Vec<usize> = r.parts.shapes.iter().enumerate().filter(|(_, shape)| takes(shape)).map(|(i, _)| i).collect();
         if all.is_empty() {
@@ -1065,6 +1066,8 @@ enum Style {
     Shadow,
     InnerShadow,
     Pattern,
+    /// A component's fill and gradient, without which it shows its glyph's colors.
+    OwnColor,
 }
 
 impl Style {
@@ -1075,6 +1078,7 @@ impl Style {
             Style::Shadow => a.shadow.is_some() || a.extra.get(Family::Glyphs, GLYPHS_SHADOW_KEY).is_some(),
             Style::InnerShadow => a.shadow_in.is_some() || a.extra.get(Family::Glyphs, GLYPHS_INNER_SHADOW_KEY).is_some(),
             Style::Pattern => a.extra.get(Family::Native, PATTERN_IMAGE_KEY).is_some(),
+            Style::OwnColor => a.fill_color.is_some() || has_gradient(a),
         }
     }
 
@@ -1085,7 +1089,7 @@ impl Style {
             Style::Gradient => (a.gradient.is_some(), "gradient"),
             Style::Shadow => (a.shadow.is_some(), "shadow"),
             Style::InnerShadow => (a.shadow_in.is_some(), "innerShadow"),
-            Style::Pattern => return Ok(()),
+            Style::Pattern | Style::OwnColor => return Ok(()),
         };
         if !typed && self.present(a) {
             return Err(
@@ -1112,6 +1116,10 @@ impl Style {
             Style::Pattern => {
                 a.extra.remove(Family::Native, PATTERN_IMAGE_KEY);
             }
+            Style::OwnColor => {
+                a.fill_color = None;
+                Style::Gradient.remove(a);
+            }
         }
     }
 }
@@ -1123,9 +1131,15 @@ fn remove_attribute(s: &mut Session, value: &Value) -> Result<Value> {
         "shadow" => Style::Shadow,
         "innerShadow" => Style::InnerShadow,
         "patternImage" => Style::Pattern,
-        other => return Err(p.bad(format!("`attribute` must be gradient, shadow, innerShadow or patternImage, got \"{other}\""))),
+        "color" => Style::OwnColor,
+        other => return Err(p.bad(format!("`attribute` must be gradient, shadow, innerShadow, patternImage or color, got \"{other}\""))),
     };
-    let t = if matches!(style, Style::Gradient) { paint_targets(&p, s)? } else { targets(&p, s)? };
+    let mut t = if matches!(style, Style::Gradient | Style::OwnColor) { paint_targets(&p, s)? } else { targets(&p, s)? };
+    if matches!(style, Style::OwnColor) {
+        let r = t.resolve(s.font()?)?;
+        let parts: Vec<usize> = t.shapes.iter().copied().filter(|&i| matches!(r.parts.shapes.get(i), Some(Shape::Component(_)))).collect();
+        t.shapes = parts;
+    }
     {
         let r = t.resolve(s.font()?)?;
         if !t.shapes.iter().any(|&i| r.parts.shapes.get(i).and_then(attrs_of).is_some_and(|a| style.present(a))) {

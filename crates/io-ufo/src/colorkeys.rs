@@ -47,9 +47,10 @@
 //! A gradient whose paint reads back as another one is also in the master's lib key [`GRADIENTS`]:
 //! the ellipse and the turn of a radial one, one that runs to the farthest corner of its box, the
 //! knob radius of a sweep, stops out of order or outside 0..1. It has base glyph → a list of
-//! `{index, geometry, offsets?}`: the place of the paint in the glyph's entry, the gradient's
-//! geometry as JSON and, where the stops differ, their offsets in the model's order. The colours
-//! are the paint's. Reading takes it for the gradient of that paint while the writer still gives the paint
+//! `{index, geometry, fill?, offsets?}`: the place of the paint in the glyph's entry, the gradient's
+//! geometry as JSON, the fill colour the shape keeps under the gradient (as JSON, which the list
+//! has no place for) and, where the stops differ, their offsets in the model's order. The colours
+//! of the gradient are the paint's. Reading takes it for the gradient of that paint while the writer still gives the paint
 //! the file has, so another tool's edit of the list wins; what no longer fits is dropped with a
 //! warning. The list itself paints the ellipse as a circle for other tools.
 //!
@@ -350,7 +351,7 @@ pub(crate) fn losses(font: &Font) -> Vec<String> {
         ));
     }
     if other > 0 {
-        out.push(format!("the attributes of components on full-color layers in the color layer list other than a fill color or gradient ({other})"));
+        out.push(format!("extra settings of components in color drawings ({other})"));
     }
     out
 }
@@ -365,10 +366,8 @@ fn paint_losses(c: &Component, colr: bool, added: &mut usize, other: &mut usize)
         None => vec![a.fill_color.unwrap_or(Color::Rgba(DEFAULT_FILL))],
     };
     *added += usize::from(colors.iter().any(|c| matches!(c, Color::Rgba(_))));
-    let kept = match &a.gradient {
-        Some(g) => ShapeAttrs { gradient: Some(g.clone()), ..Default::default() },
-        None => ShapeAttrs { fill_color: a.fill_color, ..Default::default() },
-    };
+    // A fill colour under a gradient is kept beside the list ([`GRADIENTS`]).
+    let kept = ShapeAttrs { fill_color: a.fill_color, gradient: a.gradient.clone(), ..Default::default() };
     let info = ComponentInfo { attrs: kept, ..Default::default() };
     *other += usize::from(*c.info != info);
 }
@@ -423,11 +422,15 @@ fn glyph_gradients(font: &Font, g: &Glyph, master: &str) -> Option<Value> {
             let Item::Paint(c) = item else { return None };
             let (own, back) = (c.info.attrs.gradient.as_ref()?, read_back(font, master, c)?);
             let same_stops = own.stops.len() == back.stops.len() && own.stops.iter().zip(&back.stops).all(|(a, b)| near(a.offset, b.offset));
-            if same_stops && same_geometry(own.kind, back.kind) {
+            let under = c.info.attrs.fill_color;
+            if same_stops && same_geometry(own.kind, back.kind) && under.is_none() {
                 return None;
             }
             let geometry = serde_json::to_string(&own.kind).ok()?;
             let mut entry = vec![("geometry", string(&geometry)), ("index", int(i64::try_from(index).ok()?))];
+            if let Some(fill) = under {
+                entry.insert(0, ("fill", string(&serde_json::to_string(&fill).ok()?)));
+            }
             if !same_stops {
                 entry.push(("offsets", array(own.stops.iter().map(|s| number(s.offset)).collect())));
             }
@@ -529,16 +532,22 @@ fn restore_gradients(font: &mut Font, master: &str, base: &str, entry: &Value) -
                 }
                 None => None,
             };
-            Some((index, (serde_json::from_str::<GradientKind>(text).ok()?, offsets)))
+            let fill = match e.get("fill") {
+                Some(v) => Some(serde_json::from_str::<Color>(v.as_str().filter(|t| t.len() <= MAX_GEOMETRY)?).ok()?),
+                None => None,
+            };
+            Some((index, (serde_json::from_str::<GradientKind>(text).ok()?, offsets, fill)))
         })
-        .collect::<Option<HashMap<usize, (GradientKind, Option<Vec<f64>>)>>>()?;
+        .collect::<Option<HashMap<usize, (GradientKind, Option<Vec<f64>>, Option<Color>)>>>()?;
     let Some(g) = font.glyph(base) else { return Some(false) };
     let items = g.layers.iter().filter(|l| l.master == master).filter_map(|l| listed(font, l).map(|item| (l, item))).enumerate();
     let mut made: HashMap<String, Component> = items
         .filter_map(|(index, (l, item))| {
             let Item::Paint(c) = item else { return None };
-            let (kind, offsets) = kinds.get(&index)?;
-            Some((l.id.clone(), with_geometry(font, master, c, *kind, offsets.as_deref())?))
+            let (kind, offsets, fill) = kinds.get(&index)?;
+            let mut made = with_geometry(font, master, c, *kind, offsets.as_deref())?;
+            made.info.attrs.fill_color = *fill;
+            Some((l.id.clone(), made))
         })
         .collect();
     let all = made.len() == kinds.len();
