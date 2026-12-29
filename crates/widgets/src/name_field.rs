@@ -171,6 +171,12 @@ impl NameField {
         NameField { in_font: true, ..NameField::default() }
     }
 
+    /// Empties the field and asks for the cursor, for the next glyph.
+    pub fn again(&mut self) {
+        self.typed.clear();
+        self.cursor = Cursor::default();
+    }
+
     /// Offers every glyph but `name`, as a letter can't be a part of itself.
     pub fn leave_out(&mut self, name: Option<String>) {
         if self.but != name {
