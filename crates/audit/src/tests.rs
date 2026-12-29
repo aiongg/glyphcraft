@@ -134,7 +134,7 @@ fn fixtures() -> Vec<(&'static str, Glyph)> {
             "check.outlines.almostOrthogonalHandle",
             o(vec![closed(vec![line(0.0, 0.0), off(50.0, 1.0), off(100.0, 50.0), curve(100.0, 100.0), line(0.0, 100.0)])]),
         ),
-        ("check.outlines.zeroLengthHandle", o(vec![closed(vec![line(0.0, 0.0), off(0.0, 0.0), off(70.0, 50.0), curve(100.0, 0.0)])])),
+        ("check.outlines.zeroLengthHandle", o(vec![closed(vec![smooth(0.0, 0.0), off(0.0, 0.0), off(70.0, 50.0), curve(100.0, 0.0)])])),
         (
             "check.outlines.nearCoincidentPoints",
             o(vec![closed(vec![line(0.0, 0.0), line(100.0, 0.0), line(100.0, 0.5), line(100.0, 100.0), line(0.0, 100.0)])]),
@@ -237,7 +237,7 @@ fn findings_carry_addresses_and_fixes() {
     assert_eq!(f.fix.map(|x| x.command), Some(Some("path.removeOverlap")));
 
     // One retracted handle is reported without a fix; both retracted can be tidied into a line.
-    let one = run(&o(vec![closed(vec![line(0.0, 0.0), off(0.0, 0.0), off(70.0, 50.0), curve(100.0, 0.0)])]), "check.outlines.zeroLengthHandle");
+    let one = run(&o(vec![closed(vec![smooth(0.0, 0.0), off(0.0, 0.0), off(70.0, 50.0), curve(100.0, 0.0)])]), "check.outlines.zeroLengthHandle");
     assert_eq!(one.findings[0].location.points, vec![[0, 1]]);
     assert_eq!(one.findings[0].message, "Handle 2 of path 1 sits on its node.");
     assert!(one.findings[0].fix.is_none());
@@ -251,6 +251,9 @@ fn findings_carry_addresses_and_fixes() {
 
 #[test]
 fn near_misses_are_not_reported() {
+    // A single handle retracted into a corner keeps the edge beside it straight.
+    let corner = o(vec![closed(vec![line(0.0, 0.0), off(0.0, 0.0), off(70.0, 50.0), curve(100.0, 0.0)])]);
+    assert!(run(&corner, "check.outlines.zeroLengthHandle").findings.is_empty());
     // A space has no contours on purpose, whatever its name.
     for (name, u) in [("space", Some(0x20)), ("nbspace", None), ("uni2009", None), ("space.tf", None)] {
         assert!(run(&glyph(name, u, vec![]), "check.outlines.noContours").findings.is_empty(), "{name}");

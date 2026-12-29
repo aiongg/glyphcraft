@@ -5,7 +5,7 @@
 use glyphcraft_geom::curve_faults::{self, Axis, Extreme, MIN_EXTREME_SEGMENT};
 use glyphcraft_geom::{Point, Vec2};
 
-use crate::contour::{Bez, Seg, angle_between, proper_cross, sign_changing_roots};
+use crate::contour::{Bez, Contour, Seg, angle_between, proper_cross, sign_changing_roots};
 use crate::{Hit, LayerInput, Nth, Params, Sink, Threshold, long_in, num, runs_on};
 
 /// Parameters this close to a segment's ends count as the ends.
@@ -173,7 +173,8 @@ pub(crate) fn almost_orthogonal_handle(input: &LayerInput<'_>, p: &Params<'_>, s
 }
 
 /// A handle at the same place as its node. With both handles of a segment retracted the
-/// segment is a line in disguise, which Tidy up fixes; a single one is reported only.
+/// segment is a line in disguise, which Tidy up fixes. A single one is reported at a smooth node only: at a corner it
+/// keeps a straight edge straight.
 pub(crate) fn zero_length_handle(input: &LayerInput<'_>, _: &Params<'_>, sink: &mut Sink) {
     for c in input.finite() {
         let mut others = None;
@@ -189,6 +190,7 @@ pub(crate) fn zero_length_handle(input: &LayerInput<'_>, _: &Params<'_>, sink: &
             let retracted: Vec<(usize, Point)> = hs.iter().filter(|(_, h, n)| h == n).map(|(i, h, _)| (*i, *h)).collect();
             match retracted.as_slice() {
                 [] => {}
+                [(i, _)] if !at_smooth_node(c, seg, *i) => {}
                 [(i, h)] => sink.push(
                     Hit::new("retracted", format!("Handle {i} of path {} sits on its node.", Nth(c.shape), i = Nth(*i)))
                         .points(vec![[c.shape, *i]])
@@ -207,6 +209,12 @@ pub(crate) fn zero_length_handle(input: &LayerInput<'_>, _: &Params<'_>, sink: &
             }
         }
     }
+}
+
+/// Whether the handle `index` of `seg` belongs to a smooth node.
+fn at_smooth_node(c: &Contour<'_>, seg: &Seg, index: usize) -> bool {
+    let node = if seg.ctrl.first().is_some_and(|(first, _)| *first == index) { seg.start } else { seg.end };
+    c.path.nodes.get(node).is_some_and(|node| node.smooth)
 }
 
 /// A smooth node whose incoming and outgoing directions differ by more than `maxAngle`, and by more than rounding to the grid

@@ -287,9 +287,9 @@ pub(crate) fn note_at(layer: &Layer, view: &View, at: Point, selection: &Selecti
     layer.info.annotations.iter().enumerate().rev().find(on).map(|(index, _)| index)
 }
 
-/// What a double click at `at` does about isolation: on the outline of a path it opens that path alone, beside what is open
-/// alone it leads back. `false` when it does neither.
-fn isolation(
+/// A double click beside everything leads out of what is open alone. `false` when it lies on something, or nothing is open.
+/// A path is opened alone from its row in *Layers*; a double click on its outline selects it, which the tool does.
+fn leads_out(
     session: &Session,
     tab: &mut Tab,
     (glyph, layer, side): (&str, &str, LayerSide),
@@ -300,13 +300,8 @@ fn isolation(
     let (Ok(font), data) = (session.font(), session.glyph_data().ok()) else { return false };
     let Some(mut scene) = Scene::from_font_side(font, data.as_deref(), glyph, Some(layer), side) else { return false };
     scene.hide_shapes(&session.hidden_shapes);
-    let alone = tab.alone().is_some();
-    scene.focus = focus.filter(|_| alone).map(<[usize]>::to_vec);
-    match hit_test(&scene, view, at, NEAR).map(|found| found.hit) {
-        Some(Hit::Segment { shape, .. } | Hit::Implied { shape, .. }) if !alone => isolate::path(tab, &scene.layer.shapes, shape),
-        Some(_) => false,
-        None => tab.go_out(),
-    }
+    scene.focus = focus.filter(|_| tab.alone().is_some()).map(<[usize]>::to_vec);
+    hit_test(&scene, view, at, NEAR).is_none() && tab.go_out()
 }
 
 /// Opens the component at `at` in its letter; `false` when there is none.
@@ -547,9 +542,9 @@ impl Hand {
                     (self.overlays, self.busy, self.image, self.width) = (Vec::new(), false, None, None);
                     return said;
                 }
-                // A path's outline opens it alone; a double click beside what is open alone leads back.
+                // A double click beside what is open alone leads back.
                 Did::Pointer(PointerEvent { kind: PointerKind::DoubleClick, pos, .. })
-                    if tool == "select" && isolation(session, tab, (&glyph, &layer, side), self.tools.edit_target().focus.as_deref(), &view, pos) =>
+                    if tool == "select" && leads_out(session, tab, (&glyph, &layer, side), self.tools.edit_target().focus.as_deref(), &view, pos) =>
                 {
                     self.tools.set_selection(session, tab.selection.clone());
                     continue;

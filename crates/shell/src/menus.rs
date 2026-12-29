@@ -58,7 +58,8 @@ pub fn refresh(app: &mut App) {
 pub fn bar(app: &App, cx: &Cx<'_>, mac: bool) -> MenuBar {
     let mut menus: Vec<Menu> = Vec::new();
     for menu in list::menus() {
-        if menu.name == APP_MENU && !mac {
+        // A menu with nothing but what comes later, such as Script, is not there yet.
+        if menu.name == APP_MENU && !mac || all_later(&menu.rows) {
             continue;
         }
         let mut nodes = nodes(app, cx, &menu.rows, mac);
@@ -78,6 +79,12 @@ pub fn bar(app: &App, cx: &Cx<'_>, mac: bool) -> MenuBar {
                 let item = Item::new(CommandRef::new(format!("{}{at}", rows::OPEN_FONT)), doc.shown_name()).platforms(Platforms::ALL);
                 Node::Item(item.check(app.window.font == Some(doc.id)))
             }));
+        }
+        match menu.name {
+            "View" => nodes = shows_apart(nodes),
+            // Help has no rows that do nothing.
+            "Help" => nodes.retain(|node| !matches!(node, Node::Item(item) if item.disabled_reason.as_deref() == Some(NOT_BUILT))),
+            _ => {}
         }
         menus.push(Menu::new(menu.name, tidy(nodes)));
     }
@@ -99,6 +106,37 @@ pub fn bar(app: &App, cx: &Cx<'_>, mac: bool) -> MenuBar {
         bar.tag_item(&CommandRef::new(id), role);
     }
     bar
+}
+
+fn all_later(rows: &[list::Node]) -> bool {
+    rows.iter().all(|node| match node {
+        list::Node::Line => true,
+        list::Node::Row(row) => row.later,
+    })
+}
+
+/// The rows that begin with *Show* in one submenu *Show*, at the place of the last of them.
+fn shows_apart(nodes: Vec<Node>) -> Vec<Node> {
+    let (mut rest, mut shows, mut place) = (Vec::new(), Vec::new(), 0);
+    for node in nodes {
+        match &node {
+            Node::Item(item) if item.label.starts_with("Show ") => {
+                shows.push(node);
+                place = rest.len();
+            }
+            // The lines between them part them in the submenu too.
+            Node::Separator => {
+                shows.push(Node::Separator);
+                rest.push(node);
+            }
+            _ => rest.push(node),
+        }
+    }
+    let shows = tidy(shows);
+    if !shows.is_empty() {
+        rest.insert(place.min(rest.len()), Node::submenu("Show", shows));
+    }
+    rest
 }
 
 fn moved(app: &App, cx: &Cx<'_>, id: &str) -> Node {
