@@ -455,6 +455,8 @@ pub struct History {
     pub redo: Vec<HistoryEntry>,
     /// How many of the oldest undo steps were given up, for their number or for memory.
     pub dropped: usize,
+    /// The numbers of the steps a script or an agent made ([`Session::mark_outside`]).
+    pub outside: std::collections::BTreeSet<u64>,
 }
 
 impl History {
@@ -1356,6 +1358,19 @@ impl Session {
         self.batch.is_none()
     }
 
+    /// A number that every step made from now on is at least; for [`Session::mark_outside`].
+    pub fn next_step(&self) -> u64 {
+        undo_steps::next_number()
+    }
+
+    /// Marks the undo steps made since `first` ([`Session::next_step`]) as made by a script or an agent.
+    pub fn mark_outside(&mut self, first: u64) {
+        for doc in &mut self.docs {
+            let made = doc.history.undo.iter().map(|entry| entry.step).filter(|step| *step >= first);
+            doc.history.outside.extend(made);
+        }
+    }
+
     /// Runs `f` as one undo step named `label`, as `command.batch` does: the documents `f`
     /// changes get one step each, and only when `f` succeeds. Inside a running batch `f` is part
     /// of that batch.
@@ -1679,7 +1694,12 @@ impl Session {
             let why = self.dialog_in_the_way().unwrap_or_else(|| "an interaction is running: commit or cancel it first".into());
             Err(EngineError::Disabled(id.to_string(), why))
         } else {
-            self.run_command(id, params, true, |_| Ok(()))
+            let script = (self.depth == 0 && id.starts_with("script.")).then(|| self.next_step());
+            let result = self.run_command(id, params, true, |_| Ok(()));
+            if let Some(first) = script {
+                self.mark_outside(first);
+            }
+            result
         };
         if logged {
             self.log_command(id, result.as_ref().map(drop).map_err(ToString::to_string), &before);

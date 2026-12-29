@@ -141,7 +141,7 @@ pub fn icon_control(ui: &mut Ui, icon: &str, tip: &str, enabled: bool) -> Button
 }
 
 /// As [`icon_control`]; `on` is for a button that shows which of several is on.
-fn icon_placed(ui: &mut Ui, icon: &str, tip: &str, enabled: bool, on: Option<bool>) -> ButtonOutput {
+pub(crate) fn icon_placed(ui: &mut Ui, icon: &str, tip: &str, enabled: bool, on: Option<bool>) -> ButtonOutput {
     let (place, _) = ui.allocate_exact_size(vec2(size::CONTROL, size::CONTROL), Sense::hover());
     let drawing = icons::on_pixels(place.center(), size::ICON, ui.ctx().pixels_per_point());
     let place = place.translate(drawing.center() - place.center());
