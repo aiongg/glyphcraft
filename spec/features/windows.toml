@@ -539,3 +539,17 @@ serves = ["11.6", "9.2.2"]
 rows = [
   { label = "Letters", serves = ["11.6"], note = "the line of the tab the window of the font shows, with what the menu and the three switches of the strip choose; a short line shows whole" },
 ]
+
+[[group.f]]
+id = "22.2.18"
+name = "Contextual Alternates"
+what = "Every contextual alternate rule of the font as columns of glyphs, without feature code."
+how = "*Window › Contextual Alternates*, *Set Contextual Alternate…* between two letters, or an example of `calt` in Font Info."
+when = "v1"
+ref = "ours"
+serves = ["7.1.5"]
+rows = [
+  { label = "Rules", serves = ["7.1.5"], note = "number, picture and name; dragged to another place; a sign for never used and for code written by hand" },
+  { label = "Between, After, Before", serves = ["7.1.5"], note = "the columns *Left*, *Changes* and *Right*; + adds groups that new glyphs join, or single glyphs" },
+  { label = "Text", serves = ["7.1.5", "11.6"], note = "the person's own, with the rule applied and the original pale behind it" },
+]

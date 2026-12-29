@@ -73,7 +73,12 @@ pub fn show_rule(ui: &Ui, cx: &Cx<'_>, ask: RuleAsked) {
 pub fn take_rule_asked(ui: &Ui, font: u64) -> Option<RuleAsked> {
     ui.data_mut(|data| {
         let here = data.get_temp::<(u64, RuleAsked)>(asked_rule()).is_some_and(|(of, _)| of == font);
-        if here { data.remove_temp::<(u64, RuleAsked)>(asked_rule()).map(|(_, ask)| ask) } else { None }
+        if !here {
+            return None;
+        }
+        let asked = data.get_temp::<(u64, RuleAsked)>(asked_rule());
+        data.remove::<(u64, RuleAsked)>(asked_rule());
+        asked.map(|(_, ask)| ask)
     })
 }
 

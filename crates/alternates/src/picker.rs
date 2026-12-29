@@ -114,7 +114,7 @@ fn groups(session: &mut Session, target: Target, rtl: bool) -> Result<Vec<GroupR
     let key = if right_side { "rightKerningGroup" } else { "leftKerningGroup" };
     let mut kerning: HashMap<String, Vec<String>> = HashMap::new();
     for glyph in font.glyphs.iter().filter(|g| g.export) {
-        let group = if right_side { &glyph.right_kerning_group } else { &glyph.left_kerning_group };
+        let group = if right_side { &glyph.kern_groups.right } else { &glyph.kern_groups.left };
         if let Some(group) = group.as_deref().filter(|group| !group.contains('"')) {
             kerning.entry(group.to_string()).or_default().push(glyph.name.to_string());
         }
@@ -210,13 +210,11 @@ impl Picker {
     }
 
     fn groups_at_left(&mut self, ui: &mut Ui, all: &[GroupRow], pen: Pen<'_>) {
-        let look = Look::of(ui);
         ScrollArea::vertical().id_salt("groups").auto_shrink(false).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             let mut section = "";
             // The start of a word stands before the letter in the code, the end behind it.
             let words = [("start", "Start of Word", self.target == Target::Before), ("end", "End of Word", self.target == Target::After)];
-            let glyphs_of = |name: &str| all.iter().filter(move |GroupRow(g)| g.section == name);
             for name in ["Glyphs", "Word", "Kerning Groups", "Classes", "Filters"] {
                 if name == "Word" {
                     heading(ui, name);
@@ -225,7 +223,7 @@ impl Picker {
                     }
                     continue;
                 }
-                for GroupRow(group) in glyphs_of(name) {
+                for GroupRow(group) in all.iter().filter(|GroupRow(g)| g.section == name) {
                     if section != group.section {
                         section = group.section;
                         heading(ui, section);
@@ -236,7 +234,6 @@ impl Picker {
                     self.group_row(ui, &key, &group.member.group, Some(group.member.count), true, sample, pen);
                 }
             }
-            let _ = look;
         });
     }
 
@@ -282,9 +279,7 @@ impl Picker {
             .iter()
             .filter(|g| g.export)
             .filter(|g| {
-                words.is_empty()
-                    || g.name.to_lowercase().contains(&words)
-                    || typed.is_some_and(|c| character(&pen.doc.font, &g.name) == Some(c))
+                words.is_empty() || g.name.to_lowercase().contains(&words) || typed.is_some_and(|c| character(&pen.doc.font, &g.name) == Some(c))
             })
             .map(|g| &*g.name)
             .collect();

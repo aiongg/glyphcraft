@@ -19,7 +19,7 @@ use glyphcraft_kit::menu::{context_menu, menu_button, menu_line, menu_row};
 use glyphcraft_kit::state::Question;
 use glyphcraft_kit::{Cx, Look, Part, Room, Value, gap, icons, json, size};
 use glyphcraft_widgets::blocks::{CodeText, RuleExamples, Tabs};
-use glyphcraft_widgets::code_place::CodePlace;
+use glyphcraft_widgets::code_place::{CodePlace, RuleAsked, show_rule};
 use glyphcraft_widgets::fields::{Cursor, Line};
 use glyphcraft_widgets::finder::{Choice, Finder};
 use glyphcraft_widgets::{Asked, Beside, ChangedGlyphs, changed_sign};
@@ -669,6 +669,11 @@ impl Features {
         }
         if let Some(one) = looked.chosen.and_then(|at| said.get(at)) {
             self.code.save(cx, hand);
+            // The contextual alternates have a window of their own.
+            if key.kind == Kind::Feature && one.key.name == "calt" {
+                show_rule(ui, cx, RuleAsked::At { entry: one.key.json(), bytes: (one.bytes.start, one.bytes.end) });
+                return;
+            }
             *self.next.borrow_mut() = Next { choose: Some(one.key.clone()), name: false, go: Some((one.bytes.clone(), true)) };
             ui.ctx().request_repaint();
         }

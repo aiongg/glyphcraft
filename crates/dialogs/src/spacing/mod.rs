@@ -5,7 +5,6 @@ pub mod auto_space;
 pub mod clean_up;
 pub mod groups;
 pub mod merge;
-pub mod other_form;
 mod pairs;
 mod preview;
 pub mod sample_text;

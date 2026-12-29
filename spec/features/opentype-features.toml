@@ -89,16 +89,16 @@ details = [
 id = "7.1.5"
 name = "Form by neighbor"
 what = "For example, another f before a question mark."
-how = "Cursor between the letters › right-click › *Use Another Form Here…*"
+how = "Cursor between the letters › right-click › *Set Contextual Alternate…*, or *Window › Contextual Alternates*"
 when = "v1"
 ref = "ours"
 fix = "In Glyphs, you write the rule by hand."
 details = [
-  "The menu offers the other forms of the two letters beside the cursor.",
-  "Without another form, it offers to add one.",
+  "The window opens with a new rule for the letter of the two that has alternates, and offers them.",
+  "Without an alternate, it offers to add one.",
   "The rule can be widened: after any of these letters, every letter that has such a form.",
   "It becomes normal code in `calt`, which apps have on by default. You can edit it.",
-  "The line shows the result at once, everywhere these letters meet.",
+  "A line of the person's own text shows the result at once.",
   "⌘Z takes the rule back.",
   "A rule can have a name and be turned off without losing its place. *(ours)*",
   "It can hold for the start or end of a word, alone or together with letters. *(ours)*",

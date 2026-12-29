@@ -114,8 +114,8 @@ impl Strip {
         let scale = em / units;
         // Styles that don't all fit are shown from the first one on.
         let many = self.styled.shows == Shows::All && (ends.1 - ends.0) as f32 * scale > letters.width() - 2.0 * BEFORE;
-        // A window of its own shows the whole line in its middle as long as it fits.
-        let whole = alone && ends.0 < ends.1 && (ends.1 - ends.0) as f32 * scale <= letters.width() - 2.0 * BEFORE + 1.0;
+        // A line that fits shows whole in the middle.
+        let whole = ends.0 < ends.1 && (ends.1 - ends.0) as f32 * scale <= letters.width() - 2.0 * BEFORE + 1.0;
         let center = match line.iter().find(|(place, ..)| Some(*place) == at_work && self.styled.shows != Shows::All) {
             _ if whole => (ends.0 + ends.1) / 2.0,
             _ if many => ends.0 + f64::from((letters.width() / 2.0 - BEFORE) / scale),

@@ -1,6 +1,6 @@
 //! Glyphs of the font as the window draws them.
 
-use egui::{Color32, Rect, Ui, vec2};
+use egui::{Color32, Rect, Ui};
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::{Cx, Look};
 
@@ -60,9 +60,4 @@ pub fn under(ui: &Ui, rect: Rect) {
 /// A thin line at the left of `rect`.
 pub fn before(ui: &Ui, rect: Rect) {
     ui.painter().vline(rect.left() + 0.5, rect.y_range(), Look::of(ui).rule());
-}
-
-/// Whether a press of the pointer was on none of `rects`.
-pub fn size_of(width: f32) -> egui::Vec2 {
-    vec2(width, glyphcraft_kit::size::CONTROL)
 }
