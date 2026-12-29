@@ -20,7 +20,7 @@
 //! | [`spell`] | a letter of a line as text |
 #![forbid(unsafe_code)]
 
-mod accent;
+pub mod accent;
 pub mod agents;
 pub mod clip;
 pub mod controls;
