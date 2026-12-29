@@ -173,6 +173,24 @@ fn a_gdef_mark_class_the_glyph_data_does_not_give_becomes_a_category() {
     assert_eq!(summary(&again).gdef, summary(&bytes).gdef);
 }
 
+/// A nonspacing mark is compiled without a width, so a mark that has one must not come back as nonspacing.
+#[test]
+fn a_mark_with_a_width_keeps_it_when_exported_again() {
+    let mut f = Font::new("Wide mark");
+    f.add_glyph("zzmark", vec![], 262.0).unwrap();
+    Arc::make_mut(&mut f.features).prefixes.push(entry("gdef", "table GDEF { GlyphClassDef , , [zzmark], ; } GDEF;"));
+    let width = |bytes: &[u8]| {
+        let d = crate::decompile(bytes, None).unwrap();
+        d.font.glyphs.get("zzmark").unwrap().layers.first().unwrap().width
+    };
+    let bytes = compile_ttf(&f, &Options::default()).unwrap().bytes;
+    assert_eq!(width(&bytes), 262.0);
+    let d = crate::decompile(&bytes, None).unwrap();
+    let again = compile_ttf(&d.font, &Options::default()).unwrap().bytes;
+    assert_eq!(width(&again), 262.0);
+    assert_eq!(summary(&again).gdef, summary(&bytes).gdef);
+}
+
 #[test]
 fn a_gdef_base_class_the_anchors_do_not_give_stays_code() {
     let mut f = Font::new("Bases");

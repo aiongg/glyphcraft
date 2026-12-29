@@ -63,7 +63,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Preview Line",
             [],
             None,
-            "{target?: \"master\" | \"instance\" | \"location\" | \"all\" (default: \"instance\" with `instance`, \"location\" with `location`, else \"master\"), master?: id or name (with \"master\": the master drawn; with \"all\": the strip's edges; default the first), instance?: id|name|index (with \"instance\": a static instance), location?: {axis tag: internal value} (with \"location\": axes not named stand at the origin master), text?: string, glyphs?: [names] (at most 1000 glyphs together; \"all\" shows the first), masters?: [id | null] (with \"master\" and `glyphs`: the master each of them is shown in, null for that of the line; two glyphs of one master are kerned in it, others in that of the line; glyphs in another master are drawn as outlines), settings?: \"area\" | \"panel\" (default area: which preview of the tab fills in what is left out), features?: [tags], script?: tag, language?: tag, direction?: \"ltr\" | \"rtl\" (default: that of the line's first letter), bidi?: bool (default false: runs of both directions, as preview.render), size?: pixels (8 to 2048: the strip height, for `scale`), color?: bool, palette?: index from 0 (with color), dark?: bool (with color: a dark ground, so Master Color Dark and white text color)} the preview line as data, laid out as `preview.render` draws it: each glyph where it stands on one line, with the advances and the kerning of the master or the instance, shaped with the features asked for. While an Edit View tab shows, what is left out comes from it: the text (with its direction and features) without `text` and `glyphs`, and what its preview shows (preview.setInstance) without `target`, `master`, `instance` and `location`; without a tab, `text` or `glyphs` is required. \"all\" is the first glyph once for each static instance whose eye is on, side by side by its advance there. A glyph that cannot be interpolated is left out with a warning. Draw each glyph from `font.glyphOutlines` at the same place; with `color`, a glyph with a `key` draws as `font.glyphArtwork` gives it under that key, with the same master, palette and dark → {target, extent: [0, length] (font units; x runs from the line's left end in either direction), items: [{glyph, x, advance, source: the master id, the instance's name (`#index` when the name does not find it), or \"location\", key?: string | null (with `color`; null: drawn as an outline)}], instances: [{index, name, visible, chosen}] (every static instance; chosen: the one the line shows), location: {axis tag: internal value} | null (\"all\"), range: [lower, upper] (the strip's edges, from Preview Descender and Preview Ascender), direction, scale: pixels per font unit | null (with `size`), warnings}",
+            "{target?: \"master\" | \"instance\" | \"location\" | \"all\" (default: \"instance\" with `instance`, \"location\" with `location`, else \"master\"), master?: id or name (with \"master\": the master drawn; with \"all\": the strip's edges; default the first), instance?: id|name|index (with \"instance\": a static instance), location?: {axis tag: internal value} (with \"location\": axes not named stand at the origin master), text?: string, glyphs?: [names] (at most 1000 glyphs together; \"all\" shows the first), masters?: [id | null] (with \"master\" and `glyphs`: the master each of them is shown in, null for that of the line; two glyphs of one master are kerned in it, others in that of the line; glyphs in another master are drawn as outlines), settings?: \"area\" | \"panel\" (default area: which preview of the tab fills in what is left out), features?: [tags], script?: tag, language?: tag, direction?: \"ltr\" | \"rtl\" (default: that of the line's first letter), bidi?: bool (default false: runs of both directions, as preview.render), size?: pixels (8 to 2048: the strip height, for `scale`), color?: bool, palette?: index from 0 (with color), dark?: bool (with color: a dark ground, so Master Color Dark and white text color)} the preview line as data, laid out as `preview.render` draws it: each glyph where it stands on one line, with the advances and the kerning of the master or the instance, shaped with the features asked for. While an Edit View tab shows, what is left out comes from it: the text (with its direction and features) without `text` and `glyphs`, and what its preview shows (preview.setInstance) without `target`, `master`, `instance` and `location`; without a tab, `text` or `glyphs` is required. \"all\" is the first glyph once for each static instance whose eye is on, side by side by its advance there. A glyph that cannot be interpolated is left out with a warning. Draw each glyph from `font.glyphOutlines` at the same place; with `color`, a glyph with a `key` draws as `font.glyphArtwork` gives it under that key, with the same master, palette and dark → {target, extent: [0, length] (font units; x runs from the line's left end in either direction), items: [{glyph, x, y?: above the baseline, left out on it, advance, source: the master id, the instance's name (`#index` when the name does not find it), or \"location\", key?: string | null (with `color`; null: drawn as an outline)}], instances: [{index, name, visible, chosen}] (every static instance; chosen: the one the line shows), location: {axis tag: internal value} | null (\"all\"), range: [lower, upper] (the strip's edges, from Preview Descender and Preview Ascender), direction, scale: pixels per font unit | null (with `size`), warnings}",
             has_doc,
             line_query
         ).on_showing_tab(leaves_out),
@@ -188,9 +188,9 @@ pub(super) struct Line {
     pub glyphs: Vec<String>,
     /// The master each of `glyphs` is shown in, where that isn't the line's.
     pub masters: Vec<Option<String>>,
-    /// Each glyph of `glyphs`: its origin's x on the line and its advance (0 for the extra glyphs shaping made of an
-    /// item).
-    pub advances: Vec<(f64, f64)>,
+    /// Each glyph of `glyphs`: its origin's x on the line and y above the baseline, and its advance (0 for the extra glyphs
+    /// shaping made of an item).
+    pub advances: Vec<(f64, f64, f64)>,
     /// The glyphs drawn in the text colour.
     pub ink: BezPath,
     pub colors: Vec<PlacedColor>,
@@ -622,7 +622,7 @@ pub(super) fn line(s: &mut Session, p: &Params, invert: bool, want_placed: bool,
         let first_of_item = last_item != Some(item);
         last_item = Some(item);
         let advance = if first_of_item { layout.placed.get(item).map_or(0.0, |placed| placed.advance) } else { 0.0 };
-        out.advances.push((x + shift, if advance.is_finite() { advance } else { 0.0 }));
+        out.advances.push((x + shift, y, if advance.is_finite() { advance } else { 0.0 }));
         let (art, outline) = found.entry((&**name, layer.id.as_str())).or_insert_with(|| {
             let art = mode.as_ref().and_then(|(source, mode)| {
                 let mut src = Sources { assets: assets.as_ref(), files: &mut files, text: text_color, palette };
@@ -1028,8 +1028,11 @@ fn line_query(s: &mut Session, v: &Value) -> Result<Value> {
         .zip(&drawn_line.advances)
         .zip(&drawn_line.arts)
         .zip(&drawn_line.masters)
-        .map(|(((glyph, (x, advance)), art), own)| {
+        .map(|(((glyph, (x, y, advance)), art), own)| {
             let mut item = json!({"glyph": glyph, "x": x, "advance": advance, "source": own.as_ref().unwrap_or(&source)});
+            if *y != 0.0 {
+                item["y"] = json!(y);
+            }
             if color {
                 keys.add(&mut item, glyph, art.as_deref());
             }

@@ -167,7 +167,7 @@ details = [
   "**Figures:** the endings in 7.1.7; `oneovertwo` and similar make fractions; `ordfeminine`, `ordmasculine` make ordinals",
   "**Ligatures:** names with `_` (7.1.2); `.liga`, `.dlig`, `.rlig`, `.hlig`",
   "**Languages:** `.loclXXX`, and the glyphs listed in 7.1.4; the list of scripts and languages",
-  "**Arabic and similar:** `.init`, `.medi`, `.fina` by place in the word; lam-alef ligatures",
+  "**Arabic and similar:** `.init`, `.medi`, `.fina`, `.isol` by place in the word; lam-alef ligatures",
   "**Indian and Southeast Asian scripts:** half forms, conjuncts, reph, vowel signs and more, from the glyph names",
   "**Asian widths and kana:** `.full`, `.half`, `.thirdwidth`, `.quartwidth`, `.proportional`, `.hori`, `.ruby`, `.hojo`, `.vert` for vertical text",
   "**Dotless i and j:** used by themselves under an accent above, once `idotless` and `jdotless` exist",

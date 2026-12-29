@@ -33,7 +33,7 @@
 //! with a warning naming it.
 //!
 //! Glyphs the mark writer would class otherwise than the lookups do get a category override:
-//! marks `Mark`/`Nonspacing`, ligatures the subcategory `Ligature`. The font's Propagate Anchors
+//! marks `Mark`/`Nonspacing` (`Spacing Combining` where they have an advance), ligatures the subcategory `Ligature`. The font's Propagate Anchors
 //! parameter is turned off, so export uses exactly the anchors read.
 //!
 //! `GDEF` comes back too ([`read_gdef`], [`apply_gdef`]): ligature carets by position become
@@ -1083,6 +1083,29 @@ pub(crate) fn apply_gdef(gdef: &GdefFound, leaving: &LayerGlyphs, d: &mut Decomp
     let classes_kept = gdef.has_classes && !classes_given;
     let carets_kept = gdef.has_carets && !(gdef.carets_complete && carets_fit);
     GdefGiven { classes: classes_given, all: !classes_kept && !carets_kept && !gdef.attach }
+}
+
+/// Export sets the advance of a nonspacing mark to 0. A mark that has an advance in the font, as many vowel signs of Indian
+/// scripts have, becomes a spacing one and keeps it.
+pub(crate) fn keep_mark_widths(font: &mut glyphcraft_model::Font) {
+    let Ok(data) = GlyphData::new() else { return };
+    let wide = |g: &glyphcraft_model::Glyph| g.layers.iter().any(|l| l.is_master_layer() && l.width != 0.0);
+    let marks: Vec<usize> = font
+        .glyphs
+        .iter()
+        .enumerate()
+        .filter(|(_, g)| wide(g))
+        .filter(|(_, g)| {
+            let props = glyph_props(g, &data, false);
+            props.category.as_deref() == Some("Mark") && props.sub_category.as_deref() == Some("Nonspacing")
+        })
+        .map(|(at, _)| at)
+        .collect();
+    for at in marks {
+        if let Some(mut g) = font.glyphs.get_mut_at(at) {
+            g.info.sub_category = Some("Spacing Combining".into());
+        }
+    }
 }
 
 #[cfg(test)]

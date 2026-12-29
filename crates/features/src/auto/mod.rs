@@ -496,9 +496,9 @@ const DERIVED: [&str; 2] = ["aalt", langsys::NAME];
 /// `f_i.sc` where the font has it; the other way round `f_i` would hide its letters from them.
 const FEATURE_ORDER: &[&str] = &[
     "aalt", "ccmp", "locl", "nukt", "akhn", "rphf", "rkrf", "pref", "blwf", "half", "vatu", "cjct", "pres", "abvs", "blws", "psts", "subs", "sinf",
-    "sups", "numr", "dnom", "frac", "afrc", "ordn", "lnum", "pnum", "tnum", "onum", "zero", "c2sc", "smcp", "c2pc", "pcap", "case", "init", "medi",
-    "med2", "fina", "fin2", "fin3", "dlig", "liga", "hlig", "rlig", "hist", "titl", "swsh", "ornm", "salt", "ssXX", "cvXX", "ital", "fwid", "hwid",
-    "pwid", "qwid", "twid", "hkna", "vkna", "pkna", "hojo", "ruby", "vert", "vrt2", "cpsp",
+    "sups", "numr", "dnom", "frac", "afrc", "ordn", "lnum", "pnum", "tnum", "onum", "zero", "c2sc", "smcp", "c2pc", "pcap", "case", "isol", "init",
+    "medi", "med2", "fina", "fin2", "fin3", "dlig", "liga", "hlig", "rlig", "hist", "titl", "swsh", "ornm", "salt", "ssXX", "cvXX", "ital", "fwid",
+    "hwid", "pwid", "qwid", "twid", "hkna", "vkna", "pkna", "hojo", "ruby", "vert", "vrt2", "cpsp",
 ];
 
 /// Where `name` sorts among the entries Update adds; names outside the order sort last, in the

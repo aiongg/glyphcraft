@@ -367,6 +367,12 @@ impl Classes {
         if class == 0 { self.zero.clone() } else { self.by.get(&class).cloned().unwrap_or_default() }
     }
 
+    /// The units of work [`Classes::glyphs`] is charged for.
+    fn work(&self, class: u16) -> usize {
+        let held = if class == 0 { self.zero.len() } else { self.by.get(&class).map_or(0, Vec::len) };
+        held.saturating_add(1)
+    }
+
     /// Whether `class` holds a glyph.
     fn has(&self, class: u16) -> bool {
         if class == 0 { !self.zero.is_empty() } else { self.by.contains_key(&class) }
@@ -1563,7 +1569,7 @@ impl<'a> Writer<'a> {
                         self.budget.charge(first.len().max(1))?;
                         let mut input = vec![first.clone()];
                         for k in rule.input_sequence() {
-                            self.budget.charge(self.count)?;
+                            self.budget.charge(cd.work(k.get()))?;
                             input.push(cd.glyphs(k.get()));
                         }
                         let records = self.records(rule.seq_lookup_records())?;
@@ -1616,8 +1622,11 @@ impl<'a> Writer<'a> {
                     let first = u16::try_from(c).ok().and_then(|c| firsts.remove(&c)).unwrap_or_default();
                     for rule in set.map_err(|e| read_err(what, e))?.chained_class_seq_rules().iter() {
                         let rule = rule.map_err(|e| read_err(what, e))?;
-                        let n = rule.backtrack_sequence().len() + rule.input_sequence().len() + rule.lookahead_sequence().len();
-                        self.budget.charge(n.saturating_mul(self.count.max(1)).saturating_add(first.len().max(1)))?;
+                        let work = |classes: &Classes, sequence: &[BigEndian<u16>]| {
+                            sequence.iter().map(|k| classes.work(k.get())).fold(0, usize::saturating_add)
+                        };
+                        let units = [work(&bcd, rule.backtrack_sequence()), work(&icd, rule.input_sequence()), work(&lcd, rule.lookahead_sequence())];
+                        self.budget.charge(units.into_iter().fold(first.len().max(1), usize::saturating_add))?;
                         let mut back: Vec<Vec<u16>> = rule.backtrack_sequence().iter().map(|k| bcd.glyphs(k.get())).collect();
                         back.reverse();
                         let mut input = vec![first.clone()];

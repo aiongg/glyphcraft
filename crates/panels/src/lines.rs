@@ -4,7 +4,7 @@
 use egui::{Align2, FontId, Rect, ScrollArea, pos2, vec2};
 use glyphcraft_kit::controls::{fresh, list_row, words_in};
 use glyphcraft_kit::engine::DocState;
-use glyphcraft_kit::{Caret, Cx, Look, Part, Place, Tool, Ui, Value, gap, json, size};
+use glyphcraft_kit::{Caret, Cx, Direction, Look, Part, Place, Tool, Ui, Value, gap, json, size};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::fields::trimmed;
 
@@ -43,9 +43,19 @@ impl Part for Lines {
                 let letters: Vec<&str> = line.letters.iter().take(MOST_LETTERS).map(String::as_str).collect();
                 let masters: Vec<Option<&String>> = (0..letters.len()).map(|at| line.own.get(&at).filter(|id| doc.font.master(id).is_ok())).collect();
                 let picture = Rect::from_min_size(rect.min, vec2(rect.width(), PICTURE));
+                let (script, language) = tab.features.language.clone().unzip();
+                let mut question = json!({"glyphs": letters, "master": master, "masters": masters, "target": "master",
+                    "features": tab.features.on, "script": script, "language": language, "bidi": tab.direction == Direction::Automatic});
+                let direction = match tab.direction {
+                    Direction::Automatic => None,
+                    Direction::LeftToRight => Some("ltr"),
+                    Direction::RightToLeft => Some("rtl"),
+                };
+                if let (Some(question), Some(direction)) = (question.as_object_mut(), direction) {
+                    question.insert("direction".to_owned(), json!(direction));
+                }
                 if !letters.is_empty()
-                    && let Some(answer) =
-                        set.get(ui, cx, "preview.line", &json!({"glyphs": letters, "master": master, "masters": masters, "target": "master"}))
+                    && let Some(answer) = set.get(ui, cx, "preview.line", &question)
                 {
                     paint(ui, cx, doc, master, picture, &answer);
                 }
@@ -85,7 +95,8 @@ fn paint(ui: &Ui, cx: &Cx<'_>, doc: &DocState, master: &str, room: Rect, answer:
         if left > room.right() {
             continue;
         }
-        cx.letters.paint(&painter, doc, glyph, item["source"].as_str().unwrap_or(master), pos2(left, baseline), scale, ink);
+        let at = pos2(left, baseline - item["y"].as_f64().unwrap_or(0.0) as f32 * scale);
+        cx.letters.paint(&painter, doc, glyph, item["source"].as_str().unwrap_or(master), at, scale, ink);
     }
 }
 

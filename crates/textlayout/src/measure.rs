@@ -100,6 +100,8 @@ struct Segment {
     first: usize,
     count: usize,
     direction: ShapeDirection,
+    /// It holds a letter the font lacks.
+    lacking: bool,
 }
 
 /// What every segment is shaped with.
@@ -138,11 +140,12 @@ pub(crate) fn measure(
     // A poisoned lock only costs the cache.
     let mut guard = m.cache.maps.lock().ok();
     let mut maps = guard.as_deref_mut();
-    let mut seg = Segment { text: String::new(), first: 0, count: 0, direction: direction_of(0) };
+    let mut seg = Segment { text: String::new(), first: 0, count: 0, direction: direction_of(0), lacking: false };
     for i in 0..n {
         let c = match items.get(i) {
             Some(Item::Glyph { name, typed }) => m.shaper.char_of(font, name, *typed),
-            Some(Item::Missing(c)) if crate::strings::is_ignorable(*c) => Some(*c),
+            // Letters join to one the font lacks.
+            Some(Item::Missing(c)) => Some(*c),
             _ => None,
         };
         let Some(c) = c else {
@@ -161,12 +164,23 @@ pub(crate) fn measure(
         }
         seg.text.push(c);
         seg.count += 1;
+        seg.lacking |= is_lacking(items.get(i));
         if matches!(breaks.get(i), Some(Break::Allowed | Break::Mandatory)) {
             flush(&mut seg, &with, maps.as_deref_mut(), &mut out);
         }
     }
     flush(&mut seg, &with, maps, &mut out);
+    // A letter the font lacks keeps the room the layout gives it.
+    for (item, (advance, joined)) in items.iter().zip(out.advances.iter_mut().zip(&mut out.joined)) {
+        if is_lacking(Some(item)) {
+            (*advance, *joined) = (None, false);
+        }
+    }
     out
+}
+
+fn is_lacking(item: Option<&Item>) -> bool {
+    matches!(item, Some(Item::Missing(c)) if !crate::strings::is_ignorable(*c))
 }
 
 /// The cache map of a direction.
@@ -188,7 +202,7 @@ fn flush(seg: &mut Segment, with: &With<'_>, maps: Option<&mut WidthMaps>, out: 
     let widths: &[Width] = match map {
         Some(map) => {
             if !map.contains_key(seg.text.as_str()) {
-                match shape_segment(with, &seg.text, seg.direction) {
+                match shape_segment(with, seg) {
                     Ok(w) => {
                         if map.len() >= MAX_CACHED_SEGMENTS {
                             map.clear();
@@ -202,7 +216,7 @@ fn flush(seg: &mut Segment, with: &With<'_>, maps: Option<&mut WidthMaps>, out: 
             }
             map.get(seg.text.as_str()).map_or(&[], |w| &**w)
         }
-        None => match shape_segment(with, &seg.text, seg.direction) {
+        None => match shape_segment(with, seg) {
             Ok(w) => {
                 shaped = w;
                 &shaped
@@ -221,11 +235,13 @@ fn flush(seg: &mut Segment, with: &With<'_>, maps: Option<&mut WidthMaps>, out: 
     }
     seg.text.clear();
     seg.count = 0;
+    seg.lacking = false;
 }
 
-/// The width of every character of `text` shaped in one direction: each cluster's advance on its
+/// The width of every character of the segment shaped in one direction: each cluster's advance on its
 /// first character (its vertical advance, in vertical text).
-fn shape_segment(with: &With<'_>, text: &str, direction: ShapeDirection) -> Result<Box<[Width]>, String> {
+fn shape_segment(with: &With<'_>, seg: &Segment) -> Result<Box<[Width]>, String> {
+    let (text, direction) = (seg.text.as_str(), seg.direction);
     let starts: Vec<usize> = text.char_indices().map(|(b, _)| b).collect();
     let mut widths = vec![Width { advance: 0.0, joined: true }; starts.len()];
     let vertical = !direction.is_horizontal();
@@ -242,9 +258,11 @@ fn shape_segment(with: &With<'_>, text: &str, direction: ShapeDirection) -> Resu
             advances: Some(&live_advance),
             vertical: vertical.then_some(&live_vertical as &dyn Fn(u16) -> Option<VerticalMetrics>),
             drop_ignorable: false,
+            by_character: false,
         };
         let glyphs = glyphcraft_shaping::shape(with.shaper.shaping_font(), &request).map_err(|e| e.to_string())?;
-        for g in glyphs {
+        // The width of the font's own sign for a missing letter does not count.
+        for g in glyphs.into_iter().filter(|g| g.glyph != 0 || !seg.lacking) {
             let at = script.range.start + g.cluster as usize;
             let k = starts.partition_point(|b| *b <= at).saturating_sub(1);
             if let Some(w) = widths.get_mut(k) {

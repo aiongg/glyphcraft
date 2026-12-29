@@ -15,11 +15,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use base64::Engine as _;
 use egui::{Rect, Ui, UiBuilder, pos2, vec2};
 use glyphcraft_kit::engine::Session;
-use glyphcraft_kit::{Cx, FilePick, Part, Room, Value, gap, json, plain};
-use glyphcraft_model::Font;
+use glyphcraft_kit::engine::preview_shapers::{PreviewPlace, full_shaper};
+use glyphcraft_kit::state::Features;
+use glyphcraft_kit::{Cx, Direction as Way, FilePick, Part, Room, Value, gap, json, plain};
 use glyphcraft_textlayout::layout::{LENGTH_RANGE, Options, layout};
 use glyphcraft_textlayout::preview::base_is_rtl;
-use glyphcraft_textlayout::{Direction, Item, MAX_PREVIEW_ITEMS, Text};
+use glyphcraft_textlayout::{Direction, Item, MAX_PREVIEW_ITEMS, Shaping, Text, tag};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::beside::Beside;
 use glyphcraft_widgets::print::Print;
@@ -80,6 +81,8 @@ struct Set {
     /// The letters shown in another master than `master`, by their places.
     own: BTreeMap<usize, String>,
     master: String,
+    direction: Way,
+    features: Features,
     page: [f64; 2],
     size: f64,
     color: bool,
@@ -397,6 +400,8 @@ impl Proof {
             letters: line.letters.iter().take(MAX_PREVIEW_ITEMS).cloned().collect(),
             own: line.own.iter().filter(|(_, id)| font.master(id).is_ok()).map(|(at, id)| (*at, id.clone())).collect(),
             master,
+            direction: tab.direction,
+            features: tab.features.clone(),
             page,
             size: LINE_SIZES.get(self.line_size.unwrap_or(LINE_SIZE)).copied().unwrap_or(72.0),
             color,
@@ -405,12 +410,13 @@ impl Proof {
 
     /// The pages to show, whether they are older than what is wanted, and why there are none.
     fn made(&mut self, ui: &Ui, cx: &Cx<'_>) -> (Option<Rc<Result<Made, String>>>, bool, String) {
-        let Some((_, request, number)) = &self.want else { return (None, false, String::new()) };
+        let Some((want, request, number)) = &self.want else { return (None, false, String::new()) };
+        let line = want.line.clone();
         let request = match request {
             Ok(request) => Arc::clone(request),
             Err(why) => return (None, false, (*why).to_owned()),
         };
-        let made = self.made.get(ui, cx, &number.to_string(), move |session| make(session, request));
+        let made = self.made.get(ui, cx, &number.to_string(), move |session| make(session, request, line));
         let (made, stale) = match made {
             Some(made) => (Some(made), false),
             None => (self.made.last(cx), true),
@@ -461,7 +467,8 @@ fn build(cx: &Cx<'_>, want: &Want) -> Result<Value, &'static str> {
     }
     let font = cx.font().ok_or("No font is open.")?;
     if let Some(set) = &want.line {
-        return set_line(font, set);
+        // The letters are set beside the window: their features are compiled there.
+        return Ok(json!({ "document": true, "layout": layout, "format": "pdf", "pageSize": page, "color": set.color }));
     }
     let shown = want.shown.as_ref().ok_or(PENDING)?;
     if want.sheet == ALL {
@@ -526,21 +533,32 @@ fn build(cx: &Cx<'_>, want: &Want) -> Result<Value, &'static str> {
     Ok(asked)
 }
 
-/// The request that prints the line of `set`: the lines of the engine's text layout on as many sheets as they need.
-fn set_line(font: &Font, set: &Set) -> Result<Value, &'static str> {
+/// The styles and sheets that print the line of `set` as the tab shows it: the lines of the engine's text layout on as many
+/// sheets as they need.
+fn set_line(session: &mut Session, set: &Set) -> Result<Value, &'static str> {
     const UNSET: &str = "The line cannot be set.";
+    // Code with errors leaves the letters as they were typed.
+    let place = PreviewPlace::Master(set.master.clone());
+    let shaper = if set.features.any() { full_shaper(session, &place).ok().and_then(Result::ok) } else { None };
+    let active: Vec<_> = set.features.on.iter().filter_map(|on| tag(on)).collect();
+    let localized = set.features.language.as_ref().and_then(|(script, language)| Some((tag(script)?, tag(language)?)));
+    let font = session.font().map_err(|_| UNSET)?;
     let upm = f64::from(font.units_per_em).max(1.0);
     let scale = set.size / upm;
     let [width, height] = set.page;
     let typed: String = set.letters.iter().filter_map(|name| font.glyph(name)?.unicodes.first().copied().and_then(char::from_u32)).collect();
-    let rtl = base_is_rtl(&typed, None);
+    let rtl = match set.direction {
+        Way::Automatic => base_is_rtl(&typed, None),
+        way => way == Way::RightToLeft,
+    };
     let mut text = Text::with_limit(MAX_PREVIEW_ITEMS).map_err(|_| UNSET)?;
     text.insert(0, set.letters.iter().map(|name| Item::glyph(name)).collect()).map_err(|_| UNSET)?;
     let options = Options {
         direction: if rtl { Direction::Rtl } else { Direction::Ltr },
         // Figures and Latin words keep their order in a line from right to left, and letters join as on the page.
-        bidi: true,
+        bidi: set.direction == Way::Automatic,
         cursive: true,
+        shaping: shaper.as_ref().map(|shaper| Shaping { shaper: shaper.as_ref(), active: &active, localized }),
         line_width: ((width - 2.0 * MARGIN) / scale).clamp(*LENGTH_RANGE.start(), *LENGTH_RANGE.end()),
         break_opportunities: true,
         masters: Some(&set.own),
@@ -551,7 +569,7 @@ fn set_line(font: &Font, set: &Set) -> Result<Value, &'static str> {
     let first = MARGIN + laid.ascender * scale;
     // At least one line on a sheet, however large it is.
     let room = ((height - MARGIN - FOOT_ROOM - 0.3 * set.size - first) / step).max(0.0) as usize + 1;
-    let mut lines: Vec<Vec<(&str, f64, f64, f64, usize)>> = vec![Vec::new(); laid.lines.len()];
+    let mut lines: Vec<Vec<(&str, f64, f64, usize)>> = vec![Vec::new(); laid.lines.len()];
     // The masters in use; the line's own is the first.
     let mut styles: Vec<&str> = vec![&set.master];
     for own in set.own.values() {
@@ -563,24 +581,25 @@ fn set_line(font: &Font, set: &Set) -> Result<Value, &'static str> {
         let style = set.own.get(&at).and_then(|own| styles.iter().position(|style| style == own)).unwrap_or(0);
         let Some(line) = lines.get_mut(placed.line) else { continue };
         let base = placed.line as f64 * laid.line_height;
-        if let Some(glyph) = &placed.glyph {
-            line.push((glyph, placed.x, placed.y + base, placed.advance, style));
-        }
+        line.extend(placed.glyph.iter().map(|glyph| (&**glyph, placed.x, placed.y + base, style)));
+        line.extend(placed.extra.iter().map(|(glyph, x, y)| (&**glyph, *x, *y + base, style)));
     }
+    let lengths: Vec<f64> = laid.lines.iter().map(|line| line.length).collect();
     let sheets: Vec<Value> = lines
         .chunks(room)
-        .map(|sheet| {
+        .zip(lengths.chunks(room))
+        .map(|(sheet, lengths)| {
             let lines: Vec<Value> = sheet
                 .iter()
+                .zip(lengths)
                 .enumerate()
-                .filter(|(_, line)| !line.is_empty())
-                .flat_map(|(at, line)| {
-                    let left = line.iter().map(|one| one.1).fold(f64::INFINITY, f64::min);
-                    let right = line.iter().map(|one| one.1 + one.3).fold(f64::NEG_INFINITY, f64::max);
-                    let x = if rtl { width - MARGIN - (right - left) * scale } else { MARGIN };
+                .filter(|(_, (line, _))| !line.is_empty())
+                .flat_map(|(at, (line, length))| {
+                    // A line from right to left ends at 0.
+                    let (left, x) = if rtl { (-length, width - MARGIN - length * scale) } else { (0.0, MARGIN) };
                     // The letters of each master are a line of their own, at the same place.
                     let of = |style: usize| {
-                        let line = || line.iter().filter(move |one| one.4 == style);
+                        let line = || line.iter().filter(move |one| one.3 == style);
                         line().next()?;
                         Some(json!({
                             "style": style,
@@ -597,14 +616,7 @@ fn set_line(font: &Font, set: &Set) -> Result<Value, &'static str> {
             json!({ "lines": lines })
         })
         .collect();
-    Ok(json!({
-        "document": true,
-        "layout": "placed",
-        "format": "pdf",
-        "pageSize": set.page,
-        "color": set.color,
-        "placed": { "styles": styles.iter().map(|master| json!({ "master": master })).collect::<Vec<_>>(), "sheets": sheets },
-    }))
+    Ok(json!({ "styles": styles.iter().map(|master| json!({ "master": master })).collect::<Vec<_>>(), "sheets": sheets }))
 }
 
 fn choose(cx: &Cx<'_>, other: Rc<RefCell<Option<PathBuf>>>) {
@@ -616,8 +628,14 @@ fn choose(cx: &Cx<'_>, other: Rc<RefCell<Option<PathBuf>>>) {
     });
 }
 
-/// Makes the pages, on a thread beside the window.
-fn make(session: &mut Session, request: Arc<Value>) -> Result<Made, String> {
+/// Makes the pages, on a thread beside the window. `line` is the one that the request lacks.
+fn make(session: &mut Session, mut request: Arc<Value>, line: Option<Set>) -> Result<Made, String> {
+    if let Some(set) = line {
+        let placed = set_line(session, &set)?;
+        if let Some(map) = Arc::make_mut(&mut request).as_object_mut() {
+            map.insert("placed".to_owned(), placed);
+        }
+    }
     static MADE: AtomicU64 = AtomicU64::new(0);
     let version = MADE.fetch_add(1, Ordering::Relaxed);
     let (pdf, pages) = match request.get("fonts") {
