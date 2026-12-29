@@ -240,7 +240,7 @@ mod tests {
         let tab = app.desk().add(vec!["two".to_owned(), "one".to_owned()]).unwrap();
         app.window.stand.front = Front::Tab(tab);
         let place = Place { line: 0, letter: 1 };
-        let near = Camera { x: 40.0, y: 7.0, scale: 3.0, room: [800.0, 600.0], covered: [0.0; 2] };
+        let near = Camera { x: 40.0, y: 7.0, scale: 3.0, room: [800.0, 600.0], covered: [0.0; 2], under: 0.0 };
         let now = app.desk().tab_mut(tab).unwrap();
         now.open_at(place);
         now.camera = Some(near);

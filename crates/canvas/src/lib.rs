@@ -239,7 +239,7 @@ struct Canvas {
     /// The linked guide and the letter before a drag.
     linked: linked::Before,
     /// The panel that lay over the page in the last frame.
-    cover: Option<Option<Rect>>,
+    cover: Option<(Option<Rect>, f32)>,
     /// The room between the rows of the last frame.
     apart: Option<f64>,
     /// Whether the last frame had lines or columns.
@@ -379,10 +379,13 @@ impl Part for Canvas {
         let turned = self.flow.replace((tab.id, plan.flow)).is_some_and(|(id, flow)| id == tab.id && flow != plan.flow);
         let fit = tab.fit.or_else(|| turned.then(|| if upright.is_some() { Fit::Letter } else { Fit::AllLines }));
         let cover = glyphcraft_kit::cx::cover(ui);
-        let covered = camera::covered(room, cover);
-        let [left, right] = covered;
+        // The window draws the floating control bar over the foot of this room.
+        glyphcraft_kit::cx::set_canvas_room(ui, room);
+        let floor = glyphcraft_kit::cx::floor(ui);
+        let covered = camera::covered(room, cover, floor);
+        let [left, right, hidden] = covered;
         // What no panel covers: only that counts for what is fitted, centered or scrolled into view.
-        let free = Rect::from_x_y_ranges(room.left() + left as f32..=room.right() - right as f32, room.y_range());
+        let free = Rect::from_x_y_ranges(room.left() + left as f32..=room.right() - right as f32, room.top()..=room.bottom() - hidden as f32);
         if let Some(fit) = fit.filter(|_| numbers.is_some()) {
             // Once more with the room that belongs to the zoom found.
             let scale = camera::fitted(tab, &plan, cx.font(), fit, free).scale;
@@ -397,8 +400,8 @@ impl Part for Canvas {
                     let across = Rect::from_min_size(free.min, egui::vec2(free.height().max(1.0), free.width().max(1.0)));
                     plan.flow.canvas_camera(camera::moved_in(plan.flow.plan_camera(before.beside_panels()), large, across))
                 } else {
-                    let whole = glyphcraft_kit::state::Camera { covered: [0.0; 2], ..before };
-                    glyphcraft_kit::state::Camera { covered, ..camera::moved_in(whole, large, room) }.beside_panels()
+                    let whole = glyphcraft_kit::state::Camera { covered: [0.0; 2], under: 0.0, ..before };
+                    glyphcraft_kit::state::Camera { covered: [left, right], under: hidden, ..camera::moved_in(whole, large, room) }.beside_panels()
                 }
             }
             (None, None) => camera::beginning(&plan, free),
@@ -431,10 +434,9 @@ impl Part for Canvas {
                 seen = camera::at_start(seen, x);
             }
         }
-        // A panel that opened over the letter in hand, or over the cursor.
-        if self.cover.replace(cover).is_some_and(|before| before != cover)
-            && let Some(cover) = cover.filter(|_| fit.is_none())
-        {
+        // A panel or the control bar that came to lie over the letter in hand, or over the cursor.
+        let foot_covered = (hidden > 0.0).then(|| Rect::from_x_y_ranges(room.x_range(), room.bottom() - hidden as f32..=room.bottom()));
+        if self.cover.replace((cover, floor)).is_some_and(|before| before != (cover, floor)) && fit.is_none() {
             let letter = tab.open_place().filter(|_| caret.is_none()).and_then(|place| plan.letter(place));
             let cursor = caret.and_then(|(_, at)| plan.caret(at.line, at.at));
             let place = letter
@@ -451,7 +453,8 @@ impl Part for Canvas {
                     kerning: None,
                     gaps: None,
                 };
-                if whole.area((place.0, place.1), (place.2, place.3)).intersects(cover) {
+                let area = whole.area((place.0, place.1), (place.2, place.3));
+                if cover.into_iter().chain(foot_covered).any(|over| area.intersects(over)) {
                     seen = camera::showing(seen, place);
                 }
             }
@@ -597,14 +600,6 @@ impl Part for Canvas {
         glyphcraft_kit::theme::as_window(ui, foot, |ui| {
             foot::show(ui, foot, &Page { look: Look::of(ui), ..page }, &mut self.features, &mut self.strip.styled)
         });
-        if let Some((row, letter)) = tab.open_place().filter(|_| large).and_then(|place| plan.letter(place)) {
-            let foot = if plan.flow.columns() {
-                page.screen(letter.x + letter.advance, row.baseline)
-            } else {
-                page.screen(letter.x + letter.advance / 2.0, row.bottom)
-            };
-            glyphcraft_kit::cx::set_letter_foot(ui, foot);
-        }
         let before = tab.camera;
         if before != Some(camera) || fit.is_some() || tab.came_back || tab.holds_open {
             // What a click did to the camera in this frame counts more.

@@ -89,7 +89,7 @@ impl Page<'_> {
     pub fn moved_to(&self, place: (f64, f64, f64, f64)) -> Camera {
         let flow = &self.plan.flow;
         let seen = showing(flow.plan_camera(self.camera.beside_panels()), place);
-        flow.canvas_camera(seen).with_covered(self.camera.covered)
+        flow.canvas_camera(seen).with_covered(self.camera.covers())
     }
 
     /// A place of the plan in the font units of a letter's glyph, which in a column can stand upright or lie on its side.
@@ -136,7 +136,7 @@ fn start(plan: &Plan, room: Rect) -> Camera {
     let room = if plan.flow.columns() { [height, width] } else { [width, height] };
     let [along, _] = room;
     let whole = plan.rows.first().map_or(1.0, |row| along / (row.ends().1 + MARGIN).max(1.0));
-    Camera { x: 0.0, y: 0.0, scale: whole.clamp(LEAST, 1.0), room, covered: [0.0; 2] }
+    Camera { x: 0.0, y: 0.0, scale: whole.clamp(LEAST, 1.0), room, covered: [0.0; 2], under: 0.0 }
 }
 
 /// The camera that brings `fit` into the window.
@@ -222,7 +222,7 @@ pub fn framed(page: &Page<'_>, frame: Rect) -> Option<Camera> {
     let (x, y) = page.spot(frame.center());
     let scale = (page.camera.scale * by).clamp(LEAST, MOST);
     (scale.is_finite() && scale > 0.0)
-        .then(|| Camera { x: x - width / scale / 2.0, y: y - height / scale / 2.0, scale, ..free }.with_covered(page.camera.covered))
+        .then(|| Camera { x: x - width / scale / 2.0, y: y - height / scale / 2.0, scale, ..free }.with_covered(page.camera.covers()))
 }
 
 /// The camera after the room changed its size. Around a large letter what stood in the middle stays there; else, and where
@@ -251,13 +251,20 @@ pub fn showing(camera: Camera, (left, top, right, bottom): (f64, f64, f64, f64))
 }
 
 /// How much of the page `cover` takes away at the left and at the right: from its inner edge to the edge of the page it stands
-/// at. Nothing where hardly any page would be left.
-pub fn covered(room: Rect, cover: Option<Rect>) -> [f64; 2] {
+/// at. The third number is `floor`, the height the floating control bar covers at the foot. Nothing where hardly any page
+/// would be left.
+pub fn covered(room: Rect, cover: Option<Rect>, floor: f32) -> [f64; 3] {
     const LEFT_OVER: f32 = 80.0;
-    let Some(own) = cover.map(|cover| cover.intersect(room)).filter(|own| own.is_positive()) else { return [0.0; 2] };
+    let under = if floor + LEFT_OVER > room.height() { 0.0 } else { f64::from(floor) };
+    let Some(own) = cover.map(|cover| cover.intersect(room)).filter(|own| own.is_positive()) else { return [0.0, 0.0, under] };
     let (left, right) = (own.right() - room.left(), room.right() - own.left());
-    let sides = if left < right { [f64::from(left), 0.0] } else { [0.0, f64::from(right)] };
-    if left.min(right) + LEFT_OVER > room.width() { [0.0; 2] } else { sides }
+    if left.min(right) + LEFT_OVER > room.width() {
+        [0.0, 0.0, under]
+    } else if left < right {
+        [f64::from(left), 0.0, under]
+    } else {
+        [0.0, f64::from(right), under]
+    }
 }
 
 /// Goes back to the start of the lines when `x` is seen from there too.
@@ -274,7 +281,7 @@ pub fn zoom_middle(tab: &mut Tab, by: f64) {
     let [width, height] = camera.room;
     // At its beginning: the upper left, or for columns from the right the upper right.
     if camera.y == 0.0 && (camera.x == 0.0 || (camera.x + width / camera.scale).abs() < 1e-6) {
-        tab.camera = Some(zoomed(camera, by, (0.0, 0.0)).with_covered(whole.covered));
+        tab.camera = Some(zoomed(camera, by, (0.0, 0.0)).with_covered(whole.covers()));
         return;
     }
     let middle = (camera.x + width / 2.0 / camera.scale, camera.y + height / 2.0 / camera.scale);
@@ -283,7 +290,7 @@ pub fn zoom_middle(tab: &mut Tab, by: f64) {
         let least = |at: f64, to: f64| if at >= 0.0 { to.max(0.0) } else { to };
         (to.x, to.y) = (least(camera.x, to.x), least(camera.y, to.y));
     }
-    tab.camera = Some(to.with_covered(whole.covered));
+    tab.camera = Some(to.with_covered(whole.covers()));
 }
 
 /// One point of the line's size is one point on the screen.
