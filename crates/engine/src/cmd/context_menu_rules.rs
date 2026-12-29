@@ -26,8 +26,15 @@ pub const GUIDE_PROPERTIES: &str = guide_drag::PROPERTIES_DIALOG;
 
 /// Commands that take selection targets but act on the whole layer when given none (their params docs say so), so
 /// they stay enabled without a selection.
-const WHOLE_LAYER_WITHOUT_TARGETS: &[&str] =
-    &["edit.copy", "edit.cut", "path.expandOutline", "path.expandOutlineForAllMasters", "path.eraseOpenCorners"];
+const WHOLE_LAYER_WITHOUT_TARGETS: &[&str] = &[
+    "edit.copy",
+    "edit.cut",
+    "path.expandOutline",
+    "path.expandOutlineForAllMasters",
+    "path.eraseOpenCorners",
+    "path.selectionToBackground",
+    "path.addSelectionToBackground",
+];
 
 /// The target lists a selection can fill, their parameter keys, and what to select for them.
 const OBJECT_TARGETS: &[(TargetKind, &str, &str)] = &[
