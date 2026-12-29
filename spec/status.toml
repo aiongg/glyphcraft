@@ -231,7 +231,7 @@
 "11.8" = { engine = "mostly", window = "mostly", old_window = "none", missing = "Auto Space, Paste Special, Suggest Groups, Auto Kern, Letters That Touch and contextual kerning work on lines only; a font from UFO or .glyphs sources is given no vert or vrt2 at export" }
 "11.9" = { engine = "n/a", window = "complete", old_window = "none" }
 "12.1.1" = { engine = "n/a", window = "complete", old_window = "mostly" }
-"12.1.2" = { engine = "n/a", window = "complete", old_window = "mostly" }
+"12.1.2" = { engine = "n/a", window = "mostly", old_window = "mostly", missing = "Three places for the control bar in Window › Control Bar, instead of the workspace Numbers at Letter" }
 "12.1.3" = { engine = "n/a", window = "complete", old_window = "complete" }
 "12.1.4" = { engine = "n/a", window = "complete", old_window = "partial" }
 "12.1.5" = { engine = "n/a", window = "complete", old_window = "mostly" }
