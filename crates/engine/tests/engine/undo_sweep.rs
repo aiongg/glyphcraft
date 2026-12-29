@@ -41,6 +41,7 @@ const WITHOUT_A_CALL: &[(&str, &str)] = &[
     ("script.openScriptsFolder", "a session here has no scripts folder"),
     ("script.reloadScripts", "a session here has no scripts folder"),
     ("sharing.answerDevice", "needs a device in the network"),
+    ("transform.restart", "`from` is a revision of the running program, which the file of calls cannot name"),
 ];
 
 /// Commands known to fail this test: engine faults, to be repaired.

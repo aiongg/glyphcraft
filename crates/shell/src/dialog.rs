@@ -172,8 +172,9 @@ fn framed(ui: &mut Ui, dialog: &Dialog, options: &mut dyn FnMut(&mut Ui), body: 
     let mut lost = None;
     let shown = CraftDialog::new(dialog.title.clone()).opened(Bind::bound(&mut open));
     let shown = if dialog.question {
-        let under = pos2(ctx.content_rect().center().x, ctx.content_rect().top() + title_bar);
-        let place = Place::Float(FloatPlace::corner_at(under, Align2::CENTER_TOP));
+        // In the middle of what is below the title bar.
+        let middle = ctx.content_rect().center() + vec2(0.0, title_bar / 2.0);
+        let place = Place::Float(FloatPlace::corner_at(middle, Align2::CENTER_CENTER));
         shown.title_rule(false).closable(false).overlay(|overlay| overlay.place(place))
     } else {
         let limits = |overlay: Overlay| {
