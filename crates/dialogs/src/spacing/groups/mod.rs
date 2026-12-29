@@ -241,7 +241,10 @@ impl Groups {
                     wanted = Some(Wanted::Delete(name.to_owned()));
                 }
             });
-            self.reveal = None;
+            // Kept until the list is there: a window just opened has none yet.
+            if !self.rows.is_empty() {
+                self.reveal = None;
+            }
             if let Some(row) = row.and_then(|at| self.rows.get(at)) {
                 *over = Some(Target::Group(row.name.clone()));
             }
