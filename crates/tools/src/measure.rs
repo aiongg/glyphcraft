@@ -5,7 +5,7 @@
 //! |---|---|
 //! | select the tool | the canvas labels every point and the deltas between on-curve nodes (`measure.coordinates`) |
 //! | drag | a ruler from the press to the pointer; its ends snap unless `Ctrl` is held; the canvas labels its crossings (`measure.ruler`) |
-//! | `Shift`+drag | the ruler stays horizontal or vertical, whichever is nearer |
+//! | `Shift`+drag | the ruler stays level or upright, in a leaning master also along the slant or at right angles to it, whichever is nearest |
 //! | press or drag, for Measure Sidebearings | the ruler lies over the whole width at that height ([`Measures::Sides`]) |
 //! | `G` while dragging | a measurement guide along the ruler (`guide.add` and `guide.toggleMeasurement` as one step) |
 //! | `Escape` | removes the ruler |
@@ -16,7 +16,7 @@
 //! The ruler stays after the button comes up, until the next press or a tool change. The tool
 //! changes nothing but the guide `G` asks for.
 
-use glyphcraft_geom::Point;
+use glyphcraft_geom::{Point, Vec2};
 use serde_json::{Value, json};
 
 use crate::event::{Key, KeyEvent, PointerEvent, PointerKind};
@@ -44,10 +44,25 @@ pub struct MeasureTool {
     sides: Option<(f64, f64)>,
 }
 
-/// Where a ruler end lands: on the nearer axis with `Shift`, else snapped unless `Ctrl` is held.
+/// `p` moved onto the line through `a` that lies nearest to it: level, upright and, for a `slant` of sideways for one up
+/// that is not 0, along the slant and at right angles to it.
+fn lock(a: Point, p: Point, slant: f64) -> Point {
+    let v = p - a;
+    let square = if v.x.abs() >= v.y.abs() { Point::new(p.x, a.y) } else { Point::new(a.x, p.y) };
+    if slant == 0.0 || !slant.is_finite() {
+        return square;
+    }
+    let lean = Vec2::new(slant, 1.0) / slant.hypot(1.0);
+    let across = Vec2::new(lean.y, -lean.x);
+    let u = if v.dot(lean).abs() >= v.dot(across).abs() { lean } else { across };
+    let leaning = a + u * v.dot(u);
+    if dist(leaning, p) < dist(square, p) { leaning } else { square }
+}
+
+/// Where a ruler end lands: locked to a direction with `Shift`, else snapped unless `Ctrl` is held.
 fn land(cx: &Context<'_>, from: Option<Point>, p: Point, shift: bool, ctrl: bool) -> Point {
     if let (Some(a), true) = (from, shift) {
-        return if (p.x - a.x).abs() >= (p.y - a.y).abs() { Point::new(p.x, a.y) } else { Point::new(a.x, p.y) };
+        return lock(a, p, cx.scene.slant);
     }
     if ctrl {
         return p;
@@ -184,6 +199,23 @@ mod tests {
     use crate::selection::Selection;
     use crate::tool::ToolSettings;
     use crate::view::View;
+
+    #[test]
+    fn shift_locks_to_the_square_and_the_slant() {
+        let a = Point::new(100.0, 100.0);
+        let slant = 12f64.to_radians().tan();
+        // Level, upright, along the slant and at right angles to it, each from a little beside.
+        let lean = Vec2::new(slant, 1.0) * 500.0;
+        let across = Vec2::new(1.0, -slant) * 500.0;
+        assert_eq!(lock(a, Point::new(600.0, 103.0), slant), Point::new(600.0, 100.0));
+        assert_eq!(lock(a, Point::new(103.0, 600.0), slant), Point::new(103.0 - 3.0, 600.0));
+        assert!(dist(lock(a, a + lean + Vec2::new(3.0, 0.0), slant), a + lean) < 4.0);
+        assert!(dist(lock(a, a - across + Vec2::new(0.0, 3.0), slant), a - across) < 4.0);
+        let on_lean = lock(a, a + lean + Vec2::new(3.0, 0.0), slant) - a;
+        assert!(on_lean.cross(lean).abs() < 1e-6);
+        // An upright master keeps to level and upright.
+        assert_eq!(lock(a, a + lean, 0.0), Point::new(100.0, 600.0));
+    }
 
     #[test]
     fn over_the_sides_the_ruler_lies_where_one_presses() {
