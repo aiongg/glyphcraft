@@ -208,6 +208,8 @@ fn framed(ui: &mut Ui, dialog: &Dialog, options: &mut dyn FnMut(&mut Ui), body: 
                 unseen(&ctx, || body(ui, Some(inner)));
                 return;
             }
+            // As it is before the body, which may set the spacing of its own: measured again with that, the height flips.
+            let style = Arc::clone(ui.style());
             // craft gives the body a height without an end; the window shows what lies in the clip.
             let given = match needs {
                 // What hangs in its window has the height it needs: no window of its own grows with it.
@@ -236,7 +238,7 @@ fn framed(ui: &mut Ui, dialog: &Dialog, options: &mut dyn FnMut(&mut Ui), body: 
             if let Some(needs) = needs.filter(|_| apart) {
                 state.fit.follow(ui, needs, given, highest);
             }
-            state.style = Some(Arc::clone(ui.style()));
+            state.style = Some(style);
         });
     });
     let key = passed_on(&ctx);

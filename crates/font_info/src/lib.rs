@@ -156,6 +156,12 @@ impl FontInfo {
 const MOST_SAID: f32 = 80.0;
 
 impl Part for FontInfo {
+    fn held_texts(&self) -> Vec<String> {
+        let held =
+            [(self.features.is_typing(), "feature code"), (self.notes.is_typing(), "the note"), (self.exports.is_typing(), "a field in Exports")];
+        held.into_iter().filter(|(typing, _)| *typing).map(|(_, name)| name.to_owned()).collect()
+    }
+
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let Some(doc) = cx.doc() else { return };
         if self.of != Some(doc.id) {

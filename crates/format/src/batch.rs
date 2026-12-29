@@ -33,6 +33,7 @@ impl Batch {
     /// [`write_atomic`](crate::write_atomic) refuses. Not for a path [`diverted`](crate::output::diverted) from the disk.
     pub fn add(&mut self, path: &Path, bytes: &[u8]) -> Result<(), FormatError> {
         crate::output::check_clobber(path)?;
+        crate::includes::check(path, bytes).map_err(|e| FormatError::Io(format!("refusing to write {}: {e}", path.display())))?;
         let staging = Staging::default();
         craft_atomic::atomic_write_custom(&staging, RenameRetry::platform(), path, bytes).map_err(|e| FormatError::Io(e.to_string()))?;
         let staged = staging.0.into_inner().into_iter();

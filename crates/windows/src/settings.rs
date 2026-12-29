@@ -1,6 +1,7 @@
 //! 22.2.2 Settings: for the app on this computer. A choice counts as soon as it is made. The pages stand at the left, each
 //! with its icon.
 
+mod agents;
 mod appearance;
 mod colors;
 mod sample;
@@ -16,8 +17,14 @@ use glyphcraft_widgets::{Asked, asked};
 use crate::sample_texts::SampleTexts;
 
 /// The pages by name and icon.
-const PAGES: [(&str, &str); 5] =
-    [("Appearance", "display"), ("Colors", "color-layer"), ("Shortcuts", "keyboard"), ("Sample Texts", "tool-type"), ("Updates", "refresh")];
+const PAGES: [(&str, &str); 6] = [
+    ("Appearance", "display"),
+    ("Colors", "color-layer"),
+    ("Shortcuts", "keyboard"),
+    ("Sample Texts", "tool-type"),
+    ("AI Agents", "code"),
+    ("Updates", "refresh"),
+];
 /// Another part asks for a page by putting its name under this key of egui's memory before it opens the window.
 const PAGE: &str = "22.2.2.page";
 /// The list of pages, and one of its rows.
@@ -85,6 +92,7 @@ impl Part for Settings {
             }
             2 => self.shortcuts.show(&mut page, cx),
             3 => self.samples.show(&mut page, cx),
+            4 => agents::show(&mut page, cx),
             _ => {
                 if let Some(all) = self.all(&page, cx) {
                     updates::show(&mut page, cx, &all);

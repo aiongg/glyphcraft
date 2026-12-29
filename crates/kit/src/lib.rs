@@ -18,6 +18,7 @@
 #![forbid(unsafe_code)]
 
 pub mod accent;
+pub mod agents;
 pub mod clip;
 pub mod controls;
 pub mod cx;

@@ -83,6 +83,11 @@ impl Held {
         self.part = self.net.run("make", self.make);
     }
 
+    /// [`Part::held_texts`].
+    pub fn held_texts(&self) -> Vec<String> {
+        self.part.as_ref().and_then(|part| self.net.run("held texts", || part.held_texts())).unwrap_or_default()
+    }
+
     pub fn try_fault(&self, call: &str) {
         *self.net.trial.borrow_mut() = Some(call.to_owned());
     }

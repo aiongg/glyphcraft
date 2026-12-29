@@ -101,6 +101,11 @@ pub fn is_static(instance: &Instance) -> bool {
 }
 
 impl Exports {
+    /// Whether a field holds something that is not in the font yet.
+    pub fn is_typing(&self) -> bool {
+        self.typed.is_some()
+    }
+
     pub fn new() -> Exports {
         Exports {
             sheet: Sheet::new("instance"),

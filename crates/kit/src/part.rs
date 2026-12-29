@@ -51,6 +51,11 @@ pub trait Part {
     /// The part goes without one of its buttons: by Esc, the close button of the window, ⌘W, or because its font closes. What
     /// it was showing in the font is taken back here.
     fn closed(&mut self, _cx: &Cx<'_>) {}
+
+    /// What was typed into the part and is not in the font yet, by name. An agent does not close or quit over it.
+    fn held_texts(&self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 thread_local! {
