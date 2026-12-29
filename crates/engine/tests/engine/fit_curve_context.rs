@@ -309,3 +309,29 @@ fn a_dragged_length_changes_its_own_handles_and_one_undo_takes_it_back() {
     run(&mut s, "edit.undo", json!({}));
     assert_eq!(font_json(&s), before);
 }
+
+/// A handle of length zero has no direction of its own.
+#[test]
+fn a_zero_handle_goes_on_from_a_smooth_node_and_along_the_chord_from_a_corner() {
+    let first = |smooth: bool| {
+        let mut s = session(0.0, 100.0);
+        s.edit("smooth", |font| {
+            let mut g = font.glyph_mut("T")?;
+            let Some(Shape::Path(p)) = g.layer_mut("m01").and_then(|l| l.shapes.first_mut()) else { panic!("no path") };
+            // The line before the curve comes from below, and the curve ends higher.
+            p.nodes[0].smooth = smooth;
+            p.nodes[2] = node(200.0, 300.0, NodeKind::OffCurve);
+            p.nodes[3] = node(300.0, 300.0, NodeKind::Curve);
+            p.nodes.push(node(0.0, -200.0, NodeKind::Line));
+            Ok(())
+        })
+        .unwrap();
+        run(&mut s, "fitCurve.setHandleLength", json!({"glyph": "T", "segments": [[0, 3]], "percent": 50, "handle": "first"}));
+        let p = path(&s, 0);
+        ((p.nodes[1].x, p.nodes[1].y), percents(&mut s))
+    };
+    let (at, (a, b)) = first(true);
+    assert!(at == (0.0, 150.0) && near(a, 50.0) && near(b, 33.3), "{at:?} {a} {b}");
+    let (at, (a, b)) = first(false);
+    assert!(at == (150.0, 150.0) && near(a, 50.0) && b < 100.0, "{at:?} {a} {b}");
+}
