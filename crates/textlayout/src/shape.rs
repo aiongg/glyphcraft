@@ -32,7 +32,7 @@
 //! out again after a node or kerning edit, or for a second view of it, shapes nothing.
 //! [`PreviewShaper::shape_ahead`] fills that store on any thread.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::ops::Range;
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -102,6 +102,8 @@ const MAX_KEPT: usize = 4;
 #[derive(PartialEq, Eq)]
 struct ShapeKey {
     chars: Vec<Option<char>>,
+    /// The items before which a run ends.
+    apart: Vec<usize>,
     direction: Direction,
     levels: Option<Vec<u8>>,
     on: Vec<bool>,
@@ -197,7 +199,7 @@ impl PreviewShaper {
 
     /// Shapes `text` for the layouts in one direction and with kerning to come, which find it kept.
     pub fn shape_ahead(&self, font: &Font, text: &Text, direction: Direction, active: &[Tag], localized: Option<(Tag, Tag)>) {
-        shape_items(font, text, direction, None, &Shaping { shaper: self, active, localized }, true);
+        shape_items(font, text, (direction, None), None, &Shaping { shaper: self, active, localized }, true);
     }
 
     fn kept(&self, key: &ShapeKey) -> Option<Arc<Shaped>> {
@@ -313,7 +315,7 @@ impl Shaping<'_> {
             })
             .collect();
         let kerned = kerned && direction != Direction::Vertical && self.shaper.code().is_some_and(|code| code.kern);
-        ShapeKey { chars, direction, levels: levels.map(<[u8]>::to_vec), on: self.on(), kerned, language: self.language() }
+        ShapeKey { chars, apart: Vec::new(), direction, levels: levels.map(<[u8]>::to_vec), on: self.on(), kerned, language: self.language() }
     }
 
     /// [`opentype_language`] of Localized Forms' script and language.
@@ -436,8 +438,16 @@ type ShapedItems = Vec<Option<Vec<ShapedAs>>>;
 /// first); more than one glyph means the item became several. The second value is the first
 /// shaping error. `levels` holds the bidirectional level of every item (`None`: all read in
 /// `direction`), `kerned` whether the kerning of the font's code counts.
-pub(crate) fn shape_items(font: &Font, text: &Text, direction: Direction, levels: Option<&[u8]>, shaping: &Shaping<'_>, kerned: bool) -> Arc<Shaped> {
-    let key = shaping.key(font, text, direction, levels, kerned);
+pub(crate) fn shape_items(
+    font: &Font,
+    text: &Text,
+    (direction, levels): (Direction, Option<&[u8]>),
+    apart: Option<&BTreeSet<usize>>,
+    shaping: &Shaping<'_>,
+    kerned: bool,
+) -> Arc<Shaped> {
+    let mut key = shaping.key(font, text, direction, levels, kerned);
+    key.apart = apart.into_iter().flatten().copied().collect();
     if let Some(kept) = shaping.shaper.kept(&key) {
         return kept;
     }
@@ -461,7 +471,7 @@ pub(crate) fn shape_items(font: &Font, text: &Text, direction: Direction, levels
     let mut run_level = None;
     for (i, c) in key.chars.iter().enumerate() {
         let level = levels.and_then(|l| l.get(i).copied());
-        if c.is_none() || level != run_level {
+        if c.is_none() || level != run_level || key.apart.contains(&i) {
             run.flush(shaping.shaper, &request(run_level), &mut out, &mut error);
             run_level = level;
         }

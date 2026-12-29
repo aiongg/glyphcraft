@@ -33,7 +33,8 @@ pub(crate) enum Kind {
     Typed,
     /// Letters taken out one after the other.
     Deleted,
-    /// Another letter took the place of the open one. Undo takes it back with every tool, not only while one types.
+    /// Another letter took the place of the open one, or letters were put beside it. Undo takes it back with every tool,
+    /// not only while one types.
     Exchanged,
     /// A step of its own.
     Other,
