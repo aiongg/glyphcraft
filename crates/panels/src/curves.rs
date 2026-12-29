@@ -117,7 +117,8 @@ impl Part for Curves {
                 line(ui, CELL, |ui| {
                     ui.add_space(SIGN);
                     for step in first..first.saturating_add(per_row) {
-                        if picture(ui, step, cell, on, step_now == Some(step))
+                        let length = range.0 + (range.1 - range.0) * f64::from(step.saturating_sub(1)) / 7.0;
+                        if picture(ui, step, length, cell, on, step_now == Some(step))
                             && let Some(target) = &target
                         {
                             cx.run("fitCurve.applyStep", with(target.clone(), json!({"step": step})));
@@ -261,7 +262,7 @@ fn step_of(font: &Font, curves: &[Curve]) -> Option<u8> {
 
 /// One of the eight pictures in a cell `width` wide: a quarter curve, the rounder the lower its step; `on` for the one
 /// the curves are on. `true` when it was pressed.
-fn picture(ui: &mut Ui, step: u8, width: f32, enabled: bool, on: bool) -> bool {
+fn picture(ui: &mut Ui, step: u8, length: f64, width: f32, enabled: bool, on: bool) -> bool {
     let (cell, response) = ui.allocate_exact_size(vec2(width, CELL), if enabled { Sense::click() } else { Sense::hover() });
     let name = format!("Step {step}");
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, on, name.clone()));
@@ -284,6 +285,6 @@ fn picture(ui: &mut Ui, step: u8, width: f32, enabled: bool, on: bool) -> bool {
     let colour = if enabled { look.text } else { look.edge };
     ui.painter().add(CubicBezierShape::from_points_stroke(points, false, Color32::TRANSPARENT, Stroke::new(1.5, colour)));
     let clicked = enabled && response.clicked() && fresh(ui);
-    response.on_hover_text(name);
+    response.on_hover_text(format!("{} %", length.round()));
     clicked
 }
