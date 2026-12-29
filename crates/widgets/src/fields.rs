@@ -359,6 +359,7 @@ pub struct Num<'a> {
     cursor: Option<Cursor>,
     tip: Option<&'a str>,
     centred: bool,
+    hands_back: bool,
 }
 
 impl<'a> Num<'a> {
@@ -402,6 +403,7 @@ impl<'a> Num<'a> {
             cursor: None,
             tip: None,
             centred: false,
+            hands_back: false,
         }
     }
 
@@ -498,6 +500,11 @@ impl<'a> Num<'a> {
     /// The number and its unit stand in the middle of the field, as between two buttons.
     pub fn centred(self) -> Self {
         Num { centred: true, ..self }
+    }
+
+    /// Return leaves the field, so that the keys go to the canvas again: for a field that stands on it.
+    pub fn hands_back(self) -> Self {
+        Num { hands_back: true, ..self }
     }
 
     /// What the pointer over the field tells, in place of its name.
@@ -632,7 +639,12 @@ impl<'a> Num<'a> {
         if self.centred {
             field = field.format(|_| String::new());
         }
+        // Read before the field takes the key.
+        let enter = self.hands_back && ui.input(|input| input.key_pressed(Key::Enter));
         let out = field.show(ui);
+        if enter {
+            give_back(ui, out.edit.response.id, out.edit.events.committed().is_some());
+        }
         if let (true, Mixed::Same(Some(value)), false) = (self.centred, &self.value, text_focused(ui.ctx(), out.edit.response.id)) {
             let text = format!("{}{}", trimmed(*value, EXACT), self.unit.unwrap_or(""));
             let look = Look::of(ui);
@@ -657,12 +669,18 @@ pub struct Combo<'a> {
     value: Option<&'a str>,
     gray: &'a str,
     usual: &'a [String],
+    hands_back: bool,
 }
 
 impl<'a> Combo<'a> {
     /// `None` as `value` says that the things it stands for have different ones.
     pub fn new(name: &'a str, value: Option<&'a str>, usual: &'a [String]) -> Combo<'a> {
-        Combo { name, value, gray: "", usual }
+        Combo { name, value, gray: "", usual, hands_back: false }
+    }
+
+    /// As [`Num::hands_back`].
+    pub fn hands_back(self) -> Self {
+        Combo { hands_back: true, ..self }
     }
 
     /// What counts while the field is empty, shown in gray.
@@ -677,6 +695,23 @@ impl<'a> Combo<'a> {
             .placeholder(gray.to_owned())
             .sizing(Sizing::FillWidth)
             .id_salt(self.name.to_owned());
-        room(ui, width, size::CONTROL, |ui| field.show(ui)).edit.events.committed().cloned()
+        let enter = self.hands_back && ui.input(|input| input.key_pressed(Key::Enter));
+        let out = room(ui, width, size::CONTROL, |ui| field.show(ui));
+        let entered = out.edit.events.committed().cloned();
+        if enter {
+            give_back(ui, out.edit.response.id, entered.is_some());
+        }
+        entered
+    }
+}
+
+/// Takes the keys from the field a Return was typed into.
+fn give_back(ui: &Ui, field: Id, entered: bool) {
+    if entered || text_focused(ui.ctx(), field) {
+        ui.memory_mut(|memory| {
+            if let Some(focused) = memory.focused() {
+                memory.surrender_focus(focused);
+            }
+        });
     }
 }
