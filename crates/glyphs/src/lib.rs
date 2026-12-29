@@ -1,6 +1,7 @@
 //! 18.2 The Glyphs view: every glyph of the font in a grid or a table, the sidebar beside it and the foot below.
 #![forbid(unsafe_code)]
 
+mod aside;
 mod drop;
 mod filing;
 mod flow;
@@ -53,6 +54,8 @@ struct Glyphs {
     side: f32,
     show: Show,
     lister: shown::Lister,
+    /// What was selected and isn't shown.
+    aside: aside::Aside,
     /// The signs of the cells seen, and the facts under their names.
     marks: Marks,
     facts: Asked,
@@ -85,6 +88,10 @@ impl Part for Glyphs {
         let room = ui.max_rect();
         let (page, foot) = room.split_top_bottom_at_y(room.bottom() - size::FOOT);
         let mut list = self.lister.list(ui, cx);
+        // *Show in Glyphs View* lets go of the filter instead, when it hides what is selected.
+        if self.lister.current && cx.stand.overview.wish != Some(rows::SHOW) && glyphcraft_kit::controls::fresh(ui) {
+            self.aside.settle(cx, &list);
+        }
         if self.show == Show::Table {
             list = self.table.sorted(ui, cx, list);
         }

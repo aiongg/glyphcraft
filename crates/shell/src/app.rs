@@ -743,6 +743,13 @@ impl WindowApp for App {
     }
 }
 
+/// What the parts asked for while they were drawn, and the step of a drag on a number.
+#[must_use]
+pub(crate) struct Drawing {
+    asks: Vec<Ask>,
+    step: Option<scrub::Step>,
+}
+
 /// The state of a window's parts borrowed apart from what they read.
 pub(crate) struct Split<'a> {
     pub window: &'a mut Window,
@@ -794,6 +801,12 @@ fn page_colors(settings: &UserSettings) -> [Page; 2] {
 impl App {
     /// Draws with the window's own parts at hand, then carries out what they asked for.
     pub(crate) fn draw(&mut self, draw: impl FnOnce(Split<'_>)) {
+        let drawn = self.only_draw(draw);
+        self.after_draw(drawn);
+    }
+
+    /// The first half of [`App::draw`], for what is drawn inside something else that has to be finished first.
+    pub(crate) fn only_draw(&mut self, draw: impl FnOnce(Split<'_>)) -> Drawing {
         let asks = std::cell::RefCell::default();
         let mut stand = self.window.stand.clone();
         stand.preview_out = self.window.open.contains(&surfaces::PREVIEW);
@@ -817,7 +830,12 @@ impl App {
         if self.scrubbed.is_some() {
             self.ctx.request_repaint();
         }
-        match scrub::take().or_else(|| left().then_some(scrub::Step { back: false, over: true })) {
+        let step = scrub::take().or_else(|| left().then_some(scrub::Step { back: false, over: true }));
+        Drawing { asks, step }
+    }
+
+    pub(crate) fn after_draw(&mut self, Drawing { asks, step }: Drawing) {
+        match step {
             Some(step) => self.carry_out_drag(step, asks),
             None => self.carry_out(asks),
         }

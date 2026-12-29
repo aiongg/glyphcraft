@@ -379,6 +379,8 @@ impl Checks {
             Deed::Select(names) => cx.desk(move |_, stand| {
                 stand.picked = names.into_iter().collect();
                 stand.front = glyphcraft_kit::state::Front::Glyphs;
+                // A filter that hides them is let go of.
+                stand.overview.wish = Some("view.show-in-glyphs-view");
             }),
             Deed::Master(id) => show_master(ui, cx, &id),
             Deed::Exports => show_exports(ui, cx),

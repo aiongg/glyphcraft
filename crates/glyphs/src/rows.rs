@@ -16,7 +16,8 @@ pub(crate) fn delete(cx: &Cx<'_>, names: Vec<String>) {
     if names.is_empty() {
         return;
     }
-    if other_users(font, &names).is_empty() {
+    let go: Vec<String> = names.iter().filter(|name| font.glyph(name).is_some_and(|glyph| !glyph.info.locked)).cloned().collect();
+    if other_users(font, &go).is_empty() {
         acting::remove(cx, json!({ "glyphs": names, "metricsKeys": "dissolve" }));
     } else {
         cx.open("23.2.6");

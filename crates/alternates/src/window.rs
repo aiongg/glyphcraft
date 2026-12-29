@@ -21,6 +21,7 @@ use crate::column::{self, Column};
 use crate::draw::{Pen, before as line_before, under};
 use crate::list::{self, List, Row};
 use crate::model::{Form, Member, Rule};
+use crate::past::{Holds, Past, newest};
 use crate::picker::{Groups, Picker, Target};
 use crate::words::{self, Words};
 
@@ -54,6 +55,9 @@ pub struct Alternates {
     /// The glyphs of a column that the form hides.
     stash: HashMap<Key, [Vec<Member>; 2]>,
     coming: Coming,
+    /// The font is asked for a change since the last note.
+    asks: bool,
+    past: Past,
     asked: Option<RuleAsked>,
     list: List,
     before: Column,
@@ -93,6 +97,26 @@ fn trade(rows: &[(Key, &Rule)], from: usize, to: usize) -> bool {
 }
 
 impl Alternates {
+    fn holds(&self) -> Holds {
+        Holds { drafts: self.drafts.clone(), pending: self.pending.clone(), stash: self.stash.clone(), chosen: self.chosen.clone() }
+    }
+
+    /// Puts back what the window held before a step, or after it.
+    fn hold(&mut self, holds: Holds) {
+        (self.drafts, self.pending, self.stash) = (holds.drafts, holds.pending, holds.stash);
+        (self.chosen, self.shown, self.picker) = (holds.chosen, None, None);
+        self.before.clear();
+        self.changes.clear();
+        self.after.clear();
+        self.list.reveal = true;
+    }
+
+    /// Asks the font for a change of the row `key`, as one step.
+    fn run(&mut self, cx: &Cx<'_>, key: Key, label: &'static str, steps: Vec<Value>) {
+        self.asks = true;
+        run(cx, &self.coming, key, label, steps, None);
+    }
+
     fn draft(&mut self, rule: Rule, above: Option<String>, from: Option<String>) -> Key {
         self.made += 1;
         self.drafts.push(Draft { at: self.made, rule, above, from });
@@ -139,6 +163,10 @@ impl Alternates {
                     }
                     self.shown = None;
                 }
+                Came::Over(step) => {
+                    let holds = self.holds();
+                    self.past.came(step, &holds);
+                }
             }
         }
     }
@@ -163,8 +191,9 @@ impl Alternates {
         self.seen = Some(answer);
     }
 
-    /// Writes the changed rule where it belongs: into the font once it says enough, into the window until then.
-    fn commit(&mut self, cx: &Cx<'_>, found: &[Rule], mut rule: Rule, label: &'static str) {
+    /// Writes the changed rule where it belongs: into the font once it says enough, into the window until then. `first` is what
+    /// the font needs before that, in the same step.
+    fn commit(&mut self, cx: &Cx<'_>, found: &[Rule], mut rule: Rule, label: &'static str, first: Option<Value>) {
         let (Some(key), Some(font)) = (self.chosen.clone(), cx.font()) else { return };
         let waiting: Vec<String> = rule.changes.iter().filter(|(_, to)| to.is_none()).map(|(from, _)| from.clone()).collect();
         self.pending.insert(key.clone(), waiting);
@@ -172,7 +201,10 @@ impl Alternates {
             Key::Draft(at) => self.drafts.iter().position(|d| d.at == at),
             Key::Font(_) => None,
         };
-        let mut steps = rule.classes(font);
+        let mut steps: Vec<Value> = first.into_iter().collect();
+        if rule.complete() {
+            steps.extend(rule.classes(font));
+        }
         match (rule.complete(), rule.id.clone()) {
             (true, Some(id)) => {
                 let mut params = rule.parts();
@@ -180,7 +212,7 @@ impl Alternates {
                     map.insert("id".to_owned(), json!(id));
                 }
                 steps.push(step("font.features.setRule", params));
-                run(cx, &self.coming, key.clone(), label, steps, None);
+                self.run(cx, key.clone(), label, steps);
             }
             (true, None) => {
                 let above = draft.and_then(|at| self.drafts.get(at)).and_then(|d| d.above.clone());
@@ -196,7 +228,7 @@ impl Alternates {
                     };
                 }
                 steps.push(step("font.features.addRule", params));
-                run(cx, &self.coming, key.clone(), label, steps, None);
+                self.run(cx, key.clone(), label, steps);
             }
             (false, Some(id)) => {
                 let above = found.iter().skip_while(|r| r.id.as_ref() != Some(&id)).nth(1).and_then(|r| r.id.clone());
@@ -210,10 +242,12 @@ impl Alternates {
                 }
                 self.chosen = Some(now.clone());
                 self.shown = Some((now.clone(), rule));
-                run(cx, &self.coming, now, label, vec![step("font.features.removeRules", json!({"ids": [id]}))], None);
+                steps.push(step("font.features.removeRules", json!({"ids": [id]})));
+                self.run(cx, now, label, steps);
                 return;
             }
-            (false, None) => {}
+            (false, None) if steps.is_empty() => {}
+            (false, None) => self.run(cx, key.clone(), label, steps),
         }
         if let Some(draft) = draft.and_then(|at| self.drafts.get_mut(at)) {
             draft.rule = rule.clone();
@@ -300,7 +334,8 @@ impl Alternates {
                     self.shown = None;
                 }
                 (_, Some(id)) => {
-                    run(cx, &self.coming, key, "Name Feature Rule", vec![step("font.features.setRule", json!({"id": id, "name": name}))], None)
+                    drop(rows);
+                    self.run(cx, key, "Name Feature Rule", vec![step("font.features.setRule", json!({"id": id, "name": name}))]);
                 }
                 _ => {}
             },
@@ -316,8 +351,9 @@ impl Alternates {
                     self.choose(copy);
                 }
                 (_, Some(Rule { id: Some(id), .. })) => {
+                    drop(rows);
                     self.choose(key.clone());
-                    run(cx, &self.coming, key, "Duplicate Feature Rule", vec![step("font.features.duplicateRule", json!({"id": id}))], None);
+                    self.run(cx, key, "Duplicate Feature Rule", vec![step("font.features.duplicateRule", json!({"id": id}))]);
                 }
                 _ => {}
             },
@@ -346,7 +382,8 @@ impl Alternates {
                             if let Some(map) = params.as_object_mut() {
                                 map.insert(side.to_owned(), json!(other));
                             }
-                            run(cx, &self.coming, key, "Move Feature Rule", vec![step("font.features.moveRule", params)], None);
+                            drop(rows);
+                            self.run(cx, key, "Move Feature Rule", vec![step("font.features.moveRule", params)]);
                         }
                     }
                     _ => {}
@@ -368,7 +405,7 @@ impl Alternates {
                         }
                     }
                     (_, Some(id)) => {
-                        run(cx, &self.coming, key, "Delete Feature Rule", vec![step("font.features.removeRules", json!({"ids": [id]}))], None);
+                        self.run(cx, key, "Delete Feature Rule", vec![step("font.features.removeRules", json!({"ids": [id]}))]);
                     }
                     _ => {}
                 }
@@ -395,7 +432,7 @@ impl Alternates {
             }
             (_, Some(id)) => {
                 let label = if on { "Turn On Feature Rule" } else { "Turn Off Feature Rule" };
-                run(cx, &self.coming, key, label, vec![step("font.features.setRule", json!({"id": id, "active": on}))], None);
+                self.run(cx, key, label, vec![step("font.features.setRule", json!({"id": id, "active": on}))]);
             }
             _ => {}
         }
@@ -453,7 +490,7 @@ impl Alternates {
             }
             self.before.clear();
             self.after.clear();
-            self.commit(cx, found, next, "Change Feature Rule");
+            self.commit(cx, found, next, "Change Feature Rule", None);
         }
         height
     }
@@ -481,7 +518,7 @@ impl Alternates {
         });
         if pressed {
             let params = json!({"id": id, "above": other});
-            run(cx, &self.coming, key, "Move Feature Rule", vec![step("font.features.moveRule", params)], None);
+            self.run(cx, key, "Move Feature Rule", vec![step("font.features.moveRule", params)]);
         }
     }
 
@@ -579,7 +616,7 @@ impl Alternates {
             }
         }
         if let Some((changed, label)) = next {
-            self.commit(cx, found, changed, label);
+            self.commit(cx, found, changed, label, None);
         }
     }
 
@@ -596,36 +633,12 @@ impl Alternates {
             *to = Some(name.clone());
         }
         if cx.font().is_some_and(|font| font.glyph(&name).is_some()) {
-            self.commit(cx, found, changed, "Change Feature Rule");
+            self.commit(cx, found, changed, "Change Feature Rule", None);
             return;
         }
-        let duplicate = step("glyph.duplicateGlyph", json!({"glyphs": [from], "suffix": suffix}));
         // The glyph is there before the rule names it.
-        let Some(key) = self.chosen.clone() else { return };
-        if !changed.complete() {
-            run(cx, &self.coming, key, "Add Alternate", vec![duplicate], None);
-            self.commit(cx, found, changed, "Change Feature Rule");
-            return;
-        }
-        let Some(font) = cx.font() else { return };
-        let mut steps = vec![duplicate];
-        steps.extend(changed.classes(font));
-        let mut params = changed.parts();
-        if let Some(map) = params.as_object_mut() {
-            match &changed.id {
-                Some(id) => {
-                    map.insert("id".to_owned(), json!(id));
-                }
-                None => {
-                    map.insert("feature".to_owned(), json!(FEATURE));
-                    map.insert("active".to_owned(), json!(changed.active));
-                }
-            }
-        }
-        let command = if changed.id.is_some() { "font.features.setRule" } else { "font.features.addRule" };
-        steps.push(step(command, params));
-        run(cx, &self.coming, key.clone(), "Add Alternate", steps, None);
-        self.shown = Some((key, changed));
+        let duplicate = step("glyph.duplicateGlyph", json!({"glyphs": [from], "suffix": suffix}));
+        self.commit(cx, found, changed, "Add Alternate", Some(duplicate));
     }
 
     /// The chosen rule and the text under it.
@@ -734,6 +747,10 @@ impl Part for Alternates {
         if let Some(answer) = &fresh_answer {
             self.take(Rc::clone(answer));
         }
+        if let Some(holds) = self.past.follow(pen.doc) {
+            self.hold(holds);
+        }
+        let before = self.holds();
         let found: &[Rule] = match answer.as_ref() {
             Ok(found) => found,
             Err(problem) => {
@@ -796,6 +813,18 @@ impl Part for Alternates {
                 });
             }
             None => {}
+        }
+        let (after, asked) = (self.holds(), std::mem::take(&mut self.asks));
+        self.past.note(before, after, asked, newest(pen.doc));
+    }
+
+    fn has_step(&self, back: bool, cx: &Cx<'_>) -> bool {
+        cx.doc().is_some_and(|doc| doc.id == self.font && self.past.comes_next(back, newest(doc)))
+    }
+
+    fn step(&mut self, back: bool, cx: &Cx<'_>) {
+        if let Some(holds) = cx.doc().filter(|doc| doc.id == self.font).and_then(|doc| self.past.go(back, newest(doc))) {
+            self.hold(holds);
         }
     }
 

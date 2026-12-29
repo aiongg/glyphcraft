@@ -173,6 +173,14 @@ impl Held {
         self.told_to("closed", |part| part.closed(cx));
     }
 
+    pub fn has_step(&self, back: bool, cx: &Cx<'_>) -> bool {
+        self.asked("has step", |part| part.has_step(back, cx)).unwrap_or(false)
+    }
+
+    pub fn step(&mut self, back: bool, cx: &Cx<'_>) {
+        self.told_to("step", |part| part.step(back, cx));
+    }
+
     fn asked<R>(&self, call: &str, ask: impl FnOnce(&dyn Part) -> R) -> Option<R> {
         let part = self.part.as_deref().filter(|_| self.net.fault.borrow().is_none())?;
         self.net.run(call, || ask(part))

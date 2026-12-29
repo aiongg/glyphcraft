@@ -75,7 +75,7 @@ pub fn group_name(text: &str) -> String {
 }
 
 /// A rule of the font, or one that is only in the window yet.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, PartialEq, Default)]
 pub struct Rule {
     /// `None` while it is not in the font.
     pub id: Option<String>,

@@ -343,12 +343,12 @@ pub enum Standing {
     Held(String),
 }
 
-/// Why each component of `layer` that is aligned in both directions, or is all there is on it, stands where it does, by
-/// shape index in shape order.
+/// Why each component of `layer` that is aligned in both directions, hangs on an anchor or is all there is on it, stands
+/// where it does, by shape index in shape order.
 pub fn standing(font: &Font, data: &GlyphData, glyph: &Glyph, layer: &Layer) -> Result<Vec<(usize, Standing)>, ComponentsError> {
     let Some(plan) = plan_layer(font, glyph, layer, &mut AnchorCache::new(data))? else { return Ok(Vec::new()) };
     let alone = layer.shapes.iter().filter(|s| !matches!(s, Shape::Component(c) if is_painted_pixel(c))).count() < 2;
-    let told = plan.parts.into_iter().filter(|p| p.aligned && (alone || p.mode == Some(AlignMode::Full)));
+    let told = plan.parts.into_iter().filter(|p| p.aligned && (alone || p.held.is_some() || p.mode == Some(AlignMode::Full)));
     Ok(told
         .map(|p| {
             let standing = match p.held {

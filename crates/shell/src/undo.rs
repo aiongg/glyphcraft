@@ -3,7 +3,7 @@
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::{Cx, Front, Value, Whose, json};
 
-use crate::app::App;
+use crate::app::{App, Split};
 use crate::rows::{REDO, UNDO};
 use crate::window::Help;
 
@@ -56,8 +56,13 @@ fn newest(doc: &DocState) -> u64 {
 
 impl App {
     fn whose_steps(&self) -> Whose {
-        if self.window.at_work.or(self.window.part_in_front).is_some_and(of_font_info) {
+        let part = self.window.at_work.or(self.window.part_in_front);
+        if part.is_some_and(of_font_info) {
             return Whose::FontInfo;
+        }
+        // A window beside the letter is about the whole font: what was changed in it last comes back first.
+        if part.is_some_and(|part| self.window.window_of(part).is_some()) {
+            return Whose::All;
         }
         self.read(|cx| cx.letter_with_steps().map(str::to_owned)).map_or(Whose::All, Whose::Letter)
     }
@@ -116,6 +121,29 @@ impl App {
         self.window.steps = Steps { about: Some(about), back, forth, newest };
     }
 
+    /// The window with the keys, such as Contextual Alternates, when the next step there is one that only it holds.
+    fn window_with_step(&self, row: &str) -> Option<&'static str> {
+        let part = self.window.at_work.or(self.window.part_in_front)?;
+        let held = self.window.window_of(part).and_then(|id| self.window.parts.held(id))?;
+        self.read(|cx| held.has_step(row == UNDO, cx)).then_some(held.id)
+    }
+
+    pub(crate) fn is_step_of_window(&self, row: &str) -> bool {
+        self.window_with_step(row).is_some()
+    }
+
+    /// Takes that step back or does it again. `false` when there is none.
+    pub(crate) fn step_of_window(&mut self, row: &str) -> bool {
+        let Some(id) = self.window_with_step(row) else { return false };
+        self.draw(|Split { window, cx, .. }| {
+            if let Some(part) = window.parts.made(id) {
+                part.step(row == UNDO, &cx);
+            }
+        });
+        self.ctx.request_repaint();
+        true
+    }
+
     /// Takes back or does again the step of the font that `row` comes to.
     pub(crate) fn font_step_by(&mut self, row: &str) {
         self.note_steps();
@@ -142,5 +170,41 @@ impl App {
         if let Err(e) = self.execute(command, &params) {
             self.window.say = e;
         }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    /// With the window Kerning Groups in front, Undo takes back what was done in it, not an older change of the letter that is
+    /// open behind it.
+    #[test]
+    fn undo_in_a_window_takes_back_its_own_change_and_not_one_of_the_letter_behind_it() {
+        const GROUPS: &str = "22.2.14";
+        let mut app = App::for_test();
+        app.session.execute("file.new", &json!({})).unwrap();
+        app.session.execute("glyph.addGlyphs", &json!({ "text": "one two", "keepNames": true })).unwrap();
+        app.settle();
+        let tab = app.desk().add(vec!["one".to_owned()]).unwrap();
+        app.desk().tab_mut(tab).unwrap().leave_text();
+        app.window.stand.front = Front::Tab(tab);
+        let group = |glyph: &str, name: Value| json!({ "glyphs": [glyph], "group": name });
+        let of = |app: &App, glyph: &str| app.doc().unwrap().font.glyph(glyph).unwrap().kern_groups.left.clone();
+
+        app.act("the letter", |app| drop(app.execute("kerning.setLeftGroup", &group("one", json!("first"))).unwrap()));
+        app.window.open(GROUPS);
+        app.window.part_in_front = Some(GROUPS);
+        app.act("the window", |app| drop(app.execute("kerning.setLeftGroup", &group("two", json!("second"))).unwrap()));
+        assert_eq!(of(&app, "two").as_deref(), Some("second"));
+
+        app.act(UNDO, |app| app.run_row(UNDO));
+        assert_eq!((of(&app, "one").as_deref(), of(&app, "two").as_deref()), (Some("first"), None));
+        app.act(UNDO, |app| app.run_row(UNDO));
+        assert_eq!(of(&app, "one"), None);
+        app.act(REDO, |app| app.run_row(REDO));
+        app.act(REDO, |app| app.run_row(REDO));
+        assert_eq!((of(&app, "one").as_deref(), of(&app, "two").as_deref()), (Some("first"), Some("second")));
     }
 }

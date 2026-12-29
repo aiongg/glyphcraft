@@ -30,7 +30,7 @@ use std::time::Duration;
 use glyphcraft_geom::fit::smoothing_accuracy;
 use glyphcraft_geom::{BezPath, Line, Point, Rect, Shape as _, Vec2, round_to_grid};
 use glyphcraft_model::{
-    Family, Font, Glyph, Layer, LayerPartsMut, LayerSide, MAX_COORDINATE, Master, Node, NodeId, NodeKind, Path, Shape, ShapeId, Transform,
+    Family, Font, Glyph, Layer, LayerPartsMut, LayerSide, MAX_COORDINATE, Master, Node, NodeId, NodeKind, Path, Shape, ShapeAttrs, ShapeId, Transform,
 };
 use glyphcraft_pathops::{self as po, BoolOp, MaskMode, OpenPaths, OrderRule, OverlapOptions, PathOpError, TIME_LIMIT, run_with_time_limit};
 use serde_json::{Value, json};
@@ -391,15 +391,35 @@ struct Done {
     selection: Vec<(usize, usize)>,
     /// The contours were combined with each other: nodes that another one covers went, and crossings came.
     merged: bool,
+    /// The input contours that only cut the others, as masks do. No result looks like them.
+    cutters: BTreeSet<usize>,
+    /// For each result contour the input contour whose fill and stroke it has, where the operation says it. Empty: it is worked out.
+    looks: Vec<Option<usize>>,
 }
 
 impl Done {
     fn merged(contours: Vec<po::Contour>) -> Self {
-        Self { contours: contours.into_iter().map(|c| (None, c)).collect(), selection: Vec::new(), merged: true }
+        Self {
+            contours: contours.into_iter().map(|c| (None, c)).collect(),
+            selection: Vec::new(),
+            merged: true,
+            cutters: BTreeSet::new(),
+            looks: Vec::new(),
+        }
+    }
+
+    fn cut_by(self, cutters: BTreeSet<usize>) -> Self {
+        Self { cutters, ..self }
     }
 
     fn in_place(contours: Vec<po::Contour>) -> Self {
-        Self { contours: contours.into_iter().enumerate().map(|(i, c)| (Some(i), c)).collect(), selection: Vec::new(), merged: false }
+        Self {
+            contours: contours.into_iter().enumerate().map(|(i, c)| (Some(i), c)).collect(),
+            selection: Vec::new(),
+            merged: false,
+            cutters: BTreeSet::new(),
+            looks: Vec::new(),
+        }
     }
 
     /// The contours of `input` that each result was made from: the one stated, and those its nodes come from. Any of them where
@@ -413,7 +433,13 @@ impl Done {
     }
 
     fn rewired(r: po::Rewired) -> Self {
-        Self { contours: r.sources.into_iter().map(Some).zip(r.contours).collect(), selection: r.selection, merged: false }
+        Self {
+            contours: r.sources.into_iter().map(Some).zip(r.contours).collect(),
+            selection: r.selection,
+            merged: false,
+            cutters: BTreeSet::new(),
+            looks: Vec::new(),
+        }
     }
 }
 
@@ -505,7 +531,72 @@ fn to_paths(input: &Input, done: &Done) -> Op<Vec<(usize, Path)>> {
         path.to_bez()?;
         out.push((source, path));
     }
+    if done.merged {
+        look_like_the_front(input, done, &mut out);
+    }
     Ok(out)
+}
+
+/// Gives each path that was combined of several the fill, the stroke and the other attributes of the front one of them. A hole is
+/// painted with the shape around it, so it takes those of that shape.
+fn look_like_the_front(input: &Input, done: &Done, paths: &mut [(usize, Path)]) {
+    let attrs = |c: usize| input.paths.get(c).map(|path| &path.info.attrs);
+    if (1..input.paths.len()).all(|c| attrs(c) == attrs(0)) {
+        return;
+    }
+    if !done.looks.is_empty() {
+        for ((_, path), look) in paths.iter_mut().zip(&done.looks) {
+            if let Some(look) = look.and_then(attrs) {
+                path.info.attrs = look.clone();
+            }
+        }
+        return;
+    }
+    let area = |path: &Path| path.to_bez().ok().filter(|_| path.closed).map(|bez| (bez.bounding_box(), bez));
+    let start = |path: &Path| path.nodes.iter().find(|n| n.on_curve()).map(Node::point);
+    let inside = |of: &Option<(Rect, BezPath)>, at: Option<Point>| {
+        at.zip(of.as_ref()).is_some_and(|(at, (bounds, bez))| bounds.contains(at) && bez.contains(at))
+    };
+    let was: Vec<_> = input.paths.iter().map(|path| (area(path), start(path))).collect();
+    // One that took no part stays as it is, and says nothing about the others.
+    let made = |(at, (_, path)): (usize, &(usize, Path))| {
+        let stays = done.contours.get(at).is_some_and(|(stated, _)| stated.is_some());
+        if stays { (None, None) } else { (area(path), start(path)) }
+    };
+    let now: Vec<_> = paths.iter().enumerate().map(made).collect();
+    // The smallest contour around another one, and how many there are.
+    let around = |at: usize, point: Option<Point>| {
+        let all = now.iter().enumerate().filter(|(other, (area, _))| *other != at && inside(area, point));
+        let size = |other: usize| now.get(other).and_then(|(area, _)| Some(area.as_ref()?.0.area())).unwrap_or(f64::MAX);
+        let all: Vec<usize> = all.map(|(other, _)| other).collect();
+        (all.len(), all.into_iter().min_by(|a, b| size(*a).total_cmp(&size(*b))))
+    };
+    let looks: Vec<Option<usize>> = done
+        .contours
+        .iter()
+        .zip(&now)
+        .map(|((stated, contour), (area, start))| {
+            if stated.is_some() {
+                return *stated;
+            }
+            let nodes: BTreeSet<usize> = contour.nodes.iter().filter_map(|n| input.origin.get(n.tag?)).map(|(c, _)| *c).collect();
+            let of = |(c, (whole, point)): (usize, &(Option<(Rect, BezPath)>, Option<Point>))| {
+                let part = nodes.contains(&c) || inside(area, *point) || inside(whole, *start);
+                (part && !done.cutters.contains(&c)).then_some(c)
+            };
+            was.iter().enumerate().filter_map(of).next_back()
+        })
+        .collect();
+    for (at, ((_, path), (_, start))) in paths.iter_mut().zip(&now).enumerate() {
+        let (depth, outer) = around(at, *start);
+        let own = looks.get(at).copied().flatten();
+        let hole = if depth % 2 == 1 { outer.and_then(|outer| looks.get(outer).copied().flatten()) } else { None };
+        if let Some(look) = hole.or(own).and_then(attrs)
+            && *look != path.info.attrs
+        {
+            path.info.attrs = look.clone();
+        }
+    }
 }
 
 /// Puts `paths` in place of the input's paths: each where the path it comes from was, in order;
@@ -1180,6 +1271,7 @@ fn remove_overlap_in(
     let input = Input::new(shapes, Reads::Outline, |i| chosen.as_ref().is_none_or(|c| c.contains(&i)));
     let masks: Vec<Mask> = input.slots.iter().map(|&i| origins.get(i).and_then(|&(from, mode)| mode.map(|m| (m, from)))).collect();
     let grid = options.grid;
+    let cutters: BTreeSet<usize> = masks.iter().enumerate().filter(|(_, mask)| mask.is_some()).map(|(c, _)| c).collect();
     let job = move |c: Vec<po::Contour>| -> std::result::Result<(Done, ()), PathOpError> {
         let mut contours = c;
         let mut work = po::MAX_CORNER_WORK;
@@ -1191,10 +1283,10 @@ fn remove_overlap_in(
         if masks.iter().any(Option::is_some) {
             contours = apply_masks(contours, &masks, grid)?;
         }
-        Ok((Done::merged(po::remove_overlap(&contours, options)?), ()))
+        Ok((Done::merged(po::remove_overlap(&contours, options)?).cut_by(cutters), ()))
     };
     let picked = apply_ordered(shapes, input, TIME_LIMIT, job, keep_order)?.map(|(picked, ())| picked);
-    // A path cut out of a mask takes the mask's attributes; it is an ordinary path now.
+    // The rest of what a mask cut is an ordinary path.
     for &i in picked.iter().flat_map(|p| &p.shapes) {
         if let Some(Shape::Path(path)) = shapes.get_mut(i) {
             path.info.attrs.mask = None;
@@ -1368,21 +1460,40 @@ fn boolean_in(layer: &mut Layer, side: LayerSide, t: Option<&Targets>, (op, amon
     if !meets.contains(&true) {
         return Err("the shapes do not overlap, so nothing was changed".into());
     }
+    let like: Vec<ShapeAttrs> = input.paths.iter().map(|path| path.info.attrs.clone()).collect();
     apply(shapes, input, TIME_LIMIT, move |contours| {
         let (mut a, mut b, mut apart) = (Vec::new(), Vec::new(), Vec::new());
-        for ((c, s), meets) in contours.into_iter().zip(selected).zip(meets) {
+        for (at, ((c, s), meets)) in contours.into_iter().zip(selected).zip(meets).enumerate() {
             match (meets, s) {
-                (false, _) => apart.push(c),
+                (false, _) => apart.push((at, c)),
                 (true, true) => a.push(c),
-                (true, false) => b.push(c),
+                (true, false) => b.push((at, c)),
             }
         }
-        let mut out = match op {
-            BoolOp::Difference => po::boolean(&b, &a, BoolOp::Difference, grid)?,
-            _ => po::boolean(&a, &b, op, grid)?,
-        };
-        out.extend(apart);
-        Ok(Done::merged(out))
+        if op == BoolOp::Difference {
+            // Paths of two colors are cut one after the other, so that they don't become one outline.
+            let mut runs: Vec<(usize, Vec<po::Contour>)> = Vec::new();
+            for (at, contour) in b {
+                match runs.last_mut() {
+                    Some((first, run)) if like.get(*first) == like.get(at) => run.push(contour),
+                    _ => runs.push((at, vec![contour])),
+                }
+            }
+            let (mut out, mut looks) = (Vec::new(), Vec::new());
+            for (first, run) in runs {
+                let left = po::boolean(&run, &a, op, grid)?;
+                looks.extend(left.iter().map(|_| Some(first)));
+                out.extend(left);
+            }
+            looks.extend(apart.iter().map(|(at, _)| Some(*at)));
+            out.extend(apart.into_iter().map(|(_, contour)| contour));
+            return Ok(Done { looks, ..Done::merged(out) });
+        }
+        let b: Vec<po::Contour> = b.into_iter().map(|(_, contour)| contour).collect();
+        let mut out: Vec<(Option<usize>, po::Contour)> = po::boolean(&a, &b, op, grid)?.into_iter().map(|contour| (None, contour)).collect();
+        // What takes no part stays the path it is.
+        out.extend(apart.into_iter().map(|(at, contour)| (Some(at), contour)));
+        Ok(Done { contours: out, ..Done::merged(Vec::new()) })
     })
 }
 
@@ -1842,7 +1953,7 @@ fn open_corners_in(shapes: &mut Vec<Shape>, corners: &Corners, overlap: Vec2, st
     let before = input.paths.clone();
     let lists: Vec<Vec<usize>> = slots.iter().map(|s| corners.get(s).map(|n| n.iter().copied().collect()).unwrap_or_default()).collect();
     let done = apply_with(shapes, input, TIME_LIMIT, move |contours| {
-        let mut done = Done { contours: Vec::new(), selection: Vec::new(), merged: false };
+        let mut done = Done::in_place(Vec::new());
         let mut open = Vec::new();
         for (i, (c, nodes)) in contours.iter().zip(&lists).enumerate() {
             let opened = po::open_corners(c, nodes, overlap, step)?;
@@ -2094,7 +2205,8 @@ fn erase_in(
     if !erased.changed {
         return Ok(None);
     }
-    let done = Done { contours: erased.contours.into_iter().map(|(from, c)| (Some(from), c)).collect(), selection: Vec::new(), merged: false };
+    let contours = erased.contours.into_iter().map(|(from, c)| (Some(from), c)).collect();
+    let done = Done { contours, ..Done::in_place(Vec::new()) };
     let mut paths = to_paths(&input, &done)?;
     input.put_marks(&mut paths, done.from(&input));
     let mut left = place(shapes, &input, paths);
