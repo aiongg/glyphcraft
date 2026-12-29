@@ -70,6 +70,17 @@ pub fn named<'w>(font: &Font, words: &'w str) -> Option<&'w str> {
 
 /// What the engine says of a glyph that can be drawn between its masters, but not well.
 const FOLDS: &str = "between its masters: ";
+const PARTLY_COLORED: &str = "in some masters only";
+const TWO_ANCHORS: &str = "two anchors to attach by";
+const NOT_BETWEEN: &str = "lists cannot be interpolated";
+/// Warnings that something is seen otherwise in the font than in the window. They stand before those that only tell something,
+/// in this order.
+const SEEN: [&str; 4] = [PARTLY_COLORED, FOLDS, NOT_BETWEEN, TWO_ANCHORS];
+
+/// The place of a warning among the others: the lower, the higher up.
+fn place(warning: &str) -> usize {
+    SEEN.iter().position(|words| warning.contains(words)).unwrap_or(SEEN.len())
+}
 
 /// What a warning of the engine is about where that is no glyph, and what it says in a few words. All of it stands under the
 /// pointer.
@@ -79,16 +90,16 @@ pub fn short(warning: &str) -> (String, String) {
     if warning.contains(FOLDS) {
         return told("", "Masters don’t match");
     }
-    if warning.contains("in some masters only") {
+    if warning.contains(PARTLY_COLORED) {
         return told("", "Color in some masters only");
     }
     if warning.starts_with("no .notdef glyph") {
         return told(".notdef", "Missing, a box is used");
     }
-    if warning.contains("two anchors to attach by") {
+    if warning.contains(TWO_ANCHORS) {
         return told("", "Two anchors for one mark");
     }
-    if warning.contains("lists cannot be interpolated") {
+    if warning.contains(NOT_BETWEEN) {
         return (quoted(), "Masters don’t match".to_owned());
     }
     if let Some((_, rest)) = warning.split_once("PostScript hint settings (") {
@@ -221,7 +232,9 @@ impl Export {
             }
         }
         if let Some(Ok(found)) = answer.as_deref() {
-            for warning in list(found, "warnings").filter_map(Value::as_str).take(MOST) {
+            let mut warnings: Vec<&str> = list(found, "warnings").filter_map(Value::as_str).collect();
+            warnings.sort_by_key(|warning| place(warning));
+            for warning in warnings.into_iter().take(MOST) {
                 let glyph = named(font, warning);
                 // The engine looks at the drawings before it takes the left out ones away.
                 if warning.contains(FOLDS) && glyph.is_some_and(|glyph| self.without.contains(glyph)) {
@@ -239,6 +252,7 @@ impl Export {
                 out.problems.push(Problem { row, leads: about_glyph(glyph), settles });
             }
         }
+        out.problems.sort_by_key(|one| (!one.row.bad, place(&one.row.full)));
         out
     }
 
