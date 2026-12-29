@@ -3,6 +3,7 @@
 
 use egui::{Align2, FontId, Modifiers, Rect, ScrollArea, Sense, Ui, pos2, vec2};
 use glyphcraft_kit::controls::{fresh, list_row, words_in};
+use glyphcraft_kit::scrub::row_drag_given_up;
 use glyphcraft_kit::{Look, gap, size};
 
 const ROW: f32 = 30.0;
@@ -60,7 +61,7 @@ pub fn show(ui: &mut Ui, id: &str, items: &[Item<'_>], chosen: &[usize], thumb: 
                 (dragged, dropped) = (Some(at), true);
             }
         }
-        if let (Some(from), Some(pointer)) = (dragged, ui.input(|input| input.pointer.latest_pos())) {
+        if let (Some(from), Some(pointer)) = (dragged.filter(|_| !row_drag_given_up(ui)), ui.input(|input| input.pointer.latest_pos())) {
             let to = rows.iter().filter(|row| row.center().y < pointer.y).count();
             // Before itself and before its neighbor is where it already stands.
             if to != from && to != from.saturating_add(1) {

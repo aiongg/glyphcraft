@@ -1,6 +1,7 @@
 //! 10.2.3 Filters in the sidebar: dragging them into folders and into another order.
 
 use egui::{Rect, Response, Stroke, StrokeKind};
+use glyphcraft_kit::scrub::row_drag_given_up;
 use glyphcraft_kit::{Cx, Look, Ui, json, plain, size};
 
 /// The section of the filters kept on this computer.
@@ -82,6 +83,9 @@ impl Filing {
 
     /// Shows where the dragged filter would go, and moves it when it is let go.
     pub(crate) fn end(&mut self, ui: &Ui, cx: &Cx<'_>) {
+        if self.dragged.is_some() && row_drag_given_up(ui) {
+            self.dragged = None;
+        }
         let Some(dragged) = &self.dragged else { return };
         let (down, at) = ui.input(|input| (input.pointer.primary_down(), input.pointer.interact_pos()));
         let target = at.and_then(|at| self.target(dragged, at));
