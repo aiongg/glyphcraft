@@ -14,7 +14,6 @@ const CELL: [f64; 2] = [66.0, 78.0];
 const NAME: f64 = 13.0;
 const WHITE: f64 = 6.0;
 const NAME_SIZE: f64 = 9.0;
-const FOOT_SIZE: f64 = 9.0;
 /// The most sheets the engine prints at once.
 const SHEETS: usize = 500;
 
@@ -97,12 +96,9 @@ pub fn request(cx: &Cx<'_>, font: &Font, sheet: &Sheet) -> Result<Value, &'stati
     if glyphs.is_empty() {
         return Err("The font has no glyph that is exported.");
     }
-    let pages = glyphs.len().div_ceil(columns * rows);
-    let title = format!("{} {}{}", font.family_name, sheet.style_name, today());
     let sheets: Vec<Value> = glyphs
         .chunks(columns * rows)
-        .enumerate()
-        .map(|(page, glyphs)| {
+        .map(|glyphs| {
             let drawn: Vec<Drawn<'_>> = glyphs.iter().map(|glyph| drawn(cx, glyph, &masters)).collect();
             // .notdef is often taller than the letters: it shrinks on its own.
             let tall = |side: usize| drawn.iter().filter(|one| one.glyph.name != ".notdef").filter_map(move |one| one.ink.map(|ink| ink[side]));
@@ -137,8 +133,6 @@ pub fn request(cx: &Cx<'_>, font: &Font, sheet: &Sheet) -> Result<Value, &'stati
                     names.push(json!({ "text": name, "size": NAME_SIZE, "at": [middle, upper + cell[1] - 4.0], "middle": true }));
                 }
             }
-            let foot = format!("{title}    {} / {pages}", page + 1);
-            names.push(json!({ "text": foot, "size": FOOT_SIZE, "at": [MARGIN, height - MARGIN] }));
             json!({ "lines": lines, "labels": names })
         })
         .collect();
@@ -150,16 +144,4 @@ pub fn request(cx: &Cx<'_>, font: &Font, sheet: &Sheet) -> Result<Value, &'stati
         "color": sheet.color,
         "placed": { "styles": [style], "sheets": sheets },
     }))
-}
-
-/// The date of today, with the spaces before it; nothing where no clock is.
-fn today() -> String {
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        let now = glyphcraft_engine_core::clock::system_clock()();
-        if let Some(text) = now.and_then(glyphcraft_engine_core::clock::last_change_text) {
-            return format!("    {}", text.chars().take(10).collect::<String>());
-        }
-    }
-    String::new()
 }

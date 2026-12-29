@@ -232,6 +232,9 @@ pub struct ProofOptions {
     pub panels: Vec<Panel>,
     /// Print the title line with the font name, sheet and page number on each page.
     pub header: bool,
+    /// A line at the foot of each page, in place of the title line: this text at the left (a page of one glyph adds the
+    /// glyph's name and code point) and the page number at the right.
+    pub foot: Option<String>,
     /// Page margins in points, `[top, right, bottom, left]`; 36 on every side by default.
     pub margins: Option<[f64; 4]>,
     /// Stretches every glyph's drawing and advance by `[x, y]`.
@@ -303,6 +306,7 @@ impl Default for ProofOptions {
             settings: Vec::new(),
             panels: Vec::new(),
             header: true,
+            foot: None,
             margins: None,
             scale: None,
             cmap_subtables: false,
