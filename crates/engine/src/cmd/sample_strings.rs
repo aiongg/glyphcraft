@@ -10,7 +10,7 @@ use super::*;
 use crate::params::Params;
 use crate::sample_strings::{Group, MAX_GROUPS, MAX_NAME_CHARS, MAX_STRING_BYTES, MAX_STRINGS, NEW_GROUP, default_groups, groups};
 use crate::settings::Reserved;
-use crate::word_lists::{Changes, MAX_OWN_LISTS, MAX_WORDS, is_name, is_word};
+use crate::word_lists::{Changes, MAX_ORDERED, MAX_OWN_LISTS, MAX_WORDS, is_name, is_word};
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -64,7 +64,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Restore Text Lists",
             [],
             None,
-            "{sampleStrings?: [{name, strings}] | null, wordLists?: object | null} put back the groups of sample strings and the word lists as settings.get read sampleStrings.groups and words.lists before (null: the built-in ones): how the Settings window takes a change back → {}",
+            "{sampleStrings?: [{name, strings}] | null, wordLists?: object | null} put back the groups of sample strings and the word lists as settings.get read sampleStrings.groups and words.lists before (null: the built-in ones): how the Settings window takes a change back, and keeps the lists in the order they were dragged into (the order of `sampleStrings`, and `wordLists.order`, the ids of the word lists) → {}",
             always,
             restore
         ),
@@ -133,6 +133,7 @@ fn checked_stored_words(value: &Value) -> bool {
     let Ok(changes) = Changes::deserialize(value) else { return false };
     let words = |list: &Vec<String>| list.len() <= MAX_WORDS && list.iter().all(|word| is_word(word));
     changes.own.len() <= MAX_OWN_LISTS
+        && changes.order.len() <= MAX_ORDERED
         && changes.own.iter().all(|own| !own.id.is_empty() && is_name(&own.name) && words(&own.words))
         && changes.words.values().all(words)
 }

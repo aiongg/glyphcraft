@@ -93,7 +93,13 @@ pub struct Changes {
     /// The ids of the built-in lists taken away.
     pub removed: Vec<String>,
     pub own: Vec<OwnList>,
+    /// The ids of all lists in the order the person gave them; empty while they gave none. A list it lacks stands after them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub order: Vec<String>,
 }
+
+/// Most ids an order holds: every built-in list and every list of the person's own.
+pub const MAX_ORDERED: usize = FILES.len() + MAX_OWN_LISTS;
 
 /// Reads a file of `data/words`.
 fn parse(file: &str) -> Option<WordList> {
@@ -134,10 +140,12 @@ pub fn changes(settings: &UserSettings) -> Changes {
     changes.own.retain(|list| !list.id.is_empty() && is_name(&list.name));
     changes.own.truncate(MAX_OWN_LISTS);
     changes.own.iter_mut().for_each(|list| kept_words(&mut list.words));
+    changes.order.truncate(MAX_ORDERED);
     changes
 }
 
-/// Every list with the person's changes: the built-in ones, also those taken away, then the person's own.
+/// Every list with the person's changes: the built-in ones, also those taken away, then the person's own; in the order
+/// the person gave them, if they did.
 pub fn all(settings: &UserSettings) -> Vec<WordList> {
     let mut changes = changes(settings);
     let mut lists: Vec<WordList> = built_in()
@@ -156,6 +164,10 @@ pub fn all(settings: &UserSettings) -> Vec<WordList> {
         })
         .collect();
     lists.extend(changes.own.into_iter().map(|own| WordList { id: own.id, name: own.name, words: own.words, ..WordList::default() }));
+    if !changes.order.is_empty() {
+        let places: BTreeMap<&str, usize> = changes.order.iter().enumerate().map(|(at, id)| (id.as_str(), at)).collect();
+        lists.sort_by_key(|list| places.get(list.id.as_str()).copied().unwrap_or(usize::MAX));
+    }
     lists
 }
 

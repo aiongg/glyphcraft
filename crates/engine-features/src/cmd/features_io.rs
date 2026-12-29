@@ -2155,7 +2155,7 @@ mod tests {
     #[test]
     fn the_split_keeps_unrecognised_statements_in_prefixes() {
         let text = "languagesystem DFLT dflt;\n\n@Upper = [A B\n  C];\n@Alias = @Upper;\n@Bad = [a] [b];\n\nlookup L1 {\n  sub a by b;\n} L1;\n\nfeature liga { sub f i by f_i; } liga;\nfeature calt useExtension {\n  sub a by b;\n} calt;\n# Prefix: Tail\nanon TEST {\n } } x ;\n} TEST;\nfeature ss01 {\n  featureNames { name \"Alt\"; };\n  sub a by a.ss01;\n} ss01;\n";
-        let f = split(text).unwrap();
+        let (f, _) = split(text).unwrap();
         let names = |l: &[Snippet]| l.iter().map(|s| s.name.clone()).collect::<Vec<_>>();
         assert_eq!(names(&f.classes), ["Upper", "Alias"]);
         assert_eq!(f.classes[0].code, "A B\n  C");
