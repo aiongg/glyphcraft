@@ -21,9 +21,12 @@ pub(crate) mod features;
 pub(crate) mod hints;
 pub(crate) mod linked;
 mod lookup_rules;
+pub(crate) mod pair;
 pub(crate) mod paragraph;
+pub(crate) mod samples;
 pub(crate) mod spot;
 pub(crate) mod tiles;
+pub(crate) mod zones;
 
 #[cfg(test)]
 mod layout_tests;

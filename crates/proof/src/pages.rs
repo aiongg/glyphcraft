@@ -33,6 +33,8 @@ pub enum PageMark {
 /// The pages.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PlacedPages {
+    /// A font the labels are drawn with, as [`crate::ProofOptions::label_font`].
+    pub label_font: Option<Vec<u8>>,
     pub title: String,
     /// `[width, height]` in points, each within [`VECTOR_PAGE_SIDE`].
     pub size: [f64; 2],
@@ -77,7 +79,14 @@ fn write_up_to(pages: &PlacedPages, drawing: &mut dyn FnMut(usize, f64) -> Optio
         let gid = u32::try_from(index).map_err(|_| bad("too many letters".into()))?;
         glyphs.push(ShownGlyph { font: 0, gid, name: letter.name.clone(), unicode: None, outline: outline(&letter.segments) });
     }
-    let mut document = Document { title: pages.title.clone(), pages: Vec::with_capacity(pages.pages.len()), glyphs, embedded: None, art: Vec::new() };
+    let mut document = Document {
+        title: pages.title.clone(),
+        pages: Vec::with_capacity(pages.pages.len()),
+        glyphs,
+        embedded: None,
+        art: Vec::new(),
+        label_font: pages.label_font.clone(),
+    };
     for page in &pages.pages {
         let items = page.iter().map(|mark| item(mark, pages.letters.len())).collect::<Result<Vec<Item>, ProofError>>()?;
         document.pages.push(Page { width, height, items });
@@ -129,6 +138,7 @@ mod tests {
             PageMark::Frame([10.0, 10.0, 30.0, 40.0]),
         ];
         let mut pages = PlacedPages {
+            label_font: None,
             title: "Page".into(),
             size: [200.0, 100.0],
             letters: vec![letter("A", false), letter("B", true)],
@@ -167,7 +177,7 @@ mod tests {
         // The first letter stands twice and is drawn once, for its larger size.
         let twice = PageMark::Letter { letter: 0, at: [50.0, 50.0], scale: 0.04 };
         let marks = (0..100).map(|letter| PageMark::Letter { letter, at: [20.0, 30.0], scale: 0.02 }).chain([twice]).collect();
-        let mut pages = PlacedPages { title: "Pictures".into(), size: [200.0, 100.0], letters, pages: vec![marks] };
+        let mut pages = PlacedPages { label_font: None, title: "Pictures".into(), size: [200.0, 100.0], letters, pages: vec![marks] };
         let mut asked = Vec::new();
         let pdf = write_pages(&pages, &mut |letter, pixels| {
             asked.push((letter, pixels));

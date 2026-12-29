@@ -94,9 +94,6 @@ impl Pages {
                     match &kept.texture {
                         Ok(texture) => {
                             ui.painter().image(texture.id(), place, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
-                            if kept.key.0 == made.version {
-                                labels(ui, &made.asked, at, place);
-                            }
                         }
                         Err(why) => {
                             ui.painter().text(place.center(), Align2::CENTER_CENTER, why, FontId::proportional(size::WORDS), Color32::DARK_GRAY);
@@ -173,28 +170,4 @@ fn picture(pdf: &[u8], page: usize, density: f64) -> Result<ColorImage, String> 
         return Err("The page cannot be shown: its picture is incomplete.".to_owned());
     }
     Ok(ColorImage::from_rgba_unmultiplied(side, &drawn.image.pixels))
-}
-
-/// The labels of a sheet of set lines, over its picture: the picture leaves out text in the fonts every PDF viewer has.
-fn labels(ui: &Ui, request: &Value, at: usize, page: Rect) {
-    let Some(wide) = request.pointer("/pageSize/0").and_then(Value::as_f64).filter(|wide| *wide > 0.0) else { return };
-    let Some(all) = request.pointer(&format!("/placed/sheets/{at}/labels")).and_then(Value::as_array) else { return };
-    let scale = f64::from(page.width()) / wide;
-    for one in all {
-        let number = |pointer: &str| one.pointer(pointer).and_then(Value::as_f64);
-        let (Some(words), Some(high), Some(x), Some(y)) =
-            (one.get("text").and_then(Value::as_str), number("/size"), number("/at/0"), number("/at/1"))
-        else {
-            continue;
-        };
-        let high = (high * scale) as f32;
-        // While the window is measured the page has no size, and text of no size ends the app.
-        if !(1.0..=200.0).contains(&high) {
-            continue;
-        }
-        // The place is on the baseline, about a fifth of the size above the bottom of the words.
-        let place = page.min + vec2((x * scale) as f32, (y * scale) as f32 + high * 0.2);
-        let align = if one.get("middle").and_then(Value::as_bool) == Some(true) { egui::Align2::CENTER_BOTTOM } else { egui::Align2::LEFT_BOTTOM };
-        ui.painter().text(place, align, words, egui::FontId::proportional(high), Color32::from_gray(100));
-    }
 }

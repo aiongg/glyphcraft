@@ -154,6 +154,10 @@ fn item_svg(doc: &Document, item: &Item, out: &mut String) {
                 num(LINE_WIDTH)
             ),
         ),
+        Item::Band { x, y, w, h, ink } => push(
+            out,
+            format_args!("<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"{}\"/>\n", num(*x), num(*y), num(*w), num(*h), ink.hex()),
+        ),
         Item::Rect { x, y, w, h, ink } => push(
             out,
             format_args!(
