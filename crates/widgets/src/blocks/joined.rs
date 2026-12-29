@@ -1,12 +1,14 @@
-//! The letters of one set, an arrow, and the letters they come to: the two groups that become one. More than a few lines of
-//! them end in the number of the others.
+//! The letters of one set, an arrow, and the letters they come to: the two groups that become one. They take as many lines as
+//! they need, and scroll when these are higher than half of the window.
 
-use egui::{Align2, FontId, Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
+use egui::{Align2, FontId, Rect, Role, ScrollArea, Sense, Ui, WidgetInfo, pos2, vec2};
+use glyphcraft_geom::Shape as _;
 use glyphcraft_kit::controls::words_in;
 use glyphcraft_kit::{Look, gap, size};
 
+use super::Drawn;
+use super::letter_overlay::{FLOWING, column, em_in};
 use super::side_mark::side_mark;
-use super::{Drawn, LINES};
 
 /// The room of the mark of the side.
 const MARK: f32 = size::LABEL / 2.0;
@@ -21,7 +23,6 @@ pub struct Joined<'a> {
 enum Item<'a> {
     Letter(&'a str),
     Arrow,
-    More(usize),
 }
 
 impl<'a> Joined<'a> {
@@ -40,25 +41,14 @@ impl<'a> Joined<'a> {
         let line = em * 1.5;
         let start = if self.second.is_some() { MARK } else { 0.0 };
         let room = (ui.available_width() - start).max(line);
-        let width = |name: &str| drawn.map_or(0.0, |drawn| drawn.letters.drawn_width(drawn.doc, name, drawn.master, em)).max(gap::S) + gap::S;
-        // Each set gets its letters as far as half of the lines take them.
-        let most = room * LINES as f32 / 2.0 - size::CONTROL;
-        let mut items = Vec::new();
-        for (half, names) in [self.from, self.to].into_iter().enumerate() {
-            if half == 1 {
-                items.push((Item::Arrow, size::CONTROL + gap::S));
-            }
-            let mut used = 0.0;
-            for (at, name) in names.iter().enumerate() {
-                let wide = width(name);
-                if used + wide > most {
-                    items.push((Item::More(names.len() - at), size::LABEL / 2.0));
-                    break;
-                }
-                used += wide;
-                items.push((Item::Letter(name), wide));
-            }
-        }
+        let columns = self.from.len() + self.to.len() > FLOWING;
+        let width = |name: &str| match drawn {
+            _ if columns => column(em),
+            Some(drawn) => drawn.letters.drawn_width(drawn.doc, name, drawn.master, em).max(gap::S) + gap::S,
+            None => 2.0 * gap::S,
+        };
+        let letters = |names: &'a [String]| names.iter().map(|name| (Item::Letter(name), width(name)));
+        let items = letters(self.from).chain([(Item::Arrow, size::CONTROL + gap::S)]).chain(letters(self.to));
         let mut places = Vec::new();
         let (mut x, mut lines) = (0.0, 0.0);
         for (item, wide) in items {
@@ -68,22 +58,38 @@ impl<'a> Joined<'a> {
             places.push((item, x, lines, wide));
             x += wide;
         }
-        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), (lines + 1.0) * line), Sense::hover());
-        let look = Look::of(ui);
-        if let Some(second) = self.second {
-            side_mark(ui, Rect::from_min_size(rect.min, vec2(MARK, line)), second);
-        }
-        for (item, x, row, wide) in places {
-            let place = Rect::from_min_size(pos2(rect.left() + start + x, rect.top() + row * line), vec2(wide, line));
-            match item {
-                Item::Letter(name) => {
-                    if let Some(drawn) = drawn {
-                        drawn.letters.paint_middle(ui.painter(), drawn.doc, name, drawn.master, place, em, look.ink);
-                    }
-                }
-                Item::Arrow => words_in(ui, place, "→", FontId::proportional(size::TITLE), look.quiet, Align2::CENTER_CENTER),
-                Item::More(count) => words_in(ui, place, &format!("+{count}"), FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER),
+        let total = (lines + 1.0) * line;
+        let most = (ui.ctx().content_rect().height() / 2.0).max(line);
+        // Where the rest scrolls, half a line shows that there is more.
+        let height = if total > most { ((most / line - 0.5).floor().max(1.0) + 0.5) * line } else { total };
+        let area = ScrollArea::vertical().id_salt("joined").max_height(height).min_scrolled_height(height).auto_shrink([false, true]);
+        let response = area.show(ui, |ui| {
+            let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), total), Sense::hover());
+            let look = Look::of(ui);
+            if let Some(second) = self.second {
+                side_mark(ui, Rect::from_min_size(rect.min, vec2(MARK, line)), second);
             }
+            for (item, x, row, wide) in places {
+                let place = Rect::from_min_size(pos2(rect.left() + start + x, rect.top() + row * line), vec2(wide, line));
+                if !ui.is_rect_visible(place) {
+                    continue;
+                }
+                match item {
+                    Item::Letter(name) => {
+                        if let Some(drawn) = drawn {
+                            let ink = drawn.letters.outline(drawn.doc, name, drawn.master).filter(|_| columns).map(|path| path.bounding_box());
+                            let em = em_in(ink.filter(|ink| ink.is_finite()), em, wide, f32::from(drawn.doc.font.units_per_em.max(1)));
+                            drawn.letters.paint_middle(ui.painter(), drawn.doc, name, drawn.master, place, em, look.ink);
+                        }
+                    }
+                    Item::Arrow => words_in(ui, place, "→", FontId::proportional(size::TITLE), look.quiet, Align2::CENTER_CENTER),
+                }
+            }
+            response
+        });
+        let response = response.inner;
+        if columns {
+            return;
         }
         response.widget_info(|| WidgetInfo::labeled(Role::Label, true, format!("{} → {}", self.from.join(" "), self.to.join(" "))));
         response.on_hover_text(format!("{} → {}", self.from.join(", "), self.to.join(", ")));

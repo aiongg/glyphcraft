@@ -1,12 +1,10 @@
 //! The left of the window Checks: what is checked, the four counts that are switches, and a row for each kind of problem.
 
-use egui::{
-    Align, Align2, Color32, FontId, Key, Layout, Rect, Role, ScrollArea, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, pos2, vec2,
-};
+use egui::{Align, Align2, Color32, FontId, Key, Layout, Rect, Role, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{button_if, fresh, icon_button, pick, words_in};
 use glyphcraft_kit::menu::{context_menu, menu_row};
 use glyphcraft_kit::{Look, gap, icons, size};
-use glyphcraft_widgets::blocks::{Tabs, stop};
+use glyphcraft_widgets::blocks::{Tabs, ring_part, stop};
 
 use super::found::{ERROR, Kind, WARNING};
 use super::{Deed, IGNORED, RANGES};
@@ -249,15 +247,7 @@ fn progress(ui: &mut Ui, part: f32) -> bool {
     if response.hovered() {
         ui.painter().rect_filled(place, size::RADIUS, look.hover);
     }
-    let (middle, radius) = (place.center(), 6.0);
-    ui.painter().circle_stroke(middle, radius, Stroke::new(2.0, look.track));
-    let steps = 48.0;
-    let end = (part.clamp(0.0, 1.0) * steps).round() as usize;
-    let point = |at: usize| {
-        let turn = at as f32 / steps * std::f32::consts::TAU;
-        middle + radius * vec2(turn.sin(), -turn.cos())
-    };
-    ui.painter().add(Shape::line((0..=end).map(point).collect(), Stroke::new(2.0, look.icon)));
+    ring_part(ui, place.center(), 0.0, part);
     if response.has_focus() {
         ring(ui, place);
     }

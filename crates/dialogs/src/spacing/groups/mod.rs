@@ -60,7 +60,8 @@ pub struct Groups {
     /// `rows` and `grid` are to be made again.
     stale: bool,
     chosen: Option<String>,
-    open: BTreeSet<String>,
+    /// The groups whose rows a person folded.
+    closed: BTreeSet<String>,
     /// The glyphs in hand, and the group whose row they were taken in; `None` among those at the right.
     picked: BTreeSet<String>,
     picked_in: Option<String>,
@@ -137,7 +138,7 @@ impl Groups {
         (self.side, self.stale, self.renaming, self.chosen) = (side, true, None, None);
         self.picked.clear();
         self.picked_in = None;
-        self.open.clear();
+        self.closed.clear();
     }
 
     fn top(&mut self, ui: &mut Ui, cx: &Cx<'_>, rect: Rect) {
@@ -206,7 +207,7 @@ impl Groups {
                 rows: &self.rows,
                 heading: "Pairs",
                 right: side == "right",
-                open: &self.open,
+                closed: &self.closed,
                 chosen: self.chosen.as_deref(),
                 picked: &self.picked,
                 picked_in: self.picked_in.as_deref(),
@@ -282,9 +283,9 @@ impl Groups {
             RowSaid::Open(at, open) => {
                 if let Some(name) = name(&self.rows, at) {
                     if open {
-                        self.open.insert(name);
+                        self.closed.remove(&name);
                     } else {
-                        self.open.remove(&name);
+                        self.closed.insert(name);
                     }
                 }
             }

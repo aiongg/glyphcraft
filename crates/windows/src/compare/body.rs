@@ -7,8 +7,9 @@ use egui::{Align, Align2, FontId, Layout, Rect, Response, Role, ScrollArea, Sens
 use glyphcraft_kit::controls::{icon_toggle, search, words_in};
 use glyphcraft_kit::menu::{menu_button, menu_check};
 use glyphcraft_kit::{Look, gap, icons, size};
+use glyphcraft_widgets::blocks::groups_toggle;
 
-use super::data::{ANCHORS, From, GLYPHS, GlyphRow, KERNING, KINDS, Made, Row, most, number, shown};
+use super::data::{ANCHORS, From, GLYPHS, GROUPS, GlyphRow, KERNING, KINDS, Made, Row, most, number, shown};
 use super::draw::{self, ARROW};
 use super::head::{SIDE, label_width, ring};
 use super::{Chosen, Compare, Deed};
@@ -77,7 +78,8 @@ fn switches(ui: &mut Ui, rect: Rect, compare: &mut Compare, made: &Made, deeds: 
     row.spacing_mut().item_spacing.x = gap::XS;
     for (at, (name, icon)) in KINDS.into_iter().enumerate() {
         let on = if family { compare.value == at } else { compare.on.get(at) == Some(&true) };
-        if icon_toggle(&mut row, icon, name, on) {
+        let toggle = if at == GROUPS { groups_toggle(&mut row, name, on) } else { icon_toggle(&mut row, icon, name, on) };
+        if toggle {
             deeds.push(if family { Deed::Value(at) } else { Deed::Turn(at) });
         }
     }

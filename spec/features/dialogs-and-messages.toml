@@ -99,9 +99,10 @@ how = "Right-click a global guide › *Guide Scope…*"
 when = "v1"
 ref = "Glyphs"
 serves = ["3.1.3", "3.2.3"]
-buttons = "*Cancel*, **Done**"
+buttons = "*Cancel*, **Set Scope**"
 rows = [
   { label = "Rules", serves = ["3.1.3", "3.2.3"], note = "by category, script, case or name; the same field for extra metric lines" },
+  { label = "Glyphs", serves = ["3.1.3", "3.2.3"], note = "every glyph the rules find, with the guide through it; scrolls, their number under it" },
 ]
 
 [[group]]

@@ -75,7 +75,7 @@ fn summary(doc: &Document, page: usize) -> String {
         let k = match it {
             Item::Glyph { .. } | Item::Art { .. } => 0,
             Item::Line { .. } => 1,
-            Item::Rect { .. } => 2,
+            Item::Rect { .. } | Item::Band { .. } => 2,
             Item::Point { .. } => 3,
             Item::Label { .. } => 4,
             Item::Link { .. } => 5,

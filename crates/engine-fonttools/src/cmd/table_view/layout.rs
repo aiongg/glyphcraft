@@ -25,9 +25,10 @@ fn covered(face: &Face<'_>, coverage: std::result::Result<CoverageTable<'_>, Rea
 struct Rules {
     pics: Vec<Pic>,
     seen: HashSet<(Vec<u32>, Vec<u32>)>,
-    /// The rules in all, those not kept too.
-    total: usize,
+    /// Room for so many more pictures.
     most: usize,
+    /// Some found no room.
+    capped: bool,
 }
 
 impl Rules {
@@ -35,7 +36,7 @@ impl Rules {
         if from.iter().chain(&to).any(|gid| *gid >= face.glyphs) || !self.seen.insert((from.clone(), to.clone())) {
             return;
         }
-        self.total = self.total.saturating_add(1);
+        self.capped |= self.pics.len() >= self.most;
         if self.pics.len() < self.most {
             let mut pic = face.seen(&from);
             // Glyphs that become one stand apart, or they read as the ligature itself.
@@ -190,13 +191,13 @@ fn lookup_rules(face: &Face<'_>, list: &SubstitutionLookupList<'_>, index: u16, 
     if contextual > 0 {
         called.sort_unstable();
         called.dedup();
-        let before = rules.total;
+        let before = rules.seen.len();
         if !nested {
             for index in called.into_iter().take(256) {
                 lookup_rules(face, list, index, true, rules);
             }
         }
-        if rules.total > before {
+        if rules.seen.len() > before {
             return 0;
         }
     }
@@ -305,10 +306,10 @@ pub(super) fn substitution(face: &Face<'_>) -> std::result::Result<View, String>
     let gsub: Gsub<'_> = face.font.gsub().map_err(read_error)?;
     let list = gsub.lookup_list().map_err(read_error)?;
     let mut view = View::new("rows");
+    let mut room = MOST_PICS;
     for (tag, lookups) in features(gsub.feature_list().map_err(read_error)?) {
         let key = tag.clone();
-        let most = if face.open.contains(&key) { LONG } else { SHORT };
-        let mut rules = Rules { pics: Vec::new(), seen: HashSet::new(), total: 0, most };
+        let mut rules = Rules { pics: Vec::new(), seen: HashSet::new(), most: room, capped: false };
         let mut unsaid = 0;
         for index in lookups {
             if !face.spend(1) {
@@ -317,9 +318,10 @@ pub(super) fn substitution(face: &Face<'_>) -> std::result::Result<View, String>
             }
             unsaid += lookup_rules(face, &list, index, false, &mut rules);
         }
-        let more = rules.total.saturating_sub(rules.pics.len());
+        room = room.saturating_sub(rules.pics.len());
+        view.capped |= rules.capped;
         let words = if unsaid > 0 { count(unsaid, "contextual rule") } else { String::new() };
-        view.push(key, feature_name(&tag), tag, Entry { text: words, pics: rules.pics, more, ..Entry::default() });
+        view.push(key, feature_name(&tag), tag, Entry { text: words, pics: rules.pics, ..Entry::default() });
     }
     Ok(view)
 }
@@ -556,10 +558,8 @@ pub(super) fn classes(face: &Face<'_>) -> std::result::Result<View, String> {
         if list.is_empty() {
             continue;
         }
-        let most = if face.open.contains(name) { LONG } else { SHORT };
-        let pics: Vec<Pic> = list.iter().take(most).map(|gid| face.seen(&[*gid])).collect();
-        let more = list.len().saturating_sub(pics.len());
-        view.push(name, name, "", Entry { pics, more, ..Entry::default() });
+        let pics: Vec<Pic> = list.iter().map(|gid| face.seen(&[*gid])).collect();
+        view.push(name, name, "", Entry { pics, ..Entry::default() });
     }
     Ok(view)
 }

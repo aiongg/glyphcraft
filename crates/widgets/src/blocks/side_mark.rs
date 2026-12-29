@@ -22,6 +22,34 @@ pub(super) fn side_mark(ui: &Ui, place: Rect, second: bool) {
     response.on_hover_text(name);
 }
 
+/// The mark in the middle of `rect`.
+fn pair(ui: &Ui, rect: Rect, second: bool) {
+    let look = Look::of(ui);
+    let face = |at: bool| if at == second { (Face::Bold, look.text) } else { (Face::Plain, look.pale) };
+    let widths = [wide(ui, "A", face(false).0, size::TITLE), wide(ui, "V", face(true).0, size::TITLE)];
+    let mut left = rect.center().x - (widths[0] + widths[1]) / 2.0;
+    for (letter, (width, at)) in ["A", "V"].into_iter().zip(widths.into_iter().zip([false, true])) {
+        let (face, ink) = face(at);
+        words_as_in(ui, rect.with_min_x(left), letter, face, size::TITLE, ink, Align2::LEFT_CENTER);
+        left += width;
+    }
+}
+
+/// A switch for kerning groups, as wide as a button that is only an icon; `name` names it.
+pub fn groups_toggle(ui: &mut Ui, name: &str, on: bool) -> bool {
+    let look = Look::of(ui);
+    let (rect, response) = ui.allocate_exact_size(vec2(size::CONTROL, size::CONTROL), Sense::click());
+    response.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, on, name));
+    if on || response.hovered() {
+        ui.painter().rect_filled(rect, size::RADIUS, if on { look.chosen } else { look.hover });
+    }
+    if response.has_focus() {
+        ui.painter().rect_stroke(rect, size::RADIUS, egui::Stroke::new(2.0, look.hold), egui::StrokeKind::Inside);
+    }
+    pair(ui, rect, false);
+    response.on_hover_text(name).clicked()
+}
+
 /// The two marks as a switch: which letter of a pair what is shown is for, the `second` or the first. Gives the one picked.
 pub fn side_switch(ui: &mut Ui, second: bool) -> Option<bool> {
     let look = Look::of(ui);
@@ -37,14 +65,7 @@ pub fn side_switch(ui: &mut Ui, second: bool) -> Option<bool> {
         if response.has_focus() {
             ui.painter().rect_stroke(rect, size::RADIUS, egui::Stroke::new(2.0, look.hold), egui::StrokeKind::Inside);
         }
-        let face = |at: bool| if at == own { (Face::Bold, look.text) } else { (Face::Plain, look.pale) };
-        let widths = [wide(ui, "A", face(false).0, size::TITLE), wide(ui, "V", face(true).0, size::TITLE)];
-        let mut left = rect.center().x - (widths[0] + widths[1]) / 2.0;
-        for (letter, (width, at)) in ["A", "V"].into_iter().zip(widths.into_iter().zip([false, true])) {
-            let (face, ink) = face(at);
-            words_as_in(ui, rect.with_min_x(left), letter, face, size::TITLE, ink, Align2::LEFT_CENTER);
-            left += width;
-        }
+        pair(ui, rect, own);
         if response.on_hover_text(name).clicked() && !on {
             picked = Some(own);
         }

@@ -6,6 +6,7 @@ use glyphcraft_kit::controls::{Face, words, words_as, words_in};
 use glyphcraft_kit::dialog::ROWS;
 use glyphcraft_kit::{Look, gap, size};
 
+use super::busy::turning;
 use super::{line, lines_seen, number, rows, wide};
 
 /// What several things have now, from the least to the most, and what all of them get.
@@ -38,16 +39,22 @@ pub struct ValueTable<'a> {
     columns: &'a [&'a str],
     rows: &'a [ValueRow<'a>],
     gone: &'a [(String, String)],
+    waiting: bool,
 }
 
 impl<'a> ValueTable<'a> {
     pub fn new(columns: &'a [&'a str], rows: &'a [ValueRow<'a>]) -> ValueTable<'a> {
-        ValueTable { columns, rows, gone: &[] }
+        ValueTable { columns, rows, gone: &[], waiting: false }
     }
 
     /// What goes: whose it is, and what.
     pub fn gone(self, gone: &'a [(String, String)]) -> ValueTable<'a> {
         ValueTable { gone, ..self }
+    }
+
+    /// The values are being calculated: the ring turns where they will be.
+    pub fn waiting(self, waiting: bool) -> ValueTable<'a> {
+        ValueTable { waiting, ..self }
     }
 
     pub fn show(self, ui: &mut Ui) {
@@ -62,6 +69,7 @@ impl<'a> ValueTable<'a> {
         for (at, name) in self.columns.iter().enumerate() {
             words(ui, cell(heads, at), name, look.quiet);
         }
+        let top = ui.cursor().top();
         for (name, values) in self.rows {
             let changes = values.iter().flatten().any(|value| !value.stays());
             let (rect, response) =
@@ -82,6 +90,10 @@ impl<'a> ValueTable<'a> {
                 said.push_str(&format!(", {column} {} → {}", value.was(), number(value.then)));
             }
             response.widget_info(|| WidgetInfo::labeled(Role::Label, true, said.as_str()));
+        }
+        if self.waiting {
+            let values = Rect::from_min_max(pos2(heads.left() + names, top), pos2(heads.right(), ui.min_rect().bottom()));
+            turning(ui, values.center());
         }
         if !self.gone.is_empty() {
             line(ui);

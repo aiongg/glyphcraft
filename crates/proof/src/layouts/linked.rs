@@ -9,7 +9,7 @@ pub(crate) fn sheet(face: &Face<'_>, doc: &mut Document, page_size: [f64; 2], fi
     let grid_start = doc.pages.len();
     page::grid(face, doc, page_size, size)?;
     let outline_start = doc.pages.len();
-    page::outline_pages(face, doc, page_size, fit, crate::GlyphPage::default(), &[])?;
+    page::outline_pages(face, doc, page_size, fit, crate::GlyphPage::default(), &[], false)?;
     for page in doc.pages.iter_mut().take(outline_start).skip(grid_start) {
         let mut links = Vec::new();
         let mut cell: Option<(f64, f64, f64, f64)> = None;

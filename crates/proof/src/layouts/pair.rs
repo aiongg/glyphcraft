@@ -30,11 +30,13 @@ pub(crate) fn sheet(faces: &[Face<'_>], doc: &mut Document, options: &ProofOptio
     let mut glyphs = Glyphs::new(doc);
     let mut items: Vec<Item> = Vec::new();
     let bottom = y0 + h - FOOT;
+    // With a line at the foot the page moves up by the room of the title line: the names stay at the foot.
+    let names_at = y0 + h + options.foot.as_ref().map_or(0.0, |_| page::HEADER);
     let names = |items: &mut Vec<Item>| {
         for (n, face) in fonts.iter().enumerate() {
             let x = x0 + n as f64 * (column + BETWEEN);
             let text = format!("{} {}", face.family, face.style);
-            items.push(Item::Label { x, y: y0 + h, size: 8.0, text, anchor: Anchor::Start, ink: Ink::Faint });
+            items.push(Item::Label { x, y: names_at, size: 8.0, text, anchor: Anchor::Start, ink: Ink::Faint });
         }
     };
     let mut top = y0;
