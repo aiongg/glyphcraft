@@ -308,7 +308,7 @@ fn part_and_own(s: &Session, glyph: &str) -> (f64, f64) {
 
 #[test]
 fn a_letter_built_on_another_keeps_its_drawing_when_that_one_gets_more_room() {
-    // `h` is `n`, placed by hand, with a stem of its own, and follows `n` on both sides; `u` holds a flipped `n`.
+    // `h` is `n`, placed by hand, with a stem of its own, and linked to `n` on both sides; `u` holds a flipped `n`.
     let fixture = || {
         let mut s = session();
         run(&mut s, "path.addPath", json!({"glyph": "h", "nodes": rect(50.0, 0.0, 120.0, 700.0)}));
@@ -334,14 +334,16 @@ fn a_letter_built_on_another_keeps_its_drawing_when_that_one_gets_more_room() {
 
     run(&mut s, "spacing.increaseLeftSidebearing", json!({"glyphs": ["n"], "amount": 40, "keepComposites": true}));
     assert_eq!(part_and_own(&s, "u"), u, "the arch stays at its stem");
-    assert_eq!((part_and_own(&s, "h"), lrw(&s, "h")), ((90.0, 90.0), (90.0, 70.0, 540.0)), "both sides are those of n, too");
+    assert_eq!((part_and_own(&s, "h"), lrw(&s, "h")), ((50.0, 50.0), (50.0, 70.0, 500.0)), "the links wait");
+    run(&mut s, "glyph.updateMetrics", json!({"glyphs": ["h"]}));
+    assert_eq!((part_and_own(&s, "h"), lrw(&s, "h")), ((90.0, 90.0), (90.0, 70.0, 540.0)), "both sides are those of n");
 
     // The same by a number, and without `keepComposites` the component stands where it stood.
     let mut s = fixture();
     run(&mut s, "spacing.setLeftSidebearing", json!({"glyphs": ["n"], "value": 90, "keepComposites": true}));
-    assert_eq!(part_and_own(&s, "h"), (90.0, 90.0));
+    assert_eq!(part_and_own(&s, "h"), (50.0, 50.0));
     run(&mut s, "spacing.setLeftSidebearing", json!({"glyphs": ["n"], "value": 100}));
-    assert_eq!(part_and_own(&s, "h"), (110.0, 100.0));
+    assert_eq!(part_and_own(&s, "h"), (60.0, 50.0));
 }
 
 #[test]
