@@ -83,6 +83,9 @@ pub struct Pairs {
     list: Asked,
     from: Option<Rc<Value>>,
     rows: Vec<Pair>,
+    /// The longest name of each side in the list and the longest number, and the room they need, measured in each frame.
+    longest: [String; 3],
+    needs: [f32; 3],
     /// All pairs of the master, also those the search leaves out.
     total: usize,
     /// The name of the master whose kerning this one follows.
@@ -113,6 +116,10 @@ impl Pairs {
             ui.label(egui::RichText::new(format!("Kerning follows {master}")).size(size::SMALL).color(Look::of(ui).quiet));
         }
         ui.spacing_mut().item_spacing.y = 0.0;
+        for ((name, head), need) in self.longest.iter().zip(HEADS).zip(&mut self.needs) {
+            // A column is as wide as its heading at least.
+            *need = wide(ui, name, size::WORDS).max(wide(ui, head.0, size::SMALL)) + 2.0;
+        }
         self.headings(ui);
 
         let keys = ui.scope_id().with("pair keys");
@@ -288,6 +295,13 @@ impl Pairs {
                 Some(Pair { left: left.to_owned(), right: right.to_owned(), value: row["value"].as_f64()?, glyphs })
             })
             .collect();
+        for (column, longest) in self.longest.iter_mut().take(2).enumerate() {
+            let sides = self.rows.iter().map(|pair| if column == 0 { &pair.left } else { &pair.right });
+            *longest = sides.max_by_key(|side| side.chars().count()).cloned().unwrap_or_default();
+        }
+        if let Some(longest) = self.longest.get_mut(2) {
+            *longest = self.rows.iter().map(|pair| number(pair.value)).max_by_key(|value| value.chars().count()).unwrap_or_default();
+        }
         self.total = answer["total"].as_u64().and_then(|total| usize::try_from(total).ok()).unwrap_or(0);
         let source = answer["source"].as_str().filter(|source| Some(*source) != answer["master"].as_str());
         self.follows = source.and_then(|source| font.master(source).ok()).map(|master| master.name.clone());
@@ -304,7 +318,7 @@ impl Pairs {
 
     fn headings(&mut self, ui: &mut Ui) {
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), HEAD), Sense::hover());
-        let columns = Columns::of(rect);
+        let columns = Columns::of(rect).fit(self.needs);
         let look = Look::of(ui);
         ui.painter().hline(rect.x_range(), rect.top(), Stroke::new(1.0, look.line));
         for (at, cell) in [columns.left, columns.right, columns.value].into_iter().enumerate() {
@@ -345,7 +359,7 @@ impl Pairs {
         let chosen = self.chosen.contains(&sides);
         let (rect, response) = list_row(ui, ("pair", at), chosen, ROW);
         let look = Look::of(ui);
-        let columns = Columns::of(rect);
+        let columns = Columns::of(rect).fit(self.needs);
         let direction = self.direction(cx);
         if let Some((doc, master)) = cx.doc().zip(cx.master()) {
             let glyphs = [pair.glyphs[0].as_deref(), pair.glyphs[1].as_deref()];
@@ -357,6 +371,10 @@ impl Pairs {
         for (column, (side, cell)) in [(&pair.left, columns.left), (&pair.right, columns.right)].into_iter().enumerate() {
             if edited != Some(column) {
                 kern_pairs::side(ui, cell, side);
+                // A name cut short is said in full under the pointer.
+                if ui.rect_contains_pointer(cell) && wide(ui, side, size::WORDS) > cell.width() {
+                    let _ = response.clone().on_hover_text(side);
+                }
             }
         }
         if edited != Some(2) {
@@ -371,6 +389,8 @@ impl Pairs {
                 // Wider than the column, so that a sum fits.
                 _ => columns.value.with_min_x(columns.value.right() - 62.0),
             };
+            // A name can be typed also where the column is narrow.
+            let cell = if editing.column < 2 { cell.with_max_x(cell.left() + cell.width().max(80.0)) } else { cell };
             done = rename_field(ui, cell.shrink2(vec2(0.0, 4.0)), &mut editing.text);
         }
         let on = response.interact_pointer_pos();
@@ -672,7 +692,7 @@ impl Pairs {
         });
     }
 
-    /// The pair of the two letters around the cursor, each as its group where it has one.
+    /// The pair of the two letters at the cursor, each as its group where it has one.
     fn at_cursor(&self, cx: &Cx<'_>) -> Option<Sides> {
         let (tab, font) = (cx.tab()?, cx.font()?);
         let caret = tab.caret();
@@ -682,7 +702,9 @@ impl Pairs {
             let glyph = font.glyph(letters.get(at)?)?;
             Some(super::facing(glyph, direction, first).map_or_else(|| glyph.name.to_string(), |group| format!("@{group}")))
         };
-        Some((side(caret.at.checked_sub(1)?, true)?, side(caret.at, false)?))
+        // With the cursor at an end of the line, the pair of its first or last two letters.
+        let second = caret.at.min(letters.len().checked_sub(1)?).max(1);
+        Some((side(second - 1, true)?, side(second, false)?))
     }
 
     /// Adds a pair with the value 0, or goes to the one there is, and opens its value.
@@ -697,6 +719,11 @@ impl Pairs {
         self.from = None;
         self.wanted = Some(pair);
     }
+}
+
+/// How wide `words` are at `size`.
+fn wide(ui: &Ui, words: &str, size: f32) -> f32 {
+    ui.painter().layout_no_wrap(words.to_owned(), FontId::proportional(size), ui.visuals().text_color()).size().x
 }
 
 /// How many pairs of glyphs a row stands for.
