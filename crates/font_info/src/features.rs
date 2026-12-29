@@ -884,8 +884,8 @@ fn look_through(session: &mut Session) -> Result<Checked, String> {
     if Key::all(&before).next().is_none() {
         return Ok(Checked { faults: Vec::new(), stale: false, languages });
     }
-    // Only errors of a compiled font come with repairs.
-    session.execute("font.features.compile", &json!({})).map_err(|e| glyphcraft_kit::plain(&e))?;
+    // Only errors of a compiled font come with repairs. A font that can't be compiled still says whether its code is old.
+    let _compiled = session.execute("font.features.compile", &json!({}));
     let answer = session.query("font.features.listErrors", &json!({})).map_err(|e| glyphcraft_kit::plain(&e))?;
     let mut faults: Vec<Fault> = answer.get("diagnostics").and_then(Value::as_array).into_iter().flatten().filter_map(read_fault).collect();
     faults.extend(session.font().map(unknown_languages).unwrap_or_default());
