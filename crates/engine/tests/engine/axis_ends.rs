@@ -72,6 +72,8 @@ fn family() -> Font {
         i.layers.push(l);
     }
     f.glyphs = GlyphTable::from_glyphs(vec![Arc::new(i)]);
+    // The font names Regular as the master it starts from; without that the first one is.
+    Arc::make_mut(&mut f.info).params.set(axes::ORIGIN, glyphcraft_model::plist::Value::String("regular".into()));
     f
 }
 

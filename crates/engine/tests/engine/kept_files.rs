@@ -469,6 +469,8 @@ fn an_image_that_an_export_replaces_counts_as_changed() {
     let dir = folder("exported");
     std::fs::write(dir.join(RULES), rules(0)).unwrap();
     let mut s = session(&dir);
+    // An export of artwork needs something drawn.
+    run(&mut s, "path.addRectangle", json!({"glyph": "B", "x": 50, "y": 0, "width": 400, "height": 700}));
     let number = |s: &Session| {
         s.files_seen().exists("B.png");
         numbers(s)

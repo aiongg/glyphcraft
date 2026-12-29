@@ -43,7 +43,9 @@ pub fn specs() -> Vec<CommandSpec> {
             "{static?: […], variable?: {…}, destination?: folder, testInstall?: bool} what would stop file.exportFonts with these parameters, without writing anything → {errors: [as in file.exportCheck, each once for all runs; kind \"file\" with file: two fonts get this file name], skipped, warnings: [text], files: how many font files it would write, color: whether the font has color, palettes: how many color palettes it has, installedElsewhere?: as in file.exportCheck}",
             has_doc,
             check
-        ),
+        )
+        // Looked at only for whether it is a folder.
+        .files(const { &[FileParam::read("destination")] }),
         cmd!(
             "file.keepExportChoices",
             "Keep Export Choices",

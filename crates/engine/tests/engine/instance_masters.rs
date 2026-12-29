@@ -495,12 +495,12 @@ fn a_master_of_a_font_without_axes_stands_at_its_weight_class() {
         let style = Instance { name: "Only".into(), weight_class: class.map(StyleClass::Number), ..Default::default() };
         Arc::make_mut(&mut font.instances).push(style);
     }
-    let unstated = "master `Regular copy` stands where master `Regular` does, since its font gives no place on `Weight`";
+    let unstated = "master `Regular copy` stands where master `ExtraLight` does, since its font gives no place on `Weight`";
     let taken = "master `Regular copy` stands where master `Regular` does: move one";
     #[allow(clippy::type_complexity)]
     let cases: [(&str, [(f64, f64); 3], fn(&mut Font), f64, Option<&str>); 7] = [
-        ("nothing", same, |_| {}, 400.0, Some(unstated)),
-        ("nothing, with a map", mapped, |_| {}, 90.0, Some(unstated)),
+        ("nothing", same, |_| {}, 200.0, Some(unstated)),
+        ("nothing, with a map", mapped, |_| {}, 40.0, Some(unstated)),
         ("the class of the font", same, |f| class(f, 600), 600.0, None),
         ("the class of the font, with a map", mapped, |f| class(f, 550), 135.0, None),
         ("the class of its style", same, |f| style(f, Some(300.0)), 300.0, None),

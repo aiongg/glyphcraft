@@ -82,7 +82,7 @@ fn rect(s: &mut Session, glyph: &str, layer: &str, x: f64, width: f64, advance: 
 /// The agent's font, built with commands only.
 fn seven_sans() -> Session {
     let mut s = Session::new();
-    run(&mut s, "file.new", json!({"familyName": "Untitled"}));
+    run(&mut s, "file.new", json!({"familyName": "Untitled", "glyphs": "letters"}));
     let others: Vec<String> = ('A'..='Z').chain('a'..='z').map(String::from).filter(|n| n != "a" && n != "b").collect();
     step(&mut s, "glyph.removeGlyph", json!({"glyphs": others}));
     step(&mut s, "glyph.addGlyphs", json!({"text": "a.alt g.single"}));

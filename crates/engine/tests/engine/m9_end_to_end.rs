@@ -76,7 +76,7 @@ fn rect(s: &mut Session, glyph: &str, layer: &str, x: f64, y: f64, width: f64, h
 /// the replies worth checking.
 fn nine_sans() -> (Session, String, Value) {
     let mut s = Session::new();
-    run(&mut s, "file.new", json!({"familyName": "Nine Sans"}));
+    run(&mut s, "file.new", json!({"familyName": "Nine Sans", "glyphs": "letters"}));
     let others: Vec<String> = ('A'..='Z').chain('a'..='z').map(String::from).filter(|n| !GLYPHS.contains(&n.as_str())).collect();
     step(&mut s, "glyph.removeGlyph", json!({"glyphs": others}));
     step(&mut s, "glyph.addGlyphs", json!({"text": "dollar"}));
@@ -162,7 +162,7 @@ fn a_designspace_and_its_variable_font_start_from_the_origin_set_last() {
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("Nine.designspace");
     let mut s = Session::new();
-    run(&mut s, "file.new", json!({"familyName": "Nine Sans"}));
+    run(&mut s, "file.new", json!({"familyName": "Nine Sans", "glyphs": "letters"}));
     let others: Vec<String> = ('A'..='Z').chain('a'..='z').map(String::from).filter(|n| n != "a").collect();
     step(&mut s, "glyph.removeGlyph", json!({"glyphs": others}));
     step(&mut s, "font.axes.add", json!({"name": "Weight", "tag": "wght", "value": 0}));
