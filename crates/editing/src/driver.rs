@@ -479,6 +479,12 @@ impl ToolSession {
         self.handles.image_selected() && self.kept.selection.is_empty()
     }
 
+    /// Selects a width point, with nothing else selected.
+    pub fn select_width(&mut self, session: &mut Session, place: glyphcraft_tools::width_drag::Place) {
+        self.set_selection(session, Selection::new());
+        self.handles.select_width(place);
+    }
+
     /// Selects the image of the edited layer and nothing else. One that is locked or hidden stays out.
     pub fn select_image(&mut self, session: &mut Session) {
         self.set_selection(session, Selection::new());

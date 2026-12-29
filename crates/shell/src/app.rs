@@ -525,7 +525,10 @@ impl App {
         }
         match ask {
             Ask::Run(command, params) => match self.execute(command, &params) {
-                Ok(answer) => self.say_after(&answer),
+                Ok(answer) => {
+                    self.pick_made(&answer);
+                    self.say_after(&answer);
+                }
                 Err(e) => self.window.say = e,
             },
             Ask::Live(live) => {
@@ -603,6 +606,14 @@ impl App {
                     self.window.say = e;
                 }
             }
+        }
+    }
+
+    /// The canvas selects the width point that a command made or moved to another segment.
+    fn pick_made(&mut self, answer: &glyphcraft_kit::Value) {
+        let at = |k: usize| answer.get("widthPoint")?.get(k)?.as_u64().and_then(|n| usize::try_from(n).ok());
+        if let (Some(shape), Some(node), Some(index)) = (at(0), at(1), at(2)) {
+            self.window.stand.width_point_made = Some((shape, node, index));
         }
     }
 

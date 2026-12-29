@@ -363,6 +363,12 @@ impl Handles {
         self.width
     }
 
+    /// Selects a width point, as a press on it does. [`Handles::sync`] drops it where there is none at that place.
+    pub fn select_width(&mut self, place: Place) {
+        self.width = Some(place);
+        self.image_selected = false;
+    }
+
     /// The selected instructions of the edited layer (the Instructor's selection), in the order they were picked.
     pub fn instructions(&self) -> Vec<usize> {
         self.instructions.iter().map(|one| one.index).collect()
@@ -508,15 +514,15 @@ impl Handles {
     }
 
     fn press_handle(&mut self, cx: &Context<'_>, tool: &str, ev: &PointerEvent) -> Option<Output> {
-        self.width = None;
-        self.press_knob(cx, tool, ev).or_else(|| self.press_width(cx, tool, ev)).or_else(|| self.press_image(cx, tool, ev))
+        let was = self.width.take();
+        self.press_knob(cx, tool, ev).or_else(|| self.press_width(cx, tool, ev, was)).or_else(|| self.press_image(cx, tool, ev))
     }
 
-    fn press_width(&mut self, cx: &Context<'_>, tool: &str, ev: &PointerEvent) -> Option<Output> {
+    fn press_width(&mut self, cx: &Context<'_>, tool: &str, ev: &PointerEvent, was: Option<Place>) -> Option<Output> {
         if tool != "select" {
             return None;
         }
-        let drag = WidthDrag::at(&cx.scene.layer, &cx.view, ev.pos, cx.settings.hit_tolerance, || image_targets(cx))?;
+        let drag = WidthDrag::at(&cx.scene.layer, &cx.view, ev.pos, cx.settings.hit_tolerance, was, || image_targets(cx))?;
         self.width = Some(drag.place());
         self.image_selected = false;
         self.pressed = Some(Pressed { grab: Grab::Width(drag), from: cx.view.to_screen(ev.pos), began: false });

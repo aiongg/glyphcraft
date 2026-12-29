@@ -12,9 +12,9 @@
 //! The stroke outline reads these values (`glyphcraft_compile::thickness`); `path.setNodeWidths`
 //! writes them.
 
-use glyphcraft_plist::{Array, Number, Value};
+use glyphcraft_plist::{Array, Dict, Number, Value};
 
-use crate::fc_keys::NODE_WIDTH;
+use crate::fc_keys::{NODE_PEN, NODE_WIDTH};
 use crate::{Dimension, Node, Path, width_points};
 
 /// Widest distance from a node to one edge of its stroke, in font units (the widest stroke).
@@ -32,6 +32,77 @@ pub fn get(node: &Node) -> Option<[f64; 2]> {
     let [l, r] = items.as_slice() else { return None };
     let (l, r) = (l.as_num()?.as_f64(), r.as_num()?.as_f64());
     (valid_side(l) && valid_side(r)).then_some([l, r])
+}
+
+/// The angle of the line across the path and the rates before and after, at a node or a width point.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pen {
+    /// Degrees, counter-clockwise, from -[`MAX_ANGLE`] to [`MAX_ANGLE`].
+    pub angle: f64,
+    /// Before and after, along the path, from [`MIN_RATE`] to [`MAX_RATE`].
+    pub rates: [f64; 2],
+}
+
+impl Default for Pen {
+    fn default() -> Self {
+        Self { angle: 0.0, rates: [1.0, 1.0] }
+    }
+}
+
+/// Farthest the line across the path is turned.
+pub const MAX_ANGLE: f64 = 180.0;
+/// The least and most rate that is kept. More than 1 draws as 1.
+pub const MIN_RATE: f64 = -1.0;
+pub const MAX_RATE: f64 = 2.0;
+
+pub fn valid_angle(a: f64) -> bool {
+    a.is_finite() && (-MAX_ANGLE..=MAX_ANGLE).contains(&a)
+}
+
+pub fn valid_rate(r: f64) -> bool {
+    r.is_finite() && (MIN_RATE..=MAX_RATE).contains(&r)
+}
+
+/// The angle and rates a dictionary states; what is missing or unusable is the default.
+pub(crate) fn pen_of(dict: &Dict) -> Pen {
+    let number = |key: &str| dict.get(key).and_then(Value::as_num).map(|n| n.as_f64());
+    let d = Pen::default();
+    let rate = |key: &str| number(key).filter(|r| valid_rate(*r)).unwrap_or(1.0);
+    Pen { angle: number("angle").filter(|a| valid_angle(*a)).unwrap_or(d.angle), rates: [rate("before"), rate("after")] }
+}
+
+/// Adds what of `pen` is not the default to `dict`.
+pub(crate) fn pen_into(dict: &mut Dict, pen: Pen) -> Result<(), String> {
+    if !(valid_angle(pen.angle) && pen.rates.iter().all(|r| valid_rate(*r))) {
+        return Err(format!("an angle must be from -{MAX_ANGLE} to {MAX_ANGLE} degrees and a rate from {MIN_RATE} to {MAX_RATE}"));
+    }
+    let [before, after] = pen.rates;
+    for (key, value, usual) in [("angle", pen.angle, 0.0), ("before", before, 1.0), ("after", after, 1.0)] {
+        if value != usual {
+            dict.insert(key, Number::float(value).map(Value::Number).ok_or("not a finite number")?);
+        }
+    }
+    Ok(())
+}
+
+/// The node's own angle and rates; `None` when it states none.
+pub fn pen(node: &Node) -> Option<Pen> {
+    node.info.user_data.get(NODE_PEN).and_then(Value::as_dict).map(pen_of).filter(|p| *p != Pen::default())
+}
+
+/// Stores the node's angle and rates; the default removes what is stored.
+pub fn set_pen(node: &mut Node, pen: Pen) -> Result<(), String> {
+    let mut dict = Dict::new();
+    pen_into(&mut dict, pen)?;
+    if dict.entries.is_empty() {
+        if node.info.user_data.get(NODE_PEN).is_some() {
+            node.info.user_data.0.retain(|key, _| key != NODE_PEN);
+            node.info.tidy();
+        }
+    } else {
+        node.info.user_data.0.insert(NODE_PEN, Value::Dict(dict));
+    }
+    Ok(())
 }
 
 /// Stores `widths` as the node's own value, or removes it with `None`. Values outside
@@ -63,7 +134,7 @@ pub fn set(node: &mut Node, widths: Option<[f64; 2]>) -> Result<(), String> {
 /// Whether the stroke of `path` has widths of its own somewhere: at a node or at a width point.
 pub fn has_any(path: &Path) -> bool {
     let points = |i: usize, n: &Node| width_points::stated(n) && path.ends_segment(i) && !width_points::get(n).is_empty();
-    path.nodes.iter().enumerate().any(|(i, n)| get(n).is_some() || points(i, n))
+    path.nodes.iter().enumerate().any(|(i, n)| get(n).is_some() || pen(n).is_some() || points(i, n))
 }
 
 /// The `[left, right]` widths of a stroke `width` units wide at `position` (−1 wholly left of the

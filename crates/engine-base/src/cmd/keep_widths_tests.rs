@@ -12,7 +12,7 @@ fn line(xs: &[f64], y: f64) -> Path {
 }
 
 fn with_point(mut path: Path, node: usize, at: f64, side: f64) -> Path {
-    width_points::set(&mut path.nodes[node], &[WidthPoint { at, sides: [side, side] }]).unwrap();
+    width_points::set(&mut path.nodes[node], &[WidthPoint::new(at, [side, side])]).unwrap();
     path
 }
 
@@ -34,7 +34,7 @@ fn a_path_gets_no_width_points_of_another_one() {
     let (mut a, mut b) = (cut.clone(), line(&[0.0, 60.0, 200.0], 30.0));
     widths.put(&mut [(from(&[0]), &mut a), (from(&[1]), &mut b)], 1.0);
     assert_eq!(a, cut);
-    assert_eq!(width_points::get(&b.nodes[2]), [WidthPoint { at: 0.285714, sides: [20.0, 20.0] }]);
+    assert_eq!(width_points::get(&b.nodes[2]), [WidthPoint::new(0.285714, [20.0, 20.0])]);
     assert_eq!(node_width::get(&b.nodes[1]), Some([16.0, 16.0]));
     let mut a = cut.clone();
     widths.put(&mut [(from(&[0]), &mut a)], 1.0);

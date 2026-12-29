@@ -6,7 +6,7 @@
 //! Joins, caps, fill and masks are choices, not numbers, and stay the heaviest master's.
 
 use glyphcraft_geom::Affine;
-use glyphcraft_model::node_width::{self, MAX_NODE_WIDTH};
+use glyphcraft_model::node_width::{self, MAX_ANGLE, MAX_NODE_WIDTH, MAX_RATE, MIN_RATE, Pen};
 use glyphcraft_model::stroke_scale::{path_pen, set_path_pen};
 use glyphcraft_model::width_points::{self, WidthPoint};
 use glyphcraft_model::{Dimension, Family, Layer, Node, Path, Shape, ShapeAttrs};
@@ -175,8 +175,25 @@ fn blend_path(sources: &[Source<'_>], out: &mut Path, issues: &mut Issues) {
         if node_width::set(node, sides).is_err() {
             issues.expression = true;
         }
+        if nodes.iter().zip(&stroked).any(|(of, s)| *s && of.get(j).copied().and_then(node_width::pen).is_some()) {
+            let mut sum = Pen { angle: 0.0, rates: [0.0; 2] };
+            for ((_, x, _), of) in sources.iter().zip(&nodes) {
+                sum = add_pen(sum, *x, of.get(j).copied().and_then(node_width::pen).unwrap_or_default());
+            }
+            // Clamped values are always accepted.
+            let _ = node_width::set_pen(node, kept_pen(sum));
+        }
     }
     issues.differ |= !blend_points(sources, out);
+}
+
+fn add_pen(sum: Pen, x: f64, p: Pen) -> Pen {
+    Pen { angle: sum.angle + x * p.angle, rates: [sum.rates[0] + x * p.rates[0], sum.rates[1] + x * p.rates[1]] }
+}
+
+/// A blended angle and rates, within their limits.
+fn kept_pen(p: Pen) -> Pen {
+    Pen { angle: snap(p.angle).clamp(-MAX_ANGLE, MAX_ANGLE), rates: p.rates.map(|r| snap(r).clamp(MIN_RATE, MAX_RATE)) }
 }
 
 /// Writes the interpolated width points into `out`. `false` when the masters have different numbers
@@ -196,15 +213,17 @@ fn blend_points(sources: &[Source<'_>], out: &mut Path) -> bool {
     for (k, end) in ends(out).into_iter().enumerate() {
         let points_of = |(path, ends): (&&Path, &Vec<usize>)| ends.get(k).and_then(|i| path.nodes.get(*i)).map(width_points::get);
         let lists: Vec<Vec<WidthPoint>> = paths.iter().zip(&there).map(|of| points_of(of).unwrap_or_default()).collect();
-        let mut points = vec![WidthPoint { at: 0.0, sides: [0.0; 2] }; lists.first().map_or(0, Vec::len)];
+        let blank = WidthPoint { at: 0.0, sides: [0.0; 2], pen: Pen { angle: 0.0, rates: [0.0; 2] } };
+        let mut points = vec![blank; lists.first().map_or(0, Vec::len)];
         for ((_, x, _), list) in sources.iter().zip(&lists) {
             for (sum, p) in points.iter_mut().zip(list) {
-                let ([left, right], [l, r]) = (sum.sides, p.sides);
-                *sum = WidthPoint { at: sum.at + x * p.at, sides: [left + x * l, right + x * r] };
+                sum.at += x * p.at;
+                sum.sides = [sum.sides[0] + x * p.sides[0], sum.sides[1] + x * p.sides[1]];
+                sum.pen = add_pen(sum.pen, *x, p.pen);
             }
         }
         for p in &mut points {
-            *p = WidthPoint { at: snap(p.at), sides: p.sides.map(|v| snap(v).clamp(0.0, MAX_NODE_WIDTH)) };
+            *p = WidthPoint { at: snap(p.at), sides: p.sides.map(|v| snap(v).clamp(0.0, MAX_NODE_WIDTH)), pen: kept_pen(p.pen) };
         }
         width_points::keep_order(&mut points);
         if let Some(node) = out.nodes.get_mut(end) {
@@ -343,7 +362,7 @@ mod tests {
         let with = |stroke: f64, list: &'static [(f64, [f64; 2])]| {
             move |p: &mut Path| {
                 width(stroke)(p);
-                let list: Vec<WidthPoint> = list.iter().map(|&(at, sides)| WidthPoint { at, sides }).collect();
+                let list: Vec<WidthPoint> = list.iter().map(|&(at, sides)| WidthPoint::new(at, sides)).collect();
                 width_points::set(&mut p.nodes[2], &list).unwrap();
             }
         };

@@ -370,7 +370,7 @@ pub(crate) fn touched(
             shown_box(&scene, selection).filter(|_| stand.on.contains(SELECTION_BOX) && (selection.len() > 1 || !selection.shapes.is_empty()));
         of_box.is_some_and(|frame| knob_points(frame, view.units(1.0)).into_iter().any(|(_, knob)| near(knob)))
             || gradient_knobs(&scene.layer, &selected_paths(selection), edited.side).iter().any(|knob| near(knob.at))
-            || WidthDrag::at(&scene.layer, view, at, NEAR, Default::default).is_some()
+            || WidthDrag::at(&scene.layer, view, at, NEAR, None, Default::default).is_some()
     };
     let on_note = || stand.on.contains(NOTES) && note_at(&scene.layer, view, at, selection).is_some();
     if hit_test_with_corners(&scene, view, at, NEAR).is_some() || on_note() || on_knob() {

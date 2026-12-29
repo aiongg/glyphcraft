@@ -13,7 +13,9 @@ use crate::contour::{NodeKind, Ring, contours_from_bez};
 use crate::simplify::{MARKED_SMOOTH_DEGREES, redraw};
 use crate::stroke::{Cap, Pen, StrokeStyle};
 use crate::stroker::{Bez, intersect, unit};
-use crate::thickness::Widths;
+use glyphcraft_geom::width_law::Span;
+
+use crate::thickness::{Widths, turned};
 use crate::{PathOpError, check};
 
 /// How far an edge may move, in units, for a stroke of [`FULL_WIDTH`] or more.
@@ -51,16 +53,22 @@ pub(crate) fn without_slivers(outline: Vec<BezPath>, width: f64) -> Vec<BezPath>
 /// `outline`, the outline that [`crate::stroke_outline`] or [`crate::thickness::stroke_outline_widths`] gives for `path`,
 /// `style` and `widths` (empty: none of its own), with as few nodes as stay within half a unit of it, less for strokes
 /// under 8 units. A closed contour starts across from the first node of the path that it has a node for.
-pub fn redraw_stroke(outline: &[BezPath], path: &BezPath, style: &StrokeStyle, widths: &[Option<Widths>]) -> Result<Vec<BezPath>, PathOpError> {
+pub fn redraw_stroke(
+    outline: &[BezPath],
+    path: &BezPath,
+    style: &StrokeStyle,
+    widths: &[Option<Widths>],
+    spans: &[Option<Span>],
+) -> Result<Vec<BezPath>, PathOpError> {
     style.check()?;
     if let Some((into, back, plain)) = style.without_pen() {
         let outline: Vec<BezPath> = outline.iter().map(|p| into * p).collect();
-        return Ok(redraw_stroke(&outline, &(into * path), &plain, widths)?.into_iter().map(|p| back * p).collect());
+        return Ok(redraw_stroke(&outline, &(into * path), &plain, widths, spans)?.into_iter().map(|p| back * p).collect());
     }
     let own = widths.iter().any(Option::is_some);
     let widest = if own { widths.iter().map(|w| w.map_or(style.width, |[l, r]| l + r)).fold(0.0, f64::max) } else { style.width.min(style.height) };
     let scale = scale(widest);
-    let across = nodes_across(path, style, own.then_some(widths))?;
+    let across = nodes_across(path, style, own.then_some(widths), spans)?;
     let mut out = Vec::with_capacity(outline.len());
     for contour in outline.iter().flat_map(contours_from_bez) {
         let mut ring = Ring::from_contour(&contour)?;
@@ -88,11 +96,16 @@ pub fn redraw_stroke(outline: &[BezPath], path: &BezPath, style: &StrokeStyle, w
 
 /// Where the edges of the stroke have nodes of their own accord: on both sides of each node of `path`, for the segment that
 /// arrives and the one that leaves, and at the tips of round caps. In the order of the path.
-fn nodes_across(path: &BezPath, style: &StrokeStyle, widths: Option<&[Option<Widths>]>) -> Result<Vec<Point>, PathOpError> {
+fn nodes_across(path: &BezPath, style: &StrokeStyle, widths: Option<&[Option<Widths>]>, spans: &[Option<Span>]) -> Result<Vec<Point>, PathOpError> {
+    // The angle at a node, from the segment that arrives there, or the one that leaves the first node of an open path.
+    let angle = |knot: usize| {
+        let arriving = spans.get(knot).copied().flatten().map(|s| s.at(1.0).angle);
+        arriving.or_else(|| spans.get(knot + 1).copied().flatten().map(|s| s.at(0.0).angle)).unwrap_or(0.0)
+    };
     let pen = Pen::new(style);
     // The two edge points at `p`, where the path runs along `t`; both in the space of the pen.
     let edges = |p: Point, t: Vec2, knot: usize| {
-        let right = Vec2::new(t.y, -t.x);
+        let right = turned(Vec2::new(t.y, -t.x), angle(knot));
         let (d1, d2) = match widths {
             Some(own) => {
                 let half = style.width / 2.0;
@@ -327,7 +340,7 @@ mod tests {
         let widths = [Some([4.0, 4.0]), Some([20.0, 20.0]), None, Some([24.0, 18.0]), None, None];
         let style = StrokeStyle { cap_end: Cap::Round, ..StrokeStyle::new(40.0) };
         let raw = stroke_outline_widths(&path, &style, &widths).unwrap();
-        let out = redraw_stroke(&raw, &path, &style, &widths).unwrap();
+        let out = redraw_stroke(&raw, &path, &style, &widths, &[]).unwrap();
         assert_eq!((raw.len(), out.len()), (1, 1));
         let (was, is) = (on_curve(&raw[0]).len(), on_curve(&out[0]).len());
         // Six nodes on both sides and the tip of the cap; an edge between two of them may need a second curve.
@@ -341,7 +354,7 @@ mod tests {
         let circle = format!("M200,0 C200,{k} {k},200 0,200 C-{k},200 -200,{k} -200,0 C-200,-{k} -{k},-200 0,-200 C{k},-200 200,-{k} 200,0 Z");
         let path = BezPath::from_svg(&circle).unwrap();
         let style = StrokeStyle::new(40.0);
-        let out = redraw_stroke(&stroke_outline(&path, &style).unwrap(), &path, &style, &[]).unwrap();
+        let out = redraw_stroke(&stroke_outline(&path, &style).unwrap(), &path, &style, &[], &[]).unwrap();
         assert_eq!(out.len(), 2);
         for (ring, r) in out.iter().map(|p| (p, p.bounding_box().x1)) {
             let points = on_curve(ring);
@@ -357,7 +370,7 @@ mod tests {
             let path = BezPath::from_svg(line).unwrap();
             let style = StrokeStyle::new(width);
             let raw = stroke_outline(&path, &style).unwrap();
-            let out = redraw_stroke(&raw, &path, &style, &[]).unwrap();
+            let out = redraw_stroke(&raw, &path, &style, &[], &[]).unwrap();
             let sorted = |p: &BezPath| {
                 let mut points = on_curve(p);
                 points.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
