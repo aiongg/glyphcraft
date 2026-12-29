@@ -373,6 +373,22 @@ pub fn set_cuts(glyph: &mut Glyph, cuts: &[Cut]) {
     glyph.info.user_data.0.insert(KEY, list(cuts.iter().map(entry).collect()));
 }
 
+/// Whether the two are the same letter apart from their cuts, which say where it is measured and change nothing in it.
+pub fn same_but_cuts(a: &Glyph, b: &Glyph) -> bool {
+    if a == b {
+        return true;
+    }
+    if a.info.user_data.get(KEY) == b.info.user_data.get(KEY) {
+        return false;
+    }
+    let without = |glyph: &Glyph| {
+        let mut glyph = glyph.clone();
+        glyph.info.user_data.0.entries.retain(|(key, _)| key.as_str() != KEY);
+        glyph
+    };
+    without(a) == without(b)
+}
+
 /// The reference glyphs of `script`, when the font has a list of its own.
 pub fn glyph_list(font: &Font, script: &str) -> Option<Vec<String>> {
     let all = font.info.user_data.get(KEY)?.as_dict()?;

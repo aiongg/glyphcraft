@@ -11,6 +11,7 @@ pub mod cmd;
 pub use glyphcraft_engine_glyphs::color_drawing;
 pub mod crash_reports;
 pub mod dialog;
+pub use glyphcraft_engine_base::dimension_cuts::same_but_cuts;
 pub mod events;
 pub(crate) mod export_steps;
 pub use glyphcraft_engine_automation::extension_index;
