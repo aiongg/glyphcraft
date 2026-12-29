@@ -49,7 +49,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use glyphcraft_components::align::says_one_width;
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::guide_follow::{BothGuides, follow_width};
+use glyphcraft_model::guide_follow::follow_width;
 use glyphcraft_model::{Font, Glyph, Layer, MAX_COORDINATE, Master, MetricValue, Shape, glyph_props, metric};
 use glyphcraft_spacing::profile::{self, Band, Side};
 use glyphcraft_spacing::space_model::{ClassModel, Control, SideShape};
@@ -759,7 +759,6 @@ fn auto_space(s: &mut Session, v: &Value) -> Result<Value> {
     let mut changed = Vec::new();
     let mut seen: HashSet<&str> = HashSet::new();
     s.edit("Auto Space", |font| {
-        let both = BothGuides::of(font);
         for id in &masters {
             let m = font.master(id)?;
             if let Some(source) = spacing::metrics_source(font, id)
@@ -828,10 +827,10 @@ fn auto_space(s: &mut Session, v: &Value) -> Result<Value> {
                 let mut gm = font.glyph_mut(name)?;
                 let Some(l) = gm.layers.iter_mut().find(|l| l.id == *id) else { continue };
                 let before = l.width + plan.shift;
-                shift_with_right_edge(l, plan.shift, both).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
+                shift_with_right_edge(l, plan.shift).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
                 l.width = plan.width;
-                follow_width(l, before, both);
-                move_color_layers(&mut gm, id, plan.shift, true, both).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
+                follow_width(l, before);
+                move_color_layers(&mut gm, id, plan.shift, true).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
                 drop(gm);
                 if keep {
                     hold_parts(font, &data, name, id, plan.shift).map_err(|e| p.bad(e))?;
@@ -878,7 +877,6 @@ fn center_in_width(s: &mut Session, v: &Value) -> Result<Value> {
     let mut values: BTreeMap<String, Map<String, Value>> = BTreeMap::new();
     let mut changed: Vec<String> = Vec::new();
     s.edit("Center in Width", |font| {
-        let both = BothGuides::of(font);
         for name in &names {
             crate::work::check()?;
             let Some(g) = font.glyph(name) else { continue };
@@ -915,7 +913,7 @@ fn center_in_width(s: &mut Session, v: &Value) -> Result<Value> {
                 }
                 let mut gm = font.glyph_mut(name)?;
                 let Some(l) = gm.layers.iter_mut().find(|l| l.id == *id) else { continue };
-                shift_layer(l, left - lsb, both).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
+                shift_layer(l, left - lsb).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
                 moved = true;
             }
             if moved {
@@ -1065,7 +1063,6 @@ fn copy_metrics(s: &mut Session, v: &Value) -> Result<Value> {
     let mut skipped = Vec::new();
     let mut changed = Vec::new();
     s.edit("Copy Width / Sidebearings", |font| {
-        let both = BothGuides::of(font);
         for name in &to {
             let Some(g) = font.glyph(name) else { continue };
             if g.info.locked {
@@ -1107,18 +1104,18 @@ fn copy_metrics(s: &mut Session, v: &Value) -> Result<Value> {
                         What::Width => check_width(*value).map(|()| {
                             let before = l.width;
                             l.width = *value;
-                            follow_width(l, before, both);
+                            follow_width(l, before);
                         }),
                         What::Lsb => {
                             let d = value - current.unwrap_or(*value);
-                            check_width(l.width + d).and_then(|()| shift_with_right_edge(l, d, both)).map(|()| l.width += d)
+                            check_width(l.width + d).and_then(|()| shift_with_right_edge(l, d)).map(|()| l.width += d)
                         }
                         What::Rsb => {
                             let width = l.width + value - current.unwrap_or(*value);
                             check_width(width).map(|()| {
                                 let before = l.width;
                                 l.width = width;
-                                follow_width(l, before, both);
+                                follow_width(l, before);
                             })
                         }
                         What::VerticalAdvance => check_width(*value).map(|()| l.info.vert_width = Some(*value)),
@@ -1126,7 +1123,7 @@ fn copy_metrics(s: &mut Session, v: &Value) -> Result<Value> {
                     moved.map_err(|e| p.bad(format!("glyph `{name}`, layer `{id}`: {e}")))?;
                     if *w == What::Lsb {
                         let d = value - current.unwrap_or(*value);
-                        move_color_layers(g, id, d, true, both).map_err(|e| p.bad(format!("glyph `{name}`, layer `{id}`: {e}")))?;
+                        move_color_layers(g, id, d, true).map_err(|e| p.bad(format!("glyph `{name}`, layer `{id}`: {e}")))?;
                     }
                     touched = true;
                 }

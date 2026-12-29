@@ -5,7 +5,7 @@
 //! § 1 and § 2.
 
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::guide_follow::{BothGuides, follow_width};
+use glyphcraft_model::guide_follow::follow_width;
 use glyphcraft_model::{Font, Glyph, Layer, MAX_COORDINATE, MetricsKeys};
 use glyphcraft_spacing::{self as spacing, Entry, Field, Scope, WIDTH_RANGE};
 use serde_json::{Map, Value, json};
@@ -88,18 +88,17 @@ pub fn set_metric(s: &mut Session, v: &Value, id: &'static str, label: &str, fie
             };
             let shown = spacing::effective_key(glyph, l, field).map(|(scope, _)| scope);
             let centres = key.is_some_and(|k| spacing::key_centres_in_width(glyph, l, field, k));
-            let both = BothGuides::of(font);
             let mut gm = font.glyph_mut(name)?;
             let g: &mut Glyph = &mut gm;
             let l = g.layers.iter_mut().find(|l| l.id == layer).ok_or_else(|| p.bad(format!("glyph `{name}` has no layer `{layer}`")))?;
-            let done = if centres { move_in_width(l, field, target - current, both) } else { apply(l, field, target - current, vertical, both) };
+            let done = if centres { move_in_width(l, field, target - current) } else { apply(l, field, target - current, vertical) };
             done.map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
             let moved = match field {
                 Field::Left => target - current,
                 Field::Right if centres => current - target,
                 _ => 0.0,
             };
-            move_color_layers(g, &layer, moved, !centres, both).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
+            move_color_layers(g, &layer, moved, !centres).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
             let l = g.layers.iter_mut().find(|l| l.id == layer).ok_or_else(|| p.bad(format!("glyph `{name}` has no layer `{layer}`")))?;
             // A new key counts in all masters at once; one that was there already waits in the others for Update Metrics.
             let mut for_all = false;
@@ -236,19 +235,19 @@ fn vertical_width(font: &Font, glyph: &Glyph, layer: &Layer) -> std::result::Res
 /// the vertical width; a bottom one or the vertical width itself lengthens the vertical width;
 /// the vertical origin moves the vertical box and keeps its height. `vertical` is the current
 /// vertical width (needed for top, bottom and the vertical width); `both` is the document's rule.
-pub fn apply(layer: &mut Layer, field: Field, delta: f64, vertical: Option<f64>, both: BothGuides) -> std::result::Result<(), String> {
+pub fn apply(layer: &mut Layer, field: Field, delta: f64, vertical: Option<f64>) -> std::result::Result<(), String> {
     if delta == 0.0 {
         return Ok(());
     }
     match field {
         Field::Left => {
-            shift_with_right_edge(layer, delta, both)?;
+            shift_with_right_edge(layer, delta)?;
             set_layer_width(layer, layer.width + delta)
         }
         Field::Right | Field::Width => {
             let before = layer.width;
             set_layer_width(layer, layer.width + delta)?;
-            follow_width(layer, before, both);
+            follow_width(layer, before);
             Ok(())
         }
         Field::VertOrigin => set_vert_origin(layer, layer.info.vert_origin.unwrap_or(0.0) + delta),
@@ -268,11 +267,11 @@ pub fn apply(layer: &mut Layer, field: Field, delta: f64, vertical: Option<f64>,
 
 /// Changes a sidebearing of `layer` by `delta` by moving the outline inside the width, or for the top and bottom ones
 /// inside the vertical width, which stays; the opposite sidebearing changes by as much the other way.
-pub fn move_in_width(layer: &mut Layer, field: Field, delta: f64, both: BothGuides) -> std::result::Result<(), String> {
+pub fn move_in_width(layer: &mut Layer, field: Field, delta: f64) -> std::result::Result<(), String> {
     let origin = layer.info.vert_origin.unwrap_or(0.0);
     match field {
-        Field::Left => shift_layer(layer, delta, both),
-        Field::Right => shift_layer(layer, -delta, both),
+        Field::Left => shift_layer(layer, delta),
+        Field::Right => shift_layer(layer, -delta),
         Field::Top => set_vert_origin(layer, origin - delta),
         Field::Bottom => set_vert_origin(layer, origin + delta),
         Field::Width | Field::VertWidth | Field::VertOrigin => Err("only a sidebearing is centered in the width".into()),

@@ -11,7 +11,7 @@ use glyphcraft_hinting::{Renumbered, Source, Upkeep};
 use glyphcraft_model::drawing::{self, Change, NodeAt, NoteMut, PartAt};
 use glyphcraft_model::fc_keys::CONTOUR_NAME;
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::guide_follow::{self, BothGuides, Reference};
+use glyphcraft_model::guide_follow::{self, Reference};
 use glyphcraft_model::plist::{Str as PlistStr, Value as PlistValue};
 use glyphcraft_model::{
     Family, Font, Glyph, Guide, Hint, HoiCurve, Layer, LayerSide, MAX_COORDINATE, MAX_NAME_LEN, RawShape, Renamed, Shape, Transform, hint_place,
@@ -104,8 +104,8 @@ pub fn settle_taken(old: &Font, next: &mut Font, source: &Source<'_>, renames: &
 /// Moves everything drawn in a layer sideways by `dx`, the background and the placed images too
 /// ([`drawing`]). Fails when a coordinate would leave the model's range or a shape cannot be moved,
 /// and then leaves the layer as it was. `both` says whether guides referenced to both sidebearings move too.
-pub fn shift_layer(layer: &mut Layer, dx: f64, both: BothGuides) -> std::result::Result<(), String> {
-    shift(layer, dx, |r| r == Reference::Both && both == BothGuides::Keep)
+pub fn shift_layer(layer: &mut Layer, dx: f64) -> std::result::Result<(), String> {
+    shift(layer, dx, |_| false)
 }
 
 /// The master whose spacing a color layer of `glyph` shows and changes: a letter has one spacing in each master. `None` for
@@ -119,7 +119,7 @@ pub fn color_layer_master<'g>(glyph: &'g Glyph, layer: &str) -> Option<&'g str> 
 /// Moves the drawings of the color layers of the master layer `master`, and the further backgrounds that lie behind it alone, by
 /// the `dx` its drawing was moved, so that they stay on top of each other. `right_edge`: the width changed by as much, as for a left sidebearing
 /// ([`shift_with_right_edge`]); else the drawing moved inside the width. All of them move, or none.
-pub fn move_color_layers(glyph: &mut Glyph, master: &str, dx: f64, right_edge: bool, both: BothGuides) -> std::result::Result<(), String> {
+pub fn move_color_layers(glyph: &mut Glyph, master: &str, dx: f64, right_edge: bool) -> std::result::Result<(), String> {
     if dx == 0.0 {
         return Ok(());
     }
@@ -132,13 +132,13 @@ pub fn move_color_layers(glyph: &mut Glyph, master: &str, dx: f64, right_edge: b
         }
         let mut layer = layer.clone();
         if right_edge {
-            shift_with_right_edge(&mut layer, dx, both)?;
+            shift_with_right_edge(&mut layer, dx)?;
             // The master's own width follows from here (`color_layers_follow_master`).
             if color {
                 layer.width += dx;
             }
         } else {
-            shift_layer(&mut layer, dx, both)?;
+            shift_layer(&mut layer, dx)?;
         }
         moved.push((at, layer));
     }
@@ -153,8 +153,8 @@ pub fn move_color_layers(glyph: &mut Glyph, master: &str, dx: f64, right_edge: b
 /// Moves a layer as [`shift_layer`] does for an edit that moves the right edge as well: a guide
 /// referenced to the right sidebearing keeps its distance from that edge, so its stored x stays
 /// (`guide_follow`).
-pub fn shift_with_right_edge(layer: &mut Layer, dx: f64, both: BothGuides) -> std::result::Result<(), String> {
-    shift(layer, dx, |r| r == Reference::Right || (r == Reference::Both && both == BothGuides::Keep))
+pub fn shift_with_right_edge(layer: &mut Layer, dx: f64) -> std::result::Result<(), String> {
+    shift(layer, dx, |r| r == Reference::Right)
 }
 
 /// `kept` names the references of the guides whose stored x stays.

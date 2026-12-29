@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::guide_follow::{BothGuides, follow_width};
+use glyphcraft_model::guide_follow::follow_width;
 use glyphcraft_model::{Alignment, Font, Glyph, KernGroups, Layer, MetricsKeys, Shape, SourceFormat};
 use glyphcraft_spacing::afm::{self, Afm};
 use glyphcraft_spacing::fea_kern;
@@ -872,11 +872,10 @@ fn import_glyph_metrics(
             skip(&mut skipped, want.glyph, format!("the width would be {width}, outside 0 to 65535"));
             continue;
         }
-        let both = BothGuides::of(font);
         let mut gm = font.glyph_mut(want.glyph)?;
         let Some(l) = gm.layers.iter_mut().find(|l| l.id == master) else { continue };
         let before = l.width + dx;
-        if let Err(e) = super::shared::shift_with_right_edge(l, dx, both) {
+        if let Err(e) = super::shared::shift_with_right_edge(l, dx) {
             drop(gm);
             if aligned {
                 restore(font, &original)?;
@@ -885,8 +884,8 @@ fn import_glyph_metrics(
             continue;
         }
         l.width = width;
-        follow_width(l, before, both);
-        if let Err(e) = super::shared::move_color_layers(&mut gm, master, dx, true, both) {
+        follow_width(l, before);
+        if let Err(e) = super::shared::move_color_layers(&mut gm, master, dx, true) {
             drop(gm);
             restore(font, &original)?;
             skip(&mut skipped, want.glyph, e);

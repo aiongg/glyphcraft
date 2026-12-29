@@ -20,8 +20,7 @@
 //!
 //! When a width changes, a right-referenced guide keeps its stored x and so its distance from the
 //! right edge, and a global guide referenced to both its distance from the middle. A local guide
-//! referenced to both keeps its fraction of the width ([`BothGuides`]), except in a document from a `.glyphs` file of
-//! version 3 or later, where no change of width or sidebearings writes its x. Every command that writes a layer's
+//! referenced to both keeps its fraction of the width. Every command that writes a layer's
 //! advance width calls [`follow_width`] in the same edit, so the guides move in the same undo step.
 
 use std::borrow::Cow;
@@ -183,27 +182,6 @@ pub fn edit_placed<T, E>(g: &mut Guide, holder: Holder, width: f64, f: impl FnOn
     Ok(out)
 }
 
-/// Whether changes of width and sidebearings write the x of local guides referenced to both
-/// sidebearings.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BothGuides {
-    /// Their x follows the change.
-    Follow,
-    /// Their x stays as stored.
-    Keep,
-}
-
-impl BothGuides {
-    /// The rule of a document: its both-referenced guides follow, unless it comes from a `.glyphs` file of version 3 or
-    /// later, where what their x counts from is not known.
-    pub fn of(font: &Font) -> Self {
-        match font.source.glyphs_version {
-            Some(version) if version >= 3 => BothGuides::Keep,
-            _ => BothGuides::Follow,
-        }
-    }
-}
-
 /// Where a guide at `x` referenced to both sidebearings goes when the width changes from `before`
 /// to `after`; `None` when it stays.
 fn both_x(x: f64, before: f64, after: f64) -> Option<f64> {
@@ -216,15 +194,11 @@ fn both_x(x: f64, before: f64, after: f64) -> Option<f64> {
 }
 
 /// Moves `layer`'s local guides, foreground and background, that are referenced to both
-/// sidebearings for a change of its width from `before` to `layer.width`, under
-/// [`BothGuides::Follow`]; the stored x of the others already says where they go. `before` is the width the layer would have with its contents
+/// sidebearings for a change of its width from `before` to `layer.width`; the stored x of the others already says where they go. `before` is the width the layer would have with its contents
 /// moved alone: a command that moves the contents sideways by `dx` (which moves the guides with
 /// them) passes the old width plus `dx`. Such a command leaves the stored x of right-referenced
 /// guides alone, since the right edge moves with the contents.
-pub fn follow_width(layer: &mut Layer, before: f64, both: BothGuides) {
-    if both == BothGuides::Keep {
-        return;
-    }
+pub fn follow_width(layer: &mut Layer, before: f64) {
     let after = layer.width;
     let moved = |g: &Guide| (reference(g) == Reference::Both).then(|| both_x(g.x, before, after)).flatten();
     let any = |list: &[Guide]| list.iter().any(|g| moved(g).is_some());
@@ -255,9 +229,7 @@ mod tests {
         }
         assert_eq!(layer.info.guides.iter().map(|g| g.x).collect::<Vec<_>>(), vec![100.0, -50.0, 300.0], "as a file has them");
         layer.width = 700.0;
-        follow_width(&mut layer, 600.0, BothGuides::Keep);
-        assert_eq!(layer.info.guides[2].x, 300.0);
-        follow_width(&mut layer, 600.0, BothGuides::Follow);
+        follow_width(&mut layer, 600.0);
         let xs: Vec<f64> = layer.info.guides.iter().map(|g| placed_x(g, Holder::Layer, layer.width)).collect();
         assert_eq!(xs, vec![100.0, 650.0, 350.0]);
         assert_eq!(layer.info.guides.iter().map(reference).collect::<Vec<_>>(), vec![Reference::Left, Reference::Right, Reference::Both]);

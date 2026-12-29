@@ -21,7 +21,7 @@ use glyphcraft_interp::places::Places;
 use glyphcraft_io_svg::clipboard::{Fragment, FragmentHinting, check};
 use glyphcraft_model::attach::used_glyph;
 use glyphcraft_model::glyphdata::{GlyphData, items, validate};
-use glyphcraft_model::guide_follow::{BothGuides, follow_width};
+use glyphcraft_model::guide_follow::follow_width;
 use glyphcraft_model::{
     Axis, Component, Font, Glyph, GlyphTable, Layer, LayerAttrs, LayerSide, MAX_COMPONENT_DEPTH, MAX_GLYPHS, MAX_NAME_LEN, MAX_OUTLINE_ELEMENTS,
     Master, Shape, glyph_order, insert_by_sort_key,
@@ -1267,7 +1267,7 @@ fn keep_backgrounds(layers: &mut [Layer], before: &[Layer]) {
 
 /// Applies the chosen parts of `o` to `target`; returns why a part was left out on a master. Without
 /// `background` the layers it replaces keep the target's backgrounds, which then move with a changed LSB.
-fn apply(target: &mut Glyph, o: &Overwrite, parts: &Parts, background: bool, shown: &str, both: BothGuides) -> Vec<String> {
+fn apply(target: &mut Glyph, o: &Overwrite, parts: &Parts, background: bool, shown: &str) -> Vec<String> {
     let mut notes = Vec::new();
     let src = &o.source;
     if parts.all {
@@ -1340,7 +1340,7 @@ fn apply(target: &mut Glyph, o: &Overwrite, parts: &Parts, background: bool, sho
             let mut dx = 0.0;
             if parts.lsb {
                 match (lsb, bounds) {
-                    (Some(lsb), Some(b)) => match super::shared::shift_with_right_edge(to, lsb - b.min_x(), both) {
+                    (Some(lsb), Some(b)) => match super::shared::shift_with_right_edge(to, lsb - b.min_x()) {
                         Ok(()) => {
                             dx = lsb - b.min_x();
                             to.width += dx;
@@ -1363,7 +1363,7 @@ fn apply(target: &mut Glyph, o: &Overwrite, parts: &Parts, background: bool, sho
             if parts.width && !rsb_done {
                 to.width = from.width;
             }
-            follow_width(to, before + dx, both);
+            follow_width(to, before + dx);
         }
     }
     // After the sides, which move what is in the layer: it has the place it was copied from.
@@ -1653,12 +1653,11 @@ fn paste_special(s: &mut Session, v: &Value) -> Result<Value> {
     warnings.extend(undrawn(font, copied_layers(&parts, &writes).chain(new_glyphs.iter().flat_map(|g| &g.layers)), &new_glyphs));
     // The hints and guides of a pasted layer come with its drawing, so they are on their nodes as they are.
     let notes = s.edit_told("Paste Special", |font, told| {
-        let both = BothGuides::of(font);
         let before = font.clone();
         let mut notes = Vec::new();
         for o in &writes {
             let mut g = font.glyph_mut(&o.target)?;
-            for reason in apply(&mut g, o, &parts, background, &shown, both) {
+            for reason in apply(&mut g, o, &parts, background, &shown) {
                 notes.push(json!({"glyph": o.target, "reason": reason}));
             }
             for layer in g.layers.iter_mut().filter(|l| parts.all || (parts.active_layer && l.id == shown)) {

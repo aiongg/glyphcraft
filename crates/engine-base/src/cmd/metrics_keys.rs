@@ -5,7 +5,7 @@ use std::cell::OnceCell;
 use glyphcraft_interp::instance::{InterpOptions, ModelKind, interpolate_layer_in};
 use glyphcraft_interp::{Designspace, GlyphSources, Location};
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::guide_follow::{BothGuides, follow_width};
+use glyphcraft_model::guide_follow::follow_width;
 use glyphcraft_model::{Font, Glyph, Layer, Master};
 use glyphcraft_spacing::{EvalError, Field, Key, KeyError, LayerAt, Scope, Slot, WIDTH_RANGE, effective_key, glyph_metric, parse_stored};
 use serde_json::{Value, json};
@@ -156,16 +156,16 @@ fn plan(font: &Font, glyph: &Glyph, layer: &Layer, field: Field, value: f64, act
     }
 }
 
-fn apply(layer: &mut Layer, change: &Change, both: BothGuides) -> std::result::Result<(), String> {
+fn apply(layer: &mut Layer, change: &Change) -> std::result::Result<(), String> {
     match *change {
         Change::Left(dx) => {
-            super::shared::shift_with_right_edge(layer, dx, both)?;
+            super::shared::shift_with_right_edge(layer, dx)?;
             layer.width += dx;
         }
         Change::Width(w) => {
             let before = layer.width;
             layer.width = w;
-            follow_width(layer, before, both);
+            follow_width(layer, before);
         }
         Change::Vertical { origin, width } => {
             if layer.info.vert_origin != origin {
@@ -174,7 +174,7 @@ fn apply(layer: &mut Layer, change: &Change, both: BothGuides) -> std::result::R
             layer.info.vert_width = Some(width);
         }
         Change::Origin(origin) => layer.info.vert_origin = Some(origin),
-        Change::InWidth { field, delta } => super::spacing::move_in_width(layer, field, delta, both)?,
+        Change::InWidth { field, delta } => super::spacing::move_in_width(layer, field, delta)?,
     }
     Ok(())
 }
@@ -204,12 +204,11 @@ pub fn update_slot(font: &mut Font, data: &GlyphData, slot: &Slot, keep: bool) -
         Change::InWidth { field: Field::Right, delta } => -delta,
         _ => 0.0,
     };
-    let both = BothGuides::of(font);
     let before = (keep && moved != 0.0).then(|| font.clone());
     let mut g = font.glyph_mut(&slot.glyph).map_err(|e| e.to_string())?;
     let layer = g.layers.iter_mut().find(|l| l.id == slot.layer).ok_or_else(|| format!("glyph `{}` has no layer `{}`", slot.glyph, slot.layer))?;
-    apply(layer, &change, both)?;
-    super::shared::move_color_layers(&mut g, &slot.layer, moved, matches!(change, Change::Left(_)), both)?;
+    apply(layer, &change)?;
+    super::shared::move_color_layers(&mut g, &slot.layer, moved, matches!(change, Change::Left(_)))?;
     drop(g);
     if let Some(before) = before
         && let Err(e) = hold_parts(font, data, &slot.glyph, &slot.layer, moved)
