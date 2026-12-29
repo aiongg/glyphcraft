@@ -168,13 +168,13 @@ fn help_rows(ui: &mut Ui, menus: &Menus, own: &[Node], kept: &mut Kept) {
         heading(ui, "Menus");
     }
     for row in &rows {
-        let item = MenuItem::new(row.label.clone()).detail(row.place.clone()).id_salt(("menu", row.command.clone()));
+        let item = MenuItem::new(row.label.clone()).shortcut(row.place.clone()).id_salt(("menu", row.command.clone()));
         if item.show(ui).ran {
             chosen = Some(row);
         }
     }
     for (label, place) in &clicks {
-        MenuItem::new((*label).to_owned()).detail(place.clone()).id_salt(("click", *label)).show(ui);
+        MenuItem::new((*label).to_owned()).shortcut(place.clone()).id_salt(("click", *label)).show(ui);
     }
     if let Some(row) = chosen {
         (kept.open, kept.marked) = (Some(row.menu), Some(row.command.clone()));
@@ -183,7 +183,10 @@ fn help_rows(ui: &mut Ui, menus: &Menus, own: &[Node], kept: &mut Kept) {
         heading(ui, "Handbook");
     }
     for (at, (label, place, page)) in found.iter().enumerate() {
-        if MenuItem::new((*label).to_owned()).detail((*place).to_owned()).id_salt(("page", at)).show(ui).ran {
+        let item = MenuItem::new((*label).to_owned()).id_salt(("page", at));
+        // A heading says whose it is.
+        let item = if place.is_empty() { item } else { item.shortcut((*place).to_owned()) };
+        if item.show(ui).ran {
             open_page(page);
         }
     }
@@ -193,9 +196,11 @@ fn help_rows(ui: &mut Ui, menus: &Menus, own: &[Node], kept: &mut Kept) {
     {
         open_page(page);
     }
-    Divider::horizontal().show(ui);
     let help: Vec<Node> = own.iter().filter(|node| matches!(node, Node::Item(item) if item.command.id.as_str() == ROW)).cloned().collect();
-    context::rows(ui, &help);
+    if !help.is_empty() {
+        Divider::horizontal().show(ui);
+        context::rows(ui, &help);
+    }
 }
 
 /// Tints the row `marked`, and the submenus on the way to it. `true` when it is among `nodes`.
@@ -221,7 +226,7 @@ pub fn menu_bar(ui: &mut Ui, menus: &Menus) -> f32 {
     let mut kept: Kept = ui.data(|data| data.get_temp(key)).unwrap_or_default();
     let mut shown = menus.clone();
     if let Some(marked) = kept.marked.clone() {
-        let [r, g, b, _] = Look::of(ui).soft.to_array().map(|part| f32::from(part) / 255.0);
+        let [r, g, b, _] = Look::of(ui).hold.to_array().map(|part| f32::from(part) / 255.0);
         for menu in &mut shown.menus {
             mark(&mut menu.children, &marked, Srgba::rgb(r, g, b));
         }

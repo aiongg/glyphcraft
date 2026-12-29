@@ -353,12 +353,15 @@ rows = [
 id = "21.1.11"
 name = "Help"
 what = "The handbook, and where a command is. A row is there once it does something."
+details = [
+  "The search field has the cursor when the menu opens. What it finds stands under *Menus* and *Handbook*.",
+]
 how = "Menu bar."
 when = "v1"
 ref = "Glyphs"
 serves = ["12.2.5"]
 rows = [
-  { label = "Search", serves = ["12.2.5"], note = "finds menu rows and shows where they are" },
+  { label = "Search", serves = ["12.2.5"], note = "finds menu rows, right-click commands and pages of the handbook" },
   { label = "GlyphCraft Help", key = "F1", serves = ["12.2.5"] },
   { label = "Find Command…", serves = ["12.2.8"], when = "later" },
 ]
