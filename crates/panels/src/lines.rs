@@ -4,6 +4,7 @@
 use egui::{Align2, FontId, Rect, ScrollArea, pos2, vec2};
 use glyphcraft_kit::controls::{fresh, list_row, words_in};
 use glyphcraft_kit::engine::DocState;
+use glyphcraft_kit::spell::written;
 use glyphcraft_kit::{Caret, Cx, Direction, Look, Part, Place, Tool, Ui, Value, gap, json, size};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::fields::trimmed;
@@ -88,7 +89,7 @@ impl Part for Lines {
                 let font = FontId::proportional(size::SMALL);
                 words_in(ui, under.with_max_x(under.right() - gap::XL * 2.0), name, font.clone(), look.quiet, Align2::LEFT_CENTER);
                 words_in(ui, under.with_min_x(under.right() - gap::XL * 2.0), &trimmed(line.size, 0), font, look.quiet, Align2::RIGHT_CENTER);
-                let text: String = letters.iter().map(|letter| written(doc, letter)).collect();
+                let text: String = letters.iter().map(|letter| written(Some(&doc.font), letter)).collect();
                 response.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, at == now, &text));
                 if response.clicked() && fresh(ui) {
                     cx.change_tab(move |tab| {
@@ -133,14 +134,5 @@ fn paint(ui: &Ui, cx: &Cx<'_>, doc: &DocState, master: &str, room: Rect, parts: 
             let at = pos2(left, baseline - item["y"].as_f64().unwrap_or(0.0) as f32 * scale);
             cx.letters.paint(&painter, doc, glyph, item["source"].as_str().unwrap_or(master), at, scale, look.ink);
         }
-    }
-}
-
-/// A letter as text: its character, or `/name` where it has none.
-fn written(doc: &DocState, name: &str) -> String {
-    let code = doc.font.glyph(name).and_then(|glyph| glyph.unicodes.first().copied());
-    match code.and_then(char::from_u32).filter(|letter| !letter.is_control()) {
-        Some(letter) => letter.to_string(),
-        None => format!("/{name} "),
     }
 }

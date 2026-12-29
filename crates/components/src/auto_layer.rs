@@ -186,7 +186,7 @@ pub fn rebuild_glyph(font: &mut Font, glyph: &str) -> bool {
     }
     let mut plans: Vec<(usize, Vec<String>)> = Vec::new();
     for (i, layer) in g.layers.iter().enumerate() {
-        let Some(text) = layer_recipe(layer) else { continue };
+        let Some(text) = layer_recipe(layer).filter(|_| !layer.is_held()) else { continue };
         let Some(want) = wanted_parts(font, glyph, text) else { continue };
         if !holds(layer, &want) {
             plans.push((i, want));

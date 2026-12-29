@@ -59,6 +59,21 @@ pub fn sign_at(ui: &Ui, place: Rect, response: egui::Response, words: &str) {
     response.on_hover_text(words);
 }
 
+fn card_id(ctx: &egui::Context) -> egui::Id {
+    egui::Id::unique("a message shows").with(ctx.viewport_id())
+}
+
+fn card_shown(ctx: &egui::Context) {
+    let frame = ctx.cumulative_frame_nr();
+    ctx.data_mut(|data| data.insert_temp(card_id(ctx), frame));
+}
+
+/// Whether a message stands at a letter or at a field. No hint comes over it.
+pub fn shows(ctx: &egui::Context) -> bool {
+    let shown: Option<u64> = ctx.data(|data| data.get_temp(card_id(ctx)));
+    shown.is_some_and(|frame| ctx.cumulative_frame_nr().saturating_sub(frame) <= 1)
+}
+
 /// The widest a message at a letter is.
 const CARD: f32 = 280.0;
 
@@ -84,6 +99,7 @@ pub fn at(ui: &mut Ui, spot: Rect, within: Rect, tone: Tone, words: &str, help: 
     let top = if below + own.y <= within.bottom() { below } else { spot.top() - gap::S - own.y };
     let left = (spot.center().x - own.x / 2.0).min(within.right() - own.x).max(within.left());
     let card = Rect::from_min_size(pos2(left, top.max(within.top())), own);
+    card_shown(ui.ctx());
     // A press on the card isn't one on the letter behind it; without the drag the page would take it as the start of one.
     let id = ui.scope_id().with(("message", words));
     ui.interact(card, id, Sense::click_and_drag()).widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words));
@@ -122,6 +138,7 @@ pub fn refused(ui: &mut Ui, cx: &Cx<'_>, field: &str, indent: f32) -> bool {
 pub fn refused_at(ui: &Ui, cx: &Cx<'_>, field: &str, place: Rect) {
     let Some(refused) = cx.stand.refused.as_ref().filter(|refused| refused.field == field) else { return };
     let look = Look::of(ui);
+    card_shown(ui.ctx());
     let id = egui::Id::unique("refused").with(field);
     // Over the tip of the field, which comes at the same place.
     egui::Area::new(id).order(egui::Order::Debug).interactable(false).fixed_pos(place.left_bottom() + vec2(0.0, gap::XS)).show(ui.ctx(), |ui| {

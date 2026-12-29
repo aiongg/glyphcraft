@@ -6,6 +6,7 @@ use craft::ui::text::TextField;
 use craft_ext::ui::text::{ArrowSteps, StepKeys as _};
 use egui::Ui;
 use glyphcraft_engine_core::field_text::{KeyedValue, commit_key_or_number, parse_number};
+use glyphcraft_kit::field::{self, Holds};
 use glyphcraft_kit::scrub::{self, Drag};
 use glyphcraft_kit::{Value, icons, size};
 
@@ -111,6 +112,9 @@ impl Keyed {
         }
         let edit = room(ui, width, size::CONTROL, |ui| field.show(ui));
         rest.keep(ui, &edit.response);
+        if enabled && holds {
+            field::kept(ui, &edit.response, Holds::Number);
+        }
         let icon = egui::Rect::from_x_y_ranges(left..=left + HOLD, edit.response.rect.y_range());
         scrub::grip(ui, icon, id, &tip, drag, Some(edit.response.id));
         if let Some(number) = dragged {

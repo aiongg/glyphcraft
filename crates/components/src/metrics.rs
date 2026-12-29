@@ -367,7 +367,7 @@ fn realign_in_order(
                 }
             };
             // A locked glyph keeps its drawing; what its components pass on to other glyphs changes all the same.
-            if !wanted || glyph.info.locked {
+            if !wanted || glyph.info.locked || layer.is_held() {
                 continue;
             }
             let aligned = match &mut before {

@@ -116,22 +116,23 @@ fn accent(ui: &mut Ui, page: &Page<'_>, open: &Open<'_>) -> bool {
         return false;
     }
     let anchors = hangs_on(open, &own.glyph);
-    let Some(place) = selected_place(page).filter(|_| !anchors.is_empty()) else { return false };
+    let Some(place) = selected_place(page) else { return false };
     let held = GlyphData::new().ok().and_then(|data| standing(&open.doc.font, &data, open.glyph, &open.layer).ok());
     let held = held.unwrap_or_default().into_iter().find_map(|(at, how)| match how {
-        Standing::Held(anchor) if at == index => Some(anchor),
+        Standing::Held(anchor) if at == index => Some(format!("The anchor “{anchor}” holds this accent")),
+        Standing::Carries(anchor) if at == index => Some(format!("The anchor “{anchor}” holds this letter")),
         _ => None,
     });
     let free = json!({ "glyph": open.glyph.name, "layer": open.layer.id, "components": [index] });
-    if let Some(anchor) = held {
-        if at(ui, place, page.room, Tone::Plain, &format!("The anchor “{anchor}” holds this accent"), Some("Free It")) {
+    if let Some(words) = held {
+        if at(ui, place, page.room, Tone::Plain, &words, Some("Free It")) {
             page.cx.run("component.disableAutomaticAlignment", free);
         }
         return true;
     }
     let base =
         open.layer.shapes.iter().take(index).find_map(|shape| if let Shape::Component(own) = shape { Some(own.glyph.to_string()) } else { None });
-    let (Some(base), false) = (base, anchors.iter().any(|anchor| offers(open, anchor, index))) else { return false };
+    let (Some(base), false, false) = (base, anchors.is_empty(), anchors.iter().any(|anchor| offers(open, anchor, index))) else { return false };
     let words = format!("{base} has no anchor “{}” for {}", anchors.first().unwrap_or(&""), own.glyph);
     at(ui, place, page.room, Tone::Warn, &words, None);
     true

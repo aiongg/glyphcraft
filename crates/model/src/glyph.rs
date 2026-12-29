@@ -43,6 +43,9 @@ pub struct Glyph {
 }
 
 /// One drawing of a glyph. A *master layer* has the id of its master; every other layer (backup,
+/// The user data key of a layer that is locked as a whole ([`Layer::is_held`]).
+pub const HELD_KEY: &str = "com.glyphcraft.locked";
+
 /// intermediate, alternate, colour) has an id of its own and names its master in `master`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Layer {
@@ -67,6 +70,18 @@ impl Layer {
     pub fn new(master: impl Into<String>, width: f64) -> Self {
         let master = master.into();
         Self { id: master.clone(), master, width, shapes: Vec::new(), anchors: Vec::new(), info: LayerInfoBox::default(), extra: Extra::new() }
+    }
+
+    /// Whether the layer is locked as a whole: locked with `layers.setLocked`, and everything on it still is. Its width, paths,
+    /// components and anchors stay as they are. Unlocking any one thing opens it.
+    pub fn is_held(&self) -> bool {
+        self.info.user_data.get(HELD_KEY).is_some()
+            && self.shapes.iter().all(|shape| match shape {
+                Shape::Path(path) => path.info.locked,
+                Shape::Component(part) => part.info.locked,
+                _ => true,
+            })
+            && self.anchors.iter().all(|anchor| anchor.info.locked)
     }
 
     pub fn is_master_layer(&self) -> bool {

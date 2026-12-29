@@ -254,8 +254,9 @@ pub(super) fn column(cx: &Cx<'_>, here: &Here<'_>, line: &Line<'_>, lock: bool) 
         return match &line.what {
             What::Shape(shape) => is_locked(shape),
             What::Picture(image) => line.place().is_some_and(|place| !place.background).then_some(image.locked),
-            // The lock of a drawing is that of all its shapes.
-            What::Master(_, Some(layer)) | What::Drawing(layer, _) | What::Background(layer) => {
+            What::Master(_, Some(layer)) | What::Drawing(layer, _) => Some(layer.is_held()),
+            // The lock of a background is that of all its shapes.
+            What::Background(layer) => {
                 let mut locks = layer.parts(line.place()?.side()).shapes.iter().filter_map(is_locked).peekable();
                 locks.peek()?;
                 Some(locks.all(|locked| locked))
@@ -290,7 +291,10 @@ pub(super) fn set_column(cx: &Cx<'_>, here: &Here<'_>, lines: &[&Line<'_>], lock
         match (&line.key, &line.what) {
             (Key::Shape(_, index), _) => of.or_default().push(*index),
             (Key::Picture(_), _) if lock => steps.push((if on { "image.lock" } else { "image.unlock" }, at(here, &place, json!({})))),
-            (_, What::Master(_, Some(layer)) | What::Drawing(layer, _) | What::Background(layer)) if lock => {
+            (_, What::Master(_, Some(layer)) | What::Drawing(layer, _)) if lock => {
+                steps.push(("layers.setLocked", json!({"glyph": here.glyph.name, "layer": layer.id, "locked": on})));
+            }
+            (_, What::Background(layer)) if lock => {
                 let own = layer.parts(place.side()).shapes.iter().enumerate();
                 of.or_default().extend(own.filter(|(_, shape)| is_locked(shape).is_some_and(|locked| locked != on)).map(|(at, _)| at));
             }

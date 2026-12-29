@@ -34,7 +34,7 @@ use serde_json::{Value, json};
 
 use crate::event::{Modifiers, PointerEvent, PointerKind};
 use crate::geometry::{dist, finite, near_box, usable};
-use crate::hit::pick_test;
+use crate::hit::{Hit, pick_test};
 use crate::output::{Action, Invocation, Output, Overlay, OverlayKind, badge_number, badge_percent};
 use crate::scene::Scene;
 use crate::selection::Selection;
@@ -277,11 +277,26 @@ fn rect_finite(r: Rect) -> bool {
 /// The box drawn with knobs for `selection`: shown when it holds more than one item or a whole
 /// shape, and the box has some extent.
 pub fn shown_box(scene: &Scene, selection: &Selection) -> Option<Rect> {
-    if selection.len() < 2 && selection.shapes.is_empty() {
+    if selection.len() < 2 && selection.shapes.is_empty() || nodes_in_line(scene, selection) {
         return None;
     }
     let r = selection_box(scene, selection)?;
     (rect_finite(r) && (r.width() > 0.0 || r.height() > 0.0)).then_some(r)
+}
+
+/// Whether nothing but nodes and handles is selected, all on one straight line: there the knobs would lie on them and take
+/// their clicks.
+fn nodes_in_line(scene: &Scene, selection: &Selection) -> bool {
+    /// How far off the line, in font units, still counts as on it.
+    const OFF: f64 = 0.5;
+    if selection.points.len() != selection.len() || !selection.shapes.is_empty() {
+        return false;
+    }
+    let points = || selection.points.iter().filter_map(|&(s, n)| scene.node(s, n)).map(Node::point);
+    let Some(first) = points().next() else { return false };
+    let far = points().max_by(|a, b| dist(first, *a).total_cmp(&dist(first, *b))).unwrap_or(first);
+    let length = dist(first, far);
+    length <= OFF || points().all(|p| (((far.x - first.x) * (p.y - first.y) - (far.y - first.y) * (p.x - first.x)) / length).abs() <= OFF)
 }
 
 /// `r` grown by [`KNOB_OFFSET`] screen points on each side: where the box and its knobs are drawn.
@@ -602,6 +617,11 @@ impl BoxDrag {
 /// when the event is the Select tool's own.
 pub fn route(slot: &mut Option<BoxDrag>, cx: &Context<'_>, ev: &PointerEvent) -> Option<Output> {
     if slot.is_none() {
+        // Shift-click adds a node to the selection or takes it out, also where a knob lies over it.
+        let node = || pick_test(cx.scene, &cx.view, ev.pos, cx.settings.hit_tolerance, true).is_some_and(|hit| matches!(hit.hit, Hit::Node { .. }));
+        if ev.mods.shift && matches!(ev.kind, PointerKind::Down | PointerKind::DoubleClick) && node() {
+            return None;
+        }
         return match ev.kind {
             PointerKind::Down => {
                 *slot = Some(BoxDrag::press(cx, ev)?);

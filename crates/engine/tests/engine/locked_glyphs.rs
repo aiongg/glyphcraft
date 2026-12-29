@@ -623,3 +623,28 @@ fn a_locked_path_is_not_replaced() {
     assert!(e.contains("locked"), "{e}");
     assert_eq!(s.font().unwrap(), &before);
 }
+
+/// A master locked as a whole keeps its anchors, paths and width under commands from outside, until it is unlocked.
+#[test]
+fn a_locked_master_loses_nothing() {
+    let (mut s, _) = session();
+    run(&mut s, "anchor.add", json!({"glyph": "A", "layer": "m01", "name": "top", "x": 200, "y": 700}));
+    run(&mut s, "layers.setLocked", json!({"glyph": "A", "layer": "m01", "locked": true}));
+    let held = glyph(&s, "A").layers[0].clone();
+    for (command, params) in [
+        ("anchor.setPosition", json!({"glyph": "A", "layer": "m01", "anchor": "top", "x": 0, "y": 0})),
+        ("anchor.remove", json!({"glyph": "A", "layer": "m01", "anchors": ["top"]})),
+        ("anchor.add", json!({"glyph": "A", "layer": "m01", "name": "bottom", "x": 200, "y": 0})),
+        ("edit.delete", json!({"glyph": "A", "layer": "m01", "anchors": ["top"], "shapes": [0]})),
+        ("path.addPath", json!({"glyph": "A", "layer": "m01", "nodes": ell(10.0)})),
+    ] {
+        assert!(s.execute(command, &params).is_err(), "{command} changed a locked master");
+    }
+    run(&mut s, "spacing.setWidth", json!({"glyphs": ["A"], "layer": "m01", "value": 900}));
+    assert_eq!(glyph(&s, "A").layers[0], held);
+    // The other master is open.
+    run(&mut s, "anchor.add", json!({"glyph": "A", "layer": "m02", "name": "top", "x": 200, "y": 700}));
+    run(&mut s, "layers.setLocked", json!({"glyph": "A", "layer": "m01", "locked": false}));
+    run(&mut s, "anchor.remove", json!({"glyph": "A", "layer": "m01", "anchors": ["top"]}));
+    assert!(glyph(&s, "A").layers[0].anchors.is_empty());
+}
