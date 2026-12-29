@@ -406,6 +406,10 @@ impl App {
         if pressed {
             self.window.part_in_front = None;
         }
+        // Before the window is drawn: what this very click or key makes the font refuse stays.
+        if surfaces::clicked_or_typed(ui) {
+            self.window.stand.refused = None;
+        }
         apart::hand_over(ui, &mut self.window.clips);
         window::show(ui, self);
         let ctx = ui.ctx();

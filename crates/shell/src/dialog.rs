@@ -15,6 +15,7 @@ use craft::ui::contract::{Bind, BodyCx, LeastWidth, Overlay, Props as _, Show as
 use craft::ui::dialog::Dialog as CraftDialog;
 use craft::ui::runtime::env::Env;
 use craft::ui::runtime::measure;
+use craft::ui::runtime::memory::SaveKey;
 use craft::ui::runtime::overlay::CloseReason;
 use craft::ui::runtime::windows::WindowSpec;
 use craft::ui::sections::{DialogRole, FooterButton};
@@ -22,6 +23,10 @@ use egui::{Align2, Context, Event, Frame, Key, Margin, Rect, ScrollArea, Style, 
 use glyphcraft_kit::Room;
 use glyphcraft_kit::dialog::{Button, Dialog, GROUPS, Given, Labels, ROWS, Role, passed_on};
 
+use crate::fit;
+
+/// The window of the filters (23.1.1).
+const FILTER: &str = "23.1.1";
 /// What the title bar of a dialog and the bars of the system take of the height of the screen.
 const BARS: f32 = 100.0;
 /// What a dialog has above and under its content, its buttons included.
@@ -165,6 +170,14 @@ fn framed(ui: &mut Ui, dialog: &Dialog, options: &mut dyn FnMut(&mut Ui), body: 
             overlay.size_limits(most).window_from_content().body_scroll(false)
         };
         let shown = shown.resizable(matches!(dialog.room, Room::Size(_))).overlay(limits);
+        // A filter changes the letters while it is open: its window opens beside them, and again where it was left.
+        let shown = if dialog.key == FILTER {
+            let here = ctx.content_rect();
+            let beside = pos2(here.right() - GROUPS, here.top() + BARS);
+            shown.remember(SaveKey::named("glyphcraft.window_filter")).first_place(beside, Align2::RIGHT_TOP)
+        } else {
+            shown
+        };
         // Filling the window leaves the title to the system, and takes the distance to the edges away, which `roomy` gives back.
         shown.fills_os_window().roomy(false).viewport_with(WindowSpec::dialog().chrome(WindowChrome::Native))
     };
@@ -191,6 +204,9 @@ fn framed(ui: &mut Ui, dialog: &Dialog, options: &mut dyn FnMut(&mut Ui), body: 
     let shown = shown.show(ui, |ui, inner| {
         let measuring = measure::active(ui.ctx());
         let apart = ui.ctx().viewport_id() != opener;
+        if apart && !measuring {
+            fit::on_screen(ui.ctx());
+        }
         if apart && !measuring && ui.ctx().cumulative_pass_nr() < TOLD {
             ui.ctx().send_viewport_cmd(ViewportCommand::EnableButtons { close: true, minimized: false, maximize: false });
         }
@@ -223,7 +239,9 @@ fn framed(ui: &mut Ui, dialog: &Dialog, options: &mut dyn FnMut(&mut Ui), body: 
             // The window follows its content, unless it is as high as the screen or a person made it lower.
             let stays = apart && (state.fit.by_hand > 0.0 || ui.ctx().content_rect().height() > highest - 1.0);
             if stays && state.high > given + 1.0 {
-                let scrolled = ScrollArea::vertical().max_height(given).auto_shrink([false, true]).show(ui, |ui| body(ui, Some(inner)));
+                let scrolled = ScrollArea::vertical().max_height(given).auto_shrink([false, true]).show(ui, |ui| {
+                    fit::hints(&ui.ctx().clone(), || body(ui, Some(inner)));
+                });
                 state.high = scrolled.content_size.y;
             } else {
                 match needs {
@@ -232,7 +250,7 @@ fn framed(ui: &mut Ui, dialog: &Dialog, options: &mut dyn FnMut(&mut Ui), body: 
                     _ => {}
                 }
                 let top = ui.cursor().top();
-                body(ui, Some(inner));
+                fit::hints(&ui.ctx().clone(), || body(ui, Some(inner)));
                 state.high = ui.min_rect().bottom() - top;
             }
             if let Some(needs) = needs.filter(|_| apart) {
