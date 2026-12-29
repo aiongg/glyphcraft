@@ -12,6 +12,7 @@ use serde_json::{Map, Value, json};
 
 use super::compile::{self, Container, Dest, Sink};
 use super::export_check::{self, Build, MAX_JOBS, Problems, Subject};
+use super::export_palettes;
 use super::export_settings::{self, Tab};
 use super::file_io::same_file_key;
 use super::test_install::{self, Built};
@@ -39,7 +40,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Check Export of Fonts",
             [],
             None,
-            "{static?: […], variable?: {…}, destination?: folder, testInstall?: bool} what would stop file.exportFonts with these parameters, without writing anything → {errors: [as in file.exportCheck, each once for all runs; kind \"file\" with file: two fonts get this file name], skipped, warnings: [text], files: how many font files it would write, color: whether the font has color, installedElsewhere?: as in file.exportCheck}",
+            "{static?: […], variable?: {…}, destination?: folder, testInstall?: bool} what would stop file.exportFonts with these parameters, without writing anything → {errors: [as in file.exportCheck, each once for all runs; kind \"file\" with file: two fonts get this file name], skipped, warnings: [text], files: how many font files it would write, color: whether the font has color, palettes: how many color palettes it has, installedElsewhere?: as in file.exportCheck}",
             has_doc,
             check
         ),
@@ -48,7 +49,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Keep Export Choices",
             [],
             None,
-            "{choices: {…}} keeps what was chosen in the window Export for the active document, beside the settings of its last export; file.exportSettings gives it back as window. Keys: static, variable, color, removeOverlap, autohint, webPage, variableColor, variableAutohint, variableWebPage, nameList, collection, selected (true or false), leftOut and variableOut (names of instances and of variable fonts not to export), formats (of \"otf\", \"ttf\", \"woff2\", \"woff\"), variableFormats (of \"ttf\", \"woff2\", \"woff\"), curves (\"truetype\" or \"cff2\"), picture (\"svg\", \"pdf\" or \"png\"), metrics (\"metrics\" or \"afm\"), pixels (1 to 16384), folder → {warning?: why they were not kept}",
+            "{choices: {…}} keeps what was chosen in the window Export for the active document, beside the settings of its last export; file.exportSettings gives it back as window. Keys: static, variable, color, removeOverlap, autohint, webPage, eachPalette, variableEachPalette, variableColor, variableAutohint, variableWebPage, nameList, collection, selected (true or false), leftOut and variableOut (names of instances and of variable fonts not to export), formats (of \"otf\", \"ttf\", \"woff2\", \"woff\"), variableFormats (of \"ttf\", \"woff2\", \"woff\"), curves (\"truetype\" or \"cff2\"), picture (\"svg\", \"pdf\" or \"png\"), metrics (\"metrics\" or \"afm\"), pixels (1 to 16384), folder → {warning?: why they were not kept}",
             has_doc,
             keep_choices
         ),
@@ -209,7 +210,15 @@ fn check(s: &mut Session, v: &Value) -> Result<Value> {
                 let builds = plan.jobs.iter().map(|job| information::Build::Static(job.target.clone()));
                 let idle = export_check::idle_parameters(doc, &*s.glyph_data()?, builds)?;
                 files = files.saturating_add(checked.files);
-                let names = std::mem::take(&mut checked.names).into_iter().collect::<Vec<_>>();
+                let mut names = std::mem::take(&mut checked.names).into_iter().collect::<Vec<_>>();
+                for variant in export_palettes::asked(&p, font, &doc.title, &mut warnings)? {
+                    let subject =
+                        Subject { font: &variant.font, ..export_check::subject(s, doc, Build::Static { jobs: &plan.jobs, req: &plan.req })? };
+                    // Its problems are those of the fonts with every palette, which are listed above.
+                    let one = subject.check(&mut Problems::default(), MAX_JOBS)?;
+                    files = files.saturating_add(one.files);
+                    names.extend(one.names);
+                }
                 (checked, names, idle)
             }
             Tab::Variable => {
@@ -223,13 +232,21 @@ fn check(s: &mut Session, v: &Value) -> Result<Value> {
                 let build = Build::Variable { settings: &settings, dest: &dest, flavours: &[Flavour::TrueType], containers: &containers };
                 let checked = Subject { font, ..export_check::subject(s, doc, build)? }.check(&mut found, MAX_JOBS)?;
                 let own = glyphcraft_compile::var::with_subspace_settings(font)?;
+                let own = own.as_ref().unwrap_or(font);
                 let mut names = Vec::new();
-                for (setting, stem) in &checked.stems {
-                    let own = own.as_ref().unwrap_or(font);
-                    for container in crate::export_steps::setting_containers(own, *setting, &containers, &mut Vec::new()) {
-                        let extension = if container == Container::Plain { plain } else { container.name() };
-                        names.push(format!("{stem}.{extension}"));
+                let mut add = |font: &glyphcraft_model::Font, stems: &[(Option<usize>, String)]| {
+                    for (setting, stem) in stems {
+                        for container in crate::export_steps::setting_containers(font, *setting, &containers, &mut Vec::new()) {
+                            let extension = if container == Container::Plain { plain } else { container.name() };
+                            names.push(format!("{stem}.{extension}"));
+                        }
                     }
+                };
+                add(own, &checked.stems);
+                for variant in export_palettes::asked(&p, own, &doc.title, &mut warnings)? {
+                    let build = Build::Variable { settings: &settings, dest: &dest, flavours: &[Flavour::TrueType], containers: &containers };
+                    let subject = Subject { font: &variant.font, ..export_check::subject(s, doc, build)? };
+                    add(&variant.font, &subject.check(&mut Problems::default(), MAX_JOBS)?.stems);
                 }
                 files = files.saturating_add(names.len());
                 let idle = export_check::idle_parameters(doc, &*s.glyph_data()?, settings.iter().map(|i| information::Build::Variable(*i)))?;
@@ -253,7 +270,9 @@ fn check(s: &mut Session, v: &Value) -> Result<Value> {
     out.insert("skipped".into(), json!(skipped));
     out.insert("warnings".into(), json!(warnings));
     out.insert("files".into(), json!(files));
-    out.insert("color".into(), json!(glyphcraft_color::export::has_color_layers(&doc.font)));
+    let color = glyphcraft_color::export::has_color_layers(&doc.font);
+    out.insert("color".into(), json!(color));
+    out.insert("palettes".into(), json!(export_palettes::count(&doc.font)));
     if p.bool_or("testInstall", false)?
         && let Some(found) = export_check::installed_elsewhere(s, &p, doc)?
     {

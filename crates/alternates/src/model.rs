@@ -243,6 +243,12 @@ impl Rule {
     }
 }
 
+/// Up to three glyphs of a list of `all`, and `…` for the rest: `) ] }…`.
+fn first_three(words: impl Iterator<Item = String>, all: usize) -> String {
+    let few = words.collect::<Vec<_>>().join(" ");
+    if all > 3 { format!("{few}…") } else { few }
+}
+
 /// Whether the letter is written from right to left.
 pub fn right_to_left(c: char) -> bool {
     matches!(c, '\u{590}'..='\u{8ff}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{feff}' | '\u{10800}'..='\u{10fff}' | '\u{1e800}'..='\u{1efff}')
@@ -279,16 +285,14 @@ impl Rule {
         let changes = match self.changes.as_slice() {
             [(one, _)] => word(one),
             _ if dashes => "Dashes".to_owned(),
-            [(one, _), rest @ ..] => format!("{} +{}", word(one), rest.len()),
-            [] => String::new(),
+            more => first_three(more.iter().take(3).map(|(from, _)| word(from)), more.len()),
         };
         let context = |members: &[Member]| {
             let groups: Vec<&str> = members.iter().filter(|m| !m.is_glyph()).map(|m| m.group.as_str()).collect();
             if !groups.is_empty() {
                 return groups.join(" and ");
             }
-            let few: Vec<String> = members.iter().take(3).flat_map(|m| m.glyphs.first()).map(|g| word(g)).collect();
-            if members.len() > 3 { format!("{}…", few.join(" ")) } else { few.join(" ") }
+            first_three(members.iter().take(3).flat_map(|m| m.glyphs.first()).map(|g| word(g)), members.len())
         };
         let (side, members) = match self.form {
             Form::Between if self.before == self.after => ("between", &self.before),

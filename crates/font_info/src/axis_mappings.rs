@@ -40,7 +40,7 @@ impl Part for AxisMappings {
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let Some(font) = cx.font() else { return };
         self.axis = self.axis.min(font.axes.len().saturating_sub(1));
-        let names: Vec<&str> = font.axes.iter().map(|axis| axis.name.as_str()).collect();
+        let names: Vec<&str> = font.axes.iter().map(|axis| crate::axes::shown_name(&axis.tag, &axis.name)).collect();
         if let Some(chosen) = Tabs::new("Axis", &names, self.axis).or_menu().show(ui) {
             (self.axis, self.hand, self.turned) = (chosen, MapHand::default(), false);
         }

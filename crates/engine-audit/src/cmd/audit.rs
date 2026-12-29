@@ -872,7 +872,30 @@ fn examine(font: &Font, run: &Run, cap: bool) -> Examined {
     };
     examine_font(font, 0, &layer_run, &facts, &mut ex, &mut raw);
     raw.finish(run, &mut ex);
+    no_blending_repairs(font, 0, run, &mut ex.hits);
     ex
+}
+
+/// Uniting paths gives a master other nodes. Where only some masters of a glyph have segments on top of each other,
+/// `audit.fix` takes the union back because the masters would no longer interpolate, so no repair is offered there.
+fn no_blending_repairs(font: &Font, fi: usize, run: &Run, hits: &mut [Hit]) {
+    const CHECK: &str = "check.outlines.overlappingSegments";
+    if font.masters.len() < 2 {
+        return;
+    }
+    let Some(spec) = CHECKS.iter().find(|spec| spec.id == CHECK) else { return };
+    let ctx = AuditContext::new(font);
+    let mut known: HashMap<String, bool> = HashMap::new();
+    for hit in hits.iter_mut().filter(|hit| hit.font == fi && hit.finding.check == CHECK && hit.finding.fix.is_some()) {
+        let Some(glyph) = font.glyph(&hit.finding.location.glyph) else { continue };
+        let everywhere = *known.entry(glyph.name.to_string()).or_insert_with(|| {
+            let mut masters = font.masters.iter().filter_map(|master| glyph.layer(&master.id));
+            masters.all(|layer| !audit::audit_layer(&ctx, glyph, layer, &[spec], &run.config).findings.is_empty())
+        });
+        if !everywhere {
+            hit.finding.fix = None;
+        }
+    }
 }
 
 // ── Targets ─────────────────────────────────────────────────────────────────────────────────────
@@ -1262,6 +1285,9 @@ fn examine_target(t: &mut Target, run: &Run, cap: bool) -> Examined {
     examine_binaries(&t.bins, &t.ids(), &t.settings.values, run, &base, &mut ex, &mut raw, t.beside());
     work::advance(1, "binary checks");
     raw.finish(run, &mut ex);
+    for src in &t.srcs {
+        no_blending_repairs(&src.model, src.font, run, &mut ex.hits);
+    }
     t.notes.append(&mut ex.tally.notes);
     ex
 }

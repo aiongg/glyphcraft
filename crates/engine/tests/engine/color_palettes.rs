@@ -359,3 +359,44 @@ fn a_moved_palette_takes_its_name_and_its_export_place_with_it_in_one_undo_step(
     assert_eq!(*s.doc().unwrap().font, *before);
     refused(&mut s, "colorPalette.movePalette", json!({"palette": 0, "to": 3}), "no palette 3");
 }
+
+#[test]
+fn one_font_for_each_palette_holds_that_palette_alone_under_names_of_its_own() {
+    use base64::Engine as _;
+    use skrifa::MetadataProvider;
+    use skrifa::raw::TableProvider;
+    use skrifa::string::StringId;
+
+    let mut s = palette_font();
+    run(&mut s, "colorPalette.setColor", json!({"palette": 1, "index": 0, "color": "#FFFF00"}));
+    // One name for both palettes: the fonts still get two.
+    for palette in 0..2 {
+        run(&mut s, "colorPalette.setPalette", json!({"palette": palette, "name": "Red"}));
+    }
+    let out = run(&mut s, "file.exportStatic", json!({"eachPalette": true}));
+    let fonts: Vec<(Vec<String>, Vec<(u8, u8, u8)>)> = out["fonts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|font| {
+            let data = base64::engine::general_purpose::STANDARD.decode(font["files"][0]["dataBase64"].as_str().unwrap()).unwrap();
+            let font = skrifa::FontRef::new(&data).unwrap();
+            let name = |id| font.localized_strings(id).english_or_first().unwrap().to_string();
+            let names = [StringId::FAMILY_NAME, StringId::POSTSCRIPT_NAME, StringId::UNIQUE_ID].map(name).to_vec();
+            let cpal = font.cpal().unwrap();
+            // The first color of each palette.
+            let records = cpal.color_records_array().unwrap().unwrap();
+            let first = cpal.color_record_indices().iter().map(|at| &records[usize::from(at.get())]).map(|c| (c.red, c.green, c.blue));
+            (names, first.collect())
+        })
+        .collect();
+
+    let (red, yellow) = ((255, 0, 0), (255, 255, 0));
+    assert_eq!(fonts.iter().map(|f| f.1.clone()).collect::<Vec<_>>(), [vec![red, yellow], vec![red], vec![yellow]]);
+    let family = &fonts[0].0[0];
+    assert_eq!([&fonts[1].0[0], &fonts[2].0[0]], [&format!("{family} Red"), &format!("{family} Red 2")]);
+    for id in 0..3 {
+        let names: std::collections::HashSet<&String> = fonts.iter().map(|f| &f.0[id]).collect();
+        assert_eq!(names.len(), 3, "{fonts:?}");
+    }
+}

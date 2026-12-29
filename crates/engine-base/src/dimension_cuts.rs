@@ -12,7 +12,8 @@ use glyphcraft_model::plist::{Array, Dict, Number, Str, Value as PValue};
 use glyphcraft_model::{Font, Glyph, Kept, Layer, LayerSide, MAX_COORDINATE, NodeKind, Shape};
 
 /// The user-data key, of a glyph (its cuts) and of the font (the reference glyphs of each script).
-pub const KEY: &str = "com.glyphcraft.dimensionCuts";
+pub const KEY: &str = glyphcraft_engine_core::clock::CUTS_KEY;
+pub use glyphcraft_engine_core::clock::same_but_cuts;
 /// Most cuts one glyph keeps.
 pub const MAX_CUTS: usize = 64;
 /// Most segments of a drawing that cuts are looked for in; a larger one has none.

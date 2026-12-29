@@ -52,6 +52,9 @@ static ROWS: &[Commanded] = &[
     on("path.clear-background", "path.clearBackground"),
 ];
 
+const TO_BACKGROUND: [&str; 2] = ["path.selectionToBackground", "path.addSelectionToBackground"];
+const NOTHING_TO_COPY: &str = "Nothing to copy";
+
 /// Commands that change the letter in all masters, so that these keep matching. A version, a special layer or the background
 /// is changed alone.
 const TOGETHER: [&str; 2] = ["path.convertToCubic", "path.convertToQuadratic"];
@@ -82,6 +85,11 @@ impl Chosen {
             background: cx.in_background(),
             selection: tab.map(|tab| tab.selection.clone()).unwrap_or_default(),
         }
+    }
+
+    /// Whether something is selected that can go to the background.
+    fn copies_part(&self) -> bool {
+        !(self.selection.points.is_empty() && self.selection.shapes.is_empty() && self.selection.anchors.is_empty())
     }
 
     /// The parameters of `commands.availability`.
@@ -143,6 +151,15 @@ impl Chosen {
     }
 }
 
+/// Whether the layer of the open letter has a shape or an anchor.
+fn has_drawing(cx: &Cx<'_>) -> bool {
+    let open = || {
+        let id = cx.layer()?;
+        cx.font()?.glyph(cx.tab()?.open_letter()?)?.layers.iter().find(|layer| layer.id == id)
+    };
+    open().is_some_and(|layer| !(layer.shapes.is_empty() && layer.anchors.is_empty()))
+}
+
 /// Which rows can be used, as the engine said last, and what that was about.
 #[derive(Default)]
 pub struct Offers {
@@ -186,7 +203,13 @@ impl App {
         });
         let list = |key: &str| answer.get(key).and_then(Value::as_array).into_iter().flatten();
         let id = |entry: &Value| entry.get("id").and_then(Value::as_str).unwrap_or_default().to_owned();
-        let refused = list("commands").filter_map(|entry| Some((id(entry), entry.get("reason")?.as_str()?.to_owned()))).collect();
+        let mut refused: HashMap<String, String> =
+            list("commands").filter_map(|entry| Some((id(entry), entry.get("reason")?.as_str()?.to_owned()))).collect();
+        if self.nothing_to_copy(&about.2) {
+            for command in TO_BACKGROUND {
+                refused.entry(command.to_owned()).or_insert_with(|| NOTHING_TO_COPY.to_owned());
+            }
+        }
         let checked = list("switches").filter_map(|entry| Some((id(entry), entry.get("checked")?.as_bool()?))).collect();
         self.window.offers = Offers { about: Some(about), refused, checked };
     }
@@ -207,8 +230,18 @@ impl App {
         true
     }
 
+    /// With nothing selected the whole drawing goes to the background: not an empty one, which would only clear it, and
+    /// not the background itself.
+    fn nothing_to_copy(&self, chosen: &Chosen) -> bool {
+        !chosen.overview && !chosen.copies_part() && (chosen.background || !self.read(has_drawing))
+    }
+
     fn run_on_chosen(&mut self, command: &str) -> Result<(), String> {
         let chosen = self.read(Chosen::of);
+        // A key runs its row without looking whether it is gray.
+        if TO_BACKGROUND.contains(&command) && self.nothing_to_copy(&chosen) {
+            return Err(NOTHING_TO_COPY.to_owned());
+        }
         let found = self.session.query("commands.resolveTargets", &chosen.targets(command)).map_err(|e| plain(&e))?;
         if let Some(words) = found.get("refused").and_then(Value::as_str) {
             return Err(words.to_owned());
