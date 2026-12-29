@@ -21,6 +21,8 @@ const MARK: f32 = 5.0;
 const OPEN_PATH: &str = "check.outlines.openPath";
 const DIRECTION: &str = "check.outlines.pathDirection";
 const BAR: f32 = 3.0;
+/// The room over the highest point or anchor, for its mark and its name.
+const ANCHOR_ROOM: f32 = 16.0;
 /// Marked only where the shapes don't cross in every master: there it is meant.
 const CROSSING: &str = "check.outlines.overlap";
 /// What *Check Font* finds and nobody wants marked while drawing: what is usual in a font with several masters (a node on a
@@ -55,6 +57,8 @@ pub(crate) struct Faults {
 struct Unlike {
     glyph: String,
     words: String,
+    /// The master a click on the words opens.
+    go: Option<String>,
     /// Nothing can be calculated between the masters. Else the shapes only change places on the way.
     stops: bool,
 }
@@ -90,7 +94,7 @@ impl Faults {
                 self.compare(ui, &open);
             }
             if let Some(unlike) = self.unlike.as_ref().filter(|unlike| *unlike.glyph == *open.glyph.name) {
-                bar(ui, &open, &unlike.words, if unlike.stops { page.look.bad } else { page.look.unsaved });
+                bar(ui, &open, unlike, if unlike.stops { page.look.bad } else { page.look.unsaved });
             }
         }
         // The check reads the front only.
@@ -143,10 +147,6 @@ impl Faults {
                 }
                 cx.change_tab(move |tab| tab.selection = Selection::from_items(items));
             }
-            response.on_hover_text(message);
-        }
-    }
-
             if cx.tool() == Tool::Select && found.get("check").and_then(Value::as_str) == Some(DIRECTION) {
                 context_menu(ui, &response, "Mistake", |ui| {
                     if menu_row(ui, "Correct Path Direction", true) {
@@ -154,6 +154,10 @@ impl Faults {
                     }
                 });
             }
+            response.on_hover_text(message);
+        }
+    }
+
     /// Shapes of the open drawing that cross here but not in every master; in a font with one master, all that cross.
     fn crossings(&mut self, ui: &Ui, open: &Open<'_>) -> Vec<Value> {
         let own = open.layer.id.as_str();
@@ -184,11 +188,29 @@ impl Faults {
         }
         let causes = answer.get("glyphs").and_then(|glyphs| glyphs.get(0)).and_then(|report| report.get("causes")).and_then(Value::as_array);
         let causes = || causes.into_iter().flatten();
-        let stops = causes().find(|cause| cause.get("stops").and_then(Value::as_bool) == Some(true)).map(|cause| (sentence(open, cause), true));
-        let widths = || uneven_widths(open).map(|words| (words, true));
-        let order = || causes().find(|cause| cause.get("cause").and_then(Value::as_str) == Some("order")).map(|cause| (sentence(open, cause), false));
-        self.unlike = stops.or_else(widths).or_else(order).map(|(words, stops)| Unlike { glyph: open.glyph.name.to_string(), words, stops });
+        let said = |cause: &Value| {
+            let empty = cause.get("cause").and_then(Value::as_str) == Some("empty");
+            empty.then(|| empty_masters(open)).flatten().unwrap_or_else(|| (sentence(open, cause), None))
+        };
+        let stops = causes().find(|cause| cause.get("stops").and_then(Value::as_bool) == Some(true)).map(|cause| (said(cause), true));
+        let widths = || uneven_widths(open).map(|words| ((words, None), true));
+        let order = || causes().find(|cause| cause.get("cause").and_then(Value::as_str) == Some("order")).map(|cause| (said(cause), false));
+        let unlike = stops.or_else(widths).or_else(order);
+        self.unlike = unlike.map(|((words, go), stops)| Unlike { glyph: open.glyph.name.to_string(), words, go, stops });
     }
+}
+
+/// How many masters have nothing drawn, and the first of them to go to. `None` when every master has its drawing: the
+/// empty one is another drawing then.
+fn empty_masters(open: &Open<'_>) -> Option<(String, Option<String>)> {
+    let drawn = |id: &str| open.glyph.layers.iter().any(|layer| layer.id == id && !layer.shapes.is_empty());
+    let empty: Vec<_> = open.doc.font.masters.iter().filter(|master| !drawn(&master.id)).collect();
+    let first = empty.iter().find(|master| master.id != open.layer.id).or_else(|| empty.first())?;
+    let words = match empty.as_slice() {
+        [one] => format!("{} is empty", one.name),
+        several => format!("{} masters are empty", several.len()),
+    };
+    Some((words, Some(first.id.clone()).filter(|id| *id != open.layer.id)))
 }
 
 /// A stroke with another number of width points on a segment than in another master. One without any there is no mistake: it
@@ -212,28 +234,44 @@ fn uneven_widths(open: &Open<'_>) -> Option<String> {
     None
 }
 
-/// The bar over the letter, red where nothing can be calculated between the masters. The reason stands above it when the
-/// letter is large, else under the pointer.
-fn bar(ui: &Ui, open: &Open<'_>, words: &str, color: Color32) {
+/// The bar over the letter, red where nothing can be calculated between the masters, with the reason above it where the
+/// letter is large, else under the pointer. Both stand above everything that is drawn and stay inside the page.
+fn bar(ui: &mut Ui, open: &Open<'_>, unlike: &Unlike, color: Color32) {
     let (look, room) = (&open.page.look, open.page.room);
     let (left, right) = (open.origin.x, open.at(open.layer.width, 0.0).x);
-    let top = open.at(0.0, crate::behind::top(open)).y.max(room.top() + BAR);
+    let galley = ui.painter().layout_no_wrap(unlike.words.clone(), FontId::proportional(size::SMALL), look.bad);
+    let said = open.page.em(open.row) >= ROOMY && galley.size().x + 2.0 * gap::S < room.width();
+    // The highest of the letter's heights, its drawing and its anchors.
+    let drawn = open.outline().map_or(f64::MIN, |path| kurbo::Shape::bounding_box(&*path).y1);
+    let anchors = open.layer.anchors.iter().map(|anchor| anchor.y).fold(f64::MIN, f64::max);
+    let highest = crate::behind::top(open).max(drawn).max(anchors);
+    let above = if drawn.max(anchors) >= crate::behind::top(open) { ANCHOR_ROOM } else { 0.0 };
+    let least = room.top() + BAR + if said { galley.size().y + 2.0 * gap::XS } else { 0.0 };
+    let top = (open.at(0.0, highest).y - above).clamp(least, (room.bottom() - gap::S).max(least));
     let painter = ui.painter();
     let bar = Rect::from_x_y_ranges(left.min(right)..=left.max(right), top - BAR..=top);
     painter.rect_filled(bar, 0.0, color);
-    let galley = painter.layout_no_wrap(words.to_owned(), FontId::proportional(size::SMALL), look.bad);
-    let mut place = Align2::CENTER_BOTTOM.anchor_size(pos2(bar.center().x, bar.top() - gap::XS), galley.size());
-    if open.page.em(open.row) >= ROOMY && place.width() < room.width() && place.top() >= room.top() {
+    if said {
+        let place = Align2::CENTER_BOTTOM.anchor_size(pos2(bar.center().x, bar.top() - gap::XS), galley.size());
         // Whole inside the page, however far the letter is moved to a side.
         let aside = (room.left() + gap::S - place.left()).max(0.0) - (place.right() - room.right() + gap::S).max(0.0);
-        place = place.translate(vec2(aside, 0.0));
+        let place = place.translate(vec2(aside, 0.0));
         painter.rect_filled(place.expand(2.0), 2.0, look.paper);
         painter.galley(place.min, galley, look.bad);
+        let Some(master) = unlike.go.clone() else { return };
+        let response = ui.interact(place.expand(2.0), ui.scope_id().with("unlike.go"), Sense::click());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &unlike.words));
+        if response.hovered() {
+            ui.painter().hline(place.x_range(), place.bottom(), Stroke::new(1.0, look.bad));
+        }
+        if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            open.page.cx.desk(move |desk, stand| desk.show_letter_master(stand, &master));
+        }
         return;
     }
     let near = Rect::from_x_y_ranges(bar.x_range(), bar.top() - BAR..=bar.bottom() + BAR).intersect(room);
     if ui.rect_contains_pointer(near) && !ui.input(|input| input.pointer.any_down()) {
-        egui::Tooltip::always_open(ui.ctx().clone(), ui.layer_id(), ui.scope_id().with("unlike"), near).show(|ui| ui.label(words));
+        egui::Tooltip::always_open(ui.ctx().clone(), ui.layer_id(), ui.scope_id().with("unlike"), near).show(|ui| ui.label(&unlike.words));
     }
 }
 
