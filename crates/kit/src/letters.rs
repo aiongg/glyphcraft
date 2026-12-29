@@ -170,11 +170,23 @@ impl Letters {
 
     /// Fills a glyph with its origin at `at` and `scale` points for one font unit.
     pub fn paint(&self, painter: &Painter, doc: &DocState, glyph: &str, master: &str, at: Pos2, scale: f32, colour: Color32) {
+        self.paint_as(painter, doc, (glyph, master), (at, scale), colour, false);
+    }
+
+    /// The same turned clockwise around the origin, as a letter lies in a column.
+    #[expect(clippy::too_many_arguments, reason = "as paint")]
+    pub fn paint_turned(&self, painter: &Painter, doc: &DocState, glyph: &str, master: &str, at: Pos2, scale: f32, colour: Color32) {
+        self.paint_as(painter, doc, (glyph, master), (at, scale), colour, true);
+    }
+
+    fn paint_as(&self, painter: &Painter, doc: &DocState, (glyph, master): (&str, &str), (at, scale): (Pos2, f32), colour: Color32, turned: bool) {
         let Some(path) = self.outline(doc, glyph, master) else { return };
         let bounds = path.bounding_box();
         let pixels = painter.ctx().pixels_per_point();
         if bounds.width().max(bounds.height()) * f64::from(scale) > MAX_KEPT_SIDE {
-            let affine = Affine::new([f64::from(scale), 0.0, 0.0, -f64::from(scale), f64::from(at.x), f64::from(at.y)]);
+            let s = f64::from(scale);
+            let [a, b, c, d] = if turned { [0.0, s, s, 0.0] } else { [s, 0.0, 0.0, -s] };
+            let affine = Affine::new([a, b, c, d, f64::from(at.x), f64::from(at.y)]);
             if let Some(mesh) = nonzero(&flatten(&path, affine), painter.clip_rect(), colour, pixels) {
                 painter.add(mesh);
             }
@@ -194,6 +206,11 @@ impl Letters {
         });
         if let Some(mesh) = mesh {
             let mut mesh = Mesh::clone(mesh);
+            if turned {
+                for vertex in &mut mesh.vertices {
+                    vertex.pos = pos2(-vertex.pos.y, vertex.pos.x);
+                }
+            }
             mesh.translate(at.to_vec2());
             for vertex in &mut mesh.vertices {
                 vertex.color = tinted(vertex.color, colour);

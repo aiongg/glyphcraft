@@ -212,11 +212,20 @@ fn in_one_line<'a>(page: &Page<'a>, line: usize) -> Vec<Placed<'a>> {
     let mut end = 0.0;
     for row in page.plan.rows.iter().filter(|row| row.line == line && row.scale > 0.0) {
         let (left, right) = row.ends();
-        let width = (right - left) / row.scale;
+        // A column has no places side by side: its letters follow one another by their widths.
+        let columns = page.plan.flow.columns();
+        let width = if columns { 0.0 } else { (right - left) / row.scale };
         // A line that is read from the right goes on at the left.
         let start = if row.right_to_left { end - width } else { end };
         end = if row.right_to_left { start } else { end + width };
         for letter in row.letters.iter().filter(|letter| letter.part_of.is_none()) {
+            if columns {
+                let own = page.cx.doc().and_then(|doc| doc.font.glyph(&letter.glyph)).and_then(|glyph| glyph.layer(&letter.master));
+                let advance = own.map_or(0.0, |layer| layer.width);
+                out.push((letter.at, Item::of_master(letter.glyph.to_owned(), (end, 0.0), advance), true, letter.master.as_str()));
+                end += advance;
+                continue;
+            }
             let mut put = |glyph: &str, (x, baseline): (f64, f64), advance: f64| {
                 let at = (start + (x - left) / row.scale, (row.baseline - baseline) / row.scale);
                 out.push((letter.at, Item::of_master(glyph.to_owned(), at, advance / row.scale), true, letter.master.as_str()));

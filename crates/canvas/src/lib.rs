@@ -81,7 +81,7 @@ mod widths;
 
 use egui::Rect;
 use glyphcraft_kit::engine::model::LayerSide;
-use glyphcraft_kit::{Cx, Fit, Look, Part, PartDef, RowDef, RowState, Tool, Ui, Value, size};
+use glyphcraft_kit::{Cx, Direction, Fit, Look, Part, PartDef, RowDef, RowState, Tool, Ui, Value, size};
 
 use plan::Plan;
 
@@ -93,7 +93,7 @@ pub fn part() -> Box<dyn Part> {
 pub const PARTS: [PartDef; 1] = [PartDef::new(foot::WINDOW, || Box::new(alone::Alone::default()))];
 
 /// The menu rows the canvas carries out.
-pub const ROWS: [RowDef; 26] = [
+pub const ROWS: [RowDef; 30] = [
     RowDef::new("view.zoom-in", |cx| cx.change_tab(|tab| camera::zoom_middle(tab, 1.25))).when(in_tab),
     RowDef::new("view.zoom-out", |cx| cx.change_tab(|tab| camera::zoom_middle(tab, 0.8))).when(in_tab),
     RowDef::new("view.zoom-to-letter", |cx| cx.change_tab(|tab| tab.fit = Some(Fit::Letter))).when(in_tab),
@@ -115,6 +115,10 @@ pub const ROWS: [RowDef; 26] = [
     })
     .when(|cx| if cx.letter().is_some() { in_tab(cx) } else { RowState::OFF }),
     RowDef::new("view.actual-size", |cx| cx.change_tab(camera::actual_size)).when(in_tab),
+    RowDef::new("view.direction.automatic", |cx| turn(cx, Direction::Automatic)).when(|cx| turned(cx, Direction::Automatic)),
+    RowDef::new("view.direction.left-to-right", |cx| turn(cx, Direction::LeftToRight)).when(|cx| turned(cx, Direction::LeftToRight)),
+    RowDef::new("view.direction.right-to-left", |cx| turn(cx, Direction::RightToLeft)).when(|cx| turned(cx, Direction::RightToLeft)),
+    RowDef::new("view.direction.top-to-bottom", |cx| turn(cx, Direction::TopToBottom)).when(|cx| turned(cx, Direction::TopToBottom)),
     RowDef::new(METRICS, |cx| cx.switch(METRICS, !cx.is_on(METRICS))).when(|cx| ticked(cx, METRICS)),
     RowDef::new(CHARACTER_SQUARE, |cx| cx.switch(CHARACTER_SQUARE, !cx.is_on(CHARACTER_SQUARE))).when(|cx| ticked(cx, CHARACTER_SQUARE)),
     RowDef::new(NUMBERS, |cx| cx.switch(NUMBERS, !cx.is_on(NUMBERS))).when(|cx| ticked(cx, NUMBERS)),
@@ -160,6 +164,15 @@ pub(crate) const COUNTERS: &str = "view.show-counters";
 pub(crate) const MEASUREMENT_LINE: &str = "view.show-measurement-line";
 pub(crate) const GROUP_MEMBERS: &str = "view.show-group-members";
 pub(crate) const PREVIEW: &str = "view.show-preview";
+
+/// The direction of the text in the tab in front.
+fn turn(cx: &Cx<'_>, way: Direction) {
+    cx.change_tab(move |tab| tab.direction = way);
+}
+
+fn turned(cx: &Cx<'_>, way: Direction) -> RowState {
+    cx.tab().map_or(RowState::OFF, |tab| RowState { enabled: true, checked: Some(tab.direction == way) })
+}
 
 fn in_tab(cx: &Cx<'_>) -> RowState {
     if cx.tab().is_some() { RowState::ON } else { RowState::OFF }
@@ -215,6 +228,8 @@ struct Canvas {
     handle: Option<glyphcraft_widgets::gripped::Handle>,
     /// The room between the rows of the last frame.
     apart: Option<f64>,
+    /// Whether the last frame had lines or columns.
+    flow: Option<(glyphcraft_kit::TabId, plan::Flow)>,
     /// The numbers under the gaps, with the Text tool.
     gaps: gaps::Gaps,
 }
@@ -297,7 +312,11 @@ fn see(cx: &Cx<'_>, tab: &glyphcraft_kit::state::Tab, plan: &Plan, uses: &mut Op
     }
     let glyphcraft_kit::Caret { line, at } = tab.caret();
     let beside = [at.checked_sub(1), Some(at)].into_iter().flatten().map(|letter| glyphcraft_kit::Place { line, letter });
+    let stands = |place: Option<glyphcraft_kit::Place>| Some(plan.letter(place?)?.1.stands());
+    let before = at.checked_sub(1).map(|letter| glyphcraft_kit::Place { line, letter });
     let shown = glyphcraft_kit::state::Shown {
+        stands: stands(open.or_else(|| tab.letter_at_cursor())) == Some(true),
+        pair_stands: [stands(before), stands(Some(glyphcraft_kit::Place { line, letter: at }))],
         letters: plan.shown(tab, open.into_iter().chain(beside)),
         right_to_left: plan.reads_left(line, at),
         behind: open.and_then(|open| Some((open, plan.behind_ligature(open)?))),
@@ -329,7 +348,9 @@ impl Part for Canvas {
         let numbers = cx.is_on(NUMBERS).then_some(plan::NUMBERS_ROOM);
         let numbers = numbers.into_iter().chain(cx.types_line().then(|| gaps::needs(cx, tab))).reduce(f64::max);
         let under = |scale: f64| numbers.filter(|_| scale > 0.0).map_or(0.0, |room| room / scale);
-        let width = f64::from(room.width());
+        let extent = (f64::from(room.width()), f64::from(room.height()));
+        // A letter of a column that lies on its side stands up while it is drawn.
+        let upright = tab.open_place().filter(|_| !cx.types_line());
         let before = self.plan.last();
         let reach = |glyph: &str, master: &str| {
             let path = cx.letters.outline(doc, glyph, master).filter(|path| !path.elements().is_empty())?;
@@ -337,29 +358,38 @@ impl Part for Canvas {
             Some((bounds.y0, bounds.y1))
         };
         let apart = under(tab.camera.map_or(1.0, |camera| camera.scale));
-        let mut plan = self.plan.of((doc, &reach), tab, (width, apart), compiled.as_ref(), held);
+        let mut plan = self.plan.of((doc, &reach), tab, (extent, apart), upright, compiled.as_ref(), held);
         see(cx, tab, &plan, &mut self.uses);
-        let fit = tab.fit;
+        // Turned between lines and columns, the page is another one: the letter or the lines are brought into the window.
+        let turned = self.flow.replace((tab.id, plan.flow)).is_some_and(|(id, flow)| id == tab.id && flow != plan.flow);
+        let fit = tab.fit.or_else(|| turned.then(|| if upright.is_some() { Fit::Letter } else { Fit::AllLines }));
         if let Some(fit) = fit.filter(|_| numbers.is_some()) {
             // Once more with the room that belongs to the zoom found.
             let scale = camera::fitted(tab, &plan, cx.font(), fit, room).scale;
-            plan = self.plan.of((doc, &reach), tab, (width, under(scale)), compiled.as_ref(), held);
+            plan = self.plan.of((doc, &reach), tab, (extent, under(scale)), upright, compiled.as_ref(), held);
         }
         let mut camera = match (fit, tab.camera) {
             (Some(fit), _) => camera::fitted(tab, &plan, cx.font(), fit, room),
-            (None, Some(before)) => camera::moved_in(before, camera::large(Some(tab), &plan, cx.font(), &before), room),
+            (None, Some(before)) => {
+                let large = camera::large(Some(tab), &plan, cx.font(), &before);
+                let [wide, high] = [f64::from(room.width()).max(1.0), f64::from(room.height()).max(1.0)];
+                let across = if plan.flow.columns() { Rect::from_min_size(room.min, egui::vec2(high as f32, wide as f32)) } else { room };
+                plan.flow.canvas_camera(camera::moved_in(plan.flow.plan_camera(before), large, across))
+            }
             (None, None) => camera::beginning(&plan, room),
         };
         if cx.tool() != Tool::Text && tab.placeholders_wait() {
             cx.change_tab(glyphcraft_kit::state::Tab::fill_placeholders);
         }
+        // As it looks at the plan: `x` along the lines, `y` across them.
+        let mut seen = plan.flow.plan_camera(camera);
         // The row in the middle of the window stays where it is when the room between the rows changes.
         let spread = self.apart.replace(apart).is_some_and(|last| last.to_bits() != apart.to_bits());
-        if spread && fit.is_none() && !tab.came_back && camera.y != 0.0 {
-            let middle = camera.y + f64::from(room.height()) / 2.0 / camera.scale;
+        if spread && fit.is_none() && !tab.came_back && seen.y != 0.0 {
+            let middle = seen.y + seen.room[1] / 2.0 / seen.scale;
             let at = before.rows.iter().position(|row| row.bottom >= middle);
             if let Some((old, new)) = at.and_then(|at| before.rows.get(at).zip(plan.rows.get(at))) {
-                camera.y += new.top - old.top;
+                seen.y += new.top - old.top;
             }
         }
         let caret = cx.types_line().then(|| (tab.id, tab.caret()));
@@ -368,10 +398,12 @@ impl Part for Canvas {
             let below = numbers.unwrap_or(0.0).min(gaps::needs(cx, tab)) / 2.0 / camera.scale;
             // With what stands over the line: `showing` leaves half the margin itself.
             let over = (plan::HEADING - plan::MARGIN / 2.0) / camera.scale;
-            camera = camera::showing(camera, (x, row.head - over, x, row.bottom + below));
+            // It stands above a column, and beside nothing.
+            let (before_it, above) = if plan.flow.columns() { (over, 0.0) } else { (0.0, over) };
+            seen = camera::showing(seen, (x - before_it, row.head - above, x, row.bottom + below));
             // Who types sees the start of the line again as soon as there is room for it.
             if self.before.upgrade().is_none_or(|before| !std::sync::Arc::ptr_eq(&before, &plan)) {
-                camera = camera::at_start(camera, x);
+                seen = camera::at_start(seen, x);
             }
         }
         // A letter that was put into the line, not clicked in it, can stand outside the window.
@@ -384,17 +416,18 @@ impl Part for Canvas {
             && self.open.is_some_and(|(id, _)| id == tab.id)
             && let Some((row, letter)) = open.and_then(|(_, place)| plan.letter(place))
         {
-            camera = camera::showing(camera, (letter.left(), row.head, letter.left() + letter.advance, row.deep));
+            seen = camera::showing(seen, (letter.left(), row.head, letter.left() + letter.advance, row.deep));
         }
         // A change of the font can give the lines another room. The open letter stays where it is, except at the beginning of the
         // page, where what stands over the first line needs that room.
         let stays = open.filter(|_| fit.is_none() && !tab.came_back && !spread && open == self.open).map(|(_, place)| place);
         if let Some(((old_row, old), (row, new))) = stays.and_then(|place| before.letter(place).zip(plan.letter(place)))
             && (old_row.scale, &old.master) == (row.scale, &new.master)
-            && (camera.y != 0.0 || camera::large(Some(tab), &plan, cx.font(), &camera))
+            && (seen.y != 0.0 || camera::large(Some(tab), &plan, cx.font(), &plan.flow.canvas_camera(seen)))
         {
-            camera.y += new.baseline - old.baseline;
+            seen.y += new.baseline - old.baseline;
         }
+        camera = plan.flow.canvas_camera(seen);
         // Another master gives the letters before it other widths, and so does a letter put in beside it. The open letter
         // stays where it is, the others move.
         let letter = open.and_then(|(_, place)| plan.letter(place)).map(|(_, letter)| letter);
@@ -402,12 +435,14 @@ impl Part for Canvas {
             && let Some((stood, letter)) = self.stood.as_ref().zip(letter)
             && (Some(stood.at) == open && stood.master != letter.master || tab.holds_open && stood.at.0 == tab.id)
         {
-            camera.x = letter.x - stood.origin.0 / camera.scale;
-            camera.y = letter.baseline - stood.origin.1 / camera.scale;
+            let (x, y) = plan.flow.to_canvas(letter.origin().0, letter.origin().1);
+            camera.x = x - stood.origin.0 / camera.scale;
+            camera.y = y - stood.origin.1 / camera.scale;
         }
         self.gaps.stay(cx, &plan, &mut camera);
         self.stood = open.zip(letter).map(|(at, letter)| {
-            let origin = ((letter.x - camera.x) * camera.scale, (letter.baseline - camera.y) * camera.scale);
+            let (x, y) = plan.flow.to_canvas(letter.origin().0, letter.origin().1);
+            let origin = ((x - camera.x) * camera.scale, (y - camera.y) * camera.scale);
             Stood { at, master: letter.master.clone(), origin }
         });
         self.open = open;
@@ -512,7 +547,12 @@ impl Part for Canvas {
             foot::show(ui, foot, &Page { look: Look::of(ui), ..page }, &mut self.features, &mut self.strip.styled)
         });
         if let Some((row, letter)) = tab.open_place().filter(|_| large).and_then(|place| plan.letter(place)) {
-            glyphcraft_kit::cx::set_letter_foot(ui, page.screen(letter.x + letter.advance / 2.0, row.bottom));
+            let foot = if plan.flow.columns() {
+                page.screen(letter.x + letter.advance, row.baseline)
+            } else {
+                page.screen(letter.x + letter.advance / 2.0, row.bottom)
+            };
+            glyphcraft_kit::cx::set_letter_foot(ui, foot);
         }
         let before = tab.camera;
         if before != Some(camera) || fit.is_some() || tab.came_back || tab.holds_open {

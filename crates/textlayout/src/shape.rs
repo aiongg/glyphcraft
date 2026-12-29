@@ -106,6 +106,8 @@ struct ShapeKey {
     apart: Vec<usize>,
     direction: Direction,
     levels: Option<Vec<u8>>,
+    /// The items of a column that are shaped as a line.
+    turned: Vec<bool>,
     on: Vec<bool>,
     /// With the kerning of the font's code.
     kerned: bool,
@@ -199,7 +201,7 @@ impl PreviewShaper {
 
     /// Shapes `text` for the layouts in one direction and with kerning to come, which find it kept.
     pub fn shape_ahead(&self, font: &Font, text: &Text, direction: Direction, active: &[Tag], localized: Option<(Tag, Tag)>) {
-        shape_items(font, text, (direction, None), None, &Shaping { shaper: self, active, localized }, true);
+        shape_items(font, text, (direction, None, &[]), None, &Shaping { shaper: self, active, localized }, true);
     }
 
     fn kept(&self, key: &ShapeKey) -> Option<Arc<Shaped>> {
@@ -315,7 +317,8 @@ impl Shaping<'_> {
             })
             .collect();
         let kerned = kerned && direction != Direction::Vertical && self.shaper.code().is_some_and(|code| code.kern);
-        ShapeKey { chars, apart: Vec::new(), direction, levels: levels.map(<[u8]>::to_vec), on: self.on(), kerned, language: self.language() }
+        let levels = levels.map(<[u8]>::to_vec);
+        ShapeKey { chars, apart: Vec::new(), direction, levels, turned: Vec::new(), on: self.on(), kerned, language: self.language() }
     }
 
     /// [`opentype_language`] of Localized Forms' script and language.
@@ -430,6 +433,8 @@ pub(crate) struct On {
     pub y: f64,
 }
 
+const COLUMN_FORMS: [Tag; 2] = [Tag::new(b"vert"), Tag::new(b"vrt2")];
+
 /// Per text item, the glyphs it shaped to (see [`shape_items`]).
 type ShapedItems = Vec<Option<Vec<ShapedAs>>>;
 
@@ -441,13 +446,14 @@ type ShapedItems = Vec<Option<Vec<ShapedAs>>>;
 pub(crate) fn shape_items(
     font: &Font,
     text: &Text,
-    (direction, levels): (Direction, Option<&[u8]>),
+    (direction, levels, turned): (Direction, Option<&[u8]>, &[bool]),
     apart: Option<&BTreeSet<usize>>,
     shaping: &Shaping<'_>,
     kerned: bool,
 ) -> Arc<Shaped> {
     let mut key = shaping.key(font, text, direction, levels, kerned);
     key.apart = apart.into_iter().flatten().copied().collect();
+    key.turned = turned.to_vec();
     if let Some(kept) = shaping.shaper.kept(&key) {
         return kept;
     }
@@ -461,25 +467,27 @@ pub(crate) fn shape_items(
         .filter(|(tag, _)| !MARKS.contains(tag))
         .map(|(tag, on)| FeatureSetting::global(*tag, *on))
         .collect();
-    let request = |level: Option<u8>| Request {
-        direction: direction_at(direction, level),
-        settings: &settings,
+    // A run that lies on its side takes no forms for columns.
+    let across: Vec<FeatureSetting> = settings.iter().filter(|setting| !COLUMN_FORMS.contains(&setting.tag)).cloned().collect();
+    let request = |(level, lies): (Option<u8>, bool)| Request {
+        direction: if lies { Direction::Ltr } else { direction_at(direction, level) },
+        settings: if lies { &across } else { &settings },
         kerned: key.kerned,
         language: key.language.as_deref(),
     };
     let mut run = Run::default();
-    let mut run_level = None;
+    let mut run_way = (None, false);
     for (i, c) in key.chars.iter().enumerate() {
-        let level = levels.and_then(|l| l.get(i).copied());
-        if c.is_none() || level != run_level || key.apart.contains(&i) {
-            run.flush(shaping.shaper, &request(run_level), &mut out, &mut error);
-            run_level = level;
+        let way = (levels.and_then(|l| l.get(i).copied()), key.turned.get(i).copied().unwrap_or(false));
+        if c.is_none() || way != run_way || key.apart.contains(&i) {
+            run.flush(shaping.shaper, &request(run_way), &mut out, &mut error);
+            run_way = way;
         }
         if let Some(c) = c {
             run.push(i, *c);
         }
     }
-    run.flush(shaping.shaper, &request(run_level), &mut out, &mut error);
+    run.flush(shaping.shaper, &request(run_way), &mut out, &mut error);
     // A joiner shows its own glyph where the font has one, and takes no room where it has none.
     for (slot, (c, item)) in out.iter_mut().zip(key.chars.iter().zip(text.items())) {
         if c.is_some_and(is_ignorable) {

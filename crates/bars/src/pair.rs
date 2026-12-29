@@ -84,8 +84,17 @@ impl Pair {
             let letter = |letter| tab.shown_letter(Place { line: caret.line, letter }).map(str::to_owned);
             first = caret.at.checked_sub(1).and_then(letter);
             second = letter(caret.at);
-            if tab.shown.right_to_left {
-                direction = Direction::Rtl;
+            direction = match tab.shown.pair_stands {
+                [Some(true), Some(true)] => Direction::Vertical,
+                _ if tab.shown.right_to_left => Direction::Rtl,
+                _ => Direction::Ltr,
+            };
+            // An upright letter beside one on its side has no pair with it.
+            if let [Some(one), Some(other)] = tab.shown.pair_stands
+                && one != other
+            {
+                first = None;
+                second = None;
             }
         }
         if let Some(doc) = cx.doc()
@@ -148,7 +157,12 @@ impl Part for Pair {
         let mode = cx.tab().map_or(Mode::Both, |tab| tab.mode);
         grid::show(ui, &[COLUMNS], Fit::default(), &mut self.more, |ui, field| match field {
             Field::Name(end) => {
-                let name = if end == End::Left { "Left Letter" } else { "Right Letter" };
+                let name = match (end, found.direction == Direction::Vertical) {
+                    (End::Left, false) => "Left Letter",
+                    (End::Right, false) => "Right Letter",
+                    (End::Left, true) => "Upper Letter",
+                    (End::Right, true) => "Lower Letter",
+                };
                 let letter = if found.is_first(end) { &found.first } else { &found.second };
                 let _ = Line::new(name, Some(letter.as_deref().unwrap_or(""))).enabled(false).tip(name).show(ui, NAME);
             }
@@ -206,7 +220,7 @@ impl Found {
             return;
         }
         let entered = Num::maybe("Kerning", self.value)
-            .icon("kerning")
+            .icon(if self.direction == Direction::Vertical { "kerning-vertical" } else { "kerning" })
             .from_empty(0.0)
             .rest(1)
             .enabled(self.writes.is_some() && mode != Mode::Spacing)
@@ -225,9 +239,12 @@ impl Found {
         let (letter, group, lock, side) =
             if self.is_first(end) { (&self.first, first, first_lock, "left") } else { (&self.second, second, second_lock, "right") };
         // The pair meets at the right side of the left letter.
-        let (name, command) = match end {
-            End::Left => ("Right Group of the Left Letter", "kerning.setRightGroup"),
-            End::Right => ("Left Group of the Right Letter", "kerning.setLeftGroup"),
+        let upright = self.direction == Direction::Vertical;
+        let (name, command) = match (end, upright) {
+            (End::Left, false) => ("Right Group of the Left Letter", "kerning.setRightGroup"),
+            (End::Right, false) => ("Left Group of the Right Letter", "kerning.setLeftGroup"),
+            (End::Left, true) => ("Bottom Group of the Upper Letter", "kerning.setBottomGroup"),
+            (End::Right, true) => ("Top Group of the Lower Letter", "kerning.setTopGroup"),
         };
         let now = group.as_deref().unwrap_or("");
         let width = ui.available_width() - LOCK - 5.0;
@@ -236,7 +253,9 @@ impl Found {
             End::Left => "right",
             End::Right => "left",
         };
-        group_menu(ui, cx, &field, facing, group.as_deref());
+        if !upright {
+            group_menu(ui, cx, &field, facing, group.as_deref());
+        }
         if let Some(new) = entered.filter(|new| new.trim() != now) {
             cx.enter(format!("{name} of {}", self.of), command, json!({ "glyphs": [letter], "group": new.trim() }));
         }

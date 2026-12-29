@@ -100,7 +100,8 @@ impl<'a> Page<'a> {
     pub fn origin(&self, worked: &Worked<'_>) -> Pos2 {
         let by = worked.way.as_ref().map_or(kurbo::Vec2::ZERO, |way| way.place.translation());
         let (row, letter) = (worked.row, worked.letter);
-        self.screen(letter.x + by.x * row.scale, letter.baseline - by.y * row.scale)
+        let (x, y) = letter.origin();
+        self.screen(x, y) + egui::vec2((by.x * row.scale * self.camera.scale) as f32, (-by.y * row.scale * self.camera.scale) as f32)
     }
 }
 
