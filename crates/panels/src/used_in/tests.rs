@@ -9,7 +9,7 @@ const NAMES: [&str; 3] = ["one", "two", "three"];
 
 /// Three glyphs with a part at the left, each at its own place and width; the first is open and its part selected.
 fn session() -> (Session, Desk, Stand, String) {
-    let mut font = Font::new("Test", "Regular");
+    let mut font = Font::new("Test");
     let master = font.masters.first().unwrap().id.clone();
     let layer = |shape: Shape| {
         let mut layer = Layer::new(&master, 1000.0);
