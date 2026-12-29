@@ -1,6 +1,7 @@
 //! Buttons, fields, rows and sections: craft's own, with the few choices that are the same everywhere in this window.
 //! A field gives what was entered, once it is entered; it never changes anything itself.
 
+use crate::field::{self, Holds};
 use craft::behavior::{EditEvent, Mixed};
 use craft::ui::buttons::{Button, ButtonOutput, IconButton};
 use craft::ui::choice::Checkbox;
@@ -221,7 +222,11 @@ pub fn number(ui: &mut Ui, name: &str, value: Option<f64>, enabled: bool, width:
 pub fn number_or_empty(ui: &mut Ui, name: &str, value: Option<f64>, enabled: bool, width: f32) -> Option<Option<f64>> {
     let field = NumberField::new(name.to_owned(), Bind::given(value)).enabled(enabled).sizing(Sizing::FillWidth).id_salt(name.to_owned());
     let field = field.label_scrub_only();
-    wide(ui, width, |ui| field.show(ui)).events.committed().copied()
+    let out = wide(ui, width, |ui| field.show(ui));
+    if enabled {
+        field::kept(ui, &out.response, Holds::Number);
+    }
+    out.events.committed().copied()
 }
 
 /// What a drag on a slider asks for. From `Begin` to `End` it is one step of Undo.
@@ -253,7 +258,11 @@ pub fn slider_in_row(ui: &mut Ui, label: &str, value: Option<f64>, range: std::o
     let slid = wide(ui, length, |ui| slider.tooltip(label.to_owned()).id_salt(label.to_owned()).show(ui));
     let field = NumberField::new(label.to_owned(), Bind::given(number)).range(range).enabled(enabled).sizing(Sizing::FillWidth);
     let field = field.label_scrub_only().display_max_decimals(2).id_salt((label, "number"));
-    let typed = wide(ui, SLIDER_NUMBER, |ui| field.show(ui)).edit.events.committed().copied().flatten();
+    let out = wide(ui, SLIDER_NUMBER, |ui| field.show(ui));
+    if enabled {
+        field::kept(ui, &out.edit.response, Holds::Number);
+    }
+    let typed = out.edit.events.committed().copied().flatten();
     let mut asks: Vec<Slide> = typed.map(Slide::Set).into_iter().collect();
     for event in slid.events.iter() {
         match event {
@@ -286,7 +295,11 @@ pub fn bare_slider(ui: &mut Ui, name: &str, value: f64, range: std::ops::RangeIn
 /// A field for words.
 pub fn text(ui: &mut Ui, name: &str, value: &str, enabled: bool, width: f32) -> Option<String> {
     let field = TextField::new(name.to_owned(), Bind::given(value.to_owned())).enabled(enabled).sizing(Sizing::FillWidth).id_salt(name.to_owned());
-    wide(ui, width, |ui| field.show(ui)).events.committed().cloned()
+    let out = wide(ui, width, |ui| field.show(ui));
+    if enabled {
+        field::kept(ui, &out.response, Holds::Words);
+    }
+    out.events.committed().cloned()
 }
 
 /// A search field: `name` says what it finds and stands in it while it is empty, what is typed stands in `words` at once, and Esc empties it. `focus` puts the cursor in it. `true`
@@ -306,7 +319,9 @@ pub fn search_entered(ui: &mut Ui, name: &str, words: &mut String, focus: bool, 
     if focus {
         field = field.request_focus(FocusRequest::Take);
     }
-    let entered = wide(ui, width, |ui| field.show(ui).submitted);
+    let out = wide(ui, width, |ui| field.show(ui));
+    field::kept(ui, &out.response, Holds::Search);
+    let entered = out.submitted;
     (*words != before, entered)
 }
 

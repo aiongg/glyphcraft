@@ -1,0 +1,126 @@
+//! What every field of one line does beyond craft. A field says after it is shown what it holds ([`kept`]):
+//!
+//! - After Return the whole text is selected, so what is typed next replaces it.
+//! - A double-click on a number selects all of it, the sign too.
+//! - Tab and Shift+Tab go to the next and the previous field, past the buttons between them. The frame of the window takes
+//!   the key before anything else reads it ([`tab`]). In dialogs craft's own order holds, which stops at boxes and buttons.
+//! - Esc in a search field empties it and gives the keys back to the page.
+
+use craft::ui::runtime::focus::{self, FocusTarget};
+use craft_ext::ui::text::text_focused;
+use egui::text::{CCursor, CCursorRange};
+use egui::{Context, Event, Id, Key, Order, PointerButton, RawInput, Response, Ui, ViewportId};
+
+/// What a field holds.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Holds {
+    Number,
+    Words,
+    Search,
+}
+
+/// Past the end of any text of one line; egui holds the cursor to the end.
+const END: usize = 100_000;
+
+/// The fields of one window.
+#[derive(Clone, Default)]
+struct Walk {
+    pass: u64,
+    /// The fields shown so far in this frame, in their order, and those of the frame before.
+    now: Vec<Id>,
+    last: Vec<Id>,
+    /// The field with the cursor.
+    focused: Option<Id>,
+    /// The field Tab goes to, and the frames left to get there.
+    to: Option<(Id, u8)>,
+    /// The field whose text is selected once more, after it has shown what was entered.
+    again: Option<Id>,
+}
+
+fn walk_id(viewport: ViewportId) -> Id {
+    Id::unique(("glyphcraft.fields", viewport))
+}
+
+fn whole(ctx: &Context) {
+    let Some(text) = ctx.memory(|memory| memory.focused()) else { return };
+    if let Some(mut state) = egui::TextEdit::load_state(ctx, text) {
+        state.cursor.set_char_range(Some(CCursorRange::two(CCursor::new(0), CCursor::new(END))));
+        state.store(ctx, text);
+        ctx.request_repaint();
+    }
+}
+
+/// Called for a field of one line that can be used, after it is shown.
+pub fn kept(ui: &Ui, field: &Response, holds: Holds) {
+    let ctx = ui.ctx();
+    let key = walk_id(ctx.viewport_id());
+    let mut walk = ctx.data(|data| data.get_temp::<Walk>(key)).unwrap_or_default();
+    let pass = ctx.cumulative_frame_nr();
+    if walk.pass != pass {
+        walk.pass = pass;
+        walk.last = std::mem::take(&mut walk.now);
+        walk.focused = None;
+    }
+    let id = field.id;
+    if ui.layer_id().order == Order::Background && !walk.now.contains(&id) {
+        walk.now.push(id);
+    }
+    if let Some((to, left)) = walk.to.filter(|(to, _)| *to == id) {
+        if text_focused(ctx, id) {
+            whole(ctx);
+            walk.to = None;
+        } else {
+            let _ = focus::request(ctx, FocusTarget::Id(id));
+            walk.to = left.checked_sub(1).map(|left| (to, left));
+            ctx.request_repaint();
+        }
+    }
+    if text_focused(ctx, id) {
+        walk.focused = Some(id);
+        let (enter, escape, double) = ui.input(|input| {
+            let double =
+                input.pointer.button_double_clicked(PointerButton::Primary) && input.pointer.interact_pos().is_some_and(|at| field.rect.contains(at));
+            (input.key_pressed(Key::Enter) && input.modifiers.is_none(), input.key_pressed(Key::Escape), double)
+        });
+        if walk.again.take() == Some(id) {
+            whole(ctx);
+        }
+        if enter {
+            whole(ctx);
+            walk.again = Some(id);
+        }
+        if double && holds == Holds::Number {
+            whole(ctx);
+        }
+        if escape && holds == Holds::Search && ui.layer_id().order == Order::Background {
+            ctx.memory_mut(|memory| {
+                if let Some(focused) = memory.focused() {
+                    memory.surrender_focus(focused);
+                }
+            });
+        }
+    }
+    ctx.data_mut(|data| data.insert_temp(key, walk));
+}
+
+/// Tab and Shift+Tab while a field has the cursor: takes the key out of `raw` and notes the field to go to.
+pub fn tab(ctx: &Context, raw: &mut RawInput) {
+    let key = walk_id(raw.viewport_id);
+    let Some(mut walk) = ctx.data(|data| data.get_temp::<Walk>(key)) else { return };
+    let back = raw.events.iter().find_map(|event| match event {
+        Event::Key { key: Key::Tab, pressed: true, modifiers, .. } if !(modifiers.alt || modifiers.ctrl || modifiers.command) => {
+            Some(modifiers.shift)
+        }
+        _ => None,
+    });
+    let Some(back) = back else { return };
+    // The fields of the last frame that was drawn whole.
+    let order = if walk.now.len() >= walk.last.len() { &walk.now } else { &walk.last };
+    let Some(at) = walk.focused.and_then(|focused| order.iter().position(|id| *id == focused)) else { return };
+    let step = if back { order.len().saturating_sub(1) } else { 1 };
+    let Some(to) = at.saturating_add(step).checked_rem(order.len()).and_then(|next| order.get(next)) else { return };
+    walk.to = Some((*to, 3));
+    raw.events.retain(|event| !matches!(event, Event::Key { key: Key::Tab, .. }));
+    ctx.data_mut(|data| data.insert_temp(key, walk));
+    ctx.request_repaint();
+}

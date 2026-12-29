@@ -750,6 +750,10 @@ impl App {
 }
 
 impl WindowApp for App {
+    fn raw_input(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        glyphcraft_kit::field::tab(ctx, raw);
+    }
+
     fn frame_ended(&mut self, window: &eframe::Frame) {
         // The thread's own time from the end of one frame to the end of the next: everything the app does for a frame.
         let now = computed();

@@ -6,6 +6,7 @@
 //! | [`part`] | [`Part`], the interface of everything the shell shows, and what the app registers |
 //! | [`cx`] | [`Cx`]: what a part reads, and what it asks the shell to do |
 //! | [`dialog`] | what a dialog is asked for with, and its distances |
+//! | [`field`] | what every field of one line does with Return, Tab, Esc and a double-click |
 //! | [`list`] | every menu row, panel, window and dialog by name and number, from `spec/features` |
 //! | [`look`] | colors, distances and sizes |
 //! | [`theme`] | the app's own theme, in those colors |
@@ -24,6 +25,7 @@ pub mod clip;
 pub mod controls;
 pub mod cx;
 pub mod dialog;
+pub mod field;
 pub mod fill;
 pub mod icons;
 pub mod key_sets;

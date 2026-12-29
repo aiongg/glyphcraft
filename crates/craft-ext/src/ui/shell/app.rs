@@ -51,6 +51,9 @@ pub trait WindowApp: ShellApp {
     /// The end of a frame, with the root window: here the waiting file panels show (`FilePanels::pump`). macOS shows a Save
     /// panel as a sheet, on this window and nowhere else.
     fn frame_ended(&mut self, window: &eframe::Frame);
+
+    /// The input of a window before anything reads it.
+    fn raw_input(&mut self, _: &Context, _: &mut egui::RawInput) {}
 }
 
 /// Opens the root window with `icon` and runs `make`'s app until it closes, as craft's `app::run` does, with the
@@ -102,7 +105,8 @@ struct Driver<A> {
 }
 
 impl<A: WindowApp> eframe::App for Driver<A> {
-    fn raw_input_hook(&mut self, ctx: &Context, _: &mut egui::RawInput) {
+    fn raw_input_hook(&mut self, ctx: &Context, raw: &mut egui::RawInput) {
+        self.app.raw_input(ctx, raw);
         embed::before_input(ctx, |output| {
             self.app.output(output);
             self.app.frame_input()

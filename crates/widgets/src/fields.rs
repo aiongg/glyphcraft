@@ -15,6 +15,7 @@ use craft_ext::ui::text::text_focused;
 use egui::{Align, Color32, FontId, Id, Key, Layout, Rect, Response, Ui, vec2};
 use glyphcraft_kit::controls::words_in;
 use glyphcraft_kit::dialog::pass_return;
+use glyphcraft_kit::field::{self, Holds};
 use glyphcraft_kit::scrub::{self, Drag};
 use glyphcraft_kit::{Cx, Look, gap, icons, size};
 
@@ -227,6 +228,9 @@ impl<'a> Line<'a> {
         if let Some(cursor) = &self.cursor {
             grant(ui, cursor, &out.response);
         }
+        if self.enabled && self.lines == 1 {
+            field::kept(ui, &out.response, Holds::Words);
+        }
         let entered = out.events.committed().cloned();
         if self.group { entered.map(|name| name.trim().trim_start_matches('@').to_owned()) } else { entered }
     }
@@ -262,6 +266,7 @@ pub fn searching(ui: &mut Ui, name: &str, words: &mut String, gray: &str, cursor
     let field = field.placeholder(gray.to_owned()).id_salt(name.to_owned());
     let out = room(ui, width, size::CONTROL, |ui| field.show(ui));
     grant(ui, cursor, &out.response);
+    field::kept(ui, &out.response, Holds::Search);
 }
 
 /// The same as [`finding`] without the magnifier and for at most `most` letters. The cursor goes into it if there is a wish for it.
@@ -271,6 +276,7 @@ pub fn typing(ui: &mut Ui, name: &str, words: &mut String, gray: &str, most: usi
     if let Some(cursor) = cursor {
         grant(ui, cursor, &out.response);
     }
+    field::kept(ui, &out.response, Holds::Words);
 }
 
 /// The same for a text of `lines` lines, which scrolls inside when it is longer.
@@ -652,6 +658,9 @@ impl<'a> Num<'a> {
             words_in(ui, out.edit.response.rect, &text, FontId::proportional(size::WORDS), color, egui::Align2::CENTER_CENTER);
         }
         rest.keep(ui, &out.edit.response);
+        if self.enabled {
+            field::kept(ui, &out.edit.response, Holds::Number);
+        }
         self.text.set(Some((out.edit.response.id, out.edit.response.rect)));
         if let Some(cursor) = &self.cursor {
             grant(ui, cursor, &out.edit.response);
