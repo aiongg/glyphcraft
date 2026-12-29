@@ -343,8 +343,8 @@ fn paint(ui: &Ui, cx: &Cx<'_>, doc: &DocState, cell: &Cell, shift: egui::Vec2, g
     let bar = if em >= a::LARGE_BAR.0 { a::LARGE_BAR.1 } else { a::BAR };
     for number in &cell.numbers {
         let on = chosen == Some(number.cut.id);
-        let ink = if on { look.hold } else { look.text };
-        let line = Stroke::new(0.9, if on { look.hold } else { look.quiet });
+        let ink = if on { look.hand } else { look.text };
+        let line = Stroke::new(0.9, if on { look.hand } else { look.quiet });
         let lead: Vec<Pos2> = number.lead.iter().map(|at| *at + shift).collect();
         let gone = cell.letter.drawn && number.cut.thickness.is_none();
         if gone {
@@ -370,7 +370,10 @@ fn paint(ui: &Ui, cx: &Cx<'_>, doc: &DocState, cell: &Cell, shift: egui::Vec2, g
             let [wide, high] = a::TARGET;
             let field = Rect::from_center_size(at + vec2(0.0, a::NUMBER_LINE + 1.0), vec2(wide, high));
             painter.rect(field, size::RADIUS, look.paper, Stroke::new(1.0, look.edge), egui::StrokeKind::Inside);
-            let (words, color) = number.cut.target.map_or_else(|| ("–".to_owned(), look.quiet), |target| (text(target), look.hold));
+            // A target is met when it reads like the measured number.
+            let met = |target| number.cut.thickness.is_some_and(|measured| text(measured) == text(target));
+            let (words, color) = (number.cut.target)
+                .map_or_else(|| ("–".to_owned(), look.quiet), |target| (text(target), if met(target) { look.text } else { look.bad }));
             painter.text(field.center(), Align2::CENTER_CENTER, words, plain.clone(), color);
         }
     }
@@ -480,7 +483,7 @@ impl Part for Dimensions {
             for cell in layout.cells.iter().filter(|cell| seen.intersects(cell.room.translate(shift))) {
                 let glyph = cell.letter.glyph.as_str();
                 let chosen = self.chosen.as_ref().filter(|(name, _)| name == glyph);
-                let ground = if opened == Some(glyph) { Some(look.chosen) } else { chosen.filter(|c| c.1.is_none()).map(|_| look.soft) };
+                let ground = if opened == Some(glyph) { Some(look.chosen) } else { chosen.filter(|c| c.1.is_none()).map(|_| look.hover) };
                 paint(ui, cx, doc, cell, shift, ground, targets, chosen.and_then(|c| c.1));
                 did = clicks(ui, cell, shift, targets, chosen.and_then(|c| c.1)).or(did.take());
             }
