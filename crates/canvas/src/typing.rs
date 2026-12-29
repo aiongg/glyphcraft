@@ -290,8 +290,7 @@ fn as_text(font: &Font, tab: &Tab) -> Option<String> {
     let line = |places: &Vec<Place>| -> String {
         let letter = |place: &Place| {
             let name = tab.letter(*place)?;
-            let character = font.glyph(name).and_then(|glyph| glyph.unicodes.first().copied()).and_then(char::from_u32);
-            Some(character.map_or_else(|| format!("/{name} "), String::from))
+            Some(glyphcraft_kit::spell::written(Some(font), name))
         };
         places.iter().filter_map(letter).collect()
     };
