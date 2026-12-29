@@ -149,7 +149,7 @@ ref = "Glyphs"
 details = [
   "The square is as wide as the glyph and reaches from the descender to the ascender; its size can be set.",
   "The face box is 92 % of the square and the grid 8 × 8; a grid of 0 leaves only the center lines.",
-  "Parameters of the reference app (*CJK Guide*, *CJK Grid*, *Square Guide*) are shown in the same fields.",
+  "Parameters that a file already holds (*CJK Guide*, *CJK Grid*, *Square Guide*) are shown in the same fields.",
   "It counts per master and is never exported.",
 ]
 
