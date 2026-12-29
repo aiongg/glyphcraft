@@ -392,6 +392,30 @@ pub fn has_color_layers(font: &Font) -> bool {
     font.glyphs.as_arcs().iter().any(|g| g.export && g.layers.iter().any(|l| export_kind(l).is_some()))
 }
 
+/// The exported glyphs that have a colour drawing (palette or full-colour layers) in some of the
+/// masters they are drawn in, but not in all of them: their other weights have no colour, or the
+/// shape of another one.
+pub fn partly_colored(font: &Font) -> Vec<&str> {
+    let glyphs = font.glyphs.as_arcs().iter().filter(|g| g.export);
+    glyphs
+        .filter(|g| {
+            let drawn = font.masters.iter().filter(|m| g.layer(&m.id).is_some());
+            let (mut with, mut without) = (false, false);
+            for master in drawn {
+                let own = |l: &glyphcraft_model::Layer| {
+                    l.master == master.id && !is_intermediate(l) && matches!(export_kind(l), Some(ColorLayerKind::Palette(_) | ColorLayerKind::FullColor))
+                };
+                match g.layers.iter().any(own) {
+                    true => with = true,
+                    false => without = true,
+                }
+            }
+            with && without
+        })
+        .map(|g| g.name.as_str())
+        .collect()
+}
+
 /// Whether the normal drawing of `glyph` at `master` has anything in it, or the glyph has no layer there.
 fn draws(font: &Font, glyph: &Glyph, master: &str) -> bool {
     let Some(layer) = glyph.layer(master) else { return true };
