@@ -61,7 +61,7 @@ fn version(cx: &Cx<'_>) -> Option<(String, Option<String>)> {
 /// The name of the alternate shape the drawing `id` belongs to: any of the drawings with its range can hold it.
 fn shape_name(cx: &Cx<'_>, id: &str) -> Option<String> {
     let glyph = cx.font()?.glyph(cx.tab()?.open_letter()?)?;
-    let rules = &glyph.layer(id)?.info.attrs.axis_rules;
+    let rules = &glyph.layers.iter().find(|layer| layer.id == id)?.info.attrs.axis_rules;
     let mut shape = glyph.layers.iter().filter(|layer| layer.info.attrs.axis_rules == *rules);
     shape.find_map(|layer| layer.own_text(SHAPE_NAME)).map(str::to_owned)
 }
@@ -89,11 +89,24 @@ pub(crate) fn follow_alone(page: &Page<'_>) {
     }
 }
 
-pub(crate) fn show(ui: &mut Ui, page: &Page<'_>) {
-    let Some(tab) = page.cx.tab().filter(|_| !page.cx.types_line()) else { return };
-    let isolated = isolated(page.cx);
+/// What the bar says: whether something is open alone, and the drawing that is open instead of the master's.
+fn shown(page: &Page<'_>) -> (bool, Option<(String, Option<String>)>) {
+    if page.cx.tab().is_none() || page.cx.types_line() {
+        return (false, None);
+    }
     // A background says what it is by its color alone.
-    let version = version(page.cx).filter(|_| !page.cx.background_open());
+    (isolated(page.cx), version(page.cx).filter(|_| !page.cx.background_open()))
+}
+
+/// How much of the top of the page the bar covers.
+pub(crate) fn height(page: &Page<'_>) -> f32 {
+    let (isolated, version) = shown(page);
+    if isolated || version.is_some() { HEIGHT } else { 0.0 }
+}
+
+pub(crate) fn show(ui: &mut Ui, page: &Page<'_>) {
+    let Some(tab) = page.cx.tab() else { return };
+    let (isolated, version) = shown(page);
     if isolated || version.is_some() {
         let rect = Rect::from_min_size(page.room.min, vec2(page.room.width(), HEIGHT));
         theme::as_window(ui, rect, |ui| bar(ui, rect, page.cx, tab, (isolated, version)));
