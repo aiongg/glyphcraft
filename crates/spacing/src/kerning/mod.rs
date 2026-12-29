@@ -133,7 +133,7 @@ pub mod tidy;
 #[cfg(test)]
 mod tests;
 
-pub use contexts::{Contextual, MAX_CONTEXTS, context_step, same_context};
+pub use contexts::{Contextual, MAX_CONTEXTS, context_step, direction_of, same_context};
 pub use groups::{GroupNameError, MAX_GROUP_NAME_LEN, check_group_name, group_list, members};
 pub use locks::{Close, Edit, Lock, Locks, Which, close_locks, locked_pair, locks, open_locks, shortcut_edit};
 pub use lookup::{Applied, KernError, KernIndex, Step, StoredPair, Table, stored_pair};

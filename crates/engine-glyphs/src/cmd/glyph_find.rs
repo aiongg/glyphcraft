@@ -8,10 +8,13 @@
 
 use std::collections::{HashMap, HashSet};
 
+use glyphcraft_features::{registry, rules};
 use glyphcraft_model::Font;
 use glyphcraft_model::glyphdata::{Category, GlyphData, MAX_QUERY_BYTES, items, parse_code_point_name, readings};
 use serde_json::{Value, json};
 
+use super::features_compile::snippet_of;
+use super::features_rules::{lookup_users, with_sets};
 use super::*;
 use crate::params::Params;
 
@@ -27,7 +30,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Find Glyphs by Words",
         [],
         None,
-        "{query: string (at most 256 bytes), limit?: 1..1000 (default 100), inFont?: bool (default false: also glyphs the font doesn't have)} the glyphs a text names or describes. typed: the glyphs, when every word is a character, a glyph name, a code point (`00E9`, `U+00E9`, `uni00E9`) or a range (`A:Z`), else null. results: the glyphs whose name or description fits, such as `e acute`, `small a`, `ligature fi` or `alternate g`, the closest first; one word also finds the ideographs read so in Mandarin, Cantonese, Japanese or Korean, without tones (`yong`, `nagai`), those in common use first. When only the last word names nothing, the results are for that word and before has the glyphs named before it → {typed: null | [glyph], before: [glyph], results: [glyph], total}, each glyph {name, unicode: hex | null, what: string, when: string (when a font uses a glyph without a code point, read from its name), inFont}",
+        "{query: string (at most 256 bytes), limit?: 1..1000 (default 100), inFont?: bool (default false: also glyphs the font doesn't have)} the glyphs a text names or describes. typed: the glyphs, when every word is a character, a glyph name, a code point (`00E9`, `U+00E9`, `uni00E9`) or a range (`A:Z`), else null. results: the glyphs whose name or description fits, such as `e acute`, `small a`, `ligature fi` or `alternate g`, the closest first; one word also finds the ideographs read so in Mandarin, Cantonese, Japanese or Korean, without tones (`yong`, `nagai`), those in common use first. When only the last word names nothing, the results are for that word and before has the glyphs named before it → {typed: null | [glyph], before: [glyph], results: [glyph], total}, each glyph {name, unicode: hex | null, what: string, when: string (when the font uses a glyph without a code point: the features that give it, else what its name says), inFont}",
         has_doc,
         find
     )]
@@ -99,7 +102,7 @@ fn plainly(description: &str) -> String {
         return "Ideograph".to_owned();
     }
     let mut out = String::with_capacity(description.len());
-    let mut capital = false;
+    let (mut small, mut capital) = (false, false);
     for (at, word) in description.split_whitespace().enumerate() {
         let word = word.to_lowercase();
         if word == "letter" || (at == 0 && word == "latin") {
@@ -109,12 +112,12 @@ fn plainly(description: &str) -> String {
             out.push(' ');
         }
         // `e` and `ae` are letters; a longer word is the name of one.
-        if capital && word.len() <= 2 && word != "of" {
+        if capital && !small && word.len() <= 2 && word != "of" {
             out.push_str(&word.to_uppercase());
         } else {
             out.push_str(&word);
         }
-        capital = word == "capital";
+        (small, capital) = (word == "small" || (small && word == "capital") || word == "petite", word == "capital");
     }
     first_large(&out)
 }
@@ -126,6 +129,78 @@ fn first_large(words: &str) -> String {
 
 /// The components that sit on nodes, by the start of their names: what they are, and other words that find them.
 const ON_NODES: &[(&str, &str, &str)] = &[("_corner.", "Corner Component", "serif"), ("_cap.", "Cap Component", "stroke end")];
+
+/// The description of the glyph a form is of, as that of the form: `LATIN SMALL CAPITAL LETTER A` for that of `a.sc`.
+fn of_form(description: &str, endings: &str) -> String {
+    let has = |own: &[&str]| endings.split('.').any(|ending| own.contains(&ending));
+    let kind = if has(&["sc", "smcp", "c2sc"]) {
+        "SMALL CAPITAL"
+    } else if has(&["pc", "pcap", "c2pc"]) {
+        "PETITE CAPITAL"
+    } else {
+        return description.to_owned();
+    };
+    let case = ["SMALL ", "CAPITAL "].iter().find_map(|case| description.find(case).map(|at| at..at + case.len() - 1));
+    match case.and_then(|case| Some((description.get(..case.start)?, description.get(case.end..)?))) {
+        Some((before, after)) => format!("{before}{kind}{after}"),
+        None => description.to_owned(),
+    }
+}
+
+/// The names of the features that give a glyph, for those of `wanted`, in the order of the font's code. Access All Alternates
+/// gives every form and says nothing about one.
+fn features_with(font: &Font, data: &GlyphData, wanted: &HashSet<&str>) -> HashMap<String, Vec<String>> {
+    let mut out: HashMap<String, Vec<String>> = HashMap::new();
+    if wanted.is_empty() || font.features.features.is_empty() {
+        return out;
+    }
+    let features = &font.features;
+    let read = rules::read_all(features);
+    let users = lookup_users(&read, features);
+    with_sets(font, data, features, &read, |sets| {
+        for (entry, all) in &read {
+            let Some(snippet) = snippet_of(features, *entry).filter(|snippet| !snippet.disabled) else { continue };
+            for rule in all.rules.iter().filter(|rule| !rule.is_off() && !rule.results.is_empty()) {
+                let by_lookup = rule.place.lookup.as_ref().and_then(|lookup| users.get(lookup));
+                let mut tags: Vec<&String> = rule.place.feature.iter().chain(by_lookup.into_iter().flatten()).filter(|tag| *tag != "aalt").collect();
+                tags.dedup();
+                if tags.is_empty() {
+                    continue;
+                }
+                let names: Vec<String> = tags.into_iter().map(|tag| feature_name(font, tag)).collect();
+                for item in &rule.results {
+                    let given = sets.item(*entry, &snippet.code, item);
+                    for glyph in given.names.iter().filter(|glyph| wanted.contains(glyph.as_str())) {
+                        let own = out.entry(glyph.clone()).or_default();
+                        for name in &names {
+                            if !own.contains(name) {
+                                own.push(name.clone());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    });
+    out
+}
+
+/// A feature by the name the font gives it, by its registered name, or by its tag.
+fn feature_name(font: &Font, tag: &str) -> String {
+    let own = font.features.features.iter().filter(|entry| entry.name == tag).flat_map(|entry| &entry.labels).find(|label| !label.value.is_empty());
+    let own = own.map(|label| label.value.clone());
+    own.or_else(|| registry::lookup(tag).map(|known| known.name.to_owned())).unwrap_or_else(|| tag.to_owned())
+}
+
+/// `used by Small Capitals and Swash`: the first two of `features`, and how many more there are.
+fn used_by(features: &[String]) -> Option<String> {
+    Some(match features {
+        [] => return None,
+        [one] => format!("used by {one}"),
+        [one, two] => format!("used by {one} and {two}"),
+        [one, two, rest @ ..] => format!("used by {one}, {two} and {} more", rest.len()),
+    })
+}
 
 /// What a glyph is, for one that may have no description of its own.
 fn what(data: &GlyphData, name: &str, codes: &[u32]) -> String {
@@ -140,7 +215,7 @@ fn what(data: &GlyphData, name: &str, codes: &[u32]) -> String {
     if endings.is_some() && !base.is_empty() && base != name {
         // One step only: a base has no ending any more.
         if let Some(description) = data.lookup(base, &[]).description {
-            return plainly(&description.value);
+            return plainly(&of_form(&description.value, endings.unwrap_or_default()));
         }
     }
     if base.contains('_') && !base.starts_with('_') {
@@ -398,14 +473,22 @@ impl<'f> Fonts<'f> {
         !base.is_empty() && (there(base) || self.data.split_ligature(base).is_some_and(|parts| parts.iter().all(|part| there(part))))
     }
 
-    fn row(&self, named: &Named) -> Value {
+    /// The rows of `list`, each with when the font uses it: as its features say, else as its name does.
+    fn rows(&self, list: &[Named]) -> Vec<Value> {
+        let no_code = |one: &&Named| self.font.glyph(&one.name).is_some_and(|glyph| glyph.unicodes.is_empty());
+        let wanted: HashSet<&str> = list.iter().filter(no_code).map(|one| one.name.as_str()).collect();
+        let features = features_with(self.font, self.data, &wanted);
+        list.iter().map(|one| self.row(one, features.get(&one.name).map_or(&[], Vec::as_slice))).collect()
+    }
+
+    fn row(&self, named: &Named, features: &[String]) -> Value {
         let glyph = self.font.glyph(&named.name);
         let codes = glyph.map(|glyph| glyph.unicodes.clone()).unwrap_or_else(|| named.code.into_iter().collect());
         json!({
             "name": named.name,
             "unicode": codes.first().map(|code| hex(*code)),
             "what": what(self.data, &named.name, &codes),
-            "when": if codes.is_empty() { when(self.data, &named.name) } else { String::new() },
+            "when": if codes.is_empty() { used_by(features).unwrap_or_else(|| when(self.data, &named.name)) } else { String::new() },
             "inFont": glyph.is_some(),
         })
     }
@@ -459,7 +542,7 @@ fn described(data: &GlyphData, name: &str, codes: &[u32]) -> String {
     let own = data.lookup(name, codes).description.map(|words| words.value);
     own.or_else(|| {
         let (base, endings) = data.split_suffix(name);
-        endings.and_then(|_| data.lookup(base, &[]).description).map(|words| words.value)
+        endings.and_then(|endings| data.lookup(base, &[]).description.map(|words| of_form(&words.value, endings)))
     })
     .unwrap_or_default()
 }
@@ -523,12 +606,11 @@ fn find(s: &mut Session, v: &Value) -> Result<Value> {
         before = true;
         found = fonts.search(word, in_font, &but);
     }
-    let rows = |list: &[Named]| -> Vec<Value> { list.iter().map(|one| fonts.row(one)).collect() };
     Ok(json!({
-        "typed": all.then(|| rows(&named)),
-        "before": if before { rows(&named) } else { Vec::new() },
+        "typed": all.then(|| fonts.rows(&named)),
+        "before": if before { fonts.rows(&named) } else { Vec::new() },
         "total": found.len(),
-        "results": rows(found.get(..limit.min(found.len())).unwrap_or_default()),
+        "results": fonts.rows(found.get(..limit.min(found.len())).unwrap_or_default()),
     }))
 }
 

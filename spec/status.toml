@@ -147,7 +147,7 @@
 "6.2.7" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Larger: A designer has to check f before capitals and accented vowels, and pairs with an open side such as F z, L v and T v, which get too tight in condensed fonts" }
 "6.2.8" = { engine = "complete", window = "complete", old_window = "mostly" }
 "6.2.9" = { engine = "complete", window = "complete", old_window = "mostly" }
-"6.2.10" = { engine = "mostly", window = "complete", old_window = "partial", missing = "Larger: Context Kerning is greyed out on a right-to-left line (hint says the line must read from the left); used on Hebrew, mark-context warning not retried" }
+"6.2.10" = { engine = "complete", window = "complete", old_window = "partial" }
 "6.2.11" = { engine = "complete", window = "complete", old_window = "none" }
 "6.2.12" = { engine = "none", window = "none", old_window = "none", missing = "Waits for the engine: half-width, proportional or shared spacing of signs, made from the drawings" }
 "7.1.1" = { engine = "complete", window = "complete", old_window = "mostly" }

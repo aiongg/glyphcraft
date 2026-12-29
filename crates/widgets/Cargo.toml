@@ -23,6 +23,7 @@ image.workspace = true
 egui.workspace = true
 kurbo.workspace = true
 log.workspace = true
+unicode-normalization.workspace = true
 craft = { workspace = true, features = ["ui", "color-ui", "print"] }
 
 # Where the pointer is while files are dragged (cursor.rs); the versions winit brings.

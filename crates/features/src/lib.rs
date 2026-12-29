@@ -286,7 +286,7 @@ pub type KernLookups = (glyphcraft_fea::GeneratedLookups, Vec<String>, Option<Ke
 /// rules read every pair of their glyphs, and with Keep Kerning in one Lookup, which joins them again.
 pub fn kern_lookups_by_script(req: &KernRequest) -> Result<KernLookups, FeatureError> {
     let (mut kerns, contexts, warnings) = kern_rules(req)?;
-    let scripts = kerns.scripts.take().filter(|_| !req.tags.one_lookup && contexts.is_empty());
+    let scripts = kerns.scripts.take().filter(|_| !req.tags.one_lookup && contexts.iter().all(Vec::is_empty));
     let mut spacing_marks: Vec<GlyphId16> = req
         .glyphs
         .iter()
@@ -314,9 +314,9 @@ pub fn kern_lookups_by_script(req: &KernRequest) -> Result<KernLookups, FeatureE
     for (key, indices) in kerns.features {
         out.features.insert(glyphcraft_fea::FeatureKey { feature: key.feature, script: key.script, language: key.language }, indices);
     }
-    if !contexts.is_empty() {
+    for (contexts, keys) in contexts.into_iter().zip(kerns.context_keys).filter(|(contexts, _)| !contexts.is_empty()) {
         let (flags, filter_set) = skipping(req.tags.ignore_marks);
-        for key in kerns.context_keys {
+        for key in keys {
             let key = glyphcraft_fea::FeatureKey { feature: key.feature, script: key.script, language: key.language };
             out.features.entry(key).or_default().push(out.lookups.len());
         }
@@ -398,11 +398,13 @@ fn merge_kern_lookups(out: &mut glyphcraft_fea::GeneratedLookups) {
 pub(crate) fn kerned_script_tags(req: &KernRequest) -> Result<BTreeSet<Tag>, FeatureError> {
     let mut budget = Budget::new(req.limits.work);
     let mut quiet = Vec::new();
-    let (mut pairs, mut vertical, mut contextual) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut pairs, mut vertical, mut contextual) = (Vec::new(), Vec::new(), [Vec::new(), Vec::new()]);
     for master in req.font.masters.iter() {
         let request = KernRequest { master: &master.id, ..*req };
         let (across, down) = sorted_pairs(&request, &mut budget, &mut quiet)?;
-        contextual.extend(kern_context::contexts(&request, &across, &mut quiet)?.pairs);
+        for (all, contexts) in contextual.iter_mut().zip(kern_context::contexts(&request, &across, &mut quiet)?) {
+            all.extend(contexts.pairs);
+        }
         pairs.extend(across);
         vertical.extend(down);
     }
@@ -413,17 +415,27 @@ pub(crate) fn kerned_script_tags(req: &KernRequest) -> Result<BTreeSet<Tag>, Fea
         list.dedup_by(|next, kept| next.side1 == kept.side1 && next.side2 == kept.side2 && (next.value.is_all_zeros() || !kept.value.is_all_zeros()));
     }
     let kerns = write_rules(req, &pairs, &vertical, &contextual, &mut budget, &mut quiet)?;
-    Ok(kerns.features.keys().chain(&kerns.context_keys).map(|key| key.script).filter(|script| *script != properties::DFLT_SCRIPT).collect())
+    Ok(kerns
+        .features
+        .keys()
+        .chain(kerns.context_keys.iter().flatten())
+        .map(|key| key.script)
+        .filter(|script| *script != properties::DFLT_SCRIPT)
+        .collect())
 }
 
-/// The kern writer's lookups and features and the contextual rules, with the warnings.
-fn kern_rules(req: &KernRequest) -> Result<(kern::Kerns, Vec<glyphcraft_fea::ContextRule>, Vec<String>), FeatureError> {
+/// The kern writer's lookups and features and the contextual rules of left-to-right and of right-to-left text, with the
+/// warnings.
+fn kern_rules(req: &KernRequest) -> Result<(kern::Kerns, [Vec<glyphcraft_fea::ContextRule>; 2], Vec<String>), FeatureError> {
     let mut budget = Budget::new(req.limits.work);
     let mut warnings = Vec::new();
     let (pairs, vertical) = sorted_pairs(req, &mut budget, &mut warnings)?;
     let contexts = kern_context::contexts(req, &pairs, &mut warnings)?;
-    let kerns = write_rules(req, &pairs, &vertical, &contexts.pairs, &mut budget, &mut warnings)?;
-    let rules = if kerns.context_keys.is_empty() { Vec::new() } else { contexts.rules };
+    let [mut ltr, mut rtl] = contexts;
+    let contextual = [std::mem::take(&mut ltr.pairs), std::mem::take(&mut rtl.pairs)];
+    let kerns = write_rules(req, &pairs, &vertical, &contextual, &mut budget, &mut warnings)?;
+    let [ltr_keys, rtl_keys] = &kerns.context_keys;
+    let rules = [(ltr.rules, ltr_keys), (rtl.rules, rtl_keys)].map(|(rules, keys)| if keys.is_empty() { Vec::new() } else { rules });
     Ok((kerns, rules, warnings))
 }
 
@@ -443,11 +455,11 @@ fn write_rules(
     req: &KernRequest,
     pairs: &[KernPair],
     vertical: &[KernPair],
-    contextual: &[KernPair],
+    contextual: &[Vec<KernPair>; 2],
     budget: &mut Budget,
     warnings: &mut Vec<String>,
 ) -> Result<kern::Kerns, FeatureError> {
-    if pairs.is_empty() && vertical.is_empty() && contextual.is_empty() {
+    if pairs.is_empty() && vertical.is_empty() && contextual.iter().all(Vec::is_empty) {
         return Ok(kern::Kerns::default());
     }
     let mut char_map: HashMap<u32, GlyphId16> = HashMap::new();

@@ -125,7 +125,8 @@ pub(super) fn static_plan(s: &Session, p: &Params, font: &glyphcraft_model::Font
 const ALWAYS_KEPT: [&str; 2] = [".notdef", "space"];
 
 /// `font` with the glyphs that `keepGlyphs` leaves out and those `removeGlyphs` names not exported, with a space when it has
-/// none ([`with_space`]), the color tables that `color`, `colorFormat` and `svgPalette` ask for, and with `iconNames` the
+/// none ([`with_space`]), the color tables that `color`, `colorFormat` and `svgPalette` ask for (an instance with a color format of its own
+/// keeps it), and with `iconNames` the
 /// ligatures of the icons’ names; `None` when nothing of that changes it. Parts that a kept glyph is drawn with are built into it, as those of any glyph that does not export.
 pub(super) fn subset(p: &Params, font: &Font) -> Result<Option<Font>> {
     let mut chosen = chosen_glyphs(p, font)?;
@@ -134,20 +135,8 @@ pub(super) fn subset(p: &Params, font: &Font) -> Result<Option<Font>> {
     if !p.bool_or("color", true)? {
         without_color(chosen.get_or_insert_with(|| font.clone()));
     } else if format.is_some() || palette.is_some() {
-        let out = chosen.get_or_insert_with(|| font.clone());
-        if let Some((colr, svg)) = format {
-            use glyphcraft_color::export::{COLOR_LAYERS_TO_SVG, EXPORT_COLR_TABLE, EXPORT_SVG_TABLE, switch_everywhere};
-            switch_everywhere(out, EXPORT_COLR_TABLE, colr);
-            switch_everywhere(out, EXPORT_SVG_TABLE, svg);
-            if svg {
-                switch_everywhere(out, COLOR_LAYERS_TO_SVG, true);
-            }
-        }
-        if let Some(palette) = palette {
-            use glyphcraft_color::export::{COLOR_PALETTE_FOR_SVG, set_everywhere};
-            use glyphcraft_model::plist;
-            set_everywhere(out, COLOR_PALETTE_FOR_SVG, plist::Value::String(plist::Str::new(palette.to_string().as_str())));
-        }
+        let palette = palette.and_then(|palette| usize::try_from(palette).ok());
+        glyphcraft_color::export::format_for_all(chosen.get_or_insert_with(|| font.clone()), format, palette);
     }
     if p.bool_or("iconNames", false)? {
         icon_names::add(chosen.get_or_insert_with(|| font.clone()))?;

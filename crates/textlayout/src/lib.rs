@@ -113,7 +113,7 @@
 //! strings::shape_string(chars: &[Reach], rtl: Option<bool>, look: &Look) -> StringLine;  strings::hold(line: &mut StringLine, anchors: &dyn Fn(&str) -> &[AnchorAt])
 //! layout(font: &Font, master: &str, text: &Text, options: &Options) -> Result<Layout, LayoutError>
 //! line_height(font: &Font, master: &Master) -> f64
-//! contextual_kerning(index: &KernIndex, master: &str, text: &Text, first: usize, second: usize) -> Option<Contextual>
+//! contextual_kerning(index: &KernIndex, Direction, master: &str, text: &Text, first: usize, second: usize) -> Option<Contextual>
 //! Layout { placed: Vec<Placed>, lines: Vec<Line>, direction, line_height: f64, ascender: f64, shaping_error: Option<String>,
 //!          levels: Option<Vec<u8>> }
 //! Placed { glyph: Option<Arc<str>>, x: f64, y: f64, advance: f64, offset: f64, kern: f64, contextual: bool, line: usize,

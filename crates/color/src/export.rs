@@ -27,7 +27,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use glyphcraft_model::plist::Value;
+use glyphcraft_model::plist::{Str, Value};
 use glyphcraft_model::{Family, Font, Glyph, ModelError, Params, Shape, Target, param_flag};
 
 use crate::layers::{ColorLayerKind, ICOLOR_SIZES, export_kind, is_intermediate, static_color_layers};
@@ -389,6 +389,48 @@ pub fn set_everywhere(font: &mut Font, name: &str, value: Value) {
         instance.params.remove(name);
     }
     Arc::make_mut(&mut font.info).params.set(name, value);
+}
+
+/// Gives the exports of `font` the COLR table, the SVG table or both, and with `palette` the palette of the SVG table. An
+/// instance with a parameter of its own for one of these keeps what it came to, whatever the font gets.
+pub fn format_for_all(font: &mut Font, tables: Option<(bool, bool)>, palette: Option<usize>) {
+    const TABLES: [&str; 4] = [COLOR_LAYERS_TO_SVG, COLOR_LAYERS_TO_COLR, EXPORT_COLR_TABLE, EXPORT_SVG_TABLE];
+    let number = |palette: usize| Value::String(Str::new(palette.to_string().as_str()));
+    let mut kept: Vec<(usize, Vec<(&str, Value)>)> = Vec::new();
+    for (at, instance) in font.instances.iter().enumerate() {
+        let formatted = TABLES.iter().any(|name| instance.params.get(name).and_then(param_flag).is_some());
+        let own_palette = instance.params.get(COLOR_PALETTE_FOR_SVG).is_some();
+        let Ok(now) = read_switches(font, &Target::Instance(at)) else { continue };
+        let mut values = Vec::new();
+        if formatted && tables.is_some() {
+            values.extend([
+                (EXPORT_COLR_TABLE, Value::Bool(now.export_colr)),
+                (EXPORT_SVG_TABLE, Value::Bool(now.export_svg)),
+                (COLOR_LAYERS_TO_SVG, Value::Bool(now.color_layers_to_svg)),
+            ]);
+        }
+        if palette.is_some() && (formatted || own_palette) {
+            values.push((COLOR_PALETTE_FOR_SVG, number(now.palette_for_svg)));
+        }
+        kept.push((at, values));
+    }
+    if let Some((colr, svg)) = tables {
+        switch_everywhere(font, EXPORT_COLR_TABLE, colr);
+        switch_everywhere(font, EXPORT_SVG_TABLE, svg);
+        if svg {
+            switch_everywhere(font, COLOR_LAYERS_TO_SVG, true);
+        }
+    }
+    if let Some(palette) = palette {
+        set_everywhere(font, COLOR_PALETTE_FOR_SVG, number(palette));
+    }
+    let instances = Arc::make_mut(&mut font.instances);
+    for (at, values) in kept {
+        let Some(instance) = instances.get_mut(at) else { continue };
+        for (name, value) in values {
+            instance.params.set(name, value);
+        }
+    }
 }
 
 /// Whether any exported glyph has a colour layer, or a master layer marked full colour, on any
