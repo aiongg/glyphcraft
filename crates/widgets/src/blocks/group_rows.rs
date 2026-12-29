@@ -1,6 +1,6 @@
-//! A row for each group of letters: its name, the letters laid over each other and then one by one, and a number at the
-//! end. Letters that are folded away, and those that don't fit, are a count; ›, or a click on the count, shows them under
-//! the row. A click on a letter takes it in hand, a letter can be dragged, and a row is where dragged ones are let go.
+//! A row for each group of letters: its name, the letters laid over each other and then one by one, on as many lines as they
+//! need, and a number at the end. ⌄ folds a row to one line: letters built on others of the group, and those that don't fit,
+//! are a count then; › or a click on the count shows them again. A click on a letter takes it in hand, a letter can be dragged, and a row is where dragged ones are let go.
 //! With the keys: ↑ ↓ go through the rows, → and ← open and close one, Space takes it.
 
 use std::collections::BTreeSet;
@@ -10,7 +10,7 @@ use glyphcraft_kit::controls::{fresh, rename_field, words_in};
 use glyphcraft_kit::menu::context_menu;
 use glyphcraft_kit::{Look, gap, size};
 
-use super::letter_overlay::{INSET, LAID, Over, Shapes, kept, laid_over, letter_with_edge};
+use super::letter_overlay::{FLOWING, INSET, LAID, Over, Shapes, column, em_in, kept, laid_over, letter_with_edge};
 use super::{Drawn, Paper};
 
 /// A row, and a line of the letters under an open one.
@@ -35,9 +35,9 @@ const MORE: f32 = 34.0;
 #[derive(Debug)]
 pub struct GroupRow {
     pub name: String,
-    /// The letters that are shown, and laid over each other.
+    /// The letters that come first and are laid over each other: a folded row shows no others.
     pub shown: Vec<String>,
-    /// Those that are only counted.
+    /// Those that a folded row only counts.
     pub folded: Vec<String>,
     pub number: usize,
 }
@@ -63,7 +63,8 @@ pub struct GroupRows<'a> {
     pub heading: &'a str,
     /// The letters are for the left glyph of a pair: their right edge meets the neighbor.
     pub right: bool,
-    pub open: &'a BTreeSet<String>,
+    /// The rows that a person folded.
+    pub closed: &'a BTreeSet<String>,
     pub chosen: Option<&'a str>,
     /// The letters in hand, and the row they are in.
     pub picked: &'a BTreeSet<String>,
@@ -87,16 +88,17 @@ struct Chip<'a> {
 struct Laid<'a> {
     large: f32,
     small: f32,
-    /// Where the letters stand, from the top of the row.
-    foot: f32,
     chips: Vec<Chip<'a>>,
-    /// Where the count stands, and how many are not in the row.
+    /// The lines of the letters: the first has the name and the laid letters too, each other is as tall as its own letters
+    /// reach.
+    lines: Vec<Band>,
+    /// Where the count stands, and how many letters are not in the row.
     more: Option<(f32, usize)>,
-    /// The lines that stand under the row: each as tall as its own letters reach.
-    under: Vec<Band>,
+    /// The row can be folded, or is.
+    folds: bool,
 }
 
-/// A line under a row: its top from the top of the row, its height, and where its letters stand.
+/// A line of a row: its top from the top of the row, its height, and where its letters stand.
 struct Band {
     top: f32,
     high: f32,
@@ -104,8 +106,14 @@ struct Band {
 }
 
 impl Laid<'_> {
+    /// The height of the first line.
+    fn first(&self) -> f32 {
+        self.lines.first().map_or(ROW, |band| band.high)
+    }
+
     fn height(&self) -> f32 {
-        self.under.last().map_or(ROW, |band| band.top + band.high + gap::S)
+        let under = if self.lines.len() > 1 { gap::S } else { 0.0 };
+        self.lines.last().map_or(ROW, |band| band.top + band.high + under)
     }
 }
 
@@ -118,7 +126,8 @@ fn chip_width(ui: &Ui, drawn: Option<Drawn<'_>>, shapes: &mut Shapes, name: &str
     }
 }
 
-fn lay<'a>(ui: &Ui, row: &'a GroupRow, open: bool, width: f32, drawn: Option<Drawn<'_>>, shapes: &mut Shapes) -> Laid<'a> {
+/// With `columns` only the laid letters are measured.
+fn lay<'a>(ui: &Ui, row: &'a GroupRow, open: bool, width: f32, columns: bool, drawn: Option<Drawn<'_>>, shapes: &mut Shapes) -> Laid<'a> {
     let upm = drawn.map_or(1000.0, |drawn| f32::from(drawn.doc.font.units_per_em.max(1)));
     let (mut top, mut bottom, mut widest) = (0.0_f32, 0.0_f32, 0.0_f32);
     for name in row.shown.iter().take(LAID) {
@@ -136,52 +145,62 @@ fn lay<'a>(ui: &Ui, row: &'a GroupRow, open: bool, width: f32, drawn: Option<Dra
         large = large.min((LAID_TO - LAID_FROM - INSET + 8.0) * upm / widest);
     }
     let small = large * SMALL / LARGE;
-    let foot = (ROW * FOOT).min(ROW - 2.0 + bottom * large / upm).max(2.0 + top * large / upm);
+    let laid_foot = (ROW * FOOT).min(ROW - 2.0 + bottom * large / upm).max(2.0 + top * large / upm);
 
-    let mut chips = Vec::new();
-    let mut x = 0.0;
-    let mut fit = 0;
-    let all = row.shown.len();
-    for (nth, name) in row.shown.iter().enumerate() {
-        let wide = chip_width(ui, drawn, shapes, name, small);
-        // Room for the count stays while something is left to count.
-        let count = if nth + 1 < all || !row.folded.is_empty() { MORE } else { 0.0 };
-        if x + wide + count > width && nth > 0 {
-            break;
-        }
-        chips.push(Chip { name, x, line: 0, wide });
-        x += wide;
-        fit += 1;
-    }
-    let hidden = all - fit + row.folded.len();
-    let more = (hidden > 0).then_some((x + gap::XS, hidden));
-    // How far each line under the row reaches over and under its foot; a name in place of a letter asks the least.
-    let mut reaches: Vec<(f32, f32)> = Vec::new();
-    if open && hidden > 0 {
-        let (mut x, mut line) = (0.0, 1);
-        for name in row.shown.iter().skip(fit).chain(&row.folded) {
-            let wide = chip_width(ui, drawn, shapes, name, small);
-            if x + wide > width + END - gap::M && x > 0.0 {
+    let all = row.shown.len() + row.folded.len();
+    let mut wide_of = |name: &str| if columns { column(small) } else { chip_width(ui, drawn, shapes, name, small) };
+    let mut chips = Vec::with_capacity(if open { all } else { 0 });
+    let (mut x, mut line) = (0.0, 0);
+    if open {
+        for name in row.shown.iter().chain(&row.folded) {
+            let wide = wide_of(name);
+            if x + wide > width && x > 0.0 {
                 (x, line) = (0.0, line + 1);
             }
             chips.push(Chip { name, x, line, wide });
             x += wide;
-            if reaches.len() < line {
-                reaches.push((small * 0.7, small * 0.2));
+        }
+    } else {
+        for (nth, name) in row.shown.iter().enumerate() {
+            let wide = wide_of(name);
+            // Room for the count stays while something is left to count.
+            let count = if nth + 1 < all { MORE } else { 0.0 };
+            if x + wide + count > width && nth > 0 {
+                break;
             }
-            if let (Some(reach), Some(ink)) = (reaches.last_mut(), drawn.and_then(|drawn| shapes.ink(drawn, name))) {
+            chips.push(Chip { name, x, line: 0, wide });
+            x += wide;
+        }
+    }
+    let hidden = all - chips.len();
+    let more = (hidden > 0).then_some((x + gap::XS, hidden));
+
+    // How far each line reaches over and under its foot; a name in place of a letter asks the least.
+    let mut reaches: Vec<(f32, f32)> = vec![(small * 0.7, small * 0.2); line + 1];
+    if columns {
+        reaches.fill((small * 0.95, small * 0.3));
+    } else {
+        for chip in &chips {
+            if let (Some(reach), Some(ink)) = (reaches.get_mut(chip.line), drawn.and_then(|drawn| shapes.ink(drawn, chip.name))) {
                 *reach = (reach.0.max(ink.y1 as f32 * small / upm), reach.1.max(-ink.y0 as f32 * small / upm));
             }
         }
     }
-    let mut top = ROW;
-    let under = reaches.into_iter().map(|(over, below)| {
-        let band = Band { top: top + gap::XS, high: over + below, foot: top + gap::XS + over };
-        top = band.top + band.high;
-        band
-    });
-    let under = under.collect();
-    Laid { large, small, foot, chips, more, under }
+    let mut lines: Vec<Band> = Vec::with_capacity(reaches.len());
+    for (over, below) in reaches {
+        lines.push(match lines.last() {
+            // The first line grows where its small letters reach further than the laid ones.
+            None => {
+                let foot = laid_foot.max(over + 2.0);
+                Band { top: 0.0, high: (ROW - laid_foot + foot).max(foot + below + 2.0), foot }
+            }
+            Some(before) => {
+                let top = before.top + before.high + gap::XS;
+                Band { top, high: over + below, foot: top + over }
+            }
+        });
+    }
+    Laid { large, small, chips, lines, more, folds: !row.folded.is_empty() || line > 0 || hidden > 0 }
 }
 
 impl GroupRows<'_> {
@@ -208,12 +227,13 @@ impl GroupRows<'_> {
             shapes.fit(drawn, ui.ctx().pixels_per_point());
         }
         let width = (list.width() - LETTERS - END).max(40.0);
-        // Only an open row has a height of its own: the others are not laid out until they are seen.
+        let columns = self.rows.iter().map(|row| row.shown.len() + row.folded.len()).sum::<usize>() > FLOWING;
+        // A folded row has the height of one line: it is not laid out until it is seen.
         let mut tops = Vec::with_capacity(self.rows.len() + 1);
         let mut total = 0.0;
         for row in self.rows {
             tops.push(total);
-            total += if self.open.contains(&row.name) { lay(ui, row, true, width, drawn, &mut shapes).height() } else { ROW };
+            total += if self.closed.contains(&row.name) { ROW } else { lay(ui, row, true, width, columns, drawn, &mut shapes).height() };
         }
         tops.push(total);
 
@@ -263,15 +283,16 @@ impl GroupRows<'_> {
                     break;
                 }
                 let place = Rect::from_min_max(pos2(all.left(), all.top() + top), pos2(all.right(), all.top() + end));
-                let open = self.open.contains(&row.name);
-                let laid = lay(ui, row, open, width, drawn, &mut shapes);
+                let open = !self.closed.contains(&row.name);
+                let laid = lay(ui, row, open, width, columns, drawn, &mut shapes);
+                let foot = laid.lines.first().map_or(ROW * FOOT, |band| band.foot);
                 let under = self.dragging && pointer.is_some_and(|at| list.contains(at) && place.contains(at));
                 let chosen = self.chosen == Some(row.name.as_str());
                 if under {
                     over = Some(at);
                     ui.painter().rect_filled(place, size::RADIUS, look.soft);
                 } else if chosen {
-                    ui.painter().rect_filled(place.with_max_y(place.top() + ROW), 0.0, look.chosen);
+                    ui.painter().rect_filled(place.with_max_y(place.top() + laid.first()), 0.0, look.chosen);
                 }
                 let row_id = id.with(&row.name);
                 let whole = ui.interact(place, row_id, Sense::CLICK);
@@ -282,8 +303,8 @@ impl GroupRows<'_> {
                 }
                 context_menu(ui, &whole, "Group in Kerning Groups", |ui| menu(ui, at, None));
 
-                let first_line = place.with_max_y(place.top() + ROW);
-                if laid.more.is_some() {
+                let first_line = place.with_max_y(place.top() + laid.first());
+                if laid.folds {
                     let turn = Rect::from_center_size(pos2(place.left() + TURN + 2.0, first_line.center().y), vec2(20.0, 32.0));
                     let response = ui.interact(turn, row_id.with("turn"), Sense::CLICK);
                     response.widget_info(|| WidgetInfo::selected(Role::Button, true, open, format!("Open @{}", row.name)));
@@ -320,9 +341,13 @@ impl GroupRows<'_> {
                 let painter = ui.painter().with_clip_rect(place.intersect(ui.clip_rect()));
                 let mut pointed = None;
                 for chip in &laid.chips {
-                    let band = chip.line.checked_sub(1).and_then(|line| laid.under.get(line));
-                    let (top, high, foot) = band.map_or((gap::S, ROW - 2.0 * gap::S, laid.foot), |band| (band.top, band.high, band.foot));
+                    let Some(band) = laid.lines.get(chip.line) else { continue };
+                    let inset = if chip.line == 0 { gap::S } else { 0.0 };
+                    let (top, high) = (band.top + inset, band.high - 2.0 * inset);
                     let room = Rect::from_min_size(pos2(place.left() + LETTERS + chip.x, place.top() + top), vec2(chip.wide, high));
+                    if !ui.is_rect_visible(room) {
+                        continue;
+                    }
                     let response = ui.interact(room, row_id.with(("letter", chip.name)), Sense::click_and_drag());
                     let picked = self.picked_in == Some(row.name.as_str()) && self.picked.contains(chip.name);
                     response.widget_info(|| WidgetInfo::selected(Role::Button, true, picked, format!("{} in @{}", chip.name, row.name)));
@@ -336,15 +361,17 @@ impl GroupRows<'_> {
                         }
                     }
                     let drew = drawn.is_some_and(|drawn| {
+                        let upm = f32::from(drawn.doc.font.units_per_em.max(1));
+                        let em = if columns { em_in(shapes.ink(drawn, chip.name), laid.small, chip.wide, upm) } else { laid.small };
                         letter_with_edge(
                             &painter,
                             &mut shapes,
                             drawn,
                             chip.name,
                             self.right,
-                            laid.small,
+                            em,
                             room.center().x,
-                            place.top() + foot,
+                            place.top() + band.foot,
                             look.ink,
                             look.hand,
                         )
@@ -382,7 +409,7 @@ impl GroupRows<'_> {
                         front: pointed,
                         right: self.right,
                         at,
-                        foot: place.top() + laid.foot,
+                        foot: place.top() + foot,
                         em: laid.large,
                         strength: 1.0,
                         solid_one: true,

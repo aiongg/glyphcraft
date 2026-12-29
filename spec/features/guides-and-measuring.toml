@@ -166,6 +166,7 @@ ref = "Glyphs"
 fix = "In Glyphs, the numbers cover the nodes and each other."
 details = [
   "Numbers stand along the line: each stem and each space between. ⇧ keeps the line level or upright.",
+  "In a master with an italic angle, ⇧ also locks to that angle and at right angles to it; the nearest of the four wins. *(ours)*",
   "It shows the angle of the line too.",
   "The numbers stay until the next click. *(ours)*",
   "No coordinates appear on the nodes; the selected node’s position is in the control bar. *(ours)*",

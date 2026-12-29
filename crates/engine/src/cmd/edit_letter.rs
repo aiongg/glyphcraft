@@ -501,9 +501,22 @@ pub(super) fn history(doc: &DocState, of: Of, limit: usize) -> Value {
         .rev()
         .filter(|(_, s)| s.changed)
         .take(limit)
-        .map(|(e, _)| json!({"step": e.step, "label": e.label.as_ref(), "takenBack": own.taken.contains(&e.step), "whole": is_whole(e)}))
+        .map(|(e, _)| {
+            let mut step = json!({"step": e.step, "label": e.label.as_ref(), "takenBack": own.taken.contains(&e.step), "whole": is_whole(e)});
+            if let Some(step) = step.as_object_mut() {
+                if doc.history.outside.contains(&e.step) {
+                    step.insert("byScript".into(), json!(true));
+                }
+                if own.taken.is_empty() && saved_after(doc, e.step) {
+                    step.insert("saved".into(), json!(true));
+                }
+            }
+            step
+        })
         .collect();
-    let redo: Vec<Value> = own.redo.iter().rev().take(limit).map(|(step, _)| json!({"step": step, "label": labels.get(step)})).collect();
+    let redo = own.redo.iter().rev().take(limit);
+    let redo: Vec<Value> =
+        redo.map(|(step, _)| json!({"step": step, "label": labels.get(step), "byScript": doc.history.outside.contains(step)})).collect();
     let index = own.next_undo(doc);
     let next = index.and_then(|i| doc.history.undo.get(i));
     let possible = index.is_some_and(
@@ -520,6 +533,16 @@ pub(super) fn history(doc: &DocState, of: Of, limit: usize) -> Value {
         "blocked": next.filter(|_| !possible).map(|e| json!({"step": e.step, "label": e.label.as_ref()})),
         "dropped": doc.history.dropped,
     })
+}
+
+/// Whether the font as the step `step` left it is the one in the file.
+fn saved_after(doc: &DocState, step: u64) -> bool {
+    let undo = &doc.history.undo;
+    let Some(at) = undo.iter().rposition(|e| e.step == step) else { return false };
+    match undo.get(at + 1) {
+        Some(next) => Arc::ptr_eq(&next.font, &doc.saved),
+        None => !doc.font_modified(),
+    }
 }
 
 /// Every glyph name of a history under the name it had first, so that a renamed glyph stays one.

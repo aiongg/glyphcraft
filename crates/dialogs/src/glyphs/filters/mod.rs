@@ -163,19 +163,22 @@ pub fn found_height() -> f32 {
     gap::L + GlyphStrip::height(1)
 }
 
-/// The letters of the glyphs that rules find, and how many those are.
+/// The glyphs that rules find, and how many those are.
 #[derive(Default)]
 pub struct Found {
     asked: Asked,
     /// The answer the letters were made of.
     of: Option<Rc<Value>>,
-    signs: Vec<Sign>,
+    pub signs: Vec<Sign>,
+    /// How many there are; `None` while it isn't known.
+    pub number: Option<u64>,
     /// `12 of 1,240`, or nothing while it isn't known.
     pub count: String,
 }
 
 impl Found {
-    pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, rules: &Rules) {
+    /// Asks for the glyphs of `rules`; gives what is wrong with these.
+    pub fn find(&mut self, ui: &Ui, cx: &Cx<'_>, rules: &Rules) -> Option<String> {
         let mut wrong = None;
         match rules.problem() {
             Problem::Wrong(problem) => wrong = Some(problem.clone()),
@@ -196,6 +199,7 @@ impl Found {
                 if let Some(answer) = self.asked.get(ui, cx, "fontView.queryGlyphs", &params) {
                     if !self.of.as_ref().is_some_and(|of| Rc::ptr_eq(of, &answer.value)) {
                         let number = |key: &str| answer.get(key).and_then(Value::as_u64).unwrap_or(0);
+                        self.number = Some(number("count"));
                         self.count = format!("{} of {}", grouped(number("count")), grouped(number("total")));
                         let names = answer.get("glyphs").and_then(Value::as_array).into_iter().flatten();
                         self.signs = signs(cx, names.filter_map(Value::as_str));
@@ -206,12 +210,18 @@ impl Found {
                 }
             }
         }
+        if wrong.is_some() {
+            self.count.clear();
+            self.number = None;
+        }
+        wrong
+    }
+
+    pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, rules: &Rules) {
+        let wrong = self.find(ui, cx, rules);
         ui.add_space(gap::S);
         match wrong {
-            Some(problem) => {
-                self.count.clear();
-                form::refusal(ui, &problem);
-            }
+            Some(problem) => form::refusal(ui, &problem),
             None => GlyphStrip::new(&self.signs).lines(1).show_large(ui, Drawn::of(cx)),
         }
     }

@@ -490,7 +490,7 @@ rows = [
   { label = "AV", serves = ["6.2.2"], note = "two signs, the counted letter bold: the groups for the left or the right glyph of a pair" },
   { label = "Search", serves = ["6.2.2"], note = "rows whose name or glyphs match, and glyphs at the right" },
   { label = "Groups", serves = ["6.2.2"], note = "a row each: the name, the letters laid over each other and then one by one, the number of pairs; double-click the name to rename" },
-  { label = "Accented letters", level = 1, serves = ["6.2.2"], note = "counted as *+N*, with those that don't fit; *›* or the count shows them under the row" },
+  { label = "Accented letters", level = 1, serves = ["6.2.2"], note = "with the others, on as many lines as they need; *⌄* folds the row to one line, where they are counted as *+N*, and *›* or the count shows them again" },
   { label = "Context menu", level = 1, serves = ["6.2.2"], note = "*Rename*, *Merge Into*, *Delete Group*" },
   { label = "No Group or All", serves = ["6.2.2"], note = "the glyphs without a group on this side, leaving out combining marks, control characters and glyphs that are not exported; or every glyph, with its group under it" },
   { label = "Glyphs", serves = ["6.2.2"], note = "a grid; drag one or several onto a row" },
