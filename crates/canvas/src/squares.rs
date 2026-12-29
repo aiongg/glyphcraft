@@ -1,10 +1,10 @@
 //! 3.2.5 The square behind a character such as 永, with its face box, grid and center lines. *View › Show › Character
 //! Square* switches it.
 
-use egui::{Rect, Ui, pos2, vec2};
+use egui::{FontId, Rect, Stroke, Ui, pos2, vec2};
 use glyphcraft_kit::engine::model::metric;
 use glyphcraft_kit::engine::model::shown_metrics::shown_metrics;
-use glyphcraft_kit::gap;
+use glyphcraft_kit::{gap, size};
 use glyphcraft_widgets::character_square::{self, Body, Colors, Square};
 
 use crate::open::Open;
@@ -46,4 +46,21 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>) {
     let colors = Colors { grid: drawn.grid, line: drawn.square };
     let beyond = ((em * open.scale) as f32 * 0.025).min(14.0);
     character_square::paint(ui.painter(), &square, &body, &|x, y| open.at(x, y), &colors, &heights, &written, beyond);
+    // The baseline, told from the grid: a second, gray line along the one of the heights.
+    if heights.contains(&0.0) {
+        let (from, to, y) = (open.at(0.0, 0.0).x, open.at(open.layer.width, 0.0).x, open.at(0.0, 0.0).y);
+        ui.painter().hline(from..=to, y + 1.0, Stroke::new(1.0, page.look.quiet.gamma_multiply(0.8)));
+    }
+    // A piece of the paper under each number of a height, where one is written, so that no line runs through it.
+    let (from, to) = behind::sides(&open);
+    let box_wide = open.at(to, 0.0).x - open.at(from, 0.0).x;
+    if page.em(open.row) <= behind::ROOMY || box_wide < behind::LEAST_BOX {
+        return;
+    }
+    for (&height, place) in heights.iter().zip(&written) {
+        let number = format!("{}", height.round());
+        let wide = ui.painter().layout_no_wrap(number, FontId::proportional(size::SMALL), page.look.quiet).size().x;
+        let patch = Rect::from_min_max(pos2(place.left() + 2.0, place.top() + 1.0), pos2(place.left() + gap::XS + wide + 1.0, place.bottom() - 1.0));
+        ui.painter().rect_filled(patch, 0.0, page.look.paper);
+    }
 }

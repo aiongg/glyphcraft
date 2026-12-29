@@ -30,9 +30,9 @@ pub(crate) fn character(name: &str) -> Option<char> {
 }
 
 /// From this height of the em on the heights say their numbers.
-const ROOMY: f64 = 380.0;
+pub(crate) const ROOMY: f64 = 380.0;
 /// The narrowest box, on the screen, that has room for those numbers.
-const LEAST_BOX: f32 = 40.0;
+pub(crate) const LEAST_BOX: f32 = 40.0;
 /// A letter narrower than this, in parts of the em, has no box of its own.
 const THIN: f64 = 0.1;
 /// How far the lines of such a letter go to both sides of its origin at least, and at most, in parts of the em.
