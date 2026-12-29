@@ -2,7 +2,7 @@
 
 use glyphcraft_model::{Font, MAX_NAME_LEN};
 
-use super::sides::GroupSide;
+use super::GroupSide;
 
 /// Longest kerning group name, in bytes (the model's name limit).
 pub const MAX_GROUP_NAME_LEN: usize = MAX_NAME_LEN;

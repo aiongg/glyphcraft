@@ -41,6 +41,7 @@ ref = "Glyphs"
 details = [
   "`e+acutecomb=eacute`: the accent sits on its anchor.",
   "`f+i=f_i`: the letters stand side by side, ready to edit into a ligature. *(ours)*",
+  "Parts side by side, as in ǈ and ½, stand as close as their kerning says, and follow it.",
   "`A=Alpha`: one component, for letters with the same shape. It keeps the width of A.",
   "Any number of parts, in the order typed.",
   "An unknown part: a message names it, and the glyph isn’t made. *(ours)*",

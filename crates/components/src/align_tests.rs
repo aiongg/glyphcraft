@@ -171,7 +171,7 @@ fn several_bases_sit_side_by_side_and_marks_follow_the_base_before_them() {
     assert_eq!(pos(&l, 1), (250.0, 0.0), "the first acute sits on n");
     assert_eq!(pos(&l, 2), (500.0, 0.0), "o follows n's advance");
     assert_eq!(pos(&l, 3), (760.0, 0.0), "the second acute sits on o, not on n");
-    assert_eq!(l.width, 1020.0, "the advances add up, with no kerning");
+    assert_eq!(l.width, 1020.0, "the advances add up; the font has no kerning");
 }
 
 #[test]

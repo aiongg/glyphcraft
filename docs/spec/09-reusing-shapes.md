@@ -505,6 +505,8 @@ neither cannot be resized by its bounding box.
   where it was copied, so between a left and a right foot it is mirrored and its left and right alignment trade places; one that
   would reach past the end of a side is refused. The paste goes onto the same nodes of all masters (`matchLayers`, or a batch with
   `everyMaster`), as do caps, segment components and brushes; the reply names a master without these nodes.
+- Corners are fitted in the order of the layer's hints. Of several on one node the first that fits is
+  drawn; the others are reported and stay stored. Decomposing the drawn one removes them too.
 - `cornerComponent.decompose` (context menu Decompose Corner) bakes it into the path.
 - The corner glyph is a reference: renaming it (`glyph.rename`) renames it in every layer and
   background that uses it, and removing it (`glyph.removeGlyph`) asks whether its corners go or are
@@ -541,19 +543,19 @@ Alignment modes, relevant on diagonal stems:
   node. Override with an anchor `right` (`left` for a right-facing corner). The end node may then sit
   above or below the baseline (cupped serifs).
 
-So in a left-facing corner glyph `left` = entry and `right` = exit; in a right-facing one the names
-swap.
+The reference app's stored outputs do not show the names swapped for a right-facing glyph: `left`
+belongs to the start of the open path and `right` to its end, whichever way the path faces.
 
-A mirrored corner (one negative scale) keeps both anchors (ours). Its path runs the other way round, so
-the entry anchor is put on the outgoing stroke and the exit anchor replaces the end node at the incoming
-one. For a corner whose first segment is straight, the result with an exit anchor is the mirror image of
-the plain corner on the mirrored stem, left and right alignment exchanged; with an entry anchor alone it
-is so when the corner is aligned to its baseline.
-Without anchors both reference compilers, and GlyphCraft with them, fit a mirrored corner by slightly
-different rules: on a slanted stem a corner turned to the stem cuts the baseline at the node instead of
-next to its end node, and a curved first segment is not stretched to the stem. Two results of theirs look
-wrong and are kept, with anchors too, until the reference app shows what it draws: a mirrored corner without alignment is
-turned by a quarter, and one mirrored top to bottom with the middle alignment by half a turn.
+- An end with an anchor is turned by the anchor's direction from the origin, about the anchor.
+- A corner aligned left slides along the outgoing stroke until its `left` anchor is on the incoming
+  one; a corner aligned right slides along the incoming stroke until its `right` anchor is on the
+  outgoing one.
+- A mirrored corner (one negative scale) exchanges its anchors with its ends, since its path runs the
+  other way round. The result is the mirror image of the plain corner on the mirrored stem, with left
+  and right alignment exchanged. Without alignment it is not turned.
+
+These are the rules of glyphsLib's corner filter (Q-26). fontc ignores both anchors and turns some
+mirrored corners by a quarter or by half a turn.
 
 ### 7.5 Scaling (`corner.scaleStretchesByDefault`, `corner.scaleInterpolatesWithIntermediateLayers`)
 
@@ -854,9 +856,13 @@ Alignment and anchors
   `bottom` swaps under a negative vertical scale; left/right and entry/exit swap under a negative
   horizontal scale; a 180° rotation does both (`components.verticalFlipSwapsTopBottomAnchors`).
 - **Q-5** "As if typed". **Answered (ours, corpus):** each base at the sum of the advances before
-  it, width the sum, shape order for right-to-left glyphs. The reference app adds the kerning of each
-  pair (596 of 601 pairs in public sources). GlyphCraft looks up no kerning, and leaves a gap that is
-  already between two bases as it is when a base is edited (`components.multipleBasesSetSideBySide`).
+  it plus the kerning of each pair, width the end of the last, shape order for right-to-left glyphs
+  (596 of 601 kerned pairs in public sources stand so; group pairs, pairs of a glyph and a group, and
+  pairs of value 0 among them). An edit of the kerning, of a kerning group or of the linked master moves
+  the parts in the same undo step. On a layer between masters the kerning is interpolated. A mirrored or
+  turned part has no kerning, and contexts don't count (guesses: no public source shows either). An
+  opened UFO whose parts stand without the kerning keeps them until a part or that pair is edited
+  (`components.multipleBasesSetSideBySide`).
 - **Q-6** `exit` / `entry` against `#exit` / `#entry`. **Answered (oracle, ours):** only the `#`
   names connect components; both oracles copy `#` anchors into composites and their mark writers
   ignore them, so they never reach `curs` (`components.exitEntryAnchorsConnectBases`).
@@ -926,13 +932,17 @@ Smart components
 
 Corners, caps, segments, brushes
 
-- **Q-26** Corner fitting geometry. **Answered for corners (oracle):** GlyphCraft ports fontc's
-  `glyphs-reader/src/corner_components.rs` (a port of glyphsLib's filter): scale, then rotate by
-  the alignment mode (left: outgoing segment; right: incoming; both: the mean; none: no rotation),
-  then trim the host. The entry and exit anchors are ours, since neither oracle uses them yet
-  (`cornerComponent.setAlignment`, `corner.entryAnchor`, `corner.exitAnchor`).
+- **Q-26** Corner fitting geometry. **Answered for corners (oracle):** GlyphCraft ports glyphsLib's
+  `filters/cornerComponents.py` at the commit `xtask/corpus.toml` pins, which follows the output of
+  the reference app's version 3.5: scale; mirror to fit an inside corner; rotate by the alignment mode
+  (left: outgoing segment; right: incoming; both: the middle of the two; none: no rotation); turn or
+  shear each end towards its stroke; slide by the anchors; cut the host's strokes at the ends'
+  distance from the origin, measured along the curve. fontc's `corner_components.rs` follows an
+  earlier version of the filter (`cornerComponent.setAlignment`, `corner.entryAnchor`,
+  `corner.exitAnchor`).
 - **Q-27** Facing of a corner glyph. **Answered (handbook, oracle):** from the order of the open
-  path's nodes and the end node's side of the origin (`corner.pathDirection`).
+  path's nodes and the end node's side of the origin (`corner.pathDirection`). The anchors do not
+  depend on it (§ 7.4).
 - **Q-28** Intermediate layers for corner scaling. **Answered (ours):** percentages read from the
   layer name, linear per axis, the axes added (`corner.scaleInterpolatesWithIntermediateLayers`).
 - **Q-29** Cap fitting maths. **Partly answered (written sources, § 8.4 and § 8.5):** the stored

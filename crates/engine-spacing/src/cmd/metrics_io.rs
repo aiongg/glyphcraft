@@ -824,7 +824,7 @@ fn import_glyph_metrics(
                 let mut gm = font.glyph_mut(want.glyph)?;
                 set_keys(&mut gm, master, &keys);
             }
-            if let Some(realigned) = realigned_since(&before, font, data, want.glyph, master)
+            if let Some(realigned) = realigned(font, data, want.glyph, master)
                 && let Some(l) = font.glyph_mut(want.glyph)?.layers.iter_mut().find(|l| l.id == master)
             {
                 *l = realigned;

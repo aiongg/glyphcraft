@@ -535,6 +535,8 @@ pub struct LayerFit {
     pub shapes: Vec<Shape>,
     /// What was left out, in the order of the hints.
     pub failed: Vec<Unfitted>,
+    /// Corners not drawn because an earlier one is on their node.
+    pub repeated: Vec<Unfitted>,
 }
 
 /// The place an attachment or corner component was fitted to.
@@ -608,22 +610,25 @@ fn fit_noting(font: &Font, layer: &Layer, mut notes: Option<&mut Vec<Placed>>) -
     let kept: Vec<usize> = (0..layer.info.hints.len()).filter(|i| !gone.contains(i)).collect();
     failed.extend(unfitted);
     let own = |i: usize| kept.get(i).copied().unwrap_or(i);
+    let in_layer = |f: Unfitted| Unfitted { hint: own(f.hint), ..f };
+    let mut repeated = Vec::new();
     let mut corner_notes: Option<Vec<Placed>> = notes.is_some().then(Vec::new);
     let with_corners = crate::corner::fit_corners(font, &fitted, corner_notes.as_mut());
     let shapes = match with_corners {
-        Ok(Some((shapes, corners))) => {
-            failed.extend(corners.into_iter().map(|f| Unfitted { hint: own(f.hint), ..f }));
+        Ok(Some(corners)) => {
+            failed.extend(corners.failed.into_iter().map(in_layer));
+            repeated.extend(corners.repeated.into_iter().map(in_layer));
             if let (Some(notes), Some(placed)) = (notes, corner_notes) {
                 notes.extend(placed.into_iter().map(|p| Placed { hint: own(p.hint), ..p }));
             }
-            shapes
+            corners.shapes
         }
         Ok(None) if attached || !failed.is_empty() => fitted.shapes,
         Ok(None) => return Ok(None),
         Err(e) => return Err(AttachError { glyph: e.corner, message: e.message }),
     };
     failed.sort_by_key(|f| f.hint);
-    Ok(Some(LayerFit { shapes, failed }))
+    Ok(Some(LayerFit { shapes, failed, repeated }))
 }
 
 /// An estimate of what [`fit_layer`] takes for `layer`, in nodes read and moved: each attachment and corner reads every layer
@@ -825,7 +830,8 @@ pub struct AttachOutlines {
     pub missing: usize,
     /// What was left out, and why.
     pub failed: Vec<String>,
-    /// Brush glyphs that hold more than the one closed path drawn.
+    /// Brush glyphs that hold more than the one closed path drawn, and corners on a node that already
+    /// has one.
     pub notes: Vec<String>,
 }
 
@@ -1002,6 +1008,7 @@ fn fit_group(font: &Font, glyph: &Glyph, gi: usize, group: &[usize], changes: &m
         let mut fitted = Vec::new();
         let mut found: Vec<String> = Vec::new();
         let mut kinds: Vec<&'static str> = Vec::new();
+        let mut notes: Vec<String> = Vec::new();
         let mut missing = 0;
         let before = left_out.len();
         // The masters may use different glyphs at one place.
@@ -1018,9 +1025,13 @@ fn fit_group(font: &Font, glyph: &Glyph, gi: usize, group: &[usize], changes: &m
                     for (i, (kind, name)) in trimmed.info.hints.iter().enumerate().filter_map(|(i, h)| Some((i, used_glyph(h)?))) {
                         if font.glyph(name).is_none() {
                             missing += 1;
-                        } else if !fit.failed.iter().any(|f| f.hint == i) {
+                        } else if !fit.failed.iter().chain(&fit.repeated).any(|f| f.hint == i) {
                             kinds.push(kind);
                         }
+                    }
+                    for f in fit.repeated {
+                        let f = Unfitted { hint: positions.get(f.hint).copied().unwrap_or(f.hint), ..f };
+                        notes.push(format!("glyph `{}` layer `{}`: {f}, so it is not drawn", glyph.name, label(layer)));
                     }
                     for f in fit.failed {
                         left_out.extend(trimmed.info.hints.get(f.hint).and_then(|h| shared(li, h)));
@@ -1058,6 +1069,7 @@ fn fit_group(font: &Font, glyph: &Glyph, gi: usize, group: &[usize], changes: &m
                 *report.fitted.entry(kind).or_default() += 1;
             }
             report.missing += missing;
+            report.notes.append(&mut notes);
             return;
         }
     }

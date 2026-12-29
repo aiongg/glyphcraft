@@ -35,7 +35,7 @@ use serde_json::{Value, json};
 use super::common::{grid, in_range};
 use super::decompose::decompose_with_pens;
 use super::glyph_set::{auto_compose, fresh_glyph};
-use super::metrics_io::realigned_since;
+use super::metrics_io::realigned;
 use super::new_parts::add_missing_parts;
 use super::node::{Plan, with_matched};
 use super::*;
@@ -656,7 +656,7 @@ fn run_add_component(s: &mut Session, v: &Value, id: &'static str, all: Option<b
         for id in &changed {
             let last = f.glyph(&t.glyph).and_then(|g| g.layers.iter().find(|l| l.id == *id)).and_then(|l| l.shapes.len().checked_sub(1));
             if let Some(last) = last {
-                set_side_by_side(&font, f, &data, &t.glyph, id, last)?;
+                set_side_by_side(f, &data, &t.glyph, id, last)?;
             }
         }
         Ok((changed, shape))
@@ -805,11 +805,11 @@ fn stand_on_anchors(f: &mut Font, data: &GlyphData, glyph: &str, layers: &[Strin
 }
 
 /// Sets the components of a layer from shape index `from` on, just added, beside what was there, where automatic alignment
-/// does not ([`align::beside_the_rest`]). `before` is the font without them.
-fn set_side_by_side(before: &Font, f: &mut Font, data: &GlyphData, glyph: &str, layer: &str, from: usize) -> Result<()> {
+/// does not ([`align::beside_the_rest`]).
+fn set_side_by_side(f: &mut Font, data: &GlyphData, glyph: &str, layer: &str, from: usize) -> Result<()> {
     let placed = f.glyph(glyph).and_then(|g| {
         let l = g.layers.iter().find(|l| l.id == layer)?;
-        align::beside_the_rest(before, f, data, g, l, from)
+        align::beside_the_rest(f, data, g, l, from)
     });
     let Some(placed) = placed else { return Ok(()) };
     let mut g = f.glyph_mut(glyph)?;
@@ -1068,12 +1068,11 @@ fn set_transform(s: &mut Session, v: &Value) -> Result<Value> {
         return Ok(out);
     }
     let (i, mut transform) = next.iter().next().map(|(i, t)| (*i, *t)).ok_or_else(|| p.bad("the layer has no components"))?;
-    // The engine places an aligned component again when the command is over: reply with that place, the gaps of its row
-    // included. A layer that cannot be aligned is left as the edit made it, and the edit stands.
+    // The engine places an aligned component again when the command is over: reply with that place. A layer that cannot be aligned is left as the edit made it, and the edit stands.
     let edited = s.doc()?.font.clone();
     let scale_strokes = t.resolve(&edited)?.layer.shapes.get(i).map(|s| if let Shape::Component(c) = s { shown_share(&edited, c) } else { 0.0 });
     if !std::sync::Arc::ptr_eq(&font, &edited)
-        && let Some(layer) = realigned_since(&font, &edited, &data, &t.glyph, &r.layer.id)
+        && let Some(layer) = realigned(&edited, &data, &t.glyph, &r.layer.id)
         && let Some(Shape::Component(c)) = layer.shapes.get(i)
     {
         transform = c.transform;
@@ -1468,7 +1467,7 @@ fn set_components(s: &mut Session, v: &Value) -> Result<Value> {
     let data = s.glyph_data()?;
     let result = s.edit("Edit Components List", |f| {
         let (result, added) = t.edit_layer(f, |layer| match_components(layer, &wanted).map_err(|m| p.bad(m)))?;
-        set_side_by_side(&font, f, &data, &t.glyph, &layer_id, added)?;
+        set_side_by_side(f, &data, &t.glyph, &layer_id, added)?;
         Ok(result)
     })?;
     Ok(json!({ "glyph": t.glyph, "layer": layer_id, "components": result }))

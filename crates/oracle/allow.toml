@@ -134,43 +134,18 @@ reason = "Decided difference: the source sets Use Custom Naming (`disablesNiceNa
 [[allow]]
 table = "glyf"
 key = "glyf av_left_anchoroffpath outline"
-keys = ["glyf av_left_anchoroffpath bounds"]
+keys = ["glyf av_left_anchoroffpath bounds", "glyf au_left_anchoronpath outline", "glyf au_left_anchoronpath bounds"]
+oracle = "fontc"
 sources = ["/CornerComponents.glyphs"]
-reason = "Decided difference: the corner glyph's left anchor slides the corner along the baseline onto the slanted stem, as the reference app's own output stored in the source (`av_left_anchoroffpath.expectation`) shows node for node; both reference compilers ignore the left anchor."
+reason = "The reference compilers differ: fontc ignores the left anchor of a corner glyph, which moves the corner onto a slanted stem. GlyphCraft follows glyphsLib's filter (fontmake), whose result equals the reference app's output stored in the source (`av_left_anchoroffpath.expectation`, `au_left_anchoronpath.expectation`)."
 
 [[allow]]
 table = "hmtx"
 key = "hmtx av_left_anchoroffpath lsb"
-sources = ["/CornerComponents.glyphs"]
-reason = "Follows from the left anchor of the corner glyph (see glyf av_left_anchoroffpath)."
-
-[[allow]]
-table = "glyf"
-key = "glyf au_left_anchoronpath outline"
-keys = ["glyf au_left_anchoronpath bounds"]
-sources = ["/CornerComponents.glyphs"]
-reason = "Decided difference: GlyphCraft applies the corner glyph's left anchor, which both reference compilers ignore; for this glyph the reference app's stored output (`au_left_anchoronpath.expectation`) keeps the corner's start node unmoved, which GlyphCraft does not reproduce either (`corner.entryAnchor` in docs/spec/09-reusing-shapes.md)."
-
-[[allow]]
-table = "hmtx"
-key = "hmtx au_left_anchoronpath lsb"
+keys = ["hmtx au_left_anchoronpath lsb"]
 oracle = "fontc"
 sources = ["/CornerComponents.glyphs"]
-reason = "Follows from the left anchor of the corner glyph (see glyf au_left_anchoronpath)."
-
-[[allow]]
-table = "glyf"
-key = "glyf ai_curved_outstroke outline"
-oracle = "fontmake"
-sources = ["/CornerComponents.glyphs"]
-reason = "The reference compilers differ: glyphsLib's corner filter places one node of the cut outgoing curve a unit away from fontc's. GlyphCraft follows fontc, whose result equals the reference app's stored output (`ai_curved_outstroke.expectation`)."
-
-[[allow]]
-table = "CFF"
-key = "CFF av_left_anchoroffpath outline"
-keys = ["CFF au_left_anchoronpath outline", "CFF ai_curved_outstroke outline"]
-sources = ["/CornerComponents.glyphs"]
-reason = "The corner glyphs of the three glyf entries above, in CFF outlines."
+reason = "Follows from the left anchor of the corner glyph (see glyf av_left_anchoroffpath)."
 
 [[allow]]
 table = "glyf"

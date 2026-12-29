@@ -250,6 +250,46 @@ fn a_forced_letter_of_an_opened_ufo_is_saved_as_forced() {
     }
 }
 
+/// Letters that a UFO has in a row without their kerning stay there, also through a save, until that kerning is edited.
+#[test]
+fn a_row_of_an_opened_ufo_keeps_its_places_until_its_kerning_is_edited() {
+    let dir = temp("unkerned");
+    let mut s = session();
+    s.edit("pair", |f| {
+        let mut g = f.glyph_mut("Aacute")?;
+        let l = &mut g.layers[0];
+        l.shapes = vec![Shape::Component(Component::new("A", 0.0, 0.0)), Shape::Component(Component::new("A", 600.0, 0.0))];
+        l.width = 1200.0;
+        Ok(())
+    })
+    .unwrap();
+    let glifs = |path: &std::path::Path| {
+        let mut all: Vec<(String, String)> = std::fs::read_dir(path.join("glyphs"))
+            .unwrap()
+            .map(|f| f.unwrap().path())
+            .map(|p| (p.file_name().unwrap().to_string_lossy().into_owned(), std::fs::read_to_string(p).unwrap()))
+            .collect();
+        all.sort();
+        all
+    };
+    let (first, again) = (dir.join("Row.ufo"), dir.join("Again.ufo"));
+    run(&mut s, "file.saveAs", json!({ "path": first }));
+    // Another app kerned the pair and left the row alone.
+    let kerning = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict><key>A</key><dict><key>A</key><integer>-40</integer></dict></dict></plist>\n";
+    std::fs::write(first.join("kerning.plist"), kerning).unwrap();
+
+    let mut opened = Session::new();
+    run(&mut opened, "file.open", json!({ "path": first }));
+    assert_eq!(opened.font().unwrap().kerning.ltr.0[0].firsts[0].seconds[0].1, -40.0);
+    let stated = aacute(&opened);
+    assert_eq!(alignments(&opened), [Alignment::Default, Alignment::Default]);
+    run(&mut opened, "file.saveAs", json!({ "path": again }));
+    assert_eq!(glifs(&again), glifs(&first));
+    assert_eq!((aacute(&opened), stated), ((1200.0, 0.0, 600.0), (1200.0, 0.0, 600.0)));
+    run(&mut opened, "kerning.setPair", json!({"left": "A", "right": "A", "value": -50}));
+    assert_eq!(aacute(&opened), (1150.0, 0.0, 550.0));
+}
+
 #[test]
 fn file_open_leaves_the_composites_of_an_imported_font_where_the_file_puts_them() {
     let dir = temp("open");

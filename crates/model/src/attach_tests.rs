@@ -559,6 +559,36 @@ fn a_brush_draws_its_first_closed_path_and_is_noted_once() {
     assert!(report.notes[0].contains("_brush.pair"), "{:?}", report.notes);
 }
 
+/// Two corners on one node, on both masters: the first is drawn on each, and the other is noted
+/// without counting as a failure, which would take corners off the other master.
+#[test]
+fn a_second_corner_on_a_node_is_noted_and_not_drawn() {
+    let mut f = cap_font();
+    let slab = |width: f64| vec![lines(false, &[(0.0, 50.0), (-width, 50.0), (-width, 0.0), (25.0, 0.0)])];
+    for (name, width) in [("_corner.a", 50.0), ("_corner.b", 70.0)] {
+        put(&mut f, glyph(name, &[("m01", 100.0, slab(width), vec![]), ("m02", 100.0, slab(width), vec![])]));
+    }
+    let export = |names: &[&str]| {
+        let mut f = f.clone();
+        let mut g = (**f.glyph("l").unwrap()).clone();
+        for l in &mut g.layers {
+            l.info.hints.extend(names.iter().map(|name| crate::corner::CornerHint::new(*name, 0, BOTTOM).to_hint()));
+        }
+        put(&mut f, g);
+        let (out, report) = insert_all(&f);
+        let layers = &out.glyph("l").unwrap().layers;
+        assert!(layers.iter().all(|l| l.info.hints.is_empty()));
+        (layers.iter().map(|l| l.shapes.clone()).collect::<Vec<_>>(), report)
+    };
+    let (alone, _) = export(&["_corner.a"]);
+    let (both, report) = export(&["_corner.a", "_corner.b"]);
+    assert_eq!(both, alone);
+    assert!(report.failed.is_empty(), "{:?}", report.failed);
+    assert_eq!(report.notes.len(), 2, "{:?}", report.notes);
+    assert!(report.notes.iter().all(|n| n.contains("_corner.b")), "{:?}", report.notes);
+    assert_eq!(report.fitted.values().sum::<usize>(), 2);
+}
+
 /// One attachment of each kind that cannot be fitted, each beside a good cap: the good one is
 /// drawn as if it were alone, the bad one is named with its place in the hints and stays.
 #[test]

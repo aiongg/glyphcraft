@@ -7,7 +7,7 @@
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::guide_follow::follow_width;
 use glyphcraft_model::{Font, Glyph, Layer, MAX_COORDINATE, MetricsKeys};
-use glyphcraft_spacing::{self as spacing, Entry, Field, Scope, WIDTH_RANGE};
+use glyphcraft_spacing::{self as spacing, Entry, Field, Key, Scope, WIDTH_RANGE};
 use serde_json::{Map, Value, json};
 
 use super::common::in_range;
@@ -46,16 +46,15 @@ pub fn set_metric(s: &mut Session, v: &Value, id: &'static str, label: &str, fie
     skipped.extend(take_locked(font, &mut order));
     let data = s.glyph_data()?;
     s.edit(label, |font| {
-        let before = Font::clone(font);
         for name in &order {
             // The width field of a glyph without this master's layer gives it one.
             if field == Field::Width && is_master(font, &layer) && font.glyph(name).is_some_and(|g| !g.layers.iter().any(|l| l.id == layer)) {
                 font.glyph_mut(name)?.layers.push(Layer::new(&layer, 0.0));
             }
             let (glyph, l) = find_layer(&p, font, name, &layer)?;
-            if spacing::derived_field(font, &data, glyph, l, field) {
+            if spacing::derived_field(font, &data, glyph, l, field) || offset_gives_width_to_alignment(font, &data, glyph, &layer, field, &entry) {
                 set_offset(&p, font, name, &layer, field, &entry)?;
-                let value = derived_value(&before, font, &data, name, &layer, field);
+                let value = derived_value(font, &data, name, &layer, field);
                 values.insert(name.clone(), json!(value));
                 changed.push(name.clone());
                 continue;
@@ -169,29 +168,42 @@ fn set_offset(p: &Params, font: &mut Font, name: &str, layer: &str, field: Field
             )));
         }
     };
-    let zero = spacing::aligned::offset_amount(key, field) == Some(0.0);
-    {
-        let mut gm = font.glyph_mut(name)?;
-        let g: &mut Glyph = &mut gm;
-        let l = g.layers.iter_mut().find(|l| l.id == layer).ok_or_else(|| p.bad(format!("glyph `{name}` has no layer `{layer}`")))?;
-        match key.scope {
-            Scope::Local => *slot(&mut l.info.metrics_keys, field) = Some(key.stored()),
-            Scope::Glyph => {
-                // The layer's own key would hide the glyph's on this layer.
-                if slot(&mut l.info.metrics_keys, field).is_some() {
-                    *slot(&mut l.info.metrics_keys, field) = None;
-                }
-                *slot(&mut g.info.metrics_keys, field) = if zero { None } else { Some(key.stored()) };
-            }
-        }
-    }
-    Ok(())
+    let mut gm = font.glyph_mut(name)?;
+    store_offset(&mut gm, layer, field, key).ok_or_else(|| p.bad(format!("glyph `{name}` has no layer `{layer}`")))
 }
 
-/// The value alignment gives `field` of `name`'s layer `layer` when a command that has brought the font from `before` to
-/// `font` ends; `None` when the components cannot be aligned.
-fn derived_value(before: &Font, font: &Font, data: &GlyphData, name: &str, layer: &str, field: Field) -> Option<f64> {
-    let derived = glyphcraft_components::metrics::derived_metrics_since(before, font, data, name, layer).ok().flatten()?;
+/// Stores the offset `key` in place of the key that `field` shows on `layer`; `None` when `g` has no such layer.
+fn store_offset(g: &mut Glyph, layer: &str, field: Field, key: &Key) -> Option<()> {
+    let zero = spacing::aligned::offset_amount(key, field) == Some(0.0);
+    let l = g.layers.iter_mut().find(|l| l.id == layer)?;
+    match key.scope {
+        Scope::Local => *slot(&mut l.info.metrics_keys, field) = Some(key.stored()),
+        Scope::Glyph => {
+            // The layer's own key would hide the glyph's on this layer.
+            if slot(&mut l.info.metrics_keys, field).is_some() {
+                *slot(&mut l.info.metrics_keys, field) = None;
+            }
+            *slot(&mut g.info.metrics_keys, field) = if zero { None } else { Some(key.stored()) };
+        }
+    }
+    Some(())
+}
+
+/// Whether alignment sets `field` once the offset `entry` has taken the place of the key there: a figure that is alone in its
+/// glyph is aligned unless a key such as `=n` gives it a width of its own.
+fn offset_gives_width_to_alignment(font: &Font, data: &GlyphData, glyph: &Glyph, layer: &str, field: Field, entry: &Entry) -> bool {
+    let Entry::Key(key) = entry else { return false };
+    if !spacing::is_offset(key, field) {
+        return false;
+    }
+    let mut then = glyph.clone();
+    store_offset(&mut then, layer, field, key).is_some()
+        && then.layers.iter().find(|l| l.id == layer).is_some_and(|l| spacing::derived_field(font, data, &then, l, field))
+}
+
+/// The value alignment gives `field` of `name`'s layer `layer`; `None` when the components cannot be aligned.
+fn derived_value(font: &Font, data: &GlyphData, name: &str, layer: &str, field: Field) -> Option<f64> {
+    let derived = glyphcraft_components::metrics::derived_metrics(font, data, name, layer).ok().flatten()?;
     match field {
         Field::Left => derived.lsb,
         Field::Right => derived.rsb,

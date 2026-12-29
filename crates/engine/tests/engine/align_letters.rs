@@ -179,6 +179,23 @@ fn a_width_typed_over_the_key_of_a_figure_stays() {
     assert_eq!(placed(&s, "six.wide"), (600.0, vec![(9.0, 0.0)]), "it is placed by hand");
 }
 
+/// An offset typed over the key that keeps a figure from being aligned takes the key's place: the width is that of the figure
+/// and the offset.
+#[test]
+fn an_offset_typed_over_the_key_of_a_figure_aligns_it() {
+    let mut s = session();
+    add(&mut s, "six.wide", &[("six", 9.0, 0.0, Alignment::Default)]);
+    s.edit("key", |f| {
+        f.glyph_mut("six.wide")?.info.metrics_keys.right = Some("=n".into());
+        Ok(())
+    })
+    .unwrap();
+    let six = s.doc().unwrap().font.glyph("six").unwrap().layers[0].width;
+    run(&mut s, "spacing.setRightSidebearing", json!({"glyphs": ["six.wide"], "value": "=+10"}));
+    assert_eq!(placed(&s, "six.wide"), (six + 10.0, vec![(0.0, 0.0)]));
+    assert_eq!(s.doc().unwrap().font.glyph("six.wide").unwrap().info.metrics_keys.right.as_deref(), Some("=+10"));
+}
+
 /// An offset beside a component that keeps its place is refused, and changes nothing.
 #[test]
 fn an_offset_has_nothing_to_add_to_beside_punctuation() {
@@ -190,86 +207,53 @@ fn an_offset_has_nothing_to_add_to_beside_punctuation() {
     assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before));
 }
 
-/// The kerning in a row stays when a base is edited by a command, in a drag and in an import; Enable Automatic Alignment takes it out.
+/// The kerning between two letters of a row counts as in a line of text: the row follows an edit of the pair and of a letter, in the same step.
 #[test]
-fn an_edit_of_a_base_leaves_the_kerning_in_a_row() {
+fn kerning_moves_the_letters_of_a_row() {
     let rule = Alignment::Default;
     let mut s = session();
-    add(&mut s, "L_n", &[("L", 0.0, 0.0, rule), ("n", 360.0, 0.0, rule)]);
+    add(&mut s, "L_n", &[("L", 0.0, 0.0, rule), ("n", 400.0, 0.0, rule)]);
     s.edit("width", |f| {
-        f.glyph_mut("L_n")?.layers[0].width = 760.0;
+        f.glyph_mut("L_n")?.layers[0].width = 800.0;
         Ok(())
     })
     .unwrap();
-    let start = (760.0, vec![(0.0, 0.0), (360.0, 0.0)]);
-    let before = s.doc().unwrap().font.clone();
-    let wider = |left: f64| json!({"glyphs": ["L"], "value": left});
-
-    run(&mut s, "spacing.setLeftSidebearing", wider(60.0));
-    assert_eq!(placed(&s, "L_n"), (770.0, vec![(0.0, 0.0), (370.0, 0.0)]));
+    let plain = s.doc().unwrap().font.clone();
+    let kern = |value: f64| json!({"left": "L", "right": "n", "value": value});
+    run(&mut s, "kerning.setPair", kern(-40.0));
+    assert_eq!(placed(&s, "L_n"), (760.0, vec![(0.0, 0.0), (360.0, 0.0)]));
     run(&mut s, "edit.undo", json!({}));
-    assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before));
+    assert!(Arc::ptr_eq(&s.doc().unwrap().font, &plain), "the pair and the row are one step");
     run(&mut s, "edit.redo", json!({}));
-    assert_eq!(placed(&s, "L_n"), (770.0, vec![(0.0, 0.0), (370.0, 0.0)]));
-    run(&mut s, "edit.undo", json!({}));
 
-    s.begin("drag").unwrap();
-    for left in [55.0, 70.0, 80.0] {
-        s.preview("spacing.setLeftSidebearing", &wider(left)).unwrap();
-        assert_eq!(placed(&s, "L_n"), (710.0 + left, vec![(0.0, 0.0), (310.0 + left, 0.0)]));
+    // Drag of the pair, then of a letter.
+    s.begin("kern").unwrap();
+    for value in [-45.0, -50.0] {
+        s.preview("kerning.setPair", &kern(value)).unwrap();
+        assert_eq!(placed(&s, "L_n"), (800.0 + value, vec![(0.0, 0.0), (400.0 + value, 0.0)]));
     }
     assert!(s.commit().unwrap());
-    assert_eq!(placed(&s, "L_n"), (790.0, vec![(0.0, 0.0), (390.0, 0.0)]));
     run(&mut s, "edit.undo", json!({}));
-
-    assert_eq!(run(&mut s, "spacing.getDerivedMetrics", json!({"glyph": "L_n"}))["width"], json!(760.0));
-    let set = run(&mut s, "spacing.setRightSidebearing", json!({"glyphs": ["L_n"], "value": "=+15"}));
-    assert_eq!(set["values"]["L_n"], json!(65.0));
-    assert_eq!(placed(&s, "L_n"), (775.0, vec![(0.0, 0.0), (360.0, 0.0)]));
-    run(&mut s, "edit.undo", json!({}));
-
-    let text = run(&mut s, "file.exportMetrics", json!({"format": "metrics", "links": true}))["text"].as_str().unwrap().to_string();
-    let lines = text.lines().map(|line| match line.split('\t').nth(1) {
-        Some("L") if line.starts_with("metrics\t") => "metrics\tL\t60\t50\t410\t\t\t".to_string(),
-        Some("L_n") if line.starts_with("metrics\t") => "metrics\tL_n\t60\t50\t770\t\t\t".to_string(),
-        _ => line.to_string(),
-    });
-    let text = lines.collect::<Vec<_>>().join("\n") + "\n";
-    let import = json!({"text": text, "importKerning": false, "importKerningGroups": false, "importMetrics": "lsbAndWidth"});
-    let out = run(&mut s, "file.importMetrics", import);
-    assert_eq!(out["metrics"]["unaligned"], json!([]), "the file agrees with the row: {out}");
+    let wider = json!({"glyphs": ["L"], "value": 60.0});
+    run(&mut s, "spacing.setLeftSidebearing", wider);
     assert_eq!(placed(&s, "L_n"), (770.0, vec![(0.0, 0.0), (370.0, 0.0)]));
     run(&mut s, "edit.undo", json!({}));
-    assert_eq!(placed(&s, "L_n"), start);
+    assert_eq!(run(&mut s, "spacing.getDerivedMetrics", json!({"glyph": "L_n"}))["width"], json!(760.0));
 
+    // Enable Automatic Alignment sets the same places, and the reply of an edit of one letter says them.
     run(&mut s, "component.enableAutomaticAlignment", json!({"glyph": "L_n"}));
-    assert_eq!(placed(&s, "L_n"), (800.0, vec![(0.0, 0.0), (400.0, 0.0)]));
-}
+    assert_eq!(placed(&s, "L_n"), (760.0, vec![(0.0, 0.0), (360.0, 0.0)]));
+    let reply = run(&mut s, "component.setTransform", json!({"glyph": "L_n", "component": 1, "scaleY": 110}));
+    assert_eq!((reply["x"].clone(), placed(&s, "L_n").1[1].0), (json!(360.0), 360.0));
+    run(&mut s, "font.info.scaleToUnitsPerEm", json!({"unitsPerEm": 2000}));
+    assert_eq!(placed(&s, "L_n"), (1520.0, vec![(0.0, 0.0), (720.0, 0.0)]));
 
-/// What is added to a row, a change of the units per em, and the reply of an edit of one letter all know the kerning in it.
-#[test]
-fn commands_on_a_kerned_row_keep_its_kerning() {
-    let forced = Alignment::Forced;
-    let mut s = session();
-    add(&mut s, "L_n", &[("L", 0.0, 0.0, forced), ("n", 360.0, 0.0, forced)]);
-    s.edit("width", |f| {
-        f.glyph_mut("L_n")?.layers[0].width = 760.0;
+    // A locked glyph keeps its letters where they are.
+    s.edit("lock", |f| {
+        f.glyph_mut("L_n")?.info.locked = true;
         Ok(())
     })
     .unwrap();
-    for (count, x) in [(1, 760.0), (2, 1160.0)] {
-        run(&mut s, "glyph.addComponent", json!({"glyph": "L_n", "component": "period"}));
-        let (width, places) = placed(&s, "L_n");
-        assert_eq!((width, places.last().copied()), (x + 400.0, Some((x, 0.0))), "period {count}");
-        assert_eq!(places[1], (360.0, 0.0), "period {count}");
-    }
-    run(&mut s, "edit.undo", json!({}));
-    run(&mut s, "edit.undo", json!({}));
-
-    let reply = run(&mut s, "component.setTransform", json!({"glyph": "L_n", "component": 1, "scaleY": 110}));
-    assert_eq!((reply["x"].clone(), placed(&s, "L_n").1[1].0), (json!(360.0), 360.0), "the reply says where it stands");
-    run(&mut s, "edit.undo", json!({}));
-
-    run(&mut s, "font.info.scaleToUnitsPerEm", json!({"unitsPerEm": 2000}));
+    run(&mut s, "kerning.setPair", kern(-10.0));
     assert_eq!(placed(&s, "L_n"), (1520.0, vec![(0.0, 0.0), (720.0, 0.0)]));
 }

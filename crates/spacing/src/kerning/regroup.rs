@@ -10,8 +10,7 @@ use std::sync::Arc;
 
 use glyphcraft_model::{Glyph, KernFirst, KernTable, MasterKerning, side_group};
 
-use super::sides::facing;
-use super::{Direction, Position};
+use super::{Direction, Position, facing};
 
 /// Most pairs [`regrouped`] goes through; an instance interpolates at most as many.
 pub const MAX_REGROUPED_PAIRS: usize = 1_000_000;
