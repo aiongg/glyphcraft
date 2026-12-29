@@ -2,7 +2,7 @@
 //! and the way back. A version or a color drawing has a bar in quiet colors, a background none: its page is tinted.
 
 use egui::{Align2, Color32, FontId, Id, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
-use glyphcraft_kit::engine::cmd::layers_rows::rows;
+use glyphcraft_kit::engine::cmd::layers_rows::{ColorEntry, rows};
 use glyphcraft_kit::state::{Drawing, Tab};
 use glyphcraft_kit::{Cx, Front, Look, gap, icons, size, theme};
 
@@ -37,7 +37,14 @@ pub(crate) fn ground(page: &Page<'_>) -> Option<Color32> {
 fn version(cx: &Cx<'_>) -> Option<String> {
     let id = cx.layer().filter(|layer| cx.master() != Some(layer))?;
     let row = rows(cx.font()?, cx.tab()?.open_letter()?).into_iter().find(|row| row.id == id)?;
-    row.brace.or(row.bracket).or(Some(row.name)).filter(|name| !name.is_empty())
+    // A color drawing is called what its row in Layers is, not after the drawing it was made from.
+    let name = match row.color {
+        Some(ColorEntry::Full { .. }) => Some("Color".to_owned()),
+        Some(ColorEntry::Svg { .. }) => Some("SVG".to_owned()),
+        Some(ColorEntry::Palette { label, .. } | ColorEntry::IColor { label, .. }) => Some(label),
+        None => row.brace.or(row.bracket).or(Some(row.name)),
+    };
+    name.filter(|name| !name.is_empty())
 }
 
 /// A path that is open alone stays open after a change of master: the same path of the new master.
