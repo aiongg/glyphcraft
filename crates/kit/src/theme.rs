@@ -155,9 +155,14 @@ pub(crate) fn of_window(ui: &mut Ui, show: impl FnOnce(&mut Ui)) {
     }
 }
 
+/// Set in the environment, egui says in red where two widgets have one id.
+const ID_WARNINGS: &str = "GLYPHCRAFT_ID_WARNINGS";
+
 /// What egui draws by itself: tips that look like craft's, light or dark as the app is, and scroll bars that stand back
 /// behind the content, thin and pale beside the pointer, darker and wider under it, none otherwise.
 pub fn egui_style(ctx: &egui::Context) {
+    // A widget's id used twice is for who builds the app to repair, never for who uses it: no red text over the window.
+    ctx.options_mut(|options| options.warn_on_id_clash = std::env::var_os(ID_WARNINGS).is_some());
     for (theme, look) in [(egui::Theme::Light, &LIGHT), (egui::Theme::Dark, &DARK)] {
         ctx.style_mut_of(theme, |style| {
             style.visuals.widgets.noninteractive.fg_stroke.color = look.ink;
