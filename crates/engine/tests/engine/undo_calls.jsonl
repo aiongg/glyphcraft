@@ -358,6 +358,7 @@
 {"run":["fontView.removeFilter",{"filter":"fontFilters/Work"}],"after":[["fontView.addListFilter",{"folder":"fontFilters","glyphs":["o O"],"name":"Rounds"}],["fontView.renameFilter",{"filter":"fontFilters/Rounds","name":"Bowls"}],["fontView.addFilterFolder",{"name":"Work","parent":"fontFilters"}]]}
 {"run":["fontView.renameFilter",{"filter":"fontFilters/Rounds","name":"Bowls"}],"after":[["fontView.addListFilter",{"folder":"fontFilters","glyphs":["o O"],"name":"Rounds"}]]}
 {"run":["fontView.setCell",{"column":"tsb","glyphs":["n","o","H"],"text":"100"}],"after":[["path.addPath",{"glyph":"o","nodes":[{"x":50.0,"y":0.0},{"x":430.0,"y":0.0},{"x":430.0,"y":520.0},{"x":50.0,"y":520.0}]}]]}
+{"run":["fontView.setShowMissing",{"entry":"languages/latin/de","on":true}]}
 {"run":["fontView.setVisibleScripts",{"hide":["greek"],"show":["arabic"]}]}
 {"run":["fontView.show",{}]}
 {"run":["glyph.addComponent",{"component":"O","glyph":"H"}]}
