@@ -9,10 +9,10 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use glyphcraft_model::{Font, KernContext, KernPattern};
 
-use super::contexts::MAX_CONTEXTS;
+use super::contexts::{MAX_CONTEXTS, direction_of};
 use super::groups::members;
 use super::lookup::{KernIndex, Table};
-use super::sides::{GroupSide, Side, facing};
+use super::sides::{GroupSide, Side, facing, position_in};
 use super::{Direction, Position};
 
 /// Most contexts one change looks at, counted again for each glyph, master and set of letters.
@@ -71,6 +71,7 @@ pub struct JoinedContexts {
 /// A context without its values, however the font spells its groups.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct Key {
+    direction: Direction,
     before: Vec<String>,
     after: Vec<String>,
     first: Side,
@@ -80,7 +81,13 @@ struct Key {
 impl Key {
     fn of(p: &KernPattern<'_>) -> Self {
         let names = |list: &[&str]| list.iter().map(|n| (*n).to_string()).collect();
-        Self { before: names(&p.before), after: names(&p.after), first: Side::from_stored(p.first), second: Side::from_stored(p.second) }
+        Self {
+            direction: direction_of(p),
+            before: names(&p.before),
+            after: names(&p.after),
+            first: Side::from_stored(p.first),
+            second: Side::from_stored(p.second),
+        }
     }
 
     /// The side at `position`.
@@ -100,11 +107,17 @@ impl Key {
 
     /// As the app stores it; `None` with a name that cannot stand in a context.
     fn text(&self) -> Option<String> {
-        let (first, second) = (self.first.stored(Direction::Ltr, Position::First), self.second.stored(Direction::Ltr, Position::Second));
+        let (first, second) = (self.first.stored(self.direction, Position::First), self.second.stored(self.direction, Position::Second));
         fn names(list: &[String]) -> Vec<&str> {
             list.iter().map(String::as_str).collect()
         }
-        let pattern = KernPattern { before: names(&self.before), first: &first, second: &second, after: names(&self.after) };
+        let pattern = KernPattern {
+            right_to_left: self.direction == Direction::Rtl,
+            before: names(&self.before),
+            first: &first,
+            second: &second,
+            after: names(&self.after),
+        };
         let text = pattern.to_string();
         (KernPattern::parse(&text).as_ref() == Some(&pattern)).then_some(text)
     }
@@ -113,6 +126,7 @@ impl Key {
 /// Letters beside a pair, in reading order on both sides.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Letters {
+    direction: Direction,
     before: Vec<String>,
     after: Vec<String>,
 }
@@ -124,7 +138,7 @@ impl Letters {
 
     /// Whether the letters of `key` stand here.
     fn hold(&self, key: &Key) -> bool {
-        self.before.ends_with(&key.before) && self.after.starts_with(&key.after)
+        self.direction == key.direction && self.before.ends_with(&key.before) && self.after.starts_with(&key.after)
     }
 }
 
@@ -222,17 +236,34 @@ impl List {
     }
 }
 
-/// The place of a left-to-right pair that `side` faces, the only ones contexts have.
-fn position_of(side: GroupSide) -> Option<Position> {
-    [Position::First, Position::Second].into_iter().find(|p| facing(Direction::Ltr, *p) == side)
-}
+/// The directions of the text that contexts are for.
+const DIRECTIONS: [Direction; 2] = [Direction::Ltr, Direction::Rtl];
 
 /// Takes the group `group` on `side`, whose glyphs have left it, out of the contexts of `font`. With `keep` each glyph it
 /// had in `before` gets contexts of its own, so that every two glyphs keep their kerning.
 pub fn deleted(font: &mut Font, before: &Font, side: GroupSide, group: &str, keep: bool) -> Result<DeletedContexts, TooManyContexts> {
-    let Some(position) = position_of(side) else { return Ok(DeletedContexts::default()) };
+    let mut out = DeletedContexts::default();
+    for direction in DIRECTIONS {
+        let DeletedContexts { named, written } = deleted_in(font, before, direction, side, group, keep)?;
+        out = DeletedContexts { named: out.named.saturating_add(named), written: out.written.saturating_add(written) };
+    }
+    Ok(out)
+}
+
+fn deleted_in(
+    font: &mut Font,
+    before: &Font,
+    direction: Direction,
+    side: GroupSide,
+    group: &str,
+    keep: bool,
+) -> Result<DeletedContexts, TooManyContexts> {
+    let Some(position) = position_in(direction, side) else { return Ok(DeletedContexts::default()) };
     let gone = Side::Group(group.to_string());
-    let names = |c: &KernContext| KernPattern::parse(&c.context).map(|p| Key::of(&p)).filter(|key| *key.at(position) == gone);
+    let names = |c: &KernContext| {
+        let key = KernPattern::parse(&c.context).map(|p| Key::of(&p))?;
+        (key.direction == direction && *key.at(position) == gone).then_some(key)
+    };
     let named: Vec<(&KernContext, Key)> = before.kerning.context.iter().filter_map(|c| Some((c, names(c)?))).collect();
     if named.is_empty() {
         return Ok(DeletedContexts::default());
@@ -243,7 +274,7 @@ pub fn deleted(font: &mut Font, before: &Font, side: GroupSide, group: &str, kee
         for (c, key) in &named {
             // A context of a glyph with the group of the second one goes before one of its group with the second glyph.
             let partner_group = match (position, &key.second) {
-                (Position::First, Side::Glyph(name)) => before.glyph(name).and_then(|g| GroupSide::Left.of(&g.kern_groups)),
+                (Position::First, Side::Glyph(name)) => before.glyph(name).and_then(|g| facing(direction, Position::Second).of(&g.kern_groups)),
                 _ => None,
             };
             let first_going = partner_group.map(|group| key.with(Position::Second, Side::Group(group.to_string())));
@@ -257,7 +288,7 @@ pub fn deleted(font: &mut Font, before: &Font, side: GroupSide, group: &str, kee
                 }
             }
         }
-        settle(&mut list, font, before, position, &glyphs)?;
+        settle(&mut list, font, before, direction, position, &glyphs)?;
     }
     let out = DeletedContexts { named: named.len(), written: list.written };
     list.finish(font);
@@ -269,9 +300,29 @@ pub fn deleted(font: &mut Font, before: &Font, side: GroupSide, group: &str, kee
 /// group. A group without glyphs has no say.
 pub fn joined(font: &mut Font, before: &Font, side: GroupSide, join: &JoinContexts<'_>) -> Result<JoinedContexts, TooManyContexts> {
     let mut out = JoinedContexts::default();
-    let Some(position) = position_of(side) else { return Ok(out) };
+    for direction in DIRECTIONS {
+        let one = joined_in(font, before, direction, side, join)?;
+        out.differences.extend(one.differences);
+        out.partners.extend(one.partners);
+        out.written = out.written.saturating_add(one.written);
+    }
+    Ok(out)
+}
+
+fn joined_in(
+    font: &mut Font,
+    before: &Font,
+    direction: Direction,
+    side: GroupSide,
+    join: &JoinContexts<'_>,
+) -> Result<JoinedContexts, TooManyContexts> {
+    let mut out = JoinedContexts::default();
+    let Some(position) = position_in(direction, side) else { return Ok(out) };
     let (into, from) = (Side::Group(join.into.to_string()), Side::Group(join.from.to_string()));
-    let of = |c: &KernContext, group: &Side| KernPattern::parse(&c.context).map(|p| Key::of(&p)).filter(|key| key.at(position) == group);
+    let of = |c: &KernContext, group: &Side| {
+        let key = KernPattern::parse(&c.context).map(|p| Key::of(&p))?;
+        (key.direction == direction && key.at(position) == group).then_some(key)
+    };
     let old = List::new(before.kerning.context.iter().cloned());
     let mut seen: HashSet<Key> = HashSet::new();
     let both = before.kerning.context.iter().filter_map(|c| of(c, &into).or_else(|| of(c, &from)));
@@ -303,16 +354,16 @@ pub fn joined(font: &mut Font, before: &Font, side: GroupSide, join: &JoinContex
     let moved = list.written;
     if join.keep_others {
         let glyphs: Vec<&str> = stay.into_iter().chain(go).collect();
-        settle(&mut list, font, before, position, &glyphs)?;
+        settle(&mut list, font, before, direction, position, &glyphs)?;
     }
     out.written = list.written.saturating_sub(moved);
     list.finish(font);
     Ok(out)
 }
 
-/// The sides of the left-to-right pairs a glyph is in at `position`: the glyph, then its group.
-fn sides_of(font: &Font, glyph: &str, position: Position) -> Vec<Side> {
-    let group = font.glyph(glyph).and_then(|g| facing(Direction::Ltr, position).of(&g.kern_groups));
+/// The sides of the pairs of `direction` a glyph is in at `position`: the glyph, then its group.
+fn sides_of(font: &Font, direction: Direction, glyph: &str, position: Position) -> Vec<Side> {
+    let group = font.glyph(glyph).and_then(|g| facing(direction, position).of(&g.kern_groups));
     std::iter::once(Side::Glyph(glyph.to_string())).chain(group.map(|group| Side::Group(group.to_string()))).collect()
 }
 
@@ -324,22 +375,23 @@ fn in_order<T>(position: Position, own: T, partner: T) -> [T; 2] {
 /// What a font shows between two glyphs in a master.
 struct Shown<'a> {
     font: &'a Font,
+    direction: Direction,
     index: KernIndex,
 }
 
 impl<'a> Shown<'a> {
-    fn new(font: &'a Font) -> Self {
-        Self { font, index: KernIndex::new(font) }
+    fn new(font: &'a Font, direction: Direction) -> Self {
+        Self { font, direction, index: KernIndex::new(font) }
     }
 
     fn table(&self, master: &str) -> Option<Table<'_>> {
-        self.index.table(Direction::Ltr, master).ok()
+        self.index.table(self.direction, master).ok()
     }
 
     /// The contextual value that `list` gives, else the ordinary one, and whether it is contextual.
     fn value(&self, list: &List, pair: [&str; 2], letters: &Letters, master: &str, steps: &mut usize) -> (f64, bool) {
         let [first, second] = pair;
-        let sides = [sides_of(self.font, first, Position::First), sides_of(self.font, second, Position::Second)];
+        let sides = [sides_of(self.font, self.direction, first, Position::First), sides_of(self.font, self.direction, second, Position::Second)];
         let [firsts, seconds] = &sides;
         if let Some(value) = list.shown([firsts, seconds], letters, master, steps) {
             return (value, true);
@@ -356,12 +408,12 @@ impl<'a> Shown<'a> {
 /// Which contexts apply in a text follows from the longest letters before the pair that one of them names and that stand
 /// there, and the longest after it. So it is enough to compare beside each combination of the two, the shorter ones
 /// first, as a context counts wherever a longer one does not.
-fn settle(list: &mut List, font: &Font, before: &Font, position: Position, glyphs: &[&str]) -> Result<(), TooManyContexts> {
-    let (was, now) = (Shown::new(before), Shown::new(font));
+fn settle(list: &mut List, font: &Font, before: &Font, direction: Direction, position: Position, glyphs: &[&str]) -> Result<(), TooManyContexts> {
+    let (was, now) = (Shown::new(before, direction), Shown::new(font, direction));
     let old = List::new(before.kerning.applied_contexts().map(|(c, _)| c.clone()));
     let is_own = |id: &str| was.table(id).is_some_and(|t| t.master() == id);
     let masters: Vec<&str> = before.masters.iter().map(|m| m.id.as_str()).filter(|id| is_own(id)).collect();
-    let partner_side = facing(Direction::Ltr, if position == Position::First { Position::Second } else { Position::First });
+    let partner_side = facing(direction, if position == Position::First { Position::Second } else { Position::First });
     let mut in_group: HashMap<Side, Vec<&str>> = HashMap::new();
     for g in font.glyphs.iter() {
         if let Some(group) = partner_side.of(&g.kern_groups) {
@@ -370,13 +422,14 @@ fn settle(list: &mut List, font: &Font, before: &Font, position: Position, glyph
     }
     let mut by_side: HashMap<Side, Vec<Key>> = HashMap::new();
     for key in old.keys.iter().chain(&list.keys).flatten() {
-        if key.before.iter().chain(&key.after).all(|name| font.glyph(name).is_some()) {
+        if key.direction == direction && key.before.iter().chain(&key.after).all(|name| font.glyph(name).is_some()) {
             by_side.entry(key.at(position).clone()).or_default().push(key.clone());
         }
     }
     let mut steps = 0usize;
     for &glyph in glyphs {
-        let sides: HashSet<Side> = sides_of(before, glyph, position).into_iter().chain(sides_of(font, glyph, position)).collect();
+        let sides: HashSet<Side> =
+            sides_of(before, direction, glyph, position).into_iter().chain(sides_of(font, direction, glyph, position)).collect();
         // The letters that each partner's contexts name.
         let mut partners: HashMap<&str, [BTreeSet<Vec<String>>; 2]> = HashMap::new();
         for key in sides.iter().filter_map(|side| by_side.get(side)).flatten() {
@@ -406,7 +459,7 @@ fn settle(list: &mut List, font: &Font, before: &Font, position: Position, glyph
             }
             for before in before {
                 for after in after {
-                    let letters = Letters { before: before.clone(), after: after.clone() };
+                    let letters = Letters { direction, before: before.clone(), after: after.clone() };
                     if letters.len() > 0 {
                         places.push((letters.len(), *partner, letters));
                     }
@@ -427,7 +480,7 @@ fn settle(list: &mut List, font: &Font, before: &Font, position: Position, glyph
                 }
                 let give = |list: &mut List, side: Side| {
                     let [first, second] = in_order(position, Side::Glyph(glyph.to_string()), side);
-                    let key = Key { before: letters.before.clone(), after: letters.after.clone(), first, second };
+                    let key = Key { direction, before: letters.before.clone(), after: letters.after.clone(), first, second };
                     list.set(&key, master, Some(wanted))
                 };
                 // One context for the partner's whole group where all its glyphs had this value, and are compared
