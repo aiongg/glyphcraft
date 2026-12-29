@@ -24,8 +24,7 @@
 //! for a path's first node; for the others a `command.batch` that adds the new segment as a path
 //! of its own and joins it on with `path.connectNodes` (then `path.closeOpenPaths` to close). The
 //! handle that leaves the last node, from the drag that placed it, stays with the tool until the
-//! next node uses it. A segment with a handle at one end only gets the other one a third of the
-//! way from its node towards the first.
+//! next node uses it. A segment with a handle at one end only keeps the other one in its node.
 //!
 //! In a glyph (else a font) with quadratic curves the drawn curves are quadratic: the dragged
 //! handles are the segment's off-curve points, two of them or the only one there is.
@@ -85,15 +84,10 @@ fn handle(node: Point, h: Point) -> Option<Point> {
     (finite(h) && dist(h, node) >= MIN_HANDLE).then_some(h)
 }
 
-/// The two handles of the segment from `a` to `b`, given the one at each end that is known.
+/// The two handles of the segment from `a` to `b`, given the one at each end that is known. The other one stays in its
+/// node, so that a straight edge beside a corner stays straight.
 fn handles_between(a: Point, ha: Option<Point>, hb: Option<Point>, b: Point) -> Option<(Point, Point)> {
-    let third = |from: Point, to: Point| from + (to - from) / 3.0;
-    match (ha, hb) {
-        (None, None) => None,
-        (Some(h1), Some(h2)) => Some((h1, h2)),
-        (Some(h1), None) => Some((h1, third(b, h1))),
-        (None, Some(h2)) => Some((third(a, h2), h2)),
-    }
+    (ha.is_some() || hb.is_some()).then(|| (ha.unwrap_or(a), hb.unwrap_or(b)))
 }
 
 fn kind_name(kind: NodeKind) -> &'static str {

@@ -257,8 +257,7 @@ follow the handbook.
   glyph, or any other change to that path (an edit, an undo) ends it.
 - **Handles.** The handle a drag pulls out of a node towards the next segment stays with the tool
   until the next node uses it, and is drawn as an overlay with the segment the next click would
-  add. When a curved segment has a handle at one end only, the other handle lies a third of the
-  way from its node towards the first.
+  add. When a curved segment has a handle at one end only, the other handle stays in its node.
 - **Drag modifiers.** `Alt` held from the press gives a corner with an outgoing handle only.
   `Alt` back on the node (a zero-length outgoing handle) keeps only the incoming handle. `Cmd`
   keeps the direction the outgoing handle had when it went down. `Space` moves the node and both
