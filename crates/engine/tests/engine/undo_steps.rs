@@ -538,3 +538,27 @@ fn a_switch_names_its_step_by_the_way_it_went() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+/// Undo with a letter open takes the step back as a new one. The composites that followed get their old dates with their
+/// old places, so the font is the saved one again, and Redo stamps them anew.
+#[test]
+fn undo_in_a_letter_gives_followers_their_dates_back() {
+    let mut s = Session::new();
+    s.set_clock(Some(glyphcraft_engine::clock::fixed_clock(1_700_000_000)));
+    run(&mut s, "file.new", json!({"familyName": "Date Sans"}));
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(50.0, 0.0, 300.0, 600.0)}));
+    run(&mut s, "glyph.newGlyph", json!({"name": "Aacute"}));
+    run(&mut s, "glyph.addComponent", json!({"glyph": "Aacute", "component": "A"}));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-dates-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    run(&mut s, "file.save", json!({"path": dir.join("Dates.glyphcraft")}));
+    let date = |s: &Session| s.font().unwrap().glyph("Aacute").unwrap().info.last_change.clone();
+    let saved = date(&s);
+    s.set_clock(Some(glyphcraft_engine::clock::fixed_clock(1_800_000_000)));
+    run(&mut s, "spacing.setLeftSidebearing", json!({"glyphs": ["A"], "value": 90}));
+    assert_ne!(date(&s), saved, "the composite followed and is dated");
+    run(&mut s, "edit.undo", json!({"glyph": "A"}));
+    assert_eq!(date(&s), saved);
+    assert!(!s.doc().unwrap().modified());
+    let _ = std::fs::remove_dir_all(dir);
+}

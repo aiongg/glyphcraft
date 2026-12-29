@@ -488,9 +488,9 @@ mod tests {
     /// same one of its styles. Two places in one drawing are two.
     #[test]
     fn a_thing_is_counted_once() {
-        let mut font = Font::default();
+        let mut font = Font::new("Test");
         for name in ["Light", "Bold"] {
-            font.instances.push(Instance { name: name.to_owned(), ..Instance::default() });
+            std::sync::Arc::make_mut(&mut font.instances).push(Instance { name: name.to_owned(), ..Instance::default() });
         }
         let fonts = [("f0", "source", "Test"), ("f1", "ttf", "Light"), ("f2", "ttf", "Bold"), ("f3", "ttf", "TestVF"), ("f4", "otf", "Light")];
         let fonts: Vec<Value> = fonts.iter().map(|(id, format, name)| json!({ "id": id, "format": format, "name": name })).collect();

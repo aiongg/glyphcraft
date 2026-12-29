@@ -1347,14 +1347,15 @@ fn another_dragged_node_lines_up_and_each_axis_takes_its_own() {
     layer.shapes[1] = Shape::Path(Path::new(false, vec![on(300.0, 183.0)]));
     let (offset, overlays) = magnetic_drag(&Scene::new("A", "m01", &layer), (11.0, 111.0), NONE);
     assert_eq!(offset, (1.0, 103.0));
-    assert!(overlays.contains(&snap_line((11.0, 183.0), (300.0, 183.0))), "{overlays:?}");
+    // Two nodes show no box, so the line starts at the node itself.
+    assert!(overlays.contains(&snap_line((61.0, 183.0), (300.0, 183.0))), "{overlays:?}");
 
     // With (63,600) too, x comes from it and y still from (300,183), and both show.
     let layer = magnetic_layer();
     let (offset, overlays) = magnetic_drag(&Scene::new("A", "m01", &layer), (11.0, 111.0), NONE);
     assert_eq!(offset, (3.0, 103.0));
-    assert!(overlays.contains(&snap_line((13.0, 183.0), (300.0, 183.0))), "{overlays:?}");
-    assert!(overlays.contains(&snap_line((63.0, 113.0), (63.0, 600.0))), "{overlays:?}");
+    assert!(overlays.contains(&snap_line((63.0, 183.0), (300.0, 183.0))), "{overlays:?}");
+    assert!(overlays.contains(&snap_line((63.0, 183.0), (63.0, 600.0))), "{overlays:?}");
 
     // Ctrl turns it off.
     let (offset, overlays) = magnetic_drag(&Scene::new("A", "m01", &layer), (11.0, 111.0), Modifiers::CTRL);
