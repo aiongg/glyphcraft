@@ -8,6 +8,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use egui::{Label, RichText};
 use glyphcraft_engine_core::settings::{CHECK_AUTOMATICALLY, LAST_CHECK, TEST_VERSIONS};
 use glyphcraft_kit::engine::Session;
+use glyphcraft_kit::updates::Answer;
 use glyphcraft_kit::{Cx, Look, Part, Room, RowDef, Ui, Value, gap, json, size};
 use glyphcraft_widgets::blocks::{app_head, note_rows};
 
@@ -66,6 +67,20 @@ fn published() -> Result<Vec<u8>, String> {
         return std::fs::read(file).map_err(|e| e.to_string());
     }
     glyphcraft_net::fetch(LIST, MAX_ANSWER, "en")
+}
+
+/// Looks now for a page that shows the answer itself. A newer version is kept for the window New Version.
+pub fn answer(tests: bool) -> Answer {
+    match look(tests) {
+        Ok(Found::New(version)) => {
+            if let Ok(mut found) = FOUND.lock() {
+                *found = Some(version);
+            }
+            Answer::Newer
+        }
+        Ok(_) => Answer::UpToDate,
+        Err(words) => Answer::Failed(words),
+    }
 }
 
 /// Starts the look of the app's own in the background when it is due. It says nothing unless there is a newer version.

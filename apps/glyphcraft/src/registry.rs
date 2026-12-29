@@ -32,6 +32,7 @@ pub fn registry() -> Registry {
     };
     registry.parts.extend(glyphcraft_panels::PARTS);
     registry.parts.extend(glyphcraft_font_info::PARTS);
+    glyphcraft_kit::updates::set_look(glyphcraft_dialogs::look_now);
     registry.parts.extend(glyphcraft_dialogs::PARTS);
     registry.parts.extend(glyphcraft_windows::PARTS);
     registry.parts.extend(glyphcraft_alternates::PARTS);

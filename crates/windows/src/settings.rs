@@ -43,6 +43,7 @@ pub struct Settings {
     colors: colors::Colors,
     shortcuts: shortcuts::Shortcuts,
     samples: SampleTexts,
+    check: updates::Check,
 }
 
 impl Part for Settings {
@@ -57,6 +58,7 @@ impl Part for Settings {
     fn closed(&mut self, _cx: &Cx<'_>) {
         self.shortcuts.leave();
         self.samples.closed();
+        self.check.leave();
         take_all_keys(false);
     }
 
@@ -104,7 +106,7 @@ impl Part for Settings {
             4 => agents::show(&mut page, cx),
             _ => {
                 if let Some(all) = self.all(&page, cx) {
-                    updates::show(&mut page, cx, &all);
+                    updates::show(&mut page, cx, &all, &mut self.check);
                 }
             }
         }
@@ -144,6 +146,7 @@ impl Settings {
                 self.page = at;
                 self.shortcuts.leave();
                 self.samples.leave();
+                self.check.leave();
                 self.colors.leave();
             }
         }
