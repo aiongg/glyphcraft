@@ -34,7 +34,7 @@ impl Part for Alone {
             let page = Page {
                 cx,
                 plan: &plan,
-                camera: tab.camera.unwrap_or(Camera { x: 0.0, y: 0.0, scale: 1.0, room: [0.0, 0.0] }),
+                camera: tab.camera.unwrap_or(Camera { x: 0.0, y: 0.0, scale: 1.0, room: [0.0, 0.0], covered: [0.0; 2] }),
                 room,
                 look,
                 stays: None,
