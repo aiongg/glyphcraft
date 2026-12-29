@@ -62,6 +62,18 @@ impl Windows {
     }
 }
 
+/// Why the file at `path` did not open, with its name and without the words of the reader.
+fn unopened(path: &str, why: &str) -> String {
+    let path = std::path::Path::new(path);
+    let name = path.file_name().map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned());
+    let not_one = ["not a font source", "neither a designspace nor"].iter().any(|told| why.contains(told));
+    let why = match path.extension().map(|ending| ending.to_string_lossy().to_lowercase()) {
+        Some(ending) if not_one => format!("it isn’t a {ending} file."),
+        _ => why.replace(&path.display().to_string(), &name),
+    };
+    format!("“{name}” can’t be opened: {why}")
+}
+
 impl App {
     /// The font of the window in hand.
     pub(crate) fn doc(&self) -> Option<&DocState> {
@@ -199,7 +211,10 @@ impl App {
                 let new = now.filter(|now| command == "file.open" && !open.contains(now));
                 self.windows.lacks = new.filter(|new| self.lacks(*new));
             }
-            Err(e) => self.window.say = plain(&e),
+            Err(e) => {
+                let words = params.get("path").and_then(Value::as_str).map_or_else(|| plain(&e), |path| unopened(path, &plain(&e)));
+                self.notice(self.window.id, words);
+            }
         }
         self.ctx.request_repaint();
     }
