@@ -139,7 +139,7 @@ pub(crate) fn heading(ui: &mut Ui, page: &Page<'_>) {
     let name = doc.font.master(&row.master).map_or("", |master| master.name.as_str());
     let bottom = page.screen(0.0, row.head).y - gap::XS;
     let top = bottom - size::CONTROL;
-    if top < page.room.top() || bottom > page.room.bottom() {
+    if top < page.room.top() + editing::height(page) || bottom > page.room.bottom() {
         return;
     }
     let font = FontId::proportional(size::SMALL);
