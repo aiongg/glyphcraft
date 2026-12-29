@@ -5,6 +5,7 @@ use craft::menu::{Item, ItemRole, Menu, MenuBar, MenuRole, Node, Platforms};
 use craft::platform::open::Intake;
 use craft::ui::contract::Tracked;
 use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_kit::cx::FULL_SCREEN;
 use glyphcraft_kit::list::{self, Kind};
 use glyphcraft_kit::{Cx, RowState};
 use std::path::{Path, PathBuf};
@@ -24,7 +25,7 @@ const SETTINGS: &str = "glyphcraft.settings";
 const ABOUT: &str = "glyphcraft.about-glyphcraft";
 const UPDATES: &str = "glyphcraft.check-for-updates";
 /// The rows a Mac puts into the menus View and Help itself.
-const FROM_MAC: &[&str] = &["view.enter-full-screen", "help.search"];
+const FROM_MAC: &[&str] = &[FULL_SCREEN, "help.search"];
 
 /// A key as the list writes it: `⇧⌘Z`.
 pub fn chord(key: &str) -> Option<Chord> {
@@ -250,6 +251,7 @@ fn item(app: &App, cx: &Cx<'_>, row: &list::MenuRow) -> Node {
         rows::REDO if rows::of_text(app, row.id) && rows::of_exchange(app, row.id) => "Redo Replace Letter",
         rows::UNDO if rows::of_text(app, row.id) => "Undo Typing",
         rows::REDO if rows::of_text(app, row.id) => "Redo Typing",
+        FULL_SCREEN if rows::full_screen(app) => "Exit Full Screen",
         _ => row.label.split(": *").next().unwrap_or(row.label),
     };
     let state = state(app, cx, row);
