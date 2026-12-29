@@ -1,7 +1,7 @@
 //! Checks against the font's metrics and grid: points just off a metric line or an alignment
 //! zone, points off the grid, coordinates out of range.
 
-use glyphcraft_model::shown_metrics::glyph_italic_angle;
+use glyphcraft_model::shown_metrics::{CJK_SCRIPTS, glyph_italic_angle, glyph_script};
 use glyphcraft_model::{Shape, metric};
 
 use crate::contour::Contour;
@@ -67,12 +67,20 @@ fn case(glyph: &glyphcraft_model::Glyph) -> Case {
     }
 }
 
+/// Whether the glyph's character stands in a square: the lines of the heights are not meant for it.
+fn in_a_square(input: &LayerInput<'_>) -> bool {
+    glyph_script(input.glyph, crate::data::glyphs::glyph_data()).is_some_and(|script| CJK_SCRIPTS.contains(&script.as_str()))
+}
+
 /// An on-curve point within `maxDistance` of a metric line without being on it.
 pub(crate) fn alignment_miss(input: &LayerInput<'_>, p: &Params<'_>, sink: &mut Sink) {
     let Some(master) = input.master else {
         sink.skip("the layer's master does not exist");
         return;
     };
+    if in_a_square(input) {
+        return;
+    }
     let max = p.get(&ALIGNMENT_MAX_DISTANCE);
     let font = input.ctx.font;
     let case = case(input.glyph);
@@ -136,6 +144,9 @@ pub(crate) fn near_alignment_zone(input: &LayerInput<'_>, p: &Params<'_>, sink: 
         sink.skip("the layer's master does not exist");
         return;
     };
+    if in_a_square(input) {
+        return;
+    }
     let margin = p.get(&ZONE_MARGIN);
     let zones: Vec<(f64, f64)> = input
         .ctx
