@@ -16,7 +16,7 @@ use egui::{Align, Color32, FontId, Id, Key, Layout, Rect, Response, Ui, vec2};
 use glyphcraft_kit::controls::words_in;
 use glyphcraft_kit::dialog::pass_return;
 use glyphcraft_kit::scrub::{self, Drag};
-use glyphcraft_kit::{Look, gap, icons, size};
+use glyphcraft_kit::{Cx, Look, gap, icons, size};
 
 /// What stands in a field whose masters or exports have different values.
 pub const SEVERAL: &str = "Multiple Values";
@@ -649,6 +649,26 @@ impl<'a> Num<'a> {
         }
         out.edit.events.committed().copied()
     }
+}
+
+/// A size entered into the field `name`: one of 0 or less changes nothing, and the status line says so.
+pub fn above_zero(cx: &Cx<'_>, name: &str, entered: Option<f64>) -> Option<f64> {
+    let new = entered?;
+    if new > 0.0 {
+        return Some(new);
+    }
+    cx.say(format!("{name} must be more than 0"));
+    None
+}
+
+/// The same for a scale, which below 0 flips.
+pub fn not_zero(cx: &Cx<'_>, name: &str, entered: Option<f64>) -> Option<f64> {
+    let new = entered?;
+    if new != 0.0 {
+        return Some(new);
+    }
+    cx.say(format!("{name} can’t be 0"));
+    None
 }
 
 /// A field for words with a menu of the usual ones.

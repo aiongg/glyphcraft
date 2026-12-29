@@ -36,7 +36,7 @@ impl Part for Size {
     }
 
     fn ready(&self, button: &str, cx: &Cx<'_>) -> bool {
-        button != "Draw" || self.now(cx).iter().all(|side| side.is_finite() && *side != 0.0)
+        button != "Draw" || self.now(cx).iter().all(|side| side.is_finite() && *side > 0.0)
     }
 
     fn press(&mut self, button: &str, cx: &Cx<'_>) -> bool {

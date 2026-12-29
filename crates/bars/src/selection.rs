@@ -12,7 +12,7 @@ use glyphcraft_kit::engine::view_state::TransformSettings;
 use glyphcraft_kit::scrub;
 use glyphcraft_kit::{Cx, NoteKind, Part, Tool, Ui, Value, json, plain, size};
 use glyphcraft_tools::{Selection as Chosen, annotate, side_view};
-use glyphcraft_widgets::fields::{Line, Num};
+use glyphcraft_widgets::fields::{Line, Num, above_zero, not_zero};
 use glyphcraft_widgets::nine::{NINE, nine_points};
 use glyphcraft_widgets::{Answer, Asked, NameButton};
 
@@ -334,7 +334,8 @@ impl Shown<'_> {
     fn size(&self, ui: &mut Ui, short: &str, name: &str, key: &str, scale: &str, lock: bool) {
         if let Kind::Components(shapes) = &self.kind {
             let now = self.component.get(scale).and_then(Value::as_f64);
-            if let Some(new) = self.number(ui, Num::maybe(name, now).sign(short), "%", self.editable()).filter(|new| *new != 0.0) {
+            let entered = self.number(ui, Num::maybe(name, now).sign(short), "%", self.editable());
+            if let Some(new) = not_zero(self.cx, name, entered) {
                 let mut more = json!({ "components": shapes, scale: new });
                 let other = if scale == "scaleX" { "scaleY" } else { "scaleX" };
                 if let (true, Some(now), Some(also)) = (lock, now.filter(|now| *now != 0.0), self.component.get(other).and_then(Value::as_f64))
@@ -348,7 +349,8 @@ impl Shown<'_> {
         }
         let now = self.read(key).filter(|_| self.boxed());
         // What is flat can't be scaled in that direction.
-        if let Some(new) = self.number(ui, Num::maybe(name, now).sign(short).between(1.0, f64::MAX), "", now.is_some_and(|now| now > 0.0)) {
+        let entered = self.number(ui, Num::maybe(name, now).sign(short).between(1.0, f64::MAX), "", now.is_some_and(|now| now > 0.0));
+        if let Some(new) = above_zero(self.cx, name, entered) {
             self.change("selection.setBoxSize", json!({ key: new, "lock": lock }));
         }
     }
@@ -432,8 +434,8 @@ impl Shown<'_> {
             Some((annotate::Kind::Circle, note)) => ("diameter", Some(annotate::diameter(note))),
             _ => ("width", None),
         };
-        if let Some(new) =
-            self.number(ui, Num::maybe("Width", now).sign("W").between(1.0, f64::MAX), "", self.open && now.is_some()).filter(|new| *new > 0.0)
+        let entered = self.number(ui, Num::maybe("Width", now).sign("W").between(1.0, f64::MAX), "", self.open && now.is_some());
+        if let Some(new) = above_zero(self.cx, "Width", entered)
             && let Some((index, _)) = note
         {
             self.own("annotation.update", json!({ "annotation": index, key: new }));

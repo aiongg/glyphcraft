@@ -9,7 +9,7 @@ use glyphcraft_kit::{Cx, Look, Ui, Value, json, size};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::acting::run_in_masters;
 use glyphcraft_widgets::blocks::{Tabs, line as rule};
-use glyphcraft_widgets::fields::{Num, SEVERAL};
+use glyphcraft_widgets::fields::{Num, SEVERAL, not_zero};
 
 use super::path::SEGMENT;
 use crate::head::{GAP, NUMBER, plain_row, row, sign};
@@ -134,7 +134,7 @@ fn scaled(ui: &mut Ui, cx: &Cx<'_>, glyph: &str, layer: &str, kind: Kind, part: 
             // With *Fit to Stem* on the stem gives the width.
             let field =
                 Num::shared(label, part["scale"][at].as_f64()).decimals(0).unit("%").by_unit().tip(label).enabled(at == 1 || fit != Some(true));
-            if let Some(value) = field.show(ui, width).filter(|value| *value != 0.0) {
+            if let Some(value) = not_zero(cx, label, field.show(ui, width)) {
                 set(kind.scale, key, json!(value.clamp(-10_000.0, 10_000.0)));
             }
         }

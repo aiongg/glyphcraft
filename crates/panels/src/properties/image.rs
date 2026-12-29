@@ -5,7 +5,7 @@ use glyphcraft_kit::controls::words;
 use glyphcraft_kit::{Cx, Look, Ui, Value, json, size};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::blocks::line as rule;
-use glyphcraft_widgets::fields::Num;
+use glyphcraft_widgets::fields::{Num, above_zero};
 
 use crate::head::{Head, row};
 use crate::target::with;
@@ -69,10 +69,11 @@ fn crop(ui: &mut Ui, cx: &Cx<'_>, question: &Value, image: &Value) {
         for (at, label) in ["Crop X", "Crop Y", "Crop Width", "Crop Height"].into_iter().enumerate() {
             let value = now.get(at).copied().unwrap_or(0.0);
             let Some(new) = Num::new(label, value).decimals(0).tip(label).enabled(!locked).show(ui, width) else { continue };
+            // A size of nothing is no crop.
+            let Some(new) = (if at < 2 { Some(new.max(0.0)) } else { above_zero(cx, label, Some(new)) }) else { continue };
             let mut rect = now;
             if let Some(changed) = rect.get_mut(at) {
-                // A size of nothing is no crop.
-                *changed = new.max(if at < 2 { 0.0 } else { 1.0 });
+                *changed = new;
             }
             cx.run("image.setCrop", with(question.clone(), json!({"rect": rect})));
         }

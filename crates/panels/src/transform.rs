@@ -12,7 +12,7 @@ use glyphcraft_kit::engine::view_state::TransformSettings;
 use glyphcraft_kit::menu::{menu_line, menu_valued, menu_words};
 use glyphcraft_kit::{Cx, Front, Look, Part, Tool, Ui, Value, gap, json, size};
 
-use glyphcraft_widgets::fields::{Num, trimmed};
+use glyphcraft_widgets::fields::{Num, above_zero, trimmed};
 
 use crate::target::{Target, with};
 
@@ -291,28 +291,20 @@ impl Transform {
         let field = ((wide - buttons - LOCK - 3.0) / 2.0).max(FIELD);
         line(ui, high, |ui| {
             let smaller = icon_button(ui, "scale-down", "Smaller", on);
-            if let Some(value) = Num::new("Scale Width", x)
-                .centred()
-                .unit("\u{2009}%")
-                .by_unit()
-                .between(1.0, f64::MAX)
-                .enabled(on)
-                .show(ui, field)
-                .filter(|value| *value != 0.0)
-            {
+            let entered = Num::new("Scale Width", x).centred().unit("\u{2009}%").by_unit().between(1.0, f64::MAX).enabled(on).show(ui, field);
+            if let Some(value) = above_zero(cx, "Scale Width", entered) {
                 x = value;
                 cx.run("transform.setSettings", json!({"scaleX": value}));
             }
             self.lock(ui, cx, locked, on);
-            if let Some(value) = Num::new("Scale Height", if locked { x } else { y })
+            let entered = Num::new("Scale Height", if locked { x } else { y })
                 .centred()
                 .unit("\u{2009}%")
                 .by_unit()
                 .between(1.0, f64::MAX)
                 .enabled(on && !locked)
-                .show(ui, field)
-                .filter(|value| *value != 0.0)
-            {
+                .show(ui, field);
+            if let Some(value) = above_zero(cx, "Scale Height", entered) {
                 y = value;
                 cx.run("transform.setSettings", json!({"scaleY": value}));
             }
