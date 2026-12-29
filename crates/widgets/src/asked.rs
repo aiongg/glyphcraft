@@ -195,6 +195,12 @@ impl Asked {
         slot.answered.as_ref().filter(|(key, _)| key.font == font && key.command == command).map(|(_, answer)| answer.clone())
     }
 
+    /// Whether the answer given last is to what was asked last, and not to an older question.
+    pub fn is_current(&self) -> bool {
+        let slot = self.0.borrow();
+        slot.asked.is_some() && slot.asked.as_ref() == slot.answered.as_ref().map(|(key, _)| key)
+    }
+
     /// Asks again the next time, for an answer that depends on more than the font: on settings, or on work the engine
     /// does a piece at a time. The last answer is given until the new one is there.
     pub fn forget(&self) {

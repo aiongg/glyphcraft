@@ -77,17 +77,21 @@ pub(crate) struct Lister {
     list: Arc<List>,
     /// Why the search shows nothing, such as a broken expression.
     pub problem: Option<String>,
+    /// The list answers what the sidebar and the search say now, for the font as it is now.
+    pub current: bool,
 }
 
 impl Lister {
     /// The list as last answered. It is empty until the first answer.
     pub fn list(&mut self, ui: &Ui, cx: &Cx<'_>) -> Arc<List> {
+        self.current = false;
         let Some(master) = cx.master() else { return Arc::default() };
         let left = match self.filters.read(ui, cx) {
             Ok(Some(left)) => left,
             Ok(None) => return self.list.clone(),
             Err(problem) => {
                 (self.problem, self.from, self.list) = (Some(problem), None, Arc::default());
+                self.current = true;
                 return self.list.clone();
             }
         };
@@ -97,7 +101,7 @@ impl Lister {
         }
         match self.asked.get(ui, cx, "fontView.queryGlyphs", &asked) {
             Some(answer) => {
-                self.problem = None;
+                (self.problem, self.current) = (None, self.asked.is_current());
                 if answer.compares_on() {
                     self.asked.ask_when_compared(ui, cx);
                 }
@@ -113,6 +117,7 @@ impl Lister {
             }
             None => {
                 self.problem = self.asked.refused();
+                self.current = self.problem.is_some();
                 self.from = None;
                 self.list = Arc::default();
             }
