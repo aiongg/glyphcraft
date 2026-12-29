@@ -10,13 +10,17 @@ title = "Spacing"
 id = "6.1.1"
 name = "Set sidebearings"
 what = "Left, right and width."
-how = ["Put the cursor beside the letter", "Type in the control bar, or use ⌘← and ⌘→ (with ⇧: 10)"]
+how = ["Text tool: drag the number of a side below the line, or click it and type", "Or put the cursor beside the letter, then the control bar, or ⌘← and ⌘→ (with ⇧: 10)"]
 when = "v1"
 ref = "Glyphs"
 details = [
   "Left side: the drawing moves, and the width changes with it. The right side stays.",
   "Width: the right side takes the difference.",
   "In a field: ↑ and ↓ change by 1, with ⇧ by 10. Sums such as `50+10` work.",
+  "Below the line, at the cursor or above the pointer: the right side of one letter, the kerning, the left side of the next. *(ours)*",
+  "Dragging: every same letter in the line changes, and the gap stays in its place. ⇧: to the nearest ten. ⌥: both sides of the letter. Esc: as before.",
+  "Several letters selected: drag the outer left or right side; each letter changes by the same.",
+  "Sides from components or a link show their value and can’t be dragged.",
   "⌘← and ⌘→: the right side of the letter before the cursor; at the start of a line, the one after it.",
   "⌥⌘← and ⌥⌘→: its left side. *(ours)*",
   "⌃⌘← and ⌃⌘→: move the drawing. The width stays.",
@@ -130,7 +134,7 @@ title = "Kerning"
 id = "6.2.1"
 name = "Kern pair"
 what = "Move two letters closer or apart."
-how = ["Put the cursor between them", "⌃⌥← and ⌃⌥→ (with ⇧: 10), or type in the control bar"]
+how = ["Text tool: drag the kerning below the line, or click it and type", "Or put the cursor between them, then ⌃⌥← and ⌃⌥→ (with ⇧: 10), or the control bar"]
 when = "v1"
 ref = "Glyphs"
 details = [
@@ -138,6 +142,8 @@ details = [
   "Less than 0: closer. More than 0: further apart.",
   "A pale bar marks the gap: blue for closer, yellow for wider.",
   "With groups, the value counts for both groups; without, only for these two letters.",
+  "Dragging writes to the groups or letters that the locks name. With ⌥: these two letters alone. ⇧: to the nearest ten. Esc: as before. *(ours)*",
+  "One drag is one step of Undo, named by the pair.",
   "An empty field removes the pair. 0 is kept as a pair.",
   "Each master has its own values.",
   "In Arabic and Hebrew, the keys also follow the screen: ← moves to the left.",
