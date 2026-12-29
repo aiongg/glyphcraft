@@ -133,11 +133,6 @@ impl<'a> Here<'a> {
         });
         Some(ends.collect::<Vec<_>>().join(", ")).filter(|ends| !ends.is_empty())
     }
-
-    /// Whether the glyph can be used as a component with axes of its own.
-    fn part(&self) -> bool {
-        self.glyph.name.starts_with('_') || !self.glyph.info.parts.is_empty()
-    }
 }
 
 impl Part for Layers {

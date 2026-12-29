@@ -4,8 +4,8 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, pos2, vec2};
-use glyphcraft_kit::controls::words_in;
 use glyphcraft_geom::{Affine, Point};
+use glyphcraft_kit::controls::words_in;
 use glyphcraft_kit::engine::model::{ColorLabel, Font, Glyph, Shape as Drawn};
 use glyphcraft_kit::engine::{DocState, same_but_cuts, same_but_last_change};
 use glyphcraft_kit::{Cx, Look, Ui, Value, icons, json, size};

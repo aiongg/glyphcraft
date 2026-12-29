@@ -17,7 +17,7 @@ use glyphcraft_geom::Point;
 use glyphcraft_model::attach::{Attachment, CapHint, SegmentHint, attachment};
 use glyphcraft_model::corner::{CornerAlignment, CornerHint, CornerTarget, corner_hint, is_corner};
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::smart::{component_anchors, pole_layers};
+use glyphcraft_model::smart::{component_anchors, component_shapes, pole_layers};
 use glyphcraft_model::{Component, Font, Glyph, Hint, Layer, LayerSide, MAX_PART_PROPERTIES, PartProperty, Path, Shape, SmartValue, Transform};
 use serde::Serialize;
 
@@ -157,6 +157,9 @@ pub struct SmartRow {
     pub value: Option<f64>,
     /// The components whose glyph has the property.
     pub components: Vec<usize>,
+    /// Why one of them cannot be drawn along its axes, so that the slider changes nothing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fault: Option<String>,
 }
 
 /// The Smart Component controls: the components they act on and one row per property.
@@ -573,6 +576,9 @@ pub fn current_value(base: &Glyph, c: &Component, master: &str, part: &PartPrope
     }
 }
 
+/// Most masters besides the one edited that a smart component is tried in.
+const MAX_SMART_MASTERS: usize = 32;
+
 /// The smart components among `components` of `layer`'s `side` and one row per property, by name in order of first
 /// appearance; the range comes from the first glyph that has the name. `None` when none of them is a smart component.
 pub fn smart_model(font: &Font, glyph: &str, layer: &Layer, side: LayerSide, components: &[usize]) -> Option<SmartModel> {
@@ -602,11 +608,31 @@ pub fn smart_model(font: &Font, glyph: &str, layer: &Layer, side: LayerSide, com
                     toggle: is_toggle(part),
                     value: Some(value),
                     components: vec![i],
+                    fault: None,
                 });
             }
         }
     }
+    for &i in &picked {
+        let Some(fault) = smart_component(font, shapes, i).and_then(|(c, _)| smart_fault(font, c, &layer.master)) else { continue };
+        for row in rows.iter_mut().filter(|row| row.components.contains(&i)) {
+            row.fault.get_or_insert_with(|| fault.clone());
+        }
+    }
     Some(SmartModel { glyph: glyph.to_string(), layer: layer.id.clone(), background: side == LayerSide::Background, components: picked, rows })
+}
+
+/// Why the smart component `c` cannot be drawn in one of the masters, the one `here` first; another is named.
+fn smart_fault(font: &Font, c: &Component, here: &str) -> Option<String> {
+    let others = font.masters.iter().filter(|master| master.id != here).take(MAX_SMART_MASTERS);
+    let here = std::iter::once((here, None)).chain(others.map(|master| (master.id.as_str(), Some(master.name.as_str()))));
+    here.into_iter().find_map(|(master, named)| {
+        let reason = component_shapes(font, c, master, &mut MAX_SMART_COMPONENTS.clone()).err()?;
+        Some(match named {
+            Some(name) => format!("{name}: {reason}"),
+            None => reason,
+        })
+    })
 }
 
 /// `c` with its property `name` at `value`.
