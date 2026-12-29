@@ -3,6 +3,7 @@
 use egui::{Align, Layout, Rect, UiBuilder, vec2};
 use glyphcraft_kit::controls::{icon_toggle, pick};
 use glyphcraft_kit::engine::DocState;
+use glyphcraft_kit::state::Camera;
 use glyphcraft_kit::{Cx, Direction, Ui, gap};
 use glyphcraft_widgets::fields::Num;
 use glyphcraft_widgets::styled::Styled;
@@ -49,8 +50,28 @@ pub(crate) fn show(ui: &mut Ui, rect: Rect, page: &Page<'_>, features: &mut Shap
     let sign = end.min_rect();
     let zoom = Num::new("Zoom", page.camera.scale * 100.0).decimals(0).held(sign).between(camera::LEAST * 100.0, camera::MOST * 100.0).grows();
     if let Some(percent) = zoom.show(&mut end, 64.0).filter(|percent| *percent > 0.0) {
-        let middle = page.canvas(page.room.center());
-        let zoomed = camera::zoomed(page.camera, percent / 100.0 / page.camera.scale, middle);
+        let zoomed = typed(page, percent / 100.0 / page.camera.scale);
         cx.change_tab(move |tab| tab.camera = Some(zoomed));
     }
+}
+
+/// The view after a zoom was typed: around the middle, unless the cursor or the open letter would then be out of
+/// sight. It stands in the middle then.
+fn typed(page: &Page<'_>, by: f64) -> Camera {
+    let middle = page.canvas(page.room.center());
+    let zoomed = camera::zoomed(page.camera, by, middle);
+    let tab = page.cx.tab();
+    let kept = if page.cx.types_line() {
+        tab.map(|tab| tab.caret()).and_then(|caret| page.plan.caret(caret.line, caret.at)).map(|(x, row)| (x, (row.top + row.baseline) / 2.0))
+    } else {
+        let open = tab.and_then(|tab| tab.open_place()).and_then(|place| page.plan.letter(place));
+        open.map(|(row, letter)| (letter.left() + letter.advance / 2.0, (row.top + row.baseline) / 2.0))
+    };
+    let Some((x, y)) = kept else { return zoomed };
+    let [width, height] = zoomed.room;
+    let (across, down) = ((x - zoomed.x) * zoomed.scale, (y - zoomed.y) * zoomed.scale);
+    if (0.0..=width).contains(&across) && (0.0..=height).contains(&down) {
+        return zoomed;
+    }
+    camera::at_start(Camera { x: x - width / zoomed.scale / 2.0, y: y - height / zoomed.scale / 2.0, ..zoomed }, x)
 }
