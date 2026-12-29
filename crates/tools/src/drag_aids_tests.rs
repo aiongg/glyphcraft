@@ -15,8 +15,8 @@ use crate::view::View;
 
 const NONE: Modifiers = Modifiers::NONE;
 const SHIFT_ALT: Modifiers = Modifiers { shift: true, alt: true, cmd: false, ctrl: false };
-/// The lever, with snapping off.
-const LEVER: Modifiers = Modifiers { shift: false, alt: false, cmd: true, ctrl: true };
+/// The lever.
+const LEVER: Modifiers = Modifiers::CMD;
 const CTRL: Modifiers = Modifiers::CTRL;
 
 fn node(x: f64, y: f64, kind: NodeKind) -> Node {
@@ -233,28 +233,39 @@ fn clicking_a_tunni_line_selects_its_handles_and_hidden_lines_are_left_alone() {
 
 #[test]
 fn the_lever_slows_a_move_and_never_jumps() {
+    // Snapping is off, so that the offsets are the lever's alone.
+    let unsnapped = || {
+        let mut h = Harness::new(tunni_layer());
+        h.settings.snap_distance = 0.0;
+        h
+    };
     // Ratio 6 at actual size: 12 units of pointer movement move the node 2.
-    let mut h = Harness::new(tunni_layer());
+    let mut h = unsnapped();
     h.drag((100.0, 100.0), (112.0, 100.0), LEVER);
     assert_moves(&h, &[((0, 3), (2.0, 0.0))]);
 
     // Beyond the ramp (50 screen points) the node follows the pointer one to one.
-    let mut h = Harness::new(tunni_layer());
+    let mut h = unsnapped();
     h.drag((100.0, 100.0), (200.0, 100.0), LEVER);
     let d = h.moved()[&(0, 3)];
     assert!(near(d, (50.0 / 6.0 + 50.0, 0.0)), "{d:?}");
 
     // Letting go of the lever continues from where the node stands.
-    let mut h = Harness::new(tunni_layer());
+    let mut h = unsnapped();
     h.pointer(Down, 100.0, 100.0, LEVER);
     h.pointer(Drag, 112.0, 100.0, LEVER);
-    h.pointer(Drag, 122.0, 100.0, CTRL);
+    h.pointer(Drag, 122.0, 100.0, NONE);
     assert_moves(&h, &[((0, 3), (12.0, 0.0))]);
 
     // Ratio 1 turns it off.
-    let mut h = Harness::new(tunni_layer());
+    let mut h = unsnapped();
     h.settings.lever_ratio = 1.0;
     h.drag((100.0, 100.0), (112.0, 100.0), LEVER);
+    assert_moves(&h, &[((0, 3), (12.0, 0.0))]);
+
+    // Control moves freely, also where it reports as Command too.
+    let mut h = Harness::new(tunni_layer());
+    h.drag((100.0, 100.0), (112.0, 100.0), Modifiers { cmd: true, ..CTRL });
     assert_moves(&h, &[((0, 3), (12.0, 0.0))]);
 }
 
