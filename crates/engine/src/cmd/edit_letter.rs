@@ -72,26 +72,26 @@ fn after(doc: &DocState, index: usize) -> Arc<Font> {
 }
 
 impl Own {
+    /// Reads the undo list and then the redo list, which holds what was taken back for the whole font: it counts as taken back,
+    /// as if each of its entries had one on top that does so.
     pub(super) fn of(doc: &DocState, of: Of) -> Self {
-        let undo = &doc.history.undo;
-        let mut seen = Vec::with_capacity(undo.len());
-        let mut name = match of {
+        let (undo, later) = (&doc.history.undo, &doc.history.redo);
+        let now = match of {
             Of::Glyph(name) => name.to_string(),
             Of::Font => String::new(),
         };
-        for (i, e) in undo.iter().enumerate().rev() {
-            let before = before_renames(&e.renames, &name);
+        let see = |e: &HistoryEntry, before: String, name: &str, older: &Font, newer: &Font| {
             let changed = e.takes_back.is_none()
                 && match of {
                     Of::Font => is_whole(e) && e.made_in.is_none(),
                     Of::Glyph(_) if is_whole(e) => {
                         e.made_in.as_deref() == Some(before.as_str())
-                            || match (e.font.glyph(&before), doc.history.undo.get(i + 1).map_or(&doc.font, |n| &n.font).glyph(&name)) {
+                            || match (older.glyph(&before), newer.glyph(name)) {
                                 (Some(a), Some(b)) => drawn_differently(a, b),
                                 (a, b) => a.is_some() || b.is_some(),
                             }
                     }
-                    Of::Glyph(_) => e.direct.contains(&name),
+                    Of::Glyph(_) => e.direct.iter().any(|d| d == name),
                 };
             // Made in a component opened in this letter: the step is the component's, and this letter's too.
             let inside = match of {
@@ -101,45 +101,74 @@ impl Own {
                 _ => None,
             };
             let changed = changed || inside.is_some();
-            seen.push(Seen { before: before.clone(), changed, inside });
+            Seen { before, changed, inside }
+        };
+        let mut seen = Vec::with_capacity(undo.len().saturating_add(later.len()));
+        let mut name = now.clone();
+        for (i, e) in undo.iter().enumerate().rev() {
+            let before = before_renames(&e.renames, &name);
+            let newer = undo.get(i + 1).map_or(&doc.font, |n| &n.font);
+            seen.push(see(e, before.clone(), &name, &e.font, newer));
             name = before;
         }
         seen.reverse();
+        // An entry of the redo list keeps the font after it.
+        let (mut name, mut older) = (now, &doc.font);
+        for e in later.iter().rev() {
+            let after = e.renames.iter().find(|r| r.from == name).map_or_else(|| name.clone(), |r| r.to.clone());
+            seen.push(see(e, name, &after, older, &e.font));
+            (name, older) = (after, &e.font);
+        }
         let mut taken = HashSet::new();
         let mut redo: Vec<(u64, usize)> = Vec::new();
         let mut own = HashSet::new();
         let mut inside: HashMap<u64, &str> = HashMap::new();
-        for (i, (e, s)) in undo.iter().zip(&seen).enumerate() {
-            if s.changed {
-                own.insert(e.step);
-            }
-            if let Some(glyph) = &s.inside {
-                inside.insert(e.step, glyph);
-            }
-            let Some(t) = &e.takes_back else {
-                // A new change ends the Redo.
+        let all = undo.iter().chain(later.iter().rev()).zip(&seen).enumerate().map(|(i, (e, s))| (i, e, s, false));
+        // The redo list again, the way it would be taken back: the newest step first.
+        let again = later.iter().enumerate().filter_map(|(j, e)| {
+            let i = undo.len() + later.len() - 1 - j;
+            Some((i, e, seen.get(i)?, true))
+        });
+        for (i, e, s, back) in all.chain(again) {
+            if !back {
                 if s.changed {
-                    redo.clear();
+                    own.insert(e.step);
                 }
-                continue;
+                if let Some(glyph) = &s.inside {
+                    inside.insert(e.step, glyph);
+                }
+            }
+            let (step, glyph, redone) = match &e.takes_back {
+                Some(t) => (t.step, t.glyph.as_ref(), t.redo != back),
+                None if back => (e.step, None, false),
+                None => {
+                    // A new change ends the Redo.
+                    if s.changed {
+                        redo.clear();
+                    }
+                    continue;
+                }
             };
-            let about = match (&t.glyph, of) {
-                (Some(glyph), Of::Glyph(_)) => inside.get(&t.step).map_or(*glyph == s.before, |other| glyph == other),
+            let about = match (glyph, of) {
+                (Some(glyph), Of::Glyph(_)) => inside.get(&step).map_or(*glyph == s.before, |other| glyph == other),
                 (Some(_), Of::Font) => false,
                 (None, Of::Glyph(_)) => true,
-                (None, Of::Font) => own.contains(&t.step),
+                (None, Of::Font) => own.contains(&step),
             };
             if !about {
                 continue;
             }
-            if t.redo {
-                taken.remove(&t.step);
-                redo.retain(|(step, _)| *step != t.step);
+            if redone {
+                taken.remove(&step);
+                redo.retain(|(other, _)| *other != step);
             } else {
-                taken.insert(t.step);
-                // What the Glyphs view took back of a glyph, the Glyphs view does again.
-                if t.glyph.is_some() || matches!(of, Of::Font) {
-                    redo.push((t.step, i));
+                // What the glyph took back itself stays the way back.
+                if !taken.insert(step) && glyph.is_none() {
+                    continue;
+                }
+                // What the Glyphs view took back of a glyph, the glyph can bring back too.
+                if glyph.is_some() || matches!(of, Of::Font) || own.contains(&step) {
+                    redo.push((step, i));
                 }
             }
         }
@@ -182,7 +211,7 @@ fn reapply(current: &Font, want: &Font, had: &Font, checked: bool) -> Option<Fon
     macro_rules! plain {
         ($($part:ident),*) => {$(
             if want.$part != had.$part {
-                if checked && current.$part != had.$part {
+                if checked && current.$part != had.$part && current.$part != want.$part {
                     return None;
                 }
                 out.$part = want.$part.clone();
@@ -192,7 +221,7 @@ fn reapply(current: &Font, want: &Font, had: &Font, checked: bool) -> Option<Fon
     macro_rules! shared {
         ($($part:ident),*) => {$(
             if !same(&want.$part, &had.$part) {
-                if checked && !same(&current.$part, &had.$part) {
+                if checked && !same(&current.$part, &had.$part) && !same(&current.$part, &want.$part) {
                     return None;
                 }
                 out.$part = want.$part.clone();
@@ -208,7 +237,7 @@ fn reapply(current: &Font, want: &Font, had: &Font, checked: bool) -> Option<Fon
             if same(w, h) {
                 continue;
             }
-            if checked && !current.glyph(&h.name).is_some_and(|c| c == h) {
+            if checked && !current.glyph(&h.name).is_some_and(|c| c == h || !drawn_differently(c, w)) {
                 return None;
             }
             *out.glyph_mut(&w.name).ok()? = Glyph::clone(w);
@@ -339,11 +368,16 @@ fn gone() -> EngineError {
 /// entry that took a step back this is how it did, so that Redo goes the same way.
 fn goes_whole(doc: &DocState, of: Of, index: usize) -> Result<bool> {
     let entry = doc.history.undo.get(index).ok_or_else(gone)?;
-    if let Some(t) = &entry.takes_back {
-        return Ok(t.whole);
-    }
+    let source = match &entry.takes_back {
+        // Taken back for the whole font, a glyph that brings it back takes its own part.
+        Some(t) if t.glyph.is_none() && matches!(of, Of::Glyph(_)) => {
+            doc.history.undo.iter().find(|e| e.step == t.step && e.takes_back.is_none()).ok_or_else(gone)?
+        }
+        Some(t) => return Ok(t.whole),
+        None => entry,
+    };
     let (want, had) = (was(doc, index)?, after(doc, index));
-    Ok(matches!(of, Of::Font) || is_whole(entry) || parts_differ(&want, &had) || !same_names(&want, &had))
+    Ok(matches!(of, Of::Font) || is_whole(source) || parts_differ(&want, &had) || !same_names(&want, &had))
 }
 
 /// The font with what the entry at `index` changed put back as it was before it, for `of` alone; `None` when that
@@ -542,7 +576,7 @@ pub(super) fn next_of_all(doc: &DocState) -> Value {
 /// `edit.history` with `glyph` or `scope`: its steps, newest first, and what Undo and Redo would do.
 pub(super) fn history(doc: &DocState, of: Of, limit: usize) -> Value {
     let own = Own::of(doc, of);
-    let labels: HashMap<u64, &str> = doc.history.undo.iter().map(|e| (e.step, e.label.as_ref())).collect();
+    let labels: HashMap<u64, &str> = doc.history.undo.iter().chain(&doc.history.redo).map(|e| (e.step, e.label.as_ref())).collect();
     let steps: Vec<Value> = doc
         .history
         .undo
@@ -652,14 +686,30 @@ impl Names {
 /// the whole step.
 fn cancelled<'a>(entries: impl Iterator<Item = &'a HistoryEntry>) -> (HashSet<(u64, Option<String>)>, Names) {
     let (mut out, mut names) = (HashSet::new(), Names::default());
+    // The glyphs of each step, and those left taken back when one glyph brought back its part of a step taken back whole.
+    let mut glyphs: HashMap<u64, Vec<String>> = HashMap::new();
+    let mut left: HashSet<(u64, Option<String>)> = HashSet::new();
     for e in entries {
         let glyph = e.takes_back.as_ref().and_then(|t| t.glyph.as_deref()).map(|g| names.first(g).to_string());
         names.follow(&e.renames);
-        if let Some(t) = &e.takes_back {
-            if t.redo {
-                out.remove(&(t.step, glyph));
-            } else {
-                out.insert((t.step, glyph));
+        let Some(t) = &e.takes_back else {
+            glyphs.insert(e.step, e.direct.iter().map(|d| names.first(d).to_string()).collect());
+            continue;
+        };
+        let step = t.step;
+        if !t.redo {
+            out.insert((step, glyph));
+        } else if glyph.is_none() {
+            out.remove(&(step, None));
+            left.retain(|key| key.0 != step || !out.remove(key));
+        } else {
+            out.remove(&(step, glyph.clone()));
+            left.remove(&(step, glyph.clone()));
+            if out.remove(&(step, None)) && !t.whole {
+                for other in glyphs.get(&step).into_iter().flatten().filter(|other| glyph.as_ref() != Some(*other)) {
+                    out.insert((step, Some(other.clone())));
+                    left.insert((step, Some(other.clone())));
+                }
             }
         }
     }
@@ -712,35 +762,45 @@ pub(super) fn redo_the_rest(doc: &mut DocState, renamed: &mut GlyphRenames, filt
     }
 }
 
-/// Where the newest entry that Redo without `glyph` can take away again is: one that Undo made, with no new change
-/// after it.
-pub(super) fn newest_taking_back(doc: &DocState) -> Option<usize> {
+/// The places of the entries that Redo without `glyph` can take away once the redo list is empty, the next one last: those
+/// that Undo made, with no new change after them. They count in the undo list followed by the redo list, newest last.
+pub(super) fn taking_back(doc: &DocState) -> Vec<usize> {
+    let all = || doc.history.undo.iter().chain(doc.history.redo.iter().rev());
+    let entries: Vec<&HistoryEntry> = all().collect();
     let mut stack: Vec<usize> = Vec::new();
-    for (i, e) in doc.history.undo.iter().enumerate() {
+    for (i, e) in entries.iter().enumerate() {
         let Some(t) = &e.takes_back else {
             stack.clear();
             continue;
         };
-        let entry = |i: &usize| doc.history.undo.get(*i);
+        let entry = |i: &usize| entries.get(*i);
         if let Some(cancels) = t.cancels {
             stack.retain(|i| entry(i).is_some_and(|e| e.step != cancels));
+        } else if t.own_redo {
+            // What took the step back is done with.
+            stack.retain(|i| entry(i).and_then(|e| e.takes_back.as_ref()).is_none_or(|b| b.step != t.step || b.glyph != t.glyph));
         } else {
-            if t.own_redo {
-                // What took the step back is done with.
-                stack.retain(|i| entry(i).and_then(|e| e.takes_back.as_ref()).is_none_or(|b| b.step != t.step || b.glyph != t.glyph));
-            } else {
-                stack.push(i);
-            }
+            stack.push(i);
         }
     }
-    stack.pop()
+    // A step that the glyphs brought back one by one is all there again.
+    let (away, _) = cancelled(all());
+    let steps: HashSet<u64> = away.into_iter().map(|key| key.0).collect();
+    stack.retain(|i| entries.get(*i).and_then(|e| e.takes_back.as_ref()).is_some_and(|t| t.redo || steps.contains(&t.step)));
+    stack
+}
+
+/// The entry that Redo without `glyph` takes away while nothing is on the redo list.
+pub fn newest_taking_back(doc: &DocState) -> Option<&HistoryEntry> {
+    let at = taking_back(doc).pop()?;
+    doc.history.undo.get(at)
 }
 
 /// Redo without `glyph` when the redo list is empty: takes away the newest entry Undo made.
 pub(super) fn redo_newest(s: &mut Session, at: usize, renamed: &mut GlyphRenames, filters: &mut Vec<FilterChange>) -> Result<Arc<str>> {
     let nothing = || EngineError::Disabled("edit.redo".into(), "nothing to redo".into());
     let doc = s.docs_mut().get_mut(at).ok_or(EngineError::NoDocument)?;
-    let index = newest_taking_back(doc).ok_or_else(nothing)?;
+    let index = taking_back(doc).pop().ok_or_else(nothing)?;
     if index + 1 == doc.history.undo.len() {
         let label = super::edit::travel(doc, 1, false, renamed, filters).pop().ok_or_else(nothing)?;
         doc.history.redo.pop();
