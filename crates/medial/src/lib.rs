@@ -92,6 +92,10 @@ const TOUCH: f64 = 0.5;
 /// drawn.
 const JOINS_DRAWN: f64 = 0.015;
 const JOINS_SCALED: f64 = 0.01;
+/// A white wider than this as drawn, in parts of the em, is a counter and stays open, also between two paths that may join.
+const COUNTER: f64 = 0.05;
+/// The least part of a counter, as plain scaling leaves it, that kept strokes leave.
+const COUNTER_LEFT: f64 = 0.25;
 
 /// The most an edge may turn, sideways in parts of its length, and how far its end moves by that at least, in parts of
 /// the em, to show: any edge, and one that is upright or level.
@@ -102,6 +106,10 @@ const HANDLE_TURNS: f64 = 0.25;
 
 /// How far two handles may be from one line, sideways in parts of their length, for a node that counts as smooth.
 const SMOOTH: f64 = 0.035;
+
+/// A closed path that touches no other and has no hollow counts as a dot up to this size, in parts of the em, and while it
+/// is no more than this many times longer one way than the other.
+const DOT: (f64, f64) = (0.25, 1.7);
 
 /// Weights of the equations.
 const RIB: f64 = 6.0;
@@ -258,7 +266,7 @@ struct Drawing {
     side: f64,
     /// The pairs of contours of one direction that touch or overlap: one ink, and each a stroke of its own.
     fused: BTreeSet<(usize, usize)>,
-    /// The pairs that stop just short of one another and may join: no white between them is held.
+    /// The pairs that stop just short of one another and may join: no narrow white between them is held.
     loose: BTreeSet<(usize, usize)>,
 }
 
@@ -475,7 +483,8 @@ fn inked(fine: &[Fine], p: Point) -> bool {
     turns != 0
 }
 
-fn facing(d: &Drawing, flat: &[&Piece], s: Vec2, reach: &Reach, whites: bool) -> Facing {
+/// The ribs and the whites of the drawing. A white between two paths that may join counts from `counter` on.
+fn facing(d: &Drawing, flat: &[&Piece], s: Vec2, reach: &Reach, counter: f64, whites: bool) -> Facing {
     let mut fine = Vec::new();
     for (k, piece) in flat.iter().enumerate() {
         let steps: usize = match piece.c.len() {
@@ -498,9 +507,9 @@ fn facing(d: &Drawing, flat: &[&Piece], s: Vec2, reach: &Reach, whites: bool) ->
         let (a, b) = (contour.get(k).copied().unwrap_or(0), contour.get(f.piece).copied().unwrap_or(0));
         d.fused.contains(&(a.min(b), a.max(b)))
     };
-    let no_white = |k: usize, f: &Fine| {
+    let no_white = |k: usize, f: &Fine, wide: f64| {
         let (a, b) = (contour.get(k).copied().unwrap_or(0), contour.get(f.piece).copied().unwrap_or(0));
-        d.loose.contains(&(a.min(b), a.max(b)))
+        wide <= counter && d.loose.contains(&(a.min(b), a.max(b)))
     };
     // How far the line faces against `n`: -1 squarely.
     let opposed = |f: &Fine, n: Vec2| {
@@ -535,9 +544,9 @@ fn facing(d: &Drawing, flat: &[&Piece], s: Vec2, reach: &Reach, whites: bool) ->
             let buried = !d.fused.is_empty() && inked(&fine, p - n);
             if whites
                 && !buried
-                && let Some((_, on, f)) = nearest(-n, reach.least * 0.3, reach.most * 1.6)
+                && let Some((wide, on, f)) = nearest(-n, reach.least * 0.3, reach.most * 1.6)
                 && opposed(f, n) <= -0.6
-                && !no_white(k, f)
+                && !no_white(k, f, wide)
                 && let Some(to) = other(f, on)
             {
                 let dir = Vec2::new(-n.x / s.x, -n.y / s.y).normalize();
@@ -557,7 +566,10 @@ fn facing(d: &Drawing, flat: &[&Piece], s: Vec2, reach: &Reach, whites: bool) ->
                 let white = |from: &Sum, way: Vec2| {
                     let start = value(&d.points, from);
                     let (far, on, f) = nearest_from(start, way, reach.least * 0.3)?;
-                    if opposed(f, -way) > -0.6 || no_white(k, f) || [1.0, far / 2.0, far - 1.0].into_iter().any(|at| inked(&fine, start + way * at)) {
+                    if opposed(f, -way) > -0.6
+                        || no_white(k, f, far)
+                        || [1.0, far / 2.0, far - 1.0].into_iter().any(|at| inked(&fine, start + way * at))
+                    {
                         return None;
                     }
                     let to = other(f, on)?;
@@ -618,7 +630,7 @@ fn median(mut v: Vec<f64>, at_share: f64) -> Option<f64> {
 /// How thick the strokes of this drawing are (the middle one and a heavy one), and so how far a rib may reach.
 fn measure(d: &Drawing, flat: &[&Piece], em: f64) -> (f64, Reach) {
     let wide = Reach { most: em * 0.30, least: em * 0.004 };
-    let lengths: Vec<f64> = facing(d, flat, Vec2::new(1.0, 1.0), &wide, false).ribs.iter().map(|r| r.length).collect();
+    let lengths: Vec<f64> = facing(d, flat, Vec2::new(1.0, 1.0), &wide, 0.0, false).ribs.iter().map(|r| r.length).collect();
     let middle = median(lengths.clone(), 0.5).unwrap_or(em * 0.08);
     let heavy = median(lengths, 0.9).unwrap_or(em * 0.1);
     (middle, Reach { most: (heavy * 1.5).min(em * 0.30), least: wide.least })
@@ -1176,8 +1188,8 @@ fn smooth(d: &Drawing, x: &mut [Point]) {
 }
 
 /// Whether a side of a control polygon turns or runs backwards in `after`, against `d` scaled by `s`: a bump or a kink.
-/// Serifs are drawn anew to their own size and don't count.
-fn bent(d: &Drawing, flat: &[&Piece], feet: &[BTreeSet<usize>], s: Vec2, em: f64, after: &[Point]) -> bool {
+/// What is drawn `anew` to a size of its own, serifs and dots, does not count.
+fn bent(d: &Drawing, flat: &[&Piece], anew: &[BTreeSet<usize>], s: Vec2, em: f64, after: &[Point]) -> bool {
     let place = |points: &[Point], c: &Ctrl| at(points, c.a).lerp(at(points, c.b), c.w);
     let on: BTreeSet<usize> = d.on.iter().copied().collect();
     let turned = |a: &Ctrl, b: &Ctrl| {
@@ -1194,8 +1206,71 @@ fn bent(d: &Drawing, flat: &[&Piece], feet: &[BTreeSet<usize>], s: Vec2, em: f64
         let (most, seen) = if square { SQUARE_TURNS } else { (if handle { HANDLE_TURNS } else { EDGE_TURNS.0 }, EDGE_TURNS.1) };
         (side > seen * em && side > most * along) || along < -seen * em
     };
-    let serif = |piece: &Piece| feet.iter().any(|f| piece.nodes().all(|i| f.contains(&i)));
+    let serif = |piece: &Piece| anew.iter().any(|f| piece.nodes().all(|i| f.contains(&i)));
     flat.iter().filter(|piece| !serif(piece)).any(|piece| piece.c.windows(2).any(|pair| matches!(pair, [a, b] if turned(a, b))))
+}
+
+/// The nodes of each dot, as of an i or a colon: see [`DOT`].
+fn dots(d: &Drawing, em: f64) -> Vec<BTreeSet<usize>> {
+    let alone = |k: usize| !d.fused.iter().any(|&(a, b)| a == k || b == k);
+    let round = |list: &[Piece]| {
+        let corners: Vec<Point> = list.iter().flat_map(|p| p.c.iter().skip(1)).map(|c| at(&d.points, c.a).lerp(at(&d.points, c.b), c.w)).collect();
+        let next = |k: usize| corners.iter().cycle().skip(k).take(corners.len());
+        // No side of the control polygon turns against the others by more than rounding does.
+        let turns = corners.iter().zip(next(1)).zip(next(2)).map(|((a, b), c)| (*b - *a).cross(*c - *b) * d.side);
+        let hollow = turns.fold(0.0, |most: f64, turn| most.max(-turn)) > 1e-4 * em * em;
+        let [left, bottom, right, top] = bounds_of(&flattened(d, list));
+        let (wide, high) = (right - left, top - bottom);
+        !hollow && wide.min(high) > 0.0 && wide.max(high) <= DOT.0 * em && wide.max(high) <= DOT.1 * wide.min(high)
+    };
+    let found = d.contours.iter().enumerate().filter(|(k, list)| alone(*k) && round(list));
+    found.map(|(_, list)| list.iter().flat_map(Piece::nodes).collect()).collect()
+}
+
+/// Gives each dot its own form in the size `shares` around its place in `plain`, and no more room than the letter has there.
+fn keep_dots(d: &Drawing, dots: &[BTreeSet<usize>], plain: &[Point], shares: Vec2, x: &mut [Point]) {
+    let axis = |p: Point, k: usize| if k == 0 { p.x } else { p.y };
+    for (k, share) in [(0, shares.x), (1, shares.y)] {
+        let span = |points: &[Point], of: &dyn Fn(usize) -> bool| {
+            let places = d.on.iter().filter(|i| of(**i)).map(|&i| axis(at(points, i), k));
+            places.fold((f64::INFINITY, f64::NEG_INFINITY), |b, v| (b.0.min(v), b.1.max(v)))
+        };
+        let (low, high) = span(plain, &|_| true);
+        for dot in dots {
+            let (from, to) = span(&d.points, &|i| dot.contains(&i));
+            let (plain_from, plain_to) = span(plain, &|i| dot.contains(&i));
+            let size = to - from;
+            if !size.is_finite() || size <= 0.0 || high <= low {
+                continue;
+            }
+            // Where the letter ends with the dot, it still does.
+            let (first, last) = (plain_from - low < 0.5, high - plain_to < 0.5);
+            let now = if first && last { high - low } else { (size * share).min(high - low) };
+            let start = if first {
+                low
+            } else if last {
+                high - now
+            } else {
+                ((plain_from + plain_to - now) / 2.0).min(high - now).max(low)
+            };
+            for &i in dot {
+                if let Some(to) = x.get_mut(i) {
+                    *(if k == 0 { &mut to.x } else { &mut to.y }) = start + (axis(at(&d.points, i), k) - from) * now / size;
+                }
+            }
+        }
+    }
+}
+
+/// Whether a counter is all but closed in `after`.
+fn closed(d: &Drawing, whites: &[Pair], s: Vec2, em: f64, after: &[Point]) -> bool {
+    whites.iter().any(|w| {
+        let across = value(&d.points, &w.to) - value(&d.points, &w.from);
+        // Not one that is measured askew to the way its two points lie: they may pass one another and stay apart.
+        let square = w.length > 0.9 * Vec2::new(across.x * s.x, across.y * s.y).hypot();
+        let left = w.dir.dot(value(after, &w.to) - value(after, &w.from));
+        square && across.hypot() > COUNTER * em && left < COUNTER_LEFT * w.length
+    })
 }
 
 // ── What is offered ─────────────────────────────────────────────────────────────────────────────
@@ -1379,13 +1454,16 @@ pub fn keep(contours: &[Contour], scaling: &Scaling) -> Result<Kept, Error> {
     d.loose = loose;
     let flat: Vec<&Piece> = d.contours.iter().flatten().collect();
     let (short, reach) = measure(&d, &flat, scaling.em);
-    let found = facing(&d, &flat, s, &reach, true);
+    let found = facing(&d, &flat, s, &reach, COUNTER * scaling.em, true);
     if found.ribs.is_empty() {
         // Shapes without strokes.
         return Ok(kept(&plain, 1.0));
     }
     let feet = serifs(&d, &scaling.heights, scaling.em, &mut Vec::new());
     let shares = scaling.shares;
+    let dots = dots(&d, scaling.em);
+    // Drawn anew to a size of their own.
+    let anew = [feet.as_slice(), dots.as_slice()].concat();
     let (bottom, top) = d.on.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |b, &i| (b.0.min(at(&d.points, i).y), b.1.max(at(&d.points, i).y)));
     let (left, right) = d.on.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |b, &i| (b.0.min(at(&d.points, i).x), b.1.max(at(&d.points, i).x)));
     let near = |a: f64, b: f64| (a - b).abs() < 0.5;
@@ -1400,7 +1478,8 @@ pub fn keep(contours: &[Contour], scaling: &Scaling) -> Result<Kept, Error> {
     untangled(plain, &d, scaling.em, s, Vec2::new(shares.upright, shares.level), |now| {
         let shares = Shares { upright: now.x, level: now.y, ..shares };
         let mut points = settle(&d, &flat, &found, &feet, s, short, shares, (&scaling.heights, scaling.em))?;
-        if bent(&d, &flat, &feet, s, scaling.em, &points) {
+        keep_dots(&d, &dots, &plain_points, now, &mut points);
+        if closed(&d, &found.whites, s, scaling.em, &points) || bent(&d, &flat, &anew, s, scaling.em, &points) {
             return Ok(None);
         }
         square(&d, held, &plain_points, &mut points);
@@ -1421,20 +1500,32 @@ fn weighed(mut values: Vec<(f64, f64)>) -> Option<f64> {
     middle.map(|v| v.0)
 }
 
+/// The upright strokes, the level ones, and those of the level ones that are bars, in the one drawing and the other.
+struct Thickness {
+    upright: Option<(f64, f64)>,
+    level: Option<(f64, f64)>,
+    bar: Option<(f64, f64)>,
+}
+
 /// How thick the upright and level strokes of `d` are, and of `other`, between the same points. A stroke counts by the
 /// length of its edges, so that the many short ends of serifs do not pass for strokes.
-fn thickness(d: &Drawing, other: &[Point], em: f64) -> (Option<(f64, f64)>, Option<(f64, f64)>) {
+fn thickness(d: &Drawing, other: &[Point], em: f64) -> Thickness {
     let flat: Vec<&Piece> = d.contours.iter().flatten().collect();
     let (_, reach) = measure(d, &flat, em);
-    let found = facing(d, &flat, Vec2::new(1.0, 1.0), &reach, false);
+    let found = facing(d, &flat, Vec2::new(1.0, 1.0), &reach, 0.0, false);
     let long = |k: usize| flat.get(k).map_or(0.0, |p| p.end(&d.points, false).distance(p.end(&d.points, true)));
-    let of = |upright: bool| {
-        let ribs = found.ribs.iter().filter(|r| if upright { r.normal.x.abs() > 0.9 } else { r.normal.y.abs() > 0.9 });
+    let straight = |k: usize| flat.get(k).is_some_and(|p| p.c.len() == 2);
+    let of = |wanted: &dyn Fn(&Pair) -> bool| {
+        let ribs = found.ribs.iter().filter(|r| wanted(r));
         let (a, b): (Vec<_>, Vec<_>) =
             ribs.map(|r| ((r.length, long(r.piece)), (r.normal.dot(value(other, &r.to) - value(other, &r.from)), long(r.piece)))).unzip();
         weighed(a).zip(weighed(b))
     };
-    (of(true), of(false))
+    Thickness {
+        upright: of(&|r| r.normal.x.abs() > 0.9),
+        level: of(&|r| r.normal.y.abs() > 0.9),
+        bar: of(&|r| r.normal.y.abs() > 0.99 && straight(r.piece) && straight(r.other)),
+    }
 }
 
 /// How thick the strokes of a drawing are, and how far its serifs reach and how thick they are, in units.
@@ -1442,6 +1533,8 @@ fn thickness(d: &Drawing, other: &[Point], em: f64) -> (Option<(f64, f64)>, Opti
 pub struct Measured {
     pub upright: Option<f64>,
     pub level: Option<f64>,
+    /// The level strokes between two straight edges alone: a bar, not the top or bottom of a bowl.
+    pub bar: Option<f64>,
     /// Length and thickness; `None` without serifs at one of the heights.
     pub serif: Option<(f64, f64)>,
 }
@@ -1449,11 +1542,11 @@ pub struct Measured {
 /// [`Measured`] of the closed `contours`, with serifs looked for at `heights`; empty for a drawing that can't be measured.
 pub fn measured(contours: &[Contour], em: f64, heights: &[f64]) -> Measured {
     let Some(d) = (em.is_finite() && em > 0.0).then(|| drawing(contours).ok()).flatten() else { return Measured::default() };
-    let (upright, level) = thickness(&d, &d.points, em);
+    let Thickness { upright, level, bar } = thickness(&d, &d.points, em);
     let mut sizes = Vec::new();
     serifs(&d, heights, em, &mut sizes);
     let middle = |of: fn(&(f64, f64)) -> f64| median(sizes.iter().map(of).collect(), 0.5);
-    Measured { upright: upright.map(|s| s.0), level: level.map(|s| s.0), serif: middle(|s| s.0).zip(middle(|s| s.1)) }
+    Measured { upright: upright.map(|s| s.0), level: level.map(|s| s.0), bar: bar.map(|s| s.0), serif: middle(|s| s.0).zip(middle(|s| s.1)) }
 }
 
 /// The other drawing of the same letter, and the letter whose height and strokes set the vertical scale (a capital H)
@@ -1512,8 +1605,8 @@ pub fn blend(contours: &[Contour], second: &Second, scaling: &Scaling) -> Result
     if !(widths.0 > 0.0 && widths.1 > 0.0 && heights.0 > 0.0 && heights.1 > 0.0) {
         return Err(no("there is no letter to measure"));
     }
-    let (mut upright, mut level) = thickness(&d, &o.points, scaling.em);
-    let (cap_upright, cap_level) = thickness(&cap, &cap_other.points, scaling.em);
+    let Thickness { mut upright, mut level, .. } = thickness(&d, &o.points, scaling.em);
+    let Thickness { upright: cap_upright, level: cap_level, .. } = thickness(&cap, &cap_other.points, scaling.em);
     upright = upright.or(cap_upright).or(level).or(cap_level);
     level = cap_level.or(level).or(upright);
     let (Some(upright), Some(level)) = (upright, level) else { return Err(no("there is no stroke to measure")) };
@@ -1761,6 +1854,35 @@ mod tests {
         }
         let (left, right) = (kept.points[0][0].x, kept.points[0][1].x);
         assert!(kept.points[1..].iter().all(|bar| left < bar[0].x && bar[0].x < right && bar[1].x > right));
+    }
+
+    #[test]
+    fn the_stems_of_a_heavy_h_stay_apart_when_only_their_feet_nearly_touch() {
+        // Two stems with slab feet, the feet 10 units apart, and the bar: three paths.
+        let h = drawn(
+            "M0 0 L445 0 L445 90 L370 90 L370 610 L445 610 L445 700 L0 700 L0 610 L75 610 L75 90 L0 90 Z \
+             M455 0 L900 0 L900 90 L825 90 L825 610 L900 610 L900 700 L455 700 L455 610 L530 610 L530 90 L455 90 Z \
+             M200 300 L700 300 L700 400 L200 400 Z",
+        );
+        let kept = keep(&h, &scaling(0.5, 1.0)).unwrap();
+        // The right edge of the left stem and the left edge of the right one: 80 apart in plain scaling.
+        let white = kept.points[1][9].x - kept.points[0][3].x;
+        assert!(white > 20.0, "{white}");
+    }
+
+    #[test]
+    fn the_dot_of_a_narrow_i_stays_round() {
+        let i = drawn(
+            "M0 0 L300 0 L300 60 L180 60 L180 500 L120 500 L120 60 L0 60 Z \
+             M80 640 C80 601 111 570 150 570 C189 570 220 601 220 640 C220 679 189 710 150 710 C111 710 80 679 80 640 Z",
+        );
+        let kept = keep(&i, &scaling(0.7, 1.0)).unwrap();
+        assert!(kept.share > 0.99, "{}", kept.share);
+        let of = |axis: fn(&Point) -> f64| {
+            let places: Vec<f64> = kept.points[1].iter().map(axis).collect();
+            places.iter().copied().fold(f64::MIN, f64::max) - places.iter().copied().fold(f64::MAX, f64::min)
+        };
+        assert!((of(|p| p.x) - 140.0).abs() < 0.5 && (of(|p| p.y) - 140.0).abs() < 0.5);
     }
 
     #[test]

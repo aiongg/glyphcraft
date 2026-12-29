@@ -9,13 +9,6 @@ use super::*;
 
 /// How deep components are followed to the letter they draw.
 const MOST_NESTED: usize = 16;
-/// The least and the most a leaning letter is scaled across, as in [`po::medial`].
-const LEAST: f64 = po::medial::SCALES.0;
-const MOST: f64 = po::medial::SCALES.1;
-/// Most steps to the factor that gives the width asked for.
-const TRIES: usize = 24;
-/// Most times the strokes are kept again, as their thickness changes the width.
-const CORRECTIONS: usize = 6;
 
 /// How the strokes are kept.
 pub(super) struct Strokes {
@@ -31,15 +24,33 @@ pub(super) type Places = Vec<(usize, usize, Point)>;
 pub(super) struct Plan {
     /// By job.
     pub places: Vec<Places>,
-    /// By job: the scale of everything else, about (0, 0). An italic keeps its angle, and its box is where the scale asked
-    /// for puts it.
+    /// By job: the scale of everything else, about (0, 0). An italic keeps its angle: its upright form is scaled, and slanted
+    /// again.
     pub scales: Vec<Affine>,
+    /// By job: the sides of an italic.
+    pub sides: Vec<Option<Sides>>,
     /// By job: the middle of what it draws, before.
     pub middles: Vec<Point>,
     /// `{glyph, layer, share}` of each layer whose strokes are thinner than asked, or it would bend or cross itself.
     pub thinned: Vec<Value>,
     /// `{glyph, reason}` of each layer of a run over `glyphs` that was left alone.
     pub skipped: Vec<Value>,
+}
+
+/// Where the box of an italic begins and ends, before and after its scale about (0, 0).
+#[derive(Clone, Copy)]
+pub(super) struct Sides {
+    before: (f64, f64),
+    after: (f64, f64),
+}
+
+impl Sides {
+    /// Where the place `x` in the box before comes to lie: at the same part of the width.
+    pub(super) fn place(&self, x: f64) -> f64 {
+        let width = self.before.1 - self.before.0;
+        let part = if width > 1e-6 { (x - self.before.0) / width } else { 0.5 };
+        self.after.0 + part * (self.after.1 - self.after.0)
+    }
 }
 
 impl Strokes {
@@ -183,22 +194,6 @@ fn lean(font: &Font, r: &ResolvedTargets<'_>, here: &[po::Contour], side: LayerS
     own.map_or(slant, |own| po::medial::leaning(&own, slant))
 }
 
-/// A leaning letter scaled so that it keeps its angle and its box gets the size asked for: with the height its top moves to
-/// the side by another share than its width has, so the letter itself is scaled by a little more or less.
-struct Leaning {
-    /// The scale asked for.
-    x: f64,
-    y: f64,
-    slant: f64,
-    /// What is scaled plainly.
-    others: Vec<BezPath>,
-    /// All that is drawn, before.
-    all: Vec<BezPath>,
-    before: Rect,
-    /// The width of the letter set upright.
-    upright: f64,
-}
-
 fn box_of(drawn: &[BezPath], m: Affine) -> Option<Rect> {
     drawn.iter().map(|path| (m * path.clone()).bounding_box()).reduce(|a, b| a.union(b))
 }
@@ -213,58 +208,26 @@ fn drawn_at(contours: &[po::Contour], points: &[Vec<Point>]) -> Vec<BezPath> {
     moved.filter_map(|contour| contour.to_bez().ok()).collect()
 }
 
-impl Leaning {
-    /// `None` where nothing leans or nothing is wide enough to measure.
-    fn new(font: &Font, r: &ResolvedTargets<'_>, sel: &Selection, own: &[usize], (x, y): (f64, f64), slant: f64) -> Option<Self> {
-        if slant == 0.0 || (x - y).abs() < 1e-9 || !(LEAST..=MOST).contains(&x) {
-            return None;
-        }
-        let whole = whole_paths(r.parts, sel);
-        let curve = |i: usize| match r.parts.shapes.get(i)? {
-            Shape::Path(path) => path.to_bez().ok(),
-            Shape::Component(c) => font.component_outline(c, &r.master.id).ok(),
-            _ => None,
-        };
-        let some = |i: usize| curve(i).filter(|path| path.segments().next().is_some());
-        let chosen: BTreeSet<usize> = whole.into_iter().chain(sel.shapes.iter().copied()).collect();
-        let others: Vec<BezPath> = chosen.iter().filter(|i| !own.contains(i)).filter_map(|&i| some(i)).collect();
-        let all: Vec<BezPath> = own.iter().filter_map(|&i| some(i)).chain(others.iter().cloned()).collect();
-        let before = box_of(&all, Affine::IDENTITY)?;
-        let upright = box_of(&all, Affine::new([1.0, 0.0, -slant, 1.0, 0.0, 0.0]))?.width();
-        (upright > 1e-6).then_some(Self { x, y, slant, others, all, before, upright })
-    }
-
-    fn map(&self, across: f64) -> Affine {
-        Affine::new([across, 0.0, (self.y - across) * self.slant, self.y, 0.0, 0.0])
-    }
-
-    /// The factor to try after `across`, which gave a box `width` wide, and `last`, the factor and width before it. With
-    /// strokes that stay thick, the width changes by less than the letter does. No box is made narrower than the slant allows.
-    fn next(&self, across: f64, width: f64, last: Option<(f64, f64)>) -> f64 {
-        let slope = last.map(|(at, was)| (width - was) / (across - at)).filter(|slope| slope.is_finite());
-        let slope = slope.map_or(self.upright, |slope| slope.clamp(0.2 * self.upright, 2.0 * self.upright));
-        (across + (self.x * self.before.width() - width) / slope).clamp(LEAST, MOST)
-    }
-
-    /// The factor for the letter itself, as far as it can be told without its strokes.
-    fn across(&self) -> f64 {
-        let mut across = self.x;
-        for _ in 0..TRIES {
-            let Some(now) = box_of(&self.all, self.map(across)) else { break };
-            let next = self.next(across, now.width(), None);
-            if (next - across).abs() < 1e-6 {
-                break;
-            }
-            across = next;
-        }
-        across
-    }
-
-    /// The box, with the nodes of `here` at `points`.
-    fn result(&self, across: f64, here: &[po::Contour], points: &[Vec<Point>]) -> Option<Rect> {
-        let own = box_of(&drawn_at(here, points), Affine::IDENTITY);
-        union(own, box_of(&self.others, self.map(across)))
-    }
+/// The sides of the letter before and after the scale `m`, which puts the nodes of its paths `own`, `here`, at `points`.
+fn sides(
+    font: &Font,
+    r: &ResolvedTargets<'_>,
+    sel: &Selection,
+    (own, here, points): (&[usize], &[po::Contour], &[Vec<Point>]),
+    m: Affine,
+) -> Option<Sides> {
+    let chosen: BTreeSet<usize> = whole_paths(r.parts, sel).into_iter().chain(sel.shapes.iter().copied()).collect();
+    let curve = |i: usize| match r.parts.shapes.get(i)? {
+        Shape::Path(path) => path.to_bez().ok(),
+        Shape::Component(c) => font.component_outline(c, &r.master.id).ok(),
+        _ => None,
+    };
+    let some = |i: usize| curve(i).filter(|path| path.segments().next().is_some());
+    let others: Vec<BezPath> = chosen.iter().filter(|i| !own.contains(i)).filter_map(|&i| some(i)).collect();
+    let drawn: Vec<BezPath> = own.iter().filter_map(|&i| some(i)).collect();
+    let before = union(box_of(&drawn, Affine::IDENTITY), box_of(&others, Affine::IDENTITY))?;
+    let after = union(box_of(&drawn_at(here, points), Affine::IDENTITY), box_of(&others, m))?;
+    Some(Sides { before: (before.x0, before.x1), after: (after.x0, after.x1) })
 }
 
 /// Where every job of a scaling by `lin` puts the nodes of its paths. A layer of a run over `glyphs` for which no master
@@ -283,57 +246,27 @@ pub(super) fn plan(p: &Params, font: &Font, jobs: &mut Vec<Targets>, lin: Affine
         let sel = movable(t, r.parts, r.master)?;
         let (here, shapes) = contours(r.parts, chosen_paths(p, r.parts, &sel)?);
         let slant = lean(font, &r, &here, t.side);
-        let leaning = Leaning::new(font, &r, &sel, &shapes, (x, y), slant);
         let em = f64::from(font.units_per_em);
         let heights = serif_heights(font, r.master);
-        let keep = |across: f64| {
-            let scaling = po::medial::Scaling { x: across, y, em, heights: heights.clone(), shares: strokes.shares, slant };
-            match &strokes.blend {
-                None => po::medial::keep(&here, &scaling).map_err(|e| e.to_string()),
-                Some(wanted) => blended(font, &r, t.side, &shapes, &here, wanted.as_deref(), &scaling),
-            }
-        };
-        let mut across = leaning.as_ref().map_or(x, Leaning::across);
         let mut kept = None;
         if !here.is_empty() {
-            let mut now = match keep(across) {
-                Ok(now) => now,
+            let scaling = po::medial::Scaling { x, y, em, heights, shares: strokes.shares, slant };
+            let made = match &strokes.blend {
+                None => po::medial::keep(&here, &scaling).map_err(|e| e.to_string()),
+                Some(wanted) => blended(font, &r, t.side, &shapes, &here, wanted.as_deref(), &scaling),
+            };
+            match made {
+                Ok(made) => kept = Some(made),
                 Err(why) if many => {
                     out.skipped.push(json!({"glyph": t.glyph, "layer": r.layer.id, "reason": why}));
                     continue;
                 }
                 Err(why) => return Err(p.bad(why)),
-            };
-            // The strokes that stay thick can be what the box ends at.
-            if let Some(l) = &leaning {
-                let asked = x * l.before.width();
-                let mut last: Option<(f64, f64)> = None;
-                let mut best = f64::INFINITY;
-                let (mut at, mut tried) = (across, now.clone());
-                for _ in 0..CORRECTIONS {
-                    let Some(width) = l.result(at, &here, &tried.points).map(|b| b.width()) else { break };
-                    if (width - asked).abs() < best {
-                        best = (width - asked).abs();
-                        (across, now) = (at, tried);
-                    }
-                    let next = l.next(at, width, last);
-                    last = Some((at, width));
-                    if best < 0.25 || next == at {
-                        break;
-                    }
-                    let Ok(kept) = keep(next) else { break };
-                    (at, tried) = (next, kept);
-                }
-            }
-            kept = Some(now);
-        }
-        let mut scale = Affine::new([across, 0.0, (y - across) * slant, y, 0.0, 0.0]);
-        if let Some(l) = &leaning {
-            let points = kept.as_ref().map_or(&[][..], |kept| kept.points.as_slice());
-            if let Some(now) = l.result(across, &here, points) {
-                scale = Affine::translate((x * l.before.x0 - now.x0, 0.0)) * scale;
             }
         }
+        let scale = Affine::new([x, 0.0, (y - x) * slant, y, 0.0, 0.0]);
+        let points = kept.as_ref().map_or(&[][..], |kept| kept.points.as_slice());
+        out.sides.push(if slant == 0.0 { None } else { sides(font, &r, &sel, (&shapes, &here, points), scale) });
         out.scales.push(scale);
         out.middles.push(selection_box(font, r.master, r.parts, &sel).map_or(Point::ZERO, |b| b.center()));
         let mut places = Places::new();
@@ -356,17 +289,17 @@ fn follow_first(font: &Font, jobs: &[Targets], out: &mut Plan) -> Result<()> {
     if jobs.len() < 2 {
         return Ok(());
     }
-    let mut own: HashMap<(&str, String), Affine> = HashMap::new();
-    for ((t, places), scale) in jobs.iter().zip(&out.places).zip(&out.scales) {
+    let mut own: HashMap<(&str, String), (Affine, Option<Sides>)> = HashMap::new();
+    for ((t, places), as_scaled) in jobs.iter().zip(&out.places).zip(out.scales.iter().copied().zip(out.sides.iter().copied())) {
         if !places.is_empty() && t.side == LayerSide::Foreground {
-            own.insert((t.glyph.as_str(), t.layer_id(font)?), *scale);
+            own.insert((t.glyph.as_str(), t.layer_id(font)?), as_scaled);
         }
     }
-    for ((t, places), scale) in jobs.iter().zip(&out.places).zip(&mut out.scales) {
+    for ((t, places), (scale, sides)) in jobs.iter().zip(&out.places).zip(out.scales.iter_mut().zip(&mut out.sides)) {
         if places.is_empty() {
             let shown = shown_first(font, &t.resolve(font)?, t.side);
             if let Some(first) = shown.into_iter().find_map(|(glyph, layer)| own.get(&(glyph, layer.id.clone()))) {
-                *scale = *first;
+                (*scale, *sides) = *first;
             }
         }
     }

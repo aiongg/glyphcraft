@@ -103,7 +103,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Scale",
             [],
             None,
-            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, image?: bool, x: percent, y?: percent (default x), origin?: origin, matchLayers?: bool, copy?: bool, width?: bool} scales about the origin; 100 changes nothing, a negative value also mirrors, corner and cap components included; at most ±1,000,000. `strokes: {method: \"medialAxis\" | \"master\", master?: id, upright?: share, level?: share, serifLength?: share, serifThickness?: share}` keeps the thickness of the strokes of whole closed paths, a share of 1 (the default) being the thickness before: \"medialAxis\" works from the one drawing, \"master\" blends with another master whose drawing matches (`master`, else the first that serves; serif shares do not apply). No node is added or removed; components and anchors scale plainly, except that all of an italic letter keeps its angle, in a box of the size asked for; not with `copy`; with `glyphs`, `layers` may name several. A layer that would cross itself gets thinner strokes and is listed in `thinned` with the share it got (0: plain scaling). `width: true` makes the advance widths of whole layers wider or narrower by the same share, and the outline then scales from x = 0, so both sidebearings scale. `copy: true` leaves what is named as it is and transforms a duplicate of it (of a whole layer: of its paths and components), in the same undo step; the reply's `selection` names the duplicate; not with `image`, `corners` or `caps`; Targets, `image`, origin and `inexact` as for transform.mirrorHorizontal; `matchLayers` and `freed` as for transform.mirrorHorizontal → {glyphs: [names], layers: count, origin?: [x, y], freed?, matched?, skipped?, inexact?, thinned?: [{glyph, layer, share}]}",
+            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, image?: bool, x: percent, y?: percent (default x), origin?: origin, matchLayers?: bool, copy?: bool, width?: bool} scales about the origin; 100 changes nothing, a negative value also mirrors, corner and cap components included; at most ±1,000,000. `strokes: {method: \"medialAxis\" | \"master\", master?: id, upright?: share, level?: share, serifLength?: share, serifThickness?: share}` keeps the thickness of the strokes of whole closed paths, a share of 1 (the default) being the thickness before: \"medialAxis\" works from the one drawing, \"master\" blends with another master whose drawing matches (`master`, else the first that serves; serif shares do not apply). No node is added or removed; components and anchors scale plainly, except that all of an italic letter keeps its angle: the percentages count for its upright form; not with `copy`; with `glyphs`, `layers` may name several. A layer that would cross itself gets thinner strokes and is listed in `thinned` with the share it got (0: plain scaling). `width: true` makes the advance widths of whole layers wider or narrower by the same share, and the outline then scales from x = 0, so both sidebearings scale. `copy: true` leaves what is named as it is and transforms a duplicate of it (of a whole layer: of its paths and components), in the same undo step; the reply's `selection` names the duplicate; not with `image`, `corners` or `caps`; Targets, `image`, origin and `inexact` as for transform.mirrorHorizontal; `matchLayers` and `freed` as for transform.mirrorHorizontal → {glyphs: [names], layers: count, origin?: [x, y], freed?, matched?, skipped?, inexact?, thinned?: [{glyph, layer, share}]}",
             has_doc,
             scale
         )
@@ -935,10 +935,14 @@ fn run_jobs(
             if wider.is_some() && !t.has_lists() {
                 o.x = 0.0;
             }
-            let m = match kept.scales.get(at) {
-                // The box of a letter that keeps its angle goes where `lin` puts it.
-                Some(scale) => Affine::translate(shift + o.to_vec2() - (lin * o).to_vec2()) * *scale,
-                None => Affine::translate(shift) * about(o, lin),
+            let scale = kept.scales.get(at).copied().unwrap_or(lin);
+            let m = match kept.sides.get(at).copied().flatten() {
+                // The box of an italic becomes wider or narrower by another share than its letter: the point of the box that
+                // stays is the same part of its width as before.
+                Some(sides) if bounds.is_some() && !(wider.is_some() && !t.has_lists()) => {
+                    Affine::translate(shift + o.to_vec2() - Vec2::new(sides.place(o.x), (scale * o).y)) * scale
+                }
+                _ => Affine::translate(shift) * about(o, scale),
             };
             // Components keep fractions, so those alone turn about the exact point. With several glyphs the maps are all on the
             // grid, or a component would take up the difference between its own and that of its base.

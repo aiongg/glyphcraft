@@ -194,7 +194,7 @@ details = [
   "At 100 % size, *Medial Axis* changes the strokes alone. The choice and the shares stay for the next letter. *(ours)*",
   "A letter that would bend or cross itself gets thinner strokes, and you are told which and by how much. *(ours)*",
   "Components scale as they are. Anchors and widths go as with plain scaling. *(ours)*",
-  "An italic keeps its angle, and its box still gets the width and height asked for. *(ours)*",
+  "An italic keeps its angle: the percentages count for its upright form. *(ours)*",
 ]
 
 [[group]]
