@@ -226,31 +226,30 @@ pub fn number_or_empty(ui: &mut Ui, name: &str, value: Option<f64>, enabled: boo
     let (least, most) = (f64::MIN, f64::MAX);
     let steps = enabled.then(|| Drag { value: value.unwrap_or(0.0), least, most, tenths: true, fraction: false, grows: false });
     let (held, stepped) = scrub::moved(ui, id, steps);
-    let field = NumberField::new(name.to_owned(), Bind::given(held.or(value))).enabled(enabled).sizing(Sizing::FillWidth).id_salt(name.to_owned());
-    let field = field.label_scrub_only();
-    let (frame, out) = wide(ui, width, |ui| {
+    let (mut response, mut entered) = (None, None);
+    let frame = wide(ui, width, |ui| {
         let frame = Rect::from_min_size(ui.max_rect().min, vec2(width, size::CONTROL));
-        (frame, roomy(ui, name, enabled, |ui| field.show(ui)))
+        roomy(ui, name, enabled, |ui| {
+            let field = NumberField::new(name.to_owned(), Bind::given(held.or(value))).enabled(enabled).sizing(Sizing::FillWidth);
+            let out = field.id_salt(name.to_owned()).label_scrub_only().show(ui);
+            entered = out.events.committed().copied().or(entered);
+            response = Some(out.response);
+        });
+        frame
     });
-    let Some(out) = out else { return stepped.map(Some) };
+    let Some(response) = response else { return stepped.map(Some) };
     if enabled {
-        field::kept(ui, &out.response, Holds::Number);
+        field::kept(ui, &response, Holds::Number);
     }
-    scrub::arrows(ui, frame, id, steps, Count::Multiples, false, Some(out.response.id));
-    stepped.map(Some).or_else(|| out.events.committed().copied())
+    scrub::arrows(ui, frame, id, steps, Count::Multiples, false, Some(response.id));
+    stepped.map(Some).or(entered)
 }
 
-/// A field with room for the arrows before its number.
-fn roomy<R>(ui: &mut Ui, name: &str, enabled: bool, add: impl FnOnce(&mut Ui) -> R) -> Option<R> {
+/// A field with room for the arrows before its number. craft may run `add` more than once, and each run has to show the
+/// field: only one of them is seen.
+fn roomy(ui: &mut Ui, name: &str, enabled: bool, mut add: impl FnMut(&mut Ui)) {
     let side = SideLabel::new().kind(LabelKind::Glyph(GlyphLabel::text(scrub::ROOM.to_owned()))).layout(FieldLayout::Inside);
-    // craft may run the body more than once; only one run shows the field.
-    let (mut add, mut out) = (Some(add), None);
-    let _ = Field::new(name.to_owned())
-        .side(side)
-        .id_salt(name.to_owned())
-        .enabled(enabled)
-        .show(ui, |ui, _| out = add.take().map(|add| add(ui)).or(out.take()));
-    out
+    let _ = Field::new(name.to_owned()).side(side).id_salt(name.to_owned()).enabled(enabled).show(ui, |ui, _| add(ui));
 }
 
 /// What a drag on a slider asks for. From `Begin` to `End` it is one step of Undo.
@@ -284,8 +283,6 @@ pub fn slider_in_row(ui: &mut Ui, label: &str, value: Option<f64>, range: std::o
     let slid = wide(ui, length, |ui| slider.tooltip(label.to_owned()).id_salt(label.to_owned()).show(ui));
     // Different numbers have no number to step: the field then only takes one for all of them.
     let mixed = value_now.is_none();
-    let field = NumberField::new(label.to_owned(), Bind::given(number)).range(range).enabled(enabled).sizing(Sizing::FillWidth);
-    let field = field.label_scrub_only().display_max_decimals(2).id_salt((label, "number"));
     let by_arrow = ui.scope_id().with((label, "step"));
     let steps = value_now.filter(|_| enabled).map(|value| Drag { value, least, most, tenths: true, fraction: false, grows: false });
     let (_, stepped) = scrub::moved(ui, by_arrow, steps);
@@ -297,17 +294,25 @@ pub fn slider_in_row(ui: &mut Ui, label: &str, value: Option<f64>, range: std::o
         }
         out.events.committed().and_then(|typed| typed.trim().replace(',', ".").parse::<f64>().ok()).filter(|typed| typed.is_finite())
     } else {
-        let (frame, out) = wide(ui, SLIDER_NUMBER, |ui| {
+        let (mut response, mut entered) = (None, None);
+        let frame = wide(ui, SLIDER_NUMBER, |ui| {
             let frame = Rect::from_min_size(ui.max_rect().min, vec2(SLIDER_NUMBER, size::CONTROL));
-            (frame, roomy(ui, label, enabled, |ui| field.show(ui)))
+            roomy(ui, label, enabled, |ui| {
+                let field = NumberField::new(label.to_owned(), Bind::given(number.clone())).range(range.clone()).enabled(enabled);
+                let field = field.sizing(Sizing::FillWidth).label_scrub_only().display_max_decimals(2);
+                let out = field.id_salt((label, "number")).show(ui);
+                entered = out.edit.events.committed().copied().flatten().or(entered);
+                response = Some(out.edit.response);
+            });
+            frame
         });
-        out.and_then(|out| {
+        if let Some(response) = response {
             if enabled {
-                field::kept(ui, &out.edit.response, Holds::Number);
+                field::kept(ui, &response, Holds::Number);
             }
-            scrub::arrows(ui, frame, by_arrow, steps, Count::Multiples, false, Some(out.edit.response.id));
-            out.edit.events.committed().copied().flatten()
-        })
+            scrub::arrows(ui, frame, by_arrow, steps, Count::Multiples, false, Some(response.id));
+        }
+        entered
     };
     let typed = stepped.or(typed);
     let mut asks: Vec<Slide> = typed.map(Slide::Set).into_iter().collect();
