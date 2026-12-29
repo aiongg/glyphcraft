@@ -34,6 +34,7 @@ pub(crate) fn spaced(nodes: Vec<Node>, closed: bool, way: &[Point], apart: f64) 
         }
         knots.remove(gone);
     }
+    smooth_through(&mut knots, closed);
     written(knots, closed)
 }
 
@@ -129,6 +130,27 @@ fn crowded(knots: &[Knot], closed: bool, apart: f64) -> Option<usize> {
             (false, false) => Some(if gap(i + count - 1, i) < gap(j, j + 1) { i } else { j }),
         }
     })
+}
+
+/// Lays the two handles of every node that is no corner on one line through it, and calls the node smooth.
+fn smooth_through(knots: &mut [Knot], closed: bool) {
+    for i in 0..knots.len() {
+        if corner(knots, i, closed) {
+            continue;
+        }
+        let Some(knot) = knots.get_mut(i) else { continue };
+        let (Some(a), Some(b)) = (knot.before, knot.after) else { continue };
+        let p = knot.node.point();
+        let (into, out) = (p - a, b - p);
+        if into.hypot() > 1e-9 && out.hypot() > 1e-9 {
+            let along = into / into.hypot() + out / out.hypot();
+            if along.hypot() > 1e-9 {
+                let along = along / along.hypot();
+                (knot.before, knot.after) = (Some(p - along * into.hypot()), Some(p + along * out.hypot()));
+                knot.node.smooth = true;
+            }
+        }
+    }
 }
 
 /// The place in `way` nearest to `p`.
