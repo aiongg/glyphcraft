@@ -184,6 +184,7 @@ icon_set![
     "pin",
     "play",
     "plus",
+    "pop-out",
     "preview",
     "print",
     "quadratic",

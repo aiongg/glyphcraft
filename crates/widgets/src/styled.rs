@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use egui::{Color32, Painter, Pos2, Ui, vec2};
 use glyphcraft_geom::Affine;
-use glyphcraft_kit::controls::{Slide, icon_toggle, pick, slider};
+use glyphcraft_kit::controls::{Slide, field_row, icon_toggle, pick, pick_parted, slider_in_row};
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::letters::{BezPath, fill};
 use glyphcraft_kit::{Cx, Value, json};
@@ -39,7 +39,7 @@ pub struct Item {
     pub glyph: String,
     pub x: f64,
     pub advance: f64,
-    /// Which of the styles it is drawn in: only *Show All Instances* has more than one.
+    /// Which of the styles it is drawn in: only *All Styles* has more than one.
     style: usize,
 }
 
@@ -69,6 +69,17 @@ impl Style {
     }
 }
 
+/// What was chosen for a preview, to begin another one with.
+#[derive(Clone)]
+pub struct Choices {
+    shows: Shows,
+    sliders: Vec<f64>,
+    swapped: bool,
+    turned: bool,
+    blurred: bool,
+    palette: usize,
+}
+
 #[derive(Default)]
 pub struct Styled {
     pub shows: Shows,
@@ -96,12 +107,27 @@ fn located(doc: &DocState, values: &[f64]) -> Value {
 }
 
 impl Styled {
+    pub fn choices(&self) -> Choices {
+        let Styled { shows, ref sliders, swapped, turned, blurred, palette, .. } = *self;
+        Choices { shows, sliders: sliders.clone(), swapped, turned, blurred, palette }
+    }
+
+    pub fn begin_with(&mut self, choices: Choices) {
+        let Choices { shows, sliders, swapped, turned, blurred, palette } = choices;
+        (self.shows, self.sliders, self.swapped, self.turned, self.blurred, self.palette) = (shows, sliders, swapped, turned, blurred, palette);
+    }
+
     /// The list of what can be shown; `all`: also one letter in every instance.
     pub fn choose(&mut self, ui: &mut Ui, doc: &DocState, all: bool, width: f32) {
         let mut choices = vec![(Shows::Master, "This Master".to_owned())];
         choices.extend(instances(doc).map(|(at, instance)| (Shows::Instance(at), instance.name.clone())));
+        // A line after the master, and one after the instances.
+        let mut lines = vec![1];
+        if choices.len() > 1 {
+            lines.push(choices.len());
+        }
         if all && choices.len() > 2 {
-            choices.push((Shows::All, "Show All Instances".to_owned()));
+            choices.push((Shows::All, "All Styles".to_owned()));
         }
         if !doc.font.axes.is_empty() {
             choices.push((Shows::Sliders, "Axis Sliders".to_owned()));
@@ -111,7 +137,7 @@ impl Styled {
             self.shows = Shows::Master;
         }
         let names: Vec<String> = choices.iter().map(|(_, name)| name.clone()).collect();
-        if let Some((shows, _)) = pick(ui, "Preview Shows", now.unwrap_or(0), &names, width).and_then(|at| choices.get(at)) {
+        if let Some((shows, _)) = pick_parted(ui, "Preview Shows", now.unwrap_or(0), &names, &lines, width).and_then(|at| choices.get(at)) {
             self.shows = *shows;
         }
     }
@@ -157,7 +183,7 @@ impl Styled {
             if low >= high {
                 continue;
             }
-            for slide in slider(ui, &axis.name, *value, low..=high, true) {
+            for slide in field_row(ui, &axis.name, |ui| slider_in_row(ui, &axis.name, Some(*value), low..=high, true)) {
                 match slide {
                     // A drag gives whole numbers where the axis is long enough; a typed value stays.
                     Slide::To(to) => *value = if high - low >= 10.0 { to.round() } else { to }.clamp(low, high),
@@ -181,7 +207,7 @@ impl Styled {
         self.shows == Shows::Master
     }
 
-    /// The letters with their places between the masters; `current` is the one that *Show All Instances* is about. `None`
+    /// The letters with their places between the masters; `current` is the one that *All Styles* is about. `None`
     /// until the engine has answered.
     pub fn line(
         &mut self,

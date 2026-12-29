@@ -325,6 +325,8 @@ pub struct Stand {
     pub picture: bool,
     /// The selected width point of a stroke in the open letter: the shape, the node that ends its segment, its number there.
     pub width_point: Option<(usize, usize, usize)>,
+    /// The preview has a window of its own (22.2.17), so none stands below the canvas.
+    pub preview_out: bool,
 }
 
 /// Kerning pairs of a font, each side as the commands spell it: a glyph's name or `@group`.

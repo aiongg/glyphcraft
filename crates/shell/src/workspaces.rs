@@ -70,7 +70,7 @@ impl Default for Workspaces {
 
 /// Whether the app has this panel now.
 fn known(panel: &PanelId) -> bool {
-    *panel == PAGE || list::surface(panel.0).is_some_and(|surface| surface.kind == Kind::Panel)
+    *panel == PAGE || dock::all().any(|own| own == *panel)
 }
 
 impl Workspaces {

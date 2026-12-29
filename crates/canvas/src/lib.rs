@@ -29,10 +29,12 @@
 //! | `pairs` | group members and the measurement line at the text cursor |
 //! | `typing` | the Text tool |
 //! | `foot` | the foot of the tab |
+//! | `alone` | the preview in a window of its own |
 //! | `features` | the features the lines are set with, and their menu |
 #![forbid(unsafe_code)]
 
 mod accents;
+mod alone;
 mod behind;
 mod camera;
 mod cloud;
@@ -68,13 +70,16 @@ mod widths;
 
 use egui::Rect;
 use glyphcraft_kit::engine::model::LayerSide;
-use glyphcraft_kit::{Cx, Fit, Look, Part, RowDef, RowState, Tool, Ui, Value, size};
+use glyphcraft_kit::{Cx, Fit, Look, Part, PartDef, RowDef, RowState, Tool, Ui, Value, size};
 
 use plan::Plan;
 
 pub fn part() -> Box<dyn Part> {
     Box::new(Canvas::default())
 }
+
+/// The parts of the canvas that are windows.
+pub const PARTS: [PartDef; 1] = [PartDef::new(foot::WINDOW, || Box::new(alone::Alone::default()))];
 
 /// The menu rows the canvas carries out.
 pub const ROWS: [RowDef; 25] = [
@@ -267,7 +272,7 @@ impl Part for Canvas {
         let (Some(tab), Some(doc)) = (cx.tab(), cx.doc()) else { return };
         let all = ui.max_rect();
         let (rest, foot) = all.split_top_bottom_at_y(all.bottom() - size::FOOT);
-        let strip = if cx.is_on(PREVIEW) { self.strip.height(rest.height()) } else { 0.0 };
+        let strip = if cx.is_on(PREVIEW) && !cx.stand.preview_out { self.strip.height(rest.height()) } else { 0.0 };
         let (room, strip) = rest.split_top_bottom_at_y(rest.bottom() - strip);
         let compiled = self.features.of_tab(ui, cx);
         let plan = self.plan.of(doc, tab, f64::from(room.width()), compiled.as_ref());
@@ -372,7 +377,7 @@ impl Part for Canvas {
         menu::show(ui, &response, &page, &self.hand);
         editing::show(ui, &page);
         if strip.is_positive() {
-            self.strip.show(ui, strip, &page);
+            self.strip.show(ui, strip, &page, tab, false);
         }
         let foot = Rect::from_min_max(foot.min, all.max);
         glyphcraft_kit::theme::as_window(ui, foot, |ui| {

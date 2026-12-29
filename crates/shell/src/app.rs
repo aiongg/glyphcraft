@@ -737,7 +737,9 @@ impl App {
     /// Draws with the window's own parts at hand, then carries out what they asked for.
     pub(crate) fn draw(&mut self, draw: impl FnOnce(Split<'_>)) {
         let asks = std::cell::RefCell::default();
-        let stand: Arc<Stand> = Arc::new(self.window.stand.clone());
+        let mut stand = self.window.stand.clone();
+        stand.preview_out = self.window.open.contains(&surfaces::PREVIEW);
+        let stand: Arc<Stand> = Arc::new(stand);
         let font = self.window.font;
         let desk = self.desks.entry(font.unwrap_or(0)).or_default();
         let doc = self.session.documents().iter().find(|doc| Some(doc.id) == font);

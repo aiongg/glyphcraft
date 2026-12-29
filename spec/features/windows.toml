@@ -527,3 +527,15 @@ rows = [
   { label = "Show in Finder", serves = ["14.2.1"], note = "*Show in Folder* on Windows and Linux" },
   { label = "Back", serves = ["14.2.3"], note = "after an error: to the choices" },
 ]
+
+[[group.f]]
+id = "22.2.17"
+name = "Preview"
+what = "The preview strip in a window of its own, for a second screen."
+how = "The arrow out of the square at the foot of a tab."
+when = "v1"
+ref = "ours"
+serves = ["11.6", "9.2.2"]
+rows = [
+  { label = "Letters", serves = ["11.6"], note = "the line of the tab the window of the font shows, with what the menu and the three switches of the strip choose; a short line shows whole" },
+]
