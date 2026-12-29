@@ -470,6 +470,9 @@ impl<'a> Renamer<'a> {
             return Rewritten { still_used: old_words(code), too_large: true, ..Rewritten::default() };
         }
         let known = self.known;
+        // Rules that are switched off follow too. Both texts have the same places.
+        let (stored, shown) = (code, crate::rules::off::shown(code));
+        let code = shown.as_ref();
         let mut edits: Vec<(Range<usize>, String)> = Vec::new();
         let mut renamed: Vec<(String, usize)> = Vec::new();
         let mut still: Vec<String> = Vec::new();
@@ -537,10 +540,10 @@ impl<'a> Renamer<'a> {
         if let Some(at) = beyond {
             still.extend(old_words(code.get(at..).unwrap_or_default()));
         }
-        let mut out = Rewritten::from_edits(code, edits, renamed, still);
+        let mut out = Rewritten::from_edits(stored, edits, renamed, still);
         // Which names an unexpanded range holds is unknown: whatever the code still spells is listed.
         if unread {
-            let left = old_words(out.code.as_deref().unwrap_or(code));
+            let left = old_words(out.code.as_deref().unwrap_or(stored));
             let new: Vec<String> = left.into_iter().filter(|n| !out.still_used.contains(n)).collect();
             out.still_used.extend(new);
         }

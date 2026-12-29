@@ -13,6 +13,7 @@
 //! Where live code follows the rule on its line, a line break is put behind the rule, and the first mark is
 //! [`OFF_JOINED`]: switching the rule on takes the break out again.
 
+use std::borrow::Cow;
 use std::ops::Range;
 
 use super::comments;
@@ -68,6 +69,11 @@ pub(super) fn uncover(code: &str) -> Option<(String, Vec<Off>)> {
         return None;
     }
     Some((blanked(code, &taken)?, taken))
+}
+
+/// `code` as the reader sees it, with the rules that are off laid open: as long as `code`, byte for byte.
+pub(crate) fn shown(code: &str) -> Cow<'_, str> {
+    uncover(code).map_or(Cow::Borrowed(code), |(shown, _)| Cow::Owned(shown))
 }
 
 /// `code` with spaces for the marks.

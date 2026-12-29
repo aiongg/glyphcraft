@@ -444,7 +444,7 @@ against the reference's output.
 Automatic classes (`autoClass.general`): the reference's menu under + offers `All`, `AllLetters`, `Uppercase`, `Lowercase`,
 `ArabicLetters`, `DevaFullforms`, `DevaHalfforms`, `DevaIMatras`, `DevaIMatraRephs`, `DevaIMatraAnusvaras`,
 `DevaIMatraRephAnusvaras`, `DevaIMatraCandraBindus`, `CombiningMarks`, `CombiningTopAccents` and `CombiningNonTopAccents`
-(observed). GlyphCraft writes them all, one glyph name per line in glyph order as the corpus has it. No source says which glyphs
+(observed). GlyphCraft writes them all, and `WordLetters` and `InsideWord` of its own (§ 14, "The start and end of a word"), one glyph name per line in glyph order as the corpus has it. No source says which glyphs
 the reference puts into those after `Lowercase`: the members, listed in `crates/features/src/auto/classes.rs`, are ours, by the
 category, script and name of the glyphs. `font.features.addClass` with `automatic` adds one, Update brings it up to date, and
 `font.features.listAvailable` gives them as `classes` with the number of glyphs each would hold.
@@ -949,6 +949,13 @@ same thing. Code: `crates/features/src/rules/`.
 - `feature`, `lookup`, `script`, `languages`, `flags`, `condition`, `build`: what holds at the rule's
   place. A lookup in a prefix has no feature; `usedIn` lists the features that run it.
 - `origin`: `generated` in an automatic entry, `app` between the marks below, else `hand`.
+- `name` and `active`: see "Names" and "Rules that are off" below.
+- `fits` says that three columns can show the rule: one glyph changes into one other, there is at most
+  one place on each side and at least one, and no lookup runs. `form` is then `between`, `after` (only
+  `before` is given) or `before` (only `after` is given). The `text` of a rule that does not fit is
+  given up to 20,000 characters, of others up to 2,000.
+- With `columns`, each place has its `members` as they are written (glyphs, classes, conditions), each
+  with its glyphs and whether glyphs added later can join it (`live`), and each rule has `taken`.
 - Not covered: kerning, marks and alternate layers, which become lookups when the font is built and
   stand in no entry (`font.features.expandCode` with `includeImplicit` shows what of them is code).
 
@@ -968,14 +975,86 @@ sub f_f_i by f_f_i.swsh;
 The name behind the colon is their maker, the part of the app they were made in. A mark without its
 end marks nothing.
 
-### Writing (`font.features.addRule`, `setRule`, `moveRule`, `removeRules`, `holdException`)
+**Names.** `# GlyphCraft rule: Short f` right above a rule is its name, at most 100 characters. A rule
+by hand can have one too. The comment moves, is copied and is taken out with the rule.
+
+**Rules that are off** stand where they stood, each line behind a mark. For a compiler, in an exported
+source too, they are comments:
+
+```
+# GlyphCraft off: sub f' [quoteright quotedblright] by f.short;
+```
+
+The app reads such a rule like the others, with its place, its name and its id, and its letters follow
+a rename. Switching it on takes the marks out, and the code is byte for byte what it was. Where other
+code stands behind the rule on its line, the first mark is `# GlyphCraft off, joined:`, and a line
+break is put behind the rule, which goes again with the mark. A rule that is off takes no letters, and
+an exception that is off keeps none.
+
+### Never used (`taken`)
+
+`by` lists the glyphs of a rule that an earlier rule of the feature takes: wherever the rule fits with
+that glyph, the earlier one fits too. `neverUsed` says that this holds for every glyph of one column.
+
+- In one lookup the first rule that fits wins, exceptions included.
+- A rule in an earlier lookup counts when it surely puts another glyph there: it is for the same
+  language, condition and build, its lookup flags see the same neighbors, and no lookup up to the
+  rule's own gives the glyph or its neighbors again.
+- `known: false`, with `why`, when an earlier rule may take everything and one of these does not hold,
+  when the feature runs lookups that stand elsewhere, when glyphs can't be read, and for rules of
+  another shape than one changing glyph with at most one place on each side.
+- Not found: several rules that take a rule only together, each a part of its left and a part of its
+  right glyphs. Rules of other features are not looked at, since a user can turn those off.
+- The work grows with the glyphs of a rule, not with the pairs of them. A feature with more than 4,000
+  rules gets no answer.
+
+### The start and end of a word
+
+`"<start>"` in `before` and `"<end>"` in `after`, alone or in one list with glyphs. Feature code has no
+sign for the end of a text, so the rule is written the other way round, as a lookup of its own:
+
+```
+lookup wordEdge1 {
+    lookupflag IgnoreMarks;
+    sub f' [b h k l] by f.short;
+    ignore sub f' @WordLetters, f' @InsideWord @WordLetters;
+    sub f' by f.short;
+    lookupflag 0;
+} wordEdge1;
+```
+
+- It reads back as one rule. A block that was changed by hand to say something else reads as the single
+  rules in it.
+- **What counts as a letter.** `@WordLetters`: the letters of every script and the figures, without
+  raised figures and fractions. `@InsideWord`: the same with the apostrophe (`'`, `’`) and the middle dot
+  (`·`), which belong to a word between two letters. So `f1` and `don’t` are one word, the s of `dogs’`
+  ends one, and a hyphen, a period, a space and every other sign ends a word. Marks are passed over,
+  unless the rule names one.
+- The two are automatic classes. The command adds those the font lacks in the same undo step, and
+  Update keeps them up to date. A class of that name made by hand is left as it is and counts.
+- **Order.** `ignore` ends the search of its whole lookup. In a shared lookup it would keep the letter
+  from every rule below, therefore the lookup of its own. Rules below it see the text as it left it, and
+  rules on its two sides are no longer in one lookup: a new one goes behind the rules an exception
+  above it is for, and `warnings` names those that a `below` parts from their exception.
+- An exception can't have it, and it can't stand in a named lookup.
+
+### Writing (`font.features.addRule`, `setRule`, `duplicateRule`, `moveRule`, `removeRules`, `holdException`)
 
 Each command changes one stretch of one entry, one undo step; every other byte stays as it is.
 
-- **Letters** are given as a glyph name, `"@Class"` or a list of both. Substitutions of every kind
+- **Letters** are given as a glyph name, `"@Class"`, a condition such as `"$[category == \"Number\"]"` or a
+  list of them. Substitutions of every kind
   can be written, with letters before and after, and exceptions. Moving and spacing rules can be
   read, moved and taken out, not yet changed; so can rules that run named lookups on their letters,
   of which `before` and `after` can be changed.
+- **Groups that new glyphs join.** A condition or an automatic class. A kerning group is
+  `$[rightKerningGroup == "O"]` beside the glyph on its right and `leftKerningGroup` beside the one on
+  its left. `font.features.addClass` with `rules` writes a smart filter as such a class; a later change
+  of the filter does not change the class. Beside other letters, none of them is taken for the letters
+  that change or their results, unless all become one glyph: the two sides must stay equally long.
+- **A name alone** is written without a check, so rules in broken code can be named.
+- **Duplicate** writes the rule once more right below itself, with its name, and off when it is off.
+- **Several edits in one undo step**, such as a class and the rule that uses it: `command.batch`.
 - **A new rule** goes between the marks of its maker, in the entry of its feature, which is made
   when the font has none. Rules that look at neighbors go before the first rule of their language,
   others behind its last one: a general rule that comes first takes the letter away from the rule

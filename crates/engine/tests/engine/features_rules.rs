@@ -451,3 +451,141 @@ fn a_rule_that_an_exception_can_not_reach_is_named() {
     let reply = add(&mut s, json!({"input": ["s", "t"], "results": ["s_t"]}));
     assert_eq!(reply["warnings"], json!(["the exception `ignore sub t' [a c e];` has no effect on `sub s t by s_t;`"]));
 }
+
+// ── Names, rules that are off, the start and end of a word ──────────────────────────────────────
+
+/// A font with letters, figures and the signs beside them.
+fn words_font() -> Session {
+    let mut s = Session::with_document();
+    for name in ["f.short", "f.alt", "one", "hyphen", "quoteright", "period", "acutecomb"] {
+        if s.font().unwrap().glyphs.get(name).is_none() {
+            run(&mut s, "glyph.newGlyph", json!({"name": name}));
+        }
+    }
+    s
+}
+
+#[test]
+fn a_rule_at_the_end_of_a_word_changes_that_letter_and_no_other() {
+    let mut s = words_font();
+    let end = add(&mut s, json!({"input": ["f"], "results": ["f.short"], "after": [["<end>", "k"]], "name": "Short f"}));
+    assert_eq!(end["warnings"], json!([]));
+    // A rule below it still has its turn at the same letter.
+    run(&mut s, "font.features.addRule", json!({"below": end["id"], "input": ["f"], "results": ["f.alt"], "after": ["a"]}));
+    let read = rules(&mut s, json!({"columns": true}));
+    assert_eq!(read.len(), 2, "{}", code(&mut s, "calt"));
+    assert_eq!((read[0]["fits"].clone(), read[0]["form"].clone(), read[0]["name"].clone()), (json!(true), json!("before"), json!("Short f")));
+    assert_eq!((read[0]["after"][0]["edge"].clone(), read[0]["after"][0]["glyphs"].clone()), (json!(true), json!(["k"])));
+    let members: Vec<Value> = read[0]["after"][0]["members"].as_array().unwrap().iter().map(|m| m["text"].clone()).collect();
+    assert_eq!(members, ["k", "<end>"]);
+    for (text, want) in [
+        ("of", "o f.short"),
+        ("off", "o f f.short"),
+        ("ofk", "o f.short k"),
+        ("ofo", "o f o"),
+        ("fa", "f.alt a"),
+        // Figures belong to a word, a hyphen and a period end it, an apostrophe only at its end.
+        ("f1", "f one"),
+        ("f-o", "f.short hyphen o"),
+        ("f.", "f.short period"),
+        ("f\u{2019}s", "f quoteright s"),
+        ("f\u{2019}", "f.short quoteright"),
+        ("f\u{301}", "f.short acutecomb"),
+        ("f\u{301}o", "f acutecomb o"),
+    ] {
+        assert_eq!(shaped(&s, text), want, "{text}: {}", code(&mut s, "calt"));
+    }
+    let classes = &s.font().unwrap().features.classes;
+    assert_eq!(classes.iter().map(|c| (c.name.as_str(), c.automatic)).collect::<Vec<_>>(), [("WordLetters", true), ("InsideWord", true)]);
+    // One undo step for the rule and its classes.
+    run(&mut s, "edit.undo", json!({}));
+    run(&mut s, "edit.undo", json!({}));
+    assert!(s.font().unwrap().features.classes.is_empty());
+}
+
+#[test]
+fn a_rule_at_the_start_of_a_word_or_for_a_whole_word_changes_the_right_letter() {
+    let mut s = words_font();
+    let start = add(&mut s, json!({"input": ["f"], "results": ["f.short"], "before": ["<start>"]}));
+    for (text, want) in
+        [("fof", "f.short o f"), ("o-f", "o hyphen f.short"), ("1f", "one f"), ("o\u{2019}f", "o quoteright f"), ("\u{2019}f", "quoteright f.short")]
+    {
+        assert_eq!(shaped(&s, text), want, "{text}");
+    }
+    let id = run(&mut s, "font.features.setRule", json!({"id": start["id"], "after": ["<end>"]}))["id"].clone();
+    for (text, want) in [("f", "f.short"), ("fo", "f o"), ("of", "o f"), ("o-f-o", "o hyphen f.short hyphen o")] {
+        assert_eq!(shaped(&s, text), want, "{text}");
+    }
+    // Without its places at the word it is a rule like any other again.
+    run(&mut s, "font.features.setRule", json!({"id": id, "before": ["o"], "after": []}));
+    assert_eq!(code(&mut s, "calt"), "# GlyphCraft rules: Features\nsub o f' by f.short;\n# GlyphCraft rules end");
+    refused(
+        &mut s,
+        "font.features.addRule",
+        json!({"feature": "calt", "input": ["f"], "results": ["f.alt"], "before": ["<start>", "o"]}),
+        "one place",
+    );
+}
+
+#[test]
+fn names_and_rules_that_are_off_survive_every_format() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-rule-names-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for file in ["Names.glyphcraft", "Names.glyphs", "Names.ufo"] {
+        let mut s = words_font();
+        let one = add(&mut s, json!({"input": ["f"], "results": ["f.short"], "after": ["k"], "name": "Before k"}));
+        add(&mut s, json!({"input": ["f"], "results": ["f.alt"], "after": ["<end>"], "name": "At the end", "active": false}));
+        let path = dir.join(file).to_string_lossy().into_owned();
+        run(&mut s, "file.saveAs", json!({"path": path}));
+        let mut other = Session::new();
+        run(&mut other, "file.open", json!({"path": path}));
+        let read: Vec<(Value, Value, Value)> =
+            rules(&mut other, json!({"feature": "calt"})).iter().map(|r| (r["name"].clone(), r["active"].clone(), r["form"].clone())).collect();
+        let want = [("Before k", true), ("At the end", false)].map(|(name, active)| (json!(name), json!(active), json!("before")));
+        assert_eq!(read.len(), 2, "{file}");
+        assert!(want.iter().all(|w| read.contains(w)), "{file}: {read:?}");
+        assert_eq!(shaped(&other, "fkf"), "f.short k f", "{file}");
+        assert!(one["id"].is_string());
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_rule_switched_off_does_nothing_and_comes_back_as_it_was() {
+    let mut s = words_font();
+    for p in [
+        json!({"input": ["f"], "results": ["f.short"], "after": ["<end>"]}),
+        json!({"input": ["f"], "results": ["f.alt"], "after": ["k"], "name": "K"}),
+    ] {
+        let id = add(&mut s, p)["id"].clone();
+        let before = code(&mut s, "calt");
+        let shape = shaped(&s, "fkf");
+        run(&mut s, "font.features.setRule", json!({"id": id, "active": false}));
+        assert_ne!(shaped(&s, "fkf"), shape);
+        assert_eq!(rules(&mut s, json!({"ids": [id]}))[0]["active"], false, "it keeps its id");
+        run(&mut s, "font.features.setRule", json!({"id": id, "active": true}));
+        assert_eq!(code(&mut s, "calt"), before);
+        assert_eq!(shaped(&s, "fkf"), shape);
+    }
+}
+
+#[test]
+fn a_duplicate_stands_right_below_and_live_classes_do_not_change_beside_others() {
+    let mut s = words_font();
+    let end = add(&mut s, json!({"input": ["f"], "results": ["f.short"], "after": ["<end>"], "name": "End"}));
+    let copy = run(&mut s, "font.features.duplicateRule", json!({"id": end["id"]}));
+    let read = rules(&mut s, json!({"columns": true}));
+    assert_eq!((read.len(), read[1]["id"].clone(), read[1]["name"].clone()), (2, copy["id"].clone(), json!("End")));
+    assert_eq!((read[1]["taken"]["neverUsed"].clone(), read[1]["taken"]["by"][0]["id"].clone()), (json!(true), end["id"].clone()));
+    assert_eq!(read[0]["taken"], json!({"known": true, "why": null, "neverUsed": false, "by": []}));
+    let live = json!({"feature": "calt", "input": ["@WordLetters"], "results": ["@WordLetters"], "after": ["f"]});
+    refused(&mut s, "font.features.addRule", live, "equally many");
+    // A filter as a class: glyphs that are added later join it.
+    let rules_of_filter = json!({"all": [{"property": "category", "op": "is", "value": "Number"}]});
+    run(&mut s, "font.features.addClass", json!({"name": "Figures", "rules": rules_of_filter}));
+    add(&mut s, json!({"input": ["f"], "results": ["f.alt"], "before": ["@Figures"]}));
+    add(&mut s, json!({"input": ["f"], "results": ["f.alt"], "after": [["period", "$[rightKerningGroup == \"O\"]"]]}));
+    let read = rules(&mut s, json!({"columns": true, "feature": "calt"}));
+    let live = |side: &str| read.iter().any(|r| r[side][0]["members"].as_array().is_some_and(|m| m.iter().any(|m| m["live"] == true)));
+    assert!(live("before") && live("after"));
+}

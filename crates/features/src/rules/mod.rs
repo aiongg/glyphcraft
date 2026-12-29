@@ -51,6 +51,7 @@ pub mod edit;
 pub mod holds;
 pub mod off;
 pub mod sets;
+pub mod taken;
 #[cfg(test)]
 mod tests;
 pub mod words;

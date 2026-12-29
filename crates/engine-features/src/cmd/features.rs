@@ -18,11 +18,14 @@ use std::sync::Arc;
 
 use glyphcraft_features::auto::{self, AutoContext, AutoEntry};
 use glyphcraft_features::rename::Subject;
+use glyphcraft_features::tokens_predicate;
 use glyphcraft_features::variant_names::{self, Field, Name};
 use glyphcraft_features::{EntryKind, EntryRef, FeatureError, MAX_ENTRIES, MAX_ENTRY_BYTES, registry};
+use glyphcraft_glyphquery::RuleTree;
 use glyphcraft_model::{DEFAULT_LANGUAGE, Extra, Features, Font, Localized, MAX_NAME_LEN, Snippet, language_id};
 use serde_json::{Value, json};
 
+use super::features_rules::with_sets;
 use super::*;
 use crate::params::Params;
 use crate::prelude::*;
@@ -82,7 +85,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Class",
             [],
             None,
-            "{name?: string (letters, digits, `_`, `.`, `-`, at most 63, not starting with a digit or `-`; a leading @ is dropped; default: the first free of `NewClass`, `NewClass1`, `NewClass2`…), code?: string, glyphs?: [glyph names] (written as the class body, one space apart; not with `code`), automatic?: bool (default: false; true asks Update's generators for the code of a ready-made class, those that font.features.listAvailable lists)} add a class at the end of the Classes group. A name another class has is refused → {kind: \"class\", name, index}",
+            "{name?: string (letters, digits, `_`, `.`, `-`, at most 63, not starting with a digit or `-`; a leading @ is dropped; default: the first free of `NewClass`, `NewClass1`, `NewClass2`…), code?: string, glyphs?: [glyph names] (written as the class body, one space apart; not with `code`), rules?: ruleTree (the rules of a smart filter, as for fontView.addSmartFilter: written as a `$[…]` condition, so that every glyph that fits belongs to the class, those added later too; a later change of the filter does not change it; not with `code` or `glyphs`), automatic?: bool (default: false; true asks Update's generators for the code of a ready-made class, those that font.features.listAvailable lists)} add a class at the end of the Classes group. A name another class has is refused → {kind: \"class\", name, index}",
             has_doc,
             add_class
         ),
@@ -502,6 +505,22 @@ fn add_prefix(s: &mut Session, raw: &Value) -> Result<Value> {
     add(s, &p, "Add Prefix", EntryKind::Prefix, name, code, automatic)
 }
 
+/// The rules of a filter as the `$[…]` condition of a class.
+fn condition(s: &Session, p: &Params, tree: &Value) -> Result<String> {
+    let bad = |e: String| p.bad(format!("`rules`: {e}"));
+    let expression = RuleTree::from_json(tree).and_then(|t| t.compile()).map_err(|e| bad(e.to_string()))?;
+    let token = format!("$[{expression}]");
+    if tokens_predicate::token_len(&token, 0) != Some(token.len()) || token.chars().any(char::is_control) {
+        return Err(bad("this filter can't be written as a condition in feature code: it is too long, or holds a line break".into()));
+    }
+    let (font, data) = (s.font()?, s.glyph_data()?);
+    let none = Features::default();
+    if with_sets(font, &data, &none, &[], |sets| sets.of_token(&token)).is_none() {
+        return Err(bad("this filter asks for something that feature code can't know when the font is built: give its glyphs as `glyphs`".into()));
+    }
+    Ok(token)
+}
+
 fn add_class(s: &mut Session, raw: &Value) -> Result<Value> {
     let p = Params::new("font.features.addClass", raw)?;
     let name = match p.opt_str("name")? {
@@ -516,11 +535,12 @@ fn add_class(s: &mut Session, raw: &Value) -> Result<Value> {
         }
     };
     let glyphs = p.opt_glyphs("glyphs", s.font()?)?;
-    let code = match (p.opt_str("code")?, glyphs) {
-        (Some(_), Some(_)) => return Err(p.bad("give the class body as `code` or as `glyphs`, not both")),
-        (Some(code), None) => Some(code.to_string()),
-        (None, Some(glyphs)) => Some(glyphs.join(" ")),
-        (None, None) => None,
+    let code = match (p.opt_str("code")?, glyphs, p.get("rules")) {
+        (Some(code), None, None) => Some(code.to_string()),
+        (None, Some(glyphs), None) => Some(glyphs.join(" ")),
+        (None, None, Some(tree)) => Some(condition(s, &p, tree)?),
+        (None, None, None) => None,
+        _ => return Err(p.bad("give the class body as `code`, as `glyphs` or as `rules`, only one of them")),
     };
     let automatic = p.bool_or("automatic", false)?;
     add(s, &p, "Add Class", EntryKind::Class, name, code, automatic)

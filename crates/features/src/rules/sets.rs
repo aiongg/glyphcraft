@@ -117,6 +117,12 @@ impl<'a> Sets<'a> {
         }
     }
 
+    /// Gives the next question the whole room of [`MAX_NAMES`] again.
+    pub fn renew(&mut self) {
+        (self.names, self.ranges) = (MAX_NAMES, MAX_RANGE_NAMES);
+        self.done.clear();
+    }
+
     /// The glyphs of the class `name` as it stands at the end of the code.
     pub fn named(&mut self, name: &str) -> GlyphSet {
         self.class(name, (u8::MAX, 0, 0), 0)

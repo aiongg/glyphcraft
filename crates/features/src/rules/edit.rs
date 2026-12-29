@@ -390,6 +390,7 @@ fn add_to_section(code: &str, rules: &EntryRules, index: usize, body: &Body, rul
     if let Some(own) = own {
         let mine = rank(rule);
         let next = own.rules.clone().find(|i| rules.rules.get(*i).is_some_and(|r| rank(r) > mine));
+        let next = next.and_then(|at| if rule.edges.any() { behind_exceptions(rules, own, at) } else { Some(at) });
         let beside = next.map_or(Beside::Below(own.rules.end.saturating_sub(1)), Beside::Above);
         return put_beside(code, rules, beside, body, Some(maker));
     }
@@ -403,6 +404,18 @@ fn add_to_section(code: &str, rules: &EntryRules, index: usize, body: &Body, rul
             put_rule(code, at, body, Some(maker), &section.flags, &[], indent(code, section.end))
         }
     }
+}
+
+/// Where a lookup of its own goes that would stand above the rule at `at` of the block `own`: behind the rules that an
+/// exception above it is for, which the lookup would part from it. `None`: at the end of the block.
+fn behind_exceptions(rules: &EntryRules, own: &Made, at: usize) -> Option<usize> {
+    let in_lookup = |r: &Rule| r.is_off() || super::holds::chained(r) == Some(false);
+    let before = rules.rules.get(own.rules.start..at).unwrap_or_default();
+    let split = before.iter().rev().take_while(|r| in_lookup(r)).any(|r| r.kind == RuleKind::Exception && !r.is_off());
+    if !split {
+        return Some(at);
+    }
+    (at..own.rules.end).find(|i| rules.rules.get(*i).is_some_and(|r| !in_lookup(r)))
 }
 
 /// Behind the last statement of `section`.
@@ -561,8 +574,8 @@ pub fn change(code: &str, rule: &Rule, change: &Change) -> Result<Edited, String
     Ok(Edited { code: format!("{head}{statement}{tail}"), rule: rule.span.start..end })
 }
 
-/// The rule that `edited` left in the code of `entry`.
-fn found(edited: &Edited, entry: EntryRef) -> Result<Rule, String> {
+/// The rule that `edited` left in the code of `entry`, without its id.
+pub fn found(edited: &Edited, entry: EntryRef) -> Result<Rule, String> {
     let snippet = Snippet { code: edited.code.clone(), ..Snippet::default() };
     let rules = read(entry, &snippet, "", MAX_RULES).rules;
     rules.into_iter().find(|r| r.span.start == edited.rule.start).ok_or_else(|| GONE.into())
