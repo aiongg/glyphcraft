@@ -35,6 +35,9 @@ fn add_glyphs(cx: &Cx<'_>, command: &'static str, mut params: Value, on_existing
 /// How many new glyphs go into the line of a tab at most. More are a whole set, which only gets selected.
 const INTO_LINE: usize = 500;
 
+/// *Show in Glyphs View*, which the view carries out: it lets go of a sidebar row or a search that hides what is selected.
+const SHOW: &str = "view.show-in-glyphs-view";
+
 /// Runs a command that adds glyphs and selects what came in. In a tab the new ones also go into the line, at the cursor.
 fn bring_in(cx: &Cx<'_>, command: &'static str, params: Value) {
     cx.work(move |session, desk, stand| {
@@ -45,6 +48,9 @@ fn bring_in(cx: &Cx<'_>, command: &'static str, params: Value) {
         let came: glyphcraft_kit::state::Picked = ["added", "replaced"].iter().flat_map(|key| names(&answer, key)).collect();
         if !came.is_empty() {
             stand.picked = came;
+            if stand.front == Front::Glyphs {
+                stand.overview.wish = Some(SHOW);
+            }
         }
         let added = names(&answer, "added");
         if added.len() <= INTO_LINE

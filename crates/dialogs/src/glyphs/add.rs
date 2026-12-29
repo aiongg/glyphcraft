@@ -238,6 +238,10 @@ impl Part for Add {
     }
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
+        if let Some(text) = &cx.stand.add_text {
+            self.text.clone_from(text);
+            cx.desk(|_, stand| stand.add_text = None);
+        }
         fields::typing_lines(ui, "Name field", &mut self.text, EXAMPLES, 2, &self.cursor, ui.available_width());
         self.found.follow(ui, cx, &self.text);
         self.look(ui, cx);

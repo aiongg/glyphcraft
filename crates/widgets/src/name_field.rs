@@ -12,7 +12,7 @@ use egui::{Align, Align2, FontId, Key, Layout, Pos2, Rect, ScrollArea, Sense, Ui
 use glyphcraft_kit::controls::{fresh, icon_control, list_row, words, words_in};
 use glyphcraft_kit::engine::{DocState, Session};
 use glyphcraft_kit::letters::Letters;
-use glyphcraft_kit::state::{Desk, Stand};
+use glyphcraft_kit::state::{Desk, Stand, Tab};
 use glyphcraft_kit::{Caret, Cx, Front, Look, Place, Tool, Value, gap, json, plain, size};
 
 use crate::asked::Asked;
@@ -479,26 +479,37 @@ pub fn put(cx: &Cx<'_>, glyphs: Vec<Named>) {
         }
         let Front::Tab(id) = stand.front else { return None };
         let tab = desk.tab_mut(id)?;
-        let mut rest = glyphs.into_iter();
-        if let Some(open) = tab.open_place().filter(|_| !typing)
-            && let Some(first) = rest.next()
-        {
-            // Undo that takes the glyph out of the font puts the letter back that stood here.
-            tab.replace(open, first.name, !first.in_font);
-            tab.set_caret(Caret { line: open.line, at: open.letter.saturating_add(1) });
+        let open = tab.open_place().filter(|_| !typing);
+        if missing.is_empty() && open.is_some() {
+            // One step, also with several glyphs.
+            tab.exchange(|tab| put_in(tab, open, glyphs));
+        } else {
+            put_in(tab, open, glyphs);
         }
-        for glyph in rest {
-            let at = tab.caret();
-            if glyph.in_font {
-                tab.insert([glyph.name]);
-            } else {
-                // Undo takes the glyph out of the font and out of the line.
-                tab.insert_added(Place { line: at.line, letter: at.at }, glyph.name);
-                tab.set_caret(Caret { at: at.at.saturating_add(1), ..at });
-            }
-        }
-        // A tab without an open letter opens one.
-        tab.insert([]);
         None
     });
+}
+
+/// The first of `glyphs` in the place of the letter `open`, the others behind it; without one, all at the cursor.
+fn put_in(tab: &mut Tab, open: Option<Place>, glyphs: Vec<Named>) {
+    let mut rest = glyphs.into_iter();
+    if let Some(open) = open
+        && let Some(first) = rest.next()
+    {
+        // Undo that takes the glyph out of the font puts the letter back that stood here.
+        tab.replace(open, first.name, !first.in_font);
+        tab.set_caret(Caret { line: open.line, at: open.letter.saturating_add(1) });
+    }
+    for glyph in rest {
+        let at = tab.caret();
+        if glyph.in_font {
+            tab.insert([glyph.name]);
+        } else {
+            // Undo takes the glyph out of the font and out of the line.
+            tab.insert_added(Place { line: at.line, letter: at.at }, glyph.name);
+            tab.set_caret(Caret { at: at.at.saturating_add(1), ..at });
+        }
+    }
+    // A tab without an open letter opens one.
+    tab.insert([]);
 }

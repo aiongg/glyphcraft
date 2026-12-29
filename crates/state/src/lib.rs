@@ -380,6 +380,8 @@ pub struct Stand {
     pub color_palette: usize,
     /// The panel that puts the cursor into its first field when it is drawn next, by its number.
     pub cursor_in: Option<&'static str>,
+    /// What the field of Add Glyphs (23.2.1) holds when the dialog is drawn next.
+    pub add_text: Option<String>,
     /// The picture behind the open letter is selected.
     pub picture: bool,
     /// The selected width point of a stroke in the open letter: the shape, the node that ends its segment, its number there.

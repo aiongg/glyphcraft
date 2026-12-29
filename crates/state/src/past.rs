@@ -4,14 +4,28 @@
 use std::collections::BTreeMap;
 
 use super::Line;
-use super::tab::Caret;
+use super::tab::{Camera, Caret, Place};
 
 /// The most steps a tab keeps, and the most letters all of them hold together.
 const MAX_STEPS: usize = 500;
 const MAX_HELD: usize = 1_000_000;
 
-/// Where the cursor stood, and where the selection began.
-pub(crate) type Stood = (Caret, Option<Caret>);
+/// What a step comes back to.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Stood {
+    pub caret: Caret,
+    /// Where the selection began.
+    pub from: Option<Caret>,
+    /// Kept where a letter was exchanged.
+    pub seen: Option<Seen>,
+}
+
+/// The open letter, and where the page was looked at.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Seen {
+    pub open: Option<Place>,
+    pub camera: Option<Camera>,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
@@ -19,6 +33,8 @@ pub(crate) enum Kind {
     Typed,
     /// Letters taken out one after the other.
     Deleted,
+    /// Another letter took the place of the open one. Undo takes it back with every tool, not only while one types.
+    Exchanged,
     /// A step of its own.
     Other,
 }
@@ -31,7 +47,7 @@ struct Step {
     old: Vec<Line>,
     new: Vec<Line>,
     before: Stood,
-    after: Caret,
+    after: Stood,
     font_step: u64,
 }
 
@@ -110,6 +126,21 @@ impl Past {
         self.rested = true;
     }
 
+    /// The newest step of the font is `font_step` now. A letter whose exchange was taken back before is not exchanged again
+    /// by Redo: something else was changed since.
+    pub fn font_changed(&mut self, font_step: u64) {
+        self.rest();
+        if self.forth.last().is_some_and(|step| step.kind == Kind::Exchanged && step.font_step < font_step) {
+            self.forth.clear();
+        }
+    }
+
+    /// Whether the step that Undo or Redo comes to exchanged a letter.
+    pub fn exchanged(&self, undo: bool) -> bool {
+        let steps = if undo { &self.back } else { &self.forth };
+        steps.last().is_some_and(|step| step.kind == Kind::Exchanged)
+    }
+
     /// Notes a change that has been made: the lines before and after it, and the cursor.
     pub fn note(&mut self, kind: Kind, mut old: Vec<Line>, mut before: Stood, new: &[Line], after: Caret, font_step: u64) {
         if old == new {
@@ -117,13 +148,13 @@ impl Past {
         }
         let goes_on = !std::mem::take(&mut self.rested)
             && self.forth.is_empty()
-            && before.1.is_none()
+            && before.from.is_none()
             && match kind {
-                Kind::Typed => !begins_word(new, before.0),
+                Kind::Typed => !begins_word(new, before.caret),
                 Kind::Deleted => true,
-                Kind::Other => false,
+                Kind::Exchanged | Kind::Other => false,
             };
-        let last = self.back.last().filter(|last| goes_on && last.kind == kind && last.font_step == font_step && last.after == before.0);
+        let last = self.back.last().filter(|last| goes_on && last.kind == kind && last.font_step == font_step && last.after.caret == before.caret);
         if let Some(last) = last
             && swap(&mut old, last.first, &last.new, &last.old)
         {
@@ -132,6 +163,7 @@ impl Past {
         }
         self.forth.clear();
         if let Some((first, old, new)) = difference(&old, new) {
+            let after = Stood { caret: after, ..Stood::default() };
             self.back.push(Step { kind, first, old, new, before, after, font_step });
         }
         let mut held: usize = self.back.iter().map(Step::held).sum();
@@ -150,13 +182,15 @@ impl Past {
         self.forth.last().is_some_and(|step| font.is_none_or(|font| step.font_step < font))
     }
 
-    pub fn undo(&mut self, lines: &mut Vec<Line>) -> Option<Stood> {
-        let step = self.back.pop()?;
+    /// `seen`: what one sees now, which Redo comes back to.
+    pub fn undo(&mut self, lines: &mut Vec<Line>, seen: Seen) -> Option<Stood> {
+        let mut step = self.back.pop()?;
         if !swap(lines, step.first, &step.new, &step.old) {
             *self = Past::default();
             return None;
         }
         let stood = step.before;
+        step.after.seen = stood.seen.and(Some(seen));
         self.forth.push(step);
         Some(stood)
     }
@@ -167,7 +201,7 @@ impl Past {
             *self = Past::default();
             return None;
         }
-        let stood = (step.after, None);
+        let stood = step.after;
         self.back.push(step);
         Some(stood)
     }

@@ -196,6 +196,8 @@ struct Canvas {
     uses: Option<(String, usize)>,
     /// The open letter of the last frame.
     open: Option<(glyphcraft_kit::TabId, glyphcraft_kit::Place)>,
+    /// The drawing the selection was last seen in.
+    chosen: Option<open::Drawing>,
     /// Where the open letter stood in the window in the last frame.
     stood: Option<Stood>,
     /// The lines of the last frame.
@@ -352,7 +354,7 @@ impl Part for Canvas {
         }
         // The row in the middle of the window stays where it is when the room between the rows changes.
         let spread = self.apart.replace(apart).is_some_and(|last| last.to_bits() != apart.to_bits());
-        if spread && fit.is_none() && camera.y != 0.0 {
+        if spread && fit.is_none() && !tab.came_back && camera.y != 0.0 {
             let middle = camera.y + f64::from(room.height()) / 2.0 / camera.scale;
             let at = before.rows.iter().position(|row| row.bottom >= middle);
             if let Some((old, new)) = at.and_then(|at| before.rows.get(at).zip(plan.rows.get(at))) {
@@ -385,7 +387,7 @@ impl Part for Canvas {
         }
         // A change of the font can give the lines another room. The open letter stays where it is, except at the beginning of the
         // page, where what stands over the first line needs that room.
-        let stays = open.filter(|_| fit.is_none() && !spread && open == self.open).map(|(_, place)| place);
+        let stays = open.filter(|_| fit.is_none() && !tab.came_back && !spread && open == self.open).map(|(_, place)| place);
         if let Some(((old_row, old), (row, new))) = stays.and_then(|place| before.letter(place).zip(plan.letter(place)))
             && (old_row.scale, &old.master) == (row.scale, &new.master)
             && (camera.y != 0.0 || camera::large(Some(tab), &plan, cx.font(), &camera))
@@ -418,6 +420,9 @@ impl Part for Canvas {
             self.stays = page.worked().and_then(|worked| worked.way).map(|way| way.place());
         }
         inside::keep(&page);
+        if !held {
+            open::keep_selected(&page, &mut self.chosen);
+        }
         let large = page.large();
         if tab.shown.large != large {
             cx.change_tab(move |tab| tab.shown.large = large);
@@ -509,7 +514,7 @@ impl Part for Canvas {
             glyphcraft_kit::cx::set_letter_foot(ui, page.screen(letter.x + letter.advance / 2.0, row.bottom));
         }
         let before = tab.camera;
-        if before != Some(camera) || fit.is_some() {
+        if before != Some(camera) || fit.is_some() || tab.came_back {
             // What a click did to the camera in this frame counts more.
             cx.change_tab(move |tab| {
                 if tab.camera == before {
@@ -518,6 +523,7 @@ impl Part for Canvas {
                 if tab.fit == fit {
                     tab.fit = None;
                 }
+                tab.came_back = false;
             });
         }
     }

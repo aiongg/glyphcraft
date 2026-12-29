@@ -353,7 +353,7 @@ details = [
   "Pale: empty. Red corner: masters don’t match. Line across: not exported.",
   "Padlock: locked. Dot: changed since the last save. Note sign: has a note. Ring: to review.",
   "Triangle: something is wrong, such as a missing component or a broken sidebearing link.",
-  "Point at a sign to read what is wrong. *(ours)*",
+  "Point at a sign to read what it means, what is wrong or what the note says. *(ours)*",
 ]
 # Left out: Badge for properties that differ from the glyph data; development statuses beside color labels.
 

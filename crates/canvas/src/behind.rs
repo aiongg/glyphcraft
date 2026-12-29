@@ -31,8 +31,40 @@ pub(crate) fn character(name: &str) -> Option<char> {
 const ROOMY: f64 = 380.0;
 /// The narrowest box, on the screen, that has room for those numbers.
 const LEAST_BOX: f32 = 40.0;
+/// A letter narrower than this, in parts of the em, has no box of its own.
+const THIN: f64 = 0.1;
+/// How far the lines of such a letter go to both sides of its origin at least, and at most, in parts of the em.
+pub(crate) const BESIDE: f64 = 0.25;
+const FARTHEST: f64 = 1.0;
 /// The dot by which a guide is moved.
 const DOT: f32 = 3.0;
+
+/// Whether a letter this wide is without a box, as most accents are.
+pub(crate) fn is_thin(width: f64, em: f64) -> bool {
+    width.abs() < THIN * em
+}
+
+/// From where to where the lines of a drawing go: over its box, and where it has none, to both sides of the origin and past
+/// its anchors and its `ink`, which is from left to right.
+pub(crate) fn reach(layer: &Layer, ink: Option<(f64, f64)>, em: f64) -> (f64, f64) {
+    if !is_thin(layer.width, em) {
+        return (layer.width.min(0.0), layer.width.max(0.0));
+    }
+    let edges = ink.into_iter().flat_map(|(left, right)| [left, right]).chain(layer.anchors.iter().map(|anchor| anchor.x));
+    let edges = edges.filter(|edge| edge.is_finite()).map(|edge| edge.clamp(-FARTHEST * em, FARTHEST * em));
+    edges.fold((-BESIDE * em, BESIDE * em), |(left, right), edge| (left.min(edge), right.max(edge)))
+}
+
+/// The same for the open letter.
+pub(crate) fn sides(open: &Open<'_>) -> (f64, f64) {
+    let ink = open.outline().filter(|path| !path.elements().is_empty()).map(|path| kurbo::Shape::bounding_box(&*path));
+    reach(&open.layer, ink.map(|ink| (ink.x0, ink.x1)), f64::from(open.doc.font.units_per_em))
+}
+
+/// Whether the open letter stands on another one, as an accent does: its heights are not those of the letter below.
+fn stands_on_other(open: &Open<'_>) -> bool {
+    (open.origin.y - open.page.screen(0.0, open.row.baseline).y).abs() > 0.5
+}
 
 /// The heights of the letter, without the lines meant for other letters.
 fn shown(open: &Open<'_>) -> Vec<ShownMetric> {
@@ -79,11 +111,11 @@ pub(crate) fn paint(painter: &Painter, open: &Open<'_>, selection: &Selection) {
     let (cx, look) = (open.page.cx, &open.page.look);
     let font = &open.doc.font;
     let heights = shown(open);
-    let (left, right) = (open.origin.x, open.at(open.layer.width, 0.0).x);
-    // Not at an accent without a width, where they would stand on its drawing.
-    let roomy = open.page.em(open.row) > ROOMY && (right - left).abs() >= LEAST_BOX;
-    let sides = left.min(right)..=left.max(right);
-    if cx.is_on(METRICS) {
+    let thin = is_thin(open.layer.width, f64::from(font.units_per_em));
+    let (left, right) = sides(open);
+    let sides = open.at(left, 0.0).x..=open.at(right, 0.0).x;
+    let roomy = open.page.em(open.row) > ROOMY && sides.end() - sides.start() >= LEAST_BOX;
+    if cx.is_on(METRICS) && !(thin && stands_on_other(open)) {
         for zone in font.alignment_zones(open.master) {
             let band = Rect::from_two_pos(pos2(*sides.start(), open.at(0.0, zone.pos).y), pos2(*sides.end(), open.at(0.0, zone.pos + zone.size).y));
             painter.rect_filled(band, 0.0, look.drawn.zone);
@@ -107,6 +139,11 @@ pub(crate) fn paint(painter: &Painter, open: &Open<'_>, selection: &Selection) {
                 written.push(place);
                 painter.galley(place.min, galley, look.quiet);
             }
+        }
+        // Where there is no box, this line says where the letter begins and ends.
+        let ends = |pick: fn(f64, f64) -> f64| heights.iter().map(|metric| metric.y).reduce(pick);
+        if let Some((low, high)) = ends(f64::min).zip(ends(f64::max)).filter(|_| thin) {
+            painter.vline(open.origin.x, open.at(0.0, high).y..=open.at(0.0, low).y, Stroke::new(1.0, look.drawn.height));
         }
     }
     if cx.is_on(GUIDES) {
