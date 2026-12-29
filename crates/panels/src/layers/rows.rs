@@ -118,7 +118,7 @@ pub(super) fn show(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>
         {
             reason.get_or_insert_with(|| wrong.clone());
         }
-        if row.show(panel, ui, wrong.is_some(), &selected) {
+        if row.show(panel, ui, wrong.map(String::as_str), &selected) {
             toggled = Some(at);
         }
         let look = Look::of(ui);
@@ -234,7 +234,7 @@ struct Row<'r, 'a> {
 
 impl Row<'_, '_> {
     /// Draws the row; tells whether its arrow was clicked.
-    fn show(&self, panel: &mut Layers, ui: &mut Ui, wrong: bool, selected: &[usize]) -> bool {
+    fn show(&self, panel: &mut Layers, ui: &mut Ui, wrong: Option<&str>, selected: &[usize]) -> bool {
         let (line, rect) = (self.line, self.rect);
         let look = Look::of(ui);
         let id = ui.scope_id().with(&line.key);
@@ -424,7 +424,7 @@ impl Row<'_, '_> {
     }
 
     /// The square of the selection, the warning and the number or range; gives where the room for the name ends.
-    fn right(&self, panel: &mut Layers, ui: &mut Ui, id: egui::Id, start: f32, wrong: bool, selected: &[usize]) -> f32 {
+    fn right(&self, panel: &mut Layers, ui: &mut Ui, id: egui::Id, start: f32, wrong: Option<&str>, selected: &[usize]) -> f32 {
         let (line, rect) = (self.line, self.rect);
         let look = Look::of(ui);
         let mut right = rect.right() - gap::S;
@@ -444,8 +444,10 @@ impl Row<'_, '_> {
             grip.on_hover_cursor(CursorIcon::Grab).on_hover_text("Selection: drag it to another layer");
             right = square.left() - gap::S;
         }
-        if wrong {
-            icons::paint(ui.painter(), pos2(right - size::ICON / 2.0, rect.center().y), "warning", size::ICON, look.warn);
+        if let Some(wrong) = wrong {
+            let sign = pos2(right - size::ICON / 2.0, rect.center().y);
+            icons::paint(ui.painter(), sign, "warning", size::ICON, look.warn);
+            ui.interact(Rect::from_center_size(sign, vec2(size::ICON, ROW)), id.with("wrong"), Sense::hover()).on_hover_text(wrong);
             right -= size::ICON + gap::XS;
         }
         let mut note = line.note.clone();
