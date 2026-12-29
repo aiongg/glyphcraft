@@ -6,7 +6,6 @@ use std::collections::{HashMap, HashSet};
 
 use glyphcraft_geom::round_to_grid;
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::guide_follow::BothGuides;
 use glyphcraft_model::{Font, Glyph, Layer};
 use glyphcraft_spacing::{Field, SIDEBEARING_RANGE, WIDTH_RANGE, derives_metrics, effective_key, glyph_metric, metrics_source};
 use serde_json::{Value, json};
@@ -287,11 +286,10 @@ fn transform_metrics(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let none = Corrections::default();
     let out = s.edit("Transform Metrics", |font| {
-        let both = BothGuides::of(font);
         let out = each_layer(font, &scope, "glyph.transformMetrics", |glyph, layer| {
             let key = (glyph.to_string(), layer.id.clone());
             match plans.get(&key) {
-                Some(Ok(change)) => Ok(change_layer(layer, *change, corrections.get(&key).unwrap_or(&none), both).err()),
+                Some(Ok(change)) => Ok(change_layer(layer, *change, corrections.get(&key).unwrap_or(&none)).err()),
                 Some(Err(reason)) => Ok(Some(reason.clone())),
                 None => Ok(Some("the layer was not measured".into())),
             }
@@ -299,7 +297,7 @@ fn transform_metrics(s: &mut Session, v: &Value) -> Result<Value> {
         for (glyph, layers) in &shifts.0 {
             for (layer, dx) in layers {
                 let mut g = font.glyph_mut(glyph)?;
-                super::shared::move_color_layers(&mut g, layer, *dx, true, both).map_err(|e| p.bad(format!("glyph `{glyph}`: {e}")))?;
+                super::shared::move_color_layers(&mut g, layer, *dx, true).map_err(|e| p.bad(format!("glyph `{glyph}`: {e}")))?;
             }
         }
         if keep_composites {

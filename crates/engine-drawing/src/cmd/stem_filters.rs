@@ -32,7 +32,7 @@ use glyphcraft_components::align::{self, AlignMode};
 use glyphcraft_components::compose::is_mark;
 use glyphcraft_geom::{Point, Rect, Shape as _};
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::guide_follow::{BothGuides, follow_width};
+use glyphcraft_model::guide_follow::follow_width;
 use glyphcraft_model::metric;
 use glyphcraft_model::{Font, Glyph, Layer, MAX_OUTLINE_ELEMENTS, Metrics, ModelError, Node, NodeKind, Path, Shape, Transform};
 use glyphcraft_pathops::stem_filters::{
@@ -285,7 +285,6 @@ fn run_layers(s: &mut Session, p: &Params, label: &str, mut op: impl FnMut(&Cx, 
     let angles = super::filter::glyph_angles(font, &scope, &data);
     let step = grid(font);
     let em = f64::from(font.units_per_em);
-    let both = BothGuides::of(font);
     // Components are measured and their alignment read as the font was before the run.
     let before = Arc::clone(&s.doc()?.font);
     let carries = p.command() != "filter.adjustStems";
@@ -392,7 +391,7 @@ fn run_layers(s: &mut Session, p: &Params, label: &str, mut op: impl FnMut(&Cx, 
             // Before `write`, which may replace paths and so renumber the shapes.
             place(layer, &carried);
             let master = masters.get(&layer.master).unwrap_or(&layer.master).clone();
-            write(p, (name, &master), layer, (read.as_ref(), &contours, step), &slots, &sources, &change, both)?;
+            write(p, (name, &master), layer, (read.as_ref(), &contours, step), &slots, &sources, &change)?;
             stems += change.stems;
             Ok(None)
         })?;
@@ -487,7 +486,6 @@ fn write(
     slots: &[usize],
     sources: &[(usize, usize)],
     change: &Change,
-    both: BothGuides,
 ) -> Result<()> {
     let width = layer.width + change.width_change;
     if !(in_range(width) && width >= 0.0) {
@@ -502,7 +500,7 @@ fn write(
     }
     let before = layer.width;
     layer.width = width;
-    follow_width(layer, before, both);
+    follow_width(layer, before);
     if !change.rebuilt {
         for ((&slot, contour), was) in slots.iter().zip(&change.contours).zip(contours) {
             let Some(Shape::Path(path)) = layer.shapes.get_mut(slot) else {

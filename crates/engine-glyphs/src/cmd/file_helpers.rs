@@ -10,7 +10,6 @@ use std::sync::Arc;
 
 use glyphcraft_interp::instance::is_drawn;
 use glyphcraft_interp::places::Places;
-use glyphcraft_model::guide_follow::BothGuides;
 use glyphcraft_model::strike::MAX_ALL_STRIKES_BYTES;
 use glyphcraft_model::{
     Anchor, BitmapStrike, Font, Glyph, GlyphTable, Hint, Layer, MAX_COORDINATE, MAX_GLYPHS, MAX_VARIATION_SEQUENCES, ModelError, Shape, StrikeGlyph,
@@ -796,7 +795,7 @@ fn paste_after(s: &mut Session, p: &Value) -> Result<Value> {
             scale.scaler.layer(&mut part, &what).map_err(|e| paste_scale::refused(&p, &e))?;
         }
         let advance = part.width;
-        super::shared::shift_layer(&mut part, width, BothGuides::of(font)).map_err(|e| p.bad(format!("`{}` cannot be placed: {e}", c.glyph.name)))?;
+        super::shared::shift_layer(&mut part, width).map_err(|e| p.bad(format!("`{}` cannot be placed: {e}", c.glyph.name)))?;
         added.extend(part.shapes);
         width += advance;
         if !width.is_finite() || width.abs() > MAX_COORDINATE {
