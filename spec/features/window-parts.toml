@@ -329,6 +329,7 @@ rows = [
   { label = "Left side", key = "⌥⌘←, ⌥⌘→", at = "line", serves = ["6.1.1"], note = "with ⇧ 10" },
   { label = "Move the drawing", key = "⌃⌘←, ⌃⌘→", at = "line", serves = ["6.1.1"], note = "with ⇧ 10; only on a Mac" },
   { label = "Kerning", key = "⌃⌥←, ⌃⌥→", at = "line", serves = ["6.2.1"], note = "with ⇧ 10; on Windows and Linux Alt← and Alt→" },
+  { label = "Side or kerning", key = "Drag its number below the line", at = "line", serves = ["6.1.1", "6.2.1"], note = "⇧ to the nearest ten; ⌥ both sides of the letter, or these two letters alone; Esc gives it up; a click opens it for typing" },
   { label = "Jump by word", key = "⌥←, ⌥→", at = "line", serves = ["11.1"], note = "only on a Mac" },
   { label = "New Line", key = "Return", at = "line", serves = ["11.1"] },
   { label = "Leave the text", key = "Esc", at = "line", serves = ["11.2", "1.1.6"], note = "changes to Select; the letter before the cursor opens, at the start of a line the one after; the view stays" },

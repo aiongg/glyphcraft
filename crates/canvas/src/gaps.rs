@@ -337,9 +337,9 @@ impl Gaps {
             return out;
         }
         self.typing = self.typing.take().filter(|typing| typing.tab == tab.id);
-        if let Some((from, to)) = tab.text_selection() {
+        if tab.text_selection().is_some() {
             self.chosen = None;
-            out.pills = selected(page, doc, tab, from, to);
+            out.pills = selected(page, doc, tab);
         } else {
             let caret = self.gap(ui, page, tab);
             if !self.away || self.busy() {
@@ -502,7 +502,8 @@ impl Gaps {
                 self.field(ui, page, cell, place, takes);
                 continue;
             }
-            let over = held.is_none() && free && (response.hovered() || response.is_pointer_button_down_on());
+            let given_up = self.drag.as_ref().is_some_and(|drag| drag.over && drag.caret == pill.caret && drag.part == cell.part);
+            let over = held.is_none() && free && (response.hovered() || response.is_pointer_button_down_on() || given_up);
             let inner = place.shrink(1.5);
             if is_held || over {
                 ui.painter().rect_filled(inner, size::RADIUS - 1.5, if is_held { look.fill } else { look.soft });
@@ -811,7 +812,7 @@ fn pill(page: &Page<'_>, doc: &DocState, tab: &Tab, caret: Caret) -> Option<Pill
 }
 
 /// Under several selected letters: the outer side of the first and of the last. Every selected letter changes by the same.
-fn selected(page: &Page<'_>, doc: &DocState, tab: &Tab, from: Caret, to: Caret) -> Vec<Pill> {
+fn selected(page: &Page<'_>, doc: &DocState, tab: &Tab) -> Vec<Pill> {
     if tab.mode == Mode::Kerning {
         return Vec::new();
     }
@@ -823,6 +824,9 @@ fn selected(page: &Page<'_>, doc: &DocState, tab: &Tab, from: Caret, to: Caret) 
         .filter(|letter| letter.part_of.is_none())
         .collect();
     let (Some(first), Some(last)) = (letters.first(), letters.last()) else { return Vec::new() };
+    // The end of the last letter, also where the selection goes on over the end of its line.
+    let from = Caret { line: first.at.line, at: first.at.letter };
+    let to = Caret { line: last.at.line, at: last.at.letter + 1 };
     let end = |letter: &Letter, part: Part| -> Option<Cell> {
         if letters.len() == 1 {
             return side_cell(page, doc, letter, part);
@@ -876,21 +880,10 @@ fn selected(page: &Page<'_>, doc: &DocState, tab: &Tab, from: Caret, to: Caret) 
 
 /// The rooms of the side in hand at every letter that changes with it.
 fn rooms(page: &Page<'_>, doc: &DocState, drag: &Drag) -> Vec<(Rect, bool)> {
-    let changes = |letter: &Letter| match &drag.target {
-        Target::Letter(of) => of.glyph == letter.glyph && of.master == letter.master,
-        Target::Several(of) => of.letters.iter().any(|(master, glyphs)| *master == letter.master && glyphs.contains(&letter.glyph)),
-        Target::Pair(_) => false,
-    };
-    let field = match &drag.target {
-        Target::Letter(of) => of.field,
-        Target::Several(of) => of.field,
-        Target::Pair(_) => return Vec::new(),
-    };
-    let selection = page.cx.tab().and_then(|tab| tab.text_selection());
-    let held = |place: Place| match selection {
-        Some((from, to)) => (from.line, from.at) <= (place.line, place.letter) && (place.line, place.letter) < (to.line, to.at),
-        None => drag.of == Some(place),
-    };
+    // Under several selected letters the selection says which change.
+    let Target::Letter(of) = &drag.target else { return Vec::new() };
+    let field = of.field;
+    let changes = |letter: &Letter| of.glyph == letter.glyph && of.master == letter.master;
     let mut rooms = Vec::new();
     for row in &page.plan.rows {
         let (top, bottom) = (page.screen(0.0, row.top).y, page.screen(0.0, row.bottom).y);
@@ -904,7 +897,7 @@ fn rooms(page: &Page<'_>, doc: &DocState, drag: &Drag) -> Vec<(Rect, bool)> {
             let at_right = (field == Field::Right || drag.wide).then_some((end - right * row.scale, end));
             for (from, to) in [at_left, at_right].into_iter().flatten() {
                 let (from, to) = (page.screen(from, 0.0).x, page.screen(to, 0.0).x);
-                rooms.push((Rect::from_x_y_ranges(from.min(to)..=from.max(to), top..=bottom), held(letter.at)));
+                rooms.push((Rect::from_x_y_ranges(from.min(to)..=from.max(to), top..=bottom), drag.of == Some(letter.at)));
             }
         }
     }
