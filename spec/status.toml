@@ -35,7 +35,7 @@
 "1.1.5" = { engine = "mostly", window = "complete", old_window = "mostly" }
 "1.1.6" = { engine = "n/a", window = "mostly", old_window = "mostly", missing = "One click with Select doesn't open another letter" }
 "1.1.7" = { engine = "complete", window = "none", old_window = "complete" }
-"1.1.8" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "⌘D duplicates the whole glyph, not the selected shapes" }
+"1.1.8" = { engine = "complete", window = "complete", old_window = "mostly" }
 "1.2.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "1.2.2" = { engine = "partial", window = "mostly", old_window = "partial", missing = "Larger: between a line and a curve, where the drawn nodes stay and the font gets a smoothed course" }
 "1.2.3" = { engine = "complete", window = "complete", old_window = "complete" }
