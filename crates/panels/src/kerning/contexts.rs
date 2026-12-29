@@ -8,6 +8,8 @@ use glyphcraft_kit::controls::{fresh, icon_button, list_row, rename_field, words
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::menu::{context_menu, menu_row};
 use glyphcraft_kit::{Cx, Look, Value, gap, json, size};
+use glyphcraft_spacing::kerning::Direction;
+use glyphcraft_spacing::kerning::pairs::PairTerm;
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::fields::trimmed;
 use glyphcraft_widgets::kern_pairs::{self, pairs_of};
@@ -82,12 +84,18 @@ impl Contexts {
         }
         ui.spacing_mut().item_spacing.y = 0.0;
         let term = typed.trim().to_lowercase();
+        let both = cx.font().and_then(|font| PairTerm::read(font, typed.trim()));
+        let is = |row: &Row| both.as_ref().is_some_and(|both| both.is(Direction::Ltr, &row.context.first, &row.context.second));
         let has = |row: &Row| {
+            if is(row) {
+                return true;
+            }
             let context = &row.context;
             let mut names = [&context.first, &context.second].into_iter().chain(&context.before).chain(&context.after);
             term.is_empty() || names.any(|name| name.to_lowercase().contains(&term))
         };
-        let seen: Vec<usize> = self.rows.iter().enumerate().filter(|(_, row)| has(row)).map(|(at, _)| at).collect();
+        let mut seen: Vec<usize> = self.rows.iter().enumerate().filter(|(_, row)| has(row)).map(|(at, _)| at).collect();
+        seen.sort_by_key(|at| !self.rows.get(*at).is_some_and(&is));
 
         let keys = ui.scope_id().with("context keys");
         let mut acts = Vec::new();

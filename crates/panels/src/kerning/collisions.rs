@@ -10,6 +10,8 @@ use glyphcraft_kit::controls::{button_if, fresh, icon_button, list_row, number a
 use glyphcraft_kit::engine::{DocState, Session};
 use glyphcraft_kit::letters::flatten;
 use glyphcraft_kit::{Cx, Look, Value, gap, icons, json, plain, size};
+use glyphcraft_spacing::kerning::Direction;
+use glyphcraft_spacing::kerning::pairs::PairTerm;
 use glyphcraft_widgets::blocks::grouped;
 use kurbo::Affine;
 
@@ -87,8 +89,13 @@ impl Collisions {
             return;
         };
         let term = typed.trim().to_lowercase();
-        let has = |pair: &&Pair| term.is_empty() || pair.left.to_lowercase().contains(&term) || pair.right.to_lowercase().contains(&term);
-        let seen: Vec<&Pair> = found.pairs.iter().filter(has).collect();
+        let both = cx.font().and_then(|font| PairTerm::read(font, typed.trim()));
+        let is = |pair: &Pair| {
+            both.as_ref().is_some_and(|both| both.is(Direction::from_name(direction).unwrap_or(Direction::Ltr), &pair.left, &pair.right))
+        };
+        let has = |pair: &&Pair| term.is_empty() || is(pair) || pair.left.to_lowercase().contains(&term) || pair.right.to_lowercase().contains(&term);
+        let mut seen: Vec<&Pair> = found.pairs.iter().filter(has).collect();
+        seen.sort_by_key(|pair| !is(pair));
         if seen.is_empty() {
             let text = if found.pairs.is_empty() { "No pair comes closer" } else { "No pair found" };
             ui.label(egui::RichText::new(text).color(Look::of(ui).quiet));

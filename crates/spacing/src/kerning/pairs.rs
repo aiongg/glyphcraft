@@ -53,6 +53,66 @@ impl Match {
     }
 }
 
+/// Two letters or two names typed into the search as one pair: `AV`, `A V`, `A/V`, `T o`, `@A @V`.
+pub struct PairTerm<'f> {
+    font: &'f Font,
+    first: Wanted<'f>,
+    second: Wanted<'f>,
+}
+
+enum Wanted<'f> {
+    Glyph(&'f str),
+    Group(String),
+}
+
+impl<'f> PairTerm<'f> {
+    /// `term` as a pair; none when it doesn't name two sides.
+    pub fn read(font: &'f Font, term: &str) -> Option<PairTerm<'f>> {
+        let letter = |c: char| {
+            let glyph = font.glyphs.iter().find(|glyph| glyph.unicodes.contains(&u32::from(c)))?;
+            Some(Wanted::Glyph(glyph.name.as_str()))
+        };
+        let wanted = |word: &str| {
+            if let Some(group) = word.strip_prefix('@') {
+                return Some(Wanted::Group(side_group(word).unwrap_or(group).to_owned()));
+            }
+            if let Some(glyph) = font.glyph(word) {
+                return Some(Wanted::Glyph(glyph.name.as_str()));
+            }
+            let mut chars = word.chars();
+            chars.next().filter(|_| chars.next().is_none()).and_then(letter)
+        };
+        let words: Vec<&str> = term.split(|c: char| c.is_whitespace() || c == '/').filter(|word| !word.is_empty()).take(3).collect();
+        let (first, second) = match words.as_slice() {
+            [first, second] => (wanted(first)?, wanted(second)?),
+            [both] => {
+                let mut chars = both.chars();
+                match (chars.next(), chars.next(), chars.next()) {
+                    (Some(first), Some(second), None) => (letter(first)?, letter(second)?),
+                    _ => return None,
+                }
+            }
+            _ => return None,
+        };
+        Some(PairTerm { font, first, second })
+    }
+
+    /// Whether the pair of the sides as stored is the one typed: by the glyphs themselves or by the groups they are in.
+    pub fn is(&self, direction: Direction, first: &str, second: &str) -> bool {
+        let side = |wanted: &Wanted<'_>, stored: &str, position: Position| {
+            let group = side_group(stored).or_else(|| stored.strip_prefix('@'));
+            match wanted {
+                Wanted::Group(name) => group == Some(name.as_str()),
+                Wanted::Glyph(name) => match group {
+                    None => stored == *name,
+                    Some(group) => self.font.glyph(name).and_then(|glyph| facing(direction, position).of(&glyph.kern_groups)) == Some(group),
+                },
+            }
+        };
+        side(&self.first, first, Position::First) && side(&self.second, second, Position::Second)
+    }
+}
+
 /// Which entries the search keeps: groups or glyphs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EntryKind {
@@ -203,6 +263,7 @@ pub fn filter<'a>(font: &Font, direction: Direction, pairs: Vec<ListedPair<'a>>,
         let selected = selection.as_ref().is_none_or(|s| s.contains(direction, position, is_group, name));
         (term_ok, kind_ok && selected)
     };
+    let typed = typed_pair(font, filter);
     let sides: &[Position] = match filter.side {
         Some(SearchSide::Left) => &[Position::First],
         Some(SearchSide::Right) => &[Position::Second],
@@ -210,6 +271,10 @@ pub fn filter<'a>(font: &Font, direction: Direction, pairs: Vec<ListedPair<'a>>,
     };
     let mut pairs = pairs;
     pairs.retain(|p| {
+        if typed.as_ref().is_some_and(|typed| typed.is(direction, p.first, p.second)) {
+            // The search's side says where one name is looked for; a pair says both.
+            return sides.iter().any(|pos| side_passes(if *pos == Position::First { p.first } else { p.second }, *pos).1);
+        }
         let tests = sides.iter().map(|pos| {
             let stored = match pos {
                 Position::First => p.first,
@@ -230,6 +295,11 @@ pub fn filter<'a>(font: &Font, direction: Direction, pairs: Vec<ListedPair<'a>>,
         }
     });
     pairs
+}
+
+/// The pair the term names, where the search asks what is there rather than what isn't or how it begins.
+fn typed_pair<'f>(font: &'f Font, filter: &Filter) -> Option<PairTerm<'f>> {
+    matches!(filter.matching, Match::Contains | Match::Is).then(|| PairTerm::read(font, &filter.term)).flatten()
 }
 
 fn term_matches(filter: &Filter, is_group: bool, name: &str) -> bool {
@@ -291,11 +361,15 @@ pub fn sort(pairs: &mut [ListedPair<'_>], column: Column, descending: bool) {
     });
 }
 
-/// [`stored_pairs`], then [`filter`], then [`sort`] when a column is given.
+/// [`stored_pairs`], then [`filter`], then [`sort`] when a column is given; the pair the term names stands first.
 pub fn list<'a>(font: &'a Font, direction: Direction, master: &str, options: &Filter, order: Option<(Column, bool)>) -> Vec<ListedPair<'a>> {
     let mut pairs = filter(font, direction, stored_pairs(font, direction, master), options);
     if let Some((column, descending)) = order {
         sort(&mut pairs, column, descending);
+    }
+    if let Some(typed) = typed_pair(font, options) {
+        // Stable: the others keep the order asked for.
+        pairs.sort_by_key(|p| !typed.is(direction, p.first, p.second));
     }
     pairs
 }

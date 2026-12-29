@@ -27,7 +27,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "List Kerning Pairs",
             [],
             None,
-            "{master?: id (default: the first master), direction?: \"ltr\"|\"rtl\"|\"vertical\" (default ltr), term?: string, match?: \"contains\"|\"is\"|\"beginsWith\"|\"endsWith\"|\"doesNotContain\" (default contains), kind?: \"group\"|\"notGroup\", side?: \"left\"|\"right\" (default both), glyphs?: [names] (only pairs whose searched side is one of them or a group one of them is in), sort?: \"left\"|\"value\"|\"right\" (default: stored order), descending?: bool} the stored pairs of the master and direction that match the search, in stored order or sorted (ties keep stored order). A term starting with @ is compared with the @ spelling of groups. A linked master lists the pairs of the master it follows → {master, source, direction, total, count, pairs: [{left, right, value, index}]}",
+            "{master?: id (default: the first master), direction?: \"ltr\"|\"rtl\"|\"vertical\" (default ltr), term?: string, match?: \"contains\"|\"is\"|\"beginsWith\"|\"endsWith\"|\"doesNotContain\" (default contains), kind?: \"group\"|\"notGroup\", side?: \"left\"|\"right\" (default both), glyphs?: [names] (only pairs whose searched side is one of them or a group one of them is in), sort?: \"left\"|\"value\"|\"right\" (default: stored order), descending?: bool} the stored pairs of the master and direction that match the search, in stored order or sorted (ties keep stored order). A term starting with @ is compared with the @ spelling of groups. Two letters or two names (`AV`, `A/V`, `@A @V`; match contains or is) also find the pair of them, by glyph or group, which stands first. A linked master lists the pairs of the master it follows → {master, source, direction, total, count, pairs: [{left, right, value, index}]}",
             has_doc,
             list_pairs
         ),
@@ -174,8 +174,10 @@ fn list_pairs(s: &mut Session, p: &Value) -> Result<Value> {
 /// The search options of `kerning.listPairs`.
 fn filter_param(p: &Params, font: &Font) -> Result<Filter> {
     let term = p.opt_str("term")?.unwrap_or_default();
-    if term.len() > MAX_NAME_LEN + 1 {
-        return Err(p.bad(format!("`term` may be at most {} bytes long", MAX_NAME_LEN + 1)));
+    // Two names of a pair, each with its `@`, and what stands between them.
+    let longest = 2 * (MAX_NAME_LEN + 1) + 1;
+    if term.len() > longest {
+        return Err(p.bad(format!("`term` may be at most {longest} bytes long")));
     }
     let matching = match p.opt_str("match")? {
         None => Match::default(),
