@@ -5,6 +5,7 @@
 //! names and by what they are in plain words (`small a`, `ligature fi`, `alternate g`). When only the last word names
 //! nothing, the search is for that word, and `before` has the glyphs named before it. One word also finds the ideographs
 //! that are read so (`yong`, `nagai`, `영`), after the glyphs it describes and before those it is only a part of a word of.
+//! `glyph.describe` says the same of glyphs named one by one.
 
 use std::collections::{HashMap, HashSet};
 
@@ -23,17 +24,30 @@ const ROWS: usize = 100;
 const MAX_ROWS: usize = 1000;
 /// The most glyphs one text may name, ranges included.
 const MAX_TYPED: usize = 1000;
+/// The most glyphs described at once: as many as a font holds.
+const MAX_DESCRIBED: usize = 65_535;
 
 pub fn specs() -> Vec<CommandSpec> {
-    vec![cmd!(
-        query "glyph.find",
-        "Find Glyphs by Words",
-        [],
-        None,
-        "{query: string (at most 256 bytes), limit?: 1..1000 (default 100), inFont?: bool (default false: also glyphs the font doesn't have)} the glyphs a text names or describes. typed: the glyphs, when every word is a character, a glyph name, a code point (`00E9`, `U+00E9`, `uni00E9`) or a range (`A:Z`), else null. results: the glyphs whose name or description fits, such as `e acute`, `small a`, `ligature fi` or `alternate g`, the closest first; one word also finds the ideographs read so in Mandarin, Cantonese, Japanese or Korean, without tones (`yong`, `nagai`), those in common use first. When only the last word names nothing, the results are for that word and before has the glyphs named before it → {typed: null | [glyph], before: [glyph], results: [glyph], total}, each glyph {name, unicode: hex | null, what: string, when: string (when the font uses a glyph without a code point: the features that give it, else what its name says), inFont}",
-        has_doc,
-        find
-    )]
+    vec![
+        cmd!(
+            query "glyph.find",
+            "Find Glyphs by Words",
+            [],
+            None,
+            "{query: string (at most 256 bytes), limit?: 1..1000 (default 100), inFont?: bool (default false: also glyphs the font doesn't have)} the glyphs a text names or describes. typed: the glyphs, when every word is a character, a glyph name, a code point (`00E9`, `U+00E9`, `uni00E9`) or a range (`A:Z`), else null. results: the glyphs whose name or description fits, such as `e acute`, `small a`, `ligature fi` or `alternate g`, the closest first; one word also finds the ideographs read so in Mandarin, Cantonese, Japanese or Korean, without tones (`yong`, `nagai`), those in common use first. When only the last word names nothing, the results are for that word and before has the glyphs named before it → {typed: null | [glyph], before: [glyph], results: [glyph], total}, each glyph {name, unicode: hex | null, what: string, when: string (when the font uses a glyph without a code point: the features that give it, else what its name says), inFont}",
+            has_doc,
+            find
+        ),
+        cmd!(
+            query "glyph.describe",
+            "Describe Glyphs",
+            [],
+            None,
+            "{glyphs: [glyph names] (at most 65,535; names the font need not have)} what each glyph is, in plain words, and when the font uses it, as in glyph.find → {glyphs: [{name, unicode: hex | null, what: string, when: string, inFont}]}",
+            has_doc,
+            describe
+        ),
+    ]
 }
 
 /// Where a font uses the forms with an ending, for the endings in use.
@@ -586,6 +600,18 @@ pub fn in_font(font: &Font, data: &GlyphData, query: &str) -> HashSet<String> {
         found = read.into_iter().flatten().flatten().collect();
     }
     found.into_iter().map(|one| one.name).collect()
+}
+
+fn describe(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("glyph.describe", v)?;
+    let names = p.strings("glyphs")?;
+    if names.len() > MAX_DESCRIBED {
+        return Err(p.bad(format!("`glyphs` holds at most {MAX_DESCRIBED} names")));
+    }
+    let data = s.glyph_data()?;
+    let fonts = Fonts::new(s.font()?, &data);
+    let list: Vec<Named> = names.into_iter().map(|name| Named { name: name.to_owned(), code: None }).collect();
+    Ok(json!({ "glyphs": fonts.rows(&list) }))
 }
 
 fn find(s: &mut Session, v: &Value) -> Result<Value> {
