@@ -644,14 +644,28 @@ mod tests {
 
     /// Presses at `from`, drags to `to` with the Select tool and returns the last move preview's
     /// (dx, dy), with the overlays drawn at the end.
-    /// Drags with the Select tool. Each preview is applied to the layer the next event sees, as
-    /// the session does: the selected points move by the preview's shift.
     fn drag(layer: &Layer, suggest: &Suggest, from: (f64, f64), to: (f64, f64)) -> ((f64, f64), usize) {
+        gestures(layer, suggest, vec![(Down, from)], from, to)
+    }
+
+    /// As `drag`, for a straight line: a click at `from` selects it first, without which the drag draws a frame.
+    fn drag_line(layer: &Layer, suggest: &Suggest, from: (f64, f64), to: (f64, f64)) -> (f64, f64) {
+        gestures(layer, suggest, vec![(Down, from), (Up, from), (Down, from)], from, to).0
+    }
+
+    /// Sends `steps`, then drags from `from` to `to`. Each preview is applied to the layer the next event sees, as
+    /// the session does: the selected points move by the preview's shift.
+    fn gestures(
+        layer: &Layer,
+        suggest: &Suggest,
+        mut steps: Vec<(PointerKind, (f64, f64))>,
+        from: (f64, f64),
+        to: (f64, f64),
+    ) -> ((f64, f64), usize) {
         let mut shown = layer.clone();
         let mut selection = Selection::new();
         let mut tool = SelectTool::default();
         let mut last = None;
-        let mut steps = vec![(Down, from)];
         let mid = ((from.0 + to.0) / 2.0, (from.1 + to.1) / 2.0);
         steps.extend([(Drag, mid), (Drag, to)]);
         for (kind, (x, y)) in steps {
@@ -817,13 +831,13 @@ mod tests {
         layer.shapes.push(Shape::Path(Path::rect(0.0, 0.0, 100.0, 100.0)));
         let stems = [DeclaredStem { width: 80.0, horizontal: false }, DeclaredStem { width: 30.0, horizontal: true }];
         let s = Suggest::new(Switches { stems: true, ..Switches::default() }, stems, None);
-        let (moved, _) = drag(&layer, &s, (100.0, 50.0), (82.0, 50.0));
+        let moved = drag_line(&layer, &s, (100.0, 50.0), (82.0, 50.0));
         assert!(close(moved, (-20.0, 0.0)), "{moved:?}");
         // The top edge dragged from y 100 to 33 lands at 30, a horizontal stem above the bottom.
-        let (moved, _) = drag(&layer, &s, (50.0, 100.0), (50.0, 33.0));
+        let moved = drag_line(&layer, &s, (50.0, 100.0), (50.0, 33.0));
         assert!(close(moved, (0.0, -70.0)), "{moved:?}");
         // Far from any stem width, nothing changes.
-        let (moved, _) = drag(&layer, &s, (100.0, 50.0), (60.0, 50.0));
+        let moved = drag_line(&layer, &s, (100.0, 50.0), (60.0, 50.0));
         assert!(close(moved, (-40.0, 0.0)), "{moved:?}");
     }
 
