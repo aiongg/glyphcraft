@@ -53,6 +53,20 @@ pub trait Part {
     fn closed(&mut self, _cx: &Cx<'_>) {}
 }
 
+thread_local! {
+    static ALL_KEYS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// While a part waits for a combination, such as a new shortcut, no key runs a command. The part says so in every frame it is
+/// drawn, and takes it back when it is closed.
+pub fn take_all_keys(on: bool) {
+    ALL_KEYS.set(on);
+}
+
+pub fn all_keys_taken() -> bool {
+    ALL_KEYS.get()
+}
+
 /// What stands in a question the shell asks by itself: what another format would lose (23.5.6), Revert (23.5.9), a file
 /// that changed outside (23.5.12). The shell has the dialog and does what its buttons say.
 pub trait Asked {
