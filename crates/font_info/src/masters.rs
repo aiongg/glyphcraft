@@ -21,6 +21,7 @@ use crate::master_parts::{self, part};
 use crate::other_glyphs::{self, Offer};
 use crate::page::{self, Naming, Word, field_row};
 use crate::sheet::{Hand, Mark, Row, Sheet, batch, main_text, row_step, tell, warnings};
+use crate::square_part;
 
 const ANGLE: &str = "italic angle";
 pub const LOCATION: &str = "Axis Location";
@@ -247,9 +248,12 @@ impl Masters {
         }
         twins(ui, cx, &masters);
         master_parts::metrics(self, ui, cx, hand, answer, of, first);
+        if square_part::shown(font, first) {
+            square_part::square(ui, cx, hand, of, first);
+        }
         master_parts::stems(self, ui, cx, hand, answer, of, first);
         master_parts::spacing(self, ui, cx, hand, answer, of, first);
-        master_parts::parameters(&mut self.sheet, ui, cx, hand, answer);
+        master_parts::parameters(&mut self.sheet, ui, cx, hand, answer, first);
         let stated = Row::all(answer, "numbers");
         if !stated.is_empty() {
             part(ui, "Number Values", |_| {});

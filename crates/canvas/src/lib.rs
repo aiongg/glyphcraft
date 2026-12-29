@@ -93,7 +93,7 @@ pub fn part() -> Box<dyn Part> {
 pub const PARTS: [PartDef; 1] = [PartDef::new(foot::WINDOW, || Box::new(alone::Alone::default()))];
 
 /// The menu rows the canvas carries out.
-pub const ROWS: [RowDef; 25] = [
+pub const ROWS: [RowDef; 26] = [
     RowDef::new("view.zoom-in", |cx| cx.change_tab(|tab| camera::zoom_middle(tab, 1.25))).when(in_tab),
     RowDef::new("view.zoom-out", |cx| cx.change_tab(|tab| camera::zoom_middle(tab, 0.8))).when(in_tab),
     RowDef::new("view.zoom-to-letter", |cx| cx.change_tab(|tab| tab.fit = Some(Fit::Letter))).when(in_tab),
@@ -116,6 +116,7 @@ pub const ROWS: [RowDef; 25] = [
     .when(|cx| if cx.letter().is_some() { in_tab(cx) } else { RowState::OFF }),
     RowDef::new("view.actual-size", |cx| cx.change_tab(camera::actual_size)).when(in_tab),
     RowDef::new(METRICS, |cx| cx.switch(METRICS, !cx.is_on(METRICS))).when(|cx| ticked(cx, METRICS)),
+    RowDef::new(CHARACTER_SQUARE, |cx| cx.switch(CHARACTER_SQUARE, !cx.is_on(CHARACTER_SQUARE))).when(|cx| ticked(cx, CHARACTER_SQUARE)),
     RowDef::new(NUMBERS, |cx| cx.switch(NUMBERS, !cx.is_on(NUMBERS))).when(|cx| ticked(cx, NUMBERS)),
     RowDef::new(GUIDES, |cx| cx.switch(GUIDES, !cx.is_on(GUIDES))).when(|cx| ticked(cx, GUIDES)),
     RowDef::new(ANCHORS, |cx| cx.switch(ANCHORS, !cx.is_on(ANCHORS))).when(|cx| ticked(cx, ANCHORS)),
@@ -136,6 +137,8 @@ pub const ROWS: [RowDef; 25] = [
 ];
 const TO_SELECTION: &str = "view.zoom-to-selection";
 pub(crate) const METRICS: &str = "view.show-metrics";
+/// The square behind a character; on at the start.
+pub const CHARACTER_SQUARE: &str = "view.show-character-square";
 /// Left side, width and right side under every letter.
 pub(crate) const NUMBERS: &str = "view.show-spacing-numbers";
 pub(crate) const GUIDES: &str = "view.show-guides";
@@ -186,8 +189,6 @@ struct Canvas {
     strip: strip::Strip,
     /// How the masters of the open letter match.
     matching: glyphcraft_widgets::Asked,
-    /// The square and the grid behind a character.
-    squares: glyphcraft_widgets::Asked,
     /// What each guide that shows distances crosses.
     guides: Vec<glyphcraft_widgets::Asked>,
     /// Where the text cursor stood in the last frame, to follow it when it moves.
@@ -471,7 +472,7 @@ impl Part for Canvas {
                 cx.desk(move |_, stand| stand.picture = selected);
             }
             self.images.paint(&inner, &page, selected);
-            squares::paint(&inner, &page, &self.squares);
+            squares::paint(&inner, &page);
             open::paint(&inner, &page, &self.hand.borrow(), &self.hints);
             typing = notes::write(&mut inner, &page, &self.hand) | naming::show(&mut inner, &page, &self.hand) | self.stems.show(&mut inner, &page);
             self.faults.show(&mut inner, &page, &self.hand);
