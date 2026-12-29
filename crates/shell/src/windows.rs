@@ -13,6 +13,7 @@ use craft::ui::shell::DocumentWindow;
 use egui::{Context, Rect, Ui, Vec2, ViewportCommand, ViewportId};
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::{Desk, Value, json, plain};
+use glyphcraft_state::Front;
 
 use crate::app::App;
 use crate::closing::Then;
@@ -31,7 +32,7 @@ pub struct Windows {
     /// The app has no root window to draw in.
     pub rootless: bool,
     /// How large a new window is.
-    size: Vec2,
+    pub(crate) size: Vec2,
     /// Windows to close once nothing is drawn.
     leaving: Vec<u64>,
     /// The font a command brought to the front.
@@ -223,6 +224,18 @@ impl App {
     pub(crate) fn new_window(&mut self) {
         self.note_workspaces();
         let id = self.windows.number();
+        let mut window = self.window_like_this(id);
+        // A tab of a pulled-out window stays in that window alone.
+        if self.window.own.is_some() {
+            window.stand.front = Front::Glyphs;
+        }
+        self.add(window);
+        self.windows.to_front = Some(id);
+        self.ctx.request_repaint();
+    }
+
+    /// One more window of the font in hand, with the panels and the tools as here.
+    pub(crate) fn window_like_this(&mut self, id: u64) -> Window {
         let mut window = Window::new(id, self.window.font, &self.registry, &self.workspaces);
         window.stand = self.window.stand.clone();
         window.workspace = std::sync::Arc::clone(&self.window.workspace);
@@ -231,12 +244,10 @@ impl App {
         window.noted.clone_from(&self.window.noted);
         window.leave_pulled_out();
         window.cameras = self.window.font.and_then(|font| self.desks.get(&font)).map(cameras).unwrap_or_default();
-        self.add(window);
-        self.windows.to_front = Some(id);
-        self.ctx.request_repaint();
+        window
     }
 
-    fn add(&mut self, window: Window) {
+    pub(crate) fn add(&mut self, window: Window) {
         self.windows.order.push(window.id);
         self.beside.push(window);
     }
@@ -384,7 +395,8 @@ impl App {
         const LEAST: Vec2 = egui::vec2(800.0, 520.0);
         let id = self.window.id;
         let size = self.windows.size;
-        let key = self.place_key(id);
+        // A window pulled out of the row stands where the tab was let go.
+        let key = self.place_key(id).filter(|_| self.window.own.is_none());
         let had_place = key.as_ref().is_some_and(|key| self.kept.has_place(key));
         // A font that had a window before gets its place back; any other opens a step beside the last one.
         if let Some(previous) = self.window.after.take().filter(|_| !had_place) {
@@ -416,8 +428,11 @@ impl App {
     fn window_body(&mut self, ui: &mut Ui) -> bool {
         let viewport = ui.ctx().viewport_id();
         self.window.viewport = Some(viewport);
-        self.window.outer =
-            WindowHost::of(ui.ctx()).facts(viewport).map(|facts| Rect::from_min_size(facts.outer.unwrap_or(facts.inner).min, facts.inner.size()));
+        let facts = WindowHost::of(ui.ctx()).facts(viewport);
+        // Some systems don't tell where a window stands.
+        self.window.inner = facts.as_ref().filter(|facts| facts.outer.is_some()).map(|facts| facts.inner);
+        self.window.outer = facts.map(|facts| Rect::from_min_size(facts.outer.unwrap_or(facts.inner).min, facts.inner.size()));
+        self.sort_tabs();
         let pressed = surfaces::pressed(ui);
         if pressed {
             self.window.part_in_front = None;
@@ -430,6 +445,7 @@ impl App {
         finishing::let_go(ui.ctx(), self.finishing.is_some());
         finishing::keep_close_key(ui);
         window::show(ui, self);
+        self.drop_tab();
         let ctx = ui.ctx();
         // Only a list keeps the arrow keys for itself; a field does too, but takes its own words from the clipboard.
         let list = ctx.memory(|memory| memory.focused().is_some() && memory.focus_lock_filter().is_some_and(|filter| filter.vertical_arrows));

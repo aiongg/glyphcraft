@@ -177,6 +177,8 @@ details = [
   "After that the row scrolls, and a menu at its end lists all tabs. The app never closes or replaces a tab. *(ours)*",
   "A long name is cut with …. Point at the tab to read it whole.",
   "Drag a tab to move it. Drag a line by its left edge onto another tab to move it there. *(ours)*",
+  "Drag a tab away from the row and let go: it gets a window of its own there, on the same font. Drag it onto another window’s row to put it back. A window goes with its last tab, and closing it returns its tabs. *(ours)*",
+  "A new tab starts in the current master.",
   "⌃Tab and ⌃⇧Tab: next and previous tab.",
   "⌘W closes the tab without a question and goes to the one on its left. *View › Reopen Closed Tab* (⌥⇧⌘W) brings it back.",
   "Right-click a tab: *Rename*, *Close Tab*, *Close Other Tabs*. The tab *Glyphs* always stays. *(ours)*",

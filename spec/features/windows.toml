@@ -403,7 +403,7 @@ when = "v1"
 ref = "DesignCraft"
 serves = ["12.1.4"]
 rows = [
-  { label = "Everything as in the first", serves = ["12.1.4"], note = "same tabs and lines, same Undo; the tab you choose here" },
+  { label = "Everything as in the first", serves = ["12.1.4"], note = "same tabs and lines, same Undo; the tab you choose here. A tab pulled out of the row stands in its own window only" },
 ]
 
 [[group.f]]

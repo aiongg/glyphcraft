@@ -16,6 +16,15 @@ const END: f32 = 30.0;
 pub struct Tabs {
     naming: Option<(TabId, String)>,
     dragged: Option<TabId>,
+    /// Where the pointer was last seen while a tab is dragged.
+    at: Option<egui::Pos2>,
+    /// A tab that was let go away from the row, and where.
+    pub(crate) dropped: Option<(TabId, egui::Pos2)>,
+    /// The row, as it was drawn last.
+    pub(crate) row: Option<Rect>,
+    /// The tabs of a window that was pulled out; `None` for one that has all tabs but those in `held`.
+    pub(crate) own: Option<Vec<TabId>>,
+    pub(crate) held: Vec<TabId>,
     scroll: f32,
     /// The tab seen last and the room and width of the tabs then, to scroll to it once when one of them changes.
     front: Front,
@@ -28,17 +37,33 @@ fn width(count: usize, room: f32) -> (f32, bool) {
     (each.max(size::TAB_MIN), each < size::TAB_MIN)
 }
 
+/// How far above or below the row a tab is let go to leave it.
+const AWAY: f32 = 24.0;
+
+impl Tabs {
+    /// Whether the row of this window has the tab `id`.
+    pub(crate) fn lists(&self, id: TabId) -> bool {
+        self.own.as_ref().map_or_else(|| !self.held.contains(&id), |own| own.contains(&id))
+    }
+
+    fn listed<'a>(&self, cx: &Cx<'a>) -> Vec<&'a glyphcraft_state::Tab> {
+        cx.desk.tabs().iter().filter(|tab| self.lists(tab.id)).collect()
+    }
+}
+
 pub fn show(ui: &mut Ui, rect: Rect, tabs: &mut Tabs, cx: &Cx<'_>) {
+    tabs.row = Some(rect);
+    let listed = tabs.listed(cx);
     let look = Look::of(ui);
     let painter = ui.painter().with_clip_rect(rect);
     painter.rect_filled(rect, 0.0, look.shade);
     let front = cx.tab().map_or(Front::Glyphs, |tab| Front::Tab(tab.id));
-    let count = cx.desk.tabs().len().saturating_add(1);
+    let count = listed.len().saturating_add(1);
     let (each, scrolls) = width(count, rect.width() - END);
     let room = rect.with_max_x(rect.right() - if scrolls { END * 2.0 } else { END });
     let place_of = |front: Front| match front {
         Front::Glyphs => 0,
-        Front::Tab(id) => cx.desk.tabs().iter().position(|tab| tab.id == id).map_or(0, |at| at.saturating_add(1)),
+        Front::Tab(id) => listed.iter().position(|tab| tab.id == id).map_or(0, |at| at.saturating_add(1)),
     };
     let most = (each * count as f32 - room.width()).max(0.0);
     if ui.rect_contains_pointer(room) {
@@ -55,19 +80,30 @@ pub fn show(ui: &mut Ui, rect: Rect, tabs: &mut Tabs, cx: &Cx<'_>) {
     let mut row = ui.new_child(egui::UiBuilder::new().max_rect(room).id_salt("tabs"));
     row.set_clip_rect(room.intersect(ui.clip_rect()));
     glyphs(&row, cell(0), front == Front::Glyphs, cx);
-    for (index, tab) in cx.desk.tabs().iter().enumerate() {
+    for (index, tab) in listed.iter().enumerate() {
         let own = cell(index.saturating_add(1));
         if own.intersects(room) {
             one(&mut row, own, tab.id, front == Front::Tab(tab.id), tabs, cx);
         }
     }
     if let Some(id) = tabs.dragged {
-        if row.input(|input| input.pointer.any_released()) {
+        tabs.at = row.input(|input| input.pointer.latest_pos()).or(tabs.at);
+        let away = tabs.at.filter(|at| !rect.expand2(vec2(0.0, AWAY)).contains(*at));
+        if away.is_some() {
+            row.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        }
+        if row.input(|input| input.pointer.any_released() || !input.pointer.any_down()) {
             tabs.dragged = None;
-        } else if let Some(at) = row.ctx().pointer_interact_pos() {
+            tabs.dropped = away.map(|at| (id, at));
+            tabs.at = None;
+        } else if let Some(at) = row.ctx().pointer_interact_pos().filter(|_| away.is_none()) {
             let to = ((at.x - room.left() + tabs.scroll) / each).floor().max(1.0) as usize;
             if place_of(Front::Tab(id)) != to && to < count {
-                cx.desk(move |desk, _| desk.move_tab(id, to.saturating_sub(1)));
+                // The place among all tabs of the one that stands there now.
+                let there = listed.get(to.saturating_sub(1)).map(|tab| tab.id);
+                if let Some(there) = cx.desk.tabs().iter().position(|tab| Some(tab.id) == there) {
+                    cx.desk(move |desk, _| desk.move_tab(id, there));
+                }
             }
         }
     }
@@ -76,7 +112,7 @@ pub fn show(ui: &mut Ui, rect: Rect, tabs: &mut Tabs, cx: &Cx<'_>) {
         cx.row("view.new-tab");
     }
     if scrolls {
-        all_tabs(ui, Rect::from_min_max(pos2(rect.right() - END, rect.top()), rect.max), cx);
+        all_tabs(ui, Rect::from_min_max(pos2(rect.right() - END, rect.top()), rect.max), tabs, cx);
     }
     painter.hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, look.tab_line));
 }
@@ -174,9 +210,13 @@ fn menu(ui: &mut Ui, id: TabId, tabs: &mut Tabs, cx: &Cx<'_>) {
     if menu_row(ui, "Close Tab", true) {
         close_tab(cx, id);
     }
-    if menu_row(ui, "Close Other Tabs", cx.desk.tabs().len() > 1) {
+    let others: Vec<TabId> = tabs.listed(cx).iter().rev().map(|tab| tab.id).filter(|other| *other != id).collect();
+    if menu_row(ui, "Close Other Tabs", !others.is_empty()) {
         cx.desk(move |desk, stand| {
-            desk.close_others(id);
+            // The last first, so that Reopen brings them back in the order of the row.
+            for other in others {
+                desk.close(other);
+            }
             stand.front = Front::Tab(id);
         });
     }
@@ -238,7 +278,8 @@ fn square(ui: &Ui, rect: Rect, icon: &str, name: &str) -> bool {
 }
 
 /// The menu at the end of a full row: every tab by its name.
-fn all_tabs(ui: &mut Ui, rect: Rect, cx: &Cx<'_>) {
+fn all_tabs(ui: &mut Ui, rect: Rect, tabs: &Tabs, cx: &Cx<'_>) {
+    let listed = tabs.listed(cx);
     let look = Look::of(ui);
     let response = ui.interact(rect, Id::unique("tabs.all"), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "List of Tabs"));
@@ -246,7 +287,7 @@ fn all_tabs(ui: &mut Ui, rect: Rect, cx: &Cx<'_>) {
     // Glyphs is first, as in the row, and the tab in front has a check mark.
     let front = cx.tab().map(|tab| tab.id);
     let glyphs = craft::ui::contract::Entry::new(0, "Glyphs").checked(front.is_none());
-    let texts = cx.desk.tabs().iter().enumerate().map(|(at, tab)| {
+    let texts = listed.iter().enumerate().map(|(at, tab)| {
         let mut title = tab.title(|letter| written(cx.font(), letter)).unwrap_or_else(|| "New Tab".to_owned());
         if let Some(glyph) = tab.only_letter().filter(|glyph| *glyph != title) {
             title = format!("{title}   {glyph}");
@@ -256,7 +297,7 @@ fn all_tabs(ui: &mut Ui, rect: Rect, cx: &Cx<'_>) {
     let entries: Vec<craft::ui::contract::Entry<usize>> = std::iter::once(glyphs).chain(texts).collect();
     let picked = Menu::new("List of Tabs").opened_by(&response, craft::ui::contract::Trigger::Click).pick(ui, &entries).picked;
     let Some(picked) = picked else { return };
-    let to = picked.checked_sub(1).and_then(|at| cx.desk.tabs().get(at)).map_or(Front::Glyphs, |tab| Front::Tab(tab.id));
+    let to = picked.checked_sub(1).and_then(|at| listed.get(at)).map_or(Front::Glyphs, |tab| Front::Tab(tab.id));
     cx.desk(move |_, stand| stand.front = to);
 }
 
