@@ -15,7 +15,7 @@ use egui::{Id, Key, Modifiers, ScrollArea, Sense, Ui, UiBuilder, vec2};
 use glyphcraft_kit::controls::list_row;
 use glyphcraft_kit::dialog::{Button, Dialog, Role};
 use glyphcraft_kit::list::{self, Entry, Kind, MenuRow, Surface};
-use glyphcraft_kit::{Ask, Cx, Look, Room, controls, gap, scrub, size, skeleton as skeletons};
+use glyphcraft_kit::{Ask, Cx, Look, Room, controls, gap, handbook, scrub, size, skeleton as skeletons};
 
 use crate::apart;
 use crate::app::{App, Drawing, Split};
@@ -25,8 +25,8 @@ use crate::finishing;
 use crate::fit;
 use crate::rows::{REDO, UNDO};
 
-/// Settings, Handbook, Scripts and Extensions: the same for every font.
-const OF_THE_APP: [&str; 4] = ["22.2.2", "22.2.10", "22.2.11", "22.2.12"];
+/// Settings, Scripts and Extensions: the same for every font.
+const OF_THE_APP: [&str; 3] = ["22.2.2", "22.2.11", "22.2.12"];
 /// Contextual Alternates (22.2.18): the list of the rules beside their columns. Its size is kept, and it reaches to its edges.
 const ALTERNATES: &str = "22.2.18";
 const WINDOW_ALTERNATES: egui::Vec2 = vec2(1180.0, 660.0);
@@ -66,7 +66,6 @@ const OPENED: &[(&str, &str)] = &[
     ("file.import.metrics", "23.5.11"),
     ("font.check", "22.2.3"),
     ("glyph.create-component-from-selection", "23.2.8"),
-    ("help.glyphcraft-help", "22.2.10"),
     ("glyph.add-glyphs", "23.2.1"),
     ("path.transformations", "20.1.9"),
 ];
@@ -282,6 +281,18 @@ fn undo_unfocused(ui: &Ui, cx: &Cx<'_>) {
     }
 }
 
+/// The **?** at the lower left of a window, over what is there: nothing moves for it.
+fn help_corner(ui: &mut Ui, page: &str) {
+    let area = ui.max_rect();
+    let at = egui::Rect::from_min_size(egui::pos2(area.left() + gap::M, area.bottom() - gap::M - size::CONTROL), vec2(size::CONTROL, size::CONTROL));
+    let mut corner = ui.new_child(UiBuilder::new().max_rect(at).id_salt("help"));
+    if controls::help_button(&mut corner)
+        && let Err(e) = handbook::open(page)
+    {
+        log::warn!("{e}");
+    }
+}
+
 /// Draws a window, and in it the questions it asked.
 fn window(ui: &mut Ui, surface: &'static Surface, app: &mut App) -> Vec<Shown> {
     let asked: Vec<&'static Surface> =
@@ -361,6 +372,11 @@ fn window(ui: &mut Ui, surface: &'static Surface, app: &mut App) -> Vec<Shown> {
         }));
         // In a child of its own: what it would take under the content, which fills the window, had craft lay out every frame twice.
         let mut over = ui.new_child(UiBuilder::new().max_rect(ui.max_rect()).id_salt("questions"));
+        if asked.is_empty()
+            && let Some(page) = handbook::of(surface.id)
+        {
+            help_corner(&mut over, page);
+        }
         for question in &asked {
             all.push(at_work(app, question, |part| dialog(&mut over, question, part, true)));
         }

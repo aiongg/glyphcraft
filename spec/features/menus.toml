@@ -359,7 +359,7 @@ ref = "Glyphs"
 serves = ["12.2.5"]
 rows = [
   { label = "Search", serves = ["12.2.5"], note = "finds menu rows and shows where they are" },
-  { label = "GlyphCraft Help", serves = ["12.2.5"] },
+  { label = "GlyphCraft Help", key = "F1", serves = ["12.2.5"] },
   { label = "Find Command…", serves = ["12.2.8"], when = "later" },
 ]
 

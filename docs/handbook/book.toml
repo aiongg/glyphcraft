@@ -1,0 +1,21 @@
+# The handbook that comes with the app and stands on the web: `cargo handbook <folder>` builds it (needs mdBook).
+[book]
+title = "GlyphCraft Help"
+language = "en"
+src = "src"
+
+[build]
+create-missing = false
+
+[output.html]
+no-section-label = true
+default-theme = "light"
+preferred-dark-theme = "navy"
+additional-css = ["theme.css"]
+
+[output.html.fold]
+enable = true
+level = 0
+
+[output.html.print]
+enable = false

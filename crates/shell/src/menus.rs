@@ -7,18 +7,18 @@ use craft::ui::contract::Tracked;
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_kit::cx::FULL_SCREEN;
 use glyphcraft_kit::list::{self, Kind};
-use glyphcraft_kit::{Cx, RowState};
+use glyphcraft_kit::{Cx, RowState, handbook};
 use std::path::{Path, PathBuf};
 
 use crate::app::App;
 use crate::dock::PanelId;
 use crate::rows::QUIT;
-use crate::{keys, rows, surfaces};
+use crate::{help, keys, rows, surfaces};
 
 /// Goes to a place: the one row of View that begins with *Show* and switches nothing on.
 const TO_GLYPHS: &str = "view.show-in-glyphs-view";
 const SHOW: &str = "Show ";
-const NOT_BUILT: &str = "Not built yet";
+pub(crate) const NOT_BUILT: &str = "Not built yet";
 /// The menu named after the app, which only a Mac has.
 const APP_MENU: &str = "GlyphCraft";
 const SETTINGS: &str = "glyphcraft.settings";
@@ -83,6 +83,10 @@ pub fn bar(app: &App, cx: &Cx<'_>, mac: bool) -> MenuBar {
                 let item = Item::new(CommandRef::new(format!("{}{at}", rows::OPEN_FONT)), doc.shown_name()).platforms(Platforms::ALL);
                 Node::Item(item.check(app.window.font == Some(doc.id)))
             }));
+        }
+        // Without the pages of the handbook there is nothing to open.
+        if !handbook::there() {
+            nodes.retain(|node| !matches!(node, Node::Item(item) if item.command == keys::command(help::ROW)));
         }
         match menu.name {
             "View" => nodes = shows_apart(nodes),
