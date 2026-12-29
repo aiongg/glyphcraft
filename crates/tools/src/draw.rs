@@ -506,12 +506,15 @@ impl DrawTool {
     /// Brings the drawing in line with the scene: another edit, an undo or a redo may have
     /// changed its path. Ends it when the path is gone.
     fn refresh(&mut self, cx: &Context<'_>) {
-        let scene = cx.scene;
+        self.find_path(cx.scene);
+        self.quadratic = self.draws_quadratic(cx);
+    }
+
+    fn find_path(&mut self, scene: &Scene) {
         match self.drawing.and_then(|d| self.found_again(scene, d)) {
             Some((d, end, other)) => self.resume(d, Some(end), Some(other), scene.layer.shapes.len()),
             None => self.stop(),
         }
-        self.quadratic = self.draws_quadratic(cx);
     }
 
     /// Whether the next segment is quadratic: as the curves of the path being drawn, else as was chosen, else as the layer's new curves.
@@ -950,6 +953,13 @@ pub fn open_steps(path: &Path, base: &Map<String, Value>, (shape, node): (usize,
 impl Tool for DrawTool {
     fn id(&self) -> &'static str {
         "draw"
+    }
+
+    /// An undo moves the end the preview starts at while the pointer rests.
+    fn follow(&mut self, scene: &Scene<'_>) {
+        if matches!(self.gesture, Gesture::Idle) && self.drawing.is_some() {
+            self.find_path(scene);
+        }
     }
 
     fn pointer(&mut self, cx: &Context<'_>, ev: &PointerEvent) -> Output {
