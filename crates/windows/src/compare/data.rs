@@ -26,9 +26,9 @@ pub const GLYPHS: usize = 2;
 pub const KERNING: usize = 3;
 pub const FEATURES: usize = 4;
 
-/// What can differ in a glyph, each a switch: its name and icon.
+/// What can differ in a glyph, each a switch: its name and icon. The switch of [`GROUPS`] has a mark of its own.
 pub const KINDS: [(&str, &str); 6] =
-    [("Outline", "shapes"), ("Width", "one-width"), ("Sides", "sides"), ("Components", "part"), ("Anchors", "anchor"), ("Groups", "kern-group")];
+    [("Outline", "shapes"), ("Width", "one-width"), ("Sides", "sides"), ("Components", "part"), ("Anchors", "anchor"), ("Groups", "")];
 pub const OUTLINE: usize = 0;
 pub const WIDTH: usize = 1;
 pub const SIDES: usize = 2;
