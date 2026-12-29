@@ -101,6 +101,11 @@ enum Stop {
     Ended(EngineError),
 }
 
+/// `why`, after the layer it is about where it is about one.
+fn named(layer: &str, why: String) -> String {
+    if layer.is_empty() { why } else { format!("{layer}: {why}") }
+}
+
 type Tried<T> = std::result::Result<T, Stop>;
 
 /// One layer that takes part.
@@ -184,10 +189,13 @@ impl<'f> Making<'f> {
             };
             out.parts.push(Part { before, ..part });
         }
-        for at in 0..out.parts.len() {
-            if let Err(why) = out.seat(at, &run) {
-                return Err(out.parts.get(at).map_or(Stop::Spent, |part| part.unfit(why)));
+        let failed: Vec<(usize, String)> = (0..out.parts.len()).filter_map(|at| Some((at, out.seat(at, &run).err()?))).collect();
+        if let Some((at, why)) = failed.first() {
+            // A master is named only where not all of them have the problem.
+            if failed.len() == out.parts.len() && failed.iter().all(|(_, other)| other == why) {
+                return Err(Stop::Unfit { layer: String::new(), why: why.clone() });
             }
+            return Err(out.parts.get(*at).map_or(Stop::Spent, |part| part.unfit(why.as_str())));
         }
         if kind == Kind::Corner {
             out.runs = vec![Run { leaves: out.leaves(&run), ..run }];
@@ -623,7 +631,7 @@ impl<'f> Making<'f> {
                     done = more;
                     continue;
                 }
-                Err(Stop::Unfit { layer, why }) => format!("{layer}: {why}"),
+                Err(Stop::Unfit { layer, why }) => named(&layer, why),
                 Err(Stop::Spent) => TOO_MANY.to_string(),
                 Err(ended) => return Err(ended),
             };
@@ -891,7 +899,7 @@ fn plan(p: &Params, t: &Targets, font: &Font, data: &GlyphData, kind: Kind) -> R
     }
     let stopped = |stop: Stop| match stop {
         Stop::Spent => p.bad(TOO_MANY),
-        Stop::Unfit { layer, why } => p.bad(format!("{layer}: {why}")),
+        Stop::Unfit { layer, why } => p.bad(named(&layer, why)),
         Stop::Ended(e) => e,
     };
     let mut making = Making::of(font, glyph, kind, &layers, run).map_err(stopped)?;
