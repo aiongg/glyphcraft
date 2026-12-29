@@ -9,26 +9,27 @@ title = "Panels"
 [[group.f]]
 id = "20.1.1"
 name = "Color"
-what = "The palettes of the font, and the color of the selected shape."
+what = "The fill and the stroke of the selected shape, and the palettes of the font."
 how = "Icon column, or *Window › Color*."
 when = "v1"
 ref = "Glyphs"
 serves = ["16.1.1", "16.1.2"]
 details = [
-  "**Nothing selected:** The palettes. The part for the shape is gray, with the sentence *Select a shape in a color layer*.",
+  "**Fill and stroke:** two squares. A click brings one to the front; everything beside it is about that one.",
+  "**Gradient:** a click on the bar adds a color, one dragged off it is removed, and a color of a palette can be dragged onto it.",
+  "**Palettes:** columns with their names, the named colors as rows. The chosen column is the one the canvas shows.",
+  "**Colors:** a click uses one, a double click changes it.",
+  "**Nothing selected:** The squares are gray.",
 ]
 rows = [
-  { heading = "Shape", serves = ["16.1.2"] },
-  { label = "Fill", serves = ["16.1.2"], note = "*Color*, *Gradient* or *Text Color*" },
-  { label = "Gradient", serves = ["16.1.2"], note = "*Linear*, *Radial* or *Around a Point*; bar with its colors" },
-  { label = "Stroke color", serves = ["16.1.2"] },
+  { label = "Fill and stroke", serves = ["16.1.2"], note = "none, one color, gradient or the color of the text; the stroke: none or one color, and its width" },
+  { label = "Gradient", serves = ["16.1.2"], note = "*Linear*, *Radial* or *Around a Point*; *Reverse*; bar with its colors; the chosen color, its place and opacity" },
   { label = "Opacity", serves = ["16.1.1"] },
-  { heading = "Palettes", serves = ["16.1.1"] },
-  { label = "Palette menu", serves = ["16.1.1"] },
-  { label = "Swatches", serves = ["16.1.1"], note = "click to use one, double-click to change it" },
+  { label = "Palette names", serves = ["16.1.1"], note = "click to choose; right click: *Rename*, *Duplicate*, *Move Left*, *Move Right*, *Delete*, *For Any*, *Light* or *Dark Background*" },
+  { label = "Colors", serves = ["16.1.1"], note = "as a list of all palettes, or as a grid of one" },
   { label = "Add Color", serves = ["16.1.1"] },
-  { label = "Add Palette", serves = ["16.1.1"], note = "a copy of the first" },
-  { label = "Used On", serves = ["16.1.1"], note = "*Any*, *Light* or *Dark* background" },
+  { label = "Remove Color", serves = ["16.1.1"] },
+  { label = "Add Palette", serves = ["16.1.1"], note = "a copy of the chosen one" },
 ]
 
 [[group.f]]
