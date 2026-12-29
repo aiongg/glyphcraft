@@ -460,10 +460,18 @@ impl Lists {
 
 fn parsed<T, E: std::fmt::Display>(params: &Params, name: &str, parse: impl Fn(&[&str]) -> Result<T, E>, warnings: &mut Vec<String>) -> Option<T> {
     let value = params.get(name)?;
-    let Some(lines) = glyphcraft_fontinfo::value::lines(value) else {
-        warnings.push(format!("`{name}` was not applied: its value is not a list of text"));
+    // A glyph list that a file holds twice is one list; of the other parameters the first counts.
+    let values: Vec<_> = if name == KEEP_GLYPHS || name == REMOVE_GLYPHS { params.all(name).collect() } else { vec![value] };
+    let mut lines = Vec::new();
+    for value in values {
+        match glyphcraft_fontinfo::value::lines(value) {
+            Some(more) => lines.extend(more),
+            None => warnings.push(format!("`{name}` was not applied: its value is not a list of text")),
+        }
+    }
+    if lines.is_empty() && glyphcraft_fontinfo::value::lines(value).is_none() {
         return None;
-    };
+    }
     match parse(lines.as_slice()) {
         Ok(list) => Some(list),
         Err(e) => {
