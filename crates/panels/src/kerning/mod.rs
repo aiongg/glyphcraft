@@ -17,8 +17,7 @@ use glyphcraft_kit::menu::{menu_button, menu_row};
 use glyphcraft_kit::state::Mode;
 use glyphcraft_kit::{Cx, Look, Part, Ui, gap, size};
 
-/// Glyphs dragged from the panel Glyphs, to be put into the group of a side of a row.
-pub struct Dragged(pub Vec<String>);
+pub(crate) use glyphcraft_kit::Dragged;
 
 /// The height of a row with a pair, the room of its picture and of its number.
 const ROW: f32 = 32.0;

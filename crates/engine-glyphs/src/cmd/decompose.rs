@@ -45,7 +45,7 @@ use super::make_component::{component_from_selection, suggested_name};
 use super::shared::MAX_LAYER_SHAPES;
 use super::*;
 use crate::EngineError;
-use crate::params::{MAX_TARGETS, Params, TargetKind, Targets, kind};
+use crate::params::{MAX_TARGETS, Params, TargetKind, Targets, kind, on_side};
 
 /// Most nodes one command may hold in the layers it decomposes, over all of them: the new layers
 /// are kept until the edit lands, so this bounds their memory. Each layer has its own
@@ -63,7 +63,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Decompose Glyph",
             ["Glyph"],
             Some("Cmd+Shift+D"),
-            "{glyph: name} or {glyphs: [names]}, with {layer?: id} or {layers?: [ids]} (default: the first master's layer) replace every component of the layer by the paths of its base glyph, descending through nested components until none remain. A smart component becomes its outline at its values; corner components of the base glyphs are fitted in first; the paths of a component with the Reverse Paths attribute are reversed. The anchors the components passed on that the layer lacks are added, so marks attach as before. Hints on the layer's paths keep pointing at the same nodes. A stroke that a component scales so that a width and a height cannot say how thick it is becomes its outline, on all the layers given that are built alike; `warnings` name a layer that no longer matches. A layer without components, a locked glyph or a missing layer is skipped and listed; with one `glyph` each is an error. A locked component stays as it is and is listed, with one `glyph` too; `component` in its entry is its index after the command → {glyphs: [names], skipped: [{glyph, layer?, component?: index, reason}], anchorsAdded: number, warnings: [string]}",
+            "{glyph: name, side?: \"foreground\" | \"background\"} or {glyphs: [names]}, with {layer?: id} or {layers?: [ids]} (default: the first master's layer) replace every component of the layer by the paths of its base glyph, descending through nested components until none remain. A smart component becomes its outline at its values; corner components of the base glyphs are fitted in first; the paths of a component with the Reverse Paths attribute are reversed. The anchors the components passed on that the layer lacks are added, so marks attach as before. Hints on the layer's paths keep pointing at the same nodes. A stroke that a component scales so that a width and a height cannot say how thick it is becomes its outline, on all the layers given that are built alike; `warnings` name a layer that no longer matches. A layer without components, a locked glyph or a missing layer is skipped and listed; with one `glyph` each is an error. A locked component stays as it is and is listed, with one `glyph` too; `component` in its entry is its index after the command → {glyphs: [names], skipped: [{glyph, layer?, component?: index, reason}], anchorsAdded: number, warnings: [string]}",
             has_doc,
             decompose_glyph
         )
@@ -92,7 +92,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Decompose",
             [],
             None,
-            "{glyph: name, layer?: id, components?: [indices]} (`shapes` is accepted in place of `components`) replace the chosen components (default: every component of the layer) by their contents, one level deep: components inside their base glyphs stay components, with the transforms combined. A smart component becomes its outline at its values; corner components of the base glyph are fitted in first; the paths of a component with the Reverse Paths attribute are reversed, and the components inside it take the attribute on. A stroke that the component scales so that a width and a height cannot say how thick it is becomes its outline; `warnings` name a layer that no longer matches then. No anchors are added. An index that is not a component is an error, and so is one of a locked component; without indices the locked components stay as they are and are listed in `skipped`, each with its index after the command. A component that was locked inside the base glyph comes in unlocked → {glyph, layer, decomposed: number, warnings: [string], skipped?: [{glyph, layer, component: index, reason}], selection: {glyph, layer, shapes}}",
+            "{glyph: name, layer?: id, components?: [indices], side?: \"foreground\" | \"background\"} (`shapes` is accepted in place of `components`) replace the chosen components (default: every component of the layer) by their contents, one level deep: components inside their base glyphs stay components, with the transforms combined. A smart component becomes its outline at its values; corner components of the base glyph are fitted in first; the paths of a component with the Reverse Paths attribute are reversed, and the components inside it take the attribute on. A stroke that the component scales so that a width and a height cannot say how thick it is becomes its outline; `warnings` name a layer that no longer matches then. No anchors are added. An index that is not a component is an error, and so is one of a locked component; without indices the locked components stay as they are and are listed in `skipped`, each with its index after the command. A component that was locked inside the base glyph comes in unlocked → {glyph, layer, decomposed: number, warnings: [string], skipped?: [{glyph, layer, component: index, reason}], selection: {glyph, layer, shapes}}",
             has_doc,
             decompose_components
         )
@@ -622,6 +622,10 @@ fn layer_target(p: &Params, command: &'static str) -> Result<Targets> {
 
 fn decompose_glyph(s: &mut Session, value: &Value) -> Result<Value> {
     let p = Params::new("glyph.decomposeGlyph", value)?;
+    // In a background only its own components can become paths.
+    if p.get("side").and_then(Value::as_str) == Some("background") {
+        return decompose_components(s, value);
+    }
     foreground_only(&p)?;
     let sc = scope(&p, s.font()?)?;
     decompose_in_scope(s, &p, &sc, "Decompose Glyph", true)
@@ -752,7 +756,10 @@ fn decompose_in_scope(s: &mut Session, p: &Params, sc: &Scope, label: &str, stri
 fn decompose_components(s: &mut Session, value: &Value) -> Result<Value> {
     const ID: &str = "component.decompose";
     let p = Params::new(ID, value)?;
-    let mut t = layer_target(&p, ID)?;
+    let mut t = Targets::new(ID, p.str("glyph")?, p.opt_str("layer")?.map(str::to_string));
+    if let Some(side) = p.opt_str("side")? {
+        t.side = LayerSide::parse(side).ok_or_else(|| p.bad(format!("`side` must be \"foreground\" or \"background\", got \"{side}\"")))?;
+    }
     let chosen = match (indices(&p, "components")?, indices(&p, "shapes")?) {
         (Some(_), Some(_)) => return Err(p.bad("give `components` or `shapes`, not both")),
         (a, b) => a.or(b),
@@ -761,7 +768,8 @@ fn decompose_components(s: &mut Session, value: &Value) -> Result<Value> {
         let new = {
             let r = t.resolve(font)?;
             crate::check_unlocked(r.glyph)?;
-            let layer = r.layer;
+            let seen = on_side(r.layer, t.side);
+            let layer = &*seen;
             let (free, held) = components_by_lock(layer);
             let (which, held): (BTreeSet<usize>, Vec<usize>) = match &chosen {
                 Some(list) => {
@@ -807,8 +815,8 @@ fn decompose_components(s: &mut Session, value: &Value) -> Result<Value> {
             (new, (d.added, d.components, d.warnings, held))
         };
         let (layer, (added, count, warnings, held)) = new;
-        t.edit_layer(font, |l| {
-            *l = layer;
+        t.edit_side(font, |l| {
+            l.shapes = layer.shapes;
             Ok(())
         })?;
         Ok((added, count, warnings, held))

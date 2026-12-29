@@ -33,7 +33,7 @@ fn rows<'a>(page: &'a Page<'_>) -> impl Iterator<Item = &'a Row> {
 /// The other letters of the group of the first letter at the cursor and of the second.
 pub(crate) fn members(ui: &Ui, page: &Page<'_>) {
     let (cx, Some(doc), Some(tab)) = (page.cx, page.cx.doc(), page.cx.tab()) else { return };
-    if cx.tool() != Tool::Text || !cx.is_on(GROUP_MEMBERS) {
+    if !cx.types_line() || !cx.is_on(GROUP_MEMBERS) {
         return;
     }
     let caret = tab.caret();
@@ -73,7 +73,7 @@ impl Level {
     /// The line can be dragged up and down.
     pub fn show(&mut self, ui: &mut Ui, page: &Page<'_>) {
         let (cx, Some(doc)) = (page.cx, page.cx.doc()) else { return };
-        if cx.tool() != Tool::Text || !cx.is_on(MEASUREMENT_LINE) {
+        if !cx.types_line() || !cx.is_on(MEASUREMENT_LINE) {
             return;
         }
         let Some(first) = rows(page).next() else { return };

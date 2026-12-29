@@ -24,7 +24,7 @@ fn wish(cx: &Cx<'_>, row: &'static str) {
 
 /// Whether the rows are about the text of a tab.
 fn typing(cx: &Cx<'_>) -> bool {
-    cx.tool() == Tool::Text && cx.tab().is_some()
+    cx.types_line() && cx.tab().is_some()
 }
 
 fn in_either(cx: &Cx<'_>) -> RowState {

@@ -91,6 +91,8 @@ pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>, held: &Held, t
     };
     match cx.tool() {
         _ if pans => {}
+        // While a background takes the letters a click leaves the line as it is.
+        Tool::Text if !cx.types_line() => {}
         Tool::Text => text_pointed(ui, response, page, at),
         Tool::Zoom if response.drag_stopped() => {
             if let Some(to) = zoom_frame(ui, page).and_then(|frame| camera::framed(page, frame)) {
@@ -206,7 +208,7 @@ fn keys(ui: &Ui, page: &Page<'_>, busy: bool) {
             });
         } else {
             // A background that is a layer of its own, too: there is no other side to turn to.
-            let apart = crate::editing::background(cx);
+            let apart = cx.background_open();
             cx.desk(move |desk, stand| {
                 if let Front::Tab(id) = stand.front
                     && let Some(tab) = desk.tab_mut(id)
