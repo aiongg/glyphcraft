@@ -748,6 +748,9 @@ mod tests {
         a.layers.push(colour_layer("A-c0", PaletteEntry::Index(1), true));
         a.layers.push(colour_layer("A-c1", PaletteEntry::Foreground, true));
         a.layers.push(colour_layer("A-empty", PaletteEntry::Index(0), false));
+        // Its normal drawing, for apps that show no color.
+        let shapes = a.layers.iter().find(|l| l.id == "A-c0").map(|l| l.shapes.clone()).unwrap();
+        a.layer_mut("m01").unwrap().shapes = shapes;
         drop(a);
         f
     }
