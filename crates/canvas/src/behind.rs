@@ -199,8 +199,8 @@ fn guides(painter: &Painter, open: &Open<'_>, selection: &Selection) {
     let data = if limited { data() } else { None };
     let hidden = data.map_or_else(Vec::new, |data| out_of_scope(&open.doc.font, data, open.glyph, open.master));
     let global = open.master.guides.iter().enumerate().filter(|(index, _)| !hidden.contains(index));
-    let global = global.map(|(index, guide)| (GuideScope::Global, Holder::Master, look.bad, index, guide));
-    let local = open.layer.info.guides.iter().enumerate().map(|(index, guide)| (GuideScope::Local, Holder::Layer, look.hand, index, guide));
+    let global = global.map(|(index, guide)| (GuideScope::Global, Holder::Master, look.drawn.font_guide, index, guide));
+    let local = open.layer.info.guides.iter().enumerate().map(|(index, guide)| (GuideScope::Local, Holder::Layer, look.drawn.guide, index, guide));
     for (scope, holder, color, index, guide) in global.chain(local) {
         let chosen = selection.guides.contains(&GuideRef { scope, index });
         line(&painter, open, guide, placed_x(guide, holder, open.layer.width), color, chosen);
