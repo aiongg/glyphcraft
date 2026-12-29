@@ -30,19 +30,23 @@ details = [
 [[group.f]]
 id = "6.1.2"
 name = "Link sidebearings"
-what = "h takes its left side from n, and follows it."
+what = "h takes its left side from n."
 how = ["Type `=n` in the field", "Also `=n+5`, or `=|` for the letter’s own other side"]
 when = "v1"
 ref = "Glyphs"
-fix = "In Glyphs, you update links yourself, and wrong names are accepted."
+fix = "In Glyphs, wrong names are accepted."
 details = [
   "`=n` or just `n`: the same side of n. In the width field: its width.",
   "`=|n`: the other side of n.",
   "`=n+5`: also `-`, `*` and `/`, with decimals. Rounded to whole units.",
-  "`=64`: a fixed value. It stays when the drawing changes.",
+  "`=64`: a fixed value.",
   "`=H@150`: measured at height 150.",
   "`=n` applies to all masters, `==n` only to this one.",
   "The field shows link and value: `=n (80)`.",
+  "When n changes later, h stays as it is. So you see a new spacing before everything follows.",
+  "Its field is then in the warning color, and the pointer over it says what the link gives: `=n is 84`. In the Glyphs view it has a warning sign.",
+  "*Glyph › Update Metrics* (⌃⌘M) brings the open or the selected letters up to date, with ⌥ in all masters. Links to linked letters come out right in one go.",
+  "The filter *Metrics out of sync* and *Checks* find the letters that wait. An export takes the values as they are.",
   "A typed number removes the link.",
   "Unknown name: a message, and the old value stays. *(ours)*",
   "A whole master can follow another one: *Font Info › Masters › + › Link Metrics With Master*.",
@@ -51,7 +55,7 @@ open = [
   ["What if n links to h, and h back to n?", "a message, and the old value stays."],
   ["What happens when n is deleted? Glyphs asks each time.", "h keeps its value, and the link is removed."],
 ]
-# Left out: Update Metrics, its button and the red key (links follow by themselves), =H@Bold (another master)
+# Left out: the update button in the field (the menu row does it), =H@Bold (another master)
 
 [[group.f]]
 id = "6.1.3"

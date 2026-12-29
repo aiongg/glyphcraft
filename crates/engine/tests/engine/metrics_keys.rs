@@ -438,10 +438,10 @@ fn metrics_commit_value_follows_the_keys_and_derivation_of_the_field() {
     assert_eq!((r["value"].as_f64(), r["shown"].as_str()), (Some(40.0), Some("=n")));
 }
 
-/// A linked side follows the glyph it names, through a chain and in every master, in the same undo step; a side that a
-/// file brought out of line and a locked glyph stay.
+/// A changed letter leaves those linked to it alone. Update Metrics brings a chain of links into line at once, and one Undo
+/// takes all of it back.
 #[test]
-fn linked_metrics_follow_by_themselves() {
+fn linked_metrics_wait_for_update_metrics() {
     let mut s = session();
     let left = |s: &mut Session, glyph: &str, layer: &str| get(s, glyph, layer)["left"].as_f64().unwrap();
     // A key typed on one layer holds for all masters.
@@ -449,8 +449,14 @@ fn linked_metrics_follow_by_themselves() {
     run(&mut s, "spacing.setLeftSidebearing", json!({"glyphs": ["a"], "value": "=o+5"}));
     assert_eq!((left(&mut s, "o", "m01"), left(&mut s, "o", "m02"), left(&mut s, "a", "m02")), (50.0, 60.0, 65.0));
 
-    let before = font_arc(&s);
+    let glyph = |s: &Session, name: &str| s.font().unwrap().glyph(name).unwrap().clone();
+    let linked = (glyph(&s, "o"), glyph(&s, "a"));
     run(&mut s, "spacing.setLeftSidebearing", json!({"glyphs": ["n"], "value": 77}));
+    assert_eq!((glyph(&s, "o"), glyph(&s, "a")), linked);
+
+    let before = font_arc(&s);
+    // The chain is named from its end.
+    run(&mut s, "glyph.updateMetrics", json!({"glyphs": ["a", "o"]}));
     assert_eq!((left(&mut s, "o", "m01"), left(&mut s, "a", "m01"), left(&mut s, "o", "m02")), (77.0, 82.0, 60.0));
     run(&mut s, "edit.undo", json!({}));
     assert!(font_arc(&s).same_as(&before), "one undo step");
@@ -460,15 +466,10 @@ fn linked_metrics_follow_by_themselves() {
     assert!(e.contains("nosuch"), "{e}");
     assert!(font_arc(&s).same_as(&before));
 
-    run(&mut s, "glyph.toggleLocked", json!({"glyphs": ["o"], "locked": true}));
-    run(&mut s, "spacing.setLeftSidebearing", json!({"glyphs": ["n"], "value": 90}));
-    assert_eq!(left(&mut s, "o", "m01"), 50.0, "a locked glyph keeps its metrics");
-
-    // Out of line since the file was opened, and nothing it reads changed.
-    let mut s = session();
-    set_key(&mut s, "o", None, "left", "=n");
-    run(&mut s, "spacing.setRightSidebearing", json!({"glyphs": ["n"], "value": 33}));
-    assert_eq!(left(&mut s, "o", "m01"), 40.0);
+    // Written and read again, the letters that wait still have their values.
+    let mut back = Session::new();
+    back.add_document(glyphcraft_io_glyphs::read(&glyphcraft_io_glyphs::write(s.font().unwrap()).unwrap()).unwrap(), None).unwrap();
+    assert_eq!((left(&mut back, "n", "m01"), left(&mut back, "o", "m01"), left(&mut back, "a", "m01")), (77.0, 50.0, 55.0));
 }
 
 /// A new drawing keeps the width of a new glyph and is listed until a side is set, moved or linked, in the master where that

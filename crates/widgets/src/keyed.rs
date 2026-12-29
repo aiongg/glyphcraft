@@ -1,7 +1,7 @@
 //! A field for a left side, a right side or a width: it holds a number, or a link to another letter such as `=n`.
 
 use craft::ui::contract::{Bind, Props as _, Show as _, Sizing};
-use craft::ui::primitives::IconSpec;
+use craft::ui::primitives::{ColorRange, IconSpec, RangeInk};
 use craft::ui::text::TextField;
 use craft_ext::ui::text::{ArrowSteps, StepKeys as _};
 use egui::Ui;
@@ -29,6 +29,8 @@ pub enum Entered {
 pub struct Keyed {
     now: KeyedValue,
     message: Option<String>,
+    /// The link gives another number than the one in use, until Update Metrics.
+    waits: bool,
     /// Several letters are shown.
     several: bool,
     /// They differ in this field.
@@ -49,6 +51,7 @@ impl Keyed {
                 derived: words("state").as_deref() == Some("auto"),
             },
             message: words("message"),
+            waits: words("state").as_deref() == Some("outOfSync"),
             several: names("glyphs").len() > 1,
             mixed: names("mixed").iter().any(|name| name.as_str() == Some(field)),
             icon: None,
@@ -106,6 +109,9 @@ impl Keyed {
             .id_salt(name.to_owned());
         if let Some(icon) = self.icon {
             field = field.leading(IconSpec::svg(icons::id(icon)));
+        }
+        if self.waits && !rest.edited(ui) {
+            field = field.color_ranges(|text| vec![ColorRange::new(0..text.len(), RangeInk::Warn)]);
         }
         if self.mixed {
             field = field.placeholder(SEVERAL_SHORT.to_owned());

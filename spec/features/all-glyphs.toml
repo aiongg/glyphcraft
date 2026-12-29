@@ -295,7 +295,7 @@ details = [
   "**Count:** paths, components, pictures",
   "**Has:** components, a certain component, anchors, corners, background picture, note, special layers, automatic alignment (here or all masters)",
   "**Masters:** compatible, color of this drawing",
-  "**Spacing:** left, right, width, top, bottom, height, vertical origin, links, broken links, kerning groups",
+  "**Spacing:** left, right, width, top, bottom, height, vertical origin, links, links out of date, broken links, kerning groups",
   "**Hints:** any, PostScript, TrueType",
   "**Own:** a typed condition, such as `name beginswith \"a\"`",
   "**Compare:** text is, contains, begins, ends, matches, in a list; numbers equal, more, less; yes or no *(ours)*",
@@ -303,7 +303,7 @@ details = [
   "Ready from the app: *Exported*, *Paths Only*, *Paths and Components*, *Changed*, *Unspaced*, *Incompatible*, *To Review*.",
   "The set updates itself. Drawing rules check the master you see.",
 ]
-# Left out: Is Hangul Key (one script only); Metrics Keys Out of Sync (links follow by themselves).
+# Left out: Is Hangul Key (one script only).
 
 [[group.f]]
 id = "10.2.5"

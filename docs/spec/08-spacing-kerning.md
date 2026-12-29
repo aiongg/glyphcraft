@@ -135,11 +135,9 @@ is only how the Info box shows and takes a local key.
 
 - Keys are not live. When the referenced glyph changes, the dependent metric keeps its old
   number and the key is out of sync (`metricsKey.notSyncedAutomatically`).
-  **GlyphCraft differs:** links follow by themselves (6.1.2 in `spec/features/spacing-and-kerning.toml`,
-  `crates/engine-base/src/link_follow.rs`). When a command ends, a metric takes its key's value again if the command
-  changed that value, stored another key, or redrew a layer whose metric was in line with its key. A key a file brought
-  out of sync, and a metric a spacing shortcut moved past its key, stay as they are until then. Metrics imported from a
-  file (`file.importMetrics`) are the file's, also where a key says otherwise; the letters linked to them follow.
+  GlyphCraft does the same for every key, `=|` and constants too, whatever changed the metric. At once happens only this: a
+  key typed into a field gives its value, a glyph-level one in every master, and a master made from others gets its keys applied.
+  A pasted or imported key waits. Undo puts a metric back as it was. The control bar shows a waiting key in the warning color.
 - Edit View: an out-of-sync key is shown in red with an update button; the button fixes that
   one metric (`metricsKey.outOfSyncInEditView`, `spacing.updateMetricsKey`).
 - Font View: a warning triangle in the cell's top-right corner; a smart filter can list such

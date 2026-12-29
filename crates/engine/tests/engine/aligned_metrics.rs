@@ -359,8 +359,8 @@ fn get_metrics_calls_a_key_in_sync_where_the_scan_lists_nothing() {
     }
 }
 
-/// Composites and linked metrics that only follow a changed glyph are counted and not listed, against the last save and
-/// against another font.
+/// Composites that only follow a changed glyph are counted and not listed, against the last save and against another font. A
+/// glyph linked to it stays as it was.
 #[test]
 fn glyphs_that_only_follow_are_not_listed_as_changed() {
     let dir = temp("changed-glyphs");
@@ -379,18 +379,18 @@ fn glyphs_that_only_follow_are_not_listed_as_changed() {
     assert_eq!(changes(&mut s, json!({})), json!({"changed": [], "deleted": [], "following": 0}));
 
     run(&mut s, "spacing.setLeftSidebearing", json!({"glyphs": ["A"], "value": 50}));
-    assert_eq!(changes(&mut s, json!({})), json!({"changed": ["A"], "deleted": [], "following": 2}));
+    assert_eq!(changes(&mut s, json!({})), json!({"changed": ["A"], "deleted": [], "following": 1}));
     s.edit("code", |f| {
         f.glyph_mut("Aacute")?.unicodes = vec![0xC1];
         Ok(())
     })
     .unwrap();
-    assert_eq!(changes(&mut s, json!({})), json!({"changed": ["A", "Aacute"], "deleted": [], "following": 1}));
+    assert_eq!(changes(&mut s, json!({})), json!({"changed": ["A", "Aacute"], "deleted": [], "following": 0}));
 
     let edited = s.doc().unwrap().id;
     let copy = dir.join("Copy.glyphcraft");
     std::fs::copy(&file, &copy).unwrap();
     run(&mut s, "file.open", json!({"path": copy}));
-    assert_eq!(changes(&mut s, json!({"document": edited})), json!({"changed": ["A", "Aacute"], "deleted": [], "following": 1}));
+    assert_eq!(changes(&mut s, json!({"document": edited})), json!({"changed": ["A", "Aacute"], "deleted": [], "following": 0}));
     let _ = std::fs::remove_dir_all(&dir);
 }

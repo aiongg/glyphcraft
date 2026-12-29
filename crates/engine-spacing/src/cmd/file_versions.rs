@@ -49,7 +49,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "List Changed Glyphs",
             [],
             None,
-            "{document?: number (default: the active document as it was last saved or opened)} the glyphs of the active document's font that differ from those of the other font, in font order. A glyph that differs only because it follows another one, as a composite follows its base and a linked metric the glyph it is linked to, is counted and not listed; the time of the last change does not count → {changed: [names] (new ones too), deleted: [names], following: number}",
+            "{document?: number (default: the active document as it was last saved or opened)} the glyphs of the active document's font that differ from those of the other font, in font order. A glyph that differs only because it follows another one, as a composite follows its base, is counted and not listed; the time of the last change does not count → {changed: [names] (new ones too), deleted: [names], following: number}",
             has_doc,
             list_changed_glyphs
         ),

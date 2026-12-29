@@ -242,6 +242,23 @@ pub fn update_slots(
     Ok(())
 }
 
+/// Sets `field` to the value of the glyph's key in the drawings of `glyph` besides `layer` that the key counts for: the other
+/// masters and the layers with attributes. Where the key has no value the metric stays.
+pub(super) fn set_in_others(font: &mut Font, data: &GlyphData, glyph: &str, layer: &str, field: Field, keep: bool) {
+    let Some(g) = font.glyph(glyph) else { return };
+    let counts = |l: &&Layer| {
+        l.id != layer
+            && (l.is_master_layer() || !l.info.attrs.is_empty())
+            && linked_to(font, &l.master).is_none()
+            && effective_key(g, l, field).is_some_and(|(scope, _)| scope == Scope::Glyph)
+            && !glyphcraft_spacing::derived_field(font, data, g, l, field)
+    };
+    let slots: Vec<Slot> = g.layers.iter().filter(counts).map(|l| Slot { glyph: glyph.to_string(), layer: l.id.clone(), field }).collect();
+    for slot in slots {
+        let _ = update_slot(font, data, &slot, keep);
+    }
+}
+
 /// Brings the metrics of a drawing just made for the master `master` in line with their keys, in every glyph; those that
 /// hold a shape of a changed one keep their drawing. The new master is good without it, so what keeps the keys from being
 /// applied comes back as a warning. A master that takes its metrics from another one has none of its own to set.
