@@ -1,0 +1,99 @@
+//! What a search that finds nothing in the font shows instead: the glyphs that Unicode and the glyph data know by what was
+//! typed, each with a button that adds it, or that shows it where the list leaves it out.
+
+use egui::{Align, FontId, Layout, Rect, Sense, UiBuilder, pos2, vec2};
+use glyphcraft_kit::controls::{button, name_in, words_in};
+use glyphcraft_kit::engine::Session;
+use glyphcraft_kit::{Cx, Look, Ui, Value, gap, json, plain, size};
+
+use crate::Asked;
+use crate::name_field::picture;
+
+/// The dialog Add Glyphs.
+pub const ADD_GLYPHS: &str = "23.2.1";
+/// The most glyphs shown; the dialog has the rest.
+const MOST: usize = 5;
+/// The longest text the search for glyphs takes, in bytes.
+const LONGEST: usize = 256;
+const ROW: f32 = 40.0;
+/// The room at the end of a row for its button.
+const BUTTON: f32 = 56.0;
+
+/// What was clicked.
+pub enum Taken {
+    /// Add this glyph to the font.
+    Add(String),
+    /// Show this glyph, which the font has.
+    Show(String),
+}
+
+#[derive(Default)]
+pub struct Offer {
+    found: Asked,
+}
+
+impl Offer {
+    /// The rows for what was `typed`, in `room` from its top on; `nothing` stands there when no glyph is known by it.
+    pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, room: Rect, typed: &str, nothing: &str) -> Option<Taken> {
+        let look = Look::of(ui);
+        let typed = typed.trim();
+        let line = |top: f32| Rect::from_min_size(pos2(room.left(), top), vec2(room.width(), size::CONTROL));
+        let answer = match typed.is_empty() || typed.len() > LONGEST {
+            true => None,
+            false => self.found.get(ui, cx, "glyph.find", &json!({ "query": typed, "limit": MOST })),
+        };
+        let list = |key: &str| answer.as_ref().and_then(|answer| answer.get(key)).and_then(Value::as_array).filter(|list| !list.is_empty());
+        let (Some(found), Some((doc, master))) = (list("typed").or_else(|| list("results")), cx.doc().zip(cx.master())) else {
+            words_in(ui, line(room.top()), nothing, FontId::proportional(size::WORDS), look.quiet, egui::Align2::CENTER_CENTER);
+            return None;
+        };
+        let in_font = |glyph: &Value| glyph.get("inFont").and_then(Value::as_bool) == Some(true);
+        let heading = if found.iter().any(in_font) { "Not in this list" } else { "Not in the font" };
+        words_in(ui, line(room.top()), heading, FontId::proportional(size::SMALL), look.quiet, egui::Align2::CENTER_CENTER);
+        let mut top = room.top() + size::CONTROL + gap::XS;
+        let mut taken = None;
+        for (at, glyph) in found.iter().take(MOST).enumerate() {
+            let said = |key: &str| glyph.get(key).and_then(Value::as_str).unwrap_or_default();
+            let name = said("name");
+            let row = Rect::from_min_size(pos2(room.left(), top), vec2(room.width(), ROW));
+            top = row.bottom();
+            let response = ui.interact(row, ui.scope_id().with(("offer", at)), Sense::hover());
+            if at > 0 {
+                ui.painter().hline(row.x_range(), row.top(), look.rule());
+            }
+            let character = u32::from_str_radix(said("unicode"), 16).ok().and_then(char::from_u32);
+            let character = character.filter(|c| !c.is_control() && !c.is_whitespace());
+            let square = Rect::from_min_size(row.min, vec2(ROW, ROW)).shrink(3.0);
+            picture(ui, square, cx.letters, doc, name, master, character);
+            let words = Rect::from_min_max(pos2(square.right() + gap::S, row.top() + 4.0), pos2(row.right() - BUTTON - gap::XS, row.bottom() - 4.0));
+            let (upper, lower) = words.split_top_bottom_at_y(words.center().y);
+            name_in(ui, upper, name, FontId::proportional(size::WORDS), look.text, egui::Align2::LEFT_CENTER);
+            words_in(ui, lower, said("what"), FontId::proportional(size::SMALL), look.quiet, egui::Align2::LEFT_CENTER);
+            response.on_hover_text([name, said("what")].join("\n"));
+            let end = Rect::from_min_max(pos2(row.right() - BUTTON, row.top()), row.max);
+            let mut end = ui.new_child(UiBuilder::new().max_rect(end).layout(Layout::right_to_left(Align::Center)).id_salt(("offer.button", at)));
+            if button(&mut end, if in_font(glyph) { "Show" } else { "Add" }) {
+                let name = name.to_owned();
+                taken = Some(if in_font(glyph) { Taken::Show(name) } else { Taken::Add(name) });
+            }
+        }
+        let total = answer.as_ref().and_then(|answer| answer.get("total")).and_then(Value::as_u64).unwrap_or(0);
+        if found.len() > MOST || (list("typed").is_none() && total > MOST as u64) {
+            let foot = line(top + gap::S);
+            let mut foot = ui.new_child(UiBuilder::new().max_rect(foot).layout(Layout::top_down(Align::Center)).id_salt("offer.more"));
+            if button(&mut foot, "Add Glyphs\u{2026}") {
+                let text = typed.to_owned();
+                cx.desk(move |_, stand| stand.add_text = Some(text));
+                cx.open(ADD_GLYPHS);
+            }
+        }
+        taken
+    }
+}
+
+/// Adds the glyph `name` to the font. The names of what was added.
+pub fn add(session: &mut Session, name: &str) -> Result<Vec<String>, String> {
+    let answer = session.execute("glyph.addGlyphs", &json!({ "text": name, "onExisting": "keep" })).map_err(|e| plain(&e))?;
+    let names = answer.get("added").and_then(Value::as_array).into_iter().flatten();
+    Ok(names.filter_map(Value::as_str).map(str::to_owned).collect())
+}

@@ -2,10 +2,11 @@
 //! otherwise puts it in the place of the open letter.
 
 use glyphcraft_glyphquery::closeness;
+use std::cell::RefCell;
 use std::rc::Rc;
 
-use egui::{Align2, FontId, Rect, ScrollArea, Sense, pos2, vec2};
-use glyphcraft_kit::controls::{search, words_in};
+use egui::{Align, Align2, FontId, Layout, Rect, ScrollArea, Sense, UiBuilder, pos2, vec2};
+use glyphcraft_kit::controls::{icon_button, search, words_in};
 use glyphcraft_kit::menu::context_menu;
 use glyphcraft_kit::menu::{menu_button_on, menu_check};
 use glyphcraft_kit::scrub::row_drag_given_up;
@@ -13,7 +14,8 @@ use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, icons, json, size};
 use glyphcraft_widgets::asked::{Answer, COMPARED};
 use glyphcraft_widgets::glyph_menu;
 use glyphcraft_widgets::name_field::put;
-use glyphcraft_widgets::{Asked, GlyphCell, Marks, Named, Signs};
+use glyphcraft_widgets::offer::{self, ADD_GLYPHS, Taken};
+use glyphcraft_widgets::{Asked, GlyphCell, Marks, Named, Offer, Signs};
 
 use crate::kerning::Dragged;
 
@@ -44,10 +46,28 @@ pub struct GlyphList {
     marks: Marks,
     /// The letter the list was last scrolled to.
     shown: Option<String>,
+    /// The glyphs to add when the search finds none.
+    offer: Offer,
+    /// The glyph that was added from here last, or that was to be shown: marked until another letter is opened.
+    added: Rc<RefCell<Option<String>>>,
 }
 
 impl Part for GlyphList {
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
+        let room = ui.available_rect_before_wrap();
+        let (list, foot) = room.split_top_bottom_at_y((room.bottom() - size::FOOT).max(room.top()));
+        ui.scope_builder(UiBuilder::new().max_rect(list), |ui| self.list(ui, cx));
+        ui.painter().hline(foot.x_range(), foot.top() + 0.5, Look::of(ui).rule());
+        let mut foot = ui.new_child(UiBuilder::new().max_rect(foot).layout(Layout::right_to_left(Align::Center)).id_salt("foot"));
+        foot.add_space(gap::XS);
+        if icon_button(&mut foot, "plus", "Add Glyphs\u{2026}", cx.doc().is_some()) {
+            cx.open(ADD_GLYPHS);
+        }
+    }
+}
+
+impl GlyphList {
+    fn list(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let Some((doc, master)) = cx.doc().zip(cx.master()) else { return };
         ui.spacing_mut().item_spacing = vec2(gap::XS, gap::S);
         ui.horizontal(|ui| {
@@ -59,7 +79,7 @@ impl Part for GlyphList {
         self.read(ui, cx, master);
         if self.names.is_empty() {
             if self.list_from.is_some() {
-                ui.label(egui::RichText::new("No glyph found").color(Look::of(ui).quiet));
+                self.nothing(ui, cx);
             }
             return;
         }
@@ -73,11 +93,13 @@ impl Part for GlyphList {
         // A letter that was opened elsewhere is brought into view.
         if open.map(str::to_owned) != self.shown {
             self.shown = open.map(str::to_owned);
+            *self.added.borrow_mut() = None;
             if let Some(at) = open.and_then(|open| self.names.iter().position(|name| name == open)) {
                 let offset = (at / columns) as f32 * side - (ui.available_height() - side) / 2.0;
                 scroll = scroll.vertical_scroll_offset(offset.max(0.0));
             }
         }
+        let added = self.added.borrow().clone();
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
         scroll.show_rows(ui, side, rows, |ui, seen| {
             let from = seen.start.saturating_mul(columns);
@@ -88,10 +110,10 @@ impl Part for GlyphList {
                 for (column, name) in row.iter().copied().enumerate() {
                     let Some(glyph) = doc.font.glyph(name) else { continue };
                     let rect = Rect::from_min_size(pos2(place.left() + column as f32 * side, place.top()), vec2(side, side));
-                    let chosen = open == Some(name);
+                    let chosen = added.as_deref().or(open) == Some(name);
                     let signs = Signs::of(doc, glyph, master).with(marks.get(name));
                     let cell = GlyphCell { glyph, chosen, current: false, named: false, more: &[], nameless: false, signs };
-                    let response = cell.show(ui, rect, cx, master).on_hover_text(name);
+                    let response = cell.show(ui, rect, cx, master);
                     // Onto a group of the panel Kerning.
                     response.dnd_set_drag_payload(Dragged(vec![name.to_owned()]));
                     if response.double_clicked() {
@@ -105,9 +127,33 @@ impl Part for GlyphList {
             }
         });
     }
-}
 
-impl GlyphList {
+    /// In the place of the cells when there are none: the glyphs known by what was typed.
+    fn nothing(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
+        let room = ui.available_rect_before_wrap();
+        match self.offer.show(ui, cx, room, &self.typed, "No glyph found") {
+            Some(Taken::Add(name)) => {
+                self.entry = 0;
+                let marked = Rc::clone(&self.added);
+                cx.work(move |session, _, stand| match offer::add(session, &name) {
+                    Ok(added) => {
+                        marked.borrow_mut().clone_from(&added.first().cloned());
+                        if !added.is_empty() {
+                            stand.picked = added.into_iter().collect();
+                        }
+                        None
+                    }
+                    Err(said) => Some(said),
+                });
+            }
+            Some(Taken::Show(name)) => {
+                self.entry = 0;
+                *self.added.borrow_mut() = Some(name);
+            }
+            None => {}
+        }
+    }
+
     /// The button right of the search field, with the menu of what can be shown.
     fn funnel(&mut self, ui: &mut Ui) {
         let (entries, entry) = (&self.entries, &mut self.entry);

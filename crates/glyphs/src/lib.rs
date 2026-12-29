@@ -26,7 +26,7 @@ use glyphcraft_glyphquery::exact_glyph;
 use glyphcraft_kit::controls::{Typed, ask_paste, field_in_place, words_in};
 use glyphcraft_kit::state::Picked;
 use glyphcraft_kit::{Cx, Fit, Front, Look, Part, Ui, size};
-use glyphcraft_widgets::{Asked, Marks, acting};
+use glyphcraft_widgets::{Asked, Marks, Offer, acting, offer};
 
 pub use rows::ROWS;
 
@@ -87,6 +87,8 @@ struct Glyphs {
     /// The glyph whose name is being typed over, and what stands in the field.
     renaming: Option<(String, String)>,
     table: table::Table,
+    /// The glyphs to add when the search finds none.
+    offer: Offer,
     /// What the menu of a cell shows of the selected glyphs.
     menu: Option<Rc<menu::Facts>>,
 }
@@ -112,18 +114,7 @@ impl Part for Glyphs {
             Show::Grid | Show::Details => self.grid(ui, page, cx, &list),
         }
         if list.names.is_empty() {
-            let nothing = match &self.lister.problem {
-                Some(problem) => Some(problem.to_string()),
-                None => {
-                    let overview = &cx.stand.overview;
-                    let narrowed = !(overview.search.is_empty() && overview.shows_all());
-                    narrowed.then(|| "No glyphs".to_owned())
-                }
-            };
-            if let Some(words) = nothing {
-                let line = Rect::from_center_size(page.center(), egui::vec2(page.width() * 0.8, size::CONTROL));
-                words_in(ui, line, &words, egui::FontId::proportional(size::WORDS), Look::of(ui).quiet, egui::Align2::CENTER_CENTER);
-            }
+            self.nothing(ui, cx, page);
         }
         drop::files(ui, cx, page);
         let foot = Rect::from_min_max(foot.min, room.max);
@@ -132,6 +123,38 @@ impl Part for Glyphs {
 }
 
 impl Glyphs {
+    /// What stands in the place of the cells when there are none: what is wrong with the search, else the glyphs that are known
+    /// by what was typed, to add them.
+    fn nothing(&mut self, ui: &mut Ui, cx: &Cx<'_>, page: Rect) {
+        /// The width of the list, and how far from the top it stands, in parts of the page.
+        const WIDTH: f32 = 380.0;
+        const FROM_TOP: f32 = 0.3;
+        let overview = &cx.stand.overview;
+        let words = match &self.lister.problem {
+            Some(problem) => problem.to_string(),
+            None if overview.search.is_empty() && overview.shows_all() => return,
+            None => "No glyphs".to_owned(),
+        };
+        // An expression, and words of a note, name no glyph.
+        let names = self.lister.problem.is_none() && !overview.regex && overview.field != Some("note") && !overview.search.trim().is_empty();
+        if !names {
+            let line = Rect::from_center_size(page.center(), egui::vec2(page.width() * 0.8, size::CONTROL));
+            words_in(ui, line, &words, egui::FontId::proportional(size::WORDS), Look::of(ui).quiet, egui::Align2::CENTER_CENTER);
+            return;
+        }
+        let width = WIDTH.min(page.width() * 0.9);
+        let top = page.top() + page.height() * FROM_TOP;
+        let room = Rect::from_min_max(egui::pos2(page.center().x - width / 2.0, top), egui::pos2(page.center().x + width / 2.0, page.bottom()));
+        match self.offer.show(ui, cx, room, &overview.search, &words) {
+            Some(offer::Taken::Add(name)) => add(name, cx),
+            Some(offer::Taken::Show(name)) => cx.desk(move |_, stand| {
+                stand.picked = Picked::from_iter([name]);
+                stand.overview.wish = Some(rows::SHOW);
+            }),
+            None => {}
+        }
+    }
+
     /// Scrolls to a glyph that was selected from outside the view, such as a new one.
     fn follow(&mut self, cx: &Cx<'_>) {
         let gone = |name: &String| cx.font().is_some_and(|font| font.glyph(name).is_none());
@@ -182,6 +205,10 @@ impl Glyphs {
         let Some(wish) = cx.stand.overview.wish else { return };
         // The sidebar has the search field.
         if wish == "edit.find-glyph" || !glyphcraft_kit::controls::fresh(ui) {
+            return;
+        }
+        // Whether the list hides a new glyph is known only when it is the list of the font as it is now.
+        if wish == rows::SHOW && !self.lister.current {
             return;
         }
         cx.desk(|_, stand| stand.overview.wish = None);
@@ -300,6 +327,20 @@ impl Glyphs {
             acting::left_behind(&answer)
         });
     }
+}
+
+/// Adds a glyph, selects it and brings it into view.
+fn add(name: String, cx: &Cx<'_>) {
+    cx.work(move |session, _, stand| match offer::add(session, &name) {
+        Ok(added) => {
+            if !added.is_empty() {
+                stand.picked = added.into_iter().collect();
+                stand.overview.wish = Some(rows::SHOW);
+            }
+            None
+        }
+        Err(said) => Some(said),
+    });
 }
 
 /// Opens glyphs in a tab: one in its own, large; several in one line.
