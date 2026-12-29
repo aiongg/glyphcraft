@@ -341,19 +341,21 @@ fn kerning_cell(page: &Page<'_>, tab: &Tab, (before, after): (&Letter, &Letter),
     let (master, first, second) = (before.master.as_str(), before.glyph.as_str(), after.glyph.as_str());
     let ways = pair_ways(index, direction, master, (first, second))?;
     if tab.mode == Mode::Context {
-        let found = if direction == Direction::Ltr { PairContext::at(index, master, &tab.shown_line(caret.line), caret.at) } else { None };
+        let found =
+            if direction == Direction::Vertical { None } else { PairContext::at(index, direction, master, &tab.shown_line(caret.line), caret.at) };
         let Some(context) = found else {
-            cell.hold = Hold::Off("Needs a pair with a letter beside it, in a line read from the left");
+            cell.hold = Hold::Off("Needs a pair with a letter beside it");
             return Some(cell);
         };
         cell.value = context.value;
         let params = context.set(None);
+        let [first, second] = context.letters();
         let word = |key: &str| params.get(key).and_then(|word| word.as_str()).unwrap_or_default().to_owned();
         let locks = Way { command: "kerning.setContext", names: [word("first"), word("second")], params: params.clone() };
         let mut alone = Way { names: [first.to_owned(), second.to_owned()], ..locks.clone() };
         if let Some(params) = alone.params.as_object_mut() {
-            params.insert("first".to_owned(), first.into());
-            params.insert("second".to_owned(), second.into());
+            params.insert("first".to_owned(), first.as_str().into());
+            params.insert("second".to_owned(), second.as_str().into());
         }
         cell.hold = Hold::Free(Target::Pair(OfPair { locks, alone }));
         cell.empties = context.stored.then_some(("kerning.setContext", params));

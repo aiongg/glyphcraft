@@ -287,15 +287,15 @@ pub fn tidy(font: &mut Font, masters: &[String], directions: &[Direction], wante
         }
     }
     let mut done: Vec<Tidied> = jobs.into_iter().map(|job| job.done).collect();
-    if wanted.missing && directions.contains(&Direction::Ltr) {
+    for &direction in directions.iter().filter(|_| wanted.missing) {
         for master in masters {
-            let gone: Vec<_> = remove_obsolete_contexts(font, master).into_iter().map(|r| (r.pair, Why::Obsolete(r.reason))).collect();
+            let gone: Vec<_> = remove_obsolete_contexts(font, direction, master).into_iter().map(|r| (r.pair, Why::Obsolete(r.reason))).collect();
             if gone.is_empty() {
                 continue;
             }
-            match done.iter_mut().find(|table| table.direction == Direction::Ltr && &table.master == master) {
+            match done.iter_mut().find(|table| table.direction == direction && &table.master == master) {
                 Some(table) => table.gone.extend(gone),
-                None => done.push(Tidied { direction: Direction::Ltr, master: master.clone(), gone, made: Vec::new(), unread: 0 }),
+                None => done.push(Tidied { direction, master: master.clone(), gone, made: Vec::new(), unread: 0 }),
             }
         }
     }

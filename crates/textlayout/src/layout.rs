@@ -532,11 +532,18 @@ pub fn kerning_master<'f>(
     }
 }
 
-/// The kerning context that applies between the neighbouring items `first` and `second` of left-to-right `text` (logical
-/// order) in `master`, as [`layout()`] applies it to text without substitutions.
-pub fn contextual_kerning<'i>(index: &'i KernIndex, master: &str, text: &Text, first: usize, second: usize) -> Option<Contextual<'i>> {
+/// The kerning context that applies between the neighbouring items `first` and `second` of `text` (logical order) in
+/// `master`, as [`layout()`] applies it to text of one `direction` without substitutions and marks.
+pub fn contextual_kerning<'i>(
+    index: &'i KernIndex,
+    direction: Direction,
+    master: &str,
+    text: &Text,
+    first: usize,
+    second: usize,
+) -> Option<Contextual<'i>> {
     let glyph = |item: Option<usize>| text.item_glyph(item?).and_then(|name| index.glyph_id(name));
-    index.table(Direction::Ltr, master).ok()?.contextual(
+    index.table(direction, master).ok()?.contextual(
         glyph(Some(first))?,
         glyph(Some(second))?,
         &|n| glyph(first.checked_sub(n.saturating_add(1))),
@@ -826,18 +833,19 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
             p = before.get(p).copied().flatten()?;
         }
     };
-    // The glyphs a kerning context is looked for in: every glyph of the text in order, `None` where a line ends or a
-    // glyph is missing, and the places of each item's first and last glyph. A wrapped line reaches on into the next one.
-    let mut letters: Vec<Option<usize>> = Vec::new();
-    let mut place: Vec<(usize, usize)> = Vec::new();
+    // The glyphs a kerning context is looked for in: every glyph of the text in order but marks, which the kerning skips,
+    // `None` where a line ends or a glyph is missing, each with its item, and the places of each item's first and last
+    // glyph. A wrapped line reaches on into the next one.
+    let mut letters: Vec<(Option<usize>, usize)> = Vec::new();
+    let mut place: Vec<Option<(usize, usize)>> = Vec::new();
     if index.is_some_and(KernIndex::has_contexts) {
-        for m in &items {
+        for (at, m) in items.iter().enumerate() {
             let first = letters.len();
-            if !m.merged {
-                letters.push(m.kern_id);
-                letters.extend(m.extra.iter().map(|e| index.and_then(|i| i.glyph_id(&e.name))));
+            if !m.merged && !m.mark {
+                letters.push((m.kern_id, at));
+                letters.extend(m.extra.iter().filter(|e| e.room).map(|e| (index.and_then(|i| i.glyph_id(&e.name)), at)));
             }
-            place.push((first, letters.len().saturating_sub(1)));
+            place.push((!m.mark).then(|| (first, letters.len().saturating_sub(1))));
         }
     }
     // Kerning between item `i` and the one before it, when both are glyphs (and, with bidi, at
@@ -878,8 +886,10 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
         };
         match (table, first.kern_last, second.kern_id) {
             (Some(t), Some(a), Some(b)) => {
-                let from = |at: Option<usize>| at.and_then(|at| letters.get(at).copied().flatten());
-                let context = match (place.get(p), place.get(i)) {
+                // Letters of another run are shaped apart from these.
+                let level = |item: usize| levels.and_then(|levels| levels.get(item));
+                let from = |at: Option<usize>| letters.get(at?).filter(|(_, item)| level(*item) == level(i)).and_then(|(id, _)| *id);
+                let context = match (place.get(p).copied().flatten(), place.get(i).copied().flatten()) {
                     (Some((_, left)), Some((right, _))) => {
                         t.contextual(a, b, &|n| from(left.checked_sub(n.saturating_add(1))), &|n| from(right.checked_add(n.saturating_add(1))))
                     }

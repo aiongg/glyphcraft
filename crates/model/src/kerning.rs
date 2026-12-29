@@ -94,15 +94,19 @@ impl KernContext {
     }
 }
 
+/// Stands before a [`KernPattern`] of right-to-left text.
+const RIGHT_TO_LEFT: char = '<';
 /// Most glyphs before the pair, and most after it, in a [`KernPattern`].
 pub const MAX_CONTEXT_LETTERS: usize = 64;
 
 /// A kerning context as the app writes it: glyph names separated by spaces, with `|` around the
 /// pair. `A V | T` is the pair A V where T follows, `x | A V | T` the same where x also stands
 /// before it, and `x | A V |` the pair after x. A side of the pair can be a kerning group as
-/// left-to-right pairs store it (`@MMK_L_A @MMK_R_V`). The letters read left to right.
+/// left-to-right pairs store it (`@MMK_L_A @MMK_R_V`). `<` in front (`< alef lamed | he`) says that the text reads from
+/// right to left; its groups are those of right-to-left pairs (`@MMK_R_alef @MMK_L_lamed`).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct KernPattern<'a> {
+    pub right_to_left: bool,
     /// The glyphs before the pair, in reading order.
     pub before: Vec<&'a str>,
     pub first: &'a str,
@@ -115,6 +119,10 @@ impl<'a> KernPattern<'a> {
     /// `None` for a context in another form, one without a glyph beside the pair, and one with
     /// more than [`MAX_CONTEXT_LETTERS`] on a side.
     pub fn parse(context: &'a str) -> Option<Self> {
+        let (right_to_left, context) = match context.trim_start().strip_prefix(RIGHT_TO_LEFT).filter(|rest| rest.starts_with(char::is_whitespace)) {
+            Some(rest) => (true, rest),
+            None => (false, context),
+        };
         let mut parts = context.split('|');
         let (one, two, three) = (parts.next()?, parts.next()?, parts.next());
         if parts.next().is_some() {
@@ -130,7 +138,9 @@ impl<'a> KernPattern<'a> {
             let is_glyph = !side.starts_with('@') && side_group(side).is_none();
             is_glyph || groups.iter().any(|g| side.strip_prefix(g).is_some_and(|name| !name.is_empty()))
         };
-        if sides.next().is_some() || !is_side(first, ["@MMK_L_", "public.kern1."]) || !is_side(second, ["@MMK_R_", "public.kern2."]) {
+        let (right, left) = (["@MMK_L_", "public.kern1."], ["@MMK_R_", "public.kern2."]);
+        let [of_first, of_second] = if right_to_left { [left, right] } else { [right, left] };
+        if sides.next().is_some() || !is_side(first, of_first) || !is_side(second, of_second) {
             return None;
         }
         let letters = |text: &'a str| -> Option<Vec<&'a str>> {
@@ -142,7 +152,7 @@ impl<'a> KernPattern<'a> {
         if before.is_empty() && (after.is_empty() || three.is_some()) {
             return None;
         }
-        Some(Self { before, first, second, after })
+        Some(Self { right_to_left, before, first, second, after })
     }
 
     /// The context with other glyph names, `new` giving those that change. `None` when one of them cannot stand in a
@@ -153,7 +163,13 @@ impl<'a> KernPattern<'a> {
     {
         let name = |old: &&'a str| -> &'n str { if side_group(old).is_some() { *old } else { new(old).unwrap_or(*old) } };
         let list = |names: &[&'a str]| names.iter().map(name).collect::<Vec<&'n str>>();
-        let out = KernPattern { before: list(&self.before), first: name(&self.first), second: name(&self.second), after: list(&self.after) };
+        let out = KernPattern {
+            right_to_left: self.right_to_left,
+            before: list(&self.before),
+            first: name(&self.first),
+            second: name(&self.second),
+            after: list(&self.after),
+        };
         let text = out.to_string();
         (KernPattern::parse(&text).as_ref() == Some(&out)).then_some(text)
     }
@@ -166,7 +182,7 @@ impl<'a> KernPattern<'a> {
     /// Whether `other`'s letters stand wherever this context's do, so that a longer context of a pair applies in place
     /// of a shorter one. The pair is not compared.
     pub fn holds_letters_of(&self, other: &KernPattern<'_>) -> bool {
-        self.before.ends_with(&other.before) && self.after.starts_with(&other.after)
+        self.right_to_left == other.right_to_left && self.before.ends_with(&other.before) && self.after.starts_with(&other.after)
     }
 
     /// Every glyph name of the context, those of the pair without its groups.
@@ -178,6 +194,9 @@ impl<'a> KernPattern<'a> {
 
 impl std::fmt::Display for KernPattern<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.right_to_left {
+            write!(f, "{RIGHT_TO_LEFT} ")?;
+        }
         if !self.before.is_empty() {
             write!(f, "{} | ", self.before.join(" "))?;
         }

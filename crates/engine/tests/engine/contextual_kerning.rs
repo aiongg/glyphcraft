@@ -49,7 +49,7 @@ fn a_context_is_set_shortened_and_deleted_and_undo_brings_it_back() {
     let made = run(&mut s, "kerning.contexts", json!({}));
     assert_eq!(
         made["contexts"],
-        json!([{"context": "@MMK_L_O @MMK_R_V | T C", "first": "@O", "second": "@V", "before": [], "after": ["T", "C"], "value": -10.0}])
+        json!([{"context": "@MMK_L_O @MMK_R_V | T C", "direction": "ltr", "first": "@O", "second": "@V", "before": [], "after": ["T", "C"], "value": -10.0}])
     );
     run(&mut s, "editView.setText", json!({"glyphs": ["O", "V", "T", "C"]}));
     let kern = |s: &mut Session| {
@@ -353,4 +353,53 @@ fn a_context_replaces_the_pair_at_a_master_in_the_middle_of_the_axis_too() {
     let var = ShapingFont::new(Arc::from(var.compiled.bytes.as_slice()), &[]).unwrap();
     let middle = var.at_location(&[(Tag::new(b"wght"), 340.0)]);
     assert_eq!([kern_of(&middle, "DV", 0), kern_of(&middle, "DVT", 0)], [-95, 25]);
+}
+
+/// A context of right-to-left text is stored apart from one of left-to-right text and kerns its own pair in the font: the
+/// letters in reading order, before and after the pair, with a point between them, by a group and in one letter's place.
+#[test]
+fn a_context_of_hebrew_kerns_the_pair_it_is_for() {
+    let mut s = Session::with_document();
+    s.edit("hebrew", |font| {
+        for (name, cp, width) in [
+            ("alef-hb", 0x05D0, 600.0),
+            ("bet-hb", 0x05D1, 550.0),
+            ("gimel-hb", 0x05D2, 400.0),
+            ("dalet-hb", 0x05D3, 500.0),
+            ("patah-hb", 0x05B7, 0.0),
+        ] {
+            font.add_glyph(name, vec![cp], width)?;
+        }
+        Ok(())
+    })
+    .unwrap();
+    // The first letter stands at the right and meets the pair with its left side.
+    run(&mut s, "kerning.setLeftGroup", json!({"glyphs": ["alef-hb"], "group": "alef"}));
+    run(&mut s, "kerning.setPair", json!({"left": "@alef", "right": "bet-hb", "value": -50, "direction": "rtl"}));
+    let context = |before: &[&str], after: &[&str], value: i32| json!({"first": "@alef", "second": "bet-hb", "before": before, "after": after, "value": value, "direction": "rtl"});
+    run(&mut s, "kerning.setContext", context(&[], &["gimel-hb"], -10));
+    run(&mut s, "kerning.setContext", context(&["dalet-hb"], &[], 20));
+    let stored: Vec<String> = s.font().unwrap().kerning.context.iter().map(|c| c.context.clone()).collect();
+    assert_eq!(stored, ["< @MMK_R_alef bet-hb | gimel-hb", "< dalet-hb | @MMK_R_alef bet-hb |"]);
+    let left = s.execute("kerning.setContext", &json!({"first": "@alef", "second": "bet-hb", "after": ["gimel-hb"], "value": null}));
+    assert!(left.is_err(), "left-to-right text has no such context");
+
+    let font = Arc::clone(&s.doc().unwrap().font);
+    let made = compile(&font, &Target::Master("m01".into()), Flavour::TrueType, &Options::default()).unwrap();
+    assert!(!made.warnings.iter().any(|w| w.contains("kerning")), "{:?}", made.warnings);
+    let shaper = ShapingFont::new(Arc::from(made.bytes.as_slice()), &[]).unwrap();
+    let alef = shaper.nominal("\u{05D0}".chars())[0].unwrap();
+    for (text, kern) in [
+        ("\u{05D0}\u{05D1}", -50),
+        ("\u{05D0}\u{05D1}\u{05D3}", -50),
+        ("\u{05D0}\u{05D1}\u{05D2}", -10),
+        ("\u{05D0}\u{05B7}\u{05D1}\u{05D2}", -10),
+        ("\u{05D3}\u{05D0}\u{05B7}\u{05D1}", 20),
+        ("\u{05D2}\u{05D0}\u{05D1}", -50),
+    ] {
+        let request = ShapeRequest { script: Some(Tag::new(b"Hebr")), direction: Direction::RightToLeft, ..ShapeRequest::new(text) };
+        let glyphs = shape(&shaper, &request).unwrap();
+        let found = glyphs.iter().find(|g| g.glyph == alef).unwrap();
+        assert_eq!((found.x_advance - 600, found.x_offset), (kern, kern), "{text}");
+    }
 }

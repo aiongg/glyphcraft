@@ -24,6 +24,8 @@ const PAIR: char = '…';
 
 #[derive(Clone, PartialEq)]
 struct Context {
+    /// `ltr` or `rtl`.
+    direction: String,
     first: String,
     second: String,
     before: Vec<String>,
@@ -50,13 +52,17 @@ enum Act {
 }
 
 impl Context {
+    fn way(&self) -> Direction {
+        Direction::from_name(&self.direction).unwrap_or(Direction::Ltr)
+    }
+
     fn beside(&self) -> String {
         let pair = [PAIR.to_string()];
         self.before.iter().chain(&pair).chain(&self.after).map(String::as_str).collect::<Vec<_>>().join(" ")
     }
 
     fn params(&self, master: &str) -> Value {
-        json!({ "first": self.first, "second": self.second, "before": self.before, "after": self.after, "master": master })
+        json!({ "first": self.first, "second": self.second, "before": self.before, "after": self.after, "master": master, "direction": self.direction })
     }
 }
 
@@ -84,7 +90,7 @@ impl Contexts {
         ui.spacing_mut().item_spacing.y = 0.0;
         let term = typed.trim().to_lowercase();
         let both = cx.font().and_then(|font| PairTerm::read(font, typed.trim()));
-        let is = |row: &Row| both.as_ref().is_some_and(|both| both.is(Direction::Ltr, &row.context.first, &row.context.second));
+        let is = |row: &Row| both.as_ref().is_some_and(|both| both.is(row.context.way(), &row.context.first, &row.context.second));
         let has = |row: &Row| {
             if is(row) {
                 return true;
@@ -150,15 +156,22 @@ impl Contexts {
         if self.from.as_ref().is_some_and(|from| Rc::ptr_eq(from, &answer.value)) {
             return;
         }
-        let shown = Shown::of(font, "ltr");
+        let (ltr, rtl) = (Shown::of(font, "ltr"), Shown::of(font, "rtl"));
         let names = |value: &Value| value.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
         let listed = answer["contexts"].as_array().into_iter().flatten();
         self.rows = listed
             .filter_map(|row| {
                 let (first, second) = (row["first"].as_str()?, row["second"].as_str()?);
+                let direction = row["direction"].as_str().unwrap_or("ltr").to_owned();
+                let shown = if direction == "rtl" { &rtl } else { &ltr };
                 let glyphs = [shown.letter(font, first, 0), shown.letter(font, second, 1)];
-                let context =
-                    Context { first: first.to_owned(), second: second.to_owned(), before: names(&row["before"]), after: names(&row["after"]) };
+                let context = Context {
+                    direction,
+                    first: first.to_owned(),
+                    second: second.to_owned(),
+                    before: names(&row["before"]),
+                    after: names(&row["after"]),
+                };
                 Some(Row { context, value: row["value"].as_f64()?, glyphs })
             })
             .collect();
@@ -176,7 +189,7 @@ impl Contexts {
         let columns = Columns::of(rect);
         if let Some((doc, master)) = cx.doc().zip(cx.master()) {
             let glyphs = [row.glyphs[0].as_deref(), row.glyphs[1].as_deref()];
-            let letters = Letters { glyphs, value: row.value, direction: "ltr", ink: look.ink, middle: false };
+            let letters = Letters { glyphs, value: row.value, direction: &row.context.direction, ink: look.ink, middle: false };
             picture(ui, cx, doc, master, columns.picture, 22.0, &letters);
         }
         let pair = |cell: Rect| cell.with_max_y(cell.bottom() - BESIDE);
@@ -342,7 +355,7 @@ impl Contexts {
 }
 
 fn beside_is(entry: &Value, context: &Context) -> bool {
-    entry["before"] == json!(context.before) && entry["after"] == json!(context.after)
+    entry["direction"] == json!(context.direction) && entry["before"] == json!(context.before) && entry["after"] == json!(context.after)
 }
 
 /// The letters before and after the pair in what was typed: glyph names or single characters, with `…` or `...` for the

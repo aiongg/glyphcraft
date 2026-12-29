@@ -140,11 +140,11 @@ impl Pair {
                 found.counts = Some((name(applied.first, left, of_first), name(applied.second, right, of_second)));
             }
         }
-        if let Some(tab) = cx.tab().filter(|tab| tab.mode == Mode::Context && direction == Direction::Ltr && tab.text_selection().is_none())
+        if let Some(tab) = cx.tab().filter(|tab| tab.mode == Mode::Context && direction != Direction::Vertical && tab.text_selection().is_none())
             && let Some(master) = &found.master
         {
             let caret = tab.caret();
-            found.context = PairContext::at(index, master, &tab.shown_line(caret.line), caret.at);
+            found.context = PairContext::at(index, direction, master, &tab.shown_line(caret.line), caret.at);
         }
         found
     }
@@ -207,7 +207,7 @@ impl Found {
                 Some(context) if context.stored => "Kerning beside these letters. Empty the field to delete it.",
                 Some(_) => "Kerning that counts only with the letters that follow. Now the ordinary kerning counts here.",
                 None if self.apart => TWO_MASTERS,
-                None => "Needs a pair with a letter beside it, in a line read from the left",
+                None => "Needs a pair with a letter beside it",
             };
             let field = Num::maybe("Kerning", context.and_then(|context| context.value)).icon("kerning").from_empty(0.0).rest(1);
             let entered = field.enabled(context.is_some()).tip(tip).of(&self.of).entered(ui, VALUE);

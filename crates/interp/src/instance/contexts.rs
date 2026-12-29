@@ -28,7 +28,7 @@ struct Read<'a> {
     second: String,
 }
 
-/// A weighted master's left-to-right kerning.
+/// A weighted master's kerning of one direction.
 struct Shown<'a> {
     id: &'a str,
     groups: Groups,
@@ -37,10 +37,11 @@ struct Shown<'a> {
 }
 
 impl<'a> Shown<'a> {
-    fn new(font: &Font, id: &'a str) -> Self {
-        let groups = side_groups(font, font.masters.iter().find(|m| m.id == id), PairDirection::LeftToRight);
+    fn new(font: &Font, id: &'a str, direction: PairDirection) -> Self {
+        let groups = side_groups(font, font.masters.iter().find(|m| m.id == id), direction);
         let mut pairs: HashMap<String, HashMap<String, f64>> = HashMap::new();
-        for f in font.kerning.ltr.0.iter().filter(|m| m.master == id).flat_map(|m| &m.firsts) {
+        let table = if direction == PairDirection::RightToLeft { &font.kerning.rtl } else { &font.kerning.ltr };
+        for f in table.0.iter().filter(|m| m.master == id).flat_map(|m| &m.firsts) {
             let seconds = pairs.entry(glyphs_side(&f.first).into_owned()).or_default();
             seconds.extend(f.seconds.iter().map(|(second, v)| (glyphs_side(second).into_owned(), *v)));
         }
@@ -79,101 +80,107 @@ pub(super) fn interpolated(
 ) -> Vec<KernContext> {
     let contexts = &font.kerning.context;
     let is_in_instance = |c: &KernContext| masters.iter().any(|(id, _)| c.value(id).is_some());
-    let mut read: Vec<Read> = font
-        .kerning
-        .applied_contexts()
-        .filter(|(c, _)| is_in_instance(c))
-        .map(|(stored, pattern)| Read {
-            first: glyphs_side(pattern.first).into_owned(),
-            second: glyphs_side(pattern.second).into_owned(),
-            stored,
-            pattern,
-        })
-        .collect();
-    read.sort_by_key(|r| (Reverse(r.pattern.letters()), side_group(&r.first).is_some(), side_group(&r.second).is_some()));
-    let mut shown: HashMap<&str, Shown> = HashMap::new();
-    if !read.is_empty() {
-        for (id, _) in masters {
-            shown.entry(*id).or_insert_with(|| Shown::new(font, id));
-        }
-    }
-    let groups = side_groups(font, None, PairDirection::LeftToRight);
-    let mut members: Members = HashMap::new();
-    for (glyph, group) in &groups.first {
-        members.entry(group).or_default().push(glyph);
-    }
-
     let made = |text: String, value: f64| KernContext { context: text, values: vec![(target.to_string(), stored(value))] };
     let mut values: HashMap<&str, Option<f64>> = HashMap::new();
     let mut own: Vec<KernContext> = Vec::new();
     let mut named: HashSet<String> = HashSet::new();
     let mut steps = 0usize;
-    for r in &read {
-        let fitting: Vec<&Read> = read.iter().filter(|other| r.pattern.holds_letters_of(&other.pattern)).collect();
-        let value = |first: &str, second: &str| {
-            weighted(sources, |id| Some(shown.get(id)?.value(&fitting, first, second))).map(|v| if v == 0.0 { 0.0 } else { v })
-        };
-        let whole = value(&r.first, &r.second);
-        values.insert(r.stored.context.as_str(), whole);
-        let Some(whole) = whole else { continue };
-        let lacking: Vec<&Shown> = masters.iter().filter_map(|(id, _)| shown.get(id)).filter(|m| r.stored.value(m.id).is_none()).collect();
-        if lacking.is_empty() || steps > MAX_STEPS {
+    let readable = font.kerning.applied_contexts().filter(|(c, _)| is_in_instance(c)).count();
+    for (right_to_left, direction) in [(false, PairDirection::LeftToRight), (true, PairDirection::RightToLeft)] {
+        let mut read: Vec<Read> = font
+            .kerning
+            .applied_contexts()
+            .filter(|(c, p)| p.right_to_left == right_to_left && is_in_instance(c))
+            .map(|(stored, pattern)| Read {
+                first: glyphs_side(pattern.first).into_owned(),
+                second: glyphs_side(pattern.second).into_owned(),
+                stored,
+                pattern,
+            })
+            .collect();
+        read.sort_by_key(|r| (Reverse(r.pattern.letters()), side_group(&r.first).is_some(), side_group(&r.second).is_some()));
+        let mut shown: HashMap<&str, Shown> = HashMap::new();
+        if read.is_empty() {
             continue;
         }
-        let special = Special::find(r, &fitting, &lacking, &groups, &members, &mut steps);
-        steps = steps.saturating_add(
-            special.first.len().saturating_add(1).saturating_mul(special.second.len().saturating_add(1)).saturating_mul(fitting.len()),
-        );
-        if steps > MAX_STEPS {
-            continue;
+        for (id, _) in masters {
+            shown.entry(*id).or_insert_with(|| Shown::new(font, id, direction));
         }
-        // The contexts of the font with these very letters have the instance's value for their pair themselves.
-        let is_stored =
-            |first: &str, second: &str| fitting.iter().any(|o| o.pattern.letters() == r.pattern.letters() && o.first == first && o.second == second);
-        let mut add = |first: &str, second: &str, v: f64| {
-            let pattern = KernPattern {
-                before: r.pattern.before.clone(),
-                first: if first == r.first { r.pattern.first } else { first },
-                second: if second == r.second { r.pattern.second } else { second },
-                after: r.pattern.after.clone(),
+        let groups = side_groups(font, None, direction);
+        let mut members: Members = HashMap::new();
+        for (glyph, group) in &groups.first {
+            members.entry(group).or_default().push(glyph);
+        }
+
+        for r in &read {
+            let fitting: Vec<&Read> = read.iter().filter(|other| r.pattern.holds_letters_of(&other.pattern)).collect();
+            let value = |first: &str, second: &str| {
+                weighted(sources, |id| Some(shown.get(id)?.value(&fitting, first, second))).map(|v| if v == 0.0 { 0.0 } else { v })
             };
-            let text = pattern.to_string();
-            let is_read = KernPattern::parse(&text).as_ref() == Some(&pattern);
-            if is_read && !named.contains(&text) && read.len().saturating_add(own.len()) < MAX_KERN_CONTEXTS {
-                named.insert(text.clone());
-                own.push(made(text, v));
-            }
-        };
-        let differs = |v: f64, from: f64| stored(v) != stored(from);
-        // The value of each glyph beside the whole other side, where it is not the group's.
-        let mut by_second: HashMap<&str, f64> = HashMap::new();
-        for second in &special.second {
-            if !is_stored(&r.first, second)
-                && let Some(v) = value(&r.first, second).filter(|v| differs(*v, whole))
-            {
-                add(&r.first, second, v);
-                by_second.insert(second, v);
-            }
-        }
-        // A single first glyph can also be held by a stored context of its own group's pair with a second group.
-        let beside_group = |first: &str, second: &str| groups.second.get(second).is_some_and(|group| is_stored(first, group));
-        for first in &special.first {
-            // A context of the font for this glyph goes before this one, and has its own turn.
-            if is_stored(first, &r.second) || beside_group(first, &r.second) {
+            let whole = value(&r.first, &r.second);
+            values.insert(r.stored.context.as_str(), whole);
+            let Some(whole) = whole else { continue };
+            let lacking: Vec<&Shown> = masters.iter().filter_map(|(id, _)| shown.get(id)).filter(|m| r.stored.value(m.id).is_none()).collect();
+            if lacking.is_empty() || steps > MAX_STEPS {
                 continue;
             }
-            let v = value(first, &r.second).filter(|v| differs(*v, whole));
-            if let Some(v) = v {
-                add(first, &r.second, v);
+            let special = Special::find(r, &fitting, &lacking, &groups, &members, &mut steps);
+            steps = steps.saturating_add(
+                special.first.len().saturating_add(1).saturating_mul(special.second.len().saturating_add(1)).saturating_mul(fitting.len()),
+            );
+            if steps > MAX_STEPS {
+                continue;
             }
-            for second in special.second.iter().filter(|second| !is_stored(first, second)) {
-                // With a context of its own the glyph no longer takes a stored one of its group with the second glyph.
-                if v.is_none() && is_stored(&r.first, second) {
+            // The contexts of the font with these very letters have the instance's value for their pair themselves.
+            let is_stored = |first: &str, second: &str| {
+                fitting.iter().any(|o| o.pattern.letters() == r.pattern.letters() && o.first == first && o.second == second)
+            };
+            let mut add = |first: &str, second: &str, v: f64| {
+                let pattern = KernPattern {
+                    right_to_left,
+                    before: r.pattern.before.clone(),
+                    first: if first == r.first { r.pattern.first } else { first },
+                    second: if second == r.second { r.pattern.second } else { second },
+                    after: r.pattern.after.clone(),
+                };
+                let text = pattern.to_string();
+                let is_read = KernPattern::parse(&text).as_ref() == Some(&pattern);
+                if is_read && !named.contains(&text) && readable.saturating_add(own.len()) < MAX_KERN_CONTEXTS {
+                    named.insert(text.clone());
+                    own.push(made(text, v));
+                }
+            };
+            let differs = |v: f64, from: f64| stored(v) != stored(from);
+            // The value of each glyph beside the whole other side, where it is not the group's.
+            let mut by_second: HashMap<&str, f64> = HashMap::new();
+            for second in &special.second {
+                if !is_stored(&r.first, second)
+                    && let Some(v) = value(&r.first, second).filter(|v| differs(*v, whole))
+                {
+                    add(&r.first, second, v);
+                    by_second.insert(second, v);
+                }
+            }
+            // A single first glyph can also be held by a stored context of its own group's pair with a second group.
+            let beside_group = |first: &str, second: &str| groups.second.get(second).is_some_and(|group| is_stored(first, group));
+            for first in &special.first {
+                // A context of the font for this glyph goes before this one, and has its own turn.
+                if is_stored(first, &r.second) || beside_group(first, &r.second) {
                     continue;
                 }
-                let now = v.or_else(|| by_second.get(second).copied()).unwrap_or(whole);
-                if let Some(v) = value(first, second).filter(|v| differs(*v, now)) {
-                    add(first, second, v);
+                let v = value(first, &r.second).filter(|v| differs(*v, whole));
+                if let Some(v) = v {
+                    add(first, &r.second, v);
+                }
+                for second in special.second.iter().filter(|second| !is_stored(first, second)) {
+                    // With a context of its own the glyph no longer takes a stored one of its group with the second glyph.
+                    if v.is_none() && is_stored(&r.first, second) {
+                        continue;
+                    }
+                    let now = v.or_else(|| by_second.get(second).copied()).unwrap_or(whole);
+                    if let Some(v) = value(first, second).filter(|v| differs(*v, now)) {
+                        add(first, second, v);
+                    }
                 }
             }
         }
