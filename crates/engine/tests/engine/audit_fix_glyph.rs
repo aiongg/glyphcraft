@@ -1082,3 +1082,28 @@ fn fill_preview_trims_the_ears_of_a_mirrored_component() {
     let shown = run(&mut s, "layer.display", json!({"glyph": "B"}));
     assert!(shown["fill"].is_string() && shown["fill"] != shown["outline"], "{shown}");
 }
+
+#[test]
+fn repair_of_a_repeated_edge_is_offered_only_where_every_master_has_it() {
+    let mut s = Session::with_document();
+    let bold = run(&mut s, "font.master.add", json!({"name": "Bold"}))["master"]["id"].as_str().unwrap().to_string();
+    let first = s.font().unwrap().masters[0].id.clone();
+    // Two boxes with the same left edge, and two that share none.
+    let boxes = |s: &mut Session, layer: &str, x: f64| {
+        for (left, width) in [(0.0, 100.0), (x, 50.0)] {
+            let nodes = json!([line(left, 0.0), line(left + width, 0.0), line(left + width, 20.0), line(left, 20.0)]);
+            run(s, "path.addPath", json!({"glyph": "A", "layer": layer, "nodes": nodes, "closed": true}));
+        }
+    };
+    let offered = |s: &mut Session| {
+        let doc = run(s, "audit.run", json!({"checks": ["check.outlines.overlappingSegments"], "glyphs": ["A"]}));
+        doc["results"][0]["fix"]["available"].as_bool().unwrap()
+    };
+    boxes(&mut s, &first, 0.0);
+    boxes(&mut s, &bold, 10.0);
+    assert!(!offered(&mut s), "uniting one master alone would be taken back");
+    run(&mut s, "edit.undo", json!({}));
+    run(&mut s, "edit.undo", json!({}));
+    boxes(&mut s, &bold, 0.0);
+    assert!(offered(&mut s));
+}
