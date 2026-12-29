@@ -395,6 +395,10 @@ pub fn show(ui: &mut Ui, app: &mut App) {
             area = area.raise(panel);
         }
         let out = area.show(ui);
+        // A click on a button of the dock that opened, closed or moved something: the keys are the page's again.
+        if ui.input(|input| input.pointer.any_click()) && (*flyout != opened || !out.requested.is_empty() || !out.events.is_empty()) {
+            glyphcraft_kit::controls::hand_back(ui.ctx());
+        }
         if flyout.is_none() && scrub::goes_on(ui.ctx()) {
             *flyout = opened;
         }

@@ -99,6 +99,21 @@ fn paste_key() -> Id {
     Id::unique("paste asked")
 }
 
+/// How many frames after a click on a button of the dock the keys are still taken back: a panel that opens may take
+/// them for its first control a frame later.
+const BACK: u8 = 2;
+
+fn back_key(ctx: &Context) -> egui::Id {
+    egui::Id::unique(("glyphcraft.keys-back", ctx.viewport_id()))
+}
+
+/// Gives the keys back to the page after a click that opened or closed something, whatever holds them but a text field.
+pub fn hand_back(ctx: &Context) {
+    let key = back_key(ctx);
+    ctx.data_mut(|data| data.insert_temp(key, BACK));
+    ctx.request_repaint();
+}
+
 /// The keys belong to the page unless a field, a list or a slider takes them: a button that was clicked, or that gets the
 /// keyboard back when its menu closes, gives it up. Who goes from one control to the next with Tab keeps it. Once a frame.
 pub fn free_keys(ui: &Ui) {
@@ -107,6 +122,19 @@ pub fn free_keys(ui: &Ui) {
     let (tab, press) = ui.input(|input| (input.key_pressed(egui::Key::Tab), input.pointer.any_pressed()));
     if tab || press {
         ctx.data_mut(|data| data.insert_temp(walks, tab));
+    }
+    let key = back_key(ctx);
+    if let Some(left) = ctx.data(|data| data.get_temp::<u8>(key)).filter(|left| *left > 0 && !press) {
+        ctx.data_mut(|data| data.insert_temp(key, left - 1));
+        if !ctx.text_edit_focused() {
+            ctx.memory_mut(|memory| {
+                if let Some(focused) = memory.focused() {
+                    memory.surrender_focus(focused);
+                }
+            });
+        }
+        ctx.request_repaint();
+        return;
     }
     if ctx.data(|data| data.get_temp(walks)).unwrap_or(false) || ctx.text_edit_focused() || under_another(ctx) {
         return;
