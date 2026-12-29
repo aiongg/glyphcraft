@@ -139,18 +139,24 @@ fn zooms_to(page: &Page<'_>, held: &Held, at: Pos2) -> Option<Place> {
 }
 
 /// The Text tool: a click puts the cursor there, with ⇧ it selects up to there, as a drag does; two clicks select a word,
-/// three the line.
+/// three the line. The open letter is the one at the cursor then, as after the keys.
 fn text_pointed(ui: &Ui, response: &Response, page: &Page<'_>, at: (f64, f64)) {
     let cx = page.cx;
     let Some(tab) = cx.tab() else { return };
     let caret = |(x, y): (f64, f64)| page.plan.gap_at(x, y).map(|(line, at)| Caret { line, at });
     let Some(to) = caret(at) else { return };
+    let select = |from: Caret, to: Caret| {
+        cx.change_tab(move |tab| {
+            tab.select_text(from, to);
+            tab.leave_text();
+        });
+    };
     let shift = ui.input(|input| input.modifiers.shift);
     if response.triple_clicked() {
-        cx.change_tab(move |tab| tab.select_text(Caret { line: to.line, at: 0 }, Caret { line: to.line, at: usize::MAX }));
+        select(Caret { line: to.line, at: 0 }, Caret { line: to.line, at: usize::MAX });
     } else if response.double_clicked() {
         if let Some((from, to)) = page.plan.letter_at(at.0, at.1).map(|place| typing::word(tab, place)) {
-            cx.change_tab(move |tab| tab.select_text(from, to));
+            select(from, to);
         }
     } else if response.clicked() || response.drag_started_by(PointerButton::Primary) {
         // A drag begins where the button went down.
@@ -158,11 +164,13 @@ fn text_pointed(ui: &Ui, response: &Response, page: &Page<'_>, at: (f64, f64)) {
         cx.change_tab(move |tab| {
             let from = if shift { tab.text_from() } else { pressed.unwrap_or(to) };
             tab.select_text(from, to);
+            tab.leave_text();
         });
     } else if response.dragged_by(PointerButton::Primary) && to != tab.caret() {
         cx.change_tab(move |tab| {
             let from = tab.text_from();
             tab.select_text(from, to);
+            tab.leave_text();
         });
     }
 }
