@@ -341,7 +341,7 @@ fn held(session: &Session, (glyph, layer): (&str, &str), selection: &Selection) 
     let (font, data) = (session.font().ok()?, session.glyph_data().ok()?);
     let of = font.glyph(glyph)?;
     let places = standing(font, &data, of, of.layers.iter().find(|own| own.id == layer)?).ok()?;
-    let stays = |shape: &usize| places.iter().any(|(own, why)| own == shape && matches!(why, Standing::Held(_)));
+    let stays = |shape: &usize| places.iter().any(|(own, why)| own == shape && matches!(why, Standing::Held(_) | Standing::Carries(_)));
     if !selection.shapes.iter().all(stays) {
         return None;
     }
