@@ -1,5 +1,4 @@
-//! The column Changes: each glyph with what it becomes. The alternates of a glyph are chosen at its row, and one without
-//! any gets one there.
+//! The column Changes: each glyph with what it becomes. What it becomes is any glyph of the font, chosen at its row.
 
 use std::collections::BTreeSet;
 
@@ -14,6 +13,7 @@ use glyphcraft_widgets::fields::{self, Cursor};
 
 use crate::column::{Column, HEAD};
 use crate::draw::Pen;
+use crate::picker::{Chosen, One};
 
 const ROW: f32 = 58.0;
 /// The least width of a pair, and the height of the names under the alternates offered.
@@ -49,6 +49,8 @@ pub struct Changes {
     /// The row whose field for a new alternate is open, and the name typed there.
     naming: Option<(usize, String)>,
     cursor: Cursor,
+    /// The choice of a glyph in the pop-over.
+    one: One,
 }
 
 impl Changes {
@@ -156,7 +158,7 @@ impl Changes {
             x += CELL;
             let chevron = Rect::from_center_size(cell(x).left_center() + vec2(if rtl { CELL - 8.0 } else { 8.0 }, 0.0), vec2(20.0, 20.0));
             let turn = ui.interact(chevron, id.with("other"), Sense::click());
-            turn.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Other Alternates"));
+            turn.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Other Glyphs"));
             icons::paint(ui.painter(), chevron.center(), "chevron-down", size::ICON, look.icon);
             response.clone().on_hover_text(to);
             anchor = Some(turn.union(response));
@@ -186,9 +188,9 @@ impl Changes {
         }
         let anchor = anchor?;
         if anchor.clicked() {
-            self.naming = to.is_none().then(|| (at, format!("{from}.alt")));
+            self.naming = None;
+            self.one = One::default();
             self.listed = Some(at);
-            self.cursor = Cursor::default();
         }
         if self.listed != Some(at) {
             return did;
@@ -200,32 +202,17 @@ impl Changes {
         let _ = popover.show(ui, |ui, _| {
             let naming = self.naming.as_ref().is_some_and(|(row, _)| *row == at);
             if !naming {
-                ui.horizontal(|ui| {
-                    for name in &others {
-                        let (spot, response) = ui.allocate_exact_size(vec2(72.0, CELL + NAME + gap::S), Sense::click());
-                        let is = to == Some(name.as_str());
-                        if is || response.hovered() {
-                            ui.painter().rect_filled(spot, size::RADIUS, if is { look.chosen } else { look.hover });
-                        }
-                        let top = Rect::from_min_size(spot.min + vec2(0.0, gap::XS), vec2(spot.width(), CELL));
-                        pen.glyph(ui, top, name, EM, look.ink);
-                        let under = Rect::from_min_size(pos2(spot.left(), top.bottom()), vec2(spot.width(), NAME));
-                        let color = if is { look.text } else { look.quiet };
-                        words_in(ui, under, name, FontId::proportional(size::SMALL), color, Align2::CENTER_CENTER);
-                        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, is, name));
-                        if response.clicked() {
-                            did = Some(Did::Set(at, name.clone()));
-                            done = true;
-                        }
+                match self.one.show(ui, from, to, &others, rtl, pen) {
+                    Some(Chosen::Glyph(name)) => {
+                        did = Some(Did::Set(at, name));
+                        done = true;
                     }
-                    let (spot, response) = ui.allocate_exact_size(vec2(CELL, CELL + NAME + gap::S), Sense::click());
-                    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "New Alternate"));
-                    icons::paint(ui.painter(), spot.center(), "plus", size::ICON, look.icon);
-                    if response.clicked() {
+                    Some(Chosen::New) => {
                         self.naming = Some((at, format!("{from}.alt")));
                         self.cursor = Cursor::default();
                     }
-                });
+                    None => {}
+                }
             } else if let Some((_, name)) = &mut self.naming {
                 let mut add = false;
                 ui.horizontal(|ui| {
