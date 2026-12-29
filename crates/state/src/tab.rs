@@ -215,6 +215,8 @@ pub struct Alone {
     pub name: String,
     /// The shapes the drawing had beside it. What is drawn from then on belongs to it.
     pub others: std::collections::HashSet<ShapeId>,
+    /// The master it was seen in last and its place among the shapes there, to find it again in another master.
+    pub seen: Option<(String, usize)>,
 }
 
 /// A letter whose glyph was added with it, and the letter that stood there, if it took the place of one.
@@ -568,7 +570,13 @@ impl Tab {
     /// Opens one path of the drawing one works on alone; `others` are its other shapes.
     pub fn go_alone(&mut self, name: String, others: std::collections::HashSet<ShapeId>) {
         let Some(letter) = self.open_letter().map(str::to_owned) else { return };
-        self.alone = Some(Alone { letter, drawing: self.drawing().cloned(), name, others });
+        self.alone = Some(Alone { letter, drawing: self.drawing().cloned(), name, others, seen: None });
+    }
+
+    pub fn saw_alone(&mut self, master: String, at: usize) {
+        if let Some(alone) = &mut self.alone {
+            alone.seen = Some((master, at));
+        }
     }
 
     /// Takes the other shapes back; `false` when no path was open alone.

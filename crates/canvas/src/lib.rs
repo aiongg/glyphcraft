@@ -432,6 +432,7 @@ impl Part for Canvas {
         put::cursor(&inner, &page);
         put::dragged(&inner, &page);
         menu::show(ui, &response, &page, &self.hand);
+        editing::follow_alone(&page);
         editing::show(ui, &page);
         letters::heading(ui, &page);
         if strip.is_positive() {
