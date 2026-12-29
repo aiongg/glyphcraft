@@ -363,9 +363,15 @@ fn said(ui: &mut Ui, rect: Rect, say: &mut String, help: Option<&str>) -> bool {
 }
 
 pub fn show(ui: &mut Ui, app: &mut App) {
-    app.window.fit(ui.available_width());
+    // craft also draws the dock unseen to measure it, in a width that isn't the window's: the columns stay as they are then.
+    let measuring = measure::active(ui.ctx());
+    if !measuring {
+        app.window.fit(ui.available_width());
+    }
     let specs = Specs::of(&app.window.workspace);
-    if *app.window.specs != specs {
+    if *app.window.specs != specs && !measuring {
+        let was = app.window.specs.icons.clone();
+        app.window.make_room(&was, ui.available_height());
         app.window.specs = Tracked::new(specs);
     }
     let raised = app.window.raised.take();
