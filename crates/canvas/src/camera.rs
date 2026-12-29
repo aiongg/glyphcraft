@@ -5,8 +5,8 @@ use glyphcraft_kit::Fit;
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::state::{Camera, Tab};
 
-use crate::Page;
 use crate::plan::{Letter, MARGIN, Plan, Row};
+use crate::{Page, behind};
 
 /// The smallest and largest zoom.
 pub(crate) const LEAST: f64 = 0.02;
@@ -53,7 +53,7 @@ fn em(font: Option<&Font>, row: &Row, scale: f64) -> f64 {
 
 /// A letter that *Zoom to Letter* shows is large, however low the window is.
 fn is_large(font: Option<&Font>, (row, letter): (&Row, &Letter), camera: &Camera) -> bool {
-    em(font, row, camera.scale) >= ROOM || camera.scale >= letter_scale(row, letter, camera.room) * 0.99
+    em(font, row, camera.scale) >= ROOM || camera.scale >= letter_scale(font, row, letter, camera.room) * 0.99
 }
 
 /// Whether the open letter is large when seen through `camera`.
@@ -83,7 +83,13 @@ pub fn fitted(tab: &Tab, plan: &Plan, font: Option<&Font>, fit: Fit, room: Rect)
     };
     let (left, right, row, scale) = match (fit, open) {
         (Fit::AllLines, _) => return from_left(&plan.rows.iter().collect::<Vec<_>>()),
-        (Fit::Letter, Some((row, letter))) => (letter.x, letter.x + letter.advance, row, letter_scale(row, letter, start.room)),
+        (Fit::Letter, Some((row, letter))) => match beside(font, row, letter) {
+            Some((left, right)) => {
+                let scale = filling(row, right - left, start.room, LETTER);
+                (letter.x + left, letter.x + right, row, scale)
+            }
+            None => (letter.x, letter.x + letter.advance, row, letter_scale(font, row, letter, start.room)),
+        },
         _ => {
             let line = open.map_or(tab.line_now(), |(row, _)| row.line);
             let rows: Vec<&Row> = plan.rows.iter().filter(|row| row.line == line).collect();
@@ -99,9 +105,25 @@ fn size_of(room: Rect) -> [f64; 2] {
     [f64::from(room.width()).max(1.0), f64::from(room.height()).max(1.0)]
 }
 
+/// From where to where a letter without a box is seen, on the canvas from its origin on. `None` for one that has a box.
+fn beside(font: Option<&Font>, row: &Row, letter: &Letter) -> Option<(f64, f64)> {
+    let font = font?;
+    let glyph = font.glyph(&letter.glyph)?;
+    let layer = glyph.layer(&letter.master)?;
+    let units = f64::from(font.units_per_em);
+    if !behind::is_thin(layer.width, units) {
+        return None;
+    }
+    let ink = font.layer_outline_of(glyph, layer).ok().filter(|path| !path.elements().is_empty());
+    let ink = ink.map(|path| kurbo::Shape::bounding_box(&path));
+    let (left, right) = behind::reach(layer, ink.map(|ink| (ink.x0, ink.x1)), units);
+    Some((left * row.scale, right * row.scale))
+}
+
 /// The zoom of a letter that is brought into the window.
-fn letter_scale(row: &Row, letter: &Letter, room: [f64; 2]) -> f64 {
-    filling(row, letter.advance, room, LETTER)
+fn letter_scale(font: Option<&Font>, row: &Row, letter: &Letter, room: [f64; 2]) -> f64 {
+    let least = 2.0 * behind::BESIDE * row.scale * font.map_or(1000.0, |font| f64::from(font.units_per_em));
+    filling(row, letter.advance.max(least), room, LETTER)
 }
 
 /// The zoom at which `across` of a row takes this share of the height, as far as the width allows.
