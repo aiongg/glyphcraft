@@ -618,7 +618,7 @@ impl Features {
                 self.run(cx, hand, command, params);
             }
             if key.kind == Kind::Feature {
-                self.what_it_does(ui, cx, hand, &key, checked);
+                self.what_it_does(ui, cx, hand, &key, checked, !entry.automatic);
             }
             if self.code.wants_find() {
                 self.find.open();
@@ -636,7 +636,7 @@ impl Features {
             let shown = Shown { key: &key, code: &entry.code, automatic: entry.automatic, faults: &faults, found: &found, here: self.find.is_open() };
             let height = (ui.available_height() - under).max(3.0 * size::CONTROL);
             if let Some(fault) = self.code.show(ui, cx, hand, &shown, height) {
-                self.repair(cx, hand, &key, &fault);
+                self.repair(cx, hand, &key, &fault, &entry.code);
             }
             ui.add_space(gap::S);
             if note {
@@ -653,13 +653,18 @@ impl Features {
     }
 
     /// The row of examples; a feature that only moves or spaces letters has none.
-    fn what_it_does(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, key: &Key, checked: &Checked) {
-        let Some(read) = self.examples.get(ui, cx, key, self.code.is_typing()) else { return };
-        let Ok((_, said)) = read.as_ref() else { return };
-        let drawn = examples::drawn(cx, said, &checked.faults);
-        if drawn.is_empty() {
+    fn what_it_does(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, key: &Key, checked: &Checked, own: bool) {
+        let read = self.examples.get(ui, cx, key, self.code.is_typing());
+        let said = read.as_ref().and_then(|read| read.as_ref().as_ref().ok()).map(|(_, said)| said);
+        let drawn = said.map(|said| examples::drawn(cx, said, &checked.faults)).unwrap_or_default();
+        let Some(said) = said.filter(|_| !drawn.is_empty()) else {
+            // In code that is typed the room stays free: the first picture must not move what is typed.
+            if own {
+                ui.allocate_space(vec2(ui.available_width(), RuleExamples::HIGH));
+                ui.add_space(gap::M);
+            }
             return;
-        }
+        };
         let em = cx.font().map_or(0.0, |font| f64::from(font.units_per_em));
         let open = self.all_examples.as_ref() == Some(key);
         let looked = RuleExamples { examples: &drawn, em, open }.show(ui);
@@ -798,7 +803,8 @@ impl Features {
     }
 
     /// Makes the repair the engine offers for a fault: it finds it again in the code as the font has it.
-    fn repair(&mut self, cx: &Cx<'_>, hand: &Hand, key: &Key, fault: &Fault) {
+    fn repair(&mut self, cx: &Cx<'_>, hand: &Hand, key: &Key, fault: &Fault, code: &str) {
+        self.code.keep_cursor(code);
         self.code.save(cx, hand);
         let (key, fault) = (key.clone(), fault.clone());
         hand.work(cx, move |session| {
