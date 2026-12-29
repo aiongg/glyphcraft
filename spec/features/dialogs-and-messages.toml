@@ -225,6 +225,7 @@ serves = ["5.2.2", "5.3.1"]
 buttons = "*Cancel*, **Create**"
 rows = [
   { label = "Name", serves = ["5.2.2", "5.3.1"], note = "suggested, such as `_part.b` or `_corner.serif`" },
+  { label = "Component, Cap, Corner", serves = ["5.2.2", "5.3.1"], note = "for part of an outline; *Component* is proposed, and gray with the reason where the part can’t be cut off" },
 ]
 
 [[group.f]]

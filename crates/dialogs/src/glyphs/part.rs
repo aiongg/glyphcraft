@@ -2,6 +2,8 @@
 //! nodes of a drawn serif or of a stroke's end make a serif or an end. The engine says which of them it is, and what
 //! comes of it.
 
+use egui::Sense;
+use glyphcraft_kit::controls;
 use glyphcraft_kit::engine::model::{Font, MAX_NAME_LEN};
 use glyphcraft_kit::part::Room;
 use glyphcraft_kit::{Cx, Front, Part, Ui, Value, json, plain};
@@ -15,6 +17,10 @@ use super::wrong_name;
 
 #[derive(Default)]
 pub struct NewPart {
+    /// What the selection is to become, where there is a choice; a component until one is pressed.
+    kind: Option<usize>,
+    /// Whether the choice is shown, which takes room.
+    choosing: bool,
     /// What is typed; the suggested name until then.
     name: Option<String>,
     cursor: Cursor,
@@ -76,6 +82,9 @@ impl Plan {
     }
 }
 
+/// What can be picked for nodes of one outline, in the order of the engine's `choices`.
+const KINDS: [(&str, &str); 3] = [("Component", "part"), ("Cap", "cap-round"), ("Corner", "corner")];
+
 /// The question to the engine, or why there is none.
 fn question(cx: &Cx<'_>) -> Result<Value, &'static str> {
     let tab = cx.tab().ok_or("No shape selected")?;
@@ -96,17 +105,44 @@ impl NewPart {
     fn typed(&self) -> &str {
         self.name.as_deref().unwrap_or_default().trim()
     }
+
+    /// Component, Cap or Corner; a choice that is refused is gray, with the reason as its hint. Gives the answer of the one
+    /// that is picked.
+    fn pick<'a>(&mut self, ui: &mut Ui, answer: &'a Value) -> Option<&'a Value> {
+        let Some(choices) = answer.get("choices").and_then(Value::as_array) else { return Some(answer) };
+        let open = |i: usize| choices.get(i).is_some_and(|one| one.get("why").is_none());
+        self.choosing = true;
+        let shown = self.kind.filter(|&i| open(i)).or_else(|| (0..choices.len()).find(|&i| open(i)))?;
+        let mut picked = shown;
+        for (i, ((word, icon), one)) in KINDS.iter().zip(choices).enumerate() {
+            let why = one.get("why").and_then(Value::as_str);
+            let response = ui.add_enabled_ui(why.is_none(), |ui| (controls::choice(ui, icon, word, i == shown), ui.min_rect()));
+            let (pressed, rect) = response.inner;
+            if pressed {
+                picked = i;
+            }
+            if let Some(why) = why {
+                ui.interact(rect, ui.id().with(("why", i)), Sense::hover()).on_hover_text(why);
+            }
+        }
+        if picked != shown {
+            self.kind = Some(picked);
+            // Each kind has its own name.
+            self.name = None;
+        }
+        choices.get(picked)
+    }
 }
 
 impl Part for NewPart {
     fn room(&self) -> Room {
-        Room::Size([372.0, 220.0])
+        Room::Size([372.0, if self.choosing { 310.0 } else { 220.0 }])
     }
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let asked = question(cx);
-        self.plan =
-            asked.as_ref().ok().and_then(|params| self.asked.get(ui, cx, "glyph.shapeFromSelection", params)).and_then(|answer| Plan::of(&answer));
+        let answer = asked.as_ref().ok().and_then(|params| self.asked.get(ui, cx, "glyph.shapeFromSelection", params));
+        self.plan = answer.as_ref().and_then(|answer| self.pick(ui, &answer.value)).and_then(Plan::of);
         if self.name.is_none() {
             self.name = self.plan.as_ref().map(|plan| plan.name.clone());
         }

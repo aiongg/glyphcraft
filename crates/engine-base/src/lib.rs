@@ -326,7 +326,10 @@ fn push_numbered(
 ) -> Option<String> {
     let approx_bytes = unshared_bytes(&before, &doc.font).saturating_add(glyph_renames::approx_bytes(&renames));
     let includes = include_files::IncludeTexts::default();
-    let (direct, whole, made_in) = doc.scope.take(&before, &doc.font);
+    let (direct, whole, made_in, through) = doc.scope.take(&before, &doc.font);
+    if !through.is_empty() {
+        doc.history.through.insert(step, through.into());
+    }
     doc.history.undo.push(HistoryEntry {
         step,
         label,
@@ -458,6 +461,8 @@ pub struct History {
     pub dropped: usize,
     /// The numbers of the steps a script or an agent made ([`Session::mark_outside`]).
     pub outside: std::collections::BTreeSet<u64>,
+    /// For a step made in a component opened in a letter: the letters come through, the outermost first ([`Session::work_through`]).
+    pub through: std::collections::BTreeMap<u64, Arc<[String]>>,
 }
 
 impl History {
@@ -777,6 +782,7 @@ pub struct Session {
     saves: Vec<SavedFont>,
     /// The glyph the person works in ([`Session::work_in`]).
     working: Option<String>,
+    through: Vec<String>,
     /// The glyphs the running command, or the last preview, put back as they were saved ([`Session::note_put_back`]).
     put_back: PutBack,
     untitled: u32,
@@ -1173,7 +1179,7 @@ impl Session {
             clock::stamp_changed(&mut next, &doc.font, &stamp);
         }
         next.check_changed(&doc.font)?;
-        doc.scope.add(&doc.font, &next, !renames.is_empty(), self.working.as_deref());
+        doc.scope.add(&doc.font, &next, !renames.is_empty(), self.working.as_deref(), &self.through);
         let (before, revision) = (std::mem::replace(&mut doc.font, Arc::new(next)), doc.revision);
         doc.bump_revision();
         if !previewing {
@@ -1214,6 +1220,13 @@ impl Session {
     /// Says which glyph the person works in, for the steps made from now on; a window sets it before each action.
     pub fn work_in(&mut self, glyph: Option<&str>) {
         self.working = glyph.map(str::to_string);
+        self.through.clear();
+    }
+
+    /// Says through which letters the person came to the glyph they work in, as a component opened in a letter. Undo in one of
+    /// them takes back what is changed from here too. [`Session::work_in`] forgets them.
+    pub fn work_through(&mut self, letters: &[String]) {
+        self.through = letters.to_vec();
     }
 
     /// Begins a step that is taken back as a whole when it fails or does harm, and returns what the steps before it removed or

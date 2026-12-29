@@ -217,12 +217,22 @@ impl History {
         let is = |step: &Value, key: &str| step[key].as_bool() == Some(true);
         let mut pictures = Pictures::new(doc);
         let own = json!({ "about": letter });
+        // A step made in a component opened from this letter is about the component.
+        let about = |step: &Value| step.get("in").map_or_else(|| own.clone(), |other| json!({ "about": other }));
         self.steps.clear();
         let font_redo = Whose::Letter(letter.clone()).font_redo(doc);
         for (at, step) in list("redo").iter().enumerate().rev() {
             let (of_font, of_letter) = (font_redo.len(), at + 1);
             let by_script = is(step, "byScript");
-            self.steps.push(Step { label: label(step), picture: pictures.of(&own), of_font, of_letter, taken_back: true, saved: false, by_script });
+            self.steps.push(Step {
+                label: label(step),
+                picture: pictures.of(&about(step)),
+                of_font,
+                of_letter,
+                taken_back: true,
+                saved: false,
+                by_script,
+            });
         }
         for (at, entry) in font_redo.iter().enumerate().rev() {
             let whole = entry.whole && entry.made_in.is_none();
@@ -239,7 +249,7 @@ impl History {
         let away = |at: usize| (at.min(whole_first), at.saturating_sub(whole_first));
         for (at, step) in live.iter().enumerate() {
             let whole = is(step, "whole") && !step["step"].as_u64().is_some_and(|step| made_here.contains(&step));
-            let picture = pictures.of(if whole { &Value::Null } else { &own });
+            let picture = pictures.of(&if whole && step["in"].is_null() { Value::Null } else { about(step) });
             let (of_font, of_letter) = away(at);
             let (saved, by_script) = (is(step, "saved"), is(step, "byScript"));
             self.steps.push(Step { label: label(step), picture, of_font, of_letter, taken_back: false, saved, by_script });

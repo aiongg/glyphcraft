@@ -91,7 +91,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Scale",
             [],
             None,
-            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, image?: bool, x: percent, y?: percent (default x), origin?: origin, matchLayers?: bool, copy?: bool} scales about the origin; 100 changes nothing, a negative value also mirrors, corner and cap components included; at most ±1,000,000. `copy: true` leaves what is named as it is and transforms a duplicate of it (of a whole layer: of its paths and components), in the same undo step; the reply's `selection` names the duplicate; not with `image`, `corners` or `caps`; Targets, `image`, origin and `inexact` as for transform.mirrorHorizontal; `matchLayers` and `freed` as for transform.mirrorHorizontal → {glyphs: [names], layers: count, origin?: [x, y], freed?, matched?, skipped?, inexact?}",
+            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, image?: bool, x: percent, y?: percent (default x), origin?: origin, matchLayers?: bool, copy?: bool, width?: bool} scales about the origin; 100 changes nothing, a negative value also mirrors, corner and cap components included; at most ±1,000,000. `width: true` makes the advance widths of whole layers wider or narrower by the same share, and the outline then scales from x = 0, so both sidebearings scale. `copy: true` leaves what is named as it is and transforms a duplicate of it (of a whole layer: of its paths and components), in the same undo step; the reply's `selection` names the duplicate; not with `image`, `corners` or `caps`; Targets, `image`, origin and `inexact` as for transform.mirrorHorizontal; `matchLayers` and `freed` as for transform.mirrorHorizontal → {glyphs: [names], layers: count, origin?: [x, y], freed?, matched?, skipped?, inexact?}",
             has_doc,
             scale
         )
@@ -101,7 +101,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Reverse Scale",
             [],
             None,
-            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, image?: bool, x: percent, y?: percent (default x), origin?: origin, matchLayers?: bool, copy?: bool} scales by 100 / percent, undoing transform.scale with the same values; 0 is refused; `copy: true` leaves what is named as it is and transforms a duplicate of it (of a whole layer: of its paths and components), in the same undo step; the reply's `selection` names the duplicate; not with `image`, `corners` or `caps`; `matchLayers` and `freed` as for transform.mirrorHorizontal → {glyphs: [names], layers: count, origin?: [x, y], freed?, matched?, skipped?}",
+            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, image?: bool, x: percent, y?: percent (default x), origin?: origin, matchLayers?: bool, copy?: bool, width?: bool} scales by 100 / percent, undoing transform.scale with the same values; 0 is refused; `copy: true` leaves what is named as it is and transforms a duplicate of it (of a whole layer: of its paths and components), in the same undo step; the reply's `selection` names the duplicate; not with `image`, `corners` or `caps`; `matchLayers` and `freed` as for transform.mirrorHorizontal → {glyphs: [names], layers: count, origin?: [x, y], freed?, matched?, skipped?}",
             has_doc,
             reverse_scale
         )
@@ -878,6 +878,8 @@ fn run_jobs(
 ) -> Result<Ran> {
     let step = if settings.is_some_and(|t| t.exact) { 0.0 } else { grid(s.font()?) };
     let keep = p.bool_or("keepAlignment", false)?;
+    // The advance width goes with a scale of whole letters: the outline then scales from x = 0, so both sidebearings do.
+    let wider = width_factor(p, lin)?;
     let data = s.glyph_data()?;
     s.edit_told(label, |font, told| {
         let copies = if copy { Some(duplicated(font, &data, jobs)?) } else { None };
@@ -903,7 +905,10 @@ fn run_jobs(
             crate::check_unlocked(r.glyph)?;
             let sel = chosen(t, &r)?;
             let bounds = if matches!(origin, Origin::Box(_)) { union(selection_box(font, r.master, r.parts, &sel), image) } else { None };
-            let o = origin_point(origin, bounds, font, r.master, r.layer.width);
+            let mut o = origin_point(origin, bounds, font, r.master, r.layer.width);
+            if wider.is_some() && !t.has_lists() {
+                o.x = 0.0;
+            }
             let m = Affine::translate(shift) * about(o, lin);
             // Components keep fractions, so those alone turn about the exact point. With several glyphs the maps are all on the
             // grid, or a component would take up the difference between its own and that of its base.
@@ -995,6 +1000,13 @@ fn run_jobs(
             }
         }
         relinks.apply(font).map_err(|m| p.bad(m))?;
+        if let Some(factor) = wider {
+            for t in jobs.iter().filter(|t| !t.has_lists() && t.side == LayerSide::Foreground) {
+                let width = round_to_grid(t.resolve(font)?.layer.width * factor, step);
+                let mode = tm::Mode::Width { width: Shift { value: width, relative: false }, difference: tm::Difference::Right };
+                tm::change_targets(p, font, std::slice::from_ref(t), mode, step)?;
+            }
+        }
         if let Some(settings) = settings {
             if let Some(mode) = settings.metrics_mode() {
                 tm::change_targets(p, font, jobs, mode, step)?;
@@ -1015,6 +1027,13 @@ fn run_jobs(
         let copy = copies.as_ref().and_then(|c| c.first()).cloned();
         Ok(Ran { origins: maps.into_iter().map(|(o, _)| o).collect(), inexact, freed, copy })
     })
+}
+
+/// What a scale with `width` multiplies the advance widths by; `None` without it, and where nothing gets wider or narrower.
+fn width_factor(p: &Params, lin: Affine) -> Result<Option<f64>> {
+    let [x, b, c, ..] = lin.as_coeffs();
+    let scales = b == 0.0 && c == 0.0 && x.is_finite() && x > 0.0 && (x - 1.0).abs() > 1e-9;
+    Ok((p.bool_or("width", false)? && scales).then_some(x))
 }
 
 /// Multiplies the advance height that `layer` states by `by`.
@@ -1109,7 +1128,8 @@ fn palette(s: &mut Session, v: &Value, id: &'static str, label: &str, lin: impl 
         let d = s.doc()?;
         (d.id, d.font.clone())
     };
-    let step = PaletteStep { doc, revision: 0, before, jobs, image: image.is_some(), origin, lin, origins: Vec::new() };
+    let wider = p.bool_or("width", false)?;
+    let step = PaletteStep { doc, revision: 0, before, jobs, image: image.is_some(), origin, lin, wider, origins: Vec::new() };
     let ran = match undone_layers(s, &step)? {
         Some((layers, origins)) => {
             restore(s, &p, label, &step.jobs, layers, step.image, mirror_attached::mirrors(lin))?;
@@ -1137,7 +1157,7 @@ const TURNS: [&str; 10] = [
     "transform.slantUp",
 ];
 /// What they are told beside their targets.
-const TOLD: [&str; 5] = ["angle", "x", "y", "origin", "copy"];
+const TOLD: [&str; 6] = ["angle", "x", "y", "origin", "copy", "width"];
 /// How many commands back Transform Again looks: a window asks whether there is one at each change.
 const MOST_BACK: usize = 1_000;
 
@@ -1206,6 +1226,8 @@ struct PaletteStep {
     image: bool,
     origin: Origin,
     lin: Affine,
+    /// Whether the advance widths went with it.
+    wider: bool,
     /// The origin used in each layer.
     origins: Vec<Point>,
 }
@@ -1219,6 +1241,7 @@ fn undone_layers(s: &Session, next: &PaletteStep) -> Result<Option<(Vec<Layer>, 
         && last.revision == s.doc()?.revision
         && last.image == next.image
         && last.origin == next.origin
+        && last.wider == next.wider
         && last.jobs.len() == next.jobs.len()
         && last.jobs.iter().zip(&next.jobs).all(|(a, b)| same_targets(a, b))
         && undoes(last.lin, next.lin);

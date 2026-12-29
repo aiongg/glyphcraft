@@ -33,6 +33,8 @@ const fn or(row: &'static str, command: &'static str, held: &'static str) -> Com
 
 static ROWS: &[Commanded] = &[
     on("glyph.revert-glyph", "file.revertGlyph"),
+    // Anchors are matched across masters, so the plain row takes all of them.
+    or("glyph.reset-anchors", "glyph.resetAnchorsForAllMasters", "glyph.resetAnchors"),
     or("glyph.create-composite", "glyph.createComposite", "glyph.createCompositeAllMasters"),
     or("glyph.update-metrics", "glyph.updateMetrics", "glyph.updateMetricsForAllMasters"),
     or("path.correct-path-direction", "path.correctPathDirection", "path.correctPathDirectionForAllMasters"),
@@ -55,8 +57,8 @@ static ROWS: &[Commanded] = &[
 
 const TO_BACKGROUND: [&str; 2] = ["path.selectionToBackground", "path.addSelectionToBackground"];
 const NOTHING_TO_COPY: &str = "Nothing to copy";
-/// Changes the drawing in front only.
-const IN_FRONT: &str = "glyph.createComposite";
+/// Change drawings in front only: a background has no anchors, and no composite.
+const IN_FRONT: [&str; 3] = ["glyph.createComposite", "glyph.resetAnchors", "glyph.resetAnchorsForAllMasters"];
 const NOT_IN_BACKGROUND: &str = "Not in a background";
 
 /// Commands that change the letter in all masters, so that these keep matching. A version, a special layer or the background
@@ -215,7 +217,9 @@ impl App {
             }
         }
         if about.2.background {
-            refused.entry(IN_FRONT.to_owned()).or_insert_with(|| NOT_IN_BACKGROUND.to_owned());
+            for command in IN_FRONT {
+                refused.entry(command.to_owned()).or_insert_with(|| NOT_IN_BACKGROUND.to_owned());
+            }
         }
         let checked = list("switches").filter_map(|entry| Some((id(entry), entry.get("checked")?.as_bool()?))).collect();
         self.window.offers = Offers { about: Some(about), refused, checked };
@@ -250,7 +254,7 @@ impl App {
         if TO_BACKGROUND.contains(&command) && self.nothing_to_copy(&chosen) {
             return Err(NOTHING_TO_COPY.to_owned());
         }
-        if chosen.background && command == IN_FRONT {
+        if chosen.background && IN_FRONT.contains(&command) {
             return Err(NOT_IN_BACKGROUND.to_owned());
         }
         // The layer that is cleared is the one worked on.
