@@ -249,7 +249,8 @@ pub fn number_or_empty(ui: &mut Ui, name: &str, value: Option<f64>, enabled: boo
 /// field: only one of them is seen.
 fn roomy(ui: &mut Ui, name: &str, enabled: bool, mut add: impl FnMut(&mut Ui)) {
     let side = SideLabel::new().kind(LabelKind::Glyph(GlyphLabel::text(scrub::ROOM.to_owned()))).layout(FieldLayout::Inside);
-    let _ = Field::new(name.to_owned()).side(side).id_salt(name.to_owned()).enabled(enabled).show(ui, |ui, _| add(ui));
+    // The id is not the name alone: a slider of the same name stands beside the field, and both are under one egui id.
+    let _ = Field::new(name.to_owned()).side(side).id_salt((name, "room")).enabled(enabled).show(ui, |ui, _| add(ui));
 }
 
 /// What a drag on a slider asks for. From `Begin` to `End` it is one step of Undo.
