@@ -11,6 +11,7 @@ use glyphcraft_widgets::fields::{Line, Num};
 use glyphcraft_widgets::pair_context::PairContext;
 
 use crate::grid::{self, Column, Fit, Group, line};
+use crate::letter::group_menu;
 
 #[derive(Clone, Copy)]
 enum Field {
@@ -230,9 +231,13 @@ impl Found {
         };
         let now = group.as_deref().unwrap_or("");
         let width = ui.available_width() - LOCK - 5.0;
-        if let Some(new) =
-            Line::new(name, Some(now)).group().enabled(letter.is_some()).of(&self.of).tip(name).show(ui, width).filter(|new| new.trim() != now)
-        {
+        let (entered, field) = Line::new(name, Some(now)).group().own_menu().enabled(letter.is_some()).of(&self.of).tip(name).shown(ui, width);
+        let facing = match end {
+            End::Left => "right",
+            End::Right => "left",
+        };
+        group_menu(ui, cx, &field, facing, group.as_deref());
+        if let Some(new) = entered.filter(|new| new.trim() != now) {
             cx.enter(format!("{name} of {}", self.of), command, json!({ "glyphs": [letter], "group": new.trim() }));
         }
         message::refused_at(ui, cx, &format!("{name} of {}", self.of), ui.min_rect());

@@ -129,6 +129,8 @@ pub enum Act {
     Parts(&'static str, Value, &'static str, &'static str),
     /// These glyphs in a new tab.
     Open(Vec<String>),
+    /// These glyphs, selected and in sight in the Glyphs view.
+    Show(Vec<String>),
     /// Edits the component with this place among the shapes in its letter.
     Inside(usize, String),
     Dialog(&'static str),
@@ -311,16 +313,15 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
     match slug {
         // About the letter in the line, so only where the canvas was clicked.
         "set-contextual-alternate" => right.at.and_then(|_| line(row.label, Some(Act::Own("set-contextual-alternate")))),
-        // The clipboard holds no picture.
-        "cut" | "copy" | "paste" if right.number == "21.2.8" => None,
+        // The picture is no part of the selection, and a row of *Layers* hasn't selected it.
+        "cut" if right.number == "21.2.8" => line(row.label, wish("edit.cut-picture").filter(|_| right.item("image.unlock").is_none())),
+        "copy" if right.number == "21.2.8" => line(row.label, wish("edit.copy-picture")),
         "delete" if right.number == "21.2.8" => {
             let locked = right.item("image.unlock").is_some();
             line(row.label, (!locked).then(|| Act::Run("edit.delete", right.of_layer(json!({ "image": true })))))
         }
         // Two nodes hold a segment; a single one is nothing to copy. Beside the drawing nothing is selected.
         "cut" | "copy" if (right.number == "21.2.1" && !two(right)) || right.number == "21.2.10" => line(row.label, None),
-        // The clipboard holds no note.
-        "cut" | "copy" if right.number == "21.2.9" => None,
         "cut" => line(row.label, wish("edit.cut").filter(|_| !fixed(right))),
         "copy" => line(row.label, wish("edit.copy")),
         "paste" => line(row.label, wish("edit.paste")),
@@ -372,6 +373,7 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
                 right.shape.filter(|shape| cx.tool() != Tool::Text && can_enter(font, right, *shape)).map(|shape| Act::Inside(shape, part.clone())),
             )
         }
+        "show-in-glyphs-view" => line(row.label, Some(Act::Show(vec![glyph.clone()]))),
         "open-in-new-tab" => {
             let part = right.part.as_ref()?;
             line(row.label, font.glyph(part).map(|_| Act::Open(vec![part.clone()])))
@@ -591,6 +593,7 @@ fn carry_out(cx: &Cx<'_>, right: &Right, act: &Act) {
             cx.work(move |session, desk, stand| run_steps(session, desk, stand, &step));
         }
         Act::Open(names) => open(cx, names.clone(), right.master.clone()),
+        Act::Show(names) => show_in_glyphs(cx, names.clone()),
         Act::Inside(shape, glyph) => {
             let (shape, glyph) = (*shape, glyph.clone());
             cx.change_tab(move |tab| tab.go_inside(shape, glyph));
@@ -637,6 +640,15 @@ fn run_steps(session: &mut Session, desk: &mut glyphcraft_kit::Desk, stand: &mut
         }
     }
     left_out
+}
+
+/// *Show in Glyphs View*: the glyphs are selected there, and the view scrolls to them.
+fn show_in_glyphs(cx: &Cx<'_>, names: Vec<String>) {
+    cx.desk(move |_, stand| {
+        stand.picked = names.into_iter().collect();
+        stand.front = Front::Glyphs;
+        stand.overview.wish = Some("view.show-in-glyphs-view");
+    });
 }
 
 /// The glyphs in a new tab, all in one line.

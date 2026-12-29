@@ -49,7 +49,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Horizontal Hint",
             [],
             None,
-            "{glyph: name, layer?: id (default: the main master's layer), nodes?: [[path, node]] | [[[path, node], [path, node]]], origin?: number, size?: number} add a horizontal hint (its edges are y values) at the end of the layer's PostScript hint list. Nodes are [path, node] (model order, paths only). One node: a ghost hint linked to it, a top ghost when the node lies in or nearer to a top alignment zone than to a bottom one, else a bottom ghost. Two nodes: one stem hint linked to both, the first as origin. More nodes: one stem hint per path, each path holding exactly two of them. `nodes` may instead list explicit pairs, one stem hint each. Without nodes: an unlinked stem hint at `origin` with `size`; a missing origin centers it on the layer's bounding box, a missing size is the master's first horizontal stem (50 without one) → {hints: [index], warnings: [text], selection: {glyph, layer, hints: [index]}}",
+            "{glyph: name, layer?: id (default: the main master's layer), nodes?: [[path, node]] | [[[path, node], [path, node]]], origin?: number, size?: number} add a horizontal hint (its edges are y values) at the end of the layer's PostScript hint list. Nodes are [path, node] (model order, paths only). One node: a ghost hint linked to it, a top ghost when the node lies in or nearer to a top alignment zone than to a bottom one, else a bottom ghost. Two nodes: one stem hint linked to both, the lower one as origin, so that its width is positive whichever was given first. More nodes: one stem hint per path, each path holding exactly two of them. `nodes` may instead list explicit pairs, one stem hint each. Without nodes: an unlinked stem hint at `origin` with `size`; a missing origin centers it on the layer's bounding box, a missing size is the master's first horizontal stem (50 without one) → {hints: [index], warnings: [text], selection: {glyph, layer, hints: [index]}}",
             has_doc,
             add_horizontal
         )
@@ -451,7 +451,15 @@ fn add(s: &mut Session, v: &Value, id: &'static str, label: &str, horizontal: bo
             let y = Edge::Node(node).position(layer, true).map_err(|e| p.bad(e.to_string()))?;
             vec![PsHint::ghost(ghost_is_top(&zones(font, layer), layer, y), Edge::Node(node))]
         }
-        Selection::Pairs(pairs) => pairs.into_iter().map(|(a, b)| PsHint::stem(horizontal, Edge::Node(a), Edge::Node(b))).collect(),
+        // From the lower edge to the higher one, whichever node was chosen first: a stem's width is positive.
+        Selection::Pairs(pairs) => {
+            let at = |node| Edge::Node(node).position(layer, horizontal).map_err(|e| p.bad(e.to_string()));
+            let stem = |(a, b): (NodeRef, NodeRef)| {
+                let (a, b) = if at(a)? > at(b)? { (b, a) } else { (a, b) };
+                Ok(PsHint::stem(horizontal, Edge::Node(a), Edge::Node(b)))
+            };
+            pairs.into_iter().map(stem).collect::<Result<_>>()?
+        }
         Selection::Nothing => {
             let size =
                 size.unwrap_or_else(|| font.master(&layer.master).ok().and_then(|m| font.first_stem(m, horizontal)).unwrap_or(DEFAULT_HINT_SIZE));

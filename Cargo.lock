@@ -3350,6 +3350,7 @@ dependencies = [
  "glyphcraft-widgets",
  "kurbo",
  "log",
+ "serde_json",
 ]
 
 [[package]]

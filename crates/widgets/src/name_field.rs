@@ -171,6 +171,12 @@ impl NameField {
         NameField { in_font: true, ..NameField::default() }
     }
 
+    /// Empties the field and asks for the cursor, for the next glyph.
+    pub fn again(&mut self) {
+        self.typed.clear();
+        self.cursor = Cursor::default();
+    }
+
     /// Offers every glyph but `name`, as a letter can't be a part of itself.
     pub fn leave_out(&mut self, name: Option<String>) {
         if self.but != name {
@@ -465,6 +471,15 @@ pub fn put_behind(cx: &Cx<'_>, glyphs: Vec<Named>, at: [f64; 2]) {
 /// Puts glyphs into the line: at the cursor while one types, else the first in the place of the open letter and the others
 /// after it. Those the font lacks are added to it first.
 pub fn put(cx: &Cx<'_>, glyphs: Vec<Named>) {
+    enter_line(cx, glyphs, true);
+}
+
+/// The same behind what [`put`] put there last: at the cursor also while one draws, so that the open letter stays.
+pub fn put_next(cx: &Cx<'_>, glyphs: Vec<Named>) {
+    enter_line(cx, glyphs, false);
+}
+
+fn enter_line(cx: &Cx<'_>, glyphs: Vec<Named>, in_place: bool) {
     if cx.tab().is_some_and(|tab| tab.open_place().is_some()) && cx.background_open() {
         put_behind(cx, glyphs, [0.0, 0.0]);
         return;
@@ -479,7 +494,7 @@ pub fn put(cx: &Cx<'_>, glyphs: Vec<Named>) {
         }
         let Front::Tab(id) = stand.front else { return None };
         let tab = desk.tab_mut(id)?;
-        let open = tab.open_place().filter(|_| !typing);
+        let open = tab.open_place().filter(|_| !typing && in_place);
         if missing.is_empty() && open.is_some() {
             // One step, also with several glyphs.
             tab.exchange(|tab| put_in(tab, open, glyphs));

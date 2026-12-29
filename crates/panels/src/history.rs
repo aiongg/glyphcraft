@@ -227,7 +227,9 @@ impl History {
         let done = list("steps");
         let live: Vec<&Value> = done.iter().filter(|step| !is(step, "takenBack")).collect();
         let number = |step: &Value| step["step"].as_u64();
-        let again = font_redo.iter().map(|entry| entry.step).chain(list("redo").iter().filter_map(number));
+        // What Redo of the whole font brings back is in the letter's own list too.
+        let redo: Vec<&Value> = list("redo").iter().filter(|step| !font_redo.iter().any(|entry| Some(entry.step) == number(step))).collect();
+        let again = font_redo.iter().map(|entry| entry.step).chain(redo.iter().filter_map(|step| number(step)));
         let listed = Listed {
             letter: &letter,
             own: done.iter().filter_map(|step| Some((number(step)?, step["in"].as_str()))).collect(),
@@ -237,7 +239,7 @@ impl History {
         let saved = listed.saved(doc);
         // How many rows there are below one that Redo brings back.
         let below = |at: usize| live.len() + at;
-        for (at, step) in list("redo").iter().enumerate().rev() {
+        for (at, step) in redo.iter().copied().enumerate().rev() {
             let (of_font, of_letter) = (font_redo.len(), at + 1);
             let by_script = is(step, "byScript");
             self.steps.push(Step {
