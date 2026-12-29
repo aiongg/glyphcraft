@@ -81,6 +81,7 @@ details = [
   "Chosen for you: the format that most apps show. Export names the apps that show no color.",
   "By hand: COLR, SVG, or both.",
   "COLR holds all palettes, flat colors and gradients. Some older apps show flat colors only.",
+  "As an option, also one font for each palette, named after it, for apps that only show the first palette.",
   "SVG holds the colors of one palette, the one you pick.",
   "In a variable font, COLR colors and gradients change along the axes. SVG can’t, and export warns you.",
   "Works in OTF, TTF and WOFF2.",

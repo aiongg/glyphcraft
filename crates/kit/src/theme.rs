@@ -10,6 +10,7 @@ use craft::ui::buttons::ActiveLook;
 use craft::ui::choice::ChoiceLook;
 use craft::ui::contract::{ShowContainer as _, ThemeScope};
 use craft::ui::layout_components::Stack;
+use craft::ui::runtime::egui::style::EguiStyle;
 use craft::ui::runtime::env::RootEnv;
 use craft::ui::runtime::measure;
 use craft::ui::sections::DialogFooterLook;
@@ -143,11 +144,18 @@ pub fn as_window(ui: &mut Ui, rect: Rect, show: impl FnOnce(&mut Ui)) {
     crate::look::off_page(ui, |ui| in_mode(ui, rect, own, show));
 }
 
-/// What egui draws by itself: the words of a tip bright on its dark ground, and scroll bars that stand back behind the
-/// content, thin and pale beside the pointer, darker and wider under it, none otherwise.
+/// What egui draws by itself: tips that look like craft's, light or dark as the app is, and scroll bars that stand back
+/// behind the content, thin and pale beside the pointer, darker and wider under it, none otherwise.
 pub fn egui_style(ctx: &egui::Context) {
+    for (theme, look) in [(egui::Theme::Light, &LIGHT), (egui::Theme::Dark, &DARK)] {
+        ctx.style_mut_of(theme, |style| {
+            style.visuals.widgets.noninteractive.fg_stroke.color = look.ink;
+            style.visuals.window_stroke = egui::Stroke::new(1.0, look.edge);
+        });
+    }
     ctx.all_styles_mut(|style| {
-        style.visuals.widgets.noninteractive.fg_stroke.color = DARK.ink;
+        style.visuals.menu_corner_radius = egui::CornerRadius::from(size::RADIUS);
+        style.visuals.popup_shadow = egui::Shadow { offset: [0, 4], blur: 12, spread: 0, color: Color32::from_black_alpha(40) };
         style.spacing.scroll = egui::style::ScrollStyle {
             bar_width: 7.0,
             floating_width: 3.0,
@@ -170,6 +178,8 @@ pub fn dress(mut root: RootEnv) -> RootEnv {
     // An icon that is on is one of several, as a segment is: gray. The tools say for themselves that theirs has the accent.
     root.values.set(ActiveLook::Pressed);
     root.values.set(ChoiceLook::Fill);
+    // egui's own style is light or dark as the app is, not as the system is.
+    root.values.set(EguiStyle::Theme);
     set_accent(&mut root, LIGHT.fill);
     root
 }

@@ -153,6 +153,8 @@ const CHOICES: &[(&str, Choice)] = &[
     ("webPage", Choice::Switch),
     ("variableAutohint", Choice::Switch),
     ("variableColor", Choice::Switch),
+    ("eachPalette", Choice::Switch),
+    ("variableEachPalette", Choice::Switch),
     ("variableWebPage", Choice::Switch),
     ("nameList", Choice::Switch),
     ("collection", Choice::Switch),

@@ -5,8 +5,8 @@ use std::collections::HashMap;
 
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, pos2, vec2};
 use glyphcraft_kit::controls::words_in;
-use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::{ColorLabel, Font, Glyph, Shape as Drawn};
+use glyphcraft_kit::engine::{DocState, same_but_cuts};
 use glyphcraft_kit::{Cx, Look, Ui, Value, icons, json, size};
 
 use crate::Asked;
@@ -40,7 +40,7 @@ pub struct Signs {
 
 /// Whether the glyph differs from the one last saved, or is new since then.
 pub fn is_changed(doc: &DocState, glyph: &Glyph) -> bool {
-    doc.saved.glyphs.get(&glyph.name).is_none_or(|saved| !std::ptr::eq(saved.as_ref(), glyph) && saved.as_ref() != glyph)
+    doc.saved.glyphs.get(&glyph.name).is_none_or(|saved| !std::ptr::eq(saved.as_ref(), glyph) && !same_but_cuts(saved, glyph))
 }
 
 impl Signs {

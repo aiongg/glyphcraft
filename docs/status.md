@@ -1395,8 +1395,8 @@ linked file is checked against it, and a linked file outside the read root reads
    - Table Viewer (M12.38): the source of the last export, a control-channel measure and screenshots.
    - Small UI leftovers: the Exports tab's aliases (not yet defined).
    - Wave 1: the project asked about in the save question is not brought forward; 78). The Text tool moves the measurement line with Cmd+Ctrl+Alt,
-     which is AltGr off the Mac (`canvas/text.rs`); off the Mac a Ctrl-drag also turns on the lever, as Ctrl reports
-     as Cmd (M3.19, M3.21). Cmd+Delete on an axis row; command warnings do not reach the panels (M9.27). The
+     which is AltGr off the Mac (`canvas/text.rs`); off the Mac no key turns on the lever, as Ctrl reports as Cmd and
+     Ctrl together and means "move freely" there (M3.19, M3.21). Cmd+Delete on an axis row; command warnings do not reach the panels (M9.27). The
      extrapolation audit check (`instanceOutsideAxisRange`) keeps its own tolerance rule: decide whether it shares
      the placement helper (X.fix74). A corpus listing of the values the new parameter checks refuse (M7.21).
 7. **The suite libraries:** `craft-quit` is adopted (M14.3); X.suite3 (`craft-settings`, settings in `config.toml`

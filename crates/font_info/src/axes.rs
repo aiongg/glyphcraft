@@ -30,6 +30,14 @@ const AXES: &[Usual] = &[
 /// More axes, in the list of the name.
 const MORE_AXES: &[&str] =
     &["Thick Stroke", "Thin Stroke", "Counter Width", "Uppercase Height", "Lowercase Height", "Ascender Height", "Descender Depth", "Figure Height"];
+/// The name of an axis as it is shown: the usual one where the file has only a plain form of it (`weight`, `optical`).
+/// The file keeps its own.
+pub(crate) fn shown_name<'a>(tag: &str, name: &'a str) -> &'a str {
+    let plain = name.to_lowercase();
+    let usual = AXES.iter().find(|axis| axis.1 == tag && !plain.is_empty() && axis.0.to_lowercase().starts_with(&plain));
+    usual.map_or(name, |axis| axis.0)
+}
+
 const NAME: f32 = 170.0;
 const TAG: f32 = 64.0;
 
@@ -67,8 +75,9 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand) {
                     grips.row(ui, "axis");
                     ui.allocate_ui(vec2(NAME, size::CONTROL), |ui| {
                         ui.set_width(NAME);
-                        let combo =
-                            ComboBox::new("Name of the axis", Bind::given(axis.name.clone()), &names).sizing(Sizing::FillWidth).id_salt("name");
+                        let combo = ComboBox::new("Name of the axis", Bind::given(shown_name(&axis.tag, &axis.name).to_owned()), &names)
+                            .sizing(Sizing::FillWidth)
+                            .id_salt("name");
                         if let Some(name) = combo.show(ui).edit.events.committed() {
                             set("name", json!(name));
                         }
