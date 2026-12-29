@@ -393,8 +393,9 @@ impl Agents {
         for change in changes {
             self.change(change);
         }
-        // A window and the windows of its parts.
-        let windows: Vec<ViewportId> = app.all().flat_map(|window| window.viewport.into_iter().chain(window.viewports.values().copied())).collect();
+        // Every window of the system: the app's, its parts' and pulled-out panels.
+        let windows: Vec<ViewportId> = ctx.input(|input| input.raw.viewports.keys().copied().collect());
+        let windows: Vec<ViewportId> = windows.into_iter().filter(|viewport| crate::windows::is_there(ctx, *viewport)).collect();
         self.watch_typing(ctx, windows.into_iter());
         self.quit_when_due(app);
         self.follow(ctx);
@@ -501,13 +502,21 @@ fn unsaved(app: &App) -> Vec<String> {
 
 /// What is typed in the windows' fields and not in its font yet.
 fn held_texts(app: &App, fields: &Fields) -> Vec<HeldText> {
-    let fields = fields.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut fields = fields.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    // A field of a window that is closed holds nothing any more.
+    fields.retain(|viewport, _| crate::windows::is_there(&app.ctx, *viewport));
     let mut held = Vec::new();
+    // Every window of the system with a typed field, also a panel pulled out; one that no font's window owns counts
+    // for a quit.
+    for viewport in fields.keys() {
+        let owner = app.owner(&app.ctx, *viewport);
+        let window = app.all().find(|window| Some(window.id) == owner || window.viewport.unwrap_or(ViewportId::ROOT) == *viewport);
+        let document = window.and_then(|window| window.font).unwrap_or(0);
+        held.push(HeldText { document, name: "text in a field".to_owned() });
+    }
     for window in app.all() {
         let document = window.font.unwrap_or(0);
-        let own = std::iter::once(window.viewport.unwrap_or(ViewportId::ROOT)).chain(window.viewports.values().copied());
-        let typed = own.filter(|viewport| fields.contains_key(viewport)).map(|_| "text in a field".to_owned());
-        held.extend(window.parts.held_texts().into_iter().chain(typed).map(|name| HeldText { document, name }));
+        held.extend(window.parts.held_texts().into_iter().map(|name| HeldText { document, name }));
     }
     held
 }

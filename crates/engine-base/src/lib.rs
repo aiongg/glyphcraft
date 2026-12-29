@@ -1823,7 +1823,8 @@ impl Session {
             self.depth += 1;
             let files = glyphcraft_format::written::mark();
             // Each step of an agent's gives up work only with its own `discard`.
-            let work = self.for_agent.then(|| agent_rules::Work::of(self));
+            // A batch is judged by its steps.
+            let work = (self.for_agent && id != "command.batch").then(|| agent_rules::Work::of(self));
             let r = self.run_spec(spec, params);
             self.depth -= 1;
             let r = r.and_then(|v| work.map_or(Ok(()), |work| work.judge(self, id, params)).map(|()| v));
