@@ -83,10 +83,10 @@ struct Marks<'a> {
 }
 
 /// The nodes and handles of `layer`, back to front. With `focus` only those of the shapes it names. `em` is the em in points
-/// on the screen, `small` says whether handles hide (`Page::little_room`).
+/// on the screen, `small` says whether handles hide (`Page::little_room`); those of `shown` do not.
 pub(crate) fn shapes(
     layer: &Layer,
-    selection: &Selection,
+    (selection, shown): (&Selection, &Selection),
     focus: Option<&[usize]>,
     (em, small): (f64, bool),
     look: &Look,
@@ -94,7 +94,7 @@ pub(crate) fn shapes(
     clip: Rect,
 ) -> (Vec<Shape>, Vec<Shape>) {
     let marks = Marks { look, half: size(em) * look.drawn.nodes, dots: small && em < DOTS };
-    let hidden = if small { hidden_handles(layer, selection) } else { BTreeSet::new() };
+    let hidden = if small { hidden_handles(layer, shown) } else { BTreeSet::new() };
     let (mut lines, mut handles, mut nodes, mut chosen) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let clip = clip.expand(16.0);
     for (number, shape) in layer.shapes.iter().enumerate() {

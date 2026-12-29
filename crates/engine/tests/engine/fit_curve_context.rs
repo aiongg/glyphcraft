@@ -280,3 +280,32 @@ fn add_selection_to_background_for_glyphs_skips_locked_and_refuses_a_locked_glyp
     refused(&mut s, "path.addSelectionToBackground", json!({"glyphs": ["T"], "shapes": [0]}), "shapes");
     refused(&mut s, "path.addSelectionToBackground", json!({"glyph": "T", "guides": [{"scope": "local", "index": 0}]}), "guides");
 }
+
+/// A dragged line of the panel Curves: previews that each start from the font as it was, for the curves of one length only, then one
+/// step of Undo.
+#[test]
+fn a_dragged_length_changes_its_own_handles_and_one_undo_takes_it_back() {
+    let mut s = session(120.0, 150.0);
+    s.edit("Add a curve of another length", |font| {
+        let mut other = font.glyph("T").unwrap().layers[0].shapes[0].clone();
+        let Shape::Path(path) = &mut other else { panic!("a path") };
+        path.nodes[1].y = 200.0;
+        font.glyph_mut("T").unwrap().layer_mut("m01").unwrap().shapes.push(other);
+        Ok(())
+    })
+    .unwrap();
+    let before = font_json(&s);
+    let heights = |s: &Session| {
+        let handles = |shape: &Shape| if let Shape::Path(path) = shape { [path.nodes[1].y, path.nodes[2].y] } else { [0.0; 2] };
+        s.doc().unwrap().font.glyph("T").unwrap().layers[0].shapes.iter().map(handles).collect::<Vec<_>>()
+    };
+    s.begin("Set Handle Length").unwrap();
+    for percent in [45.0, 80.0, 60.0] {
+        let params = json!({"glyph": "T", "layer": "m01", "segments": [[0, 3]], "percent": percent, "handle": "first"});
+        s.preview("fitCurve.setHandleLength", &params).unwrap();
+    }
+    s.commit().unwrap();
+    assert_eq!(heights(&s), [[180.0, 150.0], [200.0, 150.0]]);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(font_json(&s), before);
+}
