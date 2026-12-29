@@ -655,7 +655,7 @@ mod tests {
         let run = |session: &mut Session, command: &str, params: Value| session.execute(command, &params).unwrap();
         run(&mut session, "file.new", json!({"glyphs": "none"}));
         run(&mut session, "glyph.newGlyph", json!({"name": "A"}));
-        run(&mut session, "font.master.add", json!({"name": "Bold", "axes": {"wght": 700}}));
+        run(&mut session, "font.master.add", json!({"name": "Bold"}));
         let colored = |session: &Session| {
             let glyph = session.font().unwrap().glyph("A").unwrap().clone();
             glyph.layers.iter().filter(|layer| layer.info.attrs.full_color).count()
