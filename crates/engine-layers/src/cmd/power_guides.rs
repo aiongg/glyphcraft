@@ -1379,7 +1379,7 @@ mod tests {
         let r = run(&mut s, "guide.makePowerGuide", json!({"glyph": "A", "guides": [g], "allGlyphs": true}));
         assert_eq!(linked(&s), ["A", "B"], "{r}");
         assert_eq!(r["skipped"][0]["glyph"], json!("C"), "{r}");
-        s.undo().unwrap();
+        run(&mut s, "edit.undo", json!({}));
         assert!(linked(&s).is_empty());
     }
 
