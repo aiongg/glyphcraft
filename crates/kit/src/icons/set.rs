@@ -12,6 +12,7 @@ macro_rules! icon_set {
 icon_set![
     "advance",
     "keyboard",
+    "code",
     "page-across",
     "page-upright",
     "palette",

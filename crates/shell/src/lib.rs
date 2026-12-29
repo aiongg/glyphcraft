@@ -22,9 +22,11 @@
 //! | `faults` | what the window does when a part, a step or the window itself has a fault |
 //! | `crash` | the question about a report after a crash |
 //! | `files`, `asking`, `closing` | opening and saving, and what is asked before |
+//! | `agents` | agents the person lets into the window |
 //! | `control` | the control channel: screenshots, clicks and keys from outside |
 #![forbid(unsafe_code)]
 
+mod agents;
 mod apart;
 pub mod app;
 mod asking;
