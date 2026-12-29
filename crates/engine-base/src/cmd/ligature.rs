@@ -92,7 +92,7 @@ pub fn read_rules(s: &Session, kinds: &[RuleKind]) -> Result<Vec<Read>> {
         for (entry, rules) in &read {
             let Some(snippet) = snippet_of(features, *entry).filter(|e| !e.disabled) else { continue };
             let included = placed.as_ref().is_some_and(|placed| placed.entries.contains(entry));
-            for rule in rules.rules.iter().filter(|r| kinds.contains(&r.kind)) {
+            for rule in rules.rules.iter().filter(|r| !r.is_off() && kinds.contains(&r.kind)) {
                 let same = last.as_ref().is_some_and(|(e, kind, place)| e == entry && *kind == rule.kind && *place == rule.place);
                 if !same {
                     last = Some((*entry, rule.kind, Arc::clone(&rule.place)));

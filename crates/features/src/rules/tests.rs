@@ -370,3 +370,165 @@ fn a_replacement_joins_the_exceptions_before_it_where_nothing_else_changes() {
     assert_eq!((settled(&hand, false), settled(&hand, true)), (vec![keep.to_string(), plain.to_string()], marked.map(String::from).to_vec()));
     assert_eq!((settled(&app("sub a' by c;"), false), settled("sub a' by c;", true)), (vec![plain.to_string()], vec!["sub a' by c;".to_string()]));
 }
+
+// ── Names, rules that are off, the start and end of a word ──────────────────────────────────────
+
+/// The code with its rule at `at` switched off, and that code with it switched on again.
+fn off_and_on(code: &str, at: usize) -> (String, String) {
+    let off = edit::switch(code, &rules_of(code).rules[at], true).unwrap().code;
+    let read = rules_of(&off);
+    assert!(read.rules[at].is_off(), "{off}");
+    assert_eq!(read.rules.len(), rules_of(code).rules.len(), "{off}");
+    assert_eq!(read.rules[at].id, rules_of(code).rules[at].id, "a rule keeps its id");
+    let on = edit::switch(&off, &read.rules[at], false).unwrap().code;
+    (off, on)
+}
+
+#[test]
+fn a_rule_switched_off_and_on_gives_the_same_code_to_the_byte() {
+    let ways = [
+        ("sub a' b by c;\nsub b by c;\n", 0),
+        ("  sub [a\n    b]' c\n  by d; # why\nsub b by c;", 0),
+        ("sub [a\r\n b]' c by d;\r\nsub b by c;\r\n", 0),
+        // Live code before and behind it on its line.
+        ("sub b by c; sub a' b by c; sub c by d;\n", 1),
+        ("script latn; sub a' b by c;", 0),
+        // Another rule that is off behind it on its line.
+        ("sub b' a by c; # GlyphCraft off: sub a' b by c;\n", 0),
+        ("# GlyphCraft rule: One\nsub a' b by c;\n", 0),
+    ];
+    for (code, at) in ways {
+        let (off, on) = off_and_on(code, at);
+        assert_eq!(on, code, "{off}");
+        assert!(tokenize(&off).len() < tokenize(code).len(), "{off}");
+    }
+}
+
+#[test]
+fn a_name_goes_with_its_rule_and_leaves_no_trace() {
+    let code = "sub a' b by c;\n  sub b' a by c;\n";
+    let named = edit::set_name(code, &rules_of(code).rules[1], Some("Short b")).unwrap().code;
+    assert_eq!(named, "sub a' b by c;\n  # GlyphCraft rule: Short b\n  sub b' a by c;\n");
+    let read = rules_of(&named);
+    assert_eq!((read.rules[0].name.clone(), read.rules[1].name.as_ref().unwrap().text.as_str()), (None, "Short b"));
+    let moved = edit::move_rule(FEATURE, &entry("calt", &named), &read, 1, Beside::Above(0)).unwrap().code;
+    assert_eq!(rules_of(&moved).rules[0].name.as_ref().unwrap().text, "Short b", "{moved}");
+    assert_eq!(edit::set_name(&named, &read.rules[1], None).unwrap().code, code);
+    assert_eq!(edit::remove(&named, &read, &BTreeSet::from([1])).unwrap(), "sub a' b by c;\n");
+}
+
+#[test]
+fn the_start_and_end_of_a_word_read_back_as_one_rule() {
+    let some = |names: &[&str]| -> Vec<String> { names.iter().map(|n| n.to_string()).collect() };
+    for (start, end) in [(true, false), (false, true), (true, true)] {
+        for (before, after) in [(some(&[]), some(&[])), (some(&["[a b]"]), some(&[])), (some(&[]), some(&["@Low"])), (some(&["a"]), some(&["b"]))] {
+            for skips_marks in [true, false] {
+                let edges = words::Edges { start, end, skips_marks };
+                let parts = Parts {
+                    before: before.clone(),
+                    input: some(&["f"]),
+                    after: after.clone(),
+                    results: some(&["f.short"]),
+                    edges,
+                    lookup: "wordEdge1".into(),
+                    ..Parts::default()
+                };
+                let code = format!("sub x by y;\n{}\nsub y by x;\n", parts.text().unwrap());
+                let read = rules_of(&code);
+                assert_eq!(read.rules.len(), 3, "{code}");
+                let rule = &read.rules[1];
+                assert_eq!((rule.edges, rule.change), (edges, Some(RuleKind::Single)), "{code}");
+                assert_eq!((texts(&code, &rule.pattern.before), texts(&code, &rule.pattern.after)), (before.clone(), after.clone()), "{code}");
+                assert_eq!(read.rules[2].place.flags, "", "{code}");
+                assert_eq!(off_and_on(&code, 1).1, code);
+            }
+        }
+    }
+}
+
+// ── What earlier rules take ─────────────────────────────────────────────────────────────────────
+
+/// What earlier rules take of the rule at `at`: `never` or not, whether it is known, and `rule: before | input | after`.
+fn taken_of(code: &str, at: usize) -> (bool, bool, Vec<String>) {
+    let class = |name: &str, code: &str| entry(name, code);
+    let classes = vec![class("WordLetters", "a b c d f x y f.short f.alt"), class("InsideWord", "@WordLetters quoteright")];
+    let features = Features { classes, features: vec![entry("calt", code)], ..Features::default() };
+    let read = read_all(&features);
+    let (known, token) = (|_: &str| true, |t: &str| Some(if t.contains("Mark") { vec!["acutecomb".to_string()] } else { Vec::new() }));
+    let mut sets = Sets::new(&features, &read, &known, &token);
+    let rules = &read[0].1.rules;
+    let all = taken::taken(&features, &read, &mut sets, &|_| true);
+    let taken = &all[rules[at].id.as_str()];
+    let of = |by: &taken::By| {
+        let n = rules.iter().position(|r| r.id == by.rule.id).unwrap();
+        format!("{n}: {} | {} | {}", by.before.join(" "), by.input.join(" "), by.after.join(" "))
+    };
+    (taken.never, taken.why.is_none(), taken.by.iter().map(of).collect())
+}
+
+#[test]
+fn a_rule_that_an_earlier_one_leaves_nothing_of_is_never_used() {
+    // In one lookup, an exception and a wider rule.
+    assert_eq!(taken_of("sub [a b] f' by f.short;\nsub a f' x by f.alt;", 1), (true, true, vec!["0: a | f | x".into()]));
+    assert_eq!(taken_of("ignore sub a f';\nsub a f' by f.alt;", 1), (true, true, vec!["0: a | f | ".into()]));
+    // By several rules, one glyph each.
+    let two = "sub a f' by f.short;\nsub b f' by f.short;\nsub [a b] f' by f.alt;";
+    assert_eq!(taken_of(two, 2), (true, true, vec!["0: a |  | ".into(), "1: b |  | ".into()]));
+    // From another lookup.
+    assert_eq!(taken_of("sub f by f.short;\nsub a f' by f.alt;", 1), (true, true, vec!["0: a | f | ".into()]));
+}
+
+#[test]
+fn a_rule_with_something_left_is_not_reported() {
+    // One glyph of two, a narrower rule, a rule below it, one that is off.
+    assert_eq!(taken_of("sub a f' by f.short;\nsub [a b] f' by f.alt;", 1), (false, true, vec!["0: a |  | ".into()]));
+    assert_eq!(taken_of("sub a f' x by f.short;\nsub a f' by f.alt;", 1), (false, true, vec![]));
+    assert_eq!(taken_of("sub a f' by f.alt;\nsub f' by f.short;", 0), (false, true, vec![]));
+    assert_eq!(taken_of("# GlyphCraft off: sub f' by f.short;\nsub a f' by f.alt;", 1), (false, true, vec![]));
+    // Corners that two rules leave between them.
+    assert_eq!(taken_of("sub a f' x by f.short;\nsub b f' y by f.short;\nsub [a b] f' [x y] by f.alt;", 2), (false, true, vec![]));
+    // An exception holds in its own lookup only.
+    assert!(!taken_of("ignore sub a f';\nlookup one { sub x by y; } one;\nsub a f' by f.alt;", 2).0);
+}
+
+#[test]
+fn what_is_not_certain_is_said() {
+    let unsure = |code: &str, at: usize| assert_eq!((taken_of(code, at).0, taken_of(code, at).1), (false, false), "{code}");
+    // The f comes back, before or in between.
+    unsure("sub f by f.short;\nsub x f.short' by f;\nsub a f' by f.alt;", 2);
+    unsure("sub [f x] by [f.short f];\nsub a f' by f.alt;", 1);
+    // A named lookup, a language, a condition, flags, lookups that stand elsewhere, code that is not understood.
+    unsure("lookup one { sub f by f.short; } one;\nsub a f' by f.alt;", 1);
+    unsure("sub f' a by f.short;\nscript latn;\nlanguage TRK;\nsub f' a by f.alt;", 1);
+    unsure("sub a f' by f.short;\nlookupflag IgnoreMarks;\nsub a f' by f.alt;", 1);
+    unsure("lookup one;\nsub a f' by f.alt;", 1);
+    unsure("nonsense f;\nsub a f' by f.alt;", 1);
+    unsure("sub a @Gone by b;\nsub @Gone f' by f.alt;", 1);
+}
+
+#[test]
+fn the_end_of_a_word_is_compared_like_a_glyph() {
+    let end = |after: &str, result: &str, n: usize| {
+        let after = if after.is_empty() { Vec::new() } else { vec![after.to_string()] };
+        let edges = words::Edges { end: true, start: false, skips_marks: true };
+        let (input, results, lookup) = (vec!["f".to_string()], vec![result.to_string()], format!("wordEdge{n}"));
+        Parts { input, after, results, edges, lookup, ..Parts::default() }.text().unwrap()
+    };
+    let both = |a: &str, b: &str| format!("{a}\n{b}\n");
+    assert_eq!(taken_of(&both(&end("[x y]", "f.short", 1), &end("x", "f.alt", 2)), 1), (true, true, vec!["0:  | f | x <end>".into()]));
+    // A hyphen ends a word, and an apostrophe perhaps does not.
+    assert_eq!(taken_of(&both(&end("", "f.short", 1), "sub f' hyphen by f.alt;"), 1), (true, true, vec!["0:  | f | hyphen".into()]));
+    assert_eq!(taken_of(&both(&end("", "f.short", 1), "sub f' quoteright by f.alt;"), 1), (false, true, vec![]));
+    // The rule for the end of a word passes over marks, the other one does not.
+    assert_eq!(taken_of(&both("sub f' x by f.short;", &end("x", "f.alt", 1)), 1), (false, true, vec![]));
+}
+
+/// 200 rules of 300 glyphs on each side: no work for each pair of glyphs.
+#[test]
+fn many_wide_rules_are_compared_quickly() {
+    let set = |from: usize| (from..from + 300).map(|n| format!("g{n}")).collect::<Vec<_>>().join(" ");
+    let code: String = (0..200).map(|n| format!("sub [{}] [{}]' [{}] by f.alt;\n", set(n), set(n + 1_000), set(n + 2_000))).collect();
+    let start = std::time::Instant::now();
+    assert!(taken_of(&code, 199).1);
+    assert!(start.elapsed() < std::time::Duration::from_secs(5), "{:?}", start.elapsed());
+}

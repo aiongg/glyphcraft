@@ -38,13 +38,23 @@
 //! **Rules made by the app** stand between two comments, [`MARK`] with the name of their maker and
 //! [`MARK_END`]. Both must stand in the same block of the code; a mark without its end marks nothing.
 //!
+//! **Names.** A comment [`NAME`] right above a rule holds its name, for rules by hand too.
+//!
+//! **Rules that are off** stand in the code as comments and are read like the others ([`off`]). Every range counts in the
+//! stored code; [`EntryRules::code`] gives the text to read them from.
+//!
+//! **The start and end of a word** beside a letter make a rule a lookup of its own, which is read as one rule ([`words`]).
+//!
 //! Limits: an entry of at most [`MAX_ENTRY_BYTES`], [`MAX_RULES`] rules in one reading.
 
 pub mod edit;
 pub mod holds;
+pub mod off;
 pub mod sets;
+pub mod taken;
 #[cfg(test)]
 mod tests;
+pub mod words;
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -55,6 +65,8 @@ use glyphcraft_model::{Features, Snippet};
 use crate::MAX_ENTRY_BYTES;
 use crate::glyph_refs::{Kind, Tok, close_of, text, tokenize};
 use crate::source_map::{EntryKind, EntryRef};
+use off::Off;
+use words::Edges;
 
 /// Most rules one reading of a font's code keeps; what comes after them is not read.
 pub const MAX_RULES: usize = 300_000;
@@ -63,6 +75,11 @@ pub const MAX_ITEMS: usize = 256;
 /// Longest name of a maker of rules, in characters.
 pub const MAX_MAKER: usize = 60;
 
+/// Longest name of a rule, in characters.
+pub const MAX_RULE_NAME: usize = 100;
+
+/// The comment above a rule, with its name behind it.
+pub const NAME: &str = "# GlyphCraft rule:";
 /// The comment before the rules the app made, with the name of the maker behind it.
 pub const MARK: &str = "# GlyphCraft rules:";
 /// The comment behind them.
@@ -203,6 +220,14 @@ pub struct Amount {
     pub mark: Option<String>,
 }
 
+/// The name of a rule.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Named {
+    pub text: String,
+    /// The comment that holds it.
+    pub line: Range<usize>,
+}
+
 /// One rule, with its places as byte ranges of the entry's stored code.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rule {
@@ -228,8 +253,26 @@ pub struct Rule {
     pub place: Arc<Place>,
     /// Who made it, when the app did.
     pub maker: Option<String>,
+    pub name: Option<Named>,
+    /// It is switched off. Its range begins behind the mark.
+    pub off: Option<Off>,
+    /// The start and end of a word it holds for, beside its letters.
+    pub edges: Edges,
+    /// The lookup it is alone in, because of its [`Edges`]; [`Place::lookup`] is the one around that.
+    pub own_lookup: Option<String>,
     /// The stretch of code it stands in ([`Section`]), when it stands in no lookup of its own.
     pub(crate) section: usize,
+}
+
+impl Rule {
+    /// Where it stands with the mark of a rule that is off.
+    pub fn whole(&self) -> Range<usize> {
+        self.off.as_ref().map_or(self.span.start, |o| o.mark.start)..self.span.end
+    }
+
+    pub fn is_off(&self) -> bool {
+        self.off.is_some()
+    }
 }
 
 /// A definition of a class: `@name = […];`, or a `markClass` statement.
@@ -280,6 +323,16 @@ pub struct EntryRules {
     pub truncated: bool,
     pub(crate) sections: Vec<Section>,
     pub(crate) made: Vec<Made>,
+    /// The code with the marks of the rules that are off blanked out; `None` when no rule is off.
+    shown: Option<String>,
+}
+
+impl EntryRules {
+    /// The text the ranges of the rules are read from: `stored`, the code that was read, or that code with the
+    /// rules that are off laid open. Both are of one length.
+    pub fn code<'c>(&'c self, stored: &'c str) -> &'c str {
+        self.shown.as_deref().unwrap_or(stored)
+    }
 }
 
 /// How the ids of an entry's rules begin. `same` counts the entries of that name before it.
@@ -346,7 +399,8 @@ pub fn read(entry: EntryRef, snippet: &Snippet, prefix: &str, room: usize) -> En
     if snippet.code.len() > MAX_ENTRY_BYTES {
         return EntryRules { truncated: true, ..EntryRules::default() };
     }
-    let code = snippet.code.as_str();
+    let (shown, marks) = off::uncover(&snippet.code).map_or((None, Vec::new()), |(shown, marks)| (Some(shown), marks));
+    let code = shown.as_deref().unwrap_or(&snippet.code);
     let toks = tokenize(code);
     let feature = (entry.kind == EntryKind::Feature).then(|| snippet.name.clone());
     let mut reader = Reader {
@@ -360,6 +414,9 @@ pub fn read(entry: EntryRef, snippet: &Snippet, prefix: &str, room: usize) -> En
         ifdef: None,
         opened: None,
         seen: HashMap::new(),
+        off: marks.into_iter().map(|o| (o.mark.end, o)).collect(),
+        name: None,
+        lookup: None,
         out: EntryRules { sections: vec![Section::default()], ..EntryRules::default() },
     };
     let comments = comments(code, &toks);
@@ -371,7 +428,7 @@ pub fn read(entry: EntryRef, snippet: &Snippet, prefix: &str, room: usize) -> En
     let mut closing = false;
     for (i, t) in toks.iter().enumerate() {
         while let Some(comment) = waiting.next_if(|c| c.start < t.start) {
-            reader.comment(comment);
+            reader.comment(comment, i == start && !closing);
         }
         if i == start {
             place = reader.place();
@@ -404,7 +461,7 @@ pub fn read(entry: EntryRef, snippet: &Snippet, prefix: &str, room: usize) -> En
         }
     }
     for comment in waiting {
-        reader.comment(comment);
+        reader.comment(comment, false);
     }
     if !closing
         && let Some(rest) = toks.get(start..)
@@ -412,7 +469,9 @@ pub fn read(entry: EntryRef, snippet: &Snippet, prefix: &str, room: usize) -> En
     {
         reader.unread(rest, last.end, &place);
     }
-    reader.out
+    let mut out = reader.out;
+    out.shown = shown;
+    out
 }
 
 /// The comments of `code`, which stand between its tokens.
@@ -443,13 +502,23 @@ fn comments(code: &str, toks: &[Tok]) -> Vec<Range<usize>> {
 /// An open block of the code.
 enum Block {
     /// A named lookup.
-    Lookup,
+    Lookup(Lookup),
     /// A feature or variation block, with what held before it.
     Around(Place),
     /// A block that holds no rules (tables, names, condition sets), or stands in one.
     Skipped,
     /// A block the reader does not know: the index of the `text` rule that stands for it.
     Unknown(Option<usize>),
+}
+
+/// Where a named lookup begins, and what was read before it.
+struct Lookup {
+    start: usize,
+    /// The number of rules and of blocks the app made.
+    rules: usize,
+    made: usize,
+    name: Option<Named>,
+    flags: String,
 }
 
 struct Reader<'a> {
@@ -467,6 +536,12 @@ struct Reader<'a> {
     opened: Option<(String, usize, usize, usize)>,
     /// How often each hash occurred.
     seen: HashMap<u64, usize>,
+    /// The marks of rules that are off, by where they end.
+    off: HashMap<usize, Off>,
+    /// The name the next rule has.
+    name: Option<Named>,
+    /// The lookup that was closed, up to the semicolon behind its name.
+    lookup: Option<Lookup>,
     out: EntryRules,
 }
 
@@ -496,7 +571,8 @@ impl<'a> Reader<'a> {
         matches!(self.blocks.last(), Some(Block::Skipped | Block::Unknown(_)))
     }
 
-    fn comment(&mut self, span: Range<usize>) {
+    /// `between`: it stands between two statements.
+    fn comment(&mut self, span: Range<usize>, between: bool) {
         let line = self.code.get(span.clone()).unwrap_or_default().trim_end();
         if line == MARK_END {
             if let Some((maker, start, rules, depth)) = self.opened.take().filter(|(_, _, _, depth)| *depth == self.blocks.len()) {
@@ -508,6 +584,9 @@ impl<'a> Reader<'a> {
                 self.out.made.push(Made { maker, span: start..span.end, rules: made, section, outside: depth == 0 });
             }
             self.passed(span.end);
+        } else if let Some(name) = line.strip_prefix(NAME) {
+            let text = name.trim();
+            self.name = (between && !text.is_empty()).then(|| Named { text: text.to_string(), line: span });
         } else if let Some(maker) = line.strip_prefix(MARK) {
             self.rule_at(span.start);
             self.opened = Some((maker.trim().to_string(), span.start, self.out.rules.len(), self.blocks.len()));
@@ -535,6 +614,7 @@ impl<'a> Reader<'a> {
 
     /// A rule or lookup starts at `start`.
     fn rule_at(&mut self, start: usize) {
+        let start = self.off.get(&start).map_or(start, |o| o.mark.start);
         if self.blocks.is_empty()
             && let Some(section) = self.out.sections.last_mut()
             && section.first.is_none()
@@ -554,6 +634,7 @@ impl<'a> Reader<'a> {
     /// A block opens at `brace`, behind the words `head`.
     fn open(&mut self, head: &[Tok], brace: &Tok) {
         let start = head.first().map_or(brace.start, |t| t.start);
+        let named = self.name.take();
         if self.skipping() {
             self.blocks.push(Block::Skipped);
             return;
@@ -563,13 +644,14 @@ impl<'a> Reader<'a> {
         let block = match self.word(head, at) {
             "lookup" => {
                 self.rule_at(start);
+                let (rules, made, flags) = (self.out.rules.len(), self.out.made.len(), self.now.flags.clone());
                 self.change(|p| {
                     p.lookup = Some(name);
                     if p.feature.is_none() {
                         p.flags.clear();
                     }
                 });
-                Block::Lookup
+                Block::Lookup(Lookup { start, rules, made, name: named, flags })
             }
             "feature" => {
                 let before = self.now.clone();
@@ -596,13 +678,21 @@ impl<'a> Reader<'a> {
 
     /// The block that is open last closes with the `}` that ends at `end`.
     fn close(&mut self, end: usize) {
+        self.name = None;
+        self.lookup = None;
         match self.blocks.pop() {
-            Some(Block::Lookup) => self.change(|p| {
-                p.lookup = None;
-                if p.feature.is_none() {
-                    p.flags.clear();
-                }
-            }),
+            Some(Block::Lookup(lookup)) => {
+                let off = self.off.contains_key(&lookup.start);
+                self.change(|p| {
+                    p.lookup = None;
+                    if p.feature.is_none() {
+                        p.flags.clear();
+                    } else if off {
+                        p.flags.clone_from(&lookup.flags);
+                    }
+                });
+                self.lookup = Some(lookup);
+            }
             Some(Block::Around(before)) => self.change(|p| {
                 let build = p.build;
                 *p = Place { build, ..before };
@@ -619,7 +709,33 @@ impl<'a> Reader<'a> {
 
     /// The name and semicolon behind a block end at `end`.
     fn closed(&mut self, end: usize) {
+        if let Some(lookup) = self.lookup.take() {
+            self.fold(lookup, end);
+        }
         self.passed(end);
+    }
+
+    /// Makes the rules of `lookup`, which ends at `end`, one rule when they say one with the start or end of a word.
+    fn fold(&mut self, lookup: Lookup, end: usize) {
+        let off = self.off.contains_key(&lookup.start);
+        let inner = self.out.rules.get(lookup.rules..).unwrap_or_default();
+        // A name or a maker inside of it, or a rule that is off there, belongs to one of its lines.
+        let inside = |r: &Rule| r.name.is_some() || (r.is_off() && !off);
+        let own = self.out.made.len() == lookup.made && !inner.iter().any(inside);
+        let folded = own.then(|| words::fold(self.code, lookup.start..end, inner)).flatten();
+        if folded.is_some() || off {
+            self.out.rules.truncate(lookup.rules);
+        }
+        let Some(folded) = folded else { return };
+        let place = self.place();
+        let mut rule = self.blank(lookup.start..end, &place, RuleKind::Contextual);
+        rule.change = folded.change;
+        rule.pattern = folded.pattern;
+        rule.results = folded.results;
+        rule.edges = folded.edges;
+        rule.own_lookup = Some(folded.lookup);
+        self.name = lookup.name;
+        self.push(rule);
     }
 
     /// Reads the statement `toks`, whose semicolon ends at `end`.
@@ -631,6 +747,8 @@ impl<'a> Reader<'a> {
         if self.skipping() {
             return;
         }
+        // Only the statement right below a name has it.
+        let named = self.name.take();
         if first.kind == Kind::Class && toks.get(1).is_some_and(|t| t.kind == Kind::Punct(b'=')) {
             if let (Some(from), Some(last)) = (toks.get(2), toks.last()) {
                 let name = text(self.code, first).trim_start_matches('@').to_string();
@@ -684,15 +802,17 @@ impl<'a> Reader<'a> {
             "subtable" | "languagesystem" | "anchorDef" | "valueRecordDef" | "parameters" | "sizemenuname" => {}
             "lookup" => {
                 self.rule_at(first.start);
-                let mut rule = self.blank(toks, end, place, RuleKind::Lookup);
+                self.name = named;
+                let mut rule = self.blank(first.start..end, place, RuleKind::Lookup);
                 rule.runs = Some(self.word(toks, 1).to_string());
                 self.push(rule);
             }
             _ => {
                 self.rule_at(first.start);
-                let mut rule = self.blank(toks, end, place, RuleKind::Text);
+                self.name = named;
+                let mut rule = self.blank(first.start..end, place, RuleKind::Text);
                 if self.rule(toks, &mut rule).is_none() {
-                    rule = self.blank(toks, end, place, RuleKind::Text);
+                    rule = self.blank(first.start..end, place, RuleKind::Text);
                 }
                 self.push(rule);
             }
@@ -702,22 +822,17 @@ impl<'a> Reader<'a> {
 
     /// Keeps a stretch of code the reader does not understand as a `text` rule; its index.
     fn unread(&mut self, toks: &[Tok], end: usize, place: &Arc<Place>) -> Option<usize> {
-        if self.skipping() || toks.is_empty() {
-            return None;
-        }
-        if let Some(first) = toks.first() {
-            self.rule_at(first.start);
-        }
-        let rule = self.blank(toks, end, place, RuleKind::Text);
+        let first = toks.first().filter(|_| !self.skipping())?;
+        self.rule_at(first.start);
+        let rule = self.blank(first.start..end, place, RuleKind::Text);
         self.push(rule)
     }
 
-    fn blank(&self, toks: &[Tok], end: usize, place: &Arc<Place>, kind: RuleKind) -> Rule {
-        let start = toks.first().map_or(end, |t| t.start);
+    fn blank(&self, span: Range<usize>, place: &Arc<Place>, kind: RuleKind) -> Rule {
         Rule {
             id: String::new(),
             entry: self.entry,
-            span: start..end,
+            span,
             kind,
             change: None,
             reverse: false,
@@ -730,12 +845,18 @@ impl<'a> Reader<'a> {
             runs: None,
             place: Arc::clone(place),
             maker: None,
+            name: None,
+            off: None,
+            edges: Edges::default(),
+            own_lookup: None,
             section: self.out.sections.len().saturating_sub(1),
         }
     }
 
     /// Adds a rule under its id; its index, or `None` when there is no room.
     fn push(&mut self, mut rule: Rule) -> Option<usize> {
+        rule.name = self.name.take();
+        rule.off = self.off.get(&rule.span.start).cloned();
         if self.out.rules.len() >= self.room {
             self.out.truncated = true;
             return None;

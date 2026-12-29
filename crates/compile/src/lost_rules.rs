@@ -98,7 +98,7 @@ fn replacements(
         };
         let Some(snippet) = group.get(entry.index).filter(|e| !e.disabled && asked(entry.kind, e)) else { continue };
         whole &= !rules.truncated;
-        for rule in &rules.rules {
+        for rule in rules.rules.iter().filter(|r| !r.is_off()) {
             whole &= of_rule(rule, &snippet.code, &mut sets, &mut room, &mut |one| found(entry.index, one)).is_some();
         }
     }

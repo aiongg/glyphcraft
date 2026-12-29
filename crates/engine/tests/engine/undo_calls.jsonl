@@ -238,6 +238,7 @@
 {"run":["font.features.addRule",{"feature":"swsh","input":["a"],"results":["a.swsh"]}],"after":[["glyph.newGlyph",{"name":"a.swsh"}]]}
 {"run":["font.features.applyFix",{"error":0}],"after":[["glyph.newGlyph",{"name":"f_i"}],["font.features.addFeature",{"code":"sub f i by F_I;","tag":"liga"}],["font.features.compile",{}]]}
 {"run":["font.features.compile",{}]}
+{"run":["font.features.duplicateRule",{"id":"feature:calt:a8369d8ae3bafffd"}],"after":[["glyph.newGlyph",{"name":"a.alt"}],["font.features.addFeature",{"code":"sub a' b by a.alt;\n","tag":"calt"}]]}
 {"run":["font.features.holdException",{"id":"feature:calt:ba1e6808a5d05a94"}],"after":[["font.features.addFeature",{"code":"ignore sub t' [a c e];\nsub t by t.fina;\n","tag":"calt"}]]}
 {"run":["font.features.insertSnippet",{"kind":"feature","name":"kern","position":13,"snippet":"Automatic Code"}],"after":[["font.features.addFeature",{"code":"pos a b -20;\npos x y 15;","tag":"kern"}]]}
 {"run":["font.features.moveRule",{"above":"feature:calt:c12a9dfb3c9357ad","id":"feature:calt:708ed28b903aae8d"}],"after":[["glyph.newGlyph",{"name":"a.alt"}],["glyph.newGlyph",{"name":"a.sc"}],["font.features.addRule",{"before":["b"],"feature":"calt","input":["a"],"results":["a.alt"]}],["font.features.addRule",{"before":["c"],"feature":"calt","input":["a"],"results":["a.sc"]}]]}
