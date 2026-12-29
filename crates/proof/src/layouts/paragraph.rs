@@ -21,6 +21,9 @@ use crate::{MAX_RUN_FONTS, MAX_RUNS, MAX_SET_FONTS, ProofError, ProofOptions, Te
 
 /// Line height in ems of the line's tallest run's ascender-to-descender height.
 const LINE_SPACING: f64 = 1.15;
+/// Between two columns, in points, and the most columns of a run.
+const BETWEEN: f64 = 14.0;
+const MAX_COLUMNS: usize = 6;
 
 /// A glyph of a shaped piece: id, advance and offsets in font units.
 struct Glyph {
@@ -95,6 +98,14 @@ impl<'a, 'f> Ctx<'a, 'f> {
             out.push(Glyph { gid, advance: doc.glyphs.get(index).map_or(0.0, |g| g.outline.advance), dx: 0.0, dy: 0.0 });
         }
         Ok(out)
+    }
+
+    /// The ascent and height of a line of `words`; an empty line is one of run `run`.
+    fn measure(&self, run: usize, words: &[Word]) -> (f64, f64) {
+        let used: Vec<usize> = if words.is_empty() { vec![run] } else { words.iter().map(|w| w.run).collect() };
+        let ascent = used.iter().map(|r| self.face(*r).map_or(0.0, |f| f.ascender) * self.scale(*r)).fold(0.0, f64::max);
+        let descent = used.iter().map(|r| -self.face(*r).map_or(0.0, |f| f.descender) * self.scale(*r)).fold(0.0, f64::max);
+        (ascent, (ascent + descent) * LINE_SPACING)
     }
 
     fn width(&mut self, doc: &mut Document, run: usize, text: &str) -> Result<f64, ProofError> {
@@ -174,86 +185,126 @@ pub(crate) fn sheet(face: &Face<'_>, doc: &mut Document, options: &ProofOptions,
     }
     let mut ctx = Ctx { sets, glyphs: Glyphs::new(doc), runs, sizes };
 
-    // Paragraphs: the words of every run, cut at each line feed.
-    let mut paragraphs: Vec<Vec<Word>> = vec![Vec::new()];
+    // The runs that flow together, and each run with columns of its own.
+    let mut blocks: Vec<(usize, std::ops::Range<usize>)> = Vec::new();
     for run in 0..ctx.runs.len() {
-        let source = ctx.runs.get(run).map(|r| r.text.clone()).unwrap_or_default();
-        for (n, part) in source.split('\n').enumerate() {
-            if n > 0 {
-                paragraphs.push(Vec::new());
-            }
-            let clean: String = part.chars().filter(|c| !c.is_control()).collect();
-            let mut words = Vec::new();
-            ctx.words(doc, run, &clean, false, &mut words)?;
-            if let Some(last) = paragraphs.last_mut() {
-                last.extend(words);
-            }
+        let columns = ctx.runs.get(run).map_or(1, |r| r.columns.clamp(1, MAX_COLUMNS));
+        match blocks.last_mut() {
+            Some((1, range)) if columns == 1 => range.end = run + 1,
+            _ => blocks.push((columns, run..run + 1)),
         }
     }
-    if paragraphs.iter().all(Vec::is_empty) {
-        return Err(ProofError::BadOptions("there is no text to set".into()));
-    }
-
-    // Lines: words in a row while they fit; an over-wide word is cut at every position allowed.
-    let mut lines: Vec<Vec<Word>> = Vec::new();
-    for para in paragraphs {
-        let mut line: Vec<Word> = Vec::new();
-        let mut used = 0.0;
-        let mut queue: std::collections::VecDeque<Word> = para.into();
-        while let Some(word) = queue.pop_front() {
-            if used + word.fit > w && !line.is_empty() {
-                lines.push(std::mem::take(&mut line));
-                used = 0.0;
-            }
-            if word.fit > w {
-                let mut pieces = Vec::new();
-                ctx.words(doc, word.run, &word.text, true, &mut pieces)?;
-                if pieces.len() > 1 {
-                    for p in pieces.into_iter().rev() {
-                        queue.push_front(p);
-                    }
-                    continue;
-                }
-            }
-            used += word.full;
-            line.push(word);
-        }
-        lines.push(line);
-    }
+    let spaced = blocks.iter().any(|(columns, _)| *columns > 1);
 
     let bottom = y0 + h;
     let mut items: Vec<Item> = Vec::new();
     let mut top = y0;
-    for line in &lines {
-        // The line's runs in order: consecutive words of one run are shaped together.
-        let mut pieces: Vec<(usize, String)> = Vec::new();
-        for word in line {
-            match pieces.last_mut() {
-                Some((run, text)) if *run == word.run => text.push_str(&word.text),
-                _ => pieces.push((word.run, word.text.clone())),
+    let mut any = false;
+    for (n, (columns, range)) in blocks.into_iter().enumerate() {
+        let across = ((w - BETWEEN * (columns as f64 - 1.0)) / columns as f64).max(1.0);
+        // Paragraphs: the words of every run, cut at each line feed.
+        let mut paragraphs: Vec<Vec<Word>> = vec![Vec::new()];
+        let first = range.start;
+        for run in range {
+            let source = ctx.runs.get(run).map(|r| r.text.clone()).unwrap_or_default();
+            for (n, part) in source.split('\n').enumerate() {
+                if n > 0 {
+                    paragraphs.push(Vec::new());
+                }
+                let clean: String = part.chars().filter(|c| !c.is_control()).collect();
+                let mut words = Vec::new();
+                ctx.words(doc, run, &clean, false, &mut words)?;
+                if let Some(last) = paragraphs.last_mut() {
+                    last.extend(words);
+                }
             }
         }
-        let used_runs: Vec<usize> = if pieces.is_empty() { vec![0] } else { pieces.iter().map(|p| p.0).collect() };
-        let ascent = used_runs.iter().map(|r| ctx.face(*r).map_or(0.0, |f| f.ascender) * ctx.scale(*r)).fold(0.0, f64::max);
-        let descent = used_runs.iter().map(|r| -ctx.face(*r).map_or(0.0, |f| f.descender) * ctx.scale(*r)).fold(0.0, f64::max);
-        let height = (ascent + descent) * LINE_SPACING;
-        if top + height > bottom && top > y0 {
-            page::new_page(doc, options.page_size)?.items = std::mem::take(&mut items);
-            top = y0;
+        if paragraphs.iter().all(Vec::is_empty) {
+            continue;
         }
-        let baseline = top + ascent;
-        let mut pen = x0;
-        for (run, piece) in pieces {
-            let scale = ctx.scale(run);
-            let Some(set) = ctx.sets.get(ctx.set_of(run)) else { continue };
-            let (id, own) = (set.id, set.face);
-            for g in ctx.shape(doc, run, &piece)? {
-                let index = ctx.glyphs.get_in(id, own, doc, g.gid)?;
-                draw_glyph(own, doc, d, index, [pen + g.dx * scale, baseline - g.dy * scale], scale, &mut items);
-                pen += g.advance * scale;
+        any = true;
+
+        // Lines: words in a row while they fit; an over-wide word is cut at every position allowed.
+        let mut lines: Vec<Vec<Word>> = Vec::new();
+        for para in paragraphs {
+            let mut line: Vec<Word> = Vec::new();
+            let mut used = 0.0;
+            let mut queue: std::collections::VecDeque<Word> = para.into();
+            while let Some(word) = queue.pop_front() {
+                if used + word.fit > across && !line.is_empty() {
+                    lines.push(std::mem::take(&mut line));
+                    used = 0.0;
+                }
+                if word.fit > across {
+                    let mut pieces = Vec::new();
+                    ctx.words(doc, word.run, &word.text, true, &mut pieces)?;
+                    if pieces.len() > 1 {
+                        for p in pieces.into_iter().rev() {
+                            queue.push_front(p);
+                        }
+                        continue;
+                    }
+                }
+                used += word.full;
+                line.push(word);
             }
+            lines.push(line);
         }
-        top += height;
+
+        if spaced && n > 0 && top > y0 {
+            top += ctx.measure(first, &[]).1 * 0.6;
+        }
+        let mut at = 0usize;
+        while at < lines.len() {
+            // One column: line after line. More: as many rows as the columns need, or as the page has room for.
+            let mut rows = 1;
+            let height = ctx.measure(first, lines.get(at).map_or(&[][..], Vec::as_slice)).1;
+            if columns > 1 {
+                let needed = (lines.len() - at).div_ceil(columns);
+                let room = ((bottom - top) / height.max(0.01)).max(0.0) as usize;
+                rows = needed.min(room);
+            }
+            if (top + height > bottom || rows == 0) && top > y0 {
+                page::new_page(doc, options.page_size)?.items = std::mem::take(&mut items);
+                top = y0;
+                continue;
+            }
+            let rows = rows.max(1);
+            let mut low = top;
+            for column in 0..columns {
+                let mut line_top = top;
+                for line in lines.iter().skip(at + column * rows).take(rows) {
+                    let (ascent, height) = ctx.measure(first, line);
+                    // The line's runs in order: consecutive words of one run are shaped together.
+                    let mut pieces: Vec<(usize, String)> = Vec::new();
+                    for word in line {
+                        match pieces.last_mut() {
+                            Some((run, text)) if *run == word.run => text.push_str(&word.text),
+                            _ => pieces.push((word.run, word.text.clone())),
+                        }
+                    }
+                    let baseline = line_top + ascent;
+                    let mut pen = x0 + column as f64 * (across + BETWEEN);
+                    for (run, piece) in pieces {
+                        let scale = ctx.scale(run);
+                        let Some(set) = ctx.sets.get(ctx.set_of(run)) else { continue };
+                        let (id, own) = (set.id, set.face);
+                        for g in ctx.shape(doc, run, &piece)? {
+                            let index = ctx.glyphs.get_in(id, own, doc, g.gid)?;
+                            draw_glyph(own, doc, d, index, [pen + g.dx * scale, baseline - g.dy * scale], scale, &mut items);
+                            pen += g.advance * scale;
+                        }
+                    }
+                    line_top += height;
+                }
+                low = low.max(line_top);
+            }
+            top = low;
+            at += rows * columns;
+        }
+    }
+    if !any {
+        return Err(ProofError::BadOptions("there is no text to set".into()));
     }
     if !items.is_empty() {
         page::new_page(doc, options.page_size)?.items = items;

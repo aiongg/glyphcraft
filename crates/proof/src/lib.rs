@@ -125,6 +125,32 @@ pub enum Sheet {
     /// A text set as outlines with the font's advances and pair kerning; without text, the
     /// selected glyphs in order.
     Text { text: String },
+    /// One row for each feature with a few of the glyphs it changes, before and after.
+    FeatureSamples {
+        /// What to call the features; one without a name here is called by its tag.
+        names: Vec<([u8; 4], String)>,
+    },
+    /// The same words in the first two fonts of the set, in two columns, one row for each size.
+    Pair { text: String },
+    /// The glyphs with stem hints ([`ProofOptions::stems`]) or that reach into an alignment zone
+    /// ([`ProofOptions::zones`]), with both drawn behind the letters.
+    ZoneGlyphs,
+}
+
+/// One stem hint in font units: a horizontal stem goes from height `from` to `to`, a vertical one
+/// from x `from` to `to`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stem {
+    pub horizontal: bool,
+    pub from: f64,
+    pub to: f64,
+}
+
+/// The stem hints of one glyph, by its name in the compiled font.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GlyphStems {
+    pub glyph: String,
+    pub stems: Vec<Stem>,
 }
 
 /// Changes for one copy of a layout that draws each glyph more than once (the digi layout):
@@ -162,6 +188,8 @@ pub struct TextRun {
     pub language: Option<String>,
     /// The run's own font: an index into [`ProofOptions::run_fonts`]; the proof's font when `None`.
     pub font: Option<usize>,
+    /// Sets the run by itself in this many columns; 0 and 1 let it flow with the runs beside it.
+    pub columns: usize,
 }
 
 /// The most decimal places [`ProofOptions::precision`] takes: outline coordinates are 32-bit
@@ -243,6 +271,16 @@ pub struct ProofOptions {
     pub glyph_page: GlyphPage,
     /// Drawings those pages show in place of the compiled outlines.
     pub drawings: Vec<GlyphDrawing>,
+    /// A font whose glyphs the PDF draws labels and titles with, as outlines; `None` sets them as
+    /// text in Helvetica.
+    pub label_font: Option<Vec<u8>>,
+    /// The stems of [`Sheet::ZoneGlyphs`].
+    pub stems: Vec<GlyphStems>,
+    /// The alignment zones of [`Sheet::ZoneGlyphs`], each from one height to another in font units.
+    pub zones: Vec<[f64; 2]>,
+    /// The waterfall sets each line of the text once at each size, cut at the margin, in place of going on in further
+    /// rows of all sizes.
+    pub one_line: bool,
 }
 
 impl Default for ProofOptions {
@@ -282,6 +320,10 @@ impl Default for ProofOptions {
             precision: None,
             glyph_page: GlyphPage::default(),
             drawings: Vec::new(),
+            label_font: None,
+            stems: Vec::new(),
+            zones: Vec::new(),
+            one_line: false,
         }
     }
 }
