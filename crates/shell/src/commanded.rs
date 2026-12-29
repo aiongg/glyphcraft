@@ -225,7 +225,7 @@ impl App {
         let (row, held) = id.strip_suffix(HELD).map_or((id, false), |row| (row, true));
         let Some(own) = ROWS.iter().find(|own| own.row == row) else { return false };
         // A background is changed alone, so Option adds nothing there.
-        let command = own.held.filter(|_| held && !self.read(Cx::in_background)).unwrap_or(own.command);
+        let command = own.held.filter(|_| held && !self.read(|cx| cx.in_background())).unwrap_or(own.command);
         if !self.work_here() {
             return true;
         }
