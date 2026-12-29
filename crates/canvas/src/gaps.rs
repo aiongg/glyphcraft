@@ -396,6 +396,9 @@ impl Gaps {
         if takes {
             self.held(ui, page);
         }
+        if self.drag.as_ref().is_some_and(|drag| drag.moved && !drag.over) {
+            scrub::hide_pointer(ui);
+        }
     }
 
     /// While one types the numbers are away, and the pointer brings them back.
@@ -648,9 +651,6 @@ impl Gaps {
             drag.over = true;
         }
         if down && here {
-            if drag.moved {
-                ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
-            }
             ui.ctx().request_repaint();
             return;
         }

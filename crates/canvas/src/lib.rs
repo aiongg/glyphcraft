@@ -328,14 +328,19 @@ impl Part for Canvas {
         let under = |scale: f64| numbers.filter(|_| scale > 0.0).map_or(0.0, |room| room / scale);
         let width = f64::from(room.width());
         let before = self.plan.last();
+        let reach = |glyph: &str, master: &str| {
+            let path = cx.letters.outline(doc, glyph, master).filter(|path| !path.elements().is_empty())?;
+            let bounds = kurbo::Shape::bounding_box(&*path);
+            Some((bounds.y0, bounds.y1))
+        };
         let apart = under(tab.camera.map_or(1.0, |camera| camera.scale));
-        let mut plan = self.plan.of(doc, tab, (width, apart), compiled.as_ref(), held);
+        let mut plan = self.plan.of((doc, &reach), tab, (width, apart), compiled.as_ref(), held);
         see(cx, tab, &plan, &mut self.uses);
         let fit = tab.fit;
         if let Some(fit) = fit.filter(|_| numbers.is_some()) {
             // Once more with the room that belongs to the zoom found.
             let scale = camera::fitted(tab, &plan, cx.font(), fit, room).scale;
-            plan = self.plan.of(doc, tab, (width, under(scale)), compiled.as_ref(), held);
+            plan = self.plan.of((doc, &reach), tab, (width, under(scale)), compiled.as_ref(), held);
         }
         let mut camera = match (fit, tab.camera) {
             (Some(fit), _) => camera::fitted(tab, &plan, cx.font(), fit, room),
@@ -358,7 +363,9 @@ impl Part for Canvas {
         if let Some((x, row)) = plan.caret(tab.caret().line, tab.caret().at).filter(|_| fit.is_none() && caret.is_some() && caret != self.caret) {
             // With the numbers under the gap.
             let below = numbers.unwrap_or(0.0).min(gaps::needs(cx, tab)) / 2.0 / camera.scale;
-            camera = camera::showing(camera, (x, row.top, x, row.bottom + below));
+            // With what stands over the line: `showing` leaves half the margin itself.
+            let over = (plan::HEADING - plan::MARGIN / 2.0) / camera.scale;
+            camera = camera::showing(camera, (x, row.head - over, x, row.bottom + below));
             // Who types sees the start of the line again as soon as there is room for it.
             if self.before.upgrade().is_none_or(|before| !std::sync::Arc::ptr_eq(&before, &plan)) {
                 camera = camera::at_start(camera, x);
@@ -374,7 +381,16 @@ impl Part for Canvas {
             && self.open.is_some_and(|(id, _)| id == tab.id)
             && let Some((row, letter)) = open.and_then(|(_, place)| plan.letter(place))
         {
-            camera = camera::showing(camera, (letter.left(), row.top, letter.left() + letter.advance, row.bottom));
+            camera = camera::showing(camera, (letter.left(), row.head, letter.left() + letter.advance, row.deep));
+        }
+        // A change of the font can give the lines another room. The open letter stays where it is, except at the beginning of the
+        // page, where what stands over the first line needs that room.
+        let stays = open.filter(|_| fit.is_none() && !spread && open == self.open).map(|(_, place)| place);
+        if let Some(((old_row, old), (row, new))) = stays.and_then(|place| before.letter(place).zip(plan.letter(place)))
+            && (old_row.scale, &old.master) == (row.scale, &new.master)
+            && (camera.y != 0.0 || camera::large(Some(tab), &plan, cx.font(), &camera))
+        {
+            camera.y += new.baseline - old.baseline;
         }
         // Another master gives the letters before it other widths. The open letter stays where it is, the others move.
         let letter = open.and_then(|(_, place)| plan.letter(place)).map(|(_, letter)| letter);

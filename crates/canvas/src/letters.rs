@@ -53,7 +53,7 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
     let alone = !bare && matching::is_on(page);
     for row in &page.plan.rows {
         let (top, bottom) = (page.screen(0.0, row.top).y, page.screen(0.0, row.bottom).y);
-        if bottom < page.room.top() || top > page.room.bottom() {
+        if page.screen(0.0, row.deep).y < page.room.top() || page.screen(0.0, row.head).y > page.room.bottom() {
             continue;
         }
         let scale = (row.scale * page.camera.scale) as f32;
@@ -122,7 +122,7 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
 pub(crate) fn heading_end(ui: &Ui, page: &Page<'_>, top: f32, bottom: f32) -> Option<f32> {
     let (doc, tab) = (page.cx.doc()?, page.cx.tab()?);
     let row = page.plan.rows.iter().find(|row| row.line == tab.line_now())?;
-    let foot = page.screen(0.0, row.top).y - gap::XS;
+    let foot = page.screen(0.0, row.head).y - gap::XS;
     if page.large() || foot - size::CONTROL >= bottom || foot <= top {
         return None;
     }
@@ -137,7 +137,7 @@ pub(crate) fn heading(ui: &mut Ui, page: &Page<'_>) {
     let row = page.plan.rows.iter().find(|row| row.line == tab.line_now());
     let Some((row, line)) = row.and_then(|row| Some((row, tab.lines().get(row.line)?))).filter(|_| !page.large()) else { return };
     let name = doc.font.master(&row.master).map_or("", |master| master.name.as_str());
-    let bottom = page.screen(0.0, row.top).y - gap::XS;
+    let bottom = page.screen(0.0, row.head).y - gap::XS;
     let top = bottom - size::CONTROL;
     if top < page.room.top() || bottom > page.room.bottom() {
         return;

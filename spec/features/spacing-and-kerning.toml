@@ -18,7 +18,7 @@ details = [
   "Width: the right side takes the difference.",
   "In a field: ↑ and ↓ change by 1, with ⇧ by 10. Sums such as `50+10` work. The result is rounded to whole units, unless the font has decimals.",
   "Below the line, at the cursor or above the pointer: the right side of one letter, the kerning, the left side of the next. *(ours)*",
-  "Dragging: every same letter in the line changes, and the gap stays in its place. ⇧: to the nearest ten. ⌥: both sides of the letter. Esc: as before.",
+  "Dragging: every same letter in the line changes, the gap stays in its place, and the pointer hides, so that the number can be read. ⇧: to the nearest ten. ⌥: both sides of the letter. Esc: as before.",
   "Several letters selected: drag the outer left or right side; each letter changes by the same.",
   "Sides from components or a link show their value and can’t be dragged.",
   "⌘← and ⌘→: the right side of the letter before the cursor; at the start of a line, the one after it.",
@@ -27,7 +27,7 @@ details = [
   "Changes count in the master you see.",
   "Left and right are the sides of the drawing, also in Arabic and Hebrew.",
   "Vertical text: top and bottom instead of left and right.",
-  "All three numbers under every letter: *View › Show Spacing Numbers*.",
+  "All three numbers under every letter: *View › Show › Spacing Numbers*.",
 ]
 # Left out: Space Center (the line does the same), metrics beam (the measurement line does the same), Center in Width (=| does it)
 
@@ -168,7 +168,7 @@ details = [
   "For many letters: select them in the Glyphs view › type the name once.",
   "All groups with their glyphs: *Edit › Kerning Groups…*, a row each. Drag one or several glyphs onto a row.",
   "The same window shows the glyphs that have no group on this side.",
-  "*View › Show Group Members*: the other letters, pale over the pair.",
+  "*View › Show › Group Members*: the other letters, pale over the pair.",
   "Rename: double-click the name in the window *Kerning Groups*. It changes everywhere. *(ours)*",
   "In feature code: `@MMK_L_T` for the first letter of a pair, `@MMK_R_o` for the second.",
 ]

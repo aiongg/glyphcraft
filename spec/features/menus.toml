@@ -226,7 +226,7 @@ rows = [
 [[group.f]]
 id = "21.1.8"
 name = "View"
-what = "The tabs, zoom, and what the page shows. Nothing in the font changes. The rows that begin with Show lie in one submenu, *Show*."
+what = "The tabs, zoom, and what the page shows. Nothing in the font changes. The rows that switch something on lie in one submenu, *Show*, without that word: *Metrics*, *Anchors*. *Show in Glyphs View* goes to a place and stays below *Glyphs*."
 how = "Menu bar."
 when = "v1"
 ref = "Glyphs"
