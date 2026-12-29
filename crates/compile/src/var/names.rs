@@ -363,7 +363,8 @@ fn setting_instance(font: &Font, setting: usize) -> Result<&Instance, CompileErr
 ///   only.
 /// - File name: Variable Font File Name (or the setting's `fileName`), else the oracles' default:
 ///   the font's family name, `-` and the setting's name unless it is Regular, then `VF`, spaces
-///   removed.
+///   removed. A setting called `Regular 2` (or another number) gives the family name, `VF` and the
+///   number.
 ///
 /// Text tokens are expanded as in a static font, for the setting at the origin master. A file name that
 /// is stated keeps them as written, as a static font's does.
@@ -408,11 +409,15 @@ pub fn variable_names(font: &Font, setting: Option<usize>) -> Result<VariableNam
         Some(s) => s,
         None => {
             let mut stem = tokens.expanded(font.family_name.clone());
-            if let Some(name) = inst.map(|i| i.name.trim()).filter(|n| !n.is_empty() && *n != "Regular") {
+            let name = inst.map(|i| i.name.trim()).filter(|n| !n.is_empty() && *n != "Regular");
+            // `Regular 2` is what a further setting is called until it gets a name: only its number counts.
+            let number = name.and_then(|n| n.strip_prefix("Regular ")).filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+            if let Some(name) = name.filter(|_| number.is_none()) {
                 stem.push('-');
                 stem.push_str(&tokens.expanded(name.to_string()));
             }
             stem.push_str("VF");
+            stem.push_str(number.unwrap_or_default());
             file_safe(&stem.replace(' ', ""))
         }
     };

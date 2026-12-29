@@ -369,7 +369,7 @@
 "21.2.20" = { window = "complete" }
 "22.1.1" = { window = "complete" }
 "22.1.2" = { window = "complete" }
-"22.1.3" = { window = "partial", missing = "No name particles, no character list" }
+"22.1.3" = { window = "mostly", missing = "No Character List: the list of a CID font is typed as ROS under Parameters" }
 "22.1.4" = { window = "mostly", missing = "No search over the list, no tag of your own" }
 "22.1.5" = { window = "complete" }
 "22.1.6" = { window = "complete" }

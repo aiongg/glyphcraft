@@ -68,6 +68,11 @@ pub(crate) fn show(ui: &mut Ui, response: &Response, page: &Page<'_>, held: &Hel
                     held.borrow_mut().naming = Some(Naming::add(&right.glyph, (&right.layer, right.side), Point::new(x, y)));
                 }
             }
+            Some("edit-anchor-name") => {
+                let name = cx.tab().and_then(|tab| tab.selection.anchors.first().cloned());
+                let font = cx.font().zip(name);
+                held.borrow_mut().naming = font.and_then(|(font, name)| Naming::of(font, &right.glyph, (&right.layer, right.side), &name));
+            }
             Some("make-ligature") => make_ligature(cx, several.clone()),
             Some(clip @ ("cut" | "copy" | "paste" | "delete")) if !several.is_empty() => typing::edit(&ctx, cx, &format!("edit.{clip}")),
             Some(clip @ ("cut" | "copy" | "paste" | "delete")) => letters(&ctx, cx, &right.glyph, place, clip),
