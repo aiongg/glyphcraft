@@ -4,7 +4,7 @@
 use std::rc::Rc;
 
 use egui::{Align2, Event, FontId, Id, Key, Rect, ScrollArea, Sense, Ui, vec2};
-use glyphcraft_kit::controls::{fresh, icon_button, list_row, rename_field, search, words, words_in};
+use glyphcraft_kit::controls::{fresh, icon_button, list_row, rename_field, words, words_in};
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::menu::{context_menu, menu_row};
 use glyphcraft_kit::{Cx, Look, Value, gap, json, size};
@@ -13,7 +13,7 @@ use glyphcraft_widgets::fields::trimmed;
 use glyphcraft_widgets::kern_pairs::{self, pairs_of};
 
 use super::line::InLine;
-use super::{Columns, Shown, picture};
+use super::{Columns, Letters, Shown, number, picture};
 
 /// The height of a row: the pair, and the letters beside it.
 const HIGH: f32 = 42.0;
@@ -60,7 +60,6 @@ impl Context {
 
 #[derive(Default)]
 pub struct Contexts {
-    typed: String,
     list: Asked,
     from: Option<Rc<Value>>,
     rows: Vec<Row>,
@@ -76,15 +75,13 @@ pub struct Contexts {
 }
 
 impl Contexts {
-    pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
-        let width = ui.available_width();
-        search(ui, "Find Pair", &mut self.typed, false, width);
+    pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, typed: &str) {
         self.read(ui, cx);
         if let Some(master) = &self.follows {
             ui.label(egui::RichText::new(format!("Kerning follows {master}")).size(size::SMALL).color(Look::of(ui).quiet));
         }
         ui.spacing_mut().item_spacing.y = 0.0;
-        let term = self.typed.trim().to_lowercase();
+        let term = typed.trim().to_lowercase();
         let has = |row: &Row| {
             let context = &row.context;
             let mut names = [&context.first, &context.second].into_iter().chain(&context.before).chain(&context.after);
@@ -172,7 +169,8 @@ impl Contexts {
         let columns = Columns::of(rect);
         if let Some((doc, master)) = cx.doc().zip(cx.master()) {
             let glyphs = [row.glyphs[0].as_deref(), row.glyphs[1].as_deref()];
-            picture(ui, cx, doc, master, columns.picture, glyphs, row.value, "ltr");
+            let letters = Letters { glyphs, value: row.value, direction: "ltr", ink: look.ink, middle: false };
+            picture(ui, cx, doc, master, columns.picture, 22.0, &letters);
         }
         let pair = |cell: Rect| cell.with_max_y(cell.bottom() - BESIDE);
         kern_pairs::side(ui, pair(columns.left), &row.context.first);
@@ -182,7 +180,7 @@ impl Contexts {
         let editing = self.editing.as_mut().filter(|editing| editing.row == row.context);
         let edited = editing.as_ref().map(|editing| editing.value);
         if edited != Some(true) {
-            let value = trimmed(row.value, 1);
+            let value = number(row.value);
             words_in(ui, columns.value, &value, FontId::proportional(size::WORDS), look.text, Align2::RIGHT_CENTER);
         }
         if edited != Some(false) {
