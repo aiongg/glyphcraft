@@ -1,7 +1,8 @@
 //! Same Change in Other Glyphs (5.2.10): what was done to a component, such as an accent that sat too high, done to the same
 //! component in the other glyphs that have it in the same place.
 //!
-//! The change is the difference between the component now and before: position, size, slant, angle and axis values. The
+//! The change is the difference between the component now and before: position, size, slant, angle, share of the scale for
+//! strokes and axis values. The
 //! font keeps no time at which a glyph was opened, so *before* goes back through Undo: to where the component came, or to
 //! the last step that changed it in another glyph as well. A glyph that has had a part of the change through an earlier Same
 //! Change gets only what was done since. `undoSteps` says it exactly.
@@ -167,9 +168,12 @@ fn component_at(layer: &Layer, at: usize) -> Option<&Component> {
     }
 }
 
-/// Whether two components have the same position, size, angle, slant and axis values.
+/// Whether two components have the same position, size, angle, slant, share for strokes and axis values.
 fn stands_alike(one: &Component, other: &Component) -> bool {
-    one.transform == other.transform && one.info.smart_values == other.info.smart_values && one.location() == other.location()
+    one.transform == other.transform
+        && one.info.smart_values == other.info.smart_values
+        && one.location() == other.location()
+        && one.stated_scale_strokes() == other.stated_scale_strokes()
 }
 
 /// The components of a layer that show `base`.
@@ -291,6 +295,9 @@ impl Shown {
             if let Some(value) = out.info.smart_values.iter_mut().find(|value| value.property == *name) {
                 value.value += by;
             }
+        }
+        if let Some(percent) = change.scale_strokes {
+            out.state_scale_strokes(percent);
         }
         if !change.axes.is_empty() {
             let mut location = out.location().unwrap_or_default();
@@ -459,6 +466,8 @@ struct Change {
     scale_y: Option<f64>,
     slant: f64,
     rotation: f64,
+    /// The share of its scale the strokes take now; `None` when it stayed. Others get the same share, not a difference.
+    scale_strokes: Option<f64>,
     /// The properties of a smart glyph: by how much each changed.
     properties: Vec<(String, f64)>,
     /// The axes of the font the component is drawn at: the value before and now.
@@ -470,6 +479,9 @@ struct Numbers {
     fields: ComponentBox,
     properties: Vec<describe::SmartRow>,
     axes: BTreeMap<String, f64>,
+    /// The share for strokes that is stored, and the one that counts.
+    stated: Option<f64>,
+    share: f64,
 }
 
 impl Numbers {
@@ -479,6 +491,8 @@ impl Numbers {
             fields: describe::component_box(font, Some(data), glyph, layer, &[at])?,
             properties: describe::smart_model(font, glyph, layer, LayerSide::Foreground, &[at]).map(|model| model.rows).unwrap_or_default(),
             axes: component.location().unwrap_or_default(),
+            stated: component.stated_scale_strokes(),
+            share: super::component::shown_share(font, component),
         })
     }
 }
@@ -514,6 +528,7 @@ impl Change {
             scale_y: factor(old.scale_y, new.scale_y),
             slant: moved(true, old.slant, new.slant),
             rotation: moved(true, old.rotation, new.rotation),
+            scale_strokes: (was.stated != is.stated).then_some(is.share),
             properties: is.properties.iter().filter_map(property).collect(),
             axes: axes.filter(|(_, was, is)| was != is).collect(),
         };
@@ -522,7 +537,10 @@ impl Change {
 
     fn is_nothing(&self) -> bool {
         let numbers = [self.x, self.y, self.slant, self.rotation];
-        numbers.iter().all(|number| *number == 0.0) && self.scale_x.or(self.scale_y).is_none() && self.properties.is_empty() && self.axes.is_empty()
+        numbers.iter().all(|number| *number == 0.0)
+            && self.scale_x.or(self.scale_y).or(self.scale_strokes).is_none()
+            && self.properties.is_empty()
+            && self.axes.is_empty()
     }
 
     /// The commands that do the same to the component `at` in `layer`, or why it can't be done.
@@ -565,6 +583,9 @@ impl Change {
         }
         if self.rotation != 0.0 {
             put("rotation", now.rotation, &|angle| (angle + self.rotation) % 360.0)?;
+        }
+        if let Some(percent) = self.scale_strokes {
+            set.push(("scaleStrokes", json!(percent)));
         }
         let at_component = |values: Vec<(&str, Value)>| {
             let mut params = json!({ "glyph": glyph.name, "layer": layer.id, "component": at });
