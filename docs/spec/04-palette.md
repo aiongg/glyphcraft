@@ -41,6 +41,21 @@ numbers as text. GlyphCraft reads and writes that key and keeps a field's text f
 one. The keys per script are not documented; the corpus has `HH`, `HV`, `OH`, `OV`, `nV`, `nd`,
 `oH`, `oV`, `tH` (Latin) and `arAlef`, `arBar` (Arabic).
 
+**Cuts.** GlyphCraft's own form is a list of reference letters per script, each with cuts through
+its strokes; a number above is the target of the cut that carries its field (`nd` is taken to be the
+shoulder of `n`, which nothing documents). Commands `dimensions.addCut`, `moveCut`, `deleteCut`,
+`addGlyph`, `removeGlyph`, `moveGlyph`, `setTarget`, `fillTargets`, `clearTargets`; the query
+`dimensions.getCuts` gives one master.
+
+- A glyph keeps its cuts in its user data (`com.glyphcraft.dimensionCuts`): per cut a number, the
+  field, per master the two ends, and the targets of a cut without a field. The font keeps the list
+  of letters of each script under the same key. Until a command changes something, both are absent
+  and the first cuts are found from the outlines.
+- An edit moves the ends with the nodes of their two edges, so the ends match the drawing when the
+  file is saved; opening finds the edges by place and direction. No node is marked.
+- The thickness is measured from the first end at right angles to its edge, overlaps merged.
+- A master without ends of its own takes them from a master whose drawing pairs up node for node.
+
 ## Fit Curve (`palette.fitCurve`)
 
 Sets the handle lengths of curve segments as a percentage (the reference point for 100 % is

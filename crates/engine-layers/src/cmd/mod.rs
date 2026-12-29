@@ -4,6 +4,7 @@ pub mod all_masters;
 pub mod annotation;
 pub mod background;
 pub mod clear_layer;
+pub mod dimension_cuts;
 pub mod dimensions;
 pub mod display_aids;
 pub mod drawing_layers;

@@ -199,18 +199,18 @@ open = [
 
 [[group.f]]
 id = "3.3.3"
-name = "Note dimensions"
-what = "Write down target values, such as the stem of H."
-how = "Font Info › *Masters › Dimensions* › type"
+name = "Dimensions"
+what = "See how thick the strokes of a few reference letters are, and note targets for them."
+how = "A panel beside the drawing; Measure (L) across a stroke, then + beside the number"
 when = "v1"
 ref = "Glyphs"
 details = [
-  "A small drawing of typical letters with a place for each number.",
-  "Each master has its own numbers. A button can fill them from the drawings.",
-  "They change nothing in the letters or the font.",
-]
-open = [
-  ["Is a small panel beside the drawing needed, as in Glyphs?", "yes, the same numbers as in Font Info › Masters."],
+  "The panel shows reference letters drawn in the chosen master, with a mark across each stroke that is measured and its thickness, at right angles to the edge.",
+  "A letter starts with marks already placed: H O V n o t v, or the letters of the open letter's script (Arabic, Han, Greek, Cyrillic).",
+  "A mark stays on its stroke while the letter changes, and is found again in every master whose drawing pairs up. A deleted stroke shows no number and keeps its target.",
+  "Each master has its own targets. Type one, or fill one or all from the drawings.",
+  "Marks can be added, moved and deleted, letters added, removed and put in order.",
+  "They change nothing in the letters or the font. Numbers of the reference app's Dimensions are its targets and are saved as it saves them.",
 ]
 
 [[group.f]]

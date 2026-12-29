@@ -94,7 +94,7 @@
 "3.2.5" = { engine = "mostly", window = "complete", old_window = "mostly" }
 "3.3.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "3.3.2" = { engine = "complete", window = "complete", old_window = "mostly" }
-"3.3.3" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "No small panel beside the drawing" }
+"3.3.3" = { engine = "complete", window = "partial", old_window = "partial", missing = "The panel beside the drawing; Font Info still shows the numbers without their letters" }
 "3.3.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "A typed position takes linked nodes along; the rest not tried again" }
 "4.1.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "In a narrow panel the day leaves no room for the name of a version; nothing on the canvas says that one draws in a version" }
 "4.1.2" = { engine = "complete", window = "complete", old_window = "mostly" }
