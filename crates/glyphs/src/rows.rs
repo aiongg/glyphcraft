@@ -113,6 +113,10 @@ fn run_on(cx: &Cx<'_>, command: &'static str) {
         && command == "glyph.decomposeGlyph"
         && let Some(map) = params.as_object_mut()
     {
+        // The command takes a side only with one glyph, the open letter.
+        if let Some(open) = map.remove("glyphs").and_then(|glyphs| glyphs.get(0).cloned()) {
+            map.insert("glyph".into(), open);
+        }
         map.insert("side".into(), json!("background"));
     }
     // The drawing one sees: in a letter that can be a version or a special layer.
