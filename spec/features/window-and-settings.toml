@@ -20,6 +20,7 @@ details = [
   "Drop it elsewhere and it gets its own window.",
   "A click on an icon opens the panel over the page. Another click closes it.",
   "Drag an edge to resize. Double-click a panel’s title to collapse it.",
+  "A column stops at a width where its names can still be read. *(ours)*",
   "*Window* lists all panels in alphabetical order, to show or hide each.",
   "Choosing a tool opens and closes no panel.",
   "In the browser, loose panels float inside the page.",

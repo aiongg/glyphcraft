@@ -53,11 +53,12 @@ when = "v1"
 ref = "Glyphs"
 details = [
   "Key B. Works with mouse, trackpad or pen tablet.",
-  "Few nodes, with the outermost points among them. Sharp turns stay corners. *(ours)*",
+  "Few nodes, with the outermost points among them, and never two close together. Sharp turns stay corners. *(ours)*",
+  "A shaking hand is evened out; a side drawn about straight becomes a straight line. *(ours)*",
   "End on the start to close the path.",
   "Start on the end of an open path to continue it.",
 ]
-# Left out: rows about Pencil sharing a button with Pixel, and fitting within one screen point
+# Left out: rows about Pencil sharing a button with Pixel, and how closely it follows the hand
 
 [[group.f]]
 id = "1.1.4"
