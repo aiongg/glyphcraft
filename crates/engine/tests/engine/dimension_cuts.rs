@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::plist::{Dict, Str, Value as PValue};
-use glyphcraft_engine::model::{NodeId, Shape};
+use glyphcraft_engine::model::{NodeId, Shape, metric};
 use glyphcraft_testkit::{rect, temp_dir};
 use serde_json::{Value, json};
 
@@ -90,6 +90,58 @@ fn a_slanted_stroke_is_measured_at_right_angles() {
     // 100 along the baseline, times the sine of the stem's angle: 700 / √(300² + 700²).
     let expected = 100.0 * 700.0 / 300.0f64.hypot(700.0);
     assert!((out["thickness"].as_f64().unwrap() - expected).abs() < 0.01, "{out}");
+}
+
+/// The first cuts of a sans n, t and v at 20°: the v starts with a thin stroke that comes to a point beside its stem.
+#[test]
+fn the_first_cuts_of_an_italic_are_on_its_strokes() {
+    let lean = 20f64.to_radians().tan();
+    let mut s = Session::with_document();
+    s.edit("angle", |font| {
+        let master = font.masters[0].id.clone();
+        font.set_metric_pos(&master, metric::ITALIC_ANGLE, 20.0)?;
+        Ok(())
+    })
+    .unwrap();
+    let letters: [(&str, &[&[[f64; 2]]]); 3] = [
+        (
+            "n",
+            &[
+                &[[100.0, 0.0], [200.0, 0.0], [200.0, 500.0], [100.0, 500.0]],
+                &[[200.0, 200.0], [320.0, 420.0], [400.0, 420.0], [400.0, 0.0], [500.0, 0.0], [500.0, 500.0], [300.0, 500.0], [200.0, 300.0]],
+            ],
+        ),
+        ("t", &[&[[100.0, 0.0], [200.0, 0.0], [200.0, 700.0], [100.0, 700.0]], &[[0.0, 420.0], [400.0, 420.0], [400.0, 500.0], [0.0, 500.0]]]),
+        (
+            "v",
+            &[&[
+                [0.0, 295.0],
+                [12.0, 290.0],
+                [100.0, 450.0],
+                [100.0, 0.0],
+                [480.0, 0.0],
+                [480.0, 500.0],
+                [400.0, 500.0],
+                [400.0, 80.0],
+                [200.0, 80.0],
+                [200.0, 500.0],
+                [0.0, 500.0],
+            ]],
+        ),
+    ];
+    for (glyph, contours) in letters {
+        for contour in contours {
+            let nodes: Vec<Value> = contour.iter().map(|[x, y]| json!({"x": x + y * lean, "y": y})).collect();
+            run(&mut s, "path.addPath", json!({"glyph": glyph, "nodes": nodes}));
+        }
+    }
+    let out = run(&mut s, "dimensions.getCuts", json!({}));
+    let upright = 20f64.to_radians().cos();
+    for (glyph, expected) in [("n", [100.0 * upright, 80.0]), ("t", [100.0 * upright, 80.0]), ("v", [100.0 * upright, 80.0 * upright])] {
+        let cuts = out["glyphs"].as_array().unwrap().iter().find(|g| g["glyph"] == glyph).unwrap()["cuts"].as_array().unwrap();
+        let found: Vec<f64> = cuts.iter().filter_map(|c| c["thickness"].as_f64()).collect();
+        assert!(found.len() == 2 && found.iter().zip(expected).all(|(a, b)| (a - b).abs() < 0.1), "{glyph}: {found:?}, not {expected:?}");
+    }
 }
 
 #[test]

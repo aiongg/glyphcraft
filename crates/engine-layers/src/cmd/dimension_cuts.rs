@@ -17,7 +17,8 @@ use crate::params::Params;
 /// Most reference glyphs of one script.
 const MAX_GLYPHS: usize = 100;
 
-/// The line a first cut is looked for on, as a share of the box around the drawing.
+/// The line a first cut is looked for on, as a share of the box around the drawing. In a leaning master all of it is meant in the
+/// drawing set upright, so that an upright line leans with the letter.
 #[derive(Clone, Copy)]
 enum On {
     /// A level line at this share of the height.
@@ -103,34 +104,68 @@ fn first_slots(glyph: &Glyph) -> &'static [Slot] {
     FIRST.iter().find(|(_, c, _)| letter(u32::from(*c), glyph)).map(|(_, _, slots)| *slots).unwrap_or_default()
 }
 
-fn find(outline: &Outline, bounds: Rect, s: Slot) -> Option<Places> {
-    let row = |share: f64| (Point::new(bounds.x0 - 10.0, bounds.y0 + bounds.height() * share), Vec2::new(1.0, 0.0));
-    let column = |x: f64| (Point::new(x, bounds.y0 - 10.0), Vec2::new(0.0, 1.0));
-    let (origin, dir) = match s.on {
-        Row(share) => row(share),
-        Column(share) => column(bounds.x0 + bounds.width() * share),
+/// How far beside its line a first cut is looked for, in the order of trying.
+const NEAR: [f64; 9] = [0.0, -0.05, 0.05, -0.1, 0.1, -0.15, 0.15, -0.2, 0.2];
+/// How far to the side a stroke is measured again, and the most its two thicknesses differ there, as a share of the larger.
+const STEP: f64 = 0.05;
+const SAME: f64 = 0.25;
+/// How thick a stroke is at least and at most, as a share of the stretch of ink on a line that crosses it at an angle.
+const LEAST: f64 = 0.55;
+const MOST: f64 = 1.25;
+
+/// The first cut of `s` on a drawing that leans `lean` sideways for one unit up.
+fn find(outline: &Outline, lean: f64, s: Slot) -> Option<Places> {
+    let bounds = outline.upright_bounds(lean)?;
+    let row = |share: f64| {
+        let y = bounds.y0 + bounds.height() * share;
+        (Point::new(bounds.x0 - 10.0 + lean * y, y), Vec2::new(1.0, 0.0))
+    };
+    let column = |x: f64| {
+        let y = bounds.y0 - 10.0;
+        (Point::new(x + lean * y, y), Vec2::new(lean, 1.0).normalize())
+    };
+    // The strokes on a level line, from left to right in the upright drawing.
+    let strokes = |share: f64| {
+        let (origin, dir) = row(share);
+        outline.spans(origin, dir).into_iter().map(|(a, b)| (bounds.x0 - 10.0 + a, bounds.x0 - 10.0 + b)).collect::<Vec<_>>()
+    };
+    let cut = |(origin, dir): (Point, Vec2)| pick(outline, bounds.center(), lean, origin, dir, s.pick);
+    match s.on {
+        Row(share) => steady(|beside| cut(row(share + beside))),
+        Column(share) => steady(|beside| cut(column(bounds.x0 + bounds.width() * (share + beside)))),
         Between(share) => {
-            let (origin, dir) = row(0.25);
-            let spans = outline.spans(origin, dir);
-            let [left, right, ..] = spans.as_slice() else { return None };
-            column(origin.x + left.1 + (right.0 - left.1) * share)
+            let (left, right) = NEAR.iter().find_map(|beside| match strokes(0.25 + beside).as_slice() {
+                [left, right, ..] => Some((left.1, right.0)),
+                _ => None,
+            })?;
+            steady(|beside| cut(column(left + (right - left) * (share + beside))))
         }
         Arm => {
-            let (origin, dir) = row(0.3);
-            let (from, to) = *outline.spans(origin, dir).first()?;
-            let right = column((origin.x + to + bounds.x1) / 2.0);
-            let left = column((bounds.x0 + origin.x + from) / 2.0);
+            let (from, to) = *strokes(0.3).first()?;
             // The slanted top of a t with serifs is no crossbar.
             let level = |[a, b]: &Places| (b.x - a.x).abs() <= (*b - *a).hypot() * 0.2;
-            let [right, left] = [right, left].map(|(origin, dir)| pick(outline, bounds, origin, dir, s.pick));
-            return right.filter(level).or(left.filter(level)).or(right).or(left);
+            let arm = |from: f64, to: f64| steady(|beside| cut(column(from + (to - from) * (0.5 + beside))).filter(level));
+            arm(to, bounds.x1).or_else(|| arm(bounds.x0, from))
         }
-    };
-    pick(outline, bounds, origin, dir, s.pick)
+    }
 }
 
-/// The cut through one stretch of ink on the line through `origin` along `dir`.
-fn pick(outline: &Outline, bounds: Rect, origin: Point, dir: Vec2, pick: Pick) -> Option<Places> {
+/// The first of the places `cut` finds near its line where the stroke is about as thick a little to the side: a tip, a joint or a
+/// line that runs along the stroke has another thickness there. Where no place has that, as over a narrow counter, the first one.
+fn steady(cut: impl Fn(f64) -> Option<Places>) -> Option<Places> {
+    let even = NEAR.iter().find_map(|&beside| {
+        let found = cut(beside)?;
+        let same = |other: Places| {
+            let (a, b) = (thickness(&found), thickness(&other));
+            (a - b).abs() <= a.max(b) * SAME
+        };
+        [beside - STEP, beside + STEP].into_iter().any(|b| cut(b).is_some_and(same)).then_some(found)
+    });
+    even.or_else(|| NEAR.iter().find_map(|&beside| cut(beside)))
+}
+
+/// The cut through one stretch of ink on the line through `origin` along `dir`. `middle` is that of the drawing set upright.
+fn pick(outline: &Outline, middle: Point, lean: f64, origin: Point, dir: Vec2, pick: Pick) -> Option<Places> {
     let spans = outline.spans(origin, dir);
     let span = match pick {
         First => spans.first(),
@@ -138,23 +173,31 @@ fn pick(outline: &Outline, bounds: Rect, origin: Point, dir: Vec2, pick: Pick) -
         SecondLast => spans.len().checked_sub(2).and_then(|i| spans.get(i)),
         // The one nearest the middle of the drawing, along the line.
         Middle => {
-            let middle = (bounds.center() - origin).dot(dir);
+            let middle = (Point::new(middle.x + lean * middle.y, middle.y) - origin).dot(dir);
             spans.iter().min_by(|a, b| ((a.0 + a.1) / 2.0 - middle).abs().total_cmp(&((b.0 + b.1) / 2.0 - middle).abs()))
         }
     }?;
-    outline.cut_at(origin + dir * span.0, dir)
+    let cut = outline.cut_at(origin + dir * span.0, dir)?;
+    // Another stretch than the line crosses is another stroke: past a joint, or beside a counter that the line misses.
+    let share = thickness(&cut) / (span.1 - span.0);
+    (LEAST..=MOST).contains(&share).then_some(cut)
 }
 
 fn outline_of(font: &Font, glyph: &Glyph, master: &str) -> Outline {
     glyph.layer(master).map(|layer| Outline::of(font, layer)).unwrap_or_default()
 }
 
+/// How far sideways `master` leans `glyph` for one unit up.
+fn lean(font: &Font, glyph: &Glyph, master: &str) -> f64 {
+    font.masters.iter().find(|m| m.id == master).map_or(0.0, |m| shown_metrics::glyph_slant(font, m, Some(glyph), None))
+}
+
 /// The places of a first cut on `master`, drawn as `outline`: found there, else carried over from a master where it is found.
 fn first_places(font: &Font, glyph: &Glyph, outline: &Outline, s: Slot, master: &str) -> Option<Places> {
-    let on = |o: &Outline| find(o, o.bounds()?, s);
-    on(outline).or_else(|| {
+    let on = |o: &Outline, master: &str| find(o, lean(font, glyph, master), s);
+    on(outline, master).or_else(|| {
         let mut others = font.masters.iter().filter(|m| m.id != master);
-        others.find_map(|m| carried(font, glyph, &m.id, &on(&outline_of(font, glyph, &m.id))?, master))
+        others.find_map(|m| carried(font, glyph, &m.id, &on(&outline_of(font, glyph, &m.id), &m.id)?, master))
     })
 }
 
