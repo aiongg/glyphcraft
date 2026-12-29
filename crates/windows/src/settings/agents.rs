@@ -13,9 +13,11 @@ use super::{NAMES, row};
 const SWITCH: &str = "Let AI Agents Use This Window";
 /// The widest the folder's frame and the list are; both give way in a narrow window.
 const FOLDER: f32 = 255.0;
+/// The room of Choose… and the space before it.
+const CHOOSE: f32 = 90.0;
 const LIST: f32 = 190.0;
 /// The room the folder's frame needs with Choose… beside it.
-const BESIDE: f32 = FOLDER + 90.0;
+const BESIDE: f32 = FOLDER + CHOOSE;
 const CLOSED: [(&str, Closed); 3] = [("Start It", Closed::Start), ("Work Without a Window", Closed::Headless), ("Report an Error", Closed::Error)];
 
 pub fn show(ui: &mut Ui, cx: &Cx<'_>) {
@@ -38,7 +40,8 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>) {
         }
     };
     row(ui, "Folder", size::CONTROL, |ui| {
-        folder(ui, &shown);
+        let room = if beside { ui.available_width() - CHOOSE } else { ui.available_width() };
+        folder(ui, &shown, room);
         if beside {
             choose(ui);
         }
@@ -62,9 +65,9 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>) {
 }
 
 /// The folder in a frame, from the home folder on; the whole path under the pointer.
-fn folder(ui: &mut Ui, shown: &Shown) {
+fn folder(ui: &mut Ui, shown: &Shown, wide: f32) {
     let look = Look::of(ui);
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width().min(FOLDER), size::CONTROL), Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(vec2(wide, size::CONTROL), Sense::hover());
     let name = shown.folder.as_deref().map(short).unwrap_or_else(|| "None".to_owned());
     response.widget_info(|| WidgetInfo::labeled(egui::Role::Label, true, format!("Folder {name}")));
     ui.painter().rect_stroke(rect, CornerRadius::from(size::RADIUS), look.rule(), StrokeKind::Inside);
