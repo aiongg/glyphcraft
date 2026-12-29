@@ -449,6 +449,31 @@ impl Tab {
     }
 
     /// The whole line in one master.
+    /// What each of the lines of `places` looks like, for a copy of them: its master and size, and the masters of the
+    /// copied letters that have their own.
+    pub fn looks(&self, places: &[Vec<Place>]) -> Vec<Line> {
+        let mut line = self.text_selection().map_or(self.caret, |(from, _)| from).line;
+        let mut looks = Vec::new();
+        for row in places {
+            let Some(from) = self.lines.get(line) else { break };
+            let start = row.first().map_or(0, |place| place.letter);
+            let own = row.iter().filter_map(|place| Some((place.letter.checked_sub(start)?, from.own.get(&place.letter)?.clone())));
+            looks.push(Line { master: from.master.clone(), size: from.size, own: own.collect(), ..Line::new(vec![String::new(); row.len()]) });
+            line = line.saturating_add(1);
+        }
+        looks
+    }
+
+    /// Gives the lines from `first` on, which were just pasted, the looks they were copied with. A line that holds other
+    /// letters too keeps its own.
+    pub fn dress(&mut self, first: usize, looks: &[Line]) {
+        for (line, look) in self.lines.iter_mut().skip(first).zip(looks) {
+            if line.letters.len() == look.letters.len() {
+                (line.master, line.size, line.own) = (look.master.clone(), look.size, look.own.clone());
+            }
+        }
+    }
+
     pub fn set_line_master(&mut self, id: &str) {
         let line = self.line_now();
         if let Some(line) = self.lines.get_mut(line) {

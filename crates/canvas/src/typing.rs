@@ -1,8 +1,10 @@
 //! Typing with the Text tool: letters, Return, Backspace and the arrows, at the text cursor.
 
+use std::sync::Arc;
+
 use egui::{Align2, Event, FontId, Id, Key, Ui, vec2};
 use glyphcraft_kit::engine::model::Font;
-use glyphcraft_kit::state::{Mode, Tab};
+use glyphcraft_kit::state::{Line, Mode, Tab};
 use glyphcraft_kit::{Caret, Cx, Front, Place, clip, gap, json, plain, size};
 use glyphcraft_spacing::kerning::KernIndex;
 use glyphcraft_widgets::pair_context::PairContext;
@@ -47,6 +49,7 @@ pub(crate) fn take(ui: &Ui, page: &Page<'_>) {
     let mut typed = Vec::new();
     let mut missing = String::new();
     let (mut drawing, mut pasted, mut ends) = (false, false, false);
+    let mut words = None;
     ui.input(|input| {
         for event in &input.events {
             match event {
@@ -60,6 +63,7 @@ pub(crate) fn take(ui: &Ui, page: &Page<'_>) {
                 Event::Paste(text) if clip::is_drawing(text) => drawing = true,
                 Event::Paste(text) => {
                     pasted = true;
+                    words = Some(text.clone());
                     letters(font, text, true, &mut typed, &mut missing);
                 }
                 Event::Key { key, pressed: true, modifiers, .. } if !modifiers.command && !modifiers.ctrl => typed.extend(
@@ -109,8 +113,15 @@ pub(crate) fn take(ui: &Ui, page: &Page<'_>) {
         page.cx.say(words);
     }
     if pasted {
+        let copied = words.and_then(|words| looks_of(ui.ctx(), font, &words));
         page.cx.change_tab(move |tab| {
-            tab.as_one(|tab| carry_out(tab, None, typed));
+            tab.as_one(|tab| {
+                let first = tab.text_selection().map_or_else(|| tab.caret(), |(from, _)| from).line;
+                carry_out(tab, None, typed);
+                if let Some(looks) = copied {
+                    tab.dress(first, &looks);
+                }
+            });
             tab.leave_text();
         });
     } else if ends {
@@ -464,12 +475,38 @@ fn as_text(font: &Font, tab: &Tab) -> Option<String> {
     (!lines.is_empty()).then(|| lines.iter().map(line).collect::<Vec<_>>().join("\n"))
 }
 
+const COPIED: &str = "copied-lines";
+
+/// What was copied from a tab, beside the text the clipboard holds: the look of each line. Every window of the app
+/// reads it.
+struct Copied {
+    words: String,
+    lines: Vec<Line>,
+}
+
+/// The looks of the lines of `words`, when they are what was copied from a tab last. Masters the font doesn't have are
+/// left out.
+fn looks_of(ctx: &egui::Context, font: &Font, words: &str) -> Option<Vec<Line>> {
+    let copied = ctx.data(|data| data.get_temp::<Arc<Copied>>(Id::new(COPIED)))?;
+    if words.replace('\r', "") != copied.words {
+        return None;
+    }
+    let mut lines = copied.lines.clone();
+    for line in &mut lines {
+        line.master = line.master.take().filter(|id| font.master(id).is_ok());
+        line.own.retain(|_, id| font.master(id).is_ok());
+    }
+    Some(lines)
+}
+
 /// Cut, Copy, Paste, Delete and Select All, for the text: from the menu Edit, by their keys and from the right-click menu.
 pub(crate) fn edit(ctx: &egui::Context, cx: &Cx<'_>, row: &str) {
     let (Some(tab), Some(font)) = (cx.tab(), cx.font()) else { return };
     if matches!(row, "edit.cut" | "edit.copy")
         && let Some(text) = as_text(font, tab)
     {
+        let copied = Copied { words: text.clone(), lines: tab.looks(&tab.selected_letters()) };
+        ctx.data_mut(|data| data.insert_temp(Id::new(COPIED), Arc::new(copied)));
         ctx.copy_text(text);
     }
     match row {
