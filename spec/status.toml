@@ -101,7 +101,7 @@
 "4.1.3" = { engine = "complete", window = "complete", old_window = "mostly" }
 "4.1.4" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "The shapes of a background can't be hidden one by one" }
 "4.1.5" = { engine = "none", window = "none" }
-"4.2.1" = { engine = "complete", window = "mostly", old_window = "complete", missing = "Dragging doesn't change the order of the backgrounds of one master; a further one doesn't move along when the side bearing changes" }
+"4.2.1" = { engine = "complete", window = "mostly", old_window = "complete", missing = "Dragging doesn't change the order of the backgrounds of one master; a further one doesn't move along when the side bearing changes; after a drag behind all masters an empty Background row stays under the master while it is open" }
 "4.2.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "4.2.3" = { engine = "complete", window = "none", old_window = "mostly" }
 "4.3.1" = { engine = "complete", window = "complete", old_window = "mostly" }
