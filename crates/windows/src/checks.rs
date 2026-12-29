@@ -77,7 +77,8 @@ impl State {
 struct Ignoring {
     check: String,
     label: String,
-    glyph: Option<String>,
+    /// The glyphs it is ignored in; none for the whole font.
+    glyphs: Vec<String>,
     reason: String,
     cursor: Cursor,
 }
@@ -93,6 +94,10 @@ pub struct Checks {
     chosen: Option<String>,
     place: usize,
     at: Option<usize>,
+    /// The units that are chosen.
+    marks: Marks,
+    /// A problem was opened from here: the arrows take the opened letter along.
+    follows: bool,
     /// The run goes on with the kind in hand, as it follows a repair.
     keeps: bool,
     /// The profile and the glyphs of the run.
@@ -113,12 +118,21 @@ enum Deed {
     Choose(String),
     /// Opens a unit of the kind in hand.
     Open(usize),
+    /// Chooses a unit: alone, one more or one less, or all from the one chosen before.
+    Mark {
+        unit: usize,
+        how: How,
+        order: Rc<Vec<usize>>,
+    },
     Repair(String),
+    /// Repairs a kind in these glyphs alone.
+    RepairIn(String, Vec<String>),
     RepairAll,
     Save,
-    /// The check, its name, and the glyph when it is ignored in one alone.
-    Ignore(String, String, Option<String>),
-    StopIgnoring(String, Option<String>),
+    /// The check, its name, and the glyphs when it isn't ignored in the whole font.
+    Ignore(String, String, Vec<String>),
+    /// The check, and each entry by its glyph; `None` for the one of the whole font.
+    StopIgnoring(String, Vec<Option<String>>),
     Select(Vec<String>),
     Master(String),
     /// Font Info at the vertical metrics.
@@ -149,6 +163,7 @@ impl Part for Checks {
             let mut state = self.state.borrow_mut();
             if std::mem::take(&mut state.arrived) {
                 self.at = None;
+                self.marks = Marks::default();
                 if !self.keeps {
                     (self.chosen, self.place) = (None, 0);
                 }
@@ -164,6 +179,7 @@ impl Part for Checks {
         if kind.map(|kind| &kind.check) != self.chosen.as_ref() {
             self.chosen = kind.map(|kind| kind.check.clone());
             self.at = None;
+            self.marks = Marks::default();
         }
 
         let all = ui.available_rect_before_wrap().expand(gap::M);
@@ -190,7 +206,9 @@ impl Part for Checks {
             let right = said(ui, right, &state.words);
             drop(state);
             match (kind, &found) {
-                (Some(kind), _) => places::show(ui, cx, right, kind, &listed(kind, on), self.at, &mut self.values, &mut deeds),
+                (Some(kind), _) => {
+                    places::show(ui, cx, right, kind, &listed(kind, on), self.at, &self.marks, self.follows, &mut self.values, &mut deeds)
+                }
                 (None, Some(found)) if found.counts()[..2] == [0, 0] => places::nothing(ui, right),
                 _ => {}
             }
@@ -200,6 +218,42 @@ impl Part for Checks {
         }
         self.ask_repair(ui, cx);
         self.ask_ignore(ui, cx);
+    }
+}
+
+/// How a click chooses, as in the Glyphs view.
+#[derive(Clone, Copy, PartialEq)]
+enum How {
+    Alone,
+    Toggle,
+    Range,
+}
+
+/// The chosen units of the kind in hand, by their places.
+#[derive(Default)]
+struct Marks {
+    units: BTreeSet<usize>,
+    /// Where a range begins.
+    anchor: Option<usize>,
+}
+
+impl Marks {
+    /// `order` is the units as they stand in the window.
+    fn choose(&mut self, unit: usize, how: How, order: &[usize]) {
+        let place = |of: usize| order.iter().position(|one| *one == of);
+        let range = self.anchor.and_then(place).zip(place(unit)).filter(|_| how == How::Range);
+        if let Some((from, to)) = range {
+            self.units = order.iter().skip(from.min(to)).take(from.abs_diff(to) + 1).copied().collect();
+            return;
+        }
+        if how == How::Toggle {
+            if !self.units.remove(&unit) {
+                self.units.insert(unit);
+            }
+        } else {
+            self.units = BTreeSet::from([unit]);
+        }
+        self.anchor = Some(unit);
     }
 }
 
@@ -347,14 +401,24 @@ impl Checks {
                 if let Some(turned) = self.turned.get_mut(at) {
                     *turned = !*turned;
                 }
+                self.marks = Marks::default();
             }
             Deed::Choose(check) => {
                 if self.chosen.as_ref() != Some(&check) {
                     (self.chosen, self.at) = (Some(check), None);
+                    self.marks = Marks::default();
                 }
+            }
+            Deed::Mark { unit, how, order } => {
+                self.marks.choose(unit, how, &order);
+                self.at = Some(unit);
             }
             Deed::Open(at) => {
                 self.at = Some(at);
+                self.follows = true;
+                if !self.marks.units.contains(&at) {
+                    self.marks.choose(at, How::Alone, &[]);
+                }
                 let kind = found.and_then(|found| found.kinds.iter().find(|kind| Some(&kind.check) == self.chosen.as_ref()));
                 if let Some(spot) = kind.and_then(|kind| kind.units.get(at)).and_then(|unit| spotted(cx, &unit.shows)) {
                     self.opened.spot(cx, spot);
@@ -364,6 +428,13 @@ impl Checks {
                 let mut asked = self.asked.clone();
                 insert(&mut asked, "checks", json!([check]));
                 insert(&mut asked, "safeOnly", json!(false));
+                self.plan(cx, asked);
+            }
+            Deed::RepairIn(check, glyphs) => {
+                let mut asked = self.asked.clone();
+                insert(&mut asked, "checks", json!([check]));
+                insert(&mut asked, "safeOnly", json!(false));
+                insert(&mut asked, "glyphs", json!(glyphs));
                 self.plan(cx, asked);
             }
             Deed::RepairAll => {
@@ -388,16 +459,9 @@ impl Checks {
             Deed::Exports => show_exports(ui, cx),
             Deed::FontInfo => show_names(ui, cx),
             Deed::Metrics(master) => show_metrics(ui, cx, master.as_deref()),
-            Deed::StopIgnoring(check, glyph) => {
-                let mut asked = json!({ "check": check });
-                match glyph {
-                    Some(glyph) => insert(&mut asked, "glyph", json!(glyph)),
-                    None => insert(&mut asked, "fontWide", json!(true)),
-                }
-                self.change_ignored(cx, "audit.unignoreIssue", asked);
-            }
-            Deed::Ignore(check, label, glyph) => {
-                self.ignoring = Some(Ignoring { check, label, glyph, reason: String::new(), cursor: Cursor::default() })
+            Deed::StopIgnoring(check, glyphs) => self.stop_ignoring(cx, check, glyphs),
+            Deed::Ignore(check, label, glyphs) => {
+                self.ignoring = Some(Ignoring { check, label, glyphs, reason: String::new(), cursor: Cursor::default() })
             }
             Deed::Value { instance, param, value } => {
                 let asked = json!({ "scope": "instance", "targets": [instance], "name": param, "value": value, "addMissing": true });
@@ -409,6 +473,27 @@ impl Checks {
     /// Changes the ignore list and checks again, which is quick for the glyphs that did not change.
     fn change_ignored(&mut self, cx: &Cx<'_>, command: &'static str, asked: Value) {
         self.work(cx, command, asked);
+        self.start(cx, true);
+    }
+
+    /// Takes the entries of a check for these glyphs out of the ignore list, in one step of Undo, with the master and the
+    /// place an entry may name.
+    fn stop_ignoring(&mut self, cx: &Cx<'_>, check: String, glyphs: Vec<Option<String>>) {
+        let state = Rc::clone(&self.state);
+        cx.work(move |session, _, _| {
+            let done = session.query("audit.listIgnored", &json!({})).and_then(|reply| {
+                let of = |entry: &&Value| {
+                    let glyph = entry.get("glyph").and_then(Value::as_str);
+                    word(entry, "check") == check && glyphs.iter().any(|one| one.as_deref() == glyph)
+                };
+                let entries: Vec<Value> = list(&reply, "entries").filter(of).cloned().collect();
+                session.execute("audit.unignoreIssue", &json!({ "problems": entries }))
+            });
+            if let Err(e) = done {
+                state.borrow_mut().words = plain(&e);
+            }
+            None
+        });
         self.start(cx, true);
     }
 
@@ -532,14 +617,17 @@ impl Checks {
         let buttons = vec![Button::cancel(), Button::action("Ignore")];
         let given = cx.dialog(ui, &Dialog::new("ignore", "Ignore", 340.0, buttons), |ui| {
             ui.horizontal(|ui| {
-                let glyph = ignoring.glyph.as_deref();
-                if let (Some(name), Some(doc), Some(master)) = (glyph, cx.doc(), cx.master()) {
+                if let ([name], Some(doc), Some(master)) = (ignoring.glyphs.as_slice(), cx.doc(), cx.master()) {
                     let (place, read) = ui.allocate_exact_size(vec2(36.0, 44.0), Sense::hover());
                     cx.letters.paint_in(ui.painter(), doc, name, master, place, Look::of(ui).ink);
                     read.on_hover_text(name);
                 }
                 warning(ui, "Problem");
-                let on = if glyph.is_none() { ", in the whole font" } else { "" };
+                let on = match ignoring.glyphs.len() {
+                    0 => ", in the whole font".to_owned(),
+                    1 => String::new(),
+                    n => format!(", in {n} glyphs"),
+                };
                 ui.add(egui::Label::new(RichText::new(format!("{}{on}", ignoring.label)).color(Look::of(ui).text)).wrap());
             });
             let width = ui.available_width();
@@ -555,10 +643,12 @@ impl Checks {
         if given != Given::Button(1) {
             return;
         }
-        let mut asked = json!({ "check": ignoring.check });
-        if let Some(glyph) = ignoring.glyph {
-            insert(&mut asked, "glyph", json!(glyph));
-        }
+        let check = ignoring.check;
+        let mut asked = match ignoring.glyphs.as_slice() {
+            [] => json!({ "check": check }),
+            [glyph] => json!({ "check": check, "glyph": glyph }),
+            several => json!({ "problems": several.iter().map(|glyph| json!({ "check": check, "glyph": glyph })).collect::<Vec<_>>() }),
+        };
         if !ignoring.reason.trim().is_empty() {
             insert(&mut asked, "reason", json!(ignoring.reason.trim()));
         }
