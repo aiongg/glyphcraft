@@ -192,6 +192,8 @@ struct Canvas {
     uses: Option<(String, usize)>,
     /// The open letter of the last frame.
     open: Option<(glyphcraft_kit::TabId, glyphcraft_kit::Place)>,
+    /// Where the open letter stood in the window in the last frame.
+    stood: Option<Stood>,
     /// The lines of the last frame.
     before: std::sync::Weak<Plan>,
     /// The press that is down moves the page.
@@ -204,6 +206,13 @@ struct Canvas {
     grip: Option<grips::Grip>,
     /// The room between the rows of the last frame.
     apart: Option<f64>,
+}
+
+/// The open letter on the screen: its master, and its origin from the upper left of the page.
+struct Stood {
+    at: (glyphcraft_kit::TabId, glyphcraft_kit::Place),
+    master: String,
+    origin: (f64, f64),
 }
 
 /// What the parts of the canvas draw with.
@@ -352,6 +361,20 @@ impl Part for Canvas {
         {
             camera = camera::showing(camera, (letter.left(), row.top, letter.left() + letter.advance, row.bottom));
         }
+        // Another master gives the letters before it other widths. The open letter stays where it is, the others move.
+        let letter = open.and_then(|(_, place)| plan.letter(place)).map(|(_, letter)| letter);
+        if fit.is_none()
+            && let Some((stood, letter)) = self.stood.as_ref().zip(letter)
+            && Some(stood.at) == open
+            && stood.master != letter.master
+        {
+            camera.x = letter.x - stood.origin.0 / camera.scale;
+            camera.y = letter.baseline - stood.origin.1 / camera.scale;
+        }
+        self.stood = open.zip(letter).map(|(at, letter)| {
+            let origin = ((letter.x - camera.x) * camera.scale, (letter.baseline - camera.y) * camera.scale);
+            Stood { at, master: letter.master.clone(), origin }
+        });
         self.open = open;
         self.before = std::sync::Arc::downgrade(&plan);
         self.caret = caret;
