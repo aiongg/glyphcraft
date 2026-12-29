@@ -114,6 +114,15 @@ impl Tool for KnifeTool {
     }
 }
 
+/// The locked paths the line from `from` to `to` crosses, which it therefore leaves whole.
+pub fn locked_across(shapes: &[Shape], from: Point, to: Point) -> Vec<usize> {
+    let crossed = |shape: &Shape| match shape {
+        Shape::Path(path) => path.info.locked && !line_crossings(&path.resolved().segments(), from, to, 1).is_empty(),
+        Shape::Component(_) => false,
+    };
+    shapes.iter().enumerate().filter(|(_, shape)| crossed(shape)).map(|(at, _)| at).collect()
+}
+
 /// Where a line crosses the paths of a layer that may be cut.
 #[derive(Clone, Debug, Default)]
 struct Crossed {

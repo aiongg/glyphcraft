@@ -21,6 +21,7 @@ use glyphcraft_kit::{Desk, Front, NoteKind, Place as At, Stand, Tool, Value, jso
 use glyphcraft_tools::annotate::{handle, hits};
 use glyphcraft_tools::hint_drag::HintLayout;
 use glyphcraft_tools::hit::{Hit, hit_test};
+use glyphcraft_tools::knife::locked_across;
 use glyphcraft_tools::width_drag::Place;
 use glyphcraft_tools::{Item, Key, KeyEvent, Modifiers, Overlay, PointerEvent, PointerKind, Scene, Selection, View, side_view};
 
@@ -37,6 +38,14 @@ const NOTE_SELECT: &str = "annotationSelect";
 const NOTE_TEXT: &str = "annotationText";
 /// How near to a note a click still is on it, in points.
 pub(crate) const NEAR: f64 = 4.0;
+
+/// The locked shapes the last line of the Knife went across.
+pub(crate) struct LockedCut {
+    pub glyph: String,
+    pub layer: String,
+    pub side: LayerSide,
+    pub shapes: Vec<usize>,
+}
 
 #[derive(Default)]
 pub(crate) struct Hand {
@@ -75,6 +84,9 @@ pub(crate) struct Hand {
     held: Option<(String, Value)>,
     /// The press of a drag was told about already.
     told: bool,
+    /// Where the Knife was pressed.
+    knife_from: Option<Point>,
+    pub cut_locked: Option<LockedCut>,
     /// The glyph whose picture is selected.
     image: Option<String>,
     /// The selected width point of a stroke, and its glyph.
@@ -351,6 +363,13 @@ fn held(session: &Session, (glyph, layer): (&str, &str), selection: &Selection) 
     Some((words, json!({ "glyph": glyph, "layer": layer, "components": selection.shapes })))
 }
 
+/// The locked shapes of the open drawing that the Knife's line went across.
+fn cut_across(session: &Session, (glyph, layer, side): (&str, &str, LayerSide), (from, to): (Point, Point)) -> Option<LockedCut> {
+    let own = session.font().ok()?.glyph(glyph)?.layers.iter().find(|own| own.id == layer)?;
+    let shapes = locked_across(&side_view(own, side).shapes, from, to);
+    (!shapes.is_empty()).then(|| LockedCut { glyph: glyph.to_owned(), layer: layer.to_owned(), side, shapes })
+}
+
 /// What a tool says, as a person reads it: without the name of the command that refused.
 fn in_words(said: &str) -> String {
     let mut own = said;
@@ -562,6 +581,15 @@ impl Hand {
                     };
                     let before = count(session);
                     let report = self.tools.pointer(session, &[event]);
+                    if tool == "knife" {
+                        match event.kind {
+                            PointerKind::Down => (self.knife_from, self.cut_locked) = (Some(event.pos), None),
+                            PointerKind::Up => {
+                                self.cut_locked = self.knife_from.take().and_then(|from| cut_across(session, (&glyph, &layer, side), (from, event.pos)));
+                            }
+                            _ => {}
+                        }
+                    }
                     match event.kind {
                         PointerKind::Down => self.told = false,
                         PointerKind::Drag if tool == "select" && !self.told && !event.mods.alt => {
