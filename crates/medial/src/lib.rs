@@ -79,7 +79,7 @@ const FLAT: usize = 8;
 /// Most pairs of lines one crossing test compares.
 const CROSSING_WORK: usize = 20_000_000;
 /// The least and the most a drawing is scaled by.
-const SCALES: (f64, f64) = (0.05, 20.0);
+pub const SCALES: (f64, f64) = (0.05, 20.0);
 /// The part of the asked thickness that each further try gives up.
 const STEP: f64 = 0.05;
 /// The most a letter leans to the side for one unit up.

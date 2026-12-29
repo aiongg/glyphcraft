@@ -1,7 +1,7 @@
 //! Scaling that keeps the strokes ([`glyphcraft_medial`], a crate of its own so that the model can use it), on the
 //! contours of this crate.
 
-pub use glyphcraft_medial::{Kept, MAX_MEDIAL_NODES, Measured, Scaling, Shares};
+pub use glyphcraft_medial::{Kept, MAX_MEDIAL_NODES, Measured, SCALES, Scaling, Shares};
 
 use crate::contour::{Contour, NodeKind};
 use crate::{PathOpError, check};
