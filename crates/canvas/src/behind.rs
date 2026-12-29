@@ -16,7 +16,7 @@ use glyphcraft_tools::{GuideRef, GuideScope, Selection, side_view};
 use kurbo::BezPath;
 
 use crate::open::{Open, without};
-use crate::{BACKGROUND, GUIDES, METRICS, editing};
+use crate::{BACKGROUND, GUIDES, METRICS};
 
 /// What is known of glyphs by their names and characters.
 pub(crate) fn data() -> Option<&'static GlyphData> {
@@ -65,7 +65,8 @@ pub(crate) fn sides(open: &Open<'_>) -> (f64, f64) {
 
 /// Whether the open letter stands on another one, as an accent does: its heights are not those of the letter below.
 fn stands_on_other(open: &Open<'_>) -> bool {
-    (open.origin.y - open.page.screen(0.0, open.row.baseline).y).abs() > 0.5
+    // Accents are placed on their letters in lines only.
+    !open.page.plan.flow.columns() && (open.origin.y - open.page.screen(0.0, open.row.baseline).y).abs() > 0.5
 }
 
 /// The heights of the letter, without the lines meant for other letters.
@@ -205,7 +206,7 @@ fn background(open: &Open<'_>, id: &str) -> Option<Arc<BezPath>> {
 /// Those of the letter are blue, those of the master red. They end with the line one works in, unless the letter is large.
 fn guides(painter: &Painter, open: &Open<'_>, selection: &Selection) {
     let (page, look) = (open.page, &open.page.look);
-    let row = Rect::from_x_y_ranges(page.room.x_range(), page.screen(0.0, open.row.top).y..=page.screen(0.0, open.row.bottom).y);
+    let row = page.band(open.row.top, open.row.bottom);
     let room = if page.large() { page.room } else { page.room.intersect(row) };
     let painter = painter.with_clip_rect(painter.clip_rect().intersect(room));
     // A guide may be for some letters only.

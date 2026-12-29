@@ -11,6 +11,7 @@ macro_rules! icon_set {
 
 icon_set![
     "advance",
+    "advance-height",
     "keyboard",
     "code",
     "page-across",
@@ -119,6 +120,7 @@ icon_set![
     "kern-group-right",
     "kern-groups",
     "kerning",
+    "kerning-vertical",
     "language",
     "layer-add",
     "layer-path",
@@ -215,6 +217,8 @@ icon_set![
     "shadow-cut",
     "shadow-filled",
     "shapes",
+    "side-bottom",
+    "side-top",
     "side-left",
     "side-right",
     "sides",

@@ -711,8 +711,10 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
                 if !in_own.contains_key(id)
                     && let Some(shaper) = shapers(id).filter(|own| !std::ptr::eq(*own, shaping.shaper))
                 {
-                    in_own
-                        .insert(id, shape_items(font, text, (direction, levels.as_deref(), &turned), options.apart, &Shaping { shaper, ..*shaping }, kerned));
+                    in_own.insert(
+                        id,
+                        shape_items(font, text, (direction, levels.as_deref(), &turned), options.apart, &Shaping { shaper, ..*shaping }, kerned),
+                    );
                 }
             }
         }
