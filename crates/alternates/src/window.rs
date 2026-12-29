@@ -25,7 +25,7 @@ use crate::picker::{Groups, Picker, Target};
 use crate::words::{self, Words};
 
 const LIST: f32 = 236.0;
-const LIST_NARROW: f32 = 188.0;
+const LIST_NARROW: f32 = 212.0;
 const HEADER: f32 = 44.0;
 const WARNING: f32 = 40.0;
 const CHANGES: f32 = 220.0;
