@@ -13,7 +13,7 @@ use craft::ui::primitives::FacePaint;
 use egui::{Align2, Color32, FontId, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use kurbo::{BezPath, Shape as _};
 
-use crate::controls::icon_control;
+use crate::controls::{icon_control, icon_placed};
 use crate::look::{Look, gap, size};
 
 /// The menu at a right click on `on`. `salt` tells the menus of the rows of a list apart.
@@ -24,6 +24,12 @@ pub fn context_menu(ui: &mut Ui, on: &Response, name: &str, mut rows: impl FnMut
 /// An icon button that opens a menu under it; `tip` names it.
 pub fn menu_button(ui: &mut Ui, icon: &str, tip: &str, enabled: bool, mut rows: impl FnMut(&mut Ui)) {
     let button = icon_control(ui, icon, tip, enabled);
+    let _ = Menu::new(tip.to_owned()).opened_by(&button, Trigger::Click).show(ui, |ui, _| rows(ui));
+}
+
+/// [`menu_button`] that is marked while `on`, as a filter that something is chosen in.
+pub fn menu_button_on(ui: &mut Ui, icon: &str, tip: &str, on: bool, mut rows: impl FnMut(&mut Ui)) {
+    let button = icon_placed(ui, icon, tip, true, Some(on));
     let _ = Menu::new(tip.to_owned()).opened_by(&button, Trigger::Click).show(ui, |ui, _| rows(ui));
 }
 

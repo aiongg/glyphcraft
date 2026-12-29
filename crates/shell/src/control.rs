@@ -162,7 +162,9 @@ fn own(app: &mut App, method: &str, params: &Value) -> Result<Value, String> {
             let given = params.get("params").unwrap_or(&empty);
             let command = text("command")?;
             let mut done = Ok(Value::Null);
+            let first = app.session.next_step();
             app.act(command, |app| done = app.execute(command, given));
+            app.session.mark_outside(first);
             return done;
         }
         "app.fault" => app.try_fault(text("part")?, text("how").unwrap_or("show"))?,

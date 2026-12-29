@@ -49,7 +49,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Undo History",
             [],
             None,
-            "{document?: id, limit?: number = 100, glyph?: name, scope?: \"font\"} → {document, next, steps: [{label, revision, saved, changes}], redo: [{label, revision, saved, changes}], undoCount, redoCount, dropped, savedAt}. `document` is a document's id; without it the active document. `dropped` is how many of the oldest steps were given up for their number or for memory. `steps` lists the undo steps newest first and `redo` the redo steps next first, each at most `limit` (at most 1,000). A step's `revision` is the document's revision while that step's font was current; `saved` is true for the step that holds the font as last saved (for a document never saved: as it was created). `changes` ({areas, glyphs, glyphsTruncated?, glyphOrder?}, at most 50 glyph names) is what the step's change did: for an undo step, between its font and the next newer one; for a redo step, what redoing it changes. `savedAt`: `current` when the document is unmodified, `undo:N` or `redo:N` (N counted from 0 in listing order) for the step that holds the saved font, null when no kept step holds it. A step taken back out of turn (`edit.undo` with `glyph`) stays listed with `takenBack: true`. `newest` is the number of the newest step of the whole font not taken back, in every form. `next` is {step, label, whole, newest} | null, the step Undo would come to; `newest` says it is the newest step of the whole font not taken back. With `glyph` or `scope`: {document, steps: [{step, label, takenBack, whole}], redo: [{step, label}], next, canUndo, canRedo, blocked: {step, label} | null (the step Undo would come to, when it cannot be taken back alone), dropped}.",
+            "{document?: id, limit?: number = 100, glyph?: name, scope?: \"font\"} → {document, next, steps: [{label, revision, saved, changes}], redo: [{label, revision, saved, changes}], undoCount, redoCount, dropped, savedAt}. `document` is a document's id; without it the active document. `dropped` is how many of the oldest steps were given up for their number or for memory. `steps` lists the undo steps newest first and `redo` the redo steps next first, each at most `limit` (at most 1,000). A step's `revision` is the document's revision while that step's font was current; `saved` is true for the step that holds the font as last saved (for a document never saved: as it was created). `changes` ({areas, glyphs, glyphsTruncated?, glyphOrder?}, at most 50 glyph names) is what the step's change did: for an undo step, between its font and the next newer one; for a redo step, what redoing it changes. `savedAt`: `current` when the document is unmodified, `undo:N` or `redo:N` (N counted from 0 in listing order) for the step that holds the saved font, null when no kept step holds it. A step of the whole font also says what it was about, where that is one thing: `about` (a glyph name) or `kerned` (the first side of a kerning pair); `byScript: true` marks a step a script or an agent made. A step taken back out of turn (`edit.undo` with `glyph`) stays listed with `takenBack: true`. `newest` is the number of the newest step of the whole font not taken back, in every form. `next` is {step, label, whole, newest} | null, the step Undo would come to; `newest` says it is the newest step of the whole font not taken back. With `glyph` or `scope`: {document, steps: [{step, label, takenBack, whole, byScript?, saved?}], redo: [{step, label, byScript}], next, canUndo, canRedo, blocked: {step, label} | null (the step Undo would come to, when it cannot be taken back alone), dropped}.",
             has_doc,
             history
         ),
@@ -247,11 +247,45 @@ fn step_json(doc: &DocState, entry: &HistoryEntry, older: &Font, newer: &Font) -
         c.glyphs.truncate(MAX_STEP_GLYPHS);
         c.glyphs_truncated = true;
     }
-    json!({
+    let mut out = json!({
         "label": entry.label.as_ref(),
         "revision": entry.revision,
         "saved": Arc::ptr_eq(&entry.font, &doc.saved),
         "changes": c.to_json(),
+    });
+    if let Some(out) = out.as_object_mut() {
+        if doc.history.outside.contains(&entry.step) {
+            out.insert("byScript".into(), json!(true));
+        }
+        // What the step was about, where it was about one thing: a glyph, or the first side of a kerning pair.
+        let glyph = match (&*entry.direct, c.glyphs.as_slice()) {
+            ([one], _) => Some(one.as_str()),
+            ([], [one]) => Some(one.as_str()),
+            _ => None,
+        };
+        let kerned = (entry.direct.is_empty() && c.glyphs.is_empty() && c.has("kerning")).then(|| first_kerned(older, newer)).flatten();
+        if let Some(kerned) = kerned {
+            out.insert("kerned".into(), json!(kerned));
+        } else if let Some(glyph) = glyph.or_else(|| entry.made_in.as_deref().filter(|_| c.glyphs.is_empty())) {
+            out.insert("about".into(), json!(glyph));
+        }
+    }
+    out
+}
+
+/// The first side of a kerning pair that differs between `old` and `new`.
+fn first_kerned<'a>(old: &'a Font, new: &'a Font) -> Option<&'a str> {
+    let tables = |font: &'a Font| [&font.kerning.ltr, &font.kerning.rtl, &font.kerning.vertical];
+    tables(old).into_iter().zip(tables(new)).find_map(|(old, new)| {
+        let differs = |a: &'a glyphcraft_model::KernTable, b: &'a glyphcraft_model::KernTable| {
+            a.0.iter().find_map(|master| {
+                let other = b.0.iter().find(|other| other.master == master.master);
+                let there: std::collections::HashMap<&str, &Vec<(String, f64)>> =
+                    other.into_iter().flat_map(|other| &other.firsts).map(|first| (first.first.as_str(), &first.seconds)).collect();
+                master.firsts.iter().find(|first| there.get(first.first.as_str()) != Some(&&first.seconds)).map(|first| first.first.as_str())
+            })
+        };
+        differs(new, old).or_else(|| differs(old, new))
     })
 }
 

@@ -405,7 +405,7 @@ pub mod size {
     /// The foot of a tab and of the Glyphs view.
     pub const FOOT: f32 = 28.0;
     /// The panels at the left and at the right.
-    pub const LEFT: f32 = 150.0;
+    pub const LEFT: f32 = 200.0;
     pub const RIGHT: f32 = 232.0;
     /// The words of the window, and small ones.
     pub const WORDS: f32 = 12.0;

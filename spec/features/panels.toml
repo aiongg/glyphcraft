@@ -61,8 +61,8 @@ details = [
 ]
 rows = [
   { label = "Search", serves = ["10.1.2"], note = "the name field" },
-  { label = "Which glyphs", serves = ["10.1.1", "10.2.3"], note = "menu: *All*, a category, a script, a filter; the languages of a script are in the Glyphs view" },
-  { label = "Small cells", serves = ["10.1.1", "11.4", "10.2.7"], note = "with the same signs and headings as the Glyphs view; double-click puts the glyph at the cursor, or in place of the open letter" },
+  { label = "Which glyphs", serves = ["10.1.1", "10.2.3"], note = "the funnel right of the search: *All*, a category, a script, a filter, the chosen one as a chip below the search until it is taken off; the languages of a script are in the Glyphs view" },
+  { label = "Small cells", serves = ["10.1.1", "11.4", "10.2.7"], note = "with the same signs as the Glyphs view; double-click puts the glyph at the cursor, or in place of the open letter" },
 ]
 
 [[group.f]]
@@ -77,7 +77,7 @@ details = [
   "**Nothing selected:** The steps of the whole font. In a letter: the steps of this letter.",
 ]
 rows = [
-  { label = "Steps", serves = ["12.1.7", "17.2.1"], note = "newest on top, with the glyph; steps of an agent are marked" },
+  { label = "Steps", serves = ["12.1.7", "17.2.1"], note = "newest on top; in front, in the font: the glyph, a kerning group or *Aa* for the whole font or many glyphs; steps of a script or an agent are marked" },
   { label = "Saved", serves = ["12.1.7"], note = "a mark at the last saved state" },
 ]
 
@@ -172,7 +172,7 @@ rows = [
 [[group.f]]
 id = "20.1.7"
 name = "Lines"
-what = "The lines of the tab, with small pictures."
+what = "The lines of the tab, each in its master."
 how = "Icon column, or *Window › Lines*."
 when = "v1"
 ref = "ours"
@@ -181,7 +181,7 @@ details = [
   "**Nothing selected:** It doesn’t depend on the selection. Without a line: *Press T and type*.",
 ]
 rows = [
-  { label = "Line", serves = ["11.1", "12.1.5"], note = "picture, first letters, master and size; a click goes there" },
+  { label = "Line", serves = ["11.1", "12.1.5"], note = "the line in its master, from its own side, with the master and the size below; a click goes there" },
 ]
 
 [[group.f]]
