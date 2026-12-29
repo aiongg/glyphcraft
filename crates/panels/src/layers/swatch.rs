@@ -2,6 +2,7 @@
 
 use egui::{Color32, Rect, Stroke, StrokeKind, vec2};
 use glyphcraft_kit::engine::cmd::layers_rows::ColorEntry;
+use glyphcraft_kit::engine::color::paint::takes_paint;
 use glyphcraft_kit::engine::color::palette;
 use glyphcraft_kit::engine::model::{Color, Layer, Shape};
 use glyphcraft_kit::{Cx, Look, Ui};
@@ -62,10 +63,14 @@ pub(super) fn of(cx: &Cx<'_>, here: &Here<'_>, line: &Line<'_>, ink: Color32) ->
     }
 }
 
-/// The fill of a path, and its stroke where it has one.
+/// The fill of a path or a component, and the stroke of a path that has one. Nothing for a component that keeps the colors
+/// of its letter.
 fn of_shape(cx: &Cx<'_>, here: &Here<'_>, layer: &Layer, shape: &Shape, ink: Color32) -> Vec<Swatch> {
-    let Shape::Path(path) = shape else { return Vec::new() };
-    let attrs = &path.info.attrs;
+    let attrs = match shape {
+        Shape::Path(path) => &path.info.attrs,
+        Shape::Component(own) if takes_paint(here.font, &layer.master, shape) => &own.info.attrs,
+        _ => return Vec::new(),
+    };
     let palettes = palette::read(here.font, Some(&layer.master)).unwrap_or_default();
     let row = palettes.palette(cx.stand.color_palette).or_else(|| palettes.palette(0)).unwrap_or_default();
     let byte = |part: f64| (part.clamp(0.0, 1.0) * 255.0).round() as u8;
@@ -89,7 +94,7 @@ fn of_shape(cx: &Cx<'_>, here: &Here<'_>, layer: &Layer, shape: &Shape, ink: Col
         (None, Some(color)) => Swatch::One(rgba(color)),
         (None, None) => Swatch::None,
     };
-    let wide = attrs.stroke_width.as_ref().and_then(|width| width.number()).is_some_and(|width| width > 0.0);
+    let wide = matches!(shape, Shape::Path(_)) && attrs.stroke_width.as_ref().and_then(|width| width.number()).is_some_and(|width| width > 0.0);
     let stroke = attrs.stroke_color.as_ref().filter(|_| wide).map(|color| Swatch::Stroke(rgba(color)));
     // A path that is stroked and not filled shows its stroke alone.
     match stroke {
