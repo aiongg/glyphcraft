@@ -6,8 +6,9 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use glyphcraft_model::{Font, Glyph, Renamed};
+use glyphcraft_model::{Font, Glyph, GlyphTable, Renamed};
 
+use crate::clock::same_but_last_change;
 use crate::filter_steps::FilterChange;
 use crate::include_files::IncludeTexts;
 use crate::spacing_state::SpacingState;
@@ -112,6 +113,21 @@ impl StepScope {
     }
 }
 
+/// `next` with the glyph of `before_step` wherever a glyph the take-back changed is equal to it but for its date: a
+/// composite that only followed gets its old place from the upkeep, which leaves it the date of the change.
+fn with_dates_of(before_step: &Font, current: &Font, next: Arc<Font>) -> Arc<Font> {
+    let older = |glyph: &Arc<Glyph>| {
+        let untouched = current.glyphs.get(&glyph.name).is_some_and(|now| Arc::ptr_eq(now, glyph));
+        before_step.glyphs.get(&glyph.name).filter(|was| !untouched && !Arc::ptr_eq(was, glyph) && same_but_last_change(was, glyph))
+    };
+    if !next.glyphs.as_arcs().iter().any(|glyph| older(glyph).is_some()) {
+        return next;
+    }
+    let mut font = Font::clone(&next);
+    font.glyphs = GlyphTable::from_glyphs(next.glyphs.as_arcs().iter().map(|glyph| older(glyph).unwrap_or(glyph).clone()).collect());
+    Arc::new(font)
+}
+
 /// An entry that takes back or does again an older step ([`Session::push_take_back`]).
 pub struct TakeBackStep {
     /// The older step's label.
@@ -152,7 +168,7 @@ impl Session {
         };
         self.upkeep = upkeep;
         self.slot_mut::<SpacingState>().keep_links(doc_id, links);
-        let next = followed?.unwrap_or(restored);
+        let next = with_dates_of(before_step, &current, followed?.unwrap_or(restored));
         self.record_take_back(at, step, next, before_step)
     }
 
