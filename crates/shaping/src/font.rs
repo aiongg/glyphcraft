@@ -443,7 +443,7 @@ pub fn shape(font: &ShapingFont, req: &ShapeRequest) -> Result<Vec<ShapedGlyph>,
     }
 
     let features: Vec<harfrust::Feature> = req.features.iter().map(|f| f.to_harfrust(req.text.len())).collect();
-    let key = PlanKey {
+    let mut key = PlanKey {
         direction,
         script: buffer.script(),
         language: buffer.language().cloned(),
@@ -452,6 +452,8 @@ pub fn shape(font: &ShapingFont, req: &ShapeRequest) -> Result<Vec<ShapedGlyph>,
             .map(|f| (f.tag, f.value, f.start == harfrust::Feature::GLOBAL_START && f.end == harfrust::Feature::GLOBAL_END))
             .collect(),
     };
+    // A plan holds which features apply to part of the text, not to how many parts.
+    key.features.dedup();
     let plan = font.plan(key, &features);
     if plan.direction() != buffer.direction() {
         return Err(ShapeError::Failed("the shape plan's direction differs from the text's".into()));

@@ -395,6 +395,8 @@ struct Metrics {
     /// Of a shaped first glyph: whether it takes room, and the glyph the compiled font puts it on.
     room: bool,
     on: Option<On>,
+    /// The compiled font shows a mark as the first glyph, on a letter or on none.
+    mark: bool,
     /// Shaping merged the item's glyph into an earlier item's.
     merged: bool,
     /// The cursive anchors of the first glyph, whose `entry` counts, and of the last one, whose
@@ -436,6 +438,21 @@ impl Metrics {
 
 fn finite_or_zero(v: f64) -> f64 {
     if v.is_finite() { v } else { 0.0 }
+}
+
+/// Moves the marks on no letter between item `i` and the one it kerns with by the kerning: a compiled font takes it from the
+/// advance of the letter before them.
+fn kern_marks_before(items: &[Metrics], placed: &mut [Placed], i: usize, by: f64) {
+    for (m, p) in items.iter().zip(placed).take(i).rev() {
+        let after = m.extra.iter().zip(&mut p.extra).rev().take_while(|(e, _)| !e.room);
+        after.filter(|(e, _)| e.on.is_none()).for_each(|(_, (_, x, _))| *x += by);
+        if m.extra.iter().any(|e| e.room) || !(m.merged || m.mark) {
+            return;
+        }
+        if m.mark && m.on.is_none() {
+            p.x += by;
+        }
+    }
 }
 
 /// Puts the marks on the glyphs the compiled font has them on, where those stand now.
@@ -588,6 +605,7 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
             moved: (0.0, 0.0),
             kern: Kern::default(),
             room: false,
+            mark: false,
             on: None,
             merged: false,
             ends,
@@ -609,6 +627,7 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
         moved: (0.0, 0.0),
         kern: Kern::default(),
         room: false,
+        mark: false,
         on: None,
         merged: false,
         ends: None,
@@ -675,7 +694,7 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
                 let (advance, spacing) = if shaped.on.is_some() { (0.0, 0.0) } else { (m.advance + added, added) };
                 let moved = (shaped.moved.0 + kern.moved.0, shaped.moved.1 + kern.moved.1);
                 let kern = if kern.after_joining { kern } else { Kern::default() };
-                Some(Metrics { advance, spacing, moved, kern, room: shaped.room, on: shaped.on, ..m })
+                Some(Metrics { advance, spacing, moved, kern, room: shaped.room, mark: !shaped.room, on: shaped.on, ..m })
             });
             let Some(mut first) = found.next() else {
                 *m = Metrics { merged: true, ..blank(false, 0.0, false) };
@@ -685,8 +704,8 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
             for more in found {
                 first.advance += more.advance;
                 first.spacing += more.spacing;
-                // The next letter kerns with the letter and joins it, not a mark on it.
-                if more.on.is_none() {
+                // The next letter kerns with the letter and joins it, not a mark after it.
+                if !more.mark && more.on.is_none() {
                     first.kern_last = more.kern_id;
                     first.master_last = more.master_last;
                     if let (Some((_, last)), Some((_, of))) = (&mut first.ends, more.ends) {
@@ -723,13 +742,13 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
         measured = shaped.advances.iter().map(Option::is_some).collect();
         joined = shaped.joined;
     }
-    // The nearest item before each one that is not merged into another and no mark on a letter: kerning and cursive
-    // attachment reach across a ligature's merged components and across marks.
+    // The nearest item before each one that is not merged into another and no mark: kerning and cursive attachment reach
+    // across a ligature's merged components and across marks, those the font puts on no letter among them.
     let mut before: Vec<Option<usize>> = Vec::with_capacity(items.len());
     let mut last = None;
     for (i, m) in items.iter().enumerate() {
         before.push(last);
-        if !m.merged && m.on.is_none() {
+        if !m.merged && !m.mark && m.on.is_none() {
             last = Some(i);
         }
     }
@@ -1048,6 +1067,12 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
             }
         })
         .collect();
+    if direction != Direction::Vertical {
+        for (i, (by, _)) in used.iter().enumerate().filter(|(_, (by, _))| *by != 0.0) {
+            let rtl = bidi::direction_at(direction, levels.as_ref().and_then(|l| l.get(i).copied())) == Direction::Rtl;
+            kern_marks_before(&items, &mut placed, i, if rtl { -by } else { *by });
+        }
+    }
     put_on(&items, &mut placed);
     let lines = lines.into_iter().enumerate().map(|(l, (items, length))| Line { items, baseline: base(l), length }).collect();
     let ascender = font.metric_pos(drawn, metric::ASCENDER, upm * 0.8);

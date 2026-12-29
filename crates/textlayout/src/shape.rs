@@ -8,7 +8,9 @@
 //! defaults for the script included. Localized Forms turns `locl` on and sets the OpenType script
 //! and language tags. An active positional feature (`init`, `medi`, …) of a joining script is left
 //! to the shaper, which applies it where the joining calls for it: asked for over the whole run, it
-//! would give every letter one form.
+//! would give every letter one form. In a script whose letters stand by themselves, `ccmp` counts for a letter with marks
+//! even where it is not active: accents above one another have glyphs of their own there. A letter without marks is not taken
+//! apart, so that it can be edited.
 //!
 //! Of the glyphs read back, a preview font with a `GPOS` also gives what the active features add to their place and
 //! advance ([`ShapedAs`]). Advances, kerning, marks and cursive attachment come from the live model in
@@ -31,9 +33,11 @@
 //! [`PreviewShaper::shape_ahead`] fills that store on any thread.
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::ops::Range;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use glyphcraft_model::Font;
+use glyphcraft_shaping::script::is_mark;
 use glyphcraft_shaping::{CodeDistances, FeatureSetting, MAX_FEATURES, ShapeError, ShapeRequest, ShapingFont, Tag};
 
 use crate::bidi::direction_at;
@@ -341,12 +345,15 @@ pub fn is_by_script(tag: Tag) -> bool {
     BY_SCRIPT.iter().any(|t| tag == Tag::new(t))
 }
 
+fn is(list: &[&[u8; 4]], tag: Tag) -> bool {
+    list.iter().any(|t| tag == Tag::new(t))
+}
+
 /// What of `settings` goes to the shaper for text in `script`; the rest is left to it. In a script whose letters join or
 /// stand in syllables it knows which letter takes which feature. A letter may first have to be taken apart (`ccmp`): in many
 /// Arabic fonts only the letters without their dots have an initial form. The forms by the place in the word can be
 /// switched off.
 fn settings_for(script: Tag, settings: &[FeatureSetting]) -> Vec<FeatureSetting> {
-    let is = |list: &[&[u8; 4]], tag: Tag| list.iter().any(|t| tag == Tag::new(t));
     if is(PLAIN_SCRIPTS, script) {
         return settings.to_vec();
     }
@@ -362,6 +369,31 @@ fn settings_for(script: Tag, settings: &[FeatureSetting]) -> Vec<FeatureSetting>
         }
     };
     settings.iter().filter(|f| !own(f)).cloned().collect()
+}
+
+/// The byte ranges of the letters of `text` that have marks, each with its marks: at most `most`, of which the last then
+/// reaches to the end of the last such letter. Marks before the first letter are on none.
+fn marked_letters(text: &str, shaper: &PreviewShaper, most: usize) -> Vec<Range<usize>> {
+    let is_mark = |c: char| is_mark(c) || shaper.font.private_use_glyph(u32::from(c)).is_some_and(|glyph| shaper.marks.contains(&glyph));
+    let mut out: Vec<Range<usize>> = Vec::new();
+    let mut letter = None;
+    for (at, c) in text.char_indices() {
+        let end = at + c.len_utf8();
+        if !is_mark(c) {
+            // A joiner between a letter and its mark is no letter.
+            if !is_ignorable(c) {
+                letter = Some(at);
+            }
+        } else if let Some(start) = letter {
+            let full = out.len() >= most;
+            match out.last_mut() {
+                Some(last) if full || last.start == start => last.end = end,
+                None if full => return out,
+                _ => out.push(start..end),
+            }
+        }
+    }
+    out
 }
 
 /// A glyph an item shaped to, and what the features added to its advance and moved it by, in font units. Nothing is moved
@@ -496,7 +528,15 @@ impl Run {
         };
         for script in glyphcraft_shaping::script::itemize(&self.text) {
             let Some(slice) = self.text.get(script.range.clone()) else { continue };
-            let features = settings_for(script.script, request.settings);
+            let mut features = settings_for(script.script, request.settings);
+            if is(PLAIN_SCRIPTS, script.script) && features.iter().any(|f| f.tag == CCMP && f.value == 0) {
+                let room = MAX_FEATURES.saturating_sub(features.len());
+                features.extend(marked_letters(slice, shaper, room).into_iter().map(|range| FeatureSetting {
+                    tag: CCMP,
+                    value: 1,
+                    range: Some(range),
+                }));
+            }
             let vertical = direction == glyphcraft_shaping::Direction::TopToBottom;
             let advance = |gid: u16| Some(if vertical || shaper.marks.contains(&gid) { 0 } else { ROOM });
             let shape_request = ShapeRequest {
@@ -622,7 +662,7 @@ fn places(glyphs: &[glyphcraft_shaping::ShapedGlyph], direction: glyphcraft_shap
 
 /// Gives the glyphs of one cluster to the items it covers: one each in order, the last item
 /// taking the rest, and items beyond the glyphs merged (empty).
-fn assign(starts: &[(usize, usize)], range: std::ops::Range<usize>, names: Vec<ShapedAs>, out: &mut [Option<Vec<ShapedAs>>]) {
+fn assign(starts: &[(usize, usize)], range: Range<usize>, names: Vec<ShapedAs>, out: &mut [Option<Vec<ShapedAs>>]) {
     let count = range.len();
     if count == 0 {
         return;

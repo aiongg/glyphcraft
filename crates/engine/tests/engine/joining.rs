@@ -250,3 +250,65 @@ fn kerning_of_the_code_adds_to_the_pair_in_the_lines_as_in_the_file() {
     seen.dedup();
     assert_eq!(seen.len(), 8, "{seen:?}");
 }
+
+/// Accents above one another have glyphs of their own, put there by `ccmp`, which no tab has on. A letter that carries marks
+/// takes it all the same, one without marks is not taken apart. A mark the font puts on no letter does not part a pair.
+#[test]
+fn a_capital_with_two_accents_has_the_glyphs_of_the_file_in_the_lines() {
+    let mut f = Font::new("Accents");
+    for (name, c, width) in [
+        ("A", Some('A'), 600.0),
+        ("V", Some('V'), 580.0),
+        ("Ldot", Some('\u{013F}'), 540.0),
+        ("L", Some('L'), 520.0),
+        ("dot", Some('\u{00B7}'), 210.0),
+        ("circumflexcomb", Some('\u{0302}'), 0.0),
+        ("acutecomb", Some('\u{0301}'), 0.0),
+        ("horncomb", Some('\u{031B}'), 0.0),
+        ("circumflexcomb.case", None, 0.0),
+        ("acutecomb.case", None, 0.0),
+    ] {
+        // A new font has some letters already.
+        if f.glyph(name).is_none() {
+            f.add_glyph(name, c.into_iter().map(u32::from).collect(), width).unwrap();
+        }
+    }
+    let features = Arc::make_mut(&mut f.features);
+    let classes = "markClass [circumflexcomb acutecomb] <anchor 10 500> @TOP;\nmarkClass [circumflexcomb.case acutecomb.case] <anchor 20 710> @TOP;";
+    features.prefixes.push(entry("marks", classes.into()));
+    features.features.push(entry(
+        "ccmp",
+        "sub Ldot by L dot;\nlookup stacked {\n  sub circumflexcomb' acutecomb by circumflexcomb.case;\n  sub circumflexcomb.case acutecomb' by acutecomb.case;\n} stacked;".into(),
+    ));
+    features.features.push(entry("mark", "pos base A <anchor 300 720> mark @TOP;\npos base V <anchor 290 720> mark @TOP;".into()));
+    features
+        .features
+        .push(entry("mkmk", "pos mark circumflexcomb.case <anchor 20 930> mark @TOP;\npos mark circumflexcomb <anchor 10 700> mark @TOP;".into()));
+    let table =
+        "table GDEF {\n  GlyphClassDef [A V L Ldot dot], , [circumflexcomb acutecomb horncomb circumflexcomb.case acutecomb.case], ;\n} GDEF;";
+    features.prefixes.push(entry("classes", table.into()));
+    let mut s = Session::with_document();
+    s.edit("font", |font| {
+        *font = f;
+        Ok(())
+    })
+    .unwrap();
+    joining_on(&mut s);
+    run(&mut s, "kerning.setPair", json!({"left": "A", "right": "V", "value": -70}));
+    let built = compile_ttf(&s.doc().unwrap().font, &Options::default()).unwrap();
+    for (word, want) in [
+        ("A\u{0302}\u{0301}", vec!["A", "acutecomb.case", "circumflexcomb.case"]),
+        ("VA\u{0302}\u{0301}V", vec!["A", "V", "V", "acutecomb.case", "circumflexcomb.case"]),
+        ("A\u{0302}V", vec!["A", "V", "circumflexcomb"]),
+        ("A\u{031B}V", vec!["A", "V", "horncomb"]),
+    ] {
+        let exported = from_left(in_file_read(&built.bytes, &built.glyph_order, b"Latn", Direction::LeftToRight, word));
+        assert_eq!(names(&exported), want, "{word:?} in the file");
+        assert_eq!(in_lines_read(&mut s, Direction::LeftToRight, word), exported, "{word:?} in the lines");
+    }
+    assert_eq!(
+        names(&in_lines_read(&mut s, Direction::LeftToRight, "A\u{0301}\u{013F}")),
+        ["A", "Ldot", "acutecomb"],
+        "a letter without marks stays whole"
+    );
+}
