@@ -43,6 +43,7 @@ mod files;
 mod finishing;
 mod fit;
 mod folder;
+mod help;
 mod kept;
 mod keys;
 mod menus;

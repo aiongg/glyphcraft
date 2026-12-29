@@ -67,6 +67,7 @@ sed -e "s/@VERSION@/$VERSION/g" -e "s/@DATE@/$GLYPHCRAFT_BUILD_DATE/g" \
   "$LINUX/$APP_ID.metainfo.xml.in" >"$STAGE/share/metainfo/$APP_ID.metainfo.xml"
 cp -R "$ROOT/assets/app-icon/hicolor" "$STAGE/share/icons/"
 copy_docs "$STAGE/share/doc/glyphcraft" "$ARCH-unknown-freebsd"
+copy_handbook "$STAGE/share/glyphcraft"
 if [ "$ARCH" = "$HOST_ARCH" ]; then
   "$STAGE/bin/glyphcraft" --version
   "$STAGE/bin/glyphcraft-cli" --version

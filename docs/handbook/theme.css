@@ -1,0 +1,22 @@
+/* The colors of the app's own theme (crates/kit/src/look.rs). */
+.light, html:not(.js) {
+    --bg: #ffffff; --fg: #1d1f22;
+    --sidebar-bg: #f5f6f7; --sidebar-fg: #1d1f22; --sidebar-non-existant: #5a6067; --sidebar-active: #6e2541; --sidebar-spacer: #dcdfe2;
+    --icons: #3b4046; --icons-hover: #6e2541; --links: #6e2541;
+    --theme-popup-bg: #ffffff; --theme-popup-border: #d3d7db; --theme-hover: #e4e7ea;
+    --table-border-color: #dcdfe2; --table-header-bg: #f5f6f7; --table-alternate-bg: #ffffff;
+    --searchbar-bg: #ffffff; --searchbar-fg: #1d1f22; --searchbar-border-color: #d3d7db; --searchresults-li-bg: #f0e0e6; --search-mark-bg: #fbe29a;
+}
+.navy {
+    --bg: #17191b; --fg: #d6d9dc;
+    --sidebar-bg: #1f2123; --sidebar-fg: #d6d9dc; --sidebar-non-existant: #9aa1a9; --sidebar-active: #e08ba6; --sidebar-spacer: #33373b;
+    --icons: #b9bfc6; --icons-hover: #e08ba6; --links: #e08ba6;
+    --theme-popup-bg: #1f2123; --theme-popup-border: #43484e; --theme-hover: #303438;
+    --table-border-color: #33373b; --table-header-bg: #1f2123; --table-alternate-bg: #17191b;
+    --searchbar-bg: #17191b; --searchbar-fg: #d6d9dc; --searchbar-border-color: #43484e; --searchresults-li-bg: #4a2634; --search-mark-bg: #6b5420;
+}
+html { font-family: "Source Sans 3", sans-serif; }
+body, .content { font-family: "Source Sans 3", sans-serif; }
+.content img { max-width: 100%; height: auto; }
+.navy .content img { border-radius: 6px; }
+kbd { font-family: inherit; }

@@ -797,7 +797,7 @@ fn nodes_linked_to_global_guides_follow_them_in_every_glyph_of_their_master_also
     for glyph in ["A", "B", "C"] {
         add_path(&mut s, glyph, &STEM);
     }
-    let bold = run(&mut s, "font.master.add", json!({"name": "Bold"}))["master"]["id"].as_str().unwrap().to_owned();
+    let bold = run(&mut s, "font.master.duplicate", json!({"masters": [light]}))["masters"][0]["id"].as_str().unwrap().to_owned();
     for master in [&light, &bold] {
         let g = run(&mut s, "guide.addGlobal", json!({"glyph": "A", "layer": master, "y": 500}))["guide"].clone();
         for glyph in ["A", "B"] {
@@ -828,11 +828,11 @@ fn nodes_linked_to_global_guides_follow_them_in_every_glyph_of_their_master_also
 #[test]
 fn a_height_set_in_font_info_takes_the_nodes_linked_to_it_and_to_its_zone_along() {
     let mut s = session_with_line_links();
-    one_step(&mut s, "font.master.setMetric", json!({"metric": X_HEIGHT, "position": 520}));
+    one_step(&mut s, "font.master.setMetric", json!({"masters": [0], "metric": X_HEIGHT, "position": 520}));
     assert_eq!(ys(&s, "A"), vec![0.0, 130.0, 260.0, 390.0, 520.0, 520.0, 0.0]);
     assert_eq!(ys(&s, "B"), vec![0.0, 536.0, 520.0, 0.0]);
-    one_step(&mut s, "font.master.setMetric", json!({"metric": X_HEIGHT, "zone": 30}));
+    one_step(&mut s, "font.master.setMetric", json!({"masters": [0], "metric": X_HEIGHT, "zone": 30}));
     assert_eq!((x_height(&s), ys(&s, "B")), ((520.0, 30.0), vec![0.0, 550.0, 520.0, 0.0]));
-    one_step(&mut s, "font.master.setMetric", json!({"metric": X_HEIGHT, "zone": 0}));
+    one_step(&mut s, "font.master.setMetric", json!({"masters": [0], "metric": X_HEIGHT, "zone": 0}));
     assert_eq!(ys(&s, "B"), vec![0.0, 550.0, 520.0, 0.0], "a zone of nothing leaves its nodes");
 }

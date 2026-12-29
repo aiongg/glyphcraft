@@ -257,6 +257,7 @@ static ROWS: &[ShellRow] = &[
     ShellRow { row: "view.previous-master", state: |app| when(several_masters(app)), run: |app| step_master(app, false) },
     ShellRow { row: "view.next-master", state: |app| when(several_masters(app)), run: |app| step_master(app, true) },
     ShellRow { row: FULL_SCREEN, state: on, run: turn_full_screen },
+    ShellRow { row: crate::help::ROW, state: on, run: crate::help::open_front },
     ShellRow { row: HIDE_PANELS, state: |app| ticked(app.window.bare), run: |app| app.window.bare = !app.window.bare },
 ];
 

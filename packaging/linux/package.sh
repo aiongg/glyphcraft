@@ -74,6 +74,7 @@ mkdir -p "$STAGE/usr/share/icons"
 cp -R "$ROOT/assets/app-icon/hicolor" "$STAGE/usr/share/icons/"
 mkdir -p "$STAGE/usr/share/doc/glyphcraft"
 copy_docs "$STAGE/usr/share/doc/glyphcraft" "${CROSS_TARGET:-$(host_target)}"
+copy_handbook "$STAGE/usr/share/glyphcraft"
 
 if command -v desktop-file-validate >/dev/null; then
   desktop-file-validate "$STAGE/usr/share/applications/$APP_ID.desktop"

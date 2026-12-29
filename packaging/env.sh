@@ -69,5 +69,18 @@ copy_docs() {
     "${platforms[@]}" --out "$dest/THIRD-PARTY-LICENSES.txt")
 }
 
+# The handbook, as the folder `handbook` in the directory given. Without mdBook the package is made without it, and the app
+# shows no way into it.
+copy_handbook() {
+  if ! command -v mdbook >/dev/null; then
+    warn "mdbook is not installed: the package is without the handbook"
+    return 0
+  fi
+  mkdir -p "$1"
+  local dest
+  dest="$(cd "$1" && pwd)"
+  (cd "$ROOT" && env -u CARGO_BUILD_TARGET cargo run --quiet --locked -p glyphcraft-features-check --bin build-handbook -- "$dest")
+}
+
 # The Rust target of this machine.
 host_target() { rustc -vV | sed -n 's/^host: //p'; }
