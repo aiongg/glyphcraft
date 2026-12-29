@@ -4263,6 +4263,7 @@ dependencies = [
  "egui",
  "glyphcraft-features",
  "glyphcraft-kit",
+ "glyphcraft-spacing",
  "glyphcraft-tools",
  "glyphcraft-widgets",
  "kurbo",

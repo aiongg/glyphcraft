@@ -323,7 +323,7 @@
 "20.1.2" = { window = "complete" }
 "20.1.3" = { window = "complete" }
 "20.1.4" = { window = "mostly", missing = "After a step of the whole font and one of the letter are taken back, the list shows the first only once Redo has brought back the second" }
-"20.1.5" = { window = "mostly", missing = "No button to the window Kerning Groups" }
+"20.1.5" = { window = "complete" }
 "20.1.6" = { window = "mostly", missing = "Pointing at a row doesn't light up its shape on the canvas; in a long list there is no free room below the rows to drop a background for all masters" }
 "20.1.7" = { window = "complete" }
 "20.1.8" = { window = "complete" }

@@ -4,17 +4,21 @@
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use egui::{Align2, Event, FontId, Id, Key, Rect, ScrollArea, Sense, Ui, pos2, vec2};
-use glyphcraft_kit::controls::{ask_paste, fresh, icon_button, list_row, pick, rename_field, search, words, words_in};
-use glyphcraft_kit::menu::{context_menu, menu_line, menu_row};
+use egui::{Align2, DragAndDrop, Event, FontId, Id, Key, Rect, ScrollArea, Sense, Stroke, Ui, pos2, vec2};
+use glyphcraft_kit::controls::{ask_paste, fresh, icon_button, list_row, rename_field, words, words_in};
+use glyphcraft_kit::engine::model::Font;
+use glyphcraft_kit::menu::{context_menu, menu_button_on, menu_check, menu_line, menu_row};
 use glyphcraft_kit::state::{Front, KernPairs};
 use glyphcraft_kit::{Cx, Look, Value, gap, icons, json, plain, size};
+use glyphcraft_spacing::kerning::{Direction, KernIndex, Position, facing};
 use glyphcraft_widgets::Asked;
+use glyphcraft_widgets::blocks::grouped;
 use glyphcraft_widgets::fields::trimmed;
 use glyphcraft_widgets::kern_pairs::{self, pairs_of};
 
 use super::line::InLine;
-use super::{Columns, ROW, Shown, picture};
+use super::spread::{Covered, Row, Said, Spread};
+use super::{Columns, Dragged, Letters, ROW, Shown, number, picture};
 
 /// The height of the headings of the columns.
 const HEAD: f32 = 20.0;
@@ -58,11 +62,19 @@ enum Act {
     Copy,
     Paste,
     Delete,
+    /// The command that opens a tab with every pair of the row.
+    AllInALine(usize),
 }
 
 #[derive(Default)]
 pub struct Pairs {
-    typed: String,
+    /// The row whose pairs are all open under it.
+    open: Option<Sides>,
+    spread: Spread,
+    /// The kerning of the font, prepared for one revision of it.
+    index: Option<(u64, u64, Rc<KernIndex>)>,
+    /// A pair just added, whose value is to be typed once the list has it.
+    wanted: Option<Sides>,
     shown: usize,
     matching: usize,
     direction: usize,
@@ -95,15 +107,13 @@ impl Pairs {
         DIRECTIONS.get(at).map_or("ltr", |direction| direction.0)
     }
 
-    pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
-        self.asking(ui, cx);
-        self.read(ui, cx);
+    pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, typed: &str) {
+        self.read(ui, cx, typed);
         if let Some(master) = &self.follows {
             ui.label(egui::RichText::new(format!("Kerning follows {master}")).size(size::SMALL).color(Look::of(ui).quiet));
         }
         ui.spacing_mut().item_spacing.y = 0.0;
         self.headings(ui);
-        ui.add_space(gap::XS);
 
         let keys = ui.scope_id().with("pair keys");
         let mut acts = Vec::new();
@@ -114,20 +124,9 @@ impl Pairs {
             ui.add_space(gap::S);
             ui.label(egui::RichText::new(text).color(Look::of(ui).quiet));
         }
-        let scroll = ScrollArea::vertical().id_salt("pairs").auto_shrink(false).max_height(room).min_scrolled_height(ROW);
-        let reveal = self.reveal.take();
-        let out = scroll.show_rows(ui, ROW, self.rows.len(), |ui, seen| {
-            // The row may lie outside those drawn, so its place is counted from the first of them.
-            if let Some(row) = reveal {
-                let top = ui.cursor().top() + (row as f32 - seen.start as f32) * ROW;
-                ui.scroll_to_rect(Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=top + ROW), None);
-            }
-            for at in seen {
-                self.row(ui, cx, at, &mut acts);
-            }
-        });
+        let out_rect = self.list(ui, cx, room, &mut acts);
         // A place that can hold the keys: the arrows then go through the list, and not through the letter.
-        ui.interact(out.inner_rect, keys, Sense::focusable_noninteractive());
+        ui.interact(out_rect, keys, Sense::focusable_noninteractive());
         for act in acts {
             self.carry_out(ui, cx, keys, act);
         }
@@ -136,8 +135,107 @@ impl Pairs {
         }
         self.keys(ui, cx, keys);
         self.tell(ui, cx);
+        let line = ui.cursor().top() + gap::XS;
+        ui.painter().hline(ui.max_rect().x_range(), line, Stroke::new(1.0, Look::of(ui).line));
         ui.add_space(gap::S);
         self.foot(ui, cx);
+    }
+
+    /// The button with the menu of what is listed, how the search matches, and the writing direction.
+    pub fn filter(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
+        let there = directions(cx);
+        let now = self.direction(cx);
+        let narrowed = self.shown != 0 || self.matching != 0;
+        menu_button_on(ui, "filter", "Filter", narrowed, |ui| {
+            for (at, name) in SHOWN.iter().enumerate() {
+                if menu_check(ui, name, Some(self.shown == at)) {
+                    self.shown = at;
+                }
+            }
+            menu_line(ui);
+            for (at, (_, name)) in MATCHES.iter().enumerate() {
+                if menu_check(ui, name, Some(self.matching == at)) {
+                    self.matching = at;
+                }
+            }
+            if there.len() > 1 {
+                menu_line(ui);
+                for at in &there {
+                    let Some((word, name)) = DIRECTIONS.get(*at) else { continue };
+                    if menu_check(ui, name, Some(*word == now)) && self.direction != *at {
+                        self.direction = *at;
+                        self.chosen.clear();
+                    }
+                }
+            }
+        });
+    }
+
+    /// The rows in view, and under the open one all its pairs. Gives the room the list takes.
+    fn list(&mut self, ui: &mut Ui, cx: &Cx<'_>, room: f32, acts: &mut Vec<Act>) -> Rect {
+        let direction = Direction::from_name(self.direction(cx)).unwrap_or(Direction::Ltr);
+        let open = self.open.as_ref().and_then(|open| self.rows.iter().position(|pair| pair.left == open.0 && pair.right == open.1));
+        if open.is_none() {
+            self.open = None;
+            self.spread.forget();
+        }
+        let index = open.and_then(|_| self.index(ui, cx));
+        let sides = self.open.clone();
+        let covered = match (&index, &sides) {
+            (Some(index), Some((left, right))) => Some(Covered::of(index, direction, (left, right))),
+            _ => None,
+        };
+        let open = open.filter(|_| covered.is_some());
+        let block = covered.as_ref().map_or(0.0, |covered| self.spread.height(covered, ui.available_width()));
+        let count = self.rows.len();
+        let total = count as f32 * ROW + block;
+        // Where a row starts, the open block lying under its row.
+        let top = |at: usize| at as f32 * ROW + if open.is_some_and(|open| open < at) { block } else { 0.0 };
+        let reveal = self.reveal.take();
+        let scroll = ScrollArea::vertical().id_salt("pairs").auto_shrink(false).max_height(room).min_scrolled_height(ROW);
+        let out = scroll.show_viewport(ui, |ui, view| {
+            // The row at a height: those under the block start later.
+            let row_at = |y: f32| {
+                let under = open.map_or(f32::MAX, |open| (open + 1) as f32 * ROW);
+                let y = if y < under { y } else { (y - block).max(under - ROW) };
+                (y.max(0.0) / ROW) as usize
+            };
+            let first = row_at(view.min.y).min(count);
+            let last = row_at(view.max.y).saturating_add(1).min(count);
+            // The row may lie outside those drawn, so its place is counted from the top of the list.
+            if let Some(row) = reveal {
+                let at = ui.cursor().top() + top(row);
+                ui.scroll_to_rect(Rect::from_x_y_ranges(ui.max_rect().x_range(), at..=at + ROW), None);
+            }
+            ui.add_space(top(first));
+            for at in first..last {
+                self.row(ui, cx, at, acts);
+                if open == Some(at)
+                    && let (Some(index), Some(covered), Some((left, right)), Some(master)) = (&index, &covered, &sides, cx.master())
+                {
+                    let row = Row { sides: (left, right), master, direction, follows: self.follows.is_some() };
+                    if let Some(Said::AllInALine) = self.spread.show(ui, cx, index, covered, &row) {
+                        acts.push(Act::AllInALine(at));
+                    }
+                }
+            }
+            ui.add_space((total - top(last)).max(0.0));
+        });
+        out.inner_rect
+    }
+
+    /// The kerning prepared for looking pairs up, made anew when the font changed.
+    fn index(&mut self, ui: &Ui, cx: &Cx<'_>) -> Option<Rc<KernIndex>> {
+        let doc = cx.doc()?;
+        let held = ui.input(|input| input.pointer.any_down());
+        match &self.index {
+            Some((font, revision, index)) if *font == doc.id && (*revision == doc.revision || held) => Some(Rc::clone(index)),
+            _ => {
+                let index = Rc::new(KernIndex::new(cx.font()?));
+                self.index = Some((doc.id, doc.revision, Rc::clone(&index)));
+                Some(index)
+            }
+        }
     }
 
     /// The dialogs about kerning act on the chosen pairs.
@@ -152,33 +250,7 @@ impl Pairs {
         }
     }
 
-    /// The search and the menus above the list.
-    fn asking(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
-        let width = ui.available_width();
-        search(ui, "Find Pair", &mut self.typed, false, width);
-        ui.horizontal(|ui| {
-            let half = ((ui.available_width() - gap::XS) / 2.0).max(size::CONTROL);
-            let shown: Vec<String> = SHOWN.iter().map(|name| (*name).to_owned()).collect();
-            if let Some(at) = pick(ui, "Show Pairs", self.shown, &shown, half) {
-                self.shown = at;
-            }
-            let matches: Vec<String> = MATCHES.iter().map(|entry| entry.1.to_owned()).collect();
-            if let Some(at) = pick(ui, "Search Matches", self.matching, &matches, half) {
-                self.matching = at;
-            }
-        });
-        let there = directions(cx);
-        if there.len() > 1 {
-            let names: Vec<String> = there.iter().filter_map(|at| DIRECTIONS.get(*at)).map(|entry| entry.1.to_owned()).collect();
-            let now = there.iter().position(|at| *at == self.direction).unwrap_or(0);
-            if let Some(at) = pick(ui, "Direction", now, &names, width).and_then(|at| there.get(at)) {
-                self.direction = *at;
-                self.chosen.clear();
-            }
-        }
-    }
-
-    fn read(&mut self, ui: &Ui, cx: &Cx<'_>) {
+    fn read(&mut self, ui: &Ui, cx: &Cx<'_>, typed: &str) {
         // A drag changes the font in each step, and the list would be made anew each time.
         if self.from.is_some() && ui.input(|input| input.pointer.any_down()) {
             return;
@@ -186,7 +258,7 @@ impl Pairs {
         let Some(master) = cx.master() else { return };
         let direction = self.direction(cx);
         let matching = MATCHES.get(self.matching).map_or("contains", |entry| entry.0);
-        let mut question = json!({"master": master, "direction": direction, "term": self.typed.trim(), "match": matching});
+        let mut question = json!({"master": master, "direction": direction, "term": typed.trim(), "match": matching});
         if let Some(question) = question.as_object_mut() {
             match self.shown {
                 1 => _ = question.insert("kind".to_owned(), json!("group")),
@@ -220,12 +292,21 @@ impl Pairs {
         let source = answer["source"].as_str().filter(|source| Some(*source) != answer["master"].as_str());
         self.follows = source.and_then(|source| font.master(source).ok()).map(|master| master.name.clone());
         self.from = Some(answer.value);
+        if let Some(wanted) = &self.wanted
+            && let Some(at) = self.rows.iter().position(|pair| pair.left == wanted.0 && pair.right == wanted.1)
+        {
+            self.editing = Some(Editing { row: wanted.clone(), column: 2, text: trimmed(self.rows.get(at).map_or(0.0, |pair| pair.value), 1) });
+            self.chosen = HashSet::from([wanted.clone()]);
+            (self.anchor, self.current, self.reveal) = (at, at, Some(at));
+            self.wanted = None;
+        }
     }
 
     fn headings(&mut self, ui: &mut Ui) {
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), HEAD), Sense::hover());
-        let columns = Columns::of(rect.shrink2(vec2(gap::S, 0.0)));
+        let columns = Columns::of(rect);
         let look = Look::of(ui);
+        ui.painter().hline(rect.x_range(), rect.top(), Stroke::new(1.0, look.line));
         for (at, cell) in [columns.left, columns.right, columns.value].into_iter().enumerate() {
             let Some((name, _)) = HEADS.get(at) else { continue };
             let response = ui.interact(cell, ui.scope_id().with(("head", at)), Sense::click());
@@ -268,7 +349,8 @@ impl Pairs {
         let direction = self.direction(cx);
         if let Some((doc, master)) = cx.doc().zip(cx.master()) {
             let glyphs = [pair.glyphs[0].as_deref(), pair.glyphs[1].as_deref()];
-            picture(ui, cx, doc, master, columns.picture, glyphs, pair.value, direction);
+            let letters = Letters { glyphs, value: pair.value, direction, ink: look.ink, middle: false };
+            picture(ui, cx, doc, master, columns.picture, 22.0, &letters);
         }
         let editing = self.editing.as_mut().filter(|editing| editing.row == sides);
         let edited = editing.as_ref().map(|editing| editing.column);
@@ -278,7 +360,7 @@ impl Pairs {
             }
         }
         if edited != Some(2) {
-            let value = trimmed(pair.value, 1);
+            let value = number(pair.value);
             words_in(ui, columns.value, &value, FontId::proportional(size::WORDS), look.text, Align2::RIGHT_CENTER);
         }
         let mut done = None;
@@ -286,26 +368,57 @@ impl Pairs {
             let cell = match editing.column {
                 0 => columns.left,
                 1 => columns.right,
-                _ => columns.value,
+                // Wider than the column, so that a sum fits.
+                _ => columns.value.with_min_x(columns.value.right() - 62.0),
             };
-            done = rename_field(ui, cell.shrink2(vec2(0.0, 3.0)), &mut editing.text);
+            done = rename_field(ui, cell.shrink2(vec2(0.0, 4.0)), &mut editing.text);
         }
+        let on = response.interact_pointer_pos();
+        let named = [(columns.left, &pair.left), (columns.right, &pair.right)]
+            .into_iter()
+            .position(|(cell, side)| side.starts_with('@') && on.is_some_and(|on| cell.contains(on)));
         if response.clicked() && fresh(ui) {
-            acts.push(Act::Click(at));
+            let plain = ui.input(|input| !input.modifiers.command && !input.modifiers.shift);
+            let value = plain && on.is_some_and(|on| columns.value.contains(on));
+            acts.push(if value { Act::Edit(at, 2) } else { Act::Click(at) });
         }
-        if response.double_clicked() {
-            // On a group's name the name is changed, anywhere else the value.
-            let on = response.interact_pointer_pos();
-            let column = [(columns.left, &pair.left), (columns.right, &pair.right)]
-                .into_iter()
-                .position(|(cell, side)| side.starts_with('@') && on.is_some_and(|on| cell.contains(on)));
-            acts.push(Act::Edit(at, column.unwrap_or(2)));
+        // On a group's name the name is changed.
+        if response.double_clicked()
+            && let Some(column) = named
+        {
+            acts.push(Act::Edit(at, column));
         }
         if response.secondary_clicked() {
             acts.push(Act::Point(at));
         }
         let editable = self.follows.is_none();
-        let group = [&pair.left, &pair.right].into_iter().position(|side| side.starts_with('@'));
+        let sides = [&pair.left, &pair.right];
+        let font = cx.font();
+        let group = sides.iter().any(|side| side.starts_with('@'));
+        // Glyphs let go over the name of a group join it.
+        let dropped = [columns.left, columns.right].into_iter().enumerate().find_map(|(column, cell)| {
+            let side = sides.get(column)?.strip_prefix('@')?;
+            let over = DragAndDrop::has_payload_of_type::<Dragged>(ui.ctx()) && ui.rect_contains_pointer(cell);
+            if over {
+                ui.painter().rect_stroke(cell, size::RADIUS, Stroke::new(1.0, look.hold), egui::StrokeKind::Inside);
+            }
+            (over && ui.input(|input| input.pointer.any_released())).then(|| (column, side.to_owned()))
+        });
+        if let Some((column, group)) = dropped
+            && editable
+            && fresh(ui)
+            && let Some(dragged) = DragAndDrop::take_payload::<Dragged>(ui.ctx())
+            && let Some(way) = Direction::from_name(direction)
+        {
+            let position = if column == 0 { Position::First } else { Position::Second };
+            let command = match facing(way, position).name() {
+                "left" => "kerning.setLeftGroup",
+                "right" => "kerning.setRightGroup",
+                "top" => "kerning.setTopGroup",
+                _ => "kerning.setBottomGroup",
+            };
+            cx.run(command, json!({"glyphs": dragged.0, "group": group}));
+        }
         context_menu(ui, &response, "Row in Kerning", |ui| {
             if menu_row(ui, "Copy", true) {
                 acts.push(Act::Copy);
@@ -316,9 +429,20 @@ impl Pairs {
             if menu_row(ui, "Delete", editable) {
                 acts.push(Act::Delete);
             }
+            if !group {
+                return;
+            }
             menu_line(ui);
-            if menu_row(ui, "Rename", group.is_some()) {
-                acts.push(Act::Edit(at, group.unwrap_or(0)));
+            for (column, side) in sides.iter().enumerate() {
+                if side.starts_with('@') && menu_row(ui, &format!("Rename {side}"), editable) {
+                    acts.push(Act::Edit(at, column));
+                }
+            }
+            menu_line(ui);
+            let count = font.map_or(0, |font| covered_count(font, direction, sides));
+            let label = format!("Show All {} Pairs in a Line", grouped(count));
+            if menu_row(ui, &label, count > 0) {
+                acts.push(Act::AllInALine(at));
             }
         });
         if let Some(keep) = done {
@@ -341,6 +465,11 @@ impl Pairs {
                 } else if range {
                     let (from, to) = (self.anchor.min(at), self.anchor.max(at));
                     self.chosen = self.rows.iter().skip(from).take(to - from + 1).map(Pair::sides).collect();
+                } else if self.chosen.len() == 1 && self.chosen.contains(&sides) {
+                    // The second click on the chosen row.
+                    let group = sides.0.starts_with('@') || sides.1.starts_with('@');
+                    self.open = if self.open.as_ref() == Some(&sides) { None } else { group.then(|| sides.clone()) };
+                    self.spread.forget();
                 } else {
                     self.choose(cx, at);
                 }
@@ -359,9 +488,16 @@ impl Pairs {
             }
             Act::Edit(at, column) => {
                 let Some(pair) = self.rows.get(at) else { return };
-                if self.follows.is_some() && column == 2 {
+                if self.follows.is_some() {
                     return;
                 }
+                let sides = pair.sides();
+                if column == 2 && !self.chosen.contains(&sides) {
+                    self.choose(cx, at);
+                } else if column != 2 {
+                    self.open = None;
+                }
+                let Some(pair) = self.rows.get(at) else { return };
                 let text = match column {
                     0 => pair.left.trim_start_matches('@').to_owned(),
                     1 => pair.right.trim_start_matches('@').to_owned(),
@@ -376,12 +512,21 @@ impl Pairs {
             }
             // With ⌥ in every master, as the key and the button.
             Act::Delete => self.delete(cx, ui.input(|input| input.modifiers.alt)),
+            Act::AllInALine(at) => {
+                if let Some(pair) = self.rows.get(at) {
+                    all_glyphs(cx, pair, self.direction(cx));
+                }
+            }
         }
     }
 
     /// Chooses one row and shows its pair in the line.
     fn choose(&mut self, cx: &Cx<'_>, at: usize) {
         let Some(pair) = self.rows.get(at) else { return };
+        if self.open.as_ref().is_some_and(|open| *open != pair.sides()) {
+            self.open = None;
+            self.spread.forget();
+        }
         self.chosen = HashSet::from([pair.sides()]);
         (self.anchor, self.current) = (at, at);
         if let [Some(left), Some(right)] = &pair.glyphs {
@@ -486,6 +631,10 @@ impl Pairs {
                 }
                 Event::Key { key: Key::Backspace | Key::Delete, pressed: true, modifiers, .. } => self.delete(cx, modifiers.alt),
                 Event::Copy => self.copy(ui, cx),
+                Event::Key { key: Key::Escape, pressed: true, .. } => {
+                    self.open = None;
+                    self.spread.forget();
+                }
                 Event::Paste(text) => {
                     if let Some(master) = cx.master() {
                         kern_pairs::paste(cx, master, text);
@@ -502,27 +651,61 @@ impl Pairs {
             let room = (ui.available_width() - 2.0 * (size::CONTROL + gap::XS)).max(0.0);
             let (rect, _) = ui.allocate_exact_size(vec2(room, size::CONTROL), Sense::hover());
             let count = if self.chosen.len() > 1 {
-                format!("{} selected", self.chosen.len())
+                format!("{} selected", grouped(self.chosen.len() as u64))
             } else if self.rows.len() == self.total {
-                pairs_of(self.total as u64)
+                grouped(self.total as u64)
             } else {
-                format!("{} of {}", self.rows.len(), pairs_of(self.total as u64))
+                format!("{} of {}", grouped(self.rows.len() as u64), grouped(self.total as u64))
             };
             words(ui, rect.with_min_x(rect.left() + gap::S), &count, Look::of(ui).quiet);
-            // Every pair a row of groups stands for.
-            let group = self.rows.get(self.current).filter(|pair| {
-                self.chosen.len() == 1 && self.chosen.contains(&pair.sides()) && (pair.left.starts_with('@') || pair.right.starts_with('@'))
-            });
-            if icon_button(ui, "line-add", "Show All Glyphs", group.is_some())
-                && let Some(pair) = group
+            let editable = self.follows.is_none();
+            let pair = self.at_cursor(cx);
+            if icon_button(ui, "plus", "Add the Pair at the Cursor", editable && pair.is_some())
+                && fresh(ui)
+                && let Some(pair) = pair
             {
-                all_glyphs(cx, pair, self.direction(cx));
+                self.add(cx, pair);
             }
-            if icon_button(ui, "trash", "Delete", !self.chosen.is_empty() && self.follows.is_none()) {
+            if icon_button(ui, "minus", "Delete", editable && !self.chosen.is_empty()) && fresh(ui) {
                 self.delete(cx, ui.input(|input| input.modifiers.alt));
             }
         });
     }
+
+    /// The pair of the two letters around the cursor, each as its group where it has one.
+    fn at_cursor(&self, cx: &Cx<'_>) -> Option<Sides> {
+        let (tab, font) = (cx.tab()?, cx.font()?);
+        let caret = tab.caret();
+        let letters = &tab.lines().get(caret.line)?.letters;
+        let direction = self.direction(cx);
+        let side = |at: usize, first: bool| {
+            let glyph = font.glyph(letters.get(at)?)?;
+            Some(super::facing(glyph, direction, first).map_or_else(|| glyph.name.to_string(), |group| format!("@{group}")))
+        };
+        Some((side(caret.at.checked_sub(1)?, true)?, side(caret.at, false)?))
+    }
+
+    /// Adds a pair with the value 0, or goes to the one there is, and opens its value.
+    fn add(&mut self, cx: &Cx<'_>, pair: Sides) {
+        let Some(master) = cx.master() else { return };
+        let there = self.rows.iter().any(|row| row.left == pair.0 && row.right == pair.1);
+        if !there {
+            let direction = self.direction(cx);
+            cx.run("kerning.setPairs", json!({"pairs": [{"left": pair.0, "right": pair.1}], "value": 0, "master": master, "direction": direction}));
+        }
+        // Found in the list once the engine has answered anew.
+        self.from = None;
+        self.wanted = Some(pair);
+    }
+}
+
+/// How many pairs of glyphs a row stands for.
+fn covered_count(font: &Font, direction: &str, sides: [&String; 2]) -> u64 {
+    let members = |side: &str, first: bool| match side.strip_prefix('@') {
+        Some(group) => font.glyphs.iter().filter(|glyph| super::facing(glyph, direction, first) == Some(group)).count() as u64,
+        None => 1,
+    };
+    members(sides[0], true).saturating_mul(members(sides[1], false))
 }
 
 /// Opens a tab with every pair of glyphs the row stands for.

@@ -1,36 +1,39 @@
-//! 20.1.5 Kerning: every pair and group of the master in hand, and the pairs that collide. A click on a pair puts its
-//! letters into the line; a right click opens the row's menu (21.2.17).
+//! 20.1.5 Kerning: every pair of the master in hand in one list, and the letters that touch. A click on a pair puts its
+//! letters into the line; a second click opens every pair the row covers; a right click opens the row's menu (21.2.17).
 
 mod collisions;
 mod contexts;
-mod groups;
 mod line;
 mod pairs;
+mod spread;
 
 use std::collections::HashMap;
 
-use egui::{Rect, pos2, vec2};
+use egui::{Color32, Rect, Sense, Stroke, pos2, vec2};
+use glyphcraft_kit::controls::{icon_button, icon_toggle, search};
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::{Font, Glyph};
 use glyphcraft_kit::menu::{menu_button, menu_row};
 use glyphcraft_kit::state::Mode;
 use glyphcraft_kit::{Cx, Look, Part, Ui, gap, size};
-use glyphcraft_widgets::page_tabs::page_tabs;
 
-/// Glyphs dragged from the panel Glyphs, or out of a group, to be put into a group.
+/// Glyphs dragged from the panel Glyphs, to be put into the group of a side of a row.
 pub struct Dragged(pub Vec<String>);
 
 /// The height of a row with a pair, the room of its picture and of its number.
 const ROW: f32 = 32.0;
-const PICTURE: f32 = 52.0;
+const PICTURE: f32 = 58.0;
 const VALUE: f32 = 46.0;
+/// The room of the line between the search's buttons and the window of the groups.
+const RULE: f32 = 5.0;
 
 #[derive(Default)]
 pub struct Kerning {
-    page: usize,
+    typed: String,
+    /// The letters that touch are listed, in place of the pairs.
+    touching: bool,
     pairs: pairs::Pairs,
     contexts: contexts::Contexts,
-    groups: groups::Groups,
     collisions: collisions::Collisions,
 }
 
@@ -40,21 +43,36 @@ impl Part for Kerning {
             return;
         }
         ui.spacing_mut().item_spacing = vec2(gap::XS, gap::S);
+        self.head(ui, cx);
+        if self.touching {
+            let direction = self.pairs.direction(cx);
+            self.collisions.show(ui, cx, direction, &self.typed);
+        } else if cx.tab().is_some_and(|tab| tab.mode == Mode::Context) {
+            self.contexts.show(ui, cx, &self.typed);
+        } else {
+            self.pairs.show(ui, cx, &self.typed);
+        }
+    }
+}
+
+impl Kerning {
+    /// The search with its buttons.
+    fn head(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         ui.horizontal(|ui| {
-            let width = (ui.available_width() - size::CONTROL - gap::XS).max(size::CONTROL);
-            let pages = ui.allocate_ui(vec2(width, size::CONTROL), |ui| page_tabs(ui, &["Pairs", "Groups", "Collisions"], self.page));
-            self.page = pages.inner.unwrap_or(self.page);
+            let buttons = 4.0 * (size::CONTROL + gap::XS) + RULE + gap::XS;
+            let width = (ui.available_width() - buttons).max(size::CONTROL);
+            search(ui, "Find Pair", &mut self.typed, false, width);
+            self.pairs.filter(ui, cx);
+            if icon_toggle(ui, "pf-intersect", "Letters That Touch", self.touching) {
+                self.touching = !self.touching;
+            }
+            let (rect, _) = ui.allocate_exact_size(vec2(RULE, size::CONTROL), Sense::hover());
+            ui.painter().vline(rect.center().x, rect.shrink(3.0).y_range(), Stroke::new(1.0, Look::of(ui).line));
+            if icon_button(ui, "kern-av", "Kerning Groups…", true) {
+                glyphcraft_widgets::kern_pairs::open_groups(cx, "left", None);
+            }
             menu_button(ui, "more", "Kerning Menu", true, |ui| menu(ui, cx));
         });
-        match self.page {
-            0 if cx.tab().is_some_and(|tab| tab.mode == Mode::Context) => self.contexts.show(ui, cx),
-            0 => self.pairs.show(ui, cx),
-            1 => self.groups.show(ui, cx),
-            _ => {
-                let direction = self.pairs.direction(cx);
-                self.collisions.show(ui, cx, direction);
-            }
-        }
     }
 }
 
@@ -67,6 +85,11 @@ fn menu(ui: &mut Ui, cx: &Cx<'_>) {
     }
 }
 
+/// A number as the list shows it, with a minus sign.
+fn number(value: f64) -> String {
+    glyphcraft_widgets::fields::trimmed(value, 1).replace('-', "−")
+}
+
 /// The columns of a row: the picture of the pair, its two sides and a number.
 struct Columns {
     picture: Rect,
@@ -77,10 +100,11 @@ struct Columns {
 
 impl Columns {
     fn of(row: Rect) -> Columns {
+        let row = row.shrink2(vec2(gap::S, 0.0));
         let picture = row.with_max_x(row.left() + PICTURE);
         let value = row.with_min_x(row.right() - VALUE);
-        let from = picture.right() + gap::S;
-        let width = ((value.left() - gap::S - from - gap::XS) / 2.0).max(0.0);
+        let from = picture.right() + gap::XS;
+        let width = ((value.left() - gap::XS - from - gap::XS) / 2.0).max(0.0);
         let left = Rect::from_min_size(pos2(from, row.top()), vec2(width, row.height()));
         let right = left.translate(vec2(width + gap::XS, 0.0));
         Columns { picture, left, right, value }
@@ -127,8 +151,18 @@ impl<'a> Shown<'a> {
     }
 }
 
-/// Two letters as they stand with `value` between them, set in the font itself, as large as fits `room`.
-fn picture(ui: &Ui, cx: &Cx<'_>, doc: &DocState, master: &str, room: Rect, glyphs: [Option<&str>; 2], value: f64, direction: &str) {
+/// Two letters to draw as they stand with `value` between them.
+struct Letters<'a> {
+    glyphs: [Option<&'a str>; 2],
+    value: f64,
+    direction: &'a str,
+    ink: Color32,
+    /// In the middle of the room, else from its left edge.
+    middle: bool,
+}
+
+/// The letters set in the font itself, `em` points to the em, smaller where they don't fit `room`.
+fn picture(ui: &Ui, cx: &Cx<'_>, doc: &DocState, master: &str, room: Rect, em: f32, letters: &Letters<'_>) {
     if !ui.is_rect_visible(room) {
         return;
     }
@@ -136,26 +170,24 @@ fn picture(ui: &Ui, cx: &Cx<'_>, doc: &DocState, master: &str, room: Rect, glyph
         let glyph = name.and_then(|name| doc.font.glyph(name));
         glyph.and_then(|glyph| glyph.layers.iter().find(|layer| layer.id == master)).map_or(0.0, |layer| layer.width)
     };
-    let [first, second] = glyphs;
-    let (left, right) = if direction == "rtl" { (second, first) } else { (first, second) };
-    let kern = if direction == "vertical" { 0.0 } else { value };
+    let [first, second] = letters.glyphs;
+    let (left, right) = if letters.direction == "rtl" { (second, first) } else { (first, second) };
+    let kern = if letters.direction == "vertical" { 0.0 } else { letters.value };
     let total = width(left) + width(right) + kern;
-    let em = f64::from(doc.font.units_per_em.max(1));
-    // Smaller than the row, so that the letters of two rows stand apart; accents may reach to its edge.
-    let letters = room.shrink2(vec2(0.0, 4.0));
-    let scale = (f64::from(letters.height()) / (em * 1.1)).min(f64::from(room.width()) / total.max(1.0)) as f32;
+    let units = f64::from(doc.font.units_per_em.max(1));
+    let scale = (f64::from(em) / units).min(f64::from(room.width()) / total.max(1.0)) as f32;
     if !scale.is_finite() || scale <= 0.0 {
         return;
     }
-    let start = room.center().x - total as f32 * scale / 2.0;
-    let baseline = letters.top() + letters.height() * 0.75;
-    let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(room));
-    let ink = Look::of(ui).ink;
+    let start = if letters.middle { room.center().x - total as f32 * scale / 2.0 } else { room.left() };
+    let baseline = room.center().y + em * 0.32;
+    // Accents may reach a little beyond the room.
+    let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(room.expand(2.0)));
     if let Some(name) = left {
-        cx.letters.paint(&painter, doc, name, master, pos2(start, baseline), scale, ink);
+        cx.letters.paint(&painter, doc, name, master, pos2(start, baseline), scale, letters.ink);
     }
     if let Some(name) = right {
         let at = start + (width(left) + kern) as f32 * scale;
-        cx.letters.paint(&painter, doc, name, master, pos2(at, baseline), scale, ink);
+        cx.letters.paint(&painter, doc, name, master, pos2(at, baseline), scale, letters.ink);
     }
 }
