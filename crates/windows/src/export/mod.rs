@@ -195,6 +195,8 @@ impl Export {
         let (outcome, installs) = (Rc::clone(&self.outcome), Rc::clone(&self.installs));
         let install = matches!(job.what, What::Install(_));
         let without = if self.page == FONTS { self.without.clone() } else { BTreeSet::new() };
+        // The files of the folder are others after this.
+        self.drawn.forget();
         cx.work_then(
             move |session, _, _| carry_out(session, job).map(|done| done.without(&without)),
             move |_, result| {
@@ -261,8 +263,9 @@ impl Export {
                 self.place(ui, cx, true);
             }
             IMAGES => {
-                count = self.pictures(cx).and_then(|params| self.picture_count(ui, cx, &params));
-                self.images_page(ui, cx, count);
+                let counted = self.pictures(cx).and_then(|params| self.picture_count(ui, cx, &params));
+                count = counted.map(|counted| counted.0);
+                self.images_page(ui, cx, counted);
             }
             _ => {
                 count = Some(1);
