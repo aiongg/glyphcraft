@@ -1,6 +1,7 @@
 //! Placing the items of a text: advances, kerning, lines and wrapping, the writing direction,
 //! and hit testing.
 
+use crate::upright::{self, Orientation};
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
@@ -105,6 +106,10 @@ pub struct Options<'a> {
     /// before lines break, so kerning and substitutions decide where a line ends. Measured items
     /// do not kern from the document's kerning, which the compiled font holds.
     pub measure: Option<Measure<'a>>,
+    /// Vertical text only: columns as a page sets them. A letter of a script written across lies on its side and takes its
+    /// width, spacing and kerning of the line ([`Layout::lies`]); an upright one takes its `.vert` glyph where the features
+    /// give it no form for columns. Off, every item stands upright.
+    pub page_columns: bool,
 }
 
 impl Default for Options<'_> {
@@ -127,6 +132,7 @@ impl Default for Options<'_> {
             cursive: false,
             break_opportunities: false,
             measure: None,
+            page_columns: false,
         }
     }
 }
@@ -199,6 +205,8 @@ pub struct Layout {
     /// With [`Options::bidi`]: the UAX #9 level of every item, each line's trailing blanks reset
     /// to the paragraph's; `None` when every item runs in the layout's direction.
     pub levels: Option<Vec<u8>>,
+    /// With [`Options::page_columns`]: whether each item lies on its side; else empty.
+    pub lies: Vec<bool>,
     breaks: Vec<bool>,
 }
 
@@ -409,6 +417,7 @@ struct Metrics {
     width: f64,
     /// From the glyph's origin up to the top of its vertical advance box.
     top: f64,
+    lies: bool,
     is_break: bool,
     is_space: bool,
 }
@@ -569,15 +578,39 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
         })
         .flatten();
     // A run of the other direction kerns from that direction's table.
-    let opposite = if direction == Direction::Rtl { Direction::Ltr } else { Direction::Rtl };
-    let other: Option<Table<'_>> = match (&levels, index) {
-        (Some(_), Some(i)) => Some(i.table(opposite, master)?),
+    let columns = options.page_columns && direction == Direction::Vertical;
+    // A letter that lies on its side in a column kerns as in a line.
+    let opposite = if direction == Direction::Ltr { Direction::Rtl } else { Direction::Ltr };
+    let other: Option<Table<'_>> = match index {
+        Some(i) if levels.is_some() || columns => Some(i.table(opposite, master)?),
         _ => None,
     };
+    let stands: Vec<Orientation> = if columns {
+        text.items().iter().map(|item| upright::orientation(bidi::char_of(font, item, text.current_glyph()))).collect()
+    } else {
+        Vec::new()
+    };
+    // The items whose run is shaped as a line and turned.
+    let turned: Vec<bool> = stands.iter().map(|stands| *stands == Orientation::Sideways).collect();
 
     let current = text.current_glyph().and_then(|n| font.glyph(n).map(|g| (Arc::<str>::from(n), g)));
     let reader = (options.cursive && direction != Direction::Vertical).then(|| cursive::Reader::new(font));
     let metrics_of = |name: Arc<str>, glyph: &Glyph, item: usize| {
+        // In a column: the glyph's form for columns where the features gave none, and whether it lies on its side.
+        let typed = columns
+            && match text.items().get(item) {
+                Some(Item::Glyph { name: typed, .. }) => **typed == *name,
+                Some(Item::Placeholder) => current.as_ref().is_some_and(|(current, _)| *current == name),
+                _ => false,
+            };
+        let form = typed.then(|| format!("{name}.vert")).and_then(|form| font.glyph(&form).map(|glyph| (Arc::<str>::from(form), &**glyph)));
+        let (name, glyph) = form.unwrap_or((name, glyph));
+        let lies = !name.ends_with(".vert")
+            && match stands.get(item) {
+                Some(Orientation::Sideways) => true,
+                Some(Orientation::TurnsWithout) => typed,
+                Some(Orientation::Upright) | None => false,
+            };
         let own = options.masters.and_then(|masters| masters.get(&item)).and_then(|id| font.masters.iter().position(|m| m.id == *id));
         let (picked, home) = match own.and_then(|own| font.masters.get(own)) {
             Some(master) => {
@@ -593,7 +626,7 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
         let width = finite_or_zero(layer.map_or(0.0, |l| l.width));
         let vo = finite_or_zero(layer.and_then(|l| l.info.vert_origin).unwrap_or(0.0));
         let vw = finite_or_zero(layer.and_then(|l| l.info.vert_width).unwrap_or(asc - desc));
-        let advance = if direction == Direction::Vertical { vw } else { width };
+        let advance = if direction == Direction::Vertical && !lies { vw } else { width };
         let kern_id = index.and_then(|i| i.glyph_id(&name));
         let is_space = glyph.unicodes.first().is_some_and(|u| char::from_u32(*u).is_some_and(char::is_whitespace));
         let ends = reader.as_ref().map(|r| r.ends(glyph, layer)).map(|e| (Arc::clone(&e), e));
@@ -614,7 +647,8 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
             ends,
             advance,
             width,
-            top: asc - vo,
+            top: if lies { 0.0 } else { asc - vo },
+            lies,
             is_break: false,
             is_space,
         }
@@ -637,6 +671,7 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
         advance,
         width: advance,
         top: 0.0,
+        lies: false,
         is_break,
         is_space,
     };
@@ -668,7 +703,7 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
     let mut shaping_error = None;
     if let Some(shaping) = options.shaping.as_ref() {
         let kerned = options.kerning.shows_kerning();
-        let shaped = shape_items(font, text, (direction, levels.as_deref()), options.apart, shaping, kerned);
+        let shaped = shape_items(font, text, (direction, levels.as_deref(), &turned), options.apart, shaping, kerned);
         // As the pairs of the table: two neighbours in one master kern in that, any others in the text's.
         let mut in_own: BTreeMap<&str, Arc<_>> = BTreeMap::new();
         if let (Some(masters), Some(shapers), true) = (options.masters, options.shapers, kerned) {
@@ -677,7 +712,7 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
                     && let Some(shaper) = shapers(id).filter(|own| !std::ptr::eq(*own, shaping.shaper))
                 {
                     in_own
-                        .insert(id, shape_items(font, text, (direction, levels.as_deref()), options.apart, &Shaping { shaper, ..*shaping }, kerned));
+                        .insert(id, shape_items(font, text, (direction, levels.as_deref(), &turned), options.apart, &Shaping { shaper, ..*shaping }, kerned));
                 }
             }
         }
@@ -830,6 +865,12 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
                     other
                 }
             }
+        };
+        // Between an upright letter and one on its side no pair applies.
+        let table = match (first.lies, second.lies) {
+            (false, false) => table,
+            (true, true) => other,
+            _ => None,
         };
         match (table, first.kern_last, second.kern_id) {
             (Some(t), Some(a), Some(b)) => {
@@ -1081,5 +1122,6 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
     let lines = lines.into_iter().enumerate().map(|(l, (items, length))| Line { items, baseline: base(l), length }).collect();
     let ascender = font.metric_pos(drawn, metric::ASCENDER, upm * 0.8);
     let breaks = items.iter().map(|m| m.is_break && wrap).collect();
-    Ok(Layout { placed, lines, direction, line_height: lh, ascender, shaping_error, levels, breaks })
+    let lies = if columns { items.iter().map(|m| m.lies).collect() } else { Vec::new() };
+    Ok(Layout { placed, lines, direction, line_height: lh, ascender, shaping_error, levels, lies, breaks })
 }

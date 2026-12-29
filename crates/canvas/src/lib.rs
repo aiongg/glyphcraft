@@ -329,7 +329,9 @@ impl Part for Canvas {
         let numbers = cx.is_on(NUMBERS).then_some(plan::NUMBERS_ROOM);
         let numbers = numbers.into_iter().chain(cx.types_line().then(|| gaps::needs(cx, tab))).reduce(f64::max);
         let under = |scale: f64| numbers.filter(|_| scale > 0.0).map_or(0.0, |room| room / scale);
-        let width = f64::from(room.width());
+        let extent = (f64::from(room.width()), f64::from(room.height()));
+        // A letter of a column that lies on its side stands up while it is drawn.
+        let upright = tab.open_place().filter(|_| !cx.types_line());
         let before = self.plan.last();
         let reach = |glyph: &str, master: &str| {
             let path = cx.letters.outline(doc, glyph, master).filter(|path| !path.elements().is_empty())?;
@@ -337,29 +339,36 @@ impl Part for Canvas {
             Some((bounds.y0, bounds.y1))
         };
         let apart = under(tab.camera.map_or(1.0, |camera| camera.scale));
-        let mut plan = self.plan.of((doc, &reach), tab, (width, apart), compiled.as_ref(), held);
+        let mut plan = self.plan.of((doc, &reach), tab, (extent, apart), upright, compiled.as_ref(), held);
         see(cx, tab, &plan, &mut self.uses);
         let fit = tab.fit;
         if let Some(fit) = fit.filter(|_| numbers.is_some()) {
             // Once more with the room that belongs to the zoom found.
             let scale = camera::fitted(tab, &plan, cx.font(), fit, room).scale;
-            plan = self.plan.of((doc, &reach), tab, (width, under(scale)), compiled.as_ref(), held);
+            plan = self.plan.of((doc, &reach), tab, (extent, under(scale)), upright, compiled.as_ref(), held);
         }
         let mut camera = match (fit, tab.camera) {
             (Some(fit), _) => camera::fitted(tab, &plan, cx.font(), fit, room),
-            (None, Some(before)) => camera::moved_in(before, camera::large(Some(tab), &plan, cx.font(), &before), room),
+            (None, Some(before)) => {
+                let large = camera::large(Some(tab), &plan, cx.font(), &before);
+                let [wide, high] = [f64::from(room.width()).max(1.0), f64::from(room.height()).max(1.0)];
+                let across = if plan.flow.columns() { Rect::from_min_size(room.min, egui::vec2(high as f32, wide as f32)) } else { room };
+                plan.flow.canvas_camera(camera::moved_in(plan.flow.plan_camera(before), large, across))
+            }
             (None, None) => camera::beginning(&plan, room),
         };
         if cx.tool() != Tool::Text && tab.placeholders_wait() {
             cx.change_tab(glyphcraft_kit::state::Tab::fill_placeholders);
         }
+        // As it looks at the plan: `x` along the lines, `y` across them.
+        let mut seen = plan.flow.plan_camera(camera);
         // The row in the middle of the window stays where it is when the room between the rows changes.
         let spread = self.apart.replace(apart).is_some_and(|last| last.to_bits() != apart.to_bits());
-        if spread && fit.is_none() && !tab.came_back && camera.y != 0.0 {
-            let middle = camera.y + f64::from(room.height()) / 2.0 / camera.scale;
+        if spread && fit.is_none() && !tab.came_back && seen.y != 0.0 {
+            let middle = seen.y + seen.room[1] / 2.0 / seen.scale;
             let at = before.rows.iter().position(|row| row.bottom >= middle);
             if let Some((old, new)) = at.and_then(|at| before.rows.get(at).zip(plan.rows.get(at))) {
-                camera.y += new.top - old.top;
+                seen.y += new.top - old.top;
             }
         }
         let caret = cx.types_line().then(|| (tab.id, tab.caret()));
@@ -368,10 +377,10 @@ impl Part for Canvas {
             let below = numbers.unwrap_or(0.0).min(gaps::needs(cx, tab)) / 2.0 / camera.scale;
             // With what stands over the line: `showing` leaves half the margin itself.
             let over = (plan::HEADING - plan::MARGIN / 2.0) / camera.scale;
-            camera = camera::showing(camera, (x, row.head - over, x, row.bottom + below));
+            seen = camera::showing(seen, (x, row.head - over, x, row.bottom + below));
             // Who types sees the start of the line again as soon as there is room for it.
             if self.before.upgrade().is_none_or(|before| !std::sync::Arc::ptr_eq(&before, &plan)) {
-                camera = camera::at_start(camera, x);
+                seen = camera::at_start(seen, x);
             }
         }
         // A letter that was put into the line, not clicked in it, can stand outside the window.
@@ -384,17 +393,18 @@ impl Part for Canvas {
             && self.open.is_some_and(|(id, _)| id == tab.id)
             && let Some((row, letter)) = open.and_then(|(_, place)| plan.letter(place))
         {
-            camera = camera::showing(camera, (letter.left(), row.head, letter.left() + letter.advance, row.deep));
+            seen = camera::showing(seen, (letter.left(), row.head, letter.left() + letter.advance, row.deep));
         }
         // A change of the font can give the lines another room. The open letter stays where it is, except at the beginning of the
         // page, where what stands over the first line needs that room.
         let stays = open.filter(|_| fit.is_none() && !tab.came_back && !spread && open == self.open).map(|(_, place)| place);
         if let Some(((old_row, old), (row, new))) = stays.and_then(|place| before.letter(place).zip(plan.letter(place)))
             && (old_row.scale, &old.master) == (row.scale, &new.master)
-            && (camera.y != 0.0 || camera::large(Some(tab), &plan, cx.font(), &camera))
+            && (seen.y != 0.0 || camera::large(Some(tab), &plan, cx.font(), &plan.flow.canvas_camera(seen)))
         {
-            camera.y += new.baseline - old.baseline;
+            seen.y += new.baseline - old.baseline;
         }
+        camera = plan.flow.canvas_camera(seen);
         // Another master gives the letters before it other widths, and so does a letter put in beside it. The open letter
         // stays where it is, the others move.
         let letter = open.and_then(|(_, place)| plan.letter(place)).map(|(_, letter)| letter);
@@ -402,12 +412,14 @@ impl Part for Canvas {
             && let Some((stood, letter)) = self.stood.as_ref().zip(letter)
             && (Some(stood.at) == open && stood.master != letter.master || tab.holds_open && stood.at.0 == tab.id)
         {
-            camera.x = letter.x - stood.origin.0 / camera.scale;
-            camera.y = letter.baseline - stood.origin.1 / camera.scale;
+            let (x, y) = plan.flow.to_canvas(letter.origin().0, letter.origin().1);
+            camera.x = x - stood.origin.0 / camera.scale;
+            camera.y = y - stood.origin.1 / camera.scale;
         }
         self.gaps.stay(cx, &plan, &mut camera);
         self.stood = open.zip(letter).map(|(at, letter)| {
-            let origin = ((letter.x - camera.x) * camera.scale, (letter.baseline - camera.y) * camera.scale);
+            let (x, y) = plan.flow.to_canvas(letter.origin().0, letter.origin().1);
+            let origin = ((x - camera.x) * camera.scale, (y - camera.y) * camera.scale);
             Stood { at, master: letter.master.clone(), origin }
         });
         self.open = open;
@@ -512,7 +524,12 @@ impl Part for Canvas {
             foot::show(ui, foot, &Page { look: Look::of(ui), ..page }, &mut self.features, &mut self.strip.styled)
         });
         if let Some((row, letter)) = tab.open_place().filter(|_| large).and_then(|place| plan.letter(place)) {
-            glyphcraft_kit::cx::set_letter_foot(ui, page.screen(letter.x + letter.advance / 2.0, row.bottom));
+            let foot = if plan.flow.columns() {
+                page.screen(letter.x + letter.advance, row.baseline)
+            } else {
+                page.screen(letter.x + letter.advance / 2.0, row.bottom)
+            };
+            glyphcraft_kit::cx::set_letter_foot(ui, foot);
         }
         let before = tab.camera;
         if before != Some(camera) || fit.is_some() || tab.came_back || tab.holds_open {
