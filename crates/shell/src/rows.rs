@@ -99,6 +99,23 @@ fn front(app: &mut App, change: impl FnOnce(&mut Desk, Front) -> Front) {
     app.window.stand.front = change(app.desk(), now);
 }
 
+/// The tab `by` steps on in the row of this window, over those another window holds.
+fn next_tab(app: &mut App, by: isize) {
+    let lists = |now: Front| match now {
+        Front::Glyphs => true,
+        Front::Tab(id) => app.window.tabs.lists(id),
+    };
+    let Some(desk) = app.desk_now() else { return };
+    let mut to = app.window.stand.front;
+    for _ in 0..=desk.tabs().len() {
+        to = desk.step(to, by);
+        if lists(to) {
+            break;
+        }
+    }
+    app.window.stand.front = to;
+}
+
 /// The tab this window shows; `None` in the Glyphs view.
 fn tab(app: &App) -> Option<&Tab> {
     app.desk_now()?.front(app.window.stand.front)
@@ -195,8 +212,8 @@ static ROWS: &[ShellRow] = &[
     },
     ShellRow { row: "view.glyphs", state: |app| ticked(app.window.stand.front == Front::Glyphs), run: |app| app.window.stand.front = Front::Glyphs },
     ShellRow { row: "view.new-tab", state: on, run: new_tab },
-    ShellRow { row: "view.next-tab", state: on, run: |app| front(app, |desk, now| desk.step(now, 1)) },
-    ShellRow { row: "view.previous-tab", state: on, run: |app| front(app, |desk, now| desk.step(now, -1)) },
+    ShellRow { row: "view.next-tab", state: on, run: |app| next_tab(app, 1) },
+    ShellRow { row: "view.previous-tab", state: on, run: |app| next_tab(app, -1) },
     ShellRow { row: "view.reopen-closed-tab", state: can_reopen, run: reopen_tab },
     ShellRow { row: "window.reopen-closed-tab", state: can_reopen, run: reopen_tab },
     ShellRow { row: "window.new-window", state: on, run: App::new_window },

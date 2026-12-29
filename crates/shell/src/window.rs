@@ -37,6 +37,12 @@ pub struct Window {
     pub viewport: Option<egui::ViewportId>,
     /// Where it stands, and where it was put or moved to.
     pub outer: Option<egui::Rect>,
+    /// What it draws in, on the screen; `None` where the system doesn't tell.
+    pub inner: Option<egui::Rect>,
+    /// The tabs of a window that was pulled out of the row (`pulled`).
+    pub own: Option<Vec<TabId>>,
+    /// The tab in front when the tabs were sorted last.
+    pub last_front: glyphcraft_state::Front,
     pub place: Option<egui::Rect>,
     /// A new window opens a step beside this one.
     pub after: Option<egui::Rect>,
@@ -184,6 +190,9 @@ impl Window {
             font,
             viewport: None,
             outer: None,
+            inner: None,
+            own: None,
+            last_front: glyphcraft_state::Front::default(),
             place: None,
             after: None,
             cascade: 24.0,
