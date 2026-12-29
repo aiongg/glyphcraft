@@ -67,6 +67,8 @@ struct Sheet {
     /// The labels and frames.
     marks: Vec<PageMark>,
     lines: Vec<Line>,
+    /// Labels that say the advance width of a line's first glyph: the place in `marks`, and the line.
+    widths: Vec<(usize, usize)>,
 }
 
 /// A glyph in one style.
@@ -156,8 +158,8 @@ pub(super) fn read(p: &Params<'_>, raw: &Value, font: &Font) -> Result<Placed> {
     if !p.bool_or("document", false)? {
         return Err(p.bad(format!("the layout {LAYOUT} proofs the active document: give `document` true")));
     }
-    if p.opt_str("format")?.is_some_and(|format| format != "pdf") {
-        return Err(p.bad(format!("the layout {LAYOUT} makes PDF pages")));
+    if p.opt_str("format")?.is_some_and(|format| format != "pdf" && format != "svg") {
+        return Err(p.bad(format!("the layout {LAYOUT} makes PDF or SVG pages")));
     }
     let size = match p.get("pageSize") {
         None => ProofOptions::default().page_size,
@@ -208,9 +210,18 @@ impl<'a> Reader<'a, '_> {
             sheet.marks.push(PageMark::Frame(numbers(p, Some(value), "boxes")?));
         }
         for value in labels {
-            let map = object(p, value, "a label of `placed`", &["text", "size", "at", "middle"])?;
-            let text = map.get("text").and_then(Value::as_str).filter(|text| text.len() <= MAX_LABEL);
-            let text = text.ok_or_else(|| p.bad(format!("a label of `placed` needs `text` of at most {MAX_LABEL} bytes")))?;
+            let map = object(p, value, "a label of `placed`", &["text", "widthOf", "size", "at", "middle"])?;
+            let text = match (map.get("text"), map.get("widthOf")) {
+                (Some(text), None) => text.as_str().filter(|text| text.len() <= MAX_LABEL),
+                (None, Some(line)) => {
+                    let line = line.as_u64().and_then(|line| usize::try_from(line).ok()).filter(|line| *line < lines.len());
+                    let line = line.ok_or_else(|| p.bad("`widthOf` of a label is the place of one of the sheet's lines, from 0"))?;
+                    sheet.widths.push((sheet.marks.len(), line));
+                    Some("")
+                }
+                _ => None,
+            };
+            let text = text.ok_or_else(|| p.bad(format!("a label of `placed` needs `text` of at most {MAX_LABEL} bytes, or `widthOf`")))?;
             let at = numbers(p, map.get("at"), "at")?;
             sheet.marks.push(PageMark::Label { text: text.to_string(), at, size: size(p, map)?, middle: flag(p, map, "middle")? });
         }
@@ -332,8 +343,8 @@ impl Placed {
         format!("{} {style}", font.family_name).trim().to_string()
     }
 
-    /// The pages as a PDF file, with the letters in their colors or black.
-    pub(super) fn pdf(&self, p: &Params<'_>, source: &Source, color: bool) -> Result<Vec<u8>> {
+    /// The pages as files: one PDF of all of them, or an SVG of each. With the letters in their colors or black.
+    pub(super) fn files(&self, p: &Params<'_>, source: &Source, color: bool, svg: bool) -> Result<Vec<Vec<u8>>> {
         let font = &source.font;
         let finished = crate::finished::finished(font, Some(&source.glyph_data)).unwrap_or_else(|| Arc::clone(font));
         let Making { letters, styles, drawn, .. } = self.letters(p, source, &finished, color)?;
@@ -357,7 +368,10 @@ impl Placed {
             let (_, colors) = colors.as_mut()?;
             colors.drawing(&pages.letters.get(letter)?.name, pixels_per_unit)
         };
-        Ok(glyphcraft_proof::write_pages(&pages, &mut drawing)?)
+        if svg {
+            return (0..pages.pages.len()).map(|page| Ok(glyphcraft_proof::write_page_svg(&pages, page, &mut drawing)?.into_bytes())).collect();
+        }
+        Ok(vec![glyphcraft_proof::write_pages(&pages, &mut drawing)?])
     }
 
     /// The colors of the letters in the style `nth`: at a master those of `finished`.
@@ -421,6 +435,12 @@ impl Placed {
 /// What stands on a sheet; `em` is the font's units per em.
 fn page(sheet: &Sheet, drawn: &[Drawn], em: f64) -> Vec<PageMark> {
     let mut marks = sheet.marks.clone();
+    for (mark, line) in &sheet.widths {
+        let first = sheet.lines.get(*line).and_then(|line| line.glyphs.first()).and_then(|(nth, ..)| drawn.get(*nth));
+        if let (Some(first), Some(PageMark::Label { text, .. })) = (first, marks.get_mut(*mark)) {
+            *text = format!("{}", first.width.round());
+        }
+    }
     for line in &sheet.lines {
         let scale = line.size / em;
         let last = line.glyphs.last().and_then(|(nth, x, _)| Some(x + drawn.get(*nth)?.width));

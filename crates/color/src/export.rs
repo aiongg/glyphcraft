@@ -377,13 +377,18 @@ pub fn plan_between_masters(font: &Font, instance: &str, switches: &Switches) ->
 
 /// Turns the switch `name` on or off for every export of `font`, whatever its masters and instances state.
 pub fn switch_everywhere(font: &mut Font, name: &str, on: bool) {
+    set_everywhere(font, name, Value::Bool(on));
+}
+
+/// Gives the parameter `name` the value `value` for every export of `font`, in place of what its masters and instances state.
+pub fn set_everywhere(font: &mut Font, name: &str, value: Value) {
     for master in Arc::make_mut(&mut font.masters) {
         master.params.remove(name);
     }
     for instance in Arc::make_mut(&mut font.instances) {
         instance.params.remove(name);
     }
-    Arc::make_mut(&mut font.info).params.set(name, Value::Bool(on));
+    Arc::make_mut(&mut font.info).params.set(name, value);
 }
 
 /// Whether any exported glyph has a colour layer, or a master layer marked full colour, on any

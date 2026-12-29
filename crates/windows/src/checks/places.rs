@@ -7,15 +7,17 @@ use egui::{
 };
 use glyphcraft_kit::controls::{Face, button, font_as, fresh, icon_button, words, words_as_in, words_in};
 use glyphcraft_kit::engine::model::Font;
-use glyphcraft_kit::menu::{context_menu, menu_row};
+use glyphcraft_kit::menu::{context_menu, menu_line, menu_row, submenu};
 use glyphcraft_kit::{Cx, Look, gap, icons, size};
 use glyphcraft_widgets::blocks::stop;
 use kurbo::Shape as _;
+use std::collections::BTreeSet;
+use std::rc::Rc;
 
-use super::Deed;
 use super::found::{HINT, Kind, Shows, Spot, Unit, side_name};
 use super::left::{ring, sign};
 use super::values::{self, Values};
+use super::{Deed, How, Marks};
 
 /// What stays free at both sides, and the height of the head.
 pub const SIDE: f32 = 18.0;
@@ -101,7 +103,18 @@ struct Card<'a, 'c> {
 
 /// Shows the units `shown` of `kind`; `at` is the one that was opened last.
 #[expect(clippy::too_many_arguments, reason = "the place, the kind and what is kept of it")]
-pub fn show(ui: &mut Ui, cx: &Cx<'_>, rect: Rect, kind: &Kind, shown: &[usize], at: Option<usize>, values: &mut Values, deeds: &mut Vec<Deed>) {
+pub fn show(
+    ui: &mut Ui,
+    cx: &Cx<'_>,
+    rect: Rect,
+    kind: &Kind,
+    shown: &[usize],
+    at: Option<usize>,
+    marks: &Marks,
+    follows: bool,
+    values: &mut Values,
+    deeds: &mut Vec<Deed>,
+) {
     let Some(doc) = cx.doc() else { return };
     let look = Look::of(ui);
     head(ui, rect.with_max_y(rect.top() + HEAD), kind, shown, deeds);
@@ -116,6 +129,9 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, rect: Rect, kind: &Kind, shown: &[usize], 
     let told = of(|shows| matches!(shows, Shows::Words { .. }));
     let told_top = styles_top + styles.len() as f32 * values::ROW;
     let total = told_top + told.len() as f32 * WORDS + GAP;
+    // What a range of chosen units goes through.
+    let order: Rc<Vec<usize>> = Rc::new(cards.units.iter().chain(&pairs.units).chain(&told).copied().collect());
+    let chosen = Chosen { kind, marks, shown };
 
     let area = rect.with_min_y(rect.top() + HEAD);
     let mut ui = ui.new_child(UiBuilder::new().max_rect(area).id_salt(("places", &kind.check)));
@@ -143,6 +159,11 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, rect: Rect, kind: &Kind, shown: &[usize], 
             };
             to = Some(next).filter(|next| Some(*next) != now);
         }
+        if ui.input(|input| input.key_pressed(Key::Enter))
+            && let Some(unit) = at
+        {
+            deeds.push(Deed::Open(unit));
+        }
     }
     let ringed = keys.as_ref().is_some_and(|keys| keys.ring);
     let mut took = false;
@@ -160,9 +181,10 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, rect: Rect, kind: &Kind, shown: &[usize], 
                 let rect = grid.place(place).translate(start.to_vec2());
                 let response = ui.interact(rect, ui.scope_id().with(("unit", index)), Sense::click());
                 let name = card.name(unit);
-                response.widget_info(|| WidgetInfo::selected(Role::Button, true, at == Some(index), &name));
-                ui.painter().rect_filled(rect, 7.0, look.paper);
-                if at == Some(index) {
+                let marked = marks.units.contains(&index);
+                response.widget_info(|| WidgetInfo::selected(Role::Button, true, marked, &name));
+                ui.painter().rect_filled(rect, 7.0, if marked { look.chosen } else { look.paper });
+                if at == Some(index) && marked {
                     let stroke = Stroke::new(2.0, if ringed { look.hold } else { look.between });
                     ui.painter().rect_stroke(rect, 7.0, stroke, StrokeKind::Outside);
                 } else if response.has_focus() {
@@ -182,13 +204,13 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, rect: Rect, kind: &Kind, shown: &[usize], 
                     icons::paint(ui.painter(), eye.center(), "eye-off", size::ICON, ink);
                     if over.on_hover_text("Ignore…").clicked() {
                         clicked = false;
-                        deeds.push(ignore(kind, Some(glyph)));
+                        deeds.push(ignore(kind, vec![glyph.to_owned()]));
                     }
                 }
-                context_menu(ui, &response, &name, |ui| menu(ui, kind, unit, deeds));
+                chosen.menu(ui, &response, &name, index, &order, deeds);
                 if clicked {
                     (to, took) = (None, true);
-                    deeds.push(Deed::Open(index));
+                    deeds.push(click(ui, &response, index, &order));
                 }
                 response.on_hover_ui(|ui| tip(ui, unit));
             }
@@ -201,34 +223,112 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, rect: Rect, kind: &Kind, shown: &[usize], 
         }
         for at in seen(told_top, WORDS, told.len(), from, until) {
             let Some((index, unit)) = told.get(at).and_then(|at| Some((*at, kind.units.get(*at)?))) else { continue };
-            card.words(ui, row_at(told_top, WORDS, at), index, unit, deeds);
+            card.words(ui, row_at(told_top, WORDS, at), index, unit, &chosen, &order, deeds);
         }
     });
     if took && let Some(keys) = keys.filter(|keys| !keys.has) {
         keys.take(&ui, false);
     }
-    if let Some(unit) = to.and_then(|to| hand.units.get(to)) {
-        deeds.push(Deed::Open(*unit));
+    if let Some(unit) = to.and_then(|to| hand.units.get(to)).copied() {
+        let range = ui.input(|input| input.modifiers.shift);
+        deeds.push(Deed::Mark { unit, how: if range { How::Range } else { How::Alone }, order });
+        if follows && !range {
+            deeds.push(Deed::Open(unit));
+        }
     }
 }
 
-fn ignore(kind: &Kind, glyph: Option<&str>) -> Deed {
-    Deed::Ignore(kind.check.clone(), kind.label.clone(), glyph.map(str::to_owned))
+/// A click chooses as it does in the Glyphs view; a double click opens.
+fn click(ui: &Ui, response: &egui::Response, unit: usize, order: &Rc<Vec<usize>>) -> Deed {
+    if response.double_clicked() {
+        return Deed::Open(unit);
+    }
+    let how = ui.input(|input| {
+        if input.modifiers.shift {
+            How::Range
+        } else if input.modifiers.command {
+            How::Toggle
+        } else {
+            How::Alone
+        }
+    });
+    Deed::Mark { unit, how, order: Rc::clone(order) }
 }
 
-fn menu(ui: &mut Ui, kind: &Kind, unit: &Unit, deeds: &mut Vec<Deed>) {
-    match &unit.ignored {
-        Some(why) => {
+fn ignore(kind: &Kind, glyphs: Vec<String>) -> Deed {
+    Deed::Ignore(kind.check.clone(), kind.label.clone(), glyphs)
+}
+
+/// The kind in hand, what is chosen of it and what is shown.
+struct Chosen<'a> {
+    kind: &'a Kind,
+    marks: &'a Marks,
+    shown: &'a [usize],
+}
+
+impl Chosen<'_> {
+    /// The menu of a unit counts for all that are chosen; on one that isn't, it chooses that one.
+    fn menu(&self, ui: &mut Ui, response: &egui::Response, name: &str, index: usize, order: &Rc<Vec<usize>>, deeds: &mut Vec<Deed>) {
+        let marked = self.marks.units.contains(&index);
+        if response.secondary_clicked() && !marked {
+            deeds.push(Deed::Mark { unit: index, how: How::Alone, order: Rc::clone(order) });
+        }
+        context_menu(ui, response, name, |ui| self.rows(ui, if marked { None } else { Some(index) }, deeds));
+    }
+
+    fn rows(&self, ui: &mut Ui, alone: Option<usize>, deeds: &mut Vec<Deed>) {
+        let kind = self.kind;
+        let taken: Vec<&Unit> = match alone {
+            Some(index) => kind.units.get(index).into_iter().collect(),
+            None => self.marks.units.iter().filter_map(|at| kind.units.get(*at)).collect(),
+        };
+        let (ignored, open): (Vec<&Unit>, Vec<&Unit>) = taken.into_iter().partition(|unit| unit.ignored.is_some());
+        let glyphs = names(open.iter().copied());
+        // A repair of some glyphs needs each of them to be a problem of a glyph; else it is for the whole kind.
+        let in_glyphs = !glyphs.is_empty() && open.iter().all(|unit| unit.glyph().is_some());
+        if kind.repairable && !open.is_empty() {
+            let words = match glyphs.len() {
+                n if in_glyphs && n > 1 => format!("Repair {n} Glyphs…"),
+                _ => "Repair…".to_owned(),
+            };
+            if menu_row(ui, &words, true) {
+                deeds.push(if in_glyphs { Deed::RepairIn(kind.check.clone(), glyphs.clone()) } else { Deed::Repair(kind.check.clone()) });
+            }
+        }
+        let all = names(self.shown.iter().filter_map(|at| kind.units.get(*at)));
+        if menu_row(ui, "Select All Glyphs with This Problem", !all.is_empty()) {
+            deeds.push(Deed::Select(all));
+        }
+        menu_line(ui);
+        if !open.is_empty() {
+            submenu(ui, "Ignore", |ui| {
+                let words = match glyphs.len() {
+                    0 | 1 => "For This Glyph…".to_owned(),
+                    n => format!("For These {n} Glyphs…"),
+                };
+                if menu_row(ui, &words, !glyphs.is_empty()) {
+                    deeds.push(ignore(kind, glyphs.clone()));
+                }
+                if menu_row(ui, "For the Font…", true) {
+                    deeds.push(ignore(kind, Vec::new()));
+                }
+            });
+        }
+        if !ignored.is_empty() {
+            let mut entries: Vec<Option<String>> = ignored.iter().filter_map(|unit| unit.ignored.as_ref()).map(|why| why.glyph.clone()).collect();
+            entries.sort();
+            entries.dedup();
             if menu_row(ui, "Stop Ignoring", true) {
-                deeds.push(Deed::StopIgnoring(kind.check.clone(), why.glyph.clone()));
-            }
-        }
-        None => {
-            if menu_row(ui, "Ignore…", true) {
-                deeds.push(ignore(kind, unit.glyph()));
+                deeds.push(Deed::StopIgnoring(kind.check.clone(), entries));
             }
         }
     }
+}
+
+/// The glyphs these units are problems of, each once.
+fn names<'a>(units: impl Iterator<Item = &'a Unit>) -> Vec<String> {
+    let mut seen = BTreeSet::new();
+    units.filter_map(Unit::glyph).filter(|name| seen.insert(*name)).map(str::to_owned).collect()
 }
 
 /// What the check says of a unit, or why it is ignored and since when.
@@ -253,7 +353,7 @@ fn head(ui: &mut Ui, rect: Rect, kind: &Kind, shown: &[usize], deeds: &mut Vec<D
     let mut row = ui.new_child(UiBuilder::new().max_rect(inner).id_salt("head").layout(Layout::right_to_left(Align::Center)));
     row.spacing_mut().item_spacing.x = gap::S;
     if icon_button(&mut row, "eye-off", "Ignore…", open) {
-        deeds.push(ignore(kind, None));
+        deeds.push(ignore(kind, Vec::new()));
     }
     if kind.repairable && open && button(&mut row, "Repair…") {
         deeds.push(Deed::Repair(kind.check.clone()));
@@ -395,13 +495,15 @@ impl Card<'_, '_> {
     }
 
     /// A row with the master or the style and what the check says; a click leads to it in Font Info.
-    fn words(&self, ui: &mut Ui, rect: Rect, index: usize, unit: &Unit, deeds: &mut Vec<Deed>) {
+    #[expect(clippy::too_many_arguments, reason = "the row, what is chosen and where the click goes")]
+    fn words(&self, ui: &mut Ui, rect: Rect, index: usize, unit: &Unit, chosen: &Chosen<'_>, order: &Rc<Vec<usize>>, deeds: &mut Vec<Deed>) {
         let Shows::Words { master, style, metrics, words: told } = &unit.shows else { return };
         let name = master.as_ref().map_or_else(|| style.clone(), |id| self.master(id));
         let response = ui.interact(rect, ui.scope_id().with(("told", index)), Sense::click());
         response.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{name} {told}").trim_start()));
-        if response.hovered() {
-            ui.painter().rect_filled(rect.expand2(vec2(gap::S, 0.0)), size::RADIUS, self.look.hover);
+        let marked = chosen.marks.units.contains(&index);
+        if marked || response.hovered() {
+            ui.painter().rect_filled(rect.expand2(vec2(gap::S, 0.0)), size::RADIUS, if marked { self.look.chosen } else { self.look.hover });
         }
         if response.has_focus() {
             ring(ui, rect.expand2(vec2(gap::S, 0.0)));
@@ -415,8 +517,11 @@ impl Card<'_, '_> {
         }
         let ink = if name.is_empty() { self.look.text } else { self.look.quiet };
         words(ui, rect.with_min_x(from), told, self.ink(unit, ink));
-        context_menu(ui, &response, &name, |ui| menu(ui, self.kind, unit, deeds));
-        if response.clicked() {
+        chosen.menu(ui, &response, &name, index, order, deeds);
+        if response.clicked() && !response.double_clicked() {
+            deeds.push(click(ui, &response, index, order));
+        }
+        if response.double_clicked() {
             deeds.push(match master {
                 _ if *metrics && (master.is_some() || style.is_empty()) => Deed::Metrics(master.clone()),
                 Some(id) => Deed::Master(id.clone()),

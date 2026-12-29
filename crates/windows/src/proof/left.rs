@@ -65,7 +65,14 @@ impl Proof {
         if Button::new("Save PDF…".to_owned()).enabled(can).show(&mut foot).clicked()
             && let Some(made) = ready
         {
-            save(cx, Rc::clone(&self.said), (*made.asked).clone());
+            save(cx, Rc::clone(&self.said), (*made.asked).clone(), None);
+        }
+        let line = self.want.as_ref().and_then(|(want, ..)| want.line.clone());
+        if let Some(line) = line
+            && Button::new("Save SVG…".to_owned()).enabled(can).show(&mut foot).clicked()
+            && let Some(made) = ready
+        {
+            save(cx, Rc::clone(&self.said), (*made.asked).clone(), Some(line));
         }
     }
 
@@ -202,8 +209,16 @@ impl Proof {
                     }
                 }
             }
-            if sheet == ALL && icon_toggle(ui, "tool-type", "Names", !self.nameless) {
-                self.nameless = !self.nameless;
+            if sheet == ALL {
+                if icon_toggle(ui, "tool-type", "Names", !self.nameless) {
+                    self.nameless = !self.nameless;
+                }
+                if icon_toggle(ui, "numbers", "Code Points", self.codes) {
+                    self.codes = !self.codes;
+                }
+                if icon_toggle(ui, "advance", "Widths", self.widths) {
+                    self.widths = !self.widths;
+                }
             }
             if color && icon_toggle(ui, "palette", "Color", on) {
                 self.color = Some(!on);

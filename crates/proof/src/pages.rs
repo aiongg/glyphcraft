@@ -101,6 +101,83 @@ fn write_up_to(pages: &PlacedPages, drawing: &mut dyn FnMut(usize, f64) -> Optio
     crate::pdf::write_with(&document, None, None, None, Some(letters), most)
 }
 
+/// Writes the marks of page `page` as one SVG file, cropped to what is drawn: the letters as paths in points, in the fills
+/// that `drawing` gives for a letter in color and black otherwise (also where the color is a picture). No foot line and no
+/// labels: the file is artwork.
+pub fn write_page_svg(pages: &PlacedPages, page: usize, drawing: &mut dyn FnMut(usize, f64) -> Option<ColorDrawing>) -> Result<String, ProofError> {
+    let marks = pages.pages.get(page).ok_or_else(|| ProofError::BadOptions("there is no such page".into()))?;
+    let mut bounds = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+    let mut body = String::new();
+    let mut segments_left = MAX_VECTOR_SEGMENTS;
+    for mark in marks {
+        let PageMark::Letter { letter, at: [x, y], scale } = mark else { continue };
+        let Some(found) = pages.letters.get(*letter) else { return Err(ProofError::BadOptions(format!("there is no letter {letter}"))) };
+        let mut path = |segments: &[Segment], fill: &str| {
+            segments_left = segments_left
+                .checked_sub(segments.len())
+                .ok_or_else(|| ProofError::BadOptions(format!("the outlines have more than {MAX_VECTOR_SEGMENTS} segments")))?;
+            let mut data = String::new();
+            let mut point = |data: &mut String, [px, py]: [f64; 2]| {
+                let (px, py) = (x + px * scale, y - py * scale);
+                if px.is_finite() && py.is_finite() {
+                    bounds = [bounds[0].min(px), bounds[1].min(py), bounds[2].max(px), bounds[3].max(py)];
+                }
+                data.push_str(&format!("{} {} ", short(px), short(py)));
+            };
+            for segment in segments {
+                match segment {
+                    Segment::Move(to) => {
+                        data.push('M');
+                        point(&mut data, *to);
+                    }
+                    Segment::Line(to) => {
+                        data.push('L');
+                        point(&mut data, *to);
+                    }
+                    Segment::Quad(by, to) => {
+                        data.push('Q');
+                        point(&mut data, *by);
+                        point(&mut data, *to);
+                    }
+                    Segment::Cubic(first, second, to) => {
+                        data.push('C');
+                        point(&mut data, *first);
+                        point(&mut data, *second);
+                        point(&mut data, *to);
+                    }
+                    Segment::Close => data.push('Z'),
+                }
+            }
+            if !data.is_empty() {
+                body.push_str(&format!("<path fill=\"{fill}\" d=\"{}\"/>\n", data.trim_end()));
+            }
+            Ok::<(), ProofError>(())
+        };
+        match found.color.then(|| drawing(*letter, *scale)).flatten() {
+            Some(ColorDrawing::Fills(fills)) => {
+                for one in &fills {
+                    let [r, g, b] = one.color.map(|part| (part.clamp(0.0, 1.0) * 255.0).round() as u8);
+                    path(&one.segments, &format!("#{r:02x}{g:02x}{b:02x}"))?;
+                }
+            }
+            _ => path(&found.segments, "#000000")?,
+        }
+    }
+    let [left, top, right, bottom] = if bounds[0] <= bounds[2] { bounds } else { [0.0, 0.0, 1.0, 1.0] };
+    let (width, height) = (short(right - left), short(bottom - top));
+    Ok(format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}pt\" height=\"{height}pt\" viewBox=\"{} {} {width} {height}\">\n{body}</svg>\n",
+        short(left),
+        short(top),
+    ))
+}
+
+/// A number with at most three decimals.
+fn short(value: f64) -> f64 {
+    let rounded = (value * 1000.0).round() / 1000.0;
+    if rounded == 0.0 { 0.0 } else { rounded }
+}
+
 fn item(mark: &PageMark, letters: usize) -> Result<Item, ProofError> {
     let numbers = |list: &[f64]| {
         if list.iter().all(|v| v.is_finite()) { Ok(()) } else { Err(ProofError::BadOptions("a place on a page is not a finite number".into())) }

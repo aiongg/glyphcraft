@@ -33,7 +33,7 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, asked: &Asked) {
         list.try_into().ok()
     };
     let many = |key: &str| square.get(key).and_then(Value::as_f64).map_or(0.0, |n| n.clamp(0.0, MOST));
-    let line = Stroke::new(1.0, page.look.drawn.height);
+    let line = Stroke::new(1.0, page.look.drawn.grid);
     let painter = ui.painter();
     if let Some([x0, y0, x1, y1]) = numbers("box") {
         let (whole, columns, rows) = (Rect::from_two_pos(open.at(x0, y0), open.at(x1, y1)), many("columns"), many("rows"));
@@ -62,7 +62,7 @@ fn squares(ui: &Ui, open: &Open<'_>) {
     let Some(sides) = script.and_then(|script| script_param(font, master, SQUARES, Some(script), true)) else { return };
     let (high, low) = (font.metric_pos(master, metric::ASCENDER, 800.0), font.metric_pos(master, metric::DESCENDER, -200.0));
     let (x, y) = (open.layer.width / 2.0, (high + low) / 2.0);
-    let line = Stroke::new(1.0, open.page.look.drawn.height);
+    let line = Stroke::new(1.0, open.page.look.drawn.grid);
     for side in sides.split(',').take(MOST_SQUARES).filter_map(param_number).filter(|side| *side > 0.0) {
         let half = side / 200.0 * f64::from(font.units_per_em);
         let square = Rect::from_two_pos(open.at(x - half, y - half), open.at(x + half, y + half));

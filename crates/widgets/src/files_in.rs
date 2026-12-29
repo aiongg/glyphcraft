@@ -133,7 +133,7 @@ pub fn outlines(cx: &Cx<'_>, files: Vec<PathBuf>, letter: Option<(String, String
 
 /// Whether the font holds icons and no letters: each glyph but .notdef and space has a code of the private area, or there
 /// is no other yet.
-fn is_icon_set(font: &Font) -> bool {
+pub fn is_icon_set(font: &Font) -> bool {
     let mut others = font.glyphs.iter().filter(|glyph| glyph.name != ".notdef" && glyph.name != "space");
     others.all(|glyph| !glyph.unicodes.is_empty() && glyph.unicodes.iter().all(|code| (0xE000..=0xF8FF).contains(code)))
 }

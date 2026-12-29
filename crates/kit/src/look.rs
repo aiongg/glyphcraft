@@ -17,6 +17,11 @@ pub struct Drawn {
     pub zone: Color32,
     pub background: Color32,
     pub layers: Color32,
+    /// The inside of the open letter, the grid behind a character, and the guides of a letter and of the font.
+    pub fill: Color32,
+    pub grid: Color32,
+    pub guide: Color32,
+    pub font_guide: Color32,
     /// How large nodes, handles and anchors are; 1 is normal.
     pub nodes: f32,
 }
@@ -119,6 +124,10 @@ pub const LIGHT: Look = Look {
         background: Color32::from_rgba_premultiplied(0x38, 0x34, 0x43, 0x99),
         layers: rgb(0x9aa1a9),
         nodes: 1.0,
+        fill: Color32::from_rgba_premultiplied(3, 3, 3, 31),
+        grid: rgb(0xd5e2f7),
+        guide: rgb(0x1a5fd6),
+        font_guide: rgb(0xc0271b),
     },
     frame: rgb(0xe9ebed),
     shade: rgb(0xdddfe3),
@@ -171,6 +180,10 @@ pub const DARK: Look = Look {
         background: Color32::from_rgba_premultiplied(0x6f, 0x68, 0x83, 0x99),
         layers: rgb(0x6d747c),
         nodes: 1.0,
+        fill: Color32::from_rgba_premultiplied(27, 28, 28, 31),
+        grid: rgb(0x273244),
+        guide: rgb(0x6ea3ff),
+        font_guide: rgb(0xff7266),
     },
     frame: rgb(0x26282b),
     shade: rgb(0x141618),

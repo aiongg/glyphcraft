@@ -10,6 +10,8 @@ use glyphcraft_kit::{Value, json};
 pub const FORMATS: [&str; 4] = ["otf", "ttf", "woff2", "woff"];
 pub const PICTURES: [(&str, &str); 3] = [("SVG", "svg"), ("PDF", "pdf"), ("PNG", "png")];
 pub const PNG: usize = 2;
+/// What the color tables of the static fonts hold, and the names they are kept under.
+pub const COLOR_FORMATS: [(&str, &str); 4] = [("Automatic", "auto"), ("COLR", "colr"), ("SVG", "svg"), ("COLR and SVG", "both")];
 pub const METRICS: [(&str, &str); 2] = [("Text File", "metrics"), ("AFM", "afm")];
 
 #[derive(Clone, Debug)]
@@ -27,6 +29,11 @@ pub struct Choices {
     pub remove_overlap: bool,
     pub autohint: bool,
     pub color: bool,
+    /// An entry of [`COLOR_FORMATS`], and the palette whose colors the SVG table holds.
+    pub color_format: usize,
+    pub svg_palette: usize,
+    /// Typing an icon's name gives the icon; offered for an icon set.
+    pub icon_names: bool,
     /// One more font for each color palette.
     pub each_palette: bool,
     pub web_page: bool,
@@ -60,6 +67,9 @@ impl Default for Choices {
             remove_overlap: true,
             autohint: true,
             color: true,
+            color_format: 0,
+            svg_palette: 0,
+            icon_names: false,
             each_palette: false,
             web_page: false,
             name_list: false,
@@ -118,13 +128,14 @@ fn place(all: &[(&str, &str)], kept: &Value) -> usize {
 
 impl Choices {
     /// The switches by the names they are kept under.
-    fn switches(&mut self) -> [(&'static str, &mut bool); 14] {
+    fn switches(&mut self) -> [(&'static str, &mut bool); 15] {
         [
             ("static", &mut self.fixed),
             ("variable", &mut self.variable),
             ("removeOverlap", &mut self.remove_overlap),
             ("autohint", &mut self.autohint),
             ("color", &mut self.color),
+            ("iconNames", &mut self.icon_names),
             ("eachPalette", &mut self.each_palette),
             ("webPage", &mut self.web_page),
             ("nameList", &mut self.name_list),
@@ -146,6 +157,8 @@ impl Choices {
                 *on = window.get(key).and_then(Value::as_bool).unwrap_or(*on);
             }
             let get = |key: &str| window.get(key).unwrap_or(&Value::Null);
+            out.color_format = place(&COLOR_FORMATS, get("colorFormat"));
+            out.svg_palette = get("svgPalette").as_u64().and_then(|at| usize::try_from(at).ok()).unwrap_or(0);
             out.left_out = names(get("leftOut"));
             out.variable_out = names(get("variableOut"));
             let marks = get("without").as_object().into_iter().flatten();
@@ -180,6 +193,8 @@ impl Choices {
     /// Keeps them for the font in front. Gives why they could not be kept.
     pub fn keep(mut self, session: &mut Session) -> Option<String> {
         let mut out = json!({
+            "colorFormat": COLOR_FORMATS.get(self.color_format).map_or("auto", |one| one.1),
+            "svgPalette": self.svg_palette,
             "leftOut": self.left_out,
             "variableOut": self.variable_out,
             "without": self.without,

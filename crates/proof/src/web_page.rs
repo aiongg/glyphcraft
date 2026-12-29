@@ -1,9 +1,11 @@
-//! A page beside exported font files where anybody can try the font in a browser ([`WebPage`]): own text, the styles, steps
-//! on the axes, the size, the features, the characters, and the CSS for a page of one's own.
+//! A page beside exported font files where anybody can try the font in a browser ([`WebPage`]): own text, the styles, steps,
+//! sliders and fields for the axes, the size, the features, the characters, and the CSS for a page of one's own.
 //!
-//! The page has no script. Its controls are form fields that CSS reads (`:has()`, `:checked`): a choice sets custom
-//! properties on `body`, and everything set in the font (class `f`) takes its face, its place on the axes and its features
-//! from them. A font whose characters are mostly of private use, an icon font, also gets the list of their names and codes,
+//! The controls are form fields that CSS reads (`:has()`, `:checked`): a choice sets custom properties on `body`, and
+//! everything set in the font (class `f`) takes its face, its place on the axes and its features from them. A font with
+//! axes also has a short script in the page ([`AXIS_SCRIPT`]) for the sliders and fields, which CSS cannot read; without
+//! it those stay hidden and the steps work. The page loads no script from elsewhere.
+//! A font whose characters are mostly of private use, an icon font, also gets the list of their names and codes,
 //! and the CSS a class for each.
 //!
 //! Names come from the fonts and are not trusted. No name stands in the style sheet: each file is a face `f0`, `f1` … there,
@@ -134,6 +136,9 @@ struct Axis {
     tag: String,
     name: String,
     default: f64,
+    /// The ends of the axis in the font.
+    min: f64,
+    max: f64,
     steps: Vec<f64>,
 }
 
@@ -247,6 +252,8 @@ impl WebFont {
                     name: name_of(&font, axis.name_id()).unwrap_or_else(|| tag.trim_end().to_string()),
                     tag: format!("{tag:<4}"),
                     default,
+                    min,
+                    max,
                     steps: steps(min, default, max, instances.iter().filter_map(|one| one.places.get(nth)).copied()),
                 })
             })
@@ -643,7 +650,11 @@ impl WebPage {
                 push(&mut page, format_args!("<span><b class=\"f\">&#x{code:X};</b><bdi>{}</bdi><small>U+{code:04X}</small></span>", escape(name)));
             }
         }
-        push(&mut page, format_args!("</div>\n<h2>CSS</h2>\n<pre dir=\"ltr\">{}</pre>\n</main>\n</body>\n</html>\n", escape(&self.code())));
+        push(&mut page, format_args!("</div>\n<h2>CSS</h2>\n<pre dir=\"ltr\">{}</pre>\n</main>\n", escape(&self.code())));
+        if self.fonts.iter().any(|font| !font.axes.is_empty()) {
+            page.push_str(AXIS_SCRIPT);
+        }
+        page.push_str("</body>\n</html>\n");
         page
     }
 
@@ -675,6 +686,15 @@ impl WebPage {
                 for (step, at) in of.steps.iter().enumerate() {
                     page.push_str(&button("radio", &group, &format!("{group}-{step}"), &num(*at), step == now));
                 }
+                let (first, last) = (of.steps.first().copied().unwrap_or(of.default), of.steps.last().copied().unwrap_or(of.default));
+                let (min, max, value) = (num(of.min.min(first)), num(of.max.max(last)), num(of.default));
+                push(
+                    page,
+                    format_args!(
+                        "<input type=\"range\" data-a=\"--{group}\" min=\"{min}\" max=\"{max}\" step=\"any\" value=\"{value}\" aria-label=\"{name}\" hidden>\
+                         <input type=\"number\" min=\"{min}\" max=\"{max}\" step=\"any\" value=\"{value}\" aria-label=\"{name}\" hidden>"
+                    ),
+                );
                 page.push_str("</div>\n");
             }
         }
@@ -784,6 +804,32 @@ impl WebPage {
     }
 }
 
+/// Shows the slider and the field of each axis and keeps them, the steps and the place in step.
+const AXIS_SCRIPT: &str = "\
+<script>
+for (const axis of document.querySelectorAll('nav .axis')) {
+  const slider = axis.querySelector('input[type=range]'), field = axis.querySelector('input[type=number]');
+  const steps = [...axis.querySelectorAll('input[type=radio]')];
+  const set = (value, from) => {
+    document.body.style.setProperty(slider.dataset.a, value);
+    if (from !== slider) slider.value = value;
+    if (from !== field) field.value = value;
+    for (const step of steps) step.checked = Number(step.nextElementSibling.textContent) === value;
+  };
+  const within = value => Math.min(Number(field.max), Math.max(Number(field.min), value));
+  slider.oninput = () => set(Math.round(slider.value * 100) / 100, slider);
+  field.oninput = () => {
+    const value = field.valueAsNumber;
+    if (value === within(value)) set(value, field);
+  };
+  field.onchange = () => set(within(Number.isFinite(field.valueAsNumber) ? field.valueAsNumber : Number(slider.value)), null);
+  for (const step of steps) step.onchange = () => set(Number(step.nextElementSibling.textContent), step);
+  slider.hidden = field.hidden = false;
+  set(Math.round(slider.value * 100) / 100, slider);
+}
+</script>
+";
+
 /// A letter the font lacks, or all of them when its file is not there, shows in a typewriter face, so that nobody takes
 /// another font for it.
 const STYLE: &str = "\
@@ -798,6 +844,10 @@ nav .axis{display:none}
 nav em{padding:5px 4px;color:var(--quiet);font-style:normal;font-weight:600}
 nav label{position:relative}
 nav input{position:absolute;opacity:0}
+nav .axis input[type=range],nav .axis input[type=number]{position:static;opacity:1;align-self:center}
+nav .axis input[type=range]{width:min(220px,50vw);accent-color:#2b7de9}
+nav .axis input[type=number]{width:6.5em;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--paper);color:var(--ink);font:inherit}
+nav .axis input[hidden]{display:none}
 nav label span{display:block;padding:5px 10px;border-radius:6px;cursor:pointer;color:var(--quiet);overflow-wrap:anywhere}
 nav b{font-size:16px;line-height:20px;font-weight:400}
 nav input:checked+span{background:var(--line);color:var(--ink)}
