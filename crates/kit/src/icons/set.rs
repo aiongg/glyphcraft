@@ -11,6 +11,9 @@ macro_rules! icon_set {
 
 icon_set![
     "advance",
+    "page-across",
+    "page-upright",
+    "palette",
     "anchor",
     "angle",
     "arrows-across",

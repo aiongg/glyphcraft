@@ -60,6 +60,12 @@ impl<T: Send + 'static> Beside<T> {
             cx.work(move |session, _, _| {
                 let away = session.detached_from(font);
                 let begun = away.map_err(|e| e.to_string()).and_then(|away| {
+                    // The browser has no threads: there the window waits.
+                    if cfg!(target_arch = "wasm32") {
+                        let _ = send.send(work(&mut Session::from(away.session())));
+                        ctx.request_repaint_of(asking);
+                        return Ok(());
+                    }
                     let send = send.clone();
                     let ctx = ctx.clone();
                     let begun = std::thread::Builder::new().name("beside the window".to_owned()).spawn(move || {

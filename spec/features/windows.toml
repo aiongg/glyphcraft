@@ -372,18 +372,19 @@ rows = [
 id = "22.2.6"
 name = "Proof"
 what = "Sheets to print or to save as PDF."
-how = "⌘P, or *File › Proof…*"
+how = "⌘P, or *File › Proof…*. ⌘P opens *Current Line* from an open letter, *Selected Glyphs* with glyphs selected in the Glyphs view, else the sheet used last."
 key = "⌘P"
 when = "v1"
 ref = "Glyphs"
 serves = ["13.3.1"]
 rows = [
-  { label = "Sheet", serves = ["13.3.1"], note = "*All Glyphs*, *Selected Glyphs*, *Sizes*, *Text*, *Features*, *Hints and Zones*, *Fonts Side by Side*, *Current Line*" },
+  { label = "Sheet", serves = ["13.3.1"], note = "*All Glyphs*, *Selected Glyphs*, *Sizes*, *Text*, *Features*, *Hints and Zones*, *Side by Side*, *Current Line*, each a small page" },
   { label = "Text", serves = ["13.3.1"], note = "your own, or a sample text" },
   { label = "Master or instance", serves = ["13.3.1"] },
-  { label = "Options", serves = ["13.3.1"], note = "*Filled*, *Nodes*, *Anchors*, *Metrics*, *Names*, *Color*" },
-  { label = "Sheets", serves = ["13.3.1"], note = "the pages as they will be" },
-  { label = "Save…", serves = ["13.3.1"], note = "PDF; the current line also as SVG" },
+  { label = "Options", serves = ["13.3.1"], note = "icons: *Filled*, *Nodes*, *Anchors*, *Metrics*, *Names*, *Color*, those the sheet can use" },
+  { label = "Paper", serves = ["13.3.1"], note = "Letter or A4 by the region of the computer at first, then as used last; upright or across" },
+  { label = "Sheets", serves = ["13.3.1"], note = "all pages below each other, with the number of the one in view" },
+  { label = "Save PDF…", serves = ["13.3.1"], note = "the current line also as SVG" },
   { label = "Print…", serves = ["13.3.1"], note = "opens the print dialog of the system" },
 ]
 

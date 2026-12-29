@@ -241,9 +241,7 @@ details = [
   "Shows the master or instance you choose, as it is now.",
   "Missing characters print as .notdef and are named before printing. *(ours)*",
   "The line you see can be saved as PDF or SVG, also with nodes and guides.",
-]
-open = [
-  ["What does ⌘P do?", "open *Proof* with your line, or the glyphs selected in the Glyphs view."],
+  "⌘P opens the current line from an open letter, the selected glyphs from the Glyphs view, else the sheet used last.",
 ]
 # Left out: Warning about differences between text engines of other apps; command line drawing settings.
 

@@ -4526,6 +4526,7 @@ dependencies = [
  "glyphcraft-widgets",
  "kurbo",
  "serde_json",
+ "sys-locale",
 ]
 
 [[package]]
