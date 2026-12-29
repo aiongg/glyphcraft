@@ -1,4 +1,4 @@
-//! The sheet All Glyphs of 22.2.6 Proof: a grid with a name under each glyph. Each page takes its size from its own
+//! The sheet All Glyphs of 22.2.6 Proof: a grid with the name, the code and the width under each glyph, as chosen. Each page takes its size from its own
 //! tallest and lowest drawing, so that none reaches into another row.
 
 use glyphcraft_geom::Shape as _;
@@ -10,8 +10,10 @@ const MARGIN: f64 = 36.0;
 const FOOT: f64 = 24.0;
 /// The least width and height of a cell, in points.
 const CELL: [f64; 2] = [66.0, 78.0];
-/// The room of the name at the foot of a cell, and of the white around a drawing.
+/// The room of one line of words at the foot of a cell, and of the white around a drawing.
 const NAME: f64 = 13.0;
+/// The distance of two lines of words.
+const LINE: f64 = 11.0;
 const WHITE: f64 = 6.0;
 const NAME_SIZE: f64 = 9.0;
 /// The most sheets the engine prints at once.
@@ -32,8 +34,10 @@ pub struct Sheet {
     pub style_name: String,
     pub page: [f64; 2],
     pub color: bool,
-    /// A name under each glyph.
+    /// A name under each glyph, its code point and its advance width.
     pub names: bool,
+    pub codes: bool,
+    pub widths: bool,
 }
 
 /// A glyph with the box of its drawing (left, bottom, right, top; `None` without one) and its advance, in font units.
@@ -69,9 +73,11 @@ fn drawn<'a>(cx: &Cx<'_>, glyph: &'a Glyph, masters: &[String]) -> Drawn<'a> {
 pub fn request(cx: &Cx<'_>, font: &Font, sheet: &Sheet) -> Result<Value, &'static str> {
     let [width, height] = sheet.page;
     let columns = (((width - 2.0 * MARGIN) / CELL[0]) as usize).max(1);
-    let rows = (((height - 2.0 * MARGIN - FOOT) / CELL[1]) as usize).max(1);
+    let words = [sheet.names, sheet.codes, sheet.widths].into_iter().filter(|on| *on).count();
+    let under = NAME + LINE * words.saturating_sub(1) as f64;
+    let rows = (((height - 2.0 * MARGIN - FOOT) / (CELL[1] - NAME + under)) as usize).max(1);
     let cell = [(width - 2.0 * MARGIN) / columns as f64, (height - 2.0 * MARGIN - FOOT) / rows as f64];
-    let room = [cell[0] - 2.0 * WHITE, cell[1] - NAME - 2.0 * WHITE];
+    let room = [cell[0] - 2.0 * WHITE, cell[1] - under - 2.0 * WHITE];
     let upm = f64::from(font.units_per_em).max(1.0);
     let (masters, style): (Vec<String>, Value) = match &sheet.style {
         Style::Master(id) => (vec![id.clone()], json!({ "master": id })),
@@ -129,8 +135,26 @@ pub fn request(cx: &Cx<'_>, font: &Font, sheet: &Sheet) -> Result<Value, &'stati
                     true => one.glyph.name.chars().take(most.saturating_sub(1)).chain(['…']).collect(),
                     false => one.glyph.name.clone(),
                 };
+                let code = one.glyph.unicodes.first().map(|code| format!("U+{code:04X}")).unwrap_or_else(|| "–".to_owned());
+                // The lines from the lowest up: width, code, name.
+                let mut base = upper + cell[1] - 4.0;
+                let mut write = |mut label: Value| {
+                    if let Some(map) = label.as_object_mut() {
+                        map.insert("size".to_owned(), json!(NAME_SIZE));
+                        map.insert("at".to_owned(), json!([middle, base]));
+                        map.insert("middle".to_owned(), json!(true));
+                    }
+                    names.push(label);
+                    base -= LINE;
+                };
+                if sheet.widths {
+                    write(json!({ "widthOf": at }));
+                }
+                if sheet.codes {
+                    write(json!({ "text": code }));
+                }
                 if sheet.names {
-                    names.push(json!({ "text": name, "size": NAME_SIZE, "at": [middle, upper + cell[1] - 4.0], "middle": true }));
+                    write(json!({ "text": name }));
                 }
             }
             json!({ "lines": lines, "labels": names })
