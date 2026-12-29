@@ -120,13 +120,15 @@ fn is_tab(event: &Event) -> Option<Modifiers> {
 
 /// Called in each frame in which the page reads the keys: Tab is then the page's, which goes from node to node with it.
 pub fn page_reads_keys(ctx: &Context) {
-    let pass = ctx.cumulative_frame_nr();
-    ctx.data_mut(|data| data.insert_temp(page_id(ctx.viewport_id()), pass));
+    // Both are read before the data is locked: each read locks the context too.
+    let (key, pass) = (page_id(ctx.viewport_id()), ctx.cumulative_frame_nr());
+    ctx.data_mut(|data| data.insert_temp(key, pass));
 }
 
 /// The Tabs kept for the page since the last call, with the keys held with them.
 pub fn page_tabs(ctx: &Context) -> Vec<Modifiers> {
-    ctx.data_mut(|data| data.remove_temp(tabs_id(ctx.viewport_id()))).unwrap_or_default()
+    let key = tabs_id(ctx.viewport_id());
+    ctx.data_mut(|data| data.remove_temp(key)).unwrap_or_default()
 }
 
 /// Tab and Shift+Tab, before anything else reads them. While the page reads the keys and nothing has them, the key is kept

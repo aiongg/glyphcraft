@@ -64,13 +64,14 @@ fn card_id(ctx: &egui::Context) -> egui::Id {
 }
 
 fn card_shown(ctx: &egui::Context) {
-    let frame = ctx.cumulative_frame_nr();
-    ctx.data_mut(|data| data.insert_temp(card_id(ctx), frame));
+    let (key, frame) = (card_id(ctx), ctx.cumulative_frame_nr());
+    ctx.data_mut(|data| data.insert_temp(key, frame));
 }
 
 /// Whether a message stands at a letter or at a field. No hint comes over it.
 pub fn shows(ctx: &egui::Context) -> bool {
-    let shown: Option<u64> = ctx.data(|data| data.get_temp(card_id(ctx)));
+    let key = card_id(ctx);
+    let shown: Option<u64> = ctx.data(|data| data.get_temp(key));
     shown.is_some_and(|frame| ctx.cumulative_frame_nr().saturating_sub(frame) <= 1)
 }
 
