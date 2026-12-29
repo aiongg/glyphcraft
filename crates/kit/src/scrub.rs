@@ -97,6 +97,22 @@ pub fn row_drag_given_up(ui: &Ui) -> bool {
     escaped
 }
 
+/// For something a part of the window drags itself, such as a mark on a line that stands for a number: called in each frame of the
+/// drag, once, while [`fresh`]. The commands the part runs in that frame are shown as previews then, and are one step of Undo at the
+/// end. `back`: nothing is changed against the start; `over`: the button is up. `true` once Esc gave the drag up: the part forgets it.
+pub fn own_drag(ui: &Ui, back: bool, over: bool) -> bool {
+    let ctx = ui.ctx();
+    let escaped = ESCAPED.take() || !escape_places(ctx).is_empty();
+    GOING.set(Some(Step { back: back || escaped, over: over || escaped }));
+    SEEN.set(Some((ctx.viewport_id(), ctx.cumulative_frame_nr())));
+    escaped
+}
+
+/// Forgets an Esc from before the press: called where [`own_drag`] begins.
+pub fn own_drag_begins() {
+    ESCAPED.set(false);
+}
+
 /// Keeps an Esc for the drag that goes on. For a place that closes itself on Esc: it may leave the field out in that very frame.
 pub fn hear_escape(ctx: &Context) {
     if goes_on(ctx) && !escape_places(ctx).is_empty() {

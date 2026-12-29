@@ -33,6 +33,7 @@
 //! | [`kern_pairs`] | the sides of a kerning pair, the pairs selected in the panel, renamed groups and pasted pairs |
 //! | [`forms`] | the submenu Add Form and the glyphs it makes |
 //! | [`copied_glyphs`] | the glyphs on the clipboard, and pasting those whose names the font has |
+//! | [`gripped`] | the handles that the panel Curves and the open letter show each other |
 //! | [`beside`] | longer work on a copy of the font, on a thread of its own |
 #![forbid(unsafe_code)]
 
@@ -59,6 +60,7 @@ pub mod forms;
 pub mod glyph_cell;
 pub mod glyph_menu;
 pub mod grip;
+pub mod gripped;
 pub mod isolate;
 pub mod kern_pairs;
 pub mod keyed;

@@ -17,6 +17,7 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, overlays: &[Overlay], at: &dyn Fn(
     let near = |at: &Pos2| at.x.abs() < FAR && at.y.abs() < FAR;
     let thin = Stroke::new(1.0, look.hand);
     let mut way: Vec<Pos2> = Vec::new();
+    let mut badges: Vec<egui::Rect> = Vec::new();
     for overlay in overlays {
         match overlay {
             Overlay::Polygon { kind, points } => {
@@ -62,6 +63,11 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, overlays: &[Overlay], at: &dyn Fn(
                 if near(&at) {
                     let galley = painter.layout_no_wrap(text.clone(), FontId::proportional(size::SMALL), look.pane);
                     let ground = Align2::LEFT_TOP.anchor_size(at, galley.size()).expand2(vec2(gap::XS, 2.0));
+                    // The handles of several curves have a number each; one that would cover another is left out.
+                    if badges.iter().any(|other| other.intersects(ground)) {
+                        continue;
+                    }
+                    badges.push(ground);
                     painter.rect_filled(ground, size::RADIUS, look.text);
                     painter.galley(at, galley, look.pane);
                 }
