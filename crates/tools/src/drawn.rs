@@ -17,6 +17,11 @@ use crate::spaced::spaced;
 const MAX_MADE: usize = 128;
 /// How many times the accuracy of the smoothing the line may stray from the hand, so that its tremor gets no nodes.
 const CALM: f64 = 2.5;
+/// How far to either side along the line the positions of the hand are averaged at the usual smoothing, in screen points,
+/// before the fit: a tremor shorter than that goes.
+const STEADY: f64 = 10.0;
+/// Most positions an averaged line has.
+const MAX_STEADY: usize = 4_000;
 /// The nearest two nodes are set, in screen points. Corners stay where the hand turned.
 const APART: f64 = 14.0;
 /// How far a node may lie from where it was put, in units.
@@ -69,12 +74,13 @@ impl Drawn {
     fn fit(&self, smoothing: f64) -> Option<Vec<Node>> {
         let accuracy = smoothing_accuracy(smoothing);
         let within = self.unit * accuracy * CALM;
+        let reach = self.unit * STEADY * accuracy.min(2.0);
         let near = self.unit * accuracy.max(MIN_SAMPLE);
         let way = if self.closed { without_overshoot(&self.way, self.unit * CORNER_ARM) } else { &self.way };
         let corners = corners(way, self.closed, self.unit * CORNER_ARM, accuracy);
         let fitted = match corners.first() {
-            None if self.closed => fit_polyline(way, within, true),
-            None => fit_polyline(&ends_cleared(way, near), within, false),
+            None if self.closed => fit_polyline(&steadied(way, reach, true), within, true),
+            None => open_run(&ends_cleared(way, near), reach, within),
             Some(&first) => {
                 // A closed line is fitted from its first corner round to the same corner.
                 let (way, cuts): (Vec<Point>, Vec<usize>) = if self.closed {
@@ -87,7 +93,7 @@ impl Drawn {
                 for pair in cuts.windows(2) {
                     let &[from, to] = pair else { continue };
                     let run = ends_cleared(way.get(from..=to).unwrap_or_default(), near);
-                    let run = fit_polyline(&run, within, false);
+                    let run = open_run(&run, reach, within);
                     let goes_on = !out.is_empty();
                     out.extend(run.elements().iter().filter(|el| !(goes_on && matches!(el, PathEl::MoveTo(_)))).copied());
                 }
@@ -121,6 +127,59 @@ impl Drawn {
         };
         self.made.iter().rev().find(|(_, nodes)| is(nodes)).map(|(smoothing, _)| *smoothing)
     }
+}
+
+/// The curves of a piece of the line that has two ends: one straight line where the hand only shook about it.
+fn open_run(way: &[Point], reach: f64, within: f64) -> BezPath {
+    let way = steadied(way, reach, false);
+    if let (Some(&first), Some(&last)) = (way.first(), way.last()) {
+        let chord = last - first;
+        let length = chord.hypot();
+        let off = |p: &Point| {
+            let along = if length > 0.0 { ((*p - first).dot(chord) / (length * length)).clamp(0.0, 1.0) } else { 0.0 };
+            dist(*p, first + chord * along)
+        };
+        if length > within && way.iter().all(|p| off(p) <= within) {
+            let mut line = BezPath::new();
+            line.move_to(first);
+            line.line_to(last);
+            return line;
+        }
+    }
+    fit_polyline(&way, within, false)
+}
+
+/// `way` in evenly spaced positions, each the mean of those up to `reach` along the line to either side. The two ends of an
+/// open line stay, and near them the mean reaches only as far as the end.
+fn steadied(way: &[Point], reach: f64, closed: bool) -> Vec<Point> {
+    const PER_REACH: usize = 4;
+    let line = Measured::new(way, closed);
+    if way.len() < 3 || !(line.length > 0.0 && reach > 0.0) {
+        return way.to_vec();
+    }
+    let count = ((line.length / reach * PER_REACH as f64).ceil() as usize).clamp(2, MAX_STEADY);
+    let step = line.length / count as f64;
+    let ends = if closed { count } else { count + 1 };
+    let even: Vec<Point> = (0..ends).filter_map(|i| line.place(i as f64 * step)).collect();
+    let len = even.len();
+    let half = ((reach / step).round() as usize).min(len.saturating_sub(1) / 2);
+    // Twice, so that the far positions weigh less than the near ones.
+    let mean = |from: &[Point]| -> Vec<Point> {
+        (0..len)
+            .map(|i| {
+                let half = if closed { half } else { half.min(i).min(len - 1 - i) };
+                let (mut x, mut y) = (0.0, 0.0);
+                for k in 0..=2 * half {
+                    if let Some(p) = from.get((i + len + k - half) % len) {
+                        (x, y) = (x + p.x, y + p.y);
+                    }
+                }
+                let n = (2 * half + 1) as f64;
+                Point::new(x / n, y / n)
+            })
+            .collect()
+    };
+    mean(&mean(&even))
 }
 
 /// A closed line whose end lies within `reach` of its start, up to where it comes nearest to it: what the hand drew past
