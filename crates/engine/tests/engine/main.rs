@@ -129,6 +129,7 @@ mod determinism;
 mod dialog_registry;
 mod dialog_sessions;
 mod dialogs;
+mod dimension_cuts;
 mod display_strings;
 mod drag_aids;
 mod dump_normalize;

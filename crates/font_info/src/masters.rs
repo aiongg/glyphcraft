@@ -17,7 +17,6 @@ use glyphcraft_widgets::side_list::{self, Did, Item};
 use glyphcraft_widgets::{Answer, Asked};
 
 use crate::carry::Came;
-use crate::dimensions::Dimensions;
 use crate::master_parts::{self, part};
 use crate::other_glyphs::{self, Offer};
 use crate::page::{self, Naming, Word, field_row};
@@ -62,7 +61,6 @@ pub struct Masters {
     pub proposed: Asked,
     /// The line spacing of the first chosen master as a build has it, and the rows it was worked out from.
     pub spacing: Option<(Rc<Value>, String, Option<Spacing>)>,
-    dimensions: Dimensions,
 }
 
 impl Masters {
@@ -86,7 +84,6 @@ impl Masters {
             stems: Finder::default(),
             proposed: Asked::default(),
             spacing: None,
-            dimensions: Dimensions::default(),
         }
     }
 
@@ -243,7 +240,6 @@ impl Masters {
         master_parts::stems(self, ui, cx, hand, answer, of, first);
         master_parts::spacing(self, ui, cx, hand, answer, of, first);
         master_parts::parameters(&mut self.sheet, ui, cx, hand, answer);
-        self.dimensions.show(ui, cx, hand, &masters);
         let stated = Row::all(answer, "numbers");
         if !stated.is_empty() {
             part(ui, "Number Values", |_| {});
@@ -549,17 +545,6 @@ fn add_master(cx: &Cx<'_>, hand: &Hand, next: &Next, command: &'static str, para
         let answer = session.execute(command, &params).map_err(|e| glyphcraft_kit::plain(&e))?;
         *next.borrow_mut() = Some(ids(session).into_iter().filter(|id| !before.contains(id)).collect());
         Ok(warnings(&answer))
-    });
-}
-
-/// The small names over the columns of numbers.
-pub fn heads(ui: &mut Ui, names: &[&str]) {
-    cells(ui, |ui| {
-        ui.allocate_exact_size(vec2(LABEL, size::SMALL), Sense::hover());
-        for name in names {
-            let (place, _) = ui.allocate_exact_size(vec2(FIELD, size::CONTROL), Sense::hover());
-            words(ui, place, name, Look::of(ui).quiet);
-        }
     });
 }
 

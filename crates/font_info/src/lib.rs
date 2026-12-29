@@ -9,7 +9,6 @@ mod axis_mappings;
 mod carry;
 mod code;
 mod colors;
-mod dimensions;
 mod entries;
 mod examples;
 mod exports;

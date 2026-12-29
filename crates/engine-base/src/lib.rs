@@ -35,6 +35,7 @@ pub mod color_drawing;
 pub mod crash_reports;
 pub mod detached;
 pub mod dialog;
+pub mod dimension_cuts;
 pub mod doc_ref;
 pub mod edit_tabs;
 pub mod events;
@@ -279,10 +280,12 @@ pub fn follow_nodes(old: &Font, next: &mut Font, done: &Renumbered, outside: boo
     }
 }
 
-/// [`follow_nodes`] for the global guides and metric lines of the masters and for the stored selections of the glyphs.
+/// [`follow_nodes`] for the global guides and metric lines of the masters, for the stored selections of the glyphs and for their
+/// dimension cuts.
 fn follow_outside(old: &Font, next: &mut Font, done: &Renumbered, upkeep: &mut Upkeep) {
     glyphcraft_hinting::follow_masters(old, next, done, upkeep);
     cmd::selections::follow(old, next, done);
+    dimension_cuts::follow(old, next, done);
 }
 
 /// A command's result with what the hint upkeep did added as `hintUpkeep` (`removed`: one

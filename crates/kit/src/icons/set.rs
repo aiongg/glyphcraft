@@ -160,6 +160,7 @@ icon_set![
     "outline",
     "pane-left",
     "pane-right",
+    "panel-dimensions",
     "panel-glyph-info",
     "panel-glyphs",
     "panel-history",

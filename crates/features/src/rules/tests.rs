@@ -495,7 +495,7 @@ fn a_rule_with_something_left_is_not_reported() {
 fn what_is_not_certain_is_said() {
     let unsure = |code: &str, at: usize| assert_eq!((taken_of(code, at).0, taken_of(code, at).1), (false, false), "{code}");
     // The f comes back, before or in between.
-    unsure("sub f by f.short;\nsub x f.short' by f;\nsub a f' by f.alt;", 2);
+    unsure("sub f by f.short;\nsub x f.short' by f;\nsub y by x;\nsub a f' by f.alt;", 3);
     unsure("sub [f x] by [f.short f];\nsub a f' by f.alt;", 1);
     // A named lookup, a language, a condition, flags, lookups that stand elsewhere, code that is not understood.
     unsure("lookup one { sub f by f.short; } one;\nsub a f' by f.alt;", 1);
