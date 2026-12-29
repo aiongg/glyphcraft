@@ -10,6 +10,7 @@ use egui::{Color32, CornerRadius, Mesh, Pos2, Rect, Sense, Shape as Paint, Strok
 use glyphcraft_kit::controls::{fresh, icon_button, words_in};
 use glyphcraft_kit::engine::color::layers::{ColorLayerKind, kind};
 use glyphcraft_kit::engine::color::paint::takes_paint;
+use glyphcraft_kit::engine::color::palette;
 use glyphcraft_kit::engine::model::Shape;
 use glyphcraft_kit::part::Live;
 use glyphcraft_kit::{Ask, Cx, Look, Tool, Value, gap, icons, json, size};
@@ -17,7 +18,7 @@ use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::color_pick::{Picker, Rgba, hex, paint_swatch, parse};
 use glyphcraft_widgets::fields::Num;
 
-use crate::layers::{color_steps, show_drawing};
+use crate::layers::{batch, color_steps, show_drawing};
 
 /// The palette index of the text's color.
 const TEXT: u64 = 0xFFFF;
@@ -129,10 +130,11 @@ impl Goes {
         }
     }
 
-    /// Why the controls are gray.
-    fn why(&self) -> Option<&str> {
+    /// Why the controls are gray. `none`: the palette has no color yet.
+    fn why(&self, none: bool) -> Option<&str> {
         match self {
             Goes::To(_) => None,
+            Goes::Lacks(_) if none => Some("Add a color with + below, then click it: that makes a color drawing"),
             Goes::Lacks(_) => Some("Click a color below: it makes a color drawing"),
             Goes::No(why) => Some(why),
         }
@@ -145,25 +147,40 @@ impl Lacking {
     pub(super) fn fill(&self, cx: &Cx<'_>, row: usize) {
         let (Some(font), Some(master)) = (cx.font(), cx.master()) else { return };
         let Some(glyph) = font.glyph(&self.glyph) else { return };
+        // Another master can be empty, drawn otherwise or have fewer colors: its drawing gets no color.
+        let takes_color = |id: &str| {
+            let Some(layer) = glyph.layer(id) else { return false };
+            let takes = |shape: &Shape| takes_paint(font, id, shape);
+            let shapes = match self.shapes.as_slice() {
+                [] => layer.shapes.iter().any(takes),
+                picked => picked.iter().all(|at| layer.shapes.get(*at).is_some_and(takes)),
+            };
+            shapes && palette::read(font, Some(id)).is_ok_and(|palettes| row < palettes.rows())
+        };
+        let filled: Vec<String> = font.masters.iter().map(|one| one.id.clone()).filter(|id| id == master || takes_color(id)).collect();
         let (steps, master) = (color_steps(font, glyph), master.to_owned());
         let (name, shapes) = (self.glyph.clone(), self.shapes.clone());
         cx.work(move |session, desk, stand| {
+            // Two batches: after every command of its own the whole font is checked for what its file can't hold.
             let done = session.one_step("Color Letter", |session| {
+                let made = session.execute("command.batch", &batch("Color Letter", &steps))?;
                 let mut own = None;
-                for (command, params) in &steps {
-                    let made = session.execute(command, params)?;
-                    let Some(layer) = made["layer"].as_str() else { continue };
+                let mut fills = Vec::new();
+                for made in made["results"].as_array().into_iter().flatten() {
+                    let (Some(layer), Some(of)) = (made["layer"].as_str(), made["master"].as_str()) else { continue };
+                    if !filled.iter().any(|id| id == of) {
+                        continue;
+                    }
                     let mut params = json!({"glyph": name, "layer": layer, "color": {"palette": row}});
                     if let Some(map) = params.as_object_mut().filter(|_| !shapes.is_empty()) {
                         map.insert("shapes".to_owned(), json!(shapes));
                     }
-                    let filled = session.execute("attributes.setFillColor", &params);
-                    if made["master"].as_str() == Some(master.as_str()) {
-                        filled?;
+                    fills.push(("attributes.setFillColor", params));
+                    if of == master {
                         own = Some(layer.to_owned());
                     }
-                    // Another master can be empty, drawn otherwise or have fewer colors: its drawing stays as it is.
                 }
+                session.execute("command.batch", &batch("Color Letter", &fills))?;
                 Ok(own)
             });
             match done {
@@ -335,7 +352,7 @@ impl Front {
         self.any_gradient = told.as_ref().is_some_and(|told| told.any_gradient);
         self.stops = told.as_ref().and_then(|told| told.stops().cloned());
         let selection = on.zip(told.as_ref());
-        let why = goes.why();
+        let why = goes.why(palette.colors.is_empty());
         if !ui.input(|input| input.pointer.any_down()) {
             self.widthless = told.as_ref().is_some_and(Told::thin);
         }

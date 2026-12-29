@@ -27,10 +27,10 @@ pub(super) fn at(here: &Here<'_>, place: &Place, mut params: Value) -> Value {
     params
 }
 
-type Step = (&'static str, Value);
+pub(crate) type Step = (&'static str, Value);
 
 /// The commands as one: one step of Undo, and when one of them is refused none takes effect.
-fn batch(label: &str, steps: &[Step]) -> Value {
+pub(crate) fn batch(label: &str, steps: &[Step]) -> Value {
     let steps: Vec<Value> = steps.iter().map(|(command, params)| json!({"command": command, "params": params})).collect();
     json!({"label": label, "steps": steps})
 }
