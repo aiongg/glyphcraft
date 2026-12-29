@@ -9,7 +9,7 @@ use egui::{Rect, RichText, ScrollArea, Sense, Ui, pos2, vec2};
 use glyphcraft_kit::dialog::{Button, Dialog, Given};
 use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, Value, gap, json, plain, size};
 use glyphcraft_widgets::blocks::{PickedGlyph, glyph_choice, marked_pair, warning};
-use glyphcraft_widgets::code_place::{show_exports, show_master};
+use glyphcraft_widgets::code_place::{show_exports, show_master, show_metrics, show_names};
 use glyphcraft_widgets::fields::{Cursor, typing_lines};
 
 use crate::opened::{Opened, Spotted};
@@ -121,6 +121,8 @@ enum Deed {
     StopIgnoring(String, Option<String>),
     Select(Vec<String>),
     Master(String),
+    /// Font Info at the vertical metrics.
+    Metrics(Option<String>),
     Exports,
     FontInfo,
     /// A parameter of one instance.
@@ -384,7 +386,8 @@ impl Checks {
             }),
             Deed::Master(id) => show_master(ui, cx, &id),
             Deed::Exports => show_exports(ui, cx),
-            Deed::FontInfo => cx.open("22.1"),
+            Deed::FontInfo => show_names(ui, cx),
+            Deed::Metrics(master) => show_metrics(ui, cx, master.as_deref()),
             Deed::StopIgnoring(check, glyph) => {
                 let mut asked = json!({ "check": check });
                 match glyph {
