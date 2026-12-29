@@ -142,6 +142,8 @@ pub(super) fn show(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>
         }
     }
     if let Some(strip) = strip {
+        // Room below the rows, so that the last of them can be scrolled out from under the bar.
+        ui.allocate_space(vec2(width, ROW));
         let look = Look::of(ui);
         let lit = matches!(landing, Some(Landing::Below));
         ui.painter().rect_filled(strip, 0.0, look.paper);
