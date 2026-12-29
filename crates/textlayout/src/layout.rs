@@ -15,7 +15,7 @@ use crate::bidi::{self, Embedding};
 use crate::cursive::{self, Ends, Meeting};
 use crate::linebreak::{self, Break};
 use crate::measure::{self, Measure};
-use crate::shape::{Shaping, shape_items};
+use crate::shape::{On, Shaping, shape_items};
 use crate::text::{Item, Text};
 
 /// The master parameter that sets the distance between lines.
@@ -365,6 +365,8 @@ struct ExtraGlyph {
     width: f64,
     top: f64,
     moved: (f64, f64),
+    room: bool,
+    on: Option<On>,
 }
 
 /// What one item contributes before line breaking.
@@ -382,6 +384,9 @@ struct Metrics {
     /// What features added to the advances, and moved the first glyph by.
     spacing: f64,
     moved: (f64, f64),
+    /// Of a shaped first glyph: whether it takes room, and the glyph the compiled font puts it on.
+    room: bool,
+    on: Option<On>,
     /// Shaping merged the item's glyph into an earlier item's.
     merged: bool,
     /// The cursive anchors of the first glyph, whose `entry` counts, and of the last one, whose
@@ -401,19 +406,46 @@ impl Metrics {
         self.advance - self.extra.iter().map(|e| e.advance).sum::<f64>()
     }
 
+    /// The last glyph after the first that is no mark on another.
+    fn last(&self) -> Option<&ExtraGlyph> {
+        self.extra.iter().rfind(|e| e.on.is_none())
+    }
+
     /// The advance of the last glyph.
     fn last_advance(&self) -> f64 {
-        self.extra.last().map_or(self.advance, |e| e.advance)
+        self.last().map_or(self.first_advance(), |e| e.advance)
     }
 
     /// What features moved the last glyph by.
     fn last_moved(&self) -> (f64, f64) {
-        self.extra.last().map_or(self.moved, |e| e.moved)
+        self.last().map_or(self.moved, |e| e.moved)
     }
 }
 
 fn finite_or_zero(v: f64) -> f64 {
     if v.is_finite() { v } else { 0.0 }
+}
+
+/// Puts the marks on the glyphs the compiled font has them on, where those stand now.
+fn put_on(items: &[Metrics], placed: &mut [Placed]) {
+    // Where the glyphs with room stand, in the order of the text.
+    let mut under: Vec<(f64, f64)> = Vec::new();
+    for (m, p) in items.iter().zip(placed) {
+        let first = (m.room, m.on, &mut p.x, &mut p.y);
+        let more = m.extra.iter().zip(&mut p.extra).map(|(e, (_, x, y))| (e.room, e.on, x, y));
+        for (room, on, x, y) in std::iter::once(first).chain(more) {
+            match on {
+                Some(on) => {
+                    let base = under.len().checked_sub(on.back.saturating_add(1)).and_then(|at| under.get(at));
+                    if let Some((base_x, base_y)) = base {
+                        (*x, *y) = (base_x + on.x, base_y + on.y);
+                    }
+                }
+                None if room => under.push((*x, *y)),
+                None => {}
+            }
+        }
+    }
 }
 
 /// The layer item `item` of `text` shows `glyph` in when it is picked: the item's own ([`Text::layer_of`]), else the one
@@ -542,6 +574,8 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
             extra: Vec::new(),
             spacing: 0.0,
             moved: (0.0, 0.0),
+            room: false,
+            on: None,
             merged: false,
             ends,
             advance,
@@ -560,6 +594,8 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
         extra: Vec::new(),
         spacing: 0.0,
         moved: (0.0, 0.0),
+        room: false,
+        on: None,
         merged: false,
         ends: None,
         advance,
@@ -601,7 +637,9 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
             let Some(glyphs) = glyphs else { continue };
             let mut found = glyphs.iter().filter_map(|shaped| {
                 let m = metrics_of(shaped.name.clone(), font.glyph(&shaped.name)?, at);
-                Some(Metrics { advance: m.advance + shaped.spacing, spacing: shaped.spacing, moved: shaped.moved, ..m })
+                // A mark on a letter takes no room.
+                let (advance, spacing) = if shaped.on.is_some() { (0.0, 0.0) } else { (m.advance + shaped.spacing, shaped.spacing) };
+                Some(Metrics { advance, spacing, moved: shaped.moved, room: shaped.room, on: shaped.on, ..m })
             });
             let Some(mut first) = found.next() else {
                 *m = Metrics { merged: true, ..blank(false, 0.0, false) };
@@ -611,13 +649,17 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
             for more in found {
                 first.advance += more.advance;
                 first.spacing += more.spacing;
-                first.kern_last = more.kern_id;
-                first.master_last = more.master_last;
-                if let (Some((_, last)), Some((_, of))) = (&mut first.ends, more.ends) {
-                    *last = of;
+                // The next letter kerns with the letter and joins it, not a mark on it.
+                if more.on.is_none() {
+                    first.kern_last = more.kern_id;
+                    first.master_last = more.master_last;
+                    if let (Some((_, last)), Some((_, of))) = (&mut first.ends, more.ends) {
+                        *last = of;
+                    }
                 }
                 if let Some(name) = more.glyph {
-                    first.extra.push(ExtraGlyph { name, advance: more.advance, width: more.width, top: more.top, moved: more.moved });
+                    let (room, on) = (more.room, more.on);
+                    first.extra.push(ExtraGlyph { name, advance: more.advance, width: more.width, top: more.top, moved: more.moved, room, on });
                 }
             }
             *m = first;
@@ -645,13 +687,13 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
         measured = shaped.advances.iter().map(Option::is_some).collect();
         joined = shaped.joined;
     }
-    // The nearest item before each one that is not merged into another: kerning and cursive
-    // attachment reach across a ligature's merged components.
+    // The nearest item before each one that is not merged into another and no mark on a letter: kerning and cursive
+    // attachment reach across a ligature's merged components and across marks.
     let mut before: Vec<Option<usize>> = Vec::with_capacity(items.len());
     let mut last = None;
     for (i, m) in items.iter().enumerate() {
         before.push(last);
-        if !m.merged {
+        if !m.merged && m.on.is_none() {
             last = Some(i);
         }
     }
@@ -705,6 +747,9 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
     // gave it. An attached item kerns with the one it is attached to.
     let kern = |i: usize, levels: Option<&[u8]>| -> (f64, bool) {
         const NONE: (f64, bool) = (0.0, false);
+        if items.get(i).is_some_and(|m| m.on.is_some()) {
+            return NONE;
+        }
         let attached = attachment(i, levels).map(|(p, _)| p);
         let Some(p) = attached.or(if options.shaping.is_some() { before.get(i).copied().flatten() } else { i.checked_sub(1) }) else { return NONE };
         // The shaped widths hold the compiled kerning already.
@@ -916,7 +961,7 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
             }
         })
         .collect();
-    let placed = items
+    let mut placed: Vec<Placed> = items
         .iter()
         .zip(offsets.iter().zip(used.iter()).zip(line_of.iter()))
         .zip(rises.iter().zip(attached.iter()).zip(shifts.iter()))
@@ -967,6 +1012,7 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
             }
         })
         .collect();
+    put_on(&items, &mut placed);
     let lines = lines.into_iter().enumerate().map(|(l, (items, length))| Line { items, baseline: base(l), length }).collect();
     let ascender = font.metric_pos(drawn, metric::ASCENDER, upm * 0.8);
     let breaks = items.iter().map(|m| m.is_break && wrap).collect();

@@ -27,13 +27,14 @@
 //! out again after a node or kerning edit, or for a second view of it, shapes nothing.
 //! [`PreviewShaper::shape_ahead`] fills that store on any thread.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex};
 
 use glyphcraft_model::Font;
 use glyphcraft_shaping::{FeatureSetting, MAX_FEATURES, ShapeError, ShapeRequest, ShapingFont, Tag};
 
 use crate::bidi::direction_at;
+use crate::strings::is_ignorable;
 use crate::text::{Item, Text};
 use glyphcraft_spacing::kerning::Direction;
 
@@ -43,8 +44,24 @@ pub const LOCL: Tag = Tag::new(b"locl");
 /// The features of `GPOS` whose work [`crate::layout()`] does from the live model.
 pub const LIVE: &[Tag] = &[Tag::new(b"kern"), Tag::new(b"mark"), Tag::new(b"mkmk"), Tag::new(b"curs"), Tag::new(b"abvm"), Tag::new(b"blwm")];
 
+/// The features of [`LIVE`] that put marks on their letters. The font's own places count where the glyphs have no anchors, as
+/// in an imported font that keeps them in its code.
+const MARKS: &[Tag] = &[Tag::new(b"mark"), Tag::new(b"mkmk"), Tag::new(b"abvm"), Tag::new(b"blwm")];
+
 /// The features a joining letter takes one of by its neighbours.
 const POSITIONAL: &[&[u8; 4]] = &[b"isol", b"init", b"medi", b"fina", b"med2", b"fin2", b"fin3"];
+const CCMP: Tag = Tag::new(b"ccmp");
+/// The features a shaper uses by itself where a script asks for them: the letters of its syllables are not to be read
+/// without them, and no app offers them as a choice.
+const BY_SCRIPT: &[&[u8; 4]] = &[
+    b"nukt", b"akhn", b"rphf", b"rkrf", b"pref", b"blwf", b"abvf", b"half", b"pstf", b"vatu", b"cjct", b"cfar", b"pres", b"abvs", b"blws", b"psts",
+    b"haln", b"dist", b"ljmo", b"vjmo", b"tjmo", b"stch", b"mset",
+];
+/// The scripts whose letters stand by themselves: no feature is needed to read them.
+const PLAIN_SCRIPTS: &[&[u8; 4]] = &[
+    b"Latn", b"Grek", b"Cyrl", b"Armn", b"Geor", b"Geok", b"Hani", b"Hira", b"Kana", b"Bopo", b"Cher", b"Copt", b"Goth", b"Runr", b"Ogam", b"Zyyy",
+    b"Zinh", b"Zzzz",
+];
 /// The scripts whose letters join, by Unicode script tag.
 const JOINING_SCRIPTS: &[&[u8; 4]] =
     &[b"Arab", b"Syrc", b"Adlm", b"Chrs", b"Rohg", b"Mand", b"Mani", b"Mong", b"Nkoo", b"Ougr", b"Phag", b"Phlp", b"Sogd"];
@@ -57,6 +74,8 @@ pub struct PreviewShaper {
     ids: Arc<HashMap<Arc<str>, u16>>,
     private_use: Arc<HashMap<u16, u32>>,
     features: Vec<Tag>,
+    /// The glyphs that are marks.
+    marks: Arc<HashSet<u16>>,
     /// The last shapings, newest last.
     shaped: Mutex<VecDeque<(ShapeKey, Arc<Shaped>)>>,
 }
@@ -105,7 +124,8 @@ impl PreviewShaper {
                 tags.push(*tag);
             }
         }
-        Ok(Self { font, names, ids: Arc::new(ids), private_use: Arc::new(reverse), features: tags, shaped: Mutex::default() })
+        let marks = Arc::new(font.marks());
+        Ok(Self { marks, font, names, ids: Arc::new(ids), private_use: Arc::new(reverse), features: tags, shaped: Mutex::default() })
     }
 
     /// Another state of the preview font, with the same glyphs and features: only `bytes` differ.
@@ -116,6 +136,7 @@ impl PreviewShaper {
             ids: Arc::clone(&self.ids),
             private_use: Arc::clone(&self.private_use),
             features: self.features.clone(),
+            marks: Arc::clone(&self.marks),
             shaped: Mutex::default(),
         })
     }
@@ -231,13 +252,16 @@ impl Shaping<'_> {
     /// What the shaping of `text` depends on.
     fn key(&self, font: &Font, text: &Text, direction: Direction, levels: Option<&[u8]>) -> ShapeKey {
         let current = text.current_glyph();
+        // The letters beside a joiner join across it, whether the font has it or not.
+        let hidden = |c: &char| is_ignorable(*c);
         let chars = text
             .items()
             .iter()
             .map(|item| match item {
-                Item::Glyph { name, typed } => self.shaper.char_of(font, name, *typed),
+                Item::Glyph { name, typed } => self.shaper.char_of(font, name, *typed).or(typed.filter(hidden)),
                 Item::Placeholder => current.and_then(|n| self.shaper.char_of(font, n, None)),
-                Item::Missing(_) | Item::LineBreak => None,
+                Item::Missing(c) => Some(*c).filter(hidden),
+                Item::LineBreak => None,
             })
             .collect();
         ShapeKey { chars, direction, levels: levels.map(<[u8]>::to_vec), on: self.on(), language: self.language() }
@@ -267,6 +291,34 @@ pub fn opentype_language(script: Tag, language: Tag) -> Option<String> {
     (out.len() > 1).then_some(out)
 }
 
+/// Whether a script asks for the feature by itself, so that it is no choice of the person's.
+pub fn is_by_script(tag: Tag) -> bool {
+    BY_SCRIPT.iter().any(|t| tag == Tag::new(t))
+}
+
+/// What of `settings` goes to the shaper for text in `script`; the rest is left to it. In a script whose letters join or
+/// stand in syllables it knows which letter takes which feature. A letter may first have to be taken apart (`ccmp`): in many
+/// Arabic fonts only the letters without their dots have an initial form. The forms by the place in the word can be
+/// switched off.
+fn settings_for(script: Tag, settings: &[FeatureSetting]) -> Vec<FeatureSetting> {
+    let is = |list: &[&[u8; 4]], tag: Tag| list.iter().any(|t| tag == Tag::new(t));
+    if is(PLAIN_SCRIPTS, script) {
+        return settings.to_vec();
+    }
+    let joins = is(JOINING_SCRIPTS, script);
+    let joined = settings.iter().any(|f| f.value > 0 && is(POSITIONAL, f.tag));
+    let own = |f: &&FeatureSetting| {
+        if is(POSITIONAL, f.tag) {
+            !joins || f.value > 0
+        } else if f.tag == CCMP {
+            !joins || joined
+        } else {
+            is_by_script(f.tag)
+        }
+    };
+    settings.iter().filter(|f| !own(f)).cloned().collect()
+}
+
 /// A glyph an item shaped to, and what the features added to its advance and moved it by, in font units. Nothing is moved
 /// in vertical text.
 #[derive(Clone, Debug)]
@@ -274,6 +326,18 @@ pub(crate) struct ShapedAs {
     pub name: Arc<str>,
     pub spacing: f64,
     pub moved: (f64, f64),
+    /// It takes room in the line: it is no mark.
+    pub room: bool,
+    pub on: Option<On>,
+}
+
+/// Where the compiled font puts a mark: on the glyph with room that is `back` such glyphs before the nearest one, its origin
+/// `x` and `y` from that glyph's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct On {
+    pub back: usize,
+    pub x: f64,
+    pub y: f64,
 }
 
 /// Per text item, the glyphs it shaped to (see [`shape_items`]).
@@ -291,7 +355,14 @@ pub(crate) fn shape_items(font: &Font, text: &Text, direction: Direction, levels
     }
     let mut out: ShapedItems = vec![None; key.chars.len()];
     let mut error = None;
-    let settings: Vec<FeatureSetting> = shaping.shaper.features().iter().zip(&key.on).map(|(tag, on)| FeatureSetting::global(*tag, *on)).collect();
+    let settings: Vec<FeatureSetting> = shaping
+        .shaper
+        .features()
+        .iter()
+        .zip(&key.on)
+        .filter(|(tag, _)| !MARKS.contains(tag))
+        .map(|(tag, on)| FeatureSetting::global(*tag, *on))
+        .collect();
     let request = |level: Option<u8>| Request { direction: direction_at(direction, level), settings: &settings, language: key.language.as_deref() };
     let mut run = Run::default();
     let mut run_level = None;
@@ -306,6 +377,15 @@ pub(crate) fn shape_items(font: &Font, text: &Text, direction: Direction, levels
         }
     }
     run.flush(shaping.shaper, &request(run_level), &mut out, &mut error);
+    // A joiner shows its own glyph where the font has one, and takes no room where it has none.
+    for (slot, (c, item)) in out.iter_mut().zip(key.chars.iter().zip(text.items())) {
+        if c.is_some_and(is_ignorable) {
+            *slot = match item {
+                Item::Glyph { name, .. } if font.glyph(name).is_some() => None,
+                _ => Some(Vec::new()),
+            };
+        }
+    }
     let shaped = Arc::new((out, error));
     shaping.shaper.keep(key, &shaped);
     shaped
@@ -352,24 +432,20 @@ impl Run {
         };
         for script in glyphcraft_shaping::script::itemize(&self.text) {
             let Some(slice) = self.text.get(script.range.clone()) else { continue };
-            let joining: Vec<FeatureSetting>;
-            let features = if JOINING_SCRIPTS.iter().any(|s| script.script == Tag::new(s)) {
-                let left = |f: &FeatureSetting| f.value > 0 && POSITIONAL.iter().any(|t| f.tag == Tag::new(t));
-                joining = request.settings.iter().filter(|f| !left(f)).cloned().collect();
-                joining.as_slice()
-            } else {
-                request.settings
-            };
+            let features = settings_for(script.script, request.settings);
+            let vertical = direction == glyphcraft_shaping::Direction::TopToBottom;
+            let advance = |gid: u16| Some(if vertical || shaper.marks.contains(&gid) { 0 } else { ROOM });
             let shape_request = ShapeRequest {
                 text: slice,
                 direction,
                 script: Some(script.script),
                 language: request.language,
-                features,
-                // Without widths an advance is what the features add.
-                advances: Some(&|_| Some(0)),
+                features: &features,
+                // With one width for all, an advance tells what the features add, and an offset which glyph a mark is on.
+                advances: Some(&advance),
                 vertical: None,
                 drop_ignorable: false,
+                by_character: true,
             };
             let mut glyphs = match glyphcraft_shaping::shape(&shaper.font, &shape_request) {
                 Ok(g) => g,
@@ -382,6 +458,7 @@ impl Run {
             if direction == glyphcraft_shaping::Direction::RightToLeft {
                 glyphs.reverse();
             }
+            let places = if vertical { Vec::new() } else { places(&glyphs, direction, shaper) };
             let end = self.local(script.range.end);
             let mut k = 0usize;
             while let Some(first) = glyphs.get(k) {
@@ -394,17 +471,11 @@ impl Run {
                     k += size;
                     continue;
                 }
-                let names: Vec<ShapedAs> = glyphs
-                    .iter()
-                    .skip(k)
-                    .take(size)
-                    .filter_map(|g| {
-                        let [spacing, x, y] = if direction == glyphcraft_shaping::Direction::TopToBottom {
-                            [0.0; 3]
-                        } else {
-                            [g.x_advance, g.x_offset, g.y_offset].map(f64::from)
-                        };
-                        Some(ShapedAs { name: shaper.glyph_name(g.glyph)?.clone(), spacing, moved: (x, y) })
+                let names: Vec<ShapedAs> = (k..k.saturating_add(size))
+                    .filter_map(|at| {
+                        let name = shaper.glyph_name(glyphs.get(at)?.glyph)?.clone();
+                        let place = places.get(at).copied().unwrap_or(Put { spacing: 0.0, moved: (0.0, 0.0), room: true, on: None });
+                        Some(ShapedAs { name, spacing: place.spacing, moved: place.moved, room: place.room, on: place.on })
                     })
                     .collect();
                 assign(&self.starts, from..next.max(from), names, out);
@@ -414,6 +485,49 @@ impl Run {
         self.text.clear();
         self.starts.clear();
     }
+}
+
+/// The width every glyph but the marks is shaped with: more than any distance in a font.
+const ROOM: i32 = 100_003;
+
+/// Where a shaped glyph stands, as [`ShapedAs`] says it.
+#[derive(Clone, Copy)]
+struct Put {
+    spacing: f64,
+    moved: (f64, f64),
+    room: bool,
+    on: Option<On>,
+}
+
+/// Reads the places of `glyphs`, in the order of the text and shaped with [`ROOM`]. A mark's offset leads from the pen to its
+/// letter and so holds the widths of the glyphs that stand between the two.
+fn places(glyphs: &[glyphcraft_shaping::ShapedGlyph], direction: glyphcraft_shaping::Direction, shaper: &PreviewShaper) -> Vec<Put> {
+    let rtl = direction == glyphcraft_shaping::Direction::RightToLeft;
+    let marked = shaper.features.iter().any(|tag| MARKS.contains(tag));
+    let room = f64::from(ROOM);
+    // The offsets of the glyphs with room so far.
+    let mut before: Vec<(f64, f64)> = Vec::new();
+    let mut out = Vec::with_capacity(glyphs.len());
+    for g in glyphs {
+        let [advance, x, y] = [g.x_advance, g.x_offset, g.y_offset].map(f64::from);
+        let wide = advance.abs() > room / 2.0;
+        // From left to right the letter's own width lies between, from right to left it does not.
+        let between = if rtl { (x / room).round() } else { (-x / room).round() };
+        let first = if rtl && !wide { 0.0 } else { 1.0 };
+        let is_mark = shaper.marks.contains(&g.glyph);
+        let back = (marked && between >= first && (between > 0.0 || is_mark)).then_some((between - first) as usize);
+        let on = back.and_then(|back| {
+            let (from_x, from_y) = before.len().checked_sub(back.saturating_add(1)).and_then(|at| before.get(at))?;
+            let along = room * if rtl { -between } else { between };
+            Some(On { back, x: x + along - from_x, y: y - from_y })
+        });
+        let moved = if on.is_some() { (0.0, 0.0) } else { (x, y) };
+        if wide && on.is_none() {
+            before.push(moved);
+        }
+        out.push(Put { spacing: if wide { advance - room } else { advance }, moved, room: wide, on });
+    }
+    out
 }
 
 /// Gives the glyphs of one cluster to the items it covers: one each in order, the last item
