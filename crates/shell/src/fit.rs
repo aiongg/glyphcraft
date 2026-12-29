@@ -16,6 +16,8 @@ const TITLE: f32 = 40.0;
 
 #[derive(Clone, Copy)]
 struct Kept {
+    /// The frame of the window it was last put right in. A window that opens again counts its frames from the start.
+    frame: u64,
     size: egui::Vec2,
     until: f64,
     /// What the system was asked for last: it is asked once for each, because it can refuse.
@@ -44,7 +46,10 @@ pub(crate) fn on_screen(ctx: &Context) {
     let outer = facts.outer.unwrap_or(facts.inner);
     let now = ctx.input(|input| input.time);
     let id = Id::unique(("fit on screen", viewport));
-    let mut kept = ctx.data(|data| data.get_temp::<Kept>(id)).unwrap_or(Kept { size: vec2(0.0, 0.0), until: 0.0, asked: None });
+    let frame = ctx.cumulative_frame_nr();
+    let new = Kept { frame, size: vec2(0.0, 0.0), until: 0.0, asked: None };
+    let mut kept = ctx.data(|data| data.get_temp::<Kept>(id)).filter(|kept| frame >= kept.frame).unwrap_or(new);
+    kept.frame = frame;
     if (kept.size - outer.size()).abs().max_elem() > 1.0 {
         (kept.size, kept.until) = (outer.size(), now + SETTLES);
     }
