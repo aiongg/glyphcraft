@@ -58,7 +58,8 @@ For a UI or another host driving the engine: [`docs/engine-api.md`](docs/engine-
   winit or rfd. Register a new crate in `xtask/features/src/layers.rs`.
 - **The UI is thin.** Panels read engine state and act through `app.run(id, params)`. Colours and
   sizes come from `theme::Tokens`.
-- **Rust only**, no handwritten JS/TS, no webview shells. **Never break wasm** (`cargo xtask wasm`).
+- **Rust only**, no handwritten JS/TS, no webview shells. One exception: the short script inside the exported test
+  page, for its sliders and number fields; it loads nothing, and the page works without it. **Never break wasm** (`cargo xtask wasm`).
 - **No vendor names in user-visible text** (labels, params docs, MCP tools, CLI help):
   `cargo xtask brands` fails on them. Say "the reference app". Markdown docs and `spec/` may name
   the references.
