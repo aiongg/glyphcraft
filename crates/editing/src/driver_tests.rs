@@ -477,6 +477,8 @@ fn right_edge(s: &Session) -> f64 {
 #[test]
 fn suggest_stems_snaps_a_dragged_edge_to_a_declared_stem_only_when_on() {
     let (mut s, mut tools) = stem_session();
+    // A straight line is clicked before it moves: a drag on an unselected one draws a frame.
+    call(&mut tools, &mut s, "edit.pointer", events(&[("down", 100.0, 50.0), ("up", 100.0, 50.0)]));
     drag(&mut tools, &mut s, (100.0, 50.0), (82.0, 50.0));
     assert_eq!(right_edge(&s), 82.0, "suggestions start off");
     drag(&mut tools, &mut s, (82.0, 50.0), (100.0, 50.0));
