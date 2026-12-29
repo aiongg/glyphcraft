@@ -71,6 +71,9 @@ pub fn set_metric(s: &mut Session, v: &Value, id: &'static str, label: &str, fie
                 continue;
             };
             let target = match &entry {
+                // Whole units unless the font has decimals: a sum or a fraction typed into a field comes as any number.
+                // A key's value is rounded by its evaluation.
+                Entry::Number(n) if super::common::grid(font) >= 1.0 => spacing::round_half_up(*n),
                 Entry::Number(n) => *n,
                 Entry::Key(k) => {
                     let interp = super::metrics_keys::KeyInterp::default();
