@@ -59,6 +59,7 @@ pub const PARTS: &[PartDef] = &[
     PartDef::new("23.4.6", || Box::<take_in::AlreadyThere>::default()),
     PartDef::new("23.4.8", || Box::<take_in::InCode>::default()),
     PartDef::new("23.4.9", || Box::<name_particles::NameParticles>::default()),
+    PartDef::new("23.4.10", || Box::<axes::RemoveLast>::default()),
     PartDef::new("23.5.2", || Box::<generate::Generate>::default()),
     PartDef::new("23.4.7", || Box::<features::ReplaceCode>::default()),
 ];

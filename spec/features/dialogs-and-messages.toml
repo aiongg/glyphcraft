@@ -624,6 +624,17 @@ rows = [
   { label = "Styles", serves = ["9.1.8"], note = "the joined names, each written in itself, to tick; those there already are gray" },
 ]
 
+[[group.f]]
+id = "23.4.10"
+name = "Remove the Last Axis"
+what = "What goes with it: the masters come to one place; intermediate layers and styles that differ only along the axis."
+how = "Asked only for the only axis of a font."
+when = "v1"
+serves = ["2.5.1"]
+buttons = "*Remove*, **Keep**"
+kind = "question"
+loses = "Remove"
+
 [[group]]
 number = "23.5"
 title = "Files"
