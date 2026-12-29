@@ -191,6 +191,8 @@ pub fn dress(mut root: RootEnv) -> RootEnv {
     root.values.set(ChoiceLook::Fill);
     // egui's own style is light or dark as the app is, not as the system is.
     root.values.set(EguiStyle::Theme);
+    // Esc puts the old text back and gives the keys to the line or the canvas, also with nothing typed.
+    root.escape_leaves_fields = true;
     set_accent(&mut root, LIGHT.fill);
     root
 }
