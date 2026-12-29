@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::ops::Range;
 
 use egui::{Align2, FontId, Key, Modifiers, Rangef, Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
-use glyphcraft_kit::controls::{Face, fresh, words_as_in, words_in};
+use glyphcraft_kit::controls::{Face, fresh, name_in, words_as_in};
 use glyphcraft_kit::{Look, gap, icons, size};
 
 use super::{Drawn, GlyphState, Paper, edge, glyph, grouped};
@@ -278,7 +278,7 @@ impl CellGrid {
         let name =
             Rect::from_min_max(pos2(place.left() + gap::XS / 2.0, picture.bottom()), pos2(place.right() - gap::XS / 2.0, place.bottom() - gap::S));
         let ink = if on { look.text } else { look.quiet };
-        words_in(ui, name, &cell.name, FontId::proportional(size::SMALL), ink, Align2::CENTER_CENTER);
+        name_in(ui, name, &cell.name, FontId::proportional(size::SMALL), ink, Align2::CENTER_CENTER);
         if ring {
             edge(ui, place, true);
         }

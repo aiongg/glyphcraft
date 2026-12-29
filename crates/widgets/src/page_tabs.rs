@@ -2,6 +2,7 @@
 //! chosen with [`crate::blocks::Tabs`] instead.
 
 use egui::{Align2, FontId, Sense, Ui, vec2};
+use glyphcraft_kit::controls::idle_keys;
 use glyphcraft_kit::{Look, gap, size};
 
 /// Gives the place of the page that is pressed.
@@ -31,6 +32,9 @@ pub fn page_tabs(ui: &mut Ui, names: &[&str], now: usize) -> Option<usize> {
         };
         ui.painter().rect_filled(place, size::RADIUS, ground);
         ui.painter().text(place.center(), Align2::CENTER_CENTER, *name, font.clone(), ink);
+        if at == now && tab.has_focus() {
+            idle_keys(ui, tab.id);
+        }
         if tab.clicked() {
             pressed = Some(at);
         }

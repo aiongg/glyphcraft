@@ -11,9 +11,7 @@ use craft::ui::pickers::ComboBox;
 use craft::ui::primitives::{ColorRange, IconSpec, RangeInk, SubmitKey};
 use craft::ui::runtime::focus::{self, FocusTarget};
 use craft::ui::text::{NumberField, TextField};
-use craft_ext::ui::text::{text_focused, text_widget};
-use egui::text::{CCursor, CCursorRange};
-use egui::text_edit::TextEditState;
+use craft_ext::ui::text::text_focused;
 use egui::{Align, Id, Key, Layout, Rect, Response, Ui, vec2};
 use glyphcraft_kit::dialog::pass_return;
 use glyphcraft_kit::{icons, size};
@@ -214,22 +212,16 @@ impl<'a> Line<'a> {
         if marked {
             field = field.color_ranges(|text| vec![ColorRange::new(0..text.len(), RangeInk::Accent)]);
         }
+        // What is typed takes the place of the text, as in a field reached with Tab.
+        if self.cursor.is_some() && self.lines == 1 {
+            field = field.select_on_focus().select_all(true);
+        }
         let out = room(ui, width, height, |ui| field.show(ui));
         if let Some(rest) = &rest {
             rest.keep(ui, &out.response);
         }
         if let Some(cursor) = &self.cursor {
-            let waited = !cursor.granted();
             grant(ui, cursor, &out.response);
-            // What is typed takes the place of the text, as in a field reached with Tab.
-            if waited && self.lines == 1 && text_focused(ui.ctx(), out.response.id) {
-                let widget = text_widget(out.response.id);
-                let mut state = TextEditState::load(ui.ctx(), widget).unwrap_or_default();
-                let end = self.value.map_or(0, |text| text.chars().count());
-                state.cursor.set_char_range(Some(CCursorRange::two(CCursor::new(0), CCursor::new(end))));
-                state.store(ui.ctx(), widget);
-                ui.ctx().request_repaint();
-            }
         }
         let entered = out.events.committed().cloned();
         if self.group { entered.map(|name| name.trim().trim_start_matches('@').to_owned()) } else { entered }

@@ -470,6 +470,8 @@ when = "v1"
 ref = "Glyphs"
 serves = ["5.1.3"]
 rows = [
+  { label = "Edit Anchor Name", serves = ["5.1.3"] },
+  { line = true },
   { label = "Cut", key = "⌘X", serves = ["1.1.8"] },
   { label = "Copy", key = "⌘C", serves = ["1.1.8"] },
   { label = "Paste", key = "⌘V", serves = ["1.1.8"] },

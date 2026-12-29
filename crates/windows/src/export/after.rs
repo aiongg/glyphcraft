@@ -2,7 +2,7 @@
 
 use craft::ui::sections::{DialogRole, FooterBar, FooterButton};
 use egui::{Sense, Ui, vec2};
-use glyphcraft_kit::controls::{Face, words_as};
+use glyphcraft_kit::controls::{Face, or_return, words_as};
 use glyphcraft_kit::{Cx, Look, gap, icons, sentence, size};
 use glyphcraft_widgets::blocks::{Drawn, ProblemHit, ProblemRow, ProblemRows, StyleRow, StyleRows, folder_path};
 
@@ -90,7 +90,8 @@ impl Export {
         }
         ui.add_space(gap::L);
         let buttons = [FooterButton::new("Close", DialogRole::Cancel), FooterButton::new(SHOW, DialogRole::Accept)];
-        match FooterBar::buttons(buttons).show_footer(ui).picked {
+        let picked = FooterBar::buttons(buttons).show_footer(ui).picked;
+        match or_return(ui, picked, Some(1)) {
             Some(0) => {
                 cx.close(ID);
                 Left::Closed
@@ -109,7 +110,8 @@ impl Export {
         ui.add(egui::Label::new(egui::RichText::new(why).size(size::WORDS).color(Look::of(ui).text)).wrap());
         ui.add_space(gap::L);
         let buttons = [FooterButton::new("Close", DialogRole::Cancel), FooterButton::new("Back", DialogRole::Accept)];
-        match FooterBar::buttons(buttons).show_footer(ui).picked {
+        let picked = FooterBar::buttons(buttons).show_footer(ui).picked;
+        match or_return(ui, picked, Some(1)) {
             Some(0) => {
                 cx.close(ID);
                 Left::Closed
