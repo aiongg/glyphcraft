@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use egui::Ui;
+use egui::{Context, Ui, ViewportId};
 use glyphcraft_kit::dialog::QUESTION;
 use glyphcraft_kit::engine::{BaseSession, Session};
 use glyphcraft_kit::state::Question;
@@ -67,11 +67,15 @@ impl TakeIn {
         }
     }
 
-    pub fn import(&self, cx: &Cx<'_>, hand: &Hand) {
+    /// Asks for a file. `drawn` is told to draw again once the code is in: a dialog has a window of its own, which is drawn
+    /// anew only when it is asked for.
+    pub fn import(&self, cx: &Cx<'_>, hand: &Hand, drawn: (Context, ViewportId)) {
         let pick = FilePick { saves: false, title: "Import".to_owned(), kinds: vec![(TITLE.to_owned(), ENDINGS.to_vec())], name: None };
         let (waits, hand) = (Rc::clone(&self.0), hand.clone());
         cx.pick(pick, move |session, path| {
             begin(session, Source::File(path.to_owned()), &waits, &hand);
+            let (ctx, window) = drawn;
+            ctx.request_repaint_of(window);
             None
         });
     }
@@ -202,7 +206,8 @@ fn take_in(session: &mut Session, source: &Source, replace: bool) -> Result<(Str
             Ok((answer, left_out))
         })
         .map_err(|e| plain(&e))?;
-    let mut lines = told(&answer);
+    let mut lines = vec![came_in(&answer)];
+    lines.extend(told(&answer));
     if !left_out.is_empty() {
         let names = some_of(left_out.iter().map(String::as_str), left_out.len());
         lines.push(format!("Rules that the app writes itself did not come in twice: {names}."));
@@ -357,6 +362,35 @@ fn some_of<'a>(names: impl Iterator<Item = &'a str>, count: usize) -> String {
     let names: Vec<&str> = names.take(LISTED).collect();
     let more = count.saturating_sub(names.len());
     names.join(", ") + &if more > 0 { format!(" and {more} more") } else { String::new() }
+}
+
+/// What came in: `Imported 2 features (ss01, liga) and 1 class (@round).`
+fn came_in(answer: &Value) -> String {
+    let kinds = [("features", "feature", "features"), ("classes", "class", "classes"), ("prefixes", "prefix", "prefixes")];
+    let mut parts = Vec::new();
+    for (kind, one, several) in kinds {
+        // A file's answer names what it added and counts it; pasted text gives its entries.
+        let names: Vec<String> = match answer.get("counts") {
+            Some(_) => list(answer, kind).filter_map(Value::as_str).map(str::to_owned).collect(),
+            None => list(answer, "entries")
+                .filter(|entry| entry.get("kind").and_then(Value::as_str) == Some(one))
+                .filter_map(|entry| Some(entry.get("name")?.as_str()?.to_owned()))
+                .collect(),
+        };
+        let count = answer.get("counts").map_or(names.len(), |counts| number(counts, kind));
+        if count == 0 {
+            continue;
+        }
+        let at = if kind == "classes" { "@" } else { "" };
+        let shown: Vec<String> = names.iter().filter(|name| *name != LOOSE).map(|name| format!("{at}{name}")).collect();
+        let named = if shown.is_empty() { String::new() } else { format!(" ({})", some_of(shown.iter().map(String::as_str), count)) };
+        parts.push(format!("{count} {}{named}", if count == 1 { one } else { several }));
+    }
+    match parts.as_slice() {
+        [] => "Nothing new came in.".to_owned(),
+        [before @ .., last] if !before.is_empty() => format!("Imported {} and {last}.", before.join(", ")),
+        _ => format!("Imported {}.", parts.concat()),
+    }
 }
 
 /// What came of it that the list doesn't show.

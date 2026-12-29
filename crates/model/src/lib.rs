@@ -118,7 +118,7 @@ pub use rare::{Rare, RareDefault};
 pub use rename::{FILTERS_KEY, GlyphReference, RenameReport, Renamed, rename_glyphs, shown_name, with_renamed_references};
 pub use resolve::{
     DONT_USE_PRODUCTION_NAMES, Metrics, ORIGIN_ANCHOR, OWN_LAYER, Resolved, ResolvedAxis, ResolvedComponent, ResolvedGlyph, StyleLinking, Target,
-    blue_values, is_ufo_family, location_class, replaces_as_written, strip_instance_info, user_class,
+    blue_values, is_ufo_family, location_class, replaces_as_written, stated_class, strip_instance_info, user_class,
 };
 pub use review::Review;
 pub use shape_info::{

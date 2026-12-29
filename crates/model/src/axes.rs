@@ -113,7 +113,7 @@ fn class_value(tag: &str, class: f64) -> Option<f64> {
 }
 
 /// The user value a weight or width name or number of a master or instance stands for.
-fn style_value(tag: &str, class: &StyleClass) -> Option<f64> {
+pub(crate) fn style_value(tag: &str, class: &StyleClass) -> Option<f64> {
     match (tag, class) {
         ("wght", StyleClass::Name(n)) => code(WEIGHT_CODES, n),
         ("wdth", StyleClass::Name(n)) => code(WIDTH_CODES, n).and_then(|c| width_class_value(f64::from(c))),

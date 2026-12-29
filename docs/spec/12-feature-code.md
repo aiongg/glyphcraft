@@ -445,7 +445,7 @@ against the reference's output.
 Automatic classes (`autoClass.general`): the reference's menu under + offers `All`, `AllLetters`, `Uppercase`, `Lowercase`,
 `ArabicLetters`, `DevaFullforms`, `DevaHalfforms`, `DevaIMatras`, `DevaIMatraRephs`, `DevaIMatraAnusvaras`,
 `DevaIMatraRephAnusvaras`, `DevaIMatraCandraBindus`, `CombiningMarks`, `CombiningTopAccents` and `CombiningNonTopAccents`
-(observed). GlyphCraft writes them all, and `WordLetters` and `InsideWord` of its own (§ 14, "The start and end of a word"), one glyph name per line in glyph order as the corpus has it. No source says which glyphs
+(observed). GlyphCraft writes them all, `WordLetters` and `InsideWord` of its own (§ 14, "The start and end of a word"), and also `SmallCaps`, `Figures`, `Punctuation` and the letters of one script (`LatinLetters`, `GreekLetters`, `CyrillicLetters`, `ArmenianLetters`, `GeorgianLetters`, `HebrewLetters`, `DevanagariLetters`, `BengaliLetters`, `TamilLetters`, `ThaiLetters`), one glyph name per line in glyph order as the corpus has it. The menu lists those that have glyphs in the font. No source says which glyphs
 the reference puts into those after `Lowercase`: the members, listed in `crates/features/src/auto/classes.rs`, are ours, by the
 category, script and name of the glyphs. `font.features.addClass` with `automatic` adds one, Update brings it up to date, and
 `font.features.listAvailable` gives them as `classes` with the number of glyphs each would hold.

@@ -104,6 +104,8 @@ pub struct Resolved {
     /// as a percentage of the normal width ([`crate::axes::instance_class_value`]); `None` for a
     /// master.
     pub instance_classes: Option<(f64, f64)>,
+    /// The weight and width classes the static instance states for itself ([`stated_class`]), which win over its location.
+    pub stated_classes: (Option<i64>, Option<i64>),
     /// Glyphs are written under their production names: neither the *Don't use Production
     /// Names* parameter nor the font's *Use Custom Naming* setting (`disablesNiceNames`) is on.
     pub production_names: bool,
@@ -610,6 +612,7 @@ impl Font {
                 Target::Master(_) => None,
             },
             instance_classes: instance.map(|i| (crate::axes::instance_class_value(i, "wght"), crate::axes::instance_class_value(i, "wdth"))),
+            stated_classes: instance.map_or((None, None), |i| (stated_class(self, i, "wght"), stated_class(self, i, "wdth"))),
             production_names,
             glyphs,
             notes,
@@ -732,6 +735,21 @@ pub fn strip_instance_info(properties: &mut Properties, params: &mut Params, lon
 pub fn location_class(font: &Font, location: &[f64], tag: &str) -> Option<i64> {
     let i = font.axes.iter().position(|a| a.tag == tag)?;
     user_class(tag, crate::axes::mapping(font, i).to_user(axis_value(location, i)))
+}
+
+/// The OS/2 class a static instance states for itself, which its static font gets: the weight class on any font, the width
+/// class where the font has no `wdth` axis to give one. `None` where it states none or one outside its range, and where a
+/// parameter of the instance states the class.
+pub fn stated_class(font: &Font, inst: &crate::Instance, tag: &str) -> Option<i64> {
+    let (class, param) = if tag == "wght" { (&inst.weight_class, WEIGHT_CLASS) } else { (&inst.width_class, WIDTH_CLASS) };
+    if inst.params.get(param).is_some() || (tag == "wdth" && font.axes.iter().any(|a| a.tag == tag)) {
+        return None;
+    }
+    let value = crate::axes::style_value(tag, class.as_ref()?)?;
+    if tag == "wght" && !(1.0..=1000.0).contains(&value) {
+        return None;
+    }
+    user_class(tag, value)
 }
 
 /// The OS/2 class glyphsLib gives a `wght` or `wdth` user value: the value, truncated and kept

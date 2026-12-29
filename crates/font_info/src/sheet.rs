@@ -563,10 +563,9 @@ impl Sheet {
         }
     }
 
-    /// Opens the search for a language of the field `more`, which starts with a copy of `text`.
-    pub fn add_language(&mut self, ui: &Ui, about: &Rc<Value>, more: Row<'_>, text: String) {
-        let taken = more.languages().iter().map(|(tag, _)| (*tag).to_owned()).collect();
-        self.adding = Some(Adding::Language { key: more.key().to_owned(), text, taken, about: Rc::clone(about) });
+    /// Opens the search for a language of the field `key`, which starts with a copy of `text`; `taken` are those it has.
+    pub fn add_language(&mut self, ui: &Ui, about: &Rc<Value>, key: &str, taken: Vec<String>, text: String) {
+        self.adding = Some(Adding::Language { key: key.to_owned(), text, taken, about: Rc::clone(about) });
         self.finder.open(ui);
     }
 

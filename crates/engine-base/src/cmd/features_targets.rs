@@ -388,7 +388,7 @@ impl Run<'_> {
                 Err(found) => found,
             }
         });
-        out.extend(found.iter().cloned().map(|d| map.map(d)));
+        out.extend(map.map_all(found.to_vec()));
         out
     }
 }

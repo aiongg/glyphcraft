@@ -111,6 +111,10 @@ impl Export {
         let Some(kept) = self.kept.get(ui, cx, "file.exportSettings", &json!({})) else { return };
         self.filled = true;
         self.choices = Choices::read(&kept);
+        if let Some(font) = cx.font() {
+            let same = |(name, mark): &(&String, &String)| choices::stamp(font, name, &self.choices) == **mark;
+            self.without = self.choices.without.iter().filter(same).map(|(name, _)| name.clone()).collect();
+        }
         if self.choices.folder.is_empty() {
             let own = cx.doc().and_then(|doc| doc.path.as_deref()).and_then(|path| path.parent());
             self.choices.folder = own.map(|folder| folder.display().to_string()).unwrap_or_default();
@@ -179,7 +183,11 @@ impl Export {
             IMAGES => What::Files("glyph.exportArtwork", into_folder(self.pictures(cx)?, "directory")),
             _ => What::Files("file.exportMetrics", into_folder(self.metrics(cx), "destination")),
         };
-        Some(Job { what, folder, choices: self.choices.clone() })
+        let mut choices = self.choices.clone();
+        if let Some(font) = cx.font().filter(|_| self.page == FONTS) {
+            choices.without = self.without.iter().map(|name| (name.clone(), choices::stamp(font, name, &self.choices))).collect();
+        }
+        Some(Job { what, folder, choices })
     }
 
     /// Carries the export out once the window is drawn.

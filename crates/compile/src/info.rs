@@ -739,6 +739,9 @@ pub(crate) fn derive_with_family(font: &Resolved, family: &str, style: &str, war
         axis("wght").map(weight_class_at).or_else(|| param(params, &["weightClass"], int).and_then(|v| u16::try_from(v).ok()))
     }
     .unwrap_or(400);
+    // A class the style states wins over its location.
+    let stated = |class: Option<i64>| class.and_then(|c| u16::try_from(c).ok());
+    let weight_class = stated(font.stated_classes.0).unwrap_or(weight_class);
     let width_class = if let Some((_, width)) = instance_classes {
         let width = any_axis("wdth").unwrap_or(width);
         width.is_finite().then(|| nearest_width_class(width))
@@ -748,6 +751,7 @@ pub(crate) fn derive_with_family(font: &Resolved, family: &str, style: &str, war
         axis("wdth").map(nearest_width_class).or_else(|| param(params, &["widthClass"], int).and_then(|v| u16::try_from(v).ok()))
     }
     .unwrap_or(5);
+    let width_class = stated(font.stated_classes.1).unwrap_or(width_class);
 
     let fs_type = fs_type(params);
     let family_class = param(params, &["openTypeOS2FamilyClass"], ints)

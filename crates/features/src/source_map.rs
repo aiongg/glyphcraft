@@ -226,6 +226,30 @@ impl OffsetMap {
     }
 }
 
+/// The bytes of the last word of `code`, leaving out comments; empty for code with none.
+fn last_word(code: &str) -> Range<usize> {
+    let (mut end, mut from, mut quoted, mut comment) = (0, 0, false, false);
+    let mut start = 0;
+    for (at, letter) in code.char_indices() {
+        match letter {
+            '\n' => comment = false,
+            _ if comment => continue,
+            '#' if !quoted => comment = true,
+            '"' => quoted = !quoted,
+            _ => {}
+        }
+        if comment || letter.is_whitespace() || matches!(letter, ';' | '[' | ']' | '{' | '}' | '\'') {
+            from = at.saturating_add(letter.len_utf8());
+            if !comment && !letter.is_whitespace() {
+                (start, end) = (at, from);
+            }
+        } else {
+            (start, end) = (from, at.saturating_add(letter.len_utf8()));
+        }
+    }
+    start..end
+}
+
 /// Copied text: the same length in and out.
 fn is_copy(output: &Range<usize>, input: &Range<usize>) -> bool {
     output.len() == input.len()
@@ -235,7 +259,7 @@ fn is_copy(output: &Range<usize>, input: &Range<usize>) -> bool {
 /// file's text to the entry's stored code.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SourceMap {
-    files: Vec<(String, EntryRef, OffsetMap)>,
+    files: Vec<(String, EntryRef, OffsetMap, Range<usize>)>,
 }
 
 impl SourceMap {
@@ -245,27 +269,74 @@ impl SourceMap {
 
     /// Records that virtual file `path` holds `entry`, with `map` from the file's text to the
     /// entry's stored code (including the offset of any wrapper the assembler wrote around it).
-    pub fn add(&mut self, path: String, entry: EntryRef, map: OffsetMap) {
-        self.files.push((path, entry, map));
+    /// `code` is that stored code.
+    pub fn add(&mut self, path: String, entry: EntryRef, map: OffsetMap, code: &str) {
+        self.files.push((path, entry, map, last_word(code)));
     }
 
     /// The entry and the range of its stored code that `span` of `file` came from; `None` for a
     /// file that holds no entry, or a span inside text the assembler wrote around the code.
     pub fn locate(&self, file: &str, span: Range<usize>) -> Option<EntryRange> {
-        let (_, entry, map) = self.files.iter().find(|(p, _, _)| p == file)?;
+        let (_, entry, map, _) = self.files.iter().find(|(p, ..)| p == file)?;
         Some(EntryRange { entry: *entry, range: map.try_source_range(span)? })
     }
 
-    /// [`SourceMap::locate`] for a diagnostic. One in the text the assembler wrote before or after an entry's code stands
-    /// at that end of the code: a last line without its `;` is found only at the `}` behind it.
+    /// [`SourceMap::locate`] for a diagnostic. One in the text the assembler wrote before the code stands at its start.
+    /// One behind the code is about code that ends too soon, such as a last line without its `;`: it is found only at the
+    /// `}` behind it, and stands at the last word.
     pub fn map(&self, diagnostic: Diagnostic) -> EntryDiagnostic {
-        let file = self.files.iter().find(|(path, _, _)| *path == diagnostic.file);
-        let place = file.map(|(_, entry, map)| EntryRange { entry: *entry, range: map.nearest_range(diagnostic.span.clone()) });
+        let file = self.files.iter().find(|(path, ..)| *path == diagnostic.file);
+        let place = file.map(|(_, entry, map, last)| {
+            let mut range = map.nearest_range(diagnostic.span.clone());
+            if !last.is_empty() && range.start >= last.end {
+                range = last.clone();
+            }
+            EntryRange { entry: *entry, range }
+        });
         EntryDiagnostic { place, diagnostic }
+    }
+
+    /// [`SourceMap::map`] for all that one compile found. Code that ends too soon takes what follows it into the statement
+    /// that is open, so the reader reports the block around it as well: of one entry's errors behind its code and in the
+    /// text around it, only the first behind the code is kept.
+    pub fn map_all(&self, found: Vec<Diagnostic>) -> Vec<EntryDiagnostic> {
+        let around = |d: &Diagnostic| {
+            let file = self.files.iter().find(|(path, ..)| *path == d.file)?;
+            let (_, _, map, last) = file;
+            let behind = !last.is_empty() && map.nearest_range(d.span.clone()).start >= last.end;
+            (d.is_error() && (behind || map.try_source_range(d.span.clone()).is_none())).then_some(behind)
+        };
+        let mut ended: Vec<(&str, usize)> = Vec::new();
+        for d in &found {
+            if around(d) == Some(true) {
+                match ended.iter_mut().find(|(file, _)| *file == d.file) {
+                    Some((_, start)) => *start = (*start).min(d.span.start),
+                    None => ended.push((&d.file, d.span.start)),
+                }
+            }
+        }
+        let mut told: Vec<&str> = Vec::new();
+        let kept: Vec<bool> = found
+            .iter()
+            .map(|d| {
+                let Some(&(file, first)) = ended.iter().find(|(file, _)| *file == d.file) else { return true };
+                match around(d) {
+                    None => true,
+                    Some(behind) => {
+                        let is_it = behind && d.span.start == first && !told.contains(&file);
+                        if is_it {
+                            told.push(file);
+                        }
+                        is_it
+                    }
+                }
+            })
+            .collect();
+        found.into_iter().zip(kept).filter(|(_, keep)| *keep).map(|(d, _)| self.map(d)).collect()
     }
 
     /// The virtual file that holds `entry`.
     pub fn path_of(&self, entry: EntryRef) -> Option<&str> {
-        self.files.iter().find(|(_, e, _)| *e == entry).map(|(p, _, _)| p.as_str())
+        self.files.iter().find(|(_, e, ..)| *e == entry).map(|(p, ..)| p.as_str())
     }
 }
