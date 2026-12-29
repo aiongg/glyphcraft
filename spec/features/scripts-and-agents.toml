@@ -171,7 +171,7 @@ details = [
   "`tables`: list, take out, add, delete, copy and reorder tables. `tables import` reads edited XML back.",
   "`tables checksum` finds wrong checksums, and `--fix` repairs them.",
   "**Repairs:** recalculate the stored outer bounds, clean up names, rebuild the character map, rebuild the old `kern` table.",
-  "The window *Tables* shows every value as a tree and compares two fonts. Repairs are done on the command line.",
+  "The window *Tables* shows each table as a person reads it, with letters where it is about letters, or every value as a tree, and compares two fonts. Repairs are done on the command line.",
   "Tables you don’t touch stay exactly as they were.",
   "The result is a new file, unless you add `--in-place`.",
   "A table added as raw data is not checked.",

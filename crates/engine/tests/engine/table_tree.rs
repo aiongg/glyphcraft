@@ -88,3 +88,21 @@ fn table_tree_expands_searches_and_finds_record_bytes() {
     assert_eq!(row(&head, "head.unitsPerEm").unwrap()["value"], "1000");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_damaged_table_gives_a_message_and_the_others_still_read() {
+    let dir = temp("damaged");
+    let (mut s, ttf) = font(&dir);
+    let mut bytes = std::fs::read(&ttf).unwrap();
+    // The directory entry of `cmap` is pointed past its end, so that nothing of the table is left.
+    let entry = bytes.windows(4).position(|w| w == b"cmap").unwrap();
+    bytes[entry + 12..entry + 16].copy_from_slice(&2u32.to_be_bytes());
+    let broken = dir.join("Broken.ttf");
+    std::fs::write(&broken, &bytes).unwrap();
+
+    let cmap = run(&mut s, "tables.view", json!({ "font": broken, "table": "cmap" }));
+    assert!(cmap["error"].as_str().is_some_and(|e| !e.is_empty()), "{cmap}");
+    let head = run(&mut s, "tables.view", json!({ "font": broken, "table": "head" }));
+    assert!(head["error"].is_null() && head["total"].as_u64().is_some_and(|n| n > 0), "{head}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
