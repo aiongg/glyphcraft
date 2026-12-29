@@ -64,6 +64,7 @@ details = [
   "In a list, `\\n` starts a new line, `/name` types a glyph, `/Placeholder` the current letter.",
   "A text stays whole: letters the font lacks show pale. *(ours)*",
   "For each language of the font: your own words, in *Settings › Sample Texts*.",
+  "Drag a text, or a list, to another place in *Settings › Sample Texts*; *Edit › Sample Text* keeps that order. ⌘Z takes it back. *(ours)*",
   "The window can stay open beside your work: pin it, and it doesn’t close after a choice.",
 ]
 # Left out: Kerning pair lists that are stepped through row by row.

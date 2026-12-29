@@ -6,18 +6,20 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use egui::{Align, Align2, FontId, Key, Layout, Modifiers, Rect, Role, ScrollArea, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
+use egui::{Align, Align2, FontId, Key, Layout, Modifiers, Rect, Response, Role, ScrollArea, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use glyphcraft_engine_core::sample_strings::as_text;
-use glyphcraft_kit::controls::{Typed, field_in_place, icon_button, words, words_in};
+use glyphcraft_kit::controls::{Typed, field_in_place, fresh, icon_button, words, words_in};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::preview_shapers::{PreviewPlace, full_shaper};
 use glyphcraft_kit::letters::{BezPath, fill};
 use glyphcraft_kit::menu::{context_menu, menu_row};
+use glyphcraft_kit::scrub::row_drag_given_up;
 use glyphcraft_kit::state::Features;
 use glyphcraft_kit::{Cx, Look, Value, gap, json, plain, size};
 use glyphcraft_textlayout::layout::{Options, layout};
 use glyphcraft_textlayout::preview::base_is_rtl;
 use glyphcraft_textlayout::{Charmap, Direction, LENGTH_RANGE, MAX_ITEMS, PreviewShaper, Shaping, Text, parse_with, tag};
+use glyphcraft_widgets::side_list::order;
 use glyphcraft_widgets::{Asked, Beside, asked};
 
 /// The column of the lists, one of its rows, and the foot with + and −.
@@ -82,6 +84,13 @@ fn stored(session: &mut Session) -> Stored {
     })
 }
 
+/// The names of the lists of ready texts, in their order.
+fn list_names(session: &mut Session) -> Vec<String> {
+    let listed = session.execute("settings.listSampleStrings", &json!({})).unwrap_or_default();
+    let groups = listed.get("groups").and_then(Value::as_array).into_iter().flatten();
+    groups.map(|group| group.get("name").and_then(Value::as_str).unwrap_or_default().to_owned()).collect()
+}
+
 /// What is known of the font in front: its letters by character, and the word lists it can show.
 struct Known {
     font: u64,
@@ -106,7 +115,13 @@ pub struct SampleTexts {
     shaper: Beside<Option<Arc<PreviewShaper>>>,
     rows: Rows,
     told: Rc<RefCell<Told>>,
+    /// The row that is dragged to another place, and the list it is in.
+    moving: Option<(Of, usize)>,
 }
+
+/// How near the edge of the rows a held row scrolls them, and by how much in a frame.
+const EDGE: f32 = 24.0;
+const STEP_AT_EDGE: f32 = 6.0;
 
 /// A list of the left column.
 struct Entry {
@@ -119,6 +134,7 @@ impl SampleTexts {
     /// Another page is shown.
     pub fn leave(&mut self) {
         (self.typing, self.naming) = (None, None);
+        self.moving = None;
         self.told.borrow_mut().words.clear();
     }
 
@@ -139,6 +155,10 @@ impl SampleTexts {
     pub fn step(&mut self, back: bool, cx: &Cx<'_>) {
         (self.typing, self.naming) = (None, None);
         let told = Rc::clone(&self.told);
+        let chosen = match self.chosen {
+            Of::Group(at) => Some(at),
+            _ => None,
+        };
         cx.work(move |session, _, _| {
             let mut told = told.borrow_mut();
             let (before, after) = if back { told.back.pop() } else { told.forth.pop() }?;
@@ -151,9 +171,13 @@ impl SampleTexts {
                 return None;
             }
             let [groups, words] = to;
+            // The list that is shown stays shown where the step brings it to another place.
+            let name = chosen.and_then(|at| list_names(session).into_iter().nth(at));
             match session.execute("settings.restoreTextLists", &json!({ "sampleStrings": groups, "wordLists": words })) {
                 Ok(_) => {
                     told.words.clear();
+                    let now = name.and_then(|name| list_names(session).iter().position(|other| *other == name));
+                    told.show = now.filter(|now| Some(*now) != chosen);
                     if back { &mut told.forth } else { &mut told.back }.push((before, after));
                 }
                 Err(e) => told.words = plain(&e),
@@ -259,15 +283,30 @@ impl SampleTexts {
         let mut scrolled = ui.new_child(UiBuilder::new().max_rect(above).id_salt("sample lists"));
         ScrollArea::vertical().id_salt("sample lists").auto_shrink(false).show(&mut scrolled, |ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
+            let mut held = Sorted::default();
             for entry in ready {
-                self.entry(ui, cx, entry);
+                self.entry(ui, cx, entry, &mut held);
+            }
+            if let Some((from, to)) = held.end(ui) {
+                self.order_ready(cx, ready.len(), from, to);
             }
             if !languages.is_empty() {
                 let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 13.0), Sense::hover());
                 ui.painter().hline(line.x_range(), line.center().y, look.rule());
             }
+            let mut held = Sorted::default();
             for entry in languages {
-                self.entry(ui, cx, entry);
+                self.entry(ui, cx, entry, &mut held);
+            }
+            if let Some((from, to)) = held.end(ui)
+                && let Some(Of::Words(moved)) = languages.get(from).map(|entry| &entry.of)
+            {
+                // Before the list at that place, or after the last one shown.
+                let id = |at: usize| match languages.get(at).map(|entry| &entry.of) {
+                    Some(Of::Words(id)) => Some(id.clone()),
+                    _ => None,
+                };
+                self.order_words(cx, moved.clone(), id(to), id(languages.len().saturating_sub(1)));
             }
         });
         let foot = Rect::from_min_max(pos2(above.left(), above.bottom()), pos2(above.right(), rect.bottom()));
@@ -291,10 +330,11 @@ impl SampleTexts {
         }
     }
 
-    fn entry(&mut self, ui: &mut Ui, cx: &Cx<'_>, entry: &Entry) {
+    fn entry(&mut self, ui: &mut Ui, cx: &Cx<'_>, entry: &Entry, held: &mut Sorted) {
         let look = Look::of(ui);
         let on = entry.of == self.chosen;
-        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), LIST_ROW), Sense::click());
+        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), LIST_ROW), Sense::click_and_drag());
+        held.row(rect, &response);
         response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, &entry.name));
         if on {
             ui.painter().rect_filled(rect, size::RADIUS, look.chosen);
@@ -358,13 +398,21 @@ impl SampleTexts {
         let count = texts.len().saturating_add(1);
         let mut entered = None;
         let mut stepped = None;
+        let mut sorted = None;
         // The row that was typed in already: a click in this frame shows its field only in the next.
         let typed_before = self.typing.as_ref().map(|(at, _)| *at);
         let mut seen_typed = false;
+        // Where the first row stands, on the screen.
+        let mut first = None;
+        let mut grabbed = None;
         ScrollArea::vertical().id_salt(("sample texts", salt)).auto_shrink(false).show_rows(&mut inside, ROW, count, |ui, seen| {
             for at in seen {
                 let written = texts.get(at).map_or("", String::as_str);
-                let (row, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());
+                let (row, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click_and_drag());
+                first.get_or_insert(row.top() - at as f32 * ROW);
+                if response.drag_started() && at < texts.len() {
+                    grabbed = Some(at);
+                }
                 ui.painter().hline(row.x_range(), row.bottom() - 0.5, look.rule());
                 let said = if at < texts.len() { written } else { "New text" };
                 response.widget_info(|| WidgetInfo::labeled(Role::Button, true, said));
@@ -396,7 +444,25 @@ impl SampleTexts {
                     self.typing = Some((at, written.to_owned()));
                 }
             }
+            if let Some((of, from)) = &self.moving
+                && *of == self.chosen
+                && let Some(top) = first
+            {
+                let from = *from;
+                sorted = self.move_text(ui, from, texts.len(), top);
+            }
         });
+        if let Some(at) = grabbed.filter(|_| fresh(ui)) {
+            self.moving = Some((self.chosen.clone(), at));
+        }
+        if let Some((from, to)) = sorted
+            && entered.is_none()
+        {
+            let all: Vec<String> = order(texts.len(), from, to).iter().filter_map(|at| texts.get(*at).cloned()).collect();
+            self.typing = None;
+            self.set_texts(cx, all);
+            return;
+        }
         if let Some(back) = stepped.filter(|back| self.has_step(*back)) {
             self.step(back, cx);
             return;
@@ -432,12 +498,84 @@ impl SampleTexts {
             self.typing = Some((next, all.get(next).cloned().unwrap_or_default()));
         }
         if all != texts {
-            match &self.chosen {
-                Of::Group(group) => self.run(cx, "settings.setSampleStrings", json!({ "group": group, "strings": all }), false),
-                Of::Words(id) => self.run(cx, "settings.setWordList", json!({ "list": id, "words": all }), false),
-                Of::First => {}
-            }
+            self.set_texts(cx, all);
         }
+    }
+
+    /// Gives the list that is shown these texts.
+    fn set_texts(&self, cx: &Cx<'_>, all: Vec<String>) {
+        match &self.chosen {
+            Of::Group(group) => self.run(cx, "settings.setSampleStrings", json!({ "group": group, "strings": all }), false),
+            Of::Words(id) => self.run(cx, "settings.setWordList", json!({ "list": id, "words": all }), false),
+            Of::First => {}
+        }
+    }
+
+    /// Goes on with the drag of the row `from` of `count`, the first of which stands at `top`; gives where it was dropped.
+    fn move_text(&mut self, ui: &Ui, from: usize, count: usize, top: f32) -> Option<(usize, usize)> {
+        let (pointer, down) = ui.input(|input| (input.pointer.latest_pos(), input.pointer.primary_down()));
+        let Some(pointer) = pointer.filter(|_| !row_drag_given_up(ui)) else {
+            self.moving = None;
+            return None;
+        };
+        let to = ((0..count).filter(|at| top + (*at as f32 + 0.5) * ROW < pointer.y)).count();
+        let moved = (to != from && to != from.saturating_add(1)).then_some((from, to));
+        if !down {
+            self.moving = None;
+            return moved;
+        }
+        scroll_at_edge(ui, pointer.y);
+        if moved.is_some() {
+            drop_line(ui, ui.max_rect().x_range(), top + to as f32 * ROW);
+        }
+        None
+    }
+
+    /// The list of ready texts at `from` goes to stand before the one at `to`, of `count` lists.
+    fn order_ready(&mut self, cx: &Cx<'_>, count: usize, from: usize, to: usize) {
+        let places = order(count, from, to);
+        if let Of::Group(chosen) = self.chosen
+            && let Some(now) = places.iter().position(|old| *old == chosen)
+        {
+            self.chosen = Of::Group(now);
+        }
+        (self.typing, self.naming) = (None, None);
+        let told = Rc::clone(&self.told);
+        cx.work(move |session, _, _| {
+            let listed = session.execute("settings.listSampleStrings", &json!({})).ok()?;
+            let groups = listed.get("groups")?.as_array()?;
+            let all: Vec<Value> = places.iter().filter_map(|at| groups.get(*at).cloned()).collect();
+            // Changed from elsewhere meanwhile: none may get lost.
+            if all.len() == groups.len() {
+                change_now(session, &told, &[("settings.restoreTextLists", json!({ "sampleStrings": all }))], false);
+            }
+            None
+        });
+    }
+
+    /// The word list `moved` goes to stand before `before`, or without it after `last`, the last one shown. The order is that
+    /// of every list, also of those this font has no letters for.
+    fn order_words(&mut self, cx: &Cx<'_>, moved: String, before: Option<String>, last: Option<String>) {
+        let told = Rc::clone(&self.told);
+        cx.work(move |session, _, _| {
+            let listed = session.execute("settings.listWordLists", &json!({})).ok()?;
+            let mut ids: Vec<String> =
+                listed.get("lists")?.as_array()?.iter().filter_map(|list| list.get("id")?.as_str().map(str::to_owned)).collect();
+            ids.retain(|id| *id != moved);
+            let place = match (&before, &last) {
+                (Some(before), _) => ids.iter().position(|id| id == before),
+                (None, Some(last)) => ids.iter().position(|id| id == last).map(|at| at.saturating_add(1)),
+                (None, None) => None,
+            };
+            ids.insert(place.unwrap_or(ids.len()).min(ids.len()), moved);
+            let [_, mut words] = stored(session);
+            if !words.is_object() {
+                words = json!({});
+            }
+            words.as_object_mut()?.insert("order".to_owned(), json!(ids));
+            change_now(session, &told, &[("settings.restoreTextLists", json!({ "wordLists": words }))], false);
+            None
+        });
     }
 
     /// The text in the letters of the font; where the font lacks one of them, in the app's own.
@@ -515,32 +653,95 @@ impl SampleTexts {
     fn change(&self, cx: &Cx<'_>, commands: Vec<(&'static str, Value)>, shows: bool) {
         let told = Rc::clone(&self.told);
         cx.work(move |session, _, _| {
-            let mut told = told.borrow_mut();
-            let before = stored(session);
-            for (command, params) in &commands {
-                match session.execute(command, params) {
-                    Ok(reply) => {
-                        told.words.clear();
-                        if shows {
-                            told.show = reply.get("group").and_then(Value::as_u64).and_then(|at| usize::try_from(at).ok());
-                        }
-                    }
-                    Err(e) => {
-                        told.words = plain(&e);
-                        break;
-                    }
-                }
-            }
-            let after = stored(session);
-            if after != before {
-                if told.back.len() >= STEPS {
-                    told.back.remove(0);
-                }
-                told.back.push((before, after));
-                told.forth.clear();
-            }
-            asked::settings_changed();
+            change_now(session, &told, &commands, shows);
             None
         });
     }
+}
+
+fn change_now(session: &mut Session, told: &RefCell<Told>, commands: &[(&'static str, Value)], shows: bool) {
+    let mut told = told.borrow_mut();
+    let before = stored(session);
+    for (command, params) in commands {
+        match session.execute(command, params) {
+            Ok(reply) => {
+                told.words.clear();
+                if shows {
+                    told.show = reply.get("group").and_then(Value::as_u64).and_then(|at| usize::try_from(at).ok());
+                }
+            }
+            Err(e) => {
+                told.words = plain(&e);
+                break;
+            }
+        }
+    }
+    let after = stored(session);
+    if after != before {
+        if told.back.len() >= STEPS {
+            told.back.remove(0);
+        }
+        told.back.push((before, after));
+        told.forth.clear();
+    }
+    asked::settings_changed();
+}
+
+/// The rows of one list of the left column while one of them is dragged.
+#[derive(Default)]
+struct Sorted {
+    rows: Vec<Rect>,
+    from: Option<usize>,
+    dropped: bool,
+}
+
+impl Sorted {
+    fn row(&mut self, rect: Rect, response: &Response) {
+        if response.dragged() || response.drag_stopped() {
+            self.from = Some(self.rows.len());
+            self.dropped = response.drag_stopped();
+        }
+        self.rows.push(rect);
+    }
+
+    /// The row that was dropped, and the one it goes to stand before.
+    fn end(self, ui: &Ui) -> Option<(usize, usize)> {
+        let from = self.from?;
+        if row_drag_given_up(ui) {
+            return None;
+        }
+        let pointer = ui.input(|input| input.pointer.latest_pos())?;
+        if !self.dropped {
+            scroll_at_edge(ui, pointer.y);
+        }
+        let to = self.rows.iter().filter(|row| row.center().y < pointer.y).count();
+        if to == from || to == from.saturating_add(1) {
+            return None;
+        }
+        if self.dropped {
+            return fresh(ui).then_some((from, to));
+        }
+        let y = self.rows.get(to).map_or_else(|| self.rows.last().map_or(0.0, |row| row.bottom()), |row| row.top());
+        drop_line(ui, self.rows.first()?.x_range(), y);
+        None
+    }
+}
+
+/// The line that shows where a dragged row goes, as in Layers.
+fn drop_line(ui: &Ui, across: egui::Rangef, y: f32) {
+    ui.painter().hline(across, y, egui::Stroke::new(2.0, Look::of(ui).hold));
+}
+
+/// Rows out of sight come in while a row is held at the top or the bottom of them.
+fn scroll_at_edge(ui: &Ui, pointer: f32) {
+    let seen = ui.clip_rect();
+    let step = if pointer < seen.top() + EDGE {
+        STEP_AT_EDGE
+    } else if pointer > seen.bottom() - EDGE {
+        -STEP_AT_EDGE
+    } else {
+        return;
+    };
+    ui.scroll_with_delta(vec2(0.0, step));
+    ui.ctx().request_repaint();
 }
