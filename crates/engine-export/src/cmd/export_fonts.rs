@@ -260,7 +260,7 @@ fn check(s: &mut Session, v: &Value) -> Result<Value> {
         };
         shared.extend(names.into_iter().filter(|name| !named.insert(name.to_lowercase())));
         skipped.extend(checked.skipped);
-        for warning in checked.warnings.into_iter().chain(idle) {
+        for warning in checked.warnings.into_iter().chain(checked.without_color.into_iter().map(String::from)).chain(idle) {
             if let Some(name) = shared_in_run(&warning) {
                 shared.insert(name.to_owned());
             } else if !warnings.contains(&warning) {
