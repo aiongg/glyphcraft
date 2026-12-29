@@ -6,6 +6,9 @@ use glyphcraft_kit::engine::cmd::layers_rows::rows;
 use glyphcraft_kit::state::{Drawing, Tab};
 use glyphcraft_kit::{Cx, Front, Look, gap, icons, size, theme};
 
+use glyphcraft_tools::side_view;
+use glyphcraft_widgets::isolate;
+
 use crate::Page;
 
 const HEIGHT: f32 = 36.0;
@@ -35,6 +38,29 @@ fn version(cx: &Cx<'_>) -> Option<String> {
     let id = cx.layer().filter(|layer| cx.master() != Some(layer))?;
     let row = rows(cx.font()?, cx.tab()?.open_letter()?).into_iter().find(|row| row.id == id)?;
     row.brace.or(row.bracket).or(Some(row.name)).filter(|name| !name.is_empty())
+}
+
+/// A path that is open alone stays open after a change of master: the same path of the new master.
+pub(crate) fn follow_alone(page: &Page<'_>) {
+    let cx = page.cx;
+    let Some(alone) = cx.tab().and_then(|tab| tab.alone()) else { return };
+    let (Some(doc), Some(worked)) = (cx.doc(), page.worked()) else { return };
+    let (drawing, side) = page.drawing(worked.letter);
+    let Some(layer) = doc.font.glyph(&worked.glyph).and_then(|glyph| glyph.layers.iter().find(|layer| layer.id == drawing)) else { return };
+    let shapes = side_view(layer, side).shapes.clone();
+    let master = worked.letter.master.clone();
+    match &alone.seen {
+        Some((seen, at)) if *seen != master => {
+            let (called, at) = (alone.name.clone(), *at);
+            cx.change_tab(move |tab| isolate::again(tab, &shapes, &called, at));
+        }
+        seen => {
+            let Some(at) = isolate::own(alone, &shapes).first().copied() else { return };
+            if seen.as_ref().is_none_or(|(_, now)| *now != at) {
+                cx.change_tab(move |tab| tab.saw_alone(master, at));
+            }
+        }
+    }
 }
 
 pub(crate) fn show(ui: &mut Ui, page: &Page<'_>) {

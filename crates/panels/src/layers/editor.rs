@@ -15,6 +15,7 @@ use super::tree::{Key, Line, Sort, What, background_name, path_name, range_of};
 /// The width of a field for a number.
 const NUMBER: f32 = 56.0;
 
+#[derive(Clone)]
 pub(super) enum Editor {
     /// Renames what the row stands for: a version, a background, a path or a shape. An empty name brings back that of the app.
     Name { key: Key, name: String },
@@ -36,8 +37,16 @@ impl Editor {
         let master = found.map_or(here.master, |layer| layer.master.as_str());
         let location = here.font.masters.iter().find(|m| m.id == master).map(|m| m.location.in_order(&here.font.axes));
         let own = found.map(|layer| layer.info.attrs.coordinates.in_order(&here.font.axes));
+        // A new one starts halfway to the next master, from the last one halfway to the one before.
+        let place = here.font.masters.iter().position(|m| m.id == master);
+        let next = place.and_then(|at| here.font.masters.get(at.saturating_add(1)).or_else(|| here.font.masters.get(at.checked_sub(1)?)));
+        let next = next.filter(|_| found.is_none()).map(|m| m.location.in_order(&here.font.axes));
         let at = (0..here.font.axes.len())
-            .map(|i| own.as_ref().and_then(|own| own.get(i).copied().flatten()).or_else(|| location.as_ref().and_then(|at| at.get(i).copied())))
+            .map(|i| {
+                let of_master = location.as_ref().and_then(|at| at.get(i).copied());
+                let halfway = next.as_ref().and_then(|next| next.get(i)).zip(of_master).map(|(next, own)| ((own + next) / 2.0).round());
+                own.as_ref().and_then(|own| own.get(i).copied().flatten()).or(halfway).or(of_master)
+            })
             .collect();
         Editor::Between { layer: layer.map(str::to_owned), at }
     }
@@ -65,6 +74,7 @@ impl Editor {
                 Key::Layer(_) | Key::Background(_) | Key::Set(_),
                 What::Drawing(_, Sort::Version | Sort::Background) | What::Background(_) | What::Set(_),
             ) => Some(Editor::Name { key: line.key.clone(), name: line.text.clone() }),
+            (Key::Anchor(..), What::Anchor) => Some(Editor::Name { key: line.key.clone(), name: line.text.clone() }),
             (Key::Shape(..), What::Shape(Shape::Path(_))) => Some(Editor::Name { key: line.key.clone(), name: line.text.clone() }),
             (Key::Layer(layer), What::Drawing(_, Sort::Between)) => Some(Editor::between(here, Some(layer))),
             (Key::Axis(name), _) => here.glyph.info.parts.iter().find(|part| part.name == *name).map(Editor::axis),

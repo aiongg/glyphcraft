@@ -7,6 +7,7 @@ use egui::{
 };
 use glyphcraft_kit::controls::{fresh, words_in};
 use glyphcraft_kit::letters::{BezPath, fill, flatten};
+use glyphcraft_kit::scrub::row_drag_given_up;
 use glyphcraft_kit::{Look, size};
 use kurbo::{Affine, PathEl};
 
@@ -116,6 +117,9 @@ impl ShapeColumns<'_> {
                             dragged = Some((*shape, row, to, top));
                         }
                     }
+                }
+                if dragged.is_some() && row_drag_given_up(ui) {
+                    dragged = None;
                 }
                 for (row, shape) in column.order.iter().enumerate() {
                     // The others make room for the dragged one.

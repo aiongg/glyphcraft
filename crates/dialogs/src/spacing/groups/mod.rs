@@ -9,6 +9,7 @@ use std::rc::Rc;
 use egui::{Align, Align2, DragAndDrop, FontId, Id, Key, LayerId, Layout, Modifiers, Order, Rect, Shape, Stroke, StrokeKind, UiBuilder, pos2, vec2};
 use glyphcraft_kit::controls::{button, field_escape, fresh, icon_button, search, words_in};
 use glyphcraft_kit::menu::{menu_row, submenu};
+use glyphcraft_kit::scrub::row_drag_given_up;
 use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, json, size};
 use glyphcraft_widgets::blocks::{Drawn, GridSaid, GroupRow, GroupRows, LetterGrid, RowSaid, segments, side_switch};
 use glyphcraft_widgets::{Asked, kern_pairs};
@@ -96,7 +97,7 @@ impl Part for Groups {
 
         let right = RIGHT.min(body.width() * 0.45);
         let (left, right) = body.split_left_right_at_x(body.right() - right);
-        let dragged = DragAndDrop::payload::<Dragged>(ui.ctx());
+        let dragged = DragAndDrop::payload::<Dragged>(ui.ctx()).filter(|_| !row_drag_given_up(ui));
         let mut over = None;
         self.list_pane(ui, left, cx, side, dragged.is_some(), &mut over);
         self.glyph_pane(ui, right, cx, side, &mut over);

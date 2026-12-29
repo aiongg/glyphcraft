@@ -37,6 +37,8 @@ pub struct Layers {
     /// The shape that was clicked last, from which ⇧ selects.
     lead: Option<(Place, usize)>,
     editor: Option<Editor>,
+    /// The frame in which the form at the foot was entered.
+    entered: Option<u64>,
     filter: Filter,
     held: Option<rows::Held>,
     sweep: Option<rows::Sweep>,
@@ -143,6 +145,7 @@ impl Part for Layers {
         if self.glyph != name {
             self.glyph = name.to_owned();
             (self.picked, self.lead, self.editor, self.held, self.sweep, self.seen) = (None, None, None, None, None, None);
+            self.entered = None;
         }
         if self.touched.len() > REMEMBERED {
             self.touched.clear();

@@ -3,6 +3,7 @@
 use egui::{Align2, Color32, FontId, Key as Press, Modifiers, Rect, ScrollArea, Ui, UiBuilder, pos2, vec2};
 use glyphcraft_kit::controls::{Face, Typed, field_in_place, fresh, icon_button, keys_free, list_row, words_as, words_in};
 use glyphcraft_kit::menu::{context_menu, menu_check, menu_line, menu_row};
+use glyphcraft_kit::scrub::row_drag_given_up;
 use glyphcraft_kit::{Look, gap, icons, size};
 
 use crate::change::Key;
@@ -145,6 +146,9 @@ impl List {
                             did = Some(Did::Delete(row.key.clone()));
                         }
                     });
+                }
+                if self.dragged.is_some() && row_drag_given_up(ui) {
+                    self.dragged = None;
                 }
                 if let Some(from) = self.dragged {
                     let (pointer, down) = ui.input(|input| (input.pointer.interact_pos(), input.pointer.primary_down()));

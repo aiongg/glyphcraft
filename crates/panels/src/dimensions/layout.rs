@@ -130,7 +130,9 @@ pub fn text(value: f64) -> String {
 fn wide(cut: &Cut, targets: bool) -> f32 {
     let long = |value: Option<f64>| value.map_or(1, |value| text(value).chars().count());
     let chars = long(cut.thickness).max(if targets { long(cut.target) } else { 1 });
-    chars as f32 * a::NUMBER * 0.52
+    let digits = chars as f32 * a::NUMBER * 0.52;
+    // The field of the target is as wide as that for any short number.
+    if targets { digits.max(a::TARGET[0]) } else { digits }
 }
 
 /// A letter measured for one scale: its numbers and how far it reaches from the origin.
@@ -231,8 +233,7 @@ pub fn layout(letters: &[Letter], of: &Of) -> Layout {
                     // The measured number, then the target below it.
                     let (end, middle) = if above {
                         let end = y + below + 3.0;
-                        let lines = if of.targets && cut.target.is_none() { 1.5 } else { 0.5 };
-                        (end, y + lines * a::NUMBER_LINE + 1.0)
+                        (end, y + 0.5 * a::NUMBER_LINE + 1.0)
                     } else {
                         (under - 1.0, under + 0.5 * a::NUMBER_LINE + 1.0)
                     };

@@ -4,6 +4,7 @@
 use egui::{Align2, FontId, Key, Rect, ScrollArea, Sense, Ui, pos2, vec2};
 use glyphcraft_kit::controls::{fresh, words_in};
 use glyphcraft_kit::menu::context_menu;
+use glyphcraft_kit::scrub::row_drag_given_up;
 use glyphcraft_kit::{Look, gap, size};
 
 use super::stop;
@@ -111,7 +112,7 @@ impl HeadedList<'_> {
                     }
                     at = at.saturating_add(1);
                 }
-                if let (Some(from), Some(pointer)) = (dragged, ui.input(|input| input.pointer.latest_pos())) {
+                if let (Some(from), Some(pointer)) = (dragged.filter(|_| !row_drag_given_up(ui)), ui.input(|input| input.pointer.latest_pos())) {
                     let to = rows.iter().filter(|row| row.center().y < pointer.y).count();
                     if to != from && to != from.saturating_add(1) {
                         if dropped {
