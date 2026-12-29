@@ -4,6 +4,7 @@
 use egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
 use glyphcraft_kit::engine::interp::labels::{layer_title, special_label};
 use glyphcraft_kit::engine::model::{Layer, LayerSide, Path, Shape as Part, width_points};
+use glyphcraft_kit::menu::{context_menu, menu_row};
 use glyphcraft_kit::{Look, Tool, Value, gap, json, size};
 use glyphcraft_tools::{Item, Selection};
 use glyphcraft_widgets::Asked;
@@ -18,6 +19,7 @@ const MOST: usize = 100;
 const BESIDE: f32 = 13.0;
 const MARK: f32 = 5.0;
 const OPEN_PATH: &str = "check.outlines.openPath";
+const DIRECTION: &str = "check.outlines.pathDirection";
 const BAR: f32 = 3.0;
 /// Marked only where the shapes don't cross in every master: there it is meant.
 const CROSSING: &str = "check.outlines.overlap";
@@ -124,8 +126,9 @@ impl Faults {
             }
             taken.push(mark);
             let color = color(look, found.get("severity").and_then(Value::as_str).unwrap_or_default());
-            let response =
-                ui.interact(Rect::from_center_size(mark, vec2(14.0, 14.0)), ui.scope_id().with(("mistake", index)), Sense::click_and_drag());
+            // With any tool but Select the click is the tool's: the Pen sets its node where the mark is.
+            let sense = if cx.tool() == Tool::Select { Sense::click_and_drag() } else { Sense::hover() };
+            let response = ui.interact(Rect::from_center_size(mark, vec2(14.0, 14.0)), ui.scope_id().with(("mistake", index)), sense);
             let message = found.get("message").and_then(Value::as_str).unwrap_or_default();
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, message));
             let painter = ui.painter();
@@ -144,6 +147,13 @@ impl Faults {
         }
     }
 
+            if cx.tool() == Tool::Select && found.get("check").and_then(Value::as_str) == Some(DIRECTION) {
+                context_menu(ui, &response, "Mistake", |ui| {
+                    if menu_row(ui, "Correct Path Direction", true) {
+                        cx.run("path.correctPathDirection", json!({ "glyph": open.glyph.name, "layer": open.layer.id }));
+                    }
+                });
+            }
     /// Shapes of the open drawing that cross here but not in every master; in a font with one master, all that cross.
     fn crossings(&mut self, ui: &Ui, open: &Open<'_>) -> Vec<Value> {
         let own = open.layer.id.as_str();
