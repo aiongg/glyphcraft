@@ -88,6 +88,8 @@ struct FontInfo {
     /// The font the pages remember something of.
     of: Option<u64>,
     page: usize,
+    /// The page chosen in the menu, which shows from the next frame.
+    going: Option<usize>,
     hand: Hand,
     font: font::Font,
     parameters: parameters::Parameters,
@@ -107,6 +109,7 @@ impl FontInfo {
         FontInfo {
             of: None,
             page: FONT,
+            going: None,
             hand: Hand::default(),
             font: font::Font::new(),
             parameters: parameters::Parameters::new(),
@@ -115,6 +118,12 @@ impl FontInfo {
             features: features::Features::new(),
             notes: notes::Notes::default(),
         }
+    }
+
+    /// Gives the font what the pages still hold.
+    fn save(&mut self, cx: &Cx<'_>) {
+        self.features.save(cx, &self.hand);
+        self.notes.save(cx, &self.hand);
     }
 
     fn page(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
@@ -143,9 +152,9 @@ impl FontInfo {
         let mut side = ui.new_child(UiBuilder::new().id_salt("menu").max_rect(inside));
         side.spacing_mut().item_spacing.y = 0.0;
         if let Some(page) = (PageMenu { pages: &names }).show(&mut side, self.page) {
-            self.features.save(cx, &self.hand);
-            self.page = page;
-            self.hand.clear();
+            // Next frame: the fields of the page that goes are drawn once more, without the keys.
+            self.going = Some(page);
+            ui.ctx().request_repaint();
         }
         Rect::from_min_max(pos2(menu.right(), all.top()), all.max)
     }
@@ -159,6 +168,10 @@ impl Part for FontInfo {
         let held =
             [(self.features.is_typing(), "feature code"), (self.notes.is_typing(), "the note"), (self.exports.is_typing(), "a field in Exports")];
         held.into_iter().filter(|(typing, _)| *typing).map(|(_, name)| name.to_owned()).collect()
+    }
+
+    fn closed(&mut self, cx: &Cx<'_>) {
+        self.save(cx);
     }
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
@@ -185,6 +198,11 @@ impl Part for FontInfo {
         if take_exports(ui, doc.id) {
             self.features.save(cx, &self.hand);
             self.page = EXPORTS;
+        }
+        if let Some(page) = self.going.take() {
+            self.save(cx);
+            self.page = page;
+            self.hand.clear();
         }
         let rest = self.menu(ui, cx);
         ui.data_mut(|data| data.insert_temp(used(), self.page));

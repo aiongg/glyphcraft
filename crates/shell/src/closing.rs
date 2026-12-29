@@ -53,6 +53,9 @@ impl App {
             "Close the file window first.".clone_into(&mut self.window.say);
             return;
         }
+        if self.finish_first(crate::finishing::After::Leave(then)) {
+            return;
+        }
         self.take_back(then);
         if !self.saves.is_empty() {
             return self.saves.wait_with(then);
