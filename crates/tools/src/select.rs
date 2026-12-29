@@ -723,7 +723,7 @@ impl SelectTool {
                 } else if cx.scene.path(shape).is_some_and(|path| between_lines(path, node)) {
                     return out;
                 } else {
-                    change_type(cx.scene, &[(shape, node)], params)
+                    change_type(&[(shape, node)], params)
                 };
                 out.push(Action::Run { invocation: Invocation::new(id, params) });
             }
