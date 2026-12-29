@@ -13,6 +13,10 @@ use crate::{Asked, color_letters};
 
 /// The height of one line of words under the drawing.
 pub const LINE: f32 = 16.0;
+/// The most characters of a note that are said under the pointer.
+const NOTE: usize = 300;
+/// What the ring of [`review_ring`] means.
+pub const TO_REVIEW: &str = "To review";
 /// The side of a sign, as large as the icon of a button.
 const SIGN: f32 = 16.0;
 
@@ -25,6 +29,8 @@ pub struct Signs {
     pub layer_color: Option<ColorLabel>,
     /// The masters don't match.
     pub mismatch: bool,
+    /// Why they don't.
+    pub unlike: Option<String>,
     pub not_exported: bool,
     pub locked: bool,
     /// Changed since the last save.
@@ -51,6 +57,7 @@ impl Signs {
             color: glyph.info.color,
             layer_color: glyph.layer(master).and_then(|layer| layer.info.color),
             mismatch: false,
+            unlike: None,
             not_exported: !glyph.export,
             locked: glyph.info.locked,
             changed: is_changed(doc, glyph),
@@ -67,6 +74,7 @@ impl Signs {
         let Some(mark) = mark else { return self };
         let says = |key: &str, word: &str| mark.get(key).and_then(Value::as_str) == Some(word);
         self.mismatch = says("compat", "differs");
+        self.unlike = mark.get("reason").and_then(Value::as_str).map(str::to_owned);
         self.to_review = says("review", "toReview");
         if let Some(text) = mark.get("unicode").and_then(|code| code.get("text")).and_then(Value::as_str) {
             self.code = Some(text.to_owned());
@@ -182,15 +190,20 @@ impl GlyphCell<'_> {
                 words_in(ui, line, words, small.clone(), color, Align2::CENTER_CENTER);
             }
         }
-        self.paint_signs(ui, drawing, &look);
-        match &self.signs.wrong {
-            Some(wrong) => response.on_hover_text(wrong.as_ref()),
+        let said = self.paint_signs(ui, drawing, &look);
+        let pointer = ui.input(|input| input.pointer.hover_pos());
+        let under = |place: &Rect| pointer.is_some_and(|at| place.contains(at));
+        match said.into_iter().find(|(place, _)| under(place)) {
+            Some((_, words)) => response.on_hover_text(words),
             None => response,
         }
     }
 
-    fn paint_signs(&self, ui: &Ui, drawing: Rect, look: &Look) {
+    /// Where each sign stands, and what it says under the pointer.
+    fn paint_signs(&self, ui: &Ui, drawing: Rect, look: &Look) -> Vec<(Rect, String)> {
         let painter = ui.painter();
+        let mut said: Vec<(Rect, String)> = Vec::new();
+        let small = |at: Pos2| Rect::from_center_size(at, vec2(10.0, 12.0));
         let signs = &self.signs;
         if signs.not_exported {
             painter.line_segment([drawing.left_bottom() + vec2(4.0, -2.0), drawing.right_top() + vec2(-4.0, 4.0)], Stroke::new(1.0, look.quiet));
@@ -199,12 +212,24 @@ impl GlyphCell<'_> {
             let corner = drawing.right_top();
             let points = vec![corner + vec2(-11.0, 0.0), corner, corner + vec2(0.0, 11.0)];
             painter.add(Shape::convex_polygon(points, look.bad, Stroke::NONE));
+            let why = self.signs.unlike.as_deref().unwrap_or("The masters don\u{2019}t match");
+            said.push((Rect::from_min_max(corner + vec2(-12.0, 0.0), corner + vec2(0.0, 12.0)), why.to_owned()));
         }
         if self.named {
             let mut at = drawing.left_top() + vec2(SIGN * 0.5 + 1.0, SIGN * 0.5 + 1.0);
-            let rows = [(signs.locked, "lock", look.quiet), (signs.note, "tool-note", look.quiet), (signs.wrong.is_some(), "warning", look.warn)];
-            for (_, icon, color) in rows.into_iter().filter(|(on, ..)| *on) {
+            let note = Some(self.glyph.info.note.trim()).filter(|_| signs.note).map(|note| {
+                let cut: String = note.chars().take(NOTE).collect();
+                if cut.len() < note.len() { format!("{cut}\u{2026}") } else { cut }
+            });
+            let rows = [
+                (signs.locked.then(|| "Locked".to_owned()), "lock", look.quiet),
+                (note, "tool-note", look.quiet),
+                (signs.wrong.as_ref().map(ToString::to_string), "warning", look.warn),
+            ];
+            for (words, icon, color) in rows {
+                let Some(words) = words else { continue };
                 icons::paint(painter, at, icon, SIGN, color);
+                said.push((Rect::from_center_size(at, vec2(SIGN + 2.0, SIGN)), words));
                 at.x += SIGN + 2.0;
             }
         }
@@ -212,6 +237,7 @@ impl GlyphCell<'_> {
             let at = drawing.left_bottom() + vec2(5.0, -6.0);
             if code.is_empty() {
                 painter.circle_filled(at, 1.5, look.quiet);
+                said.push((small(at), "Has a Unicode value".to_owned()));
             } else {
                 painter.text(at + vec2(-2.0, 2.0), Align2::LEFT_CENTER, code, FontId::proportional(size::SMALL), look.quiet);
             }
@@ -219,11 +245,14 @@ impl GlyphCell<'_> {
         let mut at = drawing.right_bottom() + vec2(-5.0, -6.0);
         if signs.changed {
             painter.circle_filled(at, 3.0, look.hold);
+            said.push((small(at), "Changed since the last save".to_owned()));
             at.x -= 10.0;
         }
         if signs.to_review {
             review_ring(painter, at, look);
+            said.push((small(at), TO_REVIEW.to_owned()));
         }
+        said
     }
 }
 
