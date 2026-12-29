@@ -12,12 +12,12 @@ use craft::ui::primitives::{ColorRange, IconSpec, RangeInk, SubmitKey};
 use craft::ui::runtime::focus::{self, FocusTarget};
 use craft::ui::text::{NumberField, TextField};
 use craft_ext::ui::text::text_focused;
-use egui::{Align, Color32, FontId, Id, Key, Layout, Rect, Response, Ui, vec2};
-use glyphcraft_kit::controls::words_in;
+use egui::{Align, Color32, FontId, Id, Key, Layout, Rect, Response, Sense, Ui, vec2};
+use glyphcraft_engine_core::field_text::parse_number;
 use glyphcraft_kit::dialog::pass_return;
 use glyphcraft_kit::field::{self, Holds};
-use glyphcraft_kit::scrub::{self, Drag};
-use glyphcraft_kit::{Cx, Look, gap, icons, size};
+use glyphcraft_kit::scrub::{self, Count, Drag};
+use glyphcraft_kit::{Cx, gap, icons, size};
 
 /// What stands in a field whose masters or exports have different values.
 pub const SEVERAL: &str = "Multiple Values";
@@ -103,6 +103,7 @@ pub struct Line<'a> {
     icon: Option<&'a str>,
     sign: Option<&'a str>,
     group: bool,
+    indented: bool,
 }
 
 impl<'a> Line<'a> {
@@ -122,6 +123,7 @@ impl<'a> Line<'a> {
             icon: None,
             sign: None,
             group: false,
+            indented: false,
         }
     }
 
@@ -163,12 +165,17 @@ impl<'a> Line<'a> {
         Line { tip: Some(tip), ..self }
     }
 
-    /// An icon of the app inside the field, before the words.
+    /// Begins where a field with an icon before it does, in a column with such fields.
+    pub fn indented(self) -> Self {
+        Line { indented: true, ..self }
+    }
+
+    /// An icon of the app left of the field.
     pub fn icon(self, icon: &'a str) -> Self {
         Line { icon: Some(icon), ..self }
     }
 
-    /// The same with a short word, such as `U+`.
+    /// A short word inside the field, before the words, such as `U+`.
     pub fn sign(self, sign: &'a str) -> Self {
         Line { sign: Some(sign), ..self }
     }
@@ -208,9 +215,6 @@ impl<'a> Line<'a> {
         if let Some(tip) = self.tip {
             field = field.tooltip(tip.to_owned());
         }
-        if let Some(icon) = self.icon {
-            field = field.leading(IconSpec::svg(icons::id(icon)));
-        }
         if let Some(sign) = self.sign {
             field = field.prefix(sign.to_owned());
         }
@@ -221,7 +225,19 @@ impl<'a> Line<'a> {
         if self.cursor.is_some() && self.lines == 1 {
             field = field.select_on_focus().select_all(true);
         }
-        let out = room(ui, width, height, |ui| field.show(ui));
+        let out = if self.icon.is_some() || self.indented {
+            room(ui, width, height, |ui| {
+                let spacing = std::mem::replace(&mut ui.spacing_mut().item_spacing.x, 0.0);
+                let mark = scrub::mark(ui, self.icon, None, self.enabled);
+                if self.icon.is_some() {
+                    ui.interact(mark, ui.scope_id().with((self.name, "hint")), Sense::hover()).on_hover_text(self.tip.unwrap_or(self.name));
+                }
+                ui.spacing_mut().item_spacing.x = spacing;
+                room(ui, width - mark.width(), height, |ui| field.show(ui))
+            })
+        } else {
+            room(ui, width, height, |ui| field.show(ui))
+        };
         if let Some(rest) = &rest {
             rest.keep(ui, &out.response);
         }
@@ -322,23 +338,20 @@ fn live<'a>(name: &str, words: &'a mut String, gray: &str, most: usize) -> TextF
     TextField::new(name.to_owned(), Bind::bound(words)).sizing(Sizing::FillWidth).limit(most).placeholder(gray.to_owned()).id_salt(name.to_owned())
 }
 
-/// How wide the place of an icon or a sign inside a field is, from the field's edge.
-pub(crate) const HOLD: f32 = size::ICON + gap::S;
-
 /// Where a number is held to drag it.
 #[derive(Clone, Copy)]
 enum Hold {
     None,
-    /// The icon or the sign inside the field, so wide.
-    Before(f32),
+    /// The icon or the sign left of the field.
+    Before,
     /// The unit behind the number.
     Unit,
     /// A sign outside the field.
     At(Rect),
 }
 
-/// A field for a number. One with an icon, a sign or another place to hold is dragged there; over the number there is the text
-/// cursor.
+/// A field for a number, with two arrows that step it. One with an icon, a sign or another place to hold is dragged there;
+/// over the number there is the text cursor.
 pub struct Num<'a> {
     name: &'a str,
     value: Mixed<Option<f64>>,
@@ -350,8 +363,11 @@ pub struct Num<'a> {
     rest: Option<usize>,
     unit: Option<&'a str>,
     of: Option<&'a str>,
-    before: Option<GlyphLabel>,
+    icon: Option<&'a str>,
+    sign: Option<&'a str>,
     hold: Hold,
+    plain: bool,
+    relative: bool,
     least: f64,
     most: f64,
     grows: bool,
@@ -359,12 +375,12 @@ pub struct Num<'a> {
     empty: Option<f64>,
     /// The text in the field and its place, once it is drawn, and where the field begins.
     text: Cell<Option<(Id, Rect)>>,
-    left: Cell<f32>,
+    frame: Cell<Rect>,
+    mark: Cell<Rect>,
     live: bool,
     signed: bool,
     cursor: Option<Cursor>,
     tip: Option<&'a str>,
-    centred: bool,
     hands_back: bool,
 }
 
@@ -395,20 +411,23 @@ impl<'a> Num<'a> {
             rest: None,
             unit: None,
             of: None,
-            before: None,
+            icon: None,
+            sign: None,
             hold: Hold::None,
+            plain: false,
+            relative: false,
             least: f64::MIN,
             most: f64::MAX,
             grows: false,
             fraction: false,
             empty: None,
             text: Cell::new(None),
-            left: Cell::new(0.0),
+            frame: Cell::new(Rect::NOTHING),
+            mark: Cell::new(Rect::NOTHING),
             live: false,
             signed: false,
             cursor: None,
             tip: None,
-            centred: false,
             hands_back: false,
         }
     }
@@ -418,15 +437,24 @@ impl<'a> Num<'a> {
         Num::with(name, Mixed::Same(value))
     }
 
-    /// An icon of the app inside the field, before the number. A drag on it changes the number.
-    pub fn icon(self, icon: &str) -> Self {
-        Num { before: Some(GlyphLabel::icon(IconSpec::svg(icons::id(icon)))), hold: Hold::Before(HOLD), ..self }
+    /// An icon of the app left of the field. A drag on it changes the number.
+    pub fn icon(self, icon: &'a str) -> Self {
+        Num { icon: Some(icon), hold: Hold::Before, ..self }
     }
 
     /// The same with a short word, such as `X`.
-    pub fn sign(self, sign: &str) -> Self {
-        let wide = gap::S + gap::S + 7.0 * sign.chars().count() as f32;
-        Num { before: Some(GlyphLabel::text(sign.to_owned())), hold: Hold::Before(wide), ..self }
+    pub fn sign(self, sign: &'a str) -> Self {
+        Num { sign: Some(sign), hold: Hold::Before, ..self }
+    }
+
+    /// Without arrows: a number that isn't stepped, such as a version, a year or a code.
+    pub fn plain(self) -> Self {
+        Num { plain: true, ..self }
+    }
+
+    /// The number is a change, such as an angle to turn by: the field shows 0 again after it.
+    pub fn relative(self) -> Self {
+        Num { relative: true, ..self }
     }
 
     /// A drag on its unit changes the number.
@@ -503,11 +531,6 @@ impl<'a> Num<'a> {
         Num { enabled, ..self }
     }
 
-    /// The number and its unit stand in the middle of the field, as between two buttons.
-    pub fn centred(self) -> Self {
-        Num { centred: true, ..self }
-    }
-
     /// Return leaves the field, so that the keys go to the canvas again: for a field that stands on it.
     pub fn hands_back(self) -> Self {
         Num { hands_back: true, ..self }
@@ -530,21 +553,24 @@ impl<'a> Num<'a> {
 
     /// What was entered; `Some(None)` when the field was emptied.
     pub fn entered(mut self, ui: &mut Ui, width: f32) -> Option<Option<f64>> {
-        let (id, drag) = (Num::id(ui, self.name), self.drag());
-        let (shown, dragged) = scrub::moved(ui, id, drag);
+        let (id, drag, steps) = (Num::id(ui, self.name), self.drag(), self.steps());
+        let (shown, dragged) = scrub::moved(ui, id, drag.or(steps));
         if shown.is_some() {
             self.value = Mixed::Same(shown);
         }
         let entered = self.shown(ui, width);
-        if let (Some((text, inner)), true) = (self.text.get(), drag.is_some() || shown.is_some()) {
-            let left = self.left.get();
+        let Some((text, inner)) = self.text.get() else { return dragged.map(Some).or(entered) };
+        if drag.is_some() || shown.is_some() || self.icon.is_some() || self.sign.is_some() {
             let hold = match self.hold {
                 Hold::None => Rect::NOTHING,
-                Hold::Before(wide) => Rect::from_x_y_ranges(left..=left + wide, inner.y_range()),
+                Hold::Before => self.mark.get(),
                 Hold::Unit => self.unit_place(ui, inner),
                 Hold::At(sign) => sign,
             };
             scrub::grip(ui, hold, id, self.tip.unwrap_or(self.name), drag, Some(text));
+        }
+        if !self.plain {
+            scrub::arrows(ui, self.frame.get(), id, steps, Count::Multiples, self.relative, Some(text));
         }
         dragged.map(Some).or(entered)
     }
@@ -561,13 +587,28 @@ impl<'a> Num<'a> {
 
     /// What a drag may do now; nothing where the numbers differ.
     fn drag(&self) -> Option<Drag> {
-        let value = match self.value {
-            _ if !self.enabled || matches!(self.hold, Hold::None) => return None,
+        if matches!(self.hold, Hold::None) {
+            return None;
+        }
+        self.from(match self.value {
             Mixed::Same(value) => value.or(self.empty)?,
             Mixed::Mixed => return None,
-        };
+        })
+    }
+
+    /// The same for the arrows, which step an empty field from 0 as the arrow keys do.
+    fn steps(&self) -> Option<Drag> {
+        match self.value {
+            _ if self.plain => None,
+            Mixed::Same(value) => self.from(value.or(self.empty).unwrap_or(0.0)),
+            Mixed::Mixed => None,
+        }
+    }
+
+    fn from(&self, value: f64) -> Option<Drag> {
         let tenths = self.digits == 0 && self.decimals != Some(0);
-        value.is_finite().then_some(Drag { value, least: self.least, most: self.most, tenths, fraction: self.fraction, grows: self.grows })
+        let drag = Drag { value, least: self.least, most: self.most, tenths, fraction: self.fraction, grows: self.grows };
+        (self.enabled && value.is_finite()).then_some(drag)
     }
 
     /// Where the unit stands in the field.
@@ -577,34 +618,71 @@ impl<'a> Num<'a> {
             let text = ui.fonts_mut(|fonts| fonts.layout_no_wrap(text.to_owned(), FontId::proportional(size::WORDS), Color32::BLACK));
             text.size().x
         };
-        let decimals = self.decimals.filter(|_| !self.centred).unwrap_or(EXACT);
+        let decimals = self.decimals.unwrap_or(EXACT);
         let number = |value: f64| format!("{}{unit}", trimmed(value, decimals));
         let end = match self.value {
-            Mixed::Same(Some(value)) if self.centred => field.center().x + wide(&number(value)) / 2.0,
             // craft writes the unit right behind the number, from the start of the field.
-            Mixed::Same(Some(value)) => field.left() + INSET + wide(&number(value)),
+            Mixed::Same(Some(value)) => field.left().max(self.frame.get().left() + scrub::ARROWS) + INSET + wide(&number(value)),
             _ => field.right() - gap::XS,
         };
         Rect::from_x_y_ranges(end - wide(unit) - gap::XS / 2.0..=(end + gap::XS).min(field.right()), field.y_range())
     }
 
     fn shown(&mut self, ui: &mut Ui, width: f32) -> Option<Option<f64>> {
-        let Some(before) = self.before.take() else {
-            return room(ui, width, size::CONTROL, |ui| self.field(ui));
-        };
-        let side = SideLabel::new().kind(LabelKind::Glyph(before)).layout(FieldLayout::Inside);
+        if self.icon.is_none() && self.sign.is_none() {
+            return room(ui, width, size::CONTROL, |ui| self.framed(ui, width));
+        }
         room(ui, width, size::CONTROL, |ui| {
-            self.left.set(ui.max_rect().left());
-            // craft may run the body more than once; only one run reads the input.
-            let mut entered = None;
-            let _ = Field::new(self.name.to_owned()).side(side).id_salt(self.name.to_owned()).enabled(self.enabled).show(ui, |ui, _| {
-                entered = self.field(ui).or(entered);
-            });
-            entered
+            let spacing = std::mem::replace(&mut ui.spacing_mut().item_spacing.x, 0.0);
+            let mark = scrub::mark(ui, self.icon, self.sign, self.enabled);
+            ui.spacing_mut().item_spacing.x = spacing;
+            self.mark.set(mark);
+            let width = width - mark.width();
+            room(ui, width, size::CONTROL, |ui| self.framed(ui, width))
         })
     }
 
+    /// The field itself, with room for its arrows.
+    fn framed(&self, ui: &mut Ui, width: f32) -> Option<Option<f64>> {
+        self.frame.set(Rect::from_min_size(ui.max_rect().min, vec2(width.max(1.0), size::CONTROL)));
+        if self.plain {
+            return self.field(ui);
+        }
+        let side = SideLabel::new().kind(LabelKind::Glyph(GlyphLabel::text(scrub::ROOM.to_owned()))).layout(FieldLayout::Inside);
+        // craft may run the body more than once; only one run reads the input.
+        let mut entered = None;
+        let _ = Field::new(self.name.to_owned()).side(side).id_salt(self.name.to_owned()).enabled(self.enabled).show(ui, |ui, _| {
+            entered = self.field(ui).or(entered);
+        });
+        entered
+    }
+
+    /// A field whose things have different numbers. It takes a number for all of them and nothing else: a step would set
+    /// them all to the step from 0.
+    fn several(&self, ui: &mut Ui) -> Option<Option<f64>> {
+        let mut field = TextField::new(self.name.to_owned(), Bind::given(String::new()))
+            .enabled(self.enabled)
+            .sizing(Sizing::FillWidth)
+            .placeholder("\u{2014}".to_owned())
+            .tooltip(self.tip.map_or_else(|| format!("{}: {SEVERAL}", self.name), str::to_owned))
+            .id_salt(self.name.to_owned());
+        if let Some(of) = self.of {
+            field = field.edit_target(of);
+        }
+        let out = field.show(ui);
+        if self.enabled {
+            field::kept(ui, &out.response, Holds::Number);
+        }
+        self.text.set(Some((out.response.id, out.response.rect)));
+        let typed = out.events.committed()?.trim();
+        let typed = self.unit.map_or(typed, |unit| typed.strip_suffix(unit.trim()).unwrap_or(typed));
+        parse_number(typed.trim()).ok().map(Some)
+    }
+
     fn field(&self, ui: &mut Ui) -> Option<Option<f64>> {
+        if self.value == Mixed::Mixed {
+            return self.several(ui);
+        }
         let digits = self.digits;
         let mut field = NumberField::new(self.name.to_owned(), Bind::given(self.value.clone()))
             .enabled(self.enabled)
@@ -628,9 +706,7 @@ impl<'a> Num<'a> {
         if let Some(tip) = self.tip {
             field = field.tooltip(tip.to_owned());
         }
-        // craft centres a number in the face for code alone: a centred field leaves its own text empty at rest, and the
-        // number with its unit is drawn over it below.
-        if let Some(unit) = self.unit.filter(|_| !self.centred) {
+        if let Some(unit) = self.unit {
             field = field.unit(unit.to_owned());
         }
         if let Some(of) = self.of {
@@ -642,30 +718,11 @@ impl<'a> Num<'a> {
         if self.signed {
             field = field.format(|value| if value > 0.0 { format!("+{}", trimmed(value, EXACT)) } else { trimmed(value, EXACT) });
         }
-        if self.centred {
-            field = field.format(|_| String::new());
-        }
         // Read before the field takes the key.
         let enter = self.hands_back && ui.input(|input| input.key_pressed(Key::Enter));
         let out = field.show(ui);
         if enter {
             give_back(ui, out.edit.response.id, out.edit.events.committed().is_some());
-        }
-        if let (true, Mixed::Same(Some(value)), false) = (self.centred, &self.value, text_focused(ui.ctx(), out.edit.response.id)) {
-            let look = Look::of(ui);
-            let color = if self.enabled { look.text } else { look.pale };
-            // A long number is cut short of the sign, never drawn over it.
-            let mut room = out.edit.response.rect;
-            if let Hold::Before(wide) = self.hold {
-                room.min.x = room.min.x.max(self.left.get() + wide - gap::S / 2.0);
-            }
-            // It loses decimals until it fits; only one too long even without them is cut.
-            let font = FontId::proportional(size::WORDS);
-            let written = |decimals| format!("{}{}", trimmed(*value, decimals), self.unit.unwrap_or(""));
-            let fits = |text: &String| ui.fonts_mut(|fonts| fonts.layout_no_wrap(text.clone(), font.clone(), color)).size().x <= room.width();
-            let most = self.rest.unwrap_or(EXACT);
-            let text = (0..=most).rev().map(written).find(fits).unwrap_or_else(|| written(0));
-            words_in(ui, room, &text, FontId::proportional(size::WORDS), color, egui::Align2::CENTER_CENTER);
         }
         rest.keep(ui, &out.edit.response);
         if self.enabled {

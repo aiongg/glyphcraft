@@ -1,16 +1,16 @@
 //! A field for a left side, a right side or a width: it holds a number, or a link to another letter such as `=n`.
 
 use craft::ui::contract::{Bind, Props as _, Show as _, Sizing};
-use craft::ui::primitives::{ColorRange, IconSpec, RangeInk};
+use craft::ui::primitives::{ColorRange, RangeInk};
 use craft::ui::text::TextField;
 use craft_ext::ui::text::{ArrowSteps, StepKeys as _};
 use egui::Ui;
 use glyphcraft_engine_core::field_text::{KeyedValue, commit_key_or_number, parse_number};
 use glyphcraft_kit::field::{self, Holds};
-use glyphcraft_kit::scrub::{self, Drag};
-use glyphcraft_kit::{Value, icons, size};
+use glyphcraft_kit::scrub::{self, Count, Drag};
+use glyphcraft_kit::{Value, size};
 
-use crate::fields::{EXACT, HOLD, Rest, SEVERAL, SEVERAL_SHORT, room, trimmed};
+use crate::fields::{EXACT, Rest, SEVERAL, SEVERAL_SHORT, room, trimmed};
 
 /// The most letters of a link.
 const MOST: usize = 256;
@@ -58,7 +58,7 @@ impl Keyed {
         }
     }
 
-    /// An icon of the app inside the field, before the number.
+    /// An icon of the app left of the field.
     pub fn icon(self, icon: &'static str) -> Keyed {
         Keyed { icon: Some(icon), ..self }
     }
@@ -81,7 +81,17 @@ impl Keyed {
         Some(Drag { value, least: f64::MIN, most: f64::MAX, tenths: true, fraction: false, grows: false })
     }
 
-    /// The field. ↑ and ↓ change a number by 1, with ⇧ by 10, and a drag on the icon by as much as it is long. `of` names the letters it is about: what was typed for them
+    /// What the arrows start from: the number, or for several letters the sum of the steps. A link stays, as with a drag.
+    fn steps(&self, enabled: bool) -> Option<Drag> {
+        let value = match self.now.value {
+            _ if !enabled || self.now.key.is_some() => return None,
+            _ if self.several => 0.0,
+            value => value.filter(|value| value.is_finite())?,
+        };
+        Some(Drag { value, least: f64::MIN, most: f64::MAX, tenths: false, fraction: true, grows: false })
+    }
+
+    /// The field. ↑, ↓ and its arrows change a number by 1, with ⇧ by 10, and a drag on the icon by as much as it is long. `of` names the letters it is about: what was typed for them
     /// is given before others are shown.
     pub fn show(&self, ui: &mut Ui, name: &str, of: &str, enabled: bool, width: f32) -> Option<Entered> {
         let holds = self.mixed || self.now.value.is_some() || self.now.key.is_some() || self.now.derived;
@@ -89,10 +99,16 @@ impl Keyed {
         let (_, short) = self.shown(1);
         let rest = Rest::of(ui, name);
         let (id, drag) = (ui.scope_id().with((name, "drag")), self.drag(enabled));
-        let (held, dragged) = scrub::moved(ui, id, drag);
-        let held = held.map(|number| trimmed(number, 1));
+        let steps = self.steps(enabled);
+        // Several letters each change by what the arrows count; a drag on the icon sets them all.
+        let by_step = self.several && ui.data(|data| data.get_temp::<bool>(id.with("by"))).unwrap_or(false);
+        let (held, dragged) = scrub::moved(ui, id, if by_step { steps } else { drag.or(steps) });
+        let held = held.and_then(|number| match (by_step, self.now.value) {
+            (false, _) => Some(trimmed(number, 1)),
+            (true, Some(now)) if !self.mixed => Some(trimmed(now + number, 1)),
+            _ => None,
+        });
         let shown = held.as_ref().unwrap_or(if rest.edited(ui) { &exact } else { &short });
-        let left = ui.cursor().left();
         let tip = match &self.message {
             Some(message) => format!("{name}: {message}"),
             None if self.mixed => format!("{name}: {SEVERAL}"),
@@ -107,24 +123,38 @@ impl Keyed {
             .edit_target(of)
             .tooltip(tip.clone())
             .id_salt(name.to_owned());
-        if let Some(icon) = self.icon {
-            field = field.leading(IconSpec::svg(icons::id(icon)));
-        }
+        field = field.prefix(scrub::ROOM_WORDS.to_owned());
         if self.waits && !rest.edited(ui) {
             field = field.color_ranges(|text| vec![ColorRange::new(0..text.len(), RangeInk::Warn)]);
         }
         if self.mixed {
             field = field.placeholder(SEVERAL_SHORT.to_owned());
         }
-        let edit = room(ui, width, size::CONTROL, |ui| field.show(ui));
+        let (mark, frame, edit) = room(ui, width, size::CONTROL, |ui| {
+            let spacing = std::mem::replace(&mut ui.spacing_mut().item_spacing.x, 0.0);
+            let mark = self.icon.map(|icon| scrub::mark(ui, Some(icon), None, enabled && holds));
+            ui.spacing_mut().item_spacing.x = spacing;
+            let width = width - mark.map_or(0.0, |mark| mark.width());
+            let frame = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(width.max(1.0), size::CONTROL));
+            (mark, frame, room(ui, width, size::CONTROL, |ui| field.show(ui)))
+        });
         rest.keep(ui, &edit.response);
         if enabled && holds {
             field::kept(ui, &edit.response, Holds::Number);
         }
-        let icon = egui::Rect::from_x_y_ranges(left..=left + HOLD, edit.response.rect.y_range());
-        scrub::grip(ui, icon, id, &tip, drag, Some(edit.response.id));
+        if let Some(mark) = mark {
+            scrub::grip(ui, mark, id, &tip, drag, Some(edit.response.id));
+        }
+        // While several change by step, the field holds the sum of the steps, from 0.
+        let pressed_before = scrub::holds(ui, id);
+        scrub::arrows(ui, frame, id, steps, Count::Adds, self.several, Some(edit.response.id));
+        if !pressed_before && scrub::holds(ui, id) {
+            ui.data_mut(|data| data.insert_temp(id.with("by"), self.several));
+        } else if !scrub::holds(ui, id) {
+            ui.data_mut(|data| data.remove::<bool>(id.with("by")));
+        }
         if let Some(number) = dragged {
-            return Some(Entered::Set(Value::from(number)));
+            return Some(if by_step { Entered::By(number) } else { Entered::Set(Value::from(number)) });
         }
         if let Some(text) = edit.events.committed()
             && *text != short
@@ -132,7 +162,7 @@ impl Keyed {
         {
             return self.entered(text, &link, &exact);
         }
-        let plain = self.now.key.is_none() && !self.now.derived;
+        let plain = self.now.key.is_none();
         let by = if enabled && plain { edit.arrow_steps(ui, ArrowSteps::UNITS) } else { None }?;
         if self.several {
             return Some(Entered::By(by));
