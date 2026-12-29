@@ -170,6 +170,8 @@ pub struct App {
     found: Option<std::sync::mpsc::Receiver<&'static str>>,
     /// The font a drag on the icon of a number field changes, while the change is shown and not kept yet.
     scrubbed: Option<u64>,
+    /// The font a drag changes by work of its own, such as a number in Font Info, and its undo steps before it.
+    held: Option<(u64, usize)>,
     /// With `--times`: whether a drag is going on.
     dragged: Option<bool>,
     pub(crate) trials: crate::faults::Trials,
@@ -230,6 +232,7 @@ impl App {
             changes: 0,
             fixed_mode,
             scrubbed: None,
+            held: None,
             dragged: options.times.then_some(false),
             trials: crate::faults::Trials::default(),
             computed: None,
@@ -453,7 +456,14 @@ impl App {
                 self.act(command, |app| app.show_dragged(field, command, &params));
             }
         }
+        // Work changes the font at once, a step of Undo each time: they become one at the end.
+        if self.held.is_none() && others.iter().any(|ask| matches!(ask, Ask::Work(_))) && self.work_here() {
+            self.held = self.window.font.map(|font| (font, self.session.undo_len()));
+        }
         self.carry_out(others);
+        if step.back || step.over {
+            self.end_held(step.back);
+        }
         if (step.back || step.over) && self.scrubbed.take().is_some() && self.session.interaction().is_some() {
             self.act("the end of a drag on a number", |app| {
                 let done = if step.back { app.session.cancel() } else { app.session.commit().map(|_| ()) };
@@ -462,6 +472,25 @@ impl App {
                 }
             });
         }
+    }
+
+    /// Makes one step of Undo of what a drag changed by work of its own, or none when it was given up.
+    fn end_held(&mut self, back: bool) {
+        let Some((font, before)) = self.held.take() else { return };
+        if !self.in_front(font) {
+            return;
+        }
+        let made = self.session.undo_len().saturating_sub(before);
+        self.act("the end of a drag on a number", |app| {
+            let done = match made {
+                0 => Ok(()),
+                _ if back => app.session.withdraw_newest_undo_steps(made),
+                _ => app.session.fold_newest_undo_steps(made - 1),
+            };
+            if let Err(e) = done {
+                app.window.say = plain(&e);
+            }
+        });
     }
 
     fn show_dragged(&mut self, field: Option<String>, command: &str, params: &Value) {
@@ -932,6 +961,10 @@ impl App {
             Some(step) => self.carry_out_drag(step, asks),
             None => {
                 self.carry_out(asks);
+                // The field went away with its window.
+                if self.held.is_some() && scrub::lost(&self.ctx) {
+                    self.end_held(false);
+                }
                 // A number on the canvas that is dragged shows its change by itself. If the canvas goes away, the change is kept as
                 // that of a field is.
                 if self.session.interaction().is_none() {
