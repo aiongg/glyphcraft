@@ -343,10 +343,24 @@ impl<'f> Fonts<'f> {
     }
 
     fn read(&self, word: &str) -> Option<Vec<Named>> {
+        self.read_written(word).or_else(|| self.built_as(word))
+    }
+
+    /// The font's glyph whose production name is `word`.
+    fn built_as(&self, word: &str) -> Option<Vec<Named>> {
+        let made = |glyph: &&std::sync::Arc<glyphcraft_model::Glyph>| match &glyph.info.production {
+            Some(own) => own.as_str() == word,
+            None => self.data.production_name(&glyph.name, &glyph.unicodes) == word,
+        };
+        let glyph = self.font.glyphs.iter().find(made)?;
+        Some(vec![Named { name: glyph.name.to_string(), code: glyph.unicodes.first().copied() }])
+    }
+
+    fn read_written(&self, word: &str) -> Option<Vec<Named>> {
         if let Some(glyph) = self.font.glyph(word) {
             return Some(vec![Named { name: word.to_owned(), code: glyph.unicodes.first().copied() }]);
         }
-        let digits = word.strip_prefix("U+").or_else(|| word.strip_prefix("u+"));
+        let digits = ["U+", "u+", "0x", "0X"].iter().find_map(|start| word.strip_prefix(start));
         // `face` and `added` are words, `00e9` is not.
         let bare = || Some(word).filter(|word| (4..=6).contains(&word.len()) && word.bytes().any(|byte| byte.is_ascii_digit()));
         if let Some(code) =
