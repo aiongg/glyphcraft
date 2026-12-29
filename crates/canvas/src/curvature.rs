@@ -11,8 +11,10 @@ use crate::open::Open;
 
 /// The spaces between the strokes on one curve.
 const SPACES: u32 = 28;
-/// How long a stroke is on the screen, in points, where the radius of the curve is one em: at every zoom the same.
+/// How long a stroke is on the screen, in points, where the radius of the curve is one em: the same at every zoom at which the
+/// em is `FULL` points or larger, and shorter in a smaller letter, which the strokes would cover otherwise.
 const LENGTH: f64 = 3.4;
+const FULL: f64 = 300.0;
 /// The longest stroke: the curvature at the tip of a cusp has no limit.
 const LONGEST: f64 = 160.0;
 /// The most curves that get strokes in one letter.
@@ -24,7 +26,8 @@ pub(crate) fn paint(painter: &Painter, open: &Open<'_>) {
     let ink = open.page.look.hold;
     let (fine, joined) = (Stroke::new(FINE, ink.gamma_multiply(0.55)), Stroke::new(JOINED, ink));
     let seen = painter.clip_rect().expand(LONGEST as f32);
-    let length = LENGTH * f64::from(open.doc.font.units_per_em);
+    let em = f64::from(open.doc.font.units_per_em);
+    let length = LENGTH * em * (em * open.scale / FULL).min(1.0).sqrt();
     let paths = open.layer.shapes.iter().filter_map(|shape| match shape {
         model::Shape::Path(path) => Some(segments(&path.resolved().node_points(), path.closed)),
         _ => None,
