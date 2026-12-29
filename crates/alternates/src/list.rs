@@ -1,0 +1,202 @@
+//! The rules at the left: number, picture and name. A row is dragged to another place; a right click has what else can be done.
+
+use egui::{Align2, Color32, FontId, Key as Press, Rect, ScrollArea, Sense, Ui, UiBuilder, pos2, vec2};
+use glyphcraft_kit::controls::{Face, Typed, field_in_place, fresh, icon_button, list_row, words_as, words_in};
+use glyphcraft_kit::menu::{context_menu, menu_check, menu_line, menu_row};
+use glyphcraft_kit::{Look, gap, icons, size};
+
+use crate::change::Key;
+use crate::draw::{Pen, under};
+use crate::model::{Member, Rule};
+
+pub const HEAD: f32 = 44.0;
+const ROW: f32 = 62.0;
+const EM: f32 = 28.0;
+
+/// One row.
+pub struct Row<'a> {
+    pub key: &'a Key,
+    pub rule: &'a Rule,
+    /// Whether the rule before or behind it can trade places with it.
+    pub up: bool,
+    pub down: bool,
+}
+
+pub enum Did {
+    Choose(Key),
+    New,
+    Rename(Key, String),
+    Duplicate(Key),
+    Active(Key, bool),
+    /// The row at the first place goes to the second.
+    Move(usize, usize),
+    Delete(Key),
+    Code(Key),
+}
+
+#[derive(Default)]
+pub struct List {
+    renaming: Option<(Key, String)>,
+    dragged: Option<usize>,
+    /// The chosen row is to be seen.
+    pub reveal: bool,
+}
+
+impl List {
+    pub fn show(&mut self, ui: &mut Ui, rect: Rect, rows: &[Row<'_>], chosen: Option<&Key>, pen: Pen<'_>) -> Option<Did> {
+        let look = Look::of(ui);
+        let mut did = None;
+        let head = Rect::from_min_size(rect.min, vec2(rect.width(), HEAD));
+        under(ui, head);
+        let inner = head.shrink2(vec2(gap::M, 0.0));
+        words_as(ui, inner, "Contextual Alternates", Face::Heading, look.text);
+        let heading = ui.painter().layout_no_wrap("Contextual Alternates".to_owned(), FontId::proportional(size::WORDS), look.text);
+        let count = inner.with_min_x(inner.left() + heading.size().x + gap::M + gap::XS);
+        words_in(ui, count, &rows.len().to_string(), FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
+        let plus = Rect::from_center_size(pos2(inner.right() - size::CONTROL / 2.0, inner.center().y), vec2(size::CONTROL, size::CONTROL));
+        ui.scope_builder(UiBuilder::new().max_rect(plus), |ui| {
+            if icon_button(ui, "plus", "New Rule", true) && fresh(ui) {
+                did = Some(Did::New);
+            }
+        });
+
+        let body = rect.with_min_y(head.bottom());
+        ui.scope_builder(UiBuilder::new().max_rect(body), |ui| {
+            ScrollArea::vertical().id_salt("rules").auto_shrink(false).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = gap::XS;
+                ui.add_space(gap::XS);
+                let mut places = Vec::with_capacity(rows.len());
+                for (at, row) in rows.iter().enumerate() {
+                    let is = chosen == Some(row.key);
+                    let (place, response) = list_row(ui, ("rule", at), is, ROW);
+                    places.push(response.rect);
+                    let title = row.rule.title(&pen.doc.font);
+                    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, is, &title));
+                    if is && std::mem::take(&mut self.reveal) {
+                        response.scroll_to_me(None);
+                    }
+                    if !ui.is_rect_visible(response.rect) {
+                        continue;
+                    }
+                    if let Some(picked) = self.row(ui, place, at, row, &title, pen) {
+                        did = Some(picked);
+                    }
+                    if response.clicked() || response.secondary_clicked() {
+                        did = Some(Did::Choose(row.key.clone()));
+                        response.request_focus();
+                    }
+                    if response.double_clicked() {
+                        self.renaming = Some((row.key.clone(), title.clone()));
+                    }
+                    if response.drag_started() {
+                        self.dragged = Some(at);
+                    }
+                    if response.has_focus() && ui.input(|input| input.key_pressed(Press::Delete) || input.key_pressed(Press::Backspace)) {
+                        did = Some(Did::Delete(row.key.clone()));
+                    }
+                    context_menu(ui, &response, "Rule", |ui| {
+                        if menu_row(ui, "Rename", true) {
+                            self.renaming = Some((row.key.clone(), title.clone()));
+                        }
+                        if menu_row(ui, "Duplicate", true) {
+                            did = Some(Did::Duplicate(row.key.clone()));
+                        }
+                        if menu_check(ui, "Active", Some(row.rule.active)) {
+                            did = Some(Did::Active(row.key.clone(), !row.rule.active));
+                        }
+                        menu_line(ui);
+                        if menu_row(ui, "Move Up", row.up) {
+                            did = Some(Did::Move(at, at.saturating_sub(1)));
+                        }
+                        if menu_row(ui, "Move Down", row.down) {
+                            did = Some(Did::Move(at, at.saturating_add(1)));
+                        }
+                        menu_line(ui);
+                        if menu_row(ui, "Show in Features", row.rule.id.is_some()) {
+                            did = Some(Did::Code(row.key.clone()));
+                        }
+                        menu_line(ui);
+                        if menu_row(ui, "Delete", true) {
+                            did = Some(Did::Delete(row.key.clone()));
+                        }
+                    });
+                }
+                if let Some(from) = self.dragged {
+                    let (pointer, down) = ui.input(|input| (input.pointer.interact_pos(), input.pointer.primary_down()));
+                    let to = pointer.and_then(|at| places.iter().position(|place| place.y_range().contains(at.y)));
+                    if let Some(place) = to.filter(|to| *to != from).and_then(|to| places.get(to).map(|place| (to, place))) {
+                        let y = if place.0 < from { place.1.top() } else { place.1.bottom() };
+                        ui.painter().hline(place.1.x_range(), y, egui::Stroke::new(2.0, look.hold));
+                    }
+                    if !down {
+                        self.dragged = None;
+                        did = to.filter(|to| *to != from).map(|to| Did::Move(from, to)).or(did);
+                    }
+                }
+            });
+        });
+        did
+    }
+
+    fn row(&mut self, ui: &mut Ui, place: Rect, at: usize, row: &Row<'_>, title: &str, pen: Pen<'_>) -> Option<Did> {
+        let look = Look::of(ui);
+        let rule = row.rule;
+        let number = Rect::from_min_size(pos2(place.left(), place.top() + 18.0), vec2(20.0, 16.0));
+        words_in(ui, number, &(at + 1).to_string(), FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
+        let left = place.left() + 20.0;
+        let picture = Rect::from_min_max(pos2(left, place.top() + 2.0), pos2(place.right() - size::ICON - gap::XS, place.top() + 40.0));
+        let (ink, pale) = if rule.active { (look.ink, look.quiet) } else { (look.pale, look.pale) };
+        pen.row(ui, picture, &picture_of(rule, rule.is_rtl(&pen.doc.font), ink, pale), EM);
+        let name = Rect::from_min_max(pos2(left, place.top() + 40.0), pos2(place.right(), place.bottom() - 4.0));
+        let mut did = None;
+        match &mut self.renaming {
+            Some((key, words)) if key == row.key => match field_in_place(ui, name, "Name", words) {
+                Some(Typed::Left) => self.renaming = None,
+                Some(_) => {
+                    if words.trim() != title {
+                        did = Some(Did::Rename(row.key.clone(), words.trim().to_owned()));
+                    }
+                    self.renaming = None;
+                }
+                None => {}
+            },
+            _ => {
+                let color = if rule.active { look.text } else { look.quiet };
+                words_in(ui, name, title, FontId::proportional(size::WORDS), color, Align2::LEFT_CENTER);
+            }
+        }
+        let sign = pos2(place.right() - size::ICON / 2.0, place.center().y - gap::XS);
+        if !rule.never.is_empty() {
+            icons::paint(ui.painter(), sign, "warning", size::ICON, look.bad);
+        } else if !rule.fits {
+            icons::paint(ui.painter(), sign, "code", size::ICON, look.icon);
+        }
+        did
+    }
+}
+
+/// The letters of a rule's small picture: what changes in ink, what stands beside it pale.
+fn picture_of<'r>(rule: &'r Rule, rtl: bool, ink: Color32, pale: Color32) -> Vec<(&'r str, Color32)> {
+    let first = |members: &'r [Member]| members.iter().find_map(|m| m.glyphs.first()).map(|glyph| (glyph.as_str(), pale));
+    let mut out: Vec<(&str, Color32)> = Vec::new();
+    if rule.fits {
+        if rule.form.has_before() {
+            out.extend(first(&rule.before));
+        }
+        out.extend(rule.changes.first().map(|(from, to)| (to.as_deref().unwrap_or(from), ink)));
+        if rule.form.has_after() {
+            out.extend(first(&rule.after));
+        }
+    } else {
+        let [before, input, after] = &rule.places;
+        let plain = |places: &'r [Vec<String>]| places.iter().filter_map(|p| p.first()).map(|g| (g.as_str(), pale));
+        out.extend(plain(before));
+        let changed = rule.results.first().or_else(|| input.first()).and_then(|p| p.first());
+        out.extend(changed.map(|glyph| (glyph.as_str(), ink)));
+        out.extend(plain(after));
+    }
+    if rtl {
+        out.reverse();
+    }
+    out
+}

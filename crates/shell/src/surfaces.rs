@@ -24,6 +24,10 @@ use crate::dialog;
 use crate::rows::{REDO, UNDO};
 use crate::undo::Steps;
 
+/// Contextual Alternates (22.2.18): the list of the rules beside their columns. Its size is kept, and it reaches to its edges.
+const ALTERNATES: &str = "22.2.18";
+const WINDOW_ALTERNATES: egui::Vec2 = vec2(1180.0, 660.0);
+const WINDOW_ALTERNATES_LEAST: egui::Vec2 = vec2(640.0, 460.0);
 /// The size a window opens with.
 const WINDOW: egui::Vec2 = vec2(860.0, 600.0);
 const WINDOW_LEAST: egui::Vec2 = vec2(480.0, 320.0);
@@ -49,7 +53,7 @@ const WINDOW_PREVIEW: egui::Vec2 = vec2(860.0, 420.0);
 const WINDOW_PREVIEW_LEAST: egui::Vec2 = vec2(320.0, 160.0);
 /// The windows that take the height of their page and scroll it themselves: craft keeps the height it measured first, and would
 /// scroll a page that got lower.
-const FITTED: [&str; 5] = ["22.2.1", "22.2.3", "22.2.4", "22.2.6", "22.2.7"];
+const FITTED: [&str; 6] = ["22.2.1", "22.2.3", "22.2.4", "22.2.6", "22.2.7", ALTERNATES];
 const PAGES: f32 = 130.0;
 
 /// The rows that open a part with another name than theirs.
@@ -244,6 +248,7 @@ fn window(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
         "22.2.6" => WINDOW_PROOF,
         "22.2.7" => WINDOW_TABLES,
         PREVIEW => WINDOW_PREVIEW,
+        ALTERNATES => WINDOW_ALTERNATES,
         _ => WINDOW,
     };
     let least = match surface.id {
@@ -252,14 +257,16 @@ fn window(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
         "22.2.6" => WINDOW_PROOF_LEAST,
         "22.2.7" => WINDOW_TABLES_LEAST,
         PREVIEW => WINDOW_PREVIEW_LEAST,
+        ALTERNATES => WINDOW_ALTERNATES_LEAST,
         _ => WINDOW_LEAST,
     };
-    let bare = surface.id == PREVIEW;
+    let bare = surface.id == PREVIEW || surface.id == ALTERNATES;
     let mut shown = ViewportWindow::new(surface.name)
         .kind(ViewportWindowKind::App)
         .overlay(move |overlay| overlay.size(size).min_size(least).body_scroll(!fits && !bare));
     if bare {
-        shown = shown.remember(SaveKey::named("glyphcraft.window_preview"));
+        let key = if surface.id == PREVIEW { "glyphcraft.window_preview" } else { "glyphcraft.window_alternates" };
+        shown = shown.remember(SaveKey::named(key));
     }
     let shown = shown.show(ui, |ui, _| {
         window.viewports.insert(surface.id, ui.ctx().viewport_id());

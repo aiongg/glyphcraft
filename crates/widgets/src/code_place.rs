@@ -47,6 +47,36 @@ pub fn take_code_place(ui: &Ui, font: u64) -> Option<CodePlace> {
     })
 }
 
+/// What the window Contextual Alternates (22.2.18) is opened for.
+#[derive(Clone, Debug)]
+pub enum RuleAsked {
+    /// The rule that stands at these bytes of the code of an entry, as an example of Font Info shows it.
+    At { entry: Value, bytes: (usize, usize) },
+    /// A new rule for one of two letters beside each other, the one that was typed first first.
+    Between { pair: [String; 2] },
+}
+
+fn asked_rule() -> Id {
+    Id::unique("glyphcraft.contextualAlternate")
+}
+
+/// Opens Contextual Alternates for `ask`.
+pub fn show_rule(ui: &Ui, cx: &Cx<'_>, ask: RuleAsked) {
+    if let Some(doc) = cx.doc() {
+        ui.data_mut(|data| data.insert_temp(asked_rule(), (doc.id, ask)));
+        ui.ctx().request_repaint();
+    }
+    cx.open("22.2.18");
+}
+
+/// What the window was opened for in the font `font`, once.
+pub fn take_rule_asked(ui: &Ui, font: u64) -> Option<RuleAsked> {
+    ui.data_mut(|data| {
+        let here = data.get_temp::<(u64, RuleAsked)>(asked_rule()).is_some_and(|(of, _)| of == font);
+        if here { data.remove_temp::<(u64, RuleAsked)>(asked_rule()).map(|(_, ask)| ask) } else { None }
+    })
+}
+
 fn asked_master() -> Id {
     Id::unique("glyphcraft.masterForFontInfo")
 }
