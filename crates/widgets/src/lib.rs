@@ -75,6 +75,7 @@ pub mod offer;
 pub mod page_tabs;
 pub mod pair_context;
 pub mod part_picture;
+pub mod pixels;
 pub mod print;
 pub mod rules;
 pub mod sample_word;

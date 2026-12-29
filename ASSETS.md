@@ -257,6 +257,7 @@ traced from or redrawn after an icon of a reference app. Letters in icons are ou
 | `assets/icons/pf-intersect.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged | MIT OR Apache-2.0 |
 | `assets/icons/pf-subtract.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged | MIT OR Apache-2.0 |
 | `assets/icons/picture.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/pixels.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/play.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/plus.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged | MIT OR Apache-2.0 |
 | `assets/icons/pop-out.svg` | Interface icon | GlyphCraft contributors | Drawn for GlyphCraft | MIT OR Apache-2.0 |

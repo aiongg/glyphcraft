@@ -191,6 +191,7 @@ icon_set![
     "pf-subtract",
     "picture",
     "pin",
+    "pixels",
     "play",
     "plus",
     "pop-out",

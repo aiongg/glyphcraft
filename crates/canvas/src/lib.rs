@@ -97,7 +97,7 @@ pub fn part() -> Box<dyn Part> {
 pub const PARTS: [PartDef; 1] = [PartDef::new(foot::WINDOW, || Box::new(alone::Alone::default()))];
 
 /// The menu rows the canvas carries out.
-pub const ROWS: [RowDef; 31] = [
+pub const ROWS: [RowDef; 32] = [
     RowDef::new("view.zoom-in", |cx| cx.change_tab(|tab| camera::zoom_middle(tab, 1.25))).when(in_tab),
     RowDef::new("view.zoom-out", |cx| cx.change_tab(|tab| camera::zoom_middle(tab, 0.8))).when(in_tab),
     RowDef::new("view.zoom-to-letter", |cx| cx.change_tab(|tab| tab.fit = Some(Fit::Letter))).when(in_tab),
@@ -134,6 +134,7 @@ pub const ROWS: [RowDef; 31] = [
     RowDef::new(NOTES, |cx| cx.switch(NOTES, !cx.is_on(NOTES))).when(|cx| ticked(cx, NOTES)),
     RowDef::new(BACKGROUND, |cx| cx.switch(BACKGROUND, !cx.is_on(BACKGROUND))).when(|cx| ticked(cx, BACKGROUND)),
     RowDef::new(DIRECTION, |cx| cx.switch(DIRECTION, !cx.is_on(DIRECTION))).when(|cx| ticked(cx, DIRECTION)),
+    RowDef::new(PIXELS, |cx| cx.switch(PIXELS, !cx.is_on(PIXELS))).when(|cx| ticked(cx, PIXELS)),
     RowDef::new(CURVATURE, |cx| cx.switch(CURVATURE, !cx.is_on(CURVATURE))).when(|cx| ticked(cx, CURVATURE)),
     RowDef::new(COMPATIBILITY, |cx| cx.switch(COMPATIBILITY, !cx.is_on(COMPATIBILITY))).when(|cx| ticked(cx, COMPATIBILITY)),
     RowDef::new(MISTAKES, |cx| cx.switch(MISTAKES, !cx.is_on(MISTAKES))).when(|cx| ticked(cx, MISTAKES)),
@@ -162,6 +163,7 @@ pub(crate) const NOTES: &str = "view.show-notes";
 pub(crate) const BACKGROUND: &str = "view.show-background";
 pub(crate) const DIRECTION: &str = "view.show-path-direction";
 pub(crate) const CURVATURE: &str = "view.show-curvature";
+pub(crate) const PIXELS: &str = glyphcraft_widgets::pixels::SWITCH;
 pub(crate) const COMPATIBILITY: &str = "view.show-master-compatibility";
 pub(crate) const MISTAKES: &str = "view.show-mistakes";
 pub(crate) const HINTS: &str = "view.show-hints";
@@ -206,6 +208,8 @@ struct Canvas {
     hints: glyphcraft_widgets::Asked,
     stems: stems::Stems,
     strip: strip::Strip,
+    /// The pixels behind the open letter.
+    pixels: glyphcraft_widgets::pixels::Pixels,
     /// How the masters of the open letter match.
     matching: glyphcraft_widgets::Asked,
     /// What each guide that shows distances crosses.
@@ -554,7 +558,8 @@ impl Part for Canvas {
             }
             self.images.paint(&inner, &page, selected);
             squares::paint(&inner, &page);
-            open::paint(&inner, &page, &self.hand.borrow(), &self.hints, &self.linked);
+            let pixels = (&mut self.pixels, self.strip.styled.grid);
+            open::paint(&inner, &page, &self.hand.borrow(), &self.hints, &self.linked, pixels);
             typing = notes::write(&mut inner, &page, &self.hand) | naming::show(&mut inner, &page, &self.hand) | self.stems.show(&mut inner, &page);
             self.faults.show(&mut inner, &page, &self.hand);
             standing::show(&mut inner, &page, self.hand.borrow().cut_locked.as_ref());

@@ -15,6 +15,7 @@ use glyphcraft_kit::pointed::{self, Pointed};
 use glyphcraft_tools::bbox::{drawn_box, knob_points, shown_box};
 use glyphcraft_tools::handles::{gradient_knobs, selected_paths};
 use glyphcraft_tools::{Scene, Selection, ShapeId, side_view};
+use glyphcraft_widgets::pixels::{self, Grid, Of, Pixels, Want};
 use glyphcraft_widgets::{Asked, color_paint};
 use kurbo::Affine;
 
@@ -22,13 +23,16 @@ use crate::hand::Hand;
 use crate::inside::{self, Way};
 use crate::plan::Row;
 use crate::{
-    ANCHORS, CURVATURE, NODE_NUMBERS, Page, SELECTION_BOX, behind, curvature, editing, grips, hints, linked, marks, nodes, notes, parts, widths,
+    ANCHORS, CURVATURE, NODE_NUMBERS, PIXELS, Page, SELECTION_BOX, behind, curvature, editing, grips, hints, linked, marks, nodes, notes, parts,
+    widths,
 };
 
 /// The width of the outline, of a small letter and of a large one.
 const OUTLINE: (f32, f32) = (1.0, 1.3);
 /// Half the side of a handle of the box.
 const KNOB: f32 = 2.5;
+/// How much a full pixel behind the letter covers.
+const GRAY: f32 = 0.55;
 /// The radius of a gradient's handle, in a small letter and in a large one.
 const STOP: (f32, f32) = (3.0, 5.0);
 
@@ -142,7 +146,22 @@ pub(crate) fn clear(shape: &mut model::Shape) {
     *shape = model::Shape::Path(model::Path::new(false, Vec::new()));
 }
 
-pub(crate) fn paint(ui: &Ui, page: &Page<'_>, hand: &Hand, asked: &Asked, was: &linked::Before) {
+/// The pixels the letter gets in the chosen size, gray.
+fn squares_behind(ui: &Ui, open: &Open<'_>, pixels: &mut Pixels, grid: Grid) {
+    let glyph = open.glyph.name.to_string();
+    let layer = (!open.layer.is_master_layer()).then(|| open.layer.id.clone());
+    let want = Want { of: Of::Master(open.layer.master.clone(), layer), glyphs: [glyph.clone()].into() };
+    let Some((sheet, texture)) = pixels.show(ui, open.page.cx, vec![want], vec![grid.size], grid) else { return };
+    // While another size is worked out, the last one stays.
+    let last = sheet.sizes.iter().find_map(|size| Some((*size, sheet.picture(0, *size, &glyph)?)));
+    let Some((size, picture)) = last else { return };
+    let pixel = f64::from(open.doc.font.units_per_em) / f64::from(size.max(1)) * open.scale;
+    let mut mesh = egui::Mesh::with_texture(texture.id());
+    pixels::put(&mut mesh, picture, open.origin, pixel as f32, open.page.look.ink.gamma_multiply(GRAY), false);
+    ui.painter().add(mesh);
+}
+
+pub(crate) fn paint(ui: &Ui, page: &Page<'_>, hand: &Hand, asked: &Asked, was: &linked::Before, (pixels, grid): (&mut Pixels, Grid)) {
     let cx = page.cx;
     let (Some(open), Some(tab)) = (Open::of(page), cx.tab()) else { return };
     let (painter, look) = (ui.painter(), &page.look);
@@ -153,6 +172,9 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, hand: &Hand, asked: &Asked, was: &
         rest(painter, &open, &alone.others);
     }
     behind::paint(painter, &open, &tab.selection);
+    if cx.is_on(PIXELS) && open.side == LayerSide::Foreground {
+        squares_behind(ui, &open, pixels, grid);
+    }
     linked::before(ui, &open, &tab.selection, was);
     let hinted = hints::marks(ui, &open, asked);
     if let Some(marks) = &hinted {
