@@ -4,6 +4,7 @@
 
 mod kinds;
 mod steps;
+mod too;
 
 pub use steps::from_settings;
 
@@ -23,7 +24,7 @@ use glyphcraft_kit::engine::{EngineError, Session};
 use glyphcraft_kit::{Cx, Front, Look, Part, Room, RowDef, RowState, Ui, Value, json, plain, size};
 use glyphcraft_tools::Selection;
 use glyphcraft_widgets::acting;
-use glyphcraft_widgets::blocks::{Masters, StepList, Tabs, dial, headline_quiet, line, ringed, step_choices};
+use glyphcraft_widgets::blocks::{Drawn, GlyphStrip, Masters, Sign, StepList, Tabs, dial, headline_quiet, line, ringed, step_choices};
 use glyphcraft_widgets::code_place::show_master;
 use glyphcraft_widgets::fields::{Cursor, Num, typing};
 use glyphcraft_widgets::form;
@@ -142,6 +143,8 @@ struct Outcome {
     less: Vec<String>,
     /// The letters whose masters matched before.
     apart: Vec<String>,
+    /// The letters that change without having been selected.
+    too: Vec<Sign>,
 }
 
 #[derive(Default)]
@@ -262,9 +265,10 @@ impl FilterWindow {
         self.asked = Some(change.clone());
         let (shown, name, layer) = (Rc::clone(&self.shown), self.name(), about.layer.clone());
         let letters: Vec<String> = about.letters.iter().take(FOLLOWING).cloned().collect();
+        let selected = about.letters.clone();
         cx.work(move |session, _, _| {
             let outcome = match show(session, name, &change) {
-                Ok(answer) => session.font().map(|now| Outcome::read(&answer, &before, now, &letters, &layer)),
+                Ok(answer) => session.font().map(|now| Outcome::read(&answer, &before, now, &letters, &selected, &layer)),
                 // The letters show no change, instead of the one before.
                 Err(e) => session.cancel().and_then(|()| session.begin(name)).and(Err(e)),
             };
@@ -285,7 +289,7 @@ impl FilterWindow {
             if again {
                 let outcome = show(session, name, &change).and_then(|answer| {
                     let now = session.font()?;
-                    Ok(Outcome::read(&answer, &before, now, &letters, &layer))
+                    Ok(Outcome::read(&answer, &before, now, &letters, &letters, &layer))
                 });
                 match outcome {
                     Ok(outcome) => shown.borrow_mut().outcome = outcome,
@@ -656,7 +660,7 @@ fn reason(words: &str) -> String {
 }
 
 impl Outcome {
-    fn read(answer: &Value, before: &Font, now: &Font, letters: &[String], layer: &str) -> Outcome {
+    fn read(answer: &Value, before: &Font, now: &Font, letters: &[String], selected: &[String], layer: &str) -> Outcome {
         let mut left: BTreeMap<String, Vec<String>> = BTreeMap::new();
         let mut less: Vec<String> = Vec::new();
         for result in answer.get("results").and_then(Value::as_array).into_iter().flatten() {
@@ -698,7 +702,9 @@ impl Outcome {
         }
         left.retain(|_, names| !names.is_empty());
         let apart = changed.iter().filter(|(_, before, now)| parted(before, now, layer)).map(|(name, ..)| (*name).clone()).collect();
-        Outcome { refused: None, changes: Some(!changed.is_empty()), left: left.into_iter().collect(), some, less, apart }
+        let too = too::too(before, now, selected);
+        let changes = Some(!changed.is_empty() || !too.is_empty());
+        Outcome { refused: None, changes, left: left.into_iter().collect(), some, less, apart, too }
     }
 
     /// What there is to say.
@@ -914,6 +920,7 @@ impl Part for FilterWindow {
         let mut said = if lacking { Vec::new() } else { outcome.outcome.sentences() };
         let refused = outcome.outcome.refused.is_some();
         let unchanged = outcome.outcome.changes == Some(false);
+        let others = outcome.outcome.too.clone();
         drop(outcome);
         let font = cx.font().filter(|_| unchanged && !about.background);
         let parts = |name: &String| {
@@ -971,6 +978,10 @@ impl Part for FilterWindow {
             self.step_aside(cx);
             show_master(ui, cx, &master);
             return;
+        }
+        if !others.is_empty() {
+            headline_quiet(ui, "These change too");
+            GlyphStrip::new(&others).show_large(ui, Drawn::of(cx));
         }
         self.all = all;
         self.naming(ui, cx);

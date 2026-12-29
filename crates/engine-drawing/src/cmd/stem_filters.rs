@@ -15,6 +15,10 @@
 //! outline they draw, and paths are measured together with the components that touch them. Adjust Stems moves paths only.
 //! A run over many glyphs is one undo step, and moved points land on the font's grid.
 //!
+//! Adjust Stems, Change Weight and Condense/Extend also change the glyphs that the components show, through nested ones,
+//! each once: a change of `é` is a change of `e`, which `é` follows. Marks stay as they are, and so do locked glyphs, which
+//! are listed in `skipped`. A drawing of components alone is measured without its marks.
+//!
 //! The metrics a filter reads (zones, x-height, ascender, italic angle) are those of the layer's
 //! master.
 
@@ -25,6 +29,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_components::align::{self, AlignMode};
+use glyphcraft_components::compose::is_mark;
 use glyphcraft_geom::{Point, Rect, Shape as _};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::guide_follow::{BothGuides, follow_width};
@@ -50,6 +55,8 @@ const NO_ROOM: &str = "its strokes and counters have no room for the change";
 
 /// Most components of a layer that are looked at beside its paths.
 const MAX_PARTS: usize = 1_000;
+/// Why a letter of components whose letters are all locked is left as it is.
+const PARTS_LOCKED: &str = "the letters it is made of are locked";
 const TOO_LARGE: &str = "what its components draw has too many points";
 /// What a component takes, in work units, for each node, shape and path element read for it, and what it takes at least.
 const PART_WORK: usize = 20;
@@ -62,7 +69,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Adjust Stems",
             ["Filter"],
             None,
-            "{glyph: name | glyphs: [names], layer?: id | layers?: [ids], vertical?: [{from: number, to: number, set?: number, offset?: number}], horizontal?: [{…the same}]} changes the width of each vertical stem (width measured across) and horizontal stem (width measured up) whose width lies from `from` to `to`: to `set` units, or by `offset` units (one of the two). The first rule of the stem's direction that holds its width applies; at most 64 rules each. Both edges move by half the change, except that a horizontal stem's edge on the baseline, x-height, cap height, ascender or descender stays and the other edge takes the whole change. Diagonal stems stay → {glyphs: [changed], skipped: [{glyph, layer?, reason}], stems: number of stems changed}",
+            "{glyph: name | glyphs: [names], layer?: id | layers?: [ids], vertical?: [{from: number, to: number, set?: number, offset?: number}], horizontal?: [{…the same}], components?: bool (default true)} changes the width of each vertical stem (width measured across) and horizontal stem (width measured up) whose width lies from `from` to `to`: to `set` units, or by `offset` units (one of the two). The first rule of the stem's direction that holds its width applies; at most 64 rules each. Both edges move by half the change, except that a horizontal stem's edge on the baseline, x-height, cap height, ascender or descender stays and the other edge takes the whole change. Diagonal stems stay. The glyphs that components show change too (through nested ones, each once; not marks); `components: false` leaves them → {glyphs: [changed], skipped: [{glyph, layer?, reason}], stems: number of stems changed}",
             has_doc,
             adjust
         )
@@ -72,7 +79,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Change Weight…",
             ["Filter"],
             None,
-            "{glyph: name | glyphs: [names], layer?: id | layers?: [ids], amount: units (how much thicker every stem gets; negative thins, within ±1000), horizontal?: units (how much thicker horizontal strokes get, default `amount`; a leaning stroke gets something between the two), keep?: \"sidebearings\" (default: both stay and the width grows or shrinks with the stems; counters shrink as the letter gets bolder) | \"width\" (the advance width stays and the sidebearings change; default for CJK, Hangul and kana characters with method auto or cjk) | \"counters\" (counters keep their widths and so do the sidebearings; the letter gets wider), method?: \"auto\" (default: cjk for CJK, Hangul and kana characters, else lcg) | \"lcg\" (keep the zones: letter heights stay) | \"cjk\" (only expand) | \"custom\" (lcg with the given zones), zones?: {bottom: y, top: y, serifHeight?: units} (default: the baseline, the x-height for lowercase and the cap height for the rest, serif height 0), cleanup?: bool (remove overlaps after, default false)} thickens or thins the outline; unlocked anchors move across with their stems, components follow their own glyph, and heights stay. No edge takes more than a part of the counter or the stroke in front of it, so small counters stay open and thin strokes stay whole. A drawing that would cross itself or close up gets three, two or one quarter of the change, else none, and is named in `limited` with that share; one with a part too thin for the whole of a negative change stays as it was (share 0) → {glyphs: [changed], skipped: [{glyph, layer?, reason}], limited?: [{glyph, layer, share: 0 to 0.75}]}",
+            "{glyph: name | glyphs: [names], layer?: id | layers?: [ids], amount: units (how much thicker every stem gets; negative thins, within ±1000), horizontal?: units (how much thicker horizontal strokes get, default `amount`; a leaning stroke gets something between the two), keep?: \"sidebearings\" (default: both stay and the width grows or shrinks with the stems; counters shrink as the letter gets bolder) | \"width\" (the advance width stays and the sidebearings change; default for CJK, Hangul and kana characters with method auto or cjk) | \"counters\" (counters keep their widths and so do the sidebearings; the letter gets wider), method?: \"auto\" (default: cjk for CJK, Hangul and kana characters, else lcg) | \"lcg\" (keep the zones: letter heights stay) | \"cjk\" (only expand) | \"custom\" (lcg with the given zones), zones?: {bottom: y, top: y, serifHeight?: units} (default: the baseline, the x-height for lowercase and the cap height for the rest, serif height 0), cleanup?: bool (remove overlaps after, default false), components?: bool (default true)} thickens or thins the outline; unlocked anchors move across with their stems, the glyphs that components show change too (through nested ones, each once; not marks; `components: false` leaves them), and heights stay. No edge takes more than a part of the counter or the stroke in front of it, so small counters stay open and thin strokes stay whole. A drawing that would cross itself or close up gets three, two or one quarter of the change, else none, and is named in `limited` with that share; one with a part too thin for the whole of a negative change stays as it was (share 0) → {glyphs: [changed], skipped: [{glyph, layer?, reason}], limited?: [{glyph, layer, share: 0 to 0.75}]}",
             has_doc,
             change_weight
         )
@@ -82,7 +89,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Condense / Extend…",
             ["Filter"],
             None,
-            "{glyph: name | glyphs: [names], layer?: id | layers?: [ids], counters?: {scale?: percent (default 100), add?: units (default 0)}, sidebearings?: {scale?: percent, add?: units}} narrows or widens the outline while the vertical stems keep their widths: the spaces between and beside the stems scale, each counter between two stems also takes `add`, and both sidebearings scale and take their own `add`; the advance width follows. Straight diagonal strokes keep their thickness too. A slanted master is unslanted by its italic angle first and reslanted after. Unlocked anchors and unaligned components move across as the outline does; aligned components are left to realignment. Scales above 0% and at most 1000%. A drawing without an advance width is left as it is and listed in `skipped` → {glyphs: [changed], skipped: [{glyph, layer?, reason}]}",
+            "{glyph: name | glyphs: [names], layer?: id | layers?: [ids], counters?: {scale?: percent (default 100), add?: units (default 0)}, sidebearings?: {scale?: percent, add?: units}, components?: bool (default true)} narrows or widens the outline while the vertical stems keep their widths: the spaces between and beside the stems scale, each counter between two stems also takes `add`, and both sidebearings scale and take their own `add`; the advance width follows. Straight diagonal strokes keep their thickness too. A slanted master is unslanted by its italic angle first and reslanted after. Unlocked anchors and unaligned components move across as the outline does; aligned components are left to realignment. The glyphs that components show change too (through nested ones, each once; not marks; `components: false` leaves them), and the letters built of them follow. Scales above 0% and at most 1000%. A drawing without an advance width is left as it is and listed in `skipped` → {glyphs: [changed], skipped: [{glyph, layer?, reason}]}",
             has_doc,
             condense_extend
         )
@@ -221,17 +228,60 @@ fn place(layer: &mut Layer, carried: &Carried) {
     }
 }
 
+/// The glyphs the components of a layer show, without marks.
+fn shown_by<'a>(font: &'a Font, data: &'a GlyphData, layer: &'a Layer) -> impl Iterator<Item = &'a Glyph> {
+    let components = layer.shapes.iter().filter_map(|shape| if let Shape::Component(c) = shape { Some(c) } else { None });
+    components.filter(|c| !is_mark(font, data, &c.glyph)).filter_map(|c| font.glyph(&c.glyph).map(|glyph| &**glyph))
+}
+
+/// Adds to `scope` the glyphs that the components of its layers show, through nested ones. A locked glyph is added, so that
+/// it is listed, and its own components are left.
+fn follow_components(font: &Font, data: &GlyphData, scope: &mut Scope) -> Result<()> {
+    let mut seen: HashSet<String> = scope.glyphs.iter().cloned().collect();
+    let mut next = 0;
+    while let Some(name) = scope.glyphs.get(next).cloned() {
+        next += 1;
+        crate::work::check()?;
+        let Some(glyph) = font.glyph(&name).filter(|glyph| !glyph.info.locked) else { continue };
+        for layer in glyph.layers.iter().filter(|layer| scope.layers.contains(&layer.id)) {
+            for base in shown_by(font, data, layer) {
+                if seen.insert(base.name.to_string()) {
+                    scope.glyphs.push(base.name.to_string());
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Runs `op` on the paths of every layer the parameters name, as one edit. `op` returns
 /// `None` when it leaves a layer as it is. All layers share one work budget, which `op` draws
 /// from; when it runs out the command fails, naming where it stopped, and changes nothing.
 fn run_layers(s: &mut Session, p: &Params, label: &str, mut op: impl FnMut(&Cx, &[Contour], &mut usize) -> Result<Option<Change>>) -> Result<Value> {
     let font = s.font()?;
-    let scope = scope(p, font)?;
+    let mut scope = scope(p, font)?;
+    let data = s.glyph_data()?;
+    let font = s.font()?;
+    // Change x-Height moves heights alone, which the components of a letter get from realignment.
+    let follows = p.command() != "filter.changeXHeight" && p.bool_or("components", true)?;
+    if follows {
+        // With one `glyph`, what it lacks or has locked is an error, also when its letters join the run.
+        let one = scope.single.then(|| scope.glyphs.first().and_then(|name| font.glyph(name))).flatten();
+        if let Some(glyph) = one {
+            if glyph.info.locked {
+                return Err(EngineError::Locked(glyph.name.to_string()));
+            }
+            if let Some(id) = scope.layers.iter().find(|id| !glyph.layers.iter().any(|layer| layer.id == **id)) {
+                return Err(p.bad(format!("glyph `{}` has no layer `{id}`", glyph.name)));
+            }
+        }
+        follow_components(font, &data, &mut scope)?;
+        scope.single &= scope.glyphs.len() == 1;
+    }
     let metrics: HashMap<String, Metrics> = font.masters.iter().map(|m| (m.id.clone(), master_metrics(font, m))).collect();
     let fallback = font.masters.first().map(|m| master_metrics(font, m)).unwrap_or_default();
     let unicodes: HashMap<String, Option<u32>> =
         scope.glyphs.iter().map(|g| (g.clone(), font.glyph(g).and_then(|g| g.unicodes.first().copied()))).collect();
-    let data = s.glyph_data()?;
     let angles = super::filter::glyph_angles(font, &scope, &data);
     let step = grid(font);
     let em = f64::from(font.units_per_em);
@@ -261,6 +311,20 @@ fn run_layers(s: &mut Session, p: &Params, label: &str, mut op: impl FnMut(&Cx, 
             let composite = carries
                 && !layer.shapes.iter().any(|s| matches!(s, Shape::Path(_)))
                 && layer.shapes.iter().any(|s| matches!(s, Shape::Component(_)));
+            // Whether the letters this one is made of are changed in the same run.
+            let (made_of, all_locked) = {
+                let mut parts = follows.then(|| shown_by(&before, &data, layer)).into_iter().flatten().peekable();
+                (parts.peek().is_some(), parts.all(|part| part.info.locked))
+            };
+            if made_of && contours.is_empty() {
+                if all_locked {
+                    return Ok(Some(PARTS_LOCKED.into()));
+                }
+                // Nothing of it is carried: it follows its letters as they are.
+                if !carries {
+                    return Ok(None);
+                }
+            }
             if contours.is_empty() && !composite {
                 return Ok(Some("the layer has no paths".into()));
             }
@@ -286,7 +350,12 @@ fn run_layers(s: &mut Session, p: &Params, label: &str, mut op: impl FnMut(&Cx, 
                 composite,
                 whole: whole.unwrap_or_default(),
             };
-            let drawn = composite.then(|| contours_from_bez(&resolved(&before, &layer.shapes, &layer.master)));
+            // The marks of a letter made of others keep their widths, so they are left out of what is measured.
+            let drawn = composite.then(|| {
+                let measured = |shape: &&Shape| !made_of || !matches!(shape, Shape::Component(c) if is_mark(&before, &data, &c.glyph));
+                let shapes: Vec<Shape> = layer.shapes.iter().filter(measured).cloned().collect();
+                contours_from_bez(&resolved(&before, &shapes, &layer.master))
+            });
             let change = op(&cx, drawn.as_deref().unwrap_or(&contours), &mut work)?;
             if work == 0 {
                 return Err(p.bad(format!(
@@ -318,7 +387,7 @@ fn run_layers(s: &mut Session, p: &Params, label: &str, mut op: impl FnMut(&Cx, 
                 None => Carried::default(),
             };
             if (composite || change.contours == contours) && change.width_change == 0.0 && carried.is_empty() {
-                return Ok(Some(UNCHANGED.into()));
+                return Ok((!(composite && made_of)).then(|| UNCHANGED.into()));
             }
             // Before `write`, which may replace paths and so renumber the shapes.
             place(layer, &carried);

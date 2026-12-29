@@ -442,3 +442,35 @@ fn change_x_height_moves_the_line_only_with_every_small_letter() {
     run(&mut s, "edit.undo", json!({}));
     assert_eq!(line(&s), before, "one step for the outlines and the line");
 }
+
+#[test]
+fn accented_letters_condensed_together_change_their_letter_once_and_keep_the_accents() {
+    let mut s = anchored();
+    for (mark, nodes) in [("acutecomb", [(-40, 550), (40, 550), (40, 650)]), ("circumflexcomb", [(-60, 550), (60, 550), (0, 640)])] {
+        run(&mut s, "glyph.newGlyph", json!({"name": mark}));
+        let nodes: Vec<Value> = nodes.iter().map(|(x, y)| json!({"x": x, "y": y})).collect();
+        run(&mut s, "path.addPath", json!({"glyph": mark, "nodes": nodes}));
+        edit_layer(&mut s, mark, |l| l.anchors = vec![Anchor::new("_top", 0.0, 500.0)]);
+    }
+    for (letter, mark) in [("nacute", "acutecomb"), ("ncircumflex", "circumflexcomb")] {
+        run(&mut s, "glyph.newGlyph", json!({"name": letter}));
+        edit_layer(&mut s, letter, |l| {
+            l.shapes = vec![Shape::Component(Component::new("n", 0.0, 0.0)), Shape::Component(Component::new(mark, 300.0, 0.0))];
+        });
+    }
+    let narrow = |s: &mut Session, glyphs: Value| {
+        run(s, "filter.condenseExtend", json!({"glyphs": glyphs, "counters": {"scale": 50}}));
+    };
+    let before = (points(&mut s, "n"), points(&mut s, "acutecomb"), points(&mut s, "circumflexcomb"));
+    narrow(&mut s, json!(["n"]));
+    let once = points(&mut s, "n");
+    assert_ne!(once, before.0);
+    run(&mut s, "edit.undo", json!({}));
+
+    narrow(&mut s, json!(["nacute", "ncircumflex"]));
+    assert_eq!(points(&mut s, "n"), once);
+    assert_eq!((points(&mut s, "acutecomb"), points(&mut s, "circumflexcomb")), (before.1, before.2));
+    assert_eq!((width(&mut s, "nacute"), width(&mut s, "ncircumflex")), (width(&mut s, "n"), width(&mut s, "n")));
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(points(&mut s, "n"), before.0);
+}
