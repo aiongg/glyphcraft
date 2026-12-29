@@ -121,7 +121,7 @@ impl Held {
 /// is what the field holds now.
 pub fn moved(ui: &Ui, id: Id, drag: Option<Drag>) -> (Option<f64>, Option<f64>) {
     let Some(mut held) = ui.data(|data| data.get_temp::<Held>(id)) else { return (None, None) };
-    let forget = || ui.data_mut(|data| data.remove_temp::<Held>(id));
+    let forget = || ui.data_mut(|data| data.remove::<Held>(id));
     let (down, at, modifiers, time) = ui.input(|input| (input.pointer.primary_down(), input.pointer.interact_pos(), input.modifiers, input.time));
     if let Some(over) = held.over {
         if time - over > SETTLES || drag.is_some_and(|drag| drag.value == held.now) {
