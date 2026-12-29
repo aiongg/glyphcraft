@@ -103,6 +103,46 @@ fn page_svg(doc: &Document, page: &Page, number: usize, decimals: u8, font_face:
     out
 }
 
+/// Writes a line or a point; anything else writes nothing.
+pub(crate) fn small(out: &mut String, item: &Item) {
+    match item {
+        Item::Line { from, to, ink } => push(
+            out,
+            format_args!(
+                "<line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"{}\" stroke-width=\"{}\"/>\n",
+                num(from[0]),
+                num(from[1]),
+                num(to[0]),
+                num(to[1]),
+                ink.hex(),
+                num(LINE_WIDTH)
+            ),
+        ),
+        Item::Point { x, y, on_curve: true, ink } => push(
+            out,
+            format_args!(
+                "<rect x=\"{}\" y=\"{}\" width=\"{d}\" height=\"{d}\" fill=\"{}\"/>\n",
+                num(x - POINT_RADIUS),
+                num(y - POINT_RADIUS),
+                ink.hex(),
+                d = num(2.0 * POINT_RADIUS)
+            ),
+        ),
+        Item::Point { x, y, on_curve: false, ink } => push(
+            out,
+            format_args!(
+                "<circle cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"#ffffff\" stroke=\"{}\" stroke-width=\"{}\"/>\n",
+                num(*x),
+                num(*y),
+                num(POINT_RADIUS),
+                ink.hex(),
+                num(LINE_WIDTH)
+            ),
+        ),
+        _ => {}
+    }
+}
+
 fn item_svg(doc: &Document, item: &Item, out: &mut String) {
     match item {
         Item::Glyph { glyph, x, y, scale, style, primary } => {
@@ -142,18 +182,6 @@ fn item_svg(doc: &Document, item: &Item, out: &mut String) {
                 None => push(out, format_args!("{use_el}\n")),
             }
         }
-        Item::Line { from, to, ink } => push(
-            out,
-            format_args!(
-                "<line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"{}\" stroke-width=\"{}\"/>\n",
-                num(from[0]),
-                num(from[1]),
-                num(to[0]),
-                num(to[1]),
-                ink.hex(),
-                num(LINE_WIDTH)
-            ),
-        ),
         Item::Band { x, y, w, h, ink } => push(
             out,
             format_args!("<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"{}\"/>\n", num(*x), num(*y), num(*w), num(*h), ink.hex()),
@@ -170,27 +198,7 @@ fn item_svg(doc: &Document, item: &Item, out: &mut String) {
                 num(LINE_WIDTH)
             ),
         ),
-        Item::Point { x, y, on_curve: true, ink } => push(
-            out,
-            format_args!(
-                "<rect x=\"{}\" y=\"{}\" width=\"{d}\" height=\"{d}\" fill=\"{}\"/>\n",
-                num(x - POINT_RADIUS),
-                num(y - POINT_RADIUS),
-                ink.hex(),
-                d = num(2.0 * POINT_RADIUS)
-            ),
-        ),
-        Item::Point { x, y, on_curve: false, ink } => push(
-            out,
-            format_args!(
-                "<circle cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"#ffffff\" stroke=\"{}\" stroke-width=\"{}\"/>\n",
-                num(*x),
-                num(*y),
-                num(POINT_RADIUS),
-                ink.hex(),
-                num(LINE_WIDTH)
-            ),
-        ),
+        Item::Line { .. } | Item::Point { .. } => small(out, item),
         Item::Label { x, y, size, text, anchor, ink } => {
             let anchor = match anchor {
                 Anchor::Start => "start",

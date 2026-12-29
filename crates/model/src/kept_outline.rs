@@ -92,16 +92,6 @@ pub(crate) fn kept_shapes(font: &Font, master: &str, shapes: &[Shape], affine: A
     if same_scale(pen, affine) {
         return None;
     }
-    // The transform as a turn, mirroring or slant after a scale along the axes.
-    let [a, b, c, d, ..] = affine.as_coeffs();
-    let across = a.hypot(b);
-    let up = (a * d - b * c).abs() / across;
-    if !(across.is_finite() && up.is_finite() && across > 0.0 && up > 0.0) {
-        return None;
-    }
-    let turn = Affine::new([a / across, b / across, c / up, d / up, 0.0, 0.0]);
-    let [pa, pb, pc, pd, ..] = pen.as_coeffs();
-    let [qa, _, _, qd, ..] = (turn.inverse() * Affine::new([pa, pb, pc, pd, 0.0, 0.0])).as_coeffs();
     let mut at = Vec::new();
     let mut contours = Vec::new();
     for (i, shape) in shapes.iter().enumerate() {
@@ -120,6 +110,22 @@ pub(crate) fn kept_shapes(font: &Font, master: &str, shapes: &[Shape], affine: A
         return None;
     }
     let found = font.master(master).ok()?;
+    // The letters of an italic are taken upright, and slanted before the transform.
+    let lean = medial::leaning(&contours, crate::shown_metrics::glyph_slant(font, found, None, None));
+    let slant = Affine::new([1.0, 0.0, lean, 1.0, 0.0, 0.0]);
+    for node in contours.iter_mut().flat_map(|c| &mut c.nodes) {
+        node.point = slant.inverse() * node.point;
+    }
+    // What is left as a turn, mirroring or slant after a scale along the axes.
+    let [a, b, c, d, ..] = (affine * slant).as_coeffs();
+    let across = a.hypot(b);
+    let up = (a * d - b * c).abs() / across;
+    if !(across.is_finite() && up.is_finite() && across > 0.0 && up > 0.0) {
+        return None;
+    }
+    let turn = Affine::new([a / across, b / across, c / up, d / up, 0.0, 0.0]);
+    let [pa, pb, pc, pd, ..] = pen.as_coeffs();
+    let [qa, _, _, qd, ..] = (turn.inverse() * Affine::new([pa, pb, pc, pd, 0.0, 0.0]) * slant).as_coeffs();
     let height = |kind: &str| font.metric(found, kind).map(|m| m.pos);
     let scaling = medial::Scaling {
         x: across,
@@ -127,10 +133,11 @@ pub(crate) fn kept_shapes(font: &Font, master: &str, shapes: &[Shape], affine: A
         em: f64::from(font.units_per_em),
         heights: [Some(0.0), height(metric::X_HEIGHT), height(metric::CAP_HEIGHT)].into_iter().flatten().collect(),
         shares: medial::Shares { upright: qa.abs(), level: qd.abs(), serif_length: qa.abs(), serif_thickness: qd.abs() },
+        slant: 0.0,
     };
     let drawn = keep(&contours, &scaling)?;
     // Placing with `affine` takes these back to `turn` of the drawn places.
-    let back = Affine::scale_non_uniform(1.0 / across, 1.0 / up);
+    let back = slant * Affine::scale_non_uniform(1.0 / across, 1.0 / up);
     let mut out = shapes.to_vec();
     for (points, &i) in drawn.0.iter().zip(&at) {
         let Some(Shape::Path(path)) = out.get_mut(i) else { continue };

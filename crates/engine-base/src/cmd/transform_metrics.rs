@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 
 use glyphcraft_geom::round_to_grid;
-use glyphcraft_model::guide_follow::{BothGuides, follow_width};
+use glyphcraft_model::guide_follow::follow_width;
 use glyphcraft_model::{Font, Glyph, Layer, Shape, Transform};
 use glyphcraft_spacing::{Field, WIDTH_RANGE, glyph_metric};
 
@@ -151,13 +151,13 @@ fn offset_components(shapes: &mut [Shape], by: &[(usize, (f64, f64))]) {
     }
 }
 
-pub fn change_layer(layer: &mut Layer, change: Change, corrections: &Corrections, both: BothGuides) -> std::result::Result<(), String> {
+pub fn change_layer(layer: &mut Layer, change: Change, corrections: &Corrections) -> std::result::Result<(), String> {
     // The shift moves the guides with the contents; they then follow the rest of the change.
     let before = layer.width + change.dx;
-    shift_with_right_edge(layer, change.dx, both)?;
+    shift_with_right_edge(layer, change.dx)?;
     corrections.apply(layer);
     layer.width = change.width;
-    follow_width(layer, before, both);
+    follow_width(layer, before);
     Ok(())
 }
 
@@ -176,11 +176,10 @@ pub fn change_targets(p: &Params, font: &mut Font, targets: &[Targets], mode: Mo
         }
         changes.push(change);
     }
-    let both = BothGuides::of(font);
     for (t, change) in targets.iter().zip(changes) {
         let Some(change) = change else { continue };
         let corrections = shifts.corrections(font, t.resolve(font)?.layer);
-        t.edit_layer(font, |l| change_layer(l, change, &corrections, both).map_err(|e| p.bad(format!("glyph `{}`: {e}", t.glyph))))?;
+        t.edit_layer(font, |l| change_layer(l, change, &corrections).map_err(|e| p.bad(format!("glyph `{}`: {e}", t.glyph))))?;
     }
     Ok(())
 }

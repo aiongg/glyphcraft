@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::guide_follow::{BothGuides, follow_width};
+use glyphcraft_model::guide_follow::follow_width;
 use glyphcraft_model::plist::Value as PValue;
 use glyphcraft_model::{Font, Glyph, Layer, data_props, glyph_props};
 use glyphcraft_spacing::WIDTH_RANGE;
@@ -177,7 +177,6 @@ pub fn color_layers_follow_master(next: &mut Font, before: &Font) {
         })
         .map(|(i, _)| i)
         .collect();
-    let both = BothGuides::of(next);
     for i in changed {
         let Some(mut g) = next.glyphs.get_mut_at(i) else { continue };
         let widths: Vec<(String, f64)> = g.layers.iter().filter(|l| l.is_master_layer()).map(|l| (l.id.clone(), l.width)).collect();
@@ -185,7 +184,7 @@ pub fn color_layers_follow_master(next: &mut Font, before: &Font) {
             if let Some((_, width)) = widths.iter().find(|(id, _)| *id == layer.master) {
                 let before = layer.width;
                 layer.width = *width;
-                follow_width(layer, before, both);
+                follow_width(layer, before);
             }
         }
     }

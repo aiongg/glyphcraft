@@ -20,7 +20,6 @@ use glyphcraft_interp::sources::set_inactive;
 use glyphcraft_interp::{Designspace, GlyphSources, InterpOptions, Location, ModelKind, RangeSet, Source};
 use glyphcraft_model::backgrounds::SHAPE_NAME;
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::guide_follow::BothGuides;
 use glyphcraft_model::link::with_linked_metrics;
 use glyphcraft_model::{AxisRule, Font, Glyph, Layer, LayerAttrs, Shape, param_flag};
 use glyphcraft_spacing::{self as spacing, Field};
@@ -876,7 +875,6 @@ fn respaced(
     let step = grid(font);
     let snapped = |v: f64| if step > 0.0 { (v / step).round() * step } else { v };
     let width = snapped(width);
-    let both = BothGuides::of(font);
     let mut out = layer.clone();
     if let (Some((left, new_left)), Some((right, new_right))) = (side(Field::Left)?, side(Field::Right)?) {
         let (mut left_by, mut right_by) = (snapped(new_left - left), snapped(new_right - right));
@@ -896,10 +894,10 @@ fn respaced(
             sides.reverse();
         }
         for (field, by) in sides {
-            apply(&mut out, field, by, None, both)?;
+            apply(&mut out, field, by, None)?;
         }
     } else {
-        apply(&mut out, Field::Width, width - layer.width, None, both)?;
+        apply(&mut out, Field::Width, width - layer.width, None)?;
     }
     Ok(out)
 }

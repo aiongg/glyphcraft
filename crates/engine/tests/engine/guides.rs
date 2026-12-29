@@ -302,16 +302,14 @@ fn guides_follow_the_width_by_their_sidebearing_reference() {
     assert_eq!(xs(&mut s), vec![150.0, 650.0, 400.0]);
     run(&mut s, "edit.undo", json!({}));
 
-    // In a document of another version no spacing command writes the both guide's x.
+    // The same in a document of the next version.
     s.edit("version", |font| {
         font.source.glyphs_version = Some(3);
         Ok(())
     })
     .unwrap();
     run(&mut s, "spacing.setWidth", json!({"glyphs": ["A"], "value": 900}));
-    assert_eq!(xs(&mut s), vec![50.0, 850.0, 300.0]);
-    run(&mut s, "spacing.setLeftSidebearing", json!({"glyphs": ["A"], "value": 100}));
-    assert_eq!(xs(&mut s), vec![150.0, 950.0, 300.0]);
+    assert_eq!(xs(&mut s), vec![50.0, 850.0, 450.0]);
 }
 
 /// A right-referenced guide stores its x from the width, so its place may lie beyond the coordinate range while the

@@ -283,7 +283,7 @@ pub fn beside_the_rest(before: &Font, font: &Font, data: &GlyphData, glyph: &Gly
     }
     if plan.width.is_none() {
         out.width = pen;
-        glyphcraft_model::guide_follow::follow_width(&mut out, layer.width, glyphcraft_model::guide_follow::BothGuides::of(font));
+        glyphcraft_model::guide_follow::follow_width(&mut out, layer.width);
     }
     Some(out)
 }
@@ -724,7 +724,7 @@ fn laid_out(font: &Font, layer: &Layer, plan: &LayerPlan) -> Option<Layer> {
     if let Some(w) = plan.width {
         let before = out.width;
         out.width = w;
-        glyphcraft_model::guide_follow::follow_width(&mut out, before, glyphcraft_model::guide_follow::BothGuides::of(font));
+        glyphcraft_model::guide_follow::follow_width(&mut out, before);
     }
     Some(out)
 }

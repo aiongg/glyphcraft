@@ -1,7 +1,7 @@
 //! Scaling that keeps the strokes ([`glyphcraft_medial`], a crate of its own so that the model can use it), on the
 //! contours of this crate.
 
-pub use glyphcraft_medial::{Kept, MAX_MEDIAL_NODES, Measured, Scaling, Shares};
+pub use glyphcraft_medial::{Kept, MAX_MEDIAL_NODES, Measured, SCALES, Scaling, Shares};
 
 use crate::contour::{Contour, NodeKind};
 use crate::{PathOpError, check};
@@ -56,4 +56,9 @@ pub fn blend(contours: &[Contour], second: &Second, scaling: &Scaling) -> Result
 /// [`glyphcraft_medial::measured`]; empty for a drawing that can't be measured.
 pub fn measured(contours: &[Contour], em: f64, heights: &[f64]) -> Measured {
     plain(contours).map_or_else(|_| Measured::default(), |c| glyphcraft_medial::measured(&c, em, heights))
+}
+
+/// [`glyphcraft_medial::leaning`]; 0 for a drawing that can't be measured.
+pub fn leaning(contours: &[Contour], slant: f64) -> f64 {
+    plain(contours).map_or(0.0, |c| glyphcraft_medial::leaning(&c, slant))
 }

@@ -778,27 +778,6 @@ fn display_lines(s: &mut Session, p: &Value) -> Result<Value> {
 
 // ── display items ───────────────────────────────────────────────────────────────────────────────
 
-/// The indexes of `master`'s global guides whose filter leaves `glyph` out. A filter that does not
-/// read as a glyph predicate keeps its guide.
-pub fn out_of_scope(font: &Font, data: &glyphcraft_model::glyphdata::GlyphData, glyph: &glyphcraft_model::Glyph, master: &Master) -> Vec<usize> {
-    let filter = |g: &Guide| g.filter.as_deref().map(str::trim).filter(|t| !t.is_empty()).map(str::to_string);
-    if master.guides.iter().all(|g| filter(g).is_none()) {
-        return Vec::new();
-    }
-    let Ok(env) = glyphcraft_glyphquery::Env::new(font, data, Some(&master.id)) else { return Vec::new() };
-    master
-        .guides
-        .iter()
-        .enumerate()
-        .filter(|(_, g)| {
-            let Some(text) = filter(g) else { return false };
-            let Ok(scope) = glyphcraft_glyphquery::parse_predicate(&text) else { return false };
-            !glyphcraft_glyphquery::guide_in_scope(Some(&scope), glyph, &env)
-        })
-        .map(|(i, _)| i)
-        .collect()
-}
-
 /// Takes the lines out of `lines` whose filter leaves `glyph` out. A filter that does not read as a glyph predicate keeps its
 /// line.
 pub fn keep_in_scope(
