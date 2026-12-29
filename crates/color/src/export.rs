@@ -403,7 +403,9 @@ pub fn partly_colored(font: &Font) -> Vec<&str> {
             let (mut with, mut without) = (false, false);
             for master in drawn {
                 let own = |l: &glyphcraft_model::Layer| {
-                    l.master == master.id && !is_intermediate(l) && matches!(export_kind(l), Some(ColorLayerKind::Palette(_) | ColorLayerKind::FullColor))
+                    l.master == master.id
+                        && !is_intermediate(l)
+                        && matches!(export_kind(l), Some(ColorLayerKind::Palette(_) | ColorLayerKind::FullColor))
                 };
                 match g.layers.iter().any(own) {
                     true => with = true,

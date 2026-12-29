@@ -5,8 +5,8 @@ use egui::{Align2, FontId, Rect, Stroke, Ui, pos2, vec2};
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::Glyph;
 use glyphcraft_kit::{DraggedLine, Tool, gap, icons, size};
-use glyphcraft_widgets::color_paint;
 use glyphcraft_widgets::fields::Num;
+use glyphcraft_widgets::{color_letters, color_paint};
 
 use crate::open::Open;
 use crate::plan::{Letter, Row};
@@ -67,7 +67,10 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
                 continue;
             }
             for more in &letter.more {
-                page.cx.letters.paint(painter, doc, &more.glyph, &letter.master, page.screen(more.x, more.baseline), scale, ink);
+                let at = page.screen(more.x, more.baseline);
+                if !color_letters::colored(&faint, doc, (&more.glyph, &letter.master), at, scale, page.look.ink) {
+                    page.cx.letters.paint(painter, doc, &more.glyph, &letter.master, at, scale, ink);
+                }
             }
             if Some(letter.at) == open {
                 continue;
@@ -78,7 +81,8 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
                 continue;
             };
             let colored =
-                glyph.layer(&letter.master).is_some_and(|layer| color_paint::paint(&faint, page.cx, glyph, layer, at, scale, page.look.ink));
+                glyph.layer(&letter.master).is_some_and(|layer| color_paint::paint(&faint, page.cx, glyph, layer, at, scale, page.look.ink))
+                    || color_letters::colored(&faint, doc, (&letter.glyph, &letter.master), at, scale, page.look.ink);
             if !colored && !pale(ui, page, doc, (glyph, &letter.master), at, scale) {
                 page.cx.letters.paint(painter, doc, &letter.glyph, &letter.master, at, scale, ink);
             }
