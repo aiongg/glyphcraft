@@ -1,11 +1,11 @@
 //! What is seen of the canvas: all lines of the tab lie on it, and the camera says which part is in the window, and how large.
 
-use egui::{Pos2, Rect, pos2};
+use egui::{Align2, Pos2, Rect, pos2, vec2};
 use glyphcraft_kit::Fit;
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::state::{Camera, Tab};
 
-use crate::plan::{Letter, MARGIN, Plan, Row};
+use crate::plan::{Flow, Letter, MARGIN, Plan, Row};
 use crate::{Page, behind};
 
 /// The smallest and largest zoom.
@@ -20,15 +20,21 @@ const ROOM: f64 = 340.0;
 const READABLE: f64 = 24.0;
 
 impl Page<'_> {
-    /// A point of the canvas on the screen.
+    /// A place of the plan on the screen.
     pub fn screen(&self, x: f64, y: f64) -> Pos2 {
+        let (x, y) = self.plan.flow.to_canvas(x, y);
+        self.shows(x, y)
+    }
+
+    /// A point of the canvas on the screen.
+    fn shows(&self, x: f64, y: f64) -> Pos2 {
         let (x, y) = ((x - self.camera.x) * self.camera.scale, (y - self.camera.y) * self.camera.scale);
         pos2(self.room.left() + x as f32, self.room.top() + y as f32)
     }
 
     /// Whether the open letter is so small that only the handles of selected nodes show.
     pub fn little_room(&self, row: &Row, letter: &Letter) -> bool {
-        !is_large(self.cx.font(), (row, letter), &self.camera)
+        !is_large(self.cx.font(), (row, letter), &self.plan.flow.plan_camera(self.camera))
     }
 
     /// Whether the open letter is large. Then it has the page to itself: nothing marks its line, and guides cross the whole page.
@@ -41,7 +47,40 @@ impl Page<'_> {
         em(self.cx.font(), row, self.camera.scale)
     }
 
+    /// The place of the plan under a point of the screen.
     pub fn canvas(&self, at: Pos2) -> (f64, f64) {
+        let (x, y) = self.spot(at);
+        self.plan.flow.to_plan(x, y)
+    }
+
+    /// The rectangle on the screen between two places of the plan.
+    pub fn area(&self, (x0, y0): (f64, f64), (x1, y1): (f64, f64)) -> Rect {
+        Rect::from_two_pos(self.screen(x0, y0), self.screen(x1, y1))
+    }
+
+    /// From edge to edge of the window, between two places across the lines.
+    pub fn band(&self, top: f64, bottom: f64) -> Rect {
+        let between = self.area((0.0, top), (0.0, bottom));
+        if self.plan.flow.columns() {
+            Rect::from_x_y_ranges(between.x_range(), self.room.y_range())
+        } else {
+            Rect::from_x_y_ranges(self.room.x_range(), between.y_range())
+        }
+    }
+
+    /// Where a number stands beside a row at `x` along it, `gap` points from its edge: under a line, and at the side of a
+    /// column that the next one is at.
+    pub fn under(&self, x: f64, row: &Row, gap: f32) -> (Pos2, Align2) {
+        let at = self.screen(x, row.bottom);
+        match self.plan.flow {
+            Flow::Lines => (at + vec2(0.0, gap), Align2::CENTER_TOP),
+            Flow::Columns { rightward: true } => (at + vec2(gap, 0.0), Align2::LEFT_CENTER),
+            Flow::Columns { rightward: false } => (at - vec2(gap, 0.0), Align2::RIGHT_CENTER),
+        }
+    }
+
+    /// The point of the canvas under a point of the screen, as the camera counts it.
+    pub fn spot(&self, at: Pos2) -> (f64, f64) {
         let (x, y) = (f64::from(at.x - self.room.left()), f64::from(at.y - self.room.top()));
         (self.camera.x + x / self.camera.scale, self.camera.y + y / self.camera.scale)
     }
@@ -58,18 +97,31 @@ fn is_large(font: Option<&Font>, (row, letter): (&Row, &Letter), camera: &Camera
 
 /// Whether the open letter is large when seen through `camera`.
 pub fn large(tab: Option<&Tab>, plan: &Plan, font: Option<&Font>, camera: &Camera) -> bool {
-    tab.and_then(Tab::open_place).and_then(|place| plan.letter(place)).is_some_and(|letter| is_large(font, letter, camera))
+    tab.and_then(Tab::open_place).and_then(|place| plan.letter(place)).is_some_and(|letter| is_large(font, letter, &plan.flow.plan_camera(*camera)))
 }
 
-/// The camera a tab begins with: at the upper left, the first line seen whole and never larger than its own size.
+/// The camera a tab begins with: at the upper left, or for columns at the side the first one stands at, that line seen
+/// whole and never larger than its own size.
 pub fn beginning(plan: &Plan, room: Rect) -> Camera {
-    let whole = plan.rows.first().map_or(1.0, |row| f64::from(room.width()) / (row.ends().1 + MARGIN).max(1.0));
-    Camera { x: 0.0, y: 0.0, scale: whole.clamp(LEAST, 1.0), room: size_of(room) }
+    plan.flow.canvas_camera(start(plan, room))
+}
+
+/// The same as it looks at the plan.
+fn start(plan: &Plan, room: Rect) -> Camera {
+    let [width, height] = size_of(room);
+    let room = if plan.flow.columns() { [height, width] } else { [width, height] };
+    let [along, _] = room;
+    let whole = plan.rows.first().map_or(1.0, |row| along / (row.ends().1 + MARGIN).max(1.0));
+    Camera { x: 0.0, y: 0.0, scale: whole.clamp(LEAST, 1.0), room }
 }
 
 /// The camera that brings `fit` into the window.
 pub fn fitted(tab: &Tab, plan: &Plan, font: Option<&Font>, fit: Fit, room: Rect) -> Camera {
-    let start = beginning(plan, room);
+    plan.flow.canvas_camera(seen_at(tab, plan, font, fit, room))
+}
+
+fn seen_at(tab: &Tab, plan: &Plan, font: Option<&Font>, fit: Fit, room: Rect) -> Camera {
+    let start = start(plan, room);
     let [width, height] = start.room;
     let open = tab.open_place().and_then(|place| plan.letter(place));
     // From the upper left of these rows as many as go into the window.
@@ -83,7 +135,7 @@ pub fn fitted(tab: &Tab, plan: &Plan, font: Option<&Font>, fit: Fit, room: Rect)
     };
     let (left, right, row, scale) = match (fit, open) {
         (Fit::AllLines, _) => return from_left(&plan.rows.iter().collect::<Vec<_>>()),
-        (Fit::Letter, Some((row, letter))) => match beside(font, row, letter) {
+        (Fit::Letter, Some((row, letter))) => match beside(font, row, letter).filter(|_| !plan.flow.columns()) {
             Some((left, right)) => {
                 let scale = filling(row, right - left, start.room, LETTER);
                 (letter.x + left, letter.x + right, row, scale)
@@ -142,7 +194,7 @@ pub fn zoomed(camera: Camera, by: f64, (x, y): (f64, f64)) -> Camera {
 pub fn framed(page: &Page<'_>, frame: Rect) -> Option<Camera> {
     let (width, height) = (f64::from(page.room.width()), f64::from(page.room.height()));
     let by = (width / f64::from(frame.width().max(1.0))).min(height / f64::from(frame.height().max(1.0)));
-    let (x, y) = page.canvas(frame.center());
+    let (x, y) = page.spot(frame.center());
     let scale = (page.camera.scale * by).clamp(LEAST, MOST);
     (scale.is_finite() && scale > 0.0).then(|| Camera { x: x - width / scale / 2.0, y: y - height / scale / 2.0, scale, ..page.camera })
 }
@@ -182,7 +234,9 @@ pub fn at_start(camera: Camera, x: f64) -> Camera {
 /// left of the lines or above them where none was seen.
 pub fn zoom_middle(tab: &mut Tab, by: f64) {
     let Some(camera) = tab.camera else { return };
-    if camera.x == 0.0 && camera.y == 0.0 {
+    let [width, _] = camera.room;
+    // At its beginning: the upper left, or for columns from the right the upper right.
+    if camera.y == 0.0 && (camera.x == 0.0 || (camera.x + width / camera.scale).abs() < 1e-6) {
         tab.camera = Some(zoomed(camera, by, (0.0, 0.0)));
         return;
     }

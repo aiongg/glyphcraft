@@ -112,6 +112,8 @@ pub enum Direction {
     Automatic,
     LeftToRight,
     RightToLeft,
+    /// Columns, each from top to bottom.
+    TopToBottom,
 }
 
 /// What counts between two letters of a tab: the menu beside the kerning value.
