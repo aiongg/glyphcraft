@@ -710,10 +710,11 @@ pub enum Reserved {
     LastSteps,
     /// The steps kept under a name in the filter window, `[{name, steps: [{filter, values}]}]`.
     FilterSteps,
+    ProofChoices,
 }
 
 impl Reserved {
-    pub const ALL: [Reserved; 19] = [
+    pub const ALL: [Reserved; 20] = [
         Reserved::Filters,
         Reserved::VisibleScripts,
         Reserved::RecentDocuments,
@@ -733,6 +734,7 @@ impl Reserved {
         Reserved::LastFilter,
         Reserved::LastSteps,
         Reserved::FilterSteps,
+        Reserved::ProofChoices,
     ];
 
     pub fn id(self) -> &'static str {
@@ -756,6 +758,7 @@ impl Reserved {
             Reserved::LastFilter => "filter.last",
             Reserved::LastSteps => "filter.lastSteps",
             Reserved::FilterSteps => "filter.savedSteps",
+            Reserved::ProofChoices => "proof.choices",
         }
     }
 
@@ -781,6 +784,7 @@ impl Reserved {
             Reserved::LastFilter => "the filter commands",
             Reserved::LastSteps => "the filter window",
             Reserved::FilterSteps => "Save Steps in the filter window",
+            Reserved::ProofChoices => "font.setProofChoices",
         }
     }
 
