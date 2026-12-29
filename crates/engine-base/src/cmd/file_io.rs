@@ -477,6 +477,7 @@ pub fn stage(out: &Path, bytes: &[u8], n: usize) -> Result<Staged> {
         output::plan_write(&target, bytes)?;
         return Ok(Staged { temp, target, folder: false });
     }
+    glyphcraft_format::includes::check(&target, bytes).map_err(|e| io(&target, e))?;
     let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&temp).map_err(|e| io(&temp, e))?;
     if let Err(e) = file.write_all(bytes).and_then(|()| file.sync_all()) {
         let _ = std::fs::remove_file(&temp);

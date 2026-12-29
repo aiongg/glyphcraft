@@ -108,7 +108,7 @@ impl Control {
 
 /// The window a request means: a font's by its number, a part's by the number of the part, else the one in front. Takes the
 /// name out of the parameters.
-fn window_of(app: &mut App, params: &mut Value) -> Result<ViewportId, String> {
+pub(crate) fn window_of(app: &mut App, params: &mut Value) -> Result<ViewportId, String> {
     let name = params.as_object_mut().and_then(|params| params.remove("window"));
     let Some(name) = name else { return Ok(app.window.viewport.unwrap_or(ViewportId::ROOT)) };
     if let Some(id) = name.as_u64() {

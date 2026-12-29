@@ -154,6 +154,11 @@ impl Parts {
         self.made.values().chain(&self.canvas).chain(&self.glyphs)
     }
 
+    /// What was typed into the parts and is not in the font yet.
+    pub fn held_texts(&self) -> Vec<String> {
+        self.all().flat_map(Held::held_texts).collect()
+    }
+
     /// The parts that had a fault since the last call: number, name and what went wrong.
     pub fn new_faults(&self) -> Vec<(&'static str, &'static str, String)> {
         self.all().filter_map(|held| held.new_fault().map(|(name, message)| (held.id, name, message))).collect()

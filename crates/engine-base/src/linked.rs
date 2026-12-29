@@ -106,14 +106,28 @@ pub fn resolve(font: &Font, path: Option<&Path>, data: &GlyphData, warnings: &mu
     Ok(Some(out))
 }
 
+/// The file a parameter called `name` with `value` names, if it is an import.
+pub(crate) fn source_path<'a>(name: &str, value: &'a Value) -> Option<&'a str> {
+    match name {
+        IMPORT_FONT => font_path(value),
+        IMPORT_MASTER => master_ref(value).map(|(path, _)| path),
+        _ => None,
+    }
+}
+
+/// The links of Import Font and Import Master as the font writes them.
+pub(crate) fn written_links(font: &Font) -> impl Iterator<Item = &str> {
+    let fonts = font.info.params.all(IMPORT_FONT).take(MAX_IMPORT_FONT).filter_map(font_path);
+    let masters = font.info.params.all(IMPORT_MASTER).take(MAX_IMPORT_MASTER).filter_map(|v| master_ref(v).map(|(p, _)| p));
+    fonts.chain(masters)
+}
+
 /// The files [`resolve`] reads for `font` whose document file is `host`: the paths of the first
 /// Import Font and Import Master parameters, relative ones joined to the document's folder (left
 /// out without a document file, as [`resolve`] reads nothing for them), each once.
 pub(crate) fn linked_paths(font: &Font, host: Option<&Path>) -> Vec<std::path::PathBuf> {
-    let fonts = font.info.params.all(IMPORT_FONT).take(MAX_IMPORT_FONT).filter_map(font_path);
-    let masters = font.info.params.all(IMPORT_MASTER).take(MAX_IMPORT_MASTER).filter_map(|v| master_ref(v).map(|(p, _)| p));
     let mut out: Vec<std::path::PathBuf> = Vec::new();
-    for rel in fonts.chain(masters) {
+    for rel in written_links(font) {
         let written = Path::new(rel);
         let full = if glyphcraft_format::output::is_absolute(written) {
             written.to_path_buf()

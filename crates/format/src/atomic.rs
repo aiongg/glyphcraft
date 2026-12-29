@@ -18,6 +18,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), FormatError> {
         return crate::output::plan_write(path, bytes);
     }
     // craft-atomic's errors already name the file and say whether the original was kept.
+    crate::includes::check(path, bytes).map_err(|e| FormatError::Io(format!("refusing to write {}: {e}", path.display())))?;
     crate::rollback::changing(path, true, || craft_atomic::atomic_write(path, bytes))?.map_err(|e| {
         crate::written::touched();
         FormatError::Io(unconfirmed(path, &e).unwrap_or_else(|| e.to_string()))
@@ -98,8 +99,8 @@ pub fn stage(path: &Path, write: impl FnOnce(&mut dyn Write) -> Result<u64, Form
     use std::io::ErrorKind;
     let mut result = Ok(0);
     let written = craft_atomic::atomic_write_with(path, |file| {
-        let mut out = std::io::BufWriter::with_capacity(1 << 20, file);
-        match write(&mut out).and_then(|size| Ok(out.flush().map(|()| size)?)) {
+        let mut out = crate::includes::Checked::new(std::io::BufWriter::with_capacity(1 << 20, file));
+        match write(&mut out).and_then(|size| Ok(out.finish(path).map(|()| size)?)) {
             Ok(size) => {
                 result = Ok(size);
                 Ok(())

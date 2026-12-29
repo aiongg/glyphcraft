@@ -28,6 +28,11 @@ pub struct Notes {
 }
 
 impl Notes {
+    /// Whether something was typed that the font doesn't have yet.
+    pub fn is_typing(&self) -> bool {
+        self.typed.is_some()
+    }
+
     pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand) {
         let Some(font) = cx.font() else { return };
         // The field alone, with the room of a page around it.

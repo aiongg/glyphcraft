@@ -27,6 +27,16 @@ impl Session {
         out
     }
 
+    /// What the window holds, until it is set again; [`Session::with_held_texts`] for one call.
+    pub fn hold_texts(&mut self, texts: Vec<HeldText>) {
+        self.held_texts = texts;
+    }
+
+    /// Whether the commands that run are requests of an agent in the open window.
+    pub fn set_for_agent(&mut self, for_agent: bool) {
+        self.for_agent = for_agent;
+    }
+
     /// The names of the texts the window holds for `document`.
     pub fn held_for(&self, document: u64) -> Vec<String> {
         self.held_texts.iter().filter(|text| text.document == document).map(|text| text.name.clone()).collect()
