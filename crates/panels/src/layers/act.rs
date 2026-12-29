@@ -175,6 +175,44 @@ pub(super) fn click(panel: &mut Layers, cx: &Cx<'_>, here: &Here<'_>, line: &Lin
     }
 }
 
+/// Selects what the color of a row belongs to, the shape or all paths of the layer, and shows Color.
+pub(super) fn show_color(panel: &mut Layers, cx: &Cx<'_>, here: &Here<'_>, line: &Line<'_>) {
+    const COLOR: &str = "20.1.1";
+    // Color works on a selection, which the Text tool has none of.
+    if cx.tool() == Tool::Text {
+        leave_text(cx);
+    }
+    match (&line.key, line.place()) {
+        (Key::Shape(..), _) => click(panel, cx, here, line, Modifiers::default()),
+        (_, Some(place)) => {
+            let Some(layer) = here.layer(&place.layer) else { return };
+            let paths = layer.shapes.iter().enumerate().filter(|(_, shape)| matches!(shape, Shape::Path(_)));
+            let picked: Vec<(usize, usize)> = paths.map(|(at, shape)| (at, nodes_of(shape))).collect();
+            select_in(cx, here, &place, move |selection| {
+                selection.clear();
+                for (at, nodes) in picked {
+                    select_shape(selection, at, nodes);
+                }
+            });
+        }
+        _ => return,
+    }
+    if !cx.stand.panels.contains(&COLOR) {
+        cx.open(COLOR);
+    }
+}
+
+fn leave_text(cx: &Cx<'_>) {
+    cx.desk(|desk, stand| {
+        stand.tool = Tool::Select;
+        if let Front::Tab(id) = stand.front
+            && let Some(tab) = desk.tab_mut(id)
+        {
+            tab.leave_text();
+        }
+    });
+}
+
 /// Opens the component or path of a row alone, in the drawing it is in.
 pub(super) fn isolate(cx: &Cx<'_>, here: &Here<'_>, line: &Line<'_>) {
     let (Key::Shape(place, index), What::Shape(shape)) = (&line.key, &line.what) else { return };
@@ -182,14 +220,7 @@ pub(super) fn isolate(cx: &Cx<'_>, here: &Here<'_>, line: &Line<'_>) {
     let index = *index;
     // What is opened alone is to be edited: the Text tool can't.
     if cx.tool() == Tool::Text {
-        cx.desk(|desk, stand| {
-            stand.tool = Tool::Select;
-            if let Front::Tab(id) = stand.front
-                && let Some(tab) = desk.tab_mut(id)
-            {
-                tab.leave_text();
-            }
-        });
+        leave_text(cx);
     }
     // Its drawing is opened first.
     select_in(cx, here, place, Selection::clear);

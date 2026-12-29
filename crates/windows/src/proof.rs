@@ -56,6 +56,9 @@ const MARGIN: f64 = 36.0;
 const FOOT_ROOM: f64 = 24.0;
 /// The sizes of the sheet of sizes, in points.
 const LADDER: [f64; 12] = [72.0, 60.0, 48.0, 36.0, 30.0, 24.0, 18.0, 14.0, 12.0, 10.0, 8.0, 6.0];
+/// The sizes a person can give: how many, and from how small to how large, in points.
+const MOST_SIZES: usize = 64;
+const SIZE_RANGE: std::ops::RangeInclusive<f64> = 4.0..=500.0;
 /// The size of the examples of features, and the sizes of the two fonts side by side, in points.
 const FEATURE_SIZE: f64 = 24.0;
 const PAIR_SIZES: [f64; 7] = [36.0, 28.0, 22.0, 18.0, 14.0, 11.0, 9.0];
@@ -125,6 +128,7 @@ struct Want {
     glyphs: Vec<String>,
     line: Option<Set>,
     other: Option<PathBuf>,
+    sizes: Vec<f64>,
 }
 
 /// Pages that were made.
@@ -157,6 +161,8 @@ pub struct Proof {
     texts: [Option<String>; 3],
     /// The chosen size of the current line, `None` for the usual one.
     line_size: Option<usize>,
+    /// The sizes of Sizes as they are typed; `None` until the sheet is first shown.
+    sizes: Option<String>,
     styles: Asked,
     choices: Asked,
     words: StyleWords,
@@ -186,7 +192,8 @@ impl Part for Proof {
 
     /// The next opening chooses its sheet anew.
     fn closed(&mut self, _cx: &Cx<'_>) {
-        *self = Proof { of: self.of, texts: std::mem::take(&mut self.texts), line_size: self.line_size, ..Proof::default() };
+        let (texts, sizes) = (std::mem::take(&mut self.texts), self.sizes.take());
+        *self = Proof { of: self.of, texts, sizes, line_size: self.line_size, ..Proof::default() };
     }
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
@@ -287,6 +294,9 @@ impl Proof {
 
     /// Puts the words a sheet starts with into its field: none for a font that lacks some of their letters.
     fn fill_text(&mut self, cx: &Cx<'_>) {
+        if self.sheet == Some(SIZES) && self.sizes.is_none() {
+            self.sizes = Some(LADDER.map(|size| size.to_string()).join(" "));
+        }
         let Some((at, words)) = Self::words_of(self.sheet.unwrap_or(ALL)) else { return };
         let Some(font) = cx.font() else { return };
         let Some(text) = self.texts.get_mut(at).filter(|text| text.is_none()) else { return };
@@ -356,6 +366,12 @@ impl Proof {
         let mut want = Want { sheet, revision, page, ..Want::default() };
         if let Some((at, _)) = Self::words_of(sheet) {
             want.text = self.texts.get(at).cloned().flatten().filter(|text| !text.trim().is_empty()).unwrap_or_default();
+        }
+        if sheet == SIZES {
+            want.sizes = sizes_of(self.sizes.as_deref().unwrap_or_default());
+            if want.sizes.is_empty() {
+                want.sizes = LADDER.to_vec();
+            }
         }
         if sheet == BESIDE {
             want.other = Some(self.other.borrow().clone().ok_or("Choose the other font.")?);
@@ -427,6 +443,12 @@ impl Proof {
             _ => (made, stale, String::new()),
         }
     }
+}
+
+/// The sizes in `words`, parted by spaces or commas; what is no size in range is left out.
+fn sizes_of(words: &str) -> Vec<f64> {
+    let parts = words.split(|c: char| c.is_whitespace() || c == ',' || c == ';');
+    parts.filter_map(|word| word.parse::<f64>().ok()).filter(|size| SIZE_RANGE.contains(size)).take(MOST_SIZES).collect()
 }
 
 /// The regular face the window is written in.
@@ -508,7 +530,7 @@ fn build(cx: &Cx<'_>, want: &Want) -> Result<Value, &'static str> {
         );
     }
     if want.sheet == SIZES {
-        put("sizes", json!(LADDER));
+        put("sizes", json!(want.sizes));
         put("oneLine", json!(true));
     }
     if want.sheet == FEATURES {

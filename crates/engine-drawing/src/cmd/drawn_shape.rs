@@ -155,7 +155,7 @@ impl<'l> Drawn<'l> {
         }
         let hosts = match (kind, sides) {
             (Kind::Corner, (Some(a), Some(b))) => vec![corner(a, b)?],
-            (Kind::Corner, _) => return Err("the outline beside the selected nodes has to be straight on both sides to meet in a corner"),
+            (Kind::Corner, _) => return Err("the lines beside the selection aren’t straight"),
             (Kind::Cap, (Some(a), Some(b))) => {
                 let on: Vec<Point> = run.nodes(len).filter_map(|n| self.path.nodes.get(n)).filter(|n| n.on_curve()).map(Node::point).collect();
                 stroke_end(a, b, &on)?.to_vec()
@@ -290,13 +290,10 @@ fn straight(segment: &Segment) -> Option<Line> {
 
 /// Where the line that arrives and the one that leaves meet, each extended towards the other.
 fn corner(arrives: Line, leaves: Line) -> Result<Point, Reason> {
-    const NONE: Reason = "the lines beside the selected nodes do not meet in a corner in front of them";
+    const NONE: Reason = "the lines beside the selection don’t meet in a corner";
     let (a, b) = unit(arrives.p1 - arrives.p0).zip(unit(leaves.p1 - leaves.p0)).ok_or(NONE)?;
     if a.cross(b).abs() < APART.to_radians().sin() {
-        if a.dot(b) > 0.0 {
-            return Err(NONE);
-        }
-        return Err("the lines beside the selected nodes run alike and do not meet in a corner: make a cap component of them");
+        return Err(NONE);
     }
     let at = arrives.crossing_point(leaves).ok_or(NONE)?;
     if (at - arrives.p0).dot(a) <= 0.0 || (leaves.p1 - at).dot(b) <= 0.0 {
@@ -307,7 +304,7 @@ fn corner(arrives: Line, leaves: Line) -> Result<Point, Reason> {
 
 /// Where the sides of a stroke, extended, meet its end line. `on` holds the nodes of the drawing.
 fn stroke_end(arrives: Line, leaves: Line, on: &[Point]) -> Result<[Point; 2], Reason> {
-    const UNLIKE: Reason = "the outline beside the selected nodes does not run alike on both sides, as at the end of a stroke";
+    const UNLIKE: Reason = "the sides beside the selection don’t run alike";
     let (a, b) = unit(arrives.p1 - arrives.p0).zip(unit(leaves.p0 - leaves.p1)).ok_or(UNLIKE)?;
     if a.dot(b) < ALIKE.to_radians().cos() {
         return Err(UNLIKE);

@@ -45,6 +45,8 @@ type Others = Rc<RefCell<Vec<Other>>>;
 
 pub struct Masters {
     pub(crate) to_metrics: bool,
+    /// A line of the picture of the heights that is dragged.
+    pub(crate) line_drag: Option<crate::master_parts::LineDrag>,
     pub sheet: Sheet,
     chosen: Vec<String>,
     next: Next,
@@ -79,6 +81,7 @@ impl Masters {
     pub fn new() -> Masters {
         Masters {
             to_metrics: false,
+            line_drag: None,
             sheet: Sheet::new("master").without_focus(),
             chosen: Vec::new(),
             next: Next::default(),
