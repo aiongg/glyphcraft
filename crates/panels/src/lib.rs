@@ -16,8 +16,11 @@ mod picture;
 mod properties;
 mod target;
 mod transform;
+mod used_in;
 
 use glyphcraft_kit::PartDef;
+
+pub use used_in::follow;
 
 /// Every panel, by its number. One that is missing here shows the names of its rows.
 pub const PARTS: &[PartDef] = &[
@@ -31,5 +34,6 @@ pub const PARTS: &[PartDef] = &[
     PartDef::new("20.1.9", || Box::new(transform::Transform::default())),
     PartDef::new("20.1.10", || Box::new(glyph_info::GlyphInfo::default())),
     PartDef::new("20.1.11", || Box::new(dimensions::Dimensions::default())),
+    PartDef::new("20.1.12", || Box::new(used_in::UsedIn::default())),
     PartDef::new("20.2", || Box::new(properties::Properties::default())),
 ];

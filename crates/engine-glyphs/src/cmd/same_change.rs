@@ -1,7 +1,8 @@
 //! Same Change in Other Glyphs (5.2.10): what was done to a component, such as an accent that sat too high, done to the same
 //! component in the other glyphs that have it in the same place.
 //!
-//! The change is the difference between the component now and before: position, size, slant, angle and axis values. The
+//! The change is the difference between the component now and before: position, size, slant, angle, share of the scale for
+//! strokes and axis values. The
 //! font keeps no time at which a glyph was opened, so *before* goes back through Undo: to where the component came, or to
 //! the last step that changed it in another glyph as well. A glyph that has had a part of the change through an earlier Same
 //! Change gets only what was done since. `undoSteps` says it exactly.
@@ -10,10 +11,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use glyphcraft_components::describe::{self, ComponentBox};
-use glyphcraft_geom::{BezPath, Rect, Shape as _};
+use glyphcraft_geom::{Affine, BezPath, Rect, Shape as _};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::review::Review;
-use glyphcraft_model::{Component, Font, Glyph, Layer, LayerSide, Shape, ShapeId};
+use glyphcraft_model::{Component, Font, Glyph, Layer, LayerSide, Shape, ShapeId, Transform};
 use serde_json::{Value, json};
 
 use super::*;
@@ -36,7 +37,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Same Change in Other Glyphs",
             [],
             None,
-            "{glyph: name, component?, master?, undoSteps?: as for component.sameChangeGlyphs, glyphs?: [names] (default: every glyph that component.sameChangeGlyphs lists and that isn't marked Reviewed), allMasters?: bool (default false)} does to the same component of other glyphs what was done to the component of the glyph: it moves it by the same distance, sizes it by the same factor, and turns, slants and sets its axis values by the same difference. With allMasters, each other master gets the change made there, else that of the given master, which the glyph itself then gets there too. The changed glyphs are marked To Review; one undo step takes all back. Refused when the component was not changed → {component: base glyph, glyphs: [names changed], skipped: [{glyph, master, problem}]}",
+            "{glyph: name, component?, master?, undoSteps?: as for component.sameChangeGlyphs, glyphs?: [names] (default: every glyph that component.sameChangeGlyphs lists and that isn't marked Reviewed), allMasters?: bool (default false), members?: [{glyph, component: index}] (exactly these components, wherever they stand, in place of `glyphs`; needs `undoSteps`)} does to the same component of other glyphs what was done to the component of the glyph: it moves it by the same distance, sizes it by the same factor, and turns, slants and sets its axis values by the same difference. With allMasters, each other master gets the change made there, else that of the given master, which the glyph itself then gets there too. The changed glyphs are marked To Review; one undo step takes all back. Refused when the component was not changed → {component: base glyph, glyphs: [names changed], skipped: [{glyph, master, problem}]}",
             has_doc,
             same_change
         ),
@@ -167,9 +168,12 @@ fn component_at(layer: &Layer, at: usize) -> Option<&Component> {
     }
 }
 
-/// Whether two components have the same position, size, angle, slant and axis values.
+/// Whether two components have the same position, size, angle, slant, share for strokes and axis values.
 fn stands_alike(one: &Component, other: &Component) -> bool {
-    one.transform == other.transform && one.info.smart_values == other.info.smart_values && one.location() == other.location()
+    one.transform == other.transform
+        && one.info.smart_values == other.info.smart_values
+        && one.location() == other.location()
+        && one.stated_scale_strokes() == other.stated_scale_strokes()
 }
 
 /// The components of a layer that show `base`.
@@ -211,21 +215,117 @@ fn others(doc: &DocState, source: &Source) -> Result<Vec<Other>> {
         }
         let since = source.since(doc, &glyph.name, &source.master);
         let place = if Arc::ptr_eq(&since.before, &source.before) { Some(place) } else { place_of_source(&since) };
-        if let Some(at) = place.and_then(|place| in_same_place(font, glyph, source, &base, place)) {
+        if let Some(at) = place.and_then(|place| in_same_place(font, glyph, &source.master, &source.base, &base, place)) {
             found.push(Other { glyph: glyph.name.to_string(), at, reviewed: glyph.info.review() == Some(Review::Reviewed), since });
         }
     }
     Ok(found)
 }
 
-fn in_same_place(font: &Font, glyph: &Glyph, source: &Source, base: &BezPath, place: (f64, f64)) -> Option<usize> {
-    let layer = glyph.layer(&source.master)?;
+/// The components given by name, with the change as it was made to `source`.
+fn members(p: &Params, font: &Font, source: &Source, given: &Value) -> Result<Vec<Other>> {
+    if !source.exact {
+        return Err(p.bad("`members` needs `undoSteps`"));
+    }
+    let rows = given.as_array().ok_or_else(|| p.bad("`members` is a list of {glyph, component}"))?;
+    let mut found = Vec::new();
+    for row in rows.iter().take(font.glyphs.len()) {
+        let name = row["glyph"].as_str().ok_or_else(|| p.bad("`members`: a row lacks `glyph`"))?;
+        let at = row["component"].as_u64().and_then(|at| usize::try_from(at).ok());
+        let glyph = font.glyph(name).filter(|_| name != source.glyph);
+        let component = glyph.and_then(|glyph| component_at(glyph.layer(&source.master)?, at?));
+        let (Some(glyph), Some(at), Some(component)) = (glyph, at, component) else { continue };
+        if component.glyph == source.base {
+            found.push(Other { glyph: name.to_owned(), at, reviewed: glyph.info.review() == Some(Review::Reviewed), since: source.clone() });
+        }
+    }
+    Ok(found)
+}
+
+/// The glyphs that have the component of `glyph` where it stands now, each with its place among the shapes: those one link
+/// changes together.
+pub fn linked_to(font: &Font, glyph: &str, master: &str, at: usize) -> Vec<(String, usize)> {
+    let part = || {
+        let own = font.glyph(glyph)?;
+        let layer = own.layer(master)?;
+        let component = component_at(layer, at)?;
+        let base = font.outline_of(font.glyph(&component.glyph)?, master).ok()?;
+        let part = component.affine() * base.clone();
+        let place = middle_in(part.bounding_box(), font.layer_outline_of(own, layer).ok()?.bounding_box());
+        Some((component.glyph.clone(), base, place))
+    };
+    let Some((base, outline, place)) = part() else { return Vec::new() };
+    let others = font.glyphs.iter().filter(|other| other.name != glyph);
+    others.filter_map(|other| Some((other.name.to_string(), in_same_place(font, other, master, &base, &outline, place)?))).collect()
+}
+
+/// What was done to the component `at` of `glyph` since `before`, to show on other components before it is made: nothing is
+/// written to the font.
+pub struct Shown(Change);
+
+impl Shown {
+    pub fn of(before: &Arc<Font>, now: &Font, data: &GlyphData, glyph: &str, master: &str, at: usize) -> Option<Shown> {
+        let component = component_at(now.glyph(glyph)?.layer(master)?, at)?;
+        let (was_at, _) = earlier(before, glyph, master, component)?;
+        let source = Source {
+            glyph: glyph.to_owned(),
+            master: master.to_owned(),
+            base: component.glyph.clone(),
+            at,
+            was_at,
+            before: Arc::clone(before),
+            exact: true,
+        };
+        Change::in_master(&source, now, data, master).map(Shown)
+    }
+
+    /// `component` with the change. Slant and angle are close; the size, the place and the values of axes are exact.
+    pub fn on(&self, component: &Component) -> Component {
+        let change = &self.0;
+        let mut out = component.clone();
+        let [a, b, c, d, x, y] = out.affine().as_coeffs();
+        let (wide, high) = (change.scale_x.unwrap_or(1.0), change.scale_y.unwrap_or(1.0));
+        let turned = Affine::rotate(change.rotation.to_radians())
+            * Affine::new([a, b, c, d, 0.0, 0.0])
+            * Affine::new([1.0, 0.0, change.slant.to_radians().tan(), 1.0, 0.0, 0.0])
+            * Affine::scale_non_uniform(wide, high);
+        let [a, b, c, d, ..] = turned.as_coeffs();
+        out.transform = Transform::Matrix([a, b, c, d, x + change.x, y + change.y]);
+        for (name, by) in &change.properties {
+            if let Some(value) = out.info.smart_values.iter_mut().find(|value| value.property == *name) {
+                value.value += by;
+            }
+        }
+        if let Some(percent) = change.scale_strokes {
+            out.state_scale_strokes(percent);
+        }
+        if !change.axes.is_empty() {
+            let mut location = out.location().unwrap_or_default();
+            for (axis, was, is) in &change.axes {
+                match is {
+                    Some(is) => {
+                        let to = was.and_then(|was| location.get(axis).map(|own| own + is - was)).unwrap_or(*is);
+                        location.insert(axis.clone(), to);
+                    }
+                    None => {
+                        location.remove(axis);
+                    }
+                }
+            }
+            out.set_location(&location);
+        }
+        out
+    }
+}
+
+fn in_same_place(font: &Font, glyph: &Glyph, master: &str, base_name: &str, base: &BezPath, place: (f64, f64)) -> Option<usize> {
+    let layer = glyph.layer(master)?;
     let mut parts = layer
         .shapes
         .iter()
         .enumerate()
         .filter_map(|(at, shape)| match shape {
-            Shape::Component(component) if component.glyph == source.base => Some((at, component.affine() * base.clone())),
+            Shape::Component(component) if component.glyph == base_name => Some((at, component.affine() * base.clone())),
             _ => None,
         })
         .peekable();
@@ -284,7 +384,10 @@ fn same_change(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad(format!("`{}` was not changed in `{}`", source.base, source.glyph)));
     }
     let doc = s.doc()?;
-    let found = others(doc, &source)?;
+    let found = match p.get("members") {
+        Some(given) => members(&p, &font, &source, given)?,
+        None => others(doc, &source)?,
+    };
     let mut skipped = Vec::new();
     let mut skip = |glyph: &str, master: &str, problem: String| skipped.push(json!({ "glyph": glyph, "master": master, "problem": problem }));
     let chosen: Vec<&Other> = match &wanted {
@@ -294,7 +397,7 @@ fn same_change(s: &mut Session, v: &Value) -> Result<Value> {
             }
             found.iter().filter(|other| names.contains(&other.glyph)).collect()
         }
-        None => found.iter().filter(|other| !other.reviewed).collect(),
+        None => found.iter().filter(|other| !other.reviewed || p.get("members").is_some()).collect(),
     };
     let mut jobs: Vec<(String, String, usize, Change)> = Vec::new();
     for other in &chosen {
@@ -363,6 +466,8 @@ struct Change {
     scale_y: Option<f64>,
     slant: f64,
     rotation: f64,
+    /// The share of its scale the strokes take now; `None` when it stayed. Others get the same share, not a difference.
+    scale_strokes: Option<f64>,
     /// The properties of a smart glyph: by how much each changed.
     properties: Vec<(String, f64)>,
     /// The axes of the font the component is drawn at: the value before and now.
@@ -374,6 +479,9 @@ struct Numbers {
     fields: ComponentBox,
     properties: Vec<describe::SmartRow>,
     axes: BTreeMap<String, f64>,
+    /// The share for strokes that is stored, and the one that counts.
+    stated: Option<f64>,
+    share: f64,
 }
 
 impl Numbers {
@@ -383,6 +491,8 @@ impl Numbers {
             fields: describe::component_box(font, Some(data), glyph, layer, &[at])?,
             properties: describe::smart_model(font, glyph, layer, LayerSide::Foreground, &[at]).map(|model| model.rows).unwrap_or_default(),
             axes: component.location().unwrap_or_default(),
+            stated: component.stated_scale_strokes(),
+            share: super::component::shown_share(font, component),
         })
     }
 }
@@ -418,6 +528,7 @@ impl Change {
             scale_y: factor(old.scale_y, new.scale_y),
             slant: moved(true, old.slant, new.slant),
             rotation: moved(true, old.rotation, new.rotation),
+            scale_strokes: (was.stated != is.stated).then_some(is.share),
             properties: is.properties.iter().filter_map(property).collect(),
             axes: axes.filter(|(_, was, is)| was != is).collect(),
         };
@@ -426,7 +537,10 @@ impl Change {
 
     fn is_nothing(&self) -> bool {
         let numbers = [self.x, self.y, self.slant, self.rotation];
-        numbers.iter().all(|number| *number == 0.0) && self.scale_x.or(self.scale_y).is_none() && self.properties.is_empty() && self.axes.is_empty()
+        numbers.iter().all(|number| *number == 0.0)
+            && self.scale_x.or(self.scale_y).or(self.scale_strokes).is_none()
+            && self.properties.is_empty()
+            && self.axes.is_empty()
     }
 
     /// The commands that do the same to the component `at` in `layer`, or why it can't be done.
@@ -469,6 +583,9 @@ impl Change {
         }
         if self.rotation != 0.0 {
             put("rotation", now.rotation, &|angle| (angle + self.rotation) % 360.0)?;
+        }
+        if let Some(percent) = self.scale_strokes {
+            set.push(("scaleStrokes", json!(percent)));
         }
         let at_component = |values: Vec<(&str, Value)>| {
             let mut params = json!({ "glyph": glyph.name, "layer": layer.id, "component": at });

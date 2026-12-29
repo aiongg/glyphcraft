@@ -282,6 +282,28 @@ rows = [
   { label = "−", serves = ["3.3.3"], note = "removes the chosen letter or cut" },
 ]
 
+[[group.f]]
+id = "20.1.12"
+name = "Used In"
+what = "Every glyph that has the selected component, and a link that changes them all while you change one."
+how = "Icon column, or *Window › Used In*."
+when = "v1"
+ref = "ours"
+serves = ["5.2.7", "5.2.10"]
+details = [
+  "**What it shows:** the selected component; else the only component of the open letter; else, in a glyph that others use, all that use it. **Nothing of these:** one line that says so.",
+  "The open glyph stands first and is marked, then the others in the order of the Glyphs view. Glyphs with the component in another place stand under *In another place*; the link does not reach them.",
+  "Link off: a change stays in the open glyph. Link on: it goes to all (5.2.10). While you drag, the glyphs in sight show it, before in gray and now in blue.",
+  "A glyph opened from within a letter, or one that others use: its points are shared, so the link is on and can’t be switched off.",
+  "On the canvas the name above a linked component ends with the link and *in 17 more*.",
+]
+rows = [
+  { label = "Component", serves = ["5.2.7"], note = "picture, name and how many glyphs" },
+  { label = "All Masters", serves = ["5.2.10"], note = "with more than one master" },
+  { label = "Link", serves = ["5.2.10"], note = "off at first" },
+  { label = "Glyph", serves = ["5.2.7", "5.2.10"], note = "double-click to open; its own link, under the pointer and when broken, leaves it out" },
+]
+
 [[group]]
 number = "20.2"
 title = "Properties"

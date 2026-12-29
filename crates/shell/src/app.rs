@@ -985,6 +985,20 @@ impl App {
                 }
             }
         }
+        self.follow_up();
         self.after_faults();
+    }
+
+    /// [`Registry::follow`], for the window in hand.
+    fn follow_up(&mut self) {
+        let Some(follow) = self.registry.follow else { return };
+        self.work_in_letter();
+        self.step("following up a change", |app| {
+            let desk = app.desks.entry(app.window.font.unwrap_or(0)).or_default();
+            if let Some(words) = follow(&mut app.session, desk, &mut app.window.stand) {
+                app.window.say = words;
+            }
+            app.follow_changes();
+        });
     }
 }

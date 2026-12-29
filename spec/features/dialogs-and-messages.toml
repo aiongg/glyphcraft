@@ -204,15 +204,11 @@ loses = "Remove"
 [[group.f]]
 id = "23.2.7"
 name = "Same Change in Other Glyphs"
-what = "Which other glyphs get the same change. They are then marked *To Review*."
-how = "No menu or panel opens it yet."
-when = "later"
+what = "Which other glyphs get the same change."
+when = "no"
 ref = "ours"
 serves = ["5.2.10", "5.5.1", "10.2.8"]
-buttons = "*Cancel*, **Change** (with ⌥ *Change All Masters*)"
-rows = [
-  { label = "Glyphs", serves = ["5.2.10", "10.2.8"], note = "all with the component in the same place, as they will look; those marked *Reviewed* are not checked" },
-]
+why = "The panel Used In (20.1.12) shows the glyphs and changes them along with the open one."
 
 [[group.f]]
 id = "23.2.8"
