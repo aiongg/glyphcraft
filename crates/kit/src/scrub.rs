@@ -261,21 +261,31 @@ pub fn grip(ui: &Ui, rect: Rect, id: Id, tip: &str, drag: Option<Drag>, text: Op
     }
 }
 
-/// Shows the hand in place of the pointer. It is painted: a picture handed to the system has one pixel for each point on a Mac,
-/// also on a screen with two. Outside the window, where nothing can be painted, the pointer is the arrows of the system.
+/// Shows the hand in place of the pointer, inside the window. It is painted: a picture handed to the system has one pixel for each
+/// point on a Mac, also on a screen with two.
 fn hand(ui: &Ui, priority: CursorPriority) {
     if !ui.is_visible() {
         return;
     }
     let ctx = ui.ctx();
-    let at = ctx.input(|input| input.pointer.latest_pos()).filter(|at| ctx.content_rect().contains(*at));
-    let icon = if at.is_some() { CursorIcon::None } else { CursorIcon::ResizeHorizontal };
-    cursor::request(ctx, Cursor::System(icon), priority);
-    if let Some(at) = at {
+    if let Some(at) = without_pointer(ctx, priority) {
         let pixels = ctx.pixels_per_point();
         let at = pos2((at.x * pixels).round() / pixels, (at.y * pixels).round() / pixels);
         ctx.layer_painter(LayerId::new(Order::Debug, Id::unique("glyphcraft.scrub-hand"))).extend(drawing(at));
     }
+}
+
+/// Takes the pointer away inside the window, and says where it is. Outside it is the arrows of the system.
+fn without_pointer(ctx: &Context, priority: CursorPriority) -> Option<Pos2> {
+    let at = ctx.input(|input| input.pointer.latest_pos()).filter(|at| ctx.content_rect().contains(*at));
+    let icon = if at.is_some() { CursorIcon::None } else { CursorIcon::ResizeHorizontal };
+    cursor::request(ctx, Cursor::System(icon), priority);
+    at
+}
+
+/// Hides the pointer in this frame. For a number that is dragged by itself: a pointer on it would cover it.
+pub fn hide_pointer(ui: &Ui) {
+    let _ = without_pointer(ui.ctx(), CursorPriority::Drag);
 }
 
 /// A line with round ends: from, to, and half its width.
