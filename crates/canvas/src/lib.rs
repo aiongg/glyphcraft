@@ -9,6 +9,7 @@
 //! | `letters` | painting the lines |
 //! | `open` | painting the open letter |
 //! | `behind` | what lies behind it: ground, heights, zones, guides, background, other drawings |
+//! | `linked` | the nodes linked to a guide, and where they stood before it was moved |
 //! | `images` | the picture behind the letter |
 //! | `strip` | the finished letters at the foot |
 //! | `parts` | its outline, components and anchors |
@@ -62,6 +63,7 @@ mod images;
 mod input;
 mod inside;
 mod letters;
+mod linked;
 mod marks;
 mod matching;
 mod measure;
@@ -230,6 +232,8 @@ struct Canvas {
     grip: Option<grips::Grip>,
     /// The handle under the pointer, or the one that is dragged.
     handle: Option<glyphcraft_widgets::gripped::Handle>,
+    /// The linked guide and the letter before a drag.
+    linked: linked::Before,
     /// The panel that lay over the page in the last frame.
     cover: Option<Option<Rect>>,
     /// The room between the rows of the last frame.
@@ -550,7 +554,7 @@ impl Part for Canvas {
             }
             self.images.paint(&inner, &page, selected);
             squares::paint(&inner, &page);
-            open::paint(&inner, &page, &self.hand.borrow(), &self.hints);
+            open::paint(&inner, &page, &self.hand.borrow(), &self.hints, &self.linked);
             typing = notes::write(&mut inner, &page, &self.hand) | naming::show(&mut inner, &page, &self.hand) | self.stems.show(&mut inner, &page);
             self.faults.show(&mut inner, &page, &self.hand);
             standing::show(&mut inner, &page, self.hand.borrow().cut_locked.as_ref());

@@ -67,6 +67,7 @@ pub mod handle;
 pub mod isolate;
 pub mod kern_pairs;
 pub mod keyed;
+pub mod linked;
 pub mod missing_cell;
 pub mod name_field;
 pub mod nine;

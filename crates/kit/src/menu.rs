@@ -94,7 +94,11 @@ pub fn menu_row(ui: &mut Ui, label: &str, enabled: bool) -> bool {
 pub fn menu_row_why(ui: &mut Ui, label: &str, enabled: bool, why: &str) -> bool {
     let row = MenuItem::new(label.to_owned());
     // Giving a reason also grays the row, so only a row that is off gets one.
-    let row = if enabled { row } else { row.disabled_reason(why.to_owned()) };
+    let row = match why {
+        _ if enabled => row,
+        "" => row.enabled(false),
+        why => row.disabled_reason(why.to_owned()),
+    };
     row.show(ui).ran
 }
 

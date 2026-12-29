@@ -22,7 +22,7 @@ use crate::hand::Hand;
 use crate::inside::{self, Way};
 use crate::plan::Row;
 use crate::{
-    ANCHORS, CURVATURE, NODE_NUMBERS, Page, SELECTION_BOX, behind, curvature, editing, grips, hints, marks, nodes, notes, parts, widths,
+    ANCHORS, CURVATURE, NODE_NUMBERS, Page, SELECTION_BOX, behind, curvature, editing, grips, hints, linked, marks, nodes, notes, parts, widths,
 };
 
 /// The width of the outline, of a small letter and of a large one.
@@ -142,7 +142,7 @@ pub(crate) fn clear(shape: &mut model::Shape) {
     *shape = model::Shape::Path(model::Path::new(false, Vec::new()));
 }
 
-pub(crate) fn paint(ui: &Ui, page: &Page<'_>, hand: &Hand, asked: &Asked) {
+pub(crate) fn paint(ui: &Ui, page: &Page<'_>, hand: &Hand, asked: &Asked, was: &linked::Before) {
     let cx = page.cx;
     let (Some(open), Some(tab)) = (Open::of(page), cx.tab()) else { return };
     let (painter, look) = (ui.painter(), &page.look);
@@ -153,6 +153,7 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, hand: &Hand, asked: &Asked) {
         rest(painter, &open, &alone.others);
     }
     behind::paint(painter, &open, &tab.selection);
+    linked::before(ui, &open, &tab.selection, was);
     let hinted = hints::marks(ui, &open, asked);
     if let Some(marks) = &hinted {
         hints::bands(painter, &open, marks, &tab.selection.hints);
@@ -201,6 +202,7 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, hand: &Hand, asked: &Asked) {
     }
     // What is selected stays in front of the anchors and their names.
     painter.extend(chosen);
+    linked::rings(painter, &open, &tab.selection);
     if cx.is_on(NODE_NUMBERS) && !open.small {
         nodes::numbers(painter, &open.layer, look, &at);
     }
