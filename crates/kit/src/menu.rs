@@ -10,6 +10,7 @@ use craft::ui::display::Divider;
 use craft::ui::list::ThumbAspect;
 use craft::ui::menu::{Menu, MenuItem};
 use craft::ui::primitives::FacePaint;
+use craft::ui::primitives::IconSpec;
 use egui::{Align2, Color32, FontId, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use kurbo::{BezPath, Shape as _};
 
@@ -56,6 +57,32 @@ pub fn menu_words(ui: &mut Ui, name: &str, words: &str, width: f32, mut rows: im
     crate::controls::words_in(ui, room, words, FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
     let button = button.on_hover_text(name);
     let _ = Menu::new(name.to_owned()).opened_by(&button, Trigger::Click).show(ui, |ui, _| rows(ui));
+}
+
+/// [`menu_words`] with an icon before the words.
+pub fn menu_icon_words(ui: &mut Ui, name: &str, icon: &str, words: &str, width: f32, mut rows: impl FnMut(&mut Ui)) {
+    let (rect, button) = ui.allocate_exact_size(vec2(width, size::CONTROL), Sense::click());
+    button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+    let look = Look::of(ui);
+    let ground = if button.hovered() { look.hover } else { look.paper };
+    ui.painter().rect(rect, size::RADIUS, ground, Stroke::new(1.0, look.edge), StrokeKind::Inside);
+    let mark = pos2(rect.left() + gap::S + size::ICON / 2.0, rect.center().y);
+    crate::icons::paint(ui.painter(), mark, icon, size::ICON, look.icon);
+    let arrow = pos2(rect.right() - gap::S - 4.0, rect.center().y);
+    crate::icons::paint(ui.painter(), arrow, "chevron-down", 12.0, look.icon);
+    let room = Rect::from_min_max(pos2(mark.x + size::ICON / 2.0 + gap::S, rect.top()), pos2(arrow.x - gap::S, rect.bottom()));
+    crate::controls::words_in(ui, room, words, FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
+    let button = button.on_hover_text(name);
+    let _ = Menu::new(name.to_owned()).opened_by(&button, Trigger::Click).show(ui, |ui, _| rows(ui));
+}
+
+/// A row with an icon and a check mark while `on`; gray with `why` in its hint when `why` is given. `true` when picked.
+pub fn menu_method(ui: &mut Ui, icon: &str, label: &str, on: bool, why: Option<&str>) -> bool {
+    let row = MenuItem::new(label.to_owned()).icon(IconSpec::svg(crate::icons::id(icon))).check(on).enabled(why.is_none());
+    match why {
+        Some(why) => row.tooltip(why.to_owned()).show(ui).ran,
+        None => row.show(ui).ran,
+    }
 }
 
 /// A row of a menu; `true` when it was picked.
