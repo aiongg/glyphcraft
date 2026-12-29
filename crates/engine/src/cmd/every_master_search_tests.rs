@@ -160,6 +160,7 @@ fn steps(rng: &mut Rng, id: &str, hand: &Layer) -> Option<Vec<(String, Value)>> 
         "path.reverseContours" => whole(rng),
         "path.setCorner" => json!({"points": [node(0)?], "kind": rng.pick(&["round", "inkTrap", "open", "loop"])?, "size": 8}),
         "path.selectionToBackground" | "path.addSelectionToBackground" | "path.swapWithBackground" => json!({}),
+        "path.clearBackground" => json!({}),
         "path.setNodes" => {
             json!({"shapes": [at?], "nodes": [{"x": 0, "y": 0}, {"x": 100, "y": 0}, {"x": 100, "y": 100}, {"x": 20, "y": 90}]})
         }
@@ -197,7 +198,16 @@ fn with(rng: &mut Rng, first: &str, hand: &Layer, last: (&str, Value)) -> Option
 fn case(id: &str, seed: u64, blanks: &[Arc<Font>]) -> Option<Case> {
     let mut rng = Rng(seed);
     let blank = rng.pick(blanks)?;
-    let (font, mut glyphs) = made_up::font(&mut rng, &blank);
+    let (mut font, mut glyphs) = made_up::font(&mut rng, &blank);
+    // There is a background to clear.
+    if id == "path.clearBackground" {
+        for name in &glyphs {
+            for layer in &mut font.glyph_mut(name).unwrap().layers {
+                let shapes = layer.shapes.clone();
+                layer.info.background.get_or_insert_with(Default::default).shapes = shapes;
+            }
+        }
+    }
     let glyph = font.glyph(&glyphs[0]).unwrap();
     let hands: Vec<&Layer> = glyph.layers.iter().filter(|layer| layer.is_source_layer() && !layer.shapes.is_empty()).collect();
     let hand = rng.pick(&hands)?;
