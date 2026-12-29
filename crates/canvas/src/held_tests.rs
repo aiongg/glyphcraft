@@ -30,7 +30,7 @@ fn a_drag_of_the_anchor_of_an_accent_keeps_the_accent_in_its_place() {
     let compiled = Rc::new(compiled);
     let mut kept = Kept::default();
     let mut x = |session: &Session, held: bool| {
-        let plan = kept.of(session.doc().unwrap(), desk.tab_mut(id).unwrap(), 1000.0, Some(&compiled), held);
+        let plan = kept.of(session.doc().unwrap(), desk.tab_mut(id).unwrap(), (1000.0, 0.0), Some(&compiled), held);
         plan.letter(Place { line: 0, letter: 1 }).unwrap().1.x
     };
     let before = x(&session, false);
