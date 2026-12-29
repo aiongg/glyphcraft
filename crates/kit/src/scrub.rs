@@ -64,6 +64,8 @@ thread_local! {
     static GOING: Cell<Option<Step>> = const { Cell::new(None) };
     /// The window and the frame a drag was seen in last.
     static SEEN: Cell<Option<(ViewportId, u64)>> = const { Cell::new(None) };
+    /// Esc was pressed in a drag whose field may not be drawn in that frame.
+    static ESCAPED: Cell<bool> = const { Cell::new(false) };
 }
 
 /// The drag that went on in the frame just drawn. The shell takes it once after each window.
@@ -79,6 +81,13 @@ pub fn now() -> Option<Step> {
 /// Whether a drag goes on in this window: Esc is for it alone then.
 pub fn goes_on(ctx: &Context) -> bool {
     SEEN.get().is_some_and(|(window, frame)| window == ctx.viewport_id() && ctx.cumulative_frame_nr().saturating_sub(frame) <= 1)
+}
+
+/// Keeps an Esc for the drag that goes on. For a place that closes itself on Esc: it may leave the field out in that very frame.
+pub fn hear_escape(ctx: &Context) {
+    if goes_on(ctx) && !escape_places(ctx).is_empty() {
+        ESCAPED.set(true);
+    }
 }
 
 /// Whether the field that was dragged last is gone: its window was drawn without it. A window is drawn part by part, so the
@@ -162,7 +171,7 @@ pub fn moved(ui: &Ui, id: Id, drag: Option<Drag>) -> (Option<f64>, Option<f64>) 
         (held.size, held.base, held.from) = (size, held.now, held.last);
     }
     held.last = at.unwrap_or(held.last);
-    let escaped = !escape_places(ui.ctx()).is_empty();
+    let escaped = ESCAPED.take() || !escape_places(ui.ctx()).is_empty();
     held.now = if escaped { start } else { held.number(held.last) };
     held.moved |= held.now != start;
     let over = escaped || !down;
@@ -195,6 +204,7 @@ pub fn grip(ui: &Ui, rect: Rect, id: Id, tip: &str, drag: Option<Drag>, text: Op
     if let (Some(drag), Some(at), true) = (drag, at, pressed && !going && response.is_pointer_button_down_on() && fresh(ui)) {
         let size = drag.size(modifiers);
         let held = Held { drag, base: drag.value, from: at, last: at, size, now: drag.value, moved: false, over: None };
+        ESCAPED.set(false);
         ui.data_mut(|data| data.insert_temp(id, held));
     }
     if response.clicked()
