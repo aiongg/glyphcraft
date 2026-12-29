@@ -89,6 +89,8 @@ pub struct Code {
     change: Option<Change>,
     /// The list of names that fit at the cursor.
     suggest: Suggest,
+    /// Where the repair buttons were drawn. A press on one is not a new place for the cursor.
+    repairs: Vec<Rect>,
     /// The code and the selection before a repair, which leaves the cursor where it was.
     kept: Option<(String, TextSelection)>,
     /// The code whose colors are kept, with them.
@@ -331,6 +333,10 @@ impl Code {
                 ui.ctx().request_repaint();
             }
         }
+        let pointer = ui.input(|input| input.pointer.latest_pos());
+        if pointer.is_some_and(|at| self.repairs.iter().any(|button| button.contains(at))) {
+            return;
+        }
         let now = field.last_selection(ui.ctx());
         if let Some(at) = now.filter(|now| self.seen.is_some_and(|seen| seen != *now)) {
             ui.scroll_to_rect(place(at.caret), None);
@@ -340,6 +346,7 @@ impl Code {
 
     /// The numbers of the lines, a sign at each faulty one, and behind its text what is wrong.
     fn margin(&mut self, ui: &mut Ui, field: &Response, width: f32, font: &FontId, faults: &[&Fault], lines: usize) -> Option<Fault> {
+        self.repairs.clear();
         let (pos, galley) = field_layout(ui, field)?;
         if galley.rows.len() < lines {
             let line = field.rect.height() / lines as f32;
@@ -395,6 +402,7 @@ impl Code {
                     pos2(inside.right() - words.size().x - 2.0 * gap::S, room.top() + 1.0),
                     pos2(inside.right(), room.bottom() - 1.0),
                 );
+                self.repairs.push(place);
                 let button = ui.interact(place, field.id.with(("fix", row.line)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
                 button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Fix"));
                 ui.painter().rect(
