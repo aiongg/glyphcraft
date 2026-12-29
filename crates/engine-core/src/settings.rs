@@ -773,6 +773,8 @@ pub enum Reserved {
     Filters,
     /// The scripts the Languages section of the sidebar shows.
     VisibleScripts,
+    /// Which sets of the sidebar show the glyphs the font lacks, where that was chosen.
+    ShowMissing,
     /// Recently opened or saved documents, newest first.
     RecentDocuments,
     /// The Start Window's last choice of scripts and glyph sets.
@@ -816,9 +818,10 @@ pub enum Reserved {
 }
 
 impl Reserved {
-    pub const ALL: [Reserved; 20] = [
+    pub const ALL: [Reserved; 21] = [
         Reserved::Filters,
         Reserved::VisibleScripts,
+        Reserved::ShowMissing,
         Reserved::RecentDocuments,
         Reserved::ChooserPicks,
         Reserved::NewFont,
@@ -843,6 +846,7 @@ impl Reserved {
         match self {
             Reserved::Filters => "fontView.filters",
             Reserved::VisibleScripts => "fontView.visibleScripts",
+            Reserved::ShowMissing => "fontView.showMissing",
             Reserved::RecentDocuments => "file.recentDocuments",
             Reserved::ChooserPicks => "start.chooserPicks",
             Reserved::NewFont => "start.newFont",
@@ -869,6 +873,7 @@ impl Reserved {
         match self {
             Reserved::Filters => "the fontView filter commands",
             Reserved::VisibleScripts => "fontView.setVisibleScripts",
+            Reserved::ShowMissing => "fontView.setShowMissing",
             Reserved::RecentDocuments => "opening and saving documents",
             Reserved::ChooserPicks => "the Start Window",
             Reserved::NewFont => "file.newFromGlyphSets",

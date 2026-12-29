@@ -90,13 +90,16 @@ pub struct Sidebar {
     in_hand: Option<String>,
     own: own_filters::Rows,
     parts: parts::Parts,
+    /// Whether the set that is selected lists what the font lacks.
+    missing: Asked,
     /// The font and its state for which the selected filters were looked for.
     seen: Option<(u64, u64)>,
 }
 
 impl Part for Sidebar {
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
-        search_row(ui, cx);
+        let show_missing = self.show_missing(ui, cx);
+        search_row(ui, cx, show_missing);
         self.delete_key(ui, cx);
         let Some(master) = cx.master() else { return };
         let params = json!({ "sidebar": true, "knownCompatibility": true, "work": COMPARED, "master": master });
@@ -149,6 +152,19 @@ impl Sidebar {
                 None
             });
         }
+    }
+
+    /// The entry that Show Missing is about and whether it is on: one set, language or block with a fixed list, selected alone.
+    fn show_missing(&mut self, ui: &Ui, cx: &Cx<'_>) -> Option<(String, bool)> {
+        fn fixed(items: &[Item], path: &str) -> bool {
+            items.iter().any(|item| (item.path == path && (item.have.is_some() || item.kind == "block")) || fixed(&item.children, path))
+        }
+        let [path] = cx.stand.overview.entries.as_slice() else { return None };
+        if !(path.starts_with("languages/") && fixed(&self.items, path)) {
+            return None;
+        }
+        let answer = self.missing.get(ui, cx, "fontView.showMissing", &json!({ "entry": path }))?;
+        Some((path.clone(), answer.get("on").and_then(Value::as_bool)?))
     }
 
     /// ⌫ deletes the filter in hand.
@@ -452,7 +468,7 @@ fn is_own_filter(path: &str) -> bool {
 }
 
 /// The search field, with what it looks at in the menu beside it.
-fn search_row(ui: &mut Ui, cx: &Cx<'_>) {
+fn search_row(ui: &mut Ui, cx: &Cx<'_>, show_missing: Option<(String, bool)>) {
     let overview = &cx.stand.overview;
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
     let button = size::CONTROL + gap::XS;
@@ -480,6 +496,18 @@ fn search_row(ui: &mut Ui, cx: &Cx<'_>) {
             if menu_check(ui, label, Some(on)) {
                 cx.desk(move |_, stand| stand.overview.field = (!on).then_some(field));
             }
+        }
+        if let Some((entry, on)) = &show_missing
+            && menu_check(ui, "Show Missing", Some(*on))
+        {
+            let params = json!({ "entry": entry, "on": !on });
+            cx.work(move |session, _, _| match session.execute("fontView.setShowMissing", &params) {
+                Ok(_) => {
+                    settings_changed();
+                    None
+                }
+                Err(e) => Some(plain(&e)),
+            });
         }
         if menu_check(ui, "Match Case", Some(overview.match_case)) {
             cx.desk(|_, stand| stand.overview.match_case = !stand.overview.match_case);

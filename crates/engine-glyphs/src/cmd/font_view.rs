@@ -10,13 +10,14 @@
 
 pub use glyphcraft_engine_base::cmd::font_view::*;
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_components::describe::any_smart;
 use glyphcraft_glyphquery::{self as gq, Env, Expected, Filter, Matcher, RuleTree, Search, Selection};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::glyphdata::countries::country;
+use glyphcraft_model::glyphdata::{COMPONENTS_SET, STROKES_SET, han_parts};
 use glyphcraft_model::{Font, Glyph, LayerSide, MAX_GLYPHS, PropsCache, data_props, glyph_order_sections};
 use serde_json::{Map, Value, json};
 
@@ -38,7 +39,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Query Glyphs",
             [],
             None,
-            "{entries?: [path], rules?: ruleTree, search?: {query, fields?, matchCase?, regex?}, master?: id, sidebar?: bool, headings?: bool, knownCompatibility?: bool, work?: number} the glyphs that sidebar entries, ad-hoc smart-filter rules and a search term show together. A path is text such as categories/Letter/Uppercase, languages/latin or filters/Folder/Name (fontFilters/Name for a filter the font keeps itself), or a list of names. Categories add up, scripts add up, filters narrow each other; sections, rules and search narrow each other. A rule tree is {all|any|none: [rule or group]} with rule {property, op, value}; the Custom rule takes predicate text. `search` may also be plain text, which then also finds an ideograph by its reading, such as `yong`; fields are name, unicode and note. Layer rules read `master` (default: the first master); the count rules always read the first master. sidebar: true adds every entry with its count and its present/expected badge → {glyphs: [names] in glyph order (list order while a list filter is selected), count, total, sections?: [{title, at}], sidebar?, compatibilityPending?}. `sections` are the `**Title**` lines of the `glyphOrder` parameter with the position among `glyphs` where each starts; empty sections are left out, and there is no `sections` while a list filter is selected. headings: true puts the glyphs of a font without such lines into groups, each with its section: the letters of each script, numbers, punctuation, separators, symbols, the marks of each script and the rest; inside a group they keep the glyph order. knownCompatibility: true answers the Master Compatible rule from the glyphs already checked (the others count as compatible, and `compatibilityPending` says how many they are) instead of checking every glyph first; with `work` it checks some more of them before, until about so many nodes were compared (at most 10,000,000)",
+            "{withMissing?: bool (default false; with one entry of Glyph Sets and no rules or search: the reply has `showMissing`, and while that is on, `glyphs` follows the set and names among them those the font lacks, given in `missing`; the set Components also gives `components`), entries?: [path], rules?: ruleTree, search?: {query, fields?, matchCase?, regex?}, master?: id, sidebar?: bool, headings?: bool, knownCompatibility?: bool, work?: number} the glyphs that sidebar entries, ad-hoc smart-filter rules and a search term show together. A path is text such as categories/Letter/Uppercase, languages/latin or filters/Folder/Name (fontFilters/Name for a filter the font keeps itself), or a list of names. Categories add up, scripts add up, filters narrow each other; sections, rules and search narrow each other. A rule tree is {all|any|none: [rule or group]} with rule {property, op, value}; the Custom rule takes predicate text. `search` may also be plain text, which then also finds an ideograph by its reading, such as `yong`; fields are name, unicode and note. Layer rules read `master` (default: the first master); the count rules always read the first master. sidebar: true adds every entry with its count and its present/expected badge → {glyphs: [names] in glyph order (list order while a list filter is selected), count, total, sections?: [{title, at}], sidebar?, compatibilityPending?}. `sections` are the `**Title**` lines of the `glyphOrder` parameter with the position among `glyphs` where each starts; empty sections are left out, and there is no `sections` while a list filter is selected. headings: true puts the glyphs of a font without such lines into groups, each with its section: the letters of each script, numbers, punctuation, separators, symbols, the marks of each script and the rest; inside a group they keep the glyph order. knownCompatibility: true answers the Master Compatible rule from the glyphs already checked (the others count as compatible, and `compatibilityPending` says how many they are) instead of checking every glyph first; with `work` it checks some more of them before, until about so many nodes were compared (at most 10,000,000)",
             has_doc,
             query_glyphs
         ),
@@ -186,6 +187,24 @@ pub fn specs() -> Vec<CommandSpec> {
             "{front?: \"fontView\" (default) | \"editView\" | \"text\", selection?: {points?: [any], segments?: [any], shapes?: [any] (paths), components?: [any], anchors?: [any], guides?: [any]} (only whether each list is empty counts; read in `editView` alone), tool?: string (a tool id, such as select or trueTypeInstructor)} the panels Edit › More Info walks, the most relevant first: pressing it again shows the next. From Font View: the Font Info font tab, the inspector, Selection Info. In Edit View: the tool's own panel (TrueType hinting, Dimensions for measurement), then the panels of what is selected, nodes before guides before anchors before components, then the info box and Selection Info. In text mode: the info box and Selection Info. The ids are those of spec/panels.toml → {panels: [id]}",
             has_doc,
             more_panels
+        ),
+        cmd!(
+            query "fontView.showMissing",
+            "Show Missing",
+            [],
+            None,
+            "{entry: path} whether fontView.queryGlyphs with `withMissing` lists what the font lacks for the sidebar entry → {on: bool}; on for the sets Strokes and Components until it is chosen otherwise",
+            always,
+            show_missing
+        ),
+        cmd!(
+            "fontView.setShowMissing",
+            "Show Missing",
+            [],
+            None,
+            "{entry: path, on: bool} chooses whether the glyphs the font lacks for the sidebar entry are listed among its own; kept in the user settings for each entry → {on: bool}",
+            always,
+            set_show_missing
         ),
         cmd!(
             "fontView.generateMissingGlyphs",
@@ -389,6 +408,7 @@ fn query_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
         (true, true) => s.known_incompatible(),
         (true, false) => (s.incompatible_glyphs(), 0),
     };
+    let kept = s.settings().reserved::<BTreeMap<String, bool>>(Reserved::ShowMissing)?;
     let props = s.effective_props()?;
     let data = s.glyph_data()?;
     let font = s.font()?;
@@ -400,10 +420,33 @@ fn query_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
         .with_incompatible(&incompatible);
     let catalog = sources.catalog(env)?;
     let list_order = catalog.keeps_list_order(&entries);
+    // One entry of Glyph Sets alone, which can list what the font lacks.
+    let set = match entries.as_slice() {
+        [entry] if p.bool_or("withMissing", false)? && rules.is_none() && search.is_none() => catalog
+            .resolve(entry)
+            .ok()
+            .filter(|resolved| resolved.section == gq::Section::Languages)
+            .and_then(|resolved| Some((entry.clone(), catalog.listed(&resolved)?))),
+        _ => None,
+    };
     let mut glyphs = catalog.select(&Selection { entries, rules, search }).map_err(|e| p.bad(e.to_string()))?;
     let mut out = Map::new();
+    let mut in_set_order = false;
+    if let Some((entry, listed)) = set {
+        let on = show_missing_of(kept, &entry);
+        let components = entry.last().is_some_and(|id| id == COMPONENTS_SET);
+        out.insert("showMissing".into(), json!(on));
+        // The components stand in their order whether or not the missing ones are listed.
+        if on || components {
+            in_set_order = true;
+            glyphs = in_order(&listed, &glyphs, on, &mut out);
+        }
+        if components {
+            component_counts(font, &listed, &mut out);
+        }
+    }
     out.insert("count".into(), json!(glyphs.len()));
-    if !list_order {
+    if !list_order && !in_set_order {
         let grouped = p.bool_or("headings", false)? && glyph_order_sections(font).is_empty();
         let sections = if grouped { group_by_kind(font, &data, &props, &mut glyphs) } else { rows::sections(font, &glyphs) };
         out.insert("sections".into(), sections);
@@ -419,6 +462,81 @@ fn query_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
     }
     Ok(Value::Object(out))
 }
+
+/// The names to show in the order of the set: of the `shown` glyphs, and with `missing` those the font lacks, which are
+/// named in `out` as well.
+fn in_order(listed: &[(Expected, Vec<String>)], shown: &[String], missing: bool, out: &mut Map<String, Value>) -> Vec<String> {
+    let shown: HashSet<&str> = shown.iter().map(String::as_str).collect();
+    let mut seen: HashSet<&str> = HashSet::new();
+    let (mut names, mut lacking) = (Vec::new(), Vec::new());
+    for (expected, own) in listed {
+        if own.is_empty() {
+            if missing {
+                names.push(expected.name.clone());
+                lacking.push(json!({ "glyph": expected.name, "codePoint": expected.code_point }));
+            }
+        } else {
+            names.extend(own.iter().filter(|name| shown.contains(name.as_str()) && seen.insert(name.as_str())).cloned());
+        }
+    }
+    out.insert("missing".into(), Value::Array(lacking));
+    names
+}
+
+/// For the set Components: how many are drawn, for how many characters those are enough, and how many characters each
+/// is in.
+fn component_counts(font: &Font, listed: &[(Expected, Vec<String>)], out: &mut Map<String, Value>) {
+    let list = han_parts::parts();
+    let mut drawn = vec![false; list.components.len()];
+    let mut uses = Map::new();
+    for (expected, own) in listed {
+        let Some(at) = list.of(&expected.name, expected.code_point) else { continue };
+        let has_shapes = |name: &String| font.glyph(name).is_some_and(|g| g.layers.iter().any(|layer| !layer.shapes.is_empty()));
+        if let Some(drawn) = drawn.get_mut(at) {
+            *drawn = own.iter().any(has_shapes);
+        }
+        let count = list.uses.get(at).copied().unwrap_or(0);
+        for name in own.iter().chain(own.is_empty().then_some(&expected.name)) {
+            uses.insert(name.clone(), json!(count));
+        }
+    }
+    let enough = list.enough_for(|at| drawn.get(at) == Some(&true));
+    let count = drawn.iter().filter(|drawn| **drawn).count();
+    out.insert("components".into(), json!({ "drawn": count, "total": list.used, "enoughFor": enough, "characters": list.common(), "uses": uses }));
+}
+
+/// The entries whose missing glyphs are listed until it is chosen otherwise.
+fn shows_missing_at_first(entry: &[String]) -> bool {
+    matches!(entry, [languages, han, id] if languages == "languages" && han == "han" && (id == STROKES_SET || id == COMPONENTS_SET))
+}
+
+fn show_missing_of(chosen: Option<BTreeMap<String, bool>>, entry: &[String]) -> bool {
+    chosen.and_then(|chosen| chosen.get(&entry.join("/")).copied()).unwrap_or_else(|| shows_missing_at_first(entry))
+}
+
+fn show_missing(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("fontView.showMissing", v)?;
+    let entry = path(&p, "entry")?;
+    let chosen = s.settings().reserved::<BTreeMap<String, bool>>(Reserved::ShowMissing)?;
+    Ok(json!({ "on": show_missing_of(chosen, &entry) }))
+}
+
+fn set_show_missing(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("fontView.setShowMissing", v)?;
+    let entry = path(&p, "entry")?;
+    let on = p.bool_or("on", true)?;
+    let mut chosen = s.settings().reserved::<BTreeMap<String, bool>>(Reserved::ShowMissing)?.unwrap_or_default();
+    let key = entry.join("/");
+    if !chosen.contains_key(&key) && chosen.len() >= MAX_SHOW_MISSING {
+        return Err(p.bad(format!("the choice is kept for at most {MAX_SHOW_MISSING} entries")));
+    }
+    chosen.insert(key, on);
+    s.settings_mut().set_reserved(Reserved::ShowMissing, &chosen)?;
+    Ok(json!({ "on": on }))
+}
+
+/// The most entries of the sidebar the choice Show Missing is kept for.
+const MAX_SHOW_MISSING: usize = 1_000;
 
 /// Orders `glyphs`, names in glyph order, by category, letters and marks by script too, and gives the sections. Scripts
 /// come in the order of their first glyph.

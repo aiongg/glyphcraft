@@ -143,6 +143,7 @@ fn writers(r: crate::settings::Reserved) -> &'static [&'static str] {
             "fontView.addEncodingFilter",
         ],
         Reserved::VisibleScripts => &["fontView.setVisibleScripts"],
+        Reserved::ShowMissing => &["fontView.setShowMissing"],
         Reserved::RecentDocuments => &["file.open", "file.save", "file.saveAs", "file.openRecent"],
         Reserved::ChooserPicks | Reserved::NewFont => &["file.newFromGlyphSets"],
         Reserved::SampleStrings => &[

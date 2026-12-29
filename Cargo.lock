@@ -9636,6 +9636,7 @@ dependencies = [
  "glyphcraft-plist",
  "glyphcraft-tools",
  "glyphcraft-ui",
+ "image",
  "proc-macro2",
  "quote",
  "serde",

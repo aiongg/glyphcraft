@@ -20,6 +20,7 @@ proc-macro2 = { version = "1", features = ["span-locations"] }
 quote = "1"
 syn = { version = "2", features = ["full", "visit"] }
 craft.workspace = true
+image.workspace = true
 glyphcraft-audit.workspace = true
 glyphcraft-engine.workspace = true
 glyphcraft-features-check = { path = "features" }

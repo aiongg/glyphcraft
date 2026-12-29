@@ -240,6 +240,8 @@ impl GlyphCell<'_> {
         } else if let Some(character) = character.filter(|_| empty) {
             let font = FontId::proportional(letter.height() * 0.6);
             ui.painter().text(letter.center(), Align2::CENTER_CENTER, character, font, look.pale);
+        } else if empty && crate::part_picture::paint(ui.painter(), name, letter.shrink(3.0), look.pale.gamma_multiply(0.6)) {
+            // A component nobody drew yet, which no character stands for.
         } else {
             cx.letters.paint_in(ui.painter(), doc, name, master, letter.shrink(3.0), look.ink);
             paint_undrawn(ui.painter(), cx, doc, (name, master), letter.shrink(3.0), look.pale);

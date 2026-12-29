@@ -14,7 +14,7 @@ use super::*;
 /// underscore makes a helper glyph that does not export (`components.underscoreNameNotExported`).
 pub fn fresh_glyph(font: &Font, data: &GlyphData, name: &str, code_points: &[u32]) -> Glyph {
     let mut g = Glyph::new(name);
-    g.export = !name.starts_with('_');
+    g.export = !(name.starts_with('_') || glyphcraft_model::glyphdata::han_parts::is_form(name));
     g.unicodes = code_points.to_vec();
     g.layers = new_glyph_layers(font, Some(data), name, code_points);
     g

@@ -37,7 +37,7 @@ fn groups() -> Vec<Group> {
     let group = |name, end: &str| Group { name, end: end.to_owned(), text: Vec::new() };
     let mut groups = [
         group("GlyphCraft", "MIT, Apache 2.0"),
-        group("Glyph data", "BSD, Unicode, Apache 2.0"),
+        group("Glyph data", "BSD, Unicode, Apache 2.0, OGDL"),
         group("Interface fonts", "OFL"),
         group("Code of others", "MIT, Apache 2.0, BSD"),
     ];

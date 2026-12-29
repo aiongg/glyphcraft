@@ -5,25 +5,54 @@ use std::collections::HashMap;
 use egui::{Align2, FontId, Rect, ScrollArea, Sense, UiBuilder, vec2};
 use glyphcraft_kit::controls::words_in;
 use glyphcraft_kit::engine::DocState;
-use glyphcraft_kit::menu::context_menu;
+use glyphcraft_kit::menu::{context_menu, menu_row};
 use glyphcraft_kit::state::Picked;
 use glyphcraft_kit::{Cx, Look, Ui, Value, gap, json, size};
+use glyphcraft_widgets::missing_cell::MissingCell;
 use glyphcraft_widgets::{GlyphCell, Signs};
 
 use crate::flow::{Flow, HEAD, Line};
 use crate::shown::{List, capital};
-use crate::{Glyphs, Show};
+use crate::{Glyphs, Show, add_missing};
 
 /// From this side on a cell has its name.
 const NAMED: f32 = 56.0;
 /// How many lines the second view adds under the name.
 const MORE: usize = 2;
 
+/// A count with a comma before every three digits.
+fn thousands(count: u64) -> String {
+    let digits = count.to_string();
+    let mut out = String::new();
+    for (at, digit) in digits.chars().enumerate() {
+        if at > 0 && (digits.len() - at) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out
+}
+
 impl Glyphs {
     pub(crate) fn grid(&mut self, ui: &mut Ui, page: Rect, cx: &Cx<'_>, list: &List) {
         let Some(doc) = cx.doc() else { return };
         let Some(master) = cx.master() else { return };
-        let page = page.shrink2(vec2(gap::S, 0.0));
+        let mut page = page.shrink2(vec2(gap::S, 0.0));
+        if let Some(of) = &list.set.components {
+            let (head, rest) = page.split_top_bottom_at_y(page.top() + HEAD);
+            page = rest;
+            let look = Look::of(ui);
+            let head = head.shrink2(vec2(gap::S, 0.0));
+            words_in(ui, head, "Components, most useful first", FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
+            let counts = format!(
+                "{} of {} drawn, enough for {} of {} characters",
+                thousands(of.drawn),
+                thousands(of.total),
+                thousands(of.enough_for),
+                thousands(of.characters)
+            );
+            words_in(ui, head, &counts, FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
+        }
         let pointer = self.pinch(ui, page);
         let details = self.show == Show::Details;
         let named = details || self.side >= NAMED;
@@ -121,7 +150,11 @@ impl Glyphs {
         lines: &[String],
         more: usize,
     ) {
-        let Some(glyph) = doc.font.glyph(name) else { return };
+        let uses = list.set.components.as_ref().and_then(|of| of.uses.get(name)).map(|count| format!("in {}", thousands(*count)));
+        let Some(glyph) = doc.font.glyph(name) else {
+            self.missing_cell(ui, rect, cx, list, name, named.then(|| uses.as_deref().unwrap_or(name)));
+            return;
+        };
         let signs = Signs::of(doc, glyph, master).with(mark);
         let chosen = cx.stand.picked.contains(name);
         let renaming = self.renaming.as_ref().is_some_and(|(of, _)| of == name);
@@ -131,11 +164,16 @@ impl Glyphs {
             current: chosen && cx.stand.picked.len() > 1 && self.cursor.as_deref() == Some(name),
             named,
             more: if lines.len() == more { lines } else { &[] },
-            nameless: renaming,
+            nameless: renaming || uses.is_some(),
             signs,
         };
         let response = cell.show(ui, rect, cx, master);
         let name_at = GlyphCell::name_rect(rect, more);
+        if let Some(uses) = uses.as_deref().filter(|_| named && !renaming) {
+            let look = Look::of(ui);
+            let color = if chosen { look.hold } else { look.quiet };
+            words_in(ui, name_at, uses, FontId::proportional(size::SMALL), color, Align2::CENTER_CENTER);
+        }
         if renaming {
             self.rename_field(ui, name_at, cx);
         }
@@ -161,6 +199,46 @@ impl Glyphs {
             self.anchor = Some(name.to_owned());
         }
         context_menu(ui, &response, "Glyph cell", |ui| self.cell_menu(ui, cx, list));
+    }
+
+    /// The pale cell of a glyph the font lacks. A double click adds it and opens it.
+    fn missing_cell(&mut self, ui: &mut Ui, rect: Rect, cx: &Cx<'_>, list: &List, name: &str, words: Option<&str>) {
+        let Some(&code_point) = list.set.missing.get(name) else { return };
+        let chosen = cx.stand.picked.contains(name);
+        let cell = MissingCell {
+            name,
+            code_point,
+            component: list.set.components.is_some(),
+            chosen,
+            current: chosen && cx.stand.picked.len() > 1 && self.cursor.as_deref() == Some(name),
+            words,
+        };
+        let response = cell.show(ui, rect);
+        if response.double_clicked() {
+            self.renaming = None;
+            self.open(name, cx, list);
+        } else if response.clicked() {
+            self.choose(ui, name, cx, list);
+        }
+        if response.secondary_clicked() && !chosen {
+            self.pick_one(name, cx);
+        }
+        if response.drag_started_by(egui::PointerButton::Primary) {
+            let base = if ui.input(|input| input.modifiers.command) { cx.stand.picked.clone() } else { Picked::default() };
+            self.dragged = Some(base);
+            self.anchor = Some(name.to_owned());
+        }
+        context_menu(ui, &response, "Missing glyph", |ui| {
+            if menu_row(ui, "Add Glyphs", true) {
+                // The one that was clicked is selected only from the next frame on.
+                let mut names: Vec<String> =
+                    list.names.iter().filter(|name| list.set.missing.contains_key(*name) && cx.stand.picked.contains(*name)).cloned().collect();
+                if names.is_empty() {
+                    names.push(name.to_owned());
+                }
+                add_missing(names, None, cx);
+            }
+        });
     }
 
     /// A drag over the cells selects from the cell it began on to the one under the pointer.
