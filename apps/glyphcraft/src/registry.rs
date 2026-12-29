@@ -13,6 +13,7 @@ const ON_AT_START: &[&str] = &[
     "view.show-image",
     "view.show-mistakes",
     glyphcraft_canvas::ANCHORS,
+    glyphcraft_canvas::CHARACTER_SQUARE,
     glyphcraft_canvas::SELECTION_BOX,
 ];
 

@@ -194,7 +194,10 @@ impl Faults {
             let shapes = place(found, "shapes");
             !others.is_empty() && others.iter().all(|layer| results.iter().any(|other| on(other, layer) && place(other, "shapes") == shapes))
         };
-        results.iter().filter(|found| on(found, own) && !meant(found)).map(|found| (*found).clone()).collect()
+        // The strokes of a Chinese character cross on purpose.
+        let strokes = glyphcraft_widgets::character_square::script(open.glyph).is_some();
+        let two = |found: &Value| place(found, "shapes").as_ref().and_then(Value::as_array).is_some_and(|shapes| shapes.len() > 1);
+        results.iter().filter(|found| on(found, own) && !meant(found) && !(strokes && two(found))).map(|found| (*found).clone()).collect()
     }
 
     fn compare(&mut self, ui: &Ui, open: &Open<'_>) {

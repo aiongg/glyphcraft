@@ -43,6 +43,7 @@ pub mod beside;
 pub mod blocks;
 pub mod changed_component;
 pub mod changed_glyphs;
+pub mod character_square;
 pub mod choose;
 pub mod code_place;
 pub mod color_letters;
