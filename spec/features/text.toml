@@ -129,7 +129,8 @@ ref = "Glyphs"
 fix = "In Glyphs, marks are misplaced in the line."
 details = [
   "*Automatic* takes the direction from the letters typed. *Left to Right* and *Right to Left* force it, for the whole tab.",
-  "Letters join and take their forms while you type.",
+  "Letters join and take their forms while you type, in Arabic, Syriac, N’Ko, Mongolian, Adlam and every other script that joins.",
+  "Every window that shows text sets it the same way.",
   "Marks and لا stand as in the finished font. *(ours)*",
   "Mixed Latin, figures and Hebrew or Arabic stand in the order other apps show. *(ours)*",
   "← and → move the cursor as on the screen.",
