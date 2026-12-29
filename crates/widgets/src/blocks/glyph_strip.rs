@@ -147,7 +147,7 @@ impl<'a> GlyphStrip<'a> {
 }
 
 /// The places of the letters in a line of `columns`.
-fn of_line(line: usize, columns: usize, count: usize) -> Range<usize> {
+pub(super) fn of_line(line: usize, columns: usize, count: usize) -> Range<usize> {
     let from = line.saturating_mul(columns).min(count);
     from..from.saturating_add(columns).min(count)
 }
@@ -172,7 +172,7 @@ fn draw(ui: &Ui, place: Rect, sign: &Sign, high: f32) {
 }
 
 /// The name of a letter under the pointer, and whether the font has it for those who can't see its color.
-fn say(ui: &Ui, place: Rect, at: usize, sign: &Sign) {
+pub(super) fn say(ui: &Ui, place: Rect, at: usize, sign: &Sign) {
     let response = ui.interact(place, ui.scope_id().with(("letter", at)), Sense::HOVER);
     response.widget_info(|| WidgetInfo::labeled(Role::Image, true, if sign.there { sign.name.clone() } else { format!("{}, missing", sign.name) }));
     response.on_hover_text(if sign.note.is_empty() { sign.name.clone() } else { format!("{}\n{}", sign.name, sign.note) });

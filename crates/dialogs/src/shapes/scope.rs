@@ -1,16 +1,22 @@
-//! 23.1.6 Guide Scope: rules that say which letters show the selected global guide. Without rules all of them do.
+//! 23.1.6 Guide Scope: rules that say which letters show the selected global guide, and under them all of these letters with
+//! the guide through each. Without rules it is every letter.
 
 use egui::RichText;
 use glyphcraft_kit::engine::model::{Guide, Master, ShapeId};
-use glyphcraft_kit::{Cx, Look, Part, Room, Ui, json, plain};
+use glyphcraft_kit::{Cx, Look, Part, Room, Ui, gap, json, plain, size};
 use glyphcraft_tools::GuideScope;
-use glyphcraft_widgets::blocks::headline_quiet;
+use glyphcraft_widgets::blocks::guided_letters::GuidedLetters;
+use glyphcraft_widgets::blocks::{Drawn, grouped, headline_quiet};
 use glyphcraft_widgets::form;
 use glyphcraft_widgets::rules::{Lines, Problem, Rules};
 
-use crate::glyphs::filters::{Found, found_height};
+use crate::glyphs::filters::Found;
 
-#[derive(Default)]
+/// The button that keeps the rules.
+const SET: &str = "Set Scope";
+/// Under the letters: how many they are.
+const COUNT: f32 = gap::XS + size::CONTROL;
+
 pub struct Scope {
     /// The font, the master and its guides the dialog is about: those that were selected when it opened.
     of: Option<(u64, String, Vec<ShapeId>)>,
@@ -23,6 +29,12 @@ fn master<'a>(cx: &Cx<'a>) -> Option<&'a Master> {
     cx.font()?.masters.iter().find(|master| master.id == id)
 }
 
+impl Default for Scope {
+    fn default() -> Self {
+        Scope { of: None, rules: Rules::matching().fitted(), found: Found::default() }
+    }
+}
+
 /// The selected global guides of the open letter.
 fn selected<'a>(cx: &Cx<'a>) -> Vec<&'a Guide> {
     let Some((tab, master)) = cx.tab().zip(master(cx)) else { return Vec::new() };
@@ -31,18 +43,18 @@ fn selected<'a>(cx: &Cx<'a>) -> Vec<&'a Guide> {
 }
 
 impl Scope {
-    /// The places of the guides in their master. They can have moved in the list, or gone, since the dialog opened.
-    fn places(&self, cx: &Cx<'_>) -> Vec<(usize, bool)> {
+    /// The guides and their places in their master. They can have moved in the list, or gone, since the dialog opened.
+    fn guides<'a>(&self, cx: &Cx<'a>) -> Vec<(usize, &'a Guide)> {
         let Some((font, id, guides)) = &self.of else { return Vec::new() };
         let found = cx.doc().filter(|doc| doc.id == *font).and_then(|doc| doc.font.masters.iter().find(|master| master.id == *id));
         let all = found.into_iter().flat_map(|master| master.guides.iter().enumerate());
-        all.filter(|(_, guide)| guides.contains(&guide.id)).map(|(at, guide)| (at, guide.locked)).collect()
+        all.filter(|(_, guide)| guides.contains(&guide.id)).collect()
     }
 }
 
 impl Part for Scope {
     fn room(&self) -> Room {
-        Room::Size([560.0, 300.0])
+        Room::Size([400.0, 480.0])
     }
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
@@ -56,25 +68,33 @@ impl Part for Scope {
             let kept = guides.first().and_then(|guide| guide.filter.as_deref()).unwrap_or_default();
             self.rules.begin(cx, Some(Lines::of_scope(kept)));
         }
-        if self.places(cx).iter().any(|(_, locked)| *locked) {
+        let guides: Vec<&Guide> = self.guides(cx).into_iter().map(|(_, guide)| guide).collect();
+        if guides.iter().any(|guide| guide.locked) {
             form::warn(ui, "The guide is locked");
         }
-        self.rules.show(ui, found_height());
-        self.found.show(ui, cx, &self.rules);
-    }
-
-    /// How many glyphs the rules find.
-    fn options(&mut self, ui: &mut Ui, _: &Cx<'_>) {
-        headline_quiet(ui, &self.found.count);
+        self.rules.show(ui, gap::S + GuidedLetters::LEAST + COUNT);
+        let wrong = self.found.find(ui, cx, &self.rules);
+        ui.spacing_mut().item_spacing.y = 0.0;
+        ui.add_space(gap::S);
+        let height = form::room_for_above(ui, COUNT, GuidedLetters::HEIGHT).max(GuidedLetters::LEAST);
+        let signs = if wrong.is_some() { &[][..] } else { &self.found.signs };
+        GuidedLetters::new(signs, &guides).show(ui, height, Drawn::of(cx));
+        ui.add_space(gap::XS);
+        match (wrong, self.found.number) {
+            (Some(problem), _) => form::refusal(ui, &problem),
+            (None, Some(1)) => headline_quiet(ui, "1 glyph"),
+            (None, Some(number)) => headline_quiet(ui, &format!("{} glyphs", grouped(number))),
+            (None, None) => headline_quiet(ui, ""),
+        }
     }
 
     fn ready(&self, button: &str, cx: &Cx<'_>) -> bool {
-        let places = self.places(cx);
-        button != "Done" || !places.is_empty() && places.iter().all(|(_, locked)| !locked) && *self.rules.problem() == Problem::None
+        let guides = self.guides(cx);
+        button != SET || !guides.is_empty() && guides.iter().all(|(_, guide)| !guide.locked) && *self.rules.problem() == Problem::None
     }
 
     fn press(&mut self, button: &str, cx: &Cx<'_>) -> bool {
-        if button != "Done" {
+        if button != SET {
             return true;
         }
         self.rules.check();
@@ -88,7 +108,7 @@ impl Part for Scope {
             }
         };
         let of = |at: usize| json!({ "glyph": glyph, "layer": master, "guide": { "scope": "global", "index": at }, "filter": condition });
-        let each: Vec<_> = self.places(cx).into_iter().map(|(at, _)| of(at)).collect();
+        let each: Vec<_> = self.guides(cx).into_iter().map(|(at, _)| of(at)).collect();
         cx.work(move |session, _, _| {
             let done = session
                 .one_step("Guide Scope", |session| each.iter().try_for_each(|params| session.execute("guide.setProperties", params).map(|_| ())));

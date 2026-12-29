@@ -14,6 +14,7 @@ use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, Value, gap, json, size};
 
 mod asked;
 mod names;
+mod rows;
 mod tree;
 mod views;
 
@@ -51,8 +52,9 @@ pub struct Tables {
     raw: bool,
     find: String,
     differing: bool,
-    /// The rows that show all of their glyphs.
-    wide: BTreeSet<String>,
+    /// The rows of glyphs, and the outlines asked for as they come into view.
+    rows: rows::Rows,
+    outlines: Ask,
     /// The records of the tree that are open.
     open: BTreeSet<String>,
     /// The first item of the page asked for.
@@ -126,8 +128,16 @@ impl Part for Tables {
                 tree::show(ui, rows.as_deref().filter(|rows| rows.params.get("table") == asked.get("table")), &self.find, &mut self.open);
             } else {
                 let looked = views::Looked { got, two: second.is_some(), table: &self.table };
-                if let Some(from) = views::show(ui, &looked, &mut self.wide) {
+                if let Some(from) = views::show(ui, &looked, &mut self.rows) {
                     self.from = from / PAGE * PAGE;
+                }
+                if !self.rows.wanted().is_empty() {
+                    let asked = self.about(&first, second.as_ref(), json!({ "outlines": self.rows.wanted() }));
+                    if let Some(page) = self.outlines.get(ui, cx, "tables.view", &asked).filter(|page| page.params == asked) {
+                        if self.rows.take(&page) {
+                            ui.ctx().request_repaint();
+                        }
+                    }
                 }
             }
         });
@@ -151,7 +161,7 @@ impl Tables {
     }
 
     fn asked(&self, first: &Shown, second: Option<&Shown>) -> Value {
-        self.about(first, second, json!({ "find": self.find, "expanded": self.wide, "from": self.from, "count": PAGE * 2 }))
+        self.about(first, second, json!({ "find": self.find, "from": self.from, "count": PAGE * 2 }))
     }
 
     fn tree_asked(&self, first: &Shown, second: Option<&Shown>) -> Value {
@@ -218,7 +228,6 @@ impl Tables {
 
     fn forget_place(&mut self) {
         self.open.clear();
-        self.wide.clear();
         self.from = 0;
     }
 
