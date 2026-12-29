@@ -24,7 +24,6 @@ const NOT_CONVERTED: &[&str] = &[
     "shapes/reorder.rs",
     "shapes/size.rs",
     "spacing/groups/mod.rs",
-    "spacing/other_form/mod.rs",
     "spacing/sample_text.rs",
 ];
 

@@ -465,15 +465,10 @@ loses = "Replace"
 id = "23.3.9"
 name = "Use Another Form Here"
 what = "A rule for a letter beside another one, without writing code."
-how = "Right-click with the cursor between two letters."
-when = "v1"
+when = "no"
 ref = "ours"
 serves = ["7.1.5"]
-buttons = "*Cancel*, **Use Form**"
-rows = [
-  { label = "Forms", serves = ["7.1.5"], note = "of the letter at the left and at the right, with pictures; *Add Form…* if there is none" },
-  { label = "Where", serves = ["7.1.5"], note = "*Only Beside This Letter*, *Beside Any of These Letters*, *Every Letter That Has Such a Form*" },
-]
+why = "The window Contextual Alternates (22.2.18) makes such a rule and shows all of them."
 
 [[group.f]]
 id = "23.3.10"

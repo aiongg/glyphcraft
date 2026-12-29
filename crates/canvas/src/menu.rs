@@ -21,6 +21,7 @@ use glyphcraft_tools::hit::{Hit, hit_test_with_corners};
 use glyphcraft_tools::selection::path_points;
 use glyphcraft_tools::width_drag::WidthDrag;
 use glyphcraft_tools::{Item, Scene, Selection};
+use glyphcraft_widgets::code_place::{RuleAsked, show_rule};
 use glyphcraft_widgets::forms;
 use glyphcraft_widgets::shape_menu::{self, Act, Line, Right, all_users, draw, line, rows_of, tidy, whole};
 
@@ -74,6 +75,11 @@ pub(crate) fn show(ui: &mut Ui, response: &Response, page: &Page<'_>, held: &Hel
                 held.borrow_mut().naming = font.and_then(|(font, name)| Naming::of(font, &right.glyph, (&right.layer, right.side), &name));
             }
             Some("make-ligature") => make_ligature(cx, several.clone()),
+            Some("set-contextual-alternate") => {
+                if let Some(pair) = at_cursor(cx) {
+                    show_rule(ui, cx, RuleAsked::Between { pair });
+                }
+            }
             Some(clip @ ("cut" | "copy" | "paste" | "delete")) if !several.is_empty() => typing::edit(&ctx, cx, &format!("edit.{clip}")),
             Some(clip @ ("cut" | "copy" | "paste" | "delete")) => letters(&ctx, cx, &right.glyph, place, clip),
             Some(form) if !several.is_empty() => {
@@ -84,6 +90,14 @@ pub(crate) fn show(ui: &mut Ui, response: &Response, page: &Page<'_>, held: &Hel
             None => {}
         }
     });
+}
+
+/// The two letters at the cursor of the Text tool, as they were typed.
+fn at_cursor(cx: &Cx<'_>) -> Option<[String; 2]> {
+    let tab = cx.tab().filter(|_| cx.tool() == Tool::Text)?;
+    let Caret { line, at } = tab.caret();
+    let letter = |letter| tab.letter(Place { line, letter }).map(str::to_owned);
+    Some([letter(at.checked_sub(1)?)?, letter(at)?])
 }
 
 /// With the Text tool: the pair at the cursor, or the letter under the pointer.
@@ -383,7 +397,7 @@ fn text_row(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow) -> Option<L
         "autohint" => line(row.label, Some(Act::Run("hint.ps.autohintGlyph", json!({ "glyphs": [glyph], "layer": right.layer })))),
         "remove-hints" => line(row.label, Some(Act::Run("hint.ps.clearGlyphHints", json!({ "glyphs": [glyph], "layers": [right.layer] })))),
         "export" | "lock" | "color-label" => whole(font, std::slice::from_ref(glyph), row.label, slug),
-        "use-another-form-here" => line(row.label, Some(Act::Dialog("23.3.9"))),
+        "set-contextual-alternate" => line(row.label, at_cursor(cx).map(|_| Act::Own("set-contextual-alternate"))),
         // Make Ligature needs several letters.
         _ => None,
     }

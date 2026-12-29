@@ -1,6 +1,6 @@
 //! The rules at the left: number, picture and name. A row is dragged to another place; a right click has what else can be done.
 
-use egui::{Align2, Color32, FontId, Key as Press, Rect, ScrollArea, Sense, Ui, UiBuilder, pos2, vec2};
+use egui::{Align2, Color32, FontId, Key as Press, Rect, ScrollArea, Ui, UiBuilder, pos2, vec2};
 use glyphcraft_kit::controls::{Face, Typed, field_in_place, fresh, icon_button, list_row, words_as, words_in};
 use glyphcraft_kit::menu::{context_menu, menu_check, menu_line, menu_row};
 use glyphcraft_kit::{Look, gap, icons, size};
@@ -49,7 +49,7 @@ impl List {
         let head = Rect::from_min_size(rect.min, vec2(rect.width(), HEAD));
         under(ui, head);
         let inner = head.shrink2(vec2(gap::M, 0.0));
-        words_as(ui, inner, "Contextual Alternates", Face::Heading, look.text);
+        words_as(ui, inner, "Contextual Alternates", Face::Bold, look.text);
         let heading = ui.painter().layout_no_wrap("Contextual Alternates".to_owned(), FontId::proportional(size::WORDS), look.text);
         let count = inner.with_min_x(inner.left() + heading.size().x + gap::M + gap::XS);
         words_in(ui, count, &rows.len().to_string(), FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
@@ -130,7 +130,9 @@ impl List {
                     }
                     if !down {
                         self.dragged = None;
-                        did = to.filter(|to| *to != from).map(|to| Did::Move(from, to)).or(did);
+                        if let Some(to) = to.filter(|to| *to != from) {
+                            did = Some(Did::Move(from, to));
+                        }
                     }
                 }
             });

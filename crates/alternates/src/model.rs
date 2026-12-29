@@ -158,11 +158,8 @@ impl Rule {
         let results = places(value, "results");
         let from = input.first().cloned().unwrap_or_default();
         let to = results.first().cloned().unwrap_or_default();
-        let changes = from
-            .into_iter()
-            .enumerate()
-            .map(|(at, glyph)| (glyph, to.get(at).or_else(|| to.first().filter(|_| to.len() == 1)).cloned()))
-            .collect();
+        let changes =
+            from.into_iter().enumerate().map(|(at, glyph)| (glyph, to.get(at).or_else(|| to.first().filter(|_| to.len() == 1)).cloned())).collect();
         let entry = value.get("entry").cloned().unwrap_or_default();
         let lookup = format!(
             "{entry} {} {} {} {} {} {}",
@@ -269,7 +266,8 @@ impl Rule {
         if let Some(name) = &self.name {
             return name.clone();
         }
-        let word = |glyph: &str| character(font, glyph).filter(|c| !c.is_control() && !c.is_whitespace()).map_or_else(|| glyph.to_owned(), String::from);
+        let word =
+            |glyph: &str| character(font, glyph).filter(|c| !c.is_control() && !c.is_whitespace()).map_or_else(|| glyph.to_owned(), String::from);
         if !self.fits {
             let all: Vec<String> = self.places.iter().flatten().filter_map(|place| place.first()).map(|glyph| word(glyph)).collect();
             return if all.is_empty() { "Rule by Hand".to_owned() } else { all.join(" ") };

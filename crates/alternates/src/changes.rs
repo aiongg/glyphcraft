@@ -141,7 +141,7 @@ impl Changes {
         words_in(ui, arrow, if rtl { "←" } else { "→" }, FontId::proportional(size::WORDS), look.quiet, Align2::CENTER_CENTER);
         let mut did = None;
         let mut x = left + CELL + 28.0;
-        let mut anchor = None;
+        let anchor;
         if let Some(to) = to {
             let spot = cell(x);
             let response = ui.interact(spot, id.with("to"), Sense::click());

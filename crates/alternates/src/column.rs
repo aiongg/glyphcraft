@@ -45,7 +45,7 @@ impl Column {
         let look = Look::of(ui);
         under(ui, rect);
         let inner = rect.shrink2(vec2(gap::M, 0.0));
-        words_as(ui, inner, title, Face::Heading, look.text);
+        words_as(ui, inner, title, Face::Bold, look.text);
         let wide = ui.painter().layout_no_wrap(title.to_owned(), FontId::proportional(size::WORDS), look.text).size().x;
         let count_at = inner.with_min_x(inner.left() + wide + gap::M);
         words_in(ui, count_at, &count.to_string(), FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
@@ -120,11 +120,7 @@ impl Column {
                         }
                         Line::Glyphs(glyphs) => {
                             for (column, (member, name)) in glyphs.iter().enumerate() {
-                                let x = if rtl {
-                                    all.right() - gap::M - (column + 1) as f32 * CELL
-                                } else {
-                                    start + column as f32 * CELL
-                                };
+                                let x = if rtl { all.right() - gap::M - (column + 1) as f32 * CELL } else { start + column as f32 * CELL };
                                 let place = Rect::from_min_size(pos2(x, y), vec2(CELL, CELL));
                                 let response = ui.interact(place, id.with(("glyph", from.to_bits(), column)), Sense::click());
                                 if self.chosen.contains(member) {
