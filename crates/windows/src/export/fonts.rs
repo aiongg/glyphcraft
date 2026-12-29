@@ -158,7 +158,7 @@ impl Export {
             if ticked.len() < styles.len() {
                 super::set(&mut params, "instances", json!(ticked.iter().map(|one| &one.name).collect::<Vec<_>>()));
             }
-            self.shared(&mut params, self.choices.color);
+            self.shared(&mut params, self.choices.color, self.choices.each_palette);
             runs.push(params);
         }
         runs
@@ -179,16 +179,19 @@ impl Export {
         if ticked.len() < variable.len() {
             super::set(&mut params, "settings", json!(ticked));
         }
-        self.shared(&mut params, self.choices.variable_color);
+        self.shared(&mut params, self.choices.variable_color, self.choices.variable_each_palette);
         Some(params)
     }
 
-    fn shared(&self, params: &mut Value, color: bool) {
+    fn shared(&self, params: &mut Value, color: bool, each_palette: bool) {
         if !self.without.is_empty() {
             super::set(params, "removeGlyphs", json!(self.without));
         }
         if !color {
             super::set(params, "color", json!(false));
+        } else if each_palette {
+            // The export writes nothing more for a font with one palette.
+            super::set(params, "eachPalette", json!(true));
         }
     }
 
@@ -212,7 +215,9 @@ impl Export {
         let fixed = !self.static_runs(styles, variable).is_empty();
         let collects = self.collects(styles, variable);
         let plain = self.choices.formats.iter().take(2).filter(|on| **on).count();
-        let fonts = if collects { fonts.saturating_sub(self.ticked(styles).len() * plain) + plain } else { fonts };
+        // A collection holds the fonts of every palette too.
+        let each = if self.choices.color && self.choices.each_palette && checked.palettes > 1 { checked.palettes + 1 } else { 1 };
+        let fonts = if collects { fonts.saturating_sub(self.ticked(styles).len() * plain * each) + plain } else { fonts };
         let page = (fixed && self.choices.web_page && !collects) || (self.choices.variable_web_page && self.variable_run(variable).is_some());
         Some(fonts + usize::from(page) + usize::from(fixed && self.choices.name_list))
     }
@@ -276,6 +281,9 @@ impl Export {
                     }
                     if checked.color {
                         option(ui, "Color", &mut choices.color, None);
+                        if checked.palettes > 1 && choices.color {
+                            option(ui, "One Font for Each Palette", &mut choices.each_palette, None);
+                        }
                     }
                 });
             },
@@ -329,6 +337,9 @@ impl Export {
                     option(ui, "Web Page", &mut choices.variable_web_page, None);
                     if checked.color {
                         option(ui, "Color", &mut choices.variable_color, None);
+                        if checked.palettes > 1 && choices.variable_color {
+                            option(ui, "One Font for Each Palette", &mut choices.variable_each_palette, None);
+                        }
                     }
                 });
             },

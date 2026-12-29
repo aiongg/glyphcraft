@@ -23,6 +23,8 @@ pub struct Checked {
     /// Something in it stops the export.
     pub stops: bool,
     pub color: bool,
+    /// How many color palettes it has.
+    pub palettes: usize,
     /// The fonts of this family that are installed from elsewhere.
     pub elsewhere: Vec<String>,
     problems: Vec<Problem>,
@@ -186,6 +188,7 @@ impl Export {
             Some(Ok(found)) => {
                 out.files = found.get("files").filter(|_| fresh).and_then(Value::as_u64).and_then(|files| usize::try_from(files).ok());
                 out.color = found.get("color").and_then(Value::as_bool).unwrap_or(false);
+                out.palettes = found.get("palettes").and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok()).unwrap_or(0);
                 out.elsewhere = list(found, "installedElsewhere").filter_map(|path| path.as_str().map(str::to_owned)).collect();
                 out.problems.extend(list(found, "errors").take(MOST).map(|one| error(font, &self.without, one)));
                 out.stops = !out.problems.is_empty();

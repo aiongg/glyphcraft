@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use super::compile::{self, Dest, FontSource, Pick, Report, Request, Sink};
 use super::export_check::{self, Build};
 use super::export_fonts::{self, Together};
+use super::export_palettes;
 use super::export_settings::{self, Tab};
 use super::test_install::{self, Built};
 use super::*;
@@ -27,7 +28,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Export Static Fonts",
             [],
             None,
-            "{instances?: [string], keepGlyphs?: [names], removeGlyphs?: [names], outlines?: \"truetype\"|\"cff\", containers?: [\"plain\"|\"woff\"|\"woff2\"], destination?: string, removeOverlap?: bool, autohint?: bool, color?: bool, cbdt?: bool, timestamp?: number|\"now\", versionStamp?: bool, strict?: bool, useDestination?: bool, testInstall?: bool} compile the active document's exportable instances (or the named ones; a font without instances exports its first master) to static fonts with TrueType (.ttf) or CFF (.otf) outlines, in each container asked for (default plain; WOFF and WOFF2 are .woff and .woff2). An instance between masters is built from the font interpolated at it. keepGlyphs: only these glyphs of the ones that export, with .notdef and space; removeGlyphs: all but these. The parts that a kept glyph is drawn with are built into it, and the document stays as it is. strict (default true): an instance to export whose glyphs have incompatible layers stops the export, naming the glyphs, and nothing is written; false skips and lists it and exports the others. A designspace without axes is refused when it states a location, or when it has two or more sources and instances to build. destination: a folder, created when missing, where each file is named by the instance's fileName parameter, else its PostScript name (with `Unnamed font` standing in for a missing family name in a .glyphs source, and the document's file name in any other), in the sub-folder an instance's Export Folder parameter names (`..` climbs out of the destination); or one file path ending in .ttf, .otf, .woff or .woff2, which sets the outlines and container when they are not given and receives the first instance that can be built (with strict, an incompatible one before it stops the export); without it the fonts are returned as dataBase64. Existing files are replaced; a failing export writes nothing. removeOverlap: merge overlapping contours in every glyph, and turn a composite whose components overlap into one outline unless the parameter Keep Overlapping Components is on (default true; a glyph whose overlaps cannot be removed keeps them, with a warning; a TrueType composite that keeps overlapping components is marked as overlapping). autohint: with CFF outlines, run the PostScript autohinter on every glyph without manual PostScript hints, except those the Disable autohinting for glyphs parameter lists; with TrueType outlines, run the TrueType autohinter on every glyph with the instance's TTFAutohint options and control instructions, in place of the manual TrueType instructions, and then, when the TTFAutohint binary path parameter names a program (desktop only), that program on the finished font (if it fails, the built-in result is written with a warning) (an instance's Autohint parameter overrides this option; default false). color: false leaves out every color table, whatever the font and its instances state, so the font has the normal drawings only (default true). cbdt: also write CBDT and CBLC bitmap tables from the iColor layers (default false). timestamp: seconds since the Unix epoch for the head table (default SOURCE_DATE_EPOCH, else now). versionStamp: append `;GlyphCraft <version>` to the version string (name ID 5) unless the font states its own (default true). A successful export to a destination keeps its outline format, containers, removeOverlap, autohint, cbdt and destination folder for the document as the Export dialog's OTF settings (file.exportSettings), which file.exportAll reuses; useDestination: whether the dialog's Export Destination box was ticked, kept with them (default true) → {fonts: [{instance, source, format, outlines, glyphs, warnings, files: [{name, container, bytes, path? | dataBase64?}]}], skipped: [{instance, source, reason, error? (true: two of its glyphs have one code point, so it is not written, and the other fonts are), codepoints?: [{codepoint, glyphs: [name, name]}], files?: [{name, container}]}], warnings}; with one file also {path? | dataBase64?, bytes, glyphs, glyphOrder}",
+            "{instances?: [string], keepGlyphs?: [names], removeGlyphs?: [names], outlines?: \"truetype\"|\"cff\", containers?: [\"plain\"|\"woff\"|\"woff2\"], destination?: string, removeOverlap?: bool, autohint?: bool, color?: bool, eachPalette?: bool, cbdt?: bool, timestamp?: number|\"now\", versionStamp?: bool, strict?: bool, useDestination?: bool, testInstall?: bool} compile the active document's exportable instances (or the named ones; a font without instances exports its first master) to static fonts with TrueType (.ttf) or CFF (.otf) outlines, in each container asked for (default plain; WOFF and WOFF2 are .woff and .woff2). An instance between masters is built from the font interpolated at it. keepGlyphs: only these glyphs of the ones that export, with .notdef and space; removeGlyphs: all but these. The parts that a kept glyph is drawn with are built into it, and the document stays as it is. strict (default true): an instance to export whose glyphs have incompatible layers stops the export, naming the glyphs, and nothing is written; false skips and lists it and exports the others. A designspace without axes is refused when it states a location, or when it has two or more sources and instances to build. destination: a folder, created when missing, where each file is named by the instance's fileName parameter, else its PostScript name (with `Unnamed font` standing in for a missing family name in a .glyphs source, and the document's file name in any other), in the sub-folder an instance's Export Folder parameter names (`..` climbs out of the destination); or one file path ending in .ttf, .otf, .woff or .woff2, which sets the outlines and container when they are not given and receives the first instance that can be built (with strict, an incompatible one before it stops the export); without it the fonts are returned as dataBase64. Existing files are replaced; a failing export writes nothing. removeOverlap: merge overlapping contours in every glyph, and turn a composite whose components overlap into one outline unless the parameter Keep Overlapping Components is on (default true; a glyph whose overlaps cannot be removed keeps them, with a warning; a TrueType composite that keeps overlapping components is marked as overlapping). autohint: with CFF outlines, run the PostScript autohinter on every glyph without manual PostScript hints, except those the Disable autohinting for glyphs parameter lists; with TrueType outlines, run the TrueType autohinter on every glyph with the instance's TTFAutohint options and control instructions, in place of the manual TrueType instructions, and then, when the TTFAutohint binary path parameter names a program (desktop only), that program on the finished font (if it fails, the built-in result is written with a warning) (an instance's Autohint parameter overrides this option; default false). color: false leaves out every color table, whatever the font and its instances state, so the font has the normal drawings only (default true). eachPalette: with color, write besides these fonts one more of each for every palette when there are two or more, holding that palette only, as its first; the family name gets the palette's name (`Palette 2` by its place without one), as do the PostScript, unique, typographic and WWS names and the file names; a master without that palette gives its first. Each such entry of `fonts` has palette: that name (default false). cbdt: also write CBDT and CBLC bitmap tables from the iColor layers (default false). timestamp: seconds since the Unix epoch for the head table (default SOURCE_DATE_EPOCH, else now). versionStamp: append `;GlyphCraft <version>` to the version string (name ID 5) unless the font states its own (default true). A successful export to a destination keeps its outline format, containers, removeOverlap, autohint, cbdt and destination folder for the document as the Export dialog's OTF settings (file.exportSettings), which file.exportAll reuses; useDestination: whether the dialog's Export Destination box was ticked, kept with them (default true) → {fonts: [{instance, source, format, outlines, glyphs, warnings, files: [{name, container, bytes, path? | dataBase64?}]}], skipped: [{instance, source, reason, error? (true: two of its glyphs have one code point, so it is not written, and the other fonts are), codepoints?: [{codepoint, glyphs: [name, name]}], files?: [{name, container}]}], warnings}; with one file also {path? | dataBase64?, bytes, glyphs, glyphOrder}",
             has_doc,
             export_static
         ).files(const { &[FileParam::write("destination")] }).writes_files(),
@@ -231,8 +232,29 @@ pub(super) fn static_fonts(s: &mut Session, p: &Value, mut together: Option<&mut
     if report.fonts.is_empty() {
         return Err(export_check::nothing_written(&subjects, &report.skipped));
     }
+    let variants = export_palettes::asked(&p, font, &doc.title, &mut report.warnings)?;
+    if !variants.is_empty() {
+        if matches!(req.dest, Dest::File(_)) {
+            return Err(p.bad("`destination` is one file, but `eachPalette` writes several: give a folder"));
+        }
+        compile::check_size(&req, jobs.len().saturating_mul(variants.len().saturating_add(1)))?;
+    }
+    // What a palette's fonts skip, the fonts with every palette have skipped and listed.
+    let mut palettes: Vec<(String, Report)> = Vec::with_capacity(variants.len());
+    for variant in variants {
+        let mut one = Report::default();
+        compile::build(&variant.font, FontSource::of(doc), s.glyph_data_of(doc)?, &jobs, &req, sink, &mut one)
+            .map_err(|e| export_check::refusal(&subjects, Some(e)))?;
+        for warning in one.warnings.drain(..) {
+            if !report.warnings.contains(&warning) {
+                report.warnings.push(warning);
+            }
+        }
+        palettes.push((variant.palette, one));
+    }
     let built = |report: &Report| -> Vec<Built> {
-        let files = report.fonts.iter().flat_map(|f| &f.files).filter(|f| f.container == compile::Container::Plain);
+        let all = std::iter::once(report).chain(palettes.iter().map(|(_, one)| one));
+        let files = all.flat_map(|one| &one.fonts).flat_map(|f| &f.files).filter(|f| f.container == compile::Container::Plain);
         files.map(|f| Built { name: f.name.clone(), path: f.path.clone(), data: f.data.clone() }).collect()
     };
     if let Some(own) = own {
@@ -255,13 +277,22 @@ pub(super) fn static_fonts(s: &mut Session, p: &Value, mut together: Option<&mut
     };
     // The bytes of fonts that were only installed are not sent back.
     let in_reply = installed.is_none() && !together.is_some_and(|together| together.installs);
-    let mut result = json!({ "fonts": report.fonts_json(in_reply), "skipped": report.skipped, "warnings": report.warnings });
+    let mut fonts = report.fonts_json(in_reply);
+    for (palette, one) in &palettes {
+        fonts.extend(one.fonts_json(in_reply).into_iter().map(|mut font| {
+            if let Some(font) = font.as_object_mut() {
+                font.insert("palette".into(), json!(palette));
+            }
+            font
+        }));
+    }
+    let mut result = json!({ "fonts": fonts, "skipped": report.skipped, "warnings": report.warnings });
     if let (Some(installed), Value::Object(m)) = (installed, &mut result) {
         m.insert("installed".into(), json!(installed));
     }
     // One file: its path or data, size and glyph order at the top, as callers that export a
     // single font read them.
-    if let (Some(font), Value::Object(m)) = (report.fonts.first().filter(|_| report.file_count() == 1), &mut result) {
+    if let (Some(font), Value::Object(m)) = (report.fonts.first().filter(|_| report.file_count() == 1 && palettes.is_empty()), &mut result) {
         if let Some(file) = font.files.first() {
             match (&file.path, &file.data) {
                 (Some(path), _) => m.insert("path".into(), json!(path.to_string_lossy())),
