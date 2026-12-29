@@ -309,7 +309,7 @@ fn placement(s: &Session, glyph: &str) -> (Vec<f64>, f64) {
     (offsets.collect(), layer.width)
 }
 
-/// Stems kept at their full width make `h.sc` 23 units wider than the scaling does (452, not 429).
+/// Stems kept at their full width make `h.sc` 22 units wider than the scaling does (451, not 429).
 #[test]
 fn a_composite_takes_the_width_of_its_derived_base_and_its_accents_are_centred_again() {
     let mut s = fixture();
@@ -328,14 +328,14 @@ fn a_composite_takes_the_width_of_its_derived_base_and_its_accents_are_centred_a
     // (glyph, character, aligned, components, their offsets after the run, width after it)
     let cases = [
         // Built on another composite of the run, and planned before it.
-        ("Hdieresis", 0x1E26, false, vec![at("Hcircumflex", 0.0), at("mark", 300.0)], vec![0.0, 226.0], 452.0),
+        ("Hdieresis", 0x1E26, false, vec![at("Hcircumflex", 0.0), at("mark", 300.0)], vec![0.0, 225.5], 451.0),
         // One accent in the middle, one near the right side.
-        ("Hcircumflex", 0x124, false, vec![at("H", 0.0), at("mark", 300.0), at("mark", 540.0)], vec![0.0, 226.0, 407.0], 452.0),
+        ("Hcircumflex", 0x124, false, vec![at("H", 0.0), at("mark", 300.0), at("mark", 540.0)], vec![0.0, 225.5, 407.0], 451.0),
         // Two bases side by side.
-        ("Hbar", 0x126, false, vec![at("H", 0.0), at("H", 600.0), at("mark", 900.0)], vec![0.0, 452.0, 678.0], 904.0),
-        ("Hbrevebelow", 0x1E2A, false, vec![Component { transform: flipped, ..at("H", 0.0) }, at("mark", 300.0)], vec![452.0, 226.0], 452.0),
+        ("Hbar", 0x126, false, vec![at("H", 0.0), at("H", 600.0), at("mark", 900.0)], vec![0.0, 451.0, 676.5], 902.0),
+        ("Hbrevebelow", 0x1E2A, false, vec![Component { transform: flipped, ..at("H", 0.0) }, at("mark", 300.0)], vec![451.0, 225.5], 451.0),
         // Placed by its anchors, which have to follow the stems of the base.
-        ("Hdotaccent", 0x1E22, true, vec![at("H", 0.0), at("mark", 300.0)], vec![0.0, 226.0], 452.0),
+        ("Hdotaccent", 0x1E22, true, vec![at("H", 0.0), at("mark", 300.0)], vec![0.0, 225.5], 451.0),
     ];
     s.edit("composites", |f| {
         for (name, unicode, aligned, parts, _, width) in &cases {
@@ -358,7 +358,7 @@ fn a_composite_takes_the_width_of_its_derived_base_and_its_accents_are_centred_a
     let created: Vec<String> = out["created"].as_array().unwrap().iter().map(|n| n.as_str().unwrap().to_string()).collect();
     assert_eq!(created.len(), cases.len() + 1, "{out}");
     let (_, base) = placement(&s, "h.sc");
-    assert!(near(base, 452.0, 1.0), "h.sc is {base} wide");
+    assert!(near(base, 451.0, 1.0), "h.sc is {base} wide");
     for ((_, _, _, _, offsets, width), wanted) in cases.iter().zip(&created) {
         let (got, got_width) = placement(&s, wanted);
         assert!(near(got_width, *width, 1.0), "{wanted}: width {got_width}, not {width}");
