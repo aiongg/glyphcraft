@@ -213,6 +213,18 @@ impl Palettes {
         Palettes::new(self.palettes.iter().cloned().chain([colours]).collect())
     }
 
+    /// The palette at `from` moved to stand at `to`.
+    pub fn move_palette(&self, from: usize, to: usize) -> Result<Palettes, ColorError> {
+        let count = self.palettes.len();
+        if from >= count || to >= count {
+            return Err(ColorError::BadPalettes(format!("there is no palette {}; the font has {count}, counted from 0", from.max(to))));
+        }
+        let mut palettes = self.palettes.clone();
+        let one = palettes.remove(from);
+        palettes.insert(to, one);
+        Ok(Palettes { rows: self.rows, palettes })
+    }
+
     /// Palette `index` removed; refused for the last one ([`ColorError::LastPalette`]).
     pub fn remove_palette(&self, index: usize) -> Result<Palettes, ColorError> {
         if index >= self.palettes.len() {
@@ -506,6 +518,8 @@ pub enum Change {
     RemovedRow(usize),
     /// The palette was removed; the palettes after it moved down by one.
     RemovedPalette(usize),
+    /// The palette at `from` now stands at `to`; the ones between moved by one.
+    MovedPalette { from: usize, to: usize },
 }
 
 /// The `Color Palettes` value that stores `palettes`, in the form of `previous` (the value
@@ -543,6 +557,19 @@ fn unit_number(component: u8) -> Value {
     Value::Number(Number::float(v).unwrap_or_else(|| Number::int(0)))
 }
 
+/// Where the palette that now stands at `at` was, after one moved from `from` to `to`.
+fn moved_from(at: usize, from: usize, to: usize) -> usize {
+    if at == to {
+        from
+    } else if from < to && (from..to).contains(&at) {
+        at + 1
+    } else if to < from && at > to && at <= from {
+        at - 1
+    } else {
+        at
+    }
+}
+
 fn v4_value(previous: Option<&Dict>, palettes: &Palettes, change: Change) -> Value {
     let mut top = previous.cloned().unwrap_or_default();
     let old: &[Value] = previous.and_then(|d| d.get("palettes")).and_then(Value::as_array).map_or(&[], |a| a.items.as_slice());
@@ -553,6 +580,7 @@ fn v4_value(previous: Option<&Dict>, palettes: &Palettes, change: Change) -> Val
         .map(|(i, colours)| {
             let from = match change {
                 Change::RemovedPalette(r) if i >= r => i + 1,
+                Change::MovedPalette { from, to } => moved_from(i, from, to),
                 _ => i,
             };
             let mut d = old.get(from).and_then(Value::as_dict).cloned().unwrap_or_default();

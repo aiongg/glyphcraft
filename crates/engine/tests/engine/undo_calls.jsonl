@@ -82,6 +82,7 @@
 {"run":["color.generateDarkPalette",{"palette":0}],"on":"color"}
 {"run":["colorPalette.addColor",{"color":"#FF0000"}]}
 {"run":["colorPalette.addPalette",{}]}
+{"run":["colorPalette.movePalette",{"palette":1,"to":0}],"after":[["colorPalette.addColor",{"color":"#FF0000"}],["colorPalette.addPalette",{}],["colorPalette.setColor",{"color":"#FFFF00","index":0,"palette":1}]]}
 {"run":["colorPalette.removeColor",{"index":1}],"on":"color"}
 {"run":["colorPalette.removePalette",{"palette":0}],"after":[["colorPalette.addColor",{}],["colorPalette.addPalette",{}]]}
 {"run":["colorPalette.setColor",{"color":"#FFFF00","index":0,"palette":1}],"after":[["colorPalette.addColor",{}],["colorPalette.addPalette",{}]]}

@@ -4,7 +4,7 @@
 //!
 //! Package M11.2 (`docs/plans/M11.md` § 4 › M11.2) fills [`specs`]; rows: `colorPalette.list`,
 //! `colorPalette.addColor`, `colorPalette.removeColor`, `colorPalette.setColor`,
-//! `colorPalette.addPalette`, `colorPalette.removePalette`.
+//! `colorPalette.addPalette`, `colorPalette.removePalette`, `colorPalette.movePalette`.
 //!
 //! Every command takes an optional `master`: without it the font's `Color Palettes` is read and
 //! edited; with it, that master's own, which an edit creates from the font's palettes when the
@@ -16,9 +16,10 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use glyphcraft_color::MAX_PALETTES;
+use glyphcraft_color::export::{COLOR_PALETTE_FOR_CPAL, COLOR_PALETTE_FOR_SVG, palette_number};
 use glyphcraft_color::palette::{self, COLOR_PALETTES_PARAM, Change, FOREGROUND_INDEX, MAX_NAME_CHARS, Palettes, Rgba};
-use glyphcraft_model::plist::Value as Plist;
-use glyphcraft_model::{Color, Font, Layer, ModelError, PaletteEntry, Shape, ShapeAttrs};
+use glyphcraft_model::plist::{Number, Value as Plist};
+use glyphcraft_model::{Color, Font, Layer, ModelError, PaletteEntry, Params as FontParams, Shape, ShapeAttrs};
 use serde_json::{Value, json};
 
 use super::*;
@@ -83,6 +84,15 @@ pub fn specs() -> Vec<CommandSpec> {
             "{palette: number, master?: id} remove one palette; the palettes after it move down by one. The last palette cannot be removed → {removed: palette, palettes: count}",
             has_doc,
             remove_palette
+        ),
+        cmd!(
+            "colorPalette.movePalette",
+            "Move Palette",
+            [],
+            None,
+            "{palette: number, to: number, master?: id} move one palette to another place; the ones between move by one. The first palette is the one apps show that offer no choice. Colors, names and backgrounds go with their palette, and instances whose `Color Palette for CPAL` or `for SVG` names a palette keep naming the same one → {palette: its new number, palettes: count}",
+            has_doc,
+            move_palette
         ),
     ]
 }
@@ -268,6 +278,71 @@ fn remove_palette(s: &mut Session, raw: &Value) -> Result<Value> {
     let next = palettes.remove_palette(which).map_err(|e| p.bad(e.to_string()))?;
     save(s, "Remove Palette", master.as_deref(), &next, Change::RemovedPalette(which), |_| Ok(()))?;
     Ok(json!({"removed": which, "palettes": next.palettes().len()}))
+}
+
+fn move_palette(s: &mut Session, raw: &Value) -> Result<Value> {
+    let p = Params::new("colorPalette.movePalette", raw)?;
+    let font = s.font()?;
+    let master = owner(&p, font)?;
+    let (_, palettes) = current(&p, font, master.as_deref())?;
+    let (from, to) = (required(&p, "palette")?, required(&p, "to")?);
+    let next = palettes.move_palette(from, to).map_err(|e| p.bad(e.to_string()))?;
+    if from != to {
+        // Instances name palettes of the font; a master's own have no say there.
+        let follows = master.is_none();
+        save(s, "Move Palette", master.as_deref(), &next, Change::MovedPalette { from, to }, |font| {
+            if follows {
+                follow(font, from, to);
+            }
+            Ok(())
+        })?;
+    }
+    Ok(json!({"palette": to, "palettes": next.palettes().len()}))
+}
+
+/// Gives the parameters that name a palette by its number the number it has now.
+fn follow(font: &mut Font, from: usize, to: usize) {
+    let now = |at: usize| {
+        if at == from {
+            to
+        } else if from < to && at > from && at <= to {
+            at - 1
+        } else if to < from && at >= to && at < from {
+            at + 1
+        } else {
+            at
+        }
+    };
+    let renumbered = |params: &FontParams| -> Vec<(&'static str, usize)> {
+        [COLOR_PALETTE_FOR_CPAL, COLOR_PALETTE_FOR_SVG]
+            .into_iter()
+            .filter_map(|key| {
+                let at = params.get(key).and_then(palette_number)?;
+                (now(at) != at).then(|| (key, now(at)))
+            })
+            .collect()
+    };
+    let set = |params: &mut FontParams, changes: Vec<(&'static str, usize)>| {
+        for (key, at) in changes {
+            params.set(key, Plist::Number(Number::int(i64::try_from(at).unwrap_or(0))));
+        }
+    };
+    let changes = renumbered(&font.info.params);
+    if !changes.is_empty() {
+        set(&mut Arc::make_mut(&mut font.info).params, changes);
+    }
+    if font.masters.iter().any(|m| !renumbered(&m.params).is_empty()) {
+        for m in Arc::make_mut(&mut font.masters) {
+            let changes = renumbered(&m.params);
+            set(&mut m.params, changes);
+        }
+    }
+    if font.instances.iter().any(|i| !renumbered(&i.params).is_empty()) {
+        for i in Arc::make_mut(&mut font.instances) {
+            let changes = renumbered(&i.params);
+            set(&mut i.params, changes);
+        }
+    }
 }
 
 fn remove_color(s: &mut Session, raw: &Value) -> Result<Value> {

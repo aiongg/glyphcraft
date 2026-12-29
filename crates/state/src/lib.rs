@@ -317,6 +317,8 @@ pub struct Stand {
     pub groups_at: Option<(&'static str, Option<String>)>,
     /// The pairs selected in the panel Kerning, for the dialogs about kerning.
     pub pairs: KernPairs,
+    /// The column of the font's color palettes that the canvas shows (20.1.1).
+    pub color_palette: usize,
     /// The panel that puts the cursor into its first field when it is drawn next, by its number.
     pub cursor_in: Option<&'static str>,
     /// The picture behind the open letter is selected.

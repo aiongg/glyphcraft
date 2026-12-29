@@ -63,6 +63,11 @@ pub fn menu_check(ui: &mut Ui, label: &str, on: Option<bool>) -> bool {
     row.show(ui).ran
 }
 
+/// A row with a check mark while `on`, and a value at its end. `true` when it was picked.
+pub fn menu_valued(ui: &mut Ui, label: &str, on: bool, value: &str) -> bool {
+    MenuItem::new(label.to_owned()).check(on).shortcut(value.to_owned()).show(ui).ran
+}
+
 /// A row with a color before its name, and a check mark over the color when `on`. `true` when it was picked.
 pub fn menu_color(ui: &mut Ui, label: &str, colour: Color32, on: bool) -> bool {
     let [r, g, b, _] = colour.to_array().map(|part| f32::from(part) / 255.0);

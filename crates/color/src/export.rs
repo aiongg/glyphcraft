@@ -127,6 +127,11 @@ impl Switches {
     }
 }
 
+/// The palette that a `Color Palette for CPAL` or `for SVG` value names.
+pub fn palette_number(v: &Value) -> Option<usize> {
+    whole_number(v).and_then(|n| usize::try_from(n).ok())
+}
+
 /// A parameter value that is a whole number of at least 0, stored as a number or as text.
 fn whole_number(v: &Value) -> Option<u64> {
     let n = match v {
