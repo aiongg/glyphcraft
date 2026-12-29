@@ -75,6 +75,8 @@ struct Pic {
     /// What they turn into.
     to: Option<Box<Pic>>,
     note: String,
+    /// The width places the drawing only: the table does not hold it, so it is no difference.
+    width_unheld: bool,
 }
 
 /// What one file holds of an item.
@@ -128,19 +130,33 @@ struct Face<'a> {
     glyphs: u32,
     upm: u16,
     /// The outline of a glyph and a number that stands for it.
-    drawn: RefCell<HashMap<u32, (Rc<str>, u64)>>,
+    drawn: RefCell<HashMap<u32, Drawing>>,
     work: Flag<usize>,
     open: &'a HashSet<String>,
 }
 
+/// The path of a glyph, its hash, and its leftmost, rightmost and highest point.
+type Drawing = (Rc<str>, u64, f32, f32, f32);
+
 #[derive(Default)]
 struct SvgPen {
+    /// The leftmost and the rightmost point.
+    across: Option<(f32, f32)>,
+    /// The highest point above the baseline.
+    top: f32,
     out: String,
     count: usize,
 }
 
 impl SvgPen {
     fn add(&mut self, letter: char, points: &[f32]) {
+        for &y in points.iter().skip(1).step_by(2) {
+            self.top = self.top.max(y);
+        }
+        for &x in points.iter().step_by(2) {
+            let (left, right) = self.across.unwrap_or((x, x));
+            self.across = Some((left.min(x), right.max(x)));
+        }
         self.count = self.count.saturating_add(1);
         if self.count > MOST_SEGMENTS || points.iter().any(|v| !v.is_finite()) {
             return;
@@ -201,7 +217,7 @@ impl<'a> Face<'a> {
         f64::from(metrics.advance_width(GlyphId::new(gid)).unwrap_or(0.0))
     }
 
-    fn drawn(&self, gid: u32) -> (Rc<str>, u64) {
+    fn drawn(&self, gid: u32) -> Drawing {
         if let Some(found) = self.drawn.borrow().get(&gid) {
             return found.clone();
         }
@@ -214,7 +230,8 @@ impl<'a> Face<'a> {
         }
         let mut hasher = DefaultHasher::new();
         pen.out.hash(&mut hasher);
-        let made = (Rc::<str>::from(pen.out), hasher.finish());
+        let (left, right) = pen.across.unwrap_or_default();
+        let made = (Rc::<str>::from(pen.out), hasher.finish(), left, right, pen.top);
         self.drawn.borrow_mut().insert(gid, made.clone());
         made
     }
@@ -225,6 +242,21 @@ impl<'a> Face<'a> {
         for &gid in gids.iter().take(64) {
             pic.glyphs.push(Placed { gid, x: pic.width, ..Placed::default() });
             pic.width += self.advance(gid);
+        }
+        pic
+    }
+
+    /// [`Face::row`] for glyphs shown by themselves: a mark, which has no width, gets the room of its drawing.
+    fn seen(&self, gids: &[u32]) -> Pic {
+        let mut pic = Pic::default();
+        for &gid in gids.iter().take(64) {
+            let (advance, drawing) = (self.advance(gid), self.drawn(gid));
+            let (left, right) = (f64::from(drawing.2), f64::from(drawing.3));
+            let (x, width) = if advance == 0.0 && right > left { (pic.width - left, right - left) } else { (pic.width, advance) };
+            // A mark drawn above the capitals comes down to where a capital ends.
+            let y = if advance == 0.0 { (f64::from(self.upm) * 0.75 - f64::from(drawing.4)).min(0.0) } else { 0.0 };
+            pic.glyphs.push(Placed { gid, x, y, ..Placed::default() });
+            pic.width += width;
         }
         pic
     }
@@ -256,7 +288,7 @@ fn view_of(face: &Face<'_>, tag: &str) -> std::result::Result<View, String> {
         "OS/2" => fields::metrics(face),
         "hhea" => fields::line_spacing(face),
         "name" => fields::names(face),
-        "head" | "maxp" | "post" | "vhea" | "gasp" | "fvar" | "STAT" | "DSIG" => fields::plain(face, tag),
+        "head" | "maxp" | "post" | "vhea" | "gasp" => fields::plain(face, tag),
         "glyf" | "CFF" | "CFF2" => fields::outlines(face, tag),
         "cmap" => fields::characters(face),
         "hmtx" | "vmtx" => fields::widths(face, tag),
@@ -317,7 +349,8 @@ fn pic_sign(face: &Face<'_>, pic: &Pic, out: &mut String) {
         };
         out.push_str(&format!(" {shape} {} {};", placed.x.round(), placed.y.round()));
     }
-    out.push_str(&format!("w{} {}", pic.width.round(), pic.note));
+    let width = if pic.width_unheld { 0.0 } else { pic.width.round() };
+    out.push_str(&format!("w{width} {}", pic.note));
     if let Some(to) = &pic.to {
         out.push('>');
         pic_sign(face, to, out);

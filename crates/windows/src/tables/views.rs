@@ -227,10 +227,12 @@ fn rows(ui: &mut Ui, looked: &Looked<'_>, wide: &mut BTreeSet<String>) {
                 let Some(cell) = item.get(name) else { continue };
                 let pics: Vec<&Value> = cell.get("pics").and_then(Value::as_array).into_iter().flatten().collect();
                 let (mut x, mut y, mut drawn) = (0.0, 0.0, 0);
+                // Room for what follows the chips: "+8", and the count of the rules no chip says.
+                let after_chips = if text(cell, "text").is_empty() { 44.0 } else { 44.0 + 140.0_f32.min(room / 2.0) };
                 for pic in &pics {
                     let chip = chip_width(pic, upm).min(room);
                     // A row that is not opened keeps to one line, with room for what follows.
-                    if x + chip > room - if open { 0.0 } else { 44.0 } && x > 0.0 {
+                    if x + chip > room - if open { 0.0 } else { after_chips } && x > 0.0 {
                         if !open {
                             break;
                         }
@@ -360,8 +362,11 @@ fn chart(ui: &mut Ui, looked: &Looked<'_>) {
         let full = ui.available_width() - 10.0;
         if charted {
             let columns: &[(usize, &str)] = if looked.two { &[(0, "a"), (1, "b")] } else { &[(0, "a")] };
-            let wide = (full - gap::S * (columns.len() - 1) as f32) / columns.len() as f32;
-            ui.horizontal(|ui| {
+            // Where two charts beside each other would leave the letters no room, one stands over the other.
+            let stacked = looked.two && full < 600.0;
+            let wide = if stacked { full } else { (full - gap::S * (columns.len() - 1) as f32) / columns.len() as f32 };
+            let layout = if stacked { egui::Layout::top_down(egui::Align::Min) } else { egui::Layout::left_to_right(egui::Align::Min) };
+            ui.with_layout(layout, |ui| {
                 ui.spacing_mut().item_spacing.x = gap::S;
                 for &(side, name) in columns {
                     let (rect, _) = ui.allocate_exact_size(vec2(wide, CHART), Sense::hover());
@@ -373,7 +378,11 @@ fn chart(ui: &mut Ui, looked: &Looked<'_>) {
             });
             ui.add_space(gap::S);
         }
-        let across = if full < 560.0 || looked.two { 2 } else { 4 };
+        let across = match (looked.two, full < 560.0) {
+            (true, true) => 1,
+            (false, false) => 4,
+            _ => 2,
+        };
         let each = (full - gap::XL * (across - 1) as f32) / across as f32;
         ui.spacing_mut().item_spacing = vec2(gap::XL, 0.0);
         for line in values.chunks(across) {

@@ -62,10 +62,11 @@ fn width_class(value: u16) -> String {
 pub(super) fn metrics(face: &Face<'_>) -> std::result::Result<View, String> {
     let os2 = face.font.os2().map_err(read_error)?;
     let mut lines = vec![("Win Ascent".to_owned(), f64::from(os2.us_win_ascent())), ("Typo Ascender".to_owned(), f64::from(os2.s_typo_ascender()))];
-    if let Some(value) = os2.s_cap_height() {
+    // A height of 0 is one the font does not give.
+    if let Some(value) = os2.s_cap_height().filter(|value| *value != 0) {
         lines.push(("Cap Height".to_owned(), f64::from(value)));
     }
-    if let Some(value) = os2.sx_height() {
+    if let Some(value) = os2.sx_height().filter(|value| *value != 0) {
         lines.push(("x-Height".to_owned(), f64::from(value)));
     }
     lines.push(("Baseline".to_owned(), 0.0));
@@ -207,7 +208,8 @@ fn plain_name(field: &str) -> Option<&'static str> {
         "xMax" => "Right edge",
         "yMax" => "Top edge",
         "macStyle" => "Style bits",
-        "lowestRecPPEM" => "Smallest size in pixels",
+        "lowestRecPPEM" | "lowestRecPpem" => "Smallest size in pixels",
+        "glyphNames" => "Glyph names",
         "fontDirectionHint" => "Writing direction",
         "indexToLocFormat" => "Outline index format",
         "glyphDataFormat" => "Outline format",
@@ -264,7 +266,7 @@ pub(super) fn plain(face: &Face<'_>, tag: &str) -> std::result::Result<View, Str
 }
 
 fn glyph_entry(face: &Face<'_>, gid: u32, sub: String) -> Entry {
-    Entry { sub, pics: vec![face.row(&[gid])], ..Entry::default() }
+    Entry { sub, pics: vec![face.seen(&[gid])], ..Entry::default() }
 }
 
 /// Each glyph with the bytes its outline takes.
@@ -288,7 +290,11 @@ pub(super) fn outlines(face: &Face<'_>, tag: &str) -> std::result::Result<View, 
     for gid in 0..face.glyphs {
         let name = face.name(gid);
         let size = sizes.get(gid as usize).map_or_else(String::new, |size| format!("{size} B"));
-        view.push(name.clone(), name, "", glyph_entry(face, gid, size));
+        let mut entry = glyph_entry(face, gid, size);
+        for pic in &mut entry.pics {
+            pic.width_unheld = true;
+        }
+        view.push(name.clone(), name, "", entry);
     }
     Ok(view)
 }
