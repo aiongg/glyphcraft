@@ -24,6 +24,7 @@
 //! without history, and the commit makes one undo step and one journal entry.
 #![forbid(unsafe_code)]
 
+mod agent_rules;
 pub mod assets;
 pub mod astray;
 pub mod base_groups;
@@ -834,6 +835,8 @@ pub struct Session {
     host_steps: Option<HostSteps>,
     /// What the window holds while a request runs ([`Session::with_held_texts`]).
     held_texts: Vec<held_texts::HeldText>,
+    /// The command that runs is a request of an agent in the open window ([`agent_rules`]).
+    for_agent: bool,
     /// What happened: commands run, documents opened, saved and closed, hosts' failures ([`events`]).
     events: events::EventLog,
     /// The undo memory budget of each document, in bytes; `None` is [`UNDO_BYTES`].
@@ -1802,6 +1805,9 @@ impl Session {
         if self.depth >= MAX_DEPTH {
             return Err(EngineError::Internal(format!("commands nested more than {MAX_DEPTH} deep at `{id}`")));
         }
+        if self.for_agent {
+            agent_rules::refuse(self, id, params)?;
+        }
         // Steps a command runs itself are its own business; what a request names is checked.
         let checked = match (self.depth, file_access::current()) {
             (0, Some(roots)) => Some(file_access::command::check(self, spec, params, &roots)?),
@@ -1832,7 +1838,8 @@ impl Session {
         let marked = marked.map(|m| doc_ref::lasting(&self.docs, id, &m).into_owned());
         // Snapshot for rollback. It copies pointers and labels, no glyph data, but it does walk
         // each document's history, so queries (which change nothing) skip it.
-        let snapshot = spec.journal.then(|| {
+        let judged = self.for_agent.then(|| agent_rules::Before::of(self));
+        let snapshot = (spec.journal || judged.is_some()).then(|| {
             let view = (self.view_switches, self.tool_state.clone());
             (self.docs.clone(), self.active, self.untitled, self.settings.clone(), self.projects.clone(), view)
         });
@@ -1864,13 +1871,20 @@ impl Session {
         }
         let result = match outcome {
             Ok(r) => r
-                .and_then(|v| self.realign_after(id, snapshot.as_ref().map(|s| s.0.as_slice())).map(|upkeep| with_hint_upkeep(v, upkeep)))
-                .and_then(|v| accept(self).map(|()| v)),
+                .and_then(|v| {
+                    self.realign_after(id, snapshot.as_ref().filter(|_| spec.journal).map(|s| s.0.as_slice()))
+                        .map(|upkeep| with_hint_upkeep(v, upkeep))
+                })
+                .and_then(|v| accept(self).map(|()| v))
+                .and_then(|v| match &judged {
+                    Some(before) => before.judge(self, id, params).map(|()| v),
+                    None => Ok(v),
+                }),
             Err(panic) => Err(EngineError::Internal(format!("`{id}` failed unexpectedly: {panic}"))),
         };
         // What an edit created that a UFO document's file cannot hold (previews and queries skip it).
         let result = match (result, &snapshot) {
-            (Ok(v), Some((before, ..))) if record => Ok(cmd::format_warnings::attach(&self.docs, before, id, v)),
+            (Ok(v), Some((before, ..))) if record && spec.journal => Ok(cmd::format_warnings::attach(&self.docs, before, id, v)),
             (r, _) => r,
         };
         // A cancel the command did not stop at undoes it here; from here on it is too late. Files already written
@@ -1903,6 +1917,7 @@ impl Session {
                 }
                 // A preview is told with the font its interaction began from, a step of a host's `one_step` with the whole of it.
                 if record
+                    && spec.journal
                     && self.batch.is_none()
                     && let Some((before, ..)) = &snapshot
                 {

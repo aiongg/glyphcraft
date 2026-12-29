@@ -159,7 +159,7 @@ it writes `agent-connection.json` (the port) and `agent-control.token` (a secret
 client signs in by a challenge, in which each side proves that it holds the token without sending it. Until then no request
 is read. A file that a crashed window left is recognized, since nothing there can prove it. The protocol is the suite's: use
 `craft_automation::client::ControlClient::connect_challenged`. A port that is taken is shown on the page and tried again
-every five seconds. Turning the switch off, or closing the app, ends every connection. The switch is one for all apps that
+every five seconds. Once the switch is off no request is run; closing the app ends every connection. The switch is one for all apps that
 share the settings folder: another one stops within a second, or at the next request when nothing moves in it. The settings
 are in `agents.json` there. No command and no request changes them.
 
@@ -181,6 +181,12 @@ are the `dialog.` commands and a command that leaves a preview open.
 window, a save beside the window or a drag is open, and for two seconds after the person typed. `app.quit` is also refused
 while Settings or a dialog is open. Without `discard` it is refused while a font has unsaved work; `file.close` is as well.
 A quit that the app has not followed after two seconds is off.
+
+**What an agent does not change.** Nothing kept in Settings, and nothing that is installed. Unsaved work is not given up
+without `discard`: `file.revertTo`, `file.revertToSaved`, `edit.clearHistory` and `file.reviewExternalChanges` with `accept`
+need it, and so does anything that would throw away undone steps, or close or quit over them or over text typed in a
+window. A command that would leave a font linking to a file outside the folder (a picture, an Import Font or Import
+Master source, an included feature file) is refused, also opening such a font. A screenshot's `path` ends in `.png`.
 
 **Files.** Requests are confined as under [Confining file access](#confining-file-access), to the folder on the page:
 files are read from it and written to it. It is a whole path; with a part of a path no file is reached. The app's settings

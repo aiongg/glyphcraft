@@ -70,3 +70,46 @@ fn no_one_gets_in_without_the_token() {
     drop(agents);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn an_agent_does_not_change_settings() {
+    let inside = folder("settings");
+    let roots = AutomationRoots::for_agents(Some(&inside), Some(&inside), None).unwrap();
+    let mut app = App::for_test();
+    let before = app.session.settings().stored().clone();
+    let steps = json!({"steps": [{"command": "settings.set", "params": {"id": "user.sendCrashReports", "value": true}}]});
+    execute(&mut app, &roots, "settings.set", json!({"id": "user.sendCrashReports", "value": true})).unwrap_err();
+    execute(&mut app, &roots, "command.batch", steps).unwrap_err();
+    assert_eq!(*app.session.settings().stored(), before);
+    std::fs::remove_dir_all(inside).unwrap();
+}
+
+#[test]
+fn an_agent_gives_up_no_work_without_discard() {
+    let inside = folder("work");
+    let roots = AutomationRoots::for_agents(Some(&inside), Some(&inside), None).unwrap();
+    let mut app = App::for_test();
+    execute(&mut app, &roots, "file.new", json!({})).unwrap();
+    execute(&mut app, &roots, "file.saveAs", json!({"path": inside.join("a.glyphcraft")})).unwrap();
+    execute(&mut app, &roots, "glyph.newGlyph", json!({"name": "work.one"})).unwrap();
+    execute(&mut app, &roots, "file.revertToSaved", json!({})).unwrap_err();
+    execute(&mut app, &roots, "edit.clearHistory", json!({})).unwrap_err();
+    execute(&mut app, &roots, "edit.undo", json!({})).unwrap();
+    execute(&mut app, &roots, "file.close", json!({})).unwrap_err();
+    execute(&mut app, &roots, "glyph.newGlyph", json!({"name": "work.two"})).unwrap_err();
+    execute(&mut app, &roots, "edit.redo", json!({})).unwrap();
+    std::fs::remove_dir_all(inside).unwrap();
+}
+
+#[test]
+fn an_agent_brings_no_link_that_leaves_its_folder() {
+    let (inside, outside) = (folder("link-inside"), folder("link-outside"));
+    let roots = AutomationRoots::for_agents(Some(&inside), Some(&inside), None).unwrap();
+    let mut app = App::for_test();
+    execute(&mut app, &roots, "file.new", json!({})).unwrap();
+    std::fs::write(outside.join("secret.fea"), "# secret\n").unwrap();
+    let code = format!("include({});", outside.join("secret.fea").display());
+    execute(&mut app, &roots, "font.features.addPrefix", json!({"name": "trap", "code": code})).unwrap_err();
+    std::fs::remove_dir_all(inside).unwrap();
+    std::fs::remove_dir_all(outside).unwrap();
+}

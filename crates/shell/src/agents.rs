@@ -31,6 +31,7 @@ use egui::{Context, Event, ViewportId};
 use glyphcraft_host::agents::{self, Saved, suite};
 use glyphcraft_kit::agents::{Change, Closed, Shown};
 use glyphcraft_kit::engine::file_access::{self, Access, AutomationRoots, Scope};
+use glyphcraft_kit::engine::held_texts::HeldText;
 use glyphcraft_kit::engine::{self, work};
 use glyphcraft_kit::{Value, json, list};
 
@@ -42,6 +43,8 @@ const READ_AGAIN: Duration = Duration::from_secs(1);
 const TRY_AGAIN: Duration = Duration::from_secs(5);
 /// Most requests answered before one frame, so that a busy agent cannot keep the window from painting.
 const FRAME_REQUESTS: usize = 64;
+/// No further request is begun before a frame once they took this long.
+const FRAME_SHARE: Duration = Duration::from_millis(50);
 /// Agents change nothing until the person has typed nothing for this long: what was typed reaches the font first.
 const TYPING: Duration = Duration::from_secs(2);
 /// An agent's quit comes this long after its reply, so that the reply is on its way first.
@@ -347,7 +350,8 @@ impl Agents {
         for change in changes {
             self.change(change);
         }
-        let windows: Vec<ViewportId> = app.all().filter_map(|window| window.viewport).collect();
+        // A window and the windows of its parts.
+        let windows: Vec<ViewportId> = app.all().flat_map(|window| window.viewport.into_iter().chain(window.viewports.values().copied())).collect();
         self.watch_typing(ctx, windows.into_iter());
         self.quit_when_due(app);
         self.follow(ctx);
@@ -368,12 +372,15 @@ impl Agents {
             server.finish(finished, roots);
         }
         let mut answered = 0;
-        while answered < FRAME_REQUESTS {
+        let began = Instant::now();
+        while answered < FRAME_REQUESTS && (answered == 0 || began.elapsed() < FRAME_SHARE) {
             let Some(incoming) = server.next() else { break };
             if answered == 0 {
                 // Agents may have been turned off in another window since the file was read.
+                // What changed there counts from the next frame's start, so the request waits for it.
+                let before = self.saved.clone();
                 self.read();
-                if !self.switch.allows(self.saved.consent) {
+                if !self.switch.allows(self.saved.consent) || self.saved != before {
                     server.held.push_front(incoming);
                     ctx.request_repaint();
                     break;
@@ -408,7 +415,7 @@ impl Agents {
             };
             server.channel.settle(incoming.request, Reply::from_result(result), None, 0.0);
         }
-        if answered == FRAME_REQUESTS || server.channel.waiting() > 0 || !server.held.is_empty() {
+        if answered > 0 || server.channel.waiting() > 0 || !server.held.is_empty() {
             ctx.request_repaint();
         }
         self.server = Some(server);
@@ -423,22 +430,39 @@ impl Agents {
         } else if passed >= QUIT_LAPSES {
             // Nobody is closing the app later because of this.
             (self.quit, app.gone) = (None, false);
-        } else if !app.gone {
-            if may_quit(app, discard).is_err() {
+        } else {
+            // Asked again in every frame until the app is gone: the person may have gone on meanwhile.
+            let typing = self.typed.is_some_and(|at| at.elapsed() < TYPING);
+            // The quit under way is not itself in the way of it.
+            let ending = std::mem::take(&mut app.gone);
+            if typing || may_quit(app, discard).is_err() {
                 self.quit = None;
             } else {
                 app.gone = true;
-                app.end();
+                if ending {
+                    app.ctx.request_repaint();
+                } else {
+                    app.end();
+                }
             }
-        } else {
-            app.ctx.request_repaint_after(QUIT_LAPSES.saturating_sub(passed));
         }
     }
 }
 
-/// The names of the fonts with unsaved work.
+/// The names of the fonts and projects with unsaved work, undone steps among it.
 fn unsaved(app: &App) -> Vec<String> {
-    app.session.documents().iter().filter(|doc| doc.modified()).map(engine::DocState::shown_name).collect()
+    let fonts = app.session.documents().iter().filter(|doc| doc.modified() || !doc.history.redo.is_empty()).map(engine::DocState::shown_name);
+    let projects = app.session.projects().iter().filter(|project| project.modified()).map(|_| "a project".to_owned());
+    fonts.chain(projects).collect()
+}
+
+/// What is typed in the windows' fields and not in its font yet.
+fn held_texts(app: &App) -> Vec<HeldText> {
+    let held = |window: &crate::window::Window| {
+        let document = window.font.unwrap_or(0);
+        window.parts.held_texts().into_iter().map(move |name| HeldText { document, name })
+    };
+    app.all().flat_map(held).collect()
 }
 
 /// Whether an agent may end the app now: the names of the fonts whose unsaved work goes with it.
@@ -447,7 +471,12 @@ fn may_quit(app: &App, discard: bool) -> Result<Vec<String>, String> {
     if app.waits() || app.all().any(|window| window.open.iter().any(asks)) {
         return Err("app.quit: Settings, a dialog or a question is open, and only the person closes it".to_owned());
     }
-    let unsaved = unsaved(app);
+    // A save that runs beside the window is finished first, whatever is given up.
+    if !app.saves.is_empty() {
+        return Err("app.quit: a font is being saved: try again in a moment".to_owned());
+    }
+    let mut unsaved = unsaved(app);
+    unsaved.extend(held_texts(app).into_iter().map(|text| format!("typed {}", text.name)));
     if !discard && !unsaved.is_empty() {
         return Err(format!("app.quit: unsaved work in {}: save it, or pass `discard` to lose it", unsaved.join(", ")));
     }
@@ -461,6 +490,10 @@ fn shot(app: &mut App, roots: &Arc<AutomationRoots>, params: &Value) -> Result<(
         .run(|| {
             let window = crate::control::window_of(app, &mut params)?;
             let mut shot = ScreenshotParams::from_params(&params)?;
+            // A picture never takes the place of a font source.
+            if shot.path.as_deref().is_some_and(|path| !path.to_ascii_lowercase().ends_with(".png")) {
+                return Err("`path` ends in .png".to_owned());
+            }
             if let Some(path) = &shot.path {
                 let resolved = roots.resolved(path, Access::Write)?;
                 shot.path = Some(resolved.to_str().ok_or("`path` is not UTF-8")?.to_owned());
@@ -531,19 +564,26 @@ impl Ask {
             return Err(WAITS.to_owned());
         }
         let mut done = Err(format!("internal error (please report it): `{command}` was stopped"));
+        let held = held_texts(app);
+        app.session.hold_texts(held);
         app.step(command, |app| {
             // A step of an agent's is made in no letter the person works in.
             if changes {
                 app.work_here();
                 app.session.work_in(None);
             }
+            // Only the request's own command is judged, not what the app does with its result.
+            app.session.set_for_agent(true);
             done = match &self.work {
                 Some(work) => work::with(Arc::clone(&work.token), work.report.clone(), || app.execute(command, &params)),
                 None => app.execute(command, &params),
             };
+            app.session.set_for_agent(false);
             app.follow_changes();
             app.note_steps();
         });
+        app.session.set_for_agent(false);
+        app.session.hold_texts(Vec::new());
         // What shows a change that is not in the font yet would wait for a request that may never come.
         if !interaction && app.session.interaction().is_some() {
             let cancelled = app.session.cancel();
