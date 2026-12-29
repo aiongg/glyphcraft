@@ -6,6 +6,7 @@ use craft::ui::menu::Menu;
 use egui::{Align2, FontId, Pos2, Rect, Response, ScrollArea, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use glyphcraft_kit::controls::{Typed, field_in_place, fresh, icon_button, words_in};
 use glyphcraft_kit::menu::{context_menu, menu_check, menu_line, menu_row};
+use glyphcraft_kit::scrub::row_drag_given_up;
 use glyphcraft_kit::{Cx, Look, Value, gap, icons, json, size};
 use glyphcraft_widgets::color_pick::{Name, Picker, Rgba, hex, paint_swatch};
 
@@ -435,6 +436,10 @@ impl List {
     /// The color under the pointer while it is dragged, and where it is let go.
     fn drag(&mut self, ui: &Ui, palettes: &Palettes<'_>, done: &mut Done) {
         let Some(row) = self.dragged else { return };
+        if row_drag_given_up(ui) {
+            self.dragged = None;
+            return;
+        }
         let (pointer, down) = ui.input(|input| (input.pointer.latest_pos(), input.pointer.any_down()));
         if let Some(pointer) = pointer {
             if !down {

@@ -6,6 +6,7 @@ use egui::{Align2, Color32, CursorIcon, FontId, Rect, Response, Sense, Stroke, S
 use glyphcraft_kit::controls::{Face, fresh, list_row, rename_field, words_as, words_in};
 use glyphcraft_kit::engine::model::attach::{is_brush, is_cap, is_segment};
 use glyphcraft_kit::engine::model::{Hint, Layer, Shape};
+use glyphcraft_kit::scrub::row_drag_given_up;
 use glyphcraft_kit::{Cx, Look, Ui, gap, icons, size};
 
 use super::editor::Editor;
@@ -569,7 +570,7 @@ fn lands(ui: &Ui, here: &Here<'_>, line: &Line<'_>, rect: Rect) -> Option<Landin
 fn drag(panel: &mut Layers, ui: &Ui, cx: &Cx<'_>, here: &Here<'_>, landing: Option<Landing>, across: egui::Rangef) {
     let Some(held) = &panel.held else { return };
     let (released, down, copies) = ui.input(|input| (input.pointer.primary_released(), input.pointer.primary_down(), input.modifiers.alt));
-    if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+    if row_drag_given_up(ui) {
         panel.held = None;
         return;
     }

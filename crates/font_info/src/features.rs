@@ -16,6 +16,7 @@ use glyphcraft_kit::engine::features::registry;
 use glyphcraft_kit::engine::language_name;
 use glyphcraft_kit::engine::model::{Features as Entries, Font, Snippet};
 use glyphcraft_kit::menu::{context_menu, menu_button, menu_line, menu_row};
+use glyphcraft_kit::scrub::row_drag_given_up;
 use glyphcraft_kit::state::Question;
 use glyphcraft_kit::{Cx, Look, Part, Room, Value, gap, icons, json, size};
 use glyphcraft_widgets::blocks::{CodeText, RuleExamples, Tabs};
@@ -574,7 +575,9 @@ impl Features {
         if self.sift.is_on() {
             return;
         }
-        let Some(((from, dropped), pointer)) = dragged.zip(ui.input(|input| input.pointer.latest_pos())) else { return };
+        let Some(((from, dropped), pointer)) = dragged.filter(|_| !row_drag_given_up(ui)).zip(ui.input(|input| input.pointer.latest_pos())) else {
+            return;
+        };
         let to = places.iter().filter(|place| place.center().y < pointer.y).count();
         // Before itself and before its neighbor is where it already stands.
         if to == from || to == from.saturating_add(1) {

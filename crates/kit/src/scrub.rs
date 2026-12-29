@@ -83,6 +83,20 @@ pub fn goes_on(ctx: &Context) -> bool {
     SEEN.get().is_some_and(|(window, frame)| window == ctx.viewport_id() && ctx.cumulative_frame_nr().saturating_sub(frame) <= 1)
 }
 
+/// For a list whose rows can be dragged: asked in each frame in which one is held. `true` once Esc gave the drag up, and
+/// the list forgets what it holds. Esc is for the drag alone then: a dialog around the list stays.
+pub fn row_drag_given_up(ui: &Ui) -> bool {
+    let ctx = ui.ctx();
+    SEEN.set(Some((ctx.viewport_id(), ctx.cumulative_frame_nr())));
+    let escaped = ESCAPED.take() || !escape_places(ctx).is_empty() || ui.input(|input| input.key_pressed(egui::Key::Escape));
+    if escaped {
+        // Letting go after this drops nothing.
+        ctx.stop_dragging();
+        egui::DragAndDrop::clear_payload(ctx);
+    }
+    escaped
+}
+
 /// Keeps an Esc for the drag that goes on. For a place that closes itself on Esc: it may leave the field out in that very frame.
 pub fn hear_escape(ctx: &Context) {
     if goes_on(ctx) && !escape_places(ctx).is_empty() {

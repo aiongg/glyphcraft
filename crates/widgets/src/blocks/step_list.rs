@@ -3,6 +3,7 @@
 
 use egui::{CursorIcon, Key, Rect, Role, Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{fresh, list_row, words_in};
+use glyphcraft_kit::scrub::row_drag_given_up;
 use glyphcraft_kit::{Look, gap, icons, size};
 
 use super::{Paper, whole_rows};
@@ -72,6 +73,9 @@ impl<'a> StepList<'a> {
                     let y = ui.input(|input| input.pointer.latest_pos()).map(|at| at.y);
                     over = y.map(|y| (at, (((y - first) / row).round().max(0.0) as usize).min(count), response.drag_stopped()));
                 }
+            }
+            if over.is_some() && row_drag_given_up(ui) {
+                over = None;
             }
             // Where the dragged row would go.
             if let Some((from, before, false)) = over
