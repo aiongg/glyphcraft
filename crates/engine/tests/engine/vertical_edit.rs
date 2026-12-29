@@ -30,19 +30,19 @@ fn a_kerning_key_in_a_column_changes_the_vertical_kerning_alone() {
 #[test]
 fn top_and_bottom_move_the_origin_and_the_height_and_undo_brings_them_back() {
     let mut s = Session::with_document();
-    run(&mut s, "glyph.newGlyph", json!({"name": "A", "width": 600}));
+    run(&mut s, "glyph.newGlyph", json!({"name": "box", "width": 600}));
     let corners = [(50.0, 0.0), (550.0, 0.0), (550.0, 700.0), (50.0, 700.0)];
     let nodes: Vec<Value> = corners.iter().map(|(x, y)| json!({"x": x, "y": y, "type": "line"})).collect();
-    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": nodes}));
+    run(&mut s, "path.addPath", json!({"glyph": "box", "nodes": nodes}));
     let vertical = |s: &Session| {
-        let info = &s.doc().unwrap().font.glyph("A").unwrap().layers[0].info;
+        let info = &s.doc().unwrap().font.glyph("box").unwrap().layers[0].info;
         (info.vert_origin, info.vert_width)
     };
     let shown =
-        |s: &mut Session, field: &str| run(s, "selection.describe", json!({"glyph": "A"}))["glyphBox"]["fields"][field]["value"].as_f64().unwrap();
+        |s: &mut Session, field: &str| run(s, "selection.describe", json!({"glyph": "box"}))["glyphBox"]["fields"][field]["value"].as_f64().unwrap();
     let start = vertical(&s);
     for (id, field) in [("spacing.setTopSidebearing", "top"), ("spacing.setBottomSidebearing", "bottom")] {
-        run(&mut s, id, json!({"glyphs": ["A"], "value": 35}));
+        run(&mut s, id, json!({"glyphs": ["box"], "value": 35}));
         assert_eq!(shown(&mut s, field), 35.0, "{id}");
         assert_ne!(vertical(&s), start, "{id}");
         run(&mut s, "edit.undo", json!({}));
