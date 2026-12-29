@@ -21,7 +21,7 @@
 
 pub use glyphcraft_engine_base::cmd::power_guides::*;
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_geom::{BezPath, Line, Point, Vec2, round_to_grid};
@@ -78,7 +78,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Unlink Power Guides",
             ["Path", "Guides"],
             None,
-            "{glyph: name | glyphs: [names], layer?: id | layers?: [ids] (default: the first master's layer), side?: \"foreground\" | \"background\", guides?: [{scope, index}…], nodes?: [[shape, node]…]} remove power-guide links without moving anything; the guides stay as ordinary guides. `guides` takes metric lines and zones as guide.makePowerGuide does. With `guides`, every link of those guides goes (a metric line or zone, or a global guide's links in other glyphs too); with `nodes`, only the links to those nodes; with neither, every link of each glyph's named layers: its local guides' links and its entries in its masters' global guides, metric lines and zones. `guides` and `nodes` need one `glyph` and at most one `layer`. A locked guide named in `guides` refuses it; other locked guides keep their links. Locked glyphs refuse it (one `glyph`) or are skipped → {unlinked: count, glyphs, skipped}",
+            "{glyph: name | glyphs: [names], layer?: id | layers?: [ids] (default: the first master's layer), side?: \"foreground\" | \"background\", guides?: [{scope, index}…], nodes?: [[shape, node]…], allGlyphs?: bool} remove power-guide links without moving anything; the guides stay as ordinary guides. `guides` takes metric lines and zones as guide.makePowerGuide does. With `guides`, every link of those guides goes (a metric line or zone, or a global guide's links in other glyphs too); with `nodes`, only the links to those nodes; with neither, every link of each glyph's named layers: its local guides' links and its entries in its masters' global guides, metric lines and zones. `guides` and `nodes` need one `glyph` and at most one `layer`. A locked guide named in `guides` refuses it; other locked guides keep their links. Locked glyphs refuse it (one `glyph`) or are skipped. With `allGlyphs: true` (`guides` naming global guides, without `nodes`) the links of those guides go in every unlocked glyph; locked glyphs keep theirs and are named → {unlinked: count, glyphs, skipped}",
             has_doc,
             unlink_power_guides
         )
@@ -692,10 +692,23 @@ fn unlink_power_guides(s: &mut Session, v: &Value) -> Result<Value> {
         if !(t.points.is_empty() && t.segments.is_empty() && t.shapes.is_empty() && t.anchors.is_empty() && t.annotations.is_empty()) {
             return Err(p.bad("takes `guides` and `nodes` only"));
         }
+        let all = p.bool_or("allGlyphs", false)?;
+        if all && (nodes.is_some() || !lines.is_empty() || t.guides.is_empty() || t.guides.iter().any(|r| r.scope != GuideScope::Global)) {
+            return Err(p.bad("`allGlyphs` takes `guides` naming global guides only, without `nodes`"));
+        }
         let font = s.font()?;
         let rt = t.resolve(font)?;
-        crate::check_unlocked(rt.glyph)?;
+        if !all {
+            crate::check_unlocked(rt.glyph)?;
+        }
         let master_layer = rt.layer.is_master_layer() && t.side == LayerSide::Foreground;
+        if all && !master_layer {
+            return Err(p.bad("a global guide links nodes of a master layer's foreground only"));
+        }
+        // The locked glyphs, whose links stay.
+        let locked: HashSet<String> =
+            if all { font.glyphs.iter().filter(|g| g.info.locked).map(|g| g.name.to_string()).collect() } else { HashSet::new() };
+        let mut kept: BTreeSet<String> = BTreeSet::new();
         let explicit = !t.guides.is_empty() || !lines.is_empty();
         let refs: Vec<GuideRef> = if explicit {
             t.guides.clone()
@@ -718,6 +731,13 @@ fn unlink_power_guides(s: &mut Session, v: &Value) -> Result<Value> {
                         GuideScope::Local => l.glyph.is_none(),
                         GuideScope::Global => master_layer && l.glyph.as_deref() == Some(glyph.as_str()),
                     };
+                    if all {
+                        return drop_links(g, &p, |l| {
+                            let held = l.glyph.as_deref().filter(|name| locked.contains(*name));
+                            kept.extend(held.map(str::to_owned));
+                            held.is_none()
+                        });
+                    }
                     drop_links(g, &p, |l| match &nodes {
                         Some(list) => mine(l) && list.contains(&(l.shape, l.node)),
                         None => explicit || mine(l),
@@ -739,6 +759,7 @@ fn unlink_power_guides(s: &mut Session, v: &Value) -> Result<Value> {
             }
             Ok(())
         })?;
+        skipped.extend(kept.into_iter().map(|glyph| json!({"glyph": glyph, "reason": "the glyph is locked"})));
         glyphs.push(t.glyph);
     } else {
         let sc = scope(&p, s.font()?)?;
@@ -1381,6 +1402,12 @@ mod tests {
         assert_eq!(r["skipped"][0]["glyph"], json!("C"), "{r}");
         run(&mut s, "edit.undo", json!({}));
         assert!(linked(&s).is_empty());
+        // Unlinking all leaves the links of a glyph that is locked.
+        run(&mut s, "guide.makePowerGuide", json!({"glyph": "A", "guides": [g], "allGlyphs": true}));
+        run(&mut s, "glyph.toggleLocked", json!({"glyphs": ["B"], "locked": true}));
+        let r = run(&mut s, "guide.unlinkPowerGuides", json!({"glyph": "A", "guides": [g], "allGlyphs": true}));
+        assert_eq!(linked(&s), ["B"], "{r}");
+        assert_eq!(r["skipped"][0]["glyph"], json!("B"), "{r}");
     }
 
     #[test]

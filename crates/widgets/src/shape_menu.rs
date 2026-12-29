@@ -378,6 +378,15 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
             let act = why.is_none().then(|| linked.link_all(glyph, &right.layer)).map(|(command, params)| Act::Run(command, params));
             Some(Line { label: row.label.to_owned(), act, checked: None, why })
         }
+        "unlink-nodes-in-all-glyphs" => {
+            let to = right.line?;
+            let own = font.glyph(glyph)?;
+            let layer = side_view(own.layers.iter().find(|layer| layer.id == right.layer)?, right.side);
+            let linked = Linked::of(font, own, &layer, right.side, to)?;
+            let why = linked.unlinking_all()?;
+            let act = why.is_none().then(|| linked.unlink_all(glyph, &right.layer)).map(|(command, params)| Act::Run(command, params));
+            Some(Line { label: row.label.to_owned(), act, checked: None, why })
+        }
         "add-guides-on-all-stems" => {
             let act = has_stems_to_guide(font, right).then(|| Act::Run("guide.addPowerGuides", json!({ "glyph": glyph, "layer": right.layer })));
             line(row.label, act)
