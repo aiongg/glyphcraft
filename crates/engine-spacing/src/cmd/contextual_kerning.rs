@@ -4,7 +4,8 @@
 
 use std::sync::Arc;
 
-use glyphcraft_model::{Font, KernContext, KernPattern, MAX_CONTEXT_LETTERS};
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::{Font, KernContext, KernPattern, MAX_CONTEXT_LETTERS, glyph_props};
 use glyphcraft_spacing::kerning::{Direction, MAX_CONTEXTS, Position, Side, direction_of, same_context};
 use glyphcraft_spacing::metrics_source;
 use serde_json::{Map, Value, json};
@@ -22,7 +23,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Contextual Kerning",
             [],
             None,
-            "{first: glyph name or \"@group\", second: glyph name or \"@group\", after: [glyph name] (the letters that follow the pair, in reading order; at most 64), before?: [glyph name] (the letters that stand before it, in reading order; at most 64; default none), value: number|null (null deletes it), master?: master id (default: the first master), direction?: \"ltr\"|\"rtl\" (default \"ltr\"; the letters are in reading order in both), from?: {after: [glyph name], before?: [glyph name]}} the kerning of a pair where these letters stand beside it, in place of its ordinary kerning, which counts everywhere else; rounded to a whole unit, from -32767 to 32767. `before` or `after` names a letter at least. Where several contexts fit, the one with the most letters counts. `from` changes how far a context of the pair reaches: the one stored with the letters in `from` gets those in `before` and `after`, with its values in every master; `value` can then be left out → {context: the context as stored, first, second, before, after, value: number|null, previous: number|null, master}",
+            "{first: glyph name or \"@group\", second: glyph name or \"@group\", after: [glyph name] (the letters that follow the pair, in reading order; at most 64), before?: [glyph name] (the letters that stand before it, in reading order; at most 64; default none), value: number|null (null deletes it), master?: master id (default: the first master), direction?: \"ltr\"|\"rtl\" (default \"ltr\"; the letters are in reading order in both), from?: {after: [glyph name], before?: [glyph name]}} the kerning of a pair where these letters stand beside it, in place of its ordinary kerning, which counts everywhere else; rounded to a whole unit, from -32767 to 32767. `before` or `after` names a letter at least, and none of the letters is a mark: kerning skips marks, so a context that names one never counts (null deletes such a one, and `from` may name it). Where several contexts fit, the one with the most letters counts. `from` changes how far a context of the pair reaches: the one stored with the letters in `from` gets those in `before` and `after`, with its values in every master; `value` can then be left out → {context: the context as stored, first, second, before, after, value: number|null, previous: number|null, master}",
             has_doc,
             set_context
         ),
@@ -31,7 +32,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "List Contextual Kerning",
             [],
             None,
-            "{master?: master id (default: the first master)} the contextual kerning of a master, in stored order → {master, from: the master whose kerning it shows, contexts: [{context: as stored, direction: \"ltr\"|\"rtl\", first, second, before: [glyph name], after: [glyph name], value}], notRead: [{context, value}] (contexts in another form, kept in the file but not applied)}",
+            "{master?: master id (default: the first master)} the contextual kerning of a master, in stored order → {master, from: the master whose kerning it shows, contexts: [{context: as stored, direction: \"ltr\"|\"rtl\", first, second, before: [glyph name], after: [glyph name], value, mark?: glyph name (a mark it names: kerning skips marks, so it never counts)}], notRead: [{context, value}] (contexts in another form, kept in the file but not applied)}",
             has_doc,
             contexts
         ),
@@ -64,6 +65,18 @@ fn letters<'p>(p: &Params<'p>, font: &Font) -> Result<[Vec<&'p str>; 2]> {
         }
     };
     Ok([read("before")?, read("after")?])
+}
+
+/// The first glyph of `p` that is a mark. Kerning skips marks, in a text line as in an exported font, so a context that
+/// names one is never found.
+fn mark_in<'a>(font: &Font, data: &GlyphData, p: &KernPattern<'a>) -> Option<&'a str> {
+    let sides = [p.first, p.second].into_iter().filter(|side| !side.starts_with('@'));
+    p.before.iter().copied().chain(sides).chain(p.after.iter().copied()).find(|name| {
+        font.glyph(name).is_some_and(|glyph| {
+            let props = glyph_props(glyph, data, false);
+            props.category.as_deref() == Some("Mark") && matches!(props.sub_category.as_deref(), Some("Nonspacing" | "Spacing Combining"))
+        })
+    })
 }
 
 /// The place of the stored context `pattern`.
@@ -109,6 +122,9 @@ fn set_context(s: &mut Session, v: &Value) -> Result<Value> {
 
     let unreadable = || EngineError::Internal("a kerning context cannot be read".into());
     let wanted = KernPattern::parse(&text).ok_or_else(unreadable)?;
+    if !deletes && let Some(mark) = mark_in(font, &*s.glyph_data()?, &wanted) {
+        return Err(p.bad(format!("`{mark}` is a mark, and kerning skips marks: name the letters beside the pair only")));
+    }
     let stored = &font.kerning.context;
     let target = place(stored, &wanted);
     let moved = match &from {
@@ -165,6 +181,7 @@ fn contexts(s: &mut Session, v: &Value) -> Result<Value> {
     let font = s.font()?;
     let master = master(&p, font)?;
     let source = metrics_source(font, &master).map_or(master.as_str(), |m| m.id.as_str());
+    let data = s.glyph_data()?;
     let (mut read, mut other) = (Vec::new(), Vec::new());
     for c in &font.kerning.context {
         let Some(value) = c.value(source) else { continue };
@@ -172,6 +189,9 @@ fn contexts(s: &mut Session, v: &Value) -> Result<Value> {
             Some(pattern) => {
                 let mut entry = context_json(&c.context, &pattern);
                 entry.insert("value".into(), json!(value));
+                if let Some(mark) = mark_in(font, &data, &pattern) {
+                    entry.insert("mark".into(), json!(mark));
+                }
                 read.push(Value::Object(entry));
             }
             None => other.push(json!({"context": c.context, "value": value})),
