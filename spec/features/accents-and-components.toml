@@ -63,7 +63,7 @@ details = [
   "While an anchor is selected, all accents that fit it show pale.",
   "Arrow keys move it by 1, with ⇧ by 10. Each master has its own anchors.",
   "Add: right-click › *Add Anchor*. Double-click renames, ⌫ deletes. Two can’t have the same name.",
-  "*Set Anchors* adds only missing ones. *Reset Anchors* (⇧⌘U) sets all anew. With ⌥: all masters.",
+  "*Set Anchors* adds only missing ones. *Reset Anchors* (⇧⌘U) sets all anew, in all masters; with ⌥ in the current one only.",
   "é has e’s anchors too. An anchor placed in é itself comes first.",
   "Ligatures: `top_1`, `top_2`, one for each letter.",
   "A second place such as `top_alt`: click the accent and choose it in *Properties*.",
@@ -176,6 +176,8 @@ when = "v1"
 ref = "Glyphs"
 details = [
   "A new glyph gets the shape, and a component replaces it. Nothing moves.",
+  "Part of an outline, such as one stem: a straight line between the two ends cuts it off, and both parts stay closed. *(ours)*",
+  "The dialog offers *Component* (proposed), *Cap* and *Corner*. Where the part can’t be cut off (the line would cross the outline, a locked path, a path with a corner or cap, a master built differently), *Component* is gray with the reason.",
   "Every master gets the shape from its own drawing. Masters that don’t match: a message.",
   "Suggested name: `_part.` and the letter. Names with `_` in front aren’t exported.",
   "A name that is taken: a message, and nothing changes.",
