@@ -274,7 +274,7 @@ rows = [
   { label = "Show Counters", serves = ["3.3.2"] },
   { label = "Show Measurement Line", key = "⌃⌘L", serves = ["3.3.1"] },
   { label = "Show Group Members", serves = ["6.2.2"] },
-  { label = "Show Curvature", serves = ["1.2.10"], when = "later" },
+  { label = "Show Curvature", serves = ["1.2.10"] },
   { label = "Show Path Direction", serves = ["2.1.5"] },
   { label = "Show Pixels", serves = ["15.6"], when = "later" },
   { line = true },
