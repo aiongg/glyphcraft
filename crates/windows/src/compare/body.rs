@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use egui::{Align, Align2, FontId, Layout, Rect, Response, Role, ScrollArea, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{icon_toggle, search, words_in};
-use glyphcraft_kit::menu::{menu_button, menu_check};
+use glyphcraft_kit::menu::{context_menu, menu_button, menu_check, menu_row};
 use glyphcraft_kit::{Look, gap, icons, size};
 use glyphcraft_widgets::blocks::groups_toggle;
 
@@ -113,6 +113,32 @@ fn arrow(ui: &mut Ui, id: &str, rect: Rect, from: usize, rows: impl FnOnce() -> 
     }
 }
 
+/// The right-click menu of a row: what its arrows do, for all the chosen rows when it is one of them.
+fn use_menu(
+    ui: &mut Ui,
+    response: &Response,
+    name: &str,
+    made: &Made,
+    has: impl Fn(usize) -> bool,
+    rows: impl Fn() -> BTreeSet<String>,
+    deeds: &mut Vec<Deed>,
+) {
+    let sides: Vec<usize> = (0..2).filter(|from| takes(made, *from) && has(*from)).collect();
+    if sides.is_empty() {
+        return;
+    }
+    context_menu(ui, response, name, |ui| {
+        for from in sides.iter().copied() {
+            let rows = rows();
+            let side = if from == 0 { "Use Left" } else { "Use Right" };
+            let words = if rows.len() > 1 { format!("{side} for {} Rows", rows.len()) } else { side.to_owned() };
+            if menu_row(ui, &words, true) {
+                deeds.push(Deed::Take { from, to: 1 - from, rows });
+            }
+        }
+    });
+}
+
 /// Whether the pointer is over the row, or the row or one of its arrows has the keys.
 fn in_hand(ui: &Ui, rect: Rect, response: &Response, id: &str) -> bool {
     let arrow = |from: usize| ui.memory(|memory| memory.has_focus(ui.scope_id().with(("arrow", id, from))));
@@ -179,6 +205,8 @@ fn tile(ui: &mut Ui, rect: Rect, compare: &mut Compare, made: &Made, glyph: &Gly
     if response.double_clicked() {
         deeds.push(Deed::Open(0, glyph.name.clone()));
     }
+    let chosen = &compare.chosen;
+    use_menu(ui, &response, name, made, |from| glyph.has.get(from) == Some(&true), || chosen.with(name), deeds);
     // What has no switch is told under the pointer.
     if !glyph.other.is_empty() {
         let words: Vec<&str> = glyph.other.iter().map(|other| other_name(other)).collect();
@@ -268,6 +296,10 @@ fn values(ui: &mut Ui, rect: Rect, compare: &mut Compare, made: &Made, deeds: &m
         if !family {
             let order = || rows.iter().map(|row| row.id.as_str()).collect();
             select(ui, &response, &mut compare.chosen, id, order);
+        }
+        if !family {
+            let chosen = &compare.chosen;
+            use_menu(ui, &response, id, made, |from| row.gives(from), || chosen.with(id), deeds);
         }
         if let Some(Some(full)) = row.cells.iter().find(|cell| cell.as_ref().is_some_and(|cell| cell.len() > 40)) {
             response.on_hover_text(full.as_str());
