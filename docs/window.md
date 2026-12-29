@@ -110,6 +110,8 @@ full height at once, because a section is measured before it is shown.
 
 Each of these is a choice with a reason. Whoever changes one changes it here too.
 
+- In the ready workspaces *Properties* and *Glyph Info* are tabs of one group at the top right, *Properties* in front, and
+  *Layers* has the rest of the column below. No tab comes to the front by itself; ⌥⌘I brings *Glyph Info* forward.
 - The row of tabs is a step darker than the panels, in light and in dark, as in the other Craft apps. The tab in front has the
   color of a panel, a little lighter in the dark, and a semibold name in the color of text; the others are clear, with quiet names.
   A tab takes nothing from the page, which can be light in a dark window: a white tab would be the brightest spot there. A thin
