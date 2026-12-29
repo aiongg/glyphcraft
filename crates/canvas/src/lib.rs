@@ -196,6 +196,8 @@ struct Canvas {
     uses: Option<(String, usize)>,
     /// The open letter of the last frame.
     open: Option<(glyphcraft_kit::TabId, glyphcraft_kit::Place)>,
+    /// The drawing the selection was last seen in.
+    chosen: Option<open::Drawing>,
     /// Where the open letter stood in the window in the last frame.
     stood: Option<Stood>,
     /// The lines of the last frame.
@@ -418,6 +420,9 @@ impl Part for Canvas {
             self.stays = page.worked().and_then(|worked| worked.way).map(|way| way.place());
         }
         inside::keep(&page);
+        if !held {
+            open::keep_selected(&page, &mut self.chosen);
+        }
         let large = page.large();
         if tab.shown.large != large {
             cx.change_tab(move |tab| tab.shown.large = large);
