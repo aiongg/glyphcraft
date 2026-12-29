@@ -4,12 +4,13 @@ use craft::theme::Variant;
 use craft::ui::buttons::Button;
 use craft::ui::contract::{Props as _, Show as _};
 use egui::{Align, Layout, Sense, Ui, UiBuilder, vec2};
-use glyphcraft_kit::controls::{Face, check, check_box, words, words_as};
+use glyphcraft_kit::controls::{Face, check, check_box, pick, words, words_as};
 use glyphcraft_kit::{Cx, Look, Value, gap, icons, json, size};
 use glyphcraft_widgets::blocks::{OptionPicture, StyleRow, StyleRows, Tabs};
 use glyphcraft_widgets::code_place::show_exports;
 
 use super::Export;
+use super::choices::COLOR_FORMATS;
 use super::problems::Checked;
 use super::styles::{Style, Variable};
 
@@ -22,6 +23,8 @@ const OPTION: f32 = 32.0;
 const OPTIONS: f32 = 270.0;
 /// The name before the choice of the curves.
 const CURVES: f32 = 56.0;
+/// The names before the choices of the color tables.
+const NAMED: f32 = 96.0;
 
 /// The name of a part with its box and how many fonts it has. Gives the new state of the box.
 fn heading(ui: &mut Ui, name: &str, count: usize, on: Option<bool>, end: impl FnOnce(&mut Ui)) -> Option<bool> {
@@ -98,6 +101,31 @@ fn option(ui: &mut Ui, name: &str, on: &mut bool, picture: Option<OptionPicture>
     }
 }
 
+/// The color tables of the static fonts: which are written, and the palette the SVG table holds.
+fn color_tables(ui: &mut Ui, palettes: usize, format: &mut usize, palette: &mut usize) {
+    let mut row = |name: &str, now: usize, choices: &[String]| {
+        let (rect, _) = ui.allocate_exact_size(vec2(OPTIONS.min(ui.available_width()), OPTION), Sense::hover());
+        let mut row = ui.new_child(UiBuilder::new().max_rect(rect).id_salt(name).layout(Layout::left_to_right(Align::Center)));
+        row.spacing_mut().item_spacing.x = 0.0;
+        let (place, _) = row.allocate_exact_size(vec2(NAMED, size::CONTROL), Sense::hover());
+        let text = Look::of(&row).text;
+        words(&mut row, place, name, text);
+        let width = row.available_width();
+        pick(&mut row, name, now, choices, width)
+    };
+    let formats = COLOR_FORMATS.map(|one| one.0.to_owned());
+    if let Some(at) = row("Tables", *format, &formats) {
+        *format = at;
+    }
+    // COLR alone holds every palette.
+    if palettes > 1 && COLOR_FORMATS.get(*format).is_some_and(|one| one.1 != "colr") {
+        let names: Vec<String> = (1..=palettes).map(|at| format!("Palette {at}")).collect();
+        if let Some(at) = row("SVG Colors", (*palette).min(palettes - 1), &names) {
+            *palette = at;
+        }
+    }
+}
+
 /// The options that are needed seldom, closed at first.
 fn more(ui: &mut Ui, open: &mut bool, options: impl FnOnce(&mut Ui)) {
     let (rect, response) = ui.allocate_exact_size(vec2(OPTIONS.min(ui.available_width()), OPTION), Sense::click());
@@ -159,6 +187,15 @@ impl Export {
                 super::set(&mut params, "instances", json!(ticked.iter().map(|one| &one.name).collect::<Vec<_>>()));
             }
             self.shared(&mut params, self.choices.color, self.choices.each_palette);
+            if self.choices.color {
+                let format = COLOR_FORMATS.get(self.choices.color_format).map_or("auto", |one| one.1);
+                if format != "auto" {
+                    super::set(&mut params, "colorFormat", json!(format));
+                }
+                if self.choices.svg_palette > 0 {
+                    super::set(&mut params, "svgPalette", json!(self.choices.svg_palette));
+                }
+            }
             runs.push(params);
         }
         runs
@@ -285,6 +322,9 @@ impl Export {
                     }
                     if checked.color {
                         option(ui, "Color", &mut choices.color, None);
+                        if choices.color {
+                            color_tables(ui, checked.palettes, &mut choices.color_format, &mut choices.svg_palette);
+                        }
                         if checked.palettes > 1 && choices.color {
                             option(ui, "One Font for Each Palette", &mut choices.each_palette, None);
                         }
