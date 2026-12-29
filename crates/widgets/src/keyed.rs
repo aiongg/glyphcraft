@@ -36,6 +36,8 @@ pub struct Keyed {
     /// They differ in this field.
     mixed: bool,
     icon: Option<&'static str>,
+    /// The number counts although nothing in the font says it.
+    gray: bool,
 }
 
 impl Keyed {
@@ -55,7 +57,13 @@ impl Keyed {
             several: names("glyphs").len() > 1,
             mixed: names("mixed").iter().any(|name| name.as_str() == Some(field)),
             icon: None,
+            gray: false,
         }
+    }
+
+    /// A number that counts without being stored: it shows in gray.
+    pub fn gray(self, gray: bool) -> Keyed {
+        Keyed { gray, ..self }
     }
 
     /// An icon of the app left of the field.
@@ -124,8 +132,9 @@ impl Keyed {
             .tooltip(tip.clone())
             .id_salt(name.to_owned());
         field = field.prefix(scrub::ROOM_WORDS.to_owned());
-        if self.waits && !rest.edited(ui) {
-            field = field.color_ranges(|text| vec![ColorRange::new(0..text.len(), RangeInk::Warn)]);
+        if (self.waits || self.gray) && !rest.edited(ui) {
+            let ink = if self.waits { RangeInk::Warn } else { RangeInk::Muted };
+            field = field.color_ranges(move |text| vec![ColorRange::new(0..text.len(), ink)]);
         }
         if self.mixed {
             field = field.placeholder(SEVERAL_SHORT.to_owned());

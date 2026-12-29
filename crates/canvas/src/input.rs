@@ -188,7 +188,7 @@ fn moved(ui: &Ui, response: &Response, page: &Page<'_>, pans: bool) {
         let wheel = f64::from(scroll.x + scroll.y);
         let zoom = if alt && wheel != 0.0 { (wheel / WHEEL).exp() } else { zoom };
         if zoom != 1.0 && zoom.is_finite() && zoom > 0.0 {
-            camera = camera::zoomed(camera, zoom, page.canvas(at));
+            camera = camera::zoomed(camera, zoom, page.spot(at));
         } else {
             camera.x -= f64::from(scroll.x) / camera.scale;
             camera.y -= f64::from(scroll.y) / camera.scale;

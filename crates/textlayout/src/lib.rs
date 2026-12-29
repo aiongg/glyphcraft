@@ -140,6 +140,7 @@ pub mod shape;
 pub mod space_center;
 pub mod strings;
 pub mod text;
+pub mod upright;
 
 #[cfg(test)]
 mod tests;

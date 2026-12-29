@@ -4,12 +4,12 @@
 use egui::{Align2, FontId, Rect, Stroke, Ui, pos2, vec2};
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::{Glyph, Layer};
-use glyphcraft_kit::{DraggedLine, Tool, gap, icons, size};
+use glyphcraft_kit::{DraggedLine, gap, icons, size};
 use glyphcraft_widgets::fields::Num;
 use glyphcraft_widgets::{color_letters, color_paint};
 
 use crate::open::Open;
-use crate::plan::{Letter, Row};
+use crate::plan::{Flow, Letter, Row};
 use crate::{NUMBERS, Page, behind, editing, gaps, matching};
 
 /// The largest size a letter of the window's own font is drawn in; larger ones are that one, stretched.
@@ -34,8 +34,7 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
     }
     if !large && !inside {
         for row in page.plan.rows.iter().filter(|row| row.line == tab.line_now()) {
-            let ground = page.screen(0.0, row.top).y..=page.screen(0.0, row.bottom).y;
-            painter.rect_filled(Rect::from_x_y_ranges(page.room.x_range(), ground), 0.0, page.look.ground());
+            painter.rect_filled(page.band(row.top, row.bottom), 0.0, page.look.ground());
         }
     }
     if typing {
@@ -52,37 +51,45 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
     }
     let alone = !bare && matching::is_on(page);
     for row in &page.plan.rows {
-        let (top, bottom) = (page.screen(0.0, row.top).y, page.screen(0.0, row.bottom).y);
-        if page.screen(0.0, row.deep).y < page.room.top() || page.screen(0.0, row.head).y > page.room.bottom() {
+        if !page.band(row.head, row.deep).intersects(page.room) {
             continue;
         }
+        let columns = page.plan.flow.columns();
+        let bottom = page.screen(0.0, row.bottom).y;
+        // A letter may stick out of its box by about the width of its row.
+        let near = page.room.expand(page.band(row.top, row.bottom).size().min_elem());
         let scale = (row.scale * page.camera.scale) as f32;
         if typing {
-            kerning(ui, page, row, (top, bottom));
+            kerning(ui, page, row);
         }
         // The other masters stand where the neighbours of the open letter would.
         let alone = alone && open.is_some_and(|open| open.line == row.line);
         for letter in row.letters.iter().filter(|letter| !alone && letter.part_of.is_none()) {
-            let at = page.screen(letter.x, letter.baseline);
-            let advance = (letter.advance * page.camera.scale) as f32;
-            // A letter may stick out of its box by about its height.
-            if at.x > page.room.right() + (bottom - top) || at.x + advance < page.room.left() - (bottom - top) {
+            let room = page.area((letter.x, row.top), (letter.x + letter.advance, row.bottom));
+            if !near.intersects(room) {
                 continue;
             }
+            let (x, y) = letter.origin();
+            let at = page.screen(x, y);
             for more in &letter.more {
                 let at = page.screen(more.x, more.baseline);
-                if !color_letters::colored(&faint, doc, (&more.glyph, &letter.master), at, scale, page.look.ink) {
+                if letter.lies() {
+                    page.cx.letters.paint_turned(painter, doc, &more.glyph, &letter.master, at, scale, ink);
+                } else if !color_letters::colored(&faint, doc, (&more.glyph, &letter.master), at, scale, page.look.ink) {
                     page.cx.letters.paint(painter, doc, &more.glyph, &letter.master, at, scale, ink);
                 }
             }
             if Some(letter.at) == open {
                 continue;
             }
-            let room = Rect::from_min_max(pos2(at.x, top), pos2(at.x + advance, bottom));
             let Some(glyph) = doc.font.glyph(&letter.glyph) else {
                 missing(ui, page, room, (&letter.glyph, at.y, scale * f32::from(doc.font.units_per_em)));
                 continue;
             };
+            if letter.lies() {
+                page.cx.letters.paint_turned(painter, doc, &letter.glyph, &letter.master, at, scale, ink);
+                continue;
+            }
             let colored =
                 glyph.layer(&letter.master).is_some_and(|layer| color_paint::paint(&faint, page.cx, glyph, layer, at, scale, page.look.ink))
                     || color_letters::colored(&faint, doc, (&letter.glyph, &letter.master), at, scale, page.look.ink);
@@ -92,26 +99,43 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
         }
         for at in tab.lines().get(row.line).into_iter().flat_map(|line| &line.placeholders) {
             if let Some(letter) = row.letters.iter().find(|letter| letter.at.letter == *at) {
-                let (left, right) = (page.screen(letter.edges[0], 0.0).x, page.screen(letter.edges[1], 0.0).x);
-                painter.hline(left.min(right) + 2.0..=left.max(right) - 2.0, bottom - 1.0, Stroke::new(2.0, page.look.hold.gamma_multiply(0.5)));
+                let mark = page.area((letter.edges[0], row.bottom), (letter.edges[1], row.bottom));
+                let inward = if columns { vec2(0.0, 2.0) } else { vec2(2.0, 0.0) };
+                let ends = [mark.left_top() + inward, mark.right_bottom() - inward];
+                painter.line_segment(ends, Stroke::new(2.0, page.look.hold.gamma_multiply(0.5)));
             }
         }
         for letter in &row.letters {
-            let at = page.screen(letter.x, letter.baseline);
             if doc.font.glyph(&letter.glyph).is_some_and(|glyph| glyph.info.locked) {
-                icons::paint(painter, pos2(at.x + (letter.advance * page.camera.scale) as f32 / 2.0, top + 9.0), "lock", 12.0, page.look.quiet);
+                let middle = page.screen(letter.x + letter.advance / 2.0, row.top);
+                let inward = if columns { vec2(-9.0, 0.0) } else { vec2(0.0, 9.0) };
+                icons::paint(painter, middle + inward, "lock", 12.0, page.look.quiet);
             }
         }
-        let deep = if page.cx.is_on(NUMBERS) { Some(numbers(ui, page, doc, row, bottom)) } else { None };
-        if !alone {
+        let deep = if !page.cx.is_on(NUMBERS) {
+            None
+        } else if columns {
+            numbers_beside(ui, page, doc, row);
+            None
+        } else {
+            Some(numbers(ui, page, doc, row, bottom))
+        };
+        if columns {
+            names_beside(ui, page, doc, row);
+        } else if !alone {
             master_names(ui, page, doc, row, (bottom, deep));
         }
     }
     if tab.is_empty()
         && let Some((x, row)) = page.plan.caret(tab.caret().line, 0)
     {
-        let at = pos2(page.screen(x, row.top).x + gap::M, (page.screen(x, row.top).y + page.screen(x, row.bottom).y) / 2.0);
-        painter.text(at, Align2::LEFT_CENTER, "Type, or double-click a glyph at the left", FontId::proportional(size::WORDS), page.look.quiet);
+        let across = page.area((x, row.top), (x, row.bottom));
+        let (at, align) = if page.plan.flow.columns() {
+            (across.center() + vec2(0.0, gap::M), Align2::CENTER_TOP)
+        } else {
+            (across.center() + vec2(gap::M, 0.0), Align2::LEFT_CENTER)
+        };
+        painter.text(at, align, "Type, or double-click a glyph at the left", FontId::proportional(size::WORDS), page.look.quiet);
     }
     if typing {
         cursor(ui, page);
@@ -123,7 +147,7 @@ pub(crate) fn heading_end(ui: &Ui, page: &Page<'_>, top: f32, bottom: f32) -> Op
     let (doc, tab) = (page.cx.doc()?, page.cx.tab()?);
     let row = page.plan.rows.iter().find(|row| row.line == tab.line_now())?;
     let foot = page.screen(0.0, row.head).y - gap::XS;
-    if page.large() || foot - size::CONTROL >= bottom || foot <= top {
+    if page.plan.flow.columns() || page.large() || foot - size::CONTROL >= bottom || foot <= top {
         return None;
     }
     let name = doc.font.master(&row.master).map_or("", |master| master.name.as_str());
@@ -137,13 +161,23 @@ pub(crate) fn heading(ui: &mut Ui, page: &Page<'_>) {
     let row = page.plan.rows.iter().find(|row| row.line == tab.line_now());
     let Some((row, line)) = row.and_then(|row| Some((row, tab.lines().get(row.line)?))).filter(|_| !page.large()) else { return };
     let name = doc.font.master(&row.master).map_or("", |master| master.name.as_str());
-    let bottom = page.screen(0.0, row.head).y - gap::XS;
+    let columns = page.plan.flow.columns();
+    // Over a line, and over a column.
+    let above = page.area((row.start, row.head), (row.start, row.bottom));
+    let bottom = if columns { above.top() } else { page.screen(0.0, row.head).y } - gap::XS;
     let top = bottom - size::CONTROL;
     if top < page.room.top() + editing::height(page) || bottom > page.room.bottom() {
         return;
     }
     let font = FontId::proportional(size::SMALL);
-    let middle = pos2(page.room.left() + gap::M, bottom - size::CONTROL / 2.0);
+    let left = if columns {
+        let words = ui.fonts_mut(|fonts| fonts.layout_no_wrap(name.to_owned(), font.clone(), page.look.text)).size().x;
+        let whole = words + gap::M + size::ICON + gap::XS + SIZE_FIELD;
+        above.left().min(page.room.right() - whole - gap::XS).max(page.room.left() + gap::M)
+    } else {
+        page.room.left() + gap::M
+    };
+    let middle = pos2(left, bottom - size::CONTROL / 2.0);
     let words = ui.painter().text(middle, Align2::LEFT_CENTER, name, font, page.look.text);
     let sign = Rect::from_min_size(pos2(words.right() + gap::M, top), vec2(size::ICON, size::CONTROL));
     icons::paint(ui.painter(), sign.center(), "font-size", size::ICON, page.look.icon);
@@ -278,22 +312,25 @@ fn in_window_font(ui: &Ui, page: &Page<'_>, characters: &str, at: egui::Pos2, em
 }
 
 /// Pale bars where kerning moved two letters: blue closer, yellow wider. The pair at the cursor is stronger and says its value.
-fn kerning(ui: &Ui, page: &Page<'_>, row: &Row, (top, bottom): (f32, f32)) {
+fn kerning(ui: &Ui, page: &Page<'_>, row: &Row) {
     let caret = page.cx.tab().map(|tab| tab.caret()).filter(|caret| caret.line == row.line);
     for letter in row.letters.iter().filter(|letter| letter.kern != 0.0) {
         // Closer: the letters share this room. Wider: it is empty.
         let ([edge, _], back) = (letter.edges, if letter.right_to_left() { -letter.kern } else { letter.kern });
-        let (from, to) = (page.screen(edge - back, row.top).x, page.screen(edge, row.top).x);
+        let (from, to) = (edge - back, edge);
         let here = caret.is_some_and(|caret| caret.at == letter.at.letter);
         let color = if letter.kern < 0.0 { page.look.side } else { page.look.wider };
-        let bar = Rect::from_x_y_ranges(from.min(to)..=from.max(to).max(from.min(to) + 1.0), top..=bottom);
+        let mut bar = page.area((from, row.top), (to, row.bottom));
+        // At least a point thick.
+        bar.max = bar.max.max(bar.min + vec2(1.0, 1.0));
         ui.painter().rect_filled(bar, 0.0, if here { color } else { color.gamma_multiply(0.45) });
         if here && row.scale > 0.0 && page.cx.tab().is_some_and(|tab| tab.text_selection().is_none()) {
             let words = format!("{}", (letter.kern / row.scale).round());
+            let (at, align) = page.under((from + to) / 2.0, row, 2.0);
             // Where the three numbers of the gap stand, this one is among them.
-            let place = Rect::from_center_size(pos2(bar.center().x, bottom + 9.0), vec2(28.0, 14.0));
+            let place = align.anchor_size(at, vec2(28.0, 14.0));
             if !page.gaps.is_some_and(|gaps| gaps.covers(caret, place)) {
-                ui.painter().text(pos2(bar.center().x, bottom + 2.0), Align2::CENTER_TOP, words, FontId::proportional(size::SMALL), page.look.hand);
+                ui.painter().text(at, align, words, FontId::proportional(size::SMALL), page.look.hand);
             }
         }
     }
@@ -348,6 +385,43 @@ fn master_names(ui: &Ui, page: &Page<'_>, doc: &DocState, row: &Row, (bottom, de
             continue;
         }
         glyphcraft_kit::controls::words_in(ui, room, &master.name, small(), page.look.quiet, Align2::CENTER_TOP);
+    }
+}
+
+/// Top, height and bottom beside each letter of a column; of a letter on its side its sides and width.
+fn numbers_beside(ui: &Ui, page: &Page<'_>, doc: &DocState, row: &Row) {
+    let small = FontId::proportional(size::SMALL);
+    for letter in row.letters.iter().filter(|letter| letter.part_of.is_none()) {
+        let long = (letter.advance * page.camera.scale) as f32;
+        if long < 40.0 || !page.area((letter.x, row.top), (letter.x + letter.advance, row.bottom)).intersects(page.room) {
+            continue;
+        }
+        let say = |along: f64, number: f64, color| {
+            let (at, align) = page.under(along, row, 2.0);
+            ui.painter().text(at, align, format!("{}", number.round()), small.clone(), color);
+        };
+        if let Some((before, after)) = gaps::sides(page.cx, doc, letter) {
+            let inward = 7.0 / page.camera.scale;
+            say(letter.x + inward, before, page.look.text);
+            say(letter.x + letter.advance - inward, after, page.look.text);
+        }
+        if long >= 56.0 {
+            say(letter.x + letter.advance / 2.0, letter.advance / row.scale, page.look.quiet);
+        }
+    }
+}
+
+/// In a column: the names of the masters that letters are shown in, where these are not the line's.
+fn names_beside(ui: &Ui, page: &Page<'_>, doc: &DocState, row: &Row) {
+    for letter in row.letters.iter().filter(|letter| letter.part_of.is_none() && letter.master != row.master) {
+        let Ok(master) = doc.font.master(&letter.master) else { continue };
+        let at = page.screen(letter.x + letter.advance / 2.0, row.top);
+        let (at, align) = if page.plan.flow == (Flow::Columns { rightward: true }) {
+            (at - vec2(gap::XS, 0.0), Align2::RIGHT_CENTER)
+        } else {
+            (at + vec2(gap::XS, 0.0), Align2::LEFT_CENTER)
+        };
+        ui.painter().text(at, align, &master.name, FontId::proportional(size::SMALL), page.look.quiet);
     }
 }
 
@@ -434,7 +508,13 @@ pub(crate) fn edge(ui: &Ui, page: &Page<'_>) {
     let Some(first) = rows.next() else { return };
     let bottom = rows.next_back().unwrap_or(first).bottom;
     let (top, bottom) = (page.screen(0.0, first.top).y, page.screen(0.0, bottom).y);
-    let own = Rect::from_min_max(pos2(page.room.left(), top), pos2(page.room.left() + REACH, bottom)).intersect(page.room);
+    let own = if page.plan.flow.columns() {
+        let across = page.band(first.top, rows_end(page, line).unwrap_or(first.bottom));
+        Rect::from_x_y_ranges(across.x_range(), page.room.top()..=page.room.top() + REACH)
+    } else {
+        Rect::from_min_max(pos2(page.room.left(), top), pos2(page.room.left() + REACH, bottom))
+    };
+    let own = own.intersect(page.room);
     if !own.is_positive() {
         return;
     }
@@ -444,6 +524,11 @@ pub(crate) fn edge(ui: &Ui, page: &Page<'_>) {
     if response.dragged() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
     }
+}
+
+/// The far edge of the last row of a line.
+fn rows_end(page: &Page<'_>, line: usize) -> Option<f64> {
+    page.plan.rows.iter().rfind(|row| row.line == line).map(|row| row.bottom)
 }
 
 fn cursor(ui: &Ui, page: &Page<'_>) {

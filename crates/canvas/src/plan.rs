@@ -6,7 +6,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use glyphcraft_kit::engine::DocState;
-use glyphcraft_kit::state::{Features, Line, Mode, Tab, TabId};
+use glyphcraft_kit::engine::model::metric;
+use glyphcraft_kit::state::{Camera, Features, Line, Mode, Tab, TabId};
 use glyphcraft_kit::{Direction as Way, Place, gap, size};
 use glyphcraft_spacing::kerning::KernIndex;
 use glyphcraft_textlayout::layout::{KerningMode, Layout, Line as Laid, Options, layout};
@@ -37,6 +38,69 @@ const MOST_ROOM: f64 = 1.0;
 /// The lowest and the highest point of a glyph in a master, in font units; `None` for one without a drawing.
 pub(crate) type Reach<'a> = &'a dyn Fn(&str, &str) -> Option<(f64, f64)>;
 
+/// Which way the lines of a tab run. The plan says where everything stands along a line (`x`) and across the lines (`y`),
+/// whatever the way; the canvas, which is what the camera looks at, is turned from that for columns.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Flow {
+    #[default]
+    Lines,
+    /// Each column from top to bottom, the next to its left, or to its right as in Mongolian.
+    Columns { rightward: bool },
+}
+
+impl Flow {
+    pub fn columns(self) -> bool {
+        self != Flow::Lines
+    }
+
+    /// Where a place of the plan is on the canvas.
+    pub fn to_canvas(self, x: f64, y: f64) -> (f64, f64) {
+        match self {
+            Flow::Lines => (x, y),
+            Flow::Columns { rightward: true } => (y, x),
+            Flow::Columns { rightward: false } => (-y, x),
+        }
+    }
+
+    pub fn to_plan(self, x: f64, y: f64) -> (f64, f64) {
+        match self {
+            Flow::Lines => (x, y),
+            Flow::Columns { rightward: true } => (y, x),
+            Flow::Columns { rightward: false } => (y, -x),
+        }
+    }
+
+    /// A camera as one that looks at the plan: the same view, with its room along and across the lines.
+    pub fn plan_camera(self, camera: Camera) -> Camera {
+        let [width, height] = camera.room;
+        match self {
+            Flow::Lines => camera,
+            Flow::Columns { rightward: true } => Camera { x: camera.y, y: camera.x, room: [height, width], ..camera },
+            Flow::Columns { rightward: false } => Camera { x: camera.y, y: -(camera.x + width / camera.scale), room: [height, width], ..camera },
+        }
+    }
+
+    pub fn canvas_camera(self, seen: Camera) -> Camera {
+        let [along, across] = seen.room;
+        match self {
+            Flow::Lines => seen,
+            Flow::Columns { rightward: true } => Camera { x: seen.y, y: seen.x, room: [across, along], ..seen },
+            Flow::Columns { rightward: false } => Camera { x: -(seen.y + across / seen.scale), y: seen.x, room: [across, along], ..seen },
+        }
+    }
+}
+
+/// Where the glyph of a letter in a column has its origin, from where the letter begins and from the middle of the column.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Seat {
+    pub along: f64,
+    pub across: f64,
+    /// The glyph is drawn on its side, turned clockwise.
+    pub lies: bool,
+    /// It belongs to a run that lies on its side: it has the spacing and kerning of a line.
+    pub sideways: bool,
+}
+
 /// A letter on the canvas.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Letter {
@@ -57,9 +121,11 @@ pub struct Letter {
     pub edges: [f64; 2],
     /// A later part of a ligature: the place of the first part, which is drawn. Its own width is 0.
     pub part_of: Option<usize>,
+    /// In a column, where its glyph stands; in a line its origin is at `x` on the baseline.
+    pub seat: Option<Seat>,
 }
 
-/// A further glyph of a letter, with its origin.
+/// A further glyph of a letter, with its origin in the plan.
 #[derive(Clone, Debug, PartialEq)]
 pub struct More {
     pub glyph: String,
@@ -75,6 +141,20 @@ fn left_of(x: f64, more: &[More]) -> f64 {
 }
 
 impl Letter {
+    /// The origin of its glyph.
+    pub fn origin(&self) -> (f64, f64) {
+        self.seat.map_or((self.x, self.baseline), |seat| (self.x + seat.along, self.baseline + seat.across))
+    }
+
+    pub fn lies(&self) -> bool {
+        self.seat.is_some_and(|seat| seat.lies)
+    }
+
+    /// It has the top, height and bottom of a column, not the sides and width of a line.
+    pub fn stands(&self) -> bool {
+        self.seat.is_some_and(|seat| !seat.sideways)
+    }
+
     pub fn left(&self) -> f64 {
         left_of(self.x, &self.more)
     }
@@ -148,6 +228,7 @@ impl Row {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Plan {
+    pub flow: Flow,
     pub rows: Vec<Row>,
 }
 
@@ -243,6 +324,9 @@ struct Of {
     direction: Way,
     features: Features,
     compiled: Option<Rc<Compiled>>,
+    height: u64,
+    /// The letter that stands upright to be drawn.
+    upright: Option<Place>,
 }
 
 impl Of {
@@ -280,18 +364,24 @@ impl Kept {
         &mut self,
         (doc, reach): (&DocState, Reach<'_>),
         tab: &Tab,
-        (width, under): (f64, f64),
+        ((width, height), under): ((f64, f64), f64),
+        upright: Option<Place>,
         compiled: Option<&Rc<Compiled>>,
         held: bool,
     ) -> Arc<Plan> {
         let font = (doc.id, doc.revision);
         let kerned = tab.mode != Mode::Spacing;
+        let columns = tab.direction == Way::TopToBottom;
+        // Only a column changes with its height and with the letter that is drawn.
+        let height = if columns { height } else { 0.0 };
+        let upright = upright.filter(|_| columns);
         let same = |of: &Of| {
             (of.font.0, of.tab, of.width, of.under, of.kerned) == (font.0, tab.id, width.to_bits(), under.to_bits(), kerned)
                 && (held || of.font.1 == font.1 && of.compiled_is(compiled))
                 && of.direction == tab.direction
                 && of.features == tab.features
                 && of.lines == tab.lines()
+                && (of.height, of.upright) == (height.to_bits(), upright)
         };
         if self.of.as_ref().is_some_and(same) {
             return Arc::clone(&self.plan);
@@ -311,7 +401,7 @@ impl Kept {
             under,
             reach,
         };
-        self.plan = Arc::new(made(doc, tab.lines(), width, &set));
+        self.plan = Arc::new(if columns { columned(doc, tab.lines(), height, upright, &set) } else { made(doc, tab.lines(), width, &set) });
         self.of = Some(Of {
             font,
             tab: tab.id,
@@ -322,12 +412,15 @@ impl Kept {
             direction: tab.direction,
             features: tab.features.clone(),
             compiled: compiled.cloned(),
+            height: height.to_bits(),
+            upright,
         });
         Arc::clone(&self.plan)
     }
 }
 
 /// How the lines are set.
+#[derive(Clone, Copy)]
 struct Set<'a> {
     direction: Way,
     index: Option<&'a KernIndex>,
@@ -361,6 +454,7 @@ fn from_right(doc: &DocState, line: &Line, way: Way) -> bool {
     match way {
         Way::LeftToRight => false,
         Way::RightToLeft => true,
+        Way::TopToBottom => false,
         Way::Automatic => {
             let letters = line.letters.iter().map(|name| bidi::char_of(&doc.font, &item(doc, name), None));
             letters.into_iter().find(|c| c.is_alphabetic()).is_some_and(bidi::is_strong_rtl)
@@ -436,7 +530,115 @@ fn made(doc: &DocState, lines: &[Line], width: f64, set: &Set<'_>) -> Plan {
             });
         }
     }
-    Plan { rows }
+    Plan { flow: Flow::Lines, rows }
+}
+
+/// Whether the text is written in columns that follow one another to the right: by its first letter with a direction.
+fn rightward(doc: &DocState, lines: &[Line]) -> bool {
+    let letters = lines.iter().flat_map(|line| &line.letters).map(|name| bidi::char_of(&doc.font, &item(doc, name), None));
+    letters.into_iter().find(|c| c.is_alphabetic()).is_some_and(|c| ('\u{1800}'..='\u{18AF}').contains(&c))
+}
+
+/// The columns. `height`: of the window, where a long line breaks. `upright`: the letter that stands upright to be drawn.
+fn columned(doc: &DocState, lines: &[Line], height: f64, upright: Option<Place>, set: &Set<'_>) -> Plan {
+    const VERT: Tag = Tag::new(b"vert");
+    const VRT2: Tag = Tag::new(b"vrt2");
+    let flow = Flow::Columns { rightward: rightward(doc, lines) };
+    let toward = if flow == (Flow::Columns { rightward: true }) { 1.0 } else { -1.0 };
+    let mut rows: Vec<Row> = Vec::new();
+    let mut last: Option<(f64, f64)> = None;
+    let start = MARGIN + HEADING;
+    for (at, line) in lines.iter().enumerate() {
+        let scale = line.size / f64::from(doc.font.units_per_em.max(1));
+        let first = doc.font.masters.first().map(|master| master.id.as_str());
+        let Some(master) = line.master.as_deref().filter(|id| doc.font.master(id).is_ok()).or(first) else { continue };
+        let room = ((height - start - MARGIN).max(line.size * LONG) / scale).min(*LENGTH_RANGE.end());
+        // The forms for columns come by themselves: `vrt2` holds all of `vert`.
+        let turns = set.compiled.and_then(|compiled| compiled.shaper_for(master)).is_some_and(|shaper| shaper.features().contains(&VRT2));
+        let mut active = set.active.to_vec();
+        active.push(if turns { VRT2 } else { VERT });
+        let laid = match laid_out(doc, line, master, room, &Set { active: &active, ..*set }, false) {
+            Ok(laid) => laid,
+            Err(e) => {
+                log::warn!("line {at}: {e}");
+                continue;
+            }
+        };
+        let wide = laid.line_height * scale;
+        let master_of = |item: usize| line.own.get(&item).filter(|id| doc.font.master(id).is_ok()).map_or(master, String::as_str);
+        // From the baseline of a letter on its side to the middle of its column.
+        let drawn = doc.font.master(master).ok();
+        let half = drawn.map_or(0.0, |drawn| {
+            let upm = f64::from(doc.font.units_per_em);
+            let (up, down) = (doc.font.metric_pos(drawn, metric::ASCENDER, upm * 0.8), doc.font.metric_pos(drawn, metric::DESCENDER, -upm * 0.2));
+            (up + down) / 2.0
+        });
+        for own in &laid.lines {
+            let top = last.map_or(MARGIN, |(bottom, size)| bottom + set.under.max(size.min(line.size) * BETWEEN));
+            let (middle, bottom) = (top + wide / 2.0, top + wide);
+            let mut letters: Vec<Letter> = Vec::new();
+            // What an upright letter takes more than the lying one.
+            let mut grown = 0.0;
+            for item in own.items.clone() {
+                let (Some(placed), Some(typed)) = (laid.placed.get(item), line.letters.get(item)) else { continue };
+                let place = Place { line: at, letter: item };
+                let lies = laid.lies.get(item).copied().unwrap_or(false);
+                let x = start + placed.offset * scale + grown;
+                let mut advance = (placed.advance - placed.spacing) * scale;
+                let glyph = placed.glyph.as_ref().map_or_else(|| typed.clone(), |glyph| glyph.to_string());
+                let stands = lies && upright == Some(place);
+                let seat = if stands {
+                    // It stands upright, in a square of its column.
+                    let room = advance.max(wide);
+                    let width = doc.font.glyph(&glyph).and_then(|glyph| glyph.layer(master_of(item))).map_or(0.0, |layer| layer.width * scale);
+                    let along = room / 2.0 + half * scale;
+                    grown += room - advance;
+                    advance = room;
+                    Seat { along, across: -toward * width / 2.0, lies: false, sideways: true }
+                } else if lies {
+                    Seat { along: 0.0, across: -toward * half * scale, lies, sideways: true }
+                } else {
+                    let along = (-placed.y - placed.offset) * scale;
+                    Seat { along, across: toward * (placed.x - own.baseline) * scale, lies, sideways: false }
+                };
+                let more = placed.extra.iter().map(|(name, gx, gy)| More {
+                    glyph: name.to_string(),
+                    x: start - gy * scale + grown,
+                    baseline: middle + if lies { seat.across } else { toward * (gx - own.baseline) * scale },
+                    mark: set.marks().is_some_and(|marks| marks.contains(&**name)),
+                });
+                letters.push(Letter {
+                    at: place,
+                    glyph,
+                    master: master_of(item).to_owned(),
+                    x,
+                    baseline: middle,
+                    advance,
+                    kern: placed.kern * scale,
+                    more: more.collect(),
+                    edges: [x, x + advance],
+                    part_of: None,
+                    seat: Some(seat),
+                });
+            }
+            last = Some((bottom, line.size));
+            rows.push(Row {
+                line: at,
+                master: master.to_owned(),
+                scale,
+                baseline: middle,
+                top,
+                bottom,
+                head: top,
+                deep: bottom,
+                first: own.items.start,
+                letters,
+                right_to_left: false,
+                start,
+            });
+        }
+    }
+    Plan { flow, rows }
 }
 
 /// How far letters on the baseline 0 reach above it and below it.
@@ -493,6 +695,7 @@ fn lettered(
             more,
             edges,
             part_of: None,
+            seat: None,
         });
         if part {
             parts = parts.saturating_add(1);
@@ -524,7 +727,12 @@ fn laid_out(doc: &DocState, line: &Line, master: &str, room: f64, set: &Set<'_>,
     let kerning = if set.index.is_some() { KerningMode::Kerning } else { KerningMode::None };
     let own = |master: &str| set.compiled?.shaper_for(master);
     let options = Options {
-        direction: if right_to_left { Direction::Rtl } else { Direction::Ltr },
+        direction: match set.direction {
+            Way::TopToBottom => Direction::Vertical,
+            _ if right_to_left => Direction::Rtl,
+            _ => Direction::Ltr,
+        },
+        page_columns: true,
         bidi: set.direction == Way::Automatic,
         cursive: true,
         shaping: set.shaping(master),

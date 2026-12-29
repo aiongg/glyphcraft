@@ -112,6 +112,8 @@ pub enum Direction {
     Automatic,
     LeftToRight,
     RightToLeft,
+    /// Columns, each from top to bottom.
+    TopToBottom,
 }
 
 /// What counts between two letters of a tab: the menu beside the kerning value.
@@ -182,6 +184,11 @@ pub struct Shown {
     pub uses: Option<(String, usize)>,
     /// The open letter is large on the screen.
     pub large: bool,
+    /// The letter in hand stands upright in a column: it has a top, a height and a bottom.
+    pub stands: bool,
+    /// The same for the two letters beside the cursor, the one before it first. Between one that stands and one that
+    /// doesn't, no kerning counts.
+    pub pair_stands: [Option<bool>; 2],
 }
 
 /// Where the page is looked at: the point of the page at the upper left of the window, and points on the screen for one

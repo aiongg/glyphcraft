@@ -45,7 +45,7 @@ impl Part for Lines {
                 let picture = Rect::from_min_size(rect.min, vec2(rect.width(), PICTURE));
                 let (script, language) = tab.features.language.clone().unzip();
                 let direction = match tab.direction {
-                    Direction::Automatic => None,
+                    Direction::Automatic | Direction::TopToBottom => None,
                     Direction::LeftToRight => Some("ltr"),
                     Direction::RightToLeft => Some("rtl"),
                 };

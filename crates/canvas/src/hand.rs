@@ -124,7 +124,7 @@ impl Under {
                     .cx
                     .letters
                     .outline(doc, &letter.glyph, &letter.master)
-                    .is_some_and(|path| kurbo::Shape::contains(&*path, kurbo::Point::new((x - letter.x) / scale, (letter.baseline - y) / scale)))
+                    .is_some_and(|path| kurbo::Shape::contains(&*path, kurbo::Point::from(page.in_glyph((x, y), letter, scale))))
         };
         let rows = page.plan.rows.iter().filter(|row| (row.head..row.deep).contains(&y) && row.scale > 0.0 && !hidden(row.line));
         let mut inks = rows.flat_map(|row| row.letters.iter().filter(move |letter| on(letter, row.scale, row.bottom - row.top)));
