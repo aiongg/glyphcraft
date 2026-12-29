@@ -479,5 +479,5 @@ details = [
   "Korean syllables: jamo forms chosen and fitted by the syllable’s shape.",
   "Components not yet drawn are added empty and shown pale.",
   "A character without known components: a message.",
-  "What to draw first: Glyphs view › *Components*, in the order *Most Useful First*.",
+  "What to draw first: Glyphs view › *Glyph Sets › Han › Components*, most useful first.",
 ]

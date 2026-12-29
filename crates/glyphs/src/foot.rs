@@ -19,7 +19,8 @@ impl Glyphs {
         let inner = rect.shrink2(vec2(gap::S, 0.0));
         let total = cx.font().map_or(0, |font| font.glyphs.len());
         let picked = acting::chosen(cx).len();
-        let mut words = if list.len() == total { format!("{total} glyphs") } else { format!("{} of {total} glyphs shown", list.len()) };
+        let there = list.len().saturating_sub(list.set.missing.len());
+        let mut words = if there == total { format!("{total} glyphs") } else { format!("{there} of {total} glyphs shown") };
         if picked > 0 {
             words = format!("{picked} selected · {words}");
         }

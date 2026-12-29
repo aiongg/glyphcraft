@@ -1,0 +1,13 @@
+The data in han-parts.bin
+
+數位發展部 2026 CNS11643中文標準交換碼全字庫 (Properties 20261228, MapingTables 20261028)
+此開放資料依政府資料開放授權條款 (Open Government Data License) 進行公眾釋出，使用者於遵守本條款各項規定之前提下，得利用之。
+政府資料開放授權條款：https://data.gov.tw/license
+
+Attribution in English: Ministry of Digital Affairs, 2026, CNS11643 Chinese Standard Interchange Code (Properties
+20261228, MapingTables 20261028). This open data is released to the public under the Open Government Data License,
+version 1.0, and may be used by those who keep its terms.
+
+The licence: https://data.gov.tw/license. It grants a perpetual, worldwide, royalty-free, irrevocable right to use,
+change and pass on the data for any purpose, on the condition that this attribution is kept; without it the right
+counts as never granted. The licence states that it is compatible with CC BY 4.0.

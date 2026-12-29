@@ -37,7 +37,7 @@ use crate::{
 };
 use glyphcraft_glyphdata::countries::{Country, country};
 use glyphcraft_glyphdata::sets::{GlyphSet, SetGlyph, builtin};
-use glyphcraft_glyphdata::{Block, Category, GlyphData, SubCategory, block_named, parse_code_point_name};
+use glyphcraft_glyphdata::{Block, COMPONENTS_SET, Category, GlyphData, STROKES_SET, SubCategory, block_named, parse_code_point_name};
 use glyphcraft_model::{data_props, glyph_order};
 use glyphcraft_plist::Value as Plist;
 
@@ -756,6 +756,26 @@ impl<'a> Catalog<'a> {
         entry.expected.as_ref().map(|v| v.iter().filter(|e| !self.present(e)).cloned().collect())
     }
 
+    /// The characters an entry expects in their order, each with the names of the font's glyphs for it, which is none where
+    /// the font lacks it; `None` when the entry does not know its full set.
+    pub fn listed(&self, entry: &Entry) -> Option<Vec<(Expected, Vec<String>)>> {
+        let expected: Vec<Expected> = match entry.block {
+            Some(block) => self.assigned(block).map(|cp| Expected { name: self.env.data.nice_name(cp), code_point: Some(cp) }).collect(),
+            None => entry.expected.clone()?,
+        };
+        let with_glyphs = |expected: Expected| {
+            let mut at: Vec<usize> = self.env.font.glyphs.position(&expected.name).into_iter().collect();
+            if !self.missing_by_name
+                && let Some(cp) = expected.code_point
+            {
+                at.extend(self.coded(cp, cp).iter().map(|(_, i)| *i).filter(|i| !at.contains(i)).collect::<Vec<_>>());
+            }
+            let names = at.iter().filter_map(|&i| self.subjects.get(i)).map(|s| s.glyph.name.clone()).collect();
+            (expected, names)
+        };
+        Some(expected.into_iter().map(with_glyphs).collect())
+    }
+
     /// How many glyphs an entry expects; 0 when it does not know its full set.
     pub fn expected_count(&self, entry: &Entry) -> usize {
         match entry.block {
@@ -1353,7 +1373,13 @@ impl<'a> Catalog<'a> {
                     it.children.push(child);
                 }
                 let sets = builtin().map(|data| data.glyph_sets.as_slice()).unwrap_or_default();
-                for set in sets.iter().filter(|set| set.script == script && chosen.is_some_and(|ids| ids.contains(set.id.as_str()))) {
+                // The strokes and the components stand first, chosen or not.
+                let parts = |id: &str| [STROKES_SET, COMPONENTS_SET].iter().position(|own| *own == id);
+                let mut first = 0;
+                for set in sets
+                    .iter()
+                    .filter(|set| set.script == script && (parts(&set.id).is_some() || chosen.is_some_and(|ids| ids.contains(set.id.as_str()))))
+                {
                     let expected = self.set_expected(set);
                     let mut child = SidebarItem {
                         path: vec!["languages".into(), script.clone(), set.id.clone()],
@@ -1364,10 +1390,15 @@ impl<'a> Catalog<'a> {
                         present: None,
                         children: Vec::new(),
                         problem: None,
-                        removable: chosen.is_some(),
+                        removable: chosen.is_some() && parts(&set.id).is_none(),
                     };
                     self.badge(&mut child, &expected);
-                    it.children.push(child);
+                    if parts(&set.id).is_some() {
+                        it.children.insert(first, child);
+                        first += 1;
+                    } else {
+                        it.children.push(child);
+                    }
                 }
                 if script == "han" {
                     it.children.extend(self.block_items());

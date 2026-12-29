@@ -16,13 +16,15 @@ pub(crate) struct List {
     pub names: Vec<String>,
     /// The groups of glyphs under headings: the title and the place of the first one.
     pub groups: Vec<(String, usize)>,
+    /// What an answer about one set says besides the names.
+    pub set: Set,
     /// The place of each name in `names`, once one is looked for: most lists of a search are gone before that.
     at: OnceLock<HashMap<String, usize>>,
 }
 
 impl List {
     pub fn new(names: Vec<String>) -> List {
-        List { names, groups: Vec::new(), at: OnceLock::new() }
+        List { names, groups: Vec::new(), set: Set::default(), at: OnceLock::new() }
     }
 
     pub fn place(&self, name: &str) -> Option<usize> {
@@ -38,6 +40,44 @@ impl List {
     pub fn between(&self, a: usize, b: usize) -> impl Iterator<Item = &String> {
         self.names.iter().skip(a.min(b)).take(a.abs_diff(b).saturating_add(1))
     }
+}
+
+/// What the list of one set holds besides glyphs of the font.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Set {
+    /// The names among the list that the font lacks, each with its code point.
+    pub missing: HashMap<String, Option<u32>>,
+    /// Of the set Components.
+    pub components: Option<Components>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Components {
+    pub drawn: u64,
+    pub total: u64,
+    pub enough_for: u64,
+    pub characters: u64,
+    /// How many characters each is in, by name.
+    pub uses: HashMap<String, u64>,
+}
+
+fn set_of(answer: &Value) -> Set {
+    let missing = answer.get("missing").and_then(Value::as_array).into_iter().flatten().filter_map(|one| {
+        let code = one.get("codePoint").and_then(Value::as_u64).and_then(|code| u32::try_from(code).ok());
+        Some((one.get("glyph")?.as_str()?.to_owned(), code))
+    });
+    let components = answer.get("components").map(|of| {
+        let number = |key| of.get(key).and_then(Value::as_u64).unwrap_or(0);
+        let uses = of.get("uses").and_then(Value::as_object).into_iter().flatten();
+        Components {
+            drawn: number("drawn"),
+            total: number("total"),
+            enough_for: number("enoughFor"),
+            characters: number("characters"),
+            uses: uses.filter_map(|(name, count)| Some((name.clone(), count.as_u64()?))).collect(),
+        }
+    });
+    Set { missing: missing.collect(), components }
 }
 
 /// The name of a script: the glyph data writes it in small letters.
@@ -75,6 +115,8 @@ pub(crate) struct Lister {
     /// The answer the list was read from, and what the window's own filters left of it.
     from: Option<(Rc<Value>, Left)>,
     list: Arc<List>,
+    /// The view can show glyphs the font lacks: the cells can, the table can't.
+    pub with_missing: bool,
     /// Why the search shows nothing, such as a broken expression.
     pub problem: Option<String>,
     /// The list answers what the sidebar and the search say now, for the font as it is now.
@@ -98,6 +140,7 @@ impl Lister {
         let mut asked = query(&cx.stand.overview, master);
         if let Some(asked) = asked.as_object_mut() {
             asked.insert("headings".into(), json!(true));
+            asked.insert("withMissing".into(), json!(self.with_missing));
         }
         match self.asked.get(ui, cx, "fontView.queryGlyphs", &asked) {
             Some(answer) => {
@@ -109,8 +152,9 @@ impl Lister {
                     let listed = answer.get("glyphs").and_then(Value::as_array);
                     let all = listed.into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
                     let (names, groups) = if left.orders() { (left.of(all), Vec::new()) } else { cut(all, headings(&answer), &left) };
-                    if names != self.list.names || groups != self.list.groups {
-                        self.list = Arc::new(List { groups, ..List::new(names) });
+                    let set = set_of(&answer);
+                    if names != self.list.names || groups != self.list.groups || set != self.list.set {
+                        self.list = Arc::new(List { groups, set, ..List::new(names) });
                     }
                     self.from = Some((answer.value, left));
                 }

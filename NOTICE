@@ -61,6 +61,18 @@ The licence text of each bundled third-party file sits next to it, and the file 
   kMandarin, kTGHZ2013, kCantonese, kJapaneseOn, kJapaneseKun and kHangul. Tones are left out. Unicode License v3,
   Copyright (c) 1991-2026 Unicode, Inc. (LICENSE-Unicode.txt).
 
+  crates/glyphdata/data/han-parts.bin, the components of Han characters with their pictures, is made by
+  `cargo xtask han-parts` from the open data of CNS11643 (https://data.cns11643.gov.tw/opendata/): Properties.zip,
+  version 20261228, and MapingTables.zip, version 20261028. It is not under the MIT or Apache licence. It carries the
+  attribution its licence prescribes (LICENSE-CNS11643.txt):
+
+  數位發展部 2026 CNS11643中文標準交換碼全字庫 (Properties 20261228, MapingTables 20261028)
+  此開放資料依政府資料開放授權條款 (Open Government Data License) 進行公眾釋出，使用者於遵守本條款各項規定之前提下，得利用之。
+  政府資料開放授權條款：https://data.gov.tw/license
+
+  (Ministry of Digital Affairs, 2026, CNS11643 Chinese Standard Interchange Code. This open data is released to the
+  public under the Open Government Data License, version 1.0, and may be used by those who keep its terms.)
+
   A release embeds the interface face Source Sans 3 (Regular, Semibold), Copyright 2010-2022 Adobe (http://www.adobe.com/),
   with Reserved Font Name 'Source', from https://github.com/storytold/craft-fonts at the commit in craft-fonts.rev.
   SIL Open Font License 1.1 (crates/shell/licenses/OFL-Source-Sans-3.txt).
