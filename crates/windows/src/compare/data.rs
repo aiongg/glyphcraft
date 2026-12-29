@@ -119,11 +119,12 @@ impl GlyphRow {
 pub fn most(same: &[usize], has: impl Fn(usize) -> bool) -> Option<usize> {
     let count = |class: usize| same.iter().enumerate().filter(|(at, other)| **other == class && has(*at)).count();
     let classes = same.iter().enumerate().filter(|(at, class)| *at == **class || has(*at)).map(|(_, class)| *class);
-    classes.fold(None, |best: Option<(usize, usize)>, class| match best {
-        Some((_, most)) if most >= count(class) => best,
-        _ => Some((class, count(class))),
-    })
-    .map(|best| best.0)
+    classes
+        .fold(None, |best: Option<(usize, usize)>, class| match best {
+            Some((_, most)) if most >= count(class) => best,
+            _ => Some((class, count(class))),
+        })
+        .map(|best| best.0)
 }
 
 #[derive(Default)]
@@ -325,14 +326,57 @@ fn glyphs(columns: &[Column], mut others: HashMap<String, Vec<&'static str>>) ->
             };
             let anchors = classes(&|a, b| anchors_of(a.2) == anchors_of(b.2));
             let groups = classes(&|a, b| a.1.kern_groups == b.1.kern_groups);
-            GlyphRow {
-                name: name.to_owned(),
-                has,
-                same: [outline, width, sides, components, anchors, groups],
-                other: others.remove(name).unwrap_or_default(),
+            let mut same = [outline, width, sides, components, anchors, groups];
+            // Across a family the drawings and the places differ by design: what is shown is compared.
+            if columns.len() > 2 {
+                for (kind, same) in same.iter_mut().enumerate() {
+                    let words: Vec<String> = columns.iter().map(|column| shown(column, name, kind)).collect();
+                    *same = classes(&|a, b| {
+                        let of = |one: &Column| columns.iter().position(|column| std::ptr::eq(column, one)).and_then(|at| words.get(at));
+                        of(a.0) == of(b.0)
+                    });
+                }
             }
+            GlyphRow { name: name.to_owned(), has, same, other: others.remove(name).unwrap_or_default() }
         })
         .collect()
+}
+
+/// The chosen value of a glyph in the font of a column, as a family shows it.
+pub fn shown(of: &Column, name: &str, value: usize) -> String {
+    let Some((glyph, layer)) = of.layer(name) else { return String::new() };
+    let paths = || paths(layer).count();
+    let parts = || {
+        let names = parts(layer).filter_map(|shape| match shape {
+            Shape::Component(part) => Some(part.glyph.to_string()),
+            _ => None,
+        });
+        names.take(20).collect::<Vec<_>>().join(", ")
+    };
+    let words = match value {
+        OUTLINE => match paths() {
+            0 => String::new(),
+            1 => "1 path".to_owned(),
+            count => format!("{count} paths"),
+        },
+        WIDTH => number(layer.width),
+        SIDES => bearings(of, glyph, layer).map_or_else(String::new, |(left, right)| format!("{} · {}", number(left), number(right))),
+        COMPONENTS => match parts() {
+            parts if parts.is_empty() && paths() > 0 => "Paths".to_owned(),
+            parts => parts,
+        },
+        ANCHORS => anchors_of(layer).iter().map(|anchor| anchor.0).collect::<Vec<_>>().join(", "),
+        GROUPS => {
+            let group = |group: &Option<_>| group.as_ref().map_or_else(|| "–".to_owned(), ToString::to_string);
+            if glyph.kern_groups.left.is_none() && glyph.kern_groups.right.is_none() {
+                String::new()
+            } else {
+                format!("{} · {}", group(&glyph.kern_groups.left), group(&glyph.kern_groups.right))
+            }
+        }
+        _ => String::new(),
+    };
+    if words.is_empty() { "–".to_owned() } else { words }
 }
 
 pub fn paths(layer: &Layer) -> impl Iterator<Item = &Shape> {
@@ -479,6 +523,8 @@ fn said(category: &str, key: &str, value: &Value) -> String {
         "fontInfo" if key == "date" => value.as_str().map_or_else(|| plain_value(value), date),
         _ => plain_value(value),
     };
+    // One line: stored lists have line breaks and tabs.
+    let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
     match words.char_indices().nth(MOST_LETTERS) {
         Some((end, _)) => format!("{}…", words.get(..end).unwrap_or_default()),
         None => words,
@@ -527,7 +573,11 @@ fn plain_value(value: &Value) -> String {
             first.and_then(|one| one.get("value")).map_or_else(|| "–".to_owned(), plain_value)
         }
         // A custom parameter; its name is the label of the row.
-        Value::Object(map) if map.contains_key("name") && map.contains_key("value") => map.get("value").map_or_else(|| "–".to_owned(), plain_value),
+        Value::Object(map) if map.contains_key("name") && map.contains_key("value") => match map.get("value") {
+            // A text with spaces is stored in quotes.
+            Some(Value::String(words)) => words.strip_prefix('"').and_then(|words| words.strip_suffix('"')).unwrap_or(words).to_owned(),
+            value => value.map_or_else(|| "–".to_owned(), plain_value),
+        },
         Value::Bool(on) => if *on { "Yes" } else { "No" }.to_owned(),
         Value::Object(map) => map.values().take(40).map(plain_value).collect::<Vec<_>>().join(", "),
         other => other.to_string(),

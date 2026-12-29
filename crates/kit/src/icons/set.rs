@@ -107,6 +107,7 @@ icon_set![
     "hscale",
     "info",
     "join",
+    "kern-group",
     "kern-group-left",
     "kern-group-right",
     "kerning",

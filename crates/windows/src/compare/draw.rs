@@ -19,7 +19,8 @@ pub const ARROW: f32 = 22.0;
 
 /// What both letters share.
 fn shared(look: &Look) -> Color32 {
-    look.text.gamma_multiply(0.82)
+    // Opaque: the two colors below must not show through.
+    look.paper.lerp_to_gamma(look.text, 0.82)
 }
 
 /// The letter of the first two columns in `tile`, one on top of the other.
@@ -33,12 +34,17 @@ pub fn overlay(painter: &Painter, look: &Look, made: &Made, row: &GlyphRow, tile
     // Both stand on one origin, as they would in a text; a wide one is made to fit.
     let wide = widths[0].max(widths[1]);
     let mut across = [0.0_f32, wide];
+    let mut up = [0.0_f32, 0.0];
     for path in outlines.iter().flatten().filter(|path| !path.elements().is_empty()) {
         let bounds = path.bounding_box();
         across = [across[0].min(bounds.x0 as f32), across[1].max(bounds.x1 as f32)];
+        up = [up[0].min(bounds.y0 as f32), up[1].max(bounds.y1 as f32)];
     }
     let span = (across[1] - across[0]).max(1.0);
-    let scale = (EM / 1000.0).min((tile.width() - 10.0) / span);
+    // A tall or a deep glyph is made smaller too: it stays inside the tile and above its name.
+    let tall = (BASELINE - 5.0) / up[1].max(1.0);
+    let deep = 34.0 / (-up[0]).max(1.0);
+    let scale = (EM / 1000.0).min((tile.width() - 10.0) / span).min(tall).min(deep);
     let left = tile.center().x - (across[0] + across[1]) / 2.0 * scale;
     let at = pos2(left, tile.top() + BASELINE);
     let painter = painter.with_clip_rect(painter.clip_rect().intersect(tile));
@@ -87,7 +93,9 @@ pub fn letter(painter: &Painter, made: &Made, column: usize, name: &str, room: R
     let bounds = path.bounding_box();
     let scale = (em / 1000.0).min(room.width() / (bounds.width() as f32).max(1.0));
     let middle = ((bounds.x0 + bounds.x1) / 2.0) as f32;
-    let at = pos2(room.center().x - middle * scale, room.center().y + em * 0.26);
+    let line = room.center().y + em * 0.26;
+    let scale = scale.min((line - room.top() - 1.0) / (bounds.y1 as f32).max(1.0));
+    let at = pos2(room.center().x - middle * scale, line);
     fill(&painter.with_clip_rect(painter.clip_rect().intersect(room)), &path, at, scale, color);
 }
 

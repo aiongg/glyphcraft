@@ -377,8 +377,7 @@
 "22.2.1" = { window = "mostly", missing = "Typing an icon’s name does not give the icon; no choice of the kind of color" }
 "22.2.2" = { window = "mostly", missing = "Larger: no pages AI Agents or Updates" }
 "22.2.3" = { window = "mostly", missing = "Larger: no Check Family Name Online" }
-"22.2.4" = { window = "mostly", missing = "Larger: features and groups are not compared, no picture of the drawings" }
-"22.2.5" = { window = "mostly", missing = "Larger: no drawing or width comparison, a double-click does not open the glyph" }
+"22.2.4" = { window = "mostly", missing = "Larger: a double click on a glyph of another open font only brings its window to the front" }
 "22.2.6" = { window = "mostly", missing = "The current line is not saved as SVG; the preview leaves out names and headings on most sheets, which the PDF has" }
 "22.2.7" = { window = "complete" }
 "22.2.8" = { window = "mostly", missing = "Tried only on Linux and once on a Mac" }
