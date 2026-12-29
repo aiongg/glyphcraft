@@ -14,6 +14,8 @@ pub mod each;
 mod strokes;
 
 pub use glyphcraft_engine_base::cmd::transform::*;
+pub use glyphcraft_pathops::medial::Measured;
+pub use strokes::stroke_facts;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -23,8 +25,8 @@ use glyphcraft_model::drawing::{self, Change, NodeAt, NoteMut, PartAt};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::guide_follow::{Holder, can_place, edit_placed, placed, placed_x};
 use glyphcraft_model::{
-    Component, Font, Guide, Hint, HoiCurve, Layer, LayerParts, LayerSide, MAX_COORDINATE, Master, Node, NodeKind, Path, RawShape, Shape, Transform,
-    guide_data, hint_place, metric,
+    Component, Font, Glyph, Guide, Hint, HoiCurve, Layer, LayerParts, LayerSide, MAX_COORDINATE, Master, Node, NodeKind, Path, RawShape, Shape,
+    Transform, guide_data, hint_place, metric,
 };
 use glyphcraft_pathops as po;
 use glyphcraft_tools::Scene;
@@ -67,6 +69,15 @@ const ALIGN_TARGETS: &[TargetKind] = &[
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
+        cmd!(
+            "transform.restart",
+            "Restart From Before",
+            [],
+            None,
+            "{from: revision, glyphs: [names]} puts the glyphs back as they were while the document had the revision `from`, which the undo history holds (nothing to do at the current revision); the Transform panel works each number out from there → {glyphs: count}",
+            has_doc,
+            restart
+        ),
         cmd!(
             "transform.mirrorHorizontal",
             "Mirror Horizontally",
@@ -1428,6 +1439,28 @@ fn mirror_attachments(s: &mut Session, v: &Value, horizontal: bool, id: &'static
         }
     }
     Ok(Some(with_matched(out, plan)))
+}
+
+fn restart(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("transform.restart", v)?;
+    let from = v.get("from").and_then(Value::as_u64).ok_or_else(|| p.bad("`from` must be a revision"))?;
+    let names = v.get("glyphs").and_then(Value::as_array).ok_or_else(|| p.bad("`glyphs` must be a list of names"))?;
+    let doc = s.doc()?;
+    if doc.revision == from {
+        return Ok(json!({"glyphs": 0}));
+    }
+    let old = doc.history.undo.iter().rev().find(|step| step.revision == from).map(|step| Arc::clone(&step.font));
+    let old = old.ok_or_else(|| p.bad("the undo history no longer has that revision"))?;
+    let mut count = 0;
+    s.edit("Transform", |font| {
+        for name in names.iter().filter_map(Value::as_str) {
+            let Some(was) = old.glyph(name) else { continue };
+            *font.glyph_mut(name)? = Glyph::clone(was);
+            count += 1;
+        }
+        Ok(())
+    })?;
+    Ok(json!({"glyphs": count}))
 }
 
 fn scale(s: &mut Session, v: &Value) -> Result<Value> {

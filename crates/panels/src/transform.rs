@@ -1,37 +1,122 @@
 //! 20.1.9 Transform: change the selection by exact numbers. With nothing selected the whole letter is changed, in the
-//! Glyphs view every selected glyph. Each press of a button is one step of Undo.
+//! Glyphs view every selected glyph.
+//!
+//! Each number says how the drawing differs from how it was when it was selected ([`Run`]), and every change is worked out
+//! from there, as one step of Undo.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use egui::{Align, Layout, Rect, ScrollArea, Sense, Stroke, StrokeKind, vec2};
 use glyphcraft_kit::controls::{check, fresh, icon_button, icon_toggle};
-use glyphcraft_kit::engine::cmd::transform::MetricPoint;
-use glyphcraft_kit::engine::model::{Anchor, Shape};
+use glyphcraft_kit::engine::cmd::match_masters::compatible;
+use glyphcraft_kit::engine::cmd::transform::{Measured, MetricPoint, stroke_facts};
+use glyphcraft_kit::engine::model::{Anchor, Font, Glyph, LayerSide, Shape};
 use glyphcraft_kit::engine::view_state::TransformSettings;
-use glyphcraft_kit::menu::{menu_line, menu_valued, menu_words};
-use glyphcraft_kit::{Cx, Front, Look, Part, Tool, Ui, Value, gap, json, size};
+use glyphcraft_kit::menu::{menu_icon_words, menu_line, menu_method, menu_valued, menu_words};
+use glyphcraft_kit::{Cx, Front, Look, Part, Tool, Ui, Value, gap, json, plain, sentence, size};
 
-use glyphcraft_widgets::fields::{Num, above_zero, trimmed};
+use glyphcraft_engine_core::field_text::parse_number;
+use glyphcraft_widgets::fields::{Num, not_zero, trimmed};
 
-use crate::target::{Target, with};
+use crate::target::{Target, side, with};
 
-/// How far the direction buttons move in a new window, and how far they slant up or down, in degrees.
-const STEP: f64 = 10.0;
 /// The square around the nine points and the side of what they lie in; a point and the chosen one.
 const NINE: f32 = 58.0;
 const APART: f32 = 22.0;
 const POINT: f32 = 3.6;
 const CHOSEN: f32 = 5.5;
-/// The room at both sides, between the two columns, and the narrowest field.
+/// The room at both sides, the width of a lock and the room beside it.
 const EDGE: f32 = 12.0;
-const BETWEEN: f32 = 10.0;
-const FIELD: f32 = 36.0;
-/// The widest field of one column, and the width of the lock between the two scales.
-const WIDEST: f32 = 96.0;
 const LOCK: f32 = 18.0;
+const BESIDE: f32 = 2.0;
+/// The narrowest column of two beside each other.
+const COLUMN: f32 = 76.0;
 /// The narrowest menu of centers that still has the button for another click beside it.
 const MENU: f32 = 140.0;
+/// The narrowest menu of centers.
+const FIELD: f32 = 36.0;
+/// The most states a run keeps for Undo.
+const KNOWN: usize = 100;
+/// The most glyphs looked through for serifs.
+const LOOKED: usize = 32;
+
+/// The numbers, in the order of the rows.
+const ACROSS: usize = 0;
+const UP: usize = 1;
+const SLANT: usize = 2;
+const RISE: usize = 3;
+const TURN: usize = 4;
+const WIDE: usize = 5;
+const HIGH: usize = 6;
+const UPRIGHT: usize = 7;
+const LEVEL: usize = 8;
+const LENGTH: usize = 9;
+const THICKNESS: usize = 10;
+const COUNT: usize = 11;
+type Values = [f64; COUNT];
+/// What they say of a drawing as it is.
+const REST: Values = [0.0, 0.0, 0.0, 0.0, 0.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0];
+/// The icon, the name and the unit of each number.
+const FIELDS: [(&str, &str, &str); COUNT] = [
+    ("arrows-across", "Move Right", ""),
+    ("arrows-down", "Move Up", ""),
+    ("slant-right", "Slant Right", "°"),
+    ("slant-up", "Slant Up", "°"),
+    ("rotate-cw", "Rotate Right", "°"),
+    ("size-x", "Width", "\u{2009}%"),
+    ("size-y", "Height", "\u{2009}%"),
+    ("stem-vertical", "Upright Strokes", "\u{2009}%"),
+    ("stem-horizontal", "Level Strokes", "\u{2009}%"),
+    ("serif-x", "Serif Length", "\u{2009}%"),
+    ("serif-y", "Serif Thickness", "\u{2009}%"),
+];
+
+/// How the strokes go with a change of size.
+#[derive(Clone, Default, PartialEq)]
+enum Method {
+    #[default]
+    Scale,
+    Medial,
+    /// Blended with the master of this id.
+    With(String),
+}
+
+/// The changes made since a selection was taken in hand.
+struct Run {
+    /// The font, the glyphs and what else a number depends on.
+    of: String,
+    glyphs: Vec<String>,
+    /// A revision at which the glyphs were as they were then.
+    base: u64,
+    /// The glyphs as they were then and as each change left them, with the numbers and whether a size or a stroke was among
+    /// them. Undo comes back to one of these; glyphs that are like none begin a new run.
+    known: Vec<(Drawings, Values, bool)>,
+    /// The strokes and serifs of the first drawing as it was then.
+    facts: Measured,
+    serifs: bool,
+}
+
+/// Glyphs as they are at one time.
+type Drawings = Vec<Option<Arc<Glyph>>>;
+
+fn drawings(font: &Font, glyphs: &[String]) -> Drawings {
+    glyphs.iter().map(|name| font.glyph(name).cloned()).collect()
+}
+
+impl Run {
+    /// Which of the known states the glyphs of `font` are in.
+    fn state(&self, font: &Font) -> Option<usize> {
+        let like = |known: &Drawings| {
+            self.glyphs.iter().zip(known).all(|(name, known)| match (font.glyph(name), known) {
+                (Some(now), Some(known)) => Arc::ptr_eq(now, known) || now.layers == known.layers,
+                (now, known) => now.is_none() && known.is_none(),
+            })
+        };
+        self.known.iter().rposition(|(known, ..)| like(known))
+    }
+}
 
 const POINTS: [(&str, &str); 9] = [
     ("topLeft", "Top Left"),
@@ -71,6 +156,13 @@ struct Placing {
     held: bool,
 }
 
+/// What was asked of a number.
+enum Asked {
+    Entered(f64),
+    /// A click on its icon.
+    Again,
+}
+
 /// What a row of the menu of centers stands for.
 #[derive(Clone, Copy)]
 enum Center {
@@ -79,26 +171,25 @@ enum Center {
     Height(MetricPoint),
 }
 
+#[derive(Default)]
 pub struct Transform {
-    /// How far the direction buttons move, right and up.
-    step: [f64; 2],
-    /// The angle of the buttons that slant up and down.
-    rise: f64,
     /// Whether a change is made in all masters.
     all: bool,
     /// Whether the center was chosen here; until then the Glyphs view goes about the baseline.
     chosen: bool,
     /// Whether a scale in the Glyphs view changes the advance widths as well.
     wider: bool,
+    method: Method,
+    /// The shares of strokes and serifs, kept for the next letter.
+    shares: Option<[f64; 4]>,
+    /// Whether the lock of the strokes is open, and that of the serifs closed.
+    turned: Cell<[bool; 2]>,
+    /// The number entered last in each field, which a click on its icon does once more.
+    last: [Option<f64>; COUNT],
+    run: Rc<RefCell<Option<Run>>>,
     /// The session's values for this panel, as they were after the last frame.
     settings: Rc<RefCell<TransformSettings>>,
     placing: Option<Placing>,
-}
-
-impl Default for Transform {
-    fn default() -> Self {
-        Transform { step: [STEP, STEP], rise: STEP, all: false, chosen: false, wider: false, settings: Rc::default(), placing: None }
-    }
 }
 
 /// Whether nothing but components is selected in the open letter.
@@ -137,7 +228,7 @@ impl Part for Transform {
                 let (rect, _) = ui.allocate_exact_size(vec2(wide, 1.0), Sense::hover());
                 ui.painter().rect_filled(rect, 0.0, Look::of(ui).edge);
             });
-            self.rows(ui, cx, &settings, &origin, target.as_ref(), wide);
+            self.rows(ui, cx, settings.scale_locked, &origin, target.as_ref(), wide);
             ui.add_space(EDGE);
         });
         // Read after what was asked above, so a value entered now is seen in the next frame.
@@ -154,7 +245,7 @@ impl Part for Transform {
 }
 
 impl Transform {
-    /// Whether what is pressed now changes all masters: the button, or ⌥.
+    /// Whether what is done now changes all masters: the button, or ⌥.
     fn every(&self, ui: &Ui) -> bool {
         self.all || ui.input(|input| input.modifiers.alt)
     }
@@ -199,154 +290,357 @@ impl Transform {
         });
     }
 
-    /// Move, slant, rotate and scale: each number between its two direction buttons.
-    fn rows(&mut self, ui: &mut Ui, cx: &Cx<'_>, settings: &TransformSettings, origin: &Value, target: Option<&Target<'_>>, wide: f32) {
+    /// Move, slant and rotate; a thin line; size, how the strokes go with it, strokes and serifs.
+    fn rows(&mut self, ui: &mut Ui, cx: &Cx<'_>, locked: bool, origin: &Value, target: Option<&Target<'_>>, wide: f32) {
+        let (values, facts, serifs) = self.seen(ui, cx, origin, target);
         let on = target.is_some();
-        let buttons = 2.0 * (size::CONTROL + 1.0);
-        // Two columns where both have room for a number, else one below the other.
-        let two = wide >= 2.0 * (buttons + FIELD) + BETWEEN;
-        let column = if two { (wide - BETWEEN) / 2.0 } else { wide };
-        let field = (column - buttons).clamp(FIELD, WIDEST);
-        let high = size::CONTROL;
-        let pair = |ui: &mut Ui, one: &mut dyn FnMut(&mut Ui), other: &mut dyn FnMut(&mut Ui)| {
-            let side = |ui: &mut Ui, add: &mut dyn FnMut(&mut Ui)| {
-                ui.allocate_ui_with_layout(vec2(column, high), Layout::left_to_right(Align::Center), |ui| {
-                    ui.set_min_width(column);
-                    add(ui);
-                });
+        let two = wide >= 2.0 * COLUMN + LOCK + 2.0 * BESIDE;
+        let column = if two { (wide - LOCK - 2.0 * BESIDE) / 2.0 } else { wide };
+        let mut asked = None;
+        let medial = self.method == Method::Medial;
+        let kept = self.method != Method::Scale;
+        let [strokes_apart, serifs_joined] = self.turned.get();
+        let linked = [locked, !strokes_apart, serifs_joined];
+        // A row of one or two numbers, with a lock between them where they can go together.
+        let mut row = |this: &Self, ui: &mut Ui, one: usize, other: Option<usize>, lock: Option<usize>| {
+            let fields = [Some(one), other];
+            let mut field = |ui: &mut Ui, at: usize| {
+                let gray = match at {
+                    UPRIGHT | LEVEL if !kept => Some("Scale Strokes: the strokes go with the size"),
+                    LENGTH | THICKNESS if !serifs => Some("No serifs"),
+                    LENGTH | THICKNESS if !kept => Some("Scale Strokes: the serifs go with the size"),
+                    LENGTH | THICKNESS if !medial => Some("With another master the serifs go as the two drawings have them"),
+                    _ => None,
+                };
+                // Under Scale Strokes the four show what happens to them.
+                let shown = match at {
+                    UPRIGHT | LENGTH if !kept => values[WIDE].abs(),
+                    LEVEL | THICKNESS if !kept => values[HIGH].abs(),
+                    _ => values[at],
+                };
+                if let Some(new) = this.number(ui, cx, at, shown, column, on && gray.is_none(), gray, &facts) {
+                    asked = Some((at, new, values[at]));
+                }
             };
             if two {
-                line(ui, high, |ui| {
-                    side(ui, one);
-                    ui.add_space(BETWEEN - 1.0);
-                    side(ui, other);
+                line(ui, size::CONTROL, |ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    field(ui, one);
+                    ui.add_space(BESIDE);
+                    match lock {
+                        Some(pair) => this.lock(ui, cx, pair, linked, on),
+                        None => ui.add_space(LOCK),
+                    }
+                    ui.add_space(BESIDE);
+                    if let Some(at) = other {
+                        field(ui, at);
+                    }
                 });
             } else {
-                line(ui, high, |ui| side(ui, one));
-                line(ui, high, |ui| side(ui, other));
+                for at in fields.into_iter().flatten() {
+                    line(ui, size::CONTROL, |ui| field(ui, at));
+                }
             }
         };
-
-        let [mut right, mut up] = self.step;
-        let every = self.every(ui);
-        // A number with its sign before it and its arrows inside needs more than half the panel: a row each.
-        let long = (wide - buttons).clamp(FIELD, WIDEST);
-        line(ui, high, |ui| {
-            if icon_button(ui, "move-left", "Move Left", on) {
-                move_by(cx, target, every, -right, 0.0);
-            }
-            right = Num::new("Move Right", right).sign("X").tip("Distance to the side").rest(2).enabled(on).show(ui, long).unwrap_or(right);
-            if icon_button(ui, "move-right", "Move Right", on) {
-                move_by(cx, target, every, right, 0.0);
-            }
+        row(self, ui, ACROSS, Some(UP), None);
+        row(self, ui, SLANT, Some(RISE), None);
+        row(self, ui, TURN, None, None);
+        line(ui, 1.0 + gap::S, |ui| {
+            let (rect, _) = ui.allocate_exact_size(vec2(wide, 1.0), Sense::hover());
+            ui.painter().rect_filled(rect, 0.0, Look::of(ui).edge);
         });
-        line(ui, high, |ui| {
-            if icon_button(ui, "move-down", "Move Down", on) {
-                move_by(cx, target, every, 0.0, -up);
-            }
-            up = Num::new("Move Up", up).sign("Y").tip("Distance up or down").rest(2).enabled(on).show(ui, long).unwrap_or(up);
-            if icon_button(ui, "move-up", "Move Up", on) {
-                move_by(cx, target, every, 0.0, up);
-            }
-        });
-        self.step = [right, up];
-
-        let mut slant = settings.slant_angle;
-        let mut rise = self.rise;
-        pair(
-            ui,
-            &mut |ui| {
-                if icon_button(ui, "slant-left", "Slant Left", on) {
-                    self.turn(ui, cx, target, origin, "transform.slantLeft", json!({"angle": slant}));
-                }
-                if let Some(value) = Num::new("Slant Angle", slant).unit("°").by_unit().enabled(on).show(ui, field) {
-                    slant = value;
-                    cx.run("transform.setSettings", json!({"slant": value}));
-                }
-                if icon_button(ui, "slant-right", "Slant Right", on) {
-                    self.turn(ui, cx, target, origin, "transform.slantRight", json!({"angle": slant}));
-                }
-            },
-            &mut |ui| {
-                if icon_button(ui, "slant-down", "Slant Down", on) {
-                    self.turn(ui, cx, target, origin, "transform.slantDown", json!({"angle": rise}));
-                }
-                rise = Num::new("Slant Up Angle", rise).unit("°").by_unit().enabled(on).show(ui, field).unwrap_or(rise);
-                if icon_button(ui, "slant-up", "Slant Up", on) {
-                    self.turn(ui, cx, target, origin, "transform.slantUp", json!({"angle": rise}));
-                }
-            },
-        );
-        self.rise = rise;
-
-        line(ui, high, |ui| {
-            let mut angle = settings.rotate_angle;
-            if icon_button(ui, "rotate-ccw", "Rotate Left", on) {
-                self.turn(ui, cx, target, origin, "transform.rotateCounterclockwise", json!({"angle": angle}));
-            }
-            if let Some(value) = Num::new("Rotate Angle", angle).unit("°").by_unit().enabled(on).show(ui, field) {
-                angle = value;
-                cx.run("transform.setSettings", json!({"rotate": value}));
-            }
-            if icon_button(ui, "rotate-cw", "Rotate Right", on) {
-                self.turn(ui, cx, target, origin, "transform.rotateClockwise", json!({"angle": angle}));
-            }
-        });
-
-        let [mut x, mut y] = settings.scale;
-        let locked = settings.scale_locked;
-        let field = ((wide - buttons - LOCK - 3.0) / 2.0).max(FIELD);
-        line(ui, high, |ui| {
-            let smaller = icon_button(ui, "scale-down", "Smaller", on);
-            let entered = Num::new("Scale Width", x).unit("\u{2009}%").by_unit().between(1.0, f64::MAX).enabled(on).show(ui, field);
-            if let Some(value) = above_zero(cx, "Scale Width", entered) {
-                x = value;
-                cx.run("transform.setSettings", json!({"scaleX": value}));
-            }
-            self.lock(ui, cx, locked, on);
-            let entered = Num::new("Scale Height", if locked { x } else { y })
-                .unit("\u{2009}%")
-                .by_unit()
-                .between(1.0, f64::MAX)
-                .enabled(on && !locked)
-                .show(ui, field);
-            if let Some(value) = above_zero(cx, "Scale Height", entered) {
-                y = value;
-                cx.run("transform.setSettings", json!({"scaleY": value}));
-            }
-            let larger = icon_button(ui, "scale-up", "Larger", on);
-            // The button says which way it goes: 90 % and 110 % are both a size for either of them.
-            let larger_by = |percent: f64| if percent > 0.0 && percent < 100.0 { 10_000.0 / percent } else { percent };
-            let whole = matches!(target, Some(Target::Glyphs { .. }));
-            let asked = json!({"x": larger_by(x), "y": larger_by(if locked { x } else { y }), "width": whole && self.wider});
-            if smaller {
-                self.turn(ui, cx, target, origin, "transform.reverseScale", asked.clone());
-            }
-            if larger {
-                self.turn(ui, cx, target, origin, "transform.scale", asked);
-            }
-        });
+        row(self, ui, WIDE, Some(HIGH), Some(0));
         if matches!(target, Some(Target::Glyphs { .. })) {
-            line(ui, high, |ui| {
+            line(ui, size::CONTROL, |ui| {
                 if let Some(wider) = check(ui, "Width too", self.wider) {
                     self.wider = wider;
                 }
             });
         }
+        let mut picked = None;
+        line(ui, size::CONTROL, |ui| picked = self.method_menu(ui, cx, target, wide));
+        row(self, ui, UPRIGHT, Some(LEVEL), Some(1));
+        row(self, ui, LENGTH, Some(THICKNESS), Some(2));
+
+        let Some(target) = target else { return };
+        let scaled = self.run.borrow().as_ref().zip(cx.font()).and_then(|(run, font)| run.known.get(run.state(font)?).map(|(.., scaled)| *scaled));
+        let scaled = scaled.unwrap_or(false);
+        if let Some(method) = picked.filter(|method| *method != self.method) {
+            self.method = method;
+            if scaled {
+                self.apply(ui, cx, target, origin, values, true);
+            }
+        }
+        if let Some((at, new, before)) = asked {
+            let mut next = values;
+            let new = match new {
+                Asked::Entered(new) => {
+                    self.last[at] = Some(new);
+                    new
+                }
+                Asked::Again => {
+                    let Some(last) = self.last[at] else { return };
+                    if at >= WIDE { before * last / 100.0 } else { before + last }
+                }
+            };
+            next[at] = new;
+            let pair = match at {
+                WIDE | HIGH => linked[0].then_some(if at == WIDE { HIGH } else { WIDE }),
+                UPRIGHT | LEVEL => linked[1].then_some(if at == UPRIGHT { LEVEL } else { UPRIGHT }),
+                LENGTH | THICKNESS => linked[2].then_some(if at == LENGTH { THICKNESS } else { LENGTH }),
+                _ => None,
+            };
+            if let Some(pair) = pair {
+                next[pair] = new;
+            }
+            if at >= UPRIGHT {
+                self.shares = Some([next[UPRIGHT], next[LEVEL], next[LENGTH], next[THICKNESS]]);
+            }
+            self.apply(ui, cx, target, origin, next, scaled || at >= WIDE);
+        }
     }
 
-    /// The narrow button between the two scales.
-    fn lock(&self, ui: &mut Ui, cx: &Cx<'_>, locked: bool, on: bool) {
-        let (icon, tip) = if locked { ("lock", "Unlock Height") } else { ("lock-open", "Lock Height to Width") };
+    /// The numbers to show, with the strokes and serifs they are shares of. A new run begins when the selection is another
+    /// one, or the font was changed by something else.
+    fn seen(&mut self, ui: &Ui, cx: &Cx<'_>, origin: &Value, target: Option<&Target<'_>>) -> (Values, Measured, bool) {
+        let [upright, level, length, thickness] = self.shares.unwrap_or([100.0; 4]);
+        let mut rest = REST;
+        (rest[UPRIGHT], rest[LEVEL], rest[LENGTH], rest[THICKNESS]) = (upright, level, length, thickness);
+        let (Some(doc), Some(target)) = (cx.doc(), target) else {
+            *self.run.borrow_mut() = None;
+            return (rest, Measured::default(), false);
+        };
+        let selection = cx.tab().map(|tab| {
+            let s = &tab.selection;
+            format!("{:?}{:?}{:?}{:?}{:?}", s.points, s.shapes, s.anchors, s.guides, s.annotations)
+        });
+        let of = format!("{}{}{selection:?}{origin}{}{}", doc.id, target.params(cx), self.all, side(cx));
+        let font = &doc.font;
+        let mut run = self.run.borrow_mut();
+        if let Some(run) = run.as_mut().filter(|run| run.of == of) {
+            if let Some(at) = run.state(font)
+                && let Some((_, values, scaled)) = run.known.get(at)
+            {
+                let (mut values, scaled) = (*values, *scaled);
+                if at == 0 {
+                    run.base = doc.revision;
+                }
+                // Until a size or a stroke is changed, the shares are those the next change takes.
+                if !scaled {
+                    values[UPRIGHT..].copy_from_slice(&rest[UPRIGHT..]);
+                }
+                return (values, run.facts, run.serifs);
+            }
+            // A drag shows its own number; the run it is part of goes on.
+            if ui.input(|input| input.pointer.primary_down())
+                && let Some((_, values, _)) = run.known.last()
+            {
+                return (*values, run.facts, run.serifs);
+            }
+        }
+        let (glyphs, master): (Vec<String>, &str) = match target {
+            Target::Letter { glyph, master, .. } => (vec![(*glyph).to_owned()], master),
+            Target::Glyphs { glyphs, master } => (glyphs.iter().cloned().collect(), master),
+        };
+        let on = if cx.in_background() { LayerSide::Background } else { LayerSide::Foreground };
+        let mut facts = glyphs.iter().take(LOOKED).map(|glyph| stroke_facts(font, glyph, master, on));
+        let first = facts.next().unwrap_or_default();
+        let serifs = first.serif.is_some() || facts.any(|facts| facts.serif.is_some());
+        let known = vec![(drawings(font, &glyphs), rest, false)];
+        *run = Some(Run { of, glyphs, base: doc.revision, known, facts: first, serifs });
+        (rest, first, serifs)
+    }
+
+    /// One number. Gives what was asked of it.
+    #[allow(clippy::too_many_arguments)]
+    fn number(&self, ui: &mut Ui, cx: &Cx<'_>, at: usize, shown: f64, width: f32, on: bool, gray: Option<&str>, facts: &Measured) -> Option<Asked> {
+        let &(icon, name, unit) = FIELDS.get(at)?;
+        let base = match at {
+            UPRIGHT => facts.upright,
+            LEVEL => facts.level,
+            LENGTH => facts.serif.map(|serif| serif.0),
+            THICKNESS => facts.serif.map(|serif| serif.1),
+            _ => None,
+        }
+        .filter(|base| *base > 0.0);
+        let mut tip = name.to_owned();
+        if let Some(base) = base {
+            tip = format!("{name}: {} → {}", trimmed(base, 0), trimmed(base * shown / 100.0, 0));
+        }
+        if let Some(gray) = gray {
+            tip = format!("{name}. {gray}");
+        } else if let Some(last) = self.last.get(at).copied().flatten() {
+            tip = format!("{tip}\nAgain: {}{unit}", trimmed(last, 2));
+        }
+        let again = Cell::new(false);
+        let mut field = Num::new(name, shown).icon(icon).decimals(2).tip(&tip).enabled(on).again(&again);
+        if !unit.is_empty() {
+            field = field.unit(unit);
+        }
+        if at >= UPRIGHT {
+            field = field.between(1.0, 1000.0);
+        }
+        // `144 u` is a thickness in units.
+        if let Some(base) = base {
+            field = field.words(move |typed| {
+                let typed = typed.trim();
+                match typed.strip_suffix('u') {
+                    Some(units) => parse_number(units.trim()).ok().map(|units| units / base * 100.0),
+                    None => parse_number(typed.trim_end_matches('%').trim()).ok(),
+                }
+            });
+        }
+        let entered = field.show(ui, width);
+        let entered = if at == WIDE || at == HIGH || at >= UPRIGHT { not_zero(cx, name, entered) } else { entered };
+        match entered {
+            Some(new) => Some(Asked::Entered(new)),
+            None => (again.get() && on).then_some(Asked::Again),
+        }
+    }
+
+    /// Puts the drawings back as they were when the run began, and changes them by `values`.
+    fn apply(&self, ui: &Ui, cx: &Cx<'_>, target: &Target<'_>, origin: &Value, values: Values, scaled: bool) {
+        let Some(base) = self.run.borrow().as_ref().map(|run| run.base) else { return };
+        let every = self.every(ui);
+        // An aligned component stays on its anchor.
+        let shared = json!({"origin": origin, "keepAlignment": only_components(cx, target), "matchLayers": every});
+        let named = with(target.params(cx), shared);
+        let glyphs: Vec<String> = match target {
+            Target::Letter { glyph, .. } => vec![(*glyph).to_owned()],
+            Target::Glyphs { glyphs, .. } => glyphs.iter().cloned().collect(),
+        };
+        let mut ops: Vec<(&'static str, Value)> = Vec::new();
+        let sized = values[WIDE] != 100.0 || values[HIGH] != 100.0;
+        let strokes = match &self.method {
+            Method::Scale => None,
+            Method::Medial => Some(json!({"method": "medialAxis", "upright": values[UPRIGHT] / 100.0, "level": values[LEVEL] / 100.0,
+                "serifLength": values[LENGTH] / 100.0, "serifThickness": values[THICKNESS] / 100.0})),
+            Method::With(id) => Some(json!({"method": "master", "master": id, "upright": values[UPRIGHT] / 100.0, "level": values[LEVEL] / 100.0})),
+        };
+        let thinner = match self.method {
+            Method::Scale => false,
+            Method::Medial => values[UPRIGHT..].iter().any(|share| *share != 100.0),
+            Method::With(_) => values[UPRIGHT] != 100.0 || values[LEVEL] != 100.0,
+        };
+        if scaled && (sized || thinner) {
+            let whole = matches!(target, Target::Glyphs { .. });
+            let mut params = with(named.clone(), json!({"x": values[WIDE], "y": values[HIGH], "width": whole && self.wider}));
+            if let Some(strokes) = strokes {
+                params = with(params, json!({"strokes": strokes}));
+            }
+            ops.push(("transform.scale", params));
+        }
+        for (at, command) in [(SLANT, "transform.slantRight"), (RISE, "transform.slantUp"), (TURN, "transform.rotateClockwise")] {
+            if values[at] != 0.0 {
+                ops.push((command, with(named.clone(), json!({"angle": values[at]}))));
+            }
+        }
+        let shift = (values[ACROSS] != 0.0 || values[UP] != 0.0).then(|| moves(cx, target, every, values[ACROSS], values[UP]));
+        ops.extend(shift.into_iter().flatten().map(|params| ("selection.move", params)));
+        let run = Rc::clone(&self.run);
+        cx.work(move |session, _, _| {
+            let done = session.one_step("Transform", |session| {
+                session.execute("transform.restart", &json!({"from": base, "glyphs": glyphs}))?;
+                let mut said = None;
+                // All of them go about the point the first one went about.
+                let mut about: Option<Value> = None;
+                for (command, params) in &ops {
+                    let params = match &about {
+                        Some(point) if *command != "selection.move" => with(params.clone(), json!({"origin": point})),
+                        _ => params.clone(),
+                    };
+                    let reply = session.execute(command, &params)?;
+                    if !every {
+                        about = about.or_else(|| reply.get("origin").cloned());
+                    }
+                    said = said.or_else(|| left_out(&reply));
+                }
+                Ok(said)
+            });
+            match done {
+                Ok(said) => {
+                    if let (Some(run), Ok(doc)) = (run.borrow_mut().as_mut(), session.doc()) {
+                        let now = drawings(&doc.font, &run.glyphs);
+                        // The first is the glyphs as they were, which stays.
+                        match run.state(&doc.font) {
+                            Some(0) => {}
+                            Some(at) => {
+                                run.known.remove(at);
+                                run.known.push((now, values, scaled));
+                            }
+                            None => run.known.push((now, values, scaled)),
+                        }
+                        if run.known.len() > KNOWN {
+                            run.known.remove(1);
+                        }
+                    }
+                    said
+                }
+                Err(error) => Some(plain(&error)),
+            }
+        });
+    }
+
+    /// The menu of how the strokes go with the size. Gives the row picked.
+    fn method_menu(&self, ui: &mut Ui, cx: &Cx<'_>, target: Option<&Target<'_>>, wide: f32) -> Option<Method> {
+        let here = cx.master();
+        let others: Vec<_> = cx.font().map(|font| font.masters.iter().filter(|m| Some(m.id.as_str()) != here).collect()).unwrap_or_default();
+        let (icon, words) = match &self.method {
+            Method::Scale => ("scale-up", "Scale Strokes".to_owned()),
+            Method::Medial => ("medial-axis", "Medial Axis".to_owned()),
+            Method::With(id) => {
+                let master = cx.font().and_then(|font| font.masters.iter().find(|m| m.id == *id));
+                ("weights-behind", format!("With {}", master.map_or("Another Master", |m| m.name.as_str())))
+            }
+        };
+        let picked = Cell::new(None);
+        let rows = Cell::new(0);
+        menu_icon_words(ui, "Strokes", icon, &words, wide, |ui| {
+            rows.set(rows.get() + 1);
+            if menu_method(ui, "scale-up", "Scale Strokes", self.method == Method::Scale, None) {
+                picked.set(Some(0));
+            }
+            if menu_method(ui, "medial-axis", "Medial Axis", self.method == Method::Medial, None) {
+                picked.set(Some(1));
+            }
+            for (at, master) in others.iter().enumerate() {
+                let why = unmatched(cx, target, &master.id);
+                let on = self.method == Method::With(master.id.clone());
+                if menu_method(ui, "weights-behind", &format!("With {}", master.name), on, why.as_deref()) {
+                    picked.set(Some(at + 2));
+                }
+            }
+        });
+        match picked.get()? {
+            0 => Some(Method::Scale),
+            1 => Some(Method::Medial),
+            at => others.get(at - 2).map(|master| Method::With(master.id.clone())),
+        }
+    }
+
+    /// The narrow button between two numbers that can go together: 0 the sizes, 1 the strokes, 2 the serifs.
+    fn lock(&self, ui: &mut Ui, cx: &Cx<'_>, pair: usize, linked: [bool; 3], on: bool) {
+        let locked = linked.get(pair).copied().unwrap_or(false);
+        let tip = if locked { "Unlock" } else { "Lock Together" };
+        let (icon, name) = (if locked { "lock" } else { "lock-open" }, ["Size", "Strokes", "Serifs"].get(pair).copied().unwrap_or(""));
         let (rect, response) = ui.allocate_exact_size(vec2(LOCK, size::CONTROL), if on { Sense::click() } else { Sense::hover() });
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, on, tip));
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, on, format!("{tip}: {name}")));
         let look = Look::of(ui);
         if on && response.hovered() {
             ui.painter().rect_filled(rect, size::RADIUS, look.hover);
         }
         glyphcraft_kit::icons::paint(ui.painter(), rect.center(), icon, size::ICON, if on { look.icon } else { look.edge });
         if on && response.clicked() && fresh(ui) {
-            cx.run("transform.setScaleLock", json!({"locked": !locked}));
+            match pair {
+                0 => cx.run("transform.setScaleLock", json!({"locked": !locked})),
+                _ => {
+                    let mut turned = self.turned.get();
+                    if let Some(turned) = turned.get_mut(pair - 1) {
+                        *turned = !*turned;
+                    }
+                    self.turned.set(turned);
+                }
+            }
         }
         response.on_hover_text(tip);
     }
@@ -477,41 +771,66 @@ fn line(ui: &mut Ui, height: f32, add: impl FnOnce(&mut Ui)) {
     });
 }
 
-/// Moves the selection, the whole letter or every selected glyph; with `every` in all masters that match.
-fn move_by(cx: &Cx<'_>, target: Option<&Target<'_>>, every: bool, dx: f64, dy: f64) {
+/// What `selection.move` is given to move the selection, the whole letter or every selected glyph.
+fn moves(cx: &Cx<'_>, target: &Target<'_>, every: bool, dx: f64, dy: f64) -> Vec<Value> {
     match target {
-        Some(Target::Letter { layer, chosen, .. }) => {
-            let Some(target) = target else { return };
+        Target::Letter { layer, chosen, .. } => {
             let mut params = with(target.params(cx), json!({"dx": dx, "dy": dy, "matchLayers": every}));
             if !chosen {
                 let all = match &layer.info.background {
                     Some(back) if cx.in_background() => everything(&back.shapes, &back.anchors),
-                    None if cx.in_background() => return,
+                    None if cx.in_background() => return Vec::new(),
                     _ => everything(&layer.shapes, &layer.anchors),
                 };
                 params = with(params, all);
             }
-            cx.run("selection.move", params);
+            vec![params]
         }
-        Some(Target::Glyphs { glyphs, master }) => {
-            let (glyphs, master) = (glyphs.iter().cloned().collect::<Vec<_>>(), (*master).to_owned());
-            cx.work(move |session, _, _| {
-                let done = session.one_step("Move", |session| {
-                    glyphs.iter().try_for_each(|glyph| {
-                        let layer = session.font()?.glyph(glyph).and_then(|g| g.layers.iter().find(|l| l.id == master));
-                        let Some(all) = layer.map(|layer| everything(&layer.shapes, &layer.anchors)) else { return Ok(()) };
-                        if all == json!({"shapes": [], "anchors": []}) {
-                            return Ok(());
-                        }
-                        let params = with(json!({"glyph": glyph, "layer": master, "dx": dx, "dy": dy, "matchLayers": every}), all);
-                        session.execute("selection.move", &params).map(|_| ())
-                    })
-                });
-                done.err().map(|error| error.to_string())
-            });
-        }
-        None => {}
+        Target::Glyphs { glyphs, master } => glyphs
+            .iter()
+            .filter_map(|glyph| {
+                let layer = cx.font()?.glyph(glyph)?.layers.iter().find(|layer| layer.id == *master)?;
+                let all = everything(&layer.shapes, &layer.anchors);
+                let some = !(layer.shapes.is_empty() && layer.anchors.is_empty());
+                some.then(|| with(json!({"glyph": glyph, "layer": master, "dx": dx, "dy": dy, "matchLayers": every}), all))
+            })
+            .collect(),
     }
+}
+
+/// What a reply says a change of size left as it was, or thinner than asked.
+fn left_out(reply: &Value) -> Option<String> {
+    let first = |key: &str| reply.get(key).and_then(Value::as_array).and_then(|list| Some((list.first()?, list.len())));
+    let name = |one: &Value| one.get("glyph").and_then(Value::as_str).unwrap_or("").to_owned();
+    let more = |count: usize| if count > 1 { format!(" and {} more", count - 1) } else { String::new() };
+    if let Some((one, count)) = first("skipped") {
+        let why = one.get("reason").and_then(Value::as_str).unwrap_or("");
+        return Some(format!("Left as it is: {}{}. {}", name(one), more(count), sentence(why)));
+    }
+    let (one, count) = first("thinned")?;
+    let share = one.get("share").and_then(Value::as_f64).unwrap_or(0.0);
+    Some(format!("Strokes thinner than asked, or the outline would cross itself: {} got {} %{}", name(one), trimmed(share * 100.0, 0), more(count)))
+}
+
+/// Why none of the drawings can be blended with the master `other`.
+fn unmatched(cx: &Cx<'_>, target: Option<&Target<'_>>, other: &str) -> Option<String> {
+    let (font, target) = (cx.font()?, target?);
+    let (glyphs, master): (Vec<&str>, &str) = match target {
+        Target::Letter { glyph, master, .. } => (vec![glyph], master),
+        Target::Glyphs { glyphs, master } => (glyphs.iter().map(String::as_str).collect(), master),
+    };
+    let matches = |name: &&str| {
+        let Some(glyph) = font.glyph(name) else { return false };
+        glyph.layer(master).zip(glyph.layer(other)).is_some_and(|(a, b)| compatible(a, b))
+    };
+    if glyphs.iter().any(matches) {
+        return None;
+    }
+    let what = match glyphs.as_slice() {
+        [one] => format!("The drawing of {one} does not match"),
+        _ => "None of the drawings matches".to_owned(),
+    };
+    Some(what)
 }
 
 /// Every shape and anchor of a drawing, as `selection.move` names them.
