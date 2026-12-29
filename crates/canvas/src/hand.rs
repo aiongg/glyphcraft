@@ -213,6 +213,7 @@ pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>, held: &Held, d
         held.borrow_mut().mods = pointer(ui, response, view, doubles, before, &mut did);
     }
     if !typing && !ui.ctx().egui_wants_keyboard_input() {
+        glyphcraft_kit::field::page_reads_keys(ui.ctx());
         keys(ui, held.borrow().busy, &mut did);
     }
     if let Some(row) = wish {
@@ -777,6 +778,7 @@ fn keys(ui: &Ui, busy: bool, did: &mut Vec<Did>) {
     if busy && escape(ui) {
         did.push(Did::Key(Key::Escape, Modifiers::NONE));
     }
+    did.extend(glyphcraft_kit::field::page_tabs(ui.ctx()).into_iter().map(|held| Did::Key(Key::Tab, held_keys(held))));
     ui.input(|input| {
         for event in &input.events {
             if let Event::Paste(text) = event {
