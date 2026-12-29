@@ -18,6 +18,7 @@ pub mod export_results;
 pub mod export_settings;
 pub mod export_setup;
 pub mod file_io;
+mod icon_names;
 mod installed_elsewhere;
 pub mod instance;
 pub mod merge_masters;

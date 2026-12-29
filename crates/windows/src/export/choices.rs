@@ -32,6 +32,8 @@ pub struct Choices {
     /// An entry of [`COLOR_FORMATS`], and the palette whose colors the SVG table holds.
     pub color_format: usize,
     pub svg_palette: usize,
+    /// Typing an icon's name gives the icon; offered for an icon set.
+    pub icon_names: bool,
     /// One more font for each color palette.
     pub each_palette: bool,
     pub web_page: bool,
@@ -67,6 +69,7 @@ impl Default for Choices {
             color: true,
             color_format: 0,
             svg_palette: 0,
+            icon_names: false,
             each_palette: false,
             web_page: false,
             name_list: false,
@@ -125,13 +128,14 @@ fn place(all: &[(&str, &str)], kept: &Value) -> usize {
 
 impl Choices {
     /// The switches by the names they are kept under.
-    fn switches(&mut self) -> [(&'static str, &mut bool); 14] {
+    fn switches(&mut self) -> [(&'static str, &mut bool); 15] {
         [
             ("static", &mut self.fixed),
             ("variable", &mut self.variable),
             ("removeOverlap", &mut self.remove_overlap),
             ("autohint", &mut self.autohint),
             ("color", &mut self.color),
+            ("iconNames", &mut self.icon_names),
             ("eachPalette", &mut self.each_palette),
             ("webPage", &mut self.web_page),
             ("nameList", &mut self.name_list),
