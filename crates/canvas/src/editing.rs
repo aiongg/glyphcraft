@@ -2,6 +2,7 @@
 //! and the way back. A version or a color drawing has a bar in quiet colors, a background none: its page is tinted.
 
 use egui::{Align2, Color32, FontId, Id, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use glyphcraft_kit::controls::name_in;
 use glyphcraft_kit::engine::cmd::layers_rows::{ColorEntry, rows};
 use glyphcraft_kit::state::{Drawing, Tab};
 use glyphcraft_kit::{Cx, Front, Look, gap, icons, size, theme};
@@ -33,18 +34,23 @@ pub(crate) fn ground(page: &Page<'_>) -> Option<Color32> {
     sets_apart(page).then_some(tint)
 }
 
-/// The name of the version, color drawing or other layer that is open instead of the master's drawing.
-fn version(cx: &Cx<'_>) -> Option<String> {
+/// The name of the version, color drawing or other layer that is open instead of the master's drawing, and the range or
+/// place it is for where its name is another.
+fn version(cx: &Cx<'_>) -> Option<(String, Option<String>)> {
     let id = cx.layer().filter(|layer| cx.master() != Some(layer))?;
     let row = rows(cx.font()?, cx.tab()?.open_letter()?).into_iter().find(|row| row.id == id)?;
     // A color drawing is called what its row in Layers is, not after the drawing it was made from.
-    let name = match row.color {
-        Some(ColorEntry::Full { .. }) => Some("Color".to_owned()),
-        Some(ColorEntry::Svg { .. }) => Some("SVG".to_owned()),
-        Some(ColorEntry::Palette { label, .. } | ColorEntry::IColor { label, .. }) => Some(label),
-        None => row.brace.or(row.bracket).or(Some(row.name)),
+    let (name, range) = match row.color {
+        Some(ColorEntry::Full { .. }) => ("Color".to_owned(), None),
+        Some(ColorEntry::Svg { .. }) => ("SVG".to_owned(), None),
+        Some(ColorEntry::Palette { label, .. } | ColorEntry::IColor { label, .. }) => (label, None),
+        None => (row.name, row.brace.or(row.bracket)),
     };
-    name.filter(|name| !name.is_empty())
+    let range = range.filter(|range| !range.is_empty() && *range != name);
+    match (name.is_empty(), range) {
+        (false, range) => Some((name, range)),
+        (true, range) => range.map(|range| (range, None)),
+    }
 }
 
 /// A path that is open alone stays open after a change of master: the same path of the new master.
@@ -81,7 +87,7 @@ pub(crate) fn show(ui: &mut Ui, page: &Page<'_>) {
     }
 }
 
-fn bar(ui: &mut Ui, rect: Rect, cx: &Cx<'_>, tab: &Tab, (isolated, version): (bool, Option<String>)) {
+fn bar(ui: &mut Ui, rect: Rect, cx: &Cx<'_>, tab: &Tab, (isolated, version): (bool, Option<(String, Option<String>)>)) {
     let look = Look::of(ui);
     let (fill, ink) = if isolated { (look.good, look.paper) } else { (look.band, look.text) };
     let quiet = ink.gamma_multiply(0.8);
@@ -105,12 +111,26 @@ fn bar(ui: &mut Ui, rect: Rect, cx: &Cx<'_>, tab: &Tab, (isolated, version): (bo
     let inside = tab.inside();
     if !isolated {
         let done = button(ui, "Done", pos2(rect.right() - gap::M, rect.center().y), Align2::RIGHT_CENTER, (ink, look.paper));
-        if done.on_hover_text("Back to the master").clicked() {
+        if done.clone().on_hover_text("Back to the master").clicked() {
             cx.change_tab(|tab| tab.open_drawing(Drawing::default()));
         }
         x += gap::XS;
         plain(ui, &mut x, "Editing", quiet);
-        plain(ui, &mut x, version.as_deref().unwrap_or_default(), ink);
+        let Some((name, range)) = version else { return };
+        let font = FontId::proportional(size::WORDS + 1.0);
+        let wide = |text: &str| ui.painter().layout_no_wrap(text.to_owned(), font.clone(), ink).size().x;
+        // The name gives way to the range, which stays whole.
+        let after = range.as_deref().map_or(0.0, |range| wide(range) + gap::M);
+        let room = (done.rect.left() - gap::M - after - x).max(0.0);
+        let place = Rect::from_min_size(pos2(x, rect.top()), vec2(wide(&name).min(room), rect.height()));
+        name_in(ui, place, &name, font.clone(), ink, Align2::LEFT_CENTER);
+        if wide(&name) > room {
+            ui.interact(place, Id::unique("editing name"), Sense::hover()).on_hover_text(&name);
+        }
+        x = place.right() + gap::M;
+        if let Some(range) = range {
+            plain(ui, &mut x, &range, quiet);
+        }
         return;
     }
     let back = Rect::from_min_size(pos2(x, rect.center().y - BUTTON / 2.0), vec2(BUTTON, BUTTON));

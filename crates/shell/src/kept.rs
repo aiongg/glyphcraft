@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use craft::ui::shell::RecentView;
 use craft::window::restore::Store;
 use craft_atomic::WriteOptions;
-use glyphcraft_kit::engine::DocState;
+use glyphcraft_kit::engine::{DocState, TABS_KEY, TabsForFile};
 use glyphcraft_kit::json;
 use glyphcraft_state::{KeptDesk, Stand};
 use serde::de::DeserializeOwned;
@@ -25,6 +25,8 @@ use crate::workspaces::Workspaces;
 const ARRANGEMENT: &str = "Arrangement.json";
 const FONTS: &str = "Fonts";
 const PLACES: &str = "window.json";
+/// The setting that keeps the tabs in the font (11.9).
+const KEEP_TABS: &str = "files.keepTabsWithFont";
 /// The version these files are written in. A file of a newer one is left alone.
 const VERSION: u32 = 1;
 /// The largest file read.
@@ -61,6 +63,9 @@ struct FontFile {
     version: u32,
     font: String,
     desk: KeptDesk,
+    /// The tabs the font carried when this was written. A font that carries others since was saved elsewhere, and its tabs
+    /// count.
+    font_tabs: Option<String>,
 }
 
 /// Writes files one after the other, away from the window.
@@ -115,7 +120,7 @@ pub struct Kept {
     /// What `Arrangement.json` says; `None` when a newer version wrote it.
     written: Option<String>,
     /// What the file of each font says.
-    desks: HashMap<PathBuf, KeptDesk>,
+    desks: HashMap<PathBuf, (KeptDesk, Option<String>)>,
     due: Option<Instant>,
     /// The fonts of the last run that are still to be opened.
     reopening: VecDeque<PathBuf>,
@@ -244,18 +249,28 @@ impl Kept {
         }
     }
 
-    /// The desk of the font at `path` ([`place_of`]) as it was left; `stand` gets what its window showed. `has` says which
-    /// glyphs the font has now.
-    pub fn desk(&mut self, path: &Path, stand: &mut Stand, has: impl Fn(&str) -> bool) -> Option<glyphcraft_state::Desk> {
-        let file = match read::<FontFile>(&self.file_of(path)?) {
-            Ok(file) => file?,
-            Err(version) => {
+    /// The desk of the font at `path` ([`place_of`]) as it was left; `stand` gets what its window showed. `carried` are the
+    /// tabs in the font, `has` says which glyphs it has now.
+    pub fn desk(&mut self, path: &Path, carried: Option<&str>, stand: &mut Stand, has: impl Fn(&str) -> bool) -> Option<glyphcraft_state::Desk> {
+        let local = match self.file_of(path).map(|file| read::<FontFile>(&file)) {
+            Some(Ok(file)) => file,
+            Some(Err(version)) => {
                 log::warn!("the tabs of {} come from a newer version ({version})", path.display());
-                return None;
+                None
             }
+            None => None,
         };
-        self.desks.insert(path.to_path_buf(), file.desk.clone());
-        Some(file.desk.again(stand, has))
+        let seen = local.as_ref().and_then(|file| file.font_tabs.as_deref());
+        let newer = carried.filter(|carried| local.is_none() || Some(*carried) != seen).and_then(KeptDesk::from_font);
+        let desk = match (newer, local) {
+            (Some(desk), _) => desk,
+            (None, Some(file)) => {
+                self.desks.insert(path.to_path_buf(), (file.desk.clone(), file.font_tabs));
+                file.desk
+            }
+            (None, None) => return None,
+        };
+        Some(desk.again(stand, has))
     }
 }
 
@@ -323,16 +338,30 @@ impl App {
         let Some(doc) = self.doc_of(font) else { return };
         let Some(path) = place_of(doc) else { return };
         let now = KeptDesk::of(desk, &window.stand, |name| doc.font.glyph(name).is_some());
-        if self.kept.desks.get(&path) == Some(&now) {
+        let carried = doc.font.info.user_data.get(TABS_KEY).and_then(|v| v.as_str()).map(str::to_owned);
+        if self.kept.desks.get(&path).is_some_and(|(desk, font_tabs)| *desk == now && *font_tabs == carried) {
             return;
         }
         let Some(place) = self.kept.file_of(&path) else { return };
-        let file = FontFile { version: VERSION, font: path.to_string_lossy().into_owned(), desk: now };
+        let file = FontFile { version: VERSION, font: path.to_string_lossy().into_owned(), desk: now, font_tabs: carried };
         match serde_json::to_string(&file) {
             Ok(words) => self.kept.write(place, words),
             Err(e) => log::warn!("the tabs of {} are not kept: {e}", path.display()),
         }
-        self.kept.desks.insert(path, file.desk);
+        self.kept.desks.insert(path, (file.desk, file.font_tabs));
+    }
+
+    /// Leaves the tabs of each font with its document, where a save takes them from (11.9).
+    pub(crate) fn hand_tabs(&mut self) {
+        let keeps = self.session.settings().get_bool(KEEP_TABS) != Some(false);
+        for doc in self.session.docs_mut() {
+            let mut windows = std::iter::once(&self.window).chain(&self.beside);
+            let (Some(window), Some(desk)) = (windows.find(|window| window.font == Some(doc.id)), self.desks.get(&doc.id)) else {
+                continue;
+            };
+            let tabs = keeps.then(|| KeptDesk::of(desk, &window.stand, |name| doc.font.glyph(name).is_some()).for_font());
+            doc.set_ext(TabsForFile(tabs.flatten()));
+        }
     }
 
     /// Gives a font that was just opened its tabs again.
@@ -344,7 +373,9 @@ impl App {
         let Some(path) = place_of(doc) else { return };
         let glyphs = std::sync::Arc::clone(&doc.font);
         let Some(window) = std::iter::once(&mut self.window).chain(&mut self.beside).find(|window| window.font == Some(font)) else { return };
-        if let Some(desk) = self.kept.desk(&path, &mut window.stand, |name| glyphs.glyph(name).is_some()) {
+        let keeps = self.session.settings().get_bool(KEEP_TABS) != Some(false);
+        let carried = glyphs.info.user_data.get(TABS_KEY).and_then(|v| v.as_str()).filter(|_| keeps);
+        if let Some(desk) = self.kept.desk(&path, carried, &mut window.stand, |name| glyphs.glyph(name).is_some()) {
             self.desks.insert(font, desk);
         }
     }
@@ -402,5 +433,65 @@ impl App {
             self.windows.called = self.kept.asked.take().or(self.kept.last);
         }
         self.ctx.request_repaint();
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use std::sync::Arc;
+
+    use glyphcraft_kit::engine::TABS_KEY;
+    use glyphcraft_kit::json;
+    use glyphcraft_model::plist::Value;
+
+    use crate::app::App;
+
+    /// A new app with the font at `path` open.
+    fn opened(path: &std::path::Path) -> (App, u64) {
+        let mut app = App::for_test();
+        app.session.execute("file.open", &json!({"path": path.to_string_lossy()})).unwrap();
+        app.settle();
+        let font = app.session.active().unwrap().id;
+        app.give_desk(font);
+        (app, font)
+    }
+
+    fn names(app: &App, font: u64) -> Vec<String> {
+        let tabs = app.desks.get(&font).map(|desk| desk.tabs().to_vec()).unwrap_or_default();
+        tabs.iter().map(|tab| format!("{}:{}", tab.name.clone().unwrap_or_default(), tab.lines[0].letters.join(" "))).collect()
+    }
+
+    #[test]
+    fn tabs_come_back_with_the_font_and_a_broken_entry_opens_it_without() {
+        let folder = std::env::temp_dir().join(format!("glyphcraft-tabs-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        for kind in ["glyphcraft", "glyphs", "ufo"] {
+            let mut app = App::for_test();
+            app.session.execute("file.new", &json!({})).unwrap();
+            app.session.execute("glyph.addGlyphs", &json!({"text": "A B", "keepNames": true})).unwrap();
+            app.settle();
+            let font = app.session.active().unwrap().id;
+            let desk = app.desks.entry(font).or_default();
+            for (letter, name) in [("B", "second"), ("A", "first")] {
+                let id = desk.add(vec![letter.to_owned()]).unwrap();
+                desk.tab_mut(id).unwrap().rename(name);
+            }
+            let path = folder.join(format!("tabs.{kind}"));
+            app.execute("file.saveAs", &json!({"path": path.to_string_lossy()})).unwrap();
+            let (again, font) = opened(&path);
+            assert_eq!(names(&again, font), ["second:B", "first:A"], "{kind}");
+        }
+
+        let mut app = App::for_test();
+        app.session.execute("file.new", &json!({})).unwrap();
+        let doc = app.session.doc_mut().unwrap();
+        let info = Arc::make_mut(&mut Arc::make_mut(&mut doc.font).info);
+        info.user_data.0.insert(TABS_KEY, Value::String("{broken".into()));
+        let path = folder.join("broken.glyphcraft");
+        app.session.execute("file.saveAs", &json!({"path": path.to_string_lossy()})).unwrap();
+        let (again, font) = opened(&path);
+        assert!(names(&again, font).is_empty());
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 }

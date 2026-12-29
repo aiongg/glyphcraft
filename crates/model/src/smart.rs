@@ -134,6 +134,23 @@ pub fn is_smart_glyph(glyph: &Glyph, data: &GlyphData) -> bool {
     data.lookup(base, &[]).unicode.is_some_and(|u| in_block(u.value))
 }
 
+/// The sentence for pole layers that cannot be interpolated: the first drawing whose nodes are not as many as in the
+/// normal one, by the axis ends it is for, such as `Width 100`.
+fn node_difference(base: &Glyph, poles: &[&Layer], coordinates: &[Vec<f64>]) -> String {
+    let normal = coordinates.first().map_or(0, |row| row.len() / 2);
+    let other = poles.iter().zip(coordinates).map(|(layer, row)| (*layer, row.len() / 2)).find(|(_, count)| *count != normal);
+    let Some((layer, count)) = other else { return "its pole layers cannot be interpolated".to_string() };
+    let ends = layer.info.attrs.smart_poles.iter().filter_map(|pole| {
+        let part = base.info.parts.iter().find(|part| part.name == pole.property)?;
+        let is_default =
+            poles.first().is_none_or(|first| first.info.attrs.smart_poles.iter().any(|p| p.property == pole.property && p.top == pole.top));
+        (!is_default).then(|| format!("{} {}", part.name, if pole.top { part.top_value } else { part.bottom_value }))
+    });
+    let ends = ends.collect::<Vec<_>>().join(", ");
+    let name = if ends.is_empty() { layer_label(layer).to_string() } else { ends };
+    format!("`{name}` has {count} nodes, the normal drawing {normal}.")
+}
+
 fn layer_label(l: &Layer) -> &str {
     l.info.name.as_deref().unwrap_or(&l.id)
 }
@@ -245,7 +262,7 @@ impl<'a> Ctx<'a> {
         self.count(coordinates.iter().fold(0, |n, row| n.saturating_add(row.len() / 2)));
         let count = coordinates.first().map_or(0, Vec::len);
         self.nodes_left = self.nodes_left.checked_sub(count / 2).ok_or_else(too_large)?;
-        let values = model.interpolate(&at, &coordinates).map_err(|_| "its pole layers do not have the same number of nodes".to_string())?;
+        let values = model.interpolate(&at, &coordinates).map_err(|_| node_difference(base, &poles, &coordinates))?;
 
         let (affine, pen) = (c.affine(), c.stroke_pen());
         let flip = (affine.determinant() < 0.0) != c.is_reversed();

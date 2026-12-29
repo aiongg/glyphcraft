@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use glyphcraft_geom::{Point, Segment, Vec2};
-use glyphcraft_model::corner::{self, CornerAlignment, CornerHint, CornerTarget, MAX_CORNER_SCALE};
+use glyphcraft_model::corner::{self, CornerAlignment, CornerHint, CornerTarget, MAX_CORNER_SCALE, corner_layer};
 use glyphcraft_model::plist::{Dict, Value as Plist};
 use glyphcraft_model::{Font, Hint, Layer, LayerSide, MAX_LAYER_HINTS, MAX_NAME_LEN, Shape};
 use serde::{Deserialize, Serialize};
@@ -291,7 +291,7 @@ pub struct Size {
 }
 
 pub fn size_of(font: &Font, name: &str, master: &str) -> Option<Size> {
-    let layer = font.glyph(name)?.layer(master)?;
+    let layer = corner_layer(font.glyph(name)?, master)?;
     let path = layer.shapes.iter().find_map(|s| if let Shape::Path(p) = s { Some(p) } else { None })?;
     let origin = layer.anchors.iter().find(|a| a.name == "origin").map_or(Point::ZERO, |a| Point::new(a.x, a.y));
     let (first, second, last) = (path.nodes.first()?, path.nodes.get(1)?, path.nodes.last()?);

@@ -3,17 +3,19 @@
 use craft::ui::contract::{Bind, Entry, Props as _, Show as _, Sizing};
 use craft::ui::pickers::ComboBox;
 use egui::{Rect, Ui, vec2};
-use glyphcraft_kit::controls::{button, icon_button};
+use glyphcraft_kit::controls::{button, field_row, icon_button};
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::{Font, Master, axes};
 use glyphcraft_kit::menu::{menu_button, menu_line, menu_row};
-use glyphcraft_kit::{Cx, Look, Value, gap, json, size};
+use glyphcraft_kit::state::Question;
+use glyphcraft_kit::{Cx, Look, Part, Room, Value, gap, json, size};
 use glyphcraft_widgets::blocks::{AxisPlace, axis_places};
 use glyphcraft_widgets::fields::{Line, trimmed};
 use glyphcraft_widgets::grip::Grips;
 use glyphcraft_widgets::side_list::order;
 
 use crate::exports::is_static;
+use crate::features::ask;
 use crate::page;
 use crate::sheet::{Hand, batch};
 
@@ -36,6 +38,54 @@ pub(crate) fn shown_name<'a>(tag: &str, name: &'a str) -> &'a str {
     let plain = name.to_lowercase();
     let usual = AXES.iter().find(|axis| axis.1 == tag && !plain.is_empty() && axis.0.to_lowercase().starts_with(&plain));
     usual.map_or(name, |axis| axis.0)
+}
+
+const REMOVE: &str = "font.axes.remove";
+const QUESTION: f32 = 320.0;
+
+/// 23.4.10 Remove the last axis: what goes with it.
+#[derive(Default)]
+pub struct RemoveLast {
+    about: Option<Value>,
+    hand: Hand,
+}
+
+impl Part for RemoveLast {
+    fn title(&mut self, cx: &Cx<'_>) -> Option<String> {
+        if self.about.is_none() {
+            let question = cx.stand.question.as_ref().filter(|question| question.command == REMOVE);
+            self.about = question.map(|question| question.params.clone());
+        }
+        let name = cx.font().and_then(|font| font.axes.first()).map(|axis| shown_name(&axis.tag, &axis.name).to_owned());
+        Some(format!("Remove the axis {}?", name.unwrap_or_default()))
+    }
+
+    fn room(&self) -> Room {
+        Room::Wide(QUESTION)
+    }
+
+    fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
+        let Some(font) = cx.font() else { return };
+        for (name, count) in left_out(font) {
+            field_row(ui, name, |ui| ui.label(count.to_string()));
+        }
+    }
+
+    fn press(&mut self, button: &str, cx: &Cx<'_>) -> bool {
+        if let Some(params) = self.about.take().filter(|_| button == "Remove") {
+            self.hand.run(cx, REMOVE, params);
+        }
+        true
+    }
+}
+
+/// What holds only along the first axis, by what it is called and how many there are.
+fn left_out(font: &Font) -> Vec<(&'static str, usize)> {
+    let Some(axis) = font.axes.first() else { return Vec::new() };
+    let layers = font.glyphs.iter().flat_map(|glyph| glyph.layers.iter());
+    let between = layers.filter(|layer| layer.info.attrs.coordinates.on(axis.id).is_some_and(Option::is_some)).count();
+    let counts = [("Masters at one place", font.masters.len()), ("Intermediate layers", between), ("Styles", font.instances.len())];
+    counts.into_iter().filter(|(_, count)| *count > 0).collect()
 }
 
 const NAME: f32 = 170.0;
@@ -87,7 +137,13 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand) {
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if icon_button(ui, "minus", "Remove the axis", true) {
-                            hand.run(cx, "font.axes.remove", json!({"axis": at}));
+                            // Without the last axis the masters no longer differ: that is asked about first.
+                            let params = json!({"axis": at});
+                            if font.axes.len() == 1 {
+                                ask(cx, Question { command: REMOVE, params, names: Vec::new() }, "23.4.10");
+                            } else {
+                                hand.run(cx, REMOVE, params);
+                            }
                         }
                         if button(ui, "Mapping…") {
                             cx.open("23.4.1");

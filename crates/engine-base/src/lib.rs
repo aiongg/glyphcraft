@@ -716,6 +716,13 @@ pub(crate) struct SavedAs(pub glyphcraft_model::SourceFormat);
 /// The UFOs the last save of a designspace wrote, or began to ([`DocState::written_ufos`]).
 pub struct WrittenUfos(pub Vec<String>);
 
+/// Where a font carries the tabs of the window that shows it (11.9).
+pub const TABS_KEY: &str = "com.glyphcraft.tabs";
+
+/// The tabs a window leaves with its document for the next save to write into the font; `None` when the font is to carry
+/// none. A document without this keeps what its font holds.
+pub struct TabsForFile(pub Option<String>);
+
 /// A document read from a native file of a newer format version than this build writes. It
 /// stays on the document after Save As, so later native saves leave the newer keys out too.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]

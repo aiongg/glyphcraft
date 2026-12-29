@@ -298,6 +298,19 @@ fn not_of_others(targets: &[std::path::PathBuf], own: &[std::path::PathBuf]) -> 
     targets.iter().filter(|t| !others.contains(t)).cloned().collect()
 }
 
+/// Writes the tabs into the font's user data, or takes them out.
+fn carry_tabs(font: &mut Font, tabs: Option<&str>) {
+    let held = font.info.user_data.get(crate::TABS_KEY).and_then(|v| v.as_str());
+    if held == tabs {
+        return;
+    }
+    let user = &mut Arc::make_mut(&mut font.info).user_data.0;
+    match tabs {
+        Some(tabs) => drop(user.insert(crate::TABS_KEY, glyphcraft_model::plist::Value::String(tabs.into()))),
+        None => user.entries.retain(|(key, _)| key.as_str() != crate::TABS_KEY),
+    }
+}
+
 /// Writes the active document to `path` and makes that its file. `compress` says how a native file is stored, which the
 /// document keeps. A document whose file could not be written stays as it was.
 fn write_document(
@@ -358,6 +371,11 @@ fn write_document(
     if let Some(compress) = compress {
         for font in std::iter::once(&mut font).chain(layered.as_mut()) {
             font.source.compressed = compress;
+        }
+    }
+    if let Some(tabs) = doc.ext::<crate::TabsForFile>() {
+        for font in std::iter::once(&mut font).chain(layered.as_mut()) {
+            carry_tabs(font, tabs.0.as_deref());
         }
     }
     let mut warnings = super::designspace_layout::apply(p, &mut font, format)?;

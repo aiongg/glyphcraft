@@ -199,7 +199,7 @@ impl From<describe::SmartModel> for SmartModel {
         let rows = rows
             .into_iter()
             .map(|r| {
-                let describe::SmartRow { name, min, max, toggle, value, components } = r;
+                let describe::SmartRow { name, min, max, toggle, value, components, .. } = r;
                 SmartRow { name, min, max, toggle, value, components }
             })
             .collect();
