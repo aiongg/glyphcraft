@@ -11,7 +11,7 @@ use craft::ui::runtime::measure;
 use egui::{Rect, Ui, pos2, vec2};
 use glyphcraft_kit::look::{on_page, set_apart};
 use glyphcraft_kit::times::timed;
-use glyphcraft_kit::{Cx, Look, Registry, gap, icons, list, size, theme};
+use glyphcraft_kit::{Cx, Look, Registry, gap, icons, list, scrub, size, theme};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::sync::Arc;
 
@@ -384,6 +384,9 @@ pub fn show(ui: &mut Ui, app: &mut App) {
         };
         let config = DockConfig::default().native_windows(cfg!(not(target_arch = "wasm32")));
         let hide = if *bare { HidePanels::All } else { HidePanels::None };
+        // craft closes a panel opened from its icon on Esc; an Esc in a drag on a number is for the drag alone.
+        scrub::hear_escape(ui.ctx());
+        let opened = *flyout;
         let mut area = DockArea::new("Panels", Bind::bound(workspace), specs, &mut panels, config).flyout(Bind::bound(flyout)).hide(hide);
         if auto_collapse {
             area = area.auto_collapse();
@@ -392,6 +395,9 @@ pub fn show(ui: &mut Ui, app: &mut App) {
             area = area.raise(panel);
         }
         let out = area.show(ui);
+        if flyout.is_none() && scrub::goes_on(ui.ctx()) {
+            *flyout = opened;
+        }
         if !out.requested.is_empty()
             && let Err(e) = Arc::make_mut(workspace).apply_all(out.requested, false, permissions)
         {
