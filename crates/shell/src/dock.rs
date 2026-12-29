@@ -162,7 +162,8 @@ pub struct Specs {
     apart: Vec<PanelId>,
 }
 
-/// The narrowest a docked column gets: with less, the names in Layers can't be read.
+/// The narrowest a docked column gets. One with Layers stops at its usual width: with less, the names of the layers of an
+/// open glyph are cut off.
 const NARROWEST: f32 = 200.0;
 
 impl Specs {
@@ -191,11 +192,11 @@ impl PanelSpecs<PanelId> for Specs {
                 // Panels that stand open under each other share the column. With a height each they would not.
                 let beside_icon = self.icons.contains(panel) && !FITTED.contains(panel);
                 // A window of its own is as wide as a column, in the points of the text size, so that it grows with it.
-                let least = if self.apart.contains(panel) { size::RIGHT } else { NARROWEST };
+                let least = if self.apart.contains(panel) || *panel == LAYERS { size::RIGHT } else { NARROWEST };
                 let spec = spec.limits(SizeLimits::at_least(vec2(least, 0.0)));
                 if beside_icon { spec.heights(DockHeights::new(*height)) } else { spec }
             }
-            None => spec.limits(SizeLimits::at_least(vec2(NARROWEST, 0.0))),
+            None => spec.limits(SizeLimits::at_least(vec2(if *panel == LAYERS { size::RIGHT } else { NARROWEST }, 0.0))),
         }
     }
 
