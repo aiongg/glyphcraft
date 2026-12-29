@@ -741,11 +741,15 @@ fn field(ui: &mut Ui, kind: Kind, field: &Field, values: &mut Values, stem: Opti
     let mut measure = false;
     let entered = form::row(ui, name, |ui| match field.what {
         What::Number { least, most, unit, signed, dial: turned, .. } => {
-            let value = kind.number(values, field.key);
+            let (least, most) = kind.limits(field.key, values, stem, (least, most));
+            // A number from before the range was narrowed stops at the limit too, and shows it.
+            let typed = kind.number(values, field.key);
+            let value = typed.clamp(least, most);
             let number = Num::new(field.label, value).enabled(used).between(least, most).cursor(cursor);
             let number = if unit.is_empty() { number.icon(ACROSS) } else { number.unit(unit).by_unit() };
             let number = if signed { number.signed() } else { number };
             let entered = number.live(ui, size::FIELD).map(|value| json!(value.clamp(least, most)));
+            let entered = entered.or_else(|| (value != typed).then(|| json!(value)));
             match turned {
                 Some(Dial::Turn) => dial(ui, value),
                 Some(Dial::Lean) => dial(ui, 90.0 - value),
@@ -754,8 +758,10 @@ fn field(ui: &mut Ui, kind: Kind, field: &Field, values: &mut Values, stem: Opti
             entered.map(|value| (field.key, value))
         }
         What::Locked { least, most, lock } => {
+            let (least, most) = kind.limits(field.key, values, stem, (least, most));
             let open = values.contains_key(field.key);
-            let number = Num::new(field.label, kind.number(values, field.key)).enabled(used && open).icon(ACROSS).between(least, most);
+            let number =
+                Num::new(field.label, kind.number(values, field.key).clamp(least, most)).enabled(used && open).icon(ACROSS).between(least, most);
             let entered = number.live(ui, size::FIELD).map(|value| json!(value.clamp(least, most)));
             let (icon, tip) = if open { ("lock-open", "Use the Same Number") } else { ("lock", "Use Its Own Number") };
             if icon_toggle(ui, icon, tip, !open) {
@@ -900,6 +906,15 @@ impl Part for FilterWindow {
         }
         let said = said.join(" ");
         let sign = Some(said.as_str()).filter(|said| !said.is_empty());
+        // With a selection, a filter that can't keep to it says what it changes.
+        let step = self.steps.get(at);
+        if !about.selection.is_empty() && step.is_some_and(|step| step.kind == Kind::ChangeWeight) {
+            form::row(ui, "", |ui| headline_quiet(ui, "Whole letter"));
+        }
+        let kept_alike = |step: &Step| step.kind == Kind::RoundCorners && step.kind.flag(&step.values, COMPATIBLE);
+        if !self.all && about.masters.len() > 1 && step.is_some_and(|step| kept_alike(step) && step.kind.number(&step.values, "radius") > 0.0) {
+            form::row(ui, "", |ui| glyphcraft_widgets::blocks::warning(ui, "The other masters won't match."));
+        }
         let mut all = self.all;
         if about.masters.len() > 1 {
             form::row(ui, "Masters", |ui| {
