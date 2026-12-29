@@ -439,11 +439,13 @@ fn laid_out(doc: &DocState, line: &Line, master: &str, room: f64, set: &Set<'_>,
     let mut text = Text::new();
     text.insert(0, line.letters.iter().map(|name| item(doc, name)).collect()).map_err(|e| e.to_string())?;
     let kerning = if set.index.is_some() { KerningMode::Kerning } else { KerningMode::None };
+    let own = |master: &str| set.compiled?.shaper_for(master);
     let options = Options {
         direction: if right_to_left { Direction::Rtl } else { Direction::Ltr },
         bidi: set.direction == Way::Automatic,
         cursive: true,
         shaping: set.shaping(master),
+        shapers: Some(&own),
         kerning,
         line_width: room,
         single_line: false,

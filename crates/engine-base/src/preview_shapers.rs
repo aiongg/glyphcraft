@@ -10,6 +10,7 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
 
+pub use glyphcraft_compile::live::code_differs_by_master;
 use glyphcraft_compile::preview::{PreviewFont, PreviewKind, instance_layout_font_of};
 use glyphcraft_compile::{CompileError, DataRef, Options};
 use glyphcraft_textlayout::{PreviewShaper, shaping::Tag};
@@ -41,7 +42,7 @@ type Kept = VecDeque<(Key, std::result::Result<Arc<PreviewShaper>, String>)>;
 pub fn shaper_of(preview: &PreviewFont) -> std::result::Result<Arc<PreviewShaper>, String> {
     let tags: Vec<Tag> = preview.features.iter().map(|f| f.tag).collect();
     PreviewShaper::new(Arc::from(preview.bytes.as_slice()), &preview.glyph_order, &preview.private_use, &tags)
-        .map(Arc::new)
+        .map(|shaper| Arc::new(shaper.with_generated(&preview.generated)))
         .map_err(|e| e.to_string())
 }
 

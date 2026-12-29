@@ -13,7 +13,10 @@
 //! Of the glyphs read back, a preview font with a `GPOS` also gives what the active features add to their place and
 //! advance ([`ShapedAs`]). Advances, kerning, marks and cursive attachment come from the live model in
 //! [`crate::layout()`], so width, kerning and anchor edits show without compiling the features again; the features that
-//! would place them a second time ([`LIVE`]) stay off.
+//! would place them a second time ([`LIVE`]) stay off. Distances the font keeps in its own code are not in that model. They
+//! come from the compiled font without the lookups generated from the kerning table and the anchors
+//! ([`PreviewShaper::with_generated`]): a text is then shaped without the kerning of the code and again with it, and the
+//! difference is what the code adds to a glyph ([`Kern`]). As in the exported font it adds to the pair of the table.
 //!
 //! A run of shapeable items ends at a line break, a missing character and a glyph the preview font
 //! does not have (added since the last compile, or not exported); those items keep their own
@@ -28,10 +31,10 @@
 //! [`PreviewShaper::shape_ahead`] fills that store on any thread.
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use glyphcraft_model::Font;
-use glyphcraft_shaping::{FeatureSetting, MAX_FEATURES, ShapeError, ShapeRequest, ShapingFont, Tag};
+use glyphcraft_shaping::{CodeDistances, FeatureSetting, MAX_FEATURES, ShapeError, ShapeRequest, ShapingFont, Tag};
 
 use crate::bidi::direction_at;
 use crate::strings::is_ignorable;
@@ -51,6 +54,9 @@ const MARKS: &[Tag] = &[Tag::new(b"mark"), Tag::new(b"mkmk"), Tag::new(b"abvm"),
 /// The features a joining letter takes one of by its neighbours.
 const POSITIONAL: &[&[u8; 4]] = &[b"isol", b"init", b"medi", b"fina", b"med2", b"fin2", b"fin3"];
 const CCMP: Tag = Tag::new(b"ccmp");
+const KERN: Tag = Tag::new(b"kern");
+const DIST: Tag = Tag::new(b"dist");
+const CURS: Tag = Tag::new(b"curs");
 /// The features a shaper uses by itself where a script asks for them: the letters of its syllables are not to be read
 /// without them, and no app offers them as a choice.
 const BY_SCRIPT: &[&[u8; 4]] = &[
@@ -76,6 +82,10 @@ pub struct PreviewShaper {
     features: Vec<Tag>,
     /// The glyphs that are marks.
     marks: Arc<HashSet<u16>>,
+    /// The `GPOS` lookups generated from the kerning table and the anchors; `None` when nobody said.
+    generated: Option<Arc<[u16]>>,
+    /// The distances of the font's own code, read when a line is first shaped.
+    code: OnceLock<Option<CodeDistances>>,
     /// The last shapings, newest last.
     shaped: Mutex<VecDeque<(ShapeKey, Arc<Shaped>)>>,
 }
@@ -91,6 +101,8 @@ struct ShapeKey {
     direction: Direction,
     levels: Option<Vec<u8>>,
     on: Vec<bool>,
+    /// With the kerning of the font's code.
+    kerned: bool,
     language: Option<String>,
 }
 
@@ -125,7 +137,32 @@ impl PreviewShaper {
             }
         }
         let marks = Arc::new(font.marks());
-        Ok(Self { marks, font, names, ids: Arc::new(ids), private_use: Arc::new(reverse), features: tags, shaped: Mutex::default() })
+        Ok(Self {
+            marks,
+            font,
+            names,
+            ids: Arc::new(ids),
+            private_use: Arc::new(reverse),
+            features: tags,
+            generated: None,
+            code: OnceLock::new(),
+            shaped: Mutex::default(),
+        })
+    }
+
+    /// Lines take the distances of the font's own code too. `generated`: the `GPOS` lookups made from the kerning table and
+    /// the anchors, whose work [`crate::layout()`] does from the live model.
+    pub fn with_generated(self, generated: &[u16]) -> Self {
+        Self { generated: Some(Arc::from(generated)), code: OnceLock::new(), ..self }
+    }
+
+    fn code(&self) -> Option<&CodeDistances> {
+        self.code.get_or_init(|| self.font.code_distances(self.generated.as_deref()?)).as_ref()
+    }
+
+    /// Whether the font's own code kerns or spaces letters.
+    pub fn has_code_distances(&self) -> bool {
+        self.code().is_some_and(|code| code.kern || code.dist || code.curs)
     }
 
     /// Another state of the preview font, with the same glyphs and features: only `bytes` differ.
@@ -137,6 +174,8 @@ impl PreviewShaper {
             private_use: Arc::clone(&self.private_use),
             features: self.features.clone(),
             marks: Arc::clone(&self.marks),
+            generated: self.generated.clone(),
+            code: OnceLock::new(),
             shaped: Mutex::default(),
         })
     }
@@ -146,15 +185,15 @@ impl PreviewShaper {
         &self.features
     }
 
-    /// Whether a layout of `text` in one direction finds its shaping kept.
+    /// Whether a layout of `text` in one direction and with kerning finds its shaping kept.
     pub fn is_shaped(&self, font: &Font, text: &Text, direction: Direction, active: &[Tag], localized: Option<(Tag, Tag)>) -> bool {
         let shaping = Shaping { shaper: self, active, localized };
-        self.kept(&shaping.key(font, text, direction, None)).is_some()
+        self.kept(&shaping.key(font, text, direction, None, true)).is_some()
     }
 
-    /// Shapes `text` for the layouts in one direction to come, which find it kept.
+    /// Shapes `text` for the layouts in one direction and with kerning to come, which find it kept.
     pub fn shape_ahead(&self, font: &Font, text: &Text, direction: Direction, active: &[Tag], localized: Option<(Tag, Tag)>) {
-        shape_items(font, text, direction, None, &Shaping { shaper: self, active, localized });
+        shape_items(font, text, direction, None, &Shaping { shaper: self, active, localized }, true);
     }
 
     fn kept(&self, key: &ShapeKey) -> Option<Arc<Shaped>> {
@@ -245,12 +284,17 @@ pub struct Shaping<'a> {
 impl Shaping<'_> {
     /// Every feature of the font: whether it is active (and `locl` with Localized Forms).
     fn on(&self) -> Vec<bool> {
-        let on = |tag: &Tag| !LIVE.contains(tag) && self.active.contains(tag) || (*tag == LOCL && self.localized.is_some());
+        let code = self.shaper.code();
+        let on = |tag: &Tag| {
+            !LIVE.contains(tag) && self.active.contains(tag)
+                || (*tag == LOCL && self.localized.is_some())
+                || code.is_some_and(|code| *tag == DIST && code.dist || *tag == CURS && code.curs)
+        };
         self.shaper.features().iter().map(on).collect()
     }
 
     /// What the shaping of `text` depends on.
-    fn key(&self, font: &Font, text: &Text, direction: Direction, levels: Option<&[u8]>) -> ShapeKey {
+    fn key(&self, font: &Font, text: &Text, direction: Direction, levels: Option<&[u8]>, kerned: bool) -> ShapeKey {
         let current = text.current_glyph();
         // The letters beside a joiner join across it, whether the font has it or not, and letters join to one the font lacks.
         let hidden = |c: &char| is_ignorable(*c);
@@ -264,7 +308,8 @@ impl Shaping<'_> {
                 Item::LineBreak => None,
             })
             .collect();
-        ShapeKey { chars, direction, levels: levels.map(<[u8]>::to_vec), on: self.on(), language: self.language() }
+        let kerned = kerned && direction != Direction::Vertical && self.shaper.code().is_some_and(|code| code.kern);
+        ShapeKey { chars, direction, levels: levels.map(<[u8]>::to_vec), on: self.on(), kerned, language: self.language() }
     }
 
     /// [`opentype_language`] of Localized Forms' script and language.
@@ -326,9 +371,20 @@ pub(crate) struct ShapedAs {
     pub name: Arc<str>,
     pub spacing: f64,
     pub moved: (f64, f64),
+    /// What the kerning of the font's code adds to both.
+    pub kern: Kern,
     /// It takes room in the line: it is no mark.
     pub room: bool,
     pub on: Option<On>,
+}
+
+/// What the kerning in the font's code adds to the advance of a glyph and moves it by.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Kern {
+    pub spacing: f64,
+    pub moved: (f64, f64),
+    /// It comes after cursive attachment, so attached letters keep it.
+    pub after_joining: bool,
 }
 
 /// Where the compiled font puts a mark: on the glyph with room that is `back` such glyphs before the nearest one, its origin
@@ -347,9 +403,9 @@ type ShapedItems = Vec<Option<Vec<ShapedAs>>>;
 /// means the item's glyph merged into an earlier item's (the components of a ligature after the
 /// first); more than one glyph means the item became several. The second value is the first
 /// shaping error. `levels` holds the bidirectional level of every item (`None`: all read in
-/// `direction`).
-pub(crate) fn shape_items(font: &Font, text: &Text, direction: Direction, levels: Option<&[u8]>, shaping: &Shaping<'_>) -> Arc<Shaped> {
-    let key = shaping.key(font, text, direction, levels);
+/// `direction`), `kerned` whether the kerning of the font's code counts.
+pub(crate) fn shape_items(font: &Font, text: &Text, direction: Direction, levels: Option<&[u8]>, shaping: &Shaping<'_>, kerned: bool) -> Arc<Shaped> {
+    let key = shaping.key(font, text, direction, levels, kerned);
     if let Some(kept) = shaping.shaper.kept(&key) {
         return kept;
     }
@@ -363,7 +419,12 @@ pub(crate) fn shape_items(font: &Font, text: &Text, direction: Direction, levels
         .filter(|(tag, _)| !MARKS.contains(tag))
         .map(|(tag, on)| FeatureSetting::global(*tag, *on))
         .collect();
-    let request = |level: Option<u8>| Request { direction: direction_at(direction, level), settings: &settings, language: key.language.as_deref() };
+    let request = |level: Option<u8>| Request {
+        direction: direction_at(direction, level),
+        settings: &settings,
+        kerned: key.kerned,
+        language: key.language.as_deref(),
+    };
     let mut run = Run::default();
     let mut run_level = None;
     for (i, c) in key.chars.iter().enumerate() {
@@ -397,6 +458,7 @@ struct Request<'a> {
     /// The direction the run reads in.
     direction: Direction,
     settings: &'a [FeatureSetting],
+    kerned: bool,
     language: Option<&'a str>,
 }
 
@@ -449,17 +511,41 @@ impl Run {
                 drop_ignorable: false,
                 by_character: true,
             };
-            let mut glyphs = match glyphcraft_shaping::shape(&shaper.font, &shape_request) {
+            let code = shaper.code();
+            let font = code.map_or(&shaper.font, |code| &code.font);
+            let mut glyphs = match glyphcraft_shaping::shape(font, &shape_request) {
                 Ok(g) => g,
                 Err(e) => {
                     error.get_or_insert_with(|| e.to_string());
                     continue;
                 }
             };
+            // The glyphs are the same with kerning, only their places are others.
+            let mut kerned = Vec::new();
+            if request.kerned {
+                let on = |f: &FeatureSetting| if f.tag == KERN { FeatureSetting::global(KERN, true) } else { f.clone() };
+                let features: Vec<FeatureSetting> = features.iter().map(on).collect();
+                match glyphcraft_shaping::shape(font, &ShapeRequest { features: &features, ..shape_request }) {
+                    Ok(g) => kerned = g,
+                    Err(e) => {
+                        error.get_or_insert_with(|| e.to_string());
+                    }
+                }
+            }
             // Back to logical order.
             if direction == glyphcraft_shaping::Direction::RightToLeft {
                 glyphs.reverse();
+                kerned.reverse();
             }
+            let after_joining = code.is_some_and(|code| code.after_joining);
+            let kern = |at: usize| match (glyphs.get(at), kerned.get(at)) {
+                (Some(g), Some(k)) if g.glyph == k.glyph => {
+                    let [spacing, x, y] =
+                        [(g.x_advance, k.x_advance), (g.x_offset, k.x_offset), (g.y_offset, k.y_offset)].map(|(g, k)| f64::from(k) - f64::from(g));
+                    Kern { spacing, moved: (x, y), after_joining }
+                }
+                _ => Kern::default(),
+            };
             let places = if vertical { Vec::new() } else { places(&glyphs, direction, shaper) };
             let end = self.local(script.range.end);
             let mut k = 0usize;
@@ -477,7 +563,9 @@ impl Run {
                     .filter_map(|at| {
                         let name = shaper.glyph_name(glyphs.get(at)?.glyph)?.clone();
                         let place = places.get(at).copied().unwrap_or(Put { spacing: 0.0, moved: (0.0, 0.0), room: true, on: None });
-                        Some(ShapedAs { name, spacing: place.spacing, moved: place.moved, room: place.room, on: place.on })
+                        // The offset of a mark on a letter holds the distances up to that letter.
+                        let kern = if place.on.is_some() { Kern::default() } else { kern(at) };
+                        Some(ShapedAs { name, spacing: place.spacing, moved: place.moved, kern, room: place.room, on: place.on })
                     })
                     .collect();
                 assign(&self.starts, from..next.max(from), names, out);
