@@ -30,6 +30,7 @@ struct Key {
     /// The size, in half-octave steps.
     step: i32,
     text: [u8; 4],
+    palette: usize,
 }
 
 struct Picture {
@@ -53,10 +54,21 @@ pub fn paint(painter: &Painter, cx: &Cx<'_>, glyph: &Glyph, layer: &Layer, origi
     }
     let ppp = painter.ctx().pixels_per_point();
     let step = (f64::from(scale * ppp).log2() * 2.0).ceil() as i32;
-    let key = Key { font: doc.id, glyph: glyph.name.clone(), layer: layer.id.clone(), step, text: text.to_srgba_unmultiplied() };
+    // A palette the master lacks would draw in the text's color: the first one shows then.
+    let chosen = Some(cx.stand.color_palette)
+        .filter(|at| *at > 0)
+        .filter(|at| glyphcraft_kit::engine::color::palette::read(&doc.font, Some(&layer.master)).is_ok_and(|all| *at < all.palettes().len()));
+    let key = Key {
+        font: doc.id,
+        glyph: glyph.name.clone(),
+        layer: layer.id.clone(),
+        step,
+        text: text.to_srgba_unmultiplied(),
+        palette: chosen.unwrap_or(0),
+    };
     PICTURES.with_borrow_mut(|pictures| {
         if pictures.get(&key).is_none_or(|picture| picture.revision != doc.revision) {
-            let Some((image, units)) = picture(&doc.font, glyph, layer, (f64::from(step) / 2.0).exp2(), ppp, key.text) else {
+            let Some((image, units)) = picture(&doc.font, glyph, layer, (f64::from(step) / 2.0).exp2(), ppp, key.text, key.palette) else {
                 pictures.remove(&key);
                 return false;
             };
@@ -75,11 +87,11 @@ pub fn paint(painter: &Painter, cx: &Cx<'_>, glyph: &Glyph, layer: &Layer, origi
 }
 
 /// The picture at `scale` pixels per font unit, and where it lies in font units.
-fn picture(font: &Font, glyph: &Glyph, layer: &Layer, scale: f64, ppp: f32, text: [u8; 4]) -> Option<(ColorImage, [f64; 4])> {
+fn picture(font: &Font, glyph: &Glyph, layer: &Layer, scale: f64, ppp: f32, text: [u8; 4], palette: usize) -> Option<(ColorImage, [f64; 4])> {
     let assets = MemoryAssets::default();
     let mut files = ColorFiles::default();
     let text = text.map(|part| f32::from(part) / 255.0);
-    let mut sources = Sources { assets: &assets, files: &mut files, text, palette: 0 };
+    let mut sources = Sources { assets: &assets, files: &mut files, text, palette };
     let mode = Mode::Layers { master: layer.master.clone(), kind: ColorLayerKind::FullColor };
     let Content::Items(items) = content(font, glyph, &mode, Some(layer), &mut sources)? else { return None };
     let bounds = artwork::bounds(&items)?;

@@ -59,7 +59,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Handle Length",
             [],
             None,
-            "{glyph: name, layer?: id, side?, points?: [[shape, node]], segments?: [[shape, node]], percent: number (clamped to 1..100)} sets both handles of each named curve segment to the percentage → {segments: count, percent, selection}",
+            "{glyph: name, layer?: id, side?, points?: [[shape, node]], segments?: [[shape, node]], percent: number (clamped to 1..100), handle?: \"first\" | \"second\"} sets both handles of each named curve segment, or the one named (the first and second in path order), to the percentage → {segments: count, percent, selection}",
             has_doc,
             set_handle_length
         )
@@ -358,8 +358,14 @@ fn apply_step(s: &mut Session, v: &Value) -> Result<Value> {
 fn set_handle_length(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("fitCurve.setHandleLength", v)?;
     let value = percent_value(p.f64("percent")?);
+    let (first, second) = match p.opt_str("handle")? {
+        None => (true, true),
+        Some("first") => (true, false),
+        Some("second") => (false, true),
+        Some(_) => return Err(p.bad("`handle` must be \"first\" or \"second\"")),
+    };
     let t = targets(&p)?;
-    let out = change(s, &p, "Set Handle Length", &t, |_, _| (value, value))?;
+    let out = change(s, &p, "Set Handle Length", &t, |a, b| (if first { value } else { a }, if second { value } else { b }))?;
     Ok(with_percent(out, value))
 }
 

@@ -43,7 +43,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Transformation Origin",
             [],
             None,
-            "{mode?: \"box\" | \"reference\" | \"metrics\" | \"layer\", boxPoint?: \"topLeft\" | \"top\" | \"topRight\" | \"left\" | \"center\" | \"right\" | \"bottomLeft\" | \"bottom\" | \"bottomRight\", metric?: \"baseline\" | \"halfXHeight\" | \"xHeight\" | \"halfCapHeight\" | \"capHeight\", point?: [x, y] | null} choose the fixed point of the Transformations section. `point` places the reference point and makes the mode \"reference\" unless `mode` says another (a click with the Rotate or Scale tool sends it); without `point` and `mode` the mode stays. The Rotate and Scale tools turn and scale about the origin chosen here. `point: null` takes the reference point away, and mode \"reference\" becomes \"box\" → {origin: {mode, boxPoint, metric, point}, scale: {x, y, locked}, rotateAngle, slantAngle}",
+            "{mode?: \"box\" | \"reference\" | \"metrics\" | \"layer\", boxPoint?: \"topLeft\" | \"top\" | \"topRight\" | \"left\" | \"center\" | \"right\" | \"bottomLeft\" | \"bottom\" | \"bottomRight\", metric?: \"ascender\" | \"capHeight\" | \"halfCapHeight\" | \"xHeight\" | \"halfXHeight\" | \"baseline\" | \"descender\", point?: [x, y] | null} choose the fixed point of the Transformations section. `point` places the reference point and makes the mode \"reference\" unless `mode` says another (a click with the Rotate or Scale tool sends it); without `point` and `mode` the mode stays. The Rotate and Scale tools turn and scale about the origin chosen here. `point: null` takes the reference point away, and mode \"reference\" becomes \"box\" → {origin: {mode, boxPoint, metric, point}, scale: {x, y, locked}, rotateAngle, slantAngle}",
             always,
             set_origin
         ),
@@ -143,7 +143,7 @@ fn set_origin(s: &mut Session, v: &Value) -> Result<Value> {
     let metric = p.opt_str("metric")?;
     if let Some(name) = metric {
         if MetricPoint::parse(name).is_none() {
-            return Err(p.bad("`metric` must be baseline, halfXHeight, xHeight, halfCapHeight or capHeight"));
+            return Err(p.bad("`metric` must be ascender, capHeight, halfCapHeight, xHeight, halfXHeight, baseline or descender"));
         }
         next.metric = name.to_string();
     }

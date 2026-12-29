@@ -1,25 +1,31 @@
-//! 20.1.2 Curves: how round or square the selected curves are. Dragging the slider is one step of Undo. The two handles of
-//! one curve can be set by themselves when they differ.
+//! 20.1.2 Curves: how round or square the selected curves are. Two fields for the two handles, the button that makes
+//! them even, eight shapes, and marks where the handles are.
 
 use std::collections::HashMap;
 
 use egui::epaint::CubicBezierShape;
-use egui::{Color32, ScrollArea, Sense, Stroke, pos2, vec2};
-use glyphcraft_kit::controls::{Slide, button_if, field_row, fresh, slider};
+use egui::{Align, Color32, Layout, Rect, ScrollArea, Sense, Stroke, pos2, vec2};
+use glyphcraft_kit::controls::{fresh, icon_button};
 use glyphcraft_kit::engine::cmd::fit_curve::{DEFAULT_RANGE, font_range};
 use glyphcraft_kit::engine::model::{Font, Path, Shape};
-use glyphcraft_kit::part::Live;
-use glyphcraft_kit::{Ask, Cx, Look, Part, Ui, Value, gap, json, size, state};
+use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, json, size, state};
 use glyphcraft_widgets::Asked;
-use glyphcraft_widgets::fields::Num;
-use kurbo::Vec2;
+use glyphcraft_widgets::fields::Line;
 
 use crate::target::{side, with};
 
-/// The side of one of the eight pictures, and how far the handles reach in the first and the last of them.
-const PICTURE: f32 = 24.0;
-const ROUND: f32 = 0.3;
-const SQUARE: f32 = 0.98;
+/// The room at both sides.
+const EDGE: f32 = 12.0;
+/// The side of one of the eight pictures, its cell, and how far the handles reach in the first and the last of them.
+const PICTURE: f32 = 26.0;
+/// The narrowest cell that lets all eight stand in one row.
+const NARROWEST: f32 = 22.0;
+const CELL: f32 = 34.0;
+const ROUND: f32 = 0.4;
+const SQUARE: f32 = 0.95;
+/// The width of the sign of a handle beside its field, and the narrowest field.
+const SIGN: f32 = 16.0;
+const FIELD: f32 = 36.0;
 /// Percentages closer than this count as the same.
 const SAME: f64 = 0.5;
 /// How far rounding to the grid moves a handle along its line, in steps of the grid.
@@ -28,12 +34,9 @@ const ROUNDING: f64 = 0.71;
 /// A handle of a selected curve.
 #[derive(Clone, Copy)]
 struct Handle {
-    /// Its shape and node.
-    at: [usize; 2],
     percent: f64,
-    /// From its node to the handle, and from that node to the other end of the curve.
-    reach: Vec2,
-    chord: Vec2,
+    /// From its node to the handle.
+    length: f64,
 }
 
 #[derive(Default)]
@@ -51,36 +54,42 @@ impl Part for Curves {
         let fresh_answer = answer.as_ref().filter(|answer| target.as_ref() == Some(&*answer.asked));
         let handles = fresh_answer.map(|answer| handles(cx, &answer.value)).unwrap_or_default();
         let step_now = cx.font().and_then(|font| step_of(font, &handles));
-        let percent = answer.as_deref().and_then(|answer| answer["percent"].as_f64()).filter(|_| on && !differ(&percents));
+        let range = cx.font().and_then(font_range).unwrap_or(DEFAULT_RANGE);
         ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
-            ui.add_space(gap::S);
-            ui.spacing_mut().item_spacing = vec2(gap::XS, gap::S);
-            for slide in slider(ui, "Tension", percent.map(f64::round), 1.0..=100.0, on) {
-                drag(cx, target.as_ref(), slide);
-            }
-            if differ(&percents) {
-                match (&target, handles.as_slice()) {
-                    (Some(target), [pair]) => both(ui, cx, target, pair),
-                    _ => {
-                        ui.label(egui::RichText::new("Several Values").size(size::SMALL).color(Look::of(ui).quiet));
-                    }
+            ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+            ui.add_space(EDGE);
+            let wide = (ui.available_width() - 2.0 * EDGE).max(0.0);
+            let of = target.as_ref().map(Value::to_string).unwrap_or_default();
+            line(ui, size::CONTROL, |ui| {
+                ui.spacing_mut().item_spacing.x = gap::XS;
+                let field = ((wide - 2.0 * SIGN - size::CONTROL - 4.0 * gap::XS) / 2.0).max(FIELD);
+                sign(ui, "handle-in");
+                handle_field(ui, cx, target.as_ref(), &percents, 0, &of, field);
+                if icon_button(ui, "compare", "Balance Handles", on)
+                    && let Some(target) = &target
+                {
+                    cx.run("fitCurve.balanceHandles", target.clone());
                 }
-            }
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(2.0, 2.0);
-                for step in 1..=8_u8 {
-                    if picture(ui, step, on, step_now == Some(step))
-                        && let Some(target) = &target
-                    {
-                        cx.run("fitCurve.applyStep", with(target.clone(), json!({"step": step})));
-                    }
-                }
+                handle_field(ui, cx, target.as_ref(), &percents, 1, &of, field);
+                sign(ui, "handle-out");
             });
-            if button_if(ui, "Balance Handles", on)
-                && let Some(target) = &target
-            {
-                cx.run("fitCurve.balanceHandles", target.clone());
+            ui.add_space(8.0);
+            // The eight shapes spread over the width, in rows of four where eight have no room.
+            let per_row: u8 = if wide >= 8.0 * NARROWEST { 8 } else { 4 };
+            let cell = (wide / f32::from(per_row)).max(NARROWEST);
+            for first in (1..=8_u8).step_by(usize::from(per_row)) {
+                line(ui, CELL, |ui| {
+                    for step in first..first.saturating_add(per_row) {
+                        if picture(ui, step, cell, on, step_now == Some(step))
+                            && let Some(target) = &target
+                        {
+                            cx.run("fitCurve.applyStep", with(target.clone(), json!({"step": step})));
+                        }
+                    }
+                });
             }
+            marks(ui, &percents, range, if per_row == 8 { cell } else { wide / 8.0 });
+            ui.add_space(EDGE - 4.0);
         });
     }
 }
@@ -101,10 +110,45 @@ fn percents(answer: &Value) -> Vec<[f64; 2]> {
     segments.iter().filter_map(|segment| Some([segment["percents"][0].as_f64()?, segment["percents"][1].as_f64()?])).collect()
 }
 
-/// Whether the slider can't stand for every handle.
-fn differ(percents: &[[f64; 2]]) -> bool {
-    let Some([first, _]) = percents.first() else { return false };
-    percents.iter().flatten().any(|value| (value - first).abs() >= SAME)
+/// What a field says for the handles of one side: one percentage, or from the shortest to the longest.
+fn shown(percents: &[[f64; 2]], which: usize) -> String {
+    let all = || percents.iter().filter_map(|pair| pair.get(which).copied());
+    let (Some(low), Some(high)) = (all().reduce(f64::min), all().reduce(f64::max)) else { return String::new() };
+    let (low, high) = (low.round(), high.round());
+    if low == high { format!("{low} %") } else { format!("{low}–{high} %") }
+}
+
+/// What was typed into a field, as a percentage from 1 to 100.
+fn typed(words: &str) -> Option<f64> {
+    let number = words.trim().trim_end_matches('%').trim().replace(',', ".");
+    number.parse::<f64>().ok().filter(|number| number.is_finite()).map(|number| number.clamp(1.0, 100.0))
+}
+
+/// The field for the first or the second handle of every selected curve.
+fn handle_field(ui: &mut Ui, cx: &Cx<'_>, target: Option<&Value>, percents: &[[f64; 2]], which: usize, of: &str, width: f32) {
+    let (name, handle) = if which == 0 { ("First Handle", "first") } else { ("Second Handle", "second") };
+    let words = shown(percents, which);
+    let entered = Line::new(name, Some(&words)).enabled(!words.is_empty()).of(of).show(ui, width);
+    if let Some(percent) = entered.filter(|entered| *entered != words).as_deref().and_then(typed)
+        && let Some(target) = target
+    {
+        cx.run("fitCurve.setHandleLength", with(target.clone(), json!({"percent": percent, "handle": handle})));
+    }
+}
+
+/// The sign beside a field that says which handle it is for.
+fn sign(ui: &mut Ui, icon: &str) {
+    let (rect, _) = ui.allocate_exact_size(vec2(SIGN, size::CONTROL), Sense::hover());
+    glyphcraft_kit::icons::paint(ui.painter(), rect.center(), icon, size::ICON, Look::of(ui).icon);
+}
+
+/// A row `height` high, in from the left edge.
+fn line(ui: &mut Ui, height: f32, add: impl FnOnce(&mut Ui)) {
+    ui.allocate_ui_with_layout(vec2(ui.available_width(), height), Layout::left_to_right(Align::Center), |ui| {
+        ui.set_min_height(height);
+        ui.add_space(EDGE);
+        add(ui);
+    });
 }
 
 /// Where each curve of a path begins, and its handles, by the node it ends at.
@@ -134,11 +178,10 @@ fn handles(cx: &Cx<'_>, answer: &Value) -> Vec<[Handle; 2]> {
         let (start, between) = ends.get(&end)?;
         let &[first, second] = between.as_slice() else { return None };
         let place = |node: usize| path.nodes.get(node).map(|node| node.point());
-        let handle = |node: usize, percent: &Value, own: usize, other: usize| {
-            Some(Handle { at: [shape, node], percent: percent.as_f64()?, reach: place(node)? - place(own)?, chord: place(other)? - place(own)? })
-        };
+        let handle =
+            |node: usize, percent: &Value, own: usize| Some(Handle { percent: percent.as_f64()?, length: (place(node)? - place(own)?).hypot() });
         let percents = &segment["percents"];
-        Some([handle(first, &percents[0], *start, end)?, handle(second, &percents[1], end, *start)?])
+        Some([handle(first, &percents[0], *start)?, handle(second, &percents[1], end)?])
     };
     answer["segments"].as_array().into_iter().flatten().filter_map(&mut one).collect()
 }
@@ -153,65 +196,43 @@ fn step_of(font: &Font, handles: &[[Handle; 2]]) -> Option<u8> {
     let settings = &font.info.settings;
     let grid = settings.grid_length.unwrap_or(1.0) / settings.grid_sub_division.unwrap_or(1.0).max(1.0);
     let on = |handle: &Handle| {
-        let length = handle.reach.hypot();
-        let rounding = if length > 0.0 { ROUNDING * grid * handle.percent / length } else { 0.0 };
+        let rounding = if handle.length > 0.0 { ROUNDING * grid * handle.percent / handle.length } else { 0.0 };
         (handle.percent - percent(nearest)).abs() <= rounding.max(SAME)
     };
     (!handles.is_empty() && all().all(on)).then_some(nearest)
 }
 
-/// A field for each of the two handles of one curve, in the direction of the path.
-fn both(ui: &mut Ui, cx: &Cx<'_>, target: &Value, pair: &[Handle; 2]) {
-    let of = target.to_string();
-    field_row(ui, "Handles", |ui| {
-        let width = ((ui.available_width() - gap::XS) / 2.0).max(size::CONTROL);
-        for (name, handle) in ["First Handle", "Second Handle"].into_iter().zip(pair) {
-            if let Some(percent) = Num::new(name, handle.percent).rest(0).unit("%").of(&of).show(ui, width) {
-                set_handle(cx, target, handle, percent.clamp(1.0, 100.0));
-            }
-        }
-    });
-}
-
-/// Makes one handle as long as `percent` says, in the direction it has.
-fn set_handle(cx: &Cx<'_>, target: &Value, handle: &Handle, percent: f64) {
-    let length = handle.reach.hypot();
-    let place = if length > 0.0 && handle.percent > 0.0 {
-        json!({"length": length * percent / handle.percent})
-    } else {
-        // A handle on its node goes toward the other end, whose distance is its 100 %.
-        json!({"dx": handle.chord.x * percent / 100.0, "dy": handle.chord.y * percent / 100.0})
-    };
-    let on = json!({"glyph": target["glyph"], "layer": target["layer"], "side": target["side"], "handle": handle.at});
-    cx.run("selection.setHandleVector", with(on, place));
-}
-
-fn drag(cx: &Cx<'_>, target: Option<&Value>, slide: Slide) {
-    let Some(target) = target else { return };
-    let set = |percent: f64| with(target.clone(), json!({"percent": percent}));
-    let live = |live| cx.ask(Ask::Live(live));
-    match slide {
-        Slide::Begin => live(Live::Begin("Set Handle Length".to_owned())),
-        Slide::To(percent) => live(Live::Preview("fitCurve.setHandleLength".to_owned(), set(percent))),
-        Slide::End => live(Live::Commit),
-        Slide::Cancel => live(Live::Cancel),
-        Slide::Set(percent) => cx.run("fitCurve.setHandleLength", set(percent)),
+/// The blue marks below the shapes: a handle of the length of a shape stands below that shape, others between two shapes
+/// or beyond the first and the last, as far as the eight reach.
+fn marks(ui: &mut Ui, percents: &[[f64; 2]], (low, high): (f64, f64), cell: f32) {
+    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 10.0), Sense::hover());
+    let colour = Look::of(ui).hand;
+    let mut all: Vec<f64> = percents.iter().flatten().copied().collect();
+    all.sort_by(f64::total_cmp);
+    all.dedup_by(|a, b| (*a - *b).abs() < SAME);
+    let span = (high - low).max(SAME);
+    for percent in all {
+        let at = (0.5 + ((percent - low) / span) as f32 * 7.0).clamp(0.0, 8.0);
+        let mark = Rect::from_center_size(pos2(row.left() + EDGE + at * cell, row.center().y), vec2(2.0, 9.0));
+        ui.painter().rect_filled(mark, 1.0, colour);
     }
 }
 
-/// One of the eight pictures: a quarter curve, the rounder the lower its step; `on` for the one the curves are on. `true`
-/// when it was pressed.
-fn picture(ui: &mut Ui, step: u8, enabled: bool, on: bool) -> bool {
-    let (rect, response) = ui.allocate_exact_size(vec2(PICTURE, PICTURE), if enabled { Sense::click() } else { Sense::hover() });
+/// One of the eight pictures in a cell `width` wide: a quarter curve, the rounder the lower its step; `on` for the one
+/// the curves are on. `true` when it was pressed.
+fn picture(ui: &mut Ui, step: u8, width: f32, enabled: bool, on: bool) -> bool {
+    let (cell, response) = ui.allocate_exact_size(vec2(width, CELL), if enabled { Sense::click() } else { Sense::hover() });
     let name = format!("Step {step}");
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, on, name.clone()));
     let look = Look::of(ui);
+    let ground = Rect::from_center_size(cell.center(), vec2(width.min(30.0), CELL));
     if on {
-        ui.painter().rect_filled(rect, size::RADIUS, look.chosen);
+        ui.painter().rect_filled(ground, size::RADIUS, look.chosen);
     } else if enabled && response.hovered() {
-        ui.painter().rect_filled(rect, size::RADIUS, look.hover);
+        ui.painter().rect_filled(ground, size::RADIUS, look.hover);
     }
-    let inner = rect.shrink(5.0);
+    let side = (PICTURE - 4.0).min(width - 4.0);
+    let inner = Rect::from_center_size(cell.center(), vec2(side, side));
     let reach = ROUND + (SQUARE - ROUND) * f32::from(step.saturating_sub(1)) / 7.0;
     let points = [
         inner.left_bottom(),
@@ -219,10 +240,7 @@ fn picture(ui: &mut Ui, step: u8, enabled: bool, on: bool) -> bool {
         pos2(inner.right() - reach * inner.width(), inner.top()),
         inner.right_top(),
     ];
-    let colour = match (enabled, on) {
-        (false, _) => look.edge,
-        (true, _) => look.text,
-    };
+    let colour = if enabled { look.text } else { look.edge };
     ui.painter().add(CubicBezierShape::from_points_stroke(points, false, Color32::TRANSPARENT, Stroke::new(1.5, colour)));
     let clicked = enabled && response.clicked() && fresh(ui);
     response.on_hover_text(name);

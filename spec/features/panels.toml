@@ -9,26 +9,27 @@ title = "Panels"
 [[group.f]]
 id = "20.1.1"
 name = "Color"
-what = "The palettes of the font, and the color of the selected shape."
+what = "The fill and the stroke of the selected shape, and the palettes of the font."
 how = "Icon column, or *Window › Color*."
 when = "v1"
 ref = "Glyphs"
 serves = ["16.1.1", "16.1.2"]
 details = [
-  "**Nothing selected:** The palettes. The part for the shape is gray, with the sentence *Select a shape in a color layer*.",
+  "**Fill and stroke:** two squares. A click brings one to the front; everything beside it is about that one.",
+  "**Gradient:** a click on the bar adds a color, one dragged off it is removed, and a color of a palette can be dragged onto it.",
+  "**Palettes:** columns with their names, the named colors as rows. The chosen column is the one the canvas shows.",
+  "**Colors:** a click uses one, a double click changes it.",
+  "**Nothing selected:** The squares are gray.",
 ]
 rows = [
-  { heading = "Shape", serves = ["16.1.2"] },
-  { label = "Fill", serves = ["16.1.2"], note = "*Color*, *Gradient* or *Text Color*" },
-  { label = "Gradient", serves = ["16.1.2"], note = "*Linear*, *Radial* or *Around a Point*; bar with its colors" },
-  { label = "Stroke color", serves = ["16.1.2"] },
+  { label = "Fill and stroke", serves = ["16.1.2"], note = "none, one color, gradient or the color of the text; the stroke: none or one color, and its width" },
+  { label = "Gradient", serves = ["16.1.2"], note = "*Linear*, *Radial* or *Around a Point*; *Reverse*; bar with its colors; the chosen color, its place and opacity" },
   { label = "Opacity", serves = ["16.1.1"] },
-  { heading = "Palettes", serves = ["16.1.1"] },
-  { label = "Palette menu", serves = ["16.1.1"] },
-  { label = "Swatches", serves = ["16.1.1"], note = "click to use one, double-click to change it" },
+  { label = "Palette names", serves = ["16.1.1"], note = "click to choose; right click: *Rename*, *Duplicate*, *Move Left*, *Move Right*, *Delete*, *For Any*, *Light* or *Dark Background*" },
+  { label = "Colors", serves = ["16.1.1"], note = "as a list of all palettes, or as a grid of one" },
   { label = "Add Color", serves = ["16.1.1"] },
-  { label = "Add Palette", serves = ["16.1.1"], note = "a copy of the first" },
-  { label = "Used On", serves = ["16.1.1"], note = "*Any*, *Light* or *Dark* background" },
+  { label = "Remove Color", serves = ["16.1.1"] },
+  { label = "Add Palette", serves = ["16.1.1"], note = "a copy of the chosen one" },
 ]
 
 [[group.f]]
@@ -43,9 +44,9 @@ details = [
   "**Nothing selected:** Everything is gray.",
 ]
 rows = [
-  { label = "Tension", serves = ["1.2.6"], note = "1 to 100 %, to drag or type; both values when the handles differ" },
-  { label = "Steps", serves = ["1.2.6"], note = "eight small pictures from round to square" },
-  { label = "Balance Handles", serves = ["1.2.6"], note = "a button" },
+  { label = "Handles", serves = ["1.2.6"], note = "a field for each of the two, 1 to 100 %; several curves: from–to, and a number typed counts for all" },
+  { label = "Balance Handles", serves = ["1.2.6"], note = "the button between the fields" },
+  { label = "Steps", serves = ["1.2.6"], note = "eight small pictures from round to square, with a mark below where the handles are" },
 ]
 
 [[group.f]]
@@ -212,12 +213,13 @@ details = [
   "**Nothing selected:** It changes the whole letter; in Glyphs, all selected glyphs.",
 ]
 rows = [
-  { label = "Center", serves = ["2.2.1"], note = "nine points of the selection, a point you click, or a height such as *Half x-Height*" },
-  { label = "Move", serves = ["2.2.1"], note = "right and up, with a button for each direction" },
+  { label = "Center", serves = ["2.2.1"], note = "nine points of the selection, a point you click, or a height of the master from *Ascender* to *Descender*" },
+  { label = "Move", serves = ["2.2.1"], note = "sideways and up or down, each number between its two buttons" },
   { label = "Scale", serves = ["2.2.1"], note = "in percent, with a lock; *Larger* and *Smaller*" },
   { label = "Rotate", serves = ["2.2.1"], note = "degrees; left and right" },
-  { label = "Slant", serves = ["2.2.1", "5.2.4"], note = "degrees; left and right" },
+  { label = "Slant", serves = ["2.2.1", "5.2.4"], note = "degrees; left and right, up and down" },
   { label = "Flip", serves = ["2.2.1"], note = "horizontally, vertically" },
+  { label = "All Masters", serves = ["2.2.1"], note = "a button that stays pressed, or ⌥" },
 ]
 
 [[group.f]]
