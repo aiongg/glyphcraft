@@ -1,10 +1,12 @@
 //! The palettes as columns with their names above, the named colors as rows, or one palette as a grid. A click uses a
 //! color, a double click changes it, and a drag takes it to the bar of a gradient.
 
+use craft::ui::contract::{ShowContainer as _, Trigger};
+use craft::ui::menu::Menu;
 use egui::{Align2, FontId, Pos2, Rect, Response, ScrollArea, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use glyphcraft_kit::controls::{Typed, field_in_place, fresh, icon_button, words_in};
-use glyphcraft_kit::menu::{context_menu, menu_check, menu_line, menu_row, menu_words};
-use glyphcraft_kit::{Cx, Look, gap, json, size};
+use glyphcraft_kit::menu::{context_menu, menu_check, menu_line, menu_row};
+use glyphcraft_kit::{Cx, Look, Value, gap, icons, json, size};
 use glyphcraft_widgets::color_pick::{Name, Picker, Rgba, hex, paint_swatch};
 
 use super::Palettes;
@@ -21,6 +23,8 @@ const BETWEEN: f32 = 3.0;
 const COLUMN: f32 = 34.0;
 const WIDEST: f32 = 110.0;
 const NAMES: f32 = 62.0;
+/// The arrow after the name of the palette that shows alone.
+const ARROW: f32 = 12.0;
 /// The most colors shown.
 const MOST: usize = 500;
 const BACKGROUNDS: [(&str, &str); 3] = [("any", "For Any Background"), ("light", "For Light Backgrounds"), ("dark", "For Dark Backgrounds")];
@@ -191,8 +195,8 @@ impl List {
                         None => {}
                     }
                 } else {
-                    let width = (ui.available_width() - size::CONTROL - gap::M).min(140.0);
-                    menu_words(ui, "Palette", &shown.name, width, |ui| {
+                    let button = name_with_arrow(ui, &shown.name, ui.available_width() - size::CONTROL - gap::M);
+                    let _ = Menu::new("Palette".to_owned()).opened_by(&button, Trigger::Click).show(ui, |ui, _| {
                         for (at, palette) in palettes.all.iter().enumerate() {
                             if menu_check(ui, &palette.name, Some(at == palettes.at)) {
                                 self.choose(cx, at);
@@ -256,7 +260,12 @@ impl List {
         }
         if menu_row(ui, "Duplicate", true) {
             let add = json!({"command": "colorPalette.addPalette", "params": palettes.to(json!({"copyFrom": at}))});
-            let mut steps = vec![add];
+            // The command copies the colors; the copy gets its name and background here.
+            let mut like = palettes.to(json!({"palette": count, "name": format!("{} copy", palette.name)}));
+            if let (Some(value), Some(map)) = (background(palette), like.as_object_mut()) {
+                map.insert("background".to_owned(), Value::from(value));
+            }
+            let mut steps = vec![add, json!({"command": "colorPalette.setPalette", "params": like})];
             if at + 1 < count {
                 steps.push(moved(count, at + 1));
             }
@@ -278,14 +287,9 @@ impl List {
             self.choose(cx, if shown > at { shown - 1 } else { shown.min(count.saturating_sub(2)) });
         }
         menu_line(ui);
-        let now = match (palette.light, palette.dark) {
-            (true, false) => "light",
-            (false, true) => "dark",
-            (false, false) => "any",
-            (true, true) => "",
-        };
+        let now = background(palette);
         for (value, label) in BACKGROUNDS {
-            if menu_check(ui, label, Some(value == now)) {
+            if menu_check(ui, label, Some(Some(value) == now)) {
                 cx.run("colorPalette.setPalette", palettes.to(json!({"palette": at, "background": value})));
             }
         }
@@ -365,7 +369,7 @@ impl List {
         } else {
             (Stroke::new(1.0, look.quiet.gamma_multiply(0.4)), StrokeKind::Inside)
         };
-        ui.painter().rect_stroke(rect, size::RADIUS / 2.0, edge, kind);
+        ui.painter().rect_stroke(rect, size::RADIUS, edge, kind);
     }
 
     /// A click uses the color, a double click changes it, a drag takes it along.
@@ -423,11 +427,39 @@ impl List {
                 let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("dragged color")));
                 let [r, g, b, a] = *color;
                 let rect = Rect::from_center_size(pointer + vec2(10.0, 10.0), vec2(SWATCH, SWATCH));
-                painter.rect_filled(rect, size::RADIUS / 2.0, egui::Color32::from_rgba_unmultiplied(r, g, b, a));
+                painter.rect_filled(rect, size::RADIUS, egui::Color32::from_rgba_unmultiplied(r, g, b, a));
             }
         }
         if !down {
             self.dragged = None;
         }
     }
+}
+
+/// The background a palette is for, as `setPalette` takes it; none for one that is marked for both.
+fn background(palette: &super::Palette) -> Option<&'static str> {
+    match (palette.light, palette.dark) {
+        (true, false) => Some("light"),
+        (false, true) => Some("dark"),
+        (false, false) => Some("any"),
+        (true, true) => None,
+    }
+}
+
+/// The name of a palette as plain words with an arrow after them, the button of the list of palettes.
+fn name_with_arrow(ui: &mut Ui, name: &str, room: f32) -> Response {
+    let look = Look::of(ui);
+    let font = FontId::proportional(size::WORDS);
+    let words = ui.fonts_mut(|fonts| fonts.layout_no_wrap(name.to_owned(), font.clone(), look.text)).size().x;
+    let width = (words + 3.0 * gap::S + ARROW).min(room).max(size::CONTROL);
+    let (rect, button) = ui.allocate_exact_size(vec2(width, size::CONTROL), Sense::click());
+    button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Palette"));
+    if button.hovered() {
+        ui.painter().rect_filled(rect, size::RADIUS, look.hover);
+    }
+    let arrow = pos2(rect.right() - gap::S - ARROW / 2.0, rect.center().y);
+    icons::paint(ui.painter(), arrow, "chevron-down", ARROW, look.icon);
+    let inside = Rect::from_min_max(pos2(rect.left() + gap::S, rect.top()), pos2(arrow.x - ARROW / 2.0 - gap::S, rect.bottom()));
+    words_in(ui, inside, name, font, look.text, Align2::LEFT_CENTER);
+    button.on_hover_text("Palette")
 }

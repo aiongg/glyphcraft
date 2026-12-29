@@ -31,6 +31,8 @@ const SEGMENT: egui::Vec2 = egui::Vec2::new(28.0, 22.0);
 const STOP: f32 = 24.0;
 const PLACE: f32 = 48.0;
 const PERCENT: f32 = 52.0;
+/// The stroke's width, which shares its row with two segments.
+const WIDTH: f32 = 46.0;
 /// How far the ends of the bar lie inside the room of the gradient editor.
 const BAR_INSET: f32 = 7.0;
 
@@ -341,7 +343,7 @@ impl Front {
                         (stop["offset"].as_f64().unwrap_or(0.0).clamp(0.0, 1.0) as f32, Color32::from_rgba_unmultiplied(r, g, b, a))
                     })
                     .collect();
-                paint_ramp(ui.painter(), rect.shrink(1.0), &stops);
+                paint_ramp(ui.painter(), rect.shrink(1.0), size::RADIUS - 1.0, &stops);
             }
             Some(Kind::One | Kind::Text) => {
                 if let Some(color) = Self::shown(ui, palette, color) {
@@ -390,7 +392,7 @@ impl Front {
             {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let width = told.shared["strokeWidth"].as_f64().or(Some(0.0).filter(|_| told.thin()));
-                    if let Some(width) = Num::shared("Stroke Width", width).show(ui, PERCENT) {
+                    if let Some(width) = Num::shared("Stroke Width", width).show(ui, WIDTH) {
                         cx.run("attributes.setStrokeWidth", on.on(json!({"width": width.clamp(0.0, 10_000.0)})));
                     }
                     sign(ui, "stroke-width");
@@ -719,20 +721,36 @@ fn paint_none(ui: &Ui, rect: Rect) {
     ui.painter().line_segment([inner.left_bottom(), inner.right_top()], Stroke::new(width, Color32::from_rgb(0xC6, 0x28, 0x28)));
 }
 
-/// A ramp from left to right through `stops`, whose ends are held to the sides.
-fn paint_ramp(painter: &egui::Painter, rect: Rect, stops: &[(f32, Color32)]) {
+/// A ramp from left to right through `stops`, whose ends are held to the sides, with round corners.
+fn paint_ramp(painter: &egui::Painter, rect: Rect, radius: f32, stops: &[(f32, Color32)]) {
     let (Some(first), Some(last)) = (stops.first(), stops.last()) else { return };
     let marks = std::iter::once((0.0, first.1)).chain(stops.iter().copied()).chain(std::iter::once((1.0, last.1)));
+    // Where the mesh needs a step for the corners to be round, as shares of the width.
+    let share = radius / rect.width().max(1.0);
+    let corners: Vec<f32> = [0.0, 0.1, 0.3, 0.6].iter().map(|part| part * share).chain([share]).collect();
+    let corners: Vec<f32> = corners.iter().copied().chain(corners.iter().rev().map(|at| 1.0 - at)).collect();
     let mut mesh = Mesh::default();
-    for (count, (at, color)) in marks.enumerate() {
+    let mut vertex = |at: f32, color: Color32| {
         let x = rect.left() + rect.width() * at;
-        mesh.colored_vertex(pos2(x, rect.top()), color);
-        mesh.colored_vertex(pos2(x, rect.bottom()), color);
-        let base = u32::try_from(count * 2).unwrap_or(0);
+        let out = (radius - (x - rect.left()).min(rect.right() - x)).clamp(0.0, radius);
+        let inset = radius - (radius * radius - out * out).max(0.0).sqrt();
+        let base = u32::try_from(mesh.vertices.len()).unwrap_or(0);
+        mesh.colored_vertex(pos2(x, rect.top() + inset), color);
+        mesh.colored_vertex(pos2(x, rect.bottom() - inset), color);
         if base >= 2 {
             mesh.add_triangle(base - 2, base - 1, base);
             mesh.add_triangle(base - 1, base + 1, base);
         }
+    };
+    let mut before: Option<(f32, Color32)> = None;
+    for (at, color) in marks {
+        if let Some((from, start)) = before {
+            for step in corners.iter().copied().filter(|step| *step > from && *step < at) {
+                vertex(step, start.lerp_to_gamma(color, (step - from) / (at - from)));
+            }
+        }
+        vertex(at, color);
+        before = Some((at, color));
     }
     painter.add(Paint::mesh(mesh));
 }
@@ -742,7 +760,7 @@ fn paint_kind(ui: &Ui, rect: Rect, kind: &str) {
     let (dark, light) = (Color32::from_rgb(0x3B, 0x40, 0x46), Color32::WHITE);
     let painter = ui.painter();
     match kind {
-        "linear" => paint_ramp(painter, rect, &[(0.0, dark), (1.0, light)]),
+        "linear" => paint_ramp(painter, rect, 3.0, &[(0.0, dark), (1.0, light)]),
         "radial" => {
             painter.rect_filled(rect, CornerRadius::same(3), light);
             for step in 0..6 {
