@@ -233,7 +233,12 @@ pub fn active_texts(s: &Session) -> Result<Vec<(String, Arc<str>)>> {
 
 /// [`included`] for the code of `font`, with the texts `changed` in place of their files.
 pub fn included_by(font: &Font, dir: Option<PathBuf>, changed: &IncludeTexts) -> Vec<IncludedFile> {
-    let code: Vec<&str> = feature_code(font).filter(|code| code.contains("include")).collect();
+    included_from(feature_code(font), dir, changed)
+}
+
+/// [`included_by`] for any pieces of code.
+pub(crate) fn included_from<'a>(pieces: impl Iterator<Item = &'a str>, dir: Option<PathBuf>, changed: &IncludeTexts) -> Vec<IncludedFile> {
+    let code: Vec<&str> = pieces.filter(|code| code.contains("include")).collect();
     if code.is_empty() {
         return Vec::new();
     }

@@ -3,14 +3,16 @@
 //! work without `discard`, or change what is kept for the person.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::settings::UserSettings;
-use glyphcraft_model::Font;
+use glyphcraft_compile::live::feature_code;
+use glyphcraft_model::{Font, Params};
 
 use serde_json::Value;
 
+use crate::project::{ProjectData, ProjectDoc};
 use crate::{DocState, EngineError, HistoryEntry, Result, Session, file_access, include_files};
 
 /// Commands that change what is installed for the person.
@@ -55,6 +57,9 @@ fn discards(params: &Value, id: u64) -> bool {
 
 /// Refuses command `id` by its name, before it runs; also a step of a batch.
 pub(crate) fn refuse(s: &Session, id: &str, params: &Value) -> Result<()> {
+    if s.agent_refused {
+        return Err(refused(id, "a step before this one was refused"));
+    }
     if INSTALLS.contains(&id) {
         return Err(refused(id, "only the person changes what is installed"));
     }
@@ -111,6 +116,26 @@ impl Work {
         Work { docs: s.docs.iter().map(held).collect(), projects, files: glyphcraft_format::written::mark() }
     }
 
+    /// Refuses what a step of a request did: the links it added, and the work it gave up. The steps to redo go when the
+    /// whole request ends, so a step that edits a font counts as giving them up.
+    pub(crate) fn judge_step(&self, s: &mut Session, id: &str, params: &Value) -> Result<()> {
+        if let Some(had) = s.agent_had.clone() {
+            judge_links(s, &had, id, "")?;
+        }
+        self.judge(s, id, params)?;
+        for before in self.docs.iter().filter(|before| !before.redo.is_empty()) {
+            let edits = s.batch.as_ref().is_some_and(|batch| batch.before.iter().any(|doc| doc.doc == before.id));
+            if !edits || s.redo_given_up.contains(&before.id) {
+                continue;
+            }
+            if !discards(params, before.id) && !discards(&s.request_discard, before.id) {
+                return Err(refused(id, format!("this would throw away unsaved or undone work of `{}`: pass discard: true", before.title)));
+            }
+            s.redo_given_up.push(before.id);
+        }
+        Ok(())
+    }
+
     /// Refuses what left unsaved work nowhere: judged by what is gone, whatever the command.
     pub(crate) fn judge(&self, s: &Session, id: &str, params: &Value) -> Result<()> {
         let wrote = glyphcraft_format::written::mark() != self.files;
@@ -163,13 +188,17 @@ fn given_up(before: &Held, after: &DocState, wrote: bool) -> bool {
 pub(crate) struct Before {
     work: Work,
     settings: UserSettings,
-    /// What each open font linked to, by the font's id.
-    links: HashMap<u64, HashSet<PathBuf>>,
+    links: Arc<Links>,
 }
 
 impl Before {
     pub(crate) fn of(s: &Session) -> Before {
-        Before { work: Work::of(s), settings: s.settings().clone(), links: s.docs.iter().map(|doc| (doc.id, links(doc))).collect() }
+        Before { work: Work::of(s), settings: s.settings().clone(), links: Arc::new(links(s, |_| true)) }
+    }
+
+    /// What the steps of the request are judged against.
+    pub(crate) fn had(&self) -> Arc<Links> {
+        Arc::clone(&self.links)
     }
 
     /// Judges what command `id` did; an error rolls it back.
@@ -181,23 +210,11 @@ impl Before {
         if id != "command.batch" {
             self.work.judge(s, id, params)?;
         }
-        let wrote = glyphcraft_format::written::mark() != self.work.files;
-        for (doc, mut now) in s.docs.iter().map(|doc| (doc.id, links(doc))) {
-            // A font the request opened counts from when it was opened, also inside a batch.
-            let opened = s.opened_links.iter().find(|(id, _)| *id == doc).map(|(_, links)| links);
-            let allowed = |link: &PathBuf| link.is_absolute() && file_access::check_read(link).is_ok();
-            if let Some(had) = self.links.get(&doc).or(opened) {
-                now.retain(|link| !had.contains(link));
-                if !now.is_empty() {
-                    let stays = if wrote { " (files it wrote stay)" } else { "" };
-                    return Err(refused(id, format!("an agent adds no link to a file and changes none: the person does{stays}")));
-                }
-            }
-            if !self.links.contains_key(&doc) && !opened.unwrap_or(&now).iter().all(allowed) {
-                return Err(refused(id, "a font would link to a file outside the folder agents may read"));
-            }
+        if s.agent_refused {
+            return Err(refused(id, "a step of it was refused"));
         }
-        Ok(())
+        let wrote = glyphcraft_format::written::mark() != self.work.files;
+        judge_links(s, &self.links, id, if wrote { " (files it wrote stay)" } else { "" })
     }
 
     /// Puts back the app's records that hold choices of the person, after a command that passed: what an agent exports
@@ -215,32 +232,119 @@ fn choices(settings: &UserSettings) -> BTreeMap<String, Value> {
     stored
 }
 
-/// Every file a font links to, found or not: pictures, Import Font and Import Master sources and included feature files,
-/// each by where it leads, links followed. A relative link of a font with no file stays relative: it has no folder yet.
-pub(crate) fn links(doc: &DocState) -> HashSet<PathBuf> {
-    let path = doc.path.as_deref().and_then(|p| std::path::absolute(p).ok());
-    let folder = path.as_deref().and_then(|p| p.parent());
-    let placed = |written: &std::path::Path| match folder {
-        Some(folder) => folder.join(written),
-        None => written.to_path_buf(),
-    };
-    let mut links = HashSet::new();
-    for glyph in doc.font.glyphs.as_arcs() {
-        for image in glyph.layers.iter().flat_map(crate::assets::images_of) {
-            let Some(stored) = image.path.as_deref().filter(|p| !p.is_empty() && !crate::assets::is_network_or_device(p)) else { continue };
-            links.insert(placed(std::path::Path::new(stored)));
+/// The custom parameters whose value is a name, `;` and feature code.
+const CODE_PARAMS: [&str; 6] = ["Add Class", "Add Prefix", "Add Feature", "Replace Class", "Replace Prefix", "Replace Feature"];
+
+/// Every place of a font or project that can name a file: a path, or feature code that may include one. A new place is
+/// added here and both checks of links see it.
+#[derive(Default)]
+struct Places<'a> {
+    paths: Vec<&'a str>,
+    code: Vec<&'a str>,
+}
+
+impl<'a> Places<'a> {
+    fn of_font(font: &'a Font) -> Places<'a> {
+        let mut places = Places::default();
+        for glyph in font.glyphs.as_arcs() {
+            let images = glyph.layers.iter().flat_map(crate::assets::images_of);
+            places.paths.extend(images.filter_map(|image| image.path.as_deref()).filter(|p| !crate::assets::is_network_or_device(p)));
+        }
+        // Prefixes, classes, features and the masters' own code.
+        places.code.extend(feature_code(font));
+        places.params(&font.info.params);
+        font.masters.iter().for_each(|master| places.params(&master.params));
+        font.instances.iter().for_each(|instance| places.params(&instance.params));
+        places
+    }
+
+    /// A project's own places; its font's are the font's.
+    fn of_project(project: &'a ProjectData) -> Places<'a> {
+        let mut places = Places::default();
+        project.instances.iter().for_each(|instance| places.params(&instance.params));
+        places
+    }
+
+    /// Rows that are off count too: the person ticks them without reading a path.
+    fn params(&mut self, params: &'a Params) {
+        for param in &params.0 {
+            if CODE_PARAMS.contains(&param.name.as_str()) {
+                self.code.extend(param.value.as_str().map(|v| v.split_once(';').map_or(v, |(_, code)| code)));
+            } else {
+                self.paths.extend(crate::linked::source_path(&param.name, &param.value));
+            }
         }
     }
-    links.extend(crate::linked::written_links(&doc.font).map(|written| placed(std::path::Path::new(written))));
-    // Read without the folders, so that a file outside them is seen to be linked.
+
+    /// The files named, each by where it leads. A relative path stays relative where there is no `folder` yet. Included
+    /// files are read from `dir`.
+    fn files(&self, folder: Option<&Path>, dir: Option<PathBuf>, changed: &include_files::IncludeTexts) -> HashSet<PathBuf> {
+        let placed = |written: &Path| match folder {
+            Some(folder) => folder.join(written),
+            None => written.to_path_buf(),
+        };
+        let mut files: HashSet<PathBuf> = self.paths.iter().filter(|p| !p.is_empty()).map(|p| placed(Path::new(p))).collect();
+        // Read without the folders, so that a file outside them is seen to be linked. Piece by piece: one that does not
+        // read hides nothing of the others.
+        for code in &self.code {
+            let found = file_access::unguarded(|| include_files::included_from(std::iter::once(*code), dir.clone(), changed));
+            files.extend(
+                found
+                    .into_iter()
+                    .map(|file| file.path.unwrap_or_else(|| dir.as_ref().map_or_else(|| PathBuf::from(&file.name), |dir| dir.join(&file.name)))),
+            );
+        }
+        files.into_iter().map(followed).collect()
+    }
+}
+
+/// A font or a project, by its id.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) enum Owner {
+    Font(u64),
+    Project(u64),
+}
+
+/// What each of them links to.
+pub(crate) type Links = HashMap<Owner, HashSet<PathBuf>>;
+
+fn font_links(doc: &DocState) -> HashSet<PathBuf> {
+    let path = doc.path.as_deref().and_then(|p| std::path::absolute(p).ok());
+    let folder = path.as_deref().and_then(Path::parent);
     let dir = path.as_deref().and_then(crate::cmd::source_feature_dir);
-    let included = file_access::unguarded(|| include_files::included_by(&doc.font, dir.clone(), doc.changed_includes()));
-    links.extend(
-        included
-            .into_iter()
-            .map(|file| file.path.unwrap_or_else(|| dir.as_ref().map_or_else(|| PathBuf::from(&file.name), |dir| dir.join(&file.name)))),
-    );
-    links.into_iter().map(followed).collect()
+    Places::of_font(&doc.font).files(folder, dir, doc.changed_includes())
+}
+
+fn project_links(project: &ProjectDoc) -> HashSet<PathBuf> {
+    let file = project.data.font.as_deref().or(project.path.as_deref());
+    let dir = project.data.font.as_deref().and_then(crate::cmd::source_feature_dir);
+    Places::of_project(&project.data).files(file.and_then(Path::parent), dir, &Default::default())
+}
+
+/// The links of every open font and project that `of` picks.
+pub(crate) fn links(s: &Session, of: impl Fn(Owner) -> bool) -> Links {
+    let fonts = s.docs.iter().filter(|doc| of(Owner::Font(doc.id))).map(|doc| (Owner::Font(doc.id), font_links(doc)));
+    let projects = s.projects().iter().filter(|p| of(Owner::Project(p.id))).map(|p| (Owner::Project(p.id), project_links(p)));
+    fonts.chain(projects).collect()
+}
+
+/// Refuses a link added or re-aimed since `had`, and one outside the folders in what the request opened.
+pub(crate) fn judge_links(s: &Session, had: &Links, id: &str, stays: &str) -> Result<()> {
+    for (owner, mut now) in links(s, |_| true) {
+        // What the request opened counts from when it was opened, also inside a batch.
+        let opened = s.opened_links.get(&owner);
+        let allowed = |link: &PathBuf| link.is_absolute() && file_access::check_read(link).is_ok();
+        if let Some(had) = had.get(&owner).or(opened) {
+            now.retain(|link| !had.contains(link));
+            if !now.is_empty() {
+                return Err(refused(id, format!("an agent adds no link to a file and changes none: the person does{stays}")));
+            }
+        }
+        if !had.contains_key(&owner) && !opened.unwrap_or(&now).iter().all(allowed) {
+            return Err(refused(id, "a font would link to a file outside the folder agents may read"));
+        }
+    }
+    Ok(())
 }
 
 /// `link` with the links of the file system followed, as far as what it names is there.
@@ -248,5 +352,10 @@ fn followed(link: PathBuf) -> PathBuf {
     if !link.is_absolute() {
         return link;
     }
-    std::fs::canonicalize(&link).ok().or_else(|| Some(std::fs::canonicalize(link.parent()?).ok()?.join(link.file_name()?))).unwrap_or(link)
+    for folder in link.ancestors() {
+        if let Ok(real) = std::fs::canonicalize(folder) {
+            return link.strip_prefix(folder).map_or_else(|_| link.clone(), |rest| if rest.as_os_str().is_empty() { real } else { real.join(rest) });
+        }
+    }
+    link
 }

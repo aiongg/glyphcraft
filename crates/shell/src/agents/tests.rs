@@ -98,6 +98,11 @@ fn an_agent_gives_up_no_work_without_discard() {
     execute(&mut app, &roots, "file.close", json!({})).unwrap_err();
     execute(&mut app, &roots, "glyph.newGlyph", json!({"name": "work.two"})).unwrap_err();
     execute(&mut app, &roots, "edit.redo", json!({})).unwrap();
+    // A batch is no way around it: its steps to redo go when it ends.
+    execute(&mut app, &roots, "edit.undo", json!({})).unwrap();
+    let steps = json!({"steps": [{"command": "glyph.newGlyph", "params": {"name": "work.three"}}]});
+    execute(&mut app, &roots, "command.batch", steps).unwrap_err();
+    execute(&mut app, &roots, "edit.redo", json!({})).unwrap();
     std::fs::remove_dir_all(inside).unwrap();
 }
 
@@ -126,6 +131,42 @@ fn an_agent_adds_no_link_and_writes_no_include_that_leads_out() {
     });
     std::fs::remove_dir_all(inside).unwrap();
     std::fs::remove_dir_all(outside).unwrap();
+}
+
+#[test]
+fn a_batch_writes_no_link_to_disk() {
+    let (inside, outside) = (folder("batch-inside"), folder("batch-outside"));
+    let roots = AutomationRoots::for_agents(Some(&inside), Some(&inside), None).unwrap();
+    let mut app = App::for_test();
+    let file = inside.join("a.glyphcraft");
+    execute(&mut app, &roots, "file.new", json!({})).unwrap();
+    execute(&mut app, &roots, "file.saveAs", json!({"path": file})).unwrap();
+    let param = json!({"scope": "font", "name": "Import Font", "value": outside.join("secret.glyphs")});
+    let steps = json!({"steps": [
+        {"command": "font.customParameters.add", "params": param},
+        {"command": "file.save"},
+        {"command": "font.customParameters.remove", "params": {"scope": "font", "name": "Import Font"}},
+    ]});
+    execute(&mut app, &roots, "command.batch", steps).unwrap_err();
+    assert!(!std::fs::read_to_string(&file).unwrap().contains("secret"));
+    // The refusal ends with its request.
+    execute(&mut app, &roots, "file.save", json!({})).unwrap();
+    std::fs::remove_dir_all(inside).unwrap();
+    std::fs::remove_dir_all(outside).unwrap();
+}
+
+#[test]
+fn a_parameter_links_no_file_outside() {
+    let inside = folder("parameter");
+    let roots = AutomationRoots::for_agents(Some(&inside), Some(&inside), None).unwrap();
+    let mut app = App::for_test();
+    execute(&mut app, &roots, "file.new", json!({})).unwrap();
+    execute(&mut app, &roots, "file.saveAs", json!({"path": inside.join("a.glyphcraft")})).unwrap();
+    let code = json!({"scope": "font", "name": "Add Prefix", "value": "x; include(../secret.fea);"});
+    execute(&mut app, &roots, "font.customParameters.add", code).unwrap_err();
+    let off = json!({"scope": "font", "name": "Import Font", "value": "../secret.glyphs", "enabled": false, "addMissing": true});
+    execute(&mut app, &roots, "font.customParameters.set", off).unwrap_err();
+    std::fs::remove_dir_all(inside).unwrap();
 }
 
 #[test]

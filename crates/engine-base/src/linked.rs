@@ -107,6 +107,15 @@ pub fn resolve(font: &Font, path: Option<&Path>, data: &GlyphData, warnings: &mu
 }
 
 /// The links of Import Font and Import Master as the font writes them.
+/// The file a parameter called `name` with `value` names, if it is an import.
+pub(crate) fn source_path<'a>(name: &str, value: &'a Value) -> Option<&'a str> {
+    match name {
+        IMPORT_FONT => font_path(value),
+        IMPORT_MASTER => master_ref(value).map(|(path, _)| path),
+        _ => None,
+    }
+}
+
 pub(crate) fn written_links(font: &Font) -> impl Iterator<Item = &str> {
     let fonts = font.info.params.all(IMPORT_FONT).take(MAX_IMPORT_FONT).filter_map(font_path);
     let masters = font.info.params.all(IMPORT_MASTER).take(MAX_IMPORT_MASTER).filter_map(|v| master_ref(v).map(|(p, _)| p));
