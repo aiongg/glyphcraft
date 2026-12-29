@@ -150,6 +150,8 @@ pub struct NameField {
     cursor: Cursor,
     /// Only glyphs of the font are offered.
     in_font: bool,
+    /// A glyph that isn't offered.
+    but: Option<String>,
     asked: Asked,
     /// The answer the rows were made of.
     of: Option<Rc<Value>>,
@@ -167,6 +169,14 @@ impl NameField {
     /// A field that offers only what the font has.
     pub fn in_font() -> NameField {
         NameField { in_font: true, ..NameField::default() }
+    }
+
+    /// Offers every glyph but `name`, as a letter can't be a part of itself.
+    pub fn leave_out(&mut self, name: Option<String>) {
+        if self.but != name {
+            self.of = None;
+            self.but = name;
+        }
     }
 
     /// The glyphs that are taken now, in their order; none while the list is still for other words.
@@ -290,6 +300,9 @@ impl NameField {
         self.before = list("before").iter().filter_map(named).collect();
         let typed_row = Row::typed(list("typed"));
         self.rows = list("results").iter().filter_map(Row::of).collect();
+        if let Some(but) = &self.but {
+            self.rows.retain(|row| row.glyphs.iter().all(|glyph| glyph.name != *but));
+        }
         self.typed_at = typed_row.map(|row| {
             let at = if row.glyphs.len() > 1 { self.rows.len() } else { 0 };
             self.rows.insert(at, row);
