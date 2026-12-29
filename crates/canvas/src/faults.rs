@@ -275,6 +275,23 @@ fn bar(ui: &mut Ui, open: &Open<'_>, unlike: &Unlike, color: Color32) {
     }
 }
 
+/// Of the masters drawn like `other`, the first: the one the Layers panel names.
+fn first_alike<'a>(open: &'a Open<'_>, other: &'a str) -> &'a str {
+    let drawing = |id: &str| {
+        let layer = open.glyph.layers.iter().find(|layer| layer.id == id)?;
+        let shapes = layer.shapes.iter().filter_map(|shape| match shape {
+            Part::Path(path) => Some(path.nodes.len()),
+            Part::Component(_) => Some(0),
+            _ => None,
+        });
+        Some((shapes.collect::<Vec<_>>(), layer.anchors.len()))
+    };
+    let masters = &open.doc.font.masters;
+    let Some(like) = drawing(other).filter(|_| masters.iter().any(|master| master.id == other)) else { return other };
+    let first = masters.iter().find(|master| master.id != open.layer.id && drawing(&master.id).as_ref() == Some(&like));
+    first.map_or(other, |master| &master.id)
+}
+
 /// Why the masters don't match, such as "21 nodes here, 24 in 16pt Regular".
 fn sentence(open: &Open<'_>, cause: &Value) -> String {
     let id = |key: &str| cause.get(key).and_then(Value::as_str).unwrap_or_default();
@@ -295,7 +312,7 @@ fn sentence(open: &Open<'_>, cause: &Value) -> String {
             .unwrap_or_else(|| "another drawing".to_owned())
     };
     let own = if own == open.layer.id { "here".to_owned() } else { format!("in {}", name(own)) };
-    let other = name(other);
+    let other = name(first_alike(open, other));
     let counted = |what: &str| {
         let (count, others) = number("count").zip(number("others"))?;
         let (count, others) = if turned { (others, count) } else { (count, others) };

@@ -121,7 +121,7 @@ fn paint(ui: &Ui, cx: &Cx<'_>, doc: &DocState, master: &str, room: Rect, parts: 
         from += wide(part) * scale;
         let Some(answer) = part else {
             let place = Rect::from_x_y_ranges(start..=from, baseline - upm * 0.6 * scale..=baseline).shrink2(vec2(1.0, 0.0));
-            painter.rect_stroke(place, 1.0, look.rule(), egui::StrokeKind::Inside);
+            painter.rect_stroke(place, 1.0, (1.0, look.quiet), egui::StrokeKind::Inside);
             continue;
         };
         for item in answer["items"].as_array().into_iter().flatten() {

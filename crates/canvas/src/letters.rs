@@ -269,7 +269,7 @@ fn numbers(ui: &Ui, page: &Page<'_>, doc: &DocState, row: &Row, bottom: f32) -> 
     let mut words = |number: f64, side: Align2, x: f32, first: u8, color| {
         let galley = ui.painter().layout_no_wrap(format!("{}", number.round()), small.clone(), color);
         let at = |line: u8| side.anchor_size(pos2(x, bottom + 1.0 + LINE * f32::from(line)), galley.size());
-        let free = |place: &Rect| !taken.iter().any(|other| other.expand2(vec2(APART / 2.0, 0.0)).intersects(place.shrink2(vec2(0.0, 2.0))));
+        let free = |place: &Rect| !taken.iter().any(|other| other.expand2(vec2(APART, -2.0)).intersects(place.shrink2(vec2(0.0, 2.0))));
         let line = (first..ROWS).find(|line| free(&at(*line))).unwrap_or(ROWS - 1);
         let place = at(line);
         deep = deep.max(1.0 + LINE * f32::from(line + 1));
