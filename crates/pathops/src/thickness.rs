@@ -370,7 +370,13 @@ fn join(a: &Seg, b: &Seg, kind: Join) -> Option<BezPath> {
             // With the line across turned, an edge of a curve doesn't run the way the path does: the edges' own directions meet.
             let along = |seg: &Seg, t: f64, path: Vec2| {
                 let edge = edge_deriv(seg, side, t);
-                if station.angle != 0.0 && edge.hypot() > TANGENT_EPSILON && edge.hypot().is_finite() { edge / edge.hypot() } else { path }
+                // At a retracted handle the path stands still, so only the turning angle would be left in the edge's direction.
+                let handle = if t < 0.5 { seg.c.p1 - seg.c.p0 } else { seg.c.p3 - seg.c.p2 };
+                if station.angle != 0.0 && handle.hypot() > TANGENT_EPSILON && edge.hypot() > TANGENT_EPSILON && edge.hypot().is_finite() {
+                    edge / edge.hypot()
+                } else {
+                    path
+                }
             };
             let (e_in, e_out) = (along(a, 1.0, t_in), along(b, 0.0, t_out));
             let denom = e_in.cross(e_out);
