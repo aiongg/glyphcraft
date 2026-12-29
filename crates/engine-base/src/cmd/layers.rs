@@ -1,11 +1,39 @@
 //! Part of `cmd::layers`: what more than one area uses of it.
 
-use glyphcraft_model::{Font, Glyph, Layer};
+use glyphcraft_interp::sources::set_inactive;
+use glyphcraft_model::backgrounds::KEPT;
+use glyphcraft_model::{Font, Glyph, Layer, LayerAttrs};
 
 /// Most layers one glyph may have; adding a backup beyond it is refused.
 pub const MAX_LAYERS: usize = 4096;
 
 // ── Helpers ─────────────────────────────────────────────────────────────────────────────────────
+
+/// The name of the next version of `master`: one more than the highest number among those the glyph has.
+pub fn version_name(glyph: &Glyph, master: &str) -> String {
+    let numbers = glyph.layers.iter().filter(|l| l.master == master && !l.is_master_layer());
+    let last = numbers.filter_map(|l| l.info.name.as_deref()?.strip_prefix("Version ")?.parse::<u32>().ok()).max();
+    format!("Version {}", last.unwrap_or(0).saturating_add(1))
+}
+
+/// The time of the session's clock as a version is dated.
+pub fn kept_now(s: &crate::Session) -> Option<String> {
+    s.clock.as_ref().and_then(|clock| clock()).and_then(crate::clock::last_change_text)
+}
+
+/// Makes `layer`, a copy of a layer of its master, the version `id` called `name`, dated `kept`, and puts it behind the
+/// master's other layers in `glyph`.
+pub fn keep_version(glyph: &mut Glyph, mut layer: Layer, id: String, name: String, kept: Option<&str>) {
+    layer.id = id;
+    layer.info.name = Some(name);
+    layer.info.attrs = LayerAttrs::default();
+    layer.forget_role();
+    layer.set_own_text(KEPT, kept);
+    set_inactive(&mut layer, false);
+    layer.info.visible = false;
+    let at = glyph.layers.iter().rposition(|l| l.master == layer.master).map_or(glyph.layers.len(), |i| i + 1);
+    glyph.layers.insert(at, layer);
+}
 
 /// The row kind of a layer in the palette.
 pub fn kind(l: &Layer) -> &'static str {

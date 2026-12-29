@@ -562,3 +562,36 @@ fn undo_in_a_letter_gives_followers_their_dates_back() {
     assert!(!s.doc().unwrap().modified());
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn copy_to_all_masters_keeps_the_old_drawings_as_versions_in_one_step() {
+    let mut s = three_paths();
+    for (name, weight) in [("Regular", 400), ("Bold", 700), ("Black", 900)] {
+        if name == "Regular" {
+            run(&mut s, "font.axes.add", json!({"name": "Weight", "tag": "wght", "value": weight}));
+        } else {
+            run(&mut s, "font.master.add", json!({"axes": {"wght": weight}, "name": name}));
+        }
+    }
+    let masters: Vec<String> = s.font().unwrap().masters.iter().map(|m| m.id.clone()).collect();
+    assert_eq!(masters.len(), 3);
+    // The second master has a drawing of its own, the third has nothing.
+    let other = masters[1].clone();
+    run(&mut s, "path.clearLayer", json!({"glyph": "A", "layer": other}));
+    run(&mut s, "path.addPath", json!({"glyph": "A", "layer": other, "nodes": rect(10.0, 0.0, 100.0, 200.0)}));
+    run(&mut s, "path.clearLayer", json!({"glyph": "A", "layer": masters[2]}));
+    let before = s.font().unwrap().clone();
+    let shapes = |f: &Font, id: &str| f.glyph("A").unwrap().layers.iter().find(|l| l.id == id).unwrap().shapes.clone();
+
+    let r = run(&mut s, "edit.copyToAllMasters", json!({"glyph": "A", "from": masters[0]}));
+    assert_eq!((r["copied"].clone(), r["kept"].clone()), (json!(["A"]), json!(1)), "{r}");
+    let after = s.font().unwrap();
+    let drawn = shapes(&before, &masters[0]).len();
+    assert!(masters.iter().all(|m| shapes(after, m).len() == drawn));
+    let versions: Vec<&Layer> = after.glyph("A").unwrap().layers.iter().filter(|l| !l.is_master_layer()).collect();
+    assert_eq!(versions.len(), 1);
+    assert_eq!((versions[0].master.as_str(), &versions[0].shapes), (other.as_str(), &shapes(&before, &other)));
+
+    run(&mut s, "edit.undo", json!({}));
+    assert!(s.font().unwrap().glyph("A").unwrap() == before.glyph("A").unwrap());
+}

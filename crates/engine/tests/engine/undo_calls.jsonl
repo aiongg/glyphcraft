@@ -126,6 +126,7 @@
 {"run":["edit.addPlaceholder",{"at":0}]}
 {"run":["edit.clearHistory",{}],"after":[["path.addPath",{"glyph":"C","nodes":[{"x":50.0,"y":0.0},{"x":300.0,"y":0.0},{"x":300.0,"y":600.0},{"x":50.0,"y":600.0}]}]]}
 {"run":["edit.copyLayerToLayer",{"from":"m01","glyphs":[".notdef"],"to":"m02"}],"after":[["font.axes.add",{"name":"Weight","tag":"wght","value":0}],["edit.undo",{}],["edit.redo",{}],["font.master.add",{"axes":{"wght":900},"name":"Black"}],["edit.undo",{}],["edit.redo",{}]]}
+{"run":["edit.copyToAllMasters",{"from":"m01","glyphs":["A"]}],"on":"masters"}
 {"run":["edit.copyMetrics",{"from":"a","to":["n"],"what":["verticalAdvance"]}]}
 {"run":["edit.cut",{"glyph":"A"}],"on":"masters"}
 {"run":["edit.delete",{"glyph":"H","layer":"m01","points":[[0,0]]}],"after":[["path.addRectangle",{"glyph":"H","height":200,"width":200,"x":100,"y":0}]]}
