@@ -2,11 +2,11 @@
 
 use egui::{Align, Layout, vec2};
 use glyphcraft_kit::controls::icon_button;
-use glyphcraft_kit::menu::{menu_button, menu_check, menu_line, menu_row};
+use glyphcraft_kit::menu::{menu_button, menu_button_on, menu_check, menu_line, menu_row};
 use glyphcraft_kit::{Cx, Look, Ui, gap, message, size};
 
 use super::editor::{self, Editor};
-use super::tree::Sort;
+use super::tree::{Filter, Sort};
 use super::{Here, Layers, act};
 
 pub(super) fn show(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: Option<&Here<'_>>) {
@@ -40,7 +40,12 @@ pub(super) fn show(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: Option<&H
         {
             act::keep(cx, here, ui.input(|input| input.modifiers.alt));
         }
-        menu_button(ui, "filter", "Filter", here.is_some(), |ui| filter(panel, ui));
+        if here.is_some() {
+            let hides = panel.filter != Filter::default();
+            menu_button_on(ui, "filter", "Filter", hides, |ui| filter(panel, ui));
+        } else {
+            menu_button(ui, "filter", "Filter", false, |_| {});
+        }
     });
 }
 
