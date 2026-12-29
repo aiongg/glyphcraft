@@ -229,34 +229,26 @@ impl Transform {
 
         let [mut right, mut up] = self.step;
         let every = self.every(ui);
-        pair(
-            ui,
-            &mut |ui| {
-                if icon_button(ui, "move-left", "Move Left", on) {
-                    move_by(cx, target, every, -right, 0.0);
-                }
-                right = Num::new("Move Right", right)
-                    .sign("X")
-                    .tip("Distance to the side")
-                    .centred()
-                    .rest(2)
-                    .enabled(on)
-                    .show(ui, field)
-                    .unwrap_or(right);
-                if icon_button(ui, "move-right", "Move Right", on) {
-                    move_by(cx, target, every, right, 0.0);
-                }
-            },
-            &mut |ui| {
-                if icon_button(ui, "move-down", "Move Down", on) {
-                    move_by(cx, target, every, 0.0, -up);
-                }
-                up = Num::new("Move Up", up).sign("Y").tip("Distance up or down").centred().rest(2).enabled(on).show(ui, field).unwrap_or(up);
-                if icon_button(ui, "move-up", "Move Up", on) {
-                    move_by(cx, target, every, 0.0, up);
-                }
-            },
-        );
+        // A number with its sign before it and its arrows inside needs more than half the panel: a row each.
+        let long = (wide - buttons).clamp(FIELD, WIDEST);
+        line(ui, high, |ui| {
+            if icon_button(ui, "move-left", "Move Left", on) {
+                move_by(cx, target, every, -right, 0.0);
+            }
+            right = Num::new("Move Right", right).sign("X").tip("Distance to the side").rest(2).enabled(on).show(ui, long).unwrap_or(right);
+            if icon_button(ui, "move-right", "Move Right", on) {
+                move_by(cx, target, every, right, 0.0);
+            }
+        });
+        line(ui, high, |ui| {
+            if icon_button(ui, "move-down", "Move Down", on) {
+                move_by(cx, target, every, 0.0, -up);
+            }
+            up = Num::new("Move Up", up).sign("Y").tip("Distance up or down").rest(2).enabled(on).show(ui, long).unwrap_or(up);
+            if icon_button(ui, "move-up", "Move Up", on) {
+                move_by(cx, target, every, 0.0, up);
+            }
+        });
         self.step = [right, up];
 
         let mut slant = settings.slant_angle;
@@ -267,7 +259,7 @@ impl Transform {
                 if icon_button(ui, "slant-left", "Slant Left", on) {
                     self.turn(ui, cx, target, origin, "transform.slantLeft", json!({"angle": slant}));
                 }
-                if let Some(value) = Num::new("Slant Angle", slant).centred().unit("°").by_unit().enabled(on).show(ui, field) {
+                if let Some(value) = Num::new("Slant Angle", slant).unit("°").by_unit().enabled(on).show(ui, field) {
                     slant = value;
                     cx.run("transform.setSettings", json!({"slant": value}));
                 }
@@ -279,7 +271,7 @@ impl Transform {
                 if icon_button(ui, "slant-down", "Slant Down", on) {
                     self.turn(ui, cx, target, origin, "transform.slantDown", json!({"angle": rise}));
                 }
-                rise = Num::new("Slant Up Angle", rise).centred().unit("°").by_unit().enabled(on).show(ui, field).unwrap_or(rise);
+                rise = Num::new("Slant Up Angle", rise).unit("°").by_unit().enabled(on).show(ui, field).unwrap_or(rise);
                 if icon_button(ui, "slant-up", "Slant Up", on) {
                     self.turn(ui, cx, target, origin, "transform.slantUp", json!({"angle": rise}));
                 }
@@ -292,7 +284,7 @@ impl Transform {
             if icon_button(ui, "rotate-ccw", "Rotate Left", on) {
                 self.turn(ui, cx, target, origin, "transform.rotateCounterclockwise", json!({"angle": angle}));
             }
-            if let Some(value) = Num::new("Rotate Angle", angle).centred().unit("°").by_unit().enabled(on).show(ui, field) {
+            if let Some(value) = Num::new("Rotate Angle", angle).unit("°").by_unit().enabled(on).show(ui, field) {
                 angle = value;
                 cx.run("transform.setSettings", json!({"rotate": value}));
             }
@@ -306,14 +298,13 @@ impl Transform {
         let field = ((wide - buttons - LOCK - 3.0) / 2.0).max(FIELD);
         line(ui, high, |ui| {
             let smaller = icon_button(ui, "scale-down", "Smaller", on);
-            let entered = Num::new("Scale Width", x).centred().unit("\u{2009}%").by_unit().between(1.0, f64::MAX).enabled(on).show(ui, field);
+            let entered = Num::new("Scale Width", x).unit("\u{2009}%").by_unit().between(1.0, f64::MAX).enabled(on).show(ui, field);
             if let Some(value) = above_zero(cx, "Scale Width", entered) {
                 x = value;
                 cx.run("transform.setSettings", json!({"scaleX": value}));
             }
             self.lock(ui, cx, locked, on);
             let entered = Num::new("Scale Height", if locked { x } else { y })
-                .centred()
                 .unit("\u{2009}%")
                 .by_unit()
                 .between(1.0, f64::MAX)
