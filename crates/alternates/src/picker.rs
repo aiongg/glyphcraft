@@ -424,6 +424,9 @@ impl One {
         let is_own = |name: &str| own.iter().any(|o| o == name);
         let mut names: Vec<&str> = all.iter().copied().filter(|name| is_own(name)).collect();
         names.extend(all.iter().copied().filter(|name| *name != from && !is_own(name)));
+        // The glyph whose name was typed leads, so that Enter takes it.
+        let wanted = self.words.trim();
+        names.sort_by_key(|name| *name != wanted);
         let typed = before != self.words;
         let chosen = to.and_then(|to| names.iter().position(|name| *name == to)).unwrap_or(0);
         let at = if typed { 0 } else { self.at.unwrap_or(chosen) };
