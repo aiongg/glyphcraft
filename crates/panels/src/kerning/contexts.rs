@@ -7,7 +7,7 @@ use egui::{Align2, Event, FontId, Id, Key, Rect, ScrollArea, Sense, Ui, vec2};
 use glyphcraft_kit::controls::{fresh, icon_button, list_row, rename_field, words, words_in};
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::menu::{context_menu, menu_row};
-use glyphcraft_kit::{Cx, Look, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Look, Value, gap, icons, json, size};
 use glyphcraft_spacing::kerning::Direction;
 use glyphcraft_spacing::kerning::pairs::PairTerm;
 use glyphcraft_widgets::Asked;
@@ -36,6 +36,8 @@ struct Row {
     context: Context,
     value: f64,
     glyphs: [Option<String>; 2],
+    /// A mark the context names: it never counts.
+    mark: Option<String>,
 }
 
 struct Editing {
@@ -172,7 +174,7 @@ impl Contexts {
                     before: names(&row["before"]),
                     after: names(&row["after"]),
                 };
-                Some(Row { context, value: row["value"].as_f64()?, glyphs })
+                Some(Row { context, value: row["value"].as_f64()?, glyphs, mark: row["mark"].as_str().map(str::to_owned) })
             })
             .collect();
         self.unread = answer["notRead"].as_array().map_or(0, Vec::len);
@@ -195,7 +197,13 @@ impl Contexts {
         let pair = |cell: Rect| cell.with_max_y(cell.bottom() - BESIDE);
         kern_pairs::side(ui, pair(columns.left), &row.context.first);
         kern_pairs::side(ui, pair(columns.right), &row.context.second);
-        let beside = Rect::from_x_y_ranges(columns.left.left()..=columns.right.right(), rect.bottom() - BESIDE - 3.0..=rect.bottom() - 3.0);
+        let mut beside = Rect::from_x_y_ranges(columns.left.left()..=columns.right.right(), rect.bottom() - BESIDE - 3.0..=rect.bottom() - 3.0);
+        if let Some(mark) = &row.mark {
+            let sign = Rect::from_center_size(egui::pos2(beside.left() + size::ICON / 2.0, beside.center().y), egui::Vec2::splat(size::ICON));
+            icons::paint(ui.painter(), sign.center(), "warning", size::ICON, look.warn);
+            ui.interact(sign, response.id.with("mark"), Sense::hover()).on_hover_text(format!("Kerning skips marks: {mark}"));
+            beside.min.x = sign.right() + gap::XS;
+        }
 
         let editing = self.editing.as_mut().filter(|editing| editing.row == row.context);
         let edited = editing.as_ref().map(|editing| editing.value);
