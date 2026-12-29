@@ -10,6 +10,8 @@ use glyphcraft_widgets::fields::Num;
 use super::path::sides;
 use crate::head::{NUMBER, plain_row, row};
 
+const WIDTH: &str = "Width";
+
 /// The selected width point of the open letter.
 pub struct Chosen<'a> {
     pub glyph: &'a str,
@@ -33,8 +35,15 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>) {
         run("path.setPenPoint", more);
     };
     let [left, right] = chosen.point.sides;
-    row(ui, "stroke-width", "Width", |ui| {
-        if let Some(new) = Num::shared("Width", Some(left + right)).decimals(1).tip("Width").show(ui, NUMBER) {
+    row(ui, "stroke-width", WIDTH, |ui| {
+        // A drag shares the width out as it was when the drag began: down to 0 and back it is the same again.
+        let kept = ui.scope_id().with("sides before a drag");
+        if !Num::dragged(ui, WIDTH) {
+            ui.data_mut(|data| data.insert_temp(kept, [left, right]));
+        }
+        let field = Num::shared(WIDTH, Some(left + right)).held(ui.min_rect()).between(0.0, f64::MAX);
+        let [left, right] = ui.data(|data| data.get_temp::<[f64; 2]>(kept)).unwrap_or([left, right]);
+        if let Some(new) = field.decimals(1).tip(WIDTH).show(ui, NUMBER) {
             // Both sides by as much; what one side can't give, the other does.
             let new = new.max(0.0);
             let one = (left + (new - left - right) / 2.0).clamp(0.0, new);
@@ -53,6 +62,7 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>) {
     // The share of the segment before the point.
     row(ui, "arrows-across", "Place", |ui| {
         let field = Num::shared("Place", Some(chosen.point.at * 100.0)).decimals(1).unit("%").tip("Place on the Segment");
+        let field = field.held(ui.min_rect()).between(0.0, 100.0);
         if let Some(new) = field.show(ui, NUMBER) {
             set(json!({"t": (new / 100.0).clamp(0.0, 1.0)}));
         }

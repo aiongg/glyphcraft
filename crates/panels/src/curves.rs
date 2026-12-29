@@ -10,7 +10,7 @@ use glyphcraft_kit::engine::cmd::fit_curve::{DEFAULT_RANGE, font_range};
 use glyphcraft_kit::engine::model::{Font, Path, Shape};
 use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, json, size, state};
 use glyphcraft_widgets::Asked;
-use glyphcraft_widgets::fields::Line;
+use glyphcraft_widgets::fields::{Line, Num};
 
 use crate::target::{side, with};
 
@@ -23,9 +23,8 @@ const NARROWEST: f32 = 22.0;
 const CELL: f32 = 34.0;
 const ROUND: f32 = 0.4;
 const SQUARE: f32 = 0.95;
-/// The width of the sign of a handle beside its field, and the narrowest field.
-const SIGN: f32 = 16.0;
-const FIELD: f32 = 36.0;
+/// The narrowest field.
+const FIELD: f32 = 54.0;
 /// Percentages closer than this count as the same.
 const SAME: f64 = 0.5;
 /// How far rounding to the grid moves a handle along its line, in steps of the grid.
@@ -62,8 +61,7 @@ impl Part for Curves {
             let of = target.as_ref().map(Value::to_string).unwrap_or_default();
             line(ui, size::CONTROL, |ui| {
                 ui.spacing_mut().item_spacing.x = gap::XS;
-                let field = ((wide - 2.0 * SIGN - size::CONTROL - 4.0 * gap::XS) / 2.0).max(FIELD);
-                sign(ui, "handle-in");
+                let field = ((wide - size::CONTROL - 2.0 * gap::XS) / 2.0).max(FIELD);
                 handle_field(ui, cx, target.as_ref(), &percents, 0, &of, field);
                 if icon_button(ui, "compare", "Balance Handles", on)
                     && let Some(target) = &target
@@ -71,7 +69,6 @@ impl Part for Curves {
                     cx.run("fitCurve.balanceHandles", target.clone());
                 }
                 handle_field(ui, cx, target.as_ref(), &percents, 1, &of, field);
-                sign(ui, "handle-out");
             });
             ui.add_space(8.0);
             // The eight shapes spread over the width, in rows of four where eight have no room.
@@ -110,36 +107,38 @@ fn percents(answer: &Value) -> Vec<[f64; 2]> {
     segments.iter().filter_map(|segment| Some([segment["percents"][0].as_f64()?, segment["percents"][1].as_f64()?])).collect()
 }
 
-/// What a field says for the handles of one side: one percentage, or from the shortest to the longest.
-fn shown(percents: &[[f64; 2]], which: usize) -> String {
+/// The shortest and the longest handle of one side, in whole percent.
+fn ends(percents: &[[f64; 2]], which: usize) -> Option<(f64, f64)> {
     let all = || percents.iter().filter_map(|pair| pair.get(which).copied());
-    let (Some(low), Some(high)) = (all().reduce(f64::min), all().reduce(f64::max)) else { return String::new() };
-    let (low, high) = (low.round(), high.round());
-    if low == high { format!("{low} %") } else { format!("{low}–{high} %") }
+    Some((all().reduce(f64::min)?.round(), all().reduce(f64::max)?.round()))
 }
 
-/// What was typed into a field, as a percentage from 1 to 100.
+/// What was typed into a field of several percentages, as one number.
 fn typed(words: &str) -> Option<f64> {
     let number = words.trim().trim_end_matches('%').trim().replace(',', ".");
-    number.parse::<f64>().ok().filter(|number| number.is_finite()).map(|number| number.clamp(1.0, 100.0))
+    number.parse::<f64>().ok().filter(|number| number.is_finite())
 }
 
-/// The field for the first or the second handle of every selected curve.
+/// The field for the first or the second handle of every selected curve: a number, or the shortest and the longest where they
+/// differ.
 fn handle_field(ui: &mut Ui, cx: &Cx<'_>, target: Option<&Value>, percents: &[[f64; 2]], which: usize, of: &str, width: f32) {
-    let (name, handle) = if which == 0 { ("First Handle", "first") } else { ("Second Handle", "second") };
-    let words = shown(percents, which);
-    let entered = Line::new(name, Some(&words)).enabled(!words.is_empty()).of(of).show(ui, width);
-    if let Some(percent) = entered.filter(|entered| *entered != words).as_deref().and_then(typed)
-        && let Some(target) = target
-    {
-        cx.run("fitCurve.setHandleLength", with(target.clone(), json!({"percent": percent, "handle": handle})));
+    let (name, handle, icon) = if which == 0 { ("First Handle", "first", "handle-in") } else { ("Second Handle", "second", "handle-out") };
+    let ends = ends(percents, which);
+    // The grid can part handles that are dragged together: the field stays the same one until the button is let go.
+    let entered = match ends {
+        Some((low, high)) if low != high && !Num::dragged(ui, name) => {
+            let words = format!("{low}–{high} %");
+            let entered = Line::new(name, Some(&words)).icon(icon).of(of).show(ui, width);
+            entered.filter(|entered| *entered != words).as_deref().and_then(typed)
+        }
+        _ => {
+            let field = Num::maybe(name, ends.map(|ends| ends.0)).icon(icon).between(1.0, 100.0);
+            field.decimals(0).unit("%").enabled(ends.is_some()).of(of).show(ui, width)
+        }
+    };
+    if let Some((percent, target)) = entered.zip(target) {
+        cx.run("fitCurve.setHandleLength", with(target.clone(), json!({"percent": percent.clamp(1.0, 100.0), "handle": handle})));
     }
-}
-
-/// The sign beside a field that says which handle it is for.
-fn sign(ui: &mut Ui, icon: &str) {
-    let (rect, _) = ui.allocate_exact_size(vec2(SIGN, size::CONTROL), Sense::hover());
-    glyphcraft_kit::icons::paint(ui.painter(), rect.center(), icon, size::ICON, Look::of(ui).icon);
 }
 
 /// A row `height` high, in from the left edge.

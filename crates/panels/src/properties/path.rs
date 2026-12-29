@@ -99,12 +99,12 @@ fn stroke(ui: &mut Ui, paths: &[&Path], whole: bool, set: &dyn Fn(&'static str, 
         return;
     }
     row(ui, "stroke-width", "Stroke", |ui| {
-        if let Some(new) = field("Stroke Width", width).entered(ui, NUMBER) {
+        if let Some(new) = field("Stroke Width", width).held(ui.min_rect()).entered(ui, NUMBER) {
             set("path.setStroke", json!({"width": new}));
         }
         // Without a height of its own the pen is as high as it is wide.
         let (height, follows) = if height == Some(None) { (width, matches!(width, Some(Some(_)))) } else { (height, false) };
-        if let Some(new) = field("Stroke Height", height).follows(follows).entered(ui, NUMBER) {
+        if let Some(new) = field("Stroke Height", height).icon("heights").follows(follows).entered(ui, NUMBER) {
             set("path.setStroke", json!({"height": new}));
         }
     });
@@ -116,7 +116,7 @@ fn stroke(ui: &mut Ui, paths: &[&Path], whole: bool, set: &dyn Fn(&'static str, 
         if let Some(share) = tabs.show(ui).and_then(|at| SHARES.get(at)) {
             set("path.setStroke", json!({"position": share}));
         }
-        if let Some(new) = Num::shared("Position", position).decimals(0).unit("%").tip("Position").show(ui, NUMBER) {
+        if let Some(new) = Num::shared("Position", position).decimals(0).unit("%").by_unit().between(-100.0, 100.0).tip("Position").show(ui, NUMBER) {
             set("path.setStroke", json!({"position": new.clamp(-100.0, 100.0)}));
         }
     });
@@ -189,8 +189,8 @@ pub(super) fn sides(ui: &mut Ui, now: [Option<f64>; 2]) -> Option<(&'static str,
     let mut changed = None;
     let room = ((ui.available_width() - size::CONTROL - 4.0 * GAP) / 2.0 - size::ICON).clamp(size::CONTROL, NUMBER);
     for ((icon, name, key), value) in [("stroke-left", "Left Here", "left"), ("stroke-right", "Right Here", "right")].into_iter().zip(now) {
-        sign(ui, icon, name, size::ICON);
-        if let Some(new) = Num::shared(name, value).decimals(1).tip(name).show(ui, room) {
+        let sign = sign(ui, icon, name, size::ICON);
+        if let Some(new) = Num::shared(name, value).decimals(1).held(sign).between(0.0, f64::MAX).tip(name).show(ui, room) {
             changed = Some((key, new.max(0.0)));
         }
     }
@@ -203,7 +203,7 @@ fn field(name: &str, value: Option<Option<f64>>) -> Num<'_> {
         Some(value) => Num::maybe(name, value),
         None => Num::shared(name, None),
     };
-    field.tip(name)
+    field.between(0.0, f64::MAX).tip(name)
 }
 
 pub(super) fn path(shapes: &[Shape], at: usize) -> Option<&Path> {

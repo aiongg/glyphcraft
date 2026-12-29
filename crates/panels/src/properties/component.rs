@@ -134,7 +134,8 @@ fn strokes(ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>, about: &Value) {
         return;
     }
     row(ui, "expand", "Scale Strokes", |ui| {
-        if let Some(new) = Num::shared("Scale Strokes", now).decimals(0).unit("%").tip("Scale Strokes").show(ui, NUMBER) {
+        let field = Num::shared("Scale Strokes", now).held(ui.min_rect()).between(0.0, 100.0);
+        if let Some(new) = field.decimals(0).unit("%").tip("Scale Strokes").show(ui, NUMBER) {
             let share = new.clamp(0.0, 100.0);
             cx.run(
                 "component.setTransform",

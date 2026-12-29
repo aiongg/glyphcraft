@@ -347,9 +347,11 @@ pub struct Num<'a> {
     least: f64,
     most: f64,
     grows: bool,
+    fraction: bool,
     empty: Option<f64>,
-    /// The text in the field and its place, once it is drawn.
+    /// The text in the field and its place, once it is drawn, and where the field begins.
     text: Cell<Option<(Id, Rect)>>,
+    left: Cell<f32>,
     live: bool,
     signed: bool,
     cursor: Option<Cursor>,
@@ -389,8 +391,10 @@ impl<'a> Num<'a> {
             least: f64::MIN,
             most: f64::MAX,
             grows: false,
+            fraction: false,
             empty: None,
             text: Cell::new(None),
+            left: Cell::new(0.0),
             live: false,
             signed: false,
             cursor: None,
@@ -433,6 +437,11 @@ impl<'a> Num<'a> {
     /// The larger the number, the larger the steps of a drag, as for a zoom; a drag upwards counts as well.
     pub fn grows(self) -> Self {
         Num { grows: true, ..self }
+    }
+
+    /// A drag keeps the fraction of the number, as for a place: the middle of a box can lie on a half.
+    pub fn keeps_fraction(self) -> Self {
+        Num { fraction: true, ..self }
     }
 
     /// Where a drag begins while the field is empty.
@@ -506,25 +515,33 @@ impl<'a> Num<'a> {
 
     /// What was entered; `Some(None)` when the field was emptied.
     pub fn entered(mut self, ui: &mut Ui, width: f32) -> Option<Option<f64>> {
-        let (id, drag) = (ui.scope_id().with((self.name, "drag")), self.drag());
+        let (id, drag) = (Num::id(ui, self.name), self.drag());
         let (shown, dragged) = scrub::moved(ui, id, drag);
         if shown.is_some() {
             self.value = Mixed::Same(shown);
         }
-        let place = Rect::from_min_size(ui.cursor().min, vec2(width, size::CONTROL));
         let entered = self.shown(ui, width);
         if let (Some((text, inner)), true) = (self.text.get(), drag.is_some() || shown.is_some()) {
-            // The room of a row can stand lower than where it begins.
-            let place = Rect::from_x_y_ranges(place.left()..=inner.right(), inner.y_range());
+            let left = self.left.get();
             let hold = match self.hold {
                 Hold::None => Rect::NOTHING,
-                Hold::Before(wide) => place.with_max_x(place.left() + wide),
+                Hold::Before(wide) => Rect::from_x_y_ranges(left..=left + wide, inner.y_range()),
                 Hold::Unit => self.unit_place(ui, inner),
                 Hold::At(sign) => sign,
             };
             scrub::grip(ui, hold, id, self.tip.unwrap_or(self.name), drag, Some(text));
         }
         dragged.map(Some).or(entered)
+    }
+
+    /// Whether the field `name`, shown in this `ui`, is dragged: a part that shows another field for several numbers keeps this one
+    /// until the drag is over.
+    pub fn dragged(ui: &Ui, name: &str) -> bool {
+        scrub::holds(ui, Num::id(ui, name))
+    }
+
+    fn id(ui: &Ui, name: &str) -> Id {
+        ui.scope_id().with((name, "drag"))
     }
 
     /// What a drag may do now; nothing where the numbers differ.
@@ -535,7 +552,7 @@ impl<'a> Num<'a> {
             Mixed::Mixed => return None,
         };
         let tenths = self.digits == 0 && self.decimals != Some(0);
-        value.is_finite().then_some(Drag { value, least: self.least, most: self.most, tenths, grows: self.grows })
+        value.is_finite().then_some(Drag { value, least: self.least, most: self.most, tenths, fraction: self.fraction, grows: self.grows })
     }
 
     /// Where the unit stands in the field.
@@ -558,6 +575,7 @@ impl<'a> Num<'a> {
         };
         let side = SideLabel::new().kind(LabelKind::Glyph(before)).layout(FieldLayout::Inside);
         room(ui, width, size::CONTROL, |ui| {
+            self.left.set(ui.max_rect().left());
             // craft may run the body more than once; only one run reads the input.
             let mut entered = None;
             let _ = Field::new(self.name.to_owned()).side(side).id_salt(self.name.to_owned()).enabled(self.enabled).show(ui, |ui, _| {

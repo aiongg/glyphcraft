@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use egui::{Align2, Color32, Event, FontId, Key, Modifiers, Rect, Sense, Stroke, Ui, UiBuilder, pos2, vec2};
-use glyphcraft_kit::controls::{fresh, icon_toggle, number, words_in};
+use glyphcraft_kit::controls::{fresh, icon_toggle, words_in};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::prelude::SessionFeaturesExt as _;
 use glyphcraft_kit::engine::preview_shapers::{PreviewPlace, full_shaper};
@@ -12,12 +12,15 @@ use glyphcraft_kit::state::Features;
 use glyphcraft_kit::{Cx, Look, gap, icons, json, plain, size};
 use glyphcraft_textlayout::{Direction, Item, Options, Shaping, Text, layout, parse, tag};
 use glyphcraft_widgets::Beside;
+use glyphcraft_widgets::fields::Num;
 
 use crate::change::FEATURE;
 use crate::draw::Pen;
 use crate::model::{END, Member, Rule, character};
 
 pub const HIGH: f32 = 92.0;
+/// The smallest and the largest size of the letters, in points.
+const SIZES: std::ops::RangeInclusive<f64> = 8.0..=300.0;
 pub const FOOT: f32 = 34.0;
 /// The most letters the text holds.
 const MOST: usize = 300;
@@ -326,8 +329,8 @@ impl Words {
                 let (sign, _) = ui.allocate_exact_size(vec2(size::ICON, size::CONTROL), Sense::hover());
                 icons::paint(ui.painter(), sign.center(), "font-size", size::ICON, look.icon);
                 ui.spacing_mut().item_spacing.x = gap::XS;
-                if let Some(points) = number(ui, "Size", Some(self.points), true, 72.0) {
-                    self.points = points.clamp(8.0, 300.0);
+                if let Some(points) = Num::new("Size", self.points).held(sign).between(*SIZES.start(), *SIZES.end()).show(ui, 72.0) {
+                    self.points = points.clamp(*SIZES.start(), *SIZES.end());
                 }
             });
         });

@@ -361,7 +361,7 @@ impl App {
 
     /// Carries out what was asked for while the icon of a number field is dragged: the changes of the font are shown as previews,
     /// each in place of the one before, and are one step of Undo at the end. A number that is back at its start changes nothing.
-    fn carry_out_drag(&mut self, step: scrub::Step, asks: Vec<Ask>) {
+    pub(crate) fn carry_out_drag(&mut self, step: scrub::Step, asks: Vec<Ask>) {
         let edits = |command: &str| engine::find_command(command).is_some_and(|spec| spec.journal) && !engine::view_state::is_view_command(command);
         let mut others = Vec::new();
         for ask in asks {
@@ -592,7 +592,8 @@ impl ShellApp for App {
             native.poll(&self.ctx);
         }
         self.take_tools();
-        let input = FrameInput::new(self.root.clone());
+        // The name of the field would lie over the numbers while its icon is dragged.
+        let input = FrameInput::new(self.root.clone().tooltips(!scrub::goes_on(&self.ctx)));
         if glyphcraft_kit::part::all_keys_taken() {
             return input;
         }
@@ -810,8 +811,11 @@ impl App {
         let live = self.session.interaction().is_some();
         draw(Split { window: &mut self.window, registry: &self.registry, cx, lit, live });
         let asks = asks.into_inner();
-        // A field that went away while it was dragged leaves its change: it is kept once the button is let go.
-        let left = || self.scrubbed.is_some() && self.scrubbed == font && !self.ctx.input(|input| input.pointer.any_down());
+        // A field that went away while it was dragged leaves its change: it is kept.
+        let left = || self.scrubbed.is_some() && self.scrubbed == font && scrub::lost(&self.ctx);
+        if self.scrubbed.is_some() {
+            self.ctx.request_repaint();
+        }
         match scrub::take().or_else(|| left().then_some(scrub::Step { back: false, over: true })) {
             Some(step) => self.carry_out_drag(step, asks),
             None => self.carry_out(asks),

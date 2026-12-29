@@ -74,7 +74,7 @@ impl Keyed {
     /// What a drag on the icon starts from. A link stays: a drag would take it away unasked.
     fn drag(&self, enabled: bool) -> Option<Drag> {
         let value = self.now.value.filter(|value| enabled && !self.mixed && self.icon.is_some() && self.now.key.is_none() && value.is_finite())?;
-        Some(Drag { value, least: f64::MIN, most: f64::MAX, tenths: true, grows: false })
+        Some(Drag { value, least: f64::MIN, most: f64::MAX, tenths: true, fraction: false, grows: false })
     }
 
     /// The field. ↑ and ↓ change a number by 1, with ⇧ by 10, and a drag on the icon by as much as it is long. `of` names the letters it is about: what was typed for them
