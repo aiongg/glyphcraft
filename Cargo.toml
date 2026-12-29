@@ -65,6 +65,7 @@ glyphcraft-craft-ext = { path = "crates/craft-ext" }
 glyphcraft-tools = { path = "crates/tools" }
 glyphcraft-window = { path = "crates/window" }
 glyphcraft-testkit = { path = "crates/testkit" }
+glyphcraft-medial = { path = "crates/medial" }
 glyphcraft-pathops = { path = "crates/pathops" }
 glyphcraft-render = { path = "crates/render" }
 glyphcraft-glyphdata = { path = "crates/glyphdata" }
@@ -232,6 +233,9 @@ opt-level = 0
 opt-level = 2
 
 [profile.dev.package.glyphcraft-geom]
+opt-level = 2
+
+[profile.dev.package.glyphcraft-medial]
 opt-level = 2
 
 [profile.dev.package.glyphcraft-pathops]

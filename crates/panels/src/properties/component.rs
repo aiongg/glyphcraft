@@ -144,7 +144,7 @@ fn alignment(ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>, about: &Value) {
 fn strokes(ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>, about: &Value) {
     let scaled = ["scaleX", "scaleY"].iter().any(|side| about[*side].as_f64().is_none_or(|percent| percent.abs() != 100.0));
     let now = about["scaleStrokes"].as_f64();
-    if !scaled && now == Some(0.0) {
+    if !scaled && about["scaleStrokesStated"].as_bool() != Some(true) {
         return;
     }
     row(ui, "expand", "Scale Strokes", |ui| {
@@ -155,6 +155,10 @@ fn strokes(ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>, about: &Value) {
                 "component.setTransform",
                 json!({"glyph": chosen.glyph, "layer": chosen.layer.id, "side": chosen.side, "components": chosen.parts, "scaleStrokes": share}),
             );
+        }
+        // The share the letter is drawn with, where the stated one would make it cross itself.
+        if let Some(got) = about["scaleStrokesGot"].as_f64() {
+            ui.label(egui::RichText::new(format!("→ {got:.0} %")).color(Look::of(ui).quiet));
         }
     });
 }

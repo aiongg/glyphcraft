@@ -1395,6 +1395,16 @@ impl Font {
             return Err(bad("a component transform is not a number".into()));
         }
         let base = self.glyph(&c.glyph).ok_or_else(|| ModelError::NoSuchGlyph(c.glyph.clone()))?;
+        // One that cannot be drawn with its strokes kept is scaled as a whole.
+        if crate::kept_outline::is_kept(self, c)
+            && let Ok(paths) = crate::pinned::component_paths_counted(self, c, master, &mut budget.read)
+        {
+            let mut out = BezPath::new();
+            for p in &paths {
+                out.extend(p.to_bez().map_err(bad)?);
+            }
+            return Ok(out);
+        }
         let located =
             c.location().and_then(|at| crate::pinned::located_paths(self, base, &at, master, depth, &mut budget.visits, &mut budget.read).ok());
         let mut inner = match (located, c.pinned_layer(base)) {
