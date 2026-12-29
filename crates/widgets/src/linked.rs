@@ -27,6 +27,8 @@ pub struct Linked {
     lines: Vec<Line>,
     /// Why nothing can be changed.
     pub why: Option<&'static str>,
+    /// Of a global guide: why its nodes in all glyphs can't be linked. `None` of any other line.
+    all: Option<Option<&'static str>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -89,7 +91,24 @@ impl Linked {
         } else {
             None
         };
-        Some(Linked { nodes, lines, why })
+        let global = matches!(to, To::Guide(GuideRef { scope: GuideScope::Global, .. }));
+        let all = global.then(|| match () {
+            () if locked => Some("The guide is locked"),
+            () if !of_master => Some("Works in the drawing of a master"),
+            () => None,
+        });
+        Some(Linked { nodes, lines, why, all })
+    }
+
+    /// For a global guide: why the nodes on it can't be linked in all glyphs, when they can't.
+    pub fn all_glyphs(&self) -> Option<Option<&'static str>> {
+        self.all
+    }
+
+    /// The command that links the nodes on the guide in every glyph of the master of `layer`.
+    pub fn link_all(&self, glyph: &str, layer: &str) -> (&'static str, Value) {
+        let guides: Vec<&Value> = self.lines.iter().map(|line| &line.guide).collect();
+        ("guide.makePowerGuide", json!({ "glyph": glyph, "layer": layer, "guides": guides, "allGlyphs": true }))
     }
 
     pub fn is_linked(&self) -> bool {
