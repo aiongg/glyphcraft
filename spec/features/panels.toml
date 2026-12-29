@@ -139,6 +139,7 @@ details = [
   "What is never in the exported font is tinted, with its name in italics: the background, the versions and all in them. The color: *Settings › Colors › Not in Font*.",
   "While you draw in a background, its row and the canvas are purple. *Esc* goes back.",
   "Double-click a component or path to edit it on its own; *Esc* goes one step out.",
+  "The row of a color layer, and of a shape in it, shows its color as a square; a click selects it and opens *Color*.",
 ]
 rows = [
   { label = "Alternate Shape A, B …", serves = ["9.2.6"], note = "only when there is more than one; the range at the right, such as Weight 700+; double-click the name to rename, the range to change it" },
@@ -262,6 +263,7 @@ details = [
   "The letters follow the script of the open glyph. A wider panel has larger letters; more letters make more lines, then it scrolls.",
   "The open letter has a gray ground; its cuts are marked on the canvas while the panel is open.",
   "Not drawn in this master: a thin outline from the nearest master, and a dash. A deleted stroke: a ring and a dash.",
+  "Red is only a target that isn’t met. The clicked number has the color of a selection.",
 ]
 rows = [
   { label = "Letter", serves = ["3.3.3"], note = "click to choose, double-click to open" },

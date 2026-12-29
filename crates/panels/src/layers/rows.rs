@@ -463,12 +463,16 @@ impl Row<'_, '_> {
         }
         let colors = swatch::of(self.cx, self.here, line, look.ink);
         if !colors.is_empty() {
-            let wide = swatch::SIDE * colors.len() as f32 + gap::XS * (colors.len() - 1) as f32;
+            // Beside the square of the selection the colors stand close, so that the name stays whole.
+            if has {
+                right += gap::XS;
+            }
+            let wide = swatch::SIDE + swatch::STEP * (colors.len() - 1) as f32;
             let room = Rect::from_min_size(pos2(right - wide, rect.center().y - swatch::SIDE / 2.0), vec2(wide, swatch::SIDE));
             let mut at = room.min;
             for color in &colors {
                 swatch::paint(ui, Rect::from_min_size(at, vec2(swatch::SIDE, swatch::SIDE)), color);
-                at.x += swatch::SIDE + gap::XS;
+                at.x += swatch::STEP;
             }
             let press = ui.interact(room.expand(3.0), id.with("color"), Sense::click());
             press.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Color of {}", line.text)));
@@ -477,7 +481,7 @@ impl Row<'_, '_> {
                 panel.picked = Some(line.key.clone());
                 act::show_color(panel, self.cx, self.here, line);
             }
-            right = room.left() - gap::S;
+            right = room.left() - gap::XS;
         }
         let mut note = line.note.clone();
         // A version's date gives way to its name: first the year goes, then the date, which stays on the pointer.

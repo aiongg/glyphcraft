@@ -145,10 +145,15 @@ pub fn hex([r, g, b, a]: Rgba) -> String {
 }
 
 /// A color, over a checkered ground where it lets light through.
-pub fn paint_swatch(ui: &Ui, rect: Rect, [r, g, b, a]: Rgba) {
+pub fn paint_swatch(ui: &Ui, rect: Rect, color: Rgba) {
+    paint_swatch_cornered(ui, rect, size::RADIUS, color);
+}
+
+/// [`paint_swatch`] with corners of its own, for a square so small that the usual ones make a disk of it.
+pub fn paint_swatch_cornered(ui: &Ui, rect: Rect, radius: f32, [r, g, b, a]: Rgba) {
     let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
     if a < 255 {
-        painter.rect_filled(rect, size::RADIUS, Color32::WHITE);
+        painter.rect_filled(rect, radius, Color32::WHITE);
         let half = rect.width() / 4.0;
         for row in 0..4 {
             for column in 0..4 {
@@ -159,5 +164,5 @@ pub fn paint_swatch(ui: &Ui, rect: Rect, [r, g, b, a]: Rgba) {
             }
         }
     }
-    painter.rect_filled(rect, size::RADIUS, Color32::from_rgba_unmultiplied(r, g, b, a));
+    painter.rect_filled(rect, radius, Color32::from_rgba_unmultiplied(r, g, b, a));
 }

@@ -100,6 +100,7 @@ details = [
   "The list at the left, with a small n each; drag to reorder.",
   "At the top the icon and the name in the letters of the master; at the right all masters as small letters on the first two axes, a click goes to one.",
   "A line leads from each metric to its height at Hxp, the overshoot as a band; an H shows where stems are measured; two lines of text show the line spacing.",
+  "A metric line in the picture is dragged up or down and its number follows, in whole units; *Esc* puts it back, one Undo takes a drag back. The baseline stays.",
 ]
 rows = [
   { label = "+", serves = ["9.1.2", "9.1.3"] },

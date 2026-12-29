@@ -232,7 +232,8 @@ ref = "Glyphs"
 details = [
   "All glyphs: a chart with names, codes and widths.",
   "Selected glyphs: one per page, large, with nodes and metrics if wanted.",
-  "Sizes: from 72 down to 4 point, with your text or the selected glyphs.",
+  "Sizes: from 72 down to 4 point, or your own sizes, with your text or the selected glyphs. A line ends at the last word that fits.",
+  "The page is enlarged and moved as on the canvas; ⌘0 shows the whole page.",
   "Text: several sizes, languages and features on one sheet.",
   "Also sheets for what each feature does, hints and zones, and fonts side by side. *(ours)*",
   "Options: filled or outline, nodes, anchors, metrics, names, color.",
