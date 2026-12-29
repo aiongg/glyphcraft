@@ -612,8 +612,9 @@ impl ShellApp for App {
             native.poll(&self.ctx);
         }
         self.take_tools();
-        // The name of the field would lie over the numbers while its icon is dragged.
-        let input = FrameInput::new(self.root.clone().tooltips(!scrub::goes_on(&self.ctx)));
+        // The name of the field would lie over the numbers while its icon is dragged, and a hint over a message.
+        let hints = !scrub::goes_on(&self.ctx) && !glyphcraft_kit::message::shows(&self.ctx);
+        let input = FrameInput::new(self.root.clone().tooltips(hints));
         if glyphcraft_kit::part::all_keys_taken() {
             return input;
         }
