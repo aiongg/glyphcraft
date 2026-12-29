@@ -43,7 +43,7 @@ use codec::{
     defs_value, extra_of, extra_value, instance_fields, items_of, list, list_of, list_value, location_of, location_value, num, pairs_of, pairs_value,
     same_defs, same_list, set_instance_field, set_setting, settings_fields, string, take_theirs, text, values_for, zones_of, zones_value,
 };
-pub(crate) use layers::{full_color_runs, name_in_file};
+pub(crate) use layers::{full_color_entry, full_color_runs, name_in_file};
 use zones::{BLUE_LISTS, STEM_LISTS, give_to_masters, sets_list};
 
 // The font's, in the default source.
