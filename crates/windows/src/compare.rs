@@ -1,322 +1,508 @@
-//! 22.2.4 Compare Fonts and 22.2.5 Compare Family.
+//! 22.2.4 Compare: what differs between two versions of a font, two masters or the fonts of a family. At the left the parts
+//! of a font with their differences, at the top a menu for each font. Two fonts take values from each other.
 
 use std::cell::RefCell;
+use std::collections::{BTreeSet, HashMap};
+use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::time::Duration;
 
-use egui::{Align, FontId, Layout, ScrollArea, Sense, Ui, pos2, vec2};
-use glyphcraft_kit::controls::{button, pick, words, words_in};
-use glyphcraft_kit::{Cx, Look, Part, Room, Value, gap, json, plain, size};
-use glyphcraft_widgets::blocks::segments;
-use glyphcraft_widgets::{Asked, asked, form};
+use egui::{Rect, Ui, UiBuilder, pos2, vec2};
+use glyphcraft_kit::engine::Session;
+use glyphcraft_kit::engine::model::Font;
+use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, Value, gap, json, plain, size};
 
-/// The open fonts with their masters.
-#[derive(Default)]
-struct Open {
+mod body;
+mod data;
+mod draw;
+mod head;
+
+use data::{From, GLYPHS, GROUPS, MOST_COLUMNS, Made};
+
+use crate::opened::{Opened, Spotted};
+
+/// The width of the list at the left.
+const LEFT: f32 = 172.0;
+/// After how long a comparison that is being made shows the old one paler, in seconds.
+const PALE_AFTER: f64 = 0.15;
+
+/// An open font as the window sees it.
+struct Doc {
+    id: u64,
+    revision: u64,
     title: String,
-    masters: Vec<(String, String)>,
+    font: Arc<Font>,
 }
 
-/// The kinds of difference, each with the engine's name.
-const KINDS: [(&str, &str); 5] = [("All", ""), ("Font Info", "fontInfo"), ("Masters", "masterMetrics"), ("Glyphs", "glyph"), ("Kerning", "kerning")];
+/// One column: a font and the id of a master.
+#[derive(Clone, PartialEq, Eq, Debug)]
+struct Side {
+    from: From,
+    master: String,
+}
 
-/// The room of Use Left and Use Right at the end of a row.
-const BUTTONS: f32 = 180.0;
+/// What a comparison is of: each column, and the state of its font.
+type Key = Vec<(From, u64, String)>;
 
+struct Pending {
+    key: Key,
+    since: f64,
+    answer: Receiver<Result<Made, String>>,
+}
+
+/// The rows that are selected, and the one a click with ⇧ starts from.
 #[derive(Default)]
-pub struct CompareFonts {
-    open: Rc<RefCell<Vec<Open>>>,
-    /// The font and revision the list of fonts is of.
-    of: Option<(u64, u64)>,
-    /// Font and master, left and right; `None` until one is chosen.
-    sides: [Option<(usize, usize)>; 2],
-    kind: usize,
-    rows: Asked,
-    words: Rc<RefCell<String>>,
+struct Chosen {
+    all: BTreeSet<String>,
+    last: Option<String>,
 }
 
-impl Part for CompareFonts {
-    fn room(&self) -> Room {
-        Room::Size([760.0, 600.0])
-    }
-
-    fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
-        let Some(doc) = cx.doc() else { return };
-        if self.of != Some((doc.id, doc.revision)) {
-            self.of = Some((doc.id, doc.revision));
-            let open = Rc::clone(&self.open);
-            cx.work(move |session, _, _| {
-                *open.borrow_mut() = session
-                    .documents()
-                    .iter()
-                    .map(|doc| Open {
-                        title: doc.title.clone(),
-                        masters: doc.font.masters.iter().map(|master| (master.id.to_string(), master.name.to_string())).collect(),
-                    })
-                    .collect();
-                asked::settings_changed();
-                None
-            });
-        }
-        let asked = {
-            let open = self.open.borrow();
-            if open.is_empty() {
-                return;
-            }
-            // Two fonts are compared with each other; one font, its first master with its second.
-            let first = [(0, 0), if open.len() > 1 { (1, 0) } else { (0, 1) }];
-            let titles: Vec<String> = open.iter().map(|one| one.title.clone()).collect();
-            let mut asked = json!({});
-            for (at, (side, key)) in [("Left", "left"), ("Right", "right")].into_iter().enumerate() {
-                let (mut font, mut master) = self.sides.get(at).copied().flatten().or_else(|| first.get(at).copied()).unwrap_or_default();
-                font = font.min(open.len().saturating_sub(1));
-                let Some(one) = open.get(font) else { return };
-                master = master.min(one.masters.len().saturating_sub(1));
-                let names: Vec<String> = one.masters.iter().map(|master| master.1.clone()).collect();
-                form::row(ui, side, |ui| {
-                    ui.push_id(key, |ui| {
-                        if let Some(chosen) = pick(ui, "Font", font, &titles, 260.0) {
-                            self.sides[at.min(1)] = Some((chosen, 0));
-                        }
-                        if let Some(chosen) = pick(ui, "Master", master, &names, 220.0) {
-                            self.sides[at.min(1)] = Some((font, chosen));
-                        }
-                    });
-                });
-                if let Some(map) = asked.as_object_mut() {
-                    map.insert(key.to_owned(), json!({ "document": font, "master": one.masters.get(master).map(|master| &master.0) }));
-                }
-            }
-            asked
-        };
-        ui.add_space(gap::S);
-        let said = self.words.borrow().clone();
-        if !said.is_empty() {
-            ui.add(egui::Label::new(egui::RichText::new(said).size(size::WORDS).color(Look::of(ui).warn)).wrap());
-        }
-        // All differences are asked for, so that each kind can be counted.
-        let answer = self.rows.get(ui, cx, "compareFonts.diff", &asked);
-        let all: Vec<&Value> = answer.as_ref().and_then(|answer| answer.get("rows")?.as_array()).into_iter().flatten().collect();
-        let of_kind = |row: &Value, kind: &str| kind.is_empty() || row.get("category").and_then(Value::as_str) == Some(kind);
-        let more = if answer.as_ref().and_then(|answer| answer.get("truncated")?.as_bool()) == Some(true) { "+" } else { "" };
-        let names: Vec<String> = KINDS
-            .iter()
-            .map(|(name, kind)| match &answer {
-                Some(_) => format!("{name} {}{more}", all.iter().filter(|row| of_kind(row, kind)).count()),
-                None => (*name).to_owned(),
-            })
-            .collect();
-        form::row(ui, "Differences", |ui| {
-            let names: Vec<&str> = names.iter().map(String::as_str).collect();
-            let width = ui.available_width().min(600.0);
-            if let Some(at) = segments(ui, "Differences", self.kind, &names, width) {
-                self.kind = at;
-            }
-        });
-        ui.add_space(gap::S);
-        if answer.is_none() {
+impl Chosen {
+    /// A click on `id`, one of `order` as they are seen.
+    fn click(&mut self, id: &str, order: &[&str], keys: egui::Modifiers) {
+        let place = |of: &str| order.iter().position(|one| *one == of);
+        let range = self.last.as_deref().filter(|_| keys.shift).and_then(place).zip(place(id));
+        if let Some((from, to)) = range {
+            self.all = order.iter().skip(from.min(to)).take(from.abs_diff(to) + 1).map(|one| (*one).to_owned()).collect();
             return;
         }
-        let kind = KINDS.get(self.kind).map_or("", |kind| kind.1);
-        let rows: Vec<&Value> = all.iter().copied().filter(|row| of_kind(row, kind)).collect();
-        let look = Look::of(ui);
-        if rows.is_empty() {
-            ui.label(egui::RichText::new("None.").size(size::WORDS).color(look.quiet));
-        }
-        let mut used = None;
-        ScrollArea::vertical().id_salt("differences").auto_shrink(false).show_rows(ui, size::CONTROL, rows.len(), |ui, seen| {
-            for row in rows.iter().take(seen.end).skip(seen.start) {
-                let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
-                let under = ui.rect_contains_pointer(rect);
-                if under {
-                    ui.painter().rect_filled(rect, size::RADIUS, look.hover);
-                }
-                // The names, then the two values in all the room beside the buttons.
-                let names = rect.width() * 0.28;
-                let values = (rect.width() - names - BUTTONS).max(0.0);
-                let part = |from: f32, width: f32| {
-                    egui::Rect::from_min_size(pos2(rect.left() + from, rect.top()), vec2((width - gap::S).max(0.0), rect.height()))
-                };
-                words(ui, part(0.0, names), &label_of(row.get("label").and_then(Value::as_str).unwrap_or_default()), look.text);
-                // What differs in a glyph says more than its two summaries.
-                let differences = row.get("differences").map(said_of);
-                if let Some(differences) = differences.filter(|words| !words.is_empty()) {
-                    words(ui, part(names, values), &differences, look.quiet);
-                } else {
-                    words(ui, part(names, values / 2.0), &row.get("left").map_or_else(|| "–".to_owned(), said_of), look.quiet);
-                    words(ui, part(names + values / 2.0, values / 2.0), &row.get("right").map_or_else(|| "–".to_owned(), said_of), look.quiet);
-                }
-                if under {
-                    let place = egui::Rect::from_min_max(pos2(rect.right() - BUTTONS, rect.top()), rect.max);
-                    let id = row.get("key").and_then(Value::as_str).unwrap_or_default();
-                    let mut buttons =
-                        ui.new_child(egui::UiBuilder::new().max_rect(place).layout(Layout::right_to_left(Align::Center)).id_salt(("use", id)));
-                    if button(&mut buttons, "Use Right") {
-                        used = Some(("compareFonts.useRight", (*row).clone()));
-                    }
-                    if button(&mut buttons, "Use Left") {
-                        used = Some(("compareFonts.useLeft", (*row).clone()));
-                    }
-                }
+        if keys.command {
+            if !self.all.remove(id) {
+                self.all.insert(id.to_owned());
             }
-        });
-        if let Some((command, row)) = used {
-            let mut asked = asked;
-            if let Some(map) = asked.as_object_mut() {
-                map.insert("row".to_owned(), row);
-            }
-            let words = Rc::clone(&self.words);
-            cx.work(move |session, _, _| {
-                let reply = session.execute(command, &asked);
-                *words.borrow_mut() = reply.err().map(|e| plain(&e)).unwrap_or_default();
-                asked::settings_changed();
-                None
-            });
+        } else {
+            self.all = BTreeSet::from([id.to_owned()]);
         }
+        self.last = Some(id.to_owned());
+    }
+
+    /// The row `id` alone, or all that are selected when it is one of them.
+    fn with(&self, id: &str) -> BTreeSet<String> {
+        if self.all.contains(id) { self.all.clone() } else { BTreeSet::from([id.to_owned()]) }
     }
 }
 
-/// The values of one glyph across the open fonts, each with the engine's name.
-const VALUES: [(&str, &str); 5] = [
-    ("Components", "componentNames"),
-    ("Anchors", "anchors"),
-    ("Left Group", "leftKerningGroup"),
-    ("Right Group", "rightKerningGroup"),
-    ("Glyphs", "glyphs"),
-];
-const SHOW: [&str; 3] = ["Differences", "All", "Missing"];
+/// What the person did.
+enum Deed {
+    Section(usize),
+    /// Another font or master in a column.
+    Put(usize, Side),
+    Add(Side),
+    Remove(usize),
+    Swap,
+    /// Asks for a file for the column, or for a new one.
+    Choose(Option<usize>),
+    Turn(usize),
+    /// Which value of the glyphs stands in the columns of a family.
+    Value(usize),
+    Show(usize),
+    /// Takes what the rows have in one column over to the other.
+    Take {
+        from: usize,
+        to: usize,
+        rows: BTreeSet<String>,
+    },
+    Open(usize, String),
+}
 
-#[derive(Default)]
-pub struct CompareFamily {
+pub struct Compare {
+    docs: Rc<RefCell<Vec<Doc>>>,
+    sides: Vec<Side>,
+    /// The fonts of the files that are not open.
+    files: Rc<RefCell<HashMap<PathBuf, Arc<Font>>>>,
+    /// A file that was chosen, for a column or for a new one.
+    picked: Rc<RefCell<Option<(Option<usize>, PathBuf)>>>,
+    made: Option<(Key, Rc<Made>)>,
+    pending: Option<Pending>,
+    section: usize,
+    on: [bool; 6],
     value: usize,
     show: usize,
-    rows: Asked,
+    find: String,
+    chosen: Chosen,
+    words: Rc<RefCell<String>>,
+    opened: Opened,
 }
 
-impl Part for CompareFamily {
+impl Default for Compare {
+    fn default() -> Compare {
+        Compare {
+            docs: Rc::default(),
+            sides: Vec::new(),
+            files: Rc::default(),
+            picked: Rc::default(),
+            made: None,
+            pending: None,
+            section: GLYPHS,
+            on: [true; 6],
+            value: 0,
+            show: 0,
+            find: String::new(),
+            chosen: Chosen::default(),
+            words: Rc::default(),
+            opened: Opened::default(),
+        }
+    }
+}
+
+/// The master of `font` with the name `wanted`, else its first one.
+fn master_like(font: &Font, wanted: &str) -> String {
+    let named = font.masters.iter().find(|master| master.name == wanted);
+    named.or_else(|| font.masters.first()).map(|master| master.id.to_string()).unwrap_or_default()
+}
+
+/// The columns at the start: all fonts of the family in front when more than two are open, else the font in front and the
+/// next one, else the first two masters of the one font.
+fn at_start(docs: &[Doc], front: u64) -> Vec<Side> {
+    let Some(at) = docs.iter().position(|doc| doc.id == front) else { return Vec::new() };
+    let Some(here) = docs.get(at) else { return Vec::new() };
+    let name = here.font.masters.first().map(|master| master.name.to_string()).unwrap_or_default();
+    let side = |doc: &Doc| Side { from: From::Open(doc.id), master: master_like(&doc.font, &name) };
+    let family: Vec<Side> = docs.iter().filter(|doc| doc.font.family_name == here.font.family_name).map(side).take(MOST_COLUMNS).collect();
+    if family.len() > 2 {
+        return family;
+    }
+    match docs.iter().cycle().skip(at + 1).take(docs.len().saturating_sub(1)).next() {
+        Some(next) => vec![side(here), side(next)],
+        None => {
+            let first = side(here);
+            let second = here.font.masters.get(1).map_or_else(|| first.master.clone(), |master| master.id.to_string());
+            vec![first, Side { from: From::Open(here.id), master: second }]
+        }
+    }
+}
+
+impl Part for Compare {
     fn room(&self) -> Room {
-        Room::Size([760.0, 600.0])
+        Room::Size([640.0, 420.0])
     }
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
-        if cx.doc().is_none() {
+        let Some(front) = cx.doc().map(|doc| doc.id) else { return };
+        self.watch(ui, cx);
+        if !self.settle(front) {
             return;
         }
-        ui.horizontal(|ui| {
-            let names: Vec<String> = VALUES.iter().map(|value| value.0.to_owned()).collect();
-            if let Some(at) = pick(ui, "Value", self.value, &names, 180.0) {
-                self.value = at;
+        self.compare(ui);
+
+        let all = ui.available_rect_before_wrap().expand(gap::M);
+        let left = Rect::from_min_size(all.min, vec2(LEFT, all.height()));
+        let main = Rect::from_min_max(pos2(left.right(), all.top()), all.max);
+        let mut deeds = Vec::new();
+        let made = self.made.as_ref().map(|(_, made)| Rc::clone(made));
+        head::list(ui, left, self, made.as_deref(), &mut deeds);
+        let under = head::fonts(ui, main, self, &mut deeds);
+        let rest = self.said(ui, main.with_min_y(under));
+        // Until the comparison of other columns is there, the old one is not of the menus above.
+        if let Some(made) = made.filter(|made| made.columns.len() == self.sides.len()) {
+            let now = ui.input(|input| input.time);
+            let pale = self.pending.as_ref().is_some_and(|pending| now - pending.since > PALE_AFTER);
+            let mut inner = ui.new_child(UiBuilder::new().max_rect(rest).id_salt("body"));
+            if pale {
+                inner.multiply_opacity(0.55);
             }
-            if let Some(at) = segments(ui, "Show", self.show, &SHOW, 300.0) {
-                self.show = at;
+            body::show(&mut inner, rest, self, &made, &mut deeds);
+        }
+        for deed in deeds {
+            self.act(cx, deed);
+            ui.ctx().request_repaint();
+        }
+    }
+}
+
+impl Compare {
+    /// Looks after each frame whether a font was opened, closed or changed, as this may happen in another window.
+    fn watch(&self, ui: &Ui, cx: &Cx<'_>) {
+        let docs = Rc::clone(&self.docs);
+        let (ctx, viewport) = (ui.ctx().clone(), ui.ctx().viewport_id());
+        cx.work(move |session, _, _| {
+            let open = session.documents();
+            let same = docs.borrow().iter().map(|doc| (doc.id, doc.revision)).eq(open.iter().map(|doc| (doc.id, doc.revision)));
+            if !same {
+                *docs.borrow_mut() = open
+                    .iter()
+                    .map(|doc| Doc { id: doc.id, revision: doc.revision, title: doc.title.clone(), font: Arc::clone(&doc.font) })
+                    .collect();
+                ctx.request_repaint_of(viewport);
             }
+            None
         });
-        ui.add_space(gap::S);
-        let attribute = VALUES.get(self.value).map_or("componentNames", |value| value.1);
-        let filter = if self.show == 2 { "missingInOne" } else { "all" };
-        let Some(answer) = self.rows.get(ui, cx, "compareFamily.report", &json!({ "attribute": attribute, "filter": filter })) else { return };
-        let columns: Vec<&Value> = answer.get("columns").and_then(Value::as_array).into_iter().flatten().collect();
-        let rows: Vec<&Value> = answer
-            .get("rows")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter(|row| self.show != 0 || row.get("same").and_then(Value::as_bool) != Some(true))
-            .collect();
+        ui.ctx().request_repaint_after(Duration::from_millis(500));
+    }
+
+    /// Brings the columns in line with what is open. `false` while nothing is known yet.
+    fn settle(&mut self, front: u64) -> bool {
+        let docs = self.docs.borrow();
+        if docs.is_empty() {
+            return false;
+        }
+        let files = self.files.borrow();
+        if let Some((column, path)) = self.picked.borrow_mut().take()
+            && let Some(font) = files.get(&path)
+        {
+            let first = self.sides.first().and_then(|side| docs.iter().find(|doc| side.from == From::Open(doc.id)));
+            let name = first.and_then(|doc| doc.font.masters.first()).map(|master| master.name.to_string()).unwrap_or_default();
+            let side = Side { master: master_like(font, &name), from: From::File(path) };
+            let at = column.filter(|at| *at < self.sides.len());
+            if let Some(slot) = at.and_then(|at| self.sides.get_mut(at)) {
+                *slot = side;
+            } else if self.sides.len() < MOST_COLUMNS {
+                self.sides.push(side);
+            }
+        }
+        self.sides.retain_mut(|side| {
+            let font = match &side.from {
+                From::Open(id) => docs.iter().find(|doc| doc.id == *id).map(|doc| &doc.font),
+                From::File(path) => files.get(path),
+            };
+            let Some(font) = font else { return false };
+            if !font.masters.iter().any(|master| *master.id == *side.master) {
+                side.master = master_like(font, "");
+            }
+            true
+        });
+        if self.sides.len() < 2 {
+            self.sides = at_start(&docs, front);
+        }
+        self.sides.len() >= 2
+    }
+
+    /// Takes a finished comparison, and starts one when the columns or their fonts are not those of the last.
+    fn compare(&mut self, ui: &Ui) {
+        if let Some(pending) = self.pending.take() {
+            match pending.answer.try_recv() {
+                Ok(Ok(made)) => self.made = Some((pending.key, Rc::new(made))),
+                Ok(Err(words)) => {
+                    // Kept with its key, so that the same isn't asked again and again.
+                    *self.words.borrow_mut() = words;
+                    self.made = Some((pending.key, Rc::new(Made::default())));
+                }
+                Err(TryRecvError::Empty) => self.pending = Some(pending),
+                Err(TryRecvError::Disconnected) => {
+                    *self.words.borrow_mut() = "The fonts could not be compared.".to_owned();
+                    self.made = Some((pending.key, Rc::new(Made::default())));
+                }
+            }
+        }
+        if self.pending.is_some() {
+            ui.ctx().request_repaint_after(Duration::from_millis(50));
+            return;
+        }
+        let docs = self.docs.borrow();
+        let files = self.files.borrow();
+        let mut key = Key::new();
+        let mut columns = Vec::new();
+        for side in &self.sides {
+            let found = match &side.from {
+                From::Open(id) => docs.iter().find(|doc| doc.id == *id).map(|doc| (&doc.font, doc.revision)),
+                From::File(path) => files.get(path).map(|font| (font, 0)),
+            };
+            let Some((font, revision)) = found else { return };
+            key.push((side.from.clone(), revision, side.master.clone()));
+            columns.push(data::Column { from: side.from.clone(), font: Arc::clone(font), master: side.master.clone() });
+        }
+        if self.made.as_ref().is_some_and(|(made, _)| *made == key) {
+            return;
+        }
+        let (send, answer) = channel();
+        let (ctx, viewport) = (ui.ctx().clone(), ui.ctx().viewport_id());
+        make(columns, move |made| {
+            // The window may be gone by now.
+            let _ = send.send(made);
+            ctx.request_repaint_of(viewport);
+        });
+        self.pending = Some(Pending { key, since: ui.input(|input| input.time), answer });
+        ui.ctx().request_repaint_after(Duration::from_millis(50));
+    }
+
+    /// What the engine refused or left out, at the foot of `rect`; gives what is left of it.
+    fn said(&self, ui: &Ui, rect: Rect) -> Rect {
+        let words = self.words.borrow().clone();
+        if words.is_empty() {
+            return rect;
+        }
         let look = Look::of(ui);
-        if columns.len() < 2 {
-            ui.label(egui::RichText::new("Open a second font of the family to compare.").size(size::WORDS).color(look.quiet));
-        }
-        let cells = columns.len().saturating_add(1) as f32;
-        let part = |rect: egui::Rect, at: usize| {
-            let wide = rect.width() / cells;
-            egui::Rect::from_min_size(pos2(rect.left() + wide * at as f32, rect.top()), vec2(wide - gap::S, rect.height()))
-        };
-        let (head, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
-        words(ui, part(head, 0), "Glyph", look.quiet);
-        for (at, column) in columns.iter().enumerate() {
-            words(ui, part(head, at.saturating_add(1)), column.get("title").and_then(Value::as_str).unwrap_or_default(), look.quiet);
-        }
-        if rows.is_empty() {
-            words_in(
-                ui,
-                ui.available_rect_before_wrap().with_max_y(head.bottom() + size::CONTROL * 2.0),
-                "None.",
-                FontId::proportional(size::WORDS),
-                look.quiet,
-                egui::Align2::LEFT_CENTER,
-            );
-            return;
-        }
-        ScrollArea::vertical().id_salt("family").auto_shrink(false).show_rows(ui, size::CONTROL, rows.len(), |ui, seen| {
-            for row in rows.iter().take(seen.end).skip(seen.start) {
-                let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
-                if ui.rect_contains_pointer(rect) {
-                    ui.painter().rect_filled(rect, size::RADIUS, look.hover);
-                }
-                words(ui, part(rect, 0), row.get("glyph").and_then(Value::as_str).unwrap_or_default(), look.text);
-                for (at, cell) in row.get("cells").and_then(Value::as_array).into_iter().flatten().enumerate() {
-                    words(ui, part(rect, at.saturating_add(1)), &said_of(cell), look.text);
+        let font = egui::FontId::proportional(size::WORDS);
+        let galley = ui.painter().layout(words, font, look.warn, (rect.width() - 2.0 * gap::L).max(1.0));
+        let top = rect.bottom() - galley.size().y.min(rect.height() / 2.0) - gap::M;
+        ui.painter().with_clip_rect(rect).galley(pos2(rect.left() + gap::L, top), galley, look.warn);
+        rect.with_max_y(top - gap::S)
+    }
+
+    fn act(&mut self, cx: &Cx<'_>, deed: Deed) {
+        match deed {
+            Deed::Section(at) => {
+                self.section = at;
+                self.chosen = Chosen::default();
+            }
+            Deed::Put(at, side) => {
+                if let Some(slot) = self.sides.get_mut(at) {
+                    *slot = side;
+                    self.fresh();
                 }
             }
+            Deed::Add(side) => {
+                if self.sides.len() < MOST_COLUMNS {
+                    self.sides.push(side);
+                    self.fresh();
+                }
+            }
+            Deed::Remove(at) => {
+                if at < self.sides.len() && self.sides.len() > 2 {
+                    self.sides.remove(at);
+                    self.fresh();
+                }
+            }
+            Deed::Swap => {
+                self.sides.reverse();
+                self.fresh();
+            }
+            Deed::Choose(column) => self.choose_file(cx, column),
+            Deed::Turn(at) => {
+                if let Some(on) = self.on.get_mut(at) {
+                    *on = !*on;
+                }
+            }
+            Deed::Value(at) => self.value = at,
+            Deed::Show(at) => self.show = at,
+            Deed::Take { from, to, rows } => self.take(cx, from, to, &rows),
+            Deed::Open(at, glyph) => self.open(cx, at, glyph),
+        }
+    }
+
+    /// Other columns: what was selected and said was about the old ones.
+    fn fresh(&mut self) {
+        self.chosen = Chosen::default();
+        self.words.borrow_mut().clear();
+    }
+
+    fn choose_file(&self, cx: &Cx<'_>, column: Option<usize>) {
+        let pick = FilePick {
+            saves: false,
+            title: "Choose File".to_owned(),
+            kinds: vec![("Fonts".to_owned(), vec!["glyphcraft", "glyphs", "glyphspackage", "ufo", "designspace", "sfd", "ttf", "otf"])],
+            name: None,
+        };
+        let (files, picked, words) = (Rc::clone(&self.files), Rc::clone(&self.picked), Rc::clone(&self.words));
+        cx.pick(pick, move |_, path| {
+            match glyphcraft_kit::engine::project::read_font(path) {
+                Ok((font, _)) => {
+                    files.borrow_mut().insert(path.to_path_buf(), Arc::new(font));
+                    *picked.borrow_mut() = Some((column, path.to_path_buf()));
+                    words.borrow_mut().clear();
+                }
+                Err(e) => *words.borrow_mut() = plain(&e),
+            }
+            None
+        });
+    }
+
+    /// Writes what the rows have in the column `from` into the font of the column `to`, as one step of Undo there.
+    fn take(&mut self, cx: &Cx<'_>, from: usize, to: usize, ids: &BTreeSet<String>) {
+        let Some((_, made)) = &self.made else { return };
+        let mut rows: Vec<Value> = Vec::new();
+        if self.section == GLYPHS {
+            for glyph in made.glyphs.iter().filter(|glyph| ids.contains(&glyph.name) && glyph.has.get(from) == Some(&true)) {
+                rows.push(json!({ "category": "glyph", "key": glyph.name }));
+                if self.on.get(GROUPS) == Some(&true) && glyph.differs(GROUPS) {
+                    rows.push(json!({ "category": "kerningGroup", "key": glyph.name }));
+                }
+            }
+        } else if let Some(section) = made.rows.get(self.section) {
+            for row in section.iter().filter(|row| ids.contains(&row.id) && row.gives(from)) {
+                rows.extend(row.takes.iter().cloned());
+            }
+        }
+        let (Some(giver), Some(taker), Some(first), Some(second)) =
+            (made.columns.get(from), made.columns.get(to), made.columns.first(), made.columns.get(1))
+        else {
+            return;
+        };
+        let From::Open(into) = taker.from else { return };
+        if rows.is_empty() {
+            return;
+        }
+        // The engine's Use Left writes the left value into the right font.
+        let command = if to == 1 { "compareFonts.useLeft" } else { "compareFonts.useRight" };
+        let sides = [(first.from.clone(), first.master.clone()), (second.from.clone(), second.master.clone())];
+        let file = match &giver.from {
+            From::File(path) => Some(path.clone()),
+            From::Open(_) => None,
+        };
+        let words = Rc::clone(&self.words);
+        cx.work(move |session, _, _| {
+            let said = write(session, command, sides, file, rows, into);
+            *words.borrow_mut() = said.unwrap_or_else(|words| words);
+            None
+        });
+    }
+
+    fn open(&self, cx: &Cx<'_>, at: usize, glyph: String) {
+        let Some(side) = self.sides.get(at) else { return };
+        let From::Open(id) = side.from else { return };
+        if cx.doc().is_some_and(|doc| doc.id == id) {
+            let master = Some(side.master.clone());
+            self.opened.spot(cx, Spotted { glyph, master, ..Spotted::default() });
+            return;
+        }
+        // Its window comes to the front.
+        cx.work(move |session, _, _| {
+            let index = session.position_of(id)?;
+            session.execute("document.activate", &json!({ "index": index })).err().map(|e| plain(&e))
         });
     }
 }
 
-/// The name of a Font Info field as Font Info has it; a key of a font table is written out as words.
-fn label_of(label: &str) -> String {
-    let name = match label {
-        "copyrights" => "Copyright",
-        "designers" => "Designer",
-        "designerURL" => "Designer URL",
-        "licenses" => "License",
-        "licenseURL" => "License URL",
-        "manufacturers" => "Manufacturer",
-        "manufacturerURL" => "Manufacturer URL",
-        "trademarks" => "Trademark",
-        "vendorID" => "Vendor ID",
-        other => other,
-    };
-    match name.strip_prefix("openType") {
-        Some(rest) => spaced(rest),
-        None => name.to_owned(),
+/// Runs Use Left or Use Right; gives what there is to say about it.
+fn write(
+    session: &mut Session,
+    command: &str,
+    sides: [(From, String); 2],
+    file: Option<PathBuf>,
+    rows: Vec<Value>,
+    into: u64,
+) -> Result<String, String> {
+    let closed = || "That font was closed.".to_owned();
+    session.position_of(into).ok_or_else(closed)?;
+    let mut asked = json!({ "rows": rows });
+    for (key, (from, master)) in ["left", "right"].into_iter().zip(sides) {
+        let side = match from {
+            From::Open(id) => json!({ "document": session.position_of(id).ok_or_else(closed)?, "master": master }),
+            From::File(_) => json!({ "master": master }),
+        };
+        if let Some(map) = asked.as_object_mut() {
+            map.insert(key.to_owned(), side);
+        }
+    }
+    if let (Some(file), Some(map)) = (file, asked.as_object_mut()) {
+        map.insert("file".to_owned(), json!(file));
+    }
+    let reply = session.execute(command, &asked).map_err(|e| plain(&e))?;
+    let list = |key: &str| reply.get(key).and_then(Value::as_array).into_iter().flatten();
+    let skipped = list("skipped").filter_map(|one| one.get("reason")?.as_str());
+    let mut said: Vec<String> = skipped.map(|why| format!("Left out: {why}")).collect();
+    said.extend(list("warnings").filter_map(Value::as_str).map(str::to_owned));
+    said.dedup();
+    let more = said.len().saturating_sub(4);
+    said.truncate(4);
+    if more > 0 {
+        said.push(format!("And {more} more."));
+    }
+    Ok(said.iter().map(|words| glyphcraft_kit::sentence(words)).collect::<Vec<_>>().join("\n"))
+}
+
+/// Compares beside the window, so that a large font doesn't hold it up.
+#[cfg(not(target_arch = "wasm32"))]
+fn make(columns: Vec<data::Column>, done: impl FnOnce(Result<Made, String>) + Send + 'static) {
+    // Without a thread nothing is compared, and the window says so: the sender goes with the closure.
+    if let Err(e) = std::thread::Builder::new().name("compare".to_owned()).spawn(move || done(data::make(columns))) {
+        log::warn!("no thread to compare on: {e}");
     }
 }
 
-/// `HheaCaretOffset` as `Hhea Caret Offset`: a space before a capital that starts a word.
-fn spaced(key: &str) -> String {
-    let mut out = String::new();
-    let mut letters = key.chars().peekable();
-    let mut before: Option<char> = None;
-    while let Some(letter) = letters.next() {
-        let starts =
-            letter.is_uppercase() && before.is_some_and(|before| !before.is_uppercase() || letters.peek().is_some_and(|next| next.is_lowercase()));
-        if starts {
-            out.push(' ');
-        }
-        out.push(letter);
-        before = Some(letter);
-    }
-    out
-}
-
-/// A value of a reply as it is read: a list with commas, nothing as a dash.
-fn said_of(value: &Value) -> String {
-    match value {
-        Value::Null => "–".to_owned(),
-        Value::String(words) => words.clone(),
-        Value::Array(all) => all.iter().take(40).map(said_of).collect::<Vec<_>>().join(", "),
-        Value::Object(map) if map.get("missing").and_then(Value::as_bool) == Some(true) => "missing".to_owned(),
-        // A text of Font Info: one for all languages, or one per language.
-        Value::Object(map) if map.contains_key("single") => map.get("single").map_or_else(|| "–".to_owned(), said_of),
-        Value::Object(map) if map.contains_key("localized") => {
-            let first = map.get("localized").and_then(Value::as_array).and_then(|all| all.first());
-            first.and_then(|one| one.get("value")).map_or_else(|| "–".to_owned(), said_of)
-        }
-        // A custom parameter; its name is the label of the row.
-        Value::Object(map) if map.contains_key("name") && map.contains_key("value") => map.get("value").map_or_else(|| "–".to_owned(), said_of),
-        Value::Bool(on) => if *on { "Yes" } else { "No" }.to_owned(),
-        // Never the data as it is stored: what it holds, one after the other.
-        Value::Object(map) => map.values().take(40).map(said_of).collect::<Vec<_>>().join(", "),
-        other => other.to_string(),
-    }
+#[cfg(target_arch = "wasm32")]
+fn make(columns: Vec<data::Column>, done: impl FnOnce(Result<Made, String>)) {
+    done(data::make(columns));
 }

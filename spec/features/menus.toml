@@ -117,8 +117,7 @@ rows = [
   { label = "Font Info…", key = "⌘I", serves = ["8.1", "8.2", "8.3", "8.4", "8.5", "8.6", "8.7", "8.8"] },
   { label = "Check", serves = ["13.1.1"], note = "opens the window Checks" },
   { line = true },
-  { label = "Compare Fonts…", serves = ["13.2.1"] },
-  { label = "Compare Family…", serves = ["13.2.2"] },
+  { label = "Compare…", serves = ["13.2.1", "13.2.2"] },
   { line = true },
   { label = "Generate Instances…", serves = ["9.1.5"] },
 ]
