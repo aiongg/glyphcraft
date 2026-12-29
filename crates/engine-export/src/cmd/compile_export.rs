@@ -19,6 +19,7 @@ use super::export_settings::{self, Tab};
 use super::test_install::{self, Built};
 use super::*;
 use crate::EngineError;
+use crate::export_steps::with_space;
 use crate::params::Params;
 
 pub fn specs() -> Vec<CommandSpec> {
@@ -162,44 +163,6 @@ fn chosen_glyphs(p: &Params, font: &Font) -> Result<Option<Font>> {
     for name in left_out {
         out.glyph_mut(name)?.export = false;
     }
-    Ok(Some(out))
-}
-
-/// `font` with an empty `space` at the end when no glyph has U+0020: without one, apps show a box or another font's space between
-/// words. In each master it is as wide as the letters when they all have one width, else a quarter of an em. `None` when the font
-/// has a space, exported or not, another glyph has the name, or nothing is exported.
-pub(super) fn with_space(font: &Font) -> Result<Option<Font>> {
-    const SPACE: &str = "space";
-    if font.glyph(SPACE).is_some()
-        || !font.glyphs.iter().any(|g| g.export && g.name != ".notdef")
-        || font.glyphs.iter().any(|g| g.unicodes.contains(&0x20))
-        || font.glyphs.len() >= glyphcraft_compile::MAX_FONT_GLYPHS
-    {
-        return Ok(None);
-    }
-    let quarter = (f64::from(font.units_per_em) / 4.0).round();
-    let one_width = |master: &str| {
-        let mut widths = font
-            .glyphs
-            .iter()
-            .filter(|g| g.export && g.name != ".notdef")
-            .filter_map(|g| g.layer(master))
-            .map(|l| l.width)
-            .filter(|w| w.is_finite() && *w > 0.0);
-        let first = widths.next()?;
-        let mut others = widths.peekable();
-        (others.peek().is_some() && others.all(|w| w == first)).then_some(first)
-    };
-    let widths: Vec<(String, f64)> = font.masters.iter().filter_map(|m| Some((m.id.to_string(), one_width(&m.id)?))).collect();
-    let mut out = font.clone();
-    out.add_glyph(SPACE, vec![0x20], quarter)?;
-    let mut space = out.glyph_mut(SPACE)?;
-    for (master, width) in widths {
-        if let Some(layer) = space.layer_mut(&master) {
-            layer.width = width;
-        }
-    }
-    drop(space);
     Ok(Some(out))
 }
 

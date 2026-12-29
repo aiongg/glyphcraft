@@ -103,7 +103,7 @@ fn a_small_kink_is_repaired_in_every_drawing_and_a_large_one_only_shown() {
     assert_eq!(s.active().unwrap().history.undo.len(), undo + 1);
     assert!(found(&mut s, json!({"glyphs": ["kinked"]})).is_empty());
 
-    assert!(refused(&mut s, "interpolation.repairKinks", json!({"glyph": "far", "point": [0, 3]})).contains("without moving"));
+    assert!(refused(&mut s, "interpolation.repairKinks", json!({"glyph": "far", "point": [0, 3]})).contains("an outline would move"));
     let left = run(&mut s, "interpolation.repairKinks", json!({"glyph": "far"}));
     assert_eq!((&left["repaired"], &left["left"]), (&json!([]), &json!([{"shape": 0, "node": 3}])));
     assert_eq!(s.active().unwrap().history.undo.len(), undo + 1, "nothing changed");

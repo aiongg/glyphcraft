@@ -185,6 +185,6 @@ fn font_build_from_constructions_limits_or_lists_hostile_rules() {
     let built: Vec<&str> = r["built"].as_array().unwrap().iter().map(|b| b["glyph"].as_str().unwrap()).collect();
     assert_eq!(built, vec!["good", "also"]);
     let lines: Vec<u64> = r["errors"].as_array().unwrap().iter().map(|e| e["line"].as_u64().unwrap()).collect();
-    assert_eq!(lines, vec![2, 4, 3], "line errors first, then build errors in rule order");
-    assert!(r["errors"][2]["message"].as_str().unwrap().contains("itself"));
+    assert_eq!(lines, vec![2, 3, 4], "in the order of the file");
+    assert!(r["errors"][1]["message"].as_str().unwrap().contains("itself"));
 }

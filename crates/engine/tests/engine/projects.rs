@@ -521,8 +521,9 @@ fn a_project_without_a_font_states_no_family_in_a_renamed_bold() {
     run(&mut s, "project.addInstance", json!({"styleName": "Bold"}));
     run(&mut s, "project.editInstance", json!({"instance": "Bold", "changes": {"isBold": true}}));
     let edited = run(&mut s, "project.editInstance", json!({"instance": "Bold", "changes": {"styleName": "Heavy"}}));
-    assert!(edited["warnings"].to_string().contains("`Heavy` no longer exports"), "{edited}");
+    // A bold whose name does not say Bold belongs to Regular, with no Link Style.
+    assert_eq!(edited["warnings"], json!([]), "{edited}");
     let heavy = &s.projects()[0].data.instances[1];
-    assert_eq!((heavy.name.as_str(), heavy.link_style.as_deref()), ("Heavy", Some("Regular")));
+    assert_eq!((heavy.name.as_str(), heavy.link_style.as_deref()), ("Heavy", None));
     assert!(heavy.properties.get("styleMapFamilyNames").is_none());
 }
