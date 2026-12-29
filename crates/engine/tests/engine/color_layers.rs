@@ -214,7 +214,7 @@ fn drawn_in_color(width: f64) -> Session {
     s.edit("setup", |font| {
         let mut g = font.glyph_mut("A")?;
         for (id, to) in [("m01", 600.0), ("x1", width)] {
-            let l = g.layer_mut(id).unwrap();
+            let l = g.layers.iter_mut().find(|l| l.id == id).unwrap();
             l.width = to;
             l.shapes.push(Shape::Path(Path::rect(50.0, 0.0, 550.0, 500.0)));
         }
