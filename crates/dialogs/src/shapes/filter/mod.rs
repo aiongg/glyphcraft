@@ -12,13 +12,15 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use egui::{Label, RichText};
+
 use glyphcraft_kit::controls::{button, button_if, check, icon_control, icon_toggle};
 use glyphcraft_kit::engine::cmd::filter::corners_alike;
 use glyphcraft_kit::engine::cmd::match_masters::compatible;
 use glyphcraft_kit::engine::dialog::filters::first_values;
 use glyphcraft_kit::engine::model::{Font, Glyph, Layer, LayerSide, Shape};
 use glyphcraft_kit::engine::{EngineError, Session};
-use glyphcraft_kit::{Cx, Front, Part, Room, RowDef, RowState, Ui, Value, json, plain, size};
+use glyphcraft_kit::{Cx, Front, Look, Part, Room, RowDef, RowState, Ui, Value, json, plain, size};
 use glyphcraft_tools::Selection;
 use glyphcraft_widgets::acting;
 use glyphcraft_widgets::blocks::{Masters, StepList, Tabs, dial, headline_quiet, line, ringed, step_choices};
@@ -737,6 +739,12 @@ fn listed_parts(parts: &[String]) -> String {
     }
 }
 
+/// A line a person reads without pointing at anything.
+fn said_in_words(ui: &mut Ui, words: String) {
+    let quiet = Look::of(ui).quiet;
+    form::row(ui, "", |ui| ui.add(Label::new(RichText::new(words).size(size::WORDS).color(quiet)).wrap()));
+}
+
 /// Whether the drawing `layer` of a glyph matched another master before and doesn't any more.
 fn parted(before: &Glyph, now: &Glyph, layer: &str) -> bool {
     let masters = |glyph: &'_ Glyph| -> Vec<Layer> { glyph.layers.iter().filter(|layer| layer.id == layer.master).cloned().collect() };
@@ -935,7 +943,7 @@ impl Part for FilterWindow {
         }
         let kept_alike = |step: &Step| step.kind == Kind::RoundCorners && step.kind.flag(&step.values, COMPATIBLE);
         if !self.all && about.masters.len() > 1 && step.is_some_and(|step| kept_alike(step) && step.kind.number(&step.values, "radius") > 0.0) {
-            form::row(ui, "", |ui| glyphcraft_widgets::blocks::warning(ui, "The other masters won't match."));
+            said_in_words(ui, "The other masters won't match.".to_owned());
         }
         let mut all = self.all;
         if about.masters.len() > 1 {
@@ -948,7 +956,7 @@ impl Part for FilterWindow {
             form::row(ui, "", |ui| glyphcraft_widgets::blocks::warning(ui, what));
         }
         if let Some((follows, name, master)) = base {
-            form::row(ui, "", |ui| glyphcraft_widgets::blocks::warning(ui, &follows));
+            said_in_words(ui, follows);
             if form::row(ui, "", |ui| button(ui, &format!("Open {name}"))) {
                 cx.close("23.1.1");
                 open_letters(cx, vec![name], master);
