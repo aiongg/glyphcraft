@@ -67,7 +67,7 @@ impl Kerning {
             }
             let (rect, _) = ui.allocate_exact_size(vec2(RULE, size::CONTROL), Sense::hover());
             ui.painter().vline(rect.center().x, rect.shrink(3.0).y_range(), Stroke::new(1.0, Look::of(ui).line));
-            if icon_button(ui, "kern-av", "Kerning Groups…", true) {
+            if icon_button(ui, "kern-groups", "Kerning Groups…", true) {
                 glyphcraft_widgets::kern_pairs::open_groups(cx, "left", None);
             }
             menu_button(ui, "more", "Kerning Menu", true, |ui| menu(ui, cx));

@@ -27,10 +27,10 @@ pub(super) fn at(here: &Here<'_>, place: &Place, mut params: Value) -> Value {
     params
 }
 
-type Step = (&'static str, Value);
+pub(crate) type Step = (&'static str, Value);
 
 /// The commands as one: one step of Undo, and when one of them is refused none takes effect.
-fn batch(label: &str, steps: &[Step]) -> Value {
+pub(crate) fn batch(label: &str, steps: &[Step]) -> Value {
     let steps: Vec<Value> = steps.iter().map(|(command, params)| json!({"command": command, "params": params})).collect();
     json!({"label": label, "steps": steps})
 }
@@ -80,6 +80,16 @@ fn go(desk: &mut Desk, stand: &mut Stand, master: &str, place: &Place) {
     {
         let layer = (place.layer != master).then(|| place.layer.clone());
         tab.open_drawing(Drawing { layer, background: place.background });
+    }
+}
+
+/// Opens the drawing `layer` of the letter in `master`, with `shapes` of it selected.
+pub(crate) fn show_drawing(desk: &mut Desk, stand: &mut Stand, master: &str, layer: &str, shapes: &[usize]) {
+    go(desk, stand, master, &Place::front(layer));
+    if let Front::Tab(id) = stand.front
+        && let Some(tab) = desk.tab_mut(id)
+    {
+        tab.selection.shapes.extend(shapes);
     }
 }
 
@@ -494,7 +504,7 @@ pub(super) fn keep(cx: &Cx<'_>, here: &Here<'_>, every: bool) {
 }
 
 /// One step for each master the letter is drawn in and has no color drawing for, so that the colors are in every weight.
-fn color_steps(font: &Font, glyph: &Glyph) -> Vec<Step> {
+pub(crate) fn color_steps(font: &Font, glyph: &Glyph) -> Vec<Step> {
     let lacks = |master: &str| !glyph.layers.iter().any(|own| own.master == master && own.info.attrs.full_color);
     (font.masters.iter())
         .filter(|master| glyph.layer(&master.id).is_some() && lacks(&master.id))

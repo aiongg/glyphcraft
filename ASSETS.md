@@ -179,7 +179,7 @@ traced from or redrawn after an icon of a reference app. Letters in icons are ou
 | `assets/icons/hscale.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged; its letters are Inter 4.001 outlines (OFL-1.1) | MIT OR Apache-2.0 |
 | `assets/icons/info.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/join.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
-| `assets/icons/kern-av.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/kern-groups.svg` | Interface icon, `@A` | Paul D. Hunt (Adobe) | the outlines of `@` and `A` of Source Sans 3 Semibold, [adobe-fonts/source-sans 3.052R](https://github.com/adobe-fonts/source-sans/releases/tag/3.052R), scaled and set close | OFL-1.1 |
 | `assets/icons/kern-group.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/kern-group-left.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/kern-group-right.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |

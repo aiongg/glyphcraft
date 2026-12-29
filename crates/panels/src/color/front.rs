@@ -1,4 +1,4 @@
-//! The top of Color: the fill and the stroke of the shapes selected in a color drawing as two squares, what is in front
+//! The top of Color: the fill and the stroke of the shapes selected in a color drawing, or of all of it, as two squares, what is in front
 //! of them (nothing, one color, a gradient, the color of the text) and, for a gradient, its bar and the chosen color of
 //! the bar. A color is one of the palette's; a new one is added to the palettes in the same step.
 
@@ -8,12 +8,17 @@ use craft::theme::Srgba;
 use craft::ui::contract::Bind;
 use egui::{Color32, CornerRadius, Mesh, Pos2, Rect, Sense, Shape as Paint, Stroke, StrokeKind, Ui, pos2, vec2};
 use glyphcraft_kit::controls::{fresh, icon_button, words_in};
+use glyphcraft_kit::engine::color::layers::{ColorLayerKind, kind};
+use glyphcraft_kit::engine::color::paint::takes_paint;
+use glyphcraft_kit::engine::color::palette;
 use glyphcraft_kit::engine::model::Shape;
 use glyphcraft_kit::part::Live;
 use glyphcraft_kit::{Ask, Cx, Look, Tool, Value, gap, icons, json, size};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::color_pick::{Picker, Rgba, hex, paint_swatch, parse};
 use glyphcraft_widgets::fields::Num;
+
+use crate::layers::{batch, color_steps, show_drawing};
 
 /// The palette index of the text's color.
 const TEXT: u64 = 0xFFFF;
@@ -36,64 +41,183 @@ const WIDTH: f32 = 62.0;
 /// How far the ends of the bar lie inside the room of the gradient editor.
 const BAR_INSET: f32 = 7.0;
 
-/// The paths selected in the color drawing that is open.
+/// What a color goes to: the shapes selected in the color drawing that is open, or all of it while nothing is selected.
 #[derive(Clone)]
 pub(super) struct Selected {
     glyph: String,
     layer: String,
     shapes: Vec<usize>,
+    /// The paths among them: a component has no stroke of its own.
+    paths: Vec<usize>,
+}
+
+/// A color drawing the letter hasn't got yet, which the first color makes.
+pub(super) struct Lacking {
+    glyph: String,
+    /// The shapes selected in the normal drawing; none for all.
+    shapes: Vec<usize>,
+}
+
+/// Where a color goes.
+pub(super) enum Goes {
+    To(Selected),
+    Lacks(Lacking),
+    /// Nowhere, and what to do first.
+    No(String),
+}
+
+const OPEN_COLOR: &str = "Open a color drawing in Layers";
+
+impl Goes {
+    pub(super) fn of(cx: &Cx<'_>) -> Goes {
+        let no = |words: &str| Goes::No(words.to_owned());
+        let open = cx.tab().filter(|_| cx.tool() != Tool::Text);
+        let found = open.and_then(|tab| Some((tab, cx.font()?, cx.font()?.glyph(tab.open_letter()?)?, cx.layer()?)));
+        let Some((tab, font, glyph, id)) = found else { return no("Open a letter first") };
+        let Some(layer) = glyph.layers.iter().find(|layer| layer.id == id) else { return no("Open a letter first") };
+        if cx.in_background() {
+            return no(OPEN_COLOR);
+        }
+        match kind(layer) {
+            Some(ColorLayerKind::FullColor) => {}
+            Some(ColorLayerKind::Palette(_)) => return no("This drawing has one color: choose it in Layers"),
+            Some(_) => return no(OPEN_COLOR),
+            None => {
+                let master = if layer.is_master_layer() { layer.id.as_str() } else { cx.master().unwrap_or_default() };
+                if !layer.is_master_layer() || glyph.layers.iter().any(|own| own.master == master && kind(own).is_some()) {
+                    return no(OPEN_COLOR);
+                }
+            }
+        }
+        let selection = &tab.selection;
+        let mut picked: Vec<usize> = selection.shapes.iter().copied().chain(selection.points.iter().map(|point| point.0)).collect();
+        picked.sort_unstable();
+        picked.dedup();
+        picked.retain(|at| *at < layer.shapes.len());
+        let whole = picked.is_empty();
+        if whole {
+            picked = (0..layer.shapes.len()).collect();
+        }
+        let mut keeps = None;
+        let shapes: Vec<usize> = (picked.into_iter())
+            .filter(|at| {
+                let Some(shape) = layer.shapes.get(*at) else { return false };
+                let takes = takes_paint(font, &layer.master, shape);
+                if let (false, Shape::Component(own)) = (takes, shape) {
+                    keeps = Some(own.glyph.as_str());
+                }
+                takes
+            })
+            .collect();
+        if shapes.is_empty() {
+            return match keeps {
+                Some(name) => Goes::No(format!("“{name}” keeps the colors of its own color drawing")),
+                None if whole => no("Draw something first"),
+                None => no("Select a shape"),
+            };
+        }
+        if kind(layer).is_none() {
+            return Goes::Lacks(Lacking { glyph: glyph.name.clone(), shapes: if whole { Vec::new() } else { shapes } });
+        }
+        let paths = shapes.iter().copied().filter(|at| matches!(layer.shapes.get(*at), Some(Shape::Path(_)))).collect();
+        Goes::To(Selected { glyph: glyph.name.clone(), layer: id.to_owned(), shapes, paths })
+    }
+
+    pub(super) fn selected(&self) -> Option<&Selected> {
+        match self {
+            Goes::To(selected) => Some(selected),
+            _ => None,
+        }
+    }
+
+    /// Why the controls are gray. `none`: the palette has no color yet.
+    fn why(&self, none: bool) -> Option<&str> {
+        match self {
+            Goes::To(_) => None,
+            Goes::Lacks(_) if none => Some("Add a color with + below, then click it: that makes a color drawing"),
+            Goes::Lacks(_) => Some("Click a color below: it makes a color drawing"),
+            Goes::No(why) => Some(why),
+        }
+    }
+}
+
+impl Lacking {
+    /// Makes a color drawing in every master, as the menu of Layers does, fills it with the palette's color `row`, and
+    /// opens the one of the master in hand.
+    pub(super) fn fill(&self, cx: &Cx<'_>, row: usize) {
+        let (Some(font), Some(master)) = (cx.font(), cx.master()) else { return };
+        let Some(glyph) = font.glyph(&self.glyph) else { return };
+        // Another master can be empty, drawn otherwise or have fewer colors: its drawing gets no color.
+        let takes_color = |id: &str| {
+            let Some(layer) = glyph.layer(id) else { return false };
+            let takes = |shape: &Shape| takes_paint(font, id, shape);
+            let shapes = match self.shapes.as_slice() {
+                [] => layer.shapes.iter().any(takes),
+                picked => picked.iter().all(|at| layer.shapes.get(*at).is_some_and(takes)),
+            };
+            shapes && palette::read(font, Some(id)).is_ok_and(|palettes| row < palettes.rows())
+        };
+        let filled: Vec<String> = font.masters.iter().map(|one| one.id.clone()).filter(|id| id == master || takes_color(id)).collect();
+        let (steps, master) = (color_steps(font, glyph), master.to_owned());
+        let (name, shapes) = (self.glyph.clone(), self.shapes.clone());
+        cx.work(move |session, desk, stand| {
+            // Two batches: after every command of its own the whole font is checked for what its file can't hold.
+            let done = session.one_step("Color Letter", |session| {
+                let made = session.execute("command.batch", &batch("Color Letter", &steps))?;
+                let mut own = None;
+                let mut fills = Vec::new();
+                for made in made["results"].as_array().into_iter().flatten() {
+                    let (Some(layer), Some(of)) = (made["layer"].as_str(), made["master"].as_str()) else { continue };
+                    if !filled.iter().any(|id| id == of) {
+                        continue;
+                    }
+                    let mut params = json!({"glyph": name, "layer": layer, "color": {"palette": row}});
+                    if let Some(map) = params.as_object_mut().filter(|_| !shapes.is_empty()) {
+                        map.insert("shapes".to_owned(), json!(shapes));
+                    }
+                    fills.push(("attributes.setFillColor", params));
+                    if of == master {
+                        own = Some(layer.to_owned());
+                    }
+                }
+                session.execute("command.batch", &batch("Color Letter", &fills))?;
+                Ok(own)
+            });
+            match done {
+                Ok(Some(layer)) => {
+                    show_drawing(desk, stand, &master, &layer, &shapes);
+                    None
+                }
+                Ok(None) => None,
+                Err(error) => Some(glyphcraft_kit::plain(&error)),
+            }
+        });
+    }
 }
 
 impl Selected {
-    pub(super) fn of(cx: &Cx<'_>) -> Option<Selected> {
-        let tab = cx.tab().filter(|_| cx.tool() != Tool::Text)?;
-        let glyph = cx.font()?.glyph(tab.open_letter()?)?;
-        let id = cx.layer()?;
-        let layer = glyph.layers.iter().find(|layer| layer.id == id).filter(|layer| layer.info.attrs.full_color)?;
-        let selection = &tab.selection;
-        let mut shapes: Vec<usize> = selection.shapes.iter().copied().chain(selection.points.iter().map(|point| point.0)).collect();
-        shapes.sort_unstable();
-        shapes.dedup();
-        shapes.retain(|at| matches!(layer.shapes.get(*at), Some(Shape::Path(_))));
-        (!shapes.is_empty()).then(|| Selected { glyph: glyph.name.clone(), layer: id.to_owned(), shapes })
+    /// `params` with the shapes they are about.
+    fn on(&self, params: Value) -> Value {
+        self.about(params, &self.shapes)
     }
 
-    /// Every path of the color layer one works in: what a color goes to while nothing is selected.
-    pub(super) fn all(cx: &Cx<'_>) -> Option<Selected> {
-        let tab = cx.tab().filter(|_| cx.tool() != Tool::Text)?;
-        let glyph = cx.font()?.glyph(tab.open_letter()?)?;
-        let id = cx.layer()?;
-        let layer = glyph.layers.iter().find(|layer| layer.id == id).filter(|layer| layer.info.attrs.full_color)?;
-        let shapes: Vec<usize> = layer.shapes.iter().enumerate().filter(|(_, shape)| matches!(shape, Shape::Path(_))).map(|(at, _)| at).collect();
-        (!shapes.is_empty()).then(|| Selected { glyph: glyph.name.clone(), layer: id.to_owned(), shapes })
+    /// `params` with the paths among them: what has a stroke.
+    fn on_paths(&self, params: Value) -> Value {
+        self.about(params, &self.paths)
     }
 
-    /// Why a color can't go to the shapes that are selected: the drawing one works in is no color layer.
-    pub(super) fn lacks_color_layer(cx: &Cx<'_>) -> Option<&'static str> {
-        let tab = cx.tab().filter(|_| cx.tool() != Tool::Text)?;
-        let glyph = cx.font()?.glyph(tab.open_letter()?)?;
-        let id = cx.layer()?;
-        let layer = glyph.layers.iter().find(|layer| layer.id == id).filter(|layer| !layer.info.attrs.full_color)?;
-        if tab.selection.shapes.is_empty() && tab.selection.points.is_empty() {
-            return None;
-        }
-        let master = if layer.is_master_layer() { layer.id.as_str() } else { cx.master()? };
-        let has = glyph.layers.iter().any(|other| other.info.attrs.full_color && other.master == master);
-        Some(if has { "Colors go on a color layer: choose it in Layers" } else { "Colors need a color layer: add one with + at the foot of Layers" })
-    }
-
-    /// `params` with the paths they are about.
-    fn on(&self, mut params: Value) -> Value {
+    fn about(&self, mut params: Value, shapes: &[usize]) -> Value {
         if let Some(map) = params.as_object_mut() {
             map.insert("glyph".to_owned(), Value::from(self.glyph.as_str()));
             map.insert("layer".to_owned(), Value::from(self.layer.as_str()));
-            map.insert("shapes".to_owned(), json!(self.shapes));
+            map.insert("shapes".to_owned(), json!(shapes));
         }
         params
     }
 
     fn step(&self, command: &str, params: Value) -> Value {
-        json!({"command": command, "params": self.on(params)})
+        let params = if command.contains("Stroke") { self.on_paths(params) } else { self.on(params) };
+        json!({"command": command, "params": params})
     }
 }
 
@@ -137,7 +261,7 @@ enum Kind {
 }
 
 impl Told {
-    /// `None` for paths that differ.
+    /// `None` for shapes that differ.
     fn fill(&self) -> Option<Kind> {
         if self.any_gradient {
             return self.shared["gradientType"].as_str().map(|_| Kind::Gradient);
@@ -208,6 +332,8 @@ pub(super) struct Front {
     bar: Option<(Vec<Value>, GradientStops)>,
     /// The stops that all selected paths share, as they were when the panel was drawn last.
     stops: Option<Vec<Value>>,
+    /// Whether any of the shapes has a gradient, which goes when they all get one color.
+    any_gradient: bool,
     /// Where the bar lay when it was drawn last.
     bar_place: Option<Rect>,
     /// Whether the stroke was without a width when the pointer went down: each step of a drag replaces the one before,
@@ -217,13 +343,16 @@ pub(super) struct Front {
 
 impl Front {
     /// Draws the top of the panel. Gives the place in the palette of the color in front.
-    pub(super) fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, on: Option<&Selected>, palette: &Palette<'_>) -> Option<usize> {
+    pub(super) fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, goes: &Goes, palette: &Palette<'_>) -> Option<usize> {
+        let on = goes.selected();
         let answer = on.and_then(|on| self.asked.get(ui, cx, "attributes.describe", &on.on(json!({}))));
         let told =
             answer.map(|answer| Told { any_gradient: answer.value["anyGradient"].as_bool() == Some(true), shared: answer.value["shared"].clone() });
         self.bar_place = None;
+        self.any_gradient = told.as_ref().is_some_and(|told| told.any_gradient);
         self.stops = told.as_ref().and_then(|told| told.stops().cloned());
         let selection = on.zip(told.as_ref());
+        let why = goes.why(palette.colors.is_empty());
         if !ui.input(|input| input.pointer.any_down()) {
             self.widthless = told.as_ref().is_some_and(Told::thin);
         }
@@ -231,10 +360,10 @@ impl Front {
             ui.spacing_mut().item_spacing = vec2(gap::S, gap::S);
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = gap::M;
-                self.pair(ui, cx, selection, palette);
+                self.pair(ui, cx, selection, palette, why);
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing = vec2(gap::XS, gap::S);
-                    self.kinds(ui, cx, selection, palette);
+                    self.kinds(ui, cx, selection, palette, why);
                     let Some((on, told)) = selection else { return };
                     if !self.stroke && told.fill() == Some(Kind::Gradient) {
                         gradient_kinds(ui, cx, on, told);
@@ -281,7 +410,7 @@ impl Front {
     }
 
     /// The two squares. A click brings one to the front; one in front with one color opens the picker.
-    fn pair(&mut self, ui: &mut Ui, cx: &Cx<'_>, selection: Option<(&Selected, &Told)>, palette: &Palette<'_>) {
+    fn pair(&mut self, ui: &mut Ui, cx: &Cx<'_>, selection: Option<(&Selected, &Told)>, palette: &Palette<'_>, why: Option<&str>) {
         let (area, _) = ui.allocate_exact_size(vec2(PAIR, PAIR), Sense::hover());
         let fill = Rect::from_min_size(area.min, vec2(SQUARE, SQUARE));
         let stroke = Rect::from_min_size(area.max - vec2(SQUARE, SQUARE), vec2(SQUARE, SQUARE));
@@ -307,7 +436,7 @@ impl Front {
                 ui.painter().rect(hole, 2.0, look.pane, Stroke::new(1.0, look.edge), StrokeKind::Inside);
             }
             ui.painter().rect_stroke(rect, size::RADIUS, Stroke::new(1.0, look.quiet.gamma_multiply(0.5)), StrokeKind::Inside);
-            let response = response.on_hover_text(hint(name, selection.is_some()));
+            let response = response.on_hover_text(hint(name, why.or(no_stroke(selection).filter(|_| is_stroke))));
             if self.stroke == is_stroke {
                 front = Some(response);
             } else if response.clicked() && fresh(ui) {
@@ -315,6 +444,9 @@ impl Front {
             }
         }
         let (Some(response), Some((on, told))) = (front, selection) else { return };
+        if self.stroke && on.paths.is_empty() {
+            return;
+        }
         let (kind, color) = match self.stroke {
             true => (told.stroke(), &told.shared["strokeColor"]),
             false => (told.fill(), &told.shared["fill"]),
@@ -383,7 +515,8 @@ impl Front {
     }
 
     /// None, one color, gradient, the color of the text; for the stroke the first two, and its width at the end.
-    fn kinds(&mut self, ui: &mut Ui, cx: &Cx<'_>, selection: Option<(&Selected, &Told)>, palette: &Palette<'_>) {
+    fn kinds(&mut self, ui: &mut Ui, cx: &Cx<'_>, selection: Option<(&Selected, &Told)>, palette: &Palette<'_>, why: Option<&str>) {
+        let why = why.or(no_stroke(selection).filter(|_| self.stroke));
         const ALL: [(Kind, &str); 4] = [(Kind::None, "None"), (Kind::One, "One Color"), (Kind::Gradient, "Gradient"), (Kind::Text, "Text Color")];
         let count = if self.stroke { 2 } else { ALL.len() };
         let shown = ALL.get(..count).unwrap_or_default();
@@ -391,7 +524,7 @@ impl Front {
         ui.horizontal(|ui| {
             let names: Vec<&str> = shown.iter().map(|(_, name)| *name).collect();
             let at = shown.iter().position(|(kind, _)| Some(*kind) == now);
-            let picked = segments(ui, &names, at, selection.is_some(), |ui, at, rect| {
+            let picked = segments(ui, &names, at, why, |ui, at, rect| {
                 let look = Look::of(ui);
                 let mark = Rect::from_center_size(rect.center(), vec2(14.0, 14.0));
                 match shown.get(at).map(|(kind, _)| *kind) {
@@ -412,12 +545,12 @@ impl Front {
                 }
             }
             if self.stroke
-                && let Some((on, told)) = selection
+                && let Some((on, told)) = selection.filter(|(on, _)| !on.paths.is_empty())
             {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let width = told.shared["strokeWidth"].as_f64().or(Some(0.0).filter(|_| told.thin()));
                     if let Some(width) = Num::shared("Stroke Width", width).icon("stroke-width").between(0.0, 10_000.0).show(ui, WIDTH) {
-                        cx.run("attributes.setStrokeWidth", on.on(json!({"width": width.clamp(0.0, 10_000.0)})));
+                        cx.run("attributes.setStrokeWidth", on.on_paths(json!({"width": width.clamp(0.0, 10_000.0)})));
                     }
                 });
             }
@@ -456,7 +589,7 @@ impl Front {
     fn to_stroke(&mut self, cx: &Cx<'_>, on: &Selected, told: &Told, palette: &Palette<'_>, to: Kind) {
         self.open = Open::None;
         if to == Kind::None {
-            cx.run("attributes.removeStroke", on.on(json!({})));
+            cx.run("attributes.removeStroke", on.on_paths(json!({})));
             return;
         }
         let (at, add) = palette.place(palette.colors.first().copied().unwrap_or([0, 0, 0, 255]));
@@ -510,7 +643,8 @@ impl Front {
                         Value::from(hex([r, g, b, (share * 255.0).round() as u8]))
                     }
                 };
-                cx.run(command, on.on(json!({"color": color})));
+                let params = json!({"color": color});
+                cx.run(command, if self.stroke { on.on_paths(params) } else { on.on(params) });
             }
         };
         // Where the name or code would be cut beside the field, the field stands below it.
@@ -657,47 +791,38 @@ impl Front {
         cx.run("attributes.setGradientStops", on.on(json!({"stops": new})));
     }
 
-    /// Gives the color in front the palette's color `row`: the fill or the stroke, or the chosen color of the gradient.
-    pub(super) fn use_color(&self, cx: &Cx<'_>, on: &Selected, row: usize) {
+    /// Gives the color in front the palette's color `row`: the fill or the stroke, or the chosen color of the gradient. `add`
+    /// is the step that puts the color into the palettes first.
+    pub(super) fn use_color(&self, cx: &Cx<'_>, on: &Selected, row: usize, add: Option<Value>) {
         let color = json!({"palette": row});
-        if !self.stroke
-            && let Some(mut stops) = self.stops.clone()
-        {
-            let at = self.stop;
-            for (index, stop) in stops.iter_mut().enumerate() {
-                let new = if index == at { color.clone() } else { written(&stop["color"]) };
-                *stop = json!({"offset": stop["offset"], "color": new});
+        let mut steps: Vec<Value> = add.into_iter().collect();
+        let label = if self.stroke {
+            if on.paths.is_empty() {
+                cx.say(NO_STROKE);
+                return;
             }
-            cx.run("attributes.setGradientStops", on.on(json!({"stops": stops})));
-            return;
-        }
-        if self.stroke {
-            let mut steps = Vec::new();
             if self.widthless {
                 steps.push(on.step("attributes.setStrokeWidth", json!({"width": FIRST_WIDTH})));
             }
             steps.push(on.step("attributes.setStrokeColor", json!({"color": color})));
-            cx.run("command.batch", json!({"label": "Set Stroke Color", "steps": steps}));
-        } else {
-            fill(cx, on, row);
-        }
-    }
-}
-
-/// Fills the paths with the palette's color `row`.
-pub(super) fn fill(cx: &Cx<'_>, on: &Selected, row: usize) {
-    let color = json!({"palette": row});
-    // Paths of which only some have a gradient lose it in the same step.
-    let (on, params) = (on.clone(), on.on(json!({})));
-    cx.work(move |session, _, _| {
-        let done = session.one_step("Set Fill Color", |session| {
-            if session.query("attributes.describe", &params)?["anyGradient"].as_bool() == Some(true) {
-                session.execute("attributes.removeGradient", &params)?;
+            "Set Stroke Color"
+        } else if let Some(mut stops) = self.stops.clone() {
+            for (index, stop) in stops.iter_mut().enumerate() {
+                let new = if index == self.stop { color.clone() } else { written(&stop["color"]) };
+                *stop = json!({"offset": stop["offset"], "color": new});
             }
-            session.execute("attributes.setFillColor", &on.on(json!({"color": color})))
-        });
-        done.err().map(|error| glyphcraft_kit::plain(&error))
-    });
+            steps.push(on.step("attributes.setGradientStops", json!({"stops": stops})));
+            "Set Gradient Stops"
+        } else {
+            // Shapes of which only some have a gradient lose it in the same step.
+            if self.any_gradient {
+                steps.push(on.step("attributes.removeGradient", json!({})));
+            }
+            steps.push(on.step("attributes.setFillColor", json!({"color": color})));
+            "Set Fill Color"
+        };
+        cx.run("command.batch", json!({"label": label, "steps": steps}));
+    }
 }
 
 /// Linear, radial, around a point, and the button that turns the gradient round.
@@ -705,7 +830,7 @@ fn gradient_kinds(ui: &mut Ui, cx: &Cx<'_>, on: &Selected, told: &Told) {
     const KINDS: [(&str, &str); 3] = [("linear", "Linear"), ("radial", "Radial"), ("conic", "Around a Point")];
     let now = KINDS.iter().position(|(kind, _)| Some(*kind) == told.shared["gradientType"].as_str());
     ui.horizontal(|ui| {
-        let picked = segments(ui, &KINDS.map(|(_, name)| name), now, true, |ui, at, rect| {
+        let picked = segments(ui, &KINDS.map(|(_, name)| name), now, None, |ui, at, rect| {
             if let Some((kind, _)) = KINDS.get(at) {
                 paint_kind(ui, Rect::from_center_size(rect.center(), vec2(14.0, 14.0)), kind);
             }
@@ -728,15 +853,22 @@ fn gradient_kinds(ui: &mut Ui, cx: &Cx<'_>, on: &Selected, told: &Told) {
     });
 }
 
-/// The name of a button of the fill and the stroke, and what to do first while it can't be used.
-fn hint(name: &str, usable: bool) -> String {
-    if usable { name.to_owned() } else { format!("{name}. Select a shape.") }
+const NO_STROKE: &str = "A component has no stroke of its own";
+
+/// Why there is no stroke to set: only components are meant.
+fn no_stroke(selection: Option<(&Selected, &Told)>) -> Option<&'static str> {
+    selection.is_some_and(|(on, _)| on.paths.is_empty()).then_some(NO_STROKE)
+}
+
+/// The name of a button of the fill and the stroke, and why it can't be used.
+fn hint(name: &str, why: Option<&str>) -> String {
+    why.map_or_else(|| name.to_owned(), |why| format!("{name}. {why}."))
 }
 
 /// A row of choices with a drawing each, on a gray track; gives the one that was clicked. `now` is none when the things it
-/// stands for differ.
-fn segments(ui: &mut Ui, names: &[&str], now: Option<usize>, enabled: bool, paint: impl Fn(&Ui, usize, Rect)) -> Option<usize> {
-    let look = Look::of(ui);
+/// stands for differ, `why` says why none can be chosen.
+fn segments(ui: &mut Ui, names: &[&str], now: Option<usize>, why: Option<&str>, paint: impl Fn(&Ui, usize, Rect)) -> Option<usize> {
+    let (look, enabled) = (Look::of(ui), why.is_none());
     let width = SEGMENT.x * names.len() as f32 + 4.0;
     let (track, _) = ui.allocate_exact_size(vec2(width, SEGMENT.y + 4.0), Sense::hover());
     ui.painter().rect_filled(track, size::RADIUS, look.band);
@@ -756,7 +888,7 @@ fn segments(ui: &mut Ui, names: &[&str], now: Option<usize>, enabled: bool, pain
         if !enabled {
             ui.painter().rect_filled(rect, size::RADIUS, look.pane.gamma_multiply(0.6));
         }
-        if response.on_hover_text(hint(name, enabled)).clicked() && enabled && fresh(ui) {
+        if response.on_hover_text(hint(name, why)).clicked() && enabled && fresh(ui) {
             picked = Some(at);
         }
     }

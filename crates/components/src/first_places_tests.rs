@@ -378,8 +378,7 @@ fn a_mark_on_a_new_base_stands_as_in_the_letters_that_have_it() {
 }
 
 /// The first accent of a font: the letter is built with a dot that is not drawn yet. The dot has its place as soon as its
-/// outline is closed, and with the second dot of a dieresis the place goes to the middle of both. Once a person moved it,
-/// it stays.
+/// outline is closed. No shape that comes in after that moves it.
 #[test]
 fn a_mark_drawn_after_the_letter_was_built_gets_its_places() {
     let mut font = font(&[("A", Some(A), &[]), ("dieresiscomb", None, &[])]);
@@ -401,19 +400,12 @@ fn a_mark_drawn_after_the_letter_was_built_gets_its_places() {
     let one = after(&font, one);
     assert_eq!(part(&one, "Adieresis", 1), (260.0, 760.0, 340.0, 840.0));
 
-    let second = || vec![Shape::Path(Path::rect(300.0, 760.0, 380.0, 840.0))];
+    let first = anchors(&one, "dieresiscomb");
     let mut two = one.clone();
-    shapes(&mut two, "dieresiscomb", second());
+    shapes(&mut two, "dieresiscomb", vec![Shape::Path(Path::rect(300.0, 760.0, 380.0, 840.0))]);
     let two = after(&one, two);
-    assert_eq!(anchors(&two, "dieresiscomb"), [("_top".to_string(), 240.0, 700.0), ("top".to_string(), 240.0, 840.0)]);
-    assert_eq!(part(&two, "Adieresis", 1), (160.0, 760.0, 440.0, 840.0));
-
-    let mut moved = one.clone();
-    moved.glyph_mut("dieresiscomb").unwrap().layer_mut(MASTER).unwrap().anchors[0].x = 120.0;
-    let moved = after(&one, moved);
-    let mut more = moved.clone();
-    shapes(&mut more, "dieresiscomb", second());
-    assert_eq!(anchors(&after(&moved, more), "dieresiscomb")[0], ("_top".to_string(), 120.0, 700.0));
+    assert_eq!(anchors(&two, "dieresiscomb"), first, "a second shape");
+    assert_eq!(part(&two, "Adieresis", 1), (260.0, 760.0, 540.0, 840.0));
 }
 
 /// The places a mark got while it was empty follow its first drawing, also when its width changed since. One that a person moved

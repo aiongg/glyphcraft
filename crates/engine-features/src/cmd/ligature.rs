@@ -16,7 +16,7 @@ use glyphcraft_components::compose::{composite_glyph, is_mark};
 use glyphcraft_features::auto::{AutoContext, POSITIONAL_SUFFIXES, rule_of_name};
 use glyphcraft_features::registry::optional;
 use glyphcraft_features::rules::{RuleKind, edit};
-use glyphcraft_model::glyphdata::{Direction as Written, GlyphData};
+use glyphcraft_model::glyphdata::{Direction as Written, GlyphData, SubCategory};
 use glyphcraft_model::{Alignment, Component, Font, Glyph, KernWrite, MAX_NAME_LEN, Shape, glyph_props, insert_by_sort_key};
 use glyphcraft_spacing::kerning::{Direction, GroupSide, KernIndex, Position, facing};
 use serde_json::{Value, json};
@@ -387,6 +387,20 @@ fn has_anchor(font: &Font, name: &str, anchor: &str) -> bool {
     layer.is_some_and(|l| l.anchors.iter().any(|a| a.name == anchor))
 }
 
+/// Where the name of `glyph` says nothing, its category and script are those of its first part. It is a ligature all the
+/// same, and has a case only when all `letters` have the same.
+fn as_ligature(font: &Font, data: &GlyphData, glyph: &mut Glyph, letters: &[String]) {
+    if data.lookup(&glyph.name, &glyph.unicodes).category.is_some() || glyph.info.category.is_none() {
+        return;
+    }
+    glyph.info.sub_category = Some(SubCategory::Ligature.as_str().to_string());
+    let mut cases = letters.iter().filter_map(|l| font.glyph(l)).map(|g| glyph_props(g, data, false).case.value);
+    let first = cases.next().flatten();
+    if !cases.all(|case| case == first) {
+        glyph.info.case = None;
+    }
+}
+
 /// The glyph `name` of `letters`, or of ligatures of them, as components, in every master at their kerned distance.
 fn drawn(font: &Font, data: &GlyphData, name: &str, letters: &[String], rtl: bool) -> std::result::Result<Glyph, String> {
     // From left to right, as shapes stand in a layer.
@@ -565,7 +579,8 @@ fn make(s: &mut Session, v: &Value) -> Result<Value> {
             if rtl && joins_by_anchors(s.font()?, &letters) && !joins_by_anchors(s.font()?, &parts) {
                 parts.clone_from(&letters);
             }
-            let drawn = drawn(s.font()?, &data, &glyph, &parts, rtl).map_err(|e| p.bad(e))?;
+            let mut drawn = drawn(s.font()?, &data, &glyph, &parts, rtl).map_err(|e| p.bad(e))?;
+            as_ligature(s.font()?, &data, &mut drawn, &letters);
             s.edit(LABEL, |font| Ok(insert_by_sort_key(font, &data, vec![drawn])?))?;
             let (left, right) = if rtl { (letters.last(), letters.first()) } else { (letters.first(), letters.last()) };
             for (side, letter) in [(GroupSide::Left, left), (GroupSide::Right, right)] {

@@ -19,7 +19,9 @@ details = [
   "**Gradient:** a click on the bar adds a color, one dragged off it is removed, and a color of a palette can be dragged onto it.",
   "**Palettes:** columns with their names, the named colors as rows. The chosen column is the one the canvas shows.",
   "**Colors:** a click uses one, a double click changes it.",
-  "**Nothing selected:** The squares are gray.",
+  "**Nothing selected:** it is about all shapes of the color drawing.",
+  "**A new color** goes to what is selected at once.",
+  "**No color drawing:** a click on a color makes one. If the letter has one that isn’t open, the squares are gray and say why.",
 ]
 rows = [
   { label = "Fill and stroke", serves = ["16.1.2"], note = "none, one color, gradient or the color of the text; the stroke: none or one color, and its width" },

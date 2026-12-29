@@ -47,8 +47,8 @@
 
 use std::collections::HashSet;
 
-use glyphcraft_glyphdata::{Case, Category, GlyphData, MAX_DECOMPOSITION_DEPTH, code_point_name};
-use glyphcraft_model::{Component, Font, Glyph, Layer, MAX_NAME_LEN, Shape};
+use glyphcraft_glyphdata::{Case, Category, Direction, GlyphData, MAX_DECOMPOSITION_DEPTH, code_point_name};
+use glyphcraft_model::{Component, Font, Glyph, Layer, MAX_NAME_LEN, Shape, glyph_props};
 
 use crate::{ComponentsError, MAX_COMPONENT_DEPTH, MAX_RECIPE_PARTS, align, dotted, figures, first_places, forms};
 
@@ -194,6 +194,7 @@ pub fn composite_glyph_among(pairs: &first_places::Pairs, data: &GlyphData, name
             g
         }
     };
+    take_class(font, data, &mut glyph, parts);
     if figures::in_a_circle(font, data, name, parts) {
         return figures::circle_around(font, glyph, parts);
     }
@@ -324,6 +325,40 @@ pub(crate) fn suffixed(name: &str, suffix: Option<&str>) -> String {
     match suffix {
         Some(s) => format!("{name}.{s}"),
         None => name.to_string(),
+    }
+}
+
+/// Gives `glyph`, built of `parts` of `font`, the category, subcategory, script, case and direction of its base: the first
+/// part that is no mark, or the first of marks alone. Only a glyph whose category nobody knows gets them, and what it
+/// stores stays. A helper glyph (`_…`) has none by its name.
+pub fn take_class(font: &Font, data: &GlyphData, glyph: &mut Glyph, parts: &[String]) {
+    if glyph.name.starts_with('_') {
+        return;
+    }
+    let own = glyph_props(glyph, data, false);
+    if own.category.value.is_some() {
+        return;
+    }
+    let base = parts.iter().find(|part| !is_mark(font, data, part)).or(parts.first());
+    let Some(base) = base.and_then(|part| font.glyph(part)) else { return };
+    let from = glyph_props(base, data, false);
+    if from.category.value.is_none() {
+        return;
+    }
+    let ltr = |direction: &Option<String>| direction.as_deref() == Some(Direction::Ltr.as_str());
+    if glyph.info.direction.is_none() && ltr(&own.direction.value) && !ltr(&from.direction.value) {
+        glyph.info.direction = from.direction.value;
+    }
+    let info = &mut *glyph.info;
+    info.category = from.category.value;
+    for (stored, known, given) in [
+        (&mut info.sub_category, own.sub_category.value, from.sub_category.value),
+        (&mut info.script, own.script.value, from.script.value),
+        (&mut info.case, own.case.value, from.case.value),
+    ] {
+        if stored.is_none() && known.is_none() {
+            *stored = given;
+        }
     }
 }
 
