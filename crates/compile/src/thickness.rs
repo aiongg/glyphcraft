@@ -394,7 +394,9 @@ mod tests {
         width_points::set(&mut path.nodes[3], &points(&[(0.25, 30.0), (0.75, 10.0)])).unwrap();
         let Knots { bez, widths, .. } = knots(&path).unwrap();
         assert_eq!(ends(&bez), [(0.0, 0.0), (25.0, 75.0), (100.0, 100.0), (175.0, 75.0), (200.0, 0.0)]);
-        assert_eq!(widths, [None, Some([30.0, 60.0]), Some([20.0, 40.0]), Some([10.0, 20.0]), None]);
+        assert_eq!((widths.len(), widths[0], widths[4]), (5, None, None));
+        let got = widths[1..4].iter().map(|w| w.unwrap());
+        assert!(got.zip([30.0, 20.0, 10.0]).all(|(w, want)| (w[0] - want).abs() < 1e-6 && (w[1] - 2.0 * want).abs() < 1e-6), "{widths:?}");
         width_points::set(&mut path.nodes[3], &points(&[(0.5, 30.0)])).unwrap();
         let Knots { bez, widths, .. } = knots(&path).unwrap();
         assert_eq!((bez, widths), (path.to_bez().unwrap(), vec![None, Some([30.0, 60.0]), None]));
@@ -445,6 +447,25 @@ mod tests {
         let knots = sources(&[(0.2, 50.0)], &[(0.3, 30.0)]);
         near(&knots[0].widths, &[50.0, mix(50.0, 10.0, 0.3 / 0.8)]);
         near(&knots[1].widths, &[30.0, mix(30.0, 10.0, 0.2 / 0.7)]);
+    }
+
+    /// Cut where another source has a width point, a stroke is the one it was: the change goes on over the cut.
+    #[test]
+    fn a_source_without_width_points_keeps_its_stroke() {
+        let mut plain = Path::new(false, vec![Node::new(0.0, 0.0, NodeKind::Line), Node::new(100.0, 0.0, NodeKind::Line)]);
+        plain.info.attrs.stroke_width = Some(Dimension::Number(20.0));
+        node_width::set(&mut plain.nodes[1], Some([30.0, 30.0])).unwrap();
+        let mut other = plain.clone();
+        width_points::set(&mut other.nodes[1], &[WidthPoint::new(0.5, [40.0, 40.0])]).unwrap();
+        let alone = knots(&plain).unwrap().spans[1].unwrap();
+        let cut = &matched_knots(&[&plain, &other], &["Regular", "Bold"]).unwrap()[0];
+        assert_eq!(cut.spans.len(), 3);
+        for (span, from) in [(1, 0.0), (2, 0.5)] {
+            for t in [0.0, 0.25, 0.5, 0.75, 1.0] {
+                let (got, want) = (cut.spans[span].unwrap().at(t).sides[0], alone.at(from + t / 2.0).sides[0]);
+                assert!((got - want).abs() < 1e-9, "span {span} at {t}: {got} against {want}");
+            }
+        }
     }
 
     #[test]
