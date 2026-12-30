@@ -280,10 +280,10 @@ how = "⌘, or *GlyphCraft › Settings…*."
 key = "⌘,"
 when = "v1"
 ref = "DesignCraft"
-serves = ["12.2.1", "12.2.2", "12.2.3", "12.2.4", "12.2.11", "12.2.12", "12.2.13"]
+serves = ["12.2.1", "12.2.2", "12.2.3", "12.2.4", "12.2.11", "12.2.12", "12.2.13", "12.2.14", "10.2.1", "14.1.2", "15.1"]
 rows = [
   { heading = "Appearance", serves = ["12.2.2", "12.2.4", "12.2.10", "12.2.11", "12.2.13"], note = "the pages stand at the left, each with its icon; every choice is a small picture of what it gives" },
-  { label = "Mode", serves = ["12.2.2"], note = "*As the Computer*, *Light* or *Dark*, each a small window" },
+  { label = "Mode", serves = ["12.2.2"], note = "*System*, *Light* or *Dark*, each a small window" },
   { label = "White Canvas", serves = ["12.2.2"], note = "in dark mode; on at the start" },
   { label = "White Glyphs View", serves = ["12.2.2"], note = "in dark mode" },
   { label = "Accent Color", serves = ["12.2.11"], note = "round dots *Wine*, *Blue*, *Green*, *Gray* and one that opens *Choose a Color*" },
@@ -299,6 +299,11 @@ rows = [
   { heading = "Colors", serves = ["12.2.4"], note = "two canvases, *Light* and *Dark*, with letters of the open font in the colors as they are set" },
   { label = "Colors", serves = ["12.2.4"], note = "a square for light and one for dark, then the name; a click opens *Choose a Color*" },
   { label = "Reset", serves = ["12.2.4"], note = "an arrow on a row that was changed takes back both colors" },
+  { label = "Labels", serves = ["10.2.1"], note = "a name of your own for each of the twelve colors" },
+  { heading = "Files", serves = ["12.2.14", "14.1.2", "15.1"] },
+  { label = "Show Start Window", serves = ["12.2.14"], note = "when no font is open" },
+  { label = "Keep Components in Place", serves = ["14.1.2"], note = "for fonts you open" },
+  { label = "ttfautohint", serves = ["15.1"], note = "where the program is" },
   { heading = "Language", serves = ["12.2.3"], when = "later", note = "comes with a second language of the app" },
   { label = "App Language", serves = ["12.2.3"], when = "later" },
   { heading = "Shortcuts", serves = ["12.2.1"] },
@@ -582,4 +587,20 @@ rows = [
   { label = "Page", serves = ["1.5.4"], note = "the lines of each page with a box around each letter; a click on a line types what it says" },
   { label = "Letters", serves = ["1.5.4"], note = "a row for each letter with all its examples, best first; for print the average is the first" },
   { label = "Outlines", serves = ["1.5.4"], note = "each line of the page above the same line in the traced letters; tools and numbers change them before they are added" },
+]
+
+[[group.f]]
+id = "22.2.20"
+name = "Links"
+what = "The files the font links to, and the glyphs that use each."
+how = "*Font › Links…*, or right-click a picture › *Show in Links*."
+when = "v1"
+ref = "DesignCraft"
+serves = ["1.5.7"]
+rows = [
+  { label = "Files", serves = ["1.5.7"], note = "at the left, each with the number of glyphs; a sign when it is missing or has changed" },
+  { label = "Glyphs", serves = ["1.5.7"], note = "at the right, each with its part of the picture; double-click opens one" },
+  { label = "Relink…", serves = ["1.5.7"], note = "for all glyphs of the file" },
+  { label = "Update", serves = ["1.5.7"], note = "when the file has changed" },
+  { label = "Copy to Font Folder", serves = ["1.5.7", "14.1.9"] },
 ]

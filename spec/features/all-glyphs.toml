@@ -247,6 +247,7 @@ when = "v1"
 ref = "Glyphs"
 details = [
   "Twelve colors; ✕ removes the label.",
+  "Names of your own: *Settings › Colors › Labels*. *(ours)*",
   "With ⌥, the color marks only this master’s drawing. The cell can show both.",
   "Also in the right-click menu of a letter in a line.",
   "Never exported.",

@@ -16,7 +16,7 @@ ref = "Glyphs"
 fix = "Glyphs shows no line to the pointer and no fill while you draw."
 details = [
   "Click an outline: a node is added. Click a node of a closed path: the path opens there.",
-  "⇧: the new segment or handle is level or upright.",
+  "⇧: the new segment or handle is level or upright. In a master with an italic angle, also along it or at right angles to it. *(ours)*",
   "While dragging, ⌥ moves only the front handle. ⌘ changes only its length.",
   "⌘Z takes back the last node, and you draw on.",
   "The width stays. The sidebearings follow the drawing.",
@@ -366,7 +366,7 @@ how = ["Select › arrow keys: 1, with ⇧ 10, with ⌘ 100", "Or type the posit
 when = "v1"
 ref = "Glyphs"
 details = [
-  "⇧ while dragging keeps the move level or upright.",
+  "⇧ while dragging keeps the move level or upright; in a master with an italic angle, also along it.",
   "Handles move with their node. Dragged with ⌥, only what is selected moves.",
   "⌥← and ⌥→, or a drag with ⌥, slide a smooth node between its handles, which stay.",
   "⌥ drag on a handle changes only its length.",
@@ -392,7 +392,8 @@ fix = "Glyphs shows so many lines that it is hard to hit the right one."
 details = [
   "A line shows what you snapped to. The old outline stays faint.",
   "Also to metric lines, overshoot zones, guides, components and the background.",
-  "A handle snaps only level or upright with its own node.",
+  "A handle snaps only level or upright with its own node; in an italic, also along the slant.",
+  "In a master with an italic angle, nodes also snap to the slanted sides of the box and along the slant through other nodes. *(ours)*",
   "Hold ⌃ to move freely.",
 ]
 open = [
@@ -601,9 +602,9 @@ ref = "Glyphs"
 details = [
   "PNG, JPEG, TIFF, PDF and PSD. Each picture is a locked background row of its own.",
   "Lower left on the baseline at the left edge, sized by the file’s resolution.",
-  "Move, scale and rotate it like a shape.",
+  "Move, scale and rotate it like a shape, also with the numbers in the control bar.",
+  "*Properties › Opacity*: how strongly it shows.",
   "Locked: faded and can’t be clicked. Right-click › *Unlock*.",
-  "Crop: right-click › *Set Crop to Layer Bounds*, or ⌃⌥ drag a corner.",
   "The font file stores where the file is, not the picture. A missing file shows a mark.",
   "*View › Show › Image* hides pictures, except in letters with no drawing.",
   "Pictures are not in the exported font.",
@@ -621,9 +622,11 @@ when = "v1"
 ref = "Glyphs"
 fix = "In Glyphs, a 144 dpi picture came out twice as large."
 details = [
-  "Settings: how dark counts as ink, smallest speck kept, and how closely to follow. Preview first.",
+  "*Tolerance*, *Corners*, *Offset* and *Stems*, as in Trace Pages. The new outline shows over the picture first. *(ours)*",
+  "Its mask and adjustments count (1.5.5, 1.5.6).",
   "The outline lies exactly on the picture, also after you moved or scaled it. *(ours)*",
-  "The new paths are added. The picture stays.",
+  "*Replace*, *Add* or *Background*: what happens to paths that are there. The picture stays. *(ours)*",
+  "A letter averaged from several prints: *Average of 6* or *This Image*. *(ours)*",
   "For all selected letters that have a picture.",
 ]
 
@@ -661,7 +664,8 @@ details = [
   "Nodes can be moved, drawn, cut and measured there. A change to one a shows in every a. *Trace Again* discards it.",
   "*Add* puts all letters taken into the font. One *Undo* takes them back.",
   "The first drawing of a letter is the glyph, the others are its alternates `a.ss01`, `a.ss02`….",
-  "The picture of each drawing lies in the background, exactly behind the outline.",
+  "The scan lies behind each outline, linked, with a mask around the letter and the adjustments of the page (1.5.5, 1.5.6).",
+  "The font keeps the work on a page: names, boxes and examples. Right-click the picture › *Open in Trace Pages* goes back to that letter.",
   "Existing glyphs: *Keep*, *Replace*, or the outline into their background.",
   "The x-height is chosen. Sidebearings and the space come from the page.",
   "`fi`, `ct` become ligatures. Small capitals and old-style figures get glyphs of their own.",
@@ -669,4 +673,54 @@ details = [
   "Handwriting: the drawings of a letter can take turns (7.1.6).",
   "Latin, Greek, Cyrillic and Hebrew.",
   "PNG, JPEG, TIFF, PSD, and all pages of a PDF.",
+]
+
+[[group.f]]
+id = "1.5.5"
+name = "Mask picture"
+what = "Show only the letter you draw, not its neighbors in the scan."
+how = "*Layers* › click the mask beside the picture › edit it like a path"
+when = "v1"
+ref = "ours"
+details = [
+  "A free shape with nodes. Each glyph has its own.",
+  "*Trace Pages* makes it around each letter.",
+  "It moves with the picture; edited, it moves alone.",
+  "⇧-click the mask hides it.",
+  "A crop made earlier becomes a mask.",
+  "Nothing is cut out of the file.",
+]
+
+[[group.f]]
+id = "1.5.6"
+name = "Adjust picture"
+what = "Clean up a scan without changing the file."
+how = "Right-click the picture › *Add Adjustment* › select its row in *Layers* › numbers in *Properties*"
+when = "v1"
+ref = "PhotoCraft"
+details = [
+  "*Levels*: pale ink dark, pale dirt white.",
+  "*Even Paper*: takes out shadows and the color of the paper.",
+  "*Straighten*: turns the page, and lays a photo flat.",
+  "*Invert*: white letters on black become black on white.",
+  "They fold under the picture in *Layers*; the lowest is applied first. Drag to reorder.",
+  "Each can be hidden, changed, deleted and added again.",
+  "A change counts for all glyphs of the page; *Glyphs* limits it to one letter.",
+  "The font stores only the numbers. The outline stays until you trace again.",
+  "Saved as a Glyphs file or UFO: a finished picture for each letter.",
+]
+
+[[group.f]]
+id = "1.5.7"
+name = "Find linked files"
+what = "See which files the font uses, and repair missing ones."
+how = "*Font › Links…*"
+when = "v1"
+ref = "DesignCraft"
+details = [
+  "Each file with the glyphs that use it. Double-click a glyph to open it.",
+  "*Relink…* repairs all glyphs of a file at once, and finds other missing files in the same folder.",
+  "A file that changed has a sign and *Update*.",
+  "*Copy to Font Folder* puts a copy into the font and links to that.",
+  "A file near the font is found again when both move together.",
 ]
