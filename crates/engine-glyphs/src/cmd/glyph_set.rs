@@ -24,7 +24,7 @@ use glyphcraft_model::glyphdata::{Category, GlyphData, items, validate};
 use glyphcraft_model::guide_follow::follow_width;
 use glyphcraft_model::{
     Axis, Component, Font, Glyph, GlyphTable, Layer, LayerAttrs, LayerSide, MAX_COMPONENT_DEPTH, MAX_GLYPHS, MAX_NAME_LEN, MAX_OUTLINE_ELEMENTS,
-    Master, Shape, glyph_order, insert_by_sort_key,
+    Master, Shape, glyph_order, insert_by_sort_key, place_by_sort_key,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -249,6 +249,8 @@ fn add_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
         let kept: Vec<Arc<Glyph>> = next.glyphs.as_arcs().iter().filter(|g| !failed.contains(&g.name)).cloned().collect();
         next.glyphs = GlyphTable::from_glyphs(kept);
     }
+    // A glyph whose name the data does not know is of the kind of its base only once it is built.
+    place_by_sort_key(&mut next, &data, &added_by_recipe);
     let mut added: Vec<String> = new.iter().map(|w| w.name.clone()).collect();
     let emptied = replace_plain.iter().map(|w| w.name.clone());
     ready_marks(&mut next, &data, &added.iter().cloned().chain(emptied).collect::<Vec<_>>())?;

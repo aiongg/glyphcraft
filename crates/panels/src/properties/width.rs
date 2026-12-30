@@ -58,7 +58,7 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>) {
     rates(ui, chosen.point.pen.rates.map(Some), &set);
 }
 
-/// The width with its lock, or the two sides while the lock is open. It is open from the start where they differ.
+/// The width with its chain, or the two sides while the chain is broken. It is broken from the start where they differ.
 /// `end` puts what stands at the end of the row.
 pub(super) fn width(ui: &mut Ui, id: Id, now: [Option<f64>; 2], set: &dyn Fn(Value), end: impl FnOnce(&mut Ui)) {
     let [left, right] = now;
