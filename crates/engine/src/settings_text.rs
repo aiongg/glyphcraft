@@ -117,12 +117,15 @@ pub fn told(id: &str, value: Value) -> Value {
     }
 }
 
-/// Every preference of `settings` as TOML text: a comment above each line says what it takes and its default. A confined
-/// request gets it without those that name a file outside its folders.
+/// Every preference of `settings` as TOML text: a comment above each line says what it takes and its default. One
+/// that has no value of its own and follows another setting is a comment itself, so that importing the text leaves it
+/// following. A confined request gets the text without those that name a file outside its folders.
 pub fn export_text(settings: &UserSettings) -> String {
     let mut text = String::from(
         "# GlyphCraft settings, one line per preference. Change a value and import the text to apply it.\n\
-         # A setting left out keeps its value; the whole text is refused when one line is wrong.\n\n",
+         # A setting left out keeps its value; the whole text is refused when one line is wrong.\n\
+         # A line that begins with # and a setting's name shows the value of the setting it follows. Take the # away to\n\
+         # give it a value of its own.\n\n",
     );
     text.push_str(&format!("[{TABLE}]\n"));
     for def in SETTINGS {
@@ -131,13 +134,21 @@ pub fn export_text(settings: &UserSettings) -> String {
         if told(def.id, value.clone()) != value {
             continue;
         }
-        text.push_str(&format!("\n# {}\n{}\n", describe(def.kind, def.default), line(def.id, &value)));
+        let follows = matches!(def.default, DefaultValue::Setting(_)) && !settings.stored().contains_key(def.id);
+        let off = if follows { "# " } else { "" };
+        text.push_str(&format!("\n# {}\n{off}{}\n", describe(def.kind, def.default), line(def.id, &value)));
     }
     text
 }
 
+/// Whether two values are the same setting: a whole number may be written with or without decimals.
+fn same(a: &Value, b: &Value) -> bool {
+    a == b || a.as_f64().zip(b.as_f64()).is_some_and(|(a, b)| a == b)
+}
+
 /// The settings the text sets, checked as `settings.set` checks one: every id must be a preference and every value
-/// one it takes. The first problem refuses the whole text.
+/// one it takes. The first problem refuses the whole text. A setting with a fixed default that the text gives that
+/// default is left without a value of its own; one that follows another setting takes the value it is given.
 pub fn import_text(text: &str, current: &UserSettings) -> Result<UserSettings, String> {
     if text.len() > MAX_FILE_BYTES {
         return Err(format!("the text has {} bytes, over the limit of {MAX_FILE_BYTES}", text.len()));
@@ -151,6 +162,7 @@ pub fn import_text(text: &str, current: &UserSettings) -> Result<UserSettings, S
     if let Some(key) = doc.keys().next() {
         return Err(format!("`{key}` is not a part of the settings text; the settings go in the [{TABLE}] table"));
     }
+    let defaults = UserSettings::new();
     let mut next = current.clone();
     let mut values = Map::new();
     for (id, value) in &entries {
@@ -159,12 +171,15 @@ pub fn import_text(text: &str, current: &UserSettings) -> Result<UserSettings, S
     }
     for (id, value) in values {
         // A reserved or unknown id: `set` refuses it, and says why.
-        if setting(&id).is_none() {
+        let Some(def) = setting(&id) else {
             return Err(next.set(&id, value).err().map_or_else(|| format!("`{id}` is not a setting"), |e| e.to_string()));
-        }
-        if current.get(&id).ok().as_ref() == Some(&value) {
+        };
+        let fixed = !matches!(def.default, DefaultValue::Setting(_));
+        let held = if fixed { current.get(&id).ok() } else { current.stored().get(&id).cloned() };
+        if held.is_some_and(|held| same(&held, &value)) {
             continue;
         }
+        let value = if fixed && defaults.get(&id).is_ok_and(|d| same(&d, &value)) { Value::Null } else { value };
         next.set(&id, value).map_err(|e| e.to_string())?;
     }
     Ok(next)
