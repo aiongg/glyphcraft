@@ -869,3 +869,41 @@ fn the_guides_of_a_letter_go_with_the_whole_letter() {
     let guides = &s.font().unwrap().glyph("A").unwrap().layer("m01").unwrap().info.guides;
     assert_eq!(guides.iter().map(|g| g.x).collect::<Vec<_>>(), [200.0, 100.0]);
 }
+
+/// Regular made smaller with Bold, then Bold with Regular, comes out as in the other order: the second blend takes the
+/// first master as it was drawn.
+#[test]
+fn scaling_with_a_master_gives_the_same_letters_in_both_orders() {
+    // An L with a stem and a foot, thin in one master and thick in the other.
+    let l = |stem: f64, foot: f64| [(0.0, 0.0), (400.0, 0.0), (400.0, foot), (stem, foot), (stem, 700.0), (0.0, 700.0)];
+    let scaled = |order: [usize; 2]| {
+        let mut s = glyphcraft_engine::Session::with_document();
+        let nodes: Vec<_> = l(80.0, 60.0).iter().map(|&(x, y)| serde_json::json!({"x": x, "y": y})).collect();
+        s.execute("path.addPath", &serde_json::json!({"glyph": "L", "nodes": nodes, "closed": true})).unwrap();
+        s.execute("font.master.add", &serde_json::json!({"name": "Bold"})).unwrap();
+        s.edit("thicker", |font| {
+            let mut glyph = font.glyph_mut("L")?;
+            if let Some(glyphcraft_engine::model::Shape::Path(path)) = glyph.layers.get_mut(1).and_then(|layer| layer.shapes.first_mut()) {
+                for (node, (x, y)) in path.nodes.iter_mut().zip(l(160.0, 120.0)) {
+                    (node.x, node.y) = (x, y);
+                }
+            }
+            Ok(())
+        })
+        .unwrap();
+        let masters: Vec<String> = s.font().unwrap().masters.iter().map(|m| m.id.clone()).collect();
+        for at in order {
+            let with = serde_json::json!({"method": "master", "master": masters[1 - at]});
+            let asked = serde_json::json!({"glyph": "L", "layer": masters[at], "x": 70, "y": 70, "strokes": with});
+            s.execute("transform.scale", &asked).unwrap();
+        }
+        s.font().unwrap().glyph("L").unwrap().layers.clone()
+    };
+    let (first, second) = (scaled([0, 1]), scaled([1, 0]));
+    assert_eq!(first, second);
+    for layer in &first {
+        let Some(glyphcraft_engine::model::Shape::Path(path)) = layer.shapes.first() else { panic!("no path") };
+        let ys = path.nodes.iter().map(|n| n.y);
+        assert_eq!(ys.clone().fold(f64::MIN, f64::max) - ys.fold(f64::MAX, f64::min), 490.0);
+    }
+}

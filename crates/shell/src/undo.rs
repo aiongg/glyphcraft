@@ -282,4 +282,32 @@ mod tests {
         app.act(REDO, |app| app.run_row(REDO));
         assert_eq!(seen(&mut app).0, "twoone");
     }
+
+    /// With the Text tool no letter is open: what was done last comes back first, typing and changes of the font in the order
+    /// they were done.
+    #[test]
+    fn undo_with_no_letter_open_takes_back_typing_and_changes_of_the_font_in_their_order() {
+        let mut app = App::for_test();
+        app.session.execute("file.new", &json!({})).unwrap();
+        app.session.execute("glyph.addGlyphs", &json!({ "text": "one two", "keepNames": true })).unwrap();
+        app.settle();
+        let tab = app.desk().add(vec!["two".to_owned(), "one".to_owned()]).unwrap();
+        app.desk().tab_mut(tab).unwrap().leave_text();
+        app.window.stand.front = Front::Tab(tab);
+        app.window.stand.tool = Tool::Text;
+        let width = |app: &App| app.doc().unwrap().font.glyph("one").unwrap().layers[0].width;
+        let before = width(&app);
+        app.act("typed", |app| app.desk().tab_mut(tab).unwrap().replace(Place { line: 0, letter: 1 }, "two".to_owned(), false));
+        app.act("the font", |app| drop(app.execute("spacing.setWidth", &json!({ "glyphs": ["one"], "value": 321 })).unwrap()));
+        let seen = |app: &mut App| (app.desk().tab(tab).unwrap().lines()[0].letters.concat(), width(app));
+
+        app.act(UNDO, |app| app.run_row(UNDO));
+        assert_eq!(seen(&mut app), ("twotwo".to_owned(), before));
+        app.act(UNDO, |app| app.run_row(UNDO));
+        assert_eq!(seen(&mut app), ("twoone".to_owned(), before));
+        app.act(REDO, |app| app.run_row(REDO));
+        assert_eq!(seen(&mut app), ("twotwo".to_owned(), before));
+        app.act(REDO, |app| app.run_row(REDO));
+        assert_eq!(seen(&mut app), ("twotwo".to_owned(), 321.0));
+    }
 }

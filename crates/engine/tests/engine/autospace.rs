@@ -542,3 +542,26 @@ fn a_master_without_controls_is_left_out_of_a_distance_and_named() {
     let left_out = out["skipped"].as_array().unwrap().iter().find(|e| e["layer"] == json!(ids[1])).unwrap();
     assert!(left_out["reason"].as_str().unwrap().contains("Bold"), "{out}");
 }
+
+#[test]
+fn spacing_auto_space_keeps_figures_of_one_width_in_each_master_on_its_own() {
+    let mut s = Session::with_document();
+    controls(&mut s);
+    let figures = [("zero", 200.0), ("one", 80.0), ("two", 160.0)];
+    for (glyph, wide) in figures {
+        draw(&mut s, glyph, rect(100.0, 0.0, 100.0 + wide, 700.0), 500.0);
+    }
+    run(&mut s, "font.master.add", json!({"name": "Bold"}));
+    // In the second master they are not of one width.
+    s.edit("widths", |f| {
+        f.glyph_mut("one").unwrap().layers[1].width = 420.0;
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "spacing.autoSpace", json!({"glyphs": ["n", "o", "v", "zero", "one", "two"]}));
+    let width = |glyph: &str, master: usize| s.font().unwrap().glyph(glyph).unwrap().layers[master].width;
+    for (glyph, _) in figures {
+        assert_eq!(width(glyph, 0), 500.0, "{glyph}");
+    }
+    assert_ne!(width("zero", 1), width("one", 1));
+}

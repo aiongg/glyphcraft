@@ -1,4 +1,4 @@
-//! A list a problem leads to: the empty glyphs, or the kerning pairs left out. It stands in the place of the page.
+//! A list a problem leads to: the empty glyphs, the marks without a place, or the kerning pairs left out. It stands in the place of the page.
 
 use std::collections::BTreeMap;
 
@@ -7,7 +7,7 @@ use egui::{Rect, Sense, Ui, vec2};
 use glyphcraft_kit::controls::{Face, or_return, words_as};
 use glyphcraft_kit::engine::lost_kerning::{pairs_left_out, tells_pairs_left_out};
 use glyphcraft_kit::engine::model::Font;
-use glyphcraft_kit::{Cx, Look, gap, size};
+use glyphcraft_kit::{Cx, Look, Value, gap, size};
 use glyphcraft_widgets::blocks::{Drawn, ProblemHit, ProblemRow, ProblemRows};
 
 use super::Export;
@@ -24,6 +24,11 @@ pub struct Listed {
 /// `12 empty glyphs`.
 pub fn empty_words(count: usize) -> String {
     format!("{count} empty glyph{}", if count == 1 { "" } else { "s" })
+}
+
+/// `3 marks without a place`.
+pub fn marks_words(count: usize) -> String {
+    format!("{count} mark{} without a place", if count == 1 { "" } else { "s" })
 }
 
 /// The kerning pairs left out of the fonts of an export, each once however many styles lack it.
@@ -65,6 +70,16 @@ impl Listed {
     pub fn empty(font: &Font, glyphs: &[String]) -> Listed {
         let one = |name: &String| ProblemRow { bare: true, ..row(font, false, Some(name), "", "", "") };
         Listed { title: empty_words(glyphs.len()), rows: glyphs.iter().map(one).collect() }
+    }
+
+    /// One row for each letter and mark of `marks`, as the check of the export gives them.
+    pub fn marks(font: &Font, marks: &[Value]) -> Listed {
+        let one = |entry: &Value| {
+            let word = |key: &str| entry.get(key).and_then(Value::as_str).unwrap_or_default();
+            let missing = format!("{}: no {} on {}", word("mark"), word("anchor"), word("on"));
+            row(font, false, Some(word("glyph")), "", &missing, "")
+        };
+        Listed { title: marks_words(marks.len()), rows: marks.iter().map(one).collect() }
     }
 
     /// The pairs of `lost`, under the glyph or group each of them lacks.
