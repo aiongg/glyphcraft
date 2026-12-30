@@ -7,7 +7,8 @@
 
 use glyphcraft_geom::{Point, Vec2};
 
-use crate::raster::{Field, parts};
+pub use crate::Kind;
+use crate::raster::{Field, parts, product};
 use crate::{Error, Picture};
 
 /// Most pictures averaged or ordered at once.
@@ -23,6 +24,8 @@ const SLIDE_X: f64 = 0.2;
 const SLIDE_Y: f64 = 0.1;
 /// Times the average is made and the pictures slid to it again.
 const ROUNDS: usize = 4;
+/// No more rounds once no picture moves further than this, in pixels of the canvas.
+const STILL: f64 = 0.1;
 /// Pictures whose likeness is this many median deviations below the median are left out:
 /// larger leaves out fewer.
 const AGREE: f64 = 3.0;
@@ -30,6 +33,8 @@ const AGREE: f64 = 3.0;
 const TRIMMED: usize = 5;
 /// Pale ink: the value this share of the way up the inked pixels counts as full ink.
 const INK_LEVEL: f64 = 0.7;
+/// Less than this in every picture is paper.
+const NO_INK: f32 = 0.004;
 /// A handwritten example worse than this is not clean.
 const CLEAN: f64 = 0.9;
 /// Side of the small picture by which examples are compared.
@@ -46,13 +51,6 @@ pub struct Example<'a> {
     pub cut: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
-    /// The same sort of type printed again and again.
-    Print,
-    Handwriting,
-}
-
 pub struct Average {
     pub picture: Picture,
     pub anchor: Point,
@@ -62,6 +60,16 @@ pub struct Average {
     pub used: Vec<bool>,
     /// For each example: its likeness to the average, at most 1.
     pub likeness: Vec<f64>,
+}
+
+impl Average {
+    /// The order of the examples: nearest to the average first, those that do not agree last.
+    pub fn best_first(&self) -> Vec<usize> {
+        let mut all: Vec<usize> = (0..self.used.len()).collect();
+        let key = |i: usize| (self.used.get(i).copied().unwrap_or(false), self.likeness.get(i).copied().unwrap_or(0.0));
+        all.sort_by(|&x, &y| key(y).0.cmp(&key(x).0).then(key(y).1.total_cmp(&key(x).1)));
+        all
+    }
 }
 
 /// The pictures on one canvas with full ink at 1, and how they lie on it.
@@ -85,7 +93,8 @@ fn canvas(examples: &[Example], type_px: f64, cancel: &dyn Fn() -> bool) -> Resu
     let (mut side, mut top, mut bottom) = (1.0f64, 1.0f64, 1.0f64);
     for e in examples {
         let (w, h) = (f64::from(e.picture.width()), f64::from(e.picture.height()));
-        if !(e.anchor.x >= -w && e.anchor.x <= 2.0 * w && e.anchor.y >= -h && e.anchor.y <= 2.0 * h) {
+        // An apostrophe stands several times its own height above the baseline.
+        if !(e.anchor.x >= -w && e.anchor.x <= 2.0 * w && e.anchor.y.abs() <= 2.0 * h + 2.0 * type_px) {
             return Err(Error::BadSetting("an anchor lies far outside its picture"));
         }
         side = side.max(e.anchor.x).max(w - e.anchor.x);
@@ -102,7 +111,7 @@ fn canvas(examples: &[Example], type_px: f64, cancel: &dyn Fn() -> bool) -> Resu
             return Err(Error::Cancelled);
         }
         let source = Field::of(e.picture);
-        let level = ink_level(&source);
+        let level = ink_level(&source, 0.25, 0.3);
         let mut out = Field::new(w, h, 0.0);
         let height = f64::from(e.picture.height());
         // Where the picture's left and top pixel centres land on the canvas.
@@ -120,10 +129,11 @@ fn canvas(examples: &[Example], type_px: f64, cancel: &dyn Fn() -> bool) -> Resu
     Ok(Canvas { pictures, zoom, anchor, type_px: type_px * zoom })
 }
 
-fn ink_level(f: &Field) -> f32 {
-    let mut inked: Vec<f32> = f.v.iter().copied().filter(|&v| v > 0.25).collect();
+/// The value of full ink in a picture of one letter, whose ink is darker than `paper`.
+pub(crate) fn ink_level(f: &Field, paper: f32, least: f32) -> f32 {
+    let mut inked: Vec<f32> = f.v.iter().copied().filter(|&v| v > paper).collect();
     inked.sort_by(f32::total_cmp);
-    inked.get((inked.len() as f64 * INK_LEVEL) as usize).copied().unwrap_or(1.0).max(0.3)
+    inked.get((inked.len() as f64 * INK_LEVEL) as usize).copied().unwrap_or(1.0).max(least)
 }
 
 /// How alike two pictures of one size are, at most 1.
@@ -142,19 +152,24 @@ fn likeness(a: &[f32], b: &[f32]) -> f64 {
 }
 
 /// The sum of products of `picture`, slid by `(dx, dy)` pixels, with `reference`, on every
-/// `every`-th pixel.
+/// `every`-th pixel. Both have one size.
 fn overlap(picture: &Field, reference: &Field, dx: isize, dy: isize, every: usize) -> f64 {
+    let w = reference.w.max(1);
+    let (left, right) = (dx.max(0) as usize, (-dx).max(0) as usize);
+    let (top, bottom) = (dy.max(0) as usize, (-dy).max(0) as usize);
     let mut sum = 0.0;
-    for y in (0..reference.h).step_by(every) {
-        for x in (0..reference.w).step_by(every) {
-            sum += f64::from(reference.get(x as isize, y as isize)) * f64::from(picture.get(x as isize - dx, y as isize - dy));
+    let width = w.saturating_sub(left.max(right));
+    for (r, p) in reference.v.chunks_exact(w).skip(top).zip(picture.v.chunks_exact(w).skip(bottom)).step_by(every) {
+        if let (Some(r), Some(p)) = (r.get(left..left + width), p.get(right..right + width)) {
+            sum += if every == 1 { product(r, p) } else { r.iter().step_by(every).zip(p.iter().step_by(every)).map(|(a, b)| f64::from(a * b)).sum() };
         }
     }
     sum
 }
 
-/// The slide, to a part of a pixel, that lays `picture` best on `reference`.
-fn best_slide(picture: &Field, reference: &Field, most: (isize, isize)) -> Vec2 {
+/// The slide, to a part of a pixel, that lays `picture` best on `reference`: found from `near`, or
+/// among all up to `most`.
+fn best_slide(picture: &Field, reference: &Field, most: (isize, isize), near: Option<Vec2>) -> Vec2 {
     let search = |around: (isize, isize), reach: (isize, isize), step: usize| {
         let mut best = (f64::MIN, around);
         for dy in (-reach.1..=reach.1).step_by(step) {
@@ -168,7 +183,7 @@ fn best_slide(picture: &Field, reference: &Field, most: (isize, isize)) -> Vec2 
         }
         best.1
     };
-    let coarse = search((0, 0), most, 4);
+    let coarse = near.map_or_else(|| search((0, 0), most, 4), |n| (n.x.round() as isize, n.y.round() as isize));
     let (x, y) = search(search(coarse, (4, 4), 2), (1, 1), 1);
     let part = |a: f64, b: f64, c: f64| {
         let curve = a - 2.0 * b + c;
@@ -187,6 +202,10 @@ fn combine(pictures: &[&Field], median: bool) -> Vec<f32> {
         .map(|i| {
             values.clear();
             values.extend(pictures.iter().map(|p| p.v.get(i).copied().unwrap_or(0.0)));
+            // Most of the canvas is paper.
+            if values.iter().all(|v| *v < NO_INK) {
+                return 0.0;
+            }
             values.sort_by(f32::total_cmp);
             let count = values.len();
             let cut = if median {
@@ -223,18 +242,18 @@ pub fn average(examples: &[Example], type_px: f64, cancel: &dyn Fn() -> bool) ->
     let mut reference = Field { w, h, v: combine(&pictures.iter().collect::<Vec<_>>(), true) };
     let mut used = vec![true; pictures.len()];
     let mut scores = vec![1.0; pictures.len()];
+    let mut places: Vec<Option<Vec2>> = vec![None; pictures.len()];
     for _ in 0..ROUNDS {
         let target = reference.blurred(sigma);
-        for ((picture, soft), out) in pictures.iter().zip(&soft).zip(&mut slid) {
+        let mut moved = 0.0f64;
+        for (((picture, soft), out), place) in pictures.iter().zip(&soft).zip(&mut slid).zip(&mut places) {
             if cancel() {
                 return Err(Error::Cancelled);
             }
-            let by = best_slide(soft, &target, most);
-            for y in 0..h {
-                for x in 0..w {
-                    out.set(x, y, picture.sample(x as f64 - by.x, y as f64 - by.y));
-                }
-            }
+            let by = best_slide(soft, &target, most, *place);
+            moved = moved.max(place.map_or(f64::MAX, |p| (p - by).hypot()));
+            *place = Some(by);
+            *out = picture.slid(by.x, by.y);
         }
         scores = slid.iter().map(|p| likeness(&p.v, &reference.v)).collect();
         let middle = median_of(scores.clone());
@@ -242,6 +261,9 @@ pub fn average(examples: &[Example], type_px: f64, cancel: &dyn Fn() -> bool) ->
         used = scores.iter().map(|&s| s >= middle - AGREE * spread - 0.01).collect();
         let kept: Vec<&Field> = slid.iter().zip(&used).filter(|(_, u)| **u).map(|(p, _)| p).collect();
         reference.v = combine(&kept, false);
+        if moved < STILL {
+            break;
+        }
     }
     let ink = reference.v.iter().map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8).collect();
     Ok(Average { picture: Picture::new(w as u32, h as u32, ink)?, anchor: canvas.anchor, type_px: canvas.type_px, used, likeness: scores })
@@ -253,10 +275,7 @@ pub fn average(examples: &[Example], type_px: f64, cancel: &dyn Fn() -> bool) ->
 pub fn order(examples: &[Example], type_px: f64, kind: Kind, cancel: &dyn Fn() -> bool) -> Result<Vec<usize>, Error> {
     let mut all: Vec<usize> = (0..examples.len()).collect();
     if kind == Kind::Print {
-        let a = average(examples, type_px, cancel)?;
-        let key = |i: usize| (a.used.get(i).copied().unwrap_or(false), a.likeness.get(i).copied().unwrap_or(0.0));
-        all.sort_by(|&x, &y| key(y).0.cmp(&key(x).0).then(key(y).1.total_cmp(&key(x).1)));
-        return Ok(all);
+        return Ok(average(examples, type_px, cancel)?.best_first());
     }
     let canvas = canvas(examples, type_px, cancel)?;
     let looks: Vec<Look> = canvas.pictures.iter().zip(examples).map(|(p, e)| Look::of(p, &canvas, e.cut)).collect();

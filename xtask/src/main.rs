@@ -62,10 +62,12 @@ commands:
                   target/i18n-report), what each language lacks in i18n/locales and in the shared
                   catalogs of a craft-i18n checkout (--dir or CRAFT_I18N_DIR), and write a catalog in a test language for the app's --language-file;
                   always succeeds
-  trace-bench [--out DIR] [--folder DIR] [--fonts DIR]
+  trace-bench [--out DIR] [--folder DIR] [--pages DIR] [--fonts DIR] [--only letters|pages|changes]
                   trace letters drawn from the craft fonts, measure the outlines against the true ones and
                   write sheets into DIR (default target/trace-bench); --folder also traces the PNG scans
-                  in DIR; a package of its own, so that it builds without the engine
+                  in DIR. Then set whole pages, read them and count the letters found and named right, change a
+                  page and time it; --pages also reads the scans in DIR, each with its text in a .txt beside it.
+                  A package of its own, so that it builds without the engine
   wasm            cargo check --target wasm32-unknown-unknown for every crate that must run in the browser
   corpus [--fetch]
                   list the pinned real-file test corpora; --fetch downloads them into corpus/ (git-ignored)

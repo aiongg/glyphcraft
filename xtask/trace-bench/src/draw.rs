@@ -38,26 +38,56 @@ impl OutlinePen for Pen {
     }
 }
 
+/// A font file, read once.
+pub struct Face {
+    data: Vec<u8>,
+}
+
+impl Face {
+    pub fn open(path: &Path) -> Result<Face, String> {
+        let data = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        FontRef::new(&data).map_err(|e| e.to_string())?;
+        Ok(Face { data })
+    }
+
+    fn font(&self) -> Result<FontRef<'_>, String> {
+        FontRef::new(&self.data).map_err(|e| e.to_string())
+    }
+
+    /// The height of the capitals in units of the font.
+    pub fn cap(&self) -> f64 {
+        self.font().map_or(700.0, |f| {
+            let m = f.metrics(Size::unscaled(), LocationRef::default());
+            f64::from(m.cap_height.unwrap_or(f32::from(m.units_per_em) * 0.7))
+        })
+    }
+
+    /// The contours of `c`, one path each, and its advance; `None` if the font lacks it.
+    pub fn letter(&self, c: char, scale: f64) -> Option<(Vec<BezPath>, f64)> {
+        let font = self.font().ok()?;
+        let glyph = font.charmap().map(c)?;
+        let mut pen = Pen { path: BezPath::new(), scale };
+        if let Some(outline) = font.outline_glyphs().get(glyph) {
+            outline.draw(DrawSettings::unhinted(Size::unscaled(), LocationRef::default()), &mut pen).ok()?;
+        }
+        let mut contours: Vec<BezPath> = Vec::new();
+        for el in pen.path.elements() {
+            if matches!(el, PathEl::MoveTo(_)) {
+                contours.push(BezPath::new());
+            }
+            if let Some(path) = contours.last_mut() {
+                path.push(*el);
+            }
+        }
+        let advance = font.glyph_metrics(Size::unscaled(), LocationRef::default()).advance_width(glyph)?;
+        Some((contours, f64::from(advance) * scale))
+    }
+}
+
 /// The contours of `c`, one path each, scaled to capitals `cap` high.
 pub fn letter(font: &Path, c: char, cap: f64) -> Result<Vec<BezPath>, String> {
-    let data = std::fs::read(font).map_err(|e| format!("{}: {e}", font.display()))?;
-    let font = FontRef::new(&data).map_err(|e| e.to_string())?;
-    let metrics = font.metrics(Size::unscaled(), LocationRef::default());
-    let height = f64::from(metrics.cap_height.unwrap_or(f32::from(metrics.units_per_em) * 0.7));
-    let glyph = font.charmap().map(c).ok_or("the font lacks the character")?;
-    let outline = font.outline_glyphs().get(glyph).ok_or("no outline")?;
-    let mut pen = Pen { path: BezPath::new(), scale: cap / height };
-    outline.draw(DrawSettings::unhinted(Size::unscaled(), LocationRef::default()), &mut pen).map_err(|e| e.to_string())?;
-    let mut contours: Vec<BezPath> = Vec::new();
-    for el in pen.path.elements() {
-        if matches!(el, PathEl::MoveTo(_)) {
-            contours.push(BezPath::new());
-        }
-        if let Some(path) = contours.last_mut() {
-            path.push(*el);
-        }
-    }
-    Ok(contours)
+    let face = Face::open(font)?;
+    Ok(face.letter(c, cap / face.cap()).ok_or("the font lacks the character")?.0)
 }
 
 /// The paths as polygons.
@@ -109,10 +139,10 @@ pub fn cover(polygons: &[Vec<Point>], w: usize, h: usize) -> Vec<f32> {
 }
 
 /// A repeatable stream of numbers from 0 to 1.
-struct Random(u64);
+pub struct Random(pub u64);
 
 impl Random {
-    fn next(&mut self) -> f64 {
+    pub fn next(&mut self) -> f64 {
         self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
         let mut z = self.0;
         z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
@@ -122,21 +152,21 @@ impl Random {
 }
 
 /// Smooth noise from -1 to 1 with a grain of `size` pixels.
-struct Noise {
+pub struct Noise {
     values: Vec<f64>,
     cols: usize,
     size: f64,
 }
 
 impl Noise {
-    fn new(r: &mut Random, w: usize, h: usize, size: f64) -> Self {
+    pub fn new(r: &mut Random, w: usize, h: usize, size: f64) -> Self {
         let size = size.max(1.0);
         let cols = (w as f64 / size) as usize + 3;
         let rows = (h as f64 / size) as usize + 3;
         Noise { values: (0..cols * rows).map(|_| r.next() * 2.0 - 1.0).collect(), cols, size }
     }
 
-    fn at(&self, x: f64, y: f64) -> f64 {
+    pub fn at(&self, x: f64, y: f64) -> f64 {
         let (x, y) = ((x / self.size).max(0.0), (y / self.size).max(0.0));
         let (i, j) = (x as usize, y as usize);
         let ease = |t: f64| t * t * (3.0 - 2.0 * t);
@@ -208,7 +238,7 @@ pub fn picture(truth: &[BezPath], w: u32, h: u32, scale: &Scale, seed: Option<u6
     Picture::new(w, h, ink).map_err(|e| e.to_string())
 }
 
-fn blur(v: &[f32], w: usize, h: usize, sigma: f64) -> Vec<f32> {
+pub fn blur(v: &[f32], w: usize, h: usize, sigma: f64) -> Vec<f32> {
     let radius = (3.0 * sigma).ceil() as isize;
     let kernel: Vec<f32> = (-radius..=radius).map(|i| (-((i * i) as f64) / (2.0 * sigma * sigma)).exp() as f32).collect();
     let sum: f32 = kernel.iter().sum();
