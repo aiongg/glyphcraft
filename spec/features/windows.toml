@@ -278,7 +278,7 @@ how = "⌘, or *GlyphCraft › Settings…*."
 key = "⌘,"
 when = "v1"
 ref = "DesignCraft"
-serves = ["12.2.1", "12.2.2", "12.2.3", "12.2.4", "12.2.11"]
+serves = ["12.2.1", "12.2.2", "12.2.3", "12.2.4", "12.2.11", "12.2.12"]
 rows = [
   { heading = "Appearance", serves = ["12.2.2", "12.2.4", "12.2.10", "12.2.11"], note = "the pages stand at the left, each with its icon; every choice is a small picture of what it gives" },
   { label = "Mode", serves = ["12.2.2"], note = "*As the Computer*, *Light* or *Dark*, each a small window" },
@@ -289,6 +289,10 @@ rows = [
   { label = "Node Size", serves = ["12.2.4"], note = "three drawings: *Small*, *Regular*, *Large*" },
   { label = "High Contrast", serves = ["12.2.10"] },
   { label = "Less Motion", serves = ["12.2.10"] },
+  { heading = "Themes", serves = ["12.2.12"], note = "*Light* and *Dark*, each theme as a small picture of the window with its name" },
+  { label = "Add Theme…", serves = ["12.2.12"], note = "a theme file of the Craft apps" },
+  { label = "All Craft Apps", serves = ["12.2.12"], note = "a choice counts in every Craft app" },
+  { label = "Remove Theme", serves = ["12.2.12"], note = "at a right click on a theme that was added" },
   { heading = "Colors", serves = ["12.2.4"], note = "two canvases, *Light* and *Dark*, with letters of the open font in the colors as they are set" },
   { label = "Colors", serves = ["12.2.4"], note = "a square for light and one for dark, then the name; a click opens *Choose a Color*" },
   { label = "Reset", serves = ["12.2.4"], note = "an arrow on a row that was changed takes back both colors" },

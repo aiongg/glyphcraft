@@ -6,6 +6,7 @@ mod appearance;
 mod colors;
 mod sample;
 mod shortcuts;
+mod themes;
 mod updates;
 
 use egui::{Align, Layout, Rect, Role, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
@@ -17,8 +18,9 @@ use glyphcraft_widgets::{Asked, asked};
 use crate::sample_texts::SampleTexts;
 
 /// The pages by name and icon.
-const PAGES: [(&str, &str); 6] = [
+const PAGES: [(&str, &str); 7] = [
     ("Appearance", "display"),
+    ("Themes", "color-layer"),
     ("Colors", "color-layer"),
     ("Shortcuts", "keyboard"),
     ("Sample Texts", "tool-type"),
@@ -63,7 +65,7 @@ impl Part for Settings {
     }
 
     fn has_step(&self, back: bool, _cx: &Cx<'_>) -> bool {
-        self.page == 3 && self.samples.has_step(back)
+        self.page == 4 && self.samples.has_step(back)
     }
 
     fn step(&mut self, back: bool, cx: &Cx<'_>) {
@@ -83,7 +85,7 @@ impl Part for Settings {
         let main = Rect::from_min_max(pos2(nav.right(), all.top()), all.max);
         self.nav(ui, nav);
         let inside = match self.page {
-            3 => main,
+            4 => main,
             _ => main.shrink2(vec2(ACROSS, DOWN)),
         };
         let mut page = ui.new_child(UiBuilder::new().max_rect(inside).id_salt(("page", self.page)).layout(Layout::top_down(Align::Min)));
@@ -95,15 +97,16 @@ impl Part for Settings {
                     appearance::show(&mut page, cx, &all, &mut self.colors);
                 }
             }
-            1 => {
+            1 => themes::show(&mut page),
+            2 => {
                 if let Some(all) = self.all(&page, cx) {
                     self.colors.follow(&page);
                     self.colors.show(&mut page, cx, &all);
                 }
             }
-            2 => self.shortcuts.show(&mut page, cx),
-            3 => self.samples.show(&mut page, cx),
-            4 => agents::show(&mut page, cx),
+            3 => self.shortcuts.show(&mut page, cx),
+            4 => self.samples.show(&mut page, cx),
+            5 => agents::show(&mut page, cx),
             _ => {
                 if let Some(all) = self.all(&page, cx) {
                     updates::show(&mut page, cx, &all, &mut self.check);
@@ -170,6 +173,12 @@ fn row<R>(ui: &mut Ui, name: &str, height: f32, add: impl FnOnce(&mut Ui) -> R) 
 /// The setting `id` among all.
 fn setting<'a>(all: &'a [Value], id: &str) -> Option<&'a Value> {
     all.iter().find(|one| text(one, "id") == id)
+}
+
+/// A line across a page.
+fn line(ui: &mut Ui) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), gap::S), Sense::hover());
+    ui.painter().hline(rect.x_range(), rect.center().y, Look::of(ui).rule());
 }
 
 /// A box to tick for a setting that is on or off.

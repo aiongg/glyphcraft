@@ -51,6 +51,12 @@ fn dark(own: Look, chosen: Color32, least: f64) -> Look {
     Look { hold, soft, fill, on_hold: Color32::WHITE, ..own }
 }
 
+/// `own` with the accent `chosen`, for people who asked for more contrast when `high`.
+pub(crate) fn on(own: Look, chosen: Color32, high: bool) -> Look {
+    let least = if high { WORDS_HIGH } else { WORDS };
+    if own.is_dark() { dark(own, chosen, least) } else { light(own, chosen, least) }
+}
+
 /// The looks of the window with the accent `chosen`: light, dark, and both for people who asked for more contrast.
 pub(crate) fn looks(chosen: Color32) -> [Look; 4] {
     if chosen == LIGHT.fill {
