@@ -333,7 +333,9 @@ is listed under Open questions and cross-referenced as (Q-n).
   automatic. (`components.singleNumberComponentShiftsVertically`) In the reference app's files a letter
   alone, and a forced component of any category, keep their height the same way. In an italic the
   component stands on the slant: x is its height times the tangent of the italic angle, rounded to the
-  grid, and the width does not include it.
+  grid, and the width does not include it. A mirrored or turned component, alone or in the row, stands so
+  that its two sides, measured at half the x-height, are those of its base glyph changed round (ours: the
+  reference app was not watched).
 - **AA-9** Alignment 0 covers letters and numbers (measured on public sources, not stated by the
   handbook; `components.autoAlignMixed`). A component of any other category that hangs on no anchor
   counts as placed by hand: colon, quotedblleft, hyphen.case. Only alignment 1 or 3 places it. The
