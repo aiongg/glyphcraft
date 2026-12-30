@@ -76,6 +76,7 @@ impl Part for AutoSpace {
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let drawn = Drawn::of(cx);
         let problem = self.wish(cx).err();
+        let top = ui.cursor().top();
         form::row(ui, "From", |ui| {
             let now = usize::from(self.same);
             if let Some(at) = Tabs::new("From", &["n o v H O V", "%"], now).letters(drawn, &[&SHOWN, &[]]).show(ui) {
@@ -114,7 +115,7 @@ impl Part for AutoSpace {
             Some(Err(problem)) => (&[][..], vec![sentence(problem)]),
             None => (&[][..], Vec::new()),
         };
-        masters_row(ui, cx, &mut self.every_master, &said);
+        masters_row(ui, cx, top, &mut self.every_master, &said);
         ui.add_space(gap::s());
         let empty = if seen.is_some() { "Nothing changes" } else { "" };
         let waiting = if seen.is_some() { 1 } else { Some(chosen.len()).filter(|count| *count > 0).unwrap_or(ROWS) };

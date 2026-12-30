@@ -1,40 +1,37 @@
-//! Which masters a change is for: the one in view, by its name, or all of them, with the yellow sign at the end of the row
-//! when something is not as it should be.
+//! The button nn at the right end of the first row of a dialog: a change is for the master in view, or for all of them. The yellow
+//! sign stands beside it when something is not as it should be.
 
-use egui::Ui;
+use egui::{Align, Layout, Rect, Ui, UiBuilder, vec2};
+use glyphcraft_kit::controls::icon_toggle;
+use glyphcraft_kit::{gap, size};
 
-use super::{Tabs, warning};
+use super::warning;
 
-/// The longest name of a master that is shown whole.
-const LONGEST: usize = 20;
-
-pub struct Masters<'a> {
-    this: &'a str,
+pub struct AllMasters<'a> {
     all: bool,
     sign: Option<&'a str>,
 }
 
-impl<'a> Masters<'a> {
-    pub fn new(this: &'a str, all: bool) -> Masters<'a> {
-        Masters { this, all, sign: None }
+impl<'a> AllMasters<'a> {
+    pub fn new(all: bool) -> AllMasters<'a> {
+        AllMasters { all, sign: None }
     }
 
     /// The yellow sign, with what is wrong under the pointer.
-    pub fn sign(self, what: Option<&'a str>) -> Masters<'a> {
-        Masters { sign: what, ..self }
+    pub fn sign(self, what: Option<&'a str>) -> AllMasters<'a> {
+        AllMasters { sign: what, ..self }
     }
 
-    /// Gives `true` when *All* was taken, `false` when the one master was.
-    pub fn show(self, ui: &mut Ui) -> Option<bool> {
-        let this = if self.this.chars().count() > LONGEST {
-            format!("{}…", self.this.chars().take(LONGEST).collect::<String>())
-        } else {
-            self.this.to_owned()
-        };
-        let taken = Tabs::new("Masters", &[&this, "All"], usize::from(self.all)).fitted().show(ui);
+    /// Stands in the row that begins at `top`, which is laid out already, and takes no room of its own.
+    /// Gives the new state when the button was pressed.
+    pub fn show(self, ui: &mut Ui, top: f32) -> Option<bool> {
+        let row = Rect::from_min_size(egui::pos2(ui.max_rect().left(), top), vec2(ui.max_rect().width(), size::control()));
+        let mut end = ui.new_child(UiBuilder::new().id_salt("All Masters").max_rect(row).layout(Layout::right_to_left(Align::Center)));
+        end.spacing_mut().item_spacing.x = gap::s();
+        let pressed = icon_toggle(&mut end, "weights", "All Masters", self.all);
         if let Some(what) = self.sign {
-            warning(ui, what);
+            warning(&mut end, what);
         }
-        taken.map(|at| at == 1)
+        pressed.then_some(!self.all)
     }
 }

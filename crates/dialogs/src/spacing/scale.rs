@@ -218,6 +218,7 @@ impl Part for Scale {
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         self.selected = kern_pairs::selected(ui.ctx(), cx).is_some();
         let worked = self.work(ui, cx);
+        let top = ui.cursor().top();
         form::row(ui, "Scale", |ui| {
             let field = Num::new("Scale", self.percent).unit("%");
             if let Some(percent) = ringed(ui, self.question(cx).is_none(), |ui| field.live(ui, size::FIELD)) {
@@ -231,7 +232,7 @@ impl Part for Scale {
             }
         });
         let problem = worked.as_deref().and_then(|worked| worked.as_ref().err()).map(|problem| sentence(problem));
-        masters_row(ui, cx, &mut self.every_master, problem.as_slice());
+        masters_row(ui, cx, top, &mut self.every_master, problem.as_slice());
         ui.add_space(gap::s());
         let (rows, empty) = match worked.as_deref() {
             Some(Ok(found)) if found.contexts > 0 => (found.rows.as_slice(), "Only Context Kerning"),

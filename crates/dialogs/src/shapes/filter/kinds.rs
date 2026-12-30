@@ -8,6 +8,8 @@ use glyphcraft_kit::{Value, json};
 use glyphcraft_widgets::fields::trimmed;
 use serde_json::Map;
 
+use super::weight;
+
 /// What was typed into the fields of a filter, by their keys. A field that isn't here has its first value.
 pub type Values = BTreeMap<&'static str, Value>;
 
@@ -106,9 +108,12 @@ impl Field {
 
 /// The farthest a filter moves an edge, in units, and the longest shadow and largest radius it makes.
 const FAR: f64 = 1_000.0;
-/// The numbers of Change Weight: for the stems, and for the horizontal strokes, which follow until they get their own.
-pub const AMOUNT: &str = "amount";
-pub const LEVEL: &str = "horizontal";
+/// The numbers of Change Weight: the thickness wanted of the thick and the thin strokes, or the units to add to them. The thin
+/// ones follow the thick ones until they get their own.
+pub const THICK: &str = "thick";
+pub const THIN: &str = "thin";
+pub const ADD_THICK: &str = "addThick";
+pub const ADD_THIN: &str = "addThin";
 /// The field of Change Weight that says what stays as wide as it was.
 const KEEP: &str = "keep";
 const LONG: f64 = 10_000.0;
@@ -156,9 +161,12 @@ const LOCK: &str = "lock";
 const IN_PLACE: &str = "keepCompatible";
 const STROKE_ALIKE: &str = "keepStrokeCompatible";
 
+/// The numbers have rows of their own (`weight.rs`); these say what is kept with the steps.
 const WEIGHT: &[Field] = &[
-    field(AMOUNT, "Stems", What::Number { least: -FAR, most: FAR, first: 10.0, unit: "", signed: true, dial: None }),
-    field(LEVEL, "Level Stems", What::Locked { least: -FAR, most: FAR, lock: LOCK, over: AMOUNT, signed: true }),
+    only(number(THICK, "Thick Strokes", (1.0, weight::MOST), 0.0, ""), |_, values| values.contains_key(THICK)),
+    only(number(THIN, "Thin Strokes", (1.0, weight::MOST), 0.0, ""), |_, values| values.contains_key(THIN)),
+    only(number(ADD_THICK, "Thick Strokes", (-weight::MOST, weight::MOST), 0.0, ""), |_, values| values.contains_key(ADD_THICK)),
+    only(number(ADD_THIN, "Thin Strokes", (-weight::MOST, weight::MOST), 0.0, ""), |_, values| values.contains_key(ADD_THIN)),
     choice(KEEP, "Keep", &[("sidebearings", "Sides", ""), ("width", "Width", ""), ("counters", "Counters", "")]),
 ];
 const STEMS: &[Field] = &[
@@ -373,7 +381,6 @@ impl Kind {
     pub fn limits(self, key: &str, values: &Values, stem: Option<f64>, (least, most): (f64, f64)) -> (f64, f64) {
         match (self, key) {
             (Kind::OffsetCurve, "horizontal" | "vertical") if self.flag(values, "makeStroke") => (0.0, most),
-            (Kind::ChangeWeight, AMOUNT | LEVEL) => (stem.map_or(least, |stem| (-(stem / 2.0).floor()).max(least)), most),
             _ => (least, most),
         }
     }
@@ -415,6 +422,11 @@ impl Kind {
 
     /// The number that tells a step from another one of its kind, for the list of steps.
     pub fn summary(self, values: &Values) -> String {
+        if self == Kind::ChangeWeight {
+            let number = |key| values.get(key).and_then(Value::as_f64);
+            let added = number(ADD_THICK).map(|more| format!("{}{}", if more > 0.0 { "+" } else { "" }, trimmed(more, 2)));
+            return number(THICK).map(|thick| trimmed(thick, 2)).or(added).unwrap_or_default();
+        }
         let first = self.fields().iter().find_map(|field| match field.what {
             What::Number { unit, .. } => Some(format!("{}{unit}", trimmed(self.number(values, field.key), 2))),
             What::Stem => values.get(field.key).and_then(Value::as_f64).map(|stem| trimmed(stem, 2)),
@@ -439,10 +451,10 @@ impl Kind {
         let word = |key| json!(self.word(values, key));
         let (command, params) = match self {
             Kind::ChangeWeight => {
-                let mut params = json!({AMOUNT: number(AMOUNT)});
-                if let Some(params) = params.as_object_mut().filter(|_| values.contains_key(LEVEL)) {
-                    params.insert(LEVEL.to_owned(), number(LEVEL));
-                }
+                let typed = [THICK, THIN, ADD_THICK, ADD_THIN].into_iter().filter_map(|key| Some((key.to_owned(), values.get(key)?.clone())));
+                let typed: Map<String, Value> = typed.collect();
+                // With nothing typed, nothing changes.
+                let mut params = if typed.is_empty() { json!({"amount": 0}) } else { Value::Object(typed) };
                 // Without a choice the engine keeps the sidebearings, and in Chinese, Japanese and Korean letters the width.
                 if let (Some(kept), Some(params)) = (values.get(KEEP), params.as_object_mut()) {
                     params.insert(KEEP.to_owned(), kept.clone());

@@ -243,7 +243,7 @@ default leaves the other dialogs as they are:
 - `GlyphState`: a letter in a box for *From components*, a dashed box for *Empty*, ✓ for *In the font*, a plus for *Add to
   Font*; `count` with a number.
 - `warning`: the yellow sign, with what is wrong under the pointer. `headline_quiet`: a number beside the buttons.
-- `Masters`: the master in view by its name, or *All*, with the yellow `sign`.
+- `AllMasters`: the button nn at the right end of a dialog's first row, with the yellow `sign` beside it.
 - `StepList`: steps to drag into order, each with its value, one of them in hand. ↑ ↓ take another, ⌥↑ ⌥↓ move it,
   Delete removes it.
 - `step_choices`: names on one paper to take one of, such as what the "…" of a filter offers, a line above one of them.

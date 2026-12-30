@@ -239,6 +239,8 @@ icon_set![
     "stroke-center",
     "stroke-left",
     "stroke-right",
+    "stroke-thick",
+    "stroke-thin",
     "stroke-width",
     "rate-after",
     "rate-before",

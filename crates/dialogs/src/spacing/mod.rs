@@ -14,7 +14,7 @@ pub mod there;
 pub mod transform;
 
 use glyphcraft_kit::{Cx, RowDef, Ui};
-use glyphcraft_widgets::blocks::{Masters, warning};
+use glyphcraft_widgets::blocks::{AllMasters, warning};
 use glyphcraft_widgets::form;
 
 pub fn rows() -> impl Iterator<Item = RowDef> {
@@ -29,18 +29,16 @@ fn masters(cx: &Cx<'_>, all: bool) -> Vec<String> {
     }
 }
 
-/// The row that asks for the masters, with the yellow sign when there is something to say; a font with one master has only the
-/// sign.
-fn masters_row(ui: &mut Ui, cx: &Cx<'_>, all: &mut bool, said: &[String]) {
+/// The nn button of the masters, at the end of the row that begins at `top`, with the yellow sign beside it when there is
+/// something to say; a font with one master has only the sign, in a row of its own.
+fn masters_row(ui: &mut Ui, cx: &Cx<'_>, top: f32, all: &mut bool, said: &[String]) {
     let said = said.join("\n");
     let sign = Some(said.as_str()).filter(|said| !said.is_empty());
-    let now = cx.font().zip(cx.master()).and_then(|(font, id)| font.masters.iter().find(|master| master.id == id).filter(|_| font.masters.len() > 1));
-    if let Some(master) = now {
-        form::row(ui, "Masters", |ui| {
-            if let Some(taken) = Masters::new(&master.name, *all).sign(sign).show(ui) {
-                *all = taken;
-            }
-        });
+    if cx.font().is_some_and(|font| font.masters.len() > 1) {
+        if let Some(taken) = AllMasters::new(*all).sign(sign).show(ui, top) {
+            *all = taken;
+            ui.ctx().request_repaint();
+        }
     } else if let Some(sign) = sign {
         form::row(ui, "", |ui| warning(ui, sign));
     }

@@ -92,7 +92,7 @@ pub use letter_grid::{GridSaid, LetterGrid};
 pub use letter_overlay::{Edge, LetterOverlay, Overlaid, OverlayCard};
 pub use line_pair::{Spacing, line_pair};
 pub use master_map::{MapCell, master_map};
-pub use masters::Masters;
+pub use masters::AllMasters;
 pub use metric_rows::{MetricRow, MetricRows};
 pub use moved_keys::moved_keys;
 pub use name_grid::{NameGrid, Named};

@@ -137,6 +137,7 @@ impl AutoKern {
 
     fn settings(&mut self, ui: &mut Ui, cx: &Cx<'_>, said: &str) {
         let source = self.source(cx);
+        let top = ui.cursor().top();
         form::row(ui, "Pairs", |ui| {
             let off: &[usize] = if self.has_selection(cx) { &[] } else { &[SELECTION] };
             if let Some(at) = Tabs::new("Pairs", &["Text", "Selection"], source).fitted().off(off).show(ui) {
@@ -155,7 +156,7 @@ impl AutoKern {
                 fields::typing(ui, "Text", &mut self.text, &gray, MOST_LETTERS, Some(&self.cursor), width);
             });
         }
-        masters_row(ui, cx, &mut self.every_master, &[]);
+        masters_row(ui, cx, top, &mut self.every_master, &[]);
         form::row(ui, "Match", |ui| {
             let ways = Tabs::new("Match", &["n n", "Smallest gap"], usize::from(self.smallest_gap));
             if let Some(at) = ways.letters(Drawn::of(cx), &[&["n", "n"], &[]]).show(ui) {

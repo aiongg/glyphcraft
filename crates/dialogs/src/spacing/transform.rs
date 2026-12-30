@@ -215,6 +215,7 @@ impl Part for Transform {
     }
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
+        let top = ui.cursor().top();
         form::row(ui, "Change", |ui| {
             let advance = if in_columns(cx) { "Height" } else { "Width" };
             if let Some(at) = Tabs::new("Change", &["Sidebearings", advance], usize::from(self.wide)).fitted().show(ui) {
@@ -241,7 +242,7 @@ impl Part for Transform {
                 }
             }
         }
-        masters_row(ui, cx, &mut self.every_master, &said);
+        masters_row(ui, cx, top, &mut self.every_master, &said);
         ui.add_space(gap::s());
         let changes = seen.as_deref().and_then(|seen| seen.as_ref().ok());
         // A line shows what happens to widths; heights are shown as numbers.
