@@ -66,7 +66,8 @@ impl Row {
     }
 }
 
-type Ready = Arc<Mutex<Vec<(String, u64, Option<Row>)>>>;
+/// The sign to stop tells the run apart from an earlier one for the same row, which was stopped and has nothing.
+type Ready = Arc<Mutex<Vec<(String, u64, Arc<AtomicBool>, Option<Row>)>>>;
 
 #[derive(Default)]
 pub struct Rows {
@@ -119,8 +120,8 @@ impl Rows {
     pub fn go_on(&mut self, ui: &Ui, state: &State, picks: &Picks, first: &[&str], threads: usize) {
         let ready = std::mem::take(&mut *self.ready.lock().unwrap_or_else(PoisonError::into_inner));
         let mut news = !ready.is_empty();
-        for (name, key, row) in ready {
-            if self.making.get(&name).is_some_and(|(making, _)| *making == key) {
+        for (name, key, stop, row) in ready {
+            if self.making.get(&name).is_some_and(|(_, making)| Arc::ptr_eq(making, &stop)) {
                 self.making.remove(&name);
                 // A letter without a row is not tried again.
                 let row = row.unwrap_or(Row { key, order: Vec::new(), pale: Vec::new(), average: None });
@@ -272,7 +273,7 @@ struct Seen {
 fn start(ctx: Context, viewport: ViewportId, name: String, key: u64, reading: Arc<Reading>, letters: Vec<Seen>, stop: Arc<AtomicBool>, ready: Ready) {
     beside("trace pages letters", move || {
         let row = catch_panic_in("trace pages letters", || make(key, &reading, &letters, &|| stop.load(Ordering::Relaxed))).ok();
-        ready.lock().unwrap_or_else(PoisonError::into_inner).push((name, key, row));
+        ready.lock().unwrap_or_else(PoisonError::into_inner).push((name, key, stop, row));
         ctx.request_repaint_of(viewport);
     });
 }

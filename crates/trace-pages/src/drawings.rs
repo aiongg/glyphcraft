@@ -82,8 +82,9 @@ enum Made {
     Traced(Traced),
 }
 
-/// `None`: it could not be made, and isn't tried again.
-type Ready = Arc<Mutex<Vec<(Task, u64, Option<Made>)>>>;
+/// `None`: it could not be made, and isn't tried again. The sign to stop tells the run apart from an earlier one for the same,
+/// which was stopped and has nothing.
+type Ready = Arc<Mutex<Vec<(Task, u64, Arc<AtomicBool>, Option<Made>)>>>;
 
 pub struct Drawings {
     pub session: Session,
@@ -155,8 +156,8 @@ impl Drawings {
 
     fn take_in(&mut self) {
         let ready = std::mem::take(&mut *self.ready.lock().unwrap_or_else(PoisonError::into_inner));
-        for (task, key, made) in ready {
-            if self.running.get(&task).is_none_or(|(running, _)| *running != key) {
+        for (task, key, stop, made) in ready {
+            if self.running.get(&task).is_none_or(|(_, running)| !Arc::ptr_eq(running, &stop)) {
                 continue;
             }
             self.running.remove(&task);
@@ -435,7 +436,7 @@ enum Work {
 fn start(ctx: Context, viewport: ViewportId, reading: Arc<Reading>, (task, key, work): (Task, u64, Work), stop: Arc<AtomicBool>, ready: Ready) {
     beside("trace pages outlines", move || {
         let made = catch_panic_in("trace pages outlines", || run(&reading, work, &|| stop.load(Ordering::Relaxed))).ok().flatten();
-        ready.lock().unwrap_or_else(PoisonError::into_inner).push((task, key, made));
+        ready.lock().unwrap_or_else(PoisonError::into_inner).push((task, key, stop, made));
         ctx.request_repaint_of(viewport);
     });
 }
