@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "apps/*", "packaging/licenses", "xtask", "xtask/features", "xtask/han"]
+members = ["crates/*", "apps/*", "packaging/licenses", "xtask", "xtask/features", "xtask/han", "xtask/trace-bench"]
 exclude = ["xtask/glyphdata-oracle", "vendor/linesweeper"]
 # What a plain `cargo build` or `cargo check` compiles, with what it needs. The window before this one
 # (`crates/ui`, `apps/glyphcraft-old`) is left out.
@@ -16,6 +16,7 @@ repository = "https://github.com/aiongg/glyphcraft"
 [workspace.dependencies]
 # internal (register every new crate in xtask/features/src/layers.rs)
 glyphcraft-geom = { path = "crates/geom" }
+glyphcraft-scan = { path = "crates/scan" }
 glyphcraft-plist = { path = "crates/plist" }
 glyphcraft-cff = { path = "crates/cff" }
 glyphcraft-container = { path = "crates/container" }
@@ -282,6 +283,13 @@ opt-level = 2
 
 # Reading the measured font is slow without it.
 [profile.dev.package.glyphcraft-han-data]
+opt-level = 2
+
+# Pictures are slow to work through without it.
+[profile.dev.package.glyphcraft-scan]
+opt-level = 2
+
+[profile.dev.package.glyphcraft-trace-bench]
 opt-level = 2
 
 [profile.release]

@@ -70,6 +70,7 @@ pub const TABLE: &[(&str, Class)] = &[
     ("net", Class::Standalone),
     ("model", Class::Layer(1)),
     ("medial", Class::Layer(1)),
+    ("scan", Class::Layer(1)),
     ("autohint", Class::Layer(1)),
     ("pathops", Class::Layer(2)),
     ("audit", Class::Layer(2)),
@@ -142,6 +143,7 @@ pub const TABLE: &[(&str, Class)] = &[
     ("licenses", Class::Exempt),
     ("features-check", Class::Exempt),
     ("han-data", Class::Exempt),
+    ("trace-bench", Class::Exempt),
 ];
 
 /// Explicit orderings within a layer: a crate may use the ones before it in its chain.

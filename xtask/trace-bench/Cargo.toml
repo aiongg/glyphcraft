@@ -1,0 +1,20 @@
+[package]
+name = "glyphcraft-trace-bench"
+description = "Measures the tracing steps on letters whose true outline is known: cargo xtask trace-bench"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+# Build tooling, not shipped code. It depends on the tracing and on the tracer before it alone, so that a change to a step
+# compiles no engine for it.
+[lints.rust]
+unsafe_code = "forbid"
+
+[dependencies]
+glyphcraft-geom.workspace = true
+glyphcraft-pathops.workspace = true
+glyphcraft-scan.workspace = true
+image.workspace = true
+kurbo.workspace = true
+skrifa.workspace = true
