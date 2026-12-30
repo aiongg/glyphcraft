@@ -21,6 +21,8 @@ const PAPER_BLUR: f64 = 8.0;
 const ANGLE_SIDE: f64 = 1200.0;
 /// Most inked pixels the angle is judged by: more is slower and finer.
 const ANGLE_POINTS: usize = 40_000;
+/// The same for the lean of the strokes, which few of them would show.
+const STROKE_POINTS: usize = 200_000;
 /// The widest angle, in degrees, found without help.
 const MOST_ANGLE: f64 = 15.0;
 /// The strongest tilt that is laid flat: 0.3 is a far edge at about half the size of the near one.
@@ -28,6 +30,8 @@ const MOST_TILT: f64 = 0.36;
 /// The tilt is used only if the rows stand out better by this share: larger keeps more pages as
 /// they were scanned.
 const TILT_GAIN: f64 = 0.04;
+/// The same for the upright strokes, which a tilt only leans a little.
+const STROKE_GAIN: f64 = 0.004;
 /// Weaker tilts are left alone.
 const LEAST_TILT: f64 = 0.006;
 /// The most that a photo leans the upright strokes.
@@ -156,10 +160,15 @@ fn places(scan: &Picture, paper: &Field, paper_scale: f64) -> Vec<(f64, f64, f64
             ((x - small.w as f64 / 2.0) / unit, (y - small.h as f64 / 2.0) / unit, f64::from(v))
         })
         .collect();
+    thin(&all, STROKE_POINTS)
+}
+
+/// At most so many of the places, spread evenly.
+fn thin(places: &[(f64, f64, f64)], most: usize) -> Vec<(f64, f64, f64)> {
     // Every n-th one would fall into step with the rows: a stride without a common factor.
-    let step = all.len().div_ceil(ANGLE_POINTS).max(1);
+    let step = places.len().div_ceil(most).max(1);
     let step = if step.is_multiple_of(2) { step + 1 } else { step };
-    all.into_iter().step_by(step).collect()
+    places.iter().step_by(step).copied().collect()
 }
 
 /// How sharply the rows stand out.
@@ -198,16 +207,21 @@ fn strokes_stand_out(places: &[(f64, f64, f64)], angle: f64, across: f64, down: 
         let band = ((v / (1.0 - across * u).max(0.2) + 1.3) / BAND).max(0.0) as usize;
         let u = u - lean * v;
         let w = (1.0 - across * u - down * v).max(0.2);
-        let column = (u / w + 1.2) / 2.4 * columns as f64;
-        if band < bands
-            && column >= 0.0
-            && (column as usize) < columns
-            && let Some(b) = bins.get_mut(band * columns + column as usize)
-        {
-            *b += weight;
+        // Each band keeps its width: a band drawn together would seem to have sharper strokes.
+        let width = 1.0 - down * ((band as f64 + 0.5) * BAND - 1.3);
+        let column = (u / w * width + 1.2) / 2.4 * columns as f64;
+        if band < bands && column >= 0.0 && (column as usize) + 1 < columns {
+            let part = column - column.floor();
+            let at = band * columns + column as usize;
+            if let Some(b) = bins.get_mut(at) {
+                *b += weight * (1.0 - part);
+            }
+            if let Some(b) = bins.get_mut(at + 1) {
+                *b += weight * part;
+            }
         }
     }
-    bins.iter().map(|b| b * b).sum()
+    bins.iter().zip(bins.iter().skip(2)).map(|(a, b)| (a - b) * (a - b)).sum()
 }
 
 /// The best of `from`, `from ± step` …, then around it with half the step, `halvings` times.
@@ -237,7 +251,8 @@ struct Straight {
     flat: f64,
 }
 
-fn straighten(places: &[(f64, f64, f64)], settings: &Settings, cancel: &dyn Fn() -> bool) -> Result<Straight, Error> {
+fn straighten(all: &[(f64, f64, f64)], settings: &Settings, cancel: &dyn Fn() -> bool) -> Result<Straight, Error> {
+    let places = &thin(all, ANGLE_POINTS);
     let mut bins = Vec::new();
     let limit = MOST_ANGLE.to_radians();
     let mut angle = settings.angle.map_or(0.0, f64::to_radians);
@@ -264,7 +279,7 @@ fn straighten(places: &[(f64, f64, f64)], settings: &Settings, cancel: &dyn Fn()
         return Ok(Straight { angle, tilt: Vec2::ZERO, lean: 0.0, flat: 1.0 });
     }
     // Rows that run together to one side.
-    let few: Vec<(f64, f64, f64)> = places.iter().step_by(places.len().div_ceil(ANGLE_POINTS / 3).max(1)).copied().collect();
+    let few: Vec<(f64, f64, f64)> = thin(places, ANGLE_POINTS / 3);
     let mut best = (rows_stand_out(&few, angle, 0.0, &mut bins), angle, 0.0);
     let angles: Vec<f64> = if fixed { vec![angle] } else { (-30..=30).map(|k| f64::from(k) * 0.5f64.to_radians()).collect() };
     for &a in &angles {
@@ -293,7 +308,8 @@ fn straighten(places: &[(f64, f64, f64)], settings: &Settings, cancel: &dyn Fn()
     }
     // Strokes that lean together toward the top or the bottom. All of them may lean alike too:
     // that is an italic, unless the photo explains it.
-    let mut look = |down: f64, lean: f64| strokes_stand_out(places, angle, tilt.x, down, lean, &mut bins);
+    let rough = thin(all, STROKE_POINTS / 3);
+    let mut look = |down: f64, lean: f64| strokes_stand_out(&rough, angle, tilt.x, down, lean, &mut bins);
     let (mut best, mut down, mut lean) = (look(0.0, 0.0), 0.0, 0.0);
     for l in -10..=10 {
         if cancel() {
@@ -307,6 +323,8 @@ fn straighten(places: &[(f64, f64, f64)], settings: &Settings, cancel: &dyn Fn()
             }
         }
     }
+    let mut look = |down: f64, lean: f64| strokes_stand_out(all, angle, tilt.x, down, lean, &mut bins);
+    best = look(down, lean);
     for _ in 0..3 {
         seek(&mut best, &mut down, 0.02, 0.001, MOST_TILT, &mut |v| look(v, lean));
         seek(&mut best, &mut lean, 0.02, 0.002, MOST_LEAN, &mut |v| look(down, v));
@@ -315,7 +333,7 @@ fn straighten(places: &[(f64, f64, f64)], settings: &Settings, cancel: &dyn Fn()
     let mut plain = look(0.0, lean);
     let mut still = lean;
     seek(&mut plain, &mut still, 0.02, 0.002, MOST_LEAN, &mut |v| look(0.0, v));
-    if down.abs() >= LEAST_TILT && best > plain * (1.0 + TILT_GAIN) {
+    if down.abs() >= LEAST_TILT && best > plain * (1.0 + STROKE_GAIN) {
         straight.tilt.y = down;
     }
     let tilt = straight.tilt;
