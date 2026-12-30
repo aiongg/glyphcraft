@@ -196,6 +196,11 @@ fn list<'a>(v: &'a Value, key: &str) -> &'a [Value] {
     v.get(key).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default()
 }
 
+/// A check `audit.run` marked as having nothing to look at in the font. The text reports leave it out.
+fn not_applicable(check: &Value) -> bool {
+    check.get("notApplicable").and_then(Value::as_bool).unwrap_or(false)
+}
+
 /// The parts of a result document the text reports show. Missing or mistyped keys read as empty:
 /// a document passed in by the caller is untrusted.
 /// `font`: the open document the report is about, for the names of its masters and layers.
@@ -218,13 +223,14 @@ fn report_doc(v: &Value, font: Option<&Font>) -> ReportDoc {
             warn: count(summary, "warn"),
             info: count(summary, "info"),
             passed: count(summary, "passed"),
-            skipped: count(summary, "skipped"),
+            skipped: count(summary, "skipped").saturating_sub(list(v, "checks").iter().filter(|c| not_applicable(c)).count()),
             ignored: count(summary, "ignored"),
             errors: count(summary, "errors"),
             stale: count(summary, "stale"),
         },
         checks: list(v, "checks")
             .iter()
+            .filter(|c| !not_applicable(c))
             .map(|c| CheckRow {
                 id: text(c.get("id")).unwrap_or_default(),
                 status: text(c.get("status")).unwrap_or_default(),

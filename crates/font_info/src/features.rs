@@ -524,11 +524,15 @@ impl Features {
             } else if conflict {
                 Some(("warning", look.warn, "Changed here and on disk".to_owned()))
             } else {
-                changed.then(|| ("tool-pencil", look.quiet, "Not written to the file yet".to_owned()))
+                None
             };
             if let Some((icon, ink, tip)) = mark {
                 icons::paint(ui.painter(), sign.center(), icon, size::ICON, ink);
                 ui.interact(sign, ui.scope_id().with(("file sign", index)), Sense::hover()).on_hover_text(tip);
+            } else if changed {
+                // The dot the window title has for unsaved changes.
+                ui.painter().circle_filled(sign.center(), 3.5, look.text);
+                ui.interact(sign, ui.scope_id().with(("file sign", index)), Sense::hover()).on_hover_text("Not written to the file yet");
             }
             words(ui, Rect::from_min_max(rect.min, pos2(sign.left() - gap::s(), rect.bottom())), name, look.text);
             if response.clicked() && !chosen {
@@ -558,9 +562,6 @@ impl Features {
             let wide = ui.painter().layout_no_wrap(name.to_owned(), font, look.text).size().x.ceil();
             let (place, _) = ui.allocate_exact_size(vec2(wide.min(ui.available_width()), size::control()), Sense::hover());
             words_as_in(ui, place, name, Face::Bold, TITLE, look.text, Align2::LEFT_CENTER);
-            if file.get("changed").and_then(Value::as_bool) == Some(true) {
-                changed_sign(ui, "Not written to the file yet");
-            }
         });
         ui.add_space(gap::m());
         let key = Key { kind: Kind::Prefix, index: 0, name: name.to_owned() };
