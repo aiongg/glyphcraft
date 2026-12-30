@@ -768,12 +768,14 @@ fn parted(before: &Glyph, now: &Glyph, layer: &str) -> bool {
 
 /// The icon a number without a unit is dragged by.
 const ACROSS: &str = "arrows-across";
+const UPRIGHT: &str = "arrows-down";
 
 /// The row of a field. `stem` is the stem of the master. `true` when the stem is to be measured.
 fn field(ui: &mut Ui, kind: Kind, field: &Field, values: &mut Values, stem: Option<f64>, cursor: Option<Cursor>) -> bool {
     let used = (field.used)(kind, values);
     let name = if matches!(field.what, What::Check(_)) { "" } else { field.label };
     let mut measure = false;
+    let sign = if field.key == "vertical" { UPRIGHT } else { ACROSS };
     let entered = form::row(ui, name, |ui| match field.what {
         What::Number { least, most, unit, signed, dial: turned, .. } => {
             let (least, most) = kind.limits(field.key, values, stem, (least, most));
@@ -781,7 +783,7 @@ fn field(ui: &mut Ui, kind: Kind, field: &Field, values: &mut Values, stem: Opti
             let typed = kind.number(values, field.key);
             let value = typed.clamp(least, most);
             let number = Num::new(field.label, value).enabled(used).between(least, most).cursor(cursor);
-            let number = if unit.is_empty() { number.icon(ACROSS) } else { number.unit(unit).by_unit() };
+            let number = if unit.is_empty() { number.icon(sign) } else { number.unit(unit).by_unit() };
             let number = if signed { number.signed() } else { number };
             let entered = number.live(ui, size::FIELD).map(|value| json!(value.clamp(least, most)));
             let entered = entered.or_else(|| (value != typed).then(|| json!(value)));
@@ -796,7 +798,7 @@ fn field(ui: &mut Ui, kind: Kind, field: &Field, values: &mut Values, stem: Opti
             let (least, most) = kind.limits(field.key, values, stem, (least, most));
             let open = values.contains_key(field.key);
             let number =
-                Num::new(field.label, kind.number(values, field.key).clamp(least, most)).enabled(used && open).icon(ACROSS).between(least, most);
+                Num::new(field.label, kind.number(values, field.key).clamp(least, most)).enabled(used && open).icon(sign).between(least, most);
             let entered = number.live(ui, size::FIELD).map(|value| json!(value.clamp(least, most)));
             let (icon, tip) = if open { ("link-broken", "Use the Same Number") } else { ("link", "Use Its Own Number") };
             if icon_toggle(ui, icon, tip, !open) {

@@ -1,6 +1,8 @@
 //! Opening Font Info at a place of its page Features: at the code an error is about, or at the forms a letter has for
 //! languages.
 
+use std::cell::RefCell;
+
 use egui::{Id, Ui};
 use glyphcraft_kit::{Cx, Value};
 
@@ -20,8 +22,10 @@ fn asked() -> Id {
     Id::unique("glyphcraft.codePlace")
 }
 
-fn asked_letter() -> Id {
-    Id::unique("glyphcraft.letterForLanguages")
+thread_local! {
+    /// The font and the letter of it whose forms for languages were asked for. A row of the menu bar asks too, which has no
+    /// window to keep it in.
+    static LETTER: RefCell<Option<(u64, String)>> = const { RefCell::new(None) };
 }
 
 fn number(value: &Value, key: &str) -> usize {
@@ -175,18 +179,14 @@ pub fn take_names(ui: &Ui, font: u64) -> bool {
 }
 
 /// Opens Font Info with the forms `letter` has for languages, where one for another language is added.
-pub fn show_languages(ui: &Ui, cx: &Cx<'_>, letter: &str) {
+pub fn show_languages(cx: &Cx<'_>, letter: &str) {
     if let Some(doc) = cx.doc() {
-        ui.data_mut(|data| data.insert_temp(asked_letter(), (doc.id, letter.to_owned())));
-        ui.ctx().request_repaint();
+        LETTER.set(Some((doc.id, letter.to_owned())));
     }
     cx.open("22.1");
 }
 
 /// The letter whose forms were asked for in the font `font`, once.
-pub fn take_letter(ui: &Ui, font: u64) -> Option<String> {
-    ui.data_mut(|data| {
-        let here = data.get_temp::<(u64, String)>(asked_letter()).is_some_and(|asked| asked.0 == font);
-        if here { data.remove_temp::<(u64, String)>(asked_letter()).map(|asked| asked.1) } else { None }
-    })
+pub fn take_letter(font: u64) -> Option<String> {
+    LETTER.with_borrow_mut(|asked| asked.take_if(|(of, _)| *of == font)).map(|(_, letter)| letter)
 }

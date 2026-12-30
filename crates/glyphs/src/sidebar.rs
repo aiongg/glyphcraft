@@ -47,8 +47,14 @@ fn item(value: &Value) -> Option<Item> {
         count: number("count").unwrap_or(0),
         have: number("present").zip(number("expected")),
         removable: value.get("removable").and_then(Value::as_bool).unwrap_or(false),
-        children: value.get("children").map(items).unwrap_or_default(),
+        children: value.get("children").map(items).unwrap_or_default().into_iter().filter(stands_there).collect(),
     })
+}
+
+/// Whether a child stands under its parent. While none is chosen for a script the query answers all of its languages, for Latin
+/// hundreds: here only those stand that were added with Add Glyph Sets, which can be taken off again.
+fn stands_there(child: &Item) -> bool {
+    child.kind != "language" || child.removable
 }
 
 /// The tags of the font and how many glyphs have each.

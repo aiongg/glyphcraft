@@ -26,6 +26,7 @@ use glyphcraft_tools::{Selection, side_view};
 use crate::acting::{masters_left_out, users};
 use crate::code_place::show_languages;
 use crate::color_rows::color_rows;
+use crate::forms;
 use crate::linked::{Linked, To};
 
 /// The most rows of corner components, brushes and the like.
@@ -410,6 +411,8 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
             )
         }
         "show-in-glyphs-view" => line(row.label, Some(Act::Show(vec![glyph.clone()]))),
+        "add-form" => line(row.label, Some(Act::Rows(forms::rows(font, std::slice::from_ref(glyph))))),
+        "open-in-new-tab" if right.number == "21.2.10" => line(row.label, Some(Act::Open(vec![glyph.clone()]))),
         "open-in-new-tab" => {
             let part = right.part.as_ref()?;
             line(row.label, font.glyph(part).map(|_| Act::Open(vec![part.clone()])))
@@ -581,7 +584,7 @@ pub fn draw(ui: &mut Ui, cx: &Cx<'_>, right: &Right, lines: &[Option<Line>]) -> 
                 };
                 match act.as_ref().filter(|_| picked) {
                     Some(Act::Own(id)) => own = Some(*id),
-                    Some(Act::Languages(letter)) => show_languages(ui, cx, letter),
+                    Some(Act::Languages(letter)) => show_languages(cx, letter),
                     Some(act) => carry_out(cx, right, act),
                     None => {}
                 }
