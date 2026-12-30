@@ -66,6 +66,12 @@ pub trait Part {
     /// Takes that change back, or makes it again.
     fn step(&mut self, _back: bool, _cx: &Cx<'_>) {}
 
+    /// The question before a window closes over work that is in no font, such as `Close Trace Pages?`. The shell shows it, also
+    /// before the app quits or the font closes.
+    fn asks_to_close(&self) -> Option<String> {
+        None
+    }
+
     /// What was typed into the part and is not in the font yet, by name. An agent does not close or quit over it.
     fn held_texts(&self) -> Vec<String> {
         Vec::new()

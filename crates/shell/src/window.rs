@@ -166,6 +166,11 @@ impl Parts {
         self.made.values().chain(&self.canvas).chain(&self.glyphs)
     }
 
+    /// The first part made that asks before it closes.
+    pub fn first_that_asks(&self) -> Option<&'static str> {
+        self.made.values().find(|held| held.asks_to_close().is_some()).map(|held| held.id)
+    }
+
     /// What was typed into the parts and is not in the font yet.
     pub fn held_texts(&self) -> Vec<String> {
         self.all().flat_map(Held::held_texts).collect()

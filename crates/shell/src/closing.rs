@@ -43,7 +43,92 @@ pub struct Closing {
     saved: Option<String>,
 }
 
+/// The question before the window of a part closes over work that is in no font ([`glyphcraft_kit::Part::asks_to_close`]).
+pub struct Losing {
+    /// The font's window the part belongs to.
+    window: u64,
+    part: &'static str,
+    /// What goes on once the part is closed.
+    then: Option<Then>,
+    /// The answer was Close.
+    sure: bool,
+}
+
 impl App {
+    /// Whether a part has to ask before it closes. Its window shows the question.
+    pub(crate) fn asks_to_close(&mut self, part: &'static str) -> bool {
+        let here = self.window.id;
+        let same = |losing: &Losing| losing.window == here && losing.part == part;
+        let asks = self.window.open.contains(&part) && self.window.parts.held(part).is_some_and(|held| held.asks_to_close().is_some());
+        if !asks || self.losing.as_ref().is_some_and(|losing| same(losing) && losing.sure) {
+            return false;
+        }
+        // One that is open already keeps what comes after it.
+        if !self.losing.as_ref().is_some_and(same) {
+            self.losing = Some(Losing { window: here, part, then: None, sure: false });
+        }
+        self.show_asking(part);
+        true
+    }
+
+    fn show_asking(&self, part: &'static str) {
+        if let Some(at) = self.window.viewports.get(part) {
+            self.ctx.send_viewport_cmd_to(*at, ViewportCommand::Focus);
+            self.ctx.request_repaint_of(*at);
+        }
+    }
+
+    /// What waited for the part that was just closed.
+    pub(crate) fn after_losing(&mut self, part: &'static str) -> Option<Then> {
+        let here = self.window.id;
+        self.losing.take_if(|losing| losing.window == here && losing.part == part)?.then
+    }
+
+    /// Asks about the first part that would go with `then` and has work in it.
+    fn loses_part(&mut self, then: Then) -> bool {
+        let goes = |window: &&crate::window::Window| match then {
+            Then::Quit => true,
+            Then::Close(id) => window.id == id,
+            Then::Revert(_) => false,
+        };
+        let found = self.all().filter(goes).find_map(|window| Some((window.id, window.parts.first_that_asks()?)));
+        let Some((window, part)) = found else { return false };
+        self.losing = Some(Losing { window, part, then: Some(then), sure: false });
+        let here = self.window.id;
+        if self.turn_to(window) {
+            self.show_asking(part);
+        }
+        self.turn_to(here);
+        true
+    }
+
+    /// Shows the question in the window of `part`. `true` when the answer was Close.
+    pub(crate) fn ask_to_lose(&mut self, ui: &mut Ui, part: &'static str) -> bool {
+        if !self.is_losing(part) {
+            return false;
+        }
+        let title = self.window.parts.held(part).and_then(|held| held.asks_to_close());
+        let given = title.map_or(Given::Button(0), |title| {
+            let buttons = vec![Button::new("Close", Role::Loses), Button::cancel()];
+            dialog(ui, &Dialog::question("losing", title, QUESTION, buttons), |_| {})
+        });
+        match given {
+            Given::Nothing => {}
+            Given::Button(0) => {
+                if let Some(losing) = &mut self.losing {
+                    losing.sure = true;
+                }
+                return true;
+            }
+            Given::Button(_) | Given::Closed => self.losing = None,
+        }
+        false
+    }
+
+    pub(crate) fn is_losing(&self, part: &str) -> bool {
+        self.losing.as_ref().is_some_and(|losing| losing.window == self.window.id && losing.part == part && !losing.sure)
+    }
+
     /// Does `then` once nothing unsaved is lost by it: at once, or after the questions.
     pub(crate) fn leave(&mut self, then: Then) {
         if self.closing.is_some() || !self.asking.is_empty() {
@@ -54,6 +139,9 @@ impl App {
             return;
         }
         if self.finish_first(crate::finishing::After::Leave(then)) {
+            return;
+        }
+        if self.loses_part(then) {
             return;
         }
         self.take_back(then);

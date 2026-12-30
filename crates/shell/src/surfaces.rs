@@ -191,6 +191,10 @@ impl App {
         if self.finish_first(crate::finishing::After::ClosePart(id)) {
             return;
         }
+        if self.asks_to_close(id) {
+            return;
+        }
+        let then = self.after_losing(id);
         self.close_asked_by(id);
         let at_work = self.window.at_work.replace(id);
         self.draw(|Split { window, cx, .. }| {
@@ -200,6 +204,9 @@ impl App {
         });
         self.window.at_work = at_work;
         self.window.close(id);
+        if let Some(then) = then {
+            self.leave(then);
+        }
     }
 
     /// Closes the questions that hang in the window `id`.
@@ -339,6 +346,8 @@ fn window(ui: &mut Ui, surface: &'static Surface, app: &mut App) -> Vec<Shown> {
     let mut all = Vec::new();
     // By its number: the title changes with the font's name.
     let waits = app.finishing.is_some();
+    let losing = app.is_losing(surface.id);
+    let mut lost = false;
     let mut within = |ui: &mut Ui| {
         finishing::let_go(ui.ctx(), waits);
         all.push(at_work(app, surface, |Split { window, registry, cx, .. }| {
@@ -354,7 +363,7 @@ fn window(ui: &mut Ui, surface: &'static Surface, app: &mut App) -> Vec<Shown> {
             let _ = Stack::new().fill().command_scope(CommandScope::APP).show(ui, |ui, body| {
                 apart::hand_over(ui, &mut window.clips);
                 // A question keeps the window behind it still.
-                if asked.is_empty() {
+                if asked.is_empty() && !losing {
                     let own = |back| window.parts.held(surface.id).is_some_and(|part| part.has_step(back, &cx));
                     let steps = (own(true) || window.steps.next(UNDO).is_some(), own(false) || window.steps.next(REDO).is_some());
                     // craft leaves a key it gave in `ui.input`: one press is one step.
@@ -384,13 +393,14 @@ fn window(ui: &mut Ui, surface: &'static Surface, app: &mut App) -> Vec<Shown> {
         for question in &asked {
             all.push(at_work(app, question, |part| dialog(&mut over, question, part, true)));
         }
+        lost |= app.ask_to_lose(&mut over, surface.id);
         // craft's own questions and messages, such as those about a theme file, are about what is done in Settings.
         if surface.id == SETTINGS {
             WindowDialogs::of(over.ctx(), &WindowKey::main()).with(|host| host.run(&mut over));
         }
     };
     let shown = ui.push_id(surface.id, |ui| shown.show(ui, |ui, _| within(ui))).inner;
-    if shown.close_requested.is_some()
+    if (lost || shown.close_requested.is_some())
         && let Some(window) = all.first_mut()
     {
         window.closed = true;
