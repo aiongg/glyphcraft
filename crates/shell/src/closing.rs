@@ -10,6 +10,7 @@ use egui::{Id, Ui, ViewportCommand, ViewportId};
 use glyphcraft_kit::controls;
 use glyphcraft_kit::dialog::{Button, Dialog, Given, QUESTION, Role};
 use glyphcraft_kit::engine::DocState;
+use glyphcraft_kit::list::{self, Kind};
 use glyphcraft_kit::{Asked, json};
 
 use crate::app::App;
@@ -76,6 +77,32 @@ impl App {
             self.ctx.send_viewport_cmd_to(*at, ViewportCommand::Focus);
             self.ctx.request_repaint_of(*at);
         }
+    }
+
+    /// Brings the question that waits for an answer to the front. `false` when there is none.
+    pub(crate) fn show_question(&mut self) -> bool {
+        let asks = |part: &&str| list::surface(part).is_some_and(|surface| surface.kind == Kind::Question);
+        let losing = self.losing.as_ref().filter(|losing| !losing.sure);
+        if let Some((window, part)) = losing.map(|losing| (losing.window, losing.part))
+            && let Some(at) = self.all().find(|other| other.id == window).and_then(|other| other.viewports.get(part))
+        {
+            self.ctx.send_viewport_cmd_to(*at, ViewportCommand::Focus);
+            return true;
+        }
+        let window = self
+            .closing
+            .as_ref()
+            .filter(|closing| !closing.saving)
+            .map(|closing| closing.window)
+            .or_else(|| self.asking.first().map(|asking| asking.whose.window))
+            .or_else(|| self.all().find(|window| window.open.iter().any(asks)).map(|window| window.id))
+            .or_else(|| {
+                let here = self.workspaces.asks() || !self.services.recover.is_empty() || self.services.crashed || self.services.changed.is_some();
+                here.then_some(self.window.id)
+            });
+        let Some(window) = window else { return false };
+        self.bring(window);
+        true
     }
 
     /// What waited for the part that was just closed.
