@@ -231,6 +231,7 @@ impl DockPanels<PanelId> for Panels<'_, '_> {
         self.places.push((*panel, ui.ctx().viewport_id()));
         let pulled_out = self.home != Some(ui.ctx().viewport_id());
         if self.flyout == Some(*panel) && !pulled_out && !measure::active(ui.ctx()) {
+            glyphcraft_kit::controls::panel_over(ui);
             // With its tab above and its edge.
             let own = ui.max_rect().expand(COVER_EDGE);
             self.cover = Some(Rect::from_min_max(own.min - vec2(0.0, size::TABS), own.max));

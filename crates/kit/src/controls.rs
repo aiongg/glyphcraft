@@ -28,17 +28,34 @@ pub fn fresh(ui: &Ui) -> bool {
     ui.ctx().current_pass_index() == 0 && ui.is_visible() && !craft::ui::runtime::measure::active(ui.ctx())
 }
 
-/// Whether Esc was pressed for what lies in the window: not for a field, an open menu or a dialog. A tooltip doesn't count:
-/// one shows over each tool that was just clicked. craft takes the key out of `ui.input`, so nobody finds it there.
+/// Whether Esc was pressed for what lies in the window: not for a field, an open menu or a dialog, and not beside an open
+/// panel, which Esc closes. A tooltip doesn't count: one shows over each tool that was just clicked. craft takes the key
+/// out of `ui.input`, so nobody finds it there.
 pub fn escape(ui: &Ui) -> bool {
-    !craft::ui::runtime::keys::escape_places(ui.ctx()).is_empty() && keys_free(ui) && !crate::scrub::goes_on(ui.ctx())
+    !craft::ui::runtime::keys::escape_places(ui.ctx()).is_empty()
+        && keys_free(ui)
+        && craft::ui::runtime::overlay::open_popups(ui.ctx()).is_empty()
+        && !crate::scrub::goes_on(ui.ctx())
 }
 
-/// Whether a menu or a dialog lies over what is being drawn. A window of the system beside the first one is itself a layer
+fn panel_key() -> Id {
+    Id::unique("glyphcraft.panel-over")
+}
+
+/// Says in the body of a panel that stands over the window beside its icon that it is a panel. craft shows it as a popup,
+/// and it takes no keys away from what lies beside it.
+pub fn panel_over(ui: &Ui) {
+    if let Some(layer) = craft::ui::runtime::overlay::drawing_parent(ui.ctx()) {
+        ui.data_mut(|data| data.insert_temp(panel_key(), layer));
+    }
+}
+
+/// Whether a menu, a list or a dialog lies over what is being drawn. A window of the system beside the first one is itself a layer
 /// that takes keys (`OpenFilter::Keys`): only what stands above the content counts.
 fn under_another(ctx: &Context) -> bool {
     use craft::ui::runtime::overlay;
-    !overlay::open_popups(ctx).is_empty() || overlay::covered_by_modal(ctx)
+    let panel = ctx.data(|data| data.get_temp::<Id>(panel_key()));
+    overlay::open_popups(ctx).iter().any(|(id, ..)| Some(*id) != panel) || overlay::covered_by_modal(ctx)
 }
 
 /// Whether the keys that are pressed are for what lies in the window: no field takes them and no menu or dialog is

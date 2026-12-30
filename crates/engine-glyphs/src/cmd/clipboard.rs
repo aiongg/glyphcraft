@@ -513,6 +513,18 @@ enum Incoming {
     Glyphs(Vec<Glyph>, Vec<String>),
 }
 
+/// What a paste of a drawing says about what it could not read. Only text and pictures count: colors and styling are
+/// lost in every such paste.
+fn not_pasted(elements: &BTreeMap<String, usize>) -> Option<String> {
+    let what = match (elements.contains_key("text"), elements.contains_key("image")) {
+        (true, true) => "Text and pictures were",
+        (true, false) => "Text was",
+        (false, true) => "Pictures were",
+        (false, false) => return None,
+    };
+    Some(format!("{what} not pasted"))
+}
+
 /// Reads the clipboard data in `json`, `glif`, `glyphs`, `svg`, `pdf` or `text`. A `.glyphs`
 /// text is read as part of a document with `units_per_em`.
 fn incoming(p: &Params, units_per_em: u16) -> Result<Incoming> {
@@ -532,7 +544,7 @@ fn incoming(p: &Params, units_per_em: u16) -> Result<Incoming> {
         let [left, y, width, height] = read.frame;
         let page = Page { left, top: -y, width, height, stated: read.artboard };
         let shapes = read.paths.into_iter().map(FragmentShape::Path).collect();
-        let pasted = (Fragment { shapes, ..Fragment::default() }, "svg", read.dropped.summary());
+        let pasted = (Fragment { shapes, ..Fragment::default() }, "svg", not_pasted(&read.dropped.elements));
         let ours = is_on_baseline(text);
         Ok(if ours { Incoming::Fragment(pasted) } else { Incoming::Drawing(pasted, Some(page)) })
     };
@@ -540,7 +552,7 @@ fn incoming(p: &Params, units_per_em: u16) -> Result<Incoming> {
         let read = pasted_pdf(data).map_err(|why| p.bad(format!("the PDF cannot be pasted: {why}")))?;
         let page = read.frame.map(|frame @ [_, bottom, _, top]| Page::of_points(frame, top - bottom));
         let shapes = read.paths.into_iter().map(FragmentShape::Path).collect();
-        Ok(Incoming::Drawing((Fragment { shapes, ..Fragment::default() }, "pdf", read.dropped.summary()), page))
+        Ok(Incoming::Drawing((Fragment { shapes, ..Fragment::default() }, "pdf", not_pasted(&read.dropped.elements)), page))
     };
     // Each flavour given is tried in turn; the last one's error is reported when none reads.
     let mut failed = None;
