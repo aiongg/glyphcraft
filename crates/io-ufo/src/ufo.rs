@@ -1761,11 +1761,12 @@ pub(crate) fn own_files_replaced(font: &Font) -> Vec<String> {
         let place = crate::designspace::ufo_of(font, m).map_or_else(|| format!("the UFO of the master `{}`", m.name), |file| format!("`{file}`"));
         let (info, _) = kept_dict(m, FONTINFO);
         let beside = m.id != default.id;
+        let [major, minor] = versions_for(font, &info, &default_info, beside);
         // Each with what an absent key says. A line each, so that one lost after a save is news by itself.
         let values = [
             ("familyName", "family name", "", family_for(font, &info, &default_info, beside)),
-            ("versionMajor", "major version number", "0", version_for("versionMajor", font.version_major, &info, &default_info, beside)),
-            ("versionMinor", "minor version number", "0", version_for("versionMinor", font.version_minor, &info, &default_info, beside)),
+            ("versionMajor", "major version number", "0", major),
+            ("versionMinor", "minor version number", "0", minor),
         ];
         for (key, what, absent, written) in values {
             let Some(had) = info.get(key).map(quoted).filter(|had| !had.is_empty()) else { continue };
@@ -1905,11 +1906,23 @@ fn family_for(font: &Font, mine: &Dict, theirs: &Dict, beside: bool) -> Option<V
     font_wide(mine.get("familyName"), theirs, beside, model, |v| read_family(Some(v)) == font.family_name)
 }
 
-/// [`family_for`] for one of the two version numbers, `number` being the model's.
-fn version_for(key: &str, number: u16, mine: &Dict, theirs: &Dict, beside: bool) -> Option<Value> {
-    let theirs = theirs.get(key);
-    let model = (number != 0 || theirs.is_some()).then(|| int_value(number));
-    font_wide(mine.get(key), theirs, beside, model, |v| read_version(Some(v)) == number)
+/// [`family_for`] for the major and the minor version number. The two are one version: a source keeps its own while the
+/// model has both numbers as its file, or the default source's, states them. Once one of them is edited the source gets
+/// both, except a number the reader took in another form and nobody edited.
+fn versions_for(font: &Font, mine: &Dict, theirs: &Dict, beside: bool) -> [Option<Value>; 2] {
+    let numbers = [("versionMajor", font.version_major), ("versionMinor", font.version_minor)];
+    let same = |key: &str, number: u16, v: Option<&Value>| match v {
+        Some(v) => read_version(Some(v)) == number,
+        None => number == 0 && theirs.get(key).is_none(),
+    };
+    let own = [mine, theirs].into_iter().take(if beside { 2 } else { 1 }).any(|d| numbers.iter().all(|(key, n)| same(key, *n, d.get(key))));
+    numbers.map(|(key, number)| {
+        if own || same(key, number, mine.get(key)) {
+            mine.get(key).cloned()
+        } else {
+            (number != 0 || theirs.get(key).is_some()).then(|| int_value(number))
+        }
+    })
 }
 
 pub(crate) fn str_value(s: &str) -> Value {
@@ -2084,8 +2097,7 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
     let upm = font_wide(info.get("unitsPerEm"), default_info.get("unitsPerEm"), beside, upm, |v| {
         as_f64(v).unwrap_or(1000.0).round() == f64::from(font.units_per_em)
     });
-    let major = version_for("versionMajor", font.version_major, &info, &default_info, beside);
-    let minor = version_for("versionMinor", font.version_minor, &info, &default_info, beside);
+    let [major, minor] = versions_for(font, &info, &default_info, beside);
     let note = (!font.note.is_empty() || default_info.get("note").is_some()).then(|| str_value(&font.note));
     let note = font_wide(info.get("note"), default_info.get("note"), beside, note, same_text(&font.note));
     patch(&mut info, "familyName", family);
