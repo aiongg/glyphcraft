@@ -82,5 +82,21 @@ copy_handbook() {
   (cd "$ROOT" && env -u CARGO_BUILD_TARGET cargo run --quiet --locked -p glyphcraft-features-check --bin build-handbook -- "$dest")
 }
 
+# The fonts for every script, as the folder `fonts` in the directory given: the folder GLYPHCRAFT_FONTS names, as `cargo fonts`
+# made it. Without it the app looks for the other scripts among the installed fonts.
+copy_fonts() {
+  if [ -z "${GLYPHCRAFT_FONTS:-}" ]; then
+    warn "GLYPHCRAFT_FONTS is not set: the package is without the fonts for every script"
+    return 0
+  fi
+  if [ ! -f "$GLYPHCRAFT_FONTS/characters.tsv" ]; then
+    echo "error: $GLYPHCRAFT_FONTS has no characters.tsv: run cargo fonts $GLYPHCRAFT_FONTS" >&2
+    return 1
+  fi
+  mkdir -p "$1/fonts"
+  cp "$GLYPHCRAFT_FONTS"/characters.tsv "$GLYPHCRAFT_FONTS"/LICENSE-*.txt "$1/fonts/"
+  cut -f1 "$GLYPHCRAFT_FONTS/characters.tsv" | while IFS= read -r font; do cp "$GLYPHCRAFT_FONTS/$font" "$1/fonts/"; done
+}
+
 # The Rust target of this machine.
 host_target() { rustc -vV | sed -n 's/^host: //p'; }

@@ -92,12 +92,15 @@ pub fn run(mut options: Options, registry: Registry) -> Result<(), String> {
     let kept = Before { folder, kept, workspaces, view };
     let watched = options.watch && options.control.is_some();
     let first = move |ctx: &egui::Context| {
+        glyphcraft_kit::faces::begin(ctx);
         pastes::install(ctx);
         if watched {
             watching::install(ctx);
         }
     };
-    craft_ext::ui::shell::app::run_after(spec, options.icon.take(), crate::faces::faces(), first, move |ctx, _| {
+    let faces = crate::faces::faces();
+    let others = glyphcraft_kit::faces::provider(faces.as_ref().map(|[regular, _]| regular.bytes()));
+    craft_ext::ui::shell::app::run_after(spec, options.icon.take(), faces, Some(others), first, move |ctx, _| {
         App::open(ctx, options, registry, Windows::new(rootless, size.into()), kept)
     })
     .map_err(|e| e.to_string())

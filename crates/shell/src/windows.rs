@@ -313,10 +313,16 @@ impl App {
         if self.windows.order.is_empty() && !self.window.say.is_empty() {
             self.windows.order.push(self.window.id);
         }
-        if let Some(id) = self.windows.lacks.take().and_then(|font| self.window_of(font))
-            && let Some(window) = self.window_mut(id)
+        if let Some(font) = self.windows.lacks.take()
+            && let Some(window) = self.window_of(font).and_then(|id| self.window_mut(id))
         {
-            window.open("23.5.5");
+            // A dialog that opens before its window was drawn stands without it, and the window doesn't react.
+            if window.viewport.is_some() {
+                window.open("23.5.5");
+            } else {
+                self.windows.lacks = Some(font);
+                self.ctx.request_repaint();
+            }
         }
         if let Some(id) = self.windows.called.take().and_then(|font| self.window_of(font)) {
             self.windows.to_front = Some(id);

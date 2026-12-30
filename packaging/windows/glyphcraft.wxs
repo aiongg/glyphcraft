@@ -156,6 +156,8 @@
 
       <!-- The handbook, when the packaging made it: its folders as they are. -->
       <Files Include="$(var.BinDir)\handbook\**" Directory="INSTALLFOLDER" Subdirectory="handbook" />
+      <!-- The fonts for every script, when the packaging had them. -->
+      <Files Include="$(var.BinDir)\fonts\**" Directory="INSTALLFOLDER" Subdirectory="fonts" />
     </ComponentGroup>
   </Fragment>
 </Wix>

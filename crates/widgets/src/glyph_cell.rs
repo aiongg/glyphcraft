@@ -8,6 +8,7 @@ use glyphcraft_geom::{Affine, Point};
 use glyphcraft_kit::controls::words_in;
 use glyphcraft_kit::engine::model::{ColorLabel, Font, Glyph, Shape as Drawn};
 use glyphcraft_kit::engine::{DocState, same_but_cuts, same_but_last_change};
+use glyphcraft_kit::faces::stand_in;
 use glyphcraft_kit::{Cx, Look, Ui, Value, icons, json, size};
 
 use crate::{Asked, color_letters};
@@ -250,8 +251,7 @@ impl GlyphCell<'_> {
         {
             // A stroke or component nobody drew yet.
         } else if let Some(character) = character.filter(|_| empty) {
-            let font = FontId::proportional(letter.height() * 0.6);
-            ui.painter().text(letter.center(), Align2::CENTER_CENTER, character, font, look.pale);
+            stand_in(ui, letter, letter.height() * 0.6, character, look.pale, Some(&doc.font));
         } else {
             cx.letters.paint_in(ui.painter(), doc, name, master, letter.shrink(3.0), look.ink);
             paint_undrawn(ui.painter(), cx, doc, (name, master), letter.shrink(3.0), look.pale);

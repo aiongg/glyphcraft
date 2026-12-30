@@ -8,6 +8,10 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
 
 ## State of the tree
 
+- **FONTS.1 (fonts for every script): works in the app on Linux.** `cargo fonts` (`xtask/fonts`) fetches 174 files for 163,000
+  characters; `crates/kit/src/faces` reads each when a character first needs it, draws the letters that stand in for undrawn
+  glyphs, and gives Han characters the forms of the font's language. No font has 9,761 Seal characters: their code stands there.
+  Open: the release workflow sets no `GLYPHCRAFT_FONTS`, so its packages lack them; the packages are not built with them yet.
 - **CTRL.1 (agents in the open window): written on branch `agents-window`, not built or tested yet.** Settings › AI Agents
   (`crates/ui/src/dialogs/prefs/agents.rs`), the link to the suite's server (`crates/ui/src/control/agents.rs`, `calls.rs`), the
   settings both programs read (`crates/host/src/agents.rs`), the command line's routes (`apps/glyphcraft-cli/src/agents.rs`,

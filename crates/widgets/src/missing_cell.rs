@@ -2,7 +2,9 @@
 
 use egui::{Align2, FontId, Rect, Response, Sense, Stroke, Ui, vec2};
 use glyphcraft_kit::controls::words_in;
+use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::engine::model::glyphdata::han_parts;
+use glyphcraft_kit::faces::stand_in;
 use glyphcraft_kit::{Look, size};
 
 use crate::glyph_cell::{GlyphCell, LINE, name_and_codes};
@@ -10,6 +12,8 @@ use crate::glyph_cell::{GlyphCell, LINE, name_and_codes};
 pub struct MissingCell<'a> {
     pub name: &'a str,
     pub code_point: Option<u32>,
+    /// The font that lacks it.
+    pub font: Option<&'a Font>,
     /// It is of the set Components, whose official picture stands for it.
     pub component: bool,
     pub chosen: bool,
@@ -44,7 +48,7 @@ impl MissingCell<'_> {
         if !picture.is_some_and(|picture| crate::part_picture::paint_of(ui.painter(), picture, room, pale)) {
             match self.code_point.and_then(char::from_u32).filter(|c| !c.is_control() && !c.is_whitespace()) {
                 Some(character) => {
-                    ui.painter().text(letter.center(), Align2::CENTER_CENTER, character, FontId::proportional(letter.height() * 0.75), pale);
+                    stand_in(ui, letter, letter.height() * 0.75, character, pale, self.font);
                 }
                 None => {
                     words_in(ui, letter, self.name, FontId::proportional(size::SMALL), pale, Align2::CENTER_CENTER);

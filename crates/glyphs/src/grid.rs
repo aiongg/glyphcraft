@@ -219,6 +219,7 @@ impl Glyphs {
         let cell = MissingCell {
             name,
             code_point,
+            font: cx.font(),
             component: list.set.components.is_some(),
             chosen,
             current: chosen && cx.stand.picked.len() + self.pale.len() > 1 && self.cursor.as_deref() == Some(name),

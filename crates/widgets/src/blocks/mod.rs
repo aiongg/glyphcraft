@@ -132,6 +132,7 @@ use egui::{
 use glyphcraft_kit::controls::{Face, font_as, fresh, words_as_in, words_in};
 use glyphcraft_kit::dialog::pass_on;
 use glyphcraft_kit::engine::DocState;
+use glyphcraft_kit::faces::{self, stand_in};
 use glyphcraft_kit::letters::{Letters, fill};
 use glyphcraft_kit::{Cx, Look, gap, icons, size};
 
@@ -165,6 +166,15 @@ impl<'a> Drawn<'a> {
 fn glyph(ui: &Ui, place: Rect, drawn: Option<Drawn<'_>>, name: &str, letter: &str, ink: Color32) -> bool {
     if let Some(drawn) = drawn.filter(|drawn| drawn.has(name)) {
         whole_glyph(ui.painter(), drawn, name, place, ink);
+        return true;
+    }
+    let mut characters = letter.chars();
+    if let Some(one) = characters.next().filter(|_| characters.next().is_none()) {
+        let font = drawn.map(|drawn| &*drawn.doc.font);
+        if faces::Face::of(ui, one, font) == faces::Face::Nowhere {
+            return false;
+        }
+        stand_in(ui, place, place.height() * 0.6, one, Look::of(ui).pale, font);
         return true;
     }
     if letter.is_empty() || !shows(ui, place, letter) {

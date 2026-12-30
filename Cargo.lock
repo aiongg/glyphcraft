@@ -4024,6 +4024,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "glyphcraft-fonts"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "sha2 0.11.1",
+ "skrifa 0.48.0",
+ "toml",
+]
+
+[[package]]
 name = "glyphcraft-format"
 version = "0.1.0-alpha.1"
 dependencies = [
@@ -4211,7 +4221,10 @@ dependencies = [
  "rustix 1.1.6",
  "serde",
  "serde_json",
+ "skrifa 0.48.0",
+ "sys-locale",
  "toml",
+ "unicode-normalization",
 ]
 
 [[package]]

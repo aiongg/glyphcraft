@@ -46,6 +46,16 @@ chooses the language. How to write a text that can be translated: [`ui.md`](ui.m
 The window is written in Source Sans 3, Regular and Semibold, from craft-fonts. A build without `CRAFT_FONTS_DIR` warns
 and is written in craft's own face, Inter: `CRAFT_FONTS_DIR=/abs/craft-fonts cargo app` (`crates/shell/build.rs`).
 
+### Fonts for every script
+
+`cargo fonts` fetches the fonts for all other scripts (174 files, 99 MB) to where a build of one's own looks for them:
+`~/.local/share/glyphcraft-fonts`, on macOS `~/Library/Application Support/GlyphCraft Fonts`, on Windows
+`%LOCALAPPDATA%\GlyphCraft Fonts`. `cargo fonts FOLDER` puts them elsewhere; `GLYPHCRAFT_FONTS=FOLDER` names that folder to the
+app and to the packaging scripts, which take it along as `fonts`. The files and their order are listed in
+`xtask/fonts/fonts.toml`; `characters.tsv` in the folder says which file has which character.
+
+The app reads a file when a character first needs it (`crates/kit/src/faces`). Without the folder it uses the installed fonts.
+
 ### Faces of other scripts
 
 The font the window is drawn with has Latin, Greek and Cyrillic. A build with `CRAFT_FONTS_DIR` embeds faces for the other

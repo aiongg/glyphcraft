@@ -143,6 +143,7 @@ pub const TABLE: &[(&str, Class)] = &[
     ("xtask", Class::Exempt),
     ("licenses", Class::Exempt),
     ("features-check", Class::Exempt),
+    ("fonts", Class::Exempt),
     ("han-data", Class::Exempt),
     ("trace-bench", Class::Exempt),
 ];

@@ -114,6 +114,17 @@ if (Get-Command mdbook -ErrorAction SilentlyContinue) {
   Write-Warning 'mdbook is not installed: the packages are without the handbook'
 }
 
+# The fonts for every script, in fonts\ beside the programs: the folder GLYPHCRAFT_FONTS names, as `cargo fonts` made it.
+if ($env:GLYPHCRAFT_FONTS) {
+  $Fonts = Join-Path $Stage 'fonts'
+  New-Item -ItemType Directory -Force $Fonts | Out-Null
+  $Table = Join-Path $env:GLYPHCRAFT_FONTS 'characters.tsv'
+  Copy-Item $Table, (Join-Path $env:GLYPHCRAFT_FONTS 'LICENSE-*.txt') $Fonts
+  Get-Content $Table | ForEach-Object { Copy-Item (Join-Path $env:GLYPHCRAFT_FONTS ($_ -split "`t")[0]) $Fonts }
+} else {
+  Write-Warning 'GLYPHCRAFT_FONTS is not set: the packages are without the fonts for every script'
+}
+
 & (Join-Path $PSScriptRoot 'sign.ps1') (Join-Path $Stage 'glyphcraft.exe') (Join-Path $Stage 'glyphcraft-cli.exe')
 
 # ---- MSI ---------------------------------------------------------------------------------------

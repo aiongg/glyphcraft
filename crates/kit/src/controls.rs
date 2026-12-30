@@ -656,8 +656,21 @@ pub fn words_in(ui: &Ui, rect: Rect, text: &str, font: FontId, colour: egui::Col
     let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, colour);
     job.wrap = egui::text::TextWrapping::truncate_at_width(rect.width().max(1.0));
     let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+    ui.painter().galley(in_line(ui, rect, &galley, align), galley, colour);
+}
+
+/// Where a line of words stands in `rect`. The letters of some scripts make its row higher; it stands on the same baseline as
+/// the words beside it all the same.
+pub fn in_line(ui: &Ui, rect: Rect, galley: &egui::Galley, align: Align2) -> egui::Pos2 {
     let at = align.align_size_within_rect(galley.size(), rect).min;
-    ui.painter().galley(at, galley, colour);
+    let baseline = |galley: &egui::Galley| galley.rows.first().and_then(|row| row.glyphs.first()).map(|glyph| glyph.pos.y);
+    let Some(font) = galley.job.sections.first().map(|section| section.format.font_id.clone()) else { return at };
+    let usual = ui.fonts_mut(|fonts| fonts.layout_no_wrap("x".to_owned(), FontId::proportional(font.size), egui::Color32::BLACK));
+    if galley.rows.len() != 1 || (galley.size().y - usual.size().y).abs() < 0.5 {
+        return at;
+    }
+    let top = align.align_size_within_rect(egui::vec2(galley.size().x, usual.size().y), rect).min.y;
+    baseline(&usual).zip(baseline(galley)).map_or(at, |(usual, own)| egui::pos2(at.x, top + usual - own))
 }
 
 /// A name in `rect`, cut with … in its middle where it doesn't fit: names of glyphs often differ only at their ends.
@@ -683,8 +696,7 @@ pub fn name_in(ui: &Ui, rect: Rect, name: &str, font: FontId, colour: egui::Colo
         }
         galley = laid(cut(fits));
     }
-    let at = align.align_size_within_rect(galley.size(), rect).min;
-    ui.painter().galley(at, galley, colour);
+    ui.painter().galley(in_line(ui, rect, &galley, align), galley, colour);
 }
 
 /// How the words of a row stand out from others.
@@ -707,8 +719,7 @@ pub fn words_as_in(ui: &Ui, rect: Rect, text: &str, face: Face, high: f32, color
     job.break_on_newline = false;
     job.wrap = egui::text::TextWrapping::truncate_at_width(rect.width().max(1.0));
     let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
-    let at = align.align_size_within_rect(galley.size(), rect).min;
-    ui.painter().galley(at, galley, color);
+    ui.painter().galley(in_line(ui, rect, &galley, align), galley, color);
 }
 
 /// The font of words in this face, to measure them.
