@@ -1152,8 +1152,9 @@ fn load_one(path: &std::path::Path, t: &mut Target) -> Result<()> {
             return Ok(());
         }
     }
-    let (font, _) = crate::io::open(path, None)?;
+    let (font, warnings) = crate::io::open(path, None)?;
     let i = t.add_font(&font.family_name, Some(&text), None, "source");
+    t.notes.extend(warnings.into_iter().take(MAX_NOTES_PER_FONT).map(|w| format!("f{i}: {w}")));
     t.srcs.push(Src { font: i, model: Arc::new(font), source: true, glyf: false, include_texts: Default::default() });
     Ok(())
 }

@@ -289,6 +289,8 @@ struct Done {
     output_bytes: Option<Vec<u8>>,
     /// A source and the name of the format it is saved in.
     output_source: Option<(glyphcraft_model::Font, &'static str)>,
+    /// What the reader of a source left out or replaced.
+    read: Vec<String>,
     summary: Value,
 }
 
@@ -311,10 +313,11 @@ impl Done {
         if let Some(bytes) = &self.output_bytes {
             file_io::write_output(&self.output, bytes, &self.request)?;
         }
-        if let Some((font, format)) = &self.output_source {
-            save_source(font, &self.output, format)?;
-        }
         let mut summary = self.summary;
+        if let Some((font, format)) = &self.output_source {
+            let losses = save_source(font, &self.output, format)?;
+            crate::io::report_source(&mut summary, self.read, losses);
+        }
         if let Some(map) = summary.as_object_mut() {
             map.insert("input".into(), json!(self.input.display().to_string()));
             map.insert("output".into(), json!(self.output.display().to_string()));
@@ -360,6 +363,7 @@ fn prepare(p: &Params, input: &Path, o: &OutlineOptions) -> Result<Done> {
                 request,
                 output_bytes: Some(bytes),
                 output_source: None,
+                read: Vec::new(),
                 summary: summary(read.kind.name(), &report),
             })
         }
@@ -382,9 +386,10 @@ fn summary(kind: &str, r: &OutlineReport) -> Value {
     out
 }
 
-fn save_source(font: &glyphcraft_model::Font, path: &Path, format: &str) -> Result<()> {
+/// Saves `font` and returns what the format cannot hold.
+fn save_source(font: &glyphcraft_model::Font, path: &Path, format: &str) -> Result<Vec<Value>> {
     let format = crate::io::SaveFormat::parse(format).ok_or_else(|| EngineError::Internal(format!("unknown save format `{format}`")))?;
-    crate::io::save(font, path, format).map(|_| ())
+    crate::io::save(font, path, format).map(|saved| saved.losses)
 }
 
 /// Most units a rounding grid may have, as for compiled fonts.
@@ -522,7 +527,8 @@ fn prepare_source(p: &Params, input: &Path, o: &OutlineOptions, request: OutputR
     if p.get("minArea").is_some() {
         return Err(EngineError::Unsupported("`minArea` on a source".into()));
     }
-    let (mut font, file_format) = crate::io::open_with_format(input, face)?;
+    let mut read = Vec::new();
+    let (mut font, file_format) = crate::io::open_with_format(input, face, &mut read)?;
     if file_format == glyphcraft_model::SourceFormat::Binary {
         return Err(EngineError::Unsupported("this kind of compiled font".into()));
     }
@@ -632,7 +638,7 @@ fn prepare_source(p: &Params, input: &Path, o: &OutlineOptions, request: OutputR
     let changed: Vec<&str> =
         after.glyphs.iter().filter(|g| before.glyph(&g.name).is_none_or(|old| old.layers != g.layers)).map(|g| g.name.as_str()).collect();
     let summary = json!({"kind": "source", "changed": changed, "skipped": skipped, "failed": failed});
-    Ok(Done { input: input.to_path_buf(), output, request, output_bytes: None, output_source: Some((after, format.name())), summary })
+    Ok(Done { input: input.to_path_buf(), output, request, output_bytes: None, output_source: Some((after, format.name())), read, summary })
 }
 
 // ── M12.29 ──────────────────────────────────────────────────────────────────────────────────────
@@ -779,7 +785,7 @@ fn prepare_curves(p: &Params, input: &Path, r: &CurveRequest) -> Result<Done> {
                 file_io::in_container(&read, &request, glyphcraft_tables::write(&report.result.font, &glyphcraft_tables::WriteOptions::default())?)?;
             let failed: Vec<Value> = report.failed.iter().map(|f| json!({"glyph": f.glyph, "reason": f.reason})).collect();
             let summary = json!({"kind": read.kind.name(), "changed": report.result.changed, "failed": failed, "segments": report.segments, "maxError": max_error});
-            Ok(Done { input: input.to_path_buf(), output, request, output_bytes: Some(bytes), output_source: None, summary })
+            Ok(Done { input: input.to_path_buf(), output, request, output_bytes: Some(bytes), output_source: None, read: Vec::new(), summary })
         }
         InputKind::Ttx => Err(EngineError::Unsupported("curve conversion of TTX files: compile the TTX first".into())),
         InputKind::Other => prepare_curves_source(p, input, r, request, face, suffix),
@@ -791,7 +797,8 @@ fn prepare_curves(p: &Params, input: &Path, r: &CurveRequest) -> Result<Done> {
 fn prepare_curves_source(p: &Params, input: &Path, r: &CurveRequest, request: OutputRequest, face: Option<u32>, suffix: &str) -> Result<Done> {
     use crate::io::SaveFormat;
     Stamp::refuse(p, "a source")?;
-    let (mut font, file_format) = crate::io::open_with_format(input, face)?;
+    let mut read = Vec::new();
+    let (mut font, file_format) = crate::io::open_with_format(input, face, &mut read)?;
     if file_format == glyphcraft_model::SourceFormat::Binary {
         return Err(EngineError::Unsupported("this kind of compiled font".into()));
     }
@@ -806,7 +813,7 @@ fn prepare_curves_source(p: &Params, input: &Path, r: &CurveRequest, request: Ou
     let max_error = r.max_error_em * f64::from(font.units_per_em);
     if !r.to_cubic && converted_before(font.masters.iter()) {
         let output_source = Some((font, format.name()));
-        return Ok(Done { input: input.to_path_buf(), output, request, output_bytes: None, output_source, summary: unchanged(max_error) });
+        return Ok(Done { input: input.to_path_buf(), output, request, output_bytes: None, output_source, read, summary: unchanged(max_error) });
     }
     let skipped = skip_locked(&font, &mut glyphs);
     let unmatched = if r.interpolatable { leave_unmatched(p, &font, &mut glyphs, r)? } else { Vec::new() };
@@ -818,7 +825,7 @@ fn prepare_curves_source(p: &Params, input: &Path, r: &CurveRequest, request: Ou
     let changed: Vec<&str> =
         after.glyphs.iter().filter(|g| before.glyph(&g.name).is_none_or(|old| old.layers != g.layers)).map(|g| g.name.as_str()).collect();
     let summary = json!({"kind": "source", "changed": changed, "skipped": skipped, "failed": failed, "segments": segments, "maxError": max_error});
-    Ok(Done { input: input.to_path_buf(), output, request, output_bytes: None, output_source: Some((after, format.name())), summary })
+    Ok(Done { input: input.to_path_buf(), output, request, output_bytes: None, output_source: Some((after, format.name())), read, summary })
 }
 
 /// Do the UFOs these masters come from all say that their curves are quadratic already, or all that
@@ -925,8 +932,10 @@ fn prepare_curves_masters(p: &Params, inputs: &[&str], r: &CurveRequest) -> Resu
     use crate::io::SaveFormat;
     super::master_set::check_count(p, inputs.len())?;
     let mut fonts = Vec::with_capacity(inputs.len());
+    let mut reads = Vec::with_capacity(inputs.len());
     for input in inputs {
-        let (font, file_format) = crate::io::open_with_format(Path::new(input), None)?;
+        let mut read = Vec::new();
+        let (font, file_format) = crate::io::open_with_format(Path::new(input), None, &mut read)?;
         let mut font = std::sync::Arc::new(font);
         if let Some(name) = p.opt_str("layer")? {
             font = std::sync::Arc::new(super::file::with_layer(p, glyphcraft_model::Font::clone(&font), name, &mut Vec::new())?);
@@ -935,6 +944,7 @@ fn prepare_curves_masters(p: &Params, inputs: &[&str], r: &CurveRequest) -> Resu
             return Err(EngineError::Unsupported(format!("`interpolatable` converts master sources together: {input} is a compiled font")));
         }
         fonts.push(((*input).to_string(), font));
+        reads.push(read);
     }
     let set = super::master_set::join(p, &fonts)?;
     let mut glyphs = chosen_in_source(p, &set.font)?;
@@ -957,7 +967,7 @@ fn prepare_curves_masters(p: &Params, inputs: &[&str], r: &CurveRequest) -> Resu
     failed.extend(unmatched);
     let suffix = if r.to_cubic { ".cubic" } else { ".quadratic" };
     let mut done = Vec::with_capacity(fonts.len());
-    for ((input, font), master) in fonts.iter().zip(&set.names) {
+    for (((input, font), master), read) in fonts.iter().zip(&set.names).zip(reads) {
         let input = Path::new(input);
         let request = OutputRequest::from_params(p)?;
         let output = file_io::output_path(input, &request, suffix, None)?;
@@ -988,7 +998,7 @@ fn prepare_curves_masters(p: &Params, inputs: &[&str], r: &CurveRequest) -> Resu
             mark_curves(&mut out, format, r, failed.is_empty() && skipped.is_empty());
             json!({"kind": "source", "changed": changed, "skipped": skipped, "failed": failed, "segments": segments, "maxError": max_error})
         };
-        done.push(Done { input: input.to_path_buf(), output, request, output_bytes: None, output_source: Some((out, format.name())), summary });
+        done.push(Done { input: input.to_path_buf(), output, request, output_bytes: None, output_source: Some((out, format.name())), read, summary });
     }
     Ok(done)
 }
@@ -1046,7 +1056,7 @@ fn componentize(_: &mut Session, v: &Value) -> Result<Value> {
             map.insert("warnings".into(), json!(warnings));
         }
     }
-    let done = Done { input: input.to_path_buf(), output, request, output_bytes: Some(bytes), output_source: None, summary };
+    let done = Done { input: input.to_path_buf(), output, request, output_bytes: Some(bytes), output_source: None, read: Vec::new(), summary };
     done.write()
 }
 

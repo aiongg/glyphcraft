@@ -421,12 +421,29 @@ pub fn open(path: &Path, face: Option<u32>) -> Result<(Font, Vec<String>)> {
 }
 
 /// [`open`] for a command that writes the source back: the font and the format of its file, which is
-/// native for every native file, also one that holds a font first read from a compiled one.
-pub fn open_with_format(path: &Path, face: Option<u32>) -> Result<(Font, SourceFormat)> {
+/// native for every native file, also one that holds a font first read from a compiled one. What the reader left out or
+/// replaced goes to `warnings`: the file that is written lacks it.
+pub fn open_with_format(path: &Path, face: Option<u32>, warnings: &mut Vec<String>) -> Result<(Font, SourceFormat)> {
     let mut native = false;
-    let (font, _) = open_source(path, face, &mut native)?;
+    let (font, read) = open_source(path, face, &mut native)?;
+    warnings.extend(read);
     let format = if native { SourceFormat::Native } else { font.source.format };
     Ok((font, format))
+}
+
+/// Adds to `reply`, the answer of a command that wrote a source, what its reader left out (`warnings`, before those that
+/// are there) and what the written format cannot hold (`losses`).
+pub fn report_source(reply: &mut Value, mut read: Vec<String>, losses: Vec<Value>) {
+    let Value::Object(map) = reply else { return };
+    if !read.is_empty() {
+        let own = map.remove("warnings").and_then(|w| w.as_array().cloned()).unwrap_or_default();
+        read.dedup();
+        let all: Vec<Value> = read.into_iter().map(Value::String).chain(own).collect();
+        map.insert("warnings".into(), Value::Array(all));
+    }
+    if !losses.is_empty() {
+        map.insert("losses".into(), Value::Array(losses));
+    }
 }
 
 /// The format of the file a font was read from: the native one when `native` (a native file can

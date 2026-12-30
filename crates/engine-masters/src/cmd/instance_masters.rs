@@ -556,7 +556,34 @@ fn imported_master(p: &Params, font: &Font, other: &Font, m: &Master, id: &str) 
     out.extra.remove(Family::Designspace, glyphcraft_model::OWN_LAYER);
     // The glyphs hold the kerning groups its kerning is made to fit.
     out.extra.remove(Family::Ufo, "groups.plist");
+    state_font_wide(font, &mut out);
     Ok(Imported { master: out, users, unstated, far })
+}
+
+/// Puts what `font` has one value of in place of what the font information of `master`, a master read from another font's
+/// UFO, states of it: a save would keep the other font's name, version and units per em as the UFO's own.
+fn state_font_wide(font: &Font, master: &mut Master) {
+    use glyphcraft_model::plist::{Number, Value};
+    const FONTINFO: &str = "fontinfo.plist";
+    let Some(Value::Dict(mut info)) = master.extra.get(Family::Ufo, FONTINFO).cloned() else { return };
+    let number = |v: u16| Value::Number(Number::int(i64::from(v)));
+    let text = |v: &str| (!v.is_empty()).then(|| Value::String(v.into()));
+    let values = [
+        ("familyName", text(&font.family_name)),
+        ("unitsPerEm", Some(number(font.units_per_em))),
+        ("versionMajor", Some(number(font.version_major))),
+        ("versionMinor", Some(number(font.version_minor))),
+        ("note", text(&font.note)),
+    ];
+    for (key, value) in values {
+        match value {
+            Some(value) => {
+                info.insert(key, value);
+            }
+            None => info.entries.retain(|(k, _)| k.as_str() != key),
+        }
+    }
+    master.extra.insert(Family::Ufo, FONTINFO, Value::Dict(info));
 }
 
 /// Those of the glyphs `wanted` that `other` has and `font` lacks, with the lacking ones their components need in `master`.
@@ -860,13 +887,18 @@ fn generate_instances(s: &mut Session, v: &Value) -> Result<Value> {
         crate::assets::carry_image_paths(f, from, ImageBase { path: path.as_deref(), in_ufo: from.in_ufo || as_ufo });
     }
     #[cfg(not(target_arch = "wasm32"))]
-    if let (Some(dir), Some(format)) = (&destination, format) {
-        save_all(format, dir, &made, &paths)?;
-    }
+    let losses = match (&destination, format) {
+        (Some(dir), Some(format)) => save_all(format, dir, &made, &paths)?,
+        _ => Vec::new(),
+    };
+    #[cfg(target_arch = "wasm32")]
+    let losses: Vec<Vec<Value>> = Vec::new();
 
     let mut documents = Vec::with_capacity(made.len());
-    for (((name, f, notes), path), empty) in made.into_iter().zip(paths).zip(empty) {
+    let losses = losses.into_iter().chain(std::iter::repeat_with(Vec::new));
+    for ((((name, f, notes), path), empty), losses) in made.into_iter().zip(paths).zip(empty).zip(losses) {
         let mut entry = json!({"instance": name, "warnings": notes});
+        crate::io::report_source(&mut entry, Vec::new(), losses);
         if let Some(o) = entry.as_object_mut().filter(|_| !empty.is_empty()) {
             o.insert("empty".into(), json!(empty));
         }
@@ -938,22 +970,21 @@ fn target_paths(s: &Session, p: &Params, dir: &std::path::Path, made: &[(String,
 }
 
 /// Writes every generated document into `dir` at its place in `paths` ([`target_paths`]), or none of them when one
-/// cannot be written.
+/// cannot be written. Returns for each what its file cannot hold.
 #[cfg(not(target_arch = "wasm32"))]
 fn save_all(
     format: crate::io::SaveFormat,
     dir: &std::path::Path,
     made: &[(String, Font, Vec<String>)],
     paths: &[Option<std::path::PathBuf>],
-) -> Result<()> {
+) -> Result<Vec<Vec<Value>>> {
     super::file_io::write_together(|| {
         glyphcraft_format::output::create_dir_all(dir).map_err(|e| EngineError::Io(format!("cannot create {}: {e}", dir.display())))?;
-        for ((_, f, _), path) in made.iter().zip(paths) {
-            if let Some(path) = path {
-                crate::io::save(f, path, format)?;
-            }
-        }
-        Ok(())
+        let save = |(made, path): (&(String, Font, Vec<String>), &Option<std::path::PathBuf>)| match path {
+            Some(path) => Ok(crate::io::save(&made.1, path, format)?.losses),
+            None => Ok(Vec::new()),
+        };
+        made.iter().zip(paths).map(save).collect()
     })
 }
 

@@ -131,9 +131,9 @@ fn summary(changes: &[Change], parts: &BTreeSet<Part>) -> Value {
 /// A source read from `path` with the format of its file; compiled fonts are refused (a native
 /// file that holds one is a source).
 #[cfg(not(target_arch = "wasm32"))]
-fn load_source(path: &std::path::Path) -> Result<(Font, glyphcraft_model::SourceFormat)> {
+fn load_source(path: &std::path::Path) -> Result<(Font, glyphcraft_model::SourceFormat, Vec<String>)> {
     let mut native = false;
-    let (font, _) = crate::io::open_source(path, None, &mut native)?;
+    let (font, read) = crate::io::open_source(path, None, &mut native)?;
     let format = crate::io::file_format_of(path, &font, native)?;
     if format == glyphcraft_model::SourceFormat::Binary {
         return Err(EngineError::Io(format!(
@@ -141,14 +141,14 @@ fn load_source(path: &std::path::Path) -> Result<(Font, glyphcraft_model::Source
             path.display()
         )));
     }
-    Ok((font, format))
+    Ok((font, format, read))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 fn diff(_: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("source.diff", p)?;
-    let (a, _) = load_source(std::path::Path::new(p.str("a")?))?;
-    let (b, _) = load_source(std::path::Path::new(p.str("b")?))?;
+    let (a, ..) = load_source(std::path::Path::new(p.str("a")?))?;
+    let (b, ..) = load_source(std::path::Path::new(p.str("b")?))?;
     let opts = options(&p, &[&a, &b])?;
     let d = compare::diff(&a, &b, &opts)?;
     let changes: Vec<Value> = d.changes.iter().map(Change::to_json).collect();
@@ -186,7 +186,7 @@ fn chosen<'d>(d: &'d compare::Diff, take: &Option<Vec<&str>>, refusal: &str) -> 
 fn compare_with_file(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("document.compareWithFile", p)?;
     let path = std::path::PathBuf::from(p.str("path")?);
-    let (b, _) = load_source(&path)?;
+    let (b, ..) = load_source(&path)?;
     let font = s.font()?;
     let opts = options(&p, &[font, &b])?;
     let d = compare::diff(font, &b, &opts)?;
@@ -199,7 +199,7 @@ fn merge_from_file(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("document.mergeFromFile", p)?;
     let path = std::path::PathBuf::from(p.str("path")?);
     let take = take(&p)?;
-    let (other, _) = load_source(&path)?;
+    let (other, ..) = load_source(&path)?;
     let base = s.font()?;
     let opts = options(&p, &[base, &other])?;
     let d = compare::diff(base, &other, &opts)?;
@@ -289,8 +289,9 @@ fn merge(_: &mut Session, p: &Value) -> Result<Value> {
         return Err(p.bad("give `output`, `outputDir`, or `inPlace` to replace BASE"));
     }
     let out_path = output_path(&base_path, &req, ".merged", None)?;
-    let (base, base_format) = load_source(&base_path)?;
-    let (other, other_format) = load_source(&other_path)?;
+    let (base, base_format, mut read) = load_source(&base_path)?;
+    let (other, other_format, other_read) = load_source(&other_path)?;
+    read.extend(other_read);
     let format = SaveFormat::of_source(base_format)
         .ok_or_else(|| p.bad(format!("{} is in a format that cannot be written; convert it first", base_path.display())))?;
     if let Some(named) = SaveFormat::of_path(&out_path)
@@ -331,6 +332,7 @@ fn merge(_: &mut Session, p: &Value) -> Result<Value> {
     let applied: Vec<&str> = chosen.iter().map(|c| c.id.as_str()).collect();
     let mut reply = json!({ "applied": applied, "output": out_path.to_string_lossy(), "format": format.name(), "losses": saved.losses });
     report_warnings(&mut reply, warnings);
+    crate::io::report_source(&mut reply, read, Vec::new());
     Ok(reply)
 }
 

@@ -200,7 +200,7 @@ fn rename_source(
     update_unicodes: bool,
     reorder_too: bool,
 ) -> Result<Value> {
-    let (mut font, _) = crate::io::open(path, None)?;
+    let (mut font, read) = crate::io::open(path, None)?;
     let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
     let mut wanted: Vec<(String, String)> = Vec::new();
     let mut missing = Vec::new();
@@ -253,10 +253,12 @@ fn rename_source(
         let order: Vec<String> = std::iter::once(".notdef".to_string()).chain(listed).collect();
         reorder_source(&mut font, &order)?;
     }
-    let output = save_source(p, path, &font, ".renamed")?;
+    let (output, losses) = save_source(p, path, &font, ".renamed")?;
     let still = super::rename_code::references(&report.still_used);
     let renamed: Vec<Value> = report.renamed.iter().map(|r| json!({"from": r.from, "to": r.to})).collect();
-    Ok(json!({ "output": output, "renamed": renamed, "missing": missing, "stillUsed": still }))
+    let mut out = json!({ "output": output, "renamed": renamed, "missing": missing, "stillUsed": still });
+    crate::io::report_source(&mut out, read, losses);
+    Ok(out)
 }
 
 /// Moves the glyphs named in `order` to the front, in that order; the others follow in the order
@@ -295,8 +297,9 @@ fn reorder_source(font: &mut glyphcraft_model::Font, order: &[String]) -> Result
     Ok(new_to_old.iter().enumerate().map(|(new, old)| (*old, new)).collect())
 }
 
-/// [`write_binary`] for a source read from `path`, in the format the output's name says.
-fn save_source(p: &Params<'_>, path: &std::path::Path, font: &glyphcraft_model::Font, suffix: &str) -> Result<String> {
+/// [`write_binary`] for a source read from `path`, in the format the output's name says. Also returns what that format
+/// cannot hold.
+fn save_source(p: &Params<'_>, path: &std::path::Path, font: &glyphcraft_model::Font, suffix: &str) -> Result<(String, Vec<Value>)> {
     use crate::io::SaveFormat;
     let req = OutputRequest::from_params(p)?;
     let out = output_path(path, &req, suffix, None)?;
@@ -315,8 +318,7 @@ fn save_source(p: &Params<'_>, path: &std::path::Path, font: &glyphcraft_model::
     if saved.is_err() {
         file_io::remove_created(&created);
     }
-    saved?;
-    Ok(out.display().to_string())
+    Ok((out.display().to_string(), saved?.losses))
 }
 
 /// The names of an order file: one per line, `#` comments, blank lines skipped.
@@ -386,7 +388,7 @@ fn reorder_cmd(_: &mut Session, v: &Value) -> Result<Value> {
 }
 
 fn reorder_source_file(p: &Params<'_>, path: &std::path::Path, order: Option<Vec<String>>, sort: Option<SortKey>) -> Result<Value> {
-    let (mut font, _) = crate::io::open(path, None)?;
+    let (mut font, read) = crate::io::open(path, None)?;
     let wanted = match (order, sort) {
         (Some(list), _) => list,
         (None, Some(SortKey::Name)) => {
@@ -410,6 +412,8 @@ fn reorder_source_file(p: &Params<'_>, path: &std::path::Path, order: Option<Vec
     }
     let notdef_first: Vec<String> = font.glyph(".notdef").map(|_| ".notdef".to_string()).into_iter().chain(wanted).collect();
     let pairs = reorder_source(&mut font, &notdef_first)?;
-    let output = save_source(p, path, &font, ".reordered")?;
-    Ok(json!({ "output": output, "order": pairs.iter().map(|(o, n)| json!([o, n])).collect::<Vec<_>>() }))
+    let (output, losses) = save_source(p, path, &font, ".reordered")?;
+    let mut out = json!({ "output": output, "order": pairs.iter().map(|(o, n)| json!([o, n])).collect::<Vec<_>>() });
+    crate::io::report_source(&mut out, read, losses);
+    Ok(out)
 }

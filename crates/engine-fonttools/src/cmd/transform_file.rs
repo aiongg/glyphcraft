@@ -375,7 +375,8 @@ fn keep_listed(
 fn transform_source(p: &Params<'_>, input: &Path, o: &TransformOptions, table: Option<&[GlyphTableEntry]>, request: &OutputRequest) -> Result<Value> {
     use crate::io::SaveFormat;
     Stamp::refuse(p, "a source")?;
-    let (font, file_format) = crate::io::open_with_format(input, None)?;
+    let mut read = Vec::new();
+    let (font, file_format) = crate::io::open_with_format(input, None, &mut read)?;
     if file_format == glyphcraft_model::SourceFormat::Binary {
         return Err(EngineError::Unsupported("this kind of compiled font".into()));
     }
@@ -396,7 +397,7 @@ fn transform_source(p: &Params<'_>, input: &Path, o: &TransformOptions, table: O
     if saved.is_err() {
         file_io::remove_created(&created);
     }
-    saved?;
+    let saved = saved?;
     let report = TransformReport {
         matrix: done.matrix,
         units_per_em: done.units_per_em,
@@ -406,6 +407,7 @@ fn transform_source(p: &Params<'_>, input: &Path, o: &TransformOptions, table: O
         ..TransformReport::default()
     };
     let mut out = result(&output, &report);
+    crate::io::report_source(&mut out, read, saved.losses);
     report_locked(&mut out, done.skipped);
     Ok(out)
 }

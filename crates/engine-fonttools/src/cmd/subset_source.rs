@@ -63,7 +63,8 @@ pub(super) fn run(p: &Params<'_>, input: &Path, request: &OutputRequest, sel: &S
             }
         }
     }
-    let (mut font, file_format) = crate::io::open_with_format(input, None)?;
+    let mut read = Vec::new();
+    let (mut font, file_format) = crate::io::open_with_format(input, None, &mut read)?;
     if file_format == SourceFormat::Binary {
         return Err(EngineError::Unsupported(format!("subsetting {}: give a compiled font file or a source", input.display())));
     }
@@ -120,11 +121,7 @@ pub(super) fn run(p: &Params<'_>, input: &Path, request: &OutputRequest, sel: &S
         "missingUnicodes": chosen.missing_unicodes.iter().map(|u| format!("U+{u:04X}")).collect::<Vec<_>>(),
         "warnings": warnings,
     });
-    if !saved.losses.is_empty()
-        && let Value::Object(map) = &mut out
-    {
-        map.insert("losses".into(), Value::Array(saved.losses));
-    }
+    crate::io::report_source(&mut out, read, saved.losses);
     Ok(out)
 }
 
