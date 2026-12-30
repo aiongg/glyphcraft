@@ -52,7 +52,8 @@
 //!   masters count ([`crate::row_kerning`]). Marks between them change nothing. A base that `#exit` and `#entry` join gets none.
 //! - A component that is all there is on its layer keeps its height, and stands to the right by what the italic
 //!   angle makes of that height, rounded to the grid. The width does not include it. One whose alignment is
-//!   `Horizontal` stands at x = 0 at any height. A number whose glyph has a width of its own ([`has_own_metrics`]) is
+//!   `Horizontal` stands at x = 0 at any height. A mirrored or turned one, alone or in the row, stands so that its sides are
+//!   those of its glyph, measured at half the x-height. A number whose glyph has a width of its own ([`has_own_metrics`]) is
 //!   let go.
 //! - A pixel of the Pixel tool ([`is_painted_pixel`]) takes no part. It is drawing on top of the
 //!   letters: it moves no pen, holds no mark, and the others are aligned as if it were not there.
@@ -70,7 +71,7 @@ pub use glyphcraft_model::aligned_row::{PIXEL_GLYPH, ROUND_PIXEL_GLYPH, is_paint
 use glyphcraft_model::aligned_row::{has_part_by_hand, joins_row};
 use glyphcraft_model::shown_metrics::glyph_italic_angle;
 use glyphcraft_model::smart::{anchor_interpolation_cost, component_width};
-use glyphcraft_model::{Alignment, Component, Font, Glyph, Layer, MAX_COORDINATE, Shape, Transform};
+use glyphcraft_model::{Alignment, Component, Font, Glyph, Layer, MAX_COORDINATE, Shape, Transform, metric};
 
 use crate::auto_layer::layer_recipe;
 use crate::compose::category_of;
@@ -84,6 +85,9 @@ pub(crate) const MAX_ALIGN_TARGETS: usize = 65_536;
 /// A computed position this close to the stored one keeps the stored value, so float noise never
 /// counts as a change.
 const SAME: f64 = 1e-6;
+
+/// Less than this in the matrix of a component is no turn, and no height.
+const FLAT: f64 = 1e-6;
 
 /// A place this close to the computed one is that place in a file: files round.
 const ROUNDING: f64 = 0.5;
@@ -722,29 +726,39 @@ pub(crate) fn freed_number(data: &GlyphData, was: (&Font, &Glyph, &Layer), now: 
     (same_place || (was.1.name == now.1.name && before.glyph == after.glyph)).then_some(at)
 }
 
-/// How far to the right the italic angle brings the component that is all there is on `layer`; 0 where it brings nothing.
-pub(crate) fn lone_lean(font: &Font, data: &GlyphData, glyph: &Glyph, layer: &Layer) -> f64 {
-    if !LayerFacts::of(layer).is_lone() {
-        return 0.0;
-    }
-    let mut parts = layer.shapes.iter().filter_map(|s| match s {
-        Shape::Component(c) if matches!(c.info.alignment, Alignment::Default | Alignment::Forced) => Some(c),
-        _ => None,
-    });
-    parts.next().map_or(0.0, |c| {
-        let [.., y] = c.affine().as_coeffs();
-        lean(font, data, glyph, layer, y)
-    })
+/// How far to the right the italic angle brings each component of `layer` that alignment places ([`lean`]).
+pub(crate) fn leans(font: &Font, data: &GlyphData, glyph: &Glyph, layer: &Layer) -> Vec<f64> {
+    let alone = LayerFacts::of(layer).is_lone();
+    let placed = |c: &&Component| matches!(c.info.alignment, Alignment::Default | Alignment::Forced);
+    let parts = layer.shapes.iter().filter_map(|s| if let Shape::Component(c) = s { Some(c) } else { None });
+    parts.filter(placed).map(|c| lean(font, data, glyph, layer, c, alone)).collect()
 }
 
-/// How far to the right the italic angle brings a component that stands `y` above the baseline, on the font's grid.
-fn lean(font: &Font, data: &GlyphData, glyph: &Glyph, layer: &Layer, y: f64) -> f64 {
-    let angle = font.master(&layer.master).ok().and_then(|m| glyph_italic_angle(font, m, Some(glyph), Some(data))).unwrap_or(0.0);
-    if angle == 0.0 || y == 0.0 {
+/// How far to the right the italic angle brings the component `c`, on the font's grid: one that is `alone` on its layer by its
+/// height above the baseline; one that is mirrored or turned upside down so far that it is, at half the x-height, where the
+/// sides of an italic are measured, as far from both ends of its width as in an upright.
+fn lean(font: &Font, data: &GlyphData, glyph: &Glyph, layer: &Layer, c: &Component, alone: bool) -> f64 {
+    let [a, b, cc, d, _, y] = c.affine().as_coeffs();
+    let mirrored = (a < 0.0 || d < 0.0) && b.abs() < FLAT && d.abs() > FLAT;
+    if !mirrored && (!alone || y == 0.0) {
         return 0.0;
     }
+    let Ok(master) = font.master(&layer.master) else { return 0.0 };
+    let angle = glyph_italic_angle(font, master, Some(glyph), Some(data)).unwrap_or(0.0);
+    if angle == 0.0 {
+        return 0.0;
+    }
+    let slant = angle.to_radians().tan();
+    let by = if mirrored {
+        let half = font.metric_pos(master, metric::X_HEIGHT, f64::from(font.units_per_em) * 0.5) / 2.0;
+        // The height in the glyph itself that comes to stand there.
+        let own = (half - y) / d;
+        -cc * own - a * slant * (own - half)
+    } else {
+        y * slant
+    };
     let grid = &font.info.settings;
-    round_to_grid(y * angle.to_radians().tan(), grid_step(grid.grid_length.unwrap_or(1.0), grid.grid_sub_division.unwrap_or(1.0)))
+    round_to_grid(by, grid_step(grid.grid_length.unwrap_or(1.0), grid.grid_sub_division.unwrap_or(1.0)))
 }
 
 /// One component as the layout leaves it.
@@ -996,8 +1010,8 @@ fn lay_out(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut AnchorCache, a
                 Some(Kind::Letter) | None => false,
             };
         lets_go |= let_go;
-        let leans = facts.is_lone() && matches!(alignment, Alignment::Default | Alignment::Forced);
-        let lean = if leans { lean(font, cache.data(), glyph, layer, stored_y) } else { 0.0 };
+        let leans = matches!(alignment, Alignment::Default | Alignment::Forced);
+        let lean = if leans { lean(font, cache.data(), glyph, layer, c, facts.is_lone()) } else { 0.0 };
         let held = match (&attach, joined) {
             (Some((_, own, target, name)), _) => {
                 let at = Point::new(target.at.x - own.x, target.at.y - own.y);

@@ -23,8 +23,8 @@
 //!   layer keeps its stored positions, also when its glyph gains, loses or reorders layers.
 //! - Only a change of something alignment reads moves a part: the fields of a glyph and a layer
 //!   that `same_glyph_facts` and `same_layer_facts` name (not a note, a color, a guide or a hint),
-//!   the location of a master (the intermediate layers follow, `place`), the italic angle and the grid (the
-//!   layers follow whose only component stands above or below the baseline, `leaning_layers`), the kerning between two letters
+//!   the location of a master (the intermediate layers follow, `place`), the italic angle, the x-height and the grid (the
+//!   layers follow with a component that stands elsewhere by them, `leaning_layers`), the kerning between two letters
 //!   of a row, their kerning groups and the master whose kerning counts (the layers follow with such a pair, `kerned_layers`), and the
 //!   alignment setting and Propagate Anchors (every layer follows).
 //! - Locked glyphs are skipped: a lock keeps the glyph's drawing as it is.
@@ -45,7 +45,7 @@ use glyphcraft_glyphdata::GlyphData;
 use glyphcraft_model::{Alignment, Component, Font, Glyph, GlyphTable, Layer, Master, PerAxis, Shape, Transform};
 
 use crate::ComponentsError;
-use crate::align::{align_layer_cached, alignment_off, find_layer, freed_number, lone_lean, plan_layer};
+use crate::align::{align_layer_cached, alignment_off, find_layer, freed_number, leans, plan_layer};
 use crate::propagate::{AnchorCache, BaseRead, base_read, propagate_anchors_enabled};
 use crate::row_kerning::kerned_layers;
 
@@ -700,16 +700,16 @@ fn hold_freed_numbers(old: &Font, mut new: Font, data: &GlyphData, changed: &[St
     new
 }
 
-/// The layers of `new` whose only component a change of the italic angle, or of the grid it is rounded to, brings to
-/// another place: the glyph's name and the layers' ids. Only one that stands above or below the baseline leans.
+/// The layers of `new` with a component that a change of the italic angle, of the x-height or of the grid brings to another
+/// place: the glyph's name and the layers' ids.
 fn leaning_layers(old: &Font, new: &Font, data: &GlyphData) -> Vec<(String, HashSet<String>)> {
     if Arc::ptr_eq(&old.info, &new.info) && Arc::ptr_eq(&old.masters, &new.masters) && old.metrics.shares(&new.metrics) {
         return Vec::new();
     }
     let mut out = Vec::new();
     for glyph in new.glyphs.iter() {
-        let leans = |l: &&Layer| lone_lean(old, data, glyph, l) != lone_lean(new, data, glyph, l);
-        let ids: HashSet<String> = glyph.layers.iter().filter(leans).map(|l| l.id.clone()).collect();
+        let moved = |l: &&Layer| leans(old, data, glyph, l) != leans(new, data, glyph, l);
+        let ids: HashSet<String> = glyph.layers.iter().filter(moved).map(|l| l.id.clone()).collect();
         if !ids.is_empty() {
             out.push((glyph.name.clone(), ids));
         }
