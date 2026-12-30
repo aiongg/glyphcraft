@@ -289,7 +289,10 @@ impl<'a> Cx<'a> {
     /// The id of the layer of the open letter that is worked on: the one chosen with [`Tab::open_drawing`] while
     /// the letter has it for the master in hand, else the master's.
     pub fn layer(&self) -> Option<&'a str> {
-        let master = self.master()?;
+        self.layer_in(self.master()?)
+    }
+
+    fn layer_in(&self, master: &'a str) -> Option<&'a str> {
         let chosen = || {
             let tab = self.tab()?;
             let id = tab.drawing()?.layer.as_deref()?;
@@ -306,8 +309,11 @@ impl<'a> Cx<'a> {
 
     /// Whether the drawing that is worked on is a background: the one a drawing holds itself, or a layer of its own.
     pub fn background_open(&self) -> bool {
+        // The open letter's own master, not the one in hand: that one depends on whether the Text tool types into the line,
+        // and so on this.
+        let layer = || self.layer_in(self.master_at(self.tab()?.open_place()?)?);
         self.in_background()
-            || self.layer().zip(self.font()).zip(self.letter()).is_some_and(|((id, font), letter)| {
+            || layer().zip(self.font()).zip(self.letter()).is_some_and(|((id, font), letter)| {
                 font.glyph(letter).and_then(|glyph| glyph.layers.iter().find(|layer| layer.id == id)).is_some_and(|layer| layer.is_background_layer())
             })
     }
