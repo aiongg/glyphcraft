@@ -5,6 +5,7 @@ use glyphcraft_kit::controls::{icon_toggle, pick};
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::state::Camera;
 use glyphcraft_kit::{Cx, Direction, Ui, gap, json};
+use glyphcraft_widgets::asked;
 use glyphcraft_widgets::fields::Num;
 use glyphcraft_widgets::pixels;
 use glyphcraft_widgets::styled::Styled;
@@ -102,6 +103,7 @@ fn boxes(row: &mut Ui, page: &Page<'_>) {
     for (icon, name, slanted) in [("box-upright", "Upright Box", false), ("box-slanted", "Slanted Box", true)] {
         if icon_toggle(row, icon, name, page.slanted == slanted) {
             page.cx.run("settings.set", json!({ "id": SLANTED_BOX, "value": slanted }));
+            asked::settings_changed();
         }
     }
 }
