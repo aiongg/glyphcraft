@@ -141,7 +141,7 @@ details = [
   "Components, anchors, guides and pictures transform too. Locked ones stay. *(ours)*",
   "The advance width stays; the sidebearings follow.",
   "R rotates and S scales freely: click to set the center, then drag.",
-  "With ⌥ on the button: in all masters.",
+  "With ⌥: in all masters.",
   "*Path › Transform Again*: the last scaling, rotation, slant or flip once more, also on other shapes.",
 ]
 # Left out: scale several paths to one size; CJK-only center control (the box covers it); view switch for the box
