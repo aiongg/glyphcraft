@@ -663,7 +663,7 @@ fn a_picture_of_a_ufo_stays_its_own_in_an_instance_and_in_another_ufo() {
     s.set_active(0).unwrap();
     s.edit("image", |font| {
         let image = glyphcraft_engine::model::Image { path: Some("photo.png".into()), ..Default::default() };
-        font.glyph_mut("a")?.layers[0].shapes.push(glyphcraft_engine::model::Shape::Image(image));
+        font.glyph_mut("a")?.layers[0].shapes.push(glyphcraft_engine::model::Shape::Image(Box::new(image)));
         Ok(())
     })
     .unwrap();
