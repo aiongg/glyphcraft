@@ -85,6 +85,7 @@ pub struct Workspaces {
 enum Question {
     New { name: String, fresh: bool },
     Delete { id: String },
+    Replace { name: String },
 }
 
 impl Default for Workspaces {
@@ -321,6 +322,10 @@ impl App {
         let layout = self.window.arrangement();
         match self.workspaces.set.save(name, layout, WorkspaceChrome::default(), WorkspaceKeeps::NONE) {
             Ok(id) => {
+                // A workspace of this name that is replaced leaves nothing of where it had its bar.
+                self.workspaces.forget_moves(&id);
+                self.workspaces.bar_below.remove(&id);
+                self.workspaces.bar_bottom.remove(&id);
                 match bar {
                     BarPlace::Above => {}
                     BarPlace::Below => _ = self.workspaces.bar_below.insert(id.clone()),
@@ -364,7 +369,10 @@ pub fn show(ui: &mut Ui, app: &mut App) {
     let letters: Option<(&[(&BezPath, f64)], u16)> = letters.as_ref().map(|(letters, em)| (letters.as_slice(), *em));
     match question {
         Question::New { mut name, mut fresh } => {
-            let taken = app.workspaces.set.check_name(&name).map_or(!name.trim().is_empty(), |(_, own)| own.is_some());
+            // A name of the app's own workspaces can't be used; one of the person's own is replaced, after a question.
+            let checked = app.workspaces.set.check_name(&name);
+            let taken = checked.is_err() && !name.trim().is_empty();
+            let replaces = checked.is_ok_and(|(_, own)| own.is_some());
             let ready = !taken && !name.trim().is_empty();
             let arranged = pictured(&app.window.arrangement(), app.window.bar_place());
             let buttons = vec![Button::cancel(), Button::action("Create").ready(ready)];
@@ -391,7 +399,22 @@ pub fn show(ui: &mut Ui, app: &mut App) {
             });
             match given {
                 Given::Nothing => app.workspaces.asking = Some((window, Question::New { name, fresh })),
+                Given::Button(1) if ready && replaces => app.workspaces.asking = Some((window, Question::Replace { name })),
                 Given::Button(1) if ready => app.save_workspace(&name),
+                Given::Button(_) | Given::Closed => {}
+            }
+        }
+        Question::Replace { name } => {
+            let title = format!("Replace “{}”?", name.trim());
+            let id = app.workspaces.set.check_name(&name).ok().and_then(|(_, own)| own.map(str::to_owned));
+            let arranged = id.and_then(|id| app.workspaces.shown(&id)).map(|(layout, bar)| pictured(&layout, bar)).unwrap_or_default();
+            let buttons = vec![Button::new("Replace", Role::Loses), Button::cancel()];
+            let given = dialog(ui, &Dialog::question("replaceWorkspace", title, DELETE, buttons), |ui| {
+                arrangement(ui, "Its arrangement", &arranged, letters);
+            });
+            match given {
+                Given::Nothing => app.workspaces.asking = Some((window, Question::Replace { name })),
+                Given::Button(0) => app.save_workspace(&name),
                 Given::Button(_) | Given::Closed => {}
             }
         }
