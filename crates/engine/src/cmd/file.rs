@@ -744,6 +744,8 @@ pub(super) fn prepare(
     let mut image_lines = Vec::new();
     // What the change of a `.glyphs` file's version costs.
     let mut version_lines = None;
+    // Whether what the save writes is compared with the document.
+    let mut compared = false;
     // A UFO's own image names stand as they are in a UFO.
     let from_elsewhere = !glyphcraft_model::is_ufo_family(font.source.format) || !glyphcraft_model::is_ufo_family(doc.file_format());
     let version = match format {
@@ -763,9 +765,7 @@ pub(super) fn prepare(
             if v < 4 {
                 image_lines = glyphcraft_io_glyphs::images_to_layer_images(font);
             }
-            if let Some((_, _, lines)) = version_lines.as_mut().filter(|_| changed) {
-                lines.extend(crate::io::read_back_losses(font)?);
-            }
+            compared = changed;
             Some(v)
         }
         SaveFormat::Ufo | SaveFormat::Ufoz | SaveFormat::Designspace => {
@@ -784,9 +784,6 @@ pub(super) fn prepare(
             Some(v)
         }
     };
-    if let Some((from, to, lines)) = version_lines {
-        converted.extend(crate::io::version_loss(from, to, lines));
-    }
     if !image_lines.is_empty() {
         let what = "images among the shapes, which the format holds as the layer image";
         converted.push(serde_json::json!({ "family": "glyphs", "entries": image_lines.len(), "what": what, "items": image_lines }));
@@ -802,6 +799,13 @@ pub(super) fn prepare(
     crate::io::keep_sequences(font, format);
     crate::io::keep_anchors(font, format);
     crate::io::keep_lists(font, format);
+    if let Some((from, to, mut lines)) = version_lines {
+        // After everything a save adds to the font: a version can lack a form for that too.
+        if compared {
+            lines.extend(crate::io::read_back_losses(font)?);
+        }
+        converted.splice(0..0, crate::io::version_loss(from, to, lines));
+    }
     drop_carried(&mut losses, &carried.keys);
     losses.extend(converted);
     if format != SaveFormat::Native {
