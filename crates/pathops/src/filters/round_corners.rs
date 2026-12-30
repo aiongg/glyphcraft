@@ -17,7 +17,7 @@
 //! for all masters), never on the radius or the drawing: a rounding without room has all its nodes on the
 //! corner, and one that meets the next keeps the segment between them with no length.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::f64::consts::PI;
 
 use glyphcraft_geom::{CubicBez, ParamCurve, Point, QuadBez, Vec2, cubics_to_quadratic_splines};
@@ -48,6 +48,8 @@ const ARC_POINTS: usize = 3;
 const DEGREES_PER_UNIT: f64 = 10.0;
 /// The grid points looked at for a handle: this many steps to each side of its place.
 const HANDLE_STEPS: i32 = 2;
+/// A line up to this long, in steps of the grid, is turned visibly by the rounding of its ends.
+const SHORT_LINE: f64 = 16.0;
 /// Steps of the search along a curve for the point at a given distance from one end, then
 /// bisection steps between the two samples around it.
 const SEARCH_STEPS: usize = 64;
@@ -453,6 +455,7 @@ struct Arc {
 /// first and the last go on along the segment they meet as it is now, so that the path has no kink there.
 fn round_arcs(nodes: &mut [RNode], arcs: &[Arc], grid: f64) {
     let len = nodes.len();
+    steady_lines(nodes, arcs, grid);
     let ends: HashSet<usize> = arcs.iter().map(|arc| arc.at).collect();
     // The last points first. Where an arc meets the next one, that one's first point then goes by it.
     for arc in arcs {
@@ -484,6 +487,59 @@ fn round_arcs(nodes: &mut [RNode], arcs: &[Arc], grid: f64) {
                 for p in between {
                     p.point = round_to_grid(p.point, grid);
                 }
+            }
+        }
+    }
+}
+
+/// Rounds the two ends of what is left of a short line beside an arc together, so that it keeps its direction: each rounded by
+/// itself can turn it by more than ten degrees.
+fn steady_lines(nodes: &mut [RNode], arcs: &[Arc], grid: f64) {
+    if !(grid.is_finite() && grid >= MIN_GRID) {
+        return;
+    }
+    let len = nodes.len().max(1);
+    // Where the ends of the arcs are without rounding.
+    let exact: HashMap<usize, Point> =
+        arcs.iter().flat_map(|arc| [((arc.at + len - 1) % len, arc.corner.p1), (arc.at % len, arc.corner.p2)]).collect();
+    let starts: BTreeSet<usize> = arcs.iter().map(|arc| (arc.at + len - 1) % len).chain(arcs.iter().map(|arc| (arc.at + 1) % len)).collect();
+    for to in starts {
+        let from = (to + len - 1) % len;
+        let (Some(a), Some(b)) = (nodes.get(from), nodes.get(to)) else { continue };
+        if b.node.kind != NodeKind::Line {
+            continue;
+        }
+        let places = |at: usize, node: Point| match exact.get(&at) {
+            Some(p) => (*p, 1),
+            None => (node, 0),
+        };
+        let ((p, i), (q, j)) = (places(from, a.node.point), places(to, b.node.point));
+        let way = q - p;
+        if way.hypot() < MIN_TANGENT || way.hypot() > SHORT_LINE * grid {
+            continue;
+        }
+        let near = |p: Point, steps: i32| {
+            (-steps..=steps)
+                .flat_map(move |x| (-steps..=steps).map(move |y| Vec2::new(f64::from(x), f64::from(y))))
+                .map(move |v| if steps == 0 { p } else { round_to_grid(round_to_grid(p, grid) + v * grid, grid) })
+        };
+        let cost = |a: Point, b: Point| {
+            let v = b - a;
+            let turned = if v.hypot() > 1e-9 { way.cross(v).abs().atan2(way.dot(v)).to_degrees() } else { 90.0 };
+            (a.distance(p) + b.distance(q)) / grid + turned / DEGREES_PER_UNIT
+        };
+        let mut best = (cost(a.node.point, b.node.point), a.node.point, b.node.point);
+        for a in near(p, i) {
+            for b in near(q, j) {
+                let c = cost(a, b);
+                if c < best.0 - 1e-9 {
+                    best = (c, a, b);
+                }
+            }
+        }
+        for (at, point) in [(from, best.1), (to, best.2)] {
+            if let Some(r) = nodes.get_mut(at) {
+                r.node.point = point;
             }
         }
     }
