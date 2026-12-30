@@ -543,8 +543,16 @@ mod tests {
         // Equal distances, centred, mitre joins and round caps mean the same stroke in both
         // features: an open path with a corner and a curve, and a closed rectangle.
         let style = StrokeStyle { cap_start: Cap::Round, cap_end: Cap::Round, ..StrokeStyle::new(20.0) };
-        let options =
-            OffsetOptions { horizontal: 10.0, vertical: 10.0, stroke: true, auto: false, position: 50.0, compatible: false, cap: CapStyle::Round };
+        let options = OffsetOptions {
+            horizontal: 10.0,
+            vertical: 10.0,
+            stroke: true,
+            auto: false,
+            position: 50.0,
+            compatible: false,
+            exact_where_thin: false,
+            cap: CapStyle::Round,
+        };
         for svg in ["M0,0 L100,0 L100,100 C100,160 160,200 220,200", "M0,0 L200,0 L200,150 L0,150 Z"] {
             let path = BezPath::from_svg(svg).unwrap();
             let stroked = stroke_outline(&path, &style).unwrap();
