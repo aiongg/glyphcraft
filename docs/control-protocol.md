@@ -523,9 +523,8 @@ outlines and colours to draw and where the selected points lie on each layer.
 
 The state is `{tool, busy, interaction, target: {glyph, layer, side}, selection, overlays, options, hoiPicks,
 imageSelected, instructions, layers, view, status, dialog, errors}` as for `ui.pointer`, plus the `target`. `status` is what the window would show in its status
-bar after the request (Lock Outline refusing an edit, the layers Select All Layers left alone), else null. `dialog` is a dialog a tool opened or asked for, else
-null: a double-click on a guide opens Guide Properties and gives `dialog.open`'s reply, with its `session`;
-a Primitives click gives `{id: "dialog.primitiveMeasurements", command, params, defaults}`, and the caller runs
+bar after the request (Lock Outline refusing an edit, the layers Select All Layers left alone), else null. `dialog` is a dialog a tool asked for, else
+null: a Primitives click gives `{id: "dialog.primitiveMeasurements", command, params, defaults}`, and the caller runs
 `command` (`path.addRectangle` or `path.addEllipse`) with `params` plus the `width` and `height` it asked for
 (`defaults` are the dialog's opening values). A drag is one interaction: one undo step when it ends, and `Escape` or another
 tool puts the font and the selection back as they were. A command a tool runs without parameters takes the

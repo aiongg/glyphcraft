@@ -17,7 +17,7 @@ use glyphcraft_kit::engine::model::attach::used_glyph;
 use glyphcraft_kit::engine::model::{Layer, LayerSide, Shape};
 use glyphcraft_kit::message::after;
 use glyphcraft_kit::state::Tab;
-use glyphcraft_kit::{Desk, Front, NoteKind, Place as At, Stand, Tool, Value, json, plain, sentence};
+use glyphcraft_kit::{Desk, Front, NoteKind, Place as At, Stand, Tool, Value, json, plain, sentence, why_not};
 use glyphcraft_tools::annotate::{handle, hits};
 use glyphcraft_tools::hint_drag::HintLayout;
 use glyphcraft_tools::hit::{Hit, hit_test};
@@ -376,7 +376,7 @@ fn in_words(said: &str) -> String {
     while let Some((_, rest)) = own.split_once(": ").filter(|(command, _)| command.contains('.') && !command.contains(' ')) {
         own = rest;
     }
-    sentence(own)
+    sentence(why_not(own))
 }
 
 impl Hand {

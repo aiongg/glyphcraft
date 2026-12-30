@@ -172,6 +172,23 @@ fn an_open_dialog_keeps_out_a_second_one_and_every_other_edit() {
     transformations(&mut s);
 }
 
+/// In a window that draws none of these dialogs, an open one would refuse every edit and every save.
+#[test]
+fn a_window_that_draws_no_dialogs_opens_none_and_goes_on_editing() {
+    let mut s = drawn();
+    s.open_no_dialogs();
+    let state = snapshot(&s);
+    for dialog in ["dialog.guideProperties", "dialog.transformations", "dialog.addGlyphs"] {
+        let why = refused(&mut s, "dialog.open", json!({"dialog": dialog, "glyphs": ["A"]}));
+        assert!(!why.contains("dialog."), "{why}");
+        assert!(s.dialog_state().is_none() && s.can_end_save(), "{dialog}");
+        assert_eq!(snapshot(&s), state, "{dialog}");
+    }
+    run(&mut s, "glyph.newGlyph", json!({"name": "other"}));
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(snapshot(&s), state);
+}
+
 #[test]
 fn the_dialog_commands_are_no_steps_of_another_command() {
     let mut s = drawn();

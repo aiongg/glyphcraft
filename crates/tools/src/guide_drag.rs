@@ -11,7 +11,7 @@
 //! | drag a moving guide onto its ruler | `guide.remove`; it is back when the drag leaves the ruler again |
 //! | `Shift` while a guide moves | it moves only sideways or only up and down, and snaps along that axis |
 //! | double-click the knob | the guide turns by 90° (an angle-locked guide does not) |
-//! | double-click the guide elsewhere | the guide's properties dialog ([`PROPERTIES_DIALOG`]) |
+//! | double-click the guide elsewhere | nothing more than a click: the guide is selected |
 //!
 //! A locked guide does none of these. Neither does a local guide of a locked glyph; a global
 //! guide belongs to the master, so a glyph lock leaves it free.
@@ -29,7 +29,7 @@ use crate::selection::{GuideRef, GuideScope};
 use crate::snap::{HoldAxis, Moving, Snap, snap, snap_along};
 use crate::tool::Context;
 
-/// The dialog a double-click on a guide's line opens; the shell registers it.
+/// The dialog of a guide's properties, which a menu row opens; the shell registers it.
 pub const PROPERTIES_DIALOG: &str = "dialog.guideProperties";
 
 /// Closer to the knob than this (screen points), the pointer gives no usable angle.
@@ -105,17 +105,11 @@ pub fn properties(scene: &Scene, r: GuideRef, g: &Guide) -> Map<String, Value> {
     m
 }
 
-/// What a double-click at `pos` on guide `r` runs: a quarter turn on the knob, the properties
-/// dialog elsewhere. `None` when the guide may not change.
+/// What a double-click at `pos` on guide `r` runs: a quarter turn on the knob. `None` elsewhere on the guide, and when it
+/// may not turn.
 pub fn double_click(cx: &Context<'_>, r: GuideRef, pos: Point) -> Option<Invocation> {
     let g = guide(cx.scene, r)?;
-    if !editable(cx.scene, r, g) {
-        return None;
-    }
-    if !on_knob(cx, r.scope, g, pos) {
-        return Some(Invocation::new("dialog.open", json!({"dialog": PROPERTIES_DIALOG, "params": properties(cx.scene, r, g)})));
-    }
-    if keeps_angle(g) || !g.angle.is_finite() {
+    if !editable(cx.scene, r, g) || !on_knob(cx, r.scope, g, pos) || keeps_angle(g) || !g.angle.is_finite() {
         return None;
     }
     let mut params = target(cx.scene, r);
