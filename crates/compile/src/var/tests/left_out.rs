@@ -3,7 +3,7 @@
 
 use glyphcraft_interp::sources::set_inactive;
 use glyphcraft_model::corner::CornerHint;
-use glyphcraft_model::{Anchor, AxisRule, Family, Target};
+use glyphcraft_model::{Alignment, Anchor, AxisRule, Family, Target};
 
 use super::*;
 use crate::var::interpolatable::{compile_masters, master_sources};
@@ -402,4 +402,137 @@ fn a_corner_without_a_drawing_at_a_master_is_in_both_kinds_of_font() {
         set_inactive(l, true);
     }
     assert_alike(&f, "left out");
+}
+
+/// What one glyph of a font looks like: the left and right side of what stands below 550, the left side of what stands above,
+/// and the advance.
+type Seen = (f64, f64, Option<f64>, f64);
+
+fn seen(compiled: &crate::Compiled, name: &str, coords: &[(&str, f32)]) -> Seen {
+    let font = FontRef::new(&compiled.bytes).unwrap();
+    let gid = GlyphId::new(compiled.glyph_order.iter().position(|g| g == name).unwrap() as u32);
+    let location = font.axes().location(coords.iter().copied());
+    let mut pen = Points::default();
+    font.outline_glyphs().get(gid).unwrap().draw(DrawSettings::unhinted(Size::unscaled(), &location), &mut pen).unwrap();
+    let left = |above: bool| pen.0.iter().filter(|p| (p.1 > 550.0) == above).map(|p| f64::from(p.0)).reduce(f64::min);
+    let right = pen.0.iter().filter(|p| p.1 <= 550.0).map(|p| f64::from(p.0)).reduce(f64::max);
+    (left(false).unwrap(), right.unwrap(), left(true), f64::from(font.glyph_metrics(Size::unscaled(), &location).advance_width(gid).unwrap()))
+}
+
+/// Compares the glyphs of a static font and of a variable one with `expected` at each place.
+fn assert_seen(f: &Font, expected: &[(&str, &[(f64, Seen)])], what: &str) {
+    let variable = build(f, None).compiled;
+    for (name, places) in expected {
+        for (at, want) in *places {
+            let mut styled = f.clone();
+            styled.instances = Arc::new(vec![Instance { name: "Here".into(), location: PerAxis::as_read(vec![*at]), ..Instance::default() }]);
+            let single = crate::compile(&styled, &Target::Instance(0), Flavour::TrueType, &Options::default()).unwrap();
+            for (got, kind) in [(seen(&single, name, &[]), "static"), (seen(&variable, name, &[("wght", *at as f32)]), "variable")] {
+                let near = |a: f64, b: f64| (a - b).abs() <= 1.5;
+                let above = match (got.2, want.2) {
+                    (Some(a), Some(b)) => near(a, b),
+                    (a, b) => a == b,
+                };
+                assert!(
+                    near(got.0, want.0) && near(got.1, want.1) && above && near(got.3, want.3),
+                    "{what}: `{name}` at {at}, {kind}: {got:?}, not {want:?}"
+                );
+            }
+        }
+    }
+}
+
+/// `n` in Light, Medium and Bold, where its drawing is far off, and what follows it, stored as that drawing gave it:
+/// - `nacute`, aligned, and `nacute.on`, aligned on `nacute`;
+/// - `hand`, whose parts and width were set by hand;
+/// - `h`, an outline whose left side is that of `n`, and `typed`, which has the same key and another left side in Bold.
+fn followers() -> Font {
+    let masters: [Drawn; 3] = [("Light", &[100.0], 0.0), ("Medium", &[400.0], 0.0), ("Bold", &[700.0], 0.0)];
+    let mut f = font(&["wght"], &masters);
+    let block = |x: f64, y: f64, w: f64, h: f64| Shape::Path(Path::rect(x, y, x + w, y + h));
+    let part = |base: &str, x: f64| Shape::Component(Component::new(base, x, 0.0));
+    let by_hand = |base: &str, x: f64| {
+        let mut c = Component::new(base, x, 0.0);
+        c.info.alignment = Alignment::Disabled;
+        Shape::Component(c)
+    };
+    let three = |make: &dyn Fn(usize) -> (f64, Vec<Shape>)| -> Vec<Layer> {
+        ["Light", "Medium", "Bold"].iter().enumerate().map(|(i, id)| layer(id, make(i).0, make(i).1)).collect()
+    };
+    let anchored = |mut layers: Vec<Layer>, name: &str, at: [f64; 3]| {
+        for (l, x) in layers.iter_mut().zip(at) {
+            l.anchors.push(Anchor::new(name, x, 500.0));
+        }
+        layers
+    };
+    // The first two lead to a left side of 60, a right side of 440, an advance of 500 and `top` at 260 in Bold.
+    let n = three(&|i| {
+        [(400.0, vec![block(40.0, 0.0, 320.0, 500.0)]), (450.0, vec![block(50.0, 0.0, 350.0, 500.0)]), (900.0, vec![block(100.0, 0.0, 700.0, 500.0)])]
+            [i]
+            .clone()
+    });
+    let acute = three(&|i| (200.0, vec![block(0.0, 600.0, [100.0, 110.0, 120.0][i], 100.0)]));
+    let nacute = three(&|i| ([400.0, 450.0, 900.0][i], vec![part("n", 0.0), part("acutecomb", [150.0, 175.0, 390.0][i])]));
+    let on = three(&|i| ([400.0, 450.0, 900.0][i], vec![part("nacute", 0.0)]));
+    let hand = three(&|i| ([500.0, 600.0, 1000.0][i], vec![by_hand("n", [30.0, 35.0, 70.0][i]), by_hand("acutecomb", [300.0, 310.0, 400.0][i])]));
+    let keyed = |bold: f64| three(&|i| ([380.0, 430.0, 500.0][i], vec![block([40.0, 50.0, bold][i], 0.0, [300.0, 320.0, 300.0][i], 500.0)]));
+    let mut glyphs = vec![
+        glyph("n", 0x6E, anchored(n, "top", [200.0, 230.0, 450.0])),
+        glyph("acutecomb", 0x301, anchored(acute, "_top", [50.0, 55.0, 60.0])),
+        glyph("nacute", 0x144, nacute),
+        glyph("nacute.on", 0xE001, on),
+        glyph("hand", 0xE002, hand),
+        glyph("h", 0x68, keyed(100.0)),
+        glyph("typed", 0xE003, keyed(90.0)),
+    ];
+    for g in glyphs.iter_mut().filter(|g| ["h", "typed"].contains(&g.name.as_str())) {
+        g.info.metrics_keys.left = Some("=n".into());
+    }
+    f.glyphs = GlyphTable::from_glyphs(glyphs.into_iter().map(Arc::new).collect());
+    f
+}
+
+/// What is built on a left-out drawing, or on one that was never made, has the width and the places the finished base gives,
+/// at the master and on the way to it. What was set by hand stays.
+#[test]
+fn what_is_built_on_a_left_out_drawing_follows_the_finished_one() {
+    let built: [(f64, Seen); 4] = [
+        (250.0, (45.0, 380.0, Some(162.5), 425.0)),
+        (400.0, (50.0, 400.0, Some(175.0), 450.0)),
+        (550.0, (55.0, 420.0, Some(187.5), 475.0)),
+        (700.0, (60.0, 440.0, Some(200.0), 500.0)),
+    ];
+    let n = built.map(|(at, seen)| (at, (seen.0, seen.1, None, seen.3)));
+    let hand: [(f64, Seen); 2] = [(550.0, (107.5, 472.5, Some(355.0), 800.0)), (700.0, (130.0, 510.0, Some(400.0), 1000.0))];
+    let typed: [(f64, Seen); 2] = [(550.0, (70.0, 380.0, None, 465.0)), (700.0, (90.0, 390.0, None, 500.0))];
+    let linked: [(f64, Seen); 2] = [(550.0, (55.0, 365.0, None, 445.0)), (700.0, (60.0, 360.0, None, 460.0))];
+    // Without a layer of `n` the key had no value in Bold, so what stands there stays.
+    let unlinked: [(f64, Seen); 2] = [(550.0, (75.0, 385.0, None, 465.0)), (700.0, (100.0, 400.0, None, 500.0))];
+
+    for (what, h) in [("left out", &linked), ("missing", &unlinked)] {
+        let mut f = followers();
+        if what == "missing" {
+            f.glyph_mut("n").unwrap().layers.retain(|l| l.id != "Bold");
+        } else {
+            set_inactive(&mut f.glyph_mut("n").unwrap().layers[2], true);
+        }
+        let expected: [(&str, &[(f64, Seen)]); 6] =
+            [("n", &n), ("nacute", &built), ("nacute.on", &built), ("hand", &hand), ("typed", &typed), ("h", h)];
+        assert_seen(&f, &expected, what);
+    }
+}
+
+/// Medium of `nacute` is not as alignment places it. Nothing is left out there, so it stays.
+#[test]
+fn a_stale_composite_at_another_master_stays() {
+    let mut f = followers();
+    set_inactive(&mut f.glyph_mut("n").unwrap().layers[2], true);
+    {
+        let mut nacute = f.glyph_mut("nacute").unwrap();
+        nacute.layers[1].width = 600.0;
+        nacute.layers[1].shapes[1] = Shape::Component(Component::new("acutecomb", 300.0, 0.0));
+    }
+    let nacute: [(f64, Seen); 3] =
+        [(400.0, (50.0, 400.0, Some(300.0), 600.0)), (550.0, (55.0, 420.0, Some(250.0), 550.0)), (700.0, (60.0, 440.0, Some(200.0), 500.0))];
+    assert_seen(&f, &[("nacute", &nacute)], "stale Medium");
 }

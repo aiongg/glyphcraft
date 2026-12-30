@@ -239,6 +239,31 @@ mod tests {
         assert!(finished(&made, None).is_some_and(|again| again.glyph("e") == made.glyph("e")), "a finished font stays as it is");
     }
 
+    /// The accent stands over the middle of e as that is drawn, at Black and on the way there.
+    #[test]
+    fn an_accented_letter_follows_its_finished_base() {
+        let mut font = font();
+        let mut acute = Glyph::new("acutecomb");
+        for (id, middle) in [("thin", 40.0), ("mid", 50.0), ("black", 60.0)] {
+            let mut layer = Layer::new(id, 120.0);
+            layer.anchors.push(Anchor::new("_top", middle, 500.0));
+            acute.layers.push(layer);
+        }
+        font.glyphs.push(acute);
+        for (layer, x) in font.glyph_mut("eacute").unwrap().layers.iter_mut().zip([210.0, 220.0, 390.0]) {
+            layer.shapes.push(Shape::Component(Component::new("acutecomb", x, 0.0)));
+        }
+        let seen = |layer: &Layer| match layer.shapes.get(1) {
+            Some(Shape::Component(c)) => (layer.width, c.affine().as_coeffs()[4]),
+            _ => (layer.width, f64::NAN),
+        };
+        let made = Finished::of(&Arc::new(font), None, None);
+        assert_eq!(seen(made.shown().glyph("eacute").unwrap().layer("black").unwrap()), (580.0, 230.0));
+        let mut blends = InterpCache::new();
+        let view = blends.location_drawings(made.between(), 0, &[700.0], &["eacute".to_string()]).unwrap();
+        assert_eq!(seen(&view.glyph("eacute").unwrap().layers[0]), (560.0, 225.0));
+    }
+
     /// A style at Black draws a glyph without a layer there from the others, so the page does too.
     #[test]
     fn a_glyph_without_a_layer_at_a_master_is_drawn_from_the_others() {
