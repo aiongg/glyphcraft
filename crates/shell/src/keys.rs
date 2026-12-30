@@ -34,6 +34,9 @@ const OFF_MAC: &[(&str, &str)] = &[
 const OF_FIELDS: &[&str] = &["edit.undo", "edit.redo", rows::CUT, rows::COPY, rows::PASTE, "edit.delete", rows::SELECT_ALL];
 /// The first nine masters.
 const MASTERS: std::ops::RangeInclusive<usize> = 1..=9;
+/// 1.2.6: the eight steps of Fit Curve, on ⌃⌥1 to ⌃⌥8; rows of the canvas without a place in a menu.
+const FIT_STEPS: std::ops::RangeInclusive<usize> = 1..=8;
+const FIT_STEP: &str = "path.fit-step-";
 
 /// What the person changed, as it was read last.
 #[derive(Default)]
@@ -125,6 +128,10 @@ pub fn input() -> CommandInput {
         let def = CommandDef::new(CommandRef::new(format!("{}{at}", rows::MASTER)), format!("Master {at}"), Scope::app());
         binding(format!("Cmd+{at}")).into_iter().fold(def, CommandDef::with_default)
     }));
+    defs.extend(FIT_STEPS.map(|at| {
+        let def = CommandDef::new(CommandRef::new(format!("{FIT_STEP}{at}")), format!("Fit Curve Step {at}"), Scope::app());
+        binding(format!("Ctrl+Alt+{at}")).into_iter().fold(def, CommandDef::with_default)
+    }));
     defs.extend(held_keys(&HashMap::new()).into_iter().map(|(id, row, key)| {
         let name = list::rows().get(row).map_or(row, |row| row.label);
         let def = CommandDef::new(CommandRef::new(id), name, Scope::app());
@@ -201,6 +208,7 @@ pub fn all() -> Vec<WindowCommand> {
     };
     all.push(fixed(HIDE_TOO.1.to_owned(), "Hide Panels", "Window", "⌘.", None));
     all.extend(MASTERS.map(|at| fixed(format!("{}{at}", rows::MASTER), &format!("Master {at}"), "Control Bar", &format!("⌘{at}"), None)));
+    all.extend(FIT_STEPS.map(|at| fixed(format!("{FIT_STEP}{at}"), &format!("Fit Curve Step {at}"), "Path", &format!("⌃⌥{at}"), Some("editView"))));
     for tool in tools::Tools::new().listed() {
         if let Some(key) = tool.key {
             all.push(fixed(tools::command(tool.tool).id.to_string(), &format!("{:?}", tool.tool), "Tools", key, Some("editView")));

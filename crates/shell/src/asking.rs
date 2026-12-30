@@ -21,7 +21,7 @@ pub(crate) const SAVE_AS: &str = "Save As\u{2026}";
 
 /// A file command that waits for an answer.
 pub struct Asking {
-    whose: Whose,
+    pub(crate) whose: Whose,
     command: &'static str,
     question: Value,
     /// The fonts of a collection, to tick.

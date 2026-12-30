@@ -9,8 +9,8 @@
 //! `script.run`, a filter module for `plugin.runFilter`. Each is a shortcut of its own, so two macros have different
 //! keys.
 //!
-//! A custom shortcut is one key with at least one modifier, written in Mac notation (`Cmd+Alt+K`). Off macOS Cmd is
-//! Ctrl, so `Cmd+K` and `Ctrl+K` are one combination there ([`Chord::pressed`]), and a command whose built-in shortcut
+//! A custom shortcut is one key with at least one modifier, or F1 to F12 alone, written in Mac notation (`Cmd+Alt+K`).
+//! Off macOS Cmd is Ctrl, so `Cmd+K` and `Ctrl+K` are one combination there ([`Chord::pressed`]), and a command whose built-in shortcut
 //! would then be another command's has one of its own there ([`built_in`]).
 
 use std::collections::BTreeMap;
@@ -301,10 +301,11 @@ impl Chord {
         Ok(chord)
     }
 
-    /// Reads a shortcut the user may give a command: a key with at least one modifier.
+    /// Reads a shortcut the user may give a command: a key with at least one modifier, or one of F1 to F12.
     pub fn custom(text: &str) -> Result<Chord, String> {
         let chord = Chord::parse(text)?;
-        if chord.cmd || chord.ctrl || chord.alt || chord.shift {
+        let function = chord.key.strip_prefix('F').and_then(|n| n.parse::<u8>().ok()).is_some_and(|n| (1..=12).contains(&n));
+        if chord.cmd || chord.ctrl || chord.alt || chord.shift || function {
             Ok(chord)
         } else {
             Err(format!("`{}` needs Cmd, Ctrl, Alt or Shift with it", chord.key))

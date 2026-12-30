@@ -449,6 +449,7 @@ impl App {
     fn window_body(&mut self, ui: &mut Ui) -> bool {
         let viewport = ui.ctx().viewport_id();
         self.window.viewport = Some(viewport);
+        crate::fit::font_window(ui.ctx());
         let facts = WindowHost::of(ui.ctx()).facts(viewport);
         // Some systems don't tell where a window stands.
         self.window.inner = facts.as_ref().filter(|facts| facts.outer.is_some()).map(|facts| facts.inner);

@@ -1,6 +1,6 @@
 number = 9
 area = "Masters and axes"
-intro = "**Axis:** a direction of change, such as weight. **Master:** a style you draw. **Instance:** a style calculated between masters."
+intro = "**Axis:** a direction of change, such as weight. **Master:** a design you draw. **Instance:** a design calculated between masters."
 
 [[group]]
 number = "9.1"
@@ -73,7 +73,7 @@ open = [
 [[group.f]]
 id = "9.1.4"
 name = "Add instances"
-what = "Calculated styles, such as Medium."
+what = "Calculated instances, such as Medium."
 how = "Font Info › *Exports › +*"
 when = "v1"
 ref = "Glyphs"
@@ -88,9 +88,9 @@ details = [
   "A wrong entry, such as letters in a number field: a message, and the old value stays.",
   "The small `n` in the list shows each instance and changes at once.",
   "*Active* off: the instance stays in the list and isn’t exported.",
-  "Each active instance becomes one font file, and a named style in the variable font.",
+  "Each active instance becomes one font file, and a named instance in the variable font.",
   "*Static Fonts* and *Variable Font*: tick where the instance goes, one of them or both.",
-  "*Even Stems* in *Add Instances…*: the stem of n grows by the same number of units from style to style.",
+  "*Even Stems* in *Add Instances…*: the stem of n grows by the same number of units from instance to instance.",
 ]
 open = [
   ["What if two instances have the same style name?", "a message at the name, and export never writes one file over another."],
@@ -119,7 +119,7 @@ open = [
 [[group.f]]
 id = "9.1.6"
 name = "Axis mapping"
-what = "Even out the steps between styles."
+what = "Even out the steps between instances."
 how = "Font Info › *Font › Axis Mappings…*"
 when = "v1"
 ref = "Glyphs"
@@ -191,7 +191,7 @@ open = [
 
 [[group.f]]
 id = "9.2.2"
-name = "See styles between"
+name = "See instances between"
 what = "A slider for each axis."
 how = "Eye at the foot › slider"
 when = "v1"

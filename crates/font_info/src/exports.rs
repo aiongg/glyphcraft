@@ -98,7 +98,7 @@ enum Want {
     Delete,
 }
 
-/// What **New Style** does: a copy of the chosen style, which gets a free name, else a plain style with a free one.
+/// What **New Instance** does: a copy of the chosen instance, which gets a free name, else a plain instance with a free one.
 fn new_style(font: &Font, chosen: &[usize]) -> (&'static str, Value) {
     let style = chosen.iter().find(|at| font.instances.get(**at).is_some_and(is_static));
     if let Some(at) = style {
@@ -229,7 +229,7 @@ impl Exports {
         let pale = implied.iter().map(|stem| (true, stem.clone()));
         let rows: Vec<(bool, String)> = order.iter().zip(&names).map(row).chain(pale).collect();
         let group = |heading, rows: &'_ [(bool, String)]| (heading, rows.to_vec());
-        let parts = [group("Styles", rows.get(..styles).unwrap_or_default()), group("Variable", rows.get(styles..).unwrap_or_default())];
+        let parts = [group("Instances", rows.get(..styles).unwrap_or_default()), group("Variable", rows.get(styles..).unwrap_or_default())];
         let groups: Vec<HeadedGroup<'_>> = parts
             .iter()
             .filter(|(_, rows)| !rows.is_empty())
@@ -283,14 +283,14 @@ impl Exports {
         let mut add: Option<(&'static str, Value)> = None;
         ui.horizontal(|ui| {
             menu_button(ui, "plus", "Add", true, |ui| {
-                if menu_row(ui, "New Style", true) {
+                if menu_row(ui, "New Instance", true) {
                     add = Some(new_style(font, &chosen));
                 }
                 let free = without_instance(font);
                 if menu_row(ui, "One for Each Master", !free.is_empty()) {
                     add = Some(("font.instance.addForEachMaster", json!({"masters": free})));
                 }
-                if menu_row(ui, "Several Styles…", !font.axes.is_empty()) {
+                if menu_row(ui, "Several Instances…", !font.axes.is_empty()) {
                     cx.open("23.4.2");
                 }
                 if menu_row(ui, "Add Name Particles…", !font.axes.is_empty()) {

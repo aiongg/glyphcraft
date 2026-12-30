@@ -426,5 +426,5 @@ ref = "ours"
 serves = ["4.2.2"]
 rows = [
   { label = "Glyph", serves = ["4.2.2"] },
-  { label = "Style", serves = ["4.2.2"], note = "a mark when the file is missing" },
+  { label = "Instance", serves = ["4.2.2"], note = "a mark when the file is missing" },
 ]

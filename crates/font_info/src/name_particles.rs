@@ -257,7 +257,7 @@ impl Part for NameParticles {
 
     fn label(&self, button: &str, _: &Cx<'_>) -> Option<String> {
         let adds = self.adds.len();
-        (button == "Add" && adds > 0).then(|| format!("Add {adds} Style{}", if adds == 1 { "" } else { "s" }))
+        (button == "Add" && adds > 0).then(|| format!("Add {adds} Instance{}", if adds == 1 { "" } else { "s" }))
     }
 
     fn ready(&self, button: &str, _: &Cx<'_>) -> bool {

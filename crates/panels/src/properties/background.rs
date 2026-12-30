@@ -58,13 +58,13 @@ impl Source {
         let (from, style) = (text("sourceGlyph"), text("style"));
         let at = styles.iter().position(|one| *one == style).unwrap_or(0);
         let shown = if styles.is_empty() { vec![style] } else { styles.clone() };
-        row(ui, "panel-glyphs", "Glyph and Style", |ui| {
+        row(ui, "panel-glyphs", "Glyph and Instance", |ui| {
             let sign = if missing { size::ICON + GAP } else { 0.0 };
             let width = (ui.available_width() - sign - GAP) / 2.0;
             if let Some(name) = field(ui, "Glyph", &from, ready, width).filter(|name| *name != from) {
                 change("sourceGlyph", &name);
             }
-            let chosen = ui.add_enabled_ui(ready, |ui| pick(ui, "Style", at, &shown, width)).inner;
+            let chosen = ui.add_enabled_ui(ready, |ui| pick(ui, "Instance", at, &shown, width)).inner;
             if let Some(name) = chosen.and_then(|at| styles.get(at)) {
                 change("style", name);
             }

@@ -2,11 +2,12 @@
 
 use craft::ui::menu::Menu;
 use egui::{FontId, Id, Key, Rect, Sense, Stroke, Ui, pos2, vec2};
-use glyphcraft_kit::controls::{Face, words_as};
+use glyphcraft_kit::controls::{Face, font_as, words_as};
 use glyphcraft_kit::menu::{context_menu, menu_line, menu_row};
 use glyphcraft_kit::spell::written;
 use glyphcraft_kit::{Cx, DraggedLine, Look, gap, icons, size};
-use glyphcraft_state::{Front, TabId};
+use glyphcraft_state::{Front, Tab, TabId};
+use glyphcraft_widgets::blocks::{Drawn, whole_glyph};
 
 /// The room of the + and of the list of tabs.
 const END: f32 = 30.0;
@@ -136,6 +137,72 @@ fn title(ui: &Ui, rect: Rect, words: &str, front: bool) {
     words_as(ui, rect, words, face, color);
 }
 
+/// Whether the app has a font for `words`. When it has none, they are drawn without a color: craft looks for a font of
+/// the computer for what could not be shown.
+fn shows(ui: &Ui, words: &str) -> bool {
+    let font = FontId::proportional(size::WORDS);
+    let has = ui.fonts_mut(|fonts| fonts.has_glyphs(&font, words));
+    if !has {
+        ui.painter().text(ui.clip_rect().min, egui::Align2::LEFT_TOP, words, font, egui::Color32::TRANSPARENT);
+    }
+    has
+}
+
+/// A letter of a line in words: its character, else `/name `, also where no font has the character.
+fn said(ui: &Ui, cx: &Cx<'_>, letter: &str) -> String {
+    let words = written(cx.font(), letter);
+    if shows(ui, &words) { words } else { format!("/{letter} ") }
+}
+
+/// The letters of a title that takes a drawing: each with its words, or `None` for the glyph to draw. `None` for a title
+/// that words alone can show.
+fn drawn_letters<'a>(ui: &Ui, tab: &'a Tab, cx: &Cx<'_>) -> Option<Vec<(Option<String>, &'a str)>> {
+    /// A tab shows far fewer; the rest would only be cut.
+    const ENOUGH: usize = 60;
+    if tab.own_name().is_some() {
+        return None;
+    }
+    let (doc, master) = cx.doc().zip(cx.master())?;
+    let line = tab.lines().iter().find(|line| !line.letters.is_empty())?;
+    let letters: Vec<(Option<String>, &str)> = line
+        .letters
+        .iter()
+        .take(ENOUGH)
+        .map(|letter| {
+            let words = written(cx.font(), letter);
+            if shows(ui, &words) {
+                return (Some(words), letter.as_str());
+            }
+            let drawn = cx.letters.outline(doc, letter, master).is_some_and(|path| !path.elements().is_empty());
+            ((!drawn).then(|| format!("/{letter} ")), letter.as_str())
+        })
+        .collect();
+    letters.iter().any(|(words, _)| words.is_none()).then_some(letters)
+}
+
+/// A title with drawings between its words, cut at the end of `rect`.
+fn letters_title(ui: &Ui, rect: Rect, letters: &[(Option<String>, &str)], front: bool, cx: &Cx<'_>) {
+    let Some((doc, master)) = cx.doc().zip(cx.master()) else { return };
+    let look = Look::of(ui);
+    let (face, color) = if front { (Face::Bold, look.text) } else { (Face::Plain, look.quiet) };
+    let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+    let font = font_as(ui, face, size::WORDS);
+    let mut at = rect.left();
+    for (words, glyph) in letters {
+        if at >= rect.right() {
+            break;
+        }
+        at += match words {
+            Some(words) => painter.text(pos2(at, rect.center().y), egui::Align2::LEFT_CENTER, words, font.clone(), color).width(),
+            None => {
+                let place = Rect::from_min_size(pos2(at, rect.center().y - size::WORDS * 0.75), vec2(size::WORDS, size::WORDS * 1.5));
+                whole_glyph(&painter, Drawn { letters: cx.letters, doc, master }, glyph, place, color);
+                size::WORDS
+            }
+        };
+    }
+}
+
 fn glyphs(ui: &Ui, rect: Rect, front: bool, cx: &Cx<'_>) {
     let response = ui.interact(rect, Id::unique("tab.glyphs"), Sense::click());
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, front, "Glyphs"));
@@ -152,7 +219,7 @@ fn glyphs(ui: &Ui, rect: Rect, front: bool, cx: &Cx<'_>) {
 
 fn one(ui: &mut Ui, rect: Rect, id: TabId, front: bool, tabs: &mut Tabs, cx: &Cx<'_>) {
     let Some(tab) = cx.desk.tab(id) else { return };
-    let name = tab.title(|letter| written(cx.font(), letter)).unwrap_or_else(|| "New Tab".to_owned());
+    let name = tab.title(|letter| said(ui, cx, letter)).unwrap_or_else(|| "New Tab".to_owned());
     if tabs.naming.as_ref().is_some_and(|(naming, _)| *naming == id) {
         name_field(ui, rect, id, front, tabs, cx);
         return;
@@ -163,7 +230,10 @@ fn one(ui: &mut Ui, rect: Rect, id: TabId, front: bool, tabs: &mut Tabs, cx: &Cx
     ground(ui, rect, front, hovered);
     let close = Rect::from_center_size(pos2(rect.right() - 14.0, rect.center().y), vec2(20.0, 20.0));
     let words = rect.with_min_x(rect.left() + gap::m()).with_max_x(if hovered { close.left() } else { rect.right() - gap::s() });
-    title(ui, words, &name, front);
+    match drawn_letters(ui, tab, cx) {
+        Some(letters) => letters_title(ui, words, &letters, front, cx),
+        None => title(ui, words, &name, front),
+    }
     if hovered && square(ui, close, "close", "Close Tab") || response.middle_clicked() {
         close_tab(cx, id);
         return;
@@ -288,7 +358,7 @@ fn all_tabs(ui: &mut Ui, rect: Rect, tabs: &Tabs, cx: &Cx<'_>) {
     let front = cx.tab().map(|tab| tab.id);
     let glyphs = craft::ui::contract::Entry::new(0, "Glyphs").checked(front.is_none());
     let texts = listed.iter().enumerate().map(|(at, tab)| {
-        let mut title = tab.title(|letter| written(cx.font(), letter)).unwrap_or_else(|| "New Tab".to_owned());
+        let mut title = tab.title(|letter| said(ui, cx, letter)).unwrap_or_else(|| "New Tab".to_owned());
         if let Some(glyph) = tab.only_letter().filter(|glyph| *glyph != title) {
             title = format!("{title}   {glyph}");
         }

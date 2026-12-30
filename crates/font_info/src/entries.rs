@@ -45,10 +45,10 @@ const WHAT: &[(&str, &str)] = &[
     ("styleNames", "The style name in several languages."),
     ("styleMapFamilyNames", "The family name for apps that only know Regular, Bold, Italic and Bold Italic."),
     ("styleMapStyleNames", "The style name for apps that only know Regular, Bold, Italic and Bold Italic."),
-    ("preferredFamilyNames", "The family name for apps that show all styles in one family."),
-    ("preferredSubfamilyNames", "The style name for apps that show all styles in one family."),
+    ("preferredFamilyNames", "The family name for apps that show all instances in one family."),
+    ("preferredSubfamilyNames", "The style name for apps that show all instances in one family."),
     ("variableStyleNames", "The style name of this instance inside the variable font."),
-    ("familyNames", "The family name of this style, when it differs from the font’s."),
+    ("familyNames", "The family name of this instance, when it differs from the font’s."),
 ];
 
 const SQUARE_GRID: &str = "CJK Grid";
@@ -86,6 +86,10 @@ pub fn fields(offered: Option<&Value>) -> Vec<Choice> {
     choices.into_iter().map(|(_, choice)| choice).collect()
 }
 
+/// An older spelling of a parameter that the catalog has as an entry of its own. Fonts that have it are read, and the
+/// search finds the parameter by it.
+const OLDER: (&str, &str) = ("Variation Font Origin", "Variable Font Origin");
+
 /// The entries of the catalog that aren’t names.
 pub fn entries(described: Option<&Value>) -> Vec<Choice> {
     let list = described.and_then(|all| all.get("parameters")).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
@@ -93,7 +97,10 @@ pub fn entries(described: Option<&Value>) -> Vec<Choice> {
     let choice = |entry: &Value| {
         let text = |key: &str| entry.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
         let also: Vec<&str> = entry.get("aliases").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
-        let (name, also) = (text("name"), also.join(" "));
+        let (name, mut also) = (text("name"), also.join(" "));
+        if name == OLDER.1 {
+            also = format!("{also} {}", OLDER.0);
+        }
         let key = format!("entry:{name}");
         match label(&name) {
             Some(label) => {
@@ -103,5 +110,6 @@ pub fn entries(described: Option<&Value>) -> Vec<Choice> {
             None => Choice { key, name, also, what: text("summary") },
         }
     };
-    list.iter().filter(|entry| !is_name(entry)).map(choice).collect()
+    let offered = |entry: &&Value| !is_name(entry) && entry.get("name").and_then(Value::as_str) != Some(OLDER.0);
+    list.iter().filter(offered).map(choice).collect()
 }

@@ -96,7 +96,7 @@ fn kind(item: &str) -> String {
         ("italic angle", "Italic angle"),
         ("settings", "Font settings"),
         ("default master", "Default master"),
-        ("instance `", "Styles"),
+        ("instance `", "Instances"),
         ("master `", "Masters"),
     ];
     words.iter().find(|(part, _)| item.contains(part)).map_or_else(|| first_words(item), |(_, words)| (*words).to_owned())

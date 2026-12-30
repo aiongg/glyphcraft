@@ -69,7 +69,7 @@ details = [
   "A letter with even one hand hint gets no automatic ones. Hint it completely.",
   "Only the first master’s hints are exported. Choose another with *Get Hints From Master* under *Font Info › Font › +*.",
   "A hint added in another master gets a message: it won’t be exported. *(ours)*",
-  "Hinted points must match between masters, so that the hints work in the styles in between.",
+  "Hinted points must match between masters, so that the hints work in the instances in between.",
   "TTF exports don’t use these hints.",
   "Show or hide: *View › Show › Hints*.",
 ]

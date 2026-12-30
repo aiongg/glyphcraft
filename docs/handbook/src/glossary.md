@@ -21,22 +21,22 @@
 | Design space | All places on all axes of a font |
 | Direction | Order of the nodes of a path; it decides what is filled |
 | Exception | Kerning of one glyph that differs from its group |
-| Extrapolation | Calculation of a style beyond the masters |
+| Extrapolation | Calculation of an instance beyond the masters |
 | Extreme | Outermost point of a curve, horizontal or vertical |
 | Feature | Named set of rules that replace or move glyphs |
 | Glyph | Drawing in a font, with a name and a width |
 | Handle | Control point that shapes a curve beside a node |
 | Hint | Instruction for clear display at small pixel sizes |
-| Instance | Style calculated from the masters |
+| Instance | Design calculated from the masters |
 | Intermediate layer | Drawing of one glyph at a place between the masters |
-| Interpolation | Calculation of a style between masters |
+| Interpolation | Calculation of an instance between masters |
 | Kerning | Change of the distance of one pair |
 | Kerning group | Glyphs that share kerning on one side |
 | Layer | One drawing of a glyph; each master has its own |
 | Ligature | One glyph for several characters |
 | Mark | Glyph that attaches to another, such as an accent |
 | Mark cloud | All marks shown at an anchor at once |
-| Master | Complete set of drawn outlines for one style |
+| Master | Complete set of drawn outlines for one design |
 | Masters match | Same paths, nodes and order in every master, as interpolation needs |
 | Node | Point on the outline |
 | OpenType | Format of `.otf` and `.ttf` files, with features |
@@ -51,7 +51,7 @@
 | Tracking | Same extra distance between all glyphs of a line |
 | UFO | Open source format for fonts, one master per folder |
 | Units per em | Number of units in the height of the type size, often 1000 |
-| Variable font | One file with all styles along its axes |
+| Variable font | One file with all instances along its axes |
 | x-height | Height of small letters without curves, such as `x` |
 
 ## Window

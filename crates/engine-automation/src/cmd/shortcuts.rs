@@ -38,7 +38,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Shortcut",
             [],
             None,
-            "{command: id, params?: {macro} or {module} for script.run, or {id} for plugin.runFilter (the shortcut of that macro, script module or filter module), shortcut: string in Mac notation (Cmd+Alt+K: at least one modifier and a key), replace?: bool} give a command a keyboard shortcut in place of its own. When another command that can get the same press has it, or the system keeps it, nothing changes and the reply says which (set false); with replace true it is taken from those commands, unless one of them is fixed → {command, params?, shortcut, set, conflicts: [{command, params?, label, fixed?}], system?}",
+            "{command: id, params?: {macro} or {module} for script.run, or {id} for plugin.runFilter (the shortcut of that macro, script module or filter module), shortcut: string in Mac notation (Cmd+Alt+K: at least one modifier and a key, or one of F1 to F12 alone), replace?: bool} give a command a keyboard shortcut in place of its own. When another command that can get the same press has it, or the system keeps it, nothing changes and the reply says which (set false); with replace true it is taken from those commands, unless one of them is fixed → {command, params?, shortcut, set, conflicts: [{command, params?, label, fixed?}], system?}",
             always,
             set
         ),

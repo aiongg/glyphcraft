@@ -88,7 +88,7 @@ mod widths;
 
 use egui::Rect;
 use glyphcraft_kit::engine::model::LayerSide;
-use glyphcraft_kit::{Cx, Direction, Fit, Look, Part, PartDef, RowDef, RowState, Tool, Ui, Value, size};
+use glyphcraft_kit::{Cx, Direction, Fit, Look, Part, PartDef, RowDef, RowState, Tool, Ui, Value, json, size};
 
 use plan::Plan;
 
@@ -99,8 +99,34 @@ pub fn part() -> Box<dyn Part> {
 /// The parts of the canvas that are windows.
 pub const PARTS: [PartDef; 1] = [PartDef::new(foot::WINDOW, || Box::new(alone::Alone::default()))];
 
+/// 1.2.6 Set tension: the rows of the keys ⌃⌥1 to ⌃⌥8, which give the selected curves one of the eight steps of Fit Curve.
+macro_rules! fit_step {
+    ($step:literal) => {
+        RowDef::new(concat!("path.fit-step-", $step), |cx| fit_curve(cx, $step)).when(in_tab)
+    };
+}
+
+fn fit_curve(cx: &Cx<'_>, step: u8) {
+    if cx.tool() == Tool::Text {
+        return;
+    }
+    let Some((tab, layer)) = cx.tab().zip(cx.layer()) else { return };
+    let Some(glyph) = tab.open_letter().filter(|_| !tab.selection.points.is_empty()) else { return };
+    let side = if cx.in_background() { "background" } else { "foreground" };
+    let points = &tab.selection.points;
+    cx.run("fitCurve.applyStep", json!({ "glyph": glyph, "layer": layer, "side": side, "points": points, "step": step }));
+}
+
 /// The menu rows the canvas carries out.
-pub const ROWS: [RowDef; 32] = [
+pub const ROWS: [RowDef; 40] = [
+    fit_step!(1),
+    fit_step!(2),
+    fit_step!(3),
+    fit_step!(4),
+    fit_step!(5),
+    fit_step!(6),
+    fit_step!(7),
+    fit_step!(8),
     RowDef::new("view.zoom-in", |cx| cx.change_tab(|tab| camera::zoom_middle(tab, 1.25))).when(in_tab),
     RowDef::new("view.zoom-out", |cx| cx.change_tab(|tab| camera::zoom_middle(tab, 0.8))).when(in_tab),
     RowDef::new("view.zoom-to-letter", |cx| cx.change_tab(|tab| tab.fit = Some(Fit::Letter))).when(in_tab),

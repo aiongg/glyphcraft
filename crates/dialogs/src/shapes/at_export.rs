@@ -70,7 +70,7 @@ impl Part for AtExport {
         let count = font.instances.len();
         head(ui, &handed.name, &handed.value, count);
         if count == 0 {
-            headline_quiet(ui, "No styles in Font Info › Exports");
+            headline_quiet(ui, "No instances in Font Info › Exports");
             return;
         }
         for (at, instance) in font.instances.iter().enumerate().filter(|(_, instance)| instance.kind.as_deref() != Some("variable")) {
@@ -111,7 +111,7 @@ impl Part for AtExport {
 
     fn label(&self, button: &str, _: &Cx<'_>) -> Option<String> {
         let styles = self.ticked.len();
-        (button == "Add Filter" && styles > 0).then(|| format!("Add to {styles} Style{}", if styles == 1 { "" } else { "s" }))
+        (button == "Add Filter" && styles > 0).then(|| format!("Add to {styles} Instance{}", if styles == 1 { "" } else { "s" }))
     }
 
     fn ready(&self, button: &str, _: &Cx<'_>) -> bool {
@@ -150,7 +150,7 @@ fn head(ui: &mut Ui, name: &str, value: &str, styles: usize) {
         ui.label(egui::RichText::new(name).strong().size(size::WORDS).color(look.text));
         ui.label(egui::RichText::new(value).size(size::WORDS).color(look.quiet));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.label(egui::RichText::new(format!("{styles} style{}", if styles == 1 { "" } else { "s" })).size(size::WORDS).color(look.quiet));
+            ui.label(egui::RichText::new(format!("{styles} instance{}", if styles == 1 { "" } else { "s" })).size(size::WORDS).color(look.quiet));
         });
     });
 }

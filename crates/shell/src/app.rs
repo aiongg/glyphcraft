@@ -685,6 +685,10 @@ impl App {
         if self.window.font.is_none() && !rows::without_font(id) {
             return;
         }
+        // A question is answered before anything else: a window opened over it would cover it.
+        if !rows::CLIP.contains(&id) && self.show_question() {
+            return;
+        }
         if let Some(surface) = id.strip_prefix(rows::OPEN_PART).and_then(list::surface) {
             self.window.open(surface.id);
         } else if let Some(at) = id.strip_prefix(rows::OPEN_RECENT).and_then(|at| at.parse::<usize>().ok()) {

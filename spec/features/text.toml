@@ -116,7 +116,7 @@ details = [
   "Also *View › Show › Preview*.",
   "The strip shows one line with the current letter in the middle. Drag its top edge for the size.",
   "Choose the master you edit, one instance, or the current letter in all instances.",
-  "A slider per axis shows styles between the masters. *(ours)*",
+  "A slider per axis shows instances between the masters. *(ours)*",
   "Black and white swapped, upside down, or blurred.",
   "Drag to move along the line. Click a letter to open it.",
   "It always matches the line and the finished font, kerning at joins too. *(ours)*",
