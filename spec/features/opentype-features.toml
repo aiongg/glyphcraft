@@ -111,12 +111,14 @@ details = [
 id = "7.1.6"
 name = "Alternating forms"
 what = "Several forms of a, never the same one twice in a row."
-when = "later"
+how = "*Font Info › Features › + › Alternates in Turn*"
+when = "v1"
 ref = "ours"
 fix = "In Glyphs, you write the rules by hand."
 details = [
-  "Font Info › *Features › +* › *Alternates in Turn* › choose the letters and their forms.",
+  "Choose the letters and their forms. All letters with alternates `a.ss01`, `a.alt`… are chosen at the start.",
   "For example, *banana* shows a, a.ss01, a.ss02 in turn.",
+  "Letters can have different numbers of forms. A space between them doesn’t start again.",
   "The app writes the rules in `calt`. You can edit them.",
 ]
 

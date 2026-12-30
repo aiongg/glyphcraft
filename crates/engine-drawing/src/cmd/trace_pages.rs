@@ -19,7 +19,7 @@ use glyphcraft_io_pdf::{PdfError, looks_like_pdf, render_pdf_page};
 use glyphcraft_scan::drawn::{self, Choice, Drawn, MOST_AT_START};
 use glyphcraft_scan::reading::{Place, Reading};
 use glyphcraft_scan::scripts::Script;
-use glyphcraft_scan::{Kind, Picture, ink, outline, page, tidy};
+use glyphcraft_scan::{Kind, Picture, ends, ink, outline, page, tidy};
 use serde_json::{Map, Value, json};
 
 use super::add_traced::{self, Behind, Drawing, Existing, Options};
@@ -291,7 +291,7 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
         if kind == Kind::Print {
             choice.average = numbers.average.unwrap_or(true);
             let more = numbers.most.unwrap_or(1).saturating_sub(usize::from(choice.average));
-            choice.examples = drawn::prints(&reading, name).into_iter().take(more).collect();
+            choice.examples = drawn::best_prints(&reading, name, more, cancel).ok()?;
         }
         Some(choice)
     })?;
@@ -303,12 +303,14 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
         }
     }
     let pen = drawn::pen(&reading, &taken, cancel).map_err(scan_error)?;
+    let joined = p.bool_or("joined", drawn::joined(&reading))?;
+    let meet = if joined { ends::height(&reading, &taken, cancel).map_err(scan_error)? } else { None };
+    let hand = Hand { pen, tidy: amount, meet };
     let traced = beside(taken.len(), "Tracing", |n, cancel| {
         let choice = taken.get(n)?;
-        Some(outlines(&reading, choice, (pen, amount), (x_height, &of(&choice.name).outline), cancel))
+        Some(outlines(&reading, choice, hand, (x_height, &of(&choice.name).outline), cancel))
     })?;
 
-    let joined = p.bool_or("joined", drawn::joined(&reading))?;
     let rooms = p.bool_or("spacing", true)?.then(|| drawn::rooms(&reading));
     let (mut drawings, mut listed) = (Vec::new(), Vec::new());
     for (choice, traced) in taken.iter().zip(traced) {
@@ -357,17 +359,23 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(reply)
 }
 
+/// How handwriting is evened out.
+#[derive(Clone, Copy, Debug)]
+struct Hand {
+    pen: Option<f64>,
+    tidy: f64,
+    /// The height at which joined letters meet.
+    meet: Option<f64>,
+}
+
 /// The drawings of one letter with their pictures.
-fn outlines(
-    reading: &Reading,
-    choice: &Choice,
-    (pen, amount): (Option<f64>, f64),
-    (x_height, settings): (f64, &outline::Settings),
-    cancel: &dyn Fn() -> bool,
-) -> Traced {
-    let pictures = drawn::draw(reading, choice, pen, amount, cancel).map_err(|e| e.to_string())?;
+fn outlines(reading: &Reading, choice: &Choice, hand: Hand, (x_height, settings): (f64, &outline::Settings), cancel: &dyn Fn() -> bool) -> Traced {
+    let pictures = drawn::draw(reading, choice, hand.pen, hand.tidy, cancel).map_err(|e| e.to_string())?;
     let mut out = Vec::with_capacity(pictures.len());
-    for drawn in pictures {
+    for mut drawn in pictures {
+        if let Some(height) = hand.meet {
+            drawn = ends::meet(drawn, height).map_err(|e| e.to_string())?;
+        }
         let traced = outline::trace(&drawn.picture, &drawn.scale(x_height), settings, cancel).map_err(|e| e.to_string())?;
         let mut path = BezPath::new();
         for one in traced.paths {

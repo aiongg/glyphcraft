@@ -4,6 +4,7 @@
 //! |---|---|
 //! | The pen of all letters taken, for handwriting | [`pen`] |
 //! | The average of a letter, or the examples taken, tidied | [`draw`] |
+//! | The prints that can stand beside the average | [`best_prints`] |
 //! | The room beside each letter on the pages | [`rooms`] |
 
 use std::collections::BTreeMap;
@@ -25,6 +26,8 @@ const INKED: u8 = 8;
 /// Of handwriting, one example is taken at the start and one more for each of so many, [`MOST_AT_START`] at the most.
 const ONE_MORE_IN: usize = 10;
 pub const MOST_AT_START: usize = 5;
+/// So many prints, the surest, are compared for those that stand beside the average: more take longer.
+const MOST_RANKED: usize = 24;
 /// Gaps between letters wider than this, in x-heights, say nothing about the letters.
 const WIDEST_GAP: f64 = 1.2;
 /// So many neighbours of the usual kind are added to those a letter has: larger pulls rare letters more to the usual room.
@@ -73,7 +76,7 @@ impl Drawn {
     }
 
     /// Without the paper far from the ink.
-    fn trimmed(self) -> Result<Drawn, Error> {
+    pub(crate) fn trimmed(self) -> Result<Drawn, Error> {
         let (w, h) = (self.picture.width() as usize, self.picture.height() as usize);
         let (mut x0, mut x1, mut y0, mut y1) = (w, 0, h, 0);
         for (y, row) in self.picture.ink().chunks(w.max(1)).enumerate() {
@@ -122,6 +125,22 @@ pub fn prints(reading: &Reading, name: &str) -> Vec<Place> {
         .collect();
     all.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
     all.into_iter().take(MAX_PRINTS).map(|(.., place)| place).collect()
+}
+
+/// The prints of a letter that can stand beside its average: nearest to it first, without broken, doubtful and cut ones,
+/// `most` at the most.
+pub fn best_prints(reading: &Reading, name: &str, most: usize, cancel: &dyn Fn() -> bool) -> Result<Vec<Place>, Error> {
+    let cuts: Vec<(Place, Cut)> =
+        prints(reading, name).into_iter().take(MOST_RANKED).filter_map(|place| Some((place, reading.cut(place, size(reading)).ok()?))).collect();
+    // The average of one print is that print.
+    if most == 0 || cuts.len() < 2 {
+        return Ok(Vec::new());
+    }
+    let examples: Vec<Example<'_>> = cuts.iter().map(|(_, cut)| example(cut)).collect();
+    let type_px = cuts.first().map_or(1.0, |(_, cut)| cut.type_px);
+    let ranked = average::ranked(&examples, type_px, Kind::Print, cancel)?;
+    let whole = ranked.order.iter().take(ranked.clean).filter_map(|at| cuts.get(*at)).filter(|(_, cut)| !cut.cut);
+    Ok(whole.map(|(place, _)| *place).take(most).collect())
 }
 
 /// Whether the letters of the handwriting are joined: most were cut from a neighbour.
