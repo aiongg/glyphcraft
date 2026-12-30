@@ -37,7 +37,7 @@
 "1.1.7" = { engine = "complete", window = "none", old_window = "complete" }
 "1.1.8" = { engine = "complete", window = "complete", old_window = "mostly" }
 "1.2.1" = { engine = "complete", window = "complete", old_window = "mostly" }
-"1.2.2" = { engine = "partial", window = "mostly", old_window = "partial", missing = "Larger: Between a line and a curve ⇧ double-click only says it cannot be done (curve-curve works)" }
+"1.2.2" = { engine = "complete", window = "complete", old_window = "partial" }
 "1.2.3" = { engine = "complete", window = "complete", old_window = "complete" }
 "1.2.4" = { engine = "complete", window = "complete", old_window = "complete" }
 "1.2.5" = { engine = "complete", window = "complete", old_window = "mostly" }
@@ -57,7 +57,7 @@
 "1.3.8" = { engine = "complete", window = "complete", old_window = "partial" }
 "1.3.9" = { engine = "complete", window = "complete", old_window = "none" }
 "1.4.1" = { engine = "complete", window = "complete", old_window = "mostly" }
-"1.4.2" = { engine = "partial", window = "mostly", old_window = "partial", missing = "Larger: A width point has only width, two sides and position: no angle, no rate before and after, and one point on a closed path changes only its own stretch" }
+"1.4.2" = { engine = "mostly", window = "mostly", old_window = "partial", missing = "Width points made in another editor are not read yet" }
 "1.4.3" = { engine = "complete", window = "complete", old_window = "complete" }
 "1.4.4" = { engine = "complete", window = "complete", old_window = "mostly" }
 "1.5.1" = { engine = "complete", window = "complete", old_window = "mostly" }
@@ -334,7 +334,7 @@
 "20.1.12" = { window = "complete" }
 "20.2.1" = { window = "complete" }
 "20.2.2" = { window = "complete" }
-"20.2.3" = { window = "mostly", missing = "Larger: A node of a stroke has only left and right width; no angle and no change before and after for a width point" }
+"20.2.3" = { window = "complete" }
 "20.2.4" = { window = "complete" }
 "20.2.5" = { window = "complete" }
 "20.2.6" = { window = "complete" }

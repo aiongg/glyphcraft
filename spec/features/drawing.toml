@@ -535,7 +535,7 @@ how = ["Right-click the line › *Add Width Point*", "Drag it wider, or type the
 when = "v1"
 ref = "Glyphs"
 details = [
-  "A width point sets width, angle and sideways position at one place.",
+  "A width point sets the width and the angle at one place. Unlocked, each side has its own width.",
   "Two more numbers set how quickly it changes before and after.",
   "On a node, the two sides can differ.",
   "Open path: the ends keep the basic width unless they have their own.",
