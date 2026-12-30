@@ -147,6 +147,8 @@ struct Outcome {
     refused: Option<String>,
     /// The letters are other than before; `None` until a change was worked out.
     changes: Option<bool>,
+    /// A letter has parts too thin or too close for any of the change.
+    tight: bool,
     /// The letters that were left as they were, by the reason.
     left: Vec<(String, Vec<String>)>,
     /// The letters that changed only in other masters, by the reason.
@@ -810,6 +812,7 @@ impl Outcome {
                 }
             }
         }
+        let tight = left.contains_key(TOO_MUCH);
         // The reason of the engine is the better one.
         if let Some(mut much) = left.remove(TOO_MUCH) {
             much.retain(|name| !left.values().any(|names| names.contains(name)));
@@ -836,12 +839,12 @@ impl Outcome {
         let apart = changed.iter().map(|(name, ..)| *name).filter(|name| !open.contains(*name) && parted(name)).cloned().collect();
         let too = too::too(before, now, selected);
         let changes = Some(!changed.is_empty() || !too.is_empty());
-        Ok(Outcome { refused: None, changes, left: left.into_iter().collect(), some, less, apart, too })
+        Ok(Outcome { refused: None, changes, tight, left: left.into_iter().collect(), some, less, apart, too })
     }
 
     /// Whether nothing changes because the letters have no room for it.
     fn lacks_room(&self) -> bool {
-        self.changes == Some(false) && self.left.iter().any(|(why, _)| why == TOO_MUCH)
+        self.changes == Some(false) && self.tight
     }
 
     /// What there is to say.
