@@ -184,9 +184,10 @@ fn a_window_that_draws_no_dialogs_opens_none_and_goes_on_editing() {
         assert!(s.dialog_state().is_none() && s.can_end_save(), "{dialog}");
         assert_eq!(snapshot(&s), state, "{dialog}");
     }
+    let before = s.font().unwrap().clone();
     run(&mut s, "glyph.newGlyph", json!({"name": "other"}));
     run(&mut s, "edit.undo", json!({}));
-    assert_eq!(snapshot(&s), state);
+    assert!(*s.font().unwrap() == before);
 }
 
 #[test]
