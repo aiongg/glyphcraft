@@ -50,6 +50,7 @@ mod keys;
 mod menus;
 mod narrow;
 mod native;
+mod pastes;
 mod pulled;
 mod recent;
 mod rows;

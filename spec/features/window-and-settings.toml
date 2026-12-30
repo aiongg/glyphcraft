@@ -95,6 +95,7 @@ details = [
   "Zoom tool Z: click to go in, ⌥-click to go out, or drag a frame.",
   "In the Glyphs view: ⌘ with scrolling, pinch, ⌘+ and ⌘−. The glyph under the pointer keeps its height.",
   "Scrolling moves the page, with ⇧ sideways. So does dragging with the *Hand* tool (H).",
+  "Scrolling and dragging stop while a part of a line can still be seen.",
   "Changing master or tool, opening a letter with one click and Esc keep zoom and place.",
 ]
 

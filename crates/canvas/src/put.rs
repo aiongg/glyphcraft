@@ -63,7 +63,10 @@ pub(crate) fn typed(ui: &Ui, page: &Page<'_>) {
     for event in events {
         match event {
             Event::Text(text) => write(ui, page, &text, false),
-            Event::Paste(text) if !clip::is_drawing(&text) => write(ui, page, &text, true),
+            Event::Paste(text) => match clip::no_words(&text) {
+                Some(why) => page.cx.say(why),
+                None => write(ui, page, &text, true),
+            },
             Event::Key { key: Key::Backspace, pressed: true, modifiers, .. } if !modifiers.command && !modifiers.ctrl => back(ui, page),
             _ => {}
         }

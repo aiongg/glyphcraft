@@ -63,9 +63,10 @@ pub fn keep(ui: &Ui, clips: &mut Clips) {
     ui.ctx().request_repaint();
 }
 
-/// The text of the clipboard; nothing when it holds none.
-fn clipboard() -> Option<String> {
-    arboard::Clipboard::new().and_then(|mut clipboard| clipboard.get_text()).ok().filter(|words| !words.is_empty())
+/// The text of the clipboard, its lines ending as egui wants them; nothing when it holds none.
+pub fn clipboard() -> Option<String> {
+    let words = arboard::Clipboard::new().and_then(|mut clipboard| clipboard.get_text()).ok()?.replace("\r\n", "\n");
+    (!words.is_empty()).then_some(words)
 }
 
 impl App {
@@ -76,7 +77,8 @@ impl App {
         }
     }
 
-    /// eframe answers a request for the clipboard in the root window only; for any other window the text is read here.
+    /// The root window gets the clipboard from eframe. For any other window the text is read here and given to its page or
+    /// part: as a request ([`crate::pastes`]) it would press the row Paste again.
     fn paste_to(&mut self, at: ViewportId) {
         if at == ViewportId::ROOT {
             self.ctx.send_viewport_cmd_to(at, ViewportCommand::RequestPaste);

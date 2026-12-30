@@ -191,6 +191,9 @@ pub struct Row {
     pub baseline: f64,
     pub top: f64,
     pub bottom: f64,
+    /// The foot of the boxes of its letters: the descender, in a column its edge. Below it down to `bottom` is only the room
+    /// between the lines.
+    pub foot: f64,
     /// Its top and its bottom with what its letters draw beyond them, at most [`MOST_ROOM`] of it.
     pub head: f64,
     pub deep: f64,
@@ -203,6 +206,11 @@ pub struct Row {
 }
 
 impl Row {
+    /// Whether the height `y` is within the boxes of its letters.
+    pub fn boxes(&self, y: f64) -> bool {
+        (self.top..self.foot).contains(&y)
+    }
+
     /// Its left and its right end.
     pub fn ends(&self) -> (f64, f64) {
         self.letters
@@ -244,9 +252,10 @@ impl Plan {
         self.rows.iter().find(|row| y < row.bottom).or_else(|| self.rows.last())
     }
 
-    /// The letters in whose boxes a point is: several where kerning lays one box over another.
+    /// The letters in whose boxes a point is, from the ascender to the descender: several where kerning lays one box over
+    /// another.
     pub fn letters_at(&self, x: f64, y: f64) -> impl Iterator<Item = &Letter> {
-        let row = self.row_at(y).filter(|row| y >= row.top);
+        let row = self.row_at(y).filter(|row| row.boxes(y));
         let letters = row.into_iter().flat_map(|row| &row.letters);
         letters.filter(move |letter| x >= letter.left() && x < letter.left() + letter.advance)
     }
@@ -483,6 +492,11 @@ fn made(doc: &DocState, lines: &[Line], width: f64, set: &Set<'_>) -> Plan {
             }
         };
         let height = laid.line_height * scale;
+        let below = {
+            let usual = -0.2 * f64::from(doc.font.units_per_em);
+            let descender = doc.font.master(master).map_or(usual, |master| doc.font.metric_pos(master, metric::DESCENDER, usual));
+            -descender * scale
+        };
         // Where a line begins: at the left, or at the right edge of the window, farther right only for a longer line.
         let longest = laid.lines.iter().map(|own| own.length).fold(0.0, f64::max) * scale;
         let start = MARGIN + if right_to_left { longest.max(width - 2.0 * MARGIN) } else { 0.0 };
@@ -523,6 +537,7 @@ fn made(doc: &DocState, lines: &[Line], width: f64, set: &Set<'_>) -> Plan {
                 baseline,
                 top,
                 bottom,
+                foot: baseline + below,
                 head: top - over,
                 deep: bottom.max(ink),
                 first: own.items.start,
@@ -631,6 +646,7 @@ fn columned(doc: &DocState, lines: &[Line], height: f64, upright: Option<Place>,
                 baseline: middle,
                 top,
                 bottom,
+                foot: bottom,
                 head: top,
                 deep: bottom,
                 first: own.items.start,

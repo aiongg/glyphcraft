@@ -99,6 +99,24 @@ impl Moving {
     }
 }
 
+/// Where a handle dragged to `p` lands: level or upright with one of `nodes`, its own, or on it. Nothing else holds a handle: a
+/// metric line or a guide would turn the curve away from its extreme.
+pub fn snap_to_nodes(view: &View, nodes: &[Point], p: Point, distance: f64) -> Snap {
+    let tol = view.units(distance);
+    if !finite(p) || tol <= 0.0 {
+        return Snap::none(p);
+    }
+    if let Some(&at) = nodes.iter().find(|node| dist(**node, p) <= tol) {
+        return Snap { point: at, kind: Some(SnapKind::Align), marker: Some(at), held: [true; 2], ..Snap::none(p) };
+    }
+    let ways = nodes.iter().flat_map(|&node| [(node, Point::new(p.x, node.y)), (node, Point::new(node.x, p.y))]);
+    let near = ways.map(|(node, to)| (dist(p, to), node, to)).filter(|(d, ..)| *d <= tol).min_by(|a, b| a.0.total_cmp(&b.0));
+    near.map_or_else(
+        || Snap::none(p),
+        |(_, node, to)| Snap { point: to, kind: Some(SnapKind::Align), lines: vec![(node, to)], held: [true; 2], ..Snap::none(p) },
+    )
+}
+
 /// Snaps `p` (font units) to what is within `distance` screen points of it.
 pub fn snap(scene: &Scene, view: &View, p: Point, moving: &Moving, distance: f64) -> Snap {
     if !finite(p) {

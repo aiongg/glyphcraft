@@ -5,7 +5,7 @@ use egui::{Align2, FontId, Rect, ScrollArea, pos2, vec2};
 use glyphcraft_kit::controls::{fresh, list_row, words_in};
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::spell::written;
-use glyphcraft_kit::{Caret, Cx, Direction, Look, Part, Place, Tool, Ui, Value, gap, json, size};
+use glyphcraft_kit::{Caret, Cx, Direction, Look, Part, Place, Ui, Value, gap, json, size};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::fields::trimmed;
 
@@ -32,7 +32,7 @@ impl Part for Lines {
         };
         let lines = tab.lines();
         self.set.resize_with(lines.len(), Vec::new);
-        let now = if cx.tool() == Tool::Text { tab.caret().line } else { tab.line_now() };
+        let now = cx.line_now().unwrap_or_default();
         ui.spacing_mut().item_spacing = vec2(0.0, gap::XS);
         ScrollArea::vertical().auto_shrink(false).show_rows(ui, ROW, lines.len(), |ui, seen| {
             for at in seen {

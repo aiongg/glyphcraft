@@ -16,6 +16,7 @@ use craft::ui::text::{NumberField, TextField};
 use craft_ext::ui::text::text_focused;
 use egui::{Align, Color32, FontId, Id, Key, Layout, Rect, Response, Sense, Ui, vec2};
 use glyphcraft_engine_core::field_text::parse_number;
+use glyphcraft_kit::controls::wheel_over;
 use glyphcraft_kit::dialog::pass_return;
 use glyphcraft_kit::field::{self, Holds};
 use glyphcraft_kit::scrub::{self, Count, Drag};
@@ -763,7 +764,7 @@ impl<'a> Num<'a> {
         }
         // Read before the field takes the key.
         let enter = self.hands_back && ui.input(|input| input.key_pressed(Key::Enter));
-        let out = field.show(ui);
+        let out = wheel_over(ui, self.frame.get(), |ui| field.show(ui));
         if enter {
             give_back(ui, out.edit.response.id, out.edit.events.committed().is_some());
         }
@@ -835,7 +836,10 @@ impl<'a> Combo<'a> {
             .sizing(Sizing::FillWidth)
             .id_salt(self.name.to_owned());
         let enter = self.hands_back && ui.input(|input| input.key_pressed(Key::Enter));
-        let out = room(ui, width, size::CONTROL, |ui| field.show(ui));
+        let out = room(ui, width, size::CONTROL, |ui| {
+            let frame = Rect::from_min_size(ui.max_rect().min, vec2(width.max(1.0), size::CONTROL));
+            wheel_over(ui, frame, |ui| field.show(ui))
+        });
         let entered = out.edit.events.committed().cloned();
         if enter {
             give_back(ui, out.edit.response.id, entered.is_some());

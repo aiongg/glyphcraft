@@ -49,8 +49,8 @@ pub(crate) fn take(ui: &Ui, page: &Page<'_>) {
     let left = page.plan.caret(caret.line, caret.at).is_some_and(|(_, row)| row.right_to_left);
     let mut typed = Vec::new();
     let mut missing = String::new();
-    let (mut drawing, mut pasted, mut ends) = (false, false, false);
-    let mut words = None;
+    let (mut pasted, mut ends) = (false, false);
+    let (mut words, mut refused) = (None, None);
     let flow = page.plan.flow;
     ui.input(|input| {
         for event in &input.events {
@@ -62,14 +62,18 @@ pub(crate) fn take(ui: &Ui, page: &Page<'_>) {
                         letters(font, part, false, &mut typed, &mut missing);
                     }
                 }
-                Event::Paste(text) if clip::is_drawing(text) => drawing = true,
                 Event::Paste(text) => {
+                    refused = clip::no_words(text);
+                    if refused.is_some() {
+                        continue;
+                    }
                     pasted = true;
                     words = Some(text.clone());
                     letters(font, text, true, &mut typed, &mut missing);
                 }
                 Event::Key { key, pressed: true, modifiers, .. } if !modifiers.command && !modifiers.ctrl => typed.extend(
                     match along_line(flow, *key) {
+                        _ if modifiers.alt && matches!(key, Key::ArrowUp | Key::ArrowDown) => None,
                         Key::Enter => Some(Typed::Line),
                         Key::Backspace => Some(Typed::Back),
                         Key::Delete => Some(Typed::Forward),
@@ -85,6 +89,8 @@ pub(crate) fn take(ui: &Ui, page: &Page<'_>) {
                                 None => Typed::Step(if left == right { -1 } else { 1 }),
                             })
                         }
+                        // Only the plain arrows go from line to line, and with ⇧ they select. With ⌥ they show another master.
+                        Key::ArrowUp | Key::ArrowDown if modifiers.alt => None,
                         Key::ArrowUp => Some(Typed::Up(true)),
                         Key::ArrowDown => Some(Typed::Up(false)),
                         Key::Home => Some(Typed::End(false)),
@@ -97,8 +103,8 @@ pub(crate) fn take(ui: &Ui, page: &Page<'_>) {
             }
         }
     });
-    if drawing {
-        page.cx.say("This is a drawing, not text. Paste it with a drawing tool");
+    if let Some(why) = refused {
+        page.cx.say(why);
     }
     if !missing.is_empty() {
         page.cx.say(format!("Not in the font yet: {missing}. Double-click it with Select to add it"));
@@ -298,7 +304,8 @@ fn spaced(ui: &Ui, page: &Page<'_>) -> bool {
         })
     });
     let (Some((wider, held)), Some(tab)) = (pressed, page.cx.tab()) else { return false };
-    let kerns = if mac { held.ctrl && held.alt && !held.command } else { held.alt && !held.ctrl };
+    // Alt with ↑ and ↓ shows another master, also in columns.
+    let kerns = if mac { held.ctrl && held.alt && !held.command } else { held.alt && !held.ctrl && !columns };
     let (Caret { line, at }, by) = (tab.caret(), if held.shift { 10 } else { 1 });
     let letter = |at: Option<usize>| at.and_then(|letter| tab.shown_letter(Place { line, letter })).map(str::to_owned);
     let stands = |at: Option<usize>| at.and_then(|letter| page.plan.letter(Place { line, letter })).is_some_and(|(_, letter)| letter.stands());
