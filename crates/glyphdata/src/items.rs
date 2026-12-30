@@ -466,6 +466,7 @@ mod tests {
             ("f+b", "f_b"),
             ("lam-ar+meem-ar", "lam_meem-ar"),
             ("U+1E55", "pacute"),
+            ("=", "equal"),
         ] {
             assert_eq!(glyphs(text), [want], "{text}");
         }
@@ -474,7 +475,7 @@ mod tests {
         assert_eq!(sum(&d, "a+uni030d=a.poj"), Ok(named.clone()));
         assert_eq!(sum(&d, "a\u{30D}=a.poj"), Ok(named));
         let long = vec!["a"; MAX_PARTS + 1].join("+");
-        for bad in ["a+", "+a", "a+b=", "a=b=c", "a=b+c", "a.sc+b", "a+b\u{e9}", "a+U+030D", "a+u+030d", "=", long.as_str()] {
+        for bad in ["a+", "+a", "a+b=", "a=b=c", "a=b+c", "a.sc+b", "a+b\u{e9}", "a+U+030D", "a+u+030d", long.as_str()] {
             let r = resolve(&d, &parse(bad).unwrap(), false).unwrap();
             assert!(r.glyphs.is_empty() && r.skipped.len() == 1 && !r.skipped.iter().any(|s| s.reason.contains("\\u")), "{bad}: {r:?}");
         }
