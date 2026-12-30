@@ -167,9 +167,9 @@ pub struct Missed {
 /// The engine's reasons that say there was no exported font to read.
 const UNBUILT: [&str; 2] = ["there is no compiled font", "could be compiled"];
 
-/// The checks of `report` that did not run. Where no font could be built and the feature code has an error, that is said.
+/// The checks of `report` that apply to the font and did not run. Where no font could be built and the feature code has an error, that is said.
 fn missed(session: &mut Session, report: &Value, labels: &HashMap<&str, &str>) -> Vec<Missed> {
-    let skipped = || list(report, "checks").filter(|one| word(one, "status") == "skipped");
+    let skipped = || list(report, "checks").filter(|one| word(one, "status") == "skipped" && one.get("notApplicable") != Some(&Value::Bool(true)));
     let unbuilt = |one: &Value| UNBUILT.iter().any(|words| word(one, "reason").contains(words));
     let error = skipped().any(unbuilt).then(|| {
         session.execute("font.features.compile", &json!({})).ok()?;
@@ -184,7 +184,6 @@ fn missed(session: &mut Session, report: &Value, labels: &HashMap<&str, &str>) -
             let (why, error) = match &error {
                 Some(error) if unbuilt(one) => ("Features have an error".to_owned(), Some(error.clone())),
                 None if unbuilt(one) => ("The font doesn't build".to_owned(), None),
-                _ if word(one, "reason").contains("at least two") => ("Needs two instances".to_owned(), None),
                 _ => (sentence(word(one, "reason")), None),
             };
             Missed { name: name.to_owned(), why, error }

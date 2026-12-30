@@ -77,6 +77,9 @@ impl ChecksRun {
                     m.insert("results".into(), json!(0));
                     m.insert("reason".into(), json!(c.skipped.as_ref().map_or(NOTHING_TO_READ, |(_, reason)| reason.as_str())));
                     skipped += 1;
+                    if c.skipped.as_ref().is_none_or(|(_, reason)| does_not_apply(reason)) {
+                        m.insert("notApplicable".into(), json!(true));
+                    }
                     "skipped"
                 }
                 None => {
@@ -102,4 +105,31 @@ impl ChecksRun {
         checks.extend(self.left_out.iter().map(entry));
         Listed { checks, passed: passed + passed_modules, skipped: skipped + self.left_out.len(), errors }
     }
+}
+
+/// Whether a skip reason says that the check has nothing to look at in this font, as against that it could not be done.
+/// A reason not recognised here counts as not done, so that it is shown.
+fn does_not_apply(reason: &str) -> bool {
+    const STARTS: [&str; 8] = [
+        "the font has no ",
+        "the font is ",
+        "the font does not ",
+        "the font lacks ",
+        "the font maps neither ",
+        "the font supports no ",
+        "the source is not ",
+        "the project does not set ",
+    ];
+    const HOLDS: [&str; 9] = [
+        "network checks are not allowed",
+        "only a source keeps",
+        "at least two fonts",
+        "more than one master",
+        "the glyph is italic",
+        "keeps its overlaps",
+        "not read from",
+        "is not set",
+        "does not reach 700",
+    ];
+    !reason.contains("readable") && (STARTS.iter().any(|start| reason.starts_with(start)) || HOLDS.iter().any(|words| reason.contains(words)))
 }
