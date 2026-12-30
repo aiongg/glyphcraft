@@ -79,6 +79,7 @@ pub(crate) fn name_imported(s: &mut Session, warnings: &mut Vec<String>) -> usiz
     let count = renamed.report.renamed.len();
     let mut font = renamed.font;
     restamp_stored_tables(&read, &mut font);
+    crate::preview_shapers::keep_opened_renamed(&read, &mut font);
     rename_in_recorded_order(&mut font, &renamed.report.renamed);
     let Ok(doc) = s.doc_mut() else { return 0 };
     let font = Arc::new(font);

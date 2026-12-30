@@ -202,6 +202,14 @@ pub fn keep_opened(font: &mut Font, sfnt: &[u8], face: Option<u32>, read: glyphc
     font.source.opened_layout = OpenedLayout(Some(Arc::new(tables)));
 }
 
+/// Keeps the layout tables of `read`, a font just opened, in `renamed`: the same with other names for its glyphs, in the
+/// same order. The tables know glyphs by their place, so they still speak of the same ones.
+pub fn keep_opened_renamed(read: &Font, renamed: &mut Font) {
+    let Some(tables) = read.source.opened_layout.0.as_ref().filter(|tables| tables.of == text_state(read)) else { return };
+    let (font, gone, given_back) = (tables.font.clone(), tables.gone.clone(), tables.given_back.clone());
+    renamed.source.opened_layout = OpenedLayout(Some(Arc::new(LayoutTables { font, gone, given_back, of: text_state(renamed) })));
+}
+
 /// The shaper of the layout tables `font` was opened with, and their features; `None` when it was not opened from a compiled
 /// font, or a glyph, a character or the code was changed since: the tables would then speak of other glyphs.
 pub fn opened(font: &Font) -> Option<(Arc<PreviewShaper>, Vec<FeatureSummary>)> {
