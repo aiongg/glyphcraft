@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use craft::behavior::placement::Defaults;
-use craft::theme::{ContrastChoice, ModeChoice, MotionChoice};
+use craft::theme::{ContrastChoice, ModeChoice, MotionChoice, Size};
 use craft::ui::runtime::commands::{CommandInput, FireSource, Fired};
 use craft::ui::runtime::env::{RootEnv, Scale};
 use craft::ui::runtime::frame::{FrameInput, FrameOutput};
@@ -20,7 +20,7 @@ use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::font_changes::ChangeKind;
 use glyphcraft_kit::engine::settings::UserSettings;
 use glyphcraft_kit::letters::Letters;
-use glyphcraft_kit::look::{DARK, Drawn, LIGHT, Page};
+use glyphcraft_kit::look::{DARK, Drawn, LIGHT, Page, set_density};
 use glyphcraft_kit::part::Live;
 use glyphcraft_kit::times::{self, computed, note, timed};
 use glyphcraft_kit::{Ask, Cx, Registry, RowDef, Value, engine, json, list, plain, scrub, theme};
@@ -102,6 +102,9 @@ pub fn run(mut options: Options, registry: Registry) -> Result<(), String> {
     })
     .map_err(|e| e.to_string())
 }
+
+/// How many frames every window is drawn anew after its sizes changed (`theme::settle`).
+const RESIZED: u8 = 4;
 
 /// A font that has other glyphs than before, or other names for them.
 struct Others {
@@ -185,6 +188,8 @@ pub struct App {
     pub(crate) changes: u64,
     /// The app was started light or dark: the setting doesn't count.
     fixed_mode: bool,
+    /// How many of these frames are left.
+    resized: u8,
     /// What the look at the start found, once it is there: the dialog to open.
     found: Option<std::sync::mpsc::Receiver<&'static str>>,
     /// The font a drag on the icon of a number field changes, while the change is shown and not kept yet.
@@ -258,6 +263,7 @@ impl App {
             kept,
             changes: 0,
             fixed_mode,
+            resized: 0,
             scrubbed: None,
             held: None,
             dragged: options.times.then_some(false),
@@ -402,7 +408,7 @@ impl App {
         }
     }
 
-    /// 12.2.10: contrast, size and motion of the window as the settings say, else as the computer does.
+    /// 12.2.10 and 12.2.13: contrast, size, motion and density of the window as the settings say, else as the computer does.
     fn take_ease(&mut self) {
         let on = |id: &str| self.session.settings().get_bool(id) == Some(true);
         let contrast = if on("appearance.highContrast") { ContrastChoice::High } else { ContrastChoice::System };
@@ -412,9 +418,25 @@ impl App {
             Some("larger") => Scale::new(1.3),
             _ => Scale::new(1.0),
         };
-        if (self.root.contrast, self.root.motion, self.root.scale) != (contrast, motion, scale) {
-            (self.root.contrast, self.root.motion, self.root.scale) = (contrast, motion, scale);
+        let density = match self.session.settings().get("appearance.density").ok().as_ref().and_then(Value::as_str) {
+            Some("comfortable") => Size::Comfortable,
+            _ => Size::Compact,
+        };
+        set_density(density);
+        if self.root.density != density {
+            self.panels_follow_density();
+        }
+        if (self.root.contrast, self.root.motion, self.root.scale, self.root.density) != (contrast, motion, scale, density) {
+            (self.root.contrast, self.root.motion, self.root.scale, self.root.density) = (contrast, motion, scale, density);
+            self.resized = RESIZED;
+        }
+        if let Some(left) = self.resized.checked_sub(1) {
+            self.resized = left;
+            theme::settle(&mut self.root, left);
             self.ctx.request_repaint();
+            for window in self.ctx.input(|input| input.raw.viewports.keys().copied().collect::<Vec<_>>()) {
+                self.ctx.request_repaint_of(window);
+            }
         }
     }
 

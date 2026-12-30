@@ -33,7 +33,7 @@ pub fn show(ui: &mut Ui, rect: Rect, compare: &mut Compare, made: &Made, deeds: 
     if compare.section != GLYPHS {
         return values(ui, rect, compare, made, deeds);
     }
-    let tools = Rect::from_min_size(rect.min + vec2(SIDE, 0.0), vec2((rect.width() - 2.0 * SIDE).max(0.0), 28.0));
+    let tools = Rect::from_min_size(rect.min + vec2(SIDE, 0.0), vec2((rect.width() - 2.0 * SIDE).max(0.0), size::row(28.0)));
     switches(ui, tools, compare, made, deeds);
     let rest = rect.with_min_y(rect.top() + size::row(TOOLS));
     let find = compare.find.to_lowercase();

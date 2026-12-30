@@ -329,6 +329,8 @@ fn window(ui: &mut Ui, surface: &'static Surface, app: &mut App) -> Vec<Shown> {
         TRACE_PAGES => WINDOW_TRACE_PAGES,
         _ => WINDOW,
     };
+    // The preview is a drawing area: it needs no more room.
+    let size = if surface.id == PREVIEW { size } else { vec2(size.x, size::opening(size.y)) };
     let least = match surface.id {
         "22.2.3" => WINDOW_CHECKS_LEAST,
         "22.2.4" => WINDOW_COMPARE_LEAST,

@@ -14,11 +14,15 @@ use super::{line, row, set, setting, switch, text};
 
 const MODE: &str = "appearance.mode";
 const ACCENT: &str = "appearance.accent";
+const DENSITY: &str = "appearance.density";
 const TEXT_SIZE: &str = "appearance.textSize";
 const NODE_SIZE: &str = "appearance.handleSize";
 /// A picture of the window, and the cell around it with its name.
 const PICTURE: egui::Vec2 = egui::vec2(88.0, 56.0);
 const CELL: egui::Vec2 = egui::vec2(104.0, 86.0);
+/// A picture of rows, and the cell around it with its name.
+const ROWS: egui::Vec2 = egui::vec2(38.0, 24.0);
+const ROWS_CELL: egui::Vec2 = egui::vec2(104.0, 63.0);
 const DOT: f32 = 12.0;
 
 pub fn show(ui: &mut Ui, cx: &Cx<'_>, all: &[Value], colors: &mut Colors) {
@@ -39,6 +43,13 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, all: &[Value], colors: &mut Colors) {
         });
         line(ui);
         row(ui, "Accent Color", 34.0, |ui| accents(ui, cx, value(ACCENT), is_set(all, ACCENT), colors));
+        row(ui, "Density", ROWS_CELL.y, |ui| {
+            for (name, key, count) in [("Compact", "compact", 4), ("Comfortable", "comfortable", 3)] {
+                if density(ui, name, count, value(DENSITY) == key).clicked() {
+                    set(cx, DENSITY, json!(key));
+                }
+            }
+        });
         row(ui, "Text Size", 34.0, |ui| {
             ui.spacing_mut().item_spacing.x = gap::xs();
             for (name, key, high) in [("Normal", "normal", 14.0), ("Large", "large", 17.0), ("Larger", "larger", 20.0)] {
@@ -70,6 +81,27 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, all: &[Value], colors: &mut Colors) {
 
 fn is_set(all: &[Value], id: &str) -> bool {
     setting(all, id).and_then(|one| one.get("isSet")).and_then(Value::as_bool).unwrap_or(false)
+}
+
+/// A choice of density: `count` rows in the same height, with the name under them.
+fn density(ui: &mut Ui, name: &str, count: u8, on: bool) -> Response {
+    let (rect, response) = ui.allocate_exact_size(ROWS_CELL, Sense::click());
+    response.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, name));
+    let look = Look::of(ui);
+    if on {
+        ui.painter().rect_filled(rect, 8.0, look.chosen);
+    } else if response.hovered() {
+        ui.painter().rect_filled(rect, 8.0, look.hover);
+    }
+    let picture = Rect::from_min_size(pos2(rect.center().x - ROWS.x / 2.0, rect.top() + 9.0), ROWS);
+    let step = (ROWS.y + 1.0) / f32::from(count);
+    for at in 0..count {
+        let one = Rect::from_min_size(picture.min + vec2(0.0, step * f32::from(at)), vec2(ROWS.x, step - 1.0));
+        ui.painter().rect_stroke(one, 1.5, Stroke::new(1.0, look.icon), StrokeKind::Inside);
+    }
+    let words = Rect::from_min_max(pos2(rect.left(), picture.bottom()), rect.max);
+    words_in(ui, words, name, FontId::proportional(size::WORDS), look.text, Align2::CENTER_CENTER);
+    response
 }
 
 /// A choice that is a picture: gray ground while it is the one, its name under the pointer.

@@ -45,7 +45,7 @@ impl Window {
     pub(crate) fn fit(&mut self, width: f32) {
         let columns = columns(self.workspace.layout().root.as_ref());
         let opens = |column: &Column<PanelId>| !column.iconic || panels(column).any(|panel| self.folded.contains(panel));
-        let taken: f32 = columns.iter().map(|column| if opens(column) { column.width.unwrap_or(size::right()) } else { dock::COLUMN }).sum();
+        let taken: f32 = columns.iter().map(|column| if opens(column) { column.width.unwrap_or(size::right()) } else { dock::column() }).sum();
         let narrow = width - taken < LEAST_PAGE;
         if narrow && self.folded.is_empty() {
             let open: Vec<PanelId> =

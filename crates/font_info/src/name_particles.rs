@@ -229,7 +229,7 @@ impl Part for NameParticles {
             .zip(&keys)
             .map(|((name, new), key)| StyleBox { name, word: self.words.word(key), on: new.then(|| !self.off.contains(*name)) })
             .collect();
-        let height = glyphcraft_widgets::form::room_for(ui, listed.len().div_ceil(2) as f32 * 28.0);
+        let height = glyphcraft_widgets::form::room_for(ui, listed.len().div_ceil(2) as f32 * size::row(28.0));
         if let Some(at) = style_boxes(ui, &boxes, height)
             && let Some((name, true)) = listed.get(at)
         {

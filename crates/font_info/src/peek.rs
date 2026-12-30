@@ -96,7 +96,7 @@ fn glyphs(ui: &mut Ui, cx: &Cx<'_>, names: &[String]) -> bool {
         for row in shown.chunks(columns) {
             ui.horizontal(|ui| {
                 for name in row {
-                    let (place, response) = ui.allocate_exact_size(CELL.into(), Sense::click());
+                    let (place, response) = ui.allocate_exact_size(vec2(CELL[0], size::row(CELL[1])), Sense::click());
                     if response.hovered() {
                         ui.painter().rect_filled(place, size::RADIUS, look.hover);
                     }

@@ -320,7 +320,7 @@ impl SampleText {
                         let letters: Vec<(&BezPath, f64)> = letters.iter().map(|(path, width)| (&**path, *width)).collect();
                         // A long text is cut at the end of its row.
                         let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
-                        let place = Rect::from_min_size(pos2(rect.left(), rect.top() + 3.0), vec2(f32::MAX / 4.0, rect.height() - 4.0));
+                        let place = Rect::from_min_size(pos2(rect.left(), rect.center().y - ROW / 2.0 + 3.0), vec2(f32::MAX / 4.0, ROW - 4.0));
                         drawn_word(&painter, place, em, &letters, look.ink);
                     }
                     None => words(ui, rect, &text.replace("\\n", "   "), look.quiet),
