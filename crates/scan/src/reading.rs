@@ -766,6 +766,8 @@ impl Reading {
     fn with_letter(&mut self, scan: usize, from: Point, to: Point, name: Option<&str>) -> Vec<(usize, Row)> {
         let name = name.and_then(|n| self.names.given(n));
         let Some(s) = self.scans.get_mut(scan) else { return Vec::new() };
+        // The only letter of a file called after one, as when the page is read.
+        let name = name.or(s.called.filter(|_| s.ink.alone && s.lines.iter().all(|l| l.named.is_empty())));
         let on_page = |p: Point| s.page.from_scan(p);
         let area = Rect::from_points(on_page(from), on_page(to));
         let Some((bits, loose)) = free_ink(s, area) else { return Vec::new() };
@@ -1191,6 +1193,31 @@ mod tests {
         assert_eq!(r.lines(0).iter().map(|l| l.typed.clone().unwrap_or_default()).collect::<Vec<_>>(), LINES);
         let cut = r.cut((0, 2, 0), 40.0).unwrap();
         assert!((cut.anchor.y - 0.75 * 40.0).abs() < 14.0 && (cut.type_px - 60.0).abs() < 4.0, "{:?} {}", cut.anchor, cut.type_px);
+    }
+
+    /// A dot is like every letter at its own size.
+    #[test]
+    fn a_letter_alone_boxed_by_hand_is_the_same_letter_again() {
+        const UNIT: f64 = 50.0;
+        let boxes = strokes('h');
+        let ink = (0..600 * 600).map(|i| {
+            let (x, y) = ((f64::from(i % 600) - 200.0) / UNIT, (475.0 - f64::from(i / 600)) / UNIT);
+            if boxes.iter().any(|b| (b.0..b.2).contains(&x) && (b.1..b.3).contains(&y)) { 230 } else { 20 }
+        });
+        let picture = Picture::new(600, 600, ink.collect()).unwrap();
+        for called in [Some("h"), None] {
+            let mut r = with_letters();
+            let dot = glyphcraft_geom::Shape::to_path(&Rect::new(0.0, 0.0, 1.0, 1.0), 0.1);
+            assert_eq!(r.compare_with(0, 4.0, [("period", vec![dot])]), 1);
+            r.add_called(picture.clone(), called, Default::default(), Default::default(), GO_ON).unwrap();
+            let now = |r: &Reading| r.lines(0).iter().map(|l| (l.text.clone(), l.x_height.round())).collect::<Vec<_>>();
+            assert_eq!(now(&r), [("h".to_string(), 200.0)]);
+            let b = r.lines(0)[0].letters[0].bounds;
+            let [from, at, to] = [b.origin(), b.center(), Point::new(b.x1, b.y1)].map(|p| r.page(0).unwrap().to_scan(p));
+            assert!(r.repair(0, Repair { at, change: Change::NotALetter }));
+            assert!(r.repair(0, Repair { at: from, change: Change::Add(to, None) }));
+            assert_eq!(now(&r).into_iter().filter(|l| !l.0.is_empty()).collect::<Vec<_>>(), [("h".to_string(), 200.0)]);
+        }
     }
 
     #[test]

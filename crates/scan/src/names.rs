@@ -25,6 +25,8 @@ const FONTS: usize = 6;
 /// which heights are told apart for it.
 const FONTS_ALONE: u16 = 12;
 const REACH_STEP: f64 = 0.05;
+/// Of these fonts only letters at least this many x-heights high.
+const LEAST_ALONE: f64 = 0.5;
 /// No letter is taken to be lower than this many x-heights.
 const LEAST_REACH: f64 = 0.05;
 /// Names kept for each candidate from the fonts.
@@ -296,7 +298,9 @@ impl Alone<'_> {
         let step = |v: f64| (v / REACH_STEP).round() as i32;
         let mut looks: HashMap<(i32, i32), (Box<[f32]>, f64)> = HashMap::new();
         let mut best: Option<(f64, u32)> = None;
-        for s in self.known().filter(|s| s.font < FONTS_ALONE) {
+        // At the size of a dot all ink is a dot.
+        let large = |s: &Shape| s.reach.0 - s.reach.1 >= LEAST_ALONE;
+        for s in self.known().filter(|s| s.font < FONTS_ALONE && large(s)) {
             let key = (step(s.reach.0), step(s.reach.1));
             let (own, width) = looks.entry(key).or_insert_with(|| {
                 let (px, base) = placed(bits, s.reach);
