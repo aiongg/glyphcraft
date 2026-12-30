@@ -370,7 +370,7 @@ rows = [
   { label = "Left, Right", serves = ["6.1.3"], note = "a value, +20 or −20 to add, =−20 for a side below zero; an empty one stays" },
   { label = "Width", serves = ["6.1.3"], note = "a value, +20 or −20; combining marks keep their width 0 unless only they are selected" },
   { label = "Add at", serves = ["6.1.3", "6.1.5"], note = "where the difference of the width goes: *Left*, *Right* or *Both*, as pictures" },
-  { label = "Masters", serves = ["6.1.3"], note = "the one in view, by its name, or *All*" },
+  { label = "All Masters", serves = ["6.1.3"], note = "the button *nn* at the upper right: off, the master you see; on, all" },
   { label = "Preview", serves = ["6.1.3"], note = "the letters between two H, before in pale blue, after in black" },
 ]
 
@@ -385,7 +385,7 @@ serves = ["6.1.4"]
 buttons = "*Cancel*, **Space**"
 rows = [
   { label = "From", serves = ["6.1.4"], note = "the letters to follow, n o v and H O V, or the same percentage on both sides" },
-  { label = "Masters", serves = ["6.1.4"], note = "the one in view, by its name, or *All*" },
+  { label = "All Masters", serves = ["6.1.4"], note = "the button *nn* at the upper right: off, the master you see; on, all" },
   { label = "Result", serves = ["6.1.4"], note = "each letter with its left side, right side and width before and after, the largest change first; how many is on the button" },
 ]
 
@@ -414,7 +414,7 @@ serves = ["6.2.7"]
 buttons = "*Cancel*, **Kern**"
 rows = [
   { label = "Pairs", serves = ["6.2.7"], note = "*Text*, that of the tab until one is typed, or *Selection*: the pairs selected in the panel, else the selected letters" },
-  { label = "Masters", serves = ["6.2.7"], note = "the one in view, by its name, or *All*" },
+  { label = "All Masters", serves = ["6.2.7"], note = "the button *nn* at the upper right: off, the master you see; on, all" },
   { label = "Match", serves = ["6.2.7"], note = "the distance between n and n, or *Smallest gap*, the same for all pairs" },
   { label = "Round to", serves = ["6.2.7"], note = "5" },
   { label = "Minimum", serves = ["6.2.7"], note = "smaller values are left out" },
@@ -480,7 +480,7 @@ buttons = "*Cancel*, **Scale**"
 rows = [
   { label = "Scale", serves = ["6.2.11"], note = "a percentage; 100% is as it is" },
   { label = "Pairs", serves = ["6.2.11"], note = "*All*, also those of Context Kerning, or *Selection*: those selected in the panel" },
-  { label = "Masters", serves = ["6.2.11"], note = "the one in view, by its name, or *All*" },
+  { label = "All Masters", serves = ["6.2.11"], note = "the button *nn* at the upper right: off, the master you see; on, all" },
   { label = "Result", serves = ["6.2.11"], note = "the pairs with both values, the largest change first; how many is on the button" },
 ]
 
