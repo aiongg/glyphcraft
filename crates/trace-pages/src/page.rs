@@ -177,6 +177,11 @@ fn strips(sheet: &Sheet, page: (u32, u32), left: f32, width: f32) -> (Vec<Strip>
     (strips, top + EDGE)
 }
 
+fn nearest(strips: &[Strip], at: Pos2) -> Option<Strip> {
+    let far = |strip: &&Strip| strip.rect.distance_sq_to_pos(at);
+    strips.iter().min_by(|one, other| far(one).total_cmp(&far(other))).copied()
+}
+
 /// The letter a point of the page is in; of boxes over each other the smallest.
 fn letter_at(line: &Line, at: Point) -> Option<usize> {
     let inside = line.letters.iter().enumerate().filter(|(_, letter)| letter.bounds.contains(at));
@@ -344,10 +349,12 @@ impl Page {
             }
         }
         if own.drag_started_by(egui::PointerButton::Primary)
-            && let Some(from) = ui.input(|input| input.pointer.press_origin()).filter(in_strip)
+            && let Some(from) = ui.input(|input| input.pointer.press_origin())
         {
-            let place = strip.to_page(from);
-            let what = match side_at(strip, line, from) {
+            // From the names on, a box belongs to the line that is nearer: a large initial is begun above its line.
+            let over = nearest(strips, from).unwrap_or(strip);
+            let place = over.to_page(from);
+            let what = match side_at(strip, line, from).filter(|_| in_strip(&from)) {
                 Some((side, bounds)) => Some(Held::Side(side, bounds)),
                 None => letter_at(line, place).is_none().then_some(Held::Box(place)),
             };
@@ -358,10 +365,9 @@ impl Page {
             && let Some(at) = own.interact_pointer_pos()
         {
             // A new box can end in another line; a side stays in its own.
-            let far = |strip: &&Strip| strip.rect.distance_sq_to_pos(at);
             let over = match drag.what {
                 Held::Side(..) => strip,
-                Held::Box(_) => strips.iter().min_by(|one, other| far(one).total_cmp(&far(other))).copied().unwrap_or(strip),
+                Held::Box(_) => nearest(strips, at).unwrap_or(strip),
             };
             drag.to = over.to_page(at);
         }

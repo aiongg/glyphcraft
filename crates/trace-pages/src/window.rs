@@ -57,8 +57,8 @@ pub struct TracePages {
     small: Vec<(u64, TextureHandle)>,
     /// Settings that are still being changed, of a page, and since when.
     wanted: Option<(u64, Settings, f64)>,
-    /// What went wrong last.
-    fault: String,
+    /// What went wrong, and in which group of jobs. It goes with the next thing that succeeds.
+    fault: Option<(u64, String)>,
     pastes: bool,
 }
 
@@ -75,7 +75,7 @@ impl TracePages {
         if files.is_empty() {
             return;
         }
-        self.fault.clear();
+        self.fault = None;
         let script = self.work.script().unwrap_or(self.state.script);
         let (fonts, group) = (Fonts::gather(ui, cx, script), self.work.group());
         for file in files {
@@ -92,6 +92,8 @@ impl TracePages {
                         continue;
                     }
                     let first = self.past.last_group() != Some(done.group);
+                    // Of files added together, the ones that can be read leave the message about another.
+                    self.fault.take_if(|(group, _)| *group != done.group);
                     self.past.note(self.held(), done.group, done.job.is_heavy());
                     let kept = matches!(done.job, Job::Type(..));
                     if !kept {
@@ -106,7 +108,7 @@ impl TracePages {
                 }
                 Err(why) if why.is_empty() => self.page.forget(),
                 Err(why) => {
-                    self.fault = why;
+                    self.fault = Some((done.group, why));
                     self.page.forget();
                 }
             }
@@ -280,7 +282,11 @@ impl TracePages {
 
     fn foot(&mut self, ui: &mut Ui, cx: &Cx<'_>, rect: Rect) {
         let look = Look::of(ui);
-        self.letters.rows.count_up(&self.state, &self.picks);
+        if self.shown == Shown::Page && self.work.is_idle() {
+            self.letters.rows.go_ahead(ui, &self.state, &self.picks);
+        } else {
+            self.letters.rows.count_up(&self.state, &self.picks);
+        }
         let count = self.letters.rows.count();
         ui.scope_builder(UiBuilder::new().max_rect(rect).id_salt("foot").layout(Layout::right_to_left(Align::Center)), |ui| {
             ui.spacing_mut().item_spacing.x = gap::S;
@@ -297,10 +303,10 @@ impl TracePages {
                 cx.close(crate::WINDOW);
             }
         });
-        if !self.fault.is_empty() {
+        if let Some((_, fault)) = &self.fault {
             let place = rect.with_max_x(rect.right() - 280.0);
             icons::paint(ui.painter(), pos2(place.left() + 8.0, place.center().y), "warning", size::ICON, look.warn);
-            words_in(ui, place.with_min_x(place.left() + 23.0), &self.fault, FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
+            words_in(ui, place.with_min_x(place.left() + 23.0), fault, FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
         }
     }
 
@@ -407,6 +413,7 @@ impl Part for TracePages {
                     let group = self.work.group();
                     self.past.note(self.held(), group, false);
                     self.picks = picks;
+                    self.fault = None;
                 }
                 self.kinds(ui, Rect::from_min_size(right.min, vec2(RIGHT, size::CONTROL + 2.0)));
                 ui.painter().hline(right.x_range(), right.top() + 41.0, look.rule());
@@ -424,7 +431,7 @@ impl Part for TracePages {
     }
 
     fn step(&mut self, back: bool, _cx: &Cx<'_>) {
-        self.wanted = None;
+        (self.wanted, self.fault) = (None, None);
         if back {
             if let Some(group) = self.work.take_back() {
                 self.page.forget();
