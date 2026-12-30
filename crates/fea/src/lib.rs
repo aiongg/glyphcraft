@@ -220,9 +220,41 @@ impl<'a> CompileRequest<'a> {
 /// refusals of the pre-checks, come back as diagnostics; at most [`Limits::diagnostics`] of them.
 pub fn compile(req: &CompileRequest) -> Result<Compiled, Vec<Diagnostic>> {
     COMPILES.with(|n| n.set(n.get().saturating_add(1)));
-    match run::run(req, run::Mode::Build)? {
+    compiled(run::run(req, run::Mode::Build)?)
+}
+
+/// The code of a request read once, for a first pass and the compile that follows it: what [`first_pass`] and
+/// [`compile`] give, for less than the two together. The request's generated lookups are not used.
+pub struct Prepared<'a>(run::Ready<'a>);
+
+impl<'a> Prepared<'a> {
+    pub fn new(req: &CompileRequest<'a>) -> Result<Self, Vec<Diagnostic>> {
+        run::Ready::for_both(req).map(Self)
+    }
+
+    /// [`first_pass`] of the request.
+    pub fn first_pass(&self) -> Result<FirstPass, Vec<Diagnostic>> {
+        first(self.0.run(run::Mode::FirstPass, None)?)
+    }
+
+    /// [`compile`] of the request with these generated lookups.
+    pub fn compile(&self, generated: Option<&GeneratedLookups>) -> Result<Compiled, Vec<Diagnostic>> {
+        COMPILES.with(|n| n.set(n.get().saturating_add(1)));
+        compiled(self.0.compile(generated)?)
+    }
+}
+
+fn compiled(output: run::Output) -> Result<Compiled, Vec<Diagnostic>> {
+    match output {
         run::Output::Compiled(compiled) => Ok(*compiled),
         run::Output::FirstPass(_) => Err(vec![Diagnostic::request(Severity::Error, "the compiler stopped early")]),
+    }
+}
+
+fn first(output: run::Output) -> Result<FirstPass, Vec<Diagnostic>> {
+    match output {
+        run::Output::FirstPass(first) => Ok(*first),
+        run::Output::Compiled(_) => Err(vec![Diagnostic::request(Severity::Error, "the compiler stopped early")]),
     }
 }
 
@@ -260,10 +292,7 @@ pub fn unreadable(req: &CompileRequest) -> Vec<Diagnostic> {
 /// lookups: what the feature writers read from the code before [`compile`] merges their lookups
 /// (fontc's first pass). The request's generated lookups are not used.
 pub fn first_pass(req: &CompileRequest) -> Result<FirstPass, Vec<Diagnostic>> {
-    match run::run(req, run::Mode::FirstPass)? {
-        run::Output::FirstPass(first) => Ok(*first),
-        run::Output::Compiled(_) => Err(vec![Diagnostic::request(Severity::Error, "the compiler stopped early")]),
-    }
+    first(run::run(req, run::Mode::FirstPass)?)
 }
 
 /// Parses and validates the request's files without building tables: the diagnostics

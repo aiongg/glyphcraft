@@ -750,11 +750,29 @@ pub(crate) fn word(text: &str, tok: Tok) -> &str {
     if tok.kind == Kind::Word { text.get(tok.start..tok.end).unwrap_or("") } else { "" }
 }
 
-fn is_punct(b: u8) -> bool {
+const fn is_punct(b: u8) -> bool {
     matches!(b, b'{' | b'}' | b'[' | b']' | b'(' | b')' | b';' | b'\'' | b',' | b'<' | b'>' | b'=')
 }
 
+/// The bytes a word goes on over. The code of a large font is a megabyte and is split several times.
+static IN_WORD: [bool; 256] = {
+    let mut table = [true; 256];
+    let mut rest: &mut [bool] = &mut table;
+    let mut b = 0u8;
+    while let Some((slot, after)) = rest.split_first_mut() {
+        *slot = !(b.is_ascii_whitespace() || is_punct(b) || matches!(b, b'#' | b'"'));
+        rest = after;
+        b = b.wrapping_add(1);
+    }
+    table
+};
+
+fn in_word(b: u8) -> bool {
+    IN_WORD.get(usize::from(b)).copied().unwrap_or(true)
+}
+
 /// The token at or after `pos`, comments skipped.
+#[inline]
 pub(crate) fn next_token(bytes: &[u8], mut pos: usize) -> Option<Tok> {
     loop {
         match *bytes.get(pos)? {
@@ -763,10 +781,7 @@ pub(crate) fn next_token(bytes: &[u8], mut pos: usize) -> Option<Tok> {
             b'"' => return Some(Tok { kind: Kind::Str, start: pos, end: skip_string(bytes, pos).min(bytes.len()) }),
             b if is_punct(b) => return Some(Tok { kind: Kind::Punct(b), start: pos, end: pos + 1 }),
             _ => {
-                let len = bytes
-                    .get(pos..)
-                    .and_then(|rest| rest.iter().position(|b| b.is_ascii_whitespace() || is_punct(*b) || matches!(b, b'#' | b'"')))
-                    .unwrap_or(bytes.len().saturating_sub(pos));
+                let len = bytes.get(pos..).and_then(|rest| rest.iter().position(|b| !in_word(*b))).unwrap_or(bytes.len().saturating_sub(pos));
                 return Some(Tok { kind: Kind::Word, start: pos, end: pos.saturating_add(len) });
             }
         }
@@ -1706,6 +1721,8 @@ impl Lifter<'_> {
         let mut head: [Option<Tok>; 2] = [None; 2];
         let mut count = 0usize;
         let mut last: [Option<Tok>; 2] = [None; 2];
+        // Kerning states the same value for many pairs.
+        let mut known: HashMap<(&str, usize), Option<String>> = HashMap::new();
         let is_word = |tok: Option<Tok>, names: &[&str]| tok.is_some_and(|t| names.contains(&word(text, t)));
         let mut pos = byte_order_mark(text);
         while let Some(tok) = next_token(bytes, pos) {
@@ -1742,7 +1759,14 @@ impl Lifter<'_> {
                         pos = end;
                         let anchor = is_word(last[1], &["anchor"]) && last[0].is_some_and(|t| t.is(b'<'));
                         let per_location = if anchor || is_word(head[0], &["anchorDef"]) { 2 } else { 4 };
-                        match self.variable_value(text, &inner, per_location, scope) {
+                        let written = text.get(tok.start..end).unwrap_or("");
+                        let result = match known.get(&(written, per_location)) {
+                            Some(with) => Ok(with.clone()),
+                            None => self.variable_value(text, &inner, per_location, scope).inspect(|with| {
+                                known.insert((written, per_location), with.clone());
+                            }),
+                        };
+                        match result {
                             Ok(Some(with)) => {
                                 // A short name can stand for a long location.
                                 if !self.takes(path, tok.start..end, with.len()) {

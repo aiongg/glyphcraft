@@ -19,13 +19,27 @@ pub(crate) type Rewrites = Vec<FileRewrites>;
 /// A file and what replaces ranges of its text.
 pub(crate) type FileRewrites = (String, Vec<(Range<usize>, String)>);
 
+/// A number below 65,536 made of the length and the last bytes of `name`.
+fn end_of(name: &str) -> usize {
+    let last = name.bytes().rev().take(4).fold(name.len() as u32, |n, b| (n << 8) ^ (n >> 24) ^ u32::from(b));
+    (last.wrapping_mul(0x9E37_79B1) >> 16) as usize
+}
+
 /// Whether some word of some file is a production name.
 fn any_alias(files: &Loaded, order: &GlyphOrder) -> bool {
+    // Most code has none, in any of its words: what a name ends in leaves few of them to look up.
+    let mut ends = vec![false; 1 << 16];
+    for name in order.alias_names() {
+        if let Some(slot) = ends.get_mut(end_of(name)) {
+            *slot = true;
+        }
+    }
     files.values().any(|text| {
         let mut pos = 0usize;
         while let Some(tok) = next_token(text.as_bytes(), pos) {
             pos = tok.end.max(pos + 1);
-            if order.alias(word(text, tok).trim_start_matches('\\')).is_some() {
+            let name = word(text, tok).trim_start_matches('\\');
+            if ends.get(end_of(name)) == Some(&true) && order.alias(name).is_some() {
                 return true;
             }
         }

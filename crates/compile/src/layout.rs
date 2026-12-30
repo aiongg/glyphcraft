@@ -563,8 +563,13 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
     request.revision = opts.revision;
     request.variations = variable_features.as_ref().map(|v| v as &dyn glyphcraft_fea::FeaVariations);
     request.instance = static_location.as_ref().map(|at| at.instance());
-    let first = match &assembly {
-        Some(_) => glyphcraft_fea::first_pass(&request).map_err(mapped)?,
+    // The code is read once for this pass and for step 5.
+    let prepared = match &assembly {
+        Some(_) => Some(glyphcraft_fea::Prepared::new(&request).map_err(mapped)?),
+        None => None,
+    };
+    let first = match &prepared {
+        Some(prepared) => prepared.first_pass().map_err(mapped)?,
         None => glyphcraft_fea::FirstPass::default(),
     };
     // A writer in append mode adds its lookups whatever the code declares.
@@ -706,7 +711,11 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
     };
     let mut request = CompileRequest { files: contextual_files.as_ref().unwrap_or(&files), ..request };
     request.generated = (!generated_lookups.is_empty()).then_some(&generated_lookups);
-    let mut compiled = glyphcraft_fea::compile(&request).map_err(|found| {
+    let result = match prepared.as_ref().filter(|_| contextual.is_none()) {
+        Some(prepared) => prepared.compile(request.generated),
+        None => glyphcraft_fea::compile(&request),
+    };
+    let mut compiled = result.map_err(|found| {
         let overflow = found.iter().any(|d| d.message.starts_with("the GPOS table could not be written"));
         let mut error = mapped(found);
         if overflow

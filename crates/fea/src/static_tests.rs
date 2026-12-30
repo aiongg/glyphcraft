@@ -502,3 +502,42 @@ fn feature_code_reads_every_axis_map_as_the_font_does() {
         assert_eq!(compiled(map, &set(from, to), Some(100.0)), compiled(&[], &set(550.0, 700.0), Some(550.0)), "{map:?}: a set in a static font");
     }
 }
+
+/// The code read once for both passes gives what each pass gives on its own: a rule with a glyph the font is made
+/// without, a mark filtering set and names in `GSUB`, variable values and conditions, warnings, and an error.
+#[test]
+fn a_prepared_request_gives_what_the_separate_passes_give() {
+    let codes = [
+        "feature liga { sub a by nowhere; } liga;",
+        "feature liga { sub a by b; } liga;\ntable hhea { CaretOffset (wght=100:-5 wght=700:-9); } hhea;",
+        "lookup L { sub a by d; } L;\nfeature ss01 { featureNames { name \"One\"; }; sub a by b; sub a gone by c; } ss01;
+         feature calt { lookupflag UseMarkFilteringSet [acute]; sub [a b]' lookup L [x y]; } calt;
+         feature kern { pos a b (wght=400:-10 wght=700:-30); pos c d (wght=400:-10 wght=700:-30); } kern;
+         table hhea { CaretOffset (wght=400:-5 wght=700:-9); } hhea;",
+        "conditionset heavy { wght 600 700; } heavy;\nfeature liga { sub x by y; } liga;
+         variation rvrn heavy { sub a by b; } rvrn;\nfeature kern { pos a gone 5; # Automatic Code\n } kern;",
+    ];
+    let value = Value { x_advance: Some((-20).into()), ..Value::default() };
+    let pair = GlyphPair { left: GlyphId16::new(1), right: GlyphId16::new(5), value };
+    let lookup = GeneratedLookup {
+        class: String::new(),
+        flags: LookupFlags::default(),
+        filter_set: None,
+        rules: GeneratedRules::Pair { glyph_pairs: vec![pair], class_pairs: Vec::new() },
+        joined: false,
+    };
+    let key = |script: &[u8; 4]| FeatureKey { feature: Tag::new(b"kern"), script: Tag::new(script), language: Tag::new(b"dflt") };
+    let generated = GeneratedLookups { lookups: vec![lookup], features: [(key(b"DFLT"), vec![0])].into(), ..GeneratedLookups::default() };
+    let gone = LeftOutGlyph { name: "gone".into(), production_name: None, cid: None };
+    let (order, design, variations) = (order().with_left_out([gone]), [(WGHT, 650.0)], Wght::new());
+    for code in codes {
+        let files = VirtualFiles::new("features.fea", code).unwrap();
+        let mut request = CompileRequest::new(&files, &order);
+        request.instance = Some(Instance { variations: &variations, design: &design });
+        request.debug_lookups = true;
+        let with = CompileRequest { generated: Some(&generated), ..request };
+        let separate = first_pass(&request).map(|first| (first, compile(&with)));
+        let prepared = Prepared::new(&request).and_then(|p| Ok((p.first_pass()?, p.compile(Some(&generated)))));
+        assert_eq!(prepared, separate, "{code}");
+    }
+}
