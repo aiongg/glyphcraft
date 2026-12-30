@@ -5,10 +5,12 @@ use craft::behavior::Axis;
 use craft::behavior::dock::{Action, Column, DockEdge, Group, Layout, Node, Permissions, SplitSize, Workspace};
 use craft::theme::Size as Density;
 use craft::ui::contract::{Bind, BodyCx, PlainData, SizeLimits, Tracked};
-use craft::ui::docking::{DockConfig, DockEvent, DockHeights, DockPanels, FlyoutHeight, GroupAt, HidePanels, PanelSpec, PanelSpecs};
+use craft::ui::docking::{
+    DockConfig, DockEvent, DockHeights, DockPanels, FlyoutHeight, GroupAt, GroupDrag, HidePanels, PanelDrag, PanelSpec, PanelSpecs,
+};
 use craft::ui::patterns::dock::DockArea;
 use craft::ui::primitives::IconSpec;
-use craft::ui::runtime::measure;
+use craft::ui::runtime::{drag, measure};
 use egui::{Rect, Ui, pos2, vec2};
 use glyphcraft_kit::look::{as_dense, on_page, set_apart};
 use glyphcraft_kit::times::timed;
@@ -458,9 +460,14 @@ pub fn show(ui: &mut Ui, app: &mut App) {
     let raised = app.window.raised.take();
     let mut auto_collapse = app.workspaces.auto_collapse;
     let (mut helped, mut broken) = (false, false);
+    // craft gives a released tab to whichever dock is drawn first, and every font window has the same panels: while one
+    // is dragged, the docks of the other windows take no change.
+    let dragging = drag::active::<PanelDrag>(ui.ctx()).is_some() || drag::active::<GroupDrag<PanelId>>(ui.ctx()).is_some();
+    // A tab is dragged in the window that was pressed last.
+    let elsewhere = dragging && app.windows.front != app.window.id;
     app.draw(|part| {
         let floating = !part.window.bare && part.window.stand.on.contains(rows::BAR_BOTTOM);
-        let Window { id: number, workspace, flyout, specs, parts, tabs, say, help, bare, places, fields, clips, viewport, .. } = part.window;
+        let Window { workspace, flyout, specs, parts, tabs, say, help, bare, places, fields, clips, viewport, .. } = part.window;
         let help = help.as_ref().filter(|help| help.words == *say).map(|help| help.label.as_str());
         places.clear();
         let mut panels = Panels {
@@ -485,16 +492,19 @@ pub fn show(ui: &mut Ui, app: &mut App) {
         // craft closes a panel opened from its icon on Esc; an Esc in a drag on a number is for the drag alone.
         scrub::hear_escape(ui.ctx());
         let opened = *flyout;
-        let mut area = DockArea::new("Panels", Bind::bound(workspace), specs, &mut panels, config).flyout(Bind::bound(flyout)).hide(hide);
+        let mut area = if elsewhere {
+            DockArea::read_only("Panels", workspace, specs, &mut panels, config)
+        } else {
+            DockArea::new("Panels", Bind::bound(workspace), specs, &mut panels, config)
+        };
+        area = area.flyout(Bind::bound(flyout)).hide(hide);
         if auto_collapse {
             area = area.auto_collapse();
         }
         if let Some(panel) = raised {
             area = area.raise(panel);
         }
-        // craft names a dock after its place alone: without the window's number every font window would have the same one,
-        // and a drag in one window would move the panel of another.
-        let out = ui.scope_builder(egui::UiBuilder::new().id_salt(("panels of window", *number)), |ui| area.show(ui)).inner;
+        let out = area.show(ui);
         // A click on a button of the dock that opened, closed or moved something: the keys are the page's again.
         if ui.input(|input| input.pointer.any_click()) && (*flyout != opened || !out.requested.is_empty() || !out.events.is_empty()) {
             glyphcraft_kit::controls::hand_back(ui.ctx());
