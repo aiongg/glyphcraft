@@ -28,6 +28,7 @@ pub use glyphcraft_engine_automation::help;
 mod image_carry;
 pub mod include_files;
 pub mod io;
+pub use glyphcraft_engine_export::lost_kerning;
 pub use glyphcraft_engine_glyphs::live_lines;
 pub use glyphcraft_engine_spacing::joined_letters;
 pub mod menu_layout;

@@ -75,7 +75,7 @@ impl Font {
             let (place, _) = ui.allocate_exact_size(vec2(width, FAMILY), Sense::hover());
             if self.naming.is_open() {
                 let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(place.shrink2(vec2(0.0, (FAMILY - size::CONTROL) / 2.0))));
-                self.sheet.name_line(&mut inside, cx, hand, answer, field, width, 1, None);
+                self.sheet.name_line(&mut inside, cx, hand, answer, field, width, 1, None, Some("Family Name"));
                 self.naming.after(ui, place, &text);
             } else {
                 let response = ui.interact(place, ui.scope_id().with("family"), Sense::click());
@@ -89,7 +89,7 @@ impl Font {
                 } else {
                     drawn_name(ui, cx, place.shrink2(vec2(gap::M, 0.0)), &text);
                 }
-                if response.on_hover_cursor(egui::CursorIcon::Text).clicked() {
+                if response.on_hover_cursor(egui::CursorIcon::Text).on_hover_text("Family Name").clicked() {
                     self.naming.open();
                     self.sheet.focus("familyName");
                 }
@@ -188,9 +188,9 @@ impl Font {
         ui.push_id(name.key(), |ui| {
             self.sheet.markable_as(ui, &marks, name.label(), Some(0.0..NAME - gap::S), |sheet, ui| {
                 field_row(ui, name.label(), height, |ui| {
-                    sheet.name_line(ui, cx, hand, answer, name, width, lines, is_address.then_some("link"));
+                    sheet.name_line(ui, cx, hand, answer, name, width, lines, is_address.then_some("link"), None);
                     if let Some(url) = url {
-                        sheet.name_line(ui, cx, hand, answer, url, width, 1, Some("link"));
+                        sheet.name_line(ui, cx, hand, answer, url, width, 1, Some("link"), None);
                     }
                 });
             });

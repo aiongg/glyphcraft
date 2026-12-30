@@ -64,11 +64,12 @@ fn short(what: &str) -> (String, Has) {
         ("off-curve nodes", "Stray nodes"),
         ("names of which", "Names"),
         ("values the version", "Some values"),
+        ("scaled components", "Stroke scaling"),
         ("color", "Colors"),
     ];
-    let found = words.iter().find(|(part, _)| what.contains(part)).map_or("Other data", |(_, words)| words);
+    let found = words.iter().find(|(part, _)| what.contains(part)).map_or_else(|| first_words(what), |(_, words)| (*words).to_owned());
     let partly = what.contains("only in part") || what.contains("images among the shapes");
-    (found.to_owned(), if partly { Has::Partly } else { Has::No })
+    (found, if partly { Has::Partly } else { Has::No })
 }
 
 fn capital(words: &str) -> String {
@@ -76,31 +77,80 @@ fn capital(words: &str) -> String {
     rest.next().map_or_else(String::new, |first| first.to_uppercase().chain(rest).collect())
 }
 
+/// What an item of the font information is, in the words of the app: `instance `Bold`: user data` is user data.
+fn kind(item: &str) -> String {
+    let words = [
+        ("control characters", "Control characters"),
+        ("user data", "User data"),
+        ("color layer mapping", "Color layers"),
+        ("parameter `", "Parameters"),
+        ("property `", "Names"),
+        ("alignment zones", "Alignment zones"),
+        ("stem", "Stems"),
+        ("guide", "Guides"),
+        ("axis `", "Axes"),
+        ("axis subsets", "Variable fonts"),
+        ("metric", "Metrics"),
+        ("visibility", "Master visibility"),
+        ("icon", "Master icons"),
+        ("italic angle", "Italic angle"),
+        ("settings", "Font settings"),
+        ("instance `", "Styles"),
+        ("master `", "Masters"),
+    ];
+    words.iter().find(|(part, _)| item.contains(part)).map_or_else(|| first_words(item), |(_, words)| (*words).to_owned())
+}
+
+/// The engine's own words up to the first explanation.
+fn first_words(words: &str) -> String {
+    let words = words.strip_prefix("the font's ").or_else(|| words.strip_prefix("the ")).unwrap_or(words);
+    let end = [": ", " (", ", ", "; ", " which ", " that "].iter().filter_map(|sign| words.find(sign)).min().unwrap_or(words.len());
+    capital(words.get(..end).unwrap_or(words))
+}
+
+/// `lines` for the pointer, the first few and how many more.
+fn named_lines(lines: &[&str]) -> String {
+    let mut out: Vec<String> = lines.iter().take(NAMED).map(|line| capital(line)).collect();
+    out.extend(lines.len().checked_sub(NAMED).filter(|more| *more > 0).map(|more| format!("+{more}")));
+    out.join("\n")
+}
+
 impl Losses {
     fn of(about: &Value) -> Losses {
-        let (rows, told) = list(about, "losses")
-            .iter()
-            .map(|loss| {
-                let what = text(loss, "what");
-                let (words, has) = short(what);
-                let glyphs: Vec<&str> = list(loss, "glyphs").iter().filter_map(Value::as_str).collect();
-                let all = loss.get("glyphCount").and_then(Value::as_u64).unwrap_or(glyphs.len() as u64);
-                let count = if glyphs.is_empty() { loss.get("entries").and_then(Value::as_u64).unwrap_or_default() } else { all };
-                let named = glyphs.iter().take(NAMED).copied().collect::<Vec<_>>().join(", ");
-                let items: Vec<&str> = list(loss, "items").iter().filter_map(Value::as_str).collect();
-                let told = match all.saturating_sub(NAMED as u64) {
-                    _ if glyphs.is_empty() && items.is_empty() => capital(what),
-                    _ if glyphs.is_empty() => {
-                        let mut lines: Vec<String> = items.iter().take(NAMED).map(|item| capital(item)).collect();
-                        lines.extend(items.len().checked_sub(NAMED).filter(|more| *more > 0).map(|more| format!("+{more}")));
-                        lines.join("\n")
+        let mut rows = Vec::new();
+        let mut told = Vec::new();
+        for loss in list(about, "losses") {
+            let what = text(loss, "what");
+            let items: Vec<&str> = list(loss, "items").iter().filter_map(Value::as_str).collect();
+            // Font information of many kinds comes as one loss: each kind is a row.
+            if !items.is_empty() && (what.contains("can't hold") || what.starts_with("font information")) {
+                let mut kinds: Vec<(String, Vec<&str>)> = Vec::new();
+                for item in items {
+                    let kind = kind(item);
+                    match kinds.iter_mut().find(|(other, _)| *other == kind) {
+                        Some((_, items)) => items.push(item),
+                        None => kinds.push((kind, vec![item])),
                     }
-                    0 => format!("{}\n{named}", capital(what)),
-                    more => format!("{}\n{named} +{more}", capital(what)),
-                };
-                (SignedRow { has, words, note: count.to_string() }, told)
-            })
-            .unzip();
+                }
+                for (words, items) in kinds {
+                    rows.push(SignedRow { has: Has::No, words, note: items.len().to_string() });
+                    told.push(named_lines(&items));
+                }
+                continue;
+            }
+            let (words, has) = short(what);
+            let glyphs: Vec<&str> = list(loss, "glyphs").iter().filter_map(Value::as_str).collect();
+            let all = loss.get("glyphCount").and_then(Value::as_u64).unwrap_or(glyphs.len() as u64);
+            let count = if glyphs.is_empty() { loss.get("entries").and_then(Value::as_u64).unwrap_or_default() } else { all };
+            let named = glyphs.iter().take(NAMED).copied().collect::<Vec<_>>().join(", ");
+            rows.push(SignedRow { has, words, note: count.to_string() });
+            told.push(match all.saturating_sub(NAMED as u64) {
+                _ if glyphs.is_empty() && items.is_empty() => capital(what),
+                _ if glyphs.is_empty() => named_lines(&items),
+                0 => format!("{}\n{named}", capital(what)),
+                more => format!("{}\n{named} +{more}", capital(what)),
+            });
+        }
         let offers_shapes = about.get("smartComponents").and_then(Value::as_u64).unwrap_or(0) > 0;
         Losses { rows, told, offers_shapes, shapes: false }
     }

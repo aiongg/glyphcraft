@@ -24,7 +24,7 @@ use super::{add_glyphs, names};
 
 const COMMAND: &str = "glyph.addGlyphs";
 /// What stands in the field while it is empty.
-const EXAMPLES: &str = "names, characters, uni0E01, A:Z, e+acutecomb=eacute";
+const EXAMPLES: &str = "names, characters, uni0E01, A:Z, e+acutecomb=eacute, a+030D";
 
 #[derive(Default)]
 pub struct Add {

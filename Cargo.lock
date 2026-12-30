@@ -4042,6 +4042,7 @@ name = "glyphcraft-glyphdata"
 version = "0.1.0-alpha.1"
 dependencies = [
  "miniz_oxide 0.8.9",
+ "unicode-normalization",
 ]
 
 [[package]]

@@ -300,7 +300,7 @@ impl Masters {
                 let (place, _) = ui.allocate_exact_size(vec2(width, HEAD), Sense::hover());
                 if self.naming.is_open() {
                     let mut inside = ui.new_child(UiBuilder::new().max_rect(place.shrink2(vec2(0.0, (HEAD - size::CONTROL) / 2.0))));
-                    sheet.name_line(&mut inside, cx, hand, answer, field, width, 1, None);
+                    sheet.name_line(&mut inside, cx, hand, answer, field, width, 1, None, Some("Name"));
                     self.naming.after(ui, place, &text);
                 } else {
                     let response = ui.interact(place, ui.scope_id().with("name"), Sense::click());
@@ -314,10 +314,12 @@ impl Masters {
                         let scale = (LARGE / f32::from(font.units_per_em.max(1))).min(inside.width() / word.width as f32);
                         let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(inside));
                         word.paint(&painter, cx, doc, &first.id, pos2(inside.left(), inside.center().y + LARGE * 0.3), scale, look.text);
+                    } else if text.is_empty() {
+                        words(ui, inside, "Name", look.quiet);
                     } else {
                         words(ui, inside, &text, look.text);
                     }
-                    if response.on_hover_cursor(egui::CursorIcon::Text).clicked() {
+                    if response.on_hover_cursor(egui::CursorIcon::Text).on_hover_text("Name").clicked() {
                         self.naming.open();
                         sheet.focus("name");
                     }

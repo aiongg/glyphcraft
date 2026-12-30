@@ -3,12 +3,14 @@
 use craft::ui::sections::{DialogRole, FooterBar, FooterButton};
 use egui::{Sense, Ui, vec2};
 use glyphcraft_kit::controls::{Face, or_return, words_as};
+use glyphcraft_kit::engine::lost_kerning::tells_pairs_left_out;
 use glyphcraft_kit::{Cx, Look, gap, icons, sentence, size};
 use glyphcraft_widgets::blocks::{Drawn, ProblemHit, ProblemRow, ProblemRows, StyleRow, StyleRows, folder_path};
 
 use super::carry::Done;
+use super::listed::Listed;
 use super::place::{ends, folders};
-use super::problems::{named, row, short};
+use super::problems::{empty_row, kerning_row, named, row, short};
 use super::{Export, ID};
 
 const SHOW: &str = if cfg!(target_os = "macos") { "Show in Finder" } else { "Show in Folder" };
@@ -63,10 +65,23 @@ impl Export {
         if !rows.is_empty() {
             StyleRows::new("written", &rows).show(ui);
         }
-        if let Some(font) = cx.font().filter(|_| !done.said.is_empty()) {
+        if let Some(font) = cx.font().filter(|_| !done.said.is_empty() || !done.empty.is_empty()) {
             ui.add_space(gap::L);
             let mut said: Vec<ProblemRow> = Vec::new();
+            if !done.empty.is_empty() {
+                said.push(empty_row(font, done.empty.len()));
+            }
+            // The rows that lead to a list of pairs, by their place.
+            let mut pairs: Vec<(usize, &str)> = Vec::new();
             for one in &done.said {
+                if !one.left_out && tells_pairs_left_out(&one.words) {
+                    let row = kerning_row(font, &one.words);
+                    if !said.iter().any(|other| other.words == row.words) {
+                        pairs.push((said.len(), &one.words));
+                        said.push(row);
+                    }
+                    continue;
+                }
                 let whole = sentence(&one.words);
                 let (name, words) = match one.words.replace('`', "") {
                     words if !one.left_out => Some(short(&one.words)).filter(|told| !told.1.is_empty()).unwrap_or((String::new(), words)),
@@ -82,10 +97,14 @@ impl Export {
                     None => said.push(row(font, false, glyph, &name, &words, &full)),
                 }
             }
-            if let Some(ProblemHit::Open(at)) = ProblemRows::new(&said).show(ui, Drawn::of(cx))
-                && let Some(name) = said.get(at).and_then(|row| row.glyph.as_deref())
-            {
-                self.opened.glyph(cx, name);
+            if let Some(ProblemHit::Open(at)) = ProblemRows::new(&said).show(ui, Drawn::of(cx)) {
+                if let Some(name) = said.get(at).and_then(|row| row.glyph.as_deref()) {
+                    self.opened.glyph(cx, name);
+                } else if let Some((_, words)) = pairs.iter().find(|(place, _)| *place == at) {
+                    *self.listed.borrow_mut() = Listed::kerning(font, words);
+                } else {
+                    *self.listed.borrow_mut() = Some(Listed::empty(font, &done.empty));
+                }
             }
         }
         ui.add_space(gap::L);

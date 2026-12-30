@@ -3,7 +3,8 @@
 //! `u1F600`), a range of two such items joined by a colon, a letter typed with its marks, or a glyph recipe.
 //!
 //! A recipe is a sum of parts, with the name of the new glyph after `=` or without it: `x+acutecomb=xacute`,
-//! `a+acutecomb`, `=a+030D`. Each part is a glyph name, a typed character or a code point (`030D`, `U+030D`). A sum
+//! `a+acutecomb`, `=a+030D`. Each part is a glyph name, a typed character or a code point (`030D`, `uni030D`, in either case; not
+//! `U+030D`, whose plus would be read as one of the sum). A sum
 //! without a name gets the name of what it adds up to: `aacute` where the letter and its marks have a character of
 //! their own, else the names of the parts joined with underscores (`a_verticallineabovecomb`, `f_b`). A letter typed
 //! with its marks is read as such a sum.
@@ -279,18 +280,20 @@ pub fn sum(data: &GlyphData, text: &str) -> Result<Sum, String> {
         Some(name) => Some(name.to_string()),
     };
     let mut parts = Vec::new();
-    let mut words = left.split('+').peekable();
-    while let Some(word) = words.next() {
-        // `U+030D` has a plus of its own. Only four digits and more: `u+be` are two letters.
-        let digits = |next: &&str| (4..=6).contains(&next.len()) && next.bytes().all(|b| b.is_ascii_hexdigit());
-        let code = if matches!(word, "U" | "u") { words.next_if(digits) } else { None };
-        match code {
-            Some(digits) => {
-                let code = typed_code_point(&format!("U+{digits}")).ok_or_else(|| format!("U+{digits} is no character"))?;
-                parts.push(data.nice_name(code));
-            }
-            None => part_names(data, word, &mut parts)?,
+    let words: Vec<&str> = left.split('+').take(MAX_PARTS + 1).collect();
+    for (at, word) in words.iter().enumerate() {
+        // `U+030D` could be a code or the letter U with a mark. Only four digits and more: `u+be` are two letters.
+        let digits = |next: &&&str| (4..=6).contains(&next.len()) && next.bytes().all(|b| b.is_ascii_hexdigit());
+        if matches!(*word, "U" | "u")
+            && let Some(digits) = words.get(at + 1).filter(digits)
+        {
+            let clear = match words.get(..at) {
+                Some(before) if !before.is_empty() => format!("{}+{digits}", before.join("+")),
+                _ => format!("uni{digits}"),
+            };
+            return Err(format!("`{word}+{digits}` can be read in two ways here: write `{clear}`"));
         }
+        part_names(data, word, &mut parts)?;
         if parts.len() > MAX_PARTS {
             return Err(format!("a recipe has at most {MAX_PARTS} parts"));
         }
@@ -455,7 +458,9 @@ mod tests {
             ("a+acutecomb", "aacute"),
             ("a+verticallineabovecomb", "a_verticallineabovecomb"),
             ("=a+030D", "a_verticallineabovecomb"),
-            ("a+U+030D", "a_verticallineabovecomb"),
+            ("a+uni030D", "a_verticallineabovecomb"),
+            ("a+030d", "a_verticallineabovecomb"),
+            ("a+uni030d", "a_verticallineabovecomb"),
             ("a+\u{30D}", "a_verticallineabovecomb"),
             ("a.sc+acutecomb", "aacute.sc"),
             ("f+b", "f_b"),
@@ -466,10 +471,10 @@ mod tests {
         }
         assert_eq!(glyphs("la\u{30D}h"), ["l", "a_verticallineabovecomb", "h"]);
         let named = Sum { parts: vec!["a".into(), "verticallineabovecomb".into()], target: Some("a.poj".into()) };
-        assert_eq!(sum(&d, "a+U+030D=a.poj"), Ok(named.clone()));
+        assert_eq!(sum(&d, "a+uni030d=a.poj"), Ok(named.clone()));
         assert_eq!(sum(&d, "a\u{30D}=a.poj"), Ok(named));
         let long = vec!["a"; MAX_PARTS + 1].join("+");
-        for bad in ["a+", "+a", "a+b=", "a=b=c", "a=b+c", "a.sc+b", "a+b\u{e9}", "a+U+FFFFFF", "=", long.as_str()] {
+        for bad in ["a+", "+a", "a+b=", "a=b=c", "a=b+c", "a.sc+b", "a+b\u{e9}", "a+U+030D", "a+u+030d", "=", long.as_str()] {
             let r = resolve(&d, &parse(bad).unwrap(), false).unwrap();
             assert!(r.glyphs.is_empty() && r.skipped.len() == 1 && !r.skipped.iter().any(|s| s.reason.contains("\\u")), "{bad}: {r:?}");
         }

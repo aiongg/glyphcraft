@@ -12,7 +12,7 @@ use craft::ui::runtime::windows::{WindowAction, WindowHost};
 use craft::ui::shell::DocumentWindow;
 use egui::{Context, Rect, Ui, Vec2, ViewportCommand, ViewportId};
 use glyphcraft_kit::engine::DocState;
-use glyphcraft_kit::{Desk, Value, json, plain};
+use glyphcraft_kit::{Desk, Value, is_code_name, json, plain};
 use glyphcraft_state::Front;
 
 use crate::app::App;
@@ -188,11 +188,14 @@ impl App {
         }
     }
 
-    /// Whether something of its file didn't come into the font. A finished font never has all of its source.
+    /// Whether something of its file is known not to have come into the font. A finished font whose glyphs have code names had
+    /// others in its source.
     fn lacks(&mut self, font: u64) -> bool {
         let report = self.session.query("document.openReport", &json!({ "document": font })).unwrap_or_default();
         let warned = report.get("warnings").and_then(Value::as_array).is_some_and(|warnings| !warnings.is_empty());
-        warned || report.get("viewOnly").and_then(Value::as_bool) == Some(true)
+        let finished = report.get("viewOnly").and_then(Value::as_bool) == Some(true);
+        let mut documents = self.session.documents().iter();
+        warned || finished && documents.any(|doc| doc.id == font && doc.font.glyphs.iter().any(|glyph| is_code_name(&glyph.name)))
     }
 
     /// Opens a font with an engine command, in a window of its own.

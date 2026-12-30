@@ -21,6 +21,8 @@ pub struct Job {
     pub what: What,
     pub folder: String,
     pub choices: Choices,
+    /// The exported glyphs that have a character but no drawing.
+    pub empty: Vec<String>,
 }
 
 pub enum What {
@@ -65,6 +67,7 @@ pub struct Done {
     pub folder: String,
     pub written: Vec<Written>,
     pub said: Vec<Said>,
+    pub empty: Vec<String>,
 }
 
 impl Done {
@@ -157,8 +160,8 @@ fn size_of(file: &Value) -> u64 {
 
 /// Runs the job. A run that fails leaves the files as they were; the error says so where it could not.
 pub fn carry_out(session: &mut Session, job: Job) -> Result<Done, String> {
-    let Job { what, folder, choices } = job;
-    let mut done = Done { folder: folder.clone(), ..Done::default() };
+    let Job { what, folder, choices, empty } = job;
+    let mut done = Done { folder: folder.clone(), empty, ..Done::default() };
     match what {
         What::Fonts(fonts) => {
             // The single fonts of a collection are written aside and removed again.

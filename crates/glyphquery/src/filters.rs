@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::rules::{GroupKind, Property, Rule, RuleNode, RuleOp, RuleTree, RuleValue};
 use crate::{MAX_FILTER_NAME_BYTES, MAX_FILTERS, MAX_FOLDER_DEPTH, MAX_LIST_NAMES, QueryError, fail, short};
-use glyphcraft_glyphdata::{GlyphData, MAX_NAME_BYTES};
+use glyphcraft_glyphdata::{GlyphData, MAX_NAME_BYTES, items};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -111,20 +111,18 @@ pub fn list_names<'a>(texts: impl IntoIterator<Item = &'a str>) -> Result<Vec<St
     Ok(out)
 }
 
-/// A list filter takes characters as well as names: each one-character word that names no glyph becomes the glyph
-/// data's name for that character. ASCII letters stay, being names themselves. Repeats are dropped.
+/// A list filter takes characters as well as names: each word of letters beyond ASCII that names no glyph becomes the glyph
+/// data's names for them, a letter with its marks one name. ASCII letters stay, being names themselves. Repeats are dropped.
 pub fn name_list_characters(names: Vec<String>, data: &GlyphData, has_glyph: impl Fn(&str) -> bool) -> Vec<String> {
     let mut seen = HashSet::new();
     let mut out = Vec::with_capacity(names.len());
     for name in names {
-        let mut chars = name.chars();
-        let name = match (chars.next(), chars.next()) {
-            (Some(c), None) if !c.is_ascii_alphabetic() && !has_glyph(&name) => data.nice_name(u32::from(c)),
-            _ => name,
+        let read = (!name.is_ascii() && !has_glyph(&name)).then(|| items::parse(&name).and_then(|read| items::resolve(data, &read, false)));
+        let read = match read {
+            Some(Ok(read)) if !read.glyphs.is_empty() => read.glyphs.into_iter().map(|glyph| glyph.name).collect(),
+            _ => vec![name],
         };
-        if seen.insert(name.clone()) {
-            out.push(name);
-        }
+        out.extend(read.into_iter().filter(|name| seen.insert(name.clone())));
     }
     out
 }

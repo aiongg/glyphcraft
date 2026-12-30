@@ -92,11 +92,15 @@ pub fn split_first_dot(name: &str) -> (&str, Option<&str>) {
     name.split_once('.').map_or((name, None), |(base, suffix)| (base, Some(suffix)))
 }
 
-/// A code point in any spelling somebody types one: `uni1E55`, `u1F600`, `U+1E55`, `0x26C`, `1E55`. Without a sign in front,
+/// A code point in any spelling somebody types one: `uni1E55`, `uni1e55`, `u1F600`, `U+1E55`, `0x26C`, `1E55`. Without a sign in front,
 /// four to six digits count only where they can't be a name: they begin with a number, or are capitals that hold one.
 pub fn typed_code_point(word: &str) -> Option<u32> {
     if let Some(code) = parse_code_point_name(word) {
         return Some(code);
+    }
+    // `uni030d`: a digit makes sure that it is no word.
+    if let Some(digits) = word.strip_prefix("uni").filter(|digits| digits.len() == 4 && digits.bytes().any(|b| b.is_ascii_digit())) {
+        return u32::from_str_radix(digits, 16).ok().filter(|code| char::from_u32(*code).is_some());
     }
     let signed = ["U+", "u+", "0x", "0X"].iter().find_map(|sign| word.strip_prefix(sign));
     let digits = signed.unwrap_or(word);

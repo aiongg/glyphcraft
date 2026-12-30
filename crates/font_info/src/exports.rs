@@ -412,7 +412,12 @@ impl Exports {
         // A field that was open for other entries is dropped.
         let of = of.to_string();
         let Some((_, mut typed)) = self.typed.take().filter(|(for_these, _)| *for_these == of) else {
-            draw(ui, inside);
+            if text.is_empty() {
+                glyphcraft_kit::controls::words(ui, inside, name, look.quiet);
+            } else {
+                draw(ui, inside);
+            }
+            let response = response.on_hover_text(name);
             // The page still shows the entries before for a moment, and a field opened then would be dropped with them.
             if response.clicked() || !self.sheet.is_late() && std::mem::take(&mut self.renaming) {
                 self.typed = Some((of, text.to_owned()));

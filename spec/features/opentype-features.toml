@@ -165,6 +165,7 @@ details = [
   "**Letter forms:** `.sc` `.smcp` `.c2sc` small capitals; `.pc` `.c2pc` petite capitals; `.ss01`–`.ss20`, `.cv01`–`.cv99`, `.swsh`, `.titl`, `.hist`, `.ornm`",
   "**Capitals:** `.case` gives forms for text in capitals",
   "**Figures:** the endings in 7.1.7; `oneovertwo` and similar make fractions; `ordfeminine`, `ordmasculine` make ordinals",
+  "**Letters with marks:** a letter and marks in the name, such as `a_verticallineabovecomb`, get a rule in `ccmp`. *(ours)*",
   "**Ligatures:** names with `_` (7.1.2); `.liga`, `.dlig`, `.rlig`, `.hlig`",
   "**Languages:** `.loclXXX`, and the glyphs listed in 7.1.4; the list of scripts and languages",
   "**Arabic and similar:** `.init`, `.medi`, `.fina`, `.isol` by place in the word; lam-alef ligatures",

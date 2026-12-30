@@ -60,6 +60,8 @@ ref = "Glyphs"
 details = [
   "Separate items with spaces or new lines: names, characters or codes such as `uni0416`.",
   "A range: `uni0410:uni044F`. A recipe: `E+acutecomb=Eacute`.",
+  "The name of a recipe can be left out, and its parts can be names, characters or codes: `a+acutecomb` gives `aacute`, `a+030D` or `a+uni030d` gives `a_verticallineabovecomb`, `f+b` gives `f_b`. *(ours)*",
+  "A letter typed with marks, such as a̍, is one glyph: the character if there is one, otherwise a glyph built from the letter and its marks. *(ours)*",
   "Name, Unicode and category fill in by themselves. Accented letters arrive built, with any missing parts. *(ours)*",
   "A Cyrillic or Greek letter that looks like a Latin one arrives built from it.",
   "Han characters, kana and Hangul arrive as wide as the em, with sidebearings 0. Other empty glyphs are 600 wide.",
