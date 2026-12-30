@@ -363,8 +363,8 @@ pub fn add(s: &mut Session, p: &Params, drawings: Vec<Drawing>, options: &Option
         return Err(p.bad(format!("the font would have more than {MAX_GLYPHS} glyphs")));
     }
     let there = font.glyphs.iter().find(|g| g.name == "space" || g.unicodes.contains(&0x20)).map(|g| g.name.clone());
-    // The space of a font that has no drawing yet is the usual one of new fonts: nobody chose it.
-    let begun = font.glyphs.iter().any(|g| drawn(font, &g.name, &master).is_some());
+    // The space of a font where nothing but `.notdef` is drawn is the usual one of new fonts: nobody chose it.
+    let begun = font.glyphs.iter().any(|g| g.name != ".notdef" && drawn(font, &g.name, &master).is_some());
     let space = options.space.filter(|width| *width > 0.0 && !(begun && there.is_some()));
 
     // A UFO holds its pictures. Beside another font they are files, written before the font names them.
@@ -458,6 +458,12 @@ fn turn(font: &mut Font, letters: &HashSet<String>) {
     let own: Vec<Turning> = turns::found(font).into_iter().filter(|one| letters.contains(&one.glyph)).collect();
     turns.letters.retain(|there| own.iter().all(|one| one.glyph != there.glyph));
     turns.letters.extend(own);
+    // Very many letters are looked for less far back; more than that take no turns, as for the command that sets them.
+    turns.reach =
+        (1..=turns.reach).rev().find(|reach| turns::rules(&turns::Turns { reach: *reach, ..turns.clone() }) <= turns::MAX_TURN_RULES).unwrap_or(0);
+    if turns.reach == 0 {
+        return;
+    }
     font.features = Arc::new(turns::write(&font.features, &turns, font));
 }
 

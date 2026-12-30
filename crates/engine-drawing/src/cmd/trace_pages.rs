@@ -281,7 +281,7 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
     let wanted = |name: &str| only.as_ref().is_none_or(|only| only.contains(&name));
     let letters: Vec<(&String, &Vec<Place>)> = examples.iter().filter(|(name, _)| wanted(name)).collect();
     if letters.is_empty() {
-        return Err(p.bad("no letters were found on the pages"));
+        return Err(p.bad("no letter of the pages has a name: give `text`, or fonts to compare with"));
     }
     let of = |name: &str| single.get(name).copied().unwrap_or(of_all);
     let choices = beside(letters.len(), "Choosing drawings", |n, cancel| {
