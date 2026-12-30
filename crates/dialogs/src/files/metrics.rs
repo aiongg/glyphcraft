@@ -188,7 +188,7 @@ impl Part for Metrics {
                 let change = |(was, then): (u64, u64)| format!("{} → {}", grouped(was), grouped(then));
                 let holds = counts.holds;
                 let spacing = Count::Words(format!("{} {}", grouped(counts.spacing), noun(counts.spacing, "glyph", "glyphs")));
-                let no_spacing = if holds.font { "Fonts give kerning and groups only" } else { "No spacing in this file" };
+                let no_spacing = if holds.font { "No spacing in this font" } else { "No spacing in this file" };
                 let kerning = Count::Words(format!("{} {}", change(counts.pairs), noun(counts.pairs.1, "pair", "pairs")));
                 let glyphs = holds.font && (ends(question, "glyphs") || ends(question, "glyphspackage"));
                 let no_kerning = if glyphs { "A .glyphs file gives groups only" } else { "No kerning in this file" };
