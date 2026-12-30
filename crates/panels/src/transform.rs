@@ -622,8 +622,8 @@ impl Transform {
     /// The narrow button between two numbers that can go together: 0 the sizes, 1 the strokes, 2 the serifs.
     fn lock(&self, ui: &mut Ui, cx: &Cx<'_>, pair: usize, linked: [bool; 3], on: bool) {
         let locked = linked.get(pair).copied().unwrap_or(false);
-        let tip = if locked { "Unlock" } else { "Lock Together" };
-        let (icon, name) = (if locked { "lock" } else { "lock-open" }, ["Size", "Strokes", "Serifs"].get(pair).copied().unwrap_or(""));
+        let tip = if locked { "Unlink" } else { "Link" };
+        let (icon, name) = (if locked { "link" } else { "link-broken" }, ["Size", "Strokes", "Serifs"].get(pair).copied().unwrap_or(""));
         let (rect, response) = ui.allocate_exact_size(vec2(LOCK, size::CONTROL), if on { Sense::click() } else { Sense::hover() });
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, on, format!("{tip}: {name}")));
         let look = Look::of(ui);

@@ -311,7 +311,7 @@ impl Shown<'_> {
             W => self.size(ui, "W", "Width of the Selection", "width", "scaleX", *lock),
             H => self.size(ui, "H", "Height of the Selection", "height", "scaleY", *lock),
             Lock => {
-                if icon_button(ui, if *lock { "lock" } else { "lock-open" }, "Keep Proportions", self.boxed()) {
+                if icon_button(ui, if *lock { "link" } else { "link-broken" }, "Keep Proportions", self.boxed()) {
                     *lock = !*lock;
                 }
             }

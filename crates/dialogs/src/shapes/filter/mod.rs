@@ -798,7 +798,7 @@ fn field(ui: &mut Ui, kind: Kind, field: &Field, values: &mut Values, stem: Opti
             let number =
                 Num::new(field.label, kind.number(values, field.key).clamp(least, most)).enabled(used && open).icon(ACROSS).between(least, most);
             let entered = number.live(ui, size::FIELD).map(|value| json!(value.clamp(least, most)));
-            let (icon, tip) = if open { ("lock-open", "Use the Same Number") } else { ("lock", "Use Its Own Number") };
+            let (icon, tip) = if open { ("link-broken", "Use the Same Number") } else { ("link", "Use Its Own Number") };
             if icon_toggle(ui, icon, tip, !open) {
                 values.insert(lock, json!(open));
                 return Some((field.key, if open { Value::Null } else { json!(kind.number(values, field.key)) }));
