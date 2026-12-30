@@ -63,10 +63,9 @@ pub fn colored(painter: &Painter, doc: &DocState, (glyph, master): (&str, &str),
 
 /// [`colored`] with the letter placed in `rect` as the outline of a cell is (`Letters::paint_in`).
 pub fn colored_in(painter: &Painter, doc: &DocState, (glyph, master): (&str, &str), rect: Rect, text: Color32) -> bool {
-    let upm = f32::from(doc.font.units_per_em.max(1));
-    let scale = rect.height() / (upm * 1.5);
+    let (scale, baseline) = glyphcraft_kit::letters::cell_place(doc, rect);
     let width = doc.font.glyph(glyph).and_then(|g| g.layers.iter().find(|layer| layer.id == master)).map_or(0.0, |layer| layer.width);
-    let at = pos2(rect.center().x - width as f32 * scale / 2.0, rect.top() + rect.height() * 0.74);
+    let at = pos2(rect.center().x - width as f32 * scale / 2.0, baseline);
     colored(&painter.with_clip_rect(painter.clip_rect().intersect(rect)), doc, (glyph, master), at, scale, text)
 }
 

@@ -525,6 +525,11 @@ pub fn plan_master(font: &Font, master_id: &str, switches: &Switches) -> ExportP
         if !glyph.export {
             continue;
         }
+        let read = crate::follow::settled(font, glyph);
+        if let Some((_, other)) = read.lost.iter().find(|(master, _)| master == master_id) {
+            plan.problems.push(warning(Some(&glyph.name), left_out(font, master_id, other)));
+        }
+        let glyph = read.glyph.as_ref();
         let own = match &palettes {
             Some(_) => {
                 let mut notes = Vec::new();
@@ -609,6 +614,12 @@ pub fn plan_master(font: &Font, master_id: &str, switches: &Switches) -> ExportP
         }
     }
     plan
+}
+
+/// Why a letter has no color: the parts of its drawings differ between two masters.
+pub fn left_out(font: &Font, master: &str, other: &str) -> String {
+    let name = |id: &str| font.master(id).map_or_else(|_| id.to_string(), |m| font.master_label(m).to_string());
+    format!("it has no color: its color drawings of `{}` and `{}` don't have the same parts", name(master), name(other))
 }
 
 fn warning(glyph: Option<&str>, message: String) -> Problem {

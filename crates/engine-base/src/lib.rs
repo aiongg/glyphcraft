@@ -1167,6 +1167,7 @@ impl Session {
             }
         }
         cmd::color_layers_follow_master(&mut next, &doc.font);
+        cmd::color_parts_follow(&mut next, &doc.font);
         glyphcraft_interp::reach::go_on_to_masters(&mut next, &doc.font);
         glyphcraft_model::axes::widen_stated_ranges(&mut next, &doc.font);
         if next.same_as(&doc.font) {

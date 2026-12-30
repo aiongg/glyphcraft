@@ -129,8 +129,9 @@ fn paint_undrawn(painter: &Painter, cx: &Cx<'_>, doc: &DocState, (name, master):
         return;
     }
     let upm = f64::from(font.units_per_em.max(1));
-    let scale = f64::from(rect.height()) / (upm * 1.5);
-    let origin = pos2(rect.center().x - (width * scale / 2.0) as f32, rect.top() + rect.height() * 0.74);
+    let (scale, baseline) = glyphcraft_kit::letters::cell_place(doc, rect);
+    let scale = f64::from(scale);
+    let origin = pos2(rect.center().x - (width * scale / 2.0) as f32, baseline);
     let painter = painter.with_clip_rect(painter.clip_rect().intersect(rect));
     let on_screen = |at: Point| pos2(origin.x + (at.x * scale) as f32, origin.y - (at.y * scale) as f32);
     for (part, placed) in undrawn {

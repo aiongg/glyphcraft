@@ -989,8 +989,14 @@ impl<'a> Catalog<'a> {
                 // A glyph may store any text as its script, and the sidebar lists it.
                 let used = self.subjects.iter().any(|s| s.props(&self.env).script.as_deref() == Some(script.as_str()));
                 let script = if used { script.clone() } else { check_script_id(script, self.env.data)? };
-                let member = Member::Pred(Expr::Test(Test::new(Attr::Script, Op::Eq, Literal::Str(script.clone()))?));
-                Ok((member, self.script_expected(&script)))
+                let of_script = Member::Pred(Expr::Test(Test::new(Attr::Script, Op::Eq, Literal::Str(script.clone()))?));
+                let expected = self.script_expected(&script);
+                // What the badge counts is listed too: a script's characters take in ones other scripts share.
+                let member = match &expected {
+                    Some(expected) => Member::Union(vec![of_script, Member::of_expected(expected)]),
+                    None => of_script,
+                };
+                Ok((member, expected))
             }
             [script, code] if script == COUNTRIES => {
                 let Some(country) = country(code) else { return fail(format!("there is no country `{}`", short(code))) };

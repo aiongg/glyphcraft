@@ -57,6 +57,8 @@ pub(super) struct List {
 pub(super) struct Done {
     /// A color that was clicked.
     pub used: Option<usize>,
+    /// A double click opened a color.
+    pub opened: bool,
     /// A color that was let go, and where.
     pub dropped: Option<(Pos2, usize)>,
 }
@@ -249,7 +251,7 @@ impl List {
         context_menu(ui, response, "Palette", |ui| self.menu(ui, cx, palettes, at));
     }
 
-    fn menu(&mut self, ui: &mut Ui, cx: &Cx<'_>, palettes: &Palettes<'_>, at: usize) {
+    pub(super) fn menu(&mut self, ui: &mut Ui, cx: &Cx<'_>, palettes: &Palettes<'_>, at: usize) {
         let count = palettes.all.len();
         let Some(palette) = palettes.all.get(at) else { return };
         let moved =
@@ -409,7 +411,7 @@ impl List {
         done: &mut Done,
     ) {
         if response.double_clicked() && fresh(ui) {
-            self.picking = Some((at, row));
+            (self.picking, done.opened) = (Some((at, row)), true);
         } else if response.clicked() && fresh(ui) {
             self.chosen = Some(row);
             done.used = Some(row);

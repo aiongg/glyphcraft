@@ -76,6 +76,7 @@ impl Strip {
     pub fn show(&mut self, ui: &mut Ui, rect: Rect, page: &Page<'_>, tab: &Tab, alone: bool) {
         let (cx, look) = (page.cx, &page.look);
         let Some(doc) = cx.doc() else { return };
+        self.styled.follow_palette(ui, cx);
         let (ground, ink) = self.styled.colors(look.paper, look.ink);
         let sliders = self.styled.shows == Shows::Sliders;
         let column = if sliders { SLIDERS.min(rect.width() / 2.0) } else { 0.0 };

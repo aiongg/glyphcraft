@@ -20,6 +20,7 @@ pub mod clipboard_hints;
 pub mod clipboard_masters;
 pub mod collection;
 pub mod collection_masters;
+pub mod color_follow;
 pub mod common;
 pub mod compile;
 pub mod compile_select;
@@ -140,6 +141,7 @@ pub use self::registry::{CommandTable, Hooks, Install, SlotInit, command_specs, 
 pub use self::shared::source_feature_dir;
 pub use self::text_preview_fonts::note_export;
 pub use crate::command_spec as cmd;
+pub use color_follow::color_parts_follow;
 pub use widths::color_layers_follow_master;
 
 use serde::Serialize;

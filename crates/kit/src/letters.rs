@@ -118,6 +118,78 @@ fn touched(font: &Font, changed: &HashSet<String>, known: &mut HashMap<String, b
 /// What stays free between a letter and the edge of its box.
 const EDGE: f32 = 3.0;
 
+/// The room of a cell above the baseline and below it, as parts of the em, in a font whose letters need no more; and the
+/// most it grows to, so that a few very tall letters don't make all of them small.
+const ABOVE: (f32, f32) = (1.11, 1.8);
+const BELOW: (f32, f32) = (0.39, 0.8);
+/// How deep components are followed for the height of a letter.
+const DEEP: usize = 4;
+
+thread_local! {
+    /// The room by font, so that it is measured once: an edit must not move every letter.
+    static ROOMS: RefCell<HashMap<(u64, u16, usize, usize), (f32, f32)>> = RefCell::default();
+}
+
+/// The room every cell of this font has above and below the baseline, in ems: the same for all, so that the tallest
+/// letters with their accents fit.
+pub fn cell_room(doc: &DocState) -> (f32, f32) {
+    let font = &doc.font;
+    let key = (doc.id, font.units_per_em, font.glyphs.len(), font.masters.len());
+    if let Some(room) = ROOMS.with(|rooms| rooms.borrow().get(&key).copied()) {
+        return room;
+    }
+    let mut heights = HashMap::new();
+    let (mut top, mut bottom) = (0.0_f64, 0.0_f64);
+    for glyph in font.glyphs.iter() {
+        let letter = glyph.unicodes.first().and_then(|code| char::from_u32(*code)).is_some_and(char::is_alphabetic);
+        if !letter {
+            continue;
+        }
+        for master in font.masters.iter() {
+            if let Some((low, high)) = heights_of(font, &glyph.name, &master.id, &mut heights, 0) {
+                (bottom, top) = (bottom.min(low), top.max(high));
+            }
+        }
+    }
+    let upm = f64::from(font.units_per_em.max(1));
+    let room = (((top / upm) as f32 + 0.04).clamp(ABOVE.0, ABOVE.1), ((-bottom / upm) as f32 + 0.04).clamp(BELOW.0, BELOW.1));
+    ROOMS.with(|rooms| rooms.borrow_mut().insert(key, room));
+    room
+}
+
+/// Lowest and highest point of a letter in a master, its components with it.
+fn heights_of(font: &Font, glyph: &str, master: &str, known: &mut HashMap<(String, String), Option<(f64, f64)>>, deep: usize) -> Option<(f64, f64)> {
+    let key = (glyph.to_owned(), master.to_owned());
+    if let Some(found) = known.get(&key) {
+        return *found;
+    }
+    let mut out: Option<(f64, f64)> = None;
+    let mut grow = |low: f64, high: f64| out = Some(out.map_or((low, high), |(a, b)| (a.min(low), b.max(high))));
+    let layer = font.glyph(glyph).and_then(|own| own.layers.iter().find(|layer| layer.id == master));
+    for shape in layer.into_iter().flat_map(|layer| &layer.shapes) {
+        match shape {
+            Shape::Path(path) => path.nodes.iter().for_each(|node| grow(node.y, node.y)),
+            Shape::Component(part) if deep < DEEP => {
+                if let Some((low, high)) = heights_of(font, &part.glyph, master, known, deep + 1) {
+                    let at = part.affine();
+                    let (a, b) = ((at * kurbo::Point::new(0.0, low)).y, (at * kurbo::Point::new(0.0, high)).y);
+                    grow(a.min(b), a.max(b));
+                }
+            }
+            _ => {}
+        }
+    }
+    known.insert(key, out);
+    out
+}
+
+/// The scale and the baseline with which a letter stands in a cell of `rect`.
+pub fn cell_place(doc: &DocState, rect: Rect) -> (f32, f32) {
+    let (above, below) = cell_room(doc);
+    let upm = f32::from(doc.font.units_per_em.max(1));
+    (rect.height() / (upm * (above + below)), rect.top() + rect.height() * above / (above + below))
+}
+
 impl Letters {
     fn fresh(&self, doc: &DocState) -> RefMut<'_, Kept> {
         RefMut::map(self.kept.borrow_mut(), |fonts| {
@@ -221,10 +293,9 @@ impl Letters {
 
     /// Fills a glyph as large as fits `rect` with the height of the em, in the middle of it.
     pub fn paint_in(&self, painter: &Painter, doc: &DocState, glyph: &str, master: &str, rect: Rect, colour: Color32) {
-        let upm = f32::from(doc.font.units_per_em.max(1));
-        let scale = rect.height() / (upm * 1.5);
+        let (scale, baseline) = cell_place(doc, rect);
         let width = doc.font.glyph(glyph).and_then(|g| g.layers.iter().find(|layer| layer.id == master)).map_or(0.0, |layer| layer.width);
-        let at = pos2(rect.center().x - width as f32 * scale / 2.0, rect.top() + rect.height() * 0.74);
+        let at = pos2(rect.center().x - width as f32 * scale / 2.0, baseline);
         self.paint(&painter.with_clip_rect(painter.clip_rect().intersect(rect)), doc, glyph, master, at, scale, colour);
     }
 

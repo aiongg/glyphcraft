@@ -32,6 +32,7 @@ pub mod assets;
 pub mod dark;
 pub mod error;
 pub mod export;
+pub mod follow;
 pub mod inline;
 pub mod layers;
 pub mod paint;

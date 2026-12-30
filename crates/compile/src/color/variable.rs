@@ -21,7 +21,8 @@
 use std::collections::HashMap;
 
 use glyphcraft_color::MAX_COLOR_LAYERS;
-use glyphcraft_color::export::{ColrPlan, Problem, ProblemKind, Switches, has_color_layers, plan_master};
+use glyphcraft_color::export::{ColrPlan, Problem, ProblemKind, Switches, has_color_layers, left_out, plan_master};
+use glyphcraft_color::follow::{settled_font, varies_between};
 use glyphcraft_color::layers::{ColorLayerKind, kind, with_kind};
 use glyphcraft_color::paint::{
     MasterPaints, Paint, PaintVariation, ShapeRef, inherits_color, interpolate_paint_attrs, numbered_shape_refs, same_structure, shape_refs,
@@ -127,6 +128,8 @@ pub fn interpolate_color_layers(
     if !has_color_layers(font) {
         return Ok(());
     }
+    let font = settled_font(font);
+    let font = font.as_ref();
     let Some(instance) = font.instances.get(index) else { return Ok(()) };
     // The instance font is made in the sub-space of the discrete axes the instance is in.
     let place = instance.location.in_order(&font.axes);
@@ -172,6 +175,10 @@ pub fn interpolate_color_layers(
             }
         }
         drop(target_glyph);
+        if let Some(other) = masters.iter().find(|m| weighs(m) != 0.0 && !varies_between(g, &origin, m)) {
+            warnings.push(format!("glyph `{}`: {}", g.name, left_out(font, &origin, other)));
+            continue;
+        }
         for (k, slot) in slots(font, g, &masters, warnings).into_iter().enumerate() {
             let mut name = format!("{}.colorlayer{k}", g.name);
             while !taken.insert(name.clone()) {
@@ -308,13 +315,17 @@ pub fn split_layer_glyphs(
     if !has_color_layers(font) {
         return Ok(None);
     }
-    let plan = plan_master(font, &origin, switches);
-    let Some(colr) = plan.colr.as_ref().filter(|_| !plan.refused()) else { return Ok(None) };
+    let font = settled_font(font);
+    let font = font.as_ref();
+    let mut plan = plan_master(font, &origin, switches);
+    let refused = plan.refused();
+    let Some(colr) = plan.colr.as_mut().filter(|_| !refused) else { return Ok(None) };
+    let others: Vec<&str> = designspace.masters().iter().map(|m| m.id.as_str()).filter(|m| *m != origin).collect();
+    leave_out_unvarying(font, colr, &origin, &others);
     let names = split_names(font, colr, &origin);
     if names.is_empty() {
         return Ok(None);
     }
-    let others: Vec<&str> = designspace.masters().iter().map(|m| m.id.as_str()).filter(|m| *m != origin).collect();
     let mut all: Vec<&str> = vec![origin.as_str()];
     all.extend(others.iter().copied());
     let scope = MasterPairs { masters: designspace.masters().iter().map(|m| m.id.clone()).collect(), indicators: true };
@@ -359,6 +370,19 @@ pub fn split_layer_glyphs(
         }
     }
     Ok(Some(out))
+}
+
+/// Takes out of `colr` (planned at `origin`) each glyph whose color drawings have other parts
+/// in one of `others`: its color would not follow the outline there. Gives a warning for each.
+pub fn leave_out_unvarying(font: &Font, colr: &mut ColrPlan, origin: &str, others: &[&str]) -> Vec<Problem> {
+    let mut problems = Vec::new();
+    colr.glyphs.retain(|cg| {
+        let Some(source) = font.glyph(&cg.glyph) else { return true };
+        let Some(other) = others.iter().find(|m| !varies_between(source, origin, m)) else { return true };
+        problems.push(Problem { kind: ProblemKind::Warning, glyph: Some(cg.glyph.clone()), message: left_out(font, origin, other) });
+        false
+    });
+    problems
 }
 
 /// The paint of each colour glyph of `colr` (planned at `origin`) at each of `others` (the
