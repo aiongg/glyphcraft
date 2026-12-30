@@ -215,7 +215,7 @@ fn a_session_shares_standard_input_with_nothing_else() {
     let script = dir.join("steps.txt");
     std::fs::write(&script, "glyphcraft-cli convert - --to ttf\n").unwrap();
     let script = script.to_str().unwrap();
-    let request = "{\"id\": 1, \"command\": \"glyph.newGlyph\", \"params\": {\"name\": \"one\"}}\n";
+    let request = "{\"id\": 1, \"command\": \"glyph.newGlyph\", \"params\": {\"name\": \"fromInput\"}}\n";
     for with in [
         &["--cmd", "glyph.newGlyph", "--params", "-", "--session"][..],
         &["--session", "--cmd", "glyph.newGlyph", "--params", "-"],
@@ -230,7 +230,7 @@ fn a_session_shares_standard_input_with_nothing_else() {
         assert!(stderr.contains("--session reads its requests from"), "{with:?}: {stderr}");
     }
     // Without a session, - still reads the parameters.
-    let (code, _, stderr) = cli_with(&["run", "--settings-dir", "", "--cmd", "glyph.newGlyph", "--params", "-"], "{\"name\": \"one\"}");
+    let (code, _, stderr) = cli_with(&["run", "--settings-dir", "", "--cmd", "glyph.newGlyph", "--params", "-"], "{\"name\": \"fromInput\"}");
     assert_eq!(code, 0, "{stderr}");
 }
 
