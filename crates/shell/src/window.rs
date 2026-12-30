@@ -326,12 +326,18 @@ pub fn show(ui: &mut Ui, app: &mut App) {
     let font = app.window.font.is_some();
     let shown = font && !app.window.bare;
     let place = app.window.bar_place();
+    let watched = app.watch().is_some();
     let (above, below) = (shown && place == BarPlace::Above, shown && place == BarPlace::Below);
     timed("the shell with all in it", || {
         AppShell::new(WindowKey::new(format!("font-{}", app.window.id)))
             .title_bar(every_pass, |ui, cx, app| timed("title", || title::show(ui, cx, app)))
             .top(Slot::new("glyphcraft.bar").size(SlotSize::OptionsBar).visible(above), every_pass, |ui, cx, app| {
                 timed("control bar", || bar::show(ui, cx, app))
+            })
+            .bottom(Slot::new("glyphcraft.watching").size(SlotSize::Content).visible(watched), every_pass, |ui, _, app| {
+                if let Some(watch) = app.watch() {
+                    watch.caption(ui);
+                }
             })
             .bottom(Slot::new("glyphcraft.bar.below").size(SlotSize::OptionsBar).visible(below), every_pass, |ui, cx, app| {
                 timed("control bar", || bar::show(ui, cx, app))

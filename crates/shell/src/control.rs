@@ -12,6 +12,8 @@
 //! | `app.answer {path, save?}` | answers the next file window with this path, without showing it |
 //! | `app.theme {dark}` | light or dark |
 //! | `app.mac-menus` | the menu bar a Mac would show, as text |
+//! | `app.caption {title, text?, number?, of?}` | with `--watch`: the task, and in one line what comes next |
+//! | `app.watch {speed?}` | with `--watch`: how fast the pointer goes and the letters come, 0.25 to 4; gives the speed |
 //! | `app.menu-rows` | every row of the menu bar: `none` when nobody has built it, `gray` with its reason, or `on` |
 //! | `app.drawing` | the open letter: width, nodes, components, anchors, guides and what is selected, for scripts that try the tools |
 //! | `app.fault {part, how?}` | makes a part fail on purpose: when it is shown, or as `how` says (`nested`, `locked`, `title`, `press`, `closed`); `step` is the next step, `app` the window itself |
@@ -21,7 +23,7 @@
 use std::collections::HashSet;
 
 use craft::automation::access::access_method;
-use craft::automation::control::{ControlChannel, Reply};
+use craft::automation::control::{ControlChannel, ControlRequest, Reply};
 use craft::automation::screenshot::{Finished, ScreenshotParams, settle_ms};
 use craft::automation::server::{Listening, listen};
 use craft::automation::synthetic::input_method;
@@ -33,6 +35,7 @@ use glyphcraft_kit::engine::model;
 use glyphcraft_kit::{Cx, Front, Value, json, list, times};
 
 use crate::app::App;
+use crate::watching::{Next, Watch, not_watched};
 
 pub struct Control {
     channel: ControlChannel,
@@ -41,6 +44,7 @@ pub struct Control {
     shots: u64,
     /// The windows of the system in the last frame.
     windows: HashSet<ViewportId>,
+    pub(crate) watch: Option<Watch>,
 }
 
 /// Where a request's answer comes from.
@@ -54,7 +58,8 @@ impl Control {
     pub fn listen(port: u16, token: String, ctx: &Context) -> Option<Control> {
         match listen(port, token, WindowHost::of(ctx)) {
             Ok((requests, listening)) => {
-                Some(Control { channel: ControlChannel::new(requests), _listening: listening, shots: 0, windows: HashSet::new() })
+                let channel = ControlChannel::new(requests);
+                Some(Control { channel, _listening: listening, shots: 0, windows: HashSet::new(), watch: Watch::of(ctx) })
             }
             Err(e) => {
                 log::error!("the control channel on port {port}: {e}");
@@ -69,20 +74,53 @@ impl Control {
         self.channel.captures.note_windows(&host, None);
         let finished = self.channel.captures.drain(motion::now(), None);
         self.finish(finished);
-        while let Some(request) = self.channel.next_request() {
-            let (reply, settle) = match answer(app, &host, &request.method, &request.params) {
-                Answer::Now(result) => (Reply::from_result(result), 0.0),
-                Answer::AfterInput => (Reply::AfterInput, 0.0),
-                Answer::Shot(params, window) => {
-                    self.shots = self.shots.wrapping_add(1);
-                    (Reply::screenshot(self.shots, params, window), settle_ms(ctx.global_style().animation_time))
+        match self.watch.take() {
+            Some(mut watch) => {
+                self.answer_watched(&mut watch, app, ctx, &host);
+                self.watch = Some(watch);
+            }
+            None => {
+                while let Some(request) = self.channel.next_request() {
+                    self.answer_one(app, ctx, &host, request);
                 }
-            };
-            self.channel.settle(request, reply, None, settle);
+            }
         }
         if self.channel.waiting() > 0 {
             ctx.request_repaint();
         }
+    }
+
+    fn answer_one(&mut self, app: &mut App, ctx: &Context, host: &WindowHost, request: ControlRequest) {
+        let (reply, settle) = match answer(app, host, &request.method, &request.params) {
+            Answer::Now(result) => (Reply::from_result(result), 0.0),
+            Answer::AfterInput => (Reply::AfterInput, 0.0),
+            Answer::Shot(params, window) => {
+                self.shots = self.shots.wrapping_add(1);
+                (Reply::screenshot(self.shots, params, window), settle_ms(ctx.global_style().animation_time))
+            }
+        };
+        self.channel.settle(request, reply, None, settle);
+    }
+
+    /// One request after the other, each once the one before it is answered.
+    fn answer_watched(&mut self, watch: &mut Watch, app: &mut App, ctx: &Context, host: &WindowHost) {
+        watch.look_around(ctx, host);
+        loop {
+            if watch.is_free() {
+                if self.channel.waiting() > 0 {
+                    break;
+                }
+                let Some(request) = self.channel.next_request() else { break };
+                watch.begin(request);
+            }
+            match watch.advance(app, host) {
+                Next::Wait => break,
+                Next::Answer(request) => self.answer_one(app, ctx, host, request),
+                Next::Done(request, result) => self.channel.settle(request, Reply::from_result(result), None, 0.0),
+                Next::AfterInput(request) => self.channel.settle(request, Reply::AfterInput, None, 0.0),
+            }
+        }
+        watch.wake(ctx);
     }
 
     pub fn after_ui(&mut self, ctx: &Context) {
@@ -96,6 +134,9 @@ impl Control {
             host.cancel_injected();
         }
         self.windows = windows;
+        if let Some(watch) = &mut self.watch {
+            watch.note_withdrawn(&host);
+        }
         self.channel.poll_input(&host);
         self.channel.poll_access_trees(ctx);
     }
@@ -182,6 +223,7 @@ fn own(app: &mut App, method: &str, params: &Value) -> Result<Value, String> {
             app.files.answer(several.map_or_else(|| text("path").map(|path| vec![path.into()]), Ok)?, saves)?;
         }
         "app.mac-menus" => return Ok(json!(crate::native::as_text(app, &app.ctx))),
+        "app.caption" | "app.watch" => return not_watched(),
         "app.menu-rows" => return Ok(json!(crate::menus::as_list(app))),
         "app.theme" => {
             let dark = params.get("dark").and_then(Value::as_bool).ok_or("`dark` is missing")?;
