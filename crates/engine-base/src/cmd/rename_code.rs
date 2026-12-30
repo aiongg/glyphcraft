@@ -5,8 +5,9 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
+use crate::include_files::Included;
 use glyphcraft_features::per_master::{MasterCode, master_code};
-use glyphcraft_features::rename::{CodeUses, Scope, Subject, glyphs_in_files, rename_in_code};
+use glyphcraft_features::rename::{CodeUses, Scope, Subject, glyphs_in_file, rename_in_code};
 use glyphcraft_features::{EntryKind, EntryRef};
 use glyphcraft_model::{Features, Font, GlyphReference, RenameReport};
 use glyphcraft_spacing::kerning::GroupSide;
@@ -36,14 +37,15 @@ pub fn follow(command: &str, font: &mut Font, subject: &Subject, scope: Scope) -
 
 /// Runs `rename`, which renames the glyphs `pairs` of `font`, and follows it into the feature code
 /// `scope` asks for. With [`Scope::Nothing`] the report is the model's, which finds old names in
-/// the code as plain text. `files` are the texts of the included files ([`crate::include_files::texts`]), which are not
-/// rewritten: the report lists those that name an old glyph as still using it. `font` may be left half changed when this fails.
+/// the code as plain text. `files` are the included files ([`crate::include_files::for_rename`]): each that can be written
+/// gets its new text in [`Included::renamed`] unless the scope is [`Scope::Nothing`], and the report lists what the others
+/// name as still used. `font` may be left half changed when this fails.
 pub fn glyphs(
     command: &str,
     font: &mut Font,
     pairs: &[(String, String)],
     scope: Scope,
-    files: &[(String, Arc<str>)],
+    files: &mut [Included],
     rename: impl FnOnce(&mut Font) -> Result<RenameReport>,
 ) -> Result<RenameReport> {
     let map: HashMap<&str, &str> = pairs.iter().filter(|(a, b)| a != b).map(|(a, b)| (a.as_str(), b.as_str())).collect();
@@ -52,10 +54,14 @@ pub fn glyphs(
     }
     let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
     let known: HashSet<&str> = names.iter().map(String::as_str).collect();
-    let in_files = glyphs_in_files(files.iter().map(|(name, text)| (name.as_str(), &**text)), &known, &map);
+    let mut in_files = CodeUses::default();
+    for file in files {
+        let write = file.writable && scope != Scope::Nothing;
+        file.renamed = glyphs_in_file(&file.name, &file.text, &known, &map, write, &mut in_files).map(Arc::from);
+    }
     if scope == Scope::Nothing {
         let mut report = rename(font)?;
-        report.still_used.extend(in_files);
+        report.still_used.extend(in_files.still_used);
         return Ok(report);
     }
     // Out of the model's sight, which would report the names in the code as still used.
@@ -64,9 +70,10 @@ pub fn glyphs(
     font.features = features;
     let uses = follow(command, font, &Subject::Glyphs { known: &known, map: &map }, scope)?;
     report.updated.extend(uses.updated);
+    report.updated.extend(in_files.updated);
     let mut still_used = uses.still_used;
     still_used.append(&mut report.still_used);
-    still_used.extend(in_files);
+    still_used.extend(in_files.still_used);
     report.still_used = still_used;
     Ok(report)
 }

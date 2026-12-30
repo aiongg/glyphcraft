@@ -415,10 +415,11 @@ from the base record; the handbook adds the `.sc` / `.smcp` → small-capital ru
 
 #### Renaming
 
-`glyph.rename` re-runs resolution only when the base name changes (`eacute` → `plus` updates Unicode
-and category; `eacute.sc` → `eacute.pc` changes nothing else). Since unset properties are resolved
-live, "updating" means: drop nothing the user overrode, and let unset properties follow the new
-name. Whether the reference also rewrites stored Unicode values on rename is an open question.
+`glyph.rename` keeps the Unicode values unless the glyph data has one of its own for the new name of
+another letter (`eacute` → `plus`), and drops them when the name gets an ending (`a` → `a.ss01`).
+Since unset properties are resolved live, category and the rest follow the new name, and nothing the
+user overrode is dropped. Whether the reference does the same with stored Unicode values is an open
+question.
 
 Feature code written by hand follows a rename (ours): `updateFeatureCode: false` on `glyph.rename`,
 `edit.findAndReplace`, `glyph.updateGlyphInfo` and `font.renameGlyphsByNamelist` leaves it as it is.

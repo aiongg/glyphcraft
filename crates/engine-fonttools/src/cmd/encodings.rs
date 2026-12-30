@@ -538,9 +538,9 @@ fn rename_by_namelist(s: &mut Session, v: &Value) -> Result<Value> {
     if pairs.is_empty() && missing.is_empty() {
         return Ok(json!({"renamed": [], "created": [], "updated": [], "stillUsed": []}));
     }
-    let files = crate::include_files::active_texts(s)?;
+    let mut files = crate::include_files::for_rename(s)?;
     let report = s.edit_renaming("Rename Glyphs by Name List", |font, renames| {
-        let report = rename_code::glyphs(command, font, &pairs, scope, &files, |font| {
+        let report = rename_code::glyphs(command, font, &pairs, scope, &mut files, |font| {
             Ok(if pairs.is_empty() {
                 RenameReport::default()
             } else if update {
@@ -554,6 +554,7 @@ fn rename_by_namelist(s: &mut Session, v: &Value) -> Result<Value> {
         insert_by_sort_key(font, &data, fresh)?;
         Ok(report)
     })?;
+    crate::include_files::take_renamed(s, &files)?;
     let renamed: Vec<Value> = report.renamed.iter().map(|r| json!({"from": r.from, "to": r.to})).collect();
     Ok(
         json!({"renamed": renamed, "created": missing, "updated": rename_code::references(&report.updated), "stillUsed": rename_code::references(&report.still_used)}),

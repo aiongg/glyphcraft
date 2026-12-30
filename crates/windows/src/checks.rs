@@ -9,7 +9,7 @@ use egui::{Rect, RichText, ScrollArea, Sense, Ui, pos2, vec2};
 use glyphcraft_kit::dialog::{Button, Dialog, Given};
 use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, Value, gap, json, plain, size};
 use glyphcraft_widgets::blocks::{PickedGlyph, glyph_choice, marked_pair, warning};
-use glyphcraft_widgets::code_place::{show_exports, show_master, show_metrics, show_names};
+use glyphcraft_widgets::code_place::{show_code, show_exports, show_master, show_metrics, show_names};
 use glyphcraft_widgets::fields::{Cursor, typing_lines};
 
 use crate::opened::{Opened, Spotted};
@@ -145,6 +145,8 @@ enum Deed {
         param: String,
         value: f64,
     },
+    /// Opens the feature code at this error.
+    Code(Value),
 }
 
 impl Part for Checks {
@@ -198,6 +200,7 @@ impl Part for Checks {
                 counts: found.as_ref().map(|found| found.counts()),
                 on,
                 kinds: &kinds,
+                missed: found.as_ref().map_or(&[], |found| &found.missed),
                 chosen: self.chosen.as_deref(),
                 repairs: kinds_repaired(found.as_deref()).next().is_some(),
                 saves: found.is_some(),
@@ -449,6 +452,7 @@ impl Checks {
                     save(cx, Rc::clone(&self.state), Rc::clone(&found.report));
                 }
             }
+            Deed::Code(error) => show_code(ui, cx, &error),
             Deed::Select(names) => cx.desk(move |_, stand| {
                 stand.picked = names.into_iter().collect();
                 stand.front = glyphcraft_kit::state::Front::Glyphs;

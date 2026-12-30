@@ -99,37 +99,6 @@ fn describe(doc: &DocState, file: IncludedFile) -> File {
     File { name, path, code: Arc::from(shown(&stored)), stored, changed, conflict, locked, unread }
 }
 
-/// Why the file at `path` cannot be written, as far as that can be told before it is.
-fn write_refused(path: &Path) -> Option<String> {
-    if cfg!(target_arch = "wasm32") {
-        return Some("the browser has no file system".into());
-    }
-    if let Err(why) = file_access::check_write(path) {
-        return Some(why);
-    }
-    if !writable(path, false) {
-        return Some("the file is read-only".into());
-    }
-    path.parent().is_some_and(|folder| !writable(folder, true)).then(|| "its folder is read-only".into())
-}
-
-/// Whether the system lets this process write the file, or make files in the `folder`, at `path`. That depends on the
-/// user, the rights and the volume, so the system is asked; neither the file nor its time changes. A path where nothing
-/// is counts as writable: the write says what is wrong.
-#[cfg(unix)]
-fn writable(path: &Path, folder: bool) -> bool {
-    use rustix::fs::{Access as Right, access};
-    let right = if folder { Right::WRITE_OK | Right::EXEC_OK } else { Right::WRITE_OK };
-    access(path, right).map_or_else(|e| e == rustix::io::Errno::NOENT, |()| true)
-}
-
-/// As on Unix, for files alone: Windows marks usual folders as read-only, which says nothing about writing in them. The
-/// file is opened for writing and closed. One another program holds open counts as writable.
-#[cfg(not(unix))]
-fn writable(path: &Path, folder: bool) -> bool {
-    folder || !std::fs::OpenOptions::new().write(true).open(path).is_err_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied)
-}
-
 /// Whether writing `text` into the file at `path` would replace what was not read here (rule 2 of the module). A file that
 /// is gone counts as such; `Err` says why it cannot be read. A text can wait for a file that may not be read any more, so
 /// that is asked before anything is told of the file.

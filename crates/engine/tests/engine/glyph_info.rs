@@ -97,7 +97,7 @@ fn rename_converts_names_follows_the_data_and_refuses_clashes() {
     let r = run(&mut s, "glyph.rename", json!({"glyph": "A", "newName": "plus"}));
     assert_eq!(r["unicodes"], json!(["002B"]), "a new base name takes the data's code point");
     let r = run(&mut s, "glyph.rename", json!({"glyph": "plus", "newName": "plus.sc"}));
-    assert_eq!(r["unicodes"], json!(["002B"]), "a suffix change keeps the code points");
+    assert_eq!(r["unicodes"], json!([]), "a name that gets an ending loses the code points");
     let r = run(&mut s, "glyph.rename", json!({"glyph": "Z", "newName": "zzzz"}));
     assert_eq!(r["unicodes"], json!(["005A"]), "a name the data does not know keeps them");
     let r = run(&mut s, "glyph.rename", json!({"glyph": "Y", "newName": "uni0416"}));
@@ -216,7 +216,7 @@ fn find_and_replace_renames_all_or_nothing() {
     assert_eq!(r["renamed"].as_array().unwrap().len(), 3);
     let font = s.font().unwrap();
     assert!(font.glyph("a.ss01").is_some() && font.glyph("a").is_none());
-    assert_eq!(font.glyph("a.ss01").unwrap().unicodes, [0x61], "a suffix change keeps the code points");
+    assert!(font.glyph("a.ss01").unwrap().unicodes.is_empty(), "a name that gets an ending loses the code points");
     let b = font.glyph("B").unwrap();
     assert!(matches!(&b.layers[0].shapes[0], Shape::Component(c) if c.glyph == "part.ss01"), "references follow");
 

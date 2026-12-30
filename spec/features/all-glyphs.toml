@@ -127,7 +127,7 @@ details = [
   "Components, kerning, groups, sidebearing links and feature code follow the new name. *(ours)*",
   "A name already taken is refused, with a sentence at the field. *(ours)*",
   "Allowed: A to Z, digits, `.`, `_` and `-`. First a letter; `_` marks a helper glyph.",
-  "A new base name brings its Unicode and category. A new ending, such as `.sc` to `.pc`, changes neither.",
+  "The Unicode stays unless the new name has one of its own, and a name that gets an ending such as `.sc` loses it. A new base name brings its category.",
   "A typed `uni0041` becomes `A`. To keep your own names: *Use Custom Naming* in Font Info.",
   "An ending that no feature uses is pointed out, with the likely one. *(ours)*",
   "*Glyph › Update Glyph Info*: names, Unicode and categories follow the app’s glyph data again.",

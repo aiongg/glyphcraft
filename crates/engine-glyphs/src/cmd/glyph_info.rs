@@ -10,8 +10,8 @@
 
 pub use glyphcraft_engine_base::cmd::glyph_info::*;
 
+use crate::include_files::Included;
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
 
 use glyphcraft_features::rename::Scope;
 use glyphcraft_model::glyphdata::{
@@ -53,7 +53,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Rename Glyph",
             [],
             None,
-            "{glyph: name, newName: string, updateInfo?: bool (default true), updateFeatureCode?: bool (default true), dryRun?: bool (default false)} renames a glyph and every reference the font holds by name: components (corner, cap, segment and brush components too), metrics keys, kerning pairs, groups, the glyphOrder parameter, power guide links, math variants, the CID map, the glyph lists of a UFO's filters, and the rules and glyph lists of the designspace the font was read from. With updateInfo, a production, alternative or code-point name becomes the glyph data's nice name unless the font uses custom naming or the glyph has that name already, and when the base name (before the first dot) changes, the Unicode values become the glyph data's for the new name; another name of the same letter, and a name the glyph data does not know, keep them. The glyph then moves to the place the default sort order gives it. With updateFeatureCode the glyph names in the hand-written prefixes, classes and features follow as well, disabled entries included: rules, class members, ranges (written out when their new ends no longer stand for the same glyphs) and ${glyph:…} tokens. Comments, quoted text, predicate tokens and automatic entries (Update writes those) stay, and so do included files in any case; stillUsed lists the entries and included files that still name the glyph. Without it no feature code changes. Refused when the name is taken, breaks the naming rules, or an entry to rewrite is or would be over 4 MB. With dryRun the font stays as it is, and the reply is the one the real rename gives, so a dialog can list the uses the rename would update and those it leaves (`updated`, `stillUsed`) first → {glyph: the new name, typed: `newName` as given, unicodes: [hex], updated: [{name, place}], stillUsed: [{name, place}]}",
+            "{glyph: name, newName: string, updateInfo?: bool (default true), updateFeatureCode?: bool (default true), dryRun?: bool (default false)} renames a glyph and every reference the font holds by name: components (corner, cap, segment and brush components too), metrics keys, kerning pairs, groups, the glyphOrder parameter, power guide links, math variants, the CID map, the glyph lists of a UFO's filters, and the rules and glyph lists of the designspace the font was read from. With updateInfo, a production, alternative or code-point name becomes the glyph data's nice name unless the font uses custom naming or the glyph has that name already, and the Unicode values stay: they become the glyph data's only when it has one for the new name of another letter, and a name that gets an ending (after a dot) loses them. The glyph then moves to the place the default sort order gives it. With updateFeatureCode the glyph names in the hand-written prefixes, classes and features follow as well, disabled entries included: rules, class members, ranges (written out when their new ends no longer stand for the same glyphs) and ${glyph:…} tokens. Comments, quoted text, predicate tokens and automatic entries (Update writes those) stay, and so do included files in any case; stillUsed lists the entries and included files that still name the glyph. Without it no feature code changes. Refused when the name is taken, breaks the naming rules, or an entry to rewrite is or would be over 4 MB. With dryRun the font stays as it is, and the reply is the one the real rename gives, so a dialog can list the uses the rename would update and those it leaves (`updated`, `stillUsed`) first → {glyph: the new name, typed: `newName` as given, unicodes: [hex], updated: [{name, place}], stillUsed: [{name, place}]}",
             has_doc,
             rename
         ),
@@ -232,7 +232,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Find and Replace…",
             ["Edit", "Find"],
             Some("Cmd+Shift+F"),
-            "{glyphs: [names], find: string, replace: string, matchCase?: bool (default true), regex?: bool, updateFeatureCode?: bool (default true)} renames the glyphs by replacing every occurrence of `find` in their names with `replace`; an empty `find` appends `replace` to every name. With `matchCase` false, `find` matches regardless of case. Names without `find` stay. Each rename follows glyph.rename (references follow, with updateFeatureCode those in hand-written feature code too; Unicode values follow a changed base name) without converting to nice names. With `regex`, `find` is a regular expression and `replace` may name its groups as \\1 to \\9 (\\0: the whole match). If any result is taken, given twice or breaks the naming rules, nothing is renamed and the problems are listed → {renamed: [{from, to}], updated: [{name, place}], stillUsed: [{name, place}]}",
+            "{glyphs: [names], find: string, replace: string, matchCase?: bool (default true), regex?: bool, updateFeatureCode?: bool (default true)} renames the glyphs by replacing every occurrence of `find` in their names with `replace`; an empty `find` appends `replace` to every name. With `matchCase` false, `find` matches regardless of case. Names without `find` stay. Each rename follows glyph.rename (references follow, with updateFeatureCode those in hand-written feature code too; Unicode values as in glyph.rename) without converting to nice names. With `regex`, `find` is a regular expression and `replace` may name its groups as \\1 to \\9 (\\0: the whole match). If any result is taken, given twice or breaks the naming rules, nothing is renamed and the problems are listed → {renamed: [{from, to}], updated: [{name, place}], stillUsed: [{name, place}]}",
             has_doc,
             find_and_replace
         )
@@ -382,11 +382,22 @@ fn same_letter(data: &GlyphData, a: &str, b: &str) -> bool {
     a == b || data.canonical_name(a).is_some_and(|usual| data.canonical_name(b) == Some(usual))
 }
 
-/// The code points a glyph has after a rename: those it has while it stays the same letter, else the
-/// data's for the new name (`glyphName.renameUpdatesInfo`). The data gives none for an alternative name.
+/// Whether a name has an ending, as `a.sc` has and `.notdef` has not.
+fn has_ending(name: &str) -> bool {
+    name.find('.').is_some_and(|at| at > 0)
+}
+
+/// The code points a glyph has after a rename (`glyphName.renameUpdatesInfo`). They stay, unless the glyph data has one of
+/// its own for the new name of another letter. A name that gets an ending loses them: the glyph is an alternative then.
 fn renamed_unicodes(data: &GlyphData, old: &str, new: &str, stored: &[u32]) -> Vec<u32> {
-    let keeps = base_name(old) == base_name(new) || (!stored.is_empty() && same_letter(data, old, new));
-    if keeps { stored.to_vec() } else { data_unicodes(data, new, stored) }
+    let own = || data.lookup(new, &[]).unicode.map(|u| vec![u.value]);
+    if has_ending(new) && !has_ending(old) {
+        return own().unwrap_or_default();
+    }
+    if !stored.is_empty() && same_letter(data, old, new) {
+        return stored.to_vec();
+    }
+    own().unwrap_or_else(|| stored.to_vec())
 }
 
 /// Renames inside an edit: the names and references, those in the feature code of `scope`
@@ -399,7 +410,7 @@ fn apply_renames(
     pairs: &[(String, String)],
     codes: &HashMap<String, Vec<u32>>,
     scope: Scope,
-    files: &[(String, Arc<str>)],
+    files: &mut [Included],
 ) -> Result<RenameReport> {
     let report = rename_code::glyphs(command, font, pairs, scope, files, |font| Ok(rename_glyphs(font, pairs)?))?;
     for r in &report.renamed {
@@ -449,10 +460,10 @@ fn rename(s: &mut Session, v: &Value) -> Result<Value> {
     let codes = if update { renamed_unicodes(&data, old, &new, &glyph.unicodes) } else { glyph.unicodes.clone() };
     let pairs = vec![(old.to_string(), new.clone())];
     let by_name = HashMap::from([(new.clone(), codes)]);
-    let files = crate::include_files::active_texts(s)?;
+    let mut files = crate::include_files::for_rename(s)?;
     if dry_run {
         let mut copy = font.clone();
-        let report = apply_renames(command, &mut copy, &data, &pairs, &by_name, scope, &files)?;
+        let report = apply_renames(command, &mut copy, &data, &pairs, &by_name, scope, &mut files)?;
         // The real rename is refused by the lock check of `Session::edit`; say so here too.
         if let Some(name) = crate::locks::broken(&copy, font, &report.renamed, crate::locks::Lock::Stays) {
             return Err(crate::EngineError::Locked(name));
@@ -462,10 +473,11 @@ fn rename(s: &mut Session, v: &Value) -> Result<Value> {
         return Ok(json!({ "glyph": new, "typed": typed, "unicodes": unicodes, "updated": updated, "stillUsed": still_used }));
     }
     let report = s.edit_renaming("Rename Glyph", |font, renames| {
-        let report = apply_renames(command, font, &data, &pairs, &by_name, scope, &files)?;
+        let report = apply_renames(command, font, &data, &pairs, &by_name, scope, &mut files)?;
         renames.extend_from_slice(&report.renamed);
         Ok(report)
     })?;
+    crate::include_files::take_renamed(s, &files)?;
     let (_, updated, still_used) = report_json(&report);
     let unicodes: Vec<String> = s.font()?.glyph(&new).map(|g| g.unicodes.iter().map(|c| hex(*c)).collect()).unwrap_or_default();
     Ok(json!({ "glyph": new, "typed": typed, "unicodes": unicodes, "updated": updated, "stillUsed": still_used }))
@@ -528,12 +540,13 @@ fn find_and_replace(s: &mut Session, v: &Value) -> Result<Value> {
         let stored = font.glyph(old).map(|g| g.unicodes.clone()).unwrap_or_default();
         codes.insert(new.clone(), renamed_unicodes(&data, old, new, &stored));
     }
-    let files = crate::include_files::active_texts(s)?;
+    let mut files = crate::include_files::for_rename(s)?;
     let report = s.edit_renaming("Find and Replace", |font, renames| {
-        let report = apply_renames(command, font, &data, &pairs, &codes, scope, &files)?;
+        let report = apply_renames(command, font, &data, &pairs, &codes, scope, &mut files)?;
         renames.extend_from_slice(&report.renamed);
         Ok(report)
     })?;
+    crate::include_files::take_renamed(s, &files)?;
     let (renamed, updated, still_used) = report_json(&report);
     Ok(json!({ "renamed": renamed, "updated": updated, "stillUsed": still_used }))
 }
@@ -577,7 +590,7 @@ fn update_glyph_info(s: &mut Session, v: &Value) -> Result<Value> {
         }
         finals.push(nice);
     }
-    let files = crate::include_files::active_texts(s)?;
+    let mut files = crate::include_files::for_rename(s)?;
     let report = s.edit_renaming("Update Glyph Info", |font, renames| {
         for name in &names {
             let mut g = font.glyph_mut(name)?;
@@ -599,10 +612,11 @@ fn update_glyph_info(s: &mut Session, v: &Value) -> Result<Value> {
                 info.tidy();
             }
         }
-        let report = apply_renames(command, font, &data, &pairs, &HashMap::new(), scope, &files)?;
+        let report = apply_renames(command, font, &data, &pairs, &HashMap::new(), scope, &mut files)?;
         renames.extend_from_slice(&report.renamed);
         Ok(report)
     })?;
+    crate::include_files::take_renamed(s, &files)?;
     let (renamed, updated, still_used) = report_json(&report);
     Ok(json!({ "glyphs": finals, "renamed": renamed, "kept": kept, "updated": updated, "stillUsed": still_used }))
 }
