@@ -146,7 +146,7 @@ pub const MAX_CHAIN: usize = 32;
 /// Largest number a key may hold (an operand, a constant or an `@` height), in absolute value.
 pub const MAX_KEY_NUMBER: f64 = 1_000_000.0;
 /// The values a width key may give.
-pub const WIDTH_RANGE: std::ops::RangeInclusive<f64> = 0.0..=65_535.0;
+pub use glyphcraft_components::undrawn::WIDTH_RANGE;
 /// The values a sidebearing key may give.
 pub const SIDEBEARING_RANGE: std::ops::RangeInclusive<f64> = -32_768.0..=32_767.0;
 
