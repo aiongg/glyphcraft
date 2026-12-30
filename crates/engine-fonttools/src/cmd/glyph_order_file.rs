@@ -362,6 +362,22 @@ fn order_param(p: &Params<'_>) -> Result<Option<Vec<String>>> {
     Ok(None)
 }
 
+/// The names `wanted` as `names` has them, the glyph names of `font` by glyph id. `glyphs list` names a glyph without a name of its own,
+/// and one of several with the same name, in another way.
+fn as_named(font: &glyphcraft_tables::sfnt::SfntFont, names: &[String], wanted: Vec<String>) -> Result<Vec<String>> {
+    let known: std::collections::HashSet<&str> = names.iter().map(String::as_str).collect();
+    if wanted.iter().all(|name| known.contains(name.as_str())) {
+        return Ok(wanted);
+    }
+    let listed = crate::cmd::glyph_selector::sfnt_names(font)?;
+    let by_listed: std::collections::HashMap<&str, &String> = listed.iter().map(String::as_str).zip(names).collect();
+    let own = |name: String| match by_listed.get(name.as_str()) {
+        Some(own) if !known.contains(name.as_str()) => (*own).clone(),
+        _ => name,
+    };
+    Ok(wanted.into_iter().map(own).collect())
+}
+
 fn reorder_cmd(_: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("font.reorderGlyphs", v)?;
     let path = std::path::PathBuf::from(p.str("font")?);
@@ -374,7 +390,7 @@ fn reorder_cmd(_: &mut Session, v: &Value) -> Result<Value> {
         let font = binary(&p, input.kind, &input.bytes)?;
         let names = reorder::glyph_names(&font)?;
         let wanted = match (order, sort) {
-            (Some(list), _) => list,
+            (Some(list), _) => as_named(&font, &names, list)?,
             (None, Some(key)) => reorder::sort_order(&font, key)?,
             (None, None) => Vec::new(),
         };
