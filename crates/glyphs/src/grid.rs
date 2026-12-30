@@ -175,6 +175,7 @@ impl Glyphs {
             more: if lines.len() == more { lines } else { &[] },
             nameless: renaming || uses.is_some(),
             signs,
+            how: None,
         };
         let response = cell.show(ui, rect, cx, master);
         let name_at = GlyphCell::name_rect(rect, more);

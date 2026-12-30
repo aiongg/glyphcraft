@@ -188,6 +188,14 @@ pub struct GlyphCell<'a> {
     /// The name is left out while a field stands in its place.
     pub nameless: bool,
     pub signs: Signs,
+    /// What a click with a key held does here: the last line under the pointer.
+    pub how: Option<&'a str>,
+}
+
+/// The first line under the pointer: the name of a glyph and its codes.
+pub(crate) fn name_and_codes(name: &str, codes: impl Iterator<Item = u32>) -> String {
+    let codes: Vec<String> = codes.map(|code| format!("{code:04X}")).collect();
+    if codes.is_empty() { name.to_owned() } else { format!("{name}  {}", codes.join(" ")) }
 }
 
 impl GlyphCell<'_> {
@@ -260,10 +268,13 @@ impl GlyphCell<'_> {
         let said = self.paint_signs(ui, drawing, &look);
         let pointer = ui.input(|input| input.pointer.hover_pos());
         let under = |place: &Rect| pointer.is_some_and(|at| place.contains(at));
-        match said.into_iter().find(|(place, _)| under(place)) {
-            Some((_, words)) => response.on_hover_text(words),
-            None => response,
+        if !response.hovered() {
+            return response;
         }
+        let sign = said.into_iter().find(|(place, _)| under(place)).map(|(_, words)| words);
+        let first = name_and_codes(name, self.glyph.unicodes.iter().copied());
+        let lines: Vec<String> = [Some(first), sign, self.how.map(str::to_owned)].into_iter().flatten().collect();
+        response.on_hover_text(lines.join("\n"))
     }
 
     /// Where each sign stands, and what it says under the pointer.

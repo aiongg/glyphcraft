@@ -92,17 +92,22 @@ pub(crate) fn capital(script: &str) -> String {
     letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default()
 }
 
+/// What is searched, in the words of the query.
+pub(crate) fn search(overview: &Overview) -> Value {
+    let mut search = json!({ "query": overview.search, "matchCase": overview.match_case, "regex": overview.regex });
+    if let (Some(field), Some(search)) = (overview.field, search.as_object_mut()) {
+        search.insert("fields".into(), json!([field]));
+    }
+    search
+}
+
 /// What is asked of the engine for what the sidebar and the search say.
 pub(crate) fn query(overview: &Overview, master: &str) -> Value {
     let mut query = json!({ "entries": overview.entries, "master": master, "knownCompatibility": true, "work": COMPARED });
     if !overview.search.is_empty()
         && let Some(map) = query.as_object_mut()
     {
-        let mut search = json!({ "query": overview.search, "matchCase": overview.match_case, "regex": overview.regex });
-        if let (Some(field), Some(search)) = (overview.field, search.as_object_mut()) {
-            search.insert("fields".into(), json!([field]));
-        }
-        map.insert("search".into(), search);
+        map.insert("search".into(), search(overview));
     }
     let tags = overview.tags.iter().map(|tag| json!({ "property": "tags", "op": "is", "value": tag }));
     let rules: Vec<Value> = tags.chain(overview.to_review.then(review::rule)).collect();

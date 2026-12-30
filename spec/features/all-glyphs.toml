@@ -45,7 +45,7 @@ details = [
   "Each result: picture, what it is, when the font uses it, and the name. *(ours)*",
   "Several names at once: `a.sc f_i eacute`, then Return.",
   "The first row is exactly what you typed. Return takes it for names; for plain words, the best match. *(ours)*",
-  "On the Glyphs view the grid narrows as you type, within what the sidebar shows. ⊗ clears.",
+  "On the Glyphs view the grid narrows as you type, within what the sidebar shows. ⊗ clears. When only that leaves a glyph out, it is listed with *Show*. *(ours)*",
   "Options: only names, Unicode or glyph notes; match case; regular expression.",
 ]
 # Left out: Search hidden behind sidebar selection; separate Glyph Info table of the whole database.
@@ -103,6 +103,7 @@ details = [
   "The section is called *Glyph Sets*, as it holds scripts, languages, character sets and blocks, and not only languages. *(ours)*",
   "A country stands for its official and widely used languages: Taiwan for Mandarin, Taiwanese and Taroko. *(ours)*",
   "The missing glyphs can be added in the same step as the set. *(ours)*",
+  "The sidebar shows the languages that were added; all others are in *Add Glyph Sets*. *(ours)*",
   "Each set shows *have/of*, and ✓ when complete.",
   "Right-click a set: the missing glyphs, all selected. Click to pick some, ⌘A for all.",
   "Accented letters arrive built, with their anchors and any missing parts. *(ours)*",
@@ -355,6 +356,7 @@ details = [
   "Pale: empty. Red corner: masters don’t match. Line across: not exported.",
   "Padlock: locked. Dot: changed since the last save. Note sign: has a note. Ring: to review.",
   "Triangle: something is wrong, such as a missing component or a broken sidebearing link.",
+  "Point at a cell to read its name and code. *(ours)*",
   "Point at a sign to read what it means, what is wrong or what the note says. *(ours)*",
 ]
 # Left out: Badge for properties that differ from the glyph data; development statuses beside color labels.

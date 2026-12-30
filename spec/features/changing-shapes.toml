@@ -28,11 +28,11 @@ details = [
 id = "2.1.2"
 name = "Subtract or intersect"
 what = "Cut one shape out of another, or keep only the overlap."
-how = "Select both › control bar"
+how = "Select both › control bar, or menu *Path*"
 when = "v1"
 ref = "Glyphs"
 details = [
-  "*Subtract* cuts one shape out of the other. *Intersect* keeps only the area they share.",
+  "*Subtract* cuts one shape out of the other. *Intersect* keeps only the area they share. *Exclude*, in the menu, keeps both without that area.",
   "The result counts at once. To keep both shapes movable, use a mask.",
   "Open paths are left alone, with a message.",
   "Components must be decomposed first; a message says so.",

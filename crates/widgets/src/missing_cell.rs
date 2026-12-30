@@ -5,7 +5,7 @@ use glyphcraft_kit::controls::words_in;
 use glyphcraft_kit::engine::model::glyphdata::han_parts;
 use glyphcraft_kit::{Look, size};
 
-use crate::glyph_cell::{GlyphCell, LINE};
+use crate::glyph_cell::{GlyphCell, LINE, name_and_codes};
 
 pub struct MissingCell<'a> {
     pub name: &'a str,
@@ -57,6 +57,6 @@ impl MissingCell<'_> {
             let color = if self.chosen { look.hold } else { look.quiet.gamma_multiply(0.6) };
             words_in(ui, line, words, FontId::proportional(size::SMALL), color, Align2::CENTER_CENTER);
         }
-        response.on_hover_text(self.name)
+        response.on_hover_text(name_and_codes(self.name, self.code_point.into_iter()))
     }
 }

@@ -154,12 +154,13 @@ impl Glyphs {
         let width = WIDTH.min(page.width() * 0.9);
         let top = page.top() + page.height() * FROM_TOP;
         let room = Rect::from_min_max(egui::pos2(page.center().x - width / 2.0, top), egui::pos2(page.center().x + width / 2.0, page.bottom()));
-        match self.offer.show(ui, cx, room, &overview.search, &words) {
+        match self.offer.show(ui, cx, room, &overview.search, &shown::search(overview), &words) {
             Some(offer::Taken::Add(name)) => add(name, cx),
             Some(offer::Taken::Show(name)) => cx.desk(move |_, stand| {
                 stand.picked = Picked::from_iter([name]);
                 stand.overview.wish = Some(rows::SHOW);
             }),
+            Some(offer::Taken::All) => cx.desk(|_, stand| stand.overview.show_all()),
             None => {}
         }
     }

@@ -93,9 +93,10 @@ pub(crate) fn show(ui: &mut Ui, response: &Response, page: &Page<'_>, held: &Hel
             Some(clip @ ("cut" | "copy" | "paste" | "delete")) => letters(&ctx, cx, &right.glyph, place, clip),
             Some(form) if !several.is_empty() => {
                 let last = cx.tab().and_then(|tab| tab.selected_letters().concat().last().copied());
-                add_form(cx, several.clone(), last, form);
+                forms::add_to_line(cx, several.clone(), last, form);
             }
-            Some(form) => add_form(cx, vec![right.glyph.clone()], place, form),
+            // Without a place it is the open letter.
+            Some(form) => forms::add_to_line(cx, vec![right.glyph.clone()], place.or_else(|| cx.tab()?.open_place()), form),
             None => {}
         }
     });
@@ -426,7 +427,7 @@ fn text_row(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow) -> Option<L
         "delete" => line(row.label, Some(Act::Own("delete"))),
         // The clipboard goes to the cursor, which only the Text tool has.
         "paste" => line(row.label, (cx.tool() == Tool::Text).then_some(Act::Own("paste"))),
-        "add-form" => line(row.label, Some(Act::Rows(forms::rows(font, std::slice::from_ref(glyph), &row.rows)))),
+        "add-form" => line(row.label, Some(Act::Rows(forms::rows(font, std::slice::from_ref(glyph))))),
         "add-guides-on-all-stems" => stem_guides(font, right, std::slice::from_ref(glyph), row.label),
         "open-in-new-tab" => line(row.label, Some(Act::Open(vec![glyph.clone()]))),
         "show-in-glyphs-view" => line(row.label, Some(Act::Show(vec![glyph.clone()]))),
@@ -461,7 +462,7 @@ fn several_row(cx: &Cx<'_>, right: &Right, several: &[String], row: &'static lis
             let one_line = cx.tab()?.selected_letters().len() == 1;
             line(row.label, (one_line && (2..=JOINED).contains(&several.len())).then_some(Act::Own("make-ligature")))
         }
-        "add-form" => line(row.label, Some(Act::Rows(forms::rows(cx.font()?, several, &row.rows)))),
+        "add-form" => line(row.label, Some(Act::Rows(forms::rows(cx.font()?, several)))),
         "add-guides-on-all-stems" => stem_guides(cx.font()?, right, several, row.label),
         slug @ ("export" | "lock" | "color-label") => whole(cx.font()?, several, row.label, slug),
         "open-in-new-tab" => line(row.label, Some(Act::Open(several.to_vec()))),
@@ -503,41 +504,6 @@ fn make_ligature(cx: &Cx<'_>, letters: Vec<String>) {
         }
         let new = made.get("made").and_then(Value::as_bool) == Some(true);
         Some(if new { format!("Made {glyph}") } else { format!("The font has {glyph} already") })
-    });
-}
-
-/// Makes the form of one or more letters. The new ones stand in the line after `place`; a single one is open when a drawing
-/// tool is on, several are selected.
-fn add_form(cx: &Cx<'_>, glyphs: Vec<String>, place: Option<Place>, form: &'static str) {
-    cx.work(move |session, desk, stand| {
-        let (new, said) = match forms::add(session, &glyphs, form) {
-            Ok(made) => made,
-            Err(words) => return Some(words),
-        };
-        if let (Some(place), Front::Tab(id)) = (place, stand.front)
-            && let Some(tab) = desk.tab_mut(id)
-        {
-            let (line, first) = (place.line, place.letter.saturating_add(1));
-            if tab.lines().get(line).is_some_and(|line| first <= line.letters.len()) {
-                let several = new.len() > 1;
-                let mut at = first;
-                for letter in new {
-                    tab.insert_added(Place { line, letter: at }, letter);
-                    at = at.saturating_add(1);
-                }
-                if stand.tool != Tool::Text {
-                    tab.open_at(Place { line, letter: first });
-                } else if several {
-                    tab.select_text(Caret { line, at: first }, Caret { line, at });
-                } else {
-                    tab.set_caret(Caret { line, at });
-                }
-                if stand.tool == Tool::Text {
-                    tab.leave_text();
-                }
-            }
-        }
-        Some(said)
     });
 }
 
