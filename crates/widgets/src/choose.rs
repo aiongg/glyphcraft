@@ -3,6 +3,7 @@
 
 use craft::ui::choice::{Radio, RadioGroup};
 use craft::ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _, Sizing};
+use craft::ui::list::ThumbSize;
 use craft::ui::pickers::Select;
 use egui::{Painter, Rect, Sense, Ui};
 use glyphcraft_kit::{Look, gap, icons, size};
@@ -135,6 +136,25 @@ pub fn choose(
     width: f32,
     paint: Option<&dyn Fn(&Painter, usize, Rect)>,
 ) -> Option<usize> {
+    field(ui, name, now, rows, enabled, width, paint, true)
+}
+
+/// [`choose`] for color labels: `paint` draws a row's circle, which has no box around it.
+pub fn choose_label(ui: &mut Ui, name: &str, now: usize, rows: &[Row], width: f32, paint: &dyn Fn(&Painter, usize, Rect)) -> Option<usize> {
+    field(ui, name, now, rows, true, width, Some(paint), false)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn field(
+    ui: &mut Ui,
+    name: &str,
+    now: usize,
+    rows: &[Row],
+    enabled: bool,
+    width: f32,
+    paint: Option<&dyn Fn(&Painter, usize, Rect)>,
+    framed: bool,
+) -> Option<usize> {
     let entries: Vec<Entry<usize>> = rows.iter().enumerate().map(|(at, row)| Entry::new(at, row.name.clone()).enabled(!row.gray)).collect();
     let mut select = Select::new(name.to_owned(), Bind::given(now), &entries)
         .enabled(enabled)
@@ -142,9 +162,21 @@ pub fn choose(
         .sizing(Sizing::FillWidth)
         .tooltip(name.to_owned())
         .id_salt(name.to_owned())
-        .decorate(|at: &usize, line| match rows.get(*at).filter(|row| !row.key.is_empty()) {
-            Some(row) => line.detail(row.key.clone()).detail_after(),
-            None => line,
+        .decorate(move |at: &usize, line| {
+            let line = match paint.filter(|_| !framed) {
+                Some(paint) => {
+                    let at = *at;
+                    line.thumb_inked(ThumbSize::Small, move |cx, rect, _| {
+                        paint(&cx.painter, at, rect);
+                        false
+                    })
+                }
+                None => line,
+            };
+            match rows.get(*at).filter(|row| !row.key.is_empty()) {
+                Some(row) => line.detail(row.key.clone()).detail_after(),
+                None => line,
+            }
         });
     if rows.len() <= glyphcraft_kit::controls::SHORT {
         select = select.lists_every_option();

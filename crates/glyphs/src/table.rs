@@ -7,12 +7,14 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use egui::{Align2, FontId, Rect, ScrollArea, Sense, UiBuilder, pos2, vec2};
+use egui::{Align2, FontId, Painter, Rect, ScrollArea, Sense, UiBuilder, pos2, vec2};
 use glyphcraft_kit::controls::{Typed, field_in_place, pick, words_in};
+use glyphcraft_kit::engine::model::ColorLabel;
 use glyphcraft_kit::menu::{context_menu, menu_check};
 use glyphcraft_kit::{Cx, Look, Ui, Value, icons, json, size};
 use glyphcraft_widgets::acting;
-use glyphcraft_widgets::glyph_cell::{TO_REVIEW, review_ring};
+use glyphcraft_widgets::choose::{Row, choose_label};
+use glyphcraft_widgets::glyph_cell::{TO_REVIEW, label_color, review_ring};
 use glyphcraft_widgets::{Asked, color_letters};
 
 use crate::shown::{List, capital, query};
@@ -60,7 +62,7 @@ const COLUMNS: &[Column] = &[
     column("vertOrigin", "Origin", 64.0, true, false),
     column("topGroup", "Top Group", 96.0, false, false),
     column("bottomGroup", "Bottom Group", 110.0, false, false),
-    column("color", "Color", 90.0, false, false),
+    column("color", "Color", 130.0, false, false),
     column("tags", "Tags", 140.0, false, false),
     column("note", "Note", 220.0, false, false),
     column("sortName", "Sort Name", 110.0, false, false),
@@ -465,7 +467,19 @@ impl Glyphs {
                 let now = choices.iter().position(|(value, _)| *value == current).unwrap_or(0);
                 let labels: Vec<String> = choices.iter().map(|(_, label)| label.clone()).collect();
                 let mut cell = ui.new_child(UiBuilder::new().max_rect(rect).id_salt("cell.choice"));
-                if let Some(at) = pick(&mut cell, "glyphs.choice", now, &labels, rect.width()) {
+                // A color's value is its number; the choice for none has no circle.
+                let at = if column == "color" {
+                    let rows: Vec<Row> = labels.iter().map(|label| Row { name: label.clone(), ..Row::default() }).collect();
+                    let paint = |painter: &Painter, at: usize, place: Rect| {
+                        if let Some(index) = choices.get(at).and_then(|(value, _)| value.parse().ok()) {
+                            glyphcraft_kit::labels::paint(painter, place.center(), label_color(ColorLabel::Index(index)));
+                        }
+                    };
+                    choose_label(&mut cell, "Color", now, &rows, rect.width(), &paint)
+                } else {
+                    pick(&mut cell, "glyphs.choice", now, &labels, rect.width())
+                };
+                if let Some(at) = at {
                     if let Some((value, _)) = choices.get(at) {
                         set(value);
                     }

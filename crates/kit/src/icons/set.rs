@@ -123,6 +123,7 @@ icon_set![
     "kerning",
     "kerning-vertical",
     "language",
+    "label",
     "layer-add",
     "layer-path",
     "letter-behind",

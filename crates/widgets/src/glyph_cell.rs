@@ -9,7 +9,7 @@ use glyphcraft_kit::controls::words_in;
 use glyphcraft_kit::engine::model::{ColorLabel, Font, Glyph, Shape as Drawn};
 use glyphcraft_kit::engine::{DocState, same_but_cuts, same_but_last_change};
 use glyphcraft_kit::faces::stand_in;
-use glyphcraft_kit::{Cx, Look, Ui, Value, icons, json, size};
+use glyphcraft_kit::{Cx, Look, Ui, Value, icons, json, labels, size};
 
 use crate::{Asked, color_letters};
 
@@ -239,10 +239,6 @@ impl GlyphCell<'_> {
         if let Some(color) = self.signs.color {
             ui.painter().rect_filled(below.shrink2(vec2(2.0, 1.0)), 3.0, label_color(color).gamma_multiply(0.45));
         }
-        if let Some(color) = self.signs.layer_color {
-            let bar = Rect::from_min_size(pos2(drawing.left() + 3.0, drawing.bottom() - 2.0), vec2(drawing.width() - 6.0, 2.0));
-            ui.painter().rect_filled(bar, 1.0, label_color(color));
-        }
         let letter = drawing.with_min_y(drawing.top() + Self::signs_height(self.named));
         let empty = cx.letters.outline(doc, name, master).is_none_or(|path| path.elements().is_empty());
         let character = self.glyph.unicodes.first().and_then(|code| char::from_u32(*code)).filter(|c| !c.is_control() && !c.is_whitespace());
@@ -331,6 +327,11 @@ impl GlyphCell<'_> {
         if signs.to_review {
             review_ring(painter, at, look);
             said.push((small(at), TO_REVIEW.to_owned()));
+            at.x -= 10.0;
+        }
+        // The label of the layer's own color, after the other marks of this corner.
+        if let Some(color) = signs.layer_color {
+            labels::paint(painter, at - vec2(1.0, 0.0), label_color(color));
         }
         said
     }

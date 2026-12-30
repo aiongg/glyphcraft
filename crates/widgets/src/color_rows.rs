@@ -2,7 +2,7 @@
 
 use glyphcraft_kit::engine::model::ColorLabel;
 use glyphcraft_kit::labels;
-use glyphcraft_kit::menu::{menu_color, menu_line, menu_row};
+use glyphcraft_kit::menu::{menu_label, menu_line, menu_row};
 use glyphcraft_kit::{Cx, Ui, Value, json};
 
 use crate::glyph_cell::label_color;
@@ -20,7 +20,7 @@ pub fn color_rows(ui: &mut Ui, cx: &Cx<'_>, glyphs: &[String], master: Option<&s
     };
     for (index, name) in (0u8..).zip(labels::names(ui.ctx()).iter()) {
         let color = ColorLabel::Index(index);
-        if menu_color(ui, name, label_color(color), has(color)) {
+        if menu_label(ui, name, label_color(color), has(color)) {
             set(json!(index));
         }
     }

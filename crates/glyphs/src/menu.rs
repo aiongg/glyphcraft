@@ -11,7 +11,7 @@ use glyphcraft_kit::controls::ask_paste;
 use glyphcraft_kit::engine::model::ColorLabel;
 use glyphcraft_kit::labels;
 use glyphcraft_kit::list::{self, Node};
-use glyphcraft_kit::menu::{menu_check, menu_color, menu_line, menu_row, submenu};
+use glyphcraft_kit::menu::{menu_check, menu_label, menu_line, menu_row, submenu};
 use glyphcraft_kit::state::Question;
 use glyphcraft_kit::{Cx, Ui, Value, json, plain};
 use glyphcraft_widgets::acting::{self, targets};
@@ -333,7 +333,7 @@ fn color_rows(ui: &mut Ui, cx: &Cx<'_>, facts: &Facts) {
         }
     };
     for ((index, name), on) in (0u8..).zip(labels::names(ui.ctx()).iter()).zip(facts.colors) {
-        if menu_color(ui, name, label_color(ColorLabel::Index(index)), on) {
+        if menu_label(ui, name, label_color(ColorLabel::Index(index)), on) {
             set(json!(index));
         }
     }

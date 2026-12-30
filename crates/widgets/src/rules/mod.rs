@@ -18,7 +18,7 @@ use glyphcraft_kit::{Cx, Look, Ui, Value, gap, json, size};
 
 use crate::acting::path;
 use crate::blocks::Tabs;
-use crate::choose::{Row, choose, menu};
+use crate::choose::{Row, choose_label, menu};
 use crate::fields::{self, Num};
 use crate::form;
 use crate::glyph_cell::label_color;
@@ -412,10 +412,10 @@ fn value(ui: &mut Ui, rule: &mut Rule, choices: &Choices) {
             let rows: Vec<Row> = std::iter::once("No Color").chain(names.iter().map(String::as_str)).map(row).collect();
             let paint = |painter: &egui::Painter, at: usize, rect: Rect| {
                 if let Some(index) = at.checked_sub(1).and_then(|index| u8::try_from(index).ok()) {
-                    painter.circle_filled(rect.center(), 5.0, label_color(ColorLabel::Index(index)));
+                    glyphcraft_kit::labels::paint(painter, rect.center(), label_color(ColorLabel::Index(index)));
                 }
             };
-            if let Some(at) = choose(ui, "Value", now, &rows, true, width, Some(&paint)) {
+            if let Some(at) = choose_label(ui, "Value", now, &rows, width, &paint) {
                 rule.value = at.checked_sub(1).map_or(RuleValue::NotSet, |index| RuleValue::Number(index as f64));
             }
         }

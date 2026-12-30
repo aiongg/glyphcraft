@@ -4,7 +4,6 @@
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::sync::Arc;
 
-use craft::theme::Srgba;
 use craft::ui::contract::{Props as _, Show as _, ShowContainer as _, Trigger};
 use craft::ui::display::Divider;
 use craft::ui::list::ThumbAspect;
@@ -117,10 +116,9 @@ pub fn menu_valued(ui: &mut Ui, label: &str, on: bool, value: &str) -> bool {
     MenuItem::new(label.to_owned()).check(on).shortcut(value.to_owned()).show(ui).ran
 }
 
-/// A row with a color before its name, and a check mark over the color when `on`. `true` when it was picked.
-pub fn menu_color(ui: &mut Ui, label: &str, colour: Color32, on: bool) -> bool {
-    let [r, g, b, _] = colour.to_array().map(|part| f32::from(part) / 255.0);
-    MenuItem::new(label.to_owned()).swatch(Srgba::rgb(r, g, b)).check(on).show(ui).ran
+/// A row with the circle of a color label before its name, and a check mark beside it when `on`. `true` when picked.
+pub fn menu_label(ui: &mut Ui, label: &str, colour: Color32, on: bool) -> bool {
+    MenuItem::new(label.to_owned()).icon(crate::labels::sign(colour)).check(on).show(ui).ran
 }
 
 /// A row with a filled letter before its name, such as an n in the style the row stands for, and a check mark when `on`.
