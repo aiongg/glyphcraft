@@ -887,7 +887,12 @@ pub(crate) fn take_layer_info(d: &mut Dict, version: u32, shapes: &Shapes) -> La
     {
         let mut rest = info.user_data.0.clone();
         rest.entries.retain(|(k, _)| k.as_str() != PART_SELECTION);
-        if same_text(&Value::Dict(user_data_with_poles(&rest, &poles)), &Value::Dict(info.user_data.0.clone()), version) {
+        let (written, source) = (Value::Dict(user_data_with_poles(&rest, &poles)), Value::Dict(info.user_data.0.clone()));
+        let same = same_text(&written, &source, version);
+        if same || crate::same_value(&written, &source) {
+            if !same {
+                crate::keep_layout(d, "userData", source);
+            }
             info.attrs.smart_poles = poles;
             info.user_data.0 = rest;
         }
