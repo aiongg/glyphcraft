@@ -3656,6 +3656,7 @@ dependencies = [
  "log",
  "miniz_oxide 0.8.9",
  "regex",
+ "rustix 1.1.6",
  "serde",
  "serde_json",
  "skrifa 0.48.0",
@@ -3791,7 +3792,6 @@ dependencies = [
  "glyphcraft-model",
  "glyphcraft-spacing",
  "regex",
- "rustix 1.1.6",
  "serde",
  "serde_json",
 ]

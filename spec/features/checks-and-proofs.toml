@@ -184,7 +184,7 @@ details = [
   "Only differences: Font Info, masters and instances, glyphs, kerning, groups and features.",
   "Per glyph: outlines, components, anchors, width, sidebearings, code, and glyphs on one side only.",
   "Changed outlines lie on top of each other in two colors. *(ours)*",
-  "*Use Left* and *Use Right* copy one side over, also several rows at once. One Undo.",
+  "*Take from* a font copies its side over, also several rows at once, and of a glyph only the kinds that are switched on. One Undo.",
   "A new glyph whose code is taken comes without it, and the app says so. *(ours)*",
   "Locked glyphs are skipped and named. *(ours)*",
   "Finished OTF and TTF files can also be compared table by table. *(ours)*",

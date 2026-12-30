@@ -516,6 +516,7 @@ fn a_prepared_request_gives_what_the_separate_passes_give() {
          table hhea { CaretOffset (wght=400:-5 wght=700:-9); } hhea;",
         "conditionset heavy { wght 600 700; } heavy;\nfeature liga { sub x by y; } liga;
          variation rvrn heavy { sub a by b; } rvrn;\nfeature kern { pos a gone 5; # Automatic Code\n } kern;",
+        "lookup L useExtension { sub a by d; } L;\nfeature ss01 { lookup L; } ss01;\nfeature kern { pos a b 5; } kern;",
     ];
     let value = Value { x_advance: Some((-20).into()), ..Value::default() };
     let pair = GlyphPair { left: GlyphId16::new(1), right: GlyphId16::new(5), value };
@@ -530,14 +531,14 @@ fn a_prepared_request_gives_what_the_separate_passes_give() {
     let generated = GeneratedLookups { lookups: vec![lookup], features: [(key(b"DFLT"), vec![0])].into(), ..GeneratedLookups::default() };
     let gone = LeftOutGlyph { name: "gone".into(), production_name: None, cid: None };
     let (order, design, variations) = (order().with_left_out([gone]), [(WGHT, 650.0)], Wght::new());
-    for code in codes {
+    for (code, places) in codes.into_iter().flat_map(|code| [(code, true), (code, false)]) {
         let files = VirtualFiles::new("features.fea", code).unwrap();
         let mut request = CompileRequest::new(&files, &order);
         request.instance = Some(Instance { variations: &variations, design: &design });
-        request.debug_lookups = true;
+        request.debug_lookups = places;
         let with = CompileRequest { generated: Some(&generated), ..request };
         let separate = first_pass(&request).map(|first| (first, compile(&with)));
         let prepared = Prepared::new(&request).and_then(|p| Ok((p.first_pass()?, p.compile(Some(&generated)))));
-        assert_eq!(prepared, separate, "{code}");
+        assert_eq!(prepared, separate, "places: {places}\n{code}");
     }
 }

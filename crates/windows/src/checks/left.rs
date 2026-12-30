@@ -6,13 +6,15 @@ use glyphcraft_kit::menu::{context_menu, menu_row};
 use glyphcraft_kit::{Look, gap, icons, size};
 use glyphcraft_widgets::blocks::{Tabs, ring_part, stop};
 
-use super::found::{ERROR, Kind, WARNING};
+use super::found::{ERROR, Kind, Missed, WARNING};
 use super::{Deed, IGNORED, RANGES};
 
 pub const WIDTH: f32 = 292.0;
 /// The height of a switch, of a row, and of the foot.
 const CHIP: f32 = 26.0;
 const ROW: f32 = 30.0;
+/// A check that did not run: its name over the reason.
+const MISSED: f32 = 40.0;
 const FOOT: f32 = 46.0;
 const SIGN: f32 = size::ICON;
 
@@ -29,6 +31,8 @@ pub struct Left<'a> {
     pub counts: Option<[usize; 4]>,
     pub on: [bool; 4],
     pub kinds: &'a [&'a Kind],
+    /// The checks that did not run.
+    pub missed: &'a [Missed],
     pub chosen: Option<&'a str>,
     /// Whether Repair All has something to do.
     pub repairs: bool,
@@ -168,7 +172,8 @@ impl Left<'_> {
         }
         let mut took = false;
         ScrollArea::vertical().auto_shrink(false).max_height(rect.height()).show_viewport(&mut ui, |ui, seen| {
-            ui.set_height(count as f32 * size::row(ROW) + 2.0 * gap::s());
+            let problems = count as f32 * size::row(ROW) + 2.0 * gap::s();
+            ui.set_height(problems + self.missed.len() as f32 * size::row(MISSED));
             let all = ui.max_rect();
             let place = |at: usize| {
                 let corner = pos2(all.left() + gap::s(), all.top() + gap::s() + at as f32 * size::row(ROW));
@@ -196,6 +201,34 @@ impl Left<'_> {
                 context_menu(ui, &response, &kind.label, |ui| menu(ui, kind, deeds));
                 if response.clicked() {
                     (to, took) = (Some(at), true);
+                }
+            }
+            // After the problems, the checks that did not run.
+            for (at, missed) in self.missed.iter().enumerate() {
+                let corner = pos2(all.left() + gap::s(), all.top() + problems + at as f32 * size::row(MISSED));
+                let row = Rect::from_min_size(corner, vec2(rect.width() - 2.0 * gap::s(), size::row(MISSED)));
+                if row.bottom() < all.top() + seen.min.y || row.top() > all.top() + seen.max.y {
+                    continue;
+                }
+                let leads = missed.error.is_some();
+                let sense = if leads { Sense::click() } else { Sense::hover() };
+                let response = ui.interact(row, ui.scope_id().with(("missed", at)), sense);
+                response.widget_info(|| WidgetInfo::labeled(Role::Button, leads, format!("{}, {}", missed.name, missed.why)));
+                if leads && response.hovered() {
+                    ui.painter().rect_filled(row, size::RADIUS, look.hover);
+                }
+                if response.has_focus() {
+                    ring(ui, row);
+                }
+                let inner = row.shrink2(vec2(9.0, 0.0));
+                icons::paint(ui.painter(), pos2(inner.left() + SIGN / 2.0, row.center().y), "minus", SIGN, look.quiet);
+                let words = inner.with_min_x(inner.left() + SIGN + 9.0);
+                words_in(ui, words.with_max_y(row.center().y), &missed.name, FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_BOTTOM);
+                words_in(ui, words.with_min_y(row.center().y), &missed.why, FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_TOP);
+                if response.clicked()
+                    && let Some(error) = &missed.error
+                {
+                    deeds.push(Deed::Code(error.clone()));
                 }
             }
         });

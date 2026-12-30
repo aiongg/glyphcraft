@@ -53,7 +53,7 @@ pub(crate) struct Ready<'a> {
     unusable: Option<Diagnostic>,
     /// The code parsed and found valid, by the first run that got there.
     parsed: OnceLock<Parsed>,
-    /// `GSUB` as fea-rs built it in the first pass, for the compile.
+    /// `GSUB` as fea-rs built it in the first pass, for a compile that can take it.
     gsub: Mutex<Option<Option<Gsub>>>,
     /// A compile follows the first pass, which then looks for advice beside its own work.
     both: bool,
@@ -492,13 +492,11 @@ impl Job<'_> {
             }
             Mode::Build => {}
         }
-        // The first pass built it from the same code; nothing generated goes into it here.
+        // The first pass built it from the same code; nothing generated goes into it here. It is not kept where fea-rs
+        // records the lookups: without the rules of `GSUB` it has no places for them, and gives the name of a block of
+        // them to the next lookup of `GPOS`.
         let built = self.ready.gsub.lock().ok().and_then(|mut kept| kept.take());
-        let opts = Opts::new()
-            .compile_gsub(built.is_none())
-            .compile_gpos(self.gpos)
-            .max_error_messages(max)
-            .compile_debg(self.debug_lookups || self.dialect.extends());
+        let opts = Opts::new().compile_gsub(built.is_none()).compile_gpos(self.gpos).max_error_messages(max).compile_debg(self.records());
         let provider = self.generated.map(|generated| {
             let claim_kerning = !self.unlisted(tree).is_empty();
             Provider { generated, under: &self.dialect.generated, claim_kerning }
@@ -519,6 +517,11 @@ impl Job<'_> {
                 Err(messages)
             }
         }
+    }
+
+    /// Whether fea-rs records where each lookup comes from: for [`CompileRequest::debug_lookups`] and for `useExtension`.
+    fn records(&self) -> bool {
+        self.debug_lookups || self.dialect.extends()
     }
 
     /// The kerned scripts that the code's language systems leave out.
@@ -775,7 +778,10 @@ fn first_pass(
             return Err(messages);
         }
     };
-    if let Ok(mut kept) = job.ready.gsub.lock() {
+    if let Ok(mut kept) = job.ready.gsub.lock()
+        && job.ready.both
+        && !job.records()
+    {
         *kept = Some(compilation.gsub.clone());
     }
     job.dialect.finish_gsub(&mut compilation.gsub, false, &[]).map_err(|why| not_written("GSUB", why))?;

@@ -152,6 +152,44 @@ pub struct Found {
     /// The result document. The engine keeps the last run of anyone, such as the marks in an open letter, so this one
     /// stays here.
     pub report: Rc<Value>,
+    /// The checks the run could not do.
+    pub missed: Vec<Missed>,
+}
+
+/// A check that did not run.
+pub struct Missed {
+    pub name: String,
+    pub why: String,
+    /// The error of the feature code that is the cause, which a click opens.
+    pub error: Option<Value>,
+}
+
+/// The engine's reasons that say there was no exported font to read.
+const UNBUILT: [&str; 2] = ["there is no compiled font", "could be compiled"];
+
+/// The checks of `report` that did not run. Where no font could be built and the feature code has an error, that is said.
+fn missed(session: &mut Session, report: &Value, labels: &HashMap<&str, &str>) -> Vec<Missed> {
+    let skipped = || list(report, "checks").filter(|one| word(one, "status") == "skipped");
+    let unbuilt = |one: &Value| UNBUILT.iter().any(|words| word(one, "reason").contains(words));
+    let error = skipped().any(unbuilt).then(|| {
+        session.execute("font.features.compile", &json!({})).ok()?;
+        let said = session.query("font.features.listErrors", &json!({})).ok()?;
+        list(&said, "diagnostics").find(|one| word(one, "severity") == "error").cloned()
+    });
+    let error = error.flatten();
+    skipped()
+        .map(|one| {
+            let id = word(one, "id");
+            let name = labels.get(id).map_or_else(|| id.rsplit('.').next().unwrap_or(id), |label| label);
+            let (why, error) = match &error {
+                Some(error) if unbuilt(one) => ("Features have an error".to_owned(), Some(error.clone())),
+                None if unbuilt(one) => ("The font doesn't build".to_owned(), None),
+                _ if word(one, "reason").contains("at least two") => ("Needs two instances".to_owned(), None),
+                _ => (sentence(word(one, "reason")), None),
+            };
+            Missed { name: name.to_owned(), why, error }
+        })
+        .collect()
 }
 
 impl Found {
@@ -177,7 +215,9 @@ pub fn read(session: &mut Session, report: Value) -> Result<Found, String> {
     let ignored = session.query("audit.listIgnored", &json!({})).map_err(|e| plain(&e))?;
     let doc = session.doc().map_err(|e| plain(&e))?;
     let kinds = kinds(&report, &labels, &doc.font, &ignored);
-    Ok(Found { revision: doc.revision, kinds, report: Rc::new(report) })
+    let revision = doc.revision;
+    let missed = missed(session, &report, &labels);
+    Ok(Found { revision, kinds, missed, report: Rc::new(report) })
 }
 
 /// The exported fonts of a run by their ids in it, with the names of their styles.

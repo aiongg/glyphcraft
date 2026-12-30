@@ -235,9 +235,12 @@ fn rename_source(
         }
     }
     let renames: Vec<(String, String)> = names.iter().filter_map(|n| after.get(n).filter(|t| *t != n).map(|t| (n.clone(), t.clone()))).collect();
-    let files = crate::include_files::texts(&font, Some(path), &crate::include_files::IncludeTexts::default());
+    // The command writes the font's file alone: what included files name is reported.
+    let included = crate::include_files::texts(&font, Some(path), &crate::include_files::IncludeTexts::default()).into_iter();
+    let mut files: Vec<crate::include_files::Included> =
+        included.map(|(name, text)| crate::include_files::Included { name, path: None, text, writable: false, renamed: None }).collect();
     // No Update runs on the file, so automatic entries are rewritten too.
-    let report = super::rename_code::glyphs(p.command(), &mut font, &renames, Scope::All, &files, |font| {
+    let report = super::rename_code::glyphs(p.command(), &mut font, &renames, Scope::All, &mut files, |font| {
         Ok(glyphcraft_model::rename_glyphs(font, &renames)?)
     })?;
     if update_unicodes && let Some(g) = &goadb {

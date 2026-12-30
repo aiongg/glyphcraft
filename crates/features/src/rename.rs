@@ -14,7 +14,7 @@
 //!
 //! The code is read as tokens. Rules that are switched off ([`crate::rules::off`]) follow like the others; other comments,
 //! quoted text and anonymous blocks stay as they are.
-//! Included files belong to whoever wrote them: they are only reported ([`glyphs_in_files`]). Two places beside the entries hold feature code:
+//! Included files follow too where they can be written ([`glyphs_in_file`]). Two places beside the entries hold feature code:
 //!
 //! - A UFO master's own `features.fea` ([`crate::per_master`]) follows like an entry while it
 //!   counts, and goes on counting.
@@ -200,20 +200,23 @@ pub fn rename_in_code(font: &mut Font, subject: &Subject, mut scope: Scope) -> R
     Ok(uses)
 }
 
-/// Where `files`, the names and texts of the files the code includes, name a glyph of `map` (old name → new name), as
-/// [`CodeUses::still_used`] says it. `known` holds every glyph name before the rename.
-pub fn glyphs_in_files<'f>(
-    files: impl IntoIterator<Item = (&'f str, &'f str)>,
+/// One file the code includes, under its `name`, as a rename of the glyphs of `map` (old name → new name) finds it: with
+/// `write`, the text to give it, when it changes, and `report` lists what was written anew; else, and for what cannot be
+/// written, `report` lists where it names a glyph, as [`CodeUses::still_used`] says it. `known` holds every glyph name
+/// before the rename.
+pub fn glyphs_in_file(
+    name: &str,
+    code: &str,
     known: &HashSet<&str>,
     map: &HashMap<&str, &str>,
-) -> Vec<GlyphReference> {
-    let mut renamer = Renamer::new(known, map);
-    let mut uses = CodeUses::default();
-    for (name, code) in files {
-        let found = renamer.rewrite(code, Form::Statements);
-        uses.note(found.renamed, found.still_used, code, &format!("included file `{}`", shown_name(name)), false);
-    }
-    uses.still_used
+    write: bool,
+    report: &mut CodeUses,
+) -> Option<String> {
+    let body = code.strip_prefix('\u{feff}').unwrap_or(code);
+    let found = Renamer::new(known, map).rewrite(body, Form::Statements);
+    let new = found.code.filter(|_| write);
+    report.note(found.renamed, found.still_used, body, &format!("included file `{}`", shown_name(name)), new.is_some());
+    new.map(|new| if body.len() < code.len() { format!("\u{feff}{new}") } else { new })
 }
 
 /// Whether `place`, out of a list of the places that still use an old name, is an entry that Update writes, which then has

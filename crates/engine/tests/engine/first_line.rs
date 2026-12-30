@@ -88,8 +88,9 @@ fn an_opened_font_is_shaped_with_its_own_tables_while_the_code_has_an_error() {
     .unwrap();
     assert!(opened(&s.doc().unwrap().font).is_none(), "after an edit of the code the tables of the file don't count");
 
-    // As if the file had been read to this code.
+    // As if the file had been read to this code. The tables alone are no change of the font, which an edit would drop.
     s.edit("as read", |font| {
+        font.family_name = "As Read".into();
         let of = text_state(font);
         let tables = font.source.opened_layout.0.clone().unwrap();
         let (bytes, gone, given_back) = (tables.font.clone(), tables.gone.clone(), tables.given_back.clone());
