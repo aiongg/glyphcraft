@@ -578,14 +578,11 @@ fn rules_with_precedence(
 /// The `<rules>` of a designspace source that its reader did not make alternate layers
 /// ([`glyphcraft_interp::doc_rules`]), after the alternate layers' own: one rule per `<rule>`, its
 /// condition sets as boxes, its substitutions of exported glyphs as the payload, as varLib reads
-/// them. None for a variable font setting whose disabled masters drop an axis; on a pinned or
-/// narrowed axis a condition set holds only where it reaches the variable font's part. A condition
-/// whose minimum is above its maximum is an error ([`refuse_reversed`]).
+/// them. On a pinned or narrowed axis, and on one that goes with the masters a setting leaves out, a
+/// condition set holds only where it reaches the variable font's part. A condition whose minimum is
+/// above its maximum is an error ([`refuse_reversed`]).
 fn document_rules(font: &Font, designspace: &Designspace, warnings: &mut Vec<String>) -> Result<Vec<OverlayRule<Substitutions>>, CompileError> {
-    // Rules of a setting whose disabled masters drop an axis are left out; a pinned axis is
-    // checked against each condition instead.
-    let axes = designspace.axes().len() + designspace.pinned().len();
-    if !glyphcraft_model::is_ufo_family(font.source.format) || axes != font.axes.len() {
+    if !glyphcraft_model::is_ufo_family(font.source.format) {
         return Ok(Vec::new());
     }
     let Some(doc) = glyphcraft_interp::doc_rules::document_rules(font) else { return Ok(Vec::new()) };
