@@ -29,15 +29,22 @@ const KEPT: usize = 8;
 const FONT_BESIDE_PAGE: f64 = 0.01;
 const FONT_OF_LEARNED: f64 = 0.05;
 const FONT_UNLIKE: f64 = 0.35;
-/// Added for capitals and figures, for accents, and for rare marks and ligatures: larger names
-/// fewer of them.
+/// Added for capitals, for figures, for accents, and for rare marks and ligatures: larger names
+/// fewer of them. Of a number only the first figure is rare, see [`figure`].
 const RARE_CASE: f64 = 0.025;
+const RARE_FIGURE: f64 = 0.025;
 const RARE_ACCENT: f64 = 0.04;
 const RARE_MARK: f64 = 0.03;
 const RARE_SMALL_CAPITAL: f64 = 0.035;
 /// All of these grow by this share for each point of cost that the page is unlike the fonts: larger
 /// names fewer rare letters on Fraktur and handwriting.
 const RARE_UNLIKE: f64 = 5.0;
+/// The share of [`RARE_FIGURE`] for a figure that a wide gap parts from the one before: old figures
+/// stand far apart, and the gap may be one inside a number.
+const FIGURE_PARTED: f64 = 0.5;
+/// A page this unlike the fonts has all figures as rare as the first: on Fraktur and handwriting
+/// many letters look like figures, and rows of them would come of it.
+const FIGURES_UNLIKE: f64 = 0.15;
 /// Added for a capital or a figure after a small letter of the same word.
 const CASE_IN_WORD: f64 = 0.06;
 /// Cost of a piece that is no letter; a small one costs less.
@@ -177,7 +184,7 @@ fn rarity(name: &str) -> f64 {
     let first = name.chars().next().unwrap_or(' ');
     let case = if name.ends_with(SMALL) {
         RARE_SMALL_CAPITAL
-    } else if first.is_uppercase() || first.is_numeric() {
+    } else if first.is_uppercase() {
         RARE_CASE
     } else {
         0.0
@@ -210,7 +217,8 @@ pub(crate) fn small_capital(name: &str) -> String {
 
 /// Forms that few fonts have as characters of their own, made from those they have: capitals and
 /// figures of the height of small letters, which is also how a line in capitals alone is measured,
-/// and old-style figures that hang below the line.
+/// and old-style figures that hang below the line. In old type the old-style 1 and 0
+/// are a small capital I and O.
 pub(crate) fn small_forms(name: &str, paths: &[BezPath], x_height: f64) -> Vec<(String, Vec<BezPath>)> {
     let mut all = name.chars();
     let (Some(c), None) = (all.next(), all.next()) else { return Vec::new() };
@@ -218,7 +226,12 @@ pub(crate) fn small_forms(name: &str, paths: &[BezPath], x_height: f64) -> Vec<(
     let moved = |a: Affine| paths.iter().map(|p| a * p.clone()).collect::<Vec<_>>();
     let small = || moved(Affine::scale(x_height / top));
     if c.is_uppercase() {
-        return vec![(format!("{c}{SMALL}"), small())];
+        let figure = match c {
+            'I' => Some("1"),
+            'O' => Some("0"),
+            _ => None,
+        };
+        return std::iter::once(format!("{c}{SMALL}")).chain(figure.map(str::to_string)).map(|name| (name, small())).collect();
     }
     if !c.is_ascii_digit() {
         return Vec::new();
@@ -456,10 +469,21 @@ pub(crate) struct Named {
 fn step(from: Option<Class>, to: Class) -> f64 {
     match (from, to) {
         (Some(Class::Small), Class::Capital | Class::SmallCapital | Class::Figure)
-        | (Some(Class::SmallCapital), Class::Small | Class::Capital)
+        | (Some(Class::SmallCapital), Class::Small | Class::Capital | Class::Figure)
         | (Some(Class::Figure), Class::Small | Class::Capital | Class::SmallCapital) => CASE_IN_WORD,
         _ => 0.0,
     }
+}
+
+/// What a figure costs for being one, by the letter before it. It is not part of the cost of its
+/// shape: letters that look like old-style figures would win each place of a number by it.
+fn figure(from: Option<Class>, new_word: bool, unlike: f64) -> f64 {
+    let less = match from {
+        Some(Class::Figure) if new_word => 1.0 - FIGURE_PARTED,
+        Some(Class::Figure) => 1.0,
+        _ => 0.0,
+    };
+    (1.0 + RARE_UNLIKE * unlike) * RARE_FIGURE * (1.0 - less * (1.0 - unlike / FIGURES_UNLIKE).max(0.0))
 }
 
 fn level(v: f64) -> f64 {
@@ -509,6 +533,13 @@ pub(crate) fn suggest(
         before: Option<(usize, usize)>,
     }
     let n = row.atoms.len();
+    let new_word = |at: usize| row.gaps.get(at).is_some_and(|g| *g > word_gap);
+    // A name after a letter of the class `from`, at the piece `at`. What was learned here is not rare.
+    let after = |names: &Names, from: Option<Class>, at: usize, name: u32| {
+        let (to, new_word) = (names.class(name), new_word(at));
+        let rare = if to == Class::Figure && !learned.contains_key(&name) { figure(from, new_word, unlike) } else { 0.0 };
+        rare + step(if new_word { None } else { from }, to)
+    };
     let all: Vec<Vec<(u32, f64)>> = (0..row.candidates.len()).map(|i| choices(i, fonts, learned, unlike)).collect();
     let mut ways: Vec<Vec<Way>> = vec![Vec::new(); n + 1];
     if let Some(w) = ways.first_mut() {
@@ -527,7 +558,6 @@ pub(crate) fn suggest(
         let here = ways.get(at).cloned().unwrap_or_default();
         let Some(atom) = row.atoms.get(at) else { break };
         let small = (atom.bits.w.max(atom.bits.h) as f64) < 0.3 * row.x_height;
-        let new_word = row.gaps.get(at).is_some_and(|g| *g > word_gap);
         for (k, way) in here.iter().enumerate() {
             if !atom.whole {
                 let cost = way.cost + if small { STRAY_SMALL } else { STRAY };
@@ -537,7 +567,6 @@ pub(crate) fn suggest(
         while let Some(c) = row.candidates.get(next).filter(|c| c.first == at) {
             let options = all.get(next).map(Vec::as_slice).unwrap_or_default();
             for (k, way) in here.iter().enumerate() {
-                let from = if new_word { None } else { way.class };
                 if let Some(name) = atom.name {
                     let way = Way { cost: way.cost, class: Some(names.class(name)), last: Some((next, name, 0.0)), before: Some((at, k)) };
                     add(&mut ways, c.last + 1, way);
@@ -550,7 +579,7 @@ pub(crate) fn suggest(
                     else {
                         continue;
                     };
-                    let total = way.cost + cost + step(from, names.class(name)) + c.cost + EACH;
+                    let total = way.cost + cost + after(names, way.class, at, name) + c.cost + EACH;
                     let way = Way { cost: total, class: Some(names.class(name)), last: Some((next, name, cost)), before: Some((at, k)) };
                     add(&mut ways, c.last + 1, way);
                 }
@@ -565,14 +594,15 @@ pub(crate) fn suggest(
         if let Some((candidate, name, own)) = way.last {
             let pinned = row.candidates.get(candidate).and_then(|c| row.atoms.get(c.first)).is_some_and(|a| a.name.is_some());
             let from = way.before.and_then(|(i, k)| ways.get(i)?.get(k)).and_then(|w| w.class);
-            let own_total = own + step(from, names.class(name));
+            let first = row.candidates.get(candidate).map_or(0, |c| c.first);
+            let own_total = own + after(names, from, first, name);
             let next = all
                 .get(candidate)
                 .map(Vec::as_slice)
                 .unwrap_or_default()
                 .iter()
                 .filter(|o| names.text(o.0) != names.text(name))
-                .map(|o| o.1 + step(from, names.class(o.0)))
+                .map(|o| o.1 + after(names, from, first, o.0))
                 .fold(f64::MAX, f64::min);
             let doubt = if pinned {
                 0.0

@@ -191,7 +191,7 @@ rows = [
   { label = "Prefix", serves = ["7.2.3"], note = "with **+**" },
   { label = "Classes", serves = ["7.2.6"], note = "with **+**" },
   { label = "Features", serves = ["7.2.1", "7.2.3"], note = "with **+**: choose one by tag or name, or type a tag of your own; drag to reorder; a feature can be switched off" },
-  { label = "Alternates in Turn", level = 1, serves = ["7.1.6"], note = "under **+**", when = "later" },
+  { label = "Alternates in Turn", level = 1, serves = ["7.1.6"], note = "under **+**" },
   { label = "Spacing of Full-Width Signs", level = 1, serves = ["6.2.12"], note = "under **+**", when = "later" },
   { label = "Languages", serves = ["7.1.8"], note = "which languages share a form, have their own, or lack one" },
   { label = "Sign beside an entry", serves = ["7.2.5"], note = "arrows: written by the app; pencil: your own code; click to switch" },
