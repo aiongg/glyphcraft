@@ -51,6 +51,9 @@ const POINTED: f64 = 0.9;
 const OUTER_CORNER_DEGREES: f64 = 45.0;
 /// How near an outline a point lies on it, in font units.
 const ON_OUTLINE: f64 = 0.01;
+/// An edge inside another stroke runs along that one, as the end of a bar in a stem does, when the sine of the angle between
+/// it and a line straight across the stroke is at least this; else it crosses the stroke.
+const RUNS_ALONG: f64 = 0.7;
 /// How far beside an edge its two sides are tested, in font units.
 const BESIDE: f64 = 0.5;
 /// The side of a loop that counts as a flaw, as a part of the em.
@@ -293,6 +296,14 @@ struct Edge {
     tucked: Vec<Option<Tucked>>,
 }
 
+/// The stroke that an edge lies in.
+enum Around {
+    /// The edge runs along it: how far the side of the stroke comes nearer, and how thick the stroke is that way.
+    Along { push: f64, thick: f64 },
+    /// The edge crosses it.
+    Crossed,
+}
+
 /// By how much edges move outwards.
 pub(crate) enum Gain {
     /// Half of what upright and level strokes gain; a leaning one gains something between the two.
@@ -320,9 +331,8 @@ impl Gain {
         }
     }
 
-    /// The stroke that ends `free` before `from` in the direction `out`: how far that side of it comes nearer, and how thick
-    /// it is that way. `None` where edges do not go by their strokes.
-    fn stroke_around(&self, lines: &[Line], of: &[(usize, usize)], from: Point, out: Vec2, free: f64) -> Option<(f64, f64)> {
+    /// The stroke that ends `free` before `from` in the direction `out`. `None` where edges do not go by their strokes.
+    fn stroke_around(&self, lines: &[Line], of: &[(usize, usize)], from: Point, out: Vec2, free: f64) -> Option<Around> {
         let Self::Each { each, widths, .. } = self else { return None };
         let meets = |l: &Line| {
             let (a, b) = (out.cross(l.p0 - from), out.cross(l.p1 - from));
@@ -331,9 +341,12 @@ impl Gain {
         let (line, (c, j)) = lines.iter().zip(of).find(|(l, _)| meets(l))?;
         let mean = |list: &[Vec<[f64; 2]>]| list.get(*c)?.get(*j).map(|[a, b]| (a + b) / 2.0);
         // Seen along `out` a leaning stroke is thicker.
-        let square = (out.cross(line.p1 - line.p0).abs() / (line.p1 - line.p0).hypot()).max(0.5);
+        let square = out.cross(line.p1 - line.p0).abs() / (line.p1 - line.p0).hypot();
+        if square < RUNS_ALONG {
+            return Some(Around::Crossed);
+        }
         let thick = mean(widths)? / square;
-        (thick > 0.0).then_some((-mean(each)? / square, thick))
+        (thick > 0.0).then_some(Around::Along { push: -mean(each)? / square, thick })
     }
 
     fn level(&self, c: usize, j: usize) -> f64 {
@@ -436,9 +449,14 @@ impl<'r> Weigh<'r> {
                         let by_stroke = matches!(gain, Gain::Each { .. });
                         let free = if push > 0.0 || by_stroke { room(&lines, from, out, false) } else { None };
                         free.filter(|d| d.is_finite()).and_then(|free| {
-                            let around = gain.stroke_around(&lines, &line_of, from, out, free);
-                            let push = around.map_or(push, |(push, _)| push);
-                            (push > 0.0).then_some(Tucked { tangent, out, push, free, within: around.map(|(_, thick)| thick) })
+                            let (push, within) = match gain.stroke_around(&lines, &line_of, from, out, free) {
+                                Some(Around::Along { push, thick }) => (push, Some(thick)),
+                                // It goes with the edges beside it. At the slight bend there the amount of another stroke
+                                // would send the node far along them.
+                                Some(Around::Crossed) => return None,
+                                None => (push, None),
+                            };
+                            (push > 0.0).then_some(Tucked { tangent, out, push, free, within })
                         })
                     }
                     None => None,

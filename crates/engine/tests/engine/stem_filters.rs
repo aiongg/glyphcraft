@@ -404,7 +404,9 @@ fn a_thin_leg_stays_thin_when_thick_and_thin_strokes_have_a_thickness_of_their_o
     let near = |got: [f64; 3], wanted: [f64; 3]| assert!(got.iter().zip(wanted).all(|(a, b)| (a - b).abs() <= 1.0), "{got:?}, not {wanted:?}");
     let mut s = thick_and_thin();
     run(&mut s, "filter.changeWeight", json!({"glyph": "U", "thickNow": 160, "thinNow": 90, "thick": 280, "thin": 110}));
-    near(legs(&mut s), [280.0, 110.0, 73.3]);
+    // The bar gets 73.3 units. The heights are then set back to 0 and 700, by less the further from them, which takes back
+    // 1.3 at the top of the bar.
+    near(legs(&mut s), [280.0, 110.0, 72.0]);
     let (_, y0, _, y1) = bounds(&mut s, "U");
     assert_eq!((y0, y1), (0.0, 700.0));
 
