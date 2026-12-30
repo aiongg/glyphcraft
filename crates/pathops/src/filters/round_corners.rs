@@ -329,7 +329,7 @@ fn round_ring(ring: &Ring, radius: f64, visual: bool, grid: f64, pick: &impl Fn(
     let collapsed: Vec<bool> = (0..m)
         .map(|k| {
             ring.seg(k).is_some()
-                && matches!((at(&corners, ring.prev(k)), at(&corners, Some(k))), (Some(prev), Some(this)) if (this.t_in - prev.t_out).abs() <= SAME_T)
+                && matches!((at(&corners, ring.prev(k)), at(&corners, Some(k))), (Some(prev), Some(this)) if meet(&prev, &this, grid))
         })
         .collect();
     let round = |p: Point| round_to_grid(p, grid);
@@ -388,6 +388,15 @@ fn round_ring_compatible(ring: &Ring, radius: f64, visual: bool, grid: f64, pick
         }
         if let Some(Some(c)) = corners.get_mut(k) {
             (c.t_in, c.p1, c.d1) = (t, at, bez.direction(t).unwrap_or(c.d1));
+        }
+    }
+    // Two that meet share a point, so that rounding leaves no short line across the path between them.
+    for k in ring.segment_ends() {
+        let Some(prev) = ring.prev(k).and_then(|j| corners.get(j).copied().flatten()) else { continue };
+        if let Some(Some(this)) = corners.get_mut(k)
+            && meet(&prev, this, grid)
+        {
+            this.p1 = prev.p2;
         }
     }
     let round = |p: Point| round_to_grid(p, grid);
@@ -462,7 +471,9 @@ fn round_arcs(nodes: &mut [RNode], arcs: &[Arc], grid: f64) {
         let Some(start) = before.and_then(|at| nodes.get(at)) else { continue };
         let node = start.node.point;
         let earlier = before.and_then(|at| at.checked_sub(1)).or(len.checked_sub(1)).and_then(|at| nodes.get(at));
-        let from = start.ctrl.last().map(|p| p.point).or(earlier.map(|r| r.node.point));
+        // Past a segment with no length, the arc before it.
+        let from = start.ctrl.iter().rev().chain(earlier.iter().flat_map(|r| std::iter::once(&r.node).chain(r.ctrl.iter().rev())));
+        let from = from.map(|p| p.point).find(|p| p.distance(node) > 1e-9);
         let way = along(from.map(|p| node - p), arc.corner.d1);
         if let Some(r) = nodes.get_mut(arc.at)
             && let [first, between @ ..] = r.ctrl.as_mut_slice()
@@ -523,6 +534,11 @@ fn steady(p: Point, node: Point, way: Vec2, tip: Point, grid: f64) -> Point {
         }
     }
     best.1
+}
+
+/// Whether less than one step of the grid is left of the segment between the roundings of its two ends: the grid would turn it.
+fn meet(before: &Corner, after: &Corner, grid: f64) -> bool {
+    (after.t_in - before.t_out).abs() <= SAME_T || before.p2.distance(after.p1) < grid
 }
 
 /// The rounding of node `j` with no size, `None` for the end of an open path.
@@ -885,6 +901,24 @@ mod tests {
     fn hostile_radii_are_errors() {
         for r in [f64::NAN, f64::INFINITY, -1.0, MAX_COORDINATE * 2.0] {
             assert!(round_corners(&[rect(0.0, 0.0, 10.0, 10.0)], r, false, &Context::default()).is_err());
+        }
+    }
+
+    /// Short handles on whole units, on slanted lines: the path keeps going straight on into every arc.
+    #[test]
+    fn a_rounding_has_no_kink_on_whole_units() {
+        let serif = [(1281, 1068), (1288, 1484), (1240, 1484), (1200, 1414), (335, 1414), (335, 1346), (1235, 1346), (1190, 1402), (1220, 1068)];
+        let serif = [poly(&serif.map(|(x, y)| (f64::from(x), f64::from(y))))];
+        let cx = Context { grid: 1.0, ..Context::default() };
+        for radius in (5..30).map(f64::from) {
+            for out in [round_corners(&serif, radius, false, &cx).unwrap(), round_compatible(&serif, radius, false, &cx).unwrap()] {
+                let ring = Ring::from_contour(&out[0]).unwrap();
+                for (j, r) in ring.nodes.iter().enumerate().filter(|(_, r)| r.node.smooth) {
+                    let (Some(a), Some(b)) = (ring.tangent_in(j), ring.tangent_out(j)) else { continue };
+                    let turn = a.cross(b).abs().atan2(a.dot(b)).to_degrees();
+                    assert!(turn < 12.0, "radius {radius}: {turn:.0} degrees at {:?}", r.node.point);
+                }
+            }
         }
     }
 }
