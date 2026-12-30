@@ -377,8 +377,16 @@ const LAYER_NAME: &str = "com.glyphcraft.layerName";
 
 /// What a version 2 file calls a layer whose name says a status that the layer does not have ([`v2_attrs`]), so that every
 /// app reads what the layer is: the part that says it is put in parentheses, `Idea [50]` becomes `Idea (50)` and `Color`
-/// `(Color)`. `None` for a name that can stay.
+/// `(Color)`. A layer whose name does not say the status it has gets a name that does ([`name_that_says`]). `None` for a name
+/// that can stay.
 fn v2_name(info: &LayerInfo) -> Option<String> {
+    let has = said_by_names(&info.attrs);
+    if !has.is_empty() && info.name.as_deref().map(v2_attrs).unwrap_or_default() != has {
+        let name = name_that_says(info.name.as_deref().unwrap_or_default(), &has);
+        if name.is_some() {
+            return name;
+        }
+    }
     let name = info.name.as_deref()?;
     let (says, has) = (v2_attrs(name), &info.attrs);
     if has_color(&says) && !has_color(has) {
@@ -396,14 +404,53 @@ fn v2_name(info: &LayerInfo) -> Option<String> {
     (coordinates || rules).then(|| name.chars().map(other).collect())
 }
 
+/// What of `attrs` the names of version 2 can say, as [`v2_attrs`] reads it: all but the smart poles and unknown keys, and no
+/// axis rule that is empty after the last one.
+fn said_by_names(attrs: &LayerAttrs) -> LayerAttrs {
+    let mut has = LayerAttrs { smart_poles: Vec::new(), extra: Extra::new(), ..attrs.clone() };
+    while let Some(last) = has.axis_rules.keys().last().copied().filter(|last| has.axis_rules.on(*last) == Some(&AxisRule::default())) {
+        has.axis_rules.take(last);
+    }
+    has
+}
+
+/// A name for a layer called `name` that says `has` in a version 2 file: `Idea {550, 80}`, `Idea [300]` or `Color 2`. `None`
+/// where no name can: a range with two ends or on another axis than the first, a place that leaves an axis to the master, or
+/// more than one status.
+fn name_that_says(name: &str, has: &LayerAttrs) -> Option<String> {
+    let color = match has.color_palette {
+        Some(PaletteEntry::Foreground) => Some("Color *".to_string()),
+        Some(PaletteEntry::Index(n)) => Some(format!("Color {n}")),
+        None if has.full_color => Some("Color".into()),
+        None if has.svg => Some("svg".into()),
+        None => has.sbix_size.map(|n| format!("iColor {n}")),
+    };
+    let named = color.unwrap_or_else(|| {
+        let mut named = name_for(name, &v2_attrs(name), &LayerAttrs::default()).unwrap_or_default();
+        let place: Vec<String> = has.coordinates.values().flatten().map(f64::to_string).collect();
+        if !place.is_empty() {
+            named.push_str(&format!(" {{{}}}", place.join(", ")));
+        }
+        for rule in has.axis_rules.values() {
+            match (rule.min, rule.max) {
+                (Some(from), None) => named.push_str(&format!(" [{from}]")),
+                (None, Some(to)) => named.push_str(&format!(" ]{to}]")),
+                _ => {}
+            }
+        }
+        named.trim().to_string()
+    });
+    (v2_attrs(&named) == *has).then_some(named)
+}
+
 /// Takes the names of [`LAYER_NAME`] out of the user data. The layer gets its own name back unless another app has renamed
 /// it since.
 fn take_layer_name(info: &mut LayerInfo) {
     let Some(at) = info.user_data.0.entries.iter().position(|(k, _)| k.as_str() == LAYER_NAME) else { return };
     let text = |key: &str| info.user_data.get(LAYER_NAME).and_then(Value::as_dict).and_then(|d| d.get(key)).and_then(str_of);
-    let (Some(name), Some(in_file)) = (text("name").filter(|n| !n.is_empty()), text("nameInFile")) else { return };
+    let (Some(name), Some(in_file)) = (text("name"), text("nameInFile")) else { return };
     if info.name.as_deref() == Some(in_file.as_str()) {
-        info.name = Some(name);
+        info.name = Some(name).filter(|name| !name.is_empty());
     }
     info.user_data.0.remove_at(at);
 }
@@ -813,7 +860,9 @@ fn v2_user_data(info: &LayerInfo, in_file: Option<&str>) -> Dict {
     if has_attr_keys(&info.attrs) {
         without_mark(&mut d);
     }
-    if let (Some(in_file), Some(name)) = (in_file, info.name.as_deref()) {
+    if let Some(in_file) = in_file {
+        // A layer without a name of its own keeps none.
+        let name = info.name.as_deref().unwrap_or_default();
         d.entries.retain(|(k, _)| k.as_str() != LAYER_NAME);
         let entries = vec![("name".into(), string(name)), ("nameInFile".into(), string(in_file))];
         insert_sorted(&mut d, LAYER_NAME, Value::Dict(Dict { entries, layout: Layout::Multiline, ..Default::default() }));
@@ -949,15 +998,24 @@ pub(crate) fn losses(glyphs: &[std::sync::Arc<glyphcraft_model::Glyph>], version
     let layers = || glyphs.iter().flat_map(|g| g.layers.iter());
     let mut out = Vec::new();
     if version == 2 {
-        let n = layers()
-            .filter(|l| {
-                let in_file = v2_name(&l.info);
-                let said = in_file.as_deref().or(l.info.name.as_deref()).map(v2_attrs).unwrap_or_default();
-                LayerAttrs { smart_poles: Vec::new(), ..l.info.attrs.clone() } != said
-            })
-            .count();
-        if n > 0 {
-            out.push(format!("layer attributes that the layers' names do not say ({n})"));
+        let (mut places, mut ranges, mut others) = (0usize, 0usize, 0usize);
+        for l in layers() {
+            let in_file = v2_name(&l.info);
+            let said = in_file.as_deref().or(l.info.name.as_deref()).map(v2_attrs).unwrap_or_default();
+            let has = said_by_names(&l.info.attrs);
+            places += usize::from(has.coordinates != said.coordinates);
+            ranges += usize::from(has.axis_rules != said.axis_rules);
+            let rest = LayerAttrs { coordinates: said.coordinates.clone(), axis_rules: said.axis_rules.clone(), ..has };
+            others += usize::from(rest != said || !l.info.attrs.extra.is_empty());
+        }
+        if places > 0 {
+            out.push(format!("intermediate layers whose place version 2 cannot say: styles no longer pass through them ({places})"));
+        }
+        if ranges > 0 {
+            out.push(format!("alternate layers whose range version 2 cannot say: styles are drawn without them ({ranges})"));
+        }
+        if others > 0 {
+            out.push(format!("layer attributes that the layers' names do not say ({others})"));
         }
         let keys = layers().filter(|l| l.info.metrics_keys.all().iter().skip(3).any(|(_, v)| v.is_some())).count();
         if keys > 0 {

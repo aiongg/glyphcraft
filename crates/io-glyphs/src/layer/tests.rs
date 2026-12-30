@@ -511,3 +511,38 @@ fn a_lost_status_leaves_the_name() {
     let before = LayerAttrs { coordinates: all("{120}").coordinates, ..LayerAttrs::default() };
     assert_eq!(name_for("Try [2] {120}", &before, &LayerAttrs::default()).as_deref(), Some("Try [2]"));
 }
+
+/// The poles of a smart glyph on one line are read, and a layer nobody edited is written as it was.
+#[test]
+fn version_2_reads_poles_on_one_line() {
+    let text = V2_LAYER.replace("PartSelection = {\nWidth = 1;\n};", "PartSelection = {Width = 1;};");
+    assert_ne!(text, V2_LAYER);
+    let (l, written) = round_trip(&text, 2);
+    assert_eq!(l.info.attrs.smart_poles, [SmartPole { property: "Width".into(), top: false }]);
+    assert_eq!(written, text);
+}
+
+/// A version 2 file has the place and the range of a layer in its name alone: a layer with another name gets one that says
+/// them, and its own back when the file is read.
+#[test]
+fn a_version_2_name_says_the_place_and_the_range_of_a_layer() {
+    let rule = |min, max| PerAxis::as_read(vec![AxisRule { min, max }]);
+    let at = |place: &[f64]| PerAxis::as_read(place.iter().copied().map(Some).collect());
+    for (name, coordinates, axis_rules, in_file) in [
+        (Some("Idea"), at(&[550.0, 80.5]), PerAxis::default(), "\"Idea {550, 80.5}\""),
+        (Some("Idea [100]"), PerAxis::default(), rule(Some(300.0), None), "\"Idea [300]\""),
+        (None, PerAxis::default(), rule(None, Some(300.0)), "\"]300]\""),
+    ] {
+        let mut l = Layer::new("m01", 600.0);
+        l.id = "L1".into();
+        l.info.name = name.map(str::to_string);
+        (l.info.attrs.coordinates, l.info.attrs.axis_rules) = (coordinates, axis_rules);
+        let mut glyph = glyphcraft_model::Glyph::new("a");
+        glyph.layers.push(l.clone());
+        assert!(losses(&[std::sync::Arc::new(glyph)], 2).is_empty(), "{in_file}");
+        let text = write(&l, 2);
+        assert!(text.contains(&format!("name = {in_file};")), "{text}");
+        let back = read(&text, 2);
+        assert_eq!((&back.info.name, &back.info.attrs), (&l.info.name, &l.info.attrs), "{in_file}");
+    }
+}

@@ -499,7 +499,7 @@ fn a_recovered_document_goes_back_to_its_file_with_the_numbers_it_has() {
 
 /// Version 2 has the place of a layer in its name alone, in the order of the axes.
 #[test]
-fn a_layer_whose_name_says_its_place_in_the_old_order_is_reported_for_version_2() {
+fn a_layer_whose_name_says_its_place_in_the_old_order_gets_another_in_version_2() {
     let mut font = opened().font().unwrap().clone();
     let mut between = Layer { id: "between".into(), ..Layer::new(font.masters[0].id.as_str(), 510.0) };
     between.info.name = Some("{550, 80}".into());
@@ -512,11 +512,13 @@ fn a_layer_whose_name_says_its_place_in_the_old_order_is_reported_for_version_2(
     s.add_document(font, None).unwrap();
     let reported = |s: &Session| {
         let lost = glyphcraft_io_glyphs::info_losses(s.font().unwrap());
-        lost.iter().any(|line| line.starts_with("layer attributes that the layers' names do not say"))
+        lost.iter().any(|line| line.starts_with("intermediate layers whose place version 2 cannot say"))
     };
     assert!(!reported(&s), "the name says the place");
     run(&mut s, "font.axes.reorder", json!({"order": [1, 0]}));
-    assert!(reported(&s), "the name says 550 of the width now");
+    assert!(!reported(&s), "the file gets a name with the new order");
+    let text = glyphcraft_io_glyphs::write(s.font().unwrap()).unwrap();
+    assert!(text.contains("name = \"{80, 550}\";"), "{text}");
 }
 
 /// A save into another layer reads the file again, and what it read becomes the saved state of the document.
