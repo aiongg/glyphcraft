@@ -55,3 +55,13 @@ code, kbd { font: .9em ui-monospace, Menlo, Consolas, monospace; background: var
 }
 
 .total h1 { margin: 0 0 10px; font-size: 1.6rem; } .total .muted { margin: 0; font-size: .875rem; } .area > summary .bar { margin-top: 8px; }
+
+/* On a wide screen the areas stand side by side; an open one takes the whole width. */
+#areas { display: grid; gap: 10px; align-items: stretch; } #areas > .area { margin-top: 0; min-width: 0; }
+.area[open], .filtering .area { grid-column: 1 / -1; }
+@media (min-width: 800px) { #areas { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: dense; } }
+@media (min-width: 1150px) {
+  main { max-width: 1480px; } header { padding-inline: max(16px, calc(50vw - 724px)); }
+  #areas { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .area section { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-items: start; } .area section h3 { grid-column: 1 / -1; margin-bottom: 0; } .area section .f { margin-top: 0; }
+}
