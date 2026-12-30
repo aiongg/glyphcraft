@@ -304,3 +304,16 @@ pub(crate) fn parts(mask: &[bool], w: usize, want: bool, corners: bool) -> Vec<u
     }
     out
 }
+
+/// The sum of products of two rows. Sixteen sums side by side: the compiler makes one step of them.
+pub(crate) fn product(a: &[f32], b: &[f32]) -> f64 {
+    let mut sums = [0.0f32; 16];
+    let (first, second) = (a.chunks_exact(16), b.chunks_exact(16));
+    let rest: f32 = first.remainder().iter().zip(second.remainder()).map(|(a, b)| a * b).sum();
+    for (a, b) in first.zip(second) {
+        for ((s, a), b) in sums.iter_mut().zip(a).zip(b) {
+            *s += a * b;
+        }
+    }
+    f64::from(rest + sums.iter().sum::<f32>())
+}
