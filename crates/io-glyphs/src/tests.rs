@@ -813,11 +813,8 @@ fn zones_beyond_the_overshoots_are_lost_only_after_version_2() {
     assert!(write(&font).unwrap().contains("\"{400, 8}\""));
     for version in [3, 4] {
         font.source.glyphs_version = Some(version);
-        // Name parts are version 2's too.
-        assert_eq!(
-            crate::info_losses(&font),
-            ["master `Bold Italic`: alignment zones other than overshoots (1)", "master `Bold Italic`: name parts"]
-        );
+        // Name parts are version 2's too, and the name says the same.
+        assert_eq!(crate::info_losses(&font), ["master `Bold Italic`: alignment zones other than overshoots (1)"]);
         let out = write(&font).unwrap();
         assert!(!out.contains("alignmentZones") && !out.contains("{400, 8}"), "version {version} has no place for them");
     }

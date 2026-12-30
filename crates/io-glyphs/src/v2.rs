@@ -409,12 +409,20 @@ pub(crate) fn read_font(mut root: Dict) -> Result<Font> {
         .collect::<Result<_>>()?;
     // A vertical metric no master states has no definition: the font means the format's
     // default for it (glyphsLib's, which compilers apply), and writing leaves the key out again.
-    // The baseline and the italic angle are always defined.
+    // The baseline and the italic angle are always defined. A master that leaves out one that another
+    // states has no value for it.
     let keep: Vec<bool> =
         (0..KINDS.len()).map(|i| i == BASELINE || i == ITALIC || read.iter().any(|(_, present)| present.get(i) == Some(&true))).collect();
+    let mut left_out: Vec<Vec<&str>> = Vec::with_capacity(read.len());
     let masters: Vec<Master> = read
         .into_iter()
-        .map(|(mut m, _)| {
+        .map(|(mut m, present)| {
+            // An unset one is a key without a number, which the master keeps.
+            let out = |((kind, key), present): ((&&'static str, &Option<&str>), bool)| {
+                key.filter(|key| !present && *kind != metric::ITALIC_ANGLE && m.extra.get(Family::Glyphs, key).is_none())?;
+                Some(*kind)
+            };
+            left_out.push(KINDS.iter().zip(&KEYS).zip(present).filter_map(out).collect());
             // Just read, so they are in the order of the kinds.
             m.metric_values = Keyed::as_read(m.metric_values.values().zip(&keep).filter(|(_, k)| **k).map(|(v, _)| *v).collect());
             guide_data::renumber_lines(&mut m, |i| keep.get(i).filter(|k| **k).map(|_| keep.iter().take(i).filter(|k| **k).count()));
@@ -443,7 +451,7 @@ pub(crate) fn read_font(mut root: Dict) -> Result<Font> {
     crate::uvs::take(&mut font_info);
     let display_strings = take_strings(&mut root, "DisplayStrings");
     let note = take_note(&mut root);
-    Ok(Font {
+    let mut font = Font {
         source: Source { format: SourceFormat::Glyphs, glyphs_version: Some(2), app_version, ..Default::default() },
         family_name,
         units_per_em,
@@ -465,7 +473,13 @@ pub(crate) fn read_font(mut root: Dict) -> Result<Font> {
         files: Arc::default(),
         bitmap_strikes: Arc::default(),
         extra: Arc::new(into_extra(root)),
-    })
+    };
+    for (m, kinds) in Arc::make_mut(&mut font.masters).iter_mut().zip(&left_out).filter(|(_, kinds)| !kinds.is_empty()) {
+        for def in font.metrics.iter().filter(|d| kinds.contains(&d.kind.as_str())) {
+            m.metric_values.take(def.id);
+        }
+    }
+    Ok(font)
 }
 
 /// A master, with which of the [`KEYS`] it states.
@@ -896,7 +910,7 @@ fn write_master(font: &Font, m: &Master) -> Result<Value> {
     let at = format!("master `{}`", m.id);
     let mut e = vec![("id".into(), string(&m.id))];
     let value = |kind: &str| font.metric(m, kind).unwrap_or_default();
-    let derived = derived_name(&m.params, &m.name_parts, value(metric::ITALIC_ANGLE).pos != 0.0);
+    let derived = name_of_parts(font, m);
     let kept_name = m.extra.get(Family::Glyphs, "name");
     let name_differs = match kept_name {
         Some(kept) => kept.as_str() != Some(m.name.as_str()),
@@ -927,8 +941,9 @@ fn write_master(font: &Font, m: &Master) -> Result<Value> {
         e.push(("guideLines".into(), list(guides)));
     }
     for (kind, key) in KINDS.iter().zip(KEYS) {
-        // A metric the font has no definition of is no key (the format's default).
-        let Some(key) = key.filter(|_| font.metric(m, kind).is_some()) else { continue };
+        // A metric the font has no definition of, or the master no value for, is no key (the format's default).
+        let stated = |_: &&str| font.metrics.iter().find(|d| d.is_plain(kind)).is_some_and(|d| m.metric_values.on(d.id).is_some());
+        let Some(key) = key.filter(stated) else { continue };
         let pos = value(kind).pos;
         // Stated as no value, which nothing has set since: the kept key is written.
         if pos == 0.0 && m.extra.get(Family::Glyphs, key).is_some_and(crate::lenient::is_unset) {
@@ -1242,6 +1257,11 @@ fn derived_name(params: &Params, parts: &NameParts, italic: bool) -> String {
         Some(n) => n.to_string(),
         None => parts.joined(italic),
     }
+}
+
+/// The name version 2 gives `m` where its file states none.
+pub(crate) fn name_of_parts(font: &Font, m: &Master) -> String {
+    derived_name(&m.params, &m.name_parts, font.metric(m, metric::ITALIC_ANGLE).unwrap_or_default().pos != 0.0)
 }
 
 /// Version 2's key of a guide's sidebearing reference.

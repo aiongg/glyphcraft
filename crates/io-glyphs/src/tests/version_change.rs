@@ -695,3 +695,44 @@ fn a_file_that_could_not_be_opened_again_is_refused_and_names_the_glyphs() {
         assert!(why.starts_with(&format!("a version {to} file")) && why.contains("because of glyph `uni2000`, so it is not saved"), "{why}");
     }
 }
+
+/// The ascender, cap height, x-height and descender an export of each master has.
+fn heights(f: &Font) -> Vec<[f64; 4]> {
+    let of = |m: &glyphcraft_model::Master| {
+        let m = f.resolve(&glyphcraft_model::Target::Master(m.id.clone())).unwrap().metrics;
+        [m.ascender, m.cap_height, m.x_height, m.descender]
+    };
+    f.masters.iter().map(of).collect()
+}
+
+/// A height that one master states and another leaves out has the format's value there, in every version.
+#[test]
+fn a_height_a_master_leaves_out_keeps_its_value_in_every_version() {
+    let font = |version: u32| {
+        let mut font = Font::new("R");
+        font.source.set_glyphs_version(version);
+        font.source.glyphs_kept_version = None;
+        font.metrics.edit().push(glyphcraft_model::MetricDef::new(glyphcraft_model::metric::ASCENDER));
+        font.metrics.edit().push(glyphcraft_model::MetricDef::new(glyphcraft_model::metric::X_HEIGHT));
+        let bold = glyphcraft_model::Master { id: "bold".into(), name: "Bold".into(), ..font.masters[0].clone() };
+        let (asc, x) = (font.metrics[0].id, font.metrics[1].id);
+        let masters = std::sync::Arc::make_mut(&mut font.masters);
+        masters.push(bold);
+        masters[0].metric_values = Default::default();
+        masters[1].metric_values = Default::default();
+        masters[0].metric_values.set(x, MetricValue { pos: 450.0, over: 0.0 });
+        masters[1].metric_values.set(asc, MetricValue { pos: 716.0, over: 0.0 });
+        masters[1].metric_values.set(x, MetricValue { pos: 510.0, over: 0.0 });
+        font
+    };
+    let expected = [[800.0, 700.0, 450.0, -200.0], [716.0, 700.0, 510.0, -200.0]];
+    let old = read(&write(&font(2)).unwrap()).unwrap();
+    assert_eq!(heights(&old), expected);
+    assert!(!write(&old).unwrap().contains("ascender = 0"));
+    for (font, to) in [(old, 3), (font(3), 2)] {
+        assert_eq!(heights(&font), expected);
+        let (written, lines) = prepared(&font, to);
+        assert!(lines.is_empty(), "{lines:?}");
+        assert_eq!(heights(&read(&write(&written).unwrap()).unwrap()), expected, "version {to}");
+    }
+}

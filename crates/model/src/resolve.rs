@@ -38,6 +38,7 @@
 //! its glyphs get nothing from the database.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use glyphcraft_geom::{Affine, BezPath, Point};
 
@@ -46,7 +47,10 @@ use glyphcraft_glyphdata::GlyphData;
 use crate::mark_widths::MarkWidths;
 use crate::master_lists::{FAMILY_NAMES, SELECTION_FLAGS, Stated, default_text, merged_names, remove_default, states_records};
 use crate::param_names::{self, ParamKey, STYLE_FLAGS, canonical_params};
-use crate::{AlignmentZone, Font, Glyph, Layer, Master, ModelError, Params, Properties, PropertyValue, Shape, SourceFormat, metric, param_flag};
+use crate::{
+    AlignmentZone, Font, Glyph, Layer, Master, MetricDef, MetricValue, ModelError, Params, Properties, PropertyValue, Shape, SourceFormat, metric,
+    param_flag,
+};
 
 /// The parameter that keeps source glyph names in compiled fonts.
 pub const DONT_USE_PRODUCTION_NAMES: &str = "Don't use Production Names";
@@ -290,6 +294,35 @@ impl Master {
 }
 
 impl Font {
+    /// States the heights a master has no value for: ascender, cap height, x-height and descender, as the font's format means
+    /// them ([`Metrics::defaults`]), which is what an export has. For a font that goes where leaving one out means something
+    /// else, or can't be written. `defined` leaves alone what the font has no definition of. A source that gives only glyphs has
+    /// no heights and gets none. Whether anything was stated.
+    pub fn state_left_out_heights(&mut self, defined: bool) -> bool {
+        let d = Metrics::defaults(self.source.format, self.units_per_em);
+        let gives: Vec<bool> = self.masters.iter().map(|m| m.own_layer().is_none() && !self.gives_only_glyphs(m)).collect();
+        let mut stated = false;
+        for (kind, pos) in
+            [(metric::ASCENDER, d.ascender), (metric::CAP_HEIGHT, d.cap_height), (metric::X_HEIGHT, d.x_height), (metric::DESCENDER, d.descender)]
+        {
+            let id = |font: &Font| font.metrics.iter().find(|d| d.is_plain(kind)).map(|d| d.id);
+            let lacks = |m: &Master, id: Option<crate::MetricId>| id.is_none_or(|id| m.metric_values.on(id).is_none());
+            let known = id(self);
+            if (defined && known.is_none()) || !self.masters.iter().zip(&gives).any(|(m, gives)| *gives && lacks(m, known)) {
+                continue;
+            }
+            if known.is_none() {
+                self.metrics.edit().push(MetricDef::new(kind));
+            }
+            let Some(id) = id(self) else { continue };
+            for (m, _) in Arc::make_mut(&mut self.masters).iter_mut().zip(&gives).filter(|(m, gives)| **gives && lacks(m, Some(id))) {
+                m.metric_values.set(id, MetricValue { pos, over: 0.0 });
+            }
+            stated = true;
+        }
+        stated
+    }
+
     /// A master's alignment zones as the reference reads a format 3 master: the overshoot of
     /// every metric but the italic angle that has one, in the font's metric order, then the
     /// master's other zones (glyphsLib's `GSFontMaster.alignmentZones`).
@@ -866,6 +899,22 @@ mod tests {
         f.glyph_mut("A").unwrap().layers[0].shapes.push(Shape::Path(Path::rect(0.0, 0.0, 100.0, 100.0)));
         f.glyph_mut("B").unwrap().layers[0].shapes.push(Shape::Component(Component::new("A", 10.0, 20.0)));
         f
+    }
+
+    /// A UFO and a `.glyphs` file mean different heights where a master states none; stated, they stay what an export had.
+    #[test]
+    fn heights_left_out_are_stated_as_the_format_means_them() {
+        let mut f = Font::new("R");
+        f.source.format = SourceFormat::Ufo;
+        f.units_per_em = 2000;
+        f.metrics.edit().push(MetricDef::new(metric::X_HEIGHT));
+        let id = f.metrics[0].id;
+        Arc::make_mut(&mut f.masters)[0].metric_values.set(id, MetricValue { pos: 900.0, over: 0.0 });
+        assert!(!f.state_left_out_heights(true), "the only one the font has is stated");
+        assert!(f.state_left_out_heights(false));
+        f.source.format = SourceFormat::Glyphs;
+        let m = f.resolve(&Target::Master(f.masters[0].id.clone())).unwrap().metrics;
+        assert_eq!([m.ascender, m.cap_height, m.x_height, m.descender], [1600.0, 1400.0, 900.0, -400.0]);
     }
 
     #[test]

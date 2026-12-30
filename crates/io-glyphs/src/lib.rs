@@ -143,8 +143,8 @@ pub fn info_losses(font: &Font) -> Vec<String> {
             let name = if m.name.is_empty() { &m.id } else { &m.name };
             out.push(format!("master `{name}`: alignment zones other than overshoots ({})", m.zones.len()));
         }
-        // Name parts are version 2's.
-        for m in font.masters.iter().filter(|m| !m.name_parts.is_empty()) {
+        // Name parts are version 2's. Nothing is lost where the master's name says the same.
+        for m in font.masters.iter().filter(|m| !m.name_parts.is_empty() && m.name != v2::name_of_parts(font, m)) {
             let name = if m.name.is_empty() { &m.id } else { &m.name };
             out.push(format!("master `{name}`: name parts"));
         }

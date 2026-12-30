@@ -80,6 +80,13 @@ pub fn convert(font: &mut Font, from: u32) -> Vec<String> {
         drop_spellings(font, from);
         if from == 2 {
             out.extend(crate::layer::convert_poles(font));
+            // Later versions list the values, and a gap in the list is 0.
+            font.state_left_out_heights(true);
+            // A master's name parts have no place there, and its name says the same.
+            let said: Vec<bool> = font.masters.iter().map(|m| m.name == crate::v2::name_of_parts(font, m)).collect();
+            for (m, _) in Arc::make_mut(&mut font.masters).iter_mut().zip(said).filter(|(_, said)| *said) {
+                m.name_parts = Default::default();
+            }
         }
         out.extend(crate::lenient::convert_unset(font, to));
     }

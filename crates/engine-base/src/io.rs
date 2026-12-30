@@ -1040,9 +1040,18 @@ pub fn keep_lists(font: &mut Font, format: SaveFormat) -> bool {
     }
 }
 
+/// States the heights that the masters leave out when a UFO or a designspace becomes a `.glyphs` file or package or the other
+/// way round, and the font's em is not 1000 units: the formats mean different values then. The caller then makes `font` one of
+/// `format`. Whether anything was stated.
+pub fn keep_heights(font: &mut Font, format: SaveFormat) -> bool {
+    use glyphcraft_model::is_ufo_family;
+    let changes = format != SaveFormat::Native && is_ufo_family(font.source.format) != is_ufo_family(format.source());
+    changes && font.units_per_em != 1000 && font.state_left_out_heights(false)
+}
+
 /// `font` with its files where a save in `format` looks for them ([`place_files`]) and its
-/// advances, the anchors of its composites and its masters' lists kept ([`keep_advances`],
-/// [`keep_anchors`], [`keep_lists`]), and the losses of that; `None` when nothing changes.
+/// advances, heights, the anchors of its composites and its masters' lists kept ([`keep_advances`],
+/// [`keep_heights`], [`keep_anchors`], [`keep_lists`]), and the losses of that; `None` when nothing changes.
 fn placed(font: &Font, format: SaveFormat) -> Option<(Font, Vec<Value>)> {
     if format == SaveFormat::Native || font.source.format == format.source() {
         return None;
@@ -1050,7 +1059,8 @@ fn placed(font: &Font, format: SaveFormat) -> Option<(Font, Vec<Value>)> {
     let mut font = font.clone();
     let anchors = keep_anchors(&mut font, format);
     let lists = keep_lists(&mut font, format);
-    if !keep_advances(&mut font, format) && !anchors && !lists && font.files.is_empty() {
+    let heights = keep_heights(&mut font, format);
+    if !keep_advances(&mut font, format) && !heights && !anchors && !lists && font.files.is_empty() {
         return None;
     }
     let (losses, _) = place_files(&mut font, format, None);
